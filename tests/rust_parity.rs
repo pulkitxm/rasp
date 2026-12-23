@@ -327,6 +327,40 @@ fn fmt_treats_windows_line_endings_as_cargo_fmt_does() {
 }
 
 #[test]
+fn fmt_reads_newline_style_from_the_directory_of_the_file() {
+    let Some(cargo) = cargo() else {
+        return;
+    };
+    let script = "fn main() {\r\n    println!(\"hi\");\r\n}\r\n";
+    let manifest = "[package]\nname = \"demo\"\nversion = \"0.1.0\"\nedition = \"2024\"\n";
+    for (outer, inner) in [("Auto", "Unix"), ("Unix", "Auto")] {
+        let above = format!("newline_style = \"{outer}\"\n");
+        let beside = format!("newline_style = \"{inner}\"\n");
+        let files = [
+            ("rustfmt.toml", above.as_str()),
+            ("demo/rustfmt.toml", beside.as_str()),
+            ("demo/Cargo.toml", manifest),
+            ("demo/src/lib.rs", "pub fn one() {}\n"),
+            ("demo/build.rs", script),
+        ];
+        let (_expected_dir, expected) = project_with("crlf-beside-expected", &files);
+        assert!(
+            official(&cargo, &expected.join("demo"), &["fmt"])
+                .status
+                .success()
+        );
+        let (_dir, root) = project_with("crlf-beside", &files);
+        let output = rasp(&root, &["fmt", "demo/build.rs"]);
+        assert!(output.status.success(), "{output:?}");
+        assert_eq!(
+            std::fs::read_to_string(root.join("demo/build.rs")).unwrap(),
+            std::fs::read_to_string(expected.join("demo/build.rs")).unwrap(),
+            "{inner} beside the file, {outer} above it"
+        );
+    }
+}
+
+#[test]
 fn lint_matches_cargo_clippy() {
     let Some(cargo) = cargo() else {
         return;
