@@ -243,7 +243,7 @@ fn tokenize(source: &str, variant: CssVariant, tokens: &mut SmallVec<[Token; 24]
     if comments[1] {
         move_line_comments_after_commas(source, tokens);
     }
-    if comments != [false; 2] && !has_only_known_comments(source, tokens) {
+    if comments != [false; 2] && !has_only_known_comments(source, variant, tokens) {
         return None;
     }
     Some(())
@@ -329,7 +329,7 @@ fn move_line_comments_after_commas(source: &str, tokens: &mut [Token]) {
     }
 }
 
-fn has_only_known_comments(source: &str, tokens: &[Token]) -> bool {
+fn has_only_known_comments(source: &str, variant: CssVariant, tokens: &[Token]) -> bool {
     let is_blank = |kind: TokenKind| matches!(kind, TokenKind::Space | TokenKind::Comment);
     let mut depth = 0usize;
     let mut before = None;
@@ -366,6 +366,11 @@ fn has_only_known_comments(source: &str, tokens: &[Token]) -> bool {
                     after,
                     is_in_a_run: follows_a_comment || precedes_a_comment,
                     precedes_a_comment,
+                    precedes_a_bracket: tokens.get(next).is_some_and(|token| {
+                        let text = token.text(source);
+                        text.starts_with(['{', '}', ']'])
+                            || variant == CssVariant::Less && text.starts_with('[')
+                    }),
                 };
                 let comment = token.text(source);
                 let follows_a_slash = !follows_a_comment
@@ -393,6 +398,7 @@ struct Neighbours {
     after: Option<TokenKind>,
     is_in_a_run: bool,
     precedes_a_comment: bool,
+    precedes_a_bracket: bool,
 }
 
 impl Neighbours {
@@ -403,20 +409,15 @@ impl Neighbours {
         if comment.starts_with("/*") {
             return true;
         }
-        if self.depth == 0 {
-            return match self.after {
-                None => self.before.is_some() && self.precedes_a_comment,
-                Some(TokenKind::Open) => self.before == Some(TokenKind::Word),
-                Some(_) => false,
-            };
+        if self.before == Some(TokenKind::Open) && self.after == Some(TokenKind::Close) {
+            return false;
         }
-        let is_first = matches!(self.before, Some(TokenKind::Open | TokenKind::Comma));
-        let is_last = self.before.is_some_and(|kind| kind != TokenKind::Open)
-            && self.after == Some(TokenKind::Close);
-        if is_last {
-            return !self.is_in_a_run;
+        match self.after {
+            None => self.depth == 0 && self.before.is_some() && self.precedes_a_comment,
+            Some(TokenKind::Close) => !self.is_in_a_run,
+            Some(TokenKind::Comma | TokenKind::Colon) => false,
+            Some(_) => self.before.is_some() && !self.precedes_a_bracket,
         }
-        is_first && !matches!(self.after, None | Some(TokenKind::Close | TokenKind::Comma))
     }
 }
 
@@ -1265,7 +1266,16 @@ fn write_node<'a>(
         Kind::Selector => {
             selector_text::write_parsed_list(node.text, SelectorListStyle::Hard, f);
         }
-        Kind::Comment { .. } => write_whole_text(node.text.trim_ascii_end(), f),
+        Kind::Comment { is_line } => {
+            let comment = format_with(|f: &mut CssFormatter<'_, '_>| {
+                write_whole_text(node.text.trim_ascii_end(), f);
+            });
+            if is_line {
+                write!(f, line_suffix(&comment));
+            } else {
+                write!(f, comment);
+            }
+        }
         Kind::Verbatim { .. } => write!(f, text(node.text)),
         Kind::Colon => {
             let is_tight = above.is_some_and(|above| {

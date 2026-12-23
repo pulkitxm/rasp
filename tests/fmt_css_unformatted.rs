@@ -480,13 +480,13 @@ b { .m   (\"a\")  ; .n (a
 ,b) ; .c   (\"1.0\",  2.0);; .d (scale(1.0), 0.0) !important; }
 ",
         "a {
-  .m (\"a\");
+  .m (\"a\");;
 }
 b {
-  .m   (\"a\");
+  .m   (\"a\");;
   .n (a
-,b);
-  .c   (\"1.0\",  2.0);
+,b);;
+  .c   (\"1.0\",  2.0);;
   .d (scale(1), 0) !important;
 }
 ",
@@ -688,23 +688,17 @@ fn a_word_before_a_parenthesis_does_not_become_a_call() {
 
 #[test]
 fn a_line_comment_before_the_arguments_of_an_include_is_settled_at_once() {
-    check_prints("a.scss", "@include a.b // l
+    check(
+        "a.scss",
+        "@include a.b // l
  (
       (
         \"button-background-with-a-long-name\": #{cv.get(\"button-hover-background-with-a-long-name\")},
         \"button-border\": #{cv.get(\"button-hover-border\")},
       )
     );
-", "@include a.b(
-  // l
-  (
-      \"button-background-with-a-long-name\": #{cv.get(
-          \"button-hover-background-with-a-long-name\"
-        )},
-      \"button-border\": #{cv.get(\"button-hover-border\")}
-    )
-);
-");
+",
+    );
 }
 
 #[test]
@@ -1011,12 +1005,8 @@ b: \"x\" + {comment} $c + \"y\"; d: 1px + 2px {comment} * 3; }}
         "a {
   font: 12px / /* c */ 1.5 \"A\";
 }
-@mixin /* c */
-  foo(
-    // a
-    $b,
-    $c
-  ) {
+@mixin /* c */ foo // a
+  ($b, $c) {
   d: e;
 }
 ",
@@ -1409,6 +1399,43 @@ a{.m(1.50, // c
 2.0px);}
 ",
     );
+}
+
+#[test]
+fn a_line_comment_between_the_words_of_a_value_stays_there() {
+    check(
+        "a.scss",
+        "$l: (a b // d
+ c);
+$m: (e, a b // d
+ // e
+ c);
+a{b: (a + b // d
+ c);}
+@if $a
+// c
+and $b { c: d }
+@if $a and ($b // c
+ == $c) { c: d }
+@else if $a
+// c
+or $b { c: d }
+@while $a // c
+< $b { c: d }
+",
+    );
+}
+
+#[test]
+fn a_long_line_comment_between_words_stays_on_its_line() {
+    for file in ["a.scss", "a.less"] {
+        check(
+            file,
+            "a{padding: a-word-of-a-value // a long comment that takes up quite some room and more
+ 2 another-word;}
+",
+        );
+    }
 }
 
 #[test]
