@@ -1,3 +1,4 @@
+use std::collections::HashMap;
 use std::path::Path;
 
 use anyhow::{Result, bail};
@@ -5,10 +6,22 @@ use anyhow::{Result, bail};
 use super::budget::{
     Baseline, Finding, TargetResult, aggregates, check_budgets, check_regressions, result_key,
 };
-use super::config::{Budgets, FormFactor, Regression, Scope, WebConfig};
+use super::config::{Budgets, FormFactor, METRICS, Regression, Scope, WebConfig};
 use super::lighthouse::Measurement;
 use super::pages::{Page, PathGlobs};
 use super::summary::{Report, changes};
+
+fn site_path(page: &Page) -> Option<String> {
+    let label = page
+        .label
+        .split_once("://")
+        .map_or(page.label.as_str(), |(_, rest)| rest);
+    (page.label != page.path).then(|| format!("/{label}"))
+}
+
+fn depends_on_timing(key: &str) -> bool {
+    key == "performance" || METRICS.contains(&key)
+}
 
 #[derive(Debug, Clone, Default)]
 pub(crate) struct Limits {
@@ -30,9 +43,9 @@ impl Limits {
         found
     }
 
-    pub(crate) fn failures(&self, result: &TargetResult) -> Vec<Finding> {
+    pub(crate) fn timing_failures(&self, result: &TargetResult) -> Vec<Finding> {
         let mut found = self.findings(result);
-        found.retain(Finding::fails);
+        found.retain(|finding| finding.fails() && depends_on_timing(&finding.key));
         found
     }
 }
@@ -61,7 +74,10 @@ impl<'a> PageLimits<'a> {
         let mut budgets = self
             .patterns
             .iter()
-            .filter(|(globs, _)| globs.matches(&page.path))
+            .filter(|(globs, _)| {
+                globs.matches(&page.path)
+                    || site_path(page).is_some_and(|path| globs.matches(&path))
+            })
             .fold(self.web.budgets.clone(), |all, (_, over)| {
                 all.overlaid(over)
             });
@@ -82,11 +98,13 @@ impl<'a> PageLimits<'a> {
 }
 
 pub(crate) fn pages(report: &mut Report, planned: &[Page], limits: &PageLimits<'_>) {
+    let planned: HashMap<(&str, &str), &Page> = planned
+        .iter()
+        .map(|page| ((page.label.as_str(), page.path.as_str()), page))
+        .collect();
     for result in &report.results {
-        let page = planned
-            .iter()
-            .find(|page| (&page.label, &page.path) == (&result.target, &result.path));
-        if let Some(page) = page {
+        let place = (result.target.as_str(), result.path.as_str());
+        if let Some(page) = planned.get(&place) {
             report
                 .findings
                 .extend(limits.of(page, result.form_factor).findings(result));
@@ -130,4 +148,44 @@ pub(crate) fn save_baseline(report: &Report, path: &Path) -> Result<()> {
         );
     }
     Baseline::new(&report.results, &report.medians, report.problem_counts()).save(path)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::PageLimits;
+    use crate::audit::config::{FormFactor, WebConfig};
+    use crate::audit::pages::Page;
+
+    fn page(label: &str, path: &str) -> Page {
+        Page {
+            label: label.to_owned(),
+            url: String::new(),
+            path: path.to_owned(),
+            group: String::new(),
+            file: None,
+            site: 0,
+            name: None,
+            form_factors: Vec::new(),
+            budgets: None,
+        }
+    }
+
+    #[test]
+    fn a_page_budget_names_a_path_or_one_of_several_sites() {
+        let matches = |glob: &str, page: &Page| {
+            let toml = format!("[page-budgets.\"{glob}\"]\nperformance = 0.5\n");
+            let web: WebConfig = toml::from_str(&toml).unwrap();
+            let limits = PageLimits::new(&web, None).unwrap();
+            limits.of(page, FormFactor::Mobile).budgets != web.budgets
+        };
+        let alone = page("/pricing", "/pricing");
+        assert!(matches("/pricing", &alone));
+        assert!(!matches("/*/pricing", &alone), "a locale before the path");
+        assert!(!matches("/*/*", &alone));
+        let live = page("https://a.test/docs/x", "/docs/x");
+        assert!(matches("/a.test/**", &live));
+        assert!(matches("/docs/**", &live));
+        assert!(!matches("/b.test/**", &live));
+        assert!(matches("/dist/docs/**", &page("dist/docs/x", "/docs/x")));
+    }
 }

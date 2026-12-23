@@ -63,8 +63,14 @@ pub(crate) struct TargetResult {
     pub(crate) warnings: Vec<String>,
     #[serde(default)]
     pub(crate) problems: Vec<Problem>,
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub(crate) measured_again: Vec<Finding>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) measured_again: Option<MeasuredAgain>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub(crate) struct MeasuredAgain {
+    pub(crate) because: Vec<String>,
+    pub(crate) measurements: [Measurement; 2],
 }
 
 pub(crate) fn result_key(target: &str, form_factor: FormFactor) -> String {
@@ -92,32 +98,6 @@ impl TargetResult {
 
     pub(crate) fn key(&self) -> String {
         result_key(&self.target, self.form_factor)
-    }
-
-    pub(crate) fn measured(&self, key: &str) -> bool {
-        self.median.scores.contains_key(key)
-            || self.median.metrics.contains_key(key)
-            || (key.contains('.') && !self.median.resources.is_empty())
-    }
-
-    pub(crate) fn shown(&self, key: &str) -> String {
-        let Measurement {
-            scores,
-            metrics,
-            resources,
-        } = &self.median;
-        if let Some(&score) = scores.get(key) {
-            return format_score(score);
-        }
-        if let Some(&value) = metrics.get(key) {
-            return format_metric(key, value);
-        }
-        let of = |kind: &str| resources.get(kind).copied().unwrap_or_default();
-        match key.rsplit_once('.') {
-            Some((kind, "size")) => bytes(of(kind).size),
-            Some((kind, _)) => of(kind).count.to_string(),
-            None => "no value".to_owned(),
-        }
     }
 }
 
@@ -232,7 +212,18 @@ pub(crate) fn format_metric(key: &str, value: f64) -> String {
 }
 
 pub(crate) fn format_score(value: f64) -> String {
-    format!("{:.0}", value * 100.0)
+    let points = format!("{:.1}", value * 100.0);
+    points
+        .strip_suffix(".0")
+        .map_or_else(|| points.clone(), str::to_owned)
+}
+
+pub(crate) fn format_value(measurement: &Measurement, key: &str) -> String {
+    let score = measurement.scores.get(key).copied().map(format_score);
+    let metric = || Some(format_metric(key, *measurement.metrics.get(key)?));
+    score
+        .or_else(metric)
+        .unwrap_or_else(|| "no value".to_owned())
 }
 
 #[expect(

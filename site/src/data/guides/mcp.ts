@@ -32,7 +32,7 @@ const guide: CommandGuide = {
               ],
               [
                 "`audit`",
-                "Runs Lighthouse on every page of a built site or of live URLs, as [`rasp audit web`](/docs/commands/audit/) does. Returns the problems grouped by cause with their pages, points, element, source file when known and what to change, and the pages with the lowest scores. A second call continues where a cancelled one stopped, but measures pages that failed again.",
+                "Runs Lighthouse on every page of a built site or of live URLs, as [`rasp audit web`](/docs/commands/audit/) does. Returns the problems grouped by cause with their pages, points, element, source file when known and what to change, and the pages with the lowest scores. A second call continues where a cancelled one stopped.",
                 "`target` (a folder in the project or a URL, default `[audit.web]`), `pages`, `include`, `exclude` (arrays), `sitemap`, `static_only` (booleans), `sample`, `runs` (integers), `form_factor` (`mobile` or `desktop`)",
               ],
               [
