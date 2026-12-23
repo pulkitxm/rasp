@@ -14,6 +14,7 @@ pub(crate) mod options;
 mod oxc;
 #[cfg(feature = "python")]
 mod python;
+mod range;
 #[cfg(feature = "js")]
 mod server_tags;
 mod stable;
@@ -497,41 +498,6 @@ impl Span {
     }
 }
 
-pub(crate) fn splice_range(original: &str, formatted: &str, span: Span) -> String {
-    let (start, end) = span.lines(original);
-    let old: Vec<&str> = original.split_inclusive('\n').collect();
-    let new: Vec<&str> = formatted.split_inclusive('\n').collect();
-    let diff = similar::capture_diff_slices(similar::Algorithm::Myers, &old, &new);
-    let mut out = String::with_capacity(original.len());
-    for op in diff {
-        let old_range = op.old_range();
-        let new_range = op.new_range();
-        if matches!(op.tag(), similar::DiffTag::Replace) && old_range.len() == new_range.len() {
-            for (line, replacement) in old_range.zip(new_range) {
-                let pick = if (start..=end).contains(&line) {
-                    new.get(replacement)
-                } else {
-                    old.get(line)
-                };
-                out.extend(pick.copied());
-            }
-            continue;
-        }
-        let touches = if old_range.is_empty() {
-            old_range.start >= start && old_range.start <= end + 1
-        } else {
-            old_range.start <= end && old_range.end > start
-        };
-        let lines = if matches!(op.tag(), similar::DiffTag::Equal) || !touches {
-            old.get(old_range)
-        } else {
-            new.get(new_range)
-        };
-        out.extend(lines.unwrap_or_default().iter().copied());
-    }
-    out
-}
-
 #[derive(Debug)]
 pub(crate) struct Changed {
     pub(crate) path: String,
@@ -633,7 +599,10 @@ pub(crate) fn format_file(
     };
     if let Kind::External(formatter) = kind {
         let settled = settle_external(root, formatter, path, rel, text, resolver.external())?;
-        return Ok(Some(settled_text(resolver, rel, text, settled, range)));
+        let settled = range::part(text, settled, range, |text| {
+            crate::tools::format(formatter, path, text, resolver.external())
+        });
+        return Ok(Some(settled_text(resolver, rel, text, settled)));
     }
     let settings = resolver.resolve(path, kind.group())?;
     if settings.skip {
@@ -643,28 +612,23 @@ pub(crate) fn format_file(
         return Ok(None);
     };
     let settled = on_large_stack(|| {
-        stable::settle(text, |text| {
-            format_text(path, kind, text, &settings.options)
-        })
+        let format = |text: &str| format_text(path, kind, text, &settings.options);
+        Ok::<_, anyhow::Error>(range::part(
+            text,
+            stable::settle(text, format)?,
+            range,
+            format,
+        ))
     })??;
-    Ok(Some(settled_text(resolver, rel, text, settled, range)))
+    Ok(Some(settled_text(resolver, rel, text, settled)))
 }
 
-fn settled_text(
-    resolver: &Resolver,
-    rel: &str,
-    text: &str,
-    settled: Settled,
-    range: Option<Span>,
-) -> String {
+fn settled_text(resolver: &Resolver, rel: &str, text: &str, settled: Settled) -> String {
     match settled {
         Settled::Clean => text.to_owned(),
         Settled::Becomes {
             text: formatted, ..
-        } => match range {
-            Some(span) => splice_range(text, &formatted, span),
-            None => formatted,
-        },
+        } => formatted,
         Settled::Never => {
             resolver.warn(stable::unsettled(rel));
             text.to_owned()
@@ -969,7 +933,12 @@ fn native(
     match stable::settle(text, |text| {
         format_with_blocks(path, kind, text, options, mode)
     }) {
-        Ok(settled) => finish(path, rel, text, &settled, mode),
+        Ok(settled) => {
+            let settled = range::part(text, settled, mode.range, |text| {
+                format_with_blocks(path, kind, text, options, mode)
+            });
+            finish(path, rel, text, &settled, mode)
+        }
         Err(error) => FileOutcome::Failed(Failed {
             path: rel.to_owned(),
             message: format!("{error:#}"),
@@ -1051,6 +1020,9 @@ fn external(
     Some(match settled {
         Ok(settled) => {
             caches.store(tool, pending, &settled);
+            let settled = range::part(&text, settled, mode.range, |text| {
+                crate::tools::format(tool, path, text, config)
+            });
             finish(path, rel, &text, &settled, mode)
         }
         Err(error) => FileOutcome::external_error(rel, &error),
@@ -1131,7 +1103,11 @@ fn format_batch(
             match passes.step(output) {
                 Ok(Some(settled)) => {
                     caches.store(tool, pending, &settled);
-                    outcomes.push((finish(path, rel, passes.original(), &settled, mode), None));
+                    let text = passes.original();
+                    let settled = range::part(text, settled, mode.range, |text| {
+                        crate::tools::format(tool, path, text, config)
+                    });
+                    outcomes.push((finish(path, rel, text, &settled, mode), None));
                 }
                 Ok(None) => unsettled.push((path, rel, passes, pending)),
                 Err(error) => outcomes.push((FileOutcome::external_error(rel, &error), None)),
@@ -1148,14 +1124,10 @@ fn finish(path: &Path, rel: &str, text: &str, settled: &Settled, mode: &Mode) ->
         Settled::Never => return FileOutcome::Unsettled(rel.to_owned()),
         Settled::Becomes { text, .. } => text,
     };
-    let formatted = mode.range.map_or_else(
-        || formatted.to_owned(),
-        |span| splice_range(text, formatted, span),
-    );
     if formatted == text {
         FileOutcome::Clean
     } else {
-        changed(path, rel, text, &formatted, mode)
+        changed(path, rel, text, formatted, mode)
     }
 }
 

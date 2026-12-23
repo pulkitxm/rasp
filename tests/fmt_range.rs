@@ -110,3 +110,67 @@ fn malformed_ranges_fail_with_exit_two_and_leave_the_file() {
         );
     }
 }
+
+#[test]
+fn a_range_grows_to_the_lines_that_belong_together() {
+    for (name, range, text, want) in [
+        (
+            "a.yaml",
+            "3-3",
+            "a:\n    b:\n      - 1\n      - 2\nc:   1\n",
+            "a:\n    b:\n    - 1\n    - 2\nc:   1\n",
+        ),
+        (
+            "a.yaml",
+            "4-4",
+            "a:\n    # prettier-ignore\n    b: |\n      x\n      y\n      z\n    c: 1\n",
+            "a:\n  # prettier-ignore\n  b: |\n    x\n    y\n    z\n  c: 1\n",
+        ),
+        (
+            "a.yaml",
+            "2-2",
+            "a:   1\nb:   2\nc:   3\n",
+            "a:   1\nb: 2\nc:   3\n",
+        ),
+        (
+            "a.yaml",
+            "4-4",
+            "x:   1\na:\n    b:\n        c: 1\ny:   2\nz:   3\n",
+            "x:   1\na:\n  b:\n    c: 1\ny:   2\nz:   3\n",
+        ),
+        (
+            "a.js",
+            "5-5",
+            "f(0)\n\nf(1)\n\nf(2)\n\nf(3)\n\n\n",
+            "f(0)\n\nf(1)\n\nf(2);\n\nf(3)\n\n\n",
+        ),
+        (
+            "a.md",
+            "5-5",
+            "*a*\n\n*b*\n\n*c*\n\n*d*\n\n*e*\n\n\n",
+            "*a*\n\n*b*\n\n_c_\n\n*d*\n\n*e*\n\n\n",
+        ),
+        (
+            "a.md",
+            "3-3",
+            "* a\n\n    * b\n    * c\n",
+            "* a\n\n  - b\n  - c\n",
+        ),
+        ("a.md", "3-3", "*a*\n\n*b*\n\n*c*\n", "*a*\n\n_b_\n\n*c*\n"),
+    ] {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join(name);
+        std::fs::write(&file, text).unwrap();
+        for _ in 0..2 {
+            let output = rasp(dir.path(), &["fmt", "--range", range, name], None);
+            assert_eq!(output.status.code(), Some(0), "{output:?}");
+            assert_eq!(std::fs::read_to_string(&file).unwrap(), want);
+        }
+        let output = rasp(
+            dir.path(),
+            &["fmt", "--stdin-filename", name, "--range", range],
+            Some(text),
+        );
+        assert_eq!(String::from_utf8_lossy(&output.stdout), want);
+    }
+}
