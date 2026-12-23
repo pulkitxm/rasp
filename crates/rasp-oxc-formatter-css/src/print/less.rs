@@ -209,11 +209,12 @@ pub(super) fn write_less_mixin_definition<'a>(
     let start = def.name.span().start;
     let end = def.block.span.start;
     let has_comments = has_comments_between(start, end, f);
-    if has_comments || def.guard.as_ref().is_some_and(|guard| guard.conditions.len() > 1) {
-        write_verbatim_prelude_rule(start, &def.block, has_comments, f);
+    let prelude = source.slice_range(start, end).trim_ascii_end();
+    if has_comments || has_parenthesis_behind_comma(prelude) {
+        write_verbatim_prelude_rule(start, &def.block, f);
         return;
     }
-    write_words(source.slice_range(start, end).trim_ascii_end(), f);
+    write_word_lists(prelude, f);
     write!(f, space());
     write_block(&def.block, f);
 }
@@ -229,14 +230,60 @@ pub(super) fn write_less_conditional_qualified_rule<'a>(
     let start = rule.span.start;
     let end = rule.block.span.start;
     let has_comments = has_comments_between(start, end, f);
-    if has_comments || rule.guard.conditions.len() > 1 {
-        write_verbatim_prelude_rule(start, &rule.block, has_comments, f);
+    let guard = trim_end(source.slice_range(rule.selector.span().end, end));
+    if has_comments || has_parenthesis_behind_comma(guard) {
+        write_verbatim_prelude_rule(start, &rule.block, f);
         return;
     }
-    let guard = trim_end(source.slice_range(rule.selector.span().end, end));
-    selector::write_guarded_selector_list(&rule.selector, guard, f);
+    let (first, rest) = guard.split_at(comma_outside_parentheses(guard).unwrap_or(guard.len()));
+    selector::write_guarded_selector_list(&rule.selector, first, f);
+    if let Some(rest) = rest.strip_prefix(',') {
+        write!(f, [",", hard_line_break()]);
+        write_word_lists(rest, f);
+    }
     write!(f, space());
     write_block(&rule.block, f);
+}
+
+/// Prettier's selector parser gives up at a `(` behind a comma, and the text prints as it stands.
+fn has_parenthesis_behind_comma(raw: &str) -> bool {
+    let mut rest = raw;
+    while let Some(comma) = comma_outside_parentheses(rest) {
+        rest = rest[comma + 1..].trim_ascii_start();
+        if rest.starts_with('(') {
+            return true;
+        }
+    }
+    false
+}
+
+fn comma_outside_parentheses(raw: &str) -> Option<usize> {
+    let mut depth = 0usize;
+    let mut quote = None;
+    let mut is_escaped = false;
+    raw.bytes().position(|byte| {
+        match byte {
+            _ if is_escaped => is_escaped = false,
+            b'\\' => is_escaped = true,
+            _ if quote.is_some() => quote = quote.filter(|&quote| quote != byte),
+            b'"' | b'\'' => quote = Some(byte),
+            b'(' | b'{' => depth += 1,
+            b')' | b'}' => depth = depth.saturating_sub(1),
+            _ => return byte == b',' && depth == 0,
+        }
+        false
+    })
+}
+
+/// To Prettier, the conditions of a guard are a list of selectors.
+fn write_word_lists<'a>(raw: &'a str, f: &mut CssFormatter<'_, 'a>) {
+    let mut rest = raw;
+    while let Some(comma) = comma_outside_parentheses(rest) {
+        write_words(&rest[..comma], f);
+        write!(f, [",", hard_line_break()]);
+        rest = &rest[comma + 1..];
+    }
+    write_words(rest.trim_ascii_start(), f);
 }
 
 fn write_words<'a>(raw: &'a str, f: &mut CssFormatter<'_, 'a>) {

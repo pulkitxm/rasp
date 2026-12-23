@@ -1751,3 +1751,19 @@ fn the_semicolon_in_a_custom_property_block_stays_in_front_of_a_line_comment() {
 ",
     );
 }
+
+#[test]
+fn the_conditions_of_a_guard_split_where_prettier_does() {
+    check(
+        "a.less",
+        "a when (@a = b), not (@a > 1.50) { c: d }
+.m(@a) when (@a),   not (@b) { c: d }
+.m(@a; @b) when (default()), not (@b > 1.50) and (@c),(@d) { c: d }
+",
+    );
+    check(
+        "a.less",
+        ".m(@a) when (@a = 1.0) /* c */ { c: d }
+",
+    );
+}

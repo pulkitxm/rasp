@@ -300,7 +300,7 @@ pub(super) fn write_statement<'a>(stmt: &Statement<'a>, f: &mut CssFormatter<'_,
         Statement::KeyframeBlock(keyframe_block) => {
             let start = keyframe_block.selectors[0].span().start;
             if has_comments_between(start, keyframe_block.block.span.start, f) {
-                write_verbatim_prelude_rule(start, &keyframe_block.block, false, f);
+                write_verbatim_prelude_rule(start, &keyframe_block.block, f);
                 return;
             }
             for (i, sel) in keyframe_block.selectors.iter().enumerate() {
@@ -337,7 +337,7 @@ fn write_qualified_rule<'a>(rule: &QualifiedRule<'a>, f: &mut CssFormatter<'_, '
     // Reordering them would change which compound they annotate.
     // A trailing `//` comment pushes `{` to the next line.
     if has_comments_between(sel_start, block_start, f) {
-        write_verbatim_prelude_rule(sel_start, &rule.block, false, f);
+        write_verbatim_prelude_rule(sel_start, &rule.block, f);
         return;
     }
     selector::write_selector_list(&rule.selector, selector::SelectorListStyle::Hard, f);
@@ -353,30 +353,23 @@ fn write_qualified_rule<'a>(rule: &QualifiedRule<'a>, f: &mut CssFormatter<'_, '
 /// Prettier prints the prelude verbatim, interior whitespace and newlines included,
 /// unlike selector garbage mode's collapsing.
 fn write_unknown_qualified_rule<'a>(rule: &UnknownQualifiedRule<'a>, f: &mut CssFormatter<'_, 'a>) {
-    write_verbatim_prelude_rule(rule.span.start, &rule.block, false, f);
+    write_verbatim_prelude_rule(rule.span.start, &rule.block, f);
 }
 
 /// Prelude printed verbatim from `start` to the block,
 /// then the block (Prettier's `selector-unknown` path).
-/// Comments inside the prelude ride the verbatim slice;
+/// Comments, numbers and strings in the prelude stay as they stand;
 /// a trailing `//` comment pushes `{` to the next line (`lastLineHasInlineComment`).
-/// `adjust` = Less preludes run number/string adjustment;
-/// CSS raw preludes and commented selectors stay byte-verbatim.
 pub(super) fn write_verbatim_prelude_rule<'a>(
     start: u32,
     block: &SimpleBlock<'a>,
-    adjust: bool,
     f: &mut CssFormatter<'_, 'a>,
 ) {
     let source = f.context().source_text();
     let block_start = block.span.start;
     let raw = source.slice_range(start, block_start).trim_ascii_end();
     let _ = f.context().comments().take_before(block_start);
-    if adjust {
-        value::write_adjusted_verbatim(raw, f);
-    } else {
-        write!(f, text(raw));
-    }
+    write!(f, text(raw));
     if last_line_has_inline_comment(raw) {
         write!(f, hard_line_break());
     } else {
@@ -407,7 +400,7 @@ pub(super) fn write_declaration_until<'a>(
     if let Some(ComponentValue::SassNestingDeclaration(nesting)) = decl.value.last()
         && is_selector_with_call(source.slice_range(decl.colon_span.end, nesting.block.span.start))
     {
-        write_verbatim_prelude_rule(decl.span.start, &nesting.block, false, f);
+        write_verbatim_prelude_rule(decl.span.start, &nesting.block, f);
         return;
     }
     let name_span = to_span(decl.name.span());
