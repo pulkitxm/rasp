@@ -209,7 +209,7 @@ impl<'a> FormatWrite<'a> for AstNode<'_, 'a, FunctionBody<'a>> {
                 statements.iter().find(|statement| !is_dropped_statement(statement));
             let first_node = match (directives.first(), &first_statement) {
                 (Some(directive), _) if is_typescript => Some(directive.span()),
-                (_, statement) => statement.as_ref().map(|statement| statement.span()),
+                (_, statement) => statement.as_ref().map(GetSpan::span),
             };
             let is_ignored =
                 inner.iter().any(|comment| f.comments().is_suppression_comment(comment));

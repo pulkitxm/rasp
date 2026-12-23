@@ -262,8 +262,9 @@ where
     map_text_in_ir_impl(&ir, allocator, &mut map_text, &mut interned_cache).unwrap_or(ir)
 }
 
-/// Turns the line breaks of texts that are measured as one line into ones that count, which break the groups around them:
-/// a host does so where Prettier replaces the line breaks in the strings of the embedded code (Markdown).
+/// Turns the line breaks of texts that are measured as one line into ones that count.
+///
+/// They break the groups around them, as a host needs it where Prettier replaces the line breaks in the strings of the embedded code (Markdown).
 pub fn expand_unbroken_text<'a>(
     ir: ArenaVec<'a, FormatElement<'a>>,
     allocator: &'a Allocator,

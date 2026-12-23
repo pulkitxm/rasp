@@ -398,10 +398,9 @@ pub fn write_suppressed_statement<'a>(
         }
         _ => false,
     };
-    if !f.comments().is_node_suppressed(span, content_end)
-        && !(f.comments().has_suppressions() && has_suppression_in_parentheses())
-        && !has_suppression_comment_before_else(stmt.as_ref(), f)
-    {
+    let is_suppressed = f.comments().is_node_suppressed(span, content_end)
+        || f.comments().has_suppressions() && has_suppression_in_parentheses();
+    if !is_suppressed && !has_suppression_comment_before_else(stmt.as_ref(), f) {
         return false;
     }
     match &stmt.as_kind() {

@@ -1232,7 +1232,7 @@ impl<'a> Comments<'a> {
             let position = start as u32;
             match self.first_comment_after(position) {
                 Some(comment) if comment.span.start == position => {
-                    start = comment.span.end as usize
+                    start = comment.span.end as usize;
                 }
                 _ => return position,
             }
