@@ -123,6 +123,24 @@ const ENUMERABLE_METHODS: &[&str] = &[
     "zip",
 ];
 
+const LOOPS: &[&str] = &[
+    "downto",
+    "each",
+    "each_char",
+    "each_cons",
+    "each_entry",
+    "each_key",
+    "each_line",
+    "each_pair",
+    "each_slice",
+    "each_value",
+    "each_with_index",
+    "each_with_object",
+    "reverse_each",
+    "times",
+    "upto",
+];
+
 fn sources(nodes: &[Node<'_>]) -> String {
     let sources: Vec<_> = nodes.iter().map(|node| node.source()).collect();
     sources.join(", ")
@@ -150,10 +168,10 @@ fn is_shadowed(name: &str, node: Node<'_>, method: Node<'_>) -> bool {
 }
 
 fn is_bound_by_a_match(name: &str, method: Node<'_>) -> bool {
-    let group = format!("(?<{name}>");
+    let groups = [format!("(?<{name}>"), format!("(?'{name}'")];
     method.each_node().any(|node| match node.kind() {
         Kind::MatchVar => node.sym(0) == Some(name),
-        Kind::MatchWithLvasgn => node.source().contains(&group),
+        Kind::MatchWithLvasgn => groups.iter().any(|group| node.source().contains(group)),
         _ => false,
     })
 }
@@ -177,10 +195,7 @@ fn is_result_used(node: Node<'_>) -> bool {
         Kind::Class | Kind::Module | Kind::Sclass => !is_last,
         Kind::Def => !is_last || parent.method_name() != "initialize",
         kind if kind.is_any_block() && is_condition => is_result_used(parent),
-        kind if kind.is_any_block() => {
-            let method = parent.method_name();
-            !(method.starts_with("each") || method == "times")
-        }
+        kind if kind.is_any_block() => !parent.is_method_in(LOOPS),
         _ => true,
     }
 }

@@ -26,7 +26,11 @@ struct MultipleComparison {
 }
 
 const CHANGING_READERS: &[&str] = &[
+    "<<",
     "ask",
+    "delete",
+    "delete_at",
+    "delete_if",
     "deq",
     "dequeue",
     "getbyte",
@@ -46,11 +50,13 @@ const CHANGING_READERS: &[&str] = &[
     "readpartial",
     "receive",
     "recv",
+    "resume",
     "scan",
     "scan_until",
     "shift",
     "sysread",
     "take",
+    "unshift",
 ];
 
 pub(crate) fn changes_on_every_call(variable: Node<'_>) -> bool {
