@@ -2,7 +2,7 @@ use super::Rule;
 use crate::lint::file::File;
 use crate::lint::options::Options;
 use crate::lint::report::Report;
-use crate::lint::scopes::is_local_name;
+use crate::lint::scopes::{is_conditional_member, is_declared_around, is_local_name};
 use crate::syntax::{
     ActorDeclSyntax, ClassDeclSyntax, DeclReferenceExprSyntax, EnumDeclSyntax, ExtensionDeclSyntax,
     IdentifierTypeSyntax, MacroExpansionExprSyntax, MemberAccessExprSyntax, MemberTypeSyntax,
@@ -266,7 +266,12 @@ fn is_replaceable(name: TokenSyntax<'_>) -> bool {
     let follows_module = name
         .previous_token()
         .is_some_and(|previous| previous.text() == "::");
-    !is_out_of_scope && !follows_module && !is_local_name(*name, name.text().trim_matches('`'))
+    let text = name.text().trim_matches('`');
+    !is_out_of_scope
+        && !follows_module
+        && !is_local_name(*name, text)
+        && !is_declared_around(*name, text)
+        && !is_conditional_member(*name, text)
 }
 
 #[cfg(test)]
@@ -305,5 +310,15 @@ mod tests {
             fixed("prefer_self_in_static_references", "struct A: B<A> { }"),
             "struct A: B<A> { }"
         );
+    }
+
+    #[test]
+    fn keeps_the_name_of_another_type_with_the_same_name() {
+        for source in [
+            "struct A {\n  func f() { b(A.c); struct A { } }\n}",
+            "struct A {\n#if DEBUG\n  struct A { }\n#endif\n  func f() { b(A.c) }\n}",
+        ] {
+            assert_eq!(fixed("prefer_self_in_static_references", source), source);
+        }
     }
 }

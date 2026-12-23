@@ -59,13 +59,21 @@ pub(crate) fn format(path: &Path, text: &str) -> Result<String> {
     if !text.starts_with("#!") {
         return format_code(path, text);
     }
-    let (shebang, rest) = text.split_once('\n').unwrap_or((text, ""));
+    let is_line_break = |next: char| matches!(next, '\n' | '\r');
+    let (shebang, rest) = text.split_at(text.find(is_line_break).unwrap_or(text.len()));
+    let rest = rest
+        .strip_prefix("\r\n")
+        .or_else(|| rest.strip_prefix(is_line_break))
+        .unwrap_or(rest);
     let formatted = format_code(path, &format!("\n{rest}"))?;
     let formatted = formatted.trim_start_matches('\n');
     if formatted == rest.trim_start() && rest.contains("// swift-format-ignore-file") {
         return Ok(text.to_owned());
     }
-    let gap = if rest.trim_start_matches([' ', '\t', '\r']).starts_with('\n') {
+    let gap = if rest
+        .trim_start_matches([' ', '\t'])
+        .starts_with(is_line_break)
+    {
         "\n\n"
     } else {
         "\n"

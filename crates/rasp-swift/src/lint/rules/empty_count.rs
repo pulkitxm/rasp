@@ -3,7 +3,7 @@ use crate::lint::calls::is_zero;
 use crate::lint::file::File;
 use crate::lint::options::Options;
 use crate::lint::report::Report;
-use crate::lint::scopes::is_local_name;
+use crate::lint::scopes::{is_local_name, variables_of};
 use crate::syntax::{
     DeclReferenceExprSyntax, ExprSyntax, InfixOperatorExprSyntax, MacroExpansionDeclSyntax,
     MacroExpansionExprSyntax, MemberAccessExprSyntax, OptionalChainingExprSyntax, Syntax,
@@ -16,6 +16,7 @@ const REASON: &str = "Prefer checking `isEmpty` over comparing `count` to zero";
 
 fn check(file: &File<'_>, options: &Options, report: &mut Report<'_, '_>) {
     let only_after_dot = options.bool("only_after_dot", false);
+    let mut names_emptiness = None;
     for comparison in file.folded_nodes::<InfixOperatorExprSyntax<'_>>() {
         let (left, right) = (comparison.left_operand(), comparison.right_operand());
         let operator = file.text(*comparison.operator());
@@ -38,6 +39,8 @@ fn check(file: &File<'_>, options: &Options, report: &mut Report<'_, '_>) {
         report.at(name.start_position(), REASON);
         if let Some(prefix) = replacement_prefix(operator)
             && can_replace(file, comparison, counted)
+            && !(is_own_count(counted)
+                && *names_emptiness.get_or_insert_with(|| variables_of(file).contains("isEmpty")))
         {
             let before = &file.source[counted.start_position()..name.start_position()];
             report.edit(
@@ -80,6 +83,17 @@ fn count_name<'a>(expression: ExprSyntax<'a>, only_after_dot: bool) -> Option<To
     (name.text() == "count").then_some(name)
 }
 
+fn is_own_count(counted: ExprSyntax<'_>) -> bool {
+    counted
+        .as_::<MemberAccessExprSyntax<'_>>()
+        .is_none_or(|access| {
+            access
+                .base()
+                .and_then(|base| base.as_::<DeclReferenceExprSyntax<'_>>())
+                .is_some_and(|base| base.base_name().text() == "self")
+        })
+}
+
 fn can_replace(
     file: &File<'_>,
     comparison: InfixOperatorExprSyntax<'_>,
@@ -111,5 +125,28 @@ fn is_rule_macro(node: Syntax<'_>) -> bool {
                     && call.trailing_closure().is_some()
                     && call.additional_trailing_closures().is_empty()
             })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::lint::testing::fixed;
+
+    #[test]
+    fn a_property_never_becomes_its_own_value() {
+        for source in [
+            "struct A { var isEmpty: Bool { count == 0 } }",
+            "struct A { var isEmpty: Bool { self.count == 0 } }",
+            "struct A { func f(isEmpty: Bool) -> Bool { count == 0 } }",
+        ] {
+            assert_eq!(fixed("empty_count", source), source);
+        }
+        assert_eq!(
+            fixed(
+                "empty_count",
+                "struct A { var isEmpty: Bool { b.count == 0 } }"
+            ),
+            "struct A { var isEmpty: Bool { b.isEmpty } }"
+        );
     }
 }

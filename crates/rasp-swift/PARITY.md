@@ -380,7 +380,7 @@ The examples of the documentation of each finished rule, with the result of the 
 | comment_spacing                                          | `//` before a combining accent becomes `/ /`, which is no comment                                                                                                      |
 | control_statement                                        | `catch (a) where b` becomes `catch awhere b`; `guard(a)else{}` becomes `guard aelse{}`                                                                                 |
 | duplicate_imports                                        | Removes `@testable` and `@_exported` imports next to a plain one, and imports that are otherwise only inside `#if`                                                     |
-| empty_count                                              | `count < 0` becomes `!isEmpty`, `count >= 0` becomes `isEmpty`, `x?.count == 0` becomes `x?.isEmpty`                                                                   |
+| empty_count                                              | `count < 0` becomes `!isEmpty`, `count >= 0` becomes `isEmpty`, `x?.count == 0` becomes `x?.isEmpty`; `var isEmpty: Bool { count == 0 }` becomes `var isEmpty: Bool { isEmpty }`, which never ends                                                                   |
 | empty_parameters                                         | `(Void) -> Int` becomes `() -> Int`, which stops `{ _ in 1 }` and `f(())` from compiling                                                                               |
 | implicit_optional_initialization                         | With `style: never`, `var x: Int? = 1` loses its value                                                                                                                 |
 | explicit_init                                            | `{ Type in Type.init(1) }` becomes `{ Type in Type(1) }`, where `Type` is a variable                                                                                   |
@@ -418,8 +418,8 @@ The examples of the documentation of each finished rule, with the result of the 
 | period_spacing                                           | Deletes the wrong characters after characters outside ASCII                                                                                                            |
 | prefer_condition_list                                    | `if(a && b)` becomes `ifa, b`; removes parentheses that the lint does not report; hangs on `if a && (b, c) {}`                                                         |
 | prefer_key_path                                          | `.map { $0.provideScope(for:testCase:performing:) }` becomes `.map(\.provideScope)`                                                                                    |
-| prefer_self_in_static_references                         | Replaces names that a local type shadows                                                                                                                               |
-| redundant_self                                           | `#selector(self.a(_:))` becomes `#selector(a)`                                                                                                                         |
+| prefer_self_in_static_references                         | Replaces names that a local type shadows, also when it is declared later or inside `#if`                                                                                                                               |
+| redundant_self                                           | `#selector(self.a(_:))` becomes `#selector(a)`; `self.a` becomes `a` before a local `let a` that takes its place                                                                                                                         |
 | return_value_from_void_function                          | `get { return nil }` in a type inside a function becomes `get { nil` + newline + `return }`; repeats the comment behind `return`                                       |
 | self_binding                                             | Renames the new name but not its uses                                                                                                                                  |
 | sorted_imports                                           | Joins a comment and an import into one line; moves `swiftlint:` comments                                                                                               |
@@ -432,7 +432,7 @@ The examples of the documentation of each finished rule, with the result of the 
 | comma, empty_enum_arguments                              | `a /* b */, c` and `.a( /* b */_)` lose the comment                                                                                                                    |
 | unused_closure_parameter                                 | `{ a in if let a { } }` becomes `{ _ in if let a { } }`                                                                                                                |
 
-One fix is the same here although it can break code: `empty_count` writes `isEmpty` for `count == 0`, and a type of your own may have a `count` and no `isEmpty`. Neither tool knows the types.
+Two fixes are the same here although they can break code, because neither tool knows the types. `empty_count` writes `isEmpty` for `count == 0`, and a type of your own may have a `count` and no `isEmpty`. `lower_acl_than_parent` removes `public` from a method that a `@usableFromInline` protocol asks for.
 
 ### Not comparable
 
@@ -445,7 +445,7 @@ None of these occur in the files compared above.
 - `expiring_todo` compares dates with the current day in UTC, SwiftLint with the day of the local time zone.
 - `sorted_enum_cases` and `sorted_imports` may order names with characters outside ASCII in another way.
 - rasp runs some regular expressions of custom rules that SwiftLint cannot read and drops with a warning, such as `{a}`, `x{,3}` and `\K`. It cannot read `\X` and `\N{NAME}`: it names the rule and reports the run as incomplete.
-- When a custom rule matches at the very end of a file, SwiftLint reports line 1 and column 1. rasp reports the place of the match.
+- When a custom rule matches at the very end of a file, or its `capture_group` takes no part in the match, SwiftLint reports line 1 and column 1. rasp reports the place of the match.
 - rasp names every unknown option of a rule; SwiftLint names only some of them.
 - In `included`, `?` and `[!x]` match a letter outside ASCII; SwiftLint reads bytes on Linux and does not.
 - In a chain of calls on a key path, `multiline_function_chains` may see one call more or less.

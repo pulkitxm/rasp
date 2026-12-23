@@ -211,4 +211,14 @@ mod tests {
             "class A { func f() { self /* why */ .x() } }"
         );
     }
+
+    #[test]
+    fn keeps_self_when_a_later_local_name_would_take_its_place() {
+        for source in [
+            "struct A { func f() { b { [self] in func g() { self.c }; let c = 1; g() } } }",
+            "struct A { func f() { b { [self] in self.c()\n#if DEBUG\nfunc c() { }\n#endif\n} } }",
+        ] {
+            assert_eq!(fixed("redundant_self", source), source);
+        }
+    }
 }

@@ -163,7 +163,7 @@ impl<'a> SyntaxVisitor<'a> for Finder<'a> {
             let is_wrapper =
                 |prefix| self.is_wrapped && name.strip_prefix(prefix) == Some(self.name);
             (name == self.name || is_wrapper('$') || is_wrapper('_'))
-                && !self.declarations.contains(self.name)
+                && !self.declarations.contains(name)
         });
         self.declarations.enter(node);
         VisitorContinueKind::VisitChildren
@@ -263,7 +263,7 @@ mod tests {
         assert_marked(
             "unused_parameter",
             "",
-            "f { $a in a }\nf { $a in _a }\nf { $a in $a }\nf { ($a: Binding<B>) in a }\nf { ↓$a in b }",
+            "f { $a in a }\nf { $a in _a }\nf { $a in $a }\nf { ($a: Binding<B>) in a }\nf { ↓$a in b }\nfunc f(@W ↓a: Int) { let _a = 1; _a }",
         );
     }
 }

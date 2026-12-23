@@ -28,6 +28,7 @@ use config::Configuration;
 use context::{Context, Repair};
 
 const BYTE_ORDER_MARK: char = '\u{feff}';
+const FILE_IGNORE_DIRECTIVE: &str = "swift-format-ignore-file";
 const MAXIMUM_PASSES: usize = 8;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -55,6 +56,21 @@ impl std::error::Error for FormatError {}
 
 pub fn format(source: &str, config: &Configuration) -> Result<String, FormatError> {
     if source.contains('\r') {
+        if source.contains(FILE_IGNORE_DIRECTIVE) {
+            let written = without_byte_order_mark(source);
+            let output = format_with(source, config, &[])?;
+            if output == written {
+                return Ok(source.to_owned());
+            }
+            if output.trim_start() == written.trim_start() {
+                return Ok(output);
+            }
+        }
+        if source.contains("\\\r") && source.contains("#/") {
+            return Err(FormatError::Unsafe(
+                "a regular expression may match its carriage returns".to_owned(),
+            ));
+        }
         return format(&source.replace("\r\n", "\n").replace('\r', "\n"), config);
     }
     let result = format_until_stable(source, config, &[]);
@@ -178,6 +194,27 @@ mod tests {
     fn a_string_with_windows_line_breaks_is_formatted() {
         let source = "let  a = \"\"\"\n    b\n\n      c\n    \"\"\"\n";
         assert_eq!(formatted(&source.replace('\n', "\r\n")), formatted(source));
+    }
+
+    #[test]
+    fn an_ignored_file_keeps_its_carriage_returns() {
+        for source in [
+            "// swift-format-ignore-file\r\nlet  a = 1\r\n",
+            "// swift-format-ignore-file\rlet  a = 1\r",
+        ] {
+            assert_eq!(formatted(source), source);
+        }
+        assert_eq!(
+            formatted("// swift-format-ignore-file: OrderedImports\r\nlet  a = 1\r\n"),
+            "// swift-format-ignore-file: OrderedImports\nlet a = 1\n"
+        );
+    }
+
+    #[test]
+    fn an_escaped_carriage_return_of_a_regular_expression_is_not_lost() {
+        let source = "let a = #/\r\n  b\\\r\n/#\r\n";
+        let result = format(source, &Configuration::default());
+        assert!(matches!(result, Err(FormatError::Unsafe(_))));
     }
 
     #[test]

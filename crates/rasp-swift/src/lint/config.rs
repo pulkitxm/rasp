@@ -210,6 +210,14 @@ const RULES_WITHOUT_SEVERITY: [&str; 10] = [
     "type_name",
 ];
 
+const RULES_THAT_IGNORE_SEVERITY: [&str; 5] = [
+    "closure_body_length",
+    "enum_case_associated_values_count",
+    "function_body_length",
+    "generic_type_name",
+    "missing_docs",
+];
+
 const RULES_WITH_PLAIN_SEVERITY: [&str; 2] = ["deployment_target", "file_header"];
 
 const RULES_WITH_LEVELS_ONLY: [&str; 3] = [
@@ -238,6 +246,13 @@ fn checked_options(name: &str, value: &Value, warnings: &mut Vec<String>) -> Opt
     if RULES_WITHOUT_SEVERITY.contains(&rule.id) {
         _ = reads.known.remove("severity");
     }
+    if RULES_WITHOUT_SEVERITY
+        .iter()
+        .chain(&RULES_THAT_IGNORE_SEVERITY)
+        .any(|id| *id == rule.id)
+    {
+        _ = reads.invalid.remove("severity");
+    }
     let has_other_options = [&reads, &reads_of(rule, &Value::Null)]
         .into_iter()
         .flat_map(|reads| &reads.known)
@@ -247,7 +262,7 @@ fn checked_options(name: &str, value: &Value, warnings: &mut Vec<String>) -> Opt
             .as_str()
             .is_some_and(|name| Severity::from_name(name).is_some())
     };
-    let is_number = |value: &Value| value.is_number();
+    let is_number = |value: &Value| value.as_i64().is_some();
     let is_valid = match value {
         Value::Mapping(mapping) => {
             let severity = mapping.get("severity");
@@ -264,7 +279,7 @@ fn checked_options(name: &str, value: &Value, warnings: &mut Vec<String>) -> Opt
         }
         value => {
             !RULES_WITH_OPTIONS_ONLY.contains(&rule.id)
-                && (has_other_options || has_severity(value))
+                && (has_severity(value) || has_other_options && !value.is_string())
         }
     };
     if !is_valid {
@@ -702,6 +717,9 @@ mod tests {
         for text in [
             "identifier_name: {severity: error}",
             "identifier_name: warning",
+            "colon: loud",
+            "function_body_length: 5.5",
+            "line_length: {severity: loud, warning: 10}",
             "function_body_length: warning",
             "file_header: {severity: {severity: error}}",
         ] {
@@ -709,5 +727,18 @@ mod tests {
         }
         assert!(warnings("function_body_length: 60").is_empty());
         assert!(warnings("trailing_whitespace: {severity: {severity: error}}").is_empty());
+    }
+
+    #[test]
+    fn a_severity_that_a_rule_ignores_keeps_its_other_options() {
+        for (rule, options) in [
+            ("line_length", "{severity: loud, warning: 5}"),
+            ("function_body_length", "{severity: loud, warning: 1}"),
+        ] {
+            let config = Configuration::from_yaml(&format!("{rule}: {options}")).unwrap();
+            let source = "func call() {\n  one()\n  two()\n  three()\n}\n";
+            let found = crate::lint::lint(Path::new("a.swift"), source, &config).unwrap();
+            assert!(found.iter().any(|found| found.rule == rule), "{rule}");
+        }
     }
 }

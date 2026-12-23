@@ -22,7 +22,7 @@ fn check(file: &File<'_>, _options: &Options, report: &mut Report<'_, '_>) {
     let overridden: FxHashSet<_> = file
         .nodes::<FunctionDeclSyntax<'_>>()
         .filter(|function| has_modifier(function.modifiers(), Keyword::Override))
-        .map(|function| function.name().text())
+        .map(|function| plain_name(function))
         .collect();
     let mut check_parameters = |owner, parameters, bodies: &[Syntax<'_>]| {
         check_parameters(file, &overridden, owner, parameters, bodies, report);
@@ -105,6 +105,10 @@ fn check_parameters(
     }
 }
 
+fn plain_name(function: FunctionDeclSyntax<'_>) -> &str {
+    function.name().text().trim_matches('`')
+}
+
 fn may_be_overridden(overridden: &FxHashSet<&str>, member: Syntax<'_>) -> bool {
     let has = |member: Syntax<'_>, keyword| {
         member
@@ -137,7 +141,7 @@ fn may_be_overridden(overridden: &FxHashSet<&str>, member: Syntax<'_>) -> bool {
         && (!is_local_to_file
             || member
                 .as_::<FunctionDeclSyntax<'_>>()
-                .is_none_or(|function| overridden.contains(function.name().text())))
+                .is_none_or(|function| overridden.contains(plain_name(function))))
 }
 
 fn escaping_attribute(type_: TypeSyntax<'_>) -> Option<AttributeSyntax<'_>> {
@@ -222,7 +226,7 @@ mod tests {
             format!("class A: B {{ override {method} }}"),
             format!("final class A: B {{ override {method} }}"),
             format!("class A {{ {method} }}"),
-            format!("class A {{ private {method} }}; class B: A {{ override func m() {{ }} }}"),
+            format!("class A {{ private {method} }}; class B: A {{ override func `m`() {{ }} }}"),
             format!("class A {{\n#if DEBUG\n{method}\n#endif\n}}"),
         ] {
             assert_eq!(fixed("unneeded_escaping", &source), source);

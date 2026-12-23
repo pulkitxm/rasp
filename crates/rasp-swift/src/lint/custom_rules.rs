@@ -66,6 +66,9 @@ impl CustomRule {
             .string("regex")
             .ok_or_else(|| format!("the custom rule {id} has no regex"))?;
         let build = |pattern: &str| {
+            if pattern.is_empty() {
+                return Err(format!("the custom rule {id} has an empty regex"));
+            }
             RegexBuilder::new(&format!("(?ms){pattern}"))
                 .backtrack_limit(MAXIMUM_STEPS)
                 .build()
@@ -97,6 +100,14 @@ impl CustomRule {
                 "the regex of the custom rule {id} has a character by name, which rasp cannot read"
             ));
         }
+        let severity = options.string("severity").map(Severity::from_name);
+        if severity == Some(None) {
+            return Err(format!("the custom rule {id} has an unknown severity"));
+        }
+        let is_negative = |value: &Value| value.as_i64().is_some_and(i64::is_negative);
+        if options.get("capture_group").is_some_and(is_negative) {
+            return Err(format!("the custom rule {id} has a negative capture group"));
+        }
         let regex = compile(pattern)?;
         let capture_group = options.usize("capture_group").unwrap_or(0);
         if capture_group >= regex.captures_len() {
@@ -116,10 +127,7 @@ impl CustomRule {
                 .string("message")
                 .unwrap_or("Regex matched")
                 .to_owned(),
-            severity: options
-                .string("severity")
-                .and_then(Severity::from_name)
-                .unwrap_or(Severity::Warning),
+            severity: severity.flatten().unwrap_or(Severity::Warning),
             included: list("included")?,
             excluded: list("excluded")?,
             kinds: match (kinds("match_kinds")?, kinds("excluded_match_kinds")?) {
@@ -169,9 +177,8 @@ impl CustomRule {
                 position = whole.start();
                 continue;
             }
-            if let Some(group) = captures.get(self.capture_group)
-                && self.kinds.accept(ranges, whole.start(), whole.end())
-            {
+            if self.kinds.accept(ranges, whole.start(), whole.end()) {
+                let group = captures.get(self.capture_group).unwrap_or(whole);
                 violations.push(Violation {
                     rule: self.id.clone().into(),
                     severity: self.severity,
@@ -260,6 +267,7 @@ fn without_icu_syntax(pattern: &str) -> String {
     let mut plain = String::with_capacity(pattern.len());
     let mut rest = pattern;
     let mut open_sets = 0_usize;
+    let mut ignores_blanks = false;
     while let Some(first) = rest.chars().next() {
         if let Some(quoted) = rest.strip_prefix(r"\Q") {
             let (text, after) = quoted.split_once(r"\E").unwrap_or((quoted, ""));
@@ -291,8 +299,18 @@ fn without_icu_syntax(pattern: &str) -> String {
             rest = &rest[2..];
             continue;
         }
-        if open_sets > 0 && (first.is_ascii_whitespace() || matches!(first, '#' | '~')) {
-            plain.push_str(&format!(r"\x{{{:X}}}", u32::from(first)));
+        if let Some(flags) = rest.strip_prefix("(?") {
+            ignores_blanks |= flags
+                .chars()
+                .take_while(char::is_ascii_alphabetic)
+                .any(|flag| flag == 'x');
+        }
+        if open_sets > 0 && ignores_blanks && first.is_ascii_whitespace() {
+            rest = &rest[1..];
+            continue;
+        }
+        if open_sets > 0 && first == '~' {
+            plain.push_str(r"\~");
             rest = &rest[1..];
             continue;
         }
@@ -314,6 +332,16 @@ fn line_starts_before_the_end(pattern: &str) -> Option<String> {
     let mut open_sets = 0_usize;
     let mut characters = pattern.chars();
     while let Some(next) = characters.next() {
+        if next == '(' && characters.as_str().starts_with("?#") {
+            strict.push(next);
+            for skipped in characters.by_ref() {
+                strict.push(skipped);
+                if skipped == ')' {
+                    break;
+                }
+            }
+            continue;
+        }
         match next {
             '[' => open_sets += 1,
             ']' => open_sets = open_sets.saturating_sub(1),
@@ -402,7 +430,8 @@ mod tests {
             (r"^[[:Alpha:]]$", "\u{e9}", "1"),
             (r"^[[:print:]]$", " ", "\t"),
             (r"^[:][a:]$", ":a", "aa"),
-            (r"^(?x)[ a ]b$", " b", "b"),
+            (r"^(?x)[ a ]b$", "ab", " b"),
+            (r"^[ a ]b$", " b", "b"),
             (r"^[~~]$", "~", "a"),
             (r"^\cI\011$", "\t\t", "II"),
         ] {
@@ -418,6 +447,7 @@ mod tests {
             ("^$", &["2:1"][..]),
             (r"^\s*$", &["2:1"]),
             ("^(?!let)", &["2:1"]),
+            ("(?#^ note)b", &["3:5"]),
             (r"\s*$", &["1:6", "2:1", "3:6", "4:1"]),
             ("e*(?=t)", &["1:2", "1:3", "3:2", "3:3"]),
         ] {
@@ -435,5 +465,29 @@ mod tests {
                 .collect();
             assert_eq!(places, expected, "{pattern}");
         }
+    }
+
+    #[test]
+    fn a_rule_that_swiftlint_refuses_does_not_run() {
+        for option in [
+            "excluded: ''",
+            "included: ['']",
+            "severity: loud",
+            "capture_group: -1",
+        ] {
+            let options = format!("custom_rules: {{a: {{regex: b, {option}}}}}");
+            let config = Configuration::from_yaml(&options).expect("the configuration is valid");
+            assert_eq!(config.broken_rules().len(), 1, "{option}");
+        }
+    }
+
+    #[test]
+    fn a_match_without_the_captured_group_is_still_a_finding() {
+        let options =
+            "only_rules: [custom_rules]\ncustom_rules: {a: {regex: '(let)|b', capture_group: 1}}";
+        let config = Configuration::from_yaml(options).expect("the configuration is valid");
+        let found = lint(Path::new("a.swift"), "let b\n", &config).expect("the source is valid");
+        let places: Vec<_> = found.iter().map(|found| found.location.character).collect();
+        assert_eq!(places, [Some(1), Some(5)]);
     }
 }

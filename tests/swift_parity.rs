@@ -1247,3 +1247,27 @@ fn fixes_keep_a_wrapped_parameter_and_an_overridden_method() {
         source
     );
 }
+
+#[test]
+fn an_ignored_file_keeps_every_byte() {
+    let sources = [
+        "// swift-format-ignore-file\r\nlet  a = 1\r\n",
+        "#!/usr/bin/env swift\r\n// swift-format-ignore-file\r\nlet  a = 1\r\n",
+        "#!/usr/bin/env swift\r// swift-format-ignore-file\rlet  a = 1\r",
+        "#!/usr/bin/env swift\n\n// swift-format-ignore-file\r\nlet  a = 1\r\n",
+    ];
+    for source in sources {
+        let (_dir, root) = project_with(&[("a.swift", source)]);
+        assert!(rasp(&root, &["fmt", "."]).status.success());
+        assert_eq!(
+            std::fs::read_to_string(root.join("a.swift")).unwrap(),
+            source
+        );
+    }
+    let (_dir, root) = project_with(&[("a.swift", "#!/usr/bin/env swift\rlet  a = 1\r")]);
+    assert!(rasp(&root, &["fmt", "."]).status.success());
+    assert_eq!(
+        std::fs::read_to_string(root.join("a.swift")).unwrap(),
+        "#!/usr/bin/env swift\nlet a = 1\n"
+    );
+}

@@ -1,3 +1,6 @@
+use rustc_hash::FxHashSet;
+
+use super::file::File;
 use crate::syntax::{
     AccessorDeclSyntax, CatchClauseSyntax, CatchItemSyntax, ClosureCaptureSyntax,
     ClosureExprSyntax, ClosureParameterSyntax, ClosureShorthandParameterSyntax, ForStmtSyntax,
@@ -6,6 +9,20 @@ use crate::syntax::{
     PatternBindingSyntax, SubscriptDeclSyntax, SwitchCaseItemSyntax, SwitchCaseSyntax, Syntax,
     SyntaxKind, TokenSyntax, TypeAliasDeclSyntax, VariableDeclSyntax, WhileStmtSyntax,
 };
+
+pub fn variables_of<'a>(file: &File<'a>) -> FxHashSet<&'a str> {
+    let patterns = file.nodes::<IdentifierPatternSyntax<'_>>();
+    let shorthands = file.nodes::<ClosureShorthandParameterSyntax<'_>>();
+    let closures = file.nodes::<ClosureParameterSyntax<'_>>();
+    let functions = file.nodes::<FunctionParameterSyntax<'_>>();
+    patterns
+        .map(IdentifierPatternSyntax::identifier)
+        .chain(shorthands.map(ClosureShorthandParameterSyntax::name))
+        .chain(closures.map(|node| node.second_name().unwrap_or(node.first_name())))
+        .chain(functions.map(|node| node.second_name().unwrap_or(node.first_name())))
+        .map(TokenSyntax::text)
+        .collect()
+}
 
 pub fn is_local_name(node: Syntax<'_>, name: &str) -> bool {
     node.ancestors_or_self()
@@ -19,14 +36,42 @@ pub fn is_local_name_in_type(node: Syntax<'_>, name: &str) -> bool {
 }
 
 pub fn is_declared_around(node: Syntax<'_>, name: &str) -> bool {
-    node.ancestors()
-        .filter(|list| list.kind() == SyntaxKind::CodeBlockItemList && is_local_list(*list))
-        .flat_map(Syntax::children)
-        .any(|item| {
-            item.child(0)
-                .and_then(declared_name)
-                .is_some_and(|declared| is_named(declared, name))
+    node.ancestors_or_self().any(|child| {
+        child.parent().is_some_and(|list| {
+            list.kind() == SyntaxKind::CodeBlockItemList
+                && is_local_list(list)
+                && list
+                    .children()
+                    .filter(|item| *item != child || !is_guard(*item))
+                    .any(|item| declares(item.child(0), name))
         })
+    })
+}
+
+fn is_guard(item: Syntax<'_>) -> bool {
+    item.child(0)
+        .is_some_and(|item| item.kind() == SyntaxKind::GuardStmt)
+}
+
+pub fn is_conditional_member(node: Syntax<'_>, name: &str) -> bool {
+    node.ancestors()
+        .filter(|list| list.kind() == SyntaxKind::MemberBlockItemList)
+        .flat_map(Syntax::children)
+        .filter_map(|item| item.child(0))
+        .filter(|member| member.kind() == SyntaxKind::IfConfigDecl)
+        .any(|condition| declares_member(condition, name))
+}
+
+fn declares_member(node: Syntax<'_>, name: &str) -> bool {
+    declared_name(node).is_some_and(|declared| is_named(declared, name))
+        || matches!(
+            node.kind(),
+            SyntaxKind::IfConfigClause
+                | SyntaxKind::IfConfigClauseList
+                | SyntaxKind::IfConfigDecl
+                | SyntaxKind::MemberBlockItem
+                | SyntaxKind::MemberBlockItemList
+        ) && node.children().any(|child| declares_member(child, name))
 }
 
 fn is_introduced_beside(child: Syntax<'_>, name: &str) -> bool {

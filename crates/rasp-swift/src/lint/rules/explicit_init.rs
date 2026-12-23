@@ -1,14 +1,12 @@
-use rustc_hash::FxHashSet;
-
 use super::Rule;
 use crate::lint::calls::starts_uppercase;
 use crate::lint::file::File;
 use crate::lint::options::Options;
 use crate::lint::report::Report;
+use crate::lint::scopes::variables_of;
 use crate::syntax::{
-    ClosureParameterSyntax, ClosureShorthandParameterSyntax, DeclReferenceExprSyntax, ExprSyntax,
-    FunctionCallExprSyntax, FunctionParameterSyntax, GenericSpecializationExprSyntax,
-    IdentifierPatternSyntax, MemberAccessExprSyntax, TokenSyntax,
+    DeclReferenceExprSyntax, ExprSyntax, FunctionCallExprSyntax, GenericSpecializationExprSyntax,
+    MemberAccessExprSyntax,
 };
 
 pub const RULE: Rule = Rule::warning("explicit_init", check).opt_in();
@@ -47,20 +45,6 @@ fn check(file: &File<'_>, options: &Options, report: &mut Report<'_, '_>) {
             _ => {}
         }
     }
-}
-
-fn variables_of<'a>(file: &File<'a>) -> FxHashSet<&'a str> {
-    let patterns = file.nodes::<IdentifierPatternSyntax<'_>>();
-    let shorthands = file.nodes::<ClosureShorthandParameterSyntax<'_>>();
-    let closures = file.nodes::<ClosureParameterSyntax<'_>>();
-    let functions = file.nodes::<FunctionParameterSyntax<'_>>();
-    patterns
-        .map(IdentifierPatternSyntax::identifier)
-        .chain(shorthands.map(ClosureShorthandParameterSyntax::name))
-        .chain(closures.map(|node| node.second_name().unwrap_or(node.first_name())))
-        .chain(functions.map(|node| node.second_name().unwrap_or(node.first_name())))
-        .map(TokenSyntax::text)
-        .collect()
 }
 
 fn is_type_name(file: &File<'_>, expression: ExprSyntax<'_>) -> bool {
