@@ -513,8 +513,18 @@ impl Seen {
         stamp
     }
 
-    fn real_folder(&mut self, from: &Path, to: &Path) -> Option<PathBuf> {
-        let mut real = from.to_path_buf();
+    fn real_folder(&mut self, path: &Path) -> Option<PathBuf> {
+        self.follow(PathBuf::new(), &std::path::absolute(path).ok()?)
+    }
+
+    fn under(&mut self, base: &Path, folder: &Path) -> Option<PathBuf> {
+        if cfg!(windows) {
+            return self.real_folder(&base.join(folder));
+        }
+        self.follow(base.to_path_buf(), folder)
+    }
+
+    fn follow(&mut self, mut real: PathBuf, to: &Path) -> Option<PathBuf> {
         for part in to.components() {
             match part {
                 Component::CurDir => {}
@@ -537,7 +547,7 @@ impl Seen {
     }
 
     fn real_file(&mut self, path: &Path) -> Option<PathBuf> {
-        let folder = self.real_folder(Path::new(""), path.parent()?)?;
+        let folder = self.real_folder(path.parent()?)?;
         Some(folder.join(path.file_name()?))
     }
 
@@ -577,9 +587,10 @@ impl Stamps {
         }
         let mut real_bases = BTreeSet::new();
         for base in bases {
-            let real = seen.real_folder(Path::new(""), base);
-            write_stamp(&mut hasher, real.as_ref().and_then(|real| seen.stamp(real)));
-            real_bases.extend(real);
+            let folder = seen.real_folder(base);
+            let real = folder.clone().or_else(|| seen.real_file(base));
+            write_stamp(&mut hasher, real.and_then(|real| seen.stamp(&real)));
+            real_bases.extend(folder);
         }
         let searched: HashSet<&Path> = bases.iter().map(PathBuf::as_path).collect();
         let included = deps
@@ -592,7 +603,7 @@ impl Stamps {
         let mut found = BTreeSet::new();
         for (folder, names) in by_folder(included) {
             for base in &real_bases {
-                if let Some(place) = seen.real_folder(base, folder) {
+                if let Some(place) = seen.under(base, folder) {
                     let present = seen.present(place.clone(), &names);
                     found.extend(present.into_iter().map(|name| place.join(name)));
                 }
@@ -998,6 +1009,21 @@ mod tests {
             .unwrap_or_else(PoisonError::into_inner);
         assert_eq!(seen.files.len(), 8);
         assert_eq!(seen.folders.len(), 4);
+    }
+
+    #[test]
+    fn a_header_map_that_changes_changes_the_digest() {
+        let (dir, _, _) = project(1, 0);
+        let map = dir.path().join("project.hmap");
+        let write =
+            |text: &str| std::fs::write(&map, text).unwrap_or_else(|error| panic!("{error}"));
+        let digest = || Stamps::default().digest(&[], std::slice::from_ref(&map), &[]);
+        let absent = digest();
+        write("a");
+        let first = digest();
+        assert_ne!(first, absent);
+        write("ab");
+        assert_ne!(digest(), first);
     }
 
     #[cfg(unix)]

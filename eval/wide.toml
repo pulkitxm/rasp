@@ -117,3 +117,99 @@ repo = "nvm-sh/nvm"
 class = "tool failure"
 command = "lint (second run)"
 issue = 287
+
+[[known]]
+repo = "TanStack/query"
+class = "error exit"
+command = "lint"
+issue = 304
+
+[[known]]
+repo = "TanStack/query"
+class = "error exit"
+command = "lint (second run)"
+issue = 304
+
+[[known]]
+repo = "vercel/turborepo"
+class = "error exit"
+command = "lint"
+issue = 304
+
+[[known]]
+repo = "vercel/turborepo"
+class = "error exit"
+command = "lint (second run)"
+issue = 304
+
+[[known]]
+repo = "vitejs/vite"
+class = "error exit"
+command = "lint"
+issue = 304
+
+[[known]]
+repo = "vitejs/vite"
+class = "error exit"
+command = "lint (second run)"
+issue = 304
+
+[[known]]
+repo = "bluesky-social/social-app"
+class = "error exit"
+command = "lint"
+issue = 794
+
+[[known]]
+repo = "bluesky-social/social-app"
+class = "error exit"
+command = "lint (second run)"
+issue = 794
+
+[[known]]
+repo = "date-fns/date-fns"
+class = "error exit"
+command = "lint"
+issue = 794
+
+[[known]]
+repo = "date-fns/date-fns"
+class = "error exit"
+command = "lint (second run)"
+issue = 794
+
+[[known]]
+repo = "lichess-org/lila"
+class = "error exit"
+command = "lint"
+issue = 794
+
+[[known]]
+repo = "lichess-org/lila"
+class = "error exit"
+command = "lint (second run)"
+issue = 794
+
+[[known]]
+repo = "software-mansion/react-native-reanimated"
+class = "error exit"
+command = "lint"
+issue = 794
+
+[[known]]
+repo = "software-mansion/react-native-reanimated"
+class = "error exit"
+command = "lint (second run)"
+issue = 794
+
+[[known]]
+repo = "trpc/trpc"
+class = "error exit"
+command = "lint"
+issue = 794
+
+[[known]]
+repo = "trpc/trpc"
+class = "error exit"
+command = "lint (second run)"
+issue = 794
