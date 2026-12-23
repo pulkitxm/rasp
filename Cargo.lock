@@ -4605,6 +4605,7 @@ dependencies = [
 name = "rasp-crash"
 version = "0.1.6"
 dependencies = [
+ "rasp-write",
  "serde",
  "serde_json",
  "tempfile",

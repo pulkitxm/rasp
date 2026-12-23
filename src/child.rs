@@ -9,7 +9,7 @@ use std::time::{Duration, Instant};
 
 use crate::process_tree::ProcessTree;
 #[cfg(unix)]
-use crate::process_tree::{kill_group, kill_leader};
+use crate::process_tree::{kill_group, signal};
 
 const SPAWNED: &str = "RASP_SPAWNED_BY_RASP";
 
@@ -596,9 +596,8 @@ fn group_total(system: &sysinfo::System, leader: u32) -> u64 {
         .fold(0, u64::saturating_add)
 }
 
-#[cfg(windows)]
-fn group_total(system: &sysinfo::System, leader: u32) -> u64 {
-    let mut family = BTreeSet::from([sysinfo::Pid::from_u32(leader)]);
+fn family(system: &sysinfo::System, leaders: impl Iterator<Item = u32>) -> BTreeSet<sysinfo::Pid> {
+    let mut family: BTreeSet<_> = leaders.map(sysinfo::Pid::from_u32).collect();
     loop {
         let known = family.len();
         let children: Vec<sysinfo::Pid> = system
@@ -609,10 +608,14 @@ fn group_total(system: &sysinfo::System, leader: u32) -> u64 {
             .collect();
         family.extend(children);
         if family.len() == known {
-            break;
+            return family;
         }
     }
-    family
+}
+
+#[cfg(windows)]
+fn group_total(system: &sysinfo::System, leader: u32) -> u64 {
+    family(system, std::iter::once(leader))
         .iter()
         .filter_map(|pid| system.process(*pid))
         .map(sysinfo::Process::memory)
@@ -774,8 +777,27 @@ fn end_detached(dir: &Path) {
 }
 
 #[cfg(windows)]
-fn kill_leader(id: u32) {
-    kill_group(id);
+fn kill_families(leaders: &BTreeSet<u32>) {
+    leaders.iter().copied().for_each(kill_group);
+}
+
+#[cfg(unix)]
+fn kill_families(leaders: &BTreeSet<u32>) {
+    if leaders.is_empty() {
+        return;
+    }
+    for leader in leaders {
+        signal(*leader, nix::sys::signal::Signal::SIGSTOP);
+    }
+    let mut system = sysinfo::System::new();
+    _ = system.refresh_processes_specifics(
+        sysinfo::ProcessesToUpdate::All,
+        true,
+        sysinfo::ProcessRefreshKind::nothing().without_tasks(),
+    );
+    for member in family(&system, leaders.iter().copied()) {
+        signal(member.as_u32(), nix::sys::signal::Signal::SIGKILL);
+    }
 }
 
 #[cfg(windows)]
@@ -797,7 +819,7 @@ pub(crate) fn end_all() {
             .for_each(kill_group);
     }
     if let Ok(running) = UNLIMITED.lock() {
-        running.iter().copied().for_each(kill_leader);
+        kill_families(&running);
     }
     if let Ok(folders) = DETACHED.lock() {
         for folder in folders.iter() {

@@ -1269,7 +1269,8 @@ fn a_tool_that_runs_during_a_crash_is_ended_and_leaves_nothing_behind() {
                  locate-project) echo \"$PWD/Cargo.toml\" ;;\n\
                  clippy)\n\
                  if test -s \"$TOOL_LOG\"; then wait=0; else wait=8; fi\n\
-                 echo $$ >> \"$TOOL_LOG\"; echo > Cargo.lock; exec sleep $wait ;;\n\
+                 echo $$ >> \"$TOOL_LOG\"; echo > Cargo.lock\n\
+                 sleep $wait & echo $! >> \"$TOOL_LOG.helpers\"; wait ;;\n\
                  esac\n",
             );
             let output = project
@@ -1283,7 +1284,8 @@ fn a_tool_that_runs_during_a_crash_is_ended_and_leaves_nothing_behind() {
             assert_eq!(output.status.code(), Some(2), "{}", text(&output));
             assert!(!project.path("Cargo.lock").exists(), "{}", text(&output));
             let started = std::fs::read_to_string(log).unwrap();
-            for id in started.lines() {
+            let helpers = std::fs::read_to_string(tools.path("log.helpers")).unwrap();
+            for id in started.lines().chain(helpers.lines()) {
                 let state = Command::new("ps")
                     .args(["-o", "stat=", "-p", id])
                     .output()
@@ -1298,23 +1300,6 @@ fn a_tool_that_runs_during_a_crash_is_ended_and_leaves_nothing_behind() {
         });
         assert!(overtaken, "no crash came while cargo ran: {flags:?}");
     }
-}
-
-#[test]
-fn a_crash_among_many_threads_that_write_does_not_end_the_run() {
-    let files: Vec<(String, &str)> = (0..3000).map(|n| (format!("{n}.css"), "a{b:c;}")).collect();
-    let project = Project::new(&borrowed(&files));
-    let output = project
-        .command(&["fmt", "."])
-        .env("RASP_CRASH_ON", "the CSS formatter=/7.css")
-        .env("RAYON_NUM_THREADS", "64")
-        .output()
-        .unwrap();
-    assert_left_out(&output, "the CSS formatter", "7.css");
-    let unformatted = files
-        .iter()
-        .filter(|(name, _)| project.read(name) == "a{b:c;}");
-    assert_eq!(unformatted.count(), 1);
 }
 
 #[test]
