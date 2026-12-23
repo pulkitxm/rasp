@@ -58,7 +58,7 @@ fn fmt(files: &[(&str, &str)]) -> Run {
 }
 
 #[test]
-fn a_file_that_the_formatter_never_finishes_is_skipped_alone() {
+fn a_file_that_the_formatter_never_finishes_fails_alone() {
     let ext = "java";
     let names: Vec<String> = ["A", "B", "Slow", "Y", "Z"]
         .iter()

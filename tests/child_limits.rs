@@ -66,7 +66,7 @@ fn text(output: &Output) -> String {
 }
 
 #[test]
-fn a_formatter_past_the_time_limit_is_skipped_and_the_run_finishes() {
+fn a_formatter_past_the_time_limit_fails_the_run_after_the_other_files() {
     let dir = project("[limits]\ntimeout = 1\n");
     let tools = tempfile::tempdir().unwrap_or_else(|error| panic!("{error}"));
     let slow = fake(tools.path(), "slow", slow_body());
@@ -84,7 +84,7 @@ fn a_formatter_past_the_time_limit_is_skipped_and_the_run_finishes() {
 }
 
 #[test]
-fn a_batched_java_format_past_the_time_limit_skips_its_files() {
+fn a_batched_java_format_past_the_time_limit_fails_the_run() {
     let dir = project("[limits]\ntimeout = 1\n");
     for name in ["A", "B", "C"] {
         std::fs::write(
@@ -113,7 +113,7 @@ fn a_batched_java_format_past_the_time_limit_skips_its_files() {
 
 #[cfg(unix)]
 #[test]
-fn a_formatter_past_the_memory_limit_is_skipped() {
+fn a_formatter_past_the_memory_limit_fails_the_run() {
     if Command::new("python3").arg("--version").output().is_err() {
         return;
     }

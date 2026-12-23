@@ -90,6 +90,22 @@ esac
     settings: "",
 };
 
+const BUF: Tool = Tool {
+    variable: "RASP_BUF",
+    extension: "proto",
+    script: "sleep 30\n",
+    settings: "",
+};
+
+const SWIFT_FORMAT: Tool = Tool {
+    variable: "RASP_SWIFT_FORMAT",
+    extension: "swift",
+    script: r#"
+case "$*" in *Slow.swift*) sleep 30 ;; *) echo fixed ;; esac
+"#,
+    settings: "",
+};
+
 fn write(path: &Path, text: &str) {
     std::fs::write(path, text).unwrap_or_else(|error| panic!("{}: {error}", path.display()));
 }
@@ -126,10 +142,9 @@ impl Project {
         }
     }
 
-    fn lint(&self, args: &[&str]) -> Output {
+    fn rasp(&self, args: &[&str]) -> Output {
         let tool = self.tools.path().join("tool");
         Command::new(env!("CARGO_BIN_EXE_rasp"))
-            .arg("lint")
             .args(args)
             .current_dir(self.dir.path())
             .env("RASP_CHECKSTYLE", &tool)
@@ -143,7 +158,7 @@ impl Project {
 }
 
 fn keeps_the_other_files_findings(tool: &Tool) {
-    let output = Project::new(tool).lint(&["--output-format", "json", "."]);
+    let output = Project::new(tool).rasp(&["lint", "--output-format", "json", "."]);
     assert_eq!(output.status.code(), Some(2), "{output:?}");
     let report: serde_json::Value =
         serde_json::from_slice(&output.stdout).unwrap_or_else(|error| panic!("{error}"));
@@ -160,7 +175,7 @@ fn keeps_the_other_files_findings(tool: &Tool) {
 
 fn still_fixes_the_other_files(tool: &Tool) {
     let project = Project::new(tool);
-    let output = project.lint(&["--fix", "."]);
+    let output = project.rasp(&["lint", "--fix", "."]);
     let text = String::from_utf8_lossy(&output.stderr);
     assert_eq!(output.status.code(), Some(2), "{text}");
     let slow = format!("could not fix its files: Slow.{}: ", tool.extension);
@@ -218,4 +233,23 @@ fn a_file_that_stops_mago_costs_no_other_file_its_fixes() {
 #[test]
 fn a_file_that_stops_swiftlint_costs_no_other_file_its_fixes() {
     still_fixes_the_other_files(&SWIFTLINT);
+}
+
+#[test]
+fn a_project_that_stops_buf_fails_the_lint() {
+    let output = Project::new(&BUF).rasp(&["lint", "."]);
+    let text = String::from_utf8_lossy(&output.stderr);
+    assert_eq!(output.status.code(), Some(2), "{text}");
+    assert!(text.contains("buf could not lint the project: "), "{text}");
+}
+
+#[test]
+fn a_file_that_stops_swift_format_fails_the_run_alone() {
+    let project = Project::new(&SWIFT_FORMAT);
+    let output = project.rasp(&["fmt", "."]);
+    let text = String::from_utf8_lossy(&output.stdout);
+    assert_eq!(output.status.code(), Some(2), "{text}");
+    assert!(text.contains("failed Slow.swift"), "{text}");
+    let good = std::fs::read_to_string(project.dir.path().join("Good.swift"));
+    assert_eq!(good.unwrap_or_default(), "fixed\n", "{text}");
 }

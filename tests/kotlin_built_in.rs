@@ -90,7 +90,7 @@ fn a_syntax_error_is_reported_with_its_position() {
 }
 
 #[test]
-fn a_release_aborts_on_a_panic() {
+fn the_release_profile_sets_abort() {
     let text = std::fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("Cargo.toml"));
     let manifest: toml::Table = text.unwrap().parse().unwrap();
     let panic = manifest["profile"]["release"].get("panic");
