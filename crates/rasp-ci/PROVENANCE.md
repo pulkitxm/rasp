@@ -19,11 +19,11 @@ A review found that three lists matched hadolint's source: the options of pip th
 ```sh
 mkdir help
 pip install --help > help/pip-26.3.1.txt
-dnf install --help > help/dnf-4.14.0.txt
+dnf install --help > help/dnf-4.24.0.txt
 python3 crates/rasp-ci/parity/options.py help > crates/rasp-ci/tests/data/options.tsv
 ```
 
-The recorded versions of pip are 9.0.3, 10.0.1, 18.1, 19.3.1, 20.0.2, 20.3.4, 21.3.1, 22.3.1, 23.3.2, 24.0, 24.3.1, 25.3 and 26.3.1, and of dnf 4.14.0. The tests in `options.rs` run the installed pip and dnf and compare their help with the lists.
+The recorded versions of pip are 9.0.3, 10.0.1, 18.1, 19.3.1, 20.0.2, 20.3.4, 21.3.1, 22.3.1, 23.3.2, 24.0, 24.3.1, 25.3 and 26.3.1, and of dnf 4.14.0 and 4.24.0. The tests in `options.rs` run the installed pip and dnf and compare their help with the lists.
 
 The other lists were then traced one by one. These had no public source and were written again from the sources named below: two lists of archive names, the text that stood for the output of a command, the blank characters of `script/`, the characters before a comment, and the end of a command group. An excluded shellcheck code that could never occur was deleted.
 

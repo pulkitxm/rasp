@@ -1,4 +1,4 @@
-pub(super) const DNF_VALUES: [&str; 37] = [
+pub(super) const DNF_VALUES: [&str; 39] = [
     "R",
     "advisories",
     "advisory",
@@ -28,6 +28,8 @@ pub(super) const DNF_VALUES: [&str; 37] = [
     "installroot",
     "randomwait",
     "releasever",
+    "releasever-major",
+    "releasever-minor",
     "repo",
     "repofrompath",
     "repoid",
@@ -256,11 +258,11 @@ mod tests {
                 .map(version)
                 .find(|numbers| numbers.len() > 1)
                 .unwrap_or_default();
+            let oldest = recorded(tool).into_iter().map(|option| option.first).min();
             let newest = recorded(tool).into_iter().map(|option| option.last).max();
-            assert_eq!(
-                newest.as_ref(),
-                Some(&installed),
-                "record the help text of this {tool} with parity/options.py"
+            assert!(
+                (oldest..=newest).contains(&Some(installed.clone())),
+                "record the help text of {tool} {installed:?} with parity/options.py"
             );
             let named = valued(&help);
             assert!(named.len() > 20, "{tool}: {named:?}");
