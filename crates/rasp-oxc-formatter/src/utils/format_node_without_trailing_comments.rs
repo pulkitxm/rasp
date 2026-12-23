@@ -47,16 +47,17 @@ impl<T: GetSpan> FormatBeforeSameLineToken<'_, T> {
     pub fn hidden_comments_start(&self, f: &JsFormatter<'_, '_>) -> Option<u32> {
         let node_end = self.node.span().end;
         let comments = f.comments().comments_in_range(node_end, self.next_start);
-        if !comments.iter().any(Comment::is_multiline_block) {
+        if !comments.iter().any(Comment::is_multiline_block)
+            || comments.iter().any(|comment| f.comments().is_suppression_comment(comment))
+        {
             return None;
         }
         let (_, behind_token) = f.comments().split_at_token_before(self.next_start);
         let before_len = comments.len().saturating_sub(behind_token.len());
         let (before_token, behind_token) = comments.split_at(before_len);
-        let stays_in_parentheses = self.keeps_comments_in_parentheses
-            && !comments.iter().any(|comment| f.comments().is_suppression_comment(comment));
         let first = before_token.iter().find(|comment| {
-            !stays_in_parentheses && (comment.is_multiline_block() || comment.preceded_by_newline())
+            !self.keeps_comments_in_parentheses
+                && (comment.is_multiline_block() || comment.preceded_by_newline())
         });
         if first.is_none() && !behind_token.iter().any(Comment::is_multiline_block) {
             return None;

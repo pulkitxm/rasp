@@ -726,3 +726,15 @@ fn comments_behind_the_semicolon_after_a_line_comment_keep_their_order() {
         ],
     );
 }
+
+#[test]
+fn an_ignore_comment_before_the_brackets_of_a_type_keeps_its_node() {
+    assert_keeps(
+        "a.ts",
+        &[
+            "type A = (B  |   C /*\n */ // prettier-ignore\n)[\"d\"];\n",
+            "type A = (keyof   B /*\n */ // prettier-ignore\n)[];\n",
+            "type A = (B  |   C /*\n */ // prettier-ignore\n)[];\n",
+        ],
+    );
+}
