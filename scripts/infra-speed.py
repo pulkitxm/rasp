@@ -184,7 +184,7 @@ def compare(name, folders, tools, rasp, options):
 
 def main():
     parser = argparse.ArgumentParser(
-        description="Race rasp without saved results against terraform fmt, tflint, buf format and buf lint on whole repositories. The repositories of scripts/infra-corpus.json are sorted by their number of files, and every tenth one runs, from the largest on. The race of buf lint uses the outermost folders of the comparison that buf can compile, because buf checks no rule in the others. A repository without a configuration has an empty one there. A repository in which one of the two programs does not check every file, such as one with broken test files, is named and not measured. The script fails when rasp crashes or does not end in time."
+        description="Race rasp without saved results against terraform fmt, tflint, buf format and buf lint on whole repositories. The repositories of scripts/infra-corpus.json are sorted by their number of files, and every tenth one runs, from the largest on. The race of buf lint uses the outermost folders of the comparison that buf can compile, because buf checks no rule in the others. A repository without a configuration has an empty one there. A repository in which one of the two programs does not check every file, such as one with broken test files, is named and not measured. The script fails when rasp is stopped by a signal or by --limit, or ends with another code than 0, 1 and 2."
     )
     parser.add_argument("work", type=pathlib.Path, help="folder for the repositories")
     parser.add_argument(

@@ -549,3 +549,87 @@ fn a_version_that_cannot_be_evaluated_is_an_error() -> Outcome {
     }
     Ok(())
 }
+
+#[test]
+fn a_local_that_needs_a_wrong_local_has_no_error_of_its_own() -> Outcome {
+    let child = b"variable \"x\" {}\nvariable \"y\" {}\n";
+    let mut long = String::new();
+    for at in 0..70 {
+        _ = writeln!(long, "  c{at} = local.c{}", at + 1);
+    }
+    let long_with_object = long.replace("  c50 = local.c51\n", "  c50 = { a = local.c51 }\n");
+    let cases = [
+        (
+            "  x = var.gone\n  b = local.x\n  c = [local.x]\n".to_owned(),
+            "local.b",
+            "local.c.b",
+        ),
+        (
+            long_with_object + "  c70 = var.gone\n",
+            "local.c0",
+            "local.c50.b",
+        ),
+    ];
+    for (locals, x, y) in cases {
+        let text = format!(
+            "module \"a\" {{\n  source = \"./child\"\n  x = {x}\n  y = {y}\n}}\nlocals {{\n{locals}}}\n"
+        );
+        let files: [(&str, &[u8]); 2] = [("main.tf", text.as_bytes()), ("child/main.tf", child)];
+        let found = errors(&directory("needs_wrong", &files)?, ".")?;
+        assert_eq!(found.len(), 1, "{found:?}");
+        assert!(found[0].ends_with("the variable `gone` is not declared"));
+    }
+    Ok(())
+}
+
+#[test]
+fn circles_after_a_long_chain_are_found_where_tflint_finds_them() -> Outcome {
+    let child = b"variable \"x\" {}\n";
+    for count in [3, 70] {
+        let mut text = String::from(
+            "variable \"c1\" {}\nmodule \"a\" {\n  source = \"./child\"\n  x = local.c0\n}\nlocals {\n",
+        );
+        for at in 0..count {
+            _ = writeln!(text, "  c{at} = [local.c{}, var.c1]", at + 1);
+        }
+        _ = writeln!(
+            text,
+            "  c{count} = [local.a, local.b]\n  a = local.b\n  b = local.a\n}}"
+        );
+        let files: [(&str, &[u8]); 2] = [("main.tf", text.as_bytes()), ("child/main.tf", child)];
+        let found = errors(&directory("circle_end", &files)?, ".")?;
+        let line = 9 + count;
+        assert_eq!(
+            found,
+            [format!("main.tf:{line}:7 `local.a` depends on itself")]
+        );
+    }
+    Ok(())
+}
+
+#[test]
+fn many_calls_that_need_a_wrong_local_are_quick() -> Outcome {
+    let mut text = String::from("locals {\n");
+    for at in 0..4000 {
+        _ = writeln!(text, "  c{at} = local.c{}", at + 1);
+    }
+    text.push_str("  c4000 = var.gone\n}\n");
+    for at in 0..2000 {
+        _ = writeln!(
+            text,
+            "module \"m{at}\" {{\n  source = \"./child\"\n  x = local.c{at}\n}}"
+        );
+    }
+    let files: [(&str, &[u8]); 2] = [
+        ("main.tf", text.as_bytes()),
+        ("child/main.tf", b"variable \"x\" {}\n"),
+    ];
+    let start = Instant::now();
+    let found = errors(&directory("wrong_locals", &files)?, ".")?;
+    assert_eq!(
+        found,
+        ["main.tf:4002:11 the variable `gone` is not declared"]
+    );
+    assert!(start.elapsed().as_secs() < 15, "{:?}", start.elapsed());
+    Ok(())
+}

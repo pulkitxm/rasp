@@ -12,6 +12,23 @@ option features = {enum_type: 2};
 enum Closed {
   CLOSED_ONE = 1;
 }
+-- enum_extend.proto --
+edition = "2024";
+
+package f;
+
+message Extended {
+  extensions 1 to 9;
+}
+
+enum Holder {
+  HOLDER_ZERO = 0;
+
+  extend Extended {
+    int32 good_name = 1;
+    int32 BAD_NAME = 2;
+  }
+}
 -- extension.proto --
 edition = "2023";
 
@@ -29,6 +46,18 @@ enum Open {
   option features.enum_type = 0x1;
 
   OPEN_ONE = 1;
+}
+-- full_dotted.proto --
+edition = "2023";
+
+package f;
+
+import "google/protobuf/descriptor.proto";
+
+option features.(.google.protobuf.FeatureSet.enum_type) = CLOSED;
+
+enum Dotted {
+  DOTTED_ONE = 1;
 }
 -- key_comment.proto --
 edition = "2024";
@@ -210,6 +239,8 @@ enum Wrong {
   int32 small = 2;
 }
 -- want --
+enum_extend.proto:12:3-15:4: COMPILE: unexpected message extension block within enum definition
+enum_extend.proto:14:11-14:19: COMPILE: extension name should be snake_case
 extension.proto:16:14-16:15: COMPILE: first value of open enum must be zero
 key_round.proto:4:9-4:17: COMPILE: message type name should be PascalCase
 key_round.proto:5:23-5:72: COMPILE: cannot name extension field using `(...)` in message expression

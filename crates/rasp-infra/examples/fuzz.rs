@@ -557,6 +557,10 @@ impl Order {
 
     fn watch(&self, args: &[String]) -> io::Result<u8> {
         let folder = folder_of(&self.work, self.seed);
+        if !self.work.is_dir() {
+            writeln!(io::stderr(), "{} is not a folder", self.work.display())?;
+            return Ok(2);
+        }
         let case = folder.join("case");
         fs::create_dir_all(&folder)?;
         fs::write(&case, "")?;

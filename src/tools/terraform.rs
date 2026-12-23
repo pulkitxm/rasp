@@ -74,6 +74,12 @@ fn in_hidden_dir(file: &str) -> bool {
         .is_some_and(|(dir, _)| dir.split('/').any(|part| part.starts_with('.')))
 }
 
+fn is_downloaded(file: &str) -> bool {
+    folder_of(file)
+        .split('/')
+        .any(|part| matches!(part, ".terraform" | ".terragrunt-cache"))
+}
+
 fn folder_of(file: &str) -> &str {
     file.rsplit_once('/').map_or("", |(dir, _)| dir)
 }
@@ -123,7 +129,9 @@ pub(crate) fn lint(root: &Path, files: &[PathBuf], options: &TerraformLint) -> R
     let (hidden, selected): (BTreeSet<String>, BTreeSet<String>) = files
         .iter()
         .map(|file| crate::engine::relative(root, file))
-        .partition(|file| in_hidden_dir(file) && !has_config(folder_of(file)));
+        .partition(|file| {
+            in_hidden_dir(file) && (is_downloaded(file) || !has_config(folder_of(file)))
+        });
     for file in hidden {
         note(format!(
             "{file} is not linted: tflint skips folders whose name starts with a dot"

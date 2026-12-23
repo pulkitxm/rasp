@@ -516,6 +516,28 @@ fn a_hidden_folder_with_its_own_config_is_linted() {
             .all(|found| found.starts_with(".ci/tf/main.tf:1 tflint/")),
         "{shown}"
     );
+    std::fs::write(
+        project.path().join("rasp.toml"),
+        "[lint.terraform]\nconfig = \"shared.hcl\"\n",
+    )
+    .unwrap();
+    std::fs::write(project.path().join("shared.hcl"), "").unwrap();
+    let run = lint(project.path(), &[".ci/tf"], &[]);
+    assert!(run.found.is_empty(), "{:?}", run.found);
+    assert!(run.stderr.contains(".ci/tf/main.tf is not linted"));
+}
+
+#[test]
+fn downloaded_modules_are_not_linted() {
+    let project = project(&[
+        ("main.tf", VERSIONS),
+        (".terraform/modules/a/main.tf", "variable \"a\" {}\n"),
+        (".terraform/modules/a/.tflint.hcl", "config {}\n"),
+        (".terragrunt-cache/b/main.tf", "variable \"a\" {}\n"),
+        (".terragrunt-cache/b/.tflint.hcl", "config {}\n"),
+    ]);
+    let run = lint(project.path(), &["."], &[]);
+    assert!(run.found.is_empty(), "{:?}", run.found);
 }
 
 #[cfg(unix)]
