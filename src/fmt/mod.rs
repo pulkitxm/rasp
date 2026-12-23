@@ -788,7 +788,7 @@ fn unchecked_failure(
     FileOutcome::Failed(failed)
 }
 
-fn probe(tool: crate::tools::Formatter) -> &'static str {
+const fn probe(tool: crate::tools::Formatter) -> &'static str {
     use crate::tools::Formatter;
     match tool {
         Formatter::Shfmt => "echo    probe\n",

@@ -438,12 +438,11 @@ exclude = ["fixtures/**", "*.generated.ts", "src/gen", "**/legacy/**"]`}</code><
       skipped: path (clang-format used more than 120s of processor time)
     </code>{" "}
     and leaves it as it is, and <code>rasp fmt --check</code> names it and fails
-    with exit code 2. In{" "}
-    <code>rasp lint</code>, the file is listed under <code>failed</code>, so the
-    run is incomplete, and a linter that checks a batch reruns the batch's other
-    files one at a time. A Dockerfile that crashes hadolint is listed the same
-    way. When rasp itself is interrupted or terminated, it stops these processes
-    and their children first.
+    with exit code 2. In <code>rasp lint</code>, the file is listed under{" "}
+    <code>failed</code>, so the run is incomplete, and a linter that checks a
+    batch reruns the batch's other files one at a time. A Dockerfile that
+    crashes hadolint is listed the same way. When rasp itself is interrupted or
+    terminated, it stops these processes and their children first.
   </p>
   <dl>
     <dt>
