@@ -105,7 +105,7 @@ pub(crate) fn install(force: bool) -> Result<ExitCode> {
     let mut blocked = Vec::new();
     for name in hooks.keys() {
         let path = dir.join(name);
-        if path.exists() && !managed(&path) {
+        if path.symlink_metadata().is_ok() && !managed(&path) {
             if force {
                 let backup = backup_of(&path);
                 if backup.symlink_metadata().is_ok() {
@@ -165,7 +165,7 @@ pub(crate) fn install(force: bool) -> Result<ExitCode> {
 
 fn restore_backup(path: &Path, out: &mut impl std::io::Write, top: &Path) -> Result<()> {
     let backup = backup_of(path);
-    if backup.exists() {
+    if backup.symlink_metadata().is_ok() {
         rasp_write::move_new(&backup, path)
             .with_context(|| format!("cannot restore {}", path.display()))?;
         writeln!(out, "restored {}", shown(top, path))?;

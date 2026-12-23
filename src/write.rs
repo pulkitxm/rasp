@@ -58,7 +58,10 @@ pub(crate) enum Seen {
 impl Seen {
     pub(crate) fn at(path: &Path) -> Self {
         std::fs::read_link(path).map_or_else(
-            |_| std::fs::read(path).map_or(Self::Unread, |text| Self::Text(digest(&text))),
+            |_| {
+                let text = path.is_file().then(|| std::fs::read(path).ok()).flatten();
+                text.map_or(Self::Unread, |text| Self::Text(digest(&text)))
+            },
             Self::Link,
         )
     }

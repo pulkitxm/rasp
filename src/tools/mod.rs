@@ -968,7 +968,7 @@ fn run_fixers(
         #[cfg(feature = "sql")]
         (Linter::Sqruff, &sql::fix),
         (Linter::Clippy, &|root, files| {
-            rust::fix(root, files, online).unwrap_or_else(|error| Err(error).into())
+            rust::fix(root, files, online)
         }),
         (Linter::Swiftlint, &|root, files| {
             swift::fix(root, files).into()

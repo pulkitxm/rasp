@@ -130,8 +130,9 @@ fn copy_new(from: &Path, to: &Path, pause: &dyn Fn(Point)) -> io::Result<()> {
     let out = swap::old_name(parent(from))?;
     platform::move_new(from, &out)?;
     pause(Point::Checked);
-    let Err(error) = copy_to_new(&out, to) else {
-        return platform::discard(&out).map_err(|error| swap::kept(&out, &error.to_string()));
+    let copied = copy_to_new(&out, to).and_then(|()| platform::discard(&out));
+    let Err(error) = copied else {
+        return Ok(());
     };
     match platform::move_new(&out, from) {
         Ok(()) => Err(error),

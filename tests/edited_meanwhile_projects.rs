@@ -445,3 +445,66 @@ fn a_fix_that_was_not_saved_because_of_an_edit_is_reported() {
     assert!(!output.status.success(), "{said}");
     assert!(said.contains("changed while"), "{said}");
 }
+
+#[cfg(unix)]
+#[test]
+fn a_file_that_is_used_through_a_link_is_not_removed() {
+    use std::os::unix::fs::symlink;
+
+    let package = "{\"name\":\"a\",\"type\":\"module\",\"main\":\"index.js\"}\n";
+    for (link, target, files) in [
+        (
+            "used.js",
+            "lib/real.js",
+            vec![
+                ("index.js", "import \"./used.js\";\n"),
+                ("lib/real.js", "console.log(1);\n"),
+            ],
+        ),
+        (
+            "index.js",
+            "real.js",
+            vec![("real.js", "console.log(1);\n")],
+        ),
+    ] {
+        let dir = project(&files);
+        write(
+            dir.path(),
+            &[
+                ("package.json", package),
+                ("unused.js", "export const a = 1;\n"),
+            ],
+        );
+        symlink(target, dir.path().join(link)).unwrap();
+        let args = ["deadcode", "--fix", "--allow-remove-files"];
+        let output = pause::rasp(dir.path(), &args, None);
+        let said = said(&output);
+        assert!(dir.path().join(link).is_symlink(), "{said}");
+        assert!(dir.path().join(link).exists(), "{said}");
+        assert!(!dir.path().join("unused.js").exists(), "{said}");
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn a_hook_that_is_a_broken_link_is_not_written_through() {
+    use std::os::unix::fs::symlink;
+
+    let dir = project(&[(
+        "rasp.toml",
+        "[[hooks.pre-commit.commands]]\nrun = \"true\"\n",
+    )]);
+    let hook = dir.path().join(".git/hooks/pre-commit");
+    fs::create_dir_all(hook.parent().unwrap()).unwrap();
+    drop(fs::remove_file(&hook));
+    symlink("../../gone", &hook).unwrap();
+    let output = pause::rasp(dir.path(), &["hooks", "install"], None);
+    assert!(!output.status.success(), "{}", said(&output));
+    assert!(!dir.path().join("gone").exists());
+    let output = pause::rasp(dir.path(), &["hooks", "install", "--force"], None);
+    assert!(output.status.success(), "{}", said(&output));
+    assert!(!dir.path().join("gone").exists());
+    let output = pause::rasp(dir.path(), &["hooks", "uninstall"], None);
+    assert!(output.status.success(), "{}", said(&output));
+    assert!(hook.is_symlink());
+}

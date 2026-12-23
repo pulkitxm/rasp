@@ -20,7 +20,8 @@ impl Content {
         if path.is_symlink() {
             fs::read_link(path).ok().map(Self::Link)
         } else {
-            fs::read(path).ok().map(Self::Text)
+            let text = path.is_file().then(|| fs::read(path).ok());
+            text.flatten().map(Self::Text)
         }
     }
 
@@ -31,20 +32,41 @@ impl Content {
         }
     }
 
-    fn is_but_for_line_ends(&self, staged: &[u8]) -> bool {
+    fn is_but_for(&self, staged: &[u8], plain: impl Fn(&[u8]) -> Vec<u8>) -> bool {
         match self {
-            Self::Text(text) => unix_lines(text).eq(unix_lines(staged)),
+            Self::Text(text) => plain(text) == plain(staged),
             Self::Link(_) => self.is(staged),
         }
     }
 }
 
-fn unix_lines(text: &[u8]) -> impl Iterator<Item = &u8> {
+fn unix_lines(text: &[u8]) -> Vec<u8> {
     let next = text.iter().skip(1).map(Some).chain([None]);
     text.iter()
         .zip(next)
         .filter(|&(byte, next)| *byte != b'\r' || next != Some(&b'\n'))
-        .map(|(byte, _)| byte)
+        .map(|(byte, _)| *byte)
+        .collect()
+}
+
+fn without_ids(text: &[u8]) -> Vec<u8> {
+    const ID: &[u8] = b"$Id";
+    let mut plain = Vec::with_capacity(text.len());
+    for line in unix_lines(text).split_inclusive(|byte| *byte == b'\n') {
+        let mut left = line;
+        while let Some(at) = left.windows(ID.len()).position(|part| part == ID) {
+            let (before, id) = left.split_at(at + ID.len());
+            plain.extend_from_slice(before);
+            let end = id.iter().position(|byte| *byte == b'$');
+            let is_filled = id.first() == Some(&b':');
+            left = end
+                .filter(|_| is_filled)
+                .and_then(|end| id.get(end..))
+                .unwrap_or(id);
+        }
+        plain.extend_from_slice(left);
+    }
+    plain
 }
 
 type Known = BTreeMap<String, Content>;
@@ -127,7 +149,7 @@ impl Unstaged {
                 .collect();
             if let Some(blocking) = folders
                 .iter()
-                .find(|folder| folder.symlink_metadata().is_ok() && !folder.is_dir())
+                .find(|folder| folder.is_symlink() || (folder.exists() && !folder.is_dir()))
             {
                 bail!(
                     "{} is not a folder any more, but {file} is staged; stage that change too or unstage {file}, then commit again",
@@ -145,6 +167,14 @@ impl Unstaged {
                 staged: None,
             });
         }
+        let saved: Vec<&str> = files
+            .iter()
+            .map(String::as_str)
+            .filter(|file| self.top.join(file).symlink_metadata().is_ok())
+            .collect();
+        if !saved.is_empty() {
+            bail!(saved_told(&saved.join(", ")));
+        }
         let mut args = vec!["checkout-index", "--"];
         args.extend(files.iter().map(String::as_str));
         drop(git::output(&self.top, &args)?);
@@ -153,10 +183,7 @@ impl Unstaged {
         }
         let saved = self.saved_meanwhile();
         if !saved.is_empty() {
-            bail!(
-                "{} was saved while rasp put your unstaged edits aside; commit again",
-                saved.join(", ")
-            );
+            bail!(saved_told(&saved.join(", ")));
         }
         Ok(())
     }
@@ -170,7 +197,7 @@ impl Unstaged {
                     .as_ref()
                     .is_some_and(|content| content.is(staged))
             });
-            if !is_staged {
+            if !is_staged && !is_unsteady(&self.top, &kept.file, staged.as_deref()) {
                 saved.push(kept.file.clone());
                 kept.staged = staged.map(Content::Text);
             }
@@ -184,8 +211,11 @@ impl Unstaged {
             .filter_map(|kept| {
                 let now = Content::of(&self.top.join(&kept.file))?;
                 let is_known = kept.staged.as_ref() != Some(&now)
-                    && staged(&self.top, &kept.file)
-                        .is_some_and(|staged| now.is_but_for_line_ends(&staged));
+                    && staged(&self.top, &kept.file).is_some_and(|staged| {
+                        now.is_but_for(&staged, unix_lines)
+                            || (now.is_but_for(&staged, without_ids)
+                                && has_ident(&self.top, &kept.file))
+                    });
                 is_known.then(|| (kept.file.clone(), now))
             })
             .collect()
@@ -339,9 +369,25 @@ impl Kept {
     }
 }
 
+fn is_unsteady(top: &Path, file: &str, before: Option<&[u8]>) -> bool {
+    before.is_some()
+        && staged(top, file).as_deref() != before
+        && git::paths(top, &["diff", "--name-only", "-z", "--", file])
+            .is_ok_and(|differing| differing.is_empty())
+}
+
+fn has_ident(top: &Path, file: &str) -> bool {
+    git::output(top, &["check-attr", "-z", "ident", "--", file])
+        .is_ok_and(|told| told.split(|byte| *byte == 0).nth(2) == Some(b"set"))
+}
+
 fn staged(top: &Path, file: &str) -> Option<Vec<u8>> {
     let object = format!(":0:{file}");
     git::output(top, &["cat-file", "--filters", &object]).ok()
+}
+
+fn saved_told(files: &str) -> String {
+    format!("{files} was saved while rasp put your unstaged edits aside; commit again")
 }
 
 fn earlier(rooms: &Path, other: &Path, now: &Content) -> Option<PathBuf> {

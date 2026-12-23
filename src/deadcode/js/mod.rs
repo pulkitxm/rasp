@@ -15,6 +15,7 @@ pub(crate) mod plugins;
 mod scripts;
 mod tsconfig;
 
+use std::cell::LazyCell;
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError};
@@ -2715,6 +2716,12 @@ pub(crate) fn analyze(root: &Path, options: &Options) -> Result<Analysis> {
     };
 
     let reachable: HashSet<&PathBuf> = graph.nodes.iter().map(|n| &n.path).collect();
+    let targets: LazyCell<HashSet<PathBuf>, _> = LazyCell::new(|| {
+        reachable
+            .par_iter()
+            .filter_map(|path| dunce::canonicalize(path).ok())
+            .collect()
+    });
     for (index, set) in project_sets.iter().enumerate() {
         let Some(ws) = workspaces.get(index) else {
             continue;
@@ -2742,6 +2749,9 @@ pub(crate) fn analyze(root: &Path, options: &Options) -> Result<Analysis> {
                 if is_ambient(&module, &source) {
                     continue;
                 }
+            }
+            if dunce::canonicalize(path).is_ok_and(|path| targets.contains(&path)) {
+                continue;
             }
             let seen = if options.remove_files {
                 Seen::at(path)

@@ -567,3 +567,59 @@ fn a_file_in_the_place_of_a_staged_folder_is_left_alone() {
     assert_eq!(get(dir, "a.txt"), "unstaged\n");
     nothing_left(dir);
 }
+
+#[test]
+fn a_filter_that_answers_differently_each_time_does_not_stop_a_commit() {
+    let dir = project(
+        "true",
+        &[
+            ("filter.stamp.clean", "sed s/@.*@/@@/"),
+            ("filter.stamp.smudge", "sh ./stamp.sh"),
+        ],
+        "*.nb filter=stamp\n",
+    );
+    let dir = dir.path();
+    put(
+        dir,
+        "stamp.sh",
+        "echo >> .git/calls\nsed \"s/@@/@$(wc -l < .git/calls | tr -d ' ')@/\"\n",
+    );
+    let text = ["@@\n", &lines()].concat();
+    put(dir, "a.nb", &text);
+    commit_all(dir);
+    put(dir, "a.nb", &text.replace("line 2\n", "line two\n"));
+    stage(dir, "a.nb");
+    let unstaged = text.replace("line 9\n", "line nine\n");
+    put(dir, "a.nb", &unstaged);
+    let out = hook(dir);
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert_eq!(out.status.code(), Some(0), "{stderr}");
+    assert_eq!(get(dir, "a.nb"), unstaged, "{stderr}");
+    nothing_left(dir);
+}
+
+#[test]
+fn a_fix_in_a_file_with_an_id_is_not_taken_for_a_save() {
+    let dir = project(
+        "sed \"s/^line 9$/line fixed/\" {staged_files} > out && cp out {staged_files}",
+        &[],
+        "*.txt ident\n",
+    );
+    let dir = dir.path();
+    let text = ["$Id$\n", &lines()].concat();
+    put(dir, "a.txt", &text);
+    commit_all(dir);
+    put(dir, "a.txt", &text.replace("line 2\n", "line two\n"));
+    stage(dir, "a.txt");
+    let unstaged = text.replace("line 9\n", "line nine\n");
+    put(dir, "a.txt", &unstaged);
+    let out = hook(dir);
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert!(
+        stderr.contains("only the staged version has the changes"),
+        "{stderr}"
+    );
+    assert_eq!(get(dir, "a.txt"), unstaged, "{stderr}");
+    assert!(git(dir, &["show", ":a.txt"]).contains("line fixed"));
+    nothing_left(dir);
+}
