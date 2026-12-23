@@ -776,14 +776,14 @@ const LONGEST_TEMPORARY: usize = 40;
 
 const TIDY_WITHIN: Duration = Duration::from_secs(5);
 
-fn let_them_tidy(companions: &[(u32, &Path)]) {
+fn let_them_tidy(companions: &[(u32, &Path)], hurry: impl Fn() -> bool) {
     let mut left: Vec<(sysinfo::Pid, &Path, usize)> = companions
         .iter()
         .map(|(id, folder)| (sysinfo::Pid::from_u32(*id), *folder, 0))
         .collect();
     let mut system = sysinfo::System::new();
     let started = Instant::now();
-    while started.elapsed() < TIDY_WITHIN {
+    while started.elapsed() < TIDY_WITHIN && !hurry() {
         let pids: Vec<sysinfo::Pid> = left.iter().map(|(pid, ..)| *pid).collect();
         _ = system.refresh_processes_specifics(
             sysinfo::ProcessesToUpdate::Some(&pids),
@@ -842,8 +842,12 @@ impl Companion {
         command: impl FnOnce(&Path) -> std::io::Result<Command>,
     ) -> std::io::Result<Self> {
         watch_signals();
-        let _starting = STARTING.pass();
+        let starting = STARTING.pass();
         let mut companions = COMPANIONS.lock().unwrap_or_else(PoisonError::into_inner);
+        if rasp_ends() {
+            drop((companions, starting));
+            crate::crash::stay_here();
+        }
         let scratch = unused_folder();
         let mut command = command(&scratch)?;
         let tree = crate::tools::managed::spawn(
@@ -856,7 +860,7 @@ impl Companion {
         #[cfg(windows)]
         tree.keep_background_processes();
         drop(companions.insert(tree.id(), scratch.clone()));
-        drop(companions);
+        drop((companions, starting));
         Ok(Self {
             tree,
             scratch,
@@ -877,15 +881,21 @@ impl Companion {
 
     pub(crate) fn end(&mut self) {
         let mut companions = COMPANIONS.lock().unwrap_or_else(PoisonError::into_inner);
-        if companions.remove(&self.tree.id()).is_some() {
+        if companions.contains_key(&self.tree.id()) && !rasp_ends() {
             drop(self.requests.take());
             #[cfg(unix)]
             ask_to_end(self.tree.id());
-            let_them_tidy(&[(self.tree.id(), &self.scratch)]);
-            self.tree.kill();
-            clear(&self.scratch);
+            let_them_tidy(&[(self.tree.id(), &self.scratch)], rasp_ends);
+            if !rasp_ends() {
+                self.tree.kill();
+                clear(&self.scratch);
+                drop(companions.remove(&self.tree.id()));
+            }
         }
         drop(companions);
+        if rasp_ends() {
+            crate::crash::stay_here();
+        }
     }
 }
 
@@ -939,9 +949,13 @@ fn kill_group(id: u32) {
     );
 }
 
-pub(crate) type Ended = Option<MutexGuard<'static, BTreeMap<u32, PathBuf>>>;
+static ENDS: AtomicBool = AtomicBool::new(false);
 
-fn companions_within(patience: Duration) -> Ended {
+fn rasp_ends() -> bool {
+    ENDS.load(Ordering::SeqCst)
+}
+
+fn companions_within(patience: Duration) -> Option<MutexGuard<'static, BTreeMap<u32, PathBuf>>> {
     let asked = Instant::now();
     loop {
         match COMPANIONS.try_lock() {
@@ -953,7 +967,8 @@ fn companions_within(patience: Duration) -> Ended {
     }
 }
 
-pub(crate) fn end_all() -> Ended {
+pub(crate) fn end_all() {
+    ENDS.store(true, Ordering::SeqCst);
     if let Ok(running) = RUNNING.lock() {
         running
             .values()
@@ -963,7 +978,9 @@ pub(crate) fn end_all() -> Ended {
     if let Ok(running) = UNLIMITED.lock() {
         kill_families(&running);
     }
-    let companions = companions_within(LONGEST_END)?;
+    let Some(mut companions) = companions_within(LONGEST_END) else {
+        return;
+    };
     #[cfg(unix)]
     {
         companions.keys().copied().for_each(ask_to_end);
@@ -971,11 +988,11 @@ pub(crate) fn end_all() -> Ended {
             .iter()
             .map(|(id, folder)| (*id, folder.as_path()))
             .collect();
-        let_them_tidy(&all);
+        let_them_tidy(&all, || false);
     }
     companions.keys().copied().for_each(kill_group);
     companions.values().for_each(|folder| clear(folder));
-    Some(companions)
+    companions.clear();
 }
 
 #[cfg(not(unix))]
@@ -1118,23 +1135,24 @@ pub(crate) fn watch_signals() {
         let Ok(mut signals) = signal_hook::iterator::Signals::new(ending()) else {
             return;
         };
+        for signal in ending().iter().copied() {
+            drop(flag::register(signal, &INTERRUPTED));
+        }
         let watching = thread::Builder::new()
             .name("rasp-signals".to_owned())
             .spawn(move || {
                 if let Some(signal) = signals.forever().next() {
+                    INTERRUPTED.store(true, Ordering::SeqCst);
                     let _idle = STARTING.close(LONGEST_START_AT_AN_END);
-                    let ended = end_all();
+                    end_all();
                     let _written = rasp_write::wait_and_block();
                     drop(signal_hook::low_level::emulate_default_handler(signal));
-                    drop(ended);
                 }
             });
-        for signal in ending().iter().copied() {
-            drop(if watching.is_ok() {
-                flag::register(signal, &INTERRUPTED)
-            } else {
-                flag::register_conditional_default(signal, &ALONE)
-            });
+        if watching.is_err() {
+            for signal in ending().iter().copied() {
+                drop(flag::register_conditional_default(signal, &ALONE));
+            }
         }
     });
 }

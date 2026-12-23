@@ -1126,6 +1126,38 @@ fn a_signal_during_a_restart_ends_the_run_and_leaves_nothing_behind() {
 
 #[cfg(unix)]
 #[test]
+fn a_signal_at_the_start_of_a_crash_ends_the_run_soon() {
+    use std::os::unix::process::ExitStatusExt as _;
+    use std::time::{Duration, Instant};
+    let files = many_files();
+    let mut ended = 0;
+    for round in 0..12 {
+        let project = Project::new(&borrowed(&files));
+        let mut child = project
+            .command(&["fmt", "."])
+            .env("RASP_CRASH_ON", "the CSS formatter=a7.css")
+            .env("RASP_CRASH_DETAILS", "1")
+            .stdout(Stdio::null())
+            .stderr(Stdio::piped())
+            .spawn()
+            .unwrap();
+        let mut said = std::io::BufReader::new(child.stderr.take().unwrap());
+        let mut line = String::new();
+        _ = std::io::BufRead::read_line(&mut said, &mut line).unwrap();
+        std::thread::sleep(Duration::from_micros(round * 300));
+        let sent = Instant::now();
+        send(&child, nix::sys::signal::Signal::SIGTERM);
+        _ = std::io::copy(&mut said, &mut std::io::sink()).unwrap();
+        let status = child.wait().unwrap();
+        let took = sent.elapsed();
+        assert!(took < Duration::from_secs(10), "round {round}: {took:?}");
+        ended += u32::from(status.signal() == Some(15));
+    }
+    assert!(ended >= 6, "only {ended} of 12 signals ended a run");
+}
+
+#[cfg(unix)]
+#[test]
 fn a_signal_that_rasp_was_told_to_ignore_stays_ignored_after_a_crash() {
     let files = many_files();
     let project = Project::new(&borrowed(&files));
