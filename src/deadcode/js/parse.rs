@@ -168,7 +168,7 @@ fn source_type(path: &Path) -> SourceType {
     match ext {
         "vue" | "svelte" | "astro" | "mdx" => SourceType::tsx(),
         "gjs" | "gts" => SourceType::ts(),
-        _ => SourceType::from_path(path).map_or_else(
+        _ => oxc_linter::loader::source_type(path).map_or_else(
             |_| SourceType::tsx(),
             |st| {
                 if st.is_javascript() {

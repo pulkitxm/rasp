@@ -45,13 +45,29 @@ fn is_script_too_deep(script: &[u8], jsx: bool, stack: usize) -> bool {
 }
 
 fn bytes_between_words(text: &[u8]) -> usize {
-    let of_word = |byte: u8| {
-        u8::from(byte.is_ascii_digit())
-            + u8::from((byte | 0x20).is_ascii_lowercase())
-            + u8::from(byte >= 0x80)
+    count(text, |byte| {
+        1 - u8::from(byte.is_ascii_digit())
+            - u8::from((byte | 0x20).is_ascii_lowercase())
+            - u8::from(byte >= 0x80)
+    })
+}
+
+fn python_could_nest(source: &str, limit: usize) -> bool {
+    let words = |word: &str| memmem::find_iter(source.as_bytes(), word).count();
+    let signs = |byte| {
+        u8::from(matches!(
+            byte,
+            b'(' | b'[' | b'{' | b'.' | b'-' | b'+' | b'~' | b'\\'
+        ))
     };
+    let openers = count(source.as_bytes(), signs) + words("not") + words("lambda");
+    let indented = source.len().saturating_mul(2).isqrt();
+    openers + indented > limit
+}
+
+fn count(text: &[u8], counted: impl Fn(u8) -> u8) -> usize {
     text.chunks(AT_ONCE)
-        .map(|part| usize::from(part.iter().fold(0, |sum, byte| sum + 1 - of_word(*byte))))
+        .map(|part| usize::from(part.iter().fold(0, |sum, byte| sum + counted(*byte))))
         .sum()
 }
 
@@ -83,7 +99,7 @@ pub(crate) fn python_too_deep(source: &str) -> Option<String> {
     let stack = stack::smallest_in_use();
     let most = levels_on(MAX_PYTHON_NESTING, stack);
     let too_deep = source.len() > most
-        && bytes_between_words(source.as_bytes()) > most
+        && python_could_nest(source, most)
         && (depth::nesting(source, depth::Syntax::Python) > most
             || may_overflow(source.as_bytes()));
     too_deep.then(|| reason(MAX_PYTHON_NESTING, stack))

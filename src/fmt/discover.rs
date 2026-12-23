@@ -1,4 +1,5 @@
 use std::collections::{BTreeSet, HashMap};
+use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError};
 
@@ -503,7 +504,8 @@ impl Resolver {
         let mut notes = Vec::new();
         let mut found = Ok(None);
         let biome_files: &[&str] = if with_biome { BIOME_FILES } else { &[] };
-        for name in OXFMT_FILES.iter().chain(PRETTIER_FILES).chain(biome_files) {
+        let names = OXFMT_FILES.iter().chain(PRETTIER_FILES).chain(biome_files);
+        for name in present(dir, names.copied().collect()) {
             let candidate = dir.join(name);
             if !candidate.is_file() {
                 continue;
@@ -700,6 +702,22 @@ impl Resolver {
             source,
         })
     }
+}
+
+const LISTED_AT_MOST: usize = 1_000;
+
+fn present(dir: &Path, names: Vec<&'static str>) -> Vec<&'static str> {
+    let listed: Result<Vec<OsString>, _> = std::fs::read_dir(dir).and_then(|entries| {
+        let entries = entries.take(LISTED_AT_MOST);
+        entries.map(|entry| Ok(entry?.file_name())).collect()
+    });
+    let Some(listed) = listed.ok().filter(|listed| listed.len() < LISTED_AT_MOST) else {
+        return names;
+    };
+    names
+        .into_iter()
+        .filter(|name| listed.iter().any(|entry| entry.eq_ignore_ascii_case(name)))
+        .collect()
 }
 
 fn ignores(ignore: &Gitignore, path: &Path) -> bool {
@@ -1447,4 +1465,27 @@ fn biome(path: &Path, dir: &Path, value: &Value, notes: &mut Vec<String>) -> Res
         ignores: None,
         editorconfig,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{LISTED_AT_MOST, present};
+
+    #[test]
+    fn a_folder_is_asked_only_for_the_names_it_holds() {
+        let dir = tempfile::tempdir().unwrap();
+        for name in [".prettierrc", "Package.JSON", "other.json"] {
+            std::fs::write(dir.path().join(name), "{}").unwrap();
+        }
+        let names = || vec!["package.json", ".prettierrc", "biome.json"];
+        assert_eq!(
+            present(dir.path(), names()),
+            ["package.json", ".prettierrc"]
+        );
+        assert_eq!(present(&dir.path().join("gone"), names()), names());
+        for index in 0..LISTED_AT_MOST {
+            std::fs::write(dir.path().join(index.to_string()), "").unwrap();
+        }
+        assert_eq!(present(dir.path(), names()), names());
+    }
 }

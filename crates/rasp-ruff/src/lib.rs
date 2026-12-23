@@ -25,6 +25,7 @@ use crate::args::{
 };
 use crate::printer::{Flags as PrinterFlags, Printer};
 
+pub use crate::commands::format::{Found, format_found, found_files};
 pub use crate::diagnostics::refuse_sources_with;
 
 pub mod args;
@@ -32,6 +33,7 @@ mod cache;
 mod commands;
 mod diagnostics;
 mod printer;
+mod render;
 pub mod resolve;
 mod stdin;
 mod version;

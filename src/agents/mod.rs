@@ -40,6 +40,7 @@ pub(crate) fn check(
         only,
         fix,
         rule_filter: Vec::new(),
+        walked: &[],
     };
     engine::run(&request, &|_| {})
 }
