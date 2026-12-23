@@ -1480,6 +1480,13 @@ x = new B /** @type {T} */ (c);
 a.b().c(d) /** @type {T} */ (e);
 ";
 
+const CHAINS_WITH_TYPE_CASTS: &str = "a.b(/** @type {A} */ (c)).d().e();
+a.b(c).d(/** @type {A} */ (c)).e();
+a.b(/** @type {A} */ (c)).d();
+a.b(c).d().e();
+a.b(/** c */ (c)).d().e();
+";
+
 const SHORT_CHAINS: &str = "res.status(401).json({ aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa: 1, bbbbbbbbbbbbbbbbbbbbbbbbbbbbbb: 2 });
 const a = { b: jest.fn().mockReturnValue({ aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa: () => 1, bbbbbbbbbbbbbbbbbbbb: 2 }) };
 this.a(1).json({ aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa: 1, bbbbbbbbbbbbbbbbbbbbbbbbbbbbbb: 2 });
@@ -2299,6 +2306,11 @@ fn a_type_cast_does_not_call_the_line_above_it() {
 #[test]
 fn a_type_comment_in_front_of_arguments_is_no_cast() {
     assert_matches_prettier("a.js", TYPE_COMMENTS_IN_FRONT_OF_ARGUMENTS);
+}
+
+#[test]
+fn a_chain_with_a_type_cast_in_its_arguments_breaks() {
+    assert_matches_prettier("a.js", CHAINS_WITH_TYPE_CASTS);
 }
 
 fn assert_keeps(name: &str, source: &str) {

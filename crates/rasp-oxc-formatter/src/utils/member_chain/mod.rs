@@ -150,7 +150,7 @@ impl<'a, 'b> MemberChain<'a, 'b> {
                     has_function_like_argument || has_arrow_or_function_expression_arg(call);
             }
 
-            has_complex_args = has_complex_args || !has_simple_arguments(call);
+            has_complex_args = has_complex_args || !has_simple_arguments(call, f);
 
             if calls_count > 2 && has_complex_args {
                 return true;
@@ -433,8 +433,13 @@ fn has_arrow_or_function_expression_arg(call: &AstNode<'_, '_, CallExpression<'_
     })
 }
 
-fn has_simple_arguments<'a>(call: &AstNode<'_, 'a, CallExpression<'a>>) -> bool {
+/// The parentheses of a type cast are a node of their own for Prettier, and never simple.
+fn has_simple_arguments<'a>(
+    call: &AstNode<'_, 'a, CallExpression<'a>>,
+    f: &JsFormatter<'_, 'a>,
+) -> bool {
     call.arguments().iter().all(|argument| SimpleArgument::new(&argument).is_simple())
+        && !f.comments().has_type_cast_in_arguments(call.callee.span().end, call.span.end)
 }
 
 /// In order to detect those cases, we use an heuristic: if the first
