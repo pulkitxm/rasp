@@ -592,6 +592,14 @@ enum Gone {
 }
 
 impl Gone {
+    const fn covering(self) -> fn(&Path) -> bool {
+        match self {
+            Self::Check | Self::Spell => |path| Self::Check.covers(path),
+            Self::Lint => |path| Self::Lint.covers(path),
+            Self::Format => |path| Self::Format.covers(path),
+        }
+    }
+
     fn covers(self, path: &Path) -> bool {
         let name = path.file_name().and_then(|name| name.to_str());
         match self {
@@ -764,6 +772,7 @@ fn scope(
     if staged {
         staged_on_disk(&root, &loaded.config, &paths, gone)?;
     }
+    crate::selection::count_broken_links(root.clone(), paths.clone(), gone.covering());
     let only = selection(&root, staged, changed, affected)?;
     Ok(Scope {
         root,
@@ -924,13 +933,14 @@ fn setup(raw: Vec<OsString>, gone: Gone) -> Result<Setup> {
         .into_iter()
         .map(|path| canonical.path(&path).unwrap_or(path))
         .collect();
+    let named: Vec<PathBuf> = named(&extras.rest, &cwd)
+        .into_iter()
+        .map(|path| canonical.path(&path).unwrap_or(path))
+        .collect();
     if extras.staged {
-        let named: Vec<PathBuf> = named(&extras.rest, &cwd)
-            .into_iter()
-            .map(|path| canonical.path(&path).unwrap_or(path))
-            .collect();
         staged_on_disk(&root, &loaded.config, &named, gone)?;
     }
+    crate::selection::count_broken_links(root.clone(), named, gone.covering());
     let (overrides, mut unreadable) =
         python::overrides(&loaded.config, &root, &scope, &extras.rest)?;
     if !unreadable.is_empty()
@@ -1174,7 +1184,7 @@ fn check_named(
 ) -> Result<bool> {
     let missing = |path: &PathBuf| {
         let path = setup.cwd.join(path);
-        path.symlink_metadata().is_err() || (path.is_symlink() && !path.exists())
+        path.symlink_metadata().is_err() || crate::skipped::is_broken_link(&path)
     };
     let is_scoped =
         setup.extras.staged || setup.extras.changed.is_some() || setup.extras.affected.is_some();
@@ -1357,8 +1367,7 @@ fn scan(setup: &Setup, scripts: bool) -> Result<Scan> {
         if !lintable || !path.is_file() {
             if lintable
                 && only.is_none()
-                && path.is_symlink()
-                && !path.exists()
+                && crate::skipped::is_broken_link(&path)
                 && !crate::skipped::is_excluded(&path)
             {
                 crate::skipped::asked(&path, crate::skipped::BROKEN_LINK);

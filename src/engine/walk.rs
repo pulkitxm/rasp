@@ -280,8 +280,7 @@ impl Inside<'_> {
             for found in names.iter().filter(|found| found.kind.is_symlink()) {
                 let path = dir.join(&found.name);
                 if (self.walk.wants)(&path)
-                    && std::fs::metadata(&path)
-                        .is_err_and(|error| error.kind() == std::io::ErrorKind::NotFound)
+                    && crate::skipped::is_broken_link(&path)
                     && !self.ignored(layer.as_ref(), &path, found)
                     && !crate::skipped::is_excluded(&path)
                 {

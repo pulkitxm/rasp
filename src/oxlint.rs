@@ -104,7 +104,7 @@ pub(crate) fn check_config_links(cwd: &Path) -> Result<()> {
     for dir in cwd.ancestors() {
         for name in [".oxlintrc.json", ".oxlintrc.jsonc", "oxlint.config.ts"] {
             let file = dir.join(name);
-            if file.is_symlink() && !file.exists() {
+            if crate::skipped::is_broken_link(&file) {
                 anyhow::bail!(
                     "cannot read {}: it is a broken link; fix or remove it",
                     file.display()

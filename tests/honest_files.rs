@@ -459,11 +459,12 @@ mod closed {
         let spell = project.rasp(&["spell", "--format", "json"]).json();
         let lint = project.rasp(&["lint", "--output-format", "json"]).json();
         let fmt = project.rasp(&["fmt", "--check"]);
-        let reports: Vec<Ran> = [&["loc"][..], &["deadcode", "--no-exit-code"], &["doctor"]]
+        let reports: Vec<Ran> = [&["loc"][..], &["deadcode", "--no-exit-code"]]
             .iter()
             .map(|args| project.rasp(args))
             .collect();
         let deadcode = project.rasp(&["deadcode"]);
+        let doctor = project.rasp(&["doctor"]);
         let gitlab = project.rasp(&["check", "--format", "gitlab"]).json();
         open(&file);
         open(&folder);
@@ -477,6 +478,14 @@ mod closed {
             );
         }
         assert_eq!(deadcode.code, Some(2), "{}", deadcode.both());
+        assert_eq!(doctor.code, Some(2), "{}", doctor.both());
+        assert!(
+            doctor
+                .stdout
+                .contains("gate failed: 2 paths could not be read"),
+            "{}",
+            doctor.both()
+        );
         assert!(
             fmt.stdout.contains("2 files could not be formatted"),
             "{}",
@@ -494,7 +503,7 @@ mod closed {
         assert_eq!(json["failed"][0]["problem"], "unread", "{json}");
         assert_eq!(
             json["failed"][0]["message"],
-            "cannot read closed.js: permission denied; make it readable, or exclude it"
+            "cannot read closed.js: permission denied; make it readable, or add it to `files.exclude` in rasp.toml"
         );
         assert_eq!(gitlab.as_array().unwrap().len(), 2, "{gitlab}");
         let ran = project.rasp(&["check"]);

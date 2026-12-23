@@ -406,12 +406,10 @@ pub(crate) fn all(root: &Path) -> Vec<String> {
     parts(root).into_keys().collect()
 }
 
-pub(crate) fn tell(root: &Path) {
-    if let Some(file) = std::env::var_os(FILE)
-        && let Ok(folders) = serde_json::to_vec(&all(root))
-    {
-        drop(std::fs::write(file, folders));
-    }
+pub(crate) fn tell(root: &Path) -> std::io::Result<()> {
+    std::env::var_os(FILE).map_or(Ok(()), |file| {
+        std::fs::write(file, serde_json::to_vec(&all(root))?)
+    })
 }
 
 pub(crate) fn line(root: &Path) -> Option<String> {

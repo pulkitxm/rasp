@@ -524,7 +524,7 @@ impl Resolver {
         let biome_files: &[&str] = if with_biome { BIOME_FILES } else { &[] };
         for name in OXFMT_FILES.iter().chain(PRETTIER_FILES).chain(biome_files) {
             let candidate = dir.join(name);
-            if candidate.is_symlink() && !candidate.exists() {
+            if crate::skipped::is_broken_link(&candidate) {
                 found = Err(ConfigError {
                     reason: "it is a broken link; fix or remove it".to_owned(),
                     message: format!(

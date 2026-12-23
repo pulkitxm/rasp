@@ -163,11 +163,17 @@ impl<'a> Runner<'a> {
         })
     }
 
-    fn left_out(&self) -> Vec<Value> {
-        std::fs::read(&self.left_out)
-            .ok()
-            .and_then(|folders| serde_json::from_slice(&folders).ok())
-            .unwrap_or_default()
+    fn left_out(&self) -> Result<Vec<Value>, ToolError> {
+        let unread = |reason: &dyn std::fmt::Display| {
+            ToolError(format!(
+                "cannot read which folders rasp left out: {reason}; try again"
+            ))
+        };
+        let folders = std::fs::read(&self.left_out).map_err(|error| unread(&error))?;
+        if folders.is_empty() {
+            return Ok(Vec::new());
+        }
+        serde_json::from_slice(&folders).map_err(|error| unread(&error))
     }
 
     fn run(&self, args: &[&str], writes: bool) -> Result<child::Finished, ToolError> {
@@ -262,7 +268,7 @@ pub(super) fn format(args: &Value, cancelled: &AtomicBool) -> ToolResult {
         "dry_run": dry_run,
         "failed": failed,
         "skipped": limited(skipped).0,
-        "left_out": limited(runner.left_out()).0
+        "left_out": limited(runner.left_out()?).0
     });
     if dry_run {
         let printed = runner.run(&["fmt", "--diff"], false)?;

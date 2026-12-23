@@ -277,7 +277,7 @@ const guide: CommandGuide = {
             ],
             [
               "`2`",
-              "A usage error, a pack that cannot be read, does not match the schema or extends itself, a lock that is missing or does not match, a pack index that cannot be fetched or verified, an installed engine that failed to run, or a file or folder that rasp cannot read. The score then says how many paths it leaves out.",
+              "A usage error, a pack that cannot be read, does not match the schema or extends itself, a lock that is missing or does not match, a pack index that cannot be fetched or verified, an installed engine that failed to run, or a file or folder that rasp cannot read. The score then says how many paths it leaves out, and the gate fails.",
             ],
           ],
         },

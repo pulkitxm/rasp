@@ -669,7 +669,8 @@ impl Report {
                         !crate::left_out::was_read(&root.join(&file.path))
                     }
                     crate::skipped::BROKEN_LINK => {
-                        has_formatter(&file.path) || crate::python::is_python(Path::new(&file.path))
+                        let is_python = crate::python::is_python(Path::new(&file.path));
+                        has_formatter(&file.path) || is_python && crate::skipped::is_limited()
                     }
                     _ => true,
                 }

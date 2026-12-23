@@ -833,6 +833,49 @@ fn a_glob_of_a_config_above_is_blamed_on_that_config() {
     assert!(!said.contains("sub/rasp.toml"), "{said}");
 }
 
+#[cfg(unix)]
+#[test]
+fn a_link_that_leads_nowhere_is_counted_once_in_every_selection() {
+    let project = Project::new("b.py", BrokenLink).unwrap();
+    let round = project.root.join("round.js");
+    std::os::unix::fs::symlink("round.js", round).unwrap();
+    std::fs::remove_dir_all(project.root.join(".git")).unwrap();
+    for args in [&["init", "-q"][..], &["add", "."]] {
+        let git = Command::new("git")
+            .args(args)
+            .current_dir(&project.root)
+            .status()
+            .unwrap();
+        assert!(git.success());
+    }
+    let mut wrong = Vec::new();
+    for (args, says) in [
+        (&["check"][..], "Skipped 2 files: 2 broken links"),
+        (&["check", "--staged"], "Skipped 2 files: 2 broken links"),
+        (
+            &["check", "--changed", "HEAD"],
+            "Skipped 2 files: 2 broken links",
+        ),
+        (&["spell", "--staged"], "Skipped 2 files: 2 broken links"),
+        (&["lint", "--staged"], "Skipped 2 files: 2 broken links"),
+        (&["fmt", "--check", "--staged"], "2 files skipped"),
+        (
+            &["fmt", "--check"],
+            "1 file could not be formatted, 1 file skipped",
+        ),
+    ] {
+        let (code, said) = project.rasp(args);
+        if !said.contains(says) {
+            wrong.push(format!("{args:?} {code:?} without {says}\n{said}"));
+        }
+    }
+    let (_, said) = project.rasp(&["check", "--staged", "src"]);
+    if said.contains("broken link") {
+        wrong.push(said);
+    }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
+
 #[test]
 fn hidden_files_are_counted_by_spell_and_ignored_ones_are_not() {
     let project = with(&[

@@ -102,7 +102,7 @@ mod checker {
         for ancestor in dir.ancestors() {
             for name in typos_cli::config::SUPPORTED_FILE_NAMES {
                 let file = ancestor.join(name);
-                if file.is_symlink() && !file.exists() {
+                if crate::skipped::is_broken_link(&file) {
                     anyhow::bail!(
                         "cannot read {}: it is a broken link; fix or remove it",
                         file.display()

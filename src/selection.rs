@@ -1,12 +1,37 @@
 use std::collections::HashSet;
 use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
+use std::sync::{Mutex, PoisonError};
 
 use anyhow::{Result, bail};
 
 use crate::hooks::git;
 
 const UNREADABLE: &str = "warning: could not open directory '";
+
+type Wanted = Box<dyn Fn(&Path) -> bool + Send>;
+
+static COUNTED: Mutex<Option<Wanted>> = Mutex::new(None);
+
+pub(crate) fn count_broken_links(root: PathBuf, paths: Vec<PathBuf>, covers: fn(&Path) -> bool) {
+    let wanted: Wanted = Box::new(move |link| {
+        covers(link)
+            && link.starts_with(&root)
+            && (paths.is_empty() || paths.iter().any(|path| link.starts_with(path)))
+    });
+    *COUNTED.lock().unwrap_or_else(PoisonError::into_inner) = Some(wanted);
+}
+
+fn count_broken_link(path: &Path) {
+    let is_wanted = COUNTED
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .as_ref()
+        .is_some_and(|wanted| wanted(path));
+    if is_wanted && !crate::skipped::is_excluded(path) {
+        crate::skipped::asked(path, crate::skipped::BROKEN_LINK);
+    }
+}
 
 pub(crate) struct Untracked {
     pub(crate) files: Vec<PathBuf>,
@@ -110,7 +135,12 @@ pub(crate) fn within_reach(paths: impl IntoIterator<Item = PathBuf>) -> HashSet<
             Err(error) if error.kind() == ErrorKind::PermissionDenied => {
                 Some(path.components().collect())
             }
-            Err(_) => None,
+            Err(_) => {
+                if crate::skipped::is_broken_link(&path) {
+                    count_broken_link(&path);
+                }
+                None
+            }
         })
         .collect()
 }

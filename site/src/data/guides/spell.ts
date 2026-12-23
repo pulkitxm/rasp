@@ -130,7 +130,7 @@ const guide: CommandGuide = {
           code: spellCompact,
         },
         "`--format json` prints a summary and a `diagnostics` array with `rule`, `severity`, `path`, `line`, `column`, `end_line`, `end_column`, `message`, `source` and `fixable` for each finding. `sarif`, `junit` and `gitlab` write the reports CI systems read.",
-        "Files that were left out are counted by reason, for example `Skipped 3 files: 2 binary, 1 lock file`, and `--format json` lists each in `skipped` with its `path` and `reason`. They do not change the exit code.",
+        "Files that were left out are counted by reason, for example `Skipped 3 files: 2 binary, 1 lock file`, and `--format json` lists each in `skipped` with its `path` and `reason`. Hidden files are counted too, such as `3 hidden files, 1 hidden folder`; a hidden folder counts once, because rasp does not look inside. They do not change the exit code.",
         {
           table: {
             head: ["Exit code", "Meaning"],

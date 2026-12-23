@@ -81,6 +81,13 @@ pub(crate) fn of_linted(skipped: &[Skipped]) -> usize {
     skipped.iter().filter(|file| !file.was_named).count()
 }
 
+pub(crate) fn is_broken_link(path: &Path) -> bool {
+    path.is_symlink()
+        && path
+            .metadata()
+            .is_err_and(|error| error.kind() != std::io::ErrorKind::PermissionDenied)
+}
+
 pub(crate) fn asked(path: &Path, reason: &str) {
     _ = enter(&ASKED, path, &reason);
 }
@@ -168,6 +175,12 @@ pub(crate) fn exclude(root: &Path, globs: globset::GlobSet) {
 
 pub(crate) fn limit_to(files: &HashSet<PathBuf>) {
     *ONLY.lock().unwrap_or_else(PoisonError::into_inner) = Some(files.clone());
+}
+
+pub(crate) fn is_limited() -> bool {
+    ONLY.lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .is_some()
 }
 
 fn is_wanted(path: &Path) -> bool {

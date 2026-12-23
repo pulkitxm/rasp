@@ -207,7 +207,7 @@ impl Parsed {
 }
 
 fn is_there(path: &Path) -> bool {
-    path.is_file() || (path.is_symlink() && !path.exists())
+    path.is_file() || crate::skipped::is_broken_link(path)
 }
 
 fn load_file(path: &Path, reporter: &mut Reporter<'_>) -> Result<Parsed> {
