@@ -106,6 +106,16 @@ pub fn should_nestle_adjacent_comments(
         && is_alignable_block_comment(next, source_text)
 }
 
+/// The index of the first comment that is nestled to the one at `index`, or `index` itself.
+pub fn first_nestled_comment(comments: &[Comment], index: usize, source_text: SourceText) -> usize {
+    let is_nestled = |last: &usize| {
+        comments.get(*last).is_some_and(|comment| {
+            should_nestle_adjacent_comments(&comments[last - 1], comment, source_text)
+        })
+    };
+    index - (1..=index).rev().take_while(is_nestled).count()
+}
+
 /// Formats the leading comments of `node`
 #[inline]
 pub const fn format_leading_comments<'a>(span: Span) -> FormatLeadingComments<'a> {

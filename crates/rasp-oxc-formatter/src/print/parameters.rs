@@ -8,7 +8,10 @@ use crate::{
     formatter::{
         JsFormatter,
         prelude::*,
-        trivia::{FormatLeadingComments, FormatTrailingComments, format_trailing_comments},
+        trivia::{
+            FormatLeadingComments, FormatTrailingComments, first_nestled_comment,
+            format_trailing_comments,
+        },
     },
     options::{FormatTrailingCommas, TrailingSeparator},
     utils::{
@@ -409,9 +412,10 @@ pub fn write_comments_in_front_of_parameters(
     }
     let is_type = |comment: &Comment| f.comments().is_type_cast_comment(comment);
     let first_type = comments.iter().position(is_type).unwrap_or(comments.len());
-    let (in_front, rest) = comments.split_at(first_type);
-    let types = rest.iter().take_while(|comment| is_type(comment)).count();
-    let (types, behind) = rest.split_at(types);
+    let types = comments[first_type..].iter().take_while(|comment| is_type(comment)).count();
+    let (comments, behind) = comments.split_at(first_type + types);
+    let (in_front, types) =
+        comments.split_at(first_nestled_comment(comments, first_type, f.source_text()));
     write!(f, FormatTrailingComments::Comments(in_front));
     write!(f, FormatTrailingComments::AheadOf(types, behind));
 }
