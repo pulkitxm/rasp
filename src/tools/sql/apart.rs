@@ -3,6 +3,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Child, ChildStdin, ChildStdout, ExitCode, Stdio};
 use std::sync::mpsc;
 use std::sync::{Mutex, PoisonError};
+use std::time::{Duration, Instant};
 
 use serde::{Deserialize, Serialize};
 
@@ -110,6 +111,7 @@ struct Helper {
 
 static IDLE: Mutex<Vec<Helper>> = Mutex::new(Vec::new());
 static STARTING: Mutex<()> = Mutex::new(());
+const PATIENCE: Duration = Duration::from_secs(2);
 
 fn idle() -> std::sync::MutexGuard<'static, Vec<Helper>> {
     IDLE.lock().unwrap_or_else(PoisonError::into_inner)
@@ -152,20 +154,32 @@ impl Helper {
         Ok(serde_json::from_str(&line)?)
     }
 
-    fn end(mut self) -> String {
-        drop(self.requests);
-        drop(self.process.kill());
-        self.process.wait().map_or_else(
-            |error| error.to_string(),
-            |status| format!("it ended with {status}"),
-        )
+    fn close(self) -> Child {
+        self.process
     }
+
+    fn end(self) -> String {
+        wait(self.close(), Instant::now() + PATIENCE)
+    }
+}
+
+fn wait(mut process: Child, deadline: Instant) -> String {
+    while Instant::now() < deadline && matches!(process.try_wait(), Ok(None)) {
+        std::thread::sleep(Duration::from_millis(1));
+    }
+    drop(process.kill());
+    process.wait().map_or_else(
+        |error| error.to_string(),
+        |status| format!("it ended with {status}"),
+    )
 }
 
 pub(crate) fn end_helpers() {
     let helpers = std::mem::take(&mut *idle());
-    for helper in helpers {
-        drop(helper.end());
+    let closed: Vec<Child> = helpers.into_iter().map(Helper::close).collect();
+    let deadline = Instant::now() + PATIENCE;
+    for process in closed {
+        drop(wait(process, deadline));
     }
 }
 
@@ -275,4 +289,35 @@ fn work(requests: mpsc::Receiver<String>) -> Result<(), Error> {
         send(&Ok(super::answer(&serde_json::from_str(&line)?)))?;
     }
     Ok(())
+}
+
+#[cfg(all(test, unix))]
+mod tests {
+    use std::io::BufReader;
+    use std::process::{Command, Stdio};
+
+    use super::Helper;
+
+    #[test]
+    fn a_helper_ends_by_itself_and_is_killed_only_when_it_hangs() {
+        for (program, argument, expected) in
+            [("cat", "-", "exit status: 0"), ("sleep", "60", "signal: 9")]
+        {
+            let mut process = Command::new(program)
+                .arg(argument)
+                .stdin(Stdio::piped())
+                .stdout(Stdio::piped())
+                .spawn()
+                .unwrap();
+            let requests = process.stdin.take().unwrap();
+            let replies = BufReader::new(process.stdout.take().unwrap());
+            let helper = Helper {
+                process,
+                requests,
+                replies,
+            };
+            let end = helper.end();
+            assert!(end.contains(expected), "{program}: {end}");
+        }
+    }
 }
