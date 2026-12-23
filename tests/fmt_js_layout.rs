@@ -584,3 +584,54 @@ fn comments_beside_the_brackets_of_an_array_type_match_prettier() {
         ],
     );
 }
+
+#[test]
+fn an_ignored_expression_keeps_its_parentheses() {
+    assert_formats(
+        "a.js",
+        &[
+            (
+                "x = (a  ,  b // prettier-ignore\n) ? c : d;\n",
+                "x = (a  ,  b // prettier-ignore\n)\n  ? c\n  : d;\n",
+            ),
+            (
+                "(() =>   {} // prettier-ignore\n)();\n",
+                "(\n  () =>   {} // prettier-ignore\n)();\n",
+            ),
+            (
+                "if (q   , r // prettier-ignore\n) c  ;\n",
+                "if (\n  (q   , r // prettier-ignore\n  )\n)\n  c;\n",
+            ),
+            (
+                "try {a  ()} catch (e // prettier-ignore\n) {b  ()}\n",
+                "try {\n  a();\n} catch (\n  e // prettier-ignore\n) {\n  b();\n}\n",
+            ),
+        ],
+    );
+}
+
+#[test]
+fn an_ignored_new_without_arguments_does_not_take_the_ones_behind_it() {
+    assert_formats(
+        "a.js",
+        &[
+            (
+                "(new   A // prettier-ignore\n)(1  );\n",
+                "(new   A // prettier-ignore\n)(1);\n",
+            ),
+            (
+                "(new   A // prettier-ignore\n)?.();\n",
+                "(new   A // prettier-ignore\n)?.();\n",
+            ),
+            (
+                "new (new   A // prettier-ignore\n)(1  );\n",
+                "new (new   A // prettier-ignore\n)(1);\n",
+            ),
+            (
+                "(new   A // prettier-ignore\n).b  ;\n",
+                "(new   A // prettier-ignore\n).b;\n",
+            ),
+        ],
+    );
+    assert_keeps("a.ts", &["(new   A<(a) => b> // prettier-ignore\n)(1);\n"]);
+}

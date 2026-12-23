@@ -125,7 +125,7 @@ pub struct CommentSnapshot {
     printed_count: usize,
     last_handled_type_cast_comment: usize,
     type_cast_node_span: Span,
-    operator_suppressed_start: Option<u32>,
+    suppressed_start: Option<u32>,
     view_limit: Option<usize>,
 }
 
@@ -147,8 +147,8 @@ pub struct Comments<'a> {
     /// Used to prevent duplicate processing of special TypeScript type cast comments.
     last_handled_type_cast_comment: usize,
     type_cast_node_span: Span,
-    /// See [`Self::mark_suppressed_after_operator`].
-    operator_suppressed_start: Option<u32>,
+    /// See [`Self::mark_suppressed`].
+    suppressed_start: Option<u32>,
     /// Optional limit for the unprinted_comments view.
     ///
     /// When set, [`Self::unprinted_comments()`] will only return comments up to this index,
@@ -170,7 +170,7 @@ impl<'a> Comments<'a> {
             printed_count: 0,
             last_handled_type_cast_comment: 0,
             type_cast_node_span: Span::default(),
-            operator_suppressed_start: None,
+            suppressed_start: None,
             view_limit: None,
         }
     }
@@ -254,9 +254,14 @@ impl<'a> Comments<'a> {
 
     /// Restores the view limit to a previously saved value.
     /// This is typically used after temporarily limiting the view with `limit_comments_up_to`.
+    /// Comments printed since [`Self::take_view_limit`] can lie past the saved limit, which is raised to them.
     #[inline]
     pub fn restore_view_limit(&mut self, limit: Option<usize>) {
-        self.view_limit = limit;
+        self.view_limit = limit.map(|limit| limit.max(self.printed_count));
+    }
+
+    pub fn take_view_limit(&mut self) -> Option<usize> {
+        self.view_limit.take()
     }
 
     /// Saves the current comment processing state for later restoration.
@@ -271,7 +276,7 @@ impl<'a> Comments<'a> {
             printed_count: self.printed_count,
             last_handled_type_cast_comment: self.last_handled_type_cast_comment,
             type_cast_node_span: self.type_cast_node_span,
-            operator_suppressed_start: self.operator_suppressed_start,
+            suppressed_start: self.suppressed_start,
             view_limit: self.view_limit,
         }
     }
@@ -284,7 +289,7 @@ impl<'a> Comments<'a> {
         self.printed_count = snapshot.printed_count;
         self.last_handled_type_cast_comment = snapshot.last_handled_type_cast_comment;
         self.type_cast_node_span = snapshot.type_cast_node_span;
-        self.operator_suppressed_start = snapshot.operator_suppressed_start;
+        self.suppressed_start = snapshot.suppressed_start;
         self.view_limit = snapshot.view_limit;
     }
 }
@@ -592,9 +597,9 @@ impl<'a> Comments<'a> {
     }
 
     /// Checks if the node has a suppression comment:
-    /// an unprinted one before it, or the one its operator's line printed ([`Self::mark_suppressed_after_operator`]).
+    /// an unprinted one before it, or one that its parent prints ([`Self::mark_suppressed`]).
     pub fn is_suppressed(&self, start: u32) -> bool {
-        self.operator_suppressed_start == Some(start)
+        self.suppressed_start == Some(start)
             || self.comments_before_iter(start).any(|comment| self.is_suppression_comment(comment))
     }
 
@@ -608,10 +613,12 @@ impl<'a> Comments<'a> {
     ///
     /// `AssignmentLike` marks the node it targets after printing the operator's comment run,
     /// and the node's own `fmt` then takes the suppressed path.
-    /// The mark is never cleared: no ancestor shares the right-hand side's start (it follows the operator),
-    /// its descendants are not visited after the verbatim print, and a re-format of the same node must answer the same.
-    pub fn mark_suppressed_after_operator(&mut self, start: u32) {
-        self.operator_suppressed_start = Some(start);
+    /// `FormatNodeWithoutTrailingComments` does the same for a comment behind the node, which its caller prints.
+    /// The mark is never cleared: an ancestor with the same start has done its own check before,
+    /// a snapshot restores the mark when that ancestor is formatted again,
+    /// descendants are not visited after the verbatim print, and a re-format of the same node must answer the same.
+    pub fn mark_suppressed(&mut self, start: u32) {
+        self.suppressed_start = Some(start);
     }
 
     /// Checks if there is a trailing suppression comment on the same line.
@@ -637,7 +644,7 @@ impl<'a> Comments<'a> {
     ///   - none leads it, none is in it
     ///   - its trailing pass only claims comments that end in the parent ([`Self::get_trailing_comments`])
     /// - nothing suppresses it ([`Self::is_span_suppressed`])
-    ///   - no unprinted comment ends before it, so only the operator's mark is left of [`Self::is_suppressed`]
+    ///   - no unprinted comment ends before it, so only the parent's mark is left of [`Self::is_suppressed`]
     /// - if it `can_be_cast_target`, no printed type cast comment makes it one ([`Self::printed_type_cast_comment_before`])
     ///
     /// Every comment the node's `write` prints is after these, so its trailing pass would still find none.
@@ -654,7 +661,7 @@ impl<'a> Comments<'a> {
             next.span.end > span.end
                 && next.span.end > enclosing_span().end
                 && !self.has_trailing_suppression_comment(span.end)
-        }) && self.operator_suppressed_start != Some(span.start)
+        }) && self.suppressed_start != Some(span.start)
             && !(can_be_cast_target && self.printed_type_cast_comment_before(span.start).is_some());
         debug_assert!(
             !quiet

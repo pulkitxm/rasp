@@ -563,7 +563,7 @@ impl<'a, 'b> AssignmentLike<'a, 'b> {
     }
 
     /// The comments glued after the operator up to a line comment ending its line (`= /* c */ // d`),
-    /// printed right after the operator (see `Comments::mark_suppressed_after_operator` for their suppression target).
+    /// printed right after the operator (see `Comments::mark_suppressed` for their suppression target).
     /// Comments the left side deferred are still pending: nothing glues, all lead the right-hand side in order.
     fn operator_line_run(operator_end: u32, f: &JsFormatter<'_, 'a>) -> &'a [Comment] {
         if f.context().comments().has_comment_before(operator_end) {
@@ -1142,7 +1142,7 @@ impl<'a> Format<'a, JsFormatContext<'a>> for AssignmentLike<'a, '_> {
                             .any(|c| f.context().comments().is_suppression_comment(c))
                             && let Some(start) = self.right_start()
                         {
-                            f.context_mut().comments_mut().mark_suppressed_after_operator(start);
+                            f.context_mut().comments_mut().mark_suppressed(start);
                         }
                     }
                 }

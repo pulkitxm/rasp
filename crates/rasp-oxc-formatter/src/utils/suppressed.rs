@@ -41,7 +41,9 @@ pub fn write_suppressed_expression(
         // type T = (A | B // prettier-ignore
         // ) & C;
         // ```
+        let previous_limit = f.context_mut().comments_mut().take_view_limit();
         let run = write_comments_before_closing_paren(f, span.end);
+        f.context_mut().comments_mut().restore_view_limit(previous_limit);
         if run.and_then(<[_]>::last).is_some_and(Comment::is_line) {
             write!(f, [hard_line_break()]);
         }

@@ -392,7 +392,33 @@ impl NeedsParentheses<'_> for AstNode<'_, '_, NewExpression<'_>> {
             return false;
         }
 
-        is_class_extends(self.span, self.parent())
+        is_class_extends(self.span, self.parent()) || self.is_ignored_without_arguments_as_head(f)
+    }
+}
+
+impl AstNode<'_, '_, NewExpression<'_>> {
+    fn is_ignored_without_arguments_as_head(&self, f: &JsFormatter<'_, '_>) -> bool {
+        if !self.arguments.is_empty() {
+            return false;
+        }
+        let is_head = match self.parent() {
+            AstNodes::TSNonNullExpression(_)
+            | AstNodes::TSInstantiationExpression(_)
+            | AstNodes::TaggedTemplateExpression(_)
+            | AstNodes::StaticMemberExpression(_)
+            | AstNodes::PrivateFieldExpression(_) => true,
+            AstNodes::NewExpression(new) => new.is_callee_span(self.span),
+            AstNodes::CallExpression(call) => call.is_callee_span(self.span),
+            AstNodes::ComputedMemberExpression(member) => member.object.span() == self.span,
+            _ => false,
+        };
+        let head_end = self
+            .type_arguments
+            .as_ref()
+            .map_or_else(|| self.callee.span().end, |arguments| arguments.span.end);
+        is_head
+            && !f.source_text().bytes_contain(head_end, self.span.end, b'(')
+            && f.comments().is_span_suppressed(self.span)
     }
 }
 
