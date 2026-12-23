@@ -9,7 +9,7 @@ use serde::Deserialize;
 
 use super::infra::{Official, note, within};
 use super::lint_cache::Linted;
-use super::proto_base::{self, Base};
+use super::proto_base::{self, Base, Repository};
 use super::{FileFailure, Found};
 use crate::child::Limits;
 use crate::diagnostic::Severity;
@@ -215,6 +215,25 @@ fn is_outside(root: &Path, file: &Path) -> bool {
     Path::new(&crate::engine::relative(root, file)).is_absolute()
 }
 
+fn places(root: &Path, targets: &[PathBuf]) -> (Vec<PathBuf>, Vec<PathBuf>) {
+    let place = |target: &PathBuf| {
+        let real = target.canonicalize().ok()?;
+        let named = rasp_infra::tflint::normal(target);
+        let is_link = is_outside(root, &real) && !is_outside(root, &named);
+        Some(if is_link { named } else { real })
+    };
+    let (outside, inside): (Vec<PathBuf>, Vec<PathBuf>) = targets
+        .iter()
+        .filter_map(place)
+        .partition(|target| is_outside(root, target));
+    let is_below = |target: &PathBuf| {
+        let mut above = outside.iter().filter(|other| *other != target);
+        above.any(|other| target.starts_with(other))
+    };
+    let tops = outside.iter().filter(|target| !is_below(target)).cloned();
+    (tops.collect(), inside)
+}
+
 fn home(target: &Path) -> Option<PathBuf> {
     let has = |dir: &&Path, names: &[&str]| names.iter().any(|name| dir.join(name).exists());
     let folders = || target.ancestors().filter(|dir| dir.is_dir());
@@ -254,18 +273,18 @@ pub(crate) fn gone(
         return Vec::new();
     };
     let mut homes: BTreeMap<PathBuf, Vec<PathBuf>> = BTreeMap::new();
-    let folders = targets.iter().filter(|target| target.is_dir());
-    for folder in folders.filter_map(|folder| folder.canonicalize().ok()) {
-        let home = if is_outside(root, &folder) {
-            home(&folder).unwrap_or_else(|| folder.clone())
-        } else {
-            root.to_path_buf()
-        };
+    let (outside, inside) = places(root, targets);
+    for folder in outside.into_iter().filter(|target| target.is_dir()) {
+        let home = home(&folder).unwrap_or_else(|| folder.clone());
         homes.entry(home).or_default().push(folder);
+    }
+    let inside: Vec<PathBuf> = inside.into_iter().filter(|dir| dir.is_dir()).collect();
+    if !inside.is_empty() {
+        homes.entry(root.to_path_buf()).or_default().extend(inside);
     }
     let mut output = Vec::new();
     for (home, folders) in homes {
-        let Ok(base) = &*proto_base::base(&home, reference) else {
+        let Ok(base) = &*proto_base::base(&home, reference, Repository::of(&home, root)) else {
             let folder = folders.first().filter(|_| home != root);
             output.push(folder.unwrap_or(&home).join(NO_FILE));
             continue;
@@ -283,7 +302,11 @@ pub(crate) fn gone(
 }
 
 pub(crate) fn compared_commit(root: &Path, options: &ProtobufLint) -> Option<Result<String>> {
-    Some(proto_base::commit(root, options.against()?))
+    Some(proto_base::commit(
+        root,
+        options.against()?,
+        Repository::Own,
+    ))
 }
 
 struct Task<'t> {
@@ -323,16 +346,12 @@ pub(crate) fn lint(
     if outside.is_empty() {
         return lint_in(root, files, options, root);
     }
-    let targets = targets
-        .iter()
-        .filter_map(|target| target.canonicalize().ok());
-    let (others, own): (Vec<PathBuf>, Vec<PathBuf>) =
-        targets.partition(|target| is_outside(root, target));
+    let (others, own) = places(root, targets);
     let mut chosen: BTreeMap<&PathBuf, Vec<PathBuf>> = BTreeMap::new();
     let mut behind = HashSet::new();
     for file in outside {
         let around = others.iter().filter(|target| file.starts_with(target));
-        match around.max_by_key(|target| target.components().count()) {
+        match around.min_by_key(|target| target.components().count()) {
             Some(target) => chosen.entry(target).or_default().push(file),
             None => _ = behind.insert(file),
         }
@@ -374,9 +393,12 @@ pub(crate) fn lint(
 
 fn lint_in(root: &Path, files: &[PathBuf], options: &ProtobufLint, from: &Path) -> Result<Linted> {
     let mut linted = Linted::default();
-    let read = options
-        .against()
-        .map(|reference| (reference, proto_base::base(root, reference)));
+    let read = options.against().map(|reference| {
+        (
+            reference,
+            proto_base::base(root, reference, Repository::of(root, from)),
+        )
+    });
     let base = match read.as_ref().map(|(name, base)| (*name, base.as_ref())) {
         Some((name, Ok(base))) => Some((name, base)),
         Some((name, Err(reason))) => {
@@ -577,11 +599,12 @@ fn add_changes(
         }
     };
     for notice in &report.notices {
-        note(format!("{}: {}", notice.path, notice.message));
+        note(format!("{}: {}", task.shown(&notice.path), notice.message));
     }
     if let [config, ..] = &report.plugins[..] {
         note(format!(
-            "the plugins and policies in {config} were not asked for changes since `{name}`"
+            "the plugins and policies in {} were not asked for changes since `{name}`",
+            task.shown(config)
         ));
     }
     linted.found.extend(changes(task, name, report));
@@ -596,7 +619,8 @@ fn ask_plugins(
 ) {
     if options.skip_plugins {
         note(format!(
-            "the plugins and policies in {config} did not run, because `skip_plugins` is set"
+            "the plugins and policies in {} did not run, because `skip_plugins` is set",
+            task.shown(config)
         ));
         return;
     }
@@ -668,7 +692,7 @@ fn lint_module(
         }
     };
     for notice in &report.notices {
-        note(format!("{}: {}", notice.path, notice.message));
+        note(format!("{}: {}", task.shown(&notice.path), notice.message));
     }
     note_outside(task, &report.checked, folder);
     let mut unresolved: BTreeMap<String, usize> = BTreeMap::new();

@@ -21,7 +21,7 @@ use annotation::Annotations;
 use config::Config;
 pub use module::normal;
 use module::{Calls, Store};
-pub use own::{Outline, Project, UNUSED_MODULE, UNUSED_OUTPUT, called_outside};
+pub use own::{Outline, Project, UNUSED_MODULE, UNUSED_OUTPUT, called_outside, is_helper};
 use pool::Pool;
 
 use crate::Error;

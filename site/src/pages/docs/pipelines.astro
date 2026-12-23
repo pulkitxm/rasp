@@ -231,11 +231,13 @@ const junit = `<?xml version="1.0" encoding="UTF-8"?>
     A <code>lint</code> step, or a <code>run</code> command with{" "}
     <code>rasp</code> in it, whose inputs have Terraform or Protocol Buffers
     files also hashes all such files of the project, because a change in one
-    folder can break another, and the local modules outside of it. With{" "}
-    <code>against</code> under <code>[lint.protobuf]</code> it also depends on
-    the commit that this names. A command that starts rasp in another way, such
-    as <code>make lint</code>, needs <code>inputs</code> for files outside its
-    directory.
+    folder can break another, their configs, and the local modules outside of
+    it. When <code>terraform/unused-output</code> or{" "}
+    <code>terraform/unused-module</code> is on, it also hashes the scripts that
+    these rules read. With <code>against</code> under{" "}
+    <code>[lint.protobuf]</code> it also depends on the commit that this names.
+    A command that starts rasp in another way, such as <code>make lint</code>,
+    needs <code>inputs</code> for files outside its directory.
   </p>
 
   <h2>Connect tasks into a pipeline</h2>

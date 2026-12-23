@@ -221,6 +221,7 @@ pub(crate) struct Corrected {
 #[derive(Default)]
 pub(crate) struct Fixed {
     files: usize,
+    places: usize,
     failures: Vec<anyhow::Error>,
     notes: Vec<String>,
 }
@@ -991,7 +992,7 @@ fn run_fixers(
     online: bool,
     terraform_fixer: Fixer<'_>,
     unfixed: &mut Vec<EngineFailure>,
-) -> (usize, Vec<String>) {
+) -> Fixed {
     let sources = |fixer: Linter| -> Vec<PathBuf> {
         files
             .iter()
@@ -1014,19 +1015,19 @@ fn run_fixers(
         (Linter::Rubocop, &ruby::fix),
         (Linter::Tflint, terraform_fixer),
     ];
-    let mut fixed = 0;
-    let mut notes = Vec::new();
+    let mut fixed = Fixed::default();
     for &(fixer, run) in fixers {
         let sources = sources(fixer);
         if sources.is_empty() {
             continue;
         }
         let result = run(root, &sources);
-        fixed += result.files;
-        notes.extend(result.notes);
+        fixed.files += result.files;
+        fixed.places += result.places;
+        fixed.notes.extend(result.notes);
         unfixed.extend(result.failures.into_iter().map(|error| (fixer, error)));
     }
-    (fixed, notes)
+    fixed
 }
 
 pub(crate) fn lint(
@@ -1056,8 +1057,10 @@ pub(crate) fn lint(
             let is_on = |item: &Found| level(item) != Severity::Off;
             terraform::fix(root, files, &config.lint.terraform, &is_on)
         };
-        (outcome.files_fixed, warnings) =
-            run_fixers(root, files, options.online, &terraform_fixer, &mut unfixed);
+        let fixed = run_fixers(root, files, options.online, &terraform_fixer, &mut unfixed);
+        outcome.files_fixed = fixed.files;
+        outcome.fixes_applied = fixed.places;
+        warnings = fixed.notes;
     }
     let (jobs, jobs_warning) = lint_jobs(
         std::env::var("RASP_LINT_JOBS").ok().as_deref(),

@@ -221,13 +221,19 @@ fn node_key(
         let Ok(commit) = commit else { return Ok(None) };
         extra.push(commit);
     }
+    if let Some(project) = project
+        .as_ref()
+        .filter(|project| project.root != loaded.root)
+    {
+        extra.push(cache::config_digest(&project.root));
+    }
     let inputs_hash = if inputs.is_empty() {
         String::new()
     } else {
         let (hash, files) = cache::hash_inputs(&node.dir, &inputs, &node.spec.outputs)?;
         if let Some(project) = &project {
             extra.extend(crate::tools::terraform::outside_digest(&node.dir, &files));
-            extra.extend(around.digest(&project.root, &files));
+            extra.extend(around.digest(project, &files));
         }
         hash
     };

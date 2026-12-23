@@ -2,7 +2,8 @@ use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 
 use super::project::{
-    Project, Target, is_below_modules, is_example, is_module_file, read, sources, target, walk,
+    Project, Target, Walked, is_below_modules, is_example, is_module_file, read, sources, target,
+    walk,
 };
 use super::{UNUSED_MODULE, UNUSED_OUTPUT};
 use crate::hcl::ast::{Body, Expr, Item, Step};
@@ -37,7 +38,8 @@ const HELPERS: &[&str] = &[
     "rs", "sh", "tf", "tmpl", "tofu", "toml", "tpl", "ts", "yaml", "yml",
 ];
 
-fn is_helper(name: &str) -> bool {
+#[must_use]
+pub fn is_helper(name: &str) -> bool {
     if matches!(name, "rasp.toml" | ".rasp.toml" | ".tflint.hcl") {
         return false;
     }
@@ -243,7 +245,7 @@ impl Project {
             named.extend(words.filter(|word| wanted.contains(word.as_str())).cloned());
             outline.uses.iter().cloned().for_each(&mut add);
         }
-        let is_done = walk(self.root(), |dir, name, _| {
+        let walked = walk(self.root(), |dir, name, _| {
             if is_helper(name) {
                 let text = read(&self.root().join(dir).join(name));
                 let words = words(&text).filter(|word| wanted.contains(word));
@@ -251,7 +253,7 @@ impl Project {
                 whole_uses(dir, &text).for_each(&mut add);
             }
         });
-        if !is_done {
+        if walked == Walked::Stopped {
             return Vec::new();
         }
         let mut findings = Vec::new();

@@ -289,7 +289,7 @@ python3 scripts/terraform-cross.py WORK --count 200 --seed 1
 | 2    | 800     | 125              | 82               | 214           | 233               | 0           |
 | 3    | 800     | 121              | 66               | 222           | 233               | 0           |
 
-The counts are findings that are equal on both sides. 47 of the 2400 modules stop with `tflint/error`, and terraform has an error of another kind in 112. In a module that terraform accepts, a finding of any kind is a difference. The script counts both on their own.
+The counts are findings that are equal on both sides. 47 of the 2400 modules stop with `tflint/error`, and terraform has an error of another kind in 112. The script counts both on their own. In a module that terraform accepts, a finding of any kind is a difference.
 
 ### The corpus
 
@@ -324,7 +324,7 @@ The 79 findings of the first four rules were read one by one, and so were 300 of
 
 ### Fix
 
-`rasp lint --fix` removes a local value that `terraform_unused_declarations` reports. It does so only when the value stands alone on its lines, has no comment in it, beside it or directly above it, is declared once in a `.tf` file, is in the current project, and is not named as `local.<name>` in another file of the git repository that could be put into the folder: Terraform, OpenTofu, Terragrunt and test files, and templates. A file of more than 4 MB that rasp cannot search keeps all of them. A folder that declares the same name itself does not count. rasp then checks again, because the next value can now be unused. An empty `locals` block stays. No other rule has a fix: the right name or value is not certain.
+`rasp lint --fix` removes a local value that `terraform_unused_declarations` reports. It does so only when the value stands alone on its lines, has no comment in it, beside it or directly above it, is declared once in a `.tf` file, is in the current project, and is not named as `local.<name>` in another file of the git repository that could be put into the folder: Terraform, OpenTofu, Terragrunt and test files, and templates. All of them stay when rasp cannot search everything: a file of more than 4 MB, a file or folder that cannot be read, or the word `local` with more than 1 KB of spaces and comments after it. A folder that declares the same name itself does not count. rasp then checks again, because the next value can now be unused. An empty `locals` block stays. No other rule has a fix: the right name or value is not certain.
 
 On copies of the 252 repositories `--fix` removed lines at 360 places in 231 files. Everything else in the files was byte for byte the same, and a second run changed nothing.
 

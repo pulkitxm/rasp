@@ -44,7 +44,15 @@ pub(super) fn is_module_file(name: &str) -> bool {
 }
 
 fn is_test(name: &str) -> bool {
-    ends(name, &[".tftest.hcl", ".tftest.json"])
+    ends(
+        name,
+        &[
+            ".tftest.hcl",
+            ".tftest.json",
+            ".tofutest.hcl",
+            ".tofutest.json",
+        ],
+    )
 }
 
 fn is_template(name: &str) -> bool {
@@ -105,24 +113,32 @@ fn unescape(text: &str) -> Cow<'_, str> {
     Cow::Owned(output)
 }
 
-pub(super) fn walk(root: &Path, meet: impl FnMut(&Path, &str, bool)) -> bool {
-    let before = limit::place();
-    let is_done = walk_all(root, meet);
-    limit::at(&before);
-    is_done
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Walked {
+    Whole,
+    Partly,
+    Stopped,
 }
 
-fn walk_all(root: &Path, mut meet: impl FnMut(&Path, &str, bool)) -> bool {
+pub(super) fn walk(root: &Path, meet: impl FnMut(&Path, &str, bool)) -> Walked {
+    let before = limit::place();
+    let walked = walk_all(root, meet);
+    limit::at(&before);
+    walked
+}
+
+fn walk_all(root: &Path, mut meet: impl FnMut(&Path, &str, bool)) -> Walked {
+    let mut walked = Walked::Whole;
     let mut waiting = vec![PathBuf::new()];
     while let Some(dir) = waiting.pop() {
         limit::at(&crate::tflint::slashed(&dir));
-        for entry in std::fs::read_dir(root.join(&dir))
-            .into_iter()
-            .flatten()
-            .flatten()
-        {
+        let entries = std::fs::read_dir(root.join(&dir));
+        if entries.is_err() {
+            walked = Walked::Partly;
+        }
+        for entry in entries.into_iter().flatten().flatten() {
             if limit::step() {
-                return false;
+                return Walked::Stopped;
             }
             let Ok(kind) = entry.file_type() else {
                 continue;
@@ -132,14 +148,14 @@ fn walk_all(root: &Path, mut meet: impl FnMut(&Path, &str, bool)) -> bool {
             if !kind.is_dir() {
                 meet(&dir, &name, kind.is_symlink());
             } else if !SKIPPED.contains(&&*name) {
-                waiting.push(dir.join(&*name));
+                waiting.push(dir.join(entry.file_name()));
             }
         }
         if limit::look() {
-            return false;
+            return Walked::Stopped;
         }
     }
-    true
+    walked
 }
 
 fn is_commented(before: &[u8]) -> bool {
@@ -254,7 +270,7 @@ fn scan(root: &Path) -> Option<Facts> {
         root: root.to_path_buf(),
         ..Facts::default()
     };
-    let is_done = walk(root, |dir, name, is_link| {
+    let walked = walk(root, |dir, name, is_link| {
         let is_module = is_module_file(name);
         if !is_module && !is_beside(name) {
             return;
@@ -305,7 +321,8 @@ fn scan(root: &Path) -> Option<Facts> {
         }
     });
     facts.called = called.iter().map(|dir| real(root, dir)).collect();
-    is_done.then_some(facts)
+    facts.unsure |= walked == Walked::Partly;
+    (walked != Walked::Stopped).then_some(facts)
 }
 
 #[must_use]
@@ -362,7 +379,7 @@ impl Project {
     #[must_use]
     pub fn folders(&self) -> Vec<PathBuf> {
         let mut folders = BTreeSet::new();
-        walk(&self.root, |dir, name, _| {
+        _ = walk(&self.root, |dir, name, _| {
             let is_hidden = has_part(dir, |part| part.starts_with('.'));
             if is_module_file(name) && !is_hidden {
                 _ = folders.insert(dir.to_path_buf());
@@ -376,7 +393,7 @@ impl Project {
     }
 
     fn facts(&self) -> Option<Arc<Facts>> {
-        let mut known = self.facts.lock().unwrap_or_else(PoisonError::into_inner);
+        let mut known = limit::wait(|| self.facts.lock()).unwrap_or_else(PoisonError::into_inner);
         if known.is_none() {
             *known = scan(&self.root).map(Arc::new);
         }
@@ -391,7 +408,7 @@ impl Project {
         if top == root {
             return self.facts();
         }
-        let mut known = self.around.lock().unwrap_or_else(PoisonError::into_inner);
+        let mut known = limit::wait(|| self.around.lock()).unwrap_or_else(PoisonError::into_inner);
         if known.is_none() {
             *known = scan(top).map(Arc::new);
         }

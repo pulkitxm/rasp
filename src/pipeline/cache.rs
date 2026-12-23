@@ -64,8 +64,43 @@ impl Patterns {
     }
 }
 
-const TERRAFORM: &[&str] = &[".tf", ".tf.json", ".tfvars", ".hcl", ".tflint.json"];
-const PROTOBUF: &[&str] = &[".proto", "buf.yaml", "buf.work.yaml"];
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+enum Kind {
+    Terraform,
+    Protobuf,
+}
+
+impl Kind {
+    const fn starts(self) -> &'static [&'static str] {
+        match self {
+            Self::Terraform => &[".tf", ".tf.json", ".tfvars"],
+            Self::Protobuf => &[".proto"],
+        }
+    }
+
+    const fn others(self) -> &'static [&'static str] {
+        match self {
+            Self::Terraform => &[".hcl", ".tflint.json"],
+            Self::Protobuf => &[
+                "buf.yaml",
+                "buf.mod",
+                "buf.work.yaml",
+                ".gitignore",
+                ".ignore",
+            ],
+        }
+    }
+
+    fn reads(self, path: &Path, config: &crate::config::Config) -> bool {
+        let name = path.file_name().unwrap_or_default().to_string_lossy();
+        ends(path, self.starts())
+            || ends(path, self.others())
+            || (self == Self::Terraform
+                && crate::tools::terraform::finds_unused(config)
+                && rasp_infra::tflint::is_helper(&name))
+    }
+}
+
 const DOWNLOADED: &[&str] = &[
     ".git",
     ".rasp",
@@ -77,7 +112,7 @@ const DOWNLOADED: &[&str] = &[
 #[derive(Debug, Default)]
 pub(crate) struct Around {
     commits: HashMap<PathBuf, Option<Result<String, ()>>>,
-    digests: HashMap<(PathBuf, usize), String>,
+    digests: HashMap<(PathBuf, Kind), String>,
 }
 
 impl Around {
@@ -91,12 +126,16 @@ impl Around {
         known.or_insert_with(read).clone()
     }
 
-    pub(crate) fn digest(&mut self, root: &Path, files: &[PathBuf]) -> Option<String> {
+    pub(crate) fn digest(
+        &mut self,
+        loaded: &crate::config::Loaded,
+        files: &[PathBuf],
+    ) -> Option<String> {
         let mut digest = String::new();
-        for (at, names) in [TERRAFORM, PROTOBUF].into_iter().enumerate() {
-            if files.iter().any(|file| ends(file, names)) {
-                let known = self.digests.entry((root.to_path_buf(), at));
-                digest.push_str(known.or_insert_with(|| digest_of(root, names)));
+        for kind in [Kind::Terraform, Kind::Protobuf] {
+            if files.iter().any(|file| ends(file, kind.starts())) {
+                let known = self.digests.entry((loaded.root.clone(), kind));
+                digest.push_str(known.or_insert_with(|| digest_of(loaded, kind)));
             }
         }
         (!digest.is_empty()).then_some(digest)
@@ -108,7 +147,18 @@ fn ends(path: &Path, names: &[&str]) -> bool {
     names.iter().any(|end| name.ends_with(end))
 }
 
-fn digest_of(root: &Path, names: &[&str]) -> String {
+pub(crate) fn config_digest(root: &Path) -> String {
+    let mut hasher = Sha256::new();
+    for name in crate::config::FILE_NAMES {
+        hasher.update(Sha256::digest(
+            std::fs::read(root.join(name)).unwrap_or_default(),
+        ));
+    }
+    hex(&hasher.finalize())
+}
+
+fn digest_of(loaded: &crate::config::Loaded, kind: Kind) -> String {
+    let crate::config::Loaded { config, root } = loaded;
     let is_kept = |entry: &ignore::DirEntry| {
         let is_dir = entry.file_type().is_some_and(|kind| kind.is_dir());
         !is_dir || !DOWNLOADED.iter().any(|name| entry.file_name() == *name)
@@ -119,8 +169,14 @@ fn digest_of(root: &Path, names: &[&str]) -> String {
         .build()
         .filter_map(Result::ok)
         .map(ignore::DirEntry::into_path)
-        .filter(|path| ends(path, names) && path.is_file())
+        .filter(|path| kind.reads(path, config) && path.is_file())
         .collect();
+    if kind == Kind::Terraform {
+        found.extend(crate::tools::terraform::config_file(
+            root,
+            &config.lint.terraform,
+        ));
+    }
     found.sort();
     let mut hasher = Sha256::new();
     for path in found {

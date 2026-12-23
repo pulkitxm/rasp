@@ -1318,6 +1318,10 @@ fn a_local_that_another_file_may_use_stays() {
             r#"{"run": {"x": {"a": "${local.\tused}"}}}"#,
         ),
         ("tests/a.tftest.hcl", &big),
+        (
+            "a.tofutest.json",
+            r#"{"run": {"x": {"a": "${local.used}"}}}"#,
+        ),
     ];
     for (path, text) in uses {
         let project = project(&[("main.tf", &common), (path, text)]);
@@ -1376,8 +1380,14 @@ fn a_linked_file_is_linted_where_its_link_is() {
     ]);
     let here = project.path().join("here");
     std::os::unix::fs::symlink("../there/m.proto", here.join("m.proto")).unwrap();
-    let run = lint(&here, &["."], &[]);
-    assert_eq!(run.found, ["m.proto:3 buf/MESSAGE_PASCAL_CASE"]);
+    for target in [".", "m.proto", "../here/m.proto"] {
+        let run = lint(&here, &[target], &[]);
+        assert_eq!(run.found, ["m.proto:3 buf/MESSAGE_PASCAL_CASE"], "{target}");
+    }
+    std::fs::remove_file(here.join("m.proto")).unwrap();
+    std::os::unix::fs::symlink("../there", here.join("lib")).unwrap();
+    let run = lint(&here, &["lib"], &[]);
+    assert_eq!(run.found, ["lib/m.proto:3 buf/MESSAGE_PASCAL_CASE"]);
 }
 
 #[test]
@@ -1471,6 +1481,181 @@ fn a_file_full_of_open_comments_is_searched_quickly() {
         let seconds = started.elapsed().as_secs();
         assert!(seconds < 20, "{part:?} took {seconds} seconds");
     }
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn a_local_stays_when_a_folder_cannot_be_searched() {
+    use std::os::unix::ffi::OsStrExt as _;
+    use std::os::unix::fs::PermissionsExt as _;
+    let common = format!("{VERSIONS}locals {{\n  used = 1\n}}\n");
+    let user = "output \"x\" {\n  value = local.used\n}\n";
+    let project = project(&[("main.tf", &common)]);
+    let folder = project.path().join(std::ffi::OsStr::from_bytes(b"caf\xe9"));
+    std::fs::create_dir_all(&folder).unwrap();
+    std::fs::write(folder.join("main.tf"), user).unwrap();
+    let read = || std::fs::read_to_string(project.path().join("main.tf")).unwrap();
+    drop(lint(project.path(), &["--fix", "."], &[]));
+    assert_eq!(read(), common);
+    std::fs::remove_dir_all(&folder).unwrap();
+    let folder = project.path().join("closed");
+    std::fs::create_dir_all(&folder).unwrap();
+    std::fs::write(folder.join("main.tf"), user).unwrap();
+    std::fs::set_permissions(&folder, std::fs::Permissions::from_mode(0o000)).unwrap();
+    drop(lint(project.path(), &["--fix", "."], &[]));
+    std::fs::set_permissions(&folder, std::fs::Permissions::from_mode(0o755)).unwrap();
+    assert_eq!(read(), common);
+}
+
+#[test]
+fn a_diff_writes_nothing() {
+    let main = format!("{VERSIONS}locals {{\n  used = 1\n}}\n");
+    let project = project(&[("main.tf", &main)]);
+    for args in [["--fix", "--diff", "."], ["--fix", "--no-fix", "."]] {
+        drop(lint(project.path(), &args, &[]));
+        let left = std::fs::read_to_string(project.path().join("main.tf")).unwrap();
+        assert_eq!(left, main, "{args:?}");
+    }
+}
+
+#[test]
+fn a_target_inside_another_one_is_a_part_of_it() {
+    let text = "syntax = \"proto3\";\npackage a.v1;\n";
+    let project = project(&[
+        ("here/rasp.toml", ""),
+        ("o/a/v1/x.proto", &format!("{text}message X {{}}\n")),
+        (
+            "o/a/v1/more/z.proto",
+            &format!("{text}import \"a/v1/x.proto\";\nmessage Z {{\n  X x = 1;\n}}\n"),
+        ),
+    ]);
+    let here = project.path().join("here");
+    let whole = lint(&here, &["../o"], &[]);
+    let both = lint(&here, &["../o", "../o/a/v1/more"], &[]);
+    assert_eq!(both.found, whole.found);
+    assert!(!both.found.iter().any(|found| found.contains("COMPILE")));
+}
+
+#[test]
+fn a_cached_lint_step_sees_the_other_files_that_rules_read() {
+    let config = "[tasks.check]\nstep = \"lint\"\ncwd = \"pk/a\"\n[lint.terraform]\nconfig = \"ci/tflint.conf\"\n[rules]\n\"terraform/unused-output\" = \"error\"\n";
+    let project = project(&[
+        ("rasp.toml", config),
+        ("ci/tflint.conf", ""),
+        ("buf.mod", "version: v1\n"),
+        ("pk/a/main.tf", VERSIONS),
+        ("pk/a/a.proto", "syntax = \"proto3\";\npackage pk.a;\n"),
+        ("scripts/x.sh", "echo\n"),
+    ]);
+    let plan = || {
+        let output = Command::new(env!("CARGO_BIN_EXE_rasp"))
+            .args(["plan", "check", "--json"])
+            .current_dir(project.path())
+            .output()
+            .unwrap();
+        String::from_utf8_lossy(&output.stdout).into_owned()
+    };
+    for file in ["scripts/x.sh", "ci/tflint.conf", "buf.mod"] {
+        let before = plan();
+        assert_eq!(plan(), before);
+        let path = project.path().join(file);
+        let text = std::fs::read_to_string(&path).unwrap();
+        std::fs::write(&path, format!("{text}# more\n")).unwrap();
+        assert_ne!(plan(), before, "{file}");
+    }
+}
+
+#[test]
+fn a_hook_of_one_repository_does_not_change_what_another_one_is_compared_with() {
+    let user = |name: &str| format!("syntax = \"proto3\";\npackage b.v1;\nmessage {name} {{}}\n");
+    let project = project(&[
+        ("here/rasp.toml", &against("HEAD")),
+        ("here/a/v1/a.proto", &user("A").replace("b.v1", "a.v1")),
+        ("x/b/v1/b.proto", &user("B")),
+        ("x/b/v1/c.proto", &user("C")),
+    ]);
+    let (here, other) = (project.path().join("here"), project.path().join("x"));
+    for root in [&here, &other] {
+        git(root, &["init", "-q", "-b", "main", "."]);
+        commit(root);
+    }
+    std::fs::remove_file(other.join("b/v1/c.proto")).unwrap();
+    let path = std::env::var_os("PATH").unwrap();
+    let settings: [(&str, &Path); 4] = [
+        ("PATH", Path::new(&path)),
+        ("GIT_DIR", &here.join(".git")),
+        ("GIT_WORK_TREE", &here),
+        ("GIT_INDEX_FILE", &here.join(".git/index")),
+    ];
+    for count in [1, 2, 4] {
+        let run = lint(&here, &["../x"], &settings[..count]);
+        assert_eq!(run.failed, Vec::<String>::new(), "{count}");
+        assert_eq!(run.found.len(), 1, "{count}: {:?}", run.found);
+        assert!(run.found[0].ends_with("x/b/v1/c.proto:1 buf/FILE_NO_DELETE"));
+    }
+}
+
+#[test]
+fn the_root_of_a_folder_outside_is_found_without_a_repository() {
+    let user = "syntax = \"proto3\";\npackage p.a.v1;\nmessage User {}\n";
+    let team = "syntax = \"proto3\";\npackage p.a.v1;\nimport \"p/a/v1/user.proto\";\nmessage Team {\n  User user = 1;\n}\n";
+    let project = project(&[
+        ("here/rasp.toml", ""),
+        ("x/p/a/v1/user.proto", user),
+        ("x/p/a/v1/team.proto", team),
+        (
+            "y/buf.yaml",
+            "version: v2\nmodules:\n  - path: p\nlint:\n  use: [MESSAGE_PASCAL_CASE]\n",
+        ),
+        ("y/p/buf.yaml", "version: v1\n"),
+        ("y/p/any.proto", "syntax = \"proto3\";\nmessage any {}\n"),
+    ]);
+    let here = project.path().join("here");
+    let run = lint(&here, &["../x/p/a/v1"], &[]);
+    assert_eq!((run.found, run.failed), (Vec::new(), Vec::new()));
+    let run = lint(&here, &["../y/p"], &[]);
+    assert_eq!(run.found.len(), 1, "{:?}", run.found);
+    assert!(run.found[0].ends_with("y/p/any.proto:2 buf/MESSAGE_PASCAL_CASE"));
+}
+
+#[test]
+fn a_local_that_only_a_removed_one_used_goes_too() {
+    let project = project(&[
+        (
+            "a/main.tf",
+            &format!("{VERSIONS}locals {{\n  one = local.two\n}}\n"),
+        ),
+        (
+            "b/main.tf",
+            &format!("{VERSIONS}locals {{\n  two = 1\n}}\n"),
+        ),
+    ]);
+    drop(lint(project.path(), &["--fix", "."], &[]));
+    for file in ["a/main.tf", "b/main.tf"] {
+        let left = std::fs::read_to_string(project.path().join(file)).unwrap();
+        assert!(!left.contains("one =") && !left.contains("two ="), "{left}");
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn a_lint_step_sees_what_an_earlier_task_of_the_run_wrote() {
+    let config = "[tasks.first]\nstep = \"lint\"\ncwd = \"env\"\n[tasks.make]\nrun = \"cp source.txt net/main.tf\"\ndeps = [\"first\"]\n[tasks.last]\nstep = \"lint\"\ncwd = \"env\"\ndeps = [\"make\"]\n";
+    let call = CALL
+        .replace("./modules/net", "../net")
+        .replace("nmae  ", "name  ");
+    let project = project(&[
+        ("rasp.toml", config),
+        ("source.txt", NET),
+        ("env/main.tf", &call),
+        ("net/main.tf", NET),
+    ]);
+    let shown = tasks(project.path(), &["last"]);
+    assert!(!shown.contains("terraform/unknown-argument"), "{shown}");
+    let renamed = NET.replace("variable \"name\"", "variable \"title\"");
+    std::fs::write(project.path().join("source.txt"), renamed).unwrap();
+    let shown = tasks(project.path(), &["last"]);
+    assert!(shown.contains("terraform/unknown-argument"), "{shown}");
 }
 
 #[test]

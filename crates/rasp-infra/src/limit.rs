@@ -296,6 +296,16 @@ pub(crate) fn discard<T: Send>(bytes: usize, mut items: Vec<T>) {
     });
 }
 
+pub(crate) fn wait<T>(work: impl FnOnce() -> T) -> T {
+    let start = Instant::now();
+    let output = work();
+    let mut clock = CLOCK.get();
+    let later = |end: Instant| end.checked_add(start.elapsed());
+    clock.end = clock.end.and_then(later);
+    CLOCK.set(clock);
+    output
+}
+
 pub(crate) fn step() -> bool {
     let mut clock = CLOCK.get();
     let Some(end) = clock.end.filter(|_| !clock.over) else {

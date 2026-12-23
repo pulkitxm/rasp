@@ -59,7 +59,11 @@ pub(crate) fn format(text: &str) -> Result<String> {
         .map_err(Into::into)
 }
 
-fn config_file(root: &Path, options: &TerraformLint) -> Option<PathBuf> {
+pub(crate) fn finds_unused(config: &crate::config::Config) -> bool {
+    OPTIONAL.iter().any(|rule| super::named(config, rule))
+}
+
+pub(crate) fn config_file(root: &Path, options: &TerraformLint) -> Option<PathBuf> {
     options
         .config
         .as_ref()
@@ -224,6 +228,7 @@ pub(crate) fn fix(
         let changed: BTreeSet<String> = found.iter().map(|item| item.path.clone()).collect();
         let mut outcome = crate::engine::Outcome::default();
         super::write_fixes(root, &mut found, &before, &mut outcome, &mut Vec::new());
+        result.places += outcome.fixes_applied;
         if outcome.files_fixed == 0 {
             if is_fresh {
                 break;

@@ -29,15 +29,19 @@ pub(super) struct Base {
     pub(super) gone: BTreeSet<String>,
 }
 
-type Known = HashMap<(PathBuf, String), Arc<Result<Base, String>>>;
+type Known = HashMap<(PathBuf, String, Repository), Arc<Result<Base, String>>>;
 
 static KNOWN: Mutex<Option<Known>> = Mutex::new(None);
 
-pub(super) fn base(root: &Path, reference: &str) -> Arc<Result<Base, String>> {
-    let key = (root.to_path_buf(), reference.to_owned());
+pub(super) fn base(
+    root: &Path,
+    reference: &str,
+    repository: Repository,
+) -> Arc<Result<Base, String>> {
+    let key = (root.to_path_buf(), reference.to_owned(), repository);
     let mut known = KNOWN.lock().unwrap_or_else(PoisonError::into_inner);
     let found = known.get_or_insert_default().entry(key).or_insert_with(|| {
-        let base = Base::read(root, reference);
+        let base = Base::read(root, reference, repository);
         Arc::new(base.map_err(|error| format!("{error:#}")))
     });
     let found = Arc::clone(found);
@@ -61,6 +65,53 @@ fn run(command: &mut Command, input: Option<&str>, files: usize) -> Result<Outpu
     crate::child::output(command, input, Limits::per_batch(files)).context("cannot run git")
 }
 
+const OWN_NAMES: [&str; 8] = [
+    "GIT_ALTERNATE_OBJECT_DIRECTORIES",
+    "GIT_COMMON_DIR",
+    "GIT_DIR",
+    "GIT_INDEX_FILE",
+    "GIT_NAMESPACE",
+    "GIT_OBJECT_DIRECTORY",
+    "GIT_PREFIX",
+    "GIT_WORK_TREE",
+];
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub(super) enum Repository {
+    Own,
+    Other,
+}
+
+impl Repository {
+    pub(super) fn of(home: &Path, project: &Path) -> Self {
+        if home == project {
+            Self::Own
+        } else {
+            Self::Other
+        }
+    }
+
+    fn git(self, dir: &Path) -> Command {
+        let mut command = quiet(dir);
+        if self == Self::Other {
+            for name in OWN_NAMES {
+                _ = command.env_remove(name);
+            }
+        }
+        command
+    }
+
+    fn top(self, dir: &Path) -> Result<PathBuf> {
+        if self == Self::Own {
+            return git::toplevel(dir);
+        }
+        let mut command = self.git(dir);
+        _ = command.args(["rev-parse", "--show-toplevel"]);
+        let top = answer(command, None, 1)?;
+        Ok(git::name(top.strip_suffix(b"\n").unwrap_or(&top)))
+    }
+}
+
 fn quiet(dir: &Path) -> Command {
     let mut command = git::git(dir);
     _ = command
@@ -82,8 +133,8 @@ fn answer(mut command: Command, input: Option<&str>, files: usize) -> Result<Vec
     Ok(output.stdout)
 }
 
-fn resolve(top: &Path, reference: &str) -> Option<String> {
-    let mut command = quiet(top);
+fn resolve(top: &Path, reference: &str, repository: Repository) -> Option<String> {
+    let mut command = repository.git(top);
     let name = format!("{reference}^{{commit}}");
     _ = command.args(["rev-parse", "--verify", "--quiet", &name]);
     let output = run(&mut command, None, 1).ok()?;
@@ -91,28 +142,28 @@ fn resolve(top: &Path, reference: &str) -> Option<String> {
     output.status.success().then(|| id.trim().to_owned())
 }
 
-fn is_shallow(top: &Path) -> bool {
-    let mut command = quiet(top);
+fn is_shallow(top: &Path, repository: Repository) -> bool {
+    let mut command = repository.git(top);
     _ = command.args(["rev-parse", "--is-shallow-repository"]);
     answer(command, None, 1).is_ok_and(|answer| answer.trim_ascii() == b"true")
 }
 
-pub(crate) fn commit(root: &Path, reference: &str) -> Result<String> {
+pub(super) fn commit(root: &Path, reference: &str, repository: Repository) -> Result<String> {
     if reference.is_empty() || reference.starts_with('-') {
         bail!("`{reference}` is not a git revision");
     }
-    let top = git::toplevel(root)?;
-    if let Some(found) = resolve(&top, reference) {
+    let top = repository.top(root)?;
+    if let Some(found) = resolve(&top, reference, repository) {
         return Ok(found);
     }
-    let mut command = quiet(&top);
+    let mut command = repository.git(&top);
     _ = command.args(["rev-parse", "--git-dir"]);
     drop(answer(command, None, 1)?);
     let remote = format!("origin/{reference}");
     let mut message = format!("`{reference}` is not a commit in this repository");
-    if resolve(&top, &remote).is_some() {
+    if resolve(&top, &remote, repository).is_some() {
         message = format!("{message}, but `{remote}` is");
-    } else if is_shallow(&top) {
+    } else if is_shallow(&top, repository) {
         message = format!("{message}, which has only a part of the history, so fetch it first");
     }
     Err(anyhow!(message))
@@ -204,9 +255,9 @@ fn contents(mut git: Command, objects: &[Object]) -> Result<Vec<Vec<u8>>> {
 }
 
 impl Base {
-    fn read(root: &Path, reference: &str) -> Result<Self> {
-        let commit = commit(root, reference)?;
-        let top = git::toplevel(root)?;
+    fn read(root: &Path, reference: &str, repository: Repository) -> Result<Self> {
+        let commit = commit(root, reference, repository)?;
+        let top = repository.top(root)?;
         let top = top.canonicalize().unwrap_or(top);
         let prefix = match crate::engine::relative(&top, root) {
             prefix if prefix.is_empty() => prefix,
@@ -214,12 +265,12 @@ impl Base {
         };
         let mut base = Self::default();
         let mut submodules = Vec::new();
-        let listing = tree(quiet(&top), &commit, prefix.trim_end_matches('/'))?;
+        let listing = tree(repository.git(&top), &commit, prefix.trim_end_matches('/'))?;
         let found = objects(&listing, &prefix, "", &mut submodules);
-        base.add(quiet(&top), found)?;
+        base.add(repository.git(&top), found)?;
         base.submodules(root, submodules, reference)?;
         base.note_unread(reference);
-        base.compare(root, &top)?;
+        base.compare(root, &top, repository)?;
         Ok(base)
     }
 
@@ -251,11 +302,7 @@ impl Base {
                 return Ok(());
             };
             let dir = root.join(&path);
-            let git = || {
-                let mut command = quiet(&dir);
-                _ = command.env_remove("GIT_DIR").env_remove("GIT_WORK_TREE");
-                command
-            };
+            let git = || Repository::Other.git(&dir);
             let above = format!("{path}/");
             let listing = dir
                 .join(".git")
@@ -277,20 +324,20 @@ impl Base {
         bail!("there are more than {MAX_SUBMODULES} submodules")
     }
 
-    fn compare(&mut self, root: &Path, top: &Path) -> Result<()> {
+    fn compare(&mut self, root: &Path, top: &Path, repository: Repository) -> Result<()> {
         let absent = self.protos.iter();
         self.absent = absent
             .filter(|path| !is_here(&root.join(path)) && self.can_read(path))
             .cloned()
             .collect();
         self.note_linked(root);
-        let ignored = ignored(root, top, &self.absent)?;
+        let ignored = ignored(root, top, &self.absent, repository)?;
         let gone = self.absent.iter().filter(|path| !ignored.contains(*path));
         self.gone = gone.cloned().collect();
         if self.gone.is_empty() {
             return Ok(());
         }
-        let left_out = left_out(top)?;
+        let left_out = left_out(top, repository)?;
         let root = root.canonicalize().unwrap_or_else(|_| root.to_path_buf());
         let is_sparse = |path: &String| left_out.contains(&root.join(path));
         let sparse: BTreeSet<String> = self
@@ -321,7 +368,7 @@ impl Base {
     fn note_unread(&self, reference: &str) {
         for path in self.protos.iter().filter(|path| !self.can_read(path)) {
             note(format!(
-                "{path} was a link at `{reference}` and led to no .proto file of the repository, so changes in it are not reported"
+                "{path} was a link at `{reference}` and led to no .proto file of the project folder, so changes in it are not reported"
             ));
         }
     }
@@ -370,8 +417,8 @@ impl Base {
     }
 }
 
-fn left_out(top: &Path) -> Result<HashSet<PathBuf>> {
-    let mut command = quiet(top);
+fn left_out(top: &Path, repository: Repository) -> Result<HashSet<PathBuf>> {
+    let mut command = repository.git(top);
     _ = command.args(["ls-files", "-z", "-v"]);
     let listing = answer(command, None, 1)?;
     let entries = listing.split(|byte| *byte == 0);
@@ -419,7 +466,12 @@ fn is_here(path: &Path) -> bool {
     }
 }
 
-fn ignored(root: &Path, top: &Path, paths: &BTreeSet<String>) -> Result<HashSet<String>> {
+fn ignored(
+    root: &Path,
+    top: &Path,
+    paths: &BTreeSet<String>,
+    repository: Repository,
+) -> Result<HashSet<String>> {
     let mut rules: HashMap<PathBuf, Gitignore> = HashMap::new();
     let mut output = HashSet::new();
     let mut asked = String::new();
@@ -452,7 +504,7 @@ fn ignored(root: &Path, top: &Path, paths: &BTreeSet<String>) -> Result<HashSet<
     if asked.is_empty() {
         return Ok(output);
     }
-    let mut command = quiet(root);
+    let mut command = repository.git(root);
     _ = command
         .args(["check-ignore", "-z", "--stdin", "--no-index"])
         .env_remove("GIT_LITERAL_PATHSPECS");

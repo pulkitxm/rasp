@@ -9,7 +9,7 @@ mod unused;
 
 use std::path::Path;
 
-pub use outline::Outline;
+pub use outline::{Outline, is_helper};
 pub use project::{Project, called_outside};
 pub(super) use unused::cuts;
 

@@ -1745,6 +1745,14 @@ struct External {
     warnings: Vec<String>,
 }
 
+fn writes_fixes(rest: &[OsString]) -> bool {
+    let mut switches = rest
+        .iter()
+        .filter(|arg| *arg == "--fix" || *arg == "--no-fix");
+    switches.next_back().is_some_and(|last| last == "--fix")
+        && !rest.iter().any(|arg| arg == "--diff")
+}
+
 fn run_external(setup: &Setup, files: &[PathBuf]) -> Result<Option<External>> {
     if files.is_empty() {
         let warnings = tools::take_infra_notes();
@@ -1756,7 +1764,7 @@ fn run_external(setup: &Setup, files: &[PathBuf]) -> Result<Option<External>> {
     }
     let targets = lint_targets(setup);
     let options = tools::LintOptions {
-        fix: setup.extras.rest.iter().any(|arg| arg == "--fix"),
+        fix: writes_fixes(&setup.extras.rest),
         online: setup.extras.online,
         targets: &targets,
     };
