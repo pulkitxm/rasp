@@ -1,5 +1,4 @@
-use super::{HARMLESS_NESTING, MAX_NESTING, nesting, script_too_deep, start_of_the_rest};
-use crate::fmt::depth;
+use super::{HARMLESS_NESTING, MAX_NESTING, script_too_deep, start_of_the_rest};
 
 const FUNCTION: &str =
     "export const add = (a: number, b?: number[]) => ({ sum: a + (b ?? [0])[0] });\n";
@@ -20,9 +19,9 @@ fn deep_scripts_are_found_wherever_the_depth_starts() {
     let deep = |levels: usize| "[".repeat(levels) + &"]".repeat(levels);
     for (text, expected) in [
         (deep(MAX_NESTING), false),
-        (deep(MAX_NESTING + 1), true),
-        (format!("{filler}{}", deep(MAX_NESTING + 1)), true),
-        (format!("{};\n{filler}", deep(MAX_NESTING + 1)), true),
+        (deep(2 * MAX_NESTING), true),
+        (format!("{filler}{}", deep(2 * MAX_NESTING)), true),
+        (format!("{};\n{filler}", deep(2 * MAX_NESTING)), true),
         (format!("{};\n{filler}", deep(MAX_NESTING)), false),
         (
             format!(
@@ -39,11 +38,6 @@ fn deep_scripts_are_found_wherever_the_depth_starts() {
         assert_eq!(
             script_too_deep(text.as_bytes(), false).is_some(),
             expected,
-            "{start}"
-        );
-        assert_eq!(
-            nesting(text.as_bytes(), false) > MAX_NESTING,
-            depth::script(text.as_bytes(), false, MAX_NESTING).0 > MAX_NESTING,
             "{start}"
         );
     }

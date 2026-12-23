@@ -1319,7 +1319,7 @@ impl<'b> Script<'b> {
             }
             b',' => {
                 self.index += 1;
-                self.clear([UNARY, MEMBER, TERNARY, ARROW, ASSIGN, ANGLE, LABEL]);
+                self.clear([UNARY, MEMBER, TERNARY, ARROW, ASSIGN, LABEL]);
                 self.operator();
             }
             b'?' => self.question(next),
@@ -1368,6 +1368,7 @@ impl<'b> Script<'b> {
                 self.bump(UNARY);
             }
             b'*' if next == Some(b'*') => self.nested_operator(2),
+            b'|' | b'&' if next != Some(byte) => self.type_operator(),
             b':' => self.colon(),
             _ if byte.is_ascii_alphanumeric()
                 || matches!(byte, b'_' | b'$' | b'#' | b'@')
@@ -1382,6 +1383,12 @@ impl<'b> Script<'b> {
                 self.operator();
             }
         }
+    }
+
+    fn type_operator(&mut self) {
+        self.index += 1;
+        self.clear([UNARY, MEMBER]);
+        self.operator();
     }
 
     fn nested_operator(&mut self, length: usize) {
