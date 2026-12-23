@@ -44,6 +44,8 @@ mod types;
 mod uris;
 mod values;
 
+pub(crate) use ignore::on_line;
+
 use std::cell::{Cell, OnceCell, RefCell};
 use std::collections::{BTreeSet, HashMap};
 use std::path::Path;

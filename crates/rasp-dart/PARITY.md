@@ -73,6 +73,8 @@ f() => event
 - Code with more than 4,000 levels of nesting is left as it was and reported.
 - `dart format` writes `a as int? ..b()` as `a as int?..b()`, which is a different program. rasp leaves the file as it was and reports it.
 - A `// @dart=` comment with a version newer than 3.14 is reported. `dart format` uses the newest style for it.
+- Before rasp writes a file it compares every comment: its exact text and its place between the same tokens, and for a comment with `ignore:` or `coverage:ignore-` also its line.
+- `dart format` writes code that no longer compiles for a `// dart format off` comment before a trailing comma, and in some files with lone `\r` line endings it moves code into a comment. rasp leaves such a file as it was and reports it.
 - A language version above 3.14 in `package_config.json` or `pubspec.yaml` is read with the rules of 3.14, and rasp says so once in each run.
 - A folder given as a symbolic link into another package is formatted with the settings of the package that holds the files. `dart format` uses the settings of the package that holds the link.
 - A few programs that no compiler accepts are read differently: a label named `await`, a guard that is a function, `<operator>` as a type parameter, two `!` or `?` in a row after a dot shorthand, and `await` outside an `async` function behind `? [x] :`.

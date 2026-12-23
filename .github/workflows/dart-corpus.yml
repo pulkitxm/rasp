@@ -40,7 +40,9 @@ jobs:
             cat "$RUNNER_TEMP/format.log"
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
-          grep -q "identical, after pub get" "$RUNNER_TEMP/format.log"
+          grep -q "symbolic links, left out" "$RUNNER_TEMP/format.log"
+          grep -qE '^ *52648 identical, after pub get$' "$RUNNER_TEMP/format.log"
+          grep -qE '^ *52629 identical, before pub get$' "$RUNNER_TEMP/format.log"
           unexpected=$(grep -P '^after pub get\t' "$RUNNER_TEMP/format.log" \
             | grep -vP '\tsentry-10\.9\.0/test/sentry_client_test\.dart\tdifferent ' \
             | grep -vP '\tdart_code_linter-4\.4\.5/test/resources/metric_suppression/inline_(class|function)_suppression_example\.dart\trejected .*ignore:' \

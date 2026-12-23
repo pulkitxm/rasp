@@ -1,6 +1,7 @@
 use std::hash::{DefaultHasher, Hash as _, Hasher as _};
 
 use crate::ast::{Ast, Entity, Node, NodeId};
+use crate::lint::on_line;
 use crate::token::{CommentKind, TokenId, TokenKind};
 use crate::{Error, Result};
 
@@ -124,30 +125,28 @@ struct Remark {
     line: bool,
     line_bound: bool,
     starts_line: bool,
-    starts_line_without_punctuation: bool,
     blank_after: bool,
-    may_move_down: bool,
-    may_move_up: bool,
+    before_comma: bool,
     joins_next: bool,
 }
 
 impl Remark {
     fn may_become(&self, found: &Self) -> bool {
-        if self.position != found.position || self.line != found.line {
-            return false;
-        }
-        if !self.line {
-            return true;
-        }
-        if self.line_bound {
-            return self.starts_line == found.starts_line
-                && (!self.starts_line || self.blank_after || !found.blank_after);
-        }
-        found.starts_line == self.starts_line
-            || found.starts_line == self.starts_line_without_punctuation
-            || (found.starts_line && self.may_move_down)
-            || (!found.starts_line && self.may_move_up)
+        let stays = self.position == found.position
+            || (self.before_comma && self.position + 1 == found.position);
+        stays
+            && self.line == found.line
+            && (!self.line_bound
+                || self.starts_line == found.starts_line
+                    && (!self.starts_line || self.blank_after || !found.blank_after))
     }
+}
+
+fn is_line_directive(text: &str) -> bool {
+    on_line(text).is_some()
+        || text
+            .strip_prefix("//")
+            .is_some_and(|rest| rest.trim_start().starts_with("coverage:ignore-"))
 }
 
 fn same_remarks(before: &[Remark], after: &[Remark]) -> std::result::Result<(), &'static str> {
@@ -185,11 +184,38 @@ fn same_remarks(before: &[Remark], after: &[Remark]) -> std::result::Result<(), 
 }
 
 fn optional_punctuation(ast: &Ast) -> Vec<bool> {
-    let mut optional: Vec<bool> = ast
-        .tokens
+    let mut optional = vec![false; ast.tokens.len()];
+    let mut delimiters: Vec<TokenId> = ast
+        .nodes
         .iter()
-        .map(|token| token.kind == TokenKind::Comma)
+        .filter_map(|node| match node {
+            Node::FormalParameterList(list) => list.left_delimiter,
+            Node::RecordTypeAnnotationNamedFields(fields) => Some(fields.left_bracket),
+            _ => None,
+        })
         .collect();
+    delimiters.sort_unstable();
+    let mut token = ast.first_token;
+    loop {
+        let next = ast.next(token);
+        if next == token {
+            break;
+        }
+        let is_movable = ast.kind(token) == TokenKind::Comma
+            && (delimiters.binary_search(&next).is_ok()
+                || matches!(
+                    ast.kind(next),
+                    TokenKind::CloseParen
+                        | TokenKind::CloseBracket
+                        | TokenKind::CloseBrace
+                        | TokenKind::Semicolon
+                        | TokenKind::Gt
+                ));
+        if let Some(flag) = optional.get_mut(token.index()) {
+            *flag = is_movable;
+        }
+        token = next;
+    }
     for node in &ast.nodes {
         let tokens = match node {
             Node::BlockEnumBody(body) => [body.semicolon, None],
@@ -208,20 +234,6 @@ fn optional_punctuation(ast: &Ast) -> Vec<bool> {
     optional
 }
 
-fn initializer_colons(ast: &Ast) -> Vec<TokenId> {
-    let mut colons: Vec<TokenId> = ast
-        .nodes
-        .iter()
-        .filter_map(|node| match node {
-            Node::ConstructorDeclaration(constructor) => constructor.separator,
-            Node::PrimaryConstructorBody(body) => body.colon,
-            _ => None,
-        })
-        .collect();
-    colons.sort_unstable();
-    colons
-}
-
 fn comment_text(text: &str) -> String {
     text.trim_end_matches(|c: char| c.is_whitespace() || c == '\u{feff}')
         .replace("\r\n", "\n")
@@ -230,19 +242,15 @@ fn comment_text(text: &str) -> String {
 
 fn remarks(ast: &Ast) -> Vec<Remark> {
     let optional = optional_punctuation(ast);
-    let colons = initializer_colons(ast);
     let gap = |from: usize, to: u32| ast.source.get(from..to as usize).unwrap_or_default();
-    let breaks =
-        |from: Option<usize>, to: u32| from.is_none_or(|from| gap(from, to).contains(['\n', '\r']));
     let mut remarks: Vec<Remark> = Vec::new();
     let mut position = 0;
     let mut end = None;
-    let mut significant_end = None;
-    let mut may_move_down = false;
-    let mut may_move_up = false;
     let mut token = ast.first_token;
     loop {
         let comments = ast.comments_before(token);
+        let is_optional = optional.get(token.index()).copied().unwrap_or_default();
+        let is_separator = ast.kind(token) == TokenKind::Comma && !is_optional;
         let following = comments
             .iter()
             .skip(1)
@@ -251,7 +259,6 @@ fn remarks(ast: &Ast) -> Vec<Remark> {
         for (index, (comment, following)) in comments.iter().zip(following).enumerate() {
             let text = comment_text(ast.comment_text(comment));
             let line = comment.kind == CommentKind::SingleLine;
-            let doc = line && text.starts_with("///") && !text.starts_with("////");
             let joins_next = line
                 && comments.get(index + 1).is_some_and(|next| {
                     let gap = gap(comment.end as usize, next.offset);
@@ -262,30 +269,20 @@ fn remarks(ast: &Ast) -> Vec<Remark> {
             remarks.push(Remark {
                 position,
                 line,
-                line_bound: line
-                    && (text.contains("ignore:") || text.contains("coverage:ignore-line")),
-                starts_line: breaks(end, comment.offset),
-                starts_line_without_punctuation: breaks(significant_end, comment.offset),
+                line_bound: line && is_line_directive(&text),
+                starts_line: end
+                    .is_none_or(|from| gap(from, comment.offset).contains(['\n', '\r'])),
                 blank_after: gap(comment.end as usize, following).matches('\n').count() > 1,
-                may_move_down: may_move_down || (doc && index == 0),
-                may_move_up,
+                before_comma: line && is_separator,
                 joins_next,
                 text,
             });
             end = Some(comment.end as usize);
-            significant_end = end;
         }
-        let current = ast.token(token);
-        end = Some(current.end as usize);
-        if !optional.get(token.index()).copied().unwrap_or_default() {
+        end = Some(ast.token(token).end as usize);
+        if !is_optional {
             position += 1;
-            significant_end = end;
         }
-        may_move_down = matches!(
-            current.kind,
-            TokenKind::OpenParen | TokenKind::OpenBracket | TokenKind::OpenBrace | TokenKind::Lt
-        );
-        may_move_up = colons.binary_search(&token).is_ok();
         let next = ast.next(token);
         if next == token {
             return remarks;
@@ -363,19 +360,11 @@ mod tests {
     }
 
     #[test]
-    fn a_line_comment_keeps_its_kind_of_line() {
-        rejects(&[
+    fn a_comment_that_is_no_directive_may_change_its_line() {
+        accepts(&[
             (
                 "var x = f(a, // about b\n  b);\n",
                 "var x = f(a,\n  // about b\n  b);\n",
-            ),
-            (
-                "var x = f(a // about b\n  , b);\n",
-                "var x = f(a,\n  // about b\n  b);\n",
-            ),
-            (
-                "var x = f(a,\n  // about b\n  b);\n",
-                "var x = f(a, // about b\n  b);\n",
             ),
             ("var x = 1; // one\n", "var x = 1;\n// one\n"),
             ("var x = 1;\n// two\n", "var x = 1; // two\n"),
@@ -383,6 +372,45 @@ mod tests {
                 "var x = 1; // ignore_for_file: y\n",
                 "var x = 1;\n// ignore_for_file: y\n",
             ),
+            (
+                "void f() {\n  g(\n    a, /* unused */\n    // more\n  );\n}\n",
+                "void f() {\n  g(\n    a /* unused */, // more\n  );\n}\n",
+            ),
+            (
+                "enum E {\n  a, /* 1 */\n  // more\n}\n",
+                "enum E {\n  a /* 1 */, // more\n}\n",
+            ),
+            (
+                "var x = [a, /* 0 */ // zero\n  b];\n",
+                "var x = [\n  a, /* 0 */\n  // zero\n  b,\n];\n",
+            ),
+            (
+                "var x = [\n  // safe to ignore: closed\n  a];\n",
+                "var x = [ // safe to ignore: closed\n  a];\n",
+            ),
+        ]);
+    }
+
+    #[test]
+    fn a_comment_may_cross_the_comma_before_optional_parameters() {
+        accepts(&[
+            (
+                "void f(String a, /* m */{int? b}) {}\n",
+                "void f(String a /* m */, {int? b}) {}\n",
+            ),
+            (
+                "void f(String a, /* m */[int? b]) {}\n",
+                "void f(String a /* m */, [int? b]) {}\n",
+            ),
+        ]);
+    }
+
+    #[test]
+    fn a_comment_stays_on_its_side_of_a_separating_comma() {
+        rejects(&[
+            ("var x = f(a /* c */, b);\n", "var x = f(a, /* c */ b);\n"),
+            ("var x = f(a, /* c */ b);\n", "var x = f(a /* c */, b);\n"),
+            ("var x = f(a, // c\n  b);\n", "var x = f(a // c\n  , b);\n"),
         ]);
     }
 
@@ -423,7 +451,6 @@ mod tests {
         accepts(&[
             ("var x = f(a // c\n);\n", "var x = f(\n  a, // c\n);\n"),
             ("var x = f(a, /* c */);\n", "var x = f(a /* c */);\n"),
-            ("var x = f(a /* c */, b);\n", "var x = f(a, /* c */ b);\n"),
             (
                 "var x = f(a // c\n, b);\n",
                 "var x = f(\n  a, // c\n  b,\n);\n",
@@ -465,6 +492,19 @@ mod tests {
             ),
             ("// a\r// b\nvar x = 1;\n", "// a // b\nvar x = 1;\n"),
         ]);
+    }
+
+    #[test]
+    fn a_comment_behind_a_lone_return_may_join_the_line_before_it() {
+        accepts(&[(
+            "class s{t(){(g\r//\r);}}",
+            "class s {\n  t() {\n    (g //\n    );\n  }\n}\n",
+        )]);
+        let found = compare(
+            "class s{t(){(g\r// ignore: y\r);}}",
+            "class s {\n  t() {\n    (g // ignore: y\n    );\n  }\n}\n",
+        );
+        assert!(found.is_err(), "{found:?}");
     }
 
     #[test]
