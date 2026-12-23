@@ -56,20 +56,24 @@ fn roots(package: &Path, manifest: &toml::Table) -> Vec<PathBuf> {
         package.join("src/main.rs"),
         package.join("build.rs"),
     ];
-    let mut named: Vec<&toml::Value> = manifest
+    let build = manifest
         .get("package")
-        .and_then(|package| package.get("build"))
-        .into_iter()
-        .chain(manifest.get("lib").and_then(|target| target.get("path")))
-        .collect();
-    for (kind, folder) in TARGET_FOLDERS {
-        let targets = manifest.get(*kind).and_then(toml::Value::as_array);
-        named.extend(
-            targets
-                .into_iter()
-                .flatten()
-                .filter_map(|target| target.get("path")),
-        );
+        .and_then(|package| package.get("build"));
+    let library = manifest.get("lib").and_then(|target| target.get("path"));
+    let targets = TARGET_FOLDERS
+        .iter()
+        .filter_map(|(kind, _)| manifest.get(*kind)?.as_array())
+        .flatten()
+        .filter_map(|target| target.get("path"));
+    roots.extend(
+        build
+            .into_iter()
+            .chain(library)
+            .chain(targets)
+            .filter_map(toml::Value::as_str)
+            .map(|path| normal(&package.join(path))),
+    );
+    for (_, folder) in TARGET_FOLDERS {
         for entry in entries(&package.join(folder)) {
             let path = entry.path();
             if has_rust_extension(&path) {
@@ -79,12 +83,6 @@ fn roots(package: &Path, manifest: &toml::Table) -> Vec<PathBuf> {
             }
         }
     }
-    roots.extend(
-        named
-            .into_iter()
-            .filter_map(toml::Value::as_str)
-            .map(|path| normal(&package.join(path))),
-    );
     roots
 }
 
@@ -137,24 +135,20 @@ impl Source {
     fn module(&self, module: &Module) -> Vec<Self> {
         let beside = self.file.parent().unwrap_or(&self.folder);
         let has_folder = self.folder != beside;
-        let mut path = module.path.as_path();
-        if module.is_beside {
-            path = Path::new("");
-        }
-        let mut parts = path.components();
+        let mut parts = module.path.components();
         let first = parts.next();
-        let is_inline = parts.clone().next().is_some();
+        let is_inline = !module.is_beside && parts.clone().next().is_some();
         let skips_first = has_folder
             && is_inline
             && self.folder.exists()
             && first.is_some_and(|first| !self.folder.join(first).exists());
-        let path = if module.is_beside {
-            normal(&beside.join(&module.path))
+        let path = normal(&if module.is_beside {
+            beside.join(&module.path)
         } else if skips_first {
-            normal(&self.folder.join(parts))
+            self.folder.join(parts)
         } else {
-            normal(&self.folder.join(&module.path))
-        };
+            self.folder.join(&module.path)
+        });
         if module.is_file {
             return Some(Self::beside(path))
                 .filter(|source| source.file.is_file())

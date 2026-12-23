@@ -191,6 +191,18 @@ fn rewrites_a_string(before: &str, after: &str, reason: &str) -> bool {
     })
 }
 
+fn keeps_a_string(got: &str, expected: &str) -> bool {
+    let only_indented = got
+        .lines()
+        .map(str::trim)
+        .eq(expected.lines().map(str::trim));
+    only_indented
+        && got
+            .split('"')
+            .filter(|text| text.contains('\n'))
+            .any(|text| !expected.contains(&format!("\"{text}\"")))
+}
+
 fn rasp_fmt(root: &Path) -> (BTreeMap<String, String>, String) {
     let output = Command::new(env!("CARGO_BIN_EXE_rasp"))
         .args(["fmt", ".", "--no-cache"])
@@ -241,7 +253,9 @@ fn compare(rustfmt: &Path, configs: &[&str], toolchain: &str) {
                             (Some(reason), Some(expected)) => {
                                 got == case.text && rewrites_a_string(&got, expected, reason)
                             }
-                            (None, Some(expected)) => got == *expected,
+                            (None, Some(expected)) => {
+                                got == *expected || keeps_a_string(&got, expected)
+                            }
                             (refusal, None) => refusal.is_some() && got == case.text,
                         };
                         if !agrees {

@@ -15,13 +15,14 @@ Each file is formatted with the `rustfmt.toml` and the edition that apply to it 
 | Source | Files | Identical | Refused by both | Left alone by rasp | Other |
 | --- | ---: | ---: | ---: | ---: | ---: |
 | 1,000 packages of 706 repositories, from crates.io | 28,190 | 28,167 | 17 | 1 | 5 |
-| Rust 1.100.1 source tree without its `vendor` folder: compiler, library, tests, rustfmt, cargo, clippy, rust-analyzer | 52,612 | 50,891 | 1,621 | 90 | 10 |
-| 25 made-up `rustfmt.toml` files that together set every stable option, 600 real files each | 15,000 | 14,984 | 7 | 8 | 1 |
+| Rust 1.100.1 source tree without its `vendor` folder: compiler, library, tests, rustfmt, cargo, clippy, rust-analyzer | 52,612 | 50,892 | 1,621 | 90 | 9 |
+| 25 made-up `rustfmt.toml` files that together set every stable option, 600 real files each | 15,000 | 14,983 | 7 | 3 | 7 |
 
 "Refused by both" are files with a syntax error or that are not UTF-8. "Left alone by rasp" are files that rustfmt would damage, see below. The other files:
 
 - 5 files, such as `src/p521_32.rs` of fiat-crypto, took rustfmt more than 60 seconds, so there is nothing to compare with. rasp formats them.
-- 6 files, one of bigdecimal and five tests of the compiler such as `tests/ui/macros/stringify.rs`, have macro calls whose tokens rustfmt changes, for example `m!(0 . 1)` to `m!(0.1)`. rasp keeps those calls as they are.
+- In 6 files under the made-up options, for example of borsh and libc, rustfmt moves the lines of a string inside a macro and so changes its value. rasp keeps the string.
+- 5 files, one of bigdecimal and four tests of the compiler such as `tests/ui/macros/stringify.rs`, have macro calls whose tokens rustfmt changes, for example `m!(0 . 1)` to `m!(0.1)`. rasp keeps those calls as they are.
 - 4 files of nalgebra start with `#![rustfmt::skip]` and have Windows line endings, which rustfmt changes when it reads from standard input and rasp does not.
 - `tests/ui/span/auxiliary/transitive_dep_three.rs` of the compiler defines a macro in a macro. Every run of rustfmt moves the inner one further to the right.
 
@@ -32,14 +33,14 @@ Each file is formatted with the `rustfmt.toml` and the edition that apply to it 
 | | Files |
 | --- | ---: |
 | All | 14,000 |
-| Identical to nightly-2026-10-10 | 13,826 |
+| Identical to nightly-2026-10-10 | 13,825 |
 | Identical to nightly-2026-09-25 only | 83 |
-| Different from both | 37 |
+| Different from both | 40 |
 | Refused by both | 8 |
-| Left alone by rasp | 43 |
+| Left alone by rasp | 41 |
 | rustfmt took more than 60 seconds | 3 |
 
-In 35 of the 37, the nightlies use other widths than the release inside `macro_rules!`: with only the stable options of the same `rustfmt.toml`, rasp and the release give the same text for them, and the nightlies do not. In one, an attribute in a macro is wrapped by `format_strings` with those other widths. In the last one, rustfmt moves a macro inside a macro further to the right in every run. For 5 of the 43 files that rasp leaves alone, rustfmt never settles either. In the other 38, rasp found that a token, a string or a comment would change. Three of them were examined by hand and are damaged by rustfmt: a `where` ends up behind `//`, a closing brace ends up behind a comment, and line endings inside a string change.
+In 35 of the 40, the nightlies use other widths than the release inside `macro_rules!`: with only the stable options of the same `rustfmt.toml`, rasp and the release give the same text for them, and the nightlies do not. In one, an attribute in a macro is wrapped by `format_strings` with those other widths. In one, rustfmt moves a macro inside a macro further to the right in every run. In the last three, rustfmt changes the value of a string inside a macro. For 5 of the 41 files that rasp leaves alone, rustfmt never settles either. In the other 36, rasp found that a token, a string or a comment would change. Two of them were examined by hand and are damaged by rustfmt: in one a `where` ends up behind `//`, in the other a closing brace.
 
 `blank_lines_lower_bound` above `blank_lines_upper_bound` makes rustfmt add lines in every run. rasp reports that formatting never settles and leaves the files alone.
 
