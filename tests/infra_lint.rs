@@ -498,3 +498,113 @@ fn value_files_without_a_module_are_named_and_not_checked() {
     let named = "live/terraform.tfvars is not linted";
     assert!(run.stderr.contains(named), "{}", run.stderr);
 }
+
+const CALL: &str = "terraform {\n  required_version = \">= 1.2\"\n}\nmodule \"m\" {\n  source = \"./modules/net\"\n  nmae   = \"x\"\n}\noutput \"a\" {\n  value = module.m.id\n}\n";
+const NET: &str = "terraform {\n  required_version = \">= 1.2\"\n}\nvariable \"name\" {\n  type    = string\n  default = \"\"\n}\noutput \"id\" {\n  value = var.name\n}\noutput \"other\" {\n  value = var.name\n}\n";
+
+#[test]
+fn module_calls_are_checked_by_rules_of_rasp() {
+    let project = project(&[("main.tf", CALL), ("modules/net/main.tf", NET)]);
+    let run = lint(project.path(), &["."], &[]);
+    assert_eq!(run.found, ["main.tf:6 terraform/unknown-argument"]);
+    assert_eq!(run.code, Some(1), "{}", run.stderr);
+}
+
+#[test]
+fn rules_of_rasp_for_terraform_can_be_silenced() {
+    let above = CALL.replace(
+        "  nmae",
+        "  # rasp-ignore-next-line terraform/unknown-argument\n  nmae",
+    );
+    let beside = CALL.replace(
+        "\"x\"\n",
+        "\"x\" # tflint-ignore: terraform/unknown-argument\n",
+    );
+    for (main, settings) in [
+        (&*above, ""),
+        (&*beside, ""),
+        (CALL, "[rules]\nterraform = \"off\"\n"),
+        (CALL, "[rules]\n\"terraform/unknown-argument\" = \"off\"\n"),
+        (
+            CALL,
+            "[[overrides]]\nfiles = [\"main.tf\"]\nrules = { \"terraform/unknown-argument\" = \"off\" }\n",
+        ),
+    ] {
+        let project = project(&[
+            ("main.tf", main),
+            ("modules/net/main.tf", NET),
+            ("rasp.toml", settings),
+        ]);
+        let run = lint(project.path(), &["."], &[]);
+        assert!(run.found.is_empty(), "{settings}: {:?}", run.found);
+        assert_eq!(run.code, Some(0), "{}", run.stderr);
+    }
+}
+
+#[test]
+fn optional_terraform_rules_run_only_when_they_are_named() {
+    let call = CALL.replace("  nmae   = \"x\"\n", "");
+    let files = [
+        ("main.tf", &*call),
+        ("modules/net/main.tf", NET),
+        ("modules/old/main.tf", VERSIONS),
+    ];
+    let output = "modules/net/main.tf:11 terraform/unused-output";
+    let module = "modules/old/main.tf:1 terraform/unused-module";
+    let both: &[&str] = &[output, module];
+    for (settings, wanted) in [
+        ("", &[][..]),
+        ("[rules]\nterraform = \"error\"\n", &[]),
+        (
+            "[rules]\n\"terraform/unused-output\" = \"warn\"\n\"terraform/unused-module\" = \"warn\"\n",
+            both,
+        ),
+        (
+            "[[overrides]]\nfiles = [\"modules/old/**\"]\nrules = { \"terraform/unused-module\" = \"warn\", \"terraform/unused-output\" = \"warn\" }\n",
+            &both[1..],
+        ),
+    ] {
+        let mut files = files.to_vec();
+        files.push(("rasp.toml", settings));
+        let project = project(&files);
+        let run = lint(project.path(), &["."], &[]);
+        assert_eq!(run.found, wanted, "{settings}");
+        assert_eq!(run.code, Some(0), "{}", run.stderr);
+    }
+}
+
+#[test]
+fn unused_locals_are_removed_and_nothing_else_changes() {
+    let main = "terraform {\n  required_version = \">= 1.2\"\n}\n\n# the values\nlocals {\r\n  a   =   local.b\n\n  # about c\n  c = 1\n  d = \"\u{e9}\" # about d\n  used=[ 1 ]\n}\noutput \"x\" {\n  value = local.used\n}\n";
+    let more = "locals {\n  b = local.e\n  e = <<EOT\nlocal\nEOT\n}\n";
+    let project = project(&[("main.tf", main), ("more.tf", more)]);
+    let read = |name: &str| std::fs::read_to_string(project.path().join(name)).unwrap();
+    let run = lint(project.path(), &["--fix", "."], &[]);
+    assert_eq!(read("main.tf"), main.replace("  a   =   local.b\n", ""));
+    assert_eq!(read("more.tf"), "locals {\n}\n");
+    let left = [
+        "main.tf:10 tflint/terraform_unused_declarations",
+        "main.tf:9 tflint/terraform_unused_declarations",
+    ];
+    assert_eq!(run.found, left);
+    let after = (read("main.tf"), read("more.tf"));
+    let run = lint(project.path(), &["--fix", "."], &[]);
+    assert_eq!(run.found, left);
+    assert_eq!((read("main.tf"), read("more.tf")), after);
+}
+
+#[test]
+fn a_rule_that_is_off_fixes_nothing() {
+    let main = format!("{VERSIONS}locals {{\n  a = 1\n}}\n");
+    for settings in [
+        "[rules]\n\"tflint/terraform_unused_declarations\" = \"off\"\n",
+        "[rules]\ntflint = \"off\"\n",
+        "[[overrides]]\nfiles = [\"*.tf\"]\nrules = { tflint = \"off\" }\n",
+    ] {
+        let project = project(&[("main.tf", &main), ("rasp.toml", settings)]);
+        let run = lint(project.path(), &["--fix", "."], &[]);
+        assert!(run.found.is_empty(), "{:?}", run.found);
+        let text = std::fs::read_to_string(project.path().join("main.tf")).unwrap();
+        assert_eq!(text, main, "{settings}");
+    }
+}

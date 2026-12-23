@@ -38,6 +38,9 @@ const HELPERS: &[&str] = &[
 ];
 
 fn is_helper(name: &str) -> bool {
+    if matches!(name, "rasp.toml" | ".rasp.toml" | ".tflint.hcl") {
+        return false;
+    }
     let end = name.rsplit_once('.').map(|(_, end)| end);
     name.contains("Makefile")
         || name == "Dockerfile"

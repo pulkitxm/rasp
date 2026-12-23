@@ -2,7 +2,7 @@ use std::collections::{HashMap, HashSet};
 use std::path::Path;
 
 use super::calls::{Calls, Repeat};
-use super::names::Names;
+use super::names::{MAX_KNOWN, Names};
 use super::project::{Project, is_document, is_run};
 use super::{Report, UNKNOWN_ATTRIBUTE, UNKNOWN_REFERENCE, places};
 use crate::hcl::ast::{Block, ExprKind, Link, Step};
@@ -14,9 +14,11 @@ use crate::tflint::module::Module;
 const RESERVED: &[&str] = &[
     "action",
     "arg",
+    "caller",
     "count",
     "each",
     "lazy",
+    "list",
     "path",
     "self",
     "template",
@@ -160,6 +162,10 @@ pub(super) fn check<'c, 'm, 'a>(
     }
 }
 
+fn few<'n>(known: impl Iterator<Item = &'n str>) -> Vec<&'n str> {
+    known.take(MAX_KNOWN + 1).collect()
+}
+
 fn attribute<'a>(steps: &[Link<'a>], at: usize) -> Option<(&'a str, usize)> {
     match steps.get(at)? {
         Link {
@@ -198,7 +204,7 @@ impl<'a> Check<'_, '_, '_, '_, 'a> {
         let place = (file, Span::new(found.base.start, end));
         match found.root {
             "var" if !self.scope.variables.contains_key(name) => {
-                let known: Vec<&str> = self.scope.variables.keys().map(String::as_str).collect();
+                let known = few(self.scope.variables.keys().map(String::as_str));
                 self.unknown(place, ("variable", format!("var.{name}"), name), &known);
             }
             "local" if !self.scope.locals.contains_key(name) => {
@@ -211,7 +217,7 @@ impl<'a> Check<'_, '_, '_, '_, 'a> {
             }
             "var" | "local" => self.attributes(file, found),
             "module" if !self.declared.modules.contains(name) => {
-                let known: Vec<&str> = self.declared.modules.iter().copied().collect();
+                let known = few(self.declared.modules.iter().copied());
                 self.unknown(place, ("module", format!("module.{name}"), name), &known);
             }
             "module" => self.output(file, found, name),
@@ -242,7 +248,7 @@ impl<'a> Check<'_, '_, '_, '_, 'a> {
         if known.is_some_and(|known| known.contains(name)) {
             return;
         }
-        let known: Vec<&str> = known.into_iter().flatten().copied().collect();
+        let known = few(known.into_iter().flatten().copied());
         let mut others = MODES.iter().filter(|other| **other != mode);
         let other = others.find(|other| {
             let objects = self.declared.objects.get(&(**other, kind));

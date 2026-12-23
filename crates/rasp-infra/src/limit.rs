@@ -111,6 +111,10 @@ pub(crate) fn at(path: &str) {
     });
 }
 
+pub(crate) fn place() -> String {
+    PLACE.with_borrow(Clone::clone)
+}
+
 pub(crate) fn step() -> bool {
     let mut clock = CLOCK.get();
     let Some(end) = clock.end.filter(|_| !clock.over) else {

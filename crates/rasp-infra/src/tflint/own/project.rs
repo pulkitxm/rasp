@@ -1,4 +1,4 @@
-use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError};
@@ -10,22 +10,43 @@ use crate::tflint::module::{Module, Store, normal};
 use crate::tflint::pool::Pool;
 
 const PIPELINES: &[&str] = &[".buildkite", ".circleci", ".github", ".gitlab"];
+const MAX_LINE: usize = 4096;
 const MAX_FILE: u64 = 1 << 22;
 
-type Kept<T> = Mutex<Option<Arc<T>>>;
 type Names = HashSet<String>;
 
 #[derive(Debug, Default)]
 pub(super) struct Facts {
     called: HashSet<PathBuf>,
     linked: HashSet<PathBuf>,
+    locals: Names,
+}
+
+#[derive(Debug, Default)]
+struct Folder {
+    dir: PathBuf,
+    texts: Vec<String>,
+}
+
+impl Folder {
+    fn end(&mut self, dir: &Path, found: &mut Names) {
+        let texts = std::mem::take(&mut self.texts);
+        self.dir = dir.to_path_buf();
+        let used = texts.iter().flat_map(|text| words_after(text, "local."));
+        let mut used: HashSet<&str> = used.collect();
+        if !used.is_empty() {
+            for name in texts.iter().flat_map(|text| assigned(text)) {
+                _ = used.remove(name);
+            }
+        }
+        found.extend(used.into_iter().map(str::to_owned));
+    }
 }
 
 #[derive(Debug)]
 pub struct Project {
     root: PathBuf,
-    facts: Kept<Facts>,
-    locals: Kept<Names>,
+    facts: Mutex<Option<Arc<Facts>>>,
     declared: Mutex<HashMap<PathBuf, Option<Arc<Names>>>>,
 }
 
@@ -56,7 +77,14 @@ pub(super) fn read(path: &Path) -> String {
     std::fs::read(path).map_or_default(|bytes| String::from_utf8_lossy(&bytes).into_owned())
 }
 
-pub(super) fn walk(root: &Path, mut meet: impl FnMut(&Path, &str, bool)) -> bool {
+pub(super) fn walk(root: &Path, meet: impl FnMut(&Path, &str, bool)) -> bool {
+    let before = limit::place();
+    let is_done = walk_all(root, meet);
+    limit::at(&before);
+    is_done
+}
+
+fn walk_all(root: &Path, mut meet: impl FnMut(&Path, &str, bool)) -> bool {
     let mut waiting = vec![PathBuf::new()];
     while let Some(dir) = waiting.pop() {
         limit::at(&crate::tflint::slashed(&dir));
@@ -88,6 +116,14 @@ pub(super) fn walk(root: &Path, mut meet: impl FnMut(&Path, &str, bool)) -> bool
     true
 }
 
+fn is_commented(before: &[u8]) -> bool {
+    let start = before.len().saturating_sub(MAX_LINE);
+    let line = before.get(start..).unwrap_or_default();
+    let line = line.rsplit(|byte| *byte == b'\n').next();
+    let line = line.unwrap_or_default().trim_ascii_start();
+    line.starts_with(b"#") || line.starts_with(b"//")
+}
+
 pub(super) fn sources(text: &str) -> impl Iterator<Item = &str> {
     text.match_indices("source").filter_map(|(at, word)| {
         _ = limit::step();
@@ -95,8 +131,7 @@ pub(super) fn sources(text: &str) -> impl Iterator<Item = &str> {
         let rest = rest.strip_prefix('"').unwrap_or(rest).trim_start();
         let rest = rest.strip_prefix(['=', ':'])?.trim_start();
         let (source, _) = rest.strip_prefix('"')?.split_once('"')?;
-        let line = text.get(..at)?.rsplit('\n').next()?.trim_start();
-        (!line.starts_with('#') && !line.starts_with("//")).then_some(source)
+        (!is_commented(text.as_bytes().get(..at)?)).then_some(source)
     })
 }
 
@@ -155,21 +190,12 @@ fn assigned(text: &str) -> impl Iterator<Item = &str> {
     })
 }
 
-fn kept<T>(place: &Kept<T>, make: impl FnOnce() -> Option<T>) -> Option<Arc<T>> {
-    let mut place = place.lock().unwrap_or_else(PoisonError::into_inner);
-    if place.is_none() {
-        *place = make().map(Arc::new);
-    }
-    place.clone()
-}
-
 impl Project {
     #[must_use]
     pub fn new(root: &Path) -> Self {
         Self {
             root: root.to_path_buf(),
             facts: Mutex::default(),
-            locals: Mutex::default(),
             declared: Mutex::default(),
         }
     }
@@ -204,37 +230,55 @@ impl Project {
     }
 
     fn facts(&self) -> Option<Arc<Facts>> {
-        kept(&self.facts, || {
-            let mut called = HashSet::new();
-            let mut linked = HashSet::new();
-            let is_done = walk(&self.root, |dir, name, is_link| {
-                if !is_module_file(name) && !is_test(name) {
-                    return;
-                }
-                let path = self.root.join(dir).join(name);
-                if is_link
-                    && let Ok(real) = path.canonicalize()
-                    && let Some(folder) = real.parent()
-                {
-                    _ = linked.insert(folder.to_path_buf());
-                }
-                let base = match dir.parent() {
-                    Some(parent) if is_test(name) && dir.ends_with("tests") => parent,
-                    _ => dir,
-                };
-                let text = read(&path);
+        let mut known = self.facts.lock().unwrap_or_else(PoisonError::into_inner);
+        if known.is_none() {
+            *known = self.scan().map(Arc::new);
+        }
+        known.clone()
+    }
+
+    fn scan(&self) -> Option<Facts> {
+        let mut called = HashSet::new();
+        let mut facts = Facts::default();
+        let mut folder = Folder::default();
+        let is_done = walk(&self.root, |dir, name, is_link| {
+            let is_module = is_module_file(name);
+            if !is_module && !is_beside(name) {
+                return;
+            }
+            let path = self.root.join(dir).join(name);
+            if is_link
+                && let Ok(real) = path.canonicalize()
+                && let Some(folder) = real.parent()
+            {
+                _ = facts.linked.insert(folder.to_path_buf());
+            }
+            let text = read(&path);
+            let base = match dir.parent() {
+                Some(parent) if is_test(name) && dir.ends_with("tests") => parent,
+                _ => dir,
+            };
+            if is_module || is_test(name) {
                 called.extend(
                     sources(&text).filter_map(|source| match target(base, source)? {
                         Target::Here(dir) => Some(dir),
                         Target::There(_) => None,
                     }),
                 );
-            });
-            is_done.then(|| Facts {
-                called: called.iter().map(|dir| self.real(dir)).collect(),
-                linked,
-            })
-        })
+            }
+            if !is_module {
+                let used = words_after(&text, "local.").map(str::to_owned);
+                facts.locals.extend(used);
+                return;
+            }
+            if folder.dir != dir {
+                folder.end(dir, &mut facts.locals);
+            }
+            folder.texts.push(text);
+        });
+        folder.end(Path::new(""), &mut facts.locals);
+        facts.called = called.iter().map(|dir| self.real(dir)).collect();
+        is_done.then_some(facts)
     }
 
     pub(super) fn is_called(&self, dir: &Path) -> bool {
@@ -252,30 +296,7 @@ impl Project {
     }
 
     pub(super) fn names_local(&self, name: &str) -> bool {
-        let locals = kept(&self.locals, || {
-            let mut beside = Names::new();
-            let mut folders: BTreeMap<PathBuf, (Names, Names)> = BTreeMap::new();
-            let is_done = walk(&self.root, |dir, name, _| {
-                let is_module = is_module_file(name);
-                if !is_module && !is_beside(name) {
-                    return;
-                }
-                let text = read(&self.root.join(dir).join(name));
-                let used = words_after(&text, "local.").map(str::to_owned);
-                if is_module {
-                    let folder = folders.entry(dir.to_path_buf()).or_default();
-                    folder.0.extend(used);
-                    folder.1.extend(assigned(&text).map(str::to_owned));
-                } else {
-                    beside.extend(used);
-                }
-            });
-            for (used, assigned) in folders.into_values() {
-                beside.extend(used.into_iter().filter(|name| !assigned.contains(name)));
-            }
-            is_done.then_some(beside)
-        });
-        locals.is_none_or(|locals| locals.contains(name))
+        self.facts().is_none_or(|facts| facts.locals.contains(name))
     }
 
     pub(super) fn is_declared_above(&self, dir: &Path, name: &str) -> bool {

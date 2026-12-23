@@ -162,7 +162,15 @@ fn types_of_variables_reach_the_call() -> Outcome {
 
 #[test]
 fn calls_that_are_not_known_have_no_findings() -> Outcome {
-    let main = r#"module "registry" {
+    let main = r#"module "meta" {
+  source                     = "./m"
+  name                       = "x"
+  count                      = 1
+  providers                  = {}
+  depends_on                 = []
+  ignore_nested_deprecations = true
+}
+module "registry" {
   source  = "acme/thing/aws"
   version = "1.0.0"
   zzz     = 1
@@ -347,6 +355,7 @@ fn names_of_the_language_are_known() -> Outcome {
 }
 resource "x_y" "z" {
   count = 2
+  o     = [caller.x, list.x.y, template.x, lazy.x, arg.x, tofu.workspace, action.x_y.z]
   a     = [count.index, each.key, self.id, path.module, path.cwd, terraform.workspace]
   b     = resource.x_y.z[0].any.thing
   c     = provider::aws::arn_parse(var.a).region

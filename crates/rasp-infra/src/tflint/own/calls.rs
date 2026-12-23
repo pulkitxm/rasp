@@ -13,6 +13,7 @@ const META: &[&str] = &[
     "count",
     "depends_on",
     "for_each",
+    "ignore_nested_deprecations",
     "lifecycle",
     "providers",
     "source",

@@ -1,5 +1,5 @@
 const NEAR: f64 = 0.85;
-const MAX_KNOWN: usize = 500;
+pub(super) const MAX_KNOWN: usize = 500;
 const MAX_QUESTIONS: usize = 100;
 
 #[derive(Debug, Default)]
