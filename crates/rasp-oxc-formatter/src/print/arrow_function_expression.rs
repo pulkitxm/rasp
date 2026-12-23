@@ -630,9 +630,13 @@ impl<'a> Format<'a, JsFormatContext<'a>> for ArrowChain<'a, '_> {
             if has_initial_indent {
                 write!(
                     f,
-                    [group(&indent(&format_args!(soft_line_break(), format_arrow_signatures)))
-                        .with_group_id(Some(group_id))
-                        .should_expand(break_signatures)]
+                    [group(&indent(&format_args!(
+                        // Behind a name wider than the line, the break behind the `=` leaves an empty line
+                        exact_soft_line_break(),
+                        format_arrow_signatures
+                    )))
+                    .with_group_id(Some(group_id))
+                    .should_expand(break_signatures)]
                 );
             } else {
                 write!(

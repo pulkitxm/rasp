@@ -4154,6 +4154,11 @@ function f(/* 1 */
  a, b) {}
 ";
 
+const ARROW_CHAINS_BEHIND_A_WIDE_NAME: &str = "const aWideNameaWideNameaWideNameaWideNameaWideNameaWideNameaWideNameaWideNameaWideName = (...filters) => (update) => { a };
+a.aWideNameaWideNameaWideNameaWideNameaWideNameaWideNameaWideNameaWideNameaWideName = (a) => (b) => c;
+/** cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc */ const allOf = (...filters) => (update) => { a };
+";
+
 const SHORT_CHAINS: &str = "res.status(401).json({ aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa: 1, bbbbbbbbbbbbbbbbbbbbbbbbbbbbbb: 2 });
 const a = { b: jest.fn().mockReturnValue({ aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa: () => 1, bbbbbbbbbbbbbbbbbbbb: 2 }) };
 this.a(1).json({ aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa: 1, bbbbbbbbbbbbbbbbbbbbbbbbbbbbbb: 2 });
@@ -5447,6 +5452,11 @@ fn new_behind_a_short_key_stays_on_its_line() {
 #[test]
 fn only_a_type_comment_that_ends_its_line_stays_in_the_parameters() {
     assert_matches_prettier("a.js", TYPE_COMMENTS_IN_FRONT_OF_PARAMETERS);
+}
+
+#[test]
+fn an_arrow_chain_behind_a_wide_name_leaves_an_empty_line() {
+    assert_matches_prettier("a.js", ARROW_CHAINS_BEHIND_A_WIDE_NAME);
 }
 
 fn assert_keeps(name: &str, source: &str) {
