@@ -11,45 +11,39 @@ pub(crate) struct RubySettings {
     pub(crate) allow_unfollowed_settings: bool,
 }
 
-const ONLY_CHANGE_WHAT_IS_SHOWN: &[&str] = &[
+const SHOWS: &[&str] = &[
     "--cache",
     "--cache-root",
     "--color",
     "--debug",
     "--display-cop-names",
-    "--display-only-correctable",
-    "--display-only-fail-level-offenses",
-    "--display-only-failed",
-    "--display-only-safe-correctable",
     "--display-style-guide",
     "--display-time",
     "--extra-details",
-    "--fail-fast",
     "--fail-level",
     "--force-exclusion",
     "--format",
+    "--memory",
     "--no-color",
     "--no-display-cop-names",
     "--no-parallel",
     "--no-server",
     "--out",
     "--parallel",
+    "--profile",
     "--server",
     "--stderr",
-    "-D",
-    "-E",
-    "-F",
-    "-P",
-    "-S",
-    "-d",
 ];
 
-const SHOWN_WITH_A_VALUE: &[&str] = &["-f", "-o"];
+const HIDES: &[&str] = &[
+    "--display-only-correctable",
+    "--display-only-fail-level-offenses",
+    "--display-only-failed",
+    "--display-only-safe-correctable",
+    "--fail-fast",
+];
 
 const WRITES: &[&str] = &[
-    "-A",
-    "-a",
-    "-x",
     "--auto-correct",
     "--auto-correct-all",
     "--auto-gen-config",
@@ -62,21 +56,98 @@ const WRITES: &[&str] = &[
     "--safe-autocorrect",
 ];
 
+const SELECTS: &[&str] = &["--lint", "--only"];
+
+const CHANGES: &[&str] = &["--config", "--except", "--plugin", "--require", "--safe"];
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Effect {
+    Shows,
+    Hides,
+    Writes,
+    Selects,
+    Changes,
+}
+
+const LISTED: &[(Effect, &[&str])] = &[
+    (Effect::Writes, WRITES),
+    (Effect::Hides, HIDES),
+    (Effect::Shows, SHOWS),
+    (Effect::Selects, SELECTS),
+    (Effect::Changes, CHANGES),
+];
+
+fn long_effect(name: &str) -> Effect {
+    let listed = |matches: fn(&str, &str) -> bool| {
+        LISTED
+            .iter()
+            .find(|(_, names)| names.iter().any(|known| matches(known, name)))
+            .map(|(effect, _)| *effect)
+    };
+    listed(|known, name| known == name)
+        .or_else(|| listed(|known, name| known.starts_with(name)))
+        .unwrap_or(Effect::Changes)
+}
+
+fn options_in(word: &str) -> Vec<(Effect, String)> {
+    if word.starts_with("--") {
+        let name = word.split('=').next().unwrap_or(word);
+        return vec![(long_effect(name), name.to_owned())];
+    }
+    let mut options = Vec::new();
+    for flag in word.chars().skip(1) {
+        let (effect, takes_the_rest) = match flag {
+            'a' | 'A' | 'x' => (Effect::Writes, false),
+            'F' => (Effect::Hides, false),
+            'l' => (Effect::Selects, false),
+            'D' | 'E' | 'P' | 'S' | 'd' => (Effect::Shows, false),
+            'C' | 'f' | 'o' => (Effect::Shows, true),
+            _ => (Effect::Changes, true),
+        };
+        options.push((effect, format!("-{flag}")));
+        if takes_the_rest {
+            break;
+        }
+    }
+    options
+}
+
 #[derive(Debug, Default, Clone, PartialEq, Eq)]
 pub(super) struct CommandLine {
+    pub(super) dir: PathBuf,
     pub(super) in_file: Vec<String>,
     pub(super) in_variable: Vec<String>,
-    pub(super) writes: Vec<String>,
+    pub(super) held_back: Vec<String>,
+}
+
+fn folder_of_the_options_file(start: &Path) -> Option<PathBuf> {
+    let start = std::path::absolute(start).ok()?;
+    for dir in start.ancestors() {
+        if dir.join(".rubocop").is_file() {
+            return Some(dir.to_path_buf());
+        }
+        if dir.join(".git").exists() {
+            break;
+        }
+    }
+    None
 }
 
 impl CommandLine {
-    pub(super) fn read(dir: &Path) -> Self {
+    pub(super) fn read(dir: &Path, formatting: bool) -> Self {
+        let dir = formatting
+            .then(|| folder_of_the_options_file(dir))
+            .flatten()
+            .unwrap_or_else(|| dir.to_path_buf());
         let file = std::fs::read_to_string(dir.join(".rubocop")).unwrap_or_default();
         let variable = std::env::var("RUBOCOP_OPTS").unwrap_or_default();
-        Self::parse(&file, &variable)
+        Self {
+            dir,
+            ..Self::parse(&file, &variable, formatting)
+        }
     }
 
-    fn parse(file: &str, variable: &str) -> Self {
+    fn parse(file: &str, variable: &str, formatting: bool) -> Self {
         let mut line = Self::default();
         for (is_file, text) in [(true, file), (false, variable)] {
             for word in text.split_whitespace() {
@@ -84,22 +155,31 @@ impl CommandLine {
                 if !word.starts_with('-') {
                     continue;
                 }
-                let name = word.split('=').next().unwrap_or(word);
-                if WRITES.contains(&name) {
-                    line.writes.push(name.to_owned());
-                } else if !changes_only_what_is_shown(name) {
-                    let found = if is_file {
-                        &mut line.in_file
-                    } else {
-                        &mut line.in_variable
-                    };
-                    if !found.iter().any(|known| known == name) {
-                        found.push(name.to_owned());
-                    }
+                for (effect, name) in options_in(word) {
+                    line.add(is_file, formatting, effect, name);
                 }
             }
         }
         line
+    }
+
+    fn add(&mut self, is_file: bool, formatting: bool, effect: Effect, name: String) {
+        let holds_back = matches!(effect, Effect::Writes | Effect::Hides)
+            || (formatting && effect == Effect::Selects);
+        if holds_back && !self.held_back.contains(&name) {
+            self.held_back.push(name.clone());
+        }
+        if !matches!(effect, Effect::Selects | Effect::Changes) {
+            return;
+        }
+        let found = if is_file {
+            &mut self.in_file
+        } else {
+            &mut self.in_variable
+        };
+        if !found.contains(&name) {
+            found.push(name);
+        }
     }
 
     pub(super) const fn changes_results(&self) -> bool {
@@ -118,100 +198,118 @@ impl CommandLine {
     }
 }
 
-fn changes_only_what_is_shown(name: &str) -> bool {
-    ONLY_CHANGE_WHAT_IS_SHOWN.contains(&name)
-        || SHOWN_WITH_A_VALUE
-            .iter()
-            .any(|short| name.starts_with(short))
-}
-
 const LINKED_ENTRIES_LOOKED_AT: usize = 20_000;
 
-pub(super) fn skipped_links(
-    root: &Path,
-    targets: &[PathBuf],
-    checked: &HashSet<&Path>,
-    is_ruby: impl Fn(&Path) -> bool,
-) -> Vec<String> {
-    let targets: Vec<PathBuf> = if targets.is_empty() {
-        vec![root.to_path_buf()]
-    } else {
-        targets.iter().map(|target| root.join(target)).collect()
-    };
-    let walked: Vec<PathBuf> = targets
-        .iter()
-        .filter(|target| target.is_dir())
-        .filter_map(|target| target.canonicalize().ok())
-        .collect();
-    let mut skipped = Vec::new();
-    for target in targets.iter().filter(|target| target.is_dir()) {
-        for entry in ignore::WalkBuilder::new(target).build().flatten() {
-            if !entry.path_is_symlink() || entry.depth() == 0 {
-                continue;
-            }
-            let Ok(linked) = entry.path().canonicalize() else {
-                continue;
-            };
-            if walked.iter().any(|dir| linked.starts_with(dir))
-                || checked.contains(linked.as_path())
-            {
-                continue;
-            }
-            let holds_ruby = if linked.is_dir() {
-                ignore::WalkBuilder::new(&linked)
-                    .build()
-                    .flatten()
-                    .take(LINKED_ENTRIES_LOOKED_AT)
-                    .any(|inside| inside.path().is_file() && is_ruby(inside.path()))
-            } else {
-                is_ruby(entry.path())
-            };
-            if holds_ruby {
-                skipped.push(format!(
-                    "skipped: {} (a link to Ruby code outside what rasp checks here, which RuboCop would follow)",
-                    crate::engine::relative(root, entry.path())
-                ));
+pub(super) struct Links<'a> {
+    pub(super) root: &'a Path,
+    pub(super) targets: &'a [PathBuf],
+    pub(super) checked: &'a HashSet<&'a Path>,
+    pub(super) vendored: bool,
+}
+
+impl Links<'_> {
+    pub(super) fn skipped(
+        &self,
+        is_ruby: impl Fn(&Path) -> bool,
+        is_left_out: impl Fn(&Path) -> bool,
+    ) -> Vec<String> {
+        let targets: Vec<PathBuf> = if self.targets.is_empty() {
+            vec![self.root.to_path_buf()]
+        } else {
+            self.targets
+                .iter()
+                .map(|target| self.root.join(target))
+                .collect()
+        };
+        let walked: Vec<PathBuf> = targets
+            .iter()
+            .filter(|target| target.is_dir())
+            .filter_map(|target| target.canonicalize().ok())
+            .collect();
+        let mut skipped = Vec::new();
+        for target in targets.iter().filter(|target| target.is_dir()) {
+            let start = target.clone();
+            let vendored = self.vendored;
+            let walk = ignore::WalkBuilder::new(target)
+                .filter_entry(move |entry| {
+                    entry.depth() == 0
+                        || !(entry.path().is_dir()
+                            && crate::engine::is_pruned_dir(&start, entry.path(), vendored))
+                })
+                .build();
+            for entry in walk.flatten() {
+                if !entry.path_is_symlink() || entry.depth() == 0 {
+                    continue;
+                }
+                let link = entry.path();
+                let Ok(linked) = link.canonicalize() else {
+                    continue;
+                };
+                if walked.iter().any(|dir| linked.starts_with(dir))
+                    || self.checked.contains(linked.as_path())
+                {
+                    continue;
+                }
+                let holds_ruby = if linked.is_dir() {
+                    ignore::WalkBuilder::new(&linked)
+                        .build()
+                        .flatten()
+                        .take(LINKED_ENTRIES_LOOKED_AT)
+                        .any(|inside| {
+                            let as_linked = inside
+                                .path()
+                                .strip_prefix(&linked)
+                                .map(|rest| link.join(rest));
+                            inside.path().is_file()
+                                && is_ruby(inside.path())
+                                && as_linked.is_ok_and(|path| !is_left_out(&path))
+                        })
+                } else {
+                    is_ruby(link) && !is_left_out(link)
+                };
+                if holds_ruby {
+                    skipped.push(format!(
+                        "skipped: {} (a link to Ruby code outside what rasp checks here, which RuboCop would follow)",
+                        crate::engine::relative(self.root, link)
+                    ));
+                }
             }
         }
+        skipped
     }
-    skipped
 }
 
 #[cfg(test)]
 mod tests {
-    use super::CommandLine;
+    use super::*;
 
     #[test]
-    fn only_options_that_change_what_is_shown_are_ignored() {
+    fn options_are_sorted_by_what_they_do() {
         let shown = CommandLine::parse(
-            "--format progress -fjson --display-cop-names -D -S -E --color --fail-level=W\n",
-            "--parallel --out report.txt -oreport --no-server",
+            "--format progress -DES -C false --form=json --profile --memory -fj",
+            "--no-color -o out.txt --display-style-guide",
+            true,
         );
         assert_eq!(shown, CommandLine::default());
-        let changing = CommandLine::parse(
-            "--config cfg/style.yml\n--require ./x.rb --only Style -c other --enable-pending-cops",
-            "--except=Layout --plugin rubocop-rspec -l",
-        );
-        assert_eq!(
-            changing.in_file,
-            [
-                "--config",
-                "--require",
-                "--only",
-                "-c",
-                "--enable-pending-cops"
-            ]
-        );
-        assert_eq!(changing.in_variable, ["--except", "--plugin", "-l"]);
-        assert_eq!(
-            changing.gaps(),
-            [
-                "--config and --require and --only and -c and --enable-pending-cops in .rubocop",
-                "--except and --plugin and -l in RUBOCOP_OPTS"
-            ]
-        );
-        let writing = CommandLine::parse("-A", "--autocorrect");
-        assert_eq!(writing.writes, ["-A", "--autocorrect"]);
+
+        let writing = CommandLine::parse("-DA --auto --fix-lay", "-x", false);
+        assert_eq!(writing.held_back, ["-A", "--auto", "--fix-lay", "-x"]);
         assert!(!writing.changes_results());
+
+        let hiding = CommandLine::parse("--fail-fast --display-only-failed -F", "", false);
+        assert_eq!(
+            hiding.held_back,
+            ["--fail-fast", "--display-only-failed", "-F"]
+        );
+
+        let linting = CommandLine::parse("--only Style -l --safe", "-ccfg.yml", false);
+        assert_eq!(
+            linting.gaps(),
+            ["--only and -l and --safe in .rubocop", "-c in RUBOCOP_OPTS"]
+        );
+        assert_eq!(linting.held_back, Vec::<String>::new());
+
+        let formatting = CommandLine::parse("--only=Style -l --except Style/For", "", true);
+        assert_eq!(formatting.held_back, ["--only", "-l"]);
     }
 }

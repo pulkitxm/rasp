@@ -209,7 +209,8 @@ fn namespace(
             key.env(&["TOOLCHAINS", "DEVELOPER_DIR", "SWIFTLY_", "SDKROOT"]);
         }
         Formatter::Rubocop => {
-            if !tools::ruby::needs_rubocop(files, config.ruby) {
+            if tools::ruby::has_result_options() || !tools::ruby::needs_rubocop(files, config.ruby)
+            {
                 return None;
             }
             tools::rubocop::format_identity(&mut key, root)?;

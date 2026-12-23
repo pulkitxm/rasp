@@ -762,7 +762,12 @@ fn native_files(
         .collect();
     if request.only.is_none() {
         let checked = files.iter().map(|(path, _, _)| path.as_path()).collect();
-        crate::tools::ruby::note_skipped_links(request.root, &request.paths, &checked);
+        crate::tools::ruby::note_skipped_links(
+            request.root,
+            &request.paths,
+            &checked,
+            &request.config.files,
+        );
     }
     Ok(files)
 }

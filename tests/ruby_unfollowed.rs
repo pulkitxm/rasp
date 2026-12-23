@@ -303,3 +303,208 @@ fn any_interpreter_that_rubocop_takes_for_ruby_is_checked() {
     assert!(out.contains("bin/mac"), "{out}");
     assert!(!out.contains("bin/shell"), "{out}");
 }
+
+fn official() -> Option<PathBuf> {
+    let official = std::env::var_os("RASP_PARITY_RUBOCOP").map(PathBuf::from);
+    assert!(
+        official.is_some() || std::env::var_os("CI").is_none(),
+        "RASP_PARITY_RUBOCOP must point at the official RuboCop in CI"
+    );
+    official
+}
+
+impl Project {
+    fn with_rubocop_on_path(&self, args: &[&str], official: &std::path::Path) -> Command {
+        let mut paths = vec![official.parent().unwrap().to_path_buf()];
+        paths.extend(std::env::split_paths(&std::env::var_os("PATH").unwrap()));
+        let mut command = self.command(args);
+        _ = command.env("PATH", std::env::join_paths(paths).unwrap());
+        command
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn options_in_a_project_never_make_fmt_or_lint_write_more_than_asked() {
+    let Some(official) = official() else {
+        return;
+    };
+    let source = "s = \"a\"\ns << \"b\"\nputs s\n";
+
+    let project = Project::new(&[(".rubocop.yml", PLAIN), ("a.rb", source)]);
+    for options in ["--only Style", "-l"] {
+        let output = project
+            .with_rubocop_on_path(&["fmt", "."], &official)
+            .env("RUBOCOP_OPTS", options)
+            .output()
+            .unwrap();
+        assert_eq!(output.status.code(), Some(2), "{}", shown(&output));
+        assert_eq!(project.read("a.rb"), source);
+    }
+
+    for options in [
+        "-DA --except Style/For\n",
+        "--auto --except Style/For\n",
+        "--fail-fast -x --except Style/For\n",
+    ] {
+        project.write(".rubocop", options);
+        let output = project
+            .with_rubocop_on_path(&["lint", "."], &official)
+            .output()
+            .unwrap();
+        let text = shown(&output);
+        assert_eq!(output.status.code(), Some(2), "{options} {text}");
+        assert!(text.contains("out of .rubocop"), "{options} {text}");
+        assert_eq!(project.read("a.rb"), source, "{options}");
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn a_config_that_an_option_names_is_found_and_never_cached() {
+    let Some(official) = official() else {
+        return;
+    };
+    let spaced = "AllCops:\n  NewCops: disable\nLayout/SpaceInsideArrayLiteralBrackets:\n  EnforcedStyle: space\n";
+    let project = Project::new(&[
+        (".rubocop.yml", PLAIN),
+        ("cfg/style.yml", PLAIN),
+        ("lib/a.rb", "x = [1]\nputs x\n"),
+    ]);
+    let check = || {
+        project
+            .with_rubocop_on_path(&["fmt", "--check", "."], &official)
+            .env("RUBOCOP_OPTS", "--config cfg/style.yml")
+            .env_remove("RASP_NO_CACHE")
+            .output()
+            .unwrap()
+    };
+    let output = check();
+    assert!(output.status.success(), "{}", shown(&output));
+    project.write("cfg/style.yml", spaced);
+    let output = check();
+    assert_eq!(output.status.code(), Some(1), "{}", shown(&output));
+}
+
+#[test]
+fn a_gap_in_the_setup_does_not_fail_excluded_files() {
+    let project = Project::new(&[
+        (
+            ".rubocop.yml",
+            "plugins:\n  - rubocop-rails\nAllCops:\n  NewCops: disable\n  Exclude:\n    - db/**/*\n",
+        ),
+        ("db/schema.rb", "x  =  1\n"),
+    ]);
+    for args in [&["lint", "."][..], &["fmt", "--check", "."], &["fmt", "."]] {
+        let output = project.rasp(args);
+        assert!(output.status.success(), "{args:?} {}", shown(&output));
+    }
+    let output = project
+        .command(&["fmt", "--stdin-filepath", "db/schema.rb"])
+        .stdin(std::process::Stdio::null())
+        .output()
+        .unwrap();
+    assert!(output.status.success(), "{}", shown(&output));
+    assert_eq!(project.read("db/schema.rb"), "x  =  1\n");
+}
+
+#[test]
+fn a_pattern_that_gives_up_while_choosing_files_or_fixing_fails() {
+    let name = format!("{}b.rb", "a".repeat(40));
+    let project = Project::new(&[
+        (
+            ".rubocop.yml",
+            "AllCops:\n  NewCops: disable\n  Include:\n    - !ruby/regexp /^(a|a)*(?!x)zzz|b\\.rb$/\n",
+        ),
+        (name.as_str(), "x  =  1\n"),
+    ]);
+    for args in [&["lint", "."][..], &["fmt", "--check", "."], &["fmt", "."]] {
+        let output = project.rasp(args);
+        let text = shown(&output);
+        assert_eq!(output.status.code(), Some(2), "{args:?} {text}");
+        assert!(text.contains("took too long"), "{args:?} {text}");
+    }
+
+    let line = format!("x = \"{}!\"   \nputs x\n", "a".repeat(40));
+    let project = Project::new(&[
+        (
+            ".rubocop.yml",
+            "AllCops:\n  NewCops: disable\nLayout/LineLength:\n  Max: 20\n  AllowedPatterns:\n    - !ruby/regexp /^x = \"(a|a?)+\\1$/\n",
+        ),
+        ("a.rb", line.as_str()),
+    ]);
+    let output = project.rasp(&["lint", "--fix", "."]);
+    let text = shown(&output);
+    assert_eq!(output.status.code(), Some(2), "{text}");
+    assert_eq!(project.read("a.rb"), line, "{text}");
+}
+
+#[test]
+fn the_options_file_of_the_project_counts_in_a_subfolder_too() {
+    let project = Project::new(&[
+        (".rubocop.yml", PLAIN),
+        (".rubocop", "--except Layout\n"),
+        ("lib/a.rb", "x  =  1\n"),
+    ]);
+    let output = project
+        .command(&["fmt", "."])
+        .current_dir(project.root.join("lib"))
+        .output()
+        .unwrap();
+    assert_eq!(output.status.code(), Some(2), "{}", shown(&output));
+    assert_eq!(project.read("lib/a.rb"), "x  =  1\n");
+}
+
+#[test]
+fn options_about_printing_and_caching_do_not_fail() {
+    let project = Project::new(&[
+        (".rubocop.yml", PLAIN),
+        (
+            ".rubocop",
+            "-DES -C false --form progress --profile --memory\n",
+        ),
+        ("a.rb", SINGLE_QUOTED),
+    ]);
+    for args in EVERY_COMMAND {
+        let output = project.rasp(args);
+        assert!(output.status.success(), "{args:?} {}", shown(&output));
+    }
+}
+
+#[test]
+fn another_locked_version_counts_when_the_project_asks_for_rubocop() {
+    let transitive = "GEM\n  specs:\n    rubocop (1.81.7)\n    solargraph (0.50.0)\n      rubocop (~> 1.38)\n\nDEPENDENCIES\n  solargraph\n";
+    let direct = "GEM\n  specs:\n    rubocop (1.81.7)\n\nDEPENDENCIES\n  rubocop (~> 1.81)\n";
+
+    let project = Project::new(&[("Gemfile.lock", transitive), ("a.rb", SINGLE_QUOTED)]);
+    let output = project.rasp(&["fmt", "--check", "."]);
+    assert!(output.status.success(), "{}", shown(&output));
+
+    let project = Project::new(&[("sub/Gemfile.lock", direct), ("sub/a.rb", SINGLE_QUOTED)]);
+    let output = project.rasp(&["fmt", "--check", "."]);
+    let text = shown(&output);
+    assert_eq!(output.status.code(), Some(2), "{text}");
+    assert!(text.contains("sub/Gemfile.lock"), "{text}");
+}
+
+#[cfg(unix)]
+#[test]
+fn an_excluded_link_is_never_rewritten() {
+    let project = Project::new(&[(
+        ".rubocop.yml",
+        "AllCops:\n  NewCops: disable\n  Exclude:\n    - conf.rb\n",
+    )]);
+    let outside = project.root.parent().unwrap().join("shared.rb");
+    std::fs::write(&outside, UGLY).unwrap();
+    std::os::unix::fs::symlink(&outside, project.root.join("conf.rb")).unwrap();
+    for args in EVERY_COMMAND {
+        if args.contains(&"a.rb") {
+            continue;
+        }
+        let output = project.rasp(args);
+        let text = shown(&output);
+        assert!(output.status.success(), "{args:?} {text}");
+        assert!(!text.contains("shared.rb"), "{args:?} {text}");
+    }
+    assert_eq!(std::fs::read_to_string(&outside).unwrap(), UGLY);
+}

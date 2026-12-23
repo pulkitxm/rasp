@@ -190,9 +190,12 @@ and exits 2, unless `allow_unfollowed_settings = true` under `[ruby]` in `rasp.t
 - `fix`, `format` and `parallel` in a `.standard.yml`, which are options of the command `standardrb`.
 - The project index (`AllCops/UseProjectIndex`, off by default).
 - ERB in a `.rubocop.yml` that does more than read settings, and a remote configuration that is not in the cache.
-- A `Gemfile.lock` with another version of RuboCop or of rubocop-performance.
+- A `Gemfile.lock` with another version of rubocop-performance, or of RuboCop when there is a
+  configuration or the lockfile lists rubocop under its dependencies.
 - The options of the file `.rubocop` and of the variable `RUBOCOP_OPTS` that change results, such as
   `--only` or `--config`. Options that only change what RuboCop prints are ignored.
+  rasp never passes on options that would make RuboCop write files or leave out findings, nor
+  `--only` and `--lint` to `rasp fmt`.
 - `AllCops: RubyInterpreters`. A file without an extension is a Ruby script when the name of a command
   in its first line contains `ruby` or `rake`. RuboCop looks for these names anywhere in the line, and
   so takes `#!/opt/ruby/bin/python3` for Ruby.

@@ -246,9 +246,22 @@ fn keeping_the_layout_meaning<'a, 'r>(
     )) {
         return results.iter().collect();
     }
-    results
+    let sound: Vec<_> = results
         .iter()
         .filter(|result| !changes_layout(result) || keeps_meaning(result.corrector.clone()))
+        .collect();
+    if keeps_meaning(merged(
+        file,
+        sound
+            .iter()
+            .copied()
+            .filter(|result| changes_layout(result)),
+    )) {
+        return sound;
+    }
+    results
+        .iter()
+        .filter(|result| !changes_layout(result))
         .collect()
 }
 
