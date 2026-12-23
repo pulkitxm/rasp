@@ -5736,6 +5736,19 @@ with (a) // prettier-ignore
 { b  .c }
 ";
 
+const IGNORE_COMMENTS_AROUND_AS: &str = "x = a /* c */ as B;
+x = a /* c */ satisfies B;
+x = (a + b) /* c */ as B;
+x = a as /* c */ B;
+(a + b) /* c */ (d);
+a.b /* c */ (d);
+new (a + b) /* c */ (d);
+new a /* c */ (d);
+x = a  .b /* prettier-ignore */ as c;
+x = a  .b /* c */ as /* prettier-ignore */ B  <C>;
+x = a  .b /* c */ satisfies /* prettier-ignore */ B  <C>;
+";
+
 const SHORT_CHAINS: &str = "res.status(401).json({ aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa: 1, bbbbbbbbbbbbbbbbbbbbbbbbbbbbbb: 2 });
 const a = { b: jest.fn().mockReturnValue({ aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa: () => 1, bbbbbbbbbbbbbbbbbbbb: 2 }) };
 this.a(1).json({ aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa: 1, bbbbbbbbbbbbbbbbbbbbbbbbbbbbbb: 2 });
@@ -7422,6 +7435,11 @@ fn an_ignore_comment_in_front_of_an_experimental_ternary_is_obeyed() {
 #[test]
 fn an_ignore_comment_in_front_of_a_block_is_obeyed() {
     assert_matches_prettier("a.js", IGNORE_COMMENTS_IN_FRONT_OF_BLOCKS);
+}
+
+#[test]
+fn an_ignore_comment_around_as_or_satisfies_stays_on_its_side() {
+    assert_matches_prettier("a.ts", IGNORE_COMMENTS_AROUND_AS);
 }
 
 fn assert_keeps(name: &str, source: &str) {
