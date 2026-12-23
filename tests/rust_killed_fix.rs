@@ -76,12 +76,24 @@ impl Project {
     }
 
     fn journals(&self) -> usize {
-        std::fs::read_dir(self.cache.join("rasp").join("unchecked"))
-            .map_or(0, |found| found.count())
+        std::fs::read_dir(self.cache.join("rasp").join("unchecked")).map_or(0, |found| {
+            found
+                .flatten()
+                .filter(|entry| entry.path().extension().is_some_and(|ext| ext == "journal"))
+                .count()
+        })
     }
 
     fn next_run(&self) -> Output {
-        self.rasp(&["loc"]).output().unwrap()
+        let mut output = self.rasp(&["loc"]).output().unwrap();
+        for _ in 0..50 {
+            if !cfg!(windows) || self.journals() == 0 {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(100));
+            output = self.rasp(&["loc"]).output().unwrap();
+        }
+        output
     }
 }
 

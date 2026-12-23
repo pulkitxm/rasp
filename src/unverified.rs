@@ -24,7 +24,6 @@ pub(crate) fn remove_on_stop(path: &Path) {
 
 pub(crate) fn keep_on_stop(path: &Path) {
     _ = created().remove(path);
-    crate::journal::close([path]);
 }
 
 fn edits() -> MutexGuard<'static, Edits> {
@@ -140,7 +139,6 @@ pub(crate) fn stop_and_take_back() -> Stopped {
     }
     for path in &*created() {
         drop(std::fs::remove_file(path));
-        crate::journal::close([path.as_path()]);
     }
     Stopped {
         _edits: edits,

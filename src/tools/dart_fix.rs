@@ -154,8 +154,12 @@ impl Server {
         }
     }
 
-    fn start(&mut self, texts: &Texts, roots: &[PathBuf]) -> Result<()> {
+    fn connect(&mut self) -> Result<()> {
         while self.next().context(NOT_STARTED)?.event.as_deref() != Some("server.connected") {}
+        Ok(())
+    }
+
+    fn start(&mut self, texts: &Texts, roots: &[PathBuf]) -> Result<()> {
         drop(self.ask(
             "server.setSubscriptions",
             &json!({"subscriptions": ["STATUS"]}),
@@ -304,15 +308,17 @@ struct Text {
 }
 
 impl Text {
-    fn read(path: &Path) -> Option<Self> {
-        let before = std::fs::read(path).ok()?;
-        let now = std::str::from_utf8(&before).ok()?;
+    fn read(path: &Path) -> std::io::Result<Option<Self>> {
+        let before = std::fs::read(path)?;
+        let Ok(now) = std::str::from_utf8(&before) else {
+            return Ok(None);
+        };
         let now = now.strip_prefix(BOM).unwrap_or(now).to_owned();
-        Some(Self {
+        Ok(Some(Self {
             path: path.to_path_buf(),
             before,
             now,
-        })
+        }))
     }
 
     fn after(&self) -> Vec<u8> {
@@ -513,6 +519,7 @@ fn write(fixed: &Edited, texts: &Texts) -> Result<usize, Unwritten> {
         .collect();
     let mut failed = None;
     let mut written = 0;
+    let mut stuck = BTreeSet::new();
     for (name, text, after) in &changed {
         let saved = crate::unverified::add(&text.path, &text.before, after)
             .and_then(|()| crate::write::update(&text.path, &text.before, after));
@@ -528,6 +535,7 @@ fn write(fixed: &Edited, texts: &Texts) -> Result<usize, Unwritten> {
     if failed.is_some() {
         for (_, text, after) in changed.iter().take(written) {
             if let Err(error) = crate::write::update(&text.path, after, &text.before) {
+                _ = stuck.insert(text.path.as_path());
                 failed = Some(Unwritten {
                     file: None,
                     error: Unsaved::new(&text.path, error),
@@ -535,7 +543,12 @@ fn write(fixed: &Edited, texts: &Texts) -> Result<usize, Unwritten> {
             }
         }
     }
-    crate::unverified::settle(changed.iter().map(|(_, text, _)| text.path.as_path()));
+    let settled: Vec<&Path> = changed
+        .iter()
+        .map(|(_, text, _)| text.path.as_path())
+        .filter(|path| !stuck.contains(path))
+        .collect();
+    crate::unverified::settle(settled.iter().copied());
     failed.map_or(Ok(written), Err)
 }
 
@@ -644,8 +657,9 @@ fn converse(root: &Path, roots: &[PathBuf], mut texts: Texts, outcome: &mut Outc
     let groups = groups(&files);
     crate::child::converse(&mut command, limits, |requests, answers| {
         let mut server = Server::new(requests, answers);
-        server.start(&texts, roots)?;
+        server.connect()?;
         outcome.started = true;
+        server.start(&texts, roots)?;
         let (mut drafts, before) = propose(&mut server, &groups, &mut texts)?;
         loop {
             for left_out in verify(&mut server, &mut drafts, &texts, &before)? {
@@ -670,7 +684,7 @@ fn converse(root: &Path, roots: &[PathBuf], mut texts: Texts, outcome: &mut Outc
             }
         }
         server.name_refused(root, &mut outcome.fixed);
-        drop(server.ask("server.shutdown", &json!({}))?);
+        drop(server.ask("server.shutdown", &json!({})));
         Ok(())
     })
 }
@@ -701,10 +715,14 @@ pub(crate) fn fix(root: &Path, files: &[PathBuf]) -> Fixed {
 }
 
 fn fix_together(root: &Path, roots: &[PathBuf], files: &[PathBuf], fixed: &mut Fixed) {
-    let texts: Texts = files
-        .iter()
-        .filter_map(|file| Some((key(&shown(file)), Text::read(file)?)))
-        .collect();
+    let mut texts = Texts::new();
+    for file in files {
+        match Text::read(file) {
+            Ok(Some(text)) => drop(texts.insert(key(&shown(file)), text)),
+            Ok(None) => {}
+            Err(error) => fixed.fail(Unsaved::new(file, error)),
+        }
+    }
     if texts.is_empty() {
         return;
     }

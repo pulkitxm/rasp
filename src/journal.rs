@@ -1,6 +1,6 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs::{File, OpenOptions};
-use std::io::{self, Write as _};
+use std::io::{self, Seek as _, SeekFrom, Write as _};
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, MutexGuard, PoisonError};
 
@@ -8,13 +8,15 @@ use twox_hash::XxHash3_64;
 
 const EXTENSION: &str = "journal";
 
+const RECOVERING: &str = "recovering.lock";
+
 const OPENED: u8 = 1;
 const CLOSED: u8 = 2;
-const CREATED: u8 = 3;
 
 struct Journal {
     file: File,
     path: PathBuf,
+    length: u64,
     open: BTreeSet<PathBuf>,
 }
 
@@ -44,6 +46,7 @@ impl Journal {
         Ok(Self {
             file,
             path,
+            length: 0,
             open: BTreeSet::new(),
         })
     }
@@ -51,18 +54,36 @@ impl Journal {
     fn append(&mut self, kind: u8, parts: &[&[u8]]) -> io::Result<()> {
         let mut body = vec![kind];
         for part in parts {
-            body.extend(length(part)?);
+            body.extend(number_of(part)?);
             body.extend_from_slice(part);
         }
         let mut record = Vec::with_capacity(body.len() + 16);
-        record.extend(length(&body)?);
+        record.extend(number_of(&body)?);
         record.extend(XxHash3_64::oneshot(&body).to_le_bytes());
         record.append(&mut body);
-        self.file.write_all(&record)
+        let length = self.length;
+        let written = self.seek_to(length).and_then(|()| {
+            self.file.write_all(&record)?;
+            self.file.sync_data()
+        });
+        match written {
+            Ok(()) => {
+                self.length += u64::try_from(record.len()).map_err(io::Error::other)?;
+                Ok(())
+            }
+            Err(error) => {
+                drop(self.file.set_len(length));
+                Err(error)
+            }
+        }
+    }
+
+    fn seek_to(&mut self, length: u64) -> io::Result<()> {
+        self.file.seek(SeekFrom::Start(length)).map(drop)
     }
 }
 
-fn length(part: &[u8]) -> io::Result<[u8; 8]> {
+fn number_of(part: &[u8]) -> io::Result<[u8; 8]> {
     u64::try_from(part.len())
         .map(u64::to_le_bytes)
         .map_err(io::Error::other)
@@ -75,30 +96,24 @@ fn named(path: &Path) -> io::Result<(PathBuf, String)> {
     Ok((path, name))
 }
 
-fn record(path: &Path, kind: u8, contents: &[&[u8]]) -> io::Result<()> {
+pub(crate) fn open(path: &Path, before: &[u8], after: &[u8]) -> io::Result<()> {
     let (path, name) = named(path)?;
     let mut slot = journal();
     let mut journal = match slot.take() {
         Some(journal) => journal,
         None => Journal::start()?,
     };
-    let mut parts = vec![name.as_bytes()];
-    parts.extend_from_slice(contents);
-    let appended = journal.append(kind, &parts);
+    let appended = journal.append(OPENED, &[name.as_bytes(), before, after]);
     if appended.is_ok() {
         _ = journal.open.insert(path);
     }
-    *slot = Some(journal);
+    if journal.open.is_empty() {
+        drop(std::fs::remove_file(&journal.path));
+    } else {
+        *slot = Some(journal);
+    }
     drop(slot);
     appended
-}
-
-pub(crate) fn open(path: &Path, before: &[u8], after: &[u8]) -> io::Result<()> {
-    record(path, OPENED, &[before, after])
-}
-
-pub(crate) fn created(path: &Path, contents: &[u8]) -> io::Result<()> {
-    record(path, CREATED, &[contents])
 }
 
 pub(crate) fn close<'p>(paths: impl IntoIterator<Item = &'p Path>) {
@@ -106,25 +121,31 @@ pub(crate) fn close<'p>(paths: impl IntoIterator<Item = &'p Path>) {
     let Some(mut journal) = slot.take() else {
         return;
     };
-    let closed: Vec<(PathBuf, String)> = paths
+    let closed: Vec<String> = paths
         .into_iter()
         .filter_map(|path| named(path).ok())
         .filter(|(path, _)| journal.open.remove(path))
+        .map(|(_, name)| name)
         .collect();
     if journal.open.is_empty() {
         drop(std::fs::remove_file(&journal.path));
         return;
     }
     if !closed.is_empty() {
-        let names: Vec<&[u8]> = closed.iter().map(|(_, name)| name.as_bytes()).collect();
+        let names: Vec<&[u8]> = closed.iter().map(String::as_bytes).collect();
         drop(journal.append(CLOSED, &names));
     }
     *slot = Some(journal);
 }
 
-enum Entry<'b> {
-    Edit(&'b [u8], &'b [u8]),
-    Created(&'b [u8]),
+struct Entry<'b> {
+    before: &'b [u8],
+    after: &'b [u8],
+}
+
+struct Replayed<'b> {
+    open: BTreeMap<PathBuf, Entry<'b>>,
+    whole: usize,
 }
 
 fn split<'b>(bytes: &mut &'b [u8], count: u64) -> Option<&'b [u8]> {
@@ -147,8 +168,10 @@ fn parts(mut body: &[u8]) -> Option<Vec<&[u8]>> {
     Some(parts)
 }
 
-fn replay(mut bytes: &[u8]) -> BTreeMap<PathBuf, Entry<'_>> {
-    let mut entries = BTreeMap::new();
+fn replay(all: &[u8]) -> Replayed<'_> {
+    let mut bytes = all;
+    let mut open = BTreeMap::new();
+    let mut whole = 0;
     let path = |name: &[u8]| std::str::from_utf8(name).ok().map(PathBuf::from);
     while let Some(count) = number(&mut bytes) {
         let Some(sum) = number(&mut bytes) else {
@@ -166,23 +189,19 @@ fn replay(mut bytes: &[u8]) -> BTreeMap<PathBuf, Entry<'_>> {
         match (*kind, parts(body).as_deref()) {
             (OPENED, Some(&[name, before, after])) => {
                 if let Some(path) = path(name) {
-                    _ = entries.insert(path, Entry::Edit(before, after));
-                }
-            }
-            (CREATED, Some(&[name, contents])) => {
-                if let Some(path) = path(name) {
-                    _ = entries.insert(path, Entry::Created(contents));
+                    _ = open.insert(path, Entry { before, after });
                 }
             }
             (CLOSED, Some(names)) => {
                 for name in names.iter().filter_map(|name| path(name)) {
-                    _ = entries.remove(&name);
+                    _ = open.remove(&name);
                 }
             }
             _ => break,
         }
+        whole = all.len() - bytes.len();
     }
-    entries
+    Replayed { open, whole }
 }
 
 fn say(message: &std::fmt::Arguments<'_>) {
@@ -197,29 +216,22 @@ fn restore(path: &Path, entry: &Entry<'_>) -> bool {
         Ok(now) => now,
         Err(error) if error.kind() == io::ErrorKind::NotFound => return true,
         Err(error) => {
-            say(&format_args!("cannot read {shown}, but {STOPPED}: {error}"));
+            say(&format_args!("cannot read {shown}, and {STOPPED}: {error}"));
             return false;
         }
     };
-    let restored = match *entry {
-        Entry::Edit(before, _) if now == before => return true,
-        Entry::Edit(before, after) if now == after => {
-            rasp_write::update(path, after, before).map(|()| "restored")
-        }
-        Entry::Edit(..) => {
-            say(&format_args!(
-                "{shown} was changed after {STOPPED}, so rasp left it as it is; check that it still compiles"
-            ));
-            return true;
-        }
-        Entry::Created(contents) if now == contents => {
-            std::fs::remove_file(path).map(|()| "removed")
-        }
-        Entry::Created(_) => return true,
-    };
-    match restored {
-        Ok(done) => {
-            say(&format_args!("{done} {shown}: {STOPPED}"));
+    if now == entry.before {
+        return true;
+    }
+    if now != entry.after {
+        say(&format_args!(
+            "{shown} was changed after {STOPPED}, so rasp left it as it is; check that it still compiles"
+        ));
+        return true;
+    }
+    match rasp_write::update(path, entry.after, entry.before) {
+        Ok(()) => {
+            say(&format_args!("restored {shown}: {STOPPED}"));
             true
         }
         Err(error) => {
@@ -232,8 +244,15 @@ fn restore(path: &Path, entry: &Entry<'_>) -> bool {
 }
 
 fn recover_file(path: &Path) {
-    let Ok(mut file) = OpenOptions::new().read(true).write(true).open(path) else {
-        return;
+    let opened = OpenOptions::new().read(true).write(true).open(path);
+    let mut file = match opened {
+        Ok(file) => file,
+        Err(error) if error.kind() == io::ErrorKind::NotFound => return,
+        Err(error) => {
+            let shown = path.display();
+            say(&format_args!("cannot open the journal {shown}: {error}"));
+            return;
+        }
     };
     if file.try_lock().is_err() {
         return;
@@ -242,41 +261,90 @@ fn recover_file(path: &Path) {
     if io::copy(&mut file, &mut bytes).is_err() || !path.exists() {
         return;
     }
-    let failed = replay(&bytes)
+    let replayed = replay(&bytes);
+    let (done, failed): (Vec<_>, Vec<_>) = replayed
+        .open
         .iter()
-        .filter(|(path, entry)| !restore(path, entry))
-        .count();
-    if failed == 0 {
+        .partition(|(path, entry)| restore(path, entry));
+    if failed.is_empty() {
         drop(std::fs::remove_file(path));
+        return;
+    }
+    let names: Vec<&[u8]> = done
+        .iter()
+        .filter_map(|(path, _)| Some(path.to_str()?.as_bytes()))
+        .collect();
+    let Ok(length) = u64::try_from(replayed.whole) else {
+        return;
+    };
+    if !names.is_empty() {
+        drop(file.set_len(length));
+        let mut journal = Journal {
+            file,
+            path: path.to_path_buf(),
+            length,
+            open: BTreeSet::new(),
+        };
+        drop(journal.append(CLOSED, &names));
+    }
+}
+
+fn recover_folder(folder: &Path) {
+    let Ok(found) = std::fs::read_dir(folder) else {
+        return;
+    };
+    let journals: Vec<PathBuf> = found
+        .flatten()
+        .map(|entry| entry.path())
+        .filter(|path| path.extension().is_some_and(|found| found == EXTENSION))
+        .collect();
+    if journals.is_empty() {
+        return;
+    }
+    let alone = OpenOptions::new()
+        .create(true)
+        .truncate(false)
+        .write(true)
+        .open(folder.join(RECOVERING));
+    let _alone = alone.ok().filter(|file| file.lock().is_ok());
+    for path in journals {
+        recover_file(&path);
     }
 }
 
 pub(crate) fn recover() {
     for base in crate::tools::cache_home::places() {
-        let Ok(found) = std::fs::read_dir(folder(&base)) else {
-            continue;
-        };
-        for entry in found.flatten() {
-            let path = entry.path();
-            if path.extension().is_some_and(|found| found == EXTENSION) {
-                recover_file(&path);
-            }
-        }
+        recover_folder(&folder(&base));
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use std::io::Write as _;
-
-    use super::{CLOSED, CREATED, Entry, Journal, OPENED, replay};
+    use super::{CLOSED, Journal, OPENED, replay};
 
     fn journal() -> (tempfile::TempDir, Journal) {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("one.journal");
         let file = std::fs::File::create(&path).unwrap();
-        let open = std::collections::BTreeSet::new();
-        (dir, Journal { file, path, open })
+        let journal = Journal {
+            file,
+            path,
+            length: 0,
+            open: std::collections::BTreeSet::new(),
+        };
+        (dir, journal)
+    }
+
+    fn open_in(bytes: &[u8]) -> Vec<(String, String)> {
+        replay(bytes)
+            .open
+            .into_iter()
+            .map(|(path, entry)| {
+                let contents = [entry.before, entry.after].concat();
+                let contents = String::from_utf8(contents).unwrap();
+                (path.to_str().unwrap().to_owned(), contents)
+            })
+            .collect()
     }
 
     #[test]
@@ -286,24 +354,12 @@ mod tests {
         journal.append(OPENED, &[b"/b", b"3", b"4"]).unwrap();
         journal.append(OPENED, &[b"/c", b"5", b"6"]).unwrap();
         journal.append(CLOSED, &[b"/a", b"/c"]).unwrap();
-        journal.append(CREATED, &[b"/lock", b"7"]).unwrap();
         journal.append(OPENED, &[b"/a", b"2", b"8"]).unwrap();
-        journal.file.flush().unwrap();
         let bytes = std::fs::read(&journal.path).unwrap();
-        let found: Vec<(String, Vec<u8>)> = replay(&bytes)
-            .into_iter()
-            .map(|(path, entry)| {
-                let contents = match entry {
-                    Entry::Edit(before, after) => [before, after].concat(),
-                    Entry::Created(contents) => contents.to_vec(),
-                };
-                (path.to_str().unwrap().to_owned(), contents)
-            })
-            .collect();
-        let wanted = [("/a", "28"), ("/b", "34"), ("/lock", "7")];
+        let wanted = [("/a", "28"), ("/b", "34")];
         assert_eq!(
-            found,
-            wanted.map(|(path, contents)| (path.to_owned(), contents.as_bytes().to_vec()))
+            open_in(&bytes),
+            wanted.map(|(path, contents)| (path.to_owned(), contents.to_owned()))
         );
     }
 
@@ -319,14 +375,25 @@ mod tests {
         journal.append(CLOSED, &[b"/a", b"/b"]).unwrap();
         let bytes = std::fs::read(&journal.path).unwrap();
         let counts: Vec<usize> = (0..=bytes.len())
-            .map(|end| replay(&bytes[..end]).len())
+            .map(|end| replay(&bytes[..end]).open.len())
             .collect();
         let steps = counts.windows(2).filter(|pair| pair[0] != pair[1]).count();
         assert_eq!(steps, 3);
         assert_eq!(counts[bytes.len() - 1], 2);
         assert_eq!(counts[bytes.len()], 0);
+        assert_eq!(replay(&bytes).whole, bytes.len());
         let mut broken = bytes;
         broken[20] ^= 1;
-        assert!(replay(&broken).is_empty());
+        assert!(replay(&broken).open.is_empty());
+    }
+
+    #[test]
+    fn a_record_that_was_cut_short_does_not_hide_the_ones_after_it() {
+        let (_dir, mut journal) = journal();
+        journal.append(OPENED, &[b"/a", b"1", b"2"]).unwrap();
+        std::io::Write::write_all(&mut journal.file, b"half a rec").unwrap();
+        journal.append(OPENED, &[b"/b", b"3", b"4"]).unwrap();
+        let bytes = std::fs::read(&journal.path).unwrap();
+        assert_eq!(open_in(&bytes).len(), 2);
     }
 }

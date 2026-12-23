@@ -141,6 +141,17 @@ impl std::fmt::Display for FileFailure {
 impl std::error::Error for FileFailure {}
 
 #[derive(Debug)]
+pub(crate) struct Unchecked(pub(crate) FileFailure);
+
+impl std::fmt::Display for Unchecked {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        self.0.fmt(f)
+    }
+}
+
+impl std::error::Error for Unchecked {}
+
+#[derive(Debug)]
 pub(crate) struct FixFailure {
     tool: &'static str,
     reason: String,
@@ -635,6 +646,12 @@ fn collect(
                         .into_iter()
                         .map(|failure| (linter, anyhow::Error::new(failure))),
                 );
+                failures.extend(
+                    linted
+                        .unchecked
+                        .into_iter()
+                        .map(|failure| (linter, anyhow::Error::new(Unchecked(failure)))),
+                );
             }
             Ok(Err(error)) => failures.push((linter, error)),
             Err(panic) => failures.push((
@@ -1059,7 +1076,7 @@ pub(crate) fn lint(
             failures.push((linter, error));
             continue;
         }
-        if broken.contains(&linter) {
+        if broken.contains(&linter) && !matches!(linter, Linter::Clippy | Linter::Dart) {
             continue;
         }
         let error = if error.is::<managed::NotInstalled>() {

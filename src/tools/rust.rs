@@ -6,6 +6,7 @@ use std::ops::Range;
 use std::path::{Component, Path, PathBuf};
 use std::process::{Command, Output, Stdio};
 use std::sync::{Arc, LazyLock, Mutex, OnceLock, PoisonError};
+use std::time::{Duration, Instant};
 
 use anyhow::{Context as _, Result, bail};
 use ignore::gitignore::GitignoreBuilder;
@@ -20,6 +21,7 @@ use super::fix_trial::{Item, Suspicion, Trial};
 use super::lint_cache::Linted;
 use super::tool_key::Key;
 use super::{FileFailure, Found};
+use crate::child::Limits;
 use crate::diagnostic::Severity;
 use crate::engine::Unsaved;
 
@@ -246,7 +248,7 @@ fn edition(path: &Path) -> Option<String> {
 const CONFIGS: [&str; 2] = [".rustfmt.toml", "rustfmt.toml"];
 
 fn piped(mut command: Command, stdin: &str) -> Result<Output> {
-    crate::child::output(&mut command, Some(stdin), crate::child::Limits::per_file(1))
+    crate::child::output(&mut command, Some(stdin), Limits::per_file(1))
 }
 
 pub(crate) fn format_identity(key: &mut Key, files: &[PathBuf]) -> Option<()> {
@@ -403,17 +405,23 @@ impl Workspace {
     }
 }
 
+fn cargo_output(command: &mut Command, limits: Limits) -> Result<Output> {
+    let cargo = PathBuf::from(command.get_program());
+    crate::child::output(command, None, limits)
+        .with_context(|| format!("cannot run {}", cargo.display()))
+}
+
 fn metadata(cargo: &Path, manifest: &Path, args: &[&str]) -> Result<Workspace> {
     let manifest = std::path::absolute(manifest)?;
-    let output = Command::new(cargo)
+    let mut command = Command::new(cargo);
+    _ = command
         .args(["metadata", "--format-version", "1"])
         .args(args)
         .arg("--manifest-path")
         .arg(&manifest)
         .current_dir(manifest.parent().unwrap_or(&manifest))
-        .env("CARGO_TERM_COLOR", "never")
-        .output()
-        .with_context(|| format!("cannot run {}", cargo.display()))?;
+        .env("CARGO_TERM_COLOR", "never");
+    let output = cargo_output(&mut command, Limits::per_build())?;
     if !output.status.success() {
         bail!("{}", super::reason(&output));
     }
@@ -904,15 +912,6 @@ impl<'a> Lockfile<'a> {
         }
     }
 
-    fn note_created(&self) {
-        if self.existed || self.ignored {
-            return;
-        }
-        if let Ok(text) = std::fs::read(&self.path) {
-            drop(crate::journal::created(&self.path, &text));
-        }
-    }
-
     const fn is_locked(&self) -> bool {
         self.existed && !self.ignored
     }
@@ -943,39 +942,58 @@ impl Drop for Lockfile<'_> {
     }
 }
 
-fn turn(workspace: &Workspace, writes: bool) -> Option<File> {
-    let path = crate::cache::cargo_turn(&canonical(&workspace.root))?;
-    let file = File::options()
+const ASK_AGAIN: Duration = Duration::from_millis(50);
+
+fn turn(workspace: &Workspace, writes: bool) -> Result<Option<File>> {
+    let Some(path) = crate::cache::cargo_turn(&canonical(&workspace.root)) else {
+        return Ok(None);
+    };
+    let opened = File::options()
         .create(true)
         .truncate(false)
         .write(true)
-        .open(path)
-        .ok()?;
+        .open(path);
+    let Ok(file) = opened else {
+        return Ok(None);
+    };
     let lockfile = workspace.root.join("Cargo.lock");
     let mut alone = writes || !lockfile.is_file();
+    let limit = Limits::per_build().time_limit();
+    let mut waiting = None;
     loop {
         let free = if alone {
             file.try_lock()
         } else {
             file.try_lock_shared()
         };
-        if matches!(free, Err(TryLockError::WouldBlock)) {
-            drop(writeln!(
-                std::io::stderr().lock(),
-                "waiting for another rasp in {}",
-                workspace.root.display()
-            ));
-            if alone {
-                file.lock().ok()?;
-            } else {
-                file.lock_shared().ok()?;
+        match free {
+            Err(TryLockError::WouldBlock) => {
+                let started = *waiting.get_or_insert_with(|| {
+                    drop(writeln!(
+                        std::io::stderr().lock(),
+                        "waiting for another rasp in {}",
+                        workspace.root.display()
+                    ));
+                    Instant::now()
+                });
+                if let Some(limit) = limit.filter(|limit| started.elapsed() >= *limit) {
+                    bail!(
+                        "gave up after {}s waiting for another rasp in {}; run rasp again when it is done, or raise timeout under [limits]",
+                        limit.as_secs(),
+                        workspace.root.display()
+                    );
+                }
+                std::thread::sleep(ASK_AGAIN);
+                continue;
             }
+            Err(TryLockError::Error(_)) => return Ok(None),
+            Ok(()) => {}
         }
         if alone || lockfile.is_file() {
             crate::journal::recover();
-            return Some(file);
+            return Ok(Some(file));
         }
-        file.unlock().ok()?;
+        drop(file.unlock());
         alone = true;
     }
 }
@@ -1040,6 +1058,7 @@ struct Check<'a> {
     wanted: &'a BTreeSet<String>,
     asked: &'a [Asked<'a>],
     online: bool,
+    deadline: Option<Instant>,
 }
 
 impl Check<'_> {
@@ -1078,13 +1097,16 @@ impl Check<'_> {
                 trial.accept();
                 continue;
             }
-            if *runs_left == 0 {
+            if *runs_left == 0 || self.deadline.is_some_and(|end| Instant::now() >= end) {
                 return Ok(Ended::TooLong);
             }
             *runs_left -= 1;
             let read = texts(self.root, self.wanted);
             let offered = match self.run() {
                 Ok(run) if !run.refused => run,
+                Err(error) if error.is::<crate::child::Stopped>() => {
+                    return Err(error.context("the fixes of clippy could not be checked"));
+                }
                 _ => return Ok(Ended::Unchecked),
             };
             let new = known.new_in(&offered, self.workspace);
@@ -1147,10 +1169,11 @@ impl Check<'_> {
         if let Some(target) = private_target(self.root, &workspace.root, &workspace.target) {
             _ = command.arg("--target-dir").arg(target);
         }
-        let output = command
-            .output()
-            .with_context(|| format!("cannot run {}", self.cargo.display()))?;
-        lock.note_created();
+        let mut limits = Limits::per_build();
+        if let Some(deadline) = self.deadline {
+            limits = limits.within(deadline.saturating_duration_since(Instant::now()));
+        }
+        let output = cargo_output(&mut command, limits)?;
         if let Some(found) = lock.refused(&output) {
             return Ok(Run {
                 found: vec![found],
@@ -1248,6 +1271,8 @@ pub(crate) fn available() -> bool {
 }
 
 const FIX_PASSES: usize = 4;
+
+const FIX_BUILDS: u32 = 2;
 
 const MOST_RUNS: usize = 64;
 
@@ -1491,8 +1516,22 @@ pub(crate) fn fix(root: &Path, files: &[PathBuf], online: bool) -> super::Fixed 
         .map(|file| crate::engine::relative(root, file))
         .collect();
     let mut changed = BTreeSet::new();
-    for workspace in workspaces(&cargo, files).0 {
-        let _turn = turn(&workspace, true);
+    let (workspaces, broken) = workspaces(&cargo, files);
+    for (manifest, error) in broken {
+        let manifest = crate::engine::relative(root, &manifest);
+        fixed.fail(error.context(format!("clippy could not fix {manifest}")));
+    }
+    for workspace in workspaces {
+        let _turn = match turn(&workspace, true) {
+            Ok(turn) => turn,
+            Err(error) => {
+                fixed.fail(error);
+                continue;
+            }
+        };
+        let deadline = Limits::per_build()
+            .time_limit()
+            .and_then(|time| Instant::now().checked_add(time.saturating_mul(FIX_BUILDS)));
         let check = Check {
             cargo: &cargo,
             root,
@@ -1500,6 +1539,7 @@ pub(crate) fn fix(root: &Path, files: &[PathBuf], online: bool) -> super::Fixed 
             wanted: &wanted,
             asked: &asked(&workspace, files),
             online,
+            deadline,
         };
         let mut refused = Vec::new();
         let ended = fix_workspace(&check, &mut changed, &mut refused, &mut fixed);
@@ -1525,9 +1565,11 @@ fn fix_workspace(
     outcome: &mut super::Fixed,
 ) -> Result<()> {
     let read = texts(check.root, check.wanted);
-    let Ok(offered) = check.run() else {
-        return Ok(());
-    };
+    let offered = check.run().with_context(|| {
+        let manifest = check.workspace.root.join("Cargo.toml");
+        let manifest = crate::engine::relative(check.root, &manifest);
+        format!("clippy could not fix {manifest}")
+    })?;
     let known = Broke {
         errors: offered.broken.clone(),
         unchecked: offered.unchecked(check.workspace),
@@ -1666,7 +1708,14 @@ pub(crate) fn lint(root: &Path, files: &[PathBuf], online: bool) -> Linted {
     }
     let mut left_out = LeftOut::default();
     for workspace in &workspaces {
-        let _turn = turn(workspace, false);
+        let _turn = match turn(workspace, false) {
+            Ok(turn) => turn,
+            Err(error) => {
+                let manifest = workspace.root.join("Cargo.toml");
+                linted.unchecked.push(failure(&manifest, error.to_string()));
+                continue;
+            }
+        };
         let asked = asked(workspace, files);
         let check = Check {
             cargo: &cargo,
@@ -1675,6 +1724,7 @@ pub(crate) fn lint(root: &Path, files: &[PathBuf], online: bool) -> Linted {
             wanted: &wanted,
             asked: &asked,
             online,
+            deadline: None,
         };
         match check.run() {
             Ok(run) => {
@@ -1693,7 +1743,13 @@ pub(crate) fn lint(root: &Path, files: &[PathBuf], online: bool) -> Linted {
             }
             Err(error) => {
                 let manifest = workspace.root.join("Cargo.toml");
-                linted.failed.push(failure(&manifest, error.to_string()));
+                let reason = format!("{error:#}");
+                let failure = failure(&manifest, reason);
+                if error.is::<crate::child::Stopped>() {
+                    linted.unchecked.push(failure);
+                } else {
+                    linted.failed.push(failure);
+                }
             }
         }
     }

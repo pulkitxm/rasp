@@ -127,6 +127,12 @@ static PEAKS: Mutex<BTreeMap<String, u64>> = Mutex::new(BTreeMap::new());
 
 static SLOTS: AtomicU64 = AtomicU64::new(0);
 
+const FILES_PER_BUILD: usize = 15;
+
+const BUILD_MEMORY: u64 = 4;
+
+static STOPPING: AtomicBool = AtomicBool::new(false);
+
 const MIB: u64 = 1024 * 1024;
 
 const LEAST: u64 = 600 * MIB;
@@ -205,6 +211,25 @@ impl Limits {
                 .then(|| Duration::from_secs(configured.timeout).saturating_mul(files)),
             memory: (configured.memory > 0).then_some(configured.memory),
         }
+    }
+
+    pub(crate) fn per_build() -> Self {
+        let one = Self::per_file(1);
+        Self {
+            time: Self::per_file(FILES_PER_BUILD).time,
+            memory: one.memory.map(|memory| memory.saturating_mul(BUILD_MEMORY)),
+        }
+    }
+
+    pub(crate) fn within(self, left: Duration) -> Self {
+        Self {
+            time: Some(self.time.map_or(left, |time| time.min(left))),
+            memory: self.memory,
+        }
+    }
+
+    pub(crate) const fn time_limit(self) -> Option<Duration> {
+        self.time
     }
 
     pub(crate) fn per_batch(files: usize) -> Self {
@@ -345,6 +370,9 @@ pub(crate) fn converse<T: Send>(
 }
 
 fn start(command: &mut Command, slot: u64) -> std::io::Result<ProcessTree> {
+    while STOPPING.load(Ordering::Acquire) {
+        thread::park();
+    }
     let child = crate::tools::managed::spawn(command).inspect_err(|_| release(slot))?;
     started(slot, child.id());
     Ok(child)
@@ -883,6 +911,7 @@ pub(crate) fn watch_signals() {
                 .name("rasp-signals".to_owned())
                 .spawn(move || {
                     if let Some(signal) = signals.forever().next() {
+                        STOPPING.store(true, Ordering::Release);
                         if let Ok(running) = RUNNING.lock() {
                             running
                                 .values()

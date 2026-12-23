@@ -183,7 +183,7 @@ pub(crate) fn cargo_target(root: &Path, workspace: &Path) -> Option<PathBuf> {
 }
 
 pub(crate) fn cargo_turn(workspace: &Path) -> Option<PathBuf> {
-    let base = etcetera::choose_base_strategy().ok()?.cache_dir();
+    let base = crate::tools::cache_home::dir()?;
     let turns = base.join("rasp").join("cargo-turns");
     std::fs::create_dir_all(&turns).ok()?;
     Some(turns.join(workspace_key(workspace)))
