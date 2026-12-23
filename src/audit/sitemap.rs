@@ -683,7 +683,9 @@ mod tests {
             let bytes = if url.path() == "/sitemap.xml" {
                 index.as_bytes().to_vec()
             } else {
-                std::thread::sleep(Duration::from_millis(60));
+                if url.path() == "/2.xml" {
+                    std::thread::sleep(Duration::from_millis(150));
+                }
                 urlset(&["/a/"]).into_bytes()
             };
             Ok(vec![(url.clone(), bytes)])
