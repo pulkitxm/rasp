@@ -16,6 +16,9 @@ mod sorbet;
 mod standard;
 mod style;
 
+use std::collections::HashSet;
+use std::sync::LazyLock;
+
 use crate::config::Config;
 use crate::cop::CopDef;
 use crate::directive::Registry;
@@ -101,10 +104,11 @@ impl Registry for Cops {
 }
 
 pub(crate) fn is_extension_cop(name: &str) -> bool {
-    EXTENSIONS
-        .iter()
-        .flat_map(|extension| extension.cops)
-        .any(|cop| cop.name == name)
+    static NAMES: LazyLock<HashSet<&str>> = LazyLock::new(|| {
+        let cops = EXTENSIONS.iter().flat_map(|extension| extension.cops);
+        cops.map(|cop| cop.name).collect()
+    });
+    NAMES.contains(name)
 }
 
 fn loaded(gems: &[String]) -> impl Iterator<Item = &'static CopDef> {
@@ -134,7 +138,6 @@ pub(crate) fn department(gem: &str) -> Option<&'static str> {
         "rubocop-factory_bot" => "FactoryBot",
         "rubocop-packaging" => "Packaging",
         "rubocop-rails" => "Rails",
-        "rubocop-rspec" => "RSpec",
         "rubocop-rspec_rails" => "RSpecRails",
         "rubocop-thread_safety" => "ThreadSafety",
         _ => return None,

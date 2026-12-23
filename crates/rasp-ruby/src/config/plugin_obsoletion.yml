@@ -23,3 +23,11 @@ rubocop-rspec:
     RSpec/Rails/*: rubocop-rspec_rails
     RSpec/FactoryBot/*: rubocop-factory_bot
     RSpec/Capybara/*: rubocop-capybara
+rubocop-sorbet:
+  changed_parameters:
+    - cops: Sorbet/EnforceSignatures
+      parameters: AllowRBS
+      alternative: Style
+  removed:
+    Sorbet/OneAncestorPerLine:
+      reason: "`require_ancestor` now takes a block instead of arguments"
