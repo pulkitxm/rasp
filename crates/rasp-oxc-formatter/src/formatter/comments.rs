@@ -1061,8 +1061,8 @@ impl<'a> Comments<'a> {
     /// Suppresses the node at `start` whichever comments are visible; returns the previous mark.
     ///
     /// ```ts
-    /// const a = // oxfmt-ignore
-    ///   1+2;
+    /// type A = // oxfmt-ignore
+    ///   B  <C>;
     /// ```
     /// Here the comment prints behind the operator, which it keeps its line with, and still targets the right-hand side.
     /// No ancestor shares the start of a right-hand side, so `AssignmentLike` leaves the mark set.

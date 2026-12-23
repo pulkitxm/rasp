@@ -6234,6 +6234,179 @@ x = /** @type {T} */ (/* prettier-ignore */ /** @type {U} */ (/** @type {V} */ (
 x = /** @type {T} */ (/** @type {U} */ (/** @type {V} */ (a  .b)) /* prettier-ignore */);
 ";
 
+const COMMENTS_AROUND_EQUALS_SIGNS: &str = "type A // prettier-ignore
+= { a:  B };
+type A<B  = C> // prettier-ignore
+= B  <C>;
+type A
+// prettier-ignore
+= B  <C> | D;
+const x // prettier-ignore
+= { a:  b };
+let x // prettier-ignore
+= [a  .b];
+x // prettier-ignore
++= [a  .b];
+x /* prettier-ignore */
+ = [a  .b];
+x /* prettier-ignore */ = [a  .b];
+x // prettier-ignore
+= `a${ b  .c }`;
+type A = // prettier-ignore
+ B  .C;
+type A = // prettier-ignore
+ B  .C | D;
+type A = // prettier-ignore
+ { a:  B };
+type A = // prettier-ignore
+ B  <C>;
+x = // prettier-ignore
+ [a  .b];
+x = // prettier-ignore
+ `a${ b  .c}`;
+x = // prettier-ignore
+ a  ? b : c;
+x = // prettier-ignore
+ () =>  b;
+x = // prettier-ignore
+ function  () {};
+x += // prettier-ignore
+ a  .b;
+class A { x = // prettier-ignore
+ a  .b }
+enum A { x = // prettier-ignore
+ a  .b }
+f(x = // prettier-ignore
+ a  .b);
+x = // prettier-ignore
+ \"a\"  ;
+x = // prettier-ignore
+ a  || b;
+x = /* prettier-ignore */
+ a  .b;
+({ a:  b, c } = // prettier-ignore
+ d  .e);
+let { a:  b, c } = // prettier-ignore
+ d  .e;
+let { a:  b, c } = // prettier-ignore
+ { d:  e };
+let a: B  <C> = // prettier-ignore
+ { d:  e };
+let a: B  <C> = // prettier-ignore
+ d  .e;
+x = y = // prettier-ignore
+ d  .e;
+x = // prettier-ignore
+ // c
+ d  .e;
+x = // c
+ // prettier-ignore
+ d  .e;
+x = // prettier-ignore
+ class  {};
+x = // prettier-ignore
+ new   A();
+x = // prettier-ignore
+ a  `b`;
+x = // prettier-ignore
+ a  as B;
+x = // prettier-ignore
+ await   b;
+for (x = // prettier-ignore
+ a  .b;;);
+import A = // prettier-ignore
+ B  .C;
+type A = // c
+  // prettier-ignore
+  | B  .D
+  | C  .E;
+type A = // c
+
+  // prettier-ignore
+  | B  .D
+  | C  .E;
+type A
+  // prettier-ignore
+  = B  .D
+  | C  .E;
+type A
+  // c
+  // prettier-ignore
+  = B  .D
+  | C  .E;
+type A
+  // prettier-ignore
+  // c
+  = B  .D
+  | C  .E;
+type A
+  // prettier-ignore
+  /* c */ = B  .D
+  | C  .E;
+type A // prettier-ignore
+  = B  .D
+  | C  .E;
+type A =
+  // prettier-ignore
+  | B  .D
+  | C  .E;
+type A =
+  // c
+  // prettier-ignore
+  | B  .D
+  | C  .E;
+type A = /* c */
+  // prettier-ignore
+  | B  .D
+  | C  .E;
+type A /* c */
+= B  <C>;
+type A /* c */
+= B  <C> | D;
+type A
+// prettier-ignore
+/* c */ = B  .D
+  | C  .E;
+type A /* c */
+= B  extends C ? D : E;
+type A /* c */
+= { a:  B };
+type Aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa /* cccccccccccccccccccccccccccccccc */
+= Baaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa<C>;
+type Aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa /* cccccccccccccccccccccccccccccccc */
+= Baaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa | C | Daaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa;
+type A
+/* c */
+= B  <C>;
+type A = /* c */
+ B  <C>;
+type A = /* c */
+ B  <C> | D;
+type A /* d */ = /* c */
+ B  <C> | D;
+type A<T> // prettier-ignore
+= B  <C> | D;
+type A<B  = C> // prettier-ignore
+= B  extends C ? D : E;
+type A // prettier-ignore
+= B  <C> | D  <E>;
+type A /* c */
+// prettier-ignore
+= B  <C> | D  <E>;
+type A
+/* prettier-ignore */ = B  <C> | D  <E>;
+type A /* prettier-ignore */
+= B  <C>;
+type A /* prettier-ignore */
+= B  <C> | D;
+type A
+// prettier-ignore
+= B  <C>;
+type A
+// prettier-ignore
+= B  <C> & D;
+";
+
 const SHORT_CHAINS: &str = "res.status(401).json({ aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa: 1, bbbbbbbbbbbbbbbbbbbbbbbbbbbbbb: 2 });
 const a = { b: jest.fn().mockReturnValue({ aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa: () => 1, bbbbbbbbbbbbbbbbbbbb: 2 }) };
 this.a(1).json({ aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa: 1, bbbbbbbbbbbbbbbbbbbbbbbbbbbbbb: 2 });
@@ -8128,6 +8301,11 @@ fn comments_behind_an_ignored_member_or_directive_stay_in_the_block() {
 #[test]
 fn an_ignored_type_cast_in_a_type_cast_keeps_its_parentheses() {
     assert_matches_prettier("a.js", IGNORED_NESTED_TYPE_CASTS);
+}
+
+#[test]
+fn a_comment_around_an_equals_sign_belongs_to_the_side_prettier_gives_it_to() {
+    assert_matches_prettier("a.ts", COMMENTS_AROUND_EQUALS_SIGNS);
 }
 
 fn assert_keeps(name: &str, source: &str) {

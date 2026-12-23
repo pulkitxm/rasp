@@ -33,9 +33,13 @@ impl<'a> FormatWrite<'a> for AstNode<'_, 'a, TSUnionType<'a>> {
         // one inside, after a `|`, covers that member (`format_union_types`).
         let types = self.types();
         let is_first_suppressed = f.comments().has_suppressions()
-            && leading_comments(self, f).iter().any(|comment| {
-                f.comments().is_suppression_comment(comment) && comment.preceded_by_newline()
-            });
+            && leading_comments(self, f)
+                .iter()
+                // In front of the `=` or the `as`: `type A⏎// c⏎= B | C`
+                .chain(f.comments().comments_before_iter(self.span.start))
+                .any(|comment| {
+                    f.comments().is_suppression_comment(comment) && comment.preceded_by_newline()
+                });
         let suppressed_first = types
             .first()
             .filter(|_| is_first_suppressed)

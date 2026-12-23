@@ -726,8 +726,10 @@ impl<'a, 'b> AssignmentLike<'a, 'b> {
         {
             write!(f, [FormatLeadingComments::Comments(rest), format_comment_text(last)]);
             f.context_mut().comments_mut().increment_printed_count(last);
-            if last.is_line() || last.followed_by_newline() {
+            if last.is_line() || last.preceded_by_newline() && last.followed_by_newline() {
                 write!(f, [hard_line_break()]);
+            } else if last.followed_by_newline() {
+                write!(f, [soft_line_break_or_space()]);
             } else {
                 write!(f, [space()]);
             }
@@ -736,9 +738,46 @@ impl<'a, 'b> AssignmentLike<'a, 'b> {
         }
     }
 
-    fn right_is_complex_for_comments(&self, has_line_comment: bool) -> bool {
-        if let AssignmentLike::TSTypeAliasDeclaration(decl) = self {
-            return has_line_comment || matches!(decl.type_annotation, TSType::TSTypeLiteral(_));
+    fn is_union_alias(&self) -> bool {
+        matches!(self, Self::TSTypeAliasDeclaration(alias)
+            if matches!(alias.type_annotation, TSType::TSUnionType(_)))
+    }
+
+    /// Whether one of the `comments` around the operator ignores the right side.
+    /// In Prettier it trails the left side of others: `a = // prettier-ignore⏎ b`
+    ///
+    /// Based on Prettier's `handleVariableDeclaratorComments`
+    fn ignores_right(&self, comments: &[Comment], f: &JsFormatter<'_, 'a>) -> bool {
+        comments.iter().any(|comment| {
+            f.comments().is_suppression_comment(comment)
+                && match self {
+                    Self::PropertyDefinition(_) | Self::AccessorProperty(_) => false,
+                    Self::VariableDeclarator(_) | Self::AssignmentExpression(_) => {
+                        comment.is_block() || self.right_is_complex_for_comments()
+                    }
+                    // On a line of its own it ignores the first member of a union only
+                    Self::TSTypeAliasDeclaration(_) if comment.preceded_by_newline() => {
+                        !self.is_union_alias()
+                    }
+                    Self::TSTypeAliasDeclaration(alias) => {
+                        comment.is_block()
+                            || matches!(alias.type_annotation, TSType::TSTypeLiteral(_))
+                            // It is behind the first `=` then
+                            || alias.type_parameters.as_ref().is_some_and(|parameters| {
+                                parameters.params.iter().any(|parameter| parameter.default.is_some())
+                            })
+                            || f.comments()
+                                .position_after_character(self.left_end(), b'=')
+                                <= comment.span.start
+                    }
+                    _ => true,
+                }
+        })
+    }
+
+    fn right_is_complex_for_comments(&self) -> bool {
+        if matches!(self, AssignmentLike::TSTypeAliasDeclaration(_)) {
+            return true;
         }
         self.get_right_expression().is_some_and(|right| {
             matches!(
@@ -1213,13 +1252,29 @@ impl<'a> Format<'a, JsFormatContext<'a>> for AssignmentLike<'a, '_> {
                     | AssignmentLike::TSTypeAliasDeclaration(_)
             );
             let flushes_past_type = self.line_comment_flushes_past_type(f);
+            // On lines of their own they stay with the first member of a union, which one of them ignores
+            let leaves_comments_to_union = f.comments().has_suppressions()
+                && self.is_union_alias()
+                && self.right_start().is_some_and(|right_start| {
+                    let comments = f.context().comments();
+                    let run = comments.comments_in_range(self.left_end(), right_start);
+                    // Not behind one on the line of the operator: `type A = // c⏎ // prettier-ignore⏎ | B`
+                    run.first().is_some_and(|first| {
+                        first.preceded_by_newline()
+                            || first.span.start
+                                < comments.position_after_character(self.left_end(), b'=')
+                    }) && run.iter().any(|comment| {
+                        comments.is_suppression_comment(comment) && comment.preceded_by_newline()
+                    })
+                });
             let moves_comments_to_right = is_assignment_like_node
+                && !leaves_comments_to_union
                 && operator_end.is_some()
                 && !flushes_past_type
                 && self.right_start().is_some_and(|right_start| {
                     let comments =
                         f.context().comments().comments_in_range(self.left_end(), right_start);
-                    self.right_is_complex_for_comments(comments.iter().any(Comment::is_line))
+                    self.right_is_complex_for_comments()
                         && comments
                             .iter()
                             .any(|comment| comment.is_line() || comment.followed_by_newline())
@@ -1227,7 +1282,7 @@ impl<'a> Format<'a, JsFormatContext<'a>> for AssignmentLike<'a, '_> {
                             f.comments().is_type_cast_comment_followed_by_paren(comment)
                         })
                 });
-            let view_limit_end = if moves_comments_to_right {
+            let view_limit_end = if moves_comments_to_right || leaves_comments_to_union {
                 Some(self.end_of_comments_on_left(f))
             } else {
                 operator_end
@@ -1359,7 +1414,7 @@ impl<'a> Format<'a, JsFormatContext<'a>> for AssignmentLike<'a, '_> {
                     self.write_operator(f);
                     if !operator_line_run.is_empty() {
                         write!(f, [FormatTrailingComments::Comments(operator_line_run)]);
-                        if f.context().comments().has_suppression_in(operator_line_run)
+                        if self.ignores_right(operator_line_run, f)
                             && let Some(start) = self.right_start()
                         {
                             f.context_mut().comments_mut().mark_suppressed(Some(start));
@@ -1386,19 +1441,8 @@ impl<'a> Format<'a, JsFormatContext<'a>> for AssignmentLike<'a, '_> {
                         // No `line_suffix_boundary` here: it would fail the left side's fit measurement
                         // and expand its type arguments (`let a: Foo<X, Y> = // c`).
                         if !right_leading_run.is_empty() {
-                            // On a line of its own it suppresses the first member of a union
-                            let is_union = matches!(
-                                self,
-                                AssignmentLike::TSTypeAliasDeclaration(alias)
-                                    if matches!(alias.type_annotation, TSType::TSUnionType(_))
-                            );
-                            if right_leading_run.iter().any(|comment| {
-                                f.comments().is_suppression_comment(comment)
-                                    // On the line in front of the operator it trails the left side
-                                    && (comment.preceded_by_newline()
-                                        || operator_end.is_none_or(|end| comment.span.start >= end))
-                                    && !(is_union && comment.preceded_by_newline())
-                            }) && let Some(start) = self.right_start()
+                            if self.ignores_right(right_leading_run, f)
+                                && let Some(start) = self.right_start()
                             {
                                 f.context_mut().comments_mut().mark_suppressed(Some(start));
                             }
