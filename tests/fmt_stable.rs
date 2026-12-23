@@ -164,7 +164,10 @@ fn a_file_that_never_settles_is_left_alone_with_a_warning() {
     for cached in [false, true] {
         let project = Project::new(GROWING, cached);
         project.write("x\n");
-        for args in [&["--check", "."][..], &["."], &["."]] {
+        let (code, text) = project.fmt(&["--check", "."]);
+        assert_eq!(code, Some(2), "{text}");
+        assert!(text.contains("failed a.sh  "), "{text}");
+        for args in [&["."], &["."]] {
             let (code, text) = project.fmt(args);
             assert_eq!(code, Some(0), "{args:?}: {text}");
             assert!(text.contains("a.sh was left as it was"), "{args:?}: {text}");
