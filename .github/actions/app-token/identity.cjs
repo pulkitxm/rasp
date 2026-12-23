@@ -75,12 +75,8 @@ async function main(env) {
     },
   );
   const comment = `/repos/${repository}/issues/comments/${posted.body.id}`;
-  let author;
-  try {
-    author = (await call(env, "GET", comment)).body.user.login;
-  } finally {
-    await call(env, "DELETE", comment);
-  }
+  const author = posted.body.user.login;
+  await call(env, "DELETE", comment);
   const gone = (await call(env, "GET", comment)).status === 404;
   const how =
     env.USES_APP === "true"

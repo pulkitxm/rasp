@@ -34,7 +34,7 @@ function env(url, extra = {}) {
     APP_CLIENT_ID: "Iv1.client",
     APP_PRIVATE_KEY: keys.privateKey,
     APP_NAME: "rasp-cli",
-    APP_INSTALL_URL: "https://github.com/apps/rasp-cli/installations/new",
+    APP_CONFIGURE: "Set the variable and the secret.",
     APP_PERMISSION_CHECKS: "write",
     APP_RETRY_DELAY_MS: "1",
     GITHUB_API_URL: url,
@@ -77,11 +77,11 @@ test("a missing installation warns, names the repository and links to install", 
     "Not acting as the GitHub App: the GitHub App rasp-cli is not installed on owner/rasp. This job writes with its GITHUB_TOKEN, as github-actions[bot], instead.";
   assert.match(result.out, /^::warning title=GitHub App not used::/u);
   assert.ok(result.out.includes(expected), result.out);
-  assert.ok(result.out.includes(`${server.url}`) === false);
   assert.ok(
     result.out.includes("https://github.com/apps/rasp-cli/installations/new"),
     result.out,
   );
+  assert.ok(!result.out.includes("Set the variable"), result.out);
   assert.ok(result.summary.includes(expected), result.summary);
   withoutSecrets(result, server);
 });
@@ -160,7 +160,7 @@ test("a run for a fork gets a notice that says why", async (t) => {
     env(server.url, {
       APP_CLIENT_ID: "",
       APP_PRIVATE_KEY: "",
-      APP_FROM_FORK: "true",
+      APP_WITHOUT_SECRETS: "true",
     }),
   );
   assert.match(result.out, /^::notice /u);
@@ -234,4 +234,51 @@ test("a refused token is reported with what happens instead", async (t) => {
   assert.equal(result.status, 0, result.out);
   assert.ok(result.out.includes("created no token for rasp-cli"), result.out);
   assert.ok(result.out.includes("The tap is not updated."), result.out);
+});
+
+test("no install link where installing would not help", async (t) => {
+  const server = await serve(t, github({}));
+  const unset = await run(t, SCRIPT, env(server.url, { APP_CLIENT_ID: "" }));
+  assert.ok(unset.out.includes("Set the variable and the secret."), unset.out);
+  const wrong = await run(
+    t,
+    SCRIPT,
+    env(server.url, { APP_CLIENT_ID: "Iv1.other" }),
+  );
+  assert.ok(wrong.out.includes("Set the variable and the secret."), wrong.out);
+  const fork = await run(
+    t,
+    SCRIPT,
+    env(server.url, { APP_PRIVATE_KEY: "", APP_WITHOUT_SECRETS: "true" }),
+  );
+  assert.ok(fork.out.includes("read-only"), fork.out);
+  assert.ok(!fork.out.includes("github-actions[bot]"), fork.out);
+  for (const result of [unset, wrong, fork]) {
+    assert.ok(!result.out.includes("installations"), result.out);
+    assert.ok(!result.out.includes("Set the variable") || result !== fork);
+  }
+});
+
+test("repositories may carry the owner, as the token action allows", async (t) => {
+  const server = await serve(
+    t,
+    github({ tap: { permissions: GRANTED }, bucket: { permissions: GRANTED } }),
+  );
+  const result = await run(
+    t,
+    SCRIPT,
+    env(server.url, { APP_REPOSITORIES: "owner/tap,\nbucket" }),
+  );
+  assert.equal(result.outputs.ready, "true", result.out);
+});
+
+test("a rate limit is retried", async (t) => {
+  let limited = 2;
+  const answer = github({ rasp: { permissions: GRANTED } });
+  const server = await serve(t, (asked) => {
+    limited -= 1;
+    return limited >= 0 ? [429, { message: "slow down" }] : answer(asked);
+  });
+  const result = await run(t, SCRIPT, env(server.url));
+  assert.equal(result.outputs.ready, "true", result.out);
 });

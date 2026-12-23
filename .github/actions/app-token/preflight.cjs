@@ -14,8 +14,11 @@ const PERMISSIONS = [
 ];
 const ATTEMPTS = 3;
 
-function words(value) {
-  return (value || "").split(/[\s,]+/u).filter(Boolean);
+function names(value, owner) {
+  return (value || "")
+    .split(/[\n,]+/u)
+    .map((name) => name.trim().replace(`${owner}/`, ""))
+    .filter(Boolean);
 }
 
 function jwt(clientId, privateKey, now) {
@@ -78,21 +81,22 @@ async function check(env) {
   const name = env.APP_NAME || "the GitHub App";
   const clientId = (env.APP_CLIENT_ID || "").trim();
   const privateKey = (env.APP_PRIVATE_KEY || "").replace(/\\n/gu, "\n").trim();
-  const install = env.APP_INSTALL_URL || "";
   const missing = [
     clientId ? "" : "client id",
     privateKey ? "" : "private key",
   ].filter(Boolean);
+  const configure = env.APP_CONFIGURE ? ` ${env.APP_CONFIGURE}` : "";
   if (missing.length > 0) {
-    const fork = env.APP_FROM_FORK === "true";
-    const why = fork
+    const unsecret = env.APP_WITHOUT_SECRETS === "true";
+    const why = unsecret
       ? " (runs for pull requests from forks and from Dependabot get no secrets)"
       : "";
     return {
       ready: false,
-      level: fork ? "notice" : "warning",
+      level: unsecret ? "notice" : "warning",
       reason: `no ${missing.join(" and ")} of ${name} reached this run${why}`,
-      link: install,
+      hint: unsecret ? "" : configure,
+      readOnly: unsecret,
     };
   }
   let signed;
@@ -111,10 +115,11 @@ async function check(env) {
       app.status === 401 || app.status === 404
         ? `GitHub refused the client id and private key of ${name} (HTTP ${app.status})`
         : `${answered(app.status)} when asked about ${name}`;
-    return { ready: false, reason, link: install };
+    const refused = app.status === 401 || app.status === 404;
+    return { ready: false, reason, hint: refused ? configure : "" };
   }
   const slug = String(app.body.slug);
-  const repositories = words(env.APP_REPOSITORIES);
+  const repositories = names(env.APP_REPOSITORIES, owner);
   const wanted = PERMISSIONS.map((key) => [
     key,
     env[`APP_PERMISSION_${key.toUpperCase()}`] || "",
@@ -174,13 +179,13 @@ function command(text) {
 }
 
 function report(env, result) {
-  const instead =
-    env.APP_INSTEAD ||
-    "This job writes with its GITHUB_TOKEN, as github-actions[bot], instead.";
+  const writes = result.readOnly
+    ? "The GITHUB_TOKEN of such a run is read-only, so what needs to write is left out."
+    : "This job writes with its GITHUB_TOKEN, as github-actions[bot], instead.";
   const link = result.link
     ? ` Install it or grant access at ${result.link}`
     : "";
-  const message = `Not acting as the GitHub App: ${result.reason}. ${instead}${link}`;
+  const message = `Not acting as the GitHub App: ${result.reason}. ${env.APP_INSTEAD || writes}${result.hint || ""}${link}`;
   const level = result.level || "warning";
   process.stdout.write(
     `::${level} title=GitHub App not used::${command(message)}\n`,
@@ -207,7 +212,6 @@ async function main(env, mode) {
   if (mode === "refused") {
     report(env, {
       reason: `GitHub created no token for ${env.APP_SLUG || "the app"}, see the error of the step before`,
-      link: env.APP_INSTALL_URL,
     });
     return;
   }

@@ -14,10 +14,6 @@ inputs:
     description: Name of the app in messages when GitHub cannot be asked for it
     required: false
     default: rasp-cli
-  install-url:
-    description: Where to install the app, for runs that cannot ask GitHub for the link
-    required: false
-    default: https://github.com/apps/rasp-cli/installations/new
   repositories:
     description: Repositories of the same owner the token may reach; the current one when empty
     required: false
@@ -76,7 +72,7 @@ runs:
         APP_CLIENT_ID: ${{ inputs.client-id }}
         APP_PRIVATE_KEY: ${{ inputs.private-key }}
         APP_NAME: ${{ inputs.app-name }}
-        APP_INSTALL_URL: ${{ inputs.install-url }}
+        APP_CONFIGURE: Set the RASP_APP_CLIENT_ID variable and the RASP_APP_PRIVATE_KEY secret.
         APP_REPOSITORIES: ${{ inputs.repositories }}
         APP_PERMISSION_ACTIONS: ${{ inputs.permission-actions }}
         APP_PERMISSION_CHECKS: ${{ inputs.permission-checks }}
@@ -85,7 +81,7 @@ runs:
         APP_PERMISSION_PULL_REQUESTS: ${{ inputs.permission-pull-requests }}
         APP_PERMISSION_WORKFLOWS: ${{ inputs.permission-workflows }}
         APP_INSTEAD: ${{ inputs.instead }}
-        APP_FROM_FORK: ${{ github.event.pull_request != null && github.event.pull_request.head.repo.full_name != github.repository }}
+        APP_WITHOUT_SECRETS: ${{ github.actor == 'dependabot[bot]' || (github.event.pull_request != null && github.event.pull_request.head.repo.full_name != github.repository) }}
         NODE_USE_ENV_PROXY: "1"
       run: node "$GITHUB_ACTION_PATH/preflight.cjs"
 
@@ -110,6 +106,5 @@ runs:
       shell: bash
       env:
         APP_SLUG: ${{ steps.preflight.outputs.slug }}
-        APP_INSTALL_URL: ${{ inputs.install-url }}
         APP_INSTEAD: ${{ inputs.instead }}
       run: node "$GITHUB_ACTION_PATH/preflight.cjs" refused

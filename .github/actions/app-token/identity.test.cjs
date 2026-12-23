@@ -11,10 +11,12 @@ function github(login, { issues = [], keep = false } = {}) {
   const state = { comment: undefined, issues: [...issues] };
   return ({ method, url, body }) => {
     if (method === "GET" && url.startsWith("/repos/owner/rasp/issues?")) {
-      return [200, state.issues];
+      const label = new URL(url, "http://mock").searchParams.get("labels");
+      const labelled = (issue) => (issue.labels || []).includes(label);
+      return [200, label ? state.issues.filter(labelled) : state.issues];
     }
     if (method === "POST" && url === "/repos/owner/rasp/issues") {
-      state.issues.push({ number: 5, title: body.title });
+      state.issues.push({ number: 5, title: body.title, labels: body.labels });
       return [201, { number: 5 }];
     }
     if (method === "PATCH") {
@@ -66,7 +68,6 @@ test("creates and closes the test issue once, then posts and deletes on it", asy
     "POST /repos/owner/rasp/issues",
     "PATCH /repos/owner/rasp/issues/5",
     "POST /repos/owner/rasp/issues/5/comments",
-    "GET /repos/owner/rasp/issues/comments/9",
     "DELETE /repos/owner/rasp/issues/comments/9",
     "GET /repos/owner/rasp/issues/comments/9",
   ]);
