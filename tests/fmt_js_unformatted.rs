@@ -7166,6 +7166,28 @@ x = a && b && (
  d />) || e;
 ";
 
+const IGNORED_LINKS_OF_THE_LAST_ARGUMENT: &str = "f({
+  a: 1 }, (a) => (b) /* prettier-ignore */ => { c  });
+f(`a
+b`, (a) => (b) /* prettier-ignore */ => { c  });
+f(// c
+ a, (a) => (b) /* prettier-ignore */ => { c  });
+f((a) => /* prettier-ignore */ (c) => { c  });
+f((a) => // prettier-ignore
+ (c) => { c  });
+f(a, (a) => /* prettier-ignore */ (c) => { c  });
+f((a) => /* prettier-ignore */ (c) => c  .d);
+f((a) => /* prettier-ignore */ (c) => (d) => { c  });
+f((a) => (c) => /* prettier-ignore */ (d) => { c  });
+f({
+  a: 1 }, (a) => /* prettier-ignore */ (b) => { c  });
+x = (a) => /* prettier-ignore */ (c) => { c  };
+f((a) => /* c */ (c) => { c  });
+f((a) =>
+ // prettier-ignore
+ (c) => { c  });
+";
+
 const SHORT_CHAINS: &str = "res.status(401).json({ aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa: 1, bbbbbbbbbbbbbbbbbbbbbbbbbbbbbb: 2 });
 const a = { b: jest.fn().mockReturnValue({ aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa: () => 1, bbbbbbbbbbbbbbbbbbbb: 2 }) };
 this.a(1).json({ aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa: 1, bbbbbbbbbbbbbbbbbbbbbbbbbbbbbb: 2 });
@@ -9163,6 +9185,11 @@ fn a_comment_at_the_end_of_the_line_of_as_stays_at_the_expression() {
 #[test]
 fn a_comment_in_front_of_jsx_in_a_chain_of_arrows_breaks_like_prettier() {
     assert_matches_prettier("a.jsx", COMMENTS_IN_FRONT_OF_JSX_IN_A_CHAIN);
+}
+
+#[test]
+fn an_ignored_link_in_the_last_argument_stays_as_it_is_where_it_is_hugged() {
+    assert_matches_prettier("a.js", IGNORED_LINKS_OF_THE_LAST_ARGUMENT);
 }
 
 fn assert_keeps(name: &str, source: &str) {

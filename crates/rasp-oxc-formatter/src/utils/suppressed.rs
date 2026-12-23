@@ -156,6 +156,11 @@ pub fn is_arrow_ignored_in_head(
     })
 }
 
+/// Whether a comment in front of `arrow` or in its head ignores it.
+pub fn is_arrow_ignored(arrow: &ArrowFunctionExpression<'_>, f: &JsFormatter<'_, '_>) -> bool {
+    f.comments().has_suppression_in_front(arrow.span.start) || is_arrow_ignored_in_head(arrow, f)
+}
+
 /// Whether the comments of `expression` put it on a line of its own behind an operator, Prettier's `hasLeadingOwnLineComment`:
 /// for JSX, which prints comments in its own parentheses, any comment that ignores it, and for others one that ends its line.
 pub fn has_comment_that_breaks_behind_operator(

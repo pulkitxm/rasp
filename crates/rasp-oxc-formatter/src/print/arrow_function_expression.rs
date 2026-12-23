@@ -14,7 +14,7 @@ use crate::{
     utils::{
         assignment_like::AssignmentLikeLayout,
         expression::ExpressionLeftSide,
-        suppressed::{is_arrow_ignored_in_head, write_suppressed_expression},
+        suppressed::{is_arrow_ignored, write_suppressed_expression},
         tailwindcss::tailwind_collapses_template_line_breaks,
         typecast::{format_leading_comments_and_open_paren, is_cast_target},
     },
@@ -269,7 +269,7 @@ impl<'a, 'b> ArrowFunctionLayout<'a, 'b> {
                 && let AstNodeKind::ArrowFunctionExpression(next) = current.body().as_kind()
                 // A type cast keeps its parens: `(a) => /** @type {T} */ ((b) => c)`
                 && !is_cast_target(next.span(), f)
-                && !(is_grouped_argument && is_arrow_ignored_in_head(&next, f))
+                && !(is_grouped_argument && is_arrow_ignored(&next, f))
             {
                 should_break = should_break || Self::should_break_chain(current);
 
