@@ -4,6 +4,18 @@ use std::io::Write as _;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output, Stdio};
 
+const TYPE_ARGUMENTS: &str = "const a = useState<
+  // é
+  B
+>(null);
+const c = useState< /* d */
+  { e: f } | null
+>(null);
+let g: H<I< // j
+string>> = new K</* l */ M>(), n: O<{ // p
+ q: r }>;
+";
+
 const EXPORTED_SIGNATURES: &str = "export declare function a(b: c): d /* é */ ;
 export function e(b: c): d /* f
 g */;
@@ -1123,6 +1135,11 @@ two */]
   | string;
 ",
     );
+}
+
+#[test]
+fn a_comment_in_front_of_the_only_type_argument_breaks_the_list() {
+    assert_matches_prettier("arguments.ts", TYPE_ARGUMENTS);
 }
 
 #[test]
