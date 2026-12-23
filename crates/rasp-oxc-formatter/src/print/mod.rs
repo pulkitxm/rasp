@@ -48,9 +48,9 @@ pub use embedded::{
 pub use semicolon::write_comments_before_closing_paren;
 pub use template::embed_hug;
 pub use union_type::{
-    alias_union_breaks_after_operator, alias_union_owns_break,
-    is_line_ending_trailing_jsdoc_comment, line_ending_comments, should_hug_type,
-    type_alias_left_end, union_prints_itself,
+    alias_union_breaks_after_operator, alias_union_owns_break, comments_before_first_pipe,
+    is_line_ending_trailing_jsdoc_comment, should_hug_type, type_alias_left_end,
+    union_prints_itself,
 };
 
 use cow_utils::CowUtils;

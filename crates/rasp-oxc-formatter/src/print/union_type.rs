@@ -121,7 +121,7 @@ impl<'a> FormatWrite<'a> for AstNode<'_, 'a, TSUnionType<'a>> {
         // ```
         // This also keeps own-line comments own-line, and line comments harmless (`| // c` would swallow the member).
         //
-        // The inline ones after the last line-ending one still go behind the `|`, in order:
+        // The single-line ones after the last line-ending one still go behind the `|`, in order:
         // ```ts
         // type X = // c
         //   /* d */ A | B_Long;
@@ -141,7 +141,15 @@ impl<'a> FormatWrite<'a> for AstNode<'_, 'a, TSUnionType<'a>> {
         let comment_info = LeadingCommentsInfo::from_comments(leading_comments, f.source_text());
         // The inline ones stay unprinted for the first member's own leading pass,
         // inside its `align(2)` like every other member's (a multi-line comment re-aligns under its `/*`).
-        let before_pipe_comments = line_ending_comments(leading_comments);
+        // A conditional type keeps them all before it, as Prettier does.
+        let before_pipe_comments =
+            if matches!(union_type_at_top.parent(), AstNodes::TSConditionalType(_))
+                && comment_info.has_end_of_line_comment
+            {
+                leading_comments
+            } else {
+                comments_before_first_pipe(leading_comments)
+            };
 
         // A `?`/`:` branch hugs the operator, like conditional expressions do:
         // its first `|`, or its leading comments, print right behind it,
@@ -368,10 +376,16 @@ impl LeadingCommentsInfo {
     }
 }
 
-/// The comments up to the last one that ends its source line: a union prints these before its first `|`.
-pub fn line_ending_comments(comments: &[Comment]) -> &[Comment] {
-    let end = comments.iter().rposition(|comment| comment.followed_by_newline());
-    &comments[..end.map_or(0, |last| last + 1)]
+/// The comments a union prints before its first `|`: none when all are inline,
+/// else those up to the last one that ends its source line or spans several.
+pub fn comments_before_first_pipe(comments: &[Comment]) -> &[Comment] {
+    if !comments.iter().any(Comment::followed_by_newline) {
+        return &[];
+    }
+    let last = comments
+        .iter()
+        .rposition(|comment| comment.followed_by_newline() || comment.is_multiline_block());
+    &comments[..last.map_or(0, |last| last + 1)]
 }
 
 /// A trailing (same-line start) jsdoc comment that ends its source line;
