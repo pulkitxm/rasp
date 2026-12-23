@@ -130,7 +130,7 @@ class FindingsTest(unittest.TestCase):
 
     def test_a_finding_keeps_its_place_and_not_its_text(self):
         report = {
-            "failed": [{"tool": "x", "message": "caf\u00e9"}],
+            "failed": [{"tool": "x", "message": "\u00e9t\u00e9"}],
             "diagnostics": [
                 {"rule": "a", "path": "\u65e5.py", "line": 3, "message": "m" * 99}
             ],
