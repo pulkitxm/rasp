@@ -198,3 +198,18 @@ fn an_incomplete_check_is_always_reported() {
     );
     assert!(started.elapsed().as_secs() < 60);
 }
+
+#[test]
+fn an_end_column_counts_the_bytes_of_a_cut_character() {
+    let source = "on: push\njobs:\n  a:\n    runs-on: ubuntu-latest\n    steps: [{run: \"日本語日本語日本語\", id: \"é\"}]\n";
+    let found = lint(
+        source.as_bytes(),
+        Path::new("ci.yml"),
+        "ci.yml",
+        None,
+        &NoShellLinter,
+    )
+    .unwrap();
+    let ends: Vec<usize> = found.iter().map(|finding| finding.end_column).collect();
+    assert_eq!(ends, [39]);
+}

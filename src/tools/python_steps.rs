@@ -8,8 +8,9 @@ use ruff_linter::registry::Linter as Origin;
 use ruff_linter::settings::LinterSettings;
 use ruff_linter::settings::flags::Noqa;
 use ruff_linter::source_kind::SourceKind;
-use ruff_python_ast::PySourceType;
 use ruff_python_ast::token::TokenKind;
+use ruff_python_ast::visitor::source_order::{SourceOrderVisitor, TraversalSignal};
+use ruff_python_ast::{AnyNodeRef, Expr, Identifier, PySourceType};
 use ruff_python_parser::{ParseOptions, parse_unchecked};
 use ruff_text_size::Ranged as _;
 
@@ -26,24 +27,50 @@ const STACK_PER_BYTE: usize = 8 << 10;
 const MAX_LENGTH: usize = 64 << 10;
 const NAMES: [&str; 6] = ["F401", "F811", "F821", "F822", "F823", "F841"];
 
-const fn opens_a_block(kind: TokenKind) -> bool {
-    matches!(
-        kind,
-        TokenKind::If
-            | TokenKind::Elif
-            | TokenKind::Else
-            | TokenKind::For
-            | TokenKind::While
-            | TokenKind::With
-            | TokenKind::Try
-            | TokenKind::Except
-            | TokenKind::Finally
-            | TokenKind::Class
-            | TokenKind::Def
-            | TokenKind::Async
-            | TokenKind::Match
-            | TokenKind::Case
-    )
+struct Bindings<'a> {
+    masks: &'a [String],
+    found: bool,
+}
+
+impl Bindings<'_> {
+    fn hold(&self, name: &str) -> bool {
+        self.masks.iter().any(|mask| name.contains(mask.as_str()))
+    }
+
+    fn hides(&self, node: AnyNodeRef<'_>) -> bool {
+        let named = |name: &Option<Identifier>| name.as_ref().is_some_and(|name| self.hold(name));
+        match node {
+            AnyNodeRef::StmtExpr(statement) => {
+                matches!(&*statement.value, Expr::Name(name) if self.hold(&name.id))
+            }
+            AnyNodeRef::ExprName(name) => !name.ctx.is_load() && self.hold(&name.id),
+            AnyNodeRef::Alias(alias) => self.hold(&alias.name) || named(&alias.asname),
+            AnyNodeRef::StmtFunctionDef(function) => self.hold(&function.name),
+            AnyNodeRef::StmtClassDef(class) => self.hold(&class.name),
+            AnyNodeRef::Parameter(parameter) => self.hold(&parameter.name),
+            AnyNodeRef::StmtGlobal(global) => global.names.iter().any(|name| self.hold(name)),
+            AnyNodeRef::StmtNonlocal(outer) => outer.names.iter().any(|name| self.hold(name)),
+            AnyNodeRef::ExceptHandlerExceptHandler(handler) => named(&handler.name),
+            AnyNodeRef::PatternMatchAs(pattern) => named(&pattern.name),
+            AnyNodeRef::PatternMatchStar(pattern) => named(&pattern.name),
+            AnyNodeRef::PatternMatchMapping(pattern) => named(&pattern.rest),
+            AnyNodeRef::TypeParamTypeVar(parameter) => self.hold(&parameter.name),
+            AnyNodeRef::TypeParamTypeVarTuple(parameter) => self.hold(&parameter.name),
+            AnyNodeRef::TypeParamParamSpec(parameter) => self.hold(&parameter.name),
+            _ => false,
+        }
+    }
+}
+
+impl<'a> SourceOrderVisitor<'a> for Bindings<'_> {
+    fn enter_node(&mut self, node: AnyNodeRef<'a>) -> TraversalSignal {
+        self.found = self.found || self.hides(node);
+        if self.found {
+            TraversalSignal::Skip
+        } else {
+            TraversalSignal::Traverse
+        }
+    }
 }
 
 fn hides_names(script: &PythonScript) -> bool {
@@ -51,64 +78,29 @@ fn hides_names(script: &PythonScript) -> bool {
         return false;
     }
     let parsed = parse_unchecked(&script.text, ParseOptions::from(PySourceType::Python));
-    let mut starts = true;
-    let mut brackets = 0_usize;
-    let mut opens_block = false;
-    let mut lambdas = 0_usize;
-    let mut tokens = parsed
+    let is_glued = |name: &str| {
+        let mask = script
+            .masks
+            .iter()
+            .find(|mask| name.contains(mask.as_str()));
+        mask.is_some_and(|mask| mask != name)
+    };
+    let names = parsed
         .tokens()
         .iter()
-        .filter(|token| {
-            !matches!(
-                token.kind(),
-                TokenKind::Comment | TokenKind::NonLogicalNewline
-            )
-        })
-        .peekable();
-    while let Some(token) = tokens.next() {
-        if starts {
-            opens_block = opens_a_block(token.kind());
-            lambdas = 0;
-        }
-        match token.kind() {
-            TokenKind::Lambda if brackets == 0 => lambdas += 1,
-            TokenKind::Lpar | TokenKind::Lsqb | TokenKind::Lbrace => brackets += 1,
-            TokenKind::Rpar | TokenKind::Rsqb | TokenKind::Rbrace => {
-                brackets = brackets.saturating_sub(1);
-            }
-            TokenKind::Identifier => {
-                let range = token.range();
-                let name = script
-                    .text
-                    .get(range.start().to_usize()..range.end().to_usize())
-                    .unwrap_or_default();
-                let mask = script
-                    .masks
-                    .iter()
-                    .find(|mask| name.contains(mask.as_str()));
-                let ends = tokens.peek().is_none_or(|next| {
-                    matches!(
-                        next.kind(),
-                        TokenKind::Newline | TokenKind::Semi | TokenKind::EndOfFile
-                    )
-                });
-                if mask.is_some_and(|mask| mask != name || (starts && ends && brackets == 0)) {
-                    return true;
-                }
-            }
-            _ => {}
-        }
-        let ends_header = token.kind() == TokenKind::Colon && brackets == 0;
-        starts = ends_header && lambdas == 0 && opens_block
-            || matches!(
-                token.kind(),
-                TokenKind::Newline | TokenKind::Indent | TokenKind::Dedent | TokenKind::Semi
-            );
-        if ends_header {
-            lambdas = lambdas.saturating_sub(1);
-        }
-    }
-    false
+        .filter(|token| token.kind() == TokenKind::Identifier);
+    let mut texts = names.filter_map(|token| {
+        let range = token.range();
+        script
+            .text
+            .get(range.start().to_usize()..range.end().to_usize())
+    });
+    let mut bindings = Bindings {
+        masks: &script.masks,
+        found: texts.any(is_glued),
+    };
+    bindings.visit_mod(parsed.syntax());
+    bindings.found
 }
 
 fn issues(script: &PythonScript) -> Vec<PythonIssue> {

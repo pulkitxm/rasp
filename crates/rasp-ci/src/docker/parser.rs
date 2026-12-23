@@ -396,6 +396,10 @@ fn nameless_heredoc(cursor: &mut Cursor<'_>) -> Option<String> {
     let start = cursor.position + usize::from(cursor.raw(cursor.position) == Some('-'));
     match cursor.raw(start)? {
         '\n' => {
+            let end = cursor.line_from(start + 1, "")?;
+            if end > cursor.line_end(start + 1) + 1 {
+                return None;
+            }
             let mut inside = cursor.at(start);
             let body = heredoc_body(&mut inside, "").filter(|body| body.lines().count() < 2)?;
             cursor.position = inside.position;
@@ -442,19 +446,10 @@ fn heredoc_body(cursor: &mut Cursor<'_>, delimiter: &str) -> Option<String> {
     if cursor.raw(first) != Some('\n') {
         return None;
     }
-    let mut start = first + 1;
-    loop {
-        let end = cursor.line_end(start);
-        if cursor.raw_text(start, end) == delimiter {
-            let body = cursor.raw_text(first + 1, start);
-            cursor.position = end;
-            return Some(body);
-        }
-        if end >= cursor.end() {
-            return None;
-        }
-        start = end + 1;
-    }
+    let start = cursor.line_from(first + 1, delimiter)?;
+    let body = cursor.raw_text(first + 1, start);
+    cursor.position = cursor.line_end(start);
+    Some(body)
 }
 
 fn copy(cursor: &mut Cursor<'_>) -> Parsed<Kind> {

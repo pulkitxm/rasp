@@ -412,6 +412,8 @@ fn names_next_to_expressions_in_texts_are_judged() {
         "import os\nif ${{ matrix.a }}: print(missing)",
         "import os\nf = lambda: ${{ matrix.a }}\nprint(missing, f)",
         "import os\nx: ${{ matrix.a }}\nprint(missing)",
+        "import os\nfor x in ${{ matrix.a }}: print(missing)",
+        "import os\nprint(x=${{ matrix.a }}, y=missing.${{ matrix.a }})",
     ];
     let (_dir, root) = project(&[(".github/workflows/a.yml", &run_steps("python", &scripts))]);
     let (stdout, stderr) = lint(&root, &[]);
@@ -490,6 +492,54 @@ fn a_changed_reusable_workflow_is_seen_by_its_users() {
     let (stdout, stderr) = lint(&root, &env);
     assert!(
         stdout.contains("a.yml") && stdout.contains("not defined"),
+        "{stdout}{stderr}"
+    );
+}
+
+#[cfg(feature = "python")]
+#[test]
+fn names_that_an_expression_may_define_are_not_judged() {
+    let scripts = [
+        "from x import ${{ matrix.a }}\nfoo()",
+        "import ${{ matrix.a }}\nfoo()",
+        "import json as ${{ matrix.a }}\nfoo()",
+        "${{ matrix.a }} = 1\nfoo()",
+        "a, ${{ matrix.a }} = 1, 2\nfoo()",
+        "(${{ matrix.a }} := 1)\nfoo()",
+        "for ${{ matrix.a }} in [1]: foo()",
+        "with open('x') as ${{ matrix.a }}: foo()",
+        "def ${{ matrix.a }}(): pass\nfoo()",
+        "class ${{ matrix.a }}: pass\nfoo()",
+        "def f(${{ matrix.a }}): foo()",
+        "try: pass\nexcept OSError as ${{ matrix.a }}: foo()",
+        "if True: ${{ matrix.a }}\nfoo()",
+        "import os; ${{ matrix.a }}",
+    ];
+    let (_dir, root) = project(&[(".github/workflows/a.yml", &run_steps("python", &scripts))]);
+    let (stdout, stderr) = lint(&root, &[]);
+    assert!(!stdout.contains("pyflakes"), "{stdout}{stderr}");
+}
+
+#[test]
+fn a_config_that_becomes_a_folder_is_reported() {
+    let (_dir, root) = project(&[
+        (".github/workflows/a.yml", UNKNOWN_LABEL),
+        (".github/actionlint.yaml", "{}\n"),
+    ]);
+    let quiet = shellcheck(&root, "echo '[]'\n");
+    let cache = root.join(".git/cache");
+    let env = [
+        ("RASP_CACHE_DIR", cache.to_str().unwrap()),
+        ("RASP_SHELLCHECK", quiet.to_str().unwrap()),
+    ];
+    let (stdout, stderr) = lint(&root, &env);
+    assert!(stdout.contains("no-such-label"), "{stdout}{stderr}");
+    let config = root.join(".github/actionlint.yaml");
+    std::fs::remove_file(&config).unwrap();
+    std::fs::create_dir_all(&config).unwrap();
+    let (stdout, stderr) = lint(&root, &env);
+    assert!(
+        format!("{stdout}{stderr}").contains("could not parse config file"),
         "{stdout}{stderr}"
     );
 }

@@ -1,3 +1,7 @@
+use std::cell::OnceCell;
+use std::collections::HashMap;
+use std::rc::Rc;
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) struct Stop(pub(super) usize);
 
@@ -8,6 +12,7 @@ pub(super) struct Cursor<'a> {
     chars: &'a [char],
     pub(super) position: usize,
     pub(super) escape: char,
+    lines: Rc<OnceCell<HashMap<String, Vec<usize>>>>,
 }
 
 pub(super) const fn is_blank(character: char) -> bool {
@@ -19,20 +24,41 @@ pub(super) const fn is_space(character: char) -> bool {
 }
 
 impl<'a> Cursor<'a> {
-    pub(super) const fn new(chars: &'a [char]) -> Self {
+    pub(super) fn new(chars: &'a [char]) -> Self {
         Self {
             chars,
             position: 0,
             escape: '\\',
+            lines: Rc::default(),
         }
     }
 
-    pub(super) const fn at(&self, position: usize) -> Self {
+    pub(super) fn at(&self, position: usize) -> Self {
         Self {
             chars: self.chars,
             position,
             escape: self.escape,
+            lines: Rc::clone(&self.lines),
         }
+    }
+
+    pub(super) fn line_from(&self, start: usize, text: &str) -> Option<usize> {
+        let lines = self.lines.get_or_init(|| {
+            let mut lines: HashMap<String, Vec<usize>> = HashMap::new();
+            let mut start = 0;
+            while start <= self.chars.len() {
+                let end = self.line_end(start);
+                lines
+                    .entry(self.raw_text(start, end))
+                    .or_default()
+                    .push(start);
+                start = end + 1;
+            }
+            lines
+        });
+        let starts = lines.get(text)?;
+        let next = starts.partition_point(|known| *known < start);
+        starts.get(next).copied()
     }
 
     pub(super) fn raw(&self, position: usize) -> Option<char> {

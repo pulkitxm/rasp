@@ -1,4 +1,5 @@
 use std::collections::BTreeSet;
+use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::time::UNIX_EPOCH;
@@ -151,16 +152,19 @@ impl Key {
         reject: impl Fn(&Path, &[u8]) -> bool,
     ) -> Option<u128> {
         for candidate in std::mem::take(&mut self.candidates) {
-            if let Ok(bytes) = std::fs::read(&candidate) {
-                if reject(&candidate, &bytes) {
-                    return None;
-                }
-                self.parts.push(format!(
-                    "{}={:x}",
-                    candidate.display(),
-                    XxHash3_128::oneshot(&bytes)
-                ));
+            let bytes = match std::fs::read(&candidate) {
+                Ok(bytes) => bytes,
+                Err(error) if error.kind() == ErrorKind::NotFound => continue,
+                Err(_) => return None,
+            };
+            if reject(&candidate, &bytes) {
+                return None;
             }
+            self.parts.push(format!(
+                "{}={:x}",
+                candidate.display(),
+                XxHash3_128::oneshot(&bytes)
+            ));
         }
         let parts: Vec<&str> = self.parts.iter().map(String::as_str).collect();
         Some(crate::cache::namespace(name, &parts))

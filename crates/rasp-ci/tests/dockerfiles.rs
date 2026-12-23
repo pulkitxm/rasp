@@ -1728,6 +1728,7 @@ fn commands_of_coprocesses_and_tests_are_found() {
         "coproc $x ( sudo ls )",
         "coproc { sudo ls; }",
         "coproc sudo ls",
+        "coproc sudo [ ls ]",
         "[[ $a < <(sudo ls) ]]",
         "[ $a = <(sudo ls) ]",
         "[[ a > >(sudo ls) ]]",
@@ -1800,4 +1801,59 @@ fn a_repeated_variable_takes_room_once() {
     );
     let found = findings("", &source);
     assert!(!found.iter().any(|finding| finding.starts_with("DL1000")));
+}
+
+#[test]
+fn commands_after_a_redirected_compound_command_are_found() {
+    for compound in [
+        "{ a; }",
+        "(a)",
+        "if a; then b; fi",
+        "while a; do b; done",
+        "for i in a; do b; done",
+        "case a in b) c;; esac",
+        "[ a ]",
+        "[[ a ]]",
+        "((a))",
+        "f() { a; }",
+    ] {
+        for redirect in [
+            "2>/dev/null",
+            "2>>x",
+            "2>&1",
+            "0<x",
+            "2>&-",
+            ">x 2>&1",
+            "2>x 1>&2",
+            "{fd}>x",
+            "2<<<x",
+        ] {
+            for next in ["; sudo ls", " | sudo ls", " && sudo ls"] {
+                let command = format!("{compound} {redirect}{next}");
+                let found = findings("", &format!("FROM a:1\nRUN {command}\n"));
+                assert!(
+                    found.iter().any(|finding| finding.starts_with("DL3004")),
+                    "{command}: {found:?}"
+                );
+            }
+        }
+    }
+    for command in [
+        "{ a; } 2; sudo ls",
+        "{ a; } 2 >x; sudo ls",
+        "(a) x>y; sudo ls",
+    ] {
+        let found = findings("", &format!("FROM a:1\nRUN {command}\n"));
+        assert_eq!(found, Vec::<String>::new(), "{command}");
+    }
+}
+
+#[test]
+fn heredocs_without_an_end_are_read_quickly() {
+    quickly(&"RUN <<E\n".repeat(8_000));
+    quickly(&"RUN <<\n".repeat(35_000));
+    let different: Vec<String> = (0..8_000)
+        .map(|index| format!("COPY <<E{index} /a\n"))
+        .collect();
+    quickly(&different.concat());
 }

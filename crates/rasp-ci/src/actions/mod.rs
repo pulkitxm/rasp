@@ -117,20 +117,30 @@ impl<'a> Columns<'a> {
 
     fn end_in_line(&mut self, column: usize) -> Option<usize> {
         let start = column.checked_sub(1)?;
-        let line = self.line?;
-        self.before += width(line.get(self.start..start)?);
-        self.start = start;
+        let line = self.line.filter(|line| start <= line.len())?;
+        let (floor, ceil) = (
+            line.floor_char_boundary(start),
+            line.ceil_char_boundary(start),
+        );
+        self.before += width(line.get(self.start..floor)?);
+        self.start = floor;
+        let cut = if floor == ceil {
+            0
+        } else {
+            width(line.get(floor..ceil)?)
+        };
         let (_, total) = match self.word {
-            Some(word) if word.0 >= start => word,
+            Some(word) if word.0 >= ceil => word,
             _ => {
-                let rest = line.get(start..)?;
+                let rest = line.get(ceil..)?;
                 let word = rest.split([' ', '\t', '\r']).next().unwrap_or_default();
                 *self
                     .word
-                    .insert((start + word.len(), self.before + width(word)))
+                    .insert((ceil + word.len(), self.before + cut + width(word)))
             }
         };
-        Some(self.before + (total - self.before).max(1))
+        let word = ceil - start + total - (self.before + cut);
+        Some(self.before + word.max(1))
     }
 }
 

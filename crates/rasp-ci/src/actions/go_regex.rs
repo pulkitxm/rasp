@@ -76,7 +76,11 @@ fn repeat_count(digits: &str) -> Option<u32> {
 }
 
 fn counted_repeat(rest: &str) -> Option<Repeat> {
-    let (body, _) = rest.strip_prefix('{')?.split_once('}')?;
+    let inside = rest.strip_prefix('{')?;
+    let rest = inside.trim_start_matches(|c: char| c.is_ascii_digit() || c == ',');
+    let body = inside
+        .strip_suffix(rest)
+        .filter(|_| rest.starts_with('}'))?;
     let (least, most) = body.split_once(',').unwrap_or((body, body));
     let least = repeat_count(least)?;
     let most_is_open = most.is_empty();
@@ -492,7 +496,7 @@ fn translate(pattern: &str) -> Result<String, String> {
         item: 0,
         open: Vec::new(),
     };
-    while !translator.rest.is_empty() {
+    while !translator.rest.is_empty() && translator.fault.is_none() {
         let repeat = translator.repeat();
         if !repeat.is_empty() {
             translator.out.push_str(repeat);

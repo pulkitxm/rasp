@@ -60,16 +60,24 @@ impl Reader<'_> {
     }
 
     fn invalid(&self, context: &str) -> JsonFault {
-        self.peek().map_or_else(
-            || JsonFault::Syntax {
-                message: "unexpected end of JSON input".to_owned(),
-                offset: self.bytes.len(),
-            },
-            |byte| JsonFault::Syntax {
-                message: format!("invalid character {} {context}", quoted(byte)),
-                offset: self.at + 1,
-            },
-        )
+        let refuses_blanks = context != "in string literal"
+            && ["in ", "after decimal point"]
+                .iter()
+                .any(|start| context.starts_with(start));
+        let (byte, offset) = match self.peek() {
+            Some(byte) => (byte, self.at + 1),
+            None if refuses_blanks => (b' ', self.bytes.len()),
+            None => {
+                return JsonFault::Syntax {
+                    message: "unexpected end of JSON input".to_owned(),
+                    offset: self.bytes.len(),
+                };
+            }
+        };
+        JsonFault::Syntax {
+            message: format!("invalid character {} {context}", quoted(byte)),
+            offset,
+        }
     }
 
     fn value(&mut self) -> Result<Ty, JsonFault> {
@@ -289,6 +297,21 @@ mod tests {
                 offset: 2
             }
         );
+        for (source, context) in [
+            ("tru", "in literal true (expecting 'e')"),
+            ("-", "in numeric literal"),
+            ("[1.", "after decimal point in numeric literal"),
+            ("1e", "in exponent of numeric literal"),
+            (r#""a\"#, "in string escape code"),
+            (r#""\u12"#, "in \\u hexadecimal character escape"),
+        ] {
+            let message = format!("invalid character ' ' {context}");
+            let offset = source.len();
+            assert_eq!(
+                type_of(source).unwrap_err(),
+                JsonFault::Syntax { message, offset }
+            );
+        }
         assert_eq!(
             type_of("").unwrap_err(),
             JsonFault::Syntax {

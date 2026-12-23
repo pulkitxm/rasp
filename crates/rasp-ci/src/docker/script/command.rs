@@ -105,7 +105,7 @@ impl Reader<'_> {
             .skip(self.position + start)
             .take_while(|c| !ends_word(**c))
             .collect();
-        matches!(word.as_str(), "{" | "[[" | "[")
+        word == "{"
             || COMPOUNDS.contains(&word.as_str())
             || self.at(start + word.chars().count()) == Some('(')
     }
@@ -134,6 +134,7 @@ impl Reader<'_> {
     fn after_compound(&mut self) -> Step<()> {
         loop {
             self.skip_blanks();
+            self.redirected_descriptor();
             if !self.redirect()? {
                 break;
             }
@@ -143,6 +144,22 @@ impl Reader<'_> {
             Some(_) if self.closing_word() => Ok(()),
             Some('(') => Err(Halt::Early),
             Some(_) => self.word().and(Err(Halt::Early)),
+        }
+    }
+
+    fn redirected_descriptor(&mut self) {
+        let named = self.peek() == Some('{');
+        let start = usize::from(named);
+        let rest = self.chars.iter().skip(self.position + start);
+        let length = rest
+            .take_while(|c| c.is_ascii_digit() || named && (c.is_ascii_alphabetic() || **c == '_'))
+            .count();
+        let end = start + length;
+        let closed = !named || self.at(end) == Some('}');
+        let end = end + usize::from(named);
+        let redirects = matches!(self.at(end), Some('<' | '>')) && self.at(end + 1) != Some('(');
+        if length > 0 && closed && redirects {
+            self.advance(end);
         }
     }
 
