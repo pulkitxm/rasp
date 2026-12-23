@@ -28,6 +28,8 @@ case "$path" in
   *hang*) "$0" stand-in-for-chrome ;;
   *limited*) [ "$tries" = 1 ] && { echo '{"report":{"runtimeError":{"code":"ERRORED_DOCUMENT_REQUEST","message":"Unable to load the page (Status code: 503)"}}}'; continue; } ;;
   *gone*) echo '{"report":{"runtimeError":{"code":"ERRORED_DOCUMENT_REQUEST","message":"Unable to load the page (Status code: 404)"}}}'; continue ;;
+  *counting*) grep -l '"files":null' "$(dirname "$FAKE_LOG")"/.rasp/cache/audit/*.json | wc -l >> "$FAKE_LOG.live" ;;
+  *later-lost*) [ "$tries" -gt 1 ] && echo '{"report":{"runtimeError":{"code":"ERRORED_DOCUMENT_REQUEST","message":"Unable to load the page (Status code: 404)"}}}' && continue ;;
 esac
 final="$url"
 case "$path" in
@@ -1207,20 +1209,24 @@ fn result<'a>(report: &'a Value, page: &str) -> &'a Value {
 
 #[test]
 fn a_page_that_a_busy_machine_slows_down_is_measured_again_in_quiet() {
-    let site = busy_site("runs = 2\n", &["/", "/a/", "/calm/crash-once/"]);
+    let site = busy_site("runs = 2\n", &["/", "/calm/crash-once/"]);
     for page in 0..2 * cores() {
         site.page(&format!("/calm/heavy-{page}/"), "<p>busy</p>");
     }
     let (code, report) = site.report(&[]);
     assert_eq!(code, Some(0), "{report}");
-    assert_eq!(targets(&report).len(), 4 * cores() + 4);
+    assert_eq!(targets(&report).len(), 4 * cores() + 3);
     let scores = |page: &str| &result(&report, page)["median"]["scores"];
     assert_eq!(scores("/")["performance"], 0.95);
     assert_eq!(scores("/calm/heavy-0/")["performance"], 0.92);
     assert_eq!(scores("/calm/heavy-0/")["accessibility"], 1.0);
     assert_eq!(scores("/calm/crash-once/")["accessibility"], 0.9);
     assert_eq!(result(&report, "/calm/heavy-0/")["runs"], 2);
-    assert_eq!(site.tries("/a/"), 2, "calm pages are not measured again");
+    assert_eq!(
+        site.tries("/calm/1/"),
+        2,
+        "calm pages are not measured again"
+    );
     assert_eq!(
         site.tries("/calm/heavy-0/"),
         3,
@@ -1469,9 +1475,57 @@ fn only_what_a_busy_machine_measured_is_measured_again_for_the_whole_site() {
     assert_eq!(site.tries("/live/"), 1, "a live page is asked once");
     assert_eq!(site.tries("/limited/"), 1);
     assert_eq!(site.tries("/calm/0/"), 1, "it was measured in quiet");
-    assert_eq!(site.tries("/calm/3/"), 2);
+    assert_eq!(site.tries("/calm/1/"), 2);
     assert_eq!(targets(&report).len(), 2 * cores() + 2);
     assert_eq!(report["reused"], 0);
+}
+
+#[test]
+fn live_results_are_saved_until_the_second_pass_is_over() {
+    let site = busy_site(
+        "runs = 1\n[audit.web.site-budgets.mobile]\nlcp = 1100\n",
+        &["/calm/counting/"],
+    );
+    site.write("urls.txt", "http://127.0.0.1:9/live/\n");
+    let args = ["--urls-from", "urls.txt"];
+    let (code, report) = site.report(&args);
+    assert_eq!(code, Some(1), "{report}");
+    assert_eq!(site.tries("/live/"), 1);
+    assert_eq!(site.tries("/calm/counting/"), 2);
+    let seen = std::fs::read_to_string(site.root().join("log.live")).unwrap();
+    assert_eq!(seen.split_whitespace().last(), Some("1"), "{seen}");
+    drop(site.report(&args));
+    assert_eq!(
+        site.tries("/live/"),
+        2,
+        "a finished run keeps nothing of it"
+    );
+}
+
+#[test]
+fn a_second_pass_counts_and_orders_what_the_first_one_kept() {
+    let site = busy_site("runs = 1\n", &["/calm/later-lost/", "/z-gone/"]);
+    let (_, report) = site.report(&[]);
+    assert_eq!(report["failed"].as_array().unwrap().len(), 1, "{report}");
+    let is_quiet = |text: String| {
+        let saved: Value = serde_json::from_str(&text).unwrap();
+        saved["result"]["busy"] != true
+    };
+    let quiet = std::fs::read_dir(site.root().join(".rasp/cache/audit"))
+        .unwrap()
+        .map(|entry| entry.unwrap().path())
+        .filter(|path| path.extension().is_some_and(|e| e == "json"))
+        .filter(|path| is_quiet(std::fs::read_to_string(path).unwrap()))
+        .count();
+    assert!(quiet > 0 && quiet < saved_results(&site), "{quiet}");
+    let config = std::fs::read_to_string(site.root().join("rasp.toml")).unwrap();
+    let budget = format!("{config}[audit.web.site-budgets.mobile]\nlcp = 1100\n");
+    site.write("rasp.toml", &budget);
+    let (_, report) = site.report(&[]);
+    assert_eq!(report["reused"], quiet, "only quiet results are used again");
+    let failed = report["failed"].as_array().unwrap().iter();
+    let failed: Vec<&Value> = failed.map(|page| &page["target"]).collect();
+    assert_eq!(failed, ["/calm/later-lost/", "/z-gone/"]);
 }
 
 #[test]

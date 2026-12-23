@@ -539,7 +539,9 @@ fn lighthouse_pass(
         runs: web.runs,
         workers,
         quiet_only,
-        keep_quiet: !quiet_only && judge.judges_the_whole(),
+        keep_quiet: !quiet_only
+            && judge.judges_the_whole()
+            && jobs.iter().any(|job| job.folder.is_some()),
         fails: &|job, result| judge.fails(&job.target, result),
         quiet_workers,
         store: store.as_ref(),
@@ -548,11 +550,14 @@ fn lighthouse_pass(
     let mut outcome = run::run(&jobs, &settings, BTreeMap::new())?;
     if !sharded && judge.whole_may_blame_load(&outcome.results)? {
         progress(
-            "rasp audit: a budget or the baseline of many pages fails, so they are measured again with fewer at a time",
+            "rasp audit: a budget or the baseline of many pages fails, so what was measured with many at a time is measured again",
         );
         settings.quiet_only = true;
         settings.keep_quiet = false;
         outcome = run::run(&jobs, &settings, outcome.kept)?;
+    }
+    if let Some(store) = &store {
+        run::tidy(&jobs, store);
     }
     if !sharded {
         outcome

@@ -620,16 +620,17 @@ pub(crate) fn run(
             Ok(())
         })?;
     }
-    if let Some(store) = settings.store {
-        jobs.iter()
-            .filter(|job| job.folder.is_none())
-            .for_each(|job| store.forget(&job.key(store)));
-        store.tidy();
-    }
     Ok(ledger
         .into_inner()
         .unwrap_or_else(PoisonError::into_inner)
         .outcome)
+}
+
+pub(crate) fn tidy(jobs: &[Job], store: &Store) {
+    jobs.iter()
+        .filter(|job| job.folder.is_none())
+        .for_each(|job| store.forget(&job.key(store)));
+    store.tidy();
 }
 
 #[cfg(test)]
