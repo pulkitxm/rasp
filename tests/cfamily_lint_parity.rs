@@ -700,6 +700,84 @@ fn a_header_that_promises_c_keeps_its_c_errors_next_to_cpp_files() {
 }
 
 #[test]
+fn a_cpp_reading_that_brings_a_new_error_or_loses_c_linkage_is_dropped() {
+    let Some(tidy) = official() else {
+        return;
+    };
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().canonicalize().unwrap();
+    for (rel, text) in [
+        (
+            "temp.h",
+            "#pragma once\nstruct pt { int x; };\nstatic inline void use(const struct pt *p);\nbool ready(void);\nstatic inline void go(void) { use(&(struct pt){1}); }\n",
+        ),
+        ("temp.cpp", ""),
+        (
+            "gnu.h",
+            "#pragma once\n#include \"decls.h\"\nBEGIN_C_DECLS\nstruct node {\n  int v;\n  node *next;\n};\nEND_C_DECLS\n",
+        ),
+        ("gnu.cpp", ""),
+        ("decls.h", "#define BEGIN_C_DECLS\n#define END_C_DECLS\n"),
+        (
+            "wrapped.h",
+            "#pragma once\nstruct node {\n  int v;\n  node *next;\n};\n",
+        ),
+        (
+            "wrapped.hpp",
+            "#pragma once\nextern \"C\" {\n#include \"wrapped.h\"\n}\n",
+        ),
+    ] {
+        std::fs::write(root.join(rel), text).unwrap();
+    }
+    let value = lint_json(&root, &tidy, false);
+    let found: BTreeSet<(&str, u64)> = value["diagnostics"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|d| d["rule"] == "clang-tidy/clang-diagnostic-error")
+        .map(|d| (d["path"].as_str().unwrap(), d["line"].as_u64().unwrap()))
+        .collect();
+    for want in [("temp.h", 4), ("gnu.h", 6), ("wrapped.h", 4)] {
+        assert!(found.contains(&want), "{want:?} {value}");
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn a_cpp_reading_that_stops_is_reported_and_tried_again() {
+    let Some(tidy) = official() else {
+        return;
+    };
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().canonicalize().unwrap().join("project");
+    std::fs::create_dir_all(&root).unwrap();
+    std::fs::write(root.join("vec.h"), "#pragma once\nnamespace demo {}\n").unwrap();
+    let flag = dir.path().join("stop");
+    let wrapper = dir.path().join("clang-tidy");
+    std::fs::write(
+        &wrapper,
+        format!(
+            "#!/bin/sh\nif [ -f '{}' ]; then for a in \"$@\"; do [ \"$a\" = c++-header ] && exit 9; done; fi\nexec '{}' \"$@\"\n",
+            flag.display(),
+            tidy.display()
+        ),
+    )
+    .unwrap();
+    std::fs::set_permissions(
+        &wrapper,
+        std::os::unix::fs::PermissionsExt::from_mode(0o755),
+    )
+    .unwrap();
+    std::fs::write(&flag, "").unwrap();
+    let stopped = lint_json(&root, &wrapper, true);
+    assert_eq!(stopped["summary"]["complete"], false, "{stopped}");
+    std::fs::remove_file(&flag).unwrap();
+    let value = lint_json(&root, &wrapper, true);
+    assert_eq!(value["summary"]["complete"], true, "{value}");
+    assert_eq!(value["summary"]["errors"], 0, "{value}");
+}
+
+#[test]
 fn a_fragment_of_a_header_is_not_linted_on_its_own() {
     let Some(tidy) = official() else {
         return;

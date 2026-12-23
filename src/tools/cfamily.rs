@@ -241,16 +241,26 @@ fn file_tail(file: &Path, tail: &[String]) -> Vec<String> {
     args
 }
 
+const C_LINKAGE: &str = "extern \"C\"";
+
+const C_LINKAGE_MACROS: [&str; 4] = [
+    "_BEGIN_DECLS",
+    "BEGIN_C_DECLS",
+    "BEGIN_EXTERN_C",
+    "EXTERN_C_BEGIN",
+];
+
 fn twin_language(file: &Path) -> Option<bool> {
-    let has_twin = |extensions: &[&str]| {
-        extensions
-            .iter()
-            .any(|extension| file.with_extension(extension).is_file())
-    };
-    if has_twin(&["c"]) {
+    if file.with_extension("c").is_file() {
         return Some(false);
     }
-    has_twin(&["cc", "cpp", "cxx", "c++", "hh", "hpp", "hxx"]).then_some(true)
+    ["cc", "cpp", "cxx", "c++", "hh", "hpp", "hxx"]
+        .iter()
+        .any(|extension| {
+            std::fs::read(file.with_extension(extension))
+                .is_ok_and(|bytes| !String::from_utf8_lossy(&bytes).contains(C_LINKAGE))
+        })
+        .then_some(true)
 }
 
 fn may_be_cpp(file: &Path) -> bool {
@@ -269,7 +279,7 @@ fn may_be_cpp(file: &Path) -> bool {
 fn errors(run: &Run) -> HashSet<(&str, usize, usize, &str)> {
     run.found
         .iter()
-        .filter(|found| found.rule == "clang-tidy/clang-diagnostic-error")
+        .filter(|found| found.severity == Severity::Error)
         .map(|found| {
             (
                 found.path.as_str(),
@@ -279,6 +289,13 @@ fn errors(run: &Run) -> HashSet<(&str, usize, usize, &str)> {
             )
         })
         .collect()
+}
+
+fn compile_errors(run: &Run) -> usize {
+    run.found
+        .iter()
+        .filter(|found| found.rule == COMPILE_ERROR)
+        .count()
 }
 
 fn tidy_in_its_language(
@@ -291,18 +308,23 @@ fn tidy_in_its_language(
     let rel = crate::engine::relative(root, file);
     let tail = file_tail(file, tail);
     let mut run = tidy(root, &rel, base, &tail, extra)?;
-    if tail.is_empty() || errors(&run).is_empty() || !may_be_cpp(file) {
+    if tail.is_empty() || compile_errors(&run) == 0 || !may_be_cpp(file) {
         return Ok(run);
     }
     let mut as_cpp = tail;
     as_cpp.extend(["-x".to_owned(), "c++-header".to_owned()]);
     let mut cpp = tidy(root, &rel, base, &as_cpp, extra)?;
-    let (before, after) = (errors(&run), errors(&cpp));
-    if cpp.failure.is_none() && after.len() < before.len() && after.is_subset(&before) {
+    if cpp.failure.is_none()
+        && compile_errors(&cpp) < compile_errors(&run)
+        && errors(&cpp).is_subset(&errors(&run))
+    {
         cpp.stderr.push_str(&run.stderr);
+        cpp.missing.append(&mut run.missing);
         return Ok(cpp);
     }
     run.stderr.push_str(&cpp.stderr);
+    run.missing.append(&mut cpp.missing);
+    run.failure = cpp.failure;
     Ok(run)
 }
 
@@ -327,9 +349,10 @@ static CPP_ONLY: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(||
 
 fn text_language(text: &str) -> Option<bool> {
     let code = COMMENT.replace_all(text, " ");
-    if code.contains("_BEGIN_DECLS") {
+    if C_LINKAGE_MACROS.iter().any(|name| code.contains(name)) {
         return Some(false);
     }
+    let names_cpp = |line: &str| line.contains("cplusplus") || line.contains("c_plusplus");
     let mut conditions = Vec::new();
     let mut cpp_only = None;
     for line in code.lines() {
@@ -338,7 +361,7 @@ fn text_language(text: &str) -> Option<bool> {
             .strip_prefix('#')
             .map_or("", str::trim_start);
         if directive.starts_with("if") {
-            conditions.push(directive.contains("__cplusplus"));
+            conditions.push(names_cpp(directive));
         } else if directive.starts_with("el") {
             if let Some(branch) = conditions.last_mut() {
                 *branch = true;
@@ -346,7 +369,7 @@ fn text_language(text: &str) -> Option<bool> {
         } else if directive.starts_with("endif") {
             _ = conditions.pop();
         } else if conditions.contains(&true) {
-            if line.contains("extern \"C\"") && code.contains("__cplusplus") {
+            if line.contains(C_LINKAGE) && names_cpp(&code) {
                 return Some(false);
             }
         } else if CPP_ONLY.is_match(line) {
@@ -459,9 +482,9 @@ fn lint_cached(
     for (at, file) in files.iter().enumerate() {
         let rel = crate::engine::relative(root, file);
         let key = format!(
-            "{rel}\n{}\n{:?}",
+            "{rel}\n{}\n{}",
             file_tail(file, tail).join(" "),
-            twin_language(file)
+            !tail.is_empty() && may_be_cpp(file)
         );
         match results.lookup(file, &key, |cached: &Cached| {
             stamps.digest(&cached.deps, &cached.bases, &cached.missing) == cached.digest
@@ -487,13 +510,7 @@ fn lint_cached(
         }
         let found = match (pending, watched(&run.stderr, &root.join(&rel))) {
             (Some(pending), Some((deps, bases))) => {
-                let missing: Vec<String> = run
-                    .found
-                    .iter()
-                    .filter(|item| item.rule == "clang-tidy/clang-diagnostic-error")
-                    .filter_map(|item| NOT_FOUND.captures(&item.message)?.get(1))
-                    .map(|name| name.as_str().to_owned())
-                    .collect();
+                let missing = run.missing;
                 let digest = stamps.digest(&deps, &bases, &missing);
                 let cached = Cached {
                     found: run.found,
@@ -616,10 +633,13 @@ impl Stamps {
     }
 }
 
+const COMPILE_ERROR: &str = "clang-tidy/clang-diagnostic-error";
+
 struct Run {
     found: Vec<Found>,
     stderr: String,
     failure: Option<String>,
+    missing: Vec<String>,
 }
 
 fn tidy(root: &Path, rel: &str, base: &[String], tail: &[String], extra: &[String]) -> Result<Run> {
@@ -649,6 +669,7 @@ fn tidy(root: &Path, rel: &str, base: &[String], tail: &[String], extra: &[Strin
                 found: Vec::new(),
                 stderr: String::new(),
                 failure: Some(stopped.to_string()),
+                missing: Vec::new(),
             });
         }
     };
@@ -706,10 +727,17 @@ fn tidy(root: &Path, rel: &str, base: &[String], tail: &[String], extra: &[Strin
                 },
             )
     });
+    let missing = found
+        .iter()
+        .filter(|item| item.rule == COMPILE_ERROR)
+        .filter_map(|item| NOT_FOUND.captures(&item.message)?.get(1))
+        .map(|name| name.as_str().to_owned())
+        .collect();
     Ok(Run {
         found,
         stderr,
         failure,
+        missing,
     })
 }
 
@@ -889,6 +917,8 @@ mod tests {
         for text in [
             "#ifdef __cplusplus\nextern \"C\" {\n#endif\nint size(void);\n",
             "#if defined(__cplusplus)\n#define API extern \"C\"\n#endif\nAPI int size(void);\n",
+            "#if defined(c_plusplus) || defined(cplusplus)\nextern \"C\" {\n#endif\nint size(void);\n",
+            "#include \"decls.h\"\nBEGIN_C_DECLS\nint size(void);\nEND_C_DECLS\n",
             "G_BEGIN_DECLS\nint size(void);\nG_END_DECLS\n",
         ] {
             assert_eq!(text_language(text), Some(false), "{text}");
