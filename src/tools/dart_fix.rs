@@ -141,7 +141,7 @@ struct Server {
     errors: CompileErrors,
     unanswered: BTreeSet<String>,
     crashed: bool,
-    refused: Option<Refused>,
+    refused: BTreeMap<String, String>,
 }
 
 impl Server {
@@ -157,7 +157,8 @@ impl Server {
             ])
             .current_dir(root);
         let talk = Conversation::open(&mut command, limits)
-            .with_context(|| format!("cannot run {}", dart.display()))?;
+            .with_context(|| format!("cannot run {}", dart.display()))
+            .context(NotStarted)?;
         let mut server = Self {
             talk,
             asked: 0,
@@ -165,7 +166,7 @@ impl Server {
             errors: HashMap::new(),
             unanswered: BTreeSet::new(),
             crashed: false,
-            refused: None,
+            refused: BTreeMap::new(),
         };
         while server
             .next()
@@ -242,8 +243,11 @@ impl Server {
         }
     }
 
-    fn fixes(&mut self, groups: &[Group]) -> Result<Vec<FileEdit>> {
-        let included: Vec<&String> = groups.iter().flatten().collect();
+    fn fixes(&mut self, groups: &[&Group]) -> Result<Vec<FileEdit>> {
+        let included: Vec<&String> = groups.iter().copied().flatten().collect();
+        let Some(first) = included.first() else {
+            return Ok(Vec::new());
+        };
         let asked = self.ask(
             "edit.bulkFixes",
             &json!({"included": included, "updatePubspec": false}),
@@ -254,15 +258,24 @@ impl Server {
             Err(error) => return Err(error),
         };
         if groups.len() < 2 {
-            if let Ok(refused) = error.downcast() {
-                _ = self.refused.get_or_insert(refused);
-            }
+            drop(self.refused.insert((*first).clone(), error.to_string()));
             return Ok(Vec::new());
         }
         let (first, second) = groups.split_at(groups.len().div_ceil(2));
         let mut edits = self.fixes(first)?;
         edits.extend(self.fixes(second)?);
         Ok(edits)
+    }
+
+    fn name_refused(self, root: &Path, fixed: &mut super::Fixed) {
+        let mut reasons: BTreeMap<String, Vec<PathBuf>> = BTreeMap::new();
+        for (file, reason) in self.refused {
+            reasons.entry(reason).or_default().push(file.into());
+        }
+        for (reason, files) in reasons {
+            let named = super::dart_packages::first_of(root, &files, "file");
+            fixed.fail(anyhow::anyhow!("dart fix failed in {named}: {reason}"));
+        }
     }
 
     fn settle(&mut self) -> Result<()> {
@@ -413,7 +426,12 @@ fn propose(
     let mut left_alone = BTreeSet::new();
     let mut before = None;
     for _ in 0..PASSES {
-        let mut proposed = server.fixes(groups)?;
+        let is_refused = |file: &String| server.refused.contains_key(file);
+        let open: Vec<&Group> = groups
+            .iter()
+            .filter(|group| !group.first().is_some_and(is_refused))
+            .collect();
+        let mut proposed = server.fixes(&open)?;
         proposed.retain(|change| wanted.contains_key(&key(&change.file)));
         if proposed.is_empty() {
             break;
@@ -679,15 +697,14 @@ pub(super) fn fix(
         let failed = match write(&drafts) {
             Ok(written) => {
                 fixed.files += written;
-                if let Some(refused) = server.refused {
-                    fixed.fail(anyhow::Error::from(refused).context("dart fix failed"));
-                }
+                server.name_refused(root, fixed);
                 return Ok(());
             }
             Err(failed) => failed,
         };
         fixed.fail(failed.error);
         let Some(name) = failed.file else {
+            server.name_refused(root, fixed);
             return Ok(());
         };
         if let Some(draft) = drafts.remove(&name) {

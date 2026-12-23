@@ -269,7 +269,9 @@ pub(crate) fn fix(root: &Path, files: &[PathBuf]) -> super::Fixed {
 
 fn fix_together(root: &Path, roots: &[PathBuf], files: &[PathBuf], fixed: &mut super::Fixed) {
     let limits = crate::child::Limits::per_file(files.len());
-    let Err(error) = super::dart_fix::fix(root, roots, files, limits, fixed) else {
+    let mut these = super::Fixed::default();
+    let Err(error) = super::dart_fix::fix(root, roots, files, limits, &mut these) else {
+        fixed.extend(these);
         return;
     };
     let stopped = error.downcast_ref::<crate::child::Stopped>();
@@ -277,7 +279,8 @@ fn fix_together(root: &Path, roots: &[PathBuf], files: &[PathBuf], fixed: &mut s
         || error.is::<super::dart_fix::NotStarted>();
     if roots.len() < 2 || is_hopeless {
         let named = super::dart_packages::first_of(root, roots, "package");
-        fixed.fail(error.context(format!("dart fix failed in {named}")));
+        these.fail(error.context(format!("dart fix failed in {named}")));
+        fixed.extend(these);
         return;
     }
     let mut first = targets(root, files);
