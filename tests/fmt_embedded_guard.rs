@@ -1,8 +1,4 @@
 #![cfg(all(feature = "js", feature = "markup"))]
-#![expect(
-    clippy::panic,
-    reason = "a test stops at the first thing that goes wrong"
-)]
 
 use std::fs;
 use std::path::Path;
