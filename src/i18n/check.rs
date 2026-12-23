@@ -241,23 +241,23 @@ impl<'a> Sink<'a> {
     }
 
     fn finish(self, root_files: &HashMap<String, String>, separator: &str) -> Vec<Diagnostic> {
-        let indexes: HashMap<&str, crate::diagnostic::LineIndex> = self
+        let files: HashMap<&str, (&str, crate::diagnostic::LineIndex)> = self
             .pending
             .iter()
             .map(|p| p.rel.as_str())
             .collect::<HashSet<_>>()
             .into_par_iter()
             .filter_map(|rel| {
-                root_files
-                    .get_key_value(rel)
-                    .map(|(rel, text)| (rel.as_str(), crate::diagnostic::LineIndex::new(text)))
+                let (rel, text) = root_files.get_key_value(rel)?;
+                let index = crate::diagnostic::LineIndex::new(text);
+                Some((rel.as_str(), (text.as_str(), index)))
             })
             .collect();
         let place = |pending: &Pending| {
-            let (rel, text) = root_files.get_key_value(&pending.rel)?;
+            let (rel, (text, index)) = files.get_key_value(pending.rel.as_str())?;
             let line = pending.line.max(1);
-            let text = indexes.get(rel.as_str())?.line_text(text, line);
-            (!text.is_empty()).then_some(((rel.as_str(), line), text))
+            let text = index.line_text(text, line);
+            (!text.is_empty()).then_some(((*rel, line), text))
         };
         let long: HashMap<(&str, usize), &str> = self
             .pending
