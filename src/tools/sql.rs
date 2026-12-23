@@ -232,7 +232,7 @@ fn lint_file(file: &Path, rel: &str, linted: &mut Linted) -> Result<()> {
         linted.failed.push(FileFailure {
             tool: "sqruff",
             path: rel.to_owned(),
-            reason: format!("it {}", setup.unparsed(&result)),
+            reason: format!("it {}", setup.unparsed(result.violations())),
         });
     }
     linted.found.extend(

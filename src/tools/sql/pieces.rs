@@ -13,17 +13,34 @@ use super::rules::Seen;
 
 const LARGEST_WHOLE: usize = 1 << 20;
 
+enum Stop {
+    Unparsed,
+    Failed(anyhow::Error),
+}
+
 pub(super) fn format(path: &Path, settings: &Settings, text: &str) -> Result<Fixed> {
     let setup = Setup::of(settings.clone(), text, Use::Format)?;
     if !setup.formats_by_piece(text) {
         return setup.fix(path, text);
     }
     let pieces = cut(text, setup.syntax());
-    let mut results = pieces
+    let last = pieces.len().saturating_sub(1);
+    let formatted = pieces
         .par_iter()
         .enumerate()
-        .map(|(index, piece)| setup.fix_like_others(path, piece, index + 1 == pieces.len()))
-        .collect::<Result<Vec<_>>>()?;
+        .map(|(index, piece)| {
+            let found = setup.fix_like_others(path, piece, index == last);
+            match found.map_err(Stop::Failed)? {
+                (Fixed::Unparsed(_), _) if text.len() <= LARGEST_WHOLE => Err(Stop::Unparsed),
+                found => Ok(found),
+            }
+        })
+        .collect::<Result<Vec<_>, Stop>>();
+    let mut results = match formatted {
+        Ok(results) => results,
+        Err(Stop::Unparsed) => return setup.fix(path, text),
+        Err(Stop::Failed(error)) => return Err(error),
+    };
     let mut keywords = Policy::of(settings, KEYWORDS);
     let mut literals = Policy::of(settings, LITERALS);
     let mut again = Vec::new();
@@ -52,10 +69,7 @@ pub(super) fn format(path: &Path, settings: &Settings, text: &str) -> Result<Fix
             }
             let piece = pieces.get(index).copied().unwrap_or("");
             let setup = Setup::of(settings, piece, Use::Format)?;
-            Ok((
-                index,
-                setup.fix_like_others(path, piece, index + 1 == pieces.len())?,
-            ))
+            Ok((index, setup.fix_like_others(path, piece, index == last)?))
         })
         .collect::<Result<Vec<_>>>()?;
     for (index, result) in redone {
@@ -68,7 +82,6 @@ pub(super) fn format(path: &Path, settings: &Settings, text: &str) -> Result<Fix
     for (piece, (result, _)) in pieces.iter().zip(results) {
         match result {
             Fixed::Text(text) => fixed.push_str(&text),
-            Fixed::Unparsed(_) if text.len() <= LARGEST_WHOLE => return setup.fix(path, text),
             Fixed::Unparsed(unparsed) => return Ok(Fixed::Unparsed(unparsed.later(line))),
             Fixed::Refused(difference) => {
                 return Ok(Fixed::Refused(Difference::later(difference, line)));

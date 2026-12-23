@@ -6,6 +6,8 @@ use sqruff_lib::core::config::{FluffConfig, Value};
 use sqruff_lib::core::linter::core::Linter;
 use sqruff_lib::core::linter::linted_file::LintedFile;
 use sqruff_lib_core::dialects::init::DialectKind;
+use sqruff_lib_core::errors::SQLBaseError;
+use sqruff_lib_core::parser::segments::Tables;
 
 use super::config::{self, Settings};
 use super::guard::{self, Allowed, Case, Changes, Difference};
@@ -43,6 +45,11 @@ pub(super) enum Fixed {
     Text(String),
     Unparsed(Unparsed),
     Refused(Difference),
+}
+
+enum Outcome {
+    Linted(LintedFile, Changes),
+    Unparsed(Unparsed),
 }
 
 pub(super) struct Setup {
@@ -238,13 +245,10 @@ impl Setup {
         self.fix_and_look(path, piece, last)
     }
 
-    pub(super) fn unparsed(&self, file: &LintedFile) -> Unparsed {
+    pub(super) fn unparsed(&self, violations: &[SQLBaseError]) -> Unparsed {
         let dialect = self.config.dialect_kind();
         let not_parsed = format!("could not be parsed as {} SQL", dialect.as_ref());
-        let problem = file
-            .violations()
-            .iter()
-            .find(|violation| violation.rule.is_none());
+        let problem = violations.iter().find(|violation| violation.rule.is_none());
         match problem {
             None => Unparsed {
                 reason: not_parsed,
@@ -266,25 +270,39 @@ impl Setup {
 
     pub(super) fn lint(&self, path: &Path, source: &str) -> Result<LintedFile> {
         let text = source.strip_prefix(BYTE_ORDER_MARK).unwrap_or(source);
-        Ok(self.run(path, text, false)?.0)
+        match self.run(path, text, false)? {
+            Outcome::Linted(file, _) => Ok(file),
+            Outcome::Unparsed(unparsed) => Err(anyhow!("it {unparsed}")),
+        }
     }
 
-    fn run(&self, path: &Path, text: &str, fix: bool) -> Result<(LintedFile, Changes)> {
+    fn run(&self, path: &Path, text: &str, fix: bool) -> Result<Outcome> {
+        let rendered = self
+            .linter
+            .render_string(text, path.to_string_lossy().into_owned(), &self.config)
+            .map_err(|error| anyhow!("{}", error.value))?;
+        let tables = Tables::default();
+        let parsed = self.linter.parse_rendered(&tables, rendered);
+        if fix && parsed.tree.is_some() && !parsed.violations.is_empty() {
+            return Ok(Outcome::Unparsed(self.unparsed(&parsed.violations)));
+        }
         rules::start_recording(only_moves_text);
         let linted = self
             .linter
-            .render_string(text, path.to_string_lossy().into_owned(), &self.config)
-            .and_then(|rendered| self.linter.lint_rendered(rendered, fix))
+            .lint_parsed(&tables, parsed, fix)
             .map_err(|error| anyhow!("{}", error.value));
         let changes = rules::take_recorded();
-        Ok((linted?, changes))
+        Ok(Outcome::Linted(linted?, changes))
     }
 
     pub(super) fn fix(&self, path: &Path, source: &str) -> Result<Fixed> {
         let text = source.strip_prefix(BYTE_ORDER_MARK).unwrap_or(source);
-        let (file, changes) = self.run(path, text, true)?;
+        let (file, changes) = match self.run(path, text, true)? {
+            Outcome::Linted(file, changes) => (file, changes),
+            Outcome::Unparsed(unparsed) => return Ok(Fixed::Unparsed(unparsed)),
+        };
         if file.has_parse_or_templating_errors() {
-            return Ok(Fixed::Unparsed(self.unparsed(&file)));
+            return Ok(Fixed::Unparsed(self.unparsed(file.violations())));
         }
         let ending = line_ending(text);
         let mut fixed = String::with_capacity(source.len());
