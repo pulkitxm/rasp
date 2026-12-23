@@ -1477,7 +1477,9 @@ impl<'a> Format<'a, JsFormatContext<'a>> for WithAssignmentLayout<'a, '_> {
                 (self.layout, &self.expression.as_kind())
             && !is_cast_target(conditional.span(), f)
         {
-            if layout == AssignmentLikeLayout::BreakAfterOperator {
+            if layout == AssignmentLikeLayout::BreakAfterOperator
+                && !f.comments().is_suppressed(conditional.span().start)
+            {
                 write_comment_after_operator(conditional, f);
             }
             f.context_mut().set_arrow_assignment_layout(conditional.span(), layout);

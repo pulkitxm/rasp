@@ -7385,6 +7385,13 @@ fn ignored_jsx_behind_return_throw_or_yield_gets_parentheses() {
     assert_matches_prettier("a.jsx", IGNORED_JSX_BEHIND_KEYWORDS);
 }
 
+#[test]
+fn an_ignore_comment_in_front_of_an_experimental_ternary_is_obeyed() {
+    let options = r#"{"endOfLine":"auto","experimentalTernaries":true}"#;
+    let text = "x = /* prettier-ignore */ a?b:   c;\nlet y = /* prettier-ignore */ a?b:\n  c;\nx = { a: /* prettier-ignore */ a?b:   c };\nx = /* c */ a?b:   c;\n";
+    assert_same(options, "a.js", text);
+}
+
 fn assert_keeps(name: &str, source: &str) {
     let options = r#"{"endOfLine":"auto"}"#;
     let rasp = Path::new(env!("CARGO_BIN_EXE_rasp"));
