@@ -363,6 +363,10 @@ pub fn write_comments_in_front_of_signature_parameters(
         .or_else(|| list.items.first().map(|parameter| parameter.span))
         .or_else(|| list.rest.as_ref().map(|rest| rest.span));
     let Some(first) = first else { return };
+    // Suppressed parameters print their comments themselves
+    if f.comments().has_trailing_suppression_comment(list.span.end) {
+        return;
+    }
     let comments = f.context().comments().comments_before(first.start);
     let same_line = comments.iter().take_while(|comment| !comment.preceded_by_newline()).count();
     let count = comments[..same_line]

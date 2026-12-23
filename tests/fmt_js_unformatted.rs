@@ -1217,6 +1217,14 @@ const COMMENT_IN_ARRAY_TYPE: &str = "type A = number[ /* one
 two */ ] | string
 ";
 
+const SUPPRESSED_SIGNATURES: &str = "export // prettier-ignore
+function h(a: b): c /* c */;
+export default // prettier-ignore
+function h(a: b): c /* c */;
+export // prettier-ignore
+import a = b.c /* c */;
+";
+
 const COMMENTS_BEHIND_NO_BREAK_SPACES: &str = "throw a // b
  /* c */;
 d // e
@@ -1933,6 +1941,11 @@ fn nested_ternaries_take_time_in_proportion_to_their_depth() {
         let printed = format_stdin(rasp, &["fmt"], options, "a.jsx", &source);
         assert_eq!(printed.matches('?').count(), 60);
     }
+}
+
+#[test]
+fn a_suppressed_exported_signature_prints_its_comment_once() {
+    assert_matches_prettier("a.ts", SUPPRESSED_SIGNATURES);
 }
 
 #[test]

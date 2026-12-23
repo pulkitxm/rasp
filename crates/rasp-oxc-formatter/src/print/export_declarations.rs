@@ -226,6 +226,7 @@ impl<'a> FormatWrite<'a> for AstNode<'_, 'a, ExportDefaultDeclaration<'a>> {
         } else if let ExportDefaultDeclarationKind::FunctionDeclaration(function) =
             &self.declaration
             && let Some(end) = function_content_end(function, f)
+            && !f.comments().is_suppressed(function.span.start)
             && !f.comments().has_trailing_suppression_comment(end)
         {
             format_content_without_comments_after(&declaration, end, f);
@@ -271,7 +272,10 @@ impl<'a> FormatWrite<'a> for AstNode<'_, 'a, ExportDeclaration<'a>> {
         // No semicolon here: the declaration prints its own,
         // together with its trailing comments
         match end {
-            Some(end) if !f.comments().has_trailing_suppression_comment(end) => {
+            Some(end)
+                if !f.comments().is_suppressed(self.declaration.span().start)
+                    && !f.comments().has_trailing_suppression_comment(end) =>
+            {
                 format_content_without_comments_after(&declaration, end, f);
             }
             _ => write!(f, declaration),
