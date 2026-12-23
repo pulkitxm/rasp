@@ -39,6 +39,7 @@ fn quiet() {
 
 fn config(root: &Path) -> Result<FluffConfig> {
     reading_settings(root, || {
+        let root = dunce::simplified(root);
         settings::check_files(root)?;
         let config = FluffConfig::from_path(root, None, false, None)
             .map_err(|error| anyhow!("{}", error.value))?;
@@ -69,6 +70,7 @@ fn reading_settings<T>(root: &Path, read: impl FnOnce() -> Result<T>) -> Result<
 }
 
 fn config_for(config: &FluffConfig, file: &Path) -> Result<FluffConfig> {
+    let file = dunce::simplified(file);
     settings::check_files(file)?;
     let config = config
         .make_child_from_path(file)
@@ -232,7 +234,7 @@ pub(crate) fn format(path: &Path, text: &str) -> Result<String> {
 fn formatter(path: &Path) -> Result<Rc<SqlFormatter>> {
     let root = std::env::current_dir()?;
     let above = reading_settings(&root, || settings::read(&root))?;
-    let own = settings::read(path)?;
+    let own = settings::read(dunce::simplified(path))?;
     let known = FORMATTERS.with_borrow(|known| {
         known
             .iter()
@@ -319,6 +321,7 @@ struct Limits {
 
 impl Limits {
     fn new(config: &FluffConfig, file: &Path) -> Self {
+        let file = dunce::simplified(file);
         let config = settings::check_files(file)
             .ok()
             .and_then(|()| config.make_child_from_path(file).ok());
