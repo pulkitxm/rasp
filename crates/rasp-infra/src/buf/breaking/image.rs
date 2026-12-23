@@ -4,8 +4,8 @@ Copyright 2020-2026 Buf Technologies, Inc.
 Licensed under the Apache License, Version 2.0, see LICENSE-APACHE and NOTICE.
 */
 
-use std::cell::OnceCell;
-use std::collections::{BTreeMap, BTreeSet};
+use std::cell::{OnceCell, RefCell};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 use super::super::compile::reachable;
 use super::super::eval::Evaluated;
@@ -36,6 +36,7 @@ pub(in crate::buf) struct Side<'i> {
     evaluated: &'i [Option<Evaluated>],
     externals: &'i [&'i str],
     located: Vec<OnceCell<Locations>>,
+    pub(super) numbers: RefCell<HashMap<At, HashMap<i128, usize>>>,
 }
 
 pub(super) struct Image<'i> {
@@ -63,6 +64,7 @@ impl<'i> Side<'i> {
             evaluated,
             externals,
             located: program.units.iter().map(|_| OnceCell::new()).collect(),
+            numbers: RefCell::default(),
         }
     }
 

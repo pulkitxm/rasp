@@ -4,6 +4,8 @@ Copyright 2020-2026 Buf Technologies, Inc.
 Licensed under the Apache License, Version 2.0, see LICENSE-APACHE and NOTICE.
 */
 
+use std::collections::HashMap;
+
 use super::super::eval::Item;
 use super::super::features::Feature;
 use super::super::link::{Found, Symbol, SymbolKind};
@@ -208,17 +210,31 @@ impl Side<'_> {
             })
     }
 
+    fn value_at(&self, ty: At, number: i128) -> Option<At> {
+        let mut numbers = self.numbers.borrow_mut();
+        let known = numbers.entry(ty).or_insert_with(|| {
+            let mut first = HashMap::new();
+            for (number, _, at) in self.enum_values(ty) {
+                first.entry(number).or_insert(at.at);
+            }
+            first
+        });
+        Some(At {
+            at: *known.get(&number)?,
+            ..ty
+        })
+    }
+
     fn enum_default(&self, field: At, symbol: Symbol) -> Option<Value> {
         let ty = Self::type_symbol(symbol);
-        let mut values = self.enum_values(ty);
         let set = self.evaluated(field.unit)?.defaults.get(&field.at);
-        let (number, name, _) = match set {
-            Some(Item::Enum(set) | Item::Int(set)) => {
-                values.find(|(number, _, _)| number == set)?
-            }
-            _ => values.next()?,
+        let (number, at) = if let Some(Item::Enum(set) | Item::Int(set)) = set {
+            (*set, self.value_at(ty, *set)?)
+        } else {
+            let (number, _, at) = self.enum_values(ty).next()?;
+            (number, at)
         };
-        let text = format!("{}.{name}", self.ty(ty)?.name);
+        let text = format!("{}.{}", self.ty(ty)?.name, self.member(at)?.name);
         Some(Value::Enum(number, text))
     }
 

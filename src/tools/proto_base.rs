@@ -108,10 +108,17 @@ fn objects(
 ) -> Vec<Object> {
     let mut output = Vec::new();
     for line in listing.split(|byte| *byte == 0) {
-        let Some((head, path)) = std::str::from_utf8(line)
-            .ok()
-            .and_then(|line| line.split_once('\t'))
-        else {
+        let Ok(line) = std::str::from_utf8(line) else {
+            let shown = String::from_utf8_lossy(line);
+            let shown = shown.split_once('\t').map_or("", |(_, path)| path);
+            if is_wanted(shown) {
+                note(format!(
+                    "the name of {above}{shown} is not UTF-8, so changes in it are not reported"
+                ));
+            }
+            continue;
+        };
+        let Some((head, path)) = line.split_once('\t') else {
             continue;
         };
         let mut parts = head.split(' ');
@@ -252,6 +259,33 @@ impl Base {
         let ignored = ignored(root, top, &self.absent)?;
         let gone = self.absent.iter().filter(|path| !ignored.contains(*path));
         self.gone = gone.cloned().collect();
+        if self.gone.is_empty() {
+            return Ok(());
+        }
+        let index = git::index(top)?;
+        let root = root.canonicalize().unwrap_or_else(|_| root.to_path_buf());
+        let is_sparse = |path: &String| {
+            let entry = index.get(&root.join(path));
+            entry.is_some_and(|entry| entry.absent_on_purpose)
+        };
+        let sparse: BTreeSet<String> = self
+            .gone
+            .iter()
+            .filter(|path| is_sparse(path))
+            .cloned()
+            .collect();
+        if let Some(first) = sparse.first() {
+            let files = if sparse.len() == 1 {
+                "file is"
+            } else {
+                "files are"
+            };
+            note(format!(
+                "{} {files} left out of this checkout and not compared, the first is {first}",
+                sparse.len()
+            ));
+            self.gone = self.gone.difference(&sparse).cloned().collect();
+        }
         Ok(())
     }
 

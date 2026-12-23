@@ -732,6 +732,28 @@ fn a_project_in_a_folder_of_the_repository_is_compared_with_that_folder() {
 }
 
 #[test]
+fn files_that_a_sparse_checkout_leaves_out_are_not_deleted() {
+    let project = users_and_teams(&against("HEAD"));
+    let root = project.path();
+    let sparse = [
+        "sparse-checkout",
+        "set",
+        "--no-cone",
+        "/*",
+        "!/a/v1/team.proto",
+    ];
+    git(root, &sparse);
+    assert!(!root.join("a/v1/team.proto").exists());
+    let run = compare(root, &["."]);
+    assert_eq!(run.code, Some(0), "{:?}", run.found);
+    let note = "1 file is left out of this checkout and not compared, the first is a/v1/team.proto";
+    assert!(run.stderr.contains(note), "{}", run.stderr);
+    std::fs::remove_file(root.join("a/v1/user.proto")).unwrap();
+    let found = compare(root, &["."]).found;
+    assert_eq!(found, ["a/v1/user.proto:1 buf/FILE_NO_DELETE"]);
+}
+
+#[test]
 fn files_that_git_ignores_now_are_not_deleted() {
     let project = users_and_teams(&against("HEAD"));
     let root = project.path();

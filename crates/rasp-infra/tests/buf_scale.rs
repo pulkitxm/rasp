@@ -1,7 +1,7 @@
 use std::fmt::Write as _;
 use std::time::{Duration, Instant};
 
-use rasp_infra::buf::{Memory, Report, lint};
+use rasp_infra::buf::{Memory, Report, breaking, lint};
 use rasp_infra::limit::within;
 use rasp_infra::proto::format;
 
@@ -120,4 +120,51 @@ fn many_uses_of_a_name_that_a_message_repeats_are_quick() {
     let (report, time) = run([("p/a.proto".to_owned(), text)]);
     assert_ne!(report.findings.len(), 0);
     assert!(time < Duration::from_secs(60), "{time:?}");
+}
+
+#[test]
+fn many_fields_with_one_large_enum_that_moves_are_compared_quickly() {
+    let large = |last: usize| {
+        let values: Vec<String> = (0..20_000).map(|at| format!("V{at} = {at};")).collect();
+        let values = values.join(
+            "
+",
+        );
+        format!("enum E {{\n{values}}}\nmessage M {{ optional E e = 1 [default = V{last}]; }}")
+    };
+    let fields = |ty: &str, last: usize| -> String {
+        let field = |at: usize| format!("optional {ty} f{at} = {at} [default = V{last}];");
+        let fields: Vec<String> = (1..4000).map(field).collect();
+        fields.join(
+            "
+",
+        )
+    };
+    let side = |text: String| -> Memory {
+        let config = "version: v2\nbreaking:\n  use: [FILE, WIRE, WIRE_JSON]\n".to_owned();
+        let text = format!("syntax = \"proto2\";\npackage p;\n{text}\n");
+        [
+            ("buf.yaml".to_owned(), config),
+            ("a.proto".to_owned(), text),
+        ]
+        .into_iter()
+        .collect()
+    };
+    let old = format!(
+        "message O {{\n{}\n}}\nmessage F {{\n{}}}",
+        large(0),
+        fields("O.E", 19_999)
+    );
+    let new = format!("{}\nmessage F {{\n{}}}", large(0), fields("E", 19_998));
+    let start = Instant::now();
+    let report = breaking(&side(new), ".", &side(old), ".").unwrap();
+    let time = start.elapsed();
+    let count = |rule: &str| {
+        let rules = report.findings.iter().map(|finding| finding.rule);
+        rules.filter(|found| *found == rule).count()
+    };
+    assert_eq!(count("FIELD_SAME_DEFAULT"), 3999);
+    assert_eq!(count("FIELD_SAME_TYPE"), 3999);
+    assert_eq!(count("FIELD_WIRE_COMPATIBLE_TYPE"), 0);
+    assert!(time < Duration::from_secs(20), "{time:?}");
 }

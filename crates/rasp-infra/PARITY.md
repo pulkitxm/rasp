@@ -2,7 +2,7 @@
 
 Last update: 2026-12-22
 
-The code of `rasp fmt` and `rasp lint` for Terraform and Protocol Buffers is in this crate. It replaces `terraform fmt`, `tflint`, `buf format` and `buf lint`. This page says how close it is to them, and how to measure that again.
+The code of `rasp fmt` and `rasp lint` for Terraform and Protocol Buffers is in this crate. It replaces `terraform fmt`, `tflint`, `buf format`, `buf lint` and `buf breaking`. This page says how close it is to them, and how to measure that again.
 
 ## How to compare
 
@@ -14,6 +14,7 @@ cargo build --locked
 python3 scripts/infra-parity.py WORK --report differences.json
 python3 scripts/infra-parity.py WORK --random 1 --count 60
 python3 scripts/infra-parity.py WORK --random 2 --count 250
+python3 scripts/infra-parity.py WORK --breaking 1 --count 120
 ```
 
 `--kind`, `--only` and `--shard 1/4` run a part. The versions are terraform 1.17.3, tflint 0.66.0 and buf 1.76.0. The own configurations of the repositories are used. Two parts of them are removed, for both sides, because they need a download: `plugin` blocks other than `terraform`, and `deps` with `buf.lock`.
@@ -38,7 +39,33 @@ The corpus has 240 Terraform and 248 Protobuf repositories. Another run of the s
 | `buf format` deletes a comment, or `k8s.min.proto`, which rasp formats only when it is named |                 | 2              |
 | Changed by a second run of rasp                                                              | 0               | 0              |
 
-### Terraform lint
+### Protobuf breaking changes
+
+`against` under `[lint.protobuf]` in `rasp.toml` names a commit, tag or branch. `rasp lint` then compares each module with its state there, with the rules of `buf breaking`.
+
+### What is covered
+
+- Every rule and category of `buf.yaml` version v1beta1, v1 and v2, with `use`, `except`, `ignore`, `ignore_only` and `ignore_unstable_packages`, for each module.
+- 56 of the 59 tests in `breaking_test.go` of buf, and 19 more changes whose results come from buf. The other three tests need plugins or policies.
+- The old files are compiled with their own configuration, and the current configuration chooses the rules, as in buf.
+- Old files from git: a project in a folder of the repository, links, and submodules at the commit that they had. Only `.proto` files, the configurations of buf and links are read.
+- The run fails when it cannot compare: the commit is unknown, git is missing, one side does not compile, or a workspace has fewer modules than before.
+
+### Not covered
+
+- `plugins` and `policies` are not asked for breaking changes. A note says so.
+- The old files of a submodule that is not checked out, or whose commit is missing. A note names it when its files are there now.
+
+### Differences on purpose
+
+- buf gives no path for a deleted file or package. rasp names the old path of the file, line 1.
+- buf compares only in the folder where it starts. rasp compares the module of each `.proto` file, and also modules whose files are all gone.
+- A breaking change in a file that was not chosen on the command line is a note with the number of changes and the first place.
+- A file that git ignores now, or that a sparse checkout leaves out, is not a deleted file.
+- When the commit has no `.proto` files, nothing can break. buf stops with an error.
+- buf stops at a module with its own copy of a file of `google/protobuf`, with "has a name conflict", and at message sets. rasp compares such modules.
+
+## Terraform lint
 
 | Result                                                                                        | Count   |
 | --------------------------------------------------------------------------------------------- | ------- |
@@ -61,6 +88,10 @@ The corpus has 240 Terraform and 248 Protobuf repositories. Another run of the s
 | Only buf, see "Not covered" and "Differences on purpose"               | 24     |
 | Only rasp, in a folder that compiles                                   | 0      |
 | Only rasp, in a folder where buf stops at a file that does not compile | 82420  |
+
+### Protobuf breaking changes
+
+NUMBERS
 
 ### Random changes
 
@@ -140,7 +171,6 @@ A note or an error names each of these when it occurs:
 
 These have no note:
 
-- `breaking` is read only to check its names and paths. `buf breaking` itself is not part of this.
 - A map with a key of type `bytes` in CEL gives a value where cel-go gives an error.
 - `json_name` of enum values with `pb.enumvalue.json`.
 - Inputs that make protocompile report an internal error.

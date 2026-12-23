@@ -32,6 +32,7 @@ mod wkt;
 mod workspace;
 mod yaml;
 
+use std::cell::Cell;
 use std::collections::{BTreeSet, HashMap, VecDeque};
 
 use crate::limit;
@@ -475,7 +476,9 @@ impl Run<'_, '_> {
 
     fn against(&self, old_files: &impl Files, old_input: &str) -> Result<Report, Stop> {
         self.compiles("")?;
-        compiled(old_files, old_input, |old| {
+        let is_read = Cell::new(false);
+        let result = compiled(old_files, old_input, |old| {
+            is_read.set(true);
             old.compiles("the old files do not compile: ")?;
             let (side, old_side) = (self.side(), old.side());
             let (new_images, old_images) = (self.compared(&side), old.compared(&old_side));
@@ -492,6 +495,12 @@ impl Run<'_, '_> {
                 report.findings = sorted(compare(new_images, &old_images)?);
             }
             Ok(report)
+        });
+        result.map_err(|stop| match stop {
+            Stop::Error(message) if !is_read.get() => {
+                Stop::Error(format!("the old files cannot be read: {message}"))
+            }
+            stop => stop,
         })
     }
 

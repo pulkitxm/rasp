@@ -4,6 +4,8 @@ Copyright 2020-2026 Buf Technologies, Inc.
 Licensed under the Apache License, Version 2.0, see LICENSE-APACHE and NOTICE.
 */
 
+use std::collections::HashMap;
+
 use super::super::link::Found;
 use super::super::names::{last_name, quote};
 use super::super::option::Place as Owner;
@@ -283,12 +285,16 @@ impl Comparison<'_, '_> {
         if last_name(names.0) != last_name(names.1) {
             return false;
         }
-        let held: std::collections::HashMap<&str, i128> = new_side
-            .enum_values(Side::type_symbol(ty))
-            .map(|(number, name, _)| (name, number))
-            .collect();
-        let mut old_values = old_side.enum_values(Side::type_symbol(old_ty));
-        old_values.all(|(number, name, _)| held.get(name) == Some(&number))
+        let (ty, old_ty) = (Side::type_symbol(ty), Side::type_symbol(old_ty));
+        let mut extended = self.extended.borrow_mut();
+        *extended.entry((ty, old_ty)).or_insert_with(|| {
+            let held: HashMap<&str, i128> = new_side
+                .enum_values(ty)
+                .map(|(number, name, _)| (name, number))
+                .collect();
+            let mut old_values = old_side.enum_values(old_ty);
+            old_values.all(|(number, name, _)| held.get(name) == Some(&number))
+        })
     }
 
     fn string_options(&mut self, pair: Pair) {

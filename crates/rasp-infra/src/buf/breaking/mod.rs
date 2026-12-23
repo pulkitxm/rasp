@@ -14,7 +14,8 @@ mod scope;
 mod service;
 mod value;
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::cell::RefCell;
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 use super::Finding;
 use super::config::{Breaking, Settings};
@@ -33,6 +34,7 @@ struct Comparison<'c, 'i> {
     config: &'c Breaking,
     rules: &'c Selection,
     findings: &'c mut BTreeSet<Finding>,
+    extended: RefCell<HashMap<(At, At), bool>>,
 }
 
 #[derive(Clone, Copy)]
@@ -143,6 +145,7 @@ pub(super) fn compare(
             config,
             rules,
             findings: &mut findings,
+            extended: RefCell::default(),
         };
         comparison.run();
     }
@@ -161,6 +164,7 @@ pub(super) fn removed(new: &Side<'_>, old: &Compared<'_, '_>) -> Result<BTreeSet
             config,
             rules: config.rules.as_ref().map_err(Clone::clone)?,
             findings: &mut findings,
+            extended: RefCell::default(),
         };
         comparison.run();
     }

@@ -174,3 +174,30 @@ fn a_module_less_cannot_be_compared() {
         Some("input contained 1 images, whereas against contained 2 images".to_owned())
     );
 }
+
+#[test]
+fn an_error_names_the_side_that_has_it() {
+    let side =
+        |config: &str, text: &str| Memory::from_iter([("buf.yaml", config), ("a.proto", text)]);
+    let (config, text) = ("version: v2\n", "syntax = \"proto3\";\n");
+    let good = side(config, text);
+    let error = |new: &Memory, old: &Memory| breaking(new, ".", old, ".").err();
+    assert_eq!(
+        error(&good, &side("version: v9\n", text)),
+        Some(
+            "the old files cannot be read: decode buf.yaml: unknown file version: \"v9\""
+                .to_owned()
+        )
+    );
+    assert_eq!(
+        error(
+            &good,
+            &side(config, "syntax = \"proto3\";\nmessage A { B b = 1; }\n")
+        ),
+        Some("the old files do not compile: a.proto:2: cannot find `B` in this scope".to_owned())
+    );
+    assert_eq!(
+        error(&side("version: v9\n", text), &good),
+        Some("decode buf.yaml: unknown file version: \"v9\"".to_owned())
+    );
+}
