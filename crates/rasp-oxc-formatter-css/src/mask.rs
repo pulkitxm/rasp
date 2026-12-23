@@ -167,17 +167,10 @@ fn signed_percentage(source: &str, percent: usize) -> Option<Range<usize>> {
     let number = number_start(source, percent);
     let operand = source[..number].strip_suffix(['+', '-'])?;
     let is_glued = operand.ends_with(|c: char| ")]%_\"'".contains(c) || c.is_ascii_alphanumeric());
-    (number < percent && is_glued && !follows_exponent(source, number))
-        .then_some(percent..percent + 1)
-}
-
-fn follows_exponent(source: &str, end: usize) -> bool {
-    let near = &source[source.floor_char_boundary(end.saturating_sub(LONGEST_LIST))..end];
-    let statement = &near[near.rfind([';', '{', '}']).map_or(0, |at| at + 1)..];
-    statement
-        .as_bytes()
-        .windows(3)
-        .any(|bytes| matches!(bytes, [digit, b'e' | b'E', b'+' | b'-'] if digit.is_ascii_digit()))
+    let is_exponent = operand
+        .strip_suffix(['e', 'E'])
+        .is_some_and(|base| base.ends_with(|c: char| c.is_ascii_digit() || c == '.'));
+    (number < percent && is_glued && !is_exponent).then_some(percent..percent + 1)
 }
 
 fn numbered_lookup(source: &str, open: usize) -> Option<Range<usize>> {
