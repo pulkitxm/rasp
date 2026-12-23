@@ -64,7 +64,7 @@ Two more, found by hand:
 - `clang-format` splits a file path in a macro or an include, such as `#define P <my-x/b.h> // x`, into `<my - x / b.h>`. rasp keeps it.
 - With `RemoveParentheses`, the arguments of a macro keep their parentheses. clang-format turns `MOCK_METHOD(int, Foo, (int), (override))` into code that does not compile. A name without lowercase letters counts as a macro.
 - With `RemoveParentheses`, the parentheses in `Widget w((Gadget()));` stay. Without them the line declares a function. The parentheses in `A<b, (c > d), e>` stay too, because the `>` would end the template arguments, and so do those of `return (x);` in a lambda with `-> decltype(auto)`.
-- With `RemoveSemicolon`, the `;` after `auto f = SOME_MACRO(int i) { ... };` stays. The macro can stand for a lambda or a type.
+- With `RemoveSemicolon`, the `;` after `auto f = SOME_MACRO(int i) { ... };` stays, and so does the one after a macro with a body that no result type precedes, as in `TEST(a, b) { ... };`. The macro can stand for a lambda or a type.
 - An escape with braces, such as `\N{LATIN SMALL LETTER E}` or `\x{1f}`, is never split over two strings.
 - With `InsertBraces`, a macro without a semicolon counts as the whole body of an `if` or a loop only when the next line is less indented, or an `else` or a `}` follows. In other cases the file is reported and left as it is, because `WITH_LOCK(m)` may need the statement after it.
 - With `QualifierAlignment: Left`, `enum X const e` stays as it is. clang-format writes `enum const X e`, which is not valid.

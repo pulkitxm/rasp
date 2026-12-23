@@ -9,7 +9,7 @@ use crate::kinds::{Kind, Kw, ObjC, TT};
 use crate::line::Line;
 use crate::replacements::{Replacement, Replacements};
 use crate::style::{EnumTrailingCommaStyle, FormatStyle};
-use crate::token::{FormatToken, OptTok, Tok, names_a_macro};
+use crate::token::{FormatToken, OptTok, Tok, follows_a_result_type, names_a_macro};
 
 const FOUNDATION_IDENTIFIERS: [&str; 75] = [
     "CGFloat",
@@ -280,15 +280,12 @@ pub fn starts_with_a_macro(l_brace: Tok<'_>) -> bool {
         return false;
     };
     names_a_macro(name.text.get())
-        && name.previous_non_comment().is_none_or(|before| {
-            before.is((
-                Kind::Semi,
-                Kind::LBrace,
-                Kind::RBrace,
-                Kind::Equal,
-                Kind::KwReturn,
-            ))
-        })
+        && !follows_a_result_type(
+            std::iter::successors(name.previous_non_comment(), |tok| {
+                tok.previous_non_comment()
+            })
+            .map(|tok| Some(tok.text.get())),
+        )
 }
 
 fn called_name(last: Tok<'_>) -> Option<Tok<'_>> {

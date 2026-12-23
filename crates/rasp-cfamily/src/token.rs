@@ -328,36 +328,106 @@ const CPP_NON_KEYWORD_TYPES: [&str; 14] = [
 
 const NEARBY: usize = 256;
 
-pub fn starts_a_declaration<'t>(backwards: impl Iterator<Item = Option<&'t str>>) -> bool {
-    let mut backwards = backwards
-        .take(NEARBY)
-        .map(Option::unwrap_or_default)
-        .peekable();
+type Codes<'i, 't> = std::iter::Peekable<&'i mut dyn Iterator<Item = &'t str>>;
+
+fn is_word(code: &str) -> bool {
+    code.starts_with(|c: char| c.is_alphanumeric() || c == '_')
+}
+
+fn skip_a_group(codes: &mut Codes<'_, '_>) -> bool {
     let mut depth = 0_usize;
-    let mut has_type = false;
-    let mut follows_a_declarator = false;
-    let mut is_a_group = false;
-    while let Some(code) = backwards.next() {
-        let is_word = code.starts_with(|c: char| c.is_alphanumeric() || c == '_');
-        let next = backwards.peek().copied().unwrap_or_default();
+    for code in codes.by_ref() {
         match code {
-            ")" | "]" => {
-                is_a_group |= !has_type;
-                depth += 1;
+            ")" | "]" | "}" => depth += 1,
+            "(" | "[" | "{" => {
+                depth = depth.saturating_sub(1);
+                if depth == 0 {
+                    return true;
+                }
             }
-            "(" if depth > 0 => {
-                depth -= 1;
-                if depth == 0
-                    && std::mem::take(&mut is_a_group)
-                    && !names_a_type_of_an_expression(next)
-                {
+            _ => {}
+        }
+    }
+    false
+}
+
+fn skip_angles(codes: &mut Codes<'_, '_>) -> bool {
+    let mut depth = 0_usize;
+    while let Some(&code) = codes.peek() {
+        match code {
+            ")" | "]" | "}" => {
+                if !skip_a_group(codes) {
+                    return false;
+                }
+                continue;
+            }
+            "(" | "[" | "{" | ";" => return false,
+            "<" => depth = depth.saturating_sub(1),
+            _ if is_closing_angle(code) => depth += code.len(),
+            _ => {}
+        }
+        codes.next();
+        if depth == 0 {
+            return true;
+        }
+    }
+    false
+}
+
+fn skip_a_declarator(codes: &mut Codes<'_, '_>) -> bool {
+    loop {
+        match codes.peek() {
+            Some(&")") => return skip_a_group(codes),
+            Some(&code) if is_closing_angle(code) => {
+                if !skip_angles(codes) {
+                    return false;
+                }
+                if codes.next_if(|code| is_word(code)).is_none() {
                     return false;
                 }
             }
-            "[" if depth > 0 => depth -= 1,
-            _ if depth > 0 => {}
+            Some(&code) if is_word(code) => {
+                codes.next();
+            }
+            _ => return false,
+        }
+        if codes.next_if_eq(&"::").is_none()
+            || !codes
+                .peek()
+                .is_some_and(|code| is_word(code) || is_closing_angle(code))
+        {
+            return true;
+        }
+    }
+}
+
+pub fn starts_a_declaration<'t>(backwards: impl Iterator<Item = Option<&'t str>>) -> bool {
+    let mut backwards = backwards.take(NEARBY).map(Option::unwrap_or_default);
+    let backwards: &mut dyn Iterator<Item = &'t str> = &mut backwards;
+    let mut codes = backwards.peekable();
+    if !skip_a_declarator(&mut codes) {
+        return false;
+    }
+    let mut has_type = false;
+    let mut is_first = true;
+    let mut follows_a_declarator = false;
+    while let Some(&code) = codes.peek() {
+        let is_first = std::mem::take(&mut is_first);
+        match code {
+            ")" | "]" => {
+                if !skip_a_group(&mut codes) {
+                    return false;
+                }
+                let next = codes.peek().copied().unwrap_or_default();
+                if is_first && !names_a_type_of_an_expression(next) {
+                    return false;
+                }
+                continue;
+            }
             "" | ";" | "{" | "}" | "else" | "do" => return has_type,
             "(" => {
+                codes.next();
+                let next = codes.next().unwrap_or_default();
                 return has_type && matches!(next, "if" | "for" | "while" | "switch" | "constexpr");
             }
             "return" | "co_return" | "co_yield" | "co_await" | "throw" | "new" | "delete"
@@ -366,16 +436,41 @@ pub fn starts_a_declaration<'t>(backwards: impl Iterator<Item = Option<&'t str>>
             {
                 return false;
             }
-            "," if !has_type => follows_a_declarator = true,
-            ">" | "*" | "&" | "&&" => {}
+            "," if is_first => {
+                follows_a_declarator = true;
+                has_type = true;
+            }
             _ if follows_a_declarator => {}
-            "::" | "<" | "," | "..." | ":" if has_type => {}
-            _ if is_word => {}
+            _ if is_closing_angle(code) => {
+                if !skip_angles(&mut codes) {
+                    return false;
+                }
+                continue;
+            }
+            _ if is_word(code) => has_type = true,
+            "*" | "&" | "&&" => {}
+            "::" | "..." | ":" if has_type => {}
             _ => return false,
         }
-        has_type = true;
+        codes.next();
     }
-    has_type && depth == 0
+    has_type
+}
+
+pub fn follows_a_result_type<'t>(backwards: impl Iterator<Item = Option<&'t str>>) -> bool {
+    let mut backwards = backwards.take(NEARBY).map(Option::unwrap_or_default);
+    let backwards: &mut dyn Iterator<Item = &'t str> = &mut backwards;
+    let mut codes = backwards.peekable();
+    match codes.peek().copied().unwrap_or_default() {
+        "*" | "&" | "&&" | "::" | "~" => true,
+        "static" | "typedef" | "const" | "inline" | "extern" | "constexpr" | "volatile"
+        | "friend" | "virtual" | "explicit" | "return" | "throw" | "co_return" | "co_yield"
+        | "co_await" | "else" | "do" | "case" | "new" => false,
+        code if is_closing_angle(code) => {
+            skip_angles(&mut codes) && codes.next() != Some("template")
+        }
+        code => is_word(code) && code.contains(|c: char| c.is_lowercase()),
+    }
 }
 
 fn names_a_type_of_an_expression(word: &str) -> bool {

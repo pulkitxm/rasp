@@ -282,6 +282,19 @@ struct Scan<'a> {
 }
 
 impl<'a> Scan<'a> {
+    fn has_a_file_argument(&self, text: &str, start: usize, length: usize) -> bool {
+        let (path, rest) = text
+            .get(start..)
+            .and_then(|text| text.split_at_checked(length))
+            .unwrap_or_default();
+        path.contains(['/', '.'])
+            && rest.trim_start().starts_with([')', ','])
+            && self
+                .items
+                .last()
+                .is_some_and(|last| last.is("(") || last.is(","))
+    }
+
     fn end_directive(&mut self) {
         if !std::mem::take(&mut self.directive.is_open) {
             return;
@@ -615,8 +628,9 @@ impl Rules<'_> {
                     let rest = text.get(stop..).unwrap_or_default();
                     let note = rest.split('\n').next().unwrap_or_default().trim();
                     let is_repeated = self.style.sort_includes.enabled
-                        && note.starts_with("//")
-                        && !note.ends_with('\\')
+                        && (note.starts_with("//") && !note.ends_with('\\')
+                            || note.starts_with("/*")
+                                && note.find("*/").is_some_and(|end| end + 2 == note.len()))
                         && line
                             .split_once(' ')
                             .is_some_and(|(_, name)| is_header(name))
@@ -642,14 +656,7 @@ impl Rules<'_> {
             if token.kind == Kind::Less
                 && scan.directive.is_open
                 && let Some(length) = text.get(start..).and_then(path_in_angles)
-                && (scan.starts_macro_body()
-                    || scan
-                        .items
-                        .last()
-                        .is_some_and(|last| last.is("(") || last.is(","))
-                        && text
-                            .get(start..start + length)
-                            .is_some_and(|path| path.contains(['/', '.'])))
+                && (scan.starts_macro_body() || scan.has_a_file_argument(text, start, length))
             {
                 end = start + length;
                 scan.directive.words += 1;

@@ -6,6 +6,7 @@ struct Call<'a> {
     name: &'a str,
     count: usize,
     limit: usize,
+    is_defined: bool,
 }
 
 #[derive(Default)]
@@ -20,6 +21,18 @@ impl EndedCalls<'_> {
     }
 }
 
+enum Bracket<'a> {
+    Brace,
+    Parenthesis(Option<Call<'a>>),
+}
+
+#[derive(PartialEq, Eq)]
+enum Directive {
+    None,
+    Open,
+    Defines,
+}
+
 pub(super) fn ended_by_a_line<'a>(
     text: &'a str,
     lang: LangOpts,
@@ -27,11 +40,14 @@ pub(super) fn ended_by_a_line<'a>(
 ) -> EndedCalls<'a> {
     let mut calls = EndedCalls::default();
     let mut lexer = RawLexer::new(text, lang);
-    let mut open: Vec<Option<Call<'a>>> = Vec::new();
+    let mut open: Vec<Bracket<'a>> = Vec::new();
+    let mut directive = Directive::None;
     let mut name: Option<Call<'a>> = None;
     let mut last: Option<Call<'a>> = None;
     let mut line_start = 0;
     let mut indent = 0;
+    let mut own_indent = 0;
+    let mut is_deeper = false;
     let mut end = 0;
     let mut starts_line = true;
     loop {
@@ -51,31 +67,69 @@ pub(super) fn ended_by_a_line<'a>(
         }
         let is_first = std::mem::take(&mut starts_line);
         if is_first {
-            indent = width(text.get(line_start..start), tab_width);
+            let own = width(text.get(line_start..start), tab_width);
+            is_deeper = last.as_ref().is_some_and(|call| own >= call.limit);
+            if !gap
+                .trim_end_matches([' ', '\t', '\r', '\n'])
+                .ends_with('\\')
+            {
+                directive = Directive::None;
+            }
+            if directive == Directive::None && !matches!(open.last(), Some(Bracket::Parenthesis(_)))
+            {
+                indent = own;
+            }
+            own_indent = own;
         }
-        if let Some(call) = last.take()
+        if is_first && token.kind == Kind::Hash {
+            directive = Directive::Open;
+        } else if directive == Directive::None
+            && let Some(call) = last.take()
             && is_first
-            && token.kind != Kind::Hash
-            && indent < call.limit
+            && !is_deeper
         {
             calls.ended.insert((call.name, call.count));
         }
         let raw = text.get(start..end).unwrap_or_default();
         let before = name.take();
         match token.kind {
-            Kind::LParen => open.push(before.map(|mut call| {
+            Kind::LParen
+                if before
+                    .as_ref()
+                    .is_some_and(|call| call.is_defined && gap.is_empty()) =>
+            {
+                open.push(Bracket::Parenthesis(None));
+            }
+            Kind::LParen => open.push(Bracket::Parenthesis(before.map(|mut call| {
                 let total = calls.totals.entry(call.name).or_default();
                 *total += 1;
                 call.count = *total;
                 call
-            })),
-            Kind::RParen => last = open.pop().flatten(),
+            }))),
+            Kind::LBrace => open.push(Bracket::Brace),
+            Kind::RBrace => {
+                open.pop();
+            }
+            Kind::RParen => {
+                if let Some(Bracket::Parenthesis(call)) =
+                    open.pop_if(|bracket| matches!(bracket, Bracket::Parenthesis(_)))
+                    && directive == Directive::None
+                {
+                    last = call;
+                }
+            }
             _ if raw.starts_with(|c: char| c.is_alphabetic() || c == '_') => {
                 name = Some(Call {
                     name: raw,
                     count: 0,
-                    limit: if is_first { indent } else { indent + 1 },
+                    limit: if is_first { own_indent } else { indent + 1 },
+                    is_defined: directive == Directive::Defines,
                 });
+                directive = match directive {
+                    Directive::Open if raw == "define" => Directive::Defines,
+                    Directive::Defines => Directive::Open,
+                    other => other,
+                };
             }
             _ => {}
         }

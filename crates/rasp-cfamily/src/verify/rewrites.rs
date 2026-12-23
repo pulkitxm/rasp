@@ -7,7 +7,9 @@ use crate::style::{
     EnumTrailingCommaStyle, FormatStyle, QualifierAlignmentStyle, RemoveParenthesesStyle,
     SortUsingDeclarationsOptions,
 };
-use crate::token::{holds_an_angle, is_in_angles, names_a_macro, starts_a_declaration};
+use crate::token::{
+    follows_a_result_type, holds_an_angle, is_in_angles, names_a_macro, starts_a_declaration,
+};
 use rustc_hash::{FxHashMap, FxHashSet};
 use std::ops::Range;
 
@@ -170,7 +172,7 @@ fn may_lose_its_semicolon(items: &[Item<'_>], partners: &[usize], open: usize) -
             "return" => return false,
             "=" if index == 0 || !items[index - 1].is("operator") => return false,
             "const" | "volatile" | "noexcept" | "override" | "final" | "&" | "&&" => {}
-            "->" | ":" => {
+            "->" | ":" | "requires" => {
                 has_colon |= code == ":";
                 is_after_parameters = true;
             }
@@ -186,12 +188,7 @@ fn starts_with_a_macro(items: &[Item<'_>]) -> bool {
     let Some((name, before)) = items.split_last() else {
         return false;
     };
-    name.code().is_some_and(names_a_macro)
-        && match before.last() {
-            None | Some(Item::DirectiveEnd) => true,
-            Some(Item::Code(code)) => matches!(code.as_ref(), ";" | "{" | "}" | "=" | "return"),
-            _ => false,
-        }
+    name.code().is_some_and(names_a_macro) && !follows_a_result_type(codes_backwards(before))
 }
 
 fn without_empty_statements(items: Vec<Item<'_>>) -> Vec<Item<'_>> {
@@ -280,7 +277,7 @@ fn without_double_parentheses<'a>(style: &FormatStyle, items: Vec<Item<'a>>) -> 
     let mut is_dropped = vec![false; items.len()];
     let returns = style.remove_parentheses == RemoveParenthesesStyle::ReturnStatement;
     let deduced = bodies_that_deduce_references(&items, &partners);
-    let lambdas = bodies_of_lambdas(&items, &partners);
+    let lambdas = bodies_with_their_own_results(&items, &partners);
     let is_argument_of_a_macro = arguments_of_macros(&items, &partners);
     let is_argument_of_a_declaration = arguments_of_declarations(&items, &partners);
     for (open, &close) in partners.iter().enumerate() {
@@ -368,13 +365,11 @@ fn codes_backwards<'i>(items: &'i [Item<'_>]) -> impl Iterator<Item = Option<&'i
 }
 
 fn names_a_variable(items: &[Item<'_>]) -> bool {
-    let Some((name, before)) = items.split_last() else {
-        return false;
-    };
-    let kind = before.last().and_then(Item::code);
-    name.code().is_some_and(starts_with_a_letter)
-        && !kind.is_some_and(names_a_macro)
-        && starts_a_declaration(codes_backwards(before))
+    let kind = items
+        .len()
+        .checked_sub(2)
+        .and_then(|before| items[before].code());
+    !kind.is_some_and(names_a_macro) && starts_a_declaration(codes_backwards(items))
 }
 
 fn arguments_of_macros(items: &[Item<'_>], partners: &[usize]) -> Vec<bool> {
@@ -420,23 +415,37 @@ fn body_after(items: &[Item<'_>], partners: &[usize], at: usize) -> Option<Range
     (items[open].is("{") && end != usize::MAX).then_some(open..end)
 }
 
-fn bodies_of_lambdas(items: &[Item<'_>], partners: &[usize]) -> Vec<Range<usize>> {
-    let follows_a_capture = |index: usize| {
+fn bodies_with_their_own_results(items: &[Item<'_>], partners: &[usize]) -> Vec<Range<usize>> {
+    let starts_a_body = |index: usize| {
+        if items[index].is("struct") || items[index].is("class") || items[index].is("union") {
+            return true;
+        }
+        let open = partners[index];
         items[index].is("]")
-            && items
-                .get(index + 1)
-                .is_some_and(|next| next.is("(") || next.is("{"))
+            && open != usize::MAX
+            && !open
+                .checked_sub(1)
+                .and_then(|before| items[before].code())
+                .is_some_and(|before| {
+                    matches!(before, ")" | "]")
+                        || starts_with_a_letter(before)
+                            && before != "return"
+                            && before != "co_return"
+                })
     };
     (0..items.len())
-        .filter(|&index| follows_a_capture(index))
+        .filter(|&index| starts_a_body(index))
         .filter_map(|index| {
-            let parameters = index + 1;
-            let at = if items[parameters].is("(") && partners[parameters] != usize::MAX {
-                partners[parameters] + 1
-            } else {
-                parameters
-            };
-            body_after(items, partners, at)
+            let mut at = index + 1;
+            loop {
+                let code = items.get(at)?.code();
+                match code {
+                    Some("{") if partners[at] != usize::MAX => return Some(at..partners[at]),
+                    Some("(" | "[") if partners[at] != usize::MAX => at = partners[at] + 1,
+                    Some(";" | ")" | "]" | "}" | "{" | "=") => return None,
+                    _ => at += 1,
+                }
+            }
         })
         .collect()
 }
@@ -483,9 +492,26 @@ fn bodies_that_deduce_references(items: &[Item<'_>], partners: &[usize]) -> Vec<
                 && items.get(at + 2).is_some_and(|next| next.is("auto"))
                 || items[at].code().is_some_and(|code| names.contains(code))
         })
-        .filter(|&at| !is_defined(&items[..at]))
+        .filter(|&at| !is_defined(&items[..at]) && names_a_result(items, partners, at))
         .filter_map(|at| body_after(items, partners, at))
         .collect()
+}
+
+fn names_a_result(items: &[Item<'_>], partners: &[usize], at: usize) -> bool {
+    if at > 0 && items[at - 1].is("->") {
+        return true;
+    }
+    let mut index = at;
+    while let Some(before) = index.checked_sub(1) {
+        index = before;
+        match items[index].code() {
+            Some(")" | "]" | "}") if partners[index] != usize::MAX => index = partners[index],
+            Some(";" | "{" | "}") => break,
+            Some("(") => return false,
+            _ => {}
+        }
+    }
+    !is_in_angles(codes_backwards(&items[..at]))
 }
 
 fn is_defined(before: &[Item<'_>]) -> bool {
@@ -817,7 +843,15 @@ impl Braces<'_> {
     fn is_keyword(&self, name: &str) -> bool {
         matches!(
             name,
-            "if" | "for" | "while" | "switch" | "do" | "else" | "try" | "catch" | "return"
+            "if" | "for"
+                | "while"
+                | "switch"
+                | "do"
+                | "else"
+                | "try"
+                | "catch"
+                | "return"
+                | "__except"
         ) || self.loops.contains(name)
     }
 
@@ -896,12 +930,24 @@ impl Braces<'_> {
 
     fn body(&mut self) -> Option<()> {
         self.copy_directives();
-        while self.sees("[") && self.items.get(self.at + 1).is_some_and(|next| next.is("[")) {
-            while self.at < self.items.len() && !self.sees("]") {
+        let mut end = self.at;
+        while self.items.get(end).is_some_and(|item| item.is("["))
+            && self.items.get(end + 1).is_some_and(|item| item.is("["))
+        {
+            end += self.items[end..]
+                .iter()
+                .position(|item| item.is("]"))
+                .map_or(self.items.len(), |close| close + 2);
+        }
+        let is_a_hint = self
+            .items
+            .get(self.at + 2)
+            .and_then(Item::code)
+            .is_some_and(|name| matches!(name, "likely" | "unlikely"));
+        if is_a_hint || self.items.get(end).is_some_and(|item| item.is("{")) {
+            while self.at < end {
                 self.copy();
             }
-            self.copy();
-            self.copy();
         }
         if self.sees("{") {
             return self.group("}");
@@ -958,9 +1004,19 @@ impl Braces<'_> {
         let at = self.at;
         self.copy();
         self.group(")")?;
-        let has_body = self.sees("{");
+        let mut has_body = self.sees("{");
         if has_body {
             self.group("}")?;
+            has_body = !self
+                .items
+                .get(self.at)
+                .and_then(Item::code)
+                .is_some_and(|code| {
+                    matches!(
+                        code,
+                        "." | "->" | "," | ";" | "?" | "[" | "=" | "+" | "-" | "<<"
+                    )
+                });
         }
         Some(
             has_body
@@ -976,7 +1032,7 @@ impl Braces<'_> {
         if self.ends_without_semicolon()? {
             return Some(());
         }
-        let tries = self.sees("try");
+        let tries = self.sees("try") || self.sees("__try");
         while self.at < self.items.len() && !self.sees("}") {
             let is_control = self
                 .items
@@ -994,7 +1050,11 @@ impl Braces<'_> {
             if is_control {
                 return Some(());
             }
-            if closes && !self.sees("catch") {
+            if closes
+                && !["catch", "__except", "__finally"]
+                    .iter()
+                    .any(|code| self.sees(code))
+            {
                 return Some(());
             }
         }

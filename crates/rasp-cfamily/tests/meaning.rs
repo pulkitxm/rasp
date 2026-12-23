@@ -351,7 +351,22 @@ fn an_escape_with_braces_is_never_split() {
 fn a_macro_in_front_of_a_body_keeps_its_semicolon() {
     let options = "RemoveSemicolon: true\n";
     stays(options, "auto g = KOKKOS_LAMBDA(int i) { return h(i); };\n");
-    stays(options, "STRUCT(A) { int a; };\n");
+    for code in [
+        "STRUCT(A) { int a; };\n",
+        "static STRUCT(A) { int a; };\n",
+        "extern \"C\" STRUCT(A) { int a; };\n",
+        "template <class T> STRUCT(A) { int a; };\n",
+        "STRUCT(A) ATTR(1) { int a; };\n",
+        "int a = SUM(x) { return h(x); };\n",
+    ] {
+        stays(options, code);
+    }
+    becomes(
+        options,
+        "x.cpp",
+        "std::vector<int> TEST(int a) { b(); };\n",
+        "std::vector<int> TEST(int a) { b(); }\n",
+    );
     becomes(
         options,
         "x.cpp",
@@ -385,6 +400,11 @@ fn parentheses_that_make_a_variable_stay() {
         "T *p((A()));",
         "for (T x((A())); x;)\n    ;",
         "if (T x((A())); x)\n    ;",
+        "std::array<char, N + 1> x((A()));",
+        "Matrix<double, 'a'> x((A()));",
+        "int n::y((A()));",
+        "T n::m<int>::x((A()));",
+        "T (&r)((A()));",
     ] {
         stays(options, &format!("void f() {{\n  {body}\n  g();\n}}\n"));
     }
@@ -398,6 +418,10 @@ fn parentheses_that_make_a_variable_stay() {
         ("foo(x, b((c())));", "foo(x, b(c()));"),
         ("y = q(a * b((c())));", "y = q(a * b(c()));"),
         ("return foo((b()));", "return foo(b());"),
+        ("std::foo((b()));", "std::foo(b());"),
+        ("foo<int>((a()));", "foo<int>(a());"),
+        ("(*fn)((a()));", "(*fn)(a());"),
+        ("x = a > foo((b()));", "x = a > foo(b());"),
         ("return /* d */ (x);", "return /* d */ x;"),
     ] {
         becomes(
@@ -449,6 +473,16 @@ fn equal_includes_with_equal_comments_become_one() {
         "x.cpp",
         "#include <vector> // keep\n#include <vector> // keep\n",
         "#include <vector> // keep\n",
+    );
+    becomes(
+        "",
+        "x.cpp",
+        "#include <vector> /* keep */\n#include <vector> /* keep */\n",
+        "#include <vector> /* keep */\n",
+    );
+    stays(
+        "",
+        "#include <vector> /* one */\n#include <vector> /* two */\n",
     );
 }
 
@@ -546,5 +580,72 @@ fn a_chain_of_macros_is_followed_in_one_walk() {
         started.elapsed() < Duration::from_secs(60),
         "{:?}",
         started.elapsed()
+    );
+}
+
+#[test]
+fn a_macro_defined_in_the_file_still_ends_where_the_line_ends() {
+    let options = "InsertBraces: true\n";
+    let head = "#define LOG(x) puts(x);\n#define TWICE(x) LOG(x) LOG(x)\nvoid f() {\n";
+    becomes(
+        options,
+        "x.cpp",
+        &format!("{head}  if (a)\n    LOG(x)\n  c();\n}}\n"),
+        &format!("{head}  if (a) {{\n    LOG(x)\n  }}\n  c();\n}}\n"),
+    );
+}
+
+#[test]
+fn a_macro_after_a_wrapped_condition_is_measured_from_its_first_line() {
+    let options = "InsertBraces: true\n";
+    refused(
+        options,
+        "void f() {\n  if (a &&\n      b) EACH(i)\n    n++;\n}\n",
+    );
+    becomes(
+        options,
+        "x.cpp",
+        "void f() {\n  if (a &&\n      b) LOG(i)\n  n++;\n}\n",
+        "void f() {\n  if (a && b) {\n    LOG(i)\n  }\n  n++;\n}\n",
+    );
+}
+
+#[test]
+fn braces_go_around_whole_statements() {
+    for (code, wanted) in [
+        ("[[fallthrough]];", "[[fallthrough]];"),
+        ("decltype(x){}.f();", "decltype(x){}.f();"),
+        (
+            "__try { b(); } __except (1) { c(); }",
+            "__try {\n      b();\n    } __except (1) {\n      c();\n    }",
+        ),
+    ] {
+        becomes(
+            "InsertBraces: true\n",
+            "x.cpp",
+            &format!("void f() {{\n  if (a) {code}\n  g();\n}}\n"),
+            &format!("void f() {{\n  if (a) {{\n    {wanted}\n  }}\n  g();\n}}\n"),
+        );
+    }
+}
+
+#[test]
+fn other_functions_inside_or_near_decltype_auto_lose_their_parentheses() {
+    let options = "RemoveParentheses: ReturnStatement\n";
+    for (code, wanted) in [
+        (
+            "decltype(auto) f() {\n  auto l = [&] mutable { return (x); };\n  return (l);\n}\n",
+            "decltype(auto) f() {\n  auto l = [&] mutable { return x; };\n  return (l);\n}\n",
+        ),
+        (
+            "int f(decltype(auto) x) { return (x); }\n",
+            "int f(decltype(auto) x) { return x; }\n",
+        ),
+    ] {
+        becomes(options, "x.cpp", code, wanted);
+    }
+    stays(
+        options,
+        "auto x = g([](auto x) -> decltype(auto) { return (x); });\n",
     );
 }

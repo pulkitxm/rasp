@@ -13,7 +13,11 @@ use crate::token::{
 use super::UnwrappedLineParser;
 
 fn names_a_variable(name: Tok<'_>) -> bool {
-    name.has_ident.get() && starts_a_declaration(codes_before(name).map(Some))
+    let codes = std::iter::once(name)
+        .filter(|tok| tok.is_not(Kind::Comment))
+        .map(|tok| tok.text.get())
+        .chain(codes_before(name));
+    starts_a_declaration(codes.map(|code| (!code.contains('"')).then_some(code)))
 }
 
 fn codes_before<'a>(tok: Tok<'a>) -> impl Iterator<Item = &'a str> {
