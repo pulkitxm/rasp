@@ -673,18 +673,15 @@ pub(crate) fn format_all(files: &[(&Path, &str)]) -> Vec<Result<String>> {
         [_, _, ..] => format_together(files),
         _ => None,
     }
-    .map_or_else(
-        || {
-            files
-                .iter()
-                .map(|(path, text)| format(path, text))
-                .collect()
-        },
-        |formatted| formatted.into_iter().map(Ok).collect(),
-    )
+    .unwrap_or_else(|| {
+        files
+            .iter()
+            .map(|(path, text)| format(path, text))
+            .collect()
+    })
 }
 
-fn format_together(files: &[(&Path, &str)]) -> Option<Vec<String>> {
+fn format_together(files: &[(&Path, &str)]) -> Option<Vec<Result<String>>> {
     let on_disk =
         |path: &Path, text: &str| std::fs::read(path).is_ok_and(|disk| disk == text.as_bytes());
     if !files.iter().all(|(path, text)| on_disk(path, text)) {
@@ -695,7 +692,8 @@ fn format_together(files: &[(&Path, &str)]) -> Option<Vec<String>> {
         "--verbose".to_owned(),
     ];
     for (path, _) in files.iter().filter(|(_, text)| !text.is_empty()) {
-        args.push(path.to_str()?.to_owned());
+        let name = path.to_str().filter(|name| !name.contains('\n'))?;
+        args.push(name.to_owned());
     }
     if args.len() == 2 {
         return None;
@@ -717,16 +715,20 @@ fn format_together(files: &[(&Path, &str)]) -> Option<Vec<String>> {
         return None;
     }
     let mut listed = listed.into_iter().peekable();
-    let formatted: Option<Vec<String>> = files
+    let formatted: Option<Vec<Result<String>>> = files
         .iter()
         .map(|(path, text)| {
             if !on_disk(path, text) {
                 return None;
             }
-            match listed.next_if(|name| path.to_str() == Some(name)) {
-                Some(_) => apply_edits(text, edits.next()?),
-                None => Some((*text).to_owned()),
+            if listed.next_if(|name| path.to_str() == Some(name)).is_some() {
+                return apply_edits(text, edits.next()?).map(Ok);
             }
+            Some(if text.is_empty() {
+                Ok(String::new())
+            } else {
+                format(path, text)
+            })
         })
         .collect();
     formatted.filter(|_| listed.next().is_none())

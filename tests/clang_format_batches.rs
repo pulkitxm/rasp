@@ -150,3 +150,52 @@ fn a_file_clang_format_rejects_does_not_stop_the_files_beside_it() {
         assert_eq!(text, "int a;\n", "part{n}.c");
     }
 }
+
+#[test]
+fn a_clang_format_that_prints_nothing_for_a_shared_run_leaves_no_file_unformatted() {
+    let Some(tool) = official() else {
+        return;
+    };
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().join("project");
+    std::fs::create_dir_all(root.join(".git")).unwrap();
+    for n in 0..200 {
+        std::fs::write(root.join(format!("part{n}.c")), "int  a;\n").unwrap();
+    }
+    let script = dir.path().join("clang-format");
+    std::fs::write(&script, format!("#!/bin/sh\nexec '{}'\n", tool.display())).unwrap();
+    std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let output = fmt(&root, &script);
+    assert_eq!(output.status.code(), Some(0), "{output:?}");
+    for n in 0..200 {
+        let text = std::fs::read_to_string(root.join(format!("part{n}.c"))).unwrap();
+        assert_eq!(text, "int a;\n", "part{n}.c");
+    }
+}
+
+#[test]
+fn a_newline_in_a_file_name_does_not_move_edits_to_another_file() {
+    let Some(tool) = official() else {
+        return;
+    };
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    std::fs::create_dir_all(root.join(".git")).unwrap();
+    let ignored = (100..300).fold(String::new(), |all, n| all + &format!("x{n}.c\n"));
+    std::fs::write(root.join(".clang-format-ignore"), ignored).unwrap();
+    let kept = "int  table[] = {1,2};\nint  important_value = 12345;\n";
+    for n in 100..300 {
+        std::fs::write(root.join(format!("x{n}.c")), kept).unwrap();
+        std::fs::write(
+            root.join(format!("x{n}.c\ny.c")),
+            "int  a ;int  bbbbbbbbbbbbbbbbbbbbbbbb ;\n",
+        )
+        .unwrap();
+    }
+    let output = fmt(root, &tool);
+    assert_eq!(output.status.code(), Some(0), "{output:?}");
+    for n in 100..300 {
+        let text = std::fs::read_to_string(root.join(format!("x{n}.c"))).unwrap();
+        assert_eq!(text, kept, "x{n}.c");
+    }
+}
