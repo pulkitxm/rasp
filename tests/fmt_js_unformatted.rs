@@ -5749,6 +5749,55 @@ x = a  .b /* c */ as /* prettier-ignore */ B  <C>;
 x = a  .b /* c */ satisfies /* prettier-ignore */ B  <C>;
 ";
 
+const IGNORED_EXPRESSIONS_IN_TYPE_CASTS: &str = "for (/** @type {T} */ (a.b
+// prettier-ignore
+) of c);
+x = /** @type {T} */ (a.b
+// prettier-ignore
+);
+x = /** @type {T} */ (a  .b // prettier-ignore
+);
+x = /** @type {T} */ (a  .b /* prettier-ignore */);
+x = /** @type {T} */ (/* prettier-ignore */ a  .b);
+x = /** @type {T} */ (
+/* prettier-ignore */ a  .b);
+x = /** @type {T} */ (/* prettier-ignore */ a
+  .b);
+x = /** @type {T} */ (
+/* prettier-ignore */
+ a  .b);
+x = /** @type {T} */ (// prettier-ignore
+ a  .b);
+x = /** @type {T} */ (
+// prettier-ignore
+ a  .b
+);
+x = /** @type {T} */ (a  .b
+/* prettier-ignore */
+);
+x = /** @type {T} */ (a  .b
+/* prettier-ignore */);
+x = /** @type {T} */ (/* prettier-ignore */ [a,
+ b]);
+x = /** @type {T} */ ([a,
+ b] /* prettier-ignore */);
+x = /** @type {T} */ ([a,
+ b] // prettier-ignore
+);
+x = /** @type {T} */ (a  .b) // prettier-ignore
+;
+f(/** @type {T} */ (a
+  .b()
+  .c()) // prettier-ignore
+);
+x = /** @type {T} */ (/* prettier-ignore */ a  .b /* c */);
+x = /** @type {T} */ (/* prettier-ignore */ a  .b // c
+);
+x = /** @type {T} */ (/* prettier-ignore */ a  .b
+// c
+);
+";
+
 const SHORT_CHAINS: &str = "res.status(401).json({ aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa: 1, bbbbbbbbbbbbbbbbbbbbbbbbbbbbbb: 2 });
 const a = { b: jest.fn().mockReturnValue({ aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa: () => 1, bbbbbbbbbbbbbbbbbbbb: 2 }) };
 this.a(1).json({ aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa: 1, bbbbbbbbbbbbbbbbbbbbbbbbbbbbbb: 2 });
@@ -7223,6 +7272,7 @@ fn an_html_comment_is_a_line_comment() {
     let options = r#"{"endOfLine":"auto"}"#;
     for text in [
         "(a <!-- c1\n); <!-- c2\n",
+        "/** @type {T} */ ( /* prettier-ignore */ (a).b <!-- c3\n)();\n",
         "/** @type {T} */ (\n  /* prettier-ignore */ (a).b <!-- c3\n)();\n",
     ] {
         assert_same(options, "a.cjs", text);
@@ -7440,6 +7490,11 @@ fn an_ignore_comment_in_front_of_a_block_is_obeyed() {
 #[test]
 fn an_ignore_comment_around_as_or_satisfies_stays_on_its_side() {
     assert_matches_prettier("a.ts", IGNORE_COMMENTS_AROUND_AS);
+}
+
+#[test]
+fn an_ignored_expression_is_indented_in_its_type_cast() {
+    assert_matches_prettier("a.js", IGNORED_EXPRESSIONS_IN_TYPE_CASTS);
 }
 
 fn assert_keeps(name: &str, source: &str) {

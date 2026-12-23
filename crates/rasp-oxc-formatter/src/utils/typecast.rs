@@ -38,7 +38,10 @@ use crate::{
         JsFormatter,
         comments::gap_segments,
         prelude::*,
-        trivia::{FormatLeadingComments, format_leading_comments, format_trailing_comments},
+        trivia::{
+            FormatLeadingComments, FormatTrailingComments, format_leading_comments,
+            format_trailing_comments,
+        },
     },
     print::{is_hug_shape, write_comments_before_closing_paren},
     utils::{
@@ -291,15 +294,29 @@ where
 ///
 /// A cast target's span excludes its own wrapping parentheses (`preserve_parens: false`),
 /// so a plain verbatim range would print `/** @type {A} */ x`, silently breaking the cast.
-/// Leading comments print only up to the cast comment (`pending` ends with it, see [`TypeCast::Target`]);
-/// the in-paren comments (`(/* c */ x)`) print in place via the verbatim text, which also marks them.
+/// Leading comments print only up to the cast comment (`pending` ends with it, see [`TypeCast::Target`]).
+/// An ignore comment inside of the parentheses keeps the node in them, any other one the parentheses as well.
 /// `pending` is empty when an ancestor printed the cast comment: `/** @type {A} */ (x)⏎// prettier-ignore⏎.b.c()`.
 pub fn write_suppressed_cast_target(span: Span, f: &mut JsFormatter<'_, '_>) -> bool {
     if let Some((pending, verbatim_span)) = cast_target_parens(span, f)
         && (!pending.is_empty() || !f.comments().is_marked_as_type_cast_node(&span))
     {
         write!(f, [FormatLeadingComments::Comments(pending)]);
-        FormatSuppressedNode(verbatim_span).fmt(f);
+        let comments = f.comments();
+        let is_ignored_inside = comments
+            .all_comments_in_range(verbatim_span.start, span.start)
+            .chain(comments.all_comments_in_range(span.end, verbatim_span.end))
+            .any(|comment| comments.is_suppression_comment(comment));
+        if is_ignored_inside {
+            let content = format_with(|f| {
+                write!(f, [format_leading_comments(span), FormatSuppressedNode(span)]);
+                let comments = f.context().comments().comments_before(verbatim_span.end);
+                write!(f, [FormatTrailingComments::Comments(comments)]);
+            });
+            write!(f, group(&format_args!("(", soft_block_indent(&content), ")")));
+        } else {
+            FormatSuppressedNode(verbatim_span).fmt(f);
+        }
         true
     } else {
         false
