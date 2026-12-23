@@ -956,7 +956,7 @@ mod tests {
         std::thread::scope(|scope| {
             let closed = gate.close(Duration::from_secs(5));
             assert!(closed.is_some());
-            _ = scope.spawn(|| {
+            let _waiting = scope.spawn(|| {
                 let _starting = gate.pass();
                 passed.store(true, std::sync::atomic::Ordering::SeqCst);
             });
