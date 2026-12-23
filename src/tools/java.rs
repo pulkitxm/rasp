@@ -585,29 +585,42 @@ pub(crate) fn lint(root: &Path, files: &[PathBuf], options: &JavaLint) -> Result
         return Ok(Linted::default());
     }
     let rules = rules(root, options)?;
-    let chunks: Vec<Vec<String>> = files
-        .chunks(256)
+    let chunks = batches(root, files);
+    match options.engine {
+        Engine::Checkstyle => checkstyle_all(root, &chunks, rules),
+        Engine::Pmd => run_chunks(PMD.name, &chunks, |sources| {
+            pmd(root, sources, &rules.config).map(Linted::from)
+        }),
+    }
+}
+
+const LARGE_FILE: u64 = 128 * 1024;
+
+fn batches(root: &Path, files: &[PathBuf]) -> Vec<Vec<String>> {
+    let (large, small): (Vec<&PathBuf>, Vec<&PathBuf>) = files
+        .iter()
+        .partition(|path| std::fs::metadata(path).is_ok_and(|file| file.len() > LARGE_FILE));
+    large
+        .chunks(1)
+        .chain(small.chunks(256))
         .map(|chunk| {
             chunk
                 .iter()
                 .map(|path| crate::engine::relative(root, path))
                 .collect()
         })
-        .collect();
-    match options.engine {
-        Engine::Checkstyle => checkstyle_all(root, &chunks, rules),
-        Engine::Pmd => run_chunks(&chunks, |sources| {
-            pmd(root, sources, &rules.config).map(Linted::from)
-        }),
-    }
+        .collect()
 }
 
 fn run_chunks(
+    tool: &'static str,
     chunks: &[Vec<String>],
     run: impl Fn(&[String]) -> Result<Linted> + Sync,
 ) -> Result<Linted> {
     let cores = std::thread::available_parallelism().map_or(1, std::num::NonZero::get);
-    let runs = super::run_bounded(chunks.iter().collect(), cores, |sources| run(sources));
+    let runs = super::run_bounded(chunks.iter().collect(), cores, |sources| {
+        run_halves(tool, sources, &run)
+    });
     let mut linted = Linted::default();
     for run in runs {
         let run = run.map_err(|_| anyhow!("the Java linter panicked"))??;
@@ -617,8 +630,36 @@ fn run_chunks(
     Ok(linted)
 }
 
+fn run_halves(
+    tool: &'static str,
+    sources: &[String],
+    run: &impl Fn(&[String]) -> Result<Linted>,
+) -> Result<Linted> {
+    let stopped = match run(sources) {
+        Ok(linted) => return Ok(linted),
+        Err(error) => error.downcast::<crate::child::Stopped>()?,
+    };
+    let mut linted = Linted::default();
+    if let [path] = sources {
+        linted.failed.push(FileFailure {
+            tool,
+            path: path.clone(),
+            reason: stopped.to_string(),
+        });
+        return Ok(linted);
+    }
+    for half in sources.chunks(sources.len().div_ceil(2)) {
+        let half = run_halves(tool, half, run)?;
+        linted.found.extend(half.found);
+        linted.failed.extend(half.failed);
+    }
+    Ok(linted)
+}
+
 fn checkstyle_all(root: &Path, chunks: &[Vec<String>], mut rules: Prepared) -> Result<Linted> {
-    let failed = match run_chunks(chunks, |sources| checkstyle(root, sources, &rules)) {
+    let failed = match run_chunks(CHECKSTYLE.name, chunks, |sources| {
+        checkstyle(root, sources, &rules)
+    }) {
         Ok(linted) => return Ok(linted),
         Err(error) => error,
     };
@@ -634,7 +675,9 @@ fn checkstyle_all(root: &Path, chunks: &[Vec<String>], mut rules: Prepared) -> R
     };
     rules.config = adapted.config.to_string_lossy().into_owned();
     let path = crate::engine::relative(root, &rules.source);
-    let mut linted = run_chunks(chunks, |sources| checkstyle(root, sources, &rules))?;
+    let mut linted = run_chunks(CHECKSTYLE.name, chunks, |sources| {
+        checkstyle(root, sources, &rules)
+    })?;
     linted.found.extend(
         adapted
             .left_out
