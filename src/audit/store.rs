@@ -22,6 +22,8 @@ const KEEP_FOR: Duration = Duration::from_hours(24 * 30);
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub(crate) struct Record {
     pub(crate) saved: u64,
+    #[serde(skip)]
+    pub(crate) changed: bool,
     pub(crate) files: Option<BTreeMap<String, Option<String>>>,
     pub(crate) elsewhere: BTreeMap<String, String>,
     pub(crate) result: TargetResult,

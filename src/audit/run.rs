@@ -63,7 +63,11 @@ pub(crate) struct Outcome {
 }
 
 enum Done {
-    Measured(Box<Record>, Vec<String>),
+    Measured {
+        record: Box<Record>,
+        retried: Vec<String>,
+        resumed: bool,
+    },
     Reused(Box<Record>),
     Failed(String),
 }
@@ -128,14 +132,14 @@ fn measure(
         .into_iter()
         .map(|url| settings.store.print_of(&url).map(|print| (url, print)))
         .collect();
+    let mut changed = false;
     let files = job.folder.as_ref().map(|folder| {
         requested.extend(ALWAYS_READ.map(|path| format!("{}{path}", folder.mount)));
         requested.extend(url::Url::parse(&job.url).map(|url| url.path().to_owned()));
-        if prints.is_none()
-            || requested
-                .iter()
-                .any(|address| changed_since(folder, address, started))
-        {
+        changed = requested
+            .iter()
+            .any(|address| changed_since(folder, address, started));
+        if changed || prints.is_none() {
             return BTreeMap::new();
         }
         requested
@@ -145,6 +149,7 @@ fn measure(
     });
     let record = Record {
         saved: 0,
+        changed,
         files,
         elsewhere: prints.unwrap_or_default(),
         audits: typical.audits,
@@ -210,6 +215,7 @@ fn combined(first: Record, second: Record, because: Vec<String>) -> Record {
     audits.extend(second.audits);
     Record {
         saved: 0,
+        changed: second.changed,
         files,
         elsewhere,
         audits,
@@ -236,16 +242,57 @@ fn unsure(job: &Job, settings: &Settings<'_>, result: &TargetResult) -> Vec<Find
     job.limits.timing_failures(result)
 }
 
-fn measure_the_same_page(
+fn changed_after(job: &Job, record: &Record) -> bool {
+    record.changed
+        || job.folder.as_ref().is_some_and(|folder| {
+            record
+                .files
+                .iter()
+                .flatten()
+                .any(|(file, print)| file_print(folder, file) != *print)
+        })
+}
+
+fn cannot_confirm(
+    job: &Job,
+    settings: &Settings<'_>,
+    because: &[String],
+    first: &TargetResult,
+    second: &TargetResult,
+) -> Option<String> {
+    let has = |result: &TargetResult, key: &String| {
+        result.median.scores.contains_key(key) || result.median.metrics.contains_key(key)
+    };
+    moved_away(job, settings, second).or_else(|| {
+        let key = because
+            .iter()
+            .find(|key| has(first, key) && !has(second, key))?;
+        Some(format!(
+            "Lighthouse reported no {}",
+            super::budget::metric_label(key)
+        ))
+    })
+}
+
+fn measure_again(
     job: &Job,
     settings: &Settings<'_>,
     worker: &mut Option<Worker>,
+    first: &Record,
+    because: Vec<String>,
 ) -> Result<(Record, Vec<String>)> {
-    let (record, retried) = measure(job, settings, worker)?;
-    if let Some(reason) = moved_away(job, settings, &record.result) {
+    let (second, retried) = measure(job, settings, worker)?;
+    if changed_after(job, first) {
+        progress(&format!(
+            "rasp audit: {} changed while it was measured, so only its last measurement counts",
+            job.label()
+        ));
+        return Ok((second, retried));
+    }
+    if let Some(reason) = cannot_confirm(job, settings, &because, &first.result, &second.result) {
         bail!(reason);
     }
-    Ok((record, retried))
+    Ok((combined(first.clone(), second, because), retried))
 }
 
 fn save(job: &Job, store: Option<&Store>, record: &Record) {
@@ -282,7 +329,11 @@ fn perform(job: &Job, settings: &Settings<'_>, worker: &mut Option<Worker>) -> R
         if reused {
             Done::Reused(record)
         } else {
-            Done::Measured(record, retried)
+            Done::Measured {
+                record,
+                retried,
+                resumed: false,
+            }
         }
     };
     let failures = unsure(job, settings, &first.result);
@@ -297,17 +348,20 @@ fn perform(job: &Job, settings: &Settings<'_>, worker: &mut Option<Worker>) -> R
         job.label(),
         messages.join("; ")
     ));
-    match measure_the_same_page(job, settings, worker) {
-        Ok((second, more)) => {
+    let mut because = Vec::new();
+    add_new(
+        &mut because,
+        failures.into_iter().map(|failure| failure.key),
+    );
+    match measure_again(job, settings, worker, &first, because) {
+        Ok((record, more)) => {
             retried.extend(more);
-            let mut because = Vec::new();
-            add_new(
-                &mut because,
-                failures.into_iter().map(|failure| failure.key),
-            );
-            let record = combined(first, second, because);
             save(job, store, &record);
-            Ok(done(record, retried, false))
+            Ok(Done::Measured {
+                resumed: reused && job.folder.is_none(),
+                record: Box::new(record.without_files()),
+                retried,
+            })
         }
         Err(error) => {
             say(&format!(
@@ -345,7 +399,9 @@ fn tell(job: &Job, done: &Done, finished: usize, total: usize, headers: &Headers
     let page = job.label();
     let head = format!("rasp audit: {finished}/{total} {page}");
     match done {
-        Done::Measured(record, retried) => {
+        Done::Measured {
+            record, retried, ..
+        } => {
             for reason in retried {
                 progress(&format!(
                     "rasp audit: {page} needed a second try: {}",
@@ -445,7 +501,12 @@ pub(crate) fn run(jobs: &[Job], settings: &Settings<'_>) -> Result<Outcome> {
             continue;
         };
         let record = match done {
-            Done::Measured(record, _) => record,
+            Done::Measured {
+                record, resumed, ..
+            } => {
+                outcome.resumed += usize::from(resumed);
+                record
+            }
             Done::Reused(record) => {
                 if job.folder.is_some() {
                     outcome.reused += 1;

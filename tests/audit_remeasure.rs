@@ -365,8 +365,7 @@ fn a_second_measurement_of_another_page_does_not_count() {
     assert_eq!((next.code, next.runs), (Some(1), 1), "{next:?}");
 }
 
-#[test]
-fn a_live_page_that_fails_is_measured_twice_in_every_run() {
+fn live_page() -> String {
     let server = tiny_http::Server::http("127.0.0.1:0").unwrap();
     let url = format!("http://{}/a/", server.server_addr().to_ip().unwrap());
     drop(std::thread::spawn(move || {
@@ -374,6 +373,12 @@ fn a_live_page_that_fails_is_measured_twice_in_every_run() {
             drop(request.respond(tiny_http::Response::from_string(PAGE)));
         }
     }));
+    url
+}
+
+#[test]
+fn a_live_page_that_fails_is_measured_twice_in_every_run() {
+    let url = live_page();
     let site = Site::new(&config(1, "performance = 0.95"), &[]);
     site.script("/a/", &["performance=0.94"]);
     for _ in 0..2 {
@@ -385,10 +390,30 @@ fn a_live_page_that_fails_is_measured_twice_in_every_run() {
 
 #[test]
 fn a_run_stopped_before_the_second_measurement_only_misses_that_one() {
+    let url = live_page();
+    for (args, notes) in [(&[][..], 0), (&[url.as_str()][..], 1)] {
+        let step = continued(args);
+        assert_eq!((step.code, step.runs), (Some(0), 1), "{step:?}");
+        assert_eq!(
+            step.performance(step.report["results"][0]["target"].as_str().unwrap()),
+            0.97
+        );
+        let told = step.report["notes"].as_array().unwrap();
+        assert_eq!(told.len(), notes, "{step:?}");
+        assert!(
+            told.iter()
+                .all(|note| note.as_str().unwrap().contains("interrupted"))
+        );
+    }
+}
+
+fn continued(args: &[&str]) -> Step {
     let slow = ["performance=0.94", "wait"];
     let site = Site::new(&config(1, "performance = 0.95"), &[("/a/", &slow)]);
+    let mut all = vec!["audit", "web", "--chrome", "fake-chrome", "--no-static"];
+    all.extend_from_slice(args);
     let mut child = site
-        .command(&["audit", "web", "--chrome", "fake-chrome", "--no-static"])
+        .command(&all)
         .stdout(std::process::Stdio::null())
         .stderr(std::process::Stdio::null())
         .spawn()
@@ -403,9 +428,7 @@ fn a_run_stopped_before_the_second_measurement_only_misses_that_one() {
     drop(child.wait());
     assert_eq!(site.runs(), 2);
     site.script("/a/", &["performance=1"]);
-    let step = site.step(&[]);
-    assert_eq!((step.code, step.runs), (Some(0), 1), "{step:?}");
-    assert_eq!(step.performance("/a/"), 0.97);
+    site.step(args)
 }
 
 #[test]
@@ -481,34 +504,62 @@ fn a_failure_stays_when_the_page_cannot_be_measured_again() {
 }
 
 #[test]
-fn a_failure_is_not_cleared_by_a_missing_value() {
+fn a_failure_is_not_cleared_or_confirmed_by_a_missing_value() {
     let slow = ["lcp=9000", "lcp=null network=none"];
     let site = Site::new(&config(1, "lcp = 2500"), &[("/a/", &slow)]);
-    for runs in [2, 0] {
+    for runs in [2, 1] {
         let step = site.step(&[]);
         assert_eq!((step.code, step.runs), (Some(1), runs), "{step:?}");
         assert_eq!(step.failures(), ["LCP 9000 ms is over the budget 2500 ms"]);
-        assert_eq!(
-            step.result("/a/")["median"]["resources"]["image"]["size"],
-            10.0
+        assert!(
+            step.told.contains("could not be measured again")
+                && step.told.contains("Lighthouse reported no LCP"),
+            "{step:?}"
         );
     }
-    let shown = text(&site.audit(&[]).stdout);
-    assert!(
-        shown.contains("measured again: LCP 9000 ms, then no value, so 9000 ms counts"),
-        "{shown}"
-    );
 }
 
 #[test]
-fn a_page_rebuilt_between_two_measurements_starts_again() {
-    let slow = ["performance=0.9", "performance=0.9 rebuild"];
-    let site = Site::new(&config(1, "performance = 0.95"), &[("/a/", &slow)]);
-    assert_eq!(site.step(&[]).runs, 2);
-    site.script("/a/", &["performance=1"]);
-    let step = site.step(&[]);
-    assert_eq!((step.code, step.runs), (Some(0), 1), "{step:?}");
-    assert_eq!(step.performance("/a/"), 1.0);
+fn a_page_that_never_gets_a_score_is_measured_twice_and_then_known() {
+    let site = Site::new(
+        &config(1, "performance = 0.95"),
+        &[("/a/", &["performance=null"])],
+    );
+    for runs in [2, 0] {
+        let step = site.step(&[]);
+        assert_eq!((step.code, step.runs), (Some(1), runs), "{step:?}");
+        assert_eq!(
+            step.failures(),
+            ["Lighthouse reported no performance score"]
+        );
+    }
+}
+
+#[test]
+fn a_page_rebuilt_while_it_is_measured_is_not_judged_on_two_builds() {
+    let budgets = "performance = 0.95\nseo = 0.95\nlcp = 2500";
+    let worse = "performance=0.96 seo=0.9 lcp=3500";
+    let rebuilt_first = ["performance=0.94 rebuild", worse];
+    let rebuilt_second = [
+        "performance=0.94",
+        "performance=0.96 seo=0.9 lcp=3500 rebuild",
+    ];
+    for steps in [rebuilt_first, rebuilt_second] {
+        let site = Site::new(&config(1, budgets), &[("/a/", &steps)]);
+        let step = site.step(&[]);
+        assert_eq!((step.code, step.runs), (Some(1), 2), "{step:?}");
+        assert_eq!(
+            step.failures(),
+            [
+                "SEO score 90 is below the budget 95",
+                "LCP 3500 ms is over the budget 2500 ms"
+            ]
+        );
+        assert!(step.told.contains("changed while it was measured"));
+        assert!(step.result("/a/").get("measured_again").is_none());
+        site.script("/a/", &["performance=1"]);
+        assert_ne!(site.step(&[]).runs, 0, "one build is still to be confirmed");
+    }
 }
 
 #[test]
