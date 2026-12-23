@@ -942,15 +942,15 @@ fn cached(
         Ok(kind) => kind,
         Err(parser) => return Some((FileOutcome::Unparsed(rel.to_owned(), parser), trace)),
     };
+    let blocks = if matches!(kind.group(), Group::Markdown) {
+        mode.python_blocks.key(path)
+    } else {
+        String::new()
+    };
     let key = format!(
         "{rel}\n{:032x}",
         twox_hash::XxHash3_128::oneshot(
-            format!(
-                "{kind:?}{:?}{}",
-                settings.options,
-                mode.python_blocks.key(path)
-            )
-            .as_bytes()
+            format!("{kind:?}{:?}{blocks}", settings.options).as_bytes()
         )
     );
     let counts_are_enough = !mode.write && !mode.diff;

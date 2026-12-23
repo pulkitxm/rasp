@@ -1,4 +1,5 @@
 use std::collections::{BTreeSet, HashMap};
+use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError};
 
@@ -503,7 +504,8 @@ impl Resolver {
         let mut notes = Vec::new();
         let mut found = Ok(None);
         let biome_files: &[&str] = if with_biome { BIOME_FILES } else { &[] };
-        for name in OXFMT_FILES.iter().chain(PRETTIER_FILES).chain(biome_files) {
+        let names = OXFMT_FILES.iter().chain(PRETTIER_FILES).chain(biome_files);
+        for name in present(dir, names.copied().collect()) {
             let candidate = dir.join(name);
             if !candidate.is_file() {
                 continue;
@@ -700,6 +702,18 @@ impl Resolver {
             source,
         })
     }
+}
+
+fn present(dir: &Path, names: Vec<&'static str>) -> Vec<&'static str> {
+    let listed: Result<Vec<OsString>, _> = std::fs::read_dir(dir)
+        .and_then(|entries| entries.map(|entry| Ok(entry?.file_name())).collect());
+    let Ok(listed) = listed else {
+        return names;
+    };
+    names
+        .into_iter()
+        .filter(|name| listed.iter().any(|entry| entry.eq_ignore_ascii_case(name)))
+        .collect()
 }
 
 fn ignores(ignore: &Gitignore, path: &Path) -> bool {
