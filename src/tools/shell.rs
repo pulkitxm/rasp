@@ -224,12 +224,11 @@ fn found(path: String, finding: Finding, source: Option<&str>, early: bool) -> F
     let keeps = !finding.fix.is_empty()
         && source.is_some_and(|text| {
             let fixed = text.get(finding.start..finding.end);
+            let after_dollar = ends_with_dollar(text.get(..finding.start).unwrap_or_default());
             fixed.is_some_and(|fixed| match code {
-                2250 => !joins_a_brace_expansion(text.get(finding.end..).unwrap_or_default()),
-                2006 => {
-                    let before = text.get(..finding.start).unwrap_or_default();
-                    !early && !before.ends_with('$') && moves_out_of_backquotes(fixed)
-                }
+                _ if after_dollar => false,
+                2250 => stays_one_variable(fixed, text.get(finding.end..).unwrap_or_default()),
+                2006 => !early && moves_out_of_backquotes(fixed),
                 _ => false,
             })
         });
@@ -259,12 +258,52 @@ fn reads_substitutions_early(path: &str, text: &str) -> bool {
     let mut head = text
         .lines()
         .take_while(|line| line.is_empty() || line.starts_with(['#', '\u{feff}']));
-    path.ends_with("ksh") || head.any(|line| line.contains("ksh")) || text.contains("alias")
+    path.ends_with("ksh")
+        || head.any(|line| line.contains("ksh"))
+        || text.contains("alias")
+        || text.lines().any(reads_another_file)
 }
 
-fn joins_a_brace_expansion(after: &str) -> bool {
-    after.starts_with(['{', ',', '}']) || after.starts_with("\\\n") || after.starts_with("\\\r")
+fn ends_with_dollar(before: &str) -> bool {
+    let mut before = before;
+    while let Some(rest) = before
+        .strip_suffix("\\\n")
+        .or_else(|| before.strip_suffix("\\\r\n"))
+    {
+        before = rest;
+    }
+    before.ends_with('$')
 }
+
+fn stays_one_variable(variable: &str, after: &str) -> bool {
+    let joins = |c: char| c.is_alphanumeric() || c == '_';
+    variable.is_ascii()
+        && !variable.contains('\\')
+        && !after.starts_with(['{', ',', '}'])
+        && !after.starts_with("\\\n")
+        && !after.starts_with("\\\r")
+        && !after
+            .strip_prefix('"')
+            .is_some_and(|after| after.starts_with(joins))
+}
+
+fn reads_another_file(line: &str) -> bool {
+    let starts = [
+        "", "then", "do", "else", "if", "elif", "while", "until", "!", "{", "(", "command",
+        "builtin",
+    ];
+    let mut last = "";
+    line.split_ascii_whitespace().any(|word| {
+        let name = word.trim_start_matches(['(', '{', '`', '"', '\'', '$', ';', '&', '|', '\\']);
+        let first = starts.contains(&last) || last.ends_with([';', '&', '|', '(', '`', ')']);
+        last = word;
+        name == "source" || name == "." && (first || name.len() < word.len())
+    })
+}
+
+const ONLY_IN_BACKQUOTES: [&str; 9] = [
+    "case", "coproc", "end", "foreach", "function", "in", "repeat", "select", "time",
+];
 
 fn moves_out_of_backquotes(text: &str) -> bool {
     let Some(inner) = text
@@ -279,9 +318,11 @@ fn moves_out_of_backquotes(text: &str) -> bool {
         && inner.matches('{').count() == inner.matches('}').count()
         && !inner.contains("|&")
         && !inner.contains("LINENO")
-        && !["case", "coproc", "function", "select", "<<"]
-            .iter()
-            .any(|word| inner.contains(word))
+        && !inner.contains("<<")
+        && !inner.contains('\n')
+        && !inner
+            .split(|c: char| !c.is_alphanumeric() && c != '_')
+            .any(|word| ONLY_IN_BACKQUOTES.contains(&word))
         && rasp_shell::same_script(inner, inner)
         && rasp_shell::same_script(text, &format!("$({inner})"))
 }

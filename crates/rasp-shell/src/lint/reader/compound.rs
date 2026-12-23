@@ -92,7 +92,7 @@ impl Reader {
         } else if self.sees_keyword("function") && self.look(8) != Some('[') {
             return self.function_clause();
         } else if self.sees_keyword("coproc") {
-            return self.coproc();
+            return self.deeper(Self::coproc);
         } else {
             return Ok(false);
         }

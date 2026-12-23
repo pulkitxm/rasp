@@ -174,7 +174,7 @@ impl Parser<'_> {
         };
         if redir.is_hdoc() {
             let old = std::mem::replace(&mut self.quote, quote::HDOC_WORD);
-            self.forbid_nested = true;
+            self.forbid_nested = !self.wide;
             redir.word = self.follow_word(op, op_pos)?;
             self.queue_hdoc(&mut redir);
             stmt.redirs.push(redir);

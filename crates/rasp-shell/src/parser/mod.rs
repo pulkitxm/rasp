@@ -299,7 +299,12 @@ impl<'s> Parser<'s> {
     }
 
     pub(crate) fn queue_hdoc(&mut self, redir: &mut Redirect) {
-        let (stop, quoted) = unquoted_word(&redir.word);
+        let (stop, quoted) = unquoted_word(&redir.word, self.src);
+        if self.wide && redir.word.parts.iter().any(expands) {
+            let (pos, end) = (redir.word.pos(), redir.word.end());
+            let value = source(self.src, pos, end).to_owned();
+            redir.word.parts = vec![WordPart::Lit(Lit { pos, end, value })];
+        }
         let body = Rc::new(OnceCell::new());
         redir.hdoc = Some(Rc::clone(&body));
         self.heredocs.push(PendingHdoc {
@@ -555,16 +560,29 @@ pub(crate) fn follow_err_exp(pos: Pos, left: &str) -> ParseError {
     follow_err(pos, left, "an expression")
 }
 
-pub(crate) fn unquoted_word(word: &Word) -> (String, bool) {
+fn source(src: &str, from: Pos, to: Pos) -> &str {
+    src.get(from.offset() as usize..to.offset() as usize)
+        .unwrap_or_default()
+}
+
+fn expands(part: &WordPart) -> bool {
+    match part {
+        WordPart::Lit(_) | WordPart::Single(_) => false,
+        WordPart::Double(part) => part.parts.iter().any(expands),
+        _ => true,
+    }
+}
+
+pub(crate) fn unquoted_word(word: &Word, src: &str) -> (String, bool) {
     let mut buf = String::new();
     let mut quoted = false;
     for part in &word.parts {
-        quoted |= unquoted_part(&mut buf, part, false);
+        quoted |= unquoted_part(&mut buf, part, src, false);
     }
     (buf, quoted)
 }
 
-fn unquoted_part(buf: &mut String, part: &WordPart, in_quotes: bool) -> bool {
+fn unquoted_part(buf: &mut String, part: &WordPart, src: &str, in_quotes: bool) -> bool {
     match part {
         WordPart::Lit(lit) => {
             let mut quoted = false;
@@ -587,10 +605,13 @@ fn unquoted_part(buf: &mut String, part: &WordPart, in_quotes: bool) -> bool {
         }
         WordPart::Double(part) => {
             for part in &part.parts {
-                _ = unquoted_part(buf, part, true);
+                _ = unquoted_part(buf, part, src, true);
             }
             true
         }
-        _ => false,
+        _ => {
+            buf.push_str(source(src, part.pos(), part.end()));
+            false
+        }
     }
 }

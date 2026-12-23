@@ -181,7 +181,7 @@ impl Reader {
             self.note_at(1026, self.at);
         }
         if self.bracket_width('(') > 0 {
-            return self.parentheses(double);
+            return self.deeper(|reader| reader.parentheses(double));
         }
         if self.peek().is_some_and(is_dash) && self.look(1).is_some_and(char::is_alphabetic) {
             return self.unary_test(double);

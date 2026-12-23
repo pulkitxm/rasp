@@ -148,7 +148,7 @@ impl Reader {
                 }
                 '{' => {
                     let offset = self.offset(self.at);
-                    if let Err(fail) = self.brace_expansion() {
+                    if let Err(fail) = self.deeper(Self::brace_expansion) {
                         _ = self.unclosed_braces.insert(offset, fail);
                         return Err(fail);
                     }

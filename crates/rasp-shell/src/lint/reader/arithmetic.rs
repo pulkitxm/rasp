@@ -244,7 +244,11 @@ impl Reader {
     }
 
     pub(super) fn is_sum(&mut self, word: Word) -> bool {
-        self.apart(word.start, word.stop, |reader| {
+        let place = (self.offset(word.start), self.offset(word.stop));
+        if let Some(sum) = self.sums.get(&place) {
+            return *sum;
+        }
+        let sum = self.apart(word.start, word.stop, |reader| {
             let mut whole = false;
             _ = reader.attempt(|reader| {
                 reader.arithmetic_sequence()?;
@@ -252,7 +256,9 @@ impl Reader {
                 Err::<(), _>(reader.fail())
             });
             whole
-        })
+        });
+        _ = self.sums.insert(place, sum);
+        sum
     }
 
     pub(super) fn arithmetic_notes(&mut self, start: usize, stop: usize) {

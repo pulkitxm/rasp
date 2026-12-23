@@ -336,7 +336,7 @@ impl Parser<'_> {
                 _ => self.advance_lit_zsh_subscript(r),
             },
             quote::HDOC_BODY | quote::HDOC_BODY_TABS => match r {
-                '`' | '$' => self.tok = self.dq_token(r),
+                '`' | '$' if !self.at_expanding_stop() => self.tok = self.dq_token(r),
                 _ => return self.advance_lit_hdoc(r),
             },
             quote::PARAM_EXP_REPL if r == '/' => {
@@ -1066,7 +1066,9 @@ impl Parser<'_> {
     }
 
     fn ends_glued(&self) -> bool {
+        let in_backquotes = self.wide && self.open_bquotes > 0 && self.peek() == b'`';
         matches!(self.lit.as_str(), "]" | "]]" | "}") && self.next_plain()
+            || self.lit == "]]" && in_backquotes
     }
 
     fn glued_keyword(&self) -> bool {
@@ -1263,6 +1265,11 @@ impl Parser<'_> {
         let mut line_start = self.lit.len().checked_sub(self.w as usize);
         let mut line_pos = self.next_pos();
         loop {
+            if matches!(r, '$' | '`') && self.at_expanding_stop() {
+                while !matches!(r, '\n' | EOF) {
+                    r = self.rune();
+                }
+            }
             match r {
                 ESC_NEWL | '$' => {
                     self.val = self.end_lit();
@@ -1300,6 +1307,30 @@ impl Parser<'_> {
             }
             r = self.rune_after(plain_text);
         }
+    }
+
+    fn at_expanding_stop(&self) -> bool {
+        let Some(stop) = self.hdoc_stops.last().and_then(Option::as_deref) else {
+            return false;
+        };
+        let at = self.next_pos().offset() as usize;
+        let tabs = self.quote == quote::HDOC_BODY_TABS;
+        let before = self.src.get(..at).unwrap_or_default();
+        let before = if tabs {
+            before.trim_end_matches('\t')
+        } else {
+            before
+        };
+        self.wide
+            && stop.starts_with(['$', '`'])
+            && before.ends_with('\n')
+            && self
+                .src
+                .get(at..)
+                .and_then(|rest| rest.strip_prefix(stop))
+                .is_some_and(|rest| {
+                    rest.is_empty() || rest.starts_with('\n') || rest.starts_with("\r\n")
+                })
     }
 
     fn closes_hdoc(&self, start: usize, r: char) -> bool {

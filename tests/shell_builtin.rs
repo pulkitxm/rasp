@@ -95,6 +95,12 @@ fn lint_fix_leaves_what_could_change_a_script() {
         "#!/bin/bash\nf() {\n\tshopt -s extglob\n\techo \"`echo !(*.txt)`\"\n}\nf\n",
         "#!/bin/sh\nif [ -n \"$BASH\" ]; then\n\techo \"`function f { echo f; }; f`\"\nfi\n",
         "#!/bin/bash\nx=`coproc cat`\necho \"$x\"\n",
+        "#!/bin/sh\necho \"a$\\\n`echo b`\"\n",
+        "#!/bin/bash\n# shellcheck enable=require-variable-braces\necho \"$\\\n$x\" \"${1:-$x\"_b\"}\"\n",
+        "#!/bin/ksh\n# shellcheck enable=require-variable-braces\necho $\\\nx\n",
+        "#!/bin/bash\nif [ -n \"$N\" ]; then\n\tx=`echo b; time`\n\techo \"$x\"\nfi\n",
+        "#!/bin/sh\nmain() {\n\t. ./lib.sh\n\techo \"`hi`\"\n}\nmain\n",
+        "#!/bin/bash\nx=`\ndie\n`\necho \"$x\"\n",
         "#!/bin/ksh\nx=`echo }`\necho \"$x\"\n",
         "#!/bin/mksh\nf() { echo \"`hi`\"; }\nalias hi='echo hello'\nf\n",
         "#!/bin/bash\nx=`true\necho $LINENO`\necho \"$x\"\n",
@@ -208,4 +214,68 @@ fn a_script_that_cannot_be_replaced_does_not_stop_the_others() {
         .output()
         .unwrap();
     assert_eq!(named.status.code(), Some(2), "{named:?}");
+}
+
+#[test]
+fn valid_scripts_that_shfmt_refuses_are_linted() {
+    for line in [
+        "z=`cat f; [[ -n $v ]]`",
+        "cat <<\"$x\"\na\n$x",
+        "cat <<`x`\na\n`x`",
+        "cat <<$(x)\na $v\n$(x)",
+        "cat <<-${x}\n\t$v\n\t${x}",
+    ] {
+        let dir = project(&[("a.sh", &format!("#!/bin/bash\nv=2\n{line}\necho $1 $v\n"))]);
+        let output = command(dir.path(), &["lint"]).output().unwrap();
+        let shown = String::from_utf8_lossy(&output.stdout);
+        assert!(
+            shown.contains("SC2086"),
+            "{line}: {shown} {}",
+            errors(&output)
+        );
+    }
+}
+
+#[test]
+fn a_letter_after_a_variable_does_not_stop_the_other_fixes() {
+    let script = "#!/bin/bash\n# shellcheck enable=require-variable-braces\nx=1\necho \"$x\u{e9}\" \"`date`\"\n";
+    let dir = project(&[("a.sh", script)]);
+    let output = command(dir.path(), &["lint", "--fix"]).output().unwrap();
+    let after = std::fs::read_to_string(dir.path().join("a.sh")).unwrap();
+    assert_eq!(after, script.replace("`date`", "$(date)"), "{output:?}");
+}
+
+#[test]
+fn deep_nesting_of_any_kind_ends_without_a_crash() {
+    let nested = |open: &str, middle: &str, close: &str, count: usize| {
+        format!(
+            "#!/bin/bash\n{}{middle}{}\n",
+            open.repeat(count),
+            close.repeat(count)
+        )
+    };
+    for script in [
+        nested("[[ ( ", "-n a", " ) ]]", 1),
+        format!(
+            "#!/bin/bash\n[[ {}-n a{} ]]\n",
+            "( ".repeat(60_000),
+            " )".repeat(60_000)
+        ),
+        nested("coproc ", "a", "", 60_000),
+        format!(
+            "#!/bin/bash\necho {}b{}\n",
+            "{a,".repeat(60_000),
+            "}".repeat(60_000)
+        ),
+        format!(
+            "#!/bin/bash\necho {}1{}\n",
+            "${a[".repeat(40),
+            "]}".repeat(40)
+        ),
+    ] {
+        let dir = project(&[("a.sh", &script), ("b.sh", "#!/bin/sh\necho $1\n")]);
+        let output = command(dir.path(), &["lint"]).output().unwrap();
+        let shown = String::from_utf8_lossy(&output.stdout);
+        assert!(shown.contains("SC2086"), "{shown} {}", errors(&output));
+    }
 }
