@@ -20,7 +20,7 @@ fn one_run_fixes_what_another_fix_uncovers() {
     std::fs::write(&path, "a\n  \n\t\n").unwrap();
     let first = check_fix(dir.path());
     assert_eq!(std::fs::read_to_string(&path).unwrap(), "a\n", "{first}");
-    assert!(first.contains("fixed 2 problems in 1 file"), "{first}");
+    assert!(first.contains("fixed 3 problems in 1 file"), "{first}");
     assert!(first.contains("no problems"), "{first}");
     let second = check_fix(dir.path());
     assert!(!second.contains("fixed"), "{second}");

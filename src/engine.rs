@@ -22,6 +22,7 @@ use crate::jvm_package::is_jvm_package;
 use crate::kept_spaces;
 use crate::lang::Lang;
 use crate::rules::{self, CATALOG, FileCtx, Options};
+use crate::tools::FixFailure;
 use walk::Walk;
 
 pub(crate) const DEFAULT_EXCLUDES: &[&str] = &[
@@ -167,7 +168,7 @@ impl ToolFailure {
                 Problem::NotInstalled
             } else if error.downcast_ref::<crate::tools::FileFailure>().is_some() {
                 Problem::FileFailed
-            } else if error.downcast_ref::<crate::tools::FixFailure>().is_some() {
+            } else if error.downcast_ref::<FixFailure>().is_some() {
                 Problem::FixFailed
             } else if error.downcast_ref::<Unsaved>().is_some() {
                 Problem::Unsaved
@@ -857,7 +858,7 @@ pub(crate) fn run(request: &Request<'_>, progress: &(dyn Fn(usize) + Sync)) -> R
     let checked = AtomicUsize::new(0);
     let fixed_files = AtomicUsize::new(0);
     let fixes_applied = AtomicUsize::new(0);
-    let unsaved = Mutex::new(Vec::new());
+    let failures = Mutex::new(Vec::new());
     let mut diagnostics: Vec<Diagnostic> = files
         .par_chunk_by(|a, b| a.parent() == b.parent())
         .flat_map(|files| files.par_chunks(STATES_AT_ONCE))
@@ -875,11 +876,11 @@ pub(crate) fn run(request: &Request<'_>, progress: &(dyn Fn(usize) + Sync)) -> R
                         _ = fixed_files.fetch_add(1, Ordering::Relaxed);
                         _ = fixes_applied.fetch_add(file.fixes, Ordering::Relaxed);
                     }
-                    if let Some(error) = file.unsaved {
-                        unsaved
+                    if let Some(failure) = file.failure {
+                        failures
                             .lock()
                             .unwrap_or_else(PoisonError::into_inner)
-                            .push(ToolFailure::new("check", &error.into()));
+                            .push(failure);
                     }
                     file.diagnostics
                 }
@@ -892,7 +893,9 @@ pub(crate) fn run(request: &Request<'_>, progress: &(dyn Fn(usize) + Sync)) -> R
     progress(files.len());
     Ok(Outcome {
         notes: Vec::new(),
-        failed: unsaved.into_inner().unwrap_or_else(PoisonError::into_inner),
+        failed: failures
+            .into_inner()
+            .unwrap_or_else(PoisonError::into_inner),
         diagnostics,
         files_checked: files.len(),
         files_fixed: fixed_files.into_inner(),
@@ -909,7 +912,7 @@ const CUSTOM: &str = "custom/";
 struct FileResult {
     diagnostics: Vec<Diagnostic>,
     fixes: usize,
-    unsaved: Option<Unsaved>,
+    failure: Option<ToolFailure>,
 }
 
 fn cached_check(
@@ -953,7 +956,7 @@ fn cached_check(
     Some(FileResult {
         diagnostics: found,
         fixes: 0,
-        unsaved: None,
+        failure: None,
     })
 }
 
@@ -987,8 +990,17 @@ impl FilePlan<'_> {
             let found = self.analyze(rel, &text);
             (text, found)
         };
-        let mut unsaved = None;
-        if let Some((updated, left)) = self.fixed(rel, &text, &found) {
+        let mut failure = None;
+        let fixed = self.fixed(rel, &text, &found).unwrap_or_else(|error| {
+            failure = Some(ToolFailure::new("check", &error));
+            None
+        });
+        if let Some(Fixed {
+            text: updated,
+            left,
+            fixes,
+        }) = fixed
+        {
             match overwrite(path, &text, &updated) {
                 Ok(()) => {
                     let oversized = self.oversized(rel, updated.len() as u64);
@@ -997,54 +1009,89 @@ impl FilePlan<'_> {
                             || to_diagnostics(rel, &updated, left),
                             |found| vec![found],
                         ),
-                        fixes: wanted_fixes(&text, &found).len(),
-                        unsaved,
+                        fixes,
+                        failure,
                     });
                 }
-                Err(error) => unsaved = Some(Unsaved::new(path, error)),
+                Err(error) => {
+                    let error = Unsaved::new(path, error).into();
+                    failure = Some(ToolFailure::new("check", &error));
+                }
             }
         }
         Some(FileResult {
             diagnostics: to_diagnostics(rel, &text, found),
             fixes: 0,
-            unsaved,
+            failure,
         })
     }
 
-    fn fixed(&self, rel: &str, text: &str, found: &[Found]) -> Option<(String, Vec<Found>)> {
+    fn fixed(&self, rel: &str, text: &str, found: &[Found]) -> Result<Option<Fixed>> {
         if wanted_fixes(text, found).is_empty() {
-            return None;
+            return Ok(None);
         }
         let lang = Lang::detect(rel);
+        let check = |text: &str| self.built_in(rel, text, lang);
         let built_in = found.iter().filter(|(rule, ..)| !rule.starts_with(CUSTOM));
-        let (mut current, mut left) =
-            self.settled(rel, text.to_owned(), built_in.cloned().collect());
-        let mut is_settled = true;
+        let mut fixed = settled(rel, text.to_owned(), built_in.cloned().collect(), check)?;
+        let mut is_changed = false;
         for custom in self.custom_rules(rel) {
-            let found: Vec<_> = self.custom_findings(custom, &current).collect();
-            if let Some(updated) = apply_fixes(&current, wanted_fixes(&current, &found)) {
-                current = updated;
-                is_settled = false;
+            let found: Vec<_> = self.custom_findings(custom, &fixed.text).collect();
+            let wanted = wanted_fixes(&fixed.text, &found);
+            if let Some((updated, applied)) = apply_counted(&fixed.text, wanted) {
+                fixed.text = updated;
+                fixed.fixes += applied;
+                is_changed = true;
             }
         }
-        if !is_settled {
-            let found = self.built_in(rel, &current, lang);
-            (current, left) = self.settled(rel, current, found);
+        if is_changed {
+            let found = check(&fixed.text);
+            let again = settled(rel, fixed.text, found, check)?;
+            fixed = Fixed {
+                fixes: fixed.fixes + again.fixes,
+                ..again
+            };
         }
         for custom in self.custom_rules(rel) {
-            left.extend(self.custom_findings(custom, &current));
+            fixed.left.extend(self.custom_findings(custom, &fixed.text));
         }
-        (current != text).then_some((current, left))
+        Ok((fixed.text != text).then_some(fixed))
     }
+}
 
-    fn settled(&self, rel: &str, mut text: String, mut found: Vec<Found>) -> (String, Vec<Found>) {
-        let lang = Lang::detect(rel);
-        while let Some(updated) = apply_fixes(&text, wanted_fixes(&text, &found)) {
-            found = self.built_in(rel, &updated, lang);
-            text = updated;
-        }
-        (text, found)
+const MOST_PASSES: usize = 16;
+
+#[derive(Debug)]
+struct Fixed {
+    text: String,
+    left: Vec<Found>,
+    fixes: usize,
+}
+
+fn settled(
+    rel: &str,
+    mut text: String,
+    mut found: Vec<Found>,
+    check: impl Fn(&str) -> Vec<Found>,
+) -> Result<Fixed> {
+    let mut fixes = 0;
+    for _ in 0..MOST_PASSES {
+        let Some((updated, applied)) = apply_counted(&text, wanted_fixes(&text, &found)) else {
+            return Ok(Fixed {
+                text,
+                left: found,
+                fixes,
+            });
+        };
+        found = check(&updated);
+        text = updated;
+        fixes += applied;
     }
+    Err(FixFailure::new(
+        "check",
+        format!("{rel} still changes after {MOST_PASSES} passes and was left as it was"),
+    )
+    .into())
 }
 
 pub(crate) fn wanted_fixes(text: &str, found: &[Found]) -> Vec<Fix> {
@@ -1198,11 +1245,15 @@ pub(crate) fn preview_fix(path: &Path, rel: &str, plan: &Plan) -> Option<(String
         return None;
     }
     let found = plan.analyze(rel, &text);
-    let (updated, _) = plan.fixed(rel, &text, &found)?;
-    Some((text, updated))
+    let fixed = plan.fixed(rel, &text, &found).ok()??;
+    Some((text, fixed.text))
 }
 
-pub(crate) fn apply_fixes(text: &str, mut edits: Vec<Fix>) -> Option<String> {
+pub(crate) fn apply_fixes(text: &str, edits: Vec<Fix>) -> Option<String> {
+    apply_counted(text, edits).map(|(result, _)| result)
+}
+
+fn apply_counted(text: &str, mut edits: Vec<Fix>) -> Option<(String, usize)> {
     edits.sort_by(|a, b| b.start.cmp(&a.start).then(b.end.cmp(&a.end)));
     let mut floor = usize::MAX;
     edits.retain(|edit| {
@@ -1223,7 +1274,7 @@ pub(crate) fn apply_fixes(text: &str, mut edits: Vec<Fix>) -> Option<String> {
         from = edit.end;
     }
     result.push_str(text.get(from..).unwrap_or(""));
-    (result != text).then_some(result)
+    (result != text).then_some((result, edits.len()))
 }
 
 #[derive(Debug)]
@@ -1347,7 +1398,8 @@ fn lockfile_conflicts(root: &Path, files: &[PathBuf], plan: &Plan) -> Vec<Diagno
 
 #[cfg(test)]
 mod tests {
-    use super::{apply_fixes, collect_files};
+    use super::{FixFailure, apply_fixes, collect_files, settled};
+    use crate::diagnostic::{Finding, Severity};
 
     #[test]
     fn many_findings_on_one_long_line_take_little_time() {
@@ -1356,8 +1408,8 @@ mod tests {
             .map(|at| {
                 (
                     "typos".to_owned(),
-                    crate::diagnostic::Severity::Error,
-                    crate::diagnostic::Finding::new(16 * at, 16 * at + 3, String::new()),
+                    Severity::Error,
+                    Finding::new(16 * at, 16 * at + 3, String::new()),
                 )
             })
             .collect();
@@ -1407,6 +1459,31 @@ mod tests {
             .map(|path| super::relative(root, path))
             .collect();
         assert_eq!(files, ["app.py", "envs/readme.md"]);
+    }
+
+    #[test]
+    fn a_file_that_keeps_changing_is_given_up_and_named() {
+        let grow = |text: &str| {
+            let finding = Finding::new(text.len(), text.len(), "grows").with_fix("a");
+            vec![("grows".to_owned(), Severity::Warn, finding)]
+        };
+        let error = settled("a.txt", "a".to_owned(), grow("a"), grow).unwrap_err();
+        assert!(error.downcast_ref::<FixFailure>().is_some());
+        assert!(error.to_string().contains("a.txt still changes"), "{error}");
+    }
+
+    #[test]
+    fn the_fixes_of_all_passes_are_counted() {
+        let grow = |text: &str| {
+            let finding = Finding::new(text.len(), text.len(), "grows").with_fix("a");
+            if text.len() < 4 {
+                vec![("grows".to_owned(), Severity::Warn, finding)]
+            } else {
+                Vec::new()
+            }
+        };
+        let fixed = settled("a.txt", "a".to_owned(), grow("a"), grow).unwrap();
+        assert_eq!((fixed.text.as_str(), fixed.fixes), ("aaaa", 3));
     }
 
     #[test]

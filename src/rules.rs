@@ -963,6 +963,7 @@ pub(crate) fn debug_leftovers(ctx: &FileCtx<'_>, options: &Options, out: &mut Ve
 }
 
 const PATCHES: &[&str] = &["patch", "diff"];
+const BATCH_FILES: &[&str] = &["bat", "cmd"];
 const TABLES: &[&str] = &["csv", "tsv", "tab"];
 
 pub(crate) fn trailing_whitespace(ctx: &FileCtx<'_>, out: &mut Vec<Finding>) {
@@ -1001,12 +1002,17 @@ pub(crate) fn final_newline(ctx: &FileCtx<'_>, out: &mut Vec<Finding>) {
     if text.is_empty() {
         return;
     }
+    let is_batch = has_extension(ctx.path, BATCH_FILES);
     if !text.ends_with('\n') {
         let finding = Finding::new(text.len(), text.len(), "missing final newline");
+        let returns = is_batch
+            || text
+                .rsplit_once('\n')
+                .is_some_and(|(before, _)| before.ends_with('\r'));
         out.push(if keeps_missing_newline(ctx) {
             finding
         } else {
-            finding.with_fix("\n")
+            finding.with_fix(if returns { "\r\n" } else { "\n" })
         });
         return;
     }
@@ -1030,7 +1036,7 @@ pub(crate) fn final_newline(ctx: &FileCtx<'_>, out: &mut Vec<Finding>) {
 }
 
 pub(crate) fn no_crlf(ctx: &FileCtx<'_>, out: &mut Vec<Finding>) {
-    if has_extension(ctx.path, PATCHES) {
+    if has_extension(ctx.path, PATCHES) || has_extension(ctx.path, BATCH_FILES) {
         return;
     }
     for at in memchr::memmem::find_iter(ctx.text.as_bytes(), b"\r\n") {

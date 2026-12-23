@@ -1,3 +1,4 @@
+use std::borrow::Cow;
 use std::cell::LazyCell;
 use std::path::Path;
 use std::sync::LazyLock;
@@ -403,7 +404,7 @@ fn page_around_php(text: &str) -> Lexed {
         let is_whole = matches!(rest.as_bytes().get(blank), Some(b'\n') | None);
         (blank > 0 && is_whole).then_some((end, end + blank + 1))
     }));
-    found.extend(elements(text).filter(|&(start, _)| !is_php(start)));
+    found.extend(elements(&without(text, &page.instructions)));
     let closed = page.instructions.last().map(|&(_, end)| end);
     found.extend(
         closed
@@ -418,10 +419,25 @@ fn page_around_php(text: &str) -> Lexed {
     }
 }
 
+fn without<'a>(text: &'a str, spans: &[(usize, usize)]) -> Cow<'a, str> {
+    if spans.is_empty() {
+        return Cow::Borrowed(text);
+    }
+    let mut left = String::with_capacity(text.len());
+    let mut from = 0;
+    for &(start, end) in spans {
+        left.push_str(text.get(from..start).unwrap_or(""));
+        left.extend(std::iter::repeat_n(' ', end.saturating_sub(start)));
+        from = end;
+    }
+    left.push_str(text.get(from..).unwrap_or(""));
+    Cow::Owned(left)
+}
+
 fn makefile_values(text: &str) -> Vec<(usize, usize)> {
     let mut found = Vec::new();
     let mut offset = 0;
-    let (mut in_define, mut continues) = (false, false);
+    let (mut defines, mut continues) = (0_usize, false);
     for line in text.split_inclusive('\n') {
         let start = offset;
         offset += line.len();
@@ -429,22 +445,23 @@ fn makefile_values(text: &str) -> Vec<(usize, usize)> {
             .as_ref()
             .is_some_and(|regex| regex.is_match(line));
         let content = line.trim_end();
-        if in_define || continues || is_assignment {
+        if defines > 0 || continues || is_assignment {
             let end = line.find(" #").map_or(offset, |comment| start + comment);
-            found.push((start, if in_define { offset } else { end }));
+            found.push((start, if defines > 0 { offset } else { end }));
             continues = content.ends_with('\\');
         }
-        let first = content.split_whitespace().next();
-        in_define = match first {
-            Some("override" | "export" | "private" | "unexport")
-                if content.split_whitespace().any(|word| word == "define") =>
-            {
-                true
-            }
-            Some("define") => true,
-            Some("endef") => false,
-            _ => in_define,
-        };
+        if line.starts_with('\t') {
+            continue;
+        }
+        let mut words = content.split_whitespace();
+        let first = words
+            .by_ref()
+            .find(|word| !matches!(*word, "override" | "export" | "private" | "unexport"));
+        match first {
+            Some("define") => defines += 1,
+            Some("endef") => defines = defines.saturating_sub(1),
+            _ => {}
+        }
     }
     found
 }

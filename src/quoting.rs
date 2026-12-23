@@ -136,7 +136,7 @@ fn yaml(text: &str) -> Lexed {
     };
     let is_doubtful = !scanner.skips.is_empty() && text.lines().any(is_template);
     _ = scanner.code(0, None);
-    let mut found = scanner.found;
+    let mut found = scanner.finish();
     found.is_doubtful |= is_doubtful;
     let spans_lines = |&(start, end): &(usize, usize)| {
         text.get(start..end)
@@ -164,7 +164,13 @@ fn sql(text: &str) -> Lexed {
 fn sql_of_any_dialect(text: &str) -> Lexed {
     let bodies = with_bodies(text);
     let is_open = bodies.is_none();
-    let mut found = bodies.unwrap_or_else(|| scan(text, 0, &SQL));
+    let mut is_lost = false;
+    let mut found = bodies.unwrap_or_else(|| {
+        let mut plain = Scanner::new(text, &SQL);
+        _ = plain.code(0, None);
+        is_lost = plain.is_unclosed;
+        plain.found
+    });
     let holds = |marks: &[&str]| marks.iter().any(|mark| text.contains(mark));
     for (grammar, is_used, has_comments) in [
         (&POSTGRES, is_open && holds(&["$"]), false),
@@ -176,12 +182,14 @@ fn sql_of_any_dialect(text: &str) -> Lexed {
             let mut other = Scanner::new(text, grammar);
             _ = other.code(0, None);
             found.strings.append(&mut other.found.strings);
+            is_lost &= other.is_unclosed;
             if has_comments && !other.is_unclosed && escapes_quotes(text) {
                 found.comments = other.found.comments;
             }
         }
     }
     join(&mut found.strings);
+    found.is_doubtful |= is_lost;
     let nests = |comment: &Comment| {
         comment
             .body
@@ -221,8 +229,9 @@ fn with_bodies(text: &str) -> Option<Lexed> {
     let mut found = outer.found;
     for (start, end) in outer.bodies {
         let body = text.get(start..end).unwrap_or("");
-        let inner = scan(body, 0, &SQL).shifted(start);
-        found.comments.extend(inner.comments);
+        let mut inner = Scanner::new(body, &SQL);
+        _ = inner.code(0, None);
+        found.comments.extend(inner.found.shifted(start).comments);
     }
     found.comments.sort_by_key(|comment| comment.start);
     Some(found)
@@ -263,6 +272,7 @@ fn php(text: &str) -> Lexed {
     while let Some(open) = find(text.as_bytes(), from, b"<?") {
         let mut scanner = Scanner::new(text, &PHP);
         from = scanner.code(open + 2, None).max(open + 2);
+        found.is_doubtful |= scanner.is_unclosed;
         found.comments.append(&mut scanner.found.comments);
         found.strings.append(&mut scanner.found.strings);
     }
@@ -290,7 +300,7 @@ pub(crate) fn join(spans: &mut Vec<(usize, usize)>) {
 pub(crate) fn scan(text: &str, from: usize, grammar: &Grammar) -> Lexed {
     let mut scanner = Scanner::new(text, grammar);
     _ = scanner.code(from, None);
-    let mut found = scanner.found;
+    let mut found = scanner.finish();
     join(&mut found.strings);
     found
 }
@@ -352,6 +362,7 @@ struct Tag<'a> {
     name: &'a str,
     indented: bool,
     certain: bool,
+    returns: bool,
 }
 
 static DOLLAR: LazyLock<Option<Regex>> =
@@ -391,6 +402,16 @@ impl<'a> Scanner<'a> {
             last: None,
             has_no_more_slashes: false,
         }
+    }
+
+    fn finish(mut self) -> Lexed {
+        self.found.is_doubtful |= self.is_unclosed;
+        self.found
+    }
+
+    const fn lose(&mut self) -> usize {
+        self.is_unclosed = true;
+        self.bytes.len()
     }
 
     fn starts(&self, at: usize, with: &str) -> bool {
@@ -495,6 +516,9 @@ impl<'a> Scanner<'a> {
             }
             i += 1;
         }
+        if until.is_some() {
+            return self.lose();
+        }
         self.bytes.len()
     }
 
@@ -578,7 +602,8 @@ impl<'a> Scanner<'a> {
                     end
                 }
                 b'\'' if is_bare => {
-                    let end = find(self.bytes, i + 1, b"'").map_or(self.bytes.len(), |end| end + 1);
+                    let end =
+                        find(self.bytes, i + 1, b"'").map_or_else(|| self.lose(), |end| end + 1);
                     self.found.strings.push((i, end));
                     end
                 }
@@ -591,7 +616,7 @@ impl<'a> Scanner<'a> {
                 _ => i + 1,
             };
         }
-        self.bytes.len()
+        self.lose()
     }
 
     fn takes_a_pattern(&self, at: usize) -> bool {
@@ -623,7 +648,7 @@ impl<'a> Scanner<'a> {
         let mut from = at + 1;
         let end = loop {
             let Some(close) = find(self.bytes, from, b"'") else {
-                break self.bytes.len();
+                break self.lose();
             };
             if self.bytes.get(close + 1) != Some(&b'\'') {
                 break close + 1;
@@ -673,7 +698,9 @@ impl<'a> Scanner<'a> {
         match self.bytes.get(at)? {
             b'$' if next.is_some_and(|byte| byte.is_ascii_punctuation()) => Some(at + 2),
             b'=' if at == 0 && self.starts(0, "=begin") => {
-                let end = find(self.bytes, 0, b"\n=end")
+                let close = find(self.bytes, 0, b"\n=end");
+                self.is_unclosed |= close.is_none();
+                let end = close
                     .and_then(|end| find(self.bytes, end + 1, b"\n"))
                     .unwrap_or(self.bytes.len());
                 self.found.comments.push(Comment {
@@ -729,12 +756,14 @@ impl<'a> Scanner<'a> {
 
     fn ruby_regex(&mut self, at: usize) -> Option<usize> {
         let (comments, strings) = (self.found.comments.len(), self.found.strings.len());
+        let was_unclosed = self.is_unclosed;
         let end = self.string(at, quote("/", "/").escaped_by(b'\\').interpolated());
         if end < self.bytes.len() || (end > at + 1 && self.bytes.last() == Some(&b'/')) {
             return Some(end);
         }
         self.found.comments.truncate(comments);
         self.found.strings.truncate(strings);
+        self.is_unclosed = was_unclosed;
         self.has_no_more_slashes = true;
         None
     }
@@ -795,6 +824,7 @@ impl<'a> Scanner<'a> {
             }
             i += 1;
         }
+        self.is_unclosed |= i >= self.bytes.len();
         let end = (i + 1).min(self.bytes.len());
         self.found.strings.push((segment, end));
         Some(end)
@@ -918,6 +948,7 @@ impl<'a> Scanner<'a> {
         {
             let body = at + open.len();
             let end = find(self.bytes, body, close.as_bytes()).map(|end| end + close.len());
+            self.is_unclosed |= end.is_none();
             let end = if open.starts_with('\n') {
                 end.and_then(|end| find(self.bytes, end, b"\n"))
             } else {
@@ -1087,7 +1118,9 @@ impl<'a> Scanner<'a> {
             i += 1;
         }
         self.found.strings.push((segment, self.bytes.len()));
-        self.is_unclosed = true;
+        if !quote.one_line && quote.close != "\0" {
+            self.is_unclosed = true;
+        }
         self.bytes.len()
     }
 
@@ -1130,6 +1163,7 @@ impl<'a> Scanner<'a> {
             name: found.get(4).map_or("", |name| name.as_str()),
             indented: !part(1).is_empty() || matches!(kind, Dialect::Php | Dialect::Terraform),
             certain: !part(3).is_empty() || !is_spaced,
+            returns: false,
         });
         Some(at + found.get(0).map_or(2, |all| all.len()))
     }
@@ -1140,6 +1174,7 @@ impl<'a> Scanner<'a> {
             name: (2..=5).find_map(|group| found.get(group))?.as_str(),
             indented: found.get(1).is_some_and(|mark| !mark.is_empty()),
             certain: false,
+            returns: false,
         });
         Some(at + found.get(0)?.len())
     }
@@ -1160,8 +1195,10 @@ impl<'a> Scanner<'a> {
         let name = quoted.or_else(|| found.get(5))?.as_str();
         let is_spaced = found.get(2).is_some_and(|spaces| !spaces.is_empty());
         let is_number = name.starts_with(|c: char| c.is_ascii_digit());
+        let end = at + found.get(0)?.len();
         self.heredocs.push(Tag {
             name,
+            returns: self.bytes.get(end) == Some(&b'\r'),
             indented: found.get(1).is_some_and(|dash| !dash.is_empty()),
             certain: quoted.is_some()
                 || !(is_spaced
@@ -1169,7 +1206,7 @@ impl<'a> Scanner<'a> {
                     || name.contains([']', '}'])
                     || self.is_in_brackets(at)),
         });
-        Some(at + found.get(0)?.len())
+        Some(end)
     }
 
     fn heredoc_bodies(&mut self, from: usize) -> usize {
@@ -1191,12 +1228,23 @@ impl<'a> Scanner<'a> {
                 }
                 None if tag.certain => {
                     self.found.strings.push((start, self.bytes.len()));
-                    return self.bytes.len();
+                    return self.lose();
                 }
-                None => _ = self.absent.insert((tag.name, tag.indented)),
+                None => {
+                    self.found.is_doubtful |= self.has_a_near_end(&tag, start);
+                    _ = self.absent.insert((tag.name, tag.indented));
+                }
             }
         }
         resume
+    }
+
+    fn has_a_near_end(&self, tag: &Tag<'a>, start: usize) -> bool {
+        self.lines
+            .as_ref()
+            .and_then(|lines| lines.get(tag.name.trim()))
+            .and_then(|places| places.last())
+            .is_some_and(|&at| at >= start)
     }
 
     fn heredoc_end(&mut self, tag: &Tag<'a>, start: usize) -> Option<usize> {
@@ -1239,7 +1287,16 @@ fn line_at(text: &str, at: usize) -> &str {
 }
 
 fn closes(line: &str, tag: &Tag<'_>, kind: Option<Dialect>) -> bool {
-    let line = line.trim_end_matches(['\n', '\r']);
+    let line = if kind == Some(Dialect::Shell) {
+        let line = line.strip_suffix('\n').unwrap_or(line);
+        match (tag.returns, line.strip_suffix('\r')) {
+            (true, Some(line)) => line,
+            (true, None) => return false,
+            (false, _) => line,
+        }
+    } else {
+        line.trim_end_matches(['\n', '\r'])
+    };
     let line = match kind {
         _ if !tag.indented => line,
         Some(Dialect::Shell) => line.trim_start_matches('\t'),

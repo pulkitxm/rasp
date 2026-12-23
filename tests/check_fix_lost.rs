@@ -1,0 +1,239 @@
+use std::path::Path;
+use std::process::Command;
+
+struct Run {
+    out: String,
+}
+
+fn check_fix(dir: &Path, strict: bool) -> Run {
+    let preset = if strict { "preset = \"strict\"\n" } else { "" };
+    std::fs::write(dir.join("rasp.toml"), preset).unwrap();
+    let out = Command::new(env!("CARGO_BIN_EXE_rasp"))
+        .args(["check", "--fix", "--format", "compact"])
+        .current_dir(dir)
+        .env("NO_COLOR", "1")
+        .env("RASP_NO_CACHE", "1")
+        .env_remove("GITHUB_ACTIONS")
+        .output()
+        .unwrap();
+    Run {
+        out: format!(
+            "{}{}",
+            String::from_utf8_lossy(&out.stdout),
+            String::from_utf8_lossy(&out.stderr)
+        ),
+    }
+}
+
+fn fixed(name: &str, text: &str, strict: bool) -> (String, Run) {
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::write(dir.path().join(name), text).unwrap();
+    let run = check_fix(dir.path(), strict);
+    (std::fs::read_to_string(dir.path().join(name)).unwrap(), run)
+}
+
+fn changed_or_unreported(cases: &[(&str, &str)], strict: bool) -> Vec<String> {
+    cases
+        .iter()
+        .filter_map(|(name, text)| {
+            let (after, run) = fixed(name, text, strict);
+            (after != *text || !run.out.contains(name)).then(|| {
+                format!(
+                    "{name}: {text:?}\n became {after:?}\n output: {}\n",
+                    run.out
+                )
+            })
+        })
+        .collect()
+}
+
+#[test]
+fn a_file_that_ends_inside_a_string_or_a_comment_is_only_reported() {
+    let cases = [
+        ("a.sql", "select 1;  \nselect 'x\n"),
+        ("b.sql", "select 1;  \n/* x\n"),
+        ("a.rb", "a = 1  \nb = \"x\n"),
+        ("b.rb", "a = 1  \n=begin\nx\n"),
+        ("c.rb", "a = 1  \nb = %q(x\n"),
+        ("d.rb", "a = 1  \nb = \"#{x\n"),
+        ("a.php", "<?php\n$a = 1;  \n/* x\n"),
+        ("b.php", "<?php\n$a = 1;  \n$b = 'x\n"),
+        ("c.php", "<?php\n$a = 1;  \n$b = <<<EOF\nx\n"),
+        ("a.ps1", "$a = 1  \n<# x\n"),
+        ("b.ps1", "$a = 1  \n$b = @\"\nx\n"),
+        ("a.tf", "a = 1  \n/* x\n"),
+        ("b.tf", "a = 1  \nb = <<EOF\nx\n"),
+        ("a.nix", "{ a = 1;  \n  b = ''x\n"),
+        ("b.nix", "{ a = 1;  \n  b = \"${x\n"),
+        ("a.sh", "a=1  \necho \"x\n"),
+        ("b.sh", "a=1  \necho 'x\n"),
+        ("c.sh", "a=1  \nb=\"$(echo x\n"),
+        ("d.sh", "a=1  \nb=${x:-y\n"),
+        ("e.sh", "a=1  \ncat <<EOF\nx\n"),
+        ("a.toml", "a = 1  \nb = \"\"\"x\n"),
+        ("a.yaml", "a: 1  \nb: \"x\n"),
+    ];
+    let found = changed_or_unreported(&cases, false);
+    assert!(found.is_empty(), "{}", found.join(""));
+}
+
+#[test]
+fn a_file_the_reader_is_lost_in_keeps_its_line_ends_under_the_strict_preset() {
+    let cases = [
+        ("a.sql", "select 1;\r\nselect 'x\r\n\r\n\r\n"),
+        ("a.rb", "a = 1\r\nb = \"x"),
+        ("a.tf", "a = 1\r\n/* x\r\n\r\n\r\n"),
+    ];
+    let found = changed_or_unreported(&cases, true);
+    assert!(found.is_empty(), "{}", found.join(""));
+}
+
+#[test]
+fn every_reported_way_to_lose_the_reader_keeps_the_value() {
+    let cases = [
+        ("a.sql", "# don't\nSELECT 'x  \ny';\n"),
+        ("b.sql", "/* a /* b */ it's */\nSELECT 'x  \ny';\n"),
+        ("a.rb", "w = 10\nhalf = w /2\ns = \"a/b  \nc\"\n"),
+        (
+            "a.sh",
+            "x=\"$(case $y in a) echo \"it's\";; esac)\"\nz='p  \nq'\n",
+        ),
+        ("a.nix", "let f'' = 1; in { a = ''\n  x  \n''; }\n"),
+    ];
+    let found = changed_or_unreported(&cases, false);
+    assert!(found.is_empty(), "{}", found.join(""));
+}
+
+#[test]
+fn a_space_that_keeps_a_heredoc_open_is_kept() {
+    let cases = [
+        ("a.sh", "cat << EOF\nx\nEOF \necho done\n"),
+        ("b.sh", "cat << EOF\necho hi  \nEOF \n"),
+        ("c.sh", "cat <<-1\n\tx\n\t1 \n"),
+        ("d.sh", "cat <<EOF\nx\nEOF \necho done\n"),
+    ];
+    let found = changed_or_unreported(&cases, false);
+    assert!(found.is_empty(), "{}", found.join(""));
+}
+
+#[test]
+fn a_line_end_that_keeps_a_heredoc_open_is_kept() {
+    let (after, run) = fixed("a.sh", "cat <<EOF\nx\nEOF\r\necho\nEOF\n", true);
+    assert_eq!(after, "cat <<EOF\nx\nEOF\r\necho\nEOF\n", "{}", run.out);
+    let (after, run) = fixed("b.sh", "cat <<EOF\r\nx\r\nEOF\r\necho\r\n", true);
+    assert_eq!(after, "cat <<EOF\nx\r\nEOF\necho\n", "{}", run.out);
+}
+
+#[test]
+fn a_makefile_keeps_the_spaces_of_every_value() {
+    let cases = [
+        ("Makefile", "FOO = bar  \nall:\n\techo \"[$(FOO)]\"\n"),
+        ("a.mk", "all: FOO := bar  \n"),
+        ("b.mk", "define A\ndefine B\nx\nendef\ny  \nendef\n"),
+        ("c.mk", "define A\n\tendef\ny  \nendef\n"),
+        (
+            "d.mk",
+            "override define A =\ndefine B\nendef\ny  \nendef # A\n",
+        ),
+    ];
+    let found = changed_or_unreported(&cases, false);
+    assert!(found.is_empty(), "{}", found.join(""));
+}
+
+#[test]
+fn an_added_final_newline_is_the_one_the_file_uses() {
+    for (name, text, expected) in [
+        ("a.py", "a = 1\r\nb = 2", "a = 1\r\nb = 2\r\n"),
+        ("a.rs", "fn a() {}\r\n// b", "fn a() {}\r\n// b\r\n"),
+        ("b.py", "a = 1\nb = 2", "a = 1\nb = 2\n"),
+    ] {
+        let (after, run) = fixed(name, text, false);
+        assert_eq!(after, expected, "{}", run.out);
+    }
+}
+
+#[test]
+fn a_batch_file_keeps_crlf_and_is_not_told_to_change_it() {
+    for name in ["a.bat", "b.CMD"] {
+        let text = "@echo off\r\necho hi\r\n";
+        let (after, run) = fixed(name, text, true);
+        assert_eq!(after, text);
+        assert!(!run.out.contains("no-crlf"), "{}", run.out);
+    }
+}
+
+#[test]
+fn preformatted_text_is_kept_in_every_kind_of_template() {
+    let pre = "<div>\n<pre>\n  a  \n</pre>\n</div>\n";
+    let cdata = "<a>\n<![CDATA[\n a  \n]]>\n</a>\n";
+    let cases: Vec<(String, &str)> = [
+        "php",
+        "blade.php",
+        "phtml",
+        "erb",
+        "html.erb",
+        "twig",
+        "html.twig",
+        "jinja",
+        "jinja2",
+        "j2",
+        "hbs",
+        "handlebars",
+        "mustache",
+        "cshtml",
+        "razor",
+        "njk",
+        "liquid",
+        "ejs",
+        "html",
+        "vue",
+        "svelte",
+        "astro",
+    ]
+    .iter()
+    .flat_map(|ext| [(format!("a.{ext}"), pre), (format!("b.{ext}"), cdata)])
+    .collect();
+    let cases: Vec<(&str, &str)> = cases
+        .iter()
+        .map(|(name, text)| (name.as_str(), *text))
+        .collect();
+    let found = changed_or_unreported(&cases, false);
+    assert!(found.is_empty(), "{}", found.join(""));
+}
+
+#[test]
+fn a_closing_tag_inside_php_code_does_not_end_preformatted_text() {
+    let cases = [
+        (
+            "a.php",
+            "<div>\n<pre>\n<?= \"</pre>\" ?>  \nx  \n</pre>\n</div>\n",
+        ),
+        (
+            "b.php",
+            "<div>\n<textarea>\n<?php /* </textarea> */ ?>\nx  \n</textarea>\n</div>\n",
+        ),
+    ];
+    let found = changed_or_unreported(&cases, false);
+    assert!(found.is_empty(), "{}", found.join(""));
+}
+
+#[test]
+fn every_fix_of_every_pass_is_counted() {
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::write(dir.path().join("a.py"), "a = 1\n   \n").unwrap();
+    let out = Command::new(env!("CARGO_BIN_EXE_rasp"))
+        .args(["check", "--fix"])
+        .current_dir(dir.path())
+        .env("NO_COLOR", "1")
+        .env("RASP_NO_CACHE", "1")
+        .env_remove("GITHUB_ACTIONS")
+        .output()
+        .unwrap();
+    let text = String::from_utf8_lossy(&out.stdout);
+    assert!(out.status.success(), "{text}");
+    assert!(text.contains("fixed 2 problems in 1 file"), "{text}");
+    assert_eq!(
+        std::fs::read_to_string(dir.path().join("a.py")).unwrap(),
+        "a = 1\n"
+    );
+}
