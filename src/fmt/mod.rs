@@ -1,8 +1,12 @@
 #[cfg(feature = "js")]
+mod astro;
+#[cfg(feature = "js")]
 mod biome;
 pub(crate) mod depth;
 pub(crate) mod discover;
 mod editorconfig;
+#[cfg(feature = "js")]
+mod erb;
 mod external_cache;
 #[cfg(feature = "js")]
 mod liquid_code;
@@ -16,6 +20,7 @@ mod oxc;
 mod python;
 #[cfg(feature = "js")]
 mod server_tags;
+mod sort_order;
 mod stable;
 #[cfg(feature = "js")]
 mod static_config;
@@ -24,6 +29,7 @@ mod template;
 #[cfg(feature = "js")]
 mod yaml_quotes;
 
+use std::cell::Cell;
 use std::collections::BTreeSet;
 use std::io::Read as _;
 use std::path::{Path, PathBuf};
@@ -320,6 +326,7 @@ fn depth_syntax(kind: Kind, path: &Path) -> Option<depth::Syntax> {
         Group::Toml => depth::Syntax::Toml,
         Group::Graphql => depth::Syntax::Graphql,
         Group::Markdown => depth::Syntax::Markdown,
+        Group::Html if ext == "astro" => depth::Syntax::Astro,
         Group::Html => depth::Syntax::Markup {
             expressions: !matches!(ext.as_str(), "html" | "htm" | "hta" | "xhtml" | "xht"),
         },
@@ -344,21 +351,46 @@ const fn ignores_require_pragma(kind: Kind) -> bool {
     }
 }
 
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+enum Kept {
+    #[default]
+    Nothing,
+    Page,
+    Part,
+}
+
+const TEMPLATE: &str = "holds template code that a new layout could break";
+
+fn part_note(path: &str) -> String {
+    format!("{path} holds code that does not parse, so that code stays as written")
+}
+
+#[cfg(test)]
 pub(crate) fn format_text(
     path: &Path,
     kind: Kind,
     text: &str,
     options: &Options,
 ) -> Result<String> {
+    format_or_leave(path, kind, text, options, &Cell::default())
+}
+
+fn format_or_leave(
+    path: &Path,
+    kind: Kind,
+    text: &str,
+    options: &Options,
+    kept: &Cell<Kept>,
+) -> Result<String> {
+    #[cfg(not(any(feature = "js", feature = "markup")))]
+    let _ = kept;
     if options.require_pragma == Some(true) && !ignores_require_pragma(kind) && !has_pragma(text) {
         return Ok(text.to_owned());
     }
     if is_xml(path, text) || is_machine_description(path, text) {
         return Ok(text.to_owned());
     }
-    if depth_syntax(kind, path)
-        .is_some_and(|syntax| depth::nesting(text, syntax) > depth::MAX_NESTING)
-    {
+    if depth_syntax(kind, path).is_some_and(|syntax| depth::is_too_deep(text, syntax)) {
         bail!(
             "nested more than {} levels deep, too deep to format",
             depth::MAX_NESTING
@@ -371,8 +403,12 @@ pub(crate) fn format_text(
         Kind::Oxc(language) => {
             let name = path.to_string_lossy();
             let group = kind.group();
+            let leave = || {
+                kept.set(Kept::Page);
+                text.to_owned()
+            };
             if matches!(group, Group::Html) && server_tags::has(text) {
-                return Ok(text.to_owned());
+                return Ok(leave());
             }
             if options.biome == Some(true) && biome::handles(group, &extension(&name)) {
                 return biome::format(&name, group, options, text);
@@ -386,8 +422,10 @@ pub(crate) fn format_text(
             match language {
                 oxc::Language::Html(HtmlishVariant::Html | HtmlishVariant::Xhtml) => {
                     template::format_html(&name, text, format)
+                        .map(|formatted| formatted.unwrap_or_else(leave))
                 }
                 oxc::Language::Markdown => liquid_code::format_markdown(text, format),
+                oxc::Language::Yaml => erb::format_yaml(text, format),
                 _ => format(text),
             }
         }
@@ -395,9 +433,7 @@ pub(crate) fn format_text(
         #[cfg(feature = "markup")]
         Kind::Svelte => {
             let _ = path;
-            markup::format_svelte(text, options, &|ext, code, at| {
-                embedded(options, ext, code, at)
-            })
+            markup::format_svelte(text, options, &|| kept.set(Kept::Part))
         }
     }
 }
@@ -437,30 +473,6 @@ fn json_in_yaml_config(path: &Path, options: &Options, text: &str) -> Option<Str
         text,
     )
     .ok()
-}
-
-#[cfg(feature = "markup")]
-fn embedded(options: &Options, ext: &str, code: &str, at: Option<markup::At>) -> Option<String> {
-    #[cfg(feature = "js")]
-    {
-        let language = oxc::Language::embedded(ext)?;
-        let (options, column) = at.map_or((*options, 0), |at| {
-            let prints_no_semicolon = options.semi == Some(false)
-                && !code.starts_with(['[', '(', '`', '+', '-', '/', '<']);
-            let narrowed = Options {
-                print_width: Some(u16::try_from(at.width.max(1)).unwrap_or(u16::MAX)),
-                ..*options
-            };
-            let column = at.column + usize::from(prints_no_semicolon);
-            (narrowed, u32::try_from(column).unwrap_or(0))
-        });
-        oxc::format_marking_verbatim_lines(&options, language, code, column).ok()
-    }
-    #[cfg(not(feature = "js"))]
-    {
-        let _ = (options, ext, code, at);
-        None
-    }
 }
 
 fn has_pragma(text: &str) -> bool {
@@ -595,8 +607,7 @@ enum FileOutcome {
     Failed(Failed),
     Config(ConfigError),
     NotText(String),
-    Unparsed(String, Parser),
-    Kept(String),
+    Left(String),
     Stopped(String, String),
 }
 
@@ -658,11 +669,20 @@ pub(crate) fn format_file(
             return Ok(None);
         }
     };
-    let settled = on_large_stack(|| {
-        stable::settle(text, |text| {
-            format_text(path, kind, text, &settings.options)
+    let (settled, left) = on_large_stack(|| {
+        let left = Cell::default();
+        let settled = stable::settle(text, |text| {
+            format_or_leave(path, kind, text, &settings.options, &left)
         })
-    })??;
+        .map(|settled| left_for_template(kind, text, &settings.options, settled));
+        (settled, left.get())
+    })?;
+    let settled = settled?;
+    match left {
+        Kept::Page if matches!(settled, Settled::Clean) => resolver.leave(rel, TEMPLATE),
+        Kept::Part => resolver.warn(part_note(rel)),
+        _ => {}
+    }
     Ok(Some(settled_text(
         resolver, path, rel, text, settled, range,
     )))
@@ -774,7 +794,6 @@ fn unchecked_failure(
             message: format!("{reason}, so the file was not checked"),
             missing: None,
         },
-        FileOutcome::Unparsed(path, parser) => Failed::unchecked(&path, &unsupported(parser)),
         FileOutcome::NotText(path) if left_out(root, &path, config) => {
             return FileOutcome::Skipped;
         }
@@ -900,15 +919,8 @@ pub(crate) fn run(
     let caches = external_caches(request.root, &files, resolver, mode);
     let (files, batched) = split_batched(files);
     let done = AtomicUsize::new(total - files.len());
-    let results = (mode.range.is_none())
-        .then(|| {
-            crate::cache::ResultCache::open(
-                request.root,
-                "fmt",
-                crate::cache::namespace("fmt", &[]),
-            )
-        })
-        .filter(crate::cache::ResultCache::enabled);
+    let (c_family, files) = split_small_c_family(files);
+    let results = result_cache(request.root, mode);
     let (outcomes, batched_outcomes) = std::thread::scope(|scope| {
         let handles: Vec<_> = batched
             .iter()
@@ -933,6 +945,11 @@ pub(crate) fn run(
                     }
                     uncached(resolver, mode, path, rel, *kind)
                 })
+                .chain(clang_format_batches(&c_family).flat_map_iter(|batch| {
+                    progress(done.fetch_add(batch.len(), Ordering::Relaxed) + batch.len());
+                    let tool = crate::tools::Formatter::ClangFormat;
+                    format_batch(tool, batch, mode, &caches, resolver.external())
+                }))
                 .collect()
         });
         let batched: Outcomes = handles
@@ -996,11 +1013,7 @@ fn tally(root: &Path, resolver: &Resolver, mode: &Mode, outcomes: Outcomes) -> R
                 report.notes.push(format!("skipped: {path} ({reason})"));
                 continue;
             }
-            FileOutcome::Unparsed(path, parser) => {
-                report.notes.push(stable::left(&path, &unsupported(parser)));
-                continue;
-            }
-            FileOutcome::Kept(note) => {
+            FileOutcome::Left(note) => {
                 report.notes.push(note);
                 continue;
             }
@@ -1060,10 +1073,13 @@ fn uncached(
     let kind = match kind.with_parser(settings.options.parser) {
         Ok(kind) => kind,
         Err(parser) => {
-            return Some((FileOutcome::Unparsed(rel.to_owned(), parser), trace));
+            return Some((kept(rel, &unsupported(parser), mode), trace));
         }
     };
-    let outcome = native(path, rel, kind, &text, &settings.options, mode);
+    let (outcome, note) = native(path, rel, kind, &text, &settings.options, mode);
+    if let Some(note) = note {
+        resolver.warn(note);
+    }
     Some((outcome, trace))
 }
 
@@ -1111,7 +1127,7 @@ fn cached(
     }
     let kind = match kind.with_parser(settings.options.parser) {
         Ok(kind) => kind,
-        Err(parser) => return Some((FileOutcome::Unparsed(rel.to_owned(), parser), trace)),
+        Err(parser) => return Some((kept(rel, &unsupported(parser), mode), trace)),
     };
     let key = format!(
         "{rel}\n{:032x}",
@@ -1130,8 +1146,11 @@ fn cached(
             fresh = Some(FileOutcome::NotText(rel.to_owned()));
             return Some(crate::cache::Computed::skip(false));
         };
-        let outcome = native(path, rel, kind, &text, &settings.options, mode);
-        let is_clean = matches!(outcome, FileOutcome::Clean);
+        let (outcome, note) = native(path, rel, kind, &text, &settings.options, mode);
+        let is_clean = note.is_none() && matches!(outcome, FileOutcome::Clean);
+        if let Some(note) = note {
+            resolver.warn(note);
+        }
         fresh = Some(outcome);
         Some(if is_clean {
             crate::cache::Computed::keep(true)
@@ -1154,17 +1173,47 @@ fn native(
     text: &str,
     options: &Options,
     mode: &Mode,
-) -> FileOutcome {
-    match stable::settle(text, |text| {
-        format_with_blocks(path, kind, text, options, mode)
-    }) {
-        Ok(settled) => finish(path, rel, text, &settled, mode),
-        Err(error) => FileOutcome::Failed(Failed {
-            path: rel.to_owned(),
-            message: format!("{error:#}"),
-            missing: None,
-        }),
+) -> (FileOutcome, Option<String>) {
+    let left = Cell::default();
+    let settled = stable::settle(text, |text| {
+        format_with_blocks(path, kind, text, options, mode, &left)
+    })
+    .map(|settled| left_for_template(kind, text, options, settled));
+    match settled {
+        Ok(Settled::Clean) if left.get() == Kept::Page => (kept(rel, TEMPLATE, mode), None),
+        Ok(settled) => {
+            let outcome = finish(path, rel, text, &settled, mode);
+            (outcome, (left.get() == Kept::Part).then(|| part_note(rel)))
+        }
+        Err(error) => {
+            let failed = Failed {
+                path: rel.to_owned(),
+                message: format!("{error:#}"),
+                missing: None,
+            };
+            (FileOutcome::Failed(failed), None)
+        }
     }
+}
+
+fn left_for_template(kind: Kind, text: &str, options: &Options, settled: Settled) -> Settled {
+    if matches!(settled, Settled::Clean) && leaves_template(kind, text, options) {
+        return Settled::Left("is completed by ERB".to_owned());
+    }
+    settled
+}
+
+#[cfg(feature = "js")]
+fn leaves_template(kind: Kind, text: &str, options: &Options) -> bool {
+    let yaml = oxc::Language::Yaml;
+    matches!(kind, Kind::Oxc(oxc::Language::Yaml))
+        && (options.require_pragma != Some(true) || has_pragma(text))
+        && erb::leaves_as_written(text, |text| oxc::format(options, yaml, text))
+}
+
+#[cfg(not(feature = "js"))]
+const fn leaves_template(_: Kind, _: &str, _: &Options) -> bool {
+    false
 }
 
 fn format_with_blocks(
@@ -1173,8 +1222,9 @@ fn format_with_blocks(
     text: &str,
     options: &Options,
     mode: &Mode,
+    kept: &Cell<Kept>,
 ) -> Result<String> {
-    let formatted = format_text(path, kind, text, options)?;
+    let formatted = format_or_leave(path, kind, text, options, kept)?;
     if !matches!(kind.group(), Group::Markdown) {
         return Ok(formatted);
     }
@@ -1245,7 +1295,29 @@ fn external(
     })
 }
 
+fn result_cache(root: &Path, mode: &Mode) -> Option<crate::cache::ResultCache> {
+    (mode.range.is_none())
+        .then(|| crate::cache::ResultCache::open(root, "fmt", crate::cache::namespace("fmt", &[])))
+        .filter(crate::cache::ResultCache::enabled)
+}
+
 type Files = Vec<(PathBuf, String, Kind)>;
+
+const CLANG_FORMAT_BATCHED_SIZE: u64 = 64 * 1024;
+
+fn split_small_c_family(files: Files) -> (Files, Files) {
+    files.into_iter().partition(|(path, _, kind)| {
+        *kind == Kind::External(crate::tools::Formatter::ClangFormat)
+            && std::fs::metadata(path).is_ok_and(|meta| meta.len() <= CLANG_FORMAT_BATCHED_SIZE)
+    })
+}
+
+fn clang_format_batches(
+    files: &[(PathBuf, String, Kind)],
+) -> rayon::slice::Chunks<'_, (PathBuf, String, Kind)> {
+    let cores = std::thread::available_parallelism().map_or(1, std::num::NonZero::get);
+    files.par_chunks(files.len().div_ceil(cores * 4).clamp(1, 32))
+}
 
 fn split_batched(files: Files) -> (Files, Vec<(crate::tools::Formatter, Files)>) {
     let mut rest = files;
@@ -1332,7 +1404,7 @@ fn format_batch(
 
 fn kept(rel: &str, reason: &str, mode: &Mode) -> FileOutcome {
     if mode.write {
-        return FileOutcome::Kept(stable::left(rel, reason));
+        return FileOutcome::Left(stable::left(rel, reason));
     }
     FileOutcome::Failed(Failed {
         path: rel.to_owned(),
@@ -1344,7 +1416,7 @@ fn kept(rel: &str, reason: &str, mode: &Mode) -> FileOutcome {
 fn finish(path: &Path, rel: &str, text: &str, settled: &Settled, mode: &Mode) -> FileOutcome {
     let formatted = match settled {
         Settled::Clean => return FileOutcome::Clean,
-        Settled::Never if mode.write => return FileOutcome::Kept(stable::unsettled(rel)),
+        Settled::Never if mode.write => return FileOutcome::Left(stable::unsettled(rel)),
         Settled::Never => return kept(rel, &stable::never_settles(), mode),
         Settled::Left(reason) => return kept(rel, reason, mode),
         Settled::Becomes { text, .. } => text,

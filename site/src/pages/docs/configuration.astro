@@ -424,8 +424,10 @@ exclude = ["fixtures/**", "*.generated.ts", "src/gen", "**/legacy/**"]`}</code><
     , and build and dependency folders such as <code>node_modules</code>,{" "}
     <code>target</code>, <code>dist</code>, <code>build</code>, <code>out</code>
     , <code>.next</code>, <code>coverage</code>, <code>__pycache__</code>,{" "}
-    <code>site-packages</code> and Python virtualenvs of any name. Vendored
-    folders are skipped too unless <code>vendored = true</code>.
+    <code>site-packages</code> and Python virtualenvs of any name (a folder with{" "}
+    <code>pyvenv.cfg</code> beside an interpreter, an activate script or a{" "}
+    <code>site-packages</code> folder under <code>lib</code>). Vendored folders
+    are skipped too unless <code>vendored = true</code>.
   </p>
 
   <h2 id="limits">limits</h2>
@@ -440,9 +442,10 @@ exclude = ["fixtures/**", "*.generated.ts", "src/gen", "**/legacy/**"]`}</code><
     and leaves it as it is, and <code>rasp fmt --check</code> names it and fails
     with exit code 2. In <code>rasp lint</code>, the file is listed under{" "}
     <code>failed</code>, so the run is incomplete, and a linter that checks a
-    batch reruns the batch's other files one at a time. A Dockerfile that
-    crashes hadolint is listed the same way. When rasp itself is interrupted or
-    terminated, it stops these processes and their children first.
+    batch runs the batch's other files again, the Java linters by halving the
+    batch until the file is found. A Dockerfile that crashes hadolint is listed
+    the same way. When rasp itself is interrupted or terminated, it stops these
+    processes and their children first.
   </p>
   <dl>
     <dt>
@@ -454,7 +457,9 @@ exclude = ["fixtures/**", "*.generated.ts", "src/gen", "**/legacy/**"]`}</code><
       a busy machine does not change the result. A tool that only waits is
       stopped too: when it has used less than a hundredth of the limit over that
       many seconds, and in any case after thirty times the limit. A tool that
-      checks a batch of files gets more time for each file in the batch. Default{" "}
+      checks a batch of files gets that much time for each file in the batch.
+      The Java and Kotlin tools, buf and terraform share the time of a batch
+      instead: one <code>timeout</code> and a 64th of it for each file. Default{" "}
       <code>120</code>; <code>0</code> turns the limit off.
     </dd>
     <dt>
@@ -814,7 +819,8 @@ TOKEN = "fixture-not-a-real-key"`}</code></pre>
   <p>
     Any comment syntax works, because rasp looks for the words, not the comment
     marker. Suppressions apply to native rules and custom rules in{" "}
-    <code>rasp check</code>.
+    <code>rasp check</code>. A silenced finding is not fixed either by{" "}
+    <code>rasp check --fix</code> or <code>rasp spell --fix</code>.
   </p>
 
   <h2 id="editor-support">Editor support</h2>
