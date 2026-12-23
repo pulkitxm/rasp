@@ -8,6 +8,7 @@ locale = "en"
 abd = "abd"
 fpr = "fpr"
 nd = "nd"
+styl = "styl"
 testng = "testng"
 writeable = "writeable"
 

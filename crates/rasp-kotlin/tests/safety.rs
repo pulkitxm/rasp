@@ -178,3 +178,14 @@ fn a_semicolon_before_an_accessor_goes_when_the_accessor_moves_down() {
 fn the_semicolon_of_an_empty_else_is_not_dropped() {
     refused("fun a() {\n    if (b) c() else; d()\n}\n", &[]);
 }
+
+#[test]
+fn a_body_that_is_only_a_comment_is_formatted() {
+    for wrapping in ["default", "multiline", "always"] {
+        let config = config(&[(
+            "ktlint_function_signature_body_expression_wrapping",
+            wrapping,
+        )]);
+        drop(format("fun a(){return/**/1}b(){}", "a.kts", &config).unwrap());
+    }
+}

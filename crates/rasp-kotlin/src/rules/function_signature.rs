@@ -314,17 +314,14 @@ impl Body {
         }
     }
 
-    fn is_multiline_string(&self, tree: &Tree) -> Flow<bool> {
-        let first = self
-            .nodes
-            .iter()
-            .copied()
-            .find(|node| tree.is_code(*node))
-            .or_crash()?;
-        Ok(tree.kind(first) == OPEN_QUOTE
-            && tree
-                .next_leaf(first)
-                .is_some_and(|next| tree.leaf_text(next).starts_with('\n')))
+    fn is_multiline_string(&self, tree: &Tree) -> bool {
+        let first = self.nodes.iter().copied().find(|node| tree.is_code(*node));
+        first.is_some_and(|first| {
+            tree.kind(first) == OPEN_QUOTE
+                && tree
+                    .next_leaf(first)
+                    .is_some_and(|next| tree.leaf_text(next).starts_with('\n'))
+        })
     }
 }
 
@@ -544,7 +541,7 @@ impl Settings {
             .filter(|space| tree.is_white_space_with_newline(*space))
         {
             if !tree.is_kind(tree.next_code_sibling(start), ANNOTATED_EXPRESSION)
-                && self.should_merge(tree, function, &body, used)?
+                && self.should_merge(tree, function, &body, used)
                 && emitter.emit(
                     tree.start(space),
                     "First line of body expression fits on same line as function signature",
@@ -581,17 +578,17 @@ impl Settings {
         Ok(())
     }
 
-    fn should_merge(&self, tree: &Tree, function: Node, body: &Body, used: usize) -> Flow<bool> {
+    fn should_merge(&self, tree: &Tree, function: Node, body: &Body, used: usize) -> bool {
         if self.body_wrapping == BodyWrapping::Always
             || body.first_line + used >= self.max_line_length
         {
-            return Ok(false);
+            return false;
         }
         let fits = match self.body_wrapping {
-            BodyWrapping::Default => !body.is_multiline_string(tree)?,
+            BodyWrapping::Default => !body.is_multiline_string(tree),
             _ => !body.multiline,
         };
-        Ok(fits || is_multiline_without_return_type(tree, function))
+        fits || is_multiline_without_return_type(tree, function)
     }
 
     fn should_wrap(&self, tree: &Tree, function: Node, body: &Body, used: usize) -> bool {

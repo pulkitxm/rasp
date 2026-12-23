@@ -439,14 +439,13 @@ exclude = ["fixtures/**", "*.generated.ts", "src/gen", "**/legacy/**"]`}</code><
     was not checked must not pass. In <code>rasp lint</code>, the file is listed
     under <code>failed</code>, so the run is incomplete, and a linter that
     checks a batch reruns the batch's other files one at a time, with{" "}
-    <code>--fix</code> too. A tool that reads a whole project at once, for
-    example <code>go vet</code>, <code>cargo clippy</code>, <code>buf</code> or{" "}
-    <code>tflint</code>, is named without a file. A Dockerfile that crashes
-    hadolint is listed the same way. When rasp itself is interrupted or
-    terminated, it stops these processes and their children first. The Kotlin
-    rules run inside of rasp and keep to <code>timeout</code> and{" "}
-    <code>memory</code> for each file in the same way. SQL files are formatted
-    and linted inside of rasp without these limits.
+    <code>--fix</code> too. A tool that reads a whole folder at once,{" "}
+    <code>buf</code> or <code>tflint</code>, is named with the folder. A
+    Dockerfile that crashes hadolint is listed the same way. When rasp itself is
+    interrupted or terminated, it stops these processes and their children
+    first. The Kotlin rules run inside of rasp and keep to <code>timeout</code>{" "}
+    and <code>memory</code> for each file in the same way. SQL files are
+    formatted and linted inside of rasp without these limits.
   </p>
   <dl>
     <dt>

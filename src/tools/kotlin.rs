@@ -6,9 +6,10 @@ use rasp_kotlin::{Config, ConfigFailure, Failure, Limit, Loader};
 use rayon::prelude::*;
 
 use super::lint_cache::Linted;
-use super::{FileFailure, Fixed, Found, Unfixed};
+use super::{FileFailure, Fixed, Found};
 use crate::child::Limits;
 use crate::diagnostic::Severity;
+use crate::engine::Unsaved;
 use crate::fmt::discover::ConfigError;
 
 static LOADER: LazyLock<Loader> = LazyLock::new(Loader::new);
@@ -53,19 +54,17 @@ pub(crate) fn format(path: &Path, text: &str) -> Result<String> {
 
 pub(crate) fn fix(root: &Path, files: &[PathBuf]) -> Fixed {
     let results: Vec<Result<bool>> = files.par_iter().map(|path| fix_file(path)).collect();
-    let fixed_files = results
-        .iter()
-        .filter(|result| matches!(result, Ok(true)))
-        .count();
-    let unfixed = files.iter().zip(results).filter_map(|(path, result)| {
-        result
-            .err()
-            .map(|error| Unfixed::new(&crate::engine::relative(root, path), &error))
-    });
-    Fixed {
-        files: fixed_files,
-        unfixed: unfixed.collect(),
+    let mut fixed = Fixed::default();
+    for (path, result) in files.iter().zip(results) {
+        let rel = crate::engine::relative(root, path);
+        match result {
+            Ok(is_changed) => fixed.files += usize::from(is_changed),
+            Err(error) if error.is::<Unsaved>() => fixed.fail(error),
+            Err(error) if super::hit_a_limit(&error) => fixed.fail(error.context(rel)),
+            Err(error) => fixed.note(format!("Kotlin fixes left {rel} as it was: {error}")),
+        }
     }
+    fixed
 }
 
 fn fix_file(path: &Path) -> Result<bool> {
@@ -78,7 +77,8 @@ fn fix_file(path: &Path) -> Result<bool> {
     match rasp_kotlin::format(&text, &path.to_string_lossy(), &config) {
         Ok(updated) if updated == text => Ok(false),
         Ok(updated) => {
-            crate::write::replace(path, updated.as_bytes())?;
+            crate::engine::overwrite(path, text.as_bytes(), updated.as_bytes())
+                .map_err(|error| Unsaved::new(path, error))?;
             Ok(true)
         }
         Err(failure) if failure.is_syntax_error() => Ok(false),

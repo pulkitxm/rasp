@@ -283,29 +283,41 @@ fn nothing_to_lint(output: &Output) -> bool {
         && String::from_utf8_lossy(&output.stderr).contains("No lintable files found")
 }
 
-pub(crate) fn fix(root: &Path, files: &[PathBuf]) -> Result<Fixed> {
-    super::fix_batches(root, &in_scope(root, files), |rels| {
-        let mut args = vec![
-            "--fix".to_owned(),
-            "--quiet".to_owned(),
-            "--force-exclude".to_owned(),
-        ];
-        args.extend_from_slice(rels);
-        let output = run_tool(
-            &SWIFTLINT,
-            &args,
-            None,
-            Some(root),
-            crate::child::Limits::per_file(rels.len()),
-        )?;
-        if crashed(&output) {
-            return Err(Crashed(crash(output)).into());
-        }
-        if output.status.code().is_none_or(|code| code > 2) {
-            bail!("swiftlint --fix failed: {}", failure(&output.stderr));
-        }
-        Ok(())
-    })
+pub(crate) fn fix(root: &Path, files: &[PathBuf]) -> Fixed {
+    let before: Vec<_> = files.iter().map(|f| std::fs::read(f).ok()).collect();
+    let mut fixed = Fixed::default();
+    for chunk in in_scope(root, files).chunks(256) {
+        super::fix_or_split(
+            chunk,
+            &|file| crate::engine::relative(root, file),
+            &|files, _| fix_files(root, files),
+            &mut fixed,
+        );
+    }
+    fixed.files = files
+        .iter()
+        .zip(before)
+        .filter(|(file, old)| std::fs::read(file).ok() != *old)
+        .count();
+    fixed
+}
+
+fn fix_files(root: &Path, files: &[PathBuf]) -> Result<()> {
+    let mut args = vec![
+        "--fix".to_owned(),
+        "--quiet".to_owned(),
+        "--force-exclude".to_owned(),
+    ];
+    args.extend(files.iter().map(|file| crate::engine::relative(root, file)));
+    let limits = crate::child::Limits::per_file(files.len());
+    let output = run_tool(&SWIFTLINT, &args, None, Some(root), limits)?;
+    if crashed(&output) {
+        return Err(Crashed(crash(output)).into());
+    }
+    if output.status.code().is_none_or(|code| code > 2) {
+        bail!("swiftlint --fix failed: {}", failure(&output.stderr));
+    }
+    Ok(())
 }
 
 fn crashed(output: &Output) -> bool {

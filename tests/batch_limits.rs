@@ -18,10 +18,11 @@ const RUBOCOP: Tool = Tool {
 case "$*" in *Slow.rb*) sleep 30 ;; esac
 for arg; do
   case "$arg" in
+    */corrections.rb) reports="${arg%corrections.rb}corrected" ;;
     --out=*) echo '{"files":[{"path":"Good.rb","offenses":[{"severity":"error","message":"bad","cop_name":"Lint/X","location":{"start_line":1,"start_column":1,"last_line":1,"last_column":2}}]}]}' > "${arg#--out=}" ;;
   esac
 done
-case "$*" in *--autocorrect*Good.rb*) echo fixed > Good.rb ;; esac
+case "$*" in *--autocorrect*Good.rb*) printf '"%s/Good.rb"\nfixed\n' "$PWD" > "$reports/1" ;; esac
 "#,
     settings: "",
 };
@@ -31,9 +32,10 @@ const MAGO: Tool = Tool {
     extension: "php",
     script: r#"
 case "$*" in
+  *--semantics*) ;;
   *--list-rules*) echo '[{"code":"no-empty-statement"},{"code":"no-trailing-space"},{"code":"no-redundant-parentheses"},{"code":"lowercase-keyword"},{"code":"array-style"}]' ;;
   *Slow.php*) sleep 30 ;;
-  *--fix*Good.php*) echo fixed > Good.php ;;
+  *--only*Good.php*) echo '{"issues":[{"edits":[[{"path":"'"$PWD"'/Good.php","size":10},[{"range":{"start":0,"end":9},"new_text":[102,105,120,101,100],"safety":"safe"}]]]}]}' ;;
   *Good.php*) echo '{"issues":[{"level":"Error","code":"x","message":"bad","annotations":[{"kind":"Primary","span":{"file_id":{"path":"Good.php"},"start":{"line":1,"column":1},"end":{"line":1,"column":2}}}]}]}' ;;
 esac
 "#,

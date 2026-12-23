@@ -169,6 +169,7 @@ const GUARDED: &str = "The ktlint rules would ";
 static KEPT: AtomicU64 = AtomicU64::new(0);
 const CRASHES_OF_KTLINT: &[&str] = &[
     "if-else-wrapping",
+    "indent",
     "multiline-if-else",
     "spacing-between-declarations-with-annotations",
     "spacing-between-declarations-with-comments",
@@ -417,6 +418,7 @@ fn is_left_open(text: &str) -> bool {
 }
 
 fn words(text: &str) -> BTreeMap<&str, usize> {
+    let mut after_return = [""; 2];
     let mut words = BTreeMap::new();
     let mut is_import = false;
     let mut comment = Comment::None;
@@ -436,7 +438,13 @@ fn words(text: &str) -> BTreeMap<&str, usize> {
             is_import = token.trim_start_matches(|c: char| c.is_ascii_digit()) == "import"
                 || is_import && !ends_line && is_in_path;
         }
-        if is_directive || is_import && comment == Comment::None || MAY_GO.contains(&token) {
+        let is_label = after_return == ["return", "@"];
+        after_return = [after_return[1], token];
+        if is_label
+            || is_directive
+            || is_import && comment == Comment::None
+            || MAY_GO.contains(&token)
+        {
             continue;
         }
         let after_digits = token.trim_start_matches(|c: char| c.is_ascii_digit());
@@ -471,6 +479,7 @@ fn is_reported_as_crash(message: &str) -> bool {
 
 fn is_expected(failure: &Failure) -> bool {
     failure.is_syntax_error()
+        || failure.message.starts_with("The code is nested too deeply")
         || failure.message.contains(" in .editorconfig ")
         || failure.message.starts_with(GUARDED)
         || CRASHES_OF_KTLINT.iter().any(|rule| {

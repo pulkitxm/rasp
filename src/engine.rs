@@ -1,4 +1,5 @@
 mod path_order;
+mod tracked;
 mod walk;
 
 use std::borrow::Cow;
@@ -122,7 +123,7 @@ pub(crate) enum Problem {
     Failed,
     FileFailed,
     Unformatted,
-    Unfixed,
+    FixFailed,
     Unsaved,
 }
 
@@ -165,8 +166,8 @@ impl ToolFailure {
                 Problem::NotInstalled
             } else if error.downcast_ref::<crate::tools::FileFailure>().is_some() {
                 Problem::FileFailed
-            } else if error.is::<crate::tools::FixFailure>() {
-                Problem::Unfixed
+            } else if error.downcast_ref::<crate::tools::FixFailure>().is_some() {
+                Problem::FixFailed
             } else if error.downcast_ref::<Unsaved>().is_some() {
                 Problem::Unsaved
             } else {
@@ -184,7 +185,7 @@ pub(crate) fn describe(failures: &[ToolFailure]) -> String {
         (Problem::Failed, "could not run"),
         (Problem::FileFailed, "could not lint every file"),
         (Problem::Unformatted, "could not format every file"),
-        (Problem::Unfixed, "could not fix every file"),
+        (Problem::FixFailed, "could not fix every file"),
         (Problem::Unsaved, "could not save every fix"),
     ] {
         let mut tools: Vec<&str> = failures
@@ -506,7 +507,9 @@ fn is_pruned_name(start: &Path, dir: &Path, vendored: bool) -> bool {
         (DEFAULT_EXCLUDES.contains(&name.as_ref())
             && !(OUTPUT_DIRS.contains(&name.as_ref())
                 && (in_source_tree(start, dir) || is_jvm_package(dir)))
-            && !(matches!(name.as_ref(), "out" | "target") && holds_tracked_sources(dir)))
+            && !(matches!(name.as_ref(), "out" | "target" | "coverage")
+                && holds_tracked_sources(dir))
+            && !(name == "build" && !is_package_output(dir) && tracked::is_tracked(dir)))
             || (!vendored && is_vendored(dir))
     })
 }
@@ -560,41 +563,35 @@ fn in_source_tree(start: &Path, dir: &Path) -> bool {
 }
 
 fn holds_tracked_sources(dir: &Path) -> bool {
-    let Ok(dir) = std::path::absolute(dir) else {
-        return false;
-    };
-    if dir.with_file_name("package.json").is_file() {
-        return false;
-    }
-    dir.ancestors()
-        .skip(1)
-        .find(|ancestor| ancestor.join(".git").exists())
-        .and_then(|top| Some((std::fs::read(index_file(top)?).ok()?, relative(top, &dir))))
-        .is_some_and(|(index, rel)| tracks_folder(&index, &rel))
+    !dir.with_file_name("package.json").is_file() && tracked::is_tracked(dir)
 }
 
-fn index_file(top: &Path) -> Option<PathBuf> {
-    let git = top.join(".git");
-    if git.is_dir() {
-        return Some(git.join("index"));
+fn is_package_output(dir: &Path) -> bool {
+    fn names_build(value: &serde_json::Value) -> bool {
+        match value {
+            serde_json::Value::String(text) => {
+                let text = text
+                    .strip_prefix("./")
+                    .or_else(|| text.strip_prefix('/'))
+                    .unwrap_or(text);
+                text == "build" || text.starts_with("build/")
+            }
+            serde_json::Value::Array(items) => items.iter().any(names_build),
+            serde_json::Value::Object(map) => map.values().any(names_build),
+            _ => false,
+        }
     }
-    let link = std::fs::read_to_string(git).ok()?;
-    let target = link.strip_prefix("gitdir:")?.trim();
-    Some(top.join(target).join("index"))
-}
-
-fn tracks_folder(index: &[u8], rel: &str) -> bool {
-    memchr::memmem::find_iter(index, format!("{rel}/").as_bytes()).any(|at| {
-        let length = at
-            .checked_sub(2)
-            .and_then(|flags| index.get(flags..at)?.try_into().ok())
-            .map(|flags| usize::from(u16::from_be_bytes(flags) & 0x0fff));
-        let name = index
-            .get(at..)
-            .and_then(|rest| memchr::memchr(0, rest))
-            .map(|end| end.min(0x0fff));
-        length.is_some() && length == name
-    })
+    read_text(dir.with_file_name("package.json"))
+        .ok()
+        .and_then(|text| serde_json::from_str(&text).ok())
+        .is_some_and(|manifest: serde_json::Value| {
+            [
+                "main", "module", "browser", "types", "typings", "exports", "files", "bin",
+            ]
+            .iter()
+            .filter_map(|key| manifest.get(key))
+            .any(names_build)
+        })
 }
 
 pub(crate) fn walk(starts: &[PathBuf], include_hidden: bool) -> Vec<WalkEntry> {
@@ -973,18 +970,18 @@ pub(crate) fn to_diagnostics(
     let index = LineIndex::new(text);
     let suppressed = suppressions(text, &index);
     let mut diagnostics = Vec::with_capacity(found.len());
+    let mut shown = (0, String::new());
+    let mut positions = index.positions(text);
     for (rule, severity, finding) in found {
-        let (line, column) = index.position(text, finding.start);
-        let (end_line, end_column) = index.position(text, finding.end);
+        let (line, column) = positions.at(finding.start);
+        let (end_line, end_column) = positions.at(finding.end);
         if is_suppressed(&suppressed, line, &rule) {
             continue;
         }
-        let source = Some(
-            rules::mask_secrets(index.line_text(text, line))
-                .chars()
-                .take(240)
-                .collect::<String>(),
-        );
+        if shown.0 != line {
+            let source = rules::mask_secrets(index.line_text(text, line));
+            shown = (line, source.chars().take(240).collect());
+        }
         diagnostics.push(Diagnostic {
             fixable: finding.fix.is_some(),
             rule,
@@ -995,7 +992,7 @@ pub(crate) fn to_diagnostics(
             end_line,
             end_column,
             message: finding.message,
-            source,
+            source: Some(shown.1.clone()),
         });
     }
     diagnostics
@@ -1237,6 +1234,28 @@ fn lockfile_conflicts(root: &Path, files: &[PathBuf], plan: &Plan) -> Vec<Diagno
 #[cfg(test)]
 mod tests {
     use super::{apply_fixes, collect_files};
+
+    #[test]
+    fn many_findings_on_one_long_line_take_little_time() {
+        let text = "let word = 1; ".repeat(60_000);
+        let found = (0..50_000)
+            .map(|at| {
+                (
+                    "typos".to_owned(),
+                    crate::diagnostic::Severity::Error,
+                    crate::diagnostic::Finding::new(16 * at, 16 * at + 3, String::new()),
+                )
+            })
+            .collect();
+        let started = std::time::Instant::now();
+        let diagnostics = super::to_diagnostics("a.js", &text, found);
+        assert_eq!(diagnostics.len(), 50_000);
+        assert!(
+            started.elapsed() < std::time::Duration::from_secs(10),
+            "{:?}",
+            started.elapsed()
+        );
+    }
 
     #[cfg(windows)]
     #[test]
