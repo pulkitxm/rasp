@@ -436,15 +436,17 @@ of the layout and capitalisation rules and of `AL01`, `AL02`, `AL05`, `AL09`,
 `CV11`, `ST01`, `ST08`, `ST09`, `ST12`, `TQ03` and `TQ04`. All other rules only
 report. For the rules it does apply, it leaves out the fixes that are not safe:
 
-- `AL02` never removes an `AS`, and adds none before a string, which some
-  dialects join with the string before it.
+- `AL01` and `AL02` never remove an `AS`, and `AL02` adds none before a string,
+  which some dialects join with the string before it.
 - `AM02` adds `DISTINCT` to `UNION` only where the dialect knows it, and `AM05`
   changes no join in ClickHouse, where `SEMI INNER JOIN` is an error.
-- `AL05` keeps an alias that is used elsewhere in the statement, also in a hint,
-  the alias of a subquery, a function or a column list, and the alias of a table
-  whose name stands elsewhere in the statement.
+- `AL05` keeps every alias in ClickHouse and in a file with hints. Elsewhere it
+  keeps an alias that is used in another place of the statement, the alias of a
+  subquery, a function or a column list, and the alias of a table whose name
+  stands in another place of the statement.
 - `AL09`, `AL05` and `CP02` keep the names of a T-SQL query with `FOR JSON` or
-  `FOR XML`. `AL09` keeps them in ClickHouse too.
+  `FOR XML`. `AL09` works only in dialects that fold the case of names, since
+  the others name the result after the table without the alias.
 - `CP02` changes names only in dialects that fold their case, and never a name
   with letters outside ASCII or the JSON path of an Oracle column.
 - `CP05` changes only types that rasp knows, and `CP03` in BigQuery only its own
@@ -453,8 +455,12 @@ report. For the rules it does apply, it leaves out the fixes that are not safe:
 - `ST01` keeps the `ELSE NULL` of a PL/SQL `CASE` statement, which raises an
   error without it.
 - `CV02` changes functions only in queries, and keeps `NVL` in Oracle.
-- `CV11` does not rewrite a cast that is followed by `[`, `.` or `:`, nor from or
-  to `CONVERT`. `CV10` keeps the quotes of `ADD FILE` and `ADD JAR`.
+- `CV06` and `ST12` leave MySQL files with a `DELIMITER` command alone.
+- `CV10` writes double quotes only where they mean a string, and keeps the quotes
+  of `ADD FILE` and `ADD JAR`.
+- `CV11` changes nothing in ClickHouse, writes `::` only where the dialect has it,
+  and does not rewrite a cast that is followed by `[`, `.` or `:`, nor from or to
+  `CONVERT`.
 
 ## ClickHouse engines and types keep their case
 

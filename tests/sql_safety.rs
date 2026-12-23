@@ -611,6 +611,16 @@ fn fixes_that_change_the_result_of_a_query_are_only_reported() {
         ("sparksql", "ADD JAR '/a.jar';"),
         ("ansi", "SELECT a FROM t WHERE b = NULL;"),
         ("sqlite", "SELECT a FROM t UNION SELECT b FROM u;"),
+        (
+            "mysql",
+            "DELIMITER ;;\nCREATE PROCEDURE p() BEGIN SELECT 1; END;;\nDELIMITER ;",
+        ),
+        (
+            "tsql",
+            "SELECT geography::Parse('x') AS g, CAST(a AS Int) AS b FROM t;",
+        ),
+        ("duckdb", "SELECT DISTINCT (FROM x) FROM t;"),
+        ("sqlite", "SELECT id AS id FROM t;"),
         ("sparksql", "SELECT 'a' 'b' FROM t;"),
         ("sparksql", "SELECT `1d` FROM ret;"),
         (

@@ -145,7 +145,10 @@ pub(super) fn withhold(
     let all = !(code.starts_with("LT") || KEEP_RESULTS.contains(&code))
         || never_changes_case(code, dialect)
         || match code {
-            "AL09" => dialect == DialectKind::Clickhouse || names_its_output(context, words),
+            "AL01" => removes_text(results),
+            "AL02" => raw.starts_with(['\'', '"']) || removes_text(results),
+            "AL05" => dialect == DialectKind::Clickhouse || has_a_hint(context),
+            "AL09" => !folds_names(dialect) || names_its_output(context, words),
             "CP02" => {
                 !raw.is_ascii()
                     || segment.is_type(SyntaxKind::PropertiesNakedIdentifier)
@@ -159,11 +162,19 @@ pub(super) fn withhold(
             "AM02" => !has_union_distinct(dialect),
             "AM05" => dialect == DialectKind::Clickhouse,
             "CV02" => dialect == DialectKind::Oracle || !is_in_a_query(context),
-            "CV10" => context.parent_stack.iter().any(|parent| {
-                parent.is_type(SyntaxKind::AddFileStatement)
-                    || parent.is_type(SyntaxKind::AddJarStatement)
-            }),
-            "CV11" => is_subscripted(context) || turns_around(results),
+            "CV10" => {
+                (writes(results, "\"") && !has_double_quoted_strings(dialect))
+                    || context.parent_stack.iter().any(|parent| {
+                        parent.is_type(SyntaxKind::AddFileStatement)
+                            || parent.is_type(SyntaxKind::AddJarStatement)
+                    })
+            }
+            "CV11" => {
+                dialect == DialectKind::Clickhouse
+                    || is_subscripted(context)
+                    || turns_around(results)
+                    || (writes(results, "::") && !has_short_casts(dialect))
+            }
             "ST01" => raw.contains(';'),
             "ST08" => is_a_row_or_a_query(segment),
             _ => false,
@@ -190,16 +201,6 @@ pub(super) fn withhold(
                         matches!(fix, LintFix::Delete { anchor } if is_alias_needed(anchor, &elements, words))
                     });
                 if needed {
-                    result.fixes.clear();
-                }
-            }
-        }
-        "AL02" => {
-            for result in results.iter_mut() {
-                let unsafe_fix = result.fixes.iter().any(|fix| {
-                    matches!(fix, LintFix::Delete { .. }) || raw.starts_with(['\'', '"'])
-                });
-                if unsafe_fix {
                     result.fixes.clear();
                 }
             }
@@ -361,10 +362,61 @@ fn is_a_row_or_a_query(clause: &ErasedSegment) -> bool {
         .find(|part| part.is_type(SyntaxKind::SelectClauseElement))
         .unwrap_or(clause);
     first.raw().contains(',')
-        || first
-            .get_raw_segments()
-            .iter()
-            .any(|token| token.raw().eq_ignore_ascii_case("select"))
+        || first.get_raw_segments().iter().any(|token| {
+            let raw = token.raw();
+            raw.eq_ignore_ascii_case("select") || raw.eq_ignore_ascii_case("from")
+        })
+}
+
+fn removes_text(results: &[LintResult]) -> bool {
+    let mut fixes = results.iter().flat_map(|result| &result.fixes);
+    fixes.any(|fix| matches!(fix, LintFix::Delete { .. }))
+}
+
+fn writes(results: &[LintResult], text: &str) -> bool {
+    let mut fixes = results.iter().flat_map(|result| &result.fixes);
+    fixes.any(|fix| match fix {
+        LintFix::Replace { edit, .. }
+        | LintFix::CreateBefore { edit, .. }
+        | LintFix::CreateAfter { edit, .. } => edit.iter().any(|part| part.raw().contains(text)),
+        LintFix::Delete { .. } => false,
+    })
+}
+
+fn has_a_hint(context: &RuleContext<'_>) -> bool {
+    context
+        .parent_stack
+        .first()
+        .is_some_and(|root| root.raw().contains("/*+"))
+}
+
+const fn has_short_casts(dialect: DialectKind) -> bool {
+    matches!(
+        dialect,
+        DialectKind::Databricks
+            | DialectKind::Duckdb
+            | DialectKind::Greenplum
+            | DialectKind::Materialize
+            | DialectKind::Postgres
+            | DialectKind::Redshift
+            | DialectKind::Snowflake
+            | DialectKind::Vertica
+    )
+}
+
+const fn has_double_quoted_strings(dialect: DialectKind) -> bool {
+    matches!(
+        dialect,
+        DialectKind::Bigquery
+            | DialectKind::Databricks
+            | DialectKind::Doris
+            | DialectKind::Hive
+            | DialectKind::Impala
+            | DialectKind::Mariadb
+            | DialectKind::Mysql
+            | DialectKind::Sparksql
+            | DialectKind::Starrocks
+    )
 }
 
 const fn has_union_distinct(dialect: DialectKind) -> bool {

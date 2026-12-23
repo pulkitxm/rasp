@@ -204,33 +204,21 @@ impl Rule for Guarded {
 }
 
 fn keep_client_commands(results: &mut Vec<LintResult>, context: &RuleContext<'_>) {
-    if results.is_empty()
-        || !matches!(
-            context.dialect.name(),
-            DialectKind::Mysql | DialectKind::Mariadb | DialectKind::Doris | DialectKind::Starrocks
-        )
-    {
+    let has_delimiters = matches!(
+        context.dialect.name(),
+        DialectKind::Mysql | DialectKind::Mariadb | DialectKind::Doris | DialectKind::Starrocks
+    );
+    if results.is_empty() || !has_delimiters {
         return;
     }
     let root = context.parent_stack.first().unwrap_or(&context.segment);
-    let mut commands = HashSet::new();
-    let mut command = false;
-    for token in root.get_raw_segments() {
-        if token.is_type(SyntaxKind::Newline) {
-            command = false;
-        } else if token.raw().eq_ignore_ascii_case("delimiter") {
-            command = true;
-        }
-        if command {
-            _ = commands.insert(token.id());
-        }
+    let sets_a_delimiter = |line: &str| {
+        let word = line.split_whitespace().next();
+        word.is_some_and(|word| word.eq_ignore_ascii_case("delimiter"))
+    };
+    if root.raw().lines().any(sets_a_delimiter) {
+        results.clear();
     }
-    results.retain(|result| {
-        !result
-            .fixes
-            .iter()
-            .any(|fix| commands.contains(&fix.anchor().id()))
-    });
 }
 
 fn is_one_column_with_a_comment(clause: &ErasedSegment) -> bool {
