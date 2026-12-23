@@ -6,7 +6,7 @@ use oxc_syntax::precedence::{GetPrecedence, Precedence};
 use crate::{
     Format,
     ast_nodes::{AstNode, AstNodeKind, AstNodes},
-    formatter::JsFormatter,
+    formatter::{JsFormatter, trivia::FormatTrailingComments},
     print::{host_pipe, unary_argument_takes_comment_parens},
     utils::typecast::is_cast_target,
 };
@@ -459,6 +459,7 @@ impl<'a> Format<'a, JsFormatContext<'a>> for BinaryLeftOrRightSide<'a, '_> {
                 inside_condition: inside_parenthesis,
             } => {
                 let mut binary_like_expression = *binary_like_expression;
+                let outer = binary_like_expression;
                 // // It's only possible to suppress the formatting of the whole binary expression formatting OR
                 // // the formatting of the right hand side value but not of a nested binary expression.
                 // // This aligns with Prettier's behaviour.
@@ -616,6 +617,12 @@ impl<'a> Format<'a, JsFormatContext<'a>> for BinaryLeftOrRightSide<'a, '_> {
                     write!(f, [group(&operator_and_right_expression).should_expand(should_break)]);
                 } else {
                     write!(f, [operator_and_right_expression]);
+                }
+
+                // The comments in the parentheses that went away
+                if binary_like_expression.span() != outer.span() {
+                    let comments = f.context().comments().comments_before(outer.span().end);
+                    write!(f, FormatTrailingComments::Comments(comments));
                 }
             }
         }

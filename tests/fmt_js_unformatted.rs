@@ -1900,6 +1900,25 @@ export { a,
 b  as   c } from \"d\";
 ";
 
+const COMMENTS_IN_FLATTENED_CHAINS: &str = "f(!(a && (b && c <= 57/*9*/)));
+f(!(a && (b && c // 1
+) && d));
+if (a && (b && c // 1
+)) {}
+if (a && (b && c
+// 1
+)) {}
+f(!(a && (b && c <= 57/*9*/)));
+x = !(a && (b && c/*9*/));
+x = !(a && (b || c/*9*/));
+x = !(a && (b && c/*9*/) && d);
+f(!(a && (b && (c) /*9*/)));
+if (!(a && (b && (c === d) // 1
+))) {}
+f(!(a && (b && (c && d /*1*/) /*2*/)));
+x = a && (b && (c && d /*1*/) /*2*/) && e;
+";
+
 const SHORT_CHAINS: &str = "res.status(401).json({ aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa: 1, bbbbbbbbbbbbbbbbbbbbbbbbbbbbbb: 2 });
 const a = { b: jest.fn().mockReturnValue({ aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa: () => 1, bbbbbbbbbbbbbbbbbbbb: 2 }) };
 this.a(1).json({ aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa: 1, bbbbbbbbbbbbbbbbbbbbbbbbbbbbbb: 2 });
@@ -2739,6 +2758,11 @@ fn a_comment_above_a_member_leads_the_whole_expression() {
 #[test]
 fn a_blank_line_behind_a_comment_between_specifiers_goes_away() {
     assert_matches_prettier("a.ts", COMMENTS_BETWEEN_SPECIFIERS);
+}
+
+#[test]
+fn a_comment_in_dropped_parentheses_stays_with_its_operand() {
+    assert_matches_prettier("a.ts", COMMENTS_IN_FLATTENED_CHAINS);
 }
 
 #[test]
