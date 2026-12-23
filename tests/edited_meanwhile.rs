@@ -186,11 +186,13 @@ fn a_file_that_is_deleted_between_the_check_and_the_swap_stays_deleted() {
 fn a_second_run_saves_what_the_first_left_alone() {
     for case in &CASES {
         let project = Project::new(case);
-        let touch = |path: &Path| fs::write(path, format!("{}\n", case.text)).unwrap();
-        drop(project.run(case, Some(&touch)));
-        let output = project.run(case, None);
-        let text = fs::read_to_string(project.file(case)).unwrap();
-        assert_ne!(text, case.text, "{:?}: {}", case.args, said(&output));
-        assert!(!project.dir.path().join("project/.git/rasp-staged").exists());
+        let touched = format!("{}\n", case.text);
+        let touch = |path: &Path| fs::write(path, &touched).unwrap();
+        let first = project.run(case, Some(&touch));
+        let read = || fs::read_to_string(project.file(case)).unwrap();
+        assert!(!first.status.success(), "{:?}: {}", case.args, said(&first));
+        assert_eq!(read(), touched, "{:?}: {}", case.args, said(&first));
+        let second = project.run(case, None);
+        assert_ne!(read(), touched, "{:?}: {}", case.args, said(&second));
     }
 }

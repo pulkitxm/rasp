@@ -74,7 +74,9 @@ impl Turn {
         if saved.now != replaced {
             saved.from.clear();
         }
-        saved.from.push(read);
+        if !saved.from.contains(&read) {
+            saved.from.push(read);
+        }
         saved.now = mark(contents);
         drop(turns);
     }

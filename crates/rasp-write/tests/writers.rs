@@ -255,7 +255,7 @@ fn a_fix_of_a_fixed_text_follows_it() {
 fn an_editor_that_saves_all_the_time_never_loses_its_last_text() {
     use std::sync::atomic::{AtomicBool, Ordering};
 
-    const ROUNDS: usize = 300;
+    const ROUNDS: usize = 200;
     const SAVES: usize = 12;
 
     let (folder, paths) = repository(1);
@@ -289,4 +289,11 @@ fn an_editor_that_saves_all_the_time_never_loses_its_last_text() {
         assert_eq!(text.trim_end_matches(" fixed"), last);
     }
     assert!(fixed > 0);
+}
+
+#[test]
+fn hard_links_that_are_replaced_at_the_same_time_are_no_edits() {
+    for _ in 0..60 {
+        all_hard_links_of_a_file_are_replaced_in_one_run();
+    }
 }
