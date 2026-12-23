@@ -148,14 +148,6 @@ files = [
 ]
 
 [[known]]
-repo = "infiniflow/ragflow"
-class = "tool failure"
-command = "lint"
-message = "could not be parsed"
-reason = "`ALTER SYSTEM SET` of OceanBase, which no dialect of sqruff reads."
-files = ["docker/oceanbase/init.d/vec_memory.sql"]
-
-[[known]]
 repo = "jeecgboot/JeecgBoot"
 class = "tool failure"
 command = "lint"
