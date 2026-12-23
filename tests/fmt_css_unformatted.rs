@@ -1918,3 +1918,20 @@ fn a_comment_inside_the_name_of_an_include_is_written_once() {
 ",
     );
 }
+
+#[test]
+fn a_pseudo_class_in_supports_keeps_its_colon_behind_a_line_comment() {
+    check_prints(
+        "a.scss",
+        "@supports selector // c0
+(:focus-visible) { a { b: c } }
+",
+        "@supports selector // c0
+  (:focus-visible) {
+  a {
+    b: c;
+  }
+}
+",
+    );
+}

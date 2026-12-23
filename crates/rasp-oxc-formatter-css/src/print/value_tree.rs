@@ -872,11 +872,7 @@ impl<'a> Parser<'a, '_> {
         if self.scope == AtRuleScope::Supports && word == "selector" {
             let gap = self.tokens[self.position + 1..]
                 .iter()
-                .take_while(|token| {
-                    token.kind == TokenKind::Space
-                        || token.kind == TokenKind::Comment
-                            && token.text(self.source).starts_with("/*")
-                })
+                .take_while(|token| matches!(token.kind, TokenKind::Space | TokenKind::Comment))
                 .count();
             let open = self.position + 1 + gap;
             if gap > 0 && self.kind_at(open) == Some(TokenKind::Open) {
@@ -884,7 +880,8 @@ impl<'a> Parser<'a, '_> {
                 self.position += 1;
                 while self.position < open {
                     if self.kind_at(self.position) == Some(TokenKind::Comment) {
-                        self.push_token(Kind::Comment { is_line: false });
+                        let comment = self.tokens[self.position].text(self.source);
+                        self.push_token(Kind::Comment { is_line: comment.starts_with("//") });
                     } else {
                         self.has_space = true;
                         self.position += 1;
