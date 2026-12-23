@@ -419,3 +419,25 @@ a | { b; usage; }
 x=$(n=1; echo $n)
 echo "$x"
 ---
+=== a variable given twice in front of a call|t.sh|2086
+#!/bin/bash
+k() {
+  echo $x
+}
+x=1
+x=5 x=$1 k
+k
+---
+2086 3:8-3:10 info
+=== a value given in front of a call inside a function|t.sh|2086
+#!/bin/bash
+f() {
+  y=abc
+}
+k() {
+  y=$(date) f
+}
+y=1
+k
+echo $y
+---

@@ -227,6 +227,23 @@ fn official_fix(found: &serde_json::Value) -> String {
     out
 }
 
+fn calls_with_many_values(many: usize) -> String {
+    let functions: String = (0..many).fold(String::new(), |text, at| {
+        let next = at + 1;
+        text + &format!("f{at}() {{ local v{at}=1; f{next}; v{at}='a b'; f{next}; }}\n")
+    });
+    let values = (0..many).fold(String::new(), |text, at| text + &format!(" $v{at}"));
+    format!("{functions}f{many}() {{ echo{values}; }}\nf0\n")
+}
+
+fn calls_between_all(many: usize) -> String {
+    let calls = (0..many).fold(String::new(), |text, at| text + &format!(" f{at};"));
+    let functions = (0..many).fold(String::new(), |text, at| {
+        text + &format!("f{at}() {{ v{at}=$w{at};{calls} }}\n")
+    });
+    functions + "f0\n"
+}
+
 #[test]
 fn long_lists_and_deep_nesting_take_linear_time() {
     let many = 40_000;
@@ -241,6 +258,8 @@ fn long_lists_and_deep_nesting_take_linear_time() {
         "coproc { b\n".repeat(5_000),
         format!("cat <<-$x\na{}b\n$x\n", "\t".repeat(many)),
         format!("{}1{}\n", "echo ${a[".repeat(60), "]}".repeat(60)),
+        calls_with_many_values(16),
+        calls_between_all(60),
         format!("{}a{}\n", "( ".repeat(1_500), " )".repeat(1_500)).repeat(20),
     ];
     for script in scripts {

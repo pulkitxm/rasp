@@ -136,3 +136,36 @@ echo "$R"
 2031 3:7-3:9 info
 2030 4:20-4:21 info
 2031 5:7-5:9 info
+=== a function defined in a subshell|t.sh|2030,2031
+#!/bin/bash
+(
+  cleanup() { status=$?; }
+  trap cleanup EXIT
+  ls
+)
+echo "$status"
+---
+=== a subshell inside a function defined in a subshell|t.sh|2030,2031
+#!/bin/bash
+( h() { x=1; ( x=2 ); echo "$x"; }; y=1 )
+echo "$x$y"
+---
+2030 2:16-2:17 info
+2031 2:29-2:31 info
+2030 2:37-2:38 info
+2031 3:7-3:9 info
+2031 3:9-3:11 info
+=== tests with a directive deeper in a subshell|t.sh|2233,2234,2235
+#!/bin/sh
+if (
+  {
+    # shellcheck disable=SC2166
+    [ -f a -a -f b ]
+  }
+); then a; fi
+(
+  [ -f b ]
+  # shellcheck disable=SC2166
+  [ -f a -a -f b ]
+)
+---

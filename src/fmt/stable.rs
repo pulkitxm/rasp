@@ -8,7 +8,19 @@ pub(crate) enum Settled {
     Clean,
     Becomes { text: String, seen: Vec<u128> },
     Never,
+    Left(String),
 }
+
+#[derive(Debug, Clone)]
+pub(crate) struct Left(pub(crate) String);
+
+impl std::fmt::Display for Left {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "the file {}", self.0)
+    }
+}
+
+impl std::error::Error for Left {}
 
 impl Settled {
     pub(crate) fn covers(&self, content: u128) -> bool {
@@ -83,10 +95,10 @@ pub(crate) fn settle_with(
     settles: impl FnOnce(&str) -> bool,
     mut format: impl FnMut(&str) -> Result<String>,
 ) -> Result<Settled> {
-    let first = format(text)?;
-    if first == text {
-        return Ok(Settled::Clean);
-    }
+    let first = match first(text, &mut format)? {
+        Ok(first) => first,
+        Err(settled) => return Ok(settled),
+    };
     if settles(&first) {
         let seen = [text, &first].map(|text| crate::cache::content(text.as_bytes()));
         return Ok(Settled::Becomes {
@@ -95,6 +107,28 @@ pub(crate) fn settle_with(
         });
     }
     resume(text, first, format)
+}
+
+pub(crate) fn first(
+    text: &str,
+    mut format: impl FnMut(&str) -> Result<String>,
+) -> Result<Result<String, Settled>> {
+    match format(text) {
+        Ok(first) if first == text => Ok(Err(Settled::Clean)),
+        Ok(first) => Ok(Ok(first)),
+        Err(error) => match error.downcast::<Left>() {
+            Ok(Left(reason)) => Ok(Err(Settled::Left(reason))),
+            Err(error) => Err(error),
+        },
+    }
+}
+
+pub(crate) fn left(rel: &str, reason: &str) -> String {
+    format!("{rel} {reason}, so it was left unformatted")
+}
+
+pub(crate) fn unchecked(reason: &str) -> String {
+    format!("the file {reason}, so it was not checked")
 }
 
 pub(crate) fn settle(text: &str, format: impl FnMut(&str) -> Result<String>) -> Result<Settled> {
@@ -127,7 +161,7 @@ pub(crate) fn unsettled(rel: &str) -> String {
 mod tests {
     use anyhow::bail;
 
-    use super::{MAX_PASSES, Settled, settle, settle_with};
+    use super::{Left, MAX_PASSES, Settled, settle, settle_with};
 
     fn by(table: &[(&str, &str)], text: &str) -> (Option<String>, usize) {
         let mut runs = 0;
@@ -142,7 +176,7 @@ mod tests {
         let settled = match settled {
             Ok(Settled::Clean) => Some(text.to_owned()),
             Ok(Settled::Becomes { text, .. }) => Some(text),
-            Ok(Settled::Never) => None,
+            Ok(Settled::Never | Settled::Left(_)) => None,
             Err(error) => panic!("{error:#}"),
         };
         (settled, runs)
@@ -195,6 +229,19 @@ mod tests {
         });
         assert!(matches!(settled, Ok(Settled::Never)), "{settled:?}");
         assert_eq!(runs, MAX_PASSES);
+    }
+
+    #[test]
+    fn a_text_its_formatter_leaves_alone_keeps_the_reason() {
+        let settled = settle("a", |_| Err(Left("is odd".to_owned()).into()));
+        assert_eq!(settled.unwrap(), Settled::Left("is odd".to_owned()));
+        let failed = settle("a", |text| {
+            if text == "a" {
+                return Ok("b".to_owned());
+            }
+            Err(Left("is odd".to_owned()).into())
+        });
+        assert!(failed.is_err(), "{failed:?}");
     }
 
     #[test]

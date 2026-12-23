@@ -111,7 +111,9 @@ rasp differs on purpose in all 15 files, because the official tool is wrong ther
 
 1,999 of the scripts of up to 30,000 bytes, chosen at random, were also compared with Windows line ends. Two differ: the docker.io script `.variables` of the table, and one script with a syntax error, where SC1072 stands one column further to the right.
 
-In code that no file of the projects has, rasp also reports SC2086 when a function sets a variable and then makes it local in only one branch (`N=$1; if a; then local N=2; fi; echo $N`): without the branch, the value of the function is split. The official tool looks only at the value outside the function.
+In code that no file of the projects has, rasp also reports SC2086 when a function sets a variable and then makes it local in only one branch (`N=$1; if a; then local N=2; fi; echo $N`): without the branch, the value of the function is split. The official tool looks only at the value outside the function. The reverse holds as well: when the function sets a safe value itself, as in `h() { y=ok; echo $y; }; y=$1 h`, rasp takes that value and stays silent.
+
+A script that cannot be read is always reported. The official tool says nothing about one with `# shellcheck disable=all` after its first command.
 
 Rare differences are open in odd code that no file of the projects has:
 
