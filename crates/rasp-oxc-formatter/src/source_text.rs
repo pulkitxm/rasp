@@ -24,6 +24,11 @@ pub fn line_breaks(text: &str) -> impl Iterator<Item = char> + '_ {
     })
 }
 
+/// Whether the parser skips `c` between two tokens: more characters than [`char::is_whitespace`] knows.
+pub fn is_blank(c: char) -> bool {
+    is_white_space_single_line(c) || is_line_terminator(c)
+}
+
 /// The length of the line terminator at the start of `bytes`: `\n`, `\r`, `\r\n`, U+2028 or U+2029.
 fn line_terminator_length(bytes: &[u8]) -> usize {
     match bytes {
@@ -56,6 +61,11 @@ pub trait SourceTextExt {
 
     /// Check if range contains line terminators.
     fn contains_newline_between(&self, start: u32, end: u32) -> bool;
+
+    /// Whether only whitespace and `punctuation` stand between two positions.
+    ///
+    /// See [`is_blank`] for what counts as whitespace.
+    fn is_blank_between(&self, start: u32, end: u32, punctuation: &str) -> bool;
 
     /// Count consecutive line breaks after position, returning `0` if only whitespace follows.
     fn lines_after(&self, end: u32) -> usize;
@@ -119,6 +129,10 @@ impl SourceTextExt for SourceText<'_> {
 
     fn contains_newline_between(&self, start: u32, end: u32) -> bool {
         self.slice_range(start, end).chars().any(is_line_terminator)
+    }
+
+    fn is_blank_between(&self, start: u32, end: u32, punctuation: &str) -> bool {
+        self.slice_range(start, end).chars().all(|c| is_blank(c) || punctuation.contains(c))
     }
 
     fn lines_after(&self, end: u32) -> usize {

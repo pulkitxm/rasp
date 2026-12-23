@@ -2,6 +2,7 @@ use oxc_ast::Comment;
 use oxc_formatter_core::SourceText;
 use oxc_span::{GetSpan, Span};
 
+use crate::source_text::SourceTextExt as _;
 use crate::{
     Format,
     ast_nodes::{AstNode, AstNodes},
@@ -78,19 +79,19 @@ fn trailing_comments_end<'a>(
     let source = f.source_text();
     let (argument, optional) = match parent {
         AstNodes::CallExpression(call) => (call.arguments.first(), call.optional),
-        _ => return leading_run(comments, span.end, b"", source).last().map(|it| it.span.end),
+        _ => return leading_run(comments, span.end, "", source).last().map(|it| it.span.end),
     };
     if argument.is_none() {
-        return leading_run(comments, span.end, b")?.", source).last().map(|it| it.span.end);
+        return leading_run(comments, span.end, ")?.", source).last().map(|it| it.span.end);
     }
-    let inside = leading_run(comments, span.end, b"", source);
+    let inside = leading_run(comments, span.end, "", source);
     let inside_end = inside.last().map_or(span.end, |comment| comment.span.end);
     let inside = if source.next_non_whitespace_byte_is(inside_end, b')') { inside } else { &[] };
     if inside.iter().any(Comment::preceded_by_newline) {
         return None;
     }
     let inside_end = inside.last().map_or(span.end, |comment| comment.span.end);
-    let behind = leading_run(&comments[inside.len()..], inside_end, b")?.", source);
+    let behind = leading_run(&comments[inside.len()..], inside_end, ")?.", source);
     let same_line_count =
         behind.iter().take_while(|comment| !comment.preceded_by_newline()).count();
     let same_line = &behind[..same_line_count];
@@ -111,15 +112,13 @@ fn trailing_comments_end<'a>(
 fn leading_run<'a>(
     comments: &'a [Comment],
     mut end: u32,
-    skipped: &[u8],
+    skipped: &str,
     source: SourceText<'_>,
 ) -> &'a [Comment] {
     let count = comments
         .iter()
         .take_while(|comment| {
-            let is_adjacent = source.all_bytes_match(end, comment.span.start, |byte| {
-                byte.is_ascii_whitespace() || skipped.contains(&byte)
-            });
+            let is_adjacent = source.is_blank_between(end, comment.span.start, skipped);
             end = comment.span.end;
             is_adjacent
         })

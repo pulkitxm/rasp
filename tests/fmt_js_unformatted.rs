@@ -1217,6 +1217,15 @@ const COMMENT_IN_ARRAY_TYPE: &str = "type A = number[ /* one
 two */ ] | string
 ";
 
+const COMMENTS_BEHIND_NO_BREAK_SPACES: &str = "throw a // b
+ /* c */;
+d // e
+　/* f */;
+g // h
+ // i
+;
+";
+
 const SHORT_CHAINS: &str = "res.status(401).json({ aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa: 1, bbbbbbbbbbbbbbbbbbbbbbbbbbbbbb: 2 });
 const a = { b: jest.fn().mockReturnValue({ aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa: () => 1, bbbbbbbbbbbbbbbbbbbb: 2 }) };
 this.a(1).json({ aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa: 1, bbbbbbbbbbbbbbbbbbbbbbbbbbbbbb: 2 });
@@ -1924,6 +1933,11 @@ fn nested_ternaries_take_time_in_proportion_to_their_depth() {
         let printed = format_stdin(rasp, &["fmt"], options, "a.jsx", &source);
         assert_eq!(printed.matches('?').count(), 60);
     }
+}
+
+#[test]
+fn a_no_break_space_does_not_join_two_comments() {
+    assert_matches_prettier("a.js", COMMENTS_BEHIND_NO_BREAK_SPACES);
 }
 
 fn assert_keeps(name: &str, source: &str) {

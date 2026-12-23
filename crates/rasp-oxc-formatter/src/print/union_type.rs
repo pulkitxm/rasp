@@ -40,9 +40,7 @@ impl<'a> FormatWrite<'a> for AstNode<'_, 'a, TSUnionType<'a>> {
                 .filter(|comment| {
                     comment.kind == CommentKind::SingleLineBlock
                         && !comment.followed_by_newline()
-                        && f.source_text().all_bytes_match(comment.span.end, self.span.start, |b| {
-                            b.is_ascii_whitespace() || b == b'('
-                        })
+                        && f.source_text().is_blank_between(comment.span.end, self.span.start, "(")
                 })
                 .map(|comment| comment.span),
             "the union's first member comment from the tree disagrees with the comments left to print"
@@ -445,8 +443,7 @@ fn leading_comments<'a>(
     let mut gap_end = start;
     while let Some(comment) = first.checked_sub(1).map(|index| &before[index])
         && comment.span.end > parent_start
-        && f.source_text()
-            .all_bytes_match(comment.span.end, gap_end, |b| b.is_ascii_whitespace() || b == b'(')
+        && f.source_text().is_blank_between(comment.span.end, gap_end, "(")
     {
         first -= 1;
         gap_end = comment.span.start;

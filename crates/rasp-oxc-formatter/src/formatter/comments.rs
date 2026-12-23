@@ -117,6 +117,8 @@ use oxc_ast::Comment;
 use oxc_formatter_core::{SourceText, spec::is_suppression_marker};
 use oxc_span::{GetSpan, SourceType, Span};
 
+use crate::source_text::{SourceTextExt as _, is_blank};
+
 use super::trivia::is_jsdoc_comment;
 
 /// Saved comment cursor state for [`Comments::snapshot`] / [`Comments::restore`].
@@ -547,8 +549,7 @@ impl<'a> Comments<'a> {
                     let mut deferrable = true;
                     for next in &comments[idx + 1..] {
                         if !next.preceded_by_newline()
-                            || !source_text
-                                .all_bytes_match(pos, next.span.start, |b| b.is_ascii_whitespace())
+                            || !source_text.is_blank_between(pos, next.span.start, "")
                         {
                             deferrable = false;
                             break;
@@ -556,9 +557,7 @@ impl<'a> Comments<'a> {
                         pos = next.span.end;
                     }
                     if deferrable
-                        && source_text.all_bytes_match(pos, preceding_span.end, |b| {
-                            b.is_ascii_whitespace() || b == b';'
-                        })
+                        && source_text.is_blank_between(pos, preceding_span.end, ";")
                         && source_text.bytes_contain(pos, preceding_span.end, b';')
                     {
                         return &comments[..idx];
@@ -574,9 +573,7 @@ impl<'a> Comments<'a> {
                     continue;
                 }
 
-                if !source_text.all_bytes_match(start, comment.span.start, |b| {
-                    b.is_ascii_whitespace() || matches!(b, b')' | b',' | b';')
-                }) {
+                if !source_text.is_blank_between(start, comment.span.start, "),;") {
                     return &comments[..idx];
                 }
 
@@ -641,9 +638,7 @@ impl<'a> Comments<'a> {
         for (idx, comment) in
             comments[..comment_index].iter().enumerate().skip(trailing_count).rev()
         {
-            if source_text.all_bytes_match(comment.span.end, gap_end, |b| {
-                b.is_ascii_whitespace() || b == b'('
-            }) {
+            if source_text.is_blank_between(comment.span.end, gap_end, "(") {
                 gap_end = comment.span.start;
             } else {
                 // If there is a non-whitespace character, we stop here
@@ -678,13 +673,13 @@ impl<'a> Comments<'a> {
         }
         let gap = |index: usize| {
             let end = comments.get(index + 1)?.span.start;
-            Some(self.source_text.bytes_range(comments[index].span.end, end).trim_ascii())
+            Some(self.source_text.slice_range(comments[index].span.end, end).trim_matches(is_blank))
         };
         let mut last = 0;
         while comments[last].followed_by_newline() && gap(last)?.is_empty() {
             last += 1;
         }
-        if !comments[last].followed_by_newline() || !matches!(gap(last)?, b";" | b",") {
+        if !comments[last].followed_by_newline() || !matches!(gap(last)?, ";" | ",") {
             return None;
         }
         let (own_line, rest) = comments.split_at(last + 1);
@@ -731,9 +726,7 @@ impl<'a> Comments<'a> {
         for (index, comment) in comments.iter().enumerate().rev() {
             let ends_its_line_or_has_a_token_behind = comment.followed_by_newline()
                 || !comment.preceded_by_newline()
-                    && !self
-                        .source_text
-                        .all_bytes_match(comment.span.end, gap_end, |b| b.is_ascii_whitespace());
+                    && !self.source_text.is_blank_between(comment.span.end, gap_end, "");
             if ends_its_line_or_has_a_token_behind && !self.is_type_cast_comment(comment) {
                 return &comments[..=index];
             }
@@ -786,9 +779,7 @@ impl<'a> Comments<'a> {
                 comment.is_line()
                     && comment.span.end <= position
                     && !self.has_semicolon_in_place_between(comment.span.end, position)
-                    && self.source_text.all_bytes_match(comment.span.end, position, |b| {
-                        b.is_ascii_whitespace() || matches!(b, b';' | b',')
-                    })
+                    && self.source_text.is_blank_between(comment.span.end, position, ";,")
             })
     }
 
@@ -1223,9 +1214,7 @@ impl<'a> Comments<'a> {
         let mut count = 0;
         for comment in comments {
             if comment.span.start < cursor
-                || !self
-                    .source_text
-                    .all_bytes_match(cursor, comment.span.start, |b| b.is_ascii_whitespace())
+                || !self.source_text.is_blank_between(cursor, comment.span.start, "")
             {
                 break;
             }
