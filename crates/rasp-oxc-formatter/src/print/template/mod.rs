@@ -425,7 +425,21 @@ impl<'a> Format<'a, JsFormatContext<'a>> for FormatTemplateExpression<'a, '_> {
                     f.context().comments().comments_before_character(e.span().end, b'}');
                 FormatTrailingComments::Comments(trailing_comments).fmt(f);
             }
-            TemplateExpression::TSType(t) => write!(f, t),
+            TemplateExpression::TSType(t) => {
+                let is_ignored = f
+                    .comments()
+                    .comments_before_character(t.span().end, b'}')
+                    .iter()
+                    .any(|comment| f.comments().is_suppression_comment(comment));
+                if is_ignored {
+                    format_suppressed_content(t, t.span(), f);
+                    let comments =
+                        f.context().comments().comments_before_character(t.span().end, b'}');
+                    FormatTrailingComments::Comments(comments).fmt(f);
+                } else {
+                    write!(f, t);
+                }
+            }
         });
 
         // Intern the expression to check if it will break

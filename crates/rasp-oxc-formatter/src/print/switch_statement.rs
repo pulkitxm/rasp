@@ -1,5 +1,6 @@
 use oxc_allocator::ArenaVec;
 use oxc_ast::ast::*;
+use oxc_span::GetSpan;
 
 use crate::{
     Format,
@@ -10,6 +11,7 @@ use crate::{
         prelude::*,
         trivia::{DanglingIndentMode, FormatDanglingComments},
     },
+    print::FormatParenHeadExpression,
     utils::{
         is_dropped_statement,
         statement_body::{FormatStatementBody, write_node_with_terminator},
@@ -22,6 +24,15 @@ use super::FormatWrite;
 impl<'a> FormatWrite<'a> for AstNode<'_, 'a, SwitchStatement<'a>> {
     fn write(&self, f: &mut JsFormatter<'_, 'a>) {
         let discriminant = self.discriminant();
+        let format_discriminant = format_with(|f| {
+            let end = discriminant.span().end;
+            if f.comments().has_suppression_comment_behind(discriminant.span()) {
+                let body_start = f.comments().position_after_character(end, b'{');
+                write!(f, FormatParenHeadExpression { expression: &discriminant, body_start });
+            } else {
+                write!(f, discriminant);
+            }
+        });
         let cases = self.cases();
         let format_cases = format_with(|f| {
             if cases.is_empty() {
@@ -42,7 +53,7 @@ impl<'a> FormatWrite<'a> for AstNode<'_, 'a, SwitchStatement<'a>> {
                 "switch",
                 space(),
                 "(",
-                group(&soft_block_indent(&discriminant)),
+                group(&soft_block_indent(&format_discriminant)),
                 ")",
                 space(),
                 "{",

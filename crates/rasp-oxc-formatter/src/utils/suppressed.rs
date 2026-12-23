@@ -6,7 +6,6 @@ use oxc_span::Span;
 use crate::{
     Format,
     formatter::{prelude::*, trivia::FormatTrailingComments},
-    print::write_comments_before_closing_paren,
     utils::typecast::{format_leading_comments_and_open_paren, write_suppressed_cast_target},
     write,
 };
@@ -36,15 +35,14 @@ pub fn write_suppressed_expression(
     format_leading_comments_and_open_paren(span, span.start, needs_parentheses, f);
     FormatSuppressedNode(span).fmt(f);
     if needs_parentheses {
-        // The trailing run before a surviving source `)` prints inside the pair (the verbatim node is one line, no group breaks for it);
-        // a line comment there forces the `)` onto the next line, as it forces a body's `{`.
-        // ```ts
-        // type T = (A | B // prettier-ignore
-        // ) & C;
-        // ```
-        let run = write_comments_before_closing_paren(f, span.end);
-        if run.and_then(<[_]>::last).is_some_and(Comment::is_line) {
-            write!(f, [hard_line_break()]);
+        // Behind the `)`, a comment with a line break in it would end the statement: `type A = (B /*⏎ */)[];`
+        let run =
+            f.context().comments().comments_before_closing_paren(span.end).unwrap_or_default();
+        if run.iter().any(Comment::is_multiline_block) {
+            write!(f, FormatTrailingComments::Comments(run));
+            if run.last().is_some_and(Comment::is_line) {
+                write!(f, hard_line_break());
+            }
         }
         write!(f, ")");
     }

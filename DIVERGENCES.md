@@ -1974,17 +1974,11 @@ rasp leaves these comments where they are, also where Prettier's result would be
 
 A comment on its own line behind the last type of `(A | B)["id"]` stays in the parentheses. Prettier moves it into the brackets.
 
-## JavaScript and TypeScript: an ignored expression that needs its parentheses keeps the comment inside them
+## JavaScript and TypeScript: an ignored `new` without arguments keeps its parentheses
 
 ```js
-if (
-  (a  ,  b // prettier-ignore
-  )
-)
-  c();
-
-(new   Shop // prettier-ignore
-)(1);
+(new   Shop) // prettier-ignore
+(1);
 ```
 
-Prettier 3.10.3 prints the comment behind the `)` in the first statement. In the second one it leaves out the parentheses, so `Shop` takes the `(1)` as its own arguments. rasp keeps the parentheses with the comment inside, so that the next run still finds the ignored code.
+Prettier 3.10.3 leaves out the parentheses, so `Shop` takes the `(1)` as its own arguments. rasp keeps them.

@@ -642,7 +642,7 @@ fn an_ignored_expression_keeps_its_parentheses() {
         &[
             (
                 "x = (a  ,  b // prettier-ignore\n) ? c : d;\n",
-                "x = (a  ,  b // prettier-ignore\n)\n  ? c\n  : d;\n",
+                "x = (a  ,  b) // prettier-ignore\n  ? c\n  : d;\n",
             ),
             (
                 "(() =>   {} // prettier-ignore\n)();\n",
@@ -650,7 +650,7 @@ fn an_ignored_expression_keeps_its_parentheses() {
             ),
             (
                 "if (q   , r // prettier-ignore\n) c  ;\n",
-                "if (\n  (q   , r // prettier-ignore\n  )\n)\n  c;\n",
+                "if (\n  (q   , r) // prettier-ignore\n)\n  c;\n",
             ),
             (
                 "try {a  ()} catch (e // prettier-ignore\n) {b  ()}\n",
@@ -667,23 +667,23 @@ fn an_ignored_new_without_arguments_does_not_take_the_ones_behind_it() {
         &[
             (
                 "(new   A // prettier-ignore\n)(1  );\n",
-                "(new   A // prettier-ignore\n)(1);\n",
+                "(new   A) // prettier-ignore\n(1);\n",
             ),
             (
                 "(new   A // prettier-ignore\n)?.();\n",
-                "(new   A // prettier-ignore\n)?.();\n",
+                "(new   A) // prettier-ignore\n?.();\n",
             ),
             (
                 "new (new   A // prettier-ignore\n)(1  );\n",
-                "new (new   A // prettier-ignore\n)(1);\n",
+                "new (new   A) // prettier-ignore\n(1);\n",
             ),
             (
                 "(new   A // prettier-ignore\n).b  ;\n",
-                "(new   A // prettier-ignore\n).b;\n",
+                "(new   A) // prettier-ignore\n.b;\n",
             ),
         ],
     );
-    assert_keeps("a.ts", &["(new   A<(a) => b> // prettier-ignore\n)(1);\n"]);
+    assert_keeps("a.ts", &["(new   A<(a) => b>) // prettier-ignore\n(1);\n"]);
 }
 
 #[test]

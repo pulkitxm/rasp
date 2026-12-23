@@ -28,8 +28,8 @@ use crate::{
 
 impl<'a> FormatWrite<'a> for AstNode<'_, 'a, TSUnionType<'a>> {
     fn write(&self, f: &mut JsFormatter<'_, 'a>) {
-        // A suppression comment before the union covers the whole union,
-        // decided by the generated `fmt` like any other node (AGENTS.md "Suppression", DIVERGENCES.md#union-suppression-whole);
+        // A suppression comment on the line of the union covers the whole union, decided by the generated `fmt`.
+        // On a line of its own in front of the union it covers the first member, like Prettier;
         // one inside, after a `|`, covers that member (`format_union_types`).
         let types = self.types();
         let is_alias_level = matches!(self.parent(), AstNodes::TSTypeAliasDeclaration(_));
@@ -621,7 +621,7 @@ fn format_union_types<'a>(
         let trailing_align =
             if f.comments().has_comment_before(element_span.start) { 2 } else { 0 };
         if suppressed_node_span == element_span
-            || f.comments().has_trailing_suppression_comment(element_span.end)
+            || f.comments().has_suppression_comment_behind(element_span)
         {
             write_suppressed_expression(element_span, element.needs_parentheses(f), f);
         } else if should_hug {

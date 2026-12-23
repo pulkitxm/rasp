@@ -18,7 +18,6 @@ use crate::{
             format_comment_text,
         },
     },
-    parentheses::NeedsParentheses,
     print::semicolon::write_suppressed_statement,
     utils::{
         call_expression::{comments_kept_by_callee, comments_kept_by_constructor},
@@ -115,7 +114,16 @@ pub fn write_node_with_trailing_comments_before<'a, T>(
 where
     T: Format<'a, JsFormatContext<'a>> + GetSpan,
 {
-    FormatNodeWithoutTrailingComments(node).fmt(f);
+    let is_ignored = f
+        .comments()
+        .comments_before_character(node.span().end, character)
+        .iter()
+        .any(|comment| f.comments().is_suppression_comment(comment));
+    if is_ignored {
+        format_suppressed_content(node, node.span(), f);
+    } else {
+        FormatNodeWithoutTrailingComments(node).fmt(f);
+    }
     write_trailing_comments_before(node.span().end, character, f)
 }
 
@@ -169,9 +177,7 @@ impl<'a> Format<'a, JsFormatContext<'a>> for FormatConstructor<'_, 'a> {
         let is_ignored = |comment: &Comment| {
             comment.span.end <= self.0.span.end && f.comments().is_suppression_comment(comment)
         };
-        // With parentheses around it, the comment stays in them
         if self.0.type_arguments.is_none()
-            && !callee.needs_parentheses(f)
             && f.comments()
                 .comments_before_character(callee.span().end, b'(')
                 .iter()

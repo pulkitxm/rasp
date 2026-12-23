@@ -4750,6 +4750,610 @@ x = function (a // 1
 ) /* c */ { b }
 ";
 
+const IGNORE_COMMENTS_BEHIND_EXPRESSIONS: &str = "f(a  .b /* prettier-ignore */);
+f(a  .b /* prettier-ignore */, c);
+f(c, a  .b /* prettier-ignore */);
+c[a  .b /* prettier-ignore */];
+c?.[a  .b /* prettier-ignore */];
+c[a  .b /* prettier-ignore */] = d;
+import(a  .b /* prettier-ignore */);
+!(a  .b /* prettier-ignore */);
+typeof (a  .b /* prettier-ignore */);
+(a  .b /* prettier-ignore */).c;
+(a  .b /* prettier-ignore */)();
+[a  .b /* prettier-ignore */];
+[a  .b /* prettier-ignore */, c];
+[c, a  .b /* prettier-ignore */];
+[...a  .b /* prettier-ignore */];
+x = { a: a  .b /* prettier-ignore */ };
+x = { a: a  .b /* prettier-ignore */, c };
+x = { ...a  .b /* prettier-ignore */ };
+x = { [a  .b /* prettier-ignore */]: c };
+x = c ? a  .b /* prettier-ignore */ : d;
+x = a  .b /* prettier-ignore */ ? c : d;
+x = c ? d : a  .b /* prettier-ignore */;
+x = c ? d : a  .b /* prettier-ignore */ ;f;
+x = a  .b /* prettier-ignore */;
+x = a  .b /* prettier-ignore */, c;
+let x = a  .b /* prettier-ignore */;
+let x = a  .b /* prettier-ignore */, c;
+a  .b /* prettier-ignore */;
+return_(a  .b /* prettier-ignore */);
+function f() { return a  .b /* prettier-ignore */; }
+function f() { throw a  .b /* prettier-ignore */; }
+function f() { return a  .b /* prettier-ignore */ }
+x = a  .b /* prettier-ignore */ + c;
+x = c + a  .b /* prettier-ignore */;
+x = a  .b /* prettier-ignore */ && c;
+x = (c && a  .b /* prettier-ignore */) || d;
+x = a  .b /* prettier-ignore */ .c;
+x = a  .b /* prettier-ignore */ [c];
+x = a  .b /* prettier-ignore */ (c);
+x = a  .b /* prettier-ignore */ ?.c;
+x = () => a  .b /* prettier-ignore */;
+f(() => a  .b /* prettier-ignore */);
+x = c => ({ d: a  .b /* prettier-ignore */ });
+x = async () => await a  .b /* prettier-ignore */;
+function* g() { yield a  .b /* prettier-ignore */; }
+x = !a  .b /* prettier-ignore */;
+x = `${a  .b /* prettier-ignore */}`;
+switch (a  .b /* prettier-ignore */) {}
+switch (c) { case a  .b /* prettier-ignore */: d; }
+if (a  .b /* prettier-ignore */) c;
+while (a  .b /* prettier-ignore */) c;
+do c; while (a  .b /* prettier-ignore */);
+for (a  .b /* prettier-ignore */;;) c;
+for (;a  .b /* prettier-ignore */;) c;
+for (;;a  .b /* prettier-ignore */) c;
+for (c of a  .b /* prettier-ignore */) d;
+for (c in a  .b /* prettier-ignore */) d;
+for (a  .b /* prettier-ignore */ of c) d;
+with (a  .b /* prettier-ignore */) c;
+class A extends a  .b /* prettier-ignore */ {}
+class A { b = a  .b /* prettier-ignore */; }
+class A { b = a  .b /* prettier-ignore */ }
+class A { [a  .b /* prettier-ignore */] = c }
+class A { [a  .b /* prettier-ignore */]() {} }
+export default a  .b /* prettier-ignore */;
+function f(c = a  .b /* prettier-ignore */) {}
+({ c = a  .b /* prettier-ignore */ } = d);
+[c = a  .b /* prettier-ignore */] = d;
+a  .b /* prettier-ignore */ = c;
+a  .b /* prettier-ignore */ += c;
+a  .b /* prettier-ignore */++;
+new (a  .b /* prettier-ignore */)();
+new c(a  .b /* prettier-ignore */);
+f`${a  .b /* prettier-ignore */}`;
+x = (a  .b /* prettier-ignore */, c);
+x = a  .b /* prettier-ignore */ in c;
+x = a  .b /* prettier-ignore */ instanceof c;
+delete a  .b /* prettier-ignore */;
+void a  .b /* prettier-ignore */;
+a  .b /* prettier-ignore */ ? c : d;
+<a b={a  .b /* prettier-ignore */} />;
+<a>{a  .b /* prettier-ignore */}</a>;
+<a {...a  .b /* prettier-ignore */} />;
+<a>{...a  .b /* prettier-ignore */}</a>;
+if (c) a  .b /* prettier-ignore */; else d;
+if (c) a  .b /* prettier-ignore */;
+{ a  .b /* prettier-ignore */ }
+{ a  .b /* prettier-ignore */; }
+f(a  .b /* prettier-ignore */, () => { c; });
+f(function () { c; }, a  .b /* prettier-ignore */);
+function f(a  = b /* prettier-ignore */) {}
+function f(a  = b /* prettier-ignore */, c) {}
+function f(c, a  = b /* prettier-ignore */) {}
+(a  = b /* prettier-ignore */) => c;
+let { a  : b /* prettier-ignore */ } = c;
+let { a  : b /* prettier-ignore */, d } = c;
+let [a  = b /* prettier-ignore */] = c;
+x = { a  : b /* prettier-ignore */ };
+x = { a  : b /* prettier-ignore */, c };
+x = { a( ) {} /* prettier-ignore */ };
+import { a  as b /* prettier-ignore */ } from \"c\";
+import { a  as b /* prettier-ignore */, c } from \"c\";
+export { a  as b /* prettier-ignore */, c };
+class A { a( ) {} /* prettier-ignore */ }
+class A { a  = b; /* prettier-ignore */ }
+class A { a  = b; /* prettier-ignore */
+c; }
+{ a  .b; /* prettier-ignore */ }
+a  .b; /* prettier-ignore */ c;
+a  .b; /* prettier-ignore */;
+try { a  .b } /* prettier-ignore */ catch {}
+try { a  .b } /* prettier-ignore */ finally {}
+if (c) { a  .b } /* prettier-ignore */ else d;
+if (c) { a  .b } /* prettier-ignore */;
+do { a  .b } /* prettier-ignore */ while (c);
+switch (c) { case   1: d /* prettier-ignore */ }
+import   a /* prettier-ignore */ from \"c\";
+x = function ( ) {} /* prettier-ignore */;
+f(function ( ) {} /* prettier-ignore */);
+f(( ) => {
+ d; } /* prettier-ignore */);
+c[`b
+c` /* prettier-ignore */];
+<a b={(c) => {
+  d;
+} /* prettier-ignore */} />;
+class A { a  = b } /* prettier-ignore */;
+function f() { a  .b } /* prettier-ignore */;
+x = () => { a  .b } /* prettier-ignore */;
+if (a( // c1
+) /* prettier-ignore */  /* c3 */
+) b;
+if (a(
+) /* prettier-ignore */
+) b;
+if (a  .b /* prettier-ignore */
+) b;
+if (a(// c1
+) /* c3 */
+) b;
+if (a  .b(b,
+c) /* prettier-ignore */ ) b;
+while (a  .b(b,
+c) /* prettier-ignore */ ) b;
+if ((a,   b) /* prettier-ignore */) c;
+if ((a,   b /* prettier-ignore */)) c;
+if (/** @type {T} */ (a  .b) /* prettier-ignore */) c;
+if (!(a   ||  b) /* prettier-ignore */) c;
+do {} while (a  .b /* prettier-ignore */);
+switch (a  .b /* prettier-ignore */) {}
+for (const a of b  .c /* prettier-ignore */) {}
+for (;a  .b /* prettier-ignore */;) {}
+if (a  .b
+// prettier-ignore
+) c;
+class A { m(a) /** @type {T} */ {} }
+class A { m(a) /* prettier-ignore */ {} }
+x = { m(a) /* prettier-ignore */ {} }
+class A { m(a) /** @type {T} */ { b } }
+function m(a) /** @type {T} */ { b }
+class A { m(a) /* prettier-ignore */ { b  .c } }
+class A { m(a) // prettier-ignore
+{ b  .c } }
+";
+
+const IGNORE_COMMENTS_BEHIND_TYPES: &str = "type A = B  <C> /* prettier-ignore */;
+type A = B  <C> /* prettier-ignore */ | D;
+type A = D | B  <C> /* prettier-ignore */;
+type A = B  <C> /* prettier-ignore */ & D;
+type A = [B  <C> /* prettier-ignore */];
+type A = [B  <C> /* prettier-ignore */, D];
+type A = [D, B  <C> /* prettier-ignore */];
+type A = (B  <C> /* prettier-ignore */);
+type A = (B  <C> /* prettier-ignore */)[];
+type A = B  <C> /* prettier-ignore */ [];
+type A = D[B  <C> /* prettier-ignore */];
+type A = D<B  <C> /* prettier-ignore */>;
+type A = D<B  <C> /* prettier-ignore */, E>;
+type A = D<E, B  <C> /* prettier-ignore */>;
+let a: B  <C> /* prettier-ignore */;
+let a: B  <C> /* prettier-ignore */ = d;
+function f(a: B  <C> /* prettier-ignore */) {}
+function f(a: B  <C> /* prettier-ignore */, d) {}
+function f(): B  <C> /* prettier-ignore */ {}
+type A = { a: B  <C> /* prettier-ignore */ };
+type A = { a: B  <C> /* prettier-ignore */; b };
+interface A { a: B  <C> /* prettier-ignore */ }
+interface A { a: B  <C> /* prettier-ignore */; b: c }
+interface A { a:  B /* prettier-ignore */ }
+type A = { a:  B /* prettier-ignore */ }
+x = c as B  <C> /* prettier-ignore */;
+x = (c as B  <C> /* prettier-ignore */).d;
+x = c satisfies B  <C> /* prettier-ignore */;
+x = <B  <C> /* prettier-ignore */>c;
+x = a  .b /* prettier-ignore */ as c;
+x = a  .b /* prettier-ignore */!;
+type A = B  <C> /* prettier-ignore */ extends D ? E : F;
+type A = D extends B  <C> /* prettier-ignore */ ? E : F;
+type A = D extends E ? B  <C> /* prettier-ignore */ : F;
+type A = D extends E ? F : B  <C> /* prettier-ignore */;
+type A = keyof B  <C> /* prettier-ignore */;
+type A = (a: B  <C> /* prettier-ignore */) => D;
+type A = (a: D) => B  <C> /* prettier-ignore */;
+type A<B  = C /* prettier-ignore */> = D;
+type A<B = B  <C> /* prettier-ignore */> = D;
+enum A { a  = 1 /* prettier-ignore */ }
+enum A { a  = 1 /* prettier-ignore */, b }
+enum A { a = b  .c /* prettier-ignore */ }
+enum A { a = b  .c /* prettier-ignore */, b }
+class A extends B<B  <C> /* prettier-ignore */> {}
+class A implements B  <C> /* prettier-ignore */ {}
+class A implements B  <C> /* prettier-ignore */, D {}
+class A { a: B  <C> /* prettier-ignore */; }
+class A { a: B  <C> /* prettier-ignore */ = d; }
+type A = `${B  <C> /* prettier-ignore */}`;
+f<B  <C> /* prettier-ignore */>();
+abstract class A { abstract  a( ); /* prettier-ignore */ }
+namespace A { a  .b; /* prettier-ignore */ }
+type A = { [a: B  <C> /* prettier-ignore */]: b };
+type A = { [a in B  <C> /* prettier-ignore */]: b };
+type A = { [a in b]: B  <C> /* prettier-ignore */ };
+";
+
+const IGNORE_COMMENTS_BELOW_EXPRESSIONS: &str = "f(a  .b // prettier-ignore
+);
+f(c, a  .b // prettier-ignore
+);
+c?.[a  .b // prettier-ignore
+];
+import(a  .b // prettier-ignore
+);
+typeof (a  .b // prettier-ignore
+);
+(a  .b // prettier-ignore
+)();
+[a  .b // prettier-ignore
+, c];
+[...a  .b // prettier-ignore
+];
+x = { a: a  .b // prettier-ignore
+, c };
+x = a  .b // prettier-ignore
+ ? c : d;
+x = c ? d : a  .b // prettier-ignore
+ ;f;
+x = a  .b // prettier-ignore
+, c;
+let x = a  .b // prettier-ignore
+, c;
+return_(a  .b // prettier-ignore
+);
+function f() { throw a  .b // prettier-ignore
+; }
+x = a  .b // prettier-ignore
+ .c;
+x = a  .b // prettier-ignore
+ (c);
+x = () => a  .b // prettier-ignore
+;
+x = c => ({ d: a  .b // prettier-ignore
+ });
+function* g() { yield a  .b // prettier-ignore
+; }
+x = `${a  .b // prettier-ignore
+}`;
+switch (c) { case a  .b // prettier-ignore
+: d; }
+while (a  .b // prettier-ignore
+) c;
+for (;;a  .b // prettier-ignore
+) c;
+with (a  .b // prettier-ignore
+) c;
+class A { b = a  .b // prettier-ignore
+; }
+export default a  .b // prettier-ignore
+;
+({ c = a  .b // prettier-ignore
+ } = d);
+a  .b // prettier-ignore
+ = c;
+new c(a  .b // prettier-ignore
+);
+x = (a  .b // prettier-ignore
+, c);
+delete a  .b // prettier-ignore
+;
+a  .b // prettier-ignore
+ ? c : d;
+<a>{a  .b // prettier-ignore
+}</a>;
+<a>{...a  .b // prettier-ignore
+}</a>;
+if (c) a  .b // prettier-ignore
+;
+{ a  .b // prettier-ignore
+; }
+f(function () { c; }, a  .b // prettier-ignore
+);
+function f(a  = b // prettier-ignore
+, c) {}
+(a  = b // prettier-ignore
+) => c;
+let { a  : b // prettier-ignore
+, d } = c;
+x = { a  : b // prettier-ignore
+ };
+x = { a( ) {} // prettier-ignore
+ };
+import { a  as b // prettier-ignore
+, c } from \"c\";
+class A { a  = b; // prettier-ignore
+ }
+{ a  .b; // prettier-ignore
+ }
+a  .b; // prettier-ignore
+if (c) { a  .b } // prettier-ignore
+switch (c) { case   1: d // prettier-ignore
+ }
+x = function ( ) {} // prettier-ignore
+;
+f(( ) => {
+ d; } // prettier-ignore
+);
+<a b={(c) => {
+  d;
+} // prettier-ignore
+} />;
+function f() { a  .b } // prettier-ignore
+f(a  .b
+// prettier-ignore
+, c);
+c[a  .b
+// prettier-ignore
+];
+c[a  .b
+// prettier-ignore
+] = d;
+!(a  .b
+// prettier-ignore
+);
+[a  .b
+// prettier-ignore
+];
+[c, a  .b
+// prettier-ignore
+];
+x = { a: a  .b
+// prettier-ignore
+ };
+x = { ...a  .b
+// prettier-ignore
+ };
+x = c ? a  .b
+// prettier-ignore
+ : d;
+x = c ? d : a  .b
+// prettier-ignore
+;
+x = a  .b
+// prettier-ignore
+;
+let x = a  .b
+// prettier-ignore
+;
+a  .b
+// prettier-ignore
+;
+function f() { return a  .b
+// prettier-ignore
+; }
+function f() { return a  .b
+// prettier-ignore
+ }
+x = c + a  .b
+// prettier-ignore
+;
+x = (c && a  .b
+// prettier-ignore
+) || d;
+f(() => a  .b
+// prettier-ignore
+);
+x = async () => await a  .b
+// prettier-ignore
+;
+x = !a  .b
+// prettier-ignore
+;
+switch (a  .b
+// prettier-ignore
+) {}
+if (a  .b
+// prettier-ignore
+) c;
+do c; while (a  .b
+// prettier-ignore
+);
+for (c of a  .b
+// prettier-ignore
+) d;
+for (a  .b
+// prettier-ignore
+ of c) d;
+class A { b = a  .b
+// prettier-ignore
+ }
+function f(c = a  .b
+// prettier-ignore
+) {}
+[c = a  .b
+// prettier-ignore
+] = d;
+a  .b
+// prettier-ignore
+ += c;
+new (a  .b
+// prettier-ignore
+)();
+f`${a  .b
+// prettier-ignore
+}`;
+x = a  .b
+// prettier-ignore
+ instanceof c;
+<a b={a  .b
+// prettier-ignore
+} />;
+<a {...a  .b
+// prettier-ignore
+} />;
+if (c) a  .b
+// prettier-ignore
+; else d;
+{ a  .b
+// prettier-ignore
+ }
+f(a  .b
+// prettier-ignore
+, () => { c; });
+function f(a  = b
+// prettier-ignore
+) {}
+function f(c, a  = b
+// prettier-ignore
+) {}
+let { a  : b
+// prettier-ignore
+ } = c;
+let [a  = b
+// prettier-ignore
+] = c;
+x = { a  : b
+// prettier-ignore
+, c };
+import { a  as b
+// prettier-ignore
+ } from \"c\";
+export { a  as b
+// prettier-ignore
+ };
+class A { a( ) {}
+// prettier-ignore
+ }
+class A { a  = b;
+// prettier-ignore
+
+c; }
+a  .b;
+// prettier-ignore
+ c;
+if (c) { a  .b }
+// prettier-ignore
+ else d;
+do { a  .b }
+// prettier-ignore
+ while (c);
+f(function ( ) {}
+// prettier-ignore
+);
+c[`b
+c`
+// prettier-ignore
+];
+class A { a  = b }
+// prettier-ignore
+x = () => { a  .b }
+// prettier-ignore
+;
+";
+
+const IGNORE_COMMENTS_BELOW_TYPES: &str = "type A = B  <C> // prettier-ignore
+;
+type A = D | B  <C> // prettier-ignore
+;
+type A = [B  <C> // prettier-ignore
+];
+type A = [D, B  <C> // prettier-ignore
+];
+type A = (B  <C> // prettier-ignore
+)[];
+type A = D[B  <C> // prettier-ignore
+];
+type A = D<B  <C> // prettier-ignore
+, E>;
+let a: B  <C> // prettier-ignore
+;
+function f(a: B  <C> // prettier-ignore
+) {}
+type A = { a: B  <C> // prettier-ignore
+; b };
+interface A { a: B  <C> // prettier-ignore
+; b: c }
+x = c as B  <C> // prettier-ignore
+;
+x = c satisfies B  <C> // prettier-ignore
+;
+type A = D extends E ? B  <C> // prettier-ignore
+ : F;
+type A = keyof B  <C> // prettier-ignore
+;
+type A = (a: D) => B  <C> // prettier-ignore
+;
+type A<B = B  <C> // prettier-ignore
+> = D;
+enum A { a  = 1 // prettier-ignore
+, b }
+enum A { a = b  .c // prettier-ignore
+, b }
+class A { a: B  <C> // prettier-ignore
+; }
+@a  .b // prettier-ignore
+ class A {}
+f<B  <C> // prettier-ignore
+>();
+namespace A { a  .b; // prettier-ignore
+ }
+type A = { [a in B  <C> // prettier-ignore
+]: b };
+type A = B  <C>
+// prettier-ignore
+ | D;
+type A = B  <C>
+// prettier-ignore
+ & D;
+type A = [B  <C>
+// prettier-ignore
+, D];
+type A = B  <C>
+// prettier-ignore
+ [];
+type A = D<B  <C>
+// prettier-ignore
+>;
+type A = D<E, B  <C>
+// prettier-ignore
+>;
+let a: B  <C>
+// prettier-ignore
+ = d;
+function f(a: B  <C>
+// prettier-ignore
+, d) {}
+type A = { a: B  <C>
+// prettier-ignore
+ };
+interface A { a: B  <C>
+// prettier-ignore
+ }
+interface A { a:  B
+// prettier-ignore
+ }
+type A = { a:  B
+// prettier-ignore
+ }
+type A = D extends B  <C>
+// prettier-ignore
+ ? E : F;
+type A = (a: B  <C>
+// prettier-ignore
+) => D;
+type A<B  = C
+// prettier-ignore
+> = D;
+enum A { a  = 1
+// prettier-ignore
+ }
+enum A { a = b  .c
+// prettier-ignore
+ }
+class A extends B<B  <C>
+// prettier-ignore
+> {}
+class A implements B  <C>
+// prettier-ignore
+, D {}
+class A { a: B  <C>
+// prettier-ignore
+ = d; }
+abstract class A { abstract  a( );
+// prettier-ignore
+ }
+";
+
 const SHORT_CHAINS: &str = "res.status(401).json({ aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa: 1, bbbbbbbbbbbbbbbbbbbbbbbbbbbbbb: 2 });
 const a = { b: jest.fn().mockReturnValue({ aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa: () => 1, bbbbbbbbbbbbbbbbbbbb: 2 }) };
 this.a(1).json({ aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa: 1, bbbbbbbbbbbbbbbbbbbbbbbbbbbbbb: 2 });
@@ -5426,18 +6030,26 @@ fn a_number_key_is_quoted_only_when_its_name_stays_the_same() {
 
 #[test]
 fn a_suppressed_operand_keeps_the_parentheses_that_it_needs() {
-    for source in [
-        "(a ? b  :  c // prettier-ignore\n)(m);\n",
-        "(await  d // prettier-ignore\n)();\n",
-        "new (a().b // prettier-ignore\n)(c);\n",
-        "(a  ||  b // prettier-ignore\n).c;\n",
-        "type A = (B  &  C // prettier-ignore\n)[];\n",
-        "type A = (() =>  B // prettier-ignore\n)[];\n",
-        "type A = (keyof  B // prettier-ignore\n)[];\n",
-    ] {
-        assert_keeps("a.ts", source);
-    }
-    assert_matches_prettier("a.ts", "(() =>  a() // prettier-ignore\n)();\n");
+    assert_matches_prettier(
+        "a.ts",
+        "(a ? b  :  c // prettier-ignore
+)(m);
+(await  d // prettier-ignore
+)();
+new (a().b // prettier-ignore
+)(c);
+(a  ||  b // prettier-ignore
+).c;
+type A = (B  &  C // prettier-ignore
+)[];
+type A = (() =>  B // prettier-ignore
+)[];
+type A = (keyof  B // prettier-ignore
+)[];
+(() =>  a() // prettier-ignore
+)();
+",
+    );
 }
 
 #[test]
@@ -5740,21 +6352,16 @@ fn a_type_cast_behind_a_label_stays_there() {
 
 #[test]
 fn a_type_cast_in_front_of_a_suppression_comment_keeps_its_parentheses() {
-    for chain in [".b.c();", ".b.c().d().e();"] {
-        let source = format!(
-            "/** @type {T} */ (a)\n// prettier-ignore\n{chain}\n",
-            T = "{T}"
-        );
-        let output = format_stdin(
-            Path::new(env!("CARGO_BIN_EXE_rasp")),
-            &["fmt"],
-            "{}",
-            "a.js",
-            &source,
-        );
-        let start = "/** @type {T} */ (\n  a // prettier-ignore\n).b";
-        assert!(output.starts_with(start), "{output}");
-    }
+    assert_matches_prettier(
+        "a.js",
+        "/** @type {T} */ (a)
+// prettier-ignore
+.b.c();
+/** @type {T} */ (a)
+// prettier-ignore
+.b.c().d().e();
+",
+    );
 }
 
 #[test]
@@ -6368,6 +6975,26 @@ fn comments_in_front_of_a_body_follow_the_ones_that_end_the_parameters() {
     assert_matches_prettier("a.ts", COMMENTS_BEHIND_PARAMETERS_IN_FRONT_OF_BODIES);
 }
 
+#[test]
+fn an_ignore_comment_behind_an_expression_is_obeyed() {
+    assert_matches_prettier("a.jsx", IGNORE_COMMENTS_BEHIND_EXPRESSIONS);
+}
+
+#[test]
+fn an_ignore_comment_behind_a_type_is_obeyed() {
+    assert_matches_prettier("a.ts", IGNORE_COMMENTS_BEHIND_TYPES);
+}
+
+#[test]
+fn an_ignore_comment_below_an_expression_is_obeyed() {
+    assert_matches_prettier("a.jsx", IGNORE_COMMENTS_BELOW_EXPRESSIONS);
+}
+
+#[test]
+fn an_ignore_comment_below_a_type_is_obeyed() {
+    assert_matches_prettier("a.ts", IGNORE_COMMENTS_BELOW_TYPES);
+}
+
 fn assert_keeps(name: &str, source: &str) {
     let options = r#"{"endOfLine":"auto"}"#;
     let rasp = Path::new(env!("CARGO_BIN_EXE_rasp"));
@@ -6401,12 +7028,15 @@ fn a_comment_in_a_suppressed_arrow_body_prints_once() {
     assert_keeps(
         "a.ts",
         "const a = /* prettier-ignore */ async b => c => ({ d } /* e */);
-f((b) =>
-  // prettier-ignore
-  ({ c } /* d */),
+f(
+  (b) =>
+    // prettier-ignore
+    ({ c }) /* d */,
 );
-export function h(// c
- a: b): // prettier-ignore
+export function h(
+  // c
+  a: b,
+): // prettier-ignore
 c;
 ",
     );

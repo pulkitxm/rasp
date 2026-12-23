@@ -1079,22 +1079,181 @@ impl<'a> Comments<'a> {
     /// `statement(); // prettier-ignore`
     /// `statement(); /* prettier-ignore */`
     /// `value, // prettier-ignore`
+    /// `call(value /* prettier-ignore */)`
+    ///
+    /// Asked by position: whether code is ignored does not depend on the comments that are printed or hidden.
     #[inline]
     pub fn has_trailing_suppression_comment(&self, pos: u32) -> bool {
         // Asked once per node: gate on the (cache-hot) source bytes before searching the comment array.
         self.has_suppressions
-            && self.may_start_comment(pos)
-            && self
-                .end_of_line_comments_after(pos)
-                .iter()
-                .any(|comment| self.is_suppression_comment(comment))
+            && self.may_start_comment_behind(pos)
+            && self.is_suppressed_by_run(
+                &self.inner[self.inner.partition_point(|comment| comment.span.end < pos)..],
+                pos,
+            )
     }
 
-    /// Whether the bytes behind `pos` can be those of a comment on the same line: `//`, `/*`, `<!--` or `-->`.
+    fn is_suppressed_by_run(&self, comments: &'a [Comment], pos: u32) -> bool {
+        let is_suppression = |comment: &Comment| self.is_suppression_comment(comment);
+        self.end_of_line_run(comments, pos).iter().any(is_suppression)
+            || self.run_in_front_of_token(comments, pos).iter().any(is_suppression)
+    }
+
+    /// The comments right behind the node that ends at `pos`, when a token follows them that no other node starts with:
+    /// they trail the node. In front of a node they lead it.
+    /// Over more than one line, only the end of the enclosing node is sure to follow the last one in it.
+    fn run_in_front_of_token(&self, comments: &'a [Comment], pos: u32) -> &'a [Comment] {
+        let mut end = pos;
+        let mut count = 0;
+        let mut spans_lines = false;
+        let mut is_behind_comma = false;
+        for comment in comments {
+            let gap = self.source_text.bytes_range(end, comment.span.start);
+            if !gap.iter().all(|byte| byte.is_ascii_whitespace() || *byte == b',') {
+                break;
+            }
+            is_behind_comma |= gap.contains(&b',');
+            spans_lines |= comment.is_line() || gap.contains(&b'\n');
+            end = comment.span.end;
+            count += 1;
+        }
+        if count == 0 {
+            return &[];
+        }
+        let is_followed_by_token = match self.source_text.next_non_whitespace_byte(end) {
+            Some(b')' | b']' | b'}' | b'>') => true,
+            None | Some(b';') => !is_behind_comma,
+            Some(byte) => {
+                !spans_lines && !is_behind_comma && self.continues_expression(pos, end, byte)
+            }
+        };
+        if is_followed_by_token { &comments[..count] } else { &[] }
+    }
+
+    /// Whether the code that starts with `byte` behind `end` goes on with the expression or type that ends at `pos`.
+    fn continues_expression(&self, pos: u32, end: u32, byte: u8) -> bool {
+        const KEYWORDS: [&str; 7] =
+            ["in", "instanceof", "as", "satisfies", "extends", "while", "finally"];
+        match byte {
+            b',' | b':' | b'?' | b'=' | b'.' | b'&' | b'|' | b'^' | b'%' | b'*' => true,
+            // Behind a statement they can start the next one
+            b'(' | b'[' | b'`' | b'+' | b'-' | b'/' | b'!' => {
+                self.source_text.as_bytes()[pos as usize - 1] != b';'
+            }
+            _ => {
+                let rest = self.source_text[end as usize..].trim_start();
+                KEYWORDS.iter().any(|keyword| {
+                    rest.strip_prefix(keyword).is_some_and(|rest| {
+                        !rest.starts_with(|c: char| c.is_alphanumeric() || matches!(c, '_' | '$'))
+                    })
+                })
+            }
+        }
+    }
+
+    /// [`Self::has_trailing_suppression_comment`] behind the node at `span` or behind parentheses around it:
+    /// `(a, b) // prettier-ignore`
     #[inline]
-    fn may_start_comment(&self, pos: u32) -> bool {
+    pub fn has_suppression_comment_behind(&self, span: Span) -> bool {
+        self.has_suppressions && self.is_suppressed_from_behind(span)
+    }
+
+    fn is_suppressed_from_behind(&self, mut span: Span) -> bool {
+        loop {
+            if self.has_trailing_suppression_comment(span.end) {
+                return true;
+            }
+            let Some(parens) = self.grouping_parens(span) else { return false };
+            span = parens;
+        }
+    }
+
+    /// The parentheses right around `span` that only group it, not those of arguments, parameters or a statement head.
+    fn grouping_parens(&self, span: Span) -> Option<Span> {
+        let open = self.end_of_code_before(span.start).checked_sub(1)?;
+        let bytes = self.source_text.as_bytes();
+        if bytes[open as usize] != b'(' {
+            return None;
+        }
+        let close = self.start_of_code_behind(span.end);
+        if bytes.get(close as usize) != Some(&b')')
+            || bytes[self.start_of_code_behind(close + 1) as usize..].starts_with(b"=>")
+        {
+            return None;
+        }
+        let before = self.source_text.slice_range(0, self.end_of_code_before(open));
+        let word = before
+            .rsplit(|c: char| !(c.is_alphanumeric() || matches!(c, '_' | '$' | '#')))
+            .next()
+            .unwrap_or_default();
+        let is_grouping = if word.is_empty() {
+            !before.ends_with([')', ']', '>', '`', '"', '\''])
+        } else {
+            !before.strip_suffix(word).is_some_and(|before| before.ends_with('.'))
+                && matches!(
+                    word,
+                    "return"
+                        | "throw"
+                        | "yield"
+                        | "await"
+                        | "typeof"
+                        | "void"
+                        | "delete"
+                        | "new"
+                        | "in"
+                        | "of"
+                        | "instanceof"
+                        | "extends"
+                        | "case"
+                        | "default"
+                        | "else"
+                        | "do"
+                        | "as"
+                        | "satisfies"
+                        | "keyof"
+                        | "is"
+                )
+        };
+        (is_grouping || before.ends_with("=>")).then_some(Span::new(open, close + 1))
+    }
+
+    /// Where the code behind `pos` starts, without blanks and comments.
+    fn start_of_code_behind(&self, pos: u32) -> u32 {
+        let mut start = pos as usize;
+        loop {
+            let rest = &self.source_text[start..];
+            start += rest.len() - rest.trim_start().len();
+            #[expect(clippy::cast_possible_truncation)] // Offsets fit in `u32`, source length does
+            let position = start as u32;
+            match self.first_comment_after(position) {
+                Some(comment) if comment.span.start == position => {
+                    start = comment.span.end as usize
+                }
+                _ => return position,
+            }
+        }
+    }
+
+    /// Where the code in front of `pos` ends, without blanks and comments.
+    #[expect(clippy::cast_possible_truncation)] // Offsets fit in `u32`, source length does
+    fn end_of_code_before(&self, pos: u32) -> u32 {
+        let mut end = pos;
+        loop {
+            end = self.source_text.slice_range(0, end).trim_end().len() as u32;
+            match self.all_comments_before(end).last() {
+                Some(comment) if comment.span.end == end => end = comment.span.start,
+                _ => return end,
+            }
+        }
+    }
+
+    /// Whether the bytes behind `pos` can be those of a comment: `//`, `/*`, `<!--` or `-->`.
+    #[inline]
+    fn may_start_comment_behind(&self, pos: u32) -> bool {
         matches!(
-            self.source_text.next_byte_skipping(pos, is_end_of_line_gap_byte),
+            self.source_text.next_byte_skipping(pos, |byte| {
+                is_end_of_line_gap_byte(byte) || byte.is_ascii_whitespace()
+            }),
             Some(b'/' | b'<' | b'-')
         )
     }
@@ -1118,11 +1277,12 @@ impl<'a> Comments<'a> {
         following_span_start: u32,
         can_be_cast_target: bool,
     ) -> bool {
-        let quiet = self.unprinted_comments().first().is_none_or(|next| {
-            next.span.end > span.end
-                && next.span.end > enclosing_span().end
-                && !self.has_trailing_suppression_comment(span.end)
-        }) && self.suppressed_start != Some(span.start)
+        let quiet = self
+            .unprinted_comments()
+            .first()
+            .is_none_or(|next| next.span.end > span.end && next.span.end > enclosing_span().end)
+            && !self.has_suppression_comment_behind(span)
+            && self.suppressed_start != Some(span.start)
             && !(can_be_cast_target && self.printed_type_cast_comment_before(span.start).is_some());
         debug_assert!(
             !quiet
@@ -1222,18 +1382,6 @@ impl<'a> Comments<'a> {
     /// The first comment that starts at or after `pos`.
     pub(crate) fn first_comment_after(&self, pos: u32) -> Option<&'a Comment> {
         self.inner.get(self.inner.partition_point(|comment| comment.span.start < pos))
-    }
-
-    /// Position-based variant of [`Self::has_trailing_suppression_comment`].
-    pub fn has_any_trailing_suppression_comment(&self, pos: u32) -> bool {
-        self.may_start_comment(pos)
-            && self
-                .end_of_line_run(
-                    &self.inner[self.inner.partition_point(|c| c.span.end < pos)..],
-                    pos,
-                )
-                .iter()
-                .any(|comment| self.is_suppression_comment(comment))
     }
 
     /// Position-based variant of [`Self::has_comment_in_range`].

@@ -25,27 +25,8 @@ where
             .filter(|end| !f.comments().has_trailing_suppression_comment(*end))
             .unwrap_or(self.0.span().end);
 
-        if f.comments().has_trailing_suppression_comment(node_end) {
-            // Only the node knows whether its verbatim text needs parentheses.
-            // A comment in front of the source `)` prints inside of them:
-            // behind them, it would not suppress the node the next time.
-            let run_end = f
-                .comments()
-                .end_of_line_comments_after(node_end)
-                .last()
-                .map_or(node_end, |comment| comment.span.end);
-            let end = if f.source_text().next_non_whitespace_byte_is(run_end, b')') {
-                run_end
-            } else {
-                node_end
-            };
-            let comments = f.context_mut().comments_mut();
-            let previous_mark = comments.mark_suppressed(Some(self.0.span().start));
-            let previous_limit = comments.limit_comments_up_to(end);
-            self.0.fmt(f);
-            let comments = f.context_mut().comments_mut();
-            comments.restore_view_limit(previous_limit);
-            comments.mark_suppressed(previous_mark);
+        if f.comments().has_suppression_comment_behind(Span::new(self.0.span().start, node_end)) {
+            format_suppressed_content(self.0, Span::new(self.0.span().start, node_end), f);
             return;
         }
 
@@ -110,10 +91,6 @@ pub fn format_content_without_comments_after<'a, T>(
 ) where
     T: Format<'a, JsFormatContext<'a>>,
 {
-    // Hiding a trailing suppression comment would silently reformat the suppressed content;
-    // every caller must check (or route through `FormatNodeWithoutTrailingComments`, which does) before hiding.
-    debug_assert!(!f.comments().has_trailing_suppression_comment(end));
-
     // Save the current comment view limit and temporarily restrict it
     // to hide comments that start at or after the end position.
     let previous_limit = f.context_mut().comments_mut().limit_comments_up_to(end);

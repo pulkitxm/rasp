@@ -877,12 +877,12 @@ impl<'a> FormatWrite<'a> for AstNode<'_, 'a, DoWhileStatement<'a>> {
 /// (if/while/do-while test, for-in/for-of right, with object),
 /// printed without its generic trailing pass so the head's `)` bounds its comments.
 /// Comments past the `)` are left pending for the statement body's leading pass.
-struct FormatParenHeadExpression<'a, 'b> {
-    expression: &'b AstNode<'b, 'a, Expression<'a>>,
+pub struct FormatParenHeadExpression<'a, 'b> {
+    pub expression: &'b AstNode<'b, 'a, Expression<'a>>,
     /// Start of the statement's body;
     /// the last `)` before it is the head's closing paren,
     /// and it bounds the lexical scan (see `Comments::end_including_source_parens`).
-    body_start: u32,
+    pub body_start: u32,
 }
 
 impl<'a> Format<'a, JsFormatContext<'a>> for FormatParenHeadExpression<'a, '_> {
@@ -890,18 +890,7 @@ impl<'a> Format<'a, JsFormatContext<'a>> for FormatParenHeadExpression<'a, '_> {
         let expression_end = self.expression.span().end;
         let comments = f.comments();
         let has_comment_behind = comments.has_comment_in_range(expression_end, self.body_start);
-        let is_ignored = has_comment_behind && {
-            let rparen_end = comments.end_including_source_parens(expression_end, self.body_start);
-            comments
-                .comments_in_range(expression_end, rparen_end)
-                .iter()
-                .any(|comment| comments.is_suppression_comment(comment))
-        };
-        if is_ignored {
-            format_suppressed_content(self.expression, self.expression.span(), f);
-        } else {
-            write!(f, FormatNodeWithoutTrailingComments(self.expression));
-        }
+        write!(f, FormatNodeWithoutTrailingComments(self.expression));
         // Comments before the head's closing paren print inside the parens,
         // also from between a parenthesized expression's re-printed `)` and it
         // (`if ((0, 0) /* c */) {}` keeps the comment inside);
@@ -2003,14 +1992,15 @@ impl<'a> FormatWrite<'a> for AstNode<'_, 'a, TSTypeAliasDeclaration<'a>> {
                 f.source_text().as_bytes().get(end as usize),
                 Some(b'(' | b'[' | b'`' | b'+' | b'-' | b'/')
             );
-        if matches!(self.parent(), AstNodes::ExportDeclaration(_))
-            || is_guard_of_next_statement
-            || f.comments().has_trailing_suppression_comment(content_end)
-        {
+        if matches!(self.parent(), AstNodes::ExportDeclaration(_)) || is_guard_of_next_statement {
             write!(f, FormatContentWithSemicolon::new(&content, content_end, end));
             return;
         }
-        format_content_without_comments_after(&content, content_end, f);
+        if f.comments().has_trailing_suppression_comment(content_end) {
+            format_suppressed_content(&content, self.type_annotation.span(), f);
+        } else {
+            format_content_without_comments_after(&content, content_end, f);
+        }
         let comments = f.context().comments().comments_before(end);
         write!(f, [FormatTrailingComments::Comments(comments), OptionalSemicolon]);
     }
