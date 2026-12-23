@@ -285,7 +285,7 @@ fn leave_blaming(
     if wrong.is_empty() && !finished.is_empty() {
         again = again.map(|(suspects, _)| (suspects, rounds));
     }
-    crate::child::end_all();
+    let _companions = crate::child::end_all();
     remove_folders();
     #[cfg(feature = "python")]
     crate::ruff_capture::restore_stdout();
