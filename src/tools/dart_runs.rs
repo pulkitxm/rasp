@@ -1,5 +1,5 @@
 use std::collections::{BTreeMap, VecDeque};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use anyhow::Result;
 
@@ -9,7 +9,28 @@ use crate::child::Stopped;
 pub(super) struct Target {
     pub(super) path: PathBuf,
     pub(super) files: Vec<PathBuf>,
+    pub(super) nested: Vec<PathBuf>,
     pub(super) whole: bool,
+}
+
+impl Target {
+    pub(super) fn new(path: PathBuf, whole: bool) -> Self {
+        Self {
+            path,
+            files: Vec::new(),
+            nested: Vec::new(),
+            whole,
+        }
+    }
+
+    fn reaches(&self, path: &Path) -> bool {
+        !self.whole
+            && path.strip_prefix(&self.path).is_ok_and(|rest| {
+                !rest
+                    .components()
+                    .any(|part| part.as_os_str().as_encoded_bytes().starts_with(b"."))
+            })
+    }
 }
 
 pub(super) struct Analyzed {
@@ -37,6 +58,12 @@ fn children(target: &Target) -> Option<Vec<Target>> {
                 parts
                     .into_iter()
                     .map(|(path, files)| Target {
+                        nested: target
+                            .nested
+                            .iter()
+                            .filter(|nested| nested.starts_with(&path) && **nested != path)
+                            .cloned()
+                            .collect(),
                         path,
                         files,
                         whole: false,
@@ -46,6 +73,34 @@ fn children(target: &Target) -> Option<Vec<Target>> {
         }
         folder = parts.into_keys().next()?;
     }
+}
+
+pub(super) fn merged(targets: BTreeMap<PathBuf, Target>, most: usize) -> Vec<Target> {
+    let mut merged: Vec<Target> = Vec::new();
+    for (path, target) in targets {
+        let holder = merged
+            .iter_mut()
+            .rev()
+            .find(|holder| !target.whole && holder.reaches(&path));
+        if let Some(holder) = holder {
+            holder.files.extend(target.files);
+            holder.nested.push(path);
+        } else {
+            merged.push(target);
+        }
+    }
+    let mut kept = Vec::new();
+    while let Some(target) = merged.pop() {
+        let parts = Some(&target)
+            .filter(|target| target.files.len() > most && !target.nested.is_empty())
+            .and_then(children);
+        match parts {
+            Some(parts) => merged.extend(parts),
+            None => kept.push(target),
+        }
+    }
+    kept.reverse();
+    kept
 }
 
 fn halves(mut run: Vec<Target>) -> Result<[Vec<Target>; 2], Vec<Target>> {
@@ -133,6 +188,7 @@ mod tests {
                 .iter()
                 .map(|file| PathBuf::from(path).join(file))
                 .collect(),
+            nested: Vec::new(),
             whole,
         }
     }
@@ -182,6 +238,58 @@ mod tests {
             ]
         );
         assert!(stopped.is_empty(), "{stopped:?}");
+    }
+
+    #[test]
+    fn a_package_counts_the_files_of_the_packages_inside_it() {
+        let targets = || {
+            [
+                target("app", &["main", "src/a"], false),
+                target("app/.tool/gen", &["1"], false),
+                target("app/packages/one", &["1", "2"], false),
+                target("app/packages/two", &["1", "2"], false),
+                target("app/plugins", &["1"], true),
+                target("other", &["1"], false),
+            ]
+            .map(|target| (target.path.clone(), target))
+            .into()
+        };
+        let sizes = |most| {
+            super::merged(targets(), most)
+                .iter()
+                .map(|target| {
+                    let path = target.path.to_string_lossy().replace('\\', "/");
+                    (path, target.files.len())
+                })
+                .collect::<Vec<_>>()
+        };
+        let expected = |sizes: &[(&str, usize)]| {
+            sizes
+                .iter()
+                .map(|(path, files)| ((*path).to_owned(), *files))
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(
+            sizes(6),
+            expected(&[
+                ("app", 6),
+                ("app/.tool/gen", 1),
+                ("app/plugins", 1),
+                ("other", 1)
+            ])
+        );
+        assert_eq!(
+            sizes(3),
+            expected(&[
+                ("app/main", 1),
+                ("app/packages/one", 2),
+                ("app/packages/two", 2),
+                ("app/src", 1),
+                ("app/.tool/gen", 1),
+                ("app/plugins", 1),
+                ("other", 1)
+            ])
+        );
     }
 
     #[test]

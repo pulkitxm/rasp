@@ -308,14 +308,14 @@ pub(crate) fn lint(root: &Path, files: &[PathBuf]) -> Result<Linted> {
             .unwrap_or_else(|| file.clone());
         targets
             .entry(path.clone())
-            .or_insert_with(|| Target {
-                path,
-                files: Vec::new(),
-                whole,
-            })
+            .or_insert_with(|| Target::new(path, whole))
             .files
             .push(file.clone());
     }
+    let mut targets: BTreeMap<PathBuf, Target> = dart_runs::merged(targets, FILES_PER_RUN)
+        .into_iter()
+        .map(|target| (target.path.clone(), target))
+        .collect();
     let sizes = targets
         .iter()
         .map(|(path, target)| (path.clone(), target.files.len()))
