@@ -35,6 +35,8 @@ impl Target {
     }
 }
 
+const PLUGINS: &str = "; the analyzer plugins that its analysis_options.yaml turns on need the whole folder in one run";
+
 pub(super) struct Analyzed {
     pub(super) texts: Vec<String>,
     pub(super) stopped: Vec<(PathBuf, String)>,
@@ -144,11 +146,24 @@ fn halves(mut run: Vec<Target>) -> Result<[Vec<Target>; 2], Vec<Target>> {
     Ok([run, rest])
 }
 
+fn one_plugin_folder_each(runs: Vec<Vec<Target>>) -> VecDeque<Vec<Target>> {
+    let mut apart = VecDeque::new();
+    for run in runs {
+        let (whole, mut free): (Vec<Target>, Vec<Target>) =
+            run.into_iter().partition(|target| target.whole);
+        let mut whole = whole.into_iter();
+        free.extend(whole.next());
+        apart.push_back(free);
+        apart.extend(whole.map(|target| vec![target]));
+    }
+    apart
+}
+
 pub(super) fn analyze(
     runs: Vec<Vec<Target>>,
     analyze: impl Fn(&[Target]) -> Result<String>,
 ) -> Result<Analyzed> {
-    let mut queue = VecDeque::from(runs);
+    let mut queue = one_plugin_folder_each(runs);
     let mut analyzed = Analyzed {
         texts: Vec::new(),
         stopped: Vec::new(),
@@ -188,10 +203,10 @@ pub(super) fn analyze(
                 Err(error) => error.downcast::<Stopped>()?,
             },
         };
-        analyzed.stopped.extend(
-            run.into_iter()
-                .map(|target| (target.path, stopped.to_string())),
-        );
+        analyzed.stopped.extend(run.into_iter().map(|target| {
+            let whole = if target.whole { PLUGINS } else { "" };
+            (target.path, format!("{stopped}{whole}"))
+        }));
     }
     Ok(analyzed)
 }
@@ -319,6 +334,20 @@ mod tests {
                 ("other", 1)
             ])
         );
+    }
+
+    #[test]
+    fn a_run_holds_one_folder_with_plugins() {
+        let (done, stopped) = limited(
+            vec![vec![
+                target("one", &["1"], true),
+                target("three", &["1"], false),
+                target("two", &["1"], true),
+            ]],
+            9,
+        );
+        assert_eq!(done, [vec!["three", "one"], vec!["two"]]);
+        assert!(stopped.is_empty(), "{stopped:?}");
     }
 
     #[test]

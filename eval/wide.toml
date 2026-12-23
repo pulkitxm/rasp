@@ -97,6 +97,20 @@ reason = ".oxlintrc.json turns on react/react-compiler, a rule oxlint 1.98.0 doe
 issue = 794
 
 [[known]]
+repo = "ethereum/go-ethereum"
+class = "tool failure"
+command = "lint"
+reason = "clang-tidy needs more than 4096 MiB for the 2.4 MB table of constants in crypto/secp256k1/libsecp256k1/src/precomputed_ecmult.c"
+issue = 794
+
+[[known]]
+repo = "ethereum/go-ethereum"
+class = "tool failure"
+command = "lint (second run)"
+reason = "clang-tidy needs more than 4096 MiB for the 2.4 MB table of constants in crypto/secp256k1/libsecp256k1/src/precomputed_ecmult.c"
+issue = 794
+
+[[known]]
 repo = "facebookresearch/faiss"
 class = "tool failure"
 command = "lint"
@@ -122,6 +136,20 @@ repo = "FFmpeg/FFmpeg"
 class = "tool failure"
 command = "lint (second run)"
 reason = "libavfilter/cuda/vector_helpers.cuh compiles neither alone nor through the file that includes it without the CUDA toolkit"
+issue = 794
+
+[[known]]
+repo = "flutter/flutter"
+class = "tool failure"
+command = "lint"
+reason = "packages/flutter/test turns on an analyzer plugin, so it is analyzed in one run, which needs about 4096 MiB"
+issue = 794
+
+[[known]]
+repo = "flutter/flutter"
+class = "tool failure"
+command = "lint (second run)"
+reason = "packages/flutter/test turns on an analyzer plugin, so it is analyzed in one run, which needs about 4096 MiB"
 issue = 794
 
 [[known]]
@@ -164,6 +192,20 @@ repo = "github-linguist/linguist"
 class = "tool failure"
 command = "lint (second run)"
 reason = "the samples Math.inl, epoll_reactor.ipp and scalarProd_kernel.cuh are parts of other projects and do not compile alone"
+issue = 794
+
+[[known]]
+repo = "grpc/grpc"
+class = "tool failure"
+command = "lint"
+reason = "echo_messages.proto imports xds/data/orca/v3/orca_load_report.proto, which is not in the repository, so the two files that import it cannot be checked"
+issue = 794
+
+[[known]]
+repo = "grpc/grpc"
+class = "tool failure"
+command = "lint (second run)"
+reason = "echo_messages.proto imports xds/data/orca/v3/orca_load_report.proto, which is not in the repository, so the two files that import it cannot be checked"
 issue = 794
 
 [[known]]
