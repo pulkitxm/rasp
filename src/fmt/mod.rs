@@ -877,34 +877,48 @@ pub(crate) fn run(
     });
     let outcomes = outcomes?;
     progress(total);
+    let oversized = if mode.write {
+        Vec::new()
+    } else {
+        oversized(request.root, resolver, large)?
+    };
+    let outcomes = outcomes
+        .into_iter()
+        .chain(batched_outcomes)
+        .chain(oversized);
+    let mut report = tally(request.root, resolver, mode, outcomes);
+    report.changed.sort_by(|a, b| a.path.cmp(&b.path));
+    report.failed.sort_by(|a, b| a.path.cmp(&b.path));
+    report.sources.sort();
+    report.duration = started.elapsed();
+    Ok(report)
+}
+
+fn tally(
+    root: &Path,
+    resolver: &Resolver,
+    mode: &Mode,
+    outcomes: impl Iterator<Item = (FileOutcome, Option<(String, String)>)>,
+) -> Report {
     let mut report = Report {
         notes: resolver.notes(),
         ..Report::default()
     };
     report.notes.extend(crate::tools::take_notes());
     let mut broken = BTreeSet::new();
-    let oversized = if mode.write {
-        Vec::new()
-    } else {
-        oversized(request.root, resolver, large)?
-    };
-    for (outcome, trace) in outcomes
-        .into_iter()
-        .chain(batched_outcomes)
-        .chain(oversized)
-    {
+    for (outcome, trace) in outcomes {
         report.sources.extend(trace);
         let outcome = if mode.write {
             outcome
         } else {
-            unchecked_failure(request.root, outcome)
+            unchecked_failure(root, outcome)
         };
         match outcome {
             FileOutcome::Skipped => continue,
             FileOutcome::NotText(path) => {
-                report.notes.extend(
-                    not_text_reason(request.root, &path).map(|reason| stable::left(&path, reason)),
-                );
+                report
+                    .notes
+                    .extend(not_text_reason(root, &path).map(|reason| stable::left(&path, reason)));
                 continue;
             }
             FileOutcome::Stopped(path, reason) => {
@@ -925,7 +939,7 @@ pub(crate) fn run(
             FileOutcome::Config(config) => {
                 if broken.insert(config.path.clone()) {
                     report.failed.push(Failed {
-                        path: engine::relative(request.root, &config.path),
+                        path: engine::relative(root, &config.path),
                         message: config.reason,
                         missing: None,
                     });
@@ -939,16 +953,12 @@ pub(crate) fn run(
             .failed
             .extend(crate::skipped::unwalked().iter().map(|path| {
                 Failed::unchecked(
-                    &engine::relative(request.root, path),
+                    &engine::relative(root, path),
                     "is a folder that could not be read",
                 )
             }));
     }
-    report.changed.sort_by(|a, b| a.path.cmp(&b.path));
-    report.failed.sort_by(|a, b| a.path.cmp(&b.path));
-    report.sources.sort();
-    report.duration = started.elapsed();
-    Ok(report)
+    report
 }
 
 fn uncached(

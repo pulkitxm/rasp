@@ -105,7 +105,7 @@ fn check_fails_for_a_parser_that_rasp_does_not_have() {
 #[test]
 fn a_large_video_segment_named_ts_does_not_fail_the_check() {
     let dir = project();
-    let mut packet = vec![0_u8; 188];
+    let mut packet = [0_u8; 188];
     packet[0] = 0x47;
     let video = packet.repeat(60_000);
     write(dir.path(), "segment.ts", &video);
