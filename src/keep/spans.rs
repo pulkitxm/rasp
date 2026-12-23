@@ -1,3 +1,4 @@
+use std::cell::OnceCell;
 use std::ops::Range;
 use std::sync::LazyLock;
 
@@ -9,7 +10,7 @@ use super::Keep;
 pub(crate) struct Spans {
     signed: Vec<Range<usize>>,
     sealed: Vec<Range<usize>>,
-    random: Vec<Range<usize>>,
+    random: OnceCell<Vec<Range<usize>>>,
 }
 
 const SHORTEST: usize = 24;
@@ -240,18 +241,11 @@ fn looks_random(token: &[u8]) -> bool {
 
 impl Spans {
     pub(crate) fn find(text: &str) -> Self {
-        Self {
-            random: random(text.as_bytes()),
-            ..Self::without_random(text)
-        }
-    }
-
-    pub(super) fn without_random(text: &str) -> Self {
         let (sealed, signed) = sealed(text);
         Self {
             signed,
             sealed,
-            random: Vec::new(),
+            random: OnceCell::new(),
         }
     }
 
@@ -259,10 +253,11 @@ impl Spans {
         touches(&self.sealed, start, end)
     }
 
-    pub(crate) fn opaque(&self, start: usize, end: usize) -> bool {
+    pub(crate) fn opaque(&self, text: &str, start: usize, end: usize) -> bool {
+        let random = || self.random.get_or_init(|| random(text.as_bytes()));
         self.sealed(start, end)
             || touches(&self.signed, start, end)
-            || touches(&self.random, start, end)
+            || may_be_random(text.as_bytes(), start, end) && touches(random(), start, end)
     }
 }
 
@@ -271,6 +266,32 @@ fn touches(spans: &[Range<usize>], start: usize, end: usize) -> bool {
     spans
         .get(after)
         .is_some_and(|span| span.start < end.max(start + 1))
+}
+
+fn may_be_random(bytes: &[u8], start: usize, end: usize) -> bool {
+    let end = end.max(start + 1).min(bytes.len());
+    let inside = bytes.get(start..end).unwrap_or(&[]);
+    let Some(first) = inside.iter().position(|byte| is_encoded(*byte)) else {
+        return false;
+    };
+    let (before, after) = bytes.split_at(start + first);
+    let run = |bytes: &mut dyn Iterator<Item = &u8>, most: usize| {
+        bytes
+            .take(most)
+            .take_while(|byte| is_encoded(**byte))
+            .count()
+    };
+    let own = run(&mut before.iter().rev(), SHORTEST);
+    if own + run(&mut after.iter(), SHORTEST) >= SHORTEST {
+        return true;
+    }
+    let is_blank = |byte: &&u8| matches!(byte, b' ' | b'\t');
+    let mut above = before.iter().rev().skip(own).skip_while(is_blank);
+    above.next() == Some(&b'\n')
+        && run(
+            &mut above.skip_while(|byte| matches!(byte, b'=' | b'\r')),
+            FULL_LINE,
+        ) == FULL_LINE
 }
 
 fn random(bytes: &[u8]) -> Vec<Range<usize>> {

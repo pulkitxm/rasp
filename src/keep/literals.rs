@@ -699,6 +699,10 @@ fn has_one_line_strings(lang: Lang, ext: &str, text: &str) -> bool {
     }
 }
 
+fn is_word(c: char) -> bool {
+    c.is_alphanumeric() || c == '_'
+}
+
 impl Literals {
     pub(crate) fn find(rel: &str, text: &str) -> Self {
         let (lang, ext) = language(rel, text);
@@ -856,20 +860,39 @@ fn data_section(text: &str) -> Option<Range<usize>> {
         .map(|at| at..text.len() + 1)
 }
 
-static KEPT_ELEMENT: LazyLock<Option<Regex>> = LazyLock::new(|| {
-    Regex::new(r"(?is)<pre\b.*?(?:</pre\s*>|\z)|<textarea\b.*?(?:</textarea\s*>|\z)|<!\[CDATA\[.*?(?:\]\]>|\z)|<xsl:text\b.*?(?:</xsl:text\s*>|\z)|<(?:\w+:)?\w+\b[^<>]*\bxml:space\s*=\s*.preserve[^<>]*>[^<]*<").ok()
+static KEPT_SPACE: LazyLock<Option<Regex>> = LazyLock::new(|| {
+    Regex::new(r"(?is)<(?:\w+:)?\w+\b[^<>]*\bxml:space\s*=\s*.preserve[^<>]*>[^<]*<").ok()
 });
+
+const KEPT_ELEMENTS: &[(&str, &str)] = &[
+    ("<pre", "</pre"),
+    ("<textarea", "</textarea"),
+    ("<xsl:text", "</xsl:text"),
+    ("<![cdata[", "]]>"),
+];
 
 fn kept_elements(text: &str) -> Vec<Range<usize>> {
     let lower = text.to_ascii_lowercase();
-    let marks = ["<pre", "<textarea", "<![cdata[", "<xsl:text", "xml:space"];
-    if !marks.iter().any(|mark| lower.contains(mark)) {
-        return Vec::new();
+    let mut found = Vec::new();
+    for (open, close) in KEPT_ELEMENTS {
+        let mut from = 0;
+        while let Some(at) = lower.get(from..).and_then(|rest| rest.find(open)) {
+            let start = from + at;
+            from = start + open.len();
+            let rest = lower.get(from..).unwrap_or("");
+            if open.ends_with(|c: char| c.is_ascii_alphabetic()) && rest.starts_with(is_word) {
+                continue;
+            }
+            let end = rest.find(close).map(|at| from + at + close.len());
+            from = end.unwrap_or(text.len());
+            found.push(start..from);
+        }
     }
-    KEPT_ELEMENT
-        .iter()
-        .flat_map(|re| re.find_iter(text).map(|found| found.range()))
-        .collect()
+    if lower.contains("xml:space") {
+        let kept = KEPT_SPACE.iter().flat_map(|re| re.find_iter(text));
+        found.extend(kept.map(|found| found.range()));
+    }
+    found
 }
 
 fn xml_content(text: &str) -> Vec<Range<usize>> {
@@ -944,5 +967,5 @@ fn yaml_blocks(text: &str) -> Vec<Range<usize>> {
 
 #[cfg(test)]
 pub(super) fn patterns_compile() -> bool {
-    KEPT_ELEMENT.is_some() && MAKE_ASSIGNMENT.is_some() && COPIED.is_some()
+    KEPT_SPACE.is_some() && MAKE_ASSIGNMENT.is_some() && COPIED.is_some()
 }

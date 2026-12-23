@@ -191,7 +191,7 @@ fn a_file_named_beside_it_is_kept() {
 fn encoded_text_is_found_and_words_are_not() {
     let opaque = |text: &str, word: &str| {
         let at = text.find(word).unwrap();
-        Spans::find(text).opaque(at, at + word.len())
+        Spans::find(text).opaque(text, at, at + word.len())
     };
     let sealed = |text: &str, word: &str| {
         let at = text.find(word).unwrap();
@@ -553,7 +553,7 @@ fn large_files_are_read_once() {
         for at in memchr::memchr_iter(b'\n', text.as_bytes()) {
             _ = literals.keeps_blank(&text, at);
         }
-        _ = Spans::find(&text).opaque(0, 1);
+        _ = Spans::find(&text).opaque(&text, 0, 1);
     }
     assert!(started.elapsed() < std::time::Duration::from_secs(20));
 }

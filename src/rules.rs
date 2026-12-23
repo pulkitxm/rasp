@@ -339,7 +339,7 @@ enum Place {
 
 struct Places {
     lexed: comments::Lexed,
-    literals: Literals,
+    literals: Option<Literals>,
     yaml_blocks: Vec<std::ops::Range<usize>>,
     outside: Place,
 }
@@ -361,9 +361,13 @@ impl Places {
             lang if lang.is_code() => Place::Code,
             _ => Place::Value,
         };
+        let is_lexed = matches!(
+            ctx.lang,
+            Lang::TypeScript | Lang::JavaScript | Lang::Rust | Lang::Go
+        );
         Self {
             lexed: comments::lex(ctx.text, ctx.lang),
-            literals: Literals::find(ctx.path, ctx.text),
+            literals: (!is_lexed).then(|| Literals::find(ctx.path, ctx.text)),
             yaml_blocks: if ctx.lang == Lang::Yaml {
                 yaml_blocks(ctx.text)
             } else {
@@ -380,7 +384,11 @@ impl Places {
             .get(..after)
             .and_then(<[_]>::last)
             .is_some_and(|block| block.contains(&at));
-        if in_block || self.lexed.in_string(at) || self.literals.holds(at) {
+        let in_literal = || {
+            let literals = self.literals.as_ref();
+            literals.is_some_and(|literals| literals.holds(at))
+        };
+        if in_block || self.lexed.in_string(at) || in_literal() {
             Place::Value
         } else if self.lexed.comment_at(at).is_some() {
             Place::Comment

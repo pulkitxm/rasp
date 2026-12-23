@@ -8,16 +8,7 @@ use super::Keep;
 
 const LARGEST_LIST: u64 = 256 << 20;
 const DEPTH_WITHOUT_GIT: usize = 4;
-const SIGNATURES: &[&str] = &[
-    "asc",
-    "sig",
-    "sign",
-    "minisig",
-    "p7s",
-    "sigstore",
-    "sigstore.json",
-    "gpg",
-];
+const SIGNATURES: &[&str] = &["asc", "sig", "sign", "minisig", "p7s", "sigstore", "gpg"];
 pub(super) const DIGESTS: &[&str] = &[
     "md5",
     "md5sum",
@@ -57,17 +48,19 @@ struct Folder {
 
 impl Folder {
     fn add(&mut self, name: &str) {
-        let ends = |ext: &&str| {
-            let at = name.len().checked_sub(ext.len())?;
-            let (stem, end) = name.split_at_checked(at)?;
-            let is_one = end == *ext || end == ext.to_uppercase();
-            is_one.then(|| stem.strip_suffix('.')).flatten()
-        };
-        self.signed
-            .extend(SIGNATURES.iter().filter_map(ends).map(str::to_owned));
-        self.summed
-            .extend(DIGESTS.iter().filter_map(ends).map(str::to_owned));
         self.top |= name == ".git";
+        let Some((stem, ext)) = name.rsplit_once('.') else {
+            return;
+        };
+        let is_one =
+            |known: &&str| ext == *known || ext.len() == known.len() && ext == known.to_uppercase();
+        if DIGESTS.iter().any(is_one) {
+            _ = self.summed.insert(stem.to_owned());
+        } else if SIGNATURES.iter().any(is_one) {
+            _ = self.signed.insert(stem.to_owned());
+        } else if let Some(stem) = name.strip_suffix(".sigstore.json") {
+            _ = self.signed.insert(stem.to_owned());
+        }
     }
 }
 

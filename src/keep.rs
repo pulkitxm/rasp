@@ -14,7 +14,7 @@ use std::sync::{LazyLock, Mutex, OnceLock, PoisonError};
 use anyhow::{Result, bail};
 use regex::Regex;
 
-use crate::diagnostic::{Finding, Fix};
+use crate::diagnostic::Finding;
 use crate::engine::relative;
 use crate::lang::Lang;
 pub(crate) use listed::beside;
@@ -112,26 +112,12 @@ pub(crate) fn guard(rel: &str, text: &str, found: &mut [&mut Finding]) {
         return;
     }
     let whole = by_itself(rel, text).map(Keep::note);
-    let blank = |fix: &Fix| {
-        text.get(fix.start..fix.end)
-            .is_some_and(|old| old.trim().is_empty())
-    };
-    let only_blanks = found
-        .iter()
-        .filter_map(|finding| finding.fix.as_ref())
-        .all(blank);
-    let spans = LazyCell::new(|| {
-        if only_blanks {
-            Spans::without_random(text)
-        } else {
-            Spans::find(text)
-        }
-    });
+    let spans = LazyCell::new(|| Spans::find(text));
     for finding in found {
         let Some(fix) = &finding.fix else { continue };
         let reason = match &whole {
             Some(note) => note,
-            None if spans.opaque(fix.start, fix.end) => OPAQUE,
+            None if spans.opaque(text, fix.start, fix.end) => OPAQUE,
             None => continue,
         };
         **finding = std::mem::replace(*finding, Finding::new(0, 0, "")).without_fix(reason);
@@ -450,7 +436,7 @@ const SHORTEST_DIGEST: usize = 32;
 
 static OWN_HASH: LazyLock<Option<Regex>> = LazyLock::new(|| {
     Regex::new(
-        r"(?im)^\s*(?://|/?\*|#|--|;|<!--|%).*(?:SignedSource<<|\b(?:sha-?(?:1|256|512)|md5|checksum|hash|signature|digest)\b\W{1,6}(?:sha\d+[:-])?[0-9a-f]{32,128}\b)",
+        r"(?im)^\s*(?://|/?\*|#|--|;|<!--|%).*(?:SignedSource<<|\b(?:sha-?(?:1|256|512)|md5|checksum|hash|signature|digest)\b[\t -/:-@\[-^`{-~]{1,6}(?:sha[0-9]+[:-])?[0-9a-f]{32,}\b)",
     )
     .ok()
 });
