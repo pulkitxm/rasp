@@ -2,7 +2,6 @@ use std::collections::BTreeSet;
 use std::path::{Component, Path, PathBuf};
 use std::time::UNIX_EPOCH;
 
-use memchr::memmem::find;
 use serde::Deserialize;
 use serde_yaml_ng::Value;
 
@@ -166,12 +165,13 @@ fn included(options: &Path, packages: &[Dependency]) -> Option<Vec<PathBuf>> {
     let Ok(text) = std::fs::read_to_string(options) else {
         return Some(Vec::new());
     };
-    if !text.contains("include") {
-        return Some(Vec::new());
-    }
     let Value::Mapping(map) = serde_yaml_ng::from_str(&text).ok()? else {
         return Some(Vec::new());
     };
+    let analyzer = map.get("analyzer").and_then(Value::as_mapping);
+    if map.contains_key("plugins") || analyzer.is_some_and(|map| map.contains_key("plugins")) {
+        return None;
+    }
     let uris = match map.get("include") {
         None | Some(Value::Null) => Vec::new(),
         Some(Value::Sequence(uris)) => uris.iter().map(Value::as_str).collect::<Option<_>>()?,
@@ -199,10 +199,6 @@ fn options(key: &mut Key, mut queue: Vec<PathBuf>, packages: &[Dependency]) -> O
     while let Some(options) = queue.pop() {
         let options = without_dots(&options);
         if known.insert(options.clone()) {
-            let bytes = std::fs::read(&options).unwrap_or_default();
-            if find(&bytes, b"plugins").is_some() {
-                return None;
-            }
             queue.extend(included(&options, packages)?);
         }
     }

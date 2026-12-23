@@ -141,6 +141,7 @@ fn dart_analyze_is_not_cached_when_it_may_read_more_than_rasp_knows() {
         ("app/.dart_tool/package_config.json", "broken"),
         ("shared.yaml", "analyzer:\n  plugins: [x]\n"),
         ("near/lib/lints.yaml", "analyzer:\n  plugins: [x]\n"),
+        ("app/analysis_options.yaml", "\"plug\\x69ns\": {x: any}\n"),
         ("app/base.yaml", "include: file:///shared.yaml\n"),
         ("app/base.yaml", "include: a\ninclude: b\n"),
     ] {
@@ -406,4 +407,15 @@ fn the_folder_a_workspace_pattern_starts_from_counts() {
     assert!(!project.lint());
     std::fs::remove_dir(project.path("app/pkgs")).unwrap();
     assert!(project.lint());
+}
+
+#[test]
+fn the_options_flutter_writes_do_not_stop_the_cache() {
+    let project = Project::new();
+    project.write(
+        "app/analysis_options.yaml",
+        "# A set of recommended lints for Flutter apps, packages, and plugins.\ninclude: package:flutter_lints/flutter.yaml\nlinter:\n  rules:\n    # avoid_print: false\n",
+    );
+    assert!(project.lint());
+    assert!(!project.lint());
 }
