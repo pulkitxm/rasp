@@ -491,6 +491,8 @@ A fix only in the safe cases:
 | unneeded_break_in_switch           | Not in a `switch` that is all of a closure, which would become its value                                                                                                                   |
 | untyped_error_in_catch             | Only when the block mentions neither `error` nor the name                                                                                                                                  |
 
+Two things cannot be seen from one file, and rasp applies the fix anyway, as SwiftLint does. A type or operator that another file declares under a name a fix relies on (`Array`, `Optional`, `Dictionary`, `CGPoint`, `&&`, `~=`, `!`) is not found. And `let x: T = T()` loses its annotation even where that initializer is `init!`, which some Objective-C imports are, so `x` becomes optional.
+
 ### Not comparable
 
 The five analyzer rules (`capture_variable`, `explicit_self`, `typesafe_array_init`, `unused_declaration`, `unused_import`) need the Swift compiler and only run in `swiftlint analyze`. They are not ported.
