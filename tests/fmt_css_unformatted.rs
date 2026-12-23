@@ -1208,6 +1208,18 @@ a {
 }
 
 #[test]
+fn a_comment_after_a_flag_shares_the_line_of_the_next_one() {
+    check(
+        "a.scss",
+        "$a: 8px // b
+  !default;/* c */
+$d: 8px // e
+  !default; // f
+",
+    );
+}
+
+#[test]
 fn a_string_behind_an_escaped_comma_has_a_space() {
     check(
         "a.css",

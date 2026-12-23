@@ -144,8 +144,17 @@ pub(super) fn write_sass_variable_declaration<'a>(
 
 fn write_semicolon(end: u32, comment: Option<CssComment>, f: &mut CssFormatter<'_, '_>) {
     statement::write_terminator_tail_comments(end, f);
+    let source = f.context().source_text();
+    let shares_its_line = f
+        .context()
+        .comments()
+        .peek()
+        .is_some_and(|next| !source.bytes_range(end, next.span.start).contains(&b'\n'));
+    if let Some(comment) = comment.filter(|_| shares_its_line) {
+        write!(f, FormatLineCommentSuffix::new(comment).with_leading_space());
+    }
     write!(f, ";");
-    if let Some(comment) = comment {
+    if let Some(comment) = comment.filter(|_| !shares_its_line) {
         write!(f, space());
         comments::write_comment_text(comment, f);
         write!(f, expand_parent());
