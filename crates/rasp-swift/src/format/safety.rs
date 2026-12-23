@@ -10,8 +10,12 @@ pub fn check_same_code(expected: Raw<'_>, actual: Raw<'_>) -> Result<(), String>
     let expected = CodeContent::new(expected, READING);
     let actual = CodeContent::new(actual, READING);
     for (kind, message) in [(false, "code"), (true, "comments")] {
-        if let Some((expected, actual)) = first_difference(&of_kind(&expected, kind), &of_kind(&actual, kind)) {
-            return Err(format!("the {message} would change from {expected} to {actual}"));
+        if let Some((expected, actual)) =
+            first_difference(&of_kind(&expected, kind), &of_kind(&actual, kind))
+        {
+            return Err(format!(
+                "the {message} would change from {expected} to {actual}"
+            ));
         }
     }
     if expected.string_text != actual.string_text {
@@ -19,9 +23,7 @@ pub fn check_same_code(expected: Raw<'_>, actual: Raw<'_>) -> Result<(), String>
     }
     let (placed, printed) = (behind_operators(&expected), behind_operators(&actual));
     if let Some((expected, actual)) = first_difference(&placed, &printed) {
-        return Err(format!(
-            "a comment would move from {expected} to {actual}"
-        ));
+        return Err(format!("a comment would move from {expected} to {actual}"));
     }
     Ok(())
 }
@@ -186,11 +188,20 @@ mod tests {
         let arena = Arena::new();
         let build = Builder(&arena);
         let item = |name, comment| {
-            let token = build.token(TokenKind::Identifier, name, &[TriviaPiece::LineComment(comment)]);
-            build.0.raw_layout(SyntaxKind::CodeBlockItem, &[Some(token)])
+            let token = build.token(
+                TokenKind::Identifier,
+                name,
+                &[TriviaPiece::LineComment(comment)],
+            );
+            build
+                .0
+                .raw_layout(SyntaxKind::CodeBlockItem, &[Some(token)])
         };
         let list = |first, second| {
-            build.list(SyntaxKind::CodeBlockItemList, &[item("a", first), item("b", second)])
+            build.list(
+                SyntaxKind::CodeBlockItemList,
+                &[item("a", first), item("b", second)],
+            )
         };
         let kept = list("// one", "// two");
         assert!(check_same_code(kept, list("// one", "// two")).is_ok());

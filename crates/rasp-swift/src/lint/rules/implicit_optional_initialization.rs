@@ -163,7 +163,10 @@ mod tests {
 
     #[test]
     fn a_property_wrapper_keeps_its_value() {
-        for source in ["@Wrapped var x: Int? = nil", "@Wrapped(1) var x: Int? = nil"] {
+        for source in [
+            "@Wrapped var x: Int? = nil",
+            "@Wrapped(1) var x: Int? = nil",
+        ] {
             assert_eq!(positions(RULE, "", source).len(), 1, "{source}");
             assert_eq!(fixed(RULE, "", source), source);
         }

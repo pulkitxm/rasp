@@ -90,7 +90,9 @@ pub(super) fn policy(rule: &str) -> Policy {
         ),
         "modifier_order" => reorders_with(Unordered::Modifiers, Comments::Moving),
         "nimble_operator" => changes(
-            &[".", "to", "toNot", "notTo", "expect", "(", ")", ",", ":", NAME],
+            &[
+                ".", "to", "toNot", "notTo", "expect", "(", ")", ",", ":", NAME,
+            ],
             &[
                 "==", "!=", ">", ">=", "<", "<=", "===", "!==", "(", ")", "true", "false", "nil",
             ],
@@ -111,7 +113,9 @@ pub(super) fn policy(rule: &str) -> Policy {
             &["Self"],
         ),
         "prefer_type_checking" => changes(&["as?", "as", "?", "!=", "nil"], &["is"]),
-        "prefer_zero_over_explicit_init" => changes(&["(", ")", ":", ",", NAME, ANY], &[".", "zero"]),
+        "prefer_zero_over_explicit_init" => {
+            changes(&["(", ")", ":", ",", NAME, ANY], &[".", "zero"])
+        }
         "private_over_fileprivate" => changes(&["fileprivate"], &["private"]),
         "private_swiftui_state" => changes(
             &["fileprivate", "internal", "public", "(", "set", ")"],
@@ -362,7 +366,8 @@ fn is_one_of(text: &str, kind: Kind, words: &[&str]) -> bool {
     }
     words.iter().any(|word| match *word {
         ANY => true,
-        NAME => text.starts_with(|first: char| matches!(first, '_' | '`' | '$') || first.is_alphabetic()),
+        NAME => text
+            .starts_with(|first: char| matches!(first, '_' | '`' | '$') || first.is_alphabetic()),
         word => word == text,
     })
 }
@@ -370,18 +375,27 @@ fn is_one_of(text: &str, kind: Kind, words: &[&str]) -> bool {
 fn are_kept(before: &[CodeToken<'_>], after: &[CodeToken<'_>], follows_change: bool) -> bool {
     let next = before.iter().position(|token| token.kind != Kind::Comment);
     before.len() == after.len()
-        && before.iter().zip(after).enumerate().all(|(index, (old, new))| {
-            old.text == new.text
-                && old.kind == new.kind
-                && (old.starts_item == new.starts_item || (Some(index) == next && follows_change))
-        })
+        && before
+            .iter()
+            .zip(after)
+            .enumerate()
+            .all(|(index, (old, new))| {
+                old.text == new.text
+                    && old.kind == new.kind
+                    && (old.starts_item == new.starts_item
+                        || (Some(index) == next && follows_change))
+            })
 }
 
 fn tokens_within(tokens: &[CodeToken<'_>], region: &Range<usize>, from: usize) -> Range<usize> {
-    let start = tokens.partition_point(|token| token.start < region.start).max(from);
-    let count = tokens
-        .get(start..)
-        .map_or(0, |rest| rest.iter().take_while(|token| token.end <= region.end).count());
+    let start = tokens
+        .partition_point(|token| token.start < region.start)
+        .max(from);
+    let count = tokens.get(start..).map_or(0, |rest| {
+        rest.iter()
+            .take_while(|token| token.end <= region.end)
+            .count()
+    });
     start..start + count
 }
 

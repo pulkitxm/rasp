@@ -1022,7 +1022,11 @@ fn a_broken_custom_rule_leaves_the_run_incomplete_and_the_other_rules_running() 
         let message = report["failed"][0]["message"].as_str().unwrap();
         assert!(message.contains(reason), "{message}");
         assert!(message.contains(".swiftlint.yml"), "{message}");
-        assert_eq!(report["diagnostics"].as_array().unwrap().len(), 1, "{report}");
+        assert_eq!(
+            report["diagnostics"].as_array().unwrap().len(),
+            1,
+            "{report}"
+        );
         let output = rasp(&root, &["lint", "."]);
         assert_eq!(output.status.code(), Some(2), "{output:?}");
     }
@@ -1074,7 +1078,11 @@ fn code_that_nests_without_end_leaves_the_other_files_checked() {
     ]);
     let report = rasp_report(&root);
     assert_eq!(report["failed"].as_array().unwrap().len(), 4, "{report}");
-    assert_eq!(report["diagnostics"].as_array().unwrap().len(), 1, "{report}");
+    assert_eq!(
+        report["diagnostics"].as_array().unwrap().len(),
+        1,
+        "{report}"
+    );
     assert_eq!(rasp(&root, &["lint", "."]).status.code(), Some(2));
     let source = std::fs::read_to_string(root.join("sums.swift")).unwrap();
     let mut child = Command::new(env!("CARGO_BIN_EXE_rasp"))

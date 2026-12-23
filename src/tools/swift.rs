@@ -195,11 +195,13 @@ pub(crate) fn fix(root: &Path, files: &[PathBuf]) -> Fixed {
             if folder.configuration.replaces_contradiction() {
                 return Ok(Read::Skipped);
             }
-            Ok(match fix_file(file, relative, text, &folder.configuration) {
-                Ok(true) => Read::Done(Ok(())),
-                Ok(false) => Read::Skipped,
-                Err(error) => Read::Done(Err(error)),
-            })
+            Ok(
+                match fix_file(file, relative, text, &folder.configuration) {
+                    Ok(true) => Read::Done(Ok(())),
+                    Ok(false) => Read::Skipped,
+                    Err(error) => Read::Done(Err(error)),
+                },
+            )
         })
     });
     match results {
@@ -219,7 +221,12 @@ pub(crate) fn fix(root: &Path, files: &[PathBuf]) -> Fixed {
 fn fix_file(file: &Path, relative: &str, text: &str, config: &Configuration) -> Result<bool> {
     let fixed = match lint::fix(file, text, config) {
         Ok(fixed) => fixed,
-        Err(_) if matches!(lint::check(file, text, config), Err(LintError::InvalidSyntax(_))) => {
+        Err(_)
+            if matches!(
+                lint::check(file, text, config),
+                Err(LintError::InvalidSyntax(_))
+            ) =>
+        {
             return Ok(false);
         }
         Err(error) => {
