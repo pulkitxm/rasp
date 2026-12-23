@@ -12,27 +12,53 @@ enum Literal {
     Text,
     Whole,
     Decimal,
+    InList,
 }
 
-impl Literal {
-    fn of(token: &Token<'_>) -> Option<Self> {
-        let bytes = token.text.as_bytes();
-        let digits =
-            |text: &str| !text.is_empty() && text.bytes().all(|byte| byte.is_ascii_digit());
-        match token.kind {
-            Kind::Quoted => (bytes.len() > 1
-                && bytes.first() == Some(&b'\'')
-                && bytes.last() == Some(&b'\'')
-                && !bytes.iter().any(u8::is_ascii_control))
-            .then_some(Self::Text),
-            Kind::Word if digits(token.text) => Some(Self::Whole),
-            Kind::Word => {
-                let (whole, part) = token.text.split_once('.')?;
-                (digits(whole) && digits(part)).then_some(Self::Decimal)
-            }
-            _ => None,
+const NULL: &str = "NULL";
+const LOWER_NULL: &str = "null";
+
+fn literal(token: &Token<'_>) -> Option<Literal> {
+    let bytes = token.text.as_bytes();
+    let digits = |text: &str| !text.is_empty() && text.bytes().all(|byte| byte.is_ascii_digit());
+    match token.kind {
+        Kind::Quoted => (bytes.len() > 1
+            && bytes.first() == Some(&b'\'')
+            && bytes.last() == Some(&b'\'')
+            && !bytes.iter().any(u8::is_ascii_control))
+        .then_some(Literal::Text),
+        Kind::Word if digits(token.text) => Some(Literal::Whole),
+        Kind::Word => {
+            let (whole, part) = token.text.split_once('.')?;
+            (digits(whole) && digits(part)).then_some(Literal::Decimal)
         }
+        _ => None,
     }
+}
+
+fn literals(text: &str, syntax: Syntax) -> impl Iterator<Item = (Literal, Token<'_>)> {
+    let mut opened = false;
+    let mut tokens = Lexer::new(text, syntax).peekable();
+    std::iter::from_fn(move || {
+        loop {
+            let token = tokens.next()?;
+            let symbol = |token: &Token<'_>, among: [&str; 2]| {
+                token.kind == Kind::Symbol && among.contains(&token.text)
+            };
+            let in_list = opened && tokens.peek().is_some_and(|next| symbol(next, [",", ")"]));
+            opened = symbol(&token, ["(", ","]);
+            let found = literal(&token);
+            if in_list
+                && (found.is_some()
+                    || token.kind == Kind::Word && [NULL, LOWER_NULL].contains(&token.text))
+            {
+                return Some((Literal::InList, token));
+            }
+            if let Some(kind) = found {
+                return Some((kind, token));
+            }
+        }
+    })
 }
 
 struct Value<'a> {
@@ -52,10 +78,7 @@ impl<'a> Statement<'a> {
         let mut hasher = XxHash3_128::new();
         let mut values = Vec::new();
         let mut at = 0;
-        for token in Lexer::new(text, syntax) {
-            let Some(kind) = Literal::of(&token) else {
-                continue;
-            };
+        for (kind, token) in literals(text, syntax) {
             hasher.write(text.as_bytes().get(at..token.start).unwrap_or_default());
             hasher.write(&[0, kind as u8]);
             at = token.start + token.text.len();
@@ -66,6 +89,14 @@ impl<'a> Statement<'a> {
             });
         }
         hasher.write(text.as_bytes().get(at..).unwrap_or_default());
+        let nulls = values.iter().filter_map(|value| {
+            [NULL, LOWER_NULL]
+                .iter()
+                .position(|null| *null == value.text)
+        });
+        let mut nulls: Vec<_> = nulls.filter_map(|null| u8::try_from(null).ok()).collect();
+        nulls.dedup();
+        hasher.write(&nulls);
         Self {
             text,
             values,
@@ -116,10 +147,7 @@ impl Template {
         };
         let mut expected = statement.values.iter();
         let mut at = 0;
-        for token in Lexer::new(text, syntax) {
-            let Some(kind) = Literal::of(&token) else {
-                continue;
-            };
+        for (kind, token) in literals(text, syntax) {
             let value = expected.next()?;
             if (value.kind, value.text) != (kind, token.text) {
                 return None;

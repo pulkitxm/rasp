@@ -363,6 +363,18 @@ In the Oracle dialect sqruff 0.44.0 gives function names a kind of their own,
 and LT06 crashes on every call, such as `SELECT MAX(a) FROM t`. rasp skips LT06
 for a call the rule cannot read, so the other rules still run.
 
+## SQL: a file is formatted statement by statement
+
+sqruff parses a whole file at once, skips a file larger than 20,000 bytes and
+gives up on one of a few hundred kilobytes. `rasp fmt` cuts a file at each `;`
+that ends its line, so it also formats a dump of several megabytes. A file with
+a `noqa` comment, a setting inside it or a templater is still formatted as a
+whole.
+
+The result is that of the whole file, with one exception. After some statements,
+such as `SELECT * FROM t UNPIVOT (a FOR b IN (c));` in Spark SQL, sqruff indents
+all statements that follow. rasp does not.
+
 ## SQL text that a space would change keeps its spacing
 
 LT01 of sqruff 0.44.0 puts spaces around and between operator characters even

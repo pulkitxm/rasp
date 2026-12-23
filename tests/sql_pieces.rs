@@ -217,3 +217,13 @@ fn a_large_file_names_the_statement_that_cannot_be_parsed() {
     assert!(shown.contains(message), "{shown}");
     assert_eq!(read(dir.path(), "dump.sql"), text);
 }
+
+#[test]
+fn a_statement_does_not_indent_the_ones_after_it() {
+    let text = "SELECT  a FROM t UNPIVOT (a FOR b IN (c));\n\nSELECT 1;\n";
+    let dir = project(&[(".sqruff", &config("sparksql")), ("a.sql", text)]);
+    let output = rasp(dir.path(), &["fmt", "."]);
+    assert!(output.status.success(), "{}", shown(&output));
+    let made = read(dir.path(), "a.sql");
+    assert!(made.ends_with(";\n\nSELECT 1;\n"), "{made}");
+}
