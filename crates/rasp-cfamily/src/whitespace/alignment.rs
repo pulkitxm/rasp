@@ -5,11 +5,12 @@ Translated to Rust and changed for rasp. */
 use super::{Change, Layout, increment_change_spaces};
 use crate::budget::{is_spent, is_too_deep_to_lay_out};
 use crate::kinds::{Kind, Pp, Prec, TT};
+use crate::numbers::saturate;
 use crate::style::{
     AlignConsecutiveStyle, EscapedNewlineAlignmentStyle, FormatStyle, PointerAlignmentStyle,
     ReferenceAlignmentStyle, TrailingCommentsAlignmentKinds,
 };
-use crate::token::{OptTok, Tok, same_tok};
+use crate::token::{FormatToken, OptTok, Tok, same_tok};
 
 type Level = (u32, u32, u32);
 
@@ -76,11 +77,15 @@ fn align_token_sequence(
     let mut fixed: Option<Level> = None;
 
     for index in start..end {
-        if matches.first().is_some_and(|first| *first < index) {
-            matches = &matches[1..];
+        if let Some((first, rest)) = matches.split_first()
+            && *first < index
+        {
+            matches = rest;
         }
         let is_match = matches.first() == Some(&index);
-        let change = &changes[index];
+        let Some(change) = changes.get_mut(index) else {
+            return;
+        };
         let level = change.indent_and_nesting_level();
         if fixed.is_some_and(|fixed| level < fixed) {
             fixed = None;
@@ -116,7 +121,8 @@ fn align_token_sequence(
             };
             shift = column
                 .wrapping_sub(width)
-                .wrapping_sub(change.start_of_token_column) as i32;
+                .wrapping_sub(change.start_of_token_column)
+                .cast_signed();
             outer = Some(level);
             fixed = None;
         }
@@ -131,24 +137,27 @@ fn align_token_sequence(
                 && change.newlines_before > 0
                 && inside_nested_scope)
         {
-            let change = &mut changes[index];
-            change.indented_from_column = change.indented_from_column.wrapping_add(shift as u32);
+            change.indented_from_column = change.indented_from_column.wrapping_add_signed(shift);
             increment_change_spaces(changes, index, shift);
         }
 
         if (style.pointer_alignment == PointerAlignmentStyle::Right
             || style.reference_alignment == ReferenceAlignmentStyle::Right)
-            && changes[index].spaces != 0
-            && changes[index]
-                .tok
-                .is_none_of((Kind::Equal, Kind::RParen, TT::TemplateCloser))
+            && changes.get(index).is_some_and(|change| {
+                change.spaces != 0
+                    && change
+                        .tok
+                        .is_none_of((Kind::Equal, Kind::RParen, TT::TemplateCloser))
+            })
         {
             let reference_not_right_aligned = !matches!(
                 style.reference_alignment,
                 ReferenceAlignmentStyle::Right | ReferenceAlignmentStyle::Pointer
             );
             for previous in (0..index).rev() {
-                let tok = changes[previous].tok;
+                let Some(tok) = changes.get(previous).map(|change| change.tok) else {
+                    break;
+                };
                 if tok.is_not(TT::PointerOrReference) {
                     break;
                 }
@@ -170,7 +179,7 @@ fn is_case_label(tok: Option<Tok<'_>>) -> bool {
     tok.is((Kind::KwCase, Kind::KwDefault))
 }
 
-fn skip_comments<'a>(tok: Tok<'a>, across_comments: bool) -> Option<Tok<'a>> {
+fn skip_comments(tok: Tok<'_>, across_comments: bool) -> Option<Tok<'_>> {
     if tok.is(Kind::Comment) && across_comments {
         tok.next_non_comment()
     } else {
@@ -178,15 +187,12 @@ fn skip_comments<'a>(tok: Tok<'a>, across_comments: bool) -> Option<Tok<'a>> {
     }
 }
 
-fn alignment_kind(
-    rules: &Rules<'_>,
-    changes: &[Change<'_>],
-    index: usize,
-    loop_end: usize,
-) -> (bool, bool) {
+fn alignment_kind(rules: &Rules<'_>, tok: Tok<'_>, next: Option<&Change<'_>>) -> (bool, bool) {
     match rules.strategy {
         Strategy::CaseBody => {
-            let body = &changes[index + 1];
+            let Some(body) = next else {
+                return (false, false);
+            };
             if body.newlines_before == 0 {
                 return (true, false);
             }
@@ -196,15 +202,10 @@ fn alignment_kind(
             )
         }
         Strategy::CaseColon => {
-            if index + 1 == loop_end {
+            let Some(next) = next else {
                 return (true, false);
-            }
-            let next = &changes[index + 1];
-            if next.newlines_before == 0
-                || changes[index]
-                    .tok
-                    .nxt()
-                    .is_some_and(|tok| tok.is_trailing_comment())
+            };
+            if next.newlines_before == 0 || tok.nxt().is_some_and(FormatToken::is_trailing_comment)
             {
                 return (true, false);
             }
@@ -226,8 +227,7 @@ fn width_right_of(
     let mut width_right = 0_u32;
     let mut current = anchor_width;
     let mut paren_to_encounter: Option<Tok<'_>> = None;
-    for index in index_to_align + 1..changes.len() {
-        let change = &changes[index];
+    for (index, change) in changes.iter().enumerate().skip(index_to_align + 1) {
         if change.newlines_before != 0
             && paren_to_encounter.is_none()
             && change.aligned_to.is_none()
@@ -259,9 +259,9 @@ fn width_right_of(
             if change.indented_from_column < width_start {
                 break;
             }
-            current = (change.spaces as u32).wrapping_sub(width_start);
+            current = change.spaces.cast_unsigned().wrapping_sub(width_start);
         } else {
-            current = current.wrapping_add(change.spaces as u32);
+            current = current.wrapping_add_signed(change.spaces);
         }
 
         if !change.is_inside_token {
@@ -278,7 +278,7 @@ fn align_tokens<'a, F>(
     start_at: usize,
 ) -> usize
 where
-    F: Fn(&[Change<'a>], usize) -> bool,
+    F: Fn(&Change<'a>, Option<&Change<'a>>) -> bool,
 {
     let acs = rules.acs;
     let end = changes.len();
@@ -288,8 +288,7 @@ where
     let mut sequence = Sequence::default();
     let level = changes
         .get(start_at)
-        .map(Change::indent_and_nesting_level)
-        .unwrap_or_default();
+        .map_or((0, 0, 0), Change::indent_and_nesting_level);
     let mut commas_before_last_match = 0_u32;
     let mut commas_before_match = 0_u32;
     let mut matching_column: Option<u32> = None;
@@ -302,7 +301,9 @@ where
     };
     let mut index = start_at;
     while index < loop_end && !is_spent() {
-        let change = &changes[index];
+        let Some(change) = changes.get(index) else {
+            break;
+        };
         let change_level = change.indent_and_nesting_level();
         if change_level < level {
             break;
@@ -338,7 +339,11 @@ where
             }
         }
 
-        if !matches(changes, index) {
+        let next = changes.get(index + 1);
+        let is_match = changes
+            .get(index)
+            .is_some_and(|change| matches(change, next));
+        if !is_match {
             index += 1;
             continue;
         }
@@ -348,20 +353,26 @@ where
         } else {
             index
         };
-        let (align_the_token, shift_alignment) = alignment_kind(rules, changes, index, loop_end);
+        let (align_the_token, shift_alignment) = alignment_kind(rules, tok, next);
+        let starts_no_line = changes
+            .get(index_to_align)
+            .is_some_and(|change| change.newlines_before == 0);
         if !align_the_token && !shift_alignment {
             index += 1;
             continue;
         }
 
-        if (changes[index_to_align].newlines_before == 0 && matching_column.is_some())
+        if (starts_no_line && matching_column.is_some())
             || commas_before_match != commas_before_last_match
         {
             sequence.matches.push(index_to_align);
             sequence.align(rules, changes);
         }
 
-        let to_align = &changes[index_to_align];
+        let (Some(change), Some(to_align)) = (changes.get(index), changes.get(index_to_align))
+        else {
+            break;
+        };
         commas_before_last_match = commas_before_match;
         matching_column = Some(if align_the_token {
             to_align.start_of_token_column
@@ -394,7 +405,6 @@ where
                 anchor_width,
             );
         } else {
-            let change = &changes[index];
             change_width_left = change
                 .start_of_token_column
                 .wrapping_add(change.token_length)
@@ -429,23 +439,21 @@ where
     }
     sequence.end = index;
     if sequence.start > 0 {
-        while sequence.end < end && changes[sequence.end].newlines_before == 0 {
-            sequence.end += 1;
-        }
+        let rest_of_line = changes
+            .iter()
+            .skip(index)
+            .take_while(|change| change.newlines_before == 0);
+        sequence.end += rest_of_line.count();
     }
     sequence.align(rules, changes);
     index
 }
 
-fn is_first_or_last_on_line(changes: &[Change<'_>], index: usize) -> bool {
-    changes[index].newlines_before > 0
-        || changes
-            .get(index + 1)
-            .is_some_and(|next| next.newlines_before > 0)
+fn is_first_or_last_on_line(change: &Change<'_>, next: Option<&Change<'_>>) -> bool {
+    change.newlines_before > 0 || next.is_some_and(|next| next.newlines_before > 0)
 }
 
-fn matches_macro(changes: &[Change<'_>], index: usize) -> bool {
-    let tok = changes[index].tok;
+fn matches_macro(tok: Tok<'_>) -> bool {
     if tok.spaces_required_before.get() == 0 {
         return false;
     }
@@ -472,12 +480,12 @@ fn matches_macro(changes: &[Change<'_>], index: usize) -> bool {
     current.ends_sequence((Kind::Identifier, Pp::Define))
 }
 
-fn matches_assignment(style: &FormatStyle, changes: &[Change<'_>], index: usize) -> bool {
-    if is_first_or_last_on_line(changes, index) {
+fn matches_assignment(style: &FormatStyle, change: &Change<'_>, next: Option<&Change<'_>>) -> bool {
+    if is_first_or_last_on_line(change, next) {
         return false;
     }
     let acs = &style.align_consecutive_assignments;
-    let tok = changes[index].tok;
+    let tok = change.tok;
     if acs.enum_assignments && tok.is(TT::EnumEqual) {
         return true;
     }
@@ -585,7 +593,7 @@ fn spelling_column(code: &str, offset: u32) -> u32 {
         .rev()
         .take_while(|byte| !matches!(byte, b'\n' | b'\r'))
         .count();
-    length as u32 + 1
+    saturate(length).wrapping_add(1)
 }
 
 impl<'a> Layout<'a, '_> {
@@ -596,7 +604,7 @@ impl<'a> Layout<'a, '_> {
         right_justify: bool,
         matches: F,
     ) where
-        F: Fn(&[Change<'a>], usize) -> bool,
+        F: Fn(&Change<'a>, Option<&Change<'a>>) -> bool,
     {
         let rules = Rules {
             style: self.style,
@@ -610,7 +618,9 @@ impl<'a> Layout<'a, '_> {
     pub(super) fn align_consecutive_macros(&mut self) {
         let acs = self.style.align_consecutive_macros;
         if acs.enabled {
-            self.align(Strategy::Macro, acs, false, matches_macro);
+            self.align(Strategy::Macro, acs, false, |change, _| {
+                matches_macro(change.tok)
+            });
         }
     }
 
@@ -618,8 +628,8 @@ impl<'a> Layout<'a, '_> {
         let style = self.style;
         let acs = style.align_consecutive_assignments;
         if acs.enabled || acs.enum_assignments {
-            self.align(Strategy::Normal, acs, true, |changes, index| {
-                matches_assignment(style, changes, index)
+            self.align(Strategy::Normal, acs, true, |change, next| {
+                matches_assignment(style, change, next)
             });
         }
     }
@@ -627,9 +637,8 @@ impl<'a> Layout<'a, '_> {
     pub(super) fn align_consecutive_bit_fields(&mut self) {
         let acs = self.style.align_consecutive_bit_fields;
         if acs.enabled {
-            self.align(Strategy::Normal, acs, false, |changes, index| {
-                changes[index].tok.is(TT::BitFieldColon)
-                    && !is_first_or_last_on_line(changes, index)
+            self.align(Strategy::Normal, acs, false, |change, next| {
+                change.tok.is(TT::BitFieldColon) && !is_first_or_last_on_line(change, next)
             });
         }
     }
@@ -659,17 +668,15 @@ impl<'a> Layout<'a, '_> {
         } else {
             Strategy::CaseBody
         };
-        self.align(strategy, acs, false, |changes, index| {
-            changes[index].tok.is(label)
-        });
+        self.align(strategy, acs, false, |change, _| change.tok.is(label));
     }
 
     pub(super) fn align_consecutive_declarations(&mut self) {
         let style = self.style;
         let acs = style.align_consecutive_declarations;
         if acs.enabled {
-            self.align(Strategy::Normal, acs, false, |changes, index| {
-                matches_declaration(style, changes[index].tok)
+            self.align(Strategy::Normal, acs, false, |change, _| {
+                matches_declaration(style, change.tok)
             });
         }
     }
@@ -677,10 +684,10 @@ impl<'a> Layout<'a, '_> {
     pub(super) fn align_chained_conditionals(&mut self) {
         let acs = AlignConsecutiveStyle::default();
         if self.style.break_before_ternary_operators {
-            self.align(Strategy::Normal, acs, false, |changes, index| {
-                let tok = changes[index].tok;
+            self.align(Strategy::Normal, acs, false, |change, _| {
+                let tok = change.tok;
                 tok.is(TT::ConditionalExpr)
-                    && ((tok.is(Kind::Question) && changes[index].newlines_before == 0)
+                    && ((tok.is(Kind::Question) && change.newlines_before == 0)
                         || (tok.is(Kind::Colon)
                             && tok.nxt().is_some_and(|next| !starts_conditional(next))))
             });
@@ -690,12 +697,10 @@ impl<'a> Layout<'a, '_> {
                     change.start_of_token_column = change.start_of_token_column.wrapping_sub(2);
                 }
             }
-            self.align(Strategy::Normal, acs, false, |changes, index| {
-                let change = &changes[index];
+            self.align(Strategy::Normal, acs, false, |change, next| {
                 (change.tok.is(TT::ConditionalExpr)
                     && change.tok.is(Kind::Question)
-                    && changes
-                        .get(index + 1)
+                    && next
                         .is_some_and(|next| next.newlines_before == 0 && !next.is_trailing_comment))
                     || is_wrapped_operand(change)
             });
@@ -709,24 +714,26 @@ impl<'a> Layout<'a, '_> {
             return;
         }
         let size = self.changes.len();
-        if size == 0 {
-            return;
-        }
         let column_limit = style.column_limit;
         let mut min_column = 0_i32;
         let mut max_column = i32::MAX;
         let mut newlines = 0_i32;
         let mut start_of_sequence = 0;
         let mut break_before_next = false;
-        let mut is_in_pp = self.changes[0].tok.is(Kind::Hash);
+        let mut is_in_pp = self
+            .changes
+            .first()
+            .is_some_and(|change| change.tok.is(Kind::Hash));
         let newline_threshold = if options.kind == TrailingCommentsAlignmentKinds::Always {
-            options.over_empty_lines.wrapping_add(1) as i32
+            options.over_empty_lines.wrapping_add(1).cast_signed()
         } else {
             1
         };
 
         for index in 0..size {
-            let change = &self.changes[index];
+            let Some(change) = self.changes.get(index) else {
+                break;
+            };
             if change.start_of_block_comment.is_some() {
                 continue;
             }
@@ -734,13 +741,13 @@ impl<'a> Layout<'a, '_> {
             let newlines_before = change.newlines_before;
             let is_trailing_comment = change.is_trailing_comment;
             if newlines_before != 0 {
-                newlines = newlines.wrapping_add(newlines_before as i32);
+                newlines = newlines.wrapping_add_unsigned(newlines_before);
                 let was_in_pp = is_in_pp;
                 is_in_pp = tok.is(Kind::Hash)
                     || (is_in_pp && is_trailing_comment)
                     || change.continues_pp_directive;
                 if is_in_pp != was_in_pp && !options.align_pp_and_not_pp {
-                    self.align_comments(start_of_sequence, index, min_column as u32);
+                    self.align_comments(start_of_sequence, index, min_column.cast_unsigned());
                     min_column = 0;
                     max_column = i32::MAX;
                     start_of_sequence = index;
@@ -751,7 +758,9 @@ impl<'a> Layout<'a, '_> {
                 continue;
             }
 
-            let change = &self.changes[index];
+            let Some(change) = self.changes.get(index) else {
+                break;
+            };
             let token_length = change.token_length;
 
             if options.kind == TrailingCommentsAlignmentKinds::Leave {
@@ -775,13 +784,13 @@ impl<'a> Layout<'a, '_> {
                 continue;
             }
 
-            let change_min_column = change.start_of_token_column as i32;
+            let change_min_column = change.start_of_token_column.cast_signed();
             let mut change_max_column = if !change.create_replacement {
                 change_min_column
             } else if column_limit == 0 {
                 i32::MAX
             } else if column_limit >= token_length {
-                (column_limit - token_length) as i32
+                (column_limit - token_length).cast_signed()
             } else {
                 change_min_column
             };
@@ -797,14 +806,17 @@ impl<'a> Layout<'a, '_> {
 
             let mut was_aligned_with_start_of_next_line = false;
             if newlines_before >= 1
-                && let Some(next_end) = self.changes[index + 1..]
+                && let Some((change, following)) = self
+                    .changes
+                    .get_mut(index..)
+                    .and_then(<[_]>::split_first_mut)
+                && let Some(next_end) = following
                     .iter()
                     .find(|next| next.tok.is_not(Kind::Comment))
                     .map(|next| next.range_end)
             {
-                let comment_column = spelling_column(self.code, self.changes[index].range_end);
+                let comment_column = spelling_column(self.code, change.range_end);
                 let next_column = spelling_column(self.code, next_end);
-                let change = &mut self.changes[index];
                 if change.aligned_to.is_none() {
                     change.aligned_to = tok.get_previous(Kind::Comment);
                 }
@@ -812,8 +824,11 @@ impl<'a> Layout<'a, '_> {
                     || comment_column == next_column.wrapping_add(style.indent_width);
             }
 
-            if index > 0 && newlines_before == 0 && ends_scope(self.changes[index - 1].tok) {
-                self.align_comments(start_of_sequence, index, min_column as u32);
+            let previous = index
+                .checked_sub(1)
+                .and_then(|before| self.changes.get(before));
+            if newlines_before == 0 && previous.is_some_and(|change| ends_scope(change.tok)) {
+                self.align_comments(start_of_sequence, index, min_column.cast_unsigned());
                 min_column = 0;
                 max_column = i32::MAX;
                 start_of_sequence = index + 1;
@@ -821,11 +836,10 @@ impl<'a> Layout<'a, '_> {
                 || newlines > newline_threshold
                 || (change_min_column > max_column || change_max_column < min_column)
                 || (newlines_before == 1
-                    && index > 0
-                    && !self.changes[index - 1].is_trailing_comment)
+                    && previous.is_some_and(|change| !change.is_trailing_comment))
                 || was_aligned_with_start_of_next_line
             {
-                self.align_comments(start_of_sequence, index, min_column as u32);
+                self.align_comments(start_of_sequence, index, min_column.cast_unsigned());
                 min_column = change_min_column;
                 max_column = change_max_column;
                 start_of_sequence = index;
@@ -838,26 +852,35 @@ impl<'a> Layout<'a, '_> {
                 || (newlines_before == 1 && start_of_sequence == index);
             newlines = 0;
         }
-        self.align_comments(start_of_sequence, size, min_column as u32);
+        self.align_comments(start_of_sequence, size, min_column.cast_unsigned());
     }
 
     fn align_comments(&mut self, start: usize, end: usize, column: u32) {
         for index in start..end {
-            let change = &self.changes[index];
+            let Some(change) = self.changes.get(index) else {
+                break;
+            };
             let mut shift = 0_i32;
             if change.is_trailing_comment {
-                shift = column.wrapping_sub(change.start_of_token_column) as i32;
+                shift = column
+                    .wrapping_sub(change.start_of_token_column)
+                    .cast_signed();
             }
-            if let Some(block_comment) = change.start_of_block_comment {
-                shift = (change.indentation_offset as u32)
-                    .wrapping_add(self.changes[block_comment].start_of_token_column)
-                    .wrapping_sub(change.start_of_token_column) as i32;
+            if let Some(block_comment) = change
+                .start_of_block_comment
+                .and_then(|start| self.changes.get(start))
+            {
+                shift = block_comment
+                    .start_of_token_column
+                    .wrapping_add_signed(change.indentation_offset)
+                    .wrapping_sub(change.start_of_token_column)
+                    .cast_signed();
             }
             if shift <= 0 {
                 continue;
             }
             let spaces = change.spaces.wrapping_add(shift);
-            self.set_spaces(index, spaces as u32);
+            self.set_spaces(index, spaces.cast_unsigned());
         }
     }
 
@@ -873,7 +896,9 @@ impl<'a> Layout<'a, '_> {
         let mut max_end_of_line = initial_end_of_line;
         let mut start_of_macro = 0;
         for index in 1..self.changes.len() {
-            let change = &self.changes[index];
+            let Some(change) = self.changes.get(index) else {
+                break;
+            };
             if change.newlines_before == 0 && (!with_last_line || change.tok.is_not(Kind::Eof)) {
                 continue;
             }

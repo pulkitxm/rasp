@@ -9,6 +9,7 @@ use std::cell::RefCell;
 
 use crate::budget::{self, is_spent};
 use crate::kinds::{Kind, Prec, TT};
+use crate::numbers::saturate;
 use crate::replacements::{Replacement, ReplacementError, Replacements};
 use crate::style::{FormatStyle, UseTabStyle};
 use crate::token::{Decision, MacroRole, OptTok, Tok};
@@ -124,14 +125,16 @@ fn is_unchangeable(tok: Tok<'_>) -> bool {
 }
 
 fn set_change_spaces(changes: &mut [Change<'_>], start: usize, spaces: u32) {
-    let first = &mut changes[start];
-    let column_change = spaces.wrapping_sub(first.spaces as u32);
+    let Some((first, following)) = changes.get_mut(start..).and_then(<[_]>::split_first_mut) else {
+        return;
+    };
+    let column_change = spaces.wrapping_sub(first.spaces.cast_unsigned());
     if column_change == 0 {
         return;
     }
-    first.spaces = first.spaces.wrapping_add(column_change as i32);
+    first.spaces = first.spaces.wrapping_add_unsigned(column_change);
     first.start_of_token_column = first.start_of_token_column.wrapping_add(column_change);
-    for change in &mut changes[start + 1..] {
+    for change in following {
         change.previous_end_of_token_column = change
             .previous_end_of_token_column
             .wrapping_add(column_change);
@@ -143,8 +146,10 @@ fn set_change_spaces(changes: &mut [Change<'_>], start: usize, spaces: u32) {
 }
 
 fn increment_change_spaces(changes: &mut [Change<'_>], start: usize, delta: i32) {
-    let spaces = changes[start].spaces.wrapping_add(delta);
-    set_change_spaces(changes, start, spaces as u32);
+    if let Some(change) = changes.get(start) {
+        let spaces = change.spaces.wrapping_add(delta);
+        set_change_spaces(changes, start, spaces.cast_unsigned());
+    }
 }
 
 impl<'a, 's> WhitespaceManager<'a, 's> {
@@ -199,7 +204,7 @@ impl<'a, 's> WhitespaceManager<'a, 's> {
             &ChangeSpec {
                 create_replacement: true,
                 range: (tok.ws_start.get(), tok.ws_end.get()),
-                spaces: spaces as i32,
+                spaces: spaces.cast_signed(),
                 start_of_token_column,
                 indented_from_column,
                 newlines_before: newlines,
@@ -259,7 +264,7 @@ impl<'a, 's> WhitespaceManager<'a, 's> {
                 create_replacement: true,
                 range: (start, start.wrapping_add(replace_chars)),
                 spaces,
-                start_of_token_column: spaces.max(0) as u32,
+                start_of_token_column: spaces.max(0).cast_unsigned(),
                 indented_from_column: 0,
                 newlines_before: newlines,
                 previous_line_postfix: previous_postfix,
@@ -306,15 +311,13 @@ impl<'a, 's> WhitespaceManager<'a, 's> {
 
     fn generate_changes(&self, changes: &[Change<'a>]) {
         let mut text = String::new();
-        for (index, change) in changes.iter().enumerate() {
-            if index > 0 {
-                let last = &changes[index - 1];
-                if last.range_start == change.range_start
-                    && (last.range_end != last.range_start
-                        || change.range_end == change.range_start)
-                {
-                    continue;
-                }
+        let mut previous: Option<&Change<'a>> = None;
+        for change in changes {
+            if let Some(last) = previous.replace(change)
+                && last.range_start == change.range_start
+                && (last.range_end != last.range_start || change.range_end == change.range_start)
+            {
+                continue;
             }
             if is_spent() {
                 return;
@@ -330,14 +333,17 @@ impl<'a, 's> WhitespaceManager<'a, 's> {
                 self.append_newline_text(&mut text, change);
             }
             let indent_level = change.indent_level();
-            let spaces = change.spaces.max(0);
-            let whitespace_start_column = (change.start_of_token_column as i32)
+            let spaces = change.spaces.max(0).cast_unsigned();
+            let whitespace_start_column = change
+                .start_of_token_column
+                .cast_signed()
                 .max(change.spaces)
-                .wrapping_sub(spaces) as u32;
+                .cast_unsigned()
+                .wrapping_sub(spaces);
             self.append_indent_text(
                 &mut text,
                 indent_level,
-                spaces as u32,
+                spaces,
                 whitespace_start_column,
                 change.aligned_to.is_some(),
             );
@@ -347,9 +353,7 @@ impl<'a, 's> WhitespaceManager<'a, 's> {
                 .set(if change.aligned_to.is_some() {
                     indent_level
                 } else {
-                    (spaces as u32)
-                        .checked_div(self.style.indent_width)
-                        .unwrap_or(0)
+                    spaces.checked_div(self.style.indent_width).unwrap_or(0)
                 });
             text.push_str(&change.current_line_prefix);
             self.store_replacement(change.range_start, change.range_end, &text);
@@ -386,14 +390,15 @@ impl<'a, 's> WhitespaceManager<'a, 's> {
 
     fn append_escaped_newline_text(&self, text: &mut String, change: &Change<'a>) {
         let column = change.escaped_newline_column;
-        let mut spaces = (column
+        let mut spaces = column
             .wrapping_sub(change.previous_end_of_token_column)
-            .wrapping_sub(1) as i32)
+            .wrapping_sub(1)
+            .cast_signed()
             .max(1);
         for _ in 0..change.newlines_before {
-            append_repeated(text, spaces as u32, ' ');
+            append_repeated(text, spaces.cast_unsigned(), ' ');
             text.push_str(if self.use_crlf { "\\\r\n" } else { "\\\n" });
-            spaces = (column.wrapping_sub(1) as i32).max(0);
+            spaces = column.wrapping_sub(1).cast_signed().max(0);
         }
     }
 
@@ -488,24 +493,28 @@ impl Layout<'_, '_> {
     fn calculate_token_lengths(&mut self) {
         let code = self.code.as_bytes();
         let changes = &mut self.changes;
-        changes[0].previous_end_of_token_column = 0;
+        if let Some(first) = changes.first_mut() {
+            first.previous_end_of_token_column = 0;
+        }
         let mut last_outside_token = 0;
-        for index in 1..changes.len() {
-            let change = &changes[index];
-            let previous = &changes[index - 1];
+        let mut follows_trailing_comment = true;
+        for index in 0..changes.len().saturating_sub(1) {
+            let Some([previous, change]) = changes.get_mut(index..index + 2) else {
+                break;
+            };
             let whitespace_start = change.range_start;
             let previous_whitespace_end = previous.range_end;
             let text = code
                 .get(previous_whitespace_end as usize..whitespace_start as usize)
                 .unwrap_or_default();
-            let prefix_length = previous.current_line_prefix.len() as u32;
+            let prefix_length = saturate(previous.current_line_prefix.len());
             let previous_length =
                 if let Some(position) = text.iter().position(|byte| *byte == b'\n') {
-                    (position as u32).wrapping_add(prefix_length)
+                    saturate(position).wrapping_add(prefix_length)
                 } else {
                     let length = whitespace_start
                         .wrapping_sub(previous_whitespace_end)
-                        .wrapping_add(change.previous_line_postfix.len() as u32)
+                        .wrapping_add(saturate(change.previous_line_postfix.len()))
                         .wrapping_add(prefix_length);
                     if previous.is_inside_token {
                         length
@@ -517,29 +526,27 @@ impl Layout<'_, '_> {
                 || change.tok.is(Kind::Eof)
                 || (change.is_inside_token && change.tok.is(Kind::Comment)))
                 && previous.tok.is(Kind::Comment)
-                && (previous.newlines_before == 0
-                    || index < 2
-                    || changes[index - 2].is_trailing_comment)
+                && (previous.newlines_before == 0 || follows_trailing_comment)
                 && whitespace_start != previous_whitespace_end;
             let continues_token = previous.is_inside_token && previous.newlines_before == 0;
-            let previous_spaces = previous.spaces as u32;
+            let previous_spaces = previous.spaces.cast_unsigned();
 
-            changes[index - 1].token_length = previous_length;
-            changes[index - 1].is_trailing_comment = is_trailing_comment;
-            if continues_token {
-                let outside = &mut changes[last_outside_token];
+            previous.token_length = previous_length;
+            previous.is_trailing_comment = is_trailing_comment;
+            follows_trailing_comment = is_trailing_comment;
+            if !continues_token {
+                last_outside_token = index;
+            } else if let Some(outside) = changes.get_mut(last_outside_token) {
                 outside.token_length = outside
                     .token_length
                     .wrapping_add(previous_length)
                     .wrapping_add(previous_spaces);
-            } else {
-                last_outside_token = index - 1;
             }
-            let previous = &changes[index - 1];
-            let previous_end = previous
-                .start_of_token_column
-                .wrapping_add(previous.token_length);
-            changes[index].previous_end_of_token_column = previous_end;
+            if let Some([previous, change]) = changes.get_mut(index..index + 2) {
+                change.previous_end_of_token_column = previous
+                    .start_of_token_column
+                    .wrapping_add(previous.token_length);
+            }
         }
         if let Some(last) = changes.last_mut() {
             last.token_length = 0;
@@ -560,8 +567,10 @@ impl Layout<'_, '_> {
                     last_block_comment = Some((index, change.start_of_token_column));
                 } else if let Some((start, column)) = last_block_comment {
                     change.start_of_block_comment = Some(start);
-                    change.indentation_offset =
-                        change.start_of_token_column.wrapping_sub(column) as i32;
+                    change.indentation_offset = change
+                        .start_of_token_column
+                        .wrapping_sub(column)
+                        .cast_signed();
                 }
             } else {
                 last_block_comment = None;

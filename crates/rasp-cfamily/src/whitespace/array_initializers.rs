@@ -2,10 +2,10 @@
 Part of the LLVM Project, under the Apache License v2.0 with LLVM Exceptions.
 Translated to Rust and changed for rasp. */
 
-use super::Layout;
+use super::{Change, Layout};
 use crate::kinds::{Kind, Pp, TT};
 use crate::style::{ArrayInitializerAlignmentStyle, BracedListStyle};
-use crate::token::{OptTok, Tok};
+use crate::token::{FormatToken, OptTok, Tok};
 
 #[derive(Clone, Copy)]
 struct Cell {
@@ -18,14 +18,16 @@ struct Cell {
 
 #[derive(Default)]
 struct Cells {
-    cells: Vec<Cell>,
+    all: Vec<Cell>,
     counts: Vec<u32>,
     initial_spaces: u32,
 }
 
 impl Cells {
     fn is_rectangular(&self) -> bool {
-        self.counts.len() >= 2 && self.counts.iter().all(|count| *count == self.counts[0])
+        self.counts.split_first().is_some_and(|(first, rest)| {
+            !rest.is_empty() && rest.iter().all(|count| count == first)
+        })
     }
 
     fn columns(&self) -> usize {
@@ -33,42 +35,54 @@ impl Cells {
     }
 
     fn below(&self, cell: usize) -> impl Iterator<Item = Cell> + '_ {
-        std::iter::successors(self.cells[cell].next.map(|next| self.cells[next]), |cell| {
-            cell.next.map(|next| self.cells[next])
-        })
+        self.column(cell).skip(1)
+    }
+
+    fn column(&self, cell: usize) -> impl Iterator<Item = Cell> + '_ {
+        std::iter::successors(self.all.get(cell), |cell| self.all.get(cell.next?)).copied()
     }
 
     fn row_before(&self, row: usize, offset: usize) -> &[Cell] {
         let start = row * self.columns();
-        self.cells.get(start..start + offset).unwrap_or_default()
+        self.all.get(start..start + offset).unwrap_or_default()
     }
 
     fn is_split(&self, cell: usize) -> bool {
-        self.cells[cell].has_split || self.below(cell).any(|next| next.has_split)
+        self.column(cell).any(|next| next.has_split)
     }
 
     fn link(&mut self) {
         let mut following: Vec<Option<usize>> = Vec::new();
-        for index in (0..self.cells.len()).rev() {
-            let column = self.cells[index].column as usize;
+        for (index, cell) in self.all.iter_mut().enumerate().rev() {
+            let column = cell.column as usize;
             if column >= following.len() {
                 following.resize(column + 1, None);
             }
-            self.cells[index].next = following[column].replace(index);
+            cell.next = following
+                .get_mut(column)
+                .and_then(|below| below.replace(index));
         }
     }
 }
 
-impl Layout<'_, '_> {
+impl<'a> Layout<'a, '_> {
+    fn starts_line(&self, index: usize) -> bool {
+        self.changes
+            .get(index)
+            .is_some_and(|change| change.newlines_before > 0)
+    }
+
+    fn tok(&self, index: usize) -> Option<Tok<'a>> {
+        self.changes.get(index).map(|change| change.tok)
+    }
+
     pub(super) fn align_array_initializers(&mut self) {
         let align = self.style.align_array_of_structures;
         if align == ArrayInitializerAlignmentStyle::None {
             return;
         }
-        let end = self.changes.len();
         let mut index = 1;
-        while index < end {
-            let tok = self.changes[index].tok;
+        while let Some(tok) = self.tok(index) {
             if tok.is_array_initializer.get() {
                 let mut complete = None;
                 for (inside, change) in self.changes.iter().enumerate().skip(index + 1) {
@@ -103,18 +117,18 @@ impl Layout<'_, '_> {
 
     fn justify_right(&mut self, cells: &Cells) {
         let brace_padding = self.brace_padding();
-        for column in 0..cells.columns().min(cells.cells.len()) {
-            let cell = cells.cells[column];
+        for (column, cell) in cells.all.iter().enumerate().take(cells.columns()) {
             let mut net_width = 0;
             if cells.is_split(column) {
-                net_width = self.net_width(&cells.cells[..column], cells.initial_spaces);
+                net_width = self.net_width(cells.row_before(0, column), cells.initial_spaces);
             }
             let cell_width = self.maximum_cell_width(cells, column, net_width);
 
-            if self.changes[cell.index].tok.is(Kind::RBrace) {
-                for next in std::iter::once(cell).chain(cells.below(column)) {
-                    let change = &mut self.changes[next.index];
-                    if change.tok.prev().is_some_not(TT::LineComment) {
+            if self.tok(cell.index).is(Kind::RBrace) {
+                for next in cells.column(column) {
+                    if let Some(change) = self.changes.get_mut(next.index)
+                        && change.tok.prev().is_some_not(TT::LineComment)
+                    {
                         change.newlines_before = 0;
                         self.set_spaces(next.index, brace_padding);
                     }
@@ -122,7 +136,8 @@ impl Layout<'_, '_> {
                 if column == 0 {
                     continue;
                 }
-                let this_net_width = self.net_width(&cells.cells[..column], cells.initial_spaces);
+                let this_net_width =
+                    self.net_width(cells.row_before(0, column), cells.initial_spaces);
                 let max_net_width = self.maximum_net_width(cells, column);
                 if this_net_width < max_net_width {
                     self.set_spaces(cell.index, max_net_width - this_net_width);
@@ -139,7 +154,7 @@ impl Layout<'_, '_> {
                 let this_width = self
                     .cell_width(cell.index, cell.end_index)
                     .wrapping_add(net_width);
-                if self.changes[cell.index].newlines_before == 0 {
+                if !self.starts_line(cell.index) {
                     let spaces = cell_width
                         .wrapping_sub(this_width.wrapping_add(net_width))
                         .wrapping_add(padding);
@@ -150,7 +165,7 @@ impl Layout<'_, '_> {
                     let this_width = self
                         .cell_width(next.index, next.end_index)
                         .wrapping_add(net_width);
-                    if self.changes[next.index].newlines_before == 0 {
+                    if !self.starts_line(next.index) {
                         let spaces = cell_width.wrapping_sub(this_width).wrapping_add(padding);
                         self.set_spaces(next.index, spaces);
                     }
@@ -162,22 +177,19 @@ impl Layout<'_, '_> {
 
     fn justify_left(&mut self, cells: &Cells) {
         let brace_padding = self.brace_padding();
-        let Some(first) = cells.cells.first() else {
-            return;
-        };
-        for next in std::iter::once(*first).chain(cells.below(0)) {
-            let spaces = if self.changes[next.index].newlines_before == 0 {
-                brace_padding
-            } else {
+        for next in cells.column(0) {
+            let spaces = if self.starts_line(next.index) {
                 cells.initial_spaces
+            } else {
+                brace_padding
             };
             self.set_spaces(next.index, spaces);
         }
-        for column in 1..cells.columns().min(cells.cells.len()) {
+        for (column, cell) in cells.all.iter().enumerate().take(cells.columns()).skip(1) {
             let max_net_width = self.maximum_net_width(cells, column);
-            let this_net_width = self.net_width(&cells.cells[..column], cells.initial_spaces);
+            let this_net_width = self.net_width(cells.row_before(0, column), cells.initial_spaces);
             self.pad_left_cell(
-                cells.cells[column].index,
+                cell.index,
                 max_net_width.wrapping_sub(this_net_width),
                 brace_padding,
             );
@@ -194,8 +206,9 @@ impl Layout<'_, '_> {
     }
 
     fn pad_left_cell(&mut self, index: usize, missing_width: u32, brace_padding: u32) {
-        let change = &self.changes[index];
-        if change.newlines_before == 0 {
+        if let Some(change) = self.changes.get(index)
+            && change.newlines_before == 0
+        {
             let padding = if change.tok.is_not(Kind::RBrace) {
                 1
             } else {
@@ -208,7 +221,7 @@ impl Layout<'_, '_> {
     fn net_width(&self, cells: &[Cell], initial_spaces: u32) -> u32 {
         let mut net_width = initial_spaces;
         for cell in cells {
-            if self.changes[cell.index].newlines_before > 0 {
+            if self.starts_line(cell.index) {
                 net_width = 0;
             }
             net_width = net_width
@@ -219,14 +232,14 @@ impl Layout<'_, '_> {
     }
 
     fn maximum_cell_width(&self, cells: &Cells, column: usize, net_width: u32) -> u32 {
-        std::iter::once(cells.cells[column])
-            .chain(cells.below(column))
+        cells
+            .column(column)
             .map(|cell| {
                 let width = self.cell_width(cell.index, cell.end_index);
-                if self.changes[cell.index].newlines_before == 0 {
-                    width.wrapping_add(net_width)
-                } else {
+                if self.starts_line(cell.index) {
                     width
+                } else {
+                    width.wrapping_add(net_width)
                 }
             })
             .max()
@@ -238,7 +251,7 @@ impl Layout<'_, '_> {
             .zip(cells.below(column))
             .map(|(row, _)| self.net_width(cells.row_before(row, column), cells.initial_spaces))
             .fold(
-                self.net_width(&cells.cells[..column], cells.initial_spaces),
+                self.net_width(cells.row_before(0, column), cells.initial_spaces),
                 u32::max,
             )
     }
@@ -251,16 +264,18 @@ impl Layout<'_, '_> {
             }
             width = width
                 .wrapping_add(change.token_length)
-                .wrapping_add(change.spaces as u32);
+                .wrapping_add_signed(change.spaces);
         }
         width
     }
 
     fn align_to_start_of_cell(&mut self, start: usize, end: usize) {
+        let Some(spaces) = self.changes.get(start).map(|change| change.spaces) else {
+            return;
+        };
         for index in start + 1..end {
-            if self.changes[index].newlines_before > 0 {
-                let spaces = self.changes[start].spaces;
-                self.set_spaces(index, spaces as u32);
+            if self.starts_line(index) {
+                self.set_spaces(index, spaces.cast_unsigned());
             }
         }
     }
@@ -273,8 +288,9 @@ impl Layout<'_, '_> {
         let mut end_spaces = 0_u32;
         let mut closing_brace: Option<Tok<'_>> = None;
         let mut index = start;
-        while index < end {
-            let tok = self.changes[index].tok;
+        while index < end
+            && let Some(tok) = self.tok(index)
+        {
             if tok.is(Kind::LBrace) {
                 depth = depth.wrapping_add(1);
             } else if tok.is(Kind::RBrace) {
@@ -289,7 +305,7 @@ impl Layout<'_, '_> {
                             self.initial_widths(start, index);
                     }
                 } else if tok.is(Kind::Comma) {
-                    if let Some(last) = result.cells.last_mut() {
+                    if let Some(last) = result.all.last_mut() {
                         last.end_index = index;
                     }
                     if tok.next_non_comment().is_some_not(Kind::RBrace) {
@@ -298,11 +314,11 @@ impl Layout<'_, '_> {
                 }
             } else if depth == 1 {
                 if closing_brace.is_tok(tok) {
-                    if let Some(last) = result.cells.last_mut() {
+                    if let Some(last) = result.all.last_mut() {
                         last.end_index = index;
                     }
                     column += 1;
-                    result.cells.push(Cell {
+                    result.all.push(Cell {
                         index,
                         column,
                         end_index: index + 1,
@@ -320,22 +336,22 @@ impl Layout<'_, '_> {
                         result.initial_spaces.wrapping_sub(initial_token_length),
                     );
                 } else if tok.is(Kind::Comment) && tok.newlines_before.get() == 0 {
-                    let follows_comma = index > 0 && self.changes[index - 1].tok.is(Kind::Comma);
+                    let previous = index.checked_sub(1).and_then(|before| self.tok(before));
+                    let follows_comma = previous.is(Kind::Comma);
                     self.set_spaces(index, if follows_comma { 1 } else { 2 });
                 } else if tok.is(Kind::LBrace) {
-                    let mut line_start = index.saturating_sub(1);
-                    while line_start > 0
-                        && !self.changes[line_start]
-                            .tok
-                            .array_initializer_line_start
-                            .get()
-                    {
-                        line_start -= 1;
-                    }
-                    end_spaces = self.changes[line_start].spaces as u32;
+                    let before = self.changes.iter().take(index.max(1));
+                    let line_start = before
+                        .clone()
+                        .rfind(|change| change.tok.array_initializer_line_start.get())
+                        .or_else(|| before.clone().next());
+                    end_spaces = line_start.map_or(0, |change| change.spaces.cast_unsigned());
                 }
-            } else if depth == 0 && tok.is(Kind::RBrace) {
-                self.changes[index].newlines_before = 1;
+            } else if depth == 0
+                && tok.is(Kind::RBrace)
+                && let Some(change) = self.changes.get_mut(index)
+            {
+                change.newlines_before = 1;
                 self.set_spaces(index, end_spaces);
             }
             if tok.starts_column.get() {
@@ -357,7 +373,7 @@ impl Layout<'_, '_> {
                 {
                     index -= 1;
                 }
-                result.cells.push(Cell {
+                result.all.push(Cell {
                     index,
                     column,
                     end_index: index,
@@ -372,60 +388,71 @@ impl Layout<'_, '_> {
     }
 
     fn initial_widths(&self, start: usize, index: usize) -> (u32, u32) {
-        let change = &self.changes[index];
-        let mut spaces = (change.spaces as u32).wrapping_add(change.token_length);
-        let mut token_length = change.token_length;
-        let starts_line = change.newlines_before != 0;
-        let mut add = |index: usize| {
-            let change = &self.changes[index];
+        let mut spaces = 0_u32;
+        let mut token_length = 0_u32;
+        let mut add = |change: &Change<'_>| {
             spaces = spaces
-                .wrapping_add(change.spaces as u32)
+                .wrapping_add_signed(change.spaces)
                 .wrapping_add(change.token_length);
             token_length = token_length.wrapping_add(change.token_length);
         };
-        let mut current = index.saturating_sub(1);
-        while self.changes[current].newlines_before == 0 && current > start {
-            add(current);
-            current -= 1;
+        let brace = self.changes.get(index);
+        if let Some(brace) = brace {
+            add(brace);
         }
-        if !starts_line {
-            add(current);
+        let first = start.min(index.saturating_sub(1));
+        let before = self.changes.get(first..index).unwrap_or_default();
+        let mut line_start = before.first();
+        for change in before.iter().skip(1).rev() {
+            if change.newlines_before != 0 {
+                line_start = Some(change);
+                break;
+            }
+            add(change);
+        }
+        if let Some(change) = line_start
+            && brace.is_some_and(|brace| brace.newlines_before == 0)
+        {
+            add(change);
         }
         (spaces, token_length)
     }
 
     fn break_before_next_row(&mut self, index: usize, end: usize, spaces: u32) {
-        let mut next = self.changes[index].tok.next_non_comment();
+        let mut next = self.tok(index).and_then(FormatToken::next_non_comment);
         while let Some(current) = next
             && current.is(Kind::Comma)
         {
             next = current.next_non_comment();
         }
-        let position = self.changes[index..end]
-            .iter()
-            .position(|change| next.is_tok(change.tok));
-        if let Some(position) = position {
-            let change = &mut self.changes[index + position];
-            if change.newlines_before == 0 && change.tok.is_not(Kind::RBrace) {
-                change.newlines_before = 1;
-                self.set_spaces(index + position, spaces);
-            }
+        let found = self
+            .changes
+            .iter_mut()
+            .enumerate()
+            .take(end)
+            .skip(index)
+            .find(|(_, change)| next.is_tok(change.tok));
+        if let Some((position, change)) = found
+            && change.newlines_before == 0
+            && change.tok.is_not(Kind::RBrace)
+        {
+            change.newlines_before = 1;
+            self.set_spaces(position, spaces);
         }
     }
 
     fn unsplit_column(&mut self, start: usize, index: usize) {
-        if self.changes[index].newlines_before == 0 || index < 2 {
+        let Some(first) = index.checked_sub(2).filter(|first| *first > start) else {
             return;
-        }
-        let previous = index - 1;
-        if previous - 1 > start
-            && self.changes[previous].tok.is(Kind::Comma)
-            && self.changes[previous - 1].newlines_before > 0
+        };
+        if let Some([before, previous, change]) = self.changes.get_mut(first..=index)
+            && change.newlines_before > 0
+            && previous.tok.is(Kind::Comma)
+            && before.newlines_before > 0
         {
-            let before = &self.changes[previous - 1];
-            let line_limit = (before.spaces as u32).wrapping_add(before.token_length);
+            let line_limit = before.token_length.wrapping_add_signed(before.spaces);
             if line_limit < self.style.column_limit {
-                self.changes[index].newlines_before = 0;
+                change.newlines_before = 0;
                 self.set_spaces(index, 1);
             }
         }
