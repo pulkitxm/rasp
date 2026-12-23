@@ -291,7 +291,7 @@ fn gaps(config: &Config) -> Vec<String> {
                 settings.push(item.to_string());
             }
             Unsupported::GemVersion { gem, wanted, used } => versions.push(format!(
-                "the Gemfile asks for {gem} {wanted}, which is not installed, so rasp used the {gem} {used} it has built in"
+                "this project is locked to {gem} {wanted}, and rasp used the {gem} {used} it has built in"
             )),
         }
     }

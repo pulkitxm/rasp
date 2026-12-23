@@ -16,7 +16,7 @@ use super::registry::Qualified;
 use super::target_ruby::{Lookup, smart_path};
 use super::validator::Validator;
 use super::value::{Map, Value};
-use crate::cops::{department, is_built_in};
+use crate::cops::{built_in_version, department, is_built_in};
 use crate::ruby_regex::Regexp;
 
 use super::{Config, ConfigError, Options, Unsupported, fnmatch, registry, remote, yaml};
@@ -219,7 +219,12 @@ impl<'a> Loader<'a> {
         self.finish(map, Some(path.to_owned()))
     }
 
-    fn finish(self, map: Map, path: Option<String>) -> Result<Config, ConfigError> {
+    fn finish(mut self, map: Map, path: Option<String>) -> Result<Config, ConfigError> {
+        for gem in self.extensions.clone() {
+            if let Some(used) = built_in_version(&gem) {
+                self.compare_version(&gem, used);
+            }
+        }
         let foreign = self
             .extensions
             .iter()
@@ -381,19 +386,22 @@ impl<'a> Loader<'a> {
         };
         let files = paths.iter().map(|path| presets::path(gem, path));
         let files = files.collect::<Option<_>>().ok_or(missing)?;
-        let locked = self
-            .locked_gems()
-            .and_then(|mut gems| gems.shift_remove(gem));
-        if let Some((locked, used)) = locked.zip(presets::version(gem))
-            && locked.version.as_str() != used
-        {
+        if let Some(used) = presets::version(gem) {
+            self.compare_version(gem, used);
+        }
+        Ok(files)
+    }
+
+    fn compare_version(&mut self, gem: &str, used: &'static str) {
+        let mut gems = self.locked_gems().unwrap_or_default();
+        let locked = gems.shift_remove(gem).map(|gem| gem.version);
+        if let Some(locked) = locked.filter(|version| version.as_str() != used) {
             self.leave_out(Unsupported::GemVersion {
                 gem: gem.to_owned(),
-                wanted: locked.version.as_str().to_owned(),
+                wanted: locked.as_str().to_owned(),
                 used,
             });
         }
-        Ok(files)
     }
 
     fn locked_gems(&self) -> Option<Lockfile> {

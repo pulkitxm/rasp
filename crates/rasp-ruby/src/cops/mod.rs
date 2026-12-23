@@ -17,11 +17,13 @@ use crate::directive::Registry;
 
 struct Extension {
     gem: &'static str,
+    version: &'static str,
     cops: &'static [&'static CopDef],
 }
 
 const EXTENSIONS: &[Extension] = &[Extension {
     gem: "rubocop-performance",
+    version: "1.27.0",
     cops: performance::COPS,
 }];
 
@@ -60,8 +62,15 @@ fn loaded(gems: &[String]) -> impl Iterator<Item = &'static CopDef> {
 }
 
 #[must_use]
+pub(crate) fn built_in_version(gem: &str) -> Option<&'static str> {
+    let mut extensions = EXTENSIONS.iter();
+    let extension = extensions.find(|extension| extension.gem == gem)?;
+    Some(extension.version)
+}
+
+#[must_use]
 pub(crate) fn is_built_in(gem: &str) -> bool {
-    EXTENSIONS.iter().any(|extension| extension.gem == gem)
+    built_in_version(gem).is_some()
 }
 
 #[must_use]

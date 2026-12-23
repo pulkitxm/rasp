@@ -535,6 +535,19 @@ fn an_installed_preset_comes_first_and_another_locked_version_is_named() {
 }
 
 #[test]
+fn another_locked_version_of_a_built_in_plugin_is_named() {
+    for (at, version) in ["1.27.0", "1.20.1"].into_iter().enumerate() {
+        let lockfile = format!("GEM\n  specs:\n    rubocop-performance ({version})\n");
+        let files = [
+            ("app/.rubocop.yml", "plugins: rubocop-performance\n"),
+            ("app/Gemfile.lock", &lockfile),
+        ];
+        let found = left_out(&Project::new(&format!("locked-{at}"), &files).config());
+        assert_eq!(found.len(), at, "{found:?}");
+    }
+}
+
+#[test]
 fn a_plugin_without_enabled_cops_is_no_gap() {
     let rails = "plugins: rubocop-rails\n";
     let gap = [Unsupported::Plugin("rubocop-rails".to_owned())];
