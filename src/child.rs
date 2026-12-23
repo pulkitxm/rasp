@@ -132,12 +132,9 @@ const LEAST: u64 = 600 * MIB;
 
 const LEAST_JAVA: u64 = 2300 * MIB;
 
-#[cfg(unix)]
 const GRACE: Duration = Duration::from_secs(2);
 
 const ADMIT_EVERY: Duration = Duration::from_millis(20);
-
-const AFTER_LAST_WORD: Duration = Duration::from_secs(2);
 
 const MEMORY_EVERY: Duration = Duration::from_millis(100);
 
@@ -257,6 +254,12 @@ pub(crate) struct Stopped {
 enum Reason {
     Time(Duration),
     Memory(u64),
+}
+
+impl Stopped {
+    pub(crate) const fn ran_out_of_time(&self) -> bool {
+        matches!(self.reason, Reason::Time(_))
+    }
 }
 
 impl std::fmt::Display for Stopped {
@@ -470,6 +473,7 @@ impl Conversation {
     }
 
     pub(crate) fn hear(&mut self) -> anyhow::Result<Vec<u8>> {
+        let mut has_ended = false;
         loop {
             if let Some(End::Stopped(reason)) = self.watch.over(self.child.id(), &self.tool) {
                 return Err(Stopped {
@@ -480,7 +484,10 @@ impl Conversation {
             }
             match self.heard.recv_timeout(ADMIT_EVERY) {
                 Ok(line) => return Ok(line),
-                Err(RecvTimeoutError::Timeout) => {}
+                Err(RecvTimeoutError::Timeout) if has_ended => return Err(self.ended()),
+                Err(RecvTimeoutError::Timeout) => {
+                    has_ended = matches!(self.child.try_wait(), Ok(Some(_)));
+                }
                 Err(RecvTimeoutError::Disconnected) => return Err(self.ended()),
             }
         }
@@ -489,13 +496,18 @@ impl Conversation {
     fn ended(&mut self) -> anyhow::Error {
         let asked = Instant::now();
         let mut status = self.child.try_wait();
-        while matches!(status, Ok(None)) && asked.elapsed() < AFTER_LAST_WORD {
+        while matches!(status, Ok(None)) && asked.elapsed() < GRACE {
             thread::sleep(pause(asked.elapsed()));
             status = self.child.try_wait();
         }
         self.child.kill();
-        let stderr = self.stderr.take().map(JoinHandle::join);
-        let stderr = stderr.and_then(Result::ok).unwrap_or_default();
+        let stderr = self.stderr.take();
+        let ended = Instant::now();
+        while stderr.as_ref().is_some_and(|read| !read.is_finished()) && ended.elapsed() < GRACE {
+            thread::sleep(pause(ended.elapsed()));
+        }
+        let stderr = stderr.filter(JoinHandle::is_finished);
+        let stderr = stderr.and_then(|read| read.join().ok()).unwrap_or_default();
         let said = String::from_utf8_lossy(&stderr).trim().to_owned();
         if !said.is_empty() {
             return anyhow::Error::msg(said);

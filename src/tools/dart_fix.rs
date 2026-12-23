@@ -9,6 +9,7 @@ use serde_json::{Value, json};
 
 use super::dart_directives::{Directive, directives};
 use crate::child::{Conversation, Limits};
+use crate::engine::Unsaved;
 
 const PASSES: usize = 4;
 
@@ -152,7 +153,12 @@ impl Server {
         };
         while server
             .next()
-            .context("the analysis server of Dart 2.12 or newer did not start")?
+            .map_err(|error| {
+                if error.is::<crate::child::Stopped>() {
+                    return error;
+                }
+                error.context("the analysis server of Dart 2.12 or newer did not start")
+            })?
             .event
             .as_deref()
             != Some("server.connected")
@@ -285,7 +291,7 @@ struct Wanted {
     stamp: Stamp,
 }
 
-struct Fixed {
+struct Draft {
     path: PathBuf,
     name: String,
     before: Vec<u8>,
@@ -294,7 +300,7 @@ struct Fixed {
 
 const BOM: &str = "\u{feff}";
 
-impl Fixed {
+impl Draft {
     fn open(wanted: &Wanted, name: String) -> Result<Option<Self>> {
         let before = std::fs::read(&wanted.path)
             .with_context(|| format!("cannot read {}", wanted.path.display()))?;
@@ -361,7 +367,7 @@ fn target(path: &Path) -> PathBuf {
     dunce::canonicalize(path).unwrap_or_else(|_| path.to_path_buf())
 }
 
-type Edited = BTreeMap<String, Fixed>;
+type Edited = BTreeMap<String, Draft>;
 
 fn broken(server: &Server, before: &CompileErrors) -> BTreeSet<String> {
     server
@@ -405,7 +411,7 @@ fn propose(
                 continue;
             };
             if !fixed.contains_key(&file)
-                && let Some(opened) = Fixed::open(asked, change.file.clone())?
+                && let Some(opened) = Draft::open(asked, change.file.clone())?
             {
                 drop(fixed.insert(file.clone(), opened));
             }
@@ -428,36 +434,79 @@ fn propose(
     Ok((fixed, before.unwrap_or_default()))
 }
 
-fn verify(server: &mut Server, fixed: &mut Edited, before: &CompileErrors) -> Result<()> {
+struct LeftOut {
+    files: Vec<PathBuf>,
+    broken: String,
+}
+
+impl LeftOut {
+    fn note(&self, root: &Path, groups: &[Group], wanted: &HashMap<String, Wanted>) -> String {
+        let has_unasked = |file: &&PathBuf| {
+            let name = shown(file);
+            groups.iter().any(|group| {
+                group.contains(&name) && group.iter().any(|file| !wanted.contains_key(&key(file)))
+            })
+        };
+        if self.files.iter().all(|file| has_unasked(&file)) {
+            let (named, was, both) = self.named(root);
+            return format!(
+                "{named} {was} not fixed, because dart would also change {both}, which rasp was not asked to fix; run rasp on both"
+            );
+        }
+        let (named, was, _) = self.named(root);
+        let broken = crate::engine::relative(root, Path::new(&self.broken));
+        format!("{named} {was} not fixed, because that would add a compile error to {broken}")
+    }
+
+    fn named(&self, root: &Path) -> (String, &'static str, &'static str) {
+        let named = super::dart_packages::first_of(root, &self.files, "file");
+        if self.files.len() == 1 {
+            (named, "was", "its library or part")
+        } else {
+            (named, "were", "their library or part")
+        }
+    }
+}
+
+fn verify(server: &mut Server, fixed: &mut Edited, before: &CompileErrors) -> Result<Vec<LeftOut>> {
+    let mut left_out = Vec::new();
     while !fixed.is_empty() {
         server.settle()?;
         let broken = broken(server, before);
-        if broken.is_empty() {
-            return Ok(());
-        }
+        let Some(shown_in) = broken.first().cloned() else {
+            break;
+        };
         let blamed = |file: &String| {
             broken.contains(file) || !broken.iter().any(|file| fixed.contains_key(file))
         };
         let guilty: Vec<String> = fixed.keys().filter(|file| blamed(file)).cloned().collect();
+        let mut files = Vec::new();
         let taken_back = guilty
             .iter()
             .filter_map(|file| fixed.remove(file))
-            .map(|fixed| (fixed.name, json!({"type": "remove"})))
+            .map(|fixed| {
+                files.push(fixed.path);
+                (fixed.name, json!({"type": "remove"}))
+            })
             .collect();
         server.show(&taken_back)?;
+        left_out.push(LeftOut {
+            files,
+            broken: shown_in,
+        });
     }
-    Ok(())
+    Ok(left_out)
 }
 
 struct Unwritten {
     file: Option<String>,
-    error: anyhow::Error,
+    error: Unsaved,
 }
 
 fn write(fixed: &Edited) -> Result<usize, Unwritten> {
     let (parts, libraries): (Vec<_>, Vec<_>) = fixed.iter().partition(|(_, file)| file.is_part());
     let mut targets = BTreeSet::new();
-    let changed: Vec<(&String, &Fixed, Vec<u8>)> = libraries
+    let changed: Vec<(&String, &Draft, Vec<u8>)> = libraries
         .into_iter()
         .chain(parts)
         .map(|(name, file)| (name, file, file.after()))
@@ -468,10 +517,9 @@ fn write(fixed: &Edited) -> Result<usize, Unwritten> {
     for (name, file, after) in &changed {
         crate::unverified::add(&file.path, &file.before, after);
         if let Err(error) = crate::engine::overwrite(&file.path, &file.before, after) {
-            let reason = format!("cannot write {}", shown(&file.path));
             failed = Some(Unwritten {
                 file: Some((*name).clone()),
-                error: anyhow::Error::new(error).context(reason),
+                error: Unsaved::new(&file.path, error),
             });
             break;
         }
@@ -480,10 +528,9 @@ fn write(fixed: &Edited) -> Result<usize, Unwritten> {
     if failed.is_some() {
         for (_, file, after) in changed.iter().take(written) {
             if let Err(error) = crate::engine::overwrite(&file.path, after, &file.before) {
-                let reason = format!("cannot take back the fix of {}", shown(&file.path));
                 failed = Some(Unwritten {
                     file: None,
-                    error: anyhow::Error::new(error).context(reason),
+                    error: Unsaved::new(&file.path, error),
                 });
             }
         }
@@ -583,7 +630,8 @@ pub(super) fn fix(
     roots: &[PathBuf],
     files: &[PathBuf],
     limits: Limits,
-) -> Result<usize> {
+    fixed: &mut super::Fixed,
+) -> Result<()> {
     let wanted: HashMap<String, Wanted> = files
         .iter()
         .map(|path| {
@@ -594,24 +642,26 @@ pub(super) fn fix(
             (key(&shown(path)), wanted)
         })
         .collect();
+    let groups = groups(files);
     let mut server = Server::start(root, roots, limits)?;
-    let (mut fixed, before) = propose(&mut server, &groups(files), &wanted)?;
-    let mut unwritten = None;
+    let (mut drafts, before) = propose(&mut server, &groups, &wanted)?;
     loop {
-        verify(&mut server, &mut fixed, &before)?;
-        let failed = match write(&fixed) {
+        for left_out in verify(&mut server, &mut drafts, &before)? {
+            fixed.note(left_out.note(root, &groups, &wanted));
+        }
+        let failed = match write(&drafts) {
             Ok(written) => {
-                let refused = server.refused.map(anyhow::Error::from);
-                return unwritten.or(refused).map_or(Ok(written), Err);
+                fixed.files += written;
+                return server.refused.map_or(Ok(()), |refused| Err(refused.into()));
             }
             Err(failed) => failed,
         };
+        fixed.fail(failed.error);
         let Some(name) = failed.file else {
-            return Err(failed.error);
+            return Ok(());
         };
-        _ = unwritten.get_or_insert(failed.error);
-        if let Some(file) = fixed.remove(&name) {
-            let taken_back = [(file.name, json!({"type": "remove"}))];
+        if let Some(draft) = drafts.remove(&name) {
+            let taken_back = [(draft.name, json!({"type": "remove"}))];
             server.show(&taken_back.into_iter().collect())?;
         }
     }
