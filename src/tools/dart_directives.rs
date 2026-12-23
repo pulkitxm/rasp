@@ -249,8 +249,8 @@ pub(super) fn uris(text: &[u8]) -> Option<Vec<String>> {
     }
 }
 
-fn imported_by_comment(comment: &[u8]) -> Option<String> {
-    comment.split(|byte| *byte == b'\n').find_map(|line| {
+fn imported_by_comment(comment: &[u8]) -> impl Iterator<Item = String> {
+    comment.split(|byte| *byte == b'\n').filter_map(|line| {
         let start = line
             .iter()
             .position(|byte| !matches!(byte, b'/' | b'*') && !byte.is_ascii_whitespace())?;
@@ -280,6 +280,10 @@ mod tests {
                 Some(vec!["c.dart", "d.dart"]),
             ),
             ("/// @docImport 'a.dart';\nlibrary;", Some(vec!["a.dart"])),
+            (
+                "/**\n * @docImport 'dart:io';\n * @docImport 'a.dart';\n */\nlibrary;",
+                Some(vec!["dart:io", "a.dart"]),
+            ),
             ("/** @docImport\n * 'a.dart'; */", Some(vec!["?"])),
             ("/// @docImport\n/// 'a.dart';\nlibrary;", Some(vec!["?"])),
             (

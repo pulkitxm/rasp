@@ -379,3 +379,31 @@ fn text_that_looks_like_a_directive_does_not_stop_the_cache() {
     assert!(!project.lint());
     assert!(started.elapsed().as_secs() < 20);
 }
+
+#[test]
+fn a_dependency_behind_a_link_in_a_hidden_folder_counts() {
+    let project = Project::new();
+    std::fs::create_dir_all(project.path("app/.deps")).unwrap();
+    std::os::unix::fs::symlink(project.path("near"), project.path("app/.deps/near")).unwrap();
+    let config = r#"{"configVersion":2,"packages":[{"name":"near","rootUri":"../.deps/near","packageUri":"lib/"}]}"#;
+    project.write("app/.dart_tool/package_config.json", config);
+    assert!(project.lint());
+    assert!(!project.lint());
+    project.write("near/lib/near.dart", "String near = '';\n");
+    assert!(project.lint());
+    assert!(!project.lint());
+}
+
+#[test]
+fn the_folder_a_workspace_pattern_starts_from_counts() {
+    let project = Project::new();
+    project.write(
+        "app/pubspec.yaml",
+        "name: app\nworkspace: ['pkgs/*/member']\n",
+    );
+    std::fs::create_dir_all(project.path("app/pkgs")).unwrap();
+    assert!(project.lint());
+    assert!(!project.lint());
+    std::fs::remove_dir(project.path("app/pkgs")).unwrap();
+    assert!(project.lint());
+}

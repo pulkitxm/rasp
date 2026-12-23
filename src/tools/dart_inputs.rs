@@ -339,16 +339,15 @@ pub(super) fn add(key: &mut Key, targets: &[PathBuf]) -> Option<()> {
         _ = libraries.insert(package.library);
     }
     let published = published();
+    let targets: Vec<PathBuf> = targets.iter().map(|target| canonical(target)).collect();
     for library in libraries {
-        if targets.iter().any(|target| library.starts_with(target)) {
+        let place = canonical(&library);
+        if targets.iter().any(|target| place.starts_with(target)) {
             continue;
         }
         if !library.is_dir() {
             key.part(Some(format!("no {}", library.display())))?;
-        } else if published
-            .as_ref()
-            .is_some_and(|dir| canonical(&library).starts_with(dir))
-        {
+        } else if published.as_ref().is_some_and(|dir| place.starts_with(dir)) {
             key.part(Some(listed(&walk(&library)?)))?;
         } else {
             drop(sources(key, &library)?);
