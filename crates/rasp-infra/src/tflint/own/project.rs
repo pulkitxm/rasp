@@ -1,4 +1,4 @@
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError};
@@ -9,6 +9,7 @@ use crate::tflint::Report as LintReport;
 use crate::tflint::module::{Module, Store, normal};
 use crate::tflint::pool::Pool;
 
+const PIPELINES: &[&str] = &[".buildkite", ".circleci", ".github", ".gitlab"];
 const MAX_FILE: u64 = 1 << 22;
 
 type Kept<T> = Mutex<Option<Arc<T>>>;
@@ -74,7 +75,9 @@ pub(super) fn walk(root: &Path, mut meet: impl FnMut(&Path, &str, bool)) -> bool
             let name = name.to_string_lossy();
             if !kind.is_dir() {
                 meet(&dir, &name, kind.is_symlink());
-            } else if !name.starts_with('.') && name != "node_modules" {
+            } else if (!name.starts_with('.') || PIPELINES.contains(&&*name))
+                && name != "node_modules"
+            {
                 waiting.push(dir.join(&*name));
             }
         }
@@ -181,6 +184,18 @@ impl Project {
         config: Option<(&Path, &str)>,
     ) -> Result<LintReport, Error> {
         crate::tflint::lint_in(self, modules, config)
+    }
+
+    #[must_use]
+    pub fn folders(&self) -> Vec<PathBuf> {
+        let mut folders = BTreeSet::new();
+        walk(&self.root, |dir, name, _| {
+            let is_hidden = has_part(dir, |part| part.starts_with('.'));
+            if is_module_file(name) && !is_hidden {
+                _ = folders.insert(dir.to_path_buf());
+            }
+        });
+        folders.into_iter().collect()
     }
 
     pub(super) fn real(&self, dir: &Path) -> PathBuf {

@@ -1,7 +1,7 @@
 use std::collections::{HashMap, HashSet};
 use std::path::Path;
 
-use super::calls::Calls;
+use super::calls::{Calls, Repeat};
 use super::names::Names;
 use super::project::{Project, is_document, is_run};
 use super::{Report, UNKNOWN_ATTRIBUTE, UNKNOWN_REFERENCE, places};
@@ -23,6 +23,8 @@ const RESERVED: &[&str] = &[
     "terraform",
     "tofu",
 ];
+
+const MODES: &[&str] = &["resource", "data source", "ephemeral resource"];
 
 #[derive(Default)]
 struct Declared<'a> {
@@ -241,7 +243,19 @@ impl<'a> Check<'_, '_, '_, '_, 'a> {
             return;
         }
         let known: Vec<&str> = known.into_iter().flatten().copied().collect();
+        let mut others = MODES.iter().filter(|other| **other != mode);
+        let other = others.find(|other| {
+            let objects = self.declared.objects.get(&(**other, kind));
+            objects.is_some_and(|objects| objects.contains(name))
+        });
         self.unknown(place, (mode, address(mode, kind, name), name), &known);
+        if let (Some(other), Some(unknown)) = (other, self.unknown.last_mut()) {
+            let hint = address(other, kind, name);
+            unknown.message = format!(
+                "the {mode} `{}` is not declared. Did you mean `{hint}`?",
+                unknown.address
+            );
+        }
     }
 
     fn output(&mut self, file: usize, found: &Reference<'_, 'a>, name: &'a str) {
@@ -250,9 +264,9 @@ impl<'a> Check<'_, '_, '_, '_, 'a> {
         };
         let mut at = 1;
         match found.steps.get(at).map(|link| &link.step) {
-            Some(Step::AttributeSplat | Step::FullSplat) => at += 1,
-            Some(Step::Index(_) | Step::LegacyIndex(_)) if call.is_repeated => at += 1,
-            Some(Step::Attribute(_)) if !call.is_repeated => {}
+            Some(Step::AttributeSplat | Step::FullSplat) if call.repeat != Repeat::Each => at += 1,
+            Some(Step::Index(_) | Step::LegacyIndex(_)) if call.repeat != Repeat::Once => at += 1,
+            Some(Step::Attribute(_)) if call.repeat == Repeat::Once => {}
             _ => return,
         }
         let before = found

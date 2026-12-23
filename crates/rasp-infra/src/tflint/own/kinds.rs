@@ -40,6 +40,7 @@ const fn noun(kind: &Type) -> &'static str {
 enum Parts<'v> {
     Named(Vec<(&'v str, Value)>),
     Listed(Vec<Value>),
+    Every(Value),
     Whole,
 }
 
@@ -60,6 +61,9 @@ fn parts(value: &Value) -> Parts<'_> {
         ),
         Value::List(items) => Parts::Listed(items.to_vec()),
         Value::Unknown(Type::Tuple(kinds)) => Parts::Listed(kinds.iter().map(unknown).collect()),
+        Value::Unknown(Type::List(inner) | Type::Set(inner) | Type::Map(inner)) => {
+            Parts::Every(unknown(inner))
+        }
         _ => Parts::Whole,
     }
 }
@@ -102,6 +106,14 @@ pub(super) fn mismatch(value: &Value, kind: &Type, place: &str) -> Option<String
             .zip(kinds)
             .enumerate()
             .find_map(|(index, (item, kind))| mismatch(item, kind, &indexed(index))),
+        (Parts::Every(item), Type::List(inner) | Type::Set(inner))
+            if !matches!(value, Value::Unknown(Type::Map(_))) =>
+        {
+            mismatch(&item, inner, &format!("{place}[*]"))
+        }
+        (Parts::Every(item), Type::Map(inner)) if matches!(value, Value::Unknown(Type::Map(_))) => {
+            mismatch(&item, inner, &format!("{place}[*]"))
+        }
         _ => None,
     };
     let is_mixed = match kind {

@@ -22,8 +22,8 @@ pub(super) const MISSING_ARGUMENT: &str = "terraform/missing-argument";
 pub(super) const ARGUMENT_TYPE: &str = "terraform/argument-type";
 pub(super) const UNKNOWN_REFERENCE: &str = "terraform/unknown-reference";
 pub(super) const UNKNOWN_ATTRIBUTE: &str = "terraform/unknown-attribute";
-pub(super) const UNUSED_OUTPUT: &str = "terraform/unused-output";
-pub(super) const UNUSED_MODULE: &str = "terraform/unused-module";
+pub const UNUSED_OUTPUT: &str = "terraform/unused-output";
+pub const UNUSED_MODULE: &str = "terraform/unused-module";
 
 struct Report<'r, 'm, 'a> {
     module: &'r Module<'m, 'a>,

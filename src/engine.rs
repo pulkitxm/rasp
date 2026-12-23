@@ -404,6 +404,17 @@ impl Plan {
         }
         level
     }
+
+    pub(crate) fn named_level(&self, rule: &str, path: &str) -> Severity {
+        self.overrides
+            .iter()
+            .rev()
+            .filter_map(|o| o.rules.get(rule).filter(|_| o.files.is_match(path)))
+            .chain(self.engine_levels.get(rule))
+            .next()
+            .copied()
+            .unwrap_or(Severity::Off)
+    }
 }
 
 struct FilePlan<'a> {
@@ -1146,6 +1157,11 @@ fn suppressions(text: &str, index: &LineIndex) -> Vec<Suppression> {
         }
     }
     found
+}
+
+pub(crate) fn suppressed(text: &str) -> impl Fn(usize, &str) -> bool + use<> {
+    let suppressions = suppressions(text, &LineIndex::new(text));
+    move |line, rule| is_suppressed(&suppressions, line, rule)
 }
 
 fn is_suppressed(suppressions: &[Suppression], line: usize, rule: &str) -> bool {

@@ -19,12 +19,19 @@ const META: &[&str] = &[
     "version",
 ];
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Repeat {
+    Once,
+    Count,
+    Each,
+}
+
 #[derive(Debug)]
 pub(super) struct Call<'c, 'm, 'a> {
     unit: &'c Unit<'m, 'a>,
     source: String,
     pub(super) child: &'c Module<'m, 'a>,
-    pub(super) is_repeated: bool,
+    pub(super) repeat: Repeat,
 }
 
 pub(super) type Calls<'c, 'm, 'a> = HashMap<&'a str, Call<'c, 'm, 'a>>;
@@ -53,12 +60,18 @@ pub(super) fn local<'c, 'm, 'a>(
                     .map(|child| (source, child))
             });
         if let Some((source, child)) = call {
-            let is_repeated = unit.get("count").is_some() || unit.get("for_each").is_some();
+            let repeat = if unit.get("for_each").is_some() {
+                Repeat::Each
+            } else if unit.get("count").is_some() {
+                Repeat::Count
+            } else {
+                Repeat::Once
+            };
             let call = Call {
                 unit,
                 source,
                 child,
-                is_repeated,
+                repeat,
             };
             _ = calls.insert(name, call);
         }
@@ -103,6 +116,13 @@ fn arguments<'m, 'a>(
         .collect();
     if given.contains("_") {
         return;
+    }
+    for (file, block) in &call.unit.blocks {
+        let name = block.name.text;
+        if name != "lifecycle" && !limit::step() {
+            let message = format!("a module call takes no `{name}` block");
+            report.add(UNKNOWN_ARGUMENT, *file, block.name.span, message);
+        }
     }
     given.extend(
         call.unit
