@@ -65,7 +65,6 @@ struct Syntax {
     block_close: &'static str,
     nested: bool,
     quotes: &'static [u8],
-    hash_needs_space: bool,
     literals: Literals,
     escapes_outside_strings: bool,
     javascript: bool,
@@ -126,7 +125,6 @@ const CLIKE: Syntax = Syntax {
     block_close: "*/",
     nested: false,
     quotes: b"\"'`",
-    hash_needs_space: false,
     literals: Literals::Quoted,
     escapes_outside_strings: true,
     javascript: false,
@@ -163,20 +161,6 @@ pub(crate) fn lex(text: &str, lang: Lang) -> Lexed {
                 ..CLIKE
             },
         ),
-        CommentStyle::Hash => scan(
-            text,
-            Syntax {
-                line: &["#"],
-                block_open: "",
-                block_close: "",
-                nested: false,
-                quotes: b"\"'",
-                hash_needs_space: true,
-                literals: Literals::Quoted,
-                escapes_outside_strings: false,
-                javascript: false,
-            },
-        ),
         CommentStyle::HashPython => scan(
             text,
             Syntax {
@@ -185,22 +169,7 @@ pub(crate) fn lex(text: &str, lang: Lang) -> Lexed {
                 block_close: "",
                 nested: false,
                 quotes: b"\"'",
-                hash_needs_space: false,
                 literals: Literals::Python,
-                escapes_outside_strings: false,
-                javascript: false,
-            },
-        ),
-        CommentStyle::Sql => scan(
-            text,
-            Syntax {
-                line: &["--"],
-                block_open: "/*",
-                block_close: "*/",
-                nested: false,
-                quotes: b"'\"",
-                hash_needs_space: false,
-                literals: Literals::Quoted,
                 escapes_outside_strings: false,
                 javascript: false,
             },
@@ -226,7 +195,7 @@ pub(crate) fn lex(text: &str, lang: Lang) -> Lexed {
             found.comments.sort_by_key(|comment| comment.start);
             found
         }
-        CommentStyle::None => Lexed::default(),
+        CommentStyle::Hash | CommentStyle::Sql | CommentStyle::None => Lexed::default(),
     }
 }
 
@@ -457,10 +426,7 @@ impl Lexer<'_> {
             .line
             .iter()
             .find(|marker| rest.starts_with(marker.as_bytes()))?;
-        let preceded_ok = !syntax.hash_needs_space
-            || i == 0
-            || bytes.get(i - 1).is_some_and(u8::is_ascii_whitespace);
-        if !preceded_ok || (marker == &"#" && self.syntax.literals == Literals::Rust) {
+        if marker == &"#" && self.syntax.literals == Literals::Rust {
             return None;
         }
         Some(memchr::memchr(b'\n', rest).map_or(bytes.len(), |nl| i + nl))

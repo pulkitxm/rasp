@@ -243,7 +243,8 @@ fn hostile_repeats_take_linear_time() {
     ] {
         let time = |size: usize| {
             let dir = tempfile::tempdir().unwrap();
-            std::fs::write(dir.path().join(name), part.repeat(size / part.len())).unwrap();
+            let text: String = part.chars().cycle().take(size).collect();
+            std::fs::write(dir.path().join(name), text).unwrap();
             let started = std::time::Instant::now();
             drop(check_fix(dir.path()));
             started.elapsed().as_secs_f64()

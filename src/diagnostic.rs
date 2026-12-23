@@ -141,7 +141,7 @@ impl LineIndex {
         (line + 1, column)
     }
 
-    pub(crate) fn walk<'a>(&'a self, text: &'a str) -> Walk<'a> {
+    pub(crate) const fn walk<'a>(&'a self, text: &'a str) -> Walk<'a> {
         Walk {
             index: self,
             text,

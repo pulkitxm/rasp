@@ -310,7 +310,7 @@ pub(crate) fn text_values(text: &str) -> Vec<Span> {
         }
         let line = line.strip_prefix('\u{feff}').unwrap_or(line);
         let (_, is_free) =
-            block.get_or_insert((start, !is_literal && !line.starts_with([' ', '\t'])));
+            block.get_or_insert_with(|| (start, !is_literal && !line.starts_with([' ', '\t'])));
         *is_free &= is_sentence(line);
         is_literal = content.ends_with("::");
     }

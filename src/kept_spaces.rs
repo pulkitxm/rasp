@@ -569,7 +569,7 @@ pub(crate) fn is_inside_a_recorded_folder(root: &Path) -> bool {
         .is_some_and(|inside| is_recorded_folder(&inside.to_string_lossy().replace('\\', "/")))
 }
 
-pub(crate) fn reads_crlf_as_lf(lang: Lang) -> bool {
+pub(crate) const fn reads_crlf_as_lf(lang: Lang) -> bool {
     matches!(
         lang,
         Lang::Rust
