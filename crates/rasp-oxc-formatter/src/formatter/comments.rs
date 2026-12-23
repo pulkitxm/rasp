@@ -1137,13 +1137,18 @@ impl<'a> Comments<'a> {
 
     /// Whether the code that starts with `byte` behind `end` goes on with the expression or type that ends at `pos`.
     fn continues_expression(&self, pos: u32, end: u32, byte: u8) -> bool {
-        const KEYWORDS: [&str; 7] =
-            ["in", "instanceof", "as", "satisfies", "extends", "while", "finally"];
+        const KEYWORDS: [&str; 8] =
+            ["in", "instanceof", "as", "satisfies", "extends", "implements", "while", "finally"];
         match byte {
             b',' | b':' | b'?' | b'=' | b'.' | b'&' | b'|' | b'^' | b'%' | b'*' => true,
             // Behind a statement they can start the next one
-            b'(' | b'[' | b'`' | b'+' | b'-' | b'/' | b'!' => {
+            b'(' | b'[' | b'+' | b'-' | b'/' | b'!' => {
                 self.source_text.as_bytes()[pos as usize - 1] != b';'
+            }
+            // Not in front of type arguments
+            b'<' => {
+                let rest = self.source_text[end as usize..].trim_start().as_bytes();
+                matches!(rest.get(1), Some(b'<' | b'=' | b' '))
             }
             _ => {
                 let rest = self.source_text[end as usize..].trim_start();
