@@ -31,8 +31,7 @@ Other checks:
 
 - The finished `rasp lint`, `rasp fmt` and `rasp lint --fix`, run on copies of the 39 projects, give the
   same result as RuboCop in every file that rasp takes for Ruby, apart from the files named above.
-  20 files that RuboCop finds and rasp does not are scripts without an extension, `Guardfile`,
-  `.simplecov` and `*.gemfile`.
+  rasp does not read scripts without an extension.
 - `rasp lint` against RuboCop on 126 more projects with 22690 files, from the source archives of Ubuntu
   24.04: 361223 offenses with their messages, none extra. 2864 are missing: 2488 in links to other files
   and in `.rabl` files, and 248 in scripts without an extension, which rasp does not read, 127 in 3
@@ -118,6 +117,12 @@ offenses but does not apply these corrections.
   multi-line regular expression and inside a here-document. In the first file a line ends in a
   backslash and a space, so removing the space also joins two lines of the expression. RuboCop
   documents this for here-documents with the option `AllowInHeredoc`.
+
+`x { f(it:) }` crashes RuboCop with its default parser, so it reports a syntax error in valid Ruby 3.4.
+rasp-ruby reads it as RuboCop does with `ParserEngine: parser_prism`.
+
+`rasp lint --fix` holds back more corrections, because they change what a program does. They are listed in
+[DIVERGENCES.md](../../DIVERGENCES.md). The comparisons above ran without this rule.
 
 `Lint/RedundantCopEnableDirective` removes a `rubocop:pop` without a `push` together with the line
 break after it, so `a # rubocop:pop` followed by the line `b` becomes `a b`. rasp-ruby keeps the line

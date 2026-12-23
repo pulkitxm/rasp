@@ -43,7 +43,13 @@ fn fastest(config: &Config, cop: &str, text: &str) -> Duration {
 fn eight_times_the_code_takes_far_less_than_sixty_four_times_as_long() {
     let config = config();
     let unit = |count: usize, unit: fn(usize) -> String| (0..count).map(unit).collect::<String>();
-    let cases: [Case; 5] = [
+    let cases: [Case; 6] = [
+        (
+            "Lint/DuplicateElsifCondition",
+            |i| format!("elsif a == {i}\n  c{i}\n"),
+            "if b\n  c\n",
+            "end\n",
+        ),
         (
             "Lint/DuplicateHashKey",
             |i| format!("  {i} => a,\n"),
