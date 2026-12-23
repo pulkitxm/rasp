@@ -174,6 +174,8 @@ pub struct Comments<'a> {
     pub in_specifiers: bool,
     /// Indices of comments that have printed in front of earlier ones, see [`Self::note_printed_ahead`].
     printed_ahead: Option<(usize, usize)>,
+    /// Where the unprinted view ends, for [`Self::view_limit`] and [`Self::printed_ahead`].
+    view_end: usize,
     /// See [`Self::comments_around_separator`]: where the node with the separator ends,
     /// and where the comments end that print behind it.
     moved_ends: Option<(u32, u32)>,
@@ -206,6 +208,7 @@ impl<'a> Comments<'a> {
             }),
             moved_ends: None,
             printed_ahead: None,
+            view_end: comments.len(),
         };
         result.has_type_casts &= comments.iter().any(|comment| {
             let next = source_text.next_non_whitespace_byte(comment.span.end);
@@ -239,9 +242,7 @@ impl<'a> Comments<'a> {
     /// Returns comments that have not been printed yet.
     #[inline]
     pub fn unprinted_comments(&self) -> &'a [Comment] {
-        let end = self.view_limit.unwrap_or(self.inner.len());
-        let end = self.printed_ahead.map_or(end, |(first, _)| end.min(first));
-        &self.inner[self.printed_count..end]
+        &self.inner[self.printed_count..self.view_end]
     }
 
     /// Returns comments that have already been printed.
@@ -275,13 +276,28 @@ impl<'a> Comments<'a> {
         self.has_printed_leading = false;
     }
 
+    #[inline]
     fn advance_by(&mut self, count: usize) {
         self.printed_count += count;
+        if self.printed_count >= self.view_end {
+            self.pass_printed_ahead();
+        }
+    }
+
+    #[cold]
+    fn pass_printed_ahead(&mut self) {
         if let Some((_, end)) =
             self.printed_ahead.take_if(|(first, _)| self.printed_count >= *first)
         {
             self.printed_count = self.printed_count.max(end);
+            self.view_limit = self.view_limit.map(|limit| limit.max(self.printed_count));
+            self.update_view_end();
         }
+    }
+
+    fn update_view_end(&mut self) {
+        let end = self.view_limit.unwrap_or(self.inner.len());
+        self.view_end = self.printed_ahead.map_or(end, |(first, _)| end.min(first));
     }
 
     /// Notes that the comments behind the first `count` unprinted ones, up to `last`, have printed in front of them.
@@ -290,6 +306,7 @@ impl<'a> Comments<'a> {
         let first = self.printed_count + count;
         let end = self.inner.partition_point(|comment| comment.span.end <= last.span.end);
         self.printed_ahead = Some((first, end));
+        self.update_view_end();
     }
 
     /// The first comment that can bring a line break to where it ends a statement or a member:
@@ -362,6 +379,7 @@ impl<'a> Comments<'a> {
             // A limit inside another one never shows what the outer one hides
             self.view_limit =
                 Some(original_limit.map_or(limit_index, |limit| limit.min(limit_index)));
+            self.update_view_end();
         }
         original_limit
     }
@@ -372,6 +390,7 @@ impl<'a> Comments<'a> {
     #[inline]
     pub fn restore_view_limit(&mut self, limit: Option<usize>) {
         self.view_limit = limit.map(|limit| limit.max(self.printed_count));
+        self.update_view_end();
     }
 
     /// Saves the current comment processing state for later restoration.
@@ -407,6 +426,7 @@ impl<'a> Comments<'a> {
         self.skipped = snapshot.skipped;
         self.printed_ahead = snapshot.printed_ahead;
         self.has_printed_leading = snapshot.has_printed_leading;
+        self.update_view_end();
     }
 }
 
@@ -727,15 +747,26 @@ impl<'a> Comments<'a> {
     /// b;
     /// ```
     /// The separator moves up to the node, and Prettier takes the second kind with it, but not between specifiers.
+    #[inline]
     pub fn comments_around_separator(
+        &self,
+        enclosing_span: Span,
+        following_span_start: u32,
+    ) -> Option<(&'a [Comment], &'a [Comment])> {
+        if self.unprinted_comments().first()?.span.start >= following_span_start {
+            return None;
+        }
+        self.find_comments_around_separator(enclosing_span, following_span_start)
+    }
+
+    fn find_comments_around_separator(
         &self,
         enclosing_span: Span,
         following_span_start: u32,
     ) -> Option<(&'a [Comment], &'a [Comment])> {
         let comments = self.unprinted_comments();
         let first = comments.first()?;
-        if first.span.start >= following_span_start
-            || !first.preceded_by_newline()
+        if !first.preceded_by_newline()
             || following_span_start >= enclosing_span.end
             // Most comments stand in front of code
             || self
