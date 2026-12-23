@@ -1809,3 +1809,30 @@ fn an_export_that_a_star_passes_on_stays() {
         "{said}"
     );
 }
+
+#[test]
+fn exports_of_a_file_with_its_types_beside_it_stay() {
+    let (project, said) = fixed(
+        &[
+            PLAIN,
+            (
+                "src/a.js",
+                "import \"./b.mjs\";\nimport { make } from \"./h.js\";\n\nmake;\n",
+            ),
+            ("src/b.mjs", "import { make } from \"./h\";\n\nmake;\n"),
+            (
+                "src/h.js",
+                "export const make = 1;\nexport const other = 2;\n",
+            ),
+            (
+                "src/h.d.ts",
+                "export const make: number;\nexport const other: number;\n",
+            ),
+        ],
+        &["--fix"],
+    );
+    for name in ["src/h.js", "src/h.d.ts"] {
+        let now = std::fs::read_to_string(project.0.path().join(name)).unwrap();
+        assert!(now.contains("export const other"), "{now}{said}");
+    }
+}

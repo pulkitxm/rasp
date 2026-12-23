@@ -431,6 +431,18 @@ fn declared_script(path: &Path) -> Option<PathBuf> {
     })
 }
 
+fn has_twin(path: &Path) -> bool {
+    let name = path.file_name().unwrap_or_default().to_string_lossy();
+    let twins: &[(&str, &str)] = &[(".d.ts", ".js"), (".d.mts", ".mjs"), (".d.cts", ".cjs")];
+    twins.iter().any(|(types, code)| {
+        let other = name
+            .strip_suffix(types)
+            .map(|stem| format!("{stem}{code}"))
+            .or_else(|| Some(format!("{}{types}", name.strip_suffix(code)?)));
+        other.is_some_and(|other| path.with_file_name(other).is_file())
+    })
+}
+
 fn is_script(path: &Path) -> bool {
     path.extension()
         .and_then(|e| e.to_str())
@@ -2851,6 +2863,7 @@ pub(crate) fn analyze(root: &Path, options: &Options) -> Result<Analysis> {
             for range in node.module.exports.iter().filter_map(|export| export.fix) {
                 *shared.entry(range).or_default() += 1;
             }
+            let has_twin = has_twin(&node.path);
             for export in &node.module.exports {
                 let usage = used.names.get(&export.name);
                 if export.public {
@@ -2920,6 +2933,7 @@ pub(crate) fn analyze(root: &Path, options: &Options) -> Result<Analysis> {
                 };
                 if let Some(range) = export.fix
                     && !passed_whole.contains(&index)
+                    && !has_twin
                     && !forwarded.contains(&(index, export.name.as_str()))
                 {
                     plan.exports.push(fix::Removal {
