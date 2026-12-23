@@ -90,17 +90,46 @@ fn exclude(map: &mut Map, cop: &str, pattern: &str, root: &str) -> Result<(), Co
     Ok(())
 }
 
-fn is_off(plugin: &Value) -> bool {
+pub(super) fn is_off(plugin: &Value) -> bool {
     let options = plugin.as_map().and_then(|plugin| plugin.values().next());
     let enabled = options.and_then(|options| options.get("enabled"));
     enabled.is_some_and(|enabled| !enabled.truthy())
+}
+
+fn ignored(map: &Map, path: &str) -> Result<Vec<(String, Vec<String>)>, ConfigError> {
+    let rules = match map.get("ignore") {
+        Some(rule @ Value::Map(_)) => vec![rule.clone()],
+        rules => rules.map(Value::list).unwrap_or_default(),
+    };
+    let rule = |rule: &Value| match rule {
+        Value::Str(pattern) => Some((pattern.clone(), vec!["AllCops".to_owned()])),
+        Value::Map(rule) => {
+            let (pattern, cops) = rule.iter().next()?;
+            matches!(cops, Value::Array(_)).then(|| (pattern.clone(), cops.strings()))
+        }
+        _ => None,
+    };
+    rules
+        .iter()
+        .map(|entry| {
+            rule(entry).ok_or_else(|| {
+                invalid(format!(
+                    "`ignore` in {path} takes patterns and lists of cops for a pattern, not {}",
+                    entry.inspect()
+                ))
+            })
+        })
+        .collect()
 }
 
 impl Loader<'_> {
     pub(super) fn standard(mut self, path: &str) -> Result<Config, ConfigError> {
         let own = self.read(path)?;
         let todo = find_upwards(TODO, dirname(path), None).next();
-        let todo = todo.map(|todo| self.read(&todo)).transpose()?;
+        let mut ignored = ignored(&own, path)?;
+        if let Some(todo) = todo {
+            ignored.extend(self::ignored(&self.read(&todo)?, &todo)?);
+        }
         let list = |map: &Map, key: &str| map.get(key).map(Value::list).unwrap_or_default();
 
         self.extend(GEMS.iter().map(|gem| (*gem).to_owned()));
@@ -112,6 +141,9 @@ impl Loader<'_> {
         all_cops.insert("DisabledByDefault".to_owned(), Value::Bool(true));
         all_cops.insert("Exclude".to_owned(), Value::Array(Vec::new()));
 
+        if matches!(own.get("plugins"), Some(Value::Map(_))) {
+            return Err(invalid(format!("`plugins` in {path} is not a list")));
+        }
         let plugins = list(&own, "plugins");
         let names = |plugin: &Value| extension_names(&Value::Array(vec![plugin.clone()]));
         let is_on = |gem: &str| {
@@ -119,17 +151,23 @@ impl Loader<'_> {
             switches.next_back().is_none_or(|plugin| !is_off(plugin))
         };
         let rules = [
-            ("standard", base_rules(wanted), true),
-            ("standard-custom", "config/base.yml".to_owned(), true),
+            ("standard", "standard-base", base_rules(wanted)),
+            (
+                "standard-custom",
+                "standard-custom",
+                "config/base.yml".to_owned(),
+            ),
             (
                 "standard-performance",
+                "standard-performance",
                 performance_rules(wanted),
-                is_on("standard-performance"),
             ),
         ];
         let mut listed = Vec::new();
-        for (gem, file, is_on) in rules {
-            if is_on && let Some(path) = presets::path(gem, &file) {
+        for (gem, plugin, file) in rules {
+            if is_on(plugin)
+                && let Some(path) = presets::path(gem, &file)
+            {
                 let layer = self.load(&File { path, uri: None })?;
                 enable(&mut map, layer, &mut listed);
             }
@@ -137,7 +175,7 @@ impl Loader<'_> {
         let others = plugins.iter().filter(|plugin| !is_off(plugin));
         self.extend(others.flat_map(names));
         for file in list(&own, "extend_config") {
-            self.extend_config(&file, &mut map)?;
+            self.extend_config(&file, dirname(path), &mut map)?;
         }
 
         let root = dirname(path).to_owned();
@@ -145,21 +183,9 @@ impl Loader<'_> {
         for pattern in IGNORED.iter().filter(|_| has_defaults) {
             exclude(&mut map, "AllCops", pattern, &root)?;
         }
-        for rule in [Some(&own), todo.as_ref()]
-            .into_iter()
-            .flatten()
-            .flat_map(|map| list(map, "ignore"))
-        {
-            match rule {
-                Value::Map(rule) => {
-                    let cops = rule.iter().take(1);
-                    for (pattern, cop) in cops.flat_map(|(pattern, cops)| {
-                        cops.strings().into_iter().map(move |cop| (pattern, cop))
-                    }) {
-                        exclude(&mut map, &cop, pattern, &root)?;
-                    }
-                }
-                rule => exclude(&mut map, "AllCops", &rule.to_string(), &root)?,
+        for (pattern, cops) in ignored {
+            for cop in cops {
+                exclude(&mut map, &cop, &pattern, &root)?;
             }
         }
         self.finish(map, Some(path.to_owned()))
@@ -167,11 +193,15 @@ impl Loader<'_> {
 
     fn ruby_version(&self, own: &Map, path: &str) -> Result<(f64, (u32, u32)), ConfigError> {
         let wanted = match own.get("ruby_version").filter(|version| version.truthy()) {
-            Some(version) => version.to_string(),
+            Some(version) => {
+                let version = version.to_string();
+                let version = version.trim();
+                if version.is_empty() { "0" } else { version }.to_owned()
+            }
             None => {
                 let base = dirname(path);
                 let lookup = self.context.lookup(own, None, base);
-                float_text(lookup.installed().unwrap_or(NEWEST_RUBY))
+                float_text(lookup.version_in_file().unwrap_or(NEWEST_RUBY))
             }
         };
         let wanted = parts(&wanted)
@@ -181,10 +211,15 @@ impl Loader<'_> {
         Ok((OLDEST_RUBY.max(version), wanted))
     }
 
-    fn extend_config(&mut self, file: &Value, map: &mut Map) -> Result<(), ConfigError> {
+    fn extend_config(
+        &mut self,
+        file: &Value,
+        base: &str,
+        map: &mut Map,
+    ) -> Result<(), ConfigError> {
         let name = file.to_string();
-        let path = find_upwards(&name, &self.context.cwd, None).next();
-        let path = path.unwrap_or_else(|| join(&self.context.cwd, &name));
+        let path = find_upwards(&name, base, None).next();
+        let path = path.unwrap_or_else(|| join(base, &name));
         let mut layer = self.load(&File { path, uri: None })?;
         if let Some(Value::Map(settings)) = layer.map.shift_remove("AllCops") {
             let known = section(map, "AllCops")?;

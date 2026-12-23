@@ -29,6 +29,11 @@ const EXTENSIONS: &[Extension] = &[
         cops: performance::COPS,
     },
     Extension {
+        gem: "rubocop-rails-omakase",
+        version: "1.1.0",
+        cops: &[],
+    },
+    Extension {
         gem: "standard",
         version: "1.57.0",
         cops: &[],
@@ -69,6 +74,13 @@ impl Registry for Cops {
     fn names(&self) -> &[&'static str] {
         &self.names
     }
+}
+
+pub(crate) fn is_extension_cop(name: &str) -> bool {
+    EXTENSIONS
+        .iter()
+        .flat_map(|extension| extension.cops)
+        .any(|cop| cop.name == name)
 }
 
 fn loaded(gems: &[String]) -> impl Iterator<Item = &'static CopDef> {

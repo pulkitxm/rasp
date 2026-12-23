@@ -80,11 +80,19 @@ fn check<'a>(node: Node<'a>, cx: &Cx<'a>) -> Option<()> {
         if name.contains(' ') || name.contains("::") {
             continue;
         }
+        let may_send_text = node.is_method("send")
+            && node
+                .receiver()
+                .is_some_and(|receiver| !receiver.is(Kind::Self_));
         let symbol = Value::Sym(name.to_owned()).inspect();
         cx.add(
             argument,
             format!("Use `{symbol}` instead of `{}`.", argument.source()),
-            |fix| fix.replace(argument, &symbol),
+            |fix| {
+                if !cx.keeps_code() || !may_send_text {
+                    fix.replace(argument, &symbol);
+                }
+            },
         );
     }
     Some(())

@@ -1,4 +1,4 @@
-use super::sources;
+use super::{is_shadowed, sources};
 use crate::ast::Node;
 use crate::cop::{Cop, CopDef, Cx};
 use crate::kind::Kind;
@@ -21,12 +21,12 @@ fn check<'a>(node: Node<'a>, cx: &Cx<'a>) -> Option<()> {
     let name = block.filter(|block| block.is(Kind::Blockarg))?.sym(0)?;
     let body = node.body()?;
     let is_assigned = |child: Node<'_>| child.is(Kind::Lvasgn) && child.sym(0) == Some(name);
-    let is_shadowed = body.is(Kind::Block)
+    let is_rebound = body.is(Kind::Block)
         && body
             .arguments()
             .iter()
             .any(|argument| argument.source() == name);
-    if is_shadowed || body.each_node().any(is_assigned) {
+    if is_rebound || body.each_node().any(is_assigned) {
         return None;
     }
     let calls: Vec<_> = body
@@ -46,10 +46,14 @@ fn check<'a>(node: Node<'a>, cx: &Cx<'a>) -> Option<()> {
         return None;
     }
     for call in calls.into_iter().filter(|call| !call.is_block_literal()) {
+        let is_other = cx.keeps_code() && is_shadowed(name, call, node);
         cx.add(
             call,
             format!("Use `yield` instead of `{name}.call`."),
             |fix| {
+                if is_other {
+                    return;
+                }
                 let arguments = sources(&call.arguments());
                 let text = if arguments.is_empty() {
                     "yield".to_owned()

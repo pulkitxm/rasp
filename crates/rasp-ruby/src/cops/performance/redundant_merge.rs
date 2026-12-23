@@ -112,15 +112,23 @@ fn check<'a>(node: Node<'a>, cx: &Cx<'a>) -> Option<()> {
         assignments.join("; "),
         node.source()
     );
-    let has_text = |lines: bool| {
-        node.descendants().any(|child| {
-            child.is_heredoc() || (lines && child.is_any_str() && child.is_multiline())
-        })
-    };
-    let is_fixable = count == 1 || (!has_text(false) && holds_statements(node));
+    let has_heredoc = |node: &Node<'_>| node.descendants().any(Node::is_heredoc);
+    let has_text = has_heredoc(&node)
+        || node
+            .descendants()
+            .any(|child| child.is_any_str() && child.is_multiline());
+    let parent = node.parent().filter(|_| count > 1);
+    let modifier = parent.filter(|parent| {
+        parent.is_any(&[Kind::If, Kind::While, Kind::Until]) && parent.is_modifier_form()
+    });
+    let loses_heredoc = has_heredoc(&node)
+        && (node.is_multiline()
+            || modifier.is_some()
+            || pairs[..pairs.len() - 1].iter().any(has_heredoc));
+    let is_fixable = !loses_heredoc && (count == 1 || holds_statements(node));
     let assigned = |padding: &str| {
         let joined = assignments.join("\n");
-        if has_text(true) {
+        if has_text {
             assignments.join(&format!("\n{padding}"))
         } else {
             joined.replace('\n', &format!("\n{padding}"))
@@ -131,10 +139,6 @@ fn check<'a>(node: Node<'a>, cx: &Cx<'a>) -> Option<()> {
             return;
         }
         let leading = leading_spaces(node);
-        let parent = node.parent().filter(|_| count > 1);
-        let modifier = parent.filter(|parent| {
-            parent.is_any(&[Kind::If, Kind::While, Kind::Until]) && parent.is_modifier_form()
-        });
         let Some(modifier) = modifier else {
             let text = parent.map_or_else(|| assignments.join("\n"), |_| assigned(leading));
             fix.replace(node, text);

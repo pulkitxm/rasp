@@ -818,7 +818,7 @@ fn a_rubocop_configuration_comes_before_standard() {
 
 #[test]
 fn what_standard_loads_beyond_its_own_gems_is_named() {
-    let own = "plugins:\n  - standard-rails\n  - rubocop-rspec: {enabled: false}\nextend_config:\n  - more.yml\n";
+    let own = "plugins:\n  - standard-rails\n  - rubocop-rails\n  - rubocop-rspec: {enabled: false}\nextend_config:\n  - more.yml\n";
     let files = [
         ("app/.standard.yml", own),
         (
@@ -838,6 +838,7 @@ fn what_standard_loads_beyond_its_own_gems_is_named() {
         left_out(&config),
         [
             Unsupported::Plugin("standard-rails".to_owned()),
+            Unsupported::Plugin("rubocop-rails".to_owned()),
             Unsupported::RequiredFile("./cop.rb".to_owned()),
             Unsupported::GemVersion {
                 gem: "standard".to_owned(),
@@ -846,4 +847,74 @@ fn what_standard_loads_beyond_its_own_gems_is_named() {
             },
         ]
     );
+}
+
+#[test]
+fn the_settings_of_standard_are_read_as_the_gem_reads_them() {
+    for (own, target) in [
+        ("ruby_version: ''\n", 20),
+        ("ruby_version: ' 3.2 '\n", 32),
+        ("ignore:\n  a.rb:\n    - Style/For\n", 34),
+    ] {
+        let config = Project::new("standard-values", &[("app/.standard.yml", own)]).config();
+        assert_eq!(config.target_ruby_version(), target, "{own}");
+    }
+    let own = "ignore:\n  a.rb:\n    - Style/For\n";
+    let project = Project::new("standard-mapping", &[("app/.standard.yml", own)]);
+    let path = project.path("app/a.rb");
+    let config = project.config();
+    assert!(!config.cop_relevant_file("Style/For", Path::new(&path)));
+    for own in [
+        "ignore: true\n",
+        "ignore: [5]\n",
+        "ignore: [{}]\n",
+        "ignore: [{a.rb: Style/For}]\n",
+        "plugins: {standard-performance: {enabled: false}}\n",
+        "ruby_version: new\n",
+    ] {
+        let project = Project::new("standard-invalid", &[("app/.standard.yml", own)]);
+        let error = project.store().for_dir(Path::new(&project.path("app")));
+        assert!(matches!(error, Err(ConfigError::Invalid(_))), "{own}");
+    }
+}
+
+#[test]
+fn the_files_that_standard_extends_are_found_next_to_it() {
+    let files = [
+        ("app/.standard.yml", ""),
+        (
+            "app/more.yml",
+            "AllCops: {ActiveSupportExtensionsEnabled: false}\n",
+        ),
+        ("app/api/.standard.yml", "extend_config: more.yml\n"),
+        (
+            "app/api/more.yml",
+            "AllCops: {ActiveSupportExtensionsEnabled: true}\n",
+        ),
+    ];
+    let project = Project::new("standard-nested", &files);
+    let store = project.store();
+    let config = store.for_dir(Path::new(&project.path("app/api"))).unwrap();
+    let setting = config.all_cops().get("ActiveSupportExtensionsEnabled");
+    assert_eq!(setting, Some(&Value::Bool(true)));
+}
+
+#[test]
+fn a_plugin_that_is_switched_off_is_not_loaded() {
+    for plugins in [
+        "[{rubocop-performance: {enabled: false}}]",
+        "{rubocop-performance: {enabled: false}}",
+    ] {
+        let own = format!("plugins: {plugins}\n");
+        let config = Project::new("plugin-off", &[("app/.rubocop.yml", &own)]).config();
+        assert!(!config.has_extension("rubocop-performance"), "{plugins}");
+    }
+}
+
+#[test]
+fn a_wrong_department_of_a_plugin_cop_is_a_warning() {
+    let own = "plugins: rubocop-performance\nPeformance/Detect: {Enabled: false}\n";
+    let config = Project::new("plugin-department", &[("app/.rubocop.yml", own)]).config();
+    assert_eq!(config.status("Performance/Detect"), Enabled::False);
+    assert!(config.warnings()[0].contains("replace it with Performance/Detect"));
 }

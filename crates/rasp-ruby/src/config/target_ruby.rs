@@ -71,7 +71,7 @@ impl Lookup<'_> {
             .map_or_else(|| found(DEFAULT, "default".to_owned()), Ok)
     }
 
-    pub(super) fn installed(&self) -> Option<f64> {
+    pub(super) fn version_in_file(&self) -> Option<f64> {
         self.named().map(|target| target.version)
     }
 

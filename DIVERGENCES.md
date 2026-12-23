@@ -481,6 +481,17 @@ result.should
 - `Lint/TopLevelReturnWithArgument` turns `return abort("no input")` into `return`, so the script ends without its message and with exit status 0. rasp applies it only when the argument is a value that runs nothing.
 - `Style/GuardClause` turns `if value = cache[:a]` with `return value` into `return value if value = cache[:a]`, where `value` is not defined yet. `Style/EmptyLiteral` turns `puts Hash.new.size` into `puts {}.size`, where `{}` is a block. `Style/MultipleComparison` calls the method in `gets.chomp == "a" || gets.chomp == "b"` once. The built-in cops keep this code.
 - `Style/RedundantRegexpArgument` turns `split(/\ /)` into `split(' ')`, which splits at any white space. `Style/RedundantRegexpEscape` turns `/[&\&]/` into the set operator `&&`, and `Style/RedundantRegexpCharacterClass` turns `/(a)\1[1]/` into the group number `\11`. The built-in cops keep this code too.
+- Many corrections of rubocop-performance 1.27.0 change what a program does. rasp reports these findings and keeps the code:
+  - `Performance/RedundantSplitRegexpArgument` for `split(/\ /)`, for a regular expression with the option `x` and for one with an escape such as `\e`, `\x20` or `\#\{`.
+  - `Performance/RedundantStringChars` for `chars.slice(1)`, which becomes an array, and for an index or range other than a number or a range from 0.
+  - `Performance/Caller` for a negative index and `Performance/BigDecimalWithNumericArgument` for digits after a 0, such as `BigDecimal("010")`, which becomes the octal number 8.
+  - `Performance/StringIdentifierArgument` for `send` on another object, such as `socket.send("ping", 0)`, and `Performance/ConstantRegexp` for a constant of a value, such as `self.class::PATTERN`.
+  - `Performance/RegexpMatch` for `match` without a receiver, for `a + b =~ pattern`, which would become `a + b&.match?(pattern)`, and where a later `$1` can still read the match.
+  - `Performance/RedundantBlockCall` and `Performance/BlockGivenWithExplicitBlock` where another method or block has a parameter with the same name, and the second also where the result of `block_given?` is not a condition.
+  - `Performance/ReverseEach` where the result of `each` is used, for example as the last line of a method, or where the block reads the list. `Performance/IoReadlines`, `flatten!` of `Performance/FlatMap` and `gsub!` of `Performance/Squeeze` where the result is used.
+  - `Performance/DoubleStartEndWith` for a receiver that changes with every call, such as `io.gets`, and `Performance/RedundantMatch` for a pattern with named groups, which would assign local variables.
+  - `Performance/RedundantMerge` where a heredoc would move away from its text, and in a condition or an argument.
+- A correction of a plugin cop that would delete a comment is left out as well.
 - `Standard/BlockSingleLineBraces` writes a block with `do` and `end` on one line with braces. A block with its own `rescue` or `ensure` cannot have braces, so the result of standard-custom 1.0.2 does not parse. rasp reports such a block and leaves it.
 - A comment such as `# encoding: iso-8859-1` that becomes active because an empty line above it would go away leaves the file as it is. The line ends after `__END__` stay as they are, since the program can read them.
 - When the corrections of a run would turn a file with valid syntax into one with a syntax error, rasp applies only those that keep the syntax valid.

@@ -1,3 +1,4 @@
+use super::is_result_used;
 use crate::ast::Node;
 use crate::cop::{Cop, CopDef, Cx};
 use crate::cops::shared::literal_regexp;
@@ -35,6 +36,9 @@ fn check<'a>(node: Node<'a>, cx: &Cx<'a>) -> Option<()> {
         node.loc_selector()?,
         format!("Use `{better}` instead of `{current}`."),
         |fix| {
+            if cx.keeps_code() && node.is_bang_method() && is_result_used(node) {
+                return;
+            }
             let dot = node.loc_dot().map_or("", Range::source);
             let text = to_string_literal(&repeated);
             fix.replace(node, format!("{}{dot}{better}({text})", receiver.source()));

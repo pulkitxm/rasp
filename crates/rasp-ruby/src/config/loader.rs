@@ -12,8 +12,7 @@ use super::path::{
     basename, dirname, expand, find_upwards, glob, is_absolute, join, parents, relative,
 };
 use super::presets;
-use super::registry::Qualified;
-use super::standard::is_standard;
+use super::standard::{is_off, is_standard};
 use super::target_ruby::{Lookup, smart_path};
 use super::validator::Validator;
 use super::value::{Map, Value};
@@ -232,7 +231,7 @@ impl<'a> Loader<'a> {
         let foreign = self
             .extensions
             .iter()
-            .filter(|name| !is_built_in(name) && !is_switched_off(name, &map));
+            .filter(|name| !is_built_in(name) && (is_standard || !is_switched_off(name, &map)));
         let foreign = foreign.map(|name| {
             if name.starts_with('.') || name.contains('/') {
                 Unsupported::RequiredFile(name.clone())
@@ -278,10 +277,21 @@ impl<'a> Loader<'a> {
     fn load_nested(&mut self, file: &File) -> Result<Layer, ConfigError> {
         let path = file.path.as_str();
         let mut map = self.read(path)?;
-        for key in ["plugins", "require"] {
-            let names = map.shift_remove(key).unwrap_or(Value::Nil);
-            self.extend(extension_names(&names));
-        }
+        let plugins = map.shift_remove("plugins").unwrap_or(Value::Nil);
+        let wanted = match &plugins {
+            Value::Map(plugins) => {
+                let is_wanted = |options: &Value| options.get("enabled").is_none_or(Value::truthy);
+                let plugins = plugins.iter().filter(|(_, options)| is_wanted(options));
+                plugins.map(|(name, _)| name.clone()).collect()
+            }
+            plugins => {
+                let plugins = plugins.list().into_iter().filter(|plugin| !is_off(plugin));
+                extension_names(&Value::Array(plugins.collect()))
+            }
+        };
+        self.extend(wanted);
+        let required = map.shift_remove("require").unwrap_or(Value::Nil);
+        self.extend(extension_names(&required));
         self.inherit_gems(&mut map)?;
         self.inherit_files(&mut map, file)?;
         map.shift_remove("inherit_from");
@@ -392,7 +402,7 @@ impl<'a> Loader<'a> {
         };
         let files = paths.iter().map(|path| presets::path(gem, path));
         let files = files.collect::<Option<_>>().ok_or(missing)?;
-        if let Some(used) = presets::version(gem) {
+        if let Some(used) = built_in_version(gem) {
             self.compare_version(gem, used);
         }
         Ok(files)
@@ -581,10 +591,8 @@ impl<'a> Loader<'a> {
             .iter()
             .filter(|name| !is_deprecated(name) && !foreign(name));
         for name in names {
-            let qualified = match self.extension_cop(name) {
-                Some(cop) => Qualified::without_department(name, cop),
-                None => registry::qualify(name, path)?,
-            };
+            let cops = self.defaults.keys().map(String::as_str);
+            let qualified = registry::qualify(name, path, cops.filter(|cop| cop.contains('/')))?;
             let smart = smart_path(path, &self.context.cwd);
             self.warnings.extend(
                 qualified
@@ -599,17 +607,6 @@ impl<'a> Loader<'a> {
             }
         }
         Ok(())
-    }
-
-    fn extension_cop(&self, name: &str) -> Option<String> {
-        if name.contains('/') || registry::is_base_name(name) {
-            return None;
-        }
-        let mut cops = self.defaults.keys().filter(|cop| {
-            cop.strip_suffix(name)
-                .is_some_and(|department| department.ends_with('/'))
-        });
-        cops.next().filter(|_| cops.next().is_none()).cloned()
     }
 
     fn check(&mut self, map: &mut Map, path: &str) -> Result<(), ConfigError> {

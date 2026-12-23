@@ -5,6 +5,7 @@ use std::ops::Deref;
 use crate::ast::Node;
 use crate::comment_config::CommentConfig;
 use crate::config::{Config, CopConfig};
+use crate::cops::is_extension_cop;
 use crate::cover::Cover;
 use crate::file::SourceFile;
 use crate::kind::Kind;
@@ -271,6 +272,20 @@ impl<'a> Cx<'a> {
         )
     }
 
+    fn loses_comment(&self, corrector: &Corrector<'a>) -> bool {
+        self.keeps_code()
+            && is_extension_cop(self.def.name)
+            && corrector.edits().iter().any(|(begin, end, text)| {
+                let first = self
+                    .comments
+                    .partition_point(|comment| comment.range.begin_pos() < *begin);
+                self.comments[first..]
+                    .iter()
+                    .take_while(|comment| comment.range.begin_pos() < *end)
+                    .any(|comment| !text.contains(comment.text()))
+            })
+    }
+
     #[must_use]
     pub const fn keeps_code(&self) -> bool {
         self.options.keep_code
@@ -344,7 +359,7 @@ impl<'a> Cx<'a> {
                 self.abort();
                 return false;
             }
-            if !corrector.is_empty() {
+            if !corrector.is_empty() && !self.loses_comment(corrector) {
                 if self.correcting {
                     if self.corrector.borrow_mut().merge(corrector).is_err() {
                         self.abort();

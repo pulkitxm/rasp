@@ -53,7 +53,7 @@ const CHANGING_READERS: &[&str] = &[
     "take",
 ];
 
-fn changes_on_every_call(variable: Node<'_>) -> bool {
+pub(crate) fn changes_on_every_call(variable: Node<'_>) -> bool {
     variable.each_node().any(|part| {
         part.is_any_block()
             || (part.is_call()

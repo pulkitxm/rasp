@@ -403,9 +403,14 @@ fn unreadable_on_purpose(path: &Path, text: &str, config: &Config) -> Option<Str
     }
     let version = config.target_ruby_version();
     let source = Source::new(&path.to_string_lossy(), text.to_owned());
+    let setting = if config.is_standard() {
+        "ruby_version in .standard.yml"
+    } else {
+        "TargetRubyVersion in .rubocop.yml"
+    };
     (version < NEWEST_RUBY && parse(&source, NEWEST_RUBY).is_valid()).then(|| {
         format!(
-            "{name} needs a newer Ruby than {}.{}, the version RuboCop finds for it, so it was left unformatted; set TargetRubyVersion in .rubocop.yml",
+            "{name} needs a newer Ruby than {}.{}, the version RuboCop finds for it, so it was left unformatted; set {setting}",
             version.div_euclid(10),
             version.rem_euclid(10)
         )
@@ -689,6 +694,7 @@ fn split(root: &Path, files: &[PathBuf]) -> Split {
     };
     for (file, engine) in engines {
         match engine {
+            Ok(Engine::BuiltIn(config)) if config.is_standard() && is_skipped(&config, file) => {}
             Ok(Engine::BuiltIn(config)) => split.built_in.push((file.clone(), config)),
             Ok(Engine::Installed(fallback)) => split.installed.push((file.clone(), fallback)),
             Ok(Engine::Left(error)) => {

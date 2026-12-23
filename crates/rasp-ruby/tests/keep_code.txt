@@ -1,0 +1,138 @@
+@@ Performance/RedundantSplitRegexpArgument
+x.split(/\ /)
+@@ Performance/RedundantSplitRegexpArgument
+x.split(/ , /x)
+@@ Performance/RedundantSplitRegexpArgument
+x.split(/\e/)
+@@ Performance/RedundantSplitRegexpArgument
+x.split(/\x20/)
+@@ Performance/RedundantSplitRegexpArgument
+x.split(/\u0020/)
+@@ Performance/RedundantSplitRegexpArgument
+x.split(/\#\{a\}/)
+@@ Performance/RedundantSplitRegexpArgument
+x.split(/a\K/)
+@@ Performance/RedundantStringChars
+x.chars.slice(1)
+@@ Performance/RedundantStringChars
+x.chars[5..]
+@@ Performance/RedundantStringChars
+x.chars[-2..-1]
+@@ Performance/RedundantStringChars
+x.chars[a]
+@@ Performance/RedundantStringChars
+x.chars.first(a ? 1 : 2)
+@@ Performance/Caller
+x = caller[-1]
+@@ Performance/Caller
+x = caller(-1).first
+@@ Performance/BigDecimalWithNumericArgument
+BigDecimal("010")
+@@ Performance/BigDecimalWithNumericArgument
+"017".to_d
+@@ Performance/StringIdentifierArgument
+socket.send("ping", 0)
+@@ Performance/StringIdentifierArgument
+socket.send("ping")
+@@ Performance/ConstantRegexp
+x =~ /#{self.class::P}x/
+@@ Performance/ConstantRegexp
+x =~ /#{k::V}/
+@@ Performance/ConstantRegexp
+x =~ /#{Regexp.escape(k::V)}/
+@@ Performance/RegexpMatch
+if match("(")
+  a
+end
+@@ Performance/RegexpMatch
+if a + b =~ re
+  c
+end
+@@ Performance/RegexpMatch
+if "x" * 2 !~ re
+  c
+end
+@@ Performance/RegexpMatch
+if a =~ /(\d+)/
+  b
+end
+if c && b =~ /(z)/
+  d
+end
+x = $1
+@@ Performance/RegexpMatch
+loop do
+  x = $1
+  if a =~ /(b)/
+    c
+  end
+end
+@@ Performance/RedundantBlockCall
+def f(list, &block)
+  n = 1
+  list.each { |block| p block.call }
+  n
+end
+@@ Performance/RedundantBlockCall
+def f(&block)
+  a
+  g = ->(block) { block.call }
+end
+@@ Performance/RedundantBlockCall
+def f(o, &block)
+  a
+  def o.run(block)
+    block.call
+  end
+end
+@@ Performance/RedundantMatch
+if /(?<n>\d)/.match(s)
+  a
+end
+@@ Performance/FlatMap
+x = a.map { |b| b }.flatten!(1)
+@@ Performance/Squeeze
+if s.gsub!(/a+/, "a")
+  b
+end
+@@ Performance/ReverseEach
+def f(a)
+  a.reverse.each { |b| p b }
+end
+@@ Performance/ReverseEach
+a.reverse.each { |b| a.delete(b) }
+@@ Performance/DoubleStartEndWith
+io.gets.start_with?("a") || io.gets.start_with?("b")
+@@ Performance/IoReadlines
+x = io.readlines.each { |line| p line }
+@@ Performance/BlockGivenWithExplicitBlock
+def f(&block)
+  x = block_given?
+end
+@@ Performance/BlockGivenWithExplicitBlock
+def f(&block)
+  a { |block| b if block_given? }
+end
+@@ Performance/DoubleStartEndWith
+s.start_with?("a") || # why
+  s.start_with?("b")
+@@ Performance/SortReverse
+a.sort do |b, c| # why
+  c <=> b
+end
+@@ Performance/CompareWithBlock
+a.sort { |b, c| b.d <=> c.d # why
+}
+@@ Performance/BindCall
+a.bind(b) # why
+  .call(c)
+@@ Performance/ReverseFirst
+a.reverse # why
+  .first(2)
+@@ Performance/FlatMap
+a.map { |b| b } # why
+  .flatten(1)
+@@ Performance/Squeeze
+a.gsub( # why
+  /b+/, "b"
+)

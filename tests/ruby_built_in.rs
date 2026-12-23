@@ -1009,3 +1009,21 @@ fn standard_is_followed_without_a_rubocop_configuration() {
     assert_eq!(project.read("a.rb"), fixed);
     assert_eq!(project.read("old.rb"), source);
 }
+
+#[test]
+fn a_nested_standard_configuration_ignores_its_files() {
+    let text = "puts 'a'\n";
+    let project = Project::new(&[
+        ("api/.standard.yml", "ignore:\n  - old/**/*\n"),
+        ("api/a.rb", text),
+        ("api/old/a.rb", text),
+        ("api/db/schema.rb", text),
+        ("api/bin/a.rb", text),
+    ]);
+    let output = project.rasp(&["lint", "--fix", "."]);
+    assert!(output.status.success(), "{}", shown(&output));
+    assert_eq!(project.read("api/a.rb"), "puts \"a\"\n");
+    for ignored in ["api/old/a.rb", "api/db/schema.rb", "api/bin/a.rb"] {
+        assert_eq!(project.read(ignored), text, "{ignored}");
+    }
+}

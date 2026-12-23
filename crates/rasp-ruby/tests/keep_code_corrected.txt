@@ -1,0 +1,145 @@
+@@ Performance/RedundantSplitRegexpArgument
+x.split(/,/)
+==
+x.split(",")
+@@ Performance/RedundantSplitRegexpArgument
+x.split(/\.\n/)
+==
+x.split(".\n")
+@@ Performance/RedundantStringChars
+x.chars.first(3)
+==
+x[0...3].chars
+@@ Performance/RedundantStringChars
+x.chars[0..2]
+==
+x[0..2].chars
+@@ Performance/RedundantStringChars
+x.chars[-1]
+==
+x[-1]
+@@ Performance/Caller
+x = caller(2)[1]
+==
+x = caller(3..3).first
+@@ Performance/BigDecimalWithNumericArgument
+BigDecimal("10")
+==
+BigDecimal(10)
+@@ Performance/StringIdentifierArgument
+send("ping")
+==
+send(:ping)
+@@ Performance/StringIdentifierArgument
+a.public_send("ping")
+==
+a.public_send(:ping)
+@@ Performance/ConstantRegexp
+x =~ /#{A::B}x/
+==
+x =~ /#{A::B}x/o
+@@ Performance/RegexpMatch
+if a + b =~ /c/
+  d
+end
+==
+if /c/.match?(a + b)
+  d
+end
+@@ Performance/RegexpMatch
+if a[0] =~ re
+  d
+end
+==
+if a[0]&.match?(re)
+  d
+end
+@@ Performance/RegexpMatch
+if a =~ /b/
+  c
+elsif b =~ /(d)/
+  x = $1
+end
+==
+if /b/.match?(a)
+  c
+elsif b =~ /(d)/
+  x = $1
+end
+@@ Performance/RedundantBlockCall
+def f(&block)
+  a { |b| block.call(b) }
+end
+==
+def f(&block)
+  a { |b| yield(b) }
+end
+@@ Performance/Squeeze
+def f(s)
+  s.gsub!(/a+/, "a")
+  s
+end
+==
+def f(s)
+  s.squeeze!('a')
+  s
+end
+@@ Performance/ReverseEach
+def f(a)
+  a.reverse.each { |b| p b }
+  nil
+end
+==
+def f(a)
+  a.reverse_each { |b| p b }
+  nil
+end
+@@ Performance/DoubleStartEndWith
+s.start_with?("a") || s.start_with?("b")
+==
+s.start_with?("a", "b")
+@@ Performance/BlockGivenWithExplicitBlock
+def f(&block)
+  a if block_given?
+end
+==
+def f(&block)
+  a if block
+end
+@@ Performance/FlatMap
+a.map { |b|
+  c # why
+}.flatten(1)
+==
+a.flat_map { |b|
+  c # why
+}
+@@ Performance/RedundantMerge
+@h.merge!(a: 1, c: <<~X)
+  b
+X
+==
+@h[:a] = 1
+@h[:c] = <<~X
+  b
+X
+@@ Performance/RedundantMerge
+@h.merge!(a: <<~X, c: 1)
+  b
+X
+@g.merge!(a: 1)
+==
+@h.merge!(a: <<~X, c: 1)
+  b
+X
+@g[:a] = 1
+@@ Standard/BlockSingleLineBraces
+zed do |x| x end
+foo do x; rescue; 2 end
+foo do x; ensure 2 end
+foo do x rescue 2 end
+==
+zed { |x| x }
+foo do x; rescue; 2 end
+foo do x; ensure 2 end
+foo { x rescue 2 }

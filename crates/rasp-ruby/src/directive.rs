@@ -7,7 +7,7 @@ const MODES: &str = "disable-next|enable-next|todo-next|disable|enable|todo|push
 crate::regexes! {
     MARKER = r"\A#\s*rubocop\s*:\s*";
     DIRECTIVE = r"#\s*rubocop\s*:\s*((?:disable-next|enable-next|todo-next|disable|enable|todo|push|next|pop))\b(?:\s+(all|(?:([A-Za-z]\w+/)*(?:[A-Za-z]\w+)\s*,\s*)*([A-Za-z]\w+/)*(?:[A-Za-z]\w+))|\s+([+\-](?:[A-Za-z]\w+/)*[A-Za-z]\w+(?:\s+[+\-](?:[A-Za-z]\w+/)*[A-Za-z]\w+)*))?";
-    STANDARD_DIRECTIVE = r"#\s*(?:standard|rubocop)\s*:\s*((?:disable|enable|todo))\b(?:\s+(all|(?:([A-Za-z]\w+/)*(?:[A-Za-z]\w+)\s*,\s*)*([A-Za-z]\w+/)*(?:[A-Za-z]\w+))|\s+([+\-](?:[A-Za-z]\w+/)*[A-Za-z]\w+(?:\s+[+\-](?:[A-Za-z]\w+/)*[A-Za-z]\w+)*))?";
+    STANDARD_DIRECTIVE = r"#\s*(?:standard|rubocop)\s*:\s*((?:disable|enable|todo))\b\s*(all|(?:([A-Za-z]\w+/)*(?:[A-Za-z]\w+)\s*,\s*)*([A-Za-z]\w+/)*(?:[A-Za-z]\w+))";
     WITHOUT_NAME = r"\A#\s*rubocop\s*:\s*((?:disable-next|enable-next|todo-next|disable|enable|todo|push|next|pop))\b\s*\z";
     ONLY_HASH = r"\A#\s*\z";
 }

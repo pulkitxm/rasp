@@ -116,20 +116,6 @@ fn join_url(base: &str, url: &str) -> String {
     format!("{}/{url}", &base[..folder])
 }
 
-#[must_use]
-pub fn is_department(name: &str) -> bool {
-    registry::is_department(name)
-}
-
-pub fn full_cop_name(name: &str) -> Result<Option<String>, ConfigError> {
-    let qualified = registry::qualify(name, "")?.name;
-    Ok(if qualified.contains('/') {
-        Some(qualified)
-    } else {
-        obsoletion::full_old_name(name).map(str::to_owned)
-    })
-}
-
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Unsupported {
     Plugin(String),
@@ -384,10 +370,26 @@ impl Config {
     }
 
     pub fn is_known_cop(&self, name: &str) -> Result<bool, ConfigError> {
-        Ok(is_department(name)
-            || self.registry.is_department(name)
+        Ok(self.registry.is_department(name)
             || self.is_registered(name)
-            || registry::is_cop(&registry::qualify(name, "")?.name))
+            || self.is_registered(&self.qualify(name)?))
+    }
+
+    pub fn full_cop_name(&self, name: &str) -> Result<Option<String>, ConfigError> {
+        let qualified = self.qualify(name)?;
+        Ok(if qualified.contains('/') {
+            Some(qualified)
+        } else {
+            obsoletion::full_old_name(name).map(str::to_owned)
+        })
+    }
+
+    fn qualify(&self, name: &str) -> Result<String, ConfigError> {
+        if registry::is_cop(name) {
+            return Ok(name.to_owned());
+        }
+        let cops = self.registry.names().iter().copied();
+        Ok(registry::qualify(name, "", cops)?.name)
     }
 
     fn is_registered(&self, name: &str) -> bool {
@@ -435,7 +437,7 @@ impl Config {
         if obsoletion::is_deprecated(name) {
             return CopConfig(section(name).unwrap_or_default());
         }
-        let name = registry::qualify(name, "").map_or_else(|_| name.to_owned(), |found| found.name);
+        let name = self.qualify(name).unwrap_or_else(|_| name.to_owned());
         let mut config = section(&name).unwrap_or_default();
         let enabled = self.enabled_value(&name, &config);
         config.insert("Enabled".to_owned(), enabled);

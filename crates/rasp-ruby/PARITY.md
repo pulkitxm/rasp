@@ -32,7 +32,8 @@ Other checks:
 - The 52 cops of rubocop-performance 1.27.0, each alone, on 40930 files of the source archives below and
   with 2 sets of options, Ruby 3.1 and 3.4: 12193 results with offenses, 29040 lines of offenses and
   corrections. 2 files differ, because the plugin stops with an error on them: `EncodingError` in
-  `Performance/StringIdentifierArgument` and `ClobberingError` in `Performance/DeletePrefix`.
+  `Performance/StringIdentifierArgument` and `ClobberingError` in `Performance/DeletePrefix`. This compares
+  the corrections of the plugin. `rasp lint --fix` leaves some of them out, as DIVERGENCES.md says.
 - 8 cops with the options of rubocop-rails-omakase 1.1.0 that differ from the defaults, on every fourth
   of these files: 180925 lines, all identical.
 - The settings of all cops that a `.standard.yml` leads to, in 28 made-up projects with the options of
@@ -184,6 +185,7 @@ For the first four, rasp runs an installed RuboCop when there is one that fits. 
 rest of the configuration and names what it left out. These gaps are the ones that remain then:
 
 - Cops of plugins such as rubocop-rails or standard-rails, except rubocop-performance and standard-custom. The settings that these plugins change for RuboCop's own cops are followed.
+- A plugin with `enabled: false` in a `.standard.yml` is switched off, also standard-base, standard-custom and standard-performance, with which standard 1.57.0 stops with an error.
 - `fix`, `format` and `parallel` in a `.standard.yml`, which are options of the command `standardrb`.
 - The project index (`AllCops/UseProjectIndex`, off by default).
 - ERB in a `.rubocop.yml` that does more than read settings, and a remote configuration that is not in the cache.

@@ -1,6 +1,3 @@
-use std::collections::HashMap;
-use std::sync::LazyLock;
-
 use super::ConfigError;
 use super::defaults::DEFAULTS;
 
@@ -15,16 +12,6 @@ pub(super) const DEPARTMENTS: [&str; 9] = [
     "Security",
     "Style",
 ];
-
-static BY_NAME: LazyLock<HashMap<&'static str, Vec<&'static str>>> = LazyLock::new(|| {
-    let mut names: HashMap<&str, Vec<&str>> = HashMap::new();
-    for cop in cop_names() {
-        if let Some((_, name)) = cop.split_once('/') {
-            names.entry(name).or_default().push(cop);
-        }
-    }
-    names
-});
 
 pub fn cop_names() -> impl Iterator<Item = &'static str> {
     DEFAULTS
@@ -96,40 +83,29 @@ pub(super) struct Qualified {
     pub(super) warnings: Vec<String>,
 }
 
-impl Qualified {
-    pub(super) fn without_department(name: &str, cop: String) -> Self {
-        Self {
-            name: cop,
-            warnings: vec![no_department(name)],
-        }
-    }
+fn base_name(cop: &str) -> &str {
+    cop.rsplit_once('/').map_or(cop, |(_, name)| name)
 }
 
-fn no_department(name: &str) -> String {
-    format!("no department given for {name}.")
-}
-
-pub(super) fn is_base_name(name: &str) -> bool {
-    BY_NAME.contains_key(name)
-}
-
-pub(super) fn qualify(name: &str, path: &str) -> Result<Qualified, ConfigError> {
+pub(super) fn qualify<'a>(
+    name: &str,
+    path: &str,
+    cops: impl Iterator<Item = &'a str> + Clone,
+) -> Result<Qualified, ConfigError> {
     let mut warnings = Vec::new();
     let badge = Badge::parse(name);
     let full_name = badge.full_name();
-    if is_cop(&full_name) {
+    if full_name.contains('/') && cops.clone().any(|cop| cop == full_name) {
         return Ok(Qualified {
             name: name.to_owned(),
             warnings,
         });
     }
-    if badge.department.is_none() && is_base_name(name) {
-        warnings.push(no_department(name));
+    if badge.department.is_none() && cops.clone().any(|cop| base_name(cop) == name) {
+        warnings.push(format!("no department given for {name}."));
     }
-    let candidates = BY_NAME
-        .get(badge.cop.as_str())
-        .map_or(&[][..], Vec::as_slice);
-    let name = match candidates {
+    let candidates: Vec<&str> = cops.filter(|cop| base_name(cop) == badge.cop).collect();
+    let name = match candidates.as_slice() {
         [] => name.to_owned(),
         [cop] => {
             if badge.department.is_some() {

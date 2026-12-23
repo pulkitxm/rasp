@@ -78,7 +78,12 @@ fn check_call<'a>(cx: &Cx<'a>, node: Node<'a>) {
 }
 
 fn is_modifier_rescue(rescue: Node<'_>) -> bool {
-    rescue.body().is_some()
+    let follows_directly = |body: Node<'_>| {
+        let handler = rescue.node(1).map_or(rescue.end_pos(), Node::begin_pos);
+        let between = body.range().end().with_end(handler);
+        !between.source().contains([';', '\n'])
+    };
+    rescue.body().is_some_and(follows_directly)
         && rescue.else_branch().is_none()
         && matches!(
             rescue.resbody_branches().as_slice(),

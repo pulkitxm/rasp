@@ -55,6 +55,7 @@ mod zip_without_block;
 
 use crate::ast::Node;
 use crate::cop::CopDef;
+use crate::kind::Kind;
 
 const ENUMERABLE_METHODS: &[&str] = &[
     "all?",
@@ -124,6 +125,53 @@ const ENUMERABLE_METHODS: &[&str] = &[
 fn sources(nodes: &[Node<'_>]) -> String {
     let sources: Vec<_> = nodes.iter().map(|node| node.source()).collect();
     sources.join(", ")
+}
+
+fn is_shadowed(name: &str, node: Node<'_>, method: Node<'_>) -> bool {
+    node.ancestors()
+        .take_while(|ancestor| !ancestor.same(method))
+        .any(|ancestor| {
+            let is_scope = ancestor.is_any(&[
+                Kind::Def,
+                Kind::Defs,
+                Kind::Class,
+                Kind::Module,
+                Kind::Sclass,
+            ]);
+            is_scope
+                || ancestor.is_any_block()
+                    && ancestor
+                        .arguments()
+                        .into_iter()
+                        .flat_map(Node::each_node)
+                        .any(|argument| argument.sym(0) == Some(name))
+        })
+}
+
+fn is_result_used(node: Node<'_>) -> bool {
+    let Some(parent) = node.parent() else {
+        return false;
+    };
+    let is_last = parent
+        .last_child()
+        .node()
+        .is_some_and(|last| last.same(node));
+    let is_condition = parent.node(0).is_some_and(|first| first.same(node));
+    match parent.kind() {
+        Kind::Begin | Kind::Kwbegin => is_last && is_result_used(parent),
+        Kind::If | Kind::Case => is_condition || is_result_used(parent),
+        Kind::When | Kind::Rescue | Kind::Resbody | Kind::Ensure => is_result_used(parent),
+        Kind::While | Kind::Until | Kind::WhilePost | Kind::UntilPost => is_condition,
+        Kind::For => !is_last,
+        Kind::Class | Kind::Module | Kind::Sclass => !is_last,
+        Kind::Def => !is_last || parent.method_name() != "initialize",
+        kind if kind.is_any_block() && is_condition => is_result_used(parent),
+        kind if kind.is_any_block() => {
+            let method = parent.method_name();
+            !(method.starts_with("each") || method == "times")
+        }
+        _ => true,
+    }
 }
 
 pub static COPS: &[&CopDef] = &[

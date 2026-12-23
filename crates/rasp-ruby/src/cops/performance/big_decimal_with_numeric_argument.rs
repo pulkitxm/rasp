@@ -46,7 +46,11 @@ fn check<'a>(node: Node<'a>, cx: &Cx<'a>) -> Option<()> {
     } else if is_digits(number) {
         let digits = number.str_value()?;
         let message = "Convert string literal to integer and pass it to `BigDecimal`.";
+        let is_octal = digits.len() > 1 && digits.starts_with('0');
         cx.add(number, message, |fix| {
+            if cx.keeps_code() && is_octal {
+                return;
+            }
             if is_conversion {
                 fix.replace(node, format!("{digits}.to_d"));
             } else {

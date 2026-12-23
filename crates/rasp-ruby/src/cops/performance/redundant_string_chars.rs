@@ -19,6 +19,22 @@ crate::patterns! {
 
 struct RedundantStringChars;
 
+fn is_same_part(method: &str, argument: Option<Node<'_>>) -> bool {
+    argument.is_none_or(|argument| match argument.kind() {
+        Kind::Int => method != "slice",
+        Kind::Irange | Kind::Erange => argument
+            .node(0)
+            .is_some_and(|begin| begin.child(0).int() == Some(0)),
+        kind => {
+            matches!(method, "first" | "take")
+                && matches!(
+                    kind,
+                    Kind::Lvar | Kind::Ivar | Kind::Cvar | Kind::Gvar | Kind::Const
+                )
+        }
+    })
+}
+
 fn check<'a>(node: Node<'a>, cx: &Cx<'a>) -> Option<()> {
     let chars = CHARS.captures(node)?[0].node()?;
     let (method, arguments) = (node.method_name(), node.arguments());
@@ -46,7 +62,11 @@ fn check<'a>(node: Node<'a>, cx: &Cx<'a>) -> Option<()> {
     cx.add(
         chars.loc_selector()?.with_end(node.end_pos()),
         format!("Use `{better}` instead of `{current}`."),
-        |fix| fix.replace(dot.with_end(node.end_pos()), &better),
+        |fix| {
+            if !cx.keeps_code() || is_same_part(method, first.copied()) {
+                fix.replace(dot.with_end(node.end_pos()), &better);
+            }
+        },
     );
     Some(())
 }

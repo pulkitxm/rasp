@@ -4,7 +4,6 @@ const ROOT: &str = "bundled:";
 
 struct Preset {
     gem: &'static str,
-    version: &'static str,
     files: &'static [(&'static str, &'static str)],
 }
 
@@ -20,7 +19,6 @@ macro_rules! config {
 const PRESETS: &[Preset] = &[
     Preset {
         gem: "rubocop-rails-omakase",
-        version: "1.1.0",
         files: &[(
             "rubocop.yml",
             include_str!("presets/rubocop-rails-omakase.yml"),
@@ -28,7 +26,6 @@ const PRESETS: &[Preset] = &[
     },
     Preset {
         gem: "standard",
-        version: "1.57.0",
         files: config!(
             "standard",
             "base.yml",
@@ -51,7 +48,6 @@ const PRESETS: &[Preset] = &[
     },
     Preset {
         gem: "standard-performance",
-        version: "1.9.0",
         files: config!(
             "standard-performance",
             "base.yml",
@@ -64,17 +60,12 @@ const PRESETS: &[Preset] = &[
     },
     Preset {
         gem: "standard-custom",
-        version: "1.0.2",
         files: config!("standard-custom", "base.yml"),
     },
 ];
 
 fn preset(gem: &str) -> Option<&'static Preset> {
     PRESETS.iter().find(|preset| preset.gem == gem)
-}
-
-pub(super) fn version(gem: &str) -> Option<&'static str> {
-    preset(gem).map(|preset| preset.version)
 }
 
 pub(super) fn path(gem: &str, file: &str) -> Option<String> {

@@ -25,12 +25,30 @@ fn replacement(content: &str) -> String {
             continue;
         }
         let Some(escaped) = chars.next() else { break };
-        if matches!(escaped, 'n' | '"' | '\'' | '\\' | 't' | 'b' | 'f' | 'r') {
+        if SPECIAL.contains(&escaped) {
             text.push('\\');
         }
         text.push(escaped);
     }
     text
+}
+
+const SPECIAL: &[char] = &['n', '"', '\'', '\\', 't', 'b', 'f', 'r'];
+
+fn is_same_split(regexp: Node<'_>, text: &str) -> bool {
+    let content = regexp.regexp_content();
+    let mut chars = content.chars();
+    let mut has_other_escapes = false;
+    while let Some(c) = chars.next() {
+        has_other_escapes |= c == '\\'
+            && chars
+                .next()
+                .is_some_and(|c| !SPECIAL.contains(&c) && !c.is_ascii_punctuation() && c != ' ');
+    }
+    !has_other_escapes
+        && !regexp.has_regexp_option("x")
+        && text != " "
+        && !["#{", "#$", "#@"].iter().any(|mark| text.contains(mark))
 }
 
 fn check<'a>(node: Node<'a>, cx: &Cx<'a>) -> Option<()> {
@@ -44,7 +62,10 @@ fn check<'a>(node: Node<'a>, cx: &Cx<'a>) -> Option<()> {
     let content = regexp.regexp_content();
     if content != " " && DETERMINISTIC.is_match(regexp.source()) {
         cx.add(regexp, "Use string as argument instead of regexp.", |fix| {
-            fix.replace(regexp, format!("\"{}\"", replacement(&content)));
+            let text = replacement(&content);
+            if !cx.keeps_code() || is_same_split(regexp, &text) {
+                fix.replace(regexp, format!("\"{text}\""));
+            }
         });
     }
     Some(())
