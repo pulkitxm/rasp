@@ -10,7 +10,7 @@ use self::config::settings;
 use self::fixed::{Fixed, Setup, UNPARSABLE, Use, same_code};
 use self::limits::Limits;
 use super::lint_cache::Linted;
-use super::{FileFailure, Found};
+use super::{Corrected, FileFailure, Found};
 use crate::diagnostic::Severity;
 use crate::fmt::Left;
 
@@ -140,33 +140,48 @@ fn ignored(root: &Path, ignore: &IgnoreFile, file: &Path) -> bool {
     paths_from_path_with_options(file.to_path_buf(), options).is_empty()
 }
 
-pub(crate) fn fix(_: &Path, files: &[PathBuf]) -> Result<usize> {
+pub(crate) fn fix(root: &Path, files: &[PathBuf]) -> super::Fixed {
     quiet();
-    let results: Vec<_> =
-        crate::fmt::on_large_stacks(|| files.par_iter().map(|file| rewrite(file)).collect())?;
-    let mut fixed = 0;
+    let mut fixed = super::Fixed::default();
+    let results: Result<Vec<_>> =
+        crate::fmt::on_large_stacks(|| files.par_iter().map(|file| rewrite(file)).collect());
+    let results = match results {
+        Ok(results) => results,
+        Err(error) => return Err(error).into(),
+    };
     for (file, result) in files.iter().zip(results) {
         match result {
-            Ok(changed) => fixed += usize::from(changed),
-            Err(error) => crate::skipped::report(file, &format!("{error:#}")),
+            Ok(Rewritten::Corrected(corrected)) => fixed.save([corrected]),
+            Ok(Rewritten::Skipped(reason)) => crate::skipped::report(file, &reason),
+            Ok(Rewritten::Unread) => {}
+            Err(error) => {
+                let path = crate::engine::relative(root, file);
+                fixed.fail(error.context(format!("cannot fix {path}")));
+            }
         }
     }
-    Ok(fixed)
+    fixed
 }
 
-fn rewrite(file: &Path) -> Result<bool> {
+enum Rewritten {
+    Corrected(Corrected),
+    Skipped(String),
+    Unread,
+}
+
+fn rewrite(file: &Path) -> Result<Rewritten> {
     let Ok(text) = std::fs::read_to_string(file) else {
-        return Ok(false);
+        return Ok(Rewritten::Unread);
     };
-    match fix_file(file, &text)? {
-        Fixed::Text(updated) if updated != text => {
-            crate::engine::overwrite(file, &text, &updated)?;
-            Ok(true)
-        }
-        Fixed::Text(_) => Ok(false),
-        Fixed::Unparsed(unparsed) => Err(anyhow!("it {unparsed}")),
-        Fixed::Refused(difference) => Err(refused(&difference)),
-    }
+    Ok(match fix_file(file, &text)? {
+        Fixed::Text(after) => Rewritten::Corrected(Corrected {
+            path: file.to_owned(),
+            before: text.into_bytes(),
+            after: after.into_bytes(),
+        }),
+        Fixed::Unparsed(unparsed) => Rewritten::Skipped(format!("it {unparsed}")),
+        Fixed::Refused(difference) => Rewritten::Skipped(format!("{:#}", refused(&difference))),
+    })
 }
 
 fn fix_file(file: &Path, text: &str) -> Result<Fixed> {
