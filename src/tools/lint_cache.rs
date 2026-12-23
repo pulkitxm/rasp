@@ -346,25 +346,23 @@ mod tests {
         look_up(root, vec![root.join("a.sql")], results, false)
     }
 
-    fn lint(root: &Path, used: &str, after: &str) {
-        let settings = root.join(".sqruff");
-        let run = prepared(root);
-        std::fs::write(&settings, used).unwrap();
-        let fresh = crate::tools::sql::lint(root, &run.misses).unwrap();
-        std::fs::write(&settings, after).unwrap();
-        run.finish(&fresh);
-    }
-
     #[test]
     fn findings_under_settings_that_were_there_for_a_moment_are_not_kept() {
         let dir = tempfile::tempdir().unwrap();
         let root = dir.path();
+        let settings = root.join(".sqruff");
         let own = "[sqruff]\nmax_line_length = 80\n";
+        let other = "[sqruff]\nmax_line_length = 90\n";
         std::fs::write(root.join("a.sql"), "SELECT a FROM b;\n").unwrap();
-        std::fs::write(root.join(".sqruff"), own).unwrap();
-        lint(root, "[sqruff]\nmax_line_length = 90\n", own);
-        assert_eq!(prepared(root).misses.len(), 1);
-        lint(root, own, own);
-        assert!(prepared(root).misses.is_empty());
+        for (used, unknown) in [(other, 1), (own, 0)] {
+            std::fs::write(&settings, own).unwrap();
+            let run = prepared(root);
+            assert_eq!(run.misses.len(), 1);
+            std::fs::write(&settings, used).unwrap();
+            let fresh = crate::tools::sql::lint(root, &run.misses).unwrap();
+            std::fs::write(&settings, own).unwrap();
+            run.finish(&fresh);
+            assert_eq!(prepared(root).misses.len(), unknown);
+        }
     }
 }
