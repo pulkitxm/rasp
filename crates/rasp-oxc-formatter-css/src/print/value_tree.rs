@@ -217,6 +217,10 @@ fn tokenize(source: &str, variant: CssVariant, tokens: &mut SmallVec<[Token; 24]
             b'/' if bytes.get(start + 1) == Some(&b'*') => {
                 (TokenKind::Comment, start + 2 + source[start + 2..].find("*/")? + 2)
             }
+            // The division `./` and a comment behind it
+            b'/' if bytes[start..].starts_with(b"//*") && source[..start].ends_with('.') => {
+                return None;
+            }
             b'/' if !in_url && bytes.get(start + 1) == Some(&b'/') => {
                 if line.end <= start {
                     line = SlashesOnLine::new(source, start);

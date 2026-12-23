@@ -2022,3 +2022,18 @@ fn a_calculation_behind_a_short_value_of_a_grid_stands_on_its_own_line() {
 }
 ");
 }
+
+#[test]
+fn a_comment_behind_a_dot_division_stays_a_block_comment() {
+    check_prints(
+        "a.less",
+        "a{b:(@a .//* c
+ x */ 2)}
+",
+        "a {
+  b: (@a ./ /* c
+ x */ 2);
+}
+",
+    );
+}
