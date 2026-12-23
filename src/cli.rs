@@ -2598,7 +2598,7 @@ fn native_report(
     }
     let dry = flags.dry();
     let mode = fmt::Mode {
-        write: !dry,
+        saves: (!dry).then(crate::write::writers),
         diff: flags.diff,
         range,
         trace: level >= LogLevel::Debug,
@@ -2612,7 +2612,7 @@ fn native_report(
         fix: false,
         rule_filter: Vec::new(),
     };
-    fmt::run(&request, &resolver, &mode, &|_| {}).map(Native::Report)
+    fmt::run(&request, &resolver, mode, &|_| {}).map(Native::Report)
 }
 
 fn format_stdin(
