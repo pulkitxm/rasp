@@ -68,7 +68,7 @@ Two more, found by hand:
 - With `RemoveParentheses`, the parentheses in `Widget w((Gadget()));` stay. Without them the line declares a function. The parentheses in `A<b, (c > d), e>` stay too, because the `>` would end the template arguments, and so do those of `return (x);` in a lambda with `-> decltype(auto)`.
 - With `RemoveSemicolon`, the `;` after `auto f = SOME_MACRO(int i) { ... };` stays, and so does the one after a macro with a body that no result type precedes, as in `TEST(a, b) { ... };`. The macro can stand for a lambda or a type.
 - An escape with braces, such as `\N{LATIN SMALL LETTER E}` or `\x{1f}`, is never split over two strings.
-- With `InsertBraces`, a macro without a semicolon counts as the whole body of an `if` or a loop only when the next line is less indented, or an `else` or a `}` follows. In other cases the file is reported and left as it is, because `WITH_LOCK(m)` may need the statement after it.
+- With `InsertBraces`, a macro without a semicolon counts as the whole body of an `if` or a loop only when the next line is less indented, or an `else` or a `}` follows. A `{` at the indentation of the `if` belongs to a macro that stands on the same line as the `if`. In other cases the file is reported and left as it is, because `WITH_LOCK(m)` may need the statement after it.
 - With `QualifierAlignment: Left`, `enum X const e` stays as it is. clang-format writes `enum const X e`, which is not valid.
 - With `EnumTrailingComma: Insert`, no comma is added after a macro that lists the values, as in `enum F { LIST(X) }` or `enum F { LIST(X) LIST2(X) }`.
 - With `NumericLiteralCase`, numbers in the file names of includes and of `__has_include` stay as they are, and so do the suffixes `I8` to `I64` when digit separators are added.

@@ -284,7 +284,7 @@ pub fn starts_with_a_macro(l_brace: Tok<'_>) -> bool {
             std::iter::successors(name.previous_non_comment(), |tok| {
                 tok.previous_non_comment()
             })
-            .map(|tok| Some(tok.text.get())),
+            .map(|tok| Some(tok.text.get()).filter(|code| !code.contains('"'))),
         )
 }
 

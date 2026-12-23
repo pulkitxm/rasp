@@ -630,6 +630,12 @@ fn a_macro_inside_a_statement_never_takes_the_next_statement() {
             &format!("void f() {{\n  if (a)\n    {code}\n  c();\n}}\n"),
         );
     }
+    for next in ["#ifdef X\n  c();\n#endif\n  d();", "  ++n;", "  ::c();"] {
+        refused(
+            options,
+            &format!("void f() {{\n  if (a)\n    this->EMIT(x)\n{next}\n}}\n"),
+        );
+    }
     let code = "void f() {\n  if (a) return foo(b)\n  and c;\n  g();\n}\n";
     assert!(result(options, "x.cpp", code).is_ok());
 }
@@ -711,6 +717,7 @@ fn a_loop_macro_keeps_its_body_in_every_brace_style() {
         "if (a) WITH_LOCK(m)\n  {\n    n++;\n  }\n  h();",
         "if (a) EACH(i) { n++; }\n  [[maybe_unused]] int k = 0;",
         "if (a) EACH(i) { n++; }\n  [&] { g(); }();",
+        "if (a) EACH(i) { if (b) { c(); } }\n  [[maybe_unused]] int k = 0;",
     ] {
         let code = format!("void f() {{\n  {code}\n}}\n");
         let formatted = result(options, "x.cpp", &code);

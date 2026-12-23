@@ -28,7 +28,7 @@ enum Bracket<'a> {
 }
 
 #[derive(PartialEq, Eq)]
-enum Line {
+enum LineKind {
     Code,
     Directive,
     Defines,
@@ -42,7 +42,7 @@ pub(super) fn ended_by_a_line<'a>(
     let mut calls = EndedCalls::default();
     let mut lexer = RawLexer::new(text, lang);
     let mut open: Vec<Bracket<'a>> = Vec::new();
-    let mut directive = Line::Code;
+    let mut line_kind = LineKind::Code;
     let mut name: Option<Call<'a>> = None;
     let mut last: Option<Call<'a>> = None;
     let mut line_start = 0;
@@ -80,16 +80,17 @@ pub(super) fn ended_by_a_line<'a>(
                 .trim_end_matches([' ', '\t', '\r', '\n'])
                 .ends_with('\\')
             {
-                directive = Line::Code;
+                line_kind = LineKind::Code;
             }
-            if directive == Line::Code && !matches!(open.last(), Some(Bracket::Parenthesis(_))) {
+            if line_kind == LineKind::Code && !matches!(open.last(), Some(Bracket::Parenthesis(_)))
+            {
                 indent = own;
             }
             own_indent = own;
         }
         if is_first && token.kind == Kind::Hash {
-            directive = Line::Directive;
-        } else if directive == Line::Code
+            line_kind = LineKind::Directive;
+        } else if line_kind == LineKind::Code
             && let Some(call) = last.take()
             && is_first
             && !is_deeper
@@ -119,7 +120,7 @@ pub(super) fn ended_by_a_line<'a>(
             Kind::RParen => {
                 if let Some(Bracket::Parenthesis(call)) =
                     open.pop_if(|bracket| matches!(bracket, Bracket::Parenthesis(_)))
-                    && directive == Line::Code
+                    && line_kind == LineKind::Code
                 {
                     last = call;
                 }
@@ -130,11 +131,11 @@ pub(super) fn ended_by_a_line<'a>(
                     count: 0,
                     limit: if is_first { own_indent } else { indent + 1 },
                     limit_of_a_body: if is_first { own_indent } else { indent },
-                    is_defined: directive == Line::Defines,
+                    is_defined: line_kind == LineKind::Defines,
                 });
-                directive = match directive {
-                    Line::Directive if raw == "define" => Line::Defines,
-                    Line::Defines => Line::Directive,
+                line_kind = match line_kind {
+                    LineKind::Directive if raw == "define" => LineKind::Defines,
+                    LineKind::Defines => LineKind::Directive,
                     other => other,
                 };
             }

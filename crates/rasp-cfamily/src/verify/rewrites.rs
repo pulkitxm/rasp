@@ -1040,7 +1040,7 @@ impl Braces<'_> {
                         "}" | ")" | "]" => depth = depth.saturating_sub(1),
                         _ => {}
                     }
-                    depth == 1 && code == ";"
+                    depth == 1 && matches!(code, ";" | "}")
                 });
             let goes_on = self.goes_on()
                 || !holds_statements && ["[", "+", "-"].iter().any(|code| self.sees(code));
@@ -1055,13 +1055,14 @@ impl Braces<'_> {
         )
     }
 
-    fn starts_with_a_name(&self) -> bool {
+    fn starts_a_statement(&self) -> bool {
         self.items
             .get(self.at)
             .and_then(Item::code)
             .is_some_and(|code| {
-                starts_with_a_letter(code)
-                    && !matches!(code, "and" | "or" | "xor" | "bitand" | "bitor" | "not_eq")
+                matches!(code, "#" | "::" | "++" | "--")
+                    || starts_with_a_letter(code)
+                        && !matches!(code, "and" | "or" | "xor" | "bitand" | "bitor" | "not_eq")
             })
     }
 
@@ -1088,7 +1089,7 @@ impl Braces<'_> {
                     .and_then(|name| self.is_ended.get(name))
                     == Some(&true);
             self.token()?;
-            if is_ended_call && self.starts_with_a_name() {
+            if is_ended_call && self.starts_a_statement() {
                 return Some(());
             }
             if ends {
