@@ -38,7 +38,7 @@ const fn grows(kind: AstKind<'_>) -> bool {
     )
 }
 
-pub(crate) fn too_deep(program: &Program<'_>) -> Option<String> {
+pub fn too_deep(program: &Program<'_>) -> Option<String> {
     if program.source_text.len() < MAX_NESTING {
         return None;
     }
