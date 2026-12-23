@@ -1,3 +1,5 @@
+use std::collections::BTreeMap;
+
 use crate::ast::{LocKey, Node};
 use crate::cop::{Cop, CopDef, Cx};
 use crate::cops::shared::heredoc::{indent_level, reindent};
@@ -5,7 +7,7 @@ use crate::cops::shared::reparse::is_correction;
 use crate::kind::Kind;
 use crate::meaning::fingerprint;
 use crate::rewriter::Corrector;
-use crate::source::{Range, RubyStr};
+use crate::source::RubyStr;
 
 pub static COP: CopDef = CopDef {
     kinds: &[Kind::Str, Kind::Dstr, Kind::Xstr],
@@ -16,8 +18,17 @@ pub static COP: CopDef = CopDef {
 };
 
 #[derive(Default)]
-struct HeredocIndentation<'a> {
-    offending: Vec<Range<'a>>,
+struct HeredocIndentation {
+    offending: BTreeMap<usize, usize>,
+}
+
+impl HeredocIndentation {
+    fn is_inside_offending(&self, node: Node<'_>) -> bool {
+        let mut earlier = self.offending.range(..=node.begin_pos());
+        earlier
+            .next_back()
+            .is_some_and(|(_, end)| node.end_pos() <= *end)
+    }
 }
 
 fn is_squished(cx: &Cx<'_>, node: Node<'_>) -> bool {
@@ -42,7 +53,7 @@ fn is_line_too_long(cx: &Cx<'_>, body: &str, actual: usize, expected: usize) -> 
         && longest + expected >= max + actual
 }
 
-impl<'a> Cop<'a> for HeredocIndentation<'a> {
+impl<'a> Cop<'a> for HeredocIndentation {
     fn on_node(&mut self, node: Node<'a>, cx: &Cx<'a>) {
         let (Some(body), Some(end)) = (node.loc(LocKey::HeredocBody), node.loc(LocKey::HeredocEnd))
         else {
@@ -64,11 +75,11 @@ impl<'a> Cop<'a> for HeredocIndentation<'a> {
         if text.strip_ws().is_empty()
             || is_correct
             || is_line_too_long(cx, text, actual, expected)
-            || self.offending.iter().any(|b| b.contains(node.range()))
+            || self.is_inside_offending(node)
         {
             return;
         }
-        self.offending.push(body);
+        self.offending.insert(body.begin_pos(), body.end_pos());
         let mut message = format!("Use {width} spaces for indentation in a heredoc");
         if !is_squiggly {
             let kind = if opening.starts_with("<<-") {

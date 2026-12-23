@@ -3,6 +3,7 @@ use std::cell::OnceCell;
 use crate::ast::{LocKey, Node};
 use crate::cop::{Cop, CopDef, Cx};
 use crate::kind::Kind;
+use crate::outline::Spans;
 use crate::rewriter::Corrector;
 use crate::source::Range;
 
@@ -22,6 +23,7 @@ struct FileWrite<'a> {
 struct Places<'a> {
     heredocs: Vec<Node<'a>>,
     writings: Vec<Writing<'a>>,
+    literals: Spans<bool>,
 }
 
 impl<'a> Places<'a> {
@@ -34,7 +36,16 @@ impl<'a> Places<'a> {
             .filter_map(writing)
             .collect();
         writings.sort_by_key(|writing| writing.range.begin_pos());
-        Self { heredocs, writings }
+        let mut literals = Spans::new();
+        if let Some(root) = cx.root {
+            add_literals(root, None, &mut literals);
+        }
+        literals.sort();
+        Self {
+            heredocs,
+            writings,
+            literals,
+        }
     }
 }
 
@@ -95,21 +106,29 @@ fn rest_of_line(range: Range<'_>) -> Range<'_> {
     range.end().with_end(range.src.line_end(range.last_line()))
 }
 
-fn is_line_end_inside_literal(cx: &Cx<'_>, rest: Range<'_>) -> bool {
-    let end = rest.end_pos();
-    let innermost = cx
-        .root
-        .into_iter()
-        .flat_map(Node::each_node)
-        .filter(|node| {
-            node.expr()
-                .is_some_and(|range| range.begin_pos() < end && end < range.end_pos())
-        })
-        .last();
-    innermost.is_some_and(|node| match node.kind() {
+fn is_literal(node: Node<'_>) -> bool {
+    match node.kind() {
         Kind::Array => node.is_percent_literal(),
         kind => kind.is_any_str() || kind.is_any_sym() || kind == Kind::Regexp,
-    })
+    }
+}
+
+fn add_literals(node: Node<'_>, outer: Option<usize>, literals: &mut Spans<bool>) {
+    let own = node.expr().map(|expr| {
+        let span = (expr.begin_pos(), expr.end_pos());
+        literals.add(is_literal(node), span, outer)
+    });
+    for child in node.child_nodes() {
+        add_literals(child, own.or(outer), literals);
+    }
+}
+
+fn is_line_end_inside_literal(places: &Places<'_>, rest: Range<'_>) -> bool {
+    let at = rest.end_pos();
+    let innermost = places
+        .literals
+        .innermost(at, |begin, end| begin < at && at < end);
+    innermost.unwrap_or_default()
 }
 
 impl<'a> Writing<'a> {
@@ -169,7 +188,7 @@ impl<'a> Writing<'a> {
             .any(|other| !other.node.same(self.node))
     }
 
-    fn correct(&self, cx: &Cx<'a>, places: &Places<'a>, fix: &mut Corrector<'a>) {
+    fn correct(&self, places: &Places<'a>, fix: &mut Corrector<'a>) {
         let removed = self.removed_heredocs();
         if self.contains_foreign_heredoc(places, &removed) {
             return;
@@ -184,7 +203,7 @@ impl<'a> Writing<'a> {
         );
         if !bodies.is_empty() {
             let rest = rest_of_line(range);
-            if is_line_end_inside_literal(cx, rest) {
+            if is_line_end_inside_literal(places, rest) {
                 return;
             }
             range = range.join(rest);
@@ -206,7 +225,7 @@ impl<'a> Cop<'a> for FileWrite<'a> {
             let message = format!("Use `File.{}`.", writing.method());
             cx.add(writing.node, message, |fix| {
                 let places = self.places.get_or_init(|| Places::of(cx));
-                writing.correct(cx, places, fix);
+                writing.correct(places, fix);
             });
         }
     }

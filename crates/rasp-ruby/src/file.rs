@@ -5,6 +5,7 @@ use crate::alignment::string_ranges;
 use crate::ast::{Node, Tree};
 use crate::cover::Cover;
 use crate::kind::Kind;
+use crate::outline::Outline;
 use crate::rewriter::Ranged;
 use crate::source::{Range, RubyStr, Source, is_space};
 use crate::tokens::Token;
@@ -132,6 +133,7 @@ pub struct SourceFile<'a> {
     associated: OnceCell<HashMap<u32, Vec<usize>>>,
     lexed: OnceCell<Vec<Token>>,
     variables: OnceCell<Variables<'a>>,
+    outline: OnceCell<Outline<'a>>,
     string_ranges: OnceCell<Cover>,
     documents: OnceCell<Vec<Range<'a>>>,
     next_code_lines: OnceCell<Vec<Option<usize>>>,
@@ -183,6 +185,7 @@ impl<'a> SourceFile<'a> {
             associated: OnceCell::new(),
             lexed: OnceCell::new(),
             variables: OnceCell::new(),
+            outline: OnceCell::new(),
             string_ranges: OnceCell::new(),
             documents: OnceCell::new(),
             next_code_lines: OnceCell::new(),
@@ -287,6 +290,11 @@ impl<'a> SourceFile<'a> {
         self.tokens.get(first..last).unwrap_or_default()
     }
 
+    pub(crate) fn outline(&self) -> &Outline<'a> {
+        self.outline.get_or_init(|| Outline::new(self.root))
+    }
+
+    #[must_use]
     pub fn variables(&self) -> &Variables<'a> {
         self.variables.get_or_init(|| Variables::new(self.root))
     }

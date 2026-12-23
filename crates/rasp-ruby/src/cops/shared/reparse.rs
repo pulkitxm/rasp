@@ -1,10 +1,13 @@
 use std::borrow::Cow;
 use std::collections::HashMap;
 
+use indexmap::IndexMap;
+
 use crate::ast::{Child, Node};
 use crate::cop::Cx;
-use crate::cops::shared::statement::{Statement, Surroundings, check_alone};
+use crate::cops::shared::statement::{Surroundings, changed_statement, check_alone};
 use crate::kind::Kind;
+use crate::outline::Statement;
 use crate::parse::{Parsed, parse};
 use crate::rewriter::{Corrector, Ranged};
 use crate::source::{Range, RubyStr, Source};
@@ -56,7 +59,8 @@ pub struct Reparse<'a> {
     preprocess: fn(&str) -> String,
     normalize: Normalize,
     originals: HashMap<Option<u32>, Tree<'a>>,
-    statements: HashMap<u32, Option<(Surroundings, Tree<'a>)>>,
+    readable: HashMap<u32, bool>,
+    statements: HashMap<u32, Option<(Surroundings<'a>, Tree<'a>)>>,
     max_size: usize,
 }
 
@@ -67,6 +71,7 @@ impl<'a> Reparse<'a> {
             preprocess,
             normalize,
             originals: HashMap::new(),
+            readable: HashMap::new(),
             statements: HashMap::new(),
             max_size: MAX_VERIFIED_SIZE,
         }
@@ -102,8 +107,11 @@ impl<'a> Reparse<'a> {
         range: Range<'a>,
         fix: impl FnOnce(&mut Corrector<'a>),
     ) -> bool {
-        let scope = cx.root.and_then(|root| innermost_scope(root, range));
-        self.is_scope_equivalent(cx, scope, fix)
+        let scope = cx.outline().scope_around(range);
+        let mut corrector = Corrector::new(cx.src);
+        fix(&mut corrector);
+        self.is_statement_equivalent(cx, scope, &corrector)
+            .unwrap_or_else(|| self.is_scope_equivalent(cx, scope, &corrector))
     }
 
     pub fn verified<T: Ranged<'a> + Copy>(
@@ -112,46 +120,74 @@ impl<'a> Reparse<'a> {
         items: &[T],
         fix: impl Fn(&mut Corrector<'a>, T) + Copy,
     ) -> Vec<T> {
-        let mut groups: Vec<(Option<Node<'a>>, Vec<T>)> = Vec::new();
-        let mut indexes = HashMap::new();
-        for &item in items {
-            let range = item.as_range();
-            let scope = cx.root.and_then(|root| innermost_scope(root, range));
-            let statement = Statement::around(cx, range).map(|statement| statement.node.id());
-            let index = *indexes
-                .entry((scope.map(Node::id), statement))
-                .or_insert(groups.len());
-            match groups.get_mut(index) {
-                Some((_, group)) => group.push(item),
-                None => groups.push((scope, vec![item])),
-            }
-        }
+        let ranges = items.iter().map(Ranged::as_range);
+        let scopes: Vec<_> = ranges
+            .map(|range| cx.outline().scope_around(range))
+            .collect();
+        let fix = |corrector: &mut Corrector<'a>, index: usize| fix(corrector, items[index]);
         let mut verified = Vec::new();
-        for (scope, group) in groups {
-            let size = scope.map_or_else(|| cx.src.len(), |scope| scope.range().size());
+        let by_scope = grouped(0..items.len(), |index| scopes[index].map(Node::id));
+        for group in by_scope {
+            let scope = scopes[group[0]];
+            let size = scope.map_or_else(|| cx.src.raw.char_len(), |scope| scope.range().size());
             if size > self.max_size {
                 verified.extend(group);
-            } else {
-                self.verify_group(cx, scope, &group, fix, &mut verified);
+                continue;
             }
+            let start = verified.len();
+            let mut undecided = Vec::new();
+            let statement = |index: usize| {
+                let range = items[index].as_range();
+                let statement = cx
+                    .outline()
+                    .statement_around(range.begin_pos(), range.end_pos());
+                statement.map(|statement| statement.node.id())
+            };
+            for group in grouped(group, statement) {
+                self.verify_alone(cx, scope, &group, fix, (&mut verified, &mut undecided));
+            }
+            undecided.sort_unstable();
+            if undecided.len() < 2 || self.is_readable(cx, scope) {
+                self.verify_group(cx, scope, &undecided, fix, &mut verified);
+            }
+            verified[start..].sort_unstable();
         }
-        verified
+        verified.into_iter().map(|index| items[index]).collect()
     }
 
-    fn verify_group<T: Ranged<'a> + Copy>(
+    fn verify_alone(
         &mut self,
         cx: &Cx<'a>,
         scope: Option<Node<'a>>,
-        group: &[T],
-        fix: impl Fn(&mut Corrector<'a>, T) + Copy,
-        verified: &mut Vec<T>,
+        group: &[usize],
+        fix: impl Fn(&mut Corrector<'a>, usize) + Copy,
+        (verified, undecided): (&mut Vec<usize>, &mut Vec<usize>),
     ) {
-        let is_equivalent = self.is_scope_equivalent(cx, scope, |corrector| {
-            for &item in group {
-                fix(corrector, item);
+        let corrector = corrected(cx, group, fix);
+        match self.is_statement_equivalent(cx, scope, &corrector) {
+            None => undecided.extend(group),
+            Some(true) => verified.extend(group),
+            Some(false) if group.len() > 1 => {
+                let (first, second) = group.split_at(group.len() / 2);
+                self.verify_alone(cx, scope, first, fix, (verified, undecided));
+                self.verify_alone(cx, scope, second, fix, (verified, undecided));
             }
-        });
-        if is_equivalent {
+            Some(false) => {}
+        }
+    }
+
+    fn verify_group(
+        &mut self,
+        cx: &Cx<'a>,
+        scope: Option<Node<'a>>,
+        group: &[usize],
+        fix: impl Fn(&mut Corrector<'a>, usize) + Copy,
+        verified: &mut Vec<usize>,
+    ) {
+        if group.is_empty() {
+            return;
+        }
+        if self.is_scope_equivalent(cx, scope, &corrected(cx, group, fix)) {
             verified.extend(group);
         } else if group.len() > 1 {
             let (first, second) = group.split_at(group.len() / 2);
@@ -160,59 +196,95 @@ impl<'a> Reparse<'a> {
         }
     }
 
-    fn is_statement_equivalent(&mut self, cx: &Cx<'a>, corrector: &Corrector<'a>) -> Option<bool> {
-        let edits = corrector.edits();
-        let begin = edits.iter().map(|edit| edit.0).min()?;
-        let end = edits.iter().map(|edit| edit.1).max()?;
-        let statement = Statement::around(cx, cx.src.range(begin, end))?;
+    fn is_readable(&mut self, cx: &Cx<'a>, scope: Option<Node<'a>>) -> bool {
+        let Some(id) = scope.map(Node::id) else {
+            return true;
+        };
+        if let Some(&is_readable) = self.readable.get(&id) {
+            return is_readable;
+        }
+        let is_readable = self.is_scope_equivalent(cx, scope, &Corrector::new(cx.src));
+        self.readable.insert(id, is_readable);
+        is_readable
+    }
+
+    fn is_statement_equivalent(
+        &mut self,
+        cx: &Cx<'a>,
+        scope: Option<Node<'a>>,
+        corrector: &Corrector<'a>,
+    ) -> Option<bool> {
+        if corrector.error().is_some() {
+            return Some(false);
+        }
+        let statement = changed_statement(cx, corrector)?;
         let id = statement.node.id();
         if !self.statements.contains_key(&id) {
             let original = self.tree_alone(cx, statement);
             self.statements.insert(id, original);
         }
-        let (around, original) = self.statements.get(&id)?.as_ref()?;
-        let corrected = (self.preprocess)(&corrector.process_within(statement.range));
-        let corrected = around.source(cx, &corrected);
-        let corrected = parse(&corrected, cx.ruby);
-        if !corrected.is_valid() || around.is_split(&corrected) {
+        if self.statements.get(&id)?.is_none() {
+            return None;
+        }
+        if !self.is_readable(cx, scope) {
             return Some(false);
         }
-        Some(self.tree(around.statement(&corrected)?) == *original)
+        let (around, original) = self.statements.get(&id)?.as_ref()?;
+        let corrected = (self.preprocess)(&corrector.process_within(statement.range));
+        let is_moving_lines = || {
+            let lines = |text: &str| text.matches('\n').count();
+            lines(&corrected) != lines(statement.range.source())
+        };
+        if !around.covers(cx, &corrected)
+            || (is_moving_lines()
+                && scope
+                    .map_or(cx.src.raw.as_str(), Node::source)
+                    .contains("__LINE__"))
+        {
+            return None;
+        }
+        let corrected = around.source(cx, &corrected);
+        let corrected = parse(&corrected, cx.ruby);
+        let statements = around.statements(&corrected);
+        Some(statements.is_some_and(|statements| self.sequence(&statements) == *original))
+    }
+
+    fn sequence<'t>(&self, statements: &[Node<'t>]) -> Tree<'t> {
+        let edge = || std::iter::once(Tree::Node(Kind::Nil, Vec::new()));
+        let trees = statements.iter().map(|statement| self.tree(*statement));
+        (self.normalize)(Kind::Begin, edge().chain(trees).chain(edge()).collect())
     }
 
     fn tree_alone(
         &self,
         cx: &Cx<'a>,
         statement: Statement<'a>,
-    ) -> Option<(Surroundings, Tree<'a>)> {
+    ) -> Option<(Surroundings<'a>, Tree<'a>)> {
         let text = statement.range.source();
         if text.contains("__LINE__") || (self.preprocess)(text) != text {
             return None;
         }
-        let around = statement.surroundings();
+        let around = Surroundings::new(cx, statement)?;
         let alone = around.source(cx, text);
         let alone = parse(&alone, cx.ruby);
-        let tree = self.tree(statement.node);
-        let is_same = self.tree(around.statement(&alone)?) == tree;
-        is_same.then_some((around, tree))
+        let [alone] = around.statements(&alone)?[..] else {
+            return None;
+        };
+        let is_same = self.tree(alone) == self.tree(statement.node);
+        is_same.then(|| (around, self.sequence(&[statement.node])))
     }
 
     fn is_scope_equivalent(
         &mut self,
         cx: &Cx<'a>,
         scope: Option<Node<'a>>,
-        fix: impl FnOnce(&mut Corrector<'a>),
+        corrector: &Corrector<'a>,
     ) -> bool {
         let Some(root) = cx.root else {
             return false;
         };
-        let mut corrector = Corrector::new(cx.src);
-        fix(&mut corrector);
         if corrector.error().is_some() {
             return false;
-        }
-        if let Some(is_equivalent) = self.is_statement_equivalent(cx, &corrector) {
-            return is_equivalent;
         }
         let corrected = corrector.process();
         let (original, corrected) = match scope {
@@ -289,8 +361,8 @@ fn is_parsable<'a>(cx: &Cx<'a>, corrector: &Corrector<'a>) -> bool {
         return cx.root.is_some();
     };
     let scope = cx
-        .root
-        .and_then(|root| innermost_scope(root, cx.src.range(begin, end)))
+        .outline()
+        .scope_around(cx.src.range(begin, end))
         .map(|scope| scope.range())
         .filter(|range| {
             let is_inside = range.begin_pos() < begin && end < range.end_pos();
@@ -313,27 +385,25 @@ fn corrected_fragment(src: &Source, scope: Range<'_>, corrected: &str) -> String
         .collect()
 }
 
-fn encloses(outer: Range<'_>, inner: Range<'_>) -> bool {
-    let (begin, end) = (
-        inner.begin_pos().cmp(&outer.begin_pos()) as i32,
-        outer.end_pos().cmp(&inner.end_pos()) as i32,
-    );
-    begin + end >= if inner.is_empty() { 2 } else { 1 }
+fn corrected<'a>(
+    cx: &Cx<'a>,
+    group: &[usize],
+    fix: impl Fn(&mut Corrector<'a>, usize),
+) -> Corrector<'a> {
+    let mut corrector = Corrector::new(cx.src);
+    for &index in group {
+        fix(&mut corrector, index);
+    }
+    corrector
 }
 
-fn innermost_scope<'a>(root: Node<'a>, range: Range<'a>) -> Option<Node<'a>> {
-    std::iter::successors(Some(root), |node| {
-        node.child_nodes()
-            .find(|child| child.expr().is_some_and(|expr| encloses(expr, range)))
-    })
-    .filter(|node| {
-        node.is_any(&[
-            Kind::Def,
-            Kind::Defs,
-            Kind::Class,
-            Kind::Module,
-            Kind::Sclass,
-        ])
-    })
-    .last()
+fn grouped(
+    items: impl IntoIterator<Item = usize>,
+    key: impl Fn(usize) -> Option<u32>,
+) -> impl Iterator<Item = Vec<usize>> {
+    let mut groups: IndexMap<Option<u32>, Vec<usize>> = IndexMap::new();
+    for item in items {
+        groups.entry(key(item)).or_default().push(item);
+    }
+    groups.into_values()
 }

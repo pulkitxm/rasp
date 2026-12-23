@@ -12,6 +12,7 @@ pub mod kind;
 pub mod meaning;
 pub mod node;
 mod number;
+mod outline;
 pub mod parse;
 pub mod pattern;
 mod prism_error;

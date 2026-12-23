@@ -7,6 +7,8 @@ use rasp_ruby::config::{Config, ConfigStore, Environment, Options};
 use rasp_ruby::cop::Offense;
 use rasp_ruby::runner::{Request, lint, run};
 
+const DIRECTIVES: &str = "Lint/RedundantCopDisableDirective";
+
 type Case = (
     &'static str,
     fn(usize) -> String,
@@ -15,25 +17,44 @@ type Case = (
 );
 
 fn config() -> Arc<Config> {
-    let options = Options {
+    load(Options {
         force_default_config: true,
         ..Options::default()
-    };
+    })
+}
+
+fn config_of(name: &str) -> Arc<Config> {
+    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests");
+    load(Options {
+        config: Some(dir.join(name)),
+        ..Options::default()
+    })
+}
+
+fn load(options: Options) -> Arc<Config> {
     ConfigStore::new(Path::new("."), options, Environment::from_process())
         .for_pwd()
         .unwrap()
 }
 
 fn fastest(config: &Config, cop: &str, text: &str) -> Duration {
+    let only = [cop];
+    let request = Request {
+        only: if cop == DIRECTIVES { &[] } else { &only },
+        ..Request::default()
+    };
     (0..2)
         .map(|_| {
-            let request = Request {
-                only: &[cop],
-                ..Request::default()
-            };
             let start = Instant::now();
-            _ = run("a.rb", text, config, request);
-            start.elapsed()
+            let outcome = run("a.rb", text, config, request);
+            let elapsed = start.elapsed();
+            if cop == "Lint/Syntax" {
+                assert!(outcome.is_err());
+            } else {
+                let is_empty = outcome.unwrap().offenses.is_empty();
+                assert!(cop != DIRECTIVES || !is_empty);
+            }
+            elapsed
         })
         .min()
         .unwrap()
@@ -41,9 +62,10 @@ fn fastest(config: &Config, cop: &str, text: &str) -> Duration {
 
 #[test]
 fn eight_times_the_code_takes_far_less_than_sixty_four_times_as_long() {
-    let config = config();
+    let config = config_of("scaling.yml");
+    let core = config_of("directive_scaling.yml");
     let unit = |count: usize, unit: fn(usize) -> String| (0..count).map(unit).collect::<String>();
-    let cases: [Case; 14] = [
+    let cases: [Case; 21] = [
         (
             "Lint/DuplicateElsifCondition",
             |i| format!("elsif a == {i}\n  c{i}\n"),
@@ -88,6 +110,12 @@ fn eight_times_the_code_takes_far_less_than_sixty_four_times_as_long() {
             "",
         ),
         (
+            "Style/RedundantLineContinuation",
+            |_| "puts $\\\nputs a\n".to_owned(),
+            "",
+            "",
+        ),
+        (
             "Style/RedundantSelfAssignmentBranch",
             |i| format!("a = b ? a : {i}\n"),
             "",
@@ -106,10 +134,41 @@ fn eight_times_the_code_takes_far_less_than_sixty_four_times_as_long() {
             "",
         ),
         (
-            "Lint/RedundantCopDisableDirective",
+            DIRECTIVES,
             |_| "# rubocop:disable Metrics/AbcSize\na\n".to_owned(),
             "",
             "",
+        ),
+        (
+            "Style/MethodCallWithoutArgsParentheses",
+            |_| "_c.b()\n".to_owned(),
+            "_c = 1\n",
+            "",
+        ),
+        (
+            "Style/MethodCallWithoutArgsParentheses",
+            |i| format!("  b{i}(*).c()\n"),
+            "def a(*)\n",
+            "end\n",
+        ),
+        (
+            "Style/RedundantParentheses",
+            |i| format!("a{i} = (b)\ncase b\nin (c)\n  d\nend\n"),
+            "",
+            "",
+        ),
+        (
+            "Layout/HeredocIndentation",
+            |_| "a(<<~X)\n\tb\nX\n".to_owned(),
+            "",
+            "",
+        ),
+        ("Style/YodaExpression", |i| format!("1 + a{i}\n"), "", ""),
+        (
+            "Style/MethodCallWithoutArgsParentheses",
+            |i| format!("  a{i}: b{i}(),\n"),
+            "c = {\n",
+            "}\nd\n",
         ),
         ("Lint/Syntax", |i| format!("a{i} = )\n"), "", ""),
         (
@@ -120,9 +179,10 @@ fn eight_times_the_code_takes_far_less_than_sixty_four_times_as_long() {
         ),
     ];
     for (cop, repeated, before, after) in cases {
+        let config = if cop == DIRECTIVES { &core } else { &config };
         let time = |count| {
             let text = format!("{before}{}{after}", unit(count, repeated));
-            on_a_worker_stack(|| fastest(&config, cop, &text))
+            on_a_worker_stack(|| fastest(config, cop, &text))
         };
         let (mut few, mut many) = (time(500), time(4000));
         for _ in 0..5 {

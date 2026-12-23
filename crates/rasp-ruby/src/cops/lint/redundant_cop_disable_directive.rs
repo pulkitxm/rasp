@@ -90,10 +90,20 @@ fn chain_ends(cop: &str, ranges: &[DisabledRange<'_>]) -> Vec<usize> {
     ends
 }
 
+fn reaches(ranges: &[DisabledRange<'_>]) -> Vec<(i64, i64)> {
+    let mut reaches: Vec<_> = ranges.iter().map(|own| (own.first, own.last)).collect();
+    reaches.sort_unstable();
+    for index in 1..reaches.len() {
+        reaches[index].1 = reaches[index].1.max(reaches[index - 1].1);
+    }
+    reaches
+}
+
 struct Check<'c, 'a> {
     cx: &'c Cx<'a>,
     offenses: BTreeMap<&'c str, Vec<(i64, i64)>>,
     except: &'c [&'c str],
+    own: Option<Vec<(i64, i64)>>,
     indexes: HashMap<usize, usize>,
     found: Vec<(Directive<'a>, BTreeSet<Redundant>)>,
 }
@@ -137,13 +147,13 @@ impl<'a> Check<'_, 'a> {
 
     fn is_ignored(&self, range: &DisabledRange<'a>) -> bool {
         range.first == i64::MIN
-            || self.cx.comment_config.ranges.get(COP.name).map_or(
-                range.first == 0 && range.last == 0,
-                |own| {
-                    own.iter()
-                        .any(|own| own.first <= range.first && range.last <= own.last)
-                },
-            )
+            || self
+                .own
+                .as_ref()
+                .map_or(range.first == 0 && range.last == 0, |own| {
+                    let before = own.partition_point(|(first, _)| *first <= range.first);
+                    before > 0 && range.last <= own[before - 1].1
+                })
     }
 
     fn redundant_department(&self, cop: &str, first: i64, last: i64) -> Option<Redundant> {
@@ -372,6 +382,11 @@ pub fn check(cx: &Cx<'_>, offenses: &[Offense], except: &[&str]) {
         cx,
         offenses: lines_by_cop(offenses),
         except,
+        own: cx
+            .comment_config
+            .ranges
+            .get(COP.name)
+            .map(|own| reaches(own)),
         indexes: HashMap::new(),
         found: Vec::new(),
     };

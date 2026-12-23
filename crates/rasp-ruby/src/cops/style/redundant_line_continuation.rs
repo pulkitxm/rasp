@@ -27,13 +27,11 @@ fn bisect(tokens: &[Token], is_reached: impl Fn(&Token) -> bool) -> Option<usize
     (low < tokens.len()).then_some(low)
 }
 
-fn is_within_comment<'a>(cx: &Cx<'a>, range: Range<'a>) -> bool {
-    let next = cx
-        .comments
-        .partition_point(|comment| comment.range.end_pos() <= range.begin_pos());
-    cx.comments
-        .get(next)
-        .is_some_and(|comment| comment.range.overlaps(range))
+fn is_in_variable_name<'a>(cx: &Cx<'a>, range: Range<'a>) -> bool {
+    let begin = range.begin_pos();
+    bisect(cx.tokens, |token| token.end as usize > begin)
+        .map(|index| &cx.tokens[index])
+        .is_some_and(|token| token.is("tGVAR") && (token.begin as usize) < begin)
 }
 
 fn is_within_any<'a>(sorted: &[Range<'a>], range: Range<'a>) -> bool {
@@ -69,6 +67,7 @@ fn candidates<'a>(cx: &Cx<'a>, code: Range<'a>) -> Vec<Range<'a>> {
         .filter(|token| token.is("tSTRING") || token.is("tSTRING_CONTENT"))
         .map(|token| token.range(cx.src))
         .collect();
+    contents.extend(cx.comments.iter().map(|comment| comment.range));
     contents.sort_by_key(|content| content.begin_pos());
     let offset = cx.src.byte(code.begin_pos());
     code.source()
@@ -78,7 +77,7 @@ fn candidates<'a>(cx: &Cx<'a>, code: Range<'a>) -> Vec<Range<'a>> {
             cx.range(begin, begin + 2)
         })
         .filter(|&range| {
-            !is_within_comment(cx, range)
+            !is_in_variable_name(cx, range)
                 && !is_string_concatenation(cx, range)
                 && !is_within_any(&contents, range)
                 && !is_before_blank_line_in_chain(cx, range)
@@ -91,7 +90,11 @@ fn trailing_continuation<'a>(cx: &Cx<'a>, code: Range<'a>) -> Option<Range<'a>> 
     line.source()
         .ends_with('\\')
         .then(|| line.with_begin(line.end_pos() - 1))
-        .filter(|&range| !is_within_comment(cx, range))
+        .filter(|&range| {
+            cx.comments
+                .iter()
+                .all(|comment| !comment.range.overlaps(range))
+        })
 }
 
 impl<'a> Cop<'a> for RedundantLineContinuation {

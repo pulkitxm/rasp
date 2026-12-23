@@ -1,3 +1,5 @@
+use std::collections::HashSet;
+
 use crate::ast::Node;
 use crate::cop::{Cop, CopDef, Cx};
 use crate::cops::shared::reparse::is_correction;
@@ -10,15 +12,15 @@ pub static COP: CopDef = CopDef {
     make: |cx| {
         Box::new(YodaExpression {
             operators: cx.config.strings("SupportedOperators"),
-            offended: Vec::new(),
+            offended: HashSet::new(),
         })
     },
     ..CopDef::new("Style/YodaExpression")
 };
 
-struct YodaExpression<'a> {
+struct YodaExpression {
     operators: Vec<String>,
-    offended: Vec<Node<'a>>,
+    offended: HashSet<u32>,
 }
 
 fn is_constant(node: Node<'_>) -> bool {
@@ -56,7 +58,7 @@ fn is_swap_safe<'a>(cx: &Cx<'a>, node: Node<'a>, lhs: Node<'a>, rhs: Node<'a>) -
     !rhs.is_assignment() && (node.loc_dot().is_none() || !is_loose)
 }
 
-impl<'a> Cop<'a> for YodaExpression<'a> {
+impl<'a> Cop<'a> for YodaExpression {
     fn on_node(&mut self, node: Node<'a>, cx: &Cx<'a>) {
         let (Some(lhs), Some(rhs)) = (node.receiver(), node.first_argument()) else {
             return;
@@ -65,7 +67,7 @@ impl<'a> Cop<'a> for YodaExpression<'a> {
         if !is_supported || !is_constant(lhs) || is_constant(rhs) || !is_operand(rhs) {
             return;
         }
-        let is_offended = |ancestor: Node<'a>| self.offended.iter().any(|n| n.same(ancestor));
+        let is_offended = |ancestor: Node<'a>| self.offended.contains(&ancestor.id());
         if node.ancestors().any(is_offended) {
             return;
         }
@@ -75,6 +77,6 @@ impl<'a> Cop<'a> for YodaExpression<'a> {
                 fix.swap(lhs, rhs);
             }
         });
-        self.offended.push(node);
+        self.offended.insert(node.id());
     }
 }

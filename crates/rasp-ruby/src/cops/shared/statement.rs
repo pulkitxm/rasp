@@ -1,151 +1,117 @@
 use std::collections::BTreeSet;
 
-use crate::ast::{LocKey, Node};
+use crate::ast::Node;
 use crate::cop::Cx;
 use crate::kind::Kind;
 use crate::meaning::fingerprint;
+use crate::outline::Statement;
 use crate::parse::{Parsed, parse};
 use crate::rewriter::Corrector;
-use crate::source::{Range, Source};
-
-#[derive(Debug, Clone, Copy)]
-pub struct Statement<'a> {
-    pub node: Node<'a>,
-    pub range: Range<'a>,
-    is_in_method: bool,
-}
+use crate::source::Source;
 
 #[derive(Debug)]
-pub struct Surroundings {
+pub struct Surroundings<'a> {
+    statement: Statement<'a>,
+    words: BTreeSet<&'a str>,
     before: String,
     after: &'static str,
 }
 
-fn is_sequence(node: Node<'_>) -> bool {
-    node.is(Kind::Begin) && node.loc_begin().is_none() && node.child_count() > 1
+fn words(text: &str) -> impl Iterator<Item = &str> {
+    text.split(|c: char| c.is_ascii() && !c.is_ascii_alphanumeric() && c != '_')
+        .filter(|word| !word.is_empty())
 }
 
-fn child_around<'a>(sequence: Node<'a>, range: Range<'_>) -> Option<Node<'a>> {
-    let (mut low, mut high) = (0, sequence.child_count());
-    while low < high {
-        let middle = usize::midpoint(low, high);
-        if sequence.node(middle)?.expr()?.end_pos() < range.end_pos() {
-            low = middle + 1;
-        } else {
-            high = middle;
-        }
-    }
-    sequence.node(low)
+fn is_implicit_parameter(name: &str) -> bool {
+    name == "it" || matches!(name.as_bytes(), [b'_', b'1'..=b'9'])
 }
 
-fn contains(node: Node<'_>, range: Range<'_>) -> bool {
-    node.expr().is_some_and(|expr| {
-        expr.begin_pos() <= range.begin_pos() && range.end_pos() <= expr.end_pos()
+fn reads_implicit_parameter(node: Node<'_>) -> bool {
+    node.each_node().any(|child| {
+        child.is(Kind::Send)
+            && child.receiver().is_none()
+            && !child.has_arguments()
+            && is_implicit_parameter(child.method_name())
     })
 }
 
-fn with_heredocs<'a>(cx: &Cx<'a>, node: Node<'a>) -> Range<'a> {
-    let range = node.range();
-    let last = node
-        .each_node()
-        .filter_map(|child| child.loc(LocKey::HeredocEnd))
-        .map(Range::end_pos)
-        .max()
-        .filter(|&end| end > range.end_pos());
-    let line_end = cx.src.line_end(range.last_line());
-    match last {
-        Some(end) if cx.src.slice(range.end_pos(), line_end).trim().is_empty() => {
-            range.with_end(end)
-        }
-        _ => range,
-    }
+fn is_apart(cx: &Cx<'_>, statement: Statement<'_>) -> bool {
+    let (begin, end) = (statement.range.begin_pos(), statement.range.end_pos());
+    let is_apart_from = |c: Option<char>, others: &[char]| {
+        c.is_none_or(|c| c.is_ascii_whitespace() || c == ';' || others.contains(&c))
+    };
+    is_apart_from(cx.src.char_before(begin), &['(', '{', '|'])
+        && is_apart_from(cx.src.slice(end, end + 1).chars().next(), &[')', '}'])
 }
 
-impl<'a> Statement<'a> {
+impl<'a> Surroundings<'a> {
     #[must_use]
-    pub fn around(cx: &Cx<'a>, range: Range<'_>) -> Option<Self> {
-        let mut node = cx.root.filter(|root| contains(*root, range))?;
-        let (mut found, mut is_in_method) = (None, false);
-        loop {
-            let child = if is_sequence(node) {
-                let child = child_around(node, range).filter(|child| contains(*child, range));
-                if let Some(child) = child {
-                    found = Some((child, is_in_method));
-                }
-                child
-            } else {
-                node.child_nodes().find(|child| contains(*child, range))
-            };
-            let Some(child) = child else { break };
-            match child.kind() {
-                Kind::Def | Kind::Defs => is_in_method = true,
-                Kind::Class | Kind::Module | Kind::Sclass => is_in_method = false,
-                _ => {}
-            }
-            node = child;
+    pub fn new(cx: &Cx<'a>, statement: Statement<'a>) -> Option<Self> {
+        if !is_apart(cx, statement) || reads_implicit_parameter(statement.node) {
+            return None;
         }
-        found.map(|(node, is_in_method)| Self {
-            node,
-            range: with_heredocs(cx, node),
-            is_in_method,
-        })
-    }
-
-    #[must_use]
-    pub fn surroundings(&self) -> Surroundings {
-        let names: BTreeSet<_> = self
-            .node
-            .each_node()
-            .filter(|node| node.is(Kind::Lvar))
-            .filter_map(|node| node.sym(0))
-            .filter(|name| *name != "it" && !name.starts_with('_'))
-            .collect();
-        let mut before = if self.is_in_method { "def a\n" } else { "" }.to_owned();
-        for name in names {
-            before.push_str(name);
-            before.push_str(" = ");
+        let words: BTreeSet<_> = words(statement.range.source()).collect();
+        let mut before = if statement.is_in_method {
+            "def a\n"
+        } else {
+            ""
+        }
+        .to_owned();
+        for name in &words {
+            if cx.outline().is_visible(name, statement) {
+                before.push_str(name);
+                before.push_str(" = ");
+            }
         }
         before.push_str("nil\n");
-        let after = if self.is_in_method {
+        let after = if statement.is_in_method {
             "\nnil\nend\n"
         } else {
             "\nnil\n"
         };
-        Surroundings { before, after }
+        Some(Self {
+            statement,
+            words,
+            before,
+            after,
+        })
     }
-}
 
-impl Surroundings {
+    #[must_use]
+    pub fn covers(&self, cx: &Cx<'a>, text: &str) -> bool {
+        let is_continued = text.trim_end().ends_with('\\');
+        !is_continued
+            && words(text).all(|word| {
+                self.words.contains(word)
+                    || !(is_implicit_parameter(word)
+                        || cx.outline().is_visible(word, self.statement))
+            })
+    }
+
     #[must_use]
     pub fn source(&self, cx: &Cx<'_>, text: &str) -> Source {
         Source::new(cx.path(), format!("{}{text}{}", self.before, self.after))
     }
 
     #[must_use]
-    pub fn start(&self) -> usize {
-        self.before.chars().count()
-    }
-
-    fn sequence<'t>(parsed: &'t Parsed<'t>) -> Option<Node<'t>> {
+    pub fn statements<'t>(&self, parsed: &'t Parsed<'t>) -> Option<Vec<Node<'t>>> {
         let root = parsed.tree.root().filter(|_| parsed.is_valid())?;
-        let body = if root.is(Kind::Def) {
-            root.body()?
+        let sequence = if self.statement.is_in_method {
+            root.body().filter(|_| root.is(Kind::Def))?
         } else {
             root
         };
-        is_sequence(body).then_some(body)
-    }
-
-    #[must_use]
-    pub fn statement<'t>(&self, parsed: &'t Parsed<'t>) -> Option<Node<'t>> {
-        Self::sequence(parsed)
-            .filter(|body| body.child_count() == 3)
-            .and_then(|body| body.node(1))
-    }
-
-    #[must_use]
-    pub fn is_split(&self, parsed: &Parsed<'_>) -> bool {
-        Self::sequence(parsed).is_some_and(|body| body.child_count() > 3)
+        let children: Vec<_> = sequence.child_nodes().collect();
+        match children[..] {
+            [first, ref inside @ .., last]
+                if sequence.is(Kind::Begin)
+                    && first.is_any(&[Kind::Nil, Kind::Lvasgn])
+                    && last.is(Kind::Nil) =>
+            {
+                Some(inside.to_vec())
+            }
+            _ => None,
+        }
     }
 }
 
@@ -155,26 +121,37 @@ pub fn check_alone<'a>(
     corrector: &Corrector<'a>,
     is_kept: impl FnOnce(Node<'_>, Node<'a>, &dyn Fn(usize) -> usize) -> bool,
 ) -> Option<bool> {
-    let edits = corrector.edits();
-    let begin = edits.iter().map(|edit| edit.0).min()?;
-    let end = edits.iter().map(|edit| edit.1).max()?;
-    let statement = Statement::around(cx, cx.src.range(begin, end))?;
-    let around = statement.surroundings();
-    let original = around.source(cx, statement.range.source());
-    let original = parse(&original, cx.ruby);
-    if fingerprint(Some(around.statement(&original)?)) != fingerprint(Some(statement.node)) {
+    let statement = changed_statement(cx, corrector)?;
+    let around = Surroundings::new(cx, statement)?;
+    let text = corrector.process_within(statement.range);
+    if !around.covers(cx, &text) {
         return None;
     }
-    let corrected = around.source(cx, &corrector.process_within(statement.range));
+    let original = around.source(cx, statement.range.source());
+    let original = parse(&original, cx.ruby);
+    let [original] = around.statements(&original)?[..] else {
+        return None;
+    };
+    if fingerprint(Some(original)) != fingerprint(Some(statement.node)) {
+        return None;
+    }
+    let corrected = around.source(cx, &text);
     let corrected = parse(&corrected, cx.ruby);
     if !corrected.is_valid() {
         return Some(false);
     }
-    let start = around.start();
+    let start = around.before.chars().count();
     let moved = |at: usize| (at + start).saturating_sub(statement.range.begin_pos());
-    Some(is_kept(
-        around.statement(&corrected)?,
-        statement.node,
-        &moved,
-    ))
+    let [corrected] = around.statements(&corrected)?[..] else {
+        return None;
+    };
+    Some(is_kept(corrected, statement.node, &moved))
+}
+
+#[must_use]
+pub fn changed_statement<'a>(cx: &Cx<'a>, corrector: &Corrector<'a>) -> Option<Statement<'a>> {
+    let edits = corrector.edits();
+    let begin = edits.iter().map(|edit| edit.0).min()?;
+    let end = edits.iter().map(|edit| edit.1).max()?;
+    cx.outline().statement_around(begin, end)
 }

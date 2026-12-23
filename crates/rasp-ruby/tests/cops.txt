@@ -9533,3 +9533,250 @@ bar.+(Foo)
 == corrected
 !"string".empty?
 
+@@ Style/MethodCallWithoutArgsParentheses
+foo = 1
+foo()
+bar
+
+== offenses
+
+@@ Style/MethodCallWithoutArgsParentheses
+a
+foo().each { |foo| foo.bar }
+b
+
+== offenses
+2:3 Do not use parentheses for method calls with no arguments.
+== corrected
+a
+foo.each { |foo| foo.bar }
+b
+
+@@ Style/MethodCallWithoutArgsParentheses
+def a(foo)
+  b
+  foo()
+  c()
+end
+
+== offenses
+4:3 Do not use parentheses for method calls with no arguments.
+== corrected
+def a(foo)
+  b
+  foo()
+  c
+end
+
+@@ Style/MethodCallWithoutArgsParentheses
+a do |foo|
+  foo()
+  bar()
+end
+foo()
+b
+
+== offenses
+3:5 Do not use parentheses for method calls with no arguments.
+5:3 Do not use parentheses for method calls with no arguments.
+== corrected
+a do |foo|
+  foo()
+  bar
+end
+foo
+b
+
+@@ Style/MethodCallWithoutArgsParentheses
+x => {bar:}
+bar()
+/(?<n>x)/ =~ n()
+n()
+a
+
+== offenses
+3:14 Do not use parentheses for method calls with no arguments.
+== corrected
+x => {bar:}
+bar()
+/(?<n>x)/ =~ n
+n()
+a
+
+@@ Style/MethodCallWithoutArgsParentheses
+x = 1
+class << x
+  a
+  foo()
+  b
+end
+foo()
+
+== offenses
+7:3 Do not use parentheses for method calls with no arguments.
+== corrected
+x = 1
+class << x
+  a
+  foo()
+  b
+end
+foo
+
+@@ Style/MethodCallWithoutArgsParentheses
+def a; b(); foo <<X; c(); end
+ x
+X
+
+== offenses
+
+@@ Style/MethodCallWithoutArgsParentheses
+a
+foo(
+)
+b = __LINE__
+
+== offenses
+
+@@ Style/MethodCallWithoutArgsParentheses
+foo do a; b()end
+c
+
+== offenses
+
+@@ Style/MethodCallWithoutArgsParentheses
+a(<<~X, foo = 1)
+  #{foo(); foo()}
+X
+foo()
+b
+
+== offenses
+2:7 Do not use parentheses for method calls with no arguments.
+2:14 Do not use parentheses for method calls with no arguments.
+== corrected
+a(<<~X, foo = 1)
+  #{foo; foo}
+X
+foo()
+b
+
+@@ Style/MethodCallWithoutArgsParentheses
+a { b; it() }
+a { it; it() }
+
+== offenses
+
+@@ Style/RedundantParentheses
+a
+(b; c)
+d
+
+== offenses
+2:0 Don't use parentheses around a method call.
+== corrected
+a
+b; c
+d
+
+@@ Style/RedundantParentheses
+def f
+  (a; b)
+  c
+end
+
+== offenses
+2:2 Don't use parentheses around a method call.
+== corrected
+def f
+  a; b
+  c
+end
+
+@@ Style/RedundantParentheses
+a
+(b
+c)
+x
+
+== offenses
+2:0 Don't use parentheses around a method call.
+== corrected
+a
+b
+c
+x
+
+@@ Style/RedundantParentheses
+if a then(b); c end
+if a then (b); c else(d); e end
+
+== offenses
+2:10 Don't use parentheses around a method call.
+== corrected
+if a then(b); c end
+if a then b; c else(d); e end
+
+@@ Style/RedundantParentheses
+a
+(b; c \
+)
+
+== offenses
+2:0 Don't use parentheses around a method call.
+== corrected
+a
+b; c \
+
+@@ Style/RedundantParentheses
+a
+(
+b
+)
+c = __LINE__
+
+== offenses
+
+@@ Style/RedundantLineContinuation
+puts(<<A, # see a \
+#{b # c
+}
+A
+  c)
+
+== offenses
+
+@@ Style/RedundantLineContinuation
+puts $\
+a \
+  .b
+
+== offenses
+2:2 Redundant line continuation.
+== corrected
+puts $\
+a 
+  .b
+
+@@ Style/SendWithLiteralMethodName
+a
+public_send(:foo).each { |foo| foo.b }
+c
+
+== offenses
+2:0 Use `foo` method call directly instead.
+== corrected
+a
+foo.each { |foo| foo.b }
+c
+
+@@ Style/YodaExpression
+a
+1 + b
+
+== offenses
+2:0 Non-literal operand (`b`) should be first.
+== corrected
+a
+b + 1
+
