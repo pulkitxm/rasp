@@ -758,8 +758,21 @@ impl<'a> Scanner<'a> {
         }
     }
 
+    fn is_inside_a_name(&self, at: usize) -> bool {
+        self.bytes
+            .get(..at)
+            .unwrap_or_default()
+            .iter()
+            .rev()
+            .take_while(|byte| {
+                byte.is_ascii_alphanumeric() || b"_$".contains(byte) || !byte.is_ascii()
+            })
+            .last()
+            .is_some_and(|first| !first.is_ascii_digit() && *first != b'$')
+    }
+
     fn dollar_string(&mut self, at: usize) -> Option<usize> {
-        if self.bytes.get(at) != Some(&b'$') {
+        if self.bytes.get(at) != Some(&b'$') || self.is_inside_a_name(at) {
             return None;
         }
         let tag = DOLLAR.as_ref()?.find(self.text.get(at..)?)?.as_str();
