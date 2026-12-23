@@ -25,7 +25,7 @@ Every compared file is identical, but for the differences listed below, which ar
 | Format, the same files           | `rasp fmt` 13.2 s, ktlint 480.2 s: 36 times as fast                  |
 | Added binary size                | 752 KB, 0.8% of rasp, optimized build without link time optimization |
 
-The speed is the whole command on 4 cores with an empty cache, in an optimized build without link time optimization, against `java -jar ktlint` with the default settings: the median of three runs of rasp and one run of ktlint on the same files and the same machine. Formatting includes the check that the result is stable and that the meaning did not change. The goal of 100 times as fast is not reached. The binary size is measured with `panic = "abort"` before and after. Unwinding after a crash, which every language uses, adds another 18,940 KB to such a build.
+The speed is the whole command on 4 cores with an empty cache, in an optimized build without link time optimization, against `java -jar ktlint` with the default settings: the median of three runs of rasp and one run of ktlint on the same files and the same machine. Formatting includes the check that the result is stable and that the meaning did not change. The goal of 100 times as fast is not reached. The binary size is measured with `panic = "abort"` before and after.
 
 ## How it is compared
 
