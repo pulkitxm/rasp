@@ -370,7 +370,7 @@ static READ_BY_TOOLS: LazyLock<Option<Regex>> = LazyLock::new(|| {
 });
 
 static IMPORTS_C: LazyLock<Option<Regex>> =
-    LazyLock::new(|| Regex::new(r#"(?m)^\s*(?:import\s+)?"C"\s*$"#).ok());
+    LazyLock::new(|| Regex::new(r#"(?m)^\s*(?:import\b[\s(]*)?"C"\s*(?:$|[;)]|//|/\*)"#).ok());
 
 static READS_MAKEFILE: LazyLock<Option<Regex>> =
     LazyLock::new(|| Regex::new(r"MAKEFILE_LIST|\b(?:grep|sed|awk)\b[^\n]*\b[Mm]akefile\b").ok());

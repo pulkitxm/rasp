@@ -535,6 +535,27 @@ fn values_that_a_third_round_of_attacks_found_are_kept() {
             "/** a\n```\nlet a = b; // x @ y\n```\n*/\nfn f() {}\n",
         ),
         (
+            "a.rb",
+            "def a(b, c) = (b + c) / 2\n\nD = <<~TXT\n  one  \n  a/b\n  two  \n  # x @ y\nTXT\n",
+        ),
+        ("a.rb", "def a(b, c) = Float(b) / c\n\nD = \"a/b  \nc/d\"\n"),
+        (
+            "a.rb",
+            "def a(b); (b) / 2; end\n# and/or don't\ny = 'a  \nb'\n",
+        ),
+        (
+            "a.go",
+            "package a\n\n/*\n#define X x @ y\n*/\nimport \"C\" // cgo\n",
+        ),
+        (
+            "a.go",
+            "package a\n\n/*\n#define X x @ y\n*/\nimport \"C\"; import \"b\"\n",
+        ),
+        (
+            "a.go",
+            "package a\n\n/*\n#define X x @ y\n*/\nimport (\"C\")\n",
+        ),
+        (
             "a.go",
             "package a\n\n/*\n#define X x @ y\n*/\nimport (\n\t\"C\"\n)\n",
         ),
@@ -680,6 +701,7 @@ fn a_file_that_cannot_be_fixed_still_reports_its_comments() {
             "a.rb",
             "def a(b) /[#{b}]/n end\nc = d == %#e e#\n# TODO f\n",
         ),
+        ("b.rb", "def a(b) = (b) / 2 # TODO c\ny = z /2 # d\n"),
         ("a.nix", "f'' = 1;\n# TODO one\n"),
         (
             "a.vue",
@@ -712,6 +734,7 @@ fn a_file_that_cannot_be_fixed_still_reports_its_comments() {
         );
     }
     assert_eq!(out.matches("a.rb:").count(), 2, "{out}");
+    assert_eq!(out.matches("b.rb:").count(), 3, "{out}");
     assert_eq!(out.matches("a.fish:").count(), 2, "{out}");
 }
 
@@ -752,6 +775,8 @@ fn hostile_repeats_take_linear_time() {
         ("a.php", "<?php ?>"),
         ("a.vue", "<script>a()/"),
         ("a.vue", ")/["),
+        ("Makefile", "a = # "),
+        ("Dockerfile", "a # "),
         ("a.js", ")/["),
         ("a.groovy", "/${"),
         ("a.txt", "----\n"),

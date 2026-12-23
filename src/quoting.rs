@@ -837,6 +837,27 @@ impl<'a> Scanner<'a> {
         false
     }
 
+    fn starts_a_body(&self, at: usize) -> bool {
+        let (before, after) = self.bytes.split_at(at);
+        let line = memchr::memrchr(b'\n', before).map_or(0, |newline| newline + 1);
+        let line = before.get(line..).unwrap_or(&[]).trim_ascii();
+        let parameters = line
+            .strip_prefix(b"def ")
+            .and_then(|rest| Some((memchr::memchr(b'(', rest)?, rest)))
+            .filter(|(open, rest)| {
+                let name = rest.get(..*open).unwrap_or(&[]);
+                !name.iter().any(u8::is_ascii_whitespace)
+            })
+            .and_then(|(open, rest)| rest.get(open + 1..rest.len().checked_sub(1)?));
+        let is_only_parameters = parameters
+            .is_some_and(|parameters| !parameters.iter().any(|byte| b"()'\"/".contains(byte)));
+        let mut rest = after.iter().skip(1).take_while(|byte| **byte != b'\n');
+        let is_tight = rest
+            .next()
+            .is_some_and(|byte| !byte.is_ascii_whitespace() && *byte != b'=');
+        is_only_parameters && is_tight && rest.any(|byte| *byte == b'/')
+    }
+
     fn is_operand(&self, at: usize) -> bool {
         let Some(last) = self.last else {
             return true;
@@ -852,10 +873,7 @@ impl<'a> Scanner<'a> {
             return !gap.is_empty();
         }
         if previous == b')' && !gap.is_empty() && self.bytes.get(at) == Some(&b'/') {
-            let before = self.bytes.get(..at).unwrap_or(&[]);
-            let line = memchr::memrchr(b'\n', before).map_or(0, |newline| newline + 1);
-            let line = self.bytes.get(line..at).unwrap_or(&[]);
-            return line.trim_ascii_start().starts_with(b"def ");
+            return self.starts_a_body(at);
         }
         if b"(,=[!&|?{;+-*%>~^<".contains(&previous) {
             return true;
@@ -961,10 +979,10 @@ impl<'a> Scanner<'a> {
     }
 
     fn note_after_code(&mut self, at: usize) {
-        let end = find(self.bytes, at, b"\n").unwrap_or(self.bytes.len());
         let before = at.checked_sub(1).and_then(|at| self.bytes.get(at));
         let last = self.found.after_code.last();
-        if before.is_some_and(u8::is_ascii_whitespace) && last.is_none_or(|last| last.end < end) {
+        if before.is_some_and(u8::is_ascii_whitespace) && last.is_none_or(|last| last.end <= at) {
+            let end = find(self.bytes, at, b"\n").unwrap_or(self.bytes.len());
             self.found.after_code.push(Comment {
                 start: at,
                 end,

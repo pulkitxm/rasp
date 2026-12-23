@@ -456,12 +456,11 @@ fn a_fix_of_a_pubspec_alone_leaves_the_dart_files_of_the_package_alone() {
     };
     let alone = asked(&["pubspec.yaml", "analysis_options.yaml"]);
     assert!(
-        alone.contains("analyze") && !alone.contains("fix"),
+        alone.contains("analyze") && !alone.contains("language-server"),
         "{alone}"
     );
     let all = asked(&["."]);
-    let fixes: Vec<&str> = all.lines().filter(|line| line.contains("fix")).collect();
-    assert_eq!(fixes, ["fix --apply"], "{all}");
+    assert_eq!(all.matches("language-server").count(), 1, "{all}");
 }
 
 #[test]
