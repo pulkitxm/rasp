@@ -16,6 +16,7 @@ import release_times as times
 
 SITE = times.ROOT / "site/src/data/upkeep.json"
 LIMIT = 120
+NOT_HERE = "swiftlint"
 EXAMPLE = "dandavison/delta"
 CONFIG = """[[overrides]]
 files = ["src/**"]
@@ -117,8 +118,11 @@ def changed(folder, home, *more):
 def health(rasp, folder, home):
     arguments = ["doctor", "--format", "json", "--fail-on", "none"]
     code, text = run(rasp, arguments, folder, home)
-    found = json.loads(text) if code == 0 else {}
-    if found.get("partial") or not isinstance(found.get("score"), int):
+    found = json.loads(text)
+    missing = [row["name"] for row in found["engines"] if row["status"] == "failed"]
+    if missing == [NOT_HERE]:
+        return None
+    if code != 0 or missing or found["partial"]:
         raise ValueError(f"rasp doctor gave no whole score in {folder}: {code}")
     return found["score"]
 

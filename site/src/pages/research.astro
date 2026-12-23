@@ -1168,10 +1168,12 @@ const ratio = (value: number) => `${value.toFixed(2)}x`;
       </li>
       <li>
         <strong>Compare the score of doctor, do not aim for it.</strong> With
-        its own strict rules, <code>rasp doctor</code> gave these repositories a
-        median score of {upkeep.score} out of a hundred. The best one is{" "}
-        {upkeep.bestScore.score}, for {upkeep.bestScore.repo}. It says little
-        about a project, but a change of it says something about a commit.
+        its own strict rules, <code>rasp doctor</code> gave{" "}
+        {upkeep.scored.length} of these repositories a median score of{" "}
+        {upkeep.score} out of a hundred. The best one is{" "}
+        {upkeep.scored[0].score}, for {upkeep.scored[0].repo}. The others have
+        Swift files, and SwiftLint was not available here. It says little about
+        a project, but a change of it says something about a commit.
       </li>
       <li>
         <strong>Let rasp check its config.</strong> An unknown rule name stops

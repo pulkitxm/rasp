@@ -15,7 +15,7 @@ type Row = {
   changed: number;
   python: number;
   strings: number;
-  score: number;
+  score: number | null;
 };
 
 export const { rasp, date } = data;
@@ -40,8 +40,10 @@ export const strings = repos
 export const mostStrings = strings.slice(0, 2);
 export const stringFiles = strings.reduce((sum, row) => sum + row.strings, 0);
 export const pythonFiles = python.reduce((sum, row) => sum + row.python, 0);
-export const score = median(repos.map((row) => row.score));
-export const bestScore = repos.toSorted((a, b) => b.score - a.score)[0];
+export const scored = repos
+  .flatMap(({ repo, score }) => (score === null ? [] : [{ repo, score }]))
+  .toSorted((a, b) => b.score - a.score);
+export const score = median(scored.map((row) => row.score));
 export const rulesLeft = median(
   repos.map((row) => Object.keys(row.left).length),
 );

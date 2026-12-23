@@ -65,11 +65,22 @@ class Reports(unittest.TestCase):
 
     def test_a_partial_score_is_no_score(self):
         with tempfile.TemporaryDirectory() as box:
-            for script in ("exit 2", """echo '{"score": 3, "partial": true}'"""):
+
+            def health(code, partial, **engines):
+                rows = [{"name": k, "status": v} for k, v in engines.items()]
+                report = {"score": 3, "partial": partial, "engines": rows}
+                script = f"echo '{json.dumps(report)}'; exit {code}"
+                return upkeep.health(self.rasp(box, script), box, box)
+
+            self.assertEqual(health(0, False, oxlint="ran"), 3)
+            self.assertIsNone(health(2, False, oxlint="ran", swiftlint="failed"))
+            for code, partial, oxlint in (
+                (2, False, "ran"),
+                (0, True, "ran"),
+                (2, False, "failed"),
+            ):
                 with self.assertRaisesRegex(ValueError, "no whole score"):
-                    upkeep.health(self.rasp(box, script), box, box)
-            script = """echo '{"score": 3, "partial": false}'"""
-            self.assertEqual(upkeep.health(self.rasp(box, script), box, box), 3)
+                    health(code, partial, oxlint=oxlint)
 
     def test_only_the_result_lines_are_kept(self):
         text = "a.py\n  1:1 warn x\n\n! 0 errors and 1 warning\nChecked 1 file in 5ms\n"
@@ -100,7 +111,7 @@ class Measure(unittest.TestCase):
         script = """case "$1" in
 --fix) [ -e again ] && echo x > b.txt
   printf 'a = \"\"\"x\\ny\"\"\"\\n' > a.py; [ -e again ] || echo x > again ;;
-doctor) echo '{"score": 5}' ;;
+doctor) echo '{"score": 5, "partial": false, "engines": []}' ;;
 *) cat <<'X'
 %s
 X
