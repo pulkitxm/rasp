@@ -55,10 +55,6 @@ enum Literals {
 }
 
 #[derive(Debug, Clone, Copy)]
-#[expect(
-    clippy::struct_excessive_bools,
-    reason = "independent per-language syntax switches"
-)]
 struct Syntax {
     line: &'static [&'static str],
     block_open: &'static str,
