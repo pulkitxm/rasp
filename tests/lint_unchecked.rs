@@ -409,6 +409,7 @@ fn a_crate_with_only_findings_leaves_nothing_unchecked() {
     };
     let report = lint(&files);
     assert_eq!(report.rules, ["src/lib.rs:2 clippy/eq_op"]);
+    assert_eq!(report.findings, 1, "a finding is reported twice");
     assert!(report.failed.is_empty(), "{:?}", report.failed);
     files.push(("tests/t.rs", format!("#[test]\nfn t() {{}}\n\n{EQUAL}")));
     files[1].1 = EQUAL.replace("v == v", "gone");
