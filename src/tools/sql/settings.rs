@@ -34,14 +34,18 @@ pub(super) fn check_files(path: &Path) -> Result<()> {
             options
                 .as_map()
                 .and_then(|options| options.get(option))
-                .or_else(|| layout_option(&DEFAULTS, part, option))
+                .or_else(|| layout_option(&DEFAULTS.raw, part, option))
         })?;
     }
     Ok(())
 }
 
-fn layout_option<'c>(config: &'c FluffConfig, part: &str, option: &str) -> Option<&'c Value> {
-    let parts = config.raw.get("layout")?.as_map()?.get("type")?.as_map()?;
+fn layout_option<'c>(
+    raw: &'c HashMap<String, Value>,
+    part: &str,
+    option: &str,
+) -> Option<&'c Value> {
+    let parts = raw.get("layout")?.as_map()?.get("type")?.as_map()?;
     parts.get(part)?.as_map()?.get(option)
 }
 
@@ -62,7 +66,7 @@ fn check_alignment<'v>(part: &str, get: impl Fn(&str) -> Option<&'v Value>) -> R
 }
 
 pub(super) fn check_text(config: &FluffConfig, text: &str) -> Result<()> {
-    let mut layout: HashMap<(String, String), Value> = HashMap::new();
+    let mut raw = config.raw.clone();
     for line in text.lines().map(str::trim) {
         let Some(directive) = line
             .strip_prefix("-- sqlfluff:")
@@ -79,15 +83,41 @@ pub(super) fn check_text(config: &FluffConfig, text: &str) -> Result<()> {
             [name] => check(&["core", name], &value)?,
             names => check(names, &value)?,
         }
-        if let ["layout", "type", part, option] = names.as_slice() {
-            drop(layout.insert(((*part).to_owned(), (*option).to_owned()), value));
-            check_alignment(part, |option| {
-                layout
-                    .get(&((*part).to_owned(), option.to_owned()))
-                    .or_else(|| layout_option(config, part, option))
-            })?;
+        let part = match names.as_slice() {
+            ["layout", "type", part, _] => Some(*part),
+            _ => None,
+        };
+        if names.len() == 1 {
+            names.insert(0, "core");
+        }
+        set(&mut raw, &names, value)?;
+        if let Some(part) = part {
+            check_alignment(part, |option| layout_option(&raw, part, option))?;
         }
     }
+    Ok(())
+}
+
+fn set(raw: &mut HashMap<String, Value>, names: &[&str], value: Value) -> Result<()> {
+    let Some((option, sections)) = names.split_last() else {
+        return Ok(());
+    };
+    let mut section = raw;
+    for (index, name) in sections.iter().enumerate() {
+        let inner = section
+            .entry((*name).to_owned())
+            .or_insert_with(|| Value::Map(HashMap::new()))
+            .as_map_mut();
+        let Some(inner) = inner else {
+            let known = sections.get(..=index).unwrap_or_default().join(":");
+            return Err(WrongSetting(format!(
+                "the sqruff setting `{known}` takes one value without `:` in a file: write `-- sqlfluff:{known}:VALUE`"
+            ))
+            .into());
+        };
+        section = inner;
+    }
+    drop(section.insert((*option).to_owned(), value));
     Ok(())
 }
 
@@ -302,7 +332,10 @@ fn wanted_layout(option: &str, text: Option<&str>) -> Option<&'static str> {
         ),
         "keyword_line_position" => (
             text.is_some_and(|text| {
-                text.eq_ignore_ascii_case("none") || text.parse::<LinePosition>().is_ok()
+                text.eq_ignore_ascii_case("none")
+                    || text
+                        .split(':')
+                        .all(|position| position.parse::<LinePosition>().is_ok())
             }),
             "`leading`, `trailing` or `alone`",
         ),
@@ -476,7 +509,20 @@ mod tests {
         assert!(wrong.is_empty(), "{}\n{}", wrong.len(), wrong.join("\n"));
     }
 
-    const VALUES: [&str; 9] = ["1", "-1", "none", "true", "x", "a,b", "1,2", "0.5", "("];
+    const VALUES: [&str; 12] = [
+        "1",
+        "-1",
+        "none",
+        "true",
+        "x",
+        "a,b",
+        "1,2",
+        "0.5",
+        "(",
+        "leading",
+        "trailing:strict",
+        "touch:inline",
+    ];
 
     #[test]
     fn refuses_the_settings_that_crash_sqruff_and_no_others() {
