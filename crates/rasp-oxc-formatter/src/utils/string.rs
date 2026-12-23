@@ -128,6 +128,19 @@ impl<'a> Format<'a, JsFormatContext<'a>> for CleanedStringLiteralText<'a> {
     }
 }
 
+/// Whether a quoted key means the same as a number, without its quotes.
+/// In TypeScript a number is another kind of member name than a string.
+pub fn is_simple_number_key(key: &str, source_type: SourceType) -> bool {
+    !source_type.is_typescript()
+        && key.bytes().next().is_some_and(|b| b.is_ascii_digit())
+        && key.bytes().all(|b| b.is_ascii_digit() || b == b'.')
+        // JavaScript names a number outside of this range with an exponent;
+        // printing it again rules out inexact floats and octal literals
+        && key.parse::<f64>().is_ok_and(|number| {
+            (number == 0.0 || (1e-6..1e21).contains(&number)) && number.to_string() == key
+        })
+}
+
 /// Data structure of convenience to store some information about the
 /// string that has been processed
 #[derive(Clone, Copy)]
@@ -323,26 +336,6 @@ impl<'a> LiteralStringNormalizer<'a> {
         }
     }
 
-    fn can_remove_number_quotes_by_file_type(&self, source_type: SourceType) -> bool {
-        let text_to_check = self.raw_content();
-
-        if text_to_check.bytes().next().is_some_and(|b| b.is_ascii_digit()) {
-            if let Ok(parsed) = text_to_check.parse::<f64>() {
-                // In TypeScript, numbers like members have different meaning from numbers.
-                // Hence, if we see a number, we bail straightaway
-                if source_type.is_typescript() {
-                    return false;
-                }
-
-                // Rule out inexact floats and octal literals
-                return parsed.to_string() == text_to_check;
-            }
-
-            return false;
-        }
-        false
-    }
-
     fn normalize_type_member(
         &self,
         string_information: StringInformation,
@@ -350,7 +343,7 @@ impl<'a> LiteralStringNormalizer<'a> {
     ) -> Cow<'a, str> {
         let quoteless = self.raw_content();
         let can_remove_quotes = !self.is_quote_needed
-            && (self.can_remove_number_quotes_by_file_type(source_type)
+            && (is_simple_number_key(quoteless, source_type)
                 || is_identifier_name_patched(quoteless));
         if can_remove_quotes {
             Cow::Borrowed(quoteless)

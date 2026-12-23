@@ -29,6 +29,16 @@ var e = // two
 typeof f === \"function\" ? new G() : null;
 ";
 
+const NUMBERS_IN_QUOTES: &str = "a = { \"1\": 0, \"b\": 1 };
+b = { \"1\": 0, \"c-d\": 1 };
+c = { \"SHA-1\": 1, \"SHA-384\": { \"1\": 2, \"2.5\": 3 } };
+d = { \"01\": 1, \"1.0\": 2, \"1e3\": 3 };
+e = { \"0.0000001\": 1, \"100000000000000000000000\": 2 };
+f = { \"0.000001\": 1, \"100000000000000000000\": 2, \"0\": 3 };
+const { \"1\": g, \"h\": i } = j;
+class K { \"1\" = 2; \"b\" = 3 }
+";
+
 const UNION_COMMENTS: &str = "interface A {
   b?: // é
     | C[\"d\"] | undefined
@@ -1262,6 +1272,15 @@ fn a_comment_around_the_first_holes_leads_the_first_element() {
 #[test]
 fn a_comment_behind_an_equals_sign_stays_in_front_of_a_constructor_call() {
     assert_matches_prettier("constructor.js", COMMENTS_IN_FRONT_OF_A_CONSTRUCTOR_CALL);
+}
+
+#[test]
+fn a_number_in_quotes_is_a_number_only_when_the_key_stays_the_same() {
+    for quotes in ["as-needed", "consistent", "preserve"] {
+        let options = format!(r#"{{"endOfLine":"auto","quoteProps":"{quotes}"}}"#);
+        assert_same(&options, "numbers.js", NUMBERS_IN_QUOTES);
+        assert_same(&options, "numbers.ts", NUMBERS_IN_QUOTES);
+    }
 }
 
 #[test]
