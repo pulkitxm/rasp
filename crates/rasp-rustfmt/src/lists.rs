@@ -441,9 +441,7 @@ where
                         comment_alignment =
                             post_comment_alignment(item_max_width, unicode_str_width(inner_item));
                     }
-                    for _ in 0..=comment_alignment {
-                        result.push(' ');
-                    }
+                    result.push_str(&bug::blank(' ', comment_alignment.saturating_add(1)));
                 }
                 if !formatting.align_comments
                     || (last

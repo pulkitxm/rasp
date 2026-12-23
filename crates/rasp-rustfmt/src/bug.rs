@@ -1,12 +1,34 @@
 use std::cell::Cell;
-use std::panic::Location;
+use std::fmt;
+use std::panic::{Location, resume_unwind};
 use std::slice::SliceIndex;
 
 thread_local! {
-    static FOUND: Cell<Option<&'static Location<'static>>> = const { Cell::new(None) };
+    static FOUND: Cell<Option<Bug>> = const { Cell::new(None) };
     static STOPPED: Cell<Option<&'static str>> = const { Cell::new(None) };
     static BASE: Cell<usize> = const { Cell::new(0) };
     static WORK: Cell<usize> = const { Cell::new(0) };
+    static LENGTH: Cell<usize> = const { Cell::new(0) };
+}
+
+#[derive(Clone, Copy)]
+pub(crate) struct Bug {
+    place: &'static Location<'static>,
+    reason: Option<&'static str>,
+}
+
+impl fmt::Display for Bug {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self.reason {
+            Some(reason) => write!(f, "rustfmt cannot format this: {reason}"),
+            None => write!(
+                f,
+                "the formatter failed at {}:{}",
+                self.place.file(),
+                self.place.line()
+            ),
+        }
+    }
 }
 
 const MAX_STACK: usize = 48 << 20;
@@ -14,6 +36,9 @@ const STACK: usize = 64 << 20;
 const STACK_PER_BYTE: usize = 1 << 10;
 const WORK_PER_BYTE: usize = 1 << 6;
 const MIN_WORK: usize = 1 << 25;
+const FREE_WIDTH: usize = 1 << 10;
+const MAX_WIDTH: usize = 1 << 20;
+const MAX_WIDTHS: usize = 1 << 31;
 
 fn stack_address() -> usize {
     let here = 0_u8;
@@ -34,11 +59,12 @@ pub(crate) fn run_limited<T: Send>(
             })
             .map_err(|error| format!("cannot start a thread with a {stack} byte stack: {error}"))?
             .join()
-            .map_err(|_| "the formatter failed".to_owned())
+            .map_or_else(|panic| resume_unwind(panic), Ok)
     })
 }
 
 pub(crate) fn start(length: usize) {
+    LENGTH.set(length);
     STOPPED.set(None);
     WORK.set(
         length
@@ -61,6 +87,13 @@ fn stop(reason: &'static str) {
     }
 }
 
+fn spend(work: usize) {
+    match WORK.get().checked_sub(work) {
+        Some(left) => WORK.set(left),
+        None => stop("too complex to format"),
+    }
+}
+
 pub(crate) fn enter() -> bool {
     enter_text(0)
 }
@@ -70,21 +103,43 @@ pub(crate) fn enter_text(length: usize) -> bool {
     if used > MAX_STACK {
         stop("nested too deeply to format");
     }
-    match WORK.get().checked_sub(1 + (used >> 12) + (length >> 1)) {
-        Some(left) => WORK.set(left),
-        None => stop("too complex to format"),
-    }
+    spend(1 + (used >> 12) + (length >> 1));
     STOPPED.get().is_none()
 }
 
 #[track_caller]
-pub(crate) fn report() {
+fn find(reason: Option<&'static str>) {
     if FOUND.get().is_none() {
-        FOUND.set(Some(Location::caller()));
+        FOUND.set(Some(Bug {
+            place: Location::caller(),
+            reason,
+        }));
     }
 }
 
-pub(crate) fn guard<T>(run: impl FnOnce() -> T) -> Result<T, &'static Location<'static>> {
+#[track_caller]
+pub(crate) fn report() {
+    find(None);
+}
+
+#[track_caller]
+pub(crate) fn refuse(reason: &'static str) {
+    find(Some(reason));
+}
+
+#[track_caller]
+pub(crate) fn blank(blank: char, width: usize) -> String {
+    if width > FREE_WIDTH {
+        if width > MAX_WIDTH || width.saturating_mul(LENGTH.get()) > MAX_WIDTHS {
+            refuse("the options ask for too much blank space");
+            return String::new();
+        }
+        spend(width >> 6);
+    }
+    std::iter::repeat_n(blank, width).collect()
+}
+
+pub(crate) fn guard<T>(run: impl FnOnce() -> T) -> Result<T, Bug> {
     let outer = FOUND.take();
     let result = run();
     FOUND.replace(outer).map_or(Ok(result), Err)

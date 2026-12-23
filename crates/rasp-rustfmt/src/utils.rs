@@ -228,7 +228,7 @@ pub(crate) fn first_line_width(s: &str) -> usize {
 pub(crate) fn last_line_width(s: &str, tab_spaces: usize) -> usize {
     let last_line = s.rsplit('\n').next().unwrap_or("");
     let (prefix_width, prefix_end) = get_prefix_space_width_and_end(last_line, tab_spaces);
-    prefix_width + unicode_str_width(last_line.cut(prefix_end..))
+    prefix_width.saturating_add(unicode_str_width(last_line.cut(prefix_end..)))
 }
 
 pub(crate) fn last_line_used_width(s: &str, offset: usize, tab_spaces: usize) -> usize {
@@ -576,12 +576,12 @@ pub(crate) fn is_empty_line(s: &str) -> bool {
 }
 
 fn get_prefix_space_width_and_end(s: &str, tab_spaces: usize) -> (usize, usize) {
-    let mut width = 0;
+    let mut width = 0_usize;
 
     for (i, c) in s.char_indices() {
         match c {
             ' ' => width += 1,
-            '\t' => width += tab_spaces,
+            '\t' => width = width.saturating_add(tab_spaces),
             _ => return (width, i),
         }
     }

@@ -14,6 +14,7 @@ pub(crate) struct Indent {
     pub(crate) alignment: usize,
 }
 
+const NO_TABS: &str = "`tab_spaces` is 0 and `hard_tabs` is on";
 const INDENT_BUFFER_LEN: usize = 80;
 const INDENT_BUFFER: &str =
     "\n                                                                                ";
@@ -29,7 +30,7 @@ impl Indent {
     pub(crate) fn from_width(config: &Config, width: usize) -> Indent {
         if config.hard_tabs() {
             let Some(alignment) = width.checked_rem(config.tab_spaces()) else {
-                bug::report();
+                bug::refuse(NO_TABS);
                 return Indent::new(width, 0);
             };
             Indent::new(width - alignment, alignment)
@@ -81,7 +82,7 @@ impl Indent {
                 .block_indent
                 .checked_div(config.tab_spaces())
                 .unwrap_or_else(|| {
-                    bug::report();
+                    bug::refuse(NO_TABS);
                     0
                 });
             (num_tabs, self.alignment)
@@ -89,28 +90,13 @@ impl Indent {
             (0, self.width())
         };
         let num_chars = num_tabs.wrapping_add(num_spaces);
-        if [num_tabs, num_spaces, num_chars]
-            .into_iter()
-            .any(|count| u32::try_from(count).is_err())
-        {
-            bug::report();
-            return Cow::from("");
+        if num_tabs == 0 && num_chars <= INDENT_BUFFER_LEN.saturating_sub(offset) {
+            return Cow::from(INDENT_BUFFER.cut(offset..=num_chars));
         }
-        if num_tabs == 0 && num_chars + offset <= INDENT_BUFFER_LEN {
-            Cow::from(INDENT_BUFFER.cut(offset..=num_chars))
-        } else {
-            let mut indent = String::with_capacity(num_chars + if offset == 0 { 1 } else { 0 });
-            if offset == 0 {
-                indent.push('\n');
-            }
-            for _ in 0..num_tabs {
-                indent.push('\t');
-            }
-            for _ in 0..num_spaces {
-                indent.push(' ');
-            }
-            Cow::from(indent)
-        }
+        let mut indent = if offset == 0 { "\n" } else { "" }.to_owned();
+        indent.push_str(&bug::blank('\t', num_tabs));
+        indent.push_str(&bug::blank(' ', num_spaces));
+        Cow::from(indent)
     }
 }
 

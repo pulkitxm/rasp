@@ -1,12 +1,16 @@
 use rasp_rustfmt::{Config, format};
 
 fn check(name: &str, text: &str) {
-    if let Ok(formatted) = format(text, &Config::default()) {
-        assert_eq!(
+    match format(text, &Config::default()) {
+        Ok(formatted) => assert_eq!(
             format(&formatted, &Config::default()).as_deref(),
             Ok(formatted.as_str()),
             "{name} changes again on a second run"
-        );
+        ),
+        Err(error) => assert!(
+            !error.message.contains("the formatter failed"),
+            "{name}: {error}"
+        ),
     }
 }
 
@@ -59,7 +63,7 @@ fn endless_nesting_never_crashes() {
         ("generic call", "x", "::<A", "", ">", "();"),
     ];
     std::thread::scope(|scope| {
-        for depth in [100, 20_000] {
+        for depth in [100, 100_000] {
             for (name, before, unit, middle, close, after) in cases {
                 let text = format!(
                     "fn main() {{ {before}{}{middle}{}{after} }}\n",

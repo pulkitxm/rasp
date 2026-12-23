@@ -86,8 +86,8 @@ impl<'a> FmtVisitor<'a> {
 
     fn push_vertical_spaces(&mut self, mut newline_count: usize) {
         let offset = self.buffer.chars().rev().take_while(|c| *c == '\n').count();
-        let newline_upper_bound = self.config.blank_lines_upper_bound() + 1;
-        let newline_lower_bound = self.config.blank_lines_lower_bound() + 1;
+        let newline_upper_bound = self.config.blank_lines_upper_bound().saturating_add(1);
+        let newline_lower_bound = self.config.blank_lines_lower_bound().saturating_add(1);
 
         if newline_count + offset > newline_upper_bound {
             if offset >= newline_upper_bound {
@@ -103,12 +103,7 @@ impl<'a> FmtVisitor<'a> {
             }
         }
 
-        if u32::try_from(newline_count).is_err() {
-            bug::report();
-            return;
-        }
-        let blank_lines = "\n".repeat(newline_count);
-        self.push_str(&blank_lines);
+        self.push_str(&bug::blank('\n', newline_count));
     }
 
     fn write_snippet(

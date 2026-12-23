@@ -179,13 +179,7 @@ fn format_pass(text: &str, config: &Config) -> Result<String, Error> {
     if let Some(reason) = bug::stopped() {
         return Err(reason.into());
     }
-    let formatted = result.map_err(|location| {
-        Error::from(format!(
-            "the formatter failed at {}:{}",
-            location.file(),
-            location.line()
-        ))
-    })??;
+    let formatted = result.map_err(|bug| Error::from(bug.to_string()))??;
     match report.operational_error() {
         Some((line, kind)) => Err(Error {
             line: Some(line),
@@ -443,11 +437,11 @@ impl FormatLines<'_> {
             self.has_trailing_whitespace = true;
             self.whitespace_start = self.line_len;
         }
-        self.line_len += if c == '\t' {
+        self.line_len = self.line_len.saturating_add(if c == '\t' {
             self.config.tab_spaces()
         } else {
             1
-        };
+        });
         if kind.is_string() {
             self.current_line_contains_string_literal = true;
         }

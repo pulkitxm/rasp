@@ -488,7 +488,7 @@ impl<'a> FmtVisitor<'a> {
             last_line_width(&enum_header, self.get_context().config.tab_spaces()),
         )
         .unwrap_or_else(|| {
-            bug::report();
+            bug::refuse("the maximum width is too small for the generics of an enum");
             String::new()
         });
         self.push_str(&generics_str);
