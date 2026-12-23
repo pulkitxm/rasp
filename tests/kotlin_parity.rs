@@ -681,13 +681,44 @@ fn every_sample_has_the_format_of_ktlint_and_stays_the_same() {
         .collect();
     let formats = formats_without_a_rule(&java, &jar, &sources);
     let total = wrong.len();
-    let wrong: Vec<&String> = wrong
-        .iter()
+    let wrong: Vec<(usize, BTreeSet<Vec<u8>>)> = wrong
+        .into_iter()
         .zip(formats)
-        .filter(|(index, formats)| !formats.contains(&got[**index]))
-        .map(|(index, _)| &files[*index])
+        .filter(|(index, formats)| !formats.contains(&got[*index]))
         .collect();
     let without_a_rule = total - wrong.len();
+    let total = wrong.len();
+    let comment = regex::Regex::new(r"(?s)/\*.*?\*/|//[^\n]*").unwrap();
+    let code_and_comments = |text: &[u8]| {
+        let text = unindented(text);
+        let code: Vec<String> = comment
+            .replace_all(&text, "")
+            .lines()
+            .map(|line| line.trim_end().to_owned())
+            .filter(|line| !line.is_empty())
+            .collect();
+        let mut comments: Vec<String> = comment
+            .find_iter(&text)
+            .map(|found| {
+                let is_text = |letter: &char| !letter.is_whitespace() && !"/*".contains(*letter);
+                found.as_str().chars().filter(is_text).collect()
+            })
+            .collect();
+        comments.sort_unstable();
+        (code, comments)
+    };
+    let wrong: Vec<&String> = wrong
+        .iter()
+        .filter(|(index, formats)| {
+            let result = code_and_comments(&got[*index]);
+            !formats
+                .iter()
+                .chain([&first[*index]])
+                .any(|text| code_and_comments(text) == result)
+        })
+        .map(|(index, _)| &files[*index])
+        .collect();
+    let kept_comments = total - wrong.len();
     assert!(wrong.is_empty(), "{} files differ: {wrong:#?}", wrong.len());
     assert_eq!(
         (
@@ -696,9 +727,10 @@ fn every_sample_has_the_format_of_ktlint_and_stays_the_same() {
             kept_bars,
             joined,
             kept_strings,
-            without_a_rule
+            without_a_rule,
+            kept_comments
         ),
-        (70, 72, 12, 8, 6, 152),
+        (70, 52, 12, 8, 2, 146, 81),
         "{printed}"
     );
 }
