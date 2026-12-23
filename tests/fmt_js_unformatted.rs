@@ -4,6 +4,19 @@ use std::io::Write as _;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output, Stdio};
 
+const INFERRED_TYPES: &str = "type A = F extends ((x: any) => x is infer T) ? T : never;
+type A = F extends ((x: any) => infer T) ? T : never;
+type A = F extends ((x: any) => x is B) ? T : never;
+type A = F extends ((x: any) => asserts x is infer T) ? T : never;
+type A = F extends ((x: any) => x is infer T extends B) ? T : never;
+type A = F extends (new (x: any) => infer T extends B) ? T : never;
+type A = P extends (infer T) | ((o: any) => infer T) ? T : never;
+type A = P extends (infer T extends B) | C ? T : never;
+type A = P extends (infer T) & C ? T : never;
+type A = P extends (infer T)[] ? T : never;
+type A = P extends [(infer T) | B] ? T : never;
+";
+
 const COMMENTS_AROUND_AN_EMPTY_LAST_ARGUMENT: &str = "x.reduce((a, b) => { c; d }, /* one */ {});
 x.reduce((a, b) => { c; d }, /* two */ []);
 x.reduce((a, b) => { c; d }, {} /* three */);
@@ -1588,6 +1601,21 @@ fn a_tab_in_a_string_has_no_width() {
 #[test]
 fn a_comment_on_a_new_line_in_front_of_a_body_joins_the_head() {
     assert_matches_prettier("a.js", BLOCK_COMMENTS_IN_FRONT_OF_A_BODY);
+}
+
+#[test]
+fn an_inferred_type_takes_parentheses_only_with_a_constraint() {
+    assert_matches_prettier("a.ts", INFERRED_TYPES);
+}
+
+fn assert_keeps(name: &str, source: &str) {
+    let options = r#"{"endOfLine":"auto"}"#;
+    let rasp = Path::new(env!("CARGO_BIN_EXE_rasp"));
+    assert_eq!(
+        format_stdin(rasp, &["fmt"], options, name, source),
+        source,
+        "{name}"
+    );
 }
 
 #[test]
