@@ -94,6 +94,24 @@ pub(super) fn forget(file: &Path) {
     drop(run.tried.remove(file));
 }
 
+const SYNTAX: &str = "their syntax";
+
+impl Choice {
+    pub(super) fn is_a_guess(&self) -> bool {
+        self.why == SYNTAX
+    }
+
+    pub(super) fn in_vain(self, first: Option<&Self>) -> Self {
+        if first.is_some_and(|first| first.dialect == self.dialect) {
+            return self;
+        }
+        Self {
+            why: "it reads the most of them".to_owned(),
+            ..self
+        }
+    }
+}
+
 pub(super) fn remember_failure(file: &Path, first: Option<Choice>) {
     let first = first.unwrap_or_else(|| Choice {
         dialect: DialectKind::Ansi,
@@ -350,7 +368,7 @@ pub(super) fn choices(file: &Path, text: &str) -> Vec<Choice> {
             .map(|(dialect, name)| of(dialect, &format!("the name `{}`", on_one_line(&name)))),
     );
     let (clear, others) = syntax::dialects(text);
-    let syntax = |dialect| of(dialect, "their syntax");
+    let syntax = |dialect| of(dialect, SYNTAX);
     choices.extend(clear.map(syntax));
     let mut near = project.folders.iter().take(2);
     let around = near.find_map(|folder| *folder.neighbours);
