@@ -217,7 +217,7 @@ fn a_name_that_is_not_unicode_does_not_stand_for_the_whole_project() {
 
 #[cfg(target_os = "linux")]
 #[test]
-fn a_file_that_is_not_unicode_is_never_reported_as_clean() {
+fn a_named_file_that_is_not_unicode_is_never_reported_as_clean() {
     use std::os::unix::ffi::OsStrExt as _;
     let name = |bytes: &'static [u8]| std::ffi::OsStr::from_bytes(bytes);
     let (_dir, root) = project("txt", "a\n");
@@ -225,14 +225,19 @@ fn a_file_that_is_not_unicode_is_never_reported_as_clean() {
     std::fs::create_dir_all(root.join(name(b"p\xff"))).unwrap();
     std::fs::write(root.join(name(b"\xff.js")), "debugger;\n").unwrap();
     std::fs::write(root.join(name(b"d\xff/a.js")), "debugger;\n").unwrap();
+    std::fs::write(root.join(name(b"\xff.sh")), "echo $1\n").unwrap();
+    std::fs::write(root.join(name(b"p\xff/a.sh")), "echo $1\n").unwrap();
     std::fs::write(root.join(name(b"p\xff/a.py")), "import os\n").unwrap();
     for (target, code, message) in [
         (name(b"\xff.js"), 2, "\u{fffd}.js was not linted"),
-        (name(b"d\xff"), 2, "d\u{fffd}/a.js was not linted"),
+        (name(b"\xff.sh"), 2, "\u{fffd}.sh was not linted"),
+        (name(b"p\xff/a.sh"), 2, "p\u{fffd}/a.sh was not linted"),
+        (name(b"d\xff/a.js"), 1, "debugger"),
+        (name(b"d\xff"), 1, "debugger"),
         (name(b"p\xff"), 1, "F401"),
     ] {
         let output = Command::new(env!("CARGO_BIN_EXE_rasp"))
-            .arg("lint")
+            .args(["lint", "--deny-warnings"])
             .arg(target)
             .current_dir(&root)
             .env("NO_COLOR", "1")

@@ -265,20 +265,23 @@ pub(crate) struct CheckArgs {
 }
 
 fn names_first(mut args: Vec<OsString>) -> Vec<OsString> {
-    let starts = |arg: &OsString, text: &str| arg.as_encoded_bytes().starts_with(text.as_bytes());
-    let command = args.iter().skip(1).position(|arg| !starts(arg, "-"));
-    let Some(first) = command
-        .filter(|at| args[at + 1] == "fmt" || args[at + 1] == "lint")
-        .map(|at| at + 2)
-    else {
+    let is_option = |arg: &OsString| arg.as_encoded_bytes().starts_with(b"-");
+    let Some(command) = args.iter().skip(1).position(|arg| !is_option(arg)) else {
         return args;
     };
+    let first = command + 2;
+    if !args
+        .get(command + 1)
+        .is_some_and(|name| name == "fmt" || name == "lint")
+    {
+        return args;
+    }
     let Some(end) = args.iter().skip(first).position(|arg| arg == "--") else {
         return args;
     };
     let mut names = args.split_off(first + end);
     for name in &mut names {
-        if starts(name, "-") && name != "-" {
+        if is_option(name) && name != "-" {
             let mut path = OsString::from("./");
             path.push(&name);
             *name = path;
@@ -1122,13 +1125,7 @@ fn lint_files(raw: Vec<OsString>) -> Result<ExitCode> {
     {
         bail!("no such path {}", path.display());
     }
-    let unnamed = without_unicode(&setup);
-    if let Some(path) = unnamed.first() {
-        bail!(
-            "{} was not linted, because its name is not Unicode",
-            path.display()
-        );
-    }
+    refuse_lost_names(&setup)?;
     let ruff_parsed = ruff.is_some();
     let ruff = ruff
         .and_then(|python| python_only(python, &ruff_rest, python::Mode::Check, &setup.overrides));
@@ -1170,24 +1167,28 @@ fn lint_files(raw: Vec<OsString>) -> Result<ExitCode> {
     finish_lint(setup, ruff, script, to_file)
 }
 
-fn without_unicode(setup: &Setup) -> Vec<PathBuf> {
-    let hidden = |path: &Path| {
-        let path = path.strip_prefix(&setup.cwd).unwrap_or(path);
-        path.to_str().is_none().then(|| path.to_path_buf())
-    };
-    let mut targets = lint_targets(setup);
-    targets.retain(|target| hidden(target).is_some());
-    if targets.is_empty() {
-        return targets;
+fn refuse_lost_names(setup: &Setup) -> Result<()> {
+    if let Some(path) = lint_targets(setup)
+        .iter()
+        .find(|path| path.is_file() && loses_its_name(path, &setup.root))
+    {
+        bail!(
+            "{} was not linted, because its name is not Unicode",
+            engine::relative(&setup.root, path)
+        );
     }
-    tools::walk_lintable(&targets, setup.config.files.vendored)
-        .filter(|path| path.is_file() && !python::is_python(path))
-        .filter_map(|path| hidden(&path))
-        .filter(|path| {
-            let shown = PathBuf::from(&*path.to_string_lossy());
-            tools::linter(&shown).is_some() || oxlint::is_lintable(&shown)
-        })
-        .collect()
+    Ok(())
+}
+
+fn loses_its_name(path: &Path, root: &Path) -> bool {
+    if path.to_str().is_some() || python::is_python(path) {
+        return false;
+    }
+    let shown = PathBuf::from(&*path.to_string_lossy());
+    if oxlint::is_lintable(&shown) {
+        return path.file_name().is_some_and(|name| name.to_str().is_none());
+    }
+    tools::linter(&shown).is_some() && path.strip_prefix(root).unwrap_or(path).to_str().is_none()
 }
 
 fn lint_targets(setup: &Setup) -> Vec<PathBuf> {
