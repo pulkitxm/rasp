@@ -1,4 +1,5 @@
 use std::collections::HashMap;
+use std::path::Path;
 
 use anyhow::Result;
 use similar::{Algorithm, DiffOp, DiffTag, capture_diff_slices};
@@ -7,6 +8,7 @@ use super::Span;
 use super::stable::{self, Settled};
 
 pub(crate) fn part(
+    path: &Path,
     text: &str,
     settled: Settled,
     span: Option<Span>,
@@ -19,10 +21,19 @@ pub(crate) fn part(
                 text: formatted,
                 seen,
             },
-        ) => Settled::Becomes {
-            text: grow(text, &formatted, span.lines(text), format),
-            seen,
-        },
+        ) => {
+            let range = span.lines(text);
+            if !crate::tools::compares_code(path) {
+                let text = grow(text, &formatted, range, format);
+                return Settled::Becomes { text, seen };
+            }
+            let part = Lines::new(text, &formatted).pick(range.0, range.1);
+            if crate::tools::keeps_code(path, text, &part) {
+                Settled::Becomes { text: part, seen }
+            } else {
+                Settled::Left("needs more than the chosen lines to be formatted".to_owned())
+            }
+        }
         (_, settled) => settled,
     }
 }
