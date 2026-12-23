@@ -3,7 +3,7 @@ repo = "apache/spark"
 class = "tool failure"
 command = "lint"
 message = "could not be parsed"
-reason = "Statements that Spark rejects, which test its error messages. A `$` without quotes in the value of SET, which the lexer of sqruff cannot read. A table named `from` without quotes, which Spark reads only outside its ANSI mode."
+reason = "Statements that Spark rejects, which test its error messages. A `$` without quotes in the value of SET, which the lexer of sqruff cannot read. A table named `from` without quotes, which Spark reads only outside its ANSI mode. Spark SQL such as `INTERVAL 30 days` with no file near it that shows the dialect: `dialect = \"sparksql\"` reads it."
 files = [
   "sql/core/src/test/resources/sql-tests/inputs/bitwise.sql",
   "sql/core/src/test/resources/sql-tests/inputs/comments.sql",
@@ -26,6 +26,29 @@ files = [
   "sql/core/src/test/resources/sql-tests/inputs/transform.sql",
   "sql/core/src/test/resources/sql-tests/inputs/udaf/udaf-grouping-set.sql",
   "sql/core/src/test/resources/sql-tests/inputs/variant-field-extractions.sql",
+  "sql/core/src/test/resources/tpcds-modifiedQueries/q10.sql",
+  "sql/core/src/test/resources/tpcds-v2.7.0/q12.sql",
+  "sql/core/src/test/resources/tpcds-v2.7.0/q20.sql",
+  "sql/core/src/test/resources/tpcds-v2.7.0/q5a.sql",
+  "sql/core/src/test/resources/tpcds-v2.7.0/q72.sql",
+  "sql/core/src/test/resources/tpcds-v2.7.0/q77a.sql",
+  "sql/core/src/test/resources/tpcds-v2.7.0/q80a.sql",
+  "sql/core/src/test/resources/tpcds-v2.7.0/q98.sql",
+  "sql/core/src/test/resources/tpcds/q12.sql",
+  "sql/core/src/test/resources/tpcds/q16.sql",
+  "sql/core/src/test/resources/tpcds/q20.sql",
+  "sql/core/src/test/resources/tpcds/q21.sql",
+  "sql/core/src/test/resources/tpcds/q32.sql",
+  "sql/core/src/test/resources/tpcds/q37.sql",
+  "sql/core/src/test/resources/tpcds/q40.sql",
+  "sql/core/src/test/resources/tpcds/q5.sql",
+  "sql/core/src/test/resources/tpcds/q72.sql",
+  "sql/core/src/test/resources/tpcds/q77.sql",
+  "sql/core/src/test/resources/tpcds/q80.sql",
+  "sql/core/src/test/resources/tpcds/q82.sql",
+  "sql/core/src/test/resources/tpcds/q92.sql",
+  "sql/core/src/test/resources/tpcds/q94.sql",
+  "sql/core/src/test/resources/tpcds/q98.sql",
 ]
 
 [[known]]
@@ -70,6 +93,25 @@ files = [
   "tests/specs/fmt/sql/wrong_file_ignore.sql",
   "tests/testdata/fmt/badly_formatted.sql",
   "tests/testdata/fmt/badly_formatted_fixed.sql",
+]
+
+[[known]]
+repo = "duckdb/duckdb"
+class = "tool failure"
+command = "lint"
+message = "could not be parsed"
+reason = "DuckDB SQL with no file near it that shows the dialect: `dialect = \"duckdb\"` reads it."
+files = [
+  "test/api/serialized_plans/cases/geo_update_3.sql",
+  "test/api/serialized_plans/cases/lambda_invoke.sql",
+  "test/api/serialized_plans/cases/lambda_invoke_capture.sql",
+  "test/api/serialized_plans/cases/optimized_topn_struct_field_filter.sql",
+  "test/api/serialized_plans/cases/repeatable_sample.sql",
+  "test/api/serialized_plans/cases/struct_update_existing_field.sql",
+  "test/api/serialized_plans/cases/struct_update_new_field.sql",
+  "test/load.sql",
+  "test/schema.sql",
+  "test/sql/storage_version/generate_storage_version.sql",
 ]
 
 [[known]]
@@ -146,6 +188,14 @@ files = [
   "server/src/queries/view.repository.sql",
   "server/src/queries/workflow.repository.sql",
 ]
+
+[[known]]
+repo = "infiniflow/ragflow"
+class = "tool failure"
+command = "lint"
+message = "could not be parsed"
+reason = "`ALTER SYSTEM SET` of OceanBase, which no dialect of sqruff reads."
+files = ["docker/oceanbase/init.d/vec_memory.sql"]
 
 [[known]]
 repo = "jeecgboot/JeecgBoot"
@@ -261,6 +311,7 @@ message = "could not be parsed"
 reason = "BigQuery templates with `$start_time$`, which are SQL only after they are rendered. BigQuery templates with `{NAME}`, which are SQL only after they are rendered."
 files = [
   "src/scala/com/twitter/interaction_graph/bqe/training/candidates.sql",
+  "src/scala/com/twitter/interaction_graph/bqe/training/check_candidates_exist.sql",
   "src/scala/com/twitter/interaction_graph/bqe/training/check_labels_exist.sql",
   "src/scala/com/twitter/interaction_graph/bqe/training/labeled_candidates.sql",
   "src/scala/com/twitter/simclusters_v2/scio/bq_generation/ftr_tweet/sql/ftr_tweet_embeddings.sql",
