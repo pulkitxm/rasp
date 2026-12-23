@@ -836,7 +836,7 @@ pub(crate) fn run_here(invocation: Invocation) -> Result<u8> {
             && let Some(sorted) = sort_notebook(&bytes, &integers)
             && sorted != bytes
         {
-            crate::write::replace(&path, sorted)?;
+            crate::write::update(&path, &bytes, sorted)?;
         }
     }
     Ok(status)

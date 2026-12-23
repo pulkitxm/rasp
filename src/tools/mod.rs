@@ -218,14 +218,14 @@ pub(crate) struct Fixed {
 
 impl Fixed {
     pub(crate) fn save(&mut self, files: impl IntoIterator<Item = Corrected>) {
-        for file in files {
-            if file.before == file.after {
-                continue;
-            }
-            match engine::overwrite(&file.path, &file.before, &file.after) {
-                Ok(()) => self.files += 1,
-                Err(error) => self.fail(engine::Unsaved::new(&file.path, error)),
-            }
+        let writers = crate::write::writers();
+        for file in files.into_iter().filter(|file| file.before != file.after) {
+            self.files += 1;
+            writers.update(&file.path, file.before, file.after);
+        }
+        for unsaved in writers.finish() {
+            self.files -= 1;
+            self.fail(engine::Unsaved::new(&unsaved.path, unsaved.error));
         }
     }
 
@@ -911,6 +911,8 @@ fn write_fixes(
             .or_default()
             .append(&mut item.fixes);
     }
+    let writers = crate::write::writers();
+    let mut counts: HashMap<PathBuf, usize> = HashMap::new();
     for (path, fixes) in edits.into_iter().filter(|(_, f)| !f.is_empty()) {
         let absolute = root.join(&path);
         let Ok(text) = std::fs::read_to_string(&absolute) else {
@@ -924,18 +926,17 @@ fn write_fixes(
         if let Some(updated) = engine::apply_fixes(&text, fixes)
             && updated != text
         {
-            match engine::overwrite(&absolute, &text, updated) {
-                Ok(()) => {
-                    outcome.files_fixed += 1;
-                    outcome.fixes_applied += count;
-                }
-                Err(error) => unfixed.extend(
-                    linter(&absolute)
-                        .map(|tool| (tool, engine::Unsaved::new(&absolute, error).into())),
-                ),
-            }
+            writers.update(&absolute, text, updated);
+            _ = counts.insert(absolute, count);
         }
     }
+    for failed in writers.finish() {
+        _ = counts.remove(&failed.path);
+        let unsaved = engine::Unsaved::new(&failed.path, failed.error);
+        unfixed.extend(linter(&failed.path).map(|tool| (tool, unsaved.into())));
+    }
+    outcome.files_fixed += counts.len();
+    outcome.fixes_applied += counts.values().sum::<usize>();
 }
 
 fn run_fixers(
