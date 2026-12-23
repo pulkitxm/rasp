@@ -48,7 +48,11 @@ fn settled(
     for _ in 0..PASSES {
         let again = pass(&formatted)?;
         if again == formatted {
-            check(text, &formatted, format_code)?;
+            if readable(text) == readable(&formatted) {
+                read(text).map_err(kept)?;
+            } else {
+                check(text, &formatted, format_code)?;
+            }
             return Ok(formatted);
         }
         formatted = again;
@@ -80,6 +84,13 @@ pub(crate) fn has_pragma(text: &str) -> bool {
 }
 
 type FormatCode<'f> = &'f dyn Fn(Language, &str) -> Option<String>;
+
+fn read(text: &str) -> Result<(), String> {
+    let text = readable(text);
+    contained(move || outline(&text).map(drop))
+        .unwrap_or_else(|| Err("the MDX parser failed on it".to_owned()))
+        .map_err(|error| format!("MDX cannot read it: {error}"))
+}
 
 fn same_meaning(before: &str, after: &str, format_code: FormatCode<'_>) -> Result<(), String> {
     let before = readable(before);

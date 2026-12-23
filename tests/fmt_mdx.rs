@@ -538,3 +538,18 @@ fn a_heading_keeps_its_hashes() {
     }
     assert_eq!(formatted("# a #\n"), "# a\n");
 }
+
+#[test]
+fn a_file_mdx_cannot_read_is_named_even_when_nothing_would_change() {
+    for text in [
+        "<A>\n\n- x\n",
+        "{\n",
+        "</b>\n",
+        "<b>x\n",
+        "# {a b}\n",
+        "# a\n\n{x",
+        "export const a = (\n",
+    ] {
+        assert_kept(text, "MDX cannot read it");
+    }
+}
