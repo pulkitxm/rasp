@@ -1459,6 +1459,20 @@ a{b:(// c
 }
 
 #[test]
+fn a_query_behind_a_comment_of_its_own_line_stays_on_the_line() {
+    for file in ["a.css", "a.scss", "a.less"] {
+        check(
+            file,
+            "@media (a: 1px
+/* c */), print and (b:c), screen and (min-width: 10px) and (orie: e) {a{b:c}}
+@media (a: 1px
+/* c */), print and (b:c), screen and (min-width: 100000000px) and (orie: e) {a{b:c}}
+",
+        );
+    }
+}
+
+#[test]
 fn a_long_line_comment_between_words_stays_on_its_line() {
     for file in ["a.scss", "a.less"] {
         check(

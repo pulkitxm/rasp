@@ -1,5 +1,6 @@
 //! Ports Prettier's `parseMediaQueries` and the `media-*` cases of its `genericPrint`.
 
+use cow_utils::CowUtils;
 use oxc_formatter_core::{
     arena_cow_str,
     builders::{group, indent, soft_line_break_or_space, space},
@@ -205,6 +206,10 @@ fn write_media_feature<'a>(feature: &'a str, f: &mut CssFormatter<'_, 'a>) {
 }
 
 fn write_feature_name<'a>(name: &'a str, f: &mut CssFormatter<'_, 'a>) {
+    if name.is_empty() {
+        return;
+    }
+    let mut name = name;
     if name.contains("  ") {
         let mut joined = String::with_capacity(name.len());
         for letter in name.chars() {
@@ -212,9 +217,14 @@ fn write_feature_name<'a>(name: &'a str, f: &mut CssFormatter<'_, 'a>) {
                 joined.push(letter);
             }
         }
-        write_maybe_lowercase(f.allocator().alloc_str(&joined), f);
-    } else if !name.is_empty() {
+        name = f.allocator().alloc_str(&joined);
+    }
+    if !name.contains('\n') {
         write_maybe_lowercase(name, f);
+    } else if name.contains(['$', '@', '#']) || name.starts_with("--") {
+        write_whole_text(name, f);
+    } else {
+        write_whole_text(arena_cow_str(&name.cow_to_ascii_lowercase(), f), f);
     }
 }
 
@@ -233,7 +243,6 @@ fn colon_of(feature: &str) -> Option<usize> {
         match (byte, quote) {
             (b'"' | b'\'', None) => quote = Some(byte),
             (_, Some(open)) if open == byte && bytes[at - 1] != b'\\' => quote = None,
-            (_, Some(_)) => {}
             (b'{', None) => depth += 1,
             (b'}', None) => depth -= 1,
             (b':', None) if depth == 0 => return Some(at),
