@@ -47,7 +47,9 @@ fn pass(source: &str) -> Result<(String, bool), Error> {
         .find(|token| token.kind != Kind::End)
         .map_or_else(|| mark(source), |token| token.span.end);
     formatted.extend(std::iter::repeat_n(' ', source.len() - written));
-    verify(source, &tokens, &body, &normalizer.pieces, &formatted)?;
+    if formatted != source {
+        verify(source, &tokens, &body, &normalizer.pieces, &formatted)?;
+    }
     Ok((formatted, normalizer.nested))
 }
 

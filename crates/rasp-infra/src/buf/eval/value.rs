@@ -285,6 +285,7 @@ impl Evaluator<'_, '_> {
             let noun = member.kind.noun();
             self.issue(own, format!("{noun} `{full_name}` referenced incorrectly"));
         }
+        self.in_message_set(member, own);
         Some(member)
     }
 

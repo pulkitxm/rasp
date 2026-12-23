@@ -42,15 +42,24 @@ pub(super) struct Hit {
     pub(super) message: String,
 }
 
+#[derive(Clone, Copy)]
+pub(super) struct Scope<'p, 'a> {
+    pub(super) program: &'p Program<'a>,
+    pub(super) lint: &'p Lint,
+    pub(super) externals: &'p [&'p str],
+    pub(super) rules: &'p Selection,
+    pub(super) links: &'p [Option<Linked<'a>>],
+    pub(super) order: &'p [usize],
+    pub(super) local: &'p BTreeSet<usize>,
+}
+
 pub(super) struct Checker<'p, 'a> {
     pub(super) program: &'p Program<'a>,
-    pub(super) files: Vec<Analysis<'p, 'a>>,
     pub(super) lint: &'p Lint,
-    externals: &'p [&'p str],
     rules: &'p Selection,
     links: &'p [Option<Linked<'a>>],
     engine: Option<Engine>,
-    local: BTreeSet<usize>,
+    local: &'p BTreeSet<usize>,
     hits: BTreeSet<Hit>,
     unchecked: BTreeSet<usize>,
     faults: BTreeMap<usize, (usize, String)>,
@@ -63,39 +72,15 @@ pub(super) struct Outcome {
     pub(super) faults: BTreeMap<usize, (usize, String)>,
 }
 
-impl<'p, 'a> Checker<'p, 'a> {
-    pub(super) fn new(
-        program: &'p Program<'a>,
-        links: &'p [Option<Linked<'a>>],
-        local: &[usize],
-        lint: &'p Lint,
-        rules: &'p Selection,
-        externals: &'p [&'p str],
-    ) -> Self {
-        let files = local
-            .iter()
-            .filter_map(|at| {
-                limit::at(externals.get(*at).map_or("", |path| path));
-                let unit = program.units.get(*at)?;
-                let linked = links.get(*at)?.as_ref()?;
-                Some(Analysis {
-                    at: *at,
-                    unit,
-                    linked,
-                    locations: Locations::new(unit),
-                    features: &linked.features,
-                })
-            })
-            .collect();
-        Self {
-            program,
-            files,
-            lint,
-            externals,
-            rules,
-            links,
+impl<'p, 'a> Scope<'p, 'a> {
+    fn checker(self) -> Checker<'p, 'a> {
+        Checker {
+            program: self.program,
+            lint: self.lint,
+            rules: self.rules,
+            links: self.links,
             engine: None,
-            local: local.iter().copied().collect(),
+            local: self.local,
             hits: BTreeSet::new(),
             unchecked: BTreeSet::new(),
             faults: BTreeMap::new(),
@@ -103,6 +88,61 @@ impl<'p, 'a> Checker<'p, 'a> {
         }
     }
 
+    fn file(self, at: usize) -> Option<(Analysis<'p, 'a>, BTreeSet<Hit>)> {
+        let unit = self.program.units.get(at)?;
+        let linked = self.links.get(at)?.as_ref()?;
+        if limit::look() {
+            return None;
+        }
+        let file = Analysis {
+            at,
+            unit,
+            linked,
+            locations: Locations::new(unit),
+            features: &linked.features,
+        };
+        let mut checker = self.checker();
+        checker.names(&file);
+        checker.comments(&file);
+        checker.methods(&file);
+        checker.imports(&file);
+        checker.file(&file);
+        Some((file, checker.hits))
+    }
+
+    pub(super) fn run(self, evaluated: &'p [Option<Evaluated>]) -> Outcome {
+        let path = |at: usize| self.externals.get(at).map_or("", |path| path);
+        let results = limit::spread(
+            self.program.bytes,
+            self.order,
+            |at| path(*at),
+            |_, at| self.file(*at),
+        );
+        let mut checker = self.checker();
+        let mut files = Vec::new();
+        for (file, mut hits) in results.into_iter().flatten() {
+            checker.hits.append(&mut hits);
+            files.push(file);
+        }
+        for file in &files {
+            limit::at(path(file.at));
+            if limit::look() {
+                break;
+            }
+            checker.validate(file, evaluated);
+        }
+        checker.unique_types(&files);
+        checker.packages(&files);
+        checker.cycles(&files);
+        Outcome {
+            hits: checker.hits,
+            unchecked: checker.unchecked,
+            faults: checker.faults,
+        }
+    }
+}
+
+impl<'p, 'a> Checker<'p, 'a> {
     fn on(&self, rule: &'static str) -> bool {
         self.rules.rules.contains(rule)
     }
@@ -155,30 +195,6 @@ impl<'p, 'a> Checker<'p, 'a> {
         match found? {
             Found::Symbol(symbol) => Some(self.program.full_name(*symbol)),
             Found::Scalar(_) | Found::Missing | Found::Unknown => None,
-        }
-    }
-
-    pub(super) fn run(mut self, evaluated: &'p [Option<Evaluated>]) -> Outcome {
-        let files = std::mem::take(&mut self.files);
-        for file in &files {
-            limit::at(self.externals.get(file.at).map_or("", |path| path));
-            if limit::look() {
-                break;
-            }
-            self.names(file);
-            self.comments(file);
-            self.methods(file);
-            self.imports(file);
-            self.file(file);
-            self.validate(file, evaluated);
-        }
-        self.unique_types(&files);
-        self.packages(&files);
-        self.cycles(&files);
-        Outcome {
-            hits: self.hits,
-            unchecked: self.unchecked,
-            faults: self.faults,
         }
     }
 }

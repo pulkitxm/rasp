@@ -6,6 +6,7 @@ Licensed under the Apache License, Version 2.0, see LICENSE-APACHE and NOTICE.
 
 use std::collections::HashMap;
 
+use super::features::Visibility;
 use super::lines::Lines;
 use super::names::{append, scope_of};
 use crate::limit;
@@ -142,6 +143,7 @@ pub(super) struct Unit<'a> {
     pub(super) extends: Vec<Extend<'a>>,
     pub(super) services: Vec<Service<'a>>,
     pub(super) methods: Vec<Method<'a>>,
+    pub(super) visibility: Visibility,
     names_size: usize,
 }
 
@@ -333,6 +335,7 @@ impl<'a> Unit<'a> {
             extends: Vec::new(),
             services: Vec::new(),
             methods: Vec::new(),
+            visibility: Visibility::ExportAll,
             names_size: 0,
         };
         let parts = unit.package.split('.').count();
@@ -343,6 +346,7 @@ impl<'a> Unit<'a> {
         for decl in &file.decls {
             unit.walk(decl, Parent::File, 0);
         }
+        unit.visibility = Visibility::of(tokens, unit.edition, &unit.options);
         unit.map_entries();
         unit.index_names();
         unit

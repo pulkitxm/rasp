@@ -86,8 +86,12 @@ official! {
     does_not_compile
     editions
     ignores_v1
+    lifetimes
+    lifetimes_unresolved
     protovalidate
     syntax_error
+    visibility
+    visibility_local
     workspace_v1
     workspace_v2
 }
@@ -303,4 +307,22 @@ fn survives_damaged_files() {
 fn stays_inside_the_root() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/buf_lint");
     assert!(lint(&Disk::new(root), "..").is_err());
+}
+
+#[test]
+fn every_text_of_a_list_has_to_be_utf_8() -> Outcome {
+    let text = r#"syntax = "proto3";
+package p;
+import "google/protobuf/descriptor.proto";
+message Texts { repeated string many = 1; }
+extend google.protobuf.FieldOptions { Texts texts = 50011; }
+message Has { string a = 1 [(texts) = {many: ["ok", "\xc3\xa9", "\xc3("]}]; }
+"#;
+    let memory: Memory = [("p.proto".to_owned(), text.to_owned())]
+        .into_iter()
+        .collect();
+    let shown = show(&lint(&memory, ".")?);
+    let want = "p.proto:6:66-6:70: COMPILE: non-UTF-8 string literal\n";
+    assert_eq!(shown, want);
+    Ok(())
 }

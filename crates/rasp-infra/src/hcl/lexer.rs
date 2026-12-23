@@ -1,6 +1,6 @@
 use crate::Error;
 use crate::limit;
-use crate::text::{Fault, Span, error};
+use crate::text::{Fault, Span, error, word_length};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Kind {
@@ -226,7 +226,11 @@ fn escape(tail: &str) -> (usize, Option<String>) {
 }
 
 fn is_ident_start(character: char) -> bool {
-    character == '_' || unicode_ident::is_xid_start(character)
+    if character.is_ascii() {
+        character == '_' || character.is_ascii_alphabetic()
+    } else {
+        unicode_ident::is_xid_start(character)
+    }
 }
 
 fn is_ident_continue(character: char) -> bool {
@@ -268,7 +272,9 @@ impl<'a> Lexer<'a> {
 
     fn code(&mut self) {
         let rest = self.rest();
-        let blank = rest.len() - rest.trim_start_matches([' ', '\t']).len();
+        let mut bytes = rest.bytes();
+        let blank = bytes.position(|byte| byte != b' ' && byte != b'\t');
+        let blank = blank.unwrap_or(rest.len());
         if blank > 0 {
             self.offset += blank;
             return;
@@ -304,9 +310,7 @@ impl<'a> Lexer<'a> {
             return;
         };
         if is_ident_start(first) {
-            let length = rest
-                .find(|character| !is_ident_continue(character))
-                .unwrap_or(rest.len());
+            let length = word_length(rest, true, is_ident_continue);
             self.push(Kind::Ident, length);
             return;
         }
