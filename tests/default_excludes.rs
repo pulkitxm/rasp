@@ -643,3 +643,118 @@ fn a_submodule_named_like_output_is_source() {
     git_add(root, &["index.js", "build"]);
     assert_only(root, &[], &["index.js", "build/tool.js"]);
 }
+
+#[test]
+fn hand_written_source_beside_compiled_files_keeps_the_folder_source() {
+    for (compiled, text) in [
+        (
+            &["build/assets/lib.js", "build/assets/lib.js.map"][..],
+            "a();\n",
+        ),
+        (&["build/jq.js", "build/jq.min.js"][..], "a();\n"),
+        (&["build/a.js"][..], "a();\n//# sourceMappingURL=a.js.map\n"),
+    ] {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        tree(root, &["build/ci.go", "build/gen.py"]);
+        for file in compiled {
+            write(root, file, text);
+        }
+        git_add(root, &["."]);
+        assert_only(root, &[], &["build/ci.go", "build/gen.py"]);
+        let (complete, stderr) = completeness(root, &[]);
+        assert!(complete, "{stderr}");
+    }
+}
+
+#[test]
+fn a_short_flag_of_an_unrelated_command_declares_nothing() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    tree(root, &["build/ci.go"]);
+    write(
+        root,
+        "package.json",
+        "{\"scripts\": {\"up\": \"docker compose up -d build\"}}",
+    );
+    git_add(root, &["."]);
+    assert_only(root, &[], &["build/ci.go"]);
+}
+
+#[test]
+fn a_package_with_its_own_sources_is_output_only_when_a_manifest_names_it_whole() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    tree(root, &["index.js", "dist/src/a.py", "dist/package.json"]);
+    write(
+        root,
+        "tsconfig.json",
+        "{\"compilerOptions\": {\"outDir\": \"dist\"}}",
+    );
+    git_add(root, &["."]);
+    assert_only(root, &[], &["index.js"]);
+    assert!(!completeness(root, &[]).0);
+}
+
+#[test]
+fn a_skip_outside_the_project_is_named_too() {
+    let dir = tempfile::tempdir().unwrap();
+    let a = dir.path().join("a");
+    let b = dir.path().join("b");
+    std::fs::create_dir_all(&a).unwrap();
+    std::fs::create_dir_all(&b).unwrap();
+    tree(&a, &["index.js"]);
+    tree(&b, &["index.js", "dist/main.js"]);
+    write(&b, "package.json", "{\"main\": \"dist/main.js\"}");
+    git_add(&b, &["."]);
+    let (complete, stderr) = completeness(&a, &[".", "../b"]);
+    assert!(!complete, "{stderr}");
+    assert!(stderr.contains("dist: git tracks files in it"), "{stderr}");
+}
+
+#[test]
+fn the_mcp_check_tool_lists_the_folders_it_left_out() {
+    use std::io::{BufRead as _, BufReader, Write as _};
+
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    tree(root, &["index.js", "dist/main.js"]);
+    write(root, "package.json", "{\"main\": \"dist/main.js\"}");
+    git_add(root, &["."]);
+    let mut child = Command::new(env!("CARGO_BIN_EXE_rasp"))
+        .arg("mcp")
+        .current_dir(root)
+        .env("RASP_CACHE_DIR", root.join(".git").join("rasp-cache"))
+        .stdin(std::process::Stdio::piped())
+        .stdout(std::process::Stdio::piped())
+        .spawn()
+        .unwrap();
+    let mut stdin = child.stdin.take().unwrap();
+    let request = serde_json::json!({"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"check","arguments":{}}});
+    writeln!(stdin, "{request}").unwrap();
+    let mut line = String::new();
+    let read = BufReader::new(child.stdout.take().unwrap())
+        .read_line(&mut line)
+        .unwrap();
+    assert!(read > 0);
+    drop(stdin);
+    assert!(child.wait().unwrap().success());
+    let reply: serde_json::Value = serde_json::from_str(&line).unwrap();
+    assert_eq!(
+        reply["result"]["structuredContent"]["skipped"],
+        serde_json::json!(["dist"]),
+        "{reply}"
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn a_named_pipe_in_a_tracked_folder_does_not_hang() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    tree(root, &["build/ci.go"]);
+    git_add(root, &["."]);
+    let status = Command::new("mkfifo").arg(root.join("build/x.js")).status();
+    assert!(status.unwrap().success());
+    assert_only(root, &[], &["build/ci.go"]);
+}

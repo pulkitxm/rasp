@@ -11,14 +11,20 @@ use super::{OUTPUT_DIRS, read_text, relative, tracked};
 static SKIPPED: Mutex<BTreeSet<PathBuf>> = Mutex::new(BTreeSet::new());
 static NAMED: Mutex<BTreeSet<PathBuf>> = Mutex::new(BTreeSet::new());
 static DECLARED: Mutex<BTreeMap<PathBuf, Arc<Declared>>> = Mutex::new(BTreeMap::new());
-static OUTPUTS: Mutex<BTreeMap<PathBuf, Option<&str>>> = Mutex::new(BTreeMap::new());
+static OUTPUTS: Mutex<BTreeMap<PathBuf, Option<Why>>> = Mutex::new(BTreeMap::new());
 
 const PACKAGE_JSON: &str = "package.json";
-const COMPILED: &str = "compiled";
+
+#[derive(Clone)]
+enum Why {
+    Marker(&'static str),
+    Manifest(PathBuf),
+    Compiled,
+}
 
 #[derive(Default)]
 struct Declared {
-    outputs: Vec<(PathBuf, &'static str)>,
+    outputs: Vec<(PathBuf, PathBuf)>,
     crates: BTreeSet<PathBuf>,
 }
 
@@ -33,15 +39,20 @@ pub(super) fn is_source(dir: &Path, name: &str) -> bool {
             && declared_output(dir, name).is_none())
 }
 
+fn full(path: &Path) -> Option<PathBuf> {
+    let path = std::path::absolute(path).ok()?;
+    Some(dunce::simplified(&path).to_path_buf())
+}
+
 pub(super) fn note_skip(dir: &Path) {
     if why_skipped(dir).is_some()
-        && let Ok(dir) = std::path::absolute(dir)
+        && let Some(dir) = full(dir)
     {
         _ = locked(&SKIPPED).insert(dir);
     }
 }
 
-fn why_skipped(dir: &Path) -> Option<&'static str> {
+fn why_skipped(dir: &Path) -> Option<Why> {
     let name = dir.file_name()?.to_str()?;
     if !OUTPUT_DIRS.contains(&name) || !tracked::is_tracked(dir) {
         return None;
@@ -52,34 +63,42 @@ fn why_skipped(dir: &Path) -> Option<&'static str> {
 pub(crate) struct Skipped {
     pub(crate) dir: PathBuf,
     pub(crate) rel: String,
-    by: &'static str,
+    why: Why,
 }
 
 pub(crate) fn skipped_tracked_output(root: &Path, excludes: &GlobSet) -> Vec<Skipped> {
-    let Ok(root) = std::path::absolute(root) else {
+    let Some(root) = full(root) else {
         return Vec::new();
     };
+    let mut skips = every_skip(&root, excludes);
+    skips.retain(|skipped| skipped.dir.starts_with(&root));
+    skips
+}
+
+fn every_skip(root: &Path, excludes: &GlobSet) -> Vec<Skipped> {
     let skipped = locked(&SKIPPED).clone();
     skipped
         .into_iter()
-        .filter(|dir| dir.starts_with(&root))
         .filter_map(|dir| {
-            let rel = relative(&root, &dir);
-            if excludes.is_match(&rel) || excludes.is_match(format!("{rel}/_")) {
+            let rel = relative(root, &dir);
+            if excludes.is_match(&rel) || excludes.is_match(format!("{rel}/rasp-probe")) {
                 return None;
             }
-            let by = why_skipped(&dir)?;
-            Some(Skipped { dir, rel, by })
+            let why = why_skipped(&dir)?;
+            Some(Skipped { dir, rel, why })
         })
         .collect()
 }
 
 pub(super) fn report(root: &Path, excludes: &GlobSet) {
-    for Skipped { dir, by, .. } in skipped_tracked_output(root, excludes) {
-        let why = if by == COMPILED {
-            "its files are compiled output".to_owned()
-        } else {
-            format!("{by} says it is build output")
+    let Some(root) = full(root) else {
+        return;
+    };
+    for Skipped { dir, why, .. } in every_skip(&root, excludes) {
+        let why = match why {
+            Why::Marker(marker) => format!("{marker} says it is build output"),
+            Why::Manifest(file) => format!("{} says it is build output", relative(&root, &file)),
+            Why::Compiled => "its files are compiled output".to_owned(),
         };
         crate::skipped::report(
             &dir,
@@ -89,9 +108,8 @@ pub(super) fn report(root: &Path, excludes: &GlobSet) {
     }
 }
 
-pub(crate) fn named_a_skip_under(root: &Path) -> bool {
-    std::path::absolute(root)
-        .is_ok_and(|root| locked(&NAMED).iter().any(|dir| dir.starts_with(&root)))
+pub(crate) fn named_a_skip() -> bool {
+    !locked(&NAMED).is_empty()
 }
 
 fn locked<T>(shared: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -104,7 +122,6 @@ fn holds_source(dir: &Path) -> bool {
     }
     if dir.join("Cargo.toml").is_file()
         || dir.join("__init__.py").is_file()
-        || (dir.join(PACKAGE_JSON).is_file() && dir.join("src").is_dir())
         || holds_a_declared_crate(dir)
     {
         return true;
@@ -123,7 +140,7 @@ fn holds_source(dir: &Path) -> bool {
 }
 
 fn folders_above(dir: &Path) -> Vec<PathBuf> {
-    let Ok(dir) = std::path::absolute(dir) else {
+    let Some(dir) = full(dir) else {
         return Vec::new();
     };
     let mut above = Vec::new();
@@ -137,17 +154,19 @@ fn folders_above(dir: &Path) -> Vec<PathBuf> {
 }
 
 fn subfolders(folder: &Path) -> Vec<PathBuf> {
-    std::fs::read_dir(folder)
+    let mut found: Vec<PathBuf> = std::fs::read_dir(folder)
         .into_iter()
         .flatten()
         .flatten()
         .filter(|entry| entry.file_type().is_ok_and(|kind| kind.is_dir()))
         .map(|entry| entry.path())
-        .collect()
+        .collect();
+    found.sort_unstable();
+    found
 }
 
 fn holds_a_declared_crate(dir: &Path) -> bool {
-    let Ok(dir) = std::path::absolute(dir) else {
+    let Some(dir) = full(dir) else {
         return false;
     };
     folders_above(&dir).iter().any(|above| {
@@ -200,7 +219,9 @@ fn read_cargo_config(folder: &Path, declared: &mut Declared) {
             .and_then(|config| config.get("build")?.get("target-dir")?.as_str())
         {
             let target = normalized(&folder.join(target));
-            declared.outputs.push((target, ".cargo/config.toml"));
+            declared
+                .outputs
+                .push((target, folder.join(".cargo").join(file)));
         }
     }
 }
@@ -280,12 +301,12 @@ fn literal_start(pattern: &str) -> Option<String> {
     (!literal.is_empty()).then_some(literal)
 }
 
-fn declare(folder: &Path, pattern: &str, by: &'static str, declared: &mut Declared) {
+fn declare(folder: &Path, pattern: &str, by: &Path, declared: &mut Declared) {
     declared.outputs.extend(
         expanded(pattern)
             .iter()
             .filter_map(|pattern| literal_start(pattern))
-            .map(|path| (normalized(&folder.join(path)), by)),
+            .map(|path| (normalized(&folder.join(path)), by.to_path_buf())),
     );
 }
 
@@ -319,8 +340,9 @@ fn read_package_json(folder: &Path, declared: &mut Declared) {
             .filter_map(Value::as_str)
             .for_each(|script| patterns.extend(script_outputs(script)));
     }
+    let manifest = folder.join(PACKAGE_JSON);
     for pattern in patterns {
-        declare(folder, pattern, PACKAGE_JSON, declared);
+        declare(folder, pattern, &manifest, declared);
     }
 }
 
@@ -332,8 +354,13 @@ const OUTPUT_FLAGS: &[&str] = &[
     "--out-file",
     "--out",
     "--output-path",
-    "-o",
-    "-d",
+];
+
+const SHORT_OUTPUT_FLAGS: &[&str] = &["-o", "-d"];
+
+const SHORT_FLAG_TOOLS: &[&str] = &[
+    "babel", "cleancss", "coffee", "parcel", "postcss", "rollup", "swc", "terser", "uglifyjs",
+    "webpack",
 ];
 
 const BUILDERS: &[(&str, &str, &str)] = &[
@@ -351,26 +378,32 @@ const BUILDERS: &[(&str, &str, &str)] = &[
 ];
 
 fn script_outputs(script: &str) -> Vec<&str> {
-    let words: Vec<&str> = script
-        .split_whitespace()
-        .map(|word| word.trim_matches(['"', '\'']))
-        .collect();
-    let next = |at: usize| words.get(at + 1).copied().unwrap_or_default();
     let mut outputs = Vec::new();
-    for (at, word) in words.iter().enumerate() {
-        match word.split_once('=') {
-            Some((flag, value)) if OUTPUT_FLAGS.contains(&flag) => outputs.push(value),
-            None if OUTPUT_FLAGS.contains(word) => outputs.push(next(at)),
-            _ => {}
+    for command in script.split(['&', '|', ';']) {
+        let words: Vec<&str> = command
+            .split_whitespace()
+            .map(|word| word.trim_matches(['"', '\'']))
+            .collect();
+        let next = |at: usize| words.get(at + 1).copied().unwrap_or_default();
+        let short = words.iter().any(|word| SHORT_FLAG_TOOLS.contains(word));
+        let is_output = |flag: &str| {
+            OUTPUT_FLAGS.contains(&flag) || short && SHORT_OUTPUT_FLAGS.contains(&flag)
+        };
+        for (at, word) in words.iter().enumerate() {
+            match word.split_once('=') {
+                Some((flag, value)) if is_output(flag) => outputs.push(value),
+                None if is_output(word) => outputs.push(next(at)),
+                _ => {}
+            }
+            outputs.extend(
+                BUILDERS
+                    .iter()
+                    .filter(|(tool, verb, _)| {
+                        word == tool && (verb.is_empty() || next(at) == *verb)
+                    })
+                    .map(|(_, _, output)| *output),
+            );
         }
-        outputs.extend(
-            BUILDERS
-                .iter()
-                .filter(|(tool, command, _)| {
-                    word == tool && (command.is_empty() || next(at) == *command)
-                })
-                .map(|(_, _, output)| *output),
-        );
     }
     outputs
 }
@@ -389,7 +422,7 @@ fn read_action(folder: &Path, file: &Path, declared: &mut Declared) {
         .iter()
         .filter_map(|key| runs.get(key)?.as_str())
     {
-        declare(folder, path, "action.yml", declared);
+        declare(folder, path, file, declared);
     }
 }
 
@@ -398,7 +431,7 @@ fn read_tsconfig(config: &Path, declared: &mut Declared) {
     declared.outputs.extend(
         crate::deadcode::tsconfig_outputs(config)
             .iter()
-            .map(|path| (normalized(path), "tsconfig.json")),
+            .map(|path| (normalized(path), config.to_path_buf())),
     );
 }
 
@@ -406,7 +439,7 @@ fn read_tsconfig(config: &Path, declared: &mut Declared) {
 const fn read_tsconfig(_: &Path, _: &mut Declared) {}
 
 fn is_swift_target(dir: &Path) -> bool {
-    let Ok(dir) = std::path::absolute(dir) else {
+    let Some(dir) = full(dir) else {
         return false;
     };
     dir.ancestors().skip(1).any(|folder| {
@@ -430,28 +463,27 @@ const COVERAGE_REPORT: &[&str] = &[
     ".last_run.json",
 ];
 
-fn declared_output(dir: &Path, name: &str) -> Option<&'static str> {
-    let dir = std::path::absolute(dir).ok()?;
+fn declared_output(dir: &Path, name: &str) -> Option<Why> {
+    let dir = full(dir)?;
     if let Some(known) = locked(&OUTPUTS).get(&dir) {
-        return *known;
+        return known.clone();
     }
     let found = find_declared_output(&dir, name);
-    _ = locked(&OUTPUTS).insert(dir, found);
-    found
+    locked(&OUTPUTS).entry(dir).or_insert(found).clone()
 }
 
-fn find_declared_output(dir: &Path, name: &str) -> Option<&'static str> {
+fn find_declared_output(dir: &Path, name: &str) -> Option<Why> {
     if dir.join("CACHEDIR.TAG").is_file() {
-        return Some("CACHEDIR.TAG");
+        return Some(Why::Marker("CACHEDIR.TAG"));
     }
     if dir.join("CMakeCache.txt").is_file() {
-        return Some("CMakeCache.txt");
+        return Some(Why::Marker("CMakeCache.txt"));
     }
     if name == "coverage" && COVERAGE_REPORT.iter().any(|file| dir.join(file).exists()) {
-        return Some("the coverage report in it");
+        return Some(Why::Marker("the coverage report in it"));
     }
     let parent = dir.parent()?;
-    let manifests: &[&'static str] = match name {
+    let manifests: &[&str] = match name {
         "target" => &["Cargo.toml", "pom.xml"],
         "build" => &[
             "build.gradle",
@@ -463,30 +495,37 @@ fn find_declared_output(dir: &Path, name: &str) -> Option<&'static str> {
     };
     manifests
         .iter()
-        .find(|manifest| parent.join(manifest).is_file())
-        .copied()
-        .or_else(|| {
-            let mut folders = folders_above(dir);
-            folders.extend(
-                subfolders(parent)
-                    .into_iter()
-                    .filter(|folder| folder != dir),
-            );
-            folders.iter().find_map(|folder| {
-                declared_in(folder)
-                    .outputs
-                    .iter()
-                    .find(|(path, _)| path.starts_with(dir))
-                    .map(|(_, by)| *by)
-            })
-        })
-        .or_else(|| holds_compiled_files(dir).then_some(COMPILED))
+        .map(|manifest| parent.join(manifest))
+        .find(|manifest| manifest.is_file())
+        .or_else(|| manifest_naming(dir, parent))
+        .map(Why::Manifest)
+        .or_else(|| holds_compiled_files(dir).then_some(Why::Compiled))
+}
+
+fn manifest_naming(dir: &Path, parent: &Path) -> Option<PathBuf> {
+    let real = dunce::canonicalize(dir).unwrap_or_else(|_| dir.to_path_buf());
+    let own_package = dir.join(PACKAGE_JSON).is_file() && dir.join("src").is_dir();
+    let names = |path: &Path| {
+        [dir, real.as_path()]
+            .iter()
+            .any(|dir| path == *dir || !own_package && path.starts_with(dir))
+    };
+    let mut folders = folders_above(dir);
+    folders.extend(
+        subfolders(parent)
+            .into_iter()
+            .filter(|folder| folder != dir),
+    );
+    folders.iter().find_map(|folder| {
+        declared_in(folder)
+            .outputs
+            .iter()
+            .find(|(path, _)| names(path))
+            .map(|(_, by)| by.clone())
+    })
 }
 
 const FILES_LOOKED_AT: usize = 200;
-const DEPTH_LOOKED_AT: usize = 2;
-const HEAD: u64 = 64 * 1024;
-const TAIL: u64 = 512;
 
 const NOT_THE_FOLDER_ITSELF: &[&str] = &[
     "__fixtures__",
@@ -500,58 +539,95 @@ const NOT_THE_FOLDER_ITSELF: &[&str] = &[
     "vendor",
 ];
 
+const HAND_WRITTEN: &[&str] = &[
+    "astro", "bash", "c", "cc", "cpp", "cs", "cts", "dart", "ex", "exs", "go", "h", "hpp", "java",
+    "jsx", "kt", "kts", "less", "lua", "m", "mm", "mts", "php", "py", "rb", "rs", "sass", "scala",
+    "scss", "sh", "sql", "svelte", "swift", "tf", "ts", "tsx", "vue", "zig", "zsh",
+];
+
+const EMITTED: &[&str] = &["cjs", "css", "js", "mjs"];
+
+const HEAD: u64 = 64 * 1024;
+const TAIL: u64 = 512;
+
+enum Origin {
+    Compiled,
+    HandWritten,
+    Unknown,
+}
+
 fn holds_compiled_files(dir: &Path) -> bool {
     if dir.join("src").is_dir() {
         return false;
     }
-    let mut pending = vec![(dir.to_path_buf(), 0)];
-    let mut looked_at = 0;
-    while let Some((folder, depth)) = pending.pop() {
+    let mut pending = vec![dir.to_path_buf()];
+    let mut compiled = 0;
+    while let Some(folder) = pending.pop() {
         let mut files = BTreeSet::new();
         for entry in std::fs::read_dir(&folder).into_iter().flatten().flatten() {
             let name = entry.file_name().to_string_lossy().into_owned();
             match entry.file_type() {
                 Ok(kind) if !kind.is_dir() => _ = files.insert(name),
                 Ok(_)
-                    if depth < DEPTH_LOOKED_AT
-                        && !OUTPUT_DIRS.contains(&name.as_str())
+                    if !OUTPUT_DIRS.contains(&name.as_str())
                         && !NOT_THE_FOLDER_ITSELF.contains(&name.as_str()) =>
                 {
-                    pending.push((entry.path(), depth + 1));
+                    pending.push(entry.path());
                 }
                 _ => {}
             }
         }
         for name in &files {
-            if ![".js", ".mjs", ".cjs", ".css", ".d.ts"]
-                .iter()
-                .any(|end| name.ends_with(end))
-            {
-                continue;
+            match origin(&folder, name, &files) {
+                Origin::Compiled => compiled += 1,
+                Origin::HandWritten => return false,
+                Origin::Unknown => {}
             }
-            looked_at += 1;
-            if looked_at > FILES_LOOKED_AT {
-                return false;
-            }
-            if is_compiled(&folder, name, &files) {
+            if compiled >= FILES_LOOKED_AT {
                 return true;
             }
         }
     }
-    false
+    compiled > 0
 }
 
-fn is_compiled(folder: &Path, name: &str, files: &BTreeSet<String>) -> bool {
-    let minified = [(".min.js", ".js"), (".min.css", ".css")]
-        .iter()
-        .any(|(end, plain)| {
-            name.strip_suffix(end)
-                .is_some_and(|stem| files.contains(&format!("{stem}{plain}")))
-        });
-    if minified || files.contains(&format!("{name}.map")) {
-        return true;
+fn origin(folder: &Path, name: &str, files: &BTreeSet<String>) -> Origin {
+    let Some((stem, end)) = name.rsplit_once('.') else {
+        return Origin::Unknown;
+    };
+    let end = end.to_ascii_lowercase();
+    let emitted = EMITTED.contains(&end.as_str());
+    if !emitted && !HAND_WRITTEN.contains(&end.as_str()) {
+        return Origin::Unknown;
     }
-    let Some((head, tail)) = head_and_tail(&folder.join(name)) else {
+    if files.contains(&format!("{name}.map")) {
+        return Origin::Compiled;
+    }
+    if [".d.ts", ".d.mts", ".d.cts"]
+        .iter()
+        .any(|end| name.ends_with(end))
+    {
+        return Origin::Unknown;
+    }
+    if !emitted {
+        return Origin::HandWritten;
+    }
+    let plain = stem.strip_suffix(".min");
+    let paired = plain.map_or_else(
+        || files.contains(&format!("{stem}.min.{end}")),
+        |plain| files.contains(&format!("{plain}.{end}")),
+    );
+    if paired || is_emitted(&folder.join(name)) {
+        Origin::Compiled
+    } else if plain.is_some() {
+        Origin::Unknown
+    } else {
+        Origin::HandWritten
+    }
+}
+
+fn is_emitted(path: &Path) -> bool {
+    let Some((head, tail)) = head_and_tail(path) else {
         return false;
     };
     let in_head = |mark: &str| memchr::memmem::find(&head, mark.as_bytes()).is_some();
@@ -575,6 +651,9 @@ fn is_compiled(folder: &Path, name: &str, files: &BTreeSet<String>) -> bool {
 }
 
 fn head_and_tail(path: &Path) -> Option<(Vec<u8>, Vec<u8>)> {
+    if !path.is_file() {
+        return None;
+    }
     let mut file = std::fs::File::open(path).ok()?;
     let mut head = Vec::new();
     _ = (&mut file).take(HEAD).read_to_end(&mut head).ok()?;
@@ -634,7 +713,14 @@ mod tests {
         ] {
             assert!(script_outputs(script).contains(&output), "{script}");
         }
-        for script in ["node build/bundle.js", "vite", "eslint dist", "echo dist"] {
+        for script in [
+            "docker compose up -d build",
+            "curl -o build/x http://localhost",
+            "node build/bundle.js",
+            "vite",
+            "eslint dist",
+            "echo dist",
+        ] {
             assert!(script_outputs(script).is_empty(), "{script}");
         }
     }

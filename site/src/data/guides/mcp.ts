@@ -176,11 +176,11 @@ const guide: CommandGuide = {
       blocks: [
         "A `check` call with `changed: true` in a project with one broken JSON file and one line of trailing whitespace returns this `structuredContent`:",
         {
-          code: '{\n  "diagnostics": [\n    {\n      "rule": "json-syntax",\n      "severity": "error",\n      "path": "config.json",\n      "line": 1,\n      "column": 18,\n      "end_line": 1,\n      "end_column": 18,\n      "message": "invalid JSON: key must be a string at line 1 column 18",\n      "source": "{ \\"name\\": \\"shop\\",, }",\n      "fixable": false\n    },\n    {\n      "rule": "trailing-whitespace",\n      "severity": "warn",\n      "path": "src/b.ts",\n      "line": 1,\n      "column": 20,\n      "end_line": 1,\n      "end_column": 22,\n      "message": "trailing whitespace",\n      "source": "export const b = 2;  ",\n      "fixable": true\n    }\n  ],\n  "errors": 1,\n  "warnings": 1,\n  "files_checked": 2\n}',
+          code: '{\n  "diagnostics": [\n    {\n      "rule": "json-syntax",\n      "severity": "error",\n      "path": "config.json",\n      "line": 1,\n      "column": 18,\n      "end_line": 1,\n      "end_column": 18,\n      "message": "invalid JSON: key must be a string at line 1 column 18",\n      "source": "{ \\"name\\": \\"shop\\",, }",\n      "fixable": false\n    },\n    {\n      "rule": "trailing-whitespace",\n      "severity": "warn",\n      "path": "src/b.ts",\n      "line": 1,\n      "column": 20,\n      "end_line": 1,\n      "end_column": 22,\n      "message": "trailing whitespace",\n      "source": "export const b = 2;  ",\n      "fixable": true\n    }\n  ],\n  "errors": 1,\n  "warnings": 1,\n  "files_checked": 2,\n  "skipped": []\n}',
         },
         "A `fix` call with `dry_run: true` on the same project returns the diff it would apply:",
         {
-          code: '{\n  "dry_run": true,\n  "files": [\n    {\n      "path": "src/b.ts",\n      "diff": "--- a/src/b.ts\\n+++ b/src/b.ts\\n@@ -1 +1 @@\\n-export const b = 2;  \\n+export const b = 2;\\n"\n    }\n  ]\n}',
+          code: '{\n  "dry_run": true,\n  "files": [\n    {\n      "path": "src/b.ts",\n      "diff": "--- a/src/b.ts\\n+++ b/src/b.ts\\n@@ -1 +1 @@\\n-export const b = 2;  \\n+export const b = 2;\\n"\n    }\n  ],\n  "skipped": []\n}',
         },
         "The server runs until stdin closes, then exits `0`.",
       ],

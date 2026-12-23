@@ -100,7 +100,7 @@ fn skipped_schema() -> Value {
     json!({
         "type": "array",
         "items": { "type": "string" },
-        "description": "Folders that git tracks files in but a project file calls build output, so they were not checked"
+        "description": "Folders that git tracks files in but that are build output, going by a project file or the files in them, so they were not checked"
     })
 }
 

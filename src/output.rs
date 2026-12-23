@@ -242,7 +242,7 @@ fn json_report(out: &mut dyn Write, outcome: &Outcome, root: &str) -> Result<()>
             "fixable": outcome.diagnostics.iter().filter(|d| d.fixable).count(),
             "fixesApplied": outcome.fixes_applied,
             "complete": outcome.failed.is_empty()
-                && !crate::engine::named_a_skip_under(Path::new(root)),
+                && !crate::engine::named_a_skip(),
         }),
         failed: &outcome.failed,
         diagnostics: &outcome.diagnostics,
