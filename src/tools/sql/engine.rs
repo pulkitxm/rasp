@@ -1,8 +1,10 @@
 use std::collections::HashSet;
 
+use anyhow::{Result, anyhow};
 use sqruff_lib::core::config::FluffConfig;
 use sqruff_lib::core::linter::common::{ParsedString, RenderedFile};
 use sqruff_lib::core::linter::core::Linter;
+use sqruff_lib::core::rules::noqa::IgnoreMask;
 use sqruff_lib::core::rules::{ErasedRule, LintPhase, crawl};
 use sqruff_lib_core::dialects::Dialect;
 use sqruff_lib_core::dialects::syntax::{SyntaxKind, SyntaxSet};
@@ -109,6 +111,21 @@ pub(super) fn is_one_token(dialect: &Dialect, text: &str) -> bool {
         })
 }
 
+pub(super) fn mask(linter: &Linter, tree: &ErasedSegment) -> Result<Option<IgnoreMask>> {
+    let core = |key: &str| linter.config().get(key, "core");
+    let except = core("disable_noqa_except")
+        .as_string()
+        .filter(|value| !value.is_empty());
+    if core("disable_noqa").as_bool().unwrap_or(false) && except.is_none() {
+        return Ok(None);
+    }
+    let rules = linter
+        .get_rulepack()
+        .map_err(|error| anyhow!("{}", error.value))?;
+    let rules = Linter::allowed_rule_ref_map(rules.reference_map(), except);
+    Ok(Some(IgnoreMask::from_tree(tree, &rules).0))
+}
+
 fn parser<'a>(config: &FluffConfig, dialect: &'a Dialect) -> Parser<'a> {
     let own: Parser<'_> = config.into();
     Parser::new_with_limits(
@@ -124,6 +141,8 @@ pub(super) struct Fixer<'a> {
     pub(super) dialect: &'a Dialect,
     pub(super) rules: &'a [ErasedRule],
     pub(super) no_grammar: &'a Dialect,
+    pub(super) mask: Option<IgnoreMask>,
+    pub(super) keeps_places: bool,
     pub(super) passes: usize,
 }
 
@@ -144,10 +163,11 @@ impl Fixer<'_> {
                 let is_first = phase == LintPhase::Main && pass == 0;
                 let mut changed = false;
                 for rule in self.rules {
-                    if !is_first && (rule.lint_phase() != phase || !rule.is_fix_compatible()) {
+                    let is_later = phase == LintPhase::Post && rule.lint_phase() != phase;
+                    if is_later || !(is_first || rule.is_fix_compatible()) {
                         continue;
                     }
-                    if let Some(fixed) = self.apply(rule, tables, &tree, file)
+                    if let Some(fixed) = self.apply(rule, tables, &tree, file, is_first)
                         && versions.insert(fixed.raw().to_string())
                     {
                         tree = fixed;
@@ -168,7 +188,9 @@ impl Fixer<'_> {
         tables: &Tables,
         tree: &ErasedSegment,
         file: &TemplatedFile,
+        is_first: bool,
     ) -> Option<ErasedSegment> {
+        let mask = self.mask.as_ref();
         let mut edits = hashbrown::HashMap::new();
         let config = self.linter.config();
         crawl(
@@ -178,7 +200,11 @@ impl Fixer<'_> {
             file,
             tree.clone(),
             config,
-            &mut |result| compute_anchor_edit_info(&mut edits, result.fixes),
+            &mut |result| {
+                if !mask.is_some_and(|mask| mask.is_masked(&result, Some(rule), is_first)) {
+                    compute_anchor_edit_info(&mut edits, result.fixes);
+                }
+            },
         )
         .ok()?;
         if edits.is_empty() {
@@ -187,20 +213,27 @@ impl Fixer<'_> {
         let accepting = Parser::from(self.no_grammar);
         let mut unchecked: ParseContext<'_> = (&accepting).into();
         let (fixed, ..) = tree.apply_fixes_with_options(&mut edits, &mut unchecked, false);
-        (reads_the_same(tree, &fixed) || self.parses(tables, &fixed)).then_some(fixed)
+        if !fixed
+            .get_raw_segments()
+            .iter()
+            .all(|segment| segment.get_position_marker().is_some())
+        {
+            return self.read(tables, &fixed).filter(|_| !self.keeps_places);
+        }
+        if reads_the_same(tree, &fixed) {
+            return Some(fixed);
+        }
+        self.read(tables, &fixed).map(|_| fixed)
     }
 
-    fn parses(&self, tables: &Tables, tree: &ErasedSegment) -> bool {
+    fn read(&self, tables: &Tables, tree: &ErasedSegment) -> Option<ErasedSegment> {
         let file = TemplatedFile::from(tree.raw().as_str());
         let (tokens, errors) = Linter::lex_templated_file(tables, file, self.dialect);
-        errors.is_empty()
-            && tokens
-                .and_then(|tokens| {
-                    parser(self.linter.config(), self.dialect)
-                        .parse(tables, &tokens)
-                        .ok()?
-                })
-                .is_some_and(|tree| !tree.descendant_type_set().contains(SyntaxKind::Unparsable))
+        let tokens = tokens.filter(|_| errors.is_empty())?;
+        parser(self.linter.config(), self.dialect)
+            .parse(tables, &tokens)
+            .ok()?
+            .filter(|tree| !tree.descendant_type_set().contains(SyntaxKind::Unparsable))
     }
 }
 

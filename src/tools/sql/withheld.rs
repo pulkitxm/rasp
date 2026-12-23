@@ -185,6 +185,15 @@ pub(super) fn withhold(
         }
         return;
     }
+    if code == "CV07" {
+        let mut code = segment.get_raw_segments();
+        code.retain(ErasedSegment::is_code);
+        for result in results.iter_mut() {
+            if !is_a_whole_statement(result, &code) {
+                result.fixes.clear();
+            }
+        }
+    }
     if code == "AL05" {
         let elements = segment.recursive_crawl(
             &SyntaxSet::single(SyntaxKind::FromExpressionElement),
@@ -302,6 +311,24 @@ fn is_deep_reference(context: &RuleContext<'_>) -> bool {
         .parent_stack
         .last()
         .is_some_and(|parent| parent.raw().matches('.').count() > 1)
+}
+
+fn is_a_whole_statement(result: &LintResult, code: &[ErasedSegment]) -> bool {
+    let Some(anchor) = &result.anchor else {
+        return false;
+    };
+    let inner = anchor.get_raw_segments();
+    let mut inner = inner.iter().filter(|raw| raw.is_code());
+    let Some(first) = inner.next() else {
+        return false;
+    };
+    let last = inner.next_back().unwrap_or(first);
+    let place = |segment: &ErasedSegment| code.iter().position(|raw| raw.id() == segment.id());
+    let is_end = |raw: Option<&ErasedSegment>| raw.is_none_or(|raw| raw.raw() == ";");
+    place(first).zip(place(last)).is_some_and(|(first, last)| {
+        is_end(first.checked_sub(1).and_then(|before| code.get(before)))
+            && is_end(code.get(last + 1))
+    })
 }
 
 fn is_known_type(raw: &str) -> bool {

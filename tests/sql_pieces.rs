@@ -387,21 +387,81 @@ fn a_fix_that_the_grammar_cannot_read_back_is_left_out() {
 
 #[test]
 fn a_rule_that_sqruff_forgot_does_not_end_the_run() {
-    let text = "ALTER DATABASE d WITH ALLOW_CONNECTIONS  true;\n";
-    let dir = project(&[
-        (".sqruff", &config("redshift")),
-        ("a.sql", text),
-        ("b.sql", "SELECT  1;\n"),
-    ]);
-    for args in [&["lint", "."][..], &["fmt", "."]] {
-        let output = rasp(dir.path(), args);
-        assert!(
-            output.status.code().is_some_and(|code| code < 2),
-            "{output:?}"
-        );
-        assert!(!shown(&output).contains("panicked"), "{}", shown(&output));
+    let text = "ALTER DATABASE d WITH ALLOW_CONNECTIONS  true;";
+    let raw = config("redshift");
+    let placeholder = format!(
+        "{raw}templater = placeholder\n[sqruff:templater:placeholder]\nparam_style = colon\n"
+    );
+    for (settings, text) in [
+        (&raw, format!("{text}\n")),
+        (&raw, format!("{text} -- noqa: LT05\n")),
+        (&raw, format!("{text}\r\nSELECT 1;\n")),
+        (&placeholder, format!("{text}\n")),
+    ] {
+        for args in [&["lint", "."][..], &["fmt", "."], &["lint", "--fix", "."]] {
+            let dir = project(&[
+                (".sqruff", settings),
+                ("a.sql", &text),
+                ("b.sql", "SELECT  1;\n"),
+            ]);
+            let output = rasp(dir.path(), args);
+            assert!(
+                output.status.code().is_some_and(|code| code < 2),
+                "{output:?}"
+            );
+            assert!(!shown(&output).contains("panicked"), "{}", shown(&output));
+            if args.len() == 3 || args == ["fmt", "."] {
+                assert_eq!(read(dir.path(), "b.sql"), "SELECT 1;\n");
+            }
+        }
     }
-    assert_eq!(read(dir.path(), "b.sql"), "SELECT 1;\n");
+}
+
+#[test]
+fn a_comment_with_noqa_keeps_its_line() {
+    let text =
+        "SELECT  1; -- noqa\nSELECT  2;\nSELECT  3; -- noqa: LT01\nSELECT  4; -- noqa: LT05\n";
+    let fixed =
+        "SELECT  1; -- noqa\nSELECT 2;\nSELECT  3; -- noqa: LT01\nSELECT 4; -- noqa: LT05\n";
+    for args in [&["fmt", "."][..], &["lint", "--fix", "."]] {
+        for ending in ["\n", "\r\n"] {
+            let dir = project(&[("a.sql", &text.replace('\n', ending))]);
+            drop(rasp(dir.path(), args));
+            assert_eq!(read(dir.path(), "a.sql"), fixed.replace('\n', ending));
+        }
+    }
+}
+
+#[test]
+fn blanks_at_the_end_of_a_line_do_not_count_for_the_shape() {
+    let config = "[sqruff]\nmax_line_length = 60\nrules = LT05\n";
+    let statement = |letters: usize| {
+        let text = "x".repeat(letters);
+        format!("DELETE FROM t WHERE abcdef = 1 AND cdefgh = '{text}'   \n    AND d = 1;\n")
+    };
+    let start = WHOLE.replace("80", "60");
+    for lengths in [[14, 15], [15, 14]] {
+        let text: String = lengths.map(statement).concat();
+        let dir = project(&[
+            (".sqruff", config),
+            ("pieces.sql", &text),
+            ("whole.sql", &format!("{start}{text}")),
+        ]);
+        let output = command(dir.path(), &["fmt", "."])
+            .env("RAYON_NUM_THREADS", "1")
+            .output()
+            .unwrap();
+        assert!(output.status.success(), "{}", shown(&output));
+        let whole = read(dir.path(), "whole.sql");
+        let made = read(dir.path(), "pieces.sql");
+        assert_eq!(whole.strip_prefix(&start), Some(made.as_str()));
+    }
+}
+
+#[test]
+fn a_comment_after_rows_on_one_line_becomes_what_the_whole_file_becomes() {
+    let text = rows(200, |row| format!("({row}, 'row {row}')"), ", ");
+    drop(same_with(LISTS, &format!("{} -- end\n", text.trim_end())));
 }
 
 #[test]

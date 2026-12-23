@@ -698,3 +698,57 @@ fn an_unparsable_file_is_named_whatever_the_config_says() {
         assert_eq!(read(dir.path(), "bad.sql"), text);
     }
 }
+
+#[test]
+fn a_bracketed_query_after_with_does_not_end_the_run() {
+    for (text, expected) in [
+        (
+            "WITH a AS (SELECT 1) (SELECT * FROM a);\n",
+            "WITH a AS (SELECT 1)\n\n(SELECT * FROM a);\n",
+        ),
+        (
+            "WITH a AS (SELECT 1)\n(\n    SELECT * FROM a\n)\n",
+            "WITH a AS (SELECT 1)\n\n(\n    SELECT * FROM a\n)\n",
+        ),
+        (
+            "WITH a AS (SELECT 1)\n-- note\n(SELECT * FROM a);\n",
+            "WITH a AS (SELECT 1)\n\n-- note\n(SELECT * FROM a);\n",
+        ),
+        (
+            "CREATE VIEW v AS WITH a AS (SELECT 1) (SELECT * FROM a);\n",
+            "CREATE VIEW v AS WITH a AS (SELECT 1)\n\n(SELECT * FROM a);\n",
+        ),
+    ] {
+        for dialect in ["ansi", "postgres", "mysql", "snowflake", "bigquery"] {
+            for made in formatted(dialect, "", text) {
+                assert_eq!(made, expected, "{dialect}");
+            }
+        }
+    }
+}
+
+#[test]
+fn brackets_that_belong_to_a_statement_are_not_removed() {
+    for (dialect, text) in [
+        ("sparksql", "SET VAR (a, b) = (SELECT 1, 2);\n"),
+        (
+            "postgres",
+            "ALTER TABLE t ADD PROJECTION p (SELECT a ORDER BY b);\n",
+        ),
+        ("bigquery", "CREATE TABLE a LIKE b (SELECT 1);\n"),
+    ] {
+        assert_eq!(fixed(dialect, "CV07", text), text);
+    }
+    assert_eq!(
+        fixed("postgres", "CV07", "(SELECT 1);\n(SELECT 2);\n"),
+        "SELECT 1;\nSELECT 2;\n"
+    );
+}
+
+#[test]
+fn a_line_break_does_not_count_as_a_type() {
+    let text = "DROP FUNCTION IF EXISTS some_rather_long_schema_name.contains_any_hashes(bloom1, bigint[]);\n";
+    let expected = "DROP FUNCTION IF EXISTS some_rather_long_schema_name.contains_any_hashes(\n    bloom1, bigint[]\n);\n";
+    assert_eq!(fixed("postgres", "", text), expected);
+    assert_eq!(fixed("postgres", "", expected), expected);
+}

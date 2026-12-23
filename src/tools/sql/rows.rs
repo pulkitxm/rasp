@@ -26,14 +26,15 @@ impl<'a> Rows<'a> {
         let mut depth = 0_usize;
         let (mut first, mut after_values, mut ended, mut closed) = (true, false, false, false);
         let mut start = None;
-        let mut has_words = false;
+        let (mut has_words, mut has_end) = (false, false);
         let mut rows = Vec::new();
         for token in Lexer::new(text, syntax) {
             if token.kind == Kind::Comment {
-                if first || closed {
-                    continue;
+                if !(first || closed) {
+                    return None;
                 }
-                return None;
+                has_end |= closed;
+                continue;
             }
             if (first && !starts_an_insert(&token)) || closed {
                 return None;
@@ -75,7 +76,12 @@ impl<'a> Rows<'a> {
                 }
             }
         }
-        (rows.len() > 2).then_some(Self { text, rows })
+        let rows = Self { text, rows };
+        (rows.rows.len() > 2 && !(has_end && rows.are_on_one_line())).then_some(rows)
+    }
+
+    fn are_on_one_line(&self) -> bool {
+        (1..self.rows.len()).all(|row| !self.between(row).contains('\n'))
     }
 
     fn end(&self, row: usize) -> usize {

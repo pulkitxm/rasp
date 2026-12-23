@@ -153,7 +153,7 @@ pub(crate) fn fix(root: &Path, files: &[PathBuf]) -> super::Fixed {
         match result {
             Ok(Rewritten::Corrected(corrected)) => fixed.save([corrected]),
             Ok(Rewritten::Skipped(reason)) => crate::skipped::report(file, &reason),
-            Ok(Rewritten::Unread) => {}
+            Ok(Rewritten::Unchanged) => {}
             Err(error) => {
                 let path = crate::engine::relative(root, file);
                 fixed.fail(error.context(format!("cannot fix {path}")));
@@ -166,14 +166,15 @@ pub(crate) fn fix(root: &Path, files: &[PathBuf]) -> super::Fixed {
 enum Rewritten {
     Corrected(Corrected),
     Skipped(String),
-    Unread,
+    Unchanged,
 }
 
 fn rewrite(file: &Path) -> Result<Rewritten> {
     let Ok(text) = std::fs::read_to_string(file) else {
-        return Ok(Rewritten::Unread);
+        return Ok(Rewritten::Unchanged);
     };
     Ok(match fix_file(file, &text)? {
+        Fixed::Text(after) if after == text => Rewritten::Unchanged,
         Fixed::Text(after) => Rewritten::Corrected(Corrected {
             path: file.to_owned(),
             before: text.into_bytes(),

@@ -1,4 +1,5 @@
 use std::cell::RefCell;
+use std::rc::Rc;
 use std::sync::LazyLock;
 
 use hashbrown::{HashMap, HashSet};
@@ -201,6 +202,15 @@ pub(super) static RULES: LazyLock<RuleSet> = LazyLock::new(|| {
 #[derive(Debug)]
 struct Guarded(ErasedRule);
 
+impl Guarded {
+    fn eval_on(&self, context: &RuleContext<'_>, segment: ErasedSegment) -> Vec<LintResult> {
+        let mut inner = RuleContext::new(context.tables, context.dialect, context.config, segment);
+        inner.parent_stack.clone_from(&context.parent_stack);
+        inner.memory = Rc::clone(&context.memory);
+        self.0.eval(&inner)
+    }
+}
+
 impl Rule for Guarded {
     fn load_from_config(&self, config: &HashMap<String, Value>) -> Result<ErasedRule, String> {
         Ok(Self(self.0.load_from_config(config)?).erased())
@@ -273,18 +283,9 @@ impl Rule for Guarded {
             "ST02" if context.segment.raw().contains(';') => Vec::new(),
             "LT06" if !is_plain_call(&context.segment) => Vec::new(),
             "LT07" => misplaced_brackets(context),
-            "LT08" => self.0.eval(&RuleContext::new(
-                context.tables,
-                context.dialect,
-                context.config,
-                without_main_query(&context.segment),
-            )),
-            "LT05" => self.0.eval(&RuleContext::new(
-                context.tables,
-                context.dialect,
-                context.config,
-                without_blank_start(&context.segment),
-            )),
+            "CP05" => self.eval_on(context, only_code(&context.segment)),
+            "LT05" => self.eval_on(context, without_blank_start(&context.segment)),
+            "LT08" => self.eval_on(context, without_main_query(&context.segment)),
             _ => self.0.eval(context),
         };
         if matches!(self.code(), "CP01" | "CP04") && !results.is_empty() {
@@ -588,15 +589,34 @@ fn without_blank_start(file: &ErasedSegment) -> ErasedSegment {
 }
 
 fn without_main_query(with: &ErasedSegment) -> ErasedSegment {
-    let parts = with
-        .segments()
-        .iter()
-        .map(|part| match part.segments() {
-            [bracket, ..] if part.is_type(SyntaxKind::Bracketed) => bracket.clone(),
-            _ => part.clone(),
-        })
-        .collect();
+    let mut parts = Vec::new();
+    for part in with.segments() {
+        if !part.is_type(SyntaxKind::Bracketed) {
+            parts.push(part.clone());
+            continue;
+        }
+        for inner in part.segments() {
+            parts.push(inner.clone());
+            if inner.is_code() {
+                break;
+            }
+        }
+    }
     with.new(parts)
+}
+
+fn only_code(segment: &ErasedSegment) -> ErasedSegment {
+    let parts = segment.segments();
+    if parts.iter().all(|part| !part.is_whitespace()) {
+        return segment.clone();
+    }
+    segment.new(
+        parts
+            .iter()
+            .filter(|part| !part.is_whitespace())
+            .cloned()
+            .collect(),
+    )
 }
 
 fn misplaced_brackets(context: &RuleContext<'_>) -> Vec<LintResult> {

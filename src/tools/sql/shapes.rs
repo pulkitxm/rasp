@@ -292,6 +292,10 @@ impl Template {
 }
 
 fn decide(line: &[Item], statement: &Statement<'_>, limit: u32, found: &mut Vec<u32>) {
+    let line = match line.split_last() {
+        Some((Item::Fixed { solid: false, .. }, line)) => line,
+        _ => line,
+    };
     let measure = |item: &Item| match item {
         Item::Fixed {
             letters,

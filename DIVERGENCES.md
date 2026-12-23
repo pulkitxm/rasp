@@ -400,7 +400,8 @@ WITH a AS (SELECT 1 AS x)
 ```
 
 rasp gives the rule only the opening bracket of that query, so the tables are
-still checked and the file is linted and formatted.
+still checked and the file is linted and formatted. Without the blank line,
+`rasp fmt` adds it.
 
 ## LT06 leaves Oracle functions alone
 
@@ -523,6 +524,8 @@ report. For the rules it does apply, it leaves out the fixes that are not safe:
 - `ST01` keeps the `ELSE NULL` of a PL/SQL `CASE` statement, which raises an
   error without it.
 - `CV02` changes functions only in queries, and keeps `NVL` in Oracle.
+- `CV07` removes brackets only around a whole statement, and keeps those of
+  `SET VAR (a, b) = (SELECT 1, 2)` in Spark SQL.
 - `CV06` and `ST12` leave MySQL files with a `DELIMITER` command alone.
 - `CV10` writes double quotes only where they mean a string, and keeps the quotes
   of `ADD FILE` and `ADD JAR`.

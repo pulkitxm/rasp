@@ -3,13 +3,14 @@ use std::sync::{Arc, Mutex, PoisonError};
 
 use anyhow::{Result, anyhow};
 use sqruff_lib::core::config::{FluffConfig, Value};
+use sqruff_lib::core::linter::common::ParsedString;
 use sqruff_lib::core::linter::core::Linter;
 use sqruff_lib::core::linter::linted_file::LintedFile;
 use sqruff_lib::core::rules::ErasedRule;
 use sqruff_lib_core::dialects::Dialect;
 use sqruff_lib_core::dialects::init::DialectKind;
 use sqruff_lib_core::errors::SQLBaseError;
-use sqruff_lib_core::parser::segments::Tables;
+use sqruff_lib_core::parser::segments::{ErasedSegment, Tables};
 
 use super::config::{self, Settings};
 use super::engine::{self, Fixer};
@@ -61,12 +62,6 @@ pub(super) enum Fixed {
     Text(String),
     Unparsed(Unparsed),
     Refused(Difference),
-}
-
-enum Outcome {
-    Formatted(String, Changes),
-    Linted(LintedFile, Changes),
-    Unparsed(Unparsed),
 }
 
 pub(super) struct Setup {
@@ -239,19 +234,21 @@ impl Setup {
         })
     }
 
-    fn fixer(&self) -> Fixer<'_> {
-        Fixer {
+    fn fixer(&self, tree: &ErasedSegment, keeps_places: bool) -> Result<Fixer<'_>> {
+        Ok(Fixer {
             linter: &self.linter,
             dialect: &self.dialect,
             rules: &self.rules,
             no_grammar: &self.no_grammar,
+            mask: engine::mask(&self.linter, tree)?,
+            keeps_places,
             passes: self
                 .config
                 .get("runaway_limit", "core")
                 .as_int()
                 .and_then(|limit| usize::try_from(limit).ok())
                 .unwrap_or(1),
-        }
+        })
     }
 
     fn placeholders(&self) -> bool {
@@ -265,6 +262,7 @@ impl Setup {
     pub(super) fn formats_by_piece(&self, text: &str) -> bool {
         self.layout.by_statement
             && self.has_raw_text(text)
+            && memchr::memmem::find(text.as_bytes(), b"noqa").is_none()
             && !config::has_inline(text)
             && !(self.syntax().is_ambiguous() && text.contains('\\'))
     }
@@ -378,11 +376,28 @@ impl Setup {
 
     pub(super) fn lint(&self, path: &Path, source: &str) -> Result<LintedFile> {
         let text = source.strip_prefix(BYTE_ORDER_MARK).unwrap_or(source);
-        match self.run(path, text, None)? {
-            Outcome::Linted(file, _) => Ok(file),
-            Outcome::Unparsed(unparsed) => Err(anyhow!("it {unparsed}")),
-            Outcome::Formatted(..) => Err(anyhow!("it was formatted, not checked")),
-        }
+        let tables = Tables::default();
+        let parsed = self.parse(&tables, path, text)?;
+        self.linter
+            .lint_parsed(&tables, parsed, false)
+            .map_err(|error| anyhow!("{}", error.value))
+    }
+
+    fn parse(&self, tables: &Tables, path: &Path, text: &str) -> Result<ParsedString> {
+        let name = path.to_string_lossy().into_owned();
+        let rendered = self
+            .linter
+            .render_string(text, name.clone(), &self.config)
+            .map_err(|error| anyhow!("{}", error.value))?;
+        drop(rules::take_seen());
+        rules::start_recording(only_moves_text);
+        Ok(engine::parse(
+            &self.linter,
+            &self.dialect,
+            tables,
+            name,
+            rendered,
+        ))
     }
 
     fn has_raw_text(&self, text: &str) -> bool {
@@ -390,38 +405,7 @@ impl Setup {
         let endings = memchr::memchr_iter(b'\r', text.as_bytes()).count();
         let lines = memchr::memchr_iter(b'\n', text.as_bytes()).count();
         core("templater").is_none_or(|name| name == "raw")
-            && memchr::memmem::find(text.as_bytes(), b"noqa").is_none()
             && (endings == 0 || (endings == lines && line_ending(text) == "\r\n"))
-    }
-
-    fn run(&self, path: &Path, text: &str, ending: Option<&'static str>) -> Result<Outcome> {
-        drop(rules::take_seen());
-        let name = path.to_string_lossy().into_owned();
-        let rendered = self
-            .linter
-            .render_string(text, name.clone(), &self.config)
-            .map_err(|error| anyhow!("{}", error.value))?;
-        let tables = Tables::default();
-        let parsed = engine::parse(&self.linter, &self.dialect, &tables, name, rendered);
-        if ending.is_some() && parsed.tree.is_some() && !parsed.violations.is_empty() {
-            return Ok(Outcome::Unparsed(self.unparsed(&parsed.violations)));
-        }
-        rules::start_recording(only_moves_text);
-        if let Some(ending) = ending
-            && let Some(tree) = parsed.tree.as_ref().filter(|_| self.has_raw_text(text))
-        {
-            let fixed = self
-                .fixer()
-                .fix(&tables, tree.clone(), &parsed.templated_file);
-            let fixed = fixed.raw().replace('\n', ending);
-            return Ok(Outcome::Formatted(fixed, rules::take_recorded()));
-        }
-        let linted = self
-            .linter
-            .lint_parsed(&tables, parsed, ending.is_some())
-            .map_err(|error| anyhow!("{}", error.value));
-        let changes = rules::take_recorded();
-        Ok(Outcome::Linted(linted?, changes))
     }
 
     pub(super) fn fix(&self, path: &Path, source: &str) -> Result<Fixed> {
@@ -431,14 +415,25 @@ impl Setup {
     fn fix_with(&self, path: &Path, source: &str, ending: &'static str) -> Result<Fixed> {
         let text = source.strip_prefix(BYTE_ORDER_MARK).unwrap_or(source);
         let mark = source.get(..source.len() - text.len()).unwrap_or("");
-        let (fixed, changes) = match self.run(path, text, Some(ending))? {
-            Outcome::Formatted(fixed, changes) => ([mark, &fixed].concat(), changes),
-            Outcome::Unparsed(unparsed) => return Ok(Fixed::Unparsed(unparsed)),
-            Outcome::Linted(file, _) if file.has_parse_or_templating_errors() => {
-                return Ok(Fixed::Unparsed(self.unparsed(file.violations())));
-            }
-            Outcome::Linted(file, changes) => ([mark, &patched(text, &file)].concat(), changes),
+        let tables = Tables::default();
+        let parsed = self.parse(&tables, path, text)?;
+        let Some(tree) = parsed.tree.filter(|_| parsed.violations.is_empty()) else {
+            return Ok(Fixed::Unparsed(self.unparsed(&parsed.violations)));
         };
+        let file = parsed.templated_file;
+        let is_raw = self.has_raw_text(text);
+        let tree = self.fixer(&tree, !is_raw)?.fix(&tables, tree, &file);
+        let changes = rules::take_recorded();
+        let fixed = if is_raw {
+            tree.raw().replace('\n', ending)
+        } else {
+            let patches = tree.iter_patches(&file);
+            let map = parsed.newline_map;
+            let file =
+                LintedFile::new(parsed.filename, patches, file, map, Vec::new(), false, None);
+            patched(text, &file)
+        };
+        let fixed = [mark, &fixed].concat();
         if fixed == source {
             return Ok(Fixed::Text(fixed));
         }
