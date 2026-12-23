@@ -228,12 +228,9 @@ impl<'a, 'b> MemberChain<'a, 'b> {
             return false;
         };
         let end = last.span().end;
-        if f.comments().all_comments_in_range(first.span().end, u32::MAX).next().is_none_or(
-            |comment| {
-                comment.span.start >= end
-                    && f.source_text().bytes_contain(end, comment.span.start, b'\n')
-            },
-        ) {
+        if f.comments().first_comment_after(first.span().end).is_none_or(|comment| {
+            comment.span.start >= end && !f.comments().has_end_of_line_comment_after(end)
+        }) {
             return false;
         }
 

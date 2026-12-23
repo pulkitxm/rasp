@@ -1402,6 +1402,27 @@ fn many_short_arrays_without_a_trailing_comma_take_linear_time() {
 }
 
 #[test]
+fn many_member_chains_on_one_line_take_linear_time() {
+    let text = format!("{}// d", "a.b(1).c(2);".repeat(20_000));
+    let start = std::time::Instant::now();
+    let output = format_stdin(
+        Path::new(env!("CARGO_BIN_EXE_rasp")),
+        &["fmt"],
+        "{}",
+        "chains.js",
+        &text,
+    );
+    let mut expected = "a.b(1).c(2);\n".repeat(20_000);
+    expected.insert_str(expected.len() - 1, " // d");
+    assert_eq!(output, expected);
+    assert!(
+        start.elapsed() < std::time::Duration::from_secs(20),
+        "{:?}",
+        start.elapsed()
+    );
+}
+
+#[test]
 fn a_member_of_this_breaks_before_the_dot() {
     assert_matches_prettier("members.ts", NARROW_MEMBERS);
 }

@@ -1027,6 +1027,11 @@ impl<'a> Comments<'a> {
         &self.inner[self.inner.partition_point(|comment| comment.span.end <= pos)..]
     }
 
+    /// The first comment that starts at or after `pos`.
+    pub(crate) fn first_comment_after(&self, pos: u32) -> Option<&'a Comment> {
+        self.inner.get(self.inner.partition_point(|comment| comment.span.start < pos))
+    }
+
     /// Position-based variant of [`Self::has_trailing_suppression_comment`].
     pub fn has_any_trailing_suppression_comment(&self, pos: u32) -> bool {
         self.source_text.next_byte_skipping(pos, is_end_of_line_gap_byte) == Some(b'/')
