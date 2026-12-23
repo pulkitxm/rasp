@@ -1342,3 +1342,50 @@ impl<'a, 's> BreakableLineCommentSection<'a, 's> {
         !comment_pragmas.is_match(indent_content) && may_reflow_content(content)
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::string_split;
+    use crate::presets::llvm_style;
+    use crate::style::LanguageKind;
+    use crate::tool::format_with_style;
+
+    #[test]
+    fn splits_strings_between_characters() {
+        for text in [
+            "\\\u{e9}\\\u{4e2d}\\\u{1f600}",
+            "\u{4e2d}\u{6587}\\x4\u{e9}\\u12\u{e9}\\7\u{e9}",
+            "a \u{e9}/\u{e9} b\\",
+            "\u{1f600}\u{301}\u{200b}\t\u{e9}",
+        ] {
+            for limit in 0..24 {
+                for start in (0..text.len()).filter(|start| text.is_char_boundary(*start)) {
+                    let split = string_split(text, start, 0, limit, 8);
+                    let end = split.map_or(0, |split| split.offset as usize);
+                    assert!(text.is_char_boundary(start + end), "{text} {start} {limit}");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn keeps_wide_characters_whole_at_every_width() {
+        let code = concat!(
+            "const char *s = \"\\\u{e9} \u{4e2d}\u{6587}\u{5b57}/\u{1f600}\\n\u{e9}\\\u{4e2d}\";\n",
+            "/* \u{4e2d}\u{6587} \u{e9}\u{e9}\\\u{1f600} \u{4e2d}\n * \u{e9} \u{3000}\u{6587} */\n",
+            "// \u{4e2d}\u{6587}\\\u{e9} \u{1f600}\u{1f600} \u{e9}\n//\u{e9}\u{a0}\u{e9}\n",
+            "int a;\n",
+        );
+        let letters = |text: &str| -> String {
+            text.chars()
+                .filter(|c| !c.is_ascii() || c.is_ascii_alphanumeric())
+                .collect()
+        };
+        let mut style = llvm_style(LanguageKind::Cpp);
+        for limit in 1..60 {
+            style.column_limit = limit;
+            let formatted = format_with_style(&style, code, "a.cpp").unwrap();
+            assert_eq!(letters(&formatted), letters(code), "{limit}");
+        }
+    }
+}
