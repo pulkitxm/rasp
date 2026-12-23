@@ -88,9 +88,7 @@ def cpio_members(data):
 
 
 def unzstd(data):
-    run = subprocess.run(
-        ["zstd", "-dcq"], input=data, capture_output=True, timeout=300
-    )
+    run = subprocess.run(["zstd", "-dcq"], input=data, capture_output=True, timeout=300)
     if run.returncode:
         fail(run.stderr.decode(errors="replace"))
     return run.stdout
@@ -160,8 +158,9 @@ def problems(path, expected):
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("packages", type=Path, nargs="+")
+    parser.add_argument("--against", type=Path, default=ROOT)
     options = parser.parse_args()
-    expected = {name: (ROOT / name).read_bytes() for name in FILES}
+    expected = {name: (options.against / name).read_bytes() for name in FILES}
     wrong = []
     for path in options.packages:
         if not path.exists():

@@ -3,10 +3,13 @@ import json
 import re
 import subprocess
 import sys
+import tomllib
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 OUTPUT = ROOT / "THIRD-PARTY-LICENSES.txt"
+SITE = ROOT / "site" / "src" / "data" / "licenses.json"
+MANIFEST = ROOT / "packaging" / "licenses" / "components.toml"
 TARGETS = [
     "aarch64-apple-darwin",
     "x86_64-apple-darwin",
@@ -31,6 +34,7 @@ PREFERRED = [
     "CC0-1.0",
     "WTFPL",
     "CDLA-Permissive-2.0",
+    "Unlicense",
 ]
 MARKS = {
     "MIT": ["permission is hereby granted, free of charge", "above copyright notice"],
@@ -49,12 +53,18 @@ MARKS = {
     "Apache-2.0": ["apache license", "version 2.0"],
     "Apache-2.0 WITH LLVM-exception": ["apache license", "llvm exceptions"],
     "Unicode-3.0": ["unicode license v3"],
-    "Unicode-DFS-2016": ["unicode data files or software"],
+    "Unicode-DFS-2016": [
+        "data files or software",
+        "unicode, inc",
+        "copyright and permission notice appear",
+    ],
     "MPL-2.0": ["mozilla public license", "2.0"],
     "PSF-2.0": ["python software foundation license"],
     "CC0-1.0": ["cc0 1.0"],
     "WTFPL": ["what the fuck"],
     "CDLA-Permissive-2.0": ["community data license agreement", "permissive"],
+    "Unlicense": ["free and unencumbered software released into the public domain"],
+    "CC-BY-SA-3.0": ["attribution-sharealike 3.0 unported"],
 }
 STARTS = [
     "permission is hereby granted",
@@ -62,22 +72,39 @@ STARTS = [
     "redistribution and use in source",
     "this software is provided 'as-is'",
 ]
-WITHOUT_FILE = {
-    "https://github.com/astral-sh/ruff": "crates/rasp-ruff/LICENSE",
-    "https://github.com/biomejs/biome": "packaging/licenses/biome.txt",
-    "https://github.com/oxc-project/": "crates/rasp-oxlint/LICENSE",
-}
 LICENSE_FILE = re.compile(r"(un)?licen[sc]e|copying|copyright$|notice", re.IGNORECASE)
 NOTICE_FILE = re.compile(r"notice|(licen[sc]es?.)?third.?party", re.IGNORECASE)
 EMBEDDED_BY_BUILD_SCRIPT = {"typos-dict"}
-FORBIDDEN = re.compile(r"(A|L)?GPL-|SSPL-|BUSL-", re.IGNORECASE)
+FORBIDDEN = re.compile(r"(A|L)?GPL|SSPL|BUSL", re.IGNORECASE)
 NOT_LINKED = {"tests", "test_data", "assets", "examples", "docs", "benches"}
-OWN_NOTICES = [
-    "crates/*/LICENSE*",
+HEADER_LINE = re.compile(
+    r"copyright|\(c\)|©|author|all rights reserved|^(the )?.{0,40}licen[sc]e( \(.{1,30}\))?:?$",
+    re.IGNORECASE,
+)
+KEPT_NOTICES = [
+    "crates/**/COPYING*",
+    "crates/**/LICENSE*",
+    "crates/**/NOTICE*",
+    "crates/**/PATENTS*",
+    "crates/**/THIRD-PARTY*",
+    "crates/**/UNLICENSE*",
     "data/LICENSE-*",
     "src/files/LICENSE-*",
     "packaging/licenses/*.txt",
 ]
+COMPONENT_KEYS = {
+    "acknowledgement",
+    "commit",
+    "files",
+    "license",
+    "name",
+    "paths",
+    "repository",
+    "stands_for",
+    "url",
+    "version",
+}
+DATA_ONLY = ["CC-BY-SA-3.0"]
 HEADER = """Third-party software in rasp
 
 rasp itself is under the MIT license in the file LICENSE. The program also
@@ -149,7 +176,7 @@ def alternatives(expression):
     def either():
         nonlocal at
         options = both()
-        while at < len(tokens) and tokens[at] in ("OR", "/"):
+        while at < len(tokens) and tokens[at].upper() in ("OR", "/"):
             at += 1
             options += both()
         return options
@@ -157,7 +184,7 @@ def alternatives(expression):
     def both():
         nonlocal at
         options = single()
-        while at < len(tokens) and tokens[at] == "AND":
+        while at < len(tokens) and tokens[at].upper() == "AND":
             at += 1
             others = single()
             options = [
@@ -175,17 +202,26 @@ def alternatives(expression):
             options = either()
             at += 1
             return options
-        if at < len(tokens) and tokens[at] == "WITH":
+        if at < len(tokens) and tokens[at].upper() == "WITH":
             name = f"{name} WITH {tokens[at + 1]}"
             at += 2
         return [[name]]
 
-    return either()
+    options = either()
+    if at != len(tokens):
+        fail(f"cannot read the license expression `{expression}`")
+    return options
 
 
-def choose(expression, texts):
+def accepted(name, also):
+    return name in PREFERRED or name in also or name.startswith("LicenseRef-")
+
+
+def choose(expression, texts, also=()):
     usable = [
-        option for option in alternatives(expression) if set(option) <= set(PREFERRED)
+        option
+        for option in alternatives(expression)
+        if all(accepted(name, also) for name in option)
     ]
     if not usable:
         sys.exit(f"licenses: no accepted license in `{expression}`")
@@ -194,7 +230,9 @@ def choose(expression, texts):
         key=lambda option: (
             sum(not find(texts, name) for name in option),
             len(option),
-            max(map(PREFERRED.index, option)),
+            max(
+                PREFERRED.index(n) if n in PREFERRED else len(PREFERRED) for n in option
+            ),
         ),
     )
 
@@ -232,6 +270,8 @@ def flat(text):
 
 
 def matches(text, name):
+    if name.startswith("LicenseRef-"):
+        return bool(text.strip())
     lower = flat(text).lower()
     return all(mark in lower for mark in MARKS[name])
 
@@ -267,6 +307,9 @@ def parts(text):
     lines = text.splitlines()
     for at, line in enumerate(lines):
         if any(start in line.lower() for start in STARTS):
+            header = [line.strip() for line in lines[:at] if line.strip()]
+            if not all(HEADER_LINE.search(line) for line in header):
+                break
             return notices_in(lines[:at]), "\n".join(lines[at:]).strip("\n")
     return [], text
 
@@ -286,13 +329,6 @@ def files_of(folder):
     return sorted(own), sorted(nested)
 
 
-def by_repository(repository):
-    for start, path in WITHOUT_FILE.items():
-        if (repository or "").startswith(start):
-            return read(ROOT / path)
-    return None
-
-
 class Notices:
     def __init__(self):
         self.groups = {}
@@ -302,8 +338,11 @@ class Notices:
         known = group.setdefault((name, address or ""), [])
         known.extend(notice for notice in notices if notice not in known)
 
-    def text(self):
+    def text(self, acknowledgements):
         sections = [HEADER]
+        if acknowledgements:
+            lines = [f"{name}\n\n{text}\n" for name, text in acknowledgements]
+            sections.append("\n".join(["Acknowledgements\n", *lines]))
         order = sorted(
             self.groups.values(), key=lambda group: (-len(group[1]), min(group[1]))
         )
@@ -322,10 +361,133 @@ class Notices:
         return "\n".join(sections)
 
 
+def fail(message):
+    sys.exit(f"licenses: {message}")
+
+
+def manifest():
+    data = tomllib.loads(MANIFEST.read_text("utf-8"))
+    components = data.get("component", [])
+    for component in components:
+        label = component.get("name", "a component without a name")
+        unknown = set(component) - COMPONENT_KEYS
+        if unknown:
+            fail(f"{label} has unknown keys {sorted(unknown)}")
+        required = ["name", "url", "license", "files"]
+        if component.get("paths"):
+            required += ["version", "commit"]
+        for key in required:
+            if not component.get(key):
+                fail(f"{label} has no {key}")
+        commit = component.get("commit")
+        if commit and not re.fullmatch("[0-9a-f]{40}", commit):
+            fail(f"{label} has a commit that is not a full git id")
+        if refused(component["license"]):
+            fail(
+                f"{label} is under `{component['license']}`: GPL, LGPL, AGPL, SSPL and "
+                "BUSL code must not be part of rasp"
+            )
+    return data.get("own", []), components
+
+
+def files_named(component):
+    found = []
+    for pattern in component["files"]:
+        paths = sorted(path for path in ROOT.glob(pattern) if path.is_file())
+        if not paths:
+            fail(f"{component['name']} names {pattern}, which does not exist")
+        found += paths
+    for path in component.get("paths", []):
+        if not (ROOT / path).exists():
+            fail(f"{component['name']} names {path}, which does not exist")
+        crate = Path(path).parts[:2]
+        if crate[0] == "crates" and not any(
+            file.relative_to(ROOT).parts[:2] == crate for file in found
+        ):
+            fail(f"{path} holds no license file of {component['name']}")
+    return found
+
+
+def license_ids(expression):
+    return {name for option in alternatives(expression) for name in option}
+
+
+def check_crates(own, components, packages):
+    declared = {Path(package["manifest_path"]).parent: package for package in packages}
+    for folder in sorted((ROOT / "crates").glob("*")):
+        relative = folder.relative_to(ROOT).as_posix()
+        covering = [c for c in components if relative in c.get("paths", [])]
+        if not covering and relative not in own:
+            fail(
+                f"{relative} is in neither a component nor `own` of "
+                f"{MANIFEST.relative_to(ROOT).as_posix()}"
+            )
+        package = declared.get(folder)
+        if not package:
+            continue
+        wanted = {"MIT"}.union(*(license_ids(c["license"]) for c in covering))
+        if license_ids(package["license"]) != wanted:
+            fail(
+                f"{relative}/Cargo.toml says `{package['license']}` and its code is "
+                f"under {' AND '.join(sorted(wanted))}"
+            )
+
+
+def check_kept(used):
+    own_text = read(ROOT / "LICENSE")
+    for pattern in KEPT_NOTICES:
+        for path in sorted(ROOT.glob(pattern)):
+            if path not in used and read(path) != own_text:
+                fail(f"{path.relative_to(ROOT).as_posix()} belongs to no component")
+
+
+def stand_in(components, package):
+    name, repository = package["name"], package["repository"] or ""
+    for component in components:
+        if name in component.get("stands_for", []):
+            return component
+    for component in components:
+        start = component.get("repository")
+        if start and repository.startswith(start):
+            return component
+    return None
+
+
+def label(component):
+    version = component.get("version")
+    return f"{component['name']} {version}" if version else component["name"]
+
+
 def generate():
     notices = Notices()
     packages, built = resolved_packages()
     refuse(built)
+    own, components = manifest()
+    check_crates(own, components, built)
+
+    used = set()
+    shipped = {"MIT"}
+    texts_of = {}
+    for component in components:
+        files = files_named(component)
+        used.update(files)
+        texts = [read(path) for path in files]
+        texts_of[component["name"]] = texts
+        chosen = choose(component["license"], texts, DATA_ONLY)
+        for name in chosen:
+            if not find(texts, name):
+                fail(f"no text of {name} for {label(component)}")
+        shipped.update(chosen)
+        commit = component.get("commit")
+        for text in texts:
+            notices.add(
+                label(component),
+                component["url"],
+                [f"commit {commit}"] if commit else [],
+                text,
+            )
+    check_kept(used)
+
     folders = [Path(package["manifest_path"]).parent for package in packages]
     found = [files_of(folder) for folder in folders]
     texts = [[read(path) for path in own + nested] for own, nested in found]
@@ -335,61 +497,90 @@ def generate():
             for name in PREFERRED:
                 if name not in standard and matches(text, name):
                     standard[name] = parts(text)[1]
-    for package, (own, nested), some in zip(packages, found, texts):
+    crates = set()
+    for package, (top, nested), some in zip(packages, found, texts):
         name = package["name"]
         address = package["repository"]
         chosen = choose(package["license"], some)
+        shipped.update(chosen)
+        crates.add((name, package["license"], address or ""))
         for license_name in chosen:
-            text = find(some, license_name) or by_repository(address)
+            text = find(some, license_name)
             if text:
                 found_notices, body = parts(text)
                 if license_name.startswith("Apache") and not matches(
                     body, license_name
                 ):
-                    sys.exit(f"licenses: the text of {license_name} for {name} is cut")
+                    fail(f"the text of {license_name} for {name} is cut")
                 notices.add(name, address, found_notices, body)
+                continue
+            component = stand_in(components, package)
+            kept = component and find(texts_of[component["name"]], license_name)
+            if kept:
+                notices.add(name, address, [], kept)
                 continue
             people = ", ".join(
                 re.sub(r"\s*<[^>]*>", "", author) for author in package["authors"]
             )
             if license_name not in standard:
-                sys.exit(f"licenses: no text of {license_name} for {name}")
+                fail(f"no text of {license_name} for {name}")
             holder = f"Copyright (c) {people or f'the authors of {name}'}"
             notices.add(name, address, [holder], standard[license_name])
-        for path in own:
+        for path in top:
             if NOTICE_FILE.match(path.name):
-                notices.add(name, address, *parts(read(path)))
+                notices.add(name, address, [], read(path))
         for path in nested:
             notices.add(f"{name}: {path.parent.name}", address, *parts(read(path)))
-    for pattern in OWN_NOTICES:
-        for path in sorted(ROOT.glob(pattern)):
-            title = (
-                path.parent.name
-                if path.parts[-3] == "crates"
-                else path.stem.removeprefix("LICENSE-")
-            )
-            whole = path.is_relative_to(ROOT / "packaging")
-            text = read(path)
-            if text == read(ROOT / "LICENSE"):
-                continue
-            notices.add(
-                f"code in rasp from {title}",
-                None,
-                *(([], text) if whole else parts(text)),
-            )
-    return notices.text()
+
+    acknowledgements = [
+        (label(c), c["acknowledgement"]) for c in components if "acknowledgement" in c
+    ]
+    ordered = sorted(shipped, key=lambda name: (name != "MIT", name))
+    expression = " AND ".join(ordered)
+    site = {
+        "expression": expression,
+        "acknowledgements": [
+            {"name": name, "text": text} for name, text in acknowledgements
+        ],
+        "components": [
+            {
+                key: component[key]
+                for key in ["name", "url", "version", "commit", "license"]
+                if key in component
+            }
+            for component in components
+        ],
+        "crates": [
+            {"name": name, "license": license_name, "url": url}
+            for name, license_name, url in sorted(crates)
+        ],
+    }
+    return (
+        notices.text(acknowledgements),
+        json.dumps(site, indent=2, ensure_ascii=False) + "\n",
+        expression,
+    )
 
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument("--check", action="store_true")
+    group = parser.add_mutually_exclusive_group()
+    group.add_argument("--check", action="store_true")
+    group.add_argument("--expression", action="store_true")
     options = parser.parse_args()
-    text = generate()
-    if not options.check:
-        OUTPUT.write_text(text, "utf-8", newline="\n")
+    text, site, expression = generate()
+    if options.expression:
+        print(expression)
         return
-    if OUTPUT.read_text("utf-8") != text:
-        sys.exit(f"{OUTPUT.name} is out of date: run python3 scripts/licenses.py")
+    for path, content in [(OUTPUT, text), (SITE, site)]:
+        if not options.check:
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(content, "utf-8", newline="\n")
+        elif not path.is_file() or path.read_text("utf-8") != content:
+            fail(
+                f"{path.relative_to(ROOT).as_posix()} is out of date: "
+                "run python3 scripts/licenses.py"
+            )
 
 
 if __name__ == "__main__":

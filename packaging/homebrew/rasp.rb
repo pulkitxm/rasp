@@ -36,7 +36,7 @@ class Rasp < Formula
 
   def install
     bin.install "rasp"
-    prefix.install "THIRD-PARTY-LICENSES.txt"
+    prefix.install "LICENSE", "THIRD-PARTY-LICENSES.txt"
   end
 
   test do

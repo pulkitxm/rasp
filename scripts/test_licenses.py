@@ -1,6 +1,7 @@
 import contextlib
 import importlib.util
 import io
+import json
 import lzma
 import shutil
 import subprocess
@@ -47,7 +48,9 @@ def write_package(path, folder, files):
     elif path.name.endswith(".deb"):
         body = lzma.compress(tar_bytes({f"./{name}": named[name] for name in named}))
         header = f"{'data.tar.xz':<16}{'0':<12}{'0':<6}{'0':<6}{'100644':<8}{len(body):<10}`\n"
-        path.write_bytes(b"!<arch>\n" + header.encode() + body + b"\n" * (len(body) % 2))
+        path.write_bytes(
+            b"!<arch>\n" + header.encode() + body + b"\n" * (len(body) % 2)
+        )
     elif path.name.endswith(".tgz"):
         with tarfile.open(path, "w:gz") as archive:
             for name, content in named.items():
@@ -115,6 +118,11 @@ class Refusal(unittest.TestCase):
             "MIT AND GPL-2.0-only",
             "(MIT OR Apache-2.0) AND LGPL-3.0-only",
             "GPL-2.0-only WITH Classpath-exception-2.0",
+            "GPL",
+            "GPLv3",
+            "AGPL3",
+            "gpl-2.0+",
+            "mit and gpl-3.0-only",
         ]:
             self.assertTrue(licenses.refused(expression), expression)
 
@@ -134,6 +142,27 @@ class Refusal(unittest.TestCase):
             ["MIT", "Unicode-3.0"],
         )
 
+    def test_an_expression_that_cannot_be_read_is_refused(self):
+        for expression in [
+            "MIT , GPL-3.0",
+            "MIT GPL-3.0-only",
+            "(MIT) GPL-3.0",
+            "MIT & GPL-3.0",
+        ]:
+            with self.subTest(expression), self.assertRaises(SystemExit):
+                licenses.refused(expression)
+
+    def test_a_header_with_more_than_a_copyright_is_kept(self):
+        terms = "Permission is hereby granted, free of charge.\n"
+        self.assertEqual(
+            licenses.parts(f"MIT License\n\nCopyright (c) 2020 A\n\n{terms}"),
+            (["Copyright (c) 2020 A"], terms.strip()),
+        )
+        text = (
+            f"Files under x/ are taken from another project.\nCopyright (c) B\n{terms}"
+        )
+        self.assertEqual(licenses.parts(text), ([], text))
+
     def test_a_package_without_an_spdx_license_is_refused(self):
         with contextlib.suppress(SystemExit):
             licenses.refuse([{"name": "a", "version": "1", "license": None}])
@@ -141,43 +170,131 @@ class Refusal(unittest.TestCase):
 
     def test_the_script_refuses_a_workspace_with_a_gpl_dependency(self):
         for kind in ["dependencies", "build-dependencies"]:
-            with self.subTest(kind=kind):
-                result = run_in_workspace(kind, "GPL-3.0-only")
+            with self.subTest(kind=kind), workspace(kind, "GPL-3.0-only") as root:
+                result = generate(root)
                 self.assertNotEqual(result.returncode, 0)
                 self.assertIn("bad 1.0.0 is under `GPL-3.0-only`", result.stderr)
 
 
-def run_in_workspace(kind, license_name):
+class Components(unittest.TestCase):
+    def test_a_vendored_crate_that_no_component_lists_is_refused(self):
+        with workspace("dependencies", "MIT", manifest="") as root:
+            vendor(root, "MIT")
+            result = generate(root)
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn("crates/ported is in neither a component", result.stderr)
+
+    def test_the_license_field_of_a_vendored_crate_must_be_exact(self):
+        with workspace("dependencies", "MIT", manifest=PORTED) as root:
+            vendor(root, "MIT")
+            result = generate(root)
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn("crates/ported/Cargo.toml says `MIT`", result.stderr)
+
+    def test_a_component_under_a_copyleft_license_is_refused(self):
+        manifest = PORTED.replace("LicenseRef-Lab", "LGPL-2.1-only")
+        with workspace("dependencies", "MIT", manifest=manifest) as root:
+            vendor(root, "MIT AND LGPL-2.1-only")
+            result = generate(root)
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn("must not be part of rasp", result.stderr)
+
+    def test_a_component_needs_the_text_of_its_license(self):
+        manifest = PORTED.replace("LicenseRef-Lab", "Apache-2.0")
+        with workspace("dependencies", "MIT", manifest=manifest) as root:
+            vendor(root, "MIT AND Apache-2.0")
+            result = generate(root)
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn("no text of Apache-2.0 for Lab port 1.0", result.stderr)
+
+    def test_an_acknowledgement_reaches_the_file_and_the_site(self):
+        with workspace("dependencies", "MIT", manifest=PORTED) as root:
+            vendor(root, "MIT AND LicenseRef-Lab")
+            result = generate(root)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            text = (root / "THIRD-PARTY-LICENSES.txt").read_text("utf-8")
+            site = json.loads((root / "site/src/data/licenses.json").read_text("utf-8"))
+            self.assertLess(text.index("Acknowledgements"), text.index("The Lab text"))
+            self.assertIn("This product includes software of the Lab.", text)
+            self.assertEqual(
+                site["acknowledgements"],
+                [
+                    {
+                        "name": "Lab port 1.0",
+                        "text": "This product includes software of the Lab.",
+                    }
+                ],
+            )
+            self.assertEqual(site["expression"], "MIT AND LicenseRef-Lab")
+            self.assertEqual(generate(root, "--check").returncode, 0)
+            (root / "crates/ported/LICENSE").write_text("The Lab text, changed\n")
+            stale = generate(root, "--check")
+            self.assertNotEqual(stale.returncode, 0)
+            self.assertIn("is out of date", stale.stderr)
+
+
+PORTED = """
+[[component]]
+name = "Lab port"
+url = "https://example.org/lab"
+version = "1.0"
+commit = "0123456789012345678901234567890123456789"
+license = "LicenseRef-Lab"
+paths = ["crates/ported"]
+files = ["crates/ported/LICENSE"]
+acknowledgement = "This product includes software of the Lab."
+"""
+
+
+def write_crate(folder, name, license_name, extra=""):
+    (folder / "src").mkdir(parents=True, exist_ok=True)
+    (folder / "src" / "lib.rs").write_text("")
+    (folder / "Cargo.toml").write_text(
+        f'[package]\nname = "{name}"\nversion = "1.0.0"\nedition = "2021"\n'
+        f'license = "{license_name}"\n{extra}'
+    )
+
+
+@contextlib.contextmanager
+def workspace(kind, license_name, manifest=""):
     with tempfile.TemporaryDirectory() as folder:
         root = Path(folder)
-        for crate, manifest in {
-            ".": (
-                '[package]\nname = "top"\nversion = "1.0.0"\nedition = "2021"\n'
-                f'license = "MIT"\n[{kind}]\nbad = {{ path = "bad" }}\n'
-            ),
-            "bad": (
-                '[package]\nname = "bad"\nversion = "1.0.0"\nedition = "2021"\n'
-                f'license = "{license_name}"\n'
-            ),
-        }.items():
-            (root / crate / "src").mkdir(parents=True, exist_ok=True)
-            (root / crate / "src" / "lib.rs").write_text("")
-            (root / crate / "Cargo.toml").write_text(manifest)
+        write_crate(root, "top", "MIT", f'[{kind}]\nbad = {{ path = "bad" }}\n')
+        write_crate(root / "bad", "bad", license_name)
+        (root / "packaging" / "licenses").mkdir(parents=True)
+        (root / "packaging" / "licenses" / "components.toml").write_text(manifest)
+        (root / "LICENSE").write_text("own\n")
         (root / "scripts").mkdir()
         shutil.copy(SCRIPTS / "licenses.py", root / "scripts")
-        subprocess.run(
-            ["cargo", "generate-lockfile", "--offline"],
-            cwd=root,
-            check=True,
-            capture_output=True,
-            timeout=300,
+        yield root
+
+
+def vendor(root, license_name):
+    write_crate(root / "crates" / "ported", "ported", license_name)
+    (root / "crates" / "ported" / "LICENSE").write_text("The Lab text\n")
+    manifest = root / "Cargo.toml"
+    manifest.write_text(
+        manifest.read_text().replace(
+            'bad = { path = "bad" }',
+            'bad = { path = "bad" }\nported = { path = "crates/ported" }',
         )
-        return subprocess.run(
-            [sys.executable, str(root / "scripts" / "licenses.py")],
-            capture_output=True,
-            encoding="utf-8",
-            timeout=600,
-        )
+    )
+
+
+def generate(root, *arguments):
+    subprocess.run(
+        ["cargo", "generate-lockfile", "--offline"],
+        cwd=root,
+        check=True,
+        capture_output=True,
+        timeout=300,
+    )
+    return subprocess.run(
+        [sys.executable, str(root / "scripts" / "licenses.py"), *arguments],
+        capture_output=True,
+        encoding="utf-8",
+        timeout=600,
+    )
 
 
 if __name__ == "__main__":
