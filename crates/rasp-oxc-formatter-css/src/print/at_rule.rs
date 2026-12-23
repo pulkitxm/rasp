@@ -192,8 +192,14 @@ fn write_at_rule_contents<'a>(at_rule: &AtRule<'a>, f: &mut CssFormatter<'_, 'a>
 
     // String params with a comment: as written (Prettier's raw `node.params`).
     // A `//` right before the `;` would swallow it, the structured printers below place it.
+    let is_at_root_selector = matches!(
+        &at_rule.prelude,
+        Some(AtRulePrelude::SassAtRoot(at_root))
+            if matches!(at_root.kind, SassAtRootKind::Selector(_))
+    );
     if has_params_comments
         && (name_raw == "extend"
+            || is_at_root_selector
             || !is_value_parsed_at_rule(
                 name_raw,
                 matches!(f.options().variant, crate::options::CssVariant::Scss),

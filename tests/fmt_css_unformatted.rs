@@ -709,3 +709,12 @@ fn a_comment_inside_a_selector_function_is_kept() {
 ",
     );
 }
+
+#[test]
+fn a_comment_in_the_selector_of_at_root_is_kept() {
+    check(
+        "a.scss",
+        "a { @at-root b /* c */ d,e { f: g } @at-root b, /* c */ d { f: g } }
+",
+    );
+}

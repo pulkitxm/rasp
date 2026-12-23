@@ -42,7 +42,7 @@ a| {| #{$p}-b|:| c|;| }|
 @debug| $a| +| 1|;|
 @error| "x"¦;|
 @function| f(|$a|)¦ {| @if| $a¦ ==| 1| {| @return| (|$a|,| 2|)|;| }| @return| -$a|;| }|
-a| {| @at-root¦ .b¦ {| c|:| d|;| }| }|
+a| {| @at-root| .b| {| c|:| d|;| }| }|
 @media| #{$q}| and| (|min-width|:| $w|)| {| a| {| b|:| c|;| }| }|
 @media¦ screen¦ and¦ (¦$f¦:¦ 1px¦)¦ {| a| {| b|:| c|;| }| }|
 a| {| @include¦ foo(|(|a¦:| 1|,| b¦:| 2|)¦)|;| }|
