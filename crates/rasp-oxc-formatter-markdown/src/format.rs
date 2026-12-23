@@ -274,10 +274,7 @@ fn draft_front_matter(source: &str) -> Option<FrontMatter<'_>> {
     let start = "---\n".len();
     let mut end = start;
     for line in source.strip_prefix("---\n")?.split_inclusive('\n') {
-        let line_end = line.trim_end();
-        if line_end == "---" {
-            return None;
-        }
+        let line_end = line.trim_end_matches([' ', '\t', '\n']);
         if is_draft_section(line_end) {
             let value = &source[start..end.saturating_sub(1).max(start)];
             let first =
@@ -290,15 +287,22 @@ fn draft_front_matter(source: &str) -> Option<FrontMatter<'_>> {
                 explicit_language: None,
             });
         }
+        if line.starts_with("---") || line_end == "..." {
+            return None;
+        }
         end += line.len();
     }
     None
 }
 
 fn is_draft_section(line: &str) -> bool {
-    line.strip_prefix("--- ").is_some_and(|name| {
-        matches!(name, "abstract" | "middle" | "back") || name.starts_with("note_")
-    })
+    let Some(name) = line.strip_prefix("--- ").map(|name| name.trim_start_matches(' ')) else {
+        return false;
+    };
+    let name = name.strip_suffix('-').unwrap_or(name);
+    let note = name.strip_prefix("to_be_removed_").unwrap_or(name).strip_prefix("note_");
+    matches!(name, "abstract" | "middle" | "back")
+        || note.is_some_and(|title| title.chars().all(|c| c.is_alphanumeric() || c == '_'))
 }
 
 fn open_front_matter(source: &str) -> Option<FrontMatter<'_>> {
