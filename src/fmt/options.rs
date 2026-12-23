@@ -180,6 +180,8 @@ pub(crate) struct Options {
     #[serde(skip)]
     pub(crate) only_the_script: Option<bool>,
     #[serde(skip)]
+    pub(crate) max_size: Option<u64>,
+    #[serde(skip)]
     pub(crate) delimiter_spacing: Option<bool>,
     #[serde(skip)]
     pub(crate) trailing_newline: Option<bool>,
@@ -325,6 +327,7 @@ impl Options {
             css_tailwind,
             css_line_comments,
             only_the_script,
+            max_size,
             delimiter_spacing,
             trailing_newline,
             print_width,

@@ -11,6 +11,8 @@ mod external_cache;
 mod liquid_code;
 #[cfg(feature = "markup")]
 mod markup;
+#[cfg(feature = "js")]
+mod markup_scan;
 mod node_config;
 pub(crate) mod options;
 #[cfg(feature = "js")]
@@ -879,7 +881,7 @@ fn uncached(
     let Some(text) = engine::read_source(path, rel) else {
         return (!engine::skip_by_name(rel)).then(|| (FileOutcome::NotText(rel.to_owned()), None));
     };
-    let settings = match resolver.resolve(path, kind.group()) {
+    let settings = match resolver.resolve_file(path, kind.group()) {
         Ok(settings) => settings,
         Err(error) => {
             let outcome = match error.downcast::<ConfigError>() {
@@ -926,7 +928,7 @@ fn cached(
         return None;
     }
     let not_text = || Some((FileOutcome::NotText(rel.to_owned()), None));
-    let settings = match resolver.resolve(path, kind.group()) {
+    let settings = match resolver.resolve_file(path, kind.group()) {
         Ok(settings) => settings,
         Err(error) => {
             if engine::read_source(path, rel).is_none() {

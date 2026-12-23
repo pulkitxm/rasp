@@ -7,6 +7,7 @@ use camino::Utf8Path;
 use regex::Regex;
 
 use super::biome;
+use super::markup_scan::{self, Dialect};
 use super::options::Options;
 
 #[expect(
@@ -17,12 +18,6 @@ fn compile(pattern: &str) -> Regex {
     Regex::new(pattern).expect("valid pattern")
 }
 
-static SCRIPT: LazyLock<Regex> = LazyLock::new(|| {
-    compile(r#"(?is)<script((?:\s(?:[^>"']|"[^"]*"|'[^']*')*)?)>\r?\n(.*?)</script>"#)
-});
-static SVELTE_SCRIPT: LazyLock<Regex> = LazyLock::new(|| {
-    compile(r#"(?is)<script((?:\s(?:[^>"']|"[^"]*"|'[^']*')*)?)>(?:\r?\n)?(.*?)</script>"#)
-});
 static OF_SCRIPT: LazyLock<Regex> =
     LazyLock::new(|| compile("(?i)module|ecmascript|javascript|typescript|babel|jsx"));
 static FRONT_MATTER: LazyLock<Regex> =
@@ -52,19 +47,28 @@ pub(super) fn format(path: &Path, options: &Options, text: &str) -> Result<Strin
         path.extension()
             .is_some_and(|ext| ext.eq_ignore_ascii_case(known))
     };
+    let mut options = *options;
     let script = if is("astro") {
+        options.trailing_newline = Some(true);
         FRONT_MATTER
             .captures(text)
-            .and_then(|found| Some((JsFileSource::astro(), found.get(1)?)))
+            .and_then(|found| Some((JsFileSource::astro(), found.get(1)?.range())))
     } else {
-        let pattern = if is("svelte") {
-            &SVELTE_SCRIPT
+        let dialect = if is("svelte") {
+            Dialect::Svelte
         } else {
-            &SCRIPT
+            Dialect::Vue
         };
-        pattern
-            .captures(text)
-            .and_then(|found| Some((source(found.get(1)?.as_str())?, found.get(2)?)))
+        markup_scan::scripts(text, dialect).find_map(|script| {
+            let source = source(script.attributes)?;
+            let own = text.get(script.start..script.end)?;
+            let line = own.strip_prefix("\r\n").or_else(|| own.strip_prefix('\n'));
+            if line.is_none() && dialect == Dialect::Vue {
+                return None;
+            }
+            let start = line.map_or(script.start, |line| script.end - line.len());
+            Some((source, start..script.end))
+        })
     };
     let Some((source, script)) = script else {
         return Ok(text.to_owned());
@@ -73,12 +77,12 @@ pub(super) fn format(path: &Path, options: &Options, text: &str) -> Result<Strin
     let formatted = biome::script_as(
         Utf8Path::new(name.as_ref()),
         source,
-        options,
-        script.as_str(),
+        &options,
+        text.get(script.clone()).unwrap_or_default(),
     )?;
     let mut out = String::with_capacity(text.len());
-    out.push_str(text.get(..script.start()).unwrap_or_default());
+    out.push_str(text.get(..script.start).unwrap_or_default());
     out.push_str(&formatted);
-    out.push_str(text.get(script.end()..).unwrap_or_default());
+    out.push_str(text.get(script.end..).unwrap_or_default());
     Ok(out)
 }

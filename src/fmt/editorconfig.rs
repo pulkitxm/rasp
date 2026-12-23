@@ -57,6 +57,17 @@ impl EditorConfig {
         Some(config)
     }
 
+    pub(super) fn beside(self, dir: &Path) -> Self {
+        Self {
+            dir: dir.to_path_buf(),
+            ..self
+        }
+    }
+
+    pub(super) fn all(&self) -> impl Iterator<Item = (&str, &str)> {
+        self.sections.iter().flat_map(Section::pairs)
+    }
+
     pub(super) fn for_every_file(&self) -> Properties<'_> {
         let sections = self.sections.iter().filter(|section| section.name == "*");
         sections.flat_map(Section::pairs).collect()

@@ -1,7 +1,7 @@
 use std::path::{Path, PathBuf};
 
 use super::options::Options;
-use super::{Discovery, Kind, Resolver, Span, format_file, format_text, splice_range};
+use super::{Discovery, Group, Kind, Resolver, Span, format_file, format_text, splice_range};
 use crate::config::{Config, FmtConfig};
 
 macro_rules! fixture {
@@ -640,7 +640,9 @@ fn biome_spaces_delimiters_and_leaves_out_the_last_newline() {
     assert!(format("a.css", "// x\na{b:c;}\n").is_some());
     assert_eq!(resolver.notes(), Vec::<String>::new());
     std::fs::write(project.root().join("big.js"), "a = 1;".repeat(10)).unwrap();
-    assert_eq!(format("big.js", "a=1\n"), None);
+    assert!(format("big.js", "a=1\n").is_some(), "text of an editor");
+    let big = resolver.resolve_file(&project.root().join("big.js"), Group::Script);
+    assert!(big.unwrap().skip);
     assert!(resolver.notes().join("\n").contains("maxSize"));
 }
 
@@ -667,6 +669,16 @@ fn biome_formats_the_first_script_of_a_component() {
             "a.astro",
             "---\nconst a=\"---\"\nif(a){return}\n---\n<p   >x</p>\n",
             "---\nconst a = '---';\nif (a) {\n\treturn;\n}\n---\n<p   >x</p>\n",
+        ),
+        (
+            "comment.svelte",
+            "<!-- the <script> below -->\n{@html \"<script>f('a')</script>\"}\n<script>\nlet a=1\n</script>\n",
+            "<!-- the <script> below -->\n{@html \"<script>f('a')</script>\"}\n<script>\nlet a = 1;\n</script>\n",
+        ),
+        (
+            "linked.vue",
+            "<script src=\"./a.js\"/>\n<template><i a=\"<script>\nf('a')\n</script>\"/></template>\n<script setup>\nlet a=1\n</script>\n",
+            "<script src=\"./a.js\"/>\n<template><i a=\"<script>\nf('a')\n</script>\"/></template>\n<script setup>\nlet a = 1;\n</script>\n",
         ),
         (
             "one.svelte",
@@ -707,6 +719,137 @@ fn biome_formats_the_first_script_of_a_component() {
         project.format(&resolver, "raw/a.vue", "<script>\nlet a=1\n</script>\n"),
         None
     );
+}
+
+#[test]
+#[cfg(feature = "js")]
+fn the_front_matter_of_an_astro_file_keeps_its_last_line() {
+    let project = Project::new(&[(
+        "biome.json",
+        r#"{ "formatter": { "trailingNewline": false } }"#,
+    )]);
+    let resolver = project.resolver("");
+    let text = project.format(&resolver, "a.astro", "---\nconst a=1\n// last\n---\n<p/>\n");
+    assert_eq!(
+        text.as_deref(),
+        Some("---\nconst a = 1;\n// last\n---\n<p/>\n")
+    );
+}
+
+#[test]
+#[cfg(feature = "js")]
+fn biome_formats_whole_components_only_with_full_support() {
+    const SOURCE: &str = "<script>\nf( 1)\n</script>\n<p   />\n";
+    let on = r#""formatter": { "enabled": true }"#;
+    let off = r#""formatter": { "enabled": false }"#;
+    let script = Some("<script>\nf(1);\n</script>\n<p   />\n".to_owned());
+    for (config, expected) in [
+        (format!(r#"{{ "html": {{ {on} }} }}"#), script.clone()),
+        (
+            format!(r#"{{ "overrides": [{{ "includes": ["**"], {on} }}] }}"#),
+            script.clone(),
+        ),
+        (
+            format!(r#"{{ {off}, "overrides": [{{ "includes": ["**"], {on} }}] }}"#),
+            script,
+        ),
+        (
+            format!(r#"{{ "javascript": {{ {off} }}, "html": {{ {on} }} }}"#),
+            None,
+        ),
+        (
+            r#"{ "html": { "experimentalFullSupportEnabled": true } }"#.to_owned(),
+            None,
+        ),
+    ] {
+        let project = Project::new(&[("biome.json", &config)]);
+        let resolver = project.resolver("");
+        for name in ["a.vue", "a.svelte"] {
+            assert_eq!(
+                project.format(&resolver, name, SOURCE),
+                expected,
+                "{name} {config}"
+            );
+        }
+    }
+}
+
+#[test]
+#[cfg(feature = "js")]
+fn a_nested_biome_config_takes_the_editorconfig_of_the_root() {
+    const SOURCE: &str = "function f() {\n return '1'; }\n";
+    let on = r#"{ "formatter": { "useEditorconfig": true } }"#;
+    let single = r#"{ "overrides": [{ "includes": ["**"], "javascript": { "formatter": { "quoteStyle": "single" } } }] }"#;
+    let every = "[*]\nindent_style = space\nindent_size = 5\n";
+    let scripts = "[*.js]\nindent_style = space\nindent_size = 5\n";
+    for (root, editorconfig, nested, expected) in [
+        (
+            on,
+            every,
+            r#"{ "root": false, "extends": "//" }"#,
+            "     return \"1\";",
+        ),
+        (on, every, r#"{ "root": false }"#, "\treturn \"1\";"),
+        (
+            "{}",
+            every,
+            r#"{ "root": false, "formatter": { "useEditorconfig": true } }"#,
+            "\treturn \"1\";",
+        ),
+        (
+            on,
+            every,
+            r#"{ "extends": "//", "formatter": { "indentWidth": 3 } }"#,
+            "   return \"1\";",
+        ),
+        (
+            on,
+            scripts,
+            r#"{ "extends": "//", "formatter": { "indentWidth": 3 } }"#,
+            "     return \"1\";",
+        ),
+        (
+            single,
+            every,
+            r#"{ "extends": "//", "overrides": [{ "includes": ["**"], "formatter": { "indentStyle": "space" } }] }"#,
+            "  return '1';",
+        ),
+    ] {
+        let project = Project::new(&[
+            ("biome.json", root),
+            (".editorconfig", editorconfig),
+            (
+                "sub/.editorconfig",
+                "[*]\nindent_style = space\nindent_size = 7\n",
+            ),
+            ("sub/biome.json", nested),
+        ]);
+        let resolver = project.resolver("");
+        let text = project
+            .format(&resolver, "sub/a.js", SOURCE)
+            .unwrap_or_default();
+        assert_eq!(text.lines().nth(1), Some(expected), "{root} {nested}");
+    }
+}
+
+#[test]
+#[cfg(feature = "js")]
+fn lines_of_an_editorconfig_that_biome_cannot_use_are_named() {
+    let project = Project::new(&[
+        (
+            "biome.json",
+            r#"{ "formatter": { "useEditorconfig": true } }"#,
+        ),
+        (
+            ".editorconfig",
+            "[*]\nindent_style = space # two\nmax_line_length = off\n",
+        ),
+    ]);
+    let resolver = project.resolver("");
+    drop(project.format(&resolver, "a.js", "a\n"));
+    let notes = resolver.notes().join("\n");
+    assert!(notes.contains("`indent_style = space # two`"), "{notes}");
+    assert!(!notes.contains("max_line_length"), "{notes}");
 }
 
 #[test]
