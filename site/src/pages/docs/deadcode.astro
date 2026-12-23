@@ -153,7 +153,9 @@ tasks = ["check", "fmt", "lint", "deadcode"]`;
     what is now dead by hand. Files are only deleted when you add{" "}
     <code>--allow-remove-files</code>, and <code>--fix-type</code> limits fixes
     to <code>exports</code>, <code>types</code>, <code>dependencies</code>,{" "}
-    <code>devDependencies</code> or <code>files</code>.
+    <code>devDependencies</code> or <code>files</code>. A file or a dependency
+    that something else names, such as a script or a workflow, is kept, and rasp
+    says so.
   </p>
   <p>
     Run <code>rasp deadcode</code> again. It prints nothing and exits{" "}
@@ -175,7 +177,8 @@ tasks = ["check", "fmt", "lint", "deadcode"]`;
     </li>
     <li>
       Rust reports dependencies in each <code>Cargo.toml</code> that no source
-      file of that crate uses. <code>--fix</code> removes them.
+      file of that crate uses. <code>--fix</code> removes those whose name
+      appears nowhere else.
     </li>
   </ul>
   <p>

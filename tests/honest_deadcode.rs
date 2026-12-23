@@ -818,6 +818,7 @@ fn a_file_that_something_names_is_not_removed() {
             "",
         ),
         (plain.clone(), "x.config.js", "import \"./src/used.js\";\n"),
+        (plain.clone(), "gulpfile.js", "import \"./src/used.js\";\n"),
         (
             plain,
             "src/a.js",

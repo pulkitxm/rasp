@@ -189,7 +189,10 @@ pub(crate) fn keep_what_is_named(plan: &mut Plan, root: &Path, removes_files: bo
 
 fn is_config(path: &Path) -> bool {
     let name = path.file_name().unwrap_or_default().to_string_lossy();
-    name.starts_with('.') || name.contains(".config.") || name.contains(".conf.")
+    name.starts_with('.')
+        || name.contains(".config.")
+        || name.contains(".conf.")
+        || BUILDERS.contains(&stem(&name))
 }
 
 fn spread(
