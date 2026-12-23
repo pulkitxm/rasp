@@ -1,3 +1,5 @@
+use std::collections::HashMap;
+
 use anyhow::Result;
 use similar::{Algorithm, DiffOp, DiffTag, capture_diff_slices};
 
@@ -10,20 +12,18 @@ pub(crate) fn part(
     span: Option<Span>,
     format: impl Fn(&str) -> Result<String>,
 ) -> Settled {
-    let (
-        Some(span),
-        Settled::Becomes {
-            text: formatted,
+    match (span, settled) {
+        (
+            Some(span),
+            Settled::Becomes {
+                text: formatted,
+                seen,
+            },
+        ) => Settled::Becomes {
+            text: grow(text, &formatted, span.lines(text), format),
             seen,
         },
-    ) = (span, &settled)
-    else {
-        return settled;
-    };
-    let text = grow(text, formatted, span.lines(text), format);
-    Settled::Becomes {
-        text,
-        seen: seen.clone(),
+        (_, settled) => settled,
     }
 }
 
@@ -34,14 +34,25 @@ fn grow(
     format: impl Fn(&str) -> Result<String>,
 ) -> String {
     let lines = Lines::new(original, formatted);
+    let (before, after) = (counts(original), counts(formatted));
+    let keeps_every_line = |part: &str| {
+        let now = counts(part);
+        let count = |of: &HashMap<String, usize>, key: &str| of.get(key).copied().unwrap_or(0);
+        before.keys().chain(after.keys()).all(|key| {
+            let (old, new) = (count(&before, key), count(&after, key));
+            (old.min(new)..=old.max(new)).contains(&count(&now, key))
+        })
+    };
+    let settles = |part: &str| match format(part) {
+        Ok(first) if first == formatted => true,
+        Ok(first) => matches!(
+            stable::resume(part, first, &format),
+            Ok(Settled::Becomes { text, .. }) if text == formatted
+        ),
+        Err(_) => false,
+    };
     let is_whole = |part: &str| {
-        part == original
-            || part == formatted
-            || format(part).is_ok_and(|text| text == formatted)
-            || matches!(
-                stable::settle(part, &format),
-                Ok(Settled::Becomes { text, .. }) if text == formatted
-            )
+        part == original || part == formatted || (keeps_every_line(part) && settles(part))
     };
     let attempt =
         |start: usize, end: usize| Some(lines.pick(start, end)).filter(|part| is_whole(part));
@@ -108,6 +119,17 @@ impl<'text> Lines<'text> {
     }
 }
 
+fn counts(text: &str) -> HashMap<String, usize> {
+    let mut counts = HashMap::new();
+    for line in text.lines() {
+        let key = key(line);
+        if key.contains(char::is_alphanumeric) {
+            *counts.entry(key).or_default() += 1;
+        }
+    }
+    counts
+}
+
 fn key(line: &str) -> String {
     let words: String = line.chars().filter(|c| c.is_alphanumeric()).collect();
     if words.is_empty() {
@@ -161,6 +183,28 @@ mod tests {
                     words(text),
                     "{start}-{end}"
                 );
+            }
+        }
+    }
+
+    #[test]
+    fn a_line_that_moves_is_there_once_whatever_the_range() {
+        let sorted = |text: &str| -> Result<String> {
+            let lines: std::collections::BTreeSet<&str> = text.lines().map(str::trim).collect();
+            Ok(lines.iter().map(|line| format!(" {line}\n")).collect())
+        };
+        let text = "d\nb\nc\na\n";
+        for start in 1..5 {
+            for end in start..5 {
+                let part = grow(
+                    text,
+                    &sorted(text).unwrap(),
+                    Span::Lines(start, end).lines(text),
+                    sorted,
+                );
+                let mut words: Vec<&str> = part.split_whitespace().collect();
+                words.sort_unstable();
+                assert_eq!(words, ["a", "b", "c", "d"], "{start}-{end}: {part}");
             }
         }
     }

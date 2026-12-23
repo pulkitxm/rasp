@@ -145,6 +145,12 @@ fn a_range_grows_to_the_lines_that_belong_together() {
             "f(0)\n\nf(1)\n\nf(2);\n\nf(3)\n\n\n",
         ),
         (
+            "a.rs",
+            "3-3",
+            "use m::{\n    cccccccccccccccccccccccccccccccccccccccccccccccccc,\n    bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb,\n    aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa,\n};\nfn  f() {}\n",
+            "use m::{\n    aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa,\n    bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb,\n    cccccccccccccccccccccccccccccccccccccccccccccccccc,\n};\nfn  f() {}\n",
+        ),
+        (
             "a.md",
             "5-5",
             "*a*\n\n*b*\n\n*c*\n\n*d*\n\n*e*\n\n\n",
