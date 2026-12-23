@@ -1,6 +1,7 @@
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::LazyLock;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use rayon::prelude::*;
 use regex::Regex;
@@ -11,6 +12,7 @@ use super::fix::Plan;
 use super::{is_script, rel_path};
 use crate::skipped::is_excluded;
 
+const BATCH: usize = 256;
 const LONGEST_COMMAND: usize = 4096;
 const NOT_RUN: &[&str] = &[
     "biome",
@@ -125,6 +127,13 @@ struct Target {
     path: PathBuf,
     lower: String,
     parts: Vec<String>,
+    is_kept: AtomicBool,
+}
+
+impl Target {
+    fn is_open(&self) -> bool {
+        !self.is_kept.load(Ordering::Relaxed)
+    }
 }
 
 #[derive(Default)]
@@ -203,7 +212,7 @@ pub(crate) fn keep_what_is_named(
         .filter(|(_, target)| exporting.contains(&target.path))
         .map(|(at, _)| at)
         .collect();
-    let texts = texts(top, &index, &unused);
+    let texts = texts(top, &index, &unused, &plan.files);
     result.named = spread(&plan.files, &texts, &targets);
     let stays: HashSet<&PathBuf> = result.named.iter().map(|(file, _)| file).collect();
     plan.files.retain(|path| !stays.contains(path));
@@ -314,6 +323,7 @@ fn target(top: &Path, path: &Path) -> Target {
         path: path.to_path_buf(),
         parts: lower.split('/').map(str::to_owned).collect(),
         lower,
+        is_kept: AtomicBool::new(false),
     }
 }
 
@@ -353,8 +363,13 @@ fn index<'t>(targets: &'t [Target], dependencies: &'t [Dependency]) -> Index<'t>
     index
 }
 
-fn texts(top: &Path, index: &Index<'_>, unused: &HashSet<PathBuf>) -> Vec<Text> {
-    let files: Vec<PathBuf> = ignore::WalkBuilder::new(top)
+fn texts(
+    top: &Path,
+    index: &Index<'_>,
+    unused: &HashSet<PathBuf>,
+    removable: &[PathBuf],
+) -> Vec<Text> {
+    let mut files: Vec<PathBuf> = ignore::WalkBuilder::new(top)
         .hidden(false)
         .require_git(false)
         .filter_entry(|entry| entry.file_name() != "node_modules" && entry.file_name() != ".git")
@@ -372,30 +387,52 @@ fn texts(top: &Path, index: &Index<'_>, unused: &HashSet<PathBuf>) -> Vec<Text> 
         .map(ignore::DirEntry::into_path)
         .filter(|path| names_code(path))
         .collect();
-    files
-        .into_par_iter()
-        .filter_map(|path| {
-            let bytes = crate::engine::read_bytes(&path)?;
-            let body = if is_script(&path) {
-                crate::deadcode::decode_quietly(bytes).0
-            } else if crate::engine::is_binary(&bytes) {
-                return None;
-            } else {
-                String::from_utf8_lossy(&bytes).into_owned()
-            };
-            let is_code = is_script(&path);
-            let is_unused = unused.contains(&path);
-            let parts = parts(&path, &body);
-            let (named, dependencies) = search(top, &path, &parts, index, is_unused);
-            Some(Text {
-                body: (is_unused || (!is_code && !named.is_disjoint(&index.exporters)))
-                    .then_some(body),
-                path,
-                named,
-                dependencies,
-            })
-        })
-        .collect()
+    files.sort_by_cached_key(|path| (unused.contains(path), path.clone()));
+    let mut found: Vec<Text> = Vec::with_capacity(files.len());
+    let removable: HashSet<&PathBuf> = removable.iter().collect();
+    for batch in files.chunks(BATCH) {
+        let some: Vec<Text> = batch
+            .par_iter()
+            .filter_map(|path| read_text(top, path, index, unused))
+            .collect();
+        for text in some.iter().filter(|text| !removable.contains(&text.path)) {
+            for at in &text.named {
+                if let Some(target) = index.targets.get(*at)
+                    && !index.exporters.contains(at)
+                {
+                    target.is_kept.store(true, Ordering::Relaxed);
+                }
+            }
+        }
+        found.extend(some);
+    }
+    found
+}
+
+fn read_text(
+    top: &Path,
+    path: &Path,
+    index: &Index<'_>,
+    unused: &HashSet<PathBuf>,
+) -> Option<Text> {
+    let bytes = crate::engine::read_bytes(path)?;
+    let body = if is_script(path) {
+        crate::deadcode::decode_quietly(bytes).0
+    } else if crate::engine::is_binary(&bytes) {
+        return None;
+    } else {
+        String::from_utf8_lossy(&bytes).into_owned()
+    };
+    let is_code = is_script(path);
+    let is_unused = unused.contains(path);
+    let parts = parts(path, &body);
+    let (named, dependencies) = search(top, path, &parts, index, is_unused);
+    Some(Text {
+        body: (is_unused || (!is_code && !named.is_disjoint(&index.exporters))).then_some(body),
+        path: path.to_path_buf(),
+        named,
+        dependencies,
+    })
 }
 
 fn names_code(path: &Path) -> bool {
@@ -669,7 +706,11 @@ fn add_named(
         .filter(|name| has_folder && !name.is_empty())
         .filter_map(|name| index.stems.get(name))
         .flatten();
-    let candidates: BTreeSet<usize> = by_name.chain(by_stem).copied().collect();
+    let candidates: BTreeSet<usize> = by_name
+        .chain(by_stem)
+        .copied()
+        .filter(|at| index.targets.get(*at).is_some_and(Target::is_open))
+        .collect();
     if candidates.is_empty() {
         return;
     }
@@ -760,7 +801,8 @@ fn add_folder(token: &str, only_tests: bool, index: &Index<'_>, found: &mut BTre
 }
 
 fn numbered<'t>(index: &Index<'t>) -> impl Iterator<Item = (usize, &'t Target)> + use<'t> {
-    index.targets.iter().enumerate()
+    let targets = index.targets.iter().enumerate();
+    targets.filter(|(_, target)| target.is_open())
 }
 
 fn add_arguments(command: &str, index: &Index<'_>, found: &mut BTreeSet<usize>) {
