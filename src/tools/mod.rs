@@ -33,14 +33,13 @@ pub(crate) use self::links::LinksLint;
 pub(crate) use self::shell::ShellFormat;
 pub(crate) use self::terraform::TerraformLint;
 
-use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode, Output};
 use std::time::Instant;
 
-use anyhow::{Context as _, Result, bail};
+use anyhow::{Result, bail};
 use rayon::prelude::*;
 use twox_hash::XxHash3_128;
 
@@ -153,6 +152,44 @@ pub(crate) struct Unfixed {
     stopped: bool,
 }
 
+impl Unfixed {
+    fn new(rel: &str, error: &anyhow::Error) -> Self {
+        Self {
+            note: format!("{rel}: {error}"),
+            stopped: hit_a_limit(error),
+        }
+    }
+}
+
+#[derive(Default)]
+pub(crate) struct Fixed {
+    files: usize,
+    unfixed: Vec<Unfixed>,
+}
+
+impl Fixed {
+    fn since(before: &HashMap<PathBuf, u128>, unfixed: Vec<Unfixed>) -> Self {
+        let files: Vec<PathBuf> = before.keys().cloned().collect();
+        let after = digests(&files);
+        Self {
+            files: before
+                .iter()
+                .filter(|(file, digest)| after.get(*file) != Some(digest))
+                .count(),
+            unfixed,
+        }
+    }
+}
+
+impl From<usize> for Fixed {
+    fn from(files: usize) -> Self {
+        Self {
+            files,
+            unfixed: Vec::new(),
+        }
+    }
+}
+
 pub(crate) fn hit_a_limit(error: &anyhow::Error) -> bool {
     error.is::<crate::child::Stopped>()
         || error
@@ -212,7 +249,6 @@ fn run_tool_with(
         _ = command.current_dir(dir);
     }
     crate::child::output(&mut command, stdin, limits)
-        .with_context(|| format!("cannot run {}", binary.display()))
 }
 
 pub(crate) fn formatter(name: &str) -> Option<Formatter> {
@@ -656,11 +692,10 @@ where
     done.into_iter().map(|(_, result)| result).collect()
 }
 
-fn lint_batches(
+fn lint_or_split(
     tool: &'static str,
-    root: &Path,
-    files: &[PathBuf],
-    check: impl Fn(&[String]) -> Result<Vec<Found>> + Sync,
+    rels: &[String],
+    run: impl Fn(&[String]) -> Result<lint_cache::Linted> + Sync,
 ) -> Result<lint_cache::Linted> {
     let failure = |rel: &String, error: anyhow::Error| -> Result<FileFailure> {
         let (reason, stopped) = match error.downcast::<Crashed>() {
@@ -674,38 +709,91 @@ fn lint_batches(
             stopped,
         })
     };
+    let error = match run(rels) {
+        Ok(linted) => return Ok(linted),
+        Err(error) => error,
+    };
+    let mut linted = lint_cache::Linted::default();
+    if let [rel] = rels {
+        linted.failed.push(failure(rel, error)?);
+        return Ok(linted);
+    }
+    if !ends_one_file(&error) {
+        return Err(error);
+    }
     let cores = std::thread::available_parallelism().map_or(1, std::num::NonZero::get);
-    let mut linted = lint_cache::Linted::from(Vec::new());
-    for chunk in files.chunks(256) {
-        let rels: Vec<String> = chunk
-            .iter()
-            .map(|file| engine::relative(root, file))
-            .collect();
-        let error = match check(&rels) {
-            Ok(found) => {
-                linted.found.extend(found);
-                continue;
-            }
-            Err(error) => error,
-        };
-        if let [rel] = rels.as_slice() {
-            linted.failed.push(failure(rel, error)?);
-            continue;
-        }
-        if !error.is::<Crashed>() && !error.is::<crate::child::Stopped>() {
-            return Err(error);
-        }
-        let alone = run_bounded(rels.iter().collect(), cores.div_ceil(2), |rel| {
-            check(std::slice::from_ref(rel))
-        });
-        for (rel, result) in rels.iter().zip(alone) {
-            match result.map_err(|_| anyhow::anyhow!("{tool} panicked"))? {
-                Ok(found) => linted.found.extend(found),
-                Err(error) => linted.failed.push(failure(rel, error)?),
-            }
+    let alone = run_bounded(rels.iter().collect(), cores.div_ceil(2), |rel| {
+        run(std::slice::from_ref(rel))
+    });
+    for (rel, result) in rels.iter().zip(alone) {
+        match result.map_err(|_| anyhow::anyhow!("{tool} panicked"))? {
+            Ok(one) => linted.append(one),
+            Err(error) => linted.failed.push(failure(rel, error)?),
         }
     }
     Ok(linted)
+}
+
+fn ends_one_file(error: &anyhow::Error) -> bool {
+    error.is::<Crashed>() || error.is::<crate::child::Stopped>()
+}
+
+fn lint_batches(
+    tool: &'static str,
+    root: &Path,
+    files: &[PathBuf],
+    check: impl Fn(&[String]) -> Result<Vec<Found>> + Sync,
+) -> Result<lint_cache::Linted> {
+    let mut linted = lint_cache::Linted::default();
+    for rels in batches(root, files) {
+        linted.append(lint_or_split(tool, &rels, |rels| {
+            check(rels).map(lint_cache::Linted::from)
+        })?);
+    }
+    Ok(linted)
+}
+
+fn batches(root: &Path, files: &[PathBuf]) -> Vec<Vec<String>> {
+    files
+        .chunks(256)
+        .map(|chunk| {
+            chunk
+                .iter()
+                .map(|file| engine::relative(root, file))
+                .collect()
+        })
+        .collect()
+}
+
+fn fix_batches(
+    root: &Path,
+    files: &[PathBuf],
+    run: impl Fn(&[String]) -> Result<()>,
+) -> Result<Fixed> {
+    let before = digests(files);
+    let mut unfixed = Vec::new();
+    for rels in batches(root, files) {
+        let error = match run(&rels) {
+            Ok(()) => continue,
+            Err(error) if ends_one_file(&error) => error,
+            Err(error) => return Err(error),
+        };
+        let alone = if rels.len() == 1 {
+            vec![Err(error)]
+        } else {
+            rels.iter()
+                .map(|rel| run(std::slice::from_ref(rel)))
+                .collect()
+        };
+        for (rel, result) in rels.iter().zip(alone) {
+            match result {
+                Ok(()) => {}
+                Err(error) if ends_one_file(&error) => unfixed.push(Unfixed::new(rel, &error)),
+                Err(error) => return Err(error),
+            }
+        }
+    }
+    Ok(Fixed::since(&before, unfixed))
 }
 
 fn lint_settings(linter: Linter, config: &Config) -> String {
@@ -733,11 +821,11 @@ fn run_linter(
         Linter::Govet => golang::lint(root, files, options.online),
         Linter::Swiftlint => return swift::lint(root, files),
         Linter::Ktlint => return Ok(kotlin::lint(root, files)),
-        Linter::Dart => dart::lint(root, files),
+        Linter::Dart => return dart::lint(root, files),
         Linter::Clippy => rust::lint(root, files, options.online),
         Linter::Buf => return proto::lint(root, files),
-        Linter::Mago => php::lint(root, files),
-        Linter::Rubocop => ruby::lint(root, files),
+        Linter::Mago => return php::lint(root, files),
+        Linter::Rubocop => return ruby::lint(root, files),
         Linter::Lychee => Ok(Vec::new()),
         Linter::ClangTidy => {
             return cfamily::lint(root, files, &config.lint.cpp, !options.fix);
@@ -750,7 +838,7 @@ fn run_linter(
     Ok(found.into())
 }
 
-type Fixer<'a> = &'a dyn Fn(&Path, &[PathBuf]) -> Result<usize>;
+type Fixer<'a> = &'a dyn Fn(&Path, &[PathBuf]) -> Result<Fixed>;
 
 struct Requirement {
     name: &'static str,
@@ -886,8 +974,8 @@ fn run_fixers(
     root: &Path,
     files: &[PathBuf],
     online: bool,
-    unfixed: &mut Vec<EngineFailure>,
-) -> (usize, Vec<Unfixed>) {
+    failures: &mut Vec<EngineFailure>,
+) -> (usize, Vec<(Linter, Unfixed)>) {
     let sources = |fixer: Linter| -> Vec<PathBuf> {
         files
             .iter()
@@ -895,35 +983,36 @@ fn run_fixers(
             .cloned()
             .collect()
     };
-    let refused = RefCell::new(Vec::new());
     let fixers: &[(Linter, Fixer<'_>)] = &[
         #[cfg(feature = "sql")]
-        (Linter::Sqruff, &sql::fix),
+        (Linter::Sqruff, &|root, files| {
+            sql::fix(root, files).map(Fixed::from)
+        }),
         (Linter::Clippy, &|root, files| {
-            rust::fix(root, files, online)
+            rust::fix(root, files, online).map(Fixed::from)
         }),
         (Linter::Swiftlint, &swift::fix),
-        (Linter::Ktlint, &|root, files| {
-            let (fixed, kept) = kotlin::fix(root, files);
-            refused.borrow_mut().extend(kept);
-            Ok(fixed)
-        }),
+        (Linter::Ktlint, &|root, files| Ok(kotlin::fix(root, files))),
         (Linter::Dart, &dart::fix),
         (Linter::Mago, &php::fix),
         (Linter::Rubocop, &ruby::fix),
     ];
-    let mut fixed = 0;
+    let mut files_fixed = 0;
+    let mut unfixed = Vec::new();
     for &(fixer, run) in fixers {
         let sources = sources(fixer);
         if sources.is_empty() {
             continue;
         }
         match run(root, &sources) {
-            Ok(count) => fixed += count,
-            Err(error) => unfixed.push((fixer, error)),
+            Ok(fixed) => {
+                files_fixed += fixed.files;
+                unfixed.extend(fixed.unfixed.into_iter().map(|file| (fixer, file)));
+            }
+            Err(error) => failures.push((fixer, error)),
         }
     }
-    (fixed, refused.into_inner())
+    (files_fixed, unfixed)
 }
 
 pub(crate) fn lint(
@@ -959,15 +1048,15 @@ pub(crate) fn lint(
             found = collect(root, config, files, options, jobs, &mut failures);
         }
     }
-    let (stopped, refused): (Vec<Unfixed>, Vec<Unfixed>) =
-        refused.into_iter().partition(|file| file.stopped);
-    failures.extend(stopped.into_iter().map(|file| {
+    let (stopped, refused): (Vec<_>, Vec<_>) =
+        refused.into_iter().partition(|(_, file)| file.stopped);
+    failures.extend(stopped.into_iter().map(|(linter, file)| {
         let failure = FixFailure {
-            tool: Linter::Ktlint.tool(),
+            tool: linter.tool(),
             reason: file.note,
             stopped: true,
         };
-        (Linter::Ktlint, anyhow::Error::new(failure))
+        (linter, anyhow::Error::new(failure))
     }));
     for (linter, error) in unfixed {
         if !hit_a_limit(&error) && failures.iter().any(|(failed, _)| *failed == linter) {
@@ -1027,7 +1116,11 @@ pub(crate) fn lint(
     let mut warnings = missing_runtimes(files);
     warnings.extend(cfamily::missing_headers(root, config, &outcome.diagnostics));
     warnings.extend(jobs_warning);
-    warnings.extend(refused.into_iter().map(|file| file.note));
+    warnings.extend(
+        refused
+            .into_iter()
+            .map(|(linter, file)| format!("{} left {}", linter.tool(), file.note)),
+    );
     Ok((outcome, failures, warnings))
 }
 

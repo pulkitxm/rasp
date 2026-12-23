@@ -111,6 +111,14 @@ pub(crate) struct Linted {
     pub(crate) failed: Vec<super::FileFailure>,
 }
 
+impl Linted {
+    pub(crate) fn append(&mut self, other: Self) {
+        self.found.extend(other.found);
+        self.deps.extend(other.deps);
+        self.failed.extend(other.failed);
+    }
+}
+
 impl From<Vec<Found>> for Linted {
     fn from(found: Vec<Found>) -> Self {
         Self {

@@ -1,13 +1,14 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
-use std::sync::OnceLock;
+use std::sync::{Mutex, OnceLock, PoisonError};
 
 use anyhow::{Context as _, Result, bail};
 use serde::Deserialize;
 
-use super::Found;
+use super::lint_cache::Linted;
 use super::tool_key::Key;
+use super::{Fixed, Found, Unfixed};
 use crate::diagnostic::Severity;
 
 pub(crate) fn is_dart(name: &str) -> bool {
@@ -65,7 +66,6 @@ fn run(
     let mut command = Command::new(dart);
     _ = command.args(args).current_dir(dir);
     crate::child::output(&mut command, stdin, limits)
-        .with_context(|| format!("cannot run {}", dart.display()))
 }
 
 #[derive(Default, Deserialize)]
@@ -222,33 +222,30 @@ fn package(file: &Path) -> Option<PathBuf> {
         .map(Path::to_path_buf)
 }
 
-pub(crate) fn fix(root: &Path, files: &[PathBuf]) -> Result<usize> {
+pub(crate) fn fix(root: &Path, files: &[PathBuf]) -> Result<Fixed> {
     if !available() {
-        return Ok(0);
+        return Ok(Fixed::default());
     }
     let files = in_scope(root, files);
-    let before: Vec<_> = files.iter().map(|f| std::fs::read(f).ok()).collect();
+    let before = super::digests(&files);
     let packages: BTreeSet<PathBuf> = files.iter().filter_map(|file| package(file)).collect();
+    let mut unfixed = Vec::new();
     for package in packages {
-        let output = run(
-            &["fix", "--apply"],
-            None,
-            &package,
-            crate::child::Limits::per_file(files.len()),
-        )?;
-        if !output.status.success() {
-            bail!(
+        let limits = crate::child::Limits::per_file(files.len());
+        match run(&["fix", "--apply"], None, &package, limits) {
+            Ok(output) if !output.status.success() => bail!(
                 "dart fix failed in {}: {}",
                 package.display(),
                 super::reason(&output)
-            );
+            ),
+            Ok(_) => {}
+            Err(error) if super::hit_a_limit(&error) => {
+                unfixed.push(Unfixed::new(&package.display().to_string(), &error));
+            }
+            Err(error) => return Err(error),
         }
     }
-    Ok(files
-        .iter()
-        .zip(before)
-        .filter(|(file, old)| std::fs::read(file).ok() != *old)
-        .count())
+    Ok(Fixed::since(&before, unfixed))
 }
 
 fn fields(line: &str) -> Vec<String> {
@@ -313,9 +310,9 @@ fn analyzed(output: &Output) -> Result<String> {
         + &String::from_utf8_lossy(&output.stdout))
 }
 
-pub(crate) fn lint(root: &Path, files: &[PathBuf]) -> Result<Vec<Found>> {
+pub(crate) fn lint(root: &Path, files: &[PathBuf]) -> Result<Linted> {
     if !available() {
-        return Ok(Vec::new());
+        return Ok(Linted::default());
     }
     let files = in_scope(root, files);
     let wanted: BTreeSet<String> = files
@@ -334,15 +331,11 @@ pub(crate) fn lint(root: &Path, files: &[PathBuf]) -> Result<Vec<Found>> {
             .unwrap_or_else(|| file.clone());
         *targets.entry(target).or_default() += 1;
     }
-    let mut found = Vec::new();
-    let mut seen = BTreeSet::new();
-    for run_targets in runs(targets) {
+    let mut linted = Linted::default();
+    let seen = Mutex::new(BTreeSet::new());
+    let check = |rels: &[String]| {
         let mut args = vec!["analyze".to_owned(), "--format=machine".to_owned()];
-        args.extend(
-            run_targets
-                .iter()
-                .map(|target| target.display().to_string()),
-        );
+        args.extend(rels.iter().map(|rel| root.join(rel).display().to_string()));
         let args: Vec<&str> = args.iter().map(String::as_str).collect();
         let output = run(
             &args,
@@ -351,14 +344,18 @@ pub(crate) fn lint(root: &Path, files: &[PathBuf]) -> Result<Vec<Found>> {
             crate::child::Limits::per_file(files.len()),
         )?;
         let text = analyzed(&output)?;
-        found.extend(
-            text.lines()
-                .filter(|line| seen.insert((*line).to_owned()))
-                .filter_map(|line| finding(root, line))
-                .filter(|item| wanted.contains(&item.path)),
-        );
+        let mut seen = seen.lock().unwrap_or_else(PoisonError::into_inner);
+        Ok(text
+            .lines()
+            .filter(|line| seen.insert((*line).to_owned()))
+            .filter_map(|line| finding(root, line))
+            .filter(|item| wanted.contains(&item.path))
+            .collect())
+    };
+    for targets in runs(targets) {
+        linted.append(super::lint_batches("dart analyze", root, &targets, check)?);
     }
-    Ok(found)
+    Ok(linted)
 }
 
 #[cfg(test)]

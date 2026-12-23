@@ -6,7 +6,7 @@ use rasp_kotlin::{Config, ConfigFailure, Failure, Limit, Loader};
 use rayon::prelude::*;
 
 use super::lint_cache::Linted;
-use super::{FileFailure, Found, Unfixed};
+use super::{FileFailure, Fixed, Found, Unfixed};
 use crate::child::Limits;
 use crate::diagnostic::Severity;
 use crate::fmt::discover::ConfigError;
@@ -51,22 +51,21 @@ pub(crate) fn format(path: &Path, text: &str) -> Result<String> {
     })
 }
 
-pub(crate) fn fix(root: &Path, files: &[PathBuf]) -> (usize, Vec<Unfixed>) {
+pub(crate) fn fix(root: &Path, files: &[PathBuf]) -> Fixed {
     let results: Vec<Result<bool>> = files.par_iter().map(|path| fix_file(path)).collect();
-    let fixed = results
+    let fixed_files = results
         .iter()
         .filter(|result| matches!(result, Ok(true)))
         .count();
     let unfixed = files.iter().zip(results).filter_map(|(path, result)| {
-        result.err().map(|error| {
-            let path = crate::engine::relative(root, path);
-            Unfixed {
-                stopped: super::hit_a_limit(&error),
-                note: format!("Kotlin fixes left {path} as it was: {error}"),
-            }
-        })
+        result
+            .err()
+            .map(|error| Unfixed::new(&crate::engine::relative(root, path), &error))
     });
-    (fixed, unfixed.collect())
+    Fixed {
+        files: fixed_files,
+        unfixed: unfixed.collect(),
+    }
 }
 
 fn fix_file(path: &Path) -> Result<bool> {

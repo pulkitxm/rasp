@@ -1,0 +1,221 @@
+#![cfg(unix)]
+
+use std::os::unix::fs::PermissionsExt as _;
+use std::path::Path;
+use std::process::{Command, Output};
+
+struct Tool {
+    variable: &'static str,
+    extension: &'static str,
+    script: &'static str,
+    settings: &'static str,
+}
+
+const RUBOCOP: Tool = Tool {
+    variable: "RASP_RUBOCOP",
+    extension: "rb",
+    script: r#"
+case "$*" in *Slow.rb*) sleep 30 ;; esac
+for arg; do
+  case "$arg" in
+    --out=*) echo '{"files":[{"path":"Good.rb","offenses":[{"severity":"error","message":"bad","cop_name":"Lint/X","location":{"start_line":1,"start_column":1,"last_line":1,"last_column":2}}]}]}' > "${arg#--out=}" ;;
+  esac
+done
+case "$*" in *--autocorrect*Good.rb*) echo fixed > Good.rb ;; esac
+"#,
+    settings: "",
+};
+
+const MAGO: Tool = Tool {
+    variable: "RASP_MAGO",
+    extension: "php",
+    script: r#"
+case "$*" in
+  *--list-rules*) echo '[{"code":"no-empty-statement"},{"code":"no-trailing-space"},{"code":"no-redundant-parentheses"},{"code":"lowercase-keyword"},{"code":"array-style"}]' ;;
+  *Slow.php*) sleep 30 ;;
+  *--fix*Good.php*) echo fixed > Good.php ;;
+  *Good.php*) echo '{"issues":[{"level":"Error","code":"x","message":"bad","annotations":[{"kind":"Primary","span":{"file_id":{"path":"Good.php"},"start":{"line":1,"column":1},"end":{"line":1,"column":2}}}]}]}' ;;
+esac
+"#,
+    settings: "",
+};
+
+const SWIFTLINT: Tool = Tool {
+    variable: "RASP_SWIFTLINT",
+    extension: "swift",
+    script: r#"
+case "$*" in
+  *Slow.swift*) sleep 30 ;;
+  *--fix*Good.swift*) echo fixed > Good.swift ;;
+  *) echo '[{"character":1,"file":"Good.swift","line":1,"reason":"bad","rule_id":"x","severity":"Error","type":"X"}]' ;;
+esac
+"#,
+    settings: "",
+};
+
+const CHECKSTYLE: Tool = Tool {
+    variable: "RASP_JAVA",
+    extension: "java",
+    script: r#"
+case "$*" in
+  *Slow.java*) sleep 30 ;;
+  *Good.java*) echo '[ERROR] Good.java:1:1: bad [X]' ;;
+esac
+echo 'Audit done.'
+"#,
+    settings: "",
+};
+
+const PMD: Tool = Tool {
+    variable: "RASP_JAVA",
+    extension: "java",
+    script: r#"
+case "$*" in
+  *Slow.java*) sleep 30 ;;
+  *) echo '{"files":[{"filename":"Good.java","violations":[{"beginline":1,"begincolumn":1,"endline":1,"endcolumn":2,"description":"bad","rule":"X","priority":1}]}]}' ;;
+esac
+"#,
+    settings: "[lint.java]\nengine = \"pmd\"\n",
+};
+
+const DART: Tool = Tool {
+    variable: "RASP_DART",
+    extension: "dart",
+    script: r#"
+case "$*" in
+  *Slow.dart*) sleep 30 ;;
+  *Good.dart*) echo "ERROR|LINT|X|$PWD/Good.dart|1|1|1|bad" ;;
+esac
+"#,
+    settings: "",
+};
+
+fn write(path: &Path, text: &str) {
+    std::fs::write(path, text).unwrap_or_else(|error| panic!("{}: {error}", path.display()));
+}
+
+struct Project {
+    dir: tempfile::TempDir,
+    tools: tempfile::TempDir,
+    variable: &'static str,
+}
+
+impl Project {
+    fn new(tool: &Tool) -> Self {
+        let dir = tempfile::tempdir().unwrap_or_else(|error| panic!("{error}"));
+        let tools = tempfile::tempdir().unwrap_or_else(|error| panic!("{error}"));
+        std::fs::create_dir_all(dir.path().join(".git")).unwrap_or_else(|error| panic!("{error}"));
+        for name in ["Good", "Slow"] {
+            write(
+                &dir.path().join(format!("{name}.{}", tool.extension)),
+                "as it was\n",
+            );
+        }
+        write(
+            &dir.path().join("rasp.toml"),
+            &format!("[limits]\ntimeout = 1\n{}", tool.settings),
+        );
+        let script = tools.path().join("tool");
+        write(&script, &format!("#!/bin/sh\n{}", tool.script));
+        std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755))
+            .unwrap_or_else(|error| panic!("{error}"));
+        Self {
+            dir,
+            tools,
+            variable: tool.variable,
+        }
+    }
+
+    fn lint(&self, args: &[&str]) -> Output {
+        let tool = self.tools.path().join("tool");
+        Command::new(env!("CARGO_BIN_EXE_rasp"))
+            .arg("lint")
+            .args(args)
+            .current_dir(self.dir.path())
+            .env("RASP_CHECKSTYLE", &tool)
+            .env("RASP_PMD", &tool)
+            .env(self.variable, &tool)
+            .env("RASP_NO_CACHE", "1")
+            .env_remove("GITHUB_ACTIONS")
+            .output()
+            .unwrap_or_else(|error| panic!("{error}"))
+    }
+}
+
+fn keeps_the_other_files_findings(tool: &Tool) {
+    let output = Project::new(tool).lint(&["--output-format", "json", "."]);
+    assert_eq!(output.status.code(), Some(2), "{output:?}");
+    let report: serde_json::Value =
+        serde_json::from_slice(&output.stdout).unwrap_or_else(|error| panic!("{error}"));
+    assert_eq!(
+        report["diagnostics"][0]["path"],
+        format!("Good.{}", tool.extension),
+        "{output:?}"
+    );
+    let failed = report["failed"][0]["message"].as_str().unwrap_or_default();
+    let slow = format!("could not lint Slow.{}: ", tool.extension);
+    assert!(failed.contains(&slow), "{report}");
+    assert!(failed.contains(" timed out after "), "{report}");
+}
+
+fn still_fixes_the_other_files(tool: &Tool) {
+    let project = Project::new(tool);
+    let output = project.lint(&["--fix", "."]);
+    let text = String::from_utf8_lossy(&output.stderr);
+    assert_eq!(output.status.code(), Some(2), "{text}");
+    let slow = format!("could not fix its files: Slow.{}: ", tool.extension);
+    assert!(text.contains(&slow), "{text}");
+    for (name, expected) in [("Good", "fixed\n"), ("Slow", "as it was\n")] {
+        let path = project
+            .dir
+            .path()
+            .join(format!("{name}.{}", tool.extension));
+        let found = std::fs::read_to_string(&path).unwrap_or_else(|error| panic!("{error}"));
+        assert_eq!(found, expected, "{name}: {text}");
+    }
+}
+
+#[test]
+fn a_file_that_stops_rubocop_costs_no_other_file_its_findings() {
+    keeps_the_other_files_findings(&RUBOCOP);
+}
+
+#[test]
+fn a_file_that_stops_mago_costs_no_other_file_its_findings() {
+    keeps_the_other_files_findings(&MAGO);
+}
+
+#[test]
+fn a_file_that_stops_swiftlint_costs_no_other_file_its_findings() {
+    keeps_the_other_files_findings(&SWIFTLINT);
+}
+
+#[test]
+fn a_file_that_stops_checkstyle_costs_no_other_file_its_findings() {
+    keeps_the_other_files_findings(&CHECKSTYLE);
+}
+
+#[test]
+fn a_file_that_stops_pmd_costs_no_other_file_its_findings() {
+    keeps_the_other_files_findings(&PMD);
+}
+
+#[test]
+fn a_file_that_stops_dart_costs_no_other_file_its_findings() {
+    keeps_the_other_files_findings(&DART);
+}
+
+#[test]
+fn a_file_that_stops_rubocop_costs_no_other_file_its_fixes() {
+    still_fixes_the_other_files(&RUBOCOP);
+}
+
+#[test]
+fn a_file_that_stops_mago_costs_no_other_file_its_fixes() {
+    still_fixes_the_other_files(&MAGO);
+}
+
+#[test]
+fn a_file_that_stops_swiftlint_costs_no_other_file_its_fixes() {
+    still_fixes_the_other_files(&SWIFTLINT);
+}

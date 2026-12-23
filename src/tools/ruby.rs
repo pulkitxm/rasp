@@ -7,8 +7,9 @@ use anyhow::{Context as _, Result, anyhow, bail};
 use rayon::prelude::*;
 use serde::Deserialize;
 
-use super::Found;
+use super::lint_cache::Linted;
 use super::tool_key::Key;
+use super::{Fixed, Found};
 use crate::diagnostic::Severity;
 use crate::fmt::discover::ConfigError;
 
@@ -108,7 +109,6 @@ fn run(
     let mut command = Command::new(rubocop);
     _ = command.args(args).current_dir(dir);
     crate::child::output(&mut command, stdin, limits)
-        .with_context(|| format!("cannot run {}", rubocop.display()))
 }
 
 pub(crate) fn format(path: &Path, text: &str) -> Result<String> {
@@ -485,82 +485,81 @@ fn restore_line_endings(file: &Path, before: Option<&[u8]>) -> Result<()> {
     Ok(())
 }
 
-pub(crate) fn fix(root: &Path, files: &[PathBuf]) -> Result<usize> {
+pub(crate) fn fix(root: &Path, files: &[PathBuf]) -> Result<Fixed> {
     if !available() {
-        return Ok(0);
+        return Ok(Fixed::default());
     }
-    let before: Vec<_> = files.iter().map(|f| std::fs::read(f).ok()).collect();
-    for chunk in files.chunks(256) {
+    let before: BTreeMap<String, Vec<u8>> = files
+        .iter()
+        .filter(|_| cfg!(windows))
+        .filter_map(|file| {
+            let rel = crate::engine::relative(root, file);
+            Some((rel, std::fs::read(file).ok()?))
+        })
+        .collect();
+    super::fix_batches(root, files, |rels| {
         let mut args = vec![
             "--autocorrect".to_owned(),
             "--force-exclusion".to_owned(),
             "--format=quiet".to_owned(),
         ];
-        args.extend(chunk.iter().map(|p| crate::engine::relative(root, p)));
-        let output = run_correction(
-            &args,
-            None,
-            root,
-            crate::child::Limits::per_file(chunk.len()),
-        )?;
+        args.extend_from_slice(rels);
+        let limits = crate::child::Limits::per_file(rels.len());
+        let output = run_correction(&args, None, root, limits);
+        for rel in rels {
+            restore_line_endings(&root.join(rel), before.get(rel).map(Vec::as_slice))?;
+        }
+        let output = output?;
         if output.status.code().is_none_or(|code| code > 1) {
             bail!("rubocop --autocorrect {}", failure(root, &output));
         }
-    }
-    if cfg!(windows) {
-        for (file, old) in files.iter().zip(&before) {
-            restore_line_endings(file, old.as_deref())?;
-        }
-    }
-    Ok(files
-        .iter()
-        .zip(before)
-        .filter(|(file, old)| std::fs::read(file).ok() != *old)
-        .count())
+        Ok(())
+    })
 }
 
-pub(crate) fn lint(root: &Path, files: &[PathBuf]) -> Result<Vec<Found>> {
+pub(crate) fn lint(root: &Path, files: &[PathBuf]) -> Result<Linted> {
     if !available() {
-        return Ok(Vec::new());
+        return Ok(Linted::default());
     }
+    super::lint_batches("rubocop", root, files, |rels| check(root, rels))
+}
+
+fn check(root: &Path, rels: &[String]) -> Result<Vec<Found>> {
+    let report = tempfile::NamedTempFile::new()?.into_temp_path();
+    let mut args = vec![
+        "--format=json".to_owned(),
+        format!("--out={}", report.display()),
+        "--force-exclusion".to_owned(),
+    ];
+    args.extend_from_slice(rels);
+    let output = run(
+        &args,
+        None,
+        root,
+        crate::child::Limits::per_file(rels.len()),
+    )?;
+    let Ok(report) = serde_json::from_slice::<Report>(&std::fs::read(&report)?) else {
+        bail!("rubocop {}", failure(root, &output));
+    };
     let mut found = Vec::new();
-    for chunk in files.chunks(256) {
-        let report = tempfile::NamedTempFile::new()?.into_temp_path();
-        let mut args = vec![
-            "--format=json".to_owned(),
-            format!("--out={}", report.display()),
-            "--force-exclusion".to_owned(),
-        ];
-        args.extend(chunk.iter().map(|p| crate::engine::relative(root, p)));
-        let output = run(
-            &args,
-            None,
-            root,
-            crate::child::Limits::per_file(chunk.len()),
-        )?;
-        let Ok(report) = serde_json::from_slice::<Report>(&std::fs::read(&report)?) else {
-            bail!("rubocop {}", failure(root, &output));
-        };
-        for file in report.files {
-            let path = crate::engine::relative(root, &root.join(&file.path));
-            for offense in file.offenses {
-                found.push(Found {
-                    rule: format!("rubocop/{}", offense.cop_name),
-                    severity: if matches!(offense.severity.as_str(), "fatal" | "error" | "warning")
-                    {
-                        Severity::Error
-                    } else {
-                        Severity::Warn
-                    },
-                    path: path.clone(),
-                    line: offense.location.start_line,
-                    column: offense.location.start_column,
-                    end_line: offense.location.last_line,
-                    end_column: offense.location.last_column,
-                    message: offense.message,
-                    fixes: Vec::new(),
-                });
-            }
+    for file in report.files {
+        let path = crate::engine::relative(root, &root.join(&file.path));
+        for offense in file.offenses {
+            found.push(Found {
+                rule: format!("rubocop/{}", offense.cop_name),
+                severity: if matches!(offense.severity.as_str(), "fatal" | "error" | "warning") {
+                    Severity::Error
+                } else {
+                    Severity::Warn
+                },
+                path: path.clone(),
+                line: offense.location.start_line,
+                column: offense.location.start_column,
+                end_line: offense.location.last_line,
+                end_column: offense.location.last_column,
+                message: offense.message,
+                fixes: Vec::new(),
+            });
         }
     }
     Ok(found)

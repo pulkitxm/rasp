@@ -262,7 +262,6 @@ fn run_java(
     let mut command = super::jvm::jvm(java);
     _ = command.args(args).current_dir(dir);
     crate::child::output(&mut command, stdin, limits)
-        .with_context(|| format!("cannot run {}", java.display()))
 }
 
 fn format_on_jvm(
@@ -596,29 +595,32 @@ pub(crate) fn lint(root: &Path, files: &[PathBuf], options: &JavaLint) -> Result
         .collect();
     match options.engine {
         Engine::Checkstyle => checkstyle_all(root, &chunks, rules),
-        Engine::Pmd => run_chunks(&chunks, |sources| {
+        Engine::Pmd => run_chunks("pmd", &chunks, |sources| {
             pmd(root, sources, &rules.config).map(Linted::from)
         }),
     }
 }
 
 fn run_chunks(
+    tool: &'static str,
     chunks: &[Vec<String>],
     run: impl Fn(&[String]) -> Result<Linted> + Sync,
 ) -> Result<Linted> {
     let cores = std::thread::available_parallelism().map_or(1, std::num::NonZero::get);
-    let runs = super::run_bounded(chunks.iter().collect(), cores, |sources| run(sources));
+    let runs = super::run_bounded(chunks.iter().collect(), cores, |sources| {
+        super::lint_or_split(tool, sources, &run)
+    });
     let mut linted = Linted::default();
     for run in runs {
-        let run = run.map_err(|_| anyhow!("the Java linter panicked"))??;
-        linted.found.extend(run.found);
-        linted.failed.extend(run.failed);
+        linted.append(run.map_err(|_| anyhow!("the Java linter panicked"))??);
     }
     Ok(linted)
 }
 
 fn checkstyle_all(root: &Path, chunks: &[Vec<String>], mut rules: Prepared) -> Result<Linted> {
-    let failed = match run_chunks(chunks, |sources| checkstyle(root, sources, &rules)) {
+    let failed = match run_chunks("checkstyle", chunks, |sources| {
+        checkstyle(root, sources, &rules)
+    }) {
         Ok(linted) => return Ok(linted),
         Err(error) => error,
     };
@@ -634,7 +636,9 @@ fn checkstyle_all(root: &Path, chunks: &[Vec<String>], mut rules: Prepared) -> R
     };
     rules.config = adapted.config.to_string_lossy().into_owned();
     let path = crate::engine::relative(root, &rules.source);
-    let mut linted = run_chunks(chunks, |sources| checkstyle(root, sources, &rules))?;
+    let mut linted = run_chunks("checkstyle", chunks, |sources| {
+        checkstyle(root, sources, &rules)
+    })?;
     linted.found.extend(
         adapted
             .left_out

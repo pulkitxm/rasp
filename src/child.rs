@@ -7,6 +7,8 @@ use std::sync::{Mutex, OnceLock, PoisonError};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
+use anyhow::Context as _;
+
 use crate::process_tree::ProcessTree;
 #[cfg(unix)]
 use crate::process_tree::kill_group;
@@ -304,7 +306,9 @@ pub(crate) fn output(
     let mut needed = 0;
     loop {
         let slot = admit(&tool, stdin.is_some(), needed);
-        match attempt(command, stdin, limits, slot, &tool)? {
+        let ended = attempt(command, stdin, limits, slot, &tool)
+            .with_context(|| format!("cannot run {}", command.get_program().display()))?;
+        match ended {
             Ok(output) => return Ok(output),
             Err(End::Crowded(rss)) => needed = needed.max(rss),
             Err(End::Stopped(reason)) => return Err(Stopped { tool, reason }.into()),
