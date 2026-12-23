@@ -78,8 +78,7 @@ fn a_macro_of_another_file_keeps_its_braces() {
         "LOG(INFO) << x;",
         "BOTH;",
         "LOG(x)",
-        "each(a, b) {\n      c();\n    }",
-        "[[likely]] CHECK(x);",
+        "each(a, b) { c(); }",
         "run(a; b);",
     ] {
         stays(
@@ -91,6 +90,18 @@ fn a_macro_of_another_file_keeps_its_braces() {
             &in_function("", &format!("  if (c)\n    {call}\n  g();")),
         );
     }
+}
+
+#[test]
+fn a_macro_after_an_attribute_keeps_its_braces() {
+    stays(
+        REMOVE,
+        &in_function("", "  if (c) [[likely]] {\n    CHECK(x);\n  }\n  g();"),
+    );
+    stays(
+        INSERT,
+        &in_function("", "  if (c) [[likely]]\n    CHECK(x);\n  g();"),
+    );
 }
 
 #[test]
