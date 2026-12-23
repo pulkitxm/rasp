@@ -7,6 +7,7 @@ Translated to Rust and changed for rasp. */
 use crate::analyzer::Env;
 use crate::kinds::{Kind, LangOpts};
 use crate::lexer::{is_clang_format_off, is_clang_format_on};
+use crate::numbers::saturate;
 use crate::raw_lexer::RawLexer;
 use crate::replacements::{Replacement, Replacements};
 use crate::style::{FormatStyle, NumericLiteralComponentStyle};
@@ -176,8 +177,8 @@ fn group_digits(
 fn add(result: &mut Replacements, offset: usize, length: usize, text: Vec<u8>) {
     if let Ok(text) = String::from_utf8(text) {
         let _ = result.add(Replacement {
-            offset: offset as u32,
-            length: length as u32,
+            offset: saturate(offset),
+            length: saturate(length),
             text,
         });
     }
@@ -229,8 +230,8 @@ pub fn fix_integer_literal_separators(env: &Env<'_>, style: &FormatStyle) -> Rep
         } else {
             b"_himnsuydI"
         };
-        if let Some(position) = find_any(text, suffixes, 0) {
-            text = &text[..position];
+        if let Some(number) = text.split(|byte| suffixes.contains(byte)).next() {
+            text = number;
         }
         if (base == Base::Decimal && find_any(text, b".eEfFdDmM", 0).is_some())
             || (base == Base::Hex && find_any(text, b".pP", 0).is_some())
@@ -240,8 +241,11 @@ pub fn fix_integer_literal_separators(env: &Env<'_>, style: &FormatStyle) -> Rep
         let start = if text.starts_with(b"0") { 2 } else { 0 };
         let end = find_any(text, b"uUlLzZn", start).unwrap_or(text.len());
         let text = text.get(start..end).unwrap_or_default();
-        let separator_count = text.iter().filter(|&&byte| byte == SEPARATOR).count();
-        let digit_count = (text.len() - separator_count) as i32;
+        let digits = text.iter().filter(|&&byte| byte != SEPARATOR).count();
+        let separator_count = text.len() - digits;
+        let Ok(digit_count) = i32::try_from(digits) else {
+            return;
+        };
         if digit_count > grouping.max_digits_remove && digit_count < grouping.min_digits_insert {
             return;
         }
@@ -277,13 +281,13 @@ struct LiteralInfo {
 impl LiteralInfo {
     fn new(text: &[u8]) -> Self {
         let mut info = Self::default();
-        if text.len() < 2 {
+        let [first, second, ..] = text else {
             return info;
-        }
+        };
         let mut is_hex = false;
-        if text[0] == b'0' {
-            is_hex = matches!(text[1], b'x' | b'X');
-            if is_hex || matches!(text[1], b'b' | b'B' | b'o' | b'O') {
+        if *first == b'0' {
+            is_hex = matches!(second, b'x' | b'X');
+            if is_hex || matches!(second, b'b' | b'B' | b'o' | b'O') {
                 info.base_letter = Some(1);
             }
         }
@@ -333,8 +337,8 @@ fn is_reserved_suffix(suffix: &[u8]) -> bool {
 }
 
 fn slice(text: &[u8], start: usize, end: usize) -> &[u8] {
-    let start = start.min(text.len());
-    &text[start..end.clamp(start, text.len())]
+    let head = text.get(..end).unwrap_or(text);
+    head.get(start..).unwrap_or_default()
 }
 
 fn format_case(literal: &[u8], style: &FormatStyle) -> Vec<u8> {
@@ -449,5 +453,21 @@ mod tests {
         let code = "0XabUl 1E5f 0xAP3 1_Km 1min\n// clang-format off\n0Xa\n";
         let result = fix_numeric_literal_case(&Env::new(code, "a.cpp"), &style());
         assert_eq!(texts(&result), [(0, "0xABUL"), (7, "1e5F"), (12, "0xAp3")]);
+    }
+
+    #[test]
+    fn suffixes_outside_ascii() {
+        let code = "\u{e9} 12345_\u{e9} 0Xab\u{e9} 1\u{4e2d} 0\u{e9} 12345\u{1f600}\n";
+        let env = Env::new(code, "a.cpp");
+        let result = fix_integer_literal_separators(&env, &style());
+        assert_eq!(
+            result.apply(code).as_deref(),
+            Some("\u{e9} 12'345_\u{e9} 0Xab\u{e9} 1\u{4e2d} 0\u{e9} 12'345\u{1f600}\n")
+        );
+        let result = fix_numeric_literal_case(&env, &style());
+        assert_eq!(
+            result.apply(code).as_deref(),
+            Some("\u{e9} 12345_\u{e9} 0xAB\u{e9} 1\u{4e2d} 0\u{e9} 12345\u{1f600}\n")
+        );
     }
 }
