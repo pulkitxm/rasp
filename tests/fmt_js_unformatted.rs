@@ -2408,6 +2408,24 @@ a = await b( // d
 );
 ";
 
+const BLOCK_COMMENTS_BEHIND_A_TYPE_ARGUMENT: &str = "type A = B<{ c: d;
+e: f; } /* g */>;
+type A = B<{
+ c: d; e: f; } /* g */>;
+type A = B<{ c: d } /* g */>;
+type A = B<{ c: d } /* g
+*/>;
+type A = B<C /* g
+* h */>;
+type A = B<C /* g */>;
+type A = B<C, D /* g
+* h */>;
+class A extends B<C /* g
+* h */> { d; }
+a = b<C /* g
+* h */>(d);
+";
+
 const SHORT_CHAINS: &str = "res.status(401).json({ aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa: 1, bbbbbbbbbbbbbbbbbbbbbbbbbbbbbb: 2 });
 const a = { b: jest.fn().mockReturnValue({ aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa: () => 1, bbbbbbbbbbbbbbbbbbbb: 2 }) };
 this.a(1).json({ aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa: 1, bbbbbbbbbbbbbbbbbbbbbbbbbbbbbb: 2 });
@@ -3331,6 +3349,11 @@ fn a_block_comment_in_an_import_assignment_does_not_break_the_line() {
 #[test]
 fn a_comment_in_an_empty_argument_belongs_to_the_argument() {
     assert_matches_prettier("a.ts", COMMENTS_IN_EMPTY_ARGUMENTS);
+}
+
+#[test]
+fn a_block_comment_behind_the_only_type_argument_does_not_break_the_line() {
+    assert_matches_prettier("a.ts", BLOCK_COMMENTS_BEHIND_A_TYPE_ARGUMENT);
 }
 
 #[test]
