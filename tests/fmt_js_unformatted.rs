@@ -2969,6 +2969,24 @@ x = [(<A />
 )];
 ";
 
+const COMMENTS_IN_DEFAULT_VALUES: &str = "function f(a = // c2
+b.c) {}
+function f(a = // c2
+b) {}
+function f(a =
+// c2
+b) {}
+function f(a =
+// c2
+b // c1
+.c) {}
+let { a = // c2
+b.c } = d;
+let { a =
+// c2
+b.c } = d;
+";
+
 const SHORT_CHAINS: &str = "res.status(401).json({ aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa: 1, bbbbbbbbbbbbbbbbbbbbbbbbbbbbbb: 2 });
 const a = { b: jest.fn().mockReturnValue({ aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa: () => 1, bbbbbbbbbbbbbbbbbbbb: 2 }) };
 this.a(1).json({ aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa: 1, bbbbbbbbbbbbbbbbbbbbbbbbbbbbbb: 2 });
@@ -4003,6 +4021,31 @@ fn a_comment_with_line_breaks_in_a_closing_tag_ends_its_line() {
 #[test]
 fn a_suppression_comment_behind_jsx_leaves_its_parentheses() {
     assert_matches_prettier("a.jsx", SUPPRESSION_COMMENTS_BEHIND_JSX);
+}
+
+#[test]
+fn comments_above_a_member_in_a_default_value_settle() {
+    assert_matches_prettier("a.ts", COMMENTS_IN_DEFAULT_VALUES);
+}
+
+#[test]
+fn a_line_comment_and_a_comment_above_a_member_stay_apart_in_a_default_value() {
+    for source in [
+        "function f(a = b // c1\n// c2\n.c) {}\n",
+        "enum A { a = b // c1\n// c2\n.c }\n",
+    ] {
+        let output = format_stdin(
+            Path::new(env!("CARGO_BIN_EXE_rasp")),
+            &["fmt"],
+            "{}",
+            "a.ts",
+            source,
+        );
+        assert!(
+            output.contains("a = b // c1\n    // c2\n    .c,"),
+            "{output}"
+        );
+    }
 }
 
 fn assert_keeps(name: &str, source: &str) {

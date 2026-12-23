@@ -31,7 +31,7 @@ impl<'a> FormatWrite<'a> for AstNode<'_, 'a, ComputedMemberExpression<'a>> {
             }
             _ => &[],
         };
-        write_object(&object, comments, f);
+        write_object(&object, comments, self.parent(), f);
         write_boundary_behind_line_comment(f);
         FormatComputedMemberExpressionWithoutObject(self).fmt(f);
     }
@@ -69,7 +69,7 @@ fn write_non_computed_member<'b, 'a, P: GetSpan>(
     let object_is_cast_target = is_cast_target(object.span(), f);
     let is_member_chain = {
         let start = f.elements().len();
-        write_object(&object, comments, f);
+        write_object(&object, comments, property.parent().parent(), f);
         f.elements()[start..].has_label(LabelId::of(JsLabels::MemberChain))
             && !has_non_null_assertion(&object)
     };
@@ -202,11 +202,27 @@ fn name_start(member: &MemberExpression<'_>) -> Option<u32> {
 fn write_object<'a>(
     object: &AstNode<'_, 'a, Expression<'a>>,
     comments: &'a [Comment],
+    member_parent: &AstNodes<'_, 'a>,
     f: &mut JsFormatter<'_, 'a>,
 ) {
     let (Some(first), Some(last)) = (comments.first(), comments.last()) else {
         return write!(f, object);
     };
+    // Behind the `=` of a default value, a comment trails the object in the next run, in front of this one:
+    // ```js
+    // function f(a = b // c
+    // // d
+    // .e) {}
+    // ```
+    let object_span = object.span();
+    if f.comments()
+        .comments_in_range(object_span.end, first.span.start)
+        .iter()
+        .any(Comment::is_line)
+        && starts_default_value(object_span.start, member_parent)
+    {
+        return write!(f, object);
+    }
     // In the parentheses of a name: `(⏎ // c⏎ a)⏎ // d⏎ .b`
     if matches!(object.as_ref(), Expression::Identifier(_)) {
         let leading = f.context().comments().comments_before(object.span().start);
@@ -224,6 +240,21 @@ fn write_object<'a>(
     let cursor = f.context_mut().comments_mut();
     cursor.restore_view_limit(previous_limit);
     cursor.skip_comments_before(last.span.end);
+}
+
+/// Whether the outermost expression that starts at `start` is the default value of a pattern or the value of an enum member.
+fn starts_default_value(start: u32, mut parent: &AstNodes<'_, '_>) -> bool {
+    while parent.span().start == start && !matches!(parent, AstNodes::Program(_)) {
+        parent = parent.parent();
+    }
+    matches!(
+        parent,
+        AstNodes::FormalParameter(_)
+            | AstNodes::AssignmentPattern(_)
+            | AstNodes::AssignmentTargetWithDefault(_)
+            | AstNodes::AssignmentTargetPropertyIdentifier(_)
+            | AstNodes::TSEnumMember(_)
+    )
 }
 
 fn has_non_null_assertion(object: &Expression<'_>) -> bool {
