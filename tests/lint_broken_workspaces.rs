@@ -31,7 +31,7 @@ fn lint(root: &Path, args: &[&str]) -> (Option<i32>, String, String) {
     (
         output.status.code(),
         String::from_utf8_lossy(&output.stdout).replace('\\', "/"),
-        String::from_utf8_lossy(&output.stderr).into_owned(),
+        String::from_utf8_lossy(&output.stderr).replace('\\', "/"),
     )
 }
 
@@ -124,6 +124,23 @@ fn each_broken_manifest_is_reported_even_when_the_reason_is_the_same() {
     assert_eq!(stderr.matches("could not lint").count(), 4, "{stderr}");
     assert!(
         stdout.contains("good/src/lib.rs:1:19: warning [clippy/ptr_arg]"),
+        "{stdout}{stderr}"
+    );
+}
+
+#[test]
+fn a_broken_manifest_beside_the_current_folder_has_a_plain_path() {
+    if !has_clippy() {
+        return;
+    }
+    let (_dir, root) = project(&[
+        ("a/Cargo.toml", "[package]\nname = \n"),
+        ("a/src/lib.rs", LIBRARY),
+        ("sub/x.txt", ""),
+    ]);
+    let (_, stdout, stderr) = lint(&root.join("sub"), &["../a"]);
+    assert!(
+        stderr.contains("clippy could not lint ") && !stderr.contains("sub/../"),
         "{stdout}{stderr}"
     );
 }

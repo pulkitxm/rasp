@@ -129,6 +129,14 @@ fn php_files() {
     let text = "<?php\n$a = 1;\nif ($a == 1) { eval('x'); }\n";
     each_name_has_the_findings_of_the_plain_one("php", text, "mago/");
     each_name_is_fixed_like_the_plain_one("php", "<?php\n\n$a = array(1);\n");
+    let (_dir, root) = project("php", text);
+    let nested = root.join("nested");
+    std::fs::create_dir_all(&nested).unwrap();
+    std::fs::write(nested.join("mago.toml"), "").unwrap();
+    std::fs::write(nested.join("@x.php"), text).unwrap();
+    let (_, stdout, stderr) = rasp(&root, &["lint", "--output-format", "concise", "nested"]);
+    assert!(stdout.contains("nested/@x.php:3:"), "{stdout}{stderr}");
+    assert!(!stdout.contains("/./"), "{stdout}{stderr}");
 }
 
 #[test]

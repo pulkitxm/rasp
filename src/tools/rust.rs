@@ -1,5 +1,5 @@
 use std::collections::{BTreeMap, BTreeSet, HashMap};
-use std::path::{Component, Path, PathBuf};
+use std::path::{Path, PathBuf};
 use std::process::{Command, Output, Stdio};
 use std::sync::{LazyLock, Mutex, PoisonError};
 
@@ -334,6 +334,7 @@ fn blamed(stderr: &str, manifest: &Path) -> PathBuf {
     let existing = |path: &str| {
         std::path::absolute(path)
             .ok()
+            .map(|path| super::without_parents(&path))
             .filter(|path| path.ends_with("Cargo.toml") && path.is_file())
     };
     let own = real(manifest);
@@ -952,19 +953,7 @@ fn unchecked_files(
 }
 
 fn placed(root: &Path, workspace: &Path, name: &str) -> String {
-    crate::engine::relative(root, &without_parents(&workspace.join(name)))
-}
-
-fn without_parents(path: &Path) -> PathBuf {
-    let mut plain = PathBuf::new();
-    for part in path.components() {
-        if part == Component::ParentDir {
-            _ = plain.pop();
-        } else {
-            plain.push(part);
-        }
-    }
-    plain
+    crate::engine::relative(root, &super::without_parents(&workspace.join(name)))
 }
 
 fn cargo_error(stderr: &str) -> Option<String> {

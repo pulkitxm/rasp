@@ -505,7 +505,10 @@ fn lint_group(root: &Path, dir: &Path, paths: &[String], found: &mut Vec<Found>)
                 } else {
                     Severity::Warn
                 },
-                path: crate::engine::relative(root, &dir.join(&span.file_id.path)),
+                path: crate::engine::relative(
+                    root,
+                    &super::without_parents(&dir.join(&span.file_id.path)),
+                ),
                 line: span.start.line,
                 column: span.start.column,
                 end_line: span.end.line,

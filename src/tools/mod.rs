@@ -703,6 +703,18 @@ where
     done.into_iter().map(|(_, result)| result).collect()
 }
 
+fn without_parents(path: &Path) -> PathBuf {
+    let mut plain = PathBuf::new();
+    for part in path.components() {
+        if part == std::path::Component::ParentDir {
+            _ = plain.pop();
+        } else {
+            plain.push(part);
+        }
+    }
+    plain
+}
+
 fn argument(rel: &str) -> String {
     if rel.starts_with(['-', '@', '!', '~']) {
         format!("./{rel}")
