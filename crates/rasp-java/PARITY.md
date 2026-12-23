@@ -301,10 +301,32 @@ Formatter: 114 projects, up to 1,000 files each in Google style and every fourth
 | the official tool then refuses its own output, rasp does not          |      3 |
 | different                                                             |      0 |
 
+### Speed on whole projects
+
+Every Java file of three projects, all rules files left out, 4 cores, no result cache, in seconds.
+google-java-format is the native program of its release, PMD runs with `-t 4`.
+
+| Work                                | hadoop, 12,470 files | flink, 13,983 files | camel, 22,600 files |
+| ----------------------------------- | -------------------: | ------------------: | ------------------: |
+| Checkstyle, `/google_checks.xml`    |                260.9 |               172.9 |               184.4 |
+| rasp, the same rules                |                  3.9 |                 5.9 |                11.1 |
+| PMD, `rulesets/java/quickstart.xml` |                 71.0 |                58.6 |                54.4 |
+| rasp, the same rules                |                  4.7 |                 4.3 |                 6.0 |
+| google-java-format `-n`             |                112.8 |                93.5 |               107.5 |
+| `rasp fmt --check`                  |                 11.5 |                11.2 |                12.3 |
+
+Checkstyle stops at the first file that it cannot parse, in flink and in camel, so it did not check all
+of their files in that time. On hadoop after `rasp fmt` google-java-format needs 103.1 s and rasp 3.5 s.
+So whole projects are 12 to 66 times faster to lint and 8 to 10 times faster to format, 29 times when
+nothing has to change. The aim of 100 times is not reached there.
+
 ### Size
 
 The Java tools add 5,155,584 bytes to the release binary: 95,862,808 against 90,707,224 for main at
 51b97d54, both built with `CARGO_PROFILE_RELEASE_LTO=thin cargo build --release --locked --bin rasp`.
+Of this, 800 KB are the class table and the rest is code. `opt-level = "s"` for this crate would save
+827 KB and make linting 12 to 16% slower. A stronger packing of the whole table (xz) would save 270 KB.
+Neither halves it, and neither is used.
 
 ## Lint: PMD
 
