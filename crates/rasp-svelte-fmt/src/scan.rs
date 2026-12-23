@@ -6,6 +6,7 @@ pub(crate) struct Scan {
     pub(crate) type_commas: Vec<usize>,
     pub(crate) opens: Vec<usize>,
     pub(crate) comments: bool,
+    pub(crate) line_comments: bool,
     pub(crate) open_comment: bool,
 }
 
@@ -132,6 +133,7 @@ impl Scanner<'_> {
                 b'`' => self.template()?,
                 b'/' if self.peek(1) == b'/' => {
                     self.scan.comments = true;
+                    self.scan.line_comments = true;
                     let end = memchr::memchr(b'\n', self.bytes.get(self.at..)?);
                     self.scan.open_comment = end.is_none();
                     self.at += end.unwrap_or(self.bytes.len() - self.at);
@@ -262,8 +264,10 @@ impl Scanner<'_> {
                     self.before = Before::Operator;
                     self.run(b'}')?;
                     let comments = self.scan.comments;
+                    let line_comments = self.scan.line_comments;
                     self.scan = saved;
                     self.scan.comments |= comments;
+                    self.scan.line_comments |= line_comments;
                     self.at += 1;
                 }
                 _ => self.at += 1,

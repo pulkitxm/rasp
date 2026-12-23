@@ -8,6 +8,7 @@ use prettier::assert_matches_prettier;
 const SOURCE: &str = "a { m: (2+10%); n: (2px+10%); o: (@a+10%); p: (2-10%); }
 .b { m: ((1+2%)*3); n: (2+10%) !important; o: f((2+10%), 1); p: (@a+10%) solid; }
 @c: (2+10%);
+.e { m: (~\"a\"+10%); n: (@a[@b]+10%); o: (a_+10%); }
 .d(@e: (50%-10%)) { width: @e }
 a { m: (2 + 10%); n: 2+10%; o: (10%+2); p: (+10%); q: (2+ 10%); r: (2*10%); }
 ";

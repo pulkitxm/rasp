@@ -166,7 +166,7 @@ fn interpolated_step(source: &str, percent: usize) -> Option<Range<usize>> {
 fn signed_percentage(source: &str, percent: usize) -> Option<Range<usize>> {
     let number = number_start(source, percent);
     let operand = source[..number].strip_suffix(['+', '-'])?;
-    let is_glued = operand.ends_with(|c: char| c == ')' || c == '%' || c.is_ascii_alphanumeric());
+    let is_glued = operand.ends_with(|c: char| ")]%_\"'".contains(c) || c.is_ascii_alphanumeric());
     (number < percent && is_glued).then_some(percent..percent + 1)
 }
 

@@ -102,3 +102,12 @@ fn text_and_other_code_in_preformatted_elements_stay_as_written() {
         assert_eq!(body(&formatted), body(source));
     }
 }
+
+#[test]
+fn two_slashes_in_a_string_are_no_line_comment() {
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::create_dir_all(dir.path().join(".git")).unwrap();
+    let source = "<pre>{  a   +  \"//\" } {  url(`https://a.b`)  }</pre>\n";
+    let expected = "<pre>{a + \"//\"} {url(`https://a.b`)}</pre>\n";
+    assert_eq!(rasp(dir.path(), source), expected);
+}

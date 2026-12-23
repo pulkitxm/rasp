@@ -53,6 +53,10 @@ fn has_comment(code: &str) -> bool {
     code.contains("//") || code.contains("/*")
 }
 
+fn has_line_comment(code: &str) -> bool {
+    code.contains("//") && scan_all(code).is_none_or(|scan| scan.line_comments)
+}
+
 fn as_written(code: &str) -> Doc<'_> {
     let open_comment = scan_all(code).map_or_else(
         || code.lines().last().is_some_and(|line| line.contains("//")),
@@ -723,7 +727,7 @@ impl<'a> Printer<'a, '_> {
             }
             Kind::Element(element) => self.element(node.start, node.end, *element, place),
             Kind::Part(part) => self.part(&part, false),
-            Kind::Expression(code) if place.pre && code.contains("//") => {
+            Kind::Expression(code) if place.pre && has_line_comment(code) => {
                 self.raw(node.start, node.end)
             }
             Kind::Expression(code) => self.braced("{", code),

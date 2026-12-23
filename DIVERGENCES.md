@@ -877,34 +877,6 @@ $sizes: (
 );
 ```
 
-## SCSS: a map in a map has the same indentation inside a directive
-
-Prettier 3.10.3 indents a map inside a map two levels further when the declaration stands in a block such as `@if` or `@each`. rasp indents it the same everywhere. This is only about layout.
-
-With the source:
-
-```scss
-@if $a {
-  $m: (
-    a: (
-      b: c,
-    ),
-  );
-}
-```
-
-Prettier prints the following, and rasp prints the source:
-
-```text
-@if $a {
-  $m: (
-    a: (
-        b: c,
-      ),
-  );
-}
-```
-
 ## SCSS: a comment in a media query with an interpolation is kept
 
 Prettier 3.10.3 removes a comment from the list of an `@media` rule that holds `#{}`. rasp keeps it.
@@ -1551,7 +1523,7 @@ Prettier prints the following, and rasp prints the source:
 
 ## Svelte: a class that may be an object keeps its quotes
 
-Svelte 5 reads `class={value}` with clsx, so an array or an object becomes a list of class names, and `class="{value}"` as its text. prettier-plugin-svelte 4.2.0 removes the quotes, which changes the classes of the element. On an element and on `<svelte:element>`, rasp removes them only when the value can be no object, such as `{on ? 'a' : ''}` or `` {`a ${b}`} ``.
+Svelte 5 reads `class={value}` with clsx, so an array or an object becomes a list of class names, and `class="{value}"` as its text. prettier-plugin-svelte 4.2.0 removes the quotes, which changes the classes of the element. On an element and on `<svelte:element>`, rasp removes them only when the value can be no object, such as `{on ? 'a' : ''}` or ``{`a ${b}`}``.
 
 With the source:
 

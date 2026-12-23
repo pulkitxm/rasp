@@ -3,7 +3,6 @@ name: Markup parity
 on:
   workflow_dispatch:
   push:
-    branches: ["markup-together*"]
     paths:
       - .github/workflows/markup-parity.yml
       - eval/markup.py

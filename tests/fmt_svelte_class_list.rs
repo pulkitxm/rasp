@@ -1,7 +1,6 @@
 #![cfg(all(feature = "markup", feature = "js"))]
 
 #[path = "support/svelte.rs"]
-#[allow(dead_code)]
 mod svelte;
 
 use std::path::PathBuf;

@@ -27,8 +27,12 @@ FILES_PER_PACKAGE = 400
 WORKERS = 4
 
 
+def inside_package(name):
+    return name.split("/", 1)[-1]
+
+
 def is_wanted(kind, name, size):
-    path = Path(name)
+    path = Path(inside_package(name))
     return (
         path.suffix.lower() in ENDINGS[kind]
         and ".min." not in name
@@ -47,7 +51,7 @@ def files_of(kind, archive):
     with tarfile.open(fileobj=io.BytesIO(archive)) as tar:
         for member in tar:
             if member.isfile() and is_wanted(kind, member.name, member.size):
-                yield member.name.split("/", 1)[-1], tar.extractfile(member).read()
+                yield inside_package(member.name), tar.extractfile(member).read()
 
 
 def selected(archives):
@@ -110,7 +114,7 @@ def node(step, *arguments):
     return done.stdout
 
 
-def summary(rows, changed):
+def summary(rows, refused, changed):
     lines = ["| files | same as Prettier | different | refused by Prettier |"]
     lines.append("| --- | ---: | ---: | ---: |")
     total = Counter()
@@ -118,7 +122,8 @@ def summary(rows, changed):
         total.update(row)
         lines.append(table_row(f"`{ending}`", row))
     lines.append(table_row("all", total))
-    lines.append(f"\nChanged by a second run: {changed}\n\n")
+    lines.append(f"\nLeft as they were because rasp refused them: {refused}")
+    lines.append(f"Changed by a second run: {changed}\n\n")
     return "\n".join(lines)
 
 
@@ -164,8 +169,12 @@ def formatted(rasp, files):
             path.write_bytes(files[name])
         command = [rasp, "fmt", "."]
         done = subprocess.run(command, cwd=folder, env=environment, capture_output=True)
-        print("rasp fmt", done.stdout.decode().strip().splitlines()[-1])
-        return {name: path.read_bytes() for name, path in plain.items()}
+        lines = done.stdout.decode(errors="replace").strip().splitlines()
+        if done.returncode not in (0, 1) or not lines or "Scanned" not in lines[-1]:
+            raise SystemExit(f"rasp fmt stopped with status {done.returncode}")
+        print("rasp fmt", lines[-1])
+        refused = sum(line.startswith("failed ") for line in lines)
+        return {name: path.read_bytes() for name, path in plain.items()}, refused
 
 
 def plain_name(at, name):
@@ -176,21 +185,24 @@ def check(rasp, name):
     folder = HOME / "formatted" / name
     if folder.exists():
         raise SystemExit(f"{folder} exists, choose another name")
-    once = formatted(rasp, contents(HOME / "source"))
-    again = formatted(rasp, once)
+    once, refused = formatted(rasp, contents(HOME / "source"))
+    again, _ = formatted(rasp, once)
     changed = [name for name in once if once[name] != again[name]]
     print("changed by a second run", len(changed), *changed[:10])
     theirs = contents(HOME / "prettier")
     rows = sorted(identical(once, theirs).items())
     for ending, row in rows:
         print("against Prettier", ending, dict(row), flush=True)
-    report(summary(rows, len(changed)))
+    report(summary(rows, refused, len(changed)))
     for path, data in once.items():
         target = folder / path
         target.parent.mkdir(parents=True, exist_ok=True)
         target.write_bytes(data)
     compiled = node("compile", HOME / "source", folder, HOME / f"{name}.json")
     report(f"```text\n{compiled}```\n")
+    broken = compiled.count('"NO LONGER COMPILES"')
+    if changed or broken:
+        raise SystemExit(f"{len(changed)} files changed by a second run, {broken} kinds broke")
 
 
 def main():

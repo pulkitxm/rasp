@@ -55,12 +55,19 @@ class Packages(unittest.TestCase):
         expected = {"same": 1, "different": 1, "refused by Prettier": 1}
         self.assertEqual(count, {".css": expected})
 
+    def test_a_member_that_leaves_its_folder_is_not_taken(self):
+        for name in ("package//tmp/a.vue", "package/../a.vue", "package/a/../../b.vue"):
+            self.assertFalse(markup.is_wanted("vue", name, 1), name)
+        data = archive({"/tmp/a.vue": "x", "b.vue": "y"})
+        self.assertEqual([name for name, _ in markup.files_of("vue", data)], ["b.vue"])
+
     def test_the_summary_adds_up_every_ending(self):
         rows = [
             (".css", Counter(same=2, different=1)),
             (".svelte", Counter(same=3, **{"refused by Prettier": 1})),
         ]
-        text = markup.summary(rows, 0)
+        text = markup.summary(rows, 2, 0)
+        self.assertIn("rasp refused them: 2", text)
         self.assertIn("| `.svelte` | 3 | 0 | 1 |", text)
         self.assertIn("| all | 5 | 1 | 1 |", text)
         self.assertIn("Changed by a second run: 0", text)
