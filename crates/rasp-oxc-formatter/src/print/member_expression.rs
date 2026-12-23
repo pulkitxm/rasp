@@ -132,6 +132,9 @@ fn comments_above_property<'a>(
     f: &JsFormatter<'_, 'a>,
 ) -> &'a [Comment] {
     let comments = f.context().comments();
+    if comments.unprinted_comments().first().is_none_or(|next| next.span.start >= property_start) {
+        return &[];
+    }
     let gap = comments.comments_in_range(object.span().end, property_start);
     let start = gap.iter().position(Comment::preceded_by_newline).unwrap_or(gap.len());
     let above = &gap[start..];

@@ -698,6 +698,11 @@ impl<'a> Comments<'a> {
         if first.span.start >= following_span_start
             || !first.preceded_by_newline()
             || following_span_start >= enclosing_span.end
+            // Most comments stand in front of code
+            || self
+                .source_text
+                .next_non_whitespace_byte(first.span.end)
+                .is_some_and(|byte| byte.is_ascii() && !matches!(byte, b'/' | b';' | b','))
         {
             return None;
         }
