@@ -213,7 +213,7 @@ fn rewrite_initial_doc_comments(
             .iter()
             .map(|a| context.snippet(a.span))
             .collect::<Vec<_>>()
-            .join("\n");
+            .join(&shape.indent.to_string_with_newline(context.config));
         let shape = shape.comment(context.config);
         let below = attrs
             .iter()

@@ -555,6 +555,19 @@ fn an_empty_doc_line_before_another_attribute_stays() {
 }
 
 #[test]
+fn docs_that_are_kept_together_stay_indented() {
+    for docs in [
+        "/** a\n          b */\n    /// c",
+        "/// a\n    /**\n     * b  \n     */\n    /// c",
+    ] {
+        let kept = format!("impl S {{\n    {docs}\n    #[inline]\n    fn f() {{}}\n}}\n");
+        assert_eq!(formatted(&kept.replace("fn f", "fn  f")), kept);
+    }
+    let inner = "fn f() {\n    //! a\n    /*!\n     b\n      c\n     */\n}\n";
+    assert_eq!(formatted(&inner.replace("fn f", "fn  f")), inner);
+}
+
+#[test]
 fn a_blank_edge_between_two_doc_comments_stays() {
     let kept = "/// a\n/** \n * b\n */\nfn f() {}\n";
     assert_eq!(formatted(kept), kept);
