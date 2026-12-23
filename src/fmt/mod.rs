@@ -196,6 +196,7 @@ fn web_language(name: &str, ext: &str) -> Option<oxc::Language> {
         "js" | "jsx" | "mjs" | "cjs" | "ts" | "tsx" | "mts" | "cts" => {
             Language::Js(SourceType::from_path(name).ok()?)
         }
+        "es" | "es6" | "jsm" | "wxs" => Language::Js(SourceType::from_extension("js").ok()?),
         "toml" => Language::Toml,
         "graphql" | "gql" | "graphqls" => Language::Graphql,
         _ if name == "Pipfile" => Language::Toml,
@@ -204,7 +205,8 @@ fn web_language(name: &str, ext: &str) -> Option<oxc::Language> {
         }
         "json" | "4dform" | "4dproject" | "avsc" | "geojson" | "gltf" | "har"
         | "json-tmlanguage" | "mcmeta" | "tfstate" | "topojson" | "webapp" | "webmanifest"
-        | "yyp" | "importmap" => Language::Json(JsonVariant::Json),
+        | "yyp" => Language::Json(JsonVariant::Json),
+        "importmap" => Language::Json(JsonVariant::JsonStringify),
         _ if matches!(
             name,
             ".all-contributorsrc"
@@ -790,10 +792,12 @@ fn settle_external(
 
 fn not_text_note(root: &Path, path: &str) -> Option<String> {
     let bytes = std::fs::read(root.join(path)).ok()?;
-    let reason = if std::str::from_utf8(&bytes).is_ok() {
+    let reason = if std::str::from_utf8(&bytes).is_err() {
+        "could not be read as UTF-8 text"
+    } else if bytes.contains(&0) {
         "contains a NUL byte"
     } else {
-        "could not be read as UTF-8 text"
+        "names another encoding than UTF-8"
     };
     Some(format!("{path} {reason}, so it was left unformatted"))
 }
@@ -1119,6 +1123,10 @@ fn external_caches(
     external_cache::Caches::open(root, external, resolver.external())
 }
 
+fn source(tool: crate::tools::Formatter, path: &Path, rel: &str) -> Option<String> {
+    engine::read_source(path, rel).filter(|text| !crate::tools::is_encoded(tool, text))
+}
+
 fn external(
     caches: &external_cache::Caches,
     tool: crate::tools::Formatter,
@@ -1130,14 +1138,14 @@ fn external(
     let pending = match caches.lookup(tool, path, rel) {
         external_cache::Cached::Known(Settled::Clean) => return Some(FileOutcome::Clean),
         external_cache::Cached::Known(settled) => {
-            if let Some(text) = engine::read_source(path, rel) {
+            if let Some(text) = source(tool, path, rel) {
                 return Some(finish(path, rel, &text, &settled, mode));
             }
             None
         }
         external_cache::Cached::Miss(pending) => pending,
     };
-    let Some(text) = engine::read_source(path, rel) else {
+    let Some(text) = source(tool, path, rel) else {
         return (!engine::skip_by_name(rel)).then(|| FileOutcome::NotText(rel.to_owned()));
     };
     let settled = stable::settle(&text, |text| crate::tools::format(tool, path, text, config));
@@ -1183,7 +1191,7 @@ fn format_batch(
                 continue;
             }
             external_cache::Cached::Known(settled) => {
-                if let Some(text) = engine::read_source(path, rel) {
+                if let Some(text) = source(tool, path, rel) {
                     outcomes.push((finish(path, rel, &text, &settled, mode), None));
                     continue;
                 }
@@ -1191,7 +1199,7 @@ fn format_batch(
             }
             external_cache::Cached::Miss(pending) => pending,
         };
-        match engine::read_source(path, rel) {
+        match source(tool, path, rel) {
             Some(text) => active.push((path, rel, Passes::new(&text), pending)),
             None if !engine::skip_by_name(rel) => {
                 outcomes.push((FileOutcome::NotText(rel.clone()), None));

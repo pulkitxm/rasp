@@ -9,8 +9,13 @@ Places where `rasp fmt` deliberately prints something other than the formatter i
 ## CSS and SCSS
 
 - [A comment inside a statement stays where it was written](css-comments.md)
+- [Two spaces after an escape stay](css-escape-spaces.md)
+- [A slash has the same space on both sides](css-slash-spaces.md)
+- [A comma at the end of a value stays where it has a meaning](css-trailing-commas.md)
 - [A variable of another language keeps its capitals](css-variable-case.md)
+- [A map key with several parts stays on one line](scss-map-keys.md)
 - [A number in a string inside `#{}` keeps its digits](scss-numbers-in-strings.md)
+- [An operation in parentheses is no list](scss-operations-in-parentheses.md)
 
 ## EditorConfig
 
@@ -19,6 +24,10 @@ Places where `rasp fmt` deliberately prints something other than the formatter i
 ## GraphQL
 
 - [A text value keeps the spaces at its ends](graphql-text-spaces.md)
+
+## Helm
+
+- [Chart templates are left alone](helm-templates.md)
 
 ## HTML
 
@@ -33,6 +42,13 @@ Places where `rasp fmt` deliberately prints something other than the formatter i
 ## JavaScript
 
 - [`lint --fix` keeps a regex test on a value that may not be a string](javascript-lint-fix-regex-test.md)
+- [A line comment behind the `(` of a named function stays there](js-comment-behind-parenthesis.md)
+- [A comment that ends a line does not move in front of a token that needs its line](js-comments-at-line-ends.md)
+- [An ignored expression that needs its parentheses keeps the comment inside them](js-ignored-expressions.md)
+- [A template tag that is a statement stays on its line](js-template-tag.md)
+- [A comment at the end of a nested closing tag stays in the tag](jsx-comment-in-closing-tag.md)
+- [A line comment before the `=` of a type alias gets its own line](ts-comment-before-type.md)
+- [Two line comments around a `;` stay two comments](ts-comments-around-semicolon.md)
 
 ## Kotlin
 
@@ -101,6 +117,7 @@ Places where `rasp fmt` deliberately prints something other than the formatter i
 
 ## YAML
 
+- [A block text that ends the file gains no line break](yaml-block-text-end.md)
 - [A comment below a block text in a list stays a comment](yaml-comment-below-text.md)
 - [Template values in double braces stay together](yaml-double-braces.md)
 - [A file that only ERB makes valid stays as written](yaml-erb.md)
