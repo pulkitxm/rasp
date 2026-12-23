@@ -28,6 +28,7 @@ pub(crate) mod shell;
 mod sql;
 pub(crate) mod swift;
 pub(crate) mod terraform;
+mod tidy_commands;
 mod tidy_sources;
 pub(crate) mod tool_key;
 
@@ -135,6 +136,25 @@ impl std::fmt::Display for FileFailure {
 }
 
 impl std::error::Error for FileFailure {}
+
+#[derive(Debug)]
+pub(crate) struct Unusable {
+    pub(crate) tool: &'static str,
+    pub(crate) path: String,
+    pub(crate) reason: String,
+}
+
+impl std::fmt::Display for Unusable {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(
+            f,
+            "{} could not use {}: {}",
+            self.tool, self.path, self.reason
+        )
+    }
+}
+
+impl std::error::Error for Unusable {}
 
 #[derive(Debug)]
 pub(crate) struct FixFailure {
@@ -621,6 +641,12 @@ fn collect(
                         .failed
                         .into_iter()
                         .map(|failure| (linter, anyhow::Error::new(failure))),
+                );
+                failures.extend(
+                    linted
+                        .unusable
+                        .into_iter()
+                        .map(|unusable| (linter, anyhow::Error::new(unusable))),
                 );
             }
             Ok(Err(error)) => failures.push((linter, error)),

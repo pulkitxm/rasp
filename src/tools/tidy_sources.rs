@@ -7,9 +7,11 @@ use anyhow::Result;
 use rayon::prelude::*;
 use regex::Regex;
 
+use super::tidy_commands::Folders;
+
 const INCLUDERS: usize = 8;
 
-fn compile(pattern: &str) -> Regex {
+pub(super) fn compile(pattern: &str) -> Regex {
     #[expect(clippy::expect_used, reason = "every pattern is a literal")]
     Regex::new(pattern).expect("the pattern is valid")
 }
@@ -26,6 +28,16 @@ pub(super) fn cleaned(path: &Path) -> PathBuf {
     clean
 }
 
+pub(super) fn unescaped(printed: &str) -> String {
+    let mut chars = printed.chars().peekable();
+    let mut path = String::with_capacity(printed.len());
+    while let Some(c) = chars.next() {
+        let escaped = chars.next_if(|next| c == '\\' && matches!(next, '\\' | '"'));
+        path.push(escaped.unwrap_or(c));
+    }
+    path
+}
+
 pub(super) fn unknown_to_clang(rel: &str) -> Option<&'static str> {
     match rel.rsplit_once('.')?.1 {
         "inl" | "ipp" | "h++" => Some("c++-header"),
@@ -35,14 +47,14 @@ pub(super) fn unknown_to_clang(rel: &str) -> Option<&'static str> {
 }
 
 pub(super) fn utf16_sources<'text>(
-    root: &'text Path,
+    folders: &'text Folders,
     printed: &'text str,
 ) -> impl Iterator<Item = PathBuf> {
     static UTF16: LazyLock<Regex> =
         LazyLock::new(|| compile(r"UTF-16 \([LB]E\) byte order mark detected in '([^\n]+)'"));
     UTF16
         .captures_iter(printed)
-        .filter_map(|caught| Some(cleaned(&root.join(caught.get(1)?.as_str()))))
+        .filter_map(|caught| Some(folders.find(caught.get(1)?.as_str())))
 }
 
 fn utf16(bytes: &[u8]) -> Option<String> {
@@ -121,10 +133,31 @@ impl Utf8Views {
     }
 }
 
+pub(super) fn other_languages(header: &Path) -> (&'static [&'static str], bool) {
+    static OBJECTIVE_C: LazyLock<Regex> = LazyLock::new(|| {
+        compile(r"(?m)^[ \t]*(?:@(?:interface|protocol|class|import)\b|#[ \t]*import\b)")
+    });
+    static CPP: LazyLock<Regex> = LazyLock::new(|| {
+        compile(
+            r"(?m)^[ \t]*(?:(?:class|namespace|template|using|public|private|protected)\b|#[ \t]*include[ \t]*<[a-z_]+>)|\bstd::",
+        )
+    });
+    if header.extension().is_none_or(|ext| ext != "h") {
+        return (&[], false);
+    }
+    let bytes = std::fs::read(header).unwrap_or_default();
+    let text = utf16(&bytes).unwrap_or_else(|| String::from_utf8_lossy(&bytes).into_owned());
+    if OBJECTIVE_C.is_match(&text) {
+        (&["objective-c-header", "objective-c++-header"], true)
+    } else {
+        (&["c++-header"], CPP.is_match(&text))
+    }
+}
+
 #[derive(Default)]
 pub(super) struct Includers(OnceLock<BTreeMap<String, BTreeSet<String>>>);
 
-fn is_header(rel: &str) -> bool {
+pub(super) fn is_header(rel: &str) -> bool {
     unknown_to_clang(rel).is_some()
         || rel
             .rsplit_once('.')
@@ -197,7 +230,8 @@ fn index(root: &Path) -> BTreeMap<String, BTreeSet<String>> {
             let (Ok(bytes), Some(folder)) = (std::fs::read(source), source.parent()) else {
                 return BTreeSet::new();
             };
-            let text = String::from_utf8_lossy(&bytes);
+            let text = utf16(&bytes)
+                .map_or_else(|| String::from_utf8_lossy(&bytes), std::borrow::Cow::Owned);
             INCLUDE
                 .captures_iter(&text)
                 .filter_map(|include| include.get(1))

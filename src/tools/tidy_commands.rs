@@ -1,0 +1,206 @@
+use std::collections::{BTreeMap, BTreeSet};
+use std::path::{Path, PathBuf};
+use std::sync::{LazyLock, Mutex, OnceLock, PoisonError};
+
+use regex::Regex;
+
+use super::lint_cache::Linted;
+use super::tidy_sources::{cleaned, compile, unescaped};
+use super::{FileFailure, Unusable};
+
+pub(super) const DATABASE: &str = "compile_commands.json";
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub(super) enum Flags {
+    Listed,
+    Alone,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
+pub(super) enum Refusal {
+    Unreadable(String),
+    Unlisted,
+    Gone(String),
+}
+
+impl Refusal {
+    pub(super) fn read(stderr: &str) -> Option<Self> {
+        static GONE: LazyLock<Regex> =
+            LazyLock::new(|| compile(r#"LLVM ERROR: Cannot chdir into "([^\n]*)"!"#));
+        static UNLISTED: LazyLock<Regex> =
+            LazyLock::new(|| compile(r"(?m)^Skipping .+\. Compile command not found\.\r?$"));
+        if stderr.contains("Error while trying to load a compilation database") {
+            let detail = stderr
+                .lines()
+                .find_map(|line| line.strip_prefix("json-compilation-database: "))
+                .unwrap_or("it is not a list of compile commands");
+            return Some(Self::Unreadable(
+                detail.trim().trim_end_matches('.').to_owned(),
+            ));
+        }
+        if let Some(folder) = GONE.captures(stderr).and_then(|caught| caught.get(1)) {
+            return Some(Self::Gone(folder.as_str().to_owned()));
+        }
+        UNLISTED.is_match(stderr).then_some(Self::Unlisted)
+    }
+}
+
+impl std::fmt::Display for Refusal {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Unreadable(detail) => write!(f, "cannot be read ({detail})"),
+            Self::Unlisted => write!(f, "has no command that fits"),
+            Self::Gone(folder) => write!(f, "names the folder {folder}, which does not exist here"),
+        }
+    }
+}
+
+#[derive(Default)]
+struct Refused {
+    files: BTreeSet<String>,
+    unchecked: BTreeSet<String>,
+}
+
+#[derive(Default)]
+pub(super) struct Database {
+    dir: Option<PathBuf>,
+    unreadable: OnceLock<Refusal>,
+    refused: Mutex<BTreeMap<Refusal, Refused>>,
+}
+
+impl Database {
+    pub(super) fn new(dir: Option<PathBuf>) -> Self {
+        Self {
+            dir,
+            ..Self::default()
+        }
+    }
+
+    pub(super) fn dir(&self) -> Option<&Path> {
+        self.dir.as_deref()
+    }
+
+    pub(super) fn unreadable(&self) -> Option<Refusal> {
+        self.unreadable.get().cloned()
+    }
+
+    pub(super) fn refuse(&self, rel: &str, refusal: Refusal, unchecked: bool) {
+        if matches!(refusal, Refusal::Unreadable(_)) {
+            drop(self.unreadable.set(refusal.clone()));
+        }
+        let mut all = self.refused.lock().unwrap_or_else(PoisonError::into_inner);
+        let refused = all.entry(refusal).or_default();
+        _ = refused.files.insert(rel.to_owned());
+        if unchecked {
+            _ = refused.unchecked.insert(rel.to_owned());
+        }
+        drop(all);
+    }
+
+    pub(super) fn report(self, root: &Path, tool: &'static str, linted: &mut Linted) {
+        let Some(dir) = self.dir else {
+            return;
+        };
+        let path = crate::engine::relative(root, &cleaned(&root.join(dir).join(DATABASE)));
+        let refused = self
+            .refused
+            .into_inner()
+            .unwrap_or_else(PoisonError::into_inner);
+        let mut kinds: Vec<(Refusal, Refused)> = Vec::new();
+        for (refusal, next) in refused {
+            match kinds.last_mut() {
+                Some((kind, all))
+                    if std::mem::discriminant(kind) == std::mem::discriminant(&refusal) =>
+                {
+                    all.files.extend(next.files);
+                    all.unchecked.extend(next.unchecked);
+                }
+                _ => kinds.push((refusal, next)),
+            }
+        }
+        for (refusal, all) in kinds {
+            let files = crate::style::plural(all.files.len(), "file");
+            let reason = format!("it {refusal}, so {files} had to be read without a command");
+            let path = path.clone();
+            match all.unchecked.len() {
+                0 => linted.failed.push(FileFailure { tool, path, reason }),
+                unchecked => linted.unusable.push(Unusable {
+                    tool,
+                    path,
+                    reason: format!("{reason}, and {unchecked} of them could not be checked"),
+                }),
+            }
+        }
+    }
+}
+
+pub(super) fn flags_file(root: &Path) -> Vec<String> {
+    std::fs::read_to_string(root.join("compile_flags.txt")).map_or_default(|text| {
+        text.lines()
+            .map(str::trim)
+            .filter(|line| !line.is_empty())
+            .map(str::to_owned)
+            .collect()
+    })
+}
+
+pub(super) fn unknown_flags(printed: &str) -> impl Iterator<Item = String> {
+    static UNKNOWN: LazyLock<Regex> =
+        LazyLock::new(|| compile(r"(?m)^error: unknown argument:? '([^'\n]+)'"));
+    UNKNOWN
+        .captures_iter(printed)
+        .filter_map(|caught| Some(caught.get(1)?.as_str().to_owned()))
+}
+
+pub(super) struct Folders {
+    root: PathBuf,
+    run_in: Vec<PathBuf>,
+}
+
+impl Folders {
+    pub(super) fn read(root: &Path, stderr: &str) -> Self {
+        static COMPILATION_DIR: LazyLock<Regex> =
+            LazyLock::new(|| compile(r#""-fdebug-compilation-dir=((?:[^"\\]|\\.)*)""#));
+        let mut run_in: Vec<PathBuf> = Vec::new();
+        for caught in COMPILATION_DIR.captures_iter(stderr) {
+            let folder = PathBuf::from(unescaped(caught.get(1).map_or("", |dir| dir.as_str())));
+            if !run_in.contains(&folder) {
+                run_in.push(folder);
+            }
+        }
+        Self {
+            root: root.to_path_buf(),
+            run_in,
+        }
+    }
+
+    pub(super) fn known(&self) -> &[PathBuf] {
+        &self.run_in
+    }
+
+    pub(super) fn each(&self, printed: &str) -> impl Iterator<Item = PathBuf> {
+        self.run_in.iter().map(move |folder| folder.join(printed))
+    }
+
+    pub(super) fn find(&self, printed: &str) -> PathBuf {
+        let path = self
+            .run_in
+            .iter()
+            .map(|folder| folder.join(printed))
+            .find(|path| path.is_file())
+            .unwrap_or_else(|| self.root.join(printed));
+        self.inside(cleaned(&path))
+    }
+
+    fn inside(&self, path: PathBuf) -> PathBuf {
+        let root = dunce::simplified(&self.root);
+        if dunce::simplified(&path).starts_with(root) {
+            return path;
+        }
+        let real = |path: &Path| dunce::canonicalize(path).ok();
+        real(&path)
+            .zip(real(root))
+            .and_then(|(path, base)| Some(root.join(path.strip_prefix(base).ok()?)))
+            .unwrap_or(path)
+    }
+}
