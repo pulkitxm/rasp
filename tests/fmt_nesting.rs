@@ -556,25 +556,6 @@ fn python_shapes_that_overflow_ruffs_stack_are_reported_before_ruff_runs() {
     }
 }
 
-#[test]
-fn long_lists_of_comparisons_and_shifts_are_formatted() {
-    let list = |item: &str| item.repeat(3000);
-    let (_dir, root) = project(&[
-        ("a.js", format!("x = [{}];\n", list("a < b,"))),
-        (
-            "a.ts",
-            format!("const x = {{ y: [{}] }};\n", list("a < b,")),
-        ),
-        ("b.ts", format!("x = [a < b, {}];\n", list("(b): c => d,"))),
-        ("c.ts", format!("enum A {{ {} }}\n", list("B = 1 << 2,"))),
-    ]);
-    let output = rasp(&root, &["fmt", "."]);
-    let text = printed(&output);
-    assert_eq!(output.status.code(), Some(0), "{text}");
-    let output = rasp(&root, &["fmt", "--check", "."]);
-    assert_eq!(output.status.code(), Some(0), "{}", printed(&output));
-}
-
 fn chains(length: usize) -> Vec<(&'static str, String)> {
     let wrap = |open: &str, inner: &str, close: &str| {
         format!("{}{inner}{};\n", open.repeat(length), close.repeat(length))

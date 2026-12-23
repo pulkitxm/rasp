@@ -37,7 +37,6 @@ fn grows(kind: AstKind<'_>) -> bool {
             | AstKind::StaticMemberExpression(_)
             | AstKind::ComputedMemberExpression(_)
             | AstKind::CallExpression(_)
-            | AstKind::TSNonNullExpression(_)
             | AstKind::ChainExpression(_)
             | AstKind::IfStatement(_)
     )
