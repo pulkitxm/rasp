@@ -500,3 +500,28 @@ fn fix_says_how_many_dependencies_it_kept() {
     let manifest = std::fs::read_to_string(dir.path().join("package.json")).unwrap();
     assert!(!manifest.contains("left-pad"), "{manifest}");
 }
+
+#[test]
+fn a_lock_file_without_any_peer_keeps_what_another_package_may_need() {
+    for (peers, left) in [
+        ("", &["left-pad"][..]),
+        (r#","peerDependencies":{"other":"1"}"#, &[]),
+    ] {
+        let packages = (0..60)
+            .map(|at| format!(r#","node_modules/p{at}":{{"version":"1.0.0"{peers}}}"#))
+            .collect::<Vec<_>>()
+            .concat();
+        let lock = format!(
+            r#"{{"lockfileVersion":2,"packages":{{"":{{"name":"shop"}},"node_modules/left-pad":{{"version":"1.0.0"}}{packages}}}}}"#
+        );
+        assert_eq!(
+            dependencies_after_fix(
+                Some(("package-lock.json", &lock)),
+                &[],
+                "node a.js",
+                &["left-pad"]
+            ),
+            left
+        );
+    }
+}

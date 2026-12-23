@@ -188,10 +188,18 @@ pub(crate) fn decode(path: &Path, bytes: Vec<u8>) -> String {
 }
 
 pub(crate) fn decode_quietly(bytes: Vec<u8>) -> (String, bool) {
-    let marked = encoding_rs::Encoding::for_bom(&bytes)
-        .filter(|(encoding, _)| *encoding != encoding_rs::UTF_8);
-    if let Some((encoding, _)) = marked {
-        return (encoding.decode(&bytes).0.into_owned(), true);
+    let wide: Option<fn([u8; 2]) -> u16> = match bytes.get(..2) {
+        Some([0xff, 0xfe]) => Some(u16::from_le_bytes),
+        Some([0xfe, 0xff]) => Some(u16::from_be_bytes),
+        _ => None,
+    };
+    if let Some(unit) = wide {
+        let (pairs, _) = bytes.as_chunks::<2>();
+        let units = pairs.iter().skip(1).map(|pair| unit(*pair));
+        let text = char::decode_utf16(units)
+            .map(|char| char.unwrap_or(char::REPLACEMENT_CHARACTER))
+            .collect();
+        return (text, true);
     }
     match String::from_utf8(bytes) {
         Ok(text) => (text, true),

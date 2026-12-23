@@ -1097,7 +1097,7 @@ fn install_metadata(ws: &mut Ws, root: &Path, production: bool, lock: &binaries:
         .collect();
     for package in packages {
         let Some(manifest) = find_manifest(&ws.dir, root, &package) else {
-            if !lock.contains_key(&package) {
+            if lock.get(&package).is_none_or(|known| known.lacks_peers) {
                 _ = ws.unjudged.insert(package.clone());
             }
             let known = binaries::describe(lock, &package, &ws.all);

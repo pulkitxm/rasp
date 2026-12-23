@@ -101,7 +101,10 @@ pub(crate) struct Package {
     pub(crate) binaries: BTreeSet<String>,
     pub(crate) peers: BTreeSet<String>,
     pub(crate) unnamed: bool,
+    pub(crate) lacks_peers: bool,
 }
+
+const ENOUGH_TO_TELL: usize = 50;
 
 pub(crate) type Lock = HashMap<String, Package>;
 
@@ -223,6 +226,7 @@ pub(crate) fn from_json(name: &str, value: &Json) -> Package {
             .into_iter()
             .collect(),
         unnamed: value.get("link").is_some(),
+        lacks_peers: false,
     }
 }
 
@@ -238,6 +242,18 @@ fn npm(text: &str) -> Lock {
         if let Some((_, name)) = path.rsplit_once("node_modules/") {
             add(&mut lock, name, from_json(name, value));
         }
+    }
+    if lock.len() >= ENOUGH_TO_TELL && lock.values().all(|package| package.peers.is_empty()) {
+        let unsure = |(name, package)| {
+            (
+                name,
+                Package {
+                    lacks_peers: true,
+                    ..package
+                },
+            )
+        };
+        return lock.into_iter().map(unsure).collect();
     }
     lock
 }

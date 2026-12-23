@@ -58,6 +58,15 @@ impl Invocation {
         })
     }
 
+    #[expect(
+        clippy::unused_self,
+        clippy::unnecessary_wraps,
+        reason = "matches the signature of the oxlint-enabled method"
+    )]
+    pub(crate) const fn check_config_link(&self, _: &Path) -> Result<()> {
+        Ok(())
+    }
+
     pub(crate) const fn args(&self) -> &[OsString] {
         &[]
     }
@@ -67,6 +76,10 @@ pub(crate) const fn leave_out(_: bool) {}
 
 pub(crate) const fn flag_takes_value(_: &str) -> Option<bool> {
     None
+}
+
+pub(crate) const fn is_config(_: &Path) -> bool {
+    false
 }
 
 pub(crate) fn is_lintable(_: &Path) -> bool {
