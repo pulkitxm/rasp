@@ -8,6 +8,8 @@
 pub mod ast;
 mod block;
 mod diagnostic;
+#[cfg(test)]
+mod differential;
 mod inline;
 mod options;
 mod parse;

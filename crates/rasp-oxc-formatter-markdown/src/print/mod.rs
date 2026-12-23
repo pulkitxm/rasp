@@ -13,6 +13,8 @@ use crate::context::MarkdownFormatContext;
 mod block;
 mod blockquote;
 mod code;
+#[cfg(test)]
+mod differential;
 mod escape;
 mod inline;
 mod line_shape;
