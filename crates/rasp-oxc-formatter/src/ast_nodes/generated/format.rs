@@ -3640,8 +3640,8 @@ impl<'a> Format<'a, JsFormatContext<'a>> for AstNode<'_, 'a, FunctionBody<'a>> {
         let is_suppressed = f.comments().is_span_suppressed(self.span())
             && !f.comments().comments_before(self.span().start).iter().any(|comment| {
                 comment.is_line()
-                    && !(comment.preceded_by_newline()
-                        && matches!(self.parent(), AstNodes::ArrowFunctionExpression(_)))
+                    && !matches!(self.parent(), AstNodes::ArrowFunctionExpression(arrow)
+                        if comment.preceded_by_newline() || arrow.params.items.is_empty() && arrow.params.rest.is_none())
             });
         if is_suppressed {
             format_leading_comments(self.span()).fmt(f);
