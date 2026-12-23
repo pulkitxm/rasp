@@ -49,7 +49,7 @@ impl<'a> FormatWrite<'a> for AstNode<'_, 'a, FormalParameters<'a>> {
                 || is_signature_with_parameters(self)
                 || moves_behind_arrow_parenthesis(self)
                 || matches!(self.parent(), AstNodes::Function(function)
-                    if !matches!(function.parent(), AstNodes::MethodDefinition(_)))
+                    if !function.params.items.is_empty() || !matches!(function.parent(), AstNodes::MethodDefinition(_)))
                     && comments.iter().any(|comment| f.comments().is_type_cast_comment(comment)));
         if !comments.is_empty() && !moves_behind {
             write!(f, [space(), FormatTrailingComments::Comments(comments)]);

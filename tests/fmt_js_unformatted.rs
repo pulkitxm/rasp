@@ -1217,6 +1217,10 @@ const COMMENT_IN_ARRAY_TYPE: &str = "type A = number[ /* one
 two */ ] | string
 ";
 
+const TYPE_COMMENTS_OF_METHODS: &str =
+    "class A { b /** @type {T} */ (a) {} c /** d */ (a) {} constructor /** e */ () {} }
+";
+
 const COMMENTS_IN_FRONT_OF_A_TYPE_COMMENT: &str = "a = b;/** c *//** @type {T} */let d;
 e = f;/** c *//** @type*/let g;
 h = i;/**
@@ -1996,6 +2000,11 @@ fn nested_ternaries_take_time_in_proportion_to_their_depth() {
         let printed = format_stdin(rasp, &["fmt"], options, "a.jsx", &source);
         assert_eq!(printed.matches('?').count(), 60);
     }
+}
+
+#[test]
+fn the_type_comment_of_a_method_leads_its_parameter() {
+    assert_matches_prettier("a.js", TYPE_COMMENTS_OF_METHODS);
 }
 
 #[test]
