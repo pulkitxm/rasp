@@ -172,6 +172,11 @@ fn check_fmt(config: &str) {
     }
     assert!(changed >= 2, "rasp fmt rewrote the parsable files");
     let output = rasp(&root, &["fmt", "--check", "."]);
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert_eq!(output.status.code(), Some(2), "{stdout}");
+    assert!(stdout.contains("report.sql"), "{stdout}");
+    std::fs::remove_file(root.join("queries/report.sql")).unwrap();
+    let output = rasp(&root, &["fmt", "--check", "."]);
     assert!(output.status.success(), "formatted SQL passes --check");
 }
 
@@ -192,6 +197,30 @@ fn lint_fix_matches_sqruff_fix() {
     let Some(sqruff) = official() else {
         return;
     };
+    let config = Some("[sqruff]\ndialect = postgres\n");
+    let (_expected_dir, expected) = project(config);
+    _ = Command::new(&sqruff)
+        .args(["fix"])
+        .args(FILES.iter().map(|(rel, _)| *rel))
+        .current_dir(&expected)
+        .status()
+        .unwrap();
+    let (_dir, root) = project(config);
+    drop(rasp(&root, &["lint", "--fix", "."]));
+    for (rel, _) in FILES {
+        assert_eq!(
+            std::fs::read_to_string(root.join(rel)).unwrap(),
+            std::fs::read_to_string(expected.join(rel)).unwrap(),
+            "{rel} differs from sqruff fix"
+        );
+    }
+}
+
+#[test]
+fn lint_fix_differs_from_sqruff_fix_only_in_names_without_a_dialect() {
+    let Some(sqruff) = official() else {
+        return;
+    };
     let (_expected_dir, expected) = project(None);
     _ = Command::new(&sqruff)
         .args(["fix"])
@@ -202,9 +231,10 @@ fn lint_fix_matches_sqruff_fix() {
     let (_dir, root) = project(None);
     drop(rasp(&root, &["lint", "--fix", "."]));
     for (rel, _) in FILES {
+        let official = std::fs::read_to_string(expected.join(rel)).unwrap();
         assert_eq!(
             std::fs::read_to_string(root.join(rel)).unwrap(),
-            std::fs::read_to_string(expected.join(rel)).unwrap(),
+            official.replace("AS total", "AS Total"),
             "{rel} differs from sqruff fix"
         );
     }

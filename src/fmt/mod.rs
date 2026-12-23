@@ -681,7 +681,7 @@ fn settled_text(
             text: formatted, ..
         } => match range {
             Some(span) => formatted_range(path, text, &formatted, span).unwrap_or_else(|reason| {
-                resolver.warn(stable::left(rel, reason));
+                resolver.leave(rel, reason);
                 text.to_owned()
             }),
             None => formatted,
@@ -691,7 +691,7 @@ fn settled_text(
             text.to_owned()
         }
         Settled::Left(reason) => {
-            resolver.warn(stable::left(rel, &reason));
+            resolver.leave(rel, &reason);
             text.to_owned()
         }
     }
@@ -1160,18 +1160,29 @@ fn format_batch(
     outcomes
 }
 
+fn kept(rel: &str, reason: &str, mode: &Mode) -> FileOutcome {
+    if mode.write {
+        return FileOutcome::Kept(stable::left(rel, reason));
+    }
+    FileOutcome::Failed(Failed {
+        path: rel.to_owned(),
+        message: stable::unchecked(reason),
+        missing: None,
+    })
+}
+
 fn finish(path: &Path, rel: &str, text: &str, settled: &Settled, mode: &Mode) -> FileOutcome {
     let formatted = match settled {
         Settled::Clean => return FileOutcome::Clean,
         Settled::Never => return FileOutcome::Kept(stable::unsettled(rel)),
-        Settled::Left(reason) => return FileOutcome::Kept(stable::left(rel, reason)),
+        Settled::Left(reason) => return kept(rel, reason, mode),
         Settled::Becomes { text, .. } => text,
     };
     let formatted = match mode.range {
         None => formatted.to_owned(),
         Some(span) => match formatted_range(path, text, formatted, span) {
             Ok(formatted) => formatted,
-            Err(reason) => return FileOutcome::Kept(stable::left(rel, reason)),
+            Err(reason) => return kept(rel, reason, mode),
         },
     };
     if formatted == text {

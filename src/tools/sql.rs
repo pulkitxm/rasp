@@ -18,7 +18,10 @@ mod fixed;
 mod guard;
 mod lexer;
 mod limits;
+mod literals;
+mod names;
 mod rules;
+mod trail;
 mod withheld;
 
 pub(crate) fn is_sql(name: &str) -> bool {
@@ -51,6 +54,24 @@ pub(crate) fn keeps_code(path: &Path, before: &str, after: &str) -> Result<bool>
 fn refused(difference: &guard::Difference) -> anyhow::Error {
     anyhow!("formatting would damage {difference}, so the file was left as it is")
 }
+
+#[derive(Debug)]
+pub(crate) struct RefusedFix {
+    path: String,
+    difference: String,
+}
+
+impl std::fmt::Display for RefusedFix {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(
+            f,
+            "{}: the fixes of sqruff would damage {}, so none of them was applied",
+            self.path, self.difference
+        )
+    }
+}
+
+impl std::error::Error for RefusedFix {}
 
 pub(crate) fn in_scope(
     root: &Path,
@@ -128,13 +149,17 @@ fn ignored(root: &Path, ignore: &IgnoreFile, file: &Path) -> bool {
     paths_from_path_with_options(file.to_path_buf(), options).is_empty()
 }
 
-pub(crate) fn fix(_: &Path, files: &[PathBuf]) -> Result<usize> {
+pub(crate) fn fix(files: &[PathBuf]) -> Result<(usize, Vec<anyhow::Error>)> {
+    if files.is_empty() {
+        return Ok((0, Vec::new()));
+    }
     crate::fmt::on_large_stack(|| fix_files(files))
 }
 
-fn fix_files(files: &[PathBuf]) -> usize {
+fn fix_files(files: &[PathBuf]) -> (usize, Vec<anyhow::Error>) {
     quiet();
     let mut fixed = 0;
+    let mut refused = Vec::new();
     for file in files {
         let Ok(text) = std::fs::read_to_string(file) else {
             continue;
@@ -151,12 +176,15 @@ fn fix_files(files: &[PathBuf]) -> usize {
                 crate::skipped::report(file, &format!("it {reason}"));
             }
             Ok(Fixed::Refused(difference)) => {
-                crate::skipped::report(file, &refused(&difference));
+                refused.push(anyhow::Error::new(RefusedFix {
+                    path: crate::skipped::shown(file),
+                    difference: difference.to_string(),
+                }));
             }
             Err(error) => crate::skipped::report(file, &format!("{error:#}")),
         }
     }
-    fixed
+    (fixed, refused)
 }
 
 fn fix_file(file: &Path, text: &str) -> Result<Fixed> {

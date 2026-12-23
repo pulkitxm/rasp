@@ -97,7 +97,11 @@ impl Syntax {
         matches!(self.dialect, DialectKind::Mysql | DialectKind::Mariadb)
     }
 
-    fn escapes_after(self, prefix: &str) -> bool {
+    pub(super) const fn dialect(self) -> DialectKind {
+        self.dialect
+    }
+
+    pub(super) fn escapes_after(self, prefix: &str) -> bool {
         let raw = matches!(
             self.dialect,
             DialectKind::Sparksql | DialectKind::Databricks
@@ -281,10 +285,6 @@ impl<'a> Lexer<'a> {
             never_closed: Vec::new(),
             plain_until: 0,
         }
-    }
-
-    pub(super) const fn between_statements(&self) -> bool {
-        self.place.statement
     }
 
     fn byte(&self, at: usize) -> u8 {

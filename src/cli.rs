@@ -1718,6 +1718,7 @@ impl External {
             self.failures.iter().partition(|(linter, error)| {
                 requested.contains(linter)
                     || error.is::<engine::Unsaved>()
+                    || tools::is_refused_fix(error)
                     || error
                         .downcast_ref::<tools::managed::NotInstalled>()
                         .is_some()
@@ -2662,6 +2663,18 @@ fn format_stdin(
             }
         }
     };
+    if flags.dry()
+        && let Some(reason) = resolver.unchecked()
+    {
+        if level >= LogLevel::Error {
+            writeln!(
+                std::io::stderr().lock(),
+                "error: {}: {reason}",
+                path.display()
+            )?;
+        }
+        return Ok(2);
+    }
     let formatted = formatted.unwrap_or_else(|| text.clone());
     if level >= LogLevel::Warn {
         let mut err = std::io::stderr().lock();

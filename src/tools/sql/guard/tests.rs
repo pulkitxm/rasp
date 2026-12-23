@@ -1,9 +1,10 @@
 use std::sync::{Arc, Mutex};
 
+use hashbrown::HashSet;
 use sqruff_lib::core::config::FluffConfig;
 use sqruff_lib_core::dialects::init::DialectKind;
 
-use super::{Allowed, Case, Changes, compare};
+use super::{Allowed, Case, compare};
 
 fn config(dialect: DialectKind) -> Arc<FluffConfig> {
     static KNOWN: Mutex<Vec<(DialectKind, Arc<FluffConfig>)>> = Mutex::new(Vec::new());
@@ -17,22 +18,16 @@ fn config(dialect: DialectKind) -> Arc<FluffConfig> {
 }
 
 fn check(dialect: DialectKind, before: &str, after: &str) -> Result<(), String> {
-    check_with(dialect, before, after, Changes::default())
+    check_with(dialect, Case::Keywords, before, after)
 }
 
-fn check_with(
-    dialect: DialectKind,
-    before: &str,
-    after: &str,
-    changes: Changes,
-) -> Result<(), String> {
+fn check_with(dialect: DialectKind, case: Case, before: &str, after: &str) -> Result<(), String> {
     let config = config(dialect);
     let allowed = Allowed {
         dialect: config.get_dialect(),
-        case: Case::Keywords,
-        comments_leave_statements: false,
+        case,
         placeholders: false,
-        changes,
+        keywords: Some(&HashSet::new()),
     };
     compare(before, after, &allowed).map_err(|difference| difference.to_string())
 }
@@ -62,7 +57,37 @@ const SAME: &[(DialectKind, &str, &str)] = &[
     (
         DialectKind::Ansi,
         "select a -- c\n, b",
-        "select -- c\n a, b",
+        "select a, -- c\n b",
+    ),
+    (
+        DialectKind::Ansi,
+        "select a, -- c\n b -- d\n",
+        "select a -- c\n , b -- d\n",
+    ),
+    (
+        DialectKind::Ansi,
+        "select a -- c\n -- d\n and b",
+        "select a and -- c\n -- d\n b",
+    ),
+    (
+        DialectKind::Postgres,
+        "select 'a'\n'b'",
+        "select\n    'a'\n    'b'",
+    ),
+    (
+        DialectKind::Bigquery,
+        "select date_diff(a, b, day), extract(day from c), current_date, true",
+        "SELECT date_diff(a, b, DAY), extract(DAY FROM c), CURRENT_DATE, TRUE",
+    ),
+    (
+        DialectKind::Tsql,
+        "select datediff(day, a, b), cast(a as date) from t order by a desc",
+        "SELECT datediff(DAY, a, b), cast(a AS DATE) FROM t ORDER BY a DESC",
+    ),
+    (
+        DialectKind::Postgres,
+        "select day, date, value from t",
+        "select DAY, DATE, VALUE from t",
     ),
     (
         DialectKind::Ansi,
@@ -102,13 +127,80 @@ const SAME: &[(DialectKind, &str, &str)] = &[
     ),
 ];
 
-const HINTS: &[(DialectKind, &str, &str)] = &[(
-    DialectKind::Sparksql,
-    "select /*+ a(1,b c) */ d",
-    "select /*+ a(1, b c) */ d",
-)];
-
 const DIFFERENT: &[(DialectKind, &str, &str)] = &[
+    (
+        DialectKind::Sparksql,
+        "select /*+ a(1,b c) */ d",
+        "select /*+ a(1, b c) */ d",
+    ),
+    (
+        DialectKind::Oracle,
+        "select /*+ index(T ix) */ d",
+        "select /*+ INDEX(T ix) */ d",
+    ),
+    (
+        DialectKind::Oracle,
+        "select --+ index(T ix)\n d",
+        "select --+ INDEX(T ix)\n d",
+    ),
+    (
+        DialectKind::Clickhouse,
+        "select day, date, value from t",
+        "SELECT DAY, DATE, VALUE FROM t",
+    ),
+    (
+        DialectKind::Clickhouse,
+        "select a from t where value = 1",
+        "SELECT a FROM t WHERE VALUE = 1",
+    ),
+    (DialectKind::Clickhouse, "select value", "select VALUE"),
+    (
+        DialectKind::Clickhouse,
+        "select a as date from key",
+        "select a as DATE from key",
+    ),
+    (
+        DialectKind::Bigquery,
+        "select date_diff(day, b, day)",
+        "select date_diff(DAY, b, day)",
+    ),
+    (
+        DialectKind::Mysql,
+        "select a from status where a = 1",
+        "select a from STATUS where a = 1",
+    ),
+    (DialectKind::Ansi, "select name, b", "select NAME, b"),
+    (
+        DialectKind::Bigquery,
+        "select #legacySQL\n a",
+        "#legacySQL\nselect a",
+    ),
+    (
+        DialectKind::Ansi,
+        "select a -- c\n, b",
+        "select -- c\n a, b",
+    ),
+    (
+        DialectKind::Ansi,
+        "select a -- c\n , b, d",
+        "select a , b, -- c\n d",
+    ),
+    (
+        DialectKind::Ansi,
+        "select a -- c\n , b -- d\n from t",
+        "select a , -- c\n -- d\n b from t",
+    ),
+    (
+        DialectKind::Ansi,
+        "select f(a -- c\n) from t",
+        "select f(a) -- c\n from t",
+    ),
+    (DialectKind::Postgres, "select 'a' 'b'", "select 'a'\n'b'"),
+    (
+        DialectKind::Postgres,
+        "select 'a' /* c\n */ 'b'",
+        "select 'a' /* c\n */\n'b'",
+    ),
     (
         DialectKind::Ansi,
         "select 'C:\\', 'as  x, ' from t -- it's",
@@ -285,7 +377,7 @@ const DIFFERENT: &[(DialectKind, &str, &str)] = &[
 
 #[test]
 fn a_change_of_layout_is_no_difference() {
-    for (dialect, before, after) in SAME.iter().chain(HINTS) {
+    for (dialect, before, after) in SAME {
         assert_eq!(check(*dialect, before, after), Ok(()), "{before}");
         assert_eq!(check(*dialect, before, before), Ok(()), "{before}");
     }
@@ -320,43 +412,36 @@ fn a_difference_names_its_line() {
 }
 
 #[test]
-fn a_rule_may_change_what_it_recorded_and_nothing_else() {
-    let mut changes = Changes::default();
-    changes.add(DialectKind::Ansi, "AS");
-    let before = "select a b from t c";
-    let check = |after| check_with(DialectKind::Ansi, before, after, changes.clone());
-    assert_eq!(check("select a as b from t c"), Ok(()));
-    assert_eq!(check(before), Ok(()));
-    assert!(check("select a as b from t as c").is_err());
-    assert!(check("select a as from t c").is_err());
+fn a_moved_comment_is_named() {
+    assert_eq!(
+        check(DialectKind::Bigquery, "select #x\n a", "#x\nselect a"),
+        Err("line 1: `#x` would move to another place".to_owned())
+    );
+    assert_eq!(
+        check(
+            DialectKind::Ansi,
+            "select 1;\nselect a -- c",
+            "select 1;\nselect a"
+        ),
+        Err("line 2: `-- c` would be lost".to_owned())
+    );
+    assert_eq!(
+        check(DialectKind::Ansi, "select a", "select a -- c"),
+        Err("line 1: `-- c` would appear".to_owned())
+    );
 }
 
 #[test]
-fn a_recorded_change_does_not_free_the_same_word_elsewhere() {
-    let mut changes = Changes::default();
-    changes.remove(DialectKind::Ansi, "a");
-    let check = |before, after| check_with(DialectKind::Ansi, before, after, changes.clone());
-    assert_eq!(check("select b, c from t a", "select b, c from t"), Ok(()));
-    assert!(check("select a, b from t a", "select b, a from t").is_err());
-    assert!(check("select a - b, a from t", "select b - a, a from t").is_err());
-}
-
-#[test]
-fn a_string_does_not_become_a_name() {
-    let mut changes = Changes::default();
-    changes.remove(DialectKind::Clickhouse, "'Hello'");
-    changes.add(DialectKind::Clickhouse, "hello");
-    changes.add(DialectKind::Clickhouse, "\"Hello\"");
-    let check = |after| {
-        check_with(
-            DialectKind::Clickhouse,
-            "select 'Hello'",
-            after,
-            changes.clone(),
-        )
-    };
-    assert!(check("select hello").is_err());
-    assert_eq!(check("select \"Hello\""), Ok(()));
+fn the_case_of_a_hint_never_changes() {
+    for case in [Case::Keywords, Case::Calls, Case::Any] {
+        let hint = check_with(
+            DialectKind::Oracle,
+            case,
+            "select /*+ a(b) */ c",
+            "select /*+ A(b) */ c",
+        );
+        assert!(hint.is_err(), "{case:?}");
+    }
 }
 
 #[test]

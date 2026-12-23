@@ -8,8 +8,9 @@ use sqruff_lib::core::linter::linted_file::LintedFile;
 use sqruff_lib_core::dialects::init::DialectKind;
 
 use super::config::{self, Settings};
-use super::guard::{self, Allowed, Case, Changes, Difference};
-use super::rules;
+use super::guard::{self, Allowed, Case, Difference};
+use super::rules::{self, only_moves_text};
+use super::trail::{RuleNames, Trail, known_rules};
 use super::withheld::never_changes_case;
 
 pub(super) const UNPARSABLE: &str = "Unparsable section";
@@ -25,11 +26,7 @@ pub(super) struct Setup {
     linter: Linter,
     config: FluffConfig,
     case: Case,
-    comments_leave_statements: bool,
-}
-
-fn only_moves_text(code: &str) -> bool {
-    code.starts_with("LT") || matches!(code, "CP01" | "CP04" | "JJ01")
+    known_rules: Option<RuleNames>,
 }
 
 fn allowed_case(codes: &[&str], dialect: DialectKind) -> Case {
@@ -123,7 +120,13 @@ impl Setup {
         }
         Ok(Self {
             case: allowed_case(&codes, config.dialect_kind()),
-            comments_leave_statements: codes.contains(&"CV06"),
+            known_rules: known_rules(
+                &config,
+                linter
+                    .get_rulepack()
+                    .map_err(|error| anyhow!("{}", error.value))?
+                    .reference_map(),
+            ),
             linter,
             config,
         })
@@ -155,29 +158,49 @@ impl Setup {
 
     pub(super) fn lint(&self, path: &Path, source: &str) -> Result<LintedFile> {
         let text = source.strip_prefix(BYTE_ORDER_MARK).unwrap_or(source);
-        Ok(self.run(path, text, false)?.0)
+        Ok(self.run(path, text, None)?.0)
     }
 
-    fn run(&self, path: &Path, text: &str, fix: bool) -> Result<(LintedFile, Changes)> {
-        rules::start_recording(only_moves_text);
+    fn run(
+        &self,
+        path: &Path,
+        text: &str,
+        trail: Option<Trail>,
+    ) -> Result<(LintedFile, Option<Trail>)> {
+        let fix = trail.is_some();
+        rules::start_recording(trail);
         let linted = self
             .linter
             .render_string(text, path.to_string_lossy().into_owned(), &self.config)
             .and_then(|rendered| self.linter.lint_rendered(rendered, fix))
             .map_err(|error| anyhow!("{}", error.value));
-        let changes = rules::take_recorded();
-        Ok((linted?, changes))
+        let trail = rules::take_recorded();
+        Ok((linted?, trail))
     }
 
     pub(super) fn fix(&self, path: &Path, source: &str) -> Result<Fixed> {
+        self.fix_with(path, source, |fixed| fixed)
+    }
+
+    fn fix_with(
+        &self,
+        path: &Path,
+        source: &str,
+        change: impl FnOnce(String) -> String,
+    ) -> Result<Fixed> {
         let text = source.strip_prefix(BYTE_ORDER_MARK).unwrap_or(source);
-        let (file, changes) = self.run(path, text, true)?;
+        let trail = Trail::new(
+            text,
+            self.case,
+            self.placeholders(),
+            self.known_rules.clone(),
+        );
+        let (file, trail) = self.run(path, text, Some(trail))?;
         if file.has_parse_or_templating_errors() {
             return Ok(Fixed::Unparsed(self.unparsed(&file)));
         }
         let ending = line_ending(text);
         let mut fixed = String::with_capacity(source.len());
-        fixed.push_str(source.get(..source.len() - text.len()).unwrap_or(""));
         let mut at = 0;
         for patch in file.source_patches() {
             fixed.push_str(text.get(at..patch.source_slice.start).unwrap_or(""));
@@ -190,18 +213,17 @@ impl Setup {
             at = patch.source_slice.end;
         }
         fixed.push_str(text.get(at..).unwrap_or(""));
-        if fixed == source {
-            return Ok(Fixed::Text(fixed));
+        let fixed = change(fixed);
+        if fixed == text {
+            return Ok(Fixed::Text(source.to_owned()));
         }
-        let allowed = Allowed {
-            dialect: self.config.get_dialect(),
-            case: self.case,
-            comments_leave_statements: self.comments_leave_statements,
-            placeholders: self.placeholders(),
-            changes,
-        };
-        Ok(match guard::compare(source, &fixed, &allowed) {
-            Ok(()) => Fixed::Text(fixed),
+        let dialect = self.config.get_dialect();
+        let explained = trail.map_or(Ok(()), |trail| trail.finish(&fixed, dialect));
+        Ok(match explained {
+            Ok(()) => {
+                let mark = source.get(..source.len() - text.len()).unwrap_or("");
+                Fixed::Text([mark, &fixed].concat())
+            }
             Err(difference) => Fixed::Refused(difference),
         })
     }
@@ -220,9 +242,11 @@ pub(super) fn same_code(setup: &Setup, before: &str, after: &str) -> Result<(), 
         &Allowed {
             dialect: setup.config.get_dialect(),
             case: Case::Keywords,
-            comments_leave_statements: false,
             placeholders: setup.placeholders(),
-            changes: Changes::default(),
+            keywords: None,
         },
     )
 }
+
+#[cfg(test)]
+mod tests;

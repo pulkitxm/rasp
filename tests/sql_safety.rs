@@ -699,3 +699,404 @@ fn an_unparsable_file_is_named_whatever_the_config_says() {
         assert_eq!(read(dir.path(), "bad.sql"), text);
     }
 }
+
+#[test]
+fn a_check_of_a_file_that_cannot_be_parsed_fails() {
+    let broken = "SELECT a FROM {{ ref('x') }};\n";
+    let dir = project(&[("bad.sql", broken), ("good.sql", "SELECT a FROM t;\n")]);
+    let message = "the file could not be parsed as ansi SQL at line 1, so it was not checked";
+    for args in [
+        &["fmt", "--check", "."][..],
+        &["fmt", "--check", "bad.sql"],
+        &["fmt", "--diff", "."],
+        &["fmt", "-l", "."],
+    ] {
+        let output = rasp(dir.path(), args);
+        assert_eq!(output.status.code(), Some(2), "{args:?}: {output:?}");
+        assert!(shown(&output).contains("bad.sql"), "{args:?}: {output:?}");
+        assert!(shown(&output).contains(message), "{args:?}: {output:?}");
+        assert!(!shown(&output).contains("good.sql"), "{args:?}: {output:?}");
+    }
+    let args = ["fmt", "--check", "--stdin-filepath", "x.sql"];
+    let output = with_stdin(dir.path(), &args, broken);
+    assert_eq!(output.status.code(), Some(2), "{output:?}");
+    assert!(shown(&output).contains(&format!("error: x.sql: {message}")));
+    let output = rasp(dir.path(), &["fmt", "--check", "good.sql"]);
+    assert_eq!(output.status.code(), Some(0), "{output:?}");
+}
+
+#[test]
+fn a_check_of_a_range_that_is_refused_fails() {
+    let text = "SELECT\n    a\n    , b\nFROM t;\n";
+    let dir = project(&[(".sqruff", &config("ansi", "layout")), ("a.sql", text)]);
+    let output = rasp(dir.path(), &["fmt", "--check", "--range", "3-3", "a.sql"]);
+    assert_eq!(output.status.code(), Some(2), "{output:?}");
+    let message = "the file needs more than the chosen lines to be formatted";
+    assert!(shown(&output).contains(message), "{output:?}");
+    let args = [
+        "fmt",
+        "--check",
+        "--range",
+        "3-3",
+        "--stdin-filepath",
+        "a.sql",
+    ];
+    let output = with_stdin(dir.path(), &args, text);
+    assert_eq!(output.status.code(), Some(2), "{output:?}");
+}
+
+#[test]
+fn a_refused_fix_says_what_was_refused_and_fails_every_time() {
+    let text = "SELECT 'C:\\', 'as  x, ' FROM t -- it's\n";
+    let line = "rasp: a.sql: the fixes of sqruff would damage line 1: `-- it' AS s` would appear, so none of them was applied\n";
+    for others in [&[][..], &[("b.sql", "SELECT  b FROM t;\n")]] {
+        for args in [
+            &["lint", "--fix", "."][..],
+            &["lint", "--fix", "a.sql"],
+            &["lint", "--fix", "--exit-zero", "."],
+        ] {
+            let mut files = vec![("a.sql", text)];
+            files.extend(others);
+            let dir = project(&files);
+            for _ in 0..2 {
+                let output = rasp(dir.path(), args);
+                assert_eq!(output.status.code(), Some(2), "{args:?}: {output:?}");
+                assert_eq!(stderr(&output).matches(line).count(), 1);
+                assert!(!shown(&output).contains("formatting would"), "{output:?}");
+                assert_eq!(read(dir.path(), "a.sql"), text);
+            }
+            if !others.is_empty() && args.contains(&".") {
+                assert_eq!(read(dir.path(), "b.sql"), "SELECT b FROM t;\n");
+            }
+        }
+    }
+}
+
+#[test]
+fn names_keep_their_case_without_a_dialect() {
+    let text =
+        "SELECT\n    a AS A,\n    Foo,\n    b AS b\nFROM t\nINNER JOIN Bar ON t.id = Bar.id;\n";
+    for settings in [
+        "",
+        "[sqruff]\n",
+        "[sqruff]\nrules = all\n",
+        "[sqruff]\nrules = CP02,AL09\n",
+    ] {
+        let dir = project(&[(".sqruff", settings), ("a.sql", text)]);
+        for args in [&["lint", "--fix", "."][..], &["fmt", "."]] {
+            drop(rasp(dir.path(), args));
+            assert_eq!(read(dir.path(), "a.sql"), text, "{settings:?} {args:?}");
+        }
+    }
+    for dialect in [
+        "redshift",
+        "sparksql",
+        "databricks",
+        "mysql",
+        "tsql",
+        "bigquery",
+    ] {
+        assert_eq!(fixed(dialect, "CP02,AL09", text), text, "{dialect}");
+    }
+    let folded = fixed("postgres", "CP02", text);
+    assert!(
+        folded.contains("INNER JOIN bar ON t.id = bar.id"),
+        "{folded}"
+    );
+}
+
+#[test]
+fn strings_keep_their_quotes_where_a_setting_can_make_them_names() {
+    let text = "SELECT \"a\", 'b', \"c\" FROM t;\n";
+    for dialect in [
+        "ansi",
+        "sparksql",
+        "databricks",
+        "mysql",
+        "mariadb",
+        "postgres",
+    ] {
+        assert_eq!(fixed(dialect, "CV10", text), text, "{dialect}");
+    }
+    assert_eq!(
+        fixed("bigquery", "CV10", text),
+        "SELECT \"a\", \"b\", \"c\" FROM t;\n"
+    );
+}
+
+#[test]
+fn columns_named_like_keywords_keep_their_case() {
+    let text = "SELECT day, date, value, name FROM t WHERE value = 1;\n";
+    for dialect in ["clickhouse", "ansi", "mysql", "bigquery", "tsql", "sqlite"] {
+        for result in formatted(dialect, "", text) {
+            for name in ["day", "date", "value", "name"] {
+                assert!(result.contains(name), "{dialect}: {result}");
+            }
+            assert!(result.contains("value = 1"), "{dialect}: {result}");
+        }
+    }
+}
+
+#[test]
+fn a_type_that_looks_like_a_name_does_not_stop_the_other_fixes() {
+    for (dialect, text, fixed) in [
+        (
+            "bigquery",
+            "SELECT a!=1, ARRAY<string>['b'] AS c, CAST(d AS INT64) AS e FROM t;\n",
+            "ARRAY<STRING>['b']",
+        ),
+        (
+            "tsql",
+            "DECLARE @a AS datetime = GETDATE();\nSELECT b!=1, CAST(b AS INT) FROM t;\n",
+            "@a AS DATETIME",
+        ),
+        (
+            "redshift",
+            "CREATE EXTERNAL FUNCTION f(varchar)\nRETURNS INT\nIMMUTABLE\nLAMBDA 'f'\nIAM_ROLE 'r';\nSELECT a!=1 FROM t;\n",
+            "(VARCHAR)",
+        ),
+    ] {
+        let rules = "[sqruff:rules:capitalisation.types]\nextended_capitalisation_policy = upper\n";
+        let settings = format!("{}{rules}", config(dialect, "CP05,CV01"));
+        let dir = project(&[(".sqruff", &settings), ("a.sql", text)]);
+        let output = rasp(dir.path(), &["lint", "--fix", "."]);
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert!(!stderr.contains("damage"), "{dialect}: {stderr}");
+        assert!(read(dir.path(), "a.sql").contains(fixed), "{dialect}");
+    }
+}
+
+#[test]
+fn an_argument_named_like_a_keyword_keeps_its_case() {
+    let words = [
+        "abs", "action", "day", "month", "name", "source", "status", "type", "value",
+    ];
+    let prior = "SELECT a, (prior + 1) FROM t;\n";
+    let columns = words.map(|word| format!("f({word}), g(a, {word}), h({word} = 1)"));
+    let text = format!("SELECT {} FROM t;\n", columns.join(", "));
+    for dialect in [
+        "ansi",
+        "bigquery",
+        "clickhouse",
+        "duckdb",
+        "mysql",
+        "redshift",
+        "sparksql",
+        "sqlite",
+        "trino",
+        "tsql",
+    ] {
+        for result in formatted(dialect, "", &text) {
+            assert_eq!(squeezed(&result), squeezed(&text), "{dialect}");
+        }
+        for result in formatted(dialect, "CP01", prior) {
+            assert_eq!(result.contains("PRIOR"), dialect == "redshift", "{dialect}");
+        }
+        let dir = project(&[
+            (".sqruff", &config(dialect, "CP01")),
+            ("a.sql", "SELECT f(a, value) FROM t;\n"),
+        ]);
+        assert!(
+            rasp(dir.path(), &["lint", "."]).status.success(),
+            "{dialect}"
+        );
+    }
+}
+
+#[test]
+fn keywords_between_names_still_change_their_case() {
+    for (dialect, text, fixed) in [
+        (
+            "bigquery",
+            "SELECT * FROM t WHERE a IS NOT distinct FROM b;\n",
+            "IS NOT DISTINCT FROM",
+        ),
+        (
+            "ansi",
+            "CREATE TABLE a (b INT REFERENCES c (d) ON DELETE RESTRICT on update cascade);\n",
+            "ON UPDATE CASCADE",
+        ),
+        (
+            "mysql",
+            "SELECT sql_cache * FROM t;\n",
+            "SELECT SQL_CACHE *",
+        ),
+        (
+            "bigquery",
+            "SELECT DATE_TRUNC(a, month), EXTRACT(day FROM a) FROM t;\n",
+            "DATE_TRUNC(a, MONTH), EXTRACT(DAY FROM a)",
+        ),
+    ] {
+        for result in formatted(dialect, "CP01,LT01", text) {
+            assert!(squeezed(&result).contains(fixed), "{dialect}: {result}");
+        }
+    }
+}
+
+#[test]
+fn a_comment_never_swallows_the_statement_after_it() {
+    let text = "SELECT a FROM t;\n\n-- a comment\n; ;SELECT b!=1 FROM t;   ;\n";
+    let dir = project(&[(".sqruff", &config("tsql", "all")), ("a.sql", text)]);
+    let output = rasp(dir.path(), &["lint", "--fix", "."]);
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(stderr.contains("`SELECT` would be lost"), "{stderr}");
+    assert_eq!(output.status.code(), Some(2));
+    assert_eq!(read(dir.path(), "a.sql"), text);
+}
+
+#[test]
+fn every_keyword_of_a_statement_changes_its_case() {
+    let merge = "MERGE INTO a USING b ON a.c = b.c WHEN matched THEN delete;\n";
+    let trim = "SELECT TRIM(both FROM a) FROM b;\n";
+    let nested = "SELECT * FROM (select * FROM t) AS u;\n";
+    let mut checked = 0;
+    for dialect in [
+        "ansi",
+        "bigquery",
+        "clickhouse",
+        "databricks",
+        "duckdb",
+        "mysql",
+        "redshift",
+        "sparksql",
+        "teradata",
+        "trino",
+        "tsql",
+    ] {
+        for text in [merge, trim, nested] {
+            let dir = project(&[(".sqruff", &config(dialect, "CP01")), ("a.sql", text)]);
+            let lint = rasp(dir.path(), &["lint", "."]);
+            let found = String::from_utf8_lossy(&lint.stdout);
+            if found.contains("parse") || !found.contains("CP01") {
+                continue;
+            }
+            checked += 1;
+            assert!(
+                rasp(dir.path(), &["fmt", "."]).status.success(),
+                "{dialect}"
+            );
+            let result = read(dir.path(), "a.sql");
+            for word in ["matched", "delete", "both", "select"] {
+                assert!(!result.contains(word), "{dialect}: {result}");
+            }
+        }
+    }
+    assert!(checked >= 25, "{checked}");
+}
+
+#[test]
+fn a_comment_before_distinct_does_not_stop_the_other_fixes() {
+    let text = "SELECT\n    -- each user once\n    DISTINCT user_id\nfrom\n    safe_user\n";
+    for result in formatted("ansi", "", text) {
+        assert!(
+            squeezed(&result).contains("-- each user once DISTINCT user_id"),
+            "{result}"
+        );
+        assert!(result.contains("FROM"), "{result}");
+    }
+}
+
+#[test]
+fn an_operator_stays_in_one_piece() {
+    for (text, fixed) in [
+        (
+            "SELECT COUNT(DISTINCT (a || b)) FROM t;\n",
+            "DISTINCT a || b",
+        ),
+        (
+            "SELECT COUNT(DISTINCT (a != b)) FROM t;\n",
+            "DISTINCT a != b",
+        ),
+        ("SELECT DISTINCT (a || b) AS x, c FROM t;\n", "a || b"),
+        ("SELECT DISTINCT (a>=b) FROM t;\n", "a >= b"),
+        (
+            "SELECT a::int, CAST(b || c AS text) FROM t;\n",
+            "(b || c)::text",
+        ),
+        (
+            "SELECT a::int, CAST(b >= c AS text) FROM t;\n",
+            "(b >= c)::text",
+        ),
+    ] {
+        let dir = project(&[(".sqruff", &config("postgres", "all")), ("a.sql", text)]);
+        let output = rasp(dir.path(), &["lint", "--fix", "."]);
+        assert!(!shown(&output).contains("damage"), "{text}: {output:?}");
+        let result = read(dir.path(), "a.sql");
+        assert!(squeezed(&result).contains(fixed), "{result}");
+    }
+}
+
+#[test]
+fn a_type_of_many_words_is_not_cut() {
+    for text in [
+        "SELECT CAST(a AS int), b::timestamp AT TIME ZONE 'UTC' AS c FROM t;\n",
+        "SELECT CAST(a AS date), (b::timestamptz AT TIME ZONE 'UTC')::date FROM t;\n",
+        "SELECT CAST(a AS date), b::interval day FROM t;\n",
+    ] {
+        for dialect in ["postgres", "duckdb"] {
+            for result in formatted(dialect, "CV11", text) {
+                assert_eq!(squeezed(&result), squeezed(text), "{dialect}");
+            }
+        }
+    }
+}
+
+#[test]
+fn words_that_sqruff_takes_for_aliases_stay() {
+    for (dialect, text) in [
+        ("mysql", "SELECT binary a FROM t;\n"),
+        ("ansi", "SELECT unique a FROM t;\n"),
+        ("ansi", "SELECT a FROM t final;\n"),
+        ("ansi", "SELECT t.a FROM t semi JOIN u USING (a);\n"),
+    ] {
+        for result in formatted(dialect, "AL01,AL02,AL05,AM05", text) {
+            assert_eq!(squeezed(&result), squeezed(text), "{dialect}");
+        }
+    }
+}
+
+#[test]
+fn a_hint_keeps_every_byte() {
+    for (dialect, hint) in [
+        ("sparksql", "/*+ broadcast(T,  u) , Coalesce(3) */"),
+        ("databricks", "/*+ repartition(3,A) */"),
+        ("oracle", "/*+ index(T  ix) */"),
+        ("mysql", "/*+ no_merge(T,u) */"),
+    ] {
+        let text = format!("select {hint} a,b from t;\n");
+        for rules in ["", "all", "CP03,CP05,LT01"] {
+            for result in formatted(dialect, rules, &text) {
+                assert!(result.contains(hint), "{dialect} {rules}: {result}");
+            }
+        }
+    }
+}
+
+#[test]
+fn a_comment_stays_between_its_words() {
+    let long = "a_very_long_name_of_a_column_that_goes_on, another_long_name_of_a_column";
+    let text = format!("SELECT {long} #legacySQL\nFROM t;\n");
+    for result in formatted("bigquery", "", &text) {
+        let place = |word: &str| result.find(word).unwrap();
+        assert!(place("another") < place("#legacySQL"), "{result}");
+        assert!(place("#legacySQL") < place("FROM"), "{result}");
+    }
+    for result in formatted(
+        "ansi",
+        "layout",
+        "SELECT\n    a -- one\n    , b -- two\nFROM t;\n",
+    ) {
+        assert_eq!(result, "SELECT\n    a, -- one\n    b -- two\nFROM t;\n");
+    }
+}
+
+#[test]
+fn strings_side_by_side_are_not_joined() {
+    let long = "a long text that takes a lot of room on this line";
+    let text = format!("SELECT '{long}' '{long}' FROM t;\n");
+    let dir = project(&[(".sqruff", &config("postgres", "")), ("a.sql", &text)]);
+    for args in [&["fmt", "."][..], &["lint", "--fix", "."]] {
+        drop(rasp(dir.path(), args));
+        assert!(read(dir.path(), "a.sql").contains(&format!("'{long}' '{long}'")));
+    }
+}

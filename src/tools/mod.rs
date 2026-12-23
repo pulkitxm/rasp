@@ -246,6 +246,16 @@ fn not_emptied(text: &str, formatted: String) -> Result<String> {
 }
 
 #[cfg(feature = "sql")]
+pub(crate) fn is_refused_fix(error: &anyhow::Error) -> bool {
+    error.is::<sql::RefusedFix>()
+}
+
+#[cfg(not(feature = "sql"))]
+pub(crate) const fn is_refused_fix(_: &anyhow::Error) -> bool {
+    false
+}
+
+#[cfg(feature = "sql")]
 pub(crate) fn keeps_code(path: &Path, before: &str, after: &str) -> bool {
     !sql::is_sql(&path.to_string_lossy()) || sql::keeps_code(path, before, after).unwrap_or(false)
 }
@@ -897,8 +907,6 @@ fn run_fixers(
             .collect()
     };
     let fixers: &[(Linter, Fixer<'_>)] = &[
-        #[cfg(feature = "sql")]
-        (Linter::Sqruff, &sql::fix),
         (Linter::Clippy, &|root, files| {
             rust::fix(root, files, online)
         }),
@@ -909,6 +917,14 @@ fn run_fixers(
         (Linter::Rubocop, &ruby::fix),
     ];
     let mut fixed = 0;
+    #[cfg(feature = "sql")]
+    match sql::fix(&sources(Linter::Sqruff)) {
+        Ok((count, refused)) => {
+            fixed += count;
+            unfixed.extend(refused.into_iter().map(|error| (Linter::Sqruff, error)));
+        }
+        Err(error) => unfixed.push((Linter::Sqruff, error)),
+    }
     for &(fixer, run) in fixers {
         let sources = sources(fixer);
         if sources.is_empty() {
@@ -951,6 +967,9 @@ pub(crate) fn lint(
             found = collect(root, config, files, options, jobs, &mut failures);
         }
     }
+    let (refused, unfixed): (Vec<_>, Vec<_>) = unfixed
+        .into_iter()
+        .partition(|(_, error)| is_refused_fix(error));
     for (linter, error) in unfixed {
         if failures.iter().any(|(failed, _)| *failed == linter) {
             continue;
@@ -965,6 +984,7 @@ pub(crate) fn lint(
         };
         failures.push((linter, error));
     }
+    failures.extend(refused);
     let mut texts: BTreeMap<String, (String, LineIndex)> = BTreeMap::new();
     for mut item in found {
         item.rule = reported_rule(config, item.rule);

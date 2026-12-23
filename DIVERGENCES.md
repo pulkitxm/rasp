@@ -409,11 +409,24 @@ FROM t;
 ```
 
 rasp keeps such a column on its own line. It also reads every SQL file before
-and after a fix with a reader of its own. When a word, a string, an operator or
-a comment is lost, added or changed without a rule that is meant to do so, the
-file stays as it was and rasp names it with the line. sqruff also turns
+and after a fix with a reader of its own. It follows each fix that adds, removes
+or changes code from rule to rule, and expects exactly that change at exactly
+that place. When a word, a string, an operator or a comment is lost, added,
+moved or changed anywhere else, the file stays as it was, rasp names it with the
+line, and the run ends with exit code 2. `rasp fmt --check` also ends with exit
+code 2 for a file that could not be parsed or checked. sqruff also turns
 all line breaks of a file with Windows line endings into `\n`, those inside
 strings too; rasp changes only the parts that a rule fixed.
+
+## SQL: comments and hints stay where they are
+
+sqruff 0.44.0 moves a comment at the end of a line that is too long above that
+line, and `DISTINCT` in front of a comment that follows `SELECT`. In BigQuery
+this can put `#legacySQL` in front of a query, where it chooses another
+language. rasp leaves the comment behind its word, so `LT05` and `LT10` still
+report the line. Only a comma or an operator may move past a comment, as `LT03`
+and `LT04` do. A hint such as `/*+ BROADCAST(t) */` keeps every byte, also in
+Spark and Databricks, where sqruff changes its spaces and its case.
 
 ## SQL: a fix that can change the result of a query is only reported
 
@@ -448,7 +461,15 @@ report. For the rules it does apply, it leaves out the fixes that are not safe:
   `FOR XML`. `AL09` works only in dialects that fold the case of names, since
   the others name the result after the table without the alias.
 - `CP02` changes names only in dialects that fold their case, and never a name
-  with letters outside ASCII or the JSON path of an Oracle column.
+  with letters outside ASCII or the JSON path of an Oracle column. Without a
+  `dialect` rasp cannot know whether case counts, so `CP02` and `AL09` only
+  report then. The same goes for Redshift, since rasp cannot see whether
+  `enable_case_sensitive_identifier` is on, and for Trino and Athena, which name
+  a column of the result as the query spells it.
+- In BigQuery sqruff reads a word such as `day` in the brackets of any call as a
+  part of a date, so the column in `f(a, day)` becomes `DAY`. Where the dialect
+  does not fold case and the function takes no such part, `CP01` does not report
+  the name, and `CP03` and `CP05` report it without changing it.
 - `CP05` changes only types that rasp knows, and `CP03` in BigQuery only its own
   functions. In ClickHouse they change nothing.
 - `ST08` keeps the brackets of a row and of a subquery.
@@ -456,8 +477,12 @@ report. For the rules it does apply, it leaves out the fixes that are not safe:
   error without it.
 - `CV02` changes functions only in queries, and keeps `NVL` in Oracle.
 - `CV06` and `ST12` leave MySQL files with a `DELIMITER` command alone.
-- `CV10` writes double quotes only where they mean a string, and keeps the quotes
-  of `ADD FILE` and `ADD JAR`.
+- `CV10` changes quotes only in BigQuery, Hive and Impala, and keeps those of
+  `ADD FILE` and `ADD JAR`. Elsewhere double quotes mean a name, or a setting can
+  make them mean one, such as `ANSI_QUOTES` in MySQL and
+  `spark.sql.ansi.doubleQuotedIdentifiers` in Spark.
+- A fix that would change the value of a string, or touch a comment, is never
+  applied.
 - `CV11` changes nothing in ClickHouse, writes `::` only where the dialect has it,
   and does not rewrite a cast that is followed by `[`, `.` or `:`, nor from or to
   `CONVERT`.
