@@ -430,3 +430,44 @@ fn a_comment_before_while_goes_into_the_condition() {
 fn comments_around_the_semicolon_in_front_of_else_stay() {
     matches_prettier("comments-before-semicolon-and-else.js");
 }
+
+fn assert_formats(name: &str, cases: &[(&str, &str)]) {
+    let rasp = Path::new(env!("CARGO_BIN_EXE_rasp"));
+    for (text, expected) in cases {
+        assert_eq!(
+            format_stdin(rasp, &["fmt"], name, text),
+            *expected,
+            "{text}"
+        );
+        assert_eq!(format_stdin(rasp, &["fmt"], name, expected), *expected);
+    }
+}
+
+fn assert_keeps(name: &str, texts: &[&str]) {
+    for text in texts {
+        assert_formats(name, &[(text, text)]);
+    }
+}
+
+#[test]
+fn a_comment_in_a_nested_closing_tag_does_not_become_text() {
+    let line =
+        "a = (\n  <A>\n    <B>x</B // first\n    >\n    <C.D></C.D // second\n    >\n  </A>\n);\n";
+    let block = "a = (\n  <A>\n    text <B>x</B\n    /* c */\n    > more\n  </A>\n);\n";
+    assert_formats(
+        "tags.jsx",
+        &[
+            (line, line),
+            (
+                "a = <A><B>x</B // first\n><C.D></C.D // second\n></A>;\n",
+                line,
+            ),
+            (block, block),
+            ("a = <A>text <B>x</B\n/* c */\n> more</A>;\n", block),
+        ],
+    );
+    assert_formats(
+        "tag.jsx",
+        &[("a = <B>x</B // c\n>;\n", "a = <B>x</B>; // c\n")],
+    );
+}
