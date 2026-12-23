@@ -351,6 +351,16 @@ fn code_after_a_header_is_no_key() {
             ),
         ),
         (
+            "sniff.test.js",
+            format!(
+                "assert.equal(sniff('{}'), 'pem');\nassert.equal(sniff('{}.{}.{}'), 'token');\nassert.equal(sniff('-----END PRIVATE KEY-----'), 'pem');\n",
+                header(""),
+                "eyJhbGciOiJIUzI1NiJ9",
+                "eyJzdWIiOiIxIn0",
+                pieces(&short_key(), 38).join("-")
+            ),
+        ),
+        (
             "names.go",
             format!(
                 "strings.HasPrefix(pem, \"{}\")\nkey, err := ParsePrivateKeyPKCS8PEM(pem)\nother, err := ParsePKCS1PrivateKeyPEM(pem)\nthird, err := X509Certificate2FromPEM(pem)\n// -----END PRIVATE KEY-----\n",

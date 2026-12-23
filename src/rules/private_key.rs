@@ -27,6 +27,7 @@ const EVEN_PIECES: usize = 44;
 const EVEN_WIDTHS: Range<usize> = 8..40;
 const FIRST_GAP: usize = 300;
 const GAP: usize = 80;
+const WEB_TOKEN_START: &str = "eyJ";
 const KEY_STARTS: [&str; 2] = ["b3BlbnNz", "MC4CAQAw"];
 
 pub(super) struct Block<'a> {
@@ -124,6 +125,7 @@ fn holds_pieces(body: &str) -> bool {
     let pieces: Vec<_> = piece
         .find_iter(body)
         .map(|piece| (piece.start(), piece.as_str()))
+        .take_while(|(_, piece)| !piece.starts_with(WEB_TOKEN_START))
         .collect();
     let is_long = |piece: &str| {
         piece.len() >= LONG_PIECE
