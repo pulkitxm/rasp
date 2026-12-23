@@ -62,7 +62,7 @@ fn a_cargo_workspace_that_cannot_load_keeps_the_findings_of_the_others() {
         ("b/src/lib.rs", LIBRARY),
     ]);
     let (code, stdout, stderr) = lint(&root, &["--output-format", "concise", "."]);
-    assert_eq!(code, Some(0), "{stdout}{stderr}");
+    assert_eq!(code, Some(2), "{stdout}{stderr}");
     assert!(
         stdout.contains("b/src/lib.rs:1:19: warning [clippy/ptr_arg]"),
         "{stdout}{stderr}"
@@ -348,7 +348,7 @@ fn a_crate_that_cannot_build_is_reported_next_to_the_findings_of_the_others() {
         ("stuck/src/lib.rs", LIBRARY),
     ]);
     let (code, stdout, stderr) = lint(&root, &["--output-format", "concise", "."]);
-    assert_eq!(code, Some(0), "{stdout}{stderr}");
+    assert_eq!(code, Some(2), "{stdout}{stderr}");
     assert!(
         stdout.contains("good/src/lib.rs:1:19: warning [clippy/ptr_arg]"),
         "{stdout}{stderr}"
@@ -395,7 +395,7 @@ fn a_php_project_with_a_broken_mago_config_keeps_the_findings_of_the_others() {
         ("b/index.php", text),
     ]);
     let (code, stdout, stderr) = lint(&root, &["--output-format", "concise", "."]);
-    assert_eq!(code, Some(1), "{stdout}{stderr}");
+    assert_eq!(code, Some(2), "{stdout}{stderr}");
     assert!(
         stdout.contains("b/index.php:3:1: error [mago/no-eval]"),
         "{stdout}{stderr}"

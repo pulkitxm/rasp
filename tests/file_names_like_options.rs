@@ -234,7 +234,7 @@ fn a_named_file_that_is_not_unicode_is_never_reported_as_clean() {
         (name(b"p\xff/a.sh"), 2, "p\u{fffd}/a.sh was not linted"),
         (name(b"d\xff/a.js"), 1, "debugger"),
         (name(b"d\xff"), 1, "debugger"),
-        (name(b"p\xff"), 1, "F401"),
+        (name(b"p\xff"), 2, "F401"),
     ] {
         for actions in [false, true] {
             let mut command = Command::new(env!("CARGO_BIN_EXE_rasp"));

@@ -280,6 +280,12 @@ fn vet(go: &Path, root: &Path, module: &Path, online: bool) -> Result<Vetted> {
     Ok(Vetted { found, broken })
 }
 
+const TIDY_FAILED: &str = "go mod tidy failed in";
+
+pub(crate) fn is_only_untidied(failure: &FileFailure) -> bool {
+    failure.tool == Linter::Govet.tool() && failure.reason.starts_with(TIDY_FAILED)
+}
+
 fn tidy(go: &Path, root: &Path, module: &Path, online: bool) -> Result<Option<Found>> {
     let output = go_command(go, module, online)
         .args(["mod", "tidy", "-diff"])
@@ -291,7 +297,7 @@ fn tidy(go: &Path, root: &Path, module: &Path, online: bool) -> Result<Option<Fo
     if output.stdout.is_empty() {
         let message = super::reason(&output);
         bail!(
-            "go mod tidy failed in {}: {message}{}",
+            "{TIDY_FAILED} {}: {message}{}",
             module.display(),
             offline_hint(online, &String::from_utf8_lossy(&output.stderr))
         );

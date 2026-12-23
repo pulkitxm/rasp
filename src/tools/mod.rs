@@ -132,6 +132,13 @@ impl std::fmt::Display for FileFailure {
 
 impl std::error::Error for FileFailure {}
 
+pub(crate) fn left_unchecked(failure: &anyhow::Error) -> bool {
+    !failure.is::<FixFailure>()
+        && !failure
+            .downcast_ref::<FileFailure>()
+            .is_some_and(golang::is_only_untidied)
+}
+
 #[derive(Debug)]
 pub(crate) struct FixFailure {
     tool: &'static str,

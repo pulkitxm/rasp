@@ -54,7 +54,7 @@ fn lint(root: &Path, args: &[&str], env: &[(&str, &Path)]) -> (Option<i32>, Stri
 }
 
 #[test]
-fn an_engine_that_cannot_run_on_a_discovered_file_is_a_warning() {
+fn an_engine_that_cannot_run_on_a_discovered_file_keeps_the_findings_of_the_others() {
     let (_dir, root) = project(&[("app.py", "import os\n"), ("Dockerfile", "FROM alpine\n")]);
     let broken = script(
         &root,
@@ -62,7 +62,7 @@ fn an_engine_that_cannot_run_on_a_discovered_file_is_a_warning() {
         "echo 'config is invalid' >&2\nexit 1\n",
     );
     let (code, stdout, stderr) = lint(&root, &["."], &[("RASP_HADOLINT", &broken)]);
-    assert_eq!(code, Some(1), "{stdout}{stderr}");
+    assert_eq!(code, Some(2), "{stdout}{stderr}");
     assert!(stdout.contains("F401"), "{stdout}");
     assert!(
         stderr.contains(
@@ -74,7 +74,7 @@ fn an_engine_that_cannot_run_on_a_discovered_file_is_a_warning() {
 }
 
 #[test]
-fn an_engine_that_cannot_run_on_a_file_named_on_the_command_line_fails_the_run() {
+fn an_engine_that_cannot_run_fails_the_run() {
     let (_dir, root) = project(&[("Dockerfile", "FROM alpine\n")]);
     let broken = script(
         &root,
@@ -88,7 +88,7 @@ fn an_engine_that_cannot_run_on_a_file_named_on_the_command_line_fails_the_run()
         "{stderr}"
     );
     let (code, _, stderr) = lint(&root, &[], &[("RASP_HADOLINT", &broken)]);
-    assert_eq!(code, Some(0), "{stderr}");
+    assert_eq!(code, Some(2), "{stderr}");
 }
 
 const VET: &str = r#"case "$1" in
@@ -279,7 +279,7 @@ fi
 "#;
     let go = script(&root, "fake-go", &format!("{broken}{VET}"));
     let (code, stdout, stderr) = lint(&root, &["."], &[("RASP_GO", &go)]);
-    assert_eq!(code, Some(1), "{stdout}{stderr}");
+    assert_eq!(code, Some(2), "{stdout}{stderr}");
     assert!(stdout.contains("b/main.go"), "{stdout}{stderr}");
     assert!(stdout.contains("govet/printf"), "{stdout}{stderr}");
     assert!(
@@ -327,7 +327,7 @@ fn go_that_needs_a_download_says_how_to_fix_it() {
         "echo 'go: example.com/dep@v1.0.0: module lookup disabled by GOPROXY=off' >&2\nexit 1\n",
     );
     let (code, stdout, stderr) = lint(&root, &["."], &[("RASP_GO", &go)]);
-    assert_eq!(code, Some(0), "{stdout}{stderr}");
+    assert_eq!(code, Some(2), "{stdout}{stderr}");
     assert!(
         stderr.contains("warning: go vet could not lint go.mod: go vet failed in"),
         "{stderr}"
@@ -355,7 +355,7 @@ fn a_go_module_that_vet_cannot_load_gets_the_built_in_checks() {
         "case \"$PWD\" in */b) exit 0;; esac\necho 'go: example.com/dep@v1.0.0: module lookup disabled by GOPROXY=off' >&2\nexit 1\n",
     );
     let (code, stdout, stderr) = lint(&root, &["."], &[("RASP_GO", &go)]);
-    assert_eq!(code, Some(1), "{stdout}{stderr}");
+    assert_eq!(code, Some(2), "{stdout}{stderr}");
     assert!(stdout.contains("govet/assign"), "{stdout}{stderr}");
     assert_eq!(stdout.matches("govet/assign").count(), 1, "{stdout}");
     assert!(
@@ -404,7 +404,7 @@ fn a_fixer_that_cannot_run_leaves_the_other_languages_fixed_and_reported() {
     );
     let env: &[(&str, &Path)] = &[("RASP_RUBOCOP", &broken)];
     let (code, stdout, stderr) = lint(&root, &["--fix", "."], env);
-    assert_eq!(code, Some(1), "{stdout}{stderr}");
+    assert_eq!(code, Some(2), "{stdout}{stderr}");
     assert_eq!(
         std::fs::read_to_string(root.join("app.py")).unwrap(),
         "x = y\n"
