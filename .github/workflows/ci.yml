@@ -124,6 +124,8 @@ jobs:
       fail-fast: false
       matrix:
         os: [ubuntu-latest, macos-latest, windows-latest]
+    env:
+      CARGO_PROFILE_DEV_DEBUG: 0
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -137,10 +139,8 @@ jobs:
       - name: No file stops a run of a binary that aborts on a panic, as a release does
         shell: bash
         run: |
-          mkdir -p target/aborts
-          cargo rustc --locked --bin rasp --target-dir target -- -C panic=abort
-          cp "target/debug/rasp${{ runner.os == 'Windows' && '.exe' || '' }}" target/aborts/
-          RASP_CRASH_BINARY="$PWD/target/aborts/rasp${{ runner.os == 'Windows' && '.exe' || '' }}" cargo test --locked --test crash_proof
+          CARGO_PROFILE_DEV_PANIC=abort cargo build --locked --bin rasp --target-dir target/aborts
+          RASP_CRASH_BINARY="$PWD/target/aborts/debug/rasp${{ runner.os == 'Windows' && '.exe' || '' }}" cargo test --locked --test crash_proof
 
   coverage:
     name: Coverage (end to end)
