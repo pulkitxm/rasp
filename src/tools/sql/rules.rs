@@ -257,6 +257,31 @@ impl Guarded {
         inner.memory = Rc::clone(&context.memory);
         self.0.eval(&inner)
     }
+
+    fn eval_after_a_gap(&self, context: &RuleContext<'_>) -> Vec<LintResult> {
+        let file = &context.segment;
+        let first = file.segments().first();
+        let Some(first) = first.filter(|first| !first.is_whitespace() && !first.is_meta()) else {
+            return self.0.eval(context);
+        };
+        let gap = SegmentBuilder::token(context.tables.next_id(), "", SyntaxKind::Whitespace);
+        let gap = match first.get_position_marker() {
+            Some(place) => gap.with_position(place.clone()).finish(),
+            None => gap.finish(),
+        };
+        let parts = std::iter::once(&gap).chain(file.segments());
+        let segment = file.new(parts.cloned().collect());
+        let mut inner = RuleContext::new(context.tables, context.dialect, context.config, segment);
+        inner.templated_file.clone_from(&context.templated_file);
+        let mut results = self.0.eval(&inner);
+        results.retain(|result| {
+            let anchors = result.fixes.iter().map(LintFix::anchor);
+            !anchors
+                .chain(&result.anchor)
+                .any(|anchor| anchor.id() == gap.id())
+        });
+        results
+    }
 }
 
 impl Rule for Guarded {
@@ -343,6 +368,7 @@ impl Rule for Guarded {
             "LT06" if !is_plain_call(&context.segment) => Vec::new(),
             "LT07" => misplaced_brackets(context),
             "CP05" => self.eval_on(context, only_code(&context.segment)),
+            "LT02" => self.eval_after_a_gap(context),
             "LT05" => self.eval_on(context, without_blank_start(&context.segment)),
             "LT08" => self.eval_on(context, without_main_query(&context.segment)),
             _ => self.0.eval(context),

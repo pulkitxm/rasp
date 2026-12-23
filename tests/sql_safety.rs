@@ -1605,3 +1605,19 @@ fn only_the_missing_line_break_is_reported_and_not_the_lines_after_it() {
         assert!(output.contains("Expected line break"), "{output}");
     }
 }
+
+#[test]
+fn a_line_without_a_place_for_its_break_does_not_end_the_run() {
+    let text = "WITH all_sales(SELECT(SELECT(())      FROM(((store_sales\nJOIN(\"i_item_sk\"))JOIN(\"ws_sold_date_sk\"))JOIN web_returns ON(\"wr_order_number\")AND(\"ws_item_sk\"))()))SELECT";
+    let dir = project(&[
+        (
+            ".sqruff",
+            "[sqruff]\ndialect = trino\nrules = LT02\n[sqruff:indentation]\nindented_joins = True\nindented_on_contents = False\n",
+        ),
+        ("a.sql", text),
+    ]);
+    for args in [&["lint"][..], &["fmt", "--check"], &["lint", "--fix"]] {
+        let output = rasp(dir.path(), args);
+        assert!(output.status.code().is_some_and(|code| code < 3));
+    }
+}
