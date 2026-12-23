@@ -3,11 +3,9 @@ use super::libraries::PrivateType;
 use super::references::is_private;
 use super::rules::directives;
 use super::scope::{self, Declaration};
-use super::types::{Formal, Type};
+use super::types::{Formal, MOST_ALIASES, Type};
 use crate::ast::{Node, NodeId, NodeList};
 use crate::token::TokenId;
-
-const MOST_ALIASES: usize = 100;
 
 impl Linter<'_> {
     pub(super) fn private_types(&mut self) {
@@ -45,6 +43,12 @@ impl Linter<'_> {
             self.resolve(node, name),
             Some(Declaration::TypeParameter(_))
         )
+    }
+
+    fn is_in_enum(&self, member: NodeId) -> bool {
+        let ast = self.ast;
+        let owner = ast.parent(member).and_then(|body| ast.parent(body));
+        owner.is_some_and(|owner| matches!(ast.node(owner), Node::EnumDeclaration(_)))
     }
 
     fn is_in_internal_type(&self, member: NodeId) -> bool {
@@ -94,18 +98,16 @@ impl Linter<'_> {
                     return false;
                 }
                 self.public_type_parameters(part.type_parameters);
-                let is_extension_type = self.ast.parent(node).is_some_and(|parent| {
-                    matches!(self.ast.node(parent), Node::ExtensionTypeDeclaration(_))
-                });
-                let is_private = if is_extension_type {
-                    self.parameters(Some(part.formal_parameters))
+                let is_private = match self.ast.parent(node).map(|owner| self.ast.node(owner)) {
+                    Some(Node::EnumDeclaration(_)) => true,
+                    Some(Node::ExtensionTypeDeclaration(_)) => self
+                        .parameters(Some(part.formal_parameters))
                         .iter()
-                        .any(|field| self.is_private_token(field.name))
-                } else {
-                    part.constructor_name.is_some_and(|name| {
+                        .any(|field| self.is_private_token(field.name)),
+                    _ => part.constructor_name.is_some_and(|name| {
                         matches!(self.ast.node(name), Node::PrimaryConstructorName(name)
                             if self.is_private_token(name.name))
-                    })
+                    }),
                 };
                 if !is_private {
                     self.public_parameters(Some(part.formal_parameters));
@@ -187,7 +189,8 @@ impl Linter<'_> {
                 self.public_type_parameters(method.type_parameters);
                 self.public_parameters(method.parameters);
             }
-            Node::ConstructorDeclaration(_) if self.is_in_internal_type(node) => {}
+            Node::ConstructorDeclaration(_)
+                if self.is_in_enum(node) || self.is_in_internal_type(node) => {}
             Node::ConstructorDeclaration(constructor)
                 if !constructor
                     .name

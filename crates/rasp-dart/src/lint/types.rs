@@ -5,8 +5,11 @@ use super::scope::{self, Declaration};
 use crate::ast::{FormalParameterList, GenericFunctionType, Node, NodeId, RecordTypeAnnotation};
 use crate::token::TokenId;
 
-const MOST_ALIASES: usize = 100;
+pub(super) const MOST_ALIASES: usize = 100;
 const MOST_TYPE_STEPS: u32 = 200;
+const MOST_SUPERCLASSES: usize = 100;
+const TYPED_BY_OBJECT: [&str; 2] = ["hashCode", "runtimeType"];
+const BOUNDED: [&str; 2] = ["Expando", "WeakReference"];
 const DYNAMIC: &str = "dynamic";
 
 #[derive(Clone, Copy, Debug)]
@@ -96,7 +99,7 @@ impl Linter<'_> {
             if named.import_prefix.is_none()
                 && named.type_arguments.is_none()
                 && self.ast.lexeme(named.name) == name)
-            && self.is_class(ty)
+            && self.resolve(ty, name).is_none()
     }
 
     pub(super) fn is_dynamic(&self, ty: Option<Type>) -> Option<bool> {
@@ -112,14 +115,35 @@ impl Linter<'_> {
     }
 
     pub(super) fn takes_everything(&self, ty: Type) -> Option<bool> {
-        if self.is_dynamic(Some(ty))? {
-            return Some(true);
-        }
-        let Type::Written(ty) = ty else {
-            return Some(false);
+        let mut ty = match ty {
+            Type::Written(ty) => ty,
+            Type::Core(name) => return Some(name == DYNAMIC),
         };
-        let (ty, is_nullable) = self.expanded(ty);
-        Some(is_nullable && self.is_plain(ty, "Object"))
+        let mut is_nullable = false;
+        for _ in 0..MOST_ALIASES {
+            let (known, is_optional) = self.expanded(ty);
+            is_nullable |= is_optional;
+            if self.is_plain(known, DYNAMIC)
+                || self.is_plain(known, "void")
+                || is_nullable && self.is_plain(known, "Object")
+            {
+                return Some(true);
+            }
+            let Node::NamedType(named) = self.ast.node(known) else {
+                return Some(false);
+            };
+            let is_wrapped = named.import_prefix.is_none()
+                && self.ast.lexeme(named.name) == "FutureOr"
+                && self.resolve(known, "FutureOr").is_none();
+            if !is_wrapped {
+                return self.is_class(known).then_some(false);
+            }
+            match named.type_arguments.map(|list| self.types_in(list)) {
+                Some(&[value]) => ty = value,
+                _ => return Some(true),
+            }
+        }
+        None
     }
 
     pub(super) fn same_type(&self, left: Type, right: Type) -> Option<bool> {
@@ -156,14 +180,20 @@ impl Linter<'_> {
         let (right, is_right_nullable) = self.expanded(right);
         let are_classes = self.is_class(left) && self.is_class(right);
         if is_left_nullable != is_right_nullable {
-            let can_be_null = |ty| self.is_plain(ty, DYNAMIC) || self.is_plain(ty, "Null");
-            return (are_classes && !can_be_null(left) && !can_be_null(right)).then_some(false);
+            let are_both = |name| self.is_plain(left, name) && self.is_plain(right, name);
+            if are_both(DYNAMIC) || are_both("Null") {
+                return Some(true);
+            }
+            let is_null = |ty| self.is_plain(ty, "Never") || self.is_plain(ty, "Null");
+            return (are_classes && !is_null(left) && !is_null(right)).then_some(false);
         }
         let is_same = match (ast.node(left), ast.node(right)) {
             (Node::NamedType(one), Node::NamedType(other)) => {
                 let prefix = |prefix: Option<NodeId>| prefix.map(|prefix| ast.text(prefix));
-                if ast.lexeme(one.name) == ast.lexeme(other.name)
+                let name = ast.lexeme(one.name);
+                if name == ast.lexeme(other.name)
                     && prefix(one.import_prefix) == prefix(other.import_prefix)
+                    && self.resolve(left, name) == self.resolve(right, name)
                 {
                     self.same_arguments(left, one.type_arguments, other.type_arguments)
                 } else {
@@ -201,7 +231,8 @@ impl Linter<'_> {
                 let Node::NamedType(named) = self.ast.node(class) else {
                     return None;
                 };
-                let is_core = self.resolve(class, self.ast.lexeme(named.name)).is_none();
+                let name = self.ast.lexeme(named.name);
+                let is_core = self.resolve(class, name).is_none() && !BOUNDED.contains(&name);
                 let types = self.types_in(only).iter();
                 let are_dynamic = all(types.map(|&ty| self.is_dynamic(Some(Type::Written(ty)))));
                 return are_dynamic.filter(|_| is_core && self.is_class(class));
@@ -340,7 +371,7 @@ impl Linter<'_> {
         if let Some(ty) = list.ty {
             return Formal::Known(Type::Written(ty));
         }
-        if self.has_supertypes(field) {
+        if self.can_inherit_a_type(field, ast.lexeme(field.name)) {
             return Formal::Unknown;
         }
         let Some(value) = field.initializer else {
@@ -360,7 +391,11 @@ impl Linter<'_> {
         Formal::Known(Type::Core(ty))
     }
 
-    pub(super) fn has_supertypes(&self, field: &Field) -> bool {
+    pub(super) fn can_inherit_a_type(&self, field: &Field, name: &str) -> bool {
+        TYPED_BY_OBJECT.contains(&name) || self.has_supertypes(field)
+    }
+
+    fn has_supertypes(&self, field: &Field) -> bool {
         let ast = self.ast;
         let owner = ast.parent(field.list);
         let owner = owner.and_then(|field| ast.parent(ast.parent(field)?));
@@ -381,7 +416,7 @@ impl Linter<'_> {
     }
 
     pub(super) fn formal(&self, node: NodeId) -> Formal {
-        let formal = self.declared(node);
+        let formal = self.declared(node, MOST_SUPERCLASSES);
         match (self.ast.node(node), formal) {
             (Node::SuperFormalParameter(_), Formal::Known(Type::Written(ty)))
                 if self.has_type_parameter(ty) =>
@@ -392,7 +427,7 @@ impl Linter<'_> {
         }
     }
 
-    fn declared(&self, node: NodeId) -> Formal {
+    fn declared(&self, node: NodeId, steps: usize) -> Formal {
         let ast = self.ast;
         let written = |ty: Option<NodeId>| Formal::Known(ty.map_or(Type::DYNAMIC, Type::Written));
         let Some((list, constructor)) = ast
@@ -433,7 +468,10 @@ impl Linter<'_> {
                 {
                     written(ty)
                 } else {
-                    self.declared(target)
+                    match steps.checked_sub(1) {
+                        Some(steps) => self.declared(target, steps),
+                        None => Formal::Unknown,
+                    }
                 }
             }
             _ => Formal::Unknown,

@@ -633,3 +633,122 @@ class B extends A {
 >>> lib/a.dart:6:19
 >>> lib/a.dart:10:20
 ???
+=== library_private_types_in_public_api | a class that extends itself
+--- lib/a.dart
+class A extends A {
+  A(super.x);
+}
+
+class B extends C {
+  B(super.x);
+}
+
+class C extends B {
+  C(super.x);
+}
+???
+=== library_private_types_in_public_api | constructors of an enum
+--- lib/a.dart
+enum _K { a }
+
+enum E {
+  one(_K.a), two.named(_K.a);
+
+  const E(this._kind);
+  const E.named(_K kind) : _kind = kind;
+
+  final _K _kind;
+  _K get kind => _kind;
+}
+
+enum F(final _K _kind) {
+  one(_K.a);
+}
+>>> lib/a.dart:10:3
+=== type_init_formals | names that mean other types in other scopes
+--- lib/a.dart
+class T {}
+
+class A {
+  A(T x);
+}
+
+class B<T> extends A {
+  B(T super.x);
+}
+
+class C<String> {
+  var x = 'a';
+  C(String this.x);
+}
+
+class D extends A {
+  D(T super.x);
+}
+>>> lib/a.dart:17:5
+=== type_init_formals | types that every object has
+--- lib/a.dart
+class A {
+  final hashCode;
+  A(dynamic this.hashCode);
+}
+
+class B {
+  final runtimeType;
+  B(Type this.runtimeType);
+}
+???
+=== type_init_formals | dynamic and types that can be null
+--- lib/a.dart
+class A {
+  dynamic a;
+  Object? b;
+  Null c;
+  dynamic d;
+  A(Object? this.a, dynamic this.b, Null this.c, dynamic this.d);
+}
+>>> lib/a.dart:6:37
+>>> lib/a.dart:6:50
+=== type_init_formals | type arguments that come from a bound
+--- lib/a.dart
+class A {
+  Expando a;
+  WeakReference<Object> b;
+  List c;
+  A(Expando<Object> this.a, WeakReference this.b, List<dynamic> this.c);
+}
+>>> lib/a.dart:5:51
+???
+=== prefer_initializing_formals | fields that take every value
+--- lib/a.dart
+import 'dart:async';
+
+typedef Any = FutureOr<Object?>;
+
+class A<T> {
+  FutureOr<dynamic> a;
+  void b;
+  Any c;
+  FutureOr<FutureOr<void>?> d;
+  Object? e;
+  A(a, b, c, d, e) : a = a, b = b, c = c, d = d, e = e;
+}
+>>> lib/a.dart:11:22
+>>> lib/a.dart:11:29
+>>> lib/a.dart:11:36
+>>> lib/a.dart:11:43
+>>> lib/a.dart:11:50
+=== unnecessary_getters_setters | the type of a setter comes from every object
+--- lib/a.dart
+class A {
+  dynamic _h = 1;
+  int get hashCode => _h;
+  set hashCode(v) => _h = v;
+}
+
+class B {
+  int _h = 1;
+  int get hashCode => _h;
+  set hashCode(v) => _h = v;
+}
+???

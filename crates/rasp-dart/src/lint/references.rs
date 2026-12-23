@@ -1073,7 +1073,8 @@ impl Linter<'_> {
                 let Some(field) = find(target).filter(|_| is_plain) else {
                     return Some(false);
                 };
-                if parameter.is_function || parameter.ty.is_none() && self.has_supertypes(field) {
+                let is_inherited = parameter.ty.is_none() && self.can_inherit_a_type(field, name);
+                if parameter.is_function || is_inherited {
                     return None;
                 }
                 let ty = parameter.ty.map_or(Type::DYNAMIC, Type::Written);
