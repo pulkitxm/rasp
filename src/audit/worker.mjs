@@ -1,11 +1,68 @@
-import { spawn } from "node:child_process";
-import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { spawn, spawnSync } from "node:child_process";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+} from "node:fs";
 import { createRequire } from "node:module";
 import { dirname, join } from "node:path";
 import { createInterface } from "node:readline";
 import { pathToFileURL } from "node:url";
 
-const [home, chromePath, scratch] = process.argv.slice(2);
+const [home, chromePath, scratch] = process.argv.slice(1);
+let chrome;
+let stopping = false;
+const CLEANUP_MS = 10000;
+
+const endChrome = () => {
+  if (chrome?.exitCode !== null || chrome.signalCode !== null) return;
+  if (process.platform === "win32") {
+    const system = join(process.env.SystemRoot ?? "C:\\Windows", "System32");
+    spawnSync(
+      join(system, "taskkill.exe"),
+      ["/PID", String(chrome.pid), "/T", "/F"],
+      { stdio: "ignore" },
+    );
+  }
+  chrome.kill("SIGKILL");
+};
+const clear = () => {
+  try {
+    rmSync(scratch, { recursive: true, force: true });
+  } catch {}
+};
+const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+const endGroup = () => {
+  try {
+    process.kill(-process.pid, "SIGKILL");
+  } catch {}
+};
+
+const stop = async () => {
+  if (stopping) return;
+  stopping = true;
+  endChrome();
+  const end = Date.now() + CLEANUP_MS;
+  for (let gone = 0; gone < 5 && Date.now() < end; gone++) {
+    if (existsSync(scratch)) gone = 0;
+    clear();
+    await pause(50);
+  }
+  if (process.platform !== "win32") endGroup();
+  process.exit(0);
+};
+
+for (const signal of ["SIGINT", "SIGBREAK"]) process.on(signal, () => {});
+process.on("SIGTERM", stop);
+process.on("exit", () => {
+  endChrome();
+  clear();
+});
+mkdirSync(scratch, { mode: 0o700 });
+
 const load = async (from, name) => {
   const require = createRequire(from);
   return [
@@ -34,7 +91,6 @@ const UNUSED = [
   "entities",
 ];
 const STARTUP_MS = 30000;
-const CLEANUP_MS = 10000;
 
 process.stdout.on("error", () => {});
 const say = (message) =>
@@ -42,8 +98,8 @@ const say = (message) =>
     process.stdout.write(`${JSON.stringify(message)}\n`, resolve),
   );
 
-let chrome;
 const startChrome = async () => {
+  if (stopping) throw new Error("the audit was stopped");
   const profile = mkdtempSync(join(scratch, "chrome-"));
   chrome = spawn(
     chromePath,
@@ -57,7 +113,10 @@ const startChrome = async () => {
       `--user-data-dir=${profile}`,
       "about:blank",
     ],
-    { stdio: ["ignore", "ignore", "pipe"] },
+    {
+      env: { ...process.env, BREAKPAD_DUMP_LOCATION: scratch },
+      stdio: ["ignore", "ignore", "pipe"],
+    },
   );
   let said = "";
   chrome.stderr.on("data", (part) => {
@@ -202,6 +261,15 @@ const audit = async (
       if (frame !== page.mainFrame() || shown.startsWith("chrome://")) return;
       if (last || /^https?:/.test(shown)) last = shown;
     });
+    let loaded;
+    let measured = false;
+    const documents = await page.createCDPSession();
+    documents.on("Page.frameNavigated", ({ frame }) => {
+      if (frame.parentId) return;
+      measured ||= loaded !== undefined && frame.url.startsWith("chrome://");
+      if (!measured && /^https?:/.test(frame.url)) loaded = frame.url;
+    });
+    await documents.send("Page.enable");
     const { lhr } = await lighthouse.default(
       url,
       {
@@ -214,27 +282,13 @@ const audit = async (
       page,
     );
     if (last) lhr.finalDisplayedUrl = last;
+    if (loaded) lhr.loadedUrl = loaded;
     for (const name of UNUSED) delete lhr[name];
     return { report: lhr };
   } finally {
-    await guard?.detach().catch(() => {});
     await context.close().catch(() => {});
+    await guard?.detach().catch(() => {});
   }
-};
-
-const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
-
-const stop = async () => {
-  chrome?.kill("SIGKILL");
-  const end = Date.now() + CLEANUP_MS;
-  for (let gone = 0; gone < 5 && Date.now() < end; gone++) {
-    if (existsSync(scratch)) gone = 0;
-    try {
-      rmSync(scratch, { recursive: true, force: true });
-    } catch {}
-    await pause(100);
-  }
-  process.exit(0);
 };
 
 let browser;

@@ -100,18 +100,15 @@ fn measure(
     let mut tries_left = 1;
     let mut is_calm = true;
     let mut runs: Vec<Run> = Vec::new();
-    let none = Headers::default();
-    let options = Options {
-        headers: if job.folder.is_some() {
-            &none
-        } else {
-            settings.lighthouse.headers
-        },
-        ..settings.lighthouse
-    };
     while runs.len() < settings.runs {
         let checked = loaded.iter().chain(&runs).any(has_all_checks);
-        match lighthouse::run_once(worker, &options, &job.url, job.form_factor, checked) {
+        match lighthouse::run_once(
+            worker,
+            &settings.lighthouse,
+            &job.url,
+            job.form_factor,
+            checked,
+        ) {
             Ok(run) => {
                 is_calm &= run.is_calm(job.form_factor);
                 runs.push(run);

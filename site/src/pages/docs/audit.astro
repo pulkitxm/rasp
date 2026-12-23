@@ -253,8 +253,29 @@ const S = {
   <p>
     When a part of a live site's sitemap cannot be read, or it is past a limit,
     rasp stops with exit code <code>2</code> and names that part, because it
-    cannot know which pages would be missing. In a folder it then audits every
-    HTML file.
+    cannot know which pages would be missing. The same goes for a{" "}
+    <code>robots.txt</code> that is larger than 1 MB, does not answer, answers a
+    server error or redirects to another site; pass <code>--sitemap=URL</code>{" "}
+    to go around it. Looking for the sitemaps and reading them may take 5
+    minutes in all, with a line of progress every 3 seconds. In a folder rasp
+    then audits every HTML file.
+  </p>
+  <p>
+    A sitemap can live on another host. rasp reads it there, without the{" "}
+    <code>--header-env</code> values, as for a CDN. When the audited site has a
+    sitemap at the same path, rasp reads that one too, with a note, so no page
+    of either is lost. Only when that file lists pages or sitemaps of the named
+    host, and none of the audited site itself, is it the site's own copy, as in
+    a preview, and then it is read instead, with a note. It is also read
+    instead, with the reason in the note, when the other host does not answer or
+    has no sitemap there. The sitemap of a sibling site, such as a blog on
+    another host, is left out with a note. The run stops when a sitemap arrives
+    damaged, when the audited site answers with a server error (other refusals,
+    such as 401, give a note), when a sitemap is named that only the public site
+    has, and when a file cannot be read and the one at the same path is another
+    sitemap. When the audited site has its own index, what only the index of the
+    public site names is left out with a note. The host in{" "}
+    <code>--sitemap=URL</code> is always read as you wrote it.
   </p>
   <p>
     <strong>Pages that redirect.</strong> When <code>/account</code> ends on{" "}
@@ -263,7 +284,9 @@ const S = {
     audit, or a <code>refresh</code> tag within 10 seconds. Name it in{" "}
     <code>allow-redirects</code> when that is what you want, or leave it out
     with <code>exclude</code>. A redirect that only adds or removes a slash,{" "}
-    <code>www.</code> or <code>https</code> is fine.
+    <code>www.</code> or <code>https</code> is fine, and so is a script that
+    only changes the query with <code>history.replaceState</code>. A redirect
+    from <code>?p=account</code> to <code>?p=login</code> is another page.
   </p>
   <p>
     <strong>More pages.</strong> <code>urls-from</code> names files with more
@@ -416,11 +439,16 @@ const S = {
   <p>
     <strong>Protected previews.</strong> <code>--header-env NAME=VARIABLE</code>{" "}
     sends a header whose value comes from an environment variable. The value is
-    not printed, not saved, and removed from the report, also where a page
-    repeats it in another encoding or Lighthouse cuts it short. A value of fewer
-    than six characters is only removed where it stands alone, because it could
-    be a part of any number. Use a value that only opens the preview, never a
-    password or a token with other rights:
+    not printed, not saved, and removed from the report, also where Lighthouse
+    cuts it short. rasp knows it in these forms: as it is, percent-encoded, with
+    HTML entities, with backslash escapes, in lower or upper case, in base64 and
+    in hex. It also hides the part after a scheme, such as the token of{" "}
+    <code>Bearer TOKEN</code>, the user and password of <code>Basic</code>, and
+    each long value of a <code>Cookie</code>. It cannot recognize a value that a
+    page changes in another way, such as a hash or a part of it. A value of
+    fewer than six characters is only removed where it stands alone, because it
+    could be a part of any number. Use a value that only opens the preview,
+    never a password or a token with other rights:
   </p>
   <table>
     <thead>
@@ -456,10 +484,25 @@ const S = {
   </table>
   <div class="callout warn">
     <p>
-      Only the audited site gets the header: its own scheme, host and port, and{" "}
-      <code>https</code> on the same host. A font host or an analytics script
-      never sees it. Scripts on the page can still read what the preview
-      answers, so use a token that only opens the preview.
+      Only the URLs on the command line, or in <code>urls</code> in{" "}
+      <code>rasp.toml</code>, get the header: their own scheme, host and port,
+      and <code>https</code> on the same host. A server that only a{" "}
+      <code>urls-from</code> file or a sitemap names is read without it. A font
+      host or an analytics script never sees it either, also when the site
+      redirects there. A WebSocket of the page connects without it. A pull
+      request can change <code>rasp.toml</code> too, so check out the default
+      branch in a job that holds the token, as above. Scripts on the page can
+      still read what the preview answers, so use a token that only opens the
+      preview.
+    </p>
+    <p>
+      Chrome and Lighthouse start without your other environment variables. They
+      get the ones a browser needs, such as <code>PATH</code>, <code>HOME</code>
+      , the language, the proxy and the certificates, and never{" "}
+      <code>GITHUB_TOKEN</code> or the variable that holds the value. npm, which
+      fetches Lighthouse once, also gets its own settings:{" "}
+      <code>npm_config_*</code>, <code>NPM_TOKEN</code> and{" "}
+      <code>NODE_AUTH_TOKEN</code>.
     </p>
   </div>
 

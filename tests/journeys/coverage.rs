@@ -1826,6 +1826,7 @@ fn a_static_site_audit_follows_its_asset_limits_and_exclusions() {
 
 #[cfg(unix)]
 const FAKE_LIGHTHOUSE: &str = r#"#!/bin/sh
+. "$0.env"
 while IFS= read -r line; do
 url=$(printf '%s' "$line" | sed 's/.*"url":"\([^"]*\)".*/\1/')
 ff=mobile; perf=0.95
@@ -1862,11 +1863,13 @@ fn lighthouse_budgets_per_form_factor_and_metric_regressions_gate_a_release_on_u
             &format!("{config}\n[audit.web.static]\nenabled = false\n"),
         );
         drop(std::fs::remove_file(&log));
-        let mut env = vec![
-            ("RASP_LIGHTHOUSE", fake.as_str()),
-            ("FAKE_LOG", log.as_str()),
-        ];
-        env.extend_from_slice(extra);
+        let values: String = std::iter::once(&("FAKE_LOG", log.as_str()))
+            .chain(extra)
+            .map(|(name, value)| format!("{name}='{value}'\n"))
+            .collect::<Vec<_>>()
+            .concat();
+        std::fs::write(format!("{fake}.env"), values).unwrap();
+        let env = [("RASP_LIGHTHOUSE", fake.as_str())];
         let all: Vec<&str> = [
             "audit",
             "web",

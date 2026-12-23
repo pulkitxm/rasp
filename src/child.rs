@@ -1,5 +1,5 @@
 use std::collections::BTreeMap;
-use std::io::{ErrorKind, Read, Write as _};
+use std::io::{BufReader, ErrorKind, Read, Write as _};
 use std::path::{Path, PathBuf};
 use std::process::{
     Child, ChildStderr, ChildStdin, ChildStdout, Command, ExitStatus, Output, Stdio,
@@ -11,7 +11,7 @@ use std::time::{Duration, Instant};
 
 use crate::process_tree::ProcessTree;
 #[cfg(unix)]
-use crate::process_tree::kill_group;
+use crate::process_tree::{ask_to_end, kill_group};
 
 const SPAWNED: &str = "RASP_SPAWNED_BY_RASP";
 
@@ -133,7 +133,6 @@ const LEAST: u64 = 600 * MIB;
 
 const LEAST_JAVA: u64 = 2300 * MIB;
 
-#[cfg(unix)]
 const GRACE: Duration = Duration::from_secs(2);
 
 const ADMIT_EVERY: Duration = Duration::from_millis(20);
@@ -251,6 +250,12 @@ enum Reason {
     Memory(u64),
 }
 
+impl Stopped {
+    pub(crate) const fn ran_out_of_time(&self) -> bool {
+        matches!(self.reason, Reason::Time(_))
+    }
+}
+
 impl std::fmt::Display for Stopped {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self.reason {
@@ -291,20 +296,56 @@ pub(crate) fn output(
     }
 }
 
-fn attempt(
+pub(crate) fn converse<T: Send>(
     command: &mut Command,
-    stdin: Option<&str>,
     limits: Limits,
-    slot: u64,
-    tool: &str,
-) -> std::io::Result<Result<Output, End>> {
-    let mut child = match crate::tools::managed::spawn(command) {
-        Ok(child) => child,
-        Err(error) => {
-            release(slot);
-            return Err(error);
-        }
+    talk: impl FnOnce(ChildStdin, BufReader<ChildStdout>) -> anyhow::Result<T> + Send,
+) -> anyhow::Result<T> {
+    _ = command
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+    #[cfg(unix)]
+    watch_signals();
+    let tool = tool_name(Path::new(command.get_program()));
+    let slot = admit(&tool, false, 0);
+    let mut child = start(command, slot)?;
+    let pipes = child.take_stdin().zip(child.take_stdout());
+    let stderr = drain(child.take_stderr());
+    let answered = AtomicBool::new(false);
+    let (waited, talked) = thread::scope(|scope| {
+        let talking = scope.spawn(|| {
+            let talked = pipes.map(|(input, output)| talk(input, BufReader::new(output)));
+            answered.store(true, Ordering::Release);
+            talked
+        });
+        let waited = supervise(&mut child, limits, slot, &tool, Some(&answered));
+        child.kill();
+        (waited, talking.join().ok().flatten())
+    });
+    release(slot);
+    let ended = Instant::now();
+    while !stderr.is_finished() && ended.elapsed() < GRACE {
+        thread::sleep(pause(ended.elapsed()));
+    }
+    let stderr = if stderr.is_finished() {
+        stderr.join().unwrap_or_default()
+    } else {
+        Vec::new()
     };
+    match (talked, waited?) {
+        (Some(Ok(answer)), _) => Ok(answer),
+        (_, Err(End::Stopped(reason))) => Err(Stopped { tool, reason }.into()),
+        (Some(Err(error)), _) => match String::from_utf8_lossy(&stderr).trim() {
+            "" => Err(error),
+            said => Err(anyhow::anyhow!("{error:#}: {said}")),
+        },
+        (None, _) => Err(anyhow::anyhow!("{tool} stopped before it answered")),
+    }
+}
+
+fn start(command: &mut Command, slot: u64) -> std::io::Result<ProcessTree> {
+    let child = crate::tools::managed::spawn(command).inspect_err(|_| release(slot))?;
     if let Some(running) = RUNNING
         .lock()
         .unwrap_or_else(PoisonError::into_inner)
@@ -312,13 +353,24 @@ fn attempt(
     {
         running.pid = Some(child.id());
     }
+    Ok(child)
+}
+
+fn attempt(
+    command: &mut Command,
+    stdin: Option<&str>,
+    limits: Limits,
+    slot: u64,
+    tool: &str,
+) -> std::io::Result<Result<Output, End>> {
+    let mut child = start(command, slot)?;
     let writer = stdin.zip(child.take_stdin()).map(|(text, mut pipe)| {
         let text = text.to_owned();
         thread::spawn(move || pipe.write_all(text.as_bytes()))
     });
     let stdout = drain(child.take_stdout());
     let stderr = drain(child.take_stderr());
-    let waited = supervise(&mut child, limits, slot, tool);
+    let waited = supervise(&mut child, limits, slot, tool, None);
     if !matches!(waited, Ok(Ok(_))) {
         child.kill();
     }
@@ -351,13 +403,20 @@ fn supervise(
     limits: Limits,
     slot: u64,
     tool: &str,
+    answered: Option<&AtomicBool>,
 ) -> std::io::Result<Result<ExitStatus, End>> {
     let started = Instant::now();
+    let mut silent = None;
     let watched = limits.memory.is_some() || budget().is_some();
     let mut measured = started;
     loop {
         if let Some(status) = child.try_wait()? {
             return Ok(Ok(status));
+        }
+        if answered.is_some_and(|answered| answered.load(Ordering::Acquire))
+            && silent.get_or_insert_with(Instant::now).elapsed() >= GRACE
+        {
+            child.kill();
         }
         if let Some(limit) = limits.time.filter(|limit| started.elapsed() >= *limit) {
             return Ok(Err(End::Stopped(Reason::Time(limit))));
@@ -616,10 +675,94 @@ fn release(slot: u64) {
     );
 }
 
+fn unused_folder() -> PathBuf {
+    use std::hash::{BuildHasher as _, Hasher as _};
+    let random = std::hash::RandomState::new().build_hasher().finish();
+    let name = format!("rasp-{:08x}", random >> 32_u32);
+    let usual = std::env::temp_dir();
+    let short = Path::new("/tmp").join(&name);
+    if cfg!(unix)
+        && usual.as_os_str().len() > LONGEST_TEMPORARY
+        && private_folder(&short).is_ok()
+        && std::fs::remove_dir(&short).is_ok()
+    {
+        return short;
+    }
+    usual.join(name)
+}
+
+#[cfg(unix)]
+pub(crate) fn private_folder(path: &Path) -> std::io::Result<()> {
+    use std::os::unix::fs::DirBuilderExt as _;
+    std::fs::DirBuilder::new().mode(0o700).create(path)
+}
+
+#[cfg(not(unix))]
+pub(crate) fn private_folder(path: &Path) -> std::io::Result<()> {
+    std::fs::DirBuilder::new().create(path)
+}
+
+const LONGEST_TEMPORARY: usize = 40;
+
+const TIDY_WITHIN: Duration = Duration::from_secs(5);
+
+fn let_them_tidy(companions: &[(u32, &Path)]) {
+    let mut left: Vec<(sysinfo::Pid, &Path, usize)> = companions
+        .iter()
+        .map(|(id, folder)| (sysinfo::Pid::from_u32(*id), *folder, 0))
+        .collect();
+    let mut system = sysinfo::System::new();
+    let started = Instant::now();
+    while started.elapsed() < TIDY_WITHIN {
+        let pids: Vec<sysinfo::Pid> = left.iter().map(|(pid, ..)| *pid).collect();
+        _ = system.refresh_processes_specifics(
+            sysinfo::ProcessesToUpdate::Some(&pids),
+            true,
+            sysinfo::ProcessRefreshKind::nothing().without_tasks(),
+        );
+        left.retain_mut(|(pid, folder, gone)| {
+            *gone = if folder.exists() { 0 } else { *gone + 1 };
+            *gone < GONE_FOR
+                && system
+                    .process(*pid)
+                    .is_some_and(|process| process.status() != sysinfo::ProcessStatus::Zombie)
+        });
+        if left.is_empty() {
+            break;
+        }
+        thread::sleep(CLEAR_EVERY);
+    }
+}
+
+const CLEAR_WITHIN: Duration = Duration::from_secs(10);
+
+const CLEAR_EVERY: Duration = Duration::from_millis(25);
+
+const GONE_FOR: usize = 4;
+
+fn clear(folder: &Path) {
+    let started = Instant::now();
+    let mut gone = 0;
+    while gone < GONE_FOR && started.elapsed() < CLEAR_WITHIN {
+        if let Err(error) = std::fs::remove_dir_all(folder)
+            && error.kind() == ErrorKind::NotFound
+            && !folder.exists()
+        {
+            gone += 1;
+        } else {
+            gone = 0;
+        }
+        if gone < GONE_FOR {
+            thread::sleep(CLEAR_EVERY);
+        }
+    }
+}
+
 #[derive(Debug)]
 pub(crate) struct Companion {
     tree: ProcessTree,
-    scratch: Option<tempfile::TempDir>,
+    scratch: PathBuf,
+    requests: Option<ChildStdin>,
 }
 
 impl Companion {
@@ -628,33 +771,47 @@ impl Companion {
     ) -> std::io::Result<Self> {
         watch_signals();
         let mut companions = COMPANIONS.lock().unwrap_or_else(PoisonError::into_inner);
-        let scratch = tempfile::Builder::new().prefix("rasp-audit-").tempdir()?;
-        let mut command = command(scratch.path())?;
+        let scratch = unused_folder();
+        let mut command = command(&scratch)?;
         let tree = crate::tools::managed::spawn(
             command
                 .stdin(Stdio::piped())
                 .stdout(Stdio::piped())
                 .stderr(Stdio::piped()),
-        )?;
-        drop(companions.insert(tree.id(), scratch.path().to_path_buf()));
+        )
+        .inspect_err(|_| drop(std::fs::remove_dir_all(&scratch)))?;
+        #[cfg(windows)]
+        tree.keep_background_processes();
+        drop(companions.insert(tree.id(), scratch.clone()));
         drop(companions);
         Ok(Self {
             tree,
-            scratch: Some(scratch),
+            scratch,
+            requests: None,
         })
     }
 
-    pub(crate) fn pipes(&mut self) -> Option<(ChildStdin, ChildStdout, ChildStderr)> {
-        let (requests, replies) = self.tree.take_stdin().zip(self.tree.take_stdout())?;
-        Some((requests, replies, self.tree.take_stderr()?))
+    pub(crate) fn pipes(&mut self) -> Option<(ChildStdout, ChildStderr)> {
+        self.requests = self.tree.take_stdin();
+        self.tree.take_stdout().zip(self.tree.take_stderr())
+    }
+
+    pub(crate) fn ask(&mut self, request: &[u8]) -> std::io::Result<()> {
+        let requests = self.requests.as_mut().ok_or(ErrorKind::BrokenPipe)?;
+        requests.write_all(request)?;
+        requests.flush()
     }
 
     pub(crate) fn end(&mut self) {
         let mut companions = COMPANIONS.lock().unwrap_or_else(PoisonError::into_inner);
         if companions.remove(&self.tree.id()).is_some() {
+            drop(self.requests.take());
+            #[cfg(unix)]
+            ask_to_end(self.tree.id());
+            let_them_tidy(&[(self.tree.id(), &self.scratch)]);
             self.tree.kill();
+            clear(&self.scratch);
         }
-        drop(self.scratch.take());
         drop(companions);
     }
 }
@@ -688,10 +845,14 @@ pub(crate) fn watch_signals() {
                                 .for_each(kill_group);
                         }
                         let companions = COMPANIONS.lock().unwrap_or_else(PoisonError::into_inner);
+                        companions.keys().copied().for_each(ask_to_end);
+                        let all: Vec<(u32, &Path)> = companions
+                            .iter()
+                            .map(|(id, folder)| (*id, folder.as_path()))
+                            .collect();
+                        let_them_tidy(&all);
                         companions.keys().copied().for_each(kill_group);
-                        for folder in companions.values() {
-                            drop(std::fs::remove_dir_all(folder));
-                        }
+                        companions.values().for_each(|folder| clear(folder));
                         let _written = rasp_write::wait_and_block();
                         drop(signal_hook::low_level::emulate_default_handler(signal));
                         drop(companions);

@@ -6,7 +6,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use super::config::{CATEGORIES, FormFactor};
-use super::live::{Headers, another_page, sent_to};
+use super::live::{Headers, another_page, another_query, sent_to};
 use super::problem::{Audits, Problem, problems};
 use super::runtime::Runtime;
 use super::static_audit::printable;
@@ -175,7 +175,12 @@ fn moved(report: &Value) -> Option<String> {
     let address = |name: &str| url::Url::parse(report.get(name)?.as_str()?).ok();
     let asked = address("requestedUrl")?;
     let shown = address("finalDisplayedUrl")?;
-    another_page(&asked, &shown).then(|| shown.to_string())
+    if another_page(&asked, &shown) {
+        return Some(shown.to_string());
+    }
+    address("loadedUrl")
+        .filter(|loaded| another_page(&asked, loaded) || another_query(&asked, loaded))
+        .map(String::from)
 }
 
 fn clean(value: &mut Value) {
@@ -292,11 +297,12 @@ fn request(url: &str, form_factor: FormFactor, again: bool, headers: &Headers) -
         "desktop": form_factor == FormFactor::Desktop,
         "again": again,
     });
-    if !headers.is_empty()
+    let address = url::Url::parse(url)?;
+    if headers.go_to(&address)
         && let Some(fields) = request.as_object_mut()
     {
         drop(fields.insert("headers".to_owned(), headers.json()));
-        drop(fields.insert("origins".to_owned(), sent_to(&url::Url::parse(url)?).into()));
+        drop(fields.insert("origins".to_owned(), sent_to(&address).into()));
     }
     Ok(request)
 }
@@ -624,6 +630,18 @@ mod tests {
         for other in ["https://a.test/login", "https://b.test/b/"] {
             assert_eq!(moved("https://a.test/b/", other).as_deref(), Some(other));
         }
+        let loaded = |loaded: &str| {
+            let report = json!({
+                "requestedUrl": "https://a.test/b/?tab=1",
+                "finalDisplayedUrl": "https://a.test/b/?tab=2",
+                "loadedUrl": loaded,
+                "categories": { "seo": { "score": 1 } }
+            });
+            parse_report(&report).unwrap().moved
+        };
+        assert_eq!(loaded("https://a.test/b/?tab=1"), None);
+        let other = "https://a.test/b/?tab=2";
+        assert_eq!(loaded(other).as_deref(), Some(other));
     }
 
     #[test]

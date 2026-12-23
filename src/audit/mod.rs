@@ -1,7 +1,9 @@
 pub(crate) mod budget;
 pub(crate) mod config;
 mod discover;
+mod environment;
 mod gathered;
+mod hosts;
 mod html;
 mod judge;
 pub(crate) mod lighthouse;
@@ -196,7 +198,7 @@ pub(crate) struct WebArgs {
     #[arg(
         long = "header-env",
         value_name = "NAME=VARIABLE",
-        help = "Send the header NAME with the value of the environment variable VARIABLE to the origin of the audited URLs, and to no other server their pages load from, repeatable"
+        help = "Send the header NAME with the value of the environment variable VARIABLE to the origins of the URLs given here or in rasp.toml, and to no other server, repeatable"
     )]
     pub(crate) header_env: Vec<String>,
     #[arg(
@@ -330,7 +332,7 @@ fn static_page(
     allowed: &PathGlobs,
 ) -> Result<Vec<Diagnostic>> {
     let url = Url::parse(&page.url)?;
-    let (shown, bytes) = match live::page(&url, headers, 16 * 1024 * 1024) {
+    let (shown, bytes) = match live::page(&url, headers, 16 * 1024 * 1024, live::REQUEST_WITHIN) {
         Ok(read) => read,
         Err(error) => {
             let Some(live::AnotherSite { to, .. }) = error.downcast_ref() else {
@@ -340,7 +342,7 @@ fn static_page(
                 .map_or_else(|| Ok(Vec::new()), |reason| Err(anyhow!(reason)));
         }
     };
-    if live::another_page(&url, &shown)
+    if (live::another_page(&url, &shown) || live::another_query(&url, &shown))
         && let Some(reason) =
             run::scored_another_page(&page.path, &page.url, shown.as_str(), allowed)
     {
@@ -714,6 +716,10 @@ fn web(args: &WebArgs) -> Result<ExitCode> {
     web.validate()?;
     let headers = Headers::from_variables(&args.header_env, &|name| std::env::var(name).ok())?;
     let targets = targets(args, &web, &root, &cwd)?;
+    let headers = headers.only_to(targets.iter().filter_map(|target| match target {
+        Target::Url(url) => Some(url),
+        Target::Dir(_) => None,
+    }));
     let place = if args.static_only {
         None
     } else {

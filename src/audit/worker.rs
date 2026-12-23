@@ -1,5 +1,5 @@
-use std::io::{BufRead as _, BufReader, Read as _, Write as _};
-use std::process::{ChildStderr, ChildStdin, ChildStdout, Command};
+use std::io::{BufRead as _, BufReader, Read as _};
+use std::process::{ChildStderr, ChildStdout, Command};
 use std::sync::mpsc::{Receiver, RecvTimeoutError, sync_channel};
 use std::thread::JoinHandle;
 use std::time::Duration;
@@ -7,6 +7,7 @@ use std::time::Duration;
 use anyhow::{Context as _, Result, anyhow, bail};
 use serde_json::Value;
 
+use super::environment;
 use super::runtime::{Engine, Runtime};
 use crate::child::Companion;
 
@@ -16,7 +17,6 @@ const LAST_WORDS: usize = 16 * 1024;
 
 pub(crate) struct Worker {
     process: Companion,
-    requests: ChildStdin,
     replies: Receiver<Vec<u8>>,
     last_words: Option<JoinHandle<Vec<u8>>>,
     results: usize,
@@ -66,28 +66,31 @@ impl Worker {
     pub(crate) fn start(runtime: &Runtime) -> Result<Self> {
         let mut process = Companion::start(|scratch| {
             let mut command = match &runtime.engine {
-                Engine::Managed(home) => {
-                    let script = scratch.join("worker.mjs");
-                    std::fs::write(&script, SCRIPT)?;
-                    let mut command = Command::new("node");
-                    _ = command.arg(script).arg(home);
+                Engine::Managed { home, node } => {
+                    let mut command = Command::new(node);
+                    _ = command
+                        .args(["--input-type=module", "--eval", SCRIPT, "--"])
+                        .arg(home);
                     command
                 }
-                Engine::Program(program) => Command::new(program),
+                Engine::Program(program) => {
+                    crate::child::private_folder(scratch)?;
+                    Command::new(program)
+                }
             };
             _ = command.arg(&runtime.chrome).arg(scratch);
+            environment::clean(&mut command);
             for variable in ["TMPDIR", "TEMP", "TMP"] {
                 _ = command.env(variable, scratch);
             }
             Ok(command)
         })
         .with_context(|| format!("cannot start Lighthouse ({})", runtime.lighthouse_label))?;
-        let (requests, stdout, stderr) = process
+        let (stdout, stderr) = process
             .pipes()
             .ok_or_else(|| anyhow!("Lighthouse started without its pipes"))?;
         Ok(Self {
             process,
-            requests,
             replies: listen(stdout),
             last_words: Some(overhear(stderr)),
             results: 0,
@@ -109,10 +112,7 @@ impl Worker {
     }
 
     pub(crate) fn ask(&mut self, request: &Value, limit: Duration) -> Result<Value> {
-        let sent = self
-            .requests
-            .write_all(format!("{request}\n").as_bytes())
-            .and_then(|()| self.requests.flush());
+        let sent = self.process.ask(format!("{request}\n").as_bytes());
         let reply = match sent {
             Ok(()) => self.replies.recv_timeout(limit),
             Err(_) => Err(RecvTimeoutError::Disconnected),

@@ -8,6 +8,7 @@ use etcetera::BaseStrategy as _;
 use sha2::{Digest as _, Sha256, Sha512};
 
 use super::config::ChromeSource;
+use super::environment;
 use crate::output::hex;
 use crate::schema::fetch::download;
 
@@ -46,7 +47,7 @@ const DOWNLOAD_LIMIT: u64 = 512 * 1024 * 1024;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum Engine {
-    Managed(PathBuf),
+    Managed { home: PathBuf, node: PathBuf },
     Program(PathBuf),
 }
 
@@ -271,18 +272,27 @@ fn lighthouse() -> Result<(Engine, String)> {
         let label = format!("Lighthouse from {}", program.display());
         return Ok((Engine::Program(program), label));
     }
-    let output = Command::new("node")
-        .arg("--version")
-        .output()
-        .map_err(|_| anyhow!("Lighthouse needs Node.js {}.{} or newer on PATH; install it from https://nodejs.org", NODE_MINIMUM.0, NODE_MINIMUM.1))?;
-    let version = String::from_utf8_lossy(&output.stdout).trim().to_owned();
-    match parse_node_version(&version) {
-        Some(found) if found >= NODE_MINIMUM => {}
-        _ => bail!(
+    let mut command = Command::new("node");
+    _ = command.args(["--print", "process.version + '\\n' + process.execPath"]);
+    environment::clean(&mut command);
+    let output = command.output().map_err(|_| {
+        anyhow!(
+            "Lighthouse needs Node.js {}.{} or newer on PATH; install it from https://nodejs.org",
+            NODE_MINIMUM.0,
+            NODE_MINIMUM.1
+        )
+    })?;
+    let said = String::from_utf8_lossy(&output.stdout);
+    let (version, node) = said
+        .trim()
+        .split_once('\n')
+        .unwrap_or_else(|| (said.trim(), "node"));
+    if parse_node_version(version).is_none_or(|found| found < NODE_MINIMUM) {
+        bail!(
             "Lighthouse {LIGHTHOUSE_VERSION} needs Node.js {}.{} or newer, found {version}",
             NODE_MINIMUM.0,
             NODE_MINIMUM.1
-        ),
+        );
     }
     let dir = cache_root()?.join(format!("lighthouse-{LIGHTHOUSE_VERSION}"));
     let entry = dir
@@ -294,7 +304,8 @@ fn lighthouse() -> Result<(Engine, String)> {
     if !(dir.join(VERIFIED).is_file() && entry.is_file()) {
         install_lighthouse(&dir)?;
     }
-    Ok((Engine::Managed(dir), label))
+    let node = PathBuf::from(node.trim());
+    Ok((Engine::Managed { home: dir, node }, label))
 }
 
 fn install_lighthouse(dir: &Path) -> Result<()> {
@@ -317,9 +328,12 @@ fn install_lighthouse(dir: &Path) -> Result<()> {
         dir.join("package.json"),
         "{\"name\":\"rasp-lighthouse\",\"private\":true}\n",
     )?;
-    let output = Command::new(npm())
+    let mut command = Command::new(npm());
+    environment::clean_for_npm(&mut command);
+    let output = command
         .args([
             "install",
+            "--ignore-scripts",
             "--no-audit",
             "--no-fund",
             "--omit=dev",
