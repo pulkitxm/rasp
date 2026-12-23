@@ -6850,6 +6850,97 @@ f((properties) => (context) => /* prettier-ignore */ <div className=\"a\"  id={p
 const Component = (properties) => (context) => /* c */ <div className=\"a\"  id={properties.id} title=\"x\" />;
 ";
 
+const IGNORE_COMMENTS_IN_JSX_BRACES: &str = "<a>{/* prettier-ignore */}<d  /></a>;
+<a>{/* prettier-ignore */} <d  /></a>;
+<a>
+{/* prettier-ignore */}
+
+<d  /></a>;
+<a>
+{/* prettier-ignore */}{\" \"}
+<d  /></a>;
+<a>
+{/* prettier-ignore */} b <d  /></a>;
+<a>
+{/* prettier-ignore */}{/* c */}
+<d  /></a>;
+<a>
+{/* c */ /* prettier-ignore */}
+<d  /></a>;
+<a>
+{/* prettier-ignore */ /* c */}
+<d  /></a>;
+<a>
+{ // prettier-ignore
+}
+<d  /></a>;
+<a>
+{/* prettier-ignore */}
+<d  />
+{f  }
+<d  />
+</a>;
+<a>text {/* prettier-ignore */}<d  b={  c}>e  <f  /></d> text</a>;
+<a>
+{ /* prettier-ignore */ }
+<d  /></a>;
+<a>
+{ /* prettier-ignore
+*/ }
+<d  /></a>;
+<a>
+{
+ // prettier-ignore
+}
+<d  /></a>;
+<a>
+{
+ /* prettier-ignore */
+}
+</a>;
+<a>{
+ /* prettier-ignore */
+}</a>;
+<a b={/* prettier-ignore */ c  . d}/>;
+<a>{/* c */ /* d */}</a>;
+<a>
+{/* prettier-ignore */}
+
+<d  />
+
+<d  /></a>;
+<a>
+{/* prettier-ignore */}
+ b
+<d  /></a>;
+<a>
+{/* prettier-ignore */}
+{list.map( x => <b  />)}
+</a>;
+<a>{/* prettier-ignore */}
+{f  }</a>;
+<a>{/* prettier-ignore */}
+b    c</a>;
+<a>{/* prettier-ignore */}
+b    c  <d  />
+</a>;
+<a>{/* prettier-ignore */}
+{f  }
+<d  />
+</a>;
+<a>
+{/* prettier-ignore */}
+<>  </>
+{...d  }
+</a>;
+<a>
+{/* prettier-ignore */}
+{ // c
+ }
+<d  />
+</a>;
+";
+
 const SHORT_CHAINS: &str = "res.status(401).json({ aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa: 1, bbbbbbbbbbbbbbbbbbbbbbbbbbbbbb: 2 });
 const a = { b: jest.fn().mockReturnValue({ aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa: () => 1, bbbbbbbbbbbbbbbbbbbb: 2 }) };
 this.a(1).json({ aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa: 1, bbbbbbbbbbbbbbbbbbbbbbbbbbbbbb: 2 });
@@ -8809,6 +8900,11 @@ fn an_ignore_comment_in_front_of_an_arrow_ignores_the_function() {
 #[test]
 fn ignored_jsx_prints_like_other_ignored_code() {
     assert_matches_prettier("a.jsx", IGNORED_JSX);
+}
+
+#[test]
+fn an_ignore_comment_in_braces_ignores_only_the_element_behind_it() {
+    assert_matches_prettier("a.jsx", IGNORE_COMMENTS_IN_JSX_BRACES);
 }
 
 fn assert_keeps(name: &str, source: &str) {

@@ -186,7 +186,11 @@ impl<'a> FormatWrite<'a> for AstNode<'_, 'a, JSXExpressionContainer<'a>> {
         });
         // Expression child
         if matches!(self.parent(), AstNodes::JSXElement(_) | AstNodes::JSXFragment(_)) {
-            if let JSXExpression::EmptyExpression(_) = self.expression {
+            if matches!(self.expression, JSXExpression::EmptyExpression(_))
+                && f.comments().has_suppression_in(f.comments().comments_before(self.span.end))
+            {
+                write!(f, crate::utils::suppressed::FormatSuppressedNode(self.span));
+            } else if let JSXExpression::EmptyExpression(_) = self.expression {
                 let format_comments = format_with(|f| write_empty_container(self.span, f));
                 write!(f, [group(&format_args!("{", format_comments, "}"))]);
             } else {
