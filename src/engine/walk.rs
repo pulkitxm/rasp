@@ -666,7 +666,7 @@ mod tests {
         #[cfg(unix)]
         {
             let env = env("moved");
-            std::fs::create_dir(env.join("bin")).unwrap();
+            std::fs::create_dir_all(env.join("bin")).unwrap();
             std::os::unix::fs::symlink("/no/such/python3", env.join("bin/python")).unwrap();
             assert!(is_virtualenv(&env), "the interpreter link leads nowhere");
         }
