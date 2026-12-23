@@ -739,6 +739,86 @@ fn a_file_that_no_finished_target_read_is_never_called_clean() {
 }
 
 #[test]
+fn tests_that_never_started_behind_a_finding_are_told() {
+    let project = Project::new(&[
+        (
+            "Cargo.toml",
+            "[workspace]\nresolver = \"2\"\nmembers = [\"a\", \"b\", \"c\"]\n",
+        ),
+        (
+            "a/Cargo.toml",
+            &package(
+                "a",
+                "[features]\nx = []\n\n[[example]]\nname = \"e\"\nrequired-features = [\"x\"]\n\n[dev-dependencies]\nb = { path = \"../b\" }\n",
+            ),
+        ),
+        (
+            "a/src/lib.rs",
+            "#![deny(clippy::len_zero)]\npub mod old;\n#[cfg(test)]\nmod checks;\n",
+        ),
+        (
+            "a/src/old.rs",
+            "#[must_use]\npub fn f(v: &[u8]) -> bool {\n    v.len() == 0\n}\n",
+        ),
+        (
+            "a/src/checks.rs",
+            "#[test]\nfn t() {\n    let _: u8 = \"\";\n}\n",
+        ),
+        ("a/examples/e.rs", "fn main() {}\n"),
+        (
+            "b/Cargo.toml",
+            &package(
+                "b",
+                "[dependencies]\na = { path = \"../a\", features = [\"x\"] }\n",
+            ),
+        ),
+        ("b/src/lib.rs", ""),
+        ("c/Cargo.toml", &package("c", "")),
+        ("c/src/lib.rs", ""),
+    ]);
+    for path in ["a/src/checks.rs", "a/src/old.rs"] {
+        let report = project.lint_paths(&[path], &[]);
+        assert!(
+            report
+                .failed
+                .iter()
+                .any(|told| told.ends_with("; unchecked crates: a")),
+            "{path}: {:?}",
+            report.failed
+        );
+        assert_eq!(report.code, Some(2), "{path}");
+    }
+    let report = project.lint(&[]);
+    assert!(
+        report.failed[0].ends_with("; unchecked crates: a, b"),
+        "{:?}",
+        report.failed
+    );
+    let report = project.lint_paths(&["c/src/lib.rs"], &[]);
+    assert_eq!(report.code, Some(0), "{:?}", report.failed);
+}
+
+#[test]
+fn a_file_with_a_shown_finding_is_not_called_unchecked() {
+    let project = Project::new(&[
+        ("Cargo.toml", &package("app", "")),
+        ("src/lib.rs", "pub mod m;\n"),
+        ("src/m.rs", EQUAL),
+        ("tests/it.rs", ""),
+    ]);
+    for path in ["src/m.rs", "src/lib.rs"] {
+        let report = project.lint_paths(&[path], &[]);
+        assert!(report.failed.is_empty(), "{path}: {:?}", report.failed);
+    }
+    let report = project.lint(&[]);
+    assert!(
+        report.failed[0].ends_with("; unchecked crates: app"),
+        "{:?}",
+        report.failed
+    );
+}
+
+#[test]
 fn a_shared_file_keeps_the_error_that_one_of_its_crates_asks_for() {
     let shared = "#[path = \"../../shared/s.rs\"]\npub mod s;\n";
     let strict = format!("#![deny(clippy::len_zero)]\n{shared}");

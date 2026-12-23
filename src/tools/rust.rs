@@ -683,7 +683,8 @@ fn clippy(
             .is_some_and(|code| !compile_error(&code.code));
         if message.level == "error" {
             if shown || is_lint {
-                built.refused(line);
+                let file = path.as_ref().map(|path| root.join(path));
+                built.refused(line, file);
                 explained = true;
             } else if !message.text.starts_with("aborting due to ") {
                 built.broken(line);
@@ -723,6 +724,7 @@ fn clippy(
     let unchecked = if output.status.success() {
         None
     } else {
+        built.failed(&String::from_utf8_lossy(&output.stderr));
         let sources = wanted.iter().map(|path| root.join(path));
         let left = unchecked::crates(program, workspace, online, &built, sources);
         left_out(workspace, online, &output, left, explained)

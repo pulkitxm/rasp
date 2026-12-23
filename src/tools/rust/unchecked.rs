@@ -12,7 +12,9 @@ type Compiled = (String, String, String, bool);
 pub(super) struct Built {
     whole: BTreeSet<Compiled>,
     broken: BTreeSet<Compiled>,
-    refused: BTreeSet<String>,
+    refused: BTreeSet<Compiled>,
+    read: BTreeSet<(Compiled, PathBuf)>,
+    failed: BTreeSet<(String, String)>,
     written: Vec<(Compiled, PathBuf)>,
 }
 
@@ -68,11 +70,11 @@ impl Package {
         on
     }
 
-    fn built_targets(&self) -> impl Iterator<Item = &Target> {
+    fn built_targets(&self, built: &Built) -> impl Iterator<Item = &Target> {
         let on = self.default_features();
         self.targets.iter().filter(move |target| {
             let mut needed = target.required_features.iter();
-            needed.all(|feature| on.contains(&**feature))
+            needed.all(|feature| on.contains(&**feature)) || built.knows(self, target)
         })
     }
 }
@@ -97,6 +99,15 @@ impl Target {
         }
     }
 
+    fn unit(&self, test: bool) -> String {
+        let variant = if test { " test" } else { "" };
+        match self.kind() {
+            "lib" => format!("lib{variant}"),
+            "custom-build" => "build script".to_owned(),
+            kind => format!("{kind} \"{}\"{variant}", self.name),
+        }
+    }
+
     fn is_built_twice(&self) -> bool {
         self.test && matches!(self.kind(), "lib" | "bin")
     }
@@ -118,15 +129,22 @@ impl Built {
         }
     }
 
-    pub(super) fn refused(&mut self, line: &str) {
+    pub(super) fn refused(&mut self, line: &str, file: Option<PathBuf>) {
         if let Ok(Refused { package_id, target }) = serde_json::from_str(line) {
-            _ = self.refused.insert(package_id.clone());
-            for test in [true, false] {
-                _ = self
-                    .whole
-                    .insert(compiled(package_id.clone(), &target, test));
-            }
+            let target = compiled(package_id, &target, false);
+            self.read
+                .extend(file.map(|file| (target.clone(), real(&file))));
+            _ = self.refused.insert(target);
         }
+    }
+
+    pub(super) fn failed(&mut self, stderr: &str) {
+        self.failed.extend(stderr.lines().filter_map(|line| {
+            let (_, unit) = line.split_once("could not compile `")?;
+            let (package, unit) = unit.split_once("` (")?;
+            let (unit, _) = unit.split_once(')')?;
+            Some((package.to_owned(), unit.to_owned()))
+        }));
     }
 
     pub(super) fn broken(&mut self, line: &str) {
@@ -136,11 +154,20 @@ impl Built {
     }
 
     fn holds(&self, package: &Package, target: &Target, test: bool) -> bool {
-        self.whole
-            .contains(&compiled(package.id.clone(), target, test))
-            && !self
-                .broken
-                .contains(&compiled(package.id.clone(), target, false))
+        let plain = compiled(package.id.clone(), target, false);
+        let was_refused = self.refused.contains(&plain)
+            && self
+                .failed
+                .contains(&(package.name.clone(), target.unit(test)));
+        let is_whole = self
+            .whole
+            .contains(&compiled(package.id.clone(), target, test));
+        (is_whole || was_refused) && !self.broken.contains(&plain)
+    }
+
+    fn knows(&self, package: &Package, target: &Target) -> bool {
+        let plain = compiled(package.id.clone(), target, false);
+        self.broken.contains(&plain) || self.refused.contains(&plain) || self.whole.contains(&plain)
     }
 
     fn read(&self, workspace: &Path, packages: &[Package]) -> BTreeSet<PathBuf> {
@@ -152,6 +179,17 @@ impl Built {
                 _ = finished.insert(compiled(package.id.clone(), target, true));
             }
         }
+        let told = self
+            .read
+            .iter()
+            .filter(|(target, _)| finished.contains(target))
+            .map(|(_, file)| file.clone());
+        let roots = packages.iter().flat_map(|package| {
+            let targets = package.targets.iter();
+            targets
+                .filter(|target| finished.contains(&compiled(package.id.clone(), target, false)))
+                .map(|target| real(&target.src_path))
+        });
         self.written
             .iter()
             .filter(|(target, _)| finished.contains(target))
@@ -162,6 +200,8 @@ impl Built {
                 let paths = sources.map(|path| real(&workspace.join(path.replace("\\ ", " "))));
                 paths.collect::<Vec<_>>()
             })
+            .chain(told)
+            .chain(roots)
             .collect()
     }
 
@@ -177,7 +217,7 @@ impl Built {
 
     fn covers(&self, package: &Package) -> bool {
         package
-            .built_targets()
+            .built_targets(self)
             .all(|target| self.finished(package, target))
     }
 }
@@ -255,7 +295,8 @@ pub(super) fn crates(
         let home = super::manifest(&file).and_then(|manifest| Some(manifest.parent()?.to_owned()));
         let member = home.as_ref().and_then(|home| packages.get_key_value(home));
         let is_told = member.is_some_and(|(dir, package)| {
-            built.refused.contains(&package.id) && !left.contains(&**dir)
+            let mut refused = built.refused.iter();
+            refused.any(|(id, ..)| *id == package.id) && !left.contains(&**dir)
         });
         let is_foreign = member.is_none() && home.is_some_and(|home| home != base);
         if is_told || is_foreign || read.contains(&file) {
