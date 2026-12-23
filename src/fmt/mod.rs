@@ -348,9 +348,11 @@ pub(crate) fn format_text(
     if is_xml(path, text) || is_machine_description(path, text) {
         return Ok(text.to_owned());
     }
-    if depth_syntax(kind, path)
-        .is_some_and(|syntax| depth::nesting(text, syntax) > depth::MAX_NESTING)
-    {
+    if depth_syntax(kind, path).is_some_and(|syntax| {
+        depth::nesting(text, syntax) > depth::MAX_NESTING
+            || matches!(syntax, depth::Syntax::Script { .. })
+                && crate::nesting::may_overflow(text.as_bytes())
+    }) {
         bail!(
             "nested more than {} levels deep, too deep to format",
             depth::MAX_NESTING

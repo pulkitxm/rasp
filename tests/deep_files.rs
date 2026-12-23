@@ -49,7 +49,7 @@ fn patterns_that_are_too_deep_are_named_and_the_rest_is_linted() {
     let groups = |open: &str, close: &str| open.repeat(900_000) + "a" + &close.repeat(900_000);
     let literal = format!("x = /{}/;\n", groups("(", ")"));
     let text = format!("x = new RegExp(\"{}\");\n", groups("(", ")"));
-    let escaped = format!("x = RegExp('{}');\n", groups("\\x28", "\\x29"));
+    let escaped = format!("x = RegExp('{}');\n", groups("\\050", "\\051"));
     let dir = project(&[
         ("literal.js", &literal),
         ("text.js", &text),
@@ -65,6 +65,47 @@ fn patterns_that_are_too_deep_are_named_and_the_rest_is_linted() {
 }
 
 #[test]
+fn deep_python_is_named_and_the_rest_is_linted() {
+    let dir = project(&[
+        ("nots.py", &format!("x = {}a\n", "not ".repeat(40_000))),
+        (
+            "brackets.py",
+            &format!("x = {}{}\n", "[".repeat(40_000), "]".repeat(40_000)),
+        ),
+        ("flat.py", "import os\n"),
+    ]);
+    let output = rasp(dir.path(), &["lint", "--format", "json"], "");
+    let text = printed(&output);
+    assert_eq!(output.status.code(), Some(1), "{text}");
+    let reason = "nested more than 5000 levels deep, too deep to lint";
+    assert_eq!(text.matches(reason).count(), 2, "{text}");
+    assert!(text.contains("F401"), "{text}");
+    let deep = format!("x = {}a\n", "not ".repeat(40_000));
+    let output = rasp(
+        dir.path(),
+        &["lint", "--fix", "--stdin-filename", "a.py", "-"],
+        &deep,
+    );
+    let text = printed(&output);
+    assert_eq!(output.status.code(), Some(1), "{text:.300}");
+    assert!(text.contains(&deep) && text.contains(reason), "{text:.300}");
+}
+
+#[test]
+fn a_deep_script_does_not_stop_the_doctor() {
+    let deep = |levels: usize| format!("x = {}{};\n", "[".repeat(levels), "]".repeat(levels));
+    let dir = project(&[
+        ("package.json", "{ \"name\": \"a\" }\n"),
+        ("a.js", &deep(3000)),
+        ("b.js", &deep(30_000)),
+        ("c.js", &format!("x = {}a;\n", "a + ".repeat(60_000))),
+    ]);
+    let output = rasp(dir.path(), &["doctor"], "");
+    let text = printed(&output);
+    assert!(output.status.code().is_some_and(|code| code < 3), "{text}");
+}
+
+#[test]
 #[cfg(target_os = "linux")]
 fn a_limited_address_space_is_enough_for_an_ordinary_project() {
     let dir = project(&[
@@ -72,11 +113,22 @@ fn a_limited_address_space_is_enough_for_an_ordinary_project() {
         ("b.py", "import os\n"),
         ("c.json", "{ \"a\": 1 }\n"),
     ]);
-    for limit in [3_000_000, 4_000_000, 6_000_000, 16_000_000] {
-        for (command, expected) in [("fmt --check .", 0), ("lint .", 1), ("check .", 0)] {
+    for limit in [
+        "-v 3000000",
+        "-v 4000000",
+        "-v 6000000",
+        "-v 16000000",
+        "-d 3000000",
+        "-d 8000000",
+    ] {
+        for (command, expected) in [
+            ("fmt --check .", 0),
+            ("lint --threads 4 .", 1),
+            ("check .", 0),
+        ] {
             let output = Command::new("sh")
                 .arg("-c")
-                .arg(format!("ulimit -v {limit} && exec \"$0\" {command}"))
+                .arg(format!("ulimit {limit} && exec \"$0\" {command}"))
                 .arg(env!("CARGO_BIN_EXE_rasp"))
                 .env("RAYON_NUM_THREADS", "4")
                 .current_dir(dir.path())

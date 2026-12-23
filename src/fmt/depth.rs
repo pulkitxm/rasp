@@ -90,22 +90,58 @@ fn skip_quoted(bytes: &[u8], start: usize) -> usize {
     index
 }
 
-fn groups(text: &[u8]) -> usize {
-    const OPEN: [&[u8]; 4] = [b"\\x28", b"\\u0028", b"\\u{28}", b"\\50"];
-    const CLOSE: [&[u8]; 4] = [b"\\x29", b"\\u0029", b"\\u{29}", b"\\51"];
+fn groups(pattern: impl Iterator<Item = u8>) -> usize {
     let mut open: usize = 0;
     let mut deepest = 0;
-    for at in memchr::memchr3_iter(b'(', b')', b'\\', text) {
-        let rest = text.get(at..).unwrap_or_default();
-        let is = |escapes: [&[u8]; 4]| escapes.iter().any(|escape| rest.starts_with(escape));
-        if rest.starts_with(b"(") || is(OPEN) {
-            open += 1;
-            deepest = deepest.max(open);
-        } else if rest.starts_with(b")") || is(CLOSE) {
-            open = open.saturating_sub(1);
+    let mut class = false;
+    let mut escaped = false;
+    for byte in pattern {
+        match byte {
+            _ if escaped => escaped = false,
+            b'\\' => escaped = true,
+            b'[' => class = true,
+            b']' => class = false,
+            b'(' if !class => {
+                open += 1;
+                deepest = deepest.max(open);
+            }
+            b')' if !class => open = open.saturating_sub(1),
+            _ => {}
         }
     }
     deepest
+}
+
+fn unescaped(mut text: &[u8]) -> impl Iterator<Item = u8> {
+    std::iter::from_fn(move || {
+        let (&first, rest) = text.split_first()?;
+        text = rest;
+        if first != b'\\' {
+            return Some(first);
+        }
+        let digits = |from: usize, most: usize, radix: u32| {
+            let digits = rest
+                .iter()
+                .skip(from)
+                .take(most)
+                .take_while(|byte| char::from(**byte).is_digit(radix))
+                .count();
+            let digits = std::str::from_utf8(rest.get(from..from + digits)?).ok()?;
+            let code = u32::from_str_radix(digits, radix).ok()?;
+            Some((from + digits.len(), u8::try_from(code).unwrap_or(b'a')))
+        };
+        let (length, byte) = match rest {
+            [b'x', ..] => digits(1, 2, 16),
+            [b'u', b'{', ..] => digits(2, usize::MAX, 16).map(|(end, byte)| (end + 1, byte)),
+            [b'u', ..] => digits(1, 4, 16),
+            [b'0'..=b'3', ..] => digits(0, 3, 8),
+            [b'4'..=b'7', ..] => digits(0, 2, 8),
+            _ => None,
+        }
+        .or_else(|| Some((1, *rest.first()?)))?;
+        text = rest.get(length..).unwrap_or_default();
+        Some(byte)
+    })
 }
 
 fn find(bytes: &[u8], from: usize, needle: &[u8]) -> Option<usize> {
@@ -877,6 +913,7 @@ enum Frame {
     },
     Template,
     JsxTag,
+    TypeArguments,
     JsxChildren,
 }
 
@@ -896,6 +933,7 @@ struct Script<'b> {
     newline: bool,
     pending_head: bool,
     patterns: Patterns,
+    no_regex_before: usize,
 }
 
 #[derive(Clone, Copy)]
@@ -944,17 +982,14 @@ impl<'b> Script<'b> {
             newline: false,
             pending_head: false,
             patterns: Patterns::None,
+            no_regex_before: 0,
         }
-    }
-
-    fn measure(&mut self, from: usize, to: usize) {
-        let text = self.bytes.get(from..to).unwrap_or_default();
-        self.deepest = self.deepest.max(groups(text));
     }
 
     fn string_until(&mut self, end: usize) {
         if self.patterns == Patterns::LiteralsAndStrings {
-            self.measure(self.index, end);
+            let text = self.bytes.get(self.index..end).unwrap_or_default();
+            self.deepest = self.deepest.max(groups(unescaped(text)));
         }
     }
 
@@ -1070,6 +1105,7 @@ impl<'b> Script<'b> {
             match self.frames.last() {
                 Some(Frame::Template) => self.template(),
                 Some(Frame::JsxTag) => self.jsx_tag(),
+                Some(Frame::TypeArguments) => self.type_arguments(),
                 Some(Frame::JsxChildren) => self.jsx_children(),
                 _ => self.code_token(),
             }
@@ -1109,10 +1145,41 @@ impl<'b> Script<'b> {
                 }
             }
             Some(b'"' | b'\'') => self.index = skip_quoted(self.bytes, self.index),
+            Some(b'/') if self.peek(1) == Some(b'/') => {
+                self.index = line_end(self.bytes, self.index);
+            }
+            Some(b'/') if self.peek(1) == Some(b'*') => {
+                self.index =
+                    find(self.bytes, self.index + 2, b"*/").map_or(self.bytes.len(), |at| at + 2);
+            }
+            Some(b'<') if self.index_before(self.index) == Some(b'=') => {
+                self.index += 1;
+                self.push(Frame::JsxTag);
+            }
+            Some(b'<') => {
+                self.index += 1;
+                self.push(Frame::TypeArguments);
+            }
             Some(b'{') => {
                 self.index += 1;
                 self.push(Self::code(b'}', false));
                 self.operator();
+            }
+            _ => self.index += 1,
+        }
+    }
+
+    fn type_arguments(&mut self) {
+        match self.peek(0) {
+            Some(b'"' | b'\'') => self.index = skip_quoted(self.bytes, self.index),
+            Some(b'=') if self.peek(1) == Some(b'>') => self.index += 2,
+            Some(b'<') => {
+                self.index += 1;
+                self.push(Frame::TypeArguments);
+            }
+            Some(b'>') => {
+                self.index += 1;
+                _ = self.pop();
             }
             _ => self.index += 1,
         }
@@ -1232,8 +1299,15 @@ impl<'b> Script<'b> {
             }
             index += 1;
         }
+        if self.bytes.get(index) != Some(&b'/') {
+            self.no_regex_before = index;
+            self.index += 1;
+            self.operator();
+            return;
+        }
         if self.patterns != Patterns::None {
-            self.measure(self.index, index);
+            let pattern = self.bytes.get(self.index..index).unwrap_or_default();
+            self.deepest = self.deepest.max(groups(pattern.iter().copied()));
         }
         self.index = index + 1;
         while self.peek(0).is_some_and(|c| c.is_ascii_alphabetic()) {
@@ -1313,7 +1387,7 @@ impl<'b> Script<'b> {
                     find(self.bytes, self.index + 2, b"*/").map_or(self.bytes.len(), |at| at + 2);
                 self.newline = newline;
             }
-            b'/' if self.expect_operand => self.skip_regex(),
+            b'/' if self.expect_operand && self.index >= self.no_regex_before => self.skip_regex(),
             b'"' | b'\'' => {
                 if newline && self.ended_operand {
                     self.end_statement();
@@ -1445,6 +1519,7 @@ impl<'b> Script<'b> {
         if self.jsx
             && self.expect_operand
             && next.is_some_and(|c| c.is_ascii_alphabetic() || c == b'>')
+            && !self.type_parameters()
         {
             if newline && self.ended_operand {
                 self.end_statement();
@@ -1462,6 +1537,25 @@ impl<'b> Script<'b> {
         self.index += 1;
         self.bump(ANGLE);
         self.operator();
+    }
+
+    fn type_parameters(&self) -> bool {
+        let rest = self.bytes.get(self.index + 1..).unwrap_or_default();
+        let word = |text: &'b [u8]| {
+            let text = text.trim_ascii_start();
+            let end = text
+                .iter()
+                .position(|byte| IN_WORDS.get(usize::from(*byte)) != Some(&true))
+                .unwrap_or(text.len());
+            text.split_at(end)
+        };
+        let (name, rest) = word(rest);
+        let (second, rest) = word(rest);
+        match rest.trim_ascii_start().first() {
+            Some(b',' | b'=') if second.is_empty() => true,
+            Some(b'=' | b'/' | b'>') => name == b"const" && !second.is_empty(),
+            _ => second == b"extends" || name == b"const" && !second.is_empty(),
+        }
     }
 
     fn close_angle(&mut self) {

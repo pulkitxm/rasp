@@ -275,9 +275,36 @@ fn inputs_from_the_review_stay_shallow() {
 }
 
 #[test]
+fn generics_and_comments_in_tsx_stay_shallow() {
+    for line in [
+        "const a = <T,>(b: T) => b;",
+        "const a = <T, U>(b: T, c: U) => b;",
+        "const a = <T extends B>(b: T) => b;",
+        "const a = <T extends keyof B<C>, U = D>(b: T) => b;",
+        "const a = <const T,>(b: T) => b;",
+        "x = <A<B> c={1} />;",
+        "x = <A<B, C<D, () => E>> c=\"d\">e</A>;",
+        "x = <A /* > */ b />;",
+        "x = <A // >\n  b />;",
+        "x = <A b=<c /> />;",
+        "x = <A extends /><const /></A>;",
+        "x = <A extends=\"b\">c</A>;",
+        "x = {} / 1;",
+        "x = a.map((b) => ({})) / 2;",
+    ] {
+        let found = nesting(&lines(2000, line), JS);
+        assert!(found < 10, "{line} found {found} levels");
+    }
+}
+
+#[test]
 fn hidden_depth_is_still_counted() {
     let n = MAX_NESTING + 1;
+    let deep = "[".repeat(n) + "1" + &"]".repeat(n);
     let cases = [
+        (format!("x = {{}}/1 + {deep};\n"), JS),
+        (format!("const a = <T,>(b: T) => b;\nx = {deep};\n"), JS),
+        (format!("const a = <A<B, C>>b</A>;\nx = {deep};\n"), JS),
         (
             format!("{}x{}", "<div><br/>".repeat(n), "</div>".repeat(n)),
             HTML,

@@ -821,6 +821,9 @@ pub(crate) fn run(invocation: Invocation) -> Result<u8> {
 
 pub(crate) fn run_here(invocation: Invocation) -> Result<u8> {
     crate::child::watch_signals();
+    ruff::refuse_sources_with(|source| {
+        crate::nesting::python_too_deep(source).map(|reason| format!("{reason}, too deep to lint"))
+    });
     let before = notebooks(&invocation)?;
     let status = code(match invocation.mode {
         Mode::Format => crate::fmt::on_large_stacks(|| ruff::run(invocation.args))??,

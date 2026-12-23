@@ -1,9 +1,11 @@
 use memchr::memmem;
 
+use rasp_write::stack;
+
 use crate::fmt::depth::{self, Patterns};
 
 const MAX_NESTING: usize = 20_000;
-const MAX_PYTHON_NESTING: usize = 10_000;
+const MAX_PYTHON_NESTING: usize = 5000;
 const HARMLESS_NESTING: usize = 1000;
 const STACK_OF_THE_REST: usize = 48 << 20;
 const STACK_OF_A_BRACKET: usize = 2400;
@@ -11,7 +13,27 @@ const STACK_OF_AN_OPERATOR: usize = 1100;
 const STACK_OF_A_LETTER: usize = 100;
 
 pub(crate) fn script_too_deep(script: &[u8], jsx: bool) -> Option<String> {
-    (nesting(script, jsx) > MAX_NESTING).then(|| reason(MAX_NESTING))
+    let too_deep = nesting(script, jsx) > MAX_NESTING || may_overflow(script);
+    too_deep.then(|| reason(MAX_NESTING))
+}
+
+pub(crate) fn may_overflow(script: &[u8]) -> bool {
+    if script.len().saturating_mul(STACK_OF_A_BRACKET) <= stack::size(0) {
+        return false;
+    }
+    let mut open: usize = 0;
+    let mut deepest = 0;
+    for byte in script {
+        match byte {
+            b'(' | b'[' | b'{' => {
+                open += 1;
+                deepest = deepest.max(open);
+            }
+            b')' | b']' | b'}' => open = open.saturating_sub(1),
+            _ => {}
+        }
+    }
+    deepest > MAX_NESTING
 }
 
 pub(crate) fn python_too_deep(source: &str) -> Option<String> {

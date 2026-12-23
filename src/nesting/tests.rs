@@ -1,4 +1,4 @@
-use super::{HARMLESS_NESTING, MAX_NESTING, script_too_deep, start_of_the_rest};
+use super::{HARMLESS_NESTING, MAX_NESTING, may_overflow, script_too_deep, start_of_the_rest};
 
 const FUNCTION: &str =
     "export const add = (a: number, b?: number[]) => ({ sum: a + (b ?? [0])[0] });\n";
@@ -17,6 +17,7 @@ fn pattern(open: &str, group: &str, levels: usize, close: &str) -> String {
     let groups = group.repeat(levels);
     let ends = group
         .replace("28", "29")
+        .replace("50", "51")
         .replace("(?:", "(")
         .replace('(', ")");
     format!("{open}{groups}a{}{close};\n", ends.repeat(levels))
@@ -47,6 +48,12 @@ fn deep_scripts_are_found_wherever_the_depth_starts() {
         (pattern("RegExp(\"", "(", 2 * MAX_NESTING, "\")"), true),
         (pattern("RegExp('", "\\x28", 2 * MAX_NESTING, "')"), true),
         (pattern("RegExp(`", "\\u{28}", 2 * MAX_NESTING, "`)"), true),
+        (pattern("RegExp('", "\\050", 2 * MAX_NESTING, "')"), true),
+        (pattern("RegExp('", "\\u{028}", 2 * MAX_NESTING, "')"), true),
+        (pattern("RegExp('", "\\\\(", 2 * MAX_NESTING, "')"), false),
+        (pattern("RegExp('", "[(]", 2 * MAX_NESTING, "')"), false),
+        (pattern("/", "\\(", 2 * MAX_NESTING, "/"), false),
+        (pattern("/", "[(]", 2 * MAX_NESTING, "/"), false),
         (pattern("text = (\"", "(", 2 * MAX_NESTING, "\")"), false),
         (format!("{filler}/(a)/;").repeat(2), false),
         ("RegExp(\"(a)(b)\");\n".repeat(2 * MAX_NESTING), false),
@@ -58,4 +65,14 @@ fn deep_scripts_are_found_wherever_the_depth_starts() {
             "{start}"
         );
     }
+}
+
+#[test]
+fn brackets_that_could_fill_every_stack_are_counted_without_reading_the_code() {
+    let most = 10 << 20;
+    let hidden = format!("x = \"{}\";\n", "[".repeat(2 * MAX_NESTING));
+    assert!(!may_overflow(hidden.as_bytes()));
+    assert!(may_overflow(hidden.repeat(most / hidden.len()).as_bytes()));
+    let flat = "x([{ a: '(' }], ')');\n";
+    assert!(!may_overflow(flat.repeat(most / flat.len()).as_bytes()));
 }

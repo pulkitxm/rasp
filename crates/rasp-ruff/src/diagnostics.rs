@@ -5,6 +5,7 @@ use std::io;
 use std::io::Write;
 use std::ops::{Add, AddAssign};
 use std::path::Path;
+use std::sync::OnceLock;
 
 use anyhow::{Context, Result};
 use colored::Colorize;
@@ -180,6 +181,28 @@ impl AddAssign for FixMap {
     }
 }
 
+pub type RefuseSource = fn(&str) -> Option<String>;
+
+static REFUSE_SOURCE: OnceLock<RefuseSource> = OnceLock::new();
+
+pub fn refuse_sources_with(refuse: RefuseSource) {
+    _ = REFUSE_SOURCE.set(refuse);
+}
+
+fn refused(path: Option<&Path>, source: &SourceKind) -> Option<Diagnostics> {
+    let reason = REFUSE_SOURCE.get()?(source.source_code())?;
+    let name = path.map_or_else(|| "-".into(), Path::to_string_lossy);
+    let file = SourceFileBuilder::new(name, "").finish();
+    Some(Diagnostics::new(
+        vec![Diagnostic::invalid_syntax(
+            file,
+            reason,
+            TextRange::default(),
+        )],
+        FxHashMap::default(),
+    ))
+}
+
 /// Lint the source code at the given `Path`.
 #[expect(clippy::too_many_arguments)]
 pub(crate) fn lint_path(
@@ -292,6 +315,9 @@ pub(crate) fn lint_path(
             return Ok(Diagnostics::from_source_error(&err, Some(path), settings));
         }
     };
+    if let Some(refused) = refused(Some(path), &source_kind) {
+        return Ok(refused);
+    }
 
     let script = match script(
         project,
@@ -496,6 +522,12 @@ pub(crate) fn lint_stdin(
             return Ok(Diagnostics::from_source_error(&err, path, settings));
         }
     };
+    if let Some(refused) = refused(path, &source_kind) {
+        if fix_mode.is_apply() {
+            source_kind.write(&mut io::stdout().lock())?;
+        }
+        return Ok(refused);
+    }
 
     // Lint the inputs.
     let package = path.and_then(Path::parent).and_then(|parent| {

@@ -152,7 +152,7 @@ pub(crate) struct DeadcodeArgs {
 static TOO_DEEP: Mutex<BTreeSet<String>> = Mutex::new(BTreeSet::new());
 
 fn too_deep(path: &Path, reason: &str) {
-    let file = path.display();
+    let file = crate::skipped::shown(path);
     _ = TOO_DEEP
         .lock()
         .unwrap_or_else(PoisonError::into_inner)

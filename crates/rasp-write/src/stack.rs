@@ -40,11 +40,14 @@ const fn is_limited() -> bool {
 
 #[cfg(any(target_os = "linux", test))]
 fn has_limit(limits: &str, overcommit: &str) -> bool {
-    let address_space = limits
-        .lines()
-        .find_map(|line| line.strip_prefix("Max address space"))
-        .and_then(|line| line.split_whitespace().next());
-    address_space != Some("unlimited") || overcommit.trim() == "2"
+    let is_unlimited = |name| {
+        let limit = limits.lines().find_map(|line| line.strip_prefix(name));
+        limit.is_some_and(|limit| limit.trim_start().starts_with("unlimited"))
+    };
+    !["Max address space", "Max data size"]
+        .into_iter()
+        .all(is_unlimited)
+        || overcommit.trim() == "2"
 }
 
 #[must_use]
@@ -84,7 +87,6 @@ mod tests {
     use super::{SMALLEST, has_limit, size};
 
     #[test]
-    #[cfg(all(target_os = "linux", target_pointer_width = "64"))]
     fn code_that_needs_more_than_the_smallest_stack_runs() {
         fn deep(levels: usize) -> usize {
             let used = std::hint::black_box([levels; 64]);
@@ -94,7 +96,7 @@ mod tests {
                 1 + deep(levels - 1) + used.len() - 64
             }
         }
-        let levels = SMALLEST / 256;
+        let levels = size(1) / 2048;
         assert_eq!(super::run(move || deep(levels)).unwrap(), levels);
     }
 
@@ -107,17 +109,19 @@ mod tests {
 
     #[test]
     fn a_limit_of_the_address_space_is_seen() {
-        let limits = |soft: &str| {
+        let limits = |soft: &str, data: &str| {
             format!(
                 "Limit                     Soft Limit           Hard Limit           Units     \n\
                  Max cpu time              unlimited            unlimited            seconds   \n\
+                 Max data size             {data:<20} unlimited            bytes     \n\
                  Max address space         {soft:<20} unlimited            bytes     \n"
             )
         };
-        assert!(!has_limit(&limits("unlimited"), "0\n"));
-        assert!(!has_limit(&limits("unlimited"), "1\n"));
-        assert!(has_limit(&limits("unlimited"), "2\n"));
-        assert!(has_limit(&limits("16384000000"), "0\n"));
+        assert!(!has_limit(&limits("unlimited", "unlimited"), "0\n"));
+        assert!(!has_limit(&limits("unlimited", "unlimited"), "1\n"));
+        assert!(has_limit(&limits("unlimited", "unlimited"), "2\n"));
+        assert!(has_limit(&limits("16384000000", "unlimited"), "0\n"));
+        assert!(has_limit(&limits("unlimited", "3072000000"), "0\n"));
         assert!(has_limit("", ""));
     }
 }

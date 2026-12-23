@@ -25,6 +25,8 @@ use crate::args::{
 };
 use crate::printer::{Flags as PrinterFlags, Printer};
 
+pub use crate::diagnostics::refuse_sources_with;
+
 pub mod args;
 mod cache;
 mod commands;

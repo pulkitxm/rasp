@@ -322,7 +322,7 @@ pub(crate) fn run() -> Result<ExitCode> {
         Some(Command::Plan(args)) => pipeline::plan(&args),
         Some(Command::Tasks) => pipeline::list(),
         Some(Command::Deadcode(args)) => fmt::on_large_stacks(|| crate::deadcode::run(&args))?,
-        Some(Command::Doctor(args)) => crate::doctor::run(&args),
+        Some(Command::Doctor(args)) => fmt::on_large_stacks(|| crate::doctor::run(&args))?,
         Some(Command::Cache {
             command: CacheCommand::Clean { all },
         }) => cache_clean(all),
