@@ -1,4 +1,7 @@
-use crate::yaml_parser::ast::{Content, MappingItem, Node};
+use crate::yaml_parser::{
+    Span,
+    ast::{Chomping, Content, MappingItem, Node},
+};
 use oxc_formatter_core::{
     Format, GroupId, MemoizeFormat, best_fitting,
     builders::{
@@ -17,8 +20,9 @@ use crate::{
     context::YamlFormatContext,
     options::ProseWrap,
     print::{
-        YamlFormatter, column_of, format_with, prints_as_written,
-        source_starts_with_document_marker, to_span, write_node, write_node_or_suppressed,
+        YamlFormatter, block::last_descendant_block_scalar, column_of, format_with,
+        prints_as_written, source_starts_with_document_marker, to_span, write_node,
+        write_node_or_suppressed,
     },
 };
 
@@ -47,16 +51,30 @@ pub fn write_mapping_item<'a>(
     let is_empty_key = key_content.is_none();
     let is_empty_value = value_content.is_none();
 
+    if is_empty_value
+        && in_flow == FlowParent::No
+        && let (Some(key), Some(value)) = (&item.key, &item.value)
+        && key.explicit
+        && has_comment_beside_colon(item, value.span, f)
+    {
+        write_explicit_key_and_comments(item, value.span.start, f);
+        write!(f, ":");
+        return;
+    }
+
+    // A line that starts with `:` below another `:` is part of that item for most parsers, so a written `?` stays.
+    let has_question_mark =
+        in_flow == FlowParent::No && item.key.as_ref().is_some_and(|key| key.explicit);
+
     if is_empty_key && is_empty_value {
         // The `: `'s own space is the separation for what follows:
         // a same-line comment (`: # c`, Prettier suppresses the line-suffix space for an empty mappingValue)
         // or the rest of a flow collection (`{ : }`).
         // In a block mapping with no comment nothing follows, don't leave it at the line end.
         let same_line_comment = pending_same_line_comment(item.span.end, f);
+        write!(f, if has_question_mark { "?" } else { ":" });
         if in_flow != FlowParent::No || same_line_comment.is_some() {
-            write!(f, ": ");
-        } else {
-            write!(f, ":");
+            write!(f, " ");
         }
         if let Some(comment) = same_line_comment {
             f.context().comments().take_before(comment.span.end);
@@ -72,6 +90,11 @@ pub fn write_mapping_item<'a>(
         && key_content.is_some_and(|k| source_starts_with_document_marker(k.span.start, f));
 
     if is_empty_value {
+        if in_flow != FlowParent::No && key_ends_with_colon(key_content, f) {
+            write_key(item, f);
+            write!(f, ":");
+            return;
+        }
         if in_flow == FlowParent::Mapping {
             // A lone key in a flow mapping prints as just the key
             write_key(item, f);
@@ -99,10 +122,17 @@ pub fn write_mapping_item<'a>(
         }
         write!(f, "? ");
         write!(f, align(2, &format_with(|f| write_key(item, f))));
+        if item.value.is_some() && key_ends_in_kept_blank_lines(item) {
+            // Without the `:` the blank lines after it would be text of the key
+            write!(f, [hard_line_break(), ":"]);
+        }
         return;
     }
 
     if is_empty_key {
+        if has_question_mark && let Some(value) = &item.value {
+            write_explicit_key_and_comments(item, value.span.start, f);
+        }
         write!(f, ": ");
         write!(f, align(2, &format_with(|f| write_value(item, f))));
         return;
@@ -130,32 +160,7 @@ pub fn write_mapping_item<'a>(
         || explicit_comment_before_key
         || (key.explicit && has_own_line_comment_before_value(value_node, f))
     {
-        write!(f, "? ");
-        // Comments between the key and `:` that are indented DEEPER than the item are the key's end comments
-        // (inside the key's align); comments at the item's own column lead the value (before the `: ` line).
-        // Comments AFTER the `:` are the value's middle comments and stay pending,
-        // `write_node` prints them right after the `: `.
-        let item_column = column_of(&f.context().source_text(), item.span.start);
-        // The `:` position: the value span starts at its indicator
-        let colon = value.span.start;
-        let key_and_comments = format_with(move |f: &mut YamlFormatter<'_, 'a>| {
-            write_key(item, f);
-            while let Some(comment) = f.context().comments().peek() {
-                let span = comment.span;
-                if span.end > colon
-                    || comment.own_line_column.is_none_or(|column| column <= item_column)
-                {
-                    break;
-                }
-                f.context().comments().take_before(span.end);
-                write!(f, hard_line_break());
-                write!(f, FormatCommentBeforeContent::new(span));
-            }
-        });
-        write!(f, align(2, &key_and_comments));
-        write!(f, hard_line_break());
-        let comments = f.context().comments().take_before(colon);
-        write_leading_comments(comments, colon, f);
+        write_explicit_key_and_comments(item, value.span.start, f);
         write!(f, ": ");
         write!(f, align(2, &format_with(|f| write_value(item, f))));
         return;
@@ -392,6 +397,77 @@ fn write_explicit_value<'a>(
         ))
         .with_group_id(Some(group_id))
     );
+}
+
+/// `? key` with its comments, one line per comment, up to the line of the `:` at `colon`.
+fn write_explicit_key_and_comments<'a>(
+    item: &'a MappingItem<'a>,
+    colon: u32,
+    f: &mut YamlFormatter<'_, 'a>,
+) {
+    write!(f, if item.key_content().is_some() { "? " } else { "?" });
+    // Comments between the key and `:` that are indented DEEPER than the item are the key's end comments
+    // (inside the key's align); comments at the item's own column lead the value (before the `: ` line).
+    // Comments AFTER the `:` are the value's middle comments and stay pending,
+    // `write_node` prints them right after the `: `.
+    // After a block scalar they all lead the value: at the key's own column they would be text of the scalar.
+    let item_column = if key_ends_in_block_scalar(item) {
+        u32::MAX
+    } else {
+        column_of(&f.context().source_text(), item.span.start)
+    };
+    let key_and_comments = format_with(move |f: &mut YamlFormatter<'_, 'a>| {
+        write_key(item, f);
+        while let Some(comment) = f.context().comments().peek() {
+            let span = comment.span;
+            if span.end > colon
+                || comment.own_line_column.is_none_or(|column| column <= item_column)
+            {
+                break;
+            }
+            f.context().comments().take_before(span.end);
+            write!(f, hard_line_break());
+            write!(f, FormatCommentBeforeContent::new(span));
+        }
+    });
+    write!(f, align(2, &key_and_comments));
+    write!(f, hard_line_break());
+    let comments = f.context().comments().take_before(colon);
+    write_leading_comments(comments, colon, f);
+}
+
+/// Whether a comment stands on its own line before the `:` of an empty value,
+/// or anywhere right after it when the key ends in a block scalar, which would take it as text without the `:`.
+fn has_comment_beside_colon(
+    item: &MappingItem<'_>,
+    colon: Span,
+    f: &YamlFormatter<'_, '_>,
+) -> bool {
+    f.context().comments().iter_remaining().find_map(|comment| {
+        if comment.span.end <= colon.start {
+            return comment.own_line_column.is_some().then_some(true);
+        }
+        let gap = f.context().source_text().bytes_range(colon.end, comment.span.start);
+        Some(key_ends_in_block_scalar(item) && gap.iter().all(u8::is_ascii_whitespace))
+    }) == Some(true)
+}
+
+fn key_ends_in_block_scalar(item: &MappingItem<'_>) -> bool {
+    item.key_content().and_then(last_descendant_block_scalar).is_some()
+}
+
+fn key_ends_in_kept_blank_lines(item: &MappingItem<'_>) -> bool {
+    item.key_content()
+        .and_then(last_descendant_block_scalar)
+        .is_some_and(|block| block.chomping == Chomping::Keep)
+}
+
+/// In a flow collection `a::` is the key `a:` without a value. `? a:` would be the key `a`.
+fn key_ends_with_colon(key: Option<&Node<'_>>, f: &YamlFormatter<'_, '_>) -> bool {
+    key.is_some_and(|node| {
+        matches!(node.content, Content::Plain(_))
+            && scalar_raw(node, f).is_some_and(|(raw, _)| raw.ends_with(':'))
+    })
 }
 
 fn write_key<'a>(item: &'a MappingItem<'a>, f: &mut YamlFormatter<'_, 'a>) {
