@@ -301,6 +301,9 @@ jobs:
     permissions:
       contents: read
       actions: read
+    outputs:
+      compared: ${{ steps.diff.outcome == 'success' }}
+      artifact: ${{ steps.upload.outputs.artifact-url }}
     steps:
       - uses: actions/upload-artifact/merge@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
@@ -326,6 +329,7 @@ jobs:
           name: layout-screenshots
           path: site/reports/layout
       - name: Compare every page with the base commit's screenshots
+        id: diff
         if: github.event_name == 'pull_request'
         continue-on-error: true
         timeout-minutes: 5
@@ -345,13 +349,52 @@ jobs:
             gh run download "$run" --repo "$GITHUB_REPOSITORY" --name layout-screenshots --dir reports/base-layout
             label="[latest main]($runs/$run) (base ${BASE_SHA::7} has no screenshots yet)"
           fi
-          npm run visual-diff -- --base reports/base-layout --head reports/layout --out reports/visual-diff --summary "$GITHUB_STEP_SUMMARY" --base-label "$label"
-      - if: github.event_name == 'pull_request'
+          mkdir -p reports/visual-diff
+          npm run visual-diff -- --base reports/base-layout --head reports/layout --out reports/visual-diff --summary reports/visual-diff/summary.md --base-label "$label"
+          cat reports/visual-diff/summary.md >> "$GITHUB_STEP_SUMMARY"
+      - id: upload
+        if: github.event_name == 'pull_request'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: visual-diff
           path: site/reports/visual-diff
           if-no-files-found: ignore
+
+  visual-diff-comment:
+    name: Visual diff comment
+    needs: layout-screenshots
+    if: ${{ !cancelled() && needs.layout-screenshots.outputs.compared == 'true' && github.event.pull_request.head.repo.full_name == github.repository }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      pull-requests: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: visual-diff
+          path: ${{ runner.temp }}/visual-diff
+      - uses: ./.github/actions/app-token
+        id: app
+        with:
+          client-id: ${{ vars.RASP_APP_CLIENT_ID }}
+          private-key: ${{ secrets.RASP_APP_PRIVATE_KEY }}
+          permission-pull-requests: write
+      - name: Post the visual diff on the pull request
+        env:
+          GH_TOKEN: ${{ steps.app.outputs.token }}
+          LOGIN: ${{ steps.app.outputs.identity }}
+          PR: ${{ github.event.pull_request.number }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          ARTIFACT_URL: ${{ needs.layout-screenshots.outputs.artifact }}
+        run: |
+          run_url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+          footer="For ${HEAD_SHA::7}, from [this run]($run_url)${ARTIFACT_URL:+; screenshots in the [visual-diff artifact]($ARTIFACT_URL)}."
+          scripts/pr-comment.sh "$PR" "<!-- rasp visual diff -->" "$LOGIN" "$RUNNER_TEMP/visual-diff/summary.md" "$footer" ||
+            echo "::warning title=Visual diff::could not post the comment; the job summary of Layout screenshots has the diff"
 
   lighthouse:
     name: Lighthouse (${{ matrix.shard }}/8)

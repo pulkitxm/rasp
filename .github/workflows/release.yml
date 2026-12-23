@@ -123,6 +123,15 @@ jobs:
           gh release upload "$TAG" ./* --repo "$GITHUB_REPOSITORY" --clobber
           echo "Packages: deb, rpm, apk, pkg.tar.zst, Homebrew formula, Scoop manifest, WinGet and Chocolatey sources uploaded" >> "$GITHUB_STEP_SUMMARY"
 
+  follow-up:
+    name: Homebrew, Scoop and the pin pull request
+    needs: packages
+    uses: ./.github/workflows/release-follow-up.yml
+    with:
+      tag: ${{ github.ref_name }}
+    secrets:
+      RASP_APP_PRIVATE_KEY: ${{ secrets.RASP_APP_PRIVATE_KEY }}
+
   crates:
     name: crates.io
     needs: release
@@ -438,7 +447,7 @@ jobs:
 
   install-check:
     name: Start the install check
-    needs: [release, packages, crates, npm, pypi, image]
+    needs: [release, packages, follow-up, crates, npm, pypi, image]
     if: ${{ !cancelled() && needs.release.result == 'success' }}
     runs-on: ubuntu-latest
     permissions:

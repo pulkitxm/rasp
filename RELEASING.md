@@ -37,6 +37,7 @@ The tag starts the Release workflow (`.github/workflows/release.yml`).
 | gate                      | Nothing; checks the Linux build on the pinned repos in `eval/gate.toml` and stops the release on a new failure                                                                                                          |
 | Publish GitHub release    | The GitHub release with the five archives and `SHA256SUMS`                                                                                                                                                              |
 | Packages and manifests    | Signed `.deb`, `.rpm`, `.apk` and `.pkg.tar.zst` (with `.sig`) for both architectures, plus `rasp.rb`, `rasp.json`, `rasp-bin.PKGBUILD`, `rasp-chocolatey.zip` and `rasp-winget-manifests.zip`, attached to the release |
+| Homebrew, Scoop and pin   | Commits `rasp.rb` to pulkitxm/homebrew-tap and `rasp.json` to pulkitxm/scoop-bucket, and opens the pin PR (see 6 and 7), only with the rasp-cli app                                                                     |
 | crates.io                 | Every crate under `crates/`, in dependency order, then `rasp-cli`; a version already on crates.io is skipped                                                                                                            |
 | npm                       | `@pulkitxm/rasp` and the five platform packages                                                                                                                                                                         |
 | PyPI                      | `rasp-cli` wheels for the five platforms                                                                                                                                                                                |
@@ -55,18 +56,39 @@ gh workflow run gate.yml -R pulkitxm/rasp
 
 The WinGet, Chocolatey, Snap, AUR and PPA jobs skip with a notice when their secret is not set. When the workflow is done, check that the release has all its assets and that `releases/latest` is the new tag.
 
-## 6. Follow-up pin PR
+## 6. Merge the pin PR
 
-Once the release assets exist, open a PR that points CI and the reusable workflow at the new release: in `.github/workflows/ci.yml` the "The action installs a verified release" step (`version: vX.Y.Z`) and the `test "$INSTALLED" = X.Y.Z` line after it, and in `.github/workflows/rasp.yml` the `uses: pulkitxm/rasp@vX.Y.Z` line. The tag itself keeps the previous pin; callers pass `version`.
+When the packages are attached, the "Homebrew, Scoop and the pin pull request" job of the Release workflow (`.github/workflows/release-follow-up.yml`) opens a PR from `pin-vX.Y.Z` that points CI and the reusable workflow at the new release: in `.github/workflows/ci.yml` the "The action installs a verified release" step (`version: vX.Y.Z`) and the `test "$INSTALLED" = X.Y.Z` line after it, and in `.github/workflows/rasp.yml` the `uses: pulkitxm/rasp@vX.Y.Z` line. The tag itself keeps the previous pin; callers pass `version`. Review and squash-merge it.
+
+A `GITHUB_TOKEN` may not change workflow files, so without the app the job opens nothing and puts the diff in its summary. Then run `scripts/pin-release.sh vX.Y.Z .` on a branch and open the PR by hand.
 
 ## 7. Homebrew tap and Scoop bucket
 
-Until a token that can write to them exists (`TAP_TOKEN`), update both by hand from the release's assets:
+The same workflow commits both files from the release's assets, after checking them against its `SHA256SUMS`:
 
 - `rasp.rb` becomes `Formula/rasp.rb` in pulkitxm/homebrew-tap, committed as `Update the Rasp formula to X.Y.Z`.
 - `rasp.json` becomes `bucket/rasp.json` in pulkitxm/scoop-bucket, committed as `rasp: update to X.Y.Z`.
 
-Both repositories also have an `update.yml` workflow on a schedule, but GitHub runs it only every few hours.
+A file that is already current is left alone, and nothing is changed for a tag older than the latest release.
+
+Without the app neither is written, because this repository's `GITHUB_TOKEN` cannot write to them. Update both by hand with your own `gh` login:
+
+```sh
+gh release download vX.Y.Z -R pulkitxm/rasp -p rasp.rb -p rasp.json
+GITHUB_REPOSITORY=pulkitxm/rasp scripts/publish-manifest.sh pulkitxm/homebrew-tap Formula/rasp.rb rasp.rb "Update the Rasp formula to" vX.Y.Z false
+GITHUB_REPOSITORY=pulkitxm/rasp scripts/publish-manifest.sh pulkitxm/scoop-bucket bucket/rasp.json rasp.json "rasp: update to" vX.Y.Z false
+```
+
+Both repositories also have an `update.yml` workflow that copies the files on a schedule, which GitHub runs only every few hours.
+
+With the app installed, run the follow-up again, or try it without publishing:
+
+```sh
+gh workflow run release-follow-up.yml -R pulkitxm/rasp -f tag=vX.Y.Z -f dry-run=false
+gh workflow run release-follow-up.yml -R pulkitxm/rasp -f tag=vX.Y.Z
+```
+
+The second is the dry run: it commits the manifests and the pins to throwaway branches that it deletes again, and opens no PR. Without the app both runs only report what they left out.
 
 ## 8. Deploy the site
 
@@ -103,3 +125,23 @@ The Published installs workflow (`published.yml`) checks the remaining routes da
 | Launchpad PPA | `LAUNCHPAD_SIGNING_KEY` is empty. Set it to the armored private key registered on Launchpad, then run `gh workflow run ppa.yml -R pulkitxm/rasp -f tag=vX.Y.Z`              |
 | Chocolatey    | A version waits for human moderation, and a newer push is refused while an older one is still in moderation. Once it is approved, re-run the release's Chocolatey job       |
 | WinGet        | Every version waits for review by the winget-pkgs maintainers on the open PR                                                                                                |
+
+## The rasp-cli GitHub App
+
+The workflows write to GitHub as `rasp-cli[bot]`, through `.github/actions/app-token`. Each job mints a token for only the repositories and permissions it needs, from the `RASP_APP_CLIENT_ID` variable and the `RASP_APP_PRIVATE_KEY` secret.
+
+In the app's own settings give it these repository permissions: actions, checks, contents, issues, pull requests and workflows, all read and write. Then [install rasp-cli](https://github.com/apps/rasp-cli/installations/new) on pulkitxm/rasp, pulkitxm/homebrew-tap and pulkitxm/scoop-bucket. A permission added later also has to be accepted on the installation.
+
+When the app is missing, suspended or lacks a permission, a job does not fail: it writes with its `GITHUB_TOKEN` as `github-actions[bot]`, or leaves out what that token cannot do, and a warning annotation and the job summary say why. To see which identity writes right now, run the GitHub identity workflow, which posts a comment on a test issue, reads back its author and deletes it. It asks only for issues write on this repository, so it does not show whether the tap, the bucket or the other permissions are in place:
+
+```sh
+gh workflow run identity.yml -R pulkitxm/rasp
+```
+
+These are not written by the app:
+
+| Write                                            | Token          | Why                                            |
+| ------------------------------------------------ | -------------- | ---------------------------------------------- |
+| The WinGet pull request on microsoft/winget-pkgs | `WINGET_TOKEN` | The app cannot be installed on that repository |
+| The images on GHCR                               | `GITHUB_TOKEN` | GHCR accepts no app installation token         |
+| Build provenance and the GitHub Pages deployment | `GITHUB_TOKEN` | Both are bound to the run's own identity       |

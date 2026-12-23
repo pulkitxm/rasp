@@ -1,0 +1,141 @@
+name: Release follow-up
+
+on:
+  workflow_call:
+    inputs:
+      tag:
+        type: string
+        required: true
+      dry-run:
+        type: boolean
+        default: false
+    secrets:
+      RASP_APP_PRIVATE_KEY:
+        required: false
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: The published release to follow up, for example v0.1.3
+        type: string
+        required: true
+      dry-run:
+        description: Commit to throwaway branches that are deleted again, and open no pull request
+        type: boolean
+        default: true
+  pull_request:
+    paths:
+      - ".github/workflows/release-follow-up.yml"
+      - "scripts/commit-file.sh"
+      - "scripts/is-latest.sh"
+      - "scripts/open-pin-pr.sh"
+      - "scripts/pin-release.sh"
+      - "scripts/publish-manifest.sh"
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  manifests:
+    name: ${{ matrix.name }}
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: Homebrew tap
+            repo: homebrew-tap
+            asset: rasp.rb
+            path: Formula/rasp.rb
+            message: Update the Rasp formula to
+          - name: Scoop bucket
+            repo: scoop-bucket
+            asset: rasp.json
+            path: bucket/rasp.json
+            message: "rasp: update to"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Take the manifest from the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.tag }}
+          ASSET: ${{ matrix.asset }}
+        run: |
+          TAG="${TAG:-$(gh release view --repo "$GITHUB_REPOSITORY" --json tagName --jq .tagName)}"
+          echo "TAG=$TAG" >> "$GITHUB_ENV"
+          gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --dir "$RUNNER_TEMP/release" --pattern "$ASSET" --pattern SHA256SUMS
+          cd "$RUNNER_TEMP/release" && grep " $ASSET\$" SHA256SUMS | sha256sum --check --strict
+      - uses: ./.github/actions/app-token
+        id: app
+        with:
+          client-id: ${{ vars.RASP_APP_CLIENT_ID }}
+          private-key: ${{ secrets.RASP_APP_PRIVATE_KEY }}
+          repositories: ${{ matrix.repo }}
+          permission-contents: write
+          instead: ${{ matrix.repo }} is not updated by this run, because this job's GITHUB_TOKEN may not write to it; its scheduled update.yml workflow copies the release later.
+      - name: Commit it as the app
+        if: steps.app.outputs.app == 'true'
+        env:
+          GH_TOKEN: ${{ steps.app.outputs.token }}
+          DRY_RUN: ${{ github.event_name == 'pull_request' || inputs.dry-run }}
+          REPO: ${{ github.repository_owner }}/${{ matrix.repo }}
+          ASSET: ${{ matrix.asset }}
+          FILE: ${{ matrix.path }}
+          MESSAGE: ${{ matrix.message }}
+        run: scripts/publish-manifest.sh "$REPO" "$FILE" "$RUNNER_TEMP/release/$ASSET" "$MESSAGE" "$TAG" "$DRY_RUN"
+
+  pin:
+    name: Pin pull request
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: main
+          path: main
+          persist-credentials: false
+      - name: Pin CI and the reusable workflow to the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.tag }}
+        run: |
+          TAG="${TAG:-$(gh release view --repo "$GITHUB_REPOSITORY" --json tagName --jq .tagName)}"
+          echo "TAG=$TAG" >> "$GITHUB_ENV"
+          scripts/pin-release.sh "$TAG" main
+          git -C main diff --stat
+          echo "CHANGED=$(git -C main diff --quiet && echo false || echo true)" >> "$GITHUB_ENV"
+      - uses: ./.github/actions/app-token
+        id: app
+        with:
+          client-id: ${{ vars.RASP_APP_CLIENT_ID }}
+          private-key: ${{ secrets.RASP_APP_PRIVATE_KEY }}
+          permission-contents: write
+          permission-pull-requests: write
+          permission-workflows: write
+          instead: No pull request is opened, because a GITHUB_TOKEN may not change workflow files; open it by hand with the diff in the job summary.
+      - name: Show the pins to apply by hand
+        if: steps.app.outputs.app != 'true' && env.CHANGED == 'true'
+        run: |
+          {
+            echo "Run \`scripts/pin-release.sh $TAG .\` on a branch of main and open a pull request with this diff:"
+            echo '```diff'
+            git -C main diff
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+      - name: Open the pull request as the app
+        if: steps.app.outputs.app == 'true'
+        env:
+          GH_TOKEN: ${{ steps.app.outputs.token }}
+          DRY_RUN: ${{ github.event_name == 'pull_request' || inputs.dry-run }}
+        run: scripts/open-pin-pr.sh "$TAG" main "$DRY_RUN"
