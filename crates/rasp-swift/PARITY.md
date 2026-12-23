@@ -22,12 +22,12 @@ The Rust code is a port of the `swift-6.4.2-RELEASE` source of swift-format and 
 | Result                                                                                                   | Files  |
 | -------------------------------------------------------------------------------------------------------- | ------ |
 | Compared                                                                                                 | 94,172 |
-| Different after one run of swift-format                                                                  | 424    |
-| Still different when swift-format runs until nothing changes, with the rule that drops labels turned off | 50     |
+| Different after one run of swift-format                                                                  | 427    |
+| Still different when swift-format runs until nothing changes, with the rule that drops labels turned off | 53     |
 | Refused here, although swift-format writes something                                                     | 4      |
 | Not explained                                                                                            | 0      |
 
-The 50 files are the bugs 1, 3, 4, 5, 6, 7, 10, 11 and 12 of the list below. In more than 15 of them the text of swift-format does not parse any more.
+The 53 files are the bugs 1, 3, 4, 5, 6, 7, 10, 11, 12 and 16 of the list below. In more than 15 of them the text of swift-format does not parse any more.
 
 **Linter.** SwiftLint 0.65.1, started in the root of each repository as its users start it, against this crate. Three repositories (SwiftGen, woocommerce-ios, WordPress-iOS) ask for another version of SwiftLint, and both tools refuse them.
 

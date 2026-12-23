@@ -176,11 +176,11 @@ const ICU_SETS: [(&str, &str); 7] = [
 ];
 
 const NAMED_SETS: [(&str, &str); 13] = [
-    ("alnum", r"\p{Alphabetic}\p{Nd}"),
+    ("alnum", r"\p{Alphabetic}\p{Decimal_Number}"),
     ("alpha", r"\p{Alphabetic}"),
     ("blank", r"\t\p{Zs}"),
     ("cntrl", r"\p{Cc}"),
-    ("digit", r"\p{Nd}"),
+    ("digit", r"\p{Decimal_Number}"),
     ("graph", r"\p{L}\p{M}\p{N}\p{P}\p{S}\p{Cf}"),
     ("lower", r"\p{Lowercase}"),
     ("print", r"\p{L}\p{M}\p{N}\p{P}\p{S}\p{Cf}\p{Zs}"),
@@ -188,7 +188,7 @@ const NAMED_SETS: [(&str, &str); 13] = [
     ("space", r"\p{White_Space}"),
     ("upper", r"\p{Uppercase}"),
     ("word", r"\w"),
-    ("xdigit", r"\p{Nd}\p{Hex_Digit}"),
+    ("xdigit", r"\p{Decimal_Number}\p{Hex_Digit}"),
 ];
 
 fn named_set(text: &str) -> Option<(String, &str)> {
