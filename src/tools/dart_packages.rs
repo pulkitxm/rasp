@@ -35,15 +35,15 @@ impl Members {
     }
 
     pub(super) fn that_use(&self, files: &[PathBuf]) -> Vec<PathBuf> {
-        let mut used: BTreeSet<String> = files
+        let mut names: BTreeSet<String> = files
             .iter()
             .filter_map(|file| super::dart::package(file))
             .filter_map(|package| pubspec(&package))
             .map(|pubspec| pubspec.name)
             .collect();
-        let mut users = BTreeSet::new();
+        let mut dependents = BTreeSet::new();
         loop {
-            let before = users.len();
+            let before = dependents.len();
             for (dir, pubspec) in &self.0 {
                 let uses = [
                     &pubspec.dependencies,
@@ -52,13 +52,13 @@ impl Members {
                 ]
                 .into_iter()
                 .flatten()
-                .any(|named| used.iter().any(|name| named.contains_key(name.as_str())));
-                if uses && users.insert(dir.clone()) {
-                    _ = used.insert(pubspec.name.clone());
+                .any(|named| names.iter().any(|name| named.contains_key(name.as_str())));
+                if uses && dependents.insert(dir.clone()) {
+                    _ = names.insert(pubspec.name.clone());
                 }
             }
-            if users.len() == before {
-                return users.into_iter().collect();
+            if dependents.len() == before {
+                return dependents.into_iter().collect();
             }
         }
     }
