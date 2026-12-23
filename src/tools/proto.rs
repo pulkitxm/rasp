@@ -242,6 +242,13 @@ struct Annotation {
     message: String,
 }
 
+impl Annotation {
+    fn is_same(&self, other: &Self) -> bool {
+        let key = |found: &Self| (found.start_line, found.start_column);
+        self.path == other.path && key(self) == key(other) && self.message == other.message
+    }
+}
+
 const NO_TARGET: &str = "no .proto files were targeted";
 const NO_IMPORT: &str = "imported file does not exist";
 
@@ -367,7 +374,7 @@ fn take_copies(
 ) -> Vec<Annotation> {
     let copied = |found: &mut Annotation| {
         let file = dir.join(&found.path);
-        quoted(found).is_some_and(|name| roots.between_copies(&file, name, files))
+        quoted(found).is_some_and(|name| roots.between_copies(dir, &file, name, files))
     };
     annotations.extract_if(.., copied).collect()
 }
@@ -665,7 +672,6 @@ impl Checked<'_> {
         let in_module = |file: &String| crate::engine::relative(dir, &root.join(file));
         let in_project = |file: &str| crate::engine::relative(root, &dir.join(file));
         let files: Vec<String> = if apart {
-            annotations.clear();
             let partners = self.roots.partners(root, dir, wanted);
             let relative = |path: &PathBuf| crate::engine::relative(dir, path);
             partners.iter().map(relative).collect()
@@ -677,7 +683,11 @@ impl Checked<'_> {
             dir,
             configured: module.configured,
         };
-        let broken = broken_files(annotations);
+        let broken = if apart {
+            BTreeSet::new()
+        } else {
+            broken_files(annotations)
+        };
         let mut rest = folder_of.annotate_rest(files.clone(), &broken, apart)?;
         if matches!(&rest, Err(reason) if reason.contains(MESSAGE_SET)) {
             let asked: BTreeSet<String> = wanted.iter().map(in_module).collect();
@@ -703,6 +713,11 @@ impl Checked<'_> {
                 Rest::default()
             }
         };
+        if apart {
+            annotations.retain(|first| {
+                first.kind == "COMPILE" && !found.iter().any(|again| first.is_same(again))
+            });
+        }
         annotations.extend(found);
         for (file, reason) in failed {
             let path = in_project(&file);
@@ -772,8 +787,10 @@ impl Checked<'_> {
             let several = targets.len() > 1;
             let copies = |found: &Annotation| {
                 let file = original(&found.path);
-                quoted(found)
-                    .is_some_and(|name| self.roots.between_copies(&file, name, group.files()))
+                quoted(found).is_some_and(|name| {
+                    self.roots
+                        .between_copies(self.root, &file, name, group.files())
+                })
             };
             let annotations = match outcome {
                 Ok(found) if !several || !found.iter().any(copies) => found,

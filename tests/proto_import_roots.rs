@@ -798,3 +798,24 @@ fn a_file_with_a_comma_in_its_name_is_linted() {
     assert_eq!(named(&found, "COMPILE"), ["p/v1/bad, too.proto:3"]);
     assert_eq!(failed, Vec::<String>::new());
 }
+
+#[test]
+fn a_name_that_an_imported_file_declares_too_is_an_error() {
+    let base = proto("p.v1", "message D { reserved 5; int32 a = 5; }");
+    let (_dir, root) = project(&[
+        ("a/f0.proto", &proto("p.v1", "message D {}")),
+        (
+            "b/f1.proto",
+            &proto("p.v1", "import \"a/f0.proto\";\nmessage D {}"),
+        ),
+        ("c/base.proto", &base),
+    ]);
+    let (code, found, _) = lint(&root, &["."]);
+    let errors = named(&found, "COMPILE");
+    assert!(
+        errors.contains(&"a/f0.proto:3") || errors.contains(&"b/f1.proto:4"),
+        "{found:?}"
+    );
+    assert!(errors.contains(&"c/base.proto:3"), "{found:?}");
+    assert_eq!(code, Some(1));
+}

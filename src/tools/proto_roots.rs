@@ -182,6 +182,7 @@ pub(super) struct Roots {
     files: OnceLock<BTreeMap<String, Vec<PathBuf>>>,
     sources: OnceLock<Sources>,
     read: Memo<PathBuf, Source>,
+    closures: Memo<(PathBuf, PathBuf), BTreeSet<PathBuf>>,
 }
 
 #[derive(Default)]
@@ -205,6 +206,7 @@ impl Roots {
             files: OnceLock::new(),
             sources: OnceLock::new(),
             read: Memo::new(),
+            closures: Memo::new(),
         }
     }
 
@@ -316,21 +318,33 @@ impl Roots {
 
     pub(super) fn between_copies<'file>(
         &self,
+        dir: &Path,
         file: &Path,
         name: &str,
         others: impl IntoIterator<Item = &'file PathBuf>,
     ) -> bool {
         let own = self.read(file);
-        let mut elsewhere = false;
+        let mut elsewhere = Vec::new();
         for other in others.into_iter().filter(|other| *other != file) {
             if own.declares_as_well(&self.read(other), name) {
                 if other.parent() == file.parent() {
                     return false;
                 }
-                elsewhere = true;
+                elsewhere.push(other);
             }
         }
-        elsewhere && !own.declares_twice(name)
+        let needs = |one: &Path, other: &Path| {
+            let key = (dir.to_path_buf(), one.to_path_buf());
+            let needed = self
+                .closures
+                .get(&key, || self.needed(dir, std::slice::from_ref(&key.1)));
+            needed.contains(other)
+        };
+        !elsewhere.is_empty()
+            && !own.declares_twice(name)
+            && !elsewhere
+                .into_iter()
+                .any(|other| needs(file, other) || needs(other, file))
     }
 
     pub(super) fn relative(&self, file: &Path) -> String {
