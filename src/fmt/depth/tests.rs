@@ -381,6 +381,12 @@ fn counts_brackets_that_css_never_closes() {
             "$a: url(https://#{$b}/c.png);\n".repeat(20) + "// ((((((((((((",
             0,
         ),
+        ("$a: url(https://#{$b}/c.png); // (d\n".repeat(20), 0),
+        (
+            "$m: (a: url(//x.y/#{$a}.png), // (b\n".to_owned()
+                + &"b: url(//x.y/#{$a}.png), // (b\n".repeat(20),
+            1,
+        ),
         ("a { --b: f(//x); }\n".repeat(20) + "/* ((((((((( */", 0),
         (format!("a {{ b: url({many}x) }}"), 0),
         (String::new(), 0),

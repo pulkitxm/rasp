@@ -10,7 +10,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Receiver, Sender, channel, sync_channel};
 #[cfg(unix)]
 use std::sync::{Arc, LazyLock};
-use std::sync::{Mutex, PoisonError, RwLockWriteGuard};
+use std::sync::{Mutex, PoisonError};
 use std::time::Duration;
 
 use anyhow::Result;
@@ -285,23 +285,24 @@ fn leave_blaming(
     if wrong.is_empty() && !finished.is_empty() {
         again = again.map(|(suspects, _)| (suspects, rounds));
     }
-    let _companions = crate::child::end_all();
+    let companions = crate::child::end_all();
     remove_folders();
     #[cfg(feature = "python")]
     crate::ruff_capture::restore_stdout();
     if std::io::stderr().is_terminal() {
         drop(write!(std::io::stderr().lock(), "\r\x1b[K"));
     }
-    let stuck = again.map_or_else(String::new, |(suspects, rounds)| {
-        if quiet.is_none() {
-            return ", and rasp cannot start again without it: something else is still printing"
-                .to_owned();
+    let held = (written, companions);
+    let stuck = match again {
+        None => String::new(),
+        Some(_) if quiet.is_none() => {
+            ", and rasp cannot start again without it: something else is still printing".to_owned()
         }
-        restart(suspects, rounds, written).map_or_else(
+        Some((suspects, rounds)) => restart(suspects, rounds, held).map_or_else(
             |error| format!(", and rasp cannot start again without it: {error}"),
             |()| String::new(),
-        )
-    });
+        ),
+    };
     say(&format!(
         "rasp: {what}{stuck}; please report it at {ISSUES}"
     ));
@@ -410,7 +411,7 @@ fn reason(info: &PanicHookInfo<'_>) -> String {
     }
 }
 
-fn restart(suspects: Vec<Suspect>, rounds: usize, written: RwLockWriteGuard<'_, ()>) -> Result<()> {
+fn restart(suspects: Vec<Suspect>, rounds: usize, held: impl Sized) -> Result<()> {
     let mut crashes = rasp_crash::crashes().to_vec();
     for crash in CRASHED
         .lock()
@@ -444,7 +445,7 @@ fn restart(suspects: Vec<Suspect>, rounds: usize, written: RwLockWriteGuard<'_, 
         .env(RESTARTED, process());
     if crate::child::interrupted() {
         drop(folder);
-        drop(written);
+        drop(held);
         stay_here();
     }
     Err(replace_with(&mut command).into())
@@ -461,8 +462,11 @@ fn is_read_once(argument: &OsStr) -> bool {
         .and_then(|at| bytes.get(at + 1..))
         .unwrap_or_default();
     [argument, OsStr::from_bytes(value)].iter().any(|path| {
-        std::fs::metadata(path)
-            .is_ok_and(|found| found.file_type().is_fifo() || found.file_type().is_socket())
+        let path = Path::new(path);
+        path == Path::new("/dev/stdin")
+            || path.starts_with("/dev/fd")
+            || std::fs::metadata(path)
+                .is_ok_and(|found| found.file_type().is_fifo() || found.file_type().is_socket())
     })
 }
 

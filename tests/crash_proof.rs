@@ -1,4 +1,4 @@
-use std::io::{Read as _, Write as _};
+use std::io::{BufRead as _, BufReader, Read as _, Write as _};
 use std::path::PathBuf;
 use std::process::{Command, Output, Stdio};
 
@@ -1109,6 +1109,36 @@ fn a_signal_during_a_restart_ends_the_run() {
         ended * 10 >= sent * 8,
         "only {ended} of {sent} signals ended a run"
     );
+}
+
+#[cfg(unix)]
+#[test]
+fn a_signal_at_the_moment_of_a_crash_does_not_make_rasp_wait() {
+    let files: Vec<(String, &str)> = (0..300).map(|n| (format!("a{n}.css"), "a{b:c;}")).collect();
+    let files: Vec<(&str, &str)> = files
+        .iter()
+        .map(|(name, text)| (name.as_str(), *text))
+        .collect();
+    for round in 0..20 {
+        let project = Project::new(&files);
+        let mut child = project
+            .command(&["fmt", "."])
+            .env("RASP_CRASH_ON", "the CSS formatter=a7.css")
+            .env("RASP_CRASH_DETAILS", "1")
+            .stdout(Stdio::null())
+            .stderr(Stdio::piped())
+            .spawn()
+            .unwrap();
+        let mut told = BufReader::new(child.stderr.take().unwrap());
+        _ = told.read_line(&mut String::new()).unwrap();
+        std::thread::sleep(std::time::Duration::from_micros(round * 200));
+        let sent = std::time::Instant::now();
+        let pid = nix::unistd::Pid::from_raw(i32::try_from(child.id()).unwrap());
+        nix::sys::signal::kill(pid, nix::sys::signal::Signal::SIGTERM).unwrap();
+        drop(std::io::read_to_string(told));
+        _ = child.wait().unwrap();
+        assert!(sent.elapsed().as_secs() < 15, "round {round}");
+    }
 }
 
 #[cfg(target_os = "linux")]

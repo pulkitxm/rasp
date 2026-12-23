@@ -184,9 +184,17 @@ fn unclosed_in_css(text: &str) -> usize {
 }
 
 fn closed_beyond_opened(line: Option<&[u8]>) -> usize {
-    let line = line.unwrap_or_default();
-    let count = |wanted: u8| memchr::memchr_iter(wanted, line).count();
-    count(b')').saturating_sub(count(b'('))
+    let mut open = 0_usize;
+    let mut closed = 0;
+    for byte in line.unwrap_or_default() {
+        match byte {
+            b'(' => open += 1,
+            b')' if open == 0 => closed += 1,
+            b')' => open -= 1,
+            _ => {}
+        }
+    }
+    closed
 }
 
 fn skip_styled_string(bytes: &[u8], start: usize, quote: u8) -> usize {
