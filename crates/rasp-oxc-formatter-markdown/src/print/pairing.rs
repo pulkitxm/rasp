@@ -3,12 +3,12 @@
 //! Marker normalization (`_` to `*`, `__` to `**`) and line joining change the neighbors of every
 //! `*` / `_` / `~` run, and with them which runs pair (flanking, the rule of three, family order).
 //! Instead of predicting that, the printed text is tokenized into runs and handed to
-//! `oxc_markdown_parser::attention::pairs`; the result must be the tree being printed.
+//! `crate::parser::attention::pairs`; the result must be the tree being printed.
 //! When it is not, the paragraph is printed again with its markers as written.
 
 use std::cmp::Reverse;
 
-use oxc_markdown_parser::{
+use crate::parser::{
     Constructs,
     attention::{Pair, Run, pairs},
     escapes_next,

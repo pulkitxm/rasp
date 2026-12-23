@@ -4,16 +4,16 @@
 
 use std::borrow::Cow;
 
+use crate::parser::{
+    Constructs, Segment,
+    ast::{Definition, Image, Inline, Link, LinkKind, ReferenceKind},
+    decode, lexical,
+};
 use oxc_allocator::StringBuilder;
 use oxc_formatter_core::{
     arena_cow_str,
     builders::{group, indent, soft_line_break_or_space, text, token},
     write,
-};
-use oxc_markdown_parser::{
-    Constructs, Segment,
-    ast::{Definition, Image, Inline, Link, LinkKind, ReferenceKind},
-    decode, lexical,
 };
 
 use crate::{context::MarkdownFormatContext, options::ProseWrap, print::Mark};

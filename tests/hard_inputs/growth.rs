@@ -23,6 +23,11 @@ const FORMATTED: &[(&str, &str)] = &[
     ("a.html", "fluid"),
     ("a.js", "semicolons"),
     ("a.md", "alternating_lists"),
+    ("a.md", "open_cdata"),
+    ("a.md", "open_declarations"),
+    ("a.md", "open_directives"),
+    ("a.md", "open_html_comments"),
+    ("a.md", "open_instructions"),
     ("a.md", "open_ignore_ranges"),
     ("a.md", "open_liquid_code"),
     ("a.md", "other_liquid_ends"),
@@ -47,12 +52,20 @@ const CHECKED: &[(&str, &str)] = &[
     ("a.txt", "invisible_one_line"),
 ];
 
-const STEEP: &[(&str, &str, &str)] = &[
-    ("fmt", "a.md", "open_cdata"),
-    ("fmt", "a.md", "open_declarations"),
-    ("fmt", "a.md", "open_directives"),
-    ("fmt", "a.md", "open_html_comments"),
-    ("fmt", "a.md", "open_instructions"),
+const LINTED: &[(&str, &str)] = &[
+    ("a.js", "and_chain"),
+    ("a.js", "and_or_chain"),
+    ("a.js", "call_chain"),
+    ("a.js", "crlf"),
+    ("a.js", "declarators"),
+    ("a.js", "destructuring"),
+    ("a.js", "else_if_chain"),
+    ("a.js", "equals_or_chain"),
+    ("a.js", "import_names"),
+    ("a.js", "label_loops"),
+    ("a.js", "parameters"),
+    ("a.js", "unused_functions"),
+    ("a.ts", "generics"),
 ];
 
 fn optimised_binary() -> OsString {
@@ -156,8 +169,7 @@ fn listed(names: &[(&str, &str)]) -> Vec<&'static Case> {
 
 #[test]
 fn every_listed_case_exists() {
-    let steep: Vec<_> = STEEP.iter().map(|(_, file, name)| (*file, *name)).collect();
-    for names in [FORMATTED, CHECKED, &steep] {
+    for names in [FORMATTED, CHECKED, LINTED] {
         assert_eq!(listed(names).len(), names.len());
     }
 }
@@ -175,13 +187,15 @@ fn check_grows_with_the_file() {
 }
 
 #[test]
+#[ignore = "needs valgrind and an optimised rasp in RASP_LINEAR_TIME"]
+fn lint_grows_with_the_file() {
+    assert_linear(&["lint"], &listed(LINTED));
+}
+
+#[test]
 #[ignore = "measures every case for half an hour"]
 fn every_case_grows_with_the_file() {
-    let linear = |command| -> Vec<&Case> {
-        WIDE.iter()
-            .filter(|case| !STEEP.contains(&(command, case.file, case.name)))
-            .collect()
-    };
-    assert_linear(&["fmt", "--check", "."], &linear("fmt"));
-    assert_linear(&["check"], &linear("check"));
+    let every: Vec<&Case> = WIDE.iter().collect();
+    assert_linear(&["fmt", "--check", "."], &every);
+    assert_linear(&["check"], &every);
 }

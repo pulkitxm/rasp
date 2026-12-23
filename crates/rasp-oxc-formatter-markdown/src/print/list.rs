@@ -3,13 +3,13 @@
 //! numbers renumber from the first item's
 //! (all the same when the second item repeats `1`, "git-diff friendly").
 
+use crate::parser::{
+    ast::{Block, CodeBlockKind, List, ListItem, ListMarker, TaskCheckbox},
+    lexical,
+};
 use oxc_formatter_core::{
     builders::{dedent, hard_line_break, mark_as_root, space_align, text, token},
     write,
-};
-use oxc_markdown_parser::{
-    ast::{Block, CodeBlockKind, List, ListItem, ListMarker, TaskCheckbox},
-    lexical,
 };
 
 use crate::context::{Container, ListFrame};

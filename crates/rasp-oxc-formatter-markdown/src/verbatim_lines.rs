@@ -1,6 +1,6 @@
 use std::ops::Range;
 
-use oxc_markdown_parser::{
+use crate::parser::{
     Segment, Span,
     ast::{Block, CodeBlockKind},
 };

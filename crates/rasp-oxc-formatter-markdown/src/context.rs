@@ -1,7 +1,7 @@
 use std::cell::{Cell, RefCell};
 
+use crate::parser::Span;
 use oxc_formatter_core::{FormatContext, SourceText};
-use oxc_markdown_parser::Span;
 
 use crate::options::MarkdownFormatOptions;
 

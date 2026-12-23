@@ -96,6 +96,12 @@ impl<'a> LintContext<'a> {
             .get_or_init(|| build_react_compiler_results(&self.parent))
     }
 
+    /// The state shared by every rule that runs on this file.
+    #[inline]
+    pub(crate) fn host(&self) -> &ContextHost<'a> {
+        &self.parent
+    }
+
     #[inline]
     pub fn module_record(&self) -> &ModuleRecord {
         self.parent.module_record()

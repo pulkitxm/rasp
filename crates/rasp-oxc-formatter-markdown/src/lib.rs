@@ -1,6 +1,6 @@
 //! Markdown formatter built on top of `oxc_formatter_core`.
 //!
-//! Parses with `oxc-markdown-parser`
+//! Parses with `oxc-markdown-parser` 0.0.6, vendored in `parser` with scans that stay linear
 //! (CommonMark + GFM + Prettier's extensions, a span-faithful AST whose style facts are first-class fields)
 //! and prints Prettier-compatible output.
 //!
@@ -17,6 +17,7 @@
 mod context;
 mod format;
 mod options;
+mod parser;
 mod print;
 mod python_blocks;
 mod snippets;

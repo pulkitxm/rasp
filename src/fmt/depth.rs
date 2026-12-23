@@ -409,7 +409,11 @@ fn markdown_markers(mut rest: &str) -> (usize, &str) {
                 })
                 .flatten()
         };
-        match bullet.or_else(ordered) {
+        let footnote = || {
+            let (label, after) = trimmed.strip_prefix("[^")?.split_once(']')?;
+            (!label.contains(['[', ' '])).then(|| after.strip_prefix(": "))?
+        };
+        match bullet.or_else(ordered).or_else(footnote) {
             Some(after) => {
                 markers += 1;
                 rest = after;

@@ -1,0 +1,248 @@
+//! GFM autolink literals (`www.…`, `http[s]://…`, bare emails),
+//! a port of micromark-extension-gfm-autolink-literal's state machine:
+//! previous-character gates, the underscore rule for the domain's last two segments,
+//! balanced-paren paths, and trailing-punctuation trimming via lookahead.
+
+// Non-boundary breaks below use [`is_whitespace`]:
+// micromark checks `markdownLineEndingOrSpace(code) || unicodeWhitespace(code)`,
+// which is exactly JS `\s`, not Rust's `char::is_whitespace`.
+use crate::parser::syntax::unicode::{is_punctuation, is_whitespace};
+
+/// Bytes a literal attempt is made at: the atext an email starts with
+/// (`_` aside, which attention takes when the attempt fails).
+pub const fn is_start(b: u8) -> bool {
+    b.is_ascii_alphanumeric() || matches!(b, b'+' | b'-' | b'.')
+}
+
+/// Whether [`scan`] can match at byte `b`:
+/// `http` / `www` start with their letter, anything else only an email (`try_email`).
+pub const fn may_start(b: u8, try_email: bool) -> bool {
+    try_email || matches!(b, b'h' | b'H' | b'w' | b'W')
+}
+
+/// Attempts a literal at `pos`, `prev` is the character before it.
+/// `try_email`: whether `pos` is where an email may start ([`next_email_start`]), the only place one is tried.
+/// Returns the end position.
+pub fn scan(t: &str, pos: usize, prev: Option<char>, try_email: bool) -> Option<usize> {
+    if try_email && let Some(end) = email(t, pos, prev) {
+        return Some(end);
+    }
+    match t.as_bytes()[pos] {
+        b'h' | b'H' => http(t, pos, prev),
+        b'w' | b'W' => www(t, pos, prev),
+        _ => None,
+    }
+}
+
+/// The bytes an email's local part is made of.
+const fn is_atext(b: u8) -> bool {
+    b.is_ascii_alphanumeric() || matches!(b, b'+' | b'-' | b'.' | b'_')
+}
+
+/// The first position at or after `floor` where [`email`] may match, searching the `@`s from `from` on;
+/// with the position past that `@`, to resume from.
+/// An email's local part is the atext run right before an `@`, with no atext before it ([`email`]'s gate):
+/// anywhere else it fails. A run reaching back past `floor` is cut there, where the gate rejects it.
+pub fn next_email_start(t: &str, mut from: usize, floor: usize) -> Option<(usize, usize)> {
+    let bytes = t.as_bytes();
+    loop {
+        let at = from + memchr::memchr(b'@', &bytes[from..])?;
+        from = at + 1;
+        let mut start = at;
+        while start > floor && is_atext(bytes[start - 1]) {
+            start -= 1;
+        }
+        if start < at {
+            return Some((start, from));
+        }
+    }
+}
+
+fn char_at(t: &str, i: usize) -> Option<char> {
+    t.get(i..).and_then(|s| s.chars().next())
+}
+
+fn email(t: &str, pos: usize, prev: Option<char>) -> Option<usize> {
+    if prev.is_some_and(|c| c == '/' || u8::try_from(c).is_ok_and(is_atext)) {
+        return None;
+    }
+    let bytes = t.as_bytes();
+    let mut i = pos;
+    while bytes.get(i).copied().is_some_and(is_atext) {
+        i += 1;
+    }
+    if i == pos || bytes.get(i) != Some(&b'@') {
+        return None;
+    }
+    i += 1;
+    let (mut data, mut dot) = (false, false);
+    loop {
+        match bytes.get(i) {
+            Some(b'.') => {
+                // The dot joins the domain only when followed by more of it
+                if !bytes.get(i + 1).copied().is_some_and(|b| b.is_ascii_alphanumeric()) {
+                    break;
+                }
+                dot = true;
+                i += 1;
+            }
+            Some(b'-' | b'_') => {
+                data = true;
+                i += 1;
+            }
+            Some(&b) if b.is_ascii_alphanumeric() => {
+                data = true;
+                i += 1;
+            }
+            _ => break,
+        }
+    }
+    // The domain must end with a letter
+    (data && dot && bytes.get(i - 1).copied().is_some_and(|b| b.is_ascii_alphabetic())).then_some(i)
+}
+
+fn www(t: &str, pos: usize, prev: Option<char>) -> Option<usize> {
+    // micromark's `previousWww`: a few ASCII punctuation marks
+    // or `markdownLineEndingOrSpace` (ASCII space/tab/line ending only, so NBSP blocks the link).
+    if !matches!(prev, None | Some('(' | '*' | '_' | '[' | ']' | '~' | ' ' | '\t' | '\n')) {
+        return None;
+    }
+    let bytes = t.as_bytes();
+    let prefix = bytes.get(pos..pos + 4)?;
+    if !prefix[..3].iter().all(|b| matches!(b, b'w' | b'W')) || prefix[3] != b'.' {
+        return None;
+    }
+    let mut i = pos + 4;
+    bytes.get(i)?;
+    domain(t, &mut i)?;
+    path(t, &mut i);
+    Some(i)
+}
+
+fn http(t: &str, pos: usize, prev: Option<char>) -> Option<usize> {
+    if prev.is_some_and(|c| c.is_ascii_alphabetic()) {
+        return None;
+    }
+    let bytes = t.as_bytes();
+    let mut i = pos;
+    while bytes.get(i).copied().is_some_and(|b| b.is_ascii_alphabetic()) && i - pos < 5 {
+        i += 1;
+    }
+    if !t[pos..i].eq_ignore_ascii_case("http") && !t[pos..i].eq_ignore_ascii_case("https") {
+        return None;
+    }
+    if t.get(i..i + 3) != Some("://") {
+        return None;
+    }
+    i += 3;
+    let next = char_at(t, i)?;
+    // micromark's `afterProtocol`: ASCII controls only (`asciiControl`)
+    if is_whitespace(next) || next.is_ascii_control() || is_punctuation(next) {
+        return None;
+    }
+    domain(t, &mut i)?;
+    path(t, &mut i);
+    Some(i)
+}
+
+/// Domain run;
+/// fails on an underscore in the last two dot-separated segments
+/// or when nothing substantial was consumed.
+fn domain(t: &str, i: &mut usize) -> Option<()> {
+    let (mut underscore_last, mut underscore_prev, mut seen) = (false, false, false);
+    let mut not_trail_until = 0;
+    while let Some(c) = char_at(t, *i) {
+        match c {
+            '.' | '_' => {
+                if *i >= not_trail_until {
+                    match trail_check(t, *i) {
+                        Ok(()) => break,
+                        Err(scanned_to) => not_trail_until = scanned_to,
+                    }
+                }
+                if c == '_' {
+                    underscore_last = true;
+                } else {
+                    underscore_prev = underscore_last;
+                    underscore_last = false;
+                }
+                *i += 1;
+            }
+            c if is_whitespace(c) => break,
+            c if c != '-' && is_punctuation(c) => break,
+            c => {
+                seen = true;
+                *i += c.len_utf8();
+            }
+        }
+    }
+    (!underscore_prev && !underscore_last && seen).then_some(())
+}
+
+/// Path run: parens balance;
+/// a trail-class character ends the path when everything after it (to whitespace/EOF/`<`) is trail.
+fn path(t: &str, i: &mut usize) {
+    let (mut open, mut close) = (0usize, 0usize);
+    let mut not_trail_until = 0;
+    while let Some(c) = char_at(t, *i) {
+        match c {
+            '(' => {
+                open += 1;
+                *i += 1;
+            }
+            ')' if close < open => {
+                close += 1;
+                *i += 1;
+            }
+            '!' | '"' | '&' | '\'' | ')' | '*' | ',' | '.' | ':' | ';' | '<' | '?' | ']' | '_'
+            | '~' => {
+                if *i >= not_trail_until {
+                    match trail_check(t, *i) {
+                        Ok(()) => break,
+                        Err(scanned_to) => not_trail_until = scanned_to,
+                    }
+                }
+                if c == ')' {
+                    close += 1;
+                }
+                *i += 1;
+            }
+            c if is_whitespace(c) => break,
+            c => *i += c.len_utf8(),
+        }
+    }
+}
+
+/// Whether everything from `i` to whitespace/EOF/`<` is trailing punctuation (and thus not part of the link).
+/// `Err` carries how far the scan reached.
+/// Failed check fails identically for every trail-class position before that point,
+/// so callers memoize it to stay linear on long punctuation runs.
+/// (The `&…;` shape trims regardless of whether it names a real entity, deliberately unlike `decode::entity`.)
+fn trail_check(t: &str, mut i: usize) -> Result<(), usize> {
+    let bytes = t.as_bytes();
+    loop {
+        let Some(c) = char_at(t, i) else { return Ok(()) };
+        match c {
+            '<' => return Ok(()),
+            c if is_whitespace(c) => return Ok(()),
+            '!' | '"' | '\'' | ')' | '*' | ',' | '.' | ':' | ';' | '?' | '_' | '~' => i += 1,
+            '&' => {
+                i += 1;
+                let run = bytes[i..].iter().take_while(|b| b.is_ascii_alphabetic()).count();
+                if run == 0 || bytes.get(i + run) != Some(&b';') {
+                    return Err(i + run);
+                }
+                i += run + 1;
+            }
+            ']' => {
+                i += 1;
+                match char_at(t, i) {
+                    None | Some('(' | '[') => return Ok(()),
+                    Some(c) if is_whitespace(c) => return Ok(()),
+                    _ => {}
+                }
+            }
+            _ => return Err(i),
+        }
+    }
+}

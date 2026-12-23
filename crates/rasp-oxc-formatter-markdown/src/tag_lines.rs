@@ -1,6 +1,6 @@
 use std::ops::Range;
 
-use oxc_markdown_parser::ast::{Block, ListItem, Root};
+use crate::parser::ast::{Block, ListItem, Root};
 
 #[derive(Clone, Copy)]
 pub enum Container {

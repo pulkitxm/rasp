@@ -2,7 +2,7 @@
 
 use std::borrow::Cow;
 
-use oxc_markdown_parser::attention;
+use crate::parser::attention;
 
 /// An odd run of `\` ends the word.
 pub fn ends_with_unescaped_backslash(word: &str) -> bool {

@@ -1,3 +1,4 @@
+use crate::parser::{Parser, Span, ast::Root};
 use oxc_allocator::Allocator;
 use oxc_diagnostics::OxcDiagnostic;
 use oxc_formatter_core::{
@@ -6,7 +7,6 @@ use oxc_formatter_core::{
     spec::{FrontMatter, blank_front_matter, parse_page_front_matter},
     write, write_front_matter,
 };
-use oxc_markdown_parser::{Parser, Span, ast::Root};
 
 use crate::{
     context::MarkdownFormatContext,

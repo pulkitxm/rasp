@@ -62,6 +62,7 @@ fn nested(depth: usize) -> Vec<(&'static str, String)> {
         ("styles.css", wrap("a{", "color:red;", "}") + "\n"),
         ("styles.scss", wrap("a{", "color:red;", "}") + "\n"),
         ("quotes.md", format!("{} x\n", ">".repeat(depth))),
+        ("footnotes.md", format!("{}x\n", "[^a]: ".repeat(depth))),
         ("list.md", indented(depth - 1, "  ", "- x", "- x\n")),
         (
             "loops.js",

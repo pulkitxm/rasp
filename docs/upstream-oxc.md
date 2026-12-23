@@ -30,3 +30,16 @@ enough to offer upstream. None have been sent yet.
   follows.
 - Brace groups inside raw custom property values get Prettier's spacing after `:`, `,` and `;`
   and no padding inside the braces.
+
+## oxc-markdown-parser
+
+- A line is matched against the open containers without a look at each of them: directives and
+  empty lines step over everything they cannot end, so many open `:::` stay linear.
+- One failed search for `-->`, `]]>`, `?>` or `>` answers for every later opening marker of its
+  kind in the same text.
+
+## oxc_linter
+
+- Chains of `&&`, `||` and `??`, `else if` conditions and the questions of `no-unused-vars` about
+  one declaration are judged once and not again for each part.
+- `no-unreachable` counts the edges into a block once and not again for each endless loop.

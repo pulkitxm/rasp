@@ -1,5 +1,9 @@
 //! Block dispatch and the blank-line policy between siblings.
 
+use crate::parser::{
+    Span,
+    ast::{Block, FootnoteDefinition, Heading, HeadingKind, HtmlBlock, Liquid, MathBlock},
+};
 use oxc_formatter_core::{
     FormatElements, MemoizeFormat,
     builders::{
@@ -9,10 +13,6 @@ use oxc_formatter_core::{
     format_args,
     spec::{is_suppression_marker, parse_page_front_matter},
     write,
-};
-use oxc_markdown_parser::{
-    Span,
-    ast::{Block, FootnoteDefinition, Heading, HeadingKind, HtmlBlock, Liquid, MathBlock},
 };
 
 use crate::{
