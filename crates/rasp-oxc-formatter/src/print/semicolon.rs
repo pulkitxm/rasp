@@ -275,11 +275,28 @@ pub struct FormatContentWithSemicolon<'b, T> {
     content_end: u32,
     /// End position of the whole node, after the semicolon if it exists.
     node_end: u32,
+    /// Leaves the comments that move behind the semicolon to the statement around this one.
+    leaves_comments: bool,
 }
 
 impl<'b, T> FormatContentWithSemicolon<'b, T> {
     pub fn new(content: &'b T, content_end: u32, node_end: u32) -> Self {
-        Self { content, content_end, node_end }
+        Self { content, content_end, node_end, leaves_comments: false }
+    }
+
+    /// Printed inside of the body, a line comment would break the line in front of the body:
+    /// `if (a) b // c⏎ ;`
+    pub fn in_statement(mut self, parent: &AstNodes<'_, '_>) -> Self {
+        self.leaves_comments = match parent {
+            AstNodes::IfStatement(parent) => parent.span.end == self.node_end,
+            AstNodes::ForStatement(_)
+            | AstNodes::ForInStatement(_)
+            | AstNodes::ForOfStatement(_)
+            | AstNodes::WhileStatement(_)
+            | AstNodes::WithStatement(_) => true,
+            _ => false,
+        };
+        self
     }
 }
 
@@ -305,7 +322,9 @@ where
         format_content_without_comments_after(self.content, self.content_end, f);
 
         write!(f, semicolon);
-        write_comments_behind_semicolon(trailing_comments, self.content_end, self.node_end, f);
+        if !self.leaves_comments {
+            write_comments_behind_semicolon(trailing_comments, self.content_end, self.node_end, f);
+        }
     }
 }
 

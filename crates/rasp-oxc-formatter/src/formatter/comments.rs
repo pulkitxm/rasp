@@ -514,14 +514,14 @@ impl<'a> Comments<'a> {
             // ;
             // ```
             // every comment here sits inside the preceding node,
-            // and own-line comments the preceding statement deferred must escape the enclosing statement
+            // and own-line and line comments the preceding statement deferred must escape the enclosing statement
             // to stay own-line for a later pass (the next statement's leading comments),
             // like Prettier whose statement `locEnd` excludes the trailing `;`.
             // When the enclosing node continues past the preceding one (e.g. a block's last statement),
             // the loop below keeps them inside as trailing comments instead.
             if enclosing_span.end == preceding_span.end {
                 for (idx, comment) in comments.iter().enumerate() {
-                    if !comment.preceded_by_newline() {
+                    if !comment.preceded_by_newline() && !comment.is_line() {
                         continue;
                     }
                     // Everything from here to the terminator must be trivia:

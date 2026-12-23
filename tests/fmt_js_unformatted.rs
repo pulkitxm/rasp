@@ -85,6 +85,20 @@ const ARGUMENTS_OF_WIDE_CHARACTERS: &str =
 const aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa = bbbbbbbbb(日本語日本語日本語日日日日日);
 ";
 
+const LINE_COMMENTS_IN_FRONT_OF_A_GUARD: &str = "if (a) b() // c
+;[1].forEach(d)
+for (;;) b() // c
+;[1].forEach(d)
+while (a) if (b) c = 1 // d
+;(1).forEach(e)
+if (a) b(); else c() // d
+;[1].forEach(e)
+if (a) b // c
+; else d // e
+;
+f
+";
+
 const SUPPRESSED_CATCH_PARAMETERS: &str =
     "try { a(); } catch (/* prettier-ignore */ { b  , c }) { d(b); }
 try { a(); } catch (/* prettier-ignore */ e) { d(e); }
@@ -1323,6 +1337,16 @@ fn experimental_ternaries_in_jsx_keep_their_empty_line() {
 #[test]
 fn the_length_of_an_argument_is_its_number_of_characters() {
     assert_matches_prettier("a.js", ARGUMENTS_OF_WIDE_CHARACTERS);
+}
+
+#[test]
+fn a_line_comment_behind_the_body_of_a_statement_does_not_break_the_line() {
+    assert_matches_prettier("a.js", LINE_COMMENTS_IN_FRONT_OF_A_GUARD);
+    assert_same(
+        r#"{"endOfLine":"auto","semi":false}"#,
+        "a.js",
+        LINE_COMMENTS_IN_FRONT_OF_A_GUARD,
+    );
 }
 
 #[test]
