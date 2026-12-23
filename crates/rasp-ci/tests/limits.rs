@@ -225,7 +225,7 @@ fn steps_shared_by_many_jobs_are_checked_completely() {
         )
         .unwrap();
     }
-    assert!(findings(&source).is_empty());
+    assert_eq!(messages(&source), Vec::<String>::new());
 }
 
 #[test]

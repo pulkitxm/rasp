@@ -1240,7 +1240,7 @@ actionlint reads the jobs from a Go map, whose order changes from run to run. A 
 
 ## GitHub Actions: a workflow that expands without end is reported
 
-YAML anchors can make a small file stand for millions of values. actionlint then runs until the memory is full. rasp stops when the work for one file is far above what its size explains, keeps the findings it has, and adds one that says the file is too large to check completely. YAML nested more than 200 levels deep and expressions nested more than 100 levels deep are errors.
+YAML anchors can make a small file stand for millions of values. actionlint then runs until the memory is full. rasp stops when the work for one file is far above what its size explains, keeps the findings it has, and adds one that says the file is too large to check completely. YAML nested more than 200 levels deep and expressions nested more than 100 levels deep are errors. JSON text for `fromJSON()` nested more than 200 levels deep is reported, because its type is not checked.
 
 ## Dockerfile: a file that stops hadolint is checked
 

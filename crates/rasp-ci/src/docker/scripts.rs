@@ -65,11 +65,8 @@ impl<'f> State<'f> {
         let Arguments::Text(text) = &run.arguments else {
             return Read::Nothing;
         };
-        let named = text.lines().next().and_then(named_shell);
-        let shell = if let Some(name) = named.filter(|_| run.heredoc) {
-            Some(format!("/bin/{name}"))
-        } else if run.heredoc && text.starts_with('\n') {
-            heredoc_shell(text.trim_start_matches('\n'), &self.shell)
+        let shell = if run.heredoc {
+            heredoc_shell(text, &self.shell)
         } else {
             Some(self.shell.clone())
         };
@@ -115,7 +112,14 @@ fn named_shell(line: &str) -> Option<&str> {
     SHELLS.contains(&name).then_some(name)
 }
 
-fn heredoc_shell(body: &str, current: &str) -> Option<String> {
+fn heredoc_shell(text: &str, current: &str) -> Option<String> {
+    if let Some(name) = text.lines().next().and_then(named_shell) {
+        return Some(format!("/bin/{name}"));
+    }
+    let body = text.trim_start_matches('\n');
+    if body.len() == text.len() {
+        return Some(String::from(current));
+    }
     let Some(shebang) = body.lines().next().and_then(|line| line.strip_prefix("#!")) else {
         return Some(String::from(current));
     };

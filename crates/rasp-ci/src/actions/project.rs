@@ -267,7 +267,7 @@ mod tests {
             (r"[\p{Lu}\x{e9}]x", "éx", true),
             (r"\<a\>", "b <a>", true),
             (r"\141\012", "a\n", true),
-            ("(?P<n>f)(?<n>o)", "fo", true),
+            ("(?P<n>a)(?<n>b)", "ab", true),
             ("(?)a(?ii-s:B)", "ab", true),
             (r"^\p{L}{0,1000}!", "a!", true),
             (r"^\x{D800}?a[\x{D7FF}-\x{DFFF}\p{Cs}]?\P{Cs}$", "ab", true),

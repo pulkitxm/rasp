@@ -7,6 +7,7 @@
 use std::time::{Duration, Instant};
 
 use rasp_ci::docker::{Config, analyse};
+use rasp_ci::shell::Dialect;
 use rasp_ci::{Finding, Severity};
 
 type Case = (&'static str, &'static str, &'static [&'static str]);
@@ -1742,4 +1743,32 @@ fn many_braces_are_read_quickly() {
     let braces = nested(28, "a[$(", ")]=1")
         .replace("a[$()]", &format!("a[$(echo {})]", "{".repeat(100_000)));
     quickly(&format!("FROM a:1\nRUN {braces}\n"));
+}
+
+#[test]
+fn a_shell_named_after_the_heredoc_word_reads_the_script() {
+    let source =
+        |shell: &str, run: &str| format!("FROM a:1\n{shell}RUN <<EOF {run}\necho a\nEOF\n");
+    for (shell, run, expected) in [
+        ("", "bash", Some(Dialect::Bash)),
+        ("", "/usr/local/bin/bash", Some(Dialect::Bash)),
+        ("", "ksh", Some(Dialect::Ksh)),
+        ("", "bash -e", Some(Dialect::Sh)),
+        ("SHELL [\"/bin/bash\", \"-c\"]\n", "sh", Some(Dialect::Sh)),
+        (
+            "SHELL [\"/bin/bash\", \"-c\"]\n",
+            "cat",
+            Some(Dialect::Bash),
+        ),
+        (
+            "SHELL [\"/bin/pwsh\", \"-c\"]\n",
+            "bash",
+            Some(Dialect::Bash),
+        ),
+    ] {
+        let source = source(shell, run);
+        let scripts = analyse(&source, &Config::default());
+        let first = scripts.scripts().first().and_then(|script| script.dialect);
+        assert_eq!(first, expected, "{shell}{run}");
+    }
 }

@@ -122,18 +122,19 @@ hadolint contains a ShellCheck of its own. rasp gives the scripts to the shellch
 
 All of them come from input that no real file of the comparison has.
 
-| Cause                                                                                    | Example                                        |
-| ---------------------------------------------------------------------------------------- | ---------------------------------------------- |
-| A bracket test without a blank after `[` and without a separator before `then`           | `RUN if [-f ] then (a)fi&cd`                   |
-| `!` directly before a command name                                                       | `RUN !cd ""`                                   |
-| A file descriptor directly followed by a word                                            | `RUN a&apt-get>&-t install`, `RUN &>&s sudo a` |
-| A redirection that is joined to another one or to `&`                                    | `RUN a &<& rm -rf b`                           |
-| Carriage returns at the start of a heredoc body                                          | `RUN <<E`, then `\r\rsudo a`                   |
-| Unfinished heredocs in `COPY` and `RUN`                                                  | `COPY <<E  <<E` without a body                 |
-| A shell name alone after the heredoc word                                                | `RUN <<E bash` after `SHELL ["a"]`             |
-| A `# syntax=` comment that ends with the escape character between two `RUN` instructions | only rasp-ci reports DL3059                    |
-| A no-break space in the path of `SHELL`                                                  |                                                |
-| The column of the syntax error after a stray backslash                                   | `HEALTHCHECK NONE\"`                           |
+| Cause                                                                                     | Example                                           |
+| ----------------------------------------------------------------------------------------- | ------------------------------------------------- |
+| A bracket test without a blank after `[` and without a separator before `then`            | `RUN if [-f ] then (a)fi&cd`                      |
+| `!` directly before a command name                                                        | `RUN !cd ""`                                      |
+| A file descriptor directly followed by a word                                             | `RUN a&apt-get>&-t install`, `RUN &>&s sudo a`    |
+| A redirection that is joined to another one or to `&`                                     | `RUN a &<& rm -rf b`                              |
+| Carriage returns at the start of a heredoc body                                           | `RUN <<E`, then `\r\rsudo a`                      |
+| Unfinished heredocs in `COPY` and `RUN`                                                   | `COPY <<E  <<E` without a body                    |
+| A redirection at the start of the first line of a `RUN` heredoc                           | `RUN <<E`, then `>x sudo a`: hadolint stops there |
+| Shell code that shellcheck cannot parse: rasp-ci also reports the commands it still finds | `RUN a[b[$(sudo a)]=1`                            |
+| A `# syntax=` comment that ends with the escape character between two `RUN` instructions  | only rasp-ci reports DL3059                       |
+| A no-break space in the path of `SHELL`                                                   |                                                   |
+| The column of the syntax error after a stray backslash                                    | `HEALTHCHECK NONE\"`                              |
 
 ### Speed and size
 
