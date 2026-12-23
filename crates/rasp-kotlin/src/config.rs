@@ -142,6 +142,7 @@ const COUNTS: [(&str, &str); 4] = [
     ),
 ];
 
+const LARGEST_INDENT: i64 = 100;
 pub const MAX_LINE_LENGTH_OFF: usize = i32::MAX as usize;
 
 #[derive(Debug, Clone, Default)]
@@ -166,6 +167,10 @@ fn java_int(value: &str) -> Option<i64> {
         return None;
     }
     value.parse::<i32>().ok().map(i64::from)
+}
+
+fn indent_size(value: &str) -> Option<i64> {
+    positive_int(value).filter(|size| *size <= LARGEST_INDENT)
 }
 
 fn positive_int(value: &str) -> Option<i64> {
@@ -290,7 +295,7 @@ impl Config {
         let size = match self.properties.get("indent_size") {
             None => 4,
             Some(value) if is_unset(value) => -1,
-            Some(value) => positive_int(value).unwrap_or(4),
+            Some(value) => indent_size(value).unwrap_or(4),
         };
         IndentConfig::new(self.indent_style(), size)
     }
@@ -306,7 +311,11 @@ impl Config {
             .chain(["indent_size"])
             .filter_map(|name| Some((name, self.property(name)?)))
             .find(|(name, value)| {
-                positive_int(value).is_none() && (*name != "indent_size" || *value != "tab")
+                if *name == "indent_size" {
+                    indent_size(value).is_none() && *value != "tab"
+                } else {
+                    positive_int(value).is_none()
+                }
             })
     }
 

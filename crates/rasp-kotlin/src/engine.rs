@@ -405,7 +405,12 @@ impl<'a> Session<'a> {
                 .invalid_number(|rule| selected.iter().any(|definition| definition.id == rule))
         {
             return Err(broken(&format!(
-                "The {name} in .editorconfig must be a whole number above 0, not `{value}`"
+                "The {name} in .editorconfig must be a whole number {}, not `{value}`",
+                if name == "indent_size" {
+                    "from 1 to 100"
+                } else {
+                    "above 0"
+                }
             )));
         }
         let max_line_length = "standard:max-line-length";

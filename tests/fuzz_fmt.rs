@@ -60,9 +60,26 @@ static SEEDS: LazyLock<Vec<(PathBuf, String)>> = LazyLock::new(|| {
             &mut seeds,
         );
     }
+    seeds.extend(kotlin_samples());
     seeds.sort();
     seeds
 });
+
+fn kotlin_samples() -> Vec<(PathBuf, String)> {
+    let directory = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/kotlin");
+    let mut samples = Vec::new();
+    for entry in std::fs::read_dir(directory).into_iter().flatten().flatten() {
+        let text = std::fs::read_to_string(entry.path()).unwrap_or_default();
+        let sources = text
+            .split("\n== ")
+            .filter_map(|sample| sample.split_once('\n'));
+        for (header, source) in sources {
+            let name = header.rsplit(' ').next().unwrap_or_default();
+            samples.push((PathBuf::from(name), source.to_owned()));
+        }
+    }
+    samples
+}
 
 fn collect(directory: &Path, seeds: &mut Vec<(PathBuf, String)>) {
     for entry in std::fs::read_dir(directory).into_iter().flatten().flatten() {
@@ -451,6 +468,7 @@ languages! {
     json "json" ("" "") ("[" "]");
     python "py" ("  # " "\n") ("(" ")");
     notebook "ipynb" ("" "") ("[" "]");
+    kotlin "kt" ("/* " " */") ("(" ")");
     sql "sql" ("/* " " */") ("(" ")");
 }
 
