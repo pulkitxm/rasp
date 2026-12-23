@@ -1406,24 +1406,46 @@ fn source_inputs(
             }
         }
     }
+    if plugin == "karma" && config.get("files").is_some_and(Json::is_array) {
+        return (files, karma_files(root, dir, &config));
+    }
     let mut patterns = Patterns::default();
     let loaded = module
         .inputs
         .iter()
-        .filter(|input| {
-            matches!(plugin, "ava" | "karma") && input.in_files && input.text.contains('*')
-        })
-        .map(|input| &input.text);
+        .filter(|input| matches!(plugin, "ava" | "karma") && input.in_files)
+        .map(|input| &input.text)
+        .filter(|text| text.starts_with('!') || text.contains('*'));
     for pattern in module.patterns.iter().chain(loaded) {
         let (sign, body) = pattern
             .strip_prefix('!')
             .map_or(("", pattern.as_str()), |rest| ("!", rest));
         for folder in &folders {
             let path = absolute(folder, &clean(body));
-            patterns.add(&format!("{sign}{}", rel_path(root, Path::new(&path))));
+            let path = rel_path(root, Path::new(&path));
+            patterns.add(&format!("{sign}{path}"));
+            if sign == "!" && !body.contains('*') {
+                patterns.add(&format!("!{path}/**"));
+            }
         }
     }
     (files, patterns)
+}
+
+fn karma_files(root: &Path, dir: &Path, config: &Json) -> Patterns {
+    let base = config.get("basePath").and_then(Json::as_str);
+    let folder = PathBuf::from(absolute(dir, base.unwrap_or_default()));
+    let mut patterns = Patterns::default();
+    for (key, sign) in [("files", ""), ("exclude", "!")] {
+        let items = config.get(key).and_then(Json::as_array);
+        for item in items.into_iter().flatten() {
+            if let Some(pattern) = item.as_str().or_else(|| item.get("pattern")?.as_str()) {
+                let path = absolute(&folder, pattern);
+                patterns.add(&format!("{sign}{}", rel_path(root, Path::new(&path))));
+            }
+        }
+    }
+    patterns
 }
 
 fn setting_words(value: &Json, out: &mut Vec<String>) {
