@@ -285,17 +285,16 @@ where
 /// Prints a suppressed node that is a cast target keeping its source cast parentheses;
 /// returns `false` when it is not one
 /// (the caller, `write_suppressed_expression`, prints its plain verbatim range instead).
-/// Must run before anything of the node is printed, with every comment still unprinted.
+/// Must run before anything of the node is printed.
 ///
 /// A cast target's span excludes its own wrapping parentheses (`preserve_parens: false`),
 /// so a plain verbatim range would print `/** @type {A} */ x`, silently breaking the cast.
 /// Leading comments print only up to the cast comment (`pending` ends with it, see [`TypeCast::Target`]);
 /// the in-paren comments (`(/* c */ x)`) print in place via the verbatim text, which also marks them.
-/// An empty `pending` (the cast comment printed by an ancestor) cannot reach here suppressed,
-/// and falls through regardless.
+/// `pending` is empty when an ancestor printed the cast comment: `/** @type {A} */ (x)⏎// prettier-ignore⏎.b.c()`.
 pub fn write_suppressed_cast_target(span: Span, f: &mut JsFormatter<'_, '_>) -> bool {
     if let Some((pending, verbatim_span)) = cast_target_parens(span, f)
-        && !pending.is_empty()
+        && (!pending.is_empty() || !f.comments().is_marked_as_type_cast_node(&span))
     {
         write!(f, [FormatLeadingComments::Comments(pending)]);
         FormatSuppressedNode(verbatim_span).fmt(f);

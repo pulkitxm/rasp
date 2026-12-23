@@ -1327,6 +1327,7 @@ impl<'a> FormatWrite<'a> for AstNode<'_, 'a, LabeledStatement<'a>> {
             && comments.iter().all(|comment| {
                 is_own_line_or_end_of_line_comment(comment)
                     && !f.comments().is_suppression_comment(comment)
+                    && !f.comments().is_type_cast_comment(comment)
             })
         {
             write!(f, FormatLeadingComments::Comments(comments));

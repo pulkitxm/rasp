@@ -2919,6 +2919,16 @@ type I = [(A | B // c
 )?];
 ";
 
+const TYPE_CASTS_BEHIND_A_LABEL: &str = "/** @type {T} */ (a // d
+// c
+).d;
+lab:
+/** @type {T} */ (b).c();
+lab: /** @type {T} */ (b).c();
+lab: /** @type {T} */ (b).c;
+lab: /** @type {T} */ (b);
+";
+
 const SHORT_CHAINS: &str = "res.status(401).json({ aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa: 1, bbbbbbbbbbbbbbbbbbbbbbbbbbbbbb: 2 });
 const a = { b: jest.fn().mockReturnValue({ aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa: () => 1, bbbbbbbbbbbbbbbbbbbb: 2 }) };
 this.a(1).json({ aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa: 1, bbbbbbbbbbbbbbbbbbbbbbbbbbbbbb: 2 });
@@ -3914,6 +3924,30 @@ fn comments_around_the_comma_of_a_specifier_keep_their_order() {
 #[test]
 fn a_comment_behind_the_last_member_of_a_union_belongs_to_what_prettier_says() {
     assert_matches_prettier("a.ts", COMMENTS_BEHIND_THE_LAST_MEMBER_OF_A_UNION);
+}
+
+#[test]
+fn a_type_cast_behind_a_label_stays_there() {
+    assert_matches_prettier("a.js", TYPE_CASTS_BEHIND_A_LABEL);
+}
+
+#[test]
+fn a_type_cast_in_front_of_a_suppression_comment_keeps_its_parentheses() {
+    for chain in [".b.c();", ".b.c().d().e();"] {
+        let source = format!(
+            "/** @type {T} */ (a)\n// prettier-ignore\n{chain}\n",
+            T = "{T}"
+        );
+        let output = format_stdin(
+            Path::new(env!("CARGO_BIN_EXE_rasp")),
+            &["fmt"],
+            "{}",
+            "a.js",
+            &source,
+        );
+        let start = "/** @type {T} */ (\n  a // prettier-ignore\n).b";
+        assert!(output.starts_with(start), "{output}");
+    }
 }
 
 fn assert_keeps(name: &str, source: &str) {
