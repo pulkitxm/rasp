@@ -277,17 +277,27 @@ pub(crate) fn lint(
         })?
     };
     let mut linted = super::lint_cache::Linted::from(merged.into_found());
-    linted.failed = failures
-        .into_iter()
-        .flatten()
-        .map(|(path, reason)| super::FileFailure {
-            tool: CLANG_TIDY.name,
-            path,
-            reason,
-        })
-        .collect();
+    for (path, reason) in failures.into_iter().flatten() {
+        if let Some((_, sdk)) = SDKS.iter().find(|(sign, _)| reason.contains(sign)) {
+            linted.skipped.push(crate::skipped::Skipped::new(
+                &path,
+                format!("waiting for {sdk}, which it is written for"),
+            ));
+        } else {
+            linted.failed.push(super::FileFailure {
+                tool: CLANG_TIDY.name,
+                path,
+                reason,
+            });
+        }
+    }
     Ok(linted)
 }
+
+const SDKS: [(&str, &str); 2] = [
+    ("cannot find CUDA installation", "the CUDA toolkit"),
+    ("cannot find ROCm device library", "ROCm"),
+];
 
 fn open_cache(root: &Path, files: &[PathBuf], options: &CppLint, base: &[String]) -> ResultCache {
     let mut key = Key::new(format!("{base:?}{DEFAULT_CHECKS}{:?}", sysroot()));

@@ -502,6 +502,26 @@ fn a_go_package_that_cannot_load_does_not_hide_the_others() {
 }
 
 #[test]
+fn a_cuda_file_waits_for_the_toolkit() {
+    let project = Project::new(&[("a.cu", "int a;\n")]);
+    let ran = project.lint(&[]);
+    if ran.skipped.is_empty() {
+        assert_eq!(ran.failed, [""; 0], "{}", ran.text);
+        return;
+    }
+    assert_eq!(
+        ran.skipped,
+        pairs(&[(
+            "a.cu",
+            "waiting for the CUDA toolkit, which it is written for"
+        )]),
+        "{}",
+        ran.text
+    );
+    assert_eq!(ran.code, Some(0), "{}", ran.text);
+}
+
+#[test]
 fn templates_and_test_data_are_counted_and_not_judged() {
     let project = Project::new(&[
         ("{{name}}/main.go", "package {{name}}\n"),
