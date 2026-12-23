@@ -145,7 +145,7 @@ const overview: string[][] = [
     "built in, as tflint 0.66.0",
     "compiled in",
     "`.tflint.hcl`, `[lint.terraform]`",
-    "`tflint/terraform_required_version`",
+    "`tflint/terraform_required_version`, `terraform/unknown-argument`",
   ],
   [
     "C, C++, CUDA, Objective-C++",
@@ -367,6 +367,14 @@ const sections: Section[] = [
       {
         code: "main.tf:1:1: warning [tflint/terraform_required_providers] the provider `null` is not in `required_providers`\nmain.tf:1:1: warning [tflint/terraform_required_version] set `required_version` in the `terraform` block",
       },
+      "rasp adds rules of its own, for what needs both sides of a module call or a whole folder. They have the names `terraform/<rule>` and run by default. `terraform/unknown-argument`: a call of a local module sets an argument that the module has no variable for. `terraform/missing-argument`: a variable without a default gets no value. `terraform/argument-type`: a value cannot be converted to the type of the variable. `terraform/unknown-reference`: a variable, local value, module, resource or data source that is not declared. `terraform/unknown-attribute`: an output that the local module does not have. What rasp cannot know gives no finding: modules from a registry, attributes of resources, and modules with a file that does not parse. Two more rules are off until you name them in `[rules]`, because a module can have users outside the project. `terraform/unused-output` finds outputs that no caller reads, and `terraform/unused-module` finds folders below `modules/` that nothing calls:",
+      {
+        code: '[rules]\n"terraform/unused-output" = "warn"\n"terraform/unused-module" = "warn"',
+      },
+      {
+        code: "main.tf:3:3: error [terraform/unknown-argument] the module `./modules/net` has no variable `nmae`. Did you mean `name`?",
+      },
+      "`rasp lint --fix` removes unused local values. It leaves one with a comment beside or directly above it, and changes nothing else in the file. `# rasp-ignore terraform/<rule>` and `# tflint-ignore: terraform/<rule>` silence a rule of rasp on a line.",
     ],
   },
   {

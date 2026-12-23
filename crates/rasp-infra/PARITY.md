@@ -1,6 +1,6 @@
 # Terraform and Protocol Buffers parity
 
-Last update: 2026-12-22
+Last update: 2026-12-23
 
 The code of `rasp fmt` and `rasp lint` for Terraform and Protocol Buffers is in this crate. It replaces `terraform fmt`, `tflint`, `buf format` and `buf lint`. This page says how close it is to them, and how to measure that again.
 
@@ -177,7 +177,7 @@ The findings are those of `tflint --recursive` with its bundled ruleset 0.17.0. 
 - tflint stops with an error on some modules that its ruleset cannot read, 12 in the corpus: a provider source with a host name that is not valid, a module source with a wrong URL escape, and `for_each` in a `provider` block of OpenTofu. rasp runs its rules on them and does not report that error.
 - `required_version` in a `tflint` block is not checked, because no tflint runs.
 - JSON: `"source": "${x y}"` in a module is an error in tflint and not in rasp.
-- `--fix`.
+- `--fix`, apart from unused local values, see "Own checks for Terraform".
 
 ### Differences on purpose
 
@@ -207,6 +207,70 @@ The findings are those of `tflint --recursive` with its bundled ruleset 0.17.0. 
 ### Choices
 
 - The code is written from the public documentation of tflint and Terraform and from the output of the official binary. No source of them was read.
+
+## Own checks for Terraform
+
+tflint looks at one folder. These rules look at both sides of a module call, or at the whole project. tflint has none of them.
+
+| Rule                          | Default | Finds                                                                                  |
+| ----------------------------- | ------- | -------------------------------------------------------------------------------------- |
+| `terraform/unknown-argument`  | error   | An argument or a block in a call of a local module that the module has no variable for |
+| `terraform/missing-argument`  | error   | A variable without a default that a call does not set                                  |
+| `terraform/argument-type`     | error   | A value that cannot be converted to the type of the variable                           |
+| `terraform/unknown-reference` | error   | A variable, local value, module, resource or data source that is not declared          |
+| `terraform/unknown-attribute` | error   | An output that the local module does not have                                          |
+| `terraform/unused-output`     | off     | An output of a called local module that no caller in the project reads                 |
+| `terraform/unused-module`     | off     | A folder below `modules/` that nothing in the project calls                            |
+
+The last two run only when `[rules]` or an override names them with their full name, because a module can have users outside the project. When `tflint/error` already names a problem, the own rules do not repeat it.
+
+### Compared with terraform validate
+
+`scripts/terraform-cross.py` makes small modules without providers and compares file, line, column and kind of each finding with `terraform init -json` and `terraform validate -json`. A case has four modules, one for each kind of finding. terraform has no difference between an unknown reference and an unknown attribute, so the script counts both as one kind.
+
+```sh
+export RASP_PARITY_TERRAFORM=...
+python3 scripts/terraform-cross.py WORK --count 200 --seed 1
+```
+
+| Seed | Modules | unknown-argument | missing-argument | argument-type | unknown-reference | Differences |
+| ---- | ------- | ---------------- | ---------------- | ------------- | ----------------- | ----------- |
+| 1    | 800     | 177              | 72               | 209           | 257               | 0           |
+| 2    | 800     | 173              | 82               | 214           | 233               | 0           |
+| 3    | 800     | 165              | 66               | 222           | 237               | 0           |
+
+The counts are findings that are equal on both sides. 55 of the 2400 modules stop with `tflint/error`, and terraform has an error of another kind in 76. The script counts both on their own.
+
+### The corpus
+
+`rasp lint` on the 240 repositories. The findings of the tflint port are the same as without the own rules.
+
+| Rule                          | Findings |
+| ----------------------------- | -------- |
+| `terraform/unknown-argument`  | 20       |
+| `terraform/missing-argument`  | 8        |
+| `terraform/argument-type`     | 5        |
+| `terraform/unknown-attribute` | 13       |
+| `terraform/unknown-reference` | 1080     |
+| `terraform/unused-output`     | 334      |
+| `terraform/unused-module`     | 374      |
+
+The 46 findings of the first four rules were read one by one, and so were 300 of `unknown-reference`, chosen at random with seed 1. The names of all 1080 were also searched in the text of their folders. Most are in test data and in broken examples of providers. 176 findings in 4 repositories come from the download: the Go module mirror leaves out links, and the files behind them hold the declarations.
+
+### What gives no finding
+
+- Modules from a registry or a repository, a source that is not a plain text, and a module with a file that does not parse.
+- Attributes of resources and data sources, because rasp has no provider schemas.
+- A call with a `_` block, and everything that depends on an unknown value.
+- A folder that is only a part of a module: examples in the documentation of a provider, folders with linked files, names that a folder above declares, and a kind of name of which the folder declares nothing. A folder that a local module of the project calls is always checked.
+- `terraform validate` finds more in these places: attributes inside a `for` over a known list, `tolist(null)`, and lists of objects with `optional(any)` attributes of different types.
+- `unused-output` stays silent for a module that is read as a whole, called only from examples or tests, named in a script or another file of the project, or called from a place that rasp cannot read. When one module source in the project is not known, both optional rules report nothing.
+
+### Fix
+
+`rasp lint --fix` removes a local value that `terraform_unused_declarations` reports. It does so only when the value stands alone on its lines, has no comment in it, beside it or directly above it, is declared once in a `.tf` file, and is not named as `local.<name>` in another file that could be put into the folder. rasp then checks again, because the next value can now be unused. An empty `locals` block stays. No other rule has a fix: the right name or value is not certain.
+
+On copies of the 240 repositories `--fix` removed lines at 361 places in 232 files. Everything else in the files was byte for byte the same, and a second run changed nothing.
 
 ## Limits of time
 

@@ -15,12 +15,25 @@ HERE = pathlib.Path(__file__).resolve().parent
 KINDS = [
     (r"^Unsupported (argument|block type)$", "unknown-argument"),
     (r"^Missing required argument$", "missing-argument"),
-    (r"^(Invalid value for input variable|Required variable not set)$", "argument-type"),
+    (
+        r"^(Invalid value for input variable|Required variable not set)$",
+        "argument-type",
+    ),
     (
         r"^(Reference to undeclared|Unsupported attribute$|Invalid index$)",
         "unknown-reference",
     ),
 ]
+SETTINGS = """[files]
+vendored = true
+
+[lint.terraform]
+skip_plugins = true
+
+[rules]
+"terraform/unused-output" = "warn"
+"terraform/unused-module" = "warn"
+"""
 STAGES = {
     "unknown": "unknown-argument",
     "missing": "missing-argument",
@@ -54,7 +67,11 @@ class Case:
             return (
                 "object",
                 [
-                    (name, self.kind(depth - 1, inner), self.random.choice([0, 0, 1, 2]))
+                    (
+                        name,
+                        self.kind(depth - 1, inner),
+                        self.random.choice([0, 0, 1, 2]),
+                    )
                     for name in names
                 ],
             )
@@ -121,7 +138,12 @@ class Case:
             name = f"kept_{len(scope['locals'])}"
             scope["locals"].append((name, text))
             return f"local.{name}"
-        if form == 3 and text != "null" and not isinstance(kind, str) and kind[0] in ("list", "set"):
+        if (
+            form == 3
+            and text != "null"
+            and not isinstance(kind, str)
+            and kind[0] in ("list", "set")
+        ):
             return f"tolist({text})"
         if form == 4 and not isinstance(kind, str) and kind[0] == "list":
             return f"[for item in {text} : item]"
@@ -374,6 +396,40 @@ def check(seed, work, tools):
     return results
 
 
+def corpus(repository, work, rasp):
+    name = repository.parent.name
+    folder = work / "corpus" / name
+    shutil.rmtree(folder, ignore_errors=True)
+    shutil.copytree(repository, folder, symlinks=True)
+    (folder / "rasp.toml").write_text(SETTINGS)
+    env = {**os.environ, "RASP_OFFLINE": "1", "RASP_CACHE_DIR": str(work / "cache")}
+    got = subprocess.run(
+        [rasp, "lint", "--output-format", "json", "."],
+        cwd=folder,
+        env=env,
+        capture_output=True,
+        timeout=600,
+    )
+    shutil.rmtree(folder)
+    rows = json.loads(got.stdout)["diagnostics"]
+    return name, [row for row in rows if row["rule"].startswith("terraform/")]
+
+
+def count_corpus(repositories, work, rasp, jobs):
+    totals = collections.Counter()
+    with concurrent.futures.ThreadPoolExecutor(jobs) as pool:
+        for name, rows in pool.map(
+            lambda repository: corpus(repository, work, rasp), repositories
+        ):
+            for row in rows:
+                totals[row["rule"]] += 1
+                place = f"{row['path']}:{row['line']}:{row['column']}"
+                print(f"{name} {place}: {row['rule']} {row['message']}")
+    print(f"repositories: {len(repositories)}")
+    for name, count in sorted(totals.items()):
+        print(f"{name}: {count}")
+
+
 def main():
     parser = argparse.ArgumentParser(
         description="Compare the checks of module calls and references with terraform validate on random modules"
@@ -385,7 +441,16 @@ def main():
     parser.add_argument("--count", type=int, default=200)
     parser.add_argument("--seed", type=int, default=1)
     parser.add_argument("--jobs", type=int, default=os.cpu_count())
+    parser.add_argument(
+        "--corpus",
+        type=pathlib.Path,
+        help="count the findings in the repositories that infra-parity.py downloaded to this folder",
+    )
     options = parser.parse_args()
+    if options.corpus:
+        repositories = sorted(options.corpus.resolve().glob("terraform/*/source"))
+        work, rasp = options.work.resolve(), options.rasp.resolve()
+        return count_corpus(repositories, work, rasp, options.jobs)
     terraform = os.environ.get("RASP_PARITY_TERRAFORM") or shutil.which("terraform")
     if terraform is None:
         sys.exit("set RASP_PARITY_TERRAFORM")
