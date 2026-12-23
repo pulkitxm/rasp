@@ -1002,7 +1002,7 @@ rasp formats none of these files.
 
 typos 1.53.0 writes every correction that has one choice, wherever the word stands: with `--write-changes` it renames a variable in the one file it reads, changes a key that a program looks up, breaks a link to a heading, and turns correct German, French or Spanish words into English ones.
 
-`rasp spell` reports the same words, but `--fix` only corrects plain words in comments, in paragraphs of Markdown and in `.txt` files, in lines that read as English. Every other finding stays and says why it was not fixed.
+`rasp spell` reports the same words, but `--fix` only corrects plain words in paragraphs of Markdown and in comments that have their line for themselves, where the line reads as English. Every other finding stays and says why it was not fixed.
 
 ## Spelling: encrypted files are left alone
 

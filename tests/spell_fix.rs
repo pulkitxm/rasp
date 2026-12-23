@@ -12,12 +12,12 @@ fn fixed(files: &[(&str, String)]) -> (Vec<String>, String) {
         std::fs::create_dir_all(path.parent().unwrap()).unwrap();
         std::fs::write(path, text).unwrap();
     }
-    let report = spell(dir.path());
+    let report = fix(dir.path());
     let texts: Vec<String> = files
         .iter()
         .map(|(name, _)| std::fs::read_to_string(dir.path().join(name)).unwrap())
         .collect();
-    drop(spell(dir.path()));
+    drop(fix(dir.path()));
     for ((name, _), text) in files.iter().zip(&texts) {
         let again = std::fs::read_to_string(dir.path().join(name)).unwrap();
         assert_eq!(&again, text, "{name}: a second fix changes nothing");
@@ -25,13 +25,18 @@ fn fixed(files: &[(&str, String)]) -> (Vec<String>, String) {
     (texts, report)
 }
 
-fn spell(dir: &Path) -> String {
-    let output = Command::new(env!("CARGO_BIN_EXE_rasp"))
-        .args(["spell", "--fix", "--format", "compact"])
+fn spell(dir: &Path, options: &[&str]) -> std::process::Output {
+    Command::new(env!("CARGO_BIN_EXE_rasp"))
+        .arg("spell")
+        .args(options)
         .current_dir(dir)
         .env_remove("GITHUB_ACTIONS")
         .output()
-        .unwrap();
+        .unwrap()
+}
+
+fn fix(dir: &Path) -> String {
+    let output = spell(dir, &["--fix", "--format", "compact"]);
     String::from_utf8(output.stdout).unwrap()
 }
 
@@ -394,4 +399,24 @@ fn deeply_nested_markdown_is_left_alone() {
         let (texts, report) = fixed(&[("a.md", text.clone())]);
         assert_eq!(texts, [text], "{pattern}: {report}");
     }
+}
+
+#[test]
+fn the_reason_does_not_change_the_fingerprint_of_a_finding() {
+    let line = sentence();
+    let fingerprint = |text: &str| {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(dir.path().join("a.rs"), text).unwrap();
+        let output = spell(dir.path(), &["--format", "gitlab"]);
+        let issues: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+        (
+            issues[0]["fingerprint"].clone(),
+            issues[0]["description"].clone(),
+        )
+    };
+    let fixable = fingerprint(&format!("// {line}\n"));
+    let kept = fingerprint(&format!("a! {line}\n"));
+    assert!(fixable.0.is_string());
+    assert_eq!(fixable.0, kept.0);
+    assert_ne!(fixable.1, kept.1);
 }
