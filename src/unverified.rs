@@ -42,7 +42,9 @@ pub(crate) fn settle(path: &Path) {
     drop(edits().remove(path));
 }
 
-fn hunks<'t>(old: &[&[u8]], new: &[&'t [u8]]) -> Vec<(Range<usize>, Vec<&'t [u8]>)> {
+type Hunk<'t> = (Range<usize>, Vec<&'t [u8]>);
+
+fn hunks<'t>(old: &[&[u8]], new: &[&'t [u8]]) -> Vec<Hunk<'t>> {
     similar::capture_diff_slices(similar::Algorithm::Myers, old, new)
         .iter()
         .filter(|change| change.tag() != similar::DiffTag::Equal)
@@ -51,7 +53,7 @@ fn hunks<'t>(old: &[&[u8]], new: &[&'t [u8]]) -> Vec<(Range<usize>, Vec<&'t [u8]
 }
 
 pub(crate) fn taken_out(before: &[u8], after: &[u8], now: &[u8]) -> Option<Vec<u8>> {
-    if now == after {
+    if now == after || now == before {
         return Some(before.to_vec());
     }
     let lines = |text| memchr::memchr_iter(b'\n', text).map(|end| end + 1);
@@ -65,20 +67,24 @@ pub(crate) fn taken_out(before: &[u8], after: &[u8], now: &[u8]) -> Option<Vec<u
             .collect()
     };
     let [before, after, now] = [before, after, now].map(split);
-    let (mut undone, saved) = (hunks(&after, &before), hunks(&after, &now));
-    undone.retain(|change| !saved.contains(change));
+    let (undone, saved) = (hunks(&after, &before), hunks(&after, &now));
+    let distance = |changes: &[Hunk<'_>]| -> usize {
+        let lines = changes
+            .iter()
+            .map(|(range, lines)| range.len() + lines.len());
+        lines.sum()
+    };
     let count = |text: &[&[u8]], line: &[u8]| {
         let same = |other: &&&[u8]| other.trim_ascii() == line.trim_ascii();
         text.iter().filter(same).count()
     };
-    let is_doubtful = undone.iter().any(|(range, lines)| {
-        saved
-            .iter()
-            .any(|(other, _)| range.start <= other.end && other.start <= range.end)
-            || lines
-                .iter()
-                .any(|line| count(&now, line) > count(&after, line))
-    });
+    let is_back = |line: &&[u8]| count(&now, line) > count(&after, line);
+    let is_doubtful = distance(&hunks(&before, &now)) <= distance(&saved)
+        || undone.iter().any(|(ours, lines)| {
+            let touches =
+                |theirs: &Range<usize>| ours.start <= theirs.end && theirs.start <= ours.end;
+            lines.iter().any(is_back) || saved.iter().any(|(theirs, _)| touches(theirs))
+        });
     if is_doubtful {
         return None;
     }
@@ -140,10 +146,7 @@ mod tests {
                 "mine\na\nc\nd\ne\nf\n",
                 Some("mine\na\nuse b;\nc\nreturn d;\ne\nf\n"),
             ),
-            (
-                "a\nuse b;\nc\nreturn d;\ne\nf\nmine\n",
-                Some("a\nuse b;\nc\nreturn d;\ne\nf\nmine\n"),
-            ),
+            ("a\nuse b;\nc\nreturn d;\ne\nf\nmine\n", None),
             ("a\nc\nd + 1\ne\nf\n", None),
             ("a\nmine\nc\nd\ne\nf\n", None),
             ("a // mine\nuse b;\nc\nd\ne\nf\n", None),
@@ -171,21 +174,19 @@ mod tests {
             state = state.wrapping_mul(1_103_515_245).wrapping_add(12345);
             ((state >> 16) % limit) as usize
         };
-        let words = ["use a;", "use b;", "}", "", "return c;", "fn d() {"];
-        let text = |lines: &[&str]| lines.concat().into_bytes();
         let mut merged = 0;
         for _ in 0..20_000 {
-            let line = |word: usize| [words[word], "\n"];
-            let before: Vec<[&str; 2]> = (0..8).map(|_| line(random(6))).collect();
+            let mut before: Vec<String> = (0..8).map(|line| format!("line {line}\n")).collect();
+            before[random(8)] = "\n".to_owned();
             let (mut after, mut buffer) = (before.clone(), before.clone());
             for _ in 0..=random(2) {
-                _ = after.remove(random(6));
+                drop(after.remove(random(6)));
             }
-            buffer[random(8)] = ["// mine", "\n"];
+            "// mine\n".clone_into(&mut buffer[random(8)]);
             let mut appended = after.clone();
-            appended.push(["// mine", "\n"]);
+            appended.push("// mine\n".to_owned());
             let [before, after, buffer, appended] =
-                [before, after, buffer, appended].map(|lines| text(&lines.concat()));
+                [before, after, buffer, appended].map(|lines| lines.concat().into_bytes());
             if let Some(found) = taken_out(&before, &after, &buffer) {
                 assert_eq!(found, buffer, "{before:?} {after:?}");
             }
