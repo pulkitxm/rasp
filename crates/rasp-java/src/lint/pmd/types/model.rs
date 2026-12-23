@@ -1029,13 +1029,30 @@ impl<'s> Engine<'_, 's> {
         }
         let (bound, owner) = (sym.bound, sym.owner);
         self.vars[var.at()].upper = Some(Ty::OBJECT);
-        let upper = match bound {
+        let mut upper = match bound {
             Bound::Node(node) => self.type_of_node(node),
             Bound::Table(sig) => self.table_bound(sig, owner),
             Bound::Object | Bound::Capture { .. } => Ty::OBJECT,
         };
+        if self.bounds_itself(var, upper) {
+            upper = Ty::OBJECT;
+        }
         self.vars[var.at()].upper = Some(upper);
         upper
+    }
+
+    fn bounds_itself(&mut self, var: VarId, upper: Ty) -> bool {
+        let mut open = vec![upper];
+        let mut seen = HashSet::new();
+        while let Some(ty) = open.pop() {
+            match self.shape(ty).clone() {
+                Shape::Var(other) if other.at() == var.at() => return true,
+                Shape::Var(other) if seen.insert(other.at()) => open.push(self.upper_bound(other)),
+                Shape::Inter { parts, .. } => open.extend(parts.iter().copied()),
+                _ => {}
+            }
+        }
+        false
     }
 
     pub fn lower_bound(&self, var: VarId) -> Ty {

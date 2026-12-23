@@ -1,3 +1,4 @@
+use rasp_java::lint::{checkstyle, pmd};
 use rasp_java::{Options, Style, format};
 
 fn prints(source: &str, expected: &str) {
@@ -81,4 +82,18 @@ fn keeps_a_method_without_a_return_type() {
         "class BucketLeapArray extends LeapArray<MetricBucket>{newEmptyBucket(long time){}}",
         "class BucketLeapArray extends LeapArray<MetricBucket> {\n  newEmptyBucket(long time) {}\n}\n",
     );
+}
+
+#[test]
+fn lints_type_variables_that_bound_themselves() {
+    for source in [
+        "class A<T extends T> { void g(T x) { x.foo(); x.close(); T y = x; y += 1; } }\n",
+        "class A<T extends U, U extends T> { void f(T a, U b) { a.equals(b); String s = a + \"\" + b; a.compareTo(b); } }\n",
+        "class A<T extends T & Runnable> { void g(T x) { x.run(); x.foo(); } }\n",
+        "class A<T extends U & Runnable, U extends V, V extends T> { void g(T x, U y, V z) { x.run(); y.close(); z.equals(x); } }\n",
+        "class A { <T extends U, U extends T> T g(T x, U y) { x.foo(); g(y, x).bar(); return x; } }\n",
+    ] {
+        assert!(checkstyle::check("A.java", source).is_ok(), "{source}");
+        assert!(pmd::check("A.java", source).is_ok(), "{source}");
+    }
 }
