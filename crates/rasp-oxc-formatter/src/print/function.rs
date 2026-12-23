@@ -96,8 +96,7 @@ impl<'a, 'b> FormatFunction<'a, 'b> {
                     let first_in_body = body.and_then(|body| {
                         let comments = f.comments();
                         let gap = comments.comments_in_range(return_type.span.end, body.span.start);
-                        let count = gap.iter().rev().take_while(|it| it.is_line()).count();
-                        gap[gap.len() - count..].first().filter(|_| {
+                        gap.iter().find(|comment| comment.is_line()).filter(|_| {
                             !gap.iter().any(|comment| comments.is_suppression_comment(comment))
                         })
                     });

@@ -3744,6 +3744,15 @@ fn a_comment_above_a_returned_assignment_adds_one_pair_of_parentheses() {
     assert_matches_prettier("a.ts", COMMENTS_ABOVE_A_RETURNED_ASSIGNMENT);
 }
 
+#[test]
+fn a_block_comment_behind_a_line_comment_and_a_return_type_stays_behind_it() {
+    assert_formats_to(
+        "a.ts",
+        "function f(): A // b\n/* c */ {}\n",
+        "function f(): A {\n  // b\n  /* c */\n}\n",
+    );
+}
+
 fn assert_keeps(name: &str, source: &str) {
     let options = r#"{"endOfLine":"auto"}"#;
     let rasp = Path::new(env!("CARGO_BIN_EXE_rasp"));
