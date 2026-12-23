@@ -50,8 +50,9 @@ static SCRIPT_CODE: LazyLock<Option<Regex>> = LazyLock::new(|| {
     .ok()
 });
 
-static C_CODE: LazyLock<Option<Regex>> =
-    LazyLock::new(|| Regex::new(r"^\$|;$|\w\([^)\s]|(?:^|\s)//|/\*|^\{$|^[A-Z][A-Z0-9_]*(?:\(\))?$").ok());
+static C_CODE: LazyLock<Option<Regex>> = LazyLock::new(|| {
+    Regex::new(r"^\$|;$|\w\([^)\s]|(?:^|\s)//|/\*|^\{$|^[A-Z][A-Z0-9_]*(?:\(\))?$").ok()
+});
 
 pub(super) fn is_shader(text: &str) -> bool {
     let text = text.trim_start_matches('\u{feff}');
