@@ -14,7 +14,7 @@ use rasp_swift::lint::project::{Folder, Project};
 use rayon::prelude::*;
 
 use super::lint_cache::Linted;
-use super::{FileFailure, Found};
+use super::{FileFailure, Fixed, Found};
 use crate::diagnostic::Severity;
 use crate::engine::Unsaved;
 
@@ -50,11 +50,10 @@ fn swiftformat_config(path: &Path) -> Option<PathBuf> {
 
 pub(crate) fn format(path: &Path, text: &str) -> Result<String> {
     if let Some(config) = swiftformat_config(path) {
-        note(format!(
-            "left the Swift files under {} as they are, because .swiftformat configures SwiftFormat and rasp formats with swift-format; add a .swift-format file to format them",
-            config.parent().unwrap_or(&config).display()
+        return Err(anyhow!(
+            "not formatted, because {} configures SwiftFormat and rasp formats with swift-format; add a .swift-format file to format it, or leave it out of the run",
+            config.display()
         ));
-        return Ok(text.to_owned());
     }
     if !text.starts_with("#!") {
         return format_code(path, text);
@@ -189,21 +188,53 @@ fn note_problems(configuration: &Configuration) {
     }
 }
 
-pub(crate) fn fix(root: &Path, files: &[PathBuf]) -> Result<usize> {
-    let (changed, _) = for_each(root, &open(root)?, files, |file, _, text, folder| {
-        if folder.configuration.replaces_contradiction() {
-            return Ok(Read::Skipped);
+pub(crate) fn fix(root: &Path, files: &[PathBuf]) -> Fixed {
+    let mut fixed = Fixed::default();
+    let results = open(root).and_then(|project| {
+        for_each(root, &project, files, |file, relative, text, folder| {
+            if folder.configuration.replaces_contradiction() {
+                return Ok(Read::Skipped);
+            }
+            Ok(match fix_file(file, relative, text, &folder.configuration) {
+                Ok(true) => Read::Done(Ok(())),
+                Ok(false) => Read::Skipped,
+                Err(error) => Read::Done(Err(error)),
+            })
+        })
+    });
+    match results {
+        Ok((results, _)) => {
+            for result in results {
+                match result {
+                    Ok(()) => fixed.files += 1,
+                    Err(error) => fixed.fail(error),
+                }
+            }
         }
-        let Ok(fixed) = lint::fix(file, text, &folder.configuration) else {
-            return Ok(Read::Skipped);
-        };
-        if fixed == text {
-            return Ok(Read::Skipped);
+        Err(error) => fixed.fail(error),
+    }
+    fixed
+}
+
+fn fix_file(file: &Path, relative: &str, text: &str, config: &Configuration) -> Result<bool> {
+    let fixed = match lint::fix(file, text, config) {
+        Ok(fixed) => fixed,
+        Err(_) if matches!(lint::check(file, text, config), Err(LintError::InvalidSyntax(_))) => {
+            return Ok(false);
         }
-        crate::write::replace(file, fixed).map_err(|error| Unsaved::new(file, error))?;
-        Ok(Read::Done(()))
-    })?;
-    Ok(changed.len())
+        Err(error) => {
+            return Err(anyhow::Error::new(FileFailure {
+                tool: "swiftlint",
+                path: relative.to_owned(),
+                reason: format!("lint --fix left it as it is: {error}"),
+            }));
+        }
+    };
+    if fixed == text {
+        return Ok(false);
+    }
+    crate::write::replace(file, fixed).map_err(|error| Unsaved::new(file, error))?;
+    Ok(true)
 }
 
 pub(crate) fn lint(root: &Path, files: &[PathBuf]) -> Result<Linted> {

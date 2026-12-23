@@ -980,9 +980,7 @@ fn run_fixers(
         (Linter::Clippy, &|root, files| {
             rust::fix(root, files, online).into()
         }),
-        (Linter::Swiftlint, &|root, files| {
-            swift::fix(root, files).into()
-        }),
+        (Linter::Swiftlint, &swift::fix),
         (Linter::Ktlint, &kotlin::fix),
         (Linter::Dart, &dart_fix::fix),
         (Linter::Mago, &php::fix),
@@ -1035,7 +1033,7 @@ pub(crate) fn lint(
     }
     let broken: Vec<Linter> = failures.iter().map(|(linter, _)| *linter).collect();
     for (linter, error) in unfixed {
-        if error.is::<engine::Unsaved>() || is_refused_fix(&error) {
+        if error.is::<engine::Unsaved>() || error.is::<FileFailure>() || is_refused_fix(&error) {
             failures.push((linter, error));
             continue;
         }

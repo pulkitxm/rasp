@@ -508,7 +508,7 @@ fn a_custom_rule_that_cannot_finish_leaves_the_run_incomplete() {
         ("a.swift", &format!("let a = \"{} b\"\n", "a".repeat(200))),
         ("b.swift", "let b = 1\n"),
     ]);
-    for (target, code) in [(".", 0), ("a.swift", 2)] {
+    for (target, code) in [(".", 2), ("a.swift", 2)] {
         let output = rasp(&root, &["lint", "--output-format", "json", target]);
         assert_eq!(output.status.code(), Some(code), "{target}");
         let report: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
@@ -637,7 +637,7 @@ fn official_format() -> Option<PathBuf> {
 }
 
 #[test]
-fn fmt_leaves_a_project_that_uses_swiftformat_alone() {
+fn fmt_names_the_files_of_a_swiftformat_project_that_it_did_not_format() {
     let untidy = "func  greet(){\n    print( 1 )\n}\n";
     let (_dir, root) = project_with(&[
         (".swiftformat", "--indent 4\n"),
@@ -651,16 +651,16 @@ fn fmt_leaves_a_project_that_uses_swiftformat_alone() {
         .output()
         .unwrap();
     let stderr = String::from_utf8_lossy(&output.stderr);
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    let said = format!("{stdout}{stderr}");
     let read = |rel: &str| std::fs::read_to_string(root.join(rel)).unwrap();
-    assert_eq!(read("Sources/a.swift"), untidy, "{stderr}");
-    assert_ne!(read("Tools/b.swift"), untidy, "{stderr}");
-    assert_eq!(
-        stderr
-            .matches(".swiftformat configures SwiftFormat")
-            .count(),
-        1,
-        "{stderr}"
-    );
+    assert!(!output.status.success(), "{said}");
+    assert!(said.contains("Sources/a.swift"), "{said}");
+    assert!(said.contains("configures SwiftFormat"), "{said}");
+    assert_eq!(read("Sources/a.swift"), untidy, "{said}");
+    assert_ne!(read("Tools/b.swift"), untidy, "{said}");
+    let checked = rasp(&root, &["fmt", "--check", "."]);
+    assert_eq!(checked.status.code(), Some(2), "{checked:?}");
 }
 
 #[test]
@@ -1022,7 +1022,9 @@ fn a_broken_custom_rule_leaves_the_run_incomplete_and_the_other_rules_running() 
         let message = report["failed"][0]["message"].as_str().unwrap();
         assert!(message.contains(reason), "{message}");
         assert!(message.contains(".swiftlint.yml"), "{message}");
-        assert_eq!(rasp_findings(&root).len(), 1, "{report}");
+        assert_eq!(report["diagnostics"].as_array().unwrap().len(), 1, "{report}");
+        let output = rasp(&root, &["lint", "."]);
+        assert_eq!(output.status.code(), Some(2), "{output:?}");
     }
 }
 
@@ -1072,7 +1074,8 @@ fn code_that_nests_without_end_leaves_the_other_files_checked() {
     ]);
     let report = rasp_report(&root);
     assert_eq!(report["failed"].as_array().unwrap().len(), 4, "{report}");
-    assert_eq!(rasp_findings(&root).len(), 1);
+    assert_eq!(report["diagnostics"].as_array().unwrap().len(), 1, "{report}");
+    assert_eq!(rasp(&root, &["lint", "."]).status.code(), Some(2));
     let source = std::fs::read_to_string(root.join("sums.swift")).unwrap();
     let mut child = Command::new(env!("CARGO_BIN_EXE_rasp"))
         .args(["fmt", "--stdin-filepath", "sums.swift"])
@@ -1161,6 +1164,7 @@ fn a_broken_configuration_in_a_folder_only_stops_the_files_below_it() {
         ("Tests/Deep/c.swift", source),
     ]);
     let output = rasp(&root, &["lint", "."]);
+    assert_eq!(output.status.code(), Some(2), "{output:?}");
     let stdout = String::from_utf8_lossy(&output.stdout);
     let stderr = String::from_utf8_lossy(&output.stderr);
     assert!(stdout.contains("Sources/a.swift"), "{stdout}");
@@ -1175,6 +1179,26 @@ fn a_broken_configuration_in_a_folder_only_stops_the_files_below_it() {
     assert!(!stderr.contains("Tests/Deep"), "{stderr}");
     let named = rasp(&root, &["lint", "Tests/b.swift"]);
     assert_eq!(named.status.code(), Some(2));
+}
+
+#[test]
+fn lint_fix_names_a_file_that_it_could_not_fix() {
+    let (_dir, root) = project_with(&[
+        (".swiftlint.yml", "only_rules: [colon]\n"),
+        (
+            "a.swift",
+            "#if compiler(>=99)\nlet a = <later syntax>\n#else\nlet a : Int = 1\n#endif\n",
+        ),
+        ("b.swift", "let b : Int = 1\n"),
+    ]);
+    let output = rasp(&root, &["lint", "--fix", "."]);
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert_eq!(output.status.code(), Some(2), "{output:?}");
+    assert!(stderr.contains("a.swift"), "{stderr}");
+    assert_eq!(
+        std::fs::read_to_string(root.join("b.swift")).unwrap(),
+        "let b: Int = 1\n"
+    );
 }
 
 #[test]

@@ -303,13 +303,13 @@ Two patterns differ as well. `included: ["Sources/.*"]` lints the whole project 
 
 When a configuration contradicts itself (`only_rules` next to `disabled_rules` or `opt_in_rules`, one rule under two names, a cycle of files), rasp does what SwiftLint does: it says so and lints with the default configuration. `rasp lint --fix` changes no Swift file then, because the default configuration knows nothing of `excluded`. A contradiction in a nested file stops SwiftLint with a crash; rasp lints the other folders, names the file and reports the run as incomplete.
 
-When a file cannot be read at all, SwiftLint uses the default configuration too, or crashes: invalid YAML, a remote file that cannot be loaded, `strict` together with `lenient`. rasp then lints no Swift file below the folder of that configuration, says why and reports the run as incomplete, because the default configuration would also report the folders and rules that the file turns off. As with the other linters of rasp, the exit code is 2 when a file that could not be linted was named on the command line, and the summary says `incomplete` when a folder was.
+When a file cannot be read at all, SwiftLint uses the default configuration too, or crashes: invalid YAML, a remote file that cannot be loaded, `strict` together with `lenient`. rasp then lints no Swift file below the folder of that configuration, says why and reports the run as incomplete, because the default configuration would also report the folders and rules that the file turns off. The exit code is 2 whenever a Swift file was not linted or not fixed, also when a folder was named on the command line, and the summary says `incomplete`.
 
 SwiftLint drops a whole list, such as `excluded`, without a word when one of its entries is empty. rasp ignores only that entry and says so. SwiftLint also drops a custom rule that it cannot read, with a warning; rasp runs the other rules and reports the run as incomplete.
 
 ## Swift: projects with `.swiftformat`
 
-`.swiftformat` belongs to SwiftFormat, another formatter with other rules, which nobody has ported. rasp leaves the Swift files of such a project alone and says so once, unless it also has a `.swift-format`. rasp does not translate the options, because most of them have no counterpart in swift-format and the result would be a third style.
+`.swiftformat` belongs to SwiftFormat, another formatter with other rules, which nobody has ported. rasp leaves the Swift files of such a project as they are unless it also has a `.swift-format`, names each of them and exits with code 2, so that `rasp fmt --check` never passes a file that nobody checked. rasp does not translate the options, because most of them have no counterpart in swift-format and the result would be a third style.
 
 ## Swift: where swift-format changes code or loses comments
 

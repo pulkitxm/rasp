@@ -1735,6 +1735,7 @@ impl External {
         let (fatal, skipped): (Vec<_>, Vec<_>) =
             self.failures.iter().partition(|(linter, error)| {
                 requested.contains(linter)
+                    || (*linter == tools::Linter::Swiftlint && error.is::<tools::FileFailure>())
                     || error.is::<engine::Unsaved>()
                     || tools::is_refused_fix(error)
                     || error
