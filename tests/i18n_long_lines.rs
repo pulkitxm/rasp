@@ -75,9 +75,17 @@ fn text_of_many_bytes_in_a_vue_script_moves_no_position() {
             ("locales/de.json", "{ \"a\": \"y\" }\n"),
             ("src/a.vue", &page),
             ("src/b.js", "t(\"a\");\n"),
+            (
+                "src/one_line.vue",
+                "<script>const x = \"\u{fc}\u{65e5}\";</script><template><p>{{ $t(\"d\") }}</p></template>\n",
+            ),
         ],
     );
     let (_, diagnostics) = check(dir.path());
+    let one_line = diagnostics
+        .iter()
+        .find(|diagnostic| diagnostic["path"] == "src/one_line.vue");
+    assert_eq!(one_line.unwrap()["column"], 57, "{diagnostics:?}");
     let places: Vec<_> = diagnostics
         .iter()
         .filter(|diagnostic| diagnostic["path"] == "src/a.vue")

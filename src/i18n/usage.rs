@@ -197,7 +197,12 @@ fn scan_ast(rel: &str, text: &str, matcher: &Matcher, separator: &str) -> Option
         from = *end;
     }
     template.push_str(text.get(from..).unwrap_or_default());
-    found.extend(scan_regex(rel, &template, &matcher.regex, separator));
+    found.extend(scan_regex(
+        rel,
+        (&template, text),
+        &matcher.regex,
+        separator,
+    ));
     Some(found)
 }
 
@@ -208,7 +213,7 @@ fn scan_ast(_: &str, _: &str, _: &Matcher, _: &str) -> Option<Vec<Usage>> {
 
 pub(crate) fn scan_file(rel: &str, text: &str, matcher: &Matcher, separator: &str) -> Vec<Usage> {
     scan_ast(rel, text, matcher, separator)
-        .unwrap_or_else(|| scan_regex(rel, text, &matcher.regex, separator))
+        .unwrap_or_else(|| scan_regex(rel, (text, text), &matcher.regex, separator))
 }
 
 fn call_regex(functions: &[String]) -> Regex {
@@ -277,9 +282,14 @@ fn rails_scope(rel: &str) -> Option<String> {
     clippy::too_many_lines,
     reason = "one pass per call syntax over the same file text and offsets"
 )]
-fn scan_regex(rel: &str, text: &str, functions: &Regex, separator: &str) -> Vec<Usage> {
+fn scan_regex(
+    rel: &str,
+    (text, original): (&str, &str),
+    functions: &Regex,
+    separator: &str,
+) -> Vec<Usage> {
     let mut found = Vec::new();
-    let index = LineIndex::new(text);
+    let index = LineIndex::new(original);
     let mut push = |key: String,
                     dynamic: bool,
                     soft: bool,
@@ -289,7 +299,7 @@ fn scan_regex(rel: &str, text: &str, functions: &Regex, separator: &str) -> Vec<
         if key.is_empty() && !dynamic {
             return;
         }
-        let (line, column) = index.position(text, at);
+        let (line, column) = index.position(original, at);
         found.push(Usage {
             key,
             dynamic,

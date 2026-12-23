@@ -68,17 +68,15 @@ impl<'t> Line<'t> {
     }
 
     fn quoted(&self, needle: &str) -> Option<usize> {
-        if let Some(index) = &self.index
-            && !needle.contains(QUOTES)
-        {
-            return index
-                .quoted
-                .iter()
-                .find_map(|quoted| quoted.get(needle).copied());
-        }
         QUOTES
             .into_iter()
-            .find_map(|quote| self.text.find(&format!("{quote}{needle}{quote}")))
+            .enumerate()
+            .find_map(|(which, quote)| match &self.index {
+                Some(index) if !needle.contains(quote) => {
+                    index.quoted.get(which)?.get(needle).copied()
+                }
+                _ => self.text.find(&format!("{quote}{needle}{quote}")),
+            })
     }
 
     fn word(&self, needle: &str) -> Option<usize> {
