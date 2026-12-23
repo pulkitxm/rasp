@@ -600,7 +600,7 @@ fn whole_plsql_blocks_end_at_their_slash() {
         "CREATE OR REPLACE PACKAGE BODY pk IS\n  PROCEDURE a IS\n  BEGIN\n    NULL;\n  END;\nEND pk;",
         "BEGIN\n  UPDATE t SET body = 'x' WHERE a = 1;\nEND;",
         "CREATE OR REPLACE PROCEDURE p IS\n  language VARCHAR2(10);\nBEGIN\n  NULL;\nEND;",
-        "CREATE OR REPLACE PROCEDURE p AS LANGUAGE JAVA NAME 'a.b()';",
+        "CREATE OR REPLACE FUNCTION f (a NUMBER) RETURN NUMBER AS LANGUAGE JAVA NAME 'a.b()';",
         "CREATE OR REPLACE PROCEDURE p IS\n  body CLOB;\n  compound NUMBER;\n  language VARCHAR2(10);\nBEGIN\n  NULL;\nEND;",
         "CREATE OR REPLACE TYPE t AS OBJECT (\n  a NUMBER,\n  CONSTRUCTOR FUNCTION t (a NUMBER) RETURN SELF AS RESULT\n);",
         "CREATE OR REPLACE PROCEDURE p IS\nBEGIN\n  WHILE i < CASE WHEN a = 1 THEN 1 ELSE 2 END LOOP\n    i := i + 1;\n  END LOOP;\nEND;",
