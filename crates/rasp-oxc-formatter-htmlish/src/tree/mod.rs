@@ -175,10 +175,14 @@ impl<'a> Tree<'a> {
         let span = self[id].span;
         let text = span.slice(self.source);
         let mut at = 0;
+        let mut word_end = 0;
         loop {
             at += text[at..].find(['\'', '"', '`', '/'])?;
-            let word = text[at..].split_ascii_whitespace().next()?;
-            let (mark, rest) = word.split_at(1);
+            if word_end <= at {
+                let after = text[at..].find(|c: char| c.is_ascii_whitespace());
+                word_end = after.map_or(text.len(), |after| at + after);
+            }
+            let (mark, rest) = text[at..word_end].split_at(1);
             let closed = rest.find(mark).filter(|_| mark != "/");
             let Some(closed) = closed else { return Some(span.start + at as u32) };
             at += closed + 2;
@@ -472,6 +476,12 @@ impl<'a> Tree<'a> {
 
     pub fn parent(&self, id: NodeId) -> NodeId {
         self[id].parent.expect("only the document has no parent")
+    }
+
+    /// `id` is in the markup of an expression of Astro.
+    pub fn is_in_astro_expression(&self, id: NodeId) -> bool {
+        std::iter::successors(self.root[id].parent, |&up| self.root[up].parent)
+            .any(|up| matches!(self.kind(up), NodeKind::AstroExpression(_)))
     }
 
     /// The printed children, in order.

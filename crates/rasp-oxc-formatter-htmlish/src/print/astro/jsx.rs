@@ -15,14 +15,14 @@
 
 use oxc_diagnostics::OxcDiagnostic;
 use oxc_formatter_core::{
-    builders::{group, host_frame, text},
+    builders::{expand_parent, group, host_frame, text},
     write,
 };
 use oxc_htmlish_parser::{
     Span,
     ast::{
-        AstroElement, AstroExpressionKind, Attribute, AttributeKind, Element, NodeId, NodeKind,
-        Quote,
+        AstroElement, AstroExpressionKind, Attribute, AttributeKind, Element, EndTag, NodeId,
+        NodeKind, Quote,
     },
 };
 
@@ -76,7 +76,7 @@ fn as_written<'a>(
 ) {
     let span = written(t, id);
     let ir = markup_ir(f, |f| write!(f, text(span.slice(t.source()))));
-    s.hole(ir, span, has_end_tag(t, id));
+    s.element_hole(ir, span, t, id);
 }
 
 /// Writes node `id` as a markup hole, formatted by this.
@@ -87,10 +87,11 @@ fn hole<'a>(t: &'a Tree<'a>, id: NodeId, s: &mut JsText<'a>, f: &mut HtmlishForm
     } else if is_hoisted_style(t, id) {
         s.style_hole(ir, written(t, id));
     } else {
-        s.hole(ir, written(t, id), has_end_tag(t, id));
+        s.element_hole(ir, written(t, id), t, id);
     }
 }
 
+/// A `<style>` the compiler takes out of the page, which it does not in an expression.
 fn is_hoisted_style(t: &Tree<'_>, id: NodeId) -> bool {
     t.element(id).is_some_and(|el| {
         el.name.slice(t.source()) == "style"
@@ -98,6 +99,7 @@ fn is_hoisted_style(t: &Tree<'_>, id: NodeId) -> bool {
             && !el.attributes.iter().any(|attribute| {
                 matches!(attribute.name.slice(t.source()), "is:inline" | "set:html")
             })
+            && !t.is_in_astro_expression(id)
     })
 }
 
@@ -109,16 +111,22 @@ fn written(t: &Tree<'_>, id: NodeId) -> Span {
     Span::new(start, start + raw.len() as u32)
 }
 
-/// `/* c */ // d⏎`
-fn is_only_comments(source: &str) -> bool {
-    let mut rest = source.trim_ascii_start();
+/// A text of `id` is white space to its compiler, and holds a character that is none in HTML.
+fn holds_only_no_break_spaces(t: &Tree<'_>, id: NodeId) -> bool {
+    t.chunks(id).any(|child| {
+        let text = t[child].span.slice(t.source());
+        t.is_text(child) && !text.trim_ascii().is_empty() && text.trim().is_empty()
+    })
+}
+
+/// What `end` ignores after its name is comments alone, each ending before its `>`.
+fn ignores_only_comments(end: EndTag, source: &str) -> bool {
+    let Some(ignored) = end.ignored else { return true };
+    let mut rest = Span::new(ignored.start, end.span.end - 1).slice(source).trim_ascii_start();
     while !rest.is_empty() {
-        let after = if let Some(comment) = rest.strip_prefix("/*") {
-            comment.split_once("*/")
-        } else if let Some(comment) = rest.strip_prefix("//") {
-            Some(comment.split_once(['\r', '\n']).unwrap_or_default())
-        } else {
-            None
+        let after = match rest.strip_prefix("//") {
+            Some(comment) => comment.split_once(['\r', '\n']),
+            None => rest.strip_prefix("/*").and_then(|comment| comment.split_once("*/")),
         };
         let Some((_, after)) = after else { return false };
         rest = after.trim_ascii_start();
@@ -137,10 +145,6 @@ fn has_comment_beside_name(el: &Element<'_>, source: &str) -> bool {
         })
 }
 
-fn has_end_tag(t: &Tree<'_>, id: NodeId) -> bool {
-    t.element(id).is_some_and(|el| el.end_tag.is_some())
-}
-
 fn node<'a>(t: &'a Tree<'a>, id: NodeId, s: &mut JsText<'a>, f: &mut HtmlishFormatter<'_, 'a>) {
     let source = t.source();
     // A suppressed node, as written (`<!-- prettier-ignore -->`, as in every mode)
@@ -150,10 +154,11 @@ fn node<'a>(t: &'a Tree<'a>, id: NodeId, s: &mut JsText<'a>, f: &mut HtmlishForm
     }
     match t.kind(id) {
         NodeKind::Element(el) => {
-            // The compiler of these rules reads no more than a name in an end tag, and JSX has no place for it:
+            // The compiler of these rules reads no more than a name and comments in an end tag, and JSX has no place for it:
             // an end tag without its `>` takes in the next tag (`</span⏎<Icon name="a" />`)
-            if let Some(ignored) = el.end_tag.and_then(|tag| tag.ignored)
-                && !is_only_comments(ignored.slice(source))
+            if let Some(end) = el.end_tag
+                && let Some(ignored) = end.ignored
+                && !ignores_only_comments(end, source)
             {
                 f.context_mut().set_syntax_error(
                     OxcDiagnostic::error("Syntax error: expected `>` after the name of an end tag")
@@ -168,12 +173,14 @@ fn node<'a>(t: &'a Tree<'a>, id: NodeId, s: &mut JsText<'a>, f: &mut HtmlishForm
             let name = el.name.slice(source);
             // A name JSX cannot read, or with type arguments (`C<T>`): as written;
             // the host's children element's name too, which JS would print without its tags,
-            // and a tag with a comment beside its name, which is in no node.
+            // a tag with a comment beside its name, which is in no node,
+            // and a component's content that a line break would take a no-break space from.
             // Not laid out then (the plugin formats it): JS telling the children element by its offset would lay it out
             if name != el.key
                 || !jsx_element_name(name)
                 || name == JsInAstroExpression::MARKUP_CHILDREN
                 || has_comment_beside_name(el, source)
+                || (el.astro == AstroElement::Component && holds_only_no_break_spaces(t, id))
             {
                 as_written(t, id, s, f);
                 return;
@@ -199,6 +206,9 @@ fn node<'a>(t: &'a Tree<'a>, id: NodeId, s: &mut JsText<'a>, f: &mut HtmlishForm
                             write!(f, text(attribute.span().slice(source)));
                         } else {
                             attribute::write_attribute(t, id, attribute, f);
+                        }
+                        if attribute::is_line_comment(attribute) {
+                            write!(f, expand_parent());
                         }
                     });
                     s.attribute_hole(ir, attribute.span());

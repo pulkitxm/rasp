@@ -1,6 +1,8 @@
 //! Whitespace sensitivity: which gaps between nodes render, from CSS display and the options,
 //! past hidden elements and Angular blocks.
 
+use std::borrow::Cow;
+
 use oxc_htmlish_parser::ast::{AstroElement, Element, Namespace, NodeId, NodeKind};
 
 use super::{Builder, is_pre_like, is_whitespace_text};
@@ -8,6 +10,17 @@ use crate::{
     options::WhitespaceSensitivity,
     tree::{Display, display::ua_display},
 };
+
+fn without_comments(mut style: &str) -> String {
+    let mut kept = String::with_capacity(style.len());
+    while let Some((before, comment)) = style.split_once("/*") {
+        kept.push_str(before);
+        kept.push(' ');
+        style = comment.split_once("*/").map_or("", |(_, after)| after);
+    }
+    kept.push_str(style);
+    kept
+}
 
 impl Builder<'_> {
     /// The display from the element's table and the option;
@@ -67,12 +80,22 @@ impl Builder<'_> {
         }
     }
 
-    fn style_value(&self, id: NodeId, property: &str) -> Option<&str> {
+    /// The value of `property` in the `style` attribute, a space for each comment.
+    fn style_value(&self, id: NodeId, property: &str) -> Option<Cow<'_, str>> {
         if !self.tree.rules.reads_styles {
             return None;
         }
-        self.tree
-            .attribute_value(id, "style")?
+        match self.tree.attribute_value(id, "style")? {
+            style if style.contains("/*") => {
+                Self::declared_value(&without_comments(style), property)
+                    .map(|value| Cow::Owned(value.to_owned()))
+            }
+            style => Self::declared_value(style, property).map(Cow::Borrowed),
+        }
+    }
+
+    fn declared_value<'s>(style: &'s str, property: &str) -> Option<&'s str> {
+        style
             .split(';')
             .filter_map(|declaration| declaration.split_once(':'))
             .rfind(|(name, _)| name.trim().eq_ignore_ascii_case(property))
@@ -113,8 +136,7 @@ impl Builder<'_> {
         el.namespace == Namespace::Html
             && ["white-space", "white-space-collapse"].iter().any(|property| {
                 self.style_value(id, property).is_some_and(|value| {
-                    // A comment stands between words, or glued to one
-                    value.split(['/', '*']).flat_map(str::split_ascii_whitespace).any(|word| {
+                    value.split_ascii_whitespace().any(|word| {
                         KEEPS_WHITE_SPACE.iter().any(|keyword| word.eq_ignore_ascii_case(keyword))
                     })
                 })

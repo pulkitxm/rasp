@@ -297,9 +297,10 @@ impl FusedIterator for JsxSplitChunksIterator<'_> {}
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum DropsSpaces<'a> {
     Never,
-    /// One after an expression, and one at the start that nothing or an expression follows.
-    AfterExpressions,
-    /// As [`Self::AfterExpressions`]. The siblings hold no content but a `{" "}`, which stays an expression.
+    /// One after an expression, one at the start that nothing or an expression follows,
+    /// and one between the content and markup at an end that the host takes out.
+    AfterExpressions(PartKinds<'a>),
+    /// As [`Self::AfterExpressions`] for expressions. The siblings hold no content but a `{" "}`, which stays an expression.
     OnlySpaceExpressions,
     /// One that only comments and markup the host takes out are before or after.
     BesideComments(PartKinds<'a>),
@@ -320,17 +321,22 @@ impl<'a, 'b> SiblingSpaces<'a, 'b> {
         siblings: &'b [JSXChild<'a>],
         is_space: impl Fn(&JSXChild<'a>) -> bool,
     ) -> Self {
-        let others = if let DropsSpaces::BesideComments(kinds) = drops {
+        let taken_out = match drops {
+            DropsSpaces::AfterExpressions(kinds) => Some((kinds, false)),
+            DropsSpaces::BesideComments(kinds) => Some((kinds, true)),
+            _ => None,
+        };
+        let others = taken_out.and_then(|(kinds, with_comments)| {
             let is_taken_out = |child: &JSXChild<'_>| {
                 let JSXChild::Element(element) = child else { return false };
-                let kind = kinds.get(element.span.start);
-                matches!(kind, Some(PartKind::Comment | PartKind::Hoisted))
+                match kinds.get(element.span.start) {
+                    Some(PartKind::Comment) => with_comments,
+                    kind => kind == Some(PartKind::Hoisted),
+                }
             };
             let is_other = |child: &JSXChild<'a>| !is_taken_out(child) && !is_space(child);
             siblings.iter().position(is_other).zip(siblings.iter().rposition(is_other))
-        } else {
-            None
-        };
+        });
         Self { drops, siblings, others }
     }
 
@@ -341,18 +347,23 @@ impl<'a, 'b> SiblingSpaces<'a, 'b> {
         match self.drops {
             DropsSpaces::Never => false,
             DropsSpaces::Always => true,
-            DropsSpaces::AfterExpressions | DropsSpaces::OnlySpaceExpressions => {
-                match self.siblings[..from].last() {
+            DropsSpaces::AfterExpressions(_) | DropsSpaces::OnlySpaceExpressions => {
+                let is_beside_expression = match self.siblings[..from].last() {
                     Some(child) => is_expression(child),
                     None => self.siblings.get(to).is_none_or(is_expression),
-                }
+                };
+                is_beside_expression || self.are_beside_taken_out(from, to, false)
             }
             DropsSpaces::BesideComments(_) => {
-                self.others.map_or(from > 0 || to < self.siblings.len(), |(first, last)| {
-                    (from > 0 && from <= first) || (to < self.siblings.len() && last < to)
-                })
+                self.are_beside_taken_out(from, to, from > 0 || to < self.siblings.len())
             }
         }
+    }
+
+    fn are_beside_taken_out(&self, from: usize, to: usize, without_others: bool) -> bool {
+        self.others.map_or(without_others, |(first, last)| {
+            (from > 0 && from <= first) || (to < self.siblings.len() && last < to)
+        })
     }
 }
 
@@ -464,20 +475,12 @@ pub fn jsx_split_children<'a, 'b>(
                     run = start.map_or(0, |last| last + 1)
                         ..end.map_or(siblings.len(), |first| index + first);
                 }
-                let mut texts = [siblings[..run.start].last(), siblings.get(run.end)]
-                    .into_iter()
-                    .filter_map(|child| match child {
-                        Some(JSXChild::Text(text)) => Some(text.value.as_str()),
-                        _ => None,
-                    })
-                    .peekable();
-                // A plain space in its place would be dropped, as one beside a no-break space is in a component
-                let is_dropped = match drops_spaces {
-                    DropsSpaces::OnlySpaceExpressions => true,
-                    _ if texts.peek().is_none() => spaces.are_dropped_between(run.start, run.end),
-                    DropsSpaces::AfterExpressions => texts.any(|text| text.trim().is_empty()),
-                    _ => false,
-                };
+                let is_beside_text =
+                    matches!(siblings[..run.start].last(), Some(JSXChild::Text(_)))
+                        || matches!(siblings.get(run.end), Some(JSXChild::Text(_)));
+                // A plain space in its place would be dropped
+                let is_dropped = drops_spaces == DropsSpaces::OnlySpaceExpressions
+                    || !is_beside_text && spaces.are_dropped_between(run.start, run.end);
                 builder.entry(if is_dropped {
                     JsxChild::WhitespaceExpression
                 } else {

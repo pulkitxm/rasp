@@ -80,6 +80,8 @@ pub enum PartKind {
     Comment,
     /// The host moves it out of the page (Astro's `<style>`): what is before it can be the last of the page.
     Hoisted,
+    /// Has a `slot` attribute: a component around it takes it out of its default slot.
+    Slotted,
     /// Takes no parens when it breaks (`=> <li>…</li>`).
     Bare,
     /// Always in parens (`a && (<b /><i />)`).

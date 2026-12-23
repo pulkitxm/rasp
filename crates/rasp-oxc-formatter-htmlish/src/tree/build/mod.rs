@@ -88,10 +88,9 @@ impl Builder<'_> {
             }
             let is_fragment = t.is_fragment(id);
             if t.element(id).is_none() || is_fragment {
+                // As parsed: a text merged into another is one of its own here, and an expression's markup is among them
                 nodes.extend(
-                    t.children(id)
-                        .chain(t.chunks(id))
-                        .map(|child| (child, in_fragment || is_fragment)),
+                    t.root.children(id).map(|(child, _)| (child, in_fragment || is_fragment)),
                 );
             }
         }

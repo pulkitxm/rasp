@@ -302,6 +302,38 @@ impl<'a> JsText<'a> {
         self.anchor(span.end);
     }
 
+    /// [`Self::hole`] for element `id` of a page laid out as JSX.
+    pub fn element_hole(
+        &mut self,
+        ir: ArenaVec<'a, FormatElement<'a>>,
+        span: Span,
+        t: &Tree<'_>,
+        id: NodeId,
+    ) {
+        let element = t.element(id);
+        let is_slotted = element.is_some_and(|el| {
+            el.attributes.iter().any(|attribute| {
+                attribute.name.slice(self.source) == "slot" && attribute.value.is_some()
+            })
+        });
+        // The compiler bundles such a script and leaves a comment in its place
+        let is_bundled = t.tag(id) == "script"
+            && element.is_some_and(|el| {
+                el.attributes.iter().all(|attribute| match attribute.name.slice(self.source) {
+                    "src" => true,
+                    "type" => attribute
+                        .value
+                        .is_some_and(|value| value.span.slice(self.source) == "module"),
+                    _ => false,
+                })
+            });
+        if is_slotted || is_bundled {
+            let at = self.offset();
+            self.kinds.push((at, if is_slotted { PartKind::Slotted } else { PartKind::Hoisted }));
+        }
+        self.hole(ir, span, element.is_some_and(|el| el.end_tag.is_some()));
+    }
+
     pub fn comment_hole(&mut self, ir: ArenaVec<'a, FormatElement<'a>>, span: Span) {
         let at = self.offset();
         self.kinds.push((at, PartKind::Comment));

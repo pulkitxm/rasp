@@ -383,17 +383,33 @@ fn has_markup_after_misread_text(t: &Tree<'_>, id: NodeId) -> bool {
 }
 
 /// As [`has_markup_after_misread_text`], for the texts of a page before its first tag, where no frontmatter is before them.
+/// In a fragment there, a `</>` on the line of the text shows as text, and so does all else on that line.
 pub(super) fn has_markup_after_misread_page_text(t: &Tree<'_>) -> bool {
-    let is_tag = |id| {
-        t.element(id).is_some()
-            || t.chunks(id).next().is_some()
-            || matches!(t.kind(id), NodeKind::AstroFrontmatter(_))
-    };
     t.rules().misreads_quotes
-        && t.children(NodeId::DOCUMENT)
-            .take_while(|&id| !is_tag(id))
-            .find_map(|id| t.misread_start(id))
-            .is_some_and(|start| t.source()[start as usize..].contains(['{', '<']))
+        && first_misread_page_text(t, NodeId::DOCUMENT).flatten().is_some_and(|(start, parent)| {
+            let rest = &t.source()[start as usize..];
+            if parent == NodeId::DOCUMENT {
+                rest.contains(['{', '<'])
+            } else {
+                rest.lines().next().is_some_and(|line| line.contains("</>"))
+            }
+        })
+}
+
+/// The first misread text in `parent` and what it is in, `Some(None)` where a tag is before it.
+fn first_misread_page_text(t: &Tree<'_>, parent: NodeId) -> Option<Option<(u32, NodeId)>> {
+    t.children(parent).find_map(|id| {
+        if t.is_fragment(id) {
+            return first_misread_page_text(t, id);
+        }
+        let is_tag = t.element(id).is_some()
+            || t.chunks(id).next().is_some()
+            || matches!(t.kind(id), NodeKind::AstroFrontmatter(_));
+        if is_tag {
+            return Some(None);
+        }
+        t.misread_start(id).map(|start| Some((start, parent)))
+    })
 }
 
 /// The `</>` stands on a line after a misread text, and stays off its line.

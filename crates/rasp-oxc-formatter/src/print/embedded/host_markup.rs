@@ -9,7 +9,7 @@
 //!
 //! Asked from one line where the JSX printer writes an element or an attribute, and where JS prints the code as written (find them by `host_markup::`).
 
-use oxc_ast::ast::{JSXElement, JSXElementName};
+use oxc_ast::ast::{JSXAttributeItem, JSXElement, JSXElementName};
 use oxc_formatter_core::{FormatElement, PartKind};
 use oxc_span::{GetSpan, Span};
 
@@ -67,6 +67,15 @@ pub fn is_comment(element: &JSXElement<'_>, f: &JsFormatter<'_, '_>) -> bool {
 
 pub fn is_hoisted(element: &JSXElement<'_>, f: &JsFormatter<'_, '_>) -> bool {
     part_kind(element, f) == Some(PartKind::Hoisted)
+}
+
+/// `element` is no part of the default slot of a component around it.
+pub fn is_out_of_default_slot(element: &JSXElement<'_>, f: &JsFormatter<'_, '_>) -> bool {
+    matches!(part_kind(element, f), Some(PartKind::Comment | PartKind::Hoisted | PartKind::Slotted))
+        || element.opening_element.attributes.iter().any(|attribute| {
+            matches!(attribute, JSXAttributeItem::Attribute(attribute)
+            if attribute.is_identifier("slot") && attribute.value.is_some())
+        })
 }
 
 /// `element` goes in parens whether it breaks or not, as the host asks.

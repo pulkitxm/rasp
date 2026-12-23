@@ -4,12 +4,12 @@
 //! Asked from one line where the JSX printer lays out an element and splits its children (find them by `host_raw_text::`).
 
 use oxc_allocator::ArenaVec;
-use oxc_ast::ast::{JSXAttributeItem, JSXChild, JSXElement, JSXElementName, JSXExpression};
+use oxc_ast::ast::{JSXChild, JSXElement, JSXElementName, JSXExpression};
 
 use crate::{
     ast_nodes::{AstNode, AstNodes},
     format_args,
-    formatter::{JsFormatContext, JsFormatter, prelude::*},
+    formatter::{HostText, JsFormatContext, JsFormatter, PartKinds, prelude::*},
     print::{
         embedded::host_markup,
         jsx::child_list::{FormatJsxChildList, JsxChildListLayout},
@@ -62,13 +62,7 @@ pub fn drops_spaces<'a>(element: &JSXElement<'_>, f: &JsFormatter<'_, 'a>) -> Dr
         let holds_content = match child {
             // A no-break space is no content to the host either
             JSXChild::Text(text) => !text.value.trim().is_empty(),
-            JSXChild::Element(child) => {
-                !host_markup::is_comment(child, f)
-                    && !child.opening_element.attributes.iter().any(|attribute| {
-                        matches!(attribute, JSXAttributeItem::Attribute(attribute)
-                            if attribute.is_identifier("slot") && attribute.value.is_some())
-                    })
-            }
+            JSXChild::Element(child) => !host_markup::is_out_of_default_slot(child, f),
             JSXChild::ExpressionContainer(container)
                 if is_whitespace_jsx_expression(container, f.context().comments()) =>
             {
@@ -81,23 +75,29 @@ pub fn drops_spaces<'a>(element: &JSXElement<'_>, f: &JsFormatter<'_, 'a>) -> Dr
             _ => true,
         };
         if holds_content {
-            return DropsSpaces::AfterExpressions;
+            return part_kinds(f).map_or(DropsSpaces::Never, DropsSpaces::AfterExpressions);
         }
     }
     drops
 }
 
 pub fn drops_spaces_beside_comments<'a>(f: &JsFormatter<'_, 'a>) -> DropsSpaces<'a> {
-    f.context()
-        .host_text()
-        .map_or(DropsSpaces::Never, |host| DropsSpaces::BesideComments(host.part_kinds()))
+    part_kinds(f).map_or(DropsSpaces::Never, DropsSpaces::BesideComments)
+}
+
+fn part_kinds<'a>(f: &JsFormatter<'_, 'a>) -> Option<PartKinds<'a>> {
+    f.context().host_text().map(HostText::part_kinds)
 }
 
 /// The edges of `element`'s children, where a text is at one.
 fn text_edges<'a>(element: &JSXElement<'a>) -> Option<(RawEdge, RawEdge)> {
     let edge = |child: Option<&JSXChild<'a>>, spaced: fn(&str) -> bool| match child {
-        Some(JSXChild::Text(text)) if !text.value.trim_ascii().is_empty() => {
-            if spaced(&text.value) { RawEdge::Spaced } else { RawEdge::Glued }
+        Some(JSXChild::Text(text)) if !text.value.trim().is_empty() => {
+            if spaced(&text.value) {
+                RawEdge::Spaced
+            } else {
+                RawEdge::Glued
+            }
         }
         _ => RawEdge::Free,
     };

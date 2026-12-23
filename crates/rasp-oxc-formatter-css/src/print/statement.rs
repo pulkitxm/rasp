@@ -564,15 +564,17 @@ pub(super) fn write_declaration_until<'a>(
                 && !value::is_single_sass_interpolation(values)
                 && f.context().comments().iter_before(bound).any(|c| c.span.start >= value_end);
             let ctx = ValueContext { tail_bound: has_tail.then_some(bound), ..ctx };
+            let context = f.context().in_custom_property();
+            let was = context.replace(is_custom_property || context.get());
             // `prop: <values> { decls }`:
             // A trailing nested block hugs the declaration; leading values are space-joined flat.
             if let Some(ComponentValue::SassNestingDeclaration(nesting)) = values.last() {
                 value::write_words_before_block(&values[..values.len() - 1], ctx, f);
                 value::flush_value_comments(nesting.block.span.start, f);
                 write_block(&nesting.block, f);
+                f.context().in_custom_property().set(was);
                 return;
             }
-            let was = f.context().in_custom_property().replace(is_custom_property);
             value::write_declaration_value(values, ctx, f);
             f.context().in_custom_property().set(was);
         }

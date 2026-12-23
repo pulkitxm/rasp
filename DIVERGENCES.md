@@ -201,7 +201,7 @@ print("hi")
 
 ## CSS: a dot after a number stays
 
-`font-size: 8.pt` is no valid value, so a browser ignores the declaration. Prettier removes the dot, and `8pt` takes effect. rasp keeps the dot in CSS files and in the styles of a page, except right before a slash (`16./9`). SCSS and Less stop at such a number, so rasp removes the dot there as Prettier does. In a custom property (`--size: 8.pt`) they keep it, and so does rasp.
+`font-size: 8.pt` is no valid value, so a browser ignores the declaration. Prettier removes the dot, and `8pt` takes effect. rasp keeps the dot in CSS files and in the styles of a page, except right before a slash (`16./9`), where it goes as in Prettier. SCSS and Less stop at such a number, so rasp removes the dot there as Prettier does. A custom property (`--size: 8.pt`) keeps its text in all three languages, so rasp keeps every dot there.
 
 ## CSS: a variable of another language keeps its capitals
 
