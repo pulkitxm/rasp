@@ -40,11 +40,11 @@ fn findings_do_not_depend_on_the_depth_or_size_of_the_script() {
         "[ $x -a b -a c -a d ]",
         "let \"y=((((1+$x))))\"",
     ];
-    let padding = format!("\n#{}\n", " a".repeat(20_000));
+    let padding = format!("{}a{}\n", "{ ".repeat(60), "; }".repeat(60));
     for (open, close) in around {
         for inner in inside {
-            let deepest = if open.starts_with("while") { 8 } else { 28 };
-            for depth in (0..=deepest).step_by(2) {
+            let deepest = if open.starts_with("while") { 8 } else { 50 };
+            for depth in 0..=deepest {
                 let script = format!(
                     "#!/bin/bash\n{}{inner}{}\n",
                     open.repeat(depth),
@@ -70,6 +70,28 @@ fn nested_text_and_long_tests_fit_on_a_small_stack() {
     ];
     for script in scripts {
         assert_ne!(on_a_small_stack(format!("#!/bin/bash\n{script}\n")), 0);
+    }
+}
+
+#[test]
+fn calls_between_nested_functions_fit_on_a_small_stack() {
+    for (functions, depth) in [(62, 11), (70, 8), (50, 60), (20, 300)] {
+        let (open, close) = ("( ".repeat(depth), " )".repeat(depth));
+        let chain: String = (0..functions)
+            .map(|at| format!("f{at}() {{ {open}f{}{close}; }}\n", at + 1))
+            .collect();
+        let script = format!("#!/bin/bash\n{chain}f{functions}() {{ echo $x; }}\nf0\n");
+        assert_ne!(on_a_small_stack(script), 0);
+    }
+}
+
+#[test]
+fn a_script_that_is_too_deep_is_not_reported_as_broken() {
+    for (open, close) in [("[[ ", " ]]"), ("", "")] {
+        let nested = format!("{}a{}", "( ".repeat(12_000), " )".repeat(12_000));
+        let script = format!("#!/bin/bash\n{open}{nested}{close}\n");
+        let read = lint(Path::new("a.bash"), &script, LintOptions::default());
+        assert!(read.is_err_and(|error| error.contains("too deep")));
     }
 }
 

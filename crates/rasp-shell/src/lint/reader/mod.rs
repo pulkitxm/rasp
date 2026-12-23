@@ -91,6 +91,7 @@ struct Reader {
     broken_key: Option<Fail>,
     expansions: HashMap<usize, usize>,
     sums: HashMap<(usize, usize), bool>,
+    reads_again: bool,
     sources: Vec<String>,
     folders: Vec<String>,
     wanted: HashMap<usize, Wanted>,
@@ -233,6 +234,7 @@ impl Reader {
             broken_key: None,
             expansions: HashMap::new(),
             sums: HashMap::new(),
+            reads_again: false,
             sources: Vec::new(),
             folders: Vec::new(),
             wanted: HashMap::new(),
@@ -474,7 +476,8 @@ impl Reader {
         loop {
             let line = self.at;
             _ = self.eat_while(is_space);
-            if !matches!(self.peek(), Some('#' | '\n')) {
+            let is_blank = self.sees("\n") || self.sees("\r\n");
+            if !is_blank && self.peek() != Some('#') {
                 break;
             }
             self.at = line;

@@ -240,6 +240,8 @@ fn long_lists_and_deep_nesting_take_linear_time() {
         format!("a {}\n", "> f ".repeat(many)),
         "coproc { b\n".repeat(5_000),
         format!("cat <<-$x\na{}b\n$x\n", "\t".repeat(many)),
+        format!("{}1{}\n", "echo ${a[".repeat(60), "]}".repeat(60)),
+        format!("{}a{}\n", "( ".repeat(1_500), " )".repeat(1_500)).repeat(20),
     ];
     for script in scripts {
         let started = std::time::Instant::now();

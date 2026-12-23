@@ -218,7 +218,7 @@ fn translate(lint: &mut Lint<'_, '_>, cmd: &Cmd<'_>) {
 }
 
 fn set(lint: &mut Lint<'_, '_>, id: Id, word: &Word) {
-    let Some(text) = literal(word).filter(|_| !super::expand::has_glob(word)) else {
+    let Some(text) = literal(word).filter(|_| !super::expand::may_match_files(word)) else {
         return;
     };
     let mut report = |code, message: &str| {

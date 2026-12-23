@@ -1,6 +1,6 @@
 use super::super::super::tree::Id;
 use super::super::super::words::literal;
-use super::flat::{has_glob, searched_text};
+use super::flat::{may_match_files, searched_text};
 use super::tool::{base, utility};
 use super::{Lint, Severity, mark};
 use crate::ast::{Command, Word};
@@ -30,7 +30,7 @@ pub(super) fn run(lint: &mut Lint<'_, '_>) {
 
 fn translated(lint: &mut Lint<'_, '_>, id: Id) {
     for (word_id, word) in lint.tree.words(id).skip(1) {
-        if has_glob(word) {
+        if may_match_files(word) {
             mark(
                 lint,
                 2060,
@@ -46,7 +46,7 @@ fn found(lint: &mut Lint<'_, '_>, id: Id) {
     let tree = lint.tree;
     let mut pattern = false;
     for (word_id, word) in tree.words(id).skip(1) {
-        if pattern && has_glob(word) {
+        if pattern && may_match_files(word) {
             mark(
                 lint,
                 2061,
@@ -104,7 +104,7 @@ fn searched(lint: &mut Lint<'_, '_>, id: Id, args: &[Word]) {
     let Some((word_id, _)) = lint.tree.words(id).nth(at + 1) else {
         return;
     };
-    if has_glob(word) {
+    if may_match_files(word) {
         mark(
             lint,
             2062,

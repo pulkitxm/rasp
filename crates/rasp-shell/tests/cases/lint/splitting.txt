@@ -347,33 +347,6 @@ t=0
 a | read -r t
 echo $t
 ---
-=== a local variable set in one branch only|t.sh|2086
-#!/bin/bash
-N=1
-k() {
- N=$1
- if a; then
-  local N=2
- fi
- echo $N
-}
-k a
-echo $N
----
-2086 11:6-11:8 info
-=== a local variable in one branch and an unknown global one|t.sh|2086
-#!/bin/bash
-N=$1
-k() {
- N=3
- if a; then
-  local N=2
- fi
- echo $N
-}
-k
----
-2086 8:7-8:9 info
 === a local variable set at the end of a loop|t.sh|2086
 #!/bin/bash
 N=12
@@ -388,3 +361,61 @@ u() {
 u
 ---
 2086 9:10-9:12 info
+=== a value given in front of a call hides what the function sets|t.sh|2086
+#!/bin/bash
+x=$1
+f() { x=1; }
+x=2 f
+echo $x
+---
+2086 5:6-5:8 info
+=== an unknown value set in a call that hides the variable|t.sh|2086
+#!/bin/bash
+x=1
+f() { x=$1; }
+x=2 f "$1"
+echo $x
+---
+=== a hidden variable set two calls deep|t.sh|2086
+#!/bin/bash
+g() { x=1; }
+f() { g; echo $x; }
+x=$1
+x=2 f
+echo $x
+---
+2086 6:6-6:8 info
+=== a local variable in one branch below a caller with a local one|t.sh|2086
+#!/bin/bash
+f() { y=$1; if a; then local y=1; fi; echo $y; }
+g() { local y=2; f "$1"; }
+g "$1"
+---
+2086 2:44-2:46 info
+=== two functions that call each other with another value|t.sh|2086
+#!/bin/bash
+f() { echo $y; g; }
+g() { f; }
+y=2
+f
+y=$1
+g
+---
+2086 2:12-2:14 info
+=== subshells after the end of the script|t.sh|2086
+#!/bin/bash
+die() { exit; }
+die
+( y=a; echo $y; ( echo $y ); y=$1; echo $y )
+( if a; then z=a; else z=b; fi; echo $z )
+w=a; echo $w
+---
+2086 4:41-4:43 info
+2086 6:11-6:13 info
+=== a subshell after a pipeline that ends the script in ksh|t.sh|2086
+#!/bin/ksh
+usage() { exit 1; }
+a | { b; usage; }
+x=$(n=1; echo $n)
+echo "$x"
+---

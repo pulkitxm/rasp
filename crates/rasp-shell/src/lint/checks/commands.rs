@@ -338,6 +338,7 @@ pub(super) fn run(lint: &mut Lint<'_, '_>) {
     super::shapes::sums(lint);
     super::wording::translated(lint);
     super::arith::check(lint);
+    super::nested::subshells(lint);
     let exits = super::status::stops_on_error(tree);
     let pipefail = super::status::has_option(tree, "pipefail");
     let lastpipe = super::status::has_option(tree, "lastpipe");

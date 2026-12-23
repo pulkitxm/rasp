@@ -69,6 +69,7 @@ fn target(tree: &Tree<'_>, stmt: Id) -> Option<(Id, String)> {
         _ => tree
             .src
             .get(redir.word.pos().offset() as usize..redir.word.end().offset() as usize)?
+            .trim_end_matches('\r')
             .to_owned(),
     };
     Some((stage, text))
