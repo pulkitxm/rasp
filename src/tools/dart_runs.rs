@@ -317,8 +317,9 @@ mod tests {
             done,
             [
                 vec!["one"],
-                vec!["two/lib/src/4", "two/lib/src/a/1"],
-                vec!["two/lib/src/a/2", "two/lib/src/b"],
+                vec!["two/lib/src/4"],
+                vec!["two/lib/src/a"],
+                vec!["two/lib/src/b"],
                 vec!["three"],
             ]
         );
