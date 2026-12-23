@@ -357,7 +357,7 @@ impl<'a> Format<'a, JsFormatContext<'a>> for FormatTrailingComments<'a> {
                 );
 
                 if !comments.is_empty() {
-                    return format_trailing_comments_impl(comments, false, None, f);
+                    format_trailing_comments_impl(comments, false, None, f);
                 }
 
                 if let Some((own_line, end_of_line)) = f
@@ -366,6 +366,13 @@ impl<'a> Format<'a, JsFormatContext<'a>> for FormatTrailingComments<'a> {
                     .comments_around_separator(*enclosing_span, *following_span_start)
                 {
                     format_trailing_comments_impl(end_of_line, true, None, f);
+                    // The last one leads the next node: `a⏎/* b */, // c⏎d`
+                    if let (Some(last_own), Some(last)) = (own_line.last(), end_of_line.last())
+                        && !last_own.followed_by_newline()
+                    {
+                        f.context_mut().comments_mut().note_printed_ahead(own_line.len(), last);
+                        return;
+                    }
                     let source_text = f.source_text();
                     let is_in_array = source_text.text_for(enclosing_span).starts_with('[')
                         && source_text.text_for(enclosing_span).ends_with(']')

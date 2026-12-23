@@ -2987,6 +2987,159 @@ let { a =
 b.c } = d;
 ";
 
+const COMMENTS_IN_FRONT_OF_A_SEPARATOR: &str = "f();
+/** a */// x
+g();
+f();
+/** a
+*/// x
+g();
+f(); /** a
+*/// x
+g();
+f(); /** a
+*/// x
+/* b */ g();
+f(); /* a */ // x
+g();
+f()
+
+/** a */// x
+g();
+{ f(); } /** a
+*/ // x
+g();
+f()
+; /** a */
+/** b */
+
+;// x
+g();
+f()
+; /** b */
+
+;// x
+g();
+f()
+/** b */
+
+;// x
+g();
+f();
+/** b */
+;// x
+g();
+[115
+/* s */, // x
+ 101 /* e */];
+[115 /* s */, // x
+ 101 /* e */, // y
+];
+[115
+/* s */, 101 /* e */, // y
+];
+[115
+/* s */, // xyz
+ b /* e */];
+[115
+/* s */, // ㄴ
+ b /* e */];
+[115
+/* s */, // ㄴ
+ 101 /* e */];
+[115
+// r
+/* s */, // x
+ 101 /* e */];
+f(a
+/* s */, // x
+b /* y */);
+x = { a
+/* s */, // x
+b /* y */ };
+x = { a: b
+/* s */, // x
+c /* y */ };
+function f(a
+/* s */, // x
+b /* y */) {}
+class A { a
+/* s */; // x
+b /* y */ }
+f()
+/* s */; // x
+g(); // y
+a, b
+/* s */, // x
+c;
+let a = 1
+/* s */, // x
+c /* z */ = 1; // y
+import { a
+/* s */, // x
+c } from \"d\"; // y
+f(a)
+/* s */; /* t */ // x
+g(); // y
+f(a) /* r */
+/* s */; // x
+g(); // y
+[[a
+/* s */], // x
+ b, c /* d */];
+[a
+/* s */, // x
+ [b /* e */, /* f */], c /* d */];
+[a
+/* s */, // x
+];
+[a
+/* prettier-ignore */, // x
+ b  +  c, d];
+f()
+/* prettier-ignore */; // x
+ b  +  c;
+[a
+/* s */, // x
+ (b, c), d];
+f(a
+/* s */, // x
+ function () { // t
+ b; });
+f(a
+/* s */, // x
+ (b) => { // t
+ b; });
+f(a
+/* s */, // x
+ function () {
+ b; });
+f(a
+/* s */, 
+ function () { // t
+ b; });
+[a
+/* s */, // x
+ function () { // t
+ b; }];
+[a
+/* s */, // x
+ function () { 
+ b; }];
+f(a
+/* s */, // x
+ { b // t
+ });
+f(a
+/* s */, // x
+ b(// t
+ d));
+f(a
+/* s */, // x
+ (// t
+ d) => {});
+";
+
 const SHORT_CHAINS: &str = "res.status(401).json({ aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa: 1, bbbbbbbbbbbbbbbbbbbbbbbbbbbbbb: 2 });
 const a = { b: jest.fn().mockReturnValue({ aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa: () => 1, bbbbbbbbbbbbbbbbbbbb: 2 }) };
 this.a(1).json({ aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa: 1, bbbbbbbbbbbbbbbbbbbbbbbbbbbbbb: 2 });
@@ -4046,6 +4199,11 @@ fn a_line_comment_and_a_comment_above_a_member_stay_apart_in_a_default_value() {
             "{output}"
         );
     }
+}
+
+#[test]
+fn a_comment_in_front_of_a_separator_leads_what_follows_the_one_behind_it() {
+    assert_matches_prettier("a.js", COMMENTS_IN_FRONT_OF_A_SEPARATOR);
 }
 
 fn assert_keeps(name: &str, source: &str) {

@@ -130,6 +130,7 @@ pub struct CommentSnapshot {
     suppressed_start: Option<u32>,
     view_limit: Option<usize>,
     skipped: Option<Span>,
+    printed_ahead: Option<(usize, usize)>,
     has_printed_leading: bool,
 }
 
@@ -171,6 +172,8 @@ pub struct Comments<'a> {
     has_suppressions: bool,
     /// Whether the nodes being printed are specifiers, see [`Self::comments_around_separator`].
     pub in_specifiers: bool,
+    /// Indices of comments that have printed in front of earlier ones, see [`Self::note_printed_ahead`].
+    printed_ahead: Option<(usize, usize)>,
     /// See [`Self::comments_around_separator`]: where the node with the separator ends,
     /// and where the comments end that print behind it.
     moved_ends: Option<(u32, u32)>,
@@ -202,6 +205,7 @@ impl<'a> Comments<'a> {
                 is_suppression_marker(source_text.text_for(&comment.content_span()))
             }),
             moved_ends: None,
+            printed_ahead: None,
         };
         result.has_type_casts &= comments.iter().any(|comment| {
             let next = source_text.next_non_whitespace_byte(comment.span.end);
@@ -236,6 +240,7 @@ impl<'a> Comments<'a> {
     #[inline]
     pub fn unprinted_comments(&self) -> &'a [Comment] {
         let end = self.view_limit.unwrap_or(self.inner.len());
+        let end = self.printed_ahead.map_or(end, |(first, _)| end.min(first));
         &self.inner[self.printed_count..end]
     }
 
@@ -266,8 +271,25 @@ impl<'a> Comments<'a> {
         if next != Some(comment.span) {
             self.skipped = self.skipped.or(next).or(Some(comment.span));
         }
-        self.printed_count += 1;
+        self.advance_by(1);
         self.has_printed_leading = false;
+    }
+
+    fn advance_by(&mut self, count: usize) {
+        self.printed_count += count;
+        if let Some((_, end)) =
+            self.printed_ahead.take_if(|(first, _)| self.printed_count >= *first)
+        {
+            self.printed_count = self.printed_count.max(end);
+        }
+    }
+
+    /// Notes that the comments behind the first `count` unprinted ones, up to `last`, have printed in front of them.
+    /// Until those have printed too, none behind them is in view.
+    pub fn note_printed_ahead(&mut self, count: usize, last: &Comment) {
+        let first = self.printed_count + count;
+        let end = self.inner.partition_point(|comment| comment.span.end <= last.span.end);
+        self.printed_ahead = Some((first, end));
     }
 
     /// The first comment that can bring a line break to where it ends a statement or a member:
@@ -314,14 +336,15 @@ impl<'a> Comments<'a> {
     /// comments a verbatim (suppressed) range already contains, or, before speculative formatting,
     /// comments outside the span of interest that would otherwise lead the speculatively formatted node.
     pub fn skip_comments_before(&mut self, pos: u32) {
-        self.printed_count += self.comments_before_iter(pos).count();
+        self.advance_by(self.comments_before_iter(pos).count());
     }
 
     /// Like [`Self::skip_comments_before`] for text that has printed as written, with the comments in it
     /// that the view hides: `a = /* prettier-ignore */ b => ({ c } /* d */);`
     pub fn skip_comments_in_verbatim_text(&mut self, end: u32) {
-        self.printed_count +=
+        let count =
             self.inner[self.printed_count..].partition_point(|comment| comment.span.end <= end);
+        self.advance_by(count);
         self.restore_view_limit(self.view_limit);
     }
 
@@ -366,6 +389,7 @@ impl<'a> Comments<'a> {
             suppressed_start: self.suppressed_start,
             view_limit: self.view_limit,
             skipped: self.skipped,
+            printed_ahead: self.printed_ahead,
             has_printed_leading: self.has_printed_leading,
         }
     }
@@ -381,6 +405,7 @@ impl<'a> Comments<'a> {
         self.suppressed_start = snapshot.suppressed_start;
         self.view_limit = snapshot.view_limit;
         self.skipped = snapshot.skipped;
+        self.printed_ahead = snapshot.printed_ahead;
         self.has_printed_leading = snapshot.has_printed_leading;
     }
 }
@@ -709,8 +734,7 @@ impl<'a> Comments<'a> {
     ) -> Option<(&'a [Comment], &'a [Comment])> {
         let comments = self.unprinted_comments();
         let first = comments.first()?;
-        if self.in_specifiers
-            || first.span.start >= following_span_start
+        if first.span.start >= following_span_start
             || !first.preceded_by_newline()
             || following_span_start >= enclosing_span.end
             // Most comments stand in front of code
@@ -729,10 +753,14 @@ impl<'a> Comments<'a> {
         while gap(last)?.is_empty() {
             last += 1;
         }
-        if !comments[last].followed_by_newline() || !matches!(gap(last)?, ";" | ",") {
+        if !matches!(gap(last)?, ";" | ",") {
             return None;
         }
         let (own_line, rest) = comments.split_at(last + 1);
+        // Between specifiers, comments that end their line trail the one in front of them
+        if self.in_specifiers && own_line.iter().any(Comment::followed_by_newline) {
+            return None;
+        }
         let mut count = 0;
         loop {
             let comment = rest.get(count)?;
@@ -745,7 +773,11 @@ impl<'a> Comments<'a> {
             }
             count += 1;
             if comment.followed_by_newline() {
-                return Some((own_line, &rest[..count]));
+                // The last one leads the next node, which none of the others is in front of
+                let leads_next = !own_line[last].followed_by_newline();
+                let has_more =
+                    rest.get(count).is_some_and(|it| it.span.start < following_span_start);
+                return (!(leads_next && has_more)).then(|| (own_line, &rest[..count]));
             }
             if !gap(last + count)?.is_empty() {
                 return None;
