@@ -115,6 +115,15 @@ fn on_large_stack<T: Send>(work: impl FnOnce() -> Result<T> + Send) -> Result<T>
     })
 }
 
+#[must_use]
+pub fn is_dart_extension(extension: &str) -> bool {
+    if cfg!(windows) {
+        extension.eq_ignore_ascii_case("dart")
+    } else {
+        extension == "dart"
+    }
+}
+
 pub fn format(source: &str, options: &Options) -> Result<String> {
     let options = &within_memory_limit(source, options)?;
     on_large_stack(|| settle(source, options))
@@ -260,6 +269,14 @@ mod tests {
             let no_search = options(Some(1 << 30), Some(1 << 30));
             assert_eq!(pass(source, &no_search), Err(Error::TooLarge));
         }
+    }
+
+    #[test]
+    fn the_case_of_the_dart_extension_counts_only_off_windows() {
+        assert!(super::is_dart_extension("dart"));
+        assert!(!super::is_dart_extension("dar"));
+        assert_eq!(super::is_dart_extension("DART"), cfg!(windows));
+        assert_eq!(super::is_dart_extension("Dart"), cfg!(windows));
     }
 
     fn stops_at_the_memory_limit(code: &str, language_version: Version) -> bool {

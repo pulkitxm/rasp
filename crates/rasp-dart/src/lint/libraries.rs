@@ -745,7 +745,8 @@ impl Libraries {
             .map(|entry| entry.path())
             .filter(|file| {
                 file.extension()
-                    .is_some_and(|extension| extension == "dart")
+                    .and_then(|extension| extension.to_str())
+                    .is_some_and(crate::is_dart_extension)
             })
             .collect();
         files.sort();
