@@ -667,15 +667,7 @@ fn format_union_types<'a>(
             // )[]; // comment 3
             //```
             // TODO: We may need to tweak `AstNode<'_, 'a, ArenaVec<'a, T>>` iterator as some of Vec's last elements should have the following span.
-            let comments = f.context().comments();
-            let comments = if matches!(
-                parent.parent(),
-                AstNodes::TSUnionType(_) | AstNodes::TSIntersectionType(_)
-            ) {
-                comments.end_of_line_comments_after(element_span.end)
-            } else {
-                comments.comments_before_character(element_span.end, b')')
-            };
+            let comments = f.context().comments().end_of_line_comments_after(element_span.end);
             write!(f, FormatTrailingComments::Comments(comments));
         }
 

@@ -55,6 +55,11 @@ impl<'a, 'b> FormatOpeningElement<'a, 'b> {
         } else if attributes.len() == 1
             && !name_has_comment
             && !last_attribute_has_comment
+            // Behind the `>`, a comment would be text
+            && !comments
+                .comments_in_range(attributes[0].span().start, attributes[0].span().end)
+                .iter()
+                .any(|comment| comment.is_line() || comment.preceded_by_newline())
             && string_literal_attribute_has_line_break(&attributes[0], &self.name, f) == Some(false)
         {
             OpeningElementLayout::SingleStringAttribute

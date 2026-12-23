@@ -1564,21 +1564,46 @@ impl<'a> FormatWrite<'a> for AstNode<'_, 'a, TSTypeOperator<'a>> {
 impl<'a> FormatWrite<'a> for AstNode<'_, 'a, TSArrayType<'a>> {
     fn write(&self, f: &mut JsFormatter<'_, 'a>) {
         let element_type = self.element_type();
-        let element_type = FormatBeforeSameLineToken {
-            node: &element_type,
-            next_start: self.span.end - 1,
-            keeps_comments_in_parentheses: matches!(self.element_type, TSType::TSUnionType(_)),
-        };
-        if element_type.hidden_comments_start(f).is_none() {
-            write!(f, [element_type, "[]"]);
+        if let AstNodeKind::TSUnionType(union) = element_type.as_kind()
+            && union.needs_parentheses(f)
+        {
+            // The union prints the comments in front of the `[`
+            let element_type = FormatBeforeSameLineToken {
+                node: &element_type,
+                next_start: self.span.end - 1,
+                keeps_comments_in_parentheses: true,
+            };
+            if element_type.hidden_comments_start(f).is_none() {
+                write!(f, [element_type, "[]"]);
+                return;
+            }
+            write!(f, element_type);
+            let comments = f.context().comments().comments_before(self.span.end);
+            let line_break =
+                comments.last().is_some_and(Comment::is_line).then_some(hard_line_break());
+            let comments =
+                FormatDanglingComments::Comments { comments, indent: DanglingIndentMode::None };
+            write!(f, ["[", comments, line_break, "]"]);
             return;
         }
-        write!(f, element_type);
+        write!(f, FormatNodeWithoutTrailingComments(&element_type));
         let comments = f.context().comments().comments_before(self.span.end);
-        let line_break = comments.last().is_some_and(Comment::is_line).then_some(hard_line_break());
-        let comments =
-            FormatDanglingComments::Comments { comments, indent: DanglingIndentMode::None };
-        write!(f, ["[", comments, line_break, "]"]);
+        // A `[` on a later line than the element type does not continue the type.
+        // A comment on a line of its own, or behind a line comment, prints behind the type.
+        if comments
+            .iter()
+            .take_while(|comment| comment.is_block() && !comment.preceded_by_newline())
+            .any(Comment::is_multiline_block)
+        {
+            write!(f, "[");
+            for (index, comment) in comments.iter().enumerate() {
+                let follows_block = index > 0 && comments[index - 1].is_block();
+                write!(f, [maybe_space(follows_block), FormatCommentBeforeContent::new(comment)]);
+            }
+            write!(f, "]");
+        } else {
+            write!(f, [FormatTrailingComments::Comments(comments), "[]"]);
+        }
     }
 }
 
