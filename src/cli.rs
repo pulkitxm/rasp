@@ -1212,7 +1212,7 @@ fn note_python_read(setup: &Setup, paths: &[PathBuf], only: Option<&HashSet<Path
 const NAMED_AT_ONCE: usize = 3;
 
 fn tell_unlintable(setup: &Setup) -> Result<()> {
-    let unlintable: Vec<PathBuf> = named(&setup.extras.rest, &setup.cwd)
+    let unlintable: BTreeSet<PathBuf> = named(&setup.extras.rest, &setup.cwd)
         .into_iter()
         .filter(|path| path.is_file())
         .filter(|path| {
@@ -2142,8 +2142,13 @@ fn languages(targets: &[PathBuf]) -> (bool, bool) {
     let mut scripts = false;
     let (present, missing): (Vec<PathBuf>, Vec<PathBuf>) =
         targets.iter().cloned().partition(|target| target.exists());
-    for path in missing.into_iter().chain(tools::paths(&present, |_| {})) {
-        python |= python::is_python(&path);
+    let hidden = |name: &std::ffi::OsStr| name.as_encoded_bytes().starts_with(b".");
+    for path in missing.into_iter().chain(tools::walk(&present)) {
+        let is_passed_over = || {
+            path.iter()
+                .any(|name| hidden(name) && crate::left_out::is_left_out_by_ruff(Some(name)))
+        };
+        python |= python::is_python(&path) && !is_passed_over();
         scripts |= oxlint::is_lintable(&path);
         if python && scripts {
             return (true, true);

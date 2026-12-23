@@ -119,7 +119,7 @@ pub(crate) fn linted_by_ruff() {
     }
 }
 
-fn is_left_out_by_ruff(name: Option<&OsStr>) -> bool {
+pub(crate) fn is_left_out_by_ruff(name: Option<&OsStr>) -> bool {
     name.and_then(OsStr::to_str)
         .is_some_and(|name| RUFF_LEAVES_OUT.contains(&name))
 }
@@ -222,7 +222,10 @@ fn beside_the_python_read(folder: &Path) -> (bool, BTreeSet<PathBuf>) {
     let kept = Arc::clone(&inside);
     let mut more = false;
     for path in crate::tools::paths(&[folder.to_path_buf()], |builder| {
-        _ = builder.filter_entry(move |entry| {
+        _ = builder.hidden(false).filter_entry(move |entry| {
+            if entry.file_name() == ".git" {
+                return false;
+            }
             let leaves = entry.depth() > 0
                 && entry.file_type().is_some_and(|kind| kind.is_dir())
                 && is_left_out_by_ruff(Some(entry.file_name()))
