@@ -13,13 +13,17 @@ use crate::{
         trivia::{FormatLeadingComments, FormatTrailingComments},
     },
     print::{
+        function::function_content_end,
         import_declaration::format_source_with_clause_and_semicolon,
         semicolon::{
             FormatContentWithSemicolon, OptionalSemicolon,
             semicolon_terminated_expression_content_end,
         },
     },
-    utils::decorators_before_export_start,
+    utils::{
+        decorators_before_export_start,
+        format_node_without_trailing_comments::format_content_without_comments_after,
+    },
     write,
 };
 
@@ -220,6 +224,12 @@ impl<'a> FormatWrite<'a> for AstNode<'_, 'a, ExportDefaultDeclaration<'a>> {
                 false,
             );
             write!(f, FormatContentWithSemicolon::new(&declaration, content_end, self.span.end));
+        } else if let ExportDefaultDeclarationKind::FunctionDeclaration(function) =
+            &self.declaration
+            && let Some(end) = function_content_end(function, f)
+            && !f.comments().has_trailing_suppression_comment(end)
+        {
+            format_content_without_comments_after(&declaration, end, f);
         } else {
             write!(f, declaration);
         }
@@ -251,9 +261,22 @@ impl<'a> FormatWrite<'a> for AstNode<'_, 'a, ExportDeclaration<'a>> {
     fn write(&self, f: &mut JsFormatter<'_, 'a>) {
         let declaration = self.declaration();
         format_export_keyword_with_class_decorators(self.span, "export", &declaration.as_kind(), f);
-        write!(f, declaration);
+        // `export declare function f(): a /* c */;`: the comment goes behind the semicolon
+        let end = match &self.declaration {
+            Declaration::FunctionDeclaration(function) => function_content_end(function, f),
+            Declaration::TSImportEqualsDeclaration(import) => {
+                Some(import.module_reference.span().end)
+            }
+            _ => None,
+        };
         // No semicolon here: the declaration prints its own,
         // together with its trailing comments
+        match end {
+            Some(end) if !f.comments().has_trailing_suppression_comment(end) => {
+                format_content_without_comments_after(&declaration, end, f);
+            }
+            _ => write!(f, declaration),
+        }
         self.format_trailing_comments(f);
     }
 }

@@ -4,6 +4,16 @@ use std::io::Write as _;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output, Stdio};
 
+const EXPORTED_SIGNATURES: &str = "export declare function a(b: c): d /* é */ ;
+export function e(b: c): d /* f
+g */;
+export function e(b) {}
+export import h = i.j /* k */;
+export default function l(b: c): d /* m */ /* n */;
+export declare function o(b: c): d /* p */
+q;
+";
+
 const SIGNATURE_PARAMETERS: &str = "declare function f( // é
   a: b, c: d
 ): number;
@@ -1113,6 +1123,11 @@ two */]
   | string;
 ",
     );
+}
+
+#[test]
+fn a_comment_at_the_end_of_an_exported_signature_goes_behind_the_semicolon() {
+    assert_matches_prettier("exported.ts", EXPORTED_SIGNATURES);
 }
 
 #[test]

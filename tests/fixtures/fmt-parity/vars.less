@@ -1,3 +1,14 @@
-@primary:#428bca;@padding:10px;
-.mixin(@a;@b:2){width:@a;height:@b}
-.box{.mixin(10px);color:darken(@primary,10%);&:extend(.base all);.inner{padding:@padding*2}}
+@primary: #428bca;
+@padding: 10px;
+.mixin(@a;@b:2) {
+  width: @a;
+  height: @b;
+}
+.box {
+  .mixin(10px);
+  color: darken(@primary, 10%);
+  &:extend(.base all);
+  .inner {
+    padding: @padding*2;
+  }
+}
