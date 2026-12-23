@@ -563,3 +563,16 @@ x=1 f "$1"
 echo $x
 ---
 2086 5:6-5:8 info
+=== a hidden global keeps its integer type|t.sh|2086
+#!/bin/bash
+f() { declare -gi x=1; declare -g x="$1"; }
+g() { local x=ab; f "$1"; }
+k() { declare -g y="$1"; }
+h() { declare -gi y=1; if a; then k "$1"; fi; }
+i() { local z; declare -gi z; }
+g "$1"
+y=1 h "$1"
+i
+z=$1
+echo $x $y $z
+---

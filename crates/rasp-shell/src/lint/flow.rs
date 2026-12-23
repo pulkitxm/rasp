@@ -198,6 +198,11 @@ const fn typed(value: u16, integer: bool) -> u16 {
     }
 }
 
+fn known_global(state: &State, at: usize) -> u16 {
+    let earlier = state.globals.get(at);
+    earlier.filter(|value| value & MAYBE_KEPT == 0).unwrap_or(0)
+}
+
 const ABSENT: Id = Id::MAX;
 
 const fn is_count(value: u16) -> bool {
@@ -584,7 +589,8 @@ impl<'a> Engine<'_, 'a> {
                 .vars
                 .insert(at, written(self.shared(state, at), value));
         }
-        state.globals.insert(at, value);
+        let earlier = known_global(state, at);
+        state.globals.insert(at, written(earlier, value));
     }
 
     fn take_global(&self, state: &mut State, at: usize, value: u16, was_hidden: bool) {
@@ -597,9 +603,13 @@ impl<'a> Engine<'_, 'a> {
                 .insert(at, if is_certain { new } else { join(old, new) });
         }
         if !self.frames.is_empty() {
-            let earlier = state.globals.get(at).filter(|_| value & MAYBE_KEPT != 0);
-            let value = earlier.map_or(value, |old| join(old, value) | (old & MAYBE_KEPT));
-            state.globals.insert(at, value);
+            let new = written(known_global(state, at), value);
+            let new = match state.globals.get(at) {
+                _ if value & MAYBE_KEPT == 0 => new,
+                Some(old) => join(old, new) | (old & MAYBE_KEPT),
+                None => value,
+            };
+            state.globals.insert(at, new);
         }
     }
 
@@ -1091,6 +1101,9 @@ impl<'a> Engine<'_, 'a> {
                     self.put_global(state, name, typed(value, integer));
                 }
                 Some(value) => self.put(state, name, value),
+                None if global && integer => {
+                    self.put_global(state, name, typed(CLEAN, integer));
+                }
                 None => {}
             }
         }
