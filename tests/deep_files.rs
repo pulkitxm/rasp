@@ -103,18 +103,18 @@ fn a_deep_config_file_is_an_error_and_not_an_abort() {
             "]".repeat(levels)
         )
     };
-    for (levels, formatted) in [(3_000, "a = 'b';\n"), (LEVELS, "a = \"b\"\n")] {
+    for levels in [3_000, LEVELS] {
         let dir = project(&[
             ("prettier.config.cjs", &config(levels)),
             ("a.js", "a = \"b\"\n"),
         ]);
         let output = rasp(dir.path(), &["fmt", "a.js"], "");
         let text = printed(&output);
-        assert_eq!(output.status.success(), levels < LEVELS, "{levels}: {text}");
+        assert_eq!(output.status.code(), Some(2), "{levels}: {text}");
+        assert!(text.contains("prettier.config.cjs"), "{levels}: {text}");
         assert_eq!(
             std::fs::read_to_string(dir.path().join("a.js")).unwrap(),
-            formatted,
-            "{levels}: {text}"
+            "a = \"b\"\n"
         );
     }
 }
