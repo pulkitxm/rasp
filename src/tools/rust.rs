@@ -327,7 +327,28 @@ fn drops_a_comment(before: &str, after: &str) -> bool {
 #[derive(Default)]
 struct Workspaces {
     roots: BTreeSet<PathBuf>,
-    broken: BTreeMap<String, PathBuf>,
+    broken: BTreeMap<PathBuf, (PathBuf, String)>,
+}
+
+fn blamed(stderr: &str, manifest: &Path) -> PathBuf {
+    let existing = |path: &str| {
+        std::path::absolute(path)
+            .ok()
+            .filter(|path| path.ends_with("Cargo.toml") && path.is_file())
+    };
+    let own = real(manifest);
+    stderr
+        .lines()
+        .filter_map(|line| line.trim().strip_prefix("--> ")?.rsplitn(3, ':').nth(2))
+        .find_map(existing)
+        .or_else(|| {
+            stderr
+                .lines()
+                .flat_map(|line| line.split('`').skip(1).step_by(2))
+                .filter_map(existing)
+                .find(|path| real(path) != own)
+        })
+        .unwrap_or_else(|| manifest.to_path_buf())
 }
 
 fn workspaces(files: &[PathBuf]) -> Workspaces {
@@ -345,10 +366,11 @@ fn workspaces(files: &[PathBuf]) -> Workspaces {
             continue;
         };
         if !output.status.success() {
+            let blamed = blamed(&String::from_utf8_lossy(&output.stderr), &manifest);
             _ = workspaces
                 .broken
-                .entry(super::reason(&output))
-                .or_insert(manifest);
+                .entry(real(&blamed))
+                .or_insert_with(|| (blamed, super::reason(&output)));
             continue;
         }
         let root = String::from_utf8_lossy(&output.stdout);
@@ -1073,7 +1095,7 @@ pub(crate) fn lint(root: &Path, files: &[PathBuf], online: bool) -> Result<Linte
     let Workspaces { roots, broken } = workspaces(files);
     linted
         .failed
-        .extend(broken.into_iter().map(|(reason, manifest)| FileFailure {
+        .extend(broken.into_values().map(|(manifest, reason)| FileFailure {
             tool: Linter::Clippy.tool(),
             path: crate::engine::relative(root, &manifest),
             reason,

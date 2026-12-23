@@ -96,6 +96,65 @@ fn a_broken_workspace_manifest_is_reported_once_with_its_place() {
 }
 
 #[test]
+fn each_broken_manifest_is_reported_even_when_the_reason_is_the_same() {
+    if !has_clippy() {
+        return;
+    }
+    let lost = "[package]\nname = \"x\"\nversion = \"0.1.0\"\nedition = \"2024\"\nworkspace = \"../none\"\n";
+    let no_name = "[package]\nversion = \"0.1.0\"\n";
+    let good =
+        "[package]\nname = \"good\"\nversion = \"0.1.0\"\nedition = \"2024\"\n\n[workspace]\n";
+    let (_dir, root) = project(&[
+        ("a/Cargo.toml", lost),
+        ("a/src/lib.rs", LIBRARY),
+        ("b c/Cargo.toml", lost),
+        ("b c/src/lib.rs", LIBRARY),
+        ("d/Cargo.toml", no_name),
+        ("d/src/lib.rs", LIBRARY),
+        ("e/Cargo.toml", no_name),
+        ("e/src/lib.rs", LIBRARY),
+        ("good/Cargo.toml", good),
+        ("good/src/lib.rs", LIBRARY),
+    ]);
+    let (_, stdout, stderr) = lint(&root, &["--output-format", "concise", "."]);
+    for name in ["a", "b c", "d", "e"] {
+        let told = format!("clippy could not lint {name}/Cargo.toml: ");
+        assert_eq!(stderr.matches(&told).count(), 1, "{name}: {stderr}");
+    }
+    assert_eq!(stderr.matches("could not lint").count(), 4, "{stderr}");
+    assert!(
+        stdout.contains("good/src/lib.rs:1:19: warning [clippy/ptr_arg]"),
+        "{stdout}{stderr}"
+    );
+}
+
+#[test]
+fn a_workspace_that_lists_a_missing_member_is_reported_once() {
+    if !has_clippy() {
+        return;
+    }
+    let member = |name: &str| {
+        format!("[package]\nname = \"{name}\"\nversion = \"0.1.0\"\nedition = \"2024\"\n")
+    };
+    let (_dir, root) = project(&[
+        (
+            "Cargo.toml",
+            "[workspace]\nmembers = [\"a\", \"b\", \"gone\"]\nresolver = \"3\"\n",
+        ),
+        ("a/Cargo.toml", &member("a")),
+        ("a/src/lib.rs", LIBRARY),
+        ("b/Cargo.toml", &member("b")),
+        ("b/src/lib.rs", LIBRARY),
+    ]);
+    let (_, _, stderr) = lint(&root, &["."]);
+    assert_eq!(stderr.matches("could not lint").count(), 1, "{stderr}");
+    assert!(
+        stderr.contains("clippy could not lint Cargo.toml: "),
+        "{stderr}"
+    );
+}
+
+#[test]
 fn a_crate_that_waits_for_one_with_a_compile_error_is_not_clean() {
     if !has_clippy() {
         return;
@@ -327,6 +386,33 @@ fn a_php_project_with_a_broken_mago_config_keeps_the_findings_of_the_others() {
         stderr.contains("warning: mago could not lint a: "),
         "{stdout}{stderr}"
     );
+}
+
+#[test]
+fn a_php_project_with_a_broken_mago_config_keeps_the_fixes_of_the_others() {
+    if std::env::var_os("RASP_PARITY_MAGO").is_none() {
+        assert!(
+            std::env::var_os("CI").is_none(),
+            "RASP_PARITY_MAGO must point at the official mago binary in CI"
+        );
+        return;
+    }
+    let text = "<?php\n\n$a = array(1);\n";
+    let (_dir, root) = project(&[
+        ("a/mago.toml", "no-such-key = [\n"),
+        ("a/index.php", text),
+        ("b/mago.toml", ""),
+        ("b/index.php", text),
+    ]);
+    let (code, stdout, stderr) = lint(&root, &["--fix", "."]);
+    let read = |name: &str| std::fs::read_to_string(root.join(name)).unwrap();
+    assert_eq!(read("a/index.php"), text, "{stdout}{stderr}");
+    assert_eq!(
+        read("b/index.php"),
+        "<?php\n\n$a = [1];\n",
+        "{stdout}{stderr}"
+    );
+    assert_ne!(code, Some(0), "{stdout}{stderr}");
 }
 
 #[test]
