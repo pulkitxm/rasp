@@ -199,7 +199,7 @@ fn limited(options: &Options) -> (Options, Option<Duration>) {
 }
 
 pub(crate) fn format_identity(path: &Path) -> Option<u128> {
-    let settings = settings(path).ok()?;
+    let settings = settings(path, true).ok()?;
     let options = format!("{:?}", settings.options);
     Some(crate::cache::content(options.as_bytes()))
 }
