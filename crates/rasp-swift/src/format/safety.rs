@@ -1,20 +1,37 @@
-use crate::syntax::{Raw, RawToken, SyntaxKind, TokenKind, Trivia, TriviaPiece};
+use crate::code_content::{CodeContent, CodeToken, Kind, Reading, Strings, Unordered};
+use crate::syntax::Raw;
+
+const READING: Reading = Reading {
+    strings: Strings::Joined,
+    unordered: Unordered::Nothing,
+};
 
 pub fn check_same_code(expected: Raw<'_>, actual: Raw<'_>) -> Result<(), String> {
-    let (expected, actual) = (CodeContent::new(expected), CodeContent::new(actual));
-    if let Some((expected, actual)) = first_difference(&expected.tokens, &actual.tokens) {
-        return Err(format!("the code would change from {expected} to {actual}"));
+    let expected = CodeContent::new(expected, READING);
+    let actual = CodeContent::new(actual, READING);
+    for (kind, message) in [(false, "code"), (true, "comments")] {
+        if let Some((expected, actual)) = first_difference(&of_kind(&expected, kind), &of_kind(&actual, kind)) {
+            return Err(format!("the {message} would change from {expected} to {actual}"));
+        }
     }
     if expected.string_text != actual.string_text {
         return Err("the text of a string would change".to_owned());
     }
-    let (expected, actual) = (expected.comment_lines(), actual.comment_lines());
-    if let Some((expected, actual)) = first_difference(&expected, &actual) {
+    if let Some((expected, actual)) = first_difference(&expected.tokens, &actual.tokens) {
         return Err(format!(
-            "the comments would change from {expected} to {actual}"
+            "a comment would move from {expected} to {actual}"
         ));
     }
     Ok(())
+}
+
+fn of_kind<'a>(content: &CodeContent<'a>, comments: bool) -> Vec<CodeToken<'a>> {
+    content
+        .tokens
+        .iter()
+        .filter(|token| (token.kind == Kind::Comment) == comments)
+        .copied()
+        .collect()
 }
 
 fn first_difference<T: PartialEq + std::fmt::Display>(
@@ -31,156 +48,11 @@ fn first_difference<T: PartialEq + std::fmt::Display>(
     Some((describe(expected), describe(actual)))
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-struct CodeToken<'a> {
-    text: &'a str,
-    operator_kind: Option<TokenKind>,
-    starts_item: bool,
-}
-
-impl std::fmt::Display for CodeToken<'_> {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str(self.text)
-    }
-}
-
-#[derive(Default)]
-struct CodeContent<'a> {
-    tokens: Vec<CodeToken<'a>>,
-    string_text: String,
-    comments: Vec<&'a str>,
-    starts_item: bool,
-    is_in_string: bool,
-}
-
-impl<'a> CodeContent<'a> {
-    fn new(root: Raw<'a>) -> Self {
-        let mut content = Self::default();
-        content.visit(root, None);
-        content
-    }
-
-    fn comment_lines(&self) -> Vec<&'a str> {
-        let mut lines: Vec<_> = self
-            .comments
-            .iter()
-            .flat_map(|comment| comment.split(['\n', '\r']))
-            .map(str::trim)
-            .filter(|line| !line.is_empty())
-            .collect();
-        lines.sort_unstable();
-        lines
-    }
-
-    fn visit(&mut self, node: Raw<'a>, optional_comma: Option<Raw<'a>>) {
-        if let Some(token) = node.token() {
-            self.visit_token(token, optional_comma.is_some_and(|c| std::ptr::eq(c, node)));
-            return;
-        }
-        self.starts_item |= matches!(
-            node.kind,
-            SyntaxKind::CodeBlockItem | SyntaxKind::MemberBlockItem
-        );
-        let was_in_string = self.is_in_string;
-        self.is_in_string = node.kind == SyntaxKind::StringSegment;
-        let optional_comma = if may_change_trailing_comma(node.kind) {
-            last_child(node).and_then(last_child)
-        } else {
-            optional_comma
-        };
-        for child in node.children().iter().flatten() {
-            self.visit(child, optional_comma);
-        }
-        if node.kind == SyntaxKind::CompositionTypeElement
-            && let Some(ampersand) = self.tokens.last_mut().filter(|token| token.text == "&")
-        {
-            ampersand.operator_kind = None;
-        }
-        self.is_in_string = was_in_string;
-    }
-
-    fn visit_token(&mut self, token: &RawToken<'a>, is_optional_comma: bool) {
-        if !token.present {
-            return;
-        }
-        self.visit_trivia(token.leading);
-        self.visit_trivia(token.trailing);
-        if token.text.is_empty() || (is_optional_comma && token.kind == TokenKind::Comma) {
-            return;
-        }
-        if self.is_in_string {
-            self.visit_string_segment(token.text);
-            return;
-        }
-        self.tokens.push(CodeToken {
-            text: token.text,
-            operator_kind: has_meaningful_spacing(token.kind).then_some(token.kind),
-            starts_item: std::mem::take(&mut self.starts_item),
-        });
-    }
-
-    fn visit_string_segment(&mut self, text: &str) {
-        const SEGMENT: CodeToken<'static> = CodeToken {
-            text: "",
-            operator_kind: None,
-            starts_item: false,
-        };
-        self.string_text.push_str(text);
-        if self.tokens.last() != Some(&SEGMENT) {
-            self.tokens.push(SEGMENT);
-        }
-    }
-
-    fn visit_trivia(&mut self, trivia: Trivia<'a>) {
-        for piece in trivia {
-            if let TriviaPiece::BlockComment(text)
-            | TriviaPiece::DocBlockComment(text)
-            | TriviaPiece::DocLineComment(text)
-            | TriviaPiece::LineComment(text)
-            | TriviaPiece::UnexpectedText(text) = piece
-            {
-                self.comments.push(text);
-            }
-        }
-    }
-}
-
-fn last_child(node: Raw<'_>) -> Option<Raw<'_>> {
-    node.children().iter().rev().flatten().next().copied()
-}
-
-const fn may_change_trailing_comma(kind: SyntaxKind) -> bool {
-    matches!(
-        kind,
-        SyntaxKind::ArrayElementList
-            | SyntaxKind::DictionaryElementList
-            | SyntaxKind::LabeledExprList
-            | SyntaxKind::ClosureCaptureList
-            | SyntaxKind::EnumCaseParameterList
-            | SyntaxKind::FunctionParameterList
-            | SyntaxKind::GenericParameterList
-            | SyntaxKind::TuplePatternElementList
-    )
-}
-
-const fn has_meaningful_spacing(kind: TokenKind) -> bool {
-    matches!(
-        kind,
-        TokenKind::BinaryOperator
-            | TokenKind::PrefixOperator
-            | TokenKind::PostfixOperator
-            | TokenKind::InfixQuestionMark
-            | TokenKind::PostfixQuestionMark
-            | TokenKind::ExclamationMark
-            | TokenKind::PrefixAmpersand
-    )
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::arena::Arena;
-    use crate::syntax::SyntaxNode;
+    use crate::syntax::{SyntaxKind, SyntaxNode, TokenKind, TriviaPiece};
 
     struct Builder<'a>(&'a Arena);
 
@@ -282,5 +154,36 @@ mod tests {
         let prefix = build.token(TokenKind::PrefixOperator, "-", &[]);
         let binary = build.token(TokenKind::BinaryOperator, "-", &[]);
         assert!(check_same_code(prefix, binary).is_err());
+    }
+
+    #[test]
+    fn comments_keep_their_order() {
+        let arena = Arena::new();
+        let build = Builder(&arena);
+        let item = |name, comment| {
+            let token = build.token(TokenKind::Identifier, name, &[TriviaPiece::LineComment(comment)]);
+            build.0.raw_layout(SyntaxKind::CodeBlockItem, &[Some(token)])
+        };
+        let list = |first, second| {
+            build.list(SyntaxKind::CodeBlockItemList, &[item("a", first), item("b", second)])
+        };
+        let kept = list("// one", "// two");
+        assert!(check_same_code(kept, list("// one", "// two")).is_ok());
+        assert!(check_same_code(kept, list("// two", "// one")).is_err());
+    }
+
+    #[test]
+    fn comments_keep_their_place_between_the_code() {
+        let arena = Arena::new();
+        let build = Builder(&arena);
+        let pair = |first: &[TriviaPiece<'static>], second: &[TriviaPiece<'static>]| {
+            let first = build.token(TokenKind::Identifier, "a", first);
+            let second = build.token(TokenKind::Identifier, "b", second);
+            build
+                .0
+                .raw_layout(SyntaxKind::CodeBlockItem, &[Some(first), Some(second)])
+        };
+        let comment = [TriviaPiece::BlockComment("/* c */")];
+        assert!(check_same_code(pair(&comment, &[]), pair(&[], &comment)).is_err());
     }
 }
