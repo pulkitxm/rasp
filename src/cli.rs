@@ -3,6 +3,7 @@ use std::ffi::OsString;
 use std::io::{IsTerminal, Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
+use std::sync::Arc;
 
 use anyhow::{Context, Result, bail};
 use clap::{Args, Parser, Subcommand};
@@ -761,6 +762,7 @@ fn diagnose(args: &CheckArgs, label: &str, gone: Gone, run: Engine) -> Result<Ex
         only: scope.only,
         fix: args.fix,
         rule_filter: args.rules.clone(),
+        walked: &[],
     };
     let outcome = run(&request, &|done| spinner.files(done))?;
     spinner.finish();
@@ -848,6 +850,7 @@ struct Prepared {
     ruff_args: Vec<OsString>,
     overrides: Vec<String>,
     unreadable: Vec<Unreadable>,
+    walked: Arc<Vec<engine::WalkEntry>>,
 }
 
 #[derive(Debug, Clone)]
@@ -858,6 +861,7 @@ struct Setup {
     config: config::Config,
     overrides: Vec<String>,
     unreadable: Vec<Unreadable>,
+    walked: Arc<Vec<engine::WalkEntry>>,
 }
 
 impl Setup {
@@ -899,7 +903,7 @@ fn setup(raw: Vec<OsString>, gone: Gone) -> Result<Setup> {
             .collect();
         staged_on_disk(&root, &loaded.config, &named, gone)?;
     }
-    let (overrides, mut unreadable) =
+    let (overrides, mut unreadable, walked) =
         python::overrides(&loaded.config, &root, &scope, &extras.rest)?;
     if !unreadable.is_empty()
         && let Some(selected) = selection(
@@ -922,6 +926,7 @@ fn setup(raw: Vec<OsString>, gone: Gone) -> Result<Setup> {
         config: loaded.config,
         overrides,
         unreadable,
+        walked: Arc::new(walked),
     })
 }
 
@@ -940,6 +945,7 @@ fn prepare_parsed(mode: python::Mode, setup: Setup, first: python::Invocation) -
         config,
         overrides,
         unreadable,
+        walked,
     } = setup;
     let ruff_args: Vec<OsString> = extras
         .rest
@@ -1020,6 +1026,7 @@ fn prepare_parsed(mode: python::Mode, setup: Setup, first: python::Invocation) -
         ruff_args,
         overrides,
         unreadable,
+        walked,
     })
 }
 
@@ -2664,6 +2671,7 @@ fn native_report(
         only: prepared.only.clone(),
         fix: false,
         rule_filter: Vec::new(),
+        walked: &prepared.walked,
     };
     fmt::run(&request, &resolver, &mode, &|_| {}).map(Native::Report)
 }

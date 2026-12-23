@@ -16,6 +16,7 @@ use crate::engine::{self, WalkEntry};
 pub(crate) struct Excluded {
     pub(crate) globs: Vec<String>,
     pub(crate) unreadable: Vec<Unreadable>,
+    pub(crate) walked: Vec<WalkEntry>,
 }
 
 pub(crate) fn excluded(
@@ -29,6 +30,9 @@ pub(crate) fn excluded(
         && (targets.is_empty() || targets.iter().any(|target| !target.is_file()))
     {
         excluded.globs.extend(vendored(root, targets, &kept));
+    }
+    if targets.is_empty() || targets.iter().any(|target| target == root) {
+        excluded.walked = kept;
     }
     Ok(excluded)
 }
@@ -76,6 +80,7 @@ fn listed(
             } else {
                 Vec::new()
             },
+            walked: Vec::new(),
         };
         return Ok((excluded, Vec::new()));
     }
@@ -101,6 +106,7 @@ fn listed(
         let excluded = Excluded {
             globs: out,
             unreadable,
+            walked: Vec::new(),
         };
         return Ok((excluded, kept));
     }
@@ -132,6 +138,7 @@ fn listed(
     let excluded = Excluded {
         globs: out,
         unreadable,
+        walked: Vec::new(),
     };
     Ok((excluded, kept))
 }
@@ -296,4 +303,44 @@ fn dropped(root: &Path, all: &[WalkEntry], kept: &HashSet<&Path>) -> Vec<PathBuf
     out.sort_unstable();
     out.dedup();
     out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::excluded;
+    use crate::config::Config;
+    use crate::engine::{Request, select_files};
+
+    #[test]
+    fn a_walk_of_the_whole_project_is_used_again() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().canonicalize().unwrap();
+        std::fs::create_dir_all(root.join("sub")).unwrap();
+        for name in ["a.py", "b.py", "sub/c.py"] {
+            std::fs::write(root.join(name), "x = 1\n").unwrap();
+        }
+        let mut config = Config::default();
+        config.files.exclude = vec!["b.py".to_owned()];
+        let whole = excluded(&root, &config, std::slice::from_ref(&root), true).unwrap();
+        let part = excluded(&root, &config, &[root.join("sub")], true).unwrap();
+        assert!(part.walked.is_empty());
+        std::fs::write(root.join("later.py"), "x = 1\n").unwrap();
+        let files = |paths: &[&str]| {
+            let request = Request {
+                root: &root,
+                config: &config,
+                paths: paths.iter().map(|path| root.join(path)).collect(),
+                only: None,
+                fix: false,
+                rule_filter: Vec::new(),
+                walked: &whole.walked,
+            };
+            select_files(&request).unwrap()
+        };
+        let all = [root.join("a.py"), root.join("sub/c.py")];
+        assert_eq!(files(&[]), all);
+        assert_eq!(files(&[""]), all);
+        assert_eq!(files(&["sub"]), [root.join("sub/c.py")]);
+        assert_eq!(files(&["later.py"]), [root.join("later.py")]);
+    }
 }

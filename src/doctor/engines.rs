@@ -268,6 +268,7 @@ fn native(
             only: None,
             fix: false,
             rule_filter: Vec::new(),
+            walked: &[],
         },
         &|_| {},
     )?;

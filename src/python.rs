@@ -25,6 +25,7 @@ use ruff_workspace::{FormatterSettings, Settings};
 
 use crate::cache::{Computed, ResultCache};
 use crate::config::Config;
+use crate::engine::WalkEntry;
 use crate::fmt::depth;
 use crate::ruff_capture::CHILD;
 
@@ -114,7 +115,7 @@ pub(crate) fn overrides(
     root: &Path,
     targets: &[PathBuf],
     user_args: &[OsString],
-) -> Result<(Vec<String>, Vec<Unreadable>)> {
+) -> Result<(Vec<String>, Vec<Unreadable>, Vec<WalkEntry>)> {
     let mut notes = Vec::new();
     let mut python = crate::fmt::Options::from_rasp(&config.fmt.options, &mut notes);
     python.layer(&crate::fmt::Options::from_rasp(
@@ -185,7 +186,7 @@ pub(crate) fn overrides(
                 .to_string(),
         );
     }
-    Ok((values, excluded.unreadable))
+    Ok((values, excluded.unreadable, excluded.walked))
 }
 
 fn fixed_config(user_args: &[OsString]) -> bool {
