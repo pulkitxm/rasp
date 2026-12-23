@@ -8,6 +8,7 @@ use rustc_hash::FxHashMap;
 
 use crate::encoding::column_width_with_tabs;
 use crate::kinds::{Kind, LangOpts, Pp, TT};
+use crate::numbers::saturate;
 use crate::posix_regex::PosixRegex;
 use crate::raw_lexer::{RawLexer, is_horizontal_whitespace, is_vertical_whitespace, is_whitespace};
 use crate::style::{FormatStyle, LanguageKind};
@@ -417,7 +418,7 @@ impl<'a, 's> FormatTokenLexer<'a, 's> {
                     .iter()
                     .position(|byte| matches!(byte, b' ' | b'\n'))
                     .unwrap_or(line.len());
-                match &line[..length] {
+                match line.get(..length).unwrap_or_default() {
                     b"<<<<<<<" | b">>>>" => TT::ConflictStart,
                     b"|||||||" | b"=======" | b"====" => TT::ConflictAlternative,
                     b">>>>>>>" | b"<<<<" => TT::ConflictEnd,
@@ -466,7 +467,7 @@ impl<'a, 's> FormatTokenLexer<'a, 's> {
             tok.original_column.get(),
             self.style.tab_width,
         ));
-        tok.len.set(new_len as u32);
+        tok.len.set(saturate(new_len));
     }
 
     fn read_raw_token(&mut self, tok: Tok<'a>) {
@@ -512,14 +513,13 @@ impl<'a, 's> FormatTokenLexer<'a, 's> {
                         tok.has_unescaped_newline.set(true);
                     }
                     tok.last_newline_offset
-                        .set(whitespace_length + index as u32 + 1);
+                        .set(saturate(whitespace_length as usize + index + 1));
                     self.column = 0;
                 }
                 0x0c => {
                     if self.style.keep_form_feed
                         && !tok.has_form_feed_before.get()
-                        && index > 0
-                        && text[index - 1] == b'\n'
+                        && index.checked_sub(1).and_then(|before| text.get(before)) == Some(&b'\n')
                         && (next == Some(&b'\n')
                             || (next == Some(&b'\r') && text.get(index + 2) == Some(&b'\n')))
                     {
@@ -580,7 +580,7 @@ impl<'a, 's> FormatTokenLexer<'a, 's> {
                 self.truncate_token(tok, leading);
             }
             self.consume_whitespace(tok, whitespace_length);
-            whitespace_length += tok.text.get().len() as u32;
+            whitespace_length += saturate(tok.text.get().len());
             self.read_raw_token(tok);
         }
 
@@ -604,7 +604,7 @@ impl<'a, 's> FormatTokenLexer<'a, 's> {
                 let untrimmed = tok.text.get();
                 let text = untrimmed.trim_end_matches([' ', '\t', '\x0b', '\x0c']);
                 tok.text.set(text);
-                self.trailing_whitespace = (untrimmed.len() - text.len()) as u32;
+                self.trailing_whitespace = saturate(untrimmed.len() - text.len());
             }
             Kind::RawIdentifier => {
                 let word = self.raw.lang.word(tok.text.get());
