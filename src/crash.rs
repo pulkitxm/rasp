@@ -1,5 +1,6 @@
 mod watch;
 
+use std::collections::HashSet;
 use std::io::{IsTerminal as _, Write as _};
 use std::panic::PanicHookInfo;
 use std::path::{Path, PathBuf};
@@ -431,11 +432,19 @@ fn stopped_line(engine: &str) -> String {
     )
 }
 
-pub(crate) fn left_out_by_any(path: &Path) -> bool {
-    let crashes = rasp_crash::crashes();
-    !crashes.is_empty()
-        && std::path::absolute(path)
-            .is_ok_and(|path| crashes.iter().any(|crash| crash.path == path))
+pub(crate) fn without_crashes(files: &HashSet<PathBuf>) -> usize {
+    let resolved = |path: &Path| path.canonicalize().ok();
+    let crashed: HashSet<PathBuf> = rasp_crash::crashes()
+        .iter()
+        .filter_map(|crash| resolved(&crash.path))
+        .collect();
+    if crashed.is_empty() {
+        return files.len();
+    }
+    files
+        .iter()
+        .filter(|file| resolved(file).is_none_or(|file| !crashed.contains(&file)))
+        .count()
 }
 
 pub(crate) fn failures() -> impl Iterator<Item = ToolFailure> {
