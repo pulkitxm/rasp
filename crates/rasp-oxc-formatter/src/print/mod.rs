@@ -887,15 +887,26 @@ struct FormatParenHeadExpression<'a, 'b> {
 
 impl<'a> Format<'a, JsFormatContext<'a>> for FormatParenHeadExpression<'a, '_> {
     fn fmt(&self, f: &mut JsFormatter<'_, 'a>) {
-        // `FormatNodeWithoutTrailingComments` already handles suppression comments internally,
-        // so no separate `has_trailing_suppression_comment` check is needed here.
-        write!(f, FormatNodeWithoutTrailingComments(self.expression));
+        let expression_end = self.expression.span().end;
+        let comments = f.comments();
+        let has_comment_behind = comments.has_comment_in_range(expression_end, self.body_start);
+        let is_ignored = has_comment_behind && {
+            let rparen_end = comments.end_including_source_parens(expression_end, self.body_start);
+            comments
+                .comments_in_range(expression_end, rparen_end)
+                .iter()
+                .any(|comment| comments.is_suppression_comment(comment))
+        };
+        if is_ignored {
+            format_suppressed_content(self.expression, self.expression.span(), f);
+        } else {
+            write!(f, FormatNodeWithoutTrailingComments(self.expression));
+        }
         // Comments before the head's closing paren print inside the parens,
         // also from between a parenthesized expression's re-printed `)` and it
         // (`if ((0, 0) /* c */) {}` keeps the comment inside);
         // comments after it lead the body instead.
-        let expression_end = self.expression.span().end;
-        if !f.comments().has_comment_in_range(expression_end, self.body_start) {
+        if !has_comment_behind {
             return;
         }
 

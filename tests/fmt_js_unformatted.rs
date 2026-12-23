@@ -4706,6 +4706,32 @@ class A { a<B>(c: D): // prettier-ignore
  E {} }
 ";
 
+const IGNORED_CONDITIONS: &str = "if (a( // c1
+) /* prettier-ignore */  /* c3 */
+) b;
+if (a(
+) /* prettier-ignore */
+) b;
+if (a  .b /* prettier-ignore */
+) b;
+if (a(// c1
+) /* c3 */
+) b;
+if (a  .b(b,
+c) /* prettier-ignore */ ) b;
+while (a  .b(b,
+c) /* prettier-ignore */ ) b;
+if ((a,   b) /* prettier-ignore */) c;
+if ((a,   b /* prettier-ignore */)) c;
+if (/** @type {T} */ (a  .b) /* prettier-ignore */) c;
+if (!(a   ||  b) /* prettier-ignore */) c;
+do {} while (a  .b /* prettier-ignore */);
+for (const a of b  .c /* prettier-ignore */) {}
+if (a  .b
+// prettier-ignore
+) c;
+";
+
 const SHORT_CHAINS: &str = "res.status(401).json({ aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa: 1, bbbbbbbbbbbbbbbbbbbbbbbbbbbbbb: 2 });
 const a = { b: jest.fn().mockReturnValue({ aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa: () => 1, bbbbbbbbbbbbbbbbbbbb: 2 }) };
 this.a(1).json({ aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa: 1, bbbbbbbbbbbbbbbbbbbbbbbbbbbbbb: 2 });
@@ -6311,6 +6337,11 @@ fn an_ignore_comment_behind_a_callee_or_in_a_template_is_obeyed() {
 #[test]
 fn an_ignore_comment_behind_parameters_does_not_ignore_them() {
     assert_matches_prettier("a.ts", IGNORE_COMMENTS_BEHIND_PARAMETERS);
+}
+
+#[test]
+fn an_ignore_comment_at_the_end_of_a_condition_is_obeyed() {
+    assert_matches_prettier("a.js", IGNORED_CONDITIONS);
 }
 
 fn assert_keeps(name: &str, source: &str) {
