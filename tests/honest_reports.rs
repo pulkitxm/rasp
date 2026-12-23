@@ -761,3 +761,68 @@ fn installed_packages_are_left_out_of_lint_and_named() {
         assert!(ran.out.contains("no-debugger"), "{}{}", ran.out, ran.err);
     }
 }
+
+#[test]
+fn short_flags_of_lint_mean_the_same_together_and_apart() {
+    let project = Project::new(&[("a.py", "import os\n"), ("b.js", "const a = ;\n")]);
+    for (together, apart) in [("-nq", ["-n", "-q"]), ("-en", ["-e", "-n"])] {
+        let one = project.rasp(&["lint", together]);
+        let two = project.rasp(&["lint", apart[0], apart[1]]);
+        assert!(one.out.contains("2 errors"), "{together}: {}", one.out);
+        let found = |ran: &Ran| ran.out.split("Linted").next().map(str::to_owned);
+        assert_eq!(
+            (one.code, found(&one)),
+            (two.code, found(&two)),
+            "{together}"
+        );
+    }
+}
+
+#[cfg(feature = "python")]
+#[test]
+fn a_silent_lint_does_not_say_that_all_is_well() {
+    let project = Project::new(&[("a.py", "import os\n"), ("b.js", "export const b = 1;\n")]);
+    let ran = project.rasp(&["lint", "-s"]);
+    assert_eq!(ran.code, Some(1), "{}{}", ran.out, ran.err);
+    assert_eq!(ran.out, "", "{}", ran.err);
+    let ran = project.rasp(&["lint", "-s", "--output-format", "json"]);
+    assert_eq!(ran.code, Some(1), "{}{}", ran.out, ran.err);
+    assert!(ran.out.contains("F401"), "{}", ran.out);
+}
+
+#[test]
+fn a_path_after_two_dashes_is_only_a_path() {
+    let project = Project::new(&[("a.py", "x = 1\n"), ("b.json", "{ \"a\": 1 }\n")]);
+    for path in ["a.py", ".", "b.json"] {
+        let ran = project.rasp(&["fmt", "--check", "--", path]);
+        assert_eq!(ran.code, Some(0), "{path}: {}{}", ran.out, ran.err);
+    }
+}
+
+#[cfg(feature = "python")]
+#[test]
+fn a_named_folder_does_not_speak_for_the_folder_around_it() {
+    let project = Project::new(&[
+        ("a.py", "x = 1\n"),
+        ("dist/b.py", "def f(:\n"),
+        ("dist/k.json", "{ \"a\": 1 }\n"),
+        ("dist/vendor/c.py", "x = 1\n"),
+        ("vendor/d.py", "def f(:\n"),
+        ("vendor/dist/e.py", "x = 1\n"),
+    ]);
+    for (args, said) in [
+        (
+            &["lint", ".", "dist/vendor"][..],
+            "dist (only its Python files)",
+        ),
+        (
+            &["fmt", "--check", ".", "dist/vendor"],
+            "dist (some of its files)",
+        ),
+        (&["lint", ".", "vendor/dist"], "vendor (some of its files)"),
+    ] {
+        let ran = project.rasp(args);
+        assert_eq!(ran.code, Some(0), "{args:?}: {}{}", ran.out, ran.err);
+        assert!(ran.out.contains(said), "{args:?}: {}{}", ran.out, ran.err);
+    }
+}

@@ -1,5 +1,6 @@
 use std::collections::HashSet;
 use std::ops::Range;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 
 use anyhow::{Result, anyhow, bail};
@@ -254,7 +255,13 @@ fn format_with(
     Ok(formatted)
 }
 
-type Broken = Arc<Mutex<Vec<BrokenBlock>>>;
+type Broken = Arc<BrokenBlocks>;
+
+#[derive(Default)]
+struct BrokenBlocks {
+    found: Mutex<Vec<BrokenBlock>>,
+    depth: AtomicUsize,
+}
 
 struct BrokenBlock {
     error: OxcDiagnostic,
@@ -273,8 +280,9 @@ impl BrokenBlock {
     }
 }
 
-fn note_broken(broken: &Broken, error: &OxcDiagnostic, code: &str) {
+fn note_broken(broken: &BrokenBlocks, error: &OxcDiagnostic, code: &str) {
     broken
+        .found
         .lock()
         .unwrap_or_else(PoisonError::into_inner)
         .push(BrokenBlock {
@@ -283,8 +291,8 @@ fn note_broken(broken: &Broken, error: &OxcDiagnostic, code: &str) {
         });
 }
 
-fn first_broken(broken: &Broken, text: &str) -> Option<String> {
-    let blocks = std::mem::take(&mut *broken.lock().unwrap_or_else(PoisonError::into_inner));
+fn first_broken(broken: &BrokenBlocks, text: &str) -> Option<String> {
+    let blocks = std::mem::take(&mut *broken.found.lock().unwrap_or_else(PoisonError::into_inner));
     if blocks.is_empty() {
         return None;
     }
@@ -417,7 +425,13 @@ fn print_from<C: FormatContext>(
 }
 
 fn dispatcher(settings: Arc<Settings>, broken: Broken) -> FormatDispatcher {
-    Arc::new(move |session, request| Ok(dispatch(&settings, &broken, session, &request)))
+    Arc::new(move |session, request| {
+        let depth = broken.depth.fetch_add(1, Ordering::Relaxed);
+        let own = (depth == 0).then_some(&broken);
+        let response = dispatch(&settings, own.map(Arc::as_ref), session, &request);
+        _ = broken.depth.fetch_sub(1, Ordering::Relaxed);
+        Ok(response)
+    })
 }
 
 fn js_ir<'a>(
@@ -474,7 +488,7 @@ fn further(one: EmbeddedError, other: EmbeddedError) -> EmbeddedError {
 
 fn dispatch<'a>(
     settings: &Arc<Settings>,
-    broken: &Broken,
+    broken: Option<&BrokenBlocks>,
     session: &FormatSession<'a>,
     request: &DispatchRequest<'a, '_>,
 ) -> DispatchResponse<'a> {
@@ -569,6 +583,7 @@ fn dispatch<'a>(
     };
     if let Err(EmbeddedError::Syntax(error) | EmbeddedError::Unformattable(error)) = &ir
         && is_block(request, language)
+        && let Some(broken) = broken
     {
         note_broken(broken, error, text);
     }

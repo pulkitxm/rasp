@@ -2,7 +2,6 @@ use std::collections::HashMap;
 use std::ops::Range;
 
 const TAGS: [&str; 2] = ["script", "style"];
-const TRIED_ENDS: usize = 4;
 
 struct Block {
     tag: &'static str,
@@ -16,7 +15,6 @@ pub(super) struct Own<'a> {
     front: Option<usize>,
     blocks: Vec<Block>,
     by_code: HashMap<(&'static str, String), Vec<usize>>,
-    unclear: Vec<(&'static str, usize)>,
 }
 
 fn starts_with(text: &str, word: &str) -> bool {
@@ -40,12 +38,14 @@ fn end_of_open(text: &str) -> Option<usize> {
     let mut quote = None;
     let mut braces = 0_usize;
     let mut comment_end = 0;
+    let mut before = ' ';
     for (at, c) in text.char_indices() {
+        let follows_blank = std::mem::replace(&mut before, c).is_whitespace();
         if at < comment_end {
             continue;
         }
         match (quote, c) {
-            (None, '/') if braces > 0 => {
+            (None, '/') if braces > 0 || follows_blank => {
                 let rest = text.get(at..).unwrap_or_default();
                 let length = if rest.starts_with("//") {
                     rest.find('\n')
@@ -89,7 +89,7 @@ fn comments(text: &str) -> Vec<Range<usize>> {
     found
 }
 
-fn blocks(text: &str) -> (Vec<Block>, Vec<(&'static str, usize)>) {
+fn blocks(text: &str) -> Vec<Block> {
     let comments = comments(text);
     let is_in_comment = |at: usize| {
         let after = comments.partition_point(|comment| comment.start <= at);
@@ -99,39 +99,24 @@ fn blocks(text: &str) -> (Vec<Block>, Vec<(&'static str, usize)>) {
             .is_some_and(|comment| comment.contains(&at))
     };
     let ends = TAGS.map(|tag| (tag, ends(text, tag)));
-    let mut blocks = Vec::new();
-    let mut unclear = Vec::new();
-    for (at, _) in text.match_indices('<') {
-        let Some(tag) = text.get(at..).and_then(tag_at) else {
-            continue;
-        };
-        let mut after = ends
-            .iter()
-            .filter(|(name, _)| *name == tag)
-            .flat_map(|(_, ends)| ends.iter().skip(ends.partition_point(|end| *end < at)))
-            .take(TRIED_ENDS)
-            .peekable();
-        if after.peek().is_none() {
-            continue;
-        }
-        let found = after.find_map(|end| {
-            let start = at + end_of_open(text.get(at..*end)?)?;
-            Some((start, *end))
-        });
-        let Some((start, end)) = found else {
-            unclear.push((tag, at));
-            continue;
-        };
-        if !text.get(at..start).unwrap_or_default().ends_with("/>") {
-            blocks.push(Block {
+    text.match_indices('<')
+        .filter_map(|(at, _)| {
+            let tag = tag_at(text.get(at..)?)?;
+            let (_, ends) = ends.iter().find(|(name, _)| *name == tag)?;
+            let end = *ends.get(ends.partition_point(|end| *end < at))?;
+            let start = at + end_of_open(text.get(at..end)?)?;
+            let open = at..start;
+            if text.get(open.clone())?.ends_with("/>") {
+                return None;
+            }
+            Some(Block {
                 tag,
                 in_comment: is_in_comment(at),
-                open: at..start,
+                open,
                 body: start..end,
-            });
-        }
-    }
-    (blocks, unclear)
+            })
+        })
+        .collect()
 }
 
 pub(super) const fn blank(c: char) -> bool {
@@ -254,7 +239,7 @@ fn without_blanks(code: &str) -> String {
 
 impl<'a> Own<'a> {
     pub(super) fn of(text: &'a str) -> Self {
-        let (blocks, unclear) = blocks(text);
+        let blocks = blocks(text);
         let mut by_code: HashMap<_, Vec<usize>> = HashMap::new();
         for (at, block) in blocks.iter().enumerate() {
             let body = text.get(block.body.clone()).unwrap_or_default();
@@ -268,7 +253,6 @@ impl<'a> Own<'a> {
             front: front_start(text).map(|at| at + 3),
             blocks,
             by_code,
-            unclear,
         }
     }
 
@@ -281,32 +265,36 @@ impl<'a> Own<'a> {
             .map(|block| (block, block.is_foreign(self.text)))
     }
 
-    pub(super) fn may_hold(&self, code: &str) -> bool {
-        TAGS.into_iter().any(|tag| {
-            let first = self.unclear.iter().find(|(name, _)| *name == tag);
-            let text = first.and_then(|(_, at)| self.text.get(*at..));
-            text.is_some_and(|text| {
-                text.match_indices(code).any(|(at, _)| {
-                    text.get(at + code.len()..)
-                        .and_then(|after| after.trim_start_matches(blank).strip_prefix("</"))
+    fn between_tags(&self, tag: &str, code: &str) -> Option<Range<usize>> {
+        self.text
+            .rmatch_indices(code)
+            .map(|(at, _)| at..at + code.len())
+            .find(|place| {
+                let before = self.text.get(..place.start).unwrap_or_default();
+                let after = self.text.get(place.end..).unwrap_or_default();
+                before.trim_end_matches(blank).ends_with('>')
+                    && after
+                        .trim_start_matches(blank)
+                        .strip_prefix("</")
                         .is_some_and(|name| is_named(name, tag))
-                })
             })
-        })
     }
 
     pub(super) fn body(&self, tag: &'static str, code: &str) -> Option<Range<usize>> {
-        let mut own = self
-            .holding(tag, code)
+        let mut own = self.holding(tag, code).peekable();
+        if own.peek().is_none() {
+            return self.between_tags(tag, code);
+        }
+        let mut own = own
             .filter(|(_, is_foreign)| !is_foreign)
             .map(|(block, _)| block);
         let first = own.next()?;
-        let block = if first.in_comment {
-            own.find(|block| !block.in_comment).unwrap_or(first)
-        } else {
-            first
-        };
-        Some(block.body.clone())
+        if !first.in_comment {
+            return Some(first.body.clone());
+        }
+        own.find(|block| !block.in_comment)
+            .map(|block| block.body.clone())
+            .or_else(|| self.between_tags(tag, code))
     }
 
     pub(super) fn place(&self, code: &str) -> Place {
@@ -318,7 +306,7 @@ impl<'a> Own<'a> {
         });
         let body = || TAGS.into_iter().find_map(|tag| self.body(tag, code));
         let Some(start) = front.or_else(|| Some(body()?.start)) else {
-            return if self.text.contains(code) && !self.may_hold(code) {
+            return if self.text.contains(code) {
                 Place::Elsewhere
             } else {
                 Place::Unknown
@@ -397,6 +385,12 @@ mod tests {
                 "<script define:vars={{ a: 1 /* it's > */, b: \"/*\" }}>",
                 "<script define:vars={{ a: 1, // it's\n b: 2 }}>",
                 "<script define:vars={{ a: '</script>' }}>",
+                "<script define:vars={{ a: /[/*']/, b: 2 }}>",
+                "<script define:vars={{ a: `${'`'}` }}>",
+                "<script /* it's */ async>",
+                "<script /* a > b */ async>",
+                "<script\n // it's\n async>",
+                "<script src=/a//b.js>",
             ] {
                 let text = format!("<!-- <script>{body}</script> -->\n{open}{body}</script>\n");
                 let start = text.rfind(body).unwrap();
@@ -480,14 +474,6 @@ mod tests {
             let text = format!("---\n{code}{fence}\n<p>b</p>\n");
             assert!(matches!(place(&text, code), Place::At(4)), "{text}");
         }
-    }
-
-    #[test]
-    fn a_block_with_an_unclear_opening_tag_is_not_called_elsewhere() {
-        let open = "<script define:vars={{ a: /[/*']/, b: 2 }}>";
-        let text = format!("{open}\nconst a = ;\n</script>\n<docs>\nlet b = ;\n</docs>\n");
-        assert!(matches!(place(&text, "\nconst a = ;\n"), Place::Unknown));
-        assert!(matches!(place(&text, "\nlet b = ;\n"), Place::Elsewhere));
     }
 
     #[test]
