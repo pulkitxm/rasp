@@ -894,7 +894,7 @@ fn write_fixes(
     before: &HashMap<PathBuf, u128>,
     outcome: &mut Outcome,
     unfixed: &mut Vec<EngineFailure>,
-) -> Result<()> {
+) {
     let mut edits: BTreeMap<String, Vec<Fix>> = BTreeMap::new();
     for item in found {
         edits
@@ -904,7 +904,9 @@ fn write_fixes(
     }
     for (path, fixes) in edits.into_iter().filter(|(_, f)| !f.is_empty()) {
         let absolute = root.join(&path);
-        let text = std::fs::read_to_string(&absolute)?;
+        let Ok(text) = std::fs::read_to_string(&absolute) else {
+            continue;
+        };
         let now = XxHash3_128::oneshot(text.as_bytes());
         if before.get(&absolute).is_some_and(|digest| *digest != now) {
             continue;
@@ -925,7 +927,6 @@ fn write_fixes(
             }
         }
     }
-    Ok(())
 }
 
 fn run_fixers(
@@ -994,7 +995,7 @@ pub(crate) fn lint(
     let before = if fix { digests(files) } else { HashMap::new() };
     let mut found = collect(root, config, files, options, jobs, &mut failures);
     if fix {
-        write_fixes(root, &mut found, &before, &mut outcome, &mut unfixed)?;
+        write_fixes(root, &mut found, &before, &mut outcome, &mut unfixed);
         if outcome.files_fixed > 0 {
             failures.clear();
             found = collect(root, config, files, options, jobs, &mut failures);
