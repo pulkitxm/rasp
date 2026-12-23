@@ -9,6 +9,7 @@ use quick_xml::reader::Reader;
 use rasp_java::lint::checkstyle::project::{self, Known};
 use regex::Regex;
 
+const SET_BY_A_BUILD: [&str; 2] = ["basedir", "checkstyle.cache.file"];
 const MAX_STEPS: usize = 64;
 const MAX_STEPS_WITHOUT_JAVA: usize = 1024;
 
@@ -318,7 +319,15 @@ fn step(
                 let reason = format!("Checkstyle 14.5.0 does not allow it in `{wrong}`");
                 return leave_out(text, module, &reason);
             };
-            Some((moved(text, module, right)?, None))
+            let note = LeftOut {
+                line: line_of(text, module.start)?,
+                message: format!(
+                    "rasp moved the rule `{}` to `{}`: Checkstyle 14.5.0 does not allow it in `{wrong}`",
+                    simple(&module.name),
+                    simple(&right.name)
+                ),
+            };
+            Some((moved(text, module, right)?, Some(note)))
         }
         Fault::Unset(name) => {
             let placeholder = format!("${{{name}}}");
@@ -326,10 +335,13 @@ fn step(
             let user = faulty.or_else(|| all.iter().find(is_user))?;
             let owner = parent(&all, user)?;
             let property = (simple(&owner.name), user.name.as_str());
-            if matches!(
-                property,
-                ("Checker", "basedir" | "cacheFile") | ("TreeWalker", "cacheFile")
-            ) {
+            let is_of_the_build = SET_BY_A_BUILD.contains(&name.as_str());
+            if is_of_the_build
+                && matches!(
+                    property,
+                    ("Checker", "basedir" | "cacheFile") | ("TreeWalker", "cacheFile")
+                )
+            {
                 return Some((blanked(text, user.start, user.end)?, None));
             }
             let is_group = owner.parent.is_none() || simple(&owner.name) == "TreeWalker";
@@ -471,7 +483,8 @@ fn fault_of(all: &[Element], item: &Element, places: &Places<'_>) -> Option<Faul
     });
     let file = project::expanded(&item.value, places.value)?
         .unwrap_or_else(|| item.default.clone().unwrap_or_default());
-    (!is_optional && !(places.has_file)(&file)).then_some(Fault::MissingFile(file))
+    let is_fetched = file.contains("://") || file.starts_with("classpath:");
+    (!is_optional && !is_fetched && !(places.has_file)(&file)).then_some(Fault::MissingFile(file))
 }
 
 fn is_on(value: &str) -> bool {
@@ -603,6 +616,18 @@ mod tests {
     }
 
     #[test]
+    fn a_file_that_checkstyle_fetches_is_not_called_missing() {
+        for place in ["https://example.com/rules.xml", "classpath:rules.xml"] {
+            let filter = format!(
+                r#"<module name="SuppressionFilter"><property name="file" value="{place}"/></module>"#
+            );
+            let (text, notes) = repaired(&filter);
+            assert!(text.contains(&filter), "{text}");
+            assert!(notes.is_empty(), "{notes:?}");
+        }
+    }
+
+    #[test]
     fn a_long_list_of_outdated_rules_is_left_out() {
         let (text, notes) = repaired(&GONE.repeat(300));
         assert_eq!(text, "<module name=\"Checker\"></module>");
@@ -640,9 +665,15 @@ mod tests {
         let old =
             r#"<module name="TreeWalker"><property name="cacheFile" value="${cache}"/></module>"#;
         let (_, notes) = repaired(old);
-        assert!(notes.is_empty(), "{notes:?}");
-        for name in ["basedir", "cacheFile"] {
+        assert_eq!(notes.len(), 1, "{notes:?}");
+        for (name, set_by_a_build) in [
+            ("basedir", "basedir"),
+            ("cacheFile", "checkstyle.cache.file"),
+        ] {
             let property = format!(r#"<property name="{name}" value="${{root}}"/>"#);
+            let (_, notes) = repaired(&property);
+            assert_eq!(notes.len(), 1, "{notes:?}");
+            let property = format!(r#"<property name="{name}" value="${{{set_by_a_build}}}"/>"#);
             let (_, notes) = repaired(&property);
             assert!(notes.is_empty(), "{notes:?}");
             let rule = format!(

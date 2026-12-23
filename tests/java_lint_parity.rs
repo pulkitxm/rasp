@@ -124,6 +124,21 @@ fn findings(output: &std::process::Output, prefix: &str) -> BTreeSet<Key> {
         "rasp lint failed: {}",
         String::from_utf8_lossy(&output.stderr)
     );
+    listed(output, prefix)
+}
+
+fn failing_findings(root: &Path, java: &Path, prefix: &str) -> BTreeSet<Key> {
+    let output = rasp(root, java, &["lint", "--output-format", "json", "."]);
+    assert_eq!(
+        output.status.code(),
+        Some(2),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    listed(&output, prefix)
+}
+
+fn listed(output: &std::process::Output, prefix: &str) -> BTreeSet<Key> {
     let value: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap_or_else(|e| {
         panic!(
             "rasp lint printed invalid JSON ({e}): {}{}",
@@ -632,7 +647,7 @@ fn an_old_checkstyle_config_keeps_every_rule_that_still_exists() {
             ("config/checkstyle/suppressions.xml", NAMED_SUPPRESSIONS),
         ],
     );
-    let found: Vec<(String, u64, String)> = rasp_findings(&root, java, "checkstyle/")
+    let found: Vec<(String, u64, String)> = failing_findings(&root, java, "checkstyle/")
         .into_iter()
         .map(|(path, line, _, rule)| (path, line, rule))
         .collect();
@@ -653,10 +668,12 @@ fn an_old_checkstyle_config_keeps_every_rule_that_still_exists() {
     assert_eq!(
         found,
         [
+            config(4),
             config(8),
             config(11),
             config(15),
             config(16),
+            config(17),
             config(22),
             config(23),
             app("LineLength"),
@@ -688,7 +705,7 @@ fn a_java_file_that_cannot_be_parsed_leaves_the_others_linted() {
         std::fs::write(root.join(rel), text).unwrap();
     }
     assert!(all.iter().any(|(path, ..)| path.ends_with("Box.java")));
-    assert_eq!(rasp_findings(&root, &java, "checkstyle/"), all);
+    assert_eq!(failing_findings(&root, &java, "checkstyle/"), all);
     let stderr = rasp(&root, &java, &["lint", "."]).stderr;
     let stderr = String::from_utf8_lossy(&stderr);
     for want in [
@@ -830,7 +847,7 @@ fn a_checkstyle_config_with_faults_runs_without_java() {
     let (_dir, root) = demo(None);
     write(&root, &[("checkstyle.xml", MISPLACED_RULES)]);
     let found: BTreeSet<(String, u64, String)> =
-        rasp_findings(&root, Path::new("no-java-here"), "checkstyle/")
+        failing_findings(&root, Path::new("no-java-here"), "checkstyle/")
             .into_iter()
             .map(|(path, line, _, rule)| (path, line, rule))
             .collect();
@@ -839,7 +856,9 @@ fn a_checkstyle_config_with_faults_runs_without_java() {
     let app = "src/main/java/demo/App.java";
     let box_file = "src/main/java/demo/Box.java";
     let want = BTreeSet::from([
+        of("checkstyle.xml", 4, "config"),
         of("checkstyle.xml", 5, "config"),
+        of("checkstyle.xml", 8, "config"),
         of("checkstyle.xml", 11, "config"),
         of("checkstyle.xml", 14, "config"),
         of("checkstyle.xml", 21, "config"),

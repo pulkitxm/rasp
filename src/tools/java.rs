@@ -344,7 +344,8 @@ impl Rules {
 enum Choice {
     BuiltIn {
         rules: Rules,
-        left_out: Vec<Found>,
+        left_out: Vec<LeftOut>,
+        source: PathBuf,
     },
     Official {
         prepared: Prepared,
@@ -377,7 +378,11 @@ fn choose(root: &Path, options: &JavaLint) -> Result<Choice> {
             .map(Rules::Pmd),
     };
     Ok(match rules {
-        Ok(rules) => Choice::BuiltIn { rules, left_out },
+        Ok(rules) => Choice::BuiltIn {
+            rules,
+            left_out,
+            source: prepared.source,
+        },
         Err(missing) => Choice::Official { prepared, missing },
     })
 }
@@ -385,7 +390,7 @@ fn choose(root: &Path, options: &JavaLint) -> Result<Choice> {
 fn checkstyle_rules(
     root: &Path,
     prepared: &Prepared,
-) -> Result<(checkstyle::project::Config, Vec<Found>), Vec<String>> {
+) -> Result<(checkstyle::project::Config, Vec<LeftOut>), Vec<String>> {
     let folder = prepared.source.parent().unwrap_or(root);
     let bytes = std::fs::read(&prepared.config).unwrap_or_default();
     let text = checkstyle_compat::decoded(&bytes);
@@ -427,9 +432,7 @@ fn checkstyle_rules(
     let Some((text, left_out)) = checkstyle_compat::without_java(&text, &places) else {
         return Err(missing);
     };
-    let path = crate::engine::relative(root, &prepared.source);
-    let notes = left_out.iter().map(|note| left_out_finding(&path, note));
-    Ok((load(&text)?, notes.collect()))
+    Ok((load(&text)?, left_out))
 }
 
 pub(crate) fn needs_java(root: &Path, options: &JavaLint) -> bool {
@@ -438,26 +441,32 @@ pub(crate) fn needs_java(root: &Path, options: &JavaLint) -> bool {
 
 pub(crate) fn lint(root: &Path, files: &[PathBuf], options: &JavaLint) -> Result<Linted> {
     let (rules, reason) = match choose(root, options)? {
-        Choice::BuiltIn { rules, left_out } => {
+        Choice::BuiltIn {
+            rules,
+            left_out,
+            source,
+        } => {
             let mut linted = built_in(root, files, &rules)?;
-            linted.found.extend(left_out);
-            match undecided(root, &rules, &linted)? {
-                Some(reason) if super::kotlin::java().is_some() => {
-                    (prepared(root, options)?, reason)
-                }
-                _ => return Ok(linted),
+            refuse(root, &source, &left_out, &mut linted);
+            let Some(reason) = undecided(root, &rules, &linted)? else {
+                return Ok(linted);
+            };
+            if super::kotlin::java().is_none() {
+                need_java(root, &rules, &mut linted, options.engine);
+                return Ok(linted);
             }
+            (prepared(root, options)?, reason)
         }
         Choice::Official { prepared, missing } => (prepared, super::java_rules::lacks(&missing)),
     };
-    if super::kotlin::java().is_none() {
-        return Ok(Linted::default());
-    }
     let name = if rules.config == GOOGLE {
         google_suppressions(root).unwrap_or(GOOGLE).to_owned()
     } else {
         crate::engine::relative(root, &rules.source)
     };
+    if super::kotlin::java().is_none() {
+        return Ok(unchecked(root, files, options.engine, &name, &reason));
+    }
     super::java_rules::note(options.engine, &name, &reason);
     let chunks: Vec<Vec<String>> = files
         .chunks(256)
@@ -470,10 +479,78 @@ pub(crate) fn lint(root: &Path, files: &[PathBuf], options: &JavaLint) -> Result
         .collect();
     match options.engine {
         Engine::Checkstyle => checkstyle_all(root, &chunks, rules),
-        Engine::Pmd => run_chunks(&chunks, |sources| {
-            pmd(root, sources, &rules.config).map(Linted::from)
-        }),
+        Engine::Pmd => run_chunks(&chunks, |sources| pmd(root, sources, &rules.config)),
     }
+}
+
+const fn tool_name(engine: Engine) -> &'static str {
+    match engine {
+        Engine::Checkstyle => CHECKSTYLE.name,
+        Engine::Pmd => PMD.name,
+    }
+}
+
+fn no_java(engine: Engine) -> String {
+    format!(
+        "the official {} needs Java; install a JDK or set JAVA_HOME or RASP_JAVA",
+        tool_name(engine)
+    )
+}
+
+fn unchecked(root: &Path, files: &[PathBuf], engine: Engine, name: &str, reason: &str) -> Linted {
+    let reason = format!("{name}: {reason}; {}", no_java(engine));
+    let failed = files.iter().map(|file| FileFailure {
+        tool: tool_name(engine),
+        path: crate::engine::relative(root, file),
+        reason: reason.clone(),
+    });
+    Linted {
+        failed: failed.collect(),
+        ..Linted::default()
+    }
+}
+
+fn need_java(root: &Path, rules: &Rules, linted: &mut Linted, engine: Engine) {
+    for failure in &mut linted.failed {
+        if is_java_file(root, rules, failure) {
+            failure.reason = format!("{}; {}", failure.reason, no_java(engine));
+        }
+    }
+}
+
+const REFUSALS_NAMED: usize = 12;
+
+fn refuse(root: &Path, source: &Path, left_out: &[LeftOut], linted: &mut Linted) {
+    if left_out.is_empty() {
+        return;
+    }
+    let path = crate::engine::relative(root, source);
+    let mut named: Vec<String> = left_out
+        .iter()
+        .take(REFUSALS_NAMED)
+        .map(|left_out| format!("line {}: {}", left_out.line, left_out.message))
+        .collect();
+    match left_out.len().saturating_sub(REFUSALS_NAMED) {
+        0 => {}
+        more => named.push(format!("{more} more")),
+    }
+    linted
+        .found
+        .extend(left_out.iter().map(|note| left_out_finding(&path, note)));
+    linted.failed.push(FileFailure {
+        tool: CHECKSTYLE.name,
+        path,
+        reason: format!(
+            "Checkstyle {} refuses this file, so this run fails although rasp ran every rule it could ({})",
+            CHECKSTYLE.version,
+            named.join("; ")
+        ),
+    });
+}
+
+fn is_java_file(root: &Path, rules: &Rules, failure: &FileFailure) -> bool {
+    std::fs::read(root.join(&failure.path))
+        .is_ok_and(|bytes| checkstyle::check(&failure.path, &rules.text(&bytes)).is_ok())
 }
 
 fn undecided(root: &Path, rules: &Rules, linted: &Linted) -> Result<Option<String>> {
@@ -481,11 +558,10 @@ fn undecided(root: &Path, rules: &Rules, linted: &Linted) -> Result<Option<Strin
         return Ok(None);
     }
     crate::fmt::on_large_stacks(|| {
-        let is_java = |failure: &&FileFailure| {
-            std::fs::read(root.join(&failure.path))
-                .is_ok_and(|bytes| checkstyle::check(&failure.path, &rules.text(&bytes)).is_ok())
-        };
-        let first = linted.failed.iter().find(is_java);
+        let first = linted
+            .failed
+            .iter()
+            .find(|failure| is_java_file(root, rules, failure));
         first.map(|failure| format!("rasp cannot decide its rules here: {}", failure.reason))
     })
 }
@@ -521,14 +597,8 @@ fn checkstyle_all(root: &Path, chunks: &[Vec<String>], mut rules: Prepared) -> R
         return Err(failed);
     };
     rules.config = adapted.config.to_string_lossy().into_owned();
-    let path = crate::engine::relative(root, &rules.source);
     let mut linted = run_chunks(chunks, |sources| checkstyle(root, sources, &rules))?;
-    linted.found.extend(
-        adapted
-            .left_out
-            .iter()
-            .map(|left_out| left_out_finding(&path, left_out)),
-    );
+    refuse(root, &rules.source, &adapted.left_out, &mut linted);
     Ok(linted)
 }
 
@@ -811,7 +881,7 @@ fn checkstyle_until_stopped(
     Ok((found, stopped))
 }
 
-fn pmd(root: &Path, sources: &[String], ruleset: &str) -> Result<Vec<Found>> {
+fn pmd(root: &Path, sources: &[String], ruleset: &str) -> Result<Linted> {
     let lib = PMD
         .binary()?
         .parent()
@@ -862,21 +932,17 @@ fn pmd(root: &Path, sources: &[String], ruleset: &str) -> Result<Vec<Found>> {
             });
         }
     }
-    for error in report.processing_errors {
-        let path = crate::engine::relative(root, &root.join(&error.filename));
-        found.push(Found {
-            rule: "pmd/processing-error".to_owned(),
-            severity: Severity::Error,
-            path,
-            line: 1,
-            column: 1,
-            end_line: 1,
-            end_column: 1,
-            message: error.message.lines().next().unwrap_or_default().to_owned(),
-            fixes: Vec::new(),
-        });
-    }
-    Ok(found)
+    let mut linted = Linted::from(found);
+    linted.failed = report
+        .processing_errors
+        .into_iter()
+        .map(|error| FileFailure {
+            tool: PMD.name,
+            path: crate::engine::relative(root, &root.join(&error.filename)),
+            reason: error.message.lines().next().unwrap_or_default().to_owned(),
+        })
+        .collect();
+    Ok(linted)
 }
 
 #[cfg(test)]
