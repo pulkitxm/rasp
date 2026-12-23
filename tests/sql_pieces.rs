@@ -341,10 +341,9 @@ fn settings_that_reach_beyond_a_statement_are_followed() {
         assert_eq!(same_with(&config, lines), expected);
     }
     let config = "[sqruff]\nrules = layout\n[sqruff:layout:type:alias_expression]\nspacing_before = align\nalign_within = select_clause\nalign_scope = bracketed\n";
-    let text: String = ["1", "1000000", "1", "22222222222"]
-        .iter()
+    let text = ["1", "1000000", "1", "22222222222"]
         .map(|number| format!("SELECT\n    {number} AS a,\n    b AS c\nFROM t;\n"))
-        .collect();
+        .concat();
     let made = same_with(config, &text);
     assert!(made.contains("    b       AS c\n"), "{made}");
 }
@@ -369,4 +368,34 @@ fn a_comment_after_a_large_insert_stays_with_it() {
     assert!(output.status.success(), "{}", shown(&output));
     let made = read(dir.path(), "a.sql");
     assert!(made.ends_with("(8999, 'a'); -- end\nSELECT 1;\n"), "{made}");
+}
+
+#[test]
+fn a_fix_that_the_grammar_cannot_read_back_is_left_out() {
+    let text = "SET execution.runtime-mode = streaming;\nSELECT  1;\n";
+    let dir = project(&[(".sqruff", &config("flink")), ("a.sql", text)]);
+    let output = rasp(dir.path(), &["fmt", "."]);
+    assert!(output.status.success(), "{}", shown(&output));
+    assert_eq!(read(dir.path(), "a.sql"), text.replace("  ", " "));
+    let output = rasp(dir.path(), &["fmt", "--check", "."]);
+    assert!(output.status.success(), "{}", shown(&output));
+}
+
+#[test]
+fn a_rule_that_sqruff_forgot_does_not_end_the_run() {
+    let text = "ALTER DATABASE d WITH ALLOW_CONNECTIONS  true;\n";
+    let dir = project(&[
+        (".sqruff", &config("redshift")),
+        ("a.sql", text),
+        ("b.sql", "SELECT  1;\n"),
+    ]);
+    for args in [&["lint", "."][..], &["fmt", "."]] {
+        let output = rasp(dir.path(), args);
+        assert!(
+            output.status.code().is_some_and(|code| code < 2),
+            "{output:?}"
+        );
+        assert!(!shown(&output).contains("panicked"), "{}", shown(&output));
+    }
+    assert_eq!(read(dir.path(), "b.sql"), "SELECT 1;\n");
 }

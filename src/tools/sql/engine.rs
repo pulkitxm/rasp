@@ -177,7 +177,7 @@ impl Fixer<'_> {
         let accepting = Parser::from(self.no_grammar);
         let mut unchecked: ParseContext<'_> = (&accepting).into();
         let (fixed, ..) = tree.apply_fixes_with_options(&mut edits, &mut unchecked, false);
-        (has_same_code(tree, &fixed) || self.parses(tables, &fixed)).then_some(fixed)
+        (reads_the_same(tree, &fixed) || self.parses(tables, &fixed)).then_some(fixed)
     }
 
     fn parses(&self, tables: &Tables, tree: &ErasedSegment) -> bool {
@@ -196,16 +196,34 @@ impl Fixer<'_> {
     }
 }
 
-fn has_same_code(before: &ErasedSegment, after: &ErasedSegment) -> bool {
-    let code = |tree: &ErasedSegment| {
-        tree.get_raw_segments()
-            .into_iter()
-            .filter(ErasedSegment::is_code)
-            .collect::<Vec<_>>()
-    };
-    let (before, after) = (code(before), code(after));
+fn reads_the_same(before: &ErasedSegment, after: &ErasedSegment) -> bool {
+    let (before, after) = (spaced(before), spaced(after));
     before.len() == after.len()
-        && before.iter().zip(&after).all(|(before, after)| {
-            before.get_type() == after.get_type() && before.raw().eq_ignore_ascii_case(after.raw())
-        })
+        && before
+            .iter()
+            .zip(&after)
+            .all(|((before, was_apart), (after, is_apart))| {
+                was_apart == is_apart
+                    && before.get_type() == after.get_type()
+                    && before.raw().eq_ignore_ascii_case(after.raw())
+            })
+}
+
+fn spaced(tree: &ErasedSegment) -> Vec<(ErasedSegment, bool)> {
+    let mut code: Vec<(ErasedSegment, bool)> = Vec::new();
+    let mut apart = true;
+    for segment in tree.get_raw_segments() {
+        if segment.is_code() {
+            let always_apart =
+                |segment: &ErasedSegment| [",", ";"].contains(&segment.raw().as_str());
+            let is_apart = apart
+                || always_apart(&segment)
+                || code.last().is_some_and(|(last, _)| always_apart(last));
+            code.push((segment, is_apart));
+            apart = false;
+        } else if !segment.raw().is_empty() {
+            apart = true;
+        }
+    }
+    code
 }
