@@ -132,9 +132,7 @@ def unpack(archive, folder):
             _, _, name = member.name.partition("/")
             folders = name.split("/")
             is_style = folders[-1] in STYLES
-            is_code = (
-                name.endswith((*CODE, ".m")) and 0 < member.size <= LARGEST_FILE
-            )
+            is_code = name.endswith((*CODE, ".m")) and 0 < member.size <= LARGEST_FILE
             if not member.isfile() or ".." in folders or not (is_style or is_code):
                 continue
             target = folder / name

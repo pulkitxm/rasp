@@ -4,15 +4,15 @@ Reference tool: clang-format 23.1.8. Formatting has to be byte-identical, with t
 
 ## Status on 2026-12-22
 
-| Measure                                                                                                      | Value                                                                                       |
-| ------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------- |
-| Real files compared                                                                                          | 7,278 from 62 repositories                                                                  |
-| Identical                                                                                                    | 7,278                                                                                       |
-| Different                                                                                                    | 0                                                                                           |
-| Snippets from the unit tests of clang-format, in 7 predefined styles and 100 random option sets              | 48,182 identical, 0 different                                                               |
-| Files below 200 KB where the result of `rasp fmt` equals clang-format run until its output no longer changes | 7,202                                                                                       |
-| Speed                                                                                                        | `rasp fmt --check` takes about 1.7 times the CPU time of one run of clang-format, see below |
-| Size added to the binary                                                                                     | 1.0 MB for the formatter on 88.8 MB, Linux x86-64, without LTO                              |
+| Measure                                                                                                      | Value                                                                                                |
+| ------------------------------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------- |
+| Real files compared                                                                                          | 7,278 from 62 repositories                                                                           |
+| Identical                                                                                                    | 7,278                                                                                                |
+| Different                                                                                                    | 0                                                                                                    |
+| Snippets from the unit tests of clang-format, in 7 predefined styles and 100 random option sets              | 48,182 identical, 0 different                                                                        |
+| Files below 200 KB where the result of `rasp fmt` equals clang-format run until its output no longer changes | 7,202                                                                                                |
+| Speed                                                                                                        | `rasp fmt --check` took about 1.7 times the CPU time of one run of clang-format, now less, see below |
+| Size added to the binary                                                                                     | 1.0 MB for the formatter on 88.8 MB, Linux x86-64, without LTO                                       |
 
 4,195 of the 7,202 files below 200 KB needed changes and 2,895 were already formatted. On the other 112 both tools stop with the same message, because the style file does not cover Objective-C or has a key twice. Another 76 files are between 200 KB and 5.6 MB.
 
@@ -29,7 +29,9 @@ The files of the second set below on 4 cores, three runs each, with an empty ras
 | `rasp fmt --check`                                | 155 to 189 s | 402 to 435 s |
 | `clang-format`, 4 processes, 32 files per process | 61 to 66 s   | 240 to 259 s |
 
-rasp does more passes than clang-format: it formats a changed file again until nothing changes and compares the code before and after. These numbers come from the state before files with many `#if` branches became faster. `src/sysdep.c` of emacs, with 288 combinations of branches, took more than a minute of CPU time and now takes 1.4 s. One run of clang-format takes 3.2 s.
+rasp does more passes than clang-format: it formats a changed file again until nothing changes and compares the code before and after. The table comes from the state before files with many `#if` branches became faster.
+
+Since then, `scripts/cfamily-parity.py` measures the CPU time of the formatter alone on 8,681 of these files: 157.6 s for rasp, until nothing changes and with its check, and 140.7 s for one run of clang-format. `doctest.h` takes 49 s of it, because its macros need two long searches. `src/sysdep.c` of emacs, with 288 combinations of branches, took more than a minute and now takes 1.4 s. One run of clang-format takes 3.2 s.
 
 ## Files left out
 
@@ -120,7 +122,7 @@ The refused file is `src/init.c` of mimalloc. It has a comment inside a broken `
 
 100,000 broken files, made from the files of this set with random edits, gave no crash and no file that changes on a second run. One in six kept the style of its project, the others ran under five option sets that rewrite code. Every night `tests/broken_code.rs` breaks the C, C++ and Objective-C files of its fixtures 100,000 times with a new seed, in the same way.
 
-The table comes from the state before the rules under "Macros" were complete. Of these files, 8,681 from 64 projects were measured again with them:
+The table comes from the state before the rules under "Macros" were complete. Of these files, 8,681 from 64 projects were measured again with them. The workflow `C family parity` repeats this comparison, and every file that is not identical is listed in [parity/known.txt](parity/known.txt):
 
 | Result                                                                                                                            | Files |
 | --------------------------------------------------------------------------------------------------------------------------------- | ----- |
