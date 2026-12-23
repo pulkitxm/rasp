@@ -1270,7 +1270,7 @@ For a few files, a second run of rustfmt changes its own output. rasp formats su
 
 ## Rust: a macro gets the tokens that were written
 
-rustfmt 1.11.0 rewrites `m!(& &x, ((1)))` to `m!(&&x, (1))`. A macro that counts or prints its tokens, such as `stringify!`, then gives another result. rasp leaves such a call as it was written. That covers parentheses, `&&`, `||`, `->` and the other joined operators, `for<>` and literals. Like rustfmt, it still changes the case of hexadecimal numbers, writes `vec!(..)` as `vec![..]`, adds or removes trailing commas, sorts `use` lines, adds or removes braces around the body of a closure or match arm, drops empty statements, and writes `pub(in crate)` as `pub(crate)`. A macro that parses such code sees no difference.
+rustfmt 1.11.0 rewrites `m!(& &x, ((1)))` to `m!(&&x, (1))`. A macro that counts or prints its tokens, such as `stringify!`, then gives another result. rasp leaves such a call as it was written. That covers parentheses, `&&`, `||`, `->` and the other joined operators, `for<>` and literals. Like rustfmt, it still changes the case of hexadecimal numbers, writes `vec!(..)` as `vec![..]`, adds or removes trailing commas, sorts `use` lines, adds or removes braces around the body of a closure or match arm, drops empty statements, adds or removes the `"C"` of `extern "C"`, and writes `pub(in crate)` as `pub(crate)`. A macro that parses such code sees no difference.
 
 ## Rust: a file that opts out is left untouched
 

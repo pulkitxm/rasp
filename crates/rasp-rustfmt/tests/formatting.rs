@@ -234,6 +234,7 @@ fn a_macro_gets_the_tokens_that_were_written() {
         ("m!( &&x, &mut  &y )", "m!(&&x, &mut &y)"),
         ("m!( |x| { x } )", "m!(|x| { x })"),
         ("m!( 0x6C ..=0x7A )", "m!(0x6C..=0x7A)"),
+        ("m!( extern fn( ) )", "m!(extern \"C\" fn())"),
         ("m!( x. 0. b( ) )", "m!(x.0.b())"),
         ("m!( a.1.0 , b.0 .1 )", "m!(a.1 .0, b.0 .1)"),
         ("n( vec!( 1 , 2 ) )", "n(vec![1, 2])"),

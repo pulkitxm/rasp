@@ -16,7 +16,8 @@ Each file is formatted with the `rustfmt.toml` and the edition that apply to it 
 | --- | ---: | ---: | ---: | ---: | ---: |
 | 1,000 packages of 706 repositories, from crates.io | 28,190 | 28,167 | 17 | 1 | 5 |
 | Rust 1.100.1 source tree without its `vendor` folder: compiler, library, tests, rustfmt, cargo, clippy, rust-analyzer | 52,612 | 50,892 | 1,621 | 90 | 9 |
-| 25 made-up `rustfmt.toml` files that together set every stable option, 600 real files each | 15,000 | 14,983 | 7 | 3 | 7 |
+| 25 made-up `rustfmt.toml` files that together set every stable option, 600 real files each | 15,000 | 14,984 | 7 | 2 | 7 |
+| The 28,190 files of the first row with seven options at once: `hex_literal_case`, `use_try_shorthand`, `use_field_init_shorthand`, `match_block_trailing_comma`, `remove_nested_parens`, `force_explicit_abi` and `style_edition = "2024"` | 28,190 | 28,166 | 18 | 2 | 4 |
 
 "Refused by both" are files with a syntax error or that are not UTF-8. "Left alone by rasp" are files that rustfmt would damage, see below. The other files:
 
@@ -33,14 +34,14 @@ Each file is formatted with the `rustfmt.toml` and the edition that apply to it 
 | | Files |
 | --- | ---: |
 | All | 14,000 |
-| Identical to nightly-2026-10-10 | 13,825 |
+| Identical to nightly-2026-10-10 | 13,828 |
 | Identical to nightly-2026-09-25 only | 83 |
 | Different from both | 40 |
 | Refused by both | 8 |
-| Left alone by rasp | 41 |
+| Left alone by rasp | 38 |
 | rustfmt took more than 60 seconds | 3 |
 
-In 35 of the 40, the nightlies use other widths than the release inside `macro_rules!`: with only the stable options of the same `rustfmt.toml`, rasp and the release give the same text for them, and the nightlies do not. In one, an attribute in a macro is wrapped by `format_strings` with those other widths. In one, rustfmt moves a macro inside a macro further to the right in every run. In the last three, rustfmt changes the value of a string inside a macro. For 5 of the 41 files that rasp leaves alone, rustfmt never settles either. In the other 36, rasp found that a token, a string or a comment would change. Two of them were examined by hand and are damaged by rustfmt: in one a `where` ends up behind `//`, in the other a closing brace.
+In 35 of the 40, the nightlies use other widths than the release inside `macro_rules!`: with only the stable options of the same `rustfmt.toml`, rasp and the release give the same text for them, and the nightlies do not. In one, an attribute in a macro is wrapped by `format_strings` with those other widths. In one, rustfmt moves a macro inside a macro further to the right in every run. In the last three, rustfmt changes the value of a string inside a macro. For 5 of the 38 files that rasp leaves alone, rustfmt never settles either. In the other 33, rasp found that a token, a string or a comment would change. Two of them were examined by hand and are damaged by rustfmt: in one a `where` ends up behind `//`, in the other a closing brace.
 
 `blank_lines_lower_bound` above `blank_lines_upper_bound` makes rustfmt add lines in every run. rasp reports that formatting never settles and leaves the files alone.
 

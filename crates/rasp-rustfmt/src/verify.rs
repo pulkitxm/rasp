@@ -377,6 +377,7 @@ fn telling_tokens(text: &str, allowed: Allowed) -> (usize, Vec<Cow<'_, str>>) {
             continue;
         }
         let after_dot = previous == ".";
+        let is_default_abi = previous == "extern" && token == "\"C\"";
         let opens_vec = names_vec && previous == "!";
         names_vec = token == "vec" || names_vec && token == "!";
         previous = token;
@@ -396,7 +397,7 @@ fn telling_tokens(text: &str, allowed: Allowed) -> (usize, Vec<Cow<'_, str>>) {
             ..
         } = kind
         {
-            if !allowed.strings {
+            if !(allowed.strings || is_default_abi) {
                 found.push(Cow::Owned(string_value(token)));
             }
         } else if let TokenKind::Literal { kind, .. } = kind {
