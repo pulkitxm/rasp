@@ -144,12 +144,12 @@ rasp check src/payments`}</code></pre>
     </li>
     <li>
       <code>rasp fmt</code>: whether each file is already formatted and, if not,
-      how many lines differ, for the languages rasp formats in process, so that a
-      repeated <code>rasp fmt --check</code> formats only files that changed. For
-      Go files and files formatted by a downloaded or toolchain tool such as
-      shfmt or rustfmt, their formatted text too, keyed by the tool's version, its
-      config files and the environment variables it reads. Python and SQL files
-      and runs with <code>--range</code> are not cached yet.
+      how many lines differ, for the languages rasp formats in process, so that
+      a repeated <code>rasp fmt --check</code> formats only files that changed.
+      For Go files and files formatted by a downloaded or toolchain tool such as
+      shfmt or rustfmt, their formatted text too, keyed by the tool's version,
+      its config files and the environment variables it reads. Python and SQL
+      files and runs with <code>--range</code> are not cached yet.
     </li>
     <li>
       <code>rasp lint</code>: the findings of shellcheck, hadolint, ktlint,
