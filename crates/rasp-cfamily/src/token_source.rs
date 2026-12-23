@@ -35,13 +35,12 @@ pub struct TokenSource<'a> {
 
 impl<'a> TokenSource<'a> {
     pub fn new(arenas: &'a Arenas<'a>, mut tokens: Vec<Tok<'a>>) -> Self {
-        let last = match tokens.last() {
-            Some(last) => *last,
-            None => {
-                let eof = new_eof(arenas);
-                tokens.push(eof);
-                eof
-            }
+        let last = if let Some(last) = tokens.last() {
+            *last
+        } else {
+            let eof = new_eof(arenas);
+            tokens.push(eof);
+            eof
         };
         Self {
             arenas,

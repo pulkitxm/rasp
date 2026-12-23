@@ -18,7 +18,7 @@ use super::{BranchKind, IncludeGuardState, Target, UnwrappedLineParser, include_
 const MAX_EXPANSION_DEPTH: usize = 64;
 const MAX_MACRO_WORK: usize = 1_000_000;
 
-fn definition_call<'a>(tok: Tok<'a>) -> Option<Tok<'a>> {
+fn definition_call(tok: Tok<'_>) -> Option<Tok<'_>> {
     tok.macro_ctx
         .borrow()
         .as_ref()
@@ -255,8 +255,11 @@ impl<'a> UnwrappedLineParser<'a, '_> {
         }
         let mut should_push_comments_in_current_line = true;
         let start_of_trail = next.and_then(|next| {
-            (1..comments.len())
-                .find(|index| comments[*index].original_column.get() == next.original_column.get())
+            comments
+                .iter()
+                .skip(1)
+                .position(|tok| tok.original_column.get() == next.original_column.get())
+                .map(|before| before + 1)
         });
         for (index, tok) in comments.iter().enumerate() {
             let continues =

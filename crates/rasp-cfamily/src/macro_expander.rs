@@ -200,7 +200,9 @@ impl<'a> MacroExpander<'a> {
             result.push(new);
         }
         if let [.., last, _] = result.as_slice() {
-            if let Some(expansion) = result[0].macro_ctx.borrow_mut().as_mut() {
+            if let Some(first) = result.first()
+                && let Some(expansion) = first.macro_ctx.borrow_mut().as_mut()
+            {
                 expansion.start_of_expansion += 1;
             }
             if let Some(expansion) = last.macro_ctx.borrow_mut().as_mut() {

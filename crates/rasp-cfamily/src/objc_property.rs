@@ -10,9 +10,10 @@ use rustc_hash::FxHashMap;
 use crate::analyzer::{Analyzer, Context};
 use crate::kinds::{Kind, ObjC, TT};
 use crate::line::{Line, LineType};
+use crate::numbers::saturate;
 use crate::replacements::{Replacement, Replacements};
 use crate::style::FormatStyle;
-use crate::token::Tok;
+use crate::token::{FormatToken, Tok};
 
 struct PropertyEntry<'a> {
     index: usize,
@@ -40,7 +41,7 @@ impl ObjCPropertyAttributeOrderFixer {
         if let Some(&ordinal) = self.sort_order.get(attribute) {
             return ordinal;
         }
-        let ordinal = self.sort_order.len() as u32;
+        let ordinal = saturate(self.sort_order.len());
         self.sort_order.insert(attribute.to_owned(), ordinal);
         ordinal
     }
@@ -118,7 +119,7 @@ impl ObjCPropertyAttributeOrderFixer {
         let Some(l_paren) = tok
             .nxt()
             .filter(|property| property.is(ObjC::Property))
-            .and_then(|property| property.next_non_comment())
+            .and_then(FormatToken::next_non_comment)
             .filter(|l_paren| l_paren.is(Kind::LParen))
         else {
             return;

@@ -26,7 +26,7 @@ use crate::style::{
     QualifierAlignmentStyle, ReferenceAlignmentStyle, RemoveParenthesesStyle,
     RequiresClausePositionStyle, SeparateDefinitionStyle, SortUsingDeclarationsOptions,
 };
-use crate::token::{OptTok, PackingKind};
+use crate::token::{FormatToken, OptTok, PackingKind};
 use crate::token_passes::{
     BracesInserter, BracesRemover, EnumTrailingCommaEditor, ObjCHeaderStyleGuesser, ParensRemover,
     SemiRemover,
@@ -173,7 +173,7 @@ fn count_variable_alignments(lines: &[Line<'_>]) -> i32 {
             }
 
             let followed_by_name = tok.is_some_and(|next| next.has_ident.get());
-            let space_after = tok.is_some_and(|next| next.has_whitespace_before());
+            let space_after = tok.is_some_and(FormatToken::has_whitespace_before);
 
             if (!preceded_by_name && !followed_by_name)
                 || (preceded_by_name && followed_by_name && space_before == space_after)
@@ -242,15 +242,17 @@ impl Runner<'_> {
 
 fn splits_a_word(code: &str) -> bool {
     let is_word = |byte: u8| byte.is_ascii_alphanumeric() || byte == b'_';
-    let bytes = code.as_bytes();
-    code.match_indices('\\').any(|(at, _)| {
-        let after = bytes[at + 1..]
-            .iter()
-            .position(|byte| !byte.is_ascii_whitespace())
-            .map(|skipped| at + 1 + skipped);
-        at > 0
-            && is_word(bytes[at - 1])
-            && after.is_some_and(|after| after > at + 1 && is_word(bytes[after]))
+    let mut parts = code.split('\\');
+    let mut before = parts.next().unwrap_or("");
+    parts.any(|after| {
+        let is_split = before.bytes().next_back().is_some_and(is_word)
+            && after.starts_with(|c: char| c.is_ascii_whitespace())
+            && after
+                .bytes()
+                .find(|byte| !byte.is_ascii_whitespace())
+                .is_some_and(is_word);
+        before = after;
+        is_split
     })
 }
 

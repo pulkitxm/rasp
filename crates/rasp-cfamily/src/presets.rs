@@ -3,7 +3,31 @@ Part of the LLVM Project, under the Apache License v2.0 with LLVM Exceptions.
 Translated to Rust and changed for rasp. */
 
 use crate::kinds::Prec;
-use crate::style::*;
+use crate::style::{
+    AlignConsecutiveStyle, ArrayInitializerAlignmentStyle, AttributeBreakingStyle,
+    BinPackArgumentsStyle, BinPackParametersStyle, BinPackStyle, BinaryOperatorStyle,
+    BitFieldColonSpacingStyle, BraceBreakingStyle, BraceWrapping,
+    BraceWrappingAfterControlStatementStyle, BracedListStyle, BreakBeforeConceptDeclarationsStyle,
+    BreakBeforeInlineASMColonStyle, BreakBeforeNoexceptSpecifierStyle, BreakBeforeReturnTypeStyle,
+    BreakBinaryOperationsOptions, BreakConstructorInitializersStyle, BreakInheritanceListStyle,
+    BreakTemplateDeclarationsStyle, DAGArgStyle, DefinitionReturnTypeBreakingStyle,
+    EmptyLineAfterAccessModifierStyle, EmptyLineBeforeAccessModifierStyle, EnumTrailingCommaStyle,
+    EscapedNewlineAlignmentStyle, FormatStyle, IncludeBlocksStyle, IncludeCategory,
+    IndentExternBlockStyle, IndentGotoLabelStyle, IntegerLiteralSeparatorStyle,
+    JavaScriptQuoteStyle, KeepEmptyLinesStyle, LambdaBodyIndentationKind, LanguageKind,
+    LanguageStandard, LineEndingStyle, MainIncludeCharDiscriminator, NamespaceIndentationKind,
+    NumericLiteralCaseStyle, OperandAlignmentStyle, PPDirectiveIndentStyle, PackArgumentsStyle,
+    PackConstructorInitializersStyle, PackParametersStyle, PointerAlignmentStyle,
+    QualifierAlignmentStyle, RawStringFormat, ReferenceAlignmentStyle, ReflowCommentsStyle,
+    RemoveParenthesesStyle, RequiresClausePositionStyle, RequiresExpressionIndentationKind,
+    ReturnTypeBreakingStyle, SeparateDefinitionStyle, ShortBlockStyle,
+    ShortCaseStatementsAlignmentStyle, ShortFunctionStyle, ShortIfStyle, ShortLambdaStyle,
+    ShortRecordStyle, SortIncludesOptions, SortJavaStaticImportOptions,
+    SortUsingDeclarationsOptions, SpaceAroundPointerQualifiersStyle, SpaceBeforeParensCustom,
+    SpaceBeforeParensStyle, SpaceInEmptyBracesStyle, SpacesInAnglesStyle, SpacesInLineComment,
+    SpacesInParensCustom, SpacesInParensStyle, TrailingCommaStyle, TrailingCommentsAlignmentKinds,
+    TrailingCommentsAlignmentStyle, UseTabStyle, WrapNamespaceBodyWithEmptyLinesStyle,
+};
 
 const EMPTY_ONLY: ShortFunctionStyle = ShortFunctionStyle {
     empty: true,
@@ -136,7 +160,7 @@ pub fn expand_presets_space_before_parens(style: &mut FormatStyle) {
             options.after_if_macros = true;
         }
         SpaceBeforeParensStyle::ControlStatementsExceptControlMacros => {
-            options.after_control_statements = true
+            options.after_control_statements = true;
         }
         SpaceBeforeParensStyle::NonEmptyParentheses => options.before_non_empty_parentheses = true,
         SpaceBeforeParensStyle::Never
@@ -231,7 +255,7 @@ pub fn llvm_style(language: LanguageKind) -> FormatStyle {
     style.break_string_literals = true;
     style.break_template_declarations = BreakTemplateDeclarationsStyle::MultiLine;
     style.column_limit = 80;
-    style.comment_pragmas = "^ IWYU pragma:".to_owned();
+    "^ IWYU pragma:".clone_into(&mut style.comment_pragmas);
     style.compact_namespaces = false;
     style.constructor_initializer_indent_width = 4;
     style.continuation_indent_width = 4;
@@ -251,7 +275,7 @@ pub fn llvm_style(language: LanguageKind) -> FormatStyle {
         ("^(<|\"(gtest|gmock|isl|json)/)", 3),
         (".*", 1),
     ]);
-    style.include_style.include_is_main_regex = "(Test)?$".to_owned();
+    "(Test)?$".clone_into(&mut style.include_style.include_is_main_regex);
     style.include_style.main_include_char = MainIncludeCharDiscriminator::Quote;
     style.indent_access_modifiers = false;
     style.indent_case_blocks = false;
@@ -419,7 +443,7 @@ pub fn google_style(language: LanguageKind) -> FormatStyle {
         ("^<.*", 2),
         (".*", 3),
     ]);
-    style.include_style.include_is_main_regex = "([-_](test|unittest))?$".to_owned();
+    "([-_](test|unittest))?$".clone_into(&mut style.include_style.include_is_main_regex);
     style.indent_case_labels = true;
     style.keep_empty_lines.at_start_of_block = false;
     style.objc_bin_pack_protocol_list = BinPackStyle::Never;
@@ -479,7 +503,7 @@ pub fn google_style(language: LanguageKind) -> FormatStyle {
         style.allow_short_lambdas_on_a_single_line = ShortLambdaStyle::Empty;
         style.always_break_before_multiline_strings = false;
         style.break_before_ternary_operators = false;
-        style.comment_pragmas = "(taze:|^/[ \t]*<|tslint:|@see)".to_owned();
+        "(taze:|^/[ \t]*<|tslint:|@see)".clone_into(&mut style.comment_pragmas);
         style.java_script_quotes = JavaScriptQuoteStyle::Single;
         style.java_script_wrap_imports = false;
         style.max_empty_lines_to_keep = 3;

@@ -12,7 +12,7 @@ use crate::line::Line;
 use crate::posix_regex::PosixRegex;
 use crate::replacements::{Replacement, Replacements};
 use crate::style::FormatStyle;
-use crate::token::{OptTok, Tok};
+use crate::token::{FormatToken, OptTok, Tok};
 use crate::verify::{labels_only_a_namespace, name_parts};
 
 static NAMESPACE_COMMENT: LazyLock<PosixRegex> = LazyLock::new(|| {
@@ -80,7 +80,7 @@ fn compute_name(namespace_tok: Tok<'_>) -> String {
     let mut name = String::new();
     let mut tok = namespace_tok.next_non_comment();
     if namespace_tok.is(TT::NamespaceMacro) {
-        tok = tok.and_then(|current| current.next_non_comment());
+        tok = tok.and_then(FormatToken::next_non_comment);
         while let Some(current) = tok
             && current.is_none_of((Kind::RParen, Kind::Comma))
         {
@@ -258,8 +258,10 @@ pub fn namespace_token<'a>(line: Line<'a>, lines: &[Line<'a>]) -> Option<Tok<'a>
     }
     let start_line_index = line.matching_opening_block_line_index.get()?;
     let mut namespace_tok = lines.get(start_line_index)?.first;
-    if namespace_tok.is(Kind::LBrace) && start_line_index > 0 {
-        let previous = lines[start_line_index - 1];
+    if namespace_tok.is(Kind::LBrace)
+        && let Some(before) = start_line_index.checked_sub(1)
+        && let Some(previous) = lines.get(before)
+    {
         namespace_tok = previous.first;
         if previous.ends_with((Kind::Semi,)) {
             return None;

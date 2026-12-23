@@ -20,7 +20,7 @@ fn names_a_variable(name: Tok<'_>) -> bool {
     starts_a_declaration(codes.map(|code| (!code.contains('"')).then_some(code)))
 }
 
-fn codes_before<'a>(tok: Tok<'a>) -> impl Iterator<Item = &'a str> {
+fn codes_before(tok: Tok<'_>) -> impl Iterator<Item = &str> {
     std::iter::successors(tok.prev(), |tok| tok.prev())
         .filter(|tok| tok.is_not(Kind::Comment))
         .map(|tok| tok.text.get())

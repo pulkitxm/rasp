@@ -6,7 +6,7 @@ Translated to Rust and changed for rasp. */
 use crate::annotating_parser::is_cpp_attribute;
 use crate::kinds::{Kind, LangOpts, TT};
 use crate::line::Line;
-use crate::token::{OptTok, Tok};
+use crate::token::{FormatToken, OptTok, Tok};
 
 fn skip_operator_name<'a>(lang: &LangOpts, start: Option<Tok<'a>>) -> Option<Tok<'a>> {
     let mut cursor = start;
@@ -43,16 +43,12 @@ fn skip_operator_name<'a>(lang: &LangOpts, start: Option<Tok<'a>>) -> Option<Tok
     None
 }
 
-fn find_parameter_list<'a>(
-    lang: &LangOpts,
-    current: Tok<'a>,
-    is_cpp: bool,
-) -> Option<Option<Tok<'a>>> {
+fn find_parameter_list<'a>(lang: &LangOpts, current: Tok<'a>, is_cpp: bool) -> Option<Tok<'a>> {
     let mut cursor = current.nxt();
     while let Some(next) = cursor
         && next.starts_sequence((Kind::Hashhash, Kind::Identifier))
     {
-        cursor = next.nxt().and_then(|after| after.nxt());
+        cursor = next.nxt().and_then(FormatToken::nxt);
     }
     while let Some(next) = cursor {
         if next.is(TT::TemplateOpener)
@@ -62,7 +58,7 @@ fn find_parameter_list<'a>(
         } else if next.is(Kind::Coloncolon) {
             let after = next.nxt()?;
             if after.is(Kind::KwOperator) {
-                return Some(skip_operator_name(lang, after.nxt()));
+                return skip_operator_name(lang, after.nxt());
             }
             if after.is_not(Kind::Identifier) {
                 return None;
@@ -76,7 +72,7 @@ fn find_parameter_list<'a>(
             return None;
         }
     }
-    Some(cursor)
+    cursor
 }
 
 pub(super) fn is_function_declaration_name<'a>(
@@ -117,10 +113,7 @@ pub(super) fn is_function_declaration_name<'a>(
         if current.is_not(TT::StartOfName) || current.nesting_level.get() != 0 {
             return false;
         }
-        match find_parameter_list(lang, current, is_cpp) {
-            Some(next) => next,
-            None => return false,
-        }
+        find_parameter_list(lang, current, is_cpp)
     };
 
     let Some(next) = next.filter(|next| next.is(Kind::LParen)) else {
@@ -170,11 +163,11 @@ pub(super) fn is_function_declaration_name<'a>(
     false
 }
 
-pub(super) fn find_return_type_start<'a>(line: Line<'a>) -> Option<Tok<'a>> {
+pub(super) fn find_return_type_start(line: Line<'_>) -> Option<Tok<'_>> {
     let mut start = Some(line.first_non_comment()?);
 
     if start.is(Kind::KwTemplate) {
-        let mut opener = start.and_then(|tok| tok.nxt());
+        let mut opener = start.and_then(FormatToken::nxt);
         while let Some(tok) = opener
             && tok.is_not(TT::TemplateOpener)
         {
@@ -189,7 +182,7 @@ pub(super) fn find_return_type_start<'a>(line: Line<'a>) -> Option<Tok<'a>> {
         {
             start = tok.nxt();
         }
-        start = start.and_then(|tok| tok.nxt());
+        start = start.and_then(FormatToken::nxt);
     }
 
     while let Some(tok) = start {
@@ -198,7 +191,7 @@ pub(super) fn find_return_type_start<'a>(line: Line<'a>) -> Option<Tok<'a>> {
         {
             let next = tok.nxt();
             start = if next.is(Kind::LParen)
-                && let Some(closer) = next.and_then(|next| next.matching())
+                && let Some(closer) = next.and_then(FormatToken::matching)
             {
                 closer.nxt()
             } else {

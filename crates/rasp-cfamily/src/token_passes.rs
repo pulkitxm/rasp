@@ -101,7 +101,7 @@ fn replace_token(tok: Tok<'_>, next: Option<Tok<'_>>, result: &mut Replacements,
     let _ = result.add(Replacement::range(start, tok.end_loc(), text));
 }
 
-fn unfinalized<'a>(line: Line<'a>) -> impl Iterator<Item = Tok<'a>> {
+fn unfinalized(line: Line<'_>) -> impl Iterator<Item = Tok<'_>> {
     std::iter::successors(Some(line.first), |tok| tok.nxt()).take_while(|tok| !tok.finalized.get())
 }
 
@@ -233,7 +233,7 @@ impl Analyzer for SemiRemover {
     }
 }
 
-fn remove_semi<'a>(annotator: &TokenAnnotator<'_>, lines: &[Line<'a>], result: &mut Replacements) {
+fn remove_semi(annotator: &TokenAnnotator<'_>, lines: &[Line<'_>], result: &mut Replacements) {
     let is_preceded_by_function_r_brace = |tok: Tok<'_>| {
         tok.prev()
             .filter(|previous| previous.is(Kind::RBrace))

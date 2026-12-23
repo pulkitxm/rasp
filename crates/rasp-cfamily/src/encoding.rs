@@ -3,6 +3,8 @@
 Part of the LLVM Project, under the Apache License v2.0 with LLVM Exceptions.
 Translated to Rust and changed for rasp. */
 
+use crate::numbers::saturate;
+
 static PRINTABLE: [u32; 1484] = [
     0x0020, 0x007e, 0x00a0, 0x00ac, 0x00ae, 0x0377, 0x037a, 0x037f, 0x0384, 0x038a, 0x038c, 0x038c,
     0x038e, 0x03a1, 0x03a3, 0x052f, 0x0531, 0x0556, 0x0558, 0x058f, 0x0591, 0x05c9, 0x05d0, 0x05ea,
@@ -268,7 +270,7 @@ fn column_width_utf8(text: &str) -> Option<u32> {
         .bytes()
         .take_while(|&byte| byte > 31 && byte < 127)
         .count();
-    let mut width = ascii as u32;
+    let mut width = saturate(ascii);
     for c in text.get(ascii..)?.chars() {
         width += if c.is_ascii() {
             if c.is_ascii_control() {
@@ -284,7 +286,7 @@ fn column_width_utf8(text: &str) -> Option<u32> {
 
 #[must_use]
 pub fn column_width(text: &str) -> u32 {
-    column_width_utf8(text).unwrap_or(text.len() as u32)
+    column_width_utf8(text).unwrap_or_else(|| saturate(text.len()))
 }
 
 #[must_use]
@@ -328,19 +330,14 @@ pub fn escape_sequence_length(text: &str) -> u32 {
         b'u' => 6,
         b'U' => 10,
         b'x' => {
-            2 + bytes
-                .iter()
-                .skip(2)
-                .take_while(|byte| byte.is_ascii_hexdigit())
-                .count() as u32
+            let digits = bytes.iter().skip(2);
+            let count = digits.take_while(|byte| byte.is_ascii_hexdigit()).count();
+            saturate(2 + count)
         }
         _ if is_oct_digit(second) => {
-            1 + bytes
-                .iter()
-                .skip(1)
-                .take(3)
-                .take_while(|byte| is_oct_digit(**byte))
-                .count() as u32
+            let digits = bytes.iter().skip(1).take(3);
+            let count = digits.take_while(|byte| is_oct_digit(**byte)).count();
+            saturate(1 + count)
         }
         _ => 1 + code_point_num_bytes(second),
     }

@@ -8,7 +8,7 @@ use crate::kinds::{Kind, Kw, LangOpts, TT};
 use crate::line::Line;
 use crate::replacements::{Replacement, Replacements};
 use crate::style::FormatStyle;
-use crate::token::{OptTok, Tok};
+use crate::token::{FormatToken, OptTok, Tok};
 
 #[derive(Debug, Clone, Default)]
 pub struct QualifierPasses {
@@ -355,7 +355,7 @@ impl<'q> LeftRightQualifierAlignmentFixer<'q> {
                 )) {
                     current
                         .next_non_comment()
-                        .and_then(|template| template.next_non_comment())
+                        .and_then(FormatToken::next_non_comment)
                 } else {
                     break;
                 };
@@ -459,7 +459,7 @@ impl<'q> LeftRightQualifierAlignmentFixer<'q> {
                 let preceding = if type_token.is(TT::TemplateCloser) {
                     type_token
                         .matching()
-                        .and_then(|opener| opener.previous_non_comment())
+                        .and_then(FormatToken::previous_non_comment)
                 } else {
                     start_of_nested_name(type_token)
                 };

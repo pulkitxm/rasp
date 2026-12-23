@@ -928,7 +928,7 @@ impl FormatStyle {
             .iter()
             .find(|(kind, _)| *kind == language)
             .map(|(_, style)| style.clone())?;
-        style.style_set = self.style_set.clone();
+        style.style_set.clone_from(&self.style_set);
         Some(style)
     }
 

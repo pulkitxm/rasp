@@ -315,15 +315,10 @@ impl<'s> TokenAnnotator<'s> {
         let style = self.style;
         if current.is(TT::LineComment) {
             if prev.is(BlockKind::BracedInit) && prev.opens_scope() {
-                current.spaces_required_before.set(
-                    if style.cpp11_braced_list_style == BracedListStyle::AlignFirstComment
-                        && !style.spaces_in_parens_options.other
-                    {
-                        0
-                    } else {
-                        1
-                    },
-                );
+                let is_aligned = style.cpp11_braced_list_style
+                    == BracedListStyle::AlignFirstComment
+                    && !style.spaces_in_parens_options.other;
+                current.spaces_required_before.set(u32::from(!is_aligned));
             } else {
                 current
                     .spaces_required_before
