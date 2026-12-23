@@ -1164,7 +1164,7 @@ impl<'a> Format<'a, JsFormatContext<'a>> for AssignmentLike<'a, '_> {
                 && !comments.has_comment_before(operator_end)
                 // Those next to a line break in front of the operator lead the value
                 && !comments.all_comments_in_range(self.left_end(), operator_end).any(|comment| {
-                    comment.preceded_by_newline() || comment.followed_by_newline()
+                    comment.preceded_by_newline() || comment.is_line()
                 })
                 && !run.iter().any(|comment| {
                     comments.is_suppression_comment(comment)
@@ -1189,7 +1189,7 @@ impl<'a> Format<'a, JsFormatContext<'a>> for AssignmentLike<'a, '_> {
                 || matches!(
                     self,
                     AssignmentLike::PropertyDefinition(_) | AssignmentLike::AccessorProperty(_)
-                ) && !printed_line_comment_before_operator)
+                ) && (!printed_line_comment_before_operator || !operator_line_run.is_empty()))
                 && (!operator_line_run.is_empty() || printed_line_comment_before_operator)
                 && right_leading_run.is_empty()
                 && !matches!(self, AssignmentLike::TSTypeAliasDeclaration(_));
