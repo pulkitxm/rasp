@@ -135,6 +135,18 @@ pub(crate) fn run(_: Invocation) -> Result<u8> {
     Ok(0)
 }
 
+pub(crate) type Linted = (
+    u8,
+    Option<(
+        Vec<crate::diagnostic::Diagnostic>,
+        Vec<crate::engine::ToolFailure>,
+    )>,
+);
+
+pub(crate) const fn lint(_: Invocation, _: &Path) -> Result<Linted> {
+    Ok((0, None))
+}
+
 pub(crate) fn run_here(_: Invocation) -> Result<u8> {
     Ok(0)
 }

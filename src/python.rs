@@ -23,6 +23,8 @@ use ruff_workspace::{FormatterSettings, Settings};
 
 use crate::cache::{Computed, ResultCache};
 use crate::config::Config;
+use crate::diagnostic::{Diagnostic, Severity};
+use crate::engine::ToolFailure;
 use crate::fmt::depth;
 use crate::ruff_capture::CHILD;
 
@@ -817,12 +819,71 @@ pub(crate) fn run(invocation: Invocation) -> Result<u8> {
 }
 
 pub(crate) fn run_here(invocation: Invocation) -> Result<u8> {
+    keeping_notebooks(invocation, |mode, args| {
+        Ok(code(match mode {
+            Mode::Format => crate::fmt::on_large_stacks(|| ruff::run(args))??,
+            Mode::Check => ruff::run(args)?,
+        }))
+    })
+}
+
+pub(crate) type Linted = (u8, Option<(Vec<Diagnostic>, Vec<ToolFailure>)>);
+
+pub(crate) fn lint(invocation: Invocation, root: &Path) -> Result<Linted> {
+    if invocation.notebook_stdout {
+        return lint_notebook_stdin(&invocation, root);
+    }
+    let (code, found) = keeping_notebooks(invocation, |_, args| {
+        let (status, found) = ruff::lint(args)?;
+        Ok((code(status), found))
+    })?;
+    Ok((code, found.map(|found| (findings(found, root), Vec::new()))))
+}
+
+fn lint_notebook_stdin(invocation: &Invocation, root: &Path) -> Result<Linted> {
+    let report = tempfile::NamedTempFile::new()?;
+    let mut args: Vec<OsString> = ["--output-format", "json", "--output-file"]
+        .into_iter()
+        .map(OsString::from)
+        .collect();
+    args.push(report.path().as_os_str().to_owned());
+    args.extend(invocation.user_args.iter().cloned());
+    let code = run(invocation.with_args(&args)?)?;
+    let json = std::fs::read_to_string(report.path())?;
+    Ok((code, crate::pipeline::parse_lint(&json, root, root)))
+}
+
+fn findings(found: Vec<ruff::Finding>, root: &Path) -> Vec<Diagnostic> {
+    let mut rebase = crate::pipeline::Rebase::new(root);
+    found
+        .into_iter()
+        .map(|finding| {
+            let place = |at: Option<ruff::Position>| at.map_or((1, 1), |at| (at.line, at.column));
+            let (line, column) = place(finding.start);
+            let (end_line, end_column) = place(finding.end);
+            Diagnostic {
+                rule: format!("ruff/{}", finding.code.as_deref().unwrap_or("syntax")),
+                severity: Severity::Error,
+                path: rebase.path(finding.path.as_deref().unwrap_or_default(), root),
+                line,
+                column,
+                end_line,
+                end_column,
+                message: finding.message,
+                source: None,
+                fixable: finding.fixable,
+            }
+        })
+        .collect()
+}
+
+fn keeping_notebooks<T>(
+    invocation: Invocation,
+    run: impl FnOnce(Mode, Args) -> Result<T>,
+) -> Result<T> {
     crate::child::watch_signals();
     let before = notebooks(&invocation)?;
-    let status = code(match invocation.mode {
-        Mode::Format => crate::fmt::on_large_stacks(|| ruff::run(invocation.args))??,
-        Mode::Check => ruff::run(invocation.args)?,
-    });
+    let done = run(invocation.mode, invocation.args)?;
     for Notebook {
         path,
         digest,
@@ -839,7 +900,7 @@ pub(crate) fn run_here(invocation: Invocation) -> Result<u8> {
             crate::write::replace(&path, sorted)?;
         }
     }
-    Ok(status)
+    Ok(done)
 }
 
 fn relay(mode: Mode, user_args: &[OsString]) -> Result<u8> {

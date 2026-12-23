@@ -1172,8 +1172,17 @@ pub(crate) fn walk(roots: &[PathBuf]) -> impl Iterator<Item = PathBuf> {
     })
 }
 
-pub(crate) fn walk_lintable(roots: &[PathBuf], vendored: bool) -> impl Iterator<Item = PathBuf> {
-    let workflows = paths(roots, |builder| {
+pub(crate) fn walk_builder(dirs: &[PathBuf]) -> Option<ignore::WalkBuilder> {
+    let (first, rest) = dirs.split_first()?;
+    let mut builder = ignore::WalkBuilder::new(first);
+    for dir in rest {
+        _ = builder.add(dir);
+    }
+    Some(builder)
+}
+
+pub(crate) fn workflows(roots: &[PathBuf]) -> impl Iterator<Item = PathBuf> {
+    paths(roots, |builder| {
         _ = builder
             .hidden(false)
             .git_ignore(false)
@@ -1184,17 +1193,7 @@ pub(crate) fn walk_lintable(roots: &[PathBuf], vendored: bool) -> impl Iterator<
                 _ => true,
             });
     })
-    .filter(|path| actions::is_workflow(path));
-    paths(roots, move |builder| {
-        _ = builder.hidden(false).filter_entry(move |entry| {
-            entry.file_name() != ".git"
-                && (vendored
-                    || entry.depth() == 0
-                    || !entry.file_type().is_some_and(|kind| kind.is_dir())
-                    || !engine::is_vendored(entry.path()))
-        });
-    })
-    .chain(workflows)
+    .filter(|path| actions::is_workflow(path))
 }
 
 pub(crate) fn paths(
@@ -1203,11 +1202,7 @@ pub(crate) fn paths(
 ) -> impl Iterator<Item = PathBuf> {
     let (files, dirs): (Vec<PathBuf>, Vec<PathBuf>) =
         roots.iter().cloned().partition(|root| root.is_file());
-    let walked = dirs.split_first().map(|(first, rest)| {
-        let mut builder = ignore::WalkBuilder::new(first);
-        for dir in rest {
-            _ = builder.add(dir);
-        }
+    let walked = walk_builder(&dirs).map(|mut builder| {
         configure(&mut builder);
         builder.build()
     });

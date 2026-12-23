@@ -23,12 +23,14 @@ use ruff_workspace::Settings;
 use crate::args::{
     AnalyzeCommand, AnalyzeGraphCommand, Args, CheckCommand, Command, FormatCommand,
 };
+pub use crate::findings::{Finding, Position};
 use crate::printer::{Flags as PrinterFlags, Printer};
 
 pub mod args;
 mod cache;
 mod commands;
 mod diagnostics;
+mod findings;
 mod printer;
 pub mod resolve;
 mod stdin;
@@ -128,6 +130,28 @@ fn resolve_default_files(files: Vec<PathBuf>, is_stdin: bool) -> Vec<PathBuf> {
 }
 
 pub fn run(args: Args) -> Result<ExitStatus> {
+    set_up(&args)?;
+    run_command(args)
+}
+
+pub fn lint(args: Args) -> Result<(ExitStatus, Option<Vec<Finding>>)> {
+    set_up(&args)?;
+    let Args {
+        command,
+        global_options,
+    } = args;
+    let mut findings = None;
+    let status = match command {
+        Command::Check(args) => check_into(args, global_options, Some(&mut findings))?,
+        command => run_command(Args {
+            command,
+            global_options,
+        })?,
+    };
+    Ok((status, findings))
+}
+
+fn set_up(args: &Args) -> Result<()> {
     // Set color before so all outputs are properly colored
     let color = TerminalColor::resolve(args.global_options.color);
     colored::control::set_override(color.should_colorize(&io::stdout()));
@@ -158,8 +182,7 @@ pub fn run(args: Args) -> Result<ExitStatus> {
     if !matches!(args.command, Command::Server { .. }) {
         set_up_logging(args.global_options.log_level())?;
     }
-
-    run_command(args)
+    Ok(())
 }
 
 /// Run a CLI command without reinstalling the process-wide logger and panic hook.
@@ -237,6 +260,14 @@ fn server(args: ServerCommand) -> Result<ExitStatus> {
 }
 
 pub fn check(args: CheckCommand, global_options: GlobalConfigArgs) -> Result<ExitStatus> {
+    check_into(args, global_options, None)
+}
+
+fn check_into(
+    args: CheckCommand,
+    global_options: GlobalConfigArgs,
+    findings: Option<&mut Option<Vec<Finding>>>,
+) -> Result<ExitStatus> {
     let (cli, config_arguments) = args.partition(global_options)?;
 
     // Construct the "default" settings. These are used when no `pyproject.toml`
@@ -254,6 +285,9 @@ pub fn check(args: CheckCommand, global_options: GlobalConfigArgs) -> Result<Exi
         }
         _ => Box::new(BufWriter::new(io::stdout())),
     };
+    if findings.is_some() {
+        colored::control::set_override(false);
+    }
     let stderr_writer = Box::new(BufWriter::new(io::stderr()));
 
     let is_stdin = is_stdin(&cli.files, cli.stdin_filename.as_deref());
@@ -456,7 +490,13 @@ pub fn check(args: CheckCommand, global_options: GlobalConfigArgs) -> Result<Exi
     } else {
         writer
     };
-    if cli.statistics {
+    if let Some(findings) = findings {
+        if config_arguments.log_level > LogLevel::Silent
+            && printer_flags.intersects(PrinterFlags::SHOW_VIOLATIONS)
+        {
+            *findings = Some(findings::collect(&diagnostics, preview));
+        }
+    } else if cli.statistics {
         printer.write_statistics(&diagnostics, &mut summary_writer)?;
     } else {
         printer.write_once(

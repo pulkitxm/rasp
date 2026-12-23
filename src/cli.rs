@@ -3,13 +3,14 @@ use std::ffi::OsString;
 use std::io::{IsTerminal, Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
+use std::sync::Arc;
 
 use anyhow::{Context, Result, bail};
 use clap::{Args, Parser, Subcommand};
 
 use crate::agents::{self, hook};
 use crate::config;
-use crate::diagnostic::Severity;
+use crate::diagnostic::{Diagnostic, Severity};
 use crate::engine::{self, Request};
 use crate::files::{self, FilesArgs};
 use crate::fmt;
@@ -25,6 +26,7 @@ use crate::ruff_capture;
 use crate::rules::{self, CATALOG};
 use crate::spell;
 use crate::style::{Style, plural, thousands};
+use crate::survey::{Languages, Survey, Surveys};
 use crate::tools;
 use crate::workspaces;
 
@@ -858,9 +860,28 @@ struct Setup {
     config: config::Config,
     overrides: Vec<String>,
     unreadable: Vec<Unreadable>,
+    surveys: Surveys,
 }
 
 impl Setup {
+    fn survey(&self, targets: &[PathBuf]) -> Arc<Survey> {
+        self.surveys.of(targets, self.config.files.vendored)
+    }
+
+    fn languages(&self, targets: &[PathBuf]) -> Languages {
+        let present: Vec<PathBuf> = targets
+            .iter()
+            .filter(|target| target.exists())
+            .cloned()
+            .collect();
+        if present.len() == targets.len()
+            && let Some(found) = self.survey(targets).languages()
+        {
+            return found;
+        }
+        languages(targets)
+    }
+
     fn flag(&self, name: &str) -> bool {
         self.extras.rest.iter().any(|arg| arg == name)
     }
@@ -922,6 +943,7 @@ fn setup(raw: Vec<OsString>, gone: Gone) -> Result<Setup> {
         config: loaded.config,
         overrides,
         unreadable,
+        surveys: Surveys::default(),
     })
 }
 
@@ -940,6 +962,7 @@ fn prepare_parsed(mode: python::Mode, setup: Setup, first: python::Invocation) -
         config,
         overrides,
         unreadable,
+        ..
     } = setup;
     let ruff_args: Vec<OsString> = extras
         .rest
@@ -1064,20 +1087,20 @@ fn lint_files(raw: Vec<OsString>) -> Result<ExitCode> {
     let script = oxlint::parse(&script_rest);
     let (ruff, mut script) = match (ruff, script) {
         (Err(error), Err(rejected)) => {
-            let (python, scripts) = languages(std::slice::from_ref(&setup.cwd));
-            if scripts && !python {
+            let found = setup.languages(std::slice::from_ref(&setup.cwd));
+            if found.scripts && !found.python {
                 return Ok(rejected.report());
             }
             error.exit()
         }
         (Err(error), Ok(script)) => {
-            if languages(&lint_targets(&setup)).0 {
+            if setup.languages(&lint_targets(&setup)).python {
                 error.exit()
             }
             (None, Some(script))
         }
         (Ok(ruff), Err(rejected)) => {
-            if languages(&lint_targets(&setup)).1 {
+            if setup.languages(&lint_targets(&setup)).scripts {
                 return Ok(rejected.report());
             }
             (Some(ruff), None)
@@ -1118,13 +1141,13 @@ fn lint_files(raw: Vec<OsString>) -> Result<ExitCode> {
         && script
             .as_ref()
             .is_some_and(|scripts| scripts.paths().is_empty())
-        && !languages(std::slice::from_ref(&setup.cwd)).1
+        && !setup.languages(std::slice::from_ref(&setup.cwd)).scripts
     {
         script = None;
     }
     if ruff.as_ref().is_none_or(|python| !python.stdin) {
-        let (has_python, has_scripts) = languages(&lint_targets(&setup));
-        if !has_python && !has_scripts && !external_files(&setup)?.is_empty() {
+        let found = setup.languages(&lint_targets(&setup));
+        if !found.python && !found.scripts && !external_files(&setup)?.is_empty() {
             return finish_lint(setup, None, None, to_file);
         }
     }
@@ -1134,10 +1157,10 @@ fn lint_files(raw: Vec<OsString>) -> Result<ExitCode> {
         } else {
             scripts.paths().iter().map(|p| setup.cwd.join(p)).collect()
         };
-        let (has_python, has_scripts) = languages(&targets);
-        if !has_scripts {
+        let found = setup.languages(&targets);
+        if !found.scripts {
             script = None;
-        } else if !has_python && ruff.as_ref().is_some_and(|python| !python.stdin) {
+        } else if !found.python && ruff.as_ref().is_some_and(|python| !python.stdin) {
             return finish_lint(setup, None, script, to_file);
         }
     }
@@ -1206,12 +1229,18 @@ fn scan(setup: &Setup, python: bool, scripts: bool) -> Result<Scan> {
     let mut external = Vec::new();
     let mut checked = HashSet::new();
     let mut canonical = crate::canonical::Canonical::default();
-    for path in tools::walk_lintable(&targets, setup.config.files.vendored) {
+    let survey = setup.survey(&targets);
+    let found = survey
+        .files()
+        .iter()
+        .filter(|entry| entry.is_file())
+        .map(|entry| entry.path().to_path_buf());
+    for path in found.chain(tools::workflows(&targets).filter(|path| path.is_file())) {
         let linted = tools::linter(&path).is_some();
         let lintable = linted
             || (python && python::is_python(&path))
             || (scripts && oxlint::is_lintable(&path));
-        if !lintable || !path.is_file() {
+        if !lintable {
             continue;
         }
         let path = if linted || resolve {
@@ -1404,35 +1433,53 @@ fn project_engines(cwd: &Path) -> usize {
     usize::from(python) + usize::from(scripts) + usize::from(external)
 }
 
+type Linted = (Vec<Diagnostic>, Vec<engine::ToolFailure>);
+
 struct Reports {
     code: u8,
     external: Option<engine::Outcome>,
+    python: Option<Linted>,
     json: String,
 }
 
 impl Reports {
+    const fn is_empty(&self) -> bool {
+        self.external.is_none() && self.python.is_none() && self.json.is_empty()
+    }
+
     fn outcome(self, setup: &Setup) -> Result<engine::Outcome, Box<Self>> {
         let parsed = if self.json.trim().is_empty() {
             Some((Vec::new(), Vec::new()))
         } else {
             pipeline::parse_lint(&self.json, &setup.root, &setup.cwd)
         };
-        let Some((found, failed)) = parsed else {
+        let Some(scripts) = parsed else {
             return Err(Box::new(self));
         };
         let mut outcome = self.external.unwrap_or_default();
         pipeline::resolve_links(&mut outcome.diagnostics, &setup.root);
-        outcome.diagnostics.extend(found);
+        for (found, failed) in [scripts, self.python.unwrap_or_default()] {
+            outcome.diagnostics.extend(found);
+            outcome.failed.extend(failed);
+        }
         outcome.diagnostics.sort();
-        outcome.failed.extend(failed);
         Ok(outcome)
     }
 
-    fn write_unread(&self, out: &mut dyn Write, setup: &Setup) -> Result<()> {
+    fn write_unread(self, out: &mut dyn Write, setup: &Setup) -> Result<()> {
+        let python = self.python.map(|(diagnostics, failed)| engine::Outcome {
+            diagnostics,
+            failed,
+            ..engine::Outcome::default()
+        });
+        let root = setup.root.to_string_lossy();
         if let Some(external) = &self.external {
-            output::render(out, Format::Json, external, &setup.root.to_string_lossy())?;
+            output::render(out, Format::Json, external, &root)?;
         }
         out.write_all(self.json.as_bytes())?;
+        if let Some(python) = &python {
+            output::render(out, Format::Json, python, &root)?;
+        }
         Ok(())
     }
 }
@@ -1465,47 +1512,21 @@ fn engine_reports(
             codes.push(setup.forgiven(script_report(setup, script, &mut json)?));
         }
     }
+    let mut python = None;
     if let Some(first) = ruff {
-        let report = tempfile::tempdir()?;
-        let file = report.path().join("ruff.json");
-        let flags = [
-            OsString::from("--output-format"),
-            OsString::from("json"),
-            OsString::from("--output-file"),
-            file.clone().into_os_string(),
-        ];
-        let with_flags = |args: &[OsString]| -> Vec<OsString> {
-            flags.iter().cloned().chain(without_format(args)).collect()
-        };
-        let first = python::parse(
-            python::Mode::Check,
-            &with_flags(&first.user_args),
-            &setup.overrides,
-        )?;
         let mut ruff_setup = setup.clone();
-        ruff_setup.extras.rest = with_flags(&engine_args(&setup.extras.rest).0);
+        ruff_setup.extras.rest = engine_args(&setup.extras.rest).0;
         let mut prepared = prepare_parsed(python::Mode::Check, ruff_setup, first)?;
         if let Some(invocation) = prepared.invocation.take() {
-            match python::run(invocation) {
-                Ok(code) => {
+            match python::lint(invocation, &setup.root) {
+                Ok((code, found)) => {
                     codes.push(code);
-                    if let Ok(mut found) = std::fs::File::open(&file) {
-                        _ = std::io::copy(&mut found, &mut json)?;
-                    }
+                    python = found;
                 }
                 Err(error) => {
                     codes.push(2);
                     writeln!(std::io::stderr().lock(), "rasp: {error:#}")?;
-                    let outcome = engine::Outcome {
-                        failed: vec![engine::ToolFailure::new("ruff", &error)],
-                        ..engine::Outcome::default()
-                    };
-                    output::render(
-                        &mut json,
-                        Format::Json,
-                        &outcome,
-                        &setup.root.to_string_lossy(),
-                    )?;
+                    python = Some((Vec::new(), vec![engine::ToolFailure::new("ruff", &error)]));
                 }
             }
         }
@@ -1513,6 +1534,7 @@ fn engine_reports(
     Ok(Reports {
         code: codes.into_iter().max().unwrap_or(0),
         external: external.map(|external| external.outcome),
+        python,
         json: String::from_utf8(json)
             .unwrap_or_else(|error| String::from_utf8_lossy(error.as_bytes()).into_owned()),
     })
@@ -1543,7 +1565,7 @@ fn merged_lint(
     let reports = engine_reports(setup, &scan.external, ruff, script)?;
     let code = reports.code;
     let mut out = std::io::BufWriter::new(std::io::stdout().lock());
-    if reports.external.is_none() && reports.json.is_empty() {
+    if reports.is_empty() {
         return Ok(ExitCode::from(code));
     }
     let mut found = match reports.outcome(setup) {
@@ -1626,8 +1648,8 @@ fn lint_to_file(
     script: Option<oxlint::Invocation>,
 ) -> Result<ExitCode> {
     let started = std::time::Instant::now();
-    let (python, scripts) = languages(&lint_targets(setup));
-    let scan = scan(setup, python, scripts)?;
+    let found = setup.languages(&lint_targets(setup));
+    let scan = scan(setup, found.python, found.scripts)?;
     let unreadable = unreadable_failures(setup, ruff.as_ref());
     let reports = engine_reports(setup, &scan.external, ruff, script)?;
     let code = reports.code;
@@ -1912,8 +1934,8 @@ fn lint_with(
             Format::Pretty | Format::Compact
         ))
     .then(|| {
-        let (python, scripts) = languages(&lint_targets(&setup));
-        scan(&setup, python, scripts).map(|scan| scan.checked)
+        let found = setup.languages(&lint_targets(&setup));
+        scan(&setup, found.python, found.scripts).map(|scan| scan.checked)
     })
     .transpose()?;
     let mut codes = vec![external];
@@ -1948,7 +1970,7 @@ fn lint_with(
     Ok(combine(&codes))
 }
 
-fn languages(targets: &[PathBuf]) -> (bool, bool) {
+fn languages(targets: &[PathBuf]) -> Languages {
     let mut python = false;
     let mut scripts = false;
     let (present, missing): (Vec<PathBuf>, Vec<PathBuf>) =
@@ -1957,10 +1979,10 @@ fn languages(targets: &[PathBuf]) -> (bool, bool) {
         python |= python::is_python(&path);
         scripts |= oxlint::is_lintable(&path);
         if python && scripts {
-            return (true, true);
+            break;
         }
     }
-    (python, scripts)
+    Languages { python, scripts }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
