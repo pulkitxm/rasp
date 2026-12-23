@@ -107,6 +107,25 @@ fn write_at_rule_contents<'a>(at_rule: &AtRule<'a>, f: &mut CssFormatter<'_, 'a>
         }
     }
 
+    if f.options().variant == crate::options::CssVariant::Less
+        && at_rule.block.is_none()
+        && let Some(value) = source
+            .slice_range(name_span.end, region_end)
+            .trim_ascii_start()
+            .strip_prefix(':')
+            .map(str::trim_ascii)
+    {
+        let comments = f.context().comments().iter_before(region_end).count();
+        if value.is_empty() || comments == 1 && value.starts_with("/*") && value.ends_with("*/") {
+            f.context().comments().take_before(region_end);
+            write!(f, [":", space(), text(value)]);
+            if !value.is_empty() {
+                write!(f, space());
+            }
+            write!(f, ";");
+            return;
+        }
+    }
     if at_rule.prelude.is_some()
         && value_tree::is_value_at_rule(name_raw)
         && value_tree::write_at_rule_value(

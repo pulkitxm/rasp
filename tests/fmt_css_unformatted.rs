@@ -1287,6 +1287,18 @@ fn a_raw_less_variable_is_printed_like_a_value() {
 }
 
 #[test]
+fn an_empty_less_variable_has_one_space() {
+    check(
+        "a.less",
+        "@a:;
+@b :   ;
+@c:/* c */;
+a{@d:;e:f}
+",
+    );
+}
+
+#[test]
 fn a_string_behind_an_escaped_comma_has_a_space() {
     check(
         "a.css",
