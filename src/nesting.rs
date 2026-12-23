@@ -1,3 +1,5 @@
+use std::sync::atomic::{AtomicBool, Ordering};
+
 use memchr::memmem;
 
 use rasp_write::stack;
@@ -13,6 +15,12 @@ const STACK_OF_AN_OPERATOR: usize = 1100;
 const STACK_OF_A_LETTER: usize = 300;
 const STACK_OF_A_LETTER_IF_LARGE: usize = 100;
 const AT_ONCE: usize = 255;
+
+static REFUSED_UNDER_A_LIMIT: AtomicBool = AtomicBool::new(false);
+
+pub(crate) fn refused_under_a_memory_limit() -> bool {
+    REFUSED_UNDER_A_LIMIT.load(Ordering::Relaxed)
+}
 
 pub(crate) fn levels_on(levels: usize, stack: usize) -> usize {
     let mebibytes = stack.min(stack::SMALLEST) >> 20;
@@ -107,6 +115,7 @@ pub(crate) fn python_too_deep(source: &str) -> Option<String> {
 
 fn reason(levels: usize, stack: usize) -> String {
     let under = if stack < stack::SMALLEST {
+        REFUSED_UNDER_A_LIMIT.store(true, Ordering::Relaxed);
         " under this memory limit"
     } else {
         ""

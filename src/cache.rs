@@ -696,6 +696,9 @@ impl ResultCache {
     }
 
     pub(crate) fn store<T: Serialize>(&self, pending: Pending, value: &T) {
+        if rasp_write::stack::smallest_in_use() < rasp_write::stack::SMALLEST {
+            return;
+        }
         let Ok(payload) = serde_json::to_vec(value) else {
             return;
         };

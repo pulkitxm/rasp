@@ -279,12 +279,13 @@ static WORKERS: LazyLock<Result<rayon::ThreadPool, String>> = LazyLock::new(|| {
     let flag = ASKED_THREADS.get().copied();
     let threads = worker_threads(flag, std::env::var("RAYON_NUM_THREADS").ok());
     rasp_write::stack::start(threads, |threads, stack| {
+        rasp_write::stack::probe(threads, stack).map_err(|error| error.to_string())?;
         rayon::ThreadPoolBuilder::new()
             .num_threads(threads)
             .stack_size(stack)
             .build()
+            .map_err(|error| error.to_string())
     })
-    .map_err(|error| error.to_string())
 });
 
 pub(crate) fn on_large_stacks<T: Send>(work: impl FnOnce() -> T + Send) -> Result<T> {
