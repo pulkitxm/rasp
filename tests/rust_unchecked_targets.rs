@@ -1289,6 +1289,7 @@ fn fixed_with(root: &Path, before_clippy: &str) -> (Linted, usize) {
     (fixed, runs)
 }
 
+#[cfg(unix)]
 const TWO_RETURNS: &str =
     "pub fn x() -> i32 {\n    return 1;\n}\n\npub fn y() -> i32 {\n    return 2;\n}\n";
 
