@@ -316,6 +316,7 @@ pub enum CssEmbeddedIn {
     /// An HTML `style` attribute's value: its declarations print on one line when they fit,
     /// the last `;` only when they do not.
     HtmlStyleAttribute,
+    HtmlStyleElement,
 }
 
 /// What a CSS source is parsed as.

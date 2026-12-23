@@ -16,9 +16,9 @@ use oxc_formatter_core::{
 use oxc_formatter_css::{CssEmbeddedIn, CssFormatOptions, CssVariant};
 use oxc_formatter_graphql::GraphqlFormatOptions;
 use oxc_formatter_htmlish::{
-    AstroExpressionPosition, CssInHtmlStyleAttribute, HtmlishEmbeddedIn, HtmlishFormatOptions,
-    HtmlishVariant, JsInAngularTemplate, JsInAstroExpression, JsInHtmlEventHandler,
-    JsInVueTemplate,
+    AstroExpressionPosition, CssInHtmlStyleAttribute, CssInHtmlStyleElement, HtmlishEmbeddedIn,
+    HtmlishFormatOptions, HtmlishVariant, JsInAngularTemplate, JsInAstroExpression,
+    JsInHtmlEventHandler, JsInVueTemplate,
 };
 use oxc_formatter_json::{JsonFormatOptions, JsonVariant};
 use oxc_formatter_markdown::{MarkdownFormatOptions, XxxInMarkdownCodeBlock};
@@ -384,6 +384,11 @@ fn dispatch<'a>(
                 .is_some()
             {
                 (variant, Some(CssEmbeddedIn::HtmlStyleAttribute))
+            } else if request
+                .parent_context_as::<CssInHtmlStyleElement>()
+                .is_some()
+            {
+                (variant, Some(CssEmbeddedIn::HtmlStyleElement))
             } else {
                 (variant, None)
             };

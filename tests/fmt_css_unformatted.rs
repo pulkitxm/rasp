@@ -1022,3 +1022,29 @@ b: \"x\" + {comment} $c + \"y\"; d: 1px + 2px {comment} * 3; }}
 ",
     );
 }
+
+#[test]
+fn a_comment_in_a_style_element_counts_with_its_whole_text() {
+    let comment = "/**
+   * The margin between the label and
+   * the checkbox should be on the bottom */";
+    let style = format!(
+        "<style>
+a {{ transform: scale(0.75); {comment}
+  color: red; transform: translate(1px, 2px) scale(0.75) {comment}; }}
+@media print {{ a {{ margin: calc(1px) 2px {comment} 3px }} }}
+</style>
+"
+    );
+    check("a.html", &style);
+    check("a.vue", &format!("<template><p>a</p></template>\n{style}"));
+    check(
+        "a.html",
+        "<p style=\"color: red; margin: 0\">a</p>
+<style>
+@media print { a { color: red } }
+b { margin: 0 }
+</style>
+",
+    );
+}
