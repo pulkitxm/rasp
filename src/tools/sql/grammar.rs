@@ -1,0 +1,102 @@
+use std::borrow::Cow;
+
+use sqruff_lib_core::dialects::Dialect;
+use sqruff_lib_core::dialects::init::DialectKind;
+use sqruff_lib_core::dialects::syntax::SyntaxKind;
+use sqruff_lib_core::helpers::ToMatchable as _;
+use sqruff_lib_core::parser::grammar::Ref;
+use sqruff_lib_core::parser::matchable::{Matchable, MatchableTrait as _};
+use sqruff_lib_core::parser::node_matcher::NodeMatcher;
+
+use self::notation::Notation;
+
+mod ansi;
+mod duckdb;
+mod mysql;
+mod notation;
+mod oracle;
+mod postgres;
+mod redshift;
+mod sparksql;
+mod sqlite;
+#[cfg(test)]
+mod tests;
+mod tsql;
+
+type Rules = &'static [&'static str];
+
+const fn rules(kind: DialectKind) -> Rules {
+    match kind {
+        DialectKind::Ansi => ansi::RULES,
+        DialectKind::Duckdb => duckdb::RULES,
+        DialectKind::Mysql | DialectKind::Mariadb => mysql::RULES,
+        DialectKind::Oracle => oracle::RULES,
+        DialectKind::Postgres => postgres::RULES,
+        DialectKind::Redshift => redshift::RULES,
+        DialectKind::Sparksql | DialectKind::Databricks => sparksql::RULES,
+        DialectKind::Sqlite => sqlite::RULES,
+        DialectKind::Tsql => tsql::RULES,
+        _ => &[],
+    }
+}
+
+pub(super) const fn extends(kind: DialectKind) -> bool {
+    !rules(kind).is_empty()
+}
+
+pub(super) fn extend(dialect: &mut Dialect) -> Vec<&'static str> {
+    let mut broken = Vec::new();
+    for rule in rules(dialect.name()) {
+        if add(dialect, rule).is_none() {
+            broken.push(*rule);
+        }
+    }
+    dialect.expand();
+    broken
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Change {
+    Replace,
+    Or,
+    Then,
+}
+
+fn add(dialect: &mut Dialect, rule: &'static str) -> Option<()> {
+    let (head, body) = rule.split_once('=')?;
+    let head = head.trim_end();
+    let (head, change) = match (head.strip_suffix('|'), head.strip_suffix('+')) {
+        (Some(head), _) => (head, Change::Or),
+        (_, Some(head)) => (head, Change::Then),
+        _ => (head, Change::Replace),
+    };
+    let (name, kind) = match head.split_once(':') {
+        Some((name, kind)) => (name.trim(), Some(kind.trim().parse::<SyntaxKind>().ok()?)),
+        None => (head.trim(), None),
+    };
+    let notation = Notation::read(body)?;
+    for word in notation.keywords {
+        if !dialect.sets("reserved_keywords").contains(word) {
+            dialect.add_keyword_to_set("unreserved_keywords", word);
+        }
+    }
+    let new = notation.matchable;
+    if let Some(kind) = kind {
+        let mut node = NodeMatcher::new(kind, |_| Ref::new("FileSegment").to_matchable());
+        node.replace(new);
+        dialect.add([(Cow::Borrowed(name), node.to_matchable().into())]);
+        return Some(());
+    }
+    let changed = match change {
+        Change::Replace => new,
+        Change::Or => notation::one_of(vec![inner(dialect, name), new]),
+        Change::Then => notation::sequence(vec![inner(dialect, name), new]),
+    };
+    dialect.replace_grammar(name, changed);
+    Some(())
+}
+
+fn inner(dialect: &Dialect, name: &str) -> Matchable {
+    let found = dialect.grammar(name);
+    found.match_grammar(dialect).unwrap_or(found)
+}
