@@ -583,10 +583,10 @@ the message gives the line. sqruff also has no indentation for these blocks and
 would move every line of them to the left. Inside such a routine rasp therefore
 leaves out `LT02`, and reports the other rules that move lines without fixing them.
 
-When that fails too, the file is no template and nothing that covers it names a
-dialect, only the text of the SQL files or a driver of some part of the project,
-rasp tries `postgres`, `sparksql` and `duckdb` and takes the first that can read
-the file. Other dialects are not among them, because
+When that fails too, only the text of the SQL files points to a dialect and the
+file is no template, rasp tries `postgres`, `sparksql` and `duckdb` and takes
+the first that can read the file. When a driver in some part of the project is the
+only sign, rasp tries `ansi` with the additions and none of these three. Other dialects are not among them, because
 their grammars in sqruff also read a lot of broken SQL.
 
 sqruff checks a fix by parsing the changed statement again. In the second reading

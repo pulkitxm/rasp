@@ -468,17 +468,22 @@ fn commands_of_psql_are_no_sign_of_mysql() {
 }
 
 #[test]
-fn a_driver_of_another_part_of_the_project_is_only_a_guess() {
-    let module = "aiosqlite==0.20.0\n";
-    let system = "ALTER SYSTEM SET work_mem = 30;\n";
-    let dir = project(&[("tool/requirements.txt", module), ("docker/a.sql", system)]);
-    assert_eq!(unread(dir.path()), Vec::<String>::new());
-    let said = note(dir.path());
-    assert!(said.contains("chose postgres for 1 file"), "{said}");
+fn a_driver_keeps_ansi_but_no_unrelated_dialect() {
     let pom = "<artifactId>mysql-connector-j</artifactId>\n";
     let other = "CREATE TABLE t (a INT, b LONG VARBINARY, PRIMARY KEY (a));\n";
     let dir = project(&[("app/pom.xml", pom), ("init/tables.sql", other)]);
     assert_eq!(unread(dir.path()), Vec::<String>::new());
+    for driver in ["pymysql==1.1.1\n", "aiosqlite==0.20.0\n"] {
+        for broken in [
+            "INSERT INTO users (id, name) VALUES\n(1, 'ann'),\n(2 'bob');\n",
+            "INSERT INTO users (id, name) VALUES\n(1, 'ann',),\n(2, 'bob');\n",
+            "UPDATE t SET a = FROM t INNER JOIN u ON t.a = u.a;\n",
+            "CREATE TABLE t AS SELECT FROM u;\n",
+        ] {
+            let dir = project(&[("app/requirements.txt", driver), ("x/q.sql", broken)]);
+            assert_eq!(unread(dir.path()).len(), 1, "{driver}{broken}");
+        }
+    }
 }
 
 #[test]

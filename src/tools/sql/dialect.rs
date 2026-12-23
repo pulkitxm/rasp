@@ -44,10 +44,17 @@ const MANIFESTS: &[&str] = &[
     "dbt_project.yml",
 ];
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Sign {
+    Proof,
+    Driver,
+    Syntax,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) struct Choice {
     pub(super) dialect: DialectKind,
-    pub(super) is_a_guess: bool,
+    pub(super) sign: Sign,
     why: String,
 }
 
@@ -102,7 +109,7 @@ pub(super) fn remember_failure(file: &Path, tried: Option<DialectKind>, first: O
     let dialect = tried.unwrap_or(DialectKind::Ansi);
     let because = |why: &str| Choice {
         dialect,
-        is_a_guess: true,
+        sign: Sign::Syntax,
         why: why.to_owned(),
     };
     let choice = match first {
@@ -281,7 +288,7 @@ impl Project {
         let source = source.filter(|source| !source.as_os_str().is_empty());
         Choice {
             dialect: evidence.dialect,
-            is_a_guess: false,
+            sign: Sign::Proof,
             why: on_one_line(&crate::slash::path(source.unwrap_or(&evidence.source))),
         }
     }
@@ -335,7 +342,7 @@ pub(super) fn others(text: &str, tried: &[Choice]) -> impl Iterator<Item = Choic
     let is_a_comment_elsewhere = has_slash_comments(text);
     let choice = |dialect| Choice {
         dialect,
-        is_a_guess: true,
+        sign: Sign::Syntax,
         why: "the first dialect that reads them".to_owned(),
     };
     OTHERS
@@ -350,9 +357,9 @@ pub(super) fn choices(file: &Path, text: &str) -> Vec<Choice> {
     let absolute = std::path::absolute(file).unwrap_or_else(|_| file.to_path_buf());
     let file = project::normal(dunce::simplified(&absolute));
     let project = Project::of(&file);
-    let of = |dialect, is_a_guess, why: &str| Choice {
+    let of = |dialect, sign, why: &str| Choice {
         dialect,
-        is_a_guess,
+        sign,
         why: why.to_owned(),
     };
     let covering = RANKS.iter().filter_map(|rank| {
@@ -366,22 +373,22 @@ pub(super) fn choices(file: &Path, text: &str) -> Vec<Choice> {
     choices.extend(names::dialects(inside).into_iter().map(|(dialect, name)| {
         of(
             dialect,
-            false,
+            Sign::Proof,
             &format!("the name `{}`", on_one_line(&name)),
         )
     }));
     let (clear, others) = syntax::dialects(text);
-    let syntax = |dialect| of(dialect, true, SYNTAX);
+    let syntax = |dialect| of(dialect, Sign::Syntax, SYNTAX);
     choices.extend(clear.map(syntax));
     let mut near = project.folders.iter().take(2);
     let around = near.find_map(|folder| *folder.neighbours);
-    choices.extend(around.map(|dialect| of(dialect, true, AROUND)));
+    choices.extend(around.map(|dialect| of(dialect, Sign::Syntax, AROUND)));
     choices.extend(RANKS.iter().filter_map(|rank| {
         let of_rank = |known: &&Evidence| known.rank == *rank;
         let mut evidence = project.evidence();
         let hint = evidence.find_map(|found| agreed(found.iter().filter(of_rank)))?;
         Some(Choice {
-            is_a_guess: true,
+            sign: Sign::Driver,
             ..project.because(hint)
         })
     }));

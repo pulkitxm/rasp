@@ -10,7 +10,7 @@ use sqruff_lib::ignore::IgnoreFile;
 use sqruff_lib_core::dialects::init::DialectKind;
 
 use self::config::{Settings, settings};
-use self::dialect::Choice;
+use self::dialect::{Choice, Sign};
 pub(crate) use self::dialect::{configure, take_note};
 use self::fixed::{Rewritten, Setup, UNPARSABLE, Use, same_code};
 use self::limits::Limits;
@@ -98,7 +98,8 @@ impl Reader<'_> {
             }
         }
         let hint = template::hint(text);
-        let is_a_guess = !is_set && choices.first().is_none_or(|choice| choice.is_a_guess);
+        let sign = choices.first().map_or(Sign::Syntax, |choice| choice.sign);
+        let is_a_guess = !is_set && sign != Sign::Proof;
         let mut furthest: Option<(usize, Settings, Option<DialectKind>)> = None;
         let mut read_more = |choice: Option<&Choice>| -> Result<Option<T>> {
             let settings = choice.map_or_else(|| settings.clone(), |choice| chosen(choice.dialect));
@@ -127,7 +128,7 @@ impl Reader<'_> {
         {
             return Ok((result, None));
         }
-        if is_a_guess && hint.is_none() {
+        if is_a_guess && sign == Sign::Syntax && hint.is_none() {
             for choice in dialect::others(text, &choices) {
                 if let Some(result) = read_more(Some(&choice))? {
                     dialect::remember(path, choice);
