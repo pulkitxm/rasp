@@ -708,21 +708,14 @@ fn mask_dotted_hyphens<'a>(
             _ => at += 1,
         }
     }
-    let mut masked = None;
-    for dot in in_values {
-        if !ends_with_number(&text[..dot]) {
-            masked.get_or_insert_with(|| text.to_owned()).replace_range(dot + 1..dot + 2, "_");
-        }
+    if in_values.is_empty() {
+        return Ok(text);
     }
-    Ok(masked.map_or(text, |masked| allocator.alloc_str(&masked)))
-}
-
-fn ends_with_number(before: &str) -> bool {
-    let rest = before.trim_end_matches(|c: char| {
-        c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '\\') || !c.is_ascii()
-    });
-    let word = before[rest.len()..].trim_start_matches('-');
-    !rest.ends_with('#') && word.starts_with(|c: char| c.is_ascii_digit())
+    let mut masked = text.to_owned();
+    for dot in in_values {
+        masked.replace_range(dot..dot + 2, "__");
+    }
+    Ok(allocator.alloc_str(&masked))
 }
 
 fn to_diagnostic(error: &oxc_css_parser::error::Error) -> OxcDiagnostic {
