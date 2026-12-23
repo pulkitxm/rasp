@@ -273,6 +273,32 @@ fn a_key_in_pieces_is_found_and_hidden() {
 }
 
 #[test]
+fn a_short_key_with_the_fixed_start_of_its_format_is_found() {
+    let dir = tempfile::tempdir().unwrap();
+    let start = "b3BlbnNzaC1rZXktdjEAAAAABG5vbmUAAAAEbm9uZQAAAAAAAAABAAAAMwAAAAtzc2gt";
+    let kind = "OPENSSH ";
+    let files = [
+        ("lines.pem", pieces(start, 20).join("\n")),
+        (
+            "marked.pem",
+            format!("\u{feff}{}", pieces(start, 20).join("\r\n")),
+        ),
+        ("joined.js", pieces(start, 20).join("' +\n  '")),
+    ];
+    for (file, body) in &files {
+        let text = format!(
+            "'{}\\n{body}\\n-----END {kind}PRIVATE KEY-----'",
+            header(kind)
+        );
+        std::fs::write(dir.path().join(file), text).unwrap();
+    }
+    let report = check(dir.path(), "compact");
+    for (file, _) in &files {
+        assert!(report.contains(&format!("{file}:")), "{file}: {report}");
+    }
+}
+
+#[test]
 fn code_after_a_header_is_no_key() {
     let dir = tempfile::tempdir().unwrap();
     let files = [
