@@ -4026,6 +4026,18 @@ x = /** @type {T} */ (a ? b : c) ? d : /** @type {T} */ (e ? f : ggggggggggggggg
 x = a ? /** @type {T} */ (e ? f : ggggggggggggggggggggggggggggggggggggggggggggg) : b;
 ";
 
+const ARROWS_BEHIND_A_COMMENT_IN_A_CHAIN: &str = "const joinError = (error) =>
+ /**
+  * @param {items} items
+  */(items, {   red,yellow})=>joinLabeledError(error?red(\"ERROR\"):yellow('WARNING'), items);
+const joinError = (error) =>
+ /** @param {items} items */(items, {   red,yellow})=>joinLabeledError(error?red(\"ERROR\"):yellow('WARNING'), items);
+const j = (error) => /* c */ (items) => a;
+const j = (error) =>
+/* c
+ */ (items) => a;
+";
+
 const SHORT_CHAINS: &str = "res.status(401).json({ aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa: 1, bbbbbbbbbbbbbbbbbbbbbbbbbbbbbb: 2 });
 const a = { b: jest.fn().mockReturnValue({ aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa: () => 1, bbbbbbbbbbbbbbbbbbbb: 2 }) };
 this.a(1).json({ aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa: 1, bbbbbbbbbbbbbbbbbbbbbbbbbbbbbb: 2 });
@@ -5289,6 +5301,11 @@ fn a_type_cast_behind_a_logical_operator_goes_on_its_own_line() {
 #[test]
 fn the_branches_of_a_ternary_in_a_type_cast_are_indented() {
     assert_matches_prettier("a.js", TERNARIES_IN_A_TYPE_CAST);
+}
+
+#[test]
+fn an_arrow_behind_a_comment_in_a_chain_stays_on_its_line() {
+    assert_matches_prettier("a.js", ARROWS_BEHIND_A_COMMENT_IN_A_CHAIN);
 }
 
 fn assert_keeps(name: &str, source: &str) {

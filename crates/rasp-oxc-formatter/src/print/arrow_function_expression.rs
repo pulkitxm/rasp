@@ -108,6 +108,7 @@ impl<'a, 'b> FormatJsArrowFunctionExpression<'a, 'b> {
                                 arrow,
                                 self.options.call_argument_layout.is_some(),
                                 true,
+                                false,
                                 self.options.cache_mode
                             ),
                             space(),
@@ -546,6 +547,7 @@ impl<'a> Format<'a, JsFormatContext<'a>> for ArrowChain<'a, '_> {
                                     arrow,
                                     is_grouped_call_arg_layout,
                                     is_first,
+                                    should_format_comments,
                                     self.options.cache_mode
                                 )
                             ]
@@ -786,6 +788,7 @@ fn format_signature<'a, 'b>(
     arrow: &'b AstNode<'b, 'a, ArrowFunctionExpression<'a>>,
     is_grouped_call_argument: bool,
     is_first_in_chain: bool,
+    is_behind_comments: bool,
     cache_mode: FunctionCacheMode,
 ) -> impl Format<'a, JsFormatContext<'a>> + 'b {
     format_with(move |f| {
@@ -836,7 +839,9 @@ fn format_signature<'a, 'b>(
                     // that the parameter group only tries to write on a single
                     // line and can't break pre-emptively without also causing
                     // the parent (i.e., this ArrowChain) to break first.
-                    (!is_first_in_chain).then_some(soft_line_break_or_space()),
+                    // It stands in front of the comments of the arrow.
+                    (!is_first_in_chain && !is_behind_comments)
+                        .then_some(soft_line_break_or_space()),
                     format_head
                 ]
             );
