@@ -261,6 +261,15 @@ fn a_directive_and_a_comment_inside_a_value_keep_their_spelling() {
             CODE,
             format!("/* exported {word}, that, with */\nlet a = 1;\n"),
         ),
+    ];
+    assert_kept(&files);
+}
+
+#[test]
+fn indented_text_and_other_lines_in_a_comment_keep_their_spelling() {
+    let line = sentence();
+    let word = the();
+    let files = [
         ("bga.c", CODE, format!("/*\n\t\t{line}\n*/\nint a;\n")),
         (
             "bgb.jsx",

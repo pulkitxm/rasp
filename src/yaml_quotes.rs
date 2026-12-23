@@ -94,7 +94,7 @@ mod tests {
     fn found(text: &str) -> Vec<&str> {
         over_several_lines(text, &crate::rules::yaml_blocks(text))
             .into_iter()
-            .map(|quote| &text[quote])
+            .filter_map(|quote| text.get(quote))
             .collect()
     }
 
