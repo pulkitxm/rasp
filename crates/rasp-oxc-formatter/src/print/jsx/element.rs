@@ -46,6 +46,10 @@ impl<'a> AnyJsxTagWithChildren<'a, '_> {
     }
 
     fn has_following_node(&self) -> bool {
+        // The next attribute stands behind the braces: `<a b={(<c /> // d⏎) /* e */} f />`
+        if matches!(self.parent(), AstNodes::JSXExpressionContainer(_)) {
+            return false;
+        }
         match self {
             Self::Element(element) => element.following_span_start != 0,
             Self::Fragment(fragment) => fragment.following_span_start != 0,

@@ -3847,6 +3847,20 @@ x = #a in b < // c
  d;
 ";
 
+const COMMENTS_BEHIND_PARENTHESISED_JSX_IN_AN_ATTRIBUTE: &str = "f((<a /> // 1
+), /* 2 */
+ b);
+f((<a /> // 1
+) /* 2 */
+, b);
+x = [(<a /> // 1
+) /* 2
+ x */ , // 3
+ b];
+x = <P b={(<a /> // 1
+) /* 2 */} c />;
+";
+
 const SHORT_CHAINS: &str = "res.status(401).json({ aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa: 1, bbbbbbbbbbbbbbbbbbbbbbbbbbbbbb: 2 });
 const a = { b: jest.fn().mockReturnValue({ aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa: () => 1, bbbbbbbbbbbbbbbbbbbb: 2 }) };
 this.a(1).json({ aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa: 1, bbbbbbbbbbbbbbbbbbbbbbbbbbbbbb: 2 });
@@ -5035,6 +5049,11 @@ fn a_comment_in_front_of_the_first_parameter_stays_where_prettier_keeps_it() {
 #[test]
 fn a_comment_behind_a_check_for_a_private_name_stays_in_front_of_the_operator() {
     assert_matches_prettier("a.js", COMMENTS_BEHIND_A_CHECK_FOR_A_PRIVATE_NAME);
+}
+
+#[test]
+fn comments_behind_parenthesised_jsx_in_an_attribute_stay_in_order() {
+    assert_matches_prettier("a.jsx", COMMENTS_BEHIND_PARENTHESISED_JSX_IN_AN_ATTRIBUTE);
 }
 
 fn assert_keeps(name: &str, source: &str) {
