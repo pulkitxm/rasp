@@ -51,10 +51,9 @@ pub(super) fn assigned<'a>(tree: &Tree<'a>) -> HashSet<Cow<'a, str>> {
 
 fn shebang_exports(script: &str) -> bool {
     let line = script.lines().next().unwrap_or_default();
-    let flags = line
-        .strip_prefix("#!")
-        .and_then(|line| line.split_ascii_whitespace().nth(1)?.strip_prefix('-'));
-    flags.is_some_and(|flags| !flags.starts_with('-') && flags.contains('a'))
+    let words = line.split_ascii_whitespace().skip(1);
+    let mut flags = words.filter_map(|word| word.strip_prefix('-'));
+    line.starts_with("#!") && flags.any(|flags| !flags.starts_with('-') && flags.contains('a'))
 }
 
 pub(super) fn collect<'a>(tree: &Tree<'a>) -> Vars<'a> {

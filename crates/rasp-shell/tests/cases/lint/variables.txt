@@ -7526,3 +7526,7 @@ x=1
 y() { z=2; }
 y
 ---
+=== every flag of the shebang counts|t.sh|2034
+#!/usr/bin/env -S bash -e -a
+x=1
+---

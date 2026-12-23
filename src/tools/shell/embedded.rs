@@ -7,7 +7,10 @@ use super::text::Text;
 
 const FROM_OUTSIDE: [u16; 5] = [1090, 1091, 1128, 2153, 2154];
 const CHANGE_OF_FOLDER: u16 = 2164;
-const WITH_UNKNOWN_TEXT: [u16; 7] = [2034, 2043, 2050, 2078, 2157, 2170, 2194];
+const WITH_UNKNOWN_TEXT: [u16; 10] = [2034, 2043, 2050, 2078, 2157, 2162, 2170, 2193, 2194, 2195];
+const IN_SINGLE_QUOTES: u16 = 2016;
+const SHELLS: [&str; 5] = ["sh", "bash", "dash", "ash", "ksh"];
+const SHELL_FLAGS: &str = "abcefhiklmnoprstuvxBCDEHPT";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum Kind {
@@ -23,9 +26,14 @@ pub(super) enum Kind {
     Markdown,
 }
 
+#[derive(Debug, Clone, Copy)]
+pub(super) struct Shell {
+    pub(super) name: &'static str,
+    pub(super) stops: bool,
+}
+
 pub(super) struct Step {
     pub(super) text: String,
-    pub(super) shell: &'static str,
     source: Text,
     start: usize,
     filled: Vec<Range<usize>>,
@@ -94,12 +102,12 @@ impl Step {
     pub(super) fn new(
         source: Text,
         filled: Vec<Range<usize>>,
-        (shell, setup): (&'static str, &str),
+        shell: Option<Shell>,
         never: Vec<u16>,
     ) -> Self {
+        let setup = shell.map_or_else(String::new, Shell::first_line);
         Self {
             text: format!("{setup}{}", source.value),
-            shell,
             source,
             start: setup.len(),
             filled,
@@ -125,46 +133,85 @@ impl Step {
         ))
     }
 
+    fn runs_unknown_program(&self, finding: &Finding) -> bool {
+        let before = self.text.get(..finding.start).unwrap_or_default();
+        let command = before
+            .rfind([';', '|', '&', '(', '\n'])
+            .map_or(0, |at| at + 1);
+        let mut words = before.get(command..).unwrap_or_default().split(' ');
+        let program = words.find(|word| !word.is_empty() && !word.contains('='));
+        let program = program.unwrap_or_default();
+        let at = command
+            + before
+                .get(command..)
+                .unwrap_or_default()
+                .find(program)
+                .unwrap_or(0);
+        let unknown = |range: &Range<usize>| {
+            range.start + self.start < at + program.len() && at < range.end + self.start
+        };
+        self.filled.iter().any(unknown)
+    }
+
     pub(super) fn is_known(&self, finding: &Finding) -> bool {
         let touches = |range: &Range<usize>| {
             range.start + self.start <= finding.end && finding.start <= range.end + self.start
         };
         let code = &finding.code;
         let after = self.text.get(finding.end..).unwrap_or_default();
+        let after = after.trim_matches([' ', '\t', '\n', ';', '\\']);
         !(FROM_OUTSIDE.contains(code)
             || self.never.contains(code)
-            || *code == CHANGE_OF_FOLDER && after.trim().is_empty()
+            || *code == CHANGE_OF_FOLDER && after.is_empty()
+            || *code == IN_SINGLE_QUOTES && self.runs_unknown_program(finding)
             || self.has_unknown_text() && WITH_UNKNOWN_TEXT.contains(code)
             || self.filled.iter().any(touches))
     }
 }
 
-pub(super) fn known(command: &str) -> Option<(&'static str, &'static str)> {
-    let mut words = command.split_ascii_whitespace();
-    let mut program = words.next()?.trim_start_matches(['#', '!']);
-    if program.is_empty() || program.ends_with("/env") || program == "env" {
-        program = words.find(|word| *word != "-S")?;
+impl Shell {
+    pub(super) const fn new(name: &'static str) -> Self {
+        Self { name, stops: false }
     }
-    let shell = match program.rsplit('/').next()? {
-        "sh" => "sh",
-        "bash" => "bash",
-        "dash" => "dash",
-        "ksh" => "ksh",
-        _ => return None,
-    };
-    Some((shell, setup(words)))
+
+    pub(super) const fn that_stops(self) -> Self {
+        Self {
+            stops: true,
+            ..self
+        }
+    }
+
+    pub(super) fn known(command: &str) -> Option<Self> {
+        let mut words = command.split_ascii_whitespace();
+        let mut program = words.next()?.trim_start_matches(['#', '!']);
+        if program.is_empty() || program.ends_with("/env") || program == "env" {
+            program = words.find(|word| *word != "-S")?;
+        }
+        if program.ends_with("busybox") {
+            program = words.next()?;
+        }
+        let name = program.rsplit('/').next()?;
+        let name = name.strip_suffix(".exe").unwrap_or(name);
+        let name = SHELLS.into_iter().find(|shell| *shell == name)?;
+        Some(Self {
+            name,
+            stops: stops_on_errors(words),
+        })
+    }
+
+    fn first_line(self) -> String {
+        let flag = if self.stops { " -e" } else { "" };
+        format!("#!/bin/{}{flag}\n", self.name)
+    }
 }
 
-pub(super) fn setup<'a>(mut flags: impl Iterator<Item = &'a str>) -> &'static str {
-    let stops = |word: &str| {
-        word.strip_prefix('-')
-            .is_some_and(|flags| !flags.starts_with('-') && flags.contains('e'))
-    };
-    if flags.any(stops) {
-        "#!/bin/sh -e\n"
-    } else {
-        ""
-    }
+pub(super) fn stops_on_errors<'a>(mut flags: impl Iterator<Item = &'a str>) -> bool {
+    flags.any(|word| {
+        word == "errexit"
+            || word.strip_prefix('-').is_some_and(|flags| {
+                flags.contains('e') && flags.chars().all(|flag| SHELL_FLAGS.contains(flag))
+            })
+    })
 }
 
 #[cfg(all(test, feature = "js"))]

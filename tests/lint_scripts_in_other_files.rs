@@ -199,11 +199,12 @@ fn lines_that_look_like_c_do_not_hide_a_file() {
 #[test]
 fn a_rule_that_is_off_also_silences_a_broken_file() {
     let off = "[[overrides]]\nfiles = [\"fix/**\"]\nrules = { shellcheck = \"off\" }\n";
+    let one = "[rules]\nshellcheck = \"off\"\n\"shellcheck/SC2086\" = \"warn\"\n";
     let files = [
         ("fix/.gitlab-ci.yml", "a: [b\n"),
         ("fix/Makefile", "a:\n\tls $$x\n"),
     ];
-    for (config, complete) in [("", false), (off, true)] {
+    for (config, complete) in [("", false), (one, false), (off, true)] {
         let dir = repo(&[files[0], files[1], ("rasp.toml", config)]);
         let (found, output, code) = lint(dir.path(), &["."]);
         assert_eq!(found.is_empty(), complete, "{output}");
@@ -282,4 +283,52 @@ fn a_fix_from_inside_the_folder_leaves_the_file_alone() {
             assert_eq!(after, text, "{args:?}");
         }
     }
+}
+
+#[test]
+fn a_comparison_with_unknown_text_is_not_judged() {
+    let action = "runs:\n  steps:\n    - shell: bash\n      run: |\n        [[ \"${{ inputs.a }}\" == v* ]]\n        case \"${{ inputs.a }}-$HOME\" in linux-*) ;; esac\n";
+    let circle = "jobs:\n  a:\n    steps:\n      - run: '[[ \"<< parameters.v >>\" == v* ]]'\n";
+    let gitlab = "a:\n  script: '[[ \"$[[ inputs.v ]]\" == v* ]]'\n";
+    let make = "SHELL = bash\na:\n\t[[ \"$(V)\" != *-dev ]]\n\tread $(O) x\n";
+    let dir = repo(&[
+        ("action.yml", action),
+        (".circleci/config.yml", circle),
+        (".gitlab-ci.yml", gitlab),
+        ("Makefile", make),
+    ]);
+    let (found, output, code) = lint(dir.path(), &["."]);
+    assert_eq!(found, [""; 0], "{output}");
+    assert_eq!(code, Some(0), "{output}");
+}
+
+#[test]
+fn only_a_broken_file_that_was_named_stops_the_run() {
+    let dir = repo(&[
+        ("README.md", "# A\n\n```sh\n#!/bin/sh\nls\n```\n"),
+        (".gitlab-ci.yml", "a: [b\n"),
+    ]);
+    for (args, want) in [
+        (&["README.md", "."][..], 0),
+        (&["README.md", ".gitlab-ci.yml"], 2),
+    ] {
+        let (_, output, code) = lint(dir.path(), args);
+        assert!(output.contains("could not lint .gitlab-ci.yml"), "{output}");
+        assert_eq!(code, Some(want), "{output}");
+    }
+}
+
+#[test]
+fn settings_name_the_shell_and_their_errors_stay_in_their_file() {
+    let page = "```sh\n#!/bin/sh\n# shellcheck shell=bash\n[[ a = \"$x\" ]]\n```\n";
+    let make =
+        "a:\n\t# /etc is read\n\t[[ a = \"$$x\" ]]\n\t$(AWK) '{print $$1}' a\n\tcd b; \\\n\n";
+    let dir = repo(&[
+        ("a/README.md", page),
+        ("a/package.json", "{\"scripts\": {\"a\": \"# /etc\"}}\n"),
+        ("b/Makefile", make),
+        ("b/.shellcheckrc", "shell=bash\nfoo=bar\n"),
+    ]);
+    let (found, output, _) = lint(dir.path(), &["."]);
+    assert_eq!(found, ["b/.shellcheckrc:2:1 SC1107"], "{output}");
 }

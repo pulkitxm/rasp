@@ -2,11 +2,11 @@ use std::collections::HashMap;
 use std::ops::Range;
 use std::rc::Rc;
 
-use super::embedded::{Kind, Step, known};
+use super::embedded::{Kind, Shell, Step};
 use super::text::Text;
 use super::yaml::{Refused, Value, read, unquoted};
 
-const SETUP: &str = "#!/bin/bash -e\n";
+const BASH: Shell = Shell::new("bash").that_stops();
 const FOR_LATER_STEPS: u16 = 2016;
 const IN_ANOTHER_JOB: u16 = 2034;
 const NOT_JOBS: [&str; 10] = [
@@ -57,8 +57,14 @@ const POWERSHELL_VERBS: [&str; 34] = [
     "Where",
     "Write",
 ];
+const WINDOWS_IMAGES: [&str; 4] = [
+    "mcr.microsoft.com/windows",
+    "servercore",
+    "nanoserver",
+    "powershell",
+];
 const DEEPEST: usize = 20;
-const MOST_TEXT: usize = 32 << 20;
+const MOST_TEXT: usize = 8 << 20;
 
 pub(super) fn steps(kind: Kind, source: &str) -> Result<Vec<Step>, String> {
     let documents = match read(source) {
@@ -238,6 +244,14 @@ impl<'a> Pipeline<'a> {
             has_image |= key == "image";
             let name = value.get("name").map(|name| &**name);
             let items = value.items().iter().map(|item| &**item);
+            let is_windows = |value: &Value| {
+                let text = value.text().map_or("", |text| &text.value);
+                if key == "image" {
+                    WINDOWS_IMAGES.iter().any(|image| text.contains(image))
+                } else {
+                    names_windows(text)
+                }
+            };
             if items.chain(name).chain([value]).any(is_windows) {
                 return Some(true);
             }
@@ -256,16 +270,16 @@ impl<'a> Pipeline<'a> {
         for step in steps.map_or(&[][..], |steps| steps.items()) {
             let shell = step.get("shell").and_then(|shell| shell.text());
             let shell = shell.and_then(|shell| match shell.value.trim() {
-                "bash" => Some(("bash", SETUP)),
-                "sh" => Some(("sh", "#!/bin/sh -e\n")),
-                command => known(command),
+                "bash" => Some(BASH),
+                "sh" => Some(Shell::new("sh").that_stops()),
+                command => Shell::known(command),
             });
             let script = step.get("run").and_then(|run| run.text());
             if let Some((script, shell)) = script.zip(shell) {
                 self.spend(script.value.len() + 1)?;
                 let (script, filled) = masked(script.clone(), ("${{", "}}"), |_| true);
                 self.found
-                    .push(Step::new(script, filled, shell, Vec::new()));
+                    .push(Step::new(script, filled, Some(shell), Vec::new()));
             }
         }
         Some(())
@@ -276,7 +290,12 @@ impl<'a> Pipeline<'a> {
         for (_, script) in scripts.map_or(&[][..], |scripts| scripts.entries()) {
             if let Some(script) = script.text() {
                 self.spend(script.value.len() + 1)?;
-                let step = Step::new(script.clone(), Vec::new(), ("sh", ""), Vec::new());
+                let step = Step::new(
+                    script.clone(),
+                    Vec::new(),
+                    Some(Shell::new("sh")),
+                    Vec::new(),
+                );
                 self.found.push(step);
             }
         }
@@ -332,12 +351,12 @@ impl<'a> Pipeline<'a> {
             };
             self.spend(text.value.len() + 1)?;
             let shell = step.get("shell").map(|shell| &**shell).or(outer);
-            let shell = shell.map_or(Some(("bash", SETUP)), |shell| known(&shell.text()?.value));
-            let Some((shell, setup)) = shell else {
+            let shell = shell.map_or(Some(BASH), |shell| Shell::known(&shell.text()?.value));
+            let Some(shell) = shell else {
                 continue;
             };
             if !text.value.trim().is_empty() && !is_powershell(&text.value) {
-                let step = circleci_script(text, shell, setup);
+                let step = circleci_script(text, shell);
                 self.found.push(step);
             }
         }
@@ -374,16 +393,16 @@ fn names_windows(name: &str) -> bool {
 
 fn gitlab_script(source: Text) -> Step {
     let (source, filled) = masked(source, ("$[[", "]]"), |_| true);
-    Step::new(source, filled, ("bash", SETUP), vec![IN_ANOTHER_JOB])
+    Step::new(source, filled, Some(BASH), vec![IN_ANOTHER_JOB])
 }
 
-fn circleci_script(source: &Text, shell: &'static str, setup: &str) -> Step {
+fn circleci_script(source: &Text, shell: Shell) -> Step {
     let escaped = |rest: &str| rest.starts_with("\\<<").then(|| (1, String::new()));
     let source = unquoted(source, escaped);
     let (source, filled) = masked(source, ("<<", ">>"), is_parameter);
     let later = source.value.contains("BASH_ENV");
     let never = later.then_some(FOR_LATER_STEPS).into_iter().collect();
-    Step::new(source, filled, (shell, setup), never)
+    Step::new(source, filled, Some(shell), never)
 }
 
 fn masked(
@@ -427,6 +446,13 @@ fn is_parameter(text: &str) -> bool {
             .any(|start| name.starts_with(start))
 }
 
+fn reads_environment(line: &str) -> bool {
+    ["$env:", "$Env:"].iter().any(|mark| {
+        let mut names = line.split(mark).skip(1);
+        names.any(|name| name.starts_with(|c: char| c.is_ascii_uppercase()))
+    })
+}
+
 fn is_powershell(text: &str) -> bool {
     text.lines().map(str::trim_start).any(|line| {
         let first = line.split_ascii_whitespace().next().unwrap_or_default();
@@ -440,17 +466,21 @@ fn is_powershell(text: &str) -> bool {
         let drive = first.as_bytes().get(1..3) == Some(b":\\") || first.starts_with(".\\");
         let calls = line.strip_prefix("& ");
         let calls = calls.is_some_and(|name| name.starts_with(['"', '\'', '$', '.']));
-        is_verb || sets || drive || calls || line.to_lowercase().contains("$env:")
+        is_verb || sets || drive || calls || reads_environment(line)
     })
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{Kind, SETUP, Text, is_parameter, is_powershell, masked, steps};
+    use super::{Kind, Text, is_parameter, is_powershell, masked, steps};
 
     fn texts(kind: Kind, source: &str) -> Vec<String> {
         let steps = steps(kind, source).unwrap();
         steps.into_iter().map(|step| step.text).collect()
+    }
+
+    fn refusal(kind: Kind, source: &str) -> String {
+        steps(kind, source).err().unwrap()
     }
 
     #[test]
@@ -487,7 +517,7 @@ alone:
 job-windows:
   script: dir
 for-windows:
-  image: linux
+  image: dockcross/windows-static
   before_script: []
   script: n
 unknown:
@@ -502,6 +532,9 @@ windows:
   tags: [windows]
   script:
     - i
+server:
+  image: {name: mcr.microsoft.com/windows/servercore}
+  script: dir
 powershell:
   script:
     - Get-Item x
@@ -565,7 +598,7 @@ jobs:
         assert_eq!(
             texts(Kind::CircleCi, source),
             [
-                "e",
+                "#!/bin/sh\ne",
                 &format!("#!/bin/bash -e\nc {} <<EOF", "_".repeat(24)),
                 "#!/bin/sh -e\nd",
                 "#!/bin/bash -e\na",
@@ -594,7 +627,7 @@ runs:
             [
                 format!("#!/bin/bash -e\na {}", "_".repeat(15)),
                 "#!/bin/sh -e\nc".to_owned(),
-                "e".to_owned(),
+                "#!/bin/bash\ne".to_owned(),
             ]
         );
     }
@@ -602,14 +635,18 @@ runs:
     #[test]
     fn the_scripts_of_a_package_are_scripts() {
         let source = "{\n\t\"name\": \"a\",\n\t\"scripts\": {\n\t\t\"b\": \"c \\\"$D\\\" && e\"\n\t},\n\t\"g\": {\"scripts\": {\"h\": \"i\"}}\n}\n";
-        assert_eq!(texts(Kind::Package, source), ["c \"$D\" && e"]);
-        assert!(texts(Kind::Package, "[]").is_empty());
-        assert!(texts(Kind::Package, "").is_empty());
-        for kind in [Kind::Package, Kind::Action] {
-            assert!(texts(kind, "{\"scripts\": {").is_empty());
-            assert!(steps(kind, &"[".repeat(200_000)).is_err());
+        assert_eq!(texts(Kind::Package, source), ["#!/bin/sh\nc \"$D\" && e"]);
+        for source in ["[]", ""] {
+            assert_eq!(texts(Kind::Package, source).len(), 0);
         }
-        assert!(steps(Kind::GitLab, "{\"a\": {").is_err());
+        for kind in [Kind::Package, Kind::Action] {
+            assert_eq!(texts(kind, "{\"scripts\": {").len(), 0);
+            assert_eq!(
+                refusal(kind, &"[".repeat(200_000)),
+                "nested more than 1000 levels deep"
+            );
+        }
+        assert!(refusal(Kind::GitLab, "{\"a\": {").starts_with("not valid YAML: "));
     }
 
     #[test]
@@ -633,7 +670,10 @@ runs:
                 &["c\na\n"],
             ),
         ] {
-            let want: Vec<_> = want.iter().map(|text| format!("{SETUP}{text}")).collect();
+            let want: Vec<_> = want
+                .iter()
+                .map(|text| format!("#!/bin/bash -e\n{text}"))
+                .collect();
             assert_eq!(texts(Kind::GitLab, source), want, "{source}");
         }
     }
@@ -655,6 +695,9 @@ runs:
             "cat <<E\nPre-Release x\nE",
             "a \\\n& wait",
             "X-Y a",
+            "docker push app-$ENV:$TAG",
+            "docker push app-$ENV:LATEST",
+            "docker push app:$env:latest",
         ] {
             assert!(!is_powershell(text), "{text}");
         }
@@ -689,6 +732,9 @@ runs:
             writeln!(source, "a{level}: &a{level} [{list}]").unwrap();
         }
         source.push_str("job:\n  script: *a14\n");
-        assert!(steps(Kind::GitLab, &source).is_err());
+        assert_eq!(
+            refusal(Kind::GitLab, &source),
+            "its jobs repeat too much text to check them all"
+        );
     }
 }

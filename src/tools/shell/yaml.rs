@@ -351,7 +351,7 @@ fn joined(text: &Text) -> Text {
 
 #[cfg(test)]
 mod tests {
-    use super::{Value, read};
+    use super::{Refused, Value, read};
 
     fn items(source: &str) -> Vec<(String, Vec<usize>)> {
         let documents = read(source).unwrap();
@@ -432,7 +432,7 @@ job:
         assert_eq!(job.get("d").unwrap().items().len(), 2);
         assert!(matches!(**job.get("e").unwrap(), Value::Other));
         assert!(matches!(**job.get("f").unwrap(), Value::Other));
-        assert!(read("a: [b").is_err());
-        assert!(read(&"[".repeat(200_000)).is_err());
+        assert!(matches!(read("a: [b"), Err(Refused::Invalid(_))));
+        assert!(matches!(read(&"[".repeat(200_000)), Err(Refused::TooDeep)));
     }
 }

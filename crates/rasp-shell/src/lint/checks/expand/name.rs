@@ -255,7 +255,11 @@ fn last_letter(lint: &mut Lint<'_, '_>, (id, word): (Id, &Word), bare: bool) {
         && bare
         && matches!(text.as_str(), "[" | "[[")
         || matches!(word.parts.as_slice(), [WordPart::Lit(lit)] if lit.value == "\\ ");
-    if odd && !plain && !matches!(text.as_str(), "." | "\\." | " " | "[.") {
+    if odd
+        && !plain
+        && !text.starts_with("\u{feff}#")
+        && !matches!(text.as_str(), "." | "\\." | " " | "[.")
+    {
         mark(
             lint,
             2288,

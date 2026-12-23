@@ -228,7 +228,8 @@ fn check(
         ..LintOptions::default()
     };
     if let Some(kind) = script.kind {
-        return check_steps(script, &text, kind, options);
+        let config = config.map(|(path, _)| crate::engine::relative(root, path));
+        return check_steps(script, &text, kind, (options, config));
     }
     let findings = rasp_shell::lint(Path::new(&script.rel), &text, options)?;
     let source = std::str::from_utf8(&script.bytes).ok();
@@ -251,21 +252,21 @@ fn check_steps(
     script: &Script,
     text: &str,
     kind: embedded::Kind,
-    options: LintOptions<'_>,
+    (options, config): (LintOptions<'_>, Option<String>),
 ) -> Result<Vec<Found>, String> {
     let lines = Lines::new(text);
     let mut all: Vec<Found> = Vec::new();
     for step in embedded::steps(kind, text)? {
-        let options = LintOptions {
-            shell: Some(step.shell),
-            ..options
-        };
         let findings = rasp_shell::lint(Path::new(&script.rel), &step.text, options)?;
         let unreadable = |finding: &Finding| NOT_READ.contains(&finding.code);
         if step.has_unknown_text() && findings.iter().any(unreadable) {
             continue;
         }
         for mut finding in findings {
+            if let Some(config) = config.as_ref().filter(|_| finding.in_config) {
+                all.push(found(config.clone(), finding, false));
+                continue;
+            }
             let place = step.place(&finding).filter(|_| step.is_known(&finding));
             let Some((start, end)) = place else {
                 continue;
@@ -275,8 +276,12 @@ fn check_steps(
             all.push(found(script.rel.clone(), finding, false));
         }
     }
-    all.sort_by(|a, b| (a.line, a.column, &a.rule).cmp(&(b.line, b.column, &b.rule)));
-    all.dedup_by(|a, b| (a.line, a.column, &a.rule) == (b.line, b.column, &b.rule));
+    all.sort_by(|a, b| {
+        (&a.path, a.line, a.column, &a.rule).cmp(&(&b.path, b.line, b.column, &b.rule))
+    });
+    all.dedup_by(|a, b| {
+        (&a.path, a.line, a.column, &a.rule) == (&b.path, b.line, b.column, &b.rule)
+    });
     Ok(all)
 }
 

@@ -1730,11 +1730,19 @@ impl External {
         let requested: BTreeSet<tools::Linter> = lint_targets(setup)
             .iter()
             .filter(|target| target.is_file())
-            .flat_map(|target| tools::linters(target))
+            .filter_map(|target| tools::linter(target))
             .collect();
+        let targets = lint_targets(setup);
+        let names_target = |failure: &tools::FileFailure| {
+            let path = setup.root.join(&failure.path);
+            targets.contains(&path)
+        };
         let (fatal, skipped): (Vec<_>, Vec<_>) =
             self.failures.iter().partition(|(linter, error)| {
                 requested.contains(linter)
+                    || error
+                        .downcast_ref::<tools::FileFailure>()
+                        .is_some_and(names_target)
                     || error.is::<engine::Unsaved>()
                     || tools::is_refused_fix(error)
                     || error

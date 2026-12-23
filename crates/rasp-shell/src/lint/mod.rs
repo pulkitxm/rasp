@@ -206,7 +206,7 @@ fn header(path: &Path, text: &str, reading: &Reading) -> Header {
     let Some(shebang) = &reading.shebang else {
         header.shell = header.shell.or_else(|| Shell::from_path(path));
         if header.shell.is_none() {
-            header.report(2148, (0, 0), UNNAMED);
+            header.report(2148, (start, start), UNNAMED);
         }
         return header;
     };

@@ -1,4 +1,4 @@
-use super::embedded::{Step, known};
+use super::embedded::{Shell, Step};
 use super::text::Text;
 
 pub(super) fn steps(source: &str) -> Vec<Step> {
@@ -9,10 +9,12 @@ pub(super) fn steps(source: &str) -> Vec<Step> {
             continue;
         };
         let mut script = Text::default();
-        for (at, line) in lines
-            .by_ref()
-            .take_while(|(_, line)| !fence.is_closed_by(line))
-        {
+        let mut is_closed = false;
+        for (at, line) in lines.by_ref() {
+            is_closed = fence.is_closed_by(line);
+            if is_closed {
+                break;
+            }
             let spaces = line.len() - line.trim_start_matches([' ', '\t']).len();
             let cut = spaces.min(fence.indent);
             let text = line.get(cut..).unwrap_or_default();
@@ -23,10 +25,13 @@ pub(super) fn steps(source: &str) -> Vec<Step> {
                 script.push(text, at + cut);
             }
         }
+        let ends = is_closed || fence.indent == 0;
         let first = script.value.lines().next();
-        let shell = first.filter(|line| line.starts_with("#!")).and_then(known);
-        if let Some((shell, _)) = shell {
-            found.push(Step::new(script, Vec::new(), (shell, ""), Vec::new()));
+        let shell = first
+            .filter(|line| ends && line.starts_with("#!"))
+            .and_then(Shell::known);
+        if shell.is_some() {
+            found.push(Step::new(script, Vec::new(), None, Vec::new()));
         }
     }
     found
@@ -95,9 +100,9 @@ impl Fence {
 mod tests {
     use super::steps;
 
-    fn texts(source: &str) -> Vec<(&'static str, String)> {
+    fn texts(source: &str) -> Vec<String> {
         let steps = steps(source).into_iter();
-        steps.map(|step| (step.shell, step.text)).collect()
+        steps.map(|step| step.text).collect()
     }
 
     #[test]
@@ -105,19 +110,13 @@ mod tests {
         let source = "# A\n```bash\n#!/bin/bash\na\n```\n\n- b\n\n  ~~~~\n  #!/usr/bin/env -S sh -e\n    c\n  ~~~\n  ~~~~\n";
         assert_eq!(
             texts(source),
-            [
-                ("bash", "#!/bin/bash\na\n".to_owned()),
-                ("sh", "#!/usr/bin/env -S sh -e\n  c\n~~~\n".to_owned()),
-            ]
+            ["#!/bin/bash\na\n", "#!/usr/bin/env -S sh -e\n  c\n~~~\n",]
         );
     }
 
     #[test]
     fn an_open_block_ends_with_the_file() {
-        assert_eq!(
-            texts("```\r\n#! /bin/ksh\r\na"),
-            [("ksh", "#! /bin/ksh\na".to_owned())]
-        );
+        assert_eq!(texts("```\r\n#! /bin/ksh\r\na"), ["#! /bin/ksh\na"]);
     }
 
     #[test]

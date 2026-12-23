@@ -81,7 +81,6 @@ struct Reader {
     directives: Directives,
     backquotes: Vec<(usize, usize, bool)>,
     shebang: Option<Shebang>,
-    late_shebang: usize,
     commands_at: HashMap<usize, Fail>,
     literal_braces: HashSet<usize>,
     simple_coprocs: HashSet<usize>,
@@ -225,7 +224,6 @@ impl Reader {
             directives: Directives::default(),
             backquotes: Vec::new(),
             shebang: None,
-            late_shebang: 0,
             commands_at: HashMap::new(),
             literal_braces: HashSet::new(),
             simple_coprocs: HashSet::new(),
@@ -484,9 +482,15 @@ impl Reader {
             }
             self.at = line;
             if line > start && self.shebang(false).is_some() {
+                self.at = start;
+                while self.at < line {
+                    self.rest_of_line();
+                    if !matches!(self.newline(), Ok(true)) {
+                        return;
+                    }
+                }
                 self.note_at(1128, line);
-                self.late_shebang = line;
-                break;
+                return;
             }
             _ = self.eat_while(|c| c != '\n');
             self.at += 1;

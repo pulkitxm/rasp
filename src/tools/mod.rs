@@ -527,6 +527,16 @@ fn named(config: &Config, key: &str) -> bool {
     config.rules.contains_key(key) || config.overrides.iter().any(|o| o.rules.contains_key(key))
 }
 
+fn lints_scripts(config: &Config, plan: &Plan, path: &str) -> bool {
+    let overrides = config.overrides.iter().flat_map(|item| item.rules.keys());
+    let mut rules = config.rules.keys().chain(overrides);
+    !configured(config, "shellcheck")
+        || plan.engine_level("shellcheck", path) != Severity::Off
+        || rules.any(|rule| {
+            rule.starts_with("shellcheck/") && plan.engine_level(rule, path) != Severity::Off
+        })
+}
+
 fn configured(config: &Config, rule: &str) -> bool {
     let family = rule.split_once('/').map_or(rule, |(family, _)| family);
     named(config, rule) || named(config, family)
@@ -1061,11 +1071,9 @@ pub(crate) fn lint(
         }
     }
     failures.retain(|(linter, error)| {
-        let rule = format!("{}/", linter.tool());
         let file = error.downcast_ref::<FileFailure>();
-        file.is_none_or(|file| {
-            !configured(config, &rule) || plan.engine_level(&rule, &file.path) != Severity::Off
-        })
+        *linter != Linter::Shellcheck
+            || file.is_none_or(|file| lints_scripts(config, &plan, &file.path))
     });
     let broken: Vec<Linter> = failures.iter().map(|(linter, _)| *linter).collect();
     for (linter, error) in unfixed {
@@ -1187,6 +1195,9 @@ const ECOSYSTEMS: &[Ecosystem] = &[
 ];
 
 fn ecosystem(path: &Path) -> Option<&'static str> {
+    if !links::is_markdown(path.file_name()?.to_str()?) && shell::has_scripts(path) {
+        return None;
+    }
     linter(path).map(|linter| match linter {
         Linter::Shellcheck => "shell",
         Linter::Hadolint => "dockerfile",
@@ -1487,5 +1498,8 @@ mod tests {
                 "{rel} is {ecosystem}: {found:?}"
             );
         }
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(dir.path().join("package.json"), "{}").unwrap();
+        assert_eq!(detect(dir.path()), [""; 0]);
     }
 }

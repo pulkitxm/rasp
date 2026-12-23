@@ -1,17 +1,19 @@
 use std::collections::HashSet;
 use std::ops::Range;
 
-use super::embedded::{Step, known, setup};
+use super::embedded::{Shell, Step, stops_on_errors};
 use super::text::Text;
 
 const CONDITIONS: [&str; 4] = ["ifeq", "ifneq", "ifdef", "ifndef"];
+const PREFIXES: [char; 3] = ['@', '-', '+'];
+const BSD_CONDITIONS: [&str; 6] = [".if", ".ifdef", ".ifndef", ".elif", ".else", ".endif"];
 const COMPOUND: [&str; 10] = [
     "if", "for", "while", "until", "case", "function", "[", "[[", "{", "!",
 ];
 
 pub(super) fn steps(source: &str) -> Vec<Step> {
     let mut reader = Reader {
-        shell: Some("sh"),
+        shell: Some(Shell::new("sh")),
         ..Reader::default()
     };
     let mut lines = Vec::new();
@@ -32,8 +34,7 @@ pub(super) fn steps(source: &str) -> Vec<Step> {
 
 #[derive(Default)]
 struct Reader {
-    shell: Option<&'static str>,
-    setup: &'static str,
+    shell: Option<Shell>,
     conditions: usize,
     other_shells: HashSet<String>,
     recipes: Vec<Recipe>,
@@ -63,9 +64,7 @@ impl Reader {
             if let Some(recipe) = self.recipes.last_mut() {
                 recipe.lines.push(command(lines));
             }
-        } else if word == "define"
-            || matches!(word, "override" | "export") && first.contains(" define ")
-        {
+        } else if starts_define(first) {
             self.defines = 1;
         } else if CONDITIONS.contains(&word) {
             self.conditions += 1;
@@ -79,7 +78,7 @@ impl Reader {
             && !matches!(word, "else" | "include")
         {
             self.statement(lines);
-        } else if word.starts_with('.') {
+        } else if word.starts_with('.') && !BSD_CONDITIONS.contains(&word) {
             self.special(lines);
         }
         self.is_foreign |= first.starts_with('!') && self.defines == 0;
@@ -90,7 +89,7 @@ impl Reader {
         self.one_shell |= first.starts_with(".ONESHELL");
         self.is_foreign |= first.starts_with(".RECIPEPREFIX");
         if first.starts_with(".POSIX") {
-            self.setup = setup(["-e"].into_iter());
+            self.shell = self.shell.map(Shell::that_stops);
         }
         self.statement(lines);
     }
@@ -124,14 +123,7 @@ impl Reader {
             Some("SHELL") => {
                 let before = self.shell;
                 match (shell(value, before), targets) {
-                    (Some((shell, setup)), _) => {
-                        self.shell = before.map(|_| shell);
-                        self.setup = if self.setup.is_empty() {
-                            setup
-                        } else {
-                            self.setup
-                        };
-                    }
+                    (Some(shell), _) => self.shell = before.map(|_| shell),
                     (None, Some(targets)) => {
                         let names = targets.split_ascii_whitespace();
                         self.other_shells.extend(names.map(ToOwned::to_owned));
@@ -140,8 +132,8 @@ impl Reader {
                     (None, None) => {}
                 }
             }
-            Some(".SHELLFLAGS") if self.setup.is_empty() => {
-                self.setup = setup(value.split_ascii_whitespace());
+            Some(".SHELLFLAGS") if stops_on_errors(value.split_ascii_whitespace()) => {
+                self.shell = self.shell.map(Shell::that_stops);
             }
             _ => {}
         }
@@ -166,11 +158,8 @@ impl Reader {
                 open.append(&line);
                 if at == last || !directive && !self.one_shell {
                     let script = std::mem::take(&mut open);
-                    let mut words = script.value.split_ascii_whitespace();
-                    let is_batch = words.next() == Some("if")
-                        && matches!(words.find(|word| *word != "not"), Some("exist"));
-                    if !is_batch {
-                        found.push(expanded(&script, (shell, self.setup)));
+                    if !is_batch(&script.value) {
+                        found.push(expanded(&script, shell));
                     }
                 }
             }
@@ -179,10 +168,28 @@ impl Reader {
     }
 }
 
+fn starts_define(line: &str) -> bool {
+    let words = line.split_ascii_whitespace();
+    let mut words = words.skip_while(|word| matches!(*word, "override" | "export"));
+    words.next() == Some("define") && words.next().is_some_and(|name| !name.contains('='))
+}
+
+fn is_batch(script: &str) -> bool {
+    let mut words = script.split_ascii_whitespace();
+    match words.next() {
+        Some("if") => words
+            .find(|word| !word.eq_ignore_ascii_case("not"))
+            .is_some_and(|word| word.eq_ignore_ascii_case("exist")),
+        Some("for") => words.next().is_some_and(|word| word.starts_with('%')),
+        _ => false,
+    }
+}
+
 fn split_at_sign(text: &str) -> Option<(&str, &str, char)> {
     let mut depth = 0_usize;
     for (at, c) in text.char_indices() {
         match c {
+            '#' if text.get(..at)?.ends_with('\\') => {}
             '(' | '{' => depth += 1,
             ')' | '}' => depth = depth.saturating_sub(1),
             '#' if depth == 0 => return None,
@@ -228,16 +235,29 @@ fn inline_command(text: &str, from: usize) -> Text {
     command(&lines)
 }
 
-fn shell(value: &str, before: Option<&str>) -> Option<(&'static str, &'static str)> {
+fn shell(value: &str, before: Option<Shell>) -> Option<Shell> {
     let value = value.split('#').next().unwrap_or_default().trim();
-    let found = known(value).or_else(|| value.contains("bash").then_some(("bash", "")));
-    found.map(|(shell, setup)| {
-        let shell = if before == Some("bash") {
+    let mut words = value.split_ascii_whitespace();
+    let is_same = matches!(words.clone().next(), Some("$(SHELL)" | "${SHELL}"));
+    let last = words.next_back().filter(|_| value.starts_with('$'));
+    let found = if is_same {
+        before.map(|shell| Shell {
+            stops: stops_on_errors(value.split_ascii_whitespace()),
+            ..shell
+        })
+    } else if value.to_ascii_lowercase().contains("bash") {
+        Some(Shell::known(value).unwrap_or(Shell::new("bash")))
+    } else {
+        Shell::known(value).or_else(|| Shell::known(last?.trim_end_matches(')')))
+    };
+    let (shell, before) = found.zip(before.or(found))?;
+    Some(Shell {
+        name: if before.name == "bash" {
             "bash"
         } else {
-            shell
-        };
-        (shell, setup)
+            shell.name
+        },
+        stops: before.stops || shell.stops,
     })
 }
 
@@ -256,7 +276,7 @@ fn command(lines: &[(usize, &str)]) -> Text {
     out
 }
 
-fn expanded(line: &Text, shell: (&'static str, &str)) -> Step {
+fn expanded(line: &Text, shell: Shell) -> Step {
     let mut source = Text::default();
     let mut filled: Vec<Range<usize>> = Vec::new();
     let mut at = 0;
@@ -273,10 +293,13 @@ fn expanded(line: &Text, shell: (&'static str, &str)) -> Step {
             source.push("$", place);
             2
         } else {
-            let len = reference(rest);
+            let mut len = reference(rest);
             let start = source.value.len();
             let after = rest.get(len..).unwrap_or_default();
             let is_prefix = starts_command(&source.value) && starts_compound(after);
+            if is_prefix {
+                len += after.len() - after.trim_start_matches(PREFIXES).len();
+            }
             let mask = if is_prefix { " " } else { "_" };
             source.push(&mask.repeat(len), place);
             filled.push(start..start + len);
@@ -284,17 +307,21 @@ fn expanded(line: &Text, shell: (&'static str, &str)) -> Step {
         };
         at += len;
     }
-    Step::new(source, filled, shell, Vec::new())
+    Step::new(source, filled, Some(shell), Vec::new())
 }
 
 fn starts_compound(text: &str) -> bool {
-    let attached = text.trim_start_matches(['@', '-', '+']);
-    if attached.starts_with("set ") || attached.starts_with("cd ") {
-        return true;
-    }
+    let attached = text.trim_start_matches(PREFIXES);
     let text = without_blanks(attached);
-    let first = text.split_ascii_whitespace().next();
-    text.starts_with('(') || first.is_some_and(|word| COMPOUND.contains(&word))
+    let starts_with = |word: &str| {
+        text.strip_prefix(word)
+            .is_some_and(|rest| rest.is_empty() || rest.starts_with([' ', '\t', '\n']))
+    };
+    attached.starts_with("set ")
+        || attached.starts_with("cd ")
+        || text.starts_with("set -")
+        || text.starts_with('(')
+        || COMPOUND.into_iter().any(starts_with)
 }
 
 fn without_blanks(text: &str) -> &str {
@@ -319,10 +346,13 @@ fn starts_command(before: &str) -> bool {
         }
         rest = next;
     }
-    let word = rest.rsplit(|c: char| c.is_ascii_whitespace()).next();
+    let ends_with = |word: &str| {
+        rest.strip_suffix(word)
+            .is_some_and(|rest| rest.is_empty() || rest.ends_with([' ', '\t', '\n']))
+    };
     rest.is_empty()
         || rest.ends_with([';', '&', '|', '(', '\n'])
-        || matches!(word, Some("{" | "then" | "do" | "else" | "!"))
+        || ["{", "then", "do", "else", "!"].into_iter().any(ends_with)
 }
 
 fn reference(text: &str) -> usize {
@@ -350,9 +380,15 @@ fn reference(text: &str) -> usize {
 mod tests {
     use super::steps;
 
-    fn texts(source: &str) -> Vec<(String, &'static str)> {
+    fn texts(source: &str) -> Vec<(String, String)> {
         let steps = steps(source).into_iter();
-        steps.map(|step| (step.text, step.shell)).collect()
+        steps
+            .map(|step| {
+                let (first, script) = step.text.split_once('\n').unwrap();
+                let shell = first.strip_prefix("#!/bin/").unwrap();
+                (script.to_owned(), shell.to_owned())
+            })
+            .collect()
     }
 
     #[test]
@@ -406,13 +442,15 @@ $(T): %.o: %.c
             ("$(Q)set -e; a", "    set -e; a\n"),
             ("$(Q)[ -d a ]", "    [ -d a ]\n"),
             ("$(Q)function a { b; }", "    function a { b; }\n"),
+            ("$(Q)@-if a", "      if a\n"),
+            ("$(Q) set -e; a", "     set -e; a\n"),
             ("$(P) -if a", "____ -if a\n"),
             ("$(P) set a", "____ set a\n"),
             ("$(P)gcc a", "____gcc a\n"),
             ("a $(P) b", "a ____ b\n"),
         ] {
             let found = texts(&format!("a:\n\t{recipe}\n"));
-            assert_eq!(found, [(text.to_owned(), "sh")], "{recipe}");
+            assert_eq!(found, [(text.to_owned(), "sh".to_owned())], "{recipe}");
         }
     }
 
@@ -423,6 +461,14 @@ $(T): %.o: %.c
         let branches = "a:\nifdef B\n\tc\nelse\n\td\nendif\ne:\n\tf\n";
         assert_eq!(count(branches), 3);
         assert_eq!(count(&format!(".ONESHELL:\n{branches}")), 1);
+        assert_eq!(
+            count("a\\#b: c\nexport A = to define b\nd:\n\te\n.if x == y\n\tf\n"),
+            2
+        );
+        assert_eq!(
+            count("a:\n\tIF b\n\tif EXIST b c\n\tfor %i in (*) do b\n"),
+            1
+        );
         assert_eq!(count("\u{feff}.ONESHELL:\na:\n\tb\n\tc\n"), 1);
     }
 
@@ -432,6 +478,7 @@ $(T): %.o: %.c
             ("", Some("sh")),
             ("SHELL = /bin/bash\n", Some("bash")),
             ("SHELL := /usr/bin/env bash\n", Some("bash")),
+            ("SHELL := $(BASH)\n", Some("bash")),
             ("export SHELL ?= $(shell which bash)\n", Some("bash")),
             ("SHELL = python3\n", None),
             (".RECIPEPREFIX = >\n", None),
@@ -441,17 +488,24 @@ $(T): %.o: %.c
             ("ifdef X\nendif\nSHELL := cmd\n", None),
         ] {
             let found = texts(&format!("{setting}a:\n\tb\n"));
-            assert_eq!(found.first().map(|(_, shell)| *shell), shell, "{setting}");
+            assert_eq!(found.first().map(|(_, shell)| &**shell), shell, "{setting}");
         }
         assert_eq!(texts(".ONESHELL:\na:\n\tb\n\tc\n").len(), 1);
-        for (setting, text) in [
-            (".SHELLFLAGS := -eu -o pipefail -c", "#!/bin/sh -e\nb\n"),
-            (".SHELLFLAGS = -c", "b\n"),
-            ("SHELL := /bin/sh -e", "#!/bin/sh -e\nb\n"),
-            (".POSIX:", "#!/bin/sh -e\nb\n"),
+        for (setting, shell) in [
+            (".SHELLFLAGS := -eu -o pipefail -c", "sh -e"),
+            (".SHELLFLAGS = -c", "sh"),
+            (".SHELLFLAGS = -NoProfile", "sh"),
+            (".SHELLFLAGS = -o errexit -c", "sh -e"),
+            ("SHELL := /bin/sh -e", "sh -e"),
+            ("SHELL := $(SHELL) -e", "sh -e"),
+            ("SHELL := /bin/bash -o errexit", "bash -e"),
+            ("SHELL := $(shell command -v dash)", "dash"),
+            ("SHELL := C:/Git/bin/sh.exe", "sh"),
+            ("SHELL := /bin/busybox ash", "ash"),
+            (".POSIX:", "sh -e"),
         ] {
             let found = texts(&format!("{setting}\na:\n\tb\n"));
-            assert_eq!(found, [(text.to_owned(), "sh")], "{setting}");
+            assert_eq!(found, [("b\n".to_owned(), shell.to_owned())], "{setting}");
         }
     }
 }

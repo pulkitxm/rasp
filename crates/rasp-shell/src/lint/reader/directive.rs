@@ -69,14 +69,7 @@ impl Reader {
         let mut marks = Marks::default();
         while self.sees_directive() {
             let start = self.at;
-            let counts = start >= self.late_shebang;
-            let mut without_effect = Marks::default();
-            let marks = if counts {
-                &mut marks
-            } else {
-                &mut without_effect
-            };
-            self.within(start, |reader| reader.directive(marks, counts))?;
+            self.within(start, |reader| reader.directive(&mut marks, true))?;
             self.all_space()?;
         }
         self.sources.extend(marks.source);
