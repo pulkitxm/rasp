@@ -4381,6 +4381,11 @@ test.each`a
 ${() => { b }}`(\"b\", () => {});
 ";
 
+const TYPE_CASTS_IN_JSX_CONDITIONALS: &str = "x = a ? <b /> : /** @type {T} */ (c ? <d /> : <e />);
+x = a ? /** @type {T} */ (c ? <d /> : <e />) : <b />;
+x = a ? <b /> : c ? <d /> : /** @type {T} */ (e ? <f /> : <g />);
+";
+
 const SHORT_CHAINS: &str = "res.status(401).json({ aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa: 1, bbbbbbbbbbbbbbbbbbbbbbbbbbbbbb: 2 });
 const a = { b: jest.fn().mockReturnValue({ aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa: () => 1, bbbbbbbbbbbbbbbbbbbb: 2 }) };
 this.a(1).json({ aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa: 1, bbbbbbbbbbbbbbbbbbbbbbbbbbbbbb: 2 });
@@ -5766,6 +5771,11 @@ fn a_jest_table_keeps_the_line_breaks_of_crlf_files() {
             assert_same(options, "a.js", text);
         }
     }
+}
+
+#[test]
+fn a_type_cast_in_a_jsx_conditional_keeps_its_parentheses() {
+    assert_matches_prettier("a.jsx", TYPE_CASTS_IN_JSX_CONDITIONALS);
 }
 
 fn assert_keeps(name: &str, source: &str) {

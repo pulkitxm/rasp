@@ -640,12 +640,16 @@ impl<'a> Format<'a, JsFormatContext<'a>> for FormatJsxChainExpression<'a, '_> {
         let no_wrap = match self.expression.as_ref() {
             Expression::Identifier(ident) => ident.name == "undefined",
             Expression::NullLiteral(_) => true,
-            Expression::ConditionalExpression(_) if self.alternate => true,
+            Expression::ConditionalExpression(_) if self.alternate => {
+                !is_cast_target(self.expression.span(), f)
+            }
             _ => false,
         };
 
         let format_expression = format_with(|f| {
-            if let AstNodeKind::ConditionalExpression(conditional) = &self.expression.as_kind() {
+            if let AstNodeKind::ConditionalExpression(conditional) = &self.expression.as_kind()
+                && !is_cast_target(conditional.span, f)
+            {
                 FormatConditionalLike {
                     conditional: &ConditionalLike::ConditionalExpression(conditional),
                     options: FormatConditionalLikeOptions { jsx_chain: true },
