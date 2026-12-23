@@ -23,7 +23,9 @@ def seconds(command, runs, folder, env):
         )
         times.append(time.perf_counter() - start)
         if run.returncode not in ACCEPTED:
-            sys.exit(f"{command[0]} stopped with {run.returncode}: {run.stderr[-2000:]}")
+            sys.exit(
+                f"{command[0]} stopped with {run.returncode}: {run.stderr[-2000:]}"
+            )
     return statistics.median(times), run.stdout.strip().splitlines()
 
 
@@ -62,7 +64,9 @@ def main():
         setattr(options, name, os.path.abspath(found))
     print(version(options.dart))
     print(version(options.rasp))
-    print(f"{os.cpu_count()} cores, {platform.machine()}, median of {options.runs} runs")
+    print(
+        f"{os.cpu_count()} cores, {platform.machine()}, median of {options.runs} runs"
+    )
     with tempfile.TemporaryDirectory() as work:
         whole = pathlib.Path(work).resolve() / "files"
         whole.mkdir()
@@ -77,7 +81,11 @@ def measure(options, whole, cache):
     size = sum(path.stat().st_size for path in files)
     print(f"{len(files)} files, {size / 1e6:.1f} MB")
     cases = [("all files", ".")]
-    for name, share in (("small file", 0.1), ("median file", 0.5), ("large file", 0.99)):
+    for name, share in (
+        ("small file", 0.1),
+        ("median file", 0.5),
+        ("large file", 0.99),
+    ):
         file = files[int(share * (len(files) - 1))]
         cases.append((f"{name}, {file.stat().st_size} bytes", file))
     dart = [options.dart, "format", "--output=none"]
