@@ -21,7 +21,16 @@ pub(crate) fn doc_style(kind: TokenKind) -> Option<DocStyle> {
     }
 }
 
-pub(crate) fn doc_lines(comment: &str) -> Vec<&str> {
+const SPACES: &str = "                                                                ";
+
+pub(crate) fn doc_line_parts(comment: &str) -> impl Iterator<Item = &str> {
+    doc_lines(comment).into_iter().flat_map(|line| {
+        let indent = SPACES.get(..columns(line)).unwrap_or(SPACES);
+        [indent, line.trim_start_matches([' ', '\t'])]
+    })
+}
+
+fn doc_lines(comment: &str) -> Vec<&str> {
     let text = comment.get(3..).unwrap_or_default();
     if comment.starts_with("//") {
         return vec![trim_line(text)];
@@ -45,10 +54,18 @@ pub(crate) fn doc_lines(comment: &str) -> Vec<&str> {
     for line in &mut lines {
         *line = trim_line(line);
     }
-    while lines.len() > 1 && lines.last().is_some_and(|line| line.is_empty()) {
+    if lines.len() > 1 && lines.last().is_some_and(|line| line.is_empty()) {
         _ = lines.pop();
     }
+    if lines.len() > 1 && lines.first().is_some_and(|line| line.is_empty()) {
+        _ = lines.remove(0);
+    }
     lines
+}
+
+fn expanded(line: &str) -> String {
+    let indent = columns(line);
+    format!("{:indent$}{}", "", line.trim_start_matches([' ', '\t']))
 }
 
 fn trim_line(line: &str) -> &str {
@@ -125,7 +142,19 @@ pub(crate) fn canonical_docs(text: &str, reading: Reading) -> String {
                     .flatten()
                     .map(|(style, value, after)| (style, Cow::Owned(value), after))
             },
-            |style| Some((style, Cow::Owned(doc_lines(token).join("\n")), tail)),
+            |style| {
+                Some((
+                    style,
+                    Cow::Owned(
+                        doc_lines(token)
+                            .into_iter()
+                            .map(expanded)
+                            .collect::<Vec<_>>()
+                            .join("\n"),
+                    ),
+                    tail,
+                ))
+            },
         );
         if let Some((style, value, after)) = found {
             match &mut run {
@@ -228,41 +257,58 @@ fn unescaped(text: &str) -> Option<String> {
 struct Markdown {
     lines: Vec<String>,
     in_paragraph: bool,
-    in_list: bool,
+    in_quote: bool,
+    list: Option<usize>,
 }
 
 impl Markdown {
-    fn start(&mut self, indent: &str, text: &str) {
+    fn start(&mut self, indent: usize, text: &str) {
         let words: Vec<&str> = text.split_whitespace().collect();
-        self.lines.push(format!("{indent}{}", words.join(" ")));
+        self.lines
+            .push(format!("{:indent$}{}", "", words.join(" ")));
     }
 
-    fn line(&mut self, line: &str) {
-        let text = line.trim();
-        let (indent, _) = line.split_at_checked(indent_of(line)).unwrap_or(("", line));
-        if text.is_empty() {
-            if self.lines.last().is_some_and(|line| !line.is_empty()) {
-                self.lines.push(String::new());
-            }
-            self.in_paragraph = false;
-            return;
-        }
-        let is_item = starts_item(text);
-        if is_code_indent(indent) && !self.in_paragraph && !self.in_list {
-            self.lines.push(line.trim_end().to_owned());
-        } else if is_item || starts_block(text) {
-            self.in_list = is_item || self.in_list && !indent.is_empty();
-            self.start(indent, text);
-            self.in_paragraph = !text.starts_with('#');
-        } else if let Some(last) = self.lines.last_mut().filter(|_| self.in_paragraph) {
+    fn append(&mut self, text: &str) {
+        if let Some(last) = self.lines.last_mut() {
             for word in text.split_whitespace() {
                 last.push(' ');
                 last.push_str(word);
             }
-        } else {
-            self.in_list &= !indent.is_empty();
-            self.start(indent, text);
+        }
+    }
+
+    fn line(&mut self, line: &str) {
+        let text = line.trim();
+        let indent = columns(line);
+        if text.is_empty() {
+            if self.lines.last().is_none_or(|line| !line.is_empty()) {
+                self.lines.push(String::new());
+            }
+            self.in_paragraph = false;
+            self.in_quote = false;
+            return;
+        }
+        if indent == 0 && !self.in_paragraph && !starts_item(text, false) {
+            self.list = None;
+        }
+        let quoted = text.strip_prefix('>').map(str::trim);
+        if let Some(quoted) = quoted.filter(|quoted| {
+            self.in_paragraph && self.in_quote && !quoted.is_empty() && !starts_block(quoted, true)
+        }) {
+            self.append(quoted);
+        } else if starts_item(text, self.in_paragraph && self.list.is_none()) {
+            let base = *self.list.get_or_insert(indent);
+            self.start(indent.saturating_sub(base), text);
             self.in_paragraph = true;
+        } else if indent >= 4 && !self.in_paragraph && self.list.is_none() {
+            self.lines.push(line.trim_end().to_owned());
+        } else if self.in_paragraph && !starts_block(text, true) {
+            self.append(text);
+        } else {
+            let base = self.list.unwrap_or(indent);
+            self.start(indent.saturating_sub(base), text);
+            self.in_paragraph = !starts_heading(text) && quoted != Some("");
+            self.in_quote = quoted.is_some();
         }
         if line.ends_with("  ") {
             self.lines.push("\\".to_owned());
@@ -270,26 +316,77 @@ impl Markdown {
     }
 }
 
-fn is_code_indent(indent: &str) -> bool {
-    indent.contains('\t') || indent.len() >= 4
+fn columns(line: &str) -> usize {
+    line.bytes()
+        .take_while(|byte| matches!(byte, b' ' | b'\t'))
+        .fold(0, |column, byte| {
+            if byte == b'\t' {
+                (column | 3) + 1
+            } else {
+                column + 1
+            }
+        })
 }
 
-fn starts_item(text: &str) -> bool {
+fn starts_item(text: &str, interrupts: bool) -> bool {
     let after = text.trim_start_matches(|c: char| c.is_ascii_digit());
     let mark = if after.len() < text.len() {
-        after.strip_prefix(['.', ')'])
+        after
+            .strip_prefix(['.', ')'])
+            .filter(|_| !interrupts || text.starts_with("1.") || text.starts_with("1)"))
     } else {
         text.strip_prefix(['-', '*', '+'])
     };
-    mark.is_some_and(|rest| rest.is_empty() || rest.starts_with([' ', '\t']))
+    mark.is_some_and(|rest| rest.is_empty() && !interrupts || rest.starts_with([' ', '\t']))
 }
 
-fn starts_block(text: &str) -> bool {
-    text.starts_with(['#', '>', '|', '<', '['])
-        || text.starts_with("---")
-        || text.starts_with("***")
-        || text.starts_with("===")
-        || text.starts_with("___")
+fn starts_block(text: &str, interrupts: bool) -> bool {
+    text.starts_with(['>', '|'])
+        || starts_heading(text)
+        || starts_html(text, interrupts)
+        || !interrupts && text.starts_with('[') && text.contains("]:")
+        || ["---", "***", "===", "___"]
+            .iter()
+            .any(|rule| text.starts_with(rule))
+}
+
+fn starts_heading(text: &str) -> bool {
+    let after = text.trim_start_matches('#');
+    after.len() < text.len() && (after.is_empty() || after.starts_with([' ', '\t']))
+}
+
+fn starts_html(text: &str, interrupts: bool) -> bool {
+    let Some(tag) = text.strip_prefix('<') else {
+        return false;
+    };
+    let name = tag
+        .split(|c: char| !c.is_ascii_alphanumeric())
+        .next()
+        .unwrap_or_default();
+    !interrupts && !tag.starts_with('/')
+        || tag.starts_with("!--")
+        || matches!(
+            name.to_ascii_lowercase().as_str(),
+            "blockquote"
+                | "center"
+                | "details"
+                | "div"
+                | "dl"
+                | "h1"
+                | "h2"
+                | "h3"
+                | "h4"
+                | "hr"
+                | "ol"
+                | "p"
+                | "pre"
+                | "script"
+                | "section"
+                | "style"
+                | "summary"
+                | "table"
+                | "ul"
+        )
 }
 
 fn fence_of(line: &str) -> Option<(&str, &str)> {
@@ -300,34 +397,50 @@ fn fence_of(line: &str) -> Option<(&str, &str)> {
     (fence.len() >= 3).then_some((fence, info.trim()))
 }
 
+struct Fence<'a> {
+    mark: &'a str,
+    indent: usize,
+    is_rust: bool,
+    code: Vec<&'a str>,
+}
+
 fn canonical_markdown(text: &str, reads_code: bool) -> String {
     let shared = shared_indent(text.lines());
     let mut markdown = Markdown::default();
-    let mut open: Option<(&str, bool, Vec<&str>)> = None;
+    let mut open: Option<Fence<'_>> = None;
     for line in text.lines() {
         let line = line.get(shared..).unwrap_or_default();
         let fence = fence_of(line);
-        if let Some((mark, is_rust, code)) = &mut open {
-            if fence.is_some_and(|(fence, info)| fence.starts_with(*mark) && info.is_empty()) {
-                push_code(&mut markdown.lines, code, *is_rust && reads_code);
-                markdown.lines.push(line.trim_end().to_owned());
+        if let Some(block) = &mut open {
+            if fence.is_some_and(|(mark, info)| mark.starts_with(block.mark) && info.is_empty()) {
+                push_code(
+                    &mut markdown.lines,
+                    &block.code,
+                    block.is_rust && reads_code,
+                );
+                markdown.lines.push(line.trim().to_owned());
                 open = None;
             } else {
-                code.push(line.trim_end());
+                let inside = indent_of(line).min(block.indent);
+                block
+                    .code
+                    .push(line.get(inside..).unwrap_or_default().trim_end());
             }
         } else if let Some((mark, info)) = fence {
-            markdown.lines.push(line.trim_end().to_owned());
+            markdown.lines.push(line.trim().to_owned());
             markdown.in_paragraph = false;
-            open = Some((mark, is_rust(info), Vec::new()));
+            open = Some(Fence {
+                mark,
+                indent: indent_of(line),
+                is_rust: is_rust(info),
+                code: Vec::new(),
+            });
         } else {
             markdown.line(line);
         }
     }
-    if let Some((_, _, code)) = open {
-        push_code(&mut markdown.lines, &code, false);
-    }
-    while markdown.lines.last().is_some_and(String::is_empty) {
-        _ = markdown.lines.pop();
+    if let Some(block) = open {
+        push_code(&mut markdown.lines, &block.code, false);
     }
     markdown.lines.join("\n")
 }

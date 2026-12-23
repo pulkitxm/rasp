@@ -232,14 +232,17 @@ fn keep_meaning(
     config: &Config,
     is_doc_comment: bool,
 ) -> RewriteResult {
-    if !config.rewrites_comments()
-        || rewritten == orig
-        || changed_token(orig, &rewritten, config).is_none()
-    {
+    let may_change = config.rewrites_comments() || orig.starts_with("/*") && orig.contains('\n');
+    if !may_change || rewritten == orig || changed_token(orig, &rewritten, config).is_none() {
         return Ok(rewritten);
     }
-    let config = config.without_comment_options();
-    identify_comment(orig, block_style, shape, &config, is_doc_comment)
+    let plain = config.without_comment_options();
+    let rewritten = identify_comment(orig, block_style, shape, &plain, is_doc_comment)?;
+    Ok(if changed_token(orig, &rewritten, config).is_none() {
+        rewritten
+    } else {
+        orig.to_owned()
+    })
 }
 
 pub(crate) fn rewrite_comment(

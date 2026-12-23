@@ -457,7 +457,9 @@ fn the_note_about_nightly_options_returns_when_nothing_changed() {
     }
 }
 
+#[cfg(unix)]
 const WIDE: &str = "fn main() {\n    let a = 1;\n}\n";
+#[cfg(unix)]
 const NARROW: &str = "fn main() {\n  let a = 1;\n}\n";
 
 #[cfg(target_os = "linux")]

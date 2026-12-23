@@ -1,6 +1,6 @@
 use crate::syntax::lexer::strip_shebang;
 use crate::verify::Node::{self, Group, Leaf};
-use crate::verify::{is_trivia, is_word, tokens};
+use crate::verify::{is_trivia, is_word, string_lines, tokens};
 
 const JOINED: [&str; 24] = [
     "<<=", ">>=", "...", "..=", "&&", "||", "<<", ">>", "==", "!=", "<=", ">=", "->", "=>", "::",
@@ -26,6 +26,10 @@ pub(crate) struct Joins {
 }
 
 impl Joins {
+    pub(crate) fn leave_parameters(&mut self) {
+        self.in_parameters = false;
+    }
+
     pub(crate) fn single(&mut self, token: &str, nodes: &[Node<'_>]) {
         match token {
             "<" => self.opened += 1,
@@ -171,6 +175,8 @@ impl<'a> Exact<'a> {
             if let Some(joined) = joined_at(rest) {
                 joined_until = at + joined.len();
                 found.push(joined);
+            } else if !self.keeps_spaces && token.ends_with('"') {
+                found.extend(string_lines(token));
             } else {
                 found.push(token);
             }

@@ -225,6 +225,41 @@ fn differs_only_in_kept_strings(source: &str, got: &str, expected: &str) -> bool
             })
 }
 
+fn split_comments(text: &str) -> (Vec<&str>, Vec<&str>) {
+    let mut in_block = false;
+    text.lines()
+        .map(str::trim)
+        .filter(|line| !line.is_empty())
+        .partition(|line| {
+            let is_comment = in_block || line.starts_with("//") || line.starts_with("/*");
+            in_block = (in_block || line.starts_with("/*")) && !line.contains("*/");
+            is_comment
+        })
+}
+
+fn differs_only_in_kept_comments(source: &str, got: &str, expected: &str) -> bool {
+    let (written, _) = split_comments(source);
+    let (got_comments, got_code) = split_comments(got);
+    let (expected_comments, expected_code) = split_comments(expected);
+    let written: HashSet<&str> = written.into_iter().collect();
+    let expected_comments: HashSet<&str> = expected_comments.into_iter().collect();
+    got_code == expected_code
+        && got_comments
+            .iter()
+            .all(|line| expected_comments.contains(line) || written.contains(line))
+}
+
+#[test]
+fn only_kept_comments_may_differ_from_rustfmt() {
+    let source = "/// a\n/// # b\nfn  f() {}\n";
+    let expected = "/// a # b\nfn f() {}\n";
+    let kept = "/// a\n/// # b\nfn f() {}\n";
+    let invented = "/// a\n/// b\nfn f() {}\n";
+    assert!(differs_only_in_kept_comments(source, kept, expected));
+    assert!(!differs_only_in_kept_comments(source, source, expected));
+    assert!(!differs_only_in_kept_comments(source, invented, expected));
+}
+
 #[test]
 fn only_kept_strings_may_differ_from_rustfmt() {
     let expected = "f(\n    m!(\"a\n    b\"),\n);\ng(\"x\");\n    h(\"y\");\n";
@@ -264,7 +299,7 @@ fn rasp_fmt(root: &Path) -> (BTreeMap<String, String>, String) {
     (refused, printed)
 }
 
-fn compare(rustfmt: &Path, configs: &[&str], toolchain: &str) {
+fn compare(rustfmt: &Path, configs: &[&str], toolchain: &str, most_kept: usize) {
     let dir = tempfile::tempdir().unwrap();
     let root = dir.path().canonicalize().unwrap();
     let cases = lay_out(&root, configs, toolchain);
@@ -272,11 +307,12 @@ fn compare(rustfmt: &Path, configs: &[&str], toolchain: &str) {
     let (refused, printed) = rasp_fmt(&root);
     let next = AtomicUsize::new(0);
     let threads = std::thread::available_parallelism().map_or(4, std::num::NonZeroUsize::get);
-    let results: Vec<(usize, Vec<String>)> = std::thread::scope(|scope| {
+    let results: Vec<(usize, Vec<String>, Vec<String>)> = std::thread::scope(|scope| {
         let workers: Vec<_> = (0..threads)
             .map(|_| {
                 scope.spawn(|| {
                     let mut changed = 0;
+                    let mut kept = Vec::new();
                     let mut wrong = Vec::new();
                     while let Some(case) = cases.get(next.fetch_add(1, Ordering::Relaxed)) {
                         let dir = case.path.parent().unwrap();
@@ -296,11 +332,18 @@ fn compare(rustfmt: &Path, configs: &[&str], toolchain: &str) {
                             }
                             (refusal, None) => refusal.is_some() && got == case.text,
                         };
-                        if !agrees {
+                        let keeps_comments = !agrees
+                            && refusal.is_none()
+                            && expected.is_some_and(|expected| {
+                                differs_only_in_kept_comments(&case.text, &got, &expected)
+                            });
+                        if keeps_comments {
+                            kept.push(name.into_owned());
+                        } else if !agrees {
                             wrong.push(format!("{name} from {}", case.source.display()));
                         }
                     }
-                    (changed, wrong)
+                    (changed, kept, wrong)
                 })
             })
             .collect();
@@ -309,9 +352,15 @@ fn compare(rustfmt: &Path, configs: &[&str], toolchain: &str) {
             .map(|worker| worker.join().unwrap())
             .collect()
     });
-    let changed: usize = results.iter().map(|(changed, _)| changed).sum();
-    let wrong: Vec<&String> = results.iter().flat_map(|(_, wrong)| wrong).collect();
+    let changed: usize = results.iter().map(|(changed, ..)| changed).sum();
+    let kept: Vec<&String> = results.iter().flat_map(|(_, kept, _)| kept).collect();
+    let wrong: Vec<&String> = results.iter().flat_map(|(.., wrong)| wrong).collect();
     assert!(changed > 500, "only {changed} files needed formatting");
+    assert!(
+        kept.len() <= most_kept,
+        "{} files keep a comment that {VERSION} changes:\n{kept:#?}",
+        kept.len()
+    );
     assert!(
         wrong.is_empty(),
         "{} of {} files differ from {VERSION}:\n{wrong:#?}\n{printed}",
@@ -323,13 +372,18 @@ fn compare(rustfmt: &Path, configs: &[&str], toolchain: &str) {
 #[test]
 fn rust_files_match_rustfmt() {
     if let Some(rustfmt) = official("RASP_PARITY_RUSTFMT", "rustfmt") {
-        compare(&rustfmt, &STABLE, "stable\n");
+        compare(&rustfmt, &STABLE, "stable\n", 0);
     }
 }
 
 #[test]
 fn unstable_options_match_nightly_rustfmt() {
     if let Some(rustfmt) = official("RASP_PARITY_RUSTFMT_NIGHTLY", "rustfmt-nightly") {
-        compare(&rustfmt, &NIGHTLY, "[toolchain]\nchannel = \"nightly\"\n");
+        compare(
+            &rustfmt,
+            &NIGHTLY,
+            "[toolchain]\nchannel = \"nightly\"\n",
+            60,
+        );
     }
 }

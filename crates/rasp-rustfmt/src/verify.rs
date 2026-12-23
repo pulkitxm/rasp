@@ -1,7 +1,9 @@
 use std::borrow::Cow;
 
-use crate::config::{Config, FloatLiteralTrailingZero, HexLiteralCase, StyleEdition};
-use crate::docs::{Reading, canonical_docs, doc_lines, doc_style};
+use crate::config::{
+    Config, FloatLiteralTrailingZero, HexLiteralCase, ImportGranularity, StyleEdition,
+};
+use crate::docs::{Reading, canonical_docs, doc_line_parts, doc_style};
 use crate::joins::{Exact, Joins, joined_at, reads_tokens};
 use crate::syntax::lexer::{
     Cursor, DocStyle, FrontmatterAllowed, LiteralKind, TokenKind, strip_shebang,
@@ -45,6 +47,7 @@ struct Allowed {
     doc_attributes: bool,
     wildcards: bool,
     impl_items: bool,
+    imports: bool,
     loop_semicolons: bool,
     tries: bool,
 }
@@ -57,12 +60,12 @@ impl Allowed {
             hex_case: config.hex_literal_case() != HexLiteralCase::Preserve,
             comments: config.wrap_comments()
                 || config.normalize_comments()
-                || config.normalize_doc_attributes()
                 || config.format_code_in_doc_comments(),
             comment_code: config.format_code_in_doc_comments(),
             doc_attributes: config.normalize_doc_attributes(),
             wildcards: config.condense_wildcard_suffixes(),
             impl_items: config.reorder_impl_items(),
+            imports: config.imports_granularity() != ImportGranularity::Preserve,
             loop_semicolons: config.style_edition() >= StyleEdition::Edition2027,
             tries: config.use_try_shorthand(),
         }
@@ -138,11 +141,7 @@ fn exact_tokens<'a>(source: &Source<'a>) -> Vec<&'a str> {
 
 pub(crate) fn digest(code: &str) -> Option<String> {
     let source = read(code)?;
-    let mut parts: Vec<String> = source
-        .comments
-        .iter()
-        .flat_map(|comment| comment_lines(comment.text))
-        .collect();
+    let mut parts = vec![prose(&[source.comment_texts()])];
     parts.extend(source.operators.iter().map(|&operator| operator.to_owned()));
     parts.extend(exact_tokens(&source).into_iter().map(str::to_owned));
     let mut tokens = Vec::new();
@@ -200,6 +199,15 @@ fn changed_prose(before: &str, after: &str) -> Option<String> {
 }
 
 fn movable<'a>(source: &Source<'a>, allowed: Allowed) -> Vec<Vec<&'a str>> {
+    if allowed.impl_items {
+        let mut chunks = source
+            .comments
+            .iter()
+            .map(|comment| vec![comment.text])
+            .collect::<Vec<_>>();
+        sort_from(&mut chunks, Some(0), allowed);
+        return chunks;
+    }
     let mut ranges = Vec::new();
     sorted_ranges(&source.nodes, 0, &mut ranges);
     let mut ranges = ranges.into_iter().peekable();
@@ -208,20 +216,21 @@ fn movable<'a>(source: &Source<'a>, allowed: Allowed) -> Vec<Vec<&'a str>> {
     let mut previous: Option<&Comment<'a>> = None;
     for comment in &source.comments {
         while ranges.next_if(|(_, end)| *end < comment.at).is_some() {
-            sort_from(&mut chunks, sorted_from.take());
+            sort_from(&mut chunks, sorted_from.take(), allowed);
         }
-        let is_movable = allowed.impl_items
-            || ranges.peek().is_some_and(|(start, end)| {
-                *start < comment.at && (comment.at < *end || !comment.starts_line)
-            });
+        let is_movable = ranges.peek().is_some_and(|(start, end)| {
+            *start < comment.at && (comment.at < *end || !comment.starts_line)
+        });
         if !is_movable {
-            sort_from(&mut chunks, sorted_from.take());
+            sort_from(&mut chunks, sorted_from.take(), allowed);
         } else if sorted_from.is_none() {
             sorted_from = Some(chunks.len());
             previous = None;
         }
         let continues = previous.is_some_and(|previous| {
-            previous.at == comment.at && previous.starts_line == comment.starts_line
+            allowed.comments
+                && previous.at == comment.at
+                && previous.starts_line == comment.starts_line
         });
         match chunks.last_mut() {
             Some(chunk) if continues => chunk.push(comment.text),
@@ -229,14 +238,20 @@ fn movable<'a>(source: &Source<'a>, allowed: Allowed) -> Vec<Vec<&'a str>> {
         }
         previous = Some(comment);
     }
-    sort_from(&mut chunks, sorted_from);
+    sort_from(&mut chunks, sorted_from, allowed);
     chunks
 }
 
-fn sort_from(chunks: &mut [Vec<&str>], from: Option<usize>) {
-    if let Some(chunks) = from.and_then(|from| chunks.get_mut(from..)) {
-        chunks.sort_by_cached_key(|chunk| all_lines(std::slice::from_ref(chunk)));
+fn sort_from(chunks: &mut Vec<Vec<&str>>, from: Option<usize>, allowed: Allowed) {
+    let Some(from) = from else {
+        return;
+    };
+    let mut sorted = chunks.split_off(from.min(chunks.len()));
+    sorted.sort_by_cached_key(|chunk| all_lines(std::slice::from_ref(chunk)));
+    if allowed.imports {
+        sorted.dedup_by_key(|chunk| all_lines(std::slice::from_ref(chunk)));
     }
+    chunks.append(&mut sorted);
 }
 
 fn sorted_ranges(nodes: &[Node<'_>], start: usize, out: &mut Vec<(usize, usize)>) -> usize {
@@ -347,6 +362,9 @@ fn push_float(literal: &str, out: &mut String) {
     out.push_str(whole);
     out.push('.');
     out.push_str(if is_zero { suffix } else { rest });
+    if out.ends_with('.') {
+        out.push(' ');
+    }
 }
 
 fn loosen(nodes: &mut [Node<'_>], allowed: Allowed) {
@@ -491,7 +509,7 @@ impl<'a> Reader<'a> {
             self.push(Leaf("!"))?;
         }
         let words = [Leaf("doc"), Leaf("=")].into_iter();
-        let lines = doc_lines(comment).into_iter().map(Leaf);
+        let lines = doc_line_parts(comment).into_iter().map(Leaf);
         self.push(Group("[", words.chain(lines).collect()))
     }
 
@@ -611,6 +629,9 @@ pub(crate) fn read(text: &str) -> Option<Source<'_>> {
                 }
             }
             TokenKind::Literal { .. } | TokenKind::Ident | TokenKind::RawIdent => {
+                if text == "if" {
+                    reader.stack.last_mut()?.joins.leave_parameters();
+                }
                 reader.push(Leaf(text))?;
             }
             _ => {
@@ -774,7 +795,7 @@ pub(crate) fn tokens(text: &str) -> impl Iterator<Item = (TokenKind, &str)> {
     })
 }
 
-fn string_lines(text: &str) -> impl Iterator<Item = &str> {
+pub(crate) fn string_lines(text: &str) -> impl Iterator<Item = &str> {
     let mut rest = text;
     std::iter::from_fn(move || {
         let mut escaped = false;
@@ -1599,6 +1620,10 @@ mod tests {
                 "fn f() { match a { | b => c || d } }",
                 "fn f() { match a { b => c || d } }",
             ),
+            (
+                "fn f() { match a { b if c || d => {} } }",
+                "fn f() { match a { | b if c || d => {} } }",
+            ),
             ("fn f() { |a|| b }", "fn f() { |a| | b }"),
             ("impl A { fn a() -> () {} }", "impl A { fn a() {} }"),
             ("mod b; // b\nmod a; // a\n", "mod a; // a\nmod b; // b\n"),
@@ -1623,6 +1648,16 @@ mod tests {
             let config = Config::default();
             assert_eq!(changed_token(before, after, &config), None, "{before}");
         }
+    }
+
+    #[test]
+    fn a_comment_of_a_split_import_may_repeat() {
+        let before = "#[a] // b\nuse c::{d, e};\n";
+        let after = "#[a] // b\nuse c::d;\n#[a] // b\nuse c::e;\n";
+        let config =
+            Config::from_toml("imports_granularity = \"Item\"\n", None, Channel::Nightly).unwrap();
+        assert_eq!(changed_token(before, after, &config), None);
+        assert!(changed_token(before, after, &Config::default()).is_some());
     }
 
     #[test]
