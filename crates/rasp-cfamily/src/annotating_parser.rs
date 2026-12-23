@@ -15,6 +15,7 @@ use crate::expression_parser::ExpressionParser;
 use crate::kinds::{Kind, LangOpts, TT};
 use crate::lexer::is_clang_format_off;
 use crate::line::{Line, LineType, ScopeType};
+use crate::numbers::saturate;
 use crate::style::{
     ArrayInitializerAlignmentStyle, AttributeBreakingStyle, FormatStyle, PPDirectiveIndentStyle,
 };
@@ -40,7 +41,7 @@ pub(crate) const fn can_be_objc_selector_component(tok: &FormatToken<'_>) -> boo
     tok.has_ident.get()
 }
 
-pub(crate) fn is_lambda_parameter_list<'a>(left: Tok<'a>) -> bool {
+pub(crate) fn is_lambda_parameter_list(left: Tok<'_>) -> bool {
     let mut left = left;
     if let Some(previous) = left.prev()
         && previous.is(Kind::Greater)
@@ -113,7 +114,7 @@ enum ContextType {
 }
 
 struct Context<'a> {
-    context_kind: Kind,
+    kind: Kind,
     binding_strength: u32,
     is_expression: bool,
     longest_objc_selector_name: u32,
@@ -126,13 +127,13 @@ struct Context<'a> {
     caret_found: bool,
     in_cpp11_attribute_specifier: bool,
     in_static_assert_first_argument: bool,
-    context_type: ContextType,
+    role: ContextType,
 }
 
 impl Context<'_> {
-    const fn new(context_kind: Kind, binding_strength: u32, is_expression: bool) -> Self {
+    const fn new(kind: Kind, binding_strength: u32, is_expression: bool) -> Self {
         Self {
-            context_kind,
+            kind,
             binding_strength,
             is_expression,
             longest_objc_selector_name: 0,
@@ -145,13 +146,14 @@ impl Context<'_> {
             caret_found: false,
             in_cpp11_attribute_specifier: false,
             in_static_assert_first_argument: false,
-            context_type: ContextType::Unknown,
+            role: ContextType::Unknown,
         }
     }
 }
 
 pub(crate) struct AnnotatingParser<'a, 'r> {
-    contexts: Vec<Context<'a>>,
+    outer_contexts: Vec<Context<'a>>,
+    current_context: Context<'a>,
     style: &'r FormatStyle,
     line: Line<'a>,
     current: Option<Tok<'a>>,
@@ -170,10 +172,9 @@ impl<'a, 'r> AnnotatingParser<'a, 'r> {
         line: Line<'a>,
         scopes: &'r mut Vec<ScopeType>,
     ) -> Self {
-        let mut contexts = Vec::with_capacity(8);
-        contexts.push(Context::new(Kind::Unknown, 1, false));
         let parser = Self {
-            contexts,
+            outer_contexts: Vec::with_capacity(8),
+            current_context: Context::new(Kind::Unknown, 1, false),
             style,
             line,
             current: Some(line.first),
@@ -188,32 +189,34 @@ impl<'a, 'r> AnnotatingParser<'a, 'r> {
         parser
     }
 
-    fn context(&self) -> &Context<'a> {
-        &self.contexts[self.contexts.len() - 1]
+    const fn context(&self) -> &Context<'a> {
+        &self.current_context
     }
 
-    fn context_mut(&mut self) -> &mut Context<'a> {
-        let last = self.contexts.len() - 1;
-        &mut self.contexts[last]
+    const fn context_mut(&mut self) -> &mut Context<'a> {
+        &mut self.current_context
     }
 
-    fn push_context(&mut self, context_kind: Kind, increase: u32) {
+    fn push_context(&mut self, kind: Kind, increase: u32) {
         let parent = self.context();
         let context = Context::new(
-            context_kind,
+            kind,
             parent.binding_strength + increase,
             parent.is_expression,
         );
-        self.contexts.push(context);
+        let parent = std::mem::replace(&mut self.current_context, context);
+        self.outer_contexts.push(parent);
     }
 
     fn pop_context(&mut self) {
         let is_struct_array = self.style.align_array_of_structures
             != ArrayInitializerAlignmentStyle::None
-            && self.context().context_type == ContextType::StructArrayInitializer;
-        self.contexts.pop();
+            && self.context().role == ContextType::StructArrayInitializer;
+        if let Some(parent) = self.outer_contexts.pop() {
+            self.current_context = parent;
+        }
         if is_struct_array {
-            self.context_mut().context_type = ContextType::StructArrayInitializer;
+            self.context_mut().role = ContextType::StructArrayInitializer;
         }
     }
 
@@ -223,7 +226,7 @@ impl<'a, 'r> AnnotatingParser<'a, 'r> {
         };
         current
             .nesting_level
-            .set(u32::try_from(self.contexts.len() - 1).unwrap_or(u32::MAX));
+            .set(saturate(self.outer_contexts.len()));
         current
             .binding_strength
             .set(self.context().binding_strength);
@@ -292,7 +295,7 @@ pub(crate) fn max_nesting_depth(line: Line<'_>) -> u32 {
     result
 }
 
-pub(crate) fn skip_name_qualifier<'a>(tok: Tok<'a>) -> Option<Tok<'a>> {
+pub(crate) fn skip_name_qualifier(tok: Tok<'_>) -> Option<Tok<'_>> {
     if tok.is_not(Kind::Identifier) {
         return None;
     }

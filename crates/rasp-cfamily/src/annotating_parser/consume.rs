@@ -156,7 +156,7 @@ impl<'a> AnnotatingParser<'a, '_> {
                     next.set_finalized_type(TT::FunctionDeclarationLParen);
                 }
                 if self.style.allow_break_before_qt_property
-                    && self.context().context_type == ContextType::QtProperty
+                    && self.context().role == ContextType::QtProperty
                     && tok.is_qt_property()
                 {
                     tok.set_finalized_type(TT::QtProperty);
@@ -240,7 +240,7 @@ impl<'a> AnnotatingParser<'a, '_> {
                 }
                 token = current.prev();
             }
-        } else if context.context_type == ContextType::C11GenericSelection {
+        } else if context.role == ContextType::C11GenericSelection {
             tok.set_type(TT::GenericSelectionColon);
             if previous.is_pointer_or_reference() {
                 previous.set_finalized_type(TT::PointerOrReference);
@@ -249,7 +249,7 @@ impl<'a> AnnotatingParser<'a, '_> {
             || (previous.is(TT::StartOfName) && self.scopes.last() == Some(&ScopeType::Class))
         {
             tok.set_type(TT::BitFieldColon);
-        } else if self.contexts.len() == 1
+        } else if self.outer_contexts.is_empty()
             && line.first_non_comment().is_none_or_not((
                 Kind::KwEnum,
                 Kind::KwCase,
@@ -299,7 +299,7 @@ impl<'a> AnnotatingParser<'a, '_> {
         }
         let line = self.line;
         if line.must_be_declaration.get()
-            && self.contexts.len() == 1
+            && self.outer_contexts.is_empty()
             && !self.context().is_expression
             && !line.starts_with((TT::ObjCProperty,))
             && !line.starts_with((Kind::LParen,))
@@ -416,19 +416,19 @@ impl<'a> AnnotatingParser<'a, '_> {
 
     fn consume_comma(&mut self, tok: Tok<'a>) {
         let context = self.context();
-        match context.context_type {
+        match context.role {
             ContextType::CtorInitializer => tok.set_type(TT::CtorInitializerComma),
             ContextType::InheritanceList => tok.set_type(TT::InheritanceComma),
             _ => {
                 if let Some(name) = context.first_start_of_name
-                    && (self.contexts.len() == 1 || starts_with_init_statement(self.line))
+                    && (self.outer_contexts.is_empty() || starts_with_init_statement(self.line))
                 {
                     name.part_of_multi_variable_decl_stmt.set(true);
                     self.line.is_multi_variable_decl_stmt.set(true);
                 }
             }
         }
-        if context.context_type == ContextType::ForEachMacro {
+        if context.role == ContextType::ForEachMacro {
             self.context_mut().is_expression = true;
         }
     }
@@ -653,9 +653,10 @@ impl<'a> AnnotatingParser<'a, '_> {
         }
 
         if self
-            .contexts
+            .outer_contexts
             .iter()
-            .any(|context| context.context_type == ContextType::StructArrayInitializer)
+            .chain([self.context()])
+            .any(|context| context.role == ContextType::StructArrayInitializer)
         {
             return LineType::ArrayOfStructInitializer;
         }

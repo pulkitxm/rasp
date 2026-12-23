@@ -9,7 +9,7 @@ use crate::line::{LineType, ScopeType};
 use crate::style::LanguageKind;
 use crate::token::{BlockKind, FormatToken, OptTok, Tok, same_tok};
 
-fn until_matching_paren<'a>(current: Tok<'a>) -> Option<Tok<'a>> {
+fn until_matching_paren(current: Tok<'_>) -> Option<Tok<'_>> {
     let mut paren_level = 0_i32;
     let mut tok = Some(current);
     while let Some(current) = tok {
@@ -67,7 +67,7 @@ fn is_deduction_guide(current: Tok<'_>) -> bool {
             .is_some_and(|leading| leading.text.get() == name.text.get())
 }
 
-fn array_delete<'a>(tok: Tok<'a>) -> Option<Tok<'a>> {
+fn array_delete(tok: Tok<'_>) -> Option<Tok<'_>> {
     if tok.is_not(Kind::RSquare) {
         return None;
     }
@@ -190,7 +190,7 @@ impl<'a> AnnotatingParser<'a, '_> {
             if opener.is_not(TT::TemplateOpener) {
                 return false;
             }
-            if self.context().context_kind == Kind::Less {
+            if self.context().kind == Kind::Less {
                 return current
                     .prev()
                     .and_then(FormatToken::prev)
@@ -242,9 +242,9 @@ impl<'a> AnnotatingParser<'a, '_> {
         } else if before.is(TT::CtorInitializerColon) {
             let context = self.context_mut();
             context.is_expression = true;
-            context.context_type = ContextType::CtorInitializer;
+            context.role = ContextType::CtorInitializer;
         } else if before.is(TT::InheritanceColon) {
-            self.context_mut().context_type = ContextType::InheritanceList;
+            self.context_mut().role = ContextType::InheritanceList;
         } else if current.is_one_of((Kind::RParen, Kind::Greater, Kind::Comma)) {
             let mut previous = before;
             while let Some(tok) = previous
@@ -254,7 +254,12 @@ impl<'a> AnnotatingParser<'a, '_> {
                 previous = tok.prev();
             }
             if self.line.must_be_declaration.get()
-                && self.contexts[0].context_type != ContextType::CtorInitializer
+                && self
+                    .outer_contexts
+                    .first()
+                    .unwrap_or(&self.current_context)
+                    .role
+                    != ContextType::CtorInitializer
             {
                 self.context_mut().is_expression = false;
             }
@@ -302,7 +307,7 @@ impl<'a> AnnotatingParser<'a, '_> {
                 current,
                 (context.can_be_expression && context.is_expression)
                     || context.in_static_assert_first_argument,
-                context.context_type == ContextType::TemplateArgument,
+                context.role == ContextType::TemplateArgument,
             );
             current.set_type(usage);
         } else if current.is_one_of((Kind::Minus, Kind::Plus, Kind::Caret)) {
@@ -380,7 +385,7 @@ impl<'a> AnnotatingParser<'a, '_> {
             TT::CtorInitializerComma,
             TT::CtorInitializerColon,
         )) && line.might_be_function_decl.get()
-            && self.contexts.len() == 1
+            && self.outer_contexts.is_empty()
         {
             current.set_type(TT::TrailingAnnotation);
         }

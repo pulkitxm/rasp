@@ -61,7 +61,7 @@ impl<'a> AnnotatingParser<'a, '_> {
                 return false;
             }
             if before_less.is(Kind::RParen)
-                && self.contexts.len() > 1
+                && !self.outer_contexts.is_empty()
                 && !before_less.matching().is(TT::OverloadedOperatorLParen)
             {
                 return false;
@@ -71,7 +71,7 @@ impl<'a> AnnotatingParser<'a, '_> {
             }
         }
 
-        left.parent_bracket.set(self.context().context_kind);
+        left.parent_bracket.set(self.context().kind);
         self.push_context(Kind::Less, 12);
         let result = self.parse_angle_contents(left, before_less);
         self.pop_context();
@@ -81,14 +81,16 @@ impl<'a> AnnotatingParser<'a, '_> {
     fn parse_angle_contents(&mut self, left: Tok<'a>, before_less: Option<Tok<'a>>) -> bool {
         self.context_mut().is_expression = false;
         if before_less.is_some_not(Kind::KwTemplate) {
-            self.context_mut().context_type = ContextType::TemplateArgument;
+            self.context_mut().role = ContextType::TemplateArgument;
         }
 
         let mut seen_ternary_operator = false;
         let mut maybe_angles = true;
         while let Some(current) = self.current {
-            let parent_context = &self.contexts[self.contexts.len() - 2];
-            let in_expr = parent_context.is_expression;
+            let parent_context = self.outer_contexts.last();
+            let in_expr = parent_context.is_some_and(|parent| parent.is_expression);
+            let in_first_argument =
+                parent_context.is_some_and(|parent| parent.in_static_assert_first_argument);
             if current.is(Kind::Greater) {
                 let next = current.nxt();
                 if current.is_not(TT::TemplateCloser) {
@@ -109,9 +111,7 @@ impl<'a> AnnotatingParser<'a, '_> {
                     if !maybe_angles {
                         return false;
                     }
-                    if parent_context.in_static_assert_first_argument
-                        && next.is((Kind::Minus, Kind::Identifier))
-                    {
+                    if in_first_argument && next.is((Kind::Minus, Kind::Identifier)) {
                         return false;
                     }
                 }
@@ -193,9 +193,7 @@ impl<'a> AnnotatingParser<'a, '_> {
         let Some(opening_paren) = self.current.and_then(FormatToken::prev) else {
             return false;
         };
-        opening_paren
-            .parent_bracket
-            .set(self.context().context_kind);
+        opening_paren.parent_bracket.set(self.context().kind);
         self.push_context(Kind::LParen, 1);
         let result = self.parse_parens_contents(opening_paren, is_if);
         self.pop_context();
@@ -233,19 +231,23 @@ impl<'a> AnnotatingParser<'a, '_> {
             self.context_mut().is_expression = false;
         } else if before.is(Kind::KwUGeneric) {
             let context = self.context_mut();
-            context.context_type = ContextType::C11GenericSelection;
+            context.role = ContextType::C11GenericSelection;
             context.is_expression = true;
         } else if before.is_some_and(|before| before.text.get() == "Q_PROPERTY") {
             let context = self.context_mut();
-            context.context_type = ContextType::QtProperty;
+            context.role = ContextType::QtProperty;
             context.is_expression = false;
         } else if self.line.in_pp_directive.get() && before.is_none_or_not(Kind::Identifier) {
             self.context_mut().is_expression = true;
-        } else if self.contexts[self.contexts.len() - 2].caret_found {
+        } else if self
+            .outer_contexts
+            .last()
+            .is_some_and(|parent| parent.caret_found)
+        {
             self.context_mut().is_expression = false;
         } else if before.is(TT::ForEachMacro) {
             let context = self.context_mut();
-            context.context_type = ContextType::ForEachMacro;
+            context.role = ContextType::ForEachMacro;
             context.is_expression = false;
         } else if before
             .and_then(FormatToken::matching)
@@ -264,7 +266,10 @@ impl<'a> AnnotatingParser<'a, '_> {
         let previous_non_comment = opening_paren.previous_non_comment();
         let before = opening_paren.prev();
 
-        let is_for_range = self.contexts.len() == 2 && self.contexts[0].colon_is_for_range_expr;
+        let is_for_range = matches!(
+            self.outer_contexts.as_slice(),
+            [parent] if parent.colon_is_for_range_expr
+        );
         self.context_mut().colon_is_for_range_expr = is_for_range;
 
         if before.is(TT::UntouchableMacroFunc) {
@@ -305,7 +310,10 @@ impl<'a> AnnotatingParser<'a, '_> {
             self.context_mut().in_static_assert_first_argument = true;
         }
 
-        let mut might_be_function_type = !self.contexts[self.contexts.len() - 2].is_expression;
+        let mut might_be_function_type = self
+            .outer_contexts
+            .last()
+            .is_none_or(|parent| !parent.is_expression);
         let mut probably_function_type = self
             .current
             .is_some_and(|tok| tok.is_pointer_or_reference() || tok.is(Kind::Caret));
@@ -469,14 +477,14 @@ impl<'a> AnnotatingParser<'a, '_> {
             return false;
         };
         let context = self.context();
-        left.parent_bracket.set(context.context_kind);
+        left.parent_bracket.set(context.kind);
         let parent = left.previous_non_comment();
 
         let cpp_array_templates = self.is_cpp
             && parent.is(TT::TemplateCloser)
             && (context.can_be_expression
                 || context.is_expression
-                || context.context_type == ContextType::TemplateArgument);
+                || context.role == ContextType::TemplateArgument);
 
         let is_inner_square = context.in_cpp11_attribute_specifier;
         let is_cpp11_attribute_specifier = is_cpp_attribute(self.is_cpp, left) || is_inner_square;
@@ -491,7 +499,7 @@ impl<'a> AnnotatingParser<'a, '_> {
             && context.can_be_expression
             && left.is_not(TT::LambdaLSquare)
             && current.is_none_of((Kind::LBrace, Kind::RSquare))
-            && (!parent.is(Kind::Comma) || context.context_kind != Kind::LBrace)
+            && (!parent.is(Kind::Comma) || context.kind != Kind::LBrace)
             && parent.is_none_or(|parent| {
                 parent.is_one_of((
                     Kind::Colon,
@@ -520,7 +528,7 @@ impl<'a> AnnotatingParser<'a, '_> {
                     }
                 }
             } else if self.is_cpp
-                && context.context_kind == Kind::LBrace
+                && context.kind == Kind::LBrace
                 && parent.is((Kind::LBrace, Kind::Comma))
             {
                 left.set_type(TT::DesignatedInitializerLSquare);
@@ -667,11 +675,11 @@ impl<'a> AnnotatingParser<'a, '_> {
 
     fn could_be_in_struct_array_initializer(&self) -> bool {
         matches!(
-            self.contexts.as_slice(),
-            [.., outer, middle, inner]
-                if inner.context_kind == Kind::LBrace
-                    && middle.context_kind == Kind::LBrace
-                    && outer.context_kind != Kind::LBrace
+            self.outer_contexts.as_slice(),
+            [.., outer, middle]
+                if self.context().kind == Kind::LBrace
+                    && middle.kind == Kind::LBrace
+                    && outer.kind != Kind::LBrace
         )
     }
 
@@ -683,7 +691,7 @@ impl<'a> AnnotatingParser<'a, '_> {
             return true;
         };
         let context = self.context_mut();
-        opening_brace.parent_bracket.set(context.context_kind);
+        opening_brace.parent_bracket.set(context.kind);
         if context.caret_found {
             opening_brace.overwrite_fixed_type(TT::ObjCBlockLBrace);
         }
@@ -720,7 +728,7 @@ impl<'a> AnnotatingParser<'a, '_> {
                     && self.could_be_in_struct_array_initializer()
                     && comma_count > 0
                 {
-                    self.context_mut().context_type = ContextType::StructArrayInitializer;
+                    self.context_mut().role = ContextType::StructArrayInitializer;
                 }
                 self.next();
                 return true;
