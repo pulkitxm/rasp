@@ -44,7 +44,7 @@ struct Hunks<'t> {
 }
 
 impl<'t> Hunks<'t> {
-    fn new(original: &'t str, formatted: &'t str, is_yaml: bool) -> Self {
+    fn new(original: &'t str, formatted: &'t str, yaml: Yaml) -> Self {
         let old: Vec<&str> = original.split_inclusive('\n').collect();
         let new: Vec<&str> = formatted.split_inclusive('\n').collect();
         let diff = similar::capture_diff_slices(
@@ -64,13 +64,15 @@ impl<'t> Hunks<'t> {
                 })
             })
             .collect();
-        let yaml_lines = match old.split_first() {
-            Some(_) if is_yaml => old.len(),
-            Some((first, rest)) if first.trim_end() == "---" => rest
+        let is_fence = |line: &&str| line.trim_end() == "---";
+        let yaml_lines = match yaml {
+            Yaml::All => old.len(),
+            Yaml::FrontMatter if old.first().is_some_and(is_fence) => old
                 .iter()
-                .position(|line| line.trim_end() == "---")
+                .skip(1)
+                .position(is_fence)
                 .map_or(0, |end| end + 1),
-            _ => 0,
+            Yaml::FrontMatter | Yaml::None => 0,
         };
         Self {
             old,
@@ -158,8 +160,15 @@ fn becomes(part: &str, formatted: &str, format: &impl Fn(&str) -> Result<String>
     Ok(false)
 }
 
+#[derive(Debug, Clone, Copy)]
+pub(super) enum Yaml {
+    All,
+    FrontMatter,
+    None,
+}
+
 pub(super) struct Printer<F> {
-    pub(super) is_yaml: bool,
+    pub(super) yaml: Yaml,
     pub(super) format: F,
 }
 
@@ -169,7 +178,7 @@ pub(super) fn formatted_part(
     span: Span,
     printer: &Printer<impl Fn(&str) -> Result<String>>,
 ) -> Result<String> {
-    let hunks = Hunks::new(original, formatted, printer.is_yaml);
+    let hunks = Hunks::new(original, formatted, printer.yaml);
     let (mut start, mut end) = span.lines(original);
     let mut step = 1;
     loop {
@@ -191,16 +200,16 @@ pub(super) fn formatted_part(
 mod tests {
     use anyhow::{Result, bail};
 
-    use super::{Printer, Span};
+    use super::{Printer, Span, Yaml};
 
     fn formatted_part(
         original: &str,
         formatted: &str,
         span: Span,
-        is_yaml: bool,
+        yaml: Yaml,
         format: impl Fn(&str) -> Result<String>,
     ) -> Result<String> {
-        super::formatted_part(original, formatted, span, &Printer { is_yaml, format })
+        super::formatted_part(original, formatted, span, &Printer { yaml, format })
     }
 
     const ORIGINAL: &str = "a  =  1\nb  =  2\nc  =  3\n";
@@ -219,7 +228,7 @@ mod tests {
             (Span::Lines(9, 9), ORIGINAL),
         ] {
             assert_eq!(
-                formatted_part(ORIGINAL, FORMATTED, span, false, single_spaces).unwrap(),
+                formatted_part(ORIGINAL, FORMATTED, span, Yaml::None, single_spaces).unwrap(),
                 expected,
                 "{span:?}"
             );
@@ -235,13 +244,17 @@ mod tests {
             single_spaces(text)
         };
         assert_eq!(
-            formatted_part(ORIGINAL, FORMATTED, Span::Lines(1, 1), false, together).unwrap(),
+            formatted_part(ORIGINAL, FORMATTED, Span::Lines(1, 1), Yaml::None, together).unwrap(),
             "a = 1\nb = 2\nc  =  3\n"
         );
         assert_eq!(
-            formatted_part(ORIGINAL, FORMATTED, Span::Lines(1, 1), false, |_| bail!(
-                "never"
-            ))
+            formatted_part(
+                ORIGINAL,
+                FORMATTED,
+                Span::Lines(1, 1),
+                Yaml::None,
+                |_| bail!("never")
+            )
             .unwrap(),
             FORMATTED
         );
@@ -251,15 +264,15 @@ mod tests {
         let original = "a:\n    b: 'c\n\n      '\n    d: 1\ne: 2\nf:   3\n";
         let formatted = "a:\n  b: 'c\n\n    '\n  d: 1\ne: 2\nf: 3\n";
         let format = |_: &str| Ok(formatted.to_owned());
-        let part = |span, is_yaml| formatted_part(original, formatted, span, is_yaml, format);
+        let part = |span, yaml| formatted_part(original, formatted, span, yaml, format);
         assert_eq!(
-            part(Span::Lines(2, 2), true).unwrap(),
+            part(Span::Lines(2, 2), Yaml::All).unwrap(),
             "a:\n  b: 'c\n\n    '\n  d: 1\ne: 2\nf:   3\n"
         );
         assert_eq!(
-            part(Span::Lines(2, 2), false).unwrap(),
+            part(Span::Lines(2, 2), Yaml::FrontMatter).unwrap(),
             "a:\n  b: 'c\n\n      '\n    d: 1\ne: 2\nf:   3\n"
         );
-        assert_eq!(part(Span::Lines(6, 6), true).unwrap(), original);
+        assert_eq!(part(Span::Lines(6, 6), Yaml::All).unwrap(), original);
     }
 }

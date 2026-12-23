@@ -191,7 +191,7 @@ const guide: CommandGuide = {
             },
             {
               flag: "--range <START-END>",
-              text: "Only change lines `START` to `END`, such as `10-20`. Needs exactly one file or `--stdin-filepath`. Python uses ruff's range formatting. Other languages are formatted whole and only the changed lines that touch the range are kept. When a file with only those lines changed would not format to the same result, such as one item of a list, more lines around them are formatted too, up to the whole file.",
+              text: "Only change lines `START` to `END`, such as `10-20`. Needs exactly one file or `--stdin-filepath`. Python uses ruff's range formatting. Other languages are formatted whole and only the changed lines that touch the range are kept. When a file with only those lines changed would not format to the same result, such as one item of a list, more lines around them are formatted too, up to the whole file. In YAML and in front matter, lines next to each other that need a change are always formatted together.",
             },
             {
               flag: "--range-start <BYTE>, --range-end <BYTE>",

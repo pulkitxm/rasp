@@ -46,7 +46,7 @@ pub(crate) use self::options::{EndOfLine, FmtOptions, Options, Parser};
 #[cfg(feature = "js")]
 use self::oxc::verbatim_lines;
 pub(crate) use self::range::Span;
-use self::range::{Printer, formatted_part};
+use self::range::{Printer, Yaml, formatted_part};
 use self::stable::{Passes, Settled};
 use crate::engine::{self, Request};
 
@@ -668,7 +668,7 @@ pub(crate) fn format_file(
         return Ok(None);
     };
     let printer = Printer {
-        is_yaml: kind.group() == Group::Yaml,
+        yaml: yaml_in(kind),
         format: |text: &str| format_text(path, kind, text, &settings.options),
     };
     on_large_stack(|| {
@@ -1009,7 +1009,7 @@ fn native(
     mode: &Mode,
 ) -> FileOutcome {
     let printer = Printer {
-        is_yaml: kind.group() == Group::Yaml,
+        yaml: yaml_in(kind),
         format: |text: &str| format_with_blocks(path, kind, text, options, mode),
     };
     match stable::settle(text, &printer.format) {
@@ -1065,13 +1065,21 @@ fn source(tool: crate::tools::Formatter, path: &Path, rel: &str) -> Option<Strin
     engine::read_source(path, rel).filter(|text| !crate::tools::is_encoded(tool, text))
 }
 
+const fn yaml_in(kind: Kind) -> Yaml {
+    match kind.group() {
+        Group::Yaml => Yaml::All,
+        Group::Markdown | Group::Css => Yaml::FrontMatter,
+        _ => Yaml::None,
+    }
+}
+
 fn external_printer<'a>(
     tool: crate::tools::Formatter,
     path: &'a Path,
     config: &'a crate::config::FmtConfig,
 ) -> Printer<impl Fn(&str) -> Result<String> + use<'a>> {
     Printer {
-        is_yaml: false,
+        yaml: Yaml::None,
         format: move |text: &str| crate::tools::format(tool, path, text, config),
     }
 }

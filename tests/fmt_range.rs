@@ -121,6 +121,18 @@ fn a_range_never_changes_what_the_file_means() {
             "let a = 1;\n[1].map(f);\nlet y = 1;\nlet z = 0;\nlet x  =  1\n",
         ),
         (
+            "a.astro",
+            "---\nconst a  =  1;\nconst b  =  2;\nconst c  =  3;\n---\n\n<p>{a + b + c}</p>\n",
+            "2-2",
+            "---\nconst a = 1;\nconst b  =  2;\nconst c  =  3;\n---\n\n<p>{a + b + c}</p>\n",
+        ),
+        (
+            "b.md",
+            "---\na:   1\nb:   2\n---\n\n* c\n",
+            "2-2",
+            "---\na: 1\nb: 2\n---\n\n* c\n",
+        ),
+        (
             "b.js",
             "if (a) {\n    b('c')\n}\n\nif (d) {\n    e('f')\n}\n\nif (g) {\n    h('i')\n}\n",
             "6-6",
