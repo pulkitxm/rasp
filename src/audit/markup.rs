@@ -69,6 +69,10 @@ fn attributes(mut text: &str) -> Vec<(String, String)> {
 }
 
 pub(crate) fn tag(text: &str) -> Option<Tag> {
+    opened(text, &|_| true).map(|(tag, _)| tag)
+}
+
+fn opened<'a>(text: &'a str, wanted: &dyn Fn(&str) -> bool) -> Option<(Tag, &'a str)> {
     let inner = text.strip_prefix('<')?;
     let length = inner
         .find(|c: char| !(c.is_ascii_alphanumeric() || matches!(c, '-' | ':')))
@@ -77,12 +81,19 @@ pub(crate) fn tag(text: &str) -> Option<Tag> {
     if !name.starts_with(|c: char| c.is_ascii_alphabetic()) {
         return None;
     }
-    let (body, _) = rest.split_at(tag_end(rest));
-    Some(Tag {
-        name: name.to_ascii_lowercase(),
+    let (body, after) = rest.split_at(tag_end(rest));
+    let name = name.to_ascii_lowercase();
+    let attributes = if wanted(&name) {
+        attributes(body)
+    } else {
+        Vec::new()
+    };
+    let tag = Tag {
+        name,
         line: 1,
-        attributes: attributes(body),
-    })
+        attributes,
+    };
+    Some((tag, after.strip_prefix('>').unwrap_or_default()))
 }
 
 fn after_comment(rest: &str) -> &str {
@@ -115,9 +126,7 @@ fn scan(source: &str, wanted: &dyn Fn(&str) -> bool, without_scripts: bool) -> V
         line += before.matches('\n').count();
         let next = if tail.starts_with("<!--") {
             after_comment(tail)
-        } else if let Some(mut tag) = tag(tail) {
-            let after = tail.get(1 + tag_end(tail.get(1..).unwrap_or_default())..);
-            let after = after.unwrap_or_default();
+        } else if let Some((mut tag, after)) = opened(tail, wanted) {
             let next = if matches!(tag.name.as_str(), "script" | "style")
                 || (!without_scripts
                     && matches!(

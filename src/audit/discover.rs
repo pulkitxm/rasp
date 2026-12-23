@@ -3,6 +3,7 @@ use std::path::{Path, PathBuf};
 
 use anyhow::{Result, anyhow, bail};
 use percent_encoding::{AsciiSet, CONTROLS, utf8_percent_encode};
+use rayon::prelude::*;
 use url::Url;
 
 use super::config::{SitemapSource, WebConfig};
@@ -46,6 +47,13 @@ pub(crate) enum Kindred {
 pub(crate) struct Folder {
     pub(crate) dir: PathBuf,
     pub(crate) mount: String,
+}
+
+fn kinds<'a>(files: Vec<&'a PathBuf>, dir: &Path) -> HashMap<&'a PathBuf, Kind> {
+    files
+        .into_par_iter()
+        .map(|file| (file, kind_of(file, &relative(file, dir))))
+        .collect()
 }
 
 fn kind_of(file: &Path, shown: &str) -> Kind {
@@ -523,6 +531,11 @@ impl Builder<'_> {
 
     fn unlisted(&mut self, dir: &Path, html: &[PathBuf], site: usize) -> Result<()> {
         let skip = excludes(&self.request.web.static_audit)?;
+        let unlisted = html.iter().filter(|file| {
+            let path = display_path(&encoded(&relative(file, dir)));
+            !self.seen.contains_key(&(site, key(&path)))
+        });
+        let kinds = kinds(unlisted.collect(), dir);
         for file in html {
             let shown = relative(file, dir);
             let real = file.canonicalize().unwrap_or_else(|_| file.clone());
@@ -540,7 +553,7 @@ impl Builder<'_> {
                 self.leave_out(Reason::ErrorPage, path);
                 continue;
             }
-            let reason = match kind_of(file, &shown) {
+            let reason = match kinds.get(file).copied().unwrap_or(Kind::Page) {
                 Kind::Fragment => Reason::Fragment,
                 Kind::Redirect => Reason::Redirect,
                 Kind::Copy => Reason::Copy,
@@ -572,13 +585,14 @@ impl Builder<'_> {
             .map(|file| (relative(file, dir), file))
             .collect();
         files.sort_by_cached_key(|(shown, _)| display_path(shown));
+        let kinds = kinds(html.iter().collect(), dir);
         for (shown, file) in files {
             let path = display_path(&encoded(&shown));
             if ERROR_PAGES.contains(&shown.as_str()) {
                 self.leave_out(Reason::ErrorPage, path);
                 continue;
             }
-            match kind_of(file, &shown) {
+            match kinds.get(file).copied().unwrap_or(Kind::Page) {
                 Kind::Fragment => self.leave_out(Reason::Fragment, path),
                 Kind::Redirect => self.leave_out(Reason::Redirect, path),
                 Kind::Page | Kind::Copy | Kind::Unindexed => {
