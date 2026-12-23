@@ -244,6 +244,12 @@ fn a_macro_that_quotes_is_seen_when_its_name_is_put_together() {
 }
 
 #[test]
+fn a_name_put_together_for_a_class_does_not_keep_the_spaces_of_other_macros() {
+    let code = "#define NAME(x) #x\n#define CLASS(a, b) a##_##b##_Test\n#define TEST(a, b) struct CLASS(a, b) { CLASS(a, b)(int x=1); }\n";
+    keeps("", code, "CLASS(a, b)(int x = 1);");
+}
+
+#[test]
 fn an_else_behind_a_macro_keeps_its_if() {
     for (head, alternative) in [
         ("#define NOP(x)\n", "NOP(c) else g(2);"),
