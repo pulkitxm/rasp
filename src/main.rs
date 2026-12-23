@@ -28,6 +28,7 @@ mod doctor;
 mod engine;
 mod env;
 mod files;
+mod first_look;
 mod fmt;
 mod footer;
 mod github;

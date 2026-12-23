@@ -1,4 +1,5 @@
 mod actions;
+pub(crate) mod cache_home;
 mod cargo_units;
 pub(crate) mod cfamily;
 mod checkstyle_compat;
@@ -41,6 +42,7 @@ pub(crate) use self::shell::ShellFormat;
 pub(crate) use self::terraform::TerraformLint;
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::ffi::OsStr;
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode, Output};
@@ -189,7 +191,7 @@ pub(crate) fn run_tool(
 fn run_tool_with(
     tool: &'static managed::Tool,
     args: &[String],
-    settings: &[(&str, &Path)],
+    settings: &[(&str, &OsStr)],
     stdin: Option<&str>,
     cwd: Option<&Path>,
     limits: crate::child::Limits,
@@ -224,14 +226,14 @@ pub(crate) struct Fixed {
 
 impl Fixed {
     pub(crate) fn save(&mut self, files: impl IntoIterator<Item = Corrected>) {
-        for file in files {
-            if file.before == file.after {
-                continue;
-            }
-            match engine::overwrite(&file.path, &file.before, &file.after) {
-                Ok(()) => self.files += 1,
-                Err(error) => self.fail(engine::Unsaved::new(&file.path, error)),
-            }
+        let writers = crate::write::writers();
+        for file in files.into_iter().filter(|file| file.before != file.after) {
+            self.files += 1;
+            writers.update(&file.path, file.before, file.after);
+        }
+        for unsaved in writers.finish() {
+            self.files -= 1;
+            self.fail(engine::Unsaved::new(&unsaved.path, unsaved.error));
         }
     }
 
@@ -951,6 +953,8 @@ fn write_fixes(
             .or_default()
             .append(&mut item.fixes);
     }
+    let writers = crate::write::writers();
+    let mut counts: HashMap<PathBuf, usize> = HashMap::new();
     for (path, fixes) in edits.into_iter().filter(|(_, f)| !f.is_empty()) {
         let absolute = root.join(&path);
         let Ok(text) = std::fs::read_to_string(&absolute) else {
@@ -964,18 +968,17 @@ fn write_fixes(
         if let Some(updated) = engine::apply_fixes(&text, fixes)
             && updated != text
         {
-            match engine::overwrite(&absolute, &text, updated) {
-                Ok(()) => {
-                    outcome.files_fixed += 1;
-                    outcome.fixes_applied += count;
-                }
-                Err(error) => unfixed.extend(
-                    linter(&absolute)
-                        .map(|tool| (tool, engine::Unsaved::new(&absolute, error).into())),
-                ),
-            }
+            writers.update(&absolute, text, updated);
+            _ = counts.insert(absolute, count);
         }
     }
+    for failed in writers.finish() {
+        _ = counts.remove(&failed.path);
+        let unsaved = engine::Unsaved::new(&failed.path, failed.error);
+        unfixed.extend(linter(&failed.path).map(|tool| (tool, unsaved.into())));
+    }
+    outcome.files_fixed += counts.len();
+    outcome.fixes_applied += counts.values().sum::<usize>();
 }
 
 fn run_fixers(
@@ -1001,7 +1004,7 @@ fn run_fixers(
             swift::fix(root, files).into()
         }),
         (Linter::Ktlint, &kotlin::fix),
-        (Linter::Dart, &dart::fix),
+        (Linter::Dart, &dart_fix::fix),
         (Linter::Mago, &php::fix),
         (Linter::Rubocop, &ruby::fix),
     ];
@@ -1300,6 +1303,7 @@ pub(crate) fn init(root: &Path) -> Result<ExitCode> {
             out,
             "no ecosystem here needs an external tool; run `rasp init --agents` to wire coding agents or `rasp init --ci github` to add a CI workflow"
         )?;
+        crate::first_look::print(root, false, &mut out)?;
         suggest_audit(root, &mut out)?;
         crate::footer::say("Looked for ecosystems");
         return Ok(ExitCode::SUCCESS);
@@ -1311,21 +1315,36 @@ pub(crate) fn init(root: &Path) -> Result<ExitCode> {
     for (name, uses) in TOOLCHAINS.iter().filter(|(name, _)| found.contains(name)) {
         writeln!(out, "{name}: uses {uses}")?;
     }
+    let mut missing = BTreeSet::new();
     for eco in ECOSYSTEMS.iter().filter(|eco| found.contains(&eco.name)) {
         for tool in eco.tools.iter().filter(|tool| tool.native()) {
-            let path = tool.binary()?;
-            writeln!(
-                out,
-                "{}: {} {} at {}",
-                eco.name,
-                tool.name,
-                tool.version,
-                path.display()
-            )?;
+            match tool.binary() {
+                Ok(path) => writeln!(
+                    out,
+                    "{}: {} {} at {}",
+                    eco.name,
+                    tool.name,
+                    tool.version,
+                    path.display()
+                )?,
+                Err(error) => {
+                    _ = missing.insert(tool.env);
+                    writeln!(out, "{}: {}", eco.name, tool.why_missing(&error))?;
+                }
+            }
         }
     }
+    if let Some(variable) = missing.first() {
+        let count = crate::style::plural(missing.len(), "tool");
+        let verb = if missing.len() == 1 { "is" } else { "are" };
+        writeln!(
+            out,
+            "{count} {verb} missing, so rasp cannot check every file here; run `rasp init` again when the reasons above are solved, or set a variable such as {variable} to your own copy"
+        )?;
+    }
+    crate::first_look::print(root, true, &mut out)?;
     suggest_audit(root, &mut out)?;
-    Ok(ExitCode::SUCCESS)
+    Ok(ExitCode::from(if missing.is_empty() { 0 } else { 2 }))
 }
 
 #[cfg(test)]

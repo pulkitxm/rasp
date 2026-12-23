@@ -14,7 +14,7 @@ pub(crate) fn is_dart(name: &str) -> bool {
     name.rsplit_once('.').is_some_and(|(_, ext)| ext == "dart")
 }
 
-fn dart() -> Option<&'static PathBuf> {
+pub(super) fn dart() -> Option<&'static PathBuf> {
     static FOUND: OnceLock<Option<PathBuf>> = OnceLock::new();
     FOUND
         .get_or_init(|| {
@@ -153,9 +153,9 @@ struct Analyzer {
     exclude: Option<Vec<String>>,
 }
 
-type Targets = BTreeMap<PathBuf, Vec<PathBuf>>;
+pub(super) type Targets = BTreeMap<PathBuf, Vec<PathBuf>>;
 
-fn targets(root: &Path, files: &[PathBuf]) -> Targets {
+pub(super) fn targets(root: &Path, files: &[PathBuf]) -> Targets {
     let mut targets = Targets::new();
     let mut scopes: BTreeMap<&Path, Option<PathBuf>> = BTreeMap::new();
     for file in files {
@@ -171,7 +171,7 @@ fn targets(root: &Path, files: &[PathBuf]) -> Targets {
     targets
 }
 
-fn runs(targets: Targets) -> Vec<(Vec<PathBuf>, Vec<PathBuf>)> {
+pub(super) fn runs(targets: Targets) -> Vec<(Vec<PathBuf>, Vec<PathBuf>)> {
     let mut runs: Vec<(Vec<PathBuf>, Vec<PathBuf>)> = Vec::new();
     for (target, files) in targets {
         match runs.last_mut() {
@@ -213,7 +213,7 @@ fn excluded_by(dir: &Path) -> Option<globset::GlobSet> {
     set.build().ok()
 }
 
-fn in_scope(root: &Path, files: &[PathBuf]) -> Vec<PathBuf> {
+pub(super) fn in_scope(root: &Path, files: &[PathBuf]) -> Vec<PathBuf> {
     let mut options: std::collections::HashMap<PathBuf, Option<globset::GlobSet>> =
         std::collections::HashMap::new();
     files
@@ -245,54 +245,6 @@ pub(super) fn package(file: &Path) -> Option<PathBuf> {
         .skip(1)
         .find(|dir| dir.join("pubspec.yaml").is_file())
         .map(Path::to_path_buf)
-}
-
-pub(crate) fn fix(root: &Path, files: &[PathBuf]) -> super::Fixed {
-    let mut fixed = super::Fixed::default();
-    if !available() {
-        return fixed;
-    }
-    let files = in_scope(root, files);
-    let cached = super::lint_cache::prepare_fix(root, &files);
-    if cached.misses.is_empty() {
-        return fixed;
-    }
-    let files = super::dart_packages::resolved(root, files, &mut fixed);
-    for (roots, files) in runs(targets(root, &files)) {
-        fix_together(root, &roots, &files, &mut fixed);
-    }
-    if fixed.is_empty() {
-        cached.finish(root, &super::lint_cache::Linted::default());
-    }
-    fixed
-}
-
-fn fix_together(root: &Path, roots: &[PathBuf], files: &[PathBuf], fixed: &mut super::Fixed) {
-    let limits = crate::child::Limits::per_file(files.len());
-    let mut these = super::Fixed::default();
-    let Err(error) = super::dart_fix::fix(root, roots, files, limits, &mut these) else {
-        fixed.extend(these);
-        return;
-    };
-    let stopped = error.downcast_ref::<crate::child::Stopped>();
-    let is_hopeless = stopped.is_some_and(crate::child::Stopped::ran_out_of_time)
-        || error.is::<super::dart_fix::NotStarted>();
-    if roots.len() < 2 || is_hopeless {
-        let named = super::dart_packages::first_of(root, roots, "package");
-        these.fail(error.context(format!("dart fix failed in {named}")));
-        fixed.extend(these);
-        return;
-    }
-    let mut first = targets(root, files);
-    let middle = roots
-        .get(roots.len().div_ceil(2))
-        .cloned()
-        .unwrap_or_default();
-    let second = first.split_off(&middle);
-    for half in [first, second] {
-        let (roots, files): (Vec<_>, Vec<_>) = half.into_iter().unzip();
-        fix_together(root, &roots, &files.concat(), fixed);
-    }
 }
 
 pub(super) fn sources(dir: &Path) -> impl Iterator<Item = PathBuf> {

@@ -1,6 +1,8 @@
 use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::ffi::OsString;
 use std::path::{Path, PathBuf};
-use std::sync::LazyLock;
+use std::process::Output;
+use std::sync::{LazyLock, OnceLock};
 
 use anyhow::{Context as _, Result, anyhow, bail};
 use rayon::prelude::*;
@@ -59,19 +61,55 @@ pub(crate) fn is_proto(name: &str) -> bool {
     name.rsplit_once('.').is_some_and(|(_, ext)| ext == "proto")
 }
 
+fn run(args: &[String], stdin: Option<&str>, dir: Option<&Path>, files: usize) -> Result<Output> {
+    static PATH: OnceLock<Option<OsString>> = OnceLock::new();
+    let binary = BUF.binary()?;
+    let path = PATH
+        .get_or_init(|| path_with_diff(&binary))
+        .iter()
+        .map(|path| ("PATH", path.as_ref()))
+        .collect::<Vec<_>>();
+    let limits = crate::child::Limits::per_file(files);
+    super::run_tool_with(&BUF, args, &path, stdin, dir, limits)
+}
+
+fn path_with_diff(binary: &Path) -> Option<OsString> {
+    if crate::child::on_path("diff").is_some() {
+        return None;
+    }
+    let beside = BUF.installed_path().ok();
+    let folder = beside
+        .as_deref()
+        .and_then(Path::parent)
+        .into_iter()
+        .chain(super::cache_home::dir())
+        .map(|dir| dir.join("buf-diff"))
+        .find(|dir| stand_in(binary, dir).is_ok())?;
+    let path = std::env::var_os("PATH").unwrap_or_default();
+    std::env::join_paths(std::env::split_paths(&path).chain([folder])).ok()
+}
+
+fn stand_in(binary: &Path, folder: &Path) -> std::io::Result<()> {
+    let diff = folder.join(format!("diff{}", std::env::consts::EXE_SUFFIX));
+    if diff.is_file() {
+        return Ok(());
+    }
+    std::fs::create_dir_all(folder)?;
+    drop(std::fs::remove_file(&diff));
+    #[cfg(unix)]
+    let linked = std::os::unix::fs::symlink(std::path::absolute(binary)?, &diff);
+    #[cfg(not(unix))]
+    let linked = std::fs::hard_link(binary, &diff);
+    linked.or_else(|error| if diff.is_file() { Ok(()) } else { Err(error) })
+}
+
 pub(crate) fn format(path: &Path, text: &str) -> Result<String> {
     let name = path.file_name().context("proto file has no name")?;
     let args = [
         "format".to_owned(),
         format!("--stdin-filepath={}", name.to_string_lossy()),
     ];
-    let output = run_tool(
-        &BUF,
-        &args,
-        Some(text),
-        path.parent(),
-        crate::child::Limits::per_file(1),
-    )?;
+    let output = run(&args, Some(text), path.parent(), 1)?;
     if !output.status.success() {
         bail!("{}", super::reason(&output));
     }
@@ -262,14 +300,7 @@ type Outcome<T> = std::result::Result<T, String>;
 fn annotate(dir: &Path, only: &[String], files: usize) -> Result<Outcome<Vec<Annotation>>> {
     let mut args = vec!["lint".to_owned(), "--error-format=json".to_owned()];
     args.extend(only.iter().map(|file| format!("--path={file}")));
-    let run = run_tool(
-        &BUF,
-        &args,
-        None,
-        Some(dir),
-        crate::child::Limits::per_file(files),
-    );
-    let output = match run {
+    let output = match run(&args, None, Some(dir), files) {
         Ok(output) => output,
         Err(error) => return Ok(Err(error.downcast::<crate::child::Stopped>()?.to_string())),
     };

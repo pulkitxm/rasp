@@ -928,7 +928,7 @@ fn a_server_that_fails_is_named_and_nothing_is_written() {
     let source = "Object a() => new Object();\n";
     for (answer, limit, reason, now) in [
         ("echo 'out of luck' >&2; exit 3", "", "out of luck", source),
-        ("exit 3", "", "stopped with", source),
+        ("exit 3", "", "ended before it answered", source),
         ("printf '{\"id\":4}\\n'", "", "cannot read", source),
         (
             r#"reply ',"error":{"code":"UNKNOWN_REQUEST","message":"no such request"}'"#,
@@ -1595,9 +1595,12 @@ fn a_dart_server_that_dies_or_hangs_changes_nothing() {
     let source = "Object made() => new Object();\n";
     let connected = "echo '{\"event\":\"server.connected\"}'; read -r line";
     for (server, reason) in [
-        ("exit 3", "stopped with"),
-        ("sleep 60 & exit 3", "stopped with"),
-        ("setsid sleep 60 > /dev/null & exit 3", "stopped with"),
+        ("exit 3", "ended before it answered"),
+        ("sleep 60 & exit 3", "ended before it answered"),
+        (
+            "setsid sleep 60 > /dev/null & exit 3",
+            "ended before it answered",
+        ),
         (
             &*format!("{connected}; echo '{{\"id\":\"1\"}}'; echo oops >&2; exit 0"),
             "oops",
@@ -1703,7 +1706,8 @@ fn a_package_the_server_dies_on_does_not_keep_the_others_from_their_fixes() {
         let text = std::fs::read_to_string(root.join(lib)).unwrap();
         assert_eq!(text.contains("new "), index == 2, "{lib}: {output:?}");
     }
-    assert!(said.contains("dart fix failed in p2: gone at p2"), "{said}");
+    assert!(said.contains("dart fix failed in p2: "), "{said}");
+    assert!(said.contains("gone at p2"), "{said}");
 }
 
 #[cfg(unix)]

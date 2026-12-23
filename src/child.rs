@@ -1,11 +1,10 @@
 use std::collections::BTreeMap;
-use std::io::{BufRead as _, ErrorKind, Read, Write as _};
+use std::io::{BufReader, ErrorKind, Read, Write as _};
 use std::path::{Path, PathBuf};
 use std::process::{
     Child, ChildStderr, ChildStdin, ChildStdout, Command, ExitStatus, Output, Stdio,
 };
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender};
 use std::sync::{Mutex, OnceLock, PoisonError};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
@@ -283,7 +282,7 @@ pub(crate) fn output(
         })
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
-    #[cfg(unix)]
+    crate::tools::cache_home::give(command);
     watch_signals();
     let tool = tool_name(Path::new(command.get_program()));
     let mut needed = 0;
@@ -297,6 +296,60 @@ pub(crate) fn output(
     }
 }
 
+pub(crate) fn converse<T: Send>(
+    command: &mut Command,
+    limits: Limits,
+    talk: impl FnOnce(ChildStdin, BufReader<ChildStdout>) -> anyhow::Result<T> + Send,
+) -> anyhow::Result<T> {
+    _ = command
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+    crate::tools::cache_home::give(command);
+    watch_signals();
+    let tool = tool_name(Path::new(command.get_program()));
+    let slot = admit(&tool, false, 0);
+    let mut child = start(command, slot)?;
+    let pipes = child.take_stdin().zip(child.take_stdout());
+    let stderr = drain(child.take_stderr());
+    let answered = AtomicBool::new(false);
+    let (waited, talked) = thread::scope(|scope| {
+        let talking = scope.spawn(|| {
+            let talked = pipes.map(|(input, output)| talk(input, BufReader::new(output)));
+            answered.store(true, Ordering::Release);
+            talked
+        });
+        let waited = supervise(&mut child, limits, slot, &tool, Some(&answered));
+        child.kill();
+        (waited, talking.join().ok().flatten())
+    });
+    release(slot);
+    let ended = Instant::now();
+    while !stderr.is_finished() && ended.elapsed() < GRACE {
+        thread::sleep(pause(ended.elapsed()));
+    }
+    let stderr = if stderr.is_finished() {
+        stderr.join().unwrap_or_default()
+    } else {
+        Vec::new()
+    };
+    match (talked, waited?) {
+        (Some(Ok(answer)), _) => Ok(answer),
+        (_, Err(End::Stopped(reason))) => Err(Stopped { tool, reason }.into()),
+        (Some(Err(error)), _) => match String::from_utf8_lossy(&stderr).trim() {
+            "" => Err(error),
+            said => Err(anyhow::anyhow!("{error:#}: {said}")),
+        },
+        (None, _) => Err(anyhow::anyhow!("{tool} stopped before it answered")),
+    }
+}
+
+fn start(command: &mut Command, slot: u64) -> std::io::Result<ProcessTree> {
+    let child = crate::tools::managed::spawn(command).inspect_err(|_| release(slot))?;
+    started(slot, child.id());
+    Ok(child)
+}
+
 fn attempt(
     command: &mut Command,
     stdin: Option<&str>,
@@ -304,21 +357,14 @@ fn attempt(
     slot: u64,
     tool: &str,
 ) -> std::io::Result<Result<Output, End>> {
-    let mut child = match crate::tools::managed::spawn(command) {
-        Ok(child) => child,
-        Err(error) => {
-            release(slot);
-            return Err(error);
-        }
-    };
-    started(slot, child.id());
+    let mut child = start(command, slot)?;
     let writer = stdin.zip(child.take_stdin()).map(|(text, mut pipe)| {
         let text = text.to_owned();
         thread::spawn(move || pipe.write_all(text.as_bytes()))
     });
     let stdout = drain(child.take_stdout());
     let stderr = drain(child.take_stderr());
-    let waited = supervise(&mut child, limits, slot, tool);
+    let waited = supervise(&mut child, limits, slot, tool, None);
     if !matches!(waited, Ok(Ok(_))) {
         child.kill();
     }
@@ -395,129 +441,23 @@ fn supervise(
     limits: Limits,
     slot: u64,
     tool: &str,
+    answered: Option<&AtomicBool>,
 ) -> std::io::Result<Result<ExitStatus, End>> {
     let mut watch = Watch::new(limits, slot);
+    let mut silent = None;
     loop {
         if let Some(status) = child.try_wait()? {
             return Ok(Ok(status));
+        }
+        if answered.is_some_and(|answered| answered.load(Ordering::Acquire))
+            && silent.get_or_insert_with(Instant::now).elapsed() >= GRACE
+        {
+            child.kill();
         }
         if let Some(end) = watch.over(child.id(), tool) {
             return Ok(Err(end));
         }
         thread::sleep(pause(watch.started.elapsed()));
-    }
-}
-
-pub(crate) struct Conversation {
-    child: ProcessTree,
-    said: Sender<String>,
-    heard: Receiver<Vec<u8>>,
-    stderr: Option<JoinHandle<Vec<u8>>>,
-    watch: Watch,
-    tool: String,
-}
-
-impl Conversation {
-    pub(crate) fn open(command: &mut Command, limits: Limits) -> std::io::Result<Self> {
-        _ = command
-            .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::piped());
-        #[cfg(unix)]
-        watch_signals();
-        let tool = tool_name(Path::new(command.get_program()));
-        let slot = admit(&tool, false, 0);
-        let mut child = crate::tools::managed::spawn(command).inspect_err(|_| release(slot))?;
-        started(slot, child.id());
-        let (said, to_say) = std::sync::mpsc::channel::<String>();
-        let stdin = child.take_stdin();
-        drop(thread::spawn(move || {
-            let mut stdin = stdin?;
-            to_say
-                .iter()
-                .try_for_each(|line| {
-                    stdin
-                        .write_all(line.as_bytes())
-                        .and_then(|()| stdin.flush())
-                })
-                .ok()
-        }));
-        let (lines, heard) = std::sync::mpsc::channel();
-        let stdout = child.take_stdout();
-        drop(thread::spawn(move || {
-            std::io::BufReader::new(stdout?)
-                .split(b'\n')
-                .map_while(Result::ok)
-                .try_for_each(|line| lines.send(line))
-                .ok()
-        }));
-        let stderr = Some(drain(child.take_stderr()));
-        Ok(Self {
-            child,
-            said,
-            heard,
-            stderr,
-            watch: Watch::new(limits, slot),
-            tool,
-        })
-    }
-
-    pub(crate) fn say(&self, mut line: String) {
-        line.push('\n');
-        drop(self.said.send(line));
-    }
-
-    pub(crate) fn hear(&mut self) -> anyhow::Result<Vec<u8>> {
-        let mut has_ended = false;
-        loop {
-            if let Some(End::Stopped(reason)) = self.watch.over(self.child.id(), &self.tool) {
-                return Err(Stopped {
-                    tool: self.tool.clone(),
-                    reason,
-                }
-                .into());
-            }
-            match self.heard.recv_timeout(ADMIT_EVERY) {
-                Ok(line) => return Ok(line),
-                Err(RecvTimeoutError::Timeout) if has_ended => return Err(self.ended()),
-                Err(RecvTimeoutError::Timeout) => {
-                    has_ended = matches!(self.child.try_wait(), Ok(Some(_)));
-                }
-                Err(RecvTimeoutError::Disconnected) => return Err(self.ended()),
-            }
-        }
-    }
-
-    fn ended(&mut self) -> anyhow::Error {
-        let asked = Instant::now();
-        let mut status = self.child.try_wait();
-        while matches!(status, Ok(None)) && asked.elapsed() < GRACE {
-            thread::sleep(pause(asked.elapsed()));
-            status = self.child.try_wait();
-        }
-        self.child.kill();
-        let stderr = self.stderr.take();
-        let ended = Instant::now();
-        while stderr.as_ref().is_some_and(|read| !read.is_finished()) && ended.elapsed() < GRACE {
-            thread::sleep(pause(ended.elapsed()));
-        }
-        let stderr = stderr.filter(JoinHandle::is_finished);
-        let stderr = stderr.and_then(|read| read.join().ok()).unwrap_or_default();
-        let said = String::from_utf8_lossy(&stderr).trim().to_owned();
-        if !said.is_empty() {
-            return anyhow::Error::msg(said);
-        }
-        match status {
-            Ok(Some(status)) => anyhow::anyhow!("{} stopped with {status}", self.tool),
-            _ => anyhow::anyhow!("{} stopped answering", self.tool),
-        }
-    }
-}
-
-impl Drop for Conversation {
-    fn drop(&mut self) {
-        self.child.kill();
-        release(self.watch.slot);
     }
 }
 

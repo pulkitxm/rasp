@@ -1342,7 +1342,7 @@ impl Source {
         let text = crate::unverified::taken_out(verified, written, &now);
         let is_taken_out = text.is_some();
         if let Some(text) = text.filter(|text| *text != now) {
-            crate::engine::overwrite(file, &now, text).map_err(unsaved)?;
+            crate::write::update(file, &now, text).map_err(unsaved)?;
         }
         self.written.clone_from(&self.verified);
         crate::unverified::settle(file);
@@ -1364,7 +1364,7 @@ impl Source {
         self.take_back(file)?;
         if text != self.verified {
             crate::unverified::add(file, &self.verified, &text);
-            if let Err(error) = crate::engine::overwrite(file, &self.verified, &text) {
+            if let Err(error) = crate::write::update(file, &self.verified, &text) {
                 crate::unverified::settle(file);
                 return Err(Unsaved::new(file, error).into());
             }
