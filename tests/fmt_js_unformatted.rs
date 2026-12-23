@@ -3109,7 +3109,7 @@ f(a
  function () {
  b; });
 f(a
-/* s */, 
+/* s */,\x20
  function () { // t
  b; });
 [a
@@ -3118,7 +3118,7 @@ f(a
  b; }];
 [a
 /* s */, // x
- function () { 
+ function () {\x20
  b; }];
 f(a
 /* s */, // x
@@ -3388,10 +3388,10 @@ class A { a() { b; } /** a
    */ }
 class A { a() { b; } /** a
 */// These
- 
+\x20
    b;  }
 class A { a() { b; }  /* a */// These
- 
+\x20
    b;  }
 f(); /** a
 */// These
@@ -3437,7 +3437,7 @@ in objjjjjjjjjj; } }
 class A { b(c) { x = #aaaa /* c */ in /* d */ objjjjjjjjjj; } }
 class A { b(c) { x = #aaaa in // c
  objjjjjjjjjj; } }
-class A { b(c) { x = #aaaa in 
+class A { b(c) { x = #aaaa in\x20
  // c
  objjjjjjjjjj; } }
 class A { b(c) { x = (#aaaa in b).c; for (var i = (#a in b); ;) {} } }
