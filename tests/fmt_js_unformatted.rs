@@ -3907,6 +3907,12 @@ type A = ( /* c1
  x */ { b: C } | /* d */ null)[];
 ";
 
+const TWO_TYPES_IN_THE_HEAD_OF_A_LOOP: &str = "for (const a /** @type {T} */  of // c2
+ /** @type {T} */ (b)) {}
+for (const a of // c2
+ /** @type {T} */ (b)) {}
+";
+
 const SHORT_CHAINS: &str = "res.status(401).json({ aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa: 1, bbbbbbbbbbbbbbbbbbbbbbbbbbbbbb: 2 });
 const a = { b: jest.fn().mockReturnValue({ aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa: () => 1, bbbbbbbbbbbbbbbbbbbb: 2 }) };
 this.a(1).json({ aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa: 1, bbbbbbbbbbbbbbbbbbbbbbbbbbbbbb: 2 });
@@ -5125,6 +5131,11 @@ fn comments_below_the_bracket_of_an_array_type_go_below_it() {
 #[test]
 fn a_comment_in_front_of_a_nullable_object_goes_in_front_of_its_parentheses() {
     assert_matches_prettier("a.ts", COMMENTS_IN_FRONT_OF_A_NULLABLE_OBJECT);
+}
+
+#[test]
+fn two_types_in_the_head_of_a_loop_stay() {
+    assert_matches_prettier("a.js", TWO_TYPES_IN_THE_HEAD_OF_A_LOOP);
 }
 
 fn assert_keeps(name: &str, source: &str) {

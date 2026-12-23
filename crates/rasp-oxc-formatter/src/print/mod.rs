@@ -1180,8 +1180,10 @@ fn write_for_head_left<'a>(
         write!(f, [space()]);
     }
     write!(f, [keyword, space()]);
-    if stay {
-        write!(f, [FormatLeadingComments::Comments(before_type_cast)]);
+    if stay && let Some(last) = before_type_cast.last() {
+        // With a type cast from in front of the keyword
+        let comments = f.context().comments().comments_before(last.span.end);
+        write!(f, [FormatLeadingComments::Comments(comments)]);
     }
 }
 
