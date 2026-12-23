@@ -101,6 +101,8 @@ The macros that the style names in `ForEachMacros` and `IfMacros` count as loops
 
 **Line numbers.** When formatting would move a `__LINE__`, or a call of a macro of the same file that uses it, to another line, the file is reported and left as it is. A macro from a header can use `__LINE__` as well, and most ways to log or to assert something do. rasp does not refuse a file for those, because that would refuse nearly every C++ project. It does not look for `__builtin_LINE()`, `std::source_location::current()` or a `__LINE__` that `##` puts together either. To format such a file all the same, put `// clang-format off` before the first line above the `__LINE__` that formatting would add or remove, and `// clang-format on` after it. Or list the file in `.clang-format-ignore` to have it skipped.
 
+`scripts/cfamily-quoted-text.py` writes random programs of macros that quote, paste and call each other, formats them, and compares the strings that `gcc -E` makes of them. It runs every night.
+
 Before rasp writes a file, it compares the result with the original under the same rules. The rules find macros with one piece of code in both places, so a macro that they do not see is missed by both. A quoting macro named like a directive (`#define ifdef S`), or written once as `\u00e9` and once as `é`, is one of these.
 
 ## Projects with their own style files
