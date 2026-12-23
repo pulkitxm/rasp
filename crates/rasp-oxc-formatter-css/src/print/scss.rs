@@ -2,16 +2,17 @@
 //! control directives, mixins/includes/functions, module system.
 
 use oxc_css_parser::ast::{
-    ComponentValue, InterpolableIdent, InterpolableStr, SassBinaryOperatorKind, SassEach, SassFor,
-    SassForBoundaryKind, SassForward, SassForwardVisibility, SassForwardVisibilityModifierKind,
-    SassFunction, SassIfAtRule, SassInclude, SassList, SassMap, SassMixin, SassModuleConfig,
-    SassParameters, SassUnaryOperatorKind, SassUse, SassUseNamespaceKind, SassVariableDeclaration,
+    ComponentValue, ImportantAnnotation, InterpolableIdent, InterpolableStr,
+    SassBinaryOperatorKind, SassEach, SassFor, SassForBoundaryKind, SassForward,
+    SassForwardVisibility, SassForwardVisibilityModifierKind, SassFunction, SassIfAtRule,
+    SassInclude, SassList, SassMap, SassMapItem, SassMixin, SassModuleConfig, SassParameters,
+    SassUnaryOperatorKind, SassUse, SassUseNamespaceKind, SassVariableDeclaration,
 };
 use oxc_formatter_core::{
     Format, SourceText,
     builders::{
-        FillBuilder, empty_line, group, hard_line_break, if_group_breaks, indent, soft_line_break,
-        soft_line_break_or_space, space, text,
+        FillBuilder, dedent, empty_line, expand_parent, group, hard_line_break, if_group_breaks,
+        indent, soft_line_break, soft_line_break_or_space, space, text,
     },
     format_args, write,
 };
@@ -50,7 +51,12 @@ pub(super) fn write_sass_variable_declaration<'a>(
         sole_interpolation: value::is_single_sass_interpolation(std::slice::from_ref(&decl.value)),
         ..ValueContext::default()
     };
-    write_top_level_value(&decl.value, ctx, f);
+    if let Some(important) = trailing_important(&decl.value) {
+        write_value_before_important(&decl.value, ctx, f);
+        value::write_trailing_important(important, f);
+    } else {
+        write_top_level_value(&decl.value, ctx, f);
+    }
 
     for flag in decl.flags {
         let span = to_span(flag.span());
@@ -95,29 +101,81 @@ pub(super) fn top_level_value_breaks_hard<'a>(
     ctx: ValueContext<'a>,
     f: &CssFormatter<'_, 'a>,
 ) -> bool {
-    let elements = match value {
-        ComponentValue::SassList(list) if list.comma_spans.is_some() => list.elements,
-        ComponentValue::LessList(list) if list.comma_spans.is_some() => list.elements,
-        _ => return false,
+    comma_groups(value)
+        .is_some_and(|groups| groups_break_hard(&groups, to_span(value.span()), ctx, f))
+}
+
+type CommaGroup<'b, 'a> = (&'b [ComponentValue<'a>], Option<u32>);
+
+fn comma_groups<'b, 'a>(value: &'b ComponentValue<'a>) -> Option<Vec<CommaGroup<'b, 'a>>> {
+    let (elements, comma_spans) = match value {
+        ComponentValue::SassList(list) => (list.elements, list.comma_spans?),
+        ComponentValue::LessList(list) => (list.elements, list.comma_spans?),
+        _ => return None,
     };
-    if elements.len() < 2 || ctx.decl_prop.is_some_and(|p| p.starts_with("--")) {
+    let groups = elements.iter().enumerate().map(|(i, el)| {
+        let group = match el {
+            ComponentValue::SassList(inner) if inner.comma_spans.is_none() => inner.elements,
+            ComponentValue::LessList(inner) if inner.comma_spans.is_none() => inner.elements,
+            other => std::slice::from_ref(other),
+        };
+        (group, comma_spans.get(i).map(|sp| sp.start))
+    });
+    Some(groups.collect())
+}
+
+fn groups_break_hard<'a>(
+    groups: &[CommaGroup<'_, 'a>],
+    value_span: Span,
+    ctx: ValueContext<'a>,
+    f: &CssFormatter<'_, 'a>,
+) -> bool {
+    if groups.len() < 2 || ctx.is_custom_property() {
         return false;
     }
-    let value_span = value.span();
     let has_comments = f
         .context()
         .comments()
         .iter_before(value_span.end)
         .any(|c| c.span.start >= value_span.start);
     has_comments
-        || elements.iter().enumerate().any(|(position, el)| {
-            let group = match el {
-                ComponentValue::SassList(inner) if inner.comma_spans.is_none() => inner.elements,
-                ComponentValue::LessList(inner) if inner.comma_spans.is_none() => inner.elements,
-                other => std::slice::from_ref(other),
-            };
-            value::comma_group_is_multi(group, position, f)
-        })
+        || groups
+            .iter()
+            .enumerate()
+            .any(|(position, (group, _))| value::comma_group_is_multi(group, position, f))
+}
+
+fn trailing_important<'b, 'a>(
+    value: &'b ComponentValue<'a>,
+) -> Option<&'b ImportantAnnotation<'a>> {
+    let ComponentValue::SassList(list) = value else { return None };
+    match list.elements {
+        [_, .., ComponentValue::ImportantAnnotation(important)] if list.comma_spans.is_none() => {
+            Some(important)
+        }
+        [_, .., last @ ComponentValue::SassList(_)] => trailing_important(last),
+        _ => None,
+    }
+}
+
+fn write_value_before_important<'a>(
+    value: &ComponentValue<'a>,
+    ctx: ValueContext<'a>,
+    f: &mut CssFormatter<'_, 'a>,
+) {
+    let group_ctx = ValueContext { paren_break: false, ..ctx };
+    if let Some(mut groups) = comma_groups(value) {
+        if let Some((last, _)) = groups.last_mut() {
+            *last = &last[..last.len() - 1];
+        }
+        let force_hard_line = groups_break_hard(&groups, to_span(value.span()), group_ctx, f);
+        value::write_value_groups(&groups, group_ctx, force_hard_line, false, f);
+    } else if let ComponentValue::SassList(list) = value {
+        match list.elements {
+            [value, _] => write_top_level_value(value, ctx, f),
+            elements => value::write_comma_group(&elements[..elements.len() - 1], group_ctx, f),
+        }
+    }
 }
 
 /// A single `ComponentValue` in declaration-value position:
@@ -128,43 +186,30 @@ pub(super) fn write_top_level_value<'a>(
     ctx: ValueContext<'a>,
     f: &mut CssFormatter<'_, 'a>,
 ) {
-    let (elements, comma_spans, keep_trailing_comma) = match value {
-        ComponentValue::SassList(list) => (
-            list.elements,
-            list.comma_spans,
-            is_single_item_list(list) && ctx.decl_prop != Some("$"),
-        ),
-        ComponentValue::LessList(list) => (list.elements, list.comma_spans, false),
-        _ => {
-            value::write_component_value(value, ctx, f);
-            return;
-        }
-    };
+    if ctx.decl_prop == Some("$")
+        && let ComponentValue::SassList(list) = value
+        && is_single_item_list(list)
+    {
+        write_top_level_value(&list.elements[0], ctx, f);
+        value::write_group_comma(list_comma_start(list, 0), f);
+        return;
+    }
     // `paren_break` only applies to a paren group that IS the whole value,
     // not to parens nested inside lists.
-    let ctx = ValueContext { paren_break: false, ..ctx };
-    if let Some(comma_spans) = comma_spans {
-        // Each element paired with the comma that follows it (see `write_value_groups`)
-        let groups: Vec<(&[ComponentValue<'a>], Option<u32>)> = elements
-            .iter()
-            .enumerate()
-            .map(|(i, el)| {
-                let group = match el {
-                    ComponentValue::SassList(inner) if inner.comma_spans.is_none() => {
-                        inner.elements
-                    }
-                    ComponentValue::LessList(inner) if inner.comma_spans.is_none() => {
-                        inner.elements
-                    }
-                    other => std::slice::from_ref(other),
-                };
-                (group, comma_spans.get(i).map(|sp| sp.start))
-            })
-            .collect();
-        let force_hard_line = top_level_value_breaks_hard(value, ctx, f);
-        value::write_value_groups(&groups, ctx, force_hard_line, keep_trailing_comma, f);
-    } else {
-        value::write_comma_group(elements, ctx, f);
+    let list_ctx = ValueContext { paren_break: false, ..ctx };
+    if let Some(groups) = comma_groups(value) {
+        let ends_with_comma = groups.last().is_some_and(|(_, comma)| comma.is_some());
+        let keep_trailing_comma = ends_with_comma
+            && matches!(value, ComponentValue::SassList(_))
+            && (groups.len() == 1 || ctx.is_custom_property());
+        let force_hard_line = groups_break_hard(&groups, to_span(value.span()), list_ctx, f);
+        value::write_value_groups(&groups, list_ctx, force_hard_line, keep_trailing_comma, f);
+        return;
+    }
+    match value {
+        ComponentValue::SassList(list) => value::write_comma_group(list.elements, list_ctx, f),
+        ComponentValue::LessList(list) => value::write_comma_group(list.elements, list_ctx, f),
+        _ => value::write_comma_group(std::slice::from_ref(value), ctx, f),
     }
 }
 
@@ -198,12 +243,67 @@ fn breaks_in_a_map(value: &ComponentValue<'_>) -> bool {
     }
 }
 
-fn is_computed_key(key: &ComponentValue<'_>) -> bool {
-    matches!(
+fn is_paren_operation(value: &ComponentValue<'_>) -> bool {
+    let ComponentValue::SassParenthesizedExpression(paren) = value else {
+        return false;
+    };
+    match &*paren.expr {
+        ComponentValue::SassBinaryExpression(_) => true,
+        ComponentValue::SassList(list) => list.elements.len() > 1,
+        _ => false,
+    }
+}
+
+fn is_single_node_key(key: &ComponentValue<'_>, source: SourceText<'_>) -> bool {
+    let text = source.text_for(&to_span(key.span()));
+    let has_sign = text.starts_with(['-', '+']) && !text.starts_with("--");
+    let has_parts = matches!(
         key,
-        ComponentValue::SassBinaryExpression(_)
+        ComponentValue::SassUnaryExpression(_)
+            | ComponentValue::SassBinaryExpression(_)
+            | ComponentValue::SassList(_)
             | ComponentValue::InterpolableIdent(InterpolableIdent::SassInterpolated(_))
-    )
+    );
+    !has_sign && (!has_parts || value::is_one_word(text, crate::CssVariant::Scss))
+}
+
+fn indents_block_value(key: &ComponentValue<'_>, f: &CssFormatter<'_, '_>) -> bool {
+    f.context().in_control_directive().get() || !is_single_node_key(key, f.context().source_text())
+}
+
+fn map_value_ctx<'a>(value: &ComponentValue<'a>, ctx: ValueContext<'a>) -> ValueContext<'a> {
+    if ctx.decl_prop != Some("$") && matches!(value, ComponentValue::SassBinaryExpression(_)) {
+        ValueContext { paren_break: false, map_break: false, ..ctx }
+    } else {
+        ctx
+    }
+}
+
+fn write_inline_map_item<'a>(
+    item: &SassMapItem<'a>,
+    ctx: ValueContext<'a>,
+    value_ctx: ValueContext<'a>,
+    f: &mut CssFormatter<'_, 'a>,
+) {
+    value::flush_value_comments(item.key.span().start, f);
+    let key = format_with(move |f: &mut CssFormatter<'_, 'a>| {
+        value::write_component_value(&item.key, ctx, f);
+    });
+    if is_paren_block(&item.value) {
+        write!(f, key);
+        value::write_colon(item.colon_span.start, f);
+        write!(f, space());
+        let body = format_with(move |f: &mut CssFormatter<'_, 'a>| {
+            value::write_list_element(&item.value, value_ctx, f);
+        });
+        if indents_block_value(&item.key, f) {
+            write!(f, indent(&body));
+        } else {
+            write!(f, body);
+        }
+    } else {
+        write_pair(&key, item.colon_span.start, &item.value, &[], value_ctx, f);
+    }
 }
 
 /// `(key: value, ...)`: SCSS maps in map-item positions always break,
@@ -248,16 +348,39 @@ pub(super) fn write_sass_map<'a>(
     // Maps break only in "map item" positions
     // (`$var:` values, map item values, function arguments, Prettier's `isSCSSMapItemNode`).
     // In key position or elsewhere (e.g. `@each ... in (k: v)`) they stay inline.
-    let holds_pairs = !is_computed_key(&map.items[0].key);
-    if ctx.map_key || !ctx.map_break || !holds_pairs {
-        let source = f.context().source_text();
-        let val_ctx = ValueContext {
+    let is_keyed = map
+        .items
+        .first()
+        .is_some_and(|item| is_single_node_key(&item.key, f.context().source_text()));
+    let entry_ctx = if is_keyed {
+        ValueContext { map_key: false, paren_break: true, map_break: true, ..ctx }
+    } else {
+        ValueContext {
             map_key: false,
-            paren_break: holds_pairs,
-            map_break: holds_pairs || ctx.decl_prop == Some("$"),
+            paren_break: false,
+            map_break: ctx.decl_prop == Some("$"),
             ..ctx
-        };
+        }
+    };
+    let item_ctx = move |item: &SassMapItem<'a>, f: &CssFormatter<'_, 'a>| {
+        let ctx = map_value_ctx(&item.value, entry_ctx);
+        if ctx.decl_prop == Some("$") || is_single_node_key(&item.key, f.context().source_text()) {
+            ctx
+        } else {
+            ValueContext { paren_break: false, map_break: false, ..ctx }
+        }
+    };
+    let breaks = ctx.map_break && (is_keyed || ctx.paren_break);
+    if ctx.map_key || !breaks {
+        let source = f.context().source_text();
         let body = format_with(move |f: &mut CssFormatter<'_, 'a>| {
+            let has_operation = map
+                .items
+                .iter()
+                .any(|item| item_ctx(item, f).paren_break && is_paren_operation(&item.value));
+            if has_operation {
+                write!(f, expand_parent());
+            }
             write!(f, soft_line_break());
             for (i, item) in map.items.iter().enumerate() {
                 if i > 0 {
@@ -271,18 +394,38 @@ pub(super) fn write_sass_map<'a>(
                         write!(f, soft_line_break_or_space());
                     }
                 }
-                value::flush_value_comments(item.span().start, f);
-                let key = format_with(move |f: &mut CssFormatter<'_, 'a>| {
-                    value::write_list_element(&item.key, ctx, f);
-                });
-                write_pair(&key, item.colon_span.start, &item.value, &[], val_ctx, f);
+                write_inline_map_item(item, ctx, item_ctx(item, f), f);
             }
             // Outside map-item positions (e.g. `@each ... in (k: v)`),
             // `isSCSSMapItemNode` is false → no trailing comma.
-            if ctx.map_key && f.options().allow_trailing_comma() {
+            let adds_trailing_comma = ctx.map_key && f.options().allow_trailing_comma();
+            if adds_trailing_comma {
                 write!(f, if_group_breaks(&text(",")));
             }
-            value::flush_paren_tail_comments(map.span().end.saturating_sub(1), true, f);
+            let r_paren = map.span().end.saturating_sub(1);
+            let last_comma = map.comma_spans.get(map.items.len() - 1).map_or(r_paren, |c| c.start);
+            let has_comments = f.context().comments().iter_before(r_paren).next().is_some();
+            let is_lone_item = map.items.len() == 1 && !is_keyed && !(ctx.in_args && has_comments);
+            if is_lone_item && !adds_trailing_comma && last_comma < r_paren {
+                let tail = f.context().comments().take_before(r_paren);
+                let (before, after) = tail.split_at(tail.iter().take_while(|c| !c.inline).count());
+                value::write_paren_tail_comments(before, true, f);
+                write!(f, ",");
+                value::write_paren_tail_comments(after, true, f);
+                return;
+            }
+            let has_comment_after_comma = !adds_trailing_comma && {
+                let mut after_comma = f
+                    .context()
+                    .comments()
+                    .iter_before(r_paren)
+                    .skip_while(|c| c.span.start < last_comma);
+                after_comma.next().is_some() && (ctx.in_args || after_comma.next().is_some())
+            };
+            if has_comment_after_comma {
+                write!(f, [",", soft_line_break_or_space()]);
+            }
+            value::flush_paren_tail_comments(r_paren, !has_comment_after_comma, f);
         });
         write!(
             f,
@@ -311,8 +454,7 @@ pub(super) fn write_sass_map<'a>(
             }
             let key_ctx =
                 ValueContext { map_key: true, paren_break: false, map_break: false, ..ctx };
-            let val_ctx =
-                ValueContext { map_key: false, paren_break: true, map_break: true, ..ctx };
+            let val_ctx = item_ctx(item, f);
             // Nested maps / paren lists hug the colon (`key: (`);
             // the pair never breaks after the colon (Prettier dedents these).
             let value_is_block = is_paren_block(&item.value);
@@ -322,20 +464,29 @@ pub(super) fn write_sass_map<'a>(
             let comments = f.context().comments().take_before(item.span().start);
             let pair = format_with(move |f: &mut CssFormatter<'_, 'a>| {
                 let key_is_block = is_paren_block(&item.key);
-                // Block keys never break before their value (`): "v",`)
-                if key_is_block {
+                let value_leads_with_block = !key_is_block && leads_with_paren_block(&item.value);
+                // Block keys never break before their value (`): "v",`), nor do block values
+                if key_is_block || value_is_block || value_leads_with_block {
                     value::write_component_value(&item.key, key_ctx, f);
                     value::write_colon(item.colon_span.start, f);
                     write!(f, space());
+                }
+                if value_leads_with_block {
+                    let body = format_with(move |f: &mut CssFormatter<'_, 'a>| {
+                        write_top_level_list_element(&item.value, val_ctx, f);
+                    });
+                    write!(f, dedent(&body));
+                } else if key_is_block && !value_is_block {
+                    write_top_level_list_element(&item.value, val_ctx, f);
+                } else if value_is_block {
                     let body = format_with(move |f: &mut CssFormatter<'_, 'a>| {
                         write_top_level_list_element(&item.value, val_ctx, f);
                     });
                     // Prettier's dedent applies only when the pair doc is a plain `group(indent(fill))`;
                     // a paren/map KEY changes that shape, so it keeps the pair's indent on the value.
-                    // NOTE: two more dedent skips are deliberately NOT matched here (both known divergences):
+                    // NOTE: one more dedent skip is deliberately NOT matched here (a known divergence):
                     // - LEADING COMMENT (also changes the doc shape; trivia must not change layout)
-                    // - `@if`/`@each`/... ancestor (an explicit prettier#16607 crash-guard, not doc shape: SAME source, different indent per context)
-                    if value_is_block {
+                    if key_is_block || indents_block_value(&item.key, f) {
                         write!(f, indent(&body));
                     } else {
                         write!(f, body);
@@ -625,10 +776,11 @@ pub(super) fn write_sass_function<'a>(function: &SassFunction<'a>, f: &mut CssFo
 }
 
 fn write_sass_parameters<'a>(parameters: &SassParameters<'a>, f: &mut CssFormatter<'_, 'a>) {
-    let first_has_default =
-        parameters.params.first().is_some_and(|param| param.default_value.is_some());
     let comma_start = |i: usize| parameters.comma_spans.get(i).map(|sp| sp.start);
     let r_paren = parameters.span.end.saturating_sub(1);
+    let is_keyed = parameters.params.first().is_some_and(|param| param.default_value.is_some());
+    let default_ctx =
+        ValueContext { paren_break: is_keyed, map_break: is_keyed, ..ValueContext::default() };
     let body = format_with(move |f: &mut CssFormatter<'_, 'a>| {
         write!(f, soft_line_break());
         for (i, param) in parameters.params.iter().enumerate() {
@@ -644,17 +796,13 @@ fn write_sass_parameters<'a>(parameters: &SassParameters<'a>, f: &mut CssFormatt
                     write!(f, soft_line_break_or_space());
                 }
             }
-            value::flush_value_comments(param.name.span().start, f);
+            let name_span = to_span(param.name.span());
+            value::flush_value_comments(name_span.start, f);
             let name = format_with(move |f: &mut CssFormatter<'_, 'a>| {
-                value::write_text_with_leading_comments(to_span(param.name.span()), f);
+                value::write_verbatim(name_span, f);
             });
             if let Some(default) = &param.default_value {
-                let ctx = ValueContext {
-                    paren_break: first_has_default,
-                    map_break: first_has_default,
-                    ..ValueContext::default()
-                };
-                write_pair(&name, default.colon_span.start, &default.value, &[], ctx, f);
+                write_pair(&name, default.colon_span.start, &default.value, &[], default_ctx, f);
             } else {
                 write!(f, name);
             }
@@ -683,6 +831,37 @@ fn write_sass_parameters<'a>(parameters: &SassParameters<'a>, f: &mut CssFormatt
 
 /// `@include name(args...) [using (params)]`
 pub(super) fn write_sass_include<'a>(include: &SassInclude<'a>, f: &mut CssFormatter<'_, 'a>) {
+    let Some(content_params) = &include.content_block_params else {
+        write_include_call(include, f);
+        return;
+    };
+    let using_span = to_span(content_params.using_span);
+    let params_start = content_params.params.span.start;
+    let is_glued = using_span.end == params_start;
+    let body = format_with(move |f: &mut CssFormatter<'_, 'a>| {
+        let mut filler = f.fill();
+        let call = format_with(move |f: &mut CssFormatter<'_, 'a>| write_include_call(include, f));
+        filler.entry(&soft_line_break_or_space(), &call);
+        let params = format_with(move |f: &mut CssFormatter<'_, 'a>| {
+            value::flush_value_comments(params_start, f);
+            write_sass_parameters(&content_params.params, f);
+        });
+        let using = format_with(move |f: &mut CssFormatter<'_, 'a>| {
+            value::write_text_with_leading_comments(using_span, f);
+            if is_glued {
+                write!(f, params);
+            }
+        });
+        filler.entry(&soft_line_break_or_space(), &using);
+        if !is_glued {
+            filler.entry(&soft_line_break_or_space(), &params);
+        }
+        filler.finish();
+    });
+    write!(f, group(&indent(&body)));
+}
+
+fn write_include_call<'a>(include: &SassInclude<'a>, f: &mut CssFormatter<'_, 'a>) {
     let source = f.context().source_text();
     let name_span = to_span(include.name.span());
     write!(f, text(source.text_for(&name_span)));
@@ -713,18 +892,22 @@ pub(super) fn write_sass_include<'a>(include: &SassInclude<'a>, f: &mut CssForma
                         write!(f, soft_line_break_or_space());
                     }
                 }
+                let is_kw = matches!(arg, ComponentValue::SassKeywordArgument(_));
                 let arg_ctx = ValueContext {
-                    map_break: if matches!(arg, ComponentValue::SassKeywordArgument(_)) {
-                        first_arg_is_kw
-                    } else {
-                        !value::is_compound_argument(std::slice::from_ref(arg))
-                    },
+                    map_break: (first_arg_is_kw || !is_kw)
+                        && !value::is_compound_argument(std::slice::from_ref(arg)),
                     in_args: true,
-                    paren_break: first_arg_is_kw
-                        && matches!(arg, ComponentValue::SassKeywordArgument(_)),
+                    paren_break: first_arg_is_kw && is_kw,
                     ..ValueContext::default()
                 };
-                write_top_level_list_element(arg, arg_ctx, f);
+                let content = format_with(move |f: &mut CssFormatter<'_, 'a>| {
+                    write_top_level_list_element(arg, arg_ctx, f);
+                });
+                if value::is_signed_function(arg, source) {
+                    write!(f, indent(&content));
+                } else {
+                    write!(f, content);
+                }
             }
             let after_content = !args.is_empty();
             value::flush_paren_tail_comments(r_paren, after_content, f);
@@ -739,16 +922,6 @@ pub(super) fn write_sass_include<'a>(include: &SassInclude<'a>, f: &mut CssForma
             }))
         );
     }
-    if let Some(content_params) = &include.content_block_params {
-        let head = format_with(move |f: &mut CssFormatter<'_, 'a>| {
-            value::flush_trailing_value_comments(content_params.using_span.start, f);
-            write!(f, [space(), "using"]);
-            value::flush_trailing_value_comments(content_params.params.span.start, f);
-            write!(f, space());
-        });
-        write!(f, indent(&head));
-        write_sass_parameters(&content_params.params, f);
-    }
 }
 
 /// `@if cond { } @else if cond { } @else { }`
@@ -759,10 +932,9 @@ pub(super) fn write_sass_if_at_rule<'a>(if_rule: &SassIfAtRule<'a>, f: &mut CssF
     let block = &if_rule.if_clause.block;
     write_control_condition(&if_rule.if_clause.condition, block.span.start, f);
     statement::write_block(block, f);
-    let mut previous_end = block.span.end;
+    let mut block_end = block.span.end;
     for (clause, else_span) in if_rule.else_if_clauses.iter().zip(if_rule.else_spans) {
-        write_else_join(previous_end, else_span.start, f);
-        previous_end = clause.block.span.end;
+        write_else_join(block_end, else_span.start, f);
         write!(f, space());
         let source = f.context().source_text();
         let mut if_start = else_span.end;
@@ -773,31 +945,19 @@ pub(super) fn write_sass_if_at_rule<'a>(if_rule: &SassIfAtRule<'a>, f: &mut CssF
             write!(f, FormatCommentBeforeContent::new(comment, BlockCommentAfter::Space));
             if_start = comment.span.end;
         }
+        block_end = clause.block.span.end;
         let calls_if = source.bytes_range(if_start, clause.condition.span().start).trim_ascii()
             == b"if"
             && source.bytes_range(0, clause.condition.span().start).ends_with(b"if");
         // `if` is a value word in postcss, so the condition may break after it
-        if matches!(clause.condition, ComponentValue::SassParenthesizedExpression(_)) {
-            write!(f, "if");
-            if !calls_if {
-                write!(f, space());
-            }
-            write_control_condition(&clause.condition, clause.block.span.start, f);
-        } else {
-            write_condition_chain(
-                Some(calls_if),
-                &clause.condition,
-                Some(clause.block.span.start),
-                f,
-            );
-        }
+        write_condition_chain(Some(calls_if), &clause.condition, Some(clause.block.span.start), f);
         statement::write_block(&clause.block, f);
     }
     if let Some(else_block) = &if_rule.else_clause {
         let block_start = else_block.span.start;
         let else_span =
             if_rule.else_spans.last().map_or(Span::empty(block_start), |&sp| to_span(sp));
-        write_else_join(previous_end, else_span.start, f);
+        write_else_join(block_end, else_span.start, f);
         value::write_comments_before_block(else_span.end, block_start, f);
         write!(f, space());
         statement::write_block(else_block, f);
@@ -810,20 +970,28 @@ pub(super) fn write_sass_if_at_rule<'a>(if_rule: &SassIfAtRule<'a>, f: &mut CssF
 /// (`} /* c */` stays on the brace line, an own-line comment stays own-line).
 /// `else_start` (the keyword) bounds the take, so a comment after it leads the condition
 /// (`@else if /* c */ $b`) instead.
-fn write_else_join(mut previous_end: u32, else_start: u32, f: &mut CssFormatter<'_, '_>) {
+fn write_else_join(block_end: u32, else_start: u32, f: &mut CssFormatter<'_, '_>) {
     let source = f.context().source_text();
     let between = f.context().comments().take_before(else_start);
-    if between.is_empty() {
-        write!(f, [space(), "@else"]);
-        return;
-    }
+    let write_separator = |from: u32, to: u32, f: &mut CssFormatter<'_, '_>| {
+        let gap = comments::classify_gap(source.bytes_range(from, to));
+        comments::write_statement_separator(gap, false, f);
+    };
+    let mut prev_end = block_end;
     for &comment in between {
-        comments::write_gap(source.bytes_range(previous_end, comment.span.start), f);
+        if value::comment_is_own_line(comment, source) {
+            write_separator(prev_end, comment.span.start, f);
+        } else {
+            write!(f, space());
+        }
         write!(f, FormatCommentBeforeContent::new(comment, BlockCommentAfter::None));
-        previous_end = comment.span.end;
+        prev_end = comment.span.end;
     }
-    let gap = comments::classify_gap(source.bytes_range(previous_end, else_start));
-    comments::write_statement_separator(gap, false, f);
+    if between.is_empty() {
+        write!(f, space());
+    } else {
+        write_separator(prev_end, else_start, f);
+    }
     write!(f, "@else");
 }
 
@@ -836,21 +1004,81 @@ pub(super) fn write_control_condition<'a>(
     f: &mut CssFormatter<'_, 'a>,
 ) {
     if matches!(condition, ComponentValue::SassParenthesizedExpression(_)) {
-        value::write_list_element(condition, ValueContext::default(), f);
+        value::flush_value_comments(condition.span().start, f);
+        write_condition_operand(condition, f);
         value::write_comments_before_block(condition.span().end, block_start, f);
         write!(f, space());
         return;
     }
-    if matches!(condition, ComponentValue::SassBinaryExpression(_)) {
+    if is_condition_chain(condition) && leading_not_operand(condition, f).is_none() {
         write_condition_chain(None, condition, Some(block_start), f);
         return;
     }
     let body = format_with(move |f: &mut CssFormatter<'_, 'a>| {
-        value::write_list_element(condition, ValueContext::default(), f);
+        if let Some(operand) = leading_not_operand(condition, f) {
+            write!(f, "not");
+            write_condition_operand(operand, f);
+        } else {
+            value::write_list_element(condition, ValueContext::default(), f);
+        }
         value::write_comments_before_block(condition.span().end, block_start, f);
         write!(f, soft_line_break_or_space());
     });
     write!(f, group(&body));
+}
+
+pub(super) fn write_leading_expression<'a>(
+    value: &ComponentValue<'a>,
+    f: &mut CssFormatter<'_, 'a>,
+) {
+    if let Some(operand) = leading_not_operand(value, f) {
+        write!(f, "not");
+        value::write_component_value(operand, ValueContext::default(), f);
+    } else {
+        value::write_list_element(value, ValueContext::default(), f);
+    }
+}
+
+fn leading_not_operand<'b, 'a>(
+    value: &'b ComponentValue<'a>,
+    f: &CssFormatter<'_, 'a>,
+) -> Option<&'b ComponentValue<'a>> {
+    let ComponentValue::SassUnaryExpression(unary) = value else {
+        return None;
+    };
+    let operand = &*unary.expr;
+    (matches!(unary.op.kind, SassUnaryOperatorKind::Not)
+        && is_paren_block(operand)
+        && f.context().comments().iter_before(operand.span().start).next().is_none())
+    .then_some(operand)
+}
+
+fn is_condition_chain(value: &ComponentValue<'_>) -> bool {
+    match value {
+        ComponentValue::SassBinaryExpression(_) => true,
+        ComponentValue::SassUnaryExpression(unary) => {
+            matches!(unary.op.kind, SassUnaryOperatorKind::Not)
+        }
+        _ => false,
+    }
+}
+
+fn write_condition_operand<'a>(value: &ComponentValue<'a>, f: &mut CssFormatter<'_, 'a>) {
+    let ComponentValue::SassParenthesizedExpression(paren) = value else {
+        value::write_component_value(value, ValueContext::default(), f);
+        return;
+    };
+    if !is_condition_chain(&paren.expr) {
+        value::write_component_value(value, ValueContext::default(), f);
+        return;
+    }
+    let r_paren = paren.span().end.saturating_sub(1);
+    let body = format_with(move |f: &mut CssFormatter<'_, 'a>| {
+        write!(f, soft_line_break());
+        write_condition_parts(None, &paren.expr, None, f);
+        value::flush_paren_tail_comments(r_paren, true, f);
+    });
+    write!(f, group(&format_args!("(", indent(&body), soft_line_break(), ")")));
 }
 
 /// Operand-or-operator part of a flattened control-directive condition.
@@ -904,6 +1132,19 @@ fn flatten_condition<'b, 'a>(cond: &'b ComponentValue<'a>, out: &mut Vec<CondPar
 /// and the chain breaks at the keywords only (`$a == $b and⏎$c == $d`).
 /// `else_if` holds how the condition follows `@else`: `Some(true)` for a glued `if(`.
 pub(super) fn write_condition_chain<'a>(
+    else_if: Option<bool>,
+    condition: &ComponentValue<'a>,
+    block_start: Option<u32>,
+    f: &mut CssFormatter<'_, 'a>,
+) {
+    let body = format_with(move |f: &mut CssFormatter<'_, 'a>| {
+        write_condition_parts(else_if, condition, block_start, f);
+        write!(f, soft_line_break_or_space());
+    });
+    write!(f, group(&body));
+}
+
+fn write_condition_parts<'a>(
     else_if: Option<bool>,
     condition: &ComponentValue<'a>,
     block_start: Option<u32>,
@@ -971,28 +1212,23 @@ pub(super) fn write_condition_chain<'a>(
             match part {
                 CondPart::Op(span, _) => value::write_text_with_leading_comments(to_span(*span), f),
                 CondPart::Value(v) => {
-                    value::write_list_element(v, ValueContext::default(), f);
+                    value::flush_value_comments(v.span().start, f);
+                    write_condition_operand(v, f);
                 }
             }
         }
     });
-    write!(
-        f,
-        group(&format_with(move |f: &mut CssFormatter<'_, 'a>| {
-            let before_line_comment = block_start.is_some_and(|block_start| {
-                f.context().comments().iter_before(block_start).any(|comment| comment.inline)
-            });
-            if before_line_comment {
-                write!(f, indent(&inner));
-            } else {
-                write!(f, group(&indent(&inner)));
-            }
-            if let Some(block_start) = block_start {
-                value::write_comments_before_block(condition.span().end, block_start, f);
-                write!(f, soft_line_break_or_space());
-            }
-        }))
-    );
+    let before_line_comment = block_start.is_some_and(|block_start| {
+        f.context().comments().iter_before(block_start).any(|comment| comment.inline)
+    });
+    if before_line_comment {
+        write!(f, indent(&inner));
+    } else {
+        write!(f, group(&indent(&inner)));
+    }
+    if let Some(block_start) = block_start {
+        value::write_comments_before_block(condition.span().end, block_start, f);
+    }
 }
 
 /// `@use "path" as ns with (...)`.
@@ -1215,10 +1451,32 @@ fn write_sass_module_config<'a>(config: &SassModuleConfig<'a>, f: &mut CssFormat
             }
             // Leading comments: `//` on its own line, block glued inline
             value::flush_value_comments(item_span.start, f);
-            let name = text(source.text_for(&to_span(item.variable.span())));
+            let span = to_span(item.variable.span());
+            let name = format_with(move |f: &mut CssFormatter<'_, 'a>| {
+                write!(f, text(f.context().source_text().text_for(&span)));
+            });
+            // No first-argument gate here (cf. `write_function`):
+            // config items are structurally always `$var: value` pairs, so the gate holds by construction.
             let item_ctx =
                 ValueContext { paren_break: true, map_break: true, ..ValueContext::default() };
-            write_pair(&name, item.colon_span.start, &item.value, item.flags, item_ctx, f);
+            let has_comma_list = matches!(
+                &item.value,
+                ComponentValue::SassList(list) if list.comma_spans.is_some()
+            );
+            if has_comma_list {
+                write!(f, name);
+                value::write_colon(item.colon_span.start, f);
+                write!(f, space());
+                write_top_level_list_element(&item.value, item_ctx, f);
+                for flag in item.flags {
+                    let span = to_span(flag.span());
+                    value::flush_trailing_value_comments(span.start, f);
+                    write!(f, space());
+                    write!(f, text(source.text_for(&span)));
+                }
+            } else {
+                write_pair(&name, item.colon_span.start, &item.value, item.flags, item_ctx, f);
+            }
             if i + 1 < config.items.len() {
                 value::write_group_comma(Some(config.comma_spans[i].start), f);
             } else {

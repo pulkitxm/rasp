@@ -112,7 +112,10 @@ pub(super) fn write_selector_interpolation<'a>(
 ) {
     let source = f.context().source_text();
     let Some(written) = element_pieces(interp, source) else {
-        value::write_sass_interpolated_ident(interp, ValueContext::default(), f);
+        let was = f.context().in_control_directive().replace(false);
+        let ctx = ValueContext { no_break: true, ..ValueContext::default() };
+        value::write_sass_interpolated_ident(interp, ctx, f);
+        f.context().in_control_directive().set(was);
         return;
     };
     for (element, pieces) in interp.elements.iter().zip(written) {

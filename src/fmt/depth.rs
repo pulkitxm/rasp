@@ -37,10 +37,10 @@ fn for_language(info: &str) -> Option<Syntax> {
         .next()?
         .to_ascii_lowercase();
     Some(match name.as_str() {
-        "js" | "javascript" | "jsx" | "mjs" | "cjs" | "tsx" => Syntax::Script { jsx: true },
-        "ts" | "typescript" | "mts" | "cts" | "json" | "jsonc" | "json5" => {
-            Syntax::Script { jsx: false }
-        }
+        "js" | "javascript" | "node" | "jsx" | "mjs" | "cjs" | "tsx" | "es" | "es6" | "jsm"
+        | "wxs" | "typescriptreact" => Syntax::Script { jsx: true },
+        "ts" | "typescript" | "mts" | "cts" | "json" | "jsonc" | "json5" | "geojson"
+        | "importmap" | "topojson" | "webmanifest" => Syntax::Script { jsx: false },
         "css" | "scss" | "less" => Syntax::Css,
         "yaml" | "yml" => Syntax::Yaml,
         "toml" => Syntax::Toml,
@@ -48,8 +48,8 @@ fn for_language(info: &str) -> Option<Syntax> {
         "md" | "markdown" => Syntax::Markdown,
         "py" | "python" | "py3" | "python3" | "pyi" | "pycon" => Syntax::Python,
         "astro" => Syntax::Astro,
-        "html" | "vue" | "svelte" => Syntax::Markup {
-            expressions: name != "html",
+        "html" | "htm" | "vue" | "svelte" => Syntax::Markup {
+            expressions: !matches!(name.as_str(), "html" | "htm"),
         },
         _ => return None,
     })

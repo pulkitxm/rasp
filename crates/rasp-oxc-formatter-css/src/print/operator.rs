@@ -12,7 +12,6 @@ enum Operand {
     Quoted,
     Parens,
     Interpolation,
-    Fraction,
     Negated,
 }
 
@@ -27,7 +26,6 @@ impl Operand {
             Some(b'"' | b'\'') => Self::Quoted,
             Some(b')') if text.starts_with('(') => Self::Parens,
             Some(b')') => Self::Call,
-            _ if text.starts_with('.') && is_number_ish(value) => Self::Fraction,
             _ if is_number_ish(value) => Self::Number,
             _ => Self::Word,
         }
@@ -47,7 +45,7 @@ impl Operand {
     }
 
     const fn is_literal(self) -> bool {
-        matches!(self, Self::Number | Self::Fraction | Self::Quoted | Self::Parens)
+        matches!(self, Self::Number | Self::Quoted | Self::Parens)
     }
 }
 
@@ -59,7 +57,8 @@ pub(super) fn operator_gaps<'a>(
     after: bool,
     source: SourceText<'a>,
 ) -> (bool, bool) {
-    use Operand::{Call, Fraction, Interpolation, Negated, Number, Parens, Quoted, Word};
+    use Operand::{Call, Interpolation, Negated, Number, Parens, Quoted, Word};
+    let negates_variable = source.text_for(&to_span(right.span())).starts_with("-@");
     let left = Operand::left(left, source);
     let right = Operand::right(right, source);
     match operator {
@@ -68,7 +67,8 @@ pub(super) fn operator_gaps<'a>(
         "*" => (before || left != Interpolation, after || right != Interpolation),
         "+" | "/" => match (left, right) {
             (_, Negated) => (before, after),
-            (Fraction, Word | Call) | (Word, Interpolation) if operator == "/" => (before, after),
+            _ if negates_variable && !before && !after => (false, false),
+            (Word, Interpolation) if operator == "/" => (before, after),
             (Interpolation, _) => (before, after || right != Interpolation),
             (_, Interpolation) => (true, after || operator == "+"),
             _ if left.is_literal() && right.is_literal() => (before, after || right == Parens),
@@ -80,7 +80,7 @@ pub(super) fn operator_gaps<'a>(
             after
                 || right == Quoted
                 || (!before
-                    && matches!(left, Number | Fraction)
+                    && left == Number
                     && right == Parens
                     && !matches!(operator, "!=" | ">" | ">=")),
         ),
