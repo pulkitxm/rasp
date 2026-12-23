@@ -784,7 +784,7 @@ fn an_ignore_comment_before_the_brackets_of_a_type_keeps_its_node() {
         &[
             "type A = (B  |   C /*\n */ // prettier-ignore\n)[\"d\"];\n",
             "type A = (keyof   B /*\n */ // prettier-ignore\n)[];\n",
-            "type A = (B  |   C /*\n */ // prettier-ignore\n)[];\n",
+            "type A = (\n  | B\n  | C  .D /*\n   */ // prettier-ignore\n)[];\n",
         ],
     );
 }

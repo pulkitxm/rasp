@@ -6452,6 +6452,28 @@ type A = { a:  B
 type A = { a  ( ): B  <C> /* prettier-ignore */; c: D };
 ";
 
+const IGNORED_LAST_MEMBERS_OF_UNIONS: &str = "type A = (B  <C> | D // prettier-ignore
+)[];
+type A = (B  <C> | D  <E> // prettier-ignore
+)[];
+type A = keyof (B  <C> | D  <E> // prettier-ignore
+);
+type A = (B  <C> // prettier-ignore
+)[];
+type A = (B  <C> & D  <E> // prettier-ignore
+)[];
+type A = (( ) => D  <E> // prettier-ignore
+)[];
+type A = [...(B  <C> | D  <E> // prettier-ignore
+)];
+type A = [(B  <C> | D  <E> // prettier-ignore
+)?];
+type A = [a: (B  <C> | D  <E> // prettier-ignore
+)];
+type A = [...a: (B  <C> | D  <E> // prettier-ignore
+)];
+";
+
 const SHORT_CHAINS: &str = "res.status(401).json({ aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa: 1, bbbbbbbbbbbbbbbbbbbbbbbbbbbbbb: 2 });
 const a = { b: jest.fn().mockReturnValue({ aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa: () => 1, bbbbbbbbbbbbbbbbbbbb: 2 }) };
 this.a(1).json({ aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa: 1, bbbbbbbbbbbbbbbbbbbbbbbbbbbbbb: 2 });
@@ -8386,6 +8408,11 @@ fn an_ignored_member_without_a_semicolon_ends_its_line() {
         "type A = { a:  B /* prettier-ignore */\n c:  D };\n",
         "type A = {\n  a:  B /* prettier-ignore */\n  c: D;\n};\n",
     );
+}
+
+#[test]
+fn a_line_comment_in_the_parentheses_of_a_union_ignores_its_last_member() {
+    assert_matches_prettier("a.ts", IGNORED_LAST_MEMBERS_OF_UNIONS);
 }
 
 fn assert_keeps(name: &str, source: &str) {

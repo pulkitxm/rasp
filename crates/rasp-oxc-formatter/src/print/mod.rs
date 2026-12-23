@@ -50,8 +50,8 @@ pub use return_or_throw_statement::has_argument_leading_comments;
 pub use semicolon::write_comments_before_closing_paren;
 pub use template::embed_hug;
 pub use union_type::{
-    alias_union_breaks_after_operator, alias_union_owns_break, is_hug_shape,
-    is_ignored_alias_union, is_line_ending_trailing_jsdoc_comment, should_hug_type,
+    alias_union_breaks_after_operator, alias_union_owns_break, comment_trails_last_member,
+    is_hug_shape, is_ignored_alias_union, is_line_ending_trailing_jsdoc_comment, should_hug_type,
     type_alias_left_end, union_prints_itself,
 };
 
@@ -1767,12 +1767,13 @@ impl<'a> FormatWrite<'a> for AstNode<'_, 'a, TSArrayType<'a>> {
             has_line_break(in_front) || has_line_break(behind)
         };
         if !splits_type {
-            let is_suppressed = f.comments().has_suppression_in(comments);
-            let previous_limit =
-                (is_suppressed && matches!(self.element_type, TSType::TSUnionType(_))).then(|| {
-                    let end = self.element_type.span().end;
-                    f.context_mut().comments_mut().limit_comments_up_to(end)
-                });
+            let is_union_ignored = f.comments().has_suppression_in(comments)
+                && matches!(element_type.as_kind(), AstNodeKind::TSUnionType(union)
+                    if !comment_trails_last_member(&union, f));
+            let previous_limit = is_union_ignored.then(|| {
+                let end = self.element_type.span().end;
+                f.context_mut().comments_mut().limit_comments_up_to(end)
+            });
             write!(f, element_type);
             if let Some(previous_limit) = previous_limit {
                 f.context_mut().comments_mut().restore_view_limit(previous_limit);

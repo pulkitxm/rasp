@@ -530,6 +530,22 @@ fn owns_comments_in_parentheses(union: &AstNode<'_, '_, TSUnionType<'_>>) -> boo
     )
 }
 
+/// Whether a line comment in front of the parenthesis behind the union trails its last member only:
+/// `(A | B // c⏎)[]`
+pub fn comment_trails_last_member(
+    union: &AstNode<'_, '_, TSUnionType<'_>>,
+    f: &JsFormatter<'_, '_>,
+) -> bool {
+    let comments = f.comments();
+    comments.has_suppressions()
+        && !comments.is_suppressed(union.span.start)
+        && union.needs_parentheses(f)
+        && !owns_comments_in_parentheses(union)
+        && comments.comments_before_closing_paren(union.span.end).is_some_and(|comments| {
+            comments.iter().any(|comment| comment.is_line() && !comment.preceded_by_newline())
+        })
+}
+
 /// Whether an alias-level union owns the break and indentation under the `=`,
 /// Prettier's `isUnionType(rightNode) && !shouldHugUnionType(rightNode)`.
 /// A suppressed one prints verbatim ([`is_ignored_alias_union`]), a hugged one (`X | null`) inline.
@@ -656,7 +672,9 @@ fn format_union_types<'a>(
         let trailing_align =
             if f.comments().has_comment_before(element_span.start) { 2 } else { 0 };
         if suppressed_node_span == element_span
-            || f.comments().has_suppression_comment_behind(element_span)
+            || (f.comments().has_suppression_comment_behind(element_span)
+                && !matches!(element.as_kind(), AstNodeKind::TSUnionType(union)
+                    if comment_trails_last_member(&union, f)))
             || node_iter.peek().is_some_and(|next| {
                 has_suppression_comment_behind_separator(element_span.end, next.span().start, f)
             })

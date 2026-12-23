@@ -13,7 +13,7 @@ use crate::{
         trivia::{format_leading_comments, format_trailing_comments},
     },
     parentheses::NeedsParentheses,
-    print::{FormatWrite, semicolon::write_suppressed_statement},
+    print::{FormatWrite, comment_trails_last_member, semicolon::write_suppressed_statement},
     utils::{
         called_function::write_called_function,
         suppressed::{
@@ -5990,6 +5990,7 @@ impl<'a> Format<'a, JsFormatContext<'a>> for AstNode<'_, 'a, TSConditionalType<'
 impl<'a> Format<'a, JsFormatContext<'a>> for AstNode<'_, 'a, TSUnionType<'a>> {
     fn fmt(&self, f: &mut JsFormatter<'_, 'a>) {
         let is_suppressed = f.comments().is_union_suppressed(self.span())
+            && !comment_trails_last_member(self, f)
             || matches!(self.parent(), AstNodes::TSConditionalType(_))
                 && f.comments().is_suppressed(self.span().start);
         if is_suppressed {
