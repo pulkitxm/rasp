@@ -1028,6 +1028,7 @@ fn a_signal_that_rasp_was_told_to_ignore_stays_ignored_after_a_crash() {
         .map(|(name, text)| (name.as_str(), *text))
         .collect();
     let project = Project::new(&files);
+    let program = binary();
     let mut command = Command::new("sh");
     let inherited = project.command(&["fmt", "."]);
     for (name, value) in inherited.get_envs() {
@@ -1038,7 +1039,7 @@ fn a_signal_that_rasp_was_told_to_ignore_stays_ignored_after_a_crash() {
     }
     let mut child = command
         .args(["-c", "trap '' HUP INT; exec \"$0\" fmt ."])
-        .arg(binary())
+        .arg(&program)
         .current_dir(project.folder.path())
         .env("RASP_CRASH_ON", "the CSS formatter=a7.css")
         .stdout(Stdio::null())
@@ -1051,7 +1052,7 @@ fn a_signal_that_rasp_was_told_to_ignore_stays_ignored_after_a_crash() {
             break status;
         }
         let command = std::fs::read(format!("/proc/{pid}/cmdline")).unwrap_or_default();
-        if !command.starts_with(b"sh\0") {
+        if command.starts_with(program.as_os_str().as_encoded_bytes()) {
             _ = nix::sys::signal::kill(pid, nix::sys::signal::Signal::SIGHUP);
             _ = nix::sys::signal::kill(pid, nix::sys::signal::Signal::SIGINT);
         }
