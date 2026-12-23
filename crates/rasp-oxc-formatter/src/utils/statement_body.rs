@@ -320,6 +320,7 @@ impl<'a> Format<'a, JsFormatContext<'a>> for FormatStatementBody<'a, '_> {
                 write!(f, space());
                 FormatLeadingComments::Comments(comments).fmt(f);
             }
+            f.context_mut().comments_mut().mark_semicolon_in_place(empty.span.start);
             write!(f, empty);
         } else if let AstNodeKind::BlockStatement(block) = &kind {
             write_head_body_separator(block.span().start, f);

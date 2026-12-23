@@ -689,3 +689,40 @@ fn an_ignore_comment_before_else_keeps_the_whole_if() {
         )],
     );
 }
+
+#[test]
+fn a_comment_behind_the_semicolon_of_an_empty_body_stays_there() {
+    assert_keeps(
+        "a.js",
+        &[
+            "for (const _ of a) // first\n; // second\nb();\n",
+            "do // first\n; // second\nwhile (a);\n",
+            "if (a) // first\n; /* second */\nelse b();\n",
+            "while (a) // first\n; // prettier-ignore\nb();\n",
+        ],
+    );
+    assert_formats(
+        "a.js",
+        &[(
+            "a: // first\n; // second\nb();\n",
+            "// first\na:; // second\nb();\n",
+        )],
+    );
+}
+
+#[test]
+fn comments_behind_the_semicolon_after_a_line_comment_keep_their_order() {
+    assert_formats(
+        "a.js",
+        &[
+            (
+                "b() // first\n; /* second */ /* third */\nc();\n",
+                "b(); // first\n/* second */ /* third */\nc();\n",
+            ),
+            (
+                "b() // first\n; /*\n*/ /* third */\nc();\n",
+                "b(); // first\n/*\n */ /* third */\nc();\n",
+            ),
+        ],
+    );
+}

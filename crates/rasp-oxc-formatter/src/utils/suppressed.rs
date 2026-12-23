@@ -91,5 +91,8 @@ impl<'a> Format<'a, JsFormatContext<'a>> for FormatSuppressedNode {
 
         // The suppressed node contains comments that should be marked as printed.
         f.context_mut().comments_mut().skip_comments_before(self.0.end);
+        if raw.ends_with(';') {
+            f.context_mut().comments_mut().mark_semicolon_in_place(self.0.end - 1);
+        }
     }
 }

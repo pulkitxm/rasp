@@ -149,6 +149,7 @@ pub struct Comments<'a> {
     type_cast_node_span: Span,
     /// See [`Self::mark_suppressed`].
     suppressed_start: Option<u32>,
+    semicolon_in_place: Option<u32>,
     /// Optional limit for the unprinted_comments view.
     ///
     /// When set, [`Self::unprinted_comments()`] will only return comments up to this index,
@@ -171,6 +172,7 @@ impl<'a> Comments<'a> {
             last_handled_type_cast_comment: 0,
             type_cast_node_span: Span::default(),
             suppressed_start: None,
+            semicolon_in_place: None,
             view_limit: None,
         }
     }
@@ -618,6 +620,14 @@ impl<'a> Comments<'a> {
     /// descendants are not visited after the verbatim print, and a re-format of the same node must answer the same.
     pub fn mark_suppressed(&mut self, start: u32) {
         self.suppressed_start = Some(start);
+    }
+
+    pub fn mark_semicolon_in_place(&mut self, start: u32) {
+        self.semicolon_in_place = Some(start);
+    }
+
+    pub fn has_semicolon_in_place_between(&self, start: u32, end: u32) -> bool {
+        self.semicolon_in_place.is_some_and(|semicolon| (start..end).contains(&semicolon))
     }
 
     /// Checks if there is a trailing suppression comment on the same line.

@@ -264,6 +264,7 @@ impl<'a> Format<'a, JsFormatContext<'a>> for FormatTrailingComments<'a> {
             let mut previous_comment = comments
                 .first()
                 .and_then(|first| line_comment_before_semicolon(first.span.start, f));
+            let starts_on_new_line = previous_comment.is_some();
 
             for comment in comments {
                 f.context_mut().comments_mut().increment_printed_count(comment);
@@ -284,7 +285,10 @@ impl<'a> Format<'a, JsFormatContext<'a>> for FormatTrailingComments<'a> {
                 // has no next sibling inside the block to defer to,
                 // so the last node's trailing pass RENDERS it (own-line style, detected by its lines-before)
                 // instead of letting it escape the block.
-                if total_lines_before > 0 || previous_comment.is_some_and(Comment::is_line) {
+                if total_lines_before > 0
+                    || starts_on_new_line
+                    || previous_comment.is_some_and(Comment::is_line)
+                {
                     write!(
                         f,
                         [line_suffix(&format_with(|f| {
@@ -361,6 +365,7 @@ fn line_comment_before_semicolon<'a>(
     (comment.is_line()
         && !comment.preceded_by_newline()
         && comment.span.end < position
+        && !f.comments().has_semicolon_in_place_between(comment.span.end, position)
         && f.source_text().slice_range(comment.span.end, position).trim() == ";")
         .then_some(comment)
 }
