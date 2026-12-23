@@ -306,3 +306,21 @@ fn options_of_the_project_do_not_change_what_is_formatted() {
         }
     }
 }
+
+#[test]
+fn options_of_the_project_do_not_make_lint_stop_early_or_write() {
+    let Some(rubocop) = official() else {
+        return;
+    };
+    let layout = "x = 1\nputs  \"a\"\n";
+    for options in ["--fail-fast\n", "-F\n", "-A\n", "--autocorrect\n", "-x\n"] {
+        let (_dir, root) = project(&[
+            ("a.rb", layout),
+            ("b.rb", "def f(\n"),
+            (".rubocop", options),
+        ]);
+        let text = rasp(&root, &rubocop, &["lint"]);
+        assert!(text.contains("rubocop/Lint/Syntax"), "{options}: {text}");
+        assert_eq!(read(&root, "a.rb"), layout, "{options}: {text}");
+    }
+}

@@ -670,3 +670,32 @@ fn thousands_of_named_files_and_blocks_take_no_longer_than_they_should() {
     assert_eq!(ran.code, Some(0), "{}{}", ran.out, ran.err);
     assert!(spent < std::time::Duration::from_secs(20), "{spent:?}");
 }
+
+#[test]
+fn code_that_is_only_in_hidden_folders_is_linted() {
+    let project = Project::new(&[
+        ("docs/a.txt", "a\n"),
+        ("b.sh", "#!/bin/sh\necho hi\n"),
+        (".vitepress/config.ts", "const a = ;\n"),
+    ]);
+    let ran = project.rasp(&["lint"]);
+    assert_eq!(ran.code, Some(1), "{}{}", ran.out, ran.err);
+    assert!(
+        ran.out.contains(".vitepress/config.ts"),
+        "{}{}",
+        ran.out,
+        ran.err
+    );
+    if !cfg!(feature = "python") {
+        return;
+    }
+    let project = Project::new(&[
+        ("index.js", "export const a = 1;\n"),
+        (".github/scripts/a.py", "import os\nx = (\n"),
+        (".venv/lib/b.py", "import os\n"),
+    ]);
+    let ran = project.rasp(&["lint"]);
+    assert_eq!(ran.code, Some(1), "{}{}", ran.out, ran.err);
+    assert!(ran.out.contains(".github/scripts/a.py"), "{}", ran.out);
+    assert!(!ran.out.contains("b.py"), "{}", ran.out);
+}

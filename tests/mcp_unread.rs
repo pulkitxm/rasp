@@ -106,6 +106,7 @@ fn every_tool_names_the_files_it_left_out_and_keeps_to_its_schema() {
     let late = json!([{ "path": "late.js", "reason": "not UTF-8 text" }]);
     assert_eq!(content(0)["skipped"], late);
     assert_eq!(content(1)["skipped"], late);
+    assert_eq!(content(3)["skipped"], late);
     assert_eq!(content(2)["failed"][0]["path"], "bad.js", "{}", content(2));
     assert_eq!(
         content(2)["skipped"][0]["path"],
@@ -185,4 +186,23 @@ fn every_tool_names_what_it_cannot_read() {
         let failed = &answer["result"]["structuredContent"]["failed"];
         assert!(failed.to_string().contains(path), "{name}: {answer}");
     }
+}
+
+#[test]
+fn fix_leaves_binary_files_alone_and_names_the_folders_it_left_out() {
+    let binary = b"x=\0 y  \n\n\n";
+    let project = project(&[
+        ("bin.txt", binary),
+        ("ok.js", b"export const a = 1;\n"),
+        ("vendor/d.js", b"const d = 1  \n"),
+    ]);
+    let calls = [("fix", json!({})), ("lint", json!({}))];
+    let answers = answers(project.path(), &calls);
+    let content = |at: usize| &answers[at]["result"]["structuredContent"];
+    let left = json!([{ "path": "bin.txt", "reason": "binary" }]);
+    assert_eq!(content(1)["skipped"], left, "{}", content(1));
+    for at in [1, 2] {
+        assert_eq!(content(at)["left_out"], json!(["vendor"]), "{}", answers[at]);
+    }
+    assert_eq!(std::fs::read(project.path().join("bin.txt")).unwrap(), binary);
 }

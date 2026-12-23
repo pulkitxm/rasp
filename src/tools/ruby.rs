@@ -112,10 +112,25 @@ fn run(
         .map_err(|error| crate::child::blame(error, "rubocop", rubocop))
 }
 
-fn asks_for_a_server(dir: &Path) -> bool {
+fn options_of_the_project(dir: &Path) -> String {
     let options = std::env::var("RUBOCOP_OPTS").unwrap_or_default();
-    let options = options + &std::fs::read_to_string(dir.join(".rubocop")).unwrap_or_default();
-    options.contains("--server")
+    options + "\n" + &std::fs::read_to_string(dir.join(".rubocop")).unwrap_or_default()
+}
+
+fn asks_for_a_server(dir: &Path) -> bool {
+    options_of_the_project(dir).contains("--server")
+}
+
+fn changes_or_stops(options: &str) -> bool {
+    options.split_whitespace().any(|option| {
+        if option.starts_with("--") {
+            ["--a", "--f", "--s", "--d"]
+                .iter()
+                .any(|start| option.starts_with(start))
+        } else {
+            option.starts_with('-') && option.contains(['a', 'A', 'x', 'F'])
+        }
+    })
 }
 
 pub(crate) fn format(path: &Path, text: &str) -> Result<String> {
@@ -470,6 +485,7 @@ fn ask(files: &[Source<'_>], dir: &Path) -> Option<()> {
 }
 
 const KEEP_LITERALS: &str = include_str!("rubocop_literals.rb");
+const READS_ONLY: &str = include_str!("rubocop_reads_only.rb");
 
 fn run_correction(
     args: &[String],
@@ -477,9 +493,19 @@ fn run_correction(
     dir: &Path,
     limits: crate::child::Limits,
 ) -> Result<Output> {
+    run_with(KEEP_LITERALS, args, stdin, dir, limits)
+}
+
+fn run_with(
+    code: &str,
+    args: &[String],
+    stdin: Option<&str>,
+    dir: &Path,
+    limits: crate::child::Limits,
+) -> Result<Output> {
     let own = tempfile::tempdir()?;
-    let script = own.path().join("literals.rb");
-    std::fs::write(&script, KEEP_LITERALS)?;
+    let script = own.path().join("own.rb");
+    std::fs::write(&script, code)?;
     let mut guarded = vec!["--require".to_owned(), script.display().to_string()];
     if asks_for_a_server(dir) {
         guarded.push("--no-server".to_owned());
@@ -651,6 +677,7 @@ pub(crate) fn lint(root: &Path, files: &[PathBuf]) -> Result<Vec<Found>> {
     if !available() {
         return Ok(Vec::new());
     }
+    let is_guarded = changes_or_stops(&options_of_the_project(root));
     let mut found = Vec::new();
     for chunk in files.chunks(256) {
         let report = tempfile::NamedTempFile::new()?.into_temp_path();
@@ -660,13 +687,12 @@ pub(crate) fn lint(root: &Path, files: &[PathBuf]) -> Result<Vec<Found>> {
             "--force-exclusion".to_owned(),
         ];
         args.extend(chunk.iter().map(|p| argument(root, p)));
-        let output = run(
-            &args,
-            None,
-            root,
-            None,
-            crate::child::Limits::per_file(chunk.len()),
-        )?;
+        let limits = crate::child::Limits::per_file(chunk.len());
+        let output = if is_guarded {
+            run_with(READS_ONLY, &args, None, root, limits)?
+        } else {
+            run(&args, None, root, None, limits)?
+        };
         let Ok(report) = serde_json::from_slice::<Report>(&std::fs::read(&report)?) else {
             bail!("rubocop {}", failure(root, &output));
         };

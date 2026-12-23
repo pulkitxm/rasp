@@ -1,3 +1,4 @@
+use std::collections::HashSet;
 use std::ops::Range;
 use std::sync::{Arc, Mutex, PoisonError};
 
@@ -164,6 +165,16 @@ fn format_with(
     if text.trim().is_empty() {
         return Ok(String::new());
     }
+    if matches!(language, Language::Html(HtmlishVariant::Astro))
+        && let Some((above, rest)) =
+            super::block::front_start(text).and_then(|at| text.split_at_checked(at))
+        && !above.trim().is_empty()
+    {
+        let alone = super::block::blanked(above) + rest;
+        let formatted = format_with(settings, language, &alone, column)?;
+        let above = above.trim().replace("\r\n", "\n");
+        return Ok(format!("{above}\n{formatted}"));
+    }
     let allocator = Allocator::default();
     let broken = Broken::default();
     let session = || {
@@ -271,7 +282,11 @@ fn first_broken(broken: &Broken, text: &str) -> Option<String> {
     }
     let text = text.replace("\r\n", "\n");
     let own = Own::of(&text);
-    blocks.iter().find_map(|block| block.message(&own, &text))
+    let mut known = HashSet::new();
+    blocks
+        .iter()
+        .filter(|block| known.insert(block.code.as_str()))
+        .find_map(|block| block.message(&own, &text))
 }
 
 fn is_block(request: &DispatchRequest<'_, '_>, language: Language) -> bool {
