@@ -23,10 +23,11 @@
         "lockfile-conflict": 1
       },
       "again": 0,
+      "blank_ends": 0,
       "changed": 1566,
       "python": 15,
       "strings": 1,
-      "score": 9
+      "score": null
     },
     {
       "repo": "Avaiga/taipy",
@@ -46,6 +47,7 @@
         "max-file-size": 1
       },
       "again": 0,
+      "blank_ends": 0,
       "changed": 40,
       "python": 16,
       "strings": 0,
@@ -72,6 +74,7 @@
         "invisible-unicode": 2
       },
       "again": 0,
+      "blank_ends": 0,
       "changed": 299,
       "python": 2,
       "strings": 0,
@@ -94,6 +97,7 @@
         "debug-leftovers": 5
       },
       "again": 0,
+      "blank_ends": 0,
       "changed": 4,
       "python": 0,
       "strings": 0,
@@ -125,6 +129,7 @@
         "final-newline": 4
       },
       "again": 22,
+      "blank_ends": 22,
       "changed": 1801,
       "python": 0,
       "strings": 0,
@@ -149,6 +154,7 @@
         "max-file-size": 1
       },
       "again": 0,
+      "blank_ends": 0,
       "changed": 34,
       "python": 0,
       "strings": 0,
@@ -177,6 +183,7 @@
         "max-file-size": 1
       },
       "again": 6,
+      "blank_ends": 6,
       "changed": 288,
       "python": 0,
       "strings": 0,
@@ -199,6 +206,7 @@
         "debug-leftovers": 1
       },
       "again": 0,
+      "blank_ends": 0,
       "changed": 27,
       "python": 0,
       "strings": 0,
@@ -225,6 +233,7 @@
         "invisible-unicode": 2
       },
       "again": 3,
+      "blank_ends": 3,
       "changed": 213,
       "python": 0,
       "strings": 0,
@@ -251,6 +260,7 @@
         "max-file-size": 1
       },
       "again": 0,
+      "blank_ends": 0,
       "changed": 218,
       "python": 50,
       "strings": 0,
@@ -271,6 +281,7 @@
         "secrets": 1
       },
       "again": 4,
+      "blank_ends": 4,
       "changed": 244,
       "python": 64,
       "strings": 1,
@@ -295,6 +306,7 @@
         "toml-syntax": 1
       },
       "again": 2,
+      "blank_ends": 2,
       "changed": 1784,
       "python": 0,
       "strings": 0,
@@ -317,6 +329,7 @@
         "no-em-dash": 25
       },
       "again": 0,
+      "blank_ends": 0,
       "changed": 41,
       "python": 0,
       "strings": 0,
@@ -339,6 +352,7 @@
         "no-em-dash": 14
       },
       "again": 0,
+      "blank_ends": 0,
       "changed": 18,
       "python": 0,
       "strings": 0,
@@ -363,6 +377,7 @@
         "max-file-size": 4
       },
       "again": 2,
+      "blank_ends": 2,
       "changed": 974,
       "python": 0,
       "strings": 0,
@@ -379,6 +394,7 @@
       "left_errors": 0,
       "left": {},
       "again": 0,
+      "blank_ends": 0,
       "changed": 1,
       "python": 0,
       "strings": 0,
@@ -399,6 +415,7 @@
         "no-em-dash": 3
       },
       "again": 0,
+      "blank_ends": 0,
       "changed": 16,
       "python": 3,
       "strings": 0,
@@ -418,6 +435,7 @@
         "no-em-dash": 349
       },
       "again": 0,
+      "blank_ends": 0,
       "changed": 301,
       "python": 4,
       "strings": 0,
@@ -439,6 +457,7 @@
         "final-newline": 1
       },
       "again": 1,
+      "blank_ends": 1,
       "changed": 18,
       "python": 1,
       "strings": 0,
@@ -467,10 +486,11 @@
         "secrets": 1
       },
       "again": 0,
+      "blank_ends": 0,
       "changed": 1644,
       "python": 4,
       "strings": 0,
-      "score": 12
+      "score": null
     },
     {
       "repo": "rockerBOO/awesome-neovim",
@@ -485,6 +505,7 @@
       "left_errors": 0,
       "left": {},
       "again": 0,
+      "blank_ends": 0,
       "changed": 3,
       "python": 0,
       "strings": 0,
@@ -511,6 +532,7 @@
         "invisible-unicode": 1
       },
       "again": 1,
+      "blank_ends": 0,
       "changed": 23,
       "python": 0,
       "strings": 0,
@@ -539,6 +561,7 @@
         "max-file-size": 1
       },
       "again": 32,
+      "blank_ends": 32,
       "changed": 1176,
       "python": 168,
       "strings": 8,
@@ -558,6 +581,7 @@
         "no-em-dash": 4
       },
       "again": 0,
+      "blank_ends": 0,
       "changed": 71,
       "python": 1,
       "strings": 0,
@@ -577,6 +601,7 @@
         "no-em-dash": 1
       },
       "again": 0,
+      "blank_ends": 0,
       "changed": 1,
       "python": 0,
       "strings": 0,
@@ -603,6 +628,7 @@
         "invisible-unicode": 4
       },
       "again": 0,
+      "blank_ends": 0,
       "changed": 1410,
       "python": 0,
       "strings": 0,
@@ -626,6 +652,7 @@
         "max-file-size": 1
       },
       "again": 1,
+      "blank_ends": 1,
       "changed": 112,
       "python": 0,
       "strings": 0,
@@ -644,6 +671,7 @@
         "no-em-dash": 28
       },
       "again": 0,
+      "blank_ends": 0,
       "changed": 11,
       "python": 3,
       "strings": 0,
@@ -666,6 +694,7 @@
         "secrets": 10
       },
       "again": 0,
+      "blank_ends": 0,
       "changed": 81,
       "python": 1,
       "strings": 0,
@@ -697,6 +726,7 @@
         "final-newline": 2
       },
       "again": 66,
+      "blank_ends": 66,
       "changed": 2977,
       "python": 1105,
       "strings": 64,
@@ -716,6 +746,7 @@
         "debug-leftovers": 2
       },
       "again": 0,
+      "blank_ends": 0,
       "changed": 1,
       "python": 1,
       "strings": 0,
@@ -738,6 +769,7 @@
         "debug-leftovers": 2
       },
       "again": 1,
+      "blank_ends": 1,
       "changed": 600,
       "python": 85,
       "strings": 73,
@@ -768,10 +800,11 @@
         "json-syntax": 2
       },
       "again": 0,
+      "blank_ends": 0,
       "changed": 1223,
       "python": 91,
       "strings": 7,
-      "score": 1
+      "score": null
     },
     {
       "repo": "tw93/Pake",
@@ -790,10 +823,11 @@
         "no-em-dash": 1
       },
       "again": 0,
+      "blank_ends": 0,
       "changed": 0,
       "python": 0,
       "strings": 0,
-      "score": 18
+      "score": null
     },
     {
       "repo": "verdaccio/verdaccio",
@@ -818,6 +852,7 @@
         "max-file-size": 2
       },
       "again": 0,
+      "blank_ends": 0,
       "changed": 145,
       "python": 0,
       "strings": 0,
@@ -844,6 +879,7 @@
         "max-file-size": 1
       },
       "again": 0,
+      "blank_ends": 0,
       "changed": 59,
       "python": 0,
       "strings": 0,
@@ -866,10 +902,11 @@
         "no-em-dash": 74
       },
       "again": 0,
+      "blank_ends": 0,
       "changed": 131,
       "python": 0,
       "strings": 0,
-      "score": 17
+      "score": null
     },
     {
       "repo": "wshobson/agents",
@@ -888,6 +925,7 @@
         "debug-leftovers": 4
       },
       "again": 0,
+      "blank_ends": 0,
       "changed": 308,
       "python": 19,
       "strings": 0,
@@ -899,6 +937,7 @@
     "config": "[[overrides]]\nfiles = [\"src/**\"]\nrules = { trailing-whitespace = \"off\" }\n\n[[overrides]]\nfiles = [\"etc/performance/**\"]\nrules = { max-file-size = \"off\" }\n\n[[overrides]]\nfiles = [\"src/features/navigate.rs\"]\nrules = { debug-leftovers = \"off\" }\n",
     "steps": [
       {
+        "label": "Look",
         "command": "rasp --deny-warnings",
         "exit": 1,
         "said": [
@@ -906,31 +945,37 @@
         ]
       },
       {
+        "label": "Add the config, then fix",
         "command": "rasp --fix",
         "exit": 0,
         "said": ["✓ fixed 19 problems in 19 files", "✓ no problems"]
       },
       {
+        "label": "Fix again",
         "command": "rasp --fix",
         "exit": 0,
         "said": ["✓ no problems"]
       },
       {
+        "label": "Check, as CI does",
         "command": "rasp --deny-warnings",
         "exit": 0,
         "said": ["✓ no problems"]
       },
       {
+        "label": "Commit, add a file with a forgotten dbg!, compare",
         "command": "rasp doctor --base HEAD --fail-on warn",
         "exit": 1,
         "said": ["gate failed: 1 new finding at warn or worse"]
       },
       {
+        "label": "Check only what changed since the commit",
         "command": "rasp --changed --deny-warnings",
         "exit": 1,
         "said": ["! 0 errors and 1 warning in 1 file"]
       },
       {
+        "label": "Write a rule name wrong",
         "command": "rasp --deny-warnings",
         "exit": 2,
         "said": [

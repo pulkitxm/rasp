@@ -1112,7 +1112,7 @@ const ratio = (value: number) => `${value.toFixed(2)}x`;
       data-title="rasp.toml"
     ><code>{upkeep.example.config}</code></pre>
     <p>The commands in this order, with the end of their output:</p>
-    <table>
+    <table data-kind="data">
       <thead>
         <tr>
           <th scope="col">Step</th>
@@ -1172,8 +1172,8 @@ const ratio = (value: number) => `${value.toFixed(2)}x`;
         {upkeep.scored.length} of these repositories a median score of{" "}
         {upkeep.score} out of a hundred. The best one is{" "}
         {upkeep.scored[0].score}, for {upkeep.scored[0].repo}. The others have
-        Swift files, and SwiftLint was not available here. It says little about
-        a project, but a change of it says something about a commit.
+        Swift files, and SwiftLint was not available here. The score says little
+        about a project, but its change says something about a commit.
       </li>
       <li>
         <strong>Let rasp check its config.</strong> An unknown rule name stops
