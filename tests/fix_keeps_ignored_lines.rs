@@ -85,6 +85,29 @@ fn check_fix_keeps_ignored_lines_in_a_file_with_a_bom_and_windows_line_ends() {
 }
 
 #[test]
+fn a_fix_keeps_the_rule_names_in_an_ignore_comment() {
+    let config =
+        "[[custom]]\nid = \"no-old\"\npattern = \"old\"\nmessage = \"old\"\nreplace = \"new\"\n";
+    let text = "# rasp-ignore-next-line custom/no-old, custom/t\u{65}h -- old t\u{65}h\nold\n";
+    let dir = fix("check", &[("rasp.toml", config), ("a.txt", text)]);
+    let checked = "# rasp-ignore-next-line custom/no-old, custom/t\u{65}h -- new t\u{65}h\nold\n";
+    assert_eq!(read(dir.path(), "a.txt"), checked);
+    let again = Command::new(env!("CARGO_BIN_EXE_rasp"))
+        .args(["check", "--fix", "--format", "compact"])
+        .current_dir(dir.path())
+        .env("RASP_NO_CACHE", "1")
+        .output()
+        .unwrap();
+    let left = String::from_utf8_lossy(&again.stdout).into_owned();
+    assert!(left.contains("a.txt:1:"), "{left}");
+    assert!(!left.contains("fixable"), "{left}");
+    assert_eq!(read(dir.path(), "a.txt"), checked);
+    let dir = fix("spell", &[("a.txt", text)]);
+    let spelled = "# rasp-ignore-next-line custom/no-old, custom/t\u{65}h -- old the\nold\n";
+    assert_eq!(read(dir.path(), "a.txt"), spelled);
+}
+
+#[test]
 fn the_mcp_fix_tool_keeps_lines_with_an_ignore_comment() {
     let dir = tempfile::tempdir().unwrap();
     std::fs::write(dir.path().join("a.txt"), "a  # rasp-ignore  \nb  \n").unwrap();

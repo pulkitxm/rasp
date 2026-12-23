@@ -4,6 +4,7 @@ mod walk;
 
 use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
+use std::ops::Range;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
@@ -961,11 +962,13 @@ impl FilePlan<'_> {
 pub(crate) fn wanted_fixes(text: &str, found: &[(String, Severity, Finding)]) -> Vec<Fix> {
     let index = LineIndex::new(text);
     let suppressed = suppressions(text, &index);
+    let names = names(&suppressed);
     found
         .iter()
         .filter_map(|(rule, _, finding)| Some((rule, finding, finding.fix.as_ref()?)))
-        .filter(|(rule, finding, _)| {
+        .filter(|(rule, finding, fix)| {
             !is_suppressed(&suppressed, index.line_of(finding.start) + 1, rule)
+                && !changes_a_name(&names, fix)
         })
         .map(|(_, _, fix)| fix.clone())
         .collect()
@@ -981,6 +984,7 @@ pub(crate) fn to_diagnostics(
     }
     let index = LineIndex::new(text);
     let suppressed = suppressions(text, &index);
+    let names = names(&suppressed);
     let mut diagnostics = Vec::with_capacity(found.len());
     let mut shown = (0, String::new());
     let mut positions = index.positions(text);
@@ -995,7 +999,7 @@ pub(crate) fn to_diagnostics(
             shown = (line, source.chars().take(240).collect());
         }
         diagnostics.push(Diagnostic {
-            fixable: finding.fix.is_some(),
+            fixable: finding.fix.is_some_and(|fix| !changes_a_name(&names, &fix)),
             rule,
             severity,
             path: rel.to_owned(),
@@ -1124,6 +1128,7 @@ pub(crate) fn apply_fixes(text: &str, mut edits: Vec<Fix>) -> Option<String> {
 struct Suppression {
     line: usize,
     rules: Vec<String>,
+    names: Vec<Range<usize>>,
 }
 
 fn suppressions(text: &str, index: &LineIndex) -> Vec<Suppression> {
@@ -1135,26 +1140,52 @@ fn suppressions(text: &str, index: &LineIndex) -> Vec<Suppression> {
             .strip_prefix("-next-line")
             .map_or((false, rest), |r| (true, r));
         let tail = rest.lines().next().unwrap_or("");
-        let rules = tail
-            .split(|c: char| c.is_whitespace() || c == ',')
-            .take_while(|word| {
+        let separates = |c: char| c.is_whitespace() || c == ',';
+        let mut next = text.len() - rest.len();
+        let words: Vec<(usize, &str)> = tail
+            .split_inclusive(separates)
+            .map(|piece| {
+                let start = next;
+                next += piece.len();
+                (start, piece.trim_end_matches(separates))
+            })
+            .take_while(|(_, word)| {
                 !word.starts_with("--") && !word.starts_with("*/") && !word.starts_with("-->")
             })
-            .filter(|word| {
+            .filter(|(_, word)| {
                 !word.is_empty()
                     && word
                         .chars()
                         .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '/')
             })
-            .map(str::to_owned)
             .collect();
         found.push(Suppression {
             line: if next_line { line + 1 } else { line },
-            rules,
+            rules: words.iter().map(|(_, word)| (*word).to_owned()).collect(),
+            names: words
+                .iter()
+                .filter(|(_, word)| word.starts_with("custom/") || rules::meta(word).is_some())
+                .map(|(start, word)| *start..start + word.len())
+                .collect(),
         });
     }
     found.sort_by_key(|suppression| suppression.line);
     found
+}
+
+fn names(suppressions: &[Suppression]) -> Vec<Range<usize>> {
+    let mut names: Vec<Range<usize>> = suppressions
+        .iter()
+        .flat_map(|suppression| suppression.names.iter().cloned())
+        .collect();
+    names.sort_by_key(|name| name.start);
+    names.dedup();
+    names
+}
+
+fn changes_a_name(names: &[Range<usize>], fix: &Fix) -> bool {
+    let next = names.partition_point(|name| name.end <= fix.start);
+    names.get(next).is_some_and(|name| name.start < fix.end)
 }
 
 fn is_suppressed(suppressions: &[Suppression], line: usize, rule: &str) -> bool {
