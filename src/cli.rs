@@ -2889,7 +2889,7 @@ fn format_stdin(
     let rel = engine::relative(root, &absolute);
     let ignored = resolver.ignored(&absolute)
         || tools::in_scope(root, vec![absolute.clone()], Some(&text))?.is_empty();
-    let mut skipped = Vec::new();
+    let mut skipped = crate::skipped::reported(root);
     let formatted = if ignored {
         None
     } else {

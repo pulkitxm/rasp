@@ -383,6 +383,10 @@ fn proto_findings(root: &Path) -> Vec<ProtoFinding> {
         "rasp lint failed: {}",
         String::from_utf8_lossy(&output.stderr)
     );
+    proto_findings_of(&output)
+}
+
+fn proto_findings_of(output: &std::process::Output) -> Vec<ProtoFinding> {
     let value: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap_or_else(|e| {
         panic!(
             "rasp lint printed invalid JSON ({e}): {}{}",
@@ -429,9 +433,10 @@ fn a_failing_buf_module_leaves_the_findings_of_the_others() {
         .map(|(path, line, column, rule)| (format!("good/{path}"), line, column, rule))
         .collect();
     assert_eq!(expected.len(), 1);
-    assert_eq!(proto_findings(dir.path()), expected);
-    let output = rasp(dir.path(), &["lint", "."]);
+    let output = rasp(dir.path(), &["lint", "--output-format", "json", "."]);
     let stderr = String::from_utf8_lossy(&output.stderr);
+    assert_eq!(output.status.code(), Some(2), "{stderr}");
+    assert_eq!(proto_findings_of(&output), expected);
     assert!(stderr.contains("buf could not lint broken: "), "{stderr}");
 }
 

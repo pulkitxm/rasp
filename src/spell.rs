@@ -434,7 +434,7 @@ mod checker {
                     .get_or_compute(path, &resolved.cache_key(&rel), |bytes| {
                         let (left, source) = bytes.map_or_else(
                             || (lost(path, &unread), None),
-                            |bytes| readable(bytes, &resolved),
+                            |bytes| readable(bytes, &rel, &resolved),
                         );
                         Some(Computed::keep((
                             left.map(str::to_owned),
@@ -545,9 +545,18 @@ mod checker {
         engine::is_encrypted(rel).then_some("encrypted")
     }
 
-    fn readable(bytes: Vec<u8>, resolved: &Resolved<'_>) -> (Option<&'static str>, Option<Source>) {
+    fn readable(
+        bytes: Vec<u8>,
+        rel: &str,
+        resolved: &Resolved<'_>,
+    ) -> (Option<&'static str>, Option<Source>) {
         let source = decode(bytes, resolved.explicit, &resolved.policy);
-        (source.is_none().then_some("binary"), source)
+        let reason = if crate::fmt::Kind::detect(rel).is_some() {
+            "contains a NUL byte"
+        } else {
+            "binary"
+        };
+        (source.is_none().then_some(reason), source)
     }
 
     fn diagnose(
