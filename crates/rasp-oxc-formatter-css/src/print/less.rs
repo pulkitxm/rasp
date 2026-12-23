@@ -180,11 +180,12 @@ pub(super) fn write_raw_value(span: Span, f: &mut CssFormatter<'_, '_>) {
 
 fn settles_as_a_value(raw: &str) -> bool {
     let is_sign_alone = raw.starts_with(['+', '-']) && raw[1..].starts_with([' ', '\t', '\n']);
-    let calls_a_mixin = raw.match_indices('\n').any(|(at, _)| {
-        let next = raw[at..].trim_ascii_start();
-        let gap = &raw[at + 1..raw.len() - next.len()];
-        let call = next.split(['\n', ';', ' ']).next().unwrap_or(next);
-        gap.contains('\n') && call.starts_with(['.', '#']) && call.contains('(')
+    let mut follows_an_empty_line = false;
+    let calls_a_mixin = raw.lines().skip(1).map(str::trim_ascii).any(|line| {
+        let call = line.split([';', ' ']).next().unwrap_or(line);
+        let calls = follows_an_empty_line && call.starts_with(['.', '#']) && call.contains('(');
+        follows_an_empty_line = line.is_empty();
+        calls
     });
     !is_sign_alone && !calls_a_mixin && !raw.contains("++")
 }

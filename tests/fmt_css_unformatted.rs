@@ -1767,3 +1767,14 @@ fn the_conditions_of_a_guard_split_where_prettier_does() {
 ",
     );
 }
+
+#[test]
+fn many_empty_lines_in_a_less_variable_take_no_quadratic_time() {
+    let started = std::time::Instant::now();
+    check_prints(
+        "a.less",
+        &format!("@a: b: {}c;", "\n".repeat(300_000)),
+        "@a: b: c;\n",
+    );
+    assert!(started.elapsed().as_secs() < 30);
+}
