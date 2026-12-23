@@ -1,47 +1,48 @@
 import 'dart:mirrors';
-import 'dart:async';
+
+Iterable<String> publicNames(ClassMirror type) => type.declarations.values
+    .where((member) => !member.isPrivate)
+    .where(
+      (member) => switch (member) {
+        MethodMirror() =>
+          !member.isStatic && !member.isConstructor && !member.isOperator,
+        VariableMirror() => !member.isStatic,
+        _ => false,
+      },
+    )
+    .map((member) => MirrorSystem.getName(member.simpleName))
+    .map((name) => name.replaceAll('=', ''));
+
+Set<String> members(ClassMirror type, [Set<ClassMirror>? visited]) {
+  final original = type.originalDeclaration as ClassMirror;
+  final seen = visited ?? {};
+  if (!seen.add(original)) return {};
+  return {
+    ...publicNames(original),
+    for (final parent in original.superinterfaces) ...members(parent, seen),
+    if (original.superclass case final parent?) ...members(parent, seen),
+  };
+}
+
+Iterable<ClassMirror> types(Symbol library) => currentMirrorSystem()
+    .findLibrary(library)
+    .declarations
+    .values
+    .whereType<ClassMirror>()
+    .where((type) => !type.isPrivate);
 
 void main() {
-  final core = currentMirrorSystem().findLibrary(#dart.core);
-  final asy = currentMirrorSystem().findLibrary(#dart.async);
-  final names = {'Future', 'Stream', 'FutureOr'};
-  final all = <String, ClassMirror>{};
-  for (final d in core.declarations.values)
-    if (d is ClassMirror && !d.isPrivate)
-      all[MirrorSystem.getName(d.simpleName)] = d;
-  for (final d in asy.declarations.values)
-    if (d is ClassMirror && names.contains(MirrorSystem.getName(d.simpleName)))
-      all[MirrorSystem.getName(d.simpleName)] = d;
-  final object = reflectClass(Object).instanceMembers.keys
-      .map(MirrorSystem.getName)
-      .toSet();
-  for (final n in all.keys.toList()..sort()) {
-    try {
-      final found = <String>{};
-      final seen = <ClassMirror>{};
-      void visit(ClassMirror c) {
-        c = c.originalDeclaration as ClassMirror;
-        if (!seen.add(c)) return;
-        for (final d in c.declarations.values) {
-          if (d is MethodMirror &&
-              !d.isStatic &&
-              !d.isConstructor &&
-              !d.isPrivate &&
-              !d.isOperator)
-            found.add(MirrorSystem.getName(d.simpleName).replaceAll('=', ''));
-          if (d is VariableMirror && !d.isStatic && !d.isPrivate)
-            found.add(MirrorSystem.getName(d.simpleName));
-        }
-        for (final i in c.superinterfaces) visit(i);
-        final s = c.superclass;
-        if (s != null) visit(s);
-      }
-
-      visit(all[n]!);
-      final m = found.difference(object).toList()..sort();
-      print([n, ...m].join(' '));
-    } catch (e) {
-      print('ERR $n $e');
-    }
+  final object = members(reflectClass(Object));
+  final all = {
+    for (final type in types(#dart.async).where(
+      (type) => const [#Future, #Stream, #FutureOr].contains(type.simpleName),
+    ))
+      MirrorSystem.getName(type.simpleName): type,
+    for (final type in types(#dart.core))
+      MirrorSystem.getName(type.simpleName): type,
+  };
+  for (final name in all.keys.toList()..sort()) {
+    final own = members(all[name]!).difference(object).toList()..sort();
+    print([name, ...own].join(' '));
   }
 }
