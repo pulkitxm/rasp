@@ -520,3 +520,30 @@ fn a_grid_keeps_its_lines_after_a_line_name_or_a_negative_number() {
 ",
     );
 }
+
+fn check_prints(name: &str, text: &str, expected: &str) {
+    let rasp = PathBuf::from(env!("CARGO_BIN_EXE_rasp"));
+    for text in [text, expected] {
+        let actual = format_stdin(&rasp, &["fmt"], name, text);
+        assert_eq!(String::from_utf8_lossy(&actual.stdout), expected);
+    }
+}
+
+#[test]
+fn a_grid_that_is_too_long_is_settled_at_once() {
+    check_prints("a.css", "a { grid-template-columns: [full-start] minmax(1rem, 1fr) [main-start] minmax(0, 62.5rem) [main-end] minmax(1rem, 1fr) [full-end]; }
+@media print { a { grid-template-columns: repeat(auto-fill, minmax(var(--a-long-name-of-a-size), 1fr)) fit-content(20em) b !important; } }
+", "a {
+  grid-template-columns:
+    [full-start] minmax(1rem, 1fr) [main-start] minmax(0, 62.5rem)
+    [main-end] minmax(1rem, 1fr) [full-end];
+}
+@media print {
+  a {
+    grid-template-columns:
+      repeat(auto-fill, minmax(var(--a-long-name-of-a-size), 1fr))
+      fit-content(20em) b !important;
+  }
+}
+");
+}

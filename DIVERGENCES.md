@@ -959,6 +959,39 @@ Prettier prints the source, rasp prints `color: red !important;`.
 
 In the same way, Prettier keeps the line breaks in a custom property without a value (`--a:` and a `;` on the next line). rasp prints `--a: ;`.
 
+## CSS, SCSS and Less: a long grid is printed as after the last run
+
+When a function in a `grid` or `grid-template` value does not fit on its line, Prettier 3.10.3 breaks its arguments. The next run takes these line breaks for the rows of the grid and prints something else. rasp prints the result of the last run at once.
+
+With the source:
+
+```text
+a {
+  grid-template-columns: [full-start] minmax(1rem, 1fr) [main-start] minmax(0, 62.5rem) [main-end];
+}
+```
+
+Prettier prints:
+
+```text
+a {
+  grid-template-columns: [full-start] minmax(1rem, 1fr) [main-start] minmax(
+      0,
+      62.5rem
+    ) [main-end];
+}
+```
+
+rasp prints:
+
+```text
+a {
+  grid-template-columns:
+    [full-start] minmax(1rem, 1fr) [main-start] minmax(0, 62.5rem)
+    [main-end];
+}
+```
+
 ## CSS, SCSS and Less: a comment inside a statement stays where it was written
 
 Prettier 3.10.3 deletes a comment between some tokens, moves a `;` or an `!important` into a `//` comment, or needs two or three runs until the result stops changing. rasp keeps every comment between the tokens it was written between, and a second run changes nothing. Where Prettier settles after more runs, rasp prints that result at once.

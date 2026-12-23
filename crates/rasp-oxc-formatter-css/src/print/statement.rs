@@ -842,6 +842,8 @@ fn respace_value_tokens(v: &str) -> String {
 pub(super) fn write_block<'a>(block: &SimpleBlock<'a>, f: &mut CssFormatter<'_, 'a>) {
     let block_span = block.span;
     let r_curly = block_span.end.saturating_sub(1);
+    let depth = f.context().block_depth().get();
+    f.context().block_depth().set(depth + 1);
 
     write!(f, "{");
 
@@ -865,5 +867,6 @@ pub(super) fn write_block<'a>(block: &SimpleBlock<'a>, f: &mut CssFormatter<'_, 
         write!(f, block_indent(&body));
     }
 
+    f.context().block_depth().set(depth);
     write!(f, "}");
 }

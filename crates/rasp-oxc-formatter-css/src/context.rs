@@ -20,6 +20,8 @@ pub struct CssFormatContext<'a> {
     in_icss_rule: std::cell::Cell<bool>,
     in_at_rule: std::cell::Cell<bool>,
     at_rule_scope: std::cell::Cell<AtRuleScope>,
+    block_depth: std::cell::Cell<u32>,
+    is_fragment: bool,
     /// What the part is embedded in (embedded entry point only);
     /// css-in-js gates the printer's placeholder handling.
     embedded_in: Option<CssEmbeddedIn>,
@@ -40,6 +42,8 @@ impl<'a> CssFormatContext<'a> {
             in_icss_rule: std::cell::Cell::new(false),
             in_at_rule: std::cell::Cell::new(false),
             at_rule_scope: std::cell::Cell::new(AtRuleScope::None),
+            block_depth: std::cell::Cell::new(0),
+            is_fragment: false,
             embedded_in,
         }
     }
@@ -71,6 +75,19 @@ impl<'a> CssFormatContext<'a> {
 
     pub fn at_rule_scope(&self) -> &std::cell::Cell<AtRuleScope> {
         &self.at_rule_scope
+    }
+
+    pub fn block_depth(&self) -> &std::cell::Cell<u32> {
+        &self.block_depth
+    }
+
+    #[must_use]
+    pub fn into_fragment(self) -> Self {
+        Self { is_fragment: true, ..self }
+    }
+
+    pub fn is_fragment(&self) -> bool {
+        self.is_fragment
     }
 
     /// Returns the source text with the arena lifetime (vs the trait's borrow-elided `&str`).

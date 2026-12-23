@@ -228,7 +228,7 @@ pub fn format_to_ir<'a>(
         ));
     }
 
-    let context = CssFormatContext::new(options, source, comments, embedded_in);
+    let context = CssFormatContext::new(options, source, comments, embedded_in).into_fragment();
     let mut state = FormatState::new_with_session(context, session.clone());
     let mut buffer = Formatter::new(&mut state);
 

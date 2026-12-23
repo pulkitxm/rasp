@@ -5,12 +5,12 @@ use std::cell::OnceCell;
 use cow_utils::CowUtils;
 
 use oxc_formatter_core::{
-    arena_cow_str,
+    FormatElement, IndentWidth, LineMode, Tag, arena_cow_str,
     builders::{
         dedent, empty_line, group, hard_line_break, if_group_breaks, indent, line_suffix,
         soft_line_break, soft_line_break_or_space, space, text, token,
     },
-    write,
+    text_width, write,
 };
 
 use oxc_allocator::Allocator;
@@ -748,12 +748,21 @@ pub(super) enum Place {
     AtRule,
 }
 
+const IMPORTANT_TAIL_WIDTH: u32 = 12;
+
 #[derive(Clone, Copy)]
 struct ValueRoot<'a> {
     source: &'a str,
     place: Place,
     scope: AtRuleScope,
     property: Option<&'a str>,
+    tail: u32,
+}
+
+impl ValueRoot<'_> {
+    fn is_grid(&self) -> bool {
+        self.property.is_some_and(|name| name == "grid" || name.starts_with("grid-template"))
+    }
 }
 
 struct Above<'b, 'a> {
@@ -793,6 +802,7 @@ enum Separator {
     DedentedLine,
     Hard,
     DedentedHard,
+    Soft,
 }
 
 #[derive(Clone, Copy)]
@@ -800,6 +810,7 @@ enum Item {
     Node(usize),
     Raw(usize),
     Space,
+    Line,
 }
 
 #[derive(Default)]
@@ -1294,8 +1305,7 @@ fn arrange<'a>(
     let less = variant == CssVariant::Less;
     let is_control = root.scope == AtRuleScope::Control;
     let has_logic = is_control && groups.iter().any(|node| node.is_word_of(&["and", "or", "not"]));
-    let is_grid = above.is_none()
-        && root.property.is_some_and(|name| name == "grid" || name.starts_with("grid-template"));
+    let is_grid = above.is_none() && root.is_grid();
     let function = above.and_then(Above::function_name).unwrap_or("");
     let in_url = function.eq_ignore_ascii_case("url");
     let in_calc = function.eq_ignore_ascii_case("calc");
@@ -1490,6 +1500,188 @@ fn arrange<'a>(
     entries
 }
 
+#[derive(Default)]
+struct FlatWidth {
+    total: u32,
+    before_break: Option<u32>,
+    must_break: bool,
+}
+
+impl FlatWidth {
+    fn add(&mut self, elements: &[FormatElement<'_>], indent_width: IndentWidth) {
+        let mut hidden = 0u32;
+        for element in elements {
+            match element {
+                FormatElement::Tag(Tag::StartConditionalContent(_)) => hidden += 1,
+                FormatElement::Tag(Tag::EndConditionalContent) => hidden -= 1,
+                _ if hidden > 0 => {}
+                FormatElement::Space => self.total += 1,
+                FormatElement::Token { text } | FormatElement::Text { text, .. } => {
+                    self.total += text_width(text, indent_width);
+                }
+                FormatElement::Interned(elements) => self.add(elements, indent_width),
+                FormatElement::Line(mode) => {
+                    self.before_break.get_or_insert(self.total);
+                    self.must_break |= !matches!(mode, LineMode::Soft | LineMode::SoftOrSpace);
+                    self.total += u32::from(matches!(mode, LineMode::SoftOrSpace));
+                }
+                _ => {}
+            }
+        }
+    }
+}
+
+struct GridLine<'w> {
+    widths: &'w [FlatWidth],
+    column: u32,
+    nested: u32,
+    tail: u32,
+    line_width: u32,
+}
+
+impl GridLine<'_> {
+    fn fits(&self) -> bool {
+        let total: u32 = self.widths.iter().map(|width| width.total).sum();
+        self.column + total <= self.line_width && !self.widths.iter().any(|width| width.must_break)
+    }
+
+    fn broken_after_a_line(&self) -> Option<usize> {
+        let total: u32 = self.widths.iter().map(|width| width.total).sum();
+        if self.column + total + self.tail <= self.line_width {
+            return None;
+        }
+        self.widths.iter().position(|width| width.before_break.is_some())
+    }
+
+    fn broken(&self) -> Vec<usize> {
+        let mut rest = self.tail;
+        let mut rests = vec![0; self.widths.len()];
+        for (i, width) in self.widths.iter().enumerate().rev() {
+            rests[i] = rest;
+            rest = width.before_break.unwrap_or(width.total + rest);
+        }
+        let mut column = self.column;
+        let mut broken = Vec::new();
+        for (i, width) in self.widths.iter().enumerate() {
+            let fits = !width.must_break && column + width.total + rests[i] <= self.line_width;
+            if fits || width.before_break.is_none() {
+                column += width.total;
+            } else {
+                column = self.nested + 1;
+                broken.push(i);
+            }
+        }
+        broken
+    }
+}
+
+fn settle_grid<'a>(
+    entries: &mut Entries,
+    node: &Node<'a>,
+    groups: &[Node<'a>],
+    root: ValueRoot<'a>,
+    f: &mut CssFormatter<'_, 'a>,
+) {
+    let can_break = entries.items.windows(2).any(|pair| {
+        matches!(*pair, [Item::Node(i), Item::Space] if matches!(groups[i].kind, Kind::Function(_) | Kind::Paren { .. }))
+    });
+    if !can_break {
+        return;
+    }
+    let options = *f.options();
+    let indent = u32::from(options.indent_width.value());
+    let line_width = u32::from(options.line_width.value());
+    let depth = f.context().block_depth().get();
+    let nested = (depth + 1) * indent;
+    let here = Above::new(node, None);
+    let widths: Vec<FlatWidth> = entries
+        .items
+        .iter()
+        .map(|item| {
+            let mut width = FlatWidth::default();
+            match *item {
+                Item::Space | Item::Line => width.total = 1,
+                Item::Raw(i) => width.total = text_width(groups[i].text, options.indent_width),
+                Item::Node(i) => {
+                    let node = format_with(|f: &mut CssFormatter<'_, 'a>| {
+                        write_node(&groups[i], Some(&here), root, false, f);
+                    });
+                    if let Some(element) = f.intern(&node) {
+                        width.add(&[element], options.indent_width);
+                    }
+                }
+            }
+            width
+        })
+        .collect();
+    let mut is_start = vec![false; widths.len()];
+    for &(start, _) in &entries.starts[1..] {
+        if let Some(start) = is_start.get_mut(start) {
+            *start = true;
+        }
+    }
+    let name = root.property.map_or(0, |name| text_width(name, options.indent_width));
+    let mut follows_break = vec![false; widths.len()];
+    let mut starts_on_its_own_line = entries.starts[0].1.is_some();
+    loop {
+        let known_breaks = follows_break.clone();
+        let mut column = if starts_on_its_own_line { nested } else { depth * indent + name + 2 };
+        let mut remeasures = starts_on_its_own_line;
+        let mut from = 0;
+        while from < widths.len() {
+            let to = (from + 1..widths.len())
+                .find(|&i| is_start[i] || known_breaks[i])
+                .unwrap_or(widths.len());
+            let tail = if to == widths.len() { root.tail } else { 0 };
+            let line = GridLine { widths: &widths[from..to], column, nested, tail, line_width };
+            let fits = line.fits();
+            let broken = if !fits {
+                line.broken()
+            } else if remeasures {
+                line.broken_after_a_line().into_iter().collect()
+            } else {
+                Vec::new()
+            };
+            for i in broken {
+                if matches!(entries.items.get(from + i + 1), Some(Item::Space)) {
+                    follows_break[from + i + 1] = true;
+                }
+            }
+            remeasures = fits;
+            column = nested;
+            from = to + usize::from(known_breaks.get(to) == Some(&true));
+        }
+        if follows_break == known_breaks {
+            break;
+        }
+        starts_on_its_own_line = true;
+    }
+    let may_be_indented = f.context().is_fragment();
+    if !may_be_indented && !follows_break.contains(&true) {
+        return;
+    }
+    let mut settled = Entries::new();
+    settled.starts[0].1 =
+        Some(if starts_on_its_own_line { Separator::Hard } else { Separator::Soft });
+    let mut starts = entries.starts[1..].iter().peekable();
+    for (i, &item) in entries.items.iter().enumerate() {
+        while let Some(&(_, separator)) = starts.next_if(|(start, _)| *start == i) {
+            settled.separate(separator.unwrap_or(Separator::Hard));
+        }
+        if follows_break[i] {
+            settled.separate(Separator::Hard);
+        } else if may_be_indented
+            && matches!(item, Item::Space)
+            && i.checked_sub(1).is_some_and(|before| widths[before].before_break.is_some())
+        {
+            settled.items.push(Item::Line);
+        } else {
+            settled.items.push(item);
+        }
+    }
+    *entries = settled;
+}
+
 fn write_group<'a>(
     node: &Node<'a>,
     groups: &[Node<'a>],
@@ -1498,7 +1690,10 @@ fn write_group<'a>(
     is_block_pair: bool,
     f: &mut CssFormatter<'_, 'a>,
 ) {
-    let entries = arrange(groups, above, root, is_block_pair, f.options().variant);
+    let mut entries = arrange(groups, above, root, is_block_pair, f.options().variant);
+    if above.is_none() && root.is_grid() {
+        settle_grid(&mut entries, node, groups, root, f);
+    }
     let entries = &entries;
     let here = Above::new(node, above);
     let here = &here;
@@ -1508,6 +1703,7 @@ fn write_group<'a>(
                 Item::Node(i) => write_node(&groups[i], Some(here), root, false, f),
                 Item::Raw(i) => write!(f, text(groups[i].text)),
                 Item::Space => write!(f, space()),
+                Item::Line => write!(f, group(&soft_line_break_or_space())),
             }
         }
     };
@@ -1516,6 +1712,7 @@ fn write_group<'a>(
     let write_separator =
         |separator: Option<Separator>, f: &mut CssFormatter<'_, 'a>| match separator {
             Some(Separator::Hard) => write!(f, hard_line_break()),
+            Some(Separator::Soft) => write!(f, soft_line_break()),
             Some(Separator::DedentedHard) => write!(f, dedent(&hard_line_break())),
             Some(Separator::DedentedLine) => write!(f, dedent(&soft_line_break_or_space())),
             _ => write!(f, soft_line_break_or_space()),
@@ -1549,8 +1746,8 @@ fn write_group<'a>(
         filler.finish();
     };
     let body = format_with(move |f: &mut CssFormatter<'_, 'a>| {
-        if entries.starts[0].1.is_some() {
-            write!(f, hard_line_break());
+        if let separator @ Some(_) = entries.starts[0].1 {
+            write_separator(separator, f);
         }
         if head > 0 {
             write_run(0, head, f);
@@ -1609,7 +1806,9 @@ pub(super) fn write_value<'a>(
     }
     f.context().comments().take_before(span.end);
     let scope = f.context().at_rule_scope().get();
-    write_node(&node, None, ValueRoot { source, place, scope, property }, false, f);
+    let after = &f.context().source_text().as_str()[span.end as usize..];
+    let tail = if after.trim_start().starts_with('!') { IMPORTANT_TAIL_WIDTH } else { 1 };
+    write_node(&node, None, ValueRoot { source, place, scope, property, tail }, false, f);
     true
 }
 
@@ -1632,7 +1831,7 @@ pub(super) fn write_at_rule_value<'a>(span: Span, f: &mut CssFormatter<'_, 'a>) 
     let Some(node) = parse_params(source, span, f) else {
         return false;
     };
-    let root = ValueRoot { source, place: Place::AtRule, scope, property: None };
+    let root = ValueRoot { source, place: Place::AtRule, scope, property: None, tail: 1 };
     let content = format_with(|f: &mut CssFormatter<'_, 'a>| {
         write!(f, space());
         write_node(&node, None, root, false, f);
@@ -1661,7 +1860,7 @@ pub(super) fn write_plain_params(span: Span, f: &mut CssFormatter<'_, '_>) -> bo
     write_node(
         &node,
         None,
-        ValueRoot { source, place: Place::AtRule, scope, property: None },
+        ValueRoot { source, place: Place::AtRule, scope, property: None, tail: 1 },
         false,
         f,
     );
