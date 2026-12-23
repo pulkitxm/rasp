@@ -531,6 +531,14 @@ fn a_file_is_checked_when_only_another_file_of_its_crate_has_a_finding() {
         "{:?}",
         report.failed
     );
+    let report = project.lint_paths(
+        &["src/a.rs", "fix"],
+        &[
+            ("CARGO_TERM_VERBOSE", Path::new("true")),
+            ("CARGO_BUILD_BUILD_DIR", Path::new("elsewhere")),
+        ],
+    );
+    assert!(report.failed.is_empty(), "{:?}", report.failed);
     let report = project.lint_paths(&["src/a.rs", "fix"], &[]);
     assert!(report.failed.is_empty(), "{:?}", report.failed);
     assert_eq!(report.code, Some(0), "{}", report.stderr);

@@ -249,3 +249,15 @@ repo = "unionlabs/union"
 class = "tool failure"
 command = "lint (second run)"
 reason = "11 of its manifests inherit dependencies that the workspace manifest does not have, so cargo refuses them"
+
+[[known]]
+repo = "syncthing/syncthing"
+class = "tool failure"
+command = "lint"
+reason = "lib/api/auto does not compile before the build script has written its generated file; rasp names it and what imports it"
+
+[[known]]
+repo = "syncthing/syncthing"
+class = "tool failure"
+command = "lint (second run)"
+reason = "lib/api/auto does not compile before the build script has written its generated file; rasp names it and what imports it"

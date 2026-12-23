@@ -164,7 +164,10 @@ impl Built {
         for line in stderr.lines() {
             if let Some(unit) = failed_unit(line) {
                 self.failed.extend(last.replace(unit));
-            } else if line.contains("process didn't exit successfully") {
+            } else if line.contains("process didn't exit successfully")
+                && !line.ends_with("(exit status: 1)")
+                && !line.ends_with("(exit code: 1)")
+            {
                 last = None;
             } else if line.contains("error") {
                 self.failed.extend(last.take());
@@ -325,11 +328,10 @@ impl Metadata {
     fn dep_infos(&self, package: &Package, target: &Target, run: &Run) -> Vec<PathBuf> {
         let name = target.name.replace('-', "_");
         let mut found = Vec::new();
-        let configured = [Some(&self.target_directory), self.build_directory.as_ref()];
-        let roots = run.target.as_ref().map_or_else(
-            || configured.into_iter().flatten().collect(),
-            |target| vec![target],
-        );
+        let moved = self.build_directory.as_ref();
+        let moved = moved.filter(|build| **build != self.target_directory);
+        let target = run.target.as_ref().unwrap_or(&self.target_directory);
+        let roots = std::iter::once(target).chain(moved);
         for root in roots {
             for base in std::iter::once(root.clone()).chain(entries(root)) {
                 let debug = base.join("debug");
@@ -458,11 +460,13 @@ mod tests {
             "error: could not compile `a` (lib) due to 1 previous error\n\
              error: could not compile `b` (lib)\n\nCaused by:\n  \
              process didn't exit successfully: `rustc` (signal: 9, SIGKILL: kill)\n\
+             error: could not compile `v` (lib)\n\nCaused by:\n  \
+             process didn't exit successfully: `rustc` (exit status: 1)\n\
              error: could not compile `c` (bin \"c\" test) due to 1 previous error\n\
              error: failed to run custom build command for `d v0.1.0`\n\nCaused by:\n  \
              process didn't exit successfully: `build-script-build` (exit status: 3)\n",
         );
-        let units = [("a", "lib"), ("c", "bin \"c\" test")];
+        let units = [("a", "lib"), ("v", "lib"), ("c", "bin \"c\" test")];
         let units = units.map(|(package, unit)| (package.to_owned(), unit.to_owned()));
         assert_eq!(built.failed, units.into());
     }
