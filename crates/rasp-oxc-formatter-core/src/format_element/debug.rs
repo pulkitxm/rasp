@@ -194,6 +194,10 @@ where
                     w!(f, [token("line_suffix_boundary")]);
                 }
 
+                FormatElement::LineCommentEnd => {
+                    w!(f, [token("line_comment_end")]);
+                }
+
                 FormatElement::BestFitting(best_fitting) => {
                     w!(f, [token("best_fitting([")]);
                     f.write_elements([

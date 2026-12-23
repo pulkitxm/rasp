@@ -102,7 +102,13 @@ impl<'a> Printer<'a> {
             }
         }
 
-        Ok(Printed::new(self.state.buffer.into_string()))
+        let printed = self.state.buffer.into_string();
+        let ends_line =
+            |&end: &usize| matches!(printed.as_bytes().get(end), None | Some(b'\n' | b'\r'));
+        if !self.state.line_comment_ends.iter().all(ends_line) {
+            return Err(PrintError::CodeBehindLineComment);
+        }
+        Ok(Printed::new(printed))
     }
 
     /// Prints a single element and push the following elements to queue
@@ -200,6 +206,10 @@ impl<'a> Printer<'a> {
             FormatElement::LineSuffixBoundary => {
                 const HARD_BREAK: &FormatElement = &FormatElement::Line(LineMode::Hard);
                 self.flush_line_suffixes(queue, stack, indent_stack, Some(HARD_BREAK));
+            }
+
+            FormatElement::LineCommentEnd => {
+                self.state.line_comment_ends.push(self.state.buffer.len());
             }
 
             FormatElement::BestFitting(best_fitting) => {
@@ -1031,6 +1041,8 @@ struct PrinterState<'a> {
     host_frames: Vec<HostFrame>,
     /// Per open `host_part`: the buffer's length at its start
     host_part_starts: Vec<usize>,
+    /// The buffer's length behind every [FormatElement::LineCommentEnd]
+    line_comment_ends: Vec<usize>,
 }
 
 /// The roots where a host writes a child's IR, which the host's parts in it resolve against.
@@ -1462,6 +1474,8 @@ impl<'a, 'print> FitsMeasurer<'a, 'print> {
                 }
             }
 
+            FormatElement::LineCommentEnd => {}
+
             FormatElement::ExpandParent => {
                 if self.must_be_flat {
                     return Ok(Fits::No);
@@ -1724,8 +1738,8 @@ mod tests {
     use oxc_allocator::Allocator;
 
     use crate::{
-        Document, Format, FormatElement, FormatState, IndentStyle, LineEnding, Printed, Printer,
-        PrinterOptions, SimpleFormatContext, Tag, best_fitting,
+        Document, Format, FormatElement, FormatState, IndentStyle, LineEnding, LineMode,
+        PrintError, Printed, Printer, PrinterOptions, SimpleFormatContext, Tag, best_fitting,
         builders::{
             align, block_indent, dedent_to_root, embedded_root, empty_line, exact_line_breaks,
             group, hard_line_break, host_frame, host_part, if_group_breaks, if_group_fits_on_line,
@@ -1771,6 +1785,23 @@ mod tests {
 
         let elements = buffer.into_vec();
         Document::new(elements, Vec::default()).print(0, options).expect("Document to be valid")
+    }
+
+    #[test]
+    fn code_on_the_line_of_a_line_comment_fails_to_print() {
+        let print = |separator: FormatElement<'static>| {
+            let allocator = Allocator::default();
+            let mut state = FormatState::new(SimpleFormatContext::default(), &allocator);
+            let mut f = crate::Formatter::new(&mut state);
+            write!(f, token("//"));
+            f.write_elements([FormatElement::LineCommentEnd, separator]);
+            write!(f, token("a"));
+            Document::new(f.into_vec(), Vec::default())
+                .print(0, PrinterOptions::default())
+                .map(Printed::into_code)
+        };
+        assert_eq!(print(FormatElement::Space), Err(PrintError::CodeBehindLineComment));
+        assert_eq!(print(FormatElement::Line(LineMode::Hard)), Ok("//\na".to_owned()));
     }
 
     #[test]

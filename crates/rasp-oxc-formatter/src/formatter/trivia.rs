@@ -652,6 +652,9 @@ impl<'a> Format<'a, JsFormatContext<'a>> for FormatCommentText<'_> {
                 }
             } else {
                 write!(f, [text(content.trim_end())]);
+                if comment.is_line() {
+                    f.write_element(FormatElement::LineCommentEnd);
+                }
             }
         }
 

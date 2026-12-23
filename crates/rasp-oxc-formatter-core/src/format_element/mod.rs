@@ -51,6 +51,9 @@ pub enum FormatElement<'a> {
     /// line suffixes, potentially by inserting a hard line break.
     LineSuffixBoundary,
 
+    /// Stands behind a comment that ends with its line. Printing fails if anything else follows on that line.
+    LineCommentEnd,
+
     /// An interned format element. Useful when the same content must be emitted multiple times to avoid
     /// deep cloning the IR when using the `best_fitting!` macro or `if_group_fits_on_line` and `if_group_breaks`.
     Interned(Interned<'a>),
@@ -83,6 +86,7 @@ impl std::fmt::Debug for FormatElement<'_> {
             FormatElement::Token { text } => fmt.debug_tuple("Token").field(text).finish(),
             FormatElement::Text { text, .. } => fmt.debug_tuple("Text").field(text).finish(),
             FormatElement::LineSuffixBoundary => fmt.write_str("LineSuffixBoundary"),
+            FormatElement::LineCommentEnd => fmt.write_str("LineCommentEnd"),
             FormatElement::BestFitting(best_fitting) => {
                 fmt.debug_tuple("BestFitting").field(&best_fitting).finish()
             }
@@ -233,6 +237,7 @@ impl FormatElements for FormatElement<'_> {
             // `FormatElement::Token` cannot contain line breaks
             FormatElement::Token { .. }
             | FormatElement::LineSuffixBoundary
+            | FormatElement::LineCommentEnd
             | FormatElement::Space
             | FormatElement::Tag(_)
             | FormatElement::TailwindClass(_)
