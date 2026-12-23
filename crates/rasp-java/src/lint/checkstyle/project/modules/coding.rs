@@ -121,14 +121,6 @@ pub(in super::super) const CHECKS: &[(&str, Build)] = &[
     ("UpperEll", upper_ell),
 ];
 
-const TYPES: [Kind; 5] = [
-    Kind::ClassDef,
-    Kind::InterfaceDef,
-    Kind::EnumDef,
-    Kind::AnnotationDef,
-    Kind::RecordDef,
-];
-
 fn unwrapped(source: &Source<'_, '_>, at: Option<Ref>) -> Option<Ref> {
     std::iter::successors(at, |at| source.next(*at)).find(|at| source.kind(*at) != Kind::Lparen)
 }

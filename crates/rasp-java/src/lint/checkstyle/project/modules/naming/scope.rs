@@ -2,7 +2,7 @@ use super::super::super::options::Options;
 use super::super::super::source::Source;
 use crate::lint::checkstyle::tree::{Kind, Ref};
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub(in super::super) enum Access {
     Public,
     Protected,
