@@ -7,6 +7,7 @@ use crate::encoding::{
     code_point_num_bytes, column_width, column_width_with_tabs, escape_sequence_length,
 };
 use crate::kinds::TT;
+use crate::numbers::saturate;
 use crate::posix_regex::PosixRegex;
 use crate::state::LineState;
 use crate::style::{FormatStyle, ReflowCommentsStyle};
@@ -120,21 +121,21 @@ fn range(text: &str, offset: u32, length: u32) -> &str {
     text.get(..end).unwrap_or("")
 }
 
+fn up_to(bytes: &[u8], end: usize) -> &[u8] {
+    bytes.get(..end).unwrap_or(bytes)
+}
+
 fn last_blank_before(bytes: &[u8], end: usize) -> Option<usize> {
-    bytes[..end.min(bytes.len())]
-        .iter()
-        .rposition(|byte| is_blank(*byte))
+    up_to(bytes, end).iter().rposition(|byte| is_blank(*byte))
 }
 
 fn last_non_blank_before(bytes: &[u8], end: usize) -> Option<usize> {
-    bytes[..end.min(bytes.len())]
-        .iter()
-        .rposition(|byte| !is_blank(*byte))
+    up_to(bytes, end).iter().rposition(|byte| !is_blank(*byte))
 }
 
 fn first_blank_from(bytes: &[u8], start: usize) -> Option<usize> {
-    let start = start.min(bytes.len());
-    bytes[start..]
+    bytes
+        .get(start..)?
         .iter()
         .position(|byte| is_blank(*byte))
         .map(|position| start + position)
@@ -163,9 +164,10 @@ fn byte_range_width(
     tab_width: u32,
 ) -> u32 {
     let end = end.min(text.len());
-    if let [byte] = text.as_bytes()[start..end]
+    let bytes = text.as_bytes().get(start..end).unwrap_or_default();
+    if let [byte] = bytes
         && byte.is_ascii()
-        && byte != b'\t'
+        && *byte != b'\t'
     {
         return 1;
     }
@@ -174,23 +176,18 @@ fn byte_range_width(
     }
     let mut total = 0_u32;
     let mut segment_start = start;
-    loop {
-        let segment_end = text.as_bytes()[segment_start..end]
-            .iter()
-            .position(|byte| *byte == b'\t')
-            .map_or(end, |position| segment_start + position);
-        total = total.wrapping_add(
-            text.get(segment_start..segment_end)
-                .map_or((segment_end - segment_start) as u32, column_width),
-        );
-        if segment_end == end {
-            return total;
-        }
-        if tab_width != 0 {
+    for (index, segment) in bytes.split(|byte| *byte == b'\t').enumerate() {
+        if index != 0 && tab_width != 0 {
             total = total.wrapping_add(tab_width - total.wrapping_add(start_column) % tab_width);
         }
+        let segment_end = segment_start + segment.len();
+        total = total.wrapping_add(
+            text.get(segment_start..segment_end)
+                .map_or_else(|| saturate(segment.len()), column_width),
+        );
         segment_start = segment_end + 1;
     }
+    total
 }
 
 fn line_comment_known_prefix(comment: &str, style: &FormatStyle) -> &'static str {
@@ -222,8 +219,10 @@ fn comment_split(
         .wrapping_add(1);
     let mut max_split_bytes = 0;
     let mut num_chars = 0_u32;
-    while num_chars < max_split && max_split_bytes < bytes.len() {
-        let bytes_in_char = code_point_num_bytes(bytes[max_split_bytes]) as usize;
+    while num_chars < max_split
+        && let Some(first) = bytes.get(max_split_bytes)
+    {
+        let bytes_in_char = code_point_num_bytes(*first) as usize;
         num_chars = num_chars.wrapping_add(byte_range_width(
             text,
             max_split_bytes,
@@ -238,14 +237,14 @@ fn comment_split(
     while let Some(offset) = space_offset {
         if style.is_cpp()
             && let Some(last_non_blank) = last_non_blank_before(bytes, offset)
-            && bytes[last_non_blank] == b'\\'
+            && bytes.get(last_non_blank) == Some(&b'\\')
         {
             space_offset = last_blank_before(bytes, last_non_blank);
             continue;
         }
-        let rest = &bytes[offset..];
-        let rest = &rest[first_non_blank(rest).unwrap_or(rest.len())..];
-        if numbered_list_item(rest).is_some() {
+        let rest = bytes.get(offset..).unwrap_or_default();
+        let word = first_non_blank(rest).and_then(|start| rest.get(start..));
+        if word.and_then(numbered_list_item).is_some() {
             space_offset = last_blank_before(bytes, offset);
             continue;
         }
@@ -257,18 +256,21 @@ fn comment_split(
         space_offset = first_blank_from(bytes, max_split_bytes.max(first_non_whitespace));
     }
     let offset = space_offset.filter(|offset| *offset != 0)?;
-    if offset == 1 && bytes[0] == b'*' {
+    if offset == 1 && bytes.first() == Some(&b'*') {
         return None;
     }
     let before_cut = last_non_blank_before(bytes, offset).map_or(0, |last| last + 1);
     let after_cut = if decoration_ends_with_star {
         offset
     } else {
-        first_non_blank(&bytes[offset..]).map_or(bytes.len(), |position| offset + position)
+        bytes
+            .get(offset..)
+            .and_then(first_non_blank)
+            .map_or(bytes.len(), |position| offset + position)
     };
     Some(Split::new(
-        before_cut as u32,
-        (after_cut - before_cut) as u32,
+        saturate(before_cut),
+        saturate(after_cut.saturating_sub(before_cut)),
     ))
 }
 
@@ -290,7 +292,7 @@ fn string_split(
     tab_width: u32,
 ) -> Option<Split> {
     let bytes = text.as_bytes();
-    if start >= bytes.len() || column_limit <= used_columns {
+    if column_limit <= used_columns {
         return None;
     }
     let max_split = column_limit - used_columns;
@@ -301,11 +303,11 @@ fn string_split(
     let mut chars = 0_u32;
     loop {
         let position = start + split_point;
-        let first = bytes[position];
+        let first = *bytes.get(position)?;
         let advance;
         if first == b'\\' {
-            advance = escape_length(&text[position..]);
-            chars = chars.wrapping_add(advance as u32);
+            advance = escape_length(text.get(position..)?);
+            chars = chars.wrapping_add(saturate(advance));
         } else {
             advance = code_point_num_bytes(first) as usize;
             chars = chars.wrapping_add(byte_range_width(
@@ -345,7 +347,7 @@ fn string_split(
     while !text.is_char_boundary(start + offset) {
         offset += 1;
     }
-    Some(Split::new(offset as u32, 0))
+    Some(Split::new(saturate(offset), 0))
 }
 
 pub fn switches_formatting(tok: &FormatToken<'_>) -> bool {
@@ -360,7 +362,10 @@ pub fn matches_comment_pragma(tok: &FormatToken<'_>, comment_pragmas: &PosixRege
 fn may_reflow_content(content: &str) -> bool {
     let content = trim_blanks(content);
     let bytes = content.as_bytes();
-    if bytes.len() < 2 || content.ends_with('\\') {
+    let [first, second, ..] = bytes else {
+        return false;
+    };
+    if content.ends_with('\\') {
         return false;
     }
     if SPECIAL_PREFIXES
@@ -370,7 +375,7 @@ fn may_reflow_content(content: &str) -> bool {
     {
         return false;
     }
-    !bytes[0].is_ascii_punctuation() || !bytes[1].is_ascii_punctuation()
+    !first.is_ascii_punctuation() || !second.is_ascii_punctuation()
 }
 
 pub enum BreakableToken<'a, 's> {
@@ -383,8 +388,8 @@ impl<'a> BreakableToken<'a, '_> {
     pub fn line_count(&self) -> u32 {
         match self {
             Self::StringLiteral(_) => 1,
-            Self::BlockComment(token) => token.lines.len() as u32,
-            Self::LineCommentSection(token) => token.lines.len() as u32,
+            Self::BlockComment(token) => saturate(token.lines.len()),
+            Self::LineCommentSection(token) => saturate(token.lines.len()),
         }
     }
 
@@ -424,9 +429,10 @@ impl<'a> BreakableToken<'a, '_> {
             Self::BlockComment(token) => {
                 token.content_start_column(line_index as usize, after_break)
             }
-            Self::LineCommentSection(token) => {
-                token.lines[line_index as usize].content_column as u32
-            }
+            Self::LineCommentSection(token) => token
+                .lines
+                .get(line_index as usize)
+                .map_or(0, |line| line.content_column.cast_unsigned()),
         }
     }
 
@@ -484,17 +490,22 @@ impl<'a> BreakableToken<'a, '_> {
         split: Split,
         whitespaces: &WhitespaceManager<'a, '_>,
     ) {
-        let (tok, content) = match self {
-            Self::StringLiteral(_) => return,
-            Self::BlockComment(token) => (token.tok, token.lines[line_index as usize].content),
-            Self::LineCommentSection(token) => {
-                let line = &token.lines[line_index as usize];
-                (line.tok, line.content)
+        let index = line_index as usize;
+        let found = match self {
+            Self::StringLiteral(_) => None,
+            Self::BlockComment(token) => {
+                token.lines.get(index).map(|line| (token.tok, line.content))
             }
+            Self::LineCommentSection(token) => {
+                token.lines.get(index).map(|line| (line.tok, line.content))
+            }
+        };
+        let Some((tok, content)) = found else {
+            return;
         };
         whitespaces.replace_whitespace_in_token(
             tok,
-            content.skip(tail_offset as usize).start as u32 + split.offset,
+            saturate(content.skip(tail_offset as usize).start).wrapping_add(split.offset),
             split.length,
             "",
             "",
@@ -518,10 +529,10 @@ impl<'a> BreakableToken<'a, '_> {
             ),
             Self::LineCommentSection(token) => (
                 token.may_reflow(line_index, comment_pragmas),
-                token.lines[line_index].content(),
+                token.lines.get(line_index)?.content(),
             ),
         };
-        may_reflow.then(|| Split::new(0, first_non_blank(content.as_bytes()).unwrap_or(0) as u32))
+        may_reflow.then(|| Split::new(0, first_non_blank(content.as_bytes()).map_or(0, saturate)))
     }
 
     pub fn reflow(&self, line_index: u32, whitespaces: &WhitespaceManager<'a, '_>) {
@@ -592,7 +603,7 @@ impl<'a, 's> BreakableStringLiteral<'a, 's> {
 
     fn remaining_length(&self, offset: u32, start_column: u32) -> u32 {
         self.unbreakable_tail_length
-            .wrapping_add(self.postfix.len() as u32)
+            .wrapping_add(saturate(self.postfix.len()))
             .wrapping_add(column_width_with_tabs(
                 tail(self.line, offset as usize),
                 start_column,
@@ -600,8 +611,8 @@ impl<'a, 's> BreakableStringLiteral<'a, 's> {
             ))
     }
 
-    const fn content_start_column(&self) -> u32 {
-        self.start_column.wrapping_add(self.prefix.len() as u32)
+    fn content_start_column(&self) -> u32 {
+        self.start_column.wrapping_add(saturate(self.prefix.len()))
     }
 
     fn split(
@@ -614,7 +625,7 @@ impl<'a, 's> BreakableStringLiteral<'a, 's> {
             self.line,
             tail_offset as usize,
             content_start_column,
-            column_limit.wrapping_sub(self.postfix.len() as u32),
+            column_limit.wrapping_sub(saturate(self.postfix.len())),
             self.style.tab_width,
         )
     }
@@ -627,13 +638,15 @@ impl<'a, 's> BreakableStringLiteral<'a, 's> {
     ) {
         whitespaces.replace_whitespace_in_token(
             self.tok,
-            self.prefix.len() as u32 + tail_offset + split.offset,
+            saturate(self.prefix.len())
+                .wrapping_add(tail_offset)
+                .wrapping_add(split.offset),
             split.length,
             self.postfix,
             self.prefix,
             self.in_pp_directive,
             1,
-            self.start_column as i32,
+            self.start_column.cast_signed(),
         );
     }
 }
@@ -692,8 +705,12 @@ impl<'a, 's> BreakableBlockComment<'a, 's> {
             decoration: DECORATION,
             unbreakable_tail_length: tok.unbreakable_tail_length.get(),
         };
-        let indent_delta = start_column.wrapping_sub(original_start_column) as i32;
-        comment.lines[0].content_column = start_column.wrapping_add(2) as i32;
+        let indent_delta = start_column
+            .wrapping_sub(original_start_column)
+            .cast_signed();
+        if let Some(first) = comment.lines.first_mut() {
+            first.content_column = start_column.wrapping_add(2).cast_signed();
+        }
         for index in 1..comment.lines.len() {
             comment.adjust_whitespace(index, indent_delta);
         }
@@ -704,9 +721,9 @@ impl<'a, 's> BreakableBlockComment<'a, 's> {
     fn compute_decoration(&mut self, start_column: u32, first_in_line: bool) {
         let count = self.lines.len();
         let mut decoration_column = start_column.wrapping_add(1);
-        if count >= 2
-            && self.content(1).starts_with("**")
-            && self.lines[1].content_column as u32 == start_column
+        if let Some(second) = self.lines.get(1)
+            && second.content.of(self.text).starts_with("**")
+            && second.content_column.cast_unsigned() == start_column
         {
             decoration_column = start_column;
         }
@@ -716,11 +733,11 @@ impl<'a, 's> BreakableBlockComment<'a, 's> {
         } else {
             DECORATION
         };
-        for index in 1..count {
+        for (index, line) in self.lines.iter().enumerate().skip(1) {
             if decoration.is_empty() {
                 break;
             }
-            let text = self.content(index);
+            let text = line.content.of(self.text);
             if index + 1 == count {
                 if text.is_empty() {
                     break;
@@ -728,23 +745,29 @@ impl<'a, 's> BreakableBlockComment<'a, 's> {
             } else if !text.is_empty() && decoration.starts_with(text) {
                 continue;
             }
-            while !text.starts_with(decoration) {
-                decoration = &decoration[..decoration.len() - 1];
+            while !text.starts_with(decoration)
+                && let Some((shorter, _)) = decoration.split_at_checked(decoration.len() - 1)
+            {
+                decoration = shorter;
             }
         }
         self.decoration = decoration;
 
-        let mut indent_at_line_break = self.lines[0].content_column.wrapping_add(1);
-        for index in 1..count {
-            let content = self.content(index);
+        let mut lines = self.lines.iter_mut().enumerate();
+        let mut indent_at_line_break = lines
+            .next()
+            .map_or(0, |(_, first)| first.content_column)
+            .wrapping_add(1);
+        for (index, line) in lines {
+            let content = line.content.of(self.text);
             if content.is_empty() {
                 if index + 1 == count {
                     self.last_line_needs_decoration = false;
                     if !decoration.is_empty() {
-                        self.lines[index].content_column = decoration_column as i32;
+                        line.content_column = decoration_column.cast_signed();
                     }
                 } else if decoration.is_empty() {
-                    self.lines[index].content_column = 0;
+                    line.content_column = 0;
                 }
                 continue;
             }
@@ -753,22 +776,29 @@ impl<'a, 's> BreakableBlockComment<'a, 's> {
             } else {
                 decoration.len()
             };
-            let line = &mut self.lines[index];
             if decoration_size != 0 {
-                line.content_column = decoration_column.wrapping_add(decoration_size as u32) as i32;
+                line.content_column = decoration_column
+                    .wrapping_add(saturate(decoration_size))
+                    .cast_signed();
             }
             line.content = line.content.skip(decoration_size);
-            let content_column = line.content_column;
-            if !decoration.starts_with(self.content(index)) {
-                indent_at_line_break = indent_at_line_break.min(content_column.max(0));
+            if !decoration.starts_with(line.content.of(self.text)) {
+                indent_at_line_break = indent_at_line_break.min(line.content_column.max(0));
             }
         }
-        self.indent_at_line_break = (indent_at_line_break as u32).max(decoration.len() as u32);
+        self.indent_at_line_break = indent_at_line_break
+            .cast_unsigned()
+            .max(saturate(decoration.len()));
     }
 
     fn adjust_whitespace(&mut self, index: usize, indent_delta: i32) {
         let text = self.text;
-        let previous = self.lines[index - 1];
+        let Some([previous, current]) = index
+            .checked_sub(1)
+            .and_then(|before| self.lines.get_mut(before..=index))
+        else {
+            return;
+        };
         let previous_line = previous.line.of(text).as_bytes();
         let mut end_of_previous_line = previous_line.len();
         if self.in_pp_directive && previous_line.ends_with(b"\\") {
@@ -777,12 +807,12 @@ impl<'a, 's> BreakableBlockComment<'a, 's> {
         let end_of_previous_line = last_non_blank_before(previous_line, end_of_previous_line)
             .map_or(0, |position| position + 1);
 
-        let line = self.lines[index].line;
+        let line = current.line;
         let start_of_line = first_non_blank(line.of(text).as_bytes()).unwrap_or(line.len());
         let whitespace = Span::new(line.start, line.start + start_of_line);
 
         let end = previous.line.start + end_of_previous_line;
-        self.lines[index - 1].content = Span::new(
+        previous.content = Span::new(
             previous.content.start,
             if end < previous.content.start {
                 previous.line.end
@@ -790,14 +820,17 @@ impl<'a, 's> BreakableBlockComment<'a, 's> {
                 end
             },
         );
-        self.lines[index].content = line.skip(start_of_line);
-        self.lines[index].content_column =
-            (column_width_with_tabs(whitespace.of(text), 0, self.style.tab_width) as i32)
+        current.content = line.skip(start_of_line);
+        current.content_column =
+            column_width_with_tabs(whitespace.of(text), 0, self.style.tab_width)
+                .cast_signed()
                 .wrapping_add(indent_delta);
     }
 
     fn content(&self, index: usize) -> &'a str {
-        self.lines[index].content.of(self.text)
+        self.lines
+            .get(index)
+            .map_or("", |line| line.content.of(self.text))
     }
 
     fn range_length(&self, index: usize, offset: u32, length: u32, start_column: u32) -> u32 {
@@ -815,13 +848,15 @@ impl<'a, 's> BreakableBlockComment<'a, 's> {
             u32::MAX,
             start_column,
         ));
-        if index + 1 == self.lines.len() {
+        if index + 1 == self.lines.len()
+            && let Some(last) = self.lines.last()
+        {
             length = length.wrapping_add(2);
-            let has_remaining_text = (offset as usize) < self.lines[index].content.len();
+            let has_remaining_text = (offset as usize) < last.content.len();
             if !has_remaining_text
-                && trim_start(self.lines[index].line.of(self.text)).starts_with(self.decoration)
+                && trim_start(last.line.of(self.text)).starts_with(self.decoration)
             {
-                length = length.wrapping_sub(self.decoration.len() as u32);
+                length = length.wrapping_sub(saturate(self.decoration.len()));
             }
         }
         length
@@ -831,7 +866,9 @@ impl<'a, 's> BreakableBlockComment<'a, 's> {
         if after_break {
             self.indent_at_line_break
         } else {
-            self.lines[index].content_column.max(0) as u32
+            self.lines
+                .get(index)
+                .map_or(0, |line| line.content_column.max(0).cast_unsigned())
         }
     }
 
@@ -865,7 +902,10 @@ impl<'a, 's> BreakableBlockComment<'a, 's> {
         split: Split,
         whitespaces: &WhitespaceManager<'a, '_>,
     ) {
-        let text = self.lines[index].content.skip(tail_offset as usize);
+        let Some(line) = self.lines.get(index) else {
+            return;
+        };
+        let text = line.content.skip(tail_offset as usize);
         let mut prefix = self.decoration;
         let mut local_indent = self.indent_at_line_break;
         if index + 1 == self.lines.len() && text.len() == split.end() as usize {
@@ -876,23 +916,33 @@ impl<'a, 's> BreakableBlockComment<'a, 's> {
         }
         whitespaces.replace_whitespace_in_token(
             self.tok,
-            text.start as u32 + split.offset,
+            saturate(text.start).wrapping_add(split.offset),
             split.length,
             "",
             prefix,
             self.in_pp_directive,
             1,
-            local_indent.wrapping_sub(prefix.len() as u32) as i32,
+            local_indent
+                .wrapping_sub(saturate(prefix.len()))
+                .cast_signed(),
         );
     }
 
+    fn with_previous(&self, index: usize) -> Option<(BlockCommentLine, BlockCommentLine)> {
+        let previous = self.lines.get(index.checked_sub(1)?)?;
+        Some((*previous, *self.lines.get(index)?))
+    }
+
     fn reflow(&self, index: usize, whitespaces: &WhitespaceManager<'a, '_>) {
-        let trimmed = self.lines[index].content.trim_start(self.text);
-        let whitespace_offset = self.lines[index - 1].content.end;
+        let Some((previous, line)) = self.with_previous(index) else {
+            return;
+        };
+        let trimmed = line.content.trim_start(self.text);
+        let whitespace_offset = previous.content.end;
         whitespaces.replace_whitespace_in_token(
             self.tok,
-            whitespace_offset as u32,
-            (trimmed.start - whitespace_offset) as u32,
+            saturate(whitespace_offset),
+            saturate(trimmed.start.saturating_sub(whitespace_offset)),
             "",
             REFLOW_PREFIX,
             self.in_pp_directive,
@@ -902,10 +952,9 @@ impl<'a, 's> BreakableBlockComment<'a, 's> {
     }
 
     fn adapt_start_of_line(&self, index: usize, whitespaces: &WhitespaceManager<'a, '_>) {
-        if index == 0 {
+        let Some((previous, line)) = self.with_previous(index) else {
             return;
-        }
-        let line = self.lines[index];
+        };
         let mut prefix = self.decoration;
         if line.content.is_empty() {
             if index + 1 == self.lines.len() {
@@ -913,21 +962,22 @@ impl<'a, 's> BreakableBlockComment<'a, 's> {
                     prefix = "";
                 }
             } else if !self.decoration.is_empty() {
-                prefix = &prefix[..1];
+                prefix = prefix.get(..1).unwrap_or(prefix);
             }
         } else if line.content_column == 1 {
             prefix = prefix.get(..1).unwrap_or(prefix);
         }
-        let whitespace_offset = self.lines[index - 1].content.end;
+        let whitespace_offset = previous.content.end;
         whitespaces.replace_whitespace_in_token(
             self.tok,
-            whitespace_offset as u32,
-            (line.content.start - whitespace_offset) as u32,
+            saturate(whitespace_offset),
+            saturate(line.content.start.saturating_sub(whitespace_offset)),
             "",
             prefix,
             self.in_pp_directive,
             1,
-            line.content_column.wrapping_sub(prefix.len() as i32),
+            line.content_column
+                .wrapping_sub_unsigned(saturate(prefix.len())),
         );
     }
 
@@ -939,8 +989,11 @@ impl<'a, 's> BreakableBlockComment<'a, 's> {
         {
             return false;
         }
-        let content = self.content(index);
-        let line = self.lines[index].line.trim_start(self.text).of(self.text);
+        let Some(line) = self.lines.get(index) else {
+            return false;
+        };
+        let content = line.content.of(self.text);
+        let line = line.line.trim_start(self.text).of(self.text);
         let indent_content = line.strip_prefix('*').unwrap_or(content);
         !comment_pragmas.is_match(indent_content) && may_reflow_content(content)
     }
@@ -966,12 +1019,12 @@ impl<'a> LineCommentLine<'a> {
         self.line.of(self.tok.text.get())
     }
 
-    const fn original_prefix_len(&self) -> u32 {
-        self.known_prefix.len() as u32 + self.original_spaces
+    fn original_prefix_len(&self) -> u32 {
+        saturate(self.known_prefix.len()).wrapping_add(self.original_spaces)
     }
 
-    const fn prefix_len(&self) -> u32 {
-        self.known_prefix.len() as u32 + self.spaces
+    fn prefix_len(&self) -> u32 {
+        saturate(self.known_prefix.len()).wrapping_add(self.spaces)
     }
 
     fn prefix(&self) -> String {
@@ -986,7 +1039,7 @@ fn no_space_before_first_comment_char(rest: &str, token_text: &str) -> bool {
     let Some(first) = rest.chars().next() else {
         return false;
     };
-    if column_width(&rest[..first.len_utf8()]) != 1 {
+    if column_width(first.encode_utf8(&mut [0; 4])) != 1 {
         return false;
     }
     if first == '#' && !token_text.starts_with('#') {
@@ -1049,7 +1102,11 @@ impl<'a, 's> BreakableLineCommentSection<'a, 's> {
         first_line_space_change: &mut i32,
     ) {
         let token_text = tok.text.get();
-        let minimum = self.style.spaces_in_line_comment_prefix.minimum as i32;
+        let minimum = self
+            .style
+            .spaces_in_line_comment_prefix
+            .minimum
+            .cast_signed();
         let maximum = self.style.spaces_in_line_comment_prefix.maximum;
         let line = line.trim_start(token_text);
         let line_text = line.of(token_text);
@@ -1057,12 +1114,15 @@ impl<'a, 's> BreakableLineCommentSection<'a, 's> {
         let original_spaces = if known_prefix.is_empty() {
             0
         } else {
-            line_text.as_bytes()[known_prefix.len()..]
-                .iter()
-                .take_while(|byte| **byte == b' ')
-                .count() as u32
+            saturate(
+                line_text
+                    .bytes()
+                    .skip(known_prefix.len())
+                    .take_while(|byte| *byte == b' ')
+                    .count(),
+            )
         };
-        let spaces_in_prefix = original_spaces as i32;
+        let spaces_in_prefix = original_spaces.cast_signed();
         let indent_prefix_len = known_prefix.len() + original_spaces as usize;
         let rest = tail(line_text, indent_prefix_len);
         let no_space_before_first_char = no_space_before_first_comment_char(rest, token_text);
@@ -1076,7 +1136,7 @@ impl<'a, 's> BreakableLineCommentSection<'a, 's> {
                 if spaces_in_prefix < minimum && !rest.is_empty() && !no_space_before_first_char {
                     minimum - spaces_in_prefix
                 } else if original_spaces > maximum {
-                    maximum.wrapping_sub(original_spaces) as i32
+                    maximum.wrapping_sub(original_spaces).cast_signed()
                 } else {
                     0
                 };
@@ -1115,13 +1175,17 @@ impl<'a, 's> BreakableLineCommentSection<'a, 's> {
             spaces,
             prefix_space_change,
         };
-        added.content_column = self.start_column.wrapping_add(added.prefix_len()) as i32;
+        added.content_column = self
+            .start_column
+            .wrapping_add(added.prefix_len())
+            .cast_signed();
         self.lines.push(added);
     }
 
     fn range_length(&self, index: usize, offset: u32, length: u32, start_column: u32) -> u32 {
+        let content = self.lines.get(index).map_or("", LineCommentLine::content);
         column_width_with_tabs(
-            range(self.lines[index].content(), offset, length),
+            range(content, offset, length),
             start_column,
             self.style.tab_width,
         )
@@ -1135,7 +1199,7 @@ impl<'a, 's> BreakableLineCommentSection<'a, 's> {
         content_start_column: u32,
         comment_pragmas: &PosixRegex,
     ) -> Option<Split> {
-        let content = self.lines[index].content();
+        let content = self.lines.get(index)?.content();
         if self.style.reflow_comments != ReflowCommentsStyle::Always
             || comment_pragmas.is_match(content)
         {
@@ -1157,29 +1221,36 @@ impl<'a, 's> BreakableLineCommentSection<'a, 's> {
         split: Split,
         whitespaces: &WhitespaceManager<'a, '_>,
     ) {
-        let line = &self.lines[index];
+        let Some(line) = self.lines.get(index) else {
+            return;
+        };
         whitespaces.replace_whitespace_in_token(
             line.tok,
-            line.content.skip(tail_offset as usize).start as u32 + split.offset,
+            saturate(line.content.skip(tail_offset as usize).start).wrapping_add(split.offset),
             split.length,
             "",
             &line.prefix(),
             false,
             1,
-            line.content_column.wrapping_sub(line.prefix_len() as i32),
+            line.content_column.wrapping_sub_unsigned(line.prefix_len()),
         );
     }
 
+    fn previous(&self, index: usize) -> Option<&LineCommentLine<'a>> {
+        self.lines.get(index.checked_sub(1)?)
+    }
+
     fn reflow(&self, index: usize, whitespaces: &WhitespaceManager<'a, '_>) {
-        let line = &self.lines[index];
-        if index > 0 {
-            let previous = &self.lines[index - 1];
+        let Some(line) = self.lines.get(index) else {
+            return;
+        };
+        if let Some(previous) = self.previous(index) {
             if line.tok.same(previous.tok) {
                 let offset = previous.line.end;
                 whitespaces.replace_whitespace_in_token(
                     line.tok,
-                    offset as u32,
-                    (line.line.start - offset) as u32,
+                    saturate(offset),
+                    saturate(line.line.start.saturating_sub(offset)),
                     "",
                     "",
                     false,
@@ -1192,8 +1263,8 @@ impl<'a, 's> BreakableLineCommentSection<'a, 's> {
         }
         whitespaces.replace_whitespace_in_token(
             line.tok,
-            line.line.start as u32,
-            (line.content.start - line.line.start) as u32,
+            saturate(line.line.start),
+            saturate(line.content.start.saturating_sub(line.line.start)),
             "",
             REFLOW_PREFIX,
             false,
@@ -1203,10 +1274,17 @@ impl<'a, 's> BreakableLineCommentSection<'a, 's> {
     }
 
     fn adapt_start_of_line(&self, index: usize, whitespaces: &WhitespaceManager<'a, '_>) {
-        let line = &self.lines[index];
-        if index > 0 && !line.tok.same(self.lines[index - 1].tok) {
-            let line_column = (line.content_column as u32)
-                .wrapping_sub((line.content.start - line.line.start) as u32)
+        let Some(line) = self.lines.get(index) else {
+            return;
+        };
+        if self
+            .previous(index)
+            .is_some_and(|previous| !line.tok.same(previous.tok))
+        {
+            let line_column = line
+                .content_column
+                .cast_unsigned()
+                .wrapping_sub(saturate(line.content.start.saturating_sub(line.line.start)))
                 .wrapping_add(line.original_prefix_len())
                 .wrapping_sub(line.prefix_len());
             let aligned_to = (self.tok.newlines_before.get() == 0).then_some(self.tok);
@@ -1248,11 +1326,9 @@ impl<'a, 's> BreakableLineCommentSection<'a, 's> {
     }
 
     fn may_reflow(&self, index: usize, comment_pragmas: &PosixRegex) -> bool {
-        if index == 0 {
+        let (Some(line), Some(previous)) = (self.lines.get(index), self.previous(index)) else {
             return false;
-        }
-        let line = &self.lines[index];
-        let previous = &self.lines[index - 1];
+        };
         if line.known_prefix != previous.known_prefix
             || line.original_spaces != previous.original_spaces
             || self.style.reflow_comments != ReflowCommentsStyle::Always

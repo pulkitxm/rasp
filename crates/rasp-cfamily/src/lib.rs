@@ -19,6 +19,7 @@ pub mod macro_expander;
 pub mod macro_reconstructor;
 pub mod match_path;
 pub mod namespace_comments;
+pub mod numbers;
 pub mod objc_property;
 pub mod parser;
 pub mod passes;
