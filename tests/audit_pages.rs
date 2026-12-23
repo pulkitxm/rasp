@@ -29,6 +29,7 @@ case "$path" in
   *limited*) [ "$tries" = 1 ] && { echo '{"report":{"runtimeError":{"code":"ERRORED_DOCUMENT_REQUEST","message":"Unable to load the page (Status code: 503)"}}}'; continue; } ;;
   *gone*) echo '{"report":{"runtimeError":{"code":"ERRORED_DOCUMENT_REQUEST","message":"Unable to load the page (Status code: 404)"}}}'; continue ;;
   *counting*) grep -l '"files":null' "$(dirname "$FAKE_LOG")"/.rasp/cache/audit/*.json | wc -l >> "$FAKE_LOG.live" ;;
+  *spoiling*) [ "$tries" = 1 ] && for saved in $(grep -l '"/calm/0/"' "$(dirname "$FAKE_LOG")"/.rasp/cache/audit/*.json); do : > "$saved"; done ;;
   *later-lost*) [ "$tries" -gt 1 ] && echo '{"report":{"runtimeError":{"code":"ERRORED_DOCUMENT_REQUEST","message":"Unable to load the page (Status code: 404)"}}}' && continue ;;
 esac
 final="$url"
@@ -667,11 +668,9 @@ fn an_interrupted_live_run_continues_and_a_finished_one_starts_again() {
     assert_eq!(site.log().len(), 4, "a live site may have changed");
     let args = ["--sitemap", "--report-dir", "rasp.toml/reports", &base];
     let output = site.audit(&args);
-    assert_eq!(output.status.code(), Some(2), "{}", text(&output.stderr));
-    assert_eq!(saved_results(&site), 2, "no report has them yet");
-    drop(run());
-    assert_eq!(site.log().len(), 6);
-    assert_eq!(saved_results(&site), 0);
+    assert_eq!(output.status.code(), Some(2));
+    assert!(text(&output.stderr).contains("reports"));
+    assert_eq!(site.log().len(), 4, "it says so before the audit");
 }
 
 #[test]
@@ -1380,6 +1379,8 @@ fn groups_and_the_site_are_not_judged_by_what_a_busy_machine_measured() {
         assert_eq!(shown, 1200.0, "{budget}");
         assert_eq!(code, Some(i32::from(budget.contains("1100"))), "{budget}");
         assert_eq!(site.tries("/calm/1/"), 2, "{budget}");
+        assert_eq!(site.tries("/calm/0/"), 1, "it is read back from disk");
+        assert_eq!(report["reused"], 0, "all of it was measured in this run");
         assert!(!report.to_string().contains("\"busy\""));
     }
 }
@@ -1525,6 +1526,31 @@ fn live_results_are_saved_until_the_second_pass_is_over() {
         2,
         "a finished run keeps nothing of it"
     );
+}
+
+#[test]
+fn a_kept_result_that_cannot_be_read_any_more_is_measured_again() {
+    let site = busy_site(
+        "runs = 1\n[audit.web.site-budgets.mobile]\nlcp = 1100\n",
+        &["/calm/spoiling/"],
+    );
+    let (code, report) = site.report(&[]);
+    assert_eq!(code, Some(1), "{report}");
+    assert_eq!(targets(&report).len(), 2 * cores() + 2);
+    assert_eq!(report["failed"].as_array().unwrap().len(), 0);
+    assert_eq!(site.tries("/calm/0/"), 2);
+}
+
+#[test]
+fn a_refused_baseline_leaves_no_live_result_for_the_next_one() {
+    let site = Site::new("[audit.web]\nruns = 1\nform-factors = [\"mobile\"]\n", &[]);
+    let base = "http://127.0.0.1:9";
+    site.write("urls.txt", &format!("{base}/live/\n{base}/limited/\n"));
+    let args = ["--urls-from", "urls.txt", "--update-baseline"];
+    assert_eq!(site.audit(&args).status.code(), Some(2));
+    assert_eq!(saved_results(&site), 0);
+    assert_eq!(site.audit(&args).status.code(), Some(0));
+    assert_eq!(site.tries("/live/"), 2, "a live page is always asked again");
 }
 
 #[test]

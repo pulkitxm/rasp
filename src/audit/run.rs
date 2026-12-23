@@ -240,14 +240,14 @@ fn store_for<'a>(job: &Job, settings: &Settings<'a>) -> Option<&'a Store> {
         .filter(|_| job.folder.is_some() || settings.lighthouse.headers.is_empty())
 }
 
-fn saved(job: &Job, settings: &Settings<'_>) -> Option<Done> {
+fn saved(job: &Job, settings: &Settings<'_>) -> Option<Box<Record>> {
     let store = store_for(job, settings)?;
     let record = store
         .load(&job.key(store), job.folder.as_ref())
         .filter(|record| {
             !record.result.busy || !(settings.quiet_only || (settings.fails)(job, &record.result))
         })?;
-    Some(Done::Reused(Box::new(record.without_files())))
+    Some(Box::new(record.without_files()))
 }
 
 fn perform(
@@ -261,9 +261,7 @@ fn perform(
         Ok(ControlFlow::Break(retried)) => Ok(ControlFlow::Break(retried)),
         Ok(ControlFlow::Continue((record, retried, is_calm))) => {
             let mut is_saved = record.files.as_ref().is_some_and(|files| !files.is_empty());
-            let store = store_for(job, settings);
-            is_saved &= store.is_some();
-            if let Some(store) = store
+            if let Some(store) = store_for(job, settings)
                 && let Err(error) = store.save(&job.key(store), record.clone())
             {
                 is_saved = false;
@@ -443,16 +441,15 @@ impl Kept {
     fn take(self, job: &Job, settings: &Settings<'_>) -> Option<Done> {
         match self {
             Self::Here(done) => Some(done),
-            Self::OnDisk { was_reused: true } => saved(job, settings),
-            Self::OnDisk { was_reused: false } => match saved(job, settings)? {
-                Done::Reused(record) => Some(Done::Measured {
+            Self::OnDisk { was_reused: true } => saved(job, settings).map(Done::Reused),
+            Self::OnDisk { was_reused: false } => {
+                saved(job, settings).map(|record| Done::Measured {
                     record,
                     retried: Vec::new(),
                     is_calm: true,
                     is_saved: true,
-                }),
-                done => Some(done),
-            },
+                })
+            }
         }
     }
 }
@@ -601,7 +598,10 @@ pub(crate) fn run(
         spread(&mut workers, batch.to_vec(), |(index, job), _| {
             let kept = lock(&before).remove(&index);
             let is_new = kept.is_none();
-            let done = kept.map_or_else(|| saved(job, settings), |kept| kept.take(job, settings));
+            let done = kept.map_or_else(
+                || saved(job, settings).map(Done::Reused),
+                |kept| kept.take(job, settings),
+            );
             match done {
                 Some(done) if is_new => enter(index, done),
                 Some(done) => lock(&ledger).enter_again(jobs, index, done, settings),
@@ -672,24 +672,11 @@ pub(crate) fn run(
         .outcome)
 }
 
-pub(crate) struct Leftovers {
-    store: Store,
-    live: Vec<String>,
-}
-
-impl Leftovers {
-    pub(crate) fn new(store: Store, jobs: &[Job]) -> Self {
-        let live = jobs.iter().filter(|job| job.folder.is_none());
-        Self {
-            live: live.map(|job| job.key(&store)).collect(),
-            store,
-        }
-    }
-
-    pub(crate) fn tidy(&self) {
-        self.live.iter().for_each(|key| self.store.forget(key));
-        self.store.tidy();
-    }
+pub(crate) fn tidy(jobs: &[Job], store: &Store) {
+    jobs.iter()
+        .filter(|job| job.folder.is_none())
+        .for_each(|job| store.forget(&job.key(store)));
+    store.tidy();
 }
 
 #[cfg(test)]
