@@ -14,7 +14,9 @@ use crate::{
 
 use super::{
     FormatReturnType, FormatTypeAnnotation, FormatWrite,
-    parameters::write_comments_behind_empty_parameters,
+    parameters::{
+        write_comments_behind_empty_parameters, write_comments_in_front_of_signature_parameters,
+    },
 };
 
 impl<'a> FormatWrite<'a> for AstNode<'_, 'a, TSFunctionType<'a>> {
@@ -86,8 +88,16 @@ impl<'a> FormatWrite<'a> for AstNode<'_, 'a, TSMethodSignature<'a>> {
                 write!(f, "?");
             }
 
-            let format_type_parameters = self.type_parameters().memoized();
             let format_parameters = self.params().memoized();
+            let format_type_parameters = format_with(|f| {
+                write!(f, self.type_parameters());
+                write_comments_in_front_of_signature_parameters(
+                    &self.params,
+                    self.this_param.as_deref(),
+                    f,
+                );
+            })
+            .memoized();
             format_type_parameters.inspect(f);
             format_parameters.inspect(f);
 

@@ -3,8 +3,12 @@ use std::ops::Deref;
 use oxc_ast::{CommentKind, ast::*};
 
 use super::{
-    FormatWrite, arrow_function_expression::FunctionCacheMode, block_statement::is_empty_block,
-    parameters::write_comments_behind_empty_parameters,
+    FormatWrite,
+    arrow_function_expression::FunctionCacheMode,
+    block_statement::is_empty_block,
+    parameters::{
+        write_comments_behind_empty_parameters, write_comments_in_front_of_signature_parameters,
+    },
 };
 use crate::{
     ast_nodes::AstNode,
@@ -65,6 +69,13 @@ impl<'a, 'b> FormatFunction<'a, 'b> {
                 );
             }
             write!(f, group(&self.type_parameters()));
+            if self.body.is_none() {
+                write_comments_in_front_of_signature_parameters(
+                    &self.params,
+                    self.this_param.as_deref(),
+                    f,
+                );
+            }
         });
         FormatContentWithCacheMode::new(self.span, head, self.cache_mode).fmt(f);
 

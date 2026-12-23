@@ -4,6 +4,28 @@ use std::io::Write as _;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output, Stdio};
 
+const SIGNATURE_PARAMETERS: &str = "declare function f( // é
+  a: b, c: d
+): number;
+declare function f( /* c */
+  a: b): number;
+declare function f<T>( // c
+a: T): number;
+declare class A { f( // c
+a: T): number; }
+interface B { f( // c
+a: T): number; ( /* c */ a: T): number; new ( // c
+a: T): number }
+type C = ( // c
+a: T) => number;
+type D = (/* c */ a: T) => number;
+function g( // c
+  a: number): number;
+function g(/* c */ a: number): number;
+function g(a) { // c
+}
+";
+
 const BLANK_LINES: &str = "'use strict'
 
 ;
@@ -993,6 +1015,11 @@ two */]
   | string;
 ",
     );
+}
+
+#[test]
+fn a_comment_behind_the_parenthesis_of_a_signature_stays_there() {
+    assert_matches_prettier("signature.ts", SIGNATURE_PARAMETERS);
 }
 
 #[test]

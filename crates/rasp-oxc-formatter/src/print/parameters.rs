@@ -292,6 +292,27 @@ pub fn write_comments_behind_empty_parameters(
     write!(f, FormatTrailingComments::Comments(&comments[..count]));
 }
 
+/// In a signature without a body, the comments in front of the first parameter that end their line
+/// trail the name or the type parameters: `f( // c⏎ a);` -> `f(a); // c`
+pub fn write_comments_in_front_of_signature_parameters(
+    list: &FormalParameters<'_>,
+    this: Option<&TSThisParameter<'_>>,
+    f: &mut JsFormatter<'_, '_>,
+) {
+    let first = this
+        .map(|this| this.span)
+        .or_else(|| list.items.first().map(|parameter| parameter.span))
+        .or_else(|| list.rest.as_ref().map(|rest| rest.span));
+    let Some(first) = first else { return };
+    let comments = f.context().comments().comments_before(first.start);
+    let same_line = comments.iter().take_while(|comment| !comment.preceded_by_newline()).count();
+    let count = comments[..same_line]
+        .iter()
+        .rposition(Comment::followed_by_newline)
+        .map_or(0, |index| index + 1);
+    write!(f, FormatTrailingComments::Comments(&comments[..count]));
+}
+
 struct FormalParametersIter<'a, 'b> {
     this: Option<Parameter<'a, 'b>>,
     params: AstNodeIterator<'b, 'a, FormalParameter<'a>>,
