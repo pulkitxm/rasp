@@ -328,7 +328,7 @@ pub(crate) fn lint(root: &Path, files: &[PathBuf]) -> Result<Linted> {
         let mut args = vec!["analyze".to_owned(), "--format=machine".to_owned()];
         args.extend(run.iter().map(|target| target.path.display().to_string()));
         let args: Vec<&str> = args.iter().map(String::as_str).collect();
-        let limits = crate::child::Limits::per_file(files.len());
+        let limits = crate::child::Limits::per_file(dart_runs::size(run));
         analyzed(&self::run(&args, None, root, limits)?)
     })?;
     let mut seen = BTreeSet::new();

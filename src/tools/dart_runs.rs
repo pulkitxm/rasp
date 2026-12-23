@@ -17,7 +17,7 @@ pub(super) struct Analyzed {
     pub(super) stopped: Vec<(PathBuf, String)>,
 }
 
-fn size(run: &[Target]) -> usize {
+pub(super) fn size(run: &[Target]) -> usize {
     run.iter().map(|target| target.files.len()).sum()
 }
 
