@@ -399,10 +399,9 @@ pub(crate) fn format_text(
             let formatted = markup::format_svelte(text, options, &|ext, code, at| {
                 embedded(options, ext, code, at, &refused)
             });
-            match refused.into_inner() {
-                Some(refusal) => Err(anyhow!("{refusal} of embedded code")),
-                None => formatted,
-            }
+            refused.into_inner().map_or(formatted, |refusal| {
+                Err(anyhow!("{refusal} of embedded code"))
+            })
         }
     }
 }
