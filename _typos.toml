@@ -9,6 +9,7 @@ abd = "abd"
 fpr = "fpr"
 styl = "styl"
 writeable = "writeable"
+vertica = "vertica"
 
 [default.extend-identifiers]
 CPY001 = "CPY001"

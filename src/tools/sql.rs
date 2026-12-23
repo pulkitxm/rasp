@@ -15,6 +15,7 @@ use crate::diagnostic::Severity;
 use crate::fmt::Left;
 
 mod config;
+mod cover;
 mod dialect;
 mod engine;
 mod fixed;
@@ -263,6 +264,7 @@ fn fix_file(file: &Path, text: &str) -> Result<(Rewritten, Option<guard::Differe
 
 const MOST_RUNS: usize = 5;
 
+const UNREAD: &str = "sqruff/unread";
 const LARGE_FILE: &str = "sqruff/large_file_skip_fail";
 
 pub(crate) fn lint(root: &Path, files: &[PathBuf]) -> Result<Linted> {
@@ -315,17 +317,25 @@ fn lint_file(file: &Path, rel: &str, linted: &mut Linted) -> Result<()> {
     }
     let setup = Setup::of(settings, &text, Use::Lint)?;
     let result = setup.lint(file, &text)?;
-    if result.has_parse_or_templating_errors() {
+    if result.has_errors() {
         linted.failed.push(FileFailure {
             tool: "sqruff",
             path: rel.to_owned(),
-            reason: format!("it {}", setup.unparsed(result.violations())),
+            reason: format!("it {}", setup.unparsed(result.all())),
         });
     }
+    linted.found.extend(result.unread.iter().map(|part| {
+        let place = (part.line, part.column);
+        found(
+            UNREAD.to_owned(),
+            Severity::Warn,
+            place,
+            part.message.clone(),
+        )
+    }));
     linted.found.extend(
         result
             .violations()
-            .iter()
             .filter(|violation| violation.rule.is_some() || violation.description != UNPARSABLE)
             .map(|violation| {
                 let severity = if violation.warning {
@@ -337,7 +347,7 @@ fn lint_file(file: &Path, rel: &str, linted: &mut Linted) -> Result<()> {
                     format!("sqruff/{}", violation.rule_code()),
                     severity,
                     (violation.line_no, violation.line_pos),
-                    violation.description.clone(),
+                    result.message(violation),
                 )
             }),
     );

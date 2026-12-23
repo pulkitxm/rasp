@@ -1,5 +1,5 @@
 use std::path::Path;
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 
 use anyhow::{Result, anyhow};
 use sqruff_lib::core::config::{FluffConfig, Value};
@@ -13,6 +13,7 @@ use sqruff_lib_core::errors::SQLBaseError;
 use sqruff_lib_core::parser::segments::Tables;
 
 use super::config::{self, Settings};
+use super::cover::{self, Covers, Unread};
 use super::engine::{self, Fixer};
 use super::guard::{self, Allowed, Case, Difference};
 use super::lexer::Syntax;
@@ -59,6 +60,48 @@ impl std::fmt::Display for Unparsed {
     }
 }
 
+pub(super) struct Checked {
+    file: LintedFile,
+    covers: Option<Covers>,
+    source: String,
+    pub(super) unread: Vec<Unread>,
+}
+
+impl Checked {
+    pub(super) fn has_errors(&self) -> bool {
+        self.file.has_parse_or_templating_errors()
+    }
+
+    pub(super) fn all(&self) -> &[SQLBaseError] {
+        self.file.violations()
+    }
+
+    pub(super) fn violations(&self) -> impl Iterator<Item = &SQLBaseError> {
+        self.all().iter().filter(|violation| {
+            let Some(covers) = &self.covers else {
+                return true;
+            };
+            violation
+                .rule
+                .as_ref()
+                .is_none_or(|rule| covers.judges(rule.code, &violation.source_slice, &self.source))
+        })
+    }
+
+    pub(super) fn message(&self, violation: &SQLBaseError) -> String {
+        self.covers.as_ref().map_or_else(
+            || violation.description.clone(),
+            |covers| {
+                covers.in_words_of_the_file(
+                    &violation.description,
+                    &violation.source_slice,
+                    &self.source,
+                )
+            },
+        )
+    }
+}
+
 pub(super) enum Rewritten {
     Text(String),
     Unparsed(Unparsed),
@@ -69,6 +112,7 @@ pub(super) struct Setup {
     shapes: Shapes,
     layout: Independent,
     linter: Linter,
+    covered: OnceLock<Linter>,
     rules: Vec<ErasedRule>,
     dialect: Dialect,
     no_grammar: Dialect,
@@ -225,24 +269,35 @@ impl Setup {
             dialect: engine::completed(config.get_dialect().clone()),
             no_grammar: Dialect::new(),
             linter,
+            covered: OnceLock::new(),
             config,
         })
     }
 
-    fn fixer(&self, reads_again: bool) -> Fixer<'_> {
-        Fixer {
-            linter: &self.linter,
+    fn fixer<'a>(
+        &'a self,
+        rules: &'a [ErasedRule],
+        reads_again: bool,
+        is_covered: bool,
+    ) -> Result<Fixer<'a>> {
+        Ok(Fixer {
+            linter: if is_covered {
+                self.linter_of_covers()?
+            } else {
+                &self.linter
+            },
             dialect: &self.dialect,
-            rules: &self.rules,
+            rules,
             no_grammar: &self.no_grammar,
             reads_again,
+            is_covered,
             passes: self
                 .config
                 .get("runaway_limit", "core")
                 .as_int()
                 .and_then(|limit| usize::try_from(limit).ok())
                 .unwrap_or(1),
-        }
+        })
     }
 
     fn placeholders(&self) -> bool {
@@ -368,21 +423,86 @@ impl Setup {
         }
     }
 
-    pub(super) fn lint(&self, path: &Path, source: &str) -> Result<LintedFile> {
+    pub(super) fn lint(&self, path: &Path, source: &str) -> Result<Checked> {
         let text = source.strip_prefix(BYTE_ORDER_MARK).unwrap_or(source);
         let tables = Tables::default();
-        let parsed = self.parse(&tables, path, text)?;
-        self.linter
+        let (parsed, covers) = self.parse(&tables, path, text)?;
+        let unread = covers
+            .as_ref()
+            .map_or_else(Vec::new, |covers| covers.unread(&parsed.source_str));
+        let source = if covers.is_some() {
+            parsed.source_str.clone()
+        } else {
+            String::new()
+        };
+        let linter = match &covers {
+            Some(_) => self.linter_of_covers()?,
+            None => &self.linter,
+        };
+        let file = linter
             .lint_parsed(&tables, parsed, false)
-            .map_err(|error| anyhow!("{}", error.value))
+            .map_err(|error| anyhow!("{}", error.value))?;
+        Ok(Checked {
+            file,
+            covers,
+            source,
+            unread,
+        })
     }
 
-    fn parse(&self, tables: &Tables, path: &Path, text: &str) -> Result<ParsedString> {
+    fn linter_of_covers(&self) -> Result<&Linter> {
+        if let Some(linter) = self.covered.get() {
+            return Ok(linter);
+        }
+        let mut config = self.config.clone();
+        config.set_core_override("ignore_templated_areas", Value::Bool(false));
+        let linter = with_rules(&config)?;
+        Ok(self.covered.get_or_init(|| linter))
+    }
+
+    fn parse(
+        &self,
+        tables: &Tables,
+        path: &Path,
+        text: &str,
+    ) -> Result<(ParsedString, Option<Covers>)> {
+        let mut parsed = self.parse_with(tables, path, text, None)?;
+        let dialect = self.config.dialect_kind();
+        if parsed.violations.is_empty() && !cover::has_a_tag_that_splits(text, dialect)
+            || !self.is_raw()
+            || self.unparsed(&parsed.violations).too_large
+        {
+            return Ok((parsed, None));
+        }
+        let Some(covers) = cover::covers(&parsed.source_str, dialect) else {
+            return Ok((parsed, None));
+        };
+        let covered = self.parse_with(tables, path, text, Some(&covers))?;
+        if covered.violations.is_empty() && covered.tree.is_some() {
+            return Ok((covered, Some(covers)));
+        }
+        let first = |parsed: &ParsedString| parsed.violations.iter().map(|one| one.line_no).min();
+        if !parsed.violations.is_empty() && first(&covered) > first(&parsed) {
+            parsed.violations = covered.violations;
+        }
+        Ok((parsed, None))
+    }
+
+    fn parse_with(
+        &self,
+        tables: &Tables,
+        path: &Path,
+        text: &str,
+        covers: Option<&Covers>,
+    ) -> Result<ParsedString> {
         let name = path.to_string_lossy().into_owned();
-        let rendered = self
+        let mut rendered = self
             .linter
             .render_string(text, name.clone(), &self.config)
             .map_err(|error| anyhow!("{}", error.value))?;
+        if let Some(shown) = covers.and_then(|covers| covers.show(&rendered.source_str, &name)) {
+            rendered.templated_file = shown;
+        }
         rules::forget_the_last_file();
         Ok(engine::parse(
             &self.linter,
@@ -393,13 +513,16 @@ impl Setup {
         ))
     }
 
+    fn is_raw(&self) -> bool {
+        let templater = self.config.get("templater", "core");
+        templater.as_string().is_none_or(|name| name == "raw")
+    }
+
     fn has_raw_text(&self, text: &str) -> bool {
-        let core = |key: &str| self.config.get(key, "core").as_string();
         let count = |byte: u8| memchr::memchr_iter(byte, text.as_bytes()).count();
         let endings = count(b'\r');
         let pairs = memchr::memmem::find_iter(text.as_bytes(), b"\r\n").count();
-        core("templater").is_none_or(|name| name == "raw")
-            && (endings == 0 || (endings == pairs && count(b'\n') == pairs))
+        self.is_raw() && (endings == 0 || (endings == pairs && count(b'\n') == pairs))
     }
 
     pub(super) fn fix(&self, path: &Path, source: &str) -> Result<Rewritten> {
@@ -411,37 +534,79 @@ impl Setup {
         path: &Path,
         source: &str,
         ending: &'static str,
-        change: impl FnOnce(String) -> String,
+        change: impl Fn(String) -> String,
     ) -> Result<Rewritten> {
         let text = source.strip_prefix(BYTE_ORDER_MARK).unwrap_or(source);
         let mark = source.get(..source.len() - text.len()).unwrap_or("");
         let tables = Tables::default();
-        let parsed = self.parse(&tables, path, text)?;
+        let (parsed, covers) = self.parse(&tables, path, text)?;
         let Some(tree) = parsed.tree.filter(|_| parsed.violations.is_empty()) else {
             return Ok(Rewritten::Unparsed(self.unparsed(&parsed.violations)));
         };
-        let file = parsed.templated_file;
-        let is_raw = self.has_raw_text(text);
-        let dialect = self.config.get_dialect();
-        let mut trail = Trail::new(text, dialect, self.case, self.placeholders());
-        let tree = self.fixer(is_raw).fix(&tables, tree, &file, &mut trail)?;
-        let fixed = if is_raw {
-            tree.raw().replace('\n', ending)
-        } else {
-            let patches = tree.iter_patches(&file);
-            let map = parsed.newline_map;
-            let file =
-                LintedFile::new(parsed.filename, patches, file, map, Vec::new(), false, None);
-            patched(text, &file)
-        };
-        let fixed = change(fixed);
-        if fixed == text {
-            return Ok(Rewritten::Text(source.to_owned()));
+        if covers.is_some() {
+            rules::saw_covers();
         }
-        Ok(match trail.finish(&fixed) {
-            Ok(()) => Rewritten::Text([mark, &fixed].concat()),
-            Err(difference) => Rewritten::Refused(difference),
-        })
+        let file = parsed.templated_file;
+        let is_raw = covers.is_none() && self.has_raw_text(text);
+        let trusted: Option<Vec<_>> = covers.as_ref().map(|covers| {
+            let rules = self.rules.iter();
+            rules
+                .filter(|rule| covers.trusts_fixes_of(rule.code(), &parsed.source_str))
+                .cloned()
+                .collect()
+        });
+        let rules = trusted.as_ref().unwrap_or(&self.rules);
+        let dialect = self.config.get_dialect();
+        let dialect_kind = self.config.dialect_kind();
+        let rewrite = |rules: &[ErasedRule]| -> Result<Rewritten> {
+            let mut trail = Trail::new(text, dialect, self.case, self.placeholders());
+            let tree = self.fixer(rules, is_raw, covers.is_some())?.fix(
+                &tables,
+                tree.clone(),
+                &file,
+                &mut trail,
+            )?;
+            let fixed = if is_raw {
+                tree.raw().replace('\n', ending)
+            } else {
+                let patches = tree.iter_patches(&file);
+                let (name, map) = (parsed.filename.clone(), parsed.newline_map.clone());
+                let file =
+                    LintedFile::new(name, patches, file.clone(), map, Vec::new(), false, None);
+                patched(text, &file)
+            };
+            let ends_a_line = covers.is_some() && rules.iter().any(|rule| rule.code() == "LT12");
+            let ended = ends_a_line
+                .then(|| cover::with_one_last_line_end(&fixed, dialect_kind, ending))
+                .flatten();
+            let fixed = change(ended.unwrap_or(fixed));
+            if fixed == text {
+                return Ok(Rewritten::Text(source.to_owned()));
+            }
+            if let Some(difference) =
+                guard::moved_cover(text, &fixed, dialect_kind, covers.is_some())
+            {
+                return Ok(Rewritten::Refused(difference));
+            }
+            Ok(match trail.finish(&fixed) {
+                Ok(()) => Rewritten::Text([mark, &fixed].concat()),
+                Err(difference) => Rewritten::Refused(difference),
+            })
+        };
+        let result = rewrite(rules)?;
+        if covers.is_none() || !matches!(result, Rewritten::Refused(_)) {
+            return Ok(result);
+        }
+        let mut harmless = Vec::with_capacity(rules.len());
+        for rule in rules {
+            if !matches!(rewrite(std::slice::from_ref(rule))?, Rewritten::Refused(_)) {
+                harmless.push(rule.clone());
+            }
+        }
+        if harmless.len() == rules.len() {
+            return Ok(result);
+        }
+        rewrite(&harmless)
     }
 }
 

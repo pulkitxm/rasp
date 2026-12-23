@@ -519,6 +519,39 @@ code 2 for a file that could not be parsed or checked. sqruff also turns
 all line breaks of a file with Windows line endings into `\n`, those inside
 strings too; rasp changes only the parts that a rule fixed.
 
+## SQL: files with client commands, templates and clauses that sqruff lacks
+
+One construct that sqruff 0.44.0 cannot read makes it give up on the whole file.
+rasp reads such a file again and shows sqruff something of the same width in
+place of what it cannot read. That happens only when the config has no templater
+but `raw`, and when the plain text cannot be parsed or a string holds a template
+with the same quotes, such as `'{{ a('b') }}'`. The parts are
+
+- lines for a client: `\connect` and other commands of psql, `\G` of MySQL,
+  `.mode` of SQLite and DuckDB, `/` and `SET DEFINE` of SQL*Plus, and
+  `DELIMITER` with the end marks it sets,
+- templates: `{{ a }}`, `{% if a %}`, `${a}`, `$(a)`, `$a$`, `%s`, `%(a)s` and
+  `{a}`, and
+- a fixed list of clauses that a dialect has and sqruff does not know, such as
+  `DROP TABLE a IF EXISTS` in ANSI, `CREATE NONCLUSTERED INDEX` in T-SQL,
+  `PRAGMA` in DuckDB and `GRANT ... ON *.*` in MySQL.
+
+Those parts keep every byte. A fix that would change one, or move one away from
+its neighbours, is left out, and so is a rule that would do so. Nothing is said
+about a client command, unless it holds SQL, as `EXEC` of SQL*Plus does, nor
+about one word that stands for another, such as `BEGIN` for `START TRANSACTION`.
+For everything else the warning `sqruff/unread` names what was not checked. In a
+file with a template, and in a statement with a clause that holds a query or a
+condition, sqruff cannot know every name, so only the LT and CP rules and CV01,
+CV02, CV04, CV05, CV09, CV10 and CV11 run there, and the warning lists them.
+Template blocks such as `{% if a %}` add no indent of their own: LT02 asks for
+the SQL inside them to start where it would without them.
+
+A mistake is still an error: no other text is skipped, and a file that cannot be
+parsed after this is reported with the line that is left. Templates that hold no
+complete SQL, such as FreeMarker files and queries without `;` between them,
+stay unread.
+
 ## SQL: comments and hints stay where they are
 
 sqruff 0.44.0 moves a comment at the end of a line that is too long above that

@@ -1,6 +1,7 @@
 import argparse
 import collections
 import json
+import math
 import os
 import shutil
 import subprocess
@@ -15,6 +16,8 @@ import run
 import sweep
 
 GATE = Path(__file__).with_name("gate.toml")
+WIDE = Path(__file__).with_name("repos.toml")
+WIDE_KNOWN = Path(__file__).with_name("wide.toml")
 COMPARED = {
     "check": ["check", "--format", "json"],
     "lint": ["lint", "--output-format", "json"],
@@ -25,6 +28,8 @@ EXAMPLES = 5
 
 def load(path=GATE):
     data = tomllib.loads(path.read_text())
+    if path.resolve() == WIDE.resolve():
+        return data["repo"], tomllib.loads(WIDE_KNOWN.read_text()).get("known", [])
     return data["repo"], data.get("known", [])
 
 
@@ -92,6 +97,7 @@ def compare(path, baseline, candidate):
                     "class": "lost finding",
                     "command": command,
                     "rule": rule,
+                    "count": lost["count"],
                     "detail": f"{lost['count']} lost: {', '.join(lost['examples'])}",
                 }
             )
@@ -99,8 +105,12 @@ def compare(path, baseline, candidate):
 
 
 def matches(known, name, failure):
+    keys = ["class", "command", "rule"]
+    if failure["class"] == "tool failure" and "rule" not in known:
+        keys.remove("rule")
+    seen = {**failure, "command": failure["command"].removesuffix(" (second run)")}
     return known.get("repo", name) == name and all(
-        known.get(key) == failure.get(key) for key in ("class", "command", "rule")
+        known.get(key) in (failure.get(key), seen.get(key)) for key in keys
     )
 
 
@@ -117,16 +127,26 @@ def judge(results, known, planned):
                 None,
             )
             row = {"repo": name, **failure}
-            if index is None:
+            if index is not None:
+                used.add(index)
+            if index is None or failure.get("count", 0) > known[index].get(
+                "count", math.inf
+            ):
                 new.append(row)
             else:
-                used.add(index)
-                expected.append({**row, "issue": known[index]["issue"]})
+                expected.append({**row, "issue": known[index]["issue"], "entry": index})
     gone = [entry for index, entry in enumerate(known) if index not in used]
+    fewer = [
+        {**row, "known": entry["count"]}
+        for row in expected
+        for entry in [known[row.pop("entry")]]
+        if row.get("count", math.inf) < entry.get("count", 0)
+    ]
     return {
         "repos": len(planned),
         "new": new,
         "known": expected,
+        "fewer": fewer,
         "gone": [entry for entry in gone if entry.get("repo") in (None, *planned)],
     }
 
@@ -161,6 +181,12 @@ def markdown(verdict):
             lines.append(
                 f"- {entry.get('repo', 'every repo')}: {entry['class']} in `{entry['command']}`, #{entry['issue']}"
             )
+    if verdict["fewer"]:
+        lines += ["", "Known failures with a count to lower in the list:"]
+        for row in verdict["fewer"]:
+            lines.append(
+                f"- {row['repo']}: {row['class']} in `{row['command']}`, {row['count']} instead of {row['known']}, #{row['issue']}"
+            )
     return "\n".join(lines) + "\n"
 
 
@@ -170,25 +196,46 @@ def detail(result, failure):
         return ", ".join(result["stability"]["idempotence"]["second_run_rewrote"][:5])
     if failure["class"] == "nondeterministic":
         return " ".join(command.get("difference", []))[:300]
-    if failure["class"] == "tool failure":
-        return "; ".join(
-            f"{entry['tool']}: {entry['message']}"
-            for entry in command["tool_failures"][:2]
-        )[:300]
     if failure["class"] == "orphan":
         return ", ".join(command["orphans"][:3])
     return command.get("stderr_tail", "")[-300:]
+
+
+def by_tool(result, failure):
+    command = result["stability"]["commands"][failure["command"]]
+    rows = []
+    for tool, count in command["tool_failure_counts"].items():
+        messages = [
+            entry["message"]
+            for entry in command["tool_failures"]
+            if entry["tool"] == tool
+        ]
+        rows.append(
+            {
+                **failure,
+                "rule": tool,
+                "count": count,
+                "detail": f"{count} failures: {'; '.join(messages[:2])}"[:300],
+            }
+        )
+    return rows
+
+
+def described(result):
+    rows = []
+    for failure in result["failures"]:
+        if failure["class"] == "tool failure":
+            rows += by_tool(result, failure)
+        else:
+            rows.append({**failure, "detail": detail(result, failure)})
+    return rows
 
 
 def check(repo, baseline):
     path = run.clone(repo)
     try:
         result = sweep.sweep_repo(repo["name"], path, {"commit": repo["commit"]})
-        failures = [
-            {**failure, "detail": detail(result, failure)}
-            for failure in result["failures"]
-        ]
-        return failures + compare(path, baseline, run.rasp_binary())
+        return described(result) + compare(path, baseline, run.rasp_binary())
     finally:
         shutil.rmtree(path, ignore_errors=True)
 

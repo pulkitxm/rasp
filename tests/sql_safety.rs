@@ -135,7 +135,7 @@ fn operator_names_of_postgres_are_kept() {
 
 #[test]
 fn a_file_that_cannot_be_parsed_is_named() {
-    let broken = "SELECT  a   FROM {{ ref('x') }};\n";
+    let broken = "SELECT   a   FROM t );\n";
     let dir = project(&[
         ("broken.sql", broken),
         ("good.sql", "SELECT  a   FROM t;\n"),
@@ -695,7 +695,7 @@ fn an_unparsable_file_is_named_whatever_the_config_says() {
 
 #[test]
 fn a_check_of_a_file_that_cannot_be_parsed_fails() {
-    let broken = "SELECT a FROM {{ ref('x') }};\n";
+    let broken = "SELECT a FROM t );\n";
     let dir = project(&[("bad.sql", broken), ("good.sql", "SELECT a FROM t;\n")]);
     let message = "the file could not be parsed as ansi SQL at line 1, so it was not checked";
     for args in [

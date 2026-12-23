@@ -149,8 +149,10 @@ fn from_place(path: &Path) -> Option<&'static str> {
     None
 }
 
+type Seen = Mutex<HashMap<(PathBuf, bool), Option<&'static str>>>;
+
 fn known_dir(dir: &Path, in_migrations: bool) -> Option<&'static str> {
-    static SEEN: OnceLock<Mutex<HashMap<(PathBuf, bool), Option<&'static str>>>> = OnceLock::new();
+    static SEEN: OnceLock<Seen> = OnceLock::new();
     let seen = SEEN.get_or_init(Mutex::default);
     let key = (dir.to_path_buf(), in_migrations);
     if let Some(found) = seen.lock().ok().and_then(|seen| seen.get(&key).copied()) {
@@ -189,8 +191,7 @@ fn look_in(dir: &Path, in_migrations: bool) -> Option<&'static str> {
 fn has_control_file(dir: &Path) -> bool {
     std::fs::read_dir(dir).is_ok_and(|entries| {
         entries.flatten().any(|entry| {
-            entry.path().extension().is_some_and(|ext| ext == "control")
-                && entry.file_type().is_ok_and(|kind| kind.is_file())
+            entry.path().extension().is_some_and(|ext| ext == "control") && entry.path().is_file()
         })
     })
 }
@@ -249,7 +250,7 @@ fn from_text(text: &str) -> Option<&'static str> {
             (score, *dialect)
         })
         .collect();
-    scores.sort_by(|a, b| b.0.cmp(&a.0));
+    scores.sort_by_key(|(score, _)| std::cmp::Reverse(*score));
     let mut ranked = scores.into_iter();
     let (best, dialect) = ranked.next()?;
     let second = ranked.next().map_or(0, |(score, _)| score);

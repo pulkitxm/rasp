@@ -1,3 +1,5 @@
+use std::ops::Range;
+
 use sqruff_lib_core::dialects::init::DialectKind;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -192,13 +194,60 @@ const BEFORE_A_TABLE: &[&str] = &[
     "exists", "from", "into", "join", "schema", "table", "update", "view",
 ];
 
+const TAGS: &[(&str, &str)] = &[("{{", "}}"), ("{%", "%}"), ("{#", "#}")];
+const LONGEST_TAG: usize = 2000;
 const LINE_COMMANDS: &[&str] = &[
-    "accept", "break", "btitle", "clear", "col", "column", "connect", "conn", "def", "define",
+    "accept", "break", "btitle", "clear", "col", "column", "conn", "connect", "def", "define",
     "exec", "execute", "exit", "host", "pause", "print", "prompt", "quit", "rem", "remark", "set",
     "show", "spool", "start", "ttitle", "undefine", "var", "variable", "whenever",
 ];
+const LINE_COMMANDS_WITH_WORDS: &[&str] = &[
+    "archive",
+    "compute",
+    "desc",
+    "describe",
+    "ho",
+    "repfooter",
+    "repheader",
+    "shutdown",
+    "store",
+    "undef",
+];
+const LINE_COMMANDS_ALONE: &[&str] = &["disc", "disconnect", "shutdown", "startup"];
+const MYSQL_COMMANDS: &[&str] = &[
+    "charset", "pager", "prompt", "source", "system", "tee", "use",
+];
+const MYSQL_COMMANDS_ALONE: &[&str] = &[
+    "exit",
+    "nopager",
+    "notee",
+    "nowarning",
+    "quit",
+    "rehash",
+    "status",
+    "warnings",
+];
 
-fn copies_rows(command: &str) -> bool {
+fn is_mysql_command(word: &str, rest: &str) -> bool {
+    let among = |names: &[&str]| names.iter().any(|name| word.eq_ignore_ascii_case(name));
+    let is_apart = rest.starts_with([' ', '\t']);
+    let rest = rest.trim();
+    if rest.is_empty() {
+        among(MYSQL_COMMANDS_ALONE)
+    } else {
+        is_apart && among(MYSQL_COMMANDS) && !rest.contains(';')
+    }
+}
+
+pub(super) fn delimiter(command: &str) -> Option<&str> {
+    let mut words = command.split_whitespace();
+    let is_one = words
+        .next()
+        .is_some_and(|word| word.eq_ignore_ascii_case("delimiter"));
+    is_one.then(|| words.next()).flatten()
+}
+
+pub(super) fn copies_rows(command: &str) -> bool {
     let command = command.trim_end_matches(';').to_ascii_lowercase();
     command.starts_with("\\copy ") && command.split_whitespace().any(|word| word == "stdin")
 }
@@ -210,10 +259,16 @@ fn is_sqlplus_command(word: &str, rest: &str) -> bool {
     let statement = (is("set") && before(&["transaction", "role", "constraint", "constraints"]))
         || (is("execute") && before(&["immediate"]))
         || (is("exit") && before(&["when"]));
-    LINE_COMMANDS.iter().any(|name| is(name))
-        && !statement
-        && rest.bytes().next().is_none_or(|byte| byte <= b' ')
+    let among = |names: &[&str]| names.iter().any(|name| is(name));
+    let is_command = if next.starts_with(char::is_alphanumeric) {
+        among(LINE_COMMANDS) || among(LINE_COMMANDS_WITH_WORDS) && !rest.contains(';')
+    } else {
+        among(LINE_COMMANDS) || next.is_empty() && among(LINE_COMMANDS_ALONE)
+    };
+    is_command && !statement && rest.bytes().next().is_none_or(|byte| byte <= b' ')
 }
+
+type OpenTag = (usize, &'static str);
 
 pub(super) struct Lexer<'a> {
     text: &'a str,
@@ -226,6 +281,7 @@ pub(super) struct Lexer<'a> {
     previous: Previous,
     never_closed: Vec<&'static str>,
     plain_until: usize,
+    ends_with_dollars: bool,
 }
 
 struct Place {
@@ -308,6 +364,7 @@ impl<'a> Lexer<'a> {
             previous: Previous::Start,
             never_closed: Vec::new(),
             plain_until: 0,
+            ends_with_dollars: false,
         }
     }
 
@@ -362,6 +419,8 @@ impl<'a> Lexer<'a> {
         let quote = self.byte(open);
         let bytes = self.text.as_bytes();
         let mut at = open + 1;
+        let mut tag = None;
+        let mut seen = at;
         loop {
             let rest = bytes.get(at..).unwrap_or_default();
             let found = if escapes {
@@ -373,11 +432,70 @@ impl<'a> Lexer<'a> {
                 return usize::MAX;
             };
             at += found;
+            if self.byte(at) == quote {
+                tag = self.open_tag(tag, seen..at);
+                seen = at;
+                if let Some(end) = tag.take().and_then(|tag| self.end_of_tag(tag)) {
+                    at = end;
+                    seen = end;
+                    continue;
+                }
+            }
             if self.byte(at) == quote && self.byte(at + 1) != quote {
                 return at + 1;
             }
             at += 2;
         }
+    }
+
+    fn open_tag(&self, mut tag: Option<OpenTag>, between: Range<usize>) -> Option<OpenTag> {
+        let mut at = between.start;
+        while let Some(rest) = self.text.get(at..between.end) {
+            if let Some((_, close)) = tag {
+                let Some(found) = rest.find(close) else {
+                    return tag;
+                };
+                at += found + close.len();
+                tag = None;
+            } else {
+                at += memchr::memchr(b'{', rest.as_bytes())? + 1;
+                let of_this_kind = |(open, _): &&(&str, &str)| self.starts(at - 1, open);
+                if let Some((_, close)) = TAGS.iter().find(of_this_kind) {
+                    at += 1;
+                    tag = Some((at, close));
+                }
+            }
+        }
+        tag
+    }
+
+    fn end_of_tag(&self, (start, close): OpenTag) -> Option<usize> {
+        let most = (start + LONGEST_TAG).min(self.text.len());
+        let mut at = start;
+        while at < most {
+            let byte = self.byte(at);
+            if self.starts(at, close) {
+                return Some(at + close.len());
+            }
+            if byte == b';' || TAGS.iter().any(|(open, _)| self.starts(at, open)) {
+                return None;
+            }
+            if matches!(byte, b'\'' | b'"' | b'`') {
+                let before = self.text.get(start..at)?;
+                let opens = before.ends_with(|letter: char| {
+                    letter.is_whitespace() || "([{,=<>:+~!".contains(letter)
+                });
+                let length = memchr::memchr(byte, self.text.as_bytes().get(at + 1..most)?)?;
+                let inside = self.text.get(at + 1..at + 1 + length)?;
+                let is_glue = |letter: char| letter.is_whitespace() || "|+,()=<>".contains(letter);
+                if !opens || before.trim().is_empty() || inside.starts_with(is_glue) {
+                    return None;
+                }
+                at += length + 1;
+            }
+            at += 1;
+        }
+        None
     }
 
     fn string_end(&self, open: usize, escapes: bool) -> usize {
@@ -517,6 +635,9 @@ impl<'a> Lexer<'a> {
             if code.trim().bytes().all(|byte| byte.is_ascii_digit()) {
                 return Some(at + word.len() + code.len());
             }
+        }
+        if self.syntax.mysql() && self.place.statement && is_mysql_command(word, rest) {
+            return Some(end);
         }
         let client = is("delimiter") || (self.place.statement && is("source"));
         if (self.syntax.mysql() || self.syntax.ansi()) && client && rest.starts_with(' ') {
@@ -921,6 +1042,9 @@ impl<'a> Iterator for Lexer<'a> {
         }
         if let Some(end) = self.whole_line() {
             let token = self.trimmed(end);
+            if let Some(mark) = delimiter(token.text) {
+                self.ends_with_dollars = mark.starts_with('$');
+            }
             if copies_rows(token.text) || (self.head == Head::CopyInput && token.text == "\\g") {
                 self.head = Head::CopiedRows;
             }
@@ -970,6 +1094,8 @@ impl<'a> Lexer<'a> {
         let byte = self.byte(at);
         let opening = self.place.statement;
         if byte == b'$'
+            && self.syntax.dialect != DialectKind::Bigquery
+            && !self.ends_with_dollars
             && let Some(end) = self.dollar_end(at)
         {
             let token = self.token(Kind::Quoted, end);

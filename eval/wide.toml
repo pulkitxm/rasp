@@ -1,0 +1,134 @@
+[[known]]
+repo = "jeecgboot/JeecgBoot"
+class = "tool failure"
+command = "lint"
+rule = "sqruff"
+count = 17
+issue = 687
+reason = "FreeMarker templates that start with `<#include>` and hold no SQL of their own"
+
+[[known]]
+repo = "immich-app/immich"
+class = "tool failure"
+command = "lint"
+rule = "sqruff"
+count = 18
+issue = 687
+reason = "Lists of generated queries with no `;` between the statements"
+
+[[known]]
+repo = "alibaba/nacos"
+class = "tool failure"
+command = "lint"
+rule = "sqruff"
+count = 2
+issue = 687
+reason = "Schemas of Derby, which sqruff has no dialect for"
+
+[[known]]
+repo = "denoland/deno"
+class = "tool failure"
+command = "lint"
+rule = "sqruff"
+count = 6
+issue = 687
+reason = "Fixtures of a formatter that hold `foo%!` or a missing comma on purpose"
+
+[[known]]
+repo = "spring-projects/spring-framework"
+class = "tool failure"
+command = "lint"
+rule = "sqruff"
+count = 6
+issue = 687
+reason = "Test scripts with comment prefixes that only the test sets, such as `^`, `~` and `{*`, and one with Java in an H2 alias"
+
+[[known]]
+repo = "spring-projects/spring-boot"
+class = "tool failure"
+command = "lint"
+rule = "sqruff"
+count = 1
+issue = 687
+reason = "A test script with `**` as the comment prefix, which only the test sets"
+
+[[known]]
+repo = "github-linguist/linguist"
+class = "tool failure"
+command = "lint"
+rule = "sqruff"
+count = 4
+issue = 687
+reason = "Db2 SQL PL procedures and a trigger, which sqruff has no grammar for"
+
+[[known]]
+repo = "ente/ente"
+class = "tool failure"
+command = "lint"
+rule = "sqruff"
+count = 2
+issue = 687
+reason = "Migrations that are not SQL: `DROP COLUMN a DROP COLUMN b` without a comma and `DROP INDEX IF NOT EXISTS`"
+
+[[known]]
+repo = "xkcoding/spring-boot-demo"
+class = "tool failure"
+command = "lint"
+rule = "sqruff"
+count = 2
+issue = 687
+reason = "Schemas of Informix and SAP DB, which sqruff has no dialect for"
+
+[[known]]
+repo = "calcom/cal.com"
+class = "tool failure"
+command = "lint"
+rule = "sqruff"
+count = 1
+issue = 687
+reason = "Two statements without `;` between them"
+
+[[known]]
+repo = "matomo-org/matomo"
+class = "tool failure"
+command = "lint"
+rule = "sqruff"
+count = 1
+issue = 687
+reason = "A script with `//` as the delimiter and no DELIMITER line, which only its installer can split"
+
+[[known]]
+repo = "pi-hole/pi-hole"
+class = "tool failure"
+command = "lint"
+rule = "sqruff"
+count = 1
+issue = 687
+reason = "A migration with `TEXT NOL NULL`"
+
+[[known]]
+repo = "playframework/playframework"
+class = "tool failure"
+command = "lint"
+rule = "sqruff"
+count = 1
+issue = 687
+reason = "A migration that holds `WRONG COMMAND TO FAIL THE MIGRATION` on purpose"
+
+[[known]]
+repo = "snowplow/snowplow"
+class = "tool failure"
+command = "lint"
+rule = "sqruff"
+count = 1
+issue = 687
+reason = "A script with a `);` whose statement is commented out"
+
+[[known]]
+repo = "gkd-kit/gkd"
+class = "tool failure"
+command = "lint"
+rule = "sqruff"
+count = 1
+issue = 687
+reason = "Perfetto SQL, which sqruff has no dialect for"

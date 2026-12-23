@@ -58,6 +58,7 @@ def peak_rss_mb(report, usage):
 
 HIGH_MEMORY_MB = 2048
 TAIL = 1500
+FAILURES_SHOWN = 20
 DIFFS = 5
 DIFF_LINES = 60
 PR_SET_CHILD_SUBREAPER = 36
@@ -627,7 +628,15 @@ def outcome(name, result, root=None):
         for key in ("exit", "seconds", "peak_rss_mb", "rss_source", "orphans")
     }
     if failures:
-        record["tool_failures"] = failures
+        shown = {}
+        for failure in failures:
+            shown.setdefault(failure["tool"], []).append(failure)
+        record["tool_failures"] = [
+            failure for tool in shown.values() for failure in tool[:FAILURES_SHOWN]
+        ]
+        record["tool_failure_counts"] = {
+            tool: len(entries) for tool, entries in shown.items()
+        }
     if classes and result.get("heaviest"):
         record["heaviest"] = result["heaviest"]
     if result.get("memory_killed"):
@@ -656,7 +665,7 @@ def tool_failures(result):
         }
         for entry in report.get("failed") or []
         if isinstance(entry, dict)
-    ][:20]
+    ]
 
 
 def parse_json(text):

@@ -34,7 +34,8 @@ fn unparsed(output: &Output) -> Vec<String> {
         .collect()
 }
 
-const PRISMA_SCHEMA: &str = "datasource db {\n  provider = \"postgresql\"\n  url      = env(\"DATABASE_URL\")\n}\n";
+const PRISMA_SCHEMA: &str =
+    "datasource db {\n  provider = \"postgresql\"\n  url      = env(\"DATABASE_URL\")\n}\n";
 
 const PRISMA_MIGRATION: &str = "-- CreateIndex\nCREATE UNIQUE INDEX \"GithubToken_userId_key\" ON \"GithubToken\"(\"userId\");\n\n-- AddForeignKey\nALTER TABLE \"GithubToken\" ADD CONSTRAINT \"GithubToken_userId_fkey\" FOREIGN KEY (\"userId\") REFERENCES \"User\"(\"id\") ON DELETE RESTRICT ON UPDATE CASCADE;\n";
 

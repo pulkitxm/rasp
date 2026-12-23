@@ -7,6 +7,7 @@ use rayon::prelude::*;
 use sqruff_lib::core::config::Value;
 
 use super::config::Settings;
+use super::cover;
 use super::fixed::{Piece, Rewritten, Setup, Unparsed, Use, line_ending};
 use super::guard::Difference;
 use super::lexer::{Kind, Lexer, Syntax};
@@ -19,6 +20,20 @@ pub(super) fn format(path: &Path, settings: &Settings, text: &str) -> Result<Rew
     if !setup.formats_by_piece(text) {
         return setup.fix(path, text);
     }
+    if cover::sets_a_delimiter(text, setup.syntax().dialect()) {
+        let whole = setup.fix(path, text)?;
+        if !matches!(whole, Rewritten::Unparsed(_)) {
+            return Ok(whole);
+        }
+        return Ok(match by_piece(path, settings, text, &setup)? {
+            Rewritten::Unparsed(_) => whole,
+            formatted => formatted,
+        });
+    }
+    by_piece(path, settings, text, &setup)
+}
+
+fn by_piece(path: &Path, settings: &Settings, text: &str, setup: &Setup) -> Result<Rewritten> {
     let pieces = cut(text, setup.syntax());
     let last = pieces.len().saturating_sub(1);
     let ending = line_ending(text);
@@ -34,7 +49,7 @@ pub(super) fn format(path: &Path, settings: &Settings, text: &str) -> Result<Rew
             if index > stop.load(Ordering::Relaxed) {
                 return Ok(None);
             }
-            let found = format(&setup, index)?;
+            let found = format(setup, index)?;
             if matches!(found.0, Rewritten::Unparsed(_)) {
                 _ = stop.fetch_min(index, Ordering::Relaxed);
             }
@@ -47,11 +62,14 @@ pub(super) fn format(path: &Path, settings: &Settings, text: &str) -> Result<Rew
     for (index, found) in formatted.into_iter().enumerate() {
         match found {
             Some((Rewritten::Unparsed(unparsed), _)) if index == stop => {
-                return not_parsed(&setup, path, text, unparsed.later(lines));
+                return not_parsed(setup, path, text, unparsed.later(lines));
             }
             Some(found) => results.push(found),
             None => {}
         }
+    }
+    if text.len() <= LARGEST_WHOLE && results.iter().any(|(_, seen)| seen.covered) {
+        return setup.fix(path, text);
     }
     let mut keywords = Policy::of(settings, KEYWORDS);
     let mut literals = Policy::of(settings, LITERALS);
@@ -95,7 +113,7 @@ pub(super) fn format(path: &Path, settings: &Settings, text: &str) -> Result<Rew
         match result {
             Rewritten::Text(text) => fixed.push_str(&text),
             Rewritten::Unparsed(unparsed) => {
-                return not_parsed(&setup, path, text, unparsed.later(line));
+                return not_parsed(setup, path, text, unparsed.later(line));
             }
             Rewritten::Refused(difference) => {
                 return Ok(Rewritten::Refused(Difference::later(difference, line)));
