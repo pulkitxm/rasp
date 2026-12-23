@@ -753,3 +753,26 @@ mod closed {
         assert_eq!(codes, [Some(0); 3]);
     }
 }
+
+#[test]
+fn a_file_that_the_project_ignores_is_counted_without_a_warning() {
+    let project = Project::new(&[
+        (".prettierignore", b"i/\n"),
+        ("i/a.ts", b"a  = 1\n"),
+        ("ok.js", b"const a = 1;\n"),
+    ]);
+    let walked = project.rasp(&["fmt", "--check"]);
+    assert_eq!(walked.code, Some(0), "{}", walked.both());
+    assert!(
+        walked.stdout.contains("1 file skipped"),
+        "{}",
+        walked.both()
+    );
+    assert!(!walked.stderr.contains("i/a.ts"), "{}", walked.both());
+    let named = project.rasp(&["fmt", "--check", "i/a.ts"]);
+    assert!(
+        named.stderr.contains("i/a.ts is listed in an ignore file"),
+        "{}",
+        named.both()
+    );
+}

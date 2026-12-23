@@ -37,7 +37,7 @@ use anyhow::{Context as _, Result, bail};
 use oxc_formatter_htmlish::HtmlishVariant;
 use rayon::prelude::*;
 
-use self::discover::ConfigError;
+use self::discover::{ConfigError, LISTED_IN_AN_IGNORE_FILE};
 pub(crate) use self::discover::{Discovery, Group, Resolver, is_formatter_config};
 pub(crate) use self::options::{EndOfLine, FmtOptions, Options, Parser};
 #[cfg(feature = "js")]
@@ -892,8 +892,12 @@ pub(crate) fn run(
             let ignored = resolver.ignored(path);
             if let Some(reason) = ignored {
                 let rel = engine::relative(request.root, path);
-                if named.contains(path) || (has_formatter(&rel) && !engine::skip_by_name(&rel)) {
-                    skipped.push(Skipped::new(&rel, reason));
+                let is_named = named.contains(path);
+                if is_named || (has_formatter(&rel) && !engine::skip_by_name(&rel)) {
+                    skipped.push(Skipped {
+                        said: !is_named && reason == LISTED_IN_AN_IGNORE_FILE,
+                        ..Skipped::new(&rel, reason)
+                    });
                 }
             }
             ignored.is_none()

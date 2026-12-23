@@ -374,6 +374,8 @@ pub(crate) struct Resolver {
     external: FmtConfig,
 }
 
+pub(super) const LISTED_IN_AN_IGNORE_FILE: &str = "is listed in an ignore file";
+
 impl Resolver {
     pub(crate) fn new(
         root: &Path,
@@ -475,7 +477,7 @@ impl Resolver {
 
     pub(crate) fn ignored(&self, path: &Path) -> Option<&'static str> {
         if self.ignores.iter().any(|ignore| ignores(ignore, path)) {
-            Some("is listed in an ignore file")
+            Some(LISTED_IN_AN_IGNORE_FILE)
         } else {
             in_helm_templates(path).then_some("is a template of a Helm chart")
         }
