@@ -690,35 +690,65 @@ pub(crate) fn end_all() {
 pub(crate) const fn watch_signals() {}
 
 #[cfg(not(unix))]
-pub(crate) const fn signals_end_rasp_at_once() -> bool {
+pub(crate) const fn note_signals_in(_: &Path) -> bool {
     true
 }
+
+#[cfg(not(unix))]
+pub(crate) const fn interrupted() -> bool {
+    false
+}
+
+#[cfg(not(unix))]
+pub(crate) const fn end_by_noted_signal(_: &Path) {}
 
 #[cfg(unix)]
 static INTERRUPTED: AtomicBool = AtomicBool::new(false);
 #[cfg(unix)]
-static AT_ONCE: AtomicBool = AtomicBool::new(false);
+const ENDING: [i32; 3] = [
+    signal_hook::consts::SIGINT,
+    signal_hook::consts::SIGTERM,
+    signal_hook::consts::SIGHUP,
+];
 
 #[cfg(unix)]
-pub(crate) fn signals_end_rasp_at_once() -> bool {
-    AT_ONCE.store(true, Ordering::SeqCst);
-    !INTERRUPTED.load(Ordering::SeqCst)
+pub(crate) fn interrupted() -> bool {
+    INTERRUPTED.load(Ordering::SeqCst)
+}
+
+#[cfg(unix)]
+pub(crate) fn note_signals_in(folder: &Path) -> bool {
+    ENDING.iter().all(|signal| {
+        std::fs::File::create(folder.join(signal.to_string()))
+            .and_then(|note| signal_hook::low_level::pipe::register(*signal, note))
+            .is_ok()
+    })
+}
+
+#[cfg(unix)]
+pub(crate) fn end_by_noted_signal(folder: &Path) {
+    let noted = ENDING.iter().find(|signal| {
+        std::fs::metadata(folder.join(signal.to_string())).is_ok_and(|note| note.len() > 0)
+    });
+    let noted = noted.copied();
+    for signal in ENDING {
+        drop(std::fs::remove_file(folder.join(signal.to_string())));
+    }
+    if let Some(signal) = noted {
+        crate::crash::remove_state(folder);
+        drop(signal_hook::low_level::emulate_default_handler(signal));
+    }
 }
 
 #[cfg(unix)]
 pub(crate) fn watch_signals() {
     static WATCHING: std::sync::Once = std::sync::Once::new();
+    static ALONE: AtomicBool = AtomicBool::new(true);
     WATCHING.call_once(|| {
-        use signal_hook::consts::{SIGHUP, SIGINT, SIGTERM};
         use signal_hook::flag;
-        let ending = [SIGINT, SIGTERM, SIGHUP];
-        let Ok(mut signals) = signal_hook::iterator::Signals::new(ending) else {
+        let Ok(mut signals) = signal_hook::iterator::Signals::new(ENDING) else {
             return;
         };
-        for signal in ending {
-            drop(flag::register(signal, &INTERRUPTED));
-            drop(flag::register_conditional_default(signal, &AT_ONCE));
-        }
         let watching = thread::Builder::new()
             .name("rasp-signals".to_owned())
             .spawn(move || {
@@ -728,8 +758,12 @@ pub(crate) fn watch_signals() {
                     drop(signal_hook::low_level::emulate_default_handler(signal));
                 }
             });
-        if watching.is_err() {
-            AT_ONCE.store(true, Ordering::SeqCst);
+        for signal in ENDING {
+            drop(if watching.is_ok() {
+                flag::register(signal, &INTERRUPTED)
+            } else {
+                flag::register_conditional_default(signal, &ALONE)
+            });
         }
     });
 }
