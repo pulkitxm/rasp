@@ -1857,6 +1857,10 @@ impl<'s> Parser<'s> {
             let mut end = start;
             let mut braces_stack = 0u8;
             loop {
+                if self.skip_js_literal_or_comment() {
+                    end = self.peek_pos();
+                    continue;
+                }
                 match self.chars.peek() {
                     Some((i, c)) if c.is_ascii_whitespace() => {
                         let i = *i;
@@ -2090,6 +2094,9 @@ impl<'s> Parser<'s> {
         let mut pair_stack = vec![];
         let mut binding = None;
         loop {
+            if self.skip_js_literal_or_comment() {
+                continue;
+            }
             match self.chars.peek() {
                 Some((i, c)) if c.is_ascii_whitespace() => {
                     end = *i;
@@ -2099,17 +2106,6 @@ impl<'s> Parser<'s> {
                     {
                         binding = Some(found);
                         break;
-                    }
-                }
-                Some((_, quote @ ('\'' | '"' | '`'))) => {
-                    let quote = *quote;
-                    self.chars.next();
-                    while let Some((_, c)) = self.chars.next() {
-                        if c == '\\' {
-                            self.chars.next();
-                        } else if c == quote {
-                            break;
-                        }
                     }
                 }
                 Some((_, c @ ('(' | '[' | '{'))) => {
@@ -2280,48 +2276,73 @@ impl<'s> Parser<'s> {
     /// This will consume `}`.
     fn parse_svelte_or_astro_expr(&mut self) -> PResult<(&'s str, usize)> {
         let start = self.peek_pos();
-        let end;
-
-        let mut pair_stack = vec![];
+        let mut depth = 0usize;
         loop {
+            if self.skip_js_literal_or_comment() {
+                continue;
+            }
             match self.chars.next() {
-                Some((_, '{')) => {
-                    if !matches!(pair_stack.last(), Some('\'' | '"' | '`')) {
-                        pair_stack.push('{');
-                    }
+                Some((_, '{')) => depth += 1,
+                Some((end, '}')) if depth == 0 => {
+                    return Ok((unsafe { self.source.get_unchecked(start..end) }, start));
                 }
-                Some((i, '}')) => {
-                    if pair_stack.is_empty() {
-                        end = i;
-                        break;
-                    } else {
-                        pair_stack.pop_if(|c| matches!(c, '{' | '$'));
-                    }
-                }
-                Some((_, c @ '\'' | c @ '"' | c @ '`')) => match pair_stack.last() {
-                    Some(last) if *last == c => {
-                        pair_stack.pop();
-                    }
-                    Some('$' | '{') | None => {
-                        pair_stack.push(c);
-                    }
-                    _ => {}
-                },
-                Some((_, '$')) => {
-                    if matches!(pair_stack.last(), Some('`'))
-                        && self.chars.next_if(|(_, c)| *c == '{').is_some()
-                    {
-                        pair_stack.push('$');
-                    }
-                }
-                Some((_, '\\')) => {
-                    self.chars.next();
-                }
-                Some(..) => continue,
+                Some((_, '}')) => depth -= 1,
+                Some(..) => {}
                 None => return Err(self.emit_error(SyntaxErrorKind::ExpectChar('}'))),
             }
         }
-        Ok((unsafe { self.source.get_unchecked(start..end) }, start))
+    }
+
+    fn skip_js_literal_or_comment(&mut self) -> bool {
+        let Some(&(start, c)) = self.chars.peek() else {
+            return false;
+        };
+        match c {
+            '\'' | '"' => {
+                self.chars.next();
+                while let Some((_, next)) = self.chars.next() {
+                    if next == '\\' {
+                        self.chars.next();
+                    } else if next == c || next == '\n' {
+                        break;
+                    }
+                }
+                true
+            }
+            '`' => {
+                self.chars.next();
+                while let Some((_, next)) = self.chars.next() {
+                    if next == '\\' {
+                        self.chars.next();
+                    } else if next == '`' {
+                        break;
+                    } else if next == '$' && self.chars.next_if(|(_, c)| *c == '{').is_some() {
+                        let _ = self.parse_svelte_or_astro_expr();
+                    }
+                }
+                true
+            }
+            '/' => {
+                let rest = self.rest();
+                let len = if rest.starts_with("//") {
+                    rest.find('\n').unwrap_or(rest.len())
+                } else if rest.starts_with("/*") {
+                    rest.find("*/").map_or(rest.len(), |end| end + 2)
+                } else if self
+                    .source
+                    .get(..start)
+                    .is_some_and(|before| helpers::allows_regex(before, " "))
+                    && let Some(len) = rest.lines().next().and_then(helpers::regex_len)
+                {
+                    len
+                } else {
+                    return false;
+                };
+                while self.chars.next_if(|(at, _)| *at < start + len).is_some() {}
+                true
+            }
+            _ => false,
+        }
     }
 
     fn parse_svelte_snippet_block(&mut self) -> PResult<SvelteSnippetBlock<'s>> {

@@ -293,6 +293,12 @@ pub(crate) fn allows_regex(before: &str, after: &str) -> bool {
     }
     let before = before.trim_end();
     let is_name = |c: char| c.is_alphanumeric() || matches!(c, '_' | '$');
+    let is_non_null = before
+        .strip_suffix('!')
+        .is_some_and(|value| value.ends_with(|c| is_name(c) || matches!(c, ')' | ']')));
+    if is_non_null || before.ends_with("++") || before.ends_with("--") {
+        return false;
+    }
     let rest = before.trim_end_matches(is_name);
     match before.strip_prefix(rest) {
         Some("") => {
