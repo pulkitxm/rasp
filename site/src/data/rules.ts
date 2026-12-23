@@ -96,7 +96,7 @@ export const ruleDocs: Record<string, RuleDoc> = {
     notes: [
       "Every output masks the matched value wherever it shows the source line, in every format, the agent hook, MCP, the result cache and the excerpts `rasp lint` shows for the external linters: the first 4 characters stay and the rest become `*`, so the column and the caret still line up. A line flagged by another rule is masked the same way.",
       "Test fixtures that need a key-shaped string can use a `rasp-ignore secrets` comment on the line, or an `[[overrides]]` entry for the fixtures folder.",
-      `A PEM block is reported on its \`${keyHeader}\` line. So is a key that code joins from several strings. The header alone, as in the placeholder of a form or in a sentence, is no secret and is not reported.`,
+      `A PEM block is reported on its \`${keyHeader}\` line. So is a key with short lines, or one that code joins from several strings. The header alone, as in the placeholder of a form or in a sentence, is no secret and is not reported.`,
       "The rule matches fixed patterns. It does not measure entropy, so a random password with no known prefix is not found.",
     ],
   },

@@ -1,8 +1,12 @@
+mod private_key;
+
 use std::cell::LazyCell;
 use std::sync::LazyLock;
 
 use aho_corasick::{AhoCorasick, MatchKind};
 use regex::Regex;
+
+use private_key::Block;
 
 use crate::comments;
 use crate::config::{Config, Preset, RuleSetting};
@@ -566,79 +570,6 @@ fn may_hold_a_secret(text: &str) -> bool {
     SECRET_HINT.as_ref().is_none_or(|hint| hint.is_match(text))
 }
 
-static KEY_HEADER: LazyLock<Option<Regex>> = LazyLock::new(|| {
-    Regex::new("-----BEGIN (?:RSA |EC |DSA |OPENSSH |PGP |ENCRYPTED )?PRIVATE KEY(?: BLOCK)?-----")
-        .ok()
-});
-static KEY_LINE: LazyLock<Option<Regex>> =
-    LazyLock::new(|| Regex::new("^(?s:.{0,300}?)[A-Za-z0-9+/]{40}").ok());
-static KEY_PIECE: LazyLock<Option<Regex>> = LazyLock::new(|| Regex::new("[A-Za-z0-9+/]{16}").ok());
-static KEY_FIELD: LazyLock<Option<Regex>> =
-    LazyLock::new(|| Regex::new(r"[A-Za-z][A-Za-z-]*: [^\r\n\\]*").ok());
-const KEY_BODY_READ: usize = 4096;
-const SHORTEST_KEY: usize = 60;
-const MOST_LETTERS_PER_DIGIT: usize = 30;
-
-fn matches(regex: &LazyLock<Option<Regex>>, text: &str) -> bool {
-    regex.as_ref().is_some_and(|regex| regex.is_match(text))
-}
-
-fn holds_a_key(body: &str, closed: bool) -> bool {
-    matches(&KEY_LINE, body) || closed && is_all_key(body)
-}
-
-fn is_all_key(body: &str) -> bool {
-    let start = body
-        .get(..body.floor_char_boundary(KEY_BODY_READ))
-        .unwrap_or(body);
-    let Some(field) = KEY_FIELD.as_ref() else {
-        return false;
-    };
-    let rest = field.replace_all(start, "").replace(" . ", " ");
-    let mut key = String::new();
-    let mut chars = rest.chars();
-    while let Some(c) = chars.next() {
-        match c {
-            '\\' => {
-                let next = chars.as_str().chars().next();
-                if matches!(next, Some('n' | 'r' | 't')) {
-                    _ = chars.next();
-                }
-            }
-            'A'..='Z' | 'a'..='z' | '0'..='9' | '+' | '/' => key.push(c),
-            '=' | '"' | '\'' | '`' | ',' | '|' | '>' | '*' | '#' | '&' | '_' | '%' => {}
-            _ if c.is_whitespace() => {}
-            _ => return false,
-        }
-    }
-    let digits = key.chars().filter(char::is_ascii_digit).count();
-    key.len() >= SHORTEST_KEY && digits * MOST_LETTERS_PER_DIGIT >= key.len()
-}
-
-fn shows_a_key(line: &str, closed: bool) -> bool {
-    matches(&KEY_PIECE, line) || holds_a_key(line, closed)
-}
-
-struct PrivateKey {
-    header: std::ops::Range<usize>,
-    end: usize,
-}
-
-fn private_keys(text: &str, holds: fn(&str, bool) -> bool) -> impl Iterator<Item = PrivateKey> {
-    KEY_HEADER
-        .iter()
-        .flat_map(|re| re.find_iter(text))
-        .filter_map(move |header| {
-            let after = text.get(header.end()..)?;
-            let end = after.find("-----");
-            let body = end.and_then(|end| after.get(..end)).unwrap_or(after);
-            holds(body, end.is_some()).then(|| PrivateKey {
-                header: header.range(),
-                end: header.end() + body.len(),
-            })
-        })
-}
-
 pub(crate) fn secrets(ctx: &FileCtx<'_>, out: &mut Vec<Finding>) {
     if !may_hold_a_secret(ctx.text) {
         return;
@@ -652,13 +583,17 @@ pub(crate) fn secrets(ctx: &FileCtx<'_>, out: &mut Vec<Finding>) {
             ));
         }
     }
-    out.extend(private_keys(ctx.text, holds_a_key).map(|key| {
-        Finding::new(
-            key.header.start,
-            key.header.end,
-            "possible private key committed",
-        )
-    }));
+    out.extend(
+        private_key::blocks(ctx.text)
+            .filter(Block::holds_a_key)
+            .map(|block| {
+                Finding::new(
+                    block.header.start,
+                    block.header.end,
+                    "possible private key committed",
+                )
+            }),
+    );
 }
 
 const SECRET_SHOWN_CHARS: usize = 4;
@@ -667,25 +602,33 @@ pub(crate) fn mask_secrets(line: &str) -> std::borrow::Cow<'_, str> {
     if !may_hold_a_secret(line) {
         return std::borrow::Cow::Borrowed(line);
     }
-    let spans: Vec<(usize, usize)> = SECRET_PATTERNS
+    let hidden: Vec<(usize, usize)> = SECRET_PATTERNS
         .iter()
-        .flat_map(|(_, re)| re.find_iter(line).map(|m| (m.start(), m.end())))
-        .chain(private_keys(line, shows_a_key).map(|key| (key.header.start, key.end)))
+        .flat_map(|(_, re)| re.find_iter(line).map(|found| found.range()))
+        .chain(private_key::blocks(line).map(|block| block.header.start..block.end()))
+        .filter_map(|secret| {
+            let (shown, _) = line
+                .get(secret.clone())?
+                .char_indices()
+                .nth(SECRET_SHOWN_CHARS)?;
+            Some((secret.start + shown, secret.end))
+        })
         .collect();
-    if spans.is_empty() {
+    if hidden.is_empty() {
         return std::borrow::Cow::Borrowed(line);
     }
-    let hidden = |at: usize| {
-        spans.iter().any(|&(start, end)| {
-            (start..end).contains(&at)
-                && line
-                    .get(start..at)
-                    .is_some_and(|shown| shown.chars().count() >= SECRET_SHOWN_CHARS)
-        })
-    };
     std::borrow::Cow::Owned(
         line.char_indices()
-            .map(|(at, c)| if hidden(at) { '*' } else { c })
+            .map(|(at, c)| {
+                if hidden
+                    .iter()
+                    .any(|&(start, end)| (start..end).contains(&at))
+                {
+                    '*'
+                } else {
+                    c
+                }
+            })
             .collect(),
     )
 }

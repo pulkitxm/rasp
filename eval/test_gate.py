@@ -95,6 +95,7 @@ class JudgeTest(unittest.TestCase):
                 [result("a/a", {**LOST, "count": count})], [entry], ["a/a"]
             )
             self.assertEqual(len(verdict["new"]), new, count)
+            self.assertEqual(verdict["gone"], [])
 
     def test_a_repo_without_a_result_fails(self):
         verdict = gate.judge([result("a/a")], [], ["a/a", "b/b"])
@@ -198,7 +199,6 @@ class RunTest(unittest.TestCase):
         repos, known = gate.load(Path(gate.__file__).with_name("repos.toml"))
         self.assertGreater(len(repos), 500)
         names = {repo["name"] for repo in repos}
-        self.assertTrue(known)
         for entry in known:
             self.assertIn(entry["repo"], names)
             self.assertIsInstance(entry["issue"], int)

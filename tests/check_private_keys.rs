@@ -129,73 +129,96 @@ fn a_header_without_a_key_is_no_secret() {
     assert!(!report.contains("private key"), "{report}");
 }
 
-fn wrapped(kind: &str, key: &str, width: usize, end: &str) -> String {
-    let lines: Vec<&str> = key
-        .as_bytes()
+fn short_key() -> String {
+    (0..64_u8)
+        .map(|at| match at % 4 {
+            0 => char::from(b'A' + (at * 7) % 26),
+            1 => char::from(b'0' + (at * 3) % 10),
+            _ => char::from(b'a' + (at * 5) % 26),
+        })
+        .collect()
+}
+
+fn pieces(key: &str, width: usize) -> Vec<&str> {
+    key.as_bytes()
         .chunks(width)
-        .map(|line| std::str::from_utf8(line).unwrap())
-        .collect();
+        .map(|piece| std::str::from_utf8(piece).unwrap())
+        .collect()
+}
+
+fn wrapped(kind: &str, width: usize, end: &str) -> String {
     format!(
         "{}{end}Proc-Type: 4,ENCRYPTED{end}DEK-Info: AES-256-CBC,0A1B2C3D{end}{end}{}{end}-----END {kind}PRIVATE KEY-----",
         header(kind),
-        lines.join(end)
+        pieces(&short_key(), width).join(end)
     )
 }
 
 #[test]
 fn a_key_in_pieces_is_found_and_hidden() {
     let dir = tempfile::tempdir().unwrap();
-    let short = body_start(64).replace(['A', 'H', 'O'], "7");
-    let (left, right) = short.split_at(32);
-    let thirds = [&short[..20], &short[20..40], &short[40..]];
-    let slashed = format!("{}\\/{}\\/{}", &short[..24], &short[24..45], &short[45..]);
+    let key = short_key();
+    let (left, right) = key.split_at(32);
+    let start = header("");
+    let close = "-----END PRIVATE KEY-----";
+    let slashed = pieces(&key, 21).join("\\/");
     let files = [
         (
             "two.js",
+            format!("const key =\n  '{start}\\r\\n{left}' +\n  '{right}\\r\\n{close}';\n"),
+        ),
+        (
+            "one_line.py",
             format!(
-                "const key =\n  '{}\\r\\n{left}' +\n  '{right}\\r\\n-----END PRIVATE KEY-----';\n",
-                header("")
+                "key = \"{start}\\n\" \"{}\"\n  \"\\n{close}\"\n",
+                pieces(&key, 14).join("\" \"")
             ),
         ),
         (
             "three.c",
             format!(
-                "char *key = \"{}\\n\"\r\n  \"{}\"\r\n  \"{}\"\r\n  \"{}\\n\"\r\n  \"-----END EC PRIVATE KEY-----\";\r\n",
-                header("EC "),
-                thirds[0],
-                thirds[1],
-                thirds[2]
+                "char *key = \"{start}\\n\"\r\n  \"{}\\n\"\r\n  \"{close}\";\r\n",
+                pieces(&key, 22).join("\"\r\n  \"")
             ),
         ),
         (
             "dots.php",
-            format!(
-                "<?php\n$key = '{}' . \"\\n\" .\n  '{left}' . '{right}' . '-----END PRIVATE KEY-----';\n",
-                header("")
-            ),
+            format!("<?php\n$key = '{start}' . \"\\n\" .\n  '{left}'.'{right}'.'{close}';\n"),
         ),
         (
             "basic.vb",
             format!(
-                "Dim key = \"{}\" & _\r\n  \"{left}\" & _\r\n  \"{right}\" & _\r\n  \"-----END PRIVATE KEY-----\"\r\n",
-                header("")
+                "Dim key = \"{start}\" & _\r\n  \"{left}\" & _\r\n  \"{right}\" & _\r\n  \"{close}\"\r\n"
             ),
         ),
-        ("one.pem", wrapped("DSA ", &short, 1, "\n")),
-        ("three.pem", wrapped("RSA ", &short, 3, "\r\n")),
-        ("sixteen.pem", wrapped("", &short, 16, "\n")),
+        (
+            "added.py",
+            format!(
+                "pem = \"{start}\\n\"\npem += \"{left}\"\npem += \"{right}\"\npem += \"{close}\"\n"
+            ),
+        ),
+        (
+            "Built.java",
+            format!(
+                "b.append(\"{start}\").append(\"{left}\").append(\"{right}\").append(\"{close}\");\n"
+            ),
+        ),
+        (
+            "page.html",
+            format!("<p>{start}<br>{left}<br>{right}<br>{close}</p>\n"),
+        ),
+        ("one.pem", wrapped("DSA ", 1, "\n")),
+        ("three.pem", wrapped("RSA ", 3, "\r\n")),
+        ("sixteen.pem", wrapped("", 16, "\n")),
+        ("marked.pem", format!("\u{feff}{}", wrapped("", 30, "\r\n"))),
         (
             "escaped.json",
-            format!(
-                "{{ \"key\": \"{}\\n{slashed}\\n-----END PRIVATE KEY-----\" }}\n",
-                header("")
-            ),
+            format!("{{ \"key\": \"{start}\\n{slashed}\\n{close}\" }}\n"),
         ),
         (
             "query.txt",
             format!(
-                "key={}%0A{}%0A-----END PRIVATE KEY-----\n",
-                header(""),
+                "key={start}%0A{}%0A{close}\n",
                 slashed.replace("\\/", "%2F")
             ),
         ),
@@ -203,12 +226,14 @@ fn a_key_in_pieces_is_found_and_hidden() {
     for (file, text) in &files {
         std::fs::write(dir.path().join(file), text).unwrap();
     }
-    for format in ["compact", "json", "pretty"] {
+    for format in [
+        "pretty", "compact", "json", "sarif", "github", "junit", "gitlab",
+    ] {
         let report = check(dir.path(), format);
         for (file, _) in &files {
             assert!(report.contains(file), "{format} {file}: {report}");
         }
-        assert!(!report.contains(&short[..16]), "{format}: {report}");
+        assert!(!report.contains(&key[..14]), "{format}: {report}");
     }
 }
 
@@ -241,6 +266,28 @@ fn code_after_a_header_is_no_key() {
             "cert_test.go",
             format!(
                 "key := \"{}\\n\" + base64.StdEncoding.EncodeToString([]byte(\"private-key-1\")) + \"\\n-----END PRIVATE KEY-----\\n\"\n",
+                header("")
+            ),
+        ),
+        (
+            "steps.md",
+            format!(
+                "{0}\nYOUR PRIVATE KEY GOES HERE LINE 1\nYOUR PRIVATE KEY GOES HERE LINE 2\nYOUR PRIVATE KEY LINE 3\n-----END PRIVATE KEY-----\n\n{0}\nPaste the base64 text of your PKCS8 private key here with 64 characters on every line\n-----END PRIVATE KEY-----\n",
+                header("")
+            ),
+        ),
+        (
+            "zeros.txt",
+            format!(
+                "{}\n{}-----END PRIVATE KEY-----\n",
+                header(""),
+                "0000000000\n".repeat(7)
+            ),
+        ),
+        (
+            "Pem.java",
+            format!(
+                "out.write(\"{}\\n\"\n    + Base64.getMimeEncoder(64, new byte[]{{'\\n'}}).encodeToString(pkcs1.toByteArray())\n    + \"\\n-----END PRIVATE KEY-----\");\n",
                 header("")
             ),
         ),

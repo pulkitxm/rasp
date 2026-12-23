@@ -28,8 +28,9 @@ EXAMPLES = 5
 
 def load(path=GATE):
     data = tomllib.loads(path.read_text())
-    listed = tomllib.loads(WIDE_KNOWN.read_text()) if path.resolve() == WIDE.resolve() else data
-    return data["repo"], listed.get("known", [])
+    if path.resolve() == WIDE.resolve():
+        return data["repo"], tomllib.loads(WIDE_KNOWN.read_text()).get("known", [])
+    return data["repo"], data.get("known", [])
 
 
 def shard(repos, index, count):
@@ -104,12 +105,8 @@ def compare(path, baseline, candidate):
 
 
 def matches(known, name, failure):
-    return (
-        known.get("repo", name) == name
-        and all(
-            known.get(key) == failure.get(key) for key in ("class", "command", "rule")
-        )
-        and failure.get("count", 0) <= known.get("count", math.inf)
+    return known.get("repo", name) == name and all(
+        known.get(key) == failure.get(key) for key in ("class", "command", "rule")
     )
 
 
@@ -126,10 +123,13 @@ def judge(results, known, planned):
                 None,
             )
             row = {"repo": name, **failure}
-            if index is None:
+            if index is not None:
+                used.add(index)
+            if index is None or failure.get("count", 0) > known[index].get(
+                "count", math.inf
+            ):
                 new.append(row)
             else:
-                used.add(index)
                 expected.append({**row, "issue": known[index]["issue"]})
     gone = [entry for index, entry in enumerate(known) if index not in used]
     return {
