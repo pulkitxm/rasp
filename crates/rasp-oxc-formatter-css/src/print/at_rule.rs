@@ -31,7 +31,7 @@ use crate::{
     context::CssFormatContext,
     format::to_span,
     print::{
-        CssFormatter, format_with, is_glued, less, media_text, scss,
+        CssFormatter, format_with, has_comments_between, is_glued, less, media_text, scss,
         selector::{self, SelectorListStyle},
         selector_text, statement, trim,
         value::{self, ValueContext},
@@ -159,6 +159,7 @@ fn write_at_rule_contents<'a>(at_rule: &AtRule<'a>, f: &mut CssFormatter<'_, 'a>
     if let Some(AtRulePrelude::SassAtRoot(at_root)) = &at_rule.prelude
         && matches!(at_root.kind, SassAtRootKind::Query(_))
         && let Some(block) = &at_rule.block
+        && !has_comments_between(name_span.end, region_end, f)
         && value_tree::write_plain_params(Span::new(name_span.end, region_end), f)
     {
         write!(f, space());

@@ -1691,3 +1691,13 @@ fn a_semicolon_behind_an_escaped_one_stays() {
 ",
     );
 }
+
+#[test]
+fn the_query_of_at_root_stays_as_written_next_to_a_comment() {
+    check(
+        "a.scss",
+        "@at-root (without:media) /* c */ {a{b:c}}
+@at-root /* c */ (without:media) {a{b:c}}
+",
+    );
+}
