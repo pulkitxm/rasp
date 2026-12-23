@@ -94,7 +94,7 @@ impl<'a> SharedLines<'a> {
             .map(|mut line| {
                 let opening = line.matching_opening_block_line_index.take();
                 let closing = line.matching_closing_block_line_index.take();
-                let first = std::ptr::from_ref(line.tokens[0].tok).addr();
+                let first = std::ptr::from_ref(line.tokens.first()?.tok).addr();
                 let line = match self.known.get(&first) {
                     Some(known) if known.same(&line) => Rc::clone(known),
                     _ => {
@@ -103,13 +103,14 @@ impl<'a> SharedLines<'a> {
                         line
                     }
                 };
-                RunLine {
+                Some(RunLine {
                     line,
                     opening,
                     closing,
-                }
+                })
             })
-            .collect()
+            .collect::<Option<_>>()
+            .unwrap_or_default()
     }
 }
 
@@ -203,7 +204,9 @@ impl<'a> AnnotatedLine<'a> {
     }
 
     pub fn new(arenas: &'a Arenas<'a>, line: &UnwrappedLine<'a>) -> Line<'a> {
-        let first = line.tokens[0].tok;
+        let mut nodes = line.tokens.iter();
+        let first_node = nodes.next();
+        let first = first_node.map_or_else(|| arenas.new_token(), |node| node.tok);
         let annotated: Line<'a> = first.line.get().unwrap_or_else(|| {
             let fresh = arenas.lines.alloc(Self::blank(first));
             first.line.set(Some(fresh));
@@ -238,8 +241,10 @@ impl<'a> AnnotatedLine<'a> {
         annotated.first_start_column.set(line.first_start_column);
         first.previous.set(None);
         let mut current = first;
-        annotated.add_children(arenas, &line.tokens[0], current);
-        for node in &line.tokens[1..] {
+        if let Some(node) = first_node {
+            annotated.add_children(arenas, node, current);
+        }
+        for node in nodes {
             if node.tok.macro_parent.get() {
                 annotated.contains_macro_call.set(true);
             }
@@ -256,6 +261,9 @@ impl<'a> AnnotatedLine<'a> {
     fn add_children(&self, arenas: &'a Arenas<'a>, node: &UnwrappedLineNode<'a>, current: Tok<'a>) {
         current.children.borrow_mut().clear();
         for child in &node.children {
+            if child.tokens.is_empty() {
+                continue;
+            }
             let child = Self::new(arenas, child);
             self.children.borrow_mut().push(child);
             if child.contains_macro_call.get() {
