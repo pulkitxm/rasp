@@ -122,3 +122,22 @@ k() {
 }
 k
 ---
+=== a safe value set by a function behind a value in front of its call|t.sh|2086
+#!/bin/bash
+h() { y=ok; echo $y; }
+y=$1 h
+---
+=== a value set by a called function behind a value in front of a call|t.sh|2086
+#!/bin/bash
+r() { y=$1; }
+h() { r "$@"; echo $y; }
+y=1 h "$@"
+---
+2086 3:20-3:22 info
+=== an unreadable script with a directive after its first command|t.sh|1072
+#!/bin/bash
+echo a
+# shellcheck disable=all
+if
+---
+1072 5:1-5:1 error
