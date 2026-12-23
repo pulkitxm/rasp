@@ -319,9 +319,8 @@ const S = {
       each page loaded, also those from other servers, which it asks for again
       once per run. When none of them changed, and the settings, Lighthouse and
       Chrome are the same, it uses the last result, for up to 30 days.{" "}
-      <code>--no-cache</code> audits everything again and keeps the new
-      results. Live URLs are always
-      audited again.
+      <code>--no-cache</code> audits everything again and keeps the new results.
+      Live URLs are always audited again.
     </li>
     <li>
       <strong>Samples.</strong> <code>sample = 2</code> audits two pages of each
@@ -383,9 +382,8 @@ const S = {
   <p>
     When the second measurement crashes, ends on another page or has no value
     for what failed, the failure stays, the progress output says why, and the
-    next run tries again. Budgets
-    and baselines of a group or of the whole site are checked after all pages
-    and do not measure a page again.
+    next run tries again. Budgets and baselines of a group or of the whole site
+    are checked after all pages and do not measure a page again.
   </p>
 
   <h2>Run it in a pipeline</h2>
