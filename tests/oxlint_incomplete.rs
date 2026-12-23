@@ -65,7 +65,7 @@ fn rules_without_types_run_when_the_type_aware_linter_is_not_installed() {
         ("tool.py", "import os\n"),
     ]);
     let (code, rules, failed) = report(&root, &["."]);
-    assert_eq!(rules, ["oxlint/eslint/eqeqeq", "F401"], "{failed:?}");
+    assert_eq!(rules, ["oxlint/eslint/eqeqeq", "ruff/F401"], "{failed:?}");
     assert_eq!(failed.len(), 1, "{failed:?}");
     assert!(
         failed[0].contains(&format!("oxlint left out 2 type-aware rules: {LEFT_OUT}")),
@@ -119,7 +119,7 @@ fn a_fix_keeps_the_suppressions_of_rules_that_did_not_run() {
         ("oxlint-suppressions.json", SUPPRESSIONS),
         ("index.ts", SOURCE),
     ]);
-    _ = lint(&root, &["--fix", "index.ts"]);
+    drop(lint(&root, &["--fix", "index.ts"]));
     let kept = std::fs::read_to_string(root.join("oxlint-suppressions.json")).unwrap();
     assert_eq!(kept, SUPPRESSIONS);
 }

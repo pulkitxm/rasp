@@ -57,7 +57,7 @@ fn lint(files: &[&str]) -> (Vec<String>, Vec<String>, String) {
             .filter(|text| !text.contains("rasp.toml"))
             .collect()
     };
-    let mut found = texts("diagnostics", "file");
+    let mut found = texts("diagnostics", "path");
     found.sort();
     let runs = std::fs::read_to_string(runs)
         .unwrap()

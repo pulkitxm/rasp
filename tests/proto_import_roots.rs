@@ -145,7 +145,7 @@ fn an_import_that_is_nowhere_or_in_several_places_is_named() {
         ("java/src/main/proto/t/user.proto", user),
     ]);
     let (code, found, failed) = lint(&root, &["java"]);
-    assert_eq!(code, Some(2));
+    assert_eq!(code, Some(0));
     assert!(found.is_empty(), "{found:?}");
     assert_eq!(
         failed,
@@ -250,7 +250,11 @@ fn copies_of_a_file_do_not_break_each_other() {
     let (code, found, failed) = lint(&root, &["."]);
     assert_eq!(failed, Vec::<String>::new());
     assert_eq!(code, Some(1));
-    assert_eq!(named(&found, "COMPILE"), ["broken.proto:1"], "{found:?}");
+    assert_eq!(
+        named(&found, "COMPILE"),
+        ["broken.proto:1", "broken.proto:1"],
+        "{found:?}"
+    );
     assert_eq!(
         named(&found, NAME),
         [

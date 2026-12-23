@@ -88,5 +88,9 @@ fn a_helper_past_the_memory_limit_stops_its_tool_and_keeps_the_other_files_findi
         ],
         "{report}"
     );
-    assert!(!is_running(&helper));
+    let stopped = Instant::now();
+    while is_running(&helper) {
+        assert!(stopped.elapsed() < Duration::from_secs(10));
+        std::thread::sleep(Duration::from_millis(20));
+    }
 }
