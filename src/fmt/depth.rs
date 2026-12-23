@@ -869,6 +869,7 @@ struct Script<'b> {
     ended_operand: bool,
     newline: bool,
     pending_head: bool,
+    type_assertion: bool,
 }
 
 #[derive(Clone, Copy)]
@@ -878,6 +879,8 @@ enum Word {
     Head,
     Unary,
     Label,
+    Extends,
+    Cast,
     Operator,
     Operand,
 }
@@ -887,10 +890,12 @@ const fn word_kind(word: &[u8]) -> Word {
         b"else" => Word::Else,
         b"do" => Word::Do,
         b"for" | b"while" | b"if" | b"with" => Word::Head,
-        b"typeof" | b"void" | b"delete" | b"await" | b"new" | b"yield" => Word::Unary,
+        b"typeof" | b"void" | b"delete" | b"await" | b"new" | b"yield" | b"keyof" | b"infer"
+        | b"readonly" | b"unique" => Word::Unary,
+        b"extends" => Word::Extends,
+        b"as" | b"satisfies" => Word::Cast,
         b"case" | b"default" => Word::Label,
-        b"return" | b"throw" | b"in" | b"of" | b"instanceof" | b"extends" | b"export"
-        | b"satisfies" | b"as" => Word::Operator,
+        b"return" | b"throw" | b"in" | b"of" | b"instanceof" | b"export" => Word::Operator,
         _ => Word::Operand,
     }
 }
@@ -920,6 +925,7 @@ impl<'b> Script<'b> {
             ended_operand: false,
             newline: false,
             pending_head: false,
+            type_assertion: false,
         }
     }
 
@@ -1170,6 +1176,16 @@ impl<'b> Script<'b> {
             }
             Word::Label => {
                 self.clear([LABEL, UNARY, MEMBER, ANGLE]);
+                self.operator();
+            }
+            Word::Extends => {
+                self.clear([MEMBER, ANGLE]);
+                self.bump(UNARY);
+                self.operator();
+            }
+            Word::Cast => {
+                self.clear([UNARY, ANGLE]);
+                self.bump(MEMBER);
                 self.operator();
             }
             Word::Operator => {
@@ -1424,7 +1440,13 @@ impl<'b> Script<'b> {
             self.push(Frame::JsxTag);
             return;
         }
-        if matches!(next, Some(b'<' | b'=')) || self.expect_operand {
+        if self.expect_operand && !matches!(next, Some(b'<' | b'=')) {
+            self.index += 1;
+            self.bump(UNARY);
+            self.type_assertion = true;
+            return;
+        }
+        if matches!(next, Some(b'<' | b'=')) {
             self.index += 1;
             self.end_operand_chain();
             self.operator();
@@ -1453,6 +1475,10 @@ impl<'b> Script<'b> {
             Some(Frame::Code { chains, .. }) => chains.get(ANGLE).copied().unwrap_or(0),
             _ => 0,
         };
+        if open == 0 && std::mem::take(&mut self.type_assertion) {
+            self.operator();
+            return;
+        }
         if open == 0 {
             self.end_operand_chain();
             self.operator();

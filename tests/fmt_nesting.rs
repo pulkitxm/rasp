@@ -73,6 +73,15 @@ fn nested(depth: usize) -> Vec<(&'static str, String)> {
             format!("x = {}c;\n", "a ? b : ".repeat(depth)),
         ),
         ("powers.js", format!("x = {}b;\n", "a ** ".repeat(depth))),
+        (
+            "keys.ts",
+            format!("type A = {}B;\n", "keyof ".repeat(depth)),
+        ),
+        ("casts.ts", format!("x = a{};\n", " as B".repeat(depth))),
+        (
+            "casts_before.ts",
+            format!("x = {}a;\n", "<B>".repeat(depth)),
+        ),
         ("arrays.ts", format!("x = {};\n", wrap("[", "1", "]"))),
         ("data.json", wrap("[", "", "]") + "\n"),
         ("page.html", wrap("<div>", "x", "</div>") + "\n"),
@@ -374,6 +383,14 @@ fn lint_reports_scripts_that_are_nested_too_deep_and_lints_the_rest() {
         ("templates.js", wrap("`${", "a", "}`")),
         ("unclosed.js", "`${".repeat(DEPTH)),
         ("powers.js", format!("x = {}b;\n", "a ** ".repeat(DEPTH))),
+        (
+            "extends.js",
+            format!(
+                "x = {}A{};\n",
+                "class extends ".repeat(DEPTH),
+                "{}".repeat(DEPTH)
+            ),
+        ),
         (
             "page.vue",
             format!("<script>\n{}</script>\n", wrap("[", "1", "]")),
