@@ -2,7 +2,7 @@ use std::io::{Seek as _, Write as _};
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
 use std::sync::PoisonError;
-use std::sync::atomic::AtomicBool;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use serde_json::{Value, json};
 
@@ -188,6 +188,7 @@ impl<'a> Runner<'a> {
 pub(super) fn apart(
     params: &Value,
     writes: bool,
+    may_stop: bool,
     cancelled: &AtomicBool,
 ) -> Result<Value, ToolError> {
     let cannot_start = |error: std::io::Error| ToolError(format!("cannot start rasp: {error}"));
@@ -196,13 +197,16 @@ pub(super) fn apart(
     let never = AtomicBool::new(false);
     let _reading = (!writes).then(|| FILES.read().unwrap_or_else(PoisonError::into_inner));
     let _writing = writes.then(|| FILES.write().unwrap_or_else(PoisonError::into_inner));
+    if cancelled.load(Ordering::Acquire) {
+        return Err(ToolError(CANCELLED.to_owned()));
+    }
     let finished = child::run_with_input(
         child::rasp()
             .map_err(cannot_start)?
             .arg("mcp")
             .env("NO_COLOR", "1"),
         input,
-        if writes { &never } else { cancelled },
+        if may_stop { cancelled } else { &never },
     )
     .map_err(cannot_start)?
     .ok_or_else(|| ToolError(CANCELLED.to_owned()))?;

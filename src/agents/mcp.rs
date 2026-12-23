@@ -293,7 +293,8 @@ fn call(params: &Value, cancelled: &AtomicBool) -> Result<Value, String> {
             "fix" => !bool_arg(&args, "dry_run").unwrap_or_default(),
             name => name == "i18n_apply",
         };
-        return Ok(commands::apart(params, writes, cancelled)
+        let may_stop = !writes || (cfg!(unix) && name == "fix");
+        return Ok(commands::apart(params, writes, may_stop, cancelled)
             .unwrap_or_else(|ToolError(message)| failed(&message)));
     }
     let outcome = match name {

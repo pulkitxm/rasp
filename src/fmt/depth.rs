@@ -149,7 +149,11 @@ fn unclosed_in_css(text: &str) -> usize {
             b'/' if next == Some(b'*') => {
                 find(bytes, index + 2, b"*/").map_or(bytes.len(), |at| at + 2)
             }
-            b'/' if next == Some(b'/') => line_end(bytes, index),
+            b'/' if next == Some(b'/') => {
+                let end = line_end(bytes, index);
+                open = open.saturating_sub(closed_beyond_opened(bytes.get(index..end)));
+                end
+            }
             b'(' if opens_url() && url_end(bytes, index).is_some() => {
                 url_end(bytes, index).unwrap_or(bytes.len())
             }
@@ -179,6 +183,12 @@ fn unclosed_in_css(text: &str) -> usize {
     blocks.into_iter().fold(most.max(open), usize::max)
 }
 
+fn closed_beyond_opened(line: Option<&[u8]>) -> usize {
+    let line = line.unwrap_or_default();
+    let count = |wanted: u8| memchr::memchr_iter(wanted, line).count();
+    count(b')').saturating_sub(count(b'('))
+}
+
 fn skip_styled_string(bytes: &[u8], start: usize, quote: u8) -> usize {
     let mut waiting = vec![quote];
     let mut index = start + 1;
@@ -206,7 +216,7 @@ fn url_end(bytes: &[u8], open: usize) -> Option<usize> {
     let plain = line
         .get(1..close)?
         .iter()
-        .all(|byte| !matches!(byte, b'"' | b'\'' | b'(' | b'{'));
+        .all(|byte| !matches!(byte, b'"' | b'\'' | b'{'));
     plain.then_some(open + close + 1)
 }
 

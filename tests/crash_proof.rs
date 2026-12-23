@@ -1225,6 +1225,50 @@ fn a_file_that_overflows_the_stack_or_aborts_is_left_out_alone() {
     }
 }
 
+#[cfg(unix)]
+#[test]
+fn files_that_overflow_the_stack_at_the_same_time_are_all_named() {
+    let names = ["n0.md", "n1.md", "n2.md", "n3.md"];
+    let mut files = names.map(|name| (name, "teh a\n")).to_vec();
+    files.push(("good.md", "teh a\n"));
+    let on = names.map(|name| format!("spell={name}")).join(",");
+    for _ in 0..5 {
+        let output = stopped(&Project::new(&files), &["spell", "."], &on, "overflow");
+        for name in names {
+            assert_left_out(&output, "spell", name);
+        }
+        assert!(text(&output).contains("good.md"), "{}", text(&output));
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn a_config_that_can_only_be_read_once_is_not_lost() {
+    let project = Project::new(&[("out.txt", "a  \n"), ("in.txt", "a  \n")]);
+    let mut child = project
+        .command(&["check", "--fix", "--config", "/dev/stdin", "."])
+        .env("RASP_CRASH_ON", "check=in.txt")
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    child
+        .stdin
+        .take()
+        .unwrap()
+        .write_all(b"[files]\nexclude = [\"out.txt\"]\n")
+        .unwrap();
+    let output = child.wait_with_output().unwrap();
+    assert_left_out(&output, "check", "in.txt");
+    assert!(
+        text(&output).contains("can only be read once"),
+        "{}",
+        text(&output)
+    );
+    assert_eq!(project.read("out.txt"), "a  \n");
+}
+
 fn assert_stops_what_does_not_end(cases: [(&[&str], &str, &str); 2]) {
     let project = Project::new(&[
         ("rasp.toml", "[limits]\ntimeout = 5\n"),

@@ -1419,6 +1419,31 @@ fn mcp_keeps_answering_during_a_call_and_drops_a_cancelled_one() {
     assert_eq!(ids(&left), [2]);
 }
 
+#[cfg(unix)]
+#[test]
+fn mcp_stops_writing_when_a_fix_is_cancelled() {
+    let dir = git_repo();
+    let files: Vec<_> = (0..3000)
+        .map(|number| dir.path().join(format!("file{number}.txt")))
+        .collect();
+    for file in &files {
+        std::fs::write(file, "a  \n".repeat(2000)).unwrap();
+    }
+    let replies = talk(
+        dir.path(),
+        &[
+            json!({ "jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": { "name": "fix", "arguments": {} } }),
+            json!({ "jsonrpc": "2.0", "method": "notifications/cancelled", "params": { "requestId": 1 } }),
+        ],
+    );
+    assert!(replies.is_empty(), "{replies:?}");
+    let written = files
+        .iter()
+        .filter(|file| std::fs::read(file).unwrap().starts_with(b"a\n"))
+        .count();
+    assert!(written < files.len() / 2, "{written}");
+}
+
 #[test]
 fn mcp_works_in_a_folder_without_git_or_rasp_toml() {
     let dir = tempfile::tempdir().unwrap();

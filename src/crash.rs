@@ -1,12 +1,13 @@
 mod watch;
 
 use std::collections::HashSet;
+use std::ffi::OsStr;
 use std::io::{IsTerminal as _, Write as _};
 use std::panic::PanicHookInfo;
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::mpsc::{Receiver, Sender, channel};
+use std::sync::mpsc::{Receiver, Sender, channel, sync_channel};
 #[cfg(unix)]
 use std::sync::{Arc, LazyLock};
 use std::sync::{Mutex, PoisonError, RwLockWriteGuard};
@@ -322,20 +323,32 @@ struct Hush {
     over: Sender<()>,
 }
 
+fn start_thread(name: &str, run: impl FnOnce() + Send + 'static) -> std::io::Result<()> {
+    let (ready, is_ready) = sync_channel(0);
+    drop(
+        std::thread::Builder::new()
+            .name(name.to_owned())
+            .spawn(move || {
+                _ = ready.send(());
+                run();
+            })?,
+    );
+    _ = is_ready.recv();
+    Ok(())
+}
+
 fn watch_printing() {
     let (ask, asked) = channel::<Hush>();
-    let watching = std::thread::Builder::new()
-        .name("rasp-stdout".to_owned())
-        .spawn(move || {
-            for hush in asked {
-                let out = std::io::stdout().lock();
-                if hush.held.send(()).is_ok() {
-                    _ = hush.until.recv();
-                }
-                drop(out);
-                _ = hush.over.send(());
+    let watching = start_thread("rasp-stdout", move || {
+        for hush in asked {
+            let out = std::io::stdout().lock();
+            if hush.held.send(()).is_ok() {
+                _ = hush.until.recv();
             }
-        });
+            drop(out);
+            _ = hush.over.send(());
+        }
+    });
     if watching.is_ok() {
         *PRINTING.lock().unwrap_or_else(PoisonError::into_inner) = Some(ask);
     }
@@ -411,6 +424,12 @@ fn restart(suspects: Vec<Suspect>, rounds: usize, written: RwLockWriteGuard<'_, 
             crashes.push(crash);
         }
     }
+    if let Some(input) = std::env::args_os()
+        .skip(1)
+        .find(|input| is_read_once(input))
+    {
+        anyhow::bail!("{} can only be read once", Path::new(&input).display());
+    }
     let state = serde_json::to_vec(&Earlier {
         crashes,
         suspects,
@@ -429,6 +448,27 @@ fn restart(suspects: Vec<Suspect>, rounds: usize, written: RwLockWriteGuard<'_, 
         stay_here();
     }
     Err(replace_with(&mut command).into())
+}
+
+#[cfg(unix)]
+fn is_read_once(argument: &OsStr) -> bool {
+    use std::os::unix::ffi::OsStrExt as _;
+    use std::os::unix::fs::FileTypeExt as _;
+    let bytes = argument.as_bytes();
+    let value = bytes
+        .iter()
+        .position(|byte| *byte == b'=')
+        .and_then(|at| bytes.get(at + 1..))
+        .unwrap_or_default();
+    [argument, OsStr::from_bytes(value)].iter().any(|path| {
+        std::fs::metadata(path)
+            .is_ok_and(|found| found.file_type().is_fifo() || found.file_type().is_socket())
+    })
+}
+
+#[cfg(not(unix))]
+const fn is_read_once(_: &OsStr) -> bool {
+    false
 }
 
 pub(crate) fn in_a_temporary_place<T>(

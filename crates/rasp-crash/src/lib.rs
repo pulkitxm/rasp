@@ -173,6 +173,14 @@ pub fn before_first(run: fn()) {
     _ = BEFORE_FIRST.set(run);
 }
 
+pub fn prepare() {
+    FIRST.call_once(|| {
+        if let Some(run) = BEFORE_FIRST.get() {
+            run();
+        }
+    });
+}
+
 fn turn(engine: &str, path: &Path) -> Turn {
     let Some(known) = KNOWN.get().filter(|known| !known.suspects.is_empty()) else {
         return Turn::Free;
@@ -191,11 +199,7 @@ fn turn(engine: &str, path: &Path) -> Turn {
 }
 
 fn start(engine: &'static str, path: &Path, optional: bool) -> Working {
-    FIRST.call_once(|| {
-        if let Some(run) = BEFORE_FIRST.get() {
-            run();
-        }
-    });
+    prepare();
     let turn = turn(engine, path);
     let new = Work {
         engine,

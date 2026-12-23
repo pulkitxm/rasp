@@ -14,11 +14,7 @@ const LEAST_GROWTH: u64 = 256 << 20;
 pub(super) fn start() {
     #[cfg(unix)]
     drop(aborts::watch());
-    drop(
-        std::thread::Builder::new()
-            .name("rasp-clock".to_owned())
-            .spawn(clock),
-    );
+    drop(super::start_thread("rasp-clock", || clock()));
 }
 
 struct Seen {
@@ -136,7 +132,6 @@ const fn used_up(total: u64, free: u64, own: u64, grown: u64) -> bool {
 mod aborts {
     use std::io::{Read as _, Write as _};
     use std::os::fd::AsFd as _;
-    use std::sync::mpsc::sync_channel;
 
     use nix::fcntl::{FcntlArg, OFlag, fcntl};
     use signal_hook::consts::SIGABRT;
@@ -152,23 +147,17 @@ mod aborts {
         while full.write(&[0]).is_ok() {}
         _ = register(SIGABRT, hold)?;
         _ = fcntl(full.as_fd(), FcntlArg::F_SETFL(OFlag::empty()))?;
-        let (ready, started) = sync_channel(0);
-        drop(
-            std::thread::Builder::new()
-                .name("rasp-aborts".to_owned())
-                .spawn(move || {
-                    let reserve = std::hint::black_box(Vec::<u8>::with_capacity(super::RESERVE));
-                    _ = ready.send(());
-                    if told.read_exact(&mut [0]).is_ok() {
-                        drop(reserve);
-                        crate::crash::aborted();
-                    }
-                    let _open = (drain, full);
-                    crate::crash::stay_here();
-                })?,
-        );
-        _ = started.recv();
-        Ok(())
+        let mut reserve = Vec::<u8>::new();
+        _ = reserve.try_reserve_exact(super::RESERVE);
+        crate::crash::start_thread("rasp-aborts", move || {
+            let reserve = std::hint::black_box(reserve);
+            if told.read_exact(&mut [0]).is_ok() {
+                drop(reserve);
+                crate::crash::aborted();
+            }
+            let _open = (drain, full);
+            crate::crash::stay_here();
+        })
     }
 }
 

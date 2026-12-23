@@ -291,6 +291,7 @@ fn worker_threads() -> usize {
 }
 
 static WORKERS: LazyLock<Result<rayon::ThreadPool, String>> = LazyLock::new(|| {
+    rasp_crash::prepare();
     let pool = || rayon::ThreadPoolBuilder::new().num_threads(worker_threads());
     pool()
         .stack_size(STACK_SIZE)
