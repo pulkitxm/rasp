@@ -76,7 +76,10 @@ pub(super) fn policy(rule: &str) -> Policy {
         "incompatible_concurrency_annotation" => changes(&[], &["@", "preconcurrency"]),
         "legacy_constant" => changes(&[NAME, "(", ")"], &[NAME, "."]),
         "legacy_constructor" => changes(&[NAME], &[NAME, ":"]),
-        "lower_acl_than_parent" => changes(&["public", "open", "package", "internal"], &["public"]),
+        "lower_acl_than_parent" => changes(
+            &["public", "open", "package", "internal", "(", "set", ")"],
+            &["public"],
+        ),
         "legacy_cggeometry_functions" => changes(
             &[NAME, "(", ")", ",", "."],
             &[NAME, ".", "(", ")", ":", ","],
@@ -135,7 +138,7 @@ pub(super) fn policy(rule: &str) -> Policy {
             ],
             &["?", "!", "[", "]", ":", "(", ")"],
         ),
-        "toggle_bool" => changes(&["=", "!", NAME, ".", "self"], &[".", "toggle", "(", ")"]),
+        "toggle_bool" => changes(&[ANY], &[".", "toggle", "(", ")"]),
         "trailing_comma" => changes(&[","], &[","]),
         "trailing_semicolon" => changes(&[";"], &[]),
         "unneeded_break_in_switch" => changes(&["break", ";"], &[]),

@@ -65,6 +65,16 @@ mod tests {
     }
 
     #[test]
+    fn shortens_a_subscripted_or_optional_target() {
+        for (source, expected) in [
+            ("a[i].b = !a[i].b", "a[i].b.toggle()"),
+            ("a[0]?.b = !a[0]?.b", "a[0]?.b.toggle()"),
+        ] {
+            assert_eq!(fixed("toggle_bool", source), expected);
+        }
+    }
+
+    #[test]
     fn ignores_other_values() {
         assert_marked("toggle_bool", "", "a = !b\na = !a && b\na.b = !b");
     }

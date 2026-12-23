@@ -113,6 +113,14 @@ mod tests {
     }
 
     #[test]
+    fn a_setter_level_above_its_type_is_removed() {
+        assert_eq!(
+            fixed(RULE, "private struct S { internal(set) var a = 0 }\n"),
+            "private struct S { var a = 0 }\n"
+        );
+    }
+
+    #[test]
     fn open_becomes_public() {
         assert_eq!(
             fixed(RULE, "public class A { open func b() {} }\n"),
