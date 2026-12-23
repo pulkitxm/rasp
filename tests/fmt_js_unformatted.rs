@@ -2574,6 +2574,36 @@ typeof (<A /> // c
 );
 ";
 
+const COMMENTS_IN_FRONT_OF_A_NULLABLE_TYPE: &str = "let a: (
+// c
+B | null)[];
+type I = A<(
+// c
+B | null)[]>;
+function f(a: (
+// c
+B | null)[], b) {}
+type I = C & (
+// c
+B | null)[];
+type I = A extends B ? (
+// c
+C<D> | null)[] : E;
+type I = keyof (
+// c
+{ a: b } | null);
+let a: ( // c
+B | null)[];
+let a: ( /* c */
+B | null)[];
+let a: ( /* c */ B | null)[];
+let a: (
+/* c */ B | null)[];
+let a: (B | null
+// c
+)[];
+";
+
 const SHORT_CHAINS: &str = "res.status(401).json({ aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa: 1, bbbbbbbbbbbbbbbbbbbbbbbbbbbbbb: 2 });
 const a = { b: jest.fn().mockReturnValue({ aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa: () => 1, bbbbbbbbbbbbbbbbbbbb: 2 }) };
 this.a(1).json({ aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa: 1, bbbbbbbbbbbbbbbbbbbbbbbbbbbbbb: 2 });
@@ -3525,6 +3555,11 @@ fn a_line_comment_in_the_head_of_a_loop_goes_into_the_body() {
 #[test]
 fn comments_behind_the_parent_of_jsx_stay_out_of_its_parentheses() {
     assert_matches_prettier("a.tsx", COMMENTS_BEHIND_THE_PARENT_OF_JSX);
+}
+
+#[test]
+fn comments_in_front_of_a_nullable_type_stay_out_of_its_parentheses() {
+    assert_matches_prettier("a.ts", COMMENTS_IN_FRONT_OF_A_NULLABLE_TYPE);
 }
 
 fn assert_keeps(name: &str, source: &str) {

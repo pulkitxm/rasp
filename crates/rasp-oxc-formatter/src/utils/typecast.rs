@@ -38,7 +38,7 @@ use crate::{
         prelude::*,
         trivia::{FormatLeadingComments, format_leading_comments, format_trailing_comments},
     },
-    print::write_comments_before_closing_paren,
+    print::{is_hug_shape, write_comments_before_closing_paren},
     utils::{
         format_node_without_trailing_comments::format_content_without_comments_after,
         suppressed::FormatSuppressedNode,
@@ -446,11 +446,15 @@ pub fn format_outer_leading_comments_and_open_paren(
 
 /// How many of a node's leading comments (in source order, up to `start`) print outside its kept parentheses:
 /// up to the last one with a `(` after it, then, as a member of a union or an intersection, the own-line ones following them.
+/// All of them if the last one ends its line in front of a union that hugs: `(⏎ // c⏎ A | null)[]`.
 pub fn outer_leading_comments_len(
     leading: &[Comment],
     union: &AstNode<'_, '_, TSUnionType<'_>>,
     f: &JsFormatter<'_, '_>,
 ) -> usize {
+    if is_hug_shape(&union.types) && leading.last().is_some_and(Comment::followed_by_newline) {
+        return leading.len();
+    }
     let mut outside_len = 0;
     for (index, comment) in leading.iter().enumerate() {
         let gap_end = leading.get(index + 1).map_or(union.span.start, |next| next.span.start);

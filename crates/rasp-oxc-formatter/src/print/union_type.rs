@@ -386,9 +386,8 @@ pub fn is_line_ending_trailing_jsdoc_comment(comment: &Comment) -> bool {
     is_jsdoc_comment(comment) && !comment.preceded_by_newline() && comment.followed_by_newline()
 }
 
-pub fn should_hug_type(node: &AstNode<'_, '_, TSUnionType<'_>>, f: &JsFormatter<'_, '_>) -> bool {
-    let types = &node.types;
-
+/// The members of a union that prints on one line, whatever its comments are: `A | null`
+pub fn is_hug_shape(types: &[TSType<'_>]) -> bool {
     if types.len() == 1 {
         return true;
     }
@@ -405,7 +404,17 @@ pub fn should_hug_type(node: &AstNode<'_, '_, TSUnionType<'_>>, f: &JsFormatter<
         .filter(|t| matches!(t, TSType::TSVoidKeyword(_) | TSType::TSNullKeyword(_)))
         .count();
 
-    if types.len() - 1 != void_count {
+    types.len() - 1 == void_count
+}
+
+pub fn should_hug_type(node: &AstNode<'_, '_, TSUnionType<'_>>, f: &JsFormatter<'_, '_>) -> bool {
+    let types = &node.types;
+
+    if types.len() == 1 {
+        return true;
+    }
+
+    if !is_hug_shape(types) {
         return false;
     }
 
