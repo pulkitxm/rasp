@@ -6,6 +6,7 @@ fn findings(sources: &[(&str, &str)]) -> Vec<(String, usize, String)> {
         .map(|(name, text)| Source { name, text })
         .collect();
     vet(&files)
+        .unwrap_or_default()
         .into_iter()
         .map(|finding| (finding.file, finding.line, finding.message))
         .collect()

@@ -1,8 +1,10 @@
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
 use serde::Deserialize;
+
+const ASKED_OFFLINE: [&str; 4] = ["offline mode", "--offline", "net.offline", "dns error"];
 
 type Compiled = (String, String, String, bool);
 
@@ -114,39 +116,54 @@ impl Built {
     }
 }
 
-pub(super) fn crates(cargo: &Path, workspace: &Path, online: bool, built: &Built) -> Vec<String> {
-    let Ok(output) = super::cargo(cargo, online)
+pub(super) fn crates(
+    cargo: &Path,
+    workspace: &Path,
+    online: bool,
+    built: &Built,
+    files: impl Iterator<Item = PathBuf>,
+) -> Option<Vec<String>> {
+    let output = super::cargo(cargo, online)
         .args(["metadata", "--no-deps", "--format-version", "1"])
         .current_dir(workspace)
         .output()
-    else {
-        return Vec::new();
-    };
-    let Ok(metadata) = serde_json::from_slice::<Metadata>(&output.stdout) else {
-        return Vec::new();
-    };
-    let base = dunce::canonicalize(workspace).unwrap_or_else(|_| workspace.to_path_buf());
-    let mut names: Vec<String> = metadata
+        .ok()?;
+    let metadata: Metadata = serde_json::from_slice(&output.stdout).ok()?;
+    let real = |path: &Path| dunce::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
+    let base = real(workspace);
+    let packages: BTreeMap<PathBuf, &Package> = metadata
         .packages
         .iter()
-        .filter(|package| !built.covers(package))
         .map(|package| {
             let dir = package.manifest_path.parent().unwrap_or(&base);
-            let dir = dunce::canonicalize(dir).unwrap_or_else(|_| dir.to_path_buf());
-            match dir.strip_prefix(&base) {
-                Ok(rel) if !rel.as_os_str().is_empty() && !rel.ends_with(&package.name) => {
-                    format!(
-                        "{} ({})",
-                        package.name,
-                        rel.to_string_lossy().replace('\\', "/")
-                    )
-                }
-                _ => package.name.clone(),
+            (real(dir), package)
+        })
+        .collect();
+    let folders: BTreeSet<PathBuf> = files
+        .filter_map(|file| file.parent().map(Path::to_path_buf))
+        .collect();
+    let asked: BTreeSet<&Path> = folders
+        .iter()
+        .map(|folder| real(folder))
+        .filter_map(|folder| {
+            let above = folder.ancestors().find(|dir| packages.contains_key(*dir))?;
+            packages.get_key_value(above).map(|(dir, _)| dir.as_path())
+        })
+        .collect();
+    let mut names: Vec<String> = packages
+        .iter()
+        .filter(|(dir, _)| asked.is_empty() || asked.contains(dir.as_path()))
+        .filter(|(_, package)| !built.covers(package))
+        .map(|(dir, package)| match dir.strip_prefix(&base) {
+            Ok(rel) if !rel.as_os_str().is_empty() && !rel.ends_with(&package.name) => {
+                let rel = rel.to_string_lossy().replace('\\', "/");
+                format!("{} ({rel})", package.name)
             }
+            _ => package.name.clone(),
         })
         .collect();
     names.sort_unstable();
-    names
+    Some(names)
 }
 
 pub(super) fn cargo_offline(command: &mut Command) {
@@ -158,13 +175,16 @@ pub(super) fn cargo_offline(command: &mut Command) {
 pub(super) fn hint(online: bool, stderr: &str) -> String {
     let advice = stderr
         .lines()
-        .find_map(|line| line.strip_prefix("help: run `rustup "))
-        .map(|line| format!("; run `rustup {line}"));
-    if let Some(advice) = advice {
-        advice
-    } else if !online && (stderr.contains("offline") || stderr.contains("dns error")) {
-        "; rasp lint runs cargo offline, so run `cargo fetch` first or pass --online".to_owned()
-    } else {
-        String::new()
-    }
+        .find_map(|line| line.strip_prefix("help: run `rustup "));
+    advice.map_or_else(
+        || {
+            if !online && ASKED_OFFLINE.iter().any(|told| stderr.contains(told)) {
+                "; rasp lint runs cargo offline, so run `cargo fetch` first or pass --online"
+                    .to_owned()
+            } else {
+                String::new()
+            }
+        },
+        |line| format!("; run `rustup {line}"),
+    )
 }

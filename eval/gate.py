@@ -195,10 +195,10 @@ def detail(result, failure):
 
 def check(repo, baseline, downloads=False):
     path = run.clone(repo)
-    if downloads:
-        for note in online.prepare(path):
-            print(f"{repo['name']}: {note}", flush=True)
     try:
+        if downloads:
+            for note in online.prepare(path):
+                print(f"{repo['name']}: {note}", flush=True)
         result = sweep.sweep_repo(repo["name"], path, {"commit": repo["commit"]})
         failures = [
             {**failure, "detail": detail(result, failure)}

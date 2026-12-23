@@ -133,11 +133,15 @@ impl std::fmt::Display for FileFailure {
 impl std::error::Error for FileFailure {}
 
 pub(crate) fn left_unchecked(linter: Linter, error: &anyhow::Error) -> bool {
-    let harmless = error.is::<FixFailure>()
-        || error
-            .downcast_ref::<FileFailure>()
-            .is_some_and(|failure| failure.tool == golang::TIDY);
-    matches!(linter, Linter::Govet | Linter::Clippy | Linter::Rubocop) && !harmless
+    matches!(linter, Linter::Govet | Linter::Clippy | Linter::Rubocop)
+        && !error.is::<FixFailure>()
+        && !is_untidied(error)
+}
+
+pub(crate) fn is_untidied(error: &anyhow::Error) -> bool {
+    error
+        .downcast_ref::<FileFailure>()
+        .is_some_and(|failure| failure.tool == golang::TIDY)
 }
 
 #[derive(Debug)]

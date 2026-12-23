@@ -16,7 +16,8 @@ pub(super) struct Partial {
 
 #[derive(Deserialize)]
 pub(super) struct Missing {
-    missing: Vec<String>,
+    #[serde(rename = "missing")]
+    gems: Vec<String>,
     unlisted: Vec<String>,
     skipped: Vec<String>,
     syntax_only: bool,
@@ -78,30 +79,30 @@ impl Missing {
     }
 
     pub(super) fn reason(&self, root: &Path, config: &str) -> String {
-        let mut reason = format!("{} did not load, so ", listed(&self.missing));
-        reason.push_str(&if self.syntax_only {
+        let left = if self.syntax_only {
             "only the syntax of Ruby files was checked".to_owned()
         } else {
             format!("neither its cops nor {} ran", self.skipped.join(", "))
-        });
+        };
         let gems: Vec<String> = self
-            .missing
+            .gems
             .iter()
             .filter(|name| !name.starts_with('.') && !self.unlisted.contains(name))
             .map(|name| name.replace('/', "-"))
             .collect();
-        if !gems.is_empty() {
-            reason.push_str(&format!("; run `gem install {}`", gems.join(" ")));
-        }
-        if !self.unlisted.is_empty() {
-            reason.push_str(&format!(
-                "; list {} under `plugins` in {config}",
-                listed(&self.unlisted)
-            ));
-        }
-        if let Some(hint) = bundle_hint(root) {
-            reason.push_str(&format!(" ({hint})"));
-        }
-        reason
+        let install = if gems.is_empty() {
+            String::new()
+        } else {
+            format!("; run `gem install {}`", gems.join(" "))
+        };
+        let list = if self.unlisted.is_empty() {
+            String::new()
+        } else {
+            let names = listed(&self.unlisted);
+            format!("; list {names} under `plugins` in {config}")
+        };
+        let hint = bundle_hint(root).map_or_default(|hint| format!(" ({hint})"));
+        let names = listed(&self.gems);
+        format!("{names} did not load, so {left}{install}{list}{hint}")
     }
 }

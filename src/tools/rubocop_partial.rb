@@ -4,7 +4,8 @@ module Partial
   DIRECTIVES = [
     'Lint/CopDirectiveSyntax',
     'Lint/RedundantCopDisableDirective',
-    'Lint/RedundantCopEnableDirective'
+    'Lint/RedundantCopEnableDirective',
+    'Migration/DepartmentName'
   ].freeze
   OWN_COPS_ONLY = {
     'rubocop-capybara' => [],
@@ -89,19 +90,20 @@ module Partial
       raise if e.is_a?(RuboCop::Error) && !plugin
       raise if e.is_a?(StandardError) && !plugin && missing.empty?
 
-      nested = e.path if e.is_a?(::LoadError) && own_cops(e.path)
-      note(nested || name)
+      note(e.path) if e.is_a?(::LoadError) && own_cops(e.path)
+      told = " (#{e.message.lines.first.to_s.strip})" if name.start_with?('.') && e.is_a?(StandardError)
+      note("#{name}#{told}")
       nil
     end
-
-    private
 
     def own_cops(name)
       OWN_COPS_ONLY[name.to_s.tr('/', '-')]
     end
 
+    private
+
     def report
-      own = missing.map { |name| name.start_with?('.') ? [] : own_cops(name) }
+      own = missing.map { |name| own_cops(name) }
       {
         'missing' => missing,
         'unlisted' => unlisted,
@@ -115,6 +117,15 @@ module Partial
       excludes = RAILS_EXCLUDES.map { |glob| File.expand_path(glob) }
       all['Exclude'] = Array(all['Exclude']) | excludes
       all['ActiveSupportExtensionsEnabled'] = true
+      RuboCop::Cop::Base.prepend(Migrated)
+    end
+  end
+
+  module Migrated
+    def relevant_file?(file)
+      last = config.for_all_cops['MigratedSchemaVersion']
+      version = File.basename(file.to_s)[/\d{14}/]
+      super && !(last && version && version <= last.to_s)
     end
   end
 
@@ -152,12 +163,14 @@ module Partial
     private
 
     def alert_about_unrecognized_cops(names)
-      return unless Partial.missing.empty?
+      return if Partial.missing.any? { |name| Partial.own_cops(name).nil? }
 
       loaded = RuboCop::Cop::Registry.global.departments.map(&:to_s)
-      absent = Partial::DEPARTMENTS.except(*loaded)
+      absent = Partial::DEPARTMENTS.reject { |name, _| loaded.include?(name) }
       of_plugins, others = names.partition { |name| absent.key?(name.split('/').first) }
-      of_plugins.each { |name| Partial.note_unlisted(absent[name.split('/').first]) }
+      if Partial.missing.empty?
+        of_plugins.each { |name| Partial.note_unlisted(absent[name.split('/').first]) }
+      end
       super(others)
     end
   end

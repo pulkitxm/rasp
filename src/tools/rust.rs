@@ -501,6 +501,7 @@ fn clippy(
     root: &Path,
     workspace: &Path,
     online: bool,
+    wanted: &BTreeSet<String>,
     fixes: &mut Fixes,
 ) -> Result<Checked> {
     let lock = workspace.join("Cargo.lock");
@@ -556,16 +557,18 @@ fn clippy(
         if reason != "compiler-message" || !matches!(message.level.as_str(), "error" | "warning") {
             continue;
         }
-        if message.level == "error" {
+        let span = message.spans.iter().find(|span| span.is_primary);
+        let path = span.map(|span| crate::engine::relative(root, &workspace.join(&span.file_name)));
+        let shown = path.as_ref().is_some_and(|path| wanted.contains(path));
+        if shown && message.level == "error" {
             built.refused(line);
         }
         if !seen.insert(message.rendered.clone().unwrap_or_else(|| line.to_owned())) {
             continue;
         }
-        let Some(span) = message.spans.iter().find(|span| span.is_primary) else {
+        let (Some(span), Some(path)) = (span, path) else {
             continue;
         };
-        let path = crate::engine::relative(root, &workspace.join(&span.file_name));
         let code = message
             .code
             .as_ref()
@@ -603,11 +606,12 @@ fn clippy(
     }
     let unchecked = (!output.status.success())
         .then(|| {
-            let crates = unchecked::crates(program, workspace, online, &built);
-            let named = match crates.as_slice() {
-                [] if found.is_empty() => String::new(),
-                [] => return None,
-                crates => format!("; unchecked crates: {}", crates.join(", ")),
+            let files = wanted.iter().map(|path| root.join(path));
+            let crates = unchecked::crates(program, workspace, online, &built, files);
+            let named = match crates.as_deref() {
+                None => String::new(),
+                Some([]) => return None,
+                Some(crates) => format!("; unchecked crates: {}", crates.join(", ")),
             };
             Some(format!(
                 "cargo clippy failed in {}: {}{}{named}",
@@ -660,14 +664,28 @@ fn fix_workspace(
 ) -> Result<usize> {
     let mut fixed = BTreeSet::new();
     let mut offered = Fixes::default();
-    drop(clippy(program, root, workspace, online, &mut offered)?);
+    drop(clippy(
+        program,
+        root,
+        workspace,
+        online,
+        wanted,
+        &mut offered,
+    )?);
     let known = offered.broken.clone();
     for _ in 0..FIX_PASSES {
         let mut edits = apply(root, workspace, wanted, offered)?;
         offered = Fixes::default();
         while !edits.is_empty() {
             offered = Fixes::default();
-            drop(clippy(program, root, workspace, online, &mut offered)?);
+            drop(clippy(
+                program,
+                root,
+                workspace,
+                online,
+                wanted,
+                &mut offered,
+            )?);
             let new = &offered.broken - &known;
             if new.is_empty() {
                 break;
@@ -760,7 +778,14 @@ pub(crate) fn lint(root: &Path, files: &[PathBuf], online: bool) -> Linted {
     let mut linted = Linted::default();
     let (workspaces, lost) = workspaces(&program, files, online);
     for workspace in workspaces {
-        let checked = clippy(&program, root, &workspace, online, &mut Fixes::default());
+        let checked = clippy(
+            &program,
+            root,
+            &workspace,
+            online,
+            &wanted,
+            &mut Fixes::default(),
+        );
         let unchecked = match checked {
             Ok(checked) => {
                 linted.found.extend(

@@ -48,9 +48,14 @@ impl Project {
     }
 
     fn lint(&self, env: &[(&str, &Path)]) -> Report {
+        self.lint_paths(&["."], env)
+    }
+
+    fn lint_paths(&self, paths: &[&str], env: &[(&str, &Path)]) -> Report {
         let mut command = Command::new(env!("CARGO_BIN_EXE_rasp"));
         _ = command
-            .args(["lint", "--output-format", "json", "."])
+            .args(["lint", "--output-format", "json"])
+            .args(paths)
             .current_dir(self.root())
             .env("NO_COLOR", "1")
             .env_remove("GITHUB_ACTIONS")
@@ -144,7 +149,7 @@ fn packages_whose_modules_are_there_are_vetted_and_the_others_are_named() {
         panic!("{:?}", report.failed);
     };
     assert!(
-        failure.ends_with("; only checked without types: needs it/..., tested (tests)"),
+        failure.ends_with("; only checked without types: needs it/..., tested (tests); not checked that go.mod is tidy"),
         "{failure}"
     );
     assert_eq!(report.code, Some(1));
@@ -163,7 +168,8 @@ fn a_module_for_a_newer_go_is_checked_without_types_and_is_not_clean() {
     assert!(
         report.failed[0].contains("1.999")
             && report.failed[0].contains("run `go mod download` first or pass --online")
-            && report.failed[0].ends_with("; only checked without types: ./..."),
+            && report.failed[0]
+                .ends_with("; only checked without types: ./...; not checked that go.mod is tidy"),
         "{:?}",
         report.failed
     );
@@ -194,6 +200,83 @@ fn a_module_left_out_of_go_work_is_vetted_on_its_own() {
         report.failed
     );
     assert!(report.failed.is_empty(), "{:?}", report.failed);
+}
+
+#[test]
+fn a_folder_or_file_whose_modules_are_there_gets_all_of_go_vet() {
+    let Some(go) = official("RASP_PARITY_GO", "go") else {
+        return;
+    };
+    let cache = empty();
+    let project = go_project(&go_files());
+    let env: [(&str, &Path); 2] = [("RASP_GO", &go), ("GOMODCACHE", cache.path())];
+    for path in ["whole", "whole/a.go"] {
+        let report = project.lint_paths(&[path], &env);
+        assert_eq!(report.rules, ["whole/a.go:6 govet/printf"], "{path}");
+        assert!(
+            report
+                .failed
+                .iter()
+                .all(|failure| failure.starts_with("go mod tidy ")),
+            "{:?}",
+            report.failed
+        );
+        assert_eq!(report.code, Some(1), "{}", report.stderr);
+    }
+    let report = project.lint_paths(&["needs it"], &env);
+    assert!(
+        report.failed[0].contains("only checked without types: needs it/...")
+            && report.failed[0].ends_with("; not checked that go.mod is tidy"),
+        "{:?}",
+        report.failed
+    );
+    assert_eq!(report.code, Some(1));
+}
+
+#[test]
+fn a_folder_with_only_tests_keeps_its_types_and_a_broken_compiler_is_told_too() {
+    let Some(go) = official("RASP_PARITY_GO", "go") else {
+        return;
+    };
+    let cache = empty();
+    let mut files = go_files();
+    files.push((
+        "e2e/a_test.go",
+        "package e2e\n\nimport \"testing\"\n\nfunc TestA(t *testing.T) {\n\tt.Errorf(\"%d\", \"x\")\n}\n".to_owned(),
+    ));
+    let env: [(&str, &Path); 2] = [("RASP_GO", &go), ("GOMODCACHE", cache.path())];
+    let report = go_project(&files).lint(&env);
+    assert!(
+        report
+            .rules
+            .contains(&"e2e/a_test.go:6 govet/printf".to_owned()),
+        "{:?}",
+        report.rules
+    );
+    files.push((
+        "native/a.go",
+        "package native\n\n// int one(void) { return 1; }\nimport \"C\"\n\nvar One = C.one()\n"
+            .to_owned(),
+    ));
+    let compiler = Path::new("no-such-compiler");
+    let report = go_project(&files).lint(&[
+        env[0],
+        env[1],
+        ("CC", compiler),
+        ("CGO_ENABLED", Path::new("1")),
+    ]);
+    assert!(
+        report.failed[0].contains("no-such-compiler"),
+        "{:?}",
+        report.failed
+    );
+    assert!(
+        report.failed[0]
+            .contains("only checked without types: native, needs it/..., tested (tests)"),
+        "{:?}",
+        report.failed
+    );
+    assert_eq!(report.code, Some(1));
 }
 
 const EQUAL: &str = "pub fn f(v: i32) -> bool {\n    v == v\n}\n";
@@ -320,6 +403,104 @@ fn a_crate_that_its_workspace_does_not_know_is_named() {
     assert_eq!(report.code, Some(1));
 }
 
+const GONE: &str = "pub fn g() {\n    gone()\n}\n";
+
+#[test]
+fn a_crate_whose_error_is_not_among_the_findings_is_named() {
+    let unseen = Project::new(&[
+        ("Cargo.toml", &package("app", "")),
+        ("src/lib.rs", "mod x;\nmod y;\n"),
+        ("src/x.rs", GONE),
+        ("src/y.rs", EQUAL),
+    ]);
+    let report = unseen.lint_paths(&["src/y.rs"], &[]);
+    assert!(report.rules.is_empty(), "{:?}", report.rules);
+    assert!(
+        report.failed[0].ends_with("; unchecked crates: app"),
+        "{:?}",
+        report.failed
+    );
+    assert_eq!(report.code, Some(2));
+    let generated = Project::new(&[
+        ("Cargo.toml", &package("app", "")),
+        (
+            "build.rs",
+            "fn main() {\n    let dir = std::env::var(\"OUT_DIR\").unwrap();\n    std::fs::write(dir + \"/g.rs\", \"pub fn g() { gone() }\").unwrap();\n}\n",
+        ),
+        (
+            "src/lib.rs",
+            "include!(concat!(env!(\"OUT_DIR\"), \"/g.rs\"));\n",
+        ),
+    ]);
+    let spanless = Project::new(&[
+        ("Cargo.toml", &package("app", "")),
+        ("src/main.rs", "#![no_std]\n#![no_main]\n"),
+    ]);
+    for project in [generated, spanless] {
+        let report = project.lint(&[]);
+        assert!(
+            report.failed[0].ends_with("; unchecked crates: app"),
+            "{:?}",
+            report.failed
+        );
+        assert_eq!(report.code, Some(1));
+    }
+}
+
+#[test]
+fn a_crate_nobody_asked_about_does_not_stop_the_others() {
+    let project = Project::new(&[
+        (
+            "Cargo.toml",
+            "[workspace]\nresolver = \"2\"\nmembers = [\"a\", \"b\"]\n",
+        ),
+        ("a/Cargo.toml", &package("a", "")),
+        ("a/src/lib.rs", EQUAL),
+        ("b/Cargo.toml", &package("b", "")),
+        ("b/src/lib.rs", GONE),
+    ]);
+    let report = project.lint_paths(&["a"], &[]);
+    assert_eq!(report.rules, ["a/src/lib.rs:2 clippy/eq_op"]);
+    assert!(report.failed.is_empty(), "{:?}", report.failed);
+}
+
+#[test]
+fn packages_go_refuses_or_that_do_not_parse_are_named() {
+    let Some(go) = official("RASP_PARITY_GO", "go") else {
+        return;
+    };
+    let cache = empty();
+    let mut files = go_files();
+    for (rel, text) in [
+        ("part~1/a.go", format!("package part\n\n{PRINTF}")),
+        ("syntax/a.go", "package syntax\n\nfunc F( {\n".to_owned()),
+        ("syntax/b.go", format!("package syntax\n\n{PRINTF}")),
+        ("two/a.go", "package two\n".to_owned()),
+        ("two/b.go", "package other\n".to_owned()),
+    ] {
+        files.push((rel, text));
+    }
+    let report = go_project(&files).lint(&[("RASP_GO", &go), ("GOMODCACHE", cache.path())]);
+    assert!(
+        report.failed[0].ends_with("; only checked without types: needs it/..., part~1, tested (tests); not checked: syntax, two; not checked that go.mod is tidy"),
+        "{:?}",
+        report.failed
+    );
+    assert!(
+        report
+            .rules
+            .contains(&"whole/a.go:6 govet/printf".to_owned())
+    );
+    let without = Path::new("no-such-go");
+    let bare = go_project(&files).lint(&[("PATH", without)]);
+    assert_eq!(bare.failed.len(), 2, "{:?}", bare.failed);
+    assert_eq!(
+        bare.failed[0],
+        "go vet could not lint syntax: its Go files cannot be read as one package"
+    );
+    assert_eq!(bare.code, Some(1));
+}
+
 fn ruby(config: &str) -> Option<Report> {
     ruby_with(&[(".rubocop.yml", config)])
 }
@@ -368,7 +549,7 @@ fn the_cops_of_the_plugins_that_loaded_run_and_the_missing_plugin_is_named() {
         assert_eq!(
             report.failed,
             [
-                "rubocop could not lint .rubocop.yml: rubocop-graphql did not load, so neither its cops nor Lint/CopDirectiveSyntax, Lint/RedundantCopDisableDirective, Lint/RedundantCopEnableDirective ran; run `gem install rubocop-graphql`"
+                "rubocop could not lint .rubocop.yml: rubocop-graphql did not load, so neither its cops nor Lint/CopDirectiveSyntax, Lint/RedundantCopDisableDirective, Lint/RedundantCopEnableDirective, Migration/DepartmentName ran; run `gem install rubocop-graphql`"
             ]
         );
         assert_eq!(report.code, Some(1));
@@ -405,6 +586,84 @@ fn a_missing_gem_that_may_configure_every_cop_leaves_only_the_syntax_check() {
     }
 }
 
+#[test]
+fn a_missing_plugin_invents_nothing_and_a_misspelled_cop_is_still_told() {
+    let plugin = "plugins: rubocop-rails\n";
+    let Some(report) = ruby_with(&[
+        (
+            ".rubocop.yml",
+            &format!(
+                "{plugin}AllCops:\n  NewCops: disable\n  SuggestExtensions: false\n  MigratedSchemaVersion: '20250101000000'\n"
+            ),
+        ),
+        ("db/migrate/20200101000000_old.rb", "puts 1  \n"),
+        ("db/migrate/20260101000000_new.rb", "puts 1  \n"),
+        (
+            "app.rb",
+            "# frozen_string_literal: true\n\nputs 1 # rubocop:disable Rails\n",
+        ),
+    ]) else {
+        return;
+    };
+    let about = |path: &str| {
+        report
+            .rules
+            .iter()
+            .filter(|rule| rule.starts_with(path))
+            .count()
+    };
+    assert_eq!(
+        about("db/migrate/20200101000000_old.rb"),
+        0,
+        "{:?}",
+        report.rules
+    );
+    assert!(
+        about("db/migrate/20260101000000_new.rb") > 0,
+        "{:?}",
+        report.rules
+    );
+    assert_eq!(about("app.rb"), 0, "{:?}", report.rules);
+    let report = ruby(&format!(
+        "{plugin}{QUIET}Style/NoSuchCop:\n  Enabled: true\n"
+    ))
+    .unwrap();
+    assert!(
+        report.failed[0].contains("unrecognized cop or department Style/NoSuchCop"),
+        "{:?}",
+        report.failed
+    );
+}
+
+#[test]
+fn a_local_cop_file_that_needs_a_missing_plugin_leaves_only_the_syntax_check() {
+    for (text, told) in [
+        (
+            "require 'rubocop-performance'\n",
+            "rubocop-performance and ./lib/cops.rb",
+        ),
+        ("raise 'boom'\n", "rubocop-graphql and ./lib/cops.rb (boom)"),
+    ] {
+        let plugin = if told.contains("graphql") {
+            "plugins: rubocop-graphql\n"
+        } else {
+            ""
+        };
+        let config = format!("{plugin}require: ./lib/cops.rb\n{QUIET}");
+        let Some(report) = ruby_with(&[(".rubocop.yml", &config), ("lib/cops.rb", text)]) else {
+            return;
+        };
+        assert_eq!(report.rules, ["broken.rb:3 rubocop/Lint/Syntax"], "{told}");
+        assert!(
+            report.failed[0].starts_with(&format!(
+                "rubocop could not lint .rubocop.yml: {told} did not load, so only the syntax"
+            )),
+            "{:?}",
+            report.failed
+        );
+    }
+}
+
 const ENGINE: &str = "engines/an engine/.rubocop.yml";
 
 #[test]
@@ -421,7 +680,7 @@ fn a_nested_config_that_needs_a_missing_gem_leaves_the_other_folders_checked() {
     for (config, reason) in [
         (
             "plugins: rubocop-graphql\n",
-            "rubocop-graphql did not load, so neither its cops nor Lint/CopDirectiveSyntax, Lint/RedundantCopDisableDirective, Lint/RedundantCopEnableDirective ran; run `gem install rubocop-graphql`",
+            "rubocop-graphql did not load, so neither its cops nor Lint/CopDirectiveSyntax, Lint/RedundantCopDisableDirective, Lint/RedundantCopEnableDirective, Migration/DepartmentName ran; run `gem install rubocop-graphql`",
         ),
         (
             "plugins: rubocop-no-such-style\n",

@@ -4,10 +4,10 @@ use std::path::{Path, PathBuf};
 use anyhow::{Error, Result};
 use serde::Deserialize;
 
-use super::{Module, Vetted, is_test, package_dirs, vet_with, vet_without_go};
+use super::{COMPILE, Found, Module, Vetted, is_test, package_dirs, vet_with, vet_without_go};
 
 const ARGUMENTS: usize = 24_000;
-const FIELDS: &str = "-json=ImportPath,Dir,Error,Incomplete,ForTest,GoFiles,CgoFiles,TestGoFiles,XTestGoFiles,EmbedFiles";
+const FIELDS: &str = "-json=ImportPath,Dir,Error,Incomplete,ForTest,Deps,GoFiles,CgoFiles,TestGoFiles,XTestGoFiles,EmbedFiles";
 
 #[derive(Default, Deserialize)]
 #[serde(rename_all = "PascalCase", default)]
@@ -17,17 +17,35 @@ struct Package {
     error: Option<serde::de::IgnoredAny>,
     incomplete: bool,
     for_test: String,
+    deps: Vec<String>,
     go_files: Vec<String>,
     cgo_files: Vec<String>,
     test_go_files: Vec<String>,
     x_test_go_files: Vec<String>,
 }
 
+impl Package {
+    const fn is_broken(&self) -> bool {
+        self.incomplete || self.error.is_some()
+    }
+}
+
 #[derive(Default)]
 struct Loaded {
+    broken: bool,
     code: bool,
     broken_tests: bool,
     tests: Vec<PathBuf>,
+}
+
+impl Loaded {
+    const fn is_whole(&self) -> bool {
+        !self.broken && !self.broken_tests
+    }
+
+    const fn is_typed(&self) -> bool {
+        !self.broken && (self.code || (!self.broken_tests && !self.tests.is_empty()))
+    }
 }
 
 #[derive(Default)]
@@ -38,24 +56,68 @@ struct Split {
     without_test_types: BTreeSet<PathBuf>,
 }
 
-fn loaded(module: &Module<'_>) -> BTreeMap<PathBuf, Loaded> {
-    let mut dirs: BTreeMap<PathBuf, Loaded> = BTreeMap::new();
-    let Ok(output) = module.output(&["list", "-e", "-test", FIELDS, "./..."]) else {
-        return dirs;
+fn is_test_binary(import_path: &str) -> bool {
+    import_path.strip_suffix(".test").is_some()
+}
+
+fn list(module: &Module<'_>, how: &[&str]) -> Vec<Package> {
+    let Ok(output) = module.output(&[&["list", "-e", FIELDS], how, &["./..."]].concat()) else {
+        return Vec::new();
     };
-    let packages = serde_json::Deserializer::from_slice(&output.stdout).into_iter::<Package>();
-    for package in packages.map_while(Result::ok) {
+    serde_json::Deserializer::from_slice(&output.stdout)
+        .into_iter::<Package>()
+        .map_while(Result::ok)
+        .collect()
+}
+
+fn unbuilt(module: &Module<'_>) -> BTreeSet<PathBuf> {
+    let packages = list(module, &["-export", "-deps"]);
+    let broken: BTreeSet<&str> = packages
+        .iter()
+        .filter(|package| package.is_broken())
+        .map(|package| &*package.import_path)
+        .collect();
+    packages
+        .iter()
+        .filter(|package| {
+            broken.contains(&*package.import_path)
+                || package.deps.iter().any(|dep| broken.contains(&**dep))
+        })
+        .filter_map(|package| dunce::canonicalize(&package.dir).ok())
+        .collect()
+}
+
+fn loaded(module: &Module<'_>) -> BTreeMap<PathBuf, Loaded> {
+    let base = dunce::canonicalize(module.dir).unwrap_or_else(|_| module.dir.to_path_buf());
+    let mut dirs: BTreeMap<PathBuf, Loaded> = BTreeMap::new();
+    let packages = list(module, &["-test"]);
+    let refused: Vec<&str> = packages
+        .iter()
+        .filter(|package| package.dir.as_os_str().is_empty())
+        .map(|package| &*package.import_path)
+        .collect();
+    for path in refused {
+        let mut rel = path;
+        while let Some((_, below)) = rel.split_once('/') {
+            rel = below;
+            if base.join(rel).is_dir() {
+                dirs.entry(base.join(rel)).or_default().broken = true;
+                break;
+            }
+        }
+    }
+    for package in &packages {
         let Ok(dir) = dunce::canonicalize(&package.dir) else {
             continue;
         };
-        let broken = package.incomplete || package.error.is_some();
+        let broken = package.is_broken();
         let entry = dirs.entry(dir).or_default();
-        if !package.for_test.is_empty() || package.import_path.ends_with(".test") {
+        if !package.for_test.is_empty() || is_test_binary(&package.import_path) {
             entry.broken_tests |= broken;
             continue;
         }
-        let empty = package.go_files.is_empty() && package.cgo_files.is_empty();
-        entry.code = !broken && !empty;
+        entry.broken = broken;
+        entry.code = !package.go_files.is_empty() || !package.cgo_files.is_empty();
         entry.tests = package
             .test_go_files
             .iter()
@@ -69,11 +131,15 @@ fn loaded(module: &Module<'_>) -> BTreeMap<PathBuf, Loaded> {
 fn split(module: &Path, dirs: &BTreeSet<&Path>, loaded: &BTreeMap<PathBuf, Loaded>) -> Split {
     let mut split = Split::default();
     let base = dunce::canonicalize(module).unwrap_or_else(|_| module.to_path_buf());
+    let wanted: BTreeSet<PathBuf> = dirs
+        .iter()
+        .filter_map(|dir| Some(base.join(dir.strip_prefix(module).ok()?)))
+        .collect();
     for (dir, package) in loaded {
         let Ok(rel) = dir.strip_prefix(&base) else {
             continue;
         };
-        if package.code {
+        if package.is_typed() && wanted.contains(dir) {
             split.typed.push(format!(
                 "./{}",
                 rel.to_string_lossy()
@@ -90,10 +156,10 @@ fn split(module: &Path, dirs: &BTreeSet<&Path>, loaded: &BTreeMap<PathBuf, Loade
             .ok()
             .and_then(|rel| loaded.get(&base.join(rel)));
         match known {
-            Some(package) if package.code && package.broken_tests => {
+            Some(package) if package.is_typed() && package.broken_tests => {
                 _ = split.without_test_types.insert(dir.to_path_buf());
             }
-            Some(package) if package.code => {}
+            Some(package) if package.is_typed() => {}
             None if !loaded.is_empty() && is_importable(dir.strip_prefix(module)) => {}
             _ => _ = split.without_types.insert(dir.to_path_buf()),
         }
@@ -151,40 +217,42 @@ fn vet_typed(module: &Module<'_>, split: &Split) -> Result<Vetted> {
     Ok(vetted)
 }
 
+fn above<'a>(module: &'a Path, dir: &'a Path) -> impl Iterator<Item = &'a Path> {
+    dir.ancestors()
+        .take_while(move |above| above.starts_with(module))
+}
+
+fn below<'a>(module: &'a Path, dirs: impl Iterator<Item = &'a Path>) -> BTreeMap<&'a Path, usize> {
+    let mut counts = BTreeMap::new();
+    for folder in dirs.flat_map(|dir| above(module, dir)) {
+        *counts.entry(folder).or_default() += 1;
+    }
+    counts
+}
+
 fn covering(
     root: &Path,
     module: &Path,
     chosen: &BTreeSet<PathBuf>,
     all: &BTreeSet<&Path>,
 ) -> Vec<String> {
+    let every = below(module, all.iter().copied());
+    let picked = below(module, chosen.iter().map(PathBuf::as_path));
     let mut names: Vec<String> = Vec::new();
-    let mut covered: Option<PathBuf> = None;
+    let mut covered: Option<&Path> = None;
     for dir in chosen {
-        if covered.as_ref().is_some_and(|above| dir.starts_with(above)) {
+        if covered.is_some_and(|above| dir.starts_with(above)) {
             continue;
         }
-        let whole = |above: &Path| {
-            all.iter()
-                .filter(|dir| dir.starts_with(above))
-                .all(|dir| chosen.contains(*dir))
-        };
-        let folder = dir
-            .ancestors()
-            .take_while(|above| above.starts_with(module) && whole(above))
+        let folder = above(module, dir)
+            .take_while(|above| picked.get(above) == every.get(above))
             .last()
-            .filter(|above| {
-                all.iter()
-                    .any(|other| other != dir && other.starts_with(above))
-            });
+            .filter(|above| every.get(above).is_some_and(|count| *count > 1));
         let name = crate::engine::relative(root, folder.unwrap_or(dir));
         let name = if name.is_empty() { "." } else { &name };
-        names.push(match folder {
-            Some(folder) => {
-                covered = Some(folder.to_path_buf());
-                format!("{name}/...")
-            }
-            None => name.to_owned(),
-        });
+        let dots = if folder.is_some() { "/..." } else { "" };
+        names.push(format!("{name}{dots}"));
+        covered = folder.or(covered);
     }
     names
 }
@@ -206,41 +274,82 @@ pub(super) fn vet(target: &Module<'_>, files: &[PathBuf], error: &Error) -> Vett
         .filter(|(home, _)| *home == module)
         .map(|(_, dir)| dir)
         .collect();
-    let mut packages = split(module, &all, &loaded(target));
+    let mut loaded = loaded(target);
+    let mut packages = split(module, &all, &loaded);
     let mut vetted = Vetted::default();
-    if !packages.typed.is_empty()
-        && !(packages.hidden.is_empty() && packages.without_types.is_empty())
-    {
-        match vet_typed(target, &packages) {
-            Ok(typed) => vetted = typed,
-            Err(_) => packages.typed.clear(),
-        }
-    } else {
+    if loaded.values().all(Loaded::is_whole) && packages.without_types.is_empty() {
         packages.typed.clear();
-    }
-    if packages.typed.is_empty() {
         packages.without_types = all.iter().map(|dir| dir.to_path_buf()).collect();
-        packages.without_test_types.clear();
+    } else if !packages.typed.is_empty() {
+        vetted = vet_typed(target, &packages).unwrap_or_else(|error| Vetted {
+            found: Vec::new(),
+            broken: Some(error),
+        });
+        if vetted.broken.is_some() || vetted.found.iter().any(|found| found.rule == COMPILE) {
+            let mut unbuilt = unbuilt(target);
+            if unbuilt.is_empty() && vetted.broken.is_some() {
+                unbuilt = loaded.keys().cloned().collect();
+            }
+            for (dir, package) in &mut loaded {
+                package.broken |= unbuilt.contains(dir);
+            }
+            packages = split(module, &all, &loaded);
+        }
     }
-    vetted.found.extend(vet_without_go(
+    let code = vet_without_go(root, packages.without_types.iter().map(PathBuf::as_path));
+    let tests = vet_without_go(
         root,
-        packages.without_types.iter().map(PathBuf::as_path),
-    ));
-    vetted.found.extend(
-        vet_without_go(
-            root,
-            packages.without_test_types.iter().map(PathBuf::as_path),
-        )
-        .into_iter()
-        .filter(|found| is_test(&found.path)),
+        packages.without_test_types.iter().map(PathBuf::as_path),
     );
-    let names = named(root, module, &packages, &all);
-    vetted.broken = Some(Error::msg(if names.is_empty() {
-        format!("{error:#}")
-    } else {
-        format!("{error:#}; only checked without types: {names}")
-    }));
+    let known: BTreeSet<_> = vetted.found.iter().map(place).collect();
+    let untyped: Vec<Found> = code
+        .found
+        .into_iter()
+        .chain(tests.found.into_iter().filter(|found| is_test(&found.path)))
+        .filter(|found| !known.contains(&place(found)))
+        .collect();
+    vetted.found.extend(untyped);
+    let unread: BTreeSet<PathBuf> = code.unread.into_iter().chain(tests.unread).collect();
+    for dir in &unread {
+        _ = packages.without_types.remove(dir);
+        _ = packages.without_test_types.remove(dir);
+    }
+    let base = dunce::canonicalize(module).unwrap_or_else(|_| module.to_path_buf());
+    let listed: Vec<PathBuf> = loaded
+        .keys()
+        .filter_map(|dir| Some(module.join(dir.strip_prefix(&base).ok()?)))
+        .collect();
+    let every = all.iter().copied().chain(listed.iter().map(|dir| &**dir));
+    let every = every.collect();
+    let names = named(root, module, &packages, &every);
+    let unread = covering(root, module, &unread, &every).join(", ");
+    let mut told = format!("{error:#}");
+    if let Some(broken) = vetted.broken.take() {
+        let broken = format!("{broken:#}");
+        if broken != told {
+            told = format!("{told}; {broken}");
+        }
+        vetted.broken = Some(Error::msg(told.clone()));
+    }
+    for (what, names) in [
+        ("only checked without types", names),
+        ("not checked", unread),
+    ] {
+        if !names.is_empty() {
+            told = format!("{told}; {what}: {names}");
+            vetted.broken = Some(Error::msg(told.clone()));
+        }
+    }
     vetted
+}
+
+fn place(found: &Found) -> (String, String, usize, usize) {
+    (
+        found.rule.clone(),
+        found.path.clone(),
+        found.line,
+        found.column,
+    )
 }
 
 #[cfg(test)]
@@ -278,8 +387,18 @@ mod tests {
     }
 
     #[test]
+    fn naming_the_packages_of_a_large_module_takes_no_time() {
+        let all: Vec<String> = (0..20_000).map(|n| format!("mod/part{n}/deep")).collect();
+        let all: Vec<&str> = all.iter().map(String::as_str).collect();
+        let chosen: Vec<&str> = all.iter().copied().step_by(2).collect();
+        let start = std::time::Instant::now();
+        assert_eq!(names(&chosen, &all).len(), chosen.len());
+        assert!(start.elapsed().as_secs() < 10);
+    }
+
+    #[test]
     fn packages_are_split_before_a_command_line_gets_too_long() {
-        assert!(chunks(&[]).is_empty());
+        assert_eq!(chunks(&[]), Vec::<Vec<&str>>::new());
         let packages: Vec<String> = (0..3000).map(|n| format!("./internal/part{n}")).collect();
         let split = chunks(&packages);
         assert!(split.len() > 1);

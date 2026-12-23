@@ -159,11 +159,13 @@ pub(crate) struct ToolFailure {
 impl ToolFailure {
     pub(crate) fn new(tool: &str, error: &anyhow::Error) -> Self {
         let missing = error.downcast_ref::<crate::tools::managed::NotInstalled>();
+        let file = error.downcast_ref::<crate::tools::FileFailure>();
+        let tool = file.map_or(tool, |file| file.tool);
         Self {
             tool: missing.map_or(tool, |missing| missing.tool).to_owned(),
             problem: if missing.is_some() {
                 Problem::NotInstalled
-            } else if error.downcast_ref::<crate::tools::FileFailure>().is_some() {
+            } else if file.is_some() {
                 Problem::FileFailed
             } else if error.is::<crate::tools::FixFailure>() || crate::tools::is_refused_fix(error)
             {

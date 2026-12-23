@@ -1734,7 +1734,7 @@ impl External {
             .collect();
         let (fatal, skipped): (Vec<_>, Vec<_>) =
             self.failures.iter().partition(|(linter, error)| {
-                requested.contains(linter)
+                (requested.contains(linter) && !tools::is_untidied(error))
                     || error.is::<engine::Unsaved>()
                     || tools::is_refused_fix(error)
                     || error

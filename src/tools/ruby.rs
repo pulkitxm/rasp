@@ -642,7 +642,6 @@ fn configured<'a>(root: &Path, files: &'a [PathBuf]) -> BTreeMap<Option<String>,
         let config = file
             .ancestors()
             .skip(1)
-            .take_while(|dir| dir.starts_with(root))
             .map(|dir| dir.join(CONFIG))
             .find(|config| config.is_file())
             .map(|config| crate::engine::relative(root, &config));
@@ -701,20 +700,20 @@ pub(crate) fn lint(root: &Path, files: &[PathBuf]) -> Result<Linted> {
     let mut partials: BTreeMap<Option<String>, Partial> = BTreeMap::new();
     let mut broken: BTreeMap<String, String> = BTreeMap::new();
     for chunk in files.chunks(256) {
-        let mut whole = None;
-        if partials.is_empty() && broken.is_empty() {
-            let all: Vec<_> = chunk.iter().collect();
-            let inspected = inspect(root, &all, None)?;
+        let all = if partials.is_empty() && broken.is_empty() {
+            let inspected = inspect(root, &chunk.iter().collect::<Vec<_>>(), None)?;
             if inspected.whole {
                 linted.found.extend(inspected.found);
                 continue;
             }
-            whole = Some(inspected);
-        }
+            Some(inspected)
+        } else {
+            None
+        };
         let groups = configured(root, chunk);
-        whole = whole.filter(|_| groups.len() == 1);
+        let mut all = all.filter(|_| groups.len() == 1);
         for (config, group) in groups {
-            let mut inspected = match (partials.get(&config), whole.take()) {
+            let mut inspected = match (partials.get(&config), all.take()) {
                 (None, Some(inspected)) => inspected,
                 (partial, _) => inspect(root, &group, partial)?,
             };
@@ -725,6 +724,8 @@ pub(crate) fn lint(root: &Path, files: &[PathBuf]) -> Result<Linted> {
                 let second = inspect(root, &group, Some(entry.insert(Partial::new()?)))?;
                 if second.whole {
                     inspected = second;
+                } else {
+                    inspected.output = second.output;
                 }
             }
             linted.found.extend(inspected.found);
@@ -738,7 +739,7 @@ pub(crate) fn lint(root: &Path, files: &[PathBuf]) -> Result<Linted> {
         }
     }
     for (config, partial) in partials {
-        let config = config.unwrap_or_else(|| CONFIG.to_owned());
+        let config = config.unwrap_or_else(|| "your RuboCop config".to_owned());
         if let Some(missing) = partial.missing() {
             let reason = missing.reason(root, &config);
             _ = broken.entry(config).or_insert(reason);

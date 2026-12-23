@@ -256,10 +256,11 @@ fn vet_with(target: &Module<'_>, args: &[&str]) -> Result<Vetted> {
     };
     let nothing_read = json.is_empty() && found.is_empty();
     if !output.status.success() && nothing_read {
-        let message = other
-            .first()
-            .or(unread.as_ref())
-            .map_or_else(|| super::reason(&output), Clone::clone);
+        let message = if other.is_empty() {
+            unread.unwrap_or_else(|| super::reason(&output))
+        } else {
+            super::message::message(&other.join("\n"))
+        };
         return Err(failed(message));
     }
     let broken = unread.filter(|_| !output.status.success()).map(failed);
@@ -312,6 +313,9 @@ fn tidy(target: &Module<'_>) -> Result<Option<Found>> {
     }
     if output.stdout.is_empty() {
         let stderr = String::from_utf8_lossy(&output.stderr);
+        if stderr.contains("not defined: -diff") {
+            bail!("checking that it is tidy needs Go 1.23 or newer");
+        }
         let hint = if !target.online && stderr.contains("GOPROXY=off") {
             "; rasp lint runs Go offline, so run `go mod tidy -diff` once to download what it needs, or pass --online"
         } else {
@@ -343,7 +347,7 @@ fn tidy(target: &Module<'_>) -> Result<Option<Found>> {
 
 fn offline_hint(online: bool, message: &str) -> &'static str {
     if message.contains("GOTOOLCHAIN=local") {
-        "; install that Go version or unset GOTOOLCHAIN"
+        "; install that Go version or set GOTOOLCHAIN=auto"
     } else if !online
         && (message.contains("GOPROXY=off") || message.contains("toolchain not available"))
     {
@@ -393,15 +397,13 @@ fn go_sources(dir: &Path) -> std::io::Result<Vec<(String, String)>> {
     Ok(sources)
 }
 
-fn vet_package(root: &Path, dir: &Path) -> Vec<Found> {
-    let Ok(texts) = go_sources(dir) else {
-        return Vec::new();
-    };
+fn vet_package(root: &Path, dir: &Path) -> Option<Vec<Found>> {
+    let texts = go_sources(dir).ok()?;
     let sources: Vec<_> = texts
         .iter()
         .map(|(name, text)| rasp_go::Source { name, text })
         .collect();
-    rasp_go::vet(&sources)
+    let found = rasp_go::vet(&sources)?
         .into_iter()
         .map(|finding| Found {
             rule: format!("govet/{}", finding.analyzer),
@@ -414,14 +416,27 @@ fn vet_package(root: &Path, dir: &Path) -> Vec<Found> {
             message: finding.message,
             fixes: Vec::new(),
         })
-        .collect()
+        .collect();
+    Some(found)
 }
 
-fn vet_without_go<'a>(root: &Path, dirs: impl Iterator<Item = &'a Path>) -> Vec<Found> {
+#[derive(Default)]
+struct Untyped {
+    found: Vec<Found>,
+    unread: Vec<PathBuf>,
+}
+
+fn vet_without_go<'a>(root: &Path, dirs: impl Iterator<Item = &'a Path>) -> Untyped {
     let dirs: Vec<&Path> = dirs.collect();
-    dirs.into_par_iter()
-        .flat_map_iter(|dir| vet_package(root, dir))
-        .collect()
+    let vetted: Vec<_> = dirs.par_iter().map(|dir| vet_package(root, dir)).collect();
+    let mut untyped = Untyped::default();
+    for (dir, found) in dirs.into_iter().zip(vetted) {
+        match found {
+            Some(found) => untyped.found.extend(found),
+            None => untyped.unread.push(dir.to_path_buf()),
+        }
+    }
+    untyped
 }
 
 fn is_test(name: &str) -> bool {
@@ -431,7 +446,18 @@ fn is_test(name: &str) -> bool {
 pub(crate) fn lint(root: &Path, files: &[PathBuf], online: bool) -> Linted {
     let Some(go) = go_binary() else {
         let dirs = package_dirs(files);
-        return vet_without_go(root, dirs.into_iter().map(|(_, dir)| dir)).into();
+        let untyped = vet_without_go(root, dirs.into_iter().map(|(_, dir)| dir));
+        let mut linted = Linted::from(untyped.found);
+        linted.failed = untyped
+            .unread
+            .into_iter()
+            .map(|dir| FileFailure {
+                tool: Linter::Govet.tool(),
+                path: crate::engine::relative(root, &dir),
+                reason: "its Go files cannot be read as one package".to_owned(),
+            })
+            .collect();
+        return linted;
     };
     let mut found = Vec::new();
     let mut failures = Vec::new();
@@ -449,22 +475,17 @@ pub(crate) fn lint(root: &Path, files: &[PathBuf], online: bool) -> Linted {
             module.outside_work = true;
             vetted = vet_with(&module, &["./..."]);
         }
-        let checked = match vetted {
-            Ok(vetted) => {
-                found.extend(vetted.found);
-                failures.extend(vetted.broken.map(|error| (dir.clone(), error)));
-                tidy(&module)
+        let vetted = vetted.unwrap_or_else(|error| partial::vet(&module, files, &error));
+        found.extend(vetted.found);
+        match (tidy(&module), vetted.broken) {
+            (Ok(untidy), broken) => {
+                found.extend(untidy);
+                failures.extend(broken.map(|error| (dir, error)));
             }
-            Err(error) => {
-                let vetted = partial::vet(&module, files, &error);
-                found.extend(vetted.found);
-                failures.extend(vetted.broken.map(|error| (dir.clone(), error)));
-                Ok(None)
+            (Err(_), Some(error)) => {
+                failures.push((dir, anyhow!("{error:#}; not checked that go.mod is tidy")))
             }
-        };
-        match checked {
-            Ok(untidy) => found.extend(untidy),
-            Err(error) => unread.push((dir, error)),
+            (Err(error), None) => unread.push((dir, error)),
         }
     }
     let mut seen = HashSet::new();

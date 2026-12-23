@@ -119,7 +119,7 @@ fn parse<'s>(arena: &'s Bump, source: &Source<'s>) -> Option<Parsed<'s>> {
     })
 }
 
-fn check_directory(sources: &[Source<'_>], findings: &mut Vec<Finding>) {
+fn check_directory(sources: &[Source<'_>], findings: &mut Vec<Finding>) -> bool {
     let arena = Bump::new();
     let platform = Platform::host();
     let mut package = Vec::new();
@@ -132,7 +132,7 @@ fn check_directory(sources: &[Source<'_>], findings: &mut Vec<Finding>) {
         let is_built = platform.builds(source);
         let Some(parsed) = parse(&arena, source) else {
             if is_built {
-                return;
+                return false;
             }
             continue;
         };
@@ -144,32 +144,32 @@ fn check_directory(sources: &[Source<'_>], findings: &mut Vec<Finding>) {
             package.push(parsed);
         }
     }
-    let is_empty = package.is_empty() && external_test.is_empty();
-    if is_empty || !is_one_package(&package) || !is_one_package(&external_test) {
-        return;
+    if package.is_empty() && external_test.is_empty() {
+        return true;
+    }
+    if !is_one_package(&package) || !is_one_package(&external_test) {
+        return false;
     }
     for source in &ignored {
         check_comments(source, findings);
     }
     check_package(&package, findings);
     check_package(&external_test, findings);
+    true
 }
 
-pub fn vet(sources: &[Source<'_>]) -> Vec<Finding> {
-    let mut findings = Vec::new();
-    thread::scope(|scope| {
+#[must_use]
+pub fn vet(sources: &[Source<'_>]) -> Option<Vec<Finding>> {
+    let mut findings = thread::scope(|scope| {
         let worker = thread::Builder::new()
             .stack_size(DEEP_STACK)
             .spawn_scoped(scope, || {
                 let mut findings = Vec::new();
-                check_directory(sources, &mut findings);
-                findings
+                check_directory(sources, &mut findings).then_some(findings)
             });
-        if let Ok(Ok(found)) = worker.map(thread::ScopedJoinHandle::join) {
-            findings = found;
-        }
-    });
+        worker.ok()?.join().ok()?
+    })?;
     findings.sort();
     findings.dedup();
-    findings
+    Some(findings)
 }

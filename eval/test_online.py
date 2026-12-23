@@ -31,8 +31,8 @@ class PluginsTest(unittest.TestCase):
             {"rubocop-rake", "rubocop-rspec"},
         )
 
-    def test_a_name_that_is_not_a_rubocop_plugin_is_never_installed(self):
-        for name in ("evil", "rubocop-x; rm", "--source", "../rubocop-x", "rubocop"):
+    def test_a_name_that_is_not_a_known_plugin_is_never_installed(self):
+        for name in ("evil", "rubocop-acme", "rubocop-x; rm", "--source", "../rubocop-x", "rubocop"):
             self.assertEqual(online.plugins(f"plugins:\n  - {name}\n"), set(), name)
 
 
@@ -68,7 +68,7 @@ class PrepareTest(unittest.TestCase):
             ):
                 notes = online.prepare(path)
                 self.assertEqual(
-                    online.os.environ["CARGO_TARGET_DIR"], f"{path}-target"
+                    online.os.environ["CARGO_TARGET_DIR"], f"{path}-target/build"
                 )
         self.assertEqual(notes, ["no network"])
         self.assertEqual(
@@ -91,6 +91,18 @@ class PrepareTest(unittest.TestCase):
         self.assertIn(
             "git no-such-command: ", online.attempt(["git", "no-such-command"], here)[1]
         )
+
+    def test_a_repo_cannot_use_more_than_its_time_to_download(self):
+        with mock.patch.object(online, "_deadline", 0):
+            self.assertIn("used up", online.attempt(["git"], Path(__file__).parent)[1])
+
+    def test_a_config_that_links_nowhere_is_passed_over(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder)
+            (path / ".rubocop.yml").symlink_to("gone")
+            for command in (["init", "-q"], ["add", "-A"]):
+                subprocess.run(["git", *command], cwd=path, check=True)
+            self.assertEqual(list(online.ruby(path)), [])
 
 
 if __name__ == "__main__":
