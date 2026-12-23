@@ -6,8 +6,9 @@ use super::text::Text;
 
 const CONDITIONS: [&str; 4] = ["ifeq", "ifneq", "ifdef", "ifndef"];
 const PREFIXES: [char; 3] = ['@', '-', '+'];
-const BSD_CONDITIONS: [&str; 8] = [
-    "if", "ifdef", "ifndef", "elif", "else", "endif", "for", "endfor",
+const BSD_DIRECTIVES: [&str; 15] = [
+    "if", "ifdef", "ifndef", "ifmake", "ifnmake", "elif", "elifdef", "elifndef", "else", "endif",
+    "for", "endfor", "info", "warning", "error",
 ];
 const COMPOUND: [&str; 10] = [
     "if", "for", "while", "until", "case", "function", "[", "[[", "{", "!",
@@ -80,7 +81,7 @@ impl Reader {
             && !matches!(word, "else" | "include")
         {
             self.statement(lines);
-        } else if word.starts_with('.') && !is_bsd_condition(first) {
+        } else if word.starts_with('.') && !is_bsd_directive(first) {
             self.special(lines);
         }
         self.is_foreign |= first.starts_with('!') && self.defines == 0;
@@ -170,10 +171,10 @@ impl Reader {
     }
 }
 
-fn is_bsd_condition(line: &str) -> bool {
+fn is_bsd_directive(line: &str) -> bool {
     let words = line.trim_start().trim_start_matches('.');
     let word = words.split_ascii_whitespace().next();
-    word.is_some_and(|word| BSD_CONDITIONS.contains(&word))
+    word.is_some_and(|word| BSD_DIRECTIVES.contains(&word))
 }
 
 fn starts_define(line: &str) -> bool {
@@ -258,8 +259,9 @@ fn shell(value: &str, before: Option<Shell>) -> Option<Shell> {
             ..shell
         })
     } else if value.to_ascii_lowercase().contains("bash") {
+        let flags = value.rsplit(')').next().unwrap_or(value);
         let bash = Shell {
-            stops: stops_on_errors(value.split_ascii_whitespace()),
+            stops: stops_on_errors(flags.split_ascii_whitespace()),
             ..Shell::new("bash")
         };
         Some(Shell::known(value).unwrap_or(bash))
@@ -486,7 +488,9 @@ $(T): %.o: %.c
             1
         );
         assert_eq!(
-            count("define a=\nb:\n\tc\nendef\ndefine = a\nd: e \\# f ; g\n\th\n.  if y\n\ti\n"),
+            count(
+                "define a=\nb:\n\tc\nendef\ndefine = a\nd: e \\# f ; g\n\th\n.  if y\n.warning a=b\n\ti\n"
+            ),
             3
         );
         assert_eq!(count("\u{feff}.ONESHELL:\na:\n\tb\n\tc\n"), 1);
@@ -521,6 +525,7 @@ $(T): %.o: %.c
             ("SHELL := /bin/bash -o errexit", "bash -e"),
             ("SHELL := $(shell command -v dash)", "dash"),
             ("SHELL := $(shell which bash) -e", "bash -e"),
+            ("SHELL := $(shell test -e /bin/bash && echo bash)", "bash"),
             ("SHELL := C:/Git/bin/sh.exe", "sh"),
             ("SHELL := /bin/busybox ash", "ash"),
             (".POSIX:", "sh -e"),

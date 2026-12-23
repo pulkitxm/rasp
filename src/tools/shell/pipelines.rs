@@ -239,7 +239,8 @@ impl<'a> Pipeline<'a> {
             let name = value.get("name").map(|name| &**name);
             let items = value.items().iter().map(|item| &**item);
             let is_windows = |value: &Value| {
-                let compiles_elsewhere = |name: &Text| name.value.contains("cross");
+                let compiles_elsewhere =
+                    |name: &Text| name.value.to_ascii_lowercase().contains("cross");
                 is_windows(value) && !value.text().is_some_and(compiles_elsewhere)
             };
             if items.chain(name).chain([value]).any(is_windows) {

@@ -5,24 +5,33 @@ pub(super) fn steps(source: &str) -> Vec<Step> {
     let mut found = Vec::new();
     let mut items: Vec<usize> = Vec::new();
     let mut lines = Lines { source, at: 0 }.peekable();
+    let mut starts_block = true;
     while let Some((_, line)) = lines.next() {
-        if !line.trim().is_empty() {
-            items.retain(|item| *item <= width(line));
-        }
         let mut text = line.trim_start_matches([' ', '\t']);
+        let mut column = width(0, line, text);
+        let is_blank = text.trim().is_empty();
+        let interrupts = text.starts_with('#')
+            || Fence::opened_by(line, text).is_some()
+            || after_list_marker(text).is_some();
+        if !is_blank && (starts_block || interrupts) {
+            items.retain(|item| *item <= column);
+        }
+        starts_block = is_blank;
         while let Some(item) = after_list_marker(text) {
+            column = width(column, text, item);
             text = item;
-            items.push(width_before(line, text));
+            items.push(column);
         }
         let item = items.last().copied().unwrap_or_default();
-        let Some(fence) = Fence::opened_by(line, text).filter(|fence| fence.column < item + 4)
-        else {
+        let Some(fence) = Fence::opened_by(line, text).filter(|_| column < item + 4) else {
             continue;
         };
+        starts_block = true;
         let mut script = Text::default();
-        while let Some((at, line)) =
-            lines.next_if(|(_, line)| line.trim().is_empty() || width(line) >= item)
-        {
+        while let Some((at, line)) = lines.next_if(|(_, line)| {
+            let text = line.trim_start_matches([' ', '\t']);
+            text.trim().is_empty() || width(0, line, text) >= item
+        }) {
             if fence.is_closed_by(line) {
                 break;
             }
@@ -45,13 +54,9 @@ pub(super) fn steps(source: &str) -> Vec<Step> {
     found
 }
 
-fn width(line: &str) -> usize {
-    width_before(line, line.trim_start_matches([' ', '\t']))
-}
-
-fn width_before(line: &str, text: &str) -> usize {
+fn width(column: usize, line: &str, text: &str) -> usize {
     let before = line.get(..line.len() - text.len()).unwrap_or_default();
-    before.chars().fold(0, |column, c| match c {
+    before.chars().fold(column, |column, c| match c {
         '\t' => (column + 1).next_multiple_of(4),
         _ => column + 1,
     })
@@ -89,7 +94,6 @@ struct Fence {
     mark: char,
     length: usize,
     indent: usize,
-    column: usize,
 }
 
 impl Fence {
@@ -104,7 +108,6 @@ impl Fence {
             mark,
             length,
             indent: line.len() - text.len(),
-            column: width_before(line, text),
         })
     }
 
@@ -150,6 +153,24 @@ mod tests {
                 "{source}"
             );
         }
+    }
+
+    #[test]
+    fn a_wrapped_line_stays_in_its_list_item() {
+        for source in [
+            "10. A\n`b` c\n\n    ```sh\n    #!/bin/sh\n    a\n    ```\n",
+            "- A\n  - B\nc\n\n    ```sh\n    #!/bin/sh\n    a\n    ```\n",
+        ] {
+            assert_eq!(texts(source), ["#!/bin/sh\na\n"], "{source}");
+        }
+        assert_eq!(
+            texts("- A\n# B\n    ```sh\n    #!/bin/sh\n    ```\n"),
+            [""; 0]
+        );
+        let markers = format!("{}x\n#!\n", "- ".repeat(1 << 17));
+        let started = std::time::Instant::now();
+        assert_eq!(texts(&markers), [""; 0]);
+        assert!(started.elapsed() < std::time::Duration::from_secs(20));
     }
 
     #[test]

@@ -160,7 +160,9 @@ impl Step {
         !(FROM_OUTSIDE.contains(code)
             || self.never.contains(code)
             || *code == CHANGE_OF_FOLDER && after.is_empty()
-            || *code == IN_SINGLE_QUOTES && self.follows_unknown_text(finding)
+            || *code == IN_SINGLE_QUOTES
+                && self.has_unknown_text()
+                && self.follows_unknown_text(finding)
             || self.has_unknown_text() && WITH_UNKNOWN_TEXT.contains(code)
             || self.filled.iter().any(touches))
     }

@@ -149,6 +149,8 @@ rasp also checks scripts in Makefiles, `package.json`, GitLab CI and CircleCI fi
 | 605 `package.json`                             |     540 |   13 |       0 |     0 |                                                                                |
 | 62 Markdown files with `#!`, chosen from 1,405 |      32 |   28 |       0 |     0 |                                                                                |
 
+The code blocks were also compared with pandoc, a CommonMark reader: of 10,880 fenced blocks in 1,401 Markdown files, with a shebang and a marker added to each, rasp finds 10,877. The other three stand in HTML comments. It also finds 19 that pandoc does not, in three files.
+
 What rasp leaves out in these files:
 
 - SC1090, SC1091, SC1128, SC2153 and SC2154, because variables and files come from the outside, and SC2034 in GitLab CI files, where another job can use the variable.
