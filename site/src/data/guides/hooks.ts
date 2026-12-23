@@ -124,7 +124,7 @@ const guide: CommandGuide = {
               ],
               [
                 "`2`",
-                "rasp could not run: not inside a git work tree, an invalid `rasp.toml`, an unknown hook name during install or list, or a leftover patch from an earlier run.",
+                "rasp could not run: not inside a git work tree, an invalid `rasp.toml`, a name that is not a git hook, or a leftover patch from an earlier run.",
               ],
             ],
           },

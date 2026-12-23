@@ -232,7 +232,7 @@ const guide: CommandGuide = {
           options: [
             {
               flag: "--online",
-              text: "Also check web links in Markdown, not just local files and headings. As in lychee, links to reserved example domains such as `example.com` and `example.org` are skipped.",
+              text: "Also check web links in Markdown, not just local files and headings. When rasp cannot read a file whose heading is linked, it exits `2`, and when that file is not UTF-8 text it says that the headings were not checked. As in lychee, links to reserved example domains such as `example.com` and `example.org` are skipped.",
             },
             {
               flag: "--add-noqa[=REASON]",

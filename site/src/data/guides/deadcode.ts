@@ -464,12 +464,12 @@ const guide: CommandGuide = {
               ["`1`", "Issues were found."],
               [
                 "`2`",
-                "rasp could not run: a path that does not exist, a config it cannot parse, a file or folder it cannot read, or a source file, `package.json`, `tsconfig.json`, `pyproject.toml` or `Cargo.toml` it cannot parse, because each of them can name what is in use. Fix the file, or add it to `files.exclude` in `rasp.toml`.",
+                "rasp could not run: a path that does not exist, a config it cannot parse, a file or folder it cannot read, or a source file, `package.json`, `tsconfig.json`, `pyproject.toml` or `Cargo.toml` it cannot parse, because each of them can name what is in use. A name in `paths` of `[tool.vulture]` that does not exist counts too. Fix the file, or add it to `files.exclude` in `rasp.toml`.",
               ],
             ],
           },
         },
-        "With `--fix`, the report still lists what was found before the fix, rasp prints a line such as `rasp deadcode: removed 3 exports, 1 dependencies and 0 files` to stderr, and the exit code is `0`. A file or folder that rasp cannot read may use what looks unused, so `--fix` then removes nothing from that project, says so, and rasp exits `2`. The same goes for a source file with a syntax error: rasp names it with the place of the error. Files in Flow, and `.vue`, `.svelte`, `.astro` and `.mdx` files whose code rasp cannot read, get a warning such as `skipped src/flow.js: its code was not read` and do not change the exit code, but `--fix` removes nothing then either.",
+        "With `--fix`, the report still lists what was found before the fix, rasp prints a line such as `rasp deadcode: removed 3 exports, 1 dependencies and 0 files` to stderr, and the exit code is `0`. A file or folder that rasp cannot read may use what looks unused, so `--fix` then removes nothing from that project, says so, and rasp exits `2`. The same goes for a source file with a syntax error: rasp names it with the place of the error. Files in Flow, and `.vue`, `.svelte`, `.astro` and `.mdx` files whose code rasp cannot read, get a warning such as `skipped src/flow.js: its code was not read` and do not change the exit code. So do a notebook with a cell that does not parse, a GitHub workflow or a git hook config that does not parse, a config that is a link to nothing, and a `package.json` in `files.exclude` that does not parse. But `--fix` removes nothing then either.",
       ],
     },
     {
