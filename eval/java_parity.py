@@ -50,8 +50,9 @@ QUICKSTART = "rulesets/java/quickstart.xml"
 
 CHECKSTYLE_LINE = re.compile(r"^\[(WARN|ERROR|INFO)\] (.+?):(\d+):(?:(\d+):)? (.*) \[([^\[\]]+)\]$")
 CHECKSTYLE_STOPPED = re.compile(r"Exception was thrown while processing (.+)")
-GJF_ERROR = re.compile(r"^(.*?\.java):(?:(\d+):)?(?:(\d+):)? error: (.*)$")
-RASP_ERROR = re.compile(r"(?:^|\s)((?:[^\s:]|:(?!\d))[^:\n]*?\.java):(\d+):(\d+): (.+)$", re.M)
+GJF_ERROR = re.compile(r"^(.*?\.java):(?:(\d+):(\d+):)? ?error: (.*)$")
+RASP_REFUSED = re.compile(r"^failed (.+?\.java)  (.+)$", re.M)
+RASP_UNLINTED = re.compile(r"could not lint (.+?\.java): ")
 OFFICIAL_NOTE = re.compile(r"ran the official \w+ for .*")
 
 
@@ -335,14 +336,16 @@ class Tools:
                         key = (d["line"], d["column"], rule)
                         extra = (d["severity"], "")
                     found[inside(tree, d["path"])][key].add(extra)
+            known = set(batch)
             for failure in report["failed"]:
                 message = failure["message"]
-                named = [name for name in batch if name in message]
-                if not named:
-                    result["notes"].add(f"rasp failed: {message[:300]}")
-                    named = batch
-                for name in named:
+                match = RASP_UNLINTED.search(message)
+                name = inside(tree, match.group(1)) if match else None
+                if name in known:
                     result["failed"][name] = message[:300]
+                else:
+                    result["notes"].add(f"rasp failed: {message[:300]}")
+                    result["failed"].update((each, message[:300]) for each in batch)
         return result
 
     def rasp_fmt(self, tree, files):
@@ -350,7 +353,7 @@ class Tools:
         for batch in batches(files, BATCH["rasp"]):
             code, stdout, stderr = run([self.rasp, "fmt", *batch], tree, SECONDS_A_BATCH, self.rasp_env())
             text = f"{stdout}\n{stderr}"
-            named = {inside(tree, m.group(1)): m.group(4) for m in RASP_ERROR.finditer(text)}
+            named = {inside(tree, m.group(1)): m.group(2) for m in RASP_REFUSED.finditer(stdout)}
             known = set(batch)
             for name, message in named.items():
                 if name in known:
@@ -366,7 +369,8 @@ def gjf_errors(stderr):
     for line in stderr.splitlines():
         match = GJF_ERROR.match(line)
         if match:
-            errors.setdefault(match.group(1), f"{match.group(2)}:{match.group(3)}: {match.group(4)}"[:300])
+            place = f"{match.group(2)}:{match.group(3)}: " if match.group(2) else ""
+            errors.setdefault(match.group(1), f"{place}{match.group(4)}"[:300])
         elif line.startswith(("\tat ", "error:", "Exception in", "Caused by:")):
             unexplained = True
     return errors, unexplained

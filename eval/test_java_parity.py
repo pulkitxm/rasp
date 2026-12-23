@@ -76,12 +76,17 @@ class Output(unittest.TestCase):
     def test_a_formatter_trace_is_not_taken_for_a_refused_file(self):
         errors, unexplained = parity.gjf_errors("p/A.java:1:15: error: illegal start\nclass A{int x=;}\n  ^\n")
         self.assertEqual((errors, unexplained), ({"p/A.java": "1:15: illegal start"}, False))
+        errors, unexplained = parity.gjf_errors("p/B.java:error: Imports not contiguous\n")
+        self.assertEqual((errors, unexplained), ({"p/B.java": "Imports not contiguous"}, False))
         errors, unexplained = parity.gjf_errors("error: null\njava.lang.StackOverflowError\n\tat x\n")
         self.assertEqual((errors, unexplained), ({}, True))
 
     def test_the_files_rasp_names_are_found(self):
-        found = parity.RASP_ERROR.search("  x p/A.java:3:11: expected an expression\n")
-        self.assertEqual(found.group(2, 3), ("3", "11"))
+        output = "formatted B.java  +1 -1\nfailed p/A.java  /w/p/A.java:3:11: expected an expression\n"
+        found = [match.group(1, 2) for match in parity.RASP_REFUSED.finditer(output)]
+        self.assertEqual(found, [("p/A.java", "/w/p/A.java:3:11: expected an expression")])
+        message = "checkstyle could not lint p/A.java: /w/p/A.java:1:17: expected an expression"
+        self.assertEqual(parity.RASP_UNLINTED.search(message).group(1), "p/A.java")
 
 
 class Comparison(unittest.TestCase):
