@@ -108,6 +108,10 @@ fn a_name_a_value_and_code_keep_their_spelling_and_say_why() {
             "s.go",
             format!("package a\n\n// int {word} = one two;\nimport \"C\"\n"),
         ),
+        (
+            "u.py",
+            format!("# then multiply the p{} matrix by it\n", "n"),
+        ),
         ("t.unknown", format!("they feed {word} cat now\n")),
     ];
     let (texts, report) = fixed(&files);

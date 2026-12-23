@@ -10,6 +10,7 @@ const NAME: &str = "not fixed: it may be a name";
 const CODE: &str = "not fixed: part of code";
 const FOREIGN: &str = "not fixed: it may not be English";
 const FEWEST_WORDS: usize = 3;
+const SHORTEST_WORD: usize = 4;
 const CODE_INDENT: usize = 4;
 const LONGEST_LINE: usize = 1000;
 const SWITCHES: &[&str] = &[
@@ -89,7 +90,7 @@ impl<'a> Prose<'a> {
             .is_some_and(|span| at < span.end)
     }
 
-    fn reason(&self, start: usize, end: usize) -> Option<&'static str> {
+    fn reason(&self, start: usize, end: usize, fix: &str) -> Option<&'static str> {
         let place = self.places.at(start);
         let from = match place {
             Place::Code => return Some(CODE),
@@ -116,9 +117,10 @@ impl<'a> Prose<'a> {
             || !stands_alone(before, after)
             || !is_plain(before, word)
             || is_marked(before, after)
-            || few)
-            .then_some(NAME)
-            .or_else(|| (!is_english(before, after)).then_some(FOREIGN))
+            || few
+            || word.len() < SHORTEST_WORD && !is_in(ENGLISH, fix))
+        .then_some(NAME)
+        .or_else(|| (!is_english(before, after)).then_some(FOREIGN))
     }
 
     fn line_around(&self, from: usize, start: usize, end: usize) -> Option<(&str, &str)> {
@@ -185,6 +187,10 @@ fn is_plain(before: &str, word: &str) -> bool {
     !first_is_upper || said.is_empty() || said.ends_with(['.', '!', '?', ':'])
 }
 
+fn is_in(words: &[&str], word: &str) -> bool {
+    words.iter().any(|known| known.eq_ignore_ascii_case(word))
+}
+
 fn is_english(before: &str, after: &str) -> bool {
     let is_foreign_letter = |c: char| c.is_alphabetic() && !c.is_ascii();
     if before.contains(is_foreign_letter) || after.contains(is_foreign_letter) {
@@ -195,11 +201,10 @@ fn is_english(before: &str, after: &str) -> bool {
         .into_iter()
         .flat_map(|side| side.split(|c: char| !c.is_ascii_alphabetic()))
     {
-        let is_in = |words: &[&str]| words.iter().any(|known| known.eq_ignore_ascii_case(word));
-        if is_in(OTHERS) {
+        if is_in(OTHERS, word) {
             return false;
         }
-        english = english || is_in(ENGLISH);
+        english = english || is_in(ENGLISH, word);
     }
     english
 }
@@ -233,9 +238,10 @@ pub(super) fn keep_names(rel: &str, text: &str, found: &mut [Finding]) {
     let keep = |finding: &mut Finding, reason: &str| {
         *finding = std::mem::replace(finding, Finding::new(0, 0, "")).without_fix(reason);
     };
-    for finding in found.iter_mut().filter(|finding| finding.fix.is_some()) {
-        if let Some(reason) = prose.reason(finding.start, finding.end) {
-            if reason != NAME {
+    for finding in found.iter_mut() {
+        let Some(fix) = &finding.fix else { continue };
+        if let Some(reason) = prose.reason(fix.start, fix.end, &fix.replacement) {
+            if reason == CODE || reason == keep::VALUE {
                 _ = names.insert(word(finding));
             }
             keep(finding, reason);
