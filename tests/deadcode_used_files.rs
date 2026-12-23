@@ -388,7 +388,7 @@ fn scripts_run_in_the_folder_they_change_to() {
     let files = [
         (
             "package.json",
-            "{\"name\":\"w\",\"scripts\":{\"a\":\"cd web && cd deep && node start.js && cd .. && node up\"}}",
+            "{\"name\":\"w\",\"scripts\":{\"a\":\"cd web && cd deep && node start.js && cd .. && node up\",\"b\":\"(cd web && node x.js) && (cd api 2>/dev/null && node inspect y.js)\",\"c\":\"cd web && node build\"}}",
         ),
         (".github/workflows/ci.yml", workflow),
         ("common/first.js", EMPTY),
@@ -396,12 +396,20 @@ fn scripts_run_in_the_folder_they_change_to() {
         ("scripts/run.js", EMPTY),
         ("web/deep/start.js", EMPTY),
         ("web/up.js", EMPTY),
+        ("web/x.js", EMPTY),
+        ("web/build.js", EMPTY),
+        ("api/y.js", EMPTY),
+        ("build.js", EMPTY),
         ("web/idle.js", EMPTY),
         ("my tools/idle.js", EMPTY),
     ];
     assert_eq!(
         unused(&files),
-        ["files my tools/idle.js", "files web/idle.js"]
+        [
+            "files build.js",
+            "files my tools/idle.js",
+            "files web/idle.js"
+        ]
     );
 }
 
@@ -422,7 +430,7 @@ fn a_comment_sign_inside_an_attribute_hides_no_script() {
 
 #[test]
 fn pages_of_vitepress_load_components_later() {
-    let page = "# Page\n\n<script setup>\nimport { defineAsyncComponent } from 'vue'\nconst Lazy = defineAsyncComponent(() => import('./lazy.vue'))\n</script>\n\n<Lazy />\n";
+    let page = "# Page\n\n<script setup>\nimport { defineAsyncComponent } from 'vue'\nconst Lazy = defineAsyncComponent(() => import('./lazy.vue'))\nimport(/* @vite-ignore */ './first.js')\nconst b = () => import(/* later */ './second.js')\n</script>\n\n<Lazy />\n";
     let files = [
         (
             "package.json",
@@ -430,10 +438,165 @@ fn pages_of_vitepress_load_components_later() {
         ),
         (".vitepress/config.ts", "export default {};\n"),
         ("page.md", page),
+        ("first.js", EMPTY),
+        ("second.js", EMPTY),
         ("lazy.vue", "<template><p>a</p></template>\n"),
         ("idle.vue", "<template><p>a</p></template>\n"),
     ];
     assert_eq!(unused(&files), ["files idle.vue"]);
+}
+
+#[test]
+fn settings_in_the_manifest_name_files() {
+    let files = [
+        (
+            "package.json",
+            "{\"name\":\"j\",\"devDependencies\":{\"jest\":\"29.0.0\"},\"jest\":{\"globalSetup\":\"<rootDir>/start.cjs\",\"setupFiles\":[\"./setup.js\"],\"testMatch\":[\"<rootDir>/checks/**/*.js\"],\"testPathIgnorePatterns\":[\"<rootDir>/old.js\"]}}",
+        ),
+        ("start.cjs", "module.exports = () => {};\n"),
+        ("setup.js", EMPTY),
+        ("checks/a/b.js", EMPTY),
+        ("old.js", EMPTY),
+    ];
+    assert_eq!(unused(&files), ["files old.js"]);
+    let files = [
+        (
+            "package.json",
+            "{\"name\":\"m\",\"scripts\":{\"test\":\"mocha\"},\"devDependencies\":{\"mocha\":\"10.0.0\"},\"mocha\":{\"recursive\":true,\"require\":\"./hooks.js\"}}",
+        ),
+        ("hooks.js", EMPTY),
+        ("test/deep/a.js", EMPTY),
+        ("idle.js", EMPTY),
+    ];
+    assert_eq!(unused(&files), ["files idle.js"]);
+}
+
+#[test]
+fn test_files_of_bun_and_tsx_are_used() {
+    for (script, want) in [
+        ("bun test", vec!["files src/idle.ts", "files test/plain.ts"]),
+        (
+            "tsx --test",
+            vec!["files src/a.spec.ts", "files src/idle.ts"],
+        ),
+        (
+            "mocha --recursive -r tsx",
+            vec![
+                "files src/a.spec.ts",
+                "files src/a.test.ts",
+                "files src/idle.ts",
+            ],
+        ),
+    ] {
+        let manifest = format!(
+            "{{\"name\":\"b\",\"scripts\":{{\"check\":\"{script}\"}},\"devDependencies\":{{\"tsx\":\"4.0.0\",\"mocha\":\"10.0.0\"}}}}"
+        );
+        let files = [
+            ("package.json", manifest.as_str()),
+            ("src/a.test.ts", EMPTY),
+            ("src/a.spec.ts", EMPTY),
+            ("src/idle.ts", EMPTY),
+            ("test/plain.ts", EMPTY),
+        ];
+        assert_eq!(unused(&files), want, "{script}");
+    }
+}
+
+#[test]
+fn bun_runs_the_tests_of_the_named_folders() {
+    for (script, want) in [
+        ("bun test ./one", vec!["files two/b.test.ts"]),
+        ("bun test two/", vec!["files one/a.test.ts"]),
+        ("bun test b.test", vec!["files one/a.test.ts"]),
+        ("bun test --timeout 900 ./one", vec![]),
+        ("bun test .", vec![]),
+        ("bun test ./one/a.test.ts", vec!["files two/b.test.ts"]),
+    ] {
+        let manifest = format!("{{\"name\":\"b\",\"scripts\":{{\"check\":\"{script}\"}}}}");
+        let files = [
+            ("package.json", manifest.as_str()),
+            ("one/a.test.ts", EMPTY),
+            ("two/b.test.ts", EMPTY),
+        ];
+        assert_eq!(unused(&files), want, "{script}");
+    }
+}
+
+#[test]
+fn ignored_files_report_no_missing_packages() {
+    let files = [
+        (
+            "package.json",
+            "{\"name\":\"i\",\"main\":\"index.js\",\"scripts\":{\"go\":\"node tools/go.js\"}}",
+        ),
+        ("knip.json", "{\"ignore\":[\"tools/**\"]}"),
+        ("index.js", "import 'seen-package';\n"),
+        ("tools/go.js", "import 'hidden-package';\n"),
+    ];
+    assert_eq!(found(&files), ["unlisted seen-package"]);
+}
+
+#[test]
+fn a_project_flag_names_no_script() {
+    let files = [
+        (
+            "package.json",
+            "{\"name\":\"p\",\"scripts\":{\"build\":\"ts-node -P ./tasks/tsconfig.json -r ./hook.js ./tasks/build.ts\"},\"devDependencies\":{\"ts-node\":\"10.0.0\"}}",
+        ),
+        ("hook.js", EMPTY),
+        ("tasks/build.ts", EMPTY),
+        ("tasks/idle.ts", EMPTY),
+    ];
+    assert_eq!(unused(&files), ["files tasks/idle.ts"]);
+}
+
+#[test]
+fn entries_of_shared_configs_and_named_pages_are_used() {
+    let shared = "const path = require('path');\nmodule.exports = { entry: { a: { import: path.join(__dirname, 'app', 'a.js') } } };\n";
+    let files = [
+        (
+            "package.json",
+            "{\"name\":\"s\",\"scripts\":{\"build\":\"webpack --config webpack.prod.js\"},\"devDependencies\":{\"webpack\":\"5.0.0\"}}",
+        ),
+        (
+            "webpack.prod.js",
+            "module.exports = require('./webpack.common.js');\n",
+        ),
+        ("webpack.common.js", shared),
+        ("app/a.js", EMPTY),
+        ("app/idle.js", EMPTY),
+    ];
+    assert_eq!(unused(&files), ["files app/idle.js"]);
+    let files = [
+        (
+            "package.json",
+            "{\"name\":\"p\",\"scripts\":{\"dev\":\"parcel src/*.html --no-hmr\"},\"devDependencies\":{\"parcel\":\"2.0.0\"}}",
+        ),
+        (
+            "src/first.html",
+            "<script type=\"module\" src=\"./a.ts\"></script>\n",
+        ),
+        ("src/a.ts", EMPTY),
+        ("src/idle.ts", EMPTY),
+    ];
+    assert_eq!(unused(&files), ["files src/idle.ts"]);
+    let files = [
+        (
+            "package.json",
+            "{\"name\":\"v\",\"scripts\":{\"build\":\"vite build --config config/vite.config.js\"},\"devDependencies\":{\"vite\":\"6.0.0\"}}",
+        ),
+        (
+            "config/vite.config.js",
+            "import { resolve } from 'node:path';\nexport default { build: { rollupOptions: { input: [resolve(__dirname, '../web/back.html')] } } };\n",
+        ),
+        (
+            "web/back.html",
+            "<script type=\"module\" src=\"./back.js\"></script>\n",
+        ),
+        ("web/back.js", EMPTY),
+        ("web/idle.js", EMPTY),
+    ];
+    assert_eq!(unused(&files), ["files web/idle.js"]);
 }
 
 fn ends_soon(files: &[(&str, &str)]) {
@@ -463,6 +626,7 @@ fn long_comments_pages_and_configs_take_little_time() {
     let tags = " * @import x\n".repeat(30_000);
     let index = format!("/* {bundle} */\nexport const a = 1;\n/**\n{tags} */\n");
     let page = "<p>lorem ipsum</p><!-- x --><script>a()</script>".repeat(30_000);
+    let page = format!("{page}{}", "<a x=\">\" ".repeat(40_000));
     let config = "const f=(x)=>[x,x];const g=(x)=>f(f(f(f(f(f(x))))));const h=(x)=>g(g(g(g(x))));export default {root:\"web\",x:h(1)};\n";
     let doubled = (1..40)
         .map(|n| format!("const a{n}=path.join(a{0},a{0});", n - 1))

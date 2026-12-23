@@ -264,6 +264,8 @@ fn a_build_folder_is_checked_with_every_version_of_the_git_index() {
     assert_only(root, &[], &sources);
     git(&["rm", "-q", "--cached", "packages/app/index.ts"]);
     assert_only(root, &[], &sources);
+    git(&["rm", "-q", "-r", "--cached", "build"]);
+    assert_only(root, &[], &sources[1..]);
 }
 
 #[test]
