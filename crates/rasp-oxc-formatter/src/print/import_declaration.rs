@@ -354,7 +354,11 @@ impl<'a> FormatWrite<'a> for AstNode<'_, 'a, TSExternalModuleReference<'a>> {
     fn write(&self, f: &mut JsFormatter<'_, 'a>) {
         write!(f, ["require("]);
 
-        if f.comments().has_comment_in_span(self.span) {
+        if f.comments()
+            .comments_in_range(self.span.start, self.span.end)
+            .iter()
+            .any(Comment::is_line)
+        {
             write!(f, [block_indent(&self.expression())]);
         } else {
             write!(f, [self.expression()]);

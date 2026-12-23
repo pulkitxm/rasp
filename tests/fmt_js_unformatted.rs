@@ -2365,6 +2365,12 @@ type A = { a // c
 : C }
 ";
 
+const COMMENTS_IN_AN_IMPORT_ASSIGNMENT: &str = "import a = require /* c */ (\"b\");
+import a = require( /* c */ \"b\");
+import a = require( /* c */ \"b\") // d
+;
+";
+
 const SHORT_CHAINS: &str = "res.status(401).json({ aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa: 1, bbbbbbbbbbbbbbbbbbbbbbbbbbbbbb: 2 });
 const a = { b: jest.fn().mockReturnValue({ aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa: () => 1, bbbbbbbbbbbbbbbbbbbb: 2 }) };
 this.a(1).json({ aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa: 1, bbbbbbbbbbbbbbbbbbbbbbbbbbbbbb: 2 });
@@ -3278,6 +3284,11 @@ fn a_comment_in_the_head_of_a_class_stays_in_place() {
 #[test]
 fn a_comment_behind_a_property_name_leads_the_union() {
     assert_matches_prettier("a.ts", COMMENTS_BEHIND_A_PROPERTY_NAME);
+}
+
+#[test]
+fn a_block_comment_in_an_import_assignment_does_not_break_the_line() {
+    assert_matches_prettier("a.ts", COMMENTS_IN_AN_IMPORT_ASSIGNMENT);
 }
 
 #[test]
