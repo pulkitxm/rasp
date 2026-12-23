@@ -1014,14 +1014,14 @@ rm -f "$files"
 
 `lint --fix` applies two fixes, and only where they keep the meaning:
 
-- `` `date` `` becomes `$(date)` (SC2006) for a plain command on one line. It holds no backslash, no `#`, no parenthesis other than in `$(`, no `|&`, `<<`, `[[`, `! !` or `LINENO`, no `^`, `,` or `~` inside `${ }`, no file name of digits before another redirection, no keyword such as `case`, `if` or `time`, and its braces and brackets match. The script is not for ksh or mksh, and nothing in it looks like an alias or like reading another file: the text `alias`, the word `source`, or a `.` with a word after it, as in `cp a . b`. `find .` is fine. A shell reads the text in `$(...)` with the script and the text between backticks when the line runs, so these can differ.
+- `` `date` `` becomes `$(date)` (SC2006) for a plain command on one line. It holds no backslash, no `#`, no parenthesis other than in `$(`, no `|&`, `<<`, `[[`, `! !` or `LINENO`, no `^`, `,` or `~` inside `${ }`, no lone `{` outside single quotes, no file name of digits before another redirection, no keyword such as `case`, `if` or `time`, and its braces and brackets match. The script is not for ksh or mksh, and nothing in it looks like an alias or like reading another file: the text `alias`, the word `source`, or a `.` with a word after it, as in `cp a . b`. `find .` is fine. A shell reads the text in `$(...)` with the script and the text between backticks when the line runs, so these can differ.
 - `$name` becomes `${name}` (SC2250) when the project turns that rule on. It stays when a brace, a bracket, a comma, a continued line, a letter outside ASCII, or a double quote or colon and a letter, digit or underscore follow, because bash reads `$x{a,b}` as `$xa $xb`.
 
 Nothing is changed in these places:
 
 - right after a dollar sign: in `"$` + a continued line + `` `date`" `` the result would start with `$$`, the process number
 - in a script with a translated string such as `$"Starting $name"`, because its text is the key of the translation
-- after a line that starts with `exit`, or with `exec` and a command, because a script can keep data there
+- after a line that starts with `exit`, or with `exec` and anything but plain redirections, because a script can keep data there
 
 Three differences are left:
 

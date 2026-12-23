@@ -105,44 +105,57 @@ fn pairs_match(text: &str, start: char, stop: char) -> bool {
 }
 
 fn has_translated_text(line: &str) -> bool {
-    let mut quoted = false;
+    let (mut quoted, mut unescaped, mut escaped) = (false, false, false);
     let mut last = ' ';
     let mut chars = line.chars().peekable();
     while let Some(c) = chars.next() {
-        let opens = !quoted || last.is_whitespace() || "=(\"'`;&|<>".contains(last);
-        match c {
-            '\\' => _ = chars.next(),
-            '$' if opens && chars.peek() == Some(&'"') => return true,
-            '"' => quoted = !quoted,
-            _ => {}
+        let starts = last.is_whitespace() || "=(\"'`;&|<>".contains(last);
+        if c == '$' && !escaped && chars.peek() == Some(&'"') {
+            if starts || !quoted || !unescaped {
+                return true;
+            }
+        } else if c == '"' {
+            quoted = !quoted;
+            unescaped ^= !escaped;
         }
+        escaped = c == '\\' && !escaped;
         last = c;
     }
     false
 }
 
-fn only_redirects(words: &str) -> bool {
+fn is_redirect(word: &str) -> bool {
+    word.trim_start_matches(|c: char| c.is_ascii_digit())
+        .starts_with(['<', '>'])
+        && !word.contains([';', '|', '(', '`'])
+        && !word.contains("&&")
+        && !word.ends_with('&')
+}
+
+fn leaves(line: &str) -> bool {
+    let ends = |rest: &str| {
+        !rest.starts_with(|c: char| c.is_alphanumeric() || matches!(c, '_' | '=' | '-'))
+    };
+    if line.strip_prefix("exit").is_some_and(ends) {
+        return true;
+    }
+    let Some(rest) = line.strip_prefix("exec").filter(|rest| ends(rest)) else {
+        return false;
+    };
     let mut joined = false;
-    let mut any = false;
-    let whole = words.split_whitespace().all(|word| {
-        let redirect = joined || word.contains(['<', '>']);
-        joined = word.ends_with(['<', '>']);
-        any = true;
-        redirect
+    let redirects = rest.split_whitespace().all(|word| {
+        let file = joined && !word.contains([';', '|', '&', '<', '>', '(', '`']);
+        joined = !joined && is_redirect(word) && word.ends_with(['<', '>']);
+        file || is_redirect(word)
     });
-    any && whole
+    !redirects || rest.trim().is_empty()
 }
 
 fn end_of_commands(text: &str) -> usize {
     let mut at = 0;
     for line in text.split_inclusive('\n') {
-        let word = line.split_whitespace().next().unwrap_or_default();
-        let name = word.trim_end_matches([';', '&']);
-        let rest = line.get(name.len()..).unwrap_or_default();
-        let leaves = line.starts_with("exit") && name == "exit"
-            || line.starts_with("exec") && name == "exec" && !only_redirects(rest);
         at += line.len();
-        if leaves {
+        if leaves(line) {
             break;
         }
     }
@@ -175,10 +188,27 @@ const KEYWORDS: [&str; 22] = [
 ];
 
 fn changes_case(text: &str) -> bool {
-    text.split("${").skip(1).any(|value| {
-        let value = value.split('}').next().unwrap_or_default();
-        value.contains(['^', ',', '~'])
-    })
+    let mut open = Vec::new();
+    let mut parameters = 0_usize;
+    let mut last = ' ';
+    for c in text.chars() {
+        match c {
+            '{' => {
+                open.push(last == '$');
+                parameters += usize::from(last == '$');
+            }
+            '}' => parameters -= usize::from(open.pop() == Some(true)),
+            '^' | ',' | '~' if parameters > 0 => return true,
+            _ => {}
+        }
+        last = c;
+    }
+    false
+}
+
+fn has_a_bare_brace(text: &str) -> bool {
+    let mut bare = text.split('\'').step_by(2);
+    bare.any(|text| text.contains("{ "))
 }
 
 fn has_a_number_as_file(text: &str) -> bool {
@@ -203,11 +233,12 @@ fn moves_out_of_backquotes(text: &str) -> bool {
         return false;
     };
     let mut words = inner.split(|c: char| !c.is_alphanumeric() && c != '_');
-    let special = ["|&", "LINENO", "<<", "\n", "[[", "! !", "{ ", "\\", "#"];
+    let special = ["|&", "LINENO", "<<", "\n", "[[", "! !", "\\", "#"];
     let parses = |script: &str| rasp_shell::same_script(script, script);
     if inner.replace("$(", "").contains('(')
         || special.iter().any(|text| inner.contains(text))
         || changes_case(inner)
+        || has_a_bare_brace(inner)
         || has_a_number_as_file(inner)
         || words.any(|word| KEYWORDS.contains(&word))
     {

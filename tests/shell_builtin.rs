@@ -115,6 +115,12 @@ fn lint_fix_leaves_what_could_change_a_script() {
         "#!/bin/sh\nx=`echo a[b | cut -d\"[\" -f1`\necho \"$x\"\n",
         "#!/bin/sh\nx=`echo a <2>&1`\necho \"$x\"\n",
         "#!/bin/bash\necho 5\\\" x$\"Hello `date`\"\n",
+        "#!/bin/sh\nexec cat<\"$0\"\nuse `make install` to\ninstall\n",
+        "#!/bin/sh\nexec >log;exit\nuse `make install` to\ninstall\n",
+        "#!/bin/sh\nexit;: data\nuse `make install` to\ninstall\n",
+        "#!/bin/bash\nx=`echo \"${N[${i}]^^}\"`\necho \"$x\"\n",
+        "#!/bin/bash\necho '\"\\\"'x$\"Hello `date`\"\n",
+        "#!/bin/sh\nx=`echo a | xargs -I { } echo c`\necho \"$x\"\n",
         "#!/bin/bash\nx=`\ndie\n`\necho \"$x\"\n",
         "#!/bin/ksh\nx=`echo }`\necho \"$x\"\n",
         "#!/bin/mksh\nf() { echo \"`hi`\"; }\nalias hi='echo hello'\nf\n",
@@ -341,14 +347,16 @@ fn common_commands_do_not_stop_the_fixes() {
         "exec 2>&1",
         "exec > log 2>&1",
         "exit=1",
-        "grep \"a$\" b",
+        "echo b \"a$\" b",
         "echo `echo \"${y}\" | cut -d, -f1`",
+        "ps | grep `awk 'NR == 1 { print $1 }' f`",
     ] {
         let script = format!("#!/bin/sh\ny=a\n{line}\nx=`date`\necho \"$x\"\n");
         let dir = project(&[("a.sh", &script)]);
         let output = command(dir.path(), &["lint", "--fix"]).output().unwrap();
         let after = std::fs::read_to_string(dir.path().join("a.sh")).unwrap();
         assert!(after.contains("x=$(date)"), "{after} {output:?}");
+        assert_eq!(after.matches('`').count(), 0, "{after}");
     }
 }
 
@@ -357,7 +365,8 @@ fn many_quoted_patterns_on_one_line_take_linear_time() {
     let script = format!("#!/bin/sh\necho {}\n", "\"^a$\" ".repeat(100_000));
     let dir = project(&[("a.sh", &script)]);
     let started = std::time::Instant::now();
-    drop(command(dir.path(), &["lint"]).output().unwrap());
+    let output = command(dir.path(), &["lint"]).output().unwrap();
+    assert!(output.status.code().is_some(), "{output:?}");
     assert!(started.elapsed().as_secs() < 30);
 }
 
