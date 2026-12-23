@@ -1,6 +1,6 @@
 # Shell parity
 
-Date: 2026-12-22. The formatter is used by `rasp fmt`, the linter by `rasp lint` and for the scripts in GitHub workflows. rasp downloads neither shfmt nor ShellCheck.
+Date: 2026-12-23. The formatter is used by `rasp fmt`, the linter by `rasp lint` and for the scripts in GitHub workflows. rasp downloads neither shfmt nor ShellCheck.
 
 Official tools: shfmt 3.15.0, ShellCheck 0.12.0.
 
@@ -133,6 +133,6 @@ Flaws of the official tool found on the way:
 
 The official fixes are meant to be read by a person, and most of them change what a script does. `rasp lint --fix` applies two of them, SC2250 (braces around a variable) and SC2006 (`$( )` for backquotes), and leaves them out where the two forms can differ: `DIVERGENCES.md` has the rules. The other findings are reported and stay for a person.
 
-Proof: 7,500 generated scripts and 1,399 scripts of the projects, with all optional checks on. Scripts that install, build, test or configure something were left out, and the sandbox had no network. The fixes changed 7,378 of them. Each of those ran before and after with bash, dash, mksh, zsh and ksh93, 36,816 runs in all, and the output, the exit code and the files were compared. No generated script changed. Three scripts of the projects gave another result, because they use random numbers or names of temporary files. They gave the same results before and after once those values were fixed. The error text of the shell may quote the source line, so it can differ.
+Proof: 18,600 generated scripts and 1,399 scripts of the projects, with all optional checks on. Scripts that install, build, test or configure something were left out, and the sandbox had no network. The fixes changed 15,742 of them. Each of those ran before and after with bash, dash, mksh, zsh and ksh93. 74 of these 78,710 runs did not end within 3 seconds and are not counted, which leaves 78,636. The output, the exit code and the files were compared. No generated script changed. Three scripts of the projects gave another result, because they print random numbers or names of temporary files. In 61 scripts only the error text differed. The ones that were read had two commands of one pipeline that wrote at the same time, or a shell that quoted the changed line. Numbers in the error text, such as line numbers, were not compared. The generator was extended after each review that found a gap, so it covers the gaps that are known.
 
 A script that does not parse after the fixes stays as it was, with a message.
