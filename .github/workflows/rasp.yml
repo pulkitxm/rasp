@@ -31,6 +31,14 @@ on:
         description: Restore and save the task cache, rasp's per-file results and ruff's cache between runs
         type: boolean
         default: true
+      app-client-id:
+        description: Client id of your own GitHub App; with the app-private-key secret, rasp run posts its check run as that app
+        type: string
+        default: ""
+    secrets:
+      app-private-key:
+        description: Private key of the GitHub App named by app-client-id
+        required: false
 
 permissions:
   contents: read
@@ -39,12 +47,49 @@ jobs:
   rasp:
     name: rasp run ${{ inputs.pipeline }}
     runs-on: ${{ inputs.runs-on }}
+    env:
+      HAS_APP_KEY: ${{ secrets.app-private-key != '' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
           fetch-depth: ${{ inputs.fetch-depth }}
+      - name: Create a token of your GitHub App
+        id: app
+        if: inputs.app-client-id != '' && env.HAS_APP_KEY == 'true'
+        continue-on-error: true
+        uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
+        with:
+          client-id: ${{ inputs.app-client-id }}
+          private-key: ${{ secrets.app-private-key }}
+          permission-checks: write
+      - name: Say that your GitHub App is not used
+        if: steps.app.outcome != 'success'
+        shell: bash
+        env:
+          CLIENT_ID: ${{ inputs.app-client-id }}
+          WITHOUT_SECRETS: ${{ github.actor == 'dependabot[bot]' || (github.event.pull_request != null && github.event.pull_request.head.repo.full_name != github.repository) }}
+          SETTINGS: ${{ github.event.repository.owner.type == 'Organization' && format('organizations/{0}/settings/apps', github.repository_owner) || 'settings/apps' }}
+        run: |
+          if [ -z "$CLIENT_ID" ] && [ "$HAS_APP_KEY" != true ]; then exit 0; fi
+          level=warning
+          if [ -z "$CLIENT_ID" ]; then
+            why="app-private-key was passed without app-client-id"
+          elif [ "$HAS_APP_KEY" = true ]; then
+            why="GitHub created no token: the app is not installed on $GITHUB_REPOSITORY, lacks checks: write there, or the key does not belong to the client id (the error of the step that creates the token shows GitHub's answer). Install it or grant access at $GITHUB_SERVER_URL/$SETTINGS"
+          elif [ "$WITHOUT_SECRETS" = true ]; then
+            level=notice
+            why="runs for pull requests from forks and from Dependabot get no secrets"
+          else
+            why="app-client-id was passed without the app-private-key secret"
+          fi
+          message="Not acting as your GitHub App: $why. rasp annotates the findings and posts no check run."
+          echo "::$level title=GitHub App not used::$message"
+          printf '> [!WARNING]\n> %s\n\n' "$message" >> "$GITHUB_STEP_SUMMARY"
       - uses: pulkitxm/rasp@v0.1.6
+        env:
+          RASP_GITHUB_TOKEN: ${{ steps.app.outputs.token }}
+          RASP_WITHHOLD_GITHUB_TOKEN: ${{ steps.app.outputs.token != '' && '1' || '' }}
         with:
           version: ${{ inputs.version }}
           pipeline: ${{ inputs.pipeline }}

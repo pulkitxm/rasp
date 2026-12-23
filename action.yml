@@ -63,7 +63,7 @@ inputs:
     required: false
     default: ${{ github.token }}
   app-client-id:
-    description: Client id of a GitHub App to post as instead of github-token
+    description: Client id of your own GitHub App; with app-private-key, rasp run, doctor and audit post as that app
     required: false
     default: ""
   app-private-key:
@@ -158,6 +158,39 @@ runs:
         echo "path=$bin/$exe" >> "$GITHUB_OUTPUT"
         echo "installed rasp $version"
 
+    - name: Check that your GitHub App can be used
+      id: app
+      if: (inputs.app-client-id != '' || inputs.app-private-key != '') && (inputs.run == 'true' || inputs.doctor == 'true' || inputs.audit == 'true')
+      shell: bash
+      env:
+        APP_CLIENT_ID: ${{ inputs.app-client-id }}
+        APP_PRIVATE_KEY: ${{ inputs.app-private-key }}
+        APP_NAME: your GitHub App
+        APP_CONFIGURE: Pass both app-client-id and app-private-key.
+        APP_PERMISSION_CHECKS: write
+        APP_PERMISSION_PULL_REQUESTS: ${{ (inputs.doctor == 'true' || inputs.audit == 'true') && 'write' || '' }}
+        APP_INSTEAD: The action goes on without it, so doctor and audit, when enabled, post with the github-token input and rasp run gets no token from the action.
+        APP_WITHOUT_SECRETS: ${{ github.actor == 'dependabot[bot]' || (github.event.pull_request != null && github.event.pull_request.head.repo.full_name != github.repository) }}
+        NODE_USE_ENV_PROXY: "1"
+      run: |
+        if ! node -e 'process.exit(parseInt(process.versions.node, 10) >= 18 ? 0 : 1)' 2> /dev/null; then
+          message="Not acting as your GitHub App: it takes Node.js 18 or newer on PATH. $APP_INSTEAD"
+          echo "::warning title=GitHub App not used::$message"
+          printf '> [!WARNING]\n> %s\n\n' "$message" >> "$GITHUB_STEP_SUMMARY"
+          exit 0
+        fi
+        node "$GITHUB_ACTION_PATH/.github/actions/app-token/preflight.cjs"
+
+    - name: Create a GitHub App token for rasp run
+      id: app-token-run
+      if: inputs.run == 'true' && steps.app.outputs.ready == 'true'
+      continue-on-error: true
+      uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
+      with:
+        client-id: ${{ inputs.app-client-id }}
+        private-key: ${{ inputs.app-private-key }}
+        permission-checks: write
+
     - name: Locate the rasp cache
       id: cache-dir
       if: inputs.cache == 'true' && inputs.run == 'true'
@@ -213,9 +246,14 @@ runs:
       env:
         RASP_PIPELINE: ${{ inputs.pipeline }}
         RASP_ARGS: ${{ inputs.args }}
+        RASP_APP_TOKEN: ${{ steps.app-token-run.outputs.token }}
       run: |
         set -euo pipefail
         read -r -a extra <<< "$RASP_ARGS"
+        if [ -n "$RASP_APP_TOKEN" ]; then
+          export RASP_GITHUB_TOKEN="$RASP_APP_TOKEN" RASP_WITHHOLD_GITHUB_TOKEN=1
+        fi
+        unset RASP_APP_TOKEN
         rasp run "$RASP_PIPELINE" ${extra[@]+"${extra[@]}"}
 
     - name: Prepare the rasp cache for saving
@@ -239,7 +277,7 @@ runs:
 
     - name: Create a GitHub App token for rasp doctor and rasp audit
       id: app-token
-      if: ${{ !cancelled() && (inputs.doctor == 'true' || inputs.audit == 'true') && inputs.app-client-id != '' && inputs.app-private-key != '' }}
+      if: ${{ !cancelled() && (inputs.doctor == 'true' || inputs.audit == 'true') && steps.app.outputs.ready == 'true' }}
       continue-on-error: true
       uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
       with:
@@ -247,6 +285,14 @@ runs:
         private-key: ${{ inputs.app-private-key }}
         permission-checks: write
         permission-pull-requests: write
+
+    - name: Say that GitHub created no token
+      if: ${{ !cancelled() && (steps.app-token-run.outcome == 'failure' || steps.app-token.outcome == 'failure') }}
+      shell: bash
+      env:
+        APP_SLUG: ${{ steps.app.outputs.slug }}
+        APP_INSTEAD: The action goes on without it, so doctor and audit, when enabled, post with the github-token input and rasp run gets no token from the action.
+      run: node "$GITHUB_ACTION_PATH/.github/actions/app-token/preflight.cjs" refused
 
     - name: rasp doctor
       if: ${{ !cancelled() && inputs.doctor == 'true' }}

@@ -171,6 +171,21 @@ test("a run for a fork gets a notice that says why", async (t) => {
   );
 });
 
+test("a fork is told its token may be read-only, whatever the caller does instead", async (t) => {
+  const server = await serve(t, github({}));
+  const result = await run(
+    t,
+    SCRIPT,
+    env(server.url, {
+      APP_PRIVATE_KEY: "",
+      APP_WITHOUT_SECRETS: "true",
+      APP_INSTEAD: "Doctor posts with the github-token input instead.",
+    }),
+  );
+  assert.ok(result.out.includes("read-only"), result.out);
+  assert.ok(!result.out.includes("instead."), result.out);
+});
+
 test("a key that is not a key is refused without showing it", async (t) => {
   const server = await serve(t, github({}));
   const result = await run(

@@ -416,7 +416,7 @@ const junit = `<?xml version="1.0" encoding="UTF-8"?>
         <td>string or list</td>
         <td>
           Names of variables from your environment whose values join the cache
-          key. The command sees your whole environment either way.
+          key. The command sees your environment either way.
         </td>
       </tr>
       <tr>
@@ -718,6 +718,15 @@ const junit = `<?xml version="1.0" encoding="UTF-8"?>
       <code>RASP_PACKAGE</code>, <code>RASP_PACKAGE_DIR</code>
     </dt>
     <dd>The package name and directory, in workspace tasks only.</dd>
+    <dt>
+      <code>RASP_WITHHOLD_GITHUB_TOKEN</code>
+    </dt>
+    <dd>
+      Set on <code>rasp run</code> itself, to any value that is not empty, to
+      keep <code>RASP_GITHUB_TOKEN</code> out of the environment of the tasks.
+      The <a href="/docs/ci/#your-github-app">action</a> sets it when it posts
+      as your own GitHub App.
+    </dd>
   </dl>
 
   <h2 id="reports">Reports</h2>

@@ -180,12 +180,13 @@ function command(text) {
 
 function report(env, result) {
   const writes = result.readOnly
-    ? "The GITHUB_TOKEN of such a run is read-only, so what needs to write is left out."
-    : "This job writes with its GITHUB_TOKEN, as github-actions[bot], instead.";
+    ? "The GITHUB_TOKEN of such a run may be read-only, and then what needs to write is left out."
+    : env.APP_INSTEAD ||
+      "This job writes with its GITHUB_TOKEN, as github-actions[bot], instead.";
   const link = result.link
     ? ` Install it or grant access at ${result.link}`
     : "";
-  const message = `Not acting as the GitHub App: ${result.reason}. ${env.APP_INSTEAD || writes}${result.hint || ""}${link}`;
+  const message = `Not acting as the GitHub App: ${result.reason}. ${writes}${result.hint || ""}${link}`;
   const level = result.level || "warning";
   process.stdout.write(
     `::${level} title=GitHub App not used::${command(message)}\n`,

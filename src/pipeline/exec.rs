@@ -80,6 +80,9 @@ fn base_env(command: &mut Command, node: &Node, ctx: &Context<'_>) {
         .env("RASP_TASK", &node.task)
         .env("RASP_TASK_ID", &node.id)
         .env("RASP_ROOT", ctx.root);
+    if std::env::var_os("RASP_WITHHOLD_GITHUB_TOKEN").is_some_and(|value| !value.is_empty()) {
+        _ = command.env_remove("RASP_GITHUB_TOKEN");
+    }
     if let Some(package) = &node.package {
         _ = command
             .env("RASP_PACKAGE", package)
