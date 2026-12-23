@@ -1757,6 +1757,7 @@ fn a_shell_named_after_the_heredoc_word_reads_the_script() {
         ("", "/usr/local/bin/bash", "bash"),
         ("", "ksh", "ksh"),
         ("", "bash -e", "sh"),
+        ("", "\n\nbash", "bash"),
         ("SHELL [\"/bin/bash\", \"-c\"]\n", "sh", "sh"),
         ("SHELL [\"/bin/bash\", \"-c\"]\n", "cat", "bash"),
         ("SHELL [\"/bin/pwsh\", \"-c\"]\n", "bash", "bash"),

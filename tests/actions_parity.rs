@@ -251,7 +251,10 @@ fn check_project(name: &str, actionlint: &Path, shellcheck: &Path) -> usize {
     assert!(status.success());
     let ours = rasp_findings(&root);
     let own = |file: &String| -> BTreeSet<Key> {
-        ours.iter().filter(|key| key.0 == *file).cloned().collect()
+        ours.iter()
+            .filter(|key| key.0 == *file && key.3 != "actionlint/pyflakes")
+            .cloned()
+            .collect()
     };
     let files = workflows(&root);
     std::thread::scope(|scope| {

@@ -115,7 +115,8 @@ fn named_shell(line: &str) -> Option<&str> {
 }
 
 fn heredoc_shell(text: &str, current: &str) -> Option<String> {
-    if let Some(name) = text.lines().next().and_then(named_shell) {
+    let first = text.trim().split_once('\n').map(|(line, _)| line);
+    if let Some(name) = first.and_then(named_shell) {
         return Some(format!("/bin/{name}"));
     }
     let body = text.trim_start_matches('\n');
