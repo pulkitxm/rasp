@@ -4,6 +4,11 @@ use std::io::Write as _;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output, Stdio};
 
+const CASTS_BEHIND_NEW: &str = "let sheet = new (cache.sheet.constructor as { new (options: SheetOptions): StyleSheet })({ key, nonce: a.b });
+const textTrackCue = new (self.TextTrackCue satisfies any)(cue.startTime, cue.endTime, cue.text);
+new (a as b)();
+";
+
 const COMMENTS_BEFORE_A_LONE_SEMICOLON: &str = "a()
 /* one */;
 /** two */;
@@ -1352,6 +1357,11 @@ fn a_comment_in_front_of_the_semicolon_of_a_type_alias_stays_with_it() {
 #[test]
 fn a_comment_behind_a_number_in_brackets_does_not_break_them() {
     assert_matches_prettier("brackets.js", COMMENTS_BEHIND_A_NUMBER_IN_BRACKETS);
+}
+
+#[test]
+fn a_cast_behind_new_breaks_in_its_parentheses() {
+    assert_matches_prettier("new.ts", CASTS_BEHIND_NEW);
 }
 
 #[test]
