@@ -1129,7 +1129,7 @@ pub(crate) fn ruff_code(code: &str) -> Option<RuffCode> {
 
 #[cfg(test)]
 mod tests {
-    use super::{discovered, formattable};
+    use super::discovered;
 
     #[test]
     fn files_are_handed_over_only_if_a_second_search_would_find_the_same() {
@@ -1142,28 +1142,29 @@ mod tests {
         };
         let handed_over = |named: &[&str]| {
             let args: Vec<_> = named.iter().map(|rel| root.join(rel).into()).collect();
-            let others = discovered(&args, &[]).unwrap().others;
-            let any = others.is_some();
-            drop(formattable(&root, &args, &[], others).unwrap());
-            assert_eq!(ruff::found_files(|_| true).is_some(), any);
-            any
+            let found = discovered(&args, &[]).unwrap().others?.found;
+            let files = found
+                .paths
+                .into_iter()
+                .map(|file| file.unwrap().into_path());
+            Some(files.collect::<Vec<_>>())
         };
         write("a.py", "x = 1\n");
         write("b.md", "# b\n");
         write("sub/ruff.toml", "indent-width = 2\n");
-        assert!(handed_over(&["."]));
-        assert_eq!(
-            ruff::found_files(|path| path.extension().is_some_and(|ext| ext == "py")),
-            Some(vec![root.join("a.py")])
-        );
-        assert!(!handed_over(&["b.md", "."]));
+        let mut files = handed_over(&["."]).unwrap();
+        files.sort();
+        let python = files.iter().filter(|path| super::is_python(path));
+        assert_eq!(python.collect::<Vec<_>>(), [&root.join("a.py")]);
+        assert!(!files.contains(&root.join("b.md")));
+        assert_eq!(handed_over(&["b.md", "."]), None);
         write(
             "notes.md/ruff.toml",
             "[format]\nexclude = [\"ruff.toml\"]\n",
         );
-        assert!(!handed_over(&["."]));
+        assert_eq!(handed_over(&["."]), None);
         std::fs::remove_file(root.join("notes.md/ruff.toml")).unwrap();
         write("notes.md/c.py", "x = 1\n");
-        assert!(!handed_over(&["."]));
+        assert_eq!(handed_over(&["."]), None);
     }
 }

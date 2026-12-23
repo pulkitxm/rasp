@@ -115,11 +115,7 @@ impl Files {
         for path in &all {
             match path.extension().and_then(|ext| ext.to_str()) {
                 Some("py" | "pyi") => files.python.push(path.clone()),
-                Some("swift") => {
-                    if crate::tools::readable(root, path, "swiftlint") {
-                        files.swift.push(path.clone());
-                    }
-                }
+                Some("swift") => files.swift.push(path.clone()),
                 _ if crate::oxlint::is_lintable(path) => files.scripts += 1,
                 _ => {}
             }
@@ -416,10 +412,15 @@ fn swiftlint(
     files: &[PathBuf],
     config: &Map<String, Value>,
 ) -> Result<Vec<Diagnostic>> {
+    let mut files = files.to_vec();
+    files.retain(|path| crate::tools::readable(root, path, "swiftlint"));
+    if files.is_empty() {
+        return Ok(Vec::new());
+    }
     let dir = tempfile::tempdir()?;
     let file = dir.path().join("swiftlint.yml");
     std::fs::write(&file, swiftlint_yaml(config)?)?;
-    Ok(crate::tools::swift::lint_with(root, files, &file)?
+    Ok(crate::tools::swift::lint_with(root, &files, &file)?
         .into_iter()
         .map(|found| Diagnostic {
             rule: found.rule,
