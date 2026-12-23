@@ -4,7 +4,7 @@
 #![expect(clippy::match_same_arms)]
 use oxc_ast::ast::*;
 use oxc_formatter_core::Format;
-use oxc_span::GetSpan;
+use oxc_span::{GetSpan, Span};
 
 use crate::{
     ast_nodes::{AstNode, AstNodes},
@@ -2547,11 +2547,10 @@ impl<'a> Format<'a, JsFormatContext<'a>> for AstNode<'_, 'a, Statement<'a>> {
         if write_suppressed_statement(self, f) {
             let span = self.inner.span();
             // Its own comments behind the terminator have printed: `a; /* b */⏎// c⏎}`
-            let printed_end =
-                f.comments().printed_comments().last().map_or(span.end, |last| last.span.end);
+            let end = f.comments().end_of_printed_comments_behind(span.end);
             format_trailing_comments(
                 self.parent.span(),
-                Span::new(span.start, span.end.max(printed_end)),
+                Span::new(span.start, end),
                 self.following_span_start,
             )
             .fmt(f);

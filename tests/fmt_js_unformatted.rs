@@ -6181,6 +6181,47 @@ class A {
 }
 ";
 
+const COMMENTS_BEHIND_IGNORED_MEMBERS: &str = "class A { a = 1 // c
+// prettier-ignore
+}
+b  .c;
+class A { a = 1 // c
+// prettier-ignore
+// d
+}
+b  .c;
+class A { a = 1 /* c */
+// prettier-ignore
+}
+b  .c;
+class A { a = 1; // c
+// prettier-ignore
+}
+b  .c;
+function f() { \"use strict\" // c2
+// prettier-ignore
+}
+function f() { \"use strict\"; // c2
+// prettier-ignore
+}
+namespace A { \"a  b\" // c2
+// prettier-ignore
+}
+\"use strict\" // c2
+// prettier-ignore
+class A { a = 1 // c
+// d
+}
+b  .c;
+class A { a: b  // c
+// prettier-ignore
+}
+class A { a( ): b  // c
+// prettier-ignore
+}
+b;
+";
+
 const SHORT_CHAINS: &str = "res.status(401).json({ aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa: 1, bbbbbbbbbbbbbbbbbbbbbbbbbbbbbb: 2 });
 const a = { b: jest.fn().mockReturnValue({ aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa: () => 1, bbbbbbbbbbbbbbbbbbbb: 2 }) };
 this.a(1).json({ aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa: 1, bbbbbbbbbbbbbbbbbbbbbbbbbbbbbb: 2 });
@@ -8065,6 +8106,11 @@ fn let_in_front_of_as_keeps_its_parentheses_in_the_head_of_a_loop() {
     for text in ["for ((let) as B;;);\n", "for ((let as B);;);\n"] {
         assert_formats_to("a.ts", text, "for ((let) as B; ;);\n");
     }
+}
+
+#[test]
+fn comments_behind_an_ignored_member_or_directive_stay_in_the_block() {
+    assert_matches_prettier("a.ts", COMMENTS_BEHIND_IGNORED_MEMBERS);
 }
 
 fn assert_keeps(name: &str, source: &str) {

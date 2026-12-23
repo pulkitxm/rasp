@@ -1328,6 +1328,11 @@ impl<'a> Comments<'a> {
         self.has_suppressions
     }
 
+    /// The end of the printed comments behind `pos`, which a node printed behind its terminator: `a; /* b */`
+    pub fn end_of_printed_comments_behind(&self, pos: u32) -> u32 {
+        self.printed_comments().last().map_or(pos, |last| last.span.end.max(pos))
+    }
+
     /// Whether one of the `comments` is a suppression comment.
     #[inline]
     pub fn has_suppression_in(&self, comments: &[Comment]) -> bool {

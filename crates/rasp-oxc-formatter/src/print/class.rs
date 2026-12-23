@@ -2,7 +2,7 @@ use std::ops::Deref;
 
 use oxc_allocator::ArenaVec;
 use oxc_ast::ast::*;
-use oxc_span::GetSpan;
+use oxc_span::{GetSpan, Span};
 
 use crate::{
     Semicolons, TrailingSeparator,
@@ -878,6 +878,7 @@ impl<'a> Format<'a, JsFormatContext<'a>> for FormatClassElementWithSemicolon<'a,
                 write!(f, [FormatNodeWithoutTrailingComments(element), semicolon]);
             }
         }
+        let span = Span::new(span.start, f.comments().end_of_printed_comments_behind(span.end));
         format_trailing_comments(element.parent().span(), span, element.following_span_start())
             .fmt(f);
     }
