@@ -191,3 +191,20 @@ test("says when a sweep cannot be loaded or has no such repository", async () =>
   await status("could not be loaded: the server answered 404");
   expect(await tab.isHidden(".found")).toBe(true);
 });
+
+test("brings the whole form into view on a phone when its first field does", async () => {
+  const style = component.match(/<style>([\s\S]*?)<\/style>/)[1];
+  const phone = await browser.newPage({
+    viewport: { width: 390, height: 844 },
+  });
+  await phone.setContent(
+    `<style>${style}</style><div style="height:2000px"></div><div class="search"><form><label>Sweep<select></select></label><label>Repository<input></label><button>Show</button></form></div><div style="height:2000px"></div>`,
+  );
+  const bottom = await phone.evaluate(() => {
+    document.querySelector("select").scrollIntoView({ block: "nearest" });
+    return document.querySelector("button").getBoundingClientRect().bottom;
+  });
+  await phone.close();
+  expect(bottom).toBeGreaterThan(0);
+  expect(bottom).toBeLessThanOrEqual(844);
+});
