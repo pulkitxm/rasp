@@ -6,16 +6,29 @@ Translated to Rust and changed for rasp. */
 use crate::budget::is_too_deep_to_parse;
 use crate::kinds::{Kind, TT};
 use crate::style::RemoveParenthesesStyle;
-use crate::token::{BlockKind, OptTok, Tok, names_a_macro, starts_a_declaration};
+use crate::token::{
+    BlockKind, OptTok, Tok, holds_an_angle, is_in_angles, names_a_macro, starts_a_declaration,
+};
 
 use super::UnwrappedLineParser;
 
 fn names_a_variable(name: Tok<'_>) -> bool {
-    name.has_ident.get()
-        && starts_a_declaration(
-            std::iter::successors(name.prev(), |tok| tok.prev())
-                .map(|tok| tok.is_not(Kind::Comment).then(|| tok.text.get())),
-        )
+    name.has_ident.get() && starts_a_declaration(codes_before(name).map(Some))
+}
+
+fn codes_before<'a>(tok: Tok<'a>) -> impl Iterator<Item = &'a str> {
+    std::iter::successors(tok.prev(), |tok| tok.prev())
+        .filter(|tok| tok.is_not(Kind::Comment))
+        .map(|tok| tok.text.get())
+}
+
+fn splits_template_arguments(context: &ParenContext<'_>) -> bool {
+    let content: Vec<&str> = std::iter::successors(context.r_paren.prev(), |tok| tok.prev())
+        .take_while(|tok| !std::ptr::eq(*tok, context.l_paren))
+        .map(|tok| tok.text.get())
+        .collect();
+    holds_an_angle(content.into_iter().rev())
+        && is_in_angles(codes_before(context.l_paren).map(Some))
 }
 
 struct ParenContext<'a> {
@@ -121,7 +134,13 @@ impl<'a> UnwrappedLineParser<'a, '_> {
             arrow.set_finalized_type(TT::LambdaArrow);
         }
 
-        self.nested_lambdas.push(self.line.seen_decltype_auto);
+        let returns_decltype_auto = arrow.is_some()
+            && self.format_tok.prev().is_some_and(|close| {
+                let words: Vec<&str> = codes_before(self.format_tok).take(4).collect();
+                close.is(Kind::RParen) && words == [")", "auto", "(", "decltype"]
+            });
+        self.nested_lambdas
+            .push(self.line.seen_decltype_auto || returns_decltype_auto);
         self.parse_child_block();
         self.nested_lambdas.pop();
 
@@ -417,7 +436,7 @@ impl<'a> UnwrappedLineParser<'a, '_> {
             && !(self.format_tok.is(Kind::Comma)
                 && self.tokens.peek_next_token().is(Kind::Ellipsis))
         {
-            return true;
+            return !splits_template_arguments(context);
         }
         let is_decltype_auto = self
             .nested_lambdas

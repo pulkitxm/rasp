@@ -10,7 +10,7 @@ pub fn name_parts(name: &str) -> Vec<&str> {
         .collect()
 }
 
-const UNNAMED: [&str; 2] = ["anonymous", "unnamed"];
+const UNNAMED: [&str; 3] = ["anonymous", "anon", "unnamed"];
 
 fn is_plain(c: char) -> bool {
     matches!(c, '_' | ':') || c.is_alphanumeric()

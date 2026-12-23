@@ -276,10 +276,10 @@ fn escape_length(text: &str) -> usize {
     let is_delimited = ["\\x{", "\\o{", "\\u{", "\\N{"]
         .iter()
         .any(|start| text.starts_with(start));
-    match text.find('}') {
-        Some(end) if is_delimited => end + 1,
-        _ => escape_sequence_length(text) as usize,
-    }
+    is_delimited
+        .then(|| text.find('}'))
+        .flatten()
+        .map_or_else(|| escape_sequence_length(text) as usize, |end| end + 1)
 }
 
 fn string_split(

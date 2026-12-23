@@ -103,6 +103,12 @@ fn other_ways_to_name_the_namespace_stay() {
     kept(LLVM, "namespace a", "} // end of namespace a");
     kept(LLVM, "namespace", "} // anonymous namespace");
     kept(LLVM, "namespace", "} // unnamed namespace");
+    becomes(
+        LLVM,
+        "namespace",
+        "} // end anon namespace",
+        "} // namespace",
+    );
 }
 
 #[test]

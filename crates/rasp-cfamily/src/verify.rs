@@ -12,7 +12,7 @@ use crate::style::{
     EnumTrailingCommaStyle, FormatStyle, IntegerLiteralSeparatorStyle, LanguageKind,
     NumericLiteralCaseStyle,
 };
-use calls::ended_by_a_line;
+use calls::{EndedCalls, ended_by_a_line};
 use comments::{names_only, push_comment, shown};
 use rustc_hash::FxHashSet;
 use std::borrow::Cow;
@@ -76,7 +76,7 @@ pub fn first_difference(style: &FormatStyle, before: &str, after: &str) -> Optio
     let ended = if style.insert_braces {
         ended_by_a_line(before, rules.lang, style.tab_width as usize)
     } else {
-        FxHashSet::default()
+        EndedCalls::default()
     };
     rewrites::difference(style, left, right, &ended)
 }

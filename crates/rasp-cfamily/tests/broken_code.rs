@@ -6,7 +6,24 @@ use std::sync::Mutex;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Duration;
 
+const STYLES: [&str; 5] = [
+    "BasedOnStyle: Google\nInsertBraces: true\nRemoveSemicolon: true\nEnumTrailingComma: Insert\n",
+    "BasedOnStyle: LLVM\nRemoveBracesLLVM: true\nRemoveParentheses: MultipleParentheses\nEnumTrailingComma: Remove\nCompactNamespaces: true\n",
+    "BasedOnStyle: Mozilla\nRemoveParentheses: ReturnStatement\nQualifierAlignment: Left\nSortUsingDeclarations: Lexicographic\nReflowComments: Always\n",
+    "BasedOnStyle: Microsoft\nQualifierAlignment: Right\nInsertBraces: true\nColumnLimit: 40\nIntegerLiteralSeparator: {Decimal: 3, Hex: 2}\n",
+    "BasedOnStyle: WebKit\nColumnLimit: 60\nRemoveSemicolon: true\nNumericLiteralCase: {Prefix: Lower, HexDigit: Upper, Suffix: Upper}\nAlignConsecutiveAssignments: true\n",
+];
+
 const PIECES: &[&str] = &[
+    "if (a) ",
+    "else ",
+    "LOG(x)\n",
+    "return (a);",
+    "T x((A()));",
+    "A<b, (c > d)> ",
+    "auto l = [](auto x) -> decltype(auto) {",
+    "#include <a/3D.h>\n",
+    "__asm {",
     "{",
     "}",
     "(",
@@ -176,6 +193,14 @@ fn problem(path: &Path, text: &str) -> Option<String> {
 fn broken_code_never_crashes_and_settles() {
     let count = number("RASP_BROKEN_COUNT", 400);
     let seed = number("RASP_BROKEN_SEED", 1);
+    let styles = tempfile::tempdir().unwrap();
+    let folders: Vec<PathBuf> = (0..STYLES.len())
+        .map(|index| styles.path().join(index.to_string()))
+        .collect();
+    for (folder, style) in folders.iter().zip(STYLES) {
+        std::fs::create_dir(folder).unwrap();
+        std::fs::write(folder.join(".clang-format"), style).unwrap();
+    }
     let files: Vec<(PathBuf, String)> = sources()
         .into_iter()
         .filter_map(|path| Some((path.clone(), std::fs::read_to_string(path).ok()?)))
@@ -199,6 +224,11 @@ fn broken_code_never_crashes_and_settles() {
                     let (path, code) = &files[random.below(files.len())];
                     let (_, other) = &files[random.below(files.len())];
                     let text = broken(&mut random, code, other);
+                    let styled = folders
+                        .get(index % (STYLES.len() + 1))
+                        .zip(path.file_name())
+                        .map(|(folder, name)| folder.join(name));
+                    let path = styled.as_ref().unwrap_or(path);
                     if let Some(problem) = problem(path, &text) {
                         let name = path.display();
                         problems

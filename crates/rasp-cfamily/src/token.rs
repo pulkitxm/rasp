@@ -326,29 +326,98 @@ const CPP_NON_KEYWORD_TYPES: [&str; 14] = [
     "uintptr_t",
 ];
 
+const NEARBY: usize = 256;
+
 pub fn starts_a_declaration<'t>(backwards: impl Iterator<Item = Option<&'t str>>) -> bool {
+    let mut backwards = backwards
+        .take(NEARBY)
+        .map(Option::unwrap_or_default)
+        .peekable();
     let mut depth = 0_usize;
     let mut has_type = false;
-    for (index, code) in backwards.take(256).enumerate() {
-        let Some(code) = code else {
-            return index > 0 && depth == 0;
-        };
+    let mut follows_a_declarator = false;
+    let mut is_a_group = false;
+    while let Some(code) = backwards.next() {
         let is_word = code.starts_with(|c: char| c.is_alphanumeric() || c == '_');
+        let next = backwards.peek().copied().unwrap_or_default();
         match code {
+            ")" | "]" => {
+                is_a_group |= !has_type;
+                depth += 1;
+            }
+            "(" if depth > 0 => {
+                depth -= 1;
+                if depth == 0
+                    && std::mem::take(&mut is_a_group)
+                    && !names_a_type_of_an_expression(next)
+                {
+                    return false;
+                }
+            }
+            "[" if depth > 0 => depth -= 1,
+            _ if depth > 0 => {}
+            "" | ";" | "{" | "}" | "else" | "do" => return has_type,
+            "(" => {
+                return has_type && matches!(next, "if" | "for" | "while" | "switch" | "constexpr");
+            }
+            "return" | "co_return" | "co_yield" | "co_await" | "throw" | "new" | "delete"
+            | "goto"
+                if !follows_a_declarator =>
+            {
+                return false;
+            }
+            "," if !has_type => follows_a_declarator = true,
             ">" | "*" | "&" | "&&" => {}
-            "return" | "co_return" | "co_yield" | "co_await" | "else" | "do" | "case" | "throw"
-            | "new" | "delete" | "goto" => return false,
-            ";" | "{" | "}" | ":" => return index > 0 && depth == 0,
-            _ if index == 0 && !is_word => return false,
-            ")" => depth += 1,
-            "(" if depth > 0 => depth -= 1,
-            "<" | "::" | "," | "..." => {}
-            _ if is_word || depth > 0 => {}
+            _ if follows_a_declarator => {}
+            "::" | "<" | "," | "..." | ":" if has_type => {}
+            _ if is_word => {}
             _ => return false,
         }
         has_type = true;
     }
     has_type && depth == 0
+}
+
+fn names_a_type_of_an_expression(word: &str) -> bool {
+    matches!(
+        word,
+        "decltype" | "typeof" | "__typeof__" | "__typeof" | "typeof_unqual" | "_Atomic"
+    )
+}
+
+pub fn is_in_angles<'t>(backwards: impl Iterator<Item = Option<&'t str>>) -> bool {
+    let mut depth = 0_usize;
+    let mut closed = 0_usize;
+    for code in backwards.take(NEARBY).map(Option::unwrap_or_default) {
+        match code {
+            ")" | "]" | "}" => depth += 1,
+            "(" | "[" | "{" if depth > 0 => depth -= 1,
+            _ if depth > 0 => {}
+            "" | ";" | "(" | "[" | "{" => return false,
+            "<" if closed == 0 => return true,
+            "<" => closed -= 1,
+            _ if is_closing_angle(code) => closed += code.len(),
+            _ => {}
+        }
+    }
+    false
+}
+
+pub fn holds_an_angle<'t>(codes: impl Iterator<Item = &'t str>) -> bool {
+    let mut depth = 0_usize;
+    for code in codes {
+        match code {
+            "(" | "[" | "{" => depth += 1,
+            ")" | "]" | "}" => depth = depth.saturating_sub(1),
+            _ if depth == 0 && (code == "<" || is_closing_angle(code)) => return true,
+            _ => {}
+        }
+    }
+    false
+}
+
+fn is_closing_angle(code: &str) -> bool {
+    !code.is_empty() && code.bytes().all(|byte| byte == b'>')
 }
 
 pub fn names_a_macro(name: &str) -> bool {

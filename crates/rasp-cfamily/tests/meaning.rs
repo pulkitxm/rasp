@@ -378,6 +378,16 @@ fn list_macros_in_a_row_get_no_comma() {
 fn parentheses_that_make_a_variable_stay() {
     let options = "RemoveParentheses: ReturnStatement\n";
     stays(options, "Widget w((Gadget()));\n");
+    for body in [
+        "T a(1), b((A()));",
+        "decltype(z) x((A()));",
+        "alignas(8) T x((A()));",
+        "T *p((A()));",
+        "for (T x((A())); x;)\n    ;",
+        "if (T x((A())); x)\n    ;",
+    ] {
+        stays(options, &format!("void f() {{\n  {body}\n  g();\n}}\n"));
+    }
     stays(
         options,
         "std::vector<int> d((read<int>(in)), read<int>());\n",
@@ -385,6 +395,9 @@ fn parentheses_that_make_a_variable_stay() {
     for (code, wanted) in [
         ("x = a * foo((b()));", "x = a * foo(b());"),
         ("foo((c()), (d));", "foo(c(), d);"),
+        ("foo(x, b((c())));", "foo(x, b(c()));"),
+        ("y = q(a * b((c())));", "y = q(a * b(c()));"),
+        ("return foo((b()));", "return foo(b());"),
         ("return /* d */ (x);", "return /* d */ x;"),
     ] {
         becomes(
@@ -462,4 +475,76 @@ fn raw_strings_without_a_known_name_are_compared_as_they_are() {
             Ok(wanted.to_owned())
         );
     }
+}
+
+#[test]
+fn parentheses_that_hold_template_arguments_together_stay() {
+    let options = "RemoveParentheses: MultipleParentheses\n";
+    stays(options, "A<b, (c > d), e> x;\n");
+    stays(options, "using X = B<int, (N > 1), int>;\n");
+    becomes(
+        options,
+        "x.cpp",
+        "void f() { h(1, (a > b), 2); }\n",
+        "void f() { h(1, a > b, 2); }\n",
+    );
+}
+
+#[test]
+fn a_lambda_with_decltype_auto_keeps_its_parentheses() {
+    let options = "RemoveParentheses: ReturnStatement\n";
+    stays(
+        options,
+        "auto l = [](auto x) -> decltype(auto) { return (x); };\n",
+    );
+    becomes(
+        options,
+        "x.cpp",
+        "auto l = [](auto x) -> int { return (x); };\n",
+        "auto l = [](auto x) -> int { return x; };\n",
+    );
+}
+
+#[test]
+fn names_in_includes_do_not_shift_the_calls_of_a_macro() {
+    let options = "InsertBraces: true\n";
+    let head = "#include <LOG.h>\nusing base::LOG;\nvoid f() {\n";
+    becomes(
+        options,
+        "x.cpp",
+        &format!("{head}  if (a)\n    LOG(x)\n  c();\n}}\n"),
+        &format!("{head}  if (a) {{\n    LOG(x)\n  }}\n  c();\n}}\n"),
+    );
+    refused(
+        options,
+        "#include <util/LOCK.h>\nvoid g() {\n  LOCK(m)\n}\nvoid f() {\n  if (a)\n    LOCK(m)\n      c();\n}\n",
+    );
+}
+
+#[test]
+fn nested_calls_with_bodies_are_checked_once() {
+    let code = format!(
+        "void g() {{\n{}x();{}\n}}\n",
+        "if (a) f([] { ".repeat(60),
+        " });".repeat(60)
+    );
+    let started = Instant::now();
+    assert!(result("InsertBraces: true\n", "x.cpp", &code).is_ok());
+    assert!(started.elapsed() < Duration::from_secs(20));
+}
+
+#[test]
+fn a_chain_of_macros_is_followed_in_one_walk() {
+    let chain: String = (0..20_000).fold(String::new(), |mut code, index| {
+        let _ = writeln!(code, "#define A{} A{index}", index + 1);
+        code
+    });
+    let code = format!("#define A0 decltype(auto)\n{chain}A20000 f() {{ return (x); }}\n");
+    let started = Instant::now();
+    refused("RemoveParentheses: ReturnStatement\n", &code);
+    assert!(
+        started.elapsed() < Duration::from_secs(60),
+        "{:?}",
+        started.elapsed()
+    );
 }

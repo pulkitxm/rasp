@@ -1,12 +1,13 @@
+use super::calls::EndedCalls;
 use super::comments::{append, sorted_words};
 use super::{Item, describe, describe_change, trailing_commas_may_change};
-use crate::budget::is_too_deep_to_lay_out;
+use crate::budget::{is_spent, is_too_deep_to_lay_out};
 use crate::include_sorter::is_header;
 use crate::style::{
     EnumTrailingCommaStyle, FormatStyle, QualifierAlignmentStyle, RemoveParenthesesStyle,
     SortUsingDeclarationsOptions,
 };
-use crate::token::{names_a_macro, starts_a_declaration};
+use crate::token::{holds_an_angle, is_in_angles, names_a_macro, starts_a_declaration};
 use rustc_hash::{FxHashMap, FxHashSet};
 use std::ops::Range;
 
@@ -14,7 +15,7 @@ pub(super) fn difference<'a>(
     style: &FormatStyle,
     left: Vec<Item<'a>>,
     right: Vec<Item<'a>>,
-    ended: &FxHashSet<(&str, usize)>,
+    ended: &EndedCalls<'_>,
 ) -> Option<String> {
     let may_change_braces = style.insert_braces || style.remove_braces_llvm;
     let left = normalized(style, left);
@@ -197,17 +198,18 @@ fn without_empty_statements(items: Vec<Item<'_>>) -> Vec<Item<'_>> {
     let partners = partners(&items);
     let mut is_dropped = vec![false; items.len()];
     let mut may_drop = false;
-    let mut needs_one = false;
+    let mut closed = None;
     for (index, item) in items.iter().enumerate() {
         if matches!(item, Item::Comment(_)) {
             continue;
         }
         if item.is("}") {
             may_drop = true;
-            needs_one = partners[index] == usize::MAX
-                || !may_lose_its_semicolon(&items, &partners, partners[index]);
+            closed = Some(partners[index]);
         } else if item.is(";") && may_drop {
-            is_dropped[index] = !std::mem::take(&mut needs_one);
+            is_dropped[index] = closed.take().is_none_or(|open| {
+                open != usize::MAX && may_lose_its_semicolon(&items, &partners, open)
+            });
         } else {
             may_drop = false;
         }
@@ -326,7 +328,9 @@ fn without_double_parentheses<'a>(style: &FormatStyle, items: Vec<Item<'a>>) -> 
             && items
                 .get(close + 1)
                 .and_then(Item::code)
-                .is_some_and(|next| matches!(next, ")" | "," | "}"));
+                .is_some_and(|next| matches!(next, ")" | "," | "}"))
+            && !(holds_an_angle(content.iter().filter_map(Item::code))
+                && is_in_angles(codes_backwards(&items[..open])));
         if is_doubled || is_returned || is_argument {
             is_dropped[open] = true;
             is_dropped[close] = true;
@@ -355,6 +359,14 @@ fn arguments_of_declarations(items: &[Item<'_>], partners: &[usize]) -> Vec<bool
     is_argument
 }
 
+fn codes_backwards<'i>(items: &'i [Item<'_>]) -> impl Iterator<Item = Option<&'i str>> {
+    items
+        .iter()
+        .rev()
+        .filter(|item| !matches!(item, Item::Comment(_)))
+        .map(Item::code)
+}
+
 fn names_a_variable(items: &[Item<'_>]) -> bool {
     let Some((name, before)) = items.split_last() else {
         return false;
@@ -362,7 +374,7 @@ fn names_a_variable(items: &[Item<'_>]) -> bool {
     let kind = before.last().and_then(Item::code);
     name.code().is_some_and(starts_with_a_letter)
         && !kind.is_some_and(names_a_macro)
-        && starts_a_declaration(before.iter().rev().map(|item| item.code()))
+        && starts_a_declaration(codes_backwards(before))
 }
 
 fn arguments_of_macros(items: &[Item<'_>], partners: &[usize]) -> Vec<bool> {
@@ -430,35 +442,36 @@ fn bodies_of_lambdas(items: &[Item<'_>], partners: &[usize]) -> Vec<Range<usize>
 }
 
 fn names_of_deduced_types<'i>(items: &'i [Item<'_>]) -> FxHashSet<&'i str> {
-    let mut names = FxHashSet::default();
-    let definitions: Vec<&[Item<'_>]> = items
-        .split(|item| *item == Item::DirectiveEnd)
-        .filter_map(|part| {
-            let define = part.iter().rposition(|item| item.is("define"))?;
-            part.get(define + 1..)
-        })
-        .collect();
-    loop {
-        let known = names.len();
-        for definition in &definitions {
-            let Some((name, body)) = definition.split_first() else {
-                continue;
-            };
-            let is_deduced = body
-                .windows(3)
-                .any(|w| w[0].is("decltype") && w[1].is("(") && w[2].is("auto"))
-                || body
-                    .iter()
-                    .filter_map(Item::code)
-                    .any(|code| names.contains(code));
-            if is_deduced {
-                names.extend(name.code());
-            }
+    let mut found: Vec<&str> = Vec::new();
+    let mut users: FxHashMap<&str, Vec<&str>> = FxHashMap::default();
+    for part in items.split(|item| *item == Item::DirectiveEnd) {
+        let Some(define) = part.iter().rposition(|item| item.is("define")) else {
+            continue;
+        };
+        let Some((name, body)) = part
+            .get(define + 1..)
+            .and_then(<[Item<'_>]>::split_first)
+            .and_then(|(name, body)| Some((name.code()?, body)))
+        else {
+            continue;
+        };
+        if body
+            .windows(3)
+            .any(|w| w[0].is("decltype") && w[1].is("(") && w[2].is("auto"))
+        {
+            found.push(name);
         }
-        if names.len() == known {
-            return names;
+        for word in body.iter().filter_map(Item::code) {
+            users.entry(word).or_default().push(name);
         }
     }
+    let mut names = FxHashSet::default();
+    while let Some(name) = found.pop() {
+        if names.insert(name) {
+            found.extend(users.get(name).into_iter().flatten());
+        }
+    }
+    names
 }
 
 fn bodies_that_deduce_references(items: &[Item<'_>], partners: &[usize]) -> Vec<Range<usize>> {
@@ -737,25 +750,39 @@ fn without_braces<'a>(items: &[Item<'a>]) -> Vec<Item<'a>> {
     )
 }
 
+fn ended_calls(items: &[Item<'_>], ended: &EndedCalls<'_>) -> Vec<bool> {
+    let called = |index: usize| {
+        items[index].code().filter(|name| {
+            starts_with_a_letter(name) && items.get(index + 1).is_some_and(|next| next.is("("))
+        })
+    };
+    let mut totals: FxHashMap<&str, usize> = FxHashMap::default();
+    for name in (0..items.len()).filter_map(called) {
+        *totals.entry(name).or_default() += 1;
+    }
+    let mut counts: FxHashMap<&str, usize> = FxHashMap::default();
+    (0..items.len())
+        .map(|index| {
+            called(index).is_some_and(|name| {
+                let count = counts.entry(name).or_default();
+                *count += 1;
+                ended.has(name, *count, totals[name])
+            })
+        })
+        .collect()
+}
+
 fn braced<'a>(
     style: &FormatStyle,
     items: &[Item<'a>],
-    ended: &FxHashSet<(&str, usize)>,
+    ended: &EndedCalls<'_>,
 ) -> Option<Vec<Item<'a>>> {
-    let mut counts: FxHashMap<&str, usize> = FxHashMap::default();
-    let is_ended = items
+    let items: Vec<Item<'a>> = items
         .iter()
         .filter(|item| !matches!(item, Item::Comment(_)))
-        .map(|item| {
-            item.code()
-                .filter(|code| starts_with_a_letter(code))
-                .is_some_and(|name| {
-                    let count = counts.entry(name).or_default();
-                    *count += 1;
-                    ended.contains(&(name, *count))
-                })
-        })
+        .cloned()
         .collect();
+    let is_ended = ended_calls(&items, ended);
     let mut braces = Braces {
         is_ended,
         loops: style
@@ -764,13 +791,9 @@ fn braced<'a>(
             .chain(&style.if_macros)
             .cloned()
             .collect(),
-        items: items
-            .iter()
-            .filter(|item| !matches!(item, Item::Comment(_)))
-            .cloned()
-            .collect(),
-        at: 0,
         out: Vec::with_capacity(items.len()),
+        items,
+        at: 0,
     };
     while braces.at < braces.items.len() {
         braces.token()?;
@@ -825,7 +848,7 @@ impl Braces<'_> {
     }
 
     fn token(&mut self) -> Option<()> {
-        if is_too_deep_to_lay_out() {
+        if is_too_deep_to_lay_out() || is_spent() {
             return None;
         }
         self.copy_directives();
@@ -932,23 +955,20 @@ impl Braces<'_> {
         if !is_call {
             return Some(false);
         }
-        let (at, length) = (self.at, self.out.len());
+        let at = self.at;
         self.copy();
         self.group(")")?;
         let has_body = self.sees("{");
         if has_body {
             self.group("}")?;
         }
-        let ends = has_body
-            || self.at >= self.items.len()
-            || self.sees("}")
-            || self.sees("else")
-            || self.is_ended.get(at) == Some(&true);
-        if !ends {
-            self.at = at;
-            self.out.truncate(length);
-        }
-        Some(ends)
+        Some(
+            has_body
+                || self.at >= self.items.len()
+                || self.sees("}")
+                || self.sees("else")
+                || self.is_ended.get(at) == Some(&true),
+        )
     }
 
     fn statement(&mut self) -> Option<()> {

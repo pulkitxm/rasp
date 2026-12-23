@@ -8,13 +8,24 @@ struct Call<'a> {
     limit: usize,
 }
 
+#[derive(Default)]
+pub(super) struct EndedCalls<'a> {
+    ended: FxHashSet<(&'a str, usize)>,
+    totals: FxHashMap<&'a str, usize>,
+}
+
+impl EndedCalls<'_> {
+    pub(super) fn has(&self, name: &str, count: usize, total: usize) -> bool {
+        self.totals.get(name) == Some(&total) && self.ended.contains(&(name, count))
+    }
+}
+
 pub(super) fn ended_by_a_line<'a>(
     text: &'a str,
     lang: LangOpts,
     tab_width: usize,
-) -> FxHashSet<(&'a str, usize)> {
-    let mut ended = FxHashSet::default();
-    let mut counts: FxHashMap<&str, usize> = FxHashMap::default();
+) -> EndedCalls<'a> {
+    let mut calls = EndedCalls::default();
     let mut lexer = RawLexer::new(text, lang);
     let mut open: Vec<Option<Call<'a>>> = Vec::new();
     let mut name: Option<Call<'a>> = None;
@@ -26,7 +37,7 @@ pub(super) fn ended_by_a_line<'a>(
     loop {
         let token = lexer.lex();
         if token.kind == Kind::Eof {
-            return ended;
+            return calls;
         }
         let start = token.start as usize;
         let gap = text.get(end..start).unwrap_or_default();
@@ -47,19 +58,22 @@ pub(super) fn ended_by_a_line<'a>(
             && token.kind != Kind::Hash
             && indent < call.limit
         {
-            ended.insert((call.name, call.count));
+            calls.ended.insert((call.name, call.count));
         }
         let raw = text.get(start..end).unwrap_or_default();
         let before = name.take();
         match token.kind {
-            Kind::LParen => open.push(before),
+            Kind::LParen => open.push(before.map(|mut call| {
+                let total = calls.totals.entry(call.name).or_default();
+                *total += 1;
+                call.count = *total;
+                call
+            })),
             Kind::RParen => last = open.pop().flatten(),
             _ if raw.starts_with(|c: char| c.is_alphabetic() || c == '_') => {
-                let count = counts.entry(raw).or_default();
-                *count += 1;
                 name = Some(Call {
                     name: raw,
-                    count: *count,
+                    count: 0,
                     limit: if is_first { indent } else { indent + 1 },
                 });
             }
