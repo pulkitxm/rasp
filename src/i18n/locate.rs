@@ -1,4 +1,4 @@
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 
 use crate::diagnostic::LineIndex;
 
@@ -13,7 +13,7 @@ pub(crate) struct Line<'t> {
 
 struct Index<'t> {
     quoted: [HashMap<&'t str, usize>; 3],
-    words: HashSet<&'t str>,
+    words: HashMap<&'t str, usize>,
     columns: LineIndex,
 }
 
@@ -23,6 +23,18 @@ fn is_word(c: char) -> bool {
 
 fn words(text: &str) -> impl Iterator<Item = &str> {
     text.split(|c| !is_word(c)).filter(|word| !word.is_empty())
+}
+
+fn first_words(text: &str) -> HashMap<&str, usize> {
+    let mut found = HashMap::new();
+    let mut at = 0;
+    for part in text.split_inclusive(|c| !is_word(c)) {
+        _ = found
+            .entry(part.trim_end_matches(|c| !is_word(c)))
+            .or_insert(at);
+        at += part.len();
+    }
+    found
 }
 
 fn between_quotes(text: &str, quote: char) -> HashMap<&str, usize> {
@@ -43,7 +55,7 @@ impl<'t> Index<'t> {
     fn new(text: &'t str) -> Self {
         Self {
             quoted: QUOTES.map(|quote| between_quotes(text, quote)),
-            words: words(text).collect(),
+            words: first_words(text),
             columns: LineIndex::new(text),
         }
     }
@@ -69,15 +81,14 @@ impl<'t> Line<'t> {
             .find_map(|quote| self.text.find(&format!("{quote}{needle}{quote}")))
     }
 
-    fn may_hold_word(&self, needle: &str) -> bool {
-        self.index
-            .as_ref()
-            .is_none_or(|index| words(needle).all(|word| index.words.contains(word)))
-    }
-
     fn word(&self, needle: &str) -> Option<usize> {
-        if !self.may_hold_word(needle) {
-            return None;
+        if let Some(index) = &self.index {
+            if !needle.is_empty() && needle.chars().all(is_word) {
+                return index.words.get(needle).copied();
+            }
+            if !words(needle).all(|word| index.words.contains_key(word)) {
+                return None;
+            }
         }
         let mut from = 0;
         while let Some(found) = self.text.get(from..).and_then(|rest| rest.find(needle)) {
