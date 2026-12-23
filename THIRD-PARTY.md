@@ -5,7 +5,7 @@ The crates in `crates/` that contain code from other projects keep the licence o
 
 ## shfmt (mvdan.cc/sh)
 
-The parser, printer and simplifier in this crate are ported from shfmt (mvdan.cc/sh).
+The parser, printer and simplifier in `crates/rasp-shell` are ported from shfmt (mvdan.cc/sh).
 
 ```text
 Copyright (c) 2016, Daniel Martí. All rights reserved.

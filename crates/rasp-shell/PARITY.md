@@ -21,7 +21,7 @@ The lists of names in `src/lint/names.rs` were deleted and built again. For each
 | Variables that a shell or the system sets                | The 119,908 variable names in the scripts below and the words in the manuals of bash 5.2, dash, ksh93, mksh, zsh, POSIX and others, 172,261 names in all, and 16,971 words in the documentation of bash 5.3 |
 | Folders at the start of a path                           | The Filesystem Hierarchy Standard and the folders in the package index of Ubuntu 24.04                                                                                                                      |
 
-Nine names of the library shFlags, such as `FLAGS_HELP` and `flags_error`, are in no manual that was at hand. They were kept from an earlier version of the list, and only the binary confirms them.
+Nine of the ten names of the library shFlags, such as `FLAGS_HELP` and `flags_error`, are in no manual that was at hand. They were kept from an earlier version of the list, and only the binary confirms them.
 
 These short lists outside that file were checked against 49,647 command names from the package index of Ubuntu 24.04 and the builtins of bash. The binary acts differently for exactly the names in them:
 
@@ -41,8 +41,10 @@ To repeat a comparison, write the paths of some scripts into a file, one in each
 
 ```sh
 RASP_PARITY_SHFMT=shfmt RASP_PARITY_SHELLCHECK=shellcheck RASP_PARITY_SHELL_FILES=/tmp/files \
-  cargo test --release -p rasp-shell --test corpus -- --nocapture
+  cargo test -p rasp-shell --test corpus -- --nocapture
 ```
+
+The command prints the counts and the files that differ. It has no time or memory limit, and it counts a file that is not UTF-8 as refused. The tables below come from one run on all files with the same comparison, a limit of 60 seconds and 3 GB for each file, and the position of each refusal. The counts of names and messages above were also measured once.
 
 ## Formatter against shfmt 3.15.0
 
@@ -97,16 +99,19 @@ The official binary ran on all 29,190 files with `--norc`. It gave no answer on 
 
 These differences are open:
 
-| Project and file                                                                                                | Codes                          |
-| --------------------------------------------------------------------------------------------------------------- | ------------------------------ |
-| rpm `tests/rpmtests`                                                                                            | SC2030, 53 at another position |
-| neovim `scripts/update_terminfo.sh`                                                                             | SC2154, 15 missing             |
-| casper, drbd-utils, pacemaker, percona-toolkit `pt-summary`, resource-agents                                    | SC2086, 13 extra               |
-| openjdk `update_copyright_year.sh`, ubiquity `zsys-setup`, zfs-linux `zpool_create_draid_001_pos.ksh`           | SC2086, 4 missing              |
-| apt `test-bug-818628-unreadable-source`                                                                         | SC3057, 2 missing              |
-| bind9 `catz/tests.sh`                                                                                           | SC2235, 2 extra                |
-| docker.io `containerd.installer` and `.variables`, smartmontools `cppcheck.sh`                                  | SC2089 and SC2090              |
-| laptop-mode-tools `lm-profiler`, `mysql-multi.server.sh`, pacman `util.sh.in`, zfs-linux `zfs_list_001_pos.ksh` | one finding each               |
+| Project and file                                                                                      | Codes                          |
+| ----------------------------------------------------------------------------------------------------- | ------------------------------ |
+| rpm `tests/rpmtests`                                                                                  | SC2030, 53 at another position |
+| neovim `scripts/update_terminfo.sh`                                                                   | SC2154, 15 missing             |
+| casper, drbd-utils (two files), pacemaker, percona-toolkit `pt-summary`, resource-agents              | SC2086, 13 extra               |
+| openjdk `update_copyright_year.sh`, ubiquity `zsys-setup`, zfs-linux `zpool_create_draid_001_pos.ksh` | SC2086, 4 missing              |
+| apt `test-bug-818628-unreadable-source`                                                               | SC3057, 2 missing              |
+| bind9 `catz/tests.sh`                                                                                 | SC2235, 2 extra                |
+| docker.io `containerd.installer` and `.variables`, smartmontools `cppcheck.sh`                        | SC2089 and SC2090              |
+| laptop-mode-tools `lm-profiler`                                                                       | SC2021, 1                      |
+| mariadb `mysql-multi.server.sh`                                                                       | SC1079, 1 at another position  |
+| pacman `util.sh.in`                                                                                   | SC2034, 1                      |
+| zfs-linux `zfs_list_001_pos.ksh`                                                                      | SC2164, 1                      |
 
 2,000 of the scripts of up to 30,000 bytes, chosen at random, were also compared with Windows line ends. One differs, in SC2086.
 
@@ -114,16 +119,16 @@ Rare differences are open in odd code that no file of the projects has.
 
 Flaws of the official tool found on the way:
 
-- After `{ a; } # shellcheck disable=SC2086` (a compound command with such a comment on its last line) it reports a syntax error and checks nothing else.
+- After `{ a; } # shellcheck disable=SC2086` (a compound command with such a comment on its last line) it reports a syntax error and checks nothing else, although bash accepts the script. rasp does the same.
 - ``[[ $a =~ `c` ]]``, backquotes without double quotes after `=~`, is valid bash. The official tool reports a syntax error and checks nothing else. rasp checks the script.
-- `a &>&1`, `a &>|b` and `a= time (b)` are syntax errors in bash, and so is a script that ends in `if\` or `select\`. The official tool reports no error for them. rasp says that it cannot read the file.
-- `$a > a` runs the command named in `a` and writes the file `a`. The official tool reports SC2094 (the same file is read and written) because the names are equal. rasp does not.
+- `a &>&1`, `a &>|b` and `a= time (b)` are syntax errors in bash, and so is a script whose last line is `if\` or `select\` with a line end after it. The official tool reports no error for them. rasp says that it cannot read the file.
+- A script that ends in a backslash with no line end after it, such as `echo a\`, is valid in bash. The official tool reports a syntax error, and so does rasp.
 
 `SHELLCHECK_OPTS` is not read, and rasp says so when it is set. Use `.shellcheckrc`.
 
 ### Fixes
 
-The official fixes are meant to be read by a person, and most of them change what a script does. `rasp lint --fix` applies two of them, SC2250 (braces around a variable) and SC2006 (`$( )` for backquotes), and each only where both forms mean the same: `DIVERGENCES.md` has the rules. The other findings are reported and stay for a person.
+The official fixes are meant to be read by a person, and most of them change what a script does. `rasp lint --fix` applies two of them, SC2250 (braces around a variable) and SC2006 (`$( )` for backquotes), and leaves them out where the two forms can differ: `DIVERGENCES.md` has the rules. The other findings are reported and stay for a person.
 
 Proof: 7,500 generated scripts and 1,399 scripts of the projects, with all optional checks on. Scripts that install, build, test or configure something were left out, and the sandbox had no network. The fixes changed 7,378 of them. Each of those ran before and after with bash, dash, mksh, zsh and ksh93, 36,816 runs in all, and the output, the exit code and the files were compared. No generated script changed. Three scripts of the projects gave another result, because they use random numbers or names of temporary files. They gave the same results before and after once those values were fixed. The error text of the shell may quote the source line, so it can differ.
 

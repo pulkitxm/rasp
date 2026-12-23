@@ -1014,8 +1014,8 @@ rm -f "$files"
 
 `lint --fix` applies two fixes, and only where they keep the meaning:
 
-- `` `date` `` becomes `$(date)` (SC2006). The command between the backticks is on one line. It holds no backslash, no `#`, no parenthesis other than in `$(`, and no word that the two forms read differently, such as `case`, `function`, `select` and `time`. The script is not for ksh or mksh, defines no alias and reads no other file with `.` or `source`. For example, ``"`basename \"$name\"`"`` and `"$(basename \"$name\")"` are different commands.
-- `$name` becomes `${name}` (SC2250) when the project turns that rule on. It stays when a brace, a comma, a continued line or a quote and a letter follow, because bash reads `$x{a,b}` as `$xa $xb`.
+- `` `date` `` becomes `$(date)` (SC2006). The command between the backticks is on one line. It holds no backslash, no `#`, no parenthesis other than in `$(`, no `|&`, `<<` or `LINENO`, as many `{` as `}`, and no word that the two forms read differently, such as `case`, `function`, `select` and `time`. The script is not for ksh or mksh, defines no alias and reads no other file with `.` or `source`. For example, ``"`basename \"$name\"`"`` and `"$(basename \"$name\")"` are different commands.
+- `$name` becomes `${name}` (SC2250) when the project turns that rule on. It stays when a brace, a comma, a continued line, a letter outside ASCII or a double quote and a letter follow, because bash reads `$x{a,b}` as `$xa $xb`.
 
 Nothing is changed right after a dollar sign: in `"$` + a continued line + `` `date`" `` the result would start with `$$`, the process number.
 
