@@ -4,6 +4,16 @@ use std::io::Write as _;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output, Stdio};
 
+const COMMENTS_BEHIND_A_COMMA_OPERATOR: &str = "(this.a = [], // one
+this.b = null);
+x = (a = {}, // two
+a[b.c] = 10, // three
+a);
+(c = b(), /* four */ d);
+for (a = 1, // five
+b = 2; ; ) {}
+";
+
 const UNION_COMMENTS: &str = "interface A {
   b?: // é
     | C[\"d\"] | undefined
@@ -1222,6 +1232,11 @@ fn a_comment_at_the_end_of_an_exported_signature_goes_behind_the_semicolon() {
 #[test]
 fn a_comment_behind_the_parenthesis_of_a_signature_stays_there() {
     assert_matches_prettier("signature.ts", SIGNATURE_PARAMETERS);
+}
+
+#[test]
+fn a_comment_behind_a_comma_operator_does_not_break_the_assignment() {
+    assert_matches_prettier("sequence.js", COMMENTS_BEHIND_A_COMMA_OPERATOR);
 }
 
 #[test]
