@@ -300,7 +300,12 @@ fn first_broken(broken: &Broken, text: &str) -> Option<String> {
 }
 
 fn is_block(request: &DispatchRequest<'_, '_>, language: Language) -> bool {
-    request.parent_context.is_none() && matches!(language, Language::Js(_) | Language::Css(_))
+    let is_code = match language {
+        Language::Js(_) | Language::Css(_) => true,
+        Language::Json(_) => !request.text.trim().is_empty(),
+        _ => false,
+    };
+    is_code && request.parent_context.is_none()
 }
 
 fn body_start(text: &str) -> usize {

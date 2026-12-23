@@ -35,8 +35,18 @@ fn tag_at(rest: &str) -> Option<&'static str> {
 fn end_of_open(text: &str) -> Option<usize> {
     let mut quote = None;
     let mut braces = 0_usize;
+    let mut comment_end = 0;
     for (at, c) in text.char_indices() {
+        if at < comment_end {
+            continue;
+        }
         match (quote, c) {
+            (None, '/') if braces > 0 => {
+                let comment = text.get(at..).and_then(|rest| rest.strip_prefix("/*"));
+                if let Some(length) = comment.and_then(|comment| comment.find("*/")) {
+                    comment_end = at + length + 4;
+                }
+            }
             (Some(open), _) if open == c => quote = None,
             (None, '"' | '\'' | '`') => quote = Some(c),
             (None, '{') => braces += 1,
@@ -125,6 +135,9 @@ fn is_expression(code: &str) -> bool {
     let Some(inside) = code.trim_start().strip_prefix('{') else {
         return false;
     };
+    if inside.starts_with(['{', '%']) {
+        return true;
+    }
     let inside = inside.trim_start();
     let is_name = |c: char| c.is_alphanumeric() || matches!(c, '_' | '$');
     let after = inside.trim_start_matches(is_name);
@@ -317,6 +330,7 @@ mod tests {
             for open in [
                 "<script>",
                 "<script lang=\"ts\" generics=\"T extends Record<string, U>, U\">",
+                "<script define:vars={{ a: 1 /* it's > */, b: \"/*\" }}>",
             ] {
                 let text = format!("<!-- <script>{body}</script> -->\n{open}{body}</script>\n");
                 let start = text.rfind(body).unwrap();
@@ -366,7 +380,9 @@ mod tests {
             let text = format!("<script type=\"application/ld+json\">{code}</script>\n");
             is_whole(&text, "script", code)
         };
-        assert!(!block("{JSON.stringify(x)}"));
+        for expression in ["{JSON.stringify(x)}", "{{ data | json }}", "{% data %}"] {
+            assert!(!block(expression), "{expression}");
+        }
         for broken in [
             "{ \"a\": }",
             "{ name: }",

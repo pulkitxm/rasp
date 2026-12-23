@@ -369,3 +369,18 @@ fn astro_code_in_markdown_keeps_the_lines_of_its_front_matter() {
     let written = std::fs::read_to_string(project.root.join("a.md")).unwrap();
     assert_eq!(written, text);
 }
+
+#[test]
+fn broken_json_in_a_block_is_named_and_an_expression_is_not() {
+    let block = |body: &str| format!("<script type=\"application/ld+json\">{body}</script>\n");
+    for name in ["a.astro", "a.vue", "a.svelte"] {
+        let project = Project::new(&[(name, &block("\n{ \"a\": }\n"))]);
+        let ran = project.fmt(&["--check"]);
+        assert_eq!(ran.code, Some(2), "{name}: {}", ran.text);
+        for body in ["", "\n{{ data | json }}\n", "\n{ \"a\": 1 }\n"] {
+            let project = Project::new(&[(name, &block(body))]);
+            let ran = project.fmt(&["--check"]);
+            assert_ne!(ran.code, Some(2), "{name} {body}: {}", ran.text);
+        }
+    }
+}
