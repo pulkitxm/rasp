@@ -126,7 +126,7 @@ fn what_a_killed_run_left_is_removed_and_a_running_one_is_kept() {
     let rooms = folder.path().join(".git/rasp-staged");
     let room = |name: &str| {
         fs::create_dir_all(rooms.join(name)).unwrap();
-        fs::write(rooms.join(name).join(".rasp-abc.tmp"), "half").unwrap();
+        fs::write(rooms.join(name).join(".rasp-abcdef.tmp"), "half").unwrap();
         rooms.join(name)
     };
     let hold = |name: &str| fs::File::create(room(name).join("lock")).unwrap();
@@ -143,9 +143,9 @@ fn what_a_killed_run_left_is_removed_and_a_running_one_is_kept() {
     #[cfg(unix)]
     assert!(!without_lock.exists());
     assert!(starting.exists());
-    assert!(rooms.join("running/.rasp-abc.tmp").exists());
+    assert!(rooms.join("running/.rasp-abcdef.tmp").exists());
     assert!(save(&paths).is_empty());
-    assert!(rooms.join("running/.rasp-abc.tmp").exists());
+    assert!(rooms.join("running/.rasp-abcdef.tmp").exists());
 }
 
 #[test]

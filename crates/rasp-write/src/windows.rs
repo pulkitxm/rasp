@@ -16,6 +16,8 @@ const ARCHIVE: u32 = 0x20;
 const NOT_CONTENT_INDEXED: u32 = 0x2000;
 
 const READ_ATTRIBUTES: u32 = 0x80;
+const OPEN_REPARSE_POINT: u32 = 0x0020_0000;
+const BACKUP_SEMANTICS: u32 = 0x0200_0000;
 const SHARE_READ_AND_DELETE: u32 = 0x1 | 0x4;
 
 const INVALID_FUNCTION: i32 = 1;
@@ -60,7 +62,10 @@ pub(crate) struct Seen {
 
 impl Seen {
     pub(crate) fn at(path: &Path) -> io::Result<Self> {
-        let file = OpenOptions::new().access_mode(READ_ATTRIBUTES).open(path)?;
+        let file = OpenOptions::new()
+            .access_mode(READ_ATTRIBUTES)
+            .custom_flags(OPEN_REPARSE_POINT | BACKUP_SEMANTICS)
+            .open(path)?;
         Self::of(&file)
     }
 
@@ -119,6 +124,12 @@ fn insist<T>(busy: impl Fn(i32) -> bool, act: impl Fn() -> io::Result<T>) -> io:
 pub(crate) fn patient<T>(act: impl Fn() -> io::Result<T>) -> io::Result<T> {
     insist(is_busy, act)
 }
+
+pub(crate) fn hold(_: File) -> Option<File> {
+    None
+}
+
+pub(crate) const fn lock(_: &File) {}
 
 pub(crate) fn open_alone(path: &Path) -> io::Result<File> {
     patient(|| {

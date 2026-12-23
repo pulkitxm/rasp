@@ -1,7 +1,9 @@
-use std::fs::{File, Metadata, OpenOptions};
+use std::fs::{File, Metadata, OpenOptions, TryLockError};
 use std::io;
 use std::os::unix::fs::{MetadataExt as _, fchown};
 use std::path::Path;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::Duration;
 
 use tempfile::TempPath;
 
@@ -100,7 +102,7 @@ pub(crate) struct Seen(Metadata);
 
 impl Seen {
     pub(crate) fn at(path: &Path) -> io::Result<Self> {
-        std::fs::metadata(path).map(Self)
+        std::fs::symlink_metadata(path).map(Self)
     }
 
     pub(crate) fn of(file: &File) -> io::Result<Self> {
@@ -134,6 +136,24 @@ impl Seen {
 
 pub(crate) fn patient<T>(act: impl Fn() -> io::Result<T>) -> io::Result<T> {
     act()
+}
+
+pub(crate) const fn hold(file: File) -> Option<File> {
+    Some(file)
+}
+
+pub(crate) fn lock(file: &File) {
+    static GIVEN_UP: AtomicBool = AtomicBool::new(false);
+    let mut wait = Duration::from_micros(50);
+    while !GIVEN_UP.load(Ordering::Relaxed)
+        && matches!(file.try_lock(), Err(TryLockError::WouldBlock))
+    {
+        if wait > Duration::from_millis(200) {
+            GIVEN_UP.store(true, Ordering::Relaxed);
+        }
+        std::thread::sleep(wait);
+        wait *= 2;
+    }
 }
 
 pub(crate) fn open_alone(path: &Path) -> io::Result<File> {

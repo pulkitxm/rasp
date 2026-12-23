@@ -1,7 +1,7 @@
 use std::borrow::Cow;
 use std::ffi::OsStr;
 use std::fs::File;
-use std::io::{self, ErrorKind, Read as _, Write as _};
+use std::io::{self, ErrorKind, Read as _, Seek as _, Write as _};
 use std::path::Path;
 
 use tempfile::{NamedTempFile, TempPath};
@@ -21,6 +21,7 @@ pub(crate) const CHANGED: &str =
 pub(crate) struct Swap<'a> {
     pub(crate) target: &'a Path,
     pub(crate) before: &'a Seen,
+    pub(crate) held: Option<&'a File>,
     pub(crate) read: Option<&'a [u8]>,
     pub(crate) contents: &'a [u8],
     pub(crate) last_try: bool,
@@ -55,7 +56,7 @@ impl Swap<'_> {
         let room = rooms.near(folder);
         if let Some(staged) = room.as_ref().and_then(|room| self.stage_in(room)) {
             settle(staged.as_file())?;
-            match self.take_place(staged.into_temp_path())? {
+            match self.take_place(staged)? {
                 Moved::Ended(swapped) => return Ok(swapped),
                 Moved::Refused(_) => rooms.avoid(folder),
             }
@@ -75,7 +76,7 @@ impl Swap<'_> {
         clear(folder);
         let staged = self.stage(folder)?;
         settle(staged.as_file())?;
-        match self.take_place(staged.into_temp_path())? {
+        match self.take_place(staged)? {
             Moved::Ended(swapped) => Ok(swapped),
             Moved::Refused(error) => Err(error),
         }
@@ -103,7 +104,12 @@ impl Swap<'_> {
         Ok(staged)
     }
 
-    fn take_place(&self, mut staged: TempPath) -> io::Result<Moved> {
+    fn take_place(&self, staged: NamedTempFile) -> io::Result<Moved> {
+        let (new, mut staged) = staged.into_parts();
+        let new = platform::hold(new);
+        for file in self.held.into_iter().chain(new.as_ref()) {
+            platform::lock(file);
+        }
         if let Some(swapped) = self.look_again()? {
             return Ok(Moved::Ended(swapped));
         }
@@ -172,10 +178,22 @@ impl Swap<'_> {
 
     fn is_untouched(&self, path: &Path) -> bool {
         let look = || -> io::Result<bool> {
-            let file = platform::open_alone(path)?;
+            let found = Seen::at(path)?;
+            if !found.metadata().is_file() {
+                return Ok(false);
+            }
+            let opened;
+            let mut file = match self.held {
+                Some(held) if found.same_file(self.before) => held,
+                _ => {
+                    opened = platform::open_alone(path)?;
+                    &opened
+                }
+            };
+            file.rewind()?;
             let opened = file.metadata()?;
-            let is_equal = Seen::of(&file)?.same_rights(self.before)
-                && self.read.is_some_and(|read| holds(&file, read));
+            let is_equal = Seen::of(file)?.same_rights(self.before)
+                && self.read.is_some_and(|read| holds(file, read));
             let read = file.metadata()?;
             Ok(is_equal
                 && read.len() == opened.len()
@@ -190,9 +208,8 @@ impl Swap<'_> {
             let placed = platform::patient(|| std::fs::read(&edit));
             match platform::trade(&mut edit, self.target) {
                 Ok(Exchange::Done) => edit.disable_cleanup(true),
-                Ok(Exchange::Gone) if round == 0 => {
-                    platform::discard(&edit);
-                    return Swapped::Displaced(deleted());
+                Ok(Exchange::Gone) => {
+                    return Swapped::Displaced(self.keep(edit, crate::DELETED));
                 }
                 Ok(_) => return Swapped::Displaced(self.keep(edit, CHANGED)),
                 Err(error) => {
@@ -279,7 +296,7 @@ mod tests {
 
     use super::{Exchange, Swap, Swapped};
     use crate::pause::Point;
-    use crate::platform::{Seen, exchange};
+    use crate::platform::{self, Seen, exchange};
     use crate::room::Rooms;
 
     const OLD: &str = "the original text";
@@ -344,9 +361,11 @@ mod tests {
             read: Option<&[u8]>,
             at: impl Fn(Point),
         ) -> io::Result<Swapped> {
+            let held = platform::hold(fs::File::open(path).unwrap());
             let swap = Swap {
                 target: path,
                 before,
+                held: held.as_ref(),
                 read,
                 contents: b"new",
                 last_try: self.last_try,
@@ -560,7 +579,7 @@ mod tests {
     }
 
     #[test]
-    fn an_edited_file_that_is_deleted_right_after_the_swap_stays_deleted() {
+    fn an_edited_file_that_is_deleted_or_moved_right_after_the_swap_does_not_come_back() {
         for case in &CASES[..2] {
             let (folder, path) = file();
             let swapped = case.swap(&path, |point| match point {
@@ -568,8 +587,11 @@ mod tests {
                 Point::Swapped => fs::remove_file(&path).unwrap(),
                 Point::Returned => {}
             });
-            assert_eq!(displaced(swapped), crate::DELETED);
-            assert!(names(&folder).is_empty());
+            let error = displaced(swapped);
+            assert!(error.starts_with(crate::DELETED), "{error}");
+            assert_eq!(names(&folder), ["a.txt.rasp-kept"]);
+            let kept = folder.path().join("a.txt.rasp-kept");
+            assert_eq!(fs::read_to_string(kept).unwrap(), EDIT);
         }
     }
 
@@ -590,6 +612,49 @@ mod tests {
             let mode = fs::metadata(&path).unwrap().permissions().mode();
             assert_eq!(mode & 0o777, 0o700);
         }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_file_that_becomes_a_link_between_the_check_and_the_swap_stays_a_link() {
+        for case in CASES {
+            let (folder, path) = file();
+            let real = folder.path().join("real.txt");
+            let swapped = case.swap(
+                &path,
+                at(Point::Checked, || {
+                    fs::rename(&path, &real).unwrap();
+                    std::os::unix::fs::symlink(&real, &path).unwrap();
+                }),
+            );
+            assert_left_alone(swapped);
+            assert!(fs::symlink_metadata(&path).unwrap().is_symlink());
+            assert_eq!(fs::read_to_string(&real).unwrap(), OLD);
+        }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_second_run_waits_until_an_edit_is_given_back() {
+        let (folder, path) = file();
+        let other = std::cell::RefCell::new(None);
+        let swapped = CASES[0].swap(&path, |point| match point {
+            Point::Checked => save_beside(&path, EDIT),
+            Point::Swapped => {
+                let path = path.clone();
+                let run = std::thread::spawn(move || {
+                    let before = Seen::at(&path).unwrap();
+                    CASES[0].swap_since(&before, &path, Some(b"new"), |_| {})
+                });
+                std::thread::sleep(Duration::from_millis(50));
+                *other.borrow_mut() = Some(run);
+            }
+            Point::Returned => {}
+        });
+        assert_left_alone(swapped);
+        assert_left_alone(other.take().unwrap().join().unwrap());
+        assert_eq!(fs::read_to_string(&path).unwrap(), EDIT);
+        assert_eq!(names(&folder), ["a.txt"]);
     }
 
     #[test]
