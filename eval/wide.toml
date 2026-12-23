@@ -224,6 +224,14 @@ files = [
 ]
 
 [[known]]
+repo = "langgenius/dify"
+class = "tool failure"
+command = "lint"
+message = "could not be parsed"
+reason = "`ALTER SYSTEM SET` of OceanBase, which no dialect of sqruff reads."
+files = ["docker/volumes/oceanbase/init.d/vec_memory.sql"]
+
+[[known]]
 repo = "matomo-org/matomo"
 class = "tool failure"
 command = "lint"
