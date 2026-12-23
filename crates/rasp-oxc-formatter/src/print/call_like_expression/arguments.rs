@@ -20,7 +20,7 @@ use crate::{
         array_element_list::can_concisely_print_array_list,
         arrow_function_expression::{
             FunctionCacheMode, GroupedCallArgumentLayout,
-            is_multiline_template_starting_on_same_line,
+            is_multiline_template_starting_on_same_line, keeps_type_parameter_lines,
         },
         embed_hug,
         function::FormatFunction,
@@ -442,6 +442,7 @@ fn should_group_last_argument_impl(
                 | (Expression::ArrayExpression(_), Expression::ArrayExpression(_))
                 | (Expression::TSAsExpression(_), Expression::TSAsExpression(_))
                 | (Expression::TSSatisfiesExpression(_), Expression::TSSatisfiesExpression(_))
+                | (Expression::TSTypeAssertion(_), Expression::TSTypeAssertion(_))
                 | (Expression::ArrowFunctionExpression(_), Expression::ArrowFunctionExpression(_))
                 | (Expression::FunctionExpression(_), Expression::FunctionExpression(_))
         )
@@ -701,8 +702,11 @@ fn write_grouped_arguments<'a>(
                         AstNodeKind::Function(function)
                             if is_call
                                 && !group_layout.is_grouped_first()
-                                && (!only_one_argument
-                                    || function_has_only_simple_parameters(function)) =>
+                                && keeps_parameters_on_one_line(
+                                    &argument,
+                                    function,
+                                    only_one_argument,
+                                ) =>
                         {
                             has_cached = true;
                             return write!(f, [FormatFunction::new_cached(function), comma]);
@@ -767,8 +771,16 @@ fn write_grouped_arguments<'a>(
             }
         };
 
+        let signature_breaks = matches!(
+            argument.as_ref(),
+            Argument::ArrowFunctionExpression(arrow) if has_breaking_chain_signature(arrow, f)
+        );
         let function_params = match argument.as_ref() {
-            Argument::ArrowFunctionExpression(arrow) => Some((&arrow.params, false)),
+            Argument::ArrowFunctionExpression(arrow)
+                if signature_breaks || !keeps_type_parameter_lines(arrow, f.comments()) =>
+            {
+                Some((&arrow.params, false))
+            }
             Argument::FunctionExpression(function) => {
                 Some((&function.params, function.this_param.is_some()))
             }
@@ -777,7 +789,10 @@ fn write_grouped_arguments<'a>(
         // Only comments can break empty parentheses, and those of the last argument stay hugged:
         // `f((⏎ // c⏎) => {})`
         .filter(|(params, has_this)| {
-            group_layout.is_grouped_first() || *has_this || params.has_parameter()
+            signature_breaks
+                || group_layout.is_grouped_first()
+                || *has_this
+                || params.has_parameter()
         });
 
         // Turns out, using the grouped layout isn't a good fit because some parameters of the
@@ -808,7 +823,7 @@ fn write_grouped_arguments<'a>(
             }));
 
             if let Some(interned) = interned {
-                if interned.will_break() && !is_decorated {
+                if signature_breaks || (interned.will_break() && !is_decorated) {
                     return format_all_elements_broken_out(node, grouped.into_iter(), true, f);
                 }
 
@@ -953,7 +968,7 @@ impl<'a> Format<'a, JsFormatContext<'a>> for FormatGroupedLastArgument<'a, '_> {
         // to remove any soft line breaks.
         match &self.argument.as_kind() {
             AstNodeKind::Function(function)
-                if !self.is_only || function_has_only_simple_parameters(function) =>
+                if keeps_parameters_on_one_line(self.argument, function, self.is_only) =>
             {
                 FormatFunction::new_cached(function).fmt(f);
             }
@@ -973,8 +988,14 @@ impl<'a> Format<'a, JsFormatContext<'a>> for FormatGroupedLastArgument<'a, '_> {
     }
 }
 
-fn function_has_only_simple_parameters(function: &Function<'_>) -> bool {
-    has_only_simple_parameters(&function.params, function.this_param.as_deref(), false)
+fn keeps_parameters_on_one_line(
+    argument: &AstNode<'_, '_, Argument<'_>>,
+    function: &Function<'_>,
+    is_only: bool,
+) -> bool {
+    matches!(argument.parent(), AstNodes::CallExpression(_))
+        && (!is_only
+            || has_only_simple_parameters(&function.params, function.this_param.as_deref(), false))
 }
 
 /// Tests if this a simple module import like `import("module-name")` or `require("module-name")`.
@@ -1162,6 +1183,27 @@ fn is_react_hook_with_deps_array(
         }
         _ => false,
     }
+}
+
+/// Whether a return type, or the parameters of an arrow function behind the first, break
+fn has_breaking_chain_signature<'a>(
+    arrow: &ArrowFunctionExpression<'a>,
+    f: &JsFormatter<'_, 'a>,
+) -> bool {
+    std::iter::successors(Some(arrow), |arrow| match arrow.get_expression()? {
+        Expression::ArrowFunctionExpression(next) => Some(next),
+        _ => None,
+    })
+    .enumerate()
+    .any(|(index, arrow)| {
+        let will_break =
+            |element: Option<FormatElement<'a>>| element.is_some_and(|it| it.will_break());
+        arrow.return_type.as_ref().is_some_and(|return_type| {
+            will_break(f.context().get_cached_element(return_type.as_ref()))
+        }) || (index > 0
+            && arrow.params.has_parameter()
+            && will_break(f.context().get_cached_element(arrow.params.as_ref())))
+    })
 }
 
 /// The "decorated function" pattern.

@@ -160,6 +160,10 @@ pub(crate) struct Options {
     #[serde(skip)]
     pub(crate) biome: Option<bool>,
     #[serde(skip)]
+    pub(crate) oxfmt: Option<bool>,
+    #[serde(skip)]
+    pub(crate) svelte: Option<bool>,
+    #[serde(skip)]
     pub(crate) parameter_decorators: Option<bool>,
     #[serde(skip)]
     pub(crate) json_comments: Option<bool>,
@@ -297,6 +301,8 @@ impl Options {
         }
         take!(
             biome,
+            oxfmt,
+            svelte,
             parameter_decorators,
             json_comments,
             json_trailing_commas,
@@ -502,6 +508,7 @@ mod oxc_mapping {
             options.experimental_ternaries = self.experimental_ternaries.unwrap_or(false);
             options.html_whitespace_sensitivity_ignore =
                 self.html_whitespace_sensitivity == Some(WhitespaceSensitivity::Ignore);
+            options.expand_broken_unions = self.oxfmt == Some(true);
             options
         }
 

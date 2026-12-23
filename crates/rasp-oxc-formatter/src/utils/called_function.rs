@@ -90,11 +90,19 @@ fn trailing_comments_end<'a>(
         return None;
     }
     let inside_end = inside.last().map_or(span.end, |comment| comment.span.end);
-    let behind = leading_run(&comments[inside.len()..], inside_end, b")", source);
-    let kept = if behind.is_empty() {
-        behind
+    let behind = leading_run(&comments[inside.len()..], inside_end, b")?.", source);
+    let same_line_count =
+        behind.iter().take_while(|comment| !comment.preceded_by_newline()).count();
+    let same_line = &behind[..same_line_count];
+    let kept = if same_line.is_empty() {
+        same_line
+    } else if same_line.last().is_some_and(Comment::followed_by_newline) {
+        // Inside of the parentheses, they do not end up in front of the argument the next time
+        same_line
     } else {
-        comments_kept_in_front_of(behind, argument, optional, f)
+        let is_in_front_of_dot =
+            optional && !source.bytes_contain(inside_end, behind[0].span.start, b'?');
+        comments_kept_in_front_of(behind, argument, is_in_front_of_dot, f)
     };
     kept.last().or(inside.last()).map(|comment| comment.span.end)
 }

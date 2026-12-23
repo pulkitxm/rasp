@@ -41,6 +41,7 @@ use crate::{
             write_head_body_separator_moving_into_body,
         },
         suppressed::write_suppressed_content,
+        typecast::is_cast_target,
     },
     write,
 };
@@ -92,6 +93,33 @@ impl<'a> Format<'a, JsFormatContext<'a>>
     }
 }
 
+pub fn write_static(next_needs_line: bool, key_start: u32, f: &mut JsFormatter<'_, '_>) {
+    write!(f, ["static", space()]);
+    if !next_needs_line {
+        return;
+    }
+    let comments = f.context().comments().comments_before(key_start);
+    let source = f.source_text();
+    let mut gap_start = 0;
+    let mut is_behind_static = false;
+    let mut count = 0;
+    for (index, comment) in comments.iter().enumerate() {
+        let gap = source.slice_range(gap_start, comment.span.start).trim_end();
+        if gap.ends_with("static") {
+            is_behind_static = true;
+        } else if is_behind_static && !gap.is_empty() {
+            break;
+        }
+        if is_behind_static
+            && (comment.is_line() || comment.is_multiline_block() || comment.followed_by_newline())
+        {
+            count = index + 1;
+        }
+        gap_start = comment.span.end;
+    }
+    write!(f, FormatLeadingComments::Comments(&comments[..count]));
+}
+
 impl<'a> FormatWrite<'a> for AstNode<'_, 'a, MethodDefinition<'a>> {
     fn write(&self, f: &mut JsFormatter<'_, 'a>) {
         write!(f, [self.decorators()]);
@@ -100,7 +128,9 @@ impl<'a> FormatWrite<'a> for AstNode<'_, 'a, MethodDefinition<'a>> {
             write!(f, [accessibility.as_str(), space()]);
         }
         if self.r#static {
-            write!(f, ["static", space()]);
+            let next_needs_line =
+                self.r#type.is_abstract() || self.r#override || self.value.r#async;
+            write_static(next_needs_line, self.key.span().start, f);
         }
         if self.r#type.is_abstract() {
             write!(f, ["abstract", space()]);
@@ -201,7 +231,7 @@ impl<'a> FormatWrite<'a> for AstNode<'_, 'a, AccessorProperty<'a>> {
 impl<'a> FormatWrite<'a> for AstNode<'_, 'a, TSIndexSignature<'a>> {
     fn write(&self, f: &mut JsFormatter<'_, 'a>) {
         if self.r#static {
-            write!(f, ["static", space()]);
+            write_static(self.readonly, self.parameter.span.start, f);
         }
         if self.readonly {
             write!(f, ["readonly", space()]);
@@ -375,6 +405,7 @@ impl<'a> Format<'a, JsFormatContext<'a>> for FormatClass<'a, '_> {
         });
 
         let group_mode = should_group(self, f);
+        let is_assigned = matches!(self.parent(), AstNodes::AssignmentExpression(_));
 
         let format_heritage_clauses = format_with(|f| {
             if let Some(extends) = super_class {
@@ -382,46 +413,42 @@ impl<'a> Format<'a, JsFormatContext<'a>> for FormatClass<'a, '_> {
                 let format_super = format_with(|f| {
                     let type_arguments = super_type_arguments;
 
-                    // Collect comments after the extends expression (and type arguments if present)
-                    // These comments need careful handling to preserve their association
-                    // with the extends clause rather than the class body
-                    let comments = if type_arguments.is_some() || !implements.is_empty() {
-                        &[]
-                    } else {
-                        f.context()
-                            .comments()
-                            .comments_in_range(extends.span().end, body.span.start)
-                    };
-
-                    // Check if there are trailing line comments after the extends clause
-                    // These comments need special handling to ensure they're placed correctly
-                    // relative to the extends expression and any type arguments
-                    let has_trailing_line_comments = comments.iter().any(Comment::is_line);
-
-                    let is_in_assignment =
-                        matches!(self.parent(), AstNodes::AssignmentExpression(_))
-                            && !f.comments().has_comment_before(extends.span().start)
-                            && !f
-                                .comments()
-                                .has_comment_in_range(extends.span().start, body.span.start);
-                    if is_in_assignment {
-                        let extends = FormatNodeWithoutTrailingComments(&extends);
+                    let leading = f.context().comments().comments_before(extends.span().start);
+                    let has_parentheses = is_assigned
+                        && !is_cast_target(extends.span(), f)
+                        && !leading.iter().any(|comment| {
+                            f.comments().is_suppression_comment(comment)
+                                || f.comments().is_type_cast_comment(comment)
+                        });
+                    let format_extends = format_with(|f| {
+                        if has_parentheses || (type_arguments.is_none() && implements.is_empty()) {
+                            FormatNodeWithoutTrailingComments(&extends).fmt(f);
+                        } else {
+                            extends.fmt(f);
+                        }
+                    });
+                    if has_parentheses {
                         write!(
                             f,
-                            group(&format_args!(
-                                if_group_breaks(&token("(")),
-                                soft_block_indent(&extends),
-                                if_group_breaks(&token(")"))
-                            ))
+                            [
+                                FormatLeadingComments::Comments(leading),
+                                group(&format_args!(
+                                    if_group_breaks(&token("(")),
+                                    soft_block_indent(&format_extends),
+                                    if_group_breaks(&token(")"))
+                                ))
+                            ]
                         );
-                    } else if type_arguments.is_none() && implements.is_empty() {
-                        FormatNodeWithoutTrailingComments(&extends).fmt(f);
-                        // Line comments are handled separately to ensure proper placement
-                        if !has_trailing_line_comments {
-                            FormatTrailingComments::Comments(comments).fmt(f);
+                        if type_arguments.is_some() || !implements.is_empty() {
+                            format_trailing_comments(
+                                self.span,
+                                extends.span(),
+                                extends.following_span_start(),
+                            )
+                            .fmt(f);
                         }
                     } else {
-                        extends.fmt(f);
+                        format_extends.fmt(f);
                     }
 
                     // After the superclass and its own parens: `extends (B<T>)` would make `B<T>` the superclass
@@ -496,13 +523,24 @@ impl<'a> Format<'a, JsFormatContext<'a>> for FormatClass<'a, '_> {
         });
 
         if group_mode {
-            let indented = format_with(|f| write!(f, [head, indent(&format_heritage_clauses)]));
+            // A comment in front of the type parameters groups a class without heritage, too
+            let has_heritage = self.heritage.is_some() || !self.implements.is_empty();
+            let heritage_clauses = has_heritage.then_some(indent(&format_heritage_clauses));
+            let indented = format_with(|f| write!(f, [head, heritage_clauses]));
 
             let heritage_id = f.group_id("heritageGroup");
-            write!(f, [group(&indented).with_group_id(Some(heritage_id)), space()]);
+            write!(f, [group(&indented).with_group_id(Some(heritage_id))]);
 
-            if !body.body.is_empty() {
-                write!(f, [if_group_breaks(&hard_line_break()).with_group_id(Some(heritage_id))]);
+            if body.body.is_empty() {
+                write!(f, [space()]);
+            } else {
+                write!(
+                    f,
+                    [
+                        if_group_breaks(&hard_line_break()).with_group_id(Some(heritage_id)),
+                        if_group_fits_on_line(&space()).with_group_id(Some(heritage_id))
+                    ]
+                );
             }
         } else {
             write!(f, [head, format_heritage_clauses, space()]);
@@ -537,7 +575,7 @@ impl<'a> Format<'a, JsFormatContext<'a>> for FormatClass<'a, '_> {
 /// Heritage clauses are grouped when:
 /// 1. Superclass and/or implements are more than one
 /// 2. Superclass is a member expression and has no type arguments
-///    (the one of an assignment's class breaks in parentheses instead)
+///    (but not in an assignment)
 /// 3. Implements is a qualified name and has no type arguments
 /// 4. There are comments in the heritage clause area
 /// 5. There are trailing line comments after type parameters

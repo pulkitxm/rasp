@@ -601,7 +601,7 @@ impl<'a> Format<'a, JsFormatContext<'a>> for FormatCommentText<'_> {
         };
 
         if let Some(formatted) = formatted_jsdoc {
-            write!(f, [formatted]);
+            write!(f, [line_suffix_boundary(), formatted]);
         } else {
             let content = f.source_text().text_for(&comment.span);
             // `-->` is a comment only at the start of a line, but it may be printed after code (`const --> c`).
@@ -615,7 +615,7 @@ impl<'a> Format<'a, JsFormatContext<'a>> for FormatCommentText<'_> {
                     let mut lines = LineTerminatorSplitter::new(content);
                     // `unwrap` is safe because `content` contains at least one line.
                     let first_line = lines.next().unwrap();
-                    write!(f, [text(first_line.trim_end())]);
+                    write!(f, [line_suffix_boundary(), text(first_line.trim_end())]);
 
                     let is_jsdoc = is_jsdoc_comment(comment);
 

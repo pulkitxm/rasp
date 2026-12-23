@@ -1306,6 +1306,11 @@ fn assert_matches_prettier(name: &str, text: &str) {
 }
 
 #[test]
+fn a_comment_in_front_of_the_type_parameters_of_a_class_prints() {
+    assert_matches_prettier("a.ts", "class A /* é */ <T> {}\nclass B // é\n<T> {}\n");
+}
+
+#[test]
 fn an_empty_line_around_a_separator_is_the_one_of_its_list() {
     assert_matches_prettier("a.js", COMMENTS_AROUND_SEPARATORS_BEHIND_A_BRACKET);
 }
@@ -1513,16 +1518,6 @@ fn a_comment_before_the_semicolon_of_a_suppressed_body_prints() {
 #[test]
 fn a_comment_at_the_end_of_a_tag_does_not_become_text() {
     assert_matches_prettier("tags.jsx", COMMENTS_AT_THE_END_OF_TAGS);
-    assert_formats_to(
-        "closing.jsx",
-        "a = <b>c</b // d\n>;\n",
-        "a = (\n  <b>\n    c\n  </b // d\n  >\n);\n",
-    );
-    assert_formats_to(
-        "text.jsx",
-        "a = <b><c>é</c\n/* d */\n>e</b>;\n",
-        "a = (\n  <b>\n    <c>é</c /* d */>e\n  </b>\n);\n",
-    );
 }
 
 #[test]
@@ -1573,40 +1568,6 @@ fn a_comment_in_a_suppressed_type_cast_prints_once() {
 }
 
 #[test]
-fn a_file_stays_as_it_is_when_a_moved_comment_would_split_a_member() {
-    for (name, text) in [
-        (
-            "static.ts",
-            "class A { static/* a\n b */ readonly c = 1 }\n",
-        ),
-        (
-            "async.ts",
-            "class A { private static /* é */ /* a\r\n b */ async c() {} }\r\n",
-        ),
-        (
-            "line.ts",
-            "class A { static // é\n/* a */\nreadonly c = 1 }\n",
-        ),
-        ("array.ts", "type A = (keyof B /* a\n b */)[\"c\"]"),
-    ] {
-        let output = run(
-            Path::new(env!("CARGO_BIN_EXE_rasp")),
-            &["fmt"],
-            "{}",
-            name,
-            text,
-        );
-        let errors = String::from_utf8_lossy(&output.stderr);
-        assert!(!output.status.success(), "{name}");
-        assert!(output.stdout.is_empty(), "{name}");
-        assert!(
-            errors.contains("moving the comment would change the code"),
-            "{name}: {errors}"
-        );
-    }
-}
-
-#[test]
 fn a_type_cast_of_a_called_function_takes_a_second_cast() {
     assert_matches_prettier(
         "called.js",
@@ -1630,11 +1591,11 @@ fn a_comment_before_the_semicolon_of_a_type_alias_brings_no_blank_line() {
 }
 
 #[test]
-fn a_line_comment_behind_the_parenthesis_of_a_function_stays_with_its_parameters() {
+fn a_line_comment_behind_the_parenthesis_of_a_method_stays_with_its_parameters() {
     assert_formats_to(
-        "functions.js",
-        "function f( // é\n  a,\n) {\n  b();\n}\n",
-        "function f(\n  // é\n  a,\n) {\n  b();\n}\n",
+        "methods.js",
+        "a = {\n  f( // é\n    a,\n  ) {\n    b();\n  },\n};\n",
+        "a = {\n  f(\n    // é\n    a,\n  ) {\n    b();\n  },\n};\n",
     );
 }
 
@@ -1785,7 +1746,7 @@ fn an_await_behind_new_does_not_break_in_its_parentheses() {
 
 #[test]
 fn the_parameters_of_a_function_in_a_constructor_call_may_break() {
-    assert_matches_prettier("functions.js", FUNCTIONS_IN_A_CONSTRUCTOR_CALL);
+    assert_matches_prettier("methods.js", FUNCTIONS_IN_A_CONSTRUCTOR_CALL);
 }
 
 #[test]

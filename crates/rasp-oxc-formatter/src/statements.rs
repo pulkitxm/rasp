@@ -82,3 +82,30 @@ impl<'a> Visit<'a> for Counter {
         walk::walk_ts_signature(self, signature);
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use oxc_span::{SourceType, Span};
+
+    use super::StatementCheck;
+
+    fn is_same(source: &str, printed: &str) -> bool {
+        let comment = Some(Span::new(0, 1));
+        StatementCheck { comment, source, source_type: SourceType::ts() }.check(printed).is_ok()
+    }
+
+    #[test]
+    fn a_split_member_statement_or_type_is_found() {
+        assert!(!is_same(
+            "class A { static /* é\n */ readonly b = 1 }",
+            "class A {\n  static readonly /* é\n */ b = 1;\n}\n",
+        ));
+        assert!(!is_same("type A = B[/* é\n */];", "type A = B /* é\n */[];\n"));
+        assert!(!is_same("a = b /* é\n */ (c)", "a = b;\n/* é\n */ c;\n"));
+    }
+
+    #[test]
+    fn a_dropped_empty_statement_is_no_difference() {
+        assert!(is_same("a /* é\n */;; b", "a;\n/* é\n */\nb;\n"));
+    }
+}

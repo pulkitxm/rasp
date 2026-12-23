@@ -4,16 +4,19 @@ use oxc_ast::{CommentKind, ast::*};
 
 use super::{
     FormatWrite,
-    arrow_function_expression::FunctionCacheMode,
+    arrow_function_expression::{BlockBodyComments, FunctionCacheMode, block_body_comments},
     block_statement::is_empty_block,
     parameters::{
         write_comments_behind_empty_parameters, write_comments_in_front_of_signature_parameters,
     },
 };
 use crate::{
-    ast_nodes::AstNode,
+    ast_nodes::{AstNode, AstNodes},
     format_args,
-    formatter::{prelude::*, trivia::FormatLeadingComments},
+    formatter::{
+        prelude::*,
+        trivia::{FormatCommentBeforeContent, FormatLeadingComments},
+    },
     print::semicolon::OptionalSemicolon,
     utils::statement_body::write_head_body_separator_moving_into_body,
     write,
@@ -139,11 +142,26 @@ impl<'a> Format<'a, JsFormatContext<'a>> for FormatFunction<'a, '_> {
 
 impl<'a> FormatWrite<'a> for AstNode<'_, 'a, FunctionBody<'a>> {
     fn write(&self, f: &mut JsFormatter<'_, 'a>) {
-        write_head_body_separator_moving_into_body(
-            self.span.start,
-            |comment| comment.kind == CommentKind::Line,
-            f,
-        );
+        if let AstNodes::ArrowFunctionExpression(arrow) = self.parent() {
+            let comments = f.context().comments().comments_before(self.span.start);
+            match block_body_comments(arrow, f) {
+                BlockBodyComments::BesideBrace => {
+                    for comment in comments {
+                        write!(f, [FormatCommentBeforeContent::new(comment), space()]);
+                    }
+                }
+                BlockBodyComments::OnOwnLine => {
+                    FormatLeadingComments::Comments(comments).fmt(f);
+                }
+                BlockBodyComments::InsideBody => {}
+            }
+        } else {
+            write_head_body_separator_moving_into_body(
+                self.span.start,
+                |comment| comment.kind == CommentKind::Line,
+                f,
+            );
+        }
         let inner = f.context().comments().comments_before(self.span.start);
 
         let statements = self.statements();
@@ -153,8 +171,15 @@ impl<'a> FormatWrite<'a> for AstNode<'_, 'a, FunctionBody<'a>> {
             write!(f, ["{", format_dangling_comments(self.span).with_block_indent(), "}"]);
         } else if body_is_empty {
             let comments = format_with(|f| {
-                FormatLeadingComments::Comments(inner).fmt(f);
-                format_dangling_comments(self.span).fmt(f);
+                let comments = f.context().comments().comments_before(self.span.end);
+                for (index, comment) in comments.iter().enumerate() {
+                    if index > 0 && f.lines_before(comment.span) > 1 {
+                        write!(f, empty_line());
+                    } else if index > 0 && !comments[index - 1].is_line() {
+                        write!(f, hard_line_break());
+                    }
+                    write!(f, FormatCommentBeforeContent::new(comment));
+                }
             });
             write!(f, ["{", block_indent(&comments), "}"]);
         } else {

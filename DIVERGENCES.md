@@ -141,6 +141,37 @@ text: |+
 
 rasp prints the source as it is.
 
+## YAML: a block text that ends the file gains no line break
+
+The value of a `|` or `>` block ends with a line break only when the file does. In a file that ends with
+
+```text
+token: |
+  abc
+```
+
+and no line break after `abc`, the token is `abc`. Prettier 3.10.3 ends every file with a line break, which makes the token `abc` and a line break. rasp leaves the end of such a file as it is. Every other YAML file ends with a line break.
+
+## Helm: chart templates are left alone
+
+Files in the `templates` folder of a chart, next to its `Chart.yaml`, are Go templates that become YAML when Helm renders them. Prettier 3.10.3 formats the ones that happen to parse as YAML and reports the others as syntax errors. Its changes reach the rendered chart. With the source:
+
+```text
+password: '{{ .Values.password }}'
+text: |
+        {{ .Values.text | nindent 8 }}
+```
+
+Prettier prints:
+
+```text
+password: "{{ .Values.password }}"
+text: |
+  {{ .Values.text | nindent 8 }}
+```
+
+YAML reads a backslash in the first password as it is, and in the second as the start of an escape sequence. rasp formats `Chart.yaml` and the values files and leaves the templates as written. This holds for every file in that folder, whatever its extension, except Python files.
+
 ## Swift: the line after a shebang stays on its own line
 
 swift-format 6.4.4 moves a comment that follows a `#!` line onto the `#!` line, and another one on every further run. The script then no longer starts, because the comment becomes part of the interpreter's name or arguments. It also misses a `// swift-format-ignore-file` there. rasp formats the code below the shebang on its own and puts the shebang back as written, with one blank line after it where the source had any.
@@ -325,37 +356,6 @@ interface Props {
 }
 ```
 
-## JavaScript: a line comment behind `(` stays in front of the parameters
-
-With the source:
-
-```text
-function f( // one
-  a,
-) {
-  b();
-}
-```
-
-Prettier 3.10.3 moves the comment behind the `{`, and on its next run into the body:
-
-```text
-function f(a) { // one
-  b();
-}
-```
-
-rasp keeps the comment with the parameters, as both do in an arrow function:
-
-```text
-function f(
-  // one
-  a,
-) {
-  b();
-}
-```
-
 ## JavaScript: a type cast on the left of an assignment stays there
 
 With the source:
@@ -424,46 +424,6 @@ x = (
 );
 ```
 
-## TypeScript: a comment of several lines stays inside the brackets of an array type
-
-With the source:
-
-```text
-type A = number[/* one
-two */];
-```
-
-Prettier 3.10.3 prints the following, which is no valid TypeScript, because a `[` on a later line does not continue the type:
-
-```text
-type A = number /* one
-two */[];
-```
-
-rasp leaves the comment where it is. The same goes for such a comment behind the `[` of `A[B]` or `a[b]`, the `is` of a type predicate and the `extends` of a conditional type.
-
-## TypeScript: a file stays as it is when a comment would split a class member
-
-With the source:
-
-```text
-class A {
-  static /* one
-two */ readonly b = 1;
-}
-```
-
-Prettier 3.10.3 prints the following. A line break behind `readonly` ends the member, so the class now has a member named `readonly` and a second one that is not static:
-
-```text
-class A {
-  static readonly /* one
-two */ b = 1;
-}
-```
-
-rasp reports the comment and does not write the file. It does the same wherever a moved comment of several lines, or a line comment such as in `static // one`, would change the number of statements or members.
-
 ## JavaScript: a `#__PURE__` comment stays with its value
 
 With the source:
@@ -530,6 +490,20 @@ event.type.startsWith("touch");
 ```
 
 rasp reports the finding and leaves the code as it is, unless the value is a string or a template literal. The ESLint plugin does not fix such a value on its own either.
+
+## JavaScript: a template tag that is a statement stays on its line
+
+A site generator such as Jekyll fills in `{{ content }}` in a script. JavaScript reads the tag as a block inside a block, and Prettier 3.10.3 writes it over five lines:
+
+```text
+{
+  {
+    content;
+  }
+}
+```
+
+The generator no longer finds the tag then. rasp leaves a block that starts with `{{` and ends with `}}` on one line as it is written when it holds one expression and no semicolon at its end.
 
 ## PHP: the project's oldest PHP version decides the syntax
 
@@ -905,6 +879,162 @@ rasp prints:
 | Type                            | Required |
 | ------------------------------- | -------- |
 | [a\|b](/types/a\|b.html "c\|d") | yes      |
+```
+
+## CSS: a comma at the end of a value stays where it has a meaning
+
+Prettier 3.10.3 removes a comma at the end of a value. rasp keeps it where the result differs without it:
+
+- A custom property can hold the first part of a list, comma included. Without the comma, the values that `var()` joins are no longer a list.
+- In SCSS, `$list: a,` is a list of one item, and `append()` joins the next item with a comma only then.
+- In a CSS or Less property, the browser rejects a declaration such as `font-family: Inter,` as a whole. Without the comma it would start to apply.
+
+In an SCSS property, in an SCSS variable with two or more items and in a Less variable the comma changes nothing, so rasp removes it too.
+
+With the source:
+
+```scss
+$fonts: "Inter",;
+
+a {
+  --shadow: 0 0 1px red,;
+  box-shadow: var(--shadow) 0 0 2px blue;
+}
+```
+
+Prettier prints:
+
+```scss
+$fonts: "Inter";
+
+a {
+  --shadow: 0 0 1px red;
+  box-shadow: var(--shadow) 0 0 2px blue;
+}
+```
+
+rasp prints the source.
+
+## CSS, SCSS and Less: a slash has the same space on both sides
+
+Prettier 3.10.3 keeps, adds or removes the space on one side of a `/` only, depending on the kinds of the two values. Some of these results change again on the next run: `.5/$a` becomes `0.5/$a` first and `0.5 / $a` after that. rasp prints a `/` with one space on both sides or with none, and prints the final form at once.
+
+With the source:
+
+```text
+a {
+  margin: $a/ 2;
+  padding: #{$a}/2;
+  width: 2/#{$a};
+  font: 12px/ 1.5 b;
+}
+```
+
+Prettier prints:
+
+```text
+a {
+  margin: $a/ 2;
+  padding: #{$a}/ 2;
+  width: 2 /#{$a};
+  font: 12px/1.5 b;
+}
+```
+
+rasp prints:
+
+```scss
+a {
+  margin: $a / 2;
+  padding: #{$a}/2;
+  width: 2/#{$a};
+  font: 12px / 1.5 b;
+}
+```
+
+## SCSS: a map key with several parts stays on one line
+
+When a key of an SCSS map has several parts and its value is a map or a list in parentheses, Prettier 3.10.3 breaks the line inside the key, however short it is. rasp breaks only the value.
+
+With the source:
+
+```text
+$map: (
+  "a" "b": (c: d)
+);
+```
+
+Prettier prints:
+
+```text
+$map: (
+  "a"
+    "b": (
+      c: d,
+    )
+);
+```
+
+rasp prints:
+
+```scss
+$map: (
+  "a" "b": (
+      c: d,
+    )
+);
+```
+
+## CSS, SCSS and Less: two spaces after an escape stay
+
+The first space after a hex escape belongs to the escape, and only the second one separates two values. Prettier 3.10.3 prints one space, which joins the two values into one word. rasp keeps both.
+
+With the source:
+
+```css
+a {
+  b: a\31  b;
+}
+```
+
+Prettier prints:
+
+```text
+a {
+  b: a\31 b;
+}
+```
+
+rasp keeps the source as it is.
+
+## SCSS: an operation in parentheses is no list
+
+When the value of a map key or of a named argument is an operation in parentheses, or has parentheses inside an operation, Prettier 3.10.3 prints the parentheses like a list: one item per line, with a comma at the end. In Sass `(a + b,)` is a list and `(a + b)` is a number. rasp keeps the operation on one line and adds no comma.
+
+With the source:
+
+```text
+$map: (
+  "a": (b + c)
+);
+```
+
+Prettier prints:
+
+```text
+$map: (
+  "a": (
+    b + c,
+  ),
+);
+```
+
+rasp prints:
+
+```scss
+$map: (
+  "a": (b + c),
+);
 ```
 
 ## Markdown: a tag line directly below a list item or a quote continues its text
@@ -1565,42 +1695,123 @@ check(
 );
 ```
 
-## JSX: a comment in a closing tag does not become text
-
-With the source:
+## JavaScript: a line comment behind the `(` of a named function stays there
 
 ```text
-const a = <b>c</b // note
->;
+function sum( // both must be numbers
+  first, second) {
+  return first + second;
+}
 ```
 
-Prettier 3.10.3 prints the comment behind the tag:
+Prettier 3.10.3 moves the comment behind the `{`, and a second run moves it into the body:
+
+```js
+function sum(first, second) {
+  // both must be numbers
+  return first + second;
+}
+```
+
+rasp leaves it with the parameters:
+
+```js
+function sum( // both must be numbers
+  first,
+  second,
+) {
+  return first + second;
+}
+```
+
+The same goes for a method, where rasp prints the comment on its own line.
+
+## TypeScript: two line comments around a `;` stay two comments
 
 ```text
-const a = (
-  <b>c</b> // note
+type Id = string // from the API
+; // eslint-disable-line
+```
+
+Prettier 3.10.3 joins them for type aliases and the members of interfaces, so the second one no longer works: `type Id = string; // from the API // eslint-disable-line`. rasp starts a new line for the second one, as Prettier does after other statements:
+
+```ts
+type Id = string; // from the API
+// eslint-disable-line
+```
+
+## TypeScript: a line comment before the `=` of a type alias gets its own line
+
+```text
+type Id // from the API
+  = Brand<string>;
+```
+
+Prettier 3.10.3 needs two runs. The first one prints `type Id = // from the API` with the type below it, and the second one moves the comment to a line of its own. rasp prints that at once:
+
+```ts
+type Id =
+  // from the API
+  Brand<string>;
+```
+
+## JSX: a comment at the end of a nested closing tag stays in the tag
+
+```jsx
+page = (
+  <Card>
+    <Title>Offers</Title // from the shop
+    >
+  </Card>
 );
 ```
 
-Inside another element, the comment is then text on the page:
+Prettier 3.10.3 moves the comment behind the tag, where it is text that the page shows:
 
 ```text
-const a = (
-  <p>
-    <b>c</b> // note
-  </p>
+page = (
+  <Card>
+    <Title>Offers</Title> // from the shop
+  </Card>
 );
 ```
 
-rasp keeps it in the tag:
+The same happens to a block comment on its own line. rasp leaves both in the tag.
 
-```text
-const a = (
-  <b>
-    c
-  </b // note
-  >
-);
+## JavaScript and TypeScript: a comment that ends a line does not move in front of a token that needs its line
+
+```ts
+class Shop {
+  static // from the API
+  async load() {}
+}
+
+type Id = Shop[/*
+ */
+"id"];
 ```
 
-A `/* note */` on a line of its own in the closing tag stays there too.
+Prettier 3.10.3 prints `static async // from the API` with `load() {}` on the next line, which is a property `async` and a method `load`. The same happens behind `static` with `override`, `readonly`, `accessor` and `abstract`. A comment behind `async *` or `async [` stays there, as in Prettier.
+
+Prettier prints the comment of the type in front of the `[`. The code is then a type `Shop` and a separate array. In front of `extends` in a conditional type and `is` in a type predicate without `asserts`, the result does not parse.
+
+The same happens to a multi-line comment in the brackets of an array type, as in `Shop[/* ... */][]`.
+
+rasp leaves these comments where they are, also where Prettier's result would be valid.
+
+A comment on its own line behind the last type of `(A | B)["id"]` stays in the parentheses. Prettier moves it into the brackets.
+
+## JavaScript and TypeScript: an ignored expression that needs its parentheses keeps the comment inside them
+
+```js
+if (
+  (a  ,  b // prettier-ignore
+  )
+)
+  c();
+
+(new   Shop // prettier-ignore
+)(1);
+```
+
+Prettier 3.10.3 prints the comment behind the `)` in the first statement. In the second one it leaves out the parentheses, so `Shop` takes the `(1)` as its own arguments. rasp keeps the parentheses with the comment inside, so that the next run still finds the ignored code.

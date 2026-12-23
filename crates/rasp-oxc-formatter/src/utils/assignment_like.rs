@@ -2,7 +2,8 @@ use std::ptr;
 
 use oxc_formatter_core::string_width;
 
-use oxc_ast::ast::*;
+use oxc_ast::{AstKind, ast::*};
+use oxc_ast_visit::{Visit, walk::walk_call_expression};
 use oxc_formatter_core::{Format, ScratchBuffer};
 use oxc_span::GetSpan;
 
@@ -20,7 +21,7 @@ use crate::{
     print::{
         BinaryLikeExpression, FormatTypeAnnotation, alias_union_breaks_after_operator,
         alias_union_owns_break, embed_hug, is_line_ending_trailing_jsdoc_comment,
-        type_alias_left_end,
+        type_alias_left_end, write_static,
     },
     utils::{
         call_expression::comments_kept_by_callee,
@@ -271,6 +272,8 @@ impl<'a, 'b> AssignmentLike<'a, 'b> {
             AssignmentLike::PropertyDefinition(property) => {
                 write!(f, [property.decorators()]);
 
+                let is_abstract =
+                    property.r#type == PropertyDefinitionType::TSAbstractPropertyDefinition;
                 if property.declare {
                     write!(f, ["declare", space()]);
                 }
@@ -278,9 +281,10 @@ impl<'a, 'b> AssignmentLike<'a, 'b> {
                     write!(f, [accessibility.as_str(), space()]);
                 }
                 if property.r#static {
-                    write!(f, ["static", space()]);
+                    let next_needs_line = is_abstract || property.r#override || property.readonly;
+                    write_static(next_needs_line, property.key.span().start, f);
                 }
-                if property.r#type == PropertyDefinitionType::TSAbstractPropertyDefinition {
+                if is_abstract {
                     write!(f, ["abstract", space()]);
                 }
                 if property.r#override {
@@ -307,7 +311,7 @@ impl<'a, 'b> AssignmentLike<'a, 'b> {
                     write!(f, [accessibility.as_str(), space()]);
                 }
                 if property.r#static {
-                    write!(f, ["static", space()]);
+                    write_static(true, property.key.span().start, f);
                 }
                 if property.r#type.is_abstract() {
                     write!(f, ["abstract", space()]);
@@ -472,15 +476,15 @@ impl<'a, 'b> AssignmentLike<'a, 'b> {
             return AssignmentLikeLayout::BreakAfterOperator;
         }
 
-        if self.is_complex_type_alias() {
-            return AssignmentLikeLayout::BreakLeftHandSide;
-        }
-
         // The union's leading soft line break per member and one indent level;
         // the fluid group would stack a second indent on top when a long left-hand side makes it break before the union does.
         // (The end-of-line-comment case takes `BreakAfterOperator` above.)
         if alias_union_owns_break {
             return AssignmentLikeLayout::NeverBreakAfterOperator;
+        }
+
+        if self.is_complex_type_alias() {
+            return AssignmentLikeLayout::BreakLeftHandSide;
         }
 
         if !left_may_break
@@ -581,7 +585,7 @@ impl<'a, 'b> AssignmentLike<'a, 'b> {
     }
 
     /// The comments glued after the operator up to a line comment ending its line (`= /* c */ // d`),
-    /// printed right after the operator (see `Comments::mark_suppressed_after_operator` for their suppression target).
+    /// printed right after the operator (see `Comments::mark_suppressed` for their suppression target).
     /// Comments the left side deferred are still pending: nothing glues, all lead the right-hand side in order.
     fn operator_line_run(operator_end: u32, f: &JsFormatter<'_, 'a>) -> &'a [Comment] {
         if f.context().comments().has_comment_before(operator_end) {
@@ -1082,6 +1086,8 @@ impl<'a> Format<'a, JsFormatContext<'a>> for AssignmentLike<'a, '_> {
             // A raw hide, not `format_content_without_comments_after`: its suppression assert would fire
             // for `= // prettier-ignore`, whose target is re-keyed, not lost.
             let operator_end = self.commented_operator_position(f);
+            let last_printed_comment =
+                f.context().comments().printed_comments().last().map(|comment| comment.span);
             let is_assignment_like_node = matches!(
                 self,
                 AssignmentLike::VariableDeclarator(_)
@@ -1119,8 +1125,11 @@ impl<'a> Format<'a, JsFormatContext<'a>> for AssignmentLike<'a, '_> {
                 (&[][..], operator_end.map_or(&[][..], |end| Self::operator_line_run(end, f)))
             };
             let left_may_break = formatted_left.may_directly_break();
-            let printed_line_comment_before_operator =
-                f.context().comments().printed_line_comment_after(self.left_end()).is_some();
+            let printed_line_comment_before_operator = f
+                .context()
+                .comments()
+                .printed_line_comment_after(self.left_end())
+                .is_some_and(|comment| last_printed_comment != Some(comment.span));
             let mut flushes_past_right = is_assignment_like_node
                 && (!operator_line_run.is_empty() || printed_line_comment_before_operator)
                 && right_leading_run.is_empty()
@@ -1160,7 +1169,10 @@ impl<'a> Format<'a, JsFormatContext<'a>> for AssignmentLike<'a, '_> {
             let breaks_pattern = (!operator_line_run.is_empty()
                 || printed_line_comment_before_operator)
                 && (!flushes_past_right || layout == AssignmentLikeLayout::BreakAfterOperator)
-                && self.left_is_object_pattern();
+                && self.left_is_object_pattern()
+                && !operator_line_run
+                    .iter()
+                    .any(|comment| f.comments().is_suppression_comment(comment));
             let left = format_once(move |f| {
                 f.write_elements(formatted_left.drain());
                 if breaks_pattern {
@@ -1203,7 +1215,7 @@ impl<'a> Format<'a, JsFormatContext<'a>> for AssignmentLike<'a, '_> {
                             .any(|c| f.context().comments().is_suppression_comment(c))
                             && let Some(start) = self.right_start()
                         {
-                            f.context_mut().comments_mut().mark_suppressed_after_operator(start);
+                            f.context_mut().comments_mut().mark_suppressed(Some(start));
                         }
                     }
                 }
@@ -1246,6 +1258,12 @@ impl<'a> Format<'a, JsFormatContext<'a>> for AssignmentLike<'a, '_> {
                                     right
                                 ))]
                             );
+                        } else if flushes_past_right
+                            && self
+                                .get_right_expression()
+                                .is_some_and(|right| has_call_or_member(right.as_ref()))
+                        {
+                            write!(f, [indent(&format_args!(hard_line_break(), right))]);
                         } else if keeps_comment_order {
                             write!(f, [soft_line_indent_or_space(&right)]);
                         } else {
@@ -1523,14 +1541,15 @@ pub fn is_short_argument(
     };
 
     // JavaScript's `length`, not the columns that the text takes
-    let units = |text: &str| text.encode_utf16().count();
 
     match argument {
-        Expression::Identifier(identifier) => units(&identifier.name) <= threshold as usize,
+        Expression::Identifier(identifier) => utf16_length(&identifier.name) <= threshold as usize,
         Expression::UnaryExpression(unary_expression) => {
             is_short_argument(&unary_expression.argument, threshold, callee, f)
         }
-        Expression::RegExpLiteral(regex) => units(&regex.regex.pattern.text) <= threshold as usize,
+        Expression::RegExpLiteral(regex) => {
+            utf16_length(&regex.regex.pattern.text) <= threshold as usize
+        }
         Expression::StringLiteral(literal) => {
             let formatter = FormatLiteralStringToken::new(
                 f.source_text().text_for(literal.as_ref()),
@@ -1543,7 +1562,7 @@ pub fn is_short_argument(
                 // Opening and closing quotes, and the classes
                 2 + collapsed_class_list_width(&text[1..text.len() - 1])
             } else {
-                units(&text)
+                utf16_length(&text)
             };
             width <= threshold as usize
         }
@@ -1556,13 +1575,13 @@ pub fn is_short_argument(
                 if collapses_tailwind_whitespace() {
                     collapsed_class_list_width(&raw) <= threshold as usize
                 } else {
-                    units(&raw) <= threshold as usize && !raw.contains('\n')
+                    utf16_length(&raw) <= threshold as usize && !raw.contains('\n')
                 }
             }
         }
         Expression::CallExpression(call) => {
             call.arguments.is_empty()
-                && matches!(&call.callee, Expression::Identifier(ident) if units(&ident.name) <= (threshold as usize).saturating_sub(2))
+                && matches!(&call.callee, Expression::Identifier(ident) if utf16_length(&ident.name) <= (threshold as usize).saturating_sub(2))
         }
         Expression::ThisExpression(_)
         | Expression::NullLiteral(_)
@@ -1571,6 +1590,60 @@ pub fn is_short_argument(
         | Expression::NumericLiteral(_) => true,
         _ => false,
     }
+}
+
+fn has_call_or_member(expression: &Expression<'_>) -> bool {
+    #[derive(Default)]
+    struct Finder {
+        is_found: bool,
+    }
+    impl<'a> Visit<'a> for Finder {
+        fn visit_call_expression(&mut self, call: &CallExpression<'a>) {
+            if is_simple_method(&call.callee) {
+                self.visit_arguments(&call.arguments);
+            } else {
+                walk_call_expression(self, call);
+            }
+        }
+
+        fn enter_node(&mut self, kind: AstKind<'a>) {
+            self.is_found |= matches!(
+                kind,
+                AstKind::CallExpression(_)
+                    | AstKind::NewExpression(_)
+                    | AstKind::StaticMemberExpression(_)
+                    | AstKind::ComputedMemberExpression(_)
+                    | AstKind::PrivateFieldExpression(_)
+                    | AstKind::TemplateLiteral(_)
+            );
+        }
+    }
+    let mut finder = Finder::default();
+    finder.visit_expression(expression);
+    finder.is_found
+}
+
+fn is_simple_method(callee: &Expression<'_>) -> bool {
+    let mut object = match callee {
+        Expression::StaticMemberExpression(member) => &member.object,
+        Expression::PrivateFieldExpression(member) => &member.object,
+        Expression::ComputedMemberExpression(member) => &member.object,
+        _ => return false,
+    };
+    loop {
+        object = match object {
+            Expression::StaticMemberExpression(member) => &member.object,
+            Expression::PrivateFieldExpression(member) => &member.object,
+            Expression::ComputedMemberExpression(member) => &member.object,
+            Expression::TSNonNullExpression(non_null) => &non_null.expression,
+            Expression::Identifier(_) | Expression::ThisExpression(_) => return true,
+            _ => return false,
+        };
+    }
+}
+
+fn utf16_length(text: &str) -> usize {
+    text.encode_utf16().count()
 }
 
 /// This function checks if `TSTypeArguments` is complex.

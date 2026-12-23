@@ -55,6 +55,7 @@ fn write_non_computed_member<'b, 'a, P: GetSpan>(
         let start = f.elements().len();
         write!(f, [object]);
         f.elements()[start..].has_label(LabelId::of(JsLabels::MemberChain))
+            && !has_non_null_assertion(&object)
     };
     write_boundary_behind_line_comment(f);
     let property_start = property.span().start;
@@ -99,6 +100,18 @@ fn write_non_computed_member<'b, 'a, P: GetSpan>(
             );
         }
     }
+}
+
+fn has_non_null_assertion(object: &Expression<'_>) -> bool {
+    let member = match object {
+        Expression::TSNonNullExpression(_) => return true,
+        Expression::ChainExpression(chain) => match &chain.expression {
+            ChainElement::TSNonNullExpression(_) => return true,
+            element => element.as_member_expression(),
+        },
+        _ => object.as_member_expression(),
+    };
+    member.is_some_and(|member| has_non_null_assertion(member.object()))
 }
 
 #[derive(Debug, Copy, Clone)]
@@ -149,7 +162,7 @@ fn layout<'a>(
 
             false
         }
-        _ => parent.is_member_expression(),
+        _ => parent.is_member_expression() && !is_cast_target(member.span(), f),
     };
 
     // `a.b` stays together unless it is the object of another member; `this.b`, `super.b` and `a.#b` can break.
@@ -157,6 +170,7 @@ fn layout<'a>(
         && !object_is_cast_target
         && !property_is_private
         && matches!(object, Expression::Identifier(_))
+        && matches!(member, AstNodes::StaticMemberExpression(_))
     {
         return StaticMemberLayout::NoBreak;
     }

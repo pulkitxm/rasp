@@ -45,11 +45,12 @@ impl Language {
     pub(crate) fn embedded(name: &str) -> Option<Self> {
         let js = |ext| SourceType::from_extension(ext).ok().map(Self::Js);
         Some(match name {
-            "javascript" | "js" | "wxs" => return js("js"),
+            "javascript" | "js" | "node" | "es" | "es6" | "jsm" | "wxs" => return js("js"),
             "jsx" => return js("jsx"),
             "typescript" | "ts" | "angular-ts" => return js("ts"),
-            "tsx" => return js("tsx"),
-            "json" => Self::Json(JsonVariant::Json),
+            "tsx" | "typescriptreact" => return js("tsx"),
+            "json" | "webmanifest" => Self::Json(JsonVariant::Json),
+            "geojson" | "importmap" | "topojson" => Self::Json(JsonVariant::JsonStringify),
             "jsonc" => Self::Json(JsonVariant::Jsonc),
             "json5" => Self::Json(JsonVariant::Json5),
             "css" | "pcss" | "postcss" | "wxss" => Self::Css(CssVariant::Css),
@@ -58,7 +59,7 @@ impl Language {
             "yaml" | "yml" => Self::Yaml,
             "markdown" | "md" => Self::Markdown,
             "graphql" | "gql" | "graphqls" => Self::Graphql,
-            "html" => Self::Html(HtmlishVariant::Html),
+            "html" | "htm" => Self::Html(HtmlishVariant::Html),
             "angular-html" | "angular" => Self::Html(HtmlishVariant::Angular),
             "vue" => Self::Html(HtmlishVariant::Vue),
             "astro" => Self::Html(HtmlishVariant::Astro),
@@ -181,16 +182,24 @@ fn format_with(
             Err(OxcDiagnostic::error("Flow is not supported").with_label(Span::new(at, at)))
         }
         Language::Js(source_type) => {
-            let session = session();
-            let source = Source::from_str(text, source_type, &allocator);
-            oxc_formatter::format_with_session(&session, source, settings.js.clone())
-                .result
-                .and_then(|formatted| {
-                    let statements = StatementCheck::new(&formatted, text, source_type);
-                    let printed = print_from(formatted, column)?;
-                    statements.check(&printed)?;
-                    Ok(printed)
-                })
+            let format = |source_type| {
+                let source = Source::from_str(text, source_type, &allocator);
+                oxc_formatter::format_with_session(&session(), source, settings.js.clone())
+                    .result
+                    .and_then(|formatted| {
+                        let statements = StatementCheck::new(&formatted, text, source_type);
+                        let printed = print_from(formatted, column)?;
+                        statements.check(&printed)?;
+                        Ok(printed)
+                    })
+            };
+            format(source_type).or_else(|error| {
+                if source_type.is_commonjs() {
+                    format(source_type.with_module(true)).map_err(|_| error)
+                } else {
+                    Err(error)
+                }
+            })
         }
         Language::Json(variant) => {
             oxc_formatter_json::format(&allocator, text, settings.json_options(variant))

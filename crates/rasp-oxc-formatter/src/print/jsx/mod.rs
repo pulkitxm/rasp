@@ -8,7 +8,7 @@ pub mod opening_element;
 use child_list::{FormatChildrenResult, FormatJsxChildList, JsxChildListLayout};
 use element::AnyJsxTagWithChildren;
 use opening_element::FormatOpeningElement;
-use oxc_span::GetSpan;
+use oxc_span::{GetSpan, Span};
 
 use crate::{
     Format,
@@ -16,12 +16,11 @@ use crate::{
     format_args,
     formatter::{
         prelude::*,
-        trivia::{DanglingIndentMode, FormatDanglingComments, FormatTrailingComments},
+        trivia::{DanglingIndentMode, FormatDanglingComments},
     },
     utils::{
         experimental_conditional::has_comment_that_breaks,
         expression::as_call_expression_without_chain_wrappers,
-        format_node_without_trailing_comments::format_content_without_comments_after,
         tailwindcss::tailwind_context_for_jsx_attribute,
     },
     write,
@@ -59,35 +58,27 @@ fn has_line_comment_before(name: &JSXElementName<'_>, f: &JsFormatter<'_, '_>) -
     f.comments().comments_before(name.span().start).iter().any(Comment::is_line)
 }
 
+fn has_comment_with_line_break(tag: Span, f: &JsFormatter<'_, '_>) -> bool {
+    f.comments().all_comments_in_range(tag.start, tag.end).any(|comment| {
+        comment.is_line() || comment.is_multiline_block() || comment.preceded_by_newline()
+    })
+}
+
 impl<'a> FormatWrite<'a> for AstNode<'_, 'a, JSXClosingElement<'a>> {
     fn write(&self, f: &mut JsFormatter<'_, 'a>) {
         let name = self.name();
-        // Behind the `>`, a comment would be text
-        let comments = f.comments().comments_before(self.span.end);
-        let has_line_comment = comments.iter().any(Comment::is_line);
+        let is_nested = matches!(
+            self.parent(),
+            AstNodes::JSXElement(element)
+                if matches!(element.parent(), AstNodes::JSXElement(_) | AstNodes::JSXFragment(_))
+        );
+        let has_line_comment = has_line_comment_before(&name, f)
+            || (is_nested
+                && f.comments()
+                    .all_comments_in_range(name.span().end, self.span.end)
+                    .any(|comment| comment.is_line() || comment.preceded_by_newline()));
         let line_break = has_line_comment.then_some(hard_line_break());
-        let format_name = format_with(|f| {
-            format_content_without_comments_after(&FormatTagName(&name), name.span().end, f);
-        });
-        let format_comments = format_with(|f| {
-            let comments = f.context().comments().comments_before(self.span.end);
-            let same_line_count =
-                comments.iter().take_while(|comment| !comment.preceded_by_newline()).count();
-            let (same_line, comments) = comments.split_at(same_line_count);
-            FormatTrailingComments::Comments(same_line).fmt(f);
-            for comment in comments {
-                let comment = FormatDanglingComments::Comments {
-                    comments: std::slice::from_ref(comment),
-                    indent: DanglingIndentMode::None,
-                };
-                if has_line_comment {
-                    write!(f, indent(&format_args!(hard_line_break(), comment)));
-                } else {
-                    write!(f, [space(), comment]);
-                }
-            }
-        });
-        write!(f, ["</", format_name, format_comments, line_break, ">"]);
+        write!(f, ["</", FormatTagName(&name), line_break, ">"]);
     }
 }
 
