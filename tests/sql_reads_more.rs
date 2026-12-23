@@ -471,7 +471,7 @@ fn a_routine_in_a_comment_that_mysql_runs_is_named_as_unread() {
     let line = &found[0];
     assert!(line.contains("dump.sql"), "{line}");
     assert!(
-        line.contains("has a routine at line 2 inside a comment that only MySQL runs"),
+        line.contains("hides a routine from sqruff in a comment that MySQL runs at line 2"),
         "{line}"
     );
 }

@@ -405,8 +405,7 @@ fn pieces(text: &str, dialect: DialectKind) -> (Vec<Piece>, Blocks) {
             blocks.is_on = separator != ";";
         }
         if blocks.is_on && hides_a_routine(token.text) {
-            let problem =
-                "has a routine inside a comment that only MySQL runs, which sqruff does not read";
+            let problem = "hides a routine from sqruff in a comment that MySQL runs";
             let found = Some((token.start, problem.to_owned()));
             blocks.problem = blocks.problem.take().or(found);
         }
