@@ -1462,3 +1462,22 @@ fn biome(path: &Path, dir: &Path, value: &Value, notes: &mut Vec<String>) -> Res
         editorconfig,
     })
 }
+
+#[cfg(test)]
+mod tests {
+    use super::present;
+
+    #[test]
+    fn a_folder_is_asked_only_for_the_names_it_holds() {
+        let dir = tempfile::tempdir().unwrap();
+        for name in [".prettierrc", "Package.JSON", "other.json"] {
+            std::fs::write(dir.path().join(name), "{}").unwrap();
+        }
+        let names = || vec!["package.json", ".prettierrc", "biome.json"];
+        assert_eq!(
+            present(dir.path(), names()),
+            ["package.json", ".prettierrc"]
+        );
+        assert_eq!(present(&dir.path().join("gone"), names()), names());
+    }
+}
