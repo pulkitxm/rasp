@@ -43,8 +43,11 @@ const NEVER_FIXED: [&str; 20] = [
     "unneeded_throws_rethrows",
 ];
 
-const KEPT_EXAMPLES: [(&str, &str); 38] = [
+const KEPT_EXAMPLES: [(&str, &str); 49] = [
     ("comma_inheritance", "13.swift"),
+    ("direct_return", "7.swift"),
+    ("direct_return", "8.swift"),
+    ("direct_return", "9.swift"),
     ("duplicate_imports", "12.swift"),
     ("duplicate_imports", "14.swift"),
     ("duplicate_imports", "15.swift"),
@@ -63,6 +66,10 @@ const KEPT_EXAMPLES: [(&str, &str); 38] = [
     ("implicit_optional_initialization", "26.swift"),
     ("implicit_optional_initialization", "28.swift"),
     ("implicit_optional_initialization", "29.swift"),
+    ("implicit_return", "17.swift"),
+    ("implicit_return", "18.swift"),
+    ("implicit_return", "19.swift"),
+    ("implicit_return", "20.swift"),
     ("legacy_constant", "20.swift"),
     ("legacy_constructor", "25.swift"),
     ("non_overridable_class_declaration", "9.swift"),
@@ -82,6 +89,10 @@ const KEPT_EXAMPLES: [(&str, &str); 38] = [
     ("redundant_type_annotation", "55.swift"),
     ("redundant_void_return", "19.swift"),
     ("redundant_void_return", "20.swift"),
+    ("superfluous_else", "6.swift"),
+    ("superfluous_else", "7.swift"),
+    ("superfluous_else", "8.swift"),
+    ("superfluous_else", "9.swift"),
 ];
 
 #[test]

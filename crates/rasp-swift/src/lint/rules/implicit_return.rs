@@ -1,11 +1,13 @@
 use super::Rule;
+use crate::lint::declarations::enclosing_type;
 use crate::lint::file::File;
 use crate::lint::options::Options;
 use crate::lint::report::Report;
 use crate::syntax::{
-    AccessorBlockSyntax, AccessorDeclSyntax, ClosureExprSyntax, CodeBlockItemListSyntax,
-    FunctionDeclSyntax, InitializerDeclSyntax, Keyword, PatternBindingSyntax, ReturnStmtSyntax,
-    SubscriptDeclSyntax, SyntaxCollection,
+    AccessorBlockSyntax, AccessorDeclSyntax, AttributeListSyntax, ClosureExprSyntax,
+    CodeBlockItemListSyntax, FunctionDeclSyntax, InitializerDeclSyntax, Keyword,
+    PatternBindingSyntax, ReturnStmtSyntax, SubscriptDeclSyntax, Syntax, SyntaxCollection,
+    SyntaxKind,
 };
 
 pub const RULE: Rule = Rule::warning("implicit_return", check).opt_in();
@@ -20,35 +22,74 @@ fn check(file: &File<'_>, options: &Options, report: &mut Report<'_, '_>) {
             .as_ref()
             .is_none_or(|kinds| kinds.iter().any(|name| name == kind))
     };
-    let mut check = |statements: CodeBlockItemListSyntax<'_>| check_only(file, statements, report);
+    let mut check = |statements: CodeBlockItemListSyntax<'_>, is_fixable: bool| {
+        check_only(file, statements, is_fixable, report);
+    };
     if includes("closure") {
         file.nodes::<ClosureExprSyntax<'_>>()
-            .for_each(|closure| check(closure.statements()));
+            .for_each(|closure| check(closure.statements(), false));
     }
     if includes("function") {
-        file.nodes::<FunctionDeclSyntax<'_>>()
-            .filter_map(FunctionDeclSyntax::body)
-            .for_each(|body| check(body.statements()));
+        for function in file.nodes::<FunctionDeclSyntax<'_>>() {
+            if let Some(body) = function.body() {
+                check(body.statements(), has_no_result_builder(*function));
+            }
+        }
     }
     if includes("getter") {
-        file.nodes::<AccessorDeclSyntax<'_>>()
+        for accessor in file
+            .nodes::<AccessorDeclSyntax<'_>>()
             .filter(|accessor| accessor.accessor_specifier().is_keyword(Keyword::Get))
-            .filter_map(AccessorDeclSyntax::body)
-            .for_each(|body| check(body.statements()));
-        file.nodes::<PatternBindingSyntax<'_>>()
-            .filter_map(|binding| getter(binding.accessor_block()?))
-            .for_each(&mut check);
+        {
+            if let Some(body) = accessor.body() {
+                let is_plain = accessor.attributes().is_empty()
+                    && owner_of(*accessor).is_some_and(has_no_result_builder);
+                check(body.statements(), is_plain);
+            }
+        }
+        for binding in file.nodes::<PatternBindingSyntax<'_>>() {
+            if let Some(statements) = binding.accessor_block().and_then(getter) {
+                let is_plain = owner_of(*binding).is_some_and(has_no_result_builder);
+                check(statements, is_plain);
+            }
+        }
     }
     if includes("initializer") {
-        file.nodes::<InitializerDeclSyntax<'_>>()
-            .filter_map(InitializerDeclSyntax::body)
-            .for_each(|body| check(body.statements()));
+        for initializer in file.nodes::<InitializerDeclSyntax<'_>>() {
+            if let Some(body) = initializer.body() {
+                check(body.statements(), has_no_result_builder(*initializer));
+            }
+        }
     }
     if includes("subscript") {
-        file.nodes::<SubscriptDeclSyntax<'_>>()
-            .filter_map(|declaration| getter(declaration.accessor_block()?))
-            .for_each(&mut check);
+        for declaration in file.nodes::<SubscriptDeclSyntax<'_>>() {
+            if let Some(statements) = declaration.accessor_block().and_then(getter) {
+                check(statements, has_no_result_builder(*declaration));
+            }
+        }
     }
+}
+
+fn owner_of(node: Syntax<'_>) -> Option<Syntax<'_>> {
+    node.ancestors().find(|ancestor| {
+        matches!(
+            ancestor.kind(),
+            SyntaxKind::SubscriptDecl | SyntaxKind::VariableDecl
+        )
+    })
+}
+
+fn has_no_result_builder(declaration: Syntax<'_>) -> bool {
+    let has_attributes = declaration
+        .children()
+        .find_map(|child| child.as_::<AttributeListSyntax<'_>>())
+        .is_some_and(|attributes| !attributes.is_empty());
+    let is_member = declaration
+        .parent()
+        .is_some_and(|parent| parent.kind() == SyntaxKind::MemberBlockItem);
+    !has_attributes
+        && !(is_member
+            && enclosing_type(declaration).is_some_and(|owner| owner.inheritance.is_some()))
 }
 
 fn getter(block: AccessorBlockSyntax<'_>) -> Option<CodeBlockItemListSyntax<'_>> {
@@ -58,6 +99,7 @@ fn getter(block: AccessorBlockSyntax<'_>) -> Option<CodeBlockItemListSyntax<'_>>
 fn check_only(
     file: &File<'_>,
     statements: CodeBlockItemListSyntax<'_>,
+    is_fixable: bool,
     report: &mut Report<'_, '_>,
 ) {
     let Some(returned) = statements
@@ -69,6 +111,9 @@ fn check_only(
     let keyword = returned.return_keyword();
     let start = keyword.start_position();
     report.at(start, REASON);
+    if !is_fixable {
+        return;
+    }
     let end = keyword.end_position_before_trailing_trivia();
     let blank =
         returned.expression().is_some() && file.source[end..].starts_with([' ', '\n', '\t']);
@@ -83,12 +128,31 @@ mod tests {
     #[test]
     fn removes_only_the_keyword_and_blanks() {
         assert_eq!(
-            fixed("implicit_return", "let a = { return(1) }"),
-            "let a = { (1) }"
+            fixed("implicit_return", "func a() -> Int { return(1) }"),
+            "func a() -> Int { (1) }"
         );
         assert_eq!(
-            fixed("implicit_return", "let a = { return /* why */ 1 }"),
-            "let a = { /* why */ 1 }"
+            fixed("implicit_return", "func a() -> Int { return /* why */ 1 }"),
+            "func a() -> Int { /* why */ 1 }"
+        );
+    }
+
+    #[test]
+    fn keeps_a_return_that_a_result_builder_would_read_differently() {
+        for source in [
+            "build { return [1] }",
+            "@Wrap var x: String { return \"a\" }",
+            "struct V: P { var body: String { return \"a\" } }",
+            "extension V: P { func f() -> Int { return 1 } }",
+        ] {
+            assert_eq!(fixed("implicit_return", source), source);
+        }
+        assert_eq!(
+            fixed(
+                "implicit_return",
+                "struct V: P { func f() { func g() -> Int { return 1 } } }"
+            ),
+            "struct V: P { func f() { func g() -> Int { 1 } } }"
         );
     }
 
