@@ -833,22 +833,18 @@ impl Comments<'_> {
             return false;
         }
 
-        let bytes = self.source_text.text_for(&comment.span).as_bytes();
-        for (i, &byte) in bytes.iter().enumerate() {
-            if byte == b'@'
-                && (matches_pattern_at(bytes, i, TYPE_PATTERN)
-                    || matches_pattern_at(bytes, i, SATISFIES_PATTERN))
-            {
-                return true;
-            }
-        }
-        false
+        let text = self.source_text.text_for(&comment.span);
+        text.match_indices('@').any(|(i, _)| {
+            matches_pattern_at(text.as_bytes(), i, TYPE_PATTERN)
+                || matches_pattern_at(text.as_bytes(), i, SATISFIES_PATTERN)
+        })
     }
 
     /// Checks if a comment forms the type cast pattern:
     /// a type cast comment immediately followed by an opening parenthesis.
     pub fn is_type_cast_comment_followed_by_paren(&self, comment: &Comment) -> bool {
-        self.source_text.next_non_whitespace_byte_is(comment.span.end, b'(')
+        comment.is_block()
+            && self.source_text.next_non_whitespace_byte_is(comment.span.end, b'(')
             && self.is_type_cast_comment(comment)
     }
 }
