@@ -1124,6 +1124,20 @@ impl<'a> Format<'a, JsFormatContext<'a>> for AssignmentLike<'a, '_> {
             if let Some(view_limit) = view_limit {
                 f.context_mut().comments_mut().restore_view_limit(view_limit);
             }
+            // Behind the operator of a class property, block comments that end its line trail the left side:
+            // `class A { a = /* b */⏎c }`
+            if let (Self::PropertyDefinition(_) | Self::AccessorProperty(_), Some(operator_end)) =
+                (self, operator_end)
+                && let comments = f.context().comments()
+                && let run = comments.end_of_line_comments_after(operator_end)
+                && run.last().is_some_and(Comment::is_block)
+                && !run.iter().any(|comment| {
+                    comments.is_suppression_comment(comment)
+                        || comments.is_type_cast_comment(comment)
+                })
+            {
+                formatted_left.write(f, |f| write!(f, FormatTrailingComments::Comments(run)));
+            }
             let (right_leading_run, operator_line_run) = if moves_comments_to_right {
                 let right_start = self.right_start().unwrap_or_default();
                 (f.context().comments().comments_before(right_start), &[][..])

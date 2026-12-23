@@ -3241,6 +3241,42 @@ const aaaaaaaaaaaaaaaaaaaaaaaaaaaa = /* sssssssssssssssssssss */
 {bbbbbbbbbbbbbbbbbbbbbbbb: 1, cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc: 2};
 ";
 
+const BLOCK_COMMENTS_BEHIND_A_CLASS_PROPERTY_NAME: &str = "class A { b = /* s */
+{c: 1} }
+class A { b = /* s */
+c }
+class A { b: T = /* s */
+c }
+class A { static b = /* s */
+c.d(); }
+class A { accessor b = /* s */
+c }
+class A { b = /* s
+*/
+c }
+class A { b = /* s */ /* t */
+c }
+class A { b = /** s */
+c }
+class A { b /* r */ = /* s */
+c }
+class A { b =
+/* s */
+c }
+class A { [b] = /* s */
+c }
+class A { b? = /* s */
+c }
+class A { @d b = /* s */
+c }
+class A { b = /* s */
+
+c }
+class A { b = /* s */
+() => {} }
+class A { b = /* s */ c }
+";
+
 const SHORT_CHAINS: &str = "res.status(401).json({ aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa: 1, bbbbbbbbbbbbbbbbbbbbbbbbbbbbbb: 2 });
 const a = { b: jest.fn().mockReturnValue({ aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa: () => 1, bbbbbbbbbbbbbbbbbbbb: 2 }) };
 this.a(1).json({ aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa: 1, bbbbbbbbbbbbbbbbbbbbbbbbbbbbbb: 2 });
@@ -4310,6 +4346,11 @@ fn a_comment_in_front_of_a_separator_leads_what_follows_the_one_behind_it() {
 #[test]
 fn a_block_comment_behind_an_equals_sign_stays_on_its_line_if_the_value_fits() {
     assert_matches_prettier("a.ts", BLOCK_COMMENTS_BEHIND_AN_EQUALS_SIGN);
+}
+
+#[test]
+fn a_block_comment_behind_the_equals_sign_of_a_class_property_goes_in_front() {
+    assert_matches_prettier("a.ts", BLOCK_COMMENTS_BEHIND_A_CLASS_PROPERTY_NAME);
 }
 
 fn assert_keeps(name: &str, source: &str) {
