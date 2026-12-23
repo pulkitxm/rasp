@@ -1059,12 +1059,16 @@ impl Check<'_> {
     ) -> Result<Option<Checked>> {
         let mut last = None;
         let mut edits = Edits::new();
+        let mut held: Vec<Vec<String>> = Vec::new();
         loop {
-            if let Err(error) = write_next(self.root, trials, &mut edits) {
+            if let Err(error) = write_next(self.root, trials, &held, &mut edits) {
                 restore(self.root, edits)?;
                 return Err(error);
             }
             if edits.is_empty() {
+                if held.pop().is_some() {
+                    continue;
+                }
                 return Ok(last);
             }
             let read = texts(self.root, self.wanted);
@@ -1088,9 +1092,14 @@ impl Check<'_> {
                     }
                 }
                 last = Some(Checked { read, offered });
+                drop(held.pop());
                 continue;
             }
-            let guilty = culprits(&edits, &new);
+            let (mut guilty, is_certain) = culprits(&edits, &new);
+            let is_narrowed = !is_certain && guilty.len() > 1 && *splits > 0;
+            if is_narrowed {
+                drop(guilty.drain(..guilty.len().div_ceil(2)));
+            }
             let taken_back;
             (taken_back, edits) = edits
                 .into_iter()
@@ -1099,12 +1108,16 @@ impl Check<'_> {
                 drop(restore(self.root, edits));
                 return Err(error);
             }
-            for path in guilty {
-                if let Some(fixes) = trials.get_mut(&path) {
-                    if *splits == 0 {
-                        fixes.trial.give_up();
-                    } else {
-                        fixes.trial.reject();
+            if is_narrowed {
+                held.push(guilty);
+            } else {
+                for path in guilty {
+                    if let Some(fixes) = trials.get_mut(&path) {
+                        if *splits == 0 {
+                            fixes.trial.give_up();
+                        } else {
+                            fixes.trial.reject();
+                        }
                     }
                 }
             }
@@ -1254,7 +1267,7 @@ pub(crate) fn available() -> bool {
 
 const FIX_PASSES: usize = 4;
 
-const MOST_SPLITS: usize = 12;
+const MOST_SPLITS: usize = 16;
 
 struct Checked {
     read: Texts,
@@ -1403,7 +1416,7 @@ fn restore(root: &Path, edits: Edits) -> Result<()> {
 
 type Broke = (BTreeSet<(String, String)>, BTreeSet<UnitKey>);
 
-fn culprits(edits: &Edits, (broken, unchecked): &Broke) -> Vec<String> {
+fn culprits(edits: &Edits, (broken, unchecked): &Broke) -> (Vec<String>, bool) {
     let of = |guilty: &dyn Fn(&str, &str) -> bool| -> Vec<String> {
         edits
             .iter()
@@ -1413,16 +1426,16 @@ fn culprits(edits: &Edits, (broken, unchecked): &Broke) -> Vec<String> {
     };
     let by_file = of(&|_, path| broken.iter().any(|(_, at)| at == path));
     if !by_file.is_empty() {
-        return by_file;
+        return (by_file, true);
     }
     let by_package = of(&|package, _| {
         unchecked.iter().any(|(at, _, _)| at == package)
             || broken.iter().any(|(at, _)| at == package)
     });
     if !by_package.is_empty() {
-        return by_package;
+        return (by_package, false);
     }
-    of(&|_, _| true)
+    (of(&|_, _| true), false)
 }
 
 fn trials(
@@ -1487,9 +1500,14 @@ fn trials(
     Ok(trials)
 }
 
-fn write_next(root: &Path, trials: &mut Trials, edits: &mut Edits) -> Result<()> {
+fn write_next(
+    root: &Path,
+    trials: &mut Trials,
+    held: &[Vec<String>],
+    edits: &mut Edits,
+) -> Result<()> {
     for (path, fixes) in trials {
-        if edits.contains_key(path) {
+        if edits.contains_key(path) || held.iter().flatten().any(|waits| waits == path) {
             continue;
         }
         let Some(edit) = fixes.next()? else {

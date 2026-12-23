@@ -1213,3 +1213,41 @@ fn a_fix_that_breaks_a_file_does_not_keep_the_others_from_it() {
     let again = lint(&root, &["--fix", "."]);
     assert_eq!(read("src/lib.rs"), expected, "{}", again.shown());
 }
+
+#[test]
+fn a_fix_that_breaks_another_file_is_the_only_one_left_out() {
+    if !clippy_is_installed() {
+        return;
+    }
+    let names = ["a", "b", "c", "d", "e"];
+    let modules: String = names
+        .iter()
+        .map(|name| format!("pub mod {name};\n"))
+        .collect();
+    let library = format!(
+        "use std::collections::HashMap;\n\n{modules}#[cfg(test)]\nmod tests;\n\npub fn two() -> i32 {{\n    return 2;\n}}\n"
+    );
+    let paths = names.map(|name| format!("src/{name}.rs"));
+    let mut files = vec![
+        ("Cargo.toml", APP),
+        ("src/lib.rs", library.as_str()),
+        (
+            "src/tests.rs",
+            "use super::*;\n\n#[test]\nfn map() {\n    let map: HashMap<i32, i32> = HashMap::new();\n    assert_eq!(map.len(), 0);\n    assert_eq!(two(), 2);\n}\n",
+        ),
+    ];
+    files.extend(paths.iter().map(|path| (path.as_str(), RETURNS)));
+    let (_dir, root) = project(&files);
+    let fixed = lint(&root, &["--fix", "."]);
+    let read = |name: &str| std::fs::read_to_string(root.join(name)).unwrap();
+    for path in &paths {
+        assert!(!read(path).contains("return"), "{path}: {}", fixed.shown());
+    }
+    assert_eq!(read("src/lib.rs"), library.replace("return 2;", "2"));
+    assert_eq!(
+        fixed.stderr.matches("left out of").count(),
+        1,
+        "{}",
+        fixed.shown()
+    );
+}
