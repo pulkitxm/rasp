@@ -72,7 +72,7 @@ impl<T: Item> Trial<T> {
     }
 
     pub(super) fn reject(&mut self, suspicion: impl Fn(&T) -> Suspicion) {
-        let Some(Group { mut items, .. }) = self.waiting.pop() else {
+        let Some(Group { items, .. }) = self.waiting.pop() else {
             return;
         };
         if let Some(next) = self.waiting.last_mut() {
@@ -84,25 +84,17 @@ impl<T: Item> Trial<T> {
         }
         let highest = items.iter().map(&suspicion).max();
         let is_highest = |item: &T| Some(suspicion(item)) == highest;
-        if highest == Some(Suspicion::File) {
-            let (suspects, others) = later_half_of_each_file(items, is_highest);
-            if others.is_empty() {
-                for suspect in suspects.into_iter().rev() {
-                    self.wait_for(vec![suspect], None);
-                }
-            } else {
-                self.wait_for(suspects, highest);
-                self.wait_for(others, None);
-            }
-        } else if items.iter().all(is_highest) {
-            let rest = items.split_off(items.len().div_ceil(2));
-            self.wait_for(rest, Some(Suspicion::None));
-            self.wait_for(items, None);
+        let (mut suspects, mut others) = if highest == Some(Suspicion::File) {
+            later_half_of_each_file(items, is_highest)
         } else {
-            let (suspects, others) = items.into_iter().partition(is_highest);
-            self.wait_for(suspects, Some(Suspicion::None));
-            self.wait_for(others, None);
+            items.into_iter().partition(is_highest)
+        };
+        if others.is_empty() {
+            let rest = suspects.split_off(suspects.len().div_ceil(2));
+            others = std::mem::replace(&mut suspects, rest);
         }
+        self.wait_for(suspects, highest);
+        self.wait_for(others, None);
     }
 
     pub(super) fn into_refused_and_open(self) -> (Vec<T>, Vec<T>) {
@@ -126,7 +118,7 @@ mod tests {
 
     fn fixes(files: u32, each: u32) -> Vec<Fix> {
         (0..files)
-            .flat_map(|file| (0..each).map(move |index| Fix(format!("{file:02}"), index)))
+            .flat_map(|file| (0..each).map(move |index| Fix(format!("{file:03}"), index)))
             .collect()
     }
 
@@ -179,7 +171,7 @@ mod tests {
             let items = fixes(files, each);
             let halvings = items.len().next_power_of_two().ilog2() as usize;
             for bad in &items {
-                for shown in ["elsewhere", "00", &bad.0] {
+                for shown in ["elsewhere", "000", &bad.0] {
                     let outcome = narrowed(&items, |tried| {
                         tried.contains(&bad).then(|| vec![shown.to_owned()])
                     });
@@ -197,7 +189,7 @@ mod tests {
     fn files_with_their_own_errors_are_narrowed_at_the_same_time() {
         let items = fixes(16, 8);
         let bad: Vec<Fix> = (0..10)
-            .map(|file| Fix(format!("{file:02}"), file * 3 % 8))
+            .map(|file| Fix(format!("{file:03}"), file * 3 % 8))
             .collect();
         let outcome = narrowed(&items, |tried| {
             let broken = bad.iter().filter(|fix| tried.contains(fix));
@@ -211,13 +203,24 @@ mod tests {
     }
 
     #[test]
+    fn one_fix_that_breaks_every_file_does_not_cost_a_run_for_each() {
+        let items = fixes(200, 1);
+        let bad = &items[150];
+        let every: Vec<String> = items.iter().map(|fix| fix.0.clone()).collect();
+        let outcome = narrowed(&items, |tried| tried.contains(&bad).then(|| every.clone()));
+        assert_eq!(outcome.refused.as_slice(), std::slice::from_ref(bad));
+        assert_eq!(outcome.kept.len(), 199);
+        assert!(outcome.runs <= 20, "{}", outcome.runs);
+    }
+
+    #[test]
     fn two_fixes_that_only_break_together_lose_one_of_them() {
         let items = fixes(4, 4);
-        let pair = [Fix("00".to_owned(), 3), Fix("02".to_owned(), 1)];
+        let pair = [Fix("000".to_owned(), 3), Fix("002".to_owned(), 1)];
         let outcome = narrowed(&items, |tried| {
             pair.iter()
                 .all(|fix| tried.contains(&fix))
-                .then(|| vec!["01".to_owned()])
+                .then(|| vec!["001".to_owned()])
         });
         assert_eq!(outcome.kept.len(), 15);
         assert_eq!(outcome.refused.len(), 1);
