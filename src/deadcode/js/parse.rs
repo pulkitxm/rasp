@@ -1462,6 +1462,8 @@ fn declarations(
     let mut push = |module: &mut Module, export: Export| {
         if seen.insert(export.name.clone()) {
             module.exports.push(export);
+        } else if let Some(first) = module.exports.iter_mut().find(|e| e.name == export.name) {
+            first.fix = None;
         }
     };
     for statement in &program.body {

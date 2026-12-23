@@ -4,7 +4,8 @@
 )]
 
 use std::collections::{BTreeMap, BTreeSet};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
+use std::sync::LazyLock;
 
 use anyhow::{Context as _, Result};
 
@@ -22,6 +23,7 @@ pub(crate) struct Removal {
 
 #[derive(Debug, Default)]
 pub(crate) struct Plan {
+    pub(crate) unused: Vec<PathBuf>,
     pub(crate) files: Vec<PathBuf>,
     pub(crate) exports: Vec<Removal>,
     pub(crate) dependencies: Vec<(PathBuf, String, String)>,
@@ -34,6 +36,7 @@ pub(crate) struct Applied {
     pub(crate) dependencies: usize,
     pub(crate) files: usize,
     pub(crate) kept: usize,
+    pub(crate) shared: usize,
     pub(crate) undecoded: Vec<PathBuf>,
 }
 
@@ -46,6 +49,13 @@ fn tidied(source: &str, at: usize, pattern: &regex::Regex, to: &str) -> Option<S
     Some(format!("{head}{new}{}", source.get(found.end()..)?))
 }
 
+fn is_module(source: &str) -> bool {
+    static SYNTAX: LazyLock<Option<regex::Regex>> = LazyLock::new(|| {
+        regex::Regex::new(r"(?m)(?:^|[;}])[ \t]*(?:import|export)\b|\bimport\.meta\b").ok()
+    });
+    SYNTAX.as_ref().is_none_or(|regex| regex.is_match(source))
+}
+
 fn without_empty_exports(mut out: String, specifiers: &[usize]) -> Result<String> {
     let empty = regex::Regex::new(r"(?m)^\s*export\s+(type\s+)?\{\s*,?\s*\};?[ \t]*\n?")?;
     let dangling = regex::Regex::new(r"(export\s+(?:type\s+)?\{[^}]*?),(\s*)\}")?;
@@ -53,16 +63,25 @@ fn without_empty_exports(mut out: String, specifiers: &[usize]) -> Result<String
         out = tidied(&out, *at, &empty, "").unwrap_or(out);
         out = tidied(&out, *at, &dangling, "$1$2}").unwrap_or(out);
     }
+    if !is_module(&out) {
+        if !out.ends_with('\n') {
+            out.push('\n');
+        }
+        out.push_str("export {};\n");
+    }
     Ok(out)
 }
 
 impl Plan {
-    pub(crate) fn retain(&mut self, issues: &[Issue]) {
+    pub(crate) fn retain(&mut self, issues: &[Issue], root: &Path) {
         let kinds: BTreeSet<Kind> = issues.iter().map(|i| i.kind).collect();
-        if !kinds.contains(&Kind::Files) {
-            self.files.clear();
-        }
-        self.exports.retain(|r| kinds.contains(&r.kind));
+        let files: BTreeSet<(Kind, &str)> =
+            issues.iter().map(|i| (i.kind, i.file.as_str())).collect();
+        let is_reported =
+            |kind, path: &Path| files.contains(&(kind, &*super::rel_path(root, path)));
+        self.unused.clone_from(&self.files);
+        self.files.retain(|path| is_reported(Kind::Files, path));
+        self.exports.retain(|r| is_reported(r.kind, &r.path));
         let shown = |section: &str| {
             (section == "dependencies" && kinds.contains(&Kind::Dependencies))
                 || (section == "devDependencies" && kinds.contains(&Kind::DevDependencies))
@@ -101,13 +120,13 @@ impl Plan {
                     }
                     source => source.with_context(|| format!("cannot read {}", path.display()))?,
                 };
-                let whole = ranges
+                let (whole, shared): (BTreeMap<_, _>, BTreeMap<_, _>) = ranges
                     .into_iter()
-                    .filter(|(_, names)| names.iter().all(|together| *together == names.len()))
-                    .map(|(range, _)| range);
+                    .partition(|(_, names)| names.iter().all(|together| *together == names.len()));
+                applied.shared += shared.values().map(Vec::len).sum::<usize>();
                 let mut out = source.clone();
                 let mut specifiers = Vec::new();
-                for (start, end) in whole.rev() {
+                for (start, end) in whole.into_keys().rev() {
                     let (start, mut end) = (start as usize, end as usize);
                     let tail = out.get(end..).unwrap_or("");
                     let is_specifier = out

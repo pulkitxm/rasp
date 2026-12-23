@@ -184,10 +184,11 @@ fn lib_name(key: &str) -> String {
     key.replace('-', "_")
 }
 
-fn sources(dir: &Path, nested: &[PathBuf], wanted: &str) -> String {
+fn sources(dir: &Path, nested: &[PathBuf], wanted: &str, ignores: bool) -> String {
     let mut text = String::new();
     let walker = ignore::WalkBuilder::new(dir)
         .hidden(false)
+        .git_ignore(ignores)
         .filter_entry(|e| e.file_name() != "target" && e.file_name() != ".git")
         .build();
     for entry in walker.filter_map(|entry| {
@@ -216,8 +217,9 @@ fn sources(dir: &Path, nested: &[PathBuf], wanted: &str) -> String {
 }
 
 fn imported_crates(code: &str) -> BTreeSet<&str> {
-    static USE: std::sync::LazyLock<Option<Regex>> =
-        std::sync::LazyLock::new(|| Regex::new(r"\buse\s+([^;]+);").ok());
+    static USE: std::sync::LazyLock<Option<Regex>> = std::sync::LazyLock::new(|| {
+        Regex::new(r"(?m)(?:^|[;{}\]])[ \t]*(?:pub(?:\([^)]*\))?\s+)?use\s+([^;]+);").ok()
+    });
     let mut found = BTreeSet::new();
     let statements = USE.as_ref().into_iter().flat_map(|regex| {
         let captures = regex.captures_iter(code);
@@ -271,7 +273,7 @@ pub(crate) fn analyze(start: &Path, cwd: &Path) -> Result<Vec<Finding>> {
             continue;
         }
         let skip = ignored(&text);
-        let code = sources(dir, &packages, "rs");
+        let code = sources(dir, &packages, "rs", true);
         let idents: BTreeMap<String, String> = deps
             .iter()
             .map(|d| (d.key.clone(), lib_name(&d.key)))
@@ -329,23 +331,70 @@ pub(crate) fn analyze(start: &Path, cwd: &Path) -> Result<Vec<Finding>> {
     Ok(findings)
 }
 
+fn declared(manifest: &toml_edit::DocumentMut) -> BTreeSet<String> {
+    let known = [
+        "alloc", "core", "crate", "rust", "self", "std", "super", "test",
+    ];
+    dependencies(&manifest.to_string())
+        .into_iter()
+        .map(|dependency| lib_name(&dependency.key))
+        .chain(known.map(str::to_owned))
+        .collect()
+}
+
+fn shared_dependencies(dir: &Path) -> toml::Table {
+    dir.ancestors()
+        .filter_map(|above| crate::engine::read_text(above.join("Cargo.toml")).ok())
+        .filter_map(|text| text.parse::<toml::Table>().ok())
+        .find_map(|manifest| {
+            let shared = manifest.get("workspace")?.get("dependencies")?;
+            shared.as_table().cloned()
+        })
+        .unwrap_or_default()
+}
+
+static PATH_START: std::sync::LazyLock<Option<Regex>> =
+    std::sync::LazyLock::new(|| Regex::new(r"(?:^|[^A-Za-z0-9_:$])([a-z][a-z0-9_]*)\s*::").ok());
+
 struct Package {
     words: BTreeSet<String>,
+    imported: BTreeSet<String>,
     features: BTreeSet<String>,
     has_hidden_code: bool,
+    declared: BTreeSet<String>,
+    shared: toml::Table,
 }
 
 impl Package {
     fn read(dir: &Path, manifest: &toml_edit::DocumentMut) -> Self {
         static INCLUDED: std::sync::LazyLock<Option<Regex>> = std::sync::LazyLock::new(|| {
-            Regex::new(r#"\binclude!\s*[(\[{]\s*"[^"]*\.rs"\s*[)\]}]"#).ok()
+            Regex::new(r#"\binclude!\s*[(\[{]\s*"[^".]*\.rs"\s*[)\]}]"#).ok()
         });
-        let mut code = sources(dir, &[], "rs");
+        static HIDING: std::sync::LazyLock<Option<Regex>> = std::sync::LazyLock::new(|| {
+            Regex::new(r"\binclude(?:_[a-z]+)?!|#\s*\[\s*path\s*=").ok()
+        });
+        static HARMLESS: std::sync::LazyLock<Option<Regex>> =
+            std::sync::LazyLock::new(|| Regex::new(r"\binclude_(?:str|bytes)!").ok());
+        let mut code = sources(dir, &[], "rs", false);
         let has_hidden_code = INCLUDED.as_ref().is_none_or(|included| {
-            code.matches("include!").count() > included.find_iter(&code).count()
-        });
+            let count = |regex: &Option<Regex>| {
+                regex
+                    .as_ref()
+                    .map_or(0, |regex| regex.find_iter(&code).count())
+            };
+            count(&HIDING) > included.find_iter(&code).count() + count(&HARMLESS)
+        }) || manifest.to_string().contains("\"../")
+            && manifest.to_string().contains(".rs\"");
+        let imported: BTreeSet<String> = imported_crates(&code)
+            .into_iter()
+            .chain(PATH_START.as_ref().into_iter().flat_map(|regex| {
+                let captures = regex.captures_iter(&code);
+                captures.filter_map(|found| found.get(1).map(|name| name.as_str()))
+            }))
+            .map(str::to_owned)
+            .collect();
         if code.contains(".md\"") {
-            code.push_str(&sources(dir, &[], "md"));
+            code.push_str(&sources(dir, &[], "md", false));
         }
         let words = code
             .split(|char: char| !(char.is_alphanumeric() || char == '_'))
@@ -364,22 +413,40 @@ impl Package {
             .collect();
         Self {
             words,
+            imported,
             features,
             has_hidden_code,
+            declared: declared(manifest),
+            shared: shared_dependencies(dir),
         }
+    }
+
+    fn is_unknown(&self, part: &str) -> bool {
+        self.imported.contains(part) && !self.declared.contains(part)
     }
 
     fn reason(&self, name: &str, entry: &toml_edit::Item) -> Option<&'static str> {
         let table = entry.as_table_like();
-        let has = |key: &str| table.is_some_and(|table| table.contains_key(key));
+        let shared = self.shared.get(name).filter(|_| {
+            let inherits = table.and_then(|table| table.get("workspace"));
+            inherits.is_some_and(|value| value.as_bool() == Some(true))
+        });
+        let has = |key: &str| {
+            table.is_some_and(|table| table.contains_key(key))
+                || shared.is_some_and(|entry| entry.get(key).is_some())
+        };
         if self.features.contains(name) || has("optional") {
             Some("a feature of the package names it")
-        } else if has("features") {
-            Some("it may be there to turn its features on")
+        } else if has("features") || has("default-features") {
+            Some("it may be there to choose its features")
         } else if self.has_hidden_code {
             Some("the package includes code that rasp does not read")
         } else if self.words.contains(&name.replace(['-', '_'], "")) {
             Some("its name appears in the code")
+        } else if name.split(['-', '_']).any(|part| self.is_unknown(part)) {
+            Some("the code uses a crate with a similar name")
+        } else if name.ends_with("-sys") || name.ends_with("-src") {
+            Some("it may be there only to be linked")
         } else {
             None
         }

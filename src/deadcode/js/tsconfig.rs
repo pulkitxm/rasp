@@ -17,9 +17,13 @@ struct Options {
 
 static MISSING_BASES: Mutex<BTreeSet<(PathBuf, String)>> = Mutex::new(BTreeSet::new());
 
-pub(crate) fn missing_base() -> Option<(PathBuf, String)> {
+pub(crate) fn missing_base(root: &Path) -> Option<(PathBuf, String)> {
+    let root = dunce::canonicalize(root).unwrap_or_else(|_| root.to_path_buf());
     let missing = MISSING_BASES.lock().unwrap_or_else(PoisonError::into_inner);
-    missing.first().cloned()
+    missing
+        .iter()
+        .find(|(config, _)| config.starts_with(&root) && !crate::skipped::is_excluded(config))
+        .cloned()
 }
 
 fn is_template(path: &Path) -> bool {

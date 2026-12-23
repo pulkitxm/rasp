@@ -2752,6 +2752,17 @@ pub(crate) fn analyze(root: &Path, options: &Options) -> Result<Analysis> {
             || ws_of(node).is_some_and(|w| w.ignore.matches(&rel_path(&w.dir, &node.path)))
     };
 
+    let forwarded: HashSet<(usize, &str)> = graph
+        .nodes
+        .iter()
+        .flat_map(|node| node.module.reexports.iter().zip(&node.reexport_targets))
+        .filter_map(|(reexport, target)| match (&reexport.kind, target) {
+            (ReExportKind::Named { imported, .. }, Target::File(to)) => {
+                Some((*to, imported.as_str()))
+            }
+            _ => None,
+        })
+        .collect();
     let reachable: HashSet<&PathBuf> = graph.nodes.iter().map(|n| &n.path).collect();
     for (index, set) in project_sets.iter().enumerate() {
         let Some(ws) = workspaces.get(index) else {
@@ -2885,7 +2896,9 @@ pub(crate) fn analyze(root: &Path, options: &Options) -> Result<Analysis> {
                 } else {
                     (Kind::Exports, used.namespaces.iter().next().cloned())
                 };
-                if let Some(range) = export.fix {
+                if let Some(range) = export.fix
+                    && !forwarded.contains(&(index, export.name.as_str()))
+                {
                     plan.exports.push(fix::Removal {
                         path: node.path.clone(),
                         kind,
@@ -3266,7 +3279,7 @@ pub(crate) fn analyze(root: &Path, options: &Options) -> Result<Analysis> {
             .is_some_and(|l| l == "warn")
             || (issue.kind == Kind::Cycles && !config.rules.contains_key("cycles"));
     }
-    plan.retain(&issues);
+    plan.retain(&issues, root);
     Ok(Analysis {
         issues,
         fixes: plan,

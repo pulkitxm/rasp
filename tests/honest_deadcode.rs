@@ -844,7 +844,7 @@ fn a_file_that_only_linters_and_prose_name_is_removed() {
             "package.json",
             b"{ \"name\": \"a\", \"main\": \"src/a.js\", \"private\": true, \"files\": [\"src/dead.js\"], \"scripts\": { \"x\": \"eslint src/**/*.js\" } }\n",
         ),
-        ("tsconfig.json", b"{ \"include\": [\"src/dead.js\"] }\n"),
+        ("tsconfig.json", b"{ \"include\": [\"src/**/*\"] }\n"),
         ("README.md", b"See src/dead.js.\n"),
         (".prettierignore", b"src/dead.js\n"),
         ("lib/dead.js", b"export {};\n"),
@@ -896,12 +896,17 @@ fn a_crate_that_may_be_in_use_is_not_removed() {
     for (tail, code) in [
         ("log = \"1\"\n", "#[serde(with = \"log\")]\nstruct A;\n"),
         ("l-og = \"1\"\n", "use log::a;\n"),
+        ("log = { version = \"1\", default-features = false }\n", ""),
         ("log = { version = \"1\", features = [\"std\"] }\n", ""),
         ("log = \"1\"\n[features]\na = [\"log/std\"]\n", ""),
         (
             "log = { version = \"1\", optional = true }\n[features]\na = [\"dep:log\"]\n",
             "",
         ),
+        ("xml-rs = \"1\"\n", "use xml::a;\n"),
+        ("libz-sys = \"1\"\n", ""),
+        ("log = \"1\"\n", "tonic::include_proto!(\"pb\");\n"),
+        ("log = \"1\"\n", "#[path = \"../../m.rs\"]\nmod m;\n"),
         (
             "log = \"1\"\n",
             "include!(concat!(env!(\"OUT_DIR\"), \"/a.rs\"));\n",
@@ -928,4 +933,377 @@ fn a_crate_that_may_be_in_use_is_not_removed() {
     let (_, out, err) = project.deadcode(&["--fix"]);
     let now = std::fs::read_to_string(project.0.path().join("b/Cargo.toml")).unwrap();
     assert_eq!(now, format!("{package}[dependencies]\n"), "{out}{err}");
+}
+
+fn fixed(files: &[(&str, &str)], args: &[&str]) -> (Project, String) {
+    let files: Vec<(&str, &[u8])> = files
+        .iter()
+        .map(|(name, text)| (*name, text.as_bytes()))
+        .collect();
+    let project = Project::new(&files);
+    let (_, out, err) = project.deadcode(args);
+    (project, format!("{out}{err}"))
+}
+
+const PLAIN: (&str, &str) = (
+    "package.json",
+    "{ \"name\": \"a\", \"private\": true, \"main\": \"src/a.js\" }\n",
+);
+
+#[test]
+fn every_way_to_name_a_file_keeps_it() {
+    for (file, name, text) in [
+        (
+            "worker.js",
+            "Dockerfile",
+            "CMD [\"node\", \"/app/worker.js\"]\n",
+        ),
+        (
+            "src/worker.js",
+            "Dockerfile",
+            "CMD [\"node\", \"/app/worker.js\"]\n",
+        ),
+        ("src/used.js", "src/b/a.js", "import \"@/used.js\";\n"),
+        ("src/used.js", "src/b/a.js", "import \"#used\";\n"),
+        (
+            "used.js",
+            "src/a.js",
+            "run(path.join(ROOT, \"used.js\"));\n",
+        ),
+        ("s/my tool.js", "Makefile", "x:\n\tnode \"s/my tool.js\"\n"),
+        ("s/[id].js", "Makefile", "x:\n\tnode \"s/[id].js\"\n"),
+        ("s/Up.js", "Makefile", "x:\n\tnode s/up.js\n"),
+        (
+            "t/run.js",
+            "rasp.toml",
+            "[hooks.pre-commit]\ncommands = [{ run = \"node t/run.js\" }]\n",
+        ),
+        (
+            "t/run.js",
+            ".eslintrc.json",
+            "{ \"extends\": \"./t/run.js\" }\n",
+        ),
+        (
+            "t/run.js",
+            ".prettierrc",
+            "{ \"plugins\": [\"./t/run.js\"] }\n",
+        ),
+        (
+            "t/run.js",
+            "eslint.config.js",
+            "load(join(dir, \"t\", \"run.js\"));\n",
+        ),
+        (
+            "t/run.js",
+            "tools/package.json",
+            "{ \"scripts\": { \"x\": \"node ../t/run.js\" }, }\n",
+        ),
+        (
+            "src/rules/a.js",
+            "src/a.js",
+            "const load = (n) => require(`./rules/${n}`);\nload(1);\n",
+        ),
+        ("t/run.js", "x.sh", "eslint --rulesdir t src\n"),
+        ("src/w/index.js", "Procfile", "x: node src/w\n"),
+        ("src/worker.ts", "Procfile", "x: node dist/worker.js\n"),
+        (
+            "t/gen.js",
+            "CMakeLists.txt",
+            "add_custom_command(COMMAND node gen.js)\n",
+        ),
+        (
+            "src/p/a.js",
+            "src/a.js",
+            "import(path.join(dir, \"p\", name + \".js\"));\n",
+        ),
+        (
+            "src/i18n/de.js",
+            "x.py",
+            "url = \"src/i18n/%s.js\" % name\n",
+        ),
+        (
+            "src/h.js",
+            "serverless.yml",
+            "functions:\n  a:\n    handler: src/h.handler\n",
+        ),
+    ] {
+        let main = if name == "src/b/a.js" {
+            "import \"./b/a.js\";\n"
+        } else {
+            "\n"
+        };
+        let mut files = vec![PLAIN, (file, "export {};\n"), (name, text)];
+        if name != "src/a.js" {
+            files.push(("src/a.js", main));
+        }
+        let (project, said) = fixed(&files, FIX);
+        assert!(project.has(file), "{file} in {name}: {said}");
+    }
+    for script in [
+        "npx tsx t/run.js --tool eslint",
+        "node $OPTS t/run.js prettier",
+        "eslint --format ./t/run.js",
+        "prettier --plugin=./t/run.js",
+    ] {
+        for key in ["scripts", "lint-staged"] {
+            let manifest = format!(
+                "{{ \"name\": \"a\", \"main\": \"src/a.js\", \"{key}\": {{ \"x\": \"{script}\" }} }}\n"
+            );
+            let files = [
+                ("package.json", manifest.as_str()),
+                ("src/a.js", "\n"),
+                ("t/run.js", "export {};\n"),
+            ];
+            let (project, said) = fixed(&files, FIX);
+            assert!(project.has("t/run.js"), "{manifest}: {said}");
+        }
+    }
+}
+
+#[test]
+fn the_whole_repository_is_searched_for_names() {
+    let project = Project::new(&[
+        ("web/package.json", PLAIN.1.as_bytes()),
+        ("web/src/a.js", b"\n"),
+        ("web/s/one.js", b"export {};\n"),
+        ("web/s/two.js", b"export {};\n"),
+        ("web/s/dead.js", b"export {};\n"),
+        ("Makefile", b"x:\n\tcd web && node s/two.js\n"),
+        (
+            ".github/workflows/ci.yml",
+            b"on: push\njobs:\n  x:\n    runs-on: u\n    steps:\n      - run: node $DIR/web/s/one.js\n",
+        ),
+    ]);
+    std::fs::create_dir_all(project.0.path().join(".git")).unwrap();
+    let (_, out, err) = project.deadcode(FIX);
+    assert!(project.has("web/s/one.js"), "{out}{err}");
+    assert!(project.has("web/s/two.js"), "{out}{err}");
+    assert!(!project.has("web/s/dead.js"), "{out}{err}");
+}
+
+#[test]
+fn an_unused_file_that_stays_keeps_what_it_uses() {
+    let manifest =
+        "{ \"name\": \"a\", \"main\": \"src/a.js\", \"dependencies\": { \"left-pad\": \"1\" } }\n";
+    let user = "import pad from \"left-pad\";\nimport { b } from \"./src/b.js\";\n\npad(b);\n";
+    let exports = "export const a = 1;\nexport const b = 2;\n";
+    for (name, args) in [
+        ("tool.js", &["--fix", "--exports"][..]),
+        ("tool.js", &["--fix", "--dependencies"]),
+        ("tool.js", &["--fix"]),
+        ("acme.config.js", FIX),
+        ("gulpfile.js", FIX),
+        ("skip.js", FIX),
+        (
+            "tool.js",
+            &["--fix", "--allow-remove-files", "--fix-type", "exports"],
+        ),
+    ] {
+        let files = [
+            ("package.json", manifest),
+            ("rasp.toml", "[files]\nexclude = [\"skip.js\"]\n"),
+            ("src/a.js", "import { a } from \"./b.js\";\n\na;\n"),
+            ("src/b.js", exports),
+            (
+                "node_modules/left-pad/package.json",
+                "{ \"name\": \"left-pad\" }\n",
+            ),
+            (name, user),
+        ];
+        let (project, said) = fixed(&files, args);
+        let read = |name: &str| std::fs::read_to_string(project.0.path().join(name)).unwrap();
+        assert!(project.has(name), "{name} {args:?}: {said}");
+        assert_eq!(read("src/b.js"), exports, "{name} {args:?}: {said}");
+        assert_eq!(read("package.json"), manifest, "{name} {args:?}: {said}");
+    }
+}
+
+#[test]
+fn an_export_that_a_barrel_passes_on_stays() {
+    let source = "export const y = 1;\nexport const a = 2;\n";
+    for barrel in [
+        "export { a, y } from \"./c.js\";\n",
+        "export * from \"./c.js\";\n",
+    ] {
+        let (project, said) = fixed(
+            &[
+                (
+                    "package.json",
+                    "{ \"name\": \"a\", \"main\": \"src/a.js\", \"scripts\": { \"x\": \"npx tsx t/run.js\" } }\n",
+                ),
+                ("src/a.js", "import { a } from \"./b.js\";\n\na;\n"),
+                ("src/b.js", barrel),
+                ("src/c.js", source),
+                ("t/run.js", "import { y } from \"../src/b.js\";\n\ny;\n"),
+            ],
+            &["--fix"],
+        );
+        let now = std::fs::read_to_string(project.0.path().join("src/c.js")).unwrap();
+        assert_eq!(now, source, "{barrel}{said}");
+    }
+}
+
+#[test]
+fn a_long_line_of_words_does_not_slow_the_search() {
+    let mut files = vec![
+        (PLAIN.0.to_owned(), PLAIN.1.to_owned()),
+        ("src/a.js".to_owned(), "\n".to_owned()),
+        (
+            "data.json".to_owned(),
+            format!("[\"jest\"{}]\n", ", \"some/word\"".repeat(100_000)),
+        ),
+    ];
+    files.extend((0..2000).map(|at| (format!("s/f{at}.js"), "export {};\n".to_owned())));
+    let files: Vec<(&str, &str)> = files
+        .iter()
+        .map(|(name, text)| (name.as_str(), text.as_str()))
+        .collect();
+    let started = std::time::Instant::now();
+    let (project, said) = fixed(&files, FIX);
+    assert!(!project.has("s/f1.js"), "{said}");
+    assert!(started.elapsed().as_secs() < 30, "{:?}", started.elapsed());
+}
+
+#[test]
+fn a_dependency_that_something_names_stays() {
+    for (name, extra, file, text) in [
+        (
+            "eslint",
+            "\"scripts\": { \"eslint\": \"eslint src\" }",
+            "x",
+            "",
+        ),
+        (
+            "typedoc",
+            "\"x\": 1",
+            "Makefile",
+            "x:\n\t./node_modules/.bin/typedoc\n",
+        ),
+        (
+            "pino-pretty",
+            "\"x\": 1",
+            "src/a.js",
+            "log({ target: \"pino-pretty\" });\n",
+        ),
+        ("prettier", "\"x\": 1", ".prettierrc", "{}\n"),
+        (
+            "karma-jasmine",
+            "\"x\": 1",
+            "karma.conf.cjs",
+            "module.exports = {};\n",
+        ),
+        (
+            "@org/log",
+            "\"tool\": { \"plugins\": { \"@org/log\": {} } }",
+            "x",
+            "",
+        ),
+        (
+            "@commitlint/cli",
+            "\"scripts\": { \"x\": \"npx commitlint\" }",
+            "x",
+            "",
+        ),
+    ] {
+        let manifest = format!(
+            "{{ \"name\": \"a\", \"main\": \"src/a.js\", \"devDependencies\": {{ \"{name}\": \"1\" }}, {extra} }}\n"
+        );
+        let installed = format!("node_modules/{name}/package.json");
+        let mut files = vec![
+            ("package.json", manifest.as_str()),
+            (installed.as_str(), "{}\n"),
+            (file, text),
+        ];
+        if file != "src/a.js" {
+            files.push(("src/a.js", "\n"));
+        }
+        for args in [&["--fix"][..], FIX] {
+            let (project, said) = fixed(&files, args);
+            let now = std::fs::read_to_string(project.0.path().join("package.json")).unwrap();
+            assert_eq!(now, manifest, "{said}");
+        }
+    }
+}
+
+#[test]
+fn removing_an_export_never_breaks_typescript() {
+    for text in [
+        "export function b(x: string): string;\nexport function b(x: number): number;\nexport function b(x: any): any {\n  return x;\n}\n",
+        "export interface b {\n  x: 1;\n}\nexport const b = 1;\n",
+    ] {
+        let source = format!("export const a = 1;\n{text}");
+        let (project, said) = fixed(
+            &[
+                (
+                    "package.json",
+                    "{ \"name\": \"a\", \"main\": \"src/a.ts\" }\n",
+                ),
+                ("src/a.ts", "import { a } from \"./b\";\n\na;\n"),
+                ("src/b.ts", &source),
+            ],
+            &["--fix"],
+        );
+        let now = std::fs::read_to_string(project.0.path().join("src/b.ts")).unwrap();
+        assert_eq!(now, source, "{said}");
+    }
+    let (project, said) = fixed(
+        &[
+            PLAIN,
+            ("src/a.js", "import \"./b.js\";\n"),
+            ("src/b.js", "export const b = 1;\n"),
+        ],
+        &["--fix"],
+    );
+    let now = std::fs::read_to_string(project.0.path().join("src/b.js")).unwrap();
+    assert_eq!(now, "const b = 1;\nexport {};\n", "{said}");
+}
+
+#[test]
+fn an_export_that_a_page_or_a_makefile_names_stays() {
+    for (name, text) in [
+        (
+            "app/index.html",
+            "<script type=\"module\">import { b } from \"../src/b.js\";</script>\n",
+        ),
+        (
+            "Makefile",
+            "x:\n\tnode -e \"import {b} from './src/b.js'\"\n",
+        ),
+        ("template.yaml", "Handler: src/b.b\n"),
+    ] {
+        let source = "export const a = 1;\nexport const b = 2;\n";
+        let (project, said) = fixed(
+            &[
+                PLAIN,
+                ("src/a.js", "import { a } from \"./b.js\";\n\na;\n"),
+                ("src/b.js", source),
+                (name, text),
+            ],
+            &["--fix"],
+        );
+        let now = std::fs::read_to_string(project.0.path().join("src/b.js")).unwrap();
+        assert_eq!(now, source, "{name}: {said}");
+    }
+}
+
+#[test]
+fn a_test_runner_keeps_only_tests_and_a_missing_base_fails_the_fix() {
+    let manifest = "{ \"name\": \"a\", \"main\": \"src/a.js\", \"scripts\": { \"x\": \"jest src --coverage\", \"y\": \"tslint 'src/**/*.js'\" } }\n";
+    let files = [
+        ("package.json", manifest),
+        ("src/a.js", "\n"),
+        ("src/dead.js", "export {};\n"),
+    ];
+    let (project, said) = fixed(&files, FIX);
+    assert!(!project.has("src/dead.js"), "{said}");
+    let project = Project::new(&[
+        ("package.json", manifest.as_bytes()),
+        (
+            "tsconfig.json",
+            b"{ \"extends\": \"@tsconfig/node18/tsconfig.json\" }\n",
+        ),
+        ("src/a.js", b"\n"),
+    ]);
+    let (code, out, err) = project.deadcode(FIX);
+    assert_eq!(code, Some(2), "{out}{err}");
 }

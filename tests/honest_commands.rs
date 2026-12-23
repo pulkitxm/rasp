@@ -799,7 +799,7 @@ fn deadcode_leaves_a_file_that_is_not_utf_8_as_it_is() {
     );
     assert_eq!(std::fs::read(project.root.join("src/z.js")).unwrap(), latin);
     let other = std::fs::read_to_string(project.root.join("src/c.js")).unwrap();
-    assert!(!other.contains("export"), "{other}");
+    assert_eq!(other, "const one = 1;\nexport {};\n");
 }
 
 #[test]

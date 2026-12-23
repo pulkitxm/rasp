@@ -51,6 +51,8 @@ pub(crate) struct DeadcodeArgs {
         long = "fix-type",
         value_delimiter = ',',
         value_name = "TYPE",
+        value_parser = ["exports", "types", "dependencies", "devDependencies", "files"],
+        hide_possible_values = true,
         help = "Only fix these issue types: exports, types, dependencies, devDependencies, files"
     )]
     fix_type: Vec<String>,
@@ -230,19 +232,27 @@ fn quantity(count: usize, one: &str, many: &str) -> String {
 
 #[cfg(feature = "js")]
 fn tell_kept(err: &mut dyn std::io::Write, kept: &js::mentions::Kept) -> Result<()> {
-    if let Some((file, namer)) = &kept.example {
+    if let Some((file, namer)) = kept.named.first() {
         writeln!(
             err,
             "rasp deadcode: kept {}, because other files name them, such as {} in {}; delete them by hand when nothing runs them",
-            plural(kept.files, "unused file"),
+            plural(kept.named.len(), "unused file"),
             crate::skipped::shown(file),
             crate::skipped::shown(namer)
+        )?;
+    }
+    if let Some(file) = kept.apart.first() {
+        writeln!(
+            err,
+            "rasp deadcode: kept {} that another tool may read or `files.exclude` names, such as {}; delete them by hand when nothing uses them",
+            plural(kept.apart.len(), "unused file"),
+            crate::skipped::shown(file)
         )?;
     }
     if kept.exports + kept.dependencies > 0 {
         writeln!(
             err,
-            "rasp deadcode: kept {} and {} that the unused files left in place use",
+            "rasp deadcode: kept {} and {} that files left in place name",
             plural(kept.exports, "export"),
             quantity(kept.dependencies, "dependency", "dependencies")
         )?;
@@ -251,8 +261,39 @@ fn tell_kept(err: &mut dyn std::io::Write, kept: &js::mentions::Kept) -> Result<
 }
 
 #[cfg(feature = "js")]
-fn has_bases(err: &mut dyn std::io::Write, label: &str) -> Result<bool> {
-    let Some((config, base)) = js::missing_base() else {
+fn tell_applied(err: &mut dyn std::io::Write, applied: &js::fix::Applied) -> Result<()> {
+    writeln!(
+        err,
+        "rasp deadcode: removed {} exports, {} dependencies and {} files",
+        applied.exports, applied.dependencies, applied.files
+    )?;
+    if applied.shared > 0 {
+        writeln!(
+            err,
+            "rasp deadcode: kept {} that share a declaration with names in use; split the declaration and run again",
+            plural(applied.shared, "unused export")
+        )?;
+    }
+    for path in &applied.undecoded {
+        writeln!(
+            err,
+            "rasp deadcode: kept the unused exports of {}, because it is not UTF-8 text; save it as UTF-8 and run again",
+            crate::skipped::shown(path)
+        )?;
+    }
+    if applied.kept > 0 {
+        writeln!(
+            err,
+            "rasp deadcode: kept {} dependencies because their packages are not installed; install them and run again",
+            applied.kept
+        )?;
+    }
+    Ok(())
+}
+
+#[cfg(feature = "js")]
+fn has_bases(err: &mut dyn std::io::Write, label: &str, root: &Path) -> Result<bool> {
+    let Some((config, base)) = js::missing_base(root) else {
         return Ok(true);
     };
     writeln!(
@@ -365,6 +406,7 @@ pub(crate) fn run(args: &DeadcodeArgs) -> Result<ExitCode> {
     let targets = targets(args, &base, &paths);
     let mut report = Report::default();
     let mut err = std::io::stderr();
+    let mut blocked = false;
     if targets.is_empty() {
         drop(writeln!(
             err,
@@ -423,36 +465,20 @@ pub(crate) fn run(args: &DeadcodeArgs) -> Result<ExitCode> {
                             issue.file = rel.to_string_lossy().replace('\\', "/");
                         }
                     }
-                    if args.fix
-                        && has_bases(&mut err, &label)?
-                        && read_everything(&mut err, &label)?
-                    {
+                    let can_fix = !args.fix || has_bases(&mut err, &label, &root)?;
+                    blocked |= !can_fix;
+                    if args.fix && can_fix {
+                        let types: BTreeSet<String> = args.fix_type.iter().cloned().collect();
                         let kept = js::mentions::keep_what_is_named(
                             &mut analysis.fixes,
                             &root,
+                            &types,
                             args.allow_remove_files,
                         );
-                        tell_kept(&mut err, &kept)?;
-                        let types: BTreeSet<String> = args.fix_type.iter().cloned().collect();
-                        let applied = analysis.fixes.apply(&types, args.allow_remove_files)?;
-                        writeln!(
-                            err,
-                            "rasp deadcode: removed {} exports, {} dependencies and {} files",
-                            applied.exports, applied.dependencies, applied.files
-                        )?;
-                        for path in &applied.undecoded {
-                            writeln!(
-                                err,
-                                "rasp deadcode: kept the unused exports of {}, because it is not UTF-8 text; save it as UTF-8 and run again",
-                                crate::skipped::shown(path)
-                            )?;
-                        }
-                        if applied.kept > 0 {
-                            writeln!(
-                                err,
-                                "rasp deadcode: kept {} dependencies because their packages are not installed; install them and run again",
-                                applied.kept
-                            )?;
+                        if read_everything(&mut err, &label)? {
+                            tell_kept(&mut err, &kept)?;
+                            let applied = analysis.fixes.apply(&types, args.allow_remove_files)?;
+                            tell_applied(&mut err, &applied)?;
                         }
                     }
                     if args.stats {
@@ -564,7 +590,9 @@ pub(crate) fn run(args: &DeadcodeArgs) -> Result<ExitCode> {
             crate::style::Style::stdout().green("No dead code found")
         )?;
     }
-    Ok(if failed {
+    Ok(if blocked {
+        ExitCode::from(2)
+    } else if failed {
         ExitCode::from(1)
     } else {
         ExitCode::SUCCESS

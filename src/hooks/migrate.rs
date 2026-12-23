@@ -462,7 +462,7 @@ fn husky_files(dir: PathBuf, migration: &mut Migration) -> Result<()> {
     others.sort();
     hooks.sort();
     migration.notes.push(format!(
-        "kept in .husky, because a hook may use it: {}",
+        ".husky also holds {}; that stays, because a hook may use it",
         others.join(", ")
     ));
     migration

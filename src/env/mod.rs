@@ -95,6 +95,34 @@ fn names_one_file(pattern: &str) -> bool {
     !pattern.contains(['*', '?', '[', '{'])
 }
 
+fn may_match_below(pattern: &str, folder: &str) -> bool {
+    let mut steps = pattern.trim_start_matches("./").split('/').peekable();
+    for part in folder.split('/') {
+        let Some(step) = steps.next() else {
+            return false;
+        };
+        if step.contains("**") || step.contains('{') {
+            return true;
+        }
+        if !Glob::new(step).is_ok_and(|glob| glob.compile_matcher().is_match(part)) {
+            return false;
+        }
+    }
+    steps.peek().is_some()
+}
+
+fn note_unread(root: &Path, patterns: &[String], error: &ignore::Error) {
+    let matters = crate::skipped::place(error).is_none_or(|(path, _)| {
+        let folder = crate::engine::relative(root, path);
+        patterns
+            .iter()
+            .any(|pattern| may_match_below(pattern, &folder))
+    });
+    if matters {
+        crate::skipped::walk_error(error);
+    }
+}
+
 fn discover(root: &Path, config: &EnvConfig, tells: bool) -> Result<Vec<PathBuf>> {
     let Some(patterns) = &config.files else {
         let mut found: Vec<PathBuf> = std::fs::read_dir(root)?
@@ -120,7 +148,7 @@ fn discover(root: &Path, config: &EnvConfig, tells: bool) -> Result<Vec<PathBuf>
         );
     }
     let set = builder.build()?;
-    let mut found: Vec<PathBuf> = ignore::WalkBuilder::new(root)
+    let mut matched: Vec<PathBuf> = ignore::WalkBuilder::new(root)
         .hidden(false)
         .git_ignore(false)
         .git_global(false)
@@ -138,7 +166,7 @@ fn discover(root: &Path, config: &EnvConfig, tells: bool) -> Result<Vec<PathBuf>
         .build()
         .filter_map(|entry| {
             entry
-                .map_err(|error| crate::skipped::walk_error(&error))
+                .map_err(|error| note_unread(root, patterns, &error))
                 .ok()
         })
         .filter(|entry| entry.file_type().is_some_and(|t| !t.is_dir()))
@@ -147,6 +175,10 @@ fn discover(root: &Path, config: &EnvConfig, tells: bool) -> Result<Vec<PathBuf>
             path.strip_prefix(root)
                 .is_ok_and(|relative| set.is_match(relative.to_string_lossy().replace('\\', "/")))
         })
+        .collect();
+    matched.sort();
+    let mut found: Vec<PathBuf> = matched
+        .iter()
         .filter(|path| {
             path.file_name().is_some_and(|name| {
                 !SKIPPED_SUFFIXES
@@ -154,6 +186,7 @@ fn discover(root: &Path, config: &EnvConfig, tells: bool) -> Result<Vec<PathBuf>
                     .any(|s| name.to_string_lossy().ends_with(s))
             })
         })
+        .cloned()
         .collect();
     let named = patterns
         .iter()
@@ -164,7 +197,7 @@ fn discover(root: &Path, config: &EnvConfig, tells: bool) -> Result<Vec<PathBuf>
     if tells {
         for pattern in patterns.iter().filter(|p| !names_one_file(p)) {
             let glob = Glob::new(pattern.trim_start_matches("./"))?.compile_matcher();
-            if !found
+            if !matched
                 .iter()
                 .any(|path| glob.is_match(crate::engine::relative(root, path)))
             {
