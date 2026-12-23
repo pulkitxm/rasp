@@ -7107,6 +7107,65 @@ x = a  .b as // c
 x = a  .b /* c */ as B  .C;
 ";
 
+const COMMENTS_IN_FRONT_OF_JSX_IN_A_CHAIN: &str =
+    "x = (b) => (c) /* prettier-ignore */ => <b  ><c  /></b>;
+((b) => (c) /* prettier-ignore */ => <b  />)(d);
+f((b) => (c) =>
+ /* prettier-ignore */ <b  />);
+f((b) => (c) => /* prettier-ignore */
+ <b  />);
+f((b) => (c) => /* prettier-ignore */ <b  />);
+f((c) =>
+ /* prettier-ignore */ <b  />);
+f((c) => /* prettier-ignore */
+ <b  />);
+x = (b) => (c) => /* prettier-ignore */ <b  ><c  /></b>;
+x = (b) => (c) =>
+ // prettier-ignore
+ <b  ><c  /></b>;
+f((b) => (c) =>
+ // prettier-ignore
+ <b  />);
+f((b) => (c) => // prettier-ignore
+ <b  />);
+x = (c) /* prettier-ignore */ => <b  ><c  /></b>;
+f((c) /* prettier-ignore */ => <b  ><c  /></b>);
+f(a, (b) => (c) => /* c */
+ <b  />);
+f((a) => (
+ // prettier-ignore
+ <b  c />));
+f((a) => (
+ // prettier-ignore
+ <b  c
+ d />), e);
+f((a) => (b) => (
+ // prettier-ignore
+ <b  c
+ d />));
+f(function () { return (
+ // prettier-ignore
+ <b  c
+ d />) });
+f((a) => (/* prettier-ignore */ <b  c
+ d />));
+f((a) => ( // prettier-ignore
+ <b  c
+ d />));
+x = { a: (b) => (
+ // prettier-ignore
+ <b  c
+ d />), c };
+x = a ? (b) => (
+ // prettier-ignore
+ <b  c
+ d />) : c;
+x = a && b && (
+ // prettier-ignore
+ <b  c
+ d />) || e;
+";
+
 const SHORT_CHAINS: &str = "res.status(401).json({ aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa: 1, bbbbbbbbbbbbbbbbbbbbbbbbbbbbbb: 2 });
 const a = { b: jest.fn().mockReturnValue({ aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa: () => 1, bbbbbbbbbbbbbbbbbbbb: 2 }) };
 this.a(1).json({ aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa: 1, bbbbbbbbbbbbbbbbbbbbbbbbbbbbbb: 2 });
@@ -9099,6 +9158,11 @@ fn a_block_comment_that_ends_its_line_leads_the_right_side() {
 #[test]
 fn a_comment_at_the_end_of_the_line_of_as_stays_at_the_expression() {
     assert_matches_prettier("a.ts", COMMENTS_AT_THE_END_OF_THE_LINE_OF_AS);
+}
+
+#[test]
+fn a_comment_in_front_of_jsx_in_a_chain_of_arrows_breaks_like_prettier() {
+    assert_matches_prettier("a.jsx", COMMENTS_IN_FRONT_OF_JSX_IN_A_CHAIN);
 }
 
 fn assert_keeps(name: &str, source: &str) {
