@@ -205,7 +205,7 @@ fn a_part_that_compiles_nowhere_is_named_and_brings_no_false_errors() {
 
 #[test]
 fn utf16_sources_are_linted_and_keep_their_bytes() {
-    let text = format!("// caf\u{e9} \u{1f600}\r\n{}", SLIP.replace('\n', "\r\n"));
+    let text = format!("// größe \u{1f600}\r\n{}", SLIP.replace('\n', "\r\n"));
     let little = utf16(&text, u16::to_le_bytes);
     let big = utf16(&text.replace("slip", "slop"), u16::to_be_bytes);
     let user = "#include \"../inc/little.h\"\nint user(int a) {\n  if (a = 2) return slip(a);\n  return 0;\n}\n";

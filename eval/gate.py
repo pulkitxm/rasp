@@ -27,7 +27,11 @@ EXAMPLES = 5
 
 def load(path=GATE):
     data = tomllib.loads(path.read_text())
-    listed = tomllib.loads(WIDE_KNOWN.read_text()) if path.resolve() == WIDE.resolve() else data
+    listed = (
+        tomllib.loads(WIDE_KNOWN.read_text())
+        if path.resolve() == WIDE.resolve()
+        else data
+    )
     return data["repo"], listed.get("known", [])
 
 
