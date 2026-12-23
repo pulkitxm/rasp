@@ -723,15 +723,33 @@ pub(crate) fn fix(root: &Path, files: &[PathBuf]) -> Fixed {
     fixed
 }
 
-fn configured<'a>(root: &Path, files: &'a [PathBuf]) -> BTreeMap<Option<String>, Vec<&'a PathBuf>> {
+fn config_of(file: &Path, project: Option<&Path>) -> Option<PathBuf> {
+    let above = file.ancestors().skip(1);
+    let last = project.map_or(usize::MAX, |project| {
+        above
+            .clone()
+            .position(|dir| dir == project)
+            .map_or(usize::MAX, |index| index + 1)
+    });
+    let shared = CONFIGS.iter().skip(1);
+    above
+        .take(last)
+        .map(|dir| dir.join(CONFIG))
+        .chain(shared.filter_map(|name| Some(project?.join(name))))
+        .find(|config| config.is_file())
+}
+
+fn configured<'a>(
+    root: &Path,
+    dir: &Path,
+    files: &'a [PathBuf],
+) -> BTreeMap<Option<String>, Vec<&'a PathBuf>> {
+    let topmost = |name: &str| dir.ancestors().filter(|dir| holds(dir, &[name])).last();
+    let project = topmost("Gemfile").or_else(|| topmost("gems.rb"));
     let mut groups: BTreeMap<_, Vec<_>> = BTreeMap::new();
     for file in files {
-        let config = file
-            .ancestors()
-            .skip(1)
-            .map(|dir| dir.join(CONFIG))
-            .find(|config| config.is_file())
-            .map(|config| crate::engine::relative(root, &config));
+        let config = config_of(file, project);
+        let config = config.map(|config| crate::engine::relative(root, &config));
         groups.entry(config).or_default().push(file);
     }
     groups
@@ -872,7 +890,7 @@ fn lint_chunk(root: &Path, dir: &Path, chunk: &[PathBuf]) -> Result<(Vec<Found>,
         return Ok((plain.found, Reasons::new()));
     }
     let gem = partial::lacks_a_gem(&plain.output);
-    let groups = configured(root, chunk);
+    let groups = configured(root, dir, chunk);
     let parts: Vec<_> = if groups.len() == 1 {
         vec![inspect_group(root, dir, &all, Some(plain))]
     } else {

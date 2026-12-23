@@ -1261,6 +1261,47 @@ fn a_nested_config_that_needs_a_missing_gem_leaves_the_other_folders_checked() {
 }
 
 #[test]
+fn a_project_below_that_needs_a_missing_gem_keeps_its_excludes_and_is_named() {
+    let shared = "AllCops:\n  NewCops: disable\n  SuggestExtensions: false\n  Exclude:\n    - db/*schema.rb\n";
+    let api = "inherit_from: config/shared.yml\nplugins: rubocop-graphql\n";
+    let web = "inherit_from: ../config/shared.yml\nplugins: rubocop-sequel\n";
+    let dirty = "puts 1  \n";
+    let Some(report) = ruby_with(&[
+        (".rubocop.yml", QUIET),
+        ("api/.rubocop.yml", api),
+        ("api/Gemfile", ""),
+        ("api/config/shared.yml", shared),
+        ("api/db/schema.rb", dirty),
+        ("api/lib/a.rb", dirty),
+        ("my web/.config/.rubocop.yml", web),
+        ("my web/Gemfile", ""),
+        ("my web/config/shared.yml", shared),
+        ("my web/lib/b.rb", dirty),
+    ]) else {
+        return;
+    };
+    let trailing: Vec<&str> = report
+        .rules
+        .iter()
+        .filter_map(|rule| rule.strip_suffix(":1 rubocop/Layout/TrailingWhitespace"))
+        .collect();
+    assert!(trailing.contains(&"api/lib/a.rb"), "{:?}", report.rules);
+    assert!(!trailing.contains(&"api/db/schema.rb"), "{trailing:?}");
+    assert_eq!(report.failed.len(), 2, "{:?}", report.failed);
+    for told in [
+        "rubocop could not lint api/.rubocop.yml: rubocop-graphql did not load",
+        "rubocop could not lint my web/.config/.rubocop.yml: rubocop-sequel did not load",
+    ] {
+        assert!(
+            report.failed.iter().any(|failed| failed.starts_with(told)),
+            "{:?}",
+            report.failed
+        );
+    }
+    assert_eq!(report.code, Some(1));
+}
+
+#[test]
 fn a_cop_that_does_not_exist_still_stops_rubocop() {
     let Some(report) = ruby(&format!("{QUIET}Style/NoSuchCop:\n  Enabled: true\n")) else {
         return;
