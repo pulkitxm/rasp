@@ -373,7 +373,7 @@ pub(super) fn write_less_mixin_call_statement<'a>(
         } else {
             write!(f, [text(name), text(rest)]);
         }
-    } else if call.important.is_some()
+    } else if (call.important.is_some() || tail_end != span.end + 1)
         && is_raw_call(raw)
         && let Some(open) = raw.find('(')
     {

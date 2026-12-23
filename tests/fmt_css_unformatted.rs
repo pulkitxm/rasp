@@ -483,7 +483,7 @@ b { .m   (\"a\")  ; .n (a
   .m (\"a\");;
 }
 b {
-  .m   (\"a\");;
+  .m (\"a\");;
   .n (a
 ,b);;
   .c   (\"1.0\",  2.0);;
@@ -1570,6 +1570,22 @@ fn an_open_parenthesis_does_not_repeat_the_semicolon() {
         "@-moz-document url-prefix( {
   b: c;
 };
+",
+    );
+}
+
+#[test]
+fn a_mixin_call_with_a_space_before_the_semicolon_has_plain_numbers() {
+    check_prints(
+        "a.less",
+        "a{.m (scale(0.0), 0) ;.m   ('a', 1.0) ;.m (\"b\", 1.0);.m (\"c\", 1.0)}
+",
+        "a {
+  .m (scale(0), 0);;
+  .m (\"a\", 1);;
+  .m (\"b\", 1.0);;
+  .m (\"c\", 1);;
+}
 ",
     );
 }
