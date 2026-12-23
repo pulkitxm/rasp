@@ -136,6 +136,10 @@ pub(crate) struct Report {
     pub(crate) score: u8,
     pub(crate) label: &'static str,
     pub(crate) partial: bool,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub(crate) failed: Vec<String>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub(crate) skipped: Vec<crate::skipped::Skipped>,
     pub(crate) findings: Vec<Finding>,
     pub(crate) fixed: Vec<Finding>,
     pub(crate) summary: Summary,
@@ -149,12 +153,20 @@ impl Report {
             .filter(|engine| engine.status == Status::Unavailable)
             .map(|engine| engine.name)
             .collect();
-        (!missing.is_empty()).then(|| {
-            format!(
-                "partial score: {} unavailable on this platform, so its files were not checked",
+        let mut reasons = Vec::new();
+        if !missing.is_empty() {
+            reasons.push(format!(
+                "{} unavailable on this platform, so its files were not checked",
                 missing.join(" and ")
-            )
-        })
+            ));
+        }
+        if !self.failed.is_empty() {
+            reasons.push(format!(
+                "{} could not be read",
+                crate::style::plural(self.failed.len(), "path")
+            ));
+        }
+        (!reasons.is_empty()).then(|| format!("partial score: {}", reasons.join("; ")))
     }
 
     pub(crate) fn project(&self) -> Option<&ProjectScore> {
@@ -550,6 +562,9 @@ fn footer(out: &mut dyn Write, report: &Report, style: Style) -> Result<()> {
         counts(report.summary.errors, report.summary.warnings),
         crate::style::plural(report.summary.files, "file")
     )?;
+    if !report.skipped.is_empty() {
+        writeln!(out, "{}", style.dim(&crate::skipped::line(&report.skipped)))?;
+    }
     if !report.summary.gate.passed {
         writeln!(
             out,
@@ -582,6 +597,8 @@ mod tests {
             score: 100,
             label: "Great",
             partial: true,
+            failed: Vec::new(),
+            skipped: Vec::new(),
             findings: Vec::new(),
             fixed: Vec::new(),
             summary: Summary {

@@ -41,7 +41,10 @@ pub(crate) struct Bytes(pub(crate) u64);
 impl<'de> Deserialize<'de> for Bytes {
     fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
         #[derive(Deserialize)]
-        #[serde(untagged)]
+        #[serde(
+            untagged,
+            expecting = "expected a number of bytes, or a size such as \"200 KB\""
+        )]
         enum Raw {
             Number(u64),
             Text(String),
@@ -348,7 +351,10 @@ const fn default_true() -> bool {
 }
 
 #[derive(Debug, Clone, Deserialize, PartialEq, Eq, JsonSchema)]
-#[serde(untagged)]
+#[serde(
+    untagged,
+    expecting = "expected true, false, or the address of a sitemap"
+)]
 pub(crate) enum SitemapSource {
     Switch(bool),
     At(String),

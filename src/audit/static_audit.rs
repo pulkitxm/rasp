@@ -1,6 +1,6 @@
 use std::path::{Path, PathBuf};
 
-use anyhow::Result;
+use anyhow::{Context as _, Result};
 use globset::{Glob, GlobSet, GlobSetBuilder};
 use rayon::prelude::*;
 use scraper::{ElementRef, Html};
@@ -482,9 +482,10 @@ fn audit_file(
         .unwrap_or(page)
         .to_string_lossy()
         .replace('\\', "/");
-    let bytes = std::fs::metadata(page)?.len();
+    let unreadable = || format!("cannot read {display}");
+    let bytes = std::fs::metadata(page).with_context(unreadable)?.len();
     if is_html(page) {
-        let source = markup::decoded(&std::fs::read(page)?);
+        let source = markup::decoded(&std::fs::read(page).with_context(unreadable)?);
         let resolve = |reference: &str| {
             local_target(site, mount, page, reference)
                 .and_then(|target| std::fs::metadata(target).ok())

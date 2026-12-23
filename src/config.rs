@@ -26,7 +26,10 @@ pub(crate) enum Preset {
 }
 
 #[derive(Debug, Clone, Deserialize, JsonSchema)]
-#[serde(untagged)]
+#[serde(
+    untagged,
+    expecting = "expected \"off\", \"warn\", \"error\", or a table with a `level` and the options of the rule"
+)]
 pub(crate) enum RuleSetting {
     Level(Severity),
     Table(RuleTable),
@@ -342,10 +345,13 @@ fn layers(start: &Path, explicit: Option<&Path>) -> Result<Layers> {
     let mut boundary = None;
     let mut dir = Some(start);
     while let Some(current) = dir {
-        if let Some(candidate) = FILE_NAMES
-            .iter()
-            .map(|name| current.join(name))
-            .find(|candidate| candidate.is_file())
+        if let Some(candidate) =
+            FILE_NAMES
+                .iter()
+                .map(|name| current.join(name))
+                .find(|candidate| {
+                    candidate.is_file() || (candidate.is_symlink() && !candidate.exists())
+                })
         {
             let text = crate::engine::read_text(&candidate)
                 .with_context(|| format!("cannot read {}", candidate.display()))?;
@@ -396,9 +402,9 @@ pub(crate) fn load(start: &Path, explicit: Option<&Path>) -> Result<Loaded> {
         .collect::<Result<Vec<_>>>()?;
     let config = Config::from_table(merged(tables.into_iter()), &origin)?;
     crate::child::configure(config.limits);
-    if let Ok(globs) = globset(&config.files.exclude) {
-        crate::skipped::exclude(&root, globs);
-    }
+    let globs = globset(&config.files.exclude)
+        .with_context(|| format!("invalid config {}: files.exclude", origin.display()))?;
+    crate::skipped::exclude(&root, globs);
     Ok(Loaded { config, root })
 }
 
@@ -469,7 +475,7 @@ fn merge(base: &mut toml::Table, layer: toml::Table, prefix: &str) {
 }
 
 #[derive(Deserialize, JsonSchema)]
-#[serde(untagged)]
+#[serde(untagged, expecting = "expected a string or a list of strings")]
 pub(crate) enum OneOrMany {
     One(String),
     Many(Vec<String>),

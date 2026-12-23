@@ -388,6 +388,12 @@ fn static_pass(
         if let Kindred::Folder(folder) = &site.place {
             let (pages, diagnostics) =
                 static_audit::audit_dir(&folder.dir, &folder.mount, root, config)?;
+            if pages == 0 {
+                bail!(
+                    "{} has no HTML page to audit; build the site first, or name the folder with its pages",
+                    folder.dir.display()
+                );
+            }
             report.static_pages += pages;
             all.extend(diagnostics);
             continue;

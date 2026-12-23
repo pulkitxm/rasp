@@ -730,8 +730,7 @@ impl Graph<'_> {
                 .par_iter()
                 .map(|path| {
                     let source = crate::engine::read_bytes(path)
-                        .and_then(|bytes| String::from_utf8(bytes).ok())
-                        .unwrap_or_default();
+                        .map_or_default(|bytes| String::from_utf8_lossy(&bytes).into_owned());
                     let mut module = if is_script(path) {
                         parse::parse(path, &source, self.string_files.contains(path))
                     } else {
@@ -969,13 +968,33 @@ fn workspace_patterns(root: &Path, config: &KnipConfig) -> Vec<String> {
         .collect()
 }
 
-fn discover_workspaces(root: &Path, config: &KnipConfig) -> Vec<Ws> {
+fn read_manifest(dir: &Path) -> Result<(String, Json)> {
+    let path = dir.join("package.json");
+    let text = match crate::deadcode::read_text(&path) {
+        Err(error)
+            if matches!(
+                error.kind(),
+                std::io::ErrorKind::NotFound | std::io::ErrorKind::PermissionDenied
+            ) =>
+        {
+            return Ok((String::new(), Json::Null));
+        }
+        text => text.with_context(|| format!("cannot read {}", crate::skipped::shown(&path)))?,
+    };
+    let manifest = serde_json::from_str(&text).with_context(|| {
+        format!(
+            "cannot parse {}, which names the files and packages in use; fix it and run again",
+            crate::skipped::shown(&path)
+        )
+    })?;
+    Ok((text, manifest))
+}
+
+fn discover_workspaces(root: &Path, config: &KnipConfig) -> Result<Vec<Ws>> {
     let mut dirs: Vec<(String, PathBuf)> = vec![(".".to_owned(), root.to_path_buf())];
     for manifest in config_matches(root, &workspace_patterns(root, config)) {
         if let Some(dir) = manifest.parent()
             && dir != root
-            && crate::engine::read_text(&manifest)
-                .is_ok_and(|text| serde_json::from_str::<Json>(&text).is_ok())
         {
             dirs.push((rel_path(root, dir), dir.to_path_buf()));
         }
@@ -989,12 +1008,14 @@ fn discover_workspaces(root: &Path, config: &KnipConfig) -> Vec<Ws> {
     });
     dirs.sort();
     dirs.dedup();
+    let manifests = dirs
+        .iter()
+        .map(|(_, dir)| read_manifest(dir))
+        .collect::<Result<Vec<_>>>()?;
     let mut list: Vec<Ws> = dirs
         .into_iter()
-        .map(|(rel, dir)| {
-            let manifest_text =
-                crate::deadcode::read_text(dir.join("package.json")).unwrap_or_default();
-            let manifest: Json = serde_json::from_str(&manifest_text).unwrap_or(Json::Null);
+        .zip(manifests)
+        .map(|((rel, dir), (manifest_text, manifest))| {
             let deps = names(manifest.get("dependencies"));
             let dev = names(manifest.get("devDependencies"));
             let peer: BTreeSet<String> = names(manifest.get("peerDependencies"))
@@ -1058,7 +1079,7 @@ fn discover_workspaces(root: &Path, config: &KnipConfig) -> Vec<Ws> {
             .sort_by_key(|i| std::cmp::Reverse(dirs.get(*i).map_or(0, |d| d.as_os_str().len())));
         ws.ancestors = ancestors;
     }
-    list
+    Ok(list)
 }
 
 fn install_metadata(ws: &mut Ws, root: &Path, production: bool, lock: &binaries::Lock) {
@@ -2203,7 +2224,7 @@ fn is_ambient(module: &Module, source: &str) -> bool {
 #[expect(clippy::too_many_lines, reason = "the analysis is one pipeline")]
 pub(crate) fn analyze(root: &Path, options: &Options) -> Result<Analysis> {
     let config = config::load(root, options.config.as_deref())?;
-    let mut workspaces = discover_workspaces(root, &config);
+    let mut workspaces = discover_workspaces(root, &config)?;
     if workspaces.is_empty() {
         return Ok(Analysis::default());
     }
@@ -2653,6 +2674,11 @@ pub(crate) fn analyze(root: &Path, options: &Options) -> Result<Analysis> {
         string_files,
     };
     graph.build(&entries);
+    for node in &graph.nodes {
+        if let Some(reason) = &node.module.broken {
+            crate::skipped::unparsed(&node.path, reason);
+        }
+    }
 
     let entry_index: HashSet<usize> = entries
         .iter()

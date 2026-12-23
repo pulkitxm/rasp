@@ -127,6 +127,7 @@ pub(crate) struct Module {
     pub(crate) patterns: Vec<String>,
     pub(crate) local: HashMap<String, Usage>,
     pub(crate) lines: Vec<u32>,
+    pub(crate) broken: Option<String>,
 }
 
 impl Module {
@@ -567,6 +568,20 @@ fn path_text(expression: &Expression<'_>, texts: &Texts) -> Option<String> {
     }
 }
 
+fn first_error(errors: &[oxc_diagnostics::OxcDiagnostic], module: &Module) -> String {
+    let Some(error) = errors.first() else {
+        return "it does not parse".to_owned();
+    };
+    let place = error
+        .labels
+        .first()
+        .map(|label| module.line_col(label.offset()));
+    place.map_or_else(
+        || error.message.to_string(),
+        |(line, column)| format!("{} at {line}:{column}", error.message),
+    )
+}
+
 fn line_starts(source: &str) -> Vec<u32> {
     let mut lines = vec![0];
     for (index, byte) in source.bytes().enumerate() {
@@ -630,6 +645,9 @@ pub(crate) fn parse(path: &Path, raw: &str, strings: bool) -> Module {
         lines: line_starts(&source),
         ..Module::default()
     };
+    if ret.fatal_error {
+        module.broken = Some(first_error(&ret.diagnostics, &module));
+    }
     let program = &ret.program;
     let mut collector = Collector {
         uses: HashMap::new(),

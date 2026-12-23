@@ -835,7 +835,8 @@ pub(super) fn prettier_value(path: &Path) -> Result<Option<Value>> {
         .and_then(|n| n.to_str())
         .unwrap_or_default();
     let value = if name == "package.json" || name == "package.yaml" {
-        let text = crate::engine::read_text(path)?;
+        let text = crate::engine::read_text(path)
+            .with_context(|| format!("cannot read {}", path.display()))?;
         let package: Value = if name == "package.json" {
             serde_json::from_str(&text).with_context(|| format!("invalid {}", path.display()))?
         } else {

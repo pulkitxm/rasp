@@ -63,6 +63,7 @@ pub(crate) fn reported(root: &Path) -> Vec<Skipped> {
 }
 
 pub(crate) const NO_LINTER: &str = "has no linter in rasp";
+pub(crate) const BROKEN_LINK: &str = "broken link";
 pub(crate) const EXCLUDED_FILE: &str = "is left out by `files.exclude`";
 pub(crate) const EXCLUDED_FOLDER: &str = "is a folder left out by `files.exclude`";
 
@@ -95,6 +96,12 @@ pub(crate) fn unread(path: &Path, error: &std::io::Error) {
     } else {
         _ = enter(&UNREAD, path, error);
     }
+}
+
+const BROKEN: &str = "syntax error: ";
+
+pub(crate) fn unparsed(path: &Path, reason: &str) {
+    _ = enter(&UNREAD, path, &format_args!("{BROKEN}{reason}"));
 }
 
 pub(crate) fn is_closed(path: &Path, error: &std::io::Error) -> bool {
@@ -200,7 +207,15 @@ fn is_in_raspignore(path: &Path) -> bool {
 }
 
 pub(crate) fn unread_message(path: &Path, reason: &str) -> String {
-    format!("cannot read {}: {reason}; {}", shown(path), advice(path))
+    reason.strip_prefix(BROKEN).map_or_else(
+        || format!("cannot read {}: {reason}; {}", shown(path), advice(path)),
+        |error| {
+            format!(
+                "cannot parse {}: {error}; fix it, or exclude it",
+                shown(path)
+            )
+        },
+    )
 }
 
 pub(crate) fn advice(path: &Path) -> &'static str {
@@ -266,7 +281,8 @@ pub(crate) fn by_reason(skipped: &[Skipped]) -> String {
     counts
         .into_iter()
         .map(|(reason, count)| {
-            let plural = if count > 1 && reason.ends_with(" file") {
+            let plural = if count > 1 && [" file", " link"].iter().any(|end| reason.ends_with(end))
+            {
                 "s"
             } else {
                 ""

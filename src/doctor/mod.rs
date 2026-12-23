@@ -356,6 +356,8 @@ fn specs(packs: &[String], doctor: &config::DoctorConfig) -> Vec<config::PackEnt
 
 struct Evaluated {
     engines: Vec<engines::EngineRun>,
+    failed: Vec<String>,
+    skipped: Vec<crate::skipped::Skipped>,
     all: Vec<Finding>,
     files: usize,
     size: f64,
@@ -401,10 +403,18 @@ fn evaluate(
         })
         .collect();
     let scored = score::score(&counted, &effective.score, size);
+    let left_alone: BTreeSet<&str> = collected.skipped.iter().map(|s| s.path.as_str()).collect();
+    let read = files
+        .all
+        .iter()
+        .filter(|path| !left_alone.contains(crate::engine::relative(root, path).as_str()))
+        .count();
     Ok(Evaluated {
         engines: collected.engines,
+        files: read.saturating_sub(collected.failed.len()),
+        failed: collected.failed,
+        skipped: collected.skipped,
         all,
-        files: files.all.len(),
         size,
         scored,
     })
@@ -520,7 +530,8 @@ fn build(
     let partial = head
         .engines
         .iter()
-        .any(|engine| engine.status == engines::Status::Unavailable);
+        .any(|engine| engine.status == engines::Status::Unavailable)
+        || !head.failed.is_empty();
     let (base, fixed) = compared.map_or((None, Vec::new()), |(base, fixed)| (Some(base), fixed));
     let mut unsupported = effective.unsupported.clone();
     unsupported.extend(notes);
@@ -542,6 +553,8 @@ fn build(
         score: head.scored.score,
         label: head.scored.label,
         partial,
+        failed: head.failed,
+        skipped: head.skipped,
         summary: Summary {
             errors: severity_count(&head.all, Severity::Error, false),
             warnings: severity_count(&head.all, Severity::Warn, false),
@@ -643,6 +656,9 @@ fn exit(report: &Report) -> Result<ExitCode> {
                 engine.reason.as_deref().unwrap_or("unknown error")
             )?;
         }
+        return Ok(ExitCode::from(2));
+    }
+    if !report.failed.is_empty() {
         return Ok(ExitCode::from(2));
     }
     Ok(if report.summary.gate.passed {

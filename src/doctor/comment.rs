@@ -315,6 +315,8 @@ mod tests {
             score: 88,
             label: "Good",
             partial: false,
+            failed: Vec::new(),
+            skipped: Vec::new(),
             findings,
             fixed: Vec::new(),
             summary: Summary {

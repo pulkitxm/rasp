@@ -51,7 +51,10 @@ pub(crate) struct Rule {
 }
 
 #[derive(Debug, Clone, Deserialize, JsonSchema)]
-#[serde(untagged)]
+#[serde(
+    untagged,
+    expecting = "expected true, false, or the path or URL of a catalog"
+)]
 pub(crate) enum Catalog {
     Enabled(bool),
     Location(String),

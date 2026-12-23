@@ -26,7 +26,7 @@ mod checker {
     use std::sync::atomic::{AtomicUsize, Ordering};
     use std::time::Instant;
 
-    use anyhow::Result;
+    use anyhow::{Context as _, Result};
     use rayon::prelude::*;
 
     use crate::cache::Computed;
@@ -102,7 +102,11 @@ mod checker {
         for ancestor in dir.ancestors() {
             for name in typos_cli::config::SUPPORTED_FILE_NAMES {
                 let file = ancestor.join(name);
-                if file.exists() && typos_cli::config::Config::from_file(&file)?.is_some() {
+                if file.exists()
+                    && typos_cli::config::Config::from_file(&file)
+                        .with_context(|| format!("invalid config {}", file.display()))?
+                        .is_some()
+                {
                     let mut seen = file.as_os_str().as_encoded_bytes().to_vec();
                     seen.extend_from_slice(&std::fs::read(&file)?);
                     return Ok(twox_hash::XxHash3_128::oneshot(&seen));
@@ -157,6 +161,7 @@ mod checker {
                 } else {
                     (path, None)
                 };
+                let config = config_key(&dir)?;
                 engine.init_dir(&dir)?;
                 locales.extend([(dir.clone(), Locales::new(&engine.load_config(&dir)?))]);
                 let walk = engine.walk(&dir);
@@ -173,7 +178,7 @@ mod checker {
                         git: walk.ignore_vcs(),
                         parents: walk.ignore_parent(),
                     },
-                    config: config_key(&dir)?,
+                    config,
                     dir,
                     file,
                 });

@@ -276,6 +276,18 @@ impl Inside<'_> {
         } else {
             folder.layer.clone()
         };
+        if self.walk.chooses_files {
+            for found in names.iter().filter(|found| found.kind.is_symlink()) {
+                let path = dir.join(&found.name);
+                if (self.walk.wants)(&path)
+                    && std::fs::metadata(&path)
+                        .is_err_and(|error| error.kind() == std::io::ErrorKind::NotFound)
+                    && !self.ignored(layer.as_ref(), &path, found)
+                {
+                    crate::skipped::asked(&path, crate::skipped::BROKEN_LINK);
+                }
+            }
+        }
         let entries = names
             .iter()
             .filter(|found| found.kind.is_dir() || is_regular_file(found.kind))

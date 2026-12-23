@@ -10,7 +10,7 @@ use super::lint_cache::{Dependency, Linted};
 use super::managed::{Archive, Asset, Tool};
 use super::{Found, run_tool_with};
 #[derive(Debug, Clone, serde::Deserialize, schemars::JsonSchema)]
-#[serde(untagged)]
+#[serde(untagged, expecting = "expected a string or a number")]
 pub(crate) enum Setting {
     Text(String),
     Integer(i64),

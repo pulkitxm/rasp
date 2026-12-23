@@ -200,6 +200,10 @@ impl Parsed {
     }
 }
 
+fn is_there(path: &Path) -> bool {
+    path.is_file() || (path.is_symlink() && !path.exists())
+}
+
 fn load_file(path: &Path, reporter: &mut Reporter<'_>) -> Result<Parsed> {
     let text =
         std::fs::read_to_string(path).with_context(|| format!("cannot read {}", path.display()))?;
@@ -316,7 +320,7 @@ pub(crate) fn check(args: &CheckArgs) -> Result<ExitCode> {
         .map_or_else(|| root.join(".env.schema"), |s| root.join(s));
     let mut vars = BTreeMap::new();
     let mut files_checked = 0;
-    if schema_path.is_file() {
+    if is_there(&schema_path) {
         files_checked += 1;
         let text = std::fs::read_to_string(&schema_path)?;
         let (parsed, errors) = spec::parse_schema(&text);
@@ -360,7 +364,7 @@ pub(crate) fn check(args: &CheckArgs) -> Result<ExitCode> {
     let base_path = root.join(".env");
     let base = parsed.iter().find(|p| p.path == base_path);
     let unchecked_base = match base {
-        None if base_path.is_file() => Some(load_file(
+        None if is_there(&base_path) => Some(load_file(
             &base_path,
             &mut Reporter {
                 root: &root,
@@ -401,7 +405,7 @@ pub(crate) fn check(args: &CheckArgs) -> Result<ExitCode> {
         .example
         .as_ref()
         .map_or_else(|| root.join(".env.example"), |e| root.join(e));
-    if example_path.is_file() {
+    if is_there(&example_path) {
         files_checked += 1;
         let example = load_file(&example_path, &mut reporter)?;
         let documented = example.keys();

@@ -25,7 +25,10 @@ pub(crate) struct UrlPack {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, JsonSchema)]
-#[serde(untagged)]
+#[serde(
+    untagged,
+    expecting = "expected the name of a pack, or a table with a `url`"
+)]
 pub(crate) enum PackEntry {
     Spec(String),
     Url(UrlPack),

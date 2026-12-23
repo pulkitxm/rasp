@@ -6,7 +6,10 @@ use serde::Deserialize;
 use serde_json::{Map, Value, json};
 
 #[derive(Debug, Clone, Deserialize, JsonSchema)]
-#[serde(untagged)]
+#[serde(
+    untagged,
+    expecting = "expected the name of a type, or a table with a `type`"
+)]
 pub(crate) enum Field {
     Short(String),
     Full(Box<FieldSpec>),

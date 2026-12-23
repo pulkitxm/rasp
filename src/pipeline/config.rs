@@ -68,7 +68,10 @@ impl Step {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize, JsonSchema)]
-#[serde(untagged)]
+#[serde(
+    untagged,
+    expecting = "expected true, false, or a list of package names"
+)]
 pub(crate) enum Workspaces {
     All(bool),
     Only(Vec<String>),
@@ -155,7 +158,10 @@ impl Task {
 }
 
 #[derive(Debug, Clone, Default, Deserialize, Serialize, JsonSchema)]
-#[serde(deny_unknown_fields)]
+#[serde(
+    deny_unknown_fields,
+    expecting = "a table such as { tasks = [\"check\", \"test\"] }"
+)]
 pub(crate) struct Pipeline {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(crate) description: Option<String>,

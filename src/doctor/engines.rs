@@ -8,6 +8,7 @@ use serde_json::{Map, Value};
 use super::merge::Effective;
 use crate::config::Config;
 use crate::diagnostic::{Diagnostic, Severity};
+use crate::skipped::Skipped;
 
 pub(crate) fn ignored(effective: &Effective, project: &Config) -> Vec<String> {
     let mut ignored = effective.ignore_patterns.clone();
@@ -129,6 +130,8 @@ impl Files {
 pub(crate) struct Collected {
     pub(crate) diagnostics: Vec<Diagnostic>,
     pub(crate) engines: Vec<EngineRun>,
+    pub(crate) failed: Vec<String>,
+    pub(crate) skipped: Vec<Skipped>,
 }
 
 impl Collected {
@@ -155,11 +158,12 @@ pub(crate) fn run(
     effective: &Effective,
 ) -> Collected {
     let mut collected = Collected::default();
-    collected.record(
-        "rasp",
-        Some(env!("CARGO_PKG_VERSION").to_owned()),
-        native(root, paths, effective, files),
-    );
+    let native = native(root, paths, effective, files).map(|outcome| {
+        collected.failed = crate::agents::unchecked(&outcome);
+        collected.skipped = outcome.skipped;
+        outcome.diagnostics
+    });
+    collected.record("rasp", Some(env!("CARGO_PKG_VERSION").to_owned()), native);
     match &effective.oxlint {
         Some(_) if files.scripts == 0 => collected.engines.push(EngineRun::skipped(
             "oxlint",
@@ -203,7 +207,7 @@ fn native(
     paths: &[PathBuf],
     effective: &Effective,
     files: &Files,
-) -> Result<Vec<Diagnostic>> {
+) -> Result<crate::engine::Outcome> {
     let mut rules = toml::Table::new();
     for (rule, setting) in &effective.native {
         drop(rules.insert(rule.clone(), to_toml(setting)?));
@@ -260,7 +264,7 @@ fn native(
     let config: Config = toml::Value::Table(table)
         .try_into()
         .context("the packs' native rules are not valid rasp rules")?;
-    let outcome = crate::engine::run(
+    let mut outcome = crate::engine::run(
         &crate::engine::Request {
             root,
             config: &config,
@@ -272,8 +276,7 @@ fn native(
         &|_| {},
     )?;
     crate::agents::warn_unchecked(&outcome);
-    Ok(outcome
-        .diagnostics
+    outcome.diagnostics = std::mem::take(&mut outcome.diagnostics)
         .into_iter()
         .map(|mut diagnostic| {
             if let Some(id) = diagnostic.rule.strip_prefix("custom/")
@@ -284,7 +287,8 @@ fn native(
             diagnostic.source = Some("rasp".to_owned());
             diagnostic
         })
-        .collect())
+        .collect();
+    Ok(outcome)
 }
 
 pub(crate) fn rule_id(raw: &str) -> String {
