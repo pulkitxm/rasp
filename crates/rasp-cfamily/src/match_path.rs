@@ -15,19 +15,16 @@ pub fn match_file_path(pattern: &[u8], file_path: &[u8]) -> bool {
         return false;
     }
 
-    let end_of_pattern = pattern.len();
-    let end = file_path.len();
     let mut i = 0;
     let mut j = 0;
-    while j < end {
-        if i == end_of_pattern {
+    while let Some(&current) = file_path.get(j) {
+        let Some(&symbol) = pattern.get(i) else {
             return false;
-        }
-        let current = file_path[j];
-        match pattern[i] {
+        };
+        match symbol {
             b'\\' => {
                 i += 1;
-                if i == end_of_pattern || current != pattern[i] {
+                if pattern.get(i) != Some(&current) {
                     return false;
                 }
             }
@@ -37,35 +34,36 @@ pub fn match_file_path(pattern: &[u8], file_path: &[u8]) -> bool {
                 }
             }
             b'*' => {
-                let mut globstar = i == 0 || pattern[i - 1] == b'/';
-                let first_star = i;
-                while i < end_of_pattern && pattern[i] == b'*' {
-                    i += 1;
-                }
-                if i - first_star != 2 {
-                    globstar = false;
-                }
-                let next_separator = file_path[j..]
+                let starts_component = i
+                    .checked_sub(1)
+                    .is_none_or(|before| pattern.get(before) == Some(&b'/'));
+                let stars = pattern.iter().skip(i).take_while(|&&byte| byte == b'*');
+                let stars = stars.count();
+                i += stars;
+                let mut globstar = starts_component && stars == 2;
+                let next_separator = file_path
                     .iter()
+                    .skip(j)
                     .position(|&byte| byte == b'/')
                     .map(|position| j + position);
-                if i == end_of_pattern {
+                let Some(mut after) = pattern.get(i) else {
                     return globstar || next_separator.is_none();
-                }
-                if pattern[i] != b'/' {
-                    if pattern[i] == b'\\' {
+                };
+                if *after != b'/' {
+                    if *after == b'\\' {
                         i += 1;
-                        if i == end_of_pattern {
+                        let Some(escaped) = pattern.get(i) else {
                             return false;
-                        }
+                        };
+                        after = escaped;
                     }
                     globstar = false;
                 }
                 let mut skipped_to_separator = false;
-                if pattern[i] == b'/' {
+                if *after == b'/' {
                     if globstar {
                         i += 1;
-                        if i == end_of_pattern {
+                        if i == pattern.len() {
                             return path_back == b'/';
                         }
                     } else {
@@ -77,19 +75,23 @@ pub fn match_file_path(pattern: &[u8], file_path: &[u8]) -> bool {
                     }
                 }
                 if !skipped_to_separator {
-                    let rest = &pattern[i..];
-                    while j < end && (globstar || file_path[j] != b'/') {
-                        if match_file_path(rest, &file_path[j..]) {
+                    let rest = pattern.get(i..).unwrap_or_default();
+                    let mut path = file_path.get(j..).unwrap_or_default();
+                    while let [first, after @ ..] = path
+                        && (globstar || *first != b'/')
+                    {
+                        if match_file_path(rest, path) {
                             return true;
                         }
-                        j += 1;
+                        path = after;
                     }
                     return false;
                 }
             }
             b'[' => {
                 if let Some(close) = bracket_end(pattern, i) {
-                    if current == b'/' || !matches_bracket(&pattern[i + 1..close], current) {
+                    let set = pattern.get(i + 1..close).unwrap_or_default();
+                    if current == b'/' || !matches_bracket(set, current) {
                         return false;
                     }
                     i = close + 1;
@@ -110,36 +112,32 @@ pub fn match_file_path(pattern: &[u8], file_path: &[u8]) -> bool {
         j += 1;
     }
 
-    pattern[i..].iter().all(|&byte| byte == b'*')
+    pattern.iter().skip(i).all(|&byte| byte == b'*')
 }
 
 fn bracket_end(pattern: &[u8], open: usize) -> Option<usize> {
-    let end = pattern.len();
-    if !(open + 3 < end || (open + 3 == end && pattern[open + 1] != b'!')) {
+    let set = pattern.get(open + 1..)?;
+    if matches!(set, [] | [_] | [b'!', _]) {
         return None;
     }
-    let close = pattern[open + 1..]
-        .iter()
-        .position(|byte| matches!(byte, b']' | b'/'))
-        .map(|position| open + 1 + position)?;
-    (pattern[close] == b']' && close > open + 1).then_some(close)
+    let length = set.iter().position(|byte| matches!(byte, b']' | b'/'))?;
+    (set.get(length) == Some(&b']') && length > 0).then_some(open + 1 + length)
 }
 
 fn matches_bracket(set: &[u8], current: u8) -> bool {
-    let (negated, set) = match set {
+    let (negated, mut set) = match set {
         [b'!', rest @ ..] => (true, rest),
         _ => (false, set),
     };
-    let mut index = 0;
     let mut found = false;
-    while !found && index < set.len() {
-        if index + 2 < set.len() && set[index + 1] == b'-' {
-            found = set[index].cast_signed() <= current.cast_signed()
-                && current.cast_signed() <= set[index + 2].cast_signed();
-            index += 3;
+    while !found && let [low, after @ ..] = set {
+        if let [b'-', high, after @ ..] = after {
+            found = low.cast_signed() <= current.cast_signed()
+                && current.cast_signed() <= high.cast_signed();
+            set = after;
         } else {
-            found = current == set[index];
-            index += 1;
+            found = current == *low;
+            set = after;
         }
     }
     found != negated
@@ -269,7 +267,7 @@ pub fn is_ignored(path: &Path) -> bool {
     let mut ignored = false;
     for line in patterns.split(|&byte| byte == b'\n') {
         let line = trim(line);
-        if line.is_empty() || line[0] == b'#' {
+        if line.starts_with(b"#") {
             continue;
         }
         let (is_negated, pattern) = match line {
@@ -279,7 +277,7 @@ pub fn is_ignored(path: &Path) -> bool {
         if pattern.is_empty() {
             continue;
         }
-        let matched = if pattern[0] == b'/' {
+        let matched = if pattern.starts_with(b"/") {
             match_file_path(pattern, &path_name)
         } else {
             match_file_path(&anchored_pattern(&directory, pattern), &path_name)
