@@ -168,7 +168,7 @@ impl ToolFailure {
                 Problem::NotInstalled
             } else if error.downcast_ref::<crate::tools::FileFailure>().is_some() {
                 Problem::FileFailed
-            } else if error.downcast_ref::<FixFailure>().is_some() {
+            } else if error.is::<FixFailure>() || crate::tools::is_refused_fix(error) {
                 Problem::FixFailed
             } else if error.downcast_ref::<Unsaved>().is_some() {
                 Problem::Unsaved
