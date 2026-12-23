@@ -112,7 +112,7 @@ fn check_own_settings(config: &FluffConfig, text: &str) -> Result<()> {
     if !text.contains("-- sqlfluff:") && !text.contains("-- sqruff:") {
         return Ok(());
     }
-    settings::check_text(text)?;
+    settings::check_text(config, text)?;
     let mut own = config.clone();
     if own.process_raw_file_for_config(text).is_err() {
         return Ok(());

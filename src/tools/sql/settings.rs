@@ -25,10 +25,44 @@ pub(super) fn check_files(path: &Path) -> Result<()> {
     let raw = ConfigLoader
         .try_load_config_up_to_path(path, None, false)
         .map_err(|error| anyhow!("{}", error.value))?;
-    check_section(&mut Vec::new(), &raw)
+    check_section(&mut Vec::new(), &raw)?;
+    let parts = raw
+        .get("layout")
+        .and_then(|layout| layout.as_map()?.get("type")?.as_map());
+    for (part, options) in parts.into_iter().flatten() {
+        check_alignment(part, |option| {
+            options
+                .as_map()
+                .and_then(|options| options.get(option))
+                .or_else(|| layout_option(&DEFAULTS, part, option))
+        })?;
+    }
+    Ok(())
 }
 
-pub(super) fn check_text(text: &str) -> Result<()> {
+fn layout_option<'c>(config: &'c FluffConfig, part: &str, option: &str) -> Option<&'c Value> {
+    let parts = config.raw.get("layout")?.as_map()?.get("type")?.as_map()?;
+    parts.get(part)?.as_map()?.get(option)
+}
+
+fn check_alignment<'v>(part: &str, get: impl Fn(&str) -> Option<&'v Value>) -> Result<()> {
+    let aligned = ["spacing_before", "spacing_after", "spacing_within"]
+        .iter()
+        .any(|option| get(option).and_then(Value::as_string) == Some("align"));
+    if !aligned {
+        return Ok(());
+    }
+    for option in ["align_within", "align_scope", "alignment_coordinate_space"] {
+        if let Some(value) = get(option) {
+            let wanted = wanted_alignment(option, value.as_string());
+            refuse_unless(&["layout", "type", part, option], value, wanted)?;
+        }
+    }
+    Ok(())
+}
+
+pub(super) fn check_text(config: &FluffConfig, text: &str) -> Result<()> {
+    let mut layout: HashMap<(String, String), Value> = HashMap::new();
     for line in text.lines().map(str::trim) {
         let Some(directive) = line
             .strip_prefix("-- sqlfluff:")
@@ -44,6 +78,14 @@ pub(super) fn check_text(text: &str) -> Result<()> {
             [] | ["dialect"] => {}
             [name] => check(&["core", name], &value)?,
             names => check(names, &value)?,
+        }
+        if let ["layout", "type", part, option] = names.as_slice() {
+            drop(layout.insert(((*part).to_owned(), (*option).to_owned()), value));
+            check_alignment(part, |option| {
+                layout
+                    .get(&((*part).to_owned(), option.to_owned()))
+                    .or_else(|| layout_option(config, part, option))
+            })?;
         }
     }
     Ok(())
@@ -267,15 +309,22 @@ fn wanted_layout(option: &str, text: Option<&str>) -> Option<&'static str> {
         "keyword_line_position_exclusions" => {
             (text.is_some(), "names of clauses with commas between them")
         }
-        "align_within" | "align_scope" => (
-            text.is_some_and(is_part),
-            "the name of a part of a statement, such as `select_clause`",
-        ),
-        "alignment_coordinate_space" => (
+        _ => return None,
+    };
+    (!fits).then_some(wanted)
+}
+
+fn wanted_alignment(option: &str, text: Option<&str>) -> Option<&'static str> {
+    let (fits, wanted) = if option == "alignment_coordinate_space" {
+        (
             matches!(text, Some("source" | "templated")),
             "`source` or `templated`",
-        ),
-        _ => return None,
+        )
+    } else {
+        (
+            text.is_some_and(|text| text.parse::<SyntaxKind>().is_ok()),
+            "the name of a part of a statement, such as `select_clause`",
+        )
     };
     (!fits).then_some(wanted)
 }
@@ -399,7 +448,7 @@ mod tests {
                 lints(&config);
             }
         });
-        let own_refused = check_text(&own)
+        let own_refused = check_text(&plain, &own)
             .and_then(|()| {
                 plain
                     .process_raw_file_for_config(&own)
@@ -451,12 +500,44 @@ mod tests {
     #[test]
     fn names_the_setting_and_what_to_write() {
         assert_eq!(
-            check_text("-- sqruff:indentation:indent_unit:tabs")
+            check_text(&DEFAULTS, "-- sqruff:indentation:indent_unit:tabs")
                 .unwrap_err()
                 .to_string(),
             "the sqruff setting `indentation:indent_unit` cannot be `tabs`: write `space` or `tab`"
         );
-        assert!(check_text("-- sqlfluff:dialect:postgres\n-- sqlfluff:no:such:option:1").is_ok());
+        let harmless = "-- sqlfluff:dialect:postgres\n-- sqlfluff:no:such:option:1";
+        assert!(check_text(&DEFAULTS, harmless).is_ok());
+    }
+
+    #[test]
+    fn a_way_to_align_matters_only_where_something_is_aligned() {
+        let within = "-- sqlfluff:layout:type:comma:align_within:nothing\n";
+        let before = "-- sqlfluff:layout:type:comma:spacing_before:align\n";
+        let mended = "-- sqlfluff:layout:type:comma:align_within:select_clause\n";
+        for (lines, crashed) in [
+            (vec![within], false),
+            (vec![within, before], true),
+            (vec![before, within], true),
+            (vec![within, mended, before], false),
+            (vec![before], false),
+        ] {
+            let text = lines.concat();
+            assert_eq!(check_text(&DEFAULTS, &text).is_err(), crashed, "{text}");
+            let mut config = DEFAULTS.clone();
+            let read = crashes(|| drop(config.process_raw_file_for_config(&text)));
+            assert_eq!(read, crashed, "{text}");
+        }
+        for spacing in ["align", "single"] {
+            let folder = tempfile::tempdir().unwrap();
+            let settings = format!(
+                "[sqruff:layout:type:comma]\nalign_scope = none\nspacing_before = {spacing}\n"
+            );
+            std::fs::write(folder.path().join(".sqruff"), settings).unwrap();
+            let path = folder.path().join("a.sql");
+            let read = crashes(|| drop(FluffConfig::from_path(&path, None, false, None)));
+            assert_eq!(read, spacing == "align");
+            assert_eq!(check_files(&path).is_err(), read);
+        }
     }
 
     #[test]
