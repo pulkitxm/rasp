@@ -828,6 +828,8 @@ fn svelte_expressions_hold_quotes_and_braces_in_regexes_and_comments() {
         "<p>{one / 2} and {two / 3}, it's {(three + 1) / 4}</p>\n",
         "<p>{one /2} / {two}, it's</p>\n",
         "<p>{one /two}</p>\n",
+        "<p>{one! / 2} and {two! / 3}, it's {items[0]! / 4} or {load()! / 5}</p>\n",
+        "<p>{one++ / 2} and {two-- / 3}, it's</p>\n",
         "<p>{`${one ? \"}\" : `'${two}`}`}</p>\n",
         "{#each text.split(/ as '/) as part}\n  <p>{part}</p>\n{/each}\n",
         "{#each items.filter((item) => item !== \"}\") as item}\n  <p>{item}</p>\n{/each}\n",

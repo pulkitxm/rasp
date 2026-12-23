@@ -224,6 +224,36 @@ rasp prints the source.
 
 Checked with Python-Markdown 3.11.4 and pymdown-extensions 14.0.1.
 
+## Markdown: indented text below a template tag stays indented
+
+In documentation built with Liquid, Jekyll or a similar template language, a line such as `{% data steps.open_settings %}` stands for list items that are inserted when the page is built. A paragraph, picture, code block or list below it that is indented by two or three spaces then belongs to the last of these items. Prettier 3.10.3 does not know that, removes the indent, and the page shows the text outside the list, which also restarts the numbers.
+
+With the source:
+
+```text
+1. Open the page.
+{% data steps.open_settings %}
+
+   ![The settings](settings.png)
+
+1. Select **Save**.
+```
+
+Prettier prints:
+
+```text
+1. Open the page.
+{% data steps.open_settings %}
+
+![The settings](settings.png)
+
+1. Select **Save**.
+```
+
+rasp prints the source.
+
+This holds at the top level of a file, for every block below a line that is only a `{% %}` or `{{ }}` tag without an indent, up to the next heading. Indented text in other places loses its indent as in Prettier.
+
 ## Astro: text inside a component keeps its edge whitespace
 
 prettier-plugin-astro 1.1.2 lays out a component's direct text like element text: it drops whitespace at the edges and joins lines. Astro passes that text to the component's slot as written, so the plugin's layout changes the rendered page. rasp keeps a line break wherever the source has whitespace at an edge, and keeps text glued to a tag glued.
@@ -490,6 +520,34 @@ rasp prints:
     }
   </style>
 <![endif]-->
+```
+
+## Astro: the project decides which line breaks are spaces
+
+Astro 7 drops a line break between two tags. Astro 3 to 6, and `compressHTML: true` or `false` in any version, show it as a space. prettier-plugin-astro 1.1.2 assumes Astro 7 unless `astroCompressHTML` is set, so in an Astro 6 project it puts a space between two tags that touch. When the option is not set, rasp reads `compressHTML` from the nearest `astro.config`, else takes the default of the `astro` version in `package.json` or in the pnpm or Bun catalog it names.
+
+With `"astro": "^6.0.0"` and the source:
+
+```text
+<p>(<b>aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa</b><b>bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb</b>)</p>
+```
+
+prettier-plugin-astro prints a line break, which Astro 6 shows as a space:
+
+```text
+<p>
+  (<b>aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa</b>
+  <b>bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb</b>)
+</p>
+```
+
+rasp prints what the plugin prints with `astroCompressHTML: "html"`:
+
+```text
+<p>
+  (<b>aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa</b
+  ><b>bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb</b>)
+</p>
 ```
 
 ## HTML: Django and Jinja tags stay as written
@@ -1426,6 +1484,46 @@ Berlin
 ```
 
 Prettier prints the lines without the spaces. rasp prints them as they are.
+
+## Markdown: the line that opens a code block keeps its backslashes and entities
+
+Tools such as test runners and documentation generators read the text behind the opening fence themselves. Prettier 3.10.3 removes the backslash before a punctuation character there and replaces entities.
+
+With the source:
+
+````text
+```run id:\[a\] b&amp;c
+a
+```
+````
+
+Prettier prints the first line as ` ```run id:[a] b&c `. rasp prints it as written.
+
+## Vue: a function as event handler stays as written
+
+Vue calls a function that is the whole event handler. Prettier 3.10.3 moves a longer one to a line of its own and ends the statements in it with a `;`. Vue 3.5 reads a handler that holds a `;` as statements and does not call the function, and Vue 2.7 does not compile a function without a name that starts on a new line.
+
+With the source:
+
+```vue
+<button @click="function save(event) { send(event) }">Save</button>
+```
+
+Prettier prints:
+
+```vue
+<button
+  @click="
+    function save(event) {
+      send(event);
+    }
+  "
+>
+  Save
+</button>
+```
+
+and Vue 3.5 no longer calls `send`. rasp leaves the handler as it is. A function in parentheses is formatted and keeps them.
 
 ## Vue: a cast in an event handler has parentheses
 

@@ -159,6 +159,9 @@ pub enum ExpressionLayout {
     /// As a JSX spread attribute's argument, after its `...` (Astro's `{...a}`): in a group, in parens where JSX's is
     /// (a conditional, a binary, `as`: `{...(a ? b : c)}`).
     JsxSpread,
+    /// As a statement of an Angular event binding: in parens unless it calls or assigns (`(false)`, `a()`),
+    /// <https://github.com/prettier/prettier/blob/3.10.3/src/language-js/print/angular.js#L22-L31>.
+    AngularStatement,
 }
 
 /// What an embedded JS/TS part is embedded in: what its host does with the code.
@@ -183,9 +186,8 @@ pub struct JsEmbeddedIn {
     /// (`~`, which the host's code never holds, tells it from a `|` the code holds as written):
     /// it prints as the host writes it, the left side in no parens of its precedence (`a && b | p`), see `print/embedded/host_pipe.rs`.
     pub pipes: bool,
-    /// The host lays out the markup around the code as HTML, not as JSX (Astro's `html` / `none`, as `prettier-plugin-astro` prints them):
-    /// a hole of its markup (`format_to_ir`'s `preformatted`) hugs the code around it, in no parens when it breaks (`=> <li>…</li>`, `&& <b>…</b>`), as HTML has none.
-    pub markup_as_html: bool,
+    /// The lines after the first of a broken `a || b` that is all of the code are indented; else they align with it.
+    pub indents_operators: bool,
     /// The JSX elements in the code are the host's markup (Astro's `jsx`), which it reads so.
     pub jsx_markup: Option<JsxMarkup>,
     /// An attribute whose value holds Tailwind classes in the host's language when it is an expression, besides `class`, `className` and the listed ones,

@@ -1,12 +1,25 @@
-use oxc_formatter_core::{Condition, FormatElement, LineMode, PrintMode, Tag, TagKind};
+use std::collections::HashMap;
 
-pub(crate) fn single_line<'a>(elements: &[FormatElement<'a>]) -> Vec<FormatElement<'a>> {
+use oxc_allocator::{Allocator, ArenaVec};
+use oxc_formatter_core::{Condition, FormatElement, Interned, LineMode, PrintMode, Tag, TagKind};
+
+pub(crate) fn single_line<'a>(
+    allocator: &'a Allocator,
+    elements: &[FormatElement<'a>],
+) -> Vec<FormatElement<'a>> {
     let mut out = Vec::with_capacity(elements.len());
-    collapse(elements, &mut out);
+    collapse(allocator, elements, &mut HashMap::new(), &mut out);
     out
 }
 
-fn collapse<'a>(elements: &[FormatElement<'a>], out: &mut Vec<FormatElement<'a>>) {
+type Collapsed<'a> = HashMap<*const FormatElement<'a>, Interned<'a>>;
+
+fn collapse<'a>(
+    allocator: &'a Allocator,
+    elements: &[FormatElement<'a>],
+    collapsed: &mut Collapsed<'a>,
+    out: &mut Vec<FormatElement<'a>>,
+) {
     let mut skipped = 0_usize;
     for element in elements {
         if let FormatElement::Tag(tag) = element
@@ -28,21 +41,54 @@ fn collapse<'a>(elements: &[FormatElement<'a>], out: &mut Vec<FormatElement<'a>>
         match element {
             FormatElement::Line(LineMode::Soft) => {}
             FormatElement::Line(LineMode::SoftOrSpace) => out.push(FormatElement::Space),
-            FormatElement::Interned(contents) => collapse(contents, out),
+            FormatElement::Interned(contents) => {
+                let own = collapsed.get(&contents.as_ptr()).cloned();
+                let own = own.unwrap_or_else(|| {
+                    let mut own = Vec::with_capacity(contents.len());
+                    collapse(allocator, contents, collapsed, &mut own);
+                    let own = Interned::new(ArenaVec::from_iter_in(own, &allocator));
+                    collapsed.insert(contents.as_ptr(), own.clone());
+                    own
+                });
+                out.push(FormatElement::Interned(own));
+            }
             FormatElement::BestFitting(best_fitting) => {
-                let flat = best_fitting.most_flat();
-                let flat = match flat {
-                    [
-                        FormatElement::Tag(Tag::StartEntry),
-                        contents @ ..,
-                        FormatElement::Tag(Tag::EndEntry),
-                    ] => contents,
-                    contents => contents,
-                };
-                collapse(flat, out);
+                let expanded = best_fitting.most_expanded();
+                out.push(FormatElement::BestFitting(best_fitting.map_variants(
+                    allocator,
+                    |variant| {
+                        let mut own = Vec::with_capacity(variant.len());
+                        collapse(allocator, variant, collapsed, &mut own);
+                        if std::ptr::eq(variant, expanded) {
+                            space_arguments(&mut own);
+                        }
+                        ArenaVec::from_iter_in(own, &allocator).into_arena_slice()
+                    },
+                )));
             }
             element => out.push(element.clone()),
         }
+    }
+}
+
+fn space_arguments(call: &mut Vec<FormatElement<'_>>) {
+    let is_token = |element: &&FormatElement<'_>| !matches!(element, FormatElement::Tag(_));
+    while let Some(at) = call.iter().position(|element| is_token(&element))
+        && let Some(FormatElement::Interned(inner)) = call.get(at)
+    {
+        let inner = inner.clone();
+        drop(call.splice(at..=at, inner.iter().cloned()));
+    }
+    let opens = call.iter().find(is_token).is_some_and(|e| is_text(e, "("));
+    let closes = call.iter().rfind(is_token).is_some_and(|e| is_text(e, ")"));
+    if opens
+        && closes
+        && let Some(open) = call.iter().position(|element| is_text(element, "("))
+        && let Some(close) = call.iter().rposition(|element| is_text(element, ")"))
+        && open + 1 < close
+    {
+        call.insert(close, FormatElement::Space);
+        call.insert(open + 1, FormatElement::Space);
     }
 }
 

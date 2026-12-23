@@ -26,6 +26,7 @@ use oxc_formatter_toml::TomlFormatOptions;
 use oxc_formatter_yaml::{YamlFormatContext, YamlFormatOptions};
 use oxc_span::Span;
 
+use super::depth::{Syntax, is_too_deep};
 use super::options::Options;
 use super::template;
 
@@ -45,25 +46,75 @@ impl Language {
     pub(crate) fn embedded(name: &str) -> Option<Self> {
         let js = |ext| SourceType::from_extension(ext).ok().map(Self::Js);
         Some(match name {
-            "javascript" | "js" | "wxs" => return js("js"),
+            "javascript" | "js" | "node" | "_js" | "bones" | "es" | "es6" | "gs" | "jake"
+            | "jsb" | "jscad" | "jsfl" | "jslib" | "jsm" | "jspre" | "jss" | "njs" | "pac"
+            | "sjs" | "ssjs" | "xsjs" | "xsjslib" | "start.frag" | "end.frag" | "wxs" => {
+                return js("js");
+            }
             "jsx" => return js("jsx"),
             "typescript" | "ts" | "angular-ts" => return js("ts"),
-            "tsx" => return js("tsx"),
-            "json" => Self::Json(JsonVariant::Json),
-            "jsonc" => Self::Json(JsonVariant::Jsonc),
+            "tsx" | "typescriptreact" => return js("tsx"),
+            "json.stringify" | "geojson" | "jsonl" | "sarif" | "topojson" | "importmap" => {
+                Self::Json(JsonVariant::JsonStringify)
+            }
+            "json" | "4DForm" | "4DProject" | "avsc" | "gltf" | "har" | "ice"
+            | "JSON-tmLanguage" | "json.example" | "mcmeta" | "slnlaunch" | "tact" | "tfstate"
+            | "tfstate.backup" | "webapp" | "webmanifest" | "yy" | "yyp" => {
+                Self::Json(JsonVariant::Json)
+            }
+            "jsonc"
+            | "code-snippets"
+            | "code-workspace"
+            | "hujson"
+            | "sublime-build"
+            | "sublime-color-scheme"
+            | "sublime-commands"
+            | "sublime-completions"
+            | "sublime-keymap"
+            | "sublime-macro"
+            | "sublime-menu"
+            | "sublime-mousemap"
+            | "sublime-project"
+            | "sublime-settings"
+            | "sublime-theme"
+            | "sublime-workspace"
+            | "sublime_metrics"
+            | "sublime_session" => Self::Json(JsonVariant::Jsonc),
             "json5" => Self::Json(JsonVariant::Json5),
-            "css" | "pcss" | "postcss" | "wxss" => Self::Css(CssVariant::Css),
+            "css" | "postcss" | "pcss" | "wxss" => Self::Css(CssVariant::Css),
             "scss" => Self::Css(CssVariant::Scss),
-            "less" => Self::Css(CssVariant::Less),
-            "yaml" | "yml" => Self::Yaml,
-            "markdown" | "md" => Self::Markdown,
+            "less" | "less-css" => Self::Css(CssVariant::Less),
+            "yaml" | "yml" | "mir" | "reek" | "rviz" | "sublime-syntax" | "syntax"
+            | "yaml-tmlanguage" | "yaml.sed" | "yml.mysql" => Self::Yaml,
+            "markdown" | "md" | "pandoc" | "livemd" | "mdown" | "mdwn" | "mkd" | "mkdn"
+            | "mkdown" | "ronn" | "scd" | "workbook" => Self::Markdown,
             "graphql" | "gql" | "graphqls" => Self::Graphql,
-            "html" => Self::Html(HtmlishVariant::Html),
-            "angular-html" | "angular" => Self::Html(HtmlishVariant::Angular),
+            "html" | "hta" | "htm" | "html.hl" | "inc" | "xht" => Self::Html(HtmlishVariant::Html),
+            "angular-html" | "angular" | "xhtml" | "component.html" => {
+                Self::Html(HtmlishVariant::Angular)
+            }
             "vue" => Self::Html(HtmlishVariant::Vue),
             "astro" => Self::Html(HtmlishVariant::Astro),
             other => return SourceType::from_extension(other).ok().map(Self::Js),
         })
+    }
+
+    fn syntax(self) -> Syntax {
+        match self {
+            Self::Js(source_type) => Syntax::Script {
+                jsx: source_type.is_jsx(),
+            },
+            Self::Json(_) => Syntax::Script { jsx: false },
+            Self::Css(_) => Syntax::Css,
+            Self::Yaml => Syntax::Yaml,
+            Self::Markdown => Syntax::Markdown,
+            Self::Toml => Syntax::Toml,
+            Self::Graphql => Syntax::Graphql,
+            Self::Html(HtmlishVariant::Astro) => Syntax::Astro,
+            Self::Html(variant) => Syntax::Markup {
+                expressions: !matches!(variant, HtmlishVariant::Html | HtmlishVariant::Xhtml),
+            },
+        }
     }
 }
 
@@ -138,7 +189,11 @@ pub(crate) fn verbatim_lines(markdown: &str, is_fragment: fn(&str) -> bool) -> V
 }
 
 pub(crate) fn format(options: &Options, language: Language, text: &str) -> Result<String> {
-    format_with(&Arc::new(Settings::new(options, text)), language, text)
+    let mut settings = Settings::new(options, text);
+    settings.js.arrow_type_parameter_comma =
+        matches!(language, Language::Html(variant) if variant != HtmlishVariant::Astro);
+    settings.js_fragment.arrow_type_parameter_comma = settings.js.arrow_type_parameter_comma;
+    format_with(&Arc::new(settings), language, text)
 }
 
 pub(super) fn session<'a>(settings: &Arc<Settings>, allocator: &'a Allocator) -> FormatSession<'a> {
@@ -314,7 +369,7 @@ fn dispatch<'a>(
         return DispatchResponse::PreserveOriginal;
     };
     let text = request.text;
-    if breaks_template_tags(settings, request, language) {
+    if is_too_deep(text, language.syntax()) || breaks_template_tags(settings, request, language) {
         return DispatchResponse::PreserveOriginal;
     }
     let ir: Result<EmbeddedIr<'a>, EmbeddedError> = match language {
@@ -553,11 +608,14 @@ fn angular_root(part: JsInAngularTemplate) -> (JsRoot, JsEmbeddedIn) {
             host_suffix: part.suffix_len(),
             ..expression(ExpressionLayout::Hug { literals: true })
         },
-        JsInAngularTemplate::AttributePiece { tailwind_classes } => ExpressionRoot {
+        JsInAngularTemplate::AttributePiece {
+            tailwind_classes, ..
+        } => ExpressionRoot {
             tailwind_classes,
             ..expression(ExpressionLayout::Bare)
         },
-        JsInAngularTemplate::BlockPiece => expression(ExpressionLayout::Bare),
+        JsInAngularTemplate::Statement => expression(ExpressionLayout::AngularStatement),
+        JsInAngularTemplate::BlockPiece { .. } => expression(ExpressionLayout::Bare),
     };
     (
         JsRoot::Expression(root),
@@ -566,6 +624,7 @@ fn angular_root(part: JsInAngularTemplate) -> (JsRoot, JsEmbeddedIn) {
             inlines_code: false,
             template_expressions_only: true,
             pipes: true,
+            indents_operators: part.indents_operators(),
             ..JsEmbeddedIn::default()
         },
     )
@@ -574,12 +633,10 @@ fn angular_root(part: JsInAngularTemplate) -> (JsRoot, JsEmbeddedIn) {
 fn astro_root(part: JsInAstroExpression) -> (JsRoot, JsEmbeddedIn) {
     let JsInAstroExpression {
         position,
-        markup_as_html,
         tailwind_classes,
     } = part;
     let embedded_in = JsEmbeddedIn {
         inlines_code: true,
-        markup_as_html,
         jsx_markup: Some(JsxMarkup {
             children: JsInAstroExpression::MARKUP_CHILDREN,
             reads_raw_text: JsInAstroExpression::READS_RAW_TEXT,

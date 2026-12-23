@@ -64,6 +64,12 @@ impl<'a> HostText<'a> {
             .is_some_and(|at| self.preformatted.comments.binary_search(&at).is_ok())
     }
 
+    pub(crate) fn is_unparenthesized(&self, start: u32) -> bool {
+        start
+            .checked_sub(self.shift)
+            .is_some_and(|at| self.preformatted.unparenthesized.binary_search(&at).is_ok())
+    }
+
     /// The host's IR for the node starting at program offset `start`, if any, marked written.
     pub(crate) fn take_markup(&mut self, start: u32) -> Option<&'a [FormatElement<'a>]> {
         let i = self.part_index(start)?;
@@ -171,6 +177,10 @@ impl<'ast> JsFormatContext<'ast> {
         self.embedding.embedded_in.pipes
     }
 
+    pub(crate) fn indents_operators(&self) -> bool {
+        self.embedding.embedded_in.indents_operators
+    }
+
     pub(crate) fn set_host_text(&mut self, host_text: HostText<'ast>) {
         self.embedding.host_text = Some(host_text);
     }
@@ -182,12 +192,6 @@ impl<'ast> JsFormatContext<'ast> {
 
     pub(crate) fn host_text_mut(&mut self) -> Option<&mut HostText<'ast>> {
         self.embedding.host_text.as_mut()
-    }
-
-    /// The host prints its markup as HTML ([`crate::JsEmbeddedIn::markup_as_html`]).
-    #[inline]
-    pub(crate) fn markup_as_html(&self) -> bool {
-        self.embedding.embedded_in.markup_as_html
     }
 
     /// The host's markup children element ([`crate::JsxMarkup::children`]).

@@ -162,7 +162,9 @@ impl<'a> Printer<'a, '_> {
             single_quote: js.single_quote,
         };
         match self.formatted(code, text) {
-            Some(elements) if js.single_line => Doc::Code(code::single_line(&elements)),
+            Some(elements) if js.single_line => {
+                Doc::Code(code::single_line(self.allocator, &elements))
+            }
             Some(elements) => Doc::Code(elements),
             None => as_written(text),
         }
@@ -200,7 +202,7 @@ impl<'a> Printer<'a, '_> {
         let pattern = self
             .formatted(function, self.text(&format!("({text}\n) => 0")))
             .and_then(|elements| {
-                let mut elements = code::single_line(&elements);
+                let mut elements = code::single_line(self.allocator, &elements);
                 let has_suffix = elements.iter().any(code::is_line_comment);
                 (!has_suffix && code::strip_arrow(&mut elements)).then_some(Doc::Code(elements))
             });
@@ -595,7 +597,7 @@ impl<'a> Printer<'a, '_> {
                         && (next.inline && !node.ends_with_line_breaks(1)
                             || next.block && !node.ends_with_line_breaks(2))
                     {
-                        pending_space = !previous.block;
+                        pending_space = !previous.block || !current.blank;
                         node.trim_end();
                     }
                 }
@@ -720,6 +722,9 @@ impl<'a> Printer<'a, '_> {
             }
             Kind::Element(element) => self.element(node.start, node.end, *element, place),
             Kind::Part(part) => self.part(&part, false),
+            Kind::Expression(code) if place.pre && code.contains("//") => {
+                self.raw(node.start, node.end)
+            }
             Kind::Expression(code) => self.braced("{", code),
             Kind::Tag(TagName::Html, code) => self.braced("{@html ", code),
             Kind::Tag(TagName::Render, code) => self.braced("{@render ", code),
@@ -877,7 +882,10 @@ impl<'a> Printer<'a, '_> {
                 .is_some_and(|nodes| nodes.iter().any(|node| !node.is_blank_text()))
         };
         let has_pending = filled(&block.pending);
-        let has_then = filled(&block.then) || block.then.is_some() && block.value.is_some();
+        let destructures = block
+            .value
+            .is_some_and(|value| !pattern::is_identifier(value));
+        let has_then = filled(&block.then) || block.then.is_some() && destructures;
         let expression = self.js(block.expression, js);
         let value = self.pattern(block.value);
         let error = self.pattern(block.error);

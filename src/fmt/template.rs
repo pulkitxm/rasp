@@ -157,7 +157,10 @@ enum Braces {
     FluidInCode,
 }
 
-const CLOSINGS: [&str; 4] = ["%}", "#}", "}}}", "}}"];
+const CLOSINGS: [&str; 7] = ["%}", "#}", "}}}", "}}", "*/", "--}}", "--~}}"];
+const DOUBLE: usize = 3;
+const BLOCK_COMMENT_END: usize = 4;
+const RAW_COMMENT_ENDS: [usize; 2] = [5, 6];
 
 #[derive(Debug, Default)]
 struct Tags {
@@ -188,7 +191,29 @@ impl Tags {
             return None;
         };
         let closing = CLOSINGS.get(kind)?;
-        Some(self.closing(text, kind, start + closing.len())? + closing.len())
+        let mut from = start + closing.len();
+        if kind == DOUBLE {
+            from = self.comment_end(text, from).unwrap_or(from);
+        }
+        Some(self.closing(text, kind, from)? + closing.len())
+    }
+
+    fn comment_end(&mut self, text: &str, from: usize) -> Option<usize> {
+        let opened = text
+            .get(from..)?
+            .trim_start_matches(['-', '~'])
+            .trim_start();
+        let at = text.len() - opened.len();
+        if opened.starts_with("/*") {
+            self.closing(text, BLOCK_COMMENT_END, at)
+        } else if opened.starts_with("!--") {
+            RAW_COMMENT_ENDS
+                .into_iter()
+                .filter_map(|kind| self.closing(text, kind, at))
+                .min()
+        } else {
+            None
+        }
     }
 
     fn closing(&mut self, text: &str, kind: usize, from: usize) -> Option<usize> {

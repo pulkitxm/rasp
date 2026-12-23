@@ -295,3 +295,19 @@ fn many_unclosed_tags_and_backslashes_are_read_once() {
     );
     assert!(html(&backslashes).starts_with("<script>\n  a =\n    \"\\\\"));
 }
+
+#[test]
+fn a_comment_ends_at_its_own_end() {
+    for comment in [
+        "{{/* <li {{ if .A }}class=\"x\"{{ end }}><b>a</li> */}}",
+        "{{- /* {{ .A }}</li> */ -}}",
+        "{{!-- {{ a }}</li> --}}",
+        "{{!-- {{ a }}</li> --~}} {{!-- {{ b }}</li> --}}",
+        "{{/* a  \"b */}}",
+    ] {
+        assert_eq!(
+            html(&format!("<ul>\n    <li>c</li>\n    {comment}\n</ul>\n")),
+            format!("<ul>\n  <li>c</li>\n  {comment}\n</ul>\n")
+        );
+    }
+}

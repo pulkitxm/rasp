@@ -196,12 +196,10 @@ impl<'a, 'b> BinaryLikeExpression<'a, 'b> {
             // An embedded expression's root, which the host's delimiters indent (apps/oxfmt/DIVERGENCES.md#js-in-vue-bitwise-or),
             // but for a pipe chain, which indents its pipes as Prettier does
             parent if f.context().is_embedded_root(parent) => {
-                !self.is_pipe(f)
+                !f.context().indents_operators()
+                    && !self.is_pipe(f)
                     && !matches!(self, Self::BinaryExpression(binary) if binary.operator == BinaryOperator::BitwiseOR)
             }
-            // A pipe's left side, laid out as the same code without the pipe
-            parent if host_pipe::is_left_of_pipe(self.span(), parent, f) => self
-                .should_not_indent_if_parent_indents(host_pipe::outside_pipe_chain(parent, f), f),
             // The parent already indents a broken expression
             AstNodes::ReturnStatement(_)
             | AstNodes::ThrowStatement(_)

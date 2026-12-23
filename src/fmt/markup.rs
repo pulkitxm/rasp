@@ -79,7 +79,9 @@ mod embed {
 
     impl<'a> Embedder<'a> {
         pub(super) fn new(options: &Options, text: &str, allocator: &'a Allocator) -> Self {
-            let settings = Arc::new(Settings::new(options, text));
+            let mut settings = Settings::new(options, text);
+            settings.js.arrow_type_parameter_comma = true;
+            let settings = Arc::new(settings);
             let session = oxc::session(&settings, allocator);
             Self { settings, session }
         }

@@ -193,6 +193,8 @@ pub(crate) struct Options {
     pub(crate) html_whitespace_sensitivity: Option<WhitespaceSensitivity>,
     #[serde(rename = "astroCompressHTML")]
     pub(crate) astro_compress_html: Option<AstroCompressHtml>,
+    pub(crate) astro_allow_shorthand: Option<bool>,
+    pub(crate) astro_skip_frontmatter: Option<bool>,
     pub(crate) vue_indent_script_and_style: Option<bool>,
     pub(crate) svelte_indent_script_and_style: Option<bool>,
     pub(crate) svelte_sort_order: Option<SvelteSortOrder>,
@@ -225,6 +227,8 @@ pub(crate) struct FmtOptions {
     prose_wrap: Option<ProseWrap>,
     html_whitespace_sensitivity: Option<WhitespaceSensitivity>,
     astro_compress_html: Option<AstroCompressHtml>,
+    astro_allow_shorthand: Option<bool>,
+    astro_skip_frontmatter: Option<bool>,
     vue_indent_script_and_style: Option<bool>,
     svelte_indent_script_and_style: Option<bool>,
     svelte_sort_order: Option<SvelteSortOrder>,
@@ -256,6 +260,8 @@ pub(crate) const PRETTIER_KEYS: &[&str] = &[
     "proseWrap",
     "htmlWhitespaceSensitivity",
     "astroCompressHTML",
+    "astroAllowShorthand",
+    "astroSkipFrontmatter",
     "vueIndentScriptAndStyle",
     "svelteIndentScriptAndStyle",
     "svelteSortOrder",
@@ -278,6 +284,14 @@ impl Options {
             } else if !IGNORED_KEYS.contains(&key.as_str()) {
                 notes.push(format!("option `{key}` is not supported and was ignored"));
             }
+        }
+        let compress_html = match known.get("astroCompressHTML") {
+            Some(Value::Bool(true)) => Some("html"),
+            Some(Value::Bool(false)) => Some("none"),
+            _ => None,
+        };
+        if let Some(name) = compress_html {
+            drop(known.insert("astroCompressHTML".to_owned(), name.into()));
         }
         let mut options = Self::default();
         for (key, value) in known {
@@ -333,6 +347,8 @@ impl Options {
             prose_wrap,
             html_whitespace_sensitivity,
             astro_compress_html,
+            astro_allow_shorthand,
+            astro_skip_frontmatter,
             vue_indent_script_and_style,
             svelte_indent_script_and_style,
             svelte_sort_order,
@@ -365,6 +381,8 @@ impl Options {
             prose_wrap: rasp.prose_wrap,
             html_whitespace_sensitivity: rasp.html_whitespace_sensitivity,
             astro_compress_html: rasp.astro_compress_html,
+            astro_allow_shorthand: rasp.astro_allow_shorthand,
+            astro_skip_frontmatter: rasp.astro_skip_frontmatter,
             vue_indent_script_and_style: rasp.vue_indent_script_and_style,
             svelte_indent_script_and_style: rasp.svelte_indent_script_and_style,
             svelte_sort_order: rasp.svelte_sort_order,
@@ -658,8 +676,11 @@ mod oxc_mapping {
                 Some(AstroCompressHtml::None) => Compress::None,
                 Some(AstroCompressHtml::Jsx) | None => Compress::Jsx,
             };
+            options.astro_allow_shorthand = self.astro_allow_shorthand;
+            options.astro_skip_frontmatter = self.astro_skip_frontmatter.unwrap_or(false);
             options.bracket_same_line = self.bracket_same_line.unwrap_or(false);
             options.single_attribute_per_line = self.single_attribute_per_line.unwrap_or(false);
+            options.jsx_single_quote = self.jsx_single_quote.unwrap_or(false);
             options.vue_indent_script_and_style = self.vue_indent_script_and_style.unwrap_or(false);
             options
         }

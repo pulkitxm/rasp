@@ -1,4 +1,6 @@
 #[cfg(feature = "js")]
+mod astro;
+#[cfg(feature = "js")]
 mod biome;
 pub(crate) mod depth;
 pub(crate) mod discover;
@@ -318,6 +320,7 @@ fn depth_syntax(kind: Kind, path: &Path) -> Option<depth::Syntax> {
         Group::Toml => depth::Syntax::Toml,
         Group::Graphql => depth::Syntax::Graphql,
         Group::Markdown => depth::Syntax::Markdown,
+        Group::Html if ext == "astro" => depth::Syntax::Astro,
         Group::Html => depth::Syntax::Markup {
             expressions: !matches!(ext.as_str(), "html" | "htm" | "hta" | "xhtml" | "xht"),
         },
@@ -387,9 +390,7 @@ fn format_or_leave(
     if is_xml(path, text) || is_machine_description(path, text) {
         return Ok(text.to_owned());
     }
-    if depth_syntax(kind, path)
-        .is_some_and(|syntax| depth::nesting(text, syntax) > depth::MAX_NESTING)
-    {
+    if depth_syntax(kind, path).is_some_and(|syntax| depth::is_too_deep(text, syntax)) {
         bail!(
             "nested more than {} levels deep, too deep to format",
             depth::MAX_NESTING

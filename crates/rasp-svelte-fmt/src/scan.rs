@@ -22,6 +22,8 @@ enum Before {
     Operator,
 }
 
+const HEAD_WORDS: [&str; 4] = ["if", "while", "for", "with"];
+
 const OPERATOR_WORDS: [&str; 13] = [
     "return",
     "typeof",
@@ -44,6 +46,7 @@ struct Scanner<'t> {
     at: usize,
     before: Before,
     angles: usize,
+    head: bool,
     scan: Scan,
 }
 
@@ -54,6 +57,7 @@ pub(crate) fn scan(text: &str, start: usize) -> Option<Scan> {
         at: start,
         before: Before::Operator,
         angles: 0,
+        head: false,
         scan: Scan::default(),
     };
     scanner.run(b'}')?;
@@ -68,6 +72,7 @@ pub(crate) fn scan_all(text: &str) -> Option<Scan> {
         at: 0,
         before: Before::Operator,
         angles: 0,
+        head: false,
         scan: Scan::default(),
     };
     scanner.run(0)?;
@@ -85,31 +90,43 @@ impl Scanner<'_> {
     }
 
     fn run(&mut self, close: u8) -> Option<()> {
-        let mut stack: Vec<u8> = Vec::new();
+        let mut stack: Vec<(u8, bool)> = Vec::new();
         loop {
             let Some(&byte) = self.bytes.get(self.at) else {
                 return (close == 0 && stack.is_empty()).then_some(());
             };
+            let is_comment = byte == b'/' && matches!(self.peek(1), b'/' | b'*');
+            if !is_comment && !byte.is_ascii_whitespace() && !is_word_byte(byte) && byte != b'(' {
+                self.head = false;
+            }
             match byte {
                 b'}' if stack.is_empty() && close == b'}' => return Some(()),
                 b'(' | b'[' | b'{' => {
                     if stack.is_empty() && byte == b'(' {
                         self.scan.opens.push(self.at);
                     }
-                    stack.push(match byte {
+                    let close = match byte {
                         b'(' => b')',
                         b'[' => b']',
                         _ => b'}',
-                    });
+                    };
+                    let head = std::mem::take(&mut self.head) && byte == b'(';
+                    stack.push((close, head));
                     self.at += 1;
                     self.before = Before::Operator;
                 }
                 b')' | b']' | b'}' => {
-                    if stack.pop() != Some(byte) {
+                    let (close, head) = stack.pop()?;
+                    if close != byte {
                         return None;
                     }
                     self.at += 1;
-                    self.before = Before::Operand;
+                    self.head = false;
+                    self.before = if head {
+                        Before::Operator
+                    } else {
+                        Before::Operand
+                    };
                 }
                 b'\'' | b'"' => self.string(byte)?,
                 b'`' => self.template()?,
@@ -176,16 +193,21 @@ impl Scanner<'_> {
             .iter()
             .rev()
             .find(|byte| !byte.is_ascii_whitespace());
-        let is_property = previous == Some(&b'.')
-            && !self
-                .bytes
-                .get(..start)
-                .unwrap_or_default()
-                .trim_ascii_end()
-                .ends_with(b"...");
+        let is_property = previous == Some(&b'#')
+            || previous == Some(&b'.')
+                && !self
+                    .bytes
+                    .get(..start)
+                    .unwrap_or_default()
+                    .trim_ascii_end()
+                    .ends_with(b"...");
         if is_property {
+            self.head = false;
             self.before = Before::Operand;
             return;
+        }
+        if word != "await" {
+            self.head = HEAD_WORDS.contains(&word);
         }
         if top && self.before == Before::Operand {
             let found = match word {
