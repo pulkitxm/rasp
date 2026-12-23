@@ -4629,6 +4629,16 @@ if (/* prettier-ignore */ a(b,
  c) && dd) {}
 ";
 
+const JSX_IN_TYPE_CASTS: &str = "x = a ? /** @type {T} */ (c ? <d /> : <e />) : // c1
+// c2
+ null;
+x = a ? /** @type {T} */ (c ? <d /> : <e />) : null;
+x = aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa ? /** @type {T} */ (b ? <d /> : <e />) : ccccccccccccccccccccccccccccccc;
+x = a ? /** @type {T} */ (<d />) : // c1
+ null;
+x = a ? b : /** @type {T} */ (c ? <d /> : <e />);
+";
+
 const SHORT_CHAINS: &str = "res.status(401).json({ aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa: 1, bbbbbbbbbbbbbbbbbbbbbbbbbbbbbb: 2 });
 const a = { b: jest.fn().mockReturnValue({ aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa: () => 1, bbbbbbbbbbbbbbbbbbbb: 2 }) };
 this.a(1).json({ aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa: 1, bbbbbbbbbbbbbbbbbbbbbbbbbbbbbb: 2 });
@@ -6204,6 +6214,11 @@ fn nestled_comments_in_front_of_a_type_cast_stay_behind_the_operator() {
 #[test]
 fn an_ignored_expression_on_several_lines_does_not_break_what_is_around_it() {
     assert_matches_prettier("a.js", IGNORED_EXPRESSIONS_ON_SEVERAL_LINES);
+}
+
+#[test]
+fn jsx_in_a_type_cast_makes_no_jsx_conditional() {
+    assert_matches_prettier("a.jsx", JSX_IN_TYPE_CASTS);
 }
 
 fn assert_keeps(name: &str, source: &str) {

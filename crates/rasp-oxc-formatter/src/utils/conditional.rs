@@ -200,7 +200,7 @@ impl<'a> FormatConditionalLike<'a, '_> {
             }
             _ => {
                 let jsx_chain =
-                    f.context().source_type().is_jsx() && self.is_jsx_conditional_chain();
+                    f.context().source_type().is_jsx() && self.is_jsx_conditional_chain(f);
                 ConditionalLayout::Root { jsx_chain }
             }
         }
@@ -208,27 +208,32 @@ impl<'a> FormatConditionalLike<'a, '_> {
 
     /// Checks if this conditional expression contains JSX elements
     #[inline]
-    fn is_jsx_conditional_chain(&self) -> bool {
+    fn is_jsx_conditional_chain(&self, f: &JsFormatter<'_, '_>) -> bool {
         #[inline]
-        fn has_jsx_expression(expr: &Expression) -> bool {
+        fn has_jsx_expression(expr: &Expression, f: &JsFormatter<'_, '_>) -> bool {
             match expr {
-                Expression::JSXElement(_) | Expression::JSXFragment(_) => true,
-                Expression::ConditionalExpression(conditional) => recurse(conditional),
+                // Prettier does not look into the parentheses of a type cast
+                Expression::JSXElement(_) | Expression::JSXFragment(_) => {
+                    !is_cast_target(expr.span(), f)
+                }
+                Expression::ConditionalExpression(conditional) => {
+                    recurse(conditional, f) && !is_cast_target(expr.span(), f)
+                }
                 _ => false,
             }
         }
 
-        fn recurse(expr: &ConditionalExpression<'_>) -> bool {
-            has_jsx_expression(&expr.test)
-                || has_jsx_expression(&expr.consequent)
-                || has_jsx_expression(&expr.alternate)
+        fn recurse(expr: &ConditionalExpression<'_>, f: &JsFormatter<'_, '_>) -> bool {
+            has_jsx_expression(&expr.test, f)
+                || has_jsx_expression(&expr.consequent, f)
+                || has_jsx_expression(&expr.alternate, f)
         }
 
         let ConditionalLike::ConditionalExpression(conditional) = self.conditional else {
             return false; // Types can't contain JSX
         };
 
-        recurse(conditional)
+        recurse(conditional, f)
     }
 
     /// It is desired to add an extra indent if this conditional is a ConditionalExpression and is directly inside
@@ -421,6 +426,7 @@ impl<'a> FormatConditionalLike<'a, '_> {
             let is_nested_consequent = match self.conditional {
                 ConditionalLike::ConditionalExpression(conditional) => {
                     matches!(conditional.consequent, Expression::ConditionalExpression(_))
+                        && !is_cast_target(conditional.consequent.span(), f)
                 }
                 ConditionalLike::TSConditionalType(conditional) => {
                     matches!(conditional.true_type, TSType::TSConditionalType(_))
