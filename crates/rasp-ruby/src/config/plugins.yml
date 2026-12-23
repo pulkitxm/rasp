@@ -411,3 +411,6 @@ rubocop-erb: {}
 rubocop-haml: {}
 rubocop-slim: {}
 rubocop-on-rbs: {}
+standard-custom:
+  Standard/BlockSingleLineBraces:
+    Enabled: true

@@ -5,7 +5,7 @@ use std::sync::{Arc, LazyLock, Mutex, OnceLock, PoisonError};
 use anyhow::{Result, anyhow, bail};
 use rasp_ruby::config::{
     Config, ConfigError as LoadError, ConfigStore, Environment, Options as ConfigOptions,
-    Unsupported, Value,
+    Unsupported, Value, is_standard,
 };
 use rasp_ruby::cop::{Offense, Options, Severity as CopSeverity};
 use rasp_ruby::encoding;
@@ -251,7 +251,10 @@ impl Configs {
             let hint = hint.map_or_default(|hint| format!(" ({hint})"));
             ConfigError::new(PathBuf::from(&file), format!("{reason}{hint}"))
         });
-        if rubocop::is_chosen() || (config.is_err() && rubocop::available()) {
+        let is_standard = store
+            .config_path(path)
+            .is_some_and(|path| is_standard(&path));
+        if rubocop::is_chosen() || (config.is_err() && !is_standard && rubocop::available()) {
             return Ok(Engine::Installed(config));
         }
         let config = match config {
@@ -259,10 +262,11 @@ impl Configs {
             config => config?,
         };
         let gaps = gaps(&config);
-        if !gaps.is_empty() && rubocop::available() {
+        if !gaps.is_empty() && !is_standard && rubocop::available() {
             return Ok(Engine::Installed(Ok(config)));
         }
-        let locked = path.parent().and_then(|dir| self.locked_version(dir));
+        let dir = path.parent().filter(|_| !is_standard);
+        let locked = dir.and_then(|dir| self.locked_version(dir));
         if let Some(locked) = locked.filter(|version| version != VERSION) {
             if rubocop::available() && rubocop::version() == Some(&locked) {
                 return Ok(Engine::Installed(Ok(config)));
@@ -298,8 +302,13 @@ fn gaps(config: &Config) -> Vec<String> {
     let mut gaps = versions;
     if !cops.is_empty() {
         gaps.push(format!(
-            "rasp has RuboCop's own cops built in, so the cops from {} were left out; install RuboCop and these extensions to run them",
-            cops.join(", ")
+            "rasp has RuboCop's own cops built in, so the cops from {} were left out; {} to run them",
+            cops.join(", "),
+            if config.is_standard() {
+                "run standardrb"
+            } else {
+                "install RuboCop and these extensions"
+            }
         ));
     }
     if !settings.is_empty() {

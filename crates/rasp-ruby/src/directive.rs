@@ -1,11 +1,13 @@
 use crate::file::{Comment, SourceFile};
-use crate::source::Range;
+use crate::ruby_regex::Regexp;
+use crate::source::{Range, Source};
 
 const MODES: &str = "disable-next|enable-next|todo-next|disable|enable|todo|push|next|pop";
 
 crate::regexes! {
     MARKER = r"\A#\s*rubocop\s*:\s*";
     DIRECTIVE = r"#\s*rubocop\s*:\s*((?:disable-next|enable-next|todo-next|disable|enable|todo|push|next|pop))\b(?:\s+(all|(?:([A-Za-z]\w+/)*(?:[A-Za-z]\w+)\s*,\s*)*([A-Za-z]\w+/)*(?:[A-Za-z]\w+))|\s+([+\-](?:[A-Za-z]\w+/)*[A-Za-z]\w+(?:\s+[+\-](?:[A-Za-z]\w+/)*[A-Za-z]\w+)*))?";
+    STANDARD_DIRECTIVE = r"#\s*(?:standard|rubocop)\s*:\s*((?:disable|enable|todo))\b(?:\s+(all|(?:([A-Za-z]\w+/)*(?:[A-Za-z]\w+)\s*,\s*)*([A-Za-z]\w+/)*(?:[A-Za-z]\w+))|\s+([+\-](?:[A-Za-z]\w+/)*[A-Za-z]\w+(?:\s+[+\-](?:[A-Za-z]\w+/)*[A-Za-z]\w+)*))?";
     WITHOUT_NAME = r"\A#\s*rubocop\s*:\s*((?:disable-next|enable-next|todo-next|disable|enable|todo|push|next|pop))\b\s*\z";
     ONLY_HASH = r"\A#\s*\z";
 }
@@ -109,11 +111,23 @@ pub struct Occurrence<'a> {
 
 const LINT_EXCLUDED: [&str; 2] = ["Lint/RedundantCopDisableDirective", "Lint/Syntax"];
 
+fn pattern(src: &Source) -> &'static Regexp {
+    if src.has_standard_directives {
+        &STANDARD_DIRECTIVE
+    } else {
+        &DIRECTIVE
+    }
+}
+
+pub(crate) fn may_have_directives(text: &str, has_standard: bool) -> bool {
+    text.contains("rubocop") || (has_standard && text.contains("standard"))
+}
+
 impl<'a> Directive<'a> {
     #[must_use]
     pub fn new(comment: Comment<'a>) -> Self {
         let text = comment.text();
-        let found = DIRECTIVE.captures(text);
+        let found = pattern(comment.range.src).captures(text);
         let whole = found.as_ref().and_then(|c| c.get(0));
         let (begin, end) = whole.map_or((0, 0), |m| {
             (
@@ -162,7 +176,7 @@ impl<'a> Directive<'a> {
     #[must_use]
     pub fn occurrences(&self) -> Vec<Occurrence<'a>> {
         let text = self.comment.text();
-        let mut all: Vec<_> = DIRECTIVE
+        let mut all: Vec<_> = pattern(self.comment.range.src)
             .captures_iter(text)
             .filter_map(|captures| {
                 let whole = captures.get(0)?;
@@ -387,7 +401,7 @@ impl<'a> Directive<'a> {
 
 #[must_use]
 pub fn directives<'a>(file: &SourceFile<'a>) -> Vec<Directive<'a>> {
-    if !file.src.raw.contains("rubocop") {
+    if !may_have_directives(&file.src.raw, file.src.has_standard_directives) {
         return Vec::new();
     }
     file.comments
@@ -397,8 +411,8 @@ pub fn directives<'a>(file: &SourceFile<'a>) -> Vec<Directive<'a>> {
 }
 
 #[must_use]
-pub fn before_directive(line: &str) -> &str {
-    DIRECTIVE
+pub fn before_directive<'a>(src: &Source, line: &'a str) -> &'a str {
+    pattern(src)
         .find(line)
         .map_or(line, |found| &line[..found.start()])
 }

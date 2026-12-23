@@ -13,6 +13,7 @@ use super::path::{
 };
 use super::presets;
 use super::registry::Qualified;
+use super::standard::is_standard;
 use super::target_ruby::{Lookup, smart_path};
 use super::validator::Validator;
 use super::value::{Map, Value};
@@ -24,13 +25,13 @@ use super::{Config, ConfigError, Options, Unsupported, fnmatch, registry, remote
 const MAX_INHERITANCE: usize = 50;
 
 #[derive(Clone)]
-struct File {
-    path: String,
-    uri: Option<String>,
+pub(super) struct File {
+    pub(super) path: String,
+    pub(super) uri: Option<String>,
 }
 
-struct Layer {
-    map: Map,
+pub(super) struct Layer {
+    pub(super) map: Map,
     path: String,
 }
 
@@ -151,7 +152,7 @@ fn add_plugin(defaults: &mut Map, mut plugin: Map, context: &Context) {
     *defaults = merge(defaults, &plugin, &mode, false);
 }
 
-fn make_absolute(patterns: &mut [Value], base: &str) {
+pub(super) fn make_absolute(patterns: &mut [Value], base: &str) {
     for pattern in patterns {
         if let Value::Str(text) = pattern
             && !is_absolute(text)
@@ -161,14 +162,14 @@ fn make_absolute(patterns: &mut [Value], base: &str) {
     }
 }
 
-fn invalid(message: impl Into<String>) -> ConfigError {
+pub(super) fn invalid(message: impl Into<String>) -> ConfigError {
     ConfigError::Invalid(message.into())
 }
 
 pub(super) struct Loader<'a> {
-    context: &'a Context,
+    pub(super) context: &'a Context,
     extensions: &'a mut Vec<String>,
-    defaults: &'a mut Map,
+    pub(super) defaults: &'a mut Map,
     warnings: Vec<String>,
     unknown: Vec<String>,
     left_out: Vec<Unsupported>,
@@ -219,9 +220,12 @@ impl<'a> Loader<'a> {
         self.finish(map, Some(path.to_owned()))
     }
 
-    fn finish(mut self, map: Map, path: Option<String>) -> Result<Config, ConfigError> {
+    pub(super) fn finish(mut self, map: Map, path: Option<String>) -> Result<Config, ConfigError> {
+        let is_standard = path.as_deref().is_some_and(is_standard);
         for gem in self.extensions.clone() {
-            if let Some(used) = built_in_version(&gem) {
+            if (!is_standard || gem == "standard")
+                && let Some(used) = built_in_version(&gem)
+            {
                 self.compare_version(&gem, used);
             }
         }
@@ -258,7 +262,7 @@ impl<'a> Loader<'a> {
             .unwrap_or_else(|| smart_path(&file.path, &self.context.cwd))
     }
 
-    fn load(&mut self, file: &File) -> Result<Layer, ConfigError> {
+    pub(super) fn load(&mut self, file: &File) -> Result<Layer, ConfigError> {
         if self.depth > MAX_INHERITANCE {
             return Err(invalid(format!(
                 "{} inherits from itself",
@@ -274,18 +278,9 @@ impl<'a> Loader<'a> {
     fn load_nested(&mut self, file: &File) -> Result<Layer, ConfigError> {
         let path = file.path.as_str();
         let mut map = self.read(path)?;
-        let plugins = map.shift_remove("plugins").unwrap_or(Value::Nil);
-        let requires = map.shift_remove("require").unwrap_or(Value::Nil);
-        for name in extension_names(&plugins)
-            .into_iter()
-            .chain(extension_names(&requires))
-        {
-            if !self.extensions.contains(&name) {
-                if let Some(plugin) = self.plugin(&name) {
-                    add_plugin(self.defaults, plugin, self.context);
-                }
-                self.extensions.push(name);
-            }
+        for key in ["plugins", "require"] {
+            let names = map.shift_remove(key).unwrap_or(Value::Nil);
+            self.extend(extension_names(&names));
         }
         self.inherit_gems(&mut map)?;
         self.inherit_files(&mut map, file)?;
@@ -296,6 +291,17 @@ impl<'a> Loader<'a> {
             map,
             path: file.path.clone(),
         })
+    }
+
+    pub(super) fn extend(&mut self, names: impl IntoIterator<Item = String>) {
+        for name in names {
+            if !self.extensions.contains(&name) {
+                if let Some(plugin) = self.plugin(&name) {
+                    add_plugin(self.defaults, plugin, self.context);
+                }
+                self.extensions.push(name);
+            }
+        }
     }
 
     fn plugin(&self, name: &str) -> Option<Map> {
@@ -321,7 +327,7 @@ impl<'a> Loader<'a> {
         }
     }
 
-    fn read(&mut self, path: &str) -> Result<Map, ConfigError> {
+    pub(super) fn read(&mut self, path: &str) -> Result<Map, ConfigError> {
         let preset = presets::text(path).map(|text| Ok(text.as_bytes().to_vec()));
         let bytes = preset.unwrap_or_else(|| std::fs::read(path));
         let bytes = bytes.map_err(|error| {
@@ -773,7 +779,7 @@ fn enable_listed(config: Map, base: &Map, defaults: &mut Map) -> Result<Map, Con
     Ok(out)
 }
 
-fn extension_names(value: &Value) -> Vec<String> {
+pub(super) fn extension_names(value: &Value) -> Vec<String> {
     match value {
         Value::Map(map) => map.keys().cloned().collect(),
         other => other

@@ -974,3 +974,33 @@ fn a_fix_does_not_activate_an_encoding_comment() {
     let output = project.rasp(&["lint", "--fix", "."]);
     assert_eq!(project.read("a.rb"), source, "{}", shown(&output));
 }
+
+#[test]
+fn standard_is_followed_without_a_rubocop_configuration() {
+    let source = "def f(a)\n  a.each do |x| x end\n  puts 'a' # standard:disable Style/StringLiterals\n  puts 'b'\nend\n";
+    let project = Project::new(&[
+        (".standard.yml", "ruby_version: 3.3\nignore:\n  - old.rb\n"),
+        ("a.rb", source),
+        ("old.rb", source),
+        (
+            "Gemfile.lock",
+            "GEM\n  specs:\n    rubocop (1.91.0)\n    standard (1.57.0)\n",
+        ),
+    ]);
+    let output = project.rasp(&["lint", "."]);
+    let text = shown(&output);
+    assert!(text.contains("Standard/BlockSingleLineBraces"), "{text}");
+    assert_eq!(
+        text.matches("rubocop/Style/StringLiterals").count(),
+        1,
+        "{text}"
+    );
+    assert!(!text.contains("old.rb"), "{text}");
+    assert!(!text.contains("locked to"), "{text}");
+    drop(project.rasp(&["lint", "--fix", "."]));
+    let fixed = source
+        .replace("do |x| x end", "{ |x| x }")
+        .replace("'b'", "\"b\"");
+    assert_eq!(project.read("a.rb"), fixed);
+    assert_eq!(project.read("old.rb"), source);
+}

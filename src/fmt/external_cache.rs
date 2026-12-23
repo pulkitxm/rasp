@@ -95,6 +95,7 @@ fn name(formatter: Formatter) -> String {
 const RUBOCOP_FILES: &[&str] = &[
     ".rubocop.yml",
     ".rubocop_todo.yml",
+    ".standard.yml",
     ".config/.rubocop.yml",
     ".config/rubocop/config.yml",
     ".ruby-version",

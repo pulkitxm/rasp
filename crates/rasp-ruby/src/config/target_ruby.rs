@@ -67,6 +67,15 @@ impl Lookup<'_> {
                 format!("`required_ruby_version` parameter (in {path})"),
             );
         }
+        self.named()
+            .map_or_else(|| found(DEFAULT, "default".to_owned()), Ok)
+    }
+
+    pub(super) fn installed(&self) -> Option<f64> {
+        self.named().map(|target| target.version)
+    }
+
+    fn named(&self) -> Option<TargetRuby> {
         for (name, pattern) in version_files() {
             let text = self
                 .find_file(name)
@@ -75,16 +84,15 @@ impl Lookup<'_> {
                 .and_then(|path| std::fs::read(path).ok())
                 .and_then(|text| first_version(pattern, &String::from_utf8_lossy(&text)));
             if let Some(version) = version {
-                return found(version, format!("`{name}`"));
+                let source = format!("`{name}`");
+                return Some(TargetRuby { version, source });
             }
         }
-        if let Some(path) = lockfile_path(self.base_dir)
-            && let Ok(text) = std::fs::read(&path)
-            && let Some(version) = lockfile_version(&String::from_utf8_lossy(&text))
-        {
-            return found(version, format!("`{path}`"));
-        }
-        found(DEFAULT, "default".to_owned())
+        let path = lockfile_path(self.base_dir)?;
+        let text = std::fs::read(&path).ok()?;
+        let version = lockfile_version(&String::from_utf8_lossy(&text))?;
+        let source = format!("`{path}`");
+        Some(TargetRuby { version, source })
     }
 
     fn find_file(&self, name: &str) -> Option<String> {

@@ -6,6 +6,7 @@ use crate::config::{Config, slashes};
 use crate::cop::{CopDef, Cx, Failure, Offense, Options, Severity, Status};
 use crate::cops;
 use crate::cops::lint::{redundant_cop_disable_directive, syntax};
+use crate::directive::may_have_directives;
 use crate::encoding::EncodingError;
 use crate::file::SourceFile;
 use crate::meaning::fingerprint;
@@ -118,7 +119,8 @@ impl Session<'_> {
         text: &str,
         visit: impl for<'a> FnOnce(&'a SourceFile<'a>, &'a CommentConfig<'a>, &'a Config) -> T,
     ) -> Result<T, Vec<SyntaxError>> {
-        let src = Source::new(self.path, text.to_owned());
+        let mut src = Source::new(self.path, text.to_owned());
+        src.has_standard_directives = self.config.has_extension("standard");
         let parsed = parse(&src, self.config.target_ruby_version());
         if !parsed.is_valid() {
             return Err(parsed.errors);
@@ -290,7 +292,7 @@ fn run_here(
     let mut seen = HashSet::from([output.clone().unwrap_or_else(|| text.to_owned())]);
     while checks_directives && endless.is_none() {
         let current = output.as_deref().unwrap_or(text);
-        if !current.contains("rubocop") {
+        if !may_have_directives(current, config.has_extension("standard")) {
             break;
         }
         let pass = session.redundant_directives(current, &offenses)?;

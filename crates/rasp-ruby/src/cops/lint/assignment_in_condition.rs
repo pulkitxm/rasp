@@ -35,20 +35,20 @@ fn check<'a>(cx: &Cx<'a>, node: Node<'a>, safe: bool) {
             .loc_operator()
             .filter(|_| !node.is(Kind::Begin) && !is_discarded(node))
         {
-            let advice = if safe {
-                "wrap the expression in parentheses to indicate you meant to assign in a condition."
+            let message = if cx.all.has_extension("standard") {
+                "Wrap assignment in parentheses if intentional"
+            } else if safe {
+                "Use `==` if you meant to do a comparison or wrap the expression in parentheses to \
+                 indicate you meant to assign in a condition."
             } else {
-                "move the assignment up out of the condition."
+                "Use `==` if you meant to do a comparison or move the assignment up out of the \
+                 condition."
             };
-            cx.add(
-                operator,
-                format!("Use `==` if you meant to do a comparison or {advice}"),
-                |fix| {
-                    if safe {
-                        fix.wrap(node, "(", ")");
-                    }
-                },
-            );
+            cx.add(operator, message, |fix| {
+                if safe {
+                    fix.wrap(node, "(", ")");
+                }
+            });
         }
     }
     for child in node.child_nodes() {

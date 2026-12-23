@@ -1,5 +1,6 @@
 plugins:
   - rubocop-performance
+  - standard-custom
 AllCops:
   TargetRubyVersion: 3.1
   EnabledByDefault: true

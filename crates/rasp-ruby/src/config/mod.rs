@@ -11,6 +11,7 @@ mod presets;
 mod registry;
 mod remote;
 pub(crate) mod similar;
+mod standard;
 mod store;
 mod target_finder;
 mod target_ruby;
@@ -28,10 +29,11 @@ use std::sync::{Arc, OnceLock};
 pub use environment::Environment;
 pub use gems::{GemSource, GemVersion, LockedGem, Lockfile};
 pub use registry::cop_names;
+pub use standard::is_standard;
 pub use store::ConfigStore;
 pub use value::{Map, Regexp, Value};
 
-use crate::cops::Cops;
+use crate::cops::{Cops, is_built_in};
 use crate::directive::Registry;
 
 use loader::Context;
@@ -350,6 +352,19 @@ impl Config {
 
     pub fn loaded_path(&self) -> Option<&str> {
         self.path.as_deref()
+    }
+
+    pub fn is_standard(&self) -> bool {
+        self.loaded_path().is_some_and(is_standard)
+    }
+
+    pub(crate) fn foreign_extensions(&self) -> impl Iterator<Item = &str> {
+        let extensions = self.extensions.iter().map(String::as_str);
+        extensions.filter(|gem| !is_built_in(gem))
+    }
+
+    pub fn has_extension(&self, gem: &str) -> bool {
+        self.extensions.iter().any(|name| name == gem)
     }
 
     pub fn warnings(&self) -> &[String] {

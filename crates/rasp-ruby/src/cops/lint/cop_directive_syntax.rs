@@ -1,6 +1,7 @@
 use crate::config::Unsupported;
 use crate::config::similar::{corrections, levenshtein};
 use crate::cop::{Cop, CopDef, Cx};
+use crate::cops::department;
 use crate::directive::{Directive, Occurrence, Registry};
 
 pub static COP: CopDef = CopDef {
@@ -108,30 +109,20 @@ fn unknown_cop_message(cx: &Cx<'_>, name: &str) -> String {
     format!("Unknown cop name `{name}`{suggestion}.")
 }
 
-const EXTENSIONS: &[(&str, &[&str])] = &[
-    ("rubocop-capybara", &["Capybara"]),
-    ("rubocop-factory_bot", &["FactoryBot"]),
-    ("rubocop-minitest", &["Minitest"]),
-    ("rubocop-packaging", &["Packaging"]),
-    ("rubocop-rails", &["Rails"]),
-    ("rubocop-rake", &["Rake"]),
-    ("rubocop-rspec", &["RSpec"]),
-    ("rubocop-rspec_rails", &["RSpecRails"]),
-    ("rubocop-thread_safety", &["ThreadSafety"]),
-];
-
 pub(super) fn may_be_provided(cx: &Cx<'_>, name: &str) -> bool {
-    cx.all.unsupported().iter().any(|item| match item {
-        Unsupported::Cop(_) | Unsupported::GemVersion { .. } | Unsupported::Pattern { .. } => false,
-        Unsupported::RequiredFile(_) | Unsupported::Erb { .. } | Unsupported::Remote(_) => true,
-        Unsupported::Plugin(plugin) => {
-            let known = EXTENSIONS.iter().find(|(extension, _)| extension == plugin);
-            known.is_none_or(|(_, departments)| {
+    let is_open = cx.all.unsupported().iter().any(|item| {
+        matches!(
+            item,
+            Unsupported::RequiredFile(_) | Unsupported::Erb { .. } | Unsupported::Remote(_)
+        )
+    });
+    is_open
+        || cx.all.foreign_extensions().any(|gem| {
+            department(gem).is_none_or(|known| {
                 name.split_once('/')
-                    .is_none_or(|(department, _)| departments.contains(&department))
+                    .is_none_or(|(department, _)| department == known)
             })
-        }
-    })
+        })
 }
 
 fn check<'a>(cx: &Cx<'a>, directive: &Directive<'a>) {

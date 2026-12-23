@@ -5,6 +5,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 use super::environment::Environment;
 use super::loader::{Context, Loader, defaults};
 use super::path::{dirname, expand, slashes};
+use super::standard::is_standard;
 use super::{Config, ConfigError, Map, Options};
 
 pub(super) fn current_dir() -> String {
@@ -113,6 +114,7 @@ impl ConfigStore {
     fn load(&self, path: Option<&str>, known: &mut Known) -> Loaded {
         let loader = Loader::new(&self.context, &mut known.extensions, &mut known.defaults);
         let config = match path {
+            Some(path) if is_standard(path) => loader.standard(path)?,
             Some(path) => loader.config(path)?,
             None => loader.default_config()?,
         };

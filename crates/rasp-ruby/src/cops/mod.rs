@@ -9,6 +9,7 @@ mod naming;
 mod performance;
 mod security;
 pub(crate) mod shared;
+mod standard;
 mod style;
 
 use crate::config::Config;
@@ -21,11 +22,28 @@ struct Extension {
     cops: &'static [&'static CopDef],
 }
 
-const EXTENSIONS: &[Extension] = &[Extension {
-    gem: "rubocop-performance",
-    version: "1.27.0",
-    cops: performance::COPS,
-}];
+const EXTENSIONS: &[Extension] = &[
+    Extension {
+        gem: "rubocop-performance",
+        version: "1.27.0",
+        cops: performance::COPS,
+    },
+    Extension {
+        gem: "standard",
+        version: "1.57.0",
+        cops: &[],
+    },
+    Extension {
+        gem: "standard-custom",
+        version: "1.0.2",
+        cops: standard::COPS,
+    },
+    Extension {
+        gem: "standard-performance",
+        version: "1.9.0",
+        cops: &[],
+    },
+];
 
 #[derive(Debug)]
 pub struct Cops {

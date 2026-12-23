@@ -735,3 +735,115 @@ fn versions_compare_like_rubygems() {
 fn remote_cache_names_use_md5() {
     assert_eq!(remote::md5(b"abc"), "900150983cd24fb0d6963f7d28e17f72");
 }
+
+#[test]
+fn standard_is_followed_without_the_gem() {
+    let own = "ruby_version: 3.1.4\nignore:\n  - 'lib/**/*'\n  - 'a.rb':\n    - Style/For\n";
+    let project = Project::new(
+        "standard",
+        &[
+            ("app/.standard.yml", own),
+            ("app/.standard_todo.yml", "ignore:\n  - old.rb\n"),
+        ],
+    );
+    let config = project.config();
+    assert!(config.is_standard());
+    assert_eq!(config.target_ruby_version(), 31);
+    assert_eq!(config.status("Style/StringLiterals"), Enabled::True);
+    assert_eq!(config.status("Style/Documentation"), Enabled::False);
+    assert_eq!(config.status("Performance/Detect"), Enabled::True);
+    assert_eq!(
+        config.status("Standard/BlockSingleLineBraces"),
+        Enabled::True
+    );
+    assert_eq!(
+        config.for_cop("Style/StringLiterals").str("EnforcedStyle"),
+        Some("double_quotes")
+    );
+    for (file, is_excluded) in [
+        ("a.rb", false),
+        ("old.rb", true),
+        ("lib/b.rb", true),
+        ("vendor/c.rb", true),
+        ("bin/d", true),
+        ("bin/e/f", false),
+    ] {
+        let path = project.path(&format!("app/{file}"));
+        assert_eq!(
+            config.file_excluded(Path::new(&path)),
+            is_excluded,
+            "{file}"
+        );
+    }
+    let path = project.path("app/a.rb");
+    assert!(!config.cop_relevant_file("Style/For", Path::new(&path)));
+    assert!(config.cop_relevant_file("Style/Semicolon", Path::new(&path)));
+    assert_eq!(left_out(&config), []);
+}
+
+#[test]
+fn the_rules_of_standard_depend_on_the_ruby_version() {
+    for (version, target, hash_except) in
+        [("1.8", 20, false), ("2.7", 27, false), ("3.4", 34, true)]
+    {
+        let own = format!("ruby_version: {version}\n");
+        let project = Project::new("standard-ruby", &[("app/.standard.yml", &own)]);
+        let config = project.config();
+        assert_eq!(config.target_ruby_version(), target);
+        let status = config.status("Style/HashExcept");
+        assert_eq!(status.is_true(), hash_except, "{version}");
+    }
+    let files = [("app/.standard.yml", ""), ("app/.ruby-version", "3.2.1\n")];
+    let config = Project::new("standard-ruby-file", &files).config();
+    assert_eq!(config.target_ruby_version(), 32);
+}
+
+#[test]
+fn a_rubocop_configuration_comes_before_standard() {
+    let files = [
+        ("app/.standard.yml", ""),
+        (
+            "app/.rubocop.yml",
+            "require: standard\ninherit_gem: {standard: config/ruby-3.1.yml}\n",
+        ),
+    ];
+    let project = Project::new("standard-gem", &files);
+    let home = project.path("home");
+    let config = project.set("GEM_HOME", &home).config();
+    assert!(!config.is_standard());
+    assert_eq!(config.target_ruby_version(), 31);
+    assert_eq!(config.status("Style/Documentation"), Enabled::False);
+    assert_eq!(left_out(&config), []);
+}
+
+#[test]
+fn what_standard_loads_beyond_its_own_gems_is_named() {
+    let own = "plugins:\n  - standard-rails\n  - rubocop-rspec: {enabled: false}\nextend_config:\n  - more.yml\n";
+    let files = [
+        ("app/.standard.yml", own),
+        (
+            "app/more.yml",
+            "AllCops: {TargetRubyVersion: 2.0, NewCops: enable}\nStyle/For: {Enabled: false}\nrequire: ./cop.rb\n",
+        ),
+        ("app/Gemfile", ""),
+        (
+            "app/Gemfile.lock",
+            "GEM\n  specs:\n    rubocop (1.80.0)\n    standard (1.50.0)\n",
+        ),
+    ];
+    let config = Project::new("standard-plugins", &files).config();
+    assert_eq!(config.status("Style/For"), Enabled::True);
+    assert_eq!(config.target_ruby_version(), 34);
+    assert_eq!(
+        left_out(&config),
+        [
+            Unsupported::Plugin("standard-rails".to_owned()),
+            Unsupported::RequiredFile("./cop.rb".to_owned()),
+            Unsupported::GemVersion {
+                gem: "standard".to_owned(),
+                wanted: "1.50.0".to_owned(),
+                used: "1.57.0",
+            },
+        ]
+    );
+}

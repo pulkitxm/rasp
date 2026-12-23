@@ -62,7 +62,12 @@ fn offenses_and_corrections_of_each_cop_match_rubocop() {
     let cases = include_str!("cops.txt");
     assert!(cases.matches("\n@@ ").count() > 800);
     let mut failures = failures("cops.yml", cases);
-    failures.extend(self::failures("cops.yml", include_str!("performance.txt")));
+    for plugin in [
+        include_str!("performance.txt"),
+        include_str!("standard.txt"),
+    ] {
+        failures.extend(self::failures("cops.yml", plugin));
+    }
     failures.extend(self::failures(
         "omit_parentheses.yml",
         include_str!("omit_parentheses.txt"),

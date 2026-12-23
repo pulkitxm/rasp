@@ -97,7 +97,7 @@ pub fn is_acceptable_line(cx: &Cx<'_>, number: usize) -> bool {
             .comment_at_line(number)
             .is_some_and(|comment| Directive::new(comment).mode.is_some())
     {
-        return signed(before_directive(line).rstrip().char_len()) <= max;
+        return signed(before_directive(cx.src, line).rstrip().char_len()) <= max;
     }
     is_allowed_by_uri(cx, config, line, max)
 }

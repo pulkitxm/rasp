@@ -3,7 +3,7 @@ use std::path::Path;
 
 use super::erb::{self, Scope};
 use super::path::{basename, dirname, expand, find_upwards, join, names, slashes};
-use super::yaml;
+use super::{standard, yaml};
 
 const DOTFILE: &str = ".rubocop.yml";
 const NEWEST_RUBY: &str = "4.0.0";
@@ -57,6 +57,7 @@ impl Environment {
                 let dir = join(root?, ".config");
                 existing(join(&dir, DOTFILE)).or_else(|| existing(join(&dir, "rubocop/config.yml")))
             })
+            .or_else(|| find_upwards(standard::FILE, dir, None).next())
             .or_else(|| existing(join(&self.home()?, DOTFILE)))
             .or_else(|| {
                 let dir = self.get("XDG_CONFIG_HOME").unwrap_or("~/.config");
