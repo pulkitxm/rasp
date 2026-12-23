@@ -935,6 +935,40 @@ fn a_crash_in_any_tool_does_not_end_the_mcp_server() {
     assert_eq!(project.read("b.sh"), "echo\n");
 }
 
+#[test]
+fn a_crash_inside_ruff_leaves_the_other_files_checked() {
+    let unwinds = std::env::var_os("RASP_CRASH_BINARY").is_none();
+    let project = Project::new(&[("a.py", "import os\n"), ("b.py", "import os\nx  = 1\n")]);
+    let output = project.rasp(&["lint", "."], "inside ruff=a.py");
+    assert_eq!(output.status.code(), Some(2), "{}", text(&output));
+    assert!(stdout(&output).contains("b.py"), "{}", text(&output));
+    let named = |output: &Output, word: &str| {
+        text(output)
+            .lines()
+            .any(|line| line.contains("a.py") && line.contains(word))
+    };
+    assert!(
+        named(&output, if unwinds { "anic" } else { "ruff crashed on" }),
+        "{}",
+        text(&output)
+    );
+    let output = project.rasp(&["fmt", "."], "inside ruff format=a.py");
+    assert_eq!(output.status.code(), Some(2), "{}", text(&output));
+    assert_eq!(project.read("b.py"), "import os\n\nx = 1\n");
+    assert!(
+        named(
+            &output,
+            if unwinds {
+                "anic"
+            } else {
+                "ruff format crashed"
+            }
+        ),
+        "{}",
+        text(&output)
+    );
+}
+
 fn git(project: &Project, arguments: &[&str]) {
     let output = Command::new("git")
         .args(["-c", "user.name=a", "-c", "user.email=a@example.com"])

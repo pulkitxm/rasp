@@ -13,7 +13,7 @@ use rayon::iter::{IntoParallelRefIterator, ParallelIterator};
 use ruff_db::diagnostic::{
     Annotation, Diagnostic, DiagnosticId, DisplayDiagnosticConfig, Severity, Span,
 };
-use ruff_linter::message::{RenderContext, render_diagnostics};
+use ruff_linter::message::{RenderContext, create_panic_diagnostic, render_diagnostics};
 use ruff_linter::settings::types::OutputFormat;
 use ruff_markdown::{MarkdownResult, format_code_blocks};
 use ruff_notebook::NotebookIndex;
@@ -22,6 +22,7 @@ use rustc_hash::{FxHashMap, FxHashSet};
 use thiserror::Error;
 use tracing::debug;
 
+use ruff_db::panic::{PanicError, catch_unwind};
 use ruff_diagnostics::{Edit, Fix, SourceMap};
 use ruff_linter::fs;
 use ruff_linter::logging::{DisplayParseError, LogLevel};
@@ -262,7 +263,17 @@ fn format_or_leave_out(
         return Err(FormatCommandError::Crashed(path.to_path_buf(), reason));
     }
     let _working = rasp_crash::working(ENGINE, path);
-    let result = format_path(path, project, overrides, source_type, mode, range, cache)?;
+    let format = || {
+        rasp_crash::rehearse("inside ruff format", path);
+        format_path(path, project, overrides, source_type, mode, range, cache)
+    };
+    let result = if cfg!(panic = "abort") {
+        format()?
+    } else {
+        catch_unwind(format).map_err(|error| {
+            FormatCommandError::Panic(Some(path.to_path_buf()), Box::new(error))
+        })??
+    };
     Ok(match result {
         FormatResult::Unchanged if written => FormatResult::Formatted,
         result => result,
@@ -888,6 +899,7 @@ pub(crate) enum FormatCommandError {
         notebook_index: Option<NotebookIndex>,
     },
     Crashed(PathBuf, String),
+    Panic(Option<PathBuf>, Box<PanicError>),
     Read(Option<PathBuf>, SourceError),
     Format(Option<PathBuf>, FormatModuleError),
     Write(Option<PathBuf>, SourceError),
@@ -925,7 +937,8 @@ impl FormatCommandError {
             Self::Configuration(path, _) => Some(path),
             Self::Parse { error, .. } => error.path(),
             Self::Crashed(path, _) => Some(path),
-            Self::Read(path, _)
+            Self::Panic(path, _)
+            | Self::Read(path, _)
             | Self::Format(path, _)
             | Self::Write(path, _)
             | Self::RangeFormatNotSupported(path) => path.as_deref(),
@@ -956,6 +969,9 @@ impl From<&FormatCommandError> for Diagnostic {
                     &error.error().error,
                     error.error(),
                 );
+            }
+            FormatCommandError::Panic(path, panic_error) => {
+                return create_panic_diagnostic(panic_error, path.as_deref());
             }
             FormatCommandError::Crashed(_, reason) => {
                 Diagnostic::new(DiagnosticId::Panic, Severity::Fatal, reason)
@@ -1079,6 +1095,29 @@ impl Display for FormatCommandError {
                         f,
                         "{header} Range formatting is only supported for Python files",
                         header = "Failed to format:".bold()
+                    )
+                }
+            }
+            Self::Panic(path, err) => {
+                let message = r"This indicates a bug in Ruff. If you could open an issue at:
+
+    https://github.com/astral-sh/ruff/issues/new?title=%5BFormatter%20panic%5D
+
+...with the relevant file contents, the `pyproject.toml` settings, and the following stack trace, we'd be very appreciative!
+";
+                if let Some(path) = path {
+                    write!(
+                        f,
+                        "{}{}{} {message}\n{err}",
+                        "Panicked while formatting ".bold(),
+                        fs::relativize_path(path).bold(),
+                        ":".bold()
+                    )
+                } else {
+                    write!(
+                        f,
+                        "{} {message}\n{err}",
+                        "Panicked while formatting.".bold()
                     )
                 }
             }

@@ -9,10 +9,11 @@ use ignore::Error;
 use log::{debug, warn};
 #[cfg(not(target_family = "wasm"))]
 use rayon::prelude::*;
-use ruff_linter::message::RenderContext;
+use ruff_linter::message::{RenderContext, create_panic_diagnostic};
 use ruff_python_ast::{SourceType, TomlSourceType};
 use rustc_hash::FxHashMap;
 
+use ruff_db::panic::catch_unwind;
 use ruff_linter::package::PackageRoot;
 use ruff_linter::registry::Rule;
 use ruff_linter::settings::flags;
@@ -193,7 +194,9 @@ pub(crate) fn check(
     Ok(all_diagnostics)
 }
 
-/// Lints one file, or leaves it out when ruff crashed on it before.
+/// Lints one file, or leaves it out when ruff crashed on it before. Wraps
+/// [`lint_path`](crate::diagnostics::lint_path) in a [`catch_unwind`](std::panic::catch_unwind)
+/// and emits a diagnostic if linting the file panics, where a panic unwinds.
 #[expect(clippy::too_many_arguments)]
 fn lint_path(
     path: &Path,
@@ -209,16 +212,30 @@ fn lint_path(
     let Some(_working) = rasp_crash::working(crate::diagnostics::ENGINE, path) else {
         return Ok(Diagnostics::default().with_earlier_fixes(path));
     };
-    let diagnostics = crate::diagnostics::lint_path(
-        path,
-        package,
-        package_roots,
-        project,
-        overrides,
-        cache,
-        noqa,
-        fix_mode,
-        unsafe_fixes,
-    )?;
+    let lint = || {
+        rasp_crash::rehearse("inside ruff", path);
+        crate::diagnostics::lint_path(
+            path,
+            package,
+            package_roots,
+            project,
+            overrides,
+            cache,
+            noqa,
+            fix_mode,
+            unsafe_fixes,
+        )
+    };
+    let diagnostics = if cfg!(panic = "abort") {
+        lint()?
+    } else {
+        match catch_unwind(lint) {
+            Ok(inner) => inner?,
+            Err(error) => {
+                let diagnostic = create_panic_diagnostic(&error, Some(path));
+                Diagnostics::new(vec![diagnostic], FxHashMap::default())
+            }
+        }
+    };
     Ok(diagnostics.with_earlier_fixes(path))
 }
