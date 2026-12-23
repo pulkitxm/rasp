@@ -25,6 +25,8 @@
 //! Shape-based layout rules see a cast target as Prettier's kept `ParenthesizedExpression` and ask [`is_cast_target`].
 //! `classify_type_cast` and the mark are for printing only.
 
+use std::mem::replace;
+
 use oxc_ast::{Comment, ast::TSUnionType};
 use oxc_span::{GetSpan, Span};
 
@@ -445,19 +447,18 @@ pub fn format_outer_leading_comments_and_open_paren(
 
 /// How many of a node's leading comments (in source order, up to `start`) print outside its kept parentheses:
 /// up to the last one with a `(` after it, then, as a member of a union or an intersection, the own-line ones following them.
-/// All of them if the last one ends its line, or has several, in front of a union that hugs, which takes
-/// that no other comment is inside: `(⏎ // c⏎ A | null)[]`.
+/// All of them if the last one ends its line in front of a union that hugs: `(⏎ // c⏎ A | null)[]`.
+/// Also if it has several lines and no comment stands behind it next to a member.
 pub fn outer_leading_comments_len(
     leading: &[Comment],
     union: &AstNode<'_, '_, TSUnionType<'_>>,
     f: &JsFormatter<'_, '_>,
 ) -> usize {
     if is_hug_shape(&union.types)
-        && !f.comments().has_comment_in_range(union.span.start, union.span.end)
-        && f.comments().comments_before_closing_paren(union.span.end).is_none()
-        && leading
-            .last()
-            .is_some_and(|last| last.followed_by_newline() || last.is_multiline_block())
+        && leading.last().is_some_and(|last| {
+            last.followed_by_newline()
+                || last.is_multiline_block() && !has_comment_between_members(union, f)
+        })
     {
         return leading.len();
     }
@@ -474,6 +475,18 @@ pub fn outer_leading_comments_len(
         outside_len += 1;
     }
     outside_len
+}
+
+fn has_comment_between_members(
+    union: &AstNode<'_, '_, TSUnionType<'_>>,
+    f: &JsFormatter<'_, '_>,
+) -> bool {
+    let comments = f.comments();
+    let mut previous_end = union.span.start;
+    union.types.iter().any(|member| {
+        let span = member.span();
+        comments.has_comment_in_range(replace(&mut previous_end, span.end), span.start)
+    }) || comments.comments_before_closing_paren(previous_end).is_some()
 }
 
 /// What the source between a cast comment and the node start contains.
