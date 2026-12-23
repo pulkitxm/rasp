@@ -88,7 +88,6 @@ type LastVisible = Mutex<Option<(usize, Arc<Visible>)>>;
 #[derive(Debug)]
 pub(super) struct Program<'a> {
     pub(super) units: Vec<Unit<'a>>,
-    pub(super) bytes: usize,
     symbols: Table,
     packages: HashMap<String, Vec<usize>>,
     pub(super) repeated: Vec<String>,
@@ -213,7 +212,6 @@ impl<'a> Program<'a> {
         let mut program = Self {
             symbols: Table::new(&units, bytes),
             units,
-            bytes,
             packages: HashMap::new(),
             repeated: Vec::new(),
             repeats: Vec::new(),
@@ -261,6 +259,11 @@ impl<'a> Program<'a> {
                 package = scope_of(package);
             }
         }
+    }
+
+    pub(super) fn bytes_of(&self, units: &[usize]) -> usize {
+        let units = units.iter().filter_map(|at| self.units.get(*at));
+        units.map(|unit| unit.tokens().source().len()).sum()
     }
 
     pub(super) fn full_name(&self, symbol: Symbol) -> &str {

@@ -220,14 +220,16 @@ fn spread_over<'a, T: Sync, R: Send>(
     path: impl Fn(&'a T) -> &'a str + Sync,
     work: impl Fn(usize, &'a T) -> R + Sync,
 ) -> Vec<R> {
+    at("");
     if helpers == 0 {
         let one = |(index, item): (usize, &'a T)| {
             at(path(item));
             work(index, item)
         };
-        return items.iter().enumerate().map(one).collect();
+        let done = items.iter().enumerate().map(one).collect();
+        at("");
+        return done;
     }
-    at("");
     let is_over = look();
     let spread = Spread {
         items,
@@ -419,7 +421,6 @@ mod tests {
             let files = numbers();
             let result = within(Some(Duration::from_millis(200)), || {
                 spread_over(helpers, files.split_at(before).0, |path| path, |_, _| ());
-                at("");
                 std::thread::sleep(Duration::from_millis(300));
                 at("innocent.proto");
                 spread_over(helpers, &files, |path| path, |_, _| ());
@@ -442,6 +443,75 @@ mod tests {
                 assert!(!were_over.contains(&true), "{round}");
             }
         }
+    }
+
+    #[test]
+    fn spread_work_starts_with_the_time_that_is_left() {
+        let files = numbers();
+        let all_over = Cell::new(false);
+        let result = within(Some(Duration::from_millis(100)), || {
+            std::thread::sleep(Duration::from_millis(150));
+            let over = spread_over(3, &files, |path| path, |_, _| look());
+            all_over.set(!over.contains(&false));
+        });
+        assert_eq!(
+            result,
+            Err(Exceeded {
+                path: String::new()
+            })
+        );
+        assert!(all_over.get());
+    }
+
+    #[test]
+    fn spread_work_does_not_use_the_time_around_it() {
+        let files = numbers();
+        let slow = |_, _: &String| std::thread::sleep(Duration::from_millis(1));
+        let result = within(Some(Duration::from_millis(400)), || {
+            std::thread::sleep(Duration::from_millis(250));
+            spread_over(3, &files, |path| path, slow);
+            assert!(!look());
+            std::thread::sleep(Duration::from_millis(250));
+        });
+        assert!(result.is_ok());
+        let result = within(Some(Duration::from_millis(400)), || {
+            std::thread::sleep(Duration::from_millis(250));
+            spread_over(3, &files, |path| path, |_, _| ());
+            std::thread::sleep(Duration::from_millis(250));
+            look()
+        });
+        assert_eq!(
+            result,
+            Err(Exceeded {
+                path: String::new()
+            })
+        );
+    }
+
+    #[test]
+    fn a_large_module_is_the_same_with_and_without_other_threads() {
+        let fields = |at: usize| {
+            let lines = (1..200).map(|number| format!("  string Field{at}X{number} = {number};"));
+            lines.collect::<Vec<_>>().join("\n")
+        };
+        let mut files: crate::buf::Memory = (0..400_usize)
+            .map(|at| {
+                let import = at.checked_sub(1).unwrap_or(400);
+                let text = format!(
+                    "syntax = \"proto3\";\npackage p;\nimport \"{import}.proto\";\nmessage m{at} {{\n{}\n}}\n",
+                    fields(at)
+                );
+                (format!("{at}.proto"), text)
+            })
+            .collect();
+        files.add("400.proto", "syntax = \"proto3\";\npackage p;\n");
+        files.add("buf.yaml", "version: v2\n");
+        let all = Helpers::hire(usize::MAX);
+        let alone = crate::buf::lint(&files, ".").map(|report| report.findings);
+        drop(all);
+        let shared = crate::buf::lint(&files, ".").map(|report| report.findings);
+        assert!(alone.as_ref().is_ok_and(|findings| findings.len() > 80_000));
+        assert_eq!(alone, shared);
     }
 
     #[test]

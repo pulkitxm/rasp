@@ -113,7 +113,7 @@ impl<'p, 'a> Scope<'p, 'a> {
     pub(super) fn run(self, evaluated: &'p [Option<Evaluated>]) -> Outcome {
         let path = |at: usize| self.externals.get(at).map_or("", |path| path);
         let results = limit::spread(
-            self.program.bytes,
+            self.program.bytes_of(self.order),
             self.order,
             |at| path(*at),
             |_, at| self.file(*at),
@@ -131,6 +131,7 @@ impl<'p, 'a> Scope<'p, 'a> {
             }
             checker.validate(file, evaluated);
         }
+        limit::at("");
         checker.unique_types(&files);
         checker.packages(&files);
         checker.cycles(&files);

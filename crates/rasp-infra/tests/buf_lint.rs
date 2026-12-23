@@ -84,6 +84,7 @@ official! {
     damaged_names
     default_rules
     does_not_compile
+    duplicates
     editions
     features
     ignores_v1
