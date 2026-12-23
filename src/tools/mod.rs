@@ -3,6 +3,7 @@ pub(crate) mod cfamily;
 mod checkstyle_compat;
 mod checkstyle_config;
 pub(crate) mod dart;
+mod dart_fix;
 mod docker;
 pub(crate) mod golang;
 pub(crate) mod java;
@@ -138,7 +139,6 @@ pub(crate) struct FileFailure {
     pub(crate) tool: &'static str,
     pub(crate) path: String,
     pub(crate) reason: String,
-    pub(crate) must_fail: bool,
 }
 
 impl std::fmt::Display for FileFailure {
@@ -176,6 +176,18 @@ pub(crate) fn is_wrong_setting(error: &anyhow::Error) -> bool {
     {
         _ = error;
         false
+    }
+}
+
+impl FileFailure {
+    pub(crate) fn must_fail(&self) -> bool {
+        let crashed = || {
+            self.reason
+                .strip_prefix(self.tool)
+                .is_some_and(|rest| rest.starts_with(" crashed"))
+        };
+        self.reason.starts_with("the sqruff setting ")
+            || rasp_crash::crashes_of(self.tool) > 0 && crashed()
     }
 }
 
@@ -237,12 +249,76 @@ fn run_tool_with(
 ) -> Result<Output> {
     let binary = tool.binary()?;
     let mut command = Command::new(&binary);
-    _ = command.args(args).envs(settings.iter().copied());
+    _ = command
+        .args(args)
+        .env("CHECKPOINT_DISABLE", "1")
+        .env_remove("TF_CLI_ARGS")
+        .env_remove("TF_CLI_ARGS_fmt")
+        .envs(settings.iter().copied());
     if let Some(dir) = cwd.filter(|dir| !dir.as_os_str().is_empty()) {
         _ = command.current_dir(dir);
     }
     crate::child::output(&mut command, stdin, limits)
         .with_context(|| format!("cannot run {}", binary.display()))
+}
+
+pub(crate) struct Corrected {
+    pub(crate) path: PathBuf,
+    pub(crate) before: Vec<u8>,
+    pub(crate) after: Vec<u8>,
+}
+
+#[derive(Default)]
+pub(crate) struct Fixed {
+    files: usize,
+    failures: Vec<anyhow::Error>,
+    notes: Vec<String>,
+}
+
+impl Fixed {
+    pub(crate) fn save(&mut self, files: impl IntoIterator<Item = Corrected>) {
+        for file in files {
+            _ = self.save_and(&file, || {});
+        }
+    }
+
+    fn save_and(&mut self, file: &Corrected, written: impl FnOnce()) -> bool {
+        if file.before == file.after {
+            return false;
+        }
+        let saved = engine::overwrite(&file.path, &file.before, &file.after, written);
+        match saved {
+            Ok(()) => {
+                self.files += 1;
+                return true;
+            }
+            Err(error) => self.fail(engine::Unsaved::new(&file.path, error)),
+        }
+        false
+    }
+
+    pub(crate) fn fail(&mut self, error: impl Into<anyhow::Error>) {
+        self.failures.push(error.into());
+    }
+
+    pub(crate) fn note(&mut self, note: String) {
+        self.notes.push(note);
+    }
+}
+
+impl From<Result<usize>> for Fixed {
+    fn from(result: Result<usize>) -> Self {
+        let mut fixed = Self::default();
+        match result {
+            Ok(files) => fixed.files = files,
+            Err(error) => fixed.fail(error),
+        }
+        fixed
+    }
+}
+
+pub(crate) fn is_encoded(tool: Formatter, text: &str) -> bool {
+    tool == Formatter::Rubocop && ruby::other_encoding(text.as_bytes()).is_some()
 }
 
 pub(crate) fn formatter(name: &str) -> Option<Formatter> {
@@ -390,10 +466,12 @@ fn format_halves(
     Ok(results)
 }
 
-pub(crate) const BATCHED: [Formatter; 3] = [
+pub(crate) const BATCHED: [Formatter; 5] = [
     Formatter::Ktlint,
     Formatter::GoogleJavaFormat,
     Formatter::Rubocop,
+    Formatter::Terraform,
+    Formatter::Buf,
 ];
 
 pub(crate) fn format_all(
@@ -405,6 +483,8 @@ pub(crate) fn format_all(
         Formatter::Ktlint => kotlin::format_all(files),
         Formatter::GoogleJavaFormat => java::format_all(files, &config.java),
         Formatter::Rubocop => Ok(ruby::format_all(files)),
+        Formatter::Terraform => Ok(terraform::format_all(files)),
+        Formatter::Buf => Ok(proto::format_all(files)),
         _ => Ok(files
             .iter()
             .map(|(path, text)| format(formatter, path, text, config))
@@ -706,7 +786,6 @@ fn lint_batches(
             tool,
             path: rel.clone(),
             reason,
-            must_fail: false,
         })
     };
     let cores = std::thread::available_parallelism().map_or(1, std::num::NonZero::get);
@@ -765,7 +844,8 @@ fn run_linter(
         Linter::Shellcheck => return shell::lint(root, files),
         Linter::Hadolint => return docker::lint(root, files),
         Linter::Actionlint => return actions::lint(root, files),
-        Linter::Govet => golang::lint(root, files, options.online),
+        Linter::Govet => return golang::lint(root, files, options.online),
+        Linter::Tflint => return terraform::lint(root, files, &config.lint.terraform),
         Linter::Swiftlint => return swift::lint(root, files),
         Linter::Ktlint => kotlin::lint(root, files),
         Linter::Dart => dart::lint(root, files),
@@ -778,14 +858,13 @@ fn run_linter(
             return cfamily::lint(root, files, &config.lint.cpp, !options.fix);
         }
         Linter::Java => return java::lint(root, files, &config.lint.java),
-        Linter::Tflint => terraform::lint(root, files, &config.lint.terraform),
         #[cfg(feature = "sql")]
         Linter::Sqruff => return sql::lint(root, files),
     }?;
     Ok(found.into())
 }
 
-type Fixer<'a> = &'a dyn Fn(&Path, &[PathBuf]) -> Result<usize>;
+type Fixer<'a> = &'a dyn Fn(&Path, &[PathBuf]) -> Fixed;
 
 struct Requirement {
     name: &'static str,
@@ -898,7 +977,8 @@ fn write_fixes(
     found: &mut [Found],
     before: &HashMap<PathBuf, u128>,
     outcome: &mut Outcome,
-) -> Result<()> {
+    unfixed: &mut Vec<EngineFailure>,
+) {
     let mut edits: BTreeMap<String, Vec<Fix>> = BTreeMap::new();
     for item in found {
         edits
@@ -908,7 +988,9 @@ fn write_fixes(
     }
     for (path, fixes) in edits.into_iter().filter(|(_, f)| !f.is_empty()) {
         let absolute = root.join(&path);
-        let text = std::fs::read_to_string(&absolute)?;
+        let Ok(text) = std::fs::read_to_string(&absolute) else {
+            continue;
+        };
         let now = XxHash3_128::oneshot(text.as_bytes());
         if before.get(&absolute).is_some_and(|digest| *digest != now) {
             continue;
@@ -917,16 +999,23 @@ fn write_fixes(
         if let Some(updated) = engine::apply_fixes(&text, fixes)
             && updated != text
         {
-            let before = written_fixes(&absolute);
-            crate::write::replace_and(&absolute, updated, || {
-                let count = before.unwrap_or(0) + count;
+            let earlier = written_fixes(&absolute);
+            let written = || {
+                let count = earlier.unwrap_or(0) + count;
                 rasp_crash::keep(WRITTEN_FIXES, &absolute, count.to_string());
-            })?;
-            outcome.files_fixed += usize::from(before.is_none());
-            outcome.fixes_applied += count;
+            };
+            match engine::overwrite(&absolute, &text, updated, written) {
+                Ok(()) => {
+                    outcome.files_fixed += usize::from(earlier.is_none());
+                    outcome.fixes_applied += count;
+                }
+                Err(error) => unfixed.extend(
+                    linter(&absolute)
+                        .map(|tool| (tool, engine::Unsaved::new(&absolute, error).into())),
+                ),
+            }
         }
     }
-    Ok(())
 }
 
 fn run_fixers(
@@ -934,7 +1023,7 @@ fn run_fixers(
     files: &[PathBuf],
     online: bool,
     unfixed: &mut Vec<EngineFailure>,
-) -> usize {
+) -> (usize, Vec<String>) {
     let sources = |fixer: Linter| -> Vec<PathBuf> {
         files
             .iter()
@@ -946,26 +1035,29 @@ fn run_fixers(
         #[cfg(feature = "sql")]
         (Linter::Sqruff, &sql::fix),
         (Linter::Clippy, &|root, files| {
-            rust::fix(root, files, online)
+            rust::fix(root, files, online).into()
         }),
-        (Linter::Swiftlint, &swift::fix),
+        (Linter::Swiftlint, &|root, files| {
+            swift::fix(root, files).into()
+        }),
         (Linter::Ktlint, &kotlin::fix),
-        (Linter::Dart, &dart::fix),
+        (Linter::Dart, &dart_fix::fix),
         (Linter::Mago, &php::fix),
         (Linter::Rubocop, &ruby::fix),
     ];
     let mut fixed = 0;
+    let mut notes = Vec::new();
     for &(fixer, run) in fixers {
         let sources = sources(fixer);
         if sources.is_empty() {
             continue;
         }
-        match run(root, &sources) {
-            Ok(count) => fixed += count,
-            Err(error) => unfixed.push((fixer, error)),
-        }
+        let result = run(root, &sources);
+        fixed += result.files;
+        notes.extend(result.notes);
+        unfixed.extend(result.failures.into_iter().map(|error| (fixer, error)));
     }
-    fixed
+    (fixed, notes)
 }
 
 pub(crate) fn lint(
@@ -980,14 +1072,17 @@ pub(crate) fn lint(
     let plan = Plan::new(config, &[])?;
     let mut outcome = Outcome::default();
     let mut unfixed = Vec::new();
+    let mut warnings = Vec::new();
     if fix {
-        outcome.files_fixed += crate::crash::done(FIXERS).unwrap_or_else(|| {
+        let (fixed, notes) = crate::crash::done(FIXERS).unwrap_or_else(|| {
             let fixed = run_fixers(root, files, options.online, &mut unfixed);
             if unfixed.is_empty() {
                 crate::crash::finish(FIXERS, &fixed);
             }
             fixed
         });
+        outcome.files_fixed += fixed;
+        warnings = notes;
         for count in files.iter().filter_map(|file| written_fixes(file)) {
             outcome.files_fixed += 1;
             outcome.fixes_applied += count;
@@ -1001,14 +1096,19 @@ pub(crate) fn lint(
     let before = if fix { digests(files) } else { HashMap::new() };
     let mut found = collect(root, config, files, options, jobs, &mut failures);
     if fix {
-        write_fixes(root, &mut found, &before, &mut outcome)?;
+        write_fixes(root, &mut found, &before, &mut outcome, &mut unfixed);
         if outcome.files_fixed > 0 {
             failures.clear();
             found = collect(root, config, files, options, jobs, &mut failures);
         }
     }
+    let broken: Vec<Linter> = failures.iter().map(|(linter, _)| *linter).collect();
     for (linter, error) in unfixed {
-        if failures.iter().any(|(failed, _)| *failed == linter) {
+        if error.is::<engine::Unsaved>() {
+            failures.push((linter, error));
+            continue;
+        }
+        if broken.contains(&linter) {
             continue;
         }
         let error = if error.is::<managed::NotInstalled>() {
@@ -1061,7 +1161,7 @@ pub(crate) fn lint(
         .iter()
         .map(|(linter, error)| ToolFailure::new(linter.tool(), error))
         .collect();
-    let mut warnings = missing_runtimes(files);
+    warnings.extend(missing_runtimes(files));
     warnings.extend(cfamily::missing_headers(root, config, &outcome.diagnostics));
     warnings.extend(jobs_warning);
     Ok((outcome, failures, warnings))
