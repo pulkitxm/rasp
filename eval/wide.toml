@@ -1,0 +1,119 @@
+[[known]]
+repo = "233boy/v2ray"
+class = "high memory"
+command = "lint"
+issue = 287
+
+[[known]]
+repo = "233boy/v2ray"
+class = "high memory"
+command = "lint (second run)"
+issue = 287
+
+[[known]]
+repo = "acmesh-official/acme.sh"
+class = "high memory"
+command = "lint"
+issue = 287
+
+[[known]]
+repo = "acmesh-official/acme.sh"
+class = "high memory"
+command = "lint (second run)"
+issue = 287
+
+[[known]]
+repo = "kingToolbox/WindTerm"
+class = "high memory"
+command = "lint"
+issue = 287
+
+[[known]]
+repo = "kingToolbox/WindTerm"
+class = "high memory"
+command = "lint (second run)"
+issue = 287
+
+[[known]]
+repo = "nvm-sh/nvm"
+class = "high memory"
+command = "lint"
+issue = 287
+
+[[known]]
+repo = "nvm-sh/nvm"
+class = "high memory"
+command = "lint (second run)"
+issue = 287
+
+[[known]]
+repo = "php/php-src"
+class = "high memory"
+command = "lint"
+issue = 287
+
+[[known]]
+repo = "php/php-src"
+class = "high memory"
+command = "lint (second run)"
+issue = 287
+
+[[known]]
+repo = "tw93/Mole"
+class = "high memory"
+command = "lint"
+issue = 287
+
+[[known]]
+repo = "tw93/Mole"
+class = "high memory"
+command = "lint (second run)"
+issue = 287
+
+[[known]]
+repo = "xiaojieonly/Ehviewer_CN_SXJ"
+class = "high memory"
+command = "lint"
+issue = 287
+
+[[known]]
+repo = "xiaojieonly/Ehviewer_CN_SXJ"
+class = "high memory"
+command = "lint (second run)"
+issue = 287
+
+[[known]]
+repo = "233boy/v2ray"
+class = "tool failure"
+command = "lint"
+issue = 287
+
+[[known]]
+repo = "233boy/v2ray"
+class = "tool failure"
+command = "lint (second run)"
+issue = 287
+
+[[known]]
+repo = "acmesh-official/acme.sh"
+class = "tool failure"
+command = "lint"
+issue = 287
+
+[[known]]
+repo = "acmesh-official/acme.sh"
+class = "tool failure"
+command = "lint (second run)"
+issue = 287
+
+[[known]]
+repo = "nvm-sh/nvm"
+class = "tool failure"
+command = "lint"
+issue = 287
+
+[[known]]
+repo = "nvm-sh/nvm"
+class = "tool failure"
+command = "lint (second run)"
+issue = 287

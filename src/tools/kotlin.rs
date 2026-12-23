@@ -63,8 +63,17 @@ pub(crate) fn is_kotlin(name: &str) -> bool {
         .is_some_and(|(_, ext)| ext == "kt" || ext == "kts")
 }
 
+struct Java {
+    path: PathBuf,
+    collector: Option<&'static str>,
+}
+
 pub(crate) fn java() -> Option<&'static PathBuf> {
-    static FOUND: OnceLock<Option<PathBuf>> = OnceLock::new();
+    installed_java().map(|java| &java.path)
+}
+
+fn installed_java() -> Option<&'static Java> {
+    static FOUND: OnceLock<Option<Java>> = OnceLock::new();
     FOUND
         .get_or_init(|| {
             let name = if cfg!(windows) { "java.exe" } else { "java" };
@@ -80,16 +89,19 @@ pub(crate) fn java() -> Option<&'static PathBuf> {
                 .into_iter()
                 .chain(on_path)
                 .filter(|path| path.is_file());
-            explicit
-                .into_iter()
-                .chain(installed)
-                .find(|path| runs(path))
+            explicit.into_iter().chain(installed).find_map(|path| {
+                let collector = [Some(SMALLEST_COLLECTOR), None]
+                    .into_iter()
+                    .find(|collector| runs(&path, *collector))?;
+                Some(Java { path, collector })
+            })
         })
         .as_ref()
 }
 
-fn runs(java: &Path) -> bool {
+fn runs(java: &Path, collector: Option<&str>) -> bool {
     Command::new(java)
+        .args(collector)
         .arg("-version")
         .stdin(Stdio::null())
         .stdout(Stdio::null())
@@ -104,9 +116,12 @@ pub(crate) fn available() -> bool {
 
 const JVM_LOGS_TO_STDERR: [&str; 2] = ["-Xlog:disable", "-Xlog:all=warning:stderr"];
 
+const SMALLEST_COLLECTOR: &str = "-XX:+UseSerialGC";
+
 pub(crate) fn jvm(java: &Path) -> Command {
     let mut command = Command::new(java);
     _ = command.args(JVM_LOGS_TO_STDERR);
+    _ = command.args(installed_java().and_then(|java| java.collector));
     if cfg!(target_os = "linux") && !utf8_locale() {
         _ = command.env("LC_ALL", "C.UTF-8");
     }

@@ -303,11 +303,76 @@ pub(crate) fn lint(root: &Path, files: &[PathBuf]) -> Result<Linted> {
         })
         .cloned()
         .collect();
-    super::lint_batches(SHELLCHECK.name, root, &scripts, |rels| check(root, rels))
+    let mut linted = Linted::from(Vec::new());
+    for batch in scripts.chunks(256) {
+        let mut part =
+            super::lint_batches(SHELLCHECK.name, root, batch, |rels| check(root, rels, true))?;
+        if !part.failed.is_empty() {
+            check_around_stopped(root, batch, &mut part);
+        }
+        linted.found.extend(part.found);
+        linted.failed.extend(part.failed);
+    }
+    Ok(linted)
 }
 
-fn check(root: &Path, rels: &[String]) -> Result<Vec<Found>> {
-    let mut args = vec!["--format=json1".to_owned(), "--".to_owned()];
+fn check_around_stopped(root: &Path, batch: &[PathBuf], linted: &mut Linted) {
+    let rels: Vec<String> = batch
+        .iter()
+        .map(|script| crate::engine::relative(root, script))
+        .collect();
+    let others: Vec<String> = rels
+        .iter()
+        .filter(|rel| linted.failed.iter().all(|failure| failure.path != **rel))
+        .cloned()
+        .collect();
+    if !others.is_empty()
+        && let Ok(found) = check(root, &others, true)
+    {
+        linted.found = found;
+    }
+    let mut together = check(root, &rels, false).ok();
+    for failure in &mut linted.failed {
+        let own = |found: &mut Found| found.path == failure.path;
+        let found: Option<Vec<Found>> = if let Some(all) = &mut together {
+            Some(all.extract_if(.., own).collect())
+        } else {
+            let with_others = [others.as_slice(), std::slice::from_ref(&failure.path)].concat();
+            check(root, &with_others, false)
+                .ok()
+                .map(|mut all| all.extract_if(.., own).collect())
+        };
+        let Some(found) = found else {
+            continue;
+        };
+        linted.found.extend(found);
+        failure.reason = format!(
+            "{} in its dataflow analysis, so {} were not checked",
+            failure.reason,
+            dataflow_rules()
+        );
+    }
+}
+
+const UNSURE_WITHOUT_DATAFLOW: [u32; 2] = [2086, 2223];
+
+const SILENT_WITHOUT_DATAFLOW: [u32; 6] = [2248, 2317, 2318, 2319, 2320, 2329];
+
+fn dataflow_rules() -> String {
+    UNSURE_WITHOUT_DATAFLOW
+        .iter()
+        .chain(&SILENT_WITHOUT_DATAFLOW)
+        .map(|code| format!("SC{code}"))
+        .collect::<Vec<_>>()
+        .join(", ")
+}
+
+fn check(root: &Path, rels: &[String], dataflow: bool) -> Result<Vec<Found>> {
+    let mut args = vec!["--format=json1".to_owned()];
+    if !dataflow {
+        args.push("--extended-analysis=false".to_owned());
+    }
+    args.push("--".to_owned());
     args.extend_from_slice(rels);
     let output = run_tool(
         &SHELLCHECK,
@@ -323,6 +388,9 @@ fn check(root: &Path, rels: &[String]) -> Result<Vec<Found>> {
         serde_json::from_slice(&output.stdout).context("shellcheck printed invalid JSON")?;
     let mut found = Vec::new();
     for comment in report.comments {
+        if !dataflow && UNSURE_WITHOUT_DATAFLOW.contains(&comment.code) {
+            continue;
+        }
         let severity = match comment.level.as_str() {
             "error" | "warning" => Severity::Error,
             _ => Severity::Warn,
