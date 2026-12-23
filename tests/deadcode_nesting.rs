@@ -65,7 +65,11 @@ fn python_that_is_too_deep_stops_the_analysis() {
     for deep in [
         format!("x = {}1{}\n", "[".repeat(DEPTH), "]".repeat(DEPTH)),
         format!("x = a{}\n", ".b()".repeat(DEPTH)),
-        format!("x: \"{}a{}\"\n", "a[".repeat(DEPTH), "]".repeat(DEPTH)),
+        format!(
+            "x = y  # type: {}a{}\n",
+            "a[".repeat(DEPTH),
+            "]".repeat(DEPTH)
+        ),
     ] {
         let dir = tempfile::tempdir().unwrap();
         write(
