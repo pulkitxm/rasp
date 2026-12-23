@@ -370,17 +370,30 @@ fn located(program: &Path, manifest: &Path, online: bool) -> Result<PathBuf> {
         .output()
         .with_context(|| format!("cannot run {}", program.display()))?;
     let path = PathBuf::from(String::from_utf8_lossy(&output.stdout).trim());
+    let stderr = String::from_utf8_lossy(&output.stderr);
     match path.parent() {
         Some(workspace) if output.status.success() => Ok(workspace.to_path_buf()),
+        _ if let Some(workspace) = linked(program, manifest, &stderr, online) => Ok(workspace),
         _ => bail!(
             "{}{}",
             super::reason(&output),
-            unchecked::hint(online, &String::from_utf8_lossy(&output.stderr))
+            unchecked::hint(online, &stderr)
         ),
     }
 }
 
 type Located = (BTreeSet<PathBuf>, Vec<(PathBuf, anyhow::Error)>);
+
+fn linked(program: &Path, manifest: &Path, error: &str, online: bool) -> Option<PathBuf> {
+    let workspace = error
+        .lines()
+        .find_map(|line| line.trim().strip_prefix("workspace: "))?;
+    let workspace = Path::new(workspace).parent()?;
+    let folder = dunce::canonicalize(manifest.parent()?).ok()?;
+    unchecked::folders(program, workspace, online)?
+        .contains(&folder)
+        .then(|| workspace.to_path_buf())
+}
 
 fn workspaces(program: &Path, files: &[PathBuf], online: bool) -> Located {
     let manifests: BTreeSet<PathBuf> = files.iter().filter_map(|file| manifest(file)).collect();
@@ -562,17 +575,38 @@ fn finding(rule: String, path: String, span: &Span, message: &Message) -> Found 
     }
 }
 
-fn shown_path(root: &Path, path: &Path) -> String {
-    let climbs = path
-        .components()
-        .any(|part| part == std::path::Component::ParentDir);
-    if climbs
+#[derive(Default)]
+struct Shared(BTreeMap<(String, String, usize, usize, String), usize>);
+
+impl Shared {
+    fn repeats(&mut self, new: &Found, found: &mut [Found]) -> bool {
+        let at = (
+            new.rule.clone(),
+            new.path.clone(),
+            new.line,
+            new.column,
+            new.message.clone(),
+        );
+        let first = *self.0.entry(at).or_insert(found.len());
+        let Some(first) = found.get_mut(first) else {
+            return false;
+        };
+        if matches!(new.severity, Severity::Error) {
+            first.severity = Severity::Error;
+        }
+        true
+    }
+}
+
+fn shown_path(root: &Path, path: &Path, wanted: &BTreeSet<String>) -> String {
+    let shown = crate::engine::relative(root, path);
+    if !wanted.contains(&shown)
         && let (Ok(file), Ok(base)) = (dunce::canonicalize(path), dunce::canonicalize(root))
         && let Ok(rel) = file.strip_prefix(&base)
     {
         return crate::engine::relative(root, &root.join(rel));
     }
-    crate::engine::relative(root, path)
+    shown
 }
 
 fn clippy(
@@ -620,10 +654,10 @@ fn clippy(
             unchecked: None,
         });
     }
-    let mut found = Vec::new();
     let mut built = unchecked::Built::default();
     let mut explained = false;
-    let mut shared = BTreeSet::new();
+    let mut shared = Shared::default();
+    let mut found: Vec<Found> = Vec::new();
     let mut seen = BTreeSet::new();
     for line in String::from_utf8_lossy(&output.stdout).lines() {
         built.artifact(line);
@@ -639,15 +673,19 @@ fn clippy(
             continue;
         }
         let span = message.spans.iter().find(|span| span.is_primary);
-        let path = span.map(|span| shown_path(root, &workspace.join(&span.file_name)));
+        let path = span.map(|span| shown_path(root, &workspace.join(&span.file_name), wanted));
         let shown = path.as_ref().is_some_and(|path| wanted.contains(path));
         let is_lint = message
             .code
             .as_ref()
             .is_some_and(|code| !compile_error(&code.code));
-        if message.level == "error" && (shown || is_lint) {
-            built.refused(line);
-            explained = true;
+        if message.level == "error" {
+            if shown || is_lint {
+                built.refused(line);
+                explained = true;
+            } else if !message.text.starts_with("aborting due to ") {
+                built.broken(line);
+            }
         }
         if !seen.insert(message.rendered.clone().unwrap_or_else(|| line.to_owned())) {
             continue;
@@ -674,19 +712,11 @@ fn clippy(
         let rule = code
             .strip_prefix("clippy::")
             .map_or_else(|| format!("rustc/{code}"), |lint| format!("clippy/{lint}"));
-        let is_shared = span.file_name.split(['/', '\\']).any(|part| part == "..");
-        if is_shared
-            && !shared.insert((
-                rule.clone(),
-                path.clone(),
-                span.line_start,
-                span.column_start,
-                message.text.clone(),
-            ))
-        {
-            continue;
+        let is_renamed = path != crate::engine::relative(root, &workspace.join(&span.file_name));
+        let new = finding(rule, path, span, &message);
+        if !is_renamed || !shared.repeats(&new, &mut found) {
+            found.push(new);
         }
-        found.push(finding(rule, path, span, &message));
     }
     let unchecked = if output.status.success() {
         None

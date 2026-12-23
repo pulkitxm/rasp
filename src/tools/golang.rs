@@ -231,6 +231,12 @@ struct Vetted {
     broken: Option<anyhow::Error>,
 }
 
+impl Vetted {
+    fn is_whole(&self) -> bool {
+        self.broken.is_none() && self.found.iter().all(|found| found.rule != COMPILE)
+    }
+}
+
 fn vet_with(target: &Module<'_>, args: &[&str]) -> Result<Vetted> {
     let Module {
         root,
@@ -476,7 +482,7 @@ pub(crate) fn lint(root: &Path, files: &[PathBuf], online: bool) -> Linted {
             vetted = vet_with(&module, &["./..."]);
         }
         let vetted = match vetted {
-            Ok(vetted) if vetted.found.iter().all(|found| found.rule != COMPILE) => vetted,
+            Ok(vetted) if vetted.is_whole() => vetted,
             Ok(vetted) => partial::vet_importers(&module, files, vetted),
             Err(error) => partial::vet(&module, files, &error),
         };

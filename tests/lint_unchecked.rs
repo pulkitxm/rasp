@@ -598,9 +598,18 @@ fn a_package_that_imports_one_with_a_type_error_is_named_and_partly_checked() {
             "package r\n\nimport \"example.com/m/p\"\n\ntype T struct {\n\tA int `json:\"a`\n}\n\nvar R = p.P\n".to_owned(),
         ),
         ("s/s.go", "package s\n".to_owned()),
+        ("t/t.go", "package t\n\nfunc F(x int) {\n\tx = x\n}\n".to_owned()),
+        (
+            "t/t_test.go",
+            "package t\n\nimport \"example.com/m/p\"\n\nvar P = p.P\n".to_owned(),
+        ),
     ])
     .lint(&[("RASP_GO", &go)]);
-    for rule in ["p/p.go:3 govet/compile", "r/r.go:6 govet/structtag"] {
+    for rule in [
+        "p/p.go:3 govet/compile",
+        "r/r.go:6 govet/structtag",
+        "t/t.go:4 govet/assign",
+    ] {
         assert!(
             report.rules.contains(&rule.to_owned()),
             "{:?}",
@@ -609,7 +618,7 @@ fn a_package_that_imports_one_with_a_type_error_is_named_and_partly_checked() {
     }
     assert!(
         report.failed[0]
-            .contains("only checked without types, as a package they import does not compile: r"),
+            .contains("only checked without types, because their tests or a package they import do not compile: r, t"),
         "{:?}",
         report.failed
     );
@@ -662,6 +671,110 @@ fn files_that_rubocop_never_got_to_are_told() {
         report.failed
     );
     assert_eq!(report.code, Some(1));
+}
+
+#[test]
+fn a_file_that_no_finished_target_read_is_never_called_clean() {
+    let dependency = "[dependencies]\nbad = { path = \"../bad\" }\n";
+    let project = Project::new(&[
+        (
+            "Cargo.toml",
+            "[workspace]\nresolver = \"2\"\nmembers = [\"user\", \"fine\", \"bad\", \"early\"]\n",
+        ),
+        ("user/Cargo.toml", &package("user", dependency)),
+        (
+            "user/src/lib.rs",
+            "#[path = \"../../fine/shared/s.rs\"]\npub mod s;\n",
+        ),
+        ("fine/Cargo.toml", &package("fine", "")),
+        ("fine/src/lib.rs", ""),
+        ("fine/shared/s.rs", ""),
+        ("bad/Cargo.toml", &package("bad", "")),
+        ("bad/src/lib.rs", "pub fn f() -> u8 {\n    \"\"\n}\n"),
+        (
+            "early/Cargo.toml",
+            &package("early", "[lints.rust]\nunused_imports = \"deny\"\n"),
+        ),
+        (
+            "early/src/lib.rs",
+            "pub mod a;\npub mod b;\nuse std::fmt;\n",
+        ),
+        ("early/src/a.rs", "pub fn f() -> u8 {\n    \"\"\n}\n"),
+        ("early/src/b.rs", ""),
+    ]);
+    for (path, crates) in [
+        ("fine/shared/s.rs", "bad, early, user"),
+        ("early/src/b.rs", "bad, early, user"),
+    ] {
+        let report = project.lint_paths(&[path], &[]);
+        assert!(
+            report
+                .failed
+                .iter()
+                .any(|told| told.ends_with(&format!("; unchecked crates: {crates}"))),
+            "{path}: {:?}",
+            report.failed
+        );
+        assert_eq!(report.code, Some(2), "{path}");
+    }
+    let report = project.lint_paths(&["fine/src/lib.rs"], &[]);
+    assert!(report.failed.is_empty(), "{:?}", report.failed);
+    assert_eq!(report.code, Some(0));
+}
+
+#[test]
+fn a_shared_file_keeps_the_error_that_one_of_its_crates_asks_for() {
+    let shared = "#[path = \"../../shared/s.rs\"]\npub mod s;\n";
+    let strict = format!("#![deny(clippy::len_zero)]\n{shared}");
+    let project = Project::new(&[
+        (
+            "Cargo.toml",
+            "[workspace]\nresolver = \"2\"\nmembers = [\"a\", \"b\", \"c\"]\n",
+        ),
+        ("a/Cargo.toml", &package("a", "")),
+        ("a/src/lib.rs", shared),
+        (
+            "b/Cargo.toml",
+            &package("b", "[dependencies]\na = { path = \"../a\" }\n"),
+        ),
+        ("b/src/lib.rs", &strict),
+        (
+            "c/Cargo.toml",
+            &package("c", "[dependencies]\na = { path = \"../a\" }\n"),
+        ),
+        ("c/src/lib.rs", shared),
+        (
+            "shared/s.rs",
+            "#[must_use]\npub fn f(v: &[u8]) -> bool {\n    v.len() == 0\n}\n",
+        ),
+    ]);
+    let report = project.lint(&[]);
+    assert_eq!(report.rules, ["shared/s.rs:3 clippy/len_zero"]);
+    assert_eq!(report.code, Some(1));
+}
+
+#[cfg(unix)]
+#[test]
+fn a_member_behind_a_link_is_checked() {
+    let project = Project::new(&[
+        (
+            "Cargo.toml",
+            "[workspace]\nresolver = \"2\"\nmembers = [\"link\"]\n",
+        ),
+        ("real/Cargo.toml", &package("real", "")),
+        ("real/src/lib.rs", EQUAL),
+    ]);
+    std::os::unix::fs::symlink("real", project.root().join("link")).unwrap();
+    let report = project.lint(&[]);
+    assert!(report.failed.is_empty(), "{:?}", report.failed);
+    assert!(
+        report
+            .rules
+            .iter()
+            .any(|found| found.starts_with("real/src/lib.rs:")),
+        "{:?}",
+        report.rules
+    );
 }
 
 #[test]

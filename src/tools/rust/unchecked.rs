@@ -9,13 +9,20 @@ const ASKED_OFFLINE: [&str; 4] = ["offline mode", "--offline", "net.offline", "d
 type Compiled = (String, String, String, bool);
 
 #[derive(Default)]
-pub(super) struct Built(BTreeSet<Compiled>);
+pub(super) struct Built {
+    whole: BTreeSet<Compiled>,
+    broken: BTreeSet<Compiled>,
+    refused: BTreeSet<String>,
+    written: Vec<(String, PathBuf)>,
+}
 
 #[derive(Deserialize)]
 struct Artifact {
     package_id: String,
     target: Target,
     profile: Profile,
+    #[serde(default)]
+    filenames: Vec<PathBuf>,
 }
 
 #[derive(Deserialize)]
@@ -60,6 +67,14 @@ impl Package {
         }
         on
     }
+
+    fn built_targets(&self) -> impl Iterator<Item = &Target> {
+        let on = self.default_features();
+        self.targets.iter().filter(move |target| {
+            let mut needed = target.required_features.iter();
+            needed.all(|feature| on.contains(&**feature))
+        })
+    }
 }
 
 #[derive(Deserialize)]
@@ -93,44 +108,61 @@ impl Built {
             package_id,
             target,
             profile,
+            filenames,
         }) = serde_json::from_str(line)
         {
-            self.record(package_id, &target, profile.test);
+            let written = filenames.into_iter().map(|file| (package_id.clone(), file));
+            self.written.extend(written);
+            _ = self
+                .whole
+                .insert(compiled(package_id, &target, profile.test));
         }
     }
 
     pub(super) fn refused(&mut self, line: &str) {
         if let Ok(Refused { package_id, target }) = serde_json::from_str(line) {
-            self.record(package_id.clone(), &target, true);
-            self.record(package_id, &target, false);
+            _ = self.refused.insert(package_id.clone());
+            for test in [true, false] {
+                _ = self
+                    .whole
+                    .insert(compiled(package_id.clone(), &target, test));
+            }
         }
     }
 
-    fn record(&mut self, package: String, target: &Target, test: bool) {
-        _ = self
-            .0
-            .insert((package, target.name.clone(), target.kind().to_owned(), test));
+    pub(super) fn broken(&mut self, line: &str) {
+        if let Ok(Refused { package_id, target }) = serde_json::from_str(line) {
+            _ = self.broken.insert(compiled(package_id, &target, false));
+        }
     }
 
     fn holds(&self, package: &Package, target: &Target, test: bool) -> bool {
-        self.0.contains(&(
-            package.id.clone(),
-            target.name.clone(),
-            target.kind().to_owned(),
-            test,
-        ))
+        self.whole
+            .contains(&compiled(package.id.clone(), target, test))
+            && !self
+                .broken
+                .contains(&compiled(package.id.clone(), target, false))
+    }
+
+    fn read(&self, workspace: &Path, metadata: &Metadata) -> BTreeSet<PathBuf> {
+        let members: BTreeSet<&str> = metadata.packages.iter().map(|of| &*of.id).collect();
+        self.written
+            .iter()
+            .filter(|(package, _)| members.contains(&**package))
+            .flat_map(|(_, file)| dep_infos(file))
+            .filter_map(|file| std::fs::read_to_string(file).ok())
+            .flat_map(|text| {
+                let sources = text.lines().filter_map(|line| line.strip_suffix(':'));
+                let paths = sources.map(|path| real(&workspace.join(path.replace("\\ ", " "))));
+                paths.collect::<Vec<_>>()
+            })
+            .collect()
     }
 
     fn covers(&self, package: &Package, needs: impl Fn(&Target) -> bool) -> bool {
-        let on = package.default_features();
         package
-            .targets
-            .iter()
+            .built_targets()
             .filter(|target| needs(target))
-            .filter(|target| {
-                let mut needed = target.required_features.iter();
-                needed.all(|feature| on.contains(&**feature))
-            })
             .all(|target| {
                 let plain = self.holds(package, target, false);
                 let tests = self.holds(package, target, true);
@@ -141,6 +173,27 @@ impl Built {
                 }
             })
     }
+}
+
+fn compiled(package: String, target: &Target, test: bool) -> Compiled {
+    let kind = target.kind().to_owned();
+    (package, target.name.clone(), kind, test)
+}
+
+fn dep_infos(written: &Path) -> Vec<PathBuf> {
+    let Some(folder) = written.parent() else {
+        return Vec::new();
+    };
+    if folder.ends_with("deps") {
+        let stem = written.file_stem().unwrap_or_default().to_string_lossy();
+        let name = stem.strip_prefix("lib").unwrap_or(&stem);
+        return vec![folder.join(format!("{name}.d"))];
+    }
+    let entries = std::fs::read_dir(folder).into_iter().flatten().flatten();
+    let paths = entries.map(|entry| entry.path());
+    paths
+        .filter(|path| path.extension().is_some_and(|ext| ext == "d"))
+        .collect()
 }
 
 pub(super) struct Left {
@@ -182,6 +235,21 @@ fn needs(dir: &Path, package: &Package, asked: &Asked) -> Vec<bool> {
     needed
 }
 
+fn metadata(cargo: &Path, workspace: &Path, online: bool) -> Option<Metadata> {
+    let output = super::cargo(cargo, online)
+        .args(["metadata", "--no-deps", "--format-version", "1"])
+        .current_dir(workspace)
+        .output()
+        .ok()?;
+    serde_json::from_slice(&output.stdout).ok()
+}
+
+pub(super) fn folders(cargo: &Path, workspace: &Path, online: bool) -> Option<BTreeSet<PathBuf>> {
+    let packages = metadata(cargo, workspace, online)?.packages;
+    let folder = |package: &Package| package.manifest_path.parent().map(real);
+    Some(packages.iter().filter_map(folder).collect())
+}
+
 pub(super) fn crates(
     cargo: &Path,
     workspace: &Path,
@@ -189,12 +257,7 @@ pub(super) fn crates(
     built: &Built,
     files: impl Iterator<Item = PathBuf>,
 ) -> Option<Left> {
-    let output = super::cargo(cargo, online)
-        .args(["metadata", "--no-deps", "--format-version", "1"])
-        .current_dir(workspace)
-        .output()
-        .ok()?;
-    let metadata: Metadata = serde_json::from_slice(&output.stdout).ok()?;
+    let metadata = metadata(cargo, workspace, online)?;
     let base = real(workspace);
     let packages: BTreeMap<PathBuf, &Package> = metadata
         .packages
@@ -204,19 +267,22 @@ pub(super) fn crates(
             (real(dir), package)
         })
         .collect();
-    let sources: BTreeSet<PathBuf> = metadata
-        .packages
-        .iter()
-        .flat_map(|package| &package.targets)
-        .map(|target| real(&target.src_path))
-        .collect();
+    let sources = metadata.packages.iter().flat_map(Package::built_targets);
+    let mut known: BTreeSet<PathBuf> = sources.map(|target| real(&target.src_path)).collect();
+    known.extend(built.read(workspace, &metadata));
     let mut wanted = Asked::default();
     for file in files {
         let file = real(&file);
         let home = super::manifest(&file).and_then(|manifest| Some(manifest.parent()?.to_owned()));
-        match home.filter(|home| *home != base || packages.contains_key(home)) {
-            Some(home) => wanted.by_home.entry(home).or_default().push(file.clone()),
-            None => wanted.loose |= !sources.contains(&file),
+        let member = home.as_ref().and_then(|home| packages.get(home));
+        let is_member = member.is_some();
+        let is_told = member.is_some_and(|package| {
+            built.refused.contains(&package.id) && built.covers(package, |_| true)
+        });
+        let is_ours = is_member || home.as_ref().is_none_or(|home| *home == base);
+        wanted.loose |= is_ours && !is_told && !known.contains(&file);
+        if let Some(home) = home.filter(|_| is_member) {
+            wanted.by_home.entry(home).or_default().push(file.clone());
         }
         _ = wanted.files.insert(file);
     }

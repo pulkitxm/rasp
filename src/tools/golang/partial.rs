@@ -1,7 +1,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
-use anyhow::{Error, Result};
+use anyhow::{Error, Result, anyhow};
 use serde::Deserialize;
 
 use super::{COMPILE, Found, Module, Vetted, is_test, package_dirs, vet_with, vet_without_go};
@@ -70,8 +70,8 @@ fn list(module: &Module<'_>, how: &[&str]) -> Vec<Package> {
         .collect()
 }
 
-fn unbuilt(module: &Module<'_>) -> BTreeSet<PathBuf> {
-    let packages = list(module, &["-export", "-deps"]);
+fn unbuilt(module: &Module<'_>, overlay: &[&str]) -> BTreeSet<PathBuf> {
+    let packages = list(module, &[&["-export", "-deps", "-test"], overlay].concat());
     let broken: BTreeSet<&str> = packages
         .iter()
         .filter(|package| package.is_broken())
@@ -194,20 +194,34 @@ fn chunks(typed: &[String]) -> Vec<Vec<&str>> {
     chunks
 }
 
-fn vet_typed(module: &Module<'_>, hidden: &[PathBuf], typed: &mut Vec<String>) -> Result<Vetted> {
-    let overlay = tempfile::NamedTempFile::new()?;
-    let replaced: BTreeMap<&Path, &str> = hidden.iter().map(|path| (path.as_path(), "")).collect();
-    serde_json::to_writer(&overlay, &serde_json::json!({ "Replace": replaced }))?;
-    let overlay = overlay.path().to_string_lossy();
+struct Overlay(Option<(tempfile::NamedTempFile, String)>);
+
+impl Overlay {
+    fn hiding(files: &[PathBuf]) -> Result<Self> {
+        if files.is_empty() {
+            return Ok(Self(None));
+        }
+        let file = tempfile::NamedTempFile::new()?;
+        let replaced: BTreeMap<&Path, &str> =
+            files.iter().map(|path| (path.as_path(), "")).collect();
+        serde_json::to_writer(&file, &serde_json::json!({ "Replace": replaced }))?;
+        let path = file.path().to_string_lossy().into_owned();
+        Ok(Self(Some((file, path))))
+    }
+
+    fn arguments(&self) -> Vec<&str> {
+        self.0
+            .iter()
+            .flat_map(|(_, path)| ["-overlay", path])
+            .collect()
+    }
+}
+
+fn vet_typed(module: &Module<'_>, overlay: &[&str], typed: &mut Vec<String>) -> Vetted {
     let mut vetted = Vetted::default();
     let mut left = Vec::new();
     for chunk in chunks(typed) {
-        let mut args: Vec<&str> = Vec::with_capacity(chunk.len() + 2);
-        if !hidden.is_empty() {
-            args.extend(["-overlay", &overlay]);
-        }
-        args.extend(&chunk);
-        let part = vet_with(module, &args).unwrap_or_else(|error| {
+        let part = vet_with(module, &[overlay, &chunk].concat()).unwrap_or_else(|error| {
             left.extend(chunk.into_iter().map(str::to_owned));
             Vetted {
                 found: Vec::new(),
@@ -218,7 +232,7 @@ fn vet_typed(module: &Module<'_>, hidden: &[PathBuf], typed: &mut Vec<String>) -
         vetted.broken = vetted.broken.or(part.broken);
     }
     *typed = left;
-    Ok(vetted)
+    vetted
 }
 
 fn above<'a>(module: &'a Path, dir: &'a Path) -> impl Iterator<Item = &'a Path> {
@@ -287,17 +301,18 @@ pub(super) fn vet(target: &Module<'_>, files: &[PathBuf], error: &Error) -> Vett
         packages.without_types = all.iter().map(|dir| dir.to_path_buf()).collect();
     } else if !packages.typed.is_empty() {
         let mut left = std::mem::take(&mut packages.typed);
-        vetted = vet_typed(target, &packages.hidden, &mut left).unwrap_or_else(|error| Vetted {
-            found: Vec::new(),
-            broken: Some(error),
-        });
-        if vetted.broken.is_some() || vetted.found.iter().any(|found| found.rule == COMPILE) {
-            let mut unbuilt = unbuilt(target);
+        let overlay = Overlay::hiding(&packages.hidden);
+        let arguments = overlay.as_ref().map_or_default(Overlay::arguments);
+        if let Err(error) = &overlay {
+            vetted.broken = Some(anyhow!("cannot write a temporary file: {error:#}"));
+        } else {
+            vetted = vet_typed(target, &arguments, &mut left);
+        }
+        if !vetted.is_whole() {
+            let mut unbuilt = unbuilt(target, &arguments);
             left.retain(|name| !unbuilt.contains(&base.join(name)));
-            if !left.is_empty()
-                && !unbuilt.is_empty()
-                && let Ok(again) = vet_typed(target, &packages.hidden, &mut left)
-            {
+            if overlay.is_ok() && !left.is_empty() && !unbuilt.is_empty() {
+                let again = vet_typed(target, &arguments, &mut left);
                 vetted.found.extend(again.found);
             }
             unbuilt.extend(left.iter().map(|name| base.join(name)));
@@ -360,12 +375,12 @@ pub(super) fn vet_importers(target: &Module<'_>, files: &[PathBuf], vetted: Vett
     let Module {
         root, dir: module, ..
     } = *target;
-    let unbuilt = unbuilt(target);
+    let unbuilt = unbuilt(target, &[]);
     let base = dunce::canonicalize(module).unwrap_or_else(|_| module.to_path_buf());
     let refused: BTreeSet<PathBuf> = vetted
         .found
         .iter()
-        .filter(|found| found.rule == COMPILE)
+        .filter(|found| found.rule == COMPILE && !is_test(&found.path))
         .filter_map(|found| Some(root.join(&found.path).parent()?.to_path_buf()))
         .collect();
     let importers: BTreeSet<PathBuf> = package_dirs(files)
@@ -390,11 +405,13 @@ pub(super) fn vet_importers(target: &Module<'_>, files: &[PathBuf], vetted: Vett
         })
         .collect();
     let importing = format!(
-        "only checked without types, as a package they import does not compile: {}",
+        "only checked without types, because their tests or a package they import do not compile: {}",
         names.join(", ")
     );
     let Vetted { mut found, broken } = vetted;
-    found.extend(untyped.found);
+    let known: BTreeSet<_> = found.iter().map(place).collect();
+    let more = untyped.found.into_iter();
+    found.extend(more.filter(|found| !known.contains(&place(found))));
     let told = broken.map_or_else(
         || importing.clone(),
         |error| format!("{error:#}; {importing}"),
