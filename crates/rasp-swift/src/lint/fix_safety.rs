@@ -65,7 +65,7 @@ pub(super) fn policy(rule: &str) -> Policy {
         "control_statement" => changes(&["(", ")"], &["(", ")"]),
         "direct_return" => Policy {
             comments: Comments::Moving,
-            ..changes(&[ANY], &["return", "(", ")", "as", ANY])
+            ..changes(&[ANY], &["return", ANY])
         },
         "duplicate_imports" => changes(&[ANY], &[]),
         "empty_enum_arguments" => changes(&["(", ")", "_", ",", NAME, ":", "let", "var"], &[]),

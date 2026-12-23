@@ -245,4 +245,17 @@ mod tests {
             [(2, Some(1))]
         );
     }
+
+    #[test]
+    fn removes_only_an_import_that_repeats_another_word_for_word() {
+        let source = "import A\nimport B\nimport struct A.Thing\n";
+        assert_eq!(
+            crate::lint::testing::fixed("duplicate_imports", source),
+            source
+        );
+        assert_eq!(
+            crate::lint::testing::fixed("duplicate_imports", "import A\nimport A\n"),
+            "import A\n"
+        );
+    }
 }
