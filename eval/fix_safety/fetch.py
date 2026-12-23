@@ -50,7 +50,10 @@ def unpack(archive, url, target):
                 with entries.open(entry) as source:
                     save(target, entry.filename, source, entry.file_size)
     elif url.endswith(".gem"):
-        with tarfile.open(archive, "r:") as outer, tempfile.NamedTemporaryFile() as inner:
+        with (
+            tarfile.open(archive, "r:") as outer,
+            tempfile.NamedTemporaryFile() as inner,
+        ):
             shutil.copyfileobj(outer.extractfile("data.tar.gz"), inner)
             inner.flush()
             unpack_tar(inner.name, target)
