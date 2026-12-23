@@ -18,7 +18,10 @@ fn a_switch_too_large_to_lint_is_an_error_and_the_rest_is_linted() {
             "several.ts",
             format!("// one\r\n{}", switch(8000).repeat(2)),
         ),
-        ("words.js", "// case\r\n".repeat(20_000)),
+        (
+            "words.js",
+            format!("b();\r\n{}", "// case\r\n".repeat(20_000)),
+        ),
         ("fine.js", format!("{}debugger;\r\n", switch(500))),
     ] {
         std::fs::write(root.join(file), text).unwrap();
