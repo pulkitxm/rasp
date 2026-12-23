@@ -89,7 +89,7 @@ fn has_here_document(text: &str) -> bool {
     HERE_DOCUMENT.as_ref().is_some_and(|start| {
         text.lines()
             .enumerate()
-            .filter(|(_, line)| !line.starts_with('#'))
+            .filter(|(_, line)| !line.starts_with('#') && !line.trim_start().starts_with("//"))
             .filter_map(|(at, line)| Some((at, start.captures(line)?.get(1)?.as_str())))
             .any(|(at, end)| last.get(end).is_some_and(|end| *end > at))
     })
@@ -129,26 +129,45 @@ fn is_shell_comment(line: &str) -> bool {
 
 fn code_lines(text: &str) -> Vec<&str> {
     let mut code = Vec::new();
-    let mut lines = text.lines().map(str::trim);
-    while let Some(line) = lines.next() {
+    let mut lines = text.lines().map(str::trim).enumerate();
+    let last_end = text
+        .lines()
+        .enumerate()
+        .filter(|(_, line)| line.contains("*/"))
+        .last()
+        .map_or(0, |(at, _)| at);
+    while let Some((at, line)) = lines.next() {
         if is_shell_comment(line) {
             code.push(line);
-        } else if line.starts_with('#') {
+            continue;
+        }
+        if line.starts_with('#') {
             let mut last = Some(line);
             while last.is_some_and(|last| last.ends_with('\\')) {
-                last = lines.next();
+                last = lines.next().map(|(_, line)| line);
             }
-        } else if line.starts_with("/*") {
-            let mut last = Some(line);
-            while last.is_some_and(|last| !last.contains("*/")) {
-                last = lines.next();
-            }
-        } else if !line.is_empty() && !line.starts_with("//") {
-            let end = line.find(" //").unwrap_or(line.len());
-            code.push(line.get(..end).unwrap_or(line).trim_end());
+            continue;
+        }
+        let end = comment_start(line).unwrap_or(line.len());
+        let (before, comment) = line.split_at_checked(end).unwrap_or((line, ""));
+        if !before.is_empty() {
+            code.push(before.trim_end());
+        }
+        if comment.starts_with("/*") && !comment.contains("*/") && at < last_end {
+            lines.by_ref().find(|(_, line)| line.contains("*/"));
         }
     }
     code
+}
+
+fn comment_start(line: &str) -> Option<usize> {
+    line.match_indices('/').map(|(at, _)| at).find(|at| {
+        line.get(*at..)
+            .is_some_and(|rest| rest.starts_with("//") || rest.starts_with("/*"))
+            && line
+                .get(..*at)
+                .is_some_and(|before| before.is_empty() || before.ends_with([' ', '\t']))
+    })
 }
 
 #[cfg(test)]
