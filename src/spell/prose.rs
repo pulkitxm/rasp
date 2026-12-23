@@ -281,7 +281,7 @@ impl<'a> Prose<'a> {
         {
             Some(NAME)
         } else {
-            (!line.is_english()).then_some(FOREIGN)
+            (!line.is_english(is_common)).then_some(FOREIGN)
         }
     }
 
@@ -461,7 +461,7 @@ impl<'a> Line<'a> {
                     && !next.starts_with(char::is_uppercase))
     }
 
-    fn is_english(&self) -> bool {
+    fn is_english(&self, is_common: bool) -> bool {
         let sides = [self.before, self.after];
         if sides
             .iter()
@@ -482,7 +482,7 @@ impl<'a> Line<'a> {
         };
         let clear = known(ENGLISH) + 2 * known(&[THE]);
         let small = known(SMALL);
-        known(OTHERS) == 0 && (clear > 1 || clear == 1 && small > 1)
+        known(OTHERS) == 0 && (clear > 1 || clear == 1 && (is_common || small > 1))
     }
 }
 
