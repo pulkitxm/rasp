@@ -218,6 +218,20 @@ impl<'a, 'b> MemberChain<'a, 'b> {
     }
 
     fn has_comment(&self, f: &JsFormatter<'_, 'a>) -> bool {
+        // Most chains have no comment in or directly behind them
+        let (Some(first), Some(last)) = (self.members().next(), self.members().last()) else {
+            return false;
+        };
+        let end = last.span().end;
+        if f.comments().all_comments_in_range(first.span().end, u32::MAX).next().is_none_or(
+            |comment| {
+                comment.span.start >= end
+                    && f.source_text().bytes_contain(end, comment.span.start, b'\n')
+            },
+        ) {
+            return false;
+        }
+
         let mut members = self.members().peekable();
         while let Some(member) = members.next() {
             if Self::has_comment_in_member(member, f)

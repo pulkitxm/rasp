@@ -189,7 +189,9 @@ fn write_comments_before_arguments<'a>(
         write_comments_between_blocks(comments, f);
     } else if !comments.is_empty() {
         FormatTrailingComments::Comments(comments).fmt(f);
-        write_boundary_behind_line_comment(f);
+        if comments.last().is_some_and(Comment::is_line) {
+            write!(f, line_suffix_boundary());
+        }
     }
 }
 

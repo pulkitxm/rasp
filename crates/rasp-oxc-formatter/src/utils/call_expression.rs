@@ -239,6 +239,9 @@ pub fn comments_kept_by_callee<'a>(
         .context()
         .comments()
         .comments_before_character(call.callee.span().end, callee_opener(call));
+    if before_opener.is_empty() {
+        return before_opener;
+    }
     let argument = call.arguments.first().filter(|_| call.type_arguments.is_none());
     // In a member chain, the arguments go on the next line
     if call.callee.is_member_expression()
@@ -258,6 +261,9 @@ pub fn comments_kept_by_constructor<'a>(
     let opener = if new.type_arguments.is_some() { b'<' } else { b'(' };
     let before_opener =
         f.context().comments().comments_before_character(new.callee.span().end, opener);
+    if before_opener.is_empty() {
+        return before_opener;
+    }
     let argument = new.arguments.first().filter(|_| new.type_arguments.is_none());
     comments_kept_in_front_of(before_opener, argument, false, f)
 }

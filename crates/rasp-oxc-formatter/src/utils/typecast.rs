@@ -138,15 +138,14 @@ pub fn is_cast_target(span: Span, f: &JsFormatter<'_, '_>) -> bool {
     }
     let source = f.source_text();
     // A target is preceded by its `(`, by the `/` closing a comment or by the end of a line comment:
-    // one byte peek rejects most nodes before the `)` peek (true for every last argument and parenthesized test)
-    // and the comment lookup.
+    // a peek at each side rejects most nodes before the comment lookup.
+    let comments = f.context().comments();
+    if !comments.is_followed_by_closing_paren(span.end) {
+        return false;
+    }
     if !matches!(source.previous_non_whitespace_byte(span.start), Some(b'(' | b'/'))
         && !source.has_line_terminator_before(span.start)
     {
-        return false;
-    }
-    let comments = f.context().comments();
-    if !comments.is_followed_by_closing_paren(span.end) {
         return false;
     }
     // Walk back over the comments before the node, one gap segment at a time, stopping at the first code byte.

@@ -114,7 +114,7 @@
 //! - [Prettier handles special comments](https://github.com/prettier/prettier/blob/7584432401a47a26943dd7a9ca9a8e032ead7285/src/language-js/comments/handle-comments.js)
 //! - [Prettier pre-processes comments](https://github.com/prettier/prettier/blob/7584432401a47a26943dd7a9ca9a8e032ead7285/src/main/comments/attach.js)
 use oxc_ast::Comment;
-use oxc_formatter_core::SourceText;
+use oxc_formatter_core::{SourceText, spec::is_suppression_marker};
 use oxc_span::{GetSpan, Span};
 
 use super::trivia::is_jsdoc_comment;
@@ -160,6 +160,8 @@ pub struct Comments<'a> {
     /// Did the comment printed last lead a node? Then a line break ends it already.
     has_printed_leading: bool,
     has_type_casts: bool,
+    /// Whether any comment is a suppression comment, see [`Self::is_suppression_comment`].
+    has_suppressions: bool,
     /// See [`Self::comments_around_separator`]: where the node with the separator ends,
     /// and where the comments end that print behind it.
     moved_ends: Option<(u32, u32)>,
@@ -179,6 +181,9 @@ impl<'a> Comments<'a> {
             skipped: None,
             has_printed_leading: false,
             has_type_casts: false,
+            has_suppressions: comments.iter().any(|comment| {
+                is_suppression_marker(source_text.text_for(&comment.content_span()))
+            }),
             moved_ends: None,
         };
         result.has_type_casts = comments.iter().any(|comment| {
@@ -399,6 +404,10 @@ impl<'a> Comments<'a> {
     /// Returns comments that occur before the first instance of a specific character (a lexical byte scan, see the module doc).
     /// Not on [`gap_segments`]: the result is a comment count, and the gap after the last comment is not scanned.
     pub(crate) fn comments_before_character(&self, mut start: u32, character: u8) -> &'a [Comment] {
+        // The usual case, a callee in front of its `(`
+        if self.source_text.as_bytes().get(start as usize) == Some(&character) {
+            return &[];
+        }
         let comments = self.comments_after(start);
 
         for (index, comment) in comments.iter().enumerate() {
@@ -643,8 +652,9 @@ impl<'a> Comments<'a> {
         following_span_start: u32,
     ) -> Option<(&'a [Comment], &'a [Comment])> {
         let comments = self.unprinted_comments();
-        if !comments.first()?.preceded_by_newline()
-            || following_span_start == 0
+        let first = comments.first()?;
+        if first.span.start >= following_span_start
+            || !first.preceded_by_newline()
             || following_span_start >= enclosing_span.end
         {
             return None;
@@ -858,8 +868,11 @@ impl<'a> Comments<'a> {
     /// Checks if the node has a suppression comment:
     /// an unprinted one before it, or the one its operator's line printed ([`Self::mark_suppressed_after_operator`]).
     pub fn is_suppressed(&self, start: u32) -> bool {
-        self.operator_suppressed_start == Some(start)
-            || self.comments_before_iter(start).any(|comment| self.is_suppression_comment(comment))
+        self.has_suppressions
+            && (self.operator_suppressed_start == Some(start)
+                || self
+                    .comments_before_iter(start)
+                    .any(|comment| self.is_suppression_comment(comment)))
     }
 
     /// ```ts
@@ -888,7 +901,8 @@ impl<'a> Comments<'a> {
     pub fn has_trailing_suppression_comment(&self, pos: u32) -> bool {
         // Asked once per node: gate on the (cache-hot) source bytes before searching the comment array.
         // A same-line comment follows only the gap bytes and starts with `/`
-        self.source_text.next_byte_skipping(pos, is_end_of_line_gap_byte) == Some(b'/')
+        self.has_suppressions
+            && self.source_text.next_byte_skipping(pos, is_end_of_line_gap_byte) == Some(b'/')
             && self
                 .end_of_line_comments_after(pos)
                 .iter()
@@ -959,7 +973,7 @@ impl<'a> Comments<'a> {
         content_end: impl FnOnce() -> Option<u32>,
     ) -> bool {
         // The common case, every statement pays this check
-        if self.unprinted_comments().is_empty() {
+        if !self.has_suppressions {
             return false;
         }
         if self.is_span_suppressed(span) {
@@ -1055,9 +1069,8 @@ impl Comments<'_> {
     ///
     /// `prettier-ignore` is also supported for compatibility.
     pub fn is_suppression_comment(&self, comment: &Comment) -> bool {
-        oxc_formatter_core::spec::is_suppression_marker(
-            self.source_text.text_for(&comment.content_span()),
-        )
+        self.has_suppressions
+            && is_suppression_marker(self.source_text.text_for(&comment.content_span()))
     }
 
     /// Checks if a comment is a type cast comment containing `@type` or `@satisfies`.
