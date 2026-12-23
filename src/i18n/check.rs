@@ -253,18 +253,21 @@ impl<'a> Sink<'a> {
                     .map(|(rel, text)| (rel.as_str(), crate::diagnostic::LineIndex::new(text)))
             })
             .collect();
-        let places: HashSet<(&str, usize)> = self
+        let place = |pending: &Pending| {
+            let (rel, text) = root_files.get_key_value(&pending.rel)?;
+            let line = pending.line.max(1);
+            let text = indexes.get(rel.as_str())?.line_text(text, line);
+            (!text.is_empty()).then_some(((rel.as_str(), line), text))
+        };
+        let long: HashMap<(&str, usize), &str> = self
             .pending
             .iter()
-            .map(|pending| (pending.rel.as_str(), pending.line.max(1)))
+            .filter_map(place)
+            .filter(|(_, text)| Line::is_long(text))
             .collect();
-        let lines: HashMap<(&str, usize), Line<'_>> = places
+        let long: HashMap<(&str, usize), Line<'_>> = long
             .into_par_iter()
-            .filter_map(|(rel, line)| {
-                let (rel, text) = root_files.get_key_value(rel)?;
-                let text = indexes.get(rel.as_str())?.line_text(text, line);
-                (!text.is_empty()).then(|| ((rel.as_str(), line), Line::new(text)))
-            })
+            .map(|(place, text)| (place, Line::new(text)))
             .collect();
         let levels = self.levels;
         self.pending
@@ -272,7 +275,13 @@ impl<'a> Sink<'a> {
             .filter_map(|pending| {
                 let severity = levels.get(pending.rule).copied()?;
                 let line = pending.line.max(1);
-                let source = lines.get(&(pending.rel.as_str(), line));
+                let place = place(&pending);
+                let short = place
+                    .filter(|(_, text)| !Line::is_long(text))
+                    .map(|(_, text)| Line::new(text));
+                let source = short
+                    .as_ref()
+                    .or_else(|| long.get(&place.map(|(place, _)| place)?));
                 let (column, end_column) = pending.columns.unwrap_or_else(|| {
                     source
                         .and_then(|source| source.columns(&pending.key, separator))

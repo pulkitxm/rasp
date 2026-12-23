@@ -63,8 +63,12 @@ impl<'t> Index<'t> {
 
 impl<'t> Line<'t> {
     pub(crate) fn new(text: &'t str) -> Self {
-        let index = (text.len() > LONG_LINE).then(|| Index::new(text));
+        let index = Self::is_long(text).then(|| Index::new(text));
         Self { text, index }
+    }
+
+    pub(crate) const fn is_long(text: &str) -> bool {
+        text.len() > LONG_LINE
     }
 
     fn quoted(&self, needle: &str) -> Option<usize> {
@@ -120,6 +124,9 @@ impl<'t> Line<'t> {
     }
 
     pub(crate) fn shown(&self) -> String {
+        if self.text.len() <= SHOWN {
+            return self.text.to_owned();
+        }
         self.text.chars().take(SHOWN).collect()
     }
 
