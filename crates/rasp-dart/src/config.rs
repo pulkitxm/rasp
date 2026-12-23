@@ -1280,6 +1280,27 @@ mod tests {
     }
 
     #[test]
+    fn a_member_of_a_missing_workspace_can_have_every_set() {
+        let dir = tempfile::tempdir().unwrap();
+        let pubspec = "name: app\nresolution: workspace\nenvironment:\n  sdk: ^3.8.0\n";
+        write(
+            dir.path(),
+            &[
+                ("pubspec.yaml", pubspec),
+                (
+                    OPTIONS,
+                    "include: package:flint/analysis_options.dart.yaml\n",
+                ),
+            ],
+        );
+        let path = dir.path().join("lib/main.dart");
+        let settings = ConfigCache::default().settings(&path).unwrap();
+        assert_eq!(settings.options.page_width, 120);
+        let is_missing = |note: &Note| matches!(note, Note::MissingInclude { .. });
+        assert!(!settings.notes.iter().any(is_missing));
+    }
+
+    #[test]
     fn a_lock_counts_only_for_its_own_package_and_workspace() {
         let rule = "unnecessary_library_name";
         let check = |resolution: &str, lock: &str| {

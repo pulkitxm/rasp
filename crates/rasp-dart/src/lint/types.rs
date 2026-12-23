@@ -132,6 +132,9 @@ impl Linter<'_> {
     }
 
     pub(super) fn can_be_a_function(&self, ty: Type) -> Option<bool> {
+        if let Type::Core(_) = ty {
+            return Some(false);
+        }
         self.is_kind(ty, |ty, _| {
             matches!(self.ast.node(ty), Node::GenericFunctionType(_))
                 || self.is_plain(ty, "Function")

@@ -70,6 +70,7 @@ pub(crate) struct Local {
     damaged: BTreeSet<PathBuf>,
     lock: Arc<Lock>,
     is_current: bool,
+    has_unknown_root: bool,
 }
 
 impl Local {
@@ -122,7 +123,7 @@ impl Local {
     }
 
     pub(crate) fn is_complete(&self) -> bool {
-        self.damaged.is_empty() && !self.lock.is_damaged
+        self.damaged.is_empty() && !self.lock.is_damaged && !self.has_unknown_root
     }
 
     pub(crate) fn lint_sets(&self) -> impl Iterator<Item = &str> {
@@ -493,7 +494,8 @@ impl Projects {
             }
             members.push(pubspec);
         }
-        if self.pubspec(root)?.is_member {
+        local.has_unknown_root = self.pubspec(root)?.is_member;
+        if local.has_unknown_root {
             for directory in root.ancestors().skip(1) {
                 local.note_damage(directory, &*self.pubspec(directory)?);
             }

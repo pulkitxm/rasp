@@ -1352,6 +1352,7 @@ impl Linter<'_> {
         if is_assigned || self.can_be_a_function(declared?) == Some(false) && is_dynamic.is_some() {
             return Some(true);
         }
-        self.is_same_or_nullable(declared?, ty?).then_some(true)
+        let ty = ty.filter(|_| !parameter.is_function)?;
+        self.is_same_or_nullable(declared?, ty).then_some(true)
     }
 }

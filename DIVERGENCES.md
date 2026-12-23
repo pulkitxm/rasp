@@ -1429,7 +1429,7 @@ Prettier prints the lines without the spaces. rasp prints them as they are.
 
 `dart format` 3.14 reads the language version of a package from `.dart_tool/package_config.json`. Without that file, as in a fresh clone, it uses the newest style, and `dart pub get` then changes the style of the same files. rasp takes the version from the SDK constraint in `pubspec.yaml`, which is the version `dart pub get` writes into that file. rasp does the same when the file is damaged or does not list the package, and names a damaged file. If `pubspec.yaml` has no SDK constraint either, rasp reports the damaged file and leaves the Dart files as they are.
 
-When a `package:` include in `analysis_options.yaml` cannot be resolved, `dart format` drops the whole file, so `page_width: 120` has no effect until `dart pub get` has run. rasp keeps the settings in the file and names the missing include once. Formatter settings that come from the missing package itself apply only after `dart pub get`.
+When a `package:` include in `analysis_options.yaml` cannot be resolved, `dart format` drops the whole file, so `page_width: 120` has no effect until `dart pub get` has run. rasp keeps the settings in the file and names the missing include once. For the well-known lint packages in `crates/rasp-dart/PARITY.md` it knows the settings without `dart pub get`. The formatter settings of other missing packages apply only after it.
 
 When `analysis_options.yaml` is not valid YAML, `dart format` stops with an exception. rasp names the file and leaves the Dart files as they are.
 
