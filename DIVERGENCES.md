@@ -1281,3 +1281,17 @@ Berlin
 ```
 
 Prettier prints the lines without the spaces. rasp prints them as they are.
+
+## Markdown: the line that opens a code block keeps its backslashes and entities
+
+Tools such as test runners and documentation generators read the text behind the opening fence themselves. Prettier 3.10.3 removes the backslash before a punctuation character there and replaces entities.
+
+With the source:
+
+````text
+```run id:\[a\] b&amp;c
+a
+```
+````
+
+Prettier prints the first line as ` ```run id:[a] b&c `. rasp prints it as written.
