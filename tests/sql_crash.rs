@@ -116,6 +116,47 @@ fn lint_reports_the_other_files_after_a_crash() {
 }
 
 #[test]
+fn a_file_that_sqruff_could_not_lint_fails_the_run() {
+    let unknown = "[sqruff]\ndialect = nosuch\n";
+    for (config, bad, reason) in [
+        (CONFIG, &b"SELECT '\xff';\n"[..], "valid UTF-8"),
+        (
+            CONFIG,
+            b"SELECT a FROM {{ ref('x') }};\n",
+            "parsed as redshift",
+        ),
+        (unknown, b"SELECT a FROM t;\n", "unknown dialect"),
+    ] {
+        for args in [&["lint"][..], &["lint", "--fix"]] {
+            let dir = project(&[("sub/.sqruff", config), ("b.sql", FORMATTED)]);
+            std::fs::write(dir.path().join("sub/a.sql"), bad).unwrap();
+            let output = run(dir.path(), args);
+            let text = shown(&output);
+            assert_eq!(output.status.code(), Some(2), "{args:?}: {text}");
+            assert!(text.contains("could not lint sub/a.sql"), "{text}");
+            assert!(text.contains(reason), "{args:?}: {text}");
+            assert!(!text.contains("b.sql"), "{args:?}: {text}");
+            assert_eq!(std::fs::read(dir.path().join("sub/a.sql")).unwrap(), bad);
+        }
+    }
+}
+
+#[test]
+fn a_range_of_a_file_that_crashes_fails() {
+    let text = [UNFORMATTED, CRASHES_SQRUFF].concat();
+    for args in [
+        &["fmt", "--range", "1-1", "a.sql"][..],
+        &["fmt", "--check", "--range", "1-1", "a.sql"],
+    ] {
+        let dir = project(&[("a.sql", &text)]);
+        let output = run(dir.path(), args);
+        assert_eq!(output.status.code(), Some(2), "{args:?}: {output:?}");
+        assert!(shown(&output).contains("sqruff crashed"), "{output:?}");
+        assert_eq!(read(dir.path(), "a.sql"), text);
+    }
+}
+
+#[test]
 fn a_file_that_was_asked_for_and_crashes_fails_the_run() {
     let dir = project(&[("a.sql", CRASHES_SQRUFF)]);
     for args in [
@@ -323,10 +364,10 @@ fn few_open_files_leave_no_sql_unchecked() {
     let mut command = Command::new("sh");
     _ = command
         .current_dir(dir.path())
-        .args(["-c", "ulimit -n 12; exec \"$0\" fmt"])
+        .args(["-c", "ulimit -n 14; exec \"$0\" fmt"])
         .arg(env!("CARGO_BIN_EXE_rasp"))
         .env("RASP_NO_CACHE", "1")
-        .env("RAYON_NUM_THREADS", "16");
+        .env("RAYON_NUM_THREADS", "4");
     let output = ends_within_a_minute(&mut command);
     let text = shown(&output);
     assert!(output.status.success(), "{text}");

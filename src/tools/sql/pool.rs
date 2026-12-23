@@ -48,6 +48,15 @@ pub(super) fn take(fresh: bool) -> Result<Helper, String> {
         if !fresh && let Some(helper) = all.idle.pop() {
             return Ok(helper);
         }
+        if fresh
+            && all.alive >= most
+            && let Some(worn) = all.idle.pop()
+        {
+            drop(all);
+            drop(worn.end());
+            all = pool();
+            continue;
+        }
         if all.alive < most {
             all.alive += 1;
             drop(all);
@@ -66,10 +75,10 @@ pub(super) fn take(fresh: bool) -> Result<Helper, String> {
                         CHANGED.notify_all();
                         return Err(reason);
                     }
+                    fresh = false;
                 }
             }
         }
-        fresh = false;
         if all.idle.is_empty() {
             all = CHANGED.wait(all).unwrap_or_else(PoisonError::into_inner);
         }

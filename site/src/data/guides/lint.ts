@@ -311,7 +311,7 @@ const guide: CommandGuide = {
               ],
               [
                 "`2`",
-                "A usage error, a managed tool that could not be installed, an oxlint config that could not be loaded, a SQL file on which sqruff crashed or ran past `[limits]`, or a tool that could not run on a file named on the command line. A tool that cannot run on files lint found by itself, for example `go vet` without the module downloads or `cargo clippy` when a native dependency does not build, is a warning naming the tool and its first error line, and the other tools' findings decide the exit code. With `--fix` the other tools still fix their files. A missing Java, Dart SDK, RuboCop or `cargo` only skips those files with a warning. Without `go`, rasp runs the checks of go vet that need no types and says so in a warning.",
+                "A usage error, a managed tool that could not be installed, an oxlint config that could not be loaded, a SQL file that sqruff could not check, because it could not read or parse the file, crashed on it or ran past `[limits]`, or a tool that could not run on a file named on the command line. A tool that cannot run on files lint found by itself, for example `go vet` without the module downloads or `cargo clippy` when a native dependency does not build, is a warning naming the tool and its first error line, and the other tools' findings decide the exit code. With `--fix` the other tools still fix their files. A missing Java, Dart SDK, RuboCop or `cargo` only skips those files with a warning. Without `go`, rasp runs the checks of go vet that need no types and says so in a warning.",
               ],
             ],
           },

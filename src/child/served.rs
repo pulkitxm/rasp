@@ -34,11 +34,20 @@ impl Watched {
     }
 }
 
+const TIME_TO_START: Duration = Duration::from_secs(60);
+
 impl Limits {
     pub(crate) const fn to_start() -> Self {
         Self {
-            time: Some(Duration::from_secs(60)),
+            time: Some(TIME_TO_START),
             memory: None,
+        }
+    }
+
+    pub(crate) fn with_time_to_start(self) -> Self {
+        Self {
+            time: self.time.map(|time| time.max(TIME_TO_START)),
+            memory: self.memory,
         }
     }
 
@@ -90,23 +99,25 @@ impl Served {
         let Some(requests) = self.requests.as_mut() else {
             return Ok(Err(ErrorKind::BrokenPipe.into()));
         };
-        let watching = keep_watch();
-        if watching {
-            let mut all = watched();
-            let idle = all.is_empty();
-            drop(all.insert(
-                self.pid,
-                Watched {
-                    tree: Arc::clone(&self.tree),
-                    limits,
-                    since: Instant::now(),
-                    stopped: None,
-                },
-            ));
-            drop(all);
-            if idle {
-                ASKED.notify_one();
-            }
+        if !keep_watch() {
+            return Ok(Err(std::io::Error::other(
+                "rasp could not watch its limits",
+            )));
+        }
+        let mut all = watched();
+        let idle = all.is_empty();
+        drop(all.insert(
+            self.pid,
+            Watched {
+                tree: Arc::clone(&self.tree),
+                limits,
+                since: Instant::now(),
+                stopped: None,
+            },
+        ));
+        drop(all);
+        if idle {
+            ASKED.notify_one();
         }
         let talked = talk(requests, &mut self.replies);
         let stopped = watched().remove(&self.pid).and_then(|asked| asked.stopped);
@@ -267,10 +278,22 @@ mod tests {
     use std::process::Command;
     use std::time::Duration;
 
-    use super::Served;
+    use super::{Limits, Served, TIME_TO_START};
 
     fn served(program: &str, argument: &str) -> std::io::Result<Served> {
         Served::start(Command::new(program).arg(argument), "test")
+    }
+
+    #[test]
+    fn a_question_that_needs_the_start_gets_at_least_its_time() {
+        for (time, expected) in [
+            (Some(Duration::from_secs(1)), Some(TIME_TO_START)),
+            (Some(TIME_TO_START * 2), Some(TIME_TO_START * 2)),
+            (None, None),
+        ] {
+            let limits = Limits { time, memory: None };
+            assert_eq!(limits.with_time_to_start().time, expected);
+        }
     }
 
     #[test]

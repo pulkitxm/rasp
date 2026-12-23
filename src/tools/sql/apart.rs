@@ -185,7 +185,7 @@ fn ask(helper: &mut Served, request: &Request, limits: Limits) -> Outcome {
 
 pub(super) fn run(work: Work, path: &Path, text: &str) -> Reply {
     let limits = match &work {
-        Work::Scope { files, .. } => Limits::per_batch(files.0.len()),
+        Work::Scope { files, .. } => Limits::per_batch(files.0.len()).with_time_to_start(),
         _ => Limits::per_file(1),
     };
     let request = Request {
