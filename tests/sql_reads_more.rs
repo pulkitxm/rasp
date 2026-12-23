@@ -237,5 +237,5 @@ fn a_file_reads_the_same_whatever_was_read_before_it() {
     let expected = of_b(alone.path());
     assert_eq!(expected, of_b(both.path()));
     assert_eq!(expected[0], expected[1]);
-    assert!(!expected[0].is_empty());
+    assert_ne!(expected[0], Vec::<serde_json::Value>::new());
 }

@@ -495,6 +495,9 @@ statements that have no separator between them.
 
 sqruff checks a fix by parsing the changed statement again. In the second reading
 rasp makes that check with the added rules, so such a statement is formatted too.
+The loop that applies the fixes there, `src/tools/sql/extended.rs`, is ported from
+sqruff 0.44.0 (<https://github.com/quarylabs/sqruff>, Apache License 2.0) and
+changed to use the added rules.
 
 A file that still cannot be parsed is named, as before. When it holds a tag such
 as `{{ ref('x') }}`, `<#if a>` or `{TABLE}`, the message says that it looks like a
