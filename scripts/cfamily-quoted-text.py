@@ -18,13 +18,15 @@ from pathlib import Path
 
 NAMES = ["S", "S1", "S2", "G1", "AS", "A1", "ID", "B_S", "X2"]
 PIECES = ["S", "A", "B_", "1", "2", "G"]
-TEXTS = ["c+d", "a-b", "1<2", "c*d"]
+TEXTS = ["c+d", "a-b", "1<2", "c*d", "1,c+d", "a+b, 2"]
+QUOTES = ["(x) #x", "(x, y) #y", "(x, ...) #__VA_ARGS__", "(...) #__VA_ARGS__"]
 HEADS = {
     "name": ("", []),
     "none": ("()", []),
     "one": ("(x)", ["x"]),
     "two": ("(x, y)", ["x", "y"]),
     "many": ("(x, ...)", ["x", "__VA_ARGS__"]),
+    "all": ("(...)", ["__VA_ARGS__"]),
 }
 STRING = re.compile(r'"(?:\\.|[^"\\])*"')
 STYLE = "BasedOnStyle: LLVM\nColumnLimit: 0\n"
@@ -35,15 +37,19 @@ class Program:
     def __init__(self, source):
         self.source = source
         names = NAMES[: source.randrange(3, len(NAMES))]
-        kinds = ["name", "none", "one", "one", "one", "two", "many"]
+        kinds = ["name", "none", "one", "one", "one", "two", "many", "all"]
         self.kinds = {name: source.choice(kinds) for name in names}
-        self.kinds["S"] = "one"
+        self.kinds["S"] = source.choice(["one", "one", "many"])
 
     def text(self):
-        lines = ["#define S(x) #x"]
+        quotes = QUOTES[:1] if self.kinds["S"] == "one" else QUOTES[1:]
+        lines = [f"#define S{self.source.choice(quotes)}"]
         for name in list(self.kinds)[1:]:
-            head, parameters = HEADS[self.kinds[name]]
-            lines.append(f"#define {name}{head} {self.body(parameters)}")
+            lines.append(self.definition(name, self.kinds[name]))
+            if self.source.random() < 0.1:
+                other = self.definition(name, self.source.choice(list(HEADS)))
+                branches = [lines.pop(), other]
+                lines.append("#if 1\n{}\n#else\n{}\n#endif".format(*branches))
         self.source.shuffle(lines)
         lines += [
             f"const char *s{index}[] = {{{self.call([])}({self.source.choice(TEXTS)})}};"
@@ -51,8 +57,14 @@ class Program:
         ]
         return "\n".join(lines) + "\n"
 
+    def definition(self, name, kind):
+        head, parameters = HEADS[kind]
+        return f"#define {name}{head} {self.body(parameters)}"
+
     def body(self, parameters):
-        choice = self.source.randrange(9)
+        choice = self.source.randrange(10)
+        if choice == 9 and "__VA_ARGS__" in parameters:
+            return f"{self.source.choice(list(self.kinds))}(1, ##__VA_ARGS__)"
         if choice == 0 and parameters:
             return "#" + self.source.choice(parameters)
         if choice in {1, 2}:
@@ -91,7 +103,7 @@ class Program:
         text = name
         if kind != "name":
             most = self.source.randrange(1, 4)
-            count = {"none": 0, "one": 1, "two": 2, "many": most}[kind]
+            count = {"none": 0, "one": 1, "two": 2}.get(kind, most)
             arguments = (self.argument(parameters, depth) for _ in range(count))
             text += f"({','.join(arguments)})"
         while self.source.random() < 0.3:

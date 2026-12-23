@@ -296,6 +296,50 @@ fn a_macro_that_quotes_is_seen_when_its_name_is_put_together() {
             "#define ST(x) #x\n#define F(x, ...) __VA_OPT__(S)##T(x)\nauto a = F(a+b, 1);\n",
             "F(a+b, 1)",
         ),
+        (
+            "#define S(x) #x\n#define I(x) x\n#define C(a, b) a##b\n#define F(m) I(m(C(S, )))(a+b)\nauto s = F(I);\n",
+            "(a+b)",
+        ),
+        (
+            "#define S(x) #x\n#define I(x) x\n#define C(a, b) a##b\n#define V(a, ...) I(__VA_OPT__(C(S, )))(a+b)\nauto s = V(1, 1);\n",
+            "(a+b)",
+        ),
+        (
+            "#define S(x) #x\n#define I(x) x\n#define C(a, b) a##b\n#define EX(x) x\n#define G2(q) I(E##q(C(S, )))(a+b)\nauto s = G2(X);\n",
+            "(a+b)",
+        ),
+        (
+            "#define S(x) #x\n#define I(x) x\n#define C(a, b) a##b\n#define F(m) I(m(S))(a+b)\nauto s = F(I);\n",
+            "(a+b)",
+        ),
+        (
+            "#define S(a, b) #b\n#define G(...) S(__VA_ARGS__)\nauto s = G(1, a+b);\n",
+            "a+b)",
+        ),
+        (
+            "#define S(a, ...) #__VA_ARGS__\n#define G(...) S(__VA_ARGS__)\nauto s = G(1, a+b);\n",
+            "a+b)",
+        ),
+        (
+            "#define S(a, b, c) #c\n#define G(x, ...) S(x, __VA_ARGS__)\nauto s = G(1, 2, a+b);\n",
+            "a+b)",
+        ),
+        (
+            "#define S(a, b) #b\n#define G(...) S(__VA_ARGS__)\n#define Y 1, c+d\nauto s = G(Y);\n",
+            "1, c+d",
+        ),
+        (
+            "#define S(a, b) #b\n#define G(x) S(x)\n#define Z() 1, a+b\nauto s = G(Z());\n",
+            "1, a+b",
+        ),
+        (
+            "#ifdef NOPE\n#define FAIL(...)\n#else\n#define FAIL(f, l, x) g(#x)\n#endif\nint z = FAIL(1, 2, c+d);\n",
+            "c+d)",
+        ),
+        (
+            "#define S(...) #__VA_ARGS__\n#define G(a, ...) S(a, ##__VA_ARGS__)\nauto s = G(a+b,c+d);\n",
+            "G(a+b,c+d)",
+        ),
     ] {
         keeps("", code, text);
     }

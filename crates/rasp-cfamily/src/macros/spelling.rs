@@ -31,6 +31,8 @@ struct Quoting<'a> {
     macros: FxHashMap<&'a str, Quoted>,
     calls: FxHashSet<usize>,
     pasting: FxHashSet<&'a str>,
+    lists: FxHashSet<&'a str>,
+    glued: FxHashSet<&'a str>,
 }
 
 struct Paste<'a> {
@@ -279,6 +281,8 @@ impl<'a> Source<'a> {
         if quoting.macros.is_empty() {
             return quoting;
         }
+        quoting.lists = self.lists();
+        quoting.glued = self.glued();
         let uses = self.uses();
         let pastes = self.pastes();
         let mut made = Made::new(&pastes);
@@ -296,6 +300,7 @@ impl<'a> Source<'a> {
         }
         let mut changed: Vec<&str> = quoting.macros.keys().copied().collect();
         let mut is_passed_on = false;
+        let mut climbed = FxHashSet::default();
         while !changed.is_empty() && !is_late() {
             let mut readers = std::mem::take(&mut pasting);
             whole.extend(changed.iter().flat_map(|name| made.by(name)));
@@ -325,9 +330,10 @@ impl<'a> Source<'a> {
                 }
                 let mut opener = uses.openers.get(at).copied().unwrap_or(usize::MAX);
                 while let Some(name) = self.caller(opener) {
-                    if !quoting.calls.insert(name) {
+                    if !climbed.insert(opener) {
                         break;
                     }
+                    quoting.calls.insert(name);
                     readers.push(uses.owners.get(name).copied().unwrap_or(usize::MAX));
                     opener = uses.openers.get(opener).copied().unwrap_or(usize::MAX);
                 }
@@ -402,7 +408,7 @@ impl<'a> Source<'a> {
             };
             inner = opener;
             if let Some(name) = self.caller(opener) {
-                if !self.by_name.contains_key(self.code(name)) {
+                if !self.may_hand_on(name, uses) {
                     return false;
                 }
                 if calls.insert(name) {
@@ -412,6 +418,79 @@ impl<'a> Source<'a> {
             }
         }
         false
+    }
+
+    fn may_hand_on(&self, name: usize, uses: &Uses<'a>) -> bool {
+        let code = self.code(name);
+        let is_a_parameter = || {
+            let owner = uses.owners.get(name).copied().unwrap_or(usize::MAX);
+            let definition = self.definitions.get(owner);
+            definition.is_some_and(|definition| definition.parameter(code).is_some())
+        };
+        self.by_name.contains_key(code)
+            || code == "__VA_OPT__"
+            || name.checked_sub(1).is_some_and(|at| self.code(at) == "##")
+            || is_a_parameter()
+    }
+
+    fn lists(&self) -> FxHashSet<&'a str> {
+        let holds_a_list = |definition: &&Definition<'a>| {
+            let rest = definition
+                .parameters
+                .last()
+                .filter(|_| definition.is_variadic);
+            let mut at = definition.body.start;
+            while at < definition.body.end {
+                let code = self.code(at);
+                if code == "," || rest == Some(&code) {
+                    return true;
+                }
+                let before = at.checked_sub(1).map_or("", |before| self.code(before));
+                let is_handed_on =
+                    self.by_name.contains_key(before) || definition.parameter(before).is_some();
+                if code == "(" && !is_handed_on {
+                    at = self.partner(at).unwrap_or(at);
+                }
+                at += 1;
+            }
+            false
+        };
+        let lists = self.definitions.iter().filter(holds_a_list);
+        self.with_users(lists.map(|definition| definition.name).collect())
+    }
+
+    fn glued(&self) -> FxHashSet<&'a str> {
+        let is_glued = |definition: &&Definition<'a>| {
+            let last = definition.parameters.last();
+            definition.is_variadic
+                && definition
+                    .body
+                    .clone()
+                    .any(|at| self.code(at) == "##" && last == Some(&self.code(at + 1)))
+        };
+        let glued = self.definitions.iter().filter(is_glued);
+        glued.map(|definition| definition.name).collect()
+    }
+
+    fn may_be_a_list(&self, range: Range<usize>, quoting: &Quoting<'a>) -> bool {
+        range.into_iter().any(|at| {
+            let code = self.code(at);
+            code == "__VA_ARGS__"
+                || quoting.lists.contains(code)
+                || !quoting.lists.is_empty() && self.is_name(at) && self.is_in_a_body(at)
+        })
+    }
+
+    fn is_in_a_body(&self, at: usize) -> bool {
+        let after = self
+            .definitions
+            .partition_point(|definition| definition.at <= at);
+        after
+            .checked_sub(1)
+            .and_then(|index| self.definitions.get(index))
+            .is_some_and(|definition| {
+                definition.body.contains(&at) && definition.parameter(self.code(at)).is_some()
+            })
     }
 
     fn caller(&self, opener: usize) -> Option<usize> {
@@ -506,33 +585,58 @@ impl<'a> Source<'a> {
         let Some(quoted) = quoted.filter(|_| !is_whole) else {
             return arguments;
         };
-        let rest = self
-            .named(name)
-            .filter(|(_, definition)| definition.is_variadic)
-            .map(|(_, definition)| definition.parameters.len() - 1)
-            .min();
-        let mut start = at + 2;
-        let mut index = 0;
+        let written = self.written_arguments(at + 2, close);
+        let list = written
+            .iter()
+            .position(|range| self.may_be_a_list(range.clone(), quoting));
+        for (index, range) in written.iter().enumerate() {
+            let holds = |indexes: &FxHashSet<usize>| {
+                indexes.contains(&index)
+                    || list.is_some_and(|list| list <= index)
+                        && indexes.iter().any(|quoted| *quoted > index)
+            };
+            let is_expanded = holds(&quoted.expanded);
+            if is_expanded || holds(&quoted.as_written) {
+                arguments.push(Argument {
+                    range: range.clone(),
+                    is_expanded,
+                });
+            }
+        }
+        for (_, definition) in self.named(name) {
+            let rest = definition.parameters.len().wrapping_sub(1);
+            let is_expanded = quoted.expanded.contains(&rest);
+            if !definition.is_variadic || !is_expanded && !quoted.as_written.contains(&rest) {
+                continue;
+            }
+            let first = list.map_or(rest, |list| list.min(rest));
+            if let Some(range) = written.get(first) {
+                let takes_the_comma = first > 0 && quoting.glued.contains(name);
+                arguments.push(Argument {
+                    range: range.start - usize::from(takes_the_comma)..close,
+                    is_expanded,
+                });
+            }
+        }
+        arguments
+    }
+
+    fn written_arguments(&self, start: usize, close: usize) -> Vec<Range<usize>> {
+        let mut written = Vec::new();
+        let mut start = start;
         let mut at = start;
         while at <= close {
             let code = self.code(at);
-            if at == close || code == "," && rest.is_none_or(|rest| index < rest) {
-                let is_expanded = quoted.expanded.contains(&index);
-                if is_expanded || quoted.as_written.contains(&index) {
-                    arguments.push(Argument {
-                        range: start..at,
-                        is_expanded,
-                    });
-                }
+            if at == close || code == "," {
+                written.push(start..at);
                 start = at + 1;
-                index += 1;
             }
             at = match self.partner(at) {
                 Some(partner) if code == "(" => partner + 1,
                 _ => at + 1,
             };
         }
-        arguments
+        written
     }
 
     fn included_names(&self) -> Vec<Argument> {
