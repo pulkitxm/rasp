@@ -302,6 +302,10 @@ fn not_emptied(text: &str, formatted: String) -> Result<String> {
     Ok(formatted)
 }
 
+pub(crate) fn settles(formatter: Formatter, path: &Path, before: &str, after: &str) -> bool {
+    formatter == Formatter::Shfmt && shell::same_language(path, before, after)
+}
+
 pub(crate) fn format(
     formatter: Formatter,
     path: &Path,

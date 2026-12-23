@@ -150,6 +150,10 @@ pub(crate) fn format(path: &Path, text: &str, options: &ShellFormat) -> Result<S
         .map_err(|error| anyhow!("{}:{error}", path.display()))
 }
 
+pub(super) fn same_language(path: &Path, before: &str, after: &str) -> bool {
+    Lang::detect(path, before) == Lang::detect(path, after)
+}
+
 struct Script {
     rel: String,
     bytes: Vec<u8>,

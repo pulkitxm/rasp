@@ -544,3 +544,19 @@ fn a_folder_named_like_the_settings_file_is_passed_over() {
     let after = std::fs::read_to_string(dir.path().join("a.sh")).unwrap();
     assert_eq!(after, "echo a\n");
 }
+
+#[test]
+fn a_shebang_that_moves_to_the_first_line_still_settles_in_one_run() {
+    let settings = "[[bash]]\nindent_style = space\nindent_size = 4\n\n[[zsh]]\nindent_style = space\nindent_size = 2\n";
+    let dir = project(&[
+        (".editorconfig", settings),
+        ("a.sh", "\n#!/bin/zsh\nif a; then\nb\nfi\n"),
+    ]);
+    let run = |arguments: &[&str]| command(dir.path(), arguments).output().unwrap();
+    let formatted = run(&["fmt"]);
+    assert_eq!(formatted.status.code(), Some(0), "{}", errors(&formatted));
+    let text = std::fs::read_to_string(dir.path().join("a.sh")).unwrap();
+    assert_eq!(text, "#!/bin/zsh\nif a; then\n  b\nfi\n");
+    let again = run(&["fmt", "--check"]);
+    assert_eq!(again.status.code(), Some(0), "{}", errors(&again));
+}

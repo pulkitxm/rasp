@@ -1046,7 +1046,11 @@ fn external(
     let Some(text) = source(tool, path, rel) else {
         return (!engine::skip_by_name(rel)).then(|| FileOutcome::NotText(rel.to_owned()));
     };
-    let settled = stable::settle(&text, |text| crate::tools::format(tool, path, text, config));
+    let settled = stable::settle_with(
+        &text,
+        |first| crate::tools::settles(tool, path, &text, first),
+        |text| crate::tools::format(tool, path, text, config),
+    );
     Some(match settled {
         Ok(settled) => {
             caches.store(tool, pending, &settled);

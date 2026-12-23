@@ -78,15 +78,27 @@ impl Passes {
     }
 }
 
-pub(crate) fn settle(
+pub(crate) fn settle_with(
     text: &str,
+    settles: impl FnOnce(&str) -> bool,
     mut format: impl FnMut(&str) -> Result<String>,
 ) -> Result<Settled> {
     let first = format(text)?;
     if first == text {
         return Ok(Settled::Clean);
     }
+    if settles(&first) {
+        let seen = [text, &first].map(|text| crate::cache::content(text.as_bytes()));
+        return Ok(Settled::Becomes {
+            text: first,
+            seen: seen.to_vec(),
+        });
+    }
     resume(text, first, format)
+}
+
+pub(crate) fn settle(text: &str, format: impl FnMut(&str) -> Result<String>) -> Result<Settled> {
+    settle_with(text, |_| false, format)
 }
 
 pub(crate) fn resume(
@@ -115,7 +127,7 @@ pub(crate) fn unsettled(rel: &str) -> String {
 mod tests {
     use anyhow::bail;
 
-    use super::{MAX_PASSES, Settled, settle};
+    use super::{MAX_PASSES, Settled, settle, settle_with};
 
     fn by(table: &[(&str, &str)], text: &str) -> (Option<String>, usize) {
         let mut runs = 0;
@@ -139,6 +151,23 @@ mod tests {
     #[test]
     fn a_clean_text_takes_one_run() {
         assert_eq!(by(&[], "a"), (Some("a".to_owned()), 1));
+    }
+
+    #[test]
+    fn a_text_known_to_settle_takes_one_run_and_gives_the_same_result() {
+        let format = |_: &str| Ok("b".to_owned());
+        let known = settle_with("a", |first| first == "b", format).unwrap();
+        assert_eq!(known, settle("a", format).unwrap());
+        let mut runs = 0;
+        let counted = settle_with(
+            "a",
+            |_| true,
+            |_| {
+                runs += 1;
+                Ok("b".to_owned())
+            },
+        );
+        assert_eq!((counted.unwrap(), runs), (known, 1));
     }
 
     #[test]
