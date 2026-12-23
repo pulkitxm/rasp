@@ -10,7 +10,10 @@ use crate::{
         JsFormatter,
         prelude::*,
         separated::FormatSeparatedIter,
-        trivia::{FormatLeadingComments, FormatTrailingComments},
+        trivia::{
+            DanglingIndentMode, FormatDanglingComments, FormatLeadingComments,
+            FormatTrailingComments,
+        },
     },
     print::{
         function::function_content_end,
@@ -162,28 +165,24 @@ fn format_export_specifiers_block<'a>(
 ) {
     let needs_space = f.options().bracket_spacing.value();
     if specifiers.is_empty() {
-        let comments = f.context().comments().comments_before_character(span.start, b'{');
-        let has_line_comment = comments.iter().any(Comment::is_line);
-        // Block comment example:
-        // Input:  `export /* comment */ {}`
-        // Output: `export /* comment */ {}`
-        //
-        // Line comment example:
-        // Input:  `export // comment
-        //         {}`
-        // Output: `export // comment
-        //          {}`
-        if !comments.is_empty() {
-            write!(
-                f,
-                [
-                    FormatTrailingComments::Comments(comments),
-                    has_line_comment.then_some(soft_line_break()),
-                    " "
-                ]
-            );
+        // `export { /* c */ };` -> `export /* c */ {};`, and with a source they lead that
+        if source_start.is_none() {
+            let comments = f.context().comments().comments_before_character(span.start, b'}');
+            if !comments.is_empty() {
+                write!(
+                    f,
+                    [
+                        FormatDanglingComments::Comments {
+                            comments,
+                            indent: DanglingIndentMode::None
+                        },
+                        comments.iter().any(Comment::is_line).then_some(hard_line_break()),
+                        " "
+                    ]
+                );
+            }
         }
-        write!(f, [export_kind, "{", format_dangling_comments(span).with_block_indent()]);
+        write!(f, [export_kind, "{"]);
     } else if specifiers.len() == 1
         && f.comments().comments_before_character(span.start, b'}').is_empty()
         && source_start.is_none_or(|source_start| {

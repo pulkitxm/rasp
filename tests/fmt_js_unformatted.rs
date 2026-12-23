@@ -35,6 +35,15 @@ a = class extends // q
 R {}
 ";
 
+const EMPTY_EXPORTS: &str = "export { /* é */ };
+export {
+  // a
+  // b
+};
+export {} /* c */;
+export { /* d */ } from \"e\";
+";
+
 const TYPE_ARGUMENTS: &str = "const a = useState<
   // é
   B
@@ -1176,6 +1185,11 @@ fn a_comment_in_front_of_a_union_is_indented_with_it() {
 #[test]
 fn a_comment_behind_a_heritage_keyword_goes_behind_the_name() {
     assert_matches_prettier("heritage.ts", HERITAGE_COMMENTS);
+}
+
+#[test]
+fn a_comment_in_an_empty_export_goes_in_front_of_the_braces() {
+    assert_matches_prettier("exports.ts", EMPTY_EXPORTS);
 }
 
 #[test]
