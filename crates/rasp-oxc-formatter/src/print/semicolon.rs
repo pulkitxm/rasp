@@ -89,7 +89,7 @@ fn end_of_line_comments_behind_semicolon<'a>(
 /// a `return` argument, an arrow expression body, or an assignment's right-hand side.
 /// Positions where the parentheses survive in the output. (Notably not `throw` and not a plain expression statement.)
 /// The sequence/assignment itself prints the comment before its closing paren.
-/// JSX keeps a comment with a line break next to it everywhere.
+/// JSX keeps a comment with a line break in it or next to it everywhere.
 ///
 /// `gated` is `true` when `expr` itself sits in one of those positions.
 ///
@@ -103,22 +103,41 @@ pub fn keeps_trailing_comment_inside_parens(
     gated: bool,
     f: &JsFormatter<'_, '_>,
 ) -> bool {
+    keeps_trailing_comment_inside_parens_up_to(u32::MAX, expr, gated, f)
+}
+
+/// `parent_end` is where the parent of `expr` ends: JSX takes no comment behind it.
+fn keeps_trailing_comment_inside_parens_up_to(
+    parent_end: u32,
+    expr: &Expression<'_>,
+    gated: bool,
+    f: &JsFormatter<'_, '_>,
+) -> bool {
     match expr {
         Expression::SequenceExpression(_) => gated,
         Expression::AssignmentExpression(assignment) => {
             gated
                 || match &assignment.right {
                     Expression::SequenceExpression(_) => true,
-                    right => keeps_trailing_comment_inside_parens(right, false, f),
+                    right => {
+                        let end = assignment.span.end;
+                        keeps_trailing_comment_inside_parens_up_to(end, right, false, f)
+                    }
                 }
         }
-        Expression::ArrowFunctionExpression(arrow) => arrow
-            .get_expression()
-            .is_some_and(|body| keeps_trailing_comment_inside_parens(body, true, f)),
-        // Only a comment with a line break next to it breaks the parentheses around JSX, which drops them otherwise
+        Expression::ArrowFunctionExpression(arrow) => arrow.get_expression().is_some_and(|body| {
+            keeps_trailing_comment_inside_parens_up_to(arrow.span.end, body, true, f)
+        }),
+        // Only a comment with a line break in it or next to it breaks the parentheses around JSX,
+        // which drops them otherwise
         Expression::JSXElement(_) | Expression::JSXFragment(_) => {
             f.comments().comments_before_closing_paren(expr.span().end).is_some_and(|comments| {
-                comments.iter().any(|it| it.preceded_by_newline() || it.followed_by_newline())
+                comments.last().is_some_and(|last| last.span.end <= parent_end)
+                    && comments.iter().any(|comment| {
+                        comment.preceded_by_newline()
+                            || comment.followed_by_newline()
+                            || comment.is_multiline_block()
+                    })
             })
         }
         _ => false,

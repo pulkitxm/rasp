@@ -45,18 +45,28 @@ impl<'a> AnyJsxTagWithChildren<'a, '_> {
         }
     }
 
-    /// Not if they lead what follows in the parent: `(<A />⏎ // c⏎) || b`
-    fn takes_own_line_comments_behind(&self) -> bool {
+    /// The parent has to hold them, not a node further out: `a || (<A /> // c⏎)`, not `(a || <A /> // c⏎)`.
+    /// Those on their own lines lead what follows in the parent: `(<A />⏎ // c⏎) || b`.
+    fn takes_comments_behind(&self, comments: &[Comment]) -> bool {
         let span = self.span();
-        match self.parent() {
-            AstNodes::LogicalExpression(parent) => parent.right.span() == span,
-            AstNodes::BinaryExpression(parent) => parent.right.span() == span,
+        let parent = self.parent();
+        if comments.last().is_some_and(|last| last.span.end > parent.span().end) {
+            return false;
+        }
+        if !comments.iter().any(Comment::preceded_by_newline) {
+            return true;
+        }
+        let following_span_start = match self {
+            Self::Element(element) => element.following_span_start,
+            Self::Fragment(fragment) => fragment.following_span_start,
+        };
+        match parent {
             AstNodes::StaticMemberExpression(member) => {
                 !matches!(member.parent(), AstNodes::CallExpression(call) if call.is_callee_span(member.span))
             }
-            AstNodes::CallExpression(call) => !call.is_callee_span(span),
-            AstNodes::ForOfStatement(_) | AstNodes::FormalParameter(_) => false,
-            _ => true,
+            AstNodes::CallExpression(call) if call.is_callee_span(span) => false,
+            AstNodes::FormalParameter(_) => false,
+            _ => following_span_start == 0,
         }
     }
 
@@ -95,8 +105,7 @@ impl<'a> AnyJsxTagWithChildren<'a, '_> {
             f.context().comments().comments_before_character(self.span().end, b'}')
         } else if let Some(comments) =
             f.context().comments().comments_before_closing_paren(self.span().end)
-            && (self.takes_own_line_comments_behind()
-                || !comments.iter().any(Comment::preceded_by_newline))
+            && self.takes_comments_behind(comments)
         {
             comments
         } else {

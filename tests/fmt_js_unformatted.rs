@@ -2426,6 +2426,154 @@ a = b<C /* g
 * h */>(d);
 ";
 
+const COMMENTS_BEHIND_THE_PARENT_OF_JSX: &str = "f(a || <A /> // c
+);
+x = (a || <A /> /* c */) && b;
+f(!<A /> // c
+);
+f(...<A />
+// c
+);
+f(a = <A />
+// c
+);
+f(await <A />
+// c
+);
+f(a + <A />
+// c
+);
+new A(b && <A />
+// c
+);
+f(a, (b) => c && <A /> // c
+);
+function f(a = <A /> // c
+) {}
+function f() { return (a && <A />
+// c
+); }
+x = (a = <A />
+// c
+);
+switch (<A />
+// c
+) {}
+(<A />
+// c
+), a;
+a, (<A />
+// c
+);
+class A { [(<A />
+// c
+)] = 1 }
+switch (a) { case (<A />
+// c
+): b }
+x = [(<A />
+/* c */ ), b];
+x = [(<A />
+// c
+), b];
+x = [(<A /> // c
+), b];
+x = [b, (<A />
+// c
+)];
+f((<A />
+// c
+), b);
+x = { a: (<A />
+// c
+), b };
+x = a || (<A />
+// c
+);
+x = (<A />
+// c
+) || a;
+x = a ? (<A />
+// c
+) : (<B />
+// d
+);
+x = (<A />
+// c
+).b;
+x = (<A />
+// c
+).b();
+x = (<A />
+// c
+)[b];
+x = (<A /> /* c
+*/);
+x = (<A /> /* c
+*/) || b;
+x = `${(<A />
+// c
+)}`;
+x = <B a={(<A />
+// c
+)} />;
+x = <B>{(<A />
+// c
+)}</B>;
+x = (<A />
+// c
+) as b;
+x = (<A />
+// c
+)!;
+f(<A /> // c
+);
+f(<A />
+// c
+);
+a((<A />
+// c
+));
+throw (<A />
+// c
+);
+function* f() { yield (<A />
+// c
+); }
+async () => { await (<A />
+// c
+); }
+export default (<A />
+// c
+);
+class A extends (<A />
+// c
+) {}
+a = (<A />
+// c
+);
+a.b = c = (<A />
+// c
+);
+const a = (<A />
+// c
+), b = c;
+enum A { a = (<A />
+// c
+) }
+import((<A />
+// c
+));
+(<A />
+// c
+)`a`;
+void (<A />
+// c
+);
+typeof (<A /> // c
+);
+";
+
 const SHORT_CHAINS: &str = "res.status(401).json({ aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa: 1, bbbbbbbbbbbbbbbbbbbbbbbbbbbbbb: 2 });
 const a = { b: jest.fn().mockReturnValue({ aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa: () => 1, bbbbbbbbbbbbbbbbbbbb: 2 }) };
 this.a(1).json({ aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa: 1, bbbbbbbbbbbbbbbbbbbbbbbbbbbbbb: 2 });
@@ -3372,6 +3520,11 @@ fn a_line_comment_in_the_head_of_a_loop_goes_into_the_body() {
         "for (const a of b // c\n) {\n  d;\n}\n",
         "for (const a of b) {\n  // c\n  d;\n}\n",
     );
+}
+
+#[test]
+fn comments_behind_the_parent_of_jsx_stay_out_of_its_parentheses() {
+    assert_matches_prettier("a.tsx", COMMENTS_BEHIND_THE_PARENT_OF_JSX);
 }
 
 fn assert_keeps(name: &str, source: &str) {
