@@ -1,3 +1,4 @@
+use std::collections::btree_map::Entry;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::fs::{File, TryLockError};
 use std::io::Write as _;
@@ -1051,72 +1052,41 @@ impl Check<'_> {
         Ok(run)
     }
 
-    fn verified(
+    fn settle(
         &self,
-        trials: &mut Trials,
-        known: &(BTreeMap<CompileError, usize>, BTreeSet<UnitKey>),
-        splits: &mut usize,
+        sources: &mut Sources,
+        trial: &mut Trial<Fix>,
+        known: &Broke,
+        failures_left: &mut usize,
     ) -> Result<Option<Checked>> {
         let mut last = None;
-        let mut edits = Edits::new();
-        let mut held: Vec<Vec<String>> = Vec::new();
-        loop {
-            if let Err(error) = write_next(self.root, trials, &held, &mut edits) {
-                restore(self.root, edits)?;
-                return Err(error);
-            }
-            if edits.is_empty() {
-                if held.pop().is_some() {
-                    continue;
-                }
-                return Ok(last);
+        while let Some((kept, group)) = trial.next() {
+            write_fixes(self.root, sources, kept, group)?;
+            if sources.values().all(Source::is_verified) {
+                trial.accept();
+                continue;
             }
             let read = texts(self.root, self.wanted);
             let offered = match self.run() {
                 Ok(run) if !run.refused => run,
-                _ => {
-                    restore(self.root, edits)?;
-                    return Ok(None);
-                }
+                _ => return Ok(None),
             };
-            let new = (
-                offered.new_errors(&known.0),
-                &offered.unchecked(self.workspace) - &known.1,
-            );
-            if new.0.is_empty() && new.1.is_empty() {
-                for (path, edit) in std::mem::take(&mut edits) {
-                    crate::unverified::settle(&self.root.join(&path));
-                    if let Some(fixes) = trials.get_mut(&path) {
-                        fixes.verified = edit.after;
-                        fixes.trial.accept();
-                    }
+            let new = known.new_in(&offered, self.workspace);
+            if new.is_empty() {
+                for (path, source) in &mut *sources {
+                    source.verified.clone_from(&source.written);
+                    crate::unverified::settle(&self.root.join(path));
                 }
+                trial.accept();
                 last = Some(Checked { read, offered });
-                drop(held.pop());
-                continue;
-            }
-            let (mut guilty, is_certain) = culprits(&edits, &new);
-            let is_narrowed = !is_certain && guilty.len() > 1 && *splits > 0;
-            if is_narrowed {
-                drop(guilty.drain(..guilty.len().div_ceil(2)));
-            }
-            let taken_back;
-            (taken_back, edits) = edits
-                .into_iter()
-                .partition(|(path, _)| guilty.contains(path));
-            if let Err(error) = restore(self.root, taken_back) {
-                drop(restore(self.root, edits));
-                return Err(error);
-            }
-            if is_narrowed {
-                held.push(guilty);
+            } else if *failures_left == 0 {
+                break;
             } else {
-                for (_, fixes) in trials.iter_mut().filter(|(path, _)| guilty.contains(path)) {
-                    fixes.trial.reject(*splits > 0);
-                }
+                *failures_left -= 1;
+                trial.reject(|fix| new.suspicion(fix, sources));
             }
-            *splits = splits.saturating_sub(1);
         }
+        Ok(last)
     }
 
     fn is_cut_short(&self, run: &Run) -> bool {
@@ -1261,20 +1231,7 @@ pub(crate) fn available() -> bool {
 
 const FIX_PASSES: usize = 4;
 
-const MOST_SPLITS: usize = 16;
-
-struct Checked {
-    read: Texts,
-    offered: Run,
-}
-
-struct Edit {
-    package: String,
-    before: String,
-    after: String,
-}
-
-type Edits = BTreeMap<String, Edit>;
+const MOST_FAILURES: usize = 32;
 
 type Texts = HashMap<String, u128>;
 
@@ -1288,62 +1245,166 @@ fn texts(root: &Path, wanted: &BTreeSet<String>) -> Texts {
         .collect()
 }
 
-struct Fixes {
+struct Checked {
+    read: Texts,
+    offered: Run,
+}
+
+struct Broke {
+    errors: BTreeMap<CompileError, usize>,
+    unchecked: BTreeSet<UnitKey>,
+}
+
+struct NewlyBroken {
+    errors: BTreeSet<(String, String)>,
+    unchecked: BTreeSet<UnitKey>,
+}
+
+impl Broke {
+    fn new_in(&self, run: &Run, workspace: &Workspace) -> NewlyBroken {
+        NewlyBroken {
+            errors: run.new_errors(&self.errors),
+            unchecked: &run.unchecked(workspace) - &self.unchecked,
+        }
+    }
+}
+
+impl NewlyBroken {
+    fn is_empty(&self) -> bool {
+        self.errors.is_empty() && self.unchecked.is_empty()
+    }
+
+    fn suspicion(&self, fix: &Fix, sources: &Sources) -> u8 {
+        if self.errors.iter().any(|(_, path)| *path == fix.path) {
+            return 2;
+        }
+        let is_in_package = sources.get(&fix.path).is_some_and(|source| {
+            let errors = self.errors.iter().map(|(package, _)| package);
+            let unchecked = self.unchecked.iter().map(|(package, _, _)| package);
+            errors
+                .chain(unchecked)
+                .any(|package| *package == source.package)
+        });
+        u8::from(is_in_package)
+    }
+}
+
+struct Source {
     package: String,
     read: String,
     verified: String,
-    trial: Trial<rustfix::Suggestion>,
+    written: String,
 }
 
-impl Fixes {
-    fn next(&mut self) -> Result<Option<Edit>> {
-        while let Some((kept, group)) = self.trial.next() {
-            let mut code = rustfix::CodeFix::new(&self.read);
-            for suggestion in kept.iter().chain(group) {
-                drop(code.apply(suggestion));
-            }
-            let after = code.finish()?;
-            if after != self.verified {
-                return Ok(Some(Edit {
-                    package: self.package.clone(),
-                    before: self.verified.clone(),
-                    after,
-                }));
-            }
-            self.trial.accept();
+impl Source {
+    fn is_verified(&self) -> bool {
+        self.written == self.verified
+    }
+
+    fn with<'f>(&self, fixes: impl Iterator<Item = &'f Fix>) -> Result<String> {
+        let mut code = rustfix::CodeFix::new(&self.read);
+        for fix in fixes {
+            drop(code.apply(&fix.suggestion));
         }
-        Ok(None)
+        Ok(code.finish()?)
+    }
+
+    fn take_back(&mut self, file: &Path) -> Result<()> {
+        if !self.is_verified() {
+            let now = std::fs::read(file).unwrap_or_default();
+            if now != self.verified.as_bytes() {
+                crate::engine::overwrite(file, &self.written, &self.verified).with_context(
+                    || format!("cannot take back the unverified fix of {}", file.display()),
+                )?;
+            }
+            self.written.clone_from(&self.verified);
+            crate::unverified::settle(file);
+        }
+        Ok(())
+    }
+
+    fn write(&mut self, file: &Path, text: String) -> Result<()> {
+        if text == self.written {
+            return Ok(());
+        }
+        self.take_back(file)?;
+        if text != self.verified {
+            crate::unverified::add(file, &self.verified, &text);
+            if let Err(error) = crate::engine::overwrite(file, &self.verified, &text) {
+                crate::unverified::settle(file);
+                return Err(error).with_context(|| format!("cannot write {}", file.display()));
+            }
+            self.written = text;
+        }
+        Ok(())
     }
 }
 
-type Trials = BTreeMap<String, Fixes>;
+type Sources = BTreeMap<String, Source>;
 
-fn identity(path: &str, suggestion: &rustfix::Suggestion) -> String {
-    let changes: Vec<(usize, &str)> = suggestion
-        .solutions
-        .iter()
-        .flat_map(|solution| &solution.replacements)
-        .map(|change| (change.snippet.range.len(), change.replacement.as_str()))
-        .collect();
-    format!("{path} {} {changes:?}", suggestion.message)
+struct Fix {
+    path: String,
+    suggestion: rustfix::Suggestion,
 }
 
-fn note_refused(trials: &Trials, refused: &mut BTreeSet<String>) {
-    let mut lines = BTreeSet::new();
-    for (path, fixes) in trials {
-        let left_out = fixes.trial.refused();
-        refused.extend(left_out.iter().map(|suggestion| identity(path, suggestion)));
-        let subject = match left_out.len() {
-            0 => continue,
+impl Fix {
+    fn identity(&self) -> String {
+        let changes: Vec<(usize, &str)> = self
+            .suggestion
+            .solutions
+            .iter()
+            .flat_map(|solution| &solution.replacements)
+            .map(|change| (change.snippet.range.len(), change.replacement.as_str()))
+            .collect();
+        format!("{} {} {changes:?}", self.path, self.suggestion.message)
+    }
+}
+
+fn write_fixes(root: &Path, sources: &mut Sources, kept: &[Fix], group: &[Fix]) -> Result<()> {
+    for (path, source) in sources {
+        let fixes = kept.iter().chain(group).filter(|fix| fix.path == *path);
+        let text = source.with(fixes)?;
+        source.write(&root.join(path), text)?;
+    }
+    Ok(())
+}
+
+fn take_back(root: &Path, sources: &mut Sources) -> Result<()> {
+    let mut taken_back = Ok(());
+    for (path, source) in sources {
+        let of_file = source.take_back(&root.join(path));
+        taken_back = taken_back.and(of_file);
+    }
+    taken_back
+}
+
+#[derive(Default)]
+struct NotApplied {
+    refused: BTreeMap<String, usize>,
+    open: BTreeMap<String, usize>,
+}
+
+impl NotApplied {
+    fn note(self) {
+        let subject = |count| match count {
             1 => "a fix of clippy was".to_owned(),
-            count => format!("{count} fixes of clippy were"),
+            _ => format!("{count} fixes of clippy were"),
         };
-        _ = lines.insert(format!(
-            "{subject} left out of {path}, because the code does not compile with it"
-        ));
+        let refused = self.refused.iter().map(|(path, count)| {
+            let subject = subject(*count);
+            let object = if *count == 1 { "it" } else { "them" };
+            format!("{subject} left out of {path}, because the code does not compile with {object}")
+        });
+        let open = self.open.iter().map(|(path, count)| {
+            let subject = subject(*count);
+            format!(
+                "{subject} not applied to {path}, because rasp stopped looking for the ones that break the code; run it again"
+            )
+        });
+        let mut lines: BTreeSet<String> = refused.chain(open).collect();
+        let mut notes = NOTES.lock().unwrap_or_else(PoisonError::into_inner);
+        notes.append(&mut lines);
     }
-    let mut notes = NOTES.lock().unwrap_or_else(PoisonError::into_inner);
-    notes.append(&mut lines);
 }
 
 pub(crate) fn fix(root: &Path, files: &[PathBuf], online: bool) -> Result<usize> {
@@ -1365,81 +1426,63 @@ pub(crate) fn fix(root: &Path, files: &[PathBuf], online: bool) -> Result<usize>
             asked: &asked(&workspace, files),
             online,
         };
-        let read = texts(root, &wanted);
-        let Ok(offered) = check.run() else {
-            continue;
-        };
-        let known = (offered.broken.clone(), offered.unchecked(&workspace));
-        let mut current = Checked { read, offered };
-        let mut refused = BTreeSet::new();
-        let mut splits = MOST_SPLITS;
-        for _ in 0..FIX_PASSES {
-            let names = Names::new(root, &workspace.root, &wanted);
-            let mut trials = trials(root, names, &current, check.asked, &refused)?;
-            let verified = check.verified(&mut trials, &known, &mut splits)?;
-            note_refused(&trials, &mut refused);
-            fixed.extend(
-                trials
-                    .into_iter()
-                    .filter(|(_, fixes)| fixes.verified != fixes.read)
-                    .map(|(path, _)| path),
-            );
-            let Some(verified) = verified else {
-                break;
-            };
-            current = verified;
-        }
+        fixed.extend(fix_workspace(&check)?);
     }
     Ok(fixed.len())
 }
 
-fn restore(root: &Path, edits: Edits) -> Result<()> {
-    let mut restored = Ok(());
-    for (path, edit) in edits {
-        let file = root.join(&path);
-        let now = std::fs::read(&file).unwrap_or_default();
-        if now != edit.before.as_bytes() {
-            let written = crate::engine::overwrite(&file, &edit.after, &edit.before)
-                .with_context(|| format!("cannot take back the unverified fix of {path}"));
-            restored = restored.and(written);
-        }
-        crate::unverified::settle(&file);
-    }
-    restored
-}
-
-type Broke = (BTreeSet<(String, String)>, BTreeSet<UnitKey>);
-
-fn culprits(edits: &Edits, (broken, unchecked): &Broke) -> (Vec<String>, bool) {
-    let of = |guilty: &dyn Fn(&str, &str) -> bool| -> Vec<String> {
-        edits
-            .iter()
-            .filter(|(path, edit)| guilty(&edit.package, path))
-            .map(|(path, _)| path.clone())
-            .collect()
+fn fix_workspace(check: &Check<'_>) -> Result<BTreeSet<String>> {
+    let mut changed = BTreeSet::new();
+    let read = texts(check.root, check.wanted);
+    let Ok(offered) = check.run() else {
+        return Ok(changed);
     };
-    let by_file = of(&|_, path| broken.iter().any(|(_, at)| at == path));
-    if !by_file.is_empty() {
-        return (by_file, true);
+    let known = Broke {
+        errors: offered.broken.clone(),
+        unchecked: offered.unchecked(check.workspace),
+    };
+    let mut current = Checked { read, offered };
+    let mut refused = BTreeSet::new();
+    let mut not_applied = NotApplied::default();
+    let mut failures_left = MOST_FAILURES;
+    for _ in 0..FIX_PASSES {
+        let (mut sources, fixes) = offers(check, &current, &refused)?;
+        let mut trial = Trial::new(fixes);
+        let settled = check.settle(&mut sources, &mut trial, &known, &mut failures_left);
+        let taken_back = take_back(check.root, &mut sources);
+        let settled = settled?;
+        taken_back?;
+        let verified = sources.into_iter();
+        let verified = verified.filter(|(_, source)| source.verified != source.read);
+        changed.extend(verified.map(|(path, _)| path));
+        let (left_out, open) = trial.into_refused_and_open();
+        for fix in left_out {
+            _ = refused.insert(fix.identity());
+            *not_applied.refused.entry(fix.path).or_default() += 1;
+        }
+        let Some(settled) = settled.filter(|_| open.is_empty()) else {
+            if failures_left == 0 {
+                for fix in open {
+                    *not_applied.open.entry(fix.path).or_default() += 1;
+                }
+            }
+            break;
+        };
+        current = settled;
     }
-    let by_package = of(&|package, _| {
-        unchecked.iter().any(|(at, _, _)| at == package)
-            || broken.iter().any(|(at, _)| at == package)
-    });
-    if !by_package.is_empty() {
-        return (by_package, false);
-    }
-    (of(&|_, _| true), false)
+    not_applied.note();
+    Ok(changed)
 }
 
-fn trials(
-    root: &Path,
-    mut names: Names<'_>,
+fn offers(
+    check: &Check<'_>,
     Checked { read, offered }: &Checked,
-    asked: &[Asked<'_>],
     refused: &BTreeSet<String>,
-) -> Result<Trials> {
-    let unsure: BTreeSet<String> = asked
+) -> Result<(Sources, Vec<Fix>)> {
+    let root = check.root;
+    let mut names = Names::new(root, &check.workspace.root, check.wanted);
+    let unsure: BTreeSet<String> = check
+        .asked
         .iter()
         .filter(|asked| {
             let mut holders = asked.holders.iter();
@@ -1447,74 +1490,49 @@ fn trials(
         })
         .map(|asked| crate::engine::relative(root, asked.name))
         .collect();
-    let mut by_file: BTreeMap<String, (String, Vec<rustfix::Suggestion>)> = BTreeMap::new();
+    let mut sources = Sources::new();
+    let mut fixes = Vec::new();
     for offer in offered.suggestions.iter().rev() {
         if offered.is_broken(&canonical(&offer.target)) {
             continue;
         }
-        let Offer {
-            package,
-            suggestion,
-            ..
-        } = offer;
-        let paths: BTreeSet<String> = suggestion
+        let paths: BTreeSet<String> = offer
+            .suggestion
             .solutions
             .iter()
             .flat_map(|solution| &solution.replacements)
             .map(|replacement| names.relative(&replacement.snippet.file_name))
             .collect();
-        if paths.len() > 1 {
-            continue;
-        }
-        for path in paths.into_iter().filter(|path| {
-            read.contains_key(path)
-                && !unsure.contains(path)
-                && !refused.contains(&identity(path, suggestion))
-        }) {
-            by_file
-                .entry(path)
-                .or_insert_with(|| (package.clone(), Vec::new()))
-                .1
-                .push(suggestion.clone());
-        }
-    }
-    let mut trials = Trials::new();
-    for (path, (package, suggestions)) in by_file {
-        let text = std::fs::read_to_string(root.join(&path))?;
-        if read.get(&path) == Some(&XxHash3_128::oneshot(text.as_bytes())) {
-            let fixes = Fixes {
-                package,
-                verified: text.clone(),
-                read: text,
-                trial: Trial::new(suggestions),
-            };
-            drop(trials.insert(path, fixes));
-        }
-    }
-    Ok(trials)
-}
-
-fn write_next(
-    root: &Path,
-    trials: &mut Trials,
-    held: &[Vec<String>],
-    edits: &mut Edits,
-) -> Result<()> {
-    for (path, fixes) in trials {
-        if edits.contains_key(path) || held.iter().flatten().any(|waits| waits == path) {
-            continue;
-        }
-        let Some(edit) = fixes.next()? else {
+        let mut paths = paths.into_iter();
+        let (Some(path), None) = (paths.next(), paths.next()) else {
             continue;
         };
-        let file = root.join(path);
-        crate::unverified::add(&file, &edit.before, &edit.after);
-        let written = crate::engine::overwrite(&file, &edit.before, &edit.after)
-            .with_context(|| format!("cannot write {path}"));
-        drop(edits.insert(path.clone(), edit));
-        written?;
+        if !read.contains_key(&path) || unsure.contains(&path) {
+            continue;
+        }
+        let fix = Fix {
+            path: path.clone(),
+            suggestion: offer.suggestion.clone(),
+        };
+        if refused.contains(&fix.identity()) {
+            continue;
+        }
+        if let Entry::Vacant(entry) = sources.entry(path) {
+            let text = std::fs::read_to_string(root.join(entry.key()))?;
+            if read.get(entry.key()) != Some(&XxHash3_128::oneshot(text.as_bytes())) {
+                continue;
+            }
+            _ = entry.insert(Source {
+                package: offer.package.clone(),
+                verified: text.clone(),
+                written: text.clone(),
+                read: text,
+            });
+        }
+        fixes.push(fix);
     }
-    Ok(())
+    fixes.sort_by(|a, b| a.path.cmp(&b.path));
+    Ok((sources, fixes))
 }
 
 pub(crate) fn lint(root: &Path, files: &[PathBuf], online: bool) -> Linted {

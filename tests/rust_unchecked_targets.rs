@@ -1248,3 +1248,65 @@ fn a_fix_that_breaks_another_file_is_the_only_one_left_out() {
         fixed.shown()
     );
 }
+
+#[test]
+fn a_file_with_an_error_from_elsewhere_keeps_its_own_fixes() {
+    if !clippy_is_installed() {
+        return;
+    }
+    let library = "use std::collections::HashMap;\n\n#[cfg(test)]\nmod tests;\n";
+    let tests = "use super::*;\n\nfn two() -> i32 {\n    return 2;\n}\n\nfn three() -> i32 {\n    return 3;\n}\n\n#[test]\nfn map() {\n    let map: HashMap<i32, i32> = HashMap::new();\n    assert_eq!(map.len(), 0);\n    assert_eq!(two() + 1, three());\n}\n";
+    let (_dir, root) = project(&[
+        ("Cargo.toml", APP),
+        ("src/lib.rs", library),
+        ("src/tests.rs", tests),
+    ]);
+    let fixed = lint(&root, &["--fix", "."]);
+    let read = |name: &str| std::fs::read_to_string(root.join(name)).unwrap();
+    assert_eq!(read("src/lib.rs"), library, "{}", fixed.shown());
+    let expected = tests.replace("return 2;", "2").replace("return 3;", "3");
+    assert_eq!(read("src/tests.rs"), expected, "{}", fixed.shown());
+    assert!(fixed.stderr.contains("left out of src/lib.rs"));
+    assert!(!fixed.stderr.contains("left out of src/tests.rs"));
+}
+
+#[test]
+fn three_fixes_that_break_among_many_are_found_and_the_rest_stays() {
+    if !clippy_is_installed() {
+        return;
+    }
+    let returns: String = ["a", "b", "c", "d", "e", "f"]
+        .map(|name| format!("pub fn {name}() -> i32 {{\n    return 1;\n}}\n\n"))
+        .concat();
+    let breaks = IMPORT_OF_TESTS.replace("#[cfg(test)]", &format!("{returns}#[cfg(test)]"));
+    let names: Vec<String> = (0..12).map(|index| format!("m{index}")).collect();
+    let modules: Vec<String> = names
+        .iter()
+        .map(|name| format!("pub mod {name};\n"))
+        .collect();
+    let library = modules.concat();
+    let paths: Vec<String> = names.iter().map(|name| format!("src/{name}.rs")).collect();
+    let mut files = vec![("Cargo.toml", APP), ("src/lib.rs", library.as_str())];
+    for (index, path) in paths.iter().enumerate() {
+        let text = if index % 5 == 0 { &breaks } else { &returns };
+        files.push((path, text));
+    }
+    let (_dir, root) = project(&files);
+    let fixed = lint(&root, &["--fix", "."]);
+    for (index, path) in paths.iter().enumerate() {
+        let text = std::fs::read_to_string(root.join(path)).unwrap();
+        assert!(!text.contains("return"), "{path}: {}", fixed.shown());
+        assert_eq!(
+            text.contains("use std::collections::HashMap"),
+            index % 5 == 0
+        );
+    }
+    assert_eq!(
+        fixed
+            .stderr
+            .matches("a fix of clippy was left out of")
+            .count(),
+        3
+    );
+    assert!(!fixed.stderr.contains("not applied"), "{}", fixed.shown());
+}
