@@ -219,7 +219,7 @@ pub(super) fn write_top_level_list_element<'a>(
 
 /// A paren-delimited map/list value or key: hugs the colon and carries
 /// its own break layout (Prettier's `value-paren_group` checks).
-fn is_paren_block(value: &ComponentValue<'_>) -> bool {
+pub(super) fn is_paren_block(value: &ComponentValue<'_>) -> bool {
     matches!(value, ComponentValue::SassMap(_) | ComponentValue::SassParenthesizedExpression(_))
 }
 
@@ -1181,6 +1181,13 @@ fn write_condition_parts<'a>(
                 ) =>
             {
                 glued[i + 1] = false;
+            }
+            CondPart::Op(span, OpClass::Logical)
+                if ["and", "or"].contains(&source.text_for(&to_span(span))) =>
+            {
+                glued[i] = false;
+                glued[i + 1] &=
+                    matches!(&parts[i + 1], CondPart::Value(right) if is_paren_block(right));
             }
             CondPart::Op(span, _) if source.text_for(&to_span(span)) == "*" => {
                 glued[i] = false;

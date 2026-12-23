@@ -719,10 +719,8 @@ fn slash_separator(
     }
     // The slash's own two gaps: `values[i]` is the slash, or the one before it
     let slash = if curr_is_slash { i } else { i - 1 };
-    let is_dot_division = ctx.is_less
-        && slash > 0
-        && !gap(slash)
-        && ends_with(&values[slash - 1], '.', source);
+    let is_dot_division =
+        ctx.is_less && slash > 0 && !gap(slash) && ends_with(&values[slash - 1], '.', source);
     if is_dot_division {
         return Some(Separator::Tight);
     }
@@ -2122,6 +2120,12 @@ fn plus_percentage_gaps(
     Some(if is_spaced { (true, true) } else { (before, false) })
 }
 
+/// `- fn(1)` negates a result, `-fn(1)` calls `-fn`
+fn starts_with_a_name(value: &ComponentValue<'_>, source: SourceText<'_>) -> bool {
+    let text = source.text_for(&to_span(value.span()));
+    text.starts_with(|c: char| c.is_alphabetic() || matches!(c, '_' | '\\'))
+}
+
 fn math_op_token(value: &ComponentValue<'_>) -> bool {
     if let ComponentValue::TokenWithSpan(token) = value {
         matches!(
@@ -2377,7 +2381,7 @@ fn base_separator(
     }
     let is_variable_apart = matches!(curr, ComponentValue::LessVariable(_))
         && !(i > 1 && computes(&values[i - 2]) && values[i - 2].span().end == prev.span().start)
-        && !(matches!(prev, ComponentValue::HexColor(_))
+        && !(matches!(prev, ComponentValue::HexColor(_) | ComponentValue::Dimension(_))
             && source.text_for(&to_span(prev.span())).ends_with("--"));
     if gap_empty
         && ends_with(prev, '-', source)
@@ -2689,7 +2693,8 @@ pub(super) fn write_component_value<'a>(
             let expr_start = unary.expr.span().start;
             let gap = f.context().source_text().slice_range(unary.op.span.end, expr_start);
             if !keyword_not
-                && (is_func_like(&unary.expr) || sign_needs_its_space(unary, f.context()))
+                && (starts_with_a_name(&unary.expr, source)
+                    || sign_needs_its_space(unary, f.context()))
                 && !gap.is_empty()
                 && gap.trim_ascii().is_empty()
             {
@@ -2887,6 +2892,9 @@ fn fill_sass_binary<'a>(
                 }
                 run_end += 1;
                 continue;
+            }
+            if is_logical(op) && !scss::is_paren_block(next) {
+                break;
             }
             let next_start = next.span().start;
             // A `+` / `-` glued after a comment, an operator, ends the run: the fill's separator

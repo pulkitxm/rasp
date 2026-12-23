@@ -234,6 +234,10 @@ fn write_less_mixin_call<'a>(call: &LessMixinCall<'a>, f: &mut CssFormatter<'_, 
         write_mixin_name(&child.name, f);
     }
     if let Some(args) = &call.args {
+        // `#fff (2)` is a color beside a number
+        if !is_glued(call.callee.span, args.span) {
+            write!(f, space());
+        }
         write!(f, "(");
         let separator: &str = if args.is_comma_separated { ", " } else { "; " };
         for (i, arg) in args.args.iter().enumerate() {
