@@ -15,6 +15,10 @@ pub(super) fn dart_rules(path: String, line: usize, column: usize) -> Found {
     marker(DART_RULES, path, line, column)
 }
 
+pub(super) fn is_marker(item: &Found) -> bool {
+    matches!(item.rule.as_str(), SITE_ROOT | DART_RULES)
+}
+
 fn marker(rule: &str, path: String, line: usize, column: usize) -> Found {
     Found {
         rule: rule.to_owned(),
@@ -34,7 +38,12 @@ pub(super) fn take(found: &mut Vec<Found>, is_on: impl Fn(&str, &str) -> bool) -
     let mut options = BTreeSet::new();
     found.retain(|item| match item.rule.as_str() {
         SITE_ROOT => {
-            if is_on("links/broken", &item.path) {
+            let rules = [
+                "links/broken",
+                "links/missing-file",
+                "links/missing-fragment",
+            ];
+            if rules.iter().any(|rule| is_on(rule, &item.path)) {
                 _ = links.insert((item.path.clone(), item.line, item.column));
             }
             false

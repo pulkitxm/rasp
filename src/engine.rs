@@ -1,4 +1,5 @@
 mod path_order;
+mod tracked;
 mod walk;
 
 use std::borrow::Cow;
@@ -121,6 +122,7 @@ pub(crate) enum Problem {
     NotInstalled,
     Failed,
     FileFailed,
+    FixFailed,
     Unsaved,
 }
 
@@ -163,6 +165,8 @@ impl ToolFailure {
                 Problem::NotInstalled
             } else if error.downcast_ref::<crate::tools::FileFailure>().is_some() {
                 Problem::FileFailed
+            } else if error.downcast_ref::<crate::tools::FixFailure>().is_some() {
+                Problem::FixFailed
             } else if error.downcast_ref::<Unsaved>().is_some() {
                 Problem::Unsaved
             } else {
@@ -179,6 +183,7 @@ pub(crate) fn describe(failures: &[ToolFailure]) -> String {
         (Problem::NotInstalled, "could not be installed"),
         (Problem::Failed, "could not run"),
         (Problem::FileFailed, "could not lint every file"),
+        (Problem::FixFailed, "could not fix every file"),
         (Problem::Unsaved, "could not save every fix"),
     ] {
         let mut tools: Vec<&str> = failures
@@ -507,7 +512,9 @@ fn is_pruned_name(start: &Path, dir: &Path, vendored: bool) -> bool {
         (DEFAULT_EXCLUDES.contains(&name.as_ref())
             && !(OUTPUT_DIRS.contains(&name.as_ref())
                 && (in_source_tree(start, dir) || is_jvm_package(dir) || holds_source(dir)))
-            && !(matches!(name.as_ref(), "out" | "target") && holds_tracked_sources(dir)))
+            && !(matches!(name.as_ref(), "out" | "target" | "coverage")
+                && holds_tracked_sources(dir))
+            && !(name == "build" && !is_package_output(dir) && tracked::is_tracked(dir)))
             || (!vendored && is_vendored(dir))
     })
 }
@@ -567,80 +574,51 @@ fn holds_source(dir: &Path) -> bool {
     if dir.join("Cargo.toml").is_file() || dir.join("__init__.py").is_file() {
         return true;
     }
-    let mut loose = HashSet::new();
+    let mut loose = Vec::new();
     for entry in std::fs::read_dir(dir).into_iter().flatten().flatten() {
-        let path = entry.path();
-        if entry.file_type().is_ok_and(|kind| kind.is_dir()) {
-            if path.join("Cargo.toml").is_file() {
-                return true;
-            }
-        } else if path
-            .extension()
-            .is_some_and(|ext| ext == "rs" || ext == "swift" || ext == "dart")
+        let name = entry.file_name().into_encoded_bytes();
+        if entry.file_type().is_ok_and(|kind| kind.is_dir())
+            && entry.path().join("Cargo.toml").is_file()
         {
-            _ = loose.insert(entry.file_name().into_encoded_bytes());
+            return true;
+        }
+        if tracked::is_source(&name) && entry.metadata().is_ok_and(|file| file.is_file()) {
+            loose.push(name);
         }
     }
-    !loose.is_empty()
-        && git_index(dir).is_some_and(|(index, rel)| {
-            let start = format!("{rel}/");
-            tracked(&index, &start).any(|name| {
-                name.get(start.len()..)
-                    .is_some_and(|name| loose.contains(name))
-            })
-        })
+    tracked::holds_one_of(dir, &loose)
 }
 
 fn holds_tracked_sources(dir: &Path) -> bool {
-    !dir.with_file_name("package.json").is_file()
-        && git_index(dir).is_some_and(|(index, rel)| tracks_folder(&index, &rel))
+    !dir.with_file_name("package.json").is_file() && tracked::is_tracked(dir)
 }
 
-fn git_index(dir: &Path) -> Option<(Vec<u8>, String)> {
-    let dir = std::path::absolute(dir).ok()?;
-    let top = dir
-        .ancestors()
-        .skip(1)
-        .find(|ancestor| ancestor.join(".git").exists())?;
-    Some((std::fs::read(index_file(top)?).ok()?, relative(top, &dir)))
-}
-
-fn index_file(top: &Path) -> Option<PathBuf> {
-    let git = top.join(".git");
-    if git.is_dir() {
-        return Some(git.join("index"));
+fn is_package_output(dir: &Path) -> bool {
+    fn names_build(value: &serde_json::Value) -> bool {
+        match value {
+            serde_json::Value::String(text) => {
+                let text = text
+                    .strip_prefix("./")
+                    .or_else(|| text.strip_prefix('/'))
+                    .unwrap_or(text);
+                text == "build" || text.starts_with("build/")
+            }
+            serde_json::Value::Array(items) => items.iter().any(names_build),
+            serde_json::Value::Object(map) => map.values().any(names_build),
+            _ => false,
+        }
     }
-    let link = std::fs::read_to_string(git).ok()?;
-    let target = link.strip_prefix("gitdir:")?.trim();
-    Some(top.join(target).join("index"))
-}
-
-fn tracks_folder(index: &[u8], rel: &str) -> bool {
-    tracked(index, &format!("{rel}/")).next().is_some()
-}
-
-fn tracked<'a>(index: &'a [u8], start: &'a str) -> impl Iterator<Item = &'a [u8]> {
-    let is_extended = index.get(4..8) == Some(&[0, 0, 0, 3]);
-    memchr::memmem::find_iter(index, start.as_bytes()).filter_map(move |at| {
-        let flags = |before: usize| -> Option<u16> {
-            let bytes = index.get(at.checked_sub(before)?..)?.first_chunk()?;
-            Some(u16::from_be_bytes(*bytes))
-        };
-        let is_entry = |before: usize| {
-            [20, 32].iter().any(|digest| {
-                at.checked_sub(before + digest + 16)
-                    .and_then(|mode| index.get(mode..)?.first_chunk())
-                    .is_some_and(|mode| matches!(mode, [0, 0, 0x81 | 0xa0 | 0xe0, _]))
-            })
-        };
-        let rest = index.get(at..)?;
-        let name = rest.get(..memchr::memchr(0, rest)?)?;
-        let is_length = |flags: u16| usize::from(flags & 0x0fff) == name.len().min(0x0fff);
-        let is_plain = is_entry(2) && is_length(flags(2)?);
-        let is_long =
-            || is_entry(4) && flags(4).is_some_and(|flags| flags & 0x4000 != 0 && is_length(flags));
-        (is_plain || (is_extended && is_long())).then_some(name)
-    })
+    read_text(dir.with_file_name("package.json"))
+        .ok()
+        .and_then(|text| serde_json::from_str(&text).ok())
+        .is_some_and(|manifest: serde_json::Value| {
+            [
+                "main", "module", "browser", "types", "typings", "exports", "files", "bin",
+            ]
+            .iter()
+            .filter_map(|key| manifest.get(key))
+            .any(names_build)
+        })
 }
 
 pub(crate) fn walk(starts: &[PathBuf], include_hidden: bool) -> Vec<WalkEntry> {
@@ -1019,18 +997,18 @@ pub(crate) fn to_diagnostics(
     let index = LineIndex::new(text);
     let suppressed = suppressions(text, &index);
     let mut diagnostics = Vec::with_capacity(found.len());
+    let mut shown = (0, String::new());
+    let mut positions = index.positions(text);
     for (rule, severity, finding) in found {
-        let (line, column) = index.position(text, finding.start);
-        let (end_line, end_column) = index.position(text, finding.end);
+        let (line, column) = positions.at(finding.start);
+        let (end_line, end_column) = positions.at(finding.end);
         if is_suppressed(&suppressed, line, &rule) {
             continue;
         }
-        let source = Some(
-            rules::mask_secrets(index.line_text(text, line))
-                .chars()
-                .take(240)
-                .collect::<String>(),
-        );
+        if shown.0 != line {
+            let source = rules::mask_secrets(index.line_text(text, line));
+            shown = (line, source.chars().take(240).collect());
+        }
         diagnostics.push(Diagnostic {
             fixable: finding.fix.is_some(),
             rule,
@@ -1041,7 +1019,7 @@ pub(crate) fn to_diagnostics(
             end_line,
             end_column,
             message: finding.message,
-            source,
+            source: Some(shown.1.clone()),
         });
     }
     diagnostics
@@ -1284,6 +1262,28 @@ fn lockfile_conflicts(root: &Path, files: &[PathBuf], plan: &Plan) -> Vec<Diagno
 mod tests {
     use super::{apply_fixes, collect_files};
 
+    #[test]
+    fn many_findings_on_one_long_line_take_little_time() {
+        let text = "let word = 1; ".repeat(60_000);
+        let found = (0..50_000)
+            .map(|at| {
+                (
+                    "typos".to_owned(),
+                    crate::diagnostic::Severity::Error,
+                    crate::diagnostic::Finding::new(16 * at, 16 * at + 3, String::new()),
+                )
+            })
+            .collect();
+        let started = std::time::Instant::now();
+        let diagnostics = super::to_diagnostics("a.js", &text, found);
+        assert_eq!(diagnostics.len(), 50_000);
+        assert!(
+            started.elapsed() < std::time::Duration::from_secs(10),
+            "{:?}",
+            started.elapsed()
+        );
+    }
+
     #[cfg(windows)]
     #[test]
     fn a_tool_path_without_the_verbatim_prefix_is_relative_to_a_verbatim_root() {
@@ -1372,76 +1372,6 @@ mod tests {
             .iter()
             .map(|path| super::relative(root, path))
             .collect()
-    }
-
-    #[test]
-    fn a_path_inside_another_path_is_not_an_index_entry() {
-        let entry = |mode: [u8; 4], flags: &[u16], name: &str| {
-            let mut bytes = vec![0; 24];
-            bytes.extend(mode);
-            bytes.extend([7; 32]);
-            bytes.extend(flags.iter().flat_map(|flags| flags.to_be_bytes()));
-            bytes.extend(name.as_bytes());
-            bytes.extend([0; 4]);
-            bytes
-        };
-        let index = |version: u8, entries: &[Vec<u8>]| {
-            let mut bytes = b"DIRC\0\0\0".to_vec();
-            bytes.push(version);
-            bytes.extend([0, 0, 0, 1]);
-            bytes.extend(entries.concat());
-            bytes
-        };
-        let length = |name: &str| u16::try_from(name.len()).unwrap();
-        let file = [0, 0, 0x81, 0xa4];
-        let plain = "out/tool.rs";
-        assert!(super::tracks_folder(
-            &index(2, &[entry(file, &[length(plain)], plain)]),
-            "out"
-        ));
-        let extended = [length(plain) | 0x4000, 0x4000];
-        assert!(super::tracks_folder(
-            &index(3, &[entry(file, &extended, plain)]),
-            "out"
-        ));
-        for (parent, name) in [
-            ("app/x/", format!("out/{}.c", "a".repeat(41))),
-            ("app/", format!("out/{}", "a".repeat(43))),
-        ] {
-            let nested = format!("{parent}{name}");
-            for version in [2, 3] {
-                assert!(
-                    !super::tracks_folder(
-                        &index(version, &[entry(file, &[length(&nested)], &nested)]),
-                        "out"
-                    ),
-                    "{nested} in version {version}"
-                );
-            }
-        }
-    }
-
-    #[test]
-    fn a_large_index_is_read_once_for_a_folder_of_generated_files() {
-        let dir = tempfile::tempdir().unwrap();
-        let mut index = b"DIRC".to_vec();
-        for number in 0..200_000 {
-            let name = format!("some/deep/folder/of/the/project/file{number}.rs");
-            index.extend([0; 60]);
-            index.extend(u16::try_from(name.len()).unwrap().to_be_bytes());
-            index.extend(name.as_bytes());
-            index.extend([0; 4]);
-        }
-        std::fs::create_dir_all(dir.path().join(".git")).unwrap();
-        std::fs::write(dir.path().join(".git/index"), index).unwrap();
-        let build = dir.path().join("gen/build");
-        std::fs::create_dir_all(&build).unwrap();
-        for number in 0..3000 {
-            std::fs::write(build.join(format!("made{number}.rs")), "").unwrap();
-        }
-        let started = std::time::Instant::now();
-        assert!(!super::holds_source(&build));
-        assert!(started.elapsed() < std::time::Duration::from_secs(20));
     }
 
     #[test]

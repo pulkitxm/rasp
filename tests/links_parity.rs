@@ -134,6 +134,32 @@ fn links_match_lychee() {
     );
 }
 
+#[test]
+fn links_from_the_site_root_are_only_checked_with_a_root_dir() {
+    if official().is_none() {
+        return;
+    }
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().canonicalize().unwrap();
+    std::fs::create_dir_all(root.join(".git")).unwrap();
+    std::fs::write(
+        root.join("README.md"),
+        "[a](/docs/start)\n\n![b](/README.md)\n\n[c](missing.md)\n",
+    )
+    .unwrap();
+    let found = |line: u64| {
+        (
+            "README.md".to_owned(),
+            line,
+            1,
+            "links/missing-file".to_owned(),
+        )
+    };
+    assert_eq!(rasp_findings(&root).0, BTreeSet::from([found(5)]));
+    std::fs::write(root.join("lychee.toml"), "root_dir = \".\"\n").unwrap();
+    assert_eq!(rasp_findings(&root).0, BTreeSet::from([found(1), found(5)]));
+}
+
 fn serve() -> String {
     use std::io::{BufRead as _, BufReader, Write as _};
     let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
@@ -434,12 +460,12 @@ fn links_to_the_root_of_a_site_are_checked_only_when_the_root_is_known() {
             ]
         );
     }
-    std::fs::write(
-        root.join("rasp.toml"),
-        "[rules]\n\"links/broken\" = \"off\"\n",
-    )
-    .unwrap();
-    assert_eq!(told(), Vec::<String>::new());
+    let mut off = "[rules]\n".to_owned();
+    for (rule, notices) in [("broken", 1), ("missing-file", 1), ("missing-fragment", 0)] {
+        off = format!("{off}\"links/{rule}\" = \"off\"\n");
+        std::fs::write(root.join("rasp.toml"), &off).unwrap();
+        assert_eq!(told().len(), notices, "{off}");
+    }
     std::fs::remove_file(root.join("rasp.toml")).unwrap();
     let (_, messages) = rasp_findings(&root);
     assert_eq!(messages, missing(&["gone.md"]));

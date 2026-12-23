@@ -114,9 +114,9 @@ fn an_output_folder_with_rust_swift_or_dart_source_is_checked() {
         ("tagged/target/CACHEDIR.TAG", tag, false),
         ("tagged/target/crate/Cargo.toml", manifest, false),
         ("tagged/target/data.json", UNFORMATTED_JSON, false),
-        ("near/build/helper.rs.txt", "", true),
-        ("near/build/helper.rs", "pub fn  help() {}\n", false),
-        ("near/build/data.json", UNFORMATTED_JSON, false),
+        ("near/dist/helper.rs.txt", "", true),
+        ("near/dist/helper.rs", "pub fn  help() {}\n", false),
+        ("near/dist/data.json", UNFORMATTED_JSON, false),
     ] {
         let path = root.join(rel);
         if let Some(parent) = path.parent() {
@@ -165,6 +165,54 @@ fn an_output_folder_with_rust_swift_or_dart_source_is_checked() {
     let text = check(root, &["."]);
     assert!(text.contains("generated/build/data.json"), "{text}");
     assert!(!text.contains("generated/dist"), "{text}");
+}
+
+#[test]
+fn a_tracked_source_that_is_gone_does_not_open_a_folder_of_built_files() {
+    let dir = tempfile::tempdir().unwrap_or_else(|error| panic!("{error}"));
+    let root = dir.path();
+    let write = |rel: &str, text: &str| {
+        let path = root.join(rel);
+        if let Some(parent) = path.parent() {
+            std::fs::create_dir_all(parent).unwrap_or_else(|error| panic!("{error}"));
+        }
+        std::fs::write(path, text).unwrap_or_else(|error| panic!("{error}"));
+    };
+    write("dist/old.rs", "");
+    write("kit/dist/api.dart", "");
+    write("kept/dist/.made.rs", "");
+    git(root, &["init", "-q"]);
+    git(root, &["add", "-f", "."]);
+    std::fs::remove_file(root.join("dist/old.rs")).unwrap_or_else(|error| panic!("{error}"));
+    std::fs::remove_file(root.join("kit/dist/api.dart")).unwrap_or_else(|error| panic!("{error}"));
+    write("dist/data.json", UNFORMATTED_JSON);
+    write("kit/dist/api.dart/data.json", UNFORMATTED_JSON);
+    write("kept/dist/data.json", UNFORMATTED_JSON);
+    #[cfg(unix)]
+    std::os::unix::fs::symlink("nowhere", root.join("dist/old.rs"))
+        .unwrap_or_else(|error| panic!("{error}"));
+    let text = check(root, &["."]);
+    assert!(text.contains("kept/dist/data.json"), "{text}");
+    assert!(!text.contains(" dist/"), "{text}");
+    assert!(!text.contains("kit/"), "{text}");
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn a_tracked_source_with_a_name_that_is_not_utf8_opens_its_folder() {
+    use std::os::unix::ffi::OsStrExt as _;
+
+    let dir = tempfile::tempdir().unwrap_or_else(|error| panic!("{error}"));
+    let dist = dir.path().join("dist");
+    std::fs::create_dir_all(&dist).unwrap_or_else(|error| panic!("{error}"));
+    std::fs::write(dist.join("data.json"), UNFORMATTED_JSON)
+        .unwrap_or_else(|error| panic!("{error}"));
+    std::fs::write(dist.join(std::ffi::OsStr::from_bytes(b"\xff.rs")), "")
+        .unwrap_or_else(|error| panic!("{error}"));
+    git(dir.path(), &["init", "-q"]);
+    git(dir.path(), &["add", "-f", "."]);
+    let text = check(dir.path(), &["."]);
+    assert!(text.contains("dist/data.json"), "{text}");
 }
 
 fn git(root: &Path, args: &[&str]) {
