@@ -14,6 +14,8 @@ use oxc_formatter_core::{
     write,
 };
 
+use oxc_span::Span;
+
 use crate::{
     comments::{BlockCommentAfter, FormatCommentBeforeContent, last_line_has_inline_comment},
     format::to_span,
@@ -91,7 +93,7 @@ pub(super) fn write_less_variable_declaration<'a>(
                 write!(f, FormatCommentBeforeContent::new(comment, BlockCommentAfter::HardLine));
             }
         }
-        if decl.value_is_raw {
+        if decl.value_is_raw || value::has_sign_after_comment(to_span(decl.value.span()), f) {
             // less.js `permissiveValue` text: `@{name}` substitutes these bytes as written,
             // so re-spacing would change what it compiles to (DIVERGENCES.md#substituted-raw-verbatim)
             value::write_verbatim_value(to_span(decl.value.span()), f);
@@ -365,6 +367,10 @@ pub(super) fn write_less_extend_list<'a>(
     r_paren: u32,
     f: &mut CssFormatter<'_, 'a>,
 ) {
+    if value::has_comment_before(r_paren, f) {
+        value::write_verbatim(Span::new(list.span.start, r_paren), f);
+        return;
+    }
     for (i, extend) in list.elements.iter().enumerate() {
         if i > 0 {
             write!(f, ",");
@@ -377,17 +383,15 @@ pub(super) fn write_less_extend_list<'a>(
 }
 
 fn write_less_extend<'a>(extend: &LessExtend<'a>, f: &mut CssFormatter<'_, 'a>) {
-    let Some(all) = &extend.all else {
+    if extend.all.is_none() {
         selector::write_complex_selector(&extend.selector, f);
         return;
-    };
+    }
     // `all` acts as one more descendant term of the selector
     // (Prettier's selector parser absorbs it into the selector-root):
     // it breaks together with the selector, at the same +2.
     let body = format_with(|f: &mut CssFormatter<'_, 'a>| {
         selector::write_complex_selector(&extend.selector, f);
-        // A comment before `all` trails the selector
-        value::flush_trailing_value_comments(to_span(all.span).start, f);
         write!(f, soft_line_indent_or_space(&text("all")));
     });
     write!(f, group(&body));

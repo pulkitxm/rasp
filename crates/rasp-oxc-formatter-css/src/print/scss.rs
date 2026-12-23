@@ -701,7 +701,8 @@ pub(super) fn write_sass_each<'a>(each: &SassEach<'a>, f: &mut CssFormatter<'_, 
                                 ValueContext::default(),
                                 f,
                             );
-                            if expr_elements.len() > 1 {
+                            // The comma makes a list of one element (`in a b,` runs once)
+                            if expr_elements.len() > 1 || expr_comma_start(0).is_some() {
                                 value::write_group_comma(expr_comma_start(0), f);
                             }
                         });
@@ -1178,7 +1179,7 @@ fn write_condition_parts<'a>(
             }
             // A `+` / `-` glued after a comment, an operator, takes a space after it (`1 /* c */ - 2`)
             CondPart::Op(span, _)
-                if value::is_sign_glued_after_comment(
+                if value::is_sign_an_operator_after_comment(
                     part_span(&parts[i - 1]).end,
                     to_span(span),
                     source,

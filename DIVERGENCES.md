@@ -761,6 +761,7 @@ Prettier 3.10.3 removes a comma at the end of a value. rasp keeps it where the r
 
 - A custom property can hold the first part of a list, comma included. Without the comma, the values that `var()` joins are no longer a list.
 - In SCSS, `$list: a,` is a list of one item, and `append()` joins the next item with a comma only then.
+- `@each $x in a b,` runs once, with both words, and `@each $x in a b` runs twice.
 - In a CSS or Less property, the browser rejects a declaration such as `font-family: Inter,` as a whole. Without the comma it would start to apply.
 
 In an SCSS property, in an SCSS variable with two or more items and in a Less variable the comma changes nothing, so rasp removes it too.
@@ -1744,13 +1745,17 @@ In the text of a fragment, the compiler of Astro 6 and older reads a quote or a 
 
 ## SCSS: a subtraction after a comment stays a subtraction
 
-`width: $a/* c */ -$b` subtracts in Sass, because the comment sits right against `$a`. Prettier writes `$a /* c */ -$b`, which Sass 2 rejects because it could also be a list of two values. rasp writes the minus with a space on both sides, and Sass gives the same value as before.
+`width: $a/* c */ -$b` subtracts in Sass, because the comment sits right against `$a`. Prettier writes `$a /* c */ -$b`, which Sass 2 rejects because it could also be a list of two values. rasp writes the minus with a space on both sides, and Sass gives the same value as before. So it does in the condition of an `@if`, `@else if` or `@while`.
 
 ```scss
 a {
   width: $a /* c */ - $b;
 }
 ```
+
+## Less: a value with a sign right after a comment stays as written
+
+Less takes a minus or a plus right after a comment as an operator, so `1/**/--1` is 2 and `@w/**/-red` subtracts a color. With a space before the minus, as Prettier prints it, both are lists of two values. rasp leaves such a value as it is.
 
 ## Vue and Astro: a line comment does not move to the end
 

@@ -1883,6 +1883,14 @@ fn write_media_in_parens<'a>(in_parens: &MediaInParens<'a>, f: &mut CssFormatter
 /// NOTE: Deliberately more normalized than Prettier.
 /// `close` is its `)`: the comments before it stay inside.
 fn write_general_enclosed<'a>(seq: &TokenSeq<'a>, close: u32, f: &mut CssFormatter<'_, 'a>) {
+    if f.context().comments().iter_before(close).any(|comment| comment.inline) {
+        let first = f.context().comments().peek().map_or(close, |comment| comment.span.start);
+        let start = first.min(to_span(seq.span).start);
+        write!(f, "(");
+        value::write_verbatim(oxc_span::Span::new(start, close), f);
+        write!(f, ")");
+        return;
+    }
     write!(f, "(");
     write_tokens_normalized(seq.tokens, f);
     value::flush_trailing_value_comments(close, f);
@@ -2127,6 +2135,13 @@ fn write_supports_in_parens<'a>(in_parens: &SupportsInParens<'a>, f: &mut CssFor
             } else {
                 write!(f, group(&format_args!("(", soft_block_indent(&content), ")")));
             }
+        }
+        // The text of a custom property is its value, a `//` too
+        SupportsInParensKind::Feature(feature)
+            if feature.decl.name.is_custom_property()
+                && source.slice_range(in_parens.span.start, close).contains("//") =>
+        {
+            value::write_verbatim(to_span(in_parens.span), f);
         }
         SupportsInParensKind::Feature(feature) => {
             let content = format_with(|f| write_supports_declaration(&feature.decl, close, f));

@@ -824,7 +824,9 @@ fn is_glued_call(
             ComponentValue::Dimension(dimension) => {
                 source.text_for(&to_span(dimension.unit.span)).contains('-')
             }
-            ComponentValue::SassVariable(_) | ComponentValue::HexColor(_) => true,
+            ComponentValue::SassVariable(_)
+            | ComponentValue::SassParentSelector(_)
+            | ComponentValue::HexColor(_) => true,
             _ => false,
         }
 }
@@ -1479,6 +1481,10 @@ pub(super) fn write_verbatim(span: Span, f: &mut CssFormatter<'_, '_>) {
     let source = f.context().source_text();
     write!(f, text(source.text_for(&span)));
     claim_comments_in(span, f);
+}
+
+pub(super) fn has_comment_before(end: u32, f: &CssFormatter<'_, '_>) -> bool {
+    f.context().comments().iter_before(end).next().is_some()
 }
 
 /// Claims the comments inside `span`, just written as its source text (`#{/* c */ $x}`), so they print once.
@@ -2188,6 +2194,50 @@ fn is_sign_after_glued_comment(operand_end: u32, op: Span, source: SourceText<'_
     source.as_bytes()[operand_end as usize] == b'/' && matches!(source.text_for(&op), "+" | "-")
 }
 
+/// The sign at `op` is an operator because of a comment before it: glued after it, or after one glued to the operand.
+pub(super) fn is_sign_an_operator_after_comment(
+    operand_end: u32,
+    op: Span,
+    source: SourceText<'_>,
+) -> bool {
+    is_sign_glued_after_comment(operand_end, op, source)
+        || is_sign_after_glued_comment(operand_end, op, source)
+}
+
+/// less.js takes a sign glued after a comment as an operator, whatever comes after it (`1/**/--1`, `@w/**/-red`),
+/// and in a word it keeps the comment's glue (`foo/**/-2px`).
+pub(super) fn has_sign_after_comment(span: Span, f: &CssFormatter<'_, '_>) -> bool {
+    let source = f.context().source_text();
+    matches!(f.options().variant, CssVariant::Less)
+        && f.context().comments().iter_before(span.end).any(|comment| {
+            comment.span.start >= span.start
+                && matches!(source.as_bytes().get(comment.span.end as usize), Some(b'+' | b'-'))
+        })
+}
+
+/// The values before the block of nested properties (`font: 12px/1.5 { … }`), on one line.
+pub(super) fn write_words_before_block<'a>(
+    values: &[ComponentValue<'a>],
+    ctx: ValueContext<'a>,
+    f: &mut CssFormatter<'_, 'a>,
+) {
+    let (Some(first), Some(last)) = (values.first(), values.last()) else { return };
+    let source = f.context().source_text();
+    let is_split_word = values.windows(2).any(|pair| {
+        is_glued(pair[0].span(), pair[1].span())
+            && matches!(source.as_bytes()[pair[1].span().start as usize], b'+' | b'-')
+    });
+    if is_split_word {
+        write_verbatim_value(Span::new(first.span().start, last.span().end), f);
+        write!(f, space());
+        return;
+    }
+    for value in values {
+        write_list_element(value, ctx, f);
+        write!(f, space());
+    }
+}
+
 /// A raw opener token, which hugs what follows it (`(a`, `(/* c */ a`).
 fn is_raw_opener(value: &ComponentValue<'_>) -> bool {
     matches!(raw_token(value), Some(Token::LBrace(_) | Token::LParen(_) | Token::LBracket(_)))
@@ -2408,7 +2458,7 @@ fn base_separator(
                 )
             )
         };
-        if gap_empty && (interpolated(prev) || interpolated(curr)) {
+        if gap_empty && (interpolated(prev) || interpolated(leftmost_operand(curr))) {
             return Separator::Tight;
         }
     }
@@ -2902,9 +2952,7 @@ fn fill_sass_binary<'a>(
             let next_start = next.span().start;
             // A `+` / `-` glued after a comment, an operator, ends the run: the fill's separator
             // is the space after it (`1 /* c */ - 2`, never the sign `1 /* c */ -2`)
-            if is_sign_glued_after_comment(operand.span().end, op_span, source)
-                || is_sign_after_glued_comment(operand.span().end, op_span, source)
-            {
+            if is_sign_an_operator_after_comment(operand.span().end, op_span, source) {
                 break;
             }
             if matches!(op.kind, SassBinaryOperatorKind::Minus)
@@ -3310,7 +3358,9 @@ fn write_less_binary_operation<'a>(
                         ))
             }
             LessOperationOperatorKind::DotDivision | LessOperationOperatorKind::Minus => false,
-            LessOperationOperatorKind::Plus => left_operand.is_some_and(is_func_like),
+            // less.js adds nothing to an address, and rejects `url(a) + 1`
+            LessOperationOperatorKind::Plus => left_operand
+                .is_some_and(|left| is_func_like(left) && !matches!(left, ComponentValue::Url(_))),
         };
         // A `+` / `-` glued after a comment, an operator, takes a space after it (`1 /* c */ - 2`)
         let after = forced
@@ -3361,6 +3411,7 @@ fn write_parenthesized<'a>(
     f: &mut CssFormatter<'_, 'a>,
 ) {
     let content = format_with(move |f| {
+        flush_value_comments(value.span().start, f);
         write_component_value(value, ctx, f);
         flush_trailing_value_comments(close, f);
     });

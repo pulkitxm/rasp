@@ -475,6 +475,8 @@ pub(super) fn write_declaration_until<'a>(
             .is_some_and(|prefix| prefix.eq_ignore_ascii_case(b"progid:"))
         {
             value::write_verbatim_value(Span::new(value_start, value_end), f);
+        } else if value::has_sign_after_comment(Span::new(value_start, value_end), f) {
+            value::write_verbatim_value(Span::new(value_start, value_end), f);
         } else if value_text.contains('\\')
             && (value_text.contains("\\(") || value_text.contains("\\)"))
             && value_text.contains('\n')
@@ -510,8 +512,13 @@ pub(super) fn write_declaration_until<'a>(
             }
             // The raw text includes any comments; drop them from the cursor.
             let _ = f.context().comments().take_before(value_end);
-        } else if is_custom_property && has_line_comment_in_interpolation(value_text) {
-            value::write_verbatim_value(Span::new(value_start, value_end), f);
+        } else if let Some((end, is_open)) =
+            line_comment_end(Span::new(value_start, value_end), decl, f)
+        {
+            value::write_verbatim_value(Span::new(value_start, end), f);
+            if is_open {
+                write!(f, hard_line_break());
+            }
         } else if decl.value_is_raw && is_custom_property {
             // Text the typed grammar could not read (`--z: */;`, `--x: 1px !foo;`, // Scss `--x: // (\n);`):
             // verbatim in every variant (DIVERGENCES.md#custom-property-raw-verbatim).
@@ -563,10 +570,7 @@ pub(super) fn write_declaration_until<'a>(
             // `prop: <values> { decls }`:
             // A trailing nested block hugs the declaration; leading values are space-joined flat.
             if let Some(ComponentValue::SassNestingDeclaration(nesting)) = values.last() {
-                for v in &values[..values.len() - 1] {
-                    value::write_list_element(v, ctx, f);
-                    write!(f, space());
-                }
+                value::write_words_before_block(&values[..values.len() - 1], ctx, f);
                 value::flush_value_comments(nesting.block.span.start, f);
                 write_block(&nesting.block, f);
                 return;
@@ -646,13 +650,31 @@ pub(super) fn write_terminator_tail_comments(content_end: u32, f: &mut CssFormat
     value::flush_trailing_value_comments(bound, f);
 }
 
-fn has_line_comment_in_interpolation(value: &str) -> bool {
-    value.contains("//")
-        && value.split("#{").skip(1).any(|rest| {
-            rest.split_once("//").is_some_and(|(before, after)| {
-                !before.contains(['}', '"', '\'']) && after.contains('\n')
-            })
-        })
+/// The text of a custom property is its value, a `//` too: as written up to the last comment before the `;` or `}`,
+/// and whether that one ends with its line.
+fn line_comment_end(
+    value: Span,
+    decl: &Declaration<'_>,
+    f: &CssFormatter<'_, '_>,
+) -> Option<(u32, bool)> {
+    if !decl.name.is_custom_property() || decl.important.is_some() {
+        return None;
+    }
+    let source = f.context().source_text();
+    let mut end = value.end;
+    let mut has_line_comment = false;
+    let mut is_open = false;
+    for comment in f.context().comments().iter_remaining() {
+        if comment.span.start >= end {
+            if !source.slice_range(end, comment.span.start).trim_ascii().is_empty() {
+                break;
+            }
+            end = comment.span.end;
+            is_open = comment.inline;
+        }
+        has_line_comment |= comment.inline;
+    }
+    has_line_comment.then_some((end, is_open))
 }
 
 /// Prints a `--prop: { a: b; c: d }` rule-block value by re-flowing the raw text:
