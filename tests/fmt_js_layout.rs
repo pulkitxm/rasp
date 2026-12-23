@@ -668,3 +668,24 @@ fn comments_around_the_semicolon_of_an_ignored_body_stay() {
         ],
     );
 }
+
+#[test]
+fn an_ignore_comment_before_else_keeps_the_whole_if() {
+    assert_keeps(
+        "a.js",
+        &[
+            "if (a) b(1,2)\n// prettier-ignore\n;else c(1,2);\n",
+            "if (a) b(1,2) // first\n/*\n * second\n */ ; // prettier-ignore\nelse c(1,2);\n",
+            "if (a) b(1,2) // first\n; /* prettier-ignore */ else c(1,2);\n",
+            "if (a) {b(1,2)}\n// prettier-ignore\nelse c(1,2);\n",
+            "if (a) {b(1,2)} // prettier-ignore\nelse c(1,2);\n",
+        ],
+    );
+    assert_formats(
+        "a.js",
+        &[(
+            "if (a) b(1,2) // prettier-ignore\n;else c(1,2);\n",
+            "if (a)\n  b(1,2); // prettier-ignore\nelse c(1, 2);\n",
+        )],
+    );
+}
