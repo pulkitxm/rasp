@@ -1040,7 +1040,7 @@ impl<'c, 'l, 'm, 'a> Calls<'c, 'l, 'm, 'a> {
             .all("variable")
             .map(|unit| unit.label(0).to_owned())
             .collect();
-        _ = evaluator.calls(scope);
+        evaluator.report_calls(scope);
         let instances = instances(unit, &mut evaluator);
         let mut arguments = HashMap::new();
         for (file, attribute) in &unit.attributes {

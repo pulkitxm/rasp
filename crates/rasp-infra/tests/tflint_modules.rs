@@ -1,4 +1,5 @@
 use std::error::Error;
+use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 use std::time::Instant;
 
@@ -360,5 +361,31 @@ fn the_paths_of_a_module_are_the_ones_of_terraform() -> Outcome {
             "o/main.tf: the file `../o/none` does not exist",
         ]
     );
+    Ok(())
+}
+
+#[test]
+fn many_calls_with_the_same_wrong_argument_are_quick() -> Outcome {
+    let mut text = String::new();
+    for at in 0..5000 {
+        _ = writeln!(
+            text,
+            "module \"m{at}\" {{\n  source = \"./child\"\n  count  = local.gone\n  q      = \"${{var.gone}}\"\n}}"
+        );
+    }
+    let child = b"variable \"q\" {}\n";
+    let files: [(&str, &[u8]); 2] = [("main.tf", text.as_bytes()), ("child/main.tf", child)];
+    let root = directory("wrong_argument", &files)?;
+    let start = Instant::now();
+    let report = lint(&root, &[PathBuf::from(".")], None)?;
+    assert!(start.elapsed().as_secs() < 60, "{:?}", start.elapsed());
+    let mut lines: Vec<(usize, usize)> = report
+        .findings
+        .iter()
+        .map(|finding| (finding.line, finding.column))
+        .collect();
+    let wanted = (0..5000).flat_map(|at| [(at * 5 + 3, 12), (at * 5 + 4, 15)]);
+    lines.sort_unstable();
+    assert_eq!(lines, wanted.collect::<Vec<_>>());
     Ok(())
 }
