@@ -246,15 +246,15 @@ impl Translator<'_> {
         let mut set = [false; 256];
         let is_inverted = self.eat(b"^");
         if self.eat(b"]") {
-            set[usize::from(b']')] = true;
+            add(&mut set, b']');
         } else if self.eat(b"-") {
-            set[usize::from(b'-')] = true;
+            add(&mut set, b'-');
         }
         while self.peek()? != b']' && !self.rest.starts_with(b"-]") {
             self.bracket_term(&mut set)?;
         }
         if self.eat(b"-") {
-            set[usize::from(b'-')] = true;
+            add(&mut set, b'-');
         }
         if !self.eat(b"]") {
             return None;
@@ -262,9 +262,10 @@ impl Translator<'_> {
         if self.ignore_case {
             for lower in b'a'..=b'z' {
                 let upper = lower.to_ascii_uppercase();
-                let is_set = set[usize::from(lower)] || set[usize::from(upper)];
-                set[usize::from(lower)] = is_set;
-                set[usize::from(upper)] = is_set;
+                if contains(&set, lower) || contains(&set, upper) {
+                    add(&mut set, lower);
+                    add(&mut set, upper);
+                }
             }
         }
         if is_inverted {
@@ -282,16 +283,11 @@ impl Translator<'_> {
         }
         self.out.push('[');
         let mut start = 0;
-        while start < set.len() {
-            if !set[start] {
-                start += 1;
-                continue;
+        for run in set.chunk_by(|left, right| left == right) {
+            let end = start + run.len();
+            if run.contains(&true) {
+                write!(self.out, "\\x{start:02x}-\\x{:02x}", end - 1).ok()?;
             }
-            let end = set[start..]
-                .iter()
-                .position(|member| !member)
-                .map_or(set.len(), |length| start + length);
-            write!(self.out, "\\x{start:02x}-\\x{:02x}", end - 1).ok()?;
             start = end;
         }
         self.out.push(']');
@@ -309,12 +305,12 @@ impl Translator<'_> {
             if matches!(self.peek()?, b'-' | b']') {
                 return None;
             }
-            set[usize::from(self.collating_element(b"=]")?)] = true;
+            add(set, self.collating_element(b"=]")?);
             return Some(());
         }
         let first = self.symbol()?.cast_signed();
         let mut last = first;
-        if self.rest.len() > 1 && self.rest[0] == b'-' && self.rest[1] != b']' {
+        if matches!(self.rest, [b'-', next, ..] if *next != b']') {
             self.next();
             last = if self.eat(b"-") {
                 b'-'.cast_signed()
@@ -326,7 +322,7 @@ impl Translator<'_> {
             return None;
         }
         for member in first..=last {
-            set[usize::from(member.cast_unsigned())] = true;
+            add(set, member.cast_unsigned());
         }
         Some(())
     }
@@ -336,7 +332,7 @@ impl Translator<'_> {
             .rest
             .iter()
             .position(|byte| !byte.is_ascii_alphabetic())?;
-        let (name, rest) = self.rest.split_at(length);
+        let (name, rest) = self.rest.split_at_checked(length)?;
         let is_member: fn(&u8) -> bool = match name {
             b"alnum" => u8::is_ascii_alphanumeric,
             b"alpha" => u8::is_ascii_alphabetic,
@@ -353,8 +349,8 @@ impl Translator<'_> {
             _ => return None,
         };
         self.rest = rest;
-        for byte in 0..=u8::MAX {
-            set[usize::from(byte)] |= is_member(&byte);
+        for (byte, member) in (0..=u8::MAX).zip(set) {
+            *member |= is_member(&byte);
         }
         self.eat(b":]").then_some(())
     }
@@ -367,13 +363,21 @@ impl Translator<'_> {
         }
     }
 
-    fn collating_element(&mut self, end: &[u8; 2]) -> Option<u8> {
-        let length = self.rest.windows(2).position(|window| window == end)?;
-        let (name, rest) = self.rest.split_at(length);
-        let &[byte] = name else { return None };
-        self.rest = &rest[2..];
+    fn collating_element(&mut self, end: &[u8]) -> Option<u8> {
+        let (&byte, rest) = self.rest.split_first()?;
+        self.rest = rest.strip_prefix(end)?;
         Some(byte)
     }
+}
+
+fn add(set: &mut [bool; 256], byte: u8) {
+    if let Some(member) = set.get_mut(usize::from(byte)) {
+        *member = true;
+    }
+}
+
+fn contains(set: &[bool; 256], byte: u8) -> bool {
+    set.get(usize::from(byte)) == Some(&true)
 }
 
 #[cfg(test)]
