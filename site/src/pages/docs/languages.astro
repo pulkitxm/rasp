@@ -354,7 +354,7 @@ const sections: Section[] = [
   {
     title: "Dart and Flutter",
     blocks: [
-      "With the Dart SDK on `PATH`, or `RASP_DART`, `rasp fmt` formats `.dart` files as `dart format` does. `rasp lint` runs `dart analyze` in every package (a folder with `pubspec.yaml`) that holds a linted file, honors `analysis_options.yaml`, and reports findings as `dart/<code>`. `rasp lint --fix` asks the analysis server of the SDK (Dart 2.12 or newer) for the fixes of `dart fix` and writes them only to the files it was given, so it never changes `pubspec.yaml`. A file whose fixes would add a compile error is left as it was. Without the SDK, Dart files are not formatted.",
+      "With the Dart SDK on `PATH`, or `RASP_DART`, `rasp fmt` formats `.dart` files as `dart format` does. `rasp lint` runs `dart analyze` in every package (a folder with `pubspec.yaml`) that holds a linted file, honors `analysis_options.yaml`, and reports findings as `dart/<code>`, those in the `analysis_options.yaml` and `pubspec.yaml` of a linted file included. `rasp lint --fix` asks the analysis server of the SDK (Dart 2.12 or newer) for the fixes of `dart fix` and writes them only to the files it was given, so it never changes `pubspec.yaml`. A file whose fixes would add a compile error is left as it was. Without the SDK, Dart files are not formatted.",
     ],
   },
   {

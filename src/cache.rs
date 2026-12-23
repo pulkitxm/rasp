@@ -158,7 +158,6 @@ pub(crate) fn base_dir(root: &Path) -> Option<PathBuf> {
 }
 
 pub(crate) const CARGO_TARGET: &str = "cargo-target";
-const CARGO_TURNS: &str = "cargo-turns";
 pub(crate) const RUFF_CACHE: &str = "ruff";
 
 fn named_base(root: &Path, name: &str) -> Option<PathBuf> {
@@ -183,9 +182,11 @@ pub(crate) fn cargo_target(root: &Path, workspace: &Path) -> Option<PathBuf> {
     Some(repo.join(workspace_key(workspace)))
 }
 
-pub(crate) fn cargo_turn(root: &Path, workspace: &Path) -> Option<PathBuf> {
-    let repo = project_dir(&named_base(root, CARGO_TURNS)?, root)?;
-    Some(repo.join(workspace_key(workspace)))
+pub(crate) fn cargo_turn(workspace: &Path) -> Option<PathBuf> {
+    let base = etcetera::choose_base_strategy().ok()?.cache_dir();
+    let turns = base.join("rasp").join("cargo-turns");
+    std::fs::create_dir_all(&turns).ok()?;
+    Some(turns.join(workspace_key(workspace)))
 }
 
 fn workspace_key(workspace: &Path) -> String {
@@ -937,7 +938,6 @@ fn bases(root: &Path) -> Vec<PathBuf> {
         .into_iter()
         .chain(cargo_base(root))
         .chain(ruff_base(root))
-        .chain(named_base(root, CARGO_TURNS))
         .collect()
 }
 
@@ -1059,12 +1059,6 @@ pub(crate) fn clean(root: &Path, all: bool) -> Result<Cleaned> {
         ruff: clean_named(ruff_base(root), root, all, &stale)?,
         stale: if all { 0 } else { stale.len() },
     };
-    drop(clean_named(
-        named_base(root, CARGO_TURNS),
-        root,
-        all,
-        &stale,
-    ));
     let Some(base) = base_dir(root) else {
         return Ok(cleaned);
     };

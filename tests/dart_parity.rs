@@ -429,7 +429,7 @@ const PUBSPEC: (&str, &str) = ("pubspec.yaml", "name: demo\nenvironment:\n  sdk:
 
 const TYPED: (&str, &str) = (
     "analysis_options.yaml",
-    "linter:\n  rules:\n    - always_specify_types\n    - unnecessary_new\n    - unused_import\n",
+    "linter:\n  rules:\n    - always_specify_types\n    - unnecessary_new\n",
 );
 
 const PART: &str = "part of 'library.dart';\n\nvoid f() {\n  var x = make();\n  print(x);\n}\n";
@@ -809,6 +809,13 @@ while read -r line; do
   *bulkFixes*)
     {answer}
     ;;
+  *updateContent*)
+    printf '{{"event":"analysis.errors","params":{{"file":"%s","errors":[]}}}}\n' "$file"
+    reply
+    ;;
+  *getErrors*)
+    reply ",\"result\":{{\"errors\":[$(cat "$0.errors" 2>/dev/null)]}}"
+    ;;
   *) reply ;;
   esac
 done
@@ -878,6 +885,30 @@ fn a_server_that_fails_is_named_and_nothing_is_written() {
     );
 }
 
+#[cfg(unix)]
+#[test]
+fn errors_of_the_text_before_a_fix_do_not_count_as_its_check() {
+    let source = "Object a() => new Object();\n";
+    let (_dir, root) = tree(&[PUBSPEC, ("lib/a.dart", source)]);
+    let outside = tempfile::tempdir().unwrap();
+    let dart = server(
+        outside.path(),
+        r#"if [ -n "$answered" ]; then reply; else answered=1; reply ",\"result\":{\"edits\":[{\"file\":\"$file\",\"edits\":[{\"offset\":14,\"length\":4,\"replacement\":\"\"}]}]}"; fi"#,
+    );
+    let after_fix = || {
+        _ = fixing_file(&root, &dart, "lib/a.dart").wait().unwrap();
+        std::fs::read_to_string(root.join("lib/a.dart")).unwrap()
+    };
+    std::fs::write(
+        outside.path().join("dart.errors"),
+        r#"{"type":"COMPILE_TIME_ERROR","code":"undefined_class"}"#,
+    )
+    .unwrap();
+    assert_eq!(after_fix(), source);
+    std::fs::write(outside.path().join("dart.errors"), "").unwrap();
+    assert_eq!(after_fix(), "Object a() => Object();\n");
+}
+
 #[cfg(target_os = "linux")]
 #[test]
 fn a_comment_about_parts_does_not_load_the_package() {
@@ -902,7 +933,9 @@ fn a_comment_about_parts_does_not_load_the_package() {
             .and_then(|size| size.trim().strip_suffix(" kB")?.parse::<usize>().ok())
             .unwrap()
     };
+    let started = std::time::Instant::now();
     while !ready.exists() {
+        assert!(started.elapsed().as_secs() < 60, "no server was started");
         std::thread::sleep(std::time::Duration::from_millis(10));
     }
     let held = peak();
@@ -1142,4 +1175,84 @@ fn packages_that_share_analyzer_plugins_are_analyzed_together() {
             shared.display()
         )]
     );
+}
+
+#[cfg(unix)]
+#[test]
+fn a_file_that_cannot_be_written_does_not_keep_the_others_from_their_fixes() {
+    let Some(dart) = official() else {
+        return;
+    };
+    let source = "Object a() => new Object();\n";
+    let (_dir, root) = tree(&[
+        PUBSPEC,
+        TYPED,
+        ("lib/a.dart", source),
+        ("lib/b.dart", source),
+        ("lib/c.dart", source),
+    ]);
+    std::fs::hard_link(root.join("lib/b.dart"), root.join("other-name")).unwrap();
+    let output = rasp(&root, &dart, &["lint", "--fix", "."]);
+    let read = |rel: &str| std::fs::read_to_string(root.join(rel)).unwrap();
+    for (rel, now) in [
+        ("lib/a.dart", "Object a() => Object();\n"),
+        ("lib/b.dart", source),
+        ("lib/c.dart", "Object a() => Object();\n"),
+    ] {
+        assert_eq!(read(rel), now, "{rel}: {output:?}");
+    }
+    assert!(
+        String::from_utf8_lossy(&output.stderr).contains("b.dart"),
+        "{output:?}"
+    );
+}
+
+#[test]
+fn a_finding_in_the_analysis_options_or_the_pubspec_is_shown() {
+    let Some(dart) = official() else {
+        return;
+    };
+    let (_dir, root) = tree(&[
+        (
+            "pubspec.yaml",
+            "name: demo\nenvironment:\n  sdk: ^3.10.0\ndependencies:\n  gone:\n    path: ../gone\n",
+        ),
+        (
+            "analysis_options.yaml",
+            "include: package:gone/recommended.yaml\n",
+        ),
+        ("lib/a.dart", "int a = 1;\n"),
+        ("other/pubspec.yaml", "name: other\n"),
+        ("other/analysis_options.yaml", "include: gone.yaml\n"),
+        ("other/lib/b.dart", "int b = 1;\n"),
+    ]);
+    let output = rasp(&root, &dart, &["lint", "lib/a.dart"]);
+    let shown = String::from_utf8_lossy(&output.stdout).into_owned();
+    assert!(shown.contains("dart/include_file_not_found"), "{output:?}");
+    assert!(shown.contains("dart/path_does_not_exist"), "{output:?}");
+    assert!(!shown.contains("other"), "{output:?}");
+}
+
+#[cfg(unix)]
+#[test]
+fn a_file_the_server_refuses_does_not_keep_the_others_from_their_fixes() {
+    let outside = tempfile::tempdir().unwrap();
+    let answer = r#"case "$line" in
+    *b.dart*) reply ',"error":{"code":"SERVER_ERROR","message":"no fixes for b"}' ;;
+    *) if [ -n "$answered" ]; then reply; else answered=1
+       reply ",\"result\":{\"edits\":[{\"file\":\"$file\",\"edits\":[{\"offset\":14,\"length\":4,\"replacement\":\"\"}]}]}"; fi ;;
+    esac"#;
+    let dart = server(outside.path(), answer);
+    let source = "Object a() => new Object();\n";
+    let (_dir, root) = tree(&[PUBSPEC, ("lib/a.dart", source), ("lib/b.dart", source)]);
+    let output = rasp(&root, &dart, &["lint", "--fix", "."]);
+    let read = |rel: &str| std::fs::read_to_string(root.join(rel)).unwrap();
+    assert_eq!(
+        read("lib/a.dart"),
+        "Object a() => Object();\n",
+        "{output:?}"
+    );
+    assert_eq!(read("lib/b.dart"), source, "{output:?}");
+    let shown = String::from_utf8_lossy(&output.stderr).into_owned();
+    assert!(shown.contains("no fixes for b"), "{output:?}");
 }

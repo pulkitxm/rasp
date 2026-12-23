@@ -41,23 +41,24 @@ impl Target {
     }
 
     fn comes_first(&self) -> bool {
-        self.is("custom-build")
-            || !["bin", "example", "test", "bench"]
-                .iter()
-                .any(|kind| self.is(kind))
+        self.section() == "lib"
+    }
+
+    fn section(&self) -> &'static str {
+        ["bin", "example", "test", "bench"]
+            .into_iter()
+            .find(|kind| self.is(kind))
+            .unwrap_or("lib")
     }
 
     fn description(&self) -> String {
         if self.is("custom-build") {
             return "build script".to_owned();
         }
-        ["bin", "example", "test", "bench"]
-            .iter()
-            .find(|kind| self.is(kind))
-            .map_or_else(
-                || "lib".to_owned(),
-                |kind| format!("{kind} \"{}\"", self.name),
-            )
+        match self.section() {
+            "lib" => "lib".to_owned(),
+            section => format!("{section} \"{}\"", self.name),
+        }
     }
 }
 
@@ -68,27 +69,19 @@ impl Package {
             .and_then(|text| toml::from_str(&text).ok())
             .unwrap_or_default();
         for target in &mut self.targets {
-            let kind = ["bin", "example", "test", "bench"]
-                .into_iter()
-                .find(|kind| target.is(kind));
-            let own = match kind {
-                None => manifest.get("lib"),
-                Some(kind) => {
-                    manifest
-                        .get(kind)
-                        .and_then(toml::Value::as_array)
-                        .and_then(|tables| {
-                            tables.iter().find(|table| {
-                                table.get("name").and_then(toml::Value::as_str)
-                                    == Some(&target.name)
-                            })
-                        })
-                }
+            let section = target.section();
+            let is_own = |table: &&toml::Value| {
+                table.get("name").and_then(toml::Value::as_str) == Some(&target.name)
             };
+            let own = manifest.get(section).and_then(|table| {
+                table
+                    .as_array()
+                    .map_or(Some(table), |tables| tables.iter().find(is_own))
+            });
             target.bench = own
                 .and_then(|table| table.get("bench"))
                 .and_then(toml::Value::as_bool)
-                .unwrap_or(!matches!(kind, Some("example" | "test")));
+                .unwrap_or(!matches!(section, "example" | "test"));
         }
     }
 }

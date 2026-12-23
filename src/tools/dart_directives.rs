@@ -2,7 +2,7 @@
 pub(super) enum Directive {
     Part(String),
     PartOfUri(String),
-    PartOf(String),
+    PartOf,
     Other,
 }
 
@@ -54,8 +54,15 @@ fn string(text: &str) -> Option<(String, &str)> {
     let quote = ["'''", "\"\"\"", "'", "\""]
         .into_iter()
         .find(|quote| quoted.starts_with(quote))?;
-    let (inside, rest) = quoted.strip_prefix(quote)?.split_once(quote)?;
-    Some((inside.to_owned(), rest))
+    let inside = quoted.strip_prefix(quote)?;
+    let is_raw = quoted.len() < text.len();
+    let end = inside.match_indices(quote).map(|(at, _)| at).find(|at| {
+        let before = inside.get(..*at).unwrap_or_default();
+        let slashes = before.len() - before.trim_end_matches('\\').len();
+        is_raw || slashes % 2 == 0
+    })?;
+    let rest = inside.get(end + quote.len()..)?;
+    Some((inside.get(..end)?.to_owned(), rest))
 }
 
 fn after(text: &str, close: char) -> &str {
@@ -92,10 +99,7 @@ fn part(text: &str) -> Directive {
         return Directive::Other;
     };
     let rest = after_trivia(rest);
-    string(rest).map_or_else(
-        || Directive::PartOf(word(rest).0.to_owned()),
-        |(uri, _)| Directive::PartOfUri(uri),
-    )
+    string(rest).map_or_else(|| Directive::PartOf, |(uri, _)| Directive::PartOfUri(uri))
 }
 
 pub(super) fn directives(text: &str) -> Vec<Directive> {
@@ -138,10 +142,7 @@ mod tests {
                 "part of 'a.dart';\r\n",
                 vec![PartOfUri("a.dart".to_owned())],
             ),
-            (
-                "\u{feff}part /* x */ of\n  a.b.c ;",
-                vec![PartOf("a.b.c".to_owned())],
-            ),
+            ("\u{feff}part /* x */ of\n  a.b.c ;", vec![PartOf]),
             (
                 "#!/usr/bin/env dart\n// c\n@Deprecated(\"a;)\")\nlibrary a;\nimport \"b.dart\" if (dart.library.io) 'c.dart' show D;\npart '''p.dart''';\n@pragma('x')\npart r'q.dart';\nclass A {}\npart 'no.dart';",
                 vec![
@@ -150,6 +151,10 @@ mod tests {
                     Part("p.dart".to_owned()),
                     Part("q.dart".to_owned()),
                 ],
+            ),
+            (
+                "@Deprecated('Don\\'t; \\\\')\nlibrary a;\nimport r'\\';\npart 'p.dart';",
+                vec![Other, Other, Part("p.dart".to_owned())],
             ),
             ("part", vec![Other]),
             ("import 'open", vec![Other]),

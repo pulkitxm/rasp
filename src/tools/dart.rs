@@ -247,12 +247,13 @@ pub(crate) fn fix(root: &Path, files: &[PathBuf]) -> Result<usize> {
         return Ok(0);
     }
     let files = in_scope(root, files);
-    let mut fixed = 0;
+    let mut fixed = Ok(0);
     for (roots, files) in runs(targets(root, &files)) {
         let limits = crate::child::Limits::per_file(files.len());
-        fixed += super::dart_fix::fix(root, &roots, &files, limits).context("dart fix failed")?;
+        let run = super::dart_fix::fix(root, &roots, &files, limits).context("dart fix failed");
+        fixed = fixed.and_then(|before| Ok(before + run?));
     }
-    Ok(fixed)
+    fixed
 }
 
 pub(super) fn sources(dir: &Path) -> impl Iterator<Item = PathBuf> {
@@ -319,6 +320,14 @@ fn finding(root: &Path, line: &str) -> Option<Found> {
     })
 }
 
+fn sets_up(root: &Path, path: &str, files: &[PathBuf]) -> bool {
+    let options = root.join(path);
+    (options.ends_with("analysis_options.yaml") || options.ends_with("pubspec.yaml"))
+        && options
+            .parent()
+            .is_some_and(|dir| files.iter().any(|file| file.starts_with(dir)))
+}
+
 fn analyzed(output: &Output) -> Result<String> {
     if !matches!(output.status.code(), Some(0..=3)) {
         bail!("dart analyze failed: {}", super::reason(output));
@@ -357,7 +366,7 @@ pub(crate) fn lint(root: &Path, files: &[PathBuf]) -> Result<Vec<Found>> {
             text.lines()
                 .filter(|line| seen.insert((*line).to_owned()))
                 .filter_map(|line| finding(root, line))
-                .filter(|item| wanted.contains(&item.path)),
+                .filter(|item| wanted.contains(&item.path) || sets_up(root, &item.path, &files)),
         );
     }
     Ok(found)

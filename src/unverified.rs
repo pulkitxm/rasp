@@ -3,8 +3,8 @@ use std::path::{Path, PathBuf};
 use std::sync::{Mutex, MutexGuard, PoisonError};
 
 struct Edit {
-    before: String,
-    after: String,
+    before: Vec<u8>,
+    after: Vec<u8>,
 }
 
 type Edits = BTreeMap<PathBuf, Edit>;
@@ -29,10 +29,10 @@ fn edits() -> MutexGuard<'static, Edits> {
     EDITS.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
-pub(crate) fn add(path: &Path, before: &str, after: &str) {
+pub(crate) fn add(path: &Path, before: impl AsRef<[u8]>, after: impl AsRef<[u8]>) {
     let edit = Edit {
-        before: before.to_owned(),
-        after: after.to_owned(),
+        before: before.as_ref().to_vec(),
+        after: after.as_ref().to_vec(),
     };
     drop(edits().insert(path.to_path_buf(), edit));
 }
@@ -50,7 +50,7 @@ pub(crate) fn stop_and_take_back() -> Stopped {
     let edits = edits();
     let writes = rasp_write::wait_and_block();
     for (path, edit) in edits.iter() {
-        if std::fs::read(path).is_ok_and(|now| now == edit.after.as_bytes()) {
+        if std::fs::read(path).is_ok_and(|now| now == edit.after) {
             drop(writes.replace(path, &edit.before));
         }
     }

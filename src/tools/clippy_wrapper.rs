@@ -20,6 +20,7 @@ pub(crate) fn past_denied_lints(cargo: &Path) -> Option<Command> {
     _ = command
         .arg("check")
         .env("RUSTC_WORKSPACE_WRAPPER", std::env::current_exe().ok()?)
+        .env("RUSTC_WRAPPER", "")
         .env(DRIVER, driver()?);
     Some(command)
 }

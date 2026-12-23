@@ -1050,3 +1050,127 @@ fn a_target_that_needs_a_feature_of_a_dependency_is_not_blamed_for_its_error() {
         on.shown()
     );
 }
+
+#[test]
+fn a_broken_example_does_not_keep_the_library_from_being_fixed() {
+    if !clippy_is_installed() {
+        return;
+    }
+    let (_dir, root) = project(&[
+        ("Cargo.toml", APP),
+        ("src/lib.rs", "pub mod one;\n"),
+        ("src/one.rs", RETURNS),
+        ("examples/b.rs", &format!("{MISTYPED_MAIN}\n{RETURNS}")),
+    ]);
+    let fixed = lint(&root, &["--fix", "."]);
+    let read = |rel| std::fs::read_to_string(root.join(rel)).unwrap();
+    assert_eq!(
+        read("src/one.rs"),
+        RETURNS.replace("return 1;", "1"),
+        "{}",
+        fixed.shown()
+    );
+    assert_eq!(read("examples/b.rs"), format!("{MISTYPED_MAIN}\n{RETURNS}"));
+    write(&root, "src/main.rs", &format!("mod one;\n{MISTYPED_MAIN}"));
+    write(&root, "src/one.rs", RETURNS);
+    let shared = lint(&root, &["--fix", "."]);
+    assert_eq!(read("src/one.rs"), RETURNS, "{}", shared.shown());
+}
+
+#[test]
+fn a_fix_that_adds_an_error_to_a_file_with_errors_is_taken_back() {
+    if !clippy_is_installed() {
+        return;
+    }
+    let broken = format!("{IMPORT_OF_TESTS}\n#[cfg(all(test, feature = \"no\"))]\nmod more {{}}\n");
+    let (_dir, root) = project(&[
+        ("Cargo.toml", &format!("{APP}\n[features]\nno = []\n")),
+        ("src/lib.rs", "pub mod one;\n"),
+        ("src/one.rs", &broken),
+        (
+            "tests/it.rs",
+            "#[path = \"../src/one.rs\"]\nmod one;\nfn f(_: Missing) {}\n",
+        ),
+    ]);
+    let fixed = lint(&root, &["--fix", "."]);
+    let text = std::fs::read_to_string(root.join("src/one.rs")).unwrap();
+    assert!(
+        text.contains("use std::collections::HashMap;\n"),
+        "{}",
+        fixed.shown()
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn a_compiler_wrapper_does_not_stop_the_check_past_a_denied_lint() {
+    use std::os::unix::fs::PermissionsExt as _;
+
+    if !clippy_is_installed() {
+        return;
+    }
+    let (_dir, root) = project(&[
+        ("Cargo.toml", APP),
+        (
+            "src/lib.rs",
+            &format!("pub mod foo;\n{}", DENIED.replace("#![", "#[")),
+        ),
+        ("src/foo.rs", ""),
+        (
+            "src/main.rs",
+            &format!("{RETURNS}\nfn main() {{\n    one();\n}}\n"),
+        ),
+    ]);
+    let tools = tempfile::tempdir().unwrap();
+    let picky = tools.path().join("picky");
+    std::fs::write(
+        &picky,
+        "#!/bin/sh\ncase \"$1\" in *rustc|*clippy-driver) exec \"$@\" ;; esac\necho \"unknown compiler $1\" >&2\nexit 1\n",
+    )
+    .unwrap();
+    std::fs::set_permissions(&picky, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let mut wrapped = command(&root, &["."]);
+    _ = wrapped.env("RUSTC_WRAPPER", &picky);
+    let wrapped = run(wrapped);
+    assert!(
+        wrapped.has("clippy/needless_return", "src/main.rs"),
+        "{}",
+        wrapped.shown()
+    );
+    assert!(wrapped.complete, "{}", wrapped.shown());
+    assert!(
+        !wrapped.stderr.contains("did not check"),
+        "{}",
+        wrapped.shown()
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn a_file_that_a_denied_lint_hides_is_named_when_clippy_cannot_be_asked_again() {
+    use std::os::unix::fs::PermissionsExt as _;
+
+    if !clippy_is_installed() {
+        return;
+    }
+    let (_dir, root) = project(&[
+        ("Cargo.toml", APP),
+        ("src/lib.rs", DENIED),
+        ("src/orphan.rs", "pub fn nobody() {}\n"),
+    ]);
+    let tools = tempfile::tempdir().unwrap();
+    let cargo = tools.path().join("cargo");
+    std::fs::write(
+        &cargo,
+        "#!/bin/sh\nif [ \"$1\" = check ]; then exit 1; fi\nexec cargo \"$@\"\n",
+    )
+    .unwrap();
+    std::fs::set_permissions(&cargo, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let mut lint = command(&root, &["src/orphan.rs"]);
+    _ = lint.env("RASP_CARGO", &cargo);
+    let shown = run(lint).shown();
+    assert!(
+        shown.contains("clippy may not have checked src/orphan.rs"),
+        "{shown}"
+    );
+}

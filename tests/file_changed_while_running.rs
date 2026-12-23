@@ -181,3 +181,47 @@ fn stopping_a_rust_fix_at_any_moment_leaves_no_edit_that_was_not_checked() {
     }
     assert!(stopped_while_checking > 0);
 }
+
+#[test]
+fn stopping_a_rust_lint_leaves_no_lockfile_behind() {
+    let project = tempfile::tempdir().unwrap();
+    let tools = tempfile::tempdir().unwrap();
+    std::fs::create_dir_all(project.path().join("src")).unwrap();
+    std::fs::write(
+        project.path().join("Cargo.toml"),
+        "[package]\nname = \"demo\"\nversion = \"0.1.0\"\nedition = \"2024\"\n",
+    )
+    .unwrap();
+    std::fs::write(project.path().join("src/lib.rs"), "").unwrap();
+    let cargo = tool(
+        tools.path(),
+        "cargo",
+        "if [ \"$1\" = clippy ]; then\n: > Cargo.lock\nsleep 5\nfi\nexec cargo \"$@\"",
+    );
+    let lock = project.path().join("Cargo.lock");
+    for signal in ["-INT", "-TERM", "-HUP"] {
+        let mut rasp = Command::new(env!("CARGO_BIN_EXE_rasp"))
+            .arg("lint")
+            .current_dir(project.path())
+            .env("RASP_CARGO", &cargo)
+            .env("RASP_NO_CACHE", "1")
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .spawn()
+            .unwrap();
+        let started = std::time::Instant::now();
+        while !lock.exists() {
+            assert!(started.elapsed().as_secs() < 60, "cargo was never started");
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+        assert!(
+            Command::new("kill")
+                .args([signal, &rasp.id().to_string()])
+                .status()
+                .unwrap()
+                .success()
+        );
+        assert!(!rasp.wait().unwrap().success());
+        assert!(!lock.exists(), "{signal}");
+    }
+}

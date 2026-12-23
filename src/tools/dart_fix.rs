@@ -111,6 +111,17 @@ impl std::fmt::Display for Crashed {
 
 impl std::error::Error for Crashed {}
 
+#[derive(Debug)]
+struct Refused(String);
+
+impl std::fmt::Display for Refused {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.0)
+    }
+}
+
+impl std::error::Error for Refused {}
+
 struct Server {
     talk: Conversation,
     asked: u64,
@@ -118,6 +129,7 @@ struct Server {
     errors: CompileErrors,
     unanswered: BTreeSet<String>,
     crashed: bool,
+    refused: Option<Refused>,
 }
 
 impl Server {
@@ -136,6 +148,7 @@ impl Server {
             errors: HashMap::new(),
             unanswered: BTreeSet::new(),
             crashed: false,
+            refused: None,
         };
         while server
             .next()
@@ -172,9 +185,10 @@ impl Server {
             match (message.event.as_deref(), params.analysis, params.file) {
                 (Some("server.status"), Some(analysis), _) => self.analyzing = analysis.running,
                 (Some("analysis.errors"), _, Some(file)) => {
-                    let file = key(&file);
-                    _ = self.unanswered.remove(&file);
-                    drop(self.errors.insert(file, compile_errors(params.errors)));
+                    drop(
+                        self.errors
+                            .insert(key(&file), compile_errors(params.errors)),
+                    );
                 }
                 _ => {}
             }
@@ -196,7 +210,7 @@ impl Server {
                 continue;
             }
             if let Some(refusal) = message.error {
-                bail!("{method}: {}", refusal.message);
+                return Err(Refused(format!("{method}: {}", refusal.message)).into());
             }
             return Ok(message.result.unwrap_or_default());
         }
@@ -208,16 +222,21 @@ impl Server {
             "edit.bulkFixes",
             &json!({"included": included, "updatePubspec": false}),
         );
-        match (asked, groups) {
-            (Err(error), [_]) if error.is::<Crashed>() => Ok(Vec::new()),
-            (Err(error), _) if error.is::<Crashed>() => {
-                let (first, second) = groups.split_at(groups.len().div_ceil(2));
-                let mut edits = self.fixes(first)?;
-                edits.extend(self.fixes(second)?);
-                Ok(edits)
+        let error = match asked {
+            Ok(answer) => return Ok(answer.edits),
+            Err(error) if error.is::<Crashed>() || error.is::<Refused>() => error,
+            Err(error) => return Err(error),
+        };
+        if groups.len() < 2 {
+            if let Ok(refused) = error.downcast() {
+                _ = self.refused.get_or_insert(refused);
             }
-            (asked, _) => asked.map(|answer| answer.edits),
+            return Ok(Vec::new());
         }
+        let (first, second) = groups.split_at(groups.len().div_ceil(2));
+        let mut edits = self.fixes(first)?;
+        edits.extend(self.fixes(second)?);
+        Ok(edits)
     }
 
     fn settle(&mut self) -> Result<()> {
@@ -234,13 +253,15 @@ impl Server {
             };
             let answer = self.ask("analysis.getErrors", &json!({"file": file}))?;
             _ = self.unanswered.remove(&file);
-            drop(self.errors.insert(file, compile_errors(answer.errors)));
+            drop(
+                self.errors
+                    .insert(key(&file), compile_errors(answer.errors)),
+            );
         }
     }
 
     fn show(&mut self, contents: &serde_json::Map<String, Value>) -> Result<()> {
-        self.unanswered
-            .extend(contents.keys().map(|file| key(file)));
+        self.unanswered.extend(contents.keys().cloned());
         self.ask("analysis.updateContent", &json!({"files": contents}))
             .map(drop)
     }
@@ -306,7 +327,7 @@ impl Fixed {
     fn is_part(&self) -> bool {
         directives(&self.text)
             .iter()
-            .any(|directive| matches!(directive, Directive::PartOfUri(_) | Directive::PartOf(_)))
+            .any(|directive| matches!(directive, Directive::PartOfUri(_) | Directive::PartOf))
     }
 }
 
@@ -428,28 +449,49 @@ fn verify(server: &mut Server, fixed: &mut Edited, before: &CompileErrors) -> Re
     Ok(())
 }
 
-fn write(fixed: Edited) -> Result<usize> {
-    let (parts, libraries): (Vec<Fixed>, Vec<Fixed>) =
-        fixed.into_values().partition(Fixed::is_part);
+struct Unwritten {
+    file: Option<String>,
+    error: anyhow::Error,
+}
+
+fn write(fixed: &Edited) -> Result<usize, Unwritten> {
+    let (parts, libraries): (Vec<_>, Vec<_>) = fixed.iter().partition(|(_, file)| file.is_part());
     let mut targets = BTreeSet::new();
-    let mut written: Vec<Fixed> = Vec::new();
-    for file in libraries.into_iter().chain(parts) {
-        let after = file.after();
-        if after == file.before || !targets.insert(target(&file.path)) {
-            continue;
-        }
+    let changed: Vec<(&String, &Fixed, Vec<u8>)> = libraries
+        .into_iter()
+        .chain(parts)
+        .map(|(name, file)| (name, file, file.after()))
+        .filter(|(_, file, after)| *after != file.before && targets.insert(target(&file.path)))
+        .collect();
+    let mut failed = None;
+    let mut written = 0;
+    for (name, file, after) in &changed {
+        crate::unverified::add(&file.path, &file.before, after);
         if let Err(error) = crate::engine::overwrite(&file.path, &file.before, after) {
-            for file in written {
-                if std::fs::read(&file.path).is_ok_and(|now| now == file.after()) {
-                    crate::write::replace(&file.path, &file.before)
-                        .with_context(|| format!("cannot put back {}", file.path.display()))?;
-                }
-            }
-            return Err(error).with_context(|| format!("cannot write {}", file.path.display()));
+            let reason = format!("cannot write {}", shown(&file.path));
+            failed = Some(Unwritten {
+                file: Some((*name).clone()),
+                error: anyhow::Error::new(error).context(reason),
+            });
+            break;
         }
-        written.push(file);
+        written += 1;
     }
-    Ok(written.len())
+    if failed.is_some() {
+        for (_, file, after) in changed.iter().take(written) {
+            if let Err(error) = crate::engine::overwrite(&file.path, after, &file.before) {
+                let reason = format!("cannot take back the fix of {}", shown(&file.path));
+                failed = Some(Unwritten {
+                    file: None,
+                    error: anyhow::Error::new(error).context(reason),
+                });
+            }
+        }
+    }
+    for (_, file, _) in &changed {
+        crate::unverified::settle(&file.path);
+    }
+    failed.map_or(Ok(written), Err)
 }
 
 struct Libraries(HashMap<PathBuf, HashMap<PathBuf, PathBuf>>);
@@ -465,7 +507,7 @@ impl Libraries {
                 Directive::PartOfUri(uri) => {
                     Some(resolved(part, uri).filter(|library| library.is_file()))
                 }
-                Directive::PartOf(_) => Some(self.naming(part)),
+                Directive::PartOf => Some(self.naming(part)),
                 _ => None,
             })?
     }
@@ -554,9 +596,25 @@ pub(super) fn fix(
         .collect();
     let mut server = Server::start(root, roots, limits)?;
     let (mut fixed, before) = propose(&mut server, &groups(files), &wanted)?;
-    verify(&mut server, &mut fixed, &before)?;
-    drop(server);
-    write(fixed)
+    let mut unwritten = None;
+    loop {
+        verify(&mut server, &mut fixed, &before)?;
+        let failed = match write(&fixed) {
+            Ok(written) => {
+                let refused = server.refused.map(anyhow::Error::from);
+                return unwritten.or(refused).map_or(Ok(written), Err);
+            }
+            Err(failed) => failed,
+        };
+        let Some(name) = failed.file else {
+            return Err(failed.error);
+        };
+        _ = unwritten.get_or_insert(failed.error);
+        if let Some(file) = fixed.remove(&name) {
+            let taken_back = [(file.name, json!({"type": "remove"}))];
+            server.show(&taken_back.into_iter().collect())?;
+        }
+    }
 }
 
 #[cfg(test)]
