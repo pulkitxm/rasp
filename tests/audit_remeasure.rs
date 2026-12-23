@@ -26,7 +26,8 @@ case "$value" in
   wait) sleep 20 ;;
   pause) sleep 0.1 ;;
   login) final="${url%"$path"}/login/" ;;
-  touch) touch "$here/dist${path}index.html" ;;
+  redraw) echo new >> "$here/dist/logo.png" ;;
+  swap) echo new > "$here/new.png"; touch -t 202001010000 "$here/new.png"; mv "$here/new.png" "$here/dist/logo.png" ;;
   rebuild) echo '<p>new</p>' >> "$here/dist${path}index.html" ;;
   *) eval "$value" ;;
 esac
@@ -243,6 +244,7 @@ fn a_page_that_fails_gets_the_median_of_both_measurements() {
     let markdown = site.read("out/report.md");
     assert!(
         markdown.contains("### Measured again")
+            && markdown.contains("median of 1 run(s) (2 for a page measured again)")
             && markdown.contains("performance 94, then 100, so 97 counts"),
         "{markdown}"
     );
@@ -540,76 +542,55 @@ fn a_page_that_never_gets_a_score_is_measured_twice_and_then_known() {
 }
 
 #[test]
-fn a_page_rebuilt_while_it_is_measured_is_not_judged_on_two_builds() {
-    let budgets = "performance = 0.95\nseo = 0.95\nlcp = 2500";
-    let worse = "performance=0.96 seo=0.9 lcp=3500";
-    let site = Site::new(
-        &config(1, budgets),
-        &[("/a/", &["performance=0.94 rebuild pause", worse])],
-    );
-    let step = site.step(&[]);
-    assert_eq!((step.code, step.runs), (Some(1), 2), "{step:?}");
-    assert_eq!(
-        step.failures(),
-        [
-            "SEO score 90 is below the budget 95",
-            "LCP 3500 ms is over the budget 2500 ms"
-        ]
-    );
-    assert!(
-        step.told.contains("changed after its first measurement"),
-        "{step:?}"
-    );
-    assert!(step.result("/a/").get("measured_again").is_none());
-    site.script("/a/", &["performance=1"]);
-    assert_eq!(site.step(&[]).runs, 1, "one build is still to be confirmed");
-}
-
-#[test]
-fn a_page_rebuilt_during_the_second_measurement_keeps_its_failure() {
-    let slow = ["performance=0.94", "performance=1 rebuild"];
-    for external in ["", "<script src=\"http://127.0.0.1:1/x.js\"></script>"] {
-        let site = Site::new(&config(1, "performance = 0.95"), &[("/a/", &slow)]);
-        site.write("dist/a/index.html", &format!("{PAGE}{external}"));
-        let step = site.step(&[]);
-        assert_eq!((step.code, step.runs), (Some(1), 2), "{step:?}");
-        assert_eq!(step.failures(), [BELOW]);
-        assert!(step.told.contains("could not be measured again"));
-        site.script("/a/", &["performance=1"]);
-        let next = site.step(&[]);
-        assert_eq!((next.code, next.runs), (Some(0), 1), "{next:?}");
-    }
-}
-
-#[test]
-fn a_new_time_of_the_same_content_does_not_drop_a_measurement() {
-    let hours = std::time::Duration::from_secs(7200);
-    for (steps, future) in [
-        (["performance=0.5 touch", "performance=1"], false),
-        (["performance=0.5", "performance=1 touch"], false),
-        (["performance=0.5", "performance=1"], true),
+fn a_page_that_changes_while_it_is_measured_keeps_its_failure() {
+    let external = "<script src=\"http://127.0.0.1:1/x.js\"></script>";
+    for (steps, runs, more) in [
+        (["performance=0.94 rebuild pause", "performance=1"], 1, ""),
+        (["performance=0.94 redraw pause", "performance=1"], 1, ""),
+        (["performance=0.94", "performance=1 rebuild"], 2, ""),
+        (["performance=0.94", "performance=1 rebuild"], 2, external),
+        (["performance=0.94", "performance=1 redraw"], 2, ""),
+        (["performance=0.94", "performance=1 swap"], 2, ""),
     ] {
         let site = Site::new(&config(1, "performance = 0.95"), &[("/a/", &steps)]);
-        if future {
-            let page = site.root().join("dist/a/index.html");
-            let page = std::fs::File::options().write(true).open(page).unwrap();
-            page.set_modified(std::time::SystemTime::now() + hours)
-                .unwrap();
-        }
+        site.write("dist/a/index.html", &format!("{PAGE}{more}"));
         let step = site.step(&["--update-baseline"]);
-        assert_eq!((step.code, step.runs), (Some(1), 2), "{step:?}");
-        assert_eq!(step.performance("/a/"), 0.75);
-        assert!(site.read(".rasp/audit/baseline.json").contains("0.75"));
+        assert_eq!(
+            (step.code, step.runs),
+            (Some(1), runs),
+            "{steps:?} {step:?}"
+        );
+        assert_eq!(step.failures(), [BELOW], "{steps:?}");
+        assert!(
+            step.told.contains(
+                "could not be measured again, so its first result counts: its files changed while it was measured"
+            ),
+            "{steps:?} {step:?}"
+        );
+        assert!(site.read(".rasp/audit/baseline.json").contains("0.94"));
+        site.script("/a/", &["performance=1"]);
+        let next = site.step(&[]);
+        assert_eq!((next.code, next.runs), (Some(0), 1), "{steps:?} {next:?}");
     }
 }
 
 #[test]
-fn a_rebuilt_page_without_the_value_that_failed_does_not_pass() {
-    let slow = ["lcp=9000 rebuild", "lcp=null"];
-    let site = Site::new(&config(1, "lcp = 2500"), &[("/a/", &slow)]);
-    let step = site.step(&[]);
-    assert_eq!((step.code, step.runs), (Some(1), 2), "{step:?}");
-    assert_eq!(step.failures(), ["LCP 9000 ms is over the budget 2500 ms"]);
+fn a_second_measurement_does_not_change_what_does_not_depend_on_timing() {
+    let budgets = "performance = 0.95\nseo = 0.95\nresources = { image = { size = 12 } }";
+    let steps = [
+        "performance=0.94 seo=0.9 size=20",
+        "performance=1 seo=1 size=2",
+    ];
+    let site = Site::new(&config(1, budgets), &[("/a/", &steps)]);
+    for runs in [2, 0] {
+        let step = site.step(&[]);
+        assert_eq!((step.code, step.runs), (Some(1), runs), "{step:?}");
+        assert_eq!(step.performance("/a/"), 0.97);
+        let failures = step.failures();
+        assert_eq!(failures.len(), 2, "{failures:?}");
+        assert_eq!(failures[0], "SEO score 90 is below the budget 95");
+        assert!(failures[1].contains("image"), "{failures:?}");
+    }
 }
 
 #[test]

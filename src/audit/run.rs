@@ -62,6 +62,8 @@ pub(crate) struct Outcome {
     pub(crate) resumed: usize,
 }
 
+const CHANGED: &str = "its files changed while it was measured";
+
 enum Done {
     Measured {
         record: Box<Record>,
@@ -137,8 +139,7 @@ fn measure(
         .into_iter()
         .map(|url| settings.store.print_of(&url).map(|print| (url, print)))
         .collect();
-    let rebuilt = job.folder.as_ref().and_then(own) != own_before;
-    let mut touched = rebuilt;
+    let mut touched = job.folder.as_ref().and_then(own) != own_before;
     let files = job.folder.as_ref().map(|folder| {
         requested.extend(ALWAYS_READ.map(|path| format!("{}{path}", folder.mount)));
         requested.extend(url::Url::parse(&job.url).map(|url| url.path().to_owned()));
@@ -153,7 +154,6 @@ fn measure(
     let record = Record {
         saved: 0,
         touched,
-        rebuilt,
         files,
         elsewhere,
         audits: typical.audits,
@@ -183,7 +183,14 @@ fn add_new(known: &mut Vec<String>, more: impl IntoIterator<Item = String>) {
 fn combined(first: Record, second: Record, because: Vec<String>) -> Record {
     let mut samples = first.samples;
     samples.extend(second.samples);
-    let median = lighthouse::median(&samples);
+    let all = lighthouse::median(&samples);
+    let mut median = first.result.median.clone();
+    median.metrics = all.metrics;
+    median.scores.extend(
+        all.scores
+            .into_iter()
+            .filter(|(key, _)| key == "performance"),
+    );
     let distance =
         |result: &TargetResult| (performance(&result.median) - performance(&median)).abs();
     let (mut one, two) = (first.result, second.result);
@@ -199,8 +206,7 @@ fn combined(first: Record, second: Record, because: Vec<String>) -> Record {
     audits.extend(second.audits);
     Record {
         saved: 0,
-        touched: first.touched || second.touched,
-        rebuilt: false,
+        touched: false,
         files: first
             .files
             .zip(second.files)
@@ -234,14 +240,13 @@ fn unsure(job: &Job, settings: &Settings<'_>, result: &TargetResult) -> Vec<Find
 }
 
 fn changed_after(job: &Job, record: &Record) -> bool {
-    record.rebuilt
-        || job.folder.as_ref().is_some_and(|folder| {
-            record
-                .files
-                .iter()
-                .flatten()
-                .any(|(file, print)| file_print(folder, file) != *print)
-        })
+    job.folder.as_ref().is_some_and(|folder| {
+        record
+            .files
+            .iter()
+            .flatten()
+            .any(|(file, print)| file_print(folder, file) != *print)
+    })
 }
 
 fn cannot_confirm(
@@ -272,19 +277,15 @@ fn measure_again(
     first: &Record,
     because: Vec<String>,
 ) -> Result<(Record, Vec<String>)> {
+    if first.touched {
+        bail!(CHANGED);
+    }
     let (second, retried) = measure(job, settings, worker)?;
+    if second.touched || changed_after(job, first) {
+        bail!(CHANGED);
+    }
     if let Some(reason) = cannot_confirm(job, settings, &because, &first.result, &second.result) {
         bail!(reason);
-    }
-    if changed_after(job, first) {
-        if second.touched {
-            bail!("it changed at the same time");
-        }
-        progress(&format!(
-            "rasp audit: {} changed after its first measurement, so only the second one counts",
-            job.label()
-        ));
-        return Ok((second, retried));
     }
     Ok((combined(first.clone(), second, because), retried))
 }
@@ -322,7 +323,7 @@ fn perform(job: &Job, settings: &Settings<'_>, worker: &mut Option<Worker>) -> R
             Err(error) => return Ok(Done::Failed(format!("{error:#}"))),
         },
     };
-    let done = |record: Record, retried: Vec<String>, reused: bool| {
+    let done = |record: Record, retried: Vec<String>| {
         let record = Box::new(record.without_files());
         if reused {
             Done::Reused(record)
@@ -336,7 +337,7 @@ fn perform(job: &Job, settings: &Settings<'_>, worker: &mut Option<Worker>) -> R
     };
     let failures = unsure(job, settings, &first.result);
     if failures.is_empty() {
-        return Ok(done(first, retried, reused));
+        return Ok(done(first, retried));
     }
     let say = |line: &str| progress(&settings.lighthouse.headers.redact(line));
     let last = if reused { "saved" } else { "first" };
@@ -367,7 +368,7 @@ fn perform(job: &Job, settings: &Settings<'_>, worker: &mut Option<Worker>) -> R
                 job.label(),
                 in_short(&format!("{error:#}"))
             ));
-            Ok(done(first, retried, reused))
+            Ok(done(first, retried))
         }
     }
 }
@@ -779,19 +780,40 @@ mod tests {
     }
 
     #[test]
-    fn two_measurements_are_kept_only_when_both_may_be() {
+    fn two_measurements_are_kept_only_when_every_file_is_known() {
         let kept = |change: fn(&mut Record), second: bool| {
             let mut pair = [record(&[0.5], &[]), record(&[1.0], &[])];
             change(&mut pair[usize::from(second)]);
             let [first, second] = pair;
-            let both = combined(first, second, Vec::new());
-            !both.touched && both.elsewhere.is_some()
+            combined(first, second, Vec::new()).elsewhere.is_some()
         };
         for second in [false, true] {
             assert!(kept(|_| {}, second));
-            assert!(!kept(|record| record.touched = true, second));
             assert!(!kept(|record| record.elsewhere = None, second));
         }
+    }
+
+    #[test]
+    fn only_values_that_depend_on_timing_come_from_both_measurements() {
+        let [first, second] = [(0.9, 20.0), (1.0, 2.0)].map(|(score, size)| {
+            let measured = Measurement {
+                scores: ["performance", "seo"]
+                    .map(|key| (key.to_owned(), score))
+                    .into(),
+                metrics: [("lcp".to_owned(), size)].into(),
+                resources: [("image".to_owned(), Resource { size, count: size })].into(),
+            };
+            let mut record = record(&[score], &[]);
+            record.samples = vec![measured.clone()];
+            record.result.median = measured;
+            record
+        });
+        let before = first.result.median.clone();
+        let median = combined(first, second, Vec::new()).result.median;
+        assert_eq!(median.scores["performance"], 0.95);
+        assert_eq!(median.metrics["lcp"], 11.0);
+        assert_eq!(median.scores["seo"], 0.9);
+        assert_eq!(median.resources, before.resources);
     }
 
     #[test]

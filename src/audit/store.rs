@@ -16,7 +16,7 @@ use crate::output::hex;
 
 const FORMAT: u32 = 3;
 const RESUME_FOR: Duration = Duration::from_hours(6);
-const FILE_CLOCK_LAG: Duration = Duration::from_millis(10);
+const FILE_CLOCK_LAG: Duration = Duration::from_millis(20);
 const KEEP_FOR: Duration = Duration::from_hours(24 * 30);
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
@@ -24,8 +24,6 @@ pub(crate) struct Record {
     pub(crate) saved: u64,
     #[serde(skip)]
     pub(crate) touched: bool,
-    #[serde(skip)]
-    pub(crate) rebuilt: bool,
     pub(crate) files: Option<BTreeMap<String, Option<String>>>,
     pub(crate) elsewhere: Option<BTreeMap<String, String>>,
     pub(crate) result: TargetResult,

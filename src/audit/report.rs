@@ -116,6 +116,9 @@ pub(crate) fn origin_line(report: &Report) -> Option<String> {
     let lighthouse = report.lighthouse.as_ref()?;
     let chrome = report.chrome.as_ref()?;
     let mut text = format!("{lighthouse} on {chrome}, median of {} run(s)", report.runs);
+    if report.results.iter().any(|r| r.measured_again.is_some()) {
+        _ = write!(text, " ({} for a page measured again)", 2 * report.runs);
+    }
     if let Some(shard) = report.shard {
         _ = write!(text, ", shard {shard}");
     }
