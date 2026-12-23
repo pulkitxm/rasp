@@ -907,11 +907,14 @@ fn fixable(files: &[PathBuf]) -> Vec<PathBuf> {
 }
 
 fn fixes_on_its_own(path: &Path) -> bool {
+    #[cfg(feature = "sql")]
+    if linter(path) == Some(Linter::Sqruff) {
+        return true;
+    }
     matches!(
         linter(path),
         Some(
-            Linter::Sqruff
-                | Linter::Clippy
+            Linter::Clippy
                 | Linter::Swiftlint
                 | Linter::Ktlint
                 | Linter::Dart

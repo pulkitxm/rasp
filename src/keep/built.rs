@@ -54,7 +54,7 @@ fn links_a_map(text: &str) -> bool {
         .filter_map(|start| last.strip_prefix(start))
         .filter_map(|comment| comment.trim_start().strip_prefix(MAP_LINK))
         .map(|url| url.trim_end_matches("*/").trim())
-        .any(|url| !url.is_empty() && !url.contains([' ', '\t', '"', '\'', '`']))
+        .any(|url| !url.is_empty() && !url.contains([' ', '\t', '"', '\'', '`', '<']))
 }
 
 fn is_minified(text: &str, is_script: bool) -> bool {

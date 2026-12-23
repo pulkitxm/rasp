@@ -1,4 +1,5 @@
 use std::ffi::OsString;
+use std::io::Write as _;
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context as _, Result, bail};
@@ -375,13 +376,14 @@ fn ruff(root: &Path, files: &[PathBuf], effective: &Effective) -> Result<Vec<Dia
             .current_dir(root)
             .stdin(std::process::Stdio::null())
             .output()?;
-        if !output.status.success() {
-            bail!(
-                "ruff failed: {}",
-                String::from_utf8_lossy(&output.stderr).trim()
-            );
-        }
         let text = String::from_utf8_lossy(&output.stdout);
+        if !output.status.success() {
+            let reason = String::from_utf8_lossy(&output.stderr);
+            if text.trim().is_empty() {
+                bail!("ruff failed: {}", reason.trim());
+            }
+            write!(std::io::stderr().lock(), "{reason}")?;
+        }
         let (diagnostics, _) = crate::pipeline::parse_lint(&text, root, root)
             .context("ruff printed output rasp cannot read")?;
         found.extend(diagnostics.into_iter().map(|mut diagnostic| {

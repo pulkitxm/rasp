@@ -199,7 +199,11 @@ fn text_from_an_editor_that_is_not_checked_fails() {
                 assert_eq!(output.stdout, bytes, "{name}");
             }
             let is_named = code == 2 && (name, how) != ("a.py", &["-q"]);
-            assert_eq!(said.contains("rror: "), is_named, "{arguments:?} {said}");
+            assert_eq!(
+                said.to_lowercase().contains("error: "),
+                is_named,
+                "{arguments:?} {said}"
+            );
         }
     }
 }

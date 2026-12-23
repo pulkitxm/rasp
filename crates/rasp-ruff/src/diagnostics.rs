@@ -64,11 +64,11 @@ impl Diagnostics {
         path: Option<&Path>,
         settings: &LinterSettings,
     ) -> Self {
-        mark_unread();
         match err {
             // IO errors.
             SourceError::Io(_)
             | SourceError::Notebook(NotebookError::Io(_) | NotebookError::Json(_)) => {
+                mark_unread();
                 if settings.rules.enabled(Rule::IOError) {
                     let name = path.map_or_else(|| "-".into(), Path::to_string_lossy);
                     let source_file = SourceFileBuilder::new(name, "").finish();
@@ -106,6 +106,7 @@ impl Diagnostics {
                 | NotebookError::InvalidFormat(_),
             ) => {
                 let name = path.map_or_else(|| "-".into(), Path::to_string_lossy);
+                note_unparsed(&name);
                 let dummy = SourceFileBuilder::new(name, "").finish();
                 Self::new(
                     vec![Diagnostic::invalid_syntax(dummy, err, TextRange::default())],
