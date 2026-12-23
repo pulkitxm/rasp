@@ -169,6 +169,15 @@ class RunTest(unittest.TestCase):
 
         repos, known = gate.load(Path(gate.__file__).with_name("repos.toml"))
         self.assertGreater(len(repos), 500)
-        self.assertEqual(known, [])
+        names = {repo["name"] for repo in repos}
+        self.assertTrue(known)
+        for entry in known:
+            self.assertIn(entry["repo"], names)
+            self.assertIsInstance(entry["issue"], int)
+        keys = [
+            tuple(entry.get(key) for key in ("repo", "class", "command", "rule"))
+            for entry in known
+        ]
+        self.assertEqual(len(set(keys)), len(keys))
         self.assertTrue(all(len(repo["commit"]) == 40 for repo in repos))
         self.assertEqual(len({repo["name"] for repo in repos}), len(repos))

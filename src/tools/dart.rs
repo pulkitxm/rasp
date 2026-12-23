@@ -7,6 +7,8 @@ use anyhow::{Context as _, Result, bail};
 use serde::Deserialize;
 
 use super::Found;
+use super::dart_runs::{self, Target};
+use super::lint_cache::Linted;
 use super::tool_key::Key;
 use crate::diagnostic::Severity;
 
@@ -284,52 +286,71 @@ fn analyzed(output: &Output) -> Result<String> {
         + &String::from_utf8_lossy(&output.stdout))
 }
 
-pub(crate) fn lint(root: &Path, files: &[PathBuf]) -> Result<Vec<Found>> {
+pub(crate) fn lint(root: &Path, files: &[PathBuf]) -> Result<Linted> {
     if !available() {
-        return Ok(Vec::new());
+        return Ok(Linted::default());
     }
     let files = in_scope(root, files);
     let wanted: BTreeSet<String> = files
         .iter()
         .map(|file| crate::engine::relative(root, file))
         .collect();
-    let mut targets: BTreeMap<PathBuf, usize> = BTreeMap::new();
+    let mut targets: BTreeMap<PathBuf, Target> = BTreeMap::new();
     let mut scopes: BTreeMap<&Path, Option<PathBuf>> = BTreeMap::new();
     for file in &files {
         let scope = scopes
             .entry(file.parent().unwrap_or(root))
             .or_insert_with(|| plugin_scope(root, file));
-        let target = scope
+        let whole = scope.is_some();
+        let path = scope
             .clone()
             .or_else(|| package(file))
             .unwrap_or_else(|| file.clone());
-        *targets.entry(target).or_default() += 1;
+        targets
+            .entry(path.clone())
+            .or_insert_with(|| Target {
+                path,
+                files: Vec::new(),
+                whole,
+            })
+            .files
+            .push(file.clone());
     }
-    let mut found = Vec::new();
-    let mut seen = BTreeSet::new();
-    for run_targets in runs(targets) {
+    let sizes = targets
+        .iter()
+        .map(|(path, target)| (path.clone(), target.files.len()))
+        .collect();
+    let runs = runs(sizes)
+        .into_iter()
+        .map(|run| run.iter().filter_map(|path| targets.remove(path)).collect())
+        .collect();
+    let analyzed = dart_runs::analyze(runs, |run| {
         let mut args = vec!["analyze".to_owned(), "--format=machine".to_owned()];
-        args.extend(
-            run_targets
-                .iter()
-                .map(|target| target.display().to_string()),
-        );
+        args.extend(run.iter().map(|target| target.path.display().to_string()));
         let args: Vec<&str> = args.iter().map(String::as_str).collect();
-        let output = run(
-            &args,
-            None,
-            root,
-            crate::child::Limits::per_file(files.len()),
-        )?;
-        let text = analyzed(&output)?;
-        found.extend(
-            text.lines()
-                .filter(|line| seen.insert((*line).to_owned()))
-                .filter_map(|line| finding(root, line))
-                .filter(|item| wanted.contains(&item.path)),
-        );
-    }
-    Ok(found)
+        let limits = crate::child::Limits::per_file(files.len());
+        analyzed(&self::run(&args, None, root, limits)?)
+    })?;
+    let mut seen = BTreeSet::new();
+    let found: Vec<Found> = analyzed
+        .texts
+        .iter()
+        .flat_map(|text| text.lines())
+        .filter(|line| seen.insert(*line))
+        .filter_map(|line| finding(root, line))
+        .filter(|item| wanted.contains(&item.path))
+        .collect();
+    let mut linted = Linted::from(found);
+    linted.failed = analyzed
+        .stopped
+        .into_iter()
+        .map(|(path, reason)| super::FileFailure {
+            tool: "dart",
+            path: crate::engine::relative(root, &path),
+            reason,
+        })
+        .collect();
+    Ok(linted)
 }
 
 #[cfg(test)]

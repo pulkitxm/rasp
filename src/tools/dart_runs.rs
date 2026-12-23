@@ -1,0 +1,199 @@
+use std::collections::{BTreeMap, VecDeque};
+use std::path::PathBuf;
+
+use anyhow::Result;
+
+use crate::child::Stopped;
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(super) struct Target {
+    pub(super) path: PathBuf,
+    pub(super) files: Vec<PathBuf>,
+    pub(super) whole: bool,
+}
+
+pub(super) struct Analyzed {
+    pub(super) texts: Vec<String>,
+    pub(super) stopped: Vec<(PathBuf, String)>,
+}
+
+fn size(run: &[Target]) -> usize {
+    run.iter().map(|target| target.files.len()).sum()
+}
+
+fn children(target: &Target) -> Option<Vec<Target>> {
+    let mut folder = target.path.clone();
+    loop {
+        let mut parts: BTreeMap<PathBuf, Vec<PathBuf>> = BTreeMap::new();
+        for file in &target.files {
+            let next = file.strip_prefix(&folder).ok()?.components().next()?;
+            parts
+                .entry(folder.join(next))
+                .or_default()
+                .push(file.clone());
+        }
+        if parts.len() > 1 {
+            return Some(
+                parts
+                    .into_iter()
+                    .map(|(path, files)| Target {
+                        path,
+                        files,
+                        whole: false,
+                    })
+                    .collect(),
+            );
+        }
+        folder = parts.into_keys().next()?;
+    }
+}
+
+fn halves(mut run: Vec<Target>) -> Result<[Vec<Target>; 2], Vec<Target>> {
+    if let [target] = run.as_slice() {
+        match children(target).filter(|_| !target.whole) {
+            Some(parts) => run = parts,
+            None => return Err(run),
+        }
+    }
+    let half = size(&run).div_ceil(2);
+    let mut taken = 0;
+    let at = run
+        .iter()
+        .position(|target| {
+            taken += target.files.len();
+            taken >= half
+        })
+        .map_or(1, |at| at + 1)
+        .min(run.len().saturating_sub(1));
+    let rest = run.split_off(at);
+    Ok([run, rest])
+}
+
+pub(super) fn analyze(
+    runs: Vec<Vec<Target>>,
+    analyze: impl Fn(&[Target]) -> Result<String>,
+) -> Result<Analyzed> {
+    let mut queue = VecDeque::from(runs);
+    let mut analyzed = Analyzed {
+        texts: Vec::new(),
+        stopped: Vec::new(),
+    };
+    let mut most = usize::MAX;
+    while let Some(mut run) = queue.pop_front() {
+        let files = size(&run);
+        let mut stopped = None;
+        if files <= most {
+            match analyze(&run) {
+                Ok(text) => {
+                    analyzed.texts.push(text);
+                    continue;
+                }
+                Err(error) => stopped = Some(error.downcast::<Stopped>()?),
+            }
+            most = files.div_ceil(2);
+        }
+        match halves(run) {
+            Ok([first, rest]) => {
+                queue.push_front(rest);
+                queue.push_front(first);
+                continue;
+            }
+            Err(whole) => run = whole,
+        }
+        let stopped = match stopped {
+            Some(stopped) => stopped,
+            None => match analyze(&run) {
+                Ok(text) => {
+                    analyzed.texts.push(text);
+                    continue;
+                }
+                Err(error) => error.downcast::<Stopped>()?,
+            },
+        };
+        analyzed.stopped.extend(
+            run.into_iter()
+                .map(|target| (target.path, stopped.to_string())),
+        );
+    }
+    Ok(analyzed)
+}
+
+#[cfg(test)]
+mod tests {
+    use std::cell::RefCell;
+    use std::path::PathBuf;
+
+    use super::{Target, analyze, size};
+    use crate::child::Limits;
+
+    fn target(path: &str, files: &[&str], whole: bool) -> Target {
+        Target {
+            path: PathBuf::from(path),
+            files: files
+                .iter()
+                .map(|file| PathBuf::from(path).join(file))
+                .collect(),
+            whole,
+        }
+    }
+
+    fn limited(runs: Vec<Vec<Target>>, most: usize) -> (Vec<Vec<String>>, Vec<String>) {
+        let done = RefCell::new(Vec::new());
+        let analyzed = analyze(runs, |run| {
+            if size(run) > most {
+                return Err(Limits::per_file(1).timed_out("dart".as_ref()));
+            }
+            done.borrow_mut().push(
+                run.iter()
+                    .map(|target| target.path.to_string_lossy().replace('\\', "/"))
+                    .collect(),
+            );
+            Ok(String::new())
+        })
+        .unwrap();
+        let stopped = analyzed
+            .stopped
+            .iter()
+            .map(|(path, _)| path.to_string_lossy().replace('\\', "/"))
+            .collect();
+        (done.into_inner(), stopped)
+    }
+
+    #[test]
+    fn a_run_that_stops_is_split_until_every_file_is_analyzed() {
+        let deep = ["lib/src/a/1", "lib/src/a/2", "lib/src/b/3", "lib/src/4"];
+        let (done, stopped) = limited(
+            vec![
+                vec![
+                    target("one", &["1", "2"], false),
+                    target("two", &deep, false),
+                ],
+                vec![target("three", &["5", "6"], false)],
+            ],
+            2,
+        );
+        assert_eq!(
+            done,
+            [
+                vec!["one"],
+                vec!["two/lib/src/4", "two/lib/src/a/1"],
+                vec!["two/lib/src/a/2", "two/lib/src/b"],
+                vec!["three"],
+            ]
+        );
+        assert!(stopped.is_empty(), "{stopped:?}");
+    }
+
+    #[test]
+    fn a_target_that_cannot_be_split_is_named_and_the_others_go_on() {
+        let (done, stopped) = limited(
+            vec![vec![
+                target("plugins", &["a", "b", "c"], true),
+                target("free", &["d"], false),
+            ]],
+            1,
+        );
+        assert_eq!(done, [["free"]]);
+        assert_eq!(stopped, ["plugins"]);
+    }
+}
