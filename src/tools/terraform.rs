@@ -4,6 +4,7 @@ use std::path::{Path, PathBuf};
 use anyhow::{Result, anyhow, bail};
 use rasp_infra::tflint;
 use serde::Deserialize;
+use sha2::{Digest as _, Sha256};
 
 use super::infra::{Official, note, within};
 use super::lint_cache::Linted;
@@ -32,7 +33,7 @@ const TERRAFORM: Official = Official {
 const NOT_INSTALLED: &str = "Did you run \"tflint --init\"?";
 
 pub(crate) const OPTIONAL: &[&str] = &[tflint::UNUSED_OUTPUT, tflint::UNUSED_MODULE];
-const MAX_ROUNDS: usize = 100;
+const MAX_ROUNDS: usize = 1000;
 
 const LINTED: &[&str] = &[".tf", ".tf.json", ".auto.tfvars"];
 const FORMATTED: &[&str] = &[
@@ -165,6 +166,28 @@ fn open<'a>(
     (project, folders.into_iter().collect())
 }
 
+pub(crate) fn outside_digest(root: &Path, files: &[PathBuf]) -> Option<String> {
+    let is_code = |file: &&PathBuf| {
+        let name = file.file_name().unwrap_or_default().to_string_lossy();
+        [".tf", ".tf.json"].iter().any(|end| name.ends_with(end))
+    };
+    let folders = files.iter().filter(is_code);
+    let folders: BTreeSet<PathBuf> = folders
+        .filter_map(|file| Some(file.parent()?.to_path_buf()))
+        .collect();
+    let outside = tflint::called_outside(root, &folders);
+    if outside.is_empty() {
+        return None;
+    }
+    let mut hasher = Sha256::new();
+    for path in outside {
+        hasher.update(path.file_name().unwrap_or_default().as_encoded_bytes());
+        hasher.update([0]);
+        hasher.update(Sha256::digest(std::fs::read(&path).unwrap_or_default()));
+    }
+    Some(crate::output::hex(&hasher.finalize()))
+}
+
 fn cores() -> usize {
     std::thread::available_parallelism().map_or(1, std::num::NonZero::get)
 }
@@ -184,22 +207,16 @@ pub(crate) fn fix(
         let runs = super::run_bounded(folders, cores(), |folder| project.folder(&folder));
         let mut found = Vec::new();
         for run in runs {
-            match run {
-                Ok(run) => found.extend(run.linted.found),
-                Err(_) => {
-                    result.fail(anyhow!("the Terraform linter panicked"));
-                    return result;
-                }
-            }
+            let Ok(run) = run else {
+                result.fail(anyhow!("the Terraform linter panicked"));
+                return result;
+            };
+            found.extend(run.linted.found);
         }
         found.retain(|item| !item.fixes.is_empty() && is_on(item));
         let changed: BTreeSet<String> = found.iter().map(|item| item.path.clone()).collect();
         let mut outcome = crate::engine::Outcome::default();
-        let mut unfixed = Vec::new();
-        super::write_fixes(root, &mut found, &before, &mut outcome, &mut unfixed);
-        result
-            .failures
-            .extend(unfixed.into_iter().map(|(_, error)| error));
+        super::write_fixes(root, &mut found, &before, &mut outcome, &mut Vec::new());
         if outcome.files_fixed == 0 {
             break;
         }

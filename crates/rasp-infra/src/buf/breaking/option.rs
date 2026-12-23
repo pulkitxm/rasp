@@ -45,19 +45,37 @@ impl<'i> Side<'i> {
 
     pub(super) fn option(&self, unit: usize, place: Place, route: &[i32]) -> Option<&'i Item> {
         let mut message = self.values(unit, place)?;
-        let (last, path) = route.split_last()?;
-        let find = |message: &'i Message, number: i32| {
-            let mut slots = message.slots.iter();
-            let slot = slots.find(|slot| self.slot_number(slot.member) == Some(number))?;
-            slot.items.last()
+        let (first, rest) = route.split_first()?;
+        let mut item = if place == Place::File {
+            self.file_option(unit, message, *first)?
+        } else {
+            self.find(message, *first)?
         };
-        for number in path {
-            let Item::Message(inner) = find(message, *number)? else {
+        for number in rest {
+            let Item::Message(inner) = item else {
                 return None;
             };
             message = inner;
+            item = self.find(message, *number)?;
         }
-        find(message, *last)
+        Some(item)
+    }
+
+    fn find(&self, message: &'i Message, number: i32) -> Option<&'i Item> {
+        let mut slots = message.slots.iter();
+        let slot = slots.find(|slot| self.slot_number(slot.member) == Some(number))?;
+        slot.items.last()
+    }
+
+    fn file_option(&self, unit: usize, message: &'i Message, number: i32) -> Option<&'i Item> {
+        let mut known = self.file_options.borrow_mut();
+        let places = known.entry(unit).or_insert_with(|| {
+            let slots = message.slots.iter().enumerate().rev();
+            slots
+                .filter_map(|(at, slot)| Some((self.slot_number(slot.member)?, at)))
+                .collect()
+        });
+        message.slots.get(*places.get(&number)?)?.items.last()
     }
 
     fn written(&self, unit: usize, place: Place, wanted: &[i32]) -> Vec<Written> {

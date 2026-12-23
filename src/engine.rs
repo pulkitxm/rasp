@@ -411,13 +411,15 @@ impl Plan {
     }
 
     pub(crate) fn named_level(&self, rule: &str, path: &str) -> Severity {
-        self.overrides
-            .iter()
-            .rev()
-            .filter_map(|o| o.rules.get(rule).filter(|_| o.files.is_match(path)))
-            .chain(self.engine_levels.get(rule))
-            .next()
-            .copied()
+        let family = rule.split_once('/').map_or(rule, |(family, _)| family);
+        let level = |rules: &BTreeMap<String, Severity>| {
+            let is_off = || rules.get(family).filter(|level| **level == Severity::Off);
+            rules.get(rule).or_else(is_off).copied()
+        };
+        let mut overrides = self.overrides.iter().rev();
+        overrides
+            .find_map(|o| level(&o.rules).filter(|_| o.files.is_match(path)))
+            .or_else(|| self.engine_levels.get(rule).copied())
             .unwrap_or(Severity::Off)
     }
 }

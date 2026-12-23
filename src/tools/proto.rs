@@ -253,7 +253,51 @@ struct Task<'t> {
     owners: &'t HashMap<&'t str, &'t Module>,
 }
 
+fn root_of(files: &[&PathBuf]) -> Option<PathBuf> {
+    let first = files.first()?.parent()?;
+    let has = |dir: &&Path, names: &[&str]| names.iter().any(|name| dir.join(name).exists());
+    let configs = ["buf.work.yaml", "buf.yaml"];
+    let shared = first
+        .ancestors()
+        .find(|dir| files.iter().all(|file| file.starts_with(dir)))?;
+    let found = shared
+        .ancestors()
+        .find(|dir| has(dir, &[".git"]))
+        .or_else(|| shared.ancestors().filter(|dir| has(dir, &configs)).last());
+    Some(found.unwrap_or(shared).to_path_buf())
+}
+
 pub(crate) fn lint(root: &Path, files: &[PathBuf], options: &ProtobufLint) -> Result<Linted> {
+    let is_outside =
+        |file: &&PathBuf| Path::new(&crate::engine::relative(root, file)).is_absolute();
+    let outside: Vec<&PathBuf> = files.iter().filter(is_outside).collect();
+    let Some(other) = root_of(&outside) else {
+        return lint_in(root, files, options);
+    };
+    let inside: Vec<PathBuf> = files
+        .iter()
+        .filter(|file| !is_outside(file))
+        .cloned()
+        .collect();
+    let outside: Vec<PathBuf> = outside.into_iter().cloned().collect();
+    let mut linted = lint_in(&other, &outside, options)?;
+    let found = linted.found.iter_mut().map(|found| &mut found.path);
+    let failed = linted.failed.iter_mut().chain(&mut linted.lost);
+    for path in found.chain(failed.map(|failure| &mut failure.path)) {
+        if path != WHOLE {
+            *path = crate::engine::relative(root, &other.join(&*path));
+        }
+    }
+    if !inside.is_empty() {
+        let more = lint_in(root, &inside, options)?;
+        linted.found.extend(more.found);
+        linted.failed.extend(more.failed);
+        linted.lost.extend(more.lost);
+    }
+    Ok(linted)
+}
+
+fn lint_in(root: &Path, files: &[PathBuf], options: &ProtobufLint) -> Result<Linted> {
     let mut linted = Linted::default();
     let read = options
         .against()
@@ -276,6 +320,13 @@ pub(crate) fn lint(root: &Path, files: &[PathBuf], options: &ProtobufLint) -> Re
         }
         _ => files.to_vec(),
     };
+    if let Some((name, base)) = base
+        && !base.has_protos()
+    {
+        note(format!(
+            "`{name}` has no .proto files in this folder, so no change is reported"
+        ));
+    }
     let split = || modules(root, &known, base.map(|(_, base)| base));
     let modules = match within(NAME, Limits::per_file(1), split) {
         Ok(modules) => modules,
@@ -409,9 +460,10 @@ fn changes(task: &Task<'_>, name: &str, report: buf::Report) -> Vec<Found> {
         let rule = format!("buf/{}", finding.rule);
         if finding.path.is_empty() {
             let path = std::mem::take(&mut finding.against);
-            let owner = task.owners.get(path.as_str());
-            if owner.is_none_or(|owner| *owner == task.module) {
-                output.push(found(rule, finding, path));
+            match task.owners.get(path.as_str()) {
+                Some(owner) if *owner == task.module => output.push(found(rule, finding, path)),
+                Some(_) => {}
+                None => elsewhere.push(found(rule, finding, path)),
             }
             continue;
         }

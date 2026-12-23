@@ -621,14 +621,15 @@ fn an_unused_local_can_be_cut_out_with_its_lines() -> Outcome {
 
 #[test]
 fn a_local_stays_when_a_cut_is_not_certain() -> Outcome {
-    let main = "locals {\n  # about a\n  a = 1\n  b = 1 # about b\n  c = [ # inside\n    1,\n  ]\n  /* x */ d = 1\n}\nlocals { e = 1 }\nlocals {\n  f = 1\n  g = 1\n  h = 1\n  i = 1\n}\n";
+    let main = "locals {\n  # about a\n  a = 1\n  b = 1 # about b\n  c = [ # inside\n    1,\n  ]\n  /* x */ d = 1\n}\nlocals { e = 1 }\nlocals {\n  f = 1\n  g = 1\n  h = 1\n  i = 1\n  k = 1\n  l = 1\n}\n";
     let files = [
         ("main.tf", main),
         ("x_override.tf", "locals {\n  f = 2\n}\n"),
         (
             "tests/x.tftest.hcl",
-            "run \"x\" {\n  assert {\n    condition = local.g == 1\n  }\n}\n",
+            "run \"x\" {\n  assert {\n    condition = local.g == 1\n  }\n  assert {\n    condition = (local # x\n . /* y */ k == 1)\n  }\n}\n",
         ),
+        ("y.tftest.json", "{ \"a\": \"\\u006cocal.l\" }\n"),
         ("other/main.tf", "output \"x\" {\n  value = local.h\n}\n"),
         (
             "live/terragrunt.hcl",
@@ -848,5 +849,164 @@ fn large_inputs_end_in_time() -> Outcome {
             "{name}: {time:?} {result:?}"
         );
     }
+    Ok(())
+}
+
+#[test]
+fn a_missing_or_extra_index_is_reported() -> Outcome {
+    let main = r#"module "one" {
+  source = "./m"
+}
+module "many" {
+  source = "./m"
+  count  = 2
+}
+module "each" {
+  source   = "registry/x/y"
+  for_each = {}
+}
+resource "x_y" "one" {}
+resource "x_y" "many" {
+  count = 2
+}
+data "x_y" "each" {
+  for_each = {}
+}
+resource "x_y" "twice" {}
+resource "x_y" "twice" {
+  count = 2
+}
+output "good" {
+  depends_on = [x_y.many, data.x_y.each, module.many]
+  value = [x_y.many[0].id, x_y.many.0.id, x_y.many[*].id, x_y.many.*.id, x_y.many, x_y.one[*].id, x_y.one.id, data.x_y.each["a"].id, module.each.a.id, module.many, try(module.many.id, 1), x_y.twice.id, x_y.twice[0].id]
+}
+output "bad" {
+  value = [
+    module.many.id,
+    module.one[0].id,
+    x_y.many.id,
+    x_y.one[0].id,
+    x_y.one.0,
+    data.x_y.each.id,
+    try(x_y.many.id, 1),
+  ]
+}
+"#;
+    let child = "output \"id\" {\n  value = 1\n}\n";
+    let count =
+        "`x_y.many` has `count`, so `id` needs an index before it, such as `x_y.many[0].id`";
+    let once = "`x_y.one` has no `count` or `for_each`, so it takes no index";
+    assert_eq!(
+        check("indexes", &[("main.tf", main), ("m/main.tf", child)])?,
+        [
+            "main.tf:28:16 unknown-attribute: `module.many` has `count`, so `id` needs an index before it, such as `module.many[0].id`".to_owned(),
+            "main.tf:29:15 unknown-attribute: `module.one` has no `count` or `for_each`, so it takes no index".to_owned(),
+            format!("main.tf:30:5 unknown-attribute: {count}"),
+            format!("main.tf:31:5 unknown-attribute: {once}"),
+            format!("main.tf:32:5 unknown-attribute: {once}"),
+            "main.tf:33:5 unknown-attribute: `data.x_y.each` has `for_each`, so `id` needs a key before it, such as `data.x_y.each[\"key\"].id`".to_owned(),
+            format!("main.tf:34:9 unknown-attribute: {count}"),
+        ]
+    );
+    Ok(())
+}
+
+#[test]
+fn an_override_file_changes_what_terraform_checks() -> Outcome {
+    let child = "variable \"name\" {\n  type = number\n}\n";
+    let test = |name: &str, main: &str, other: &str| {
+        let other = format!("module \"m\" {{\n{other}}}\n");
+        let files = [
+            ("main.tf", &*call(main)),
+            ("main_override.tf", &other),
+            ("m/main.tf", child),
+        ];
+        check(name, &files)
+    };
+    assert_eq!(
+        test("over_unknown", "  name = 1\n  a = 1\n", "  b = 1\n  c {}\n")?,
+        none()
+    );
+    assert_eq!(
+        test("over_missing", "", "  name = 1\n")?,
+        ["main.tf:1:1 missing-argument: the argument `name` of the module `./m` is missing"]
+    );
+    assert_eq!(
+        test("over_type", "  name = 1\n", "  name = \"x\"\n")?,
+        [
+            "main_override.tf:2:10 argument-type: `name` must be `number`, but this is a string, in the module `./m`"
+        ]
+    );
+    Ok(())
+}
+
+#[test]
+fn numbers_and_lists_are_named_right() -> Outcome {
+    let child = "variable \"n\" {\n  type = number\n}\nvariable \"l\" {\n  type = list(any)\n}\n";
+    let wrong = call("  n = \"1p\"\n  l = { a = 1 }\n");
+    let right = call("  n = \"1p2\"\n  l = [1]\n");
+    let run = |name, main: &str| check(name, &[("main.tf", main), ("m/main.tf", child)]);
+    assert_eq!(run("numbers", &right)?, none());
+    assert_eq!(
+        run("no_numbers", &wrong)?,
+        [
+            "main.tf:3:7 argument-type: `n` must be `number`, but this is a string, in the module `./m`",
+            "main.tf:4:7 argument-type: `l` must be `list(any)`, but this is an object, in the module `./m`",
+        ]
+    );
+    Ok(())
+}
+
+#[test]
+fn unclear_calls_and_comments_give_no_finding() -> Outcome {
+    let twice = [call("  a = 1\n"), call("  b = 1\n")].concat();
+    let json = r#"{ "resource": { "x_y": { "z": { "//": "${var.gone}", "a": 1 } } } }"#;
+    let files = [
+        ("main.tf", &*twice),
+        ("more.tf.json", json),
+        ("m/main.tf", "variable \"c\" {}\n"),
+    ];
+    assert_eq!(check("unclear", &files)?, none());
+    Ok(())
+}
+
+#[cfg(unix)]
+#[test]
+fn a_local_in_a_linked_file_or_folder_stays() -> Outcome {
+    let main = "locals {\n  a = 1\n}\n";
+    let files = [
+        ("lib/main.tf", main),
+        ("env/main.tf", "output \"x\" {\n  value = local.a\n}\n"),
+    ];
+    let root = directory("linked_cut", &files)?;
+    let run = || -> Result<usize, Box<dyn Error>> {
+        let report = Project::new(&root).lint(&[PathBuf::from("lib")], None)?;
+        Ok(report
+            .findings
+            .iter()
+            .filter(|found| found.cut.is_some())
+            .count())
+    };
+    std::fs::write(root.join("env/main.tf"), "")?;
+    assert_eq!(run()?, 1);
+    std::os::unix::fs::symlink("../lib/main.tf", root.join("env/lib.tf"))?;
+    assert_eq!(run()?, 0);
+    Ok(())
+}
+
+#[test]
+fn a_local_in_the_documentation_stays() -> Outcome {
+    let root = directory(
+        "documented_cut",
+        &[("examples/resources/x/main.tf", "locals {\n  a = 1\n}\n")],
+    )?;
+    let report = Project::new(&root).lint(&[PathBuf::from("examples/resources/x")], None)?;
+    assert!(
+        report
+            .findings
+            .iter()
+            .any(|found| found.rule == "terraform_unused_declarations")
+    );
+    assert!(report.findings.iter().all(|found| found.cut.is_none()));
     Ok(())
 }

@@ -1229,20 +1229,49 @@ fn scan(setup: &Setup, python: bool, scripts: bool) -> Result<Scan> {
             _ = checked.insert(path);
         }
     }
-    let vendored = setup.config.files.vendored;
-    let protobuf = &setup.config.lint.protobuf;
-    external.extend(tools::proto::gone(
-        &setup.root,
-        protobuf,
-        &targets,
-        vendored,
-    ));
+    external.extend(gone_protos(setup, only.is_some(), &targets)?);
     external.sort();
     external.dedup();
     Ok(Scan {
         external,
         checked: checked.len(),
     })
+}
+
+fn gone_protos(setup: &Setup, is_selected: bool, targets: &[PathBuf]) -> Result<Vec<PathBuf>> {
+    let options = &setup.config.lint.protobuf;
+    if options.against().is_none() {
+        return Ok(Vec::new());
+    }
+    let deleted = is_selected
+        .then(|| {
+            let extras = &setup.extras;
+            let top = real_toplevel(&setup.root)?;
+            let changed = extras.changed.as_deref();
+            let deleted = crate::selection::deleted(&top, extras.staged, changed)?;
+            let Some(base) = extras.affected.as_deref() else {
+                return Ok(deleted);
+            };
+            let affected = crate::selection::deleted(&top, false, Some(base))?;
+            anyhow::Ok(if extras.staged || changed.is_some() {
+                affected.intersection(&deleted).cloned().collect()
+            } else {
+                affected
+            })
+        })
+        .transpose()?;
+    if let Some(deleted) = &deleted
+        && !deleted.iter().any(|file| tools::proto::is_gone(file))
+    {
+        return Ok(Vec::new());
+    }
+    let mut gone = tools::proto::gone(&setup.root, options, targets, setup.config.files.vendored);
+    gone.retain(|file| {
+        deleted
+            .as_ref()
+            .is_none_or(|deleted| deleted.contains(file))
+    });
+    Ok(gone)
 }
 
 pub(crate) const LINT_JSON: &str = "RASP_LINT_JSON";

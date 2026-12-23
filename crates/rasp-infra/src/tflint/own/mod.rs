@@ -10,7 +10,7 @@ mod unused;
 use std::path::Path;
 
 pub use outline::Outline;
-pub use project::Project;
+pub use project::{Project, called_outside};
 pub(super) use unused::cuts;
 
 use super::module::{Loaded, Module};

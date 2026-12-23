@@ -210,20 +210,19 @@ fn node_key(
         return Ok(None);
     };
     let mut extra: Vec<String> = base.into_iter().cloned().collect();
-    let runs_lint = node.spec.step == Some(config::Step::Lint)
-        || node
-            .spec
-            .run
-            .as_ref()
-            .is_some_and(|run| run.contains("lint"));
-    if runs_lint && let Some(commit) = crate::tools::proto::compared_commit(&node.dir) {
+    let may_lint = node.spec.step == Some(config::Step::Lint) || node.spec.run.is_some();
+    if may_lint && let Some(commit) = crate::tools::proto::compared_commit(&node.dir) {
         let Ok(commit) = commit else { return Ok(None) };
         extra.push(commit);
     }
     let inputs_hash = if inputs.is_empty() {
         String::new()
     } else {
-        cache::hash_inputs(&node.dir, &inputs, &node.spec.outputs)?.0
+        let (hash, files) = cache::hash_inputs(&node.dir, &inputs, &node.spec.outputs)?;
+        if may_lint {
+            extra.extend(crate::tools::terraform::outside_digest(&node.dir, &files));
+        }
+        hash
     };
     Ok(Some(cache::key(&KeyParts {
         node,

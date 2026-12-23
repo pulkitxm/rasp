@@ -214,7 +214,7 @@ impl<'a> Check<'_, '_, '_, '_, 'a> {
                 self.unknown(place, ("variable", format!("var.{name}"), name), &known);
             }
             "local" if !self.scope.locals.contains_key(name) => {
-                let known: Vec<&str> = self.scope.locals.keys().copied().collect();
+                let known = few(self.scope.locals.keys().copied());
                 self.unknown(
                     place,
                     ("local value", format!("local.{name}"), name),

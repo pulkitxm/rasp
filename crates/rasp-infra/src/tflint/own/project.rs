@@ -20,6 +20,7 @@ pub(super) struct Facts {
     called: HashSet<PathBuf>,
     linked: HashSet<PathBuf>,
     locals: Names,
+    unsure: bool,
 }
 
 #[derive(Debug, Default)]
@@ -32,7 +33,7 @@ impl Folder {
     fn end(&mut self, dir: &Path, found: &mut Names) {
         let texts = std::mem::take(&mut self.texts);
         self.dir = dir.to_path_buf();
-        let used = texts.iter().flat_map(|text| words_after(text, "local."));
+        let used = texts.iter().flat_map(|text| locals_in(text));
         let mut used: HashSet<&str> = used.collect();
         if !used.is_empty() {
             for name in texts.iter().flat_map(|text| assigned(text)) {
@@ -47,6 +48,7 @@ impl Folder {
 pub struct Project {
     root: PathBuf,
     facts: Mutex<Option<Arc<Facts>>>,
+    around: Mutex<Option<Arc<Facts>>>,
     declared: Mutex<HashMap<PathBuf, Option<Arc<Names>>>>,
 }
 
@@ -171,10 +173,29 @@ pub(super) fn is_below_modules(dir: &Path) -> bool {
     has_part(above, |name| name == "modules") && !is_example(dir)
 }
 
-fn words_after<'t>(text: &'t str, start: &'t str) -> impl Iterator<Item = &'t str> {
-    text.match_indices(start).filter_map(|(at, word)| {
+fn after_space(text: &str) -> &str {
+    let mut rest = text;
+    loop {
+        rest = rest.trim_start();
+        let after = if rest.starts_with('#') || rest.starts_with("//") {
+            rest.split_once('\n')
+        } else if rest.starts_with("/*") {
+            rest.split_once("*/")
+        } else {
+            None
+        };
+        let Some((_, after)) = after else {
+            return rest;
+        };
+        rest = after;
+    }
+}
+
+fn locals_in(text: &str) -> impl Iterator<Item = &str> {
+    text.match_indices("local").filter_map(|(at, word)| {
         _ = limit::step();
-        let rest = text.get(at + word.len()..)?;
+        let rest = after_space(text.get(at + word.len()..)?).strip_prefix('.')?;
+        let rest = after_space(rest);
         let end = rest
             .find(|c: char| !c.is_alphanumeric() && !matches!(c, '_' | '-'))
             .unwrap_or(rest.len());
@@ -190,12 +211,90 @@ fn assigned(text: &str) -> impl Iterator<Item = &str> {
     })
 }
 
+fn real(root: &Path, dir: &Path) -> PathBuf {
+    let path = root.join(dir);
+    path.canonicalize().unwrap_or(path)
+}
+
+fn scan(root: &Path) -> Option<Facts> {
+    let mut called = HashSet::new();
+    let mut facts = Facts::default();
+    let mut folder = Folder::default();
+    let is_done = walk(root, |dir, name, is_link| {
+        let is_module = is_module_file(name);
+        if !is_module && !is_beside(name) {
+            return;
+        }
+        let path = root.join(dir).join(name);
+        if is_link
+            && let Ok(real) = path.canonicalize()
+            && let Some(folder) = real.parent()
+        {
+            _ = facts.linked.insert(folder.to_path_buf());
+        }
+        let text = read(&path);
+        let base = match dir.parent() {
+            Some(parent) if is_test(name) && dir.ends_with("tests") => parent,
+            _ => dir,
+        };
+        if is_module || is_test(name) {
+            called.extend(
+                sources(&text).filter_map(|source| match target(base, source)? {
+                    Target::Here(dir) => Some(dir),
+                    Target::There(_) => None,
+                }),
+            );
+        }
+        if !is_module {
+            facts.locals.extend(locals_in(&text).map(str::to_owned));
+            facts.unsure |= ends(name, &[".json"]) && text.contains("\\u");
+            return;
+        }
+        if folder.dir != dir {
+            folder.end(dir, &mut facts.locals);
+        }
+        folder.texts.push(text);
+    });
+    folder.end(Path::new(""), &mut facts.locals);
+    facts.called = called.iter().map(|dir| real(root, dir)).collect();
+    is_done.then_some(facts)
+}
+
+#[must_use]
+pub fn called_outside(root: &Path, folders: &BTreeSet<PathBuf>) -> BTreeSet<PathBuf> {
+    let root = real(root, Path::new(""));
+    let mut waiting: Vec<PathBuf> = folders.iter().map(|dir| real(&root, dir)).collect();
+    let mut seen: HashSet<PathBuf> = waiting.iter().cloned().collect();
+    let mut outside = BTreeSet::new();
+    while let Some(dir) = waiting.pop() {
+        for entry in std::fs::read_dir(&dir).into_iter().flatten().flatten() {
+            let name = entry.file_name();
+            if !is_module_file(&name.to_string_lossy()) {
+                continue;
+            }
+            if !dir.starts_with(&root) {
+                _ = outside.insert(entry.path());
+            }
+            for source in sources(&read(&entry.path())) {
+                if let Some(Target::Here(called)) = target(&dir, source) {
+                    let called = real(&root, &called);
+                    if seen.insert(called.clone()) {
+                        waiting.push(called);
+                    }
+                }
+            }
+        }
+    }
+    outside
+}
+
 impl Project {
     #[must_use]
     pub fn new(root: &Path) -> Self {
         Self {
             root: root.to_path_buf(),
             facts: Mutex::default(),
+            around: Mutex::default(),
             declared: Mutex::default(),
         }
     }
@@ -225,60 +324,30 @@ impl Project {
     }
 
     pub(super) fn real(&self, dir: &Path) -> PathBuf {
-        let path = self.root.join(dir);
-        path.canonicalize().unwrap_or(path)
+        real(&self.root, dir)
     }
 
     fn facts(&self) -> Option<Arc<Facts>> {
         let mut known = self.facts.lock().unwrap_or_else(PoisonError::into_inner);
         if known.is_none() {
-            *known = self.scan().map(Arc::new);
+            *known = scan(&self.root).map(Arc::new);
         }
         known.clone()
     }
 
-    fn scan(&self) -> Option<Facts> {
-        let mut called = HashSet::new();
-        let mut facts = Facts::default();
-        let mut folder = Folder::default();
-        let is_done = walk(&self.root, |dir, name, is_link| {
-            let is_module = is_module_file(name);
-            if !is_module && !is_beside(name) {
-                return;
-            }
-            let path = self.root.join(dir).join(name);
-            if is_link
-                && let Ok(real) = path.canonicalize()
-                && let Some(folder) = real.parent()
-            {
-                _ = facts.linked.insert(folder.to_path_buf());
-            }
-            let text = read(&path);
-            let base = match dir.parent() {
-                Some(parent) if is_test(name) && dir.ends_with("tests") => parent,
-                _ => dir,
-            };
-            if is_module || is_test(name) {
-                called.extend(
-                    sources(&text).filter_map(|source| match target(base, source)? {
-                        Target::Here(dir) => Some(dir),
-                        Target::There(_) => None,
-                    }),
-                );
-            }
-            if !is_module {
-                let used = words_after(&text, "local.").map(str::to_owned);
-                facts.locals.extend(used);
-                return;
-            }
-            if folder.dir != dir {
-                folder.end(dir, &mut facts.locals);
-            }
-            folder.texts.push(text);
-        });
-        folder.end(Path::new(""), &mut facts.locals);
-        facts.called = called.iter().map(|dir| self.real(dir)).collect();
-        is_done.then_some(facts)
+    fn around(&self) -> Option<Arc<Facts>> {
+        let root = std::path::absolute(&self.root).ok()?;
+        let Some(top) = root.ancestors().find(|dir| dir.join(".git").exists()) else {
+            return self.facts();
+        };
+        if top == root {
+            return self.facts();
+        }
+        let mut known = self.around.lock().unwrap_or_else(PoisonError::into_inner);
+        if known.is_none() {
+            *known = scan(top).map(Arc::new);
+        }
+        known.clone()
     }
 
     pub(super) fn is_called(&self, dir: &Path) -> bool {
@@ -292,11 +361,15 @@ impl Project {
     }
 
     pub(super) fn is_shared(&self, dir: &Path, path: &str) -> bool {
-        self.root.join(path).is_symlink() || self.is_linked(dir)
+        self.root.join(path).is_symlink()
+            || self
+                .around()
+                .is_none_or(|facts| facts.linked.contains(&self.real(dir)))
     }
 
     pub(super) fn names_local(&self, name: &str) -> bool {
-        self.facts().is_none_or(|facts| facts.locals.contains(name))
+        self.around()
+            .is_none_or(|facts| facts.unsure || facts.locals.contains(name))
     }
 
     pub(super) fn is_declared_above(&self, dir: &Path, name: &str) -> bool {

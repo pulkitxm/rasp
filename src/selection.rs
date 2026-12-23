@@ -42,6 +42,29 @@ pub(crate) fn changed(top: &Path, base: &str) -> Result<HashSet<PathBuf>> {
     Ok(within_reach(files))
 }
 
+pub(crate) fn deleted(top: &Path, staged: bool, base: Option<&str>) -> Result<HashSet<PathBuf>> {
+    let mut deleted = HashSet::new();
+    if staged {
+        let args = [
+            "diff",
+            "-z",
+            "--cached",
+            "--name-only",
+            "--no-renames",
+            "--diff-filter=D",
+        ];
+        deleted.extend(files(top, &args)?);
+    }
+    if let Some(base) = base
+        && let Compared::With(items) = compare(top, base, "--name-status")?
+    {
+        let items = items.as_chunks().0.iter();
+        let gone = items.filter(|[status, _]| status.as_os_str() == "D");
+        deleted.extend(gone.map(|[_, name]| top.join(name)));
+    }
+    Ok(deleted)
+}
+
 pub(crate) fn touched(top: &Path, base: &str) -> Result<Vec<PathBuf>> {
     Ok(match compare(top, base, "--name-only")? {
         Compared::With(items) => items.iter().map(|name| top.join(name)).collect(),

@@ -37,6 +37,7 @@ pub(in crate::buf) struct Side<'i> {
     externals: &'i [&'i str],
     located: Vec<OnceCell<Locations>>,
     pub(super) numbers: RefCell<HashMap<At, HashMap<i128, usize>>>,
+    pub(super) file_options: RefCell<HashMap<usize, HashMap<i32, usize>>>,
 }
 
 pub(super) struct Image<'i> {
@@ -65,6 +66,7 @@ impl<'i> Side<'i> {
             externals,
             located: program.units.iter().map(|_| OnceCell::new()).collect(),
             numbers: RefCell::default(),
+            file_options: RefCell::default(),
         }
     }
 
