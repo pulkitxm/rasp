@@ -74,7 +74,7 @@ impl Worker {
                     command
                 }
                 Engine::Program(program) => {
-                    std::fs::DirBuilder::new().create(scratch)?;
+                    crate::child::private_folder(scratch)?;
                     Command::new(program)
                 }
             };

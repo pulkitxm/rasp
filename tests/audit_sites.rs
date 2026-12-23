@@ -123,7 +123,7 @@ fn dead_sitemaps_count_for_the_limit_of_files() {
     let asked = seen.lock().unwrap().len();
     assert!(asked < 1200, "{asked} requests");
     let elsewhere = cdn_seen.lock().unwrap().len();
-    assert_eq!(elsewhere, 1, "a host without sitemaps is asked once");
+    assert_eq!(elsewhere, 10, "a host without sitemaps is left alone");
 }
 
 #[test]
@@ -506,6 +506,103 @@ fn the_sitemap_of_a_sibling_site_is_left_out_and_named() {
     let notes = report["notes"].to_string();
     let said = format!("left out the sitemap {blog}/blog.xml, which lists the pages of that site");
     assert!(notes.contains(&said), "{notes}");
+    let (blog, _) = serve(routes(&[("/sitemap.xml", 200, blog_map)]));
+    let index = format!(
+        "<sitemapindex><sitemap><loc>/pages.xml</loc></sitemap><sitemap><loc>{blog}/sitemap.xml</loc></sitemap></sitemapindex>"
+    );
+    let (base, _) = serve(routes(&[
+        ("/sitemap.xml", 200, &index),
+        ("/pages.xml", 200, LISTS_A),
+        ("/a/", 200, PAGE),
+        ("/", 200, PAGE),
+    ]));
+    let (output, report) = audit(dir.path(), &["--static-only", "--sitemap", &base]);
+    assert_eq!(output.status.code(), Some(0), "{}", text(&output.stderr));
+    assert_eq!(
+        report["notes"],
+        serde_json::json!([format!(
+            "left out the sitemap {blog}/sitemap.xml, which lists the pages of that site"
+        )])
+    );
+}
+
+#[test]
+fn a_page_of_a_preview_is_not_lost_whatever_the_order_of_its_sitemaps() {
+    let (public, _) = serve(routes(&[
+        ("/a.xml", 200, "<urlset><url><loc>/a/</loc></url></urlset>"),
+        ("/b.xml", 200, "<urlset><url><loc>/b/</loc></url></urlset>"),
+        ("/news.xml", 200, "<urlset></urlset>"),
+        (
+            "/mixed.xml",
+            200,
+            "<urlset><url><loc>/a/</loc></url><url><loc>https://other.test/x</loc></url></urlset>",
+        ),
+        (
+            "/index.xml",
+            200,
+            "<sitemapindex><sitemap><loc>http://127.0.0.1:9/blog.xml</loc></sitemap><sitemap><loc>/news.xml</loc></sitemap><sitemap><loc>/a.xml</loc></sitemap></sitemapindex>",
+        ),
+    ]));
+    let dir = project(&[]);
+    let run = |robots: &str, more: &[(&str, u16, &str)]| {
+        let first = [
+            ("/robots.txt", 200, robots),
+            ("/a.xml", 200, "<urlset><url><loc>/a/</loc></url></urlset>"),
+            ("/a/", 200, PAGE),
+            ("/new/", 200, PAGE),
+            ("/", 200, PAGE),
+        ];
+        let (base, seen) = serve(routes(&[&first, more].concat()));
+        let (output, _) = audit(dir.path(), &["--static-only", "--sitemap", &base]);
+        (output, seen)
+    };
+    for names in [["a", "b"], ["b", "a"]] {
+        let robots = names.map(|name| format!("Sitemap: {public}/{name}.xml\n"));
+        for broken in [&[][..], &[("/b.xml", 500, "")]] {
+            let (output, _) = run(&robots.concat(), broken);
+            let said = text(&output.stderr);
+            assert_eq!(
+                output.status.code(),
+                Some(2),
+                "{names:?} {broken:?}: {said}"
+            );
+            assert!(said.contains("b.xml"), "{said}");
+        }
+    }
+    let (output, _) = run(&format!("Sitemap: {public}/mixed.xml\n"), &[]);
+    assert_eq!(output.status.code(), Some(2), "{}", text(&output.stderr));
+    let index = "<sitemapindex><sitemap><loc>/a.xml</loc></sitemap><sitemap><loc>/new.xml</loc></sitemap></sitemapindex>";
+    let (output, seen) = run(
+        &format!("Sitemap: {public}/index.xml\n"),
+        &[
+            ("/index.xml", 200, index),
+            (
+                "/new.xml",
+                200,
+                "<urlset><url><loc>/new/</loc></url></urlset>",
+            ),
+        ],
+    );
+    assert_eq!(static_paths(&output, &seen), ["/", "/a/", "/new/"]);
+    let (denied, _) = serve(routes(&[("/a.xml", 200, "Access denied")]));
+    let (output, seen) = run(&format!("Sitemap: {denied}/a.xml\n"), &[]);
+    assert_eq!(static_paths(&output, &seen), ["/", "/a/"]);
+}
+
+#[test]
+fn a_missing_file_does_not_hide_the_others_of_that_host() {
+    let (cdn, _) = serve(routes(&[("/ok.xml", 200, LISTS_B)]));
+    let robots = format!("Sitemap: {cdn}/gone.xml\nSitemap: {cdn}/ok.xml\n");
+    let (base, seen) = serve(routes(&[
+        ("/robots.txt", 200, &robots),
+        ("/gone.xml", 200, LISTS_A),
+        ("/a/", 200, PAGE),
+        ("/b/", 200, PAGE),
+        ("/", 200, PAGE),
+    ]));
+    let dir = project(&[]);
+    let (output, _) = audit(dir.path(), &["--static-only", "--sitemap", &base]);
+    assert_eq!(static_paths(&output, &seen), ["/", "/a/", "/b/"]);
 }
 
 #[test]

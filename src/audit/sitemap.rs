@@ -254,29 +254,39 @@ fn short(text: &str) -> String {
     format!("{short}{cut}")
 }
 
-fn same_namespace(root: &BytesStart<'_>, prefix: Option<String>) -> Vec<Option<String>> {
-    let declared: Vec<(Option<String>, String)> = root
-        .attributes()
-        .flatten()
-        .filter_map(|attribute| {
-            let key = attribute.key.as_ref();
-            let prefix = match key.strip_prefix("xmlns")? {
-                "" => None,
-                rest => Some(rest.strip_prefix(':')?.to_owned()),
-            };
-            Some((prefix, attribute.value.to_string()))
-        })
-        .collect();
-    let own = declared
-        .iter()
-        .find(|(name, _)| *name == prefix)
-        .map(|(_, address)| address.clone());
-    declared
-        .into_iter()
-        .filter(|(_, address)| Some(address) == own.as_ref())
-        .map(|(name, _)| name)
-        .chain(std::iter::once(prefix))
-        .collect()
+struct Namespaces {
+    root: Option<(Option<String>, Option<String>)>,
+    declared: Vec<(usize, Option<String>, String)>,
+}
+
+impl Namespaces {
+    fn close(&mut self, depth: usize) {
+        self.declared.retain(|(at, ..)| *at < depth);
+    }
+
+    fn open(&mut self, tag: &BytesStart<'_>, prefix: Option<&str>, depth: usize) -> bool {
+        self.declared
+            .extend(tag.attributes().flatten().filter_map(|attribute| {
+                let prefix = match attribute.key.as_ref().strip_prefix("xmlns")? {
+                    "" => None,
+                    rest => Some(rest.strip_prefix(':')?.to_owned()),
+                };
+                Some((depth, prefix, attribute.value.to_string()))
+            }));
+        let address = self
+            .declared
+            .iter()
+            .rev()
+            .find(|(_, name, _)| name.as_deref() == prefix)
+            .map(|(_, _, address)| address.clone());
+        let (root_prefix, root) = self
+            .root
+            .get_or_insert_with(|| (prefix.map(str::to_owned), address.clone()));
+        match (address, root) {
+            (Some(address), Some(root)) => address == *root,
+            _ => prefix == root_prefix.as_deref(),
+        }
+    }
 }
 
 fn parse_xml(source: &[u8], most: usize) -> Result<Document> {
@@ -285,7 +295,10 @@ fn parse_xml(source: &[u8], most: usize) -> Result<Document> {
     reader.config_mut().expand_empty_elements = true;
     let mut document = Document::default();
     let mut stack: Vec<String> = Vec::new();
-    let mut own_prefixes: Vec<Option<String>> = Vec::new();
+    let mut namespaces = Namespaces {
+        root: None,
+        declared: Vec::new(),
+    };
     let mut text = String::new();
     let mut lines = Lines {
         source,
@@ -308,9 +321,6 @@ fn parse_xml(source: &[u8], most: usize) -> Result<Document> {
                 if stack.is_empty() && name != "urlset" && name != "sitemapindex" {
                     bail!("it is <{name}> and not a sitemap");
                 }
-                if stack.is_empty() {
-                    own_prefixes = same_namespace(&tag, prefix.clone());
-                }
                 if stack.len() >= MOST_NESTED {
                     let line = lines.at(position);
                     document.broken = Some(format!(
@@ -318,7 +328,7 @@ fn parse_xml(source: &[u8], most: usize) -> Result<Document> {
                     ));
                     return Ok(document);
                 }
-                stack.push(if own_prefixes.contains(&prefix) {
+                stack.push(if namespaces.open(&tag, prefix.as_deref(), stack.len()) {
                     name
                 } else {
                     format!("extension:{name}")
@@ -338,6 +348,7 @@ fn parse_xml(source: &[u8], most: usize) -> Result<Document> {
             }
             Ok(Event::End(_)) => {
                 let closed = stack.pop();
+                namespaces.close(stack.len());
                 let parent = stack.last().map(String::as_str);
                 if closed.as_deref() == Some("loc") {
                     let location = Location {
@@ -432,10 +443,23 @@ pub(crate) fn lists_a_page(bytes: &[u8], base: &Url, wanted: &dyn Fn(&Url) -> bo
     })
 }
 
-pub(crate) fn first_child(bytes: &[u8], base: &Url) -> Option<Url> {
-    let document = parse(bytes, LIMITS.urls).ok()?;
-    let child = document.children.first()?;
-    base.join(&child.text).ok()
+pub(crate) fn children(bytes: &[u8], base: &Url) -> Vec<Url> {
+    parse(bytes, LIMITS.urls).map_or_else(
+        |_| Vec::new(),
+        |document| {
+            document
+                .children
+                .iter()
+                .take(LIMITS.files)
+                .filter(|child| child.text.len() <= LONGEST_ADDRESS)
+                .filter_map(|child| base.join(&child.text).ok())
+                .collect()
+        },
+    )
+}
+
+pub(crate) fn usable(bytes: &[u8]) -> Result<()> {
+    parse(bytes, LIMITS.urls).map(drop)
 }
 
 pub(crate) enum Fetched {
@@ -663,6 +687,12 @@ mod tests {
         let mixed = "<s:urlset xmlns='http://s.test' xmlns:s='http://s.test' xmlns:i='http://i.test'><url><loc>/a/</loc></url><s:url><s:loc>/b/</s:loc><i:image><i:loc>/x.png</i:loc></i:image></s:url><loc>/c/</loc></s:urlset>";
         let found = run(&[("/sitemap.xml", mixed.as_bytes())], LIMITS);
         assert_eq!(paths(&found), ["/a/", "/b/", "/c/"]);
+        let late = "<s:urlset xmlns:s='http://s.test'><url xmlns='http://s.test'><loc>/a/</loc></url><x xmlns='http://x.test'><url><loc>/x/</loc></url></x><s:url><s:loc>/b/</s:loc><loc>/y/</loc></s:url></s:urlset>";
+        let found = run(&[("/sitemap.xml", late.as_bytes())], LIMITS);
+        assert_eq!(paths(&found), ["/a/", "/b/"]);
+        let undeclared = "<urlset><url><loc>/a/</loc><image:loc>/x.png</image:loc></url></urlset>";
+        let found = run(&[("/sitemap.xml", undeclared.as_bytes())], LIMITS);
+        assert_eq!(paths(&found), ["/a/"]);
         let empty = "<urlset>\n<url><loc> </loc></url><url><loc>/a/</loc></url></urlset>";
         let found = run(&[("/sitemap.xml", empty.as_bytes())], LIMITS);
         assert_eq!(paths(&found), ["/a/"]);

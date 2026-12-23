@@ -619,39 +619,57 @@ fn release(slot: u64) {
 fn unused_folder() -> PathBuf {
     use std::hash::{BuildHasher as _, Hasher as _};
     let random = std::hash::RandomState::new().build_hasher().finish();
-    short_enough(std::env::temp_dir()).join(format!("rasp-{:08x}", random >> 32_u32))
+    let name = format!("rasp-{:08x}", random >> 32_u32);
+    let usual = std::env::temp_dir();
+    let short = Path::new("/tmp").join(&name);
+    if cfg!(unix)
+        && usual.as_os_str().len() > LONGEST_TEMPORARY
+        && private_folder(&short).is_ok()
+        && std::fs::remove_dir(&short).is_ok()
+    {
+        return short;
+    }
+    usual.join(name)
+}
+
+pub(crate) fn private_folder(path: &Path) -> std::io::Result<()> {
+    let mut builder = std::fs::DirBuilder::new();
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::DirBuilderExt as _;
+        _ = builder.mode(0o700);
+    }
+    builder.create(path)
 }
 
 const LONGEST_TEMPORARY: usize = 40;
 
-fn short_enough(folder: PathBuf) -> PathBuf {
-    let usual = Path::new("/tmp");
-    if cfg!(unix) && folder.as_os_str().len() > LONGEST_TEMPORARY && usual.is_dir() {
-        return usual.to_path_buf();
-    }
-    folder
-}
-
 const TIDY_WITHIN: Duration = Duration::from_secs(5);
 
-fn let_it_tidy(id: u32, folder: &Path) {
-    let pid = sysinfo::Pid::from_u32(id);
+fn let_them_tidy(companions: &[(u32, &Path)]) {
+    let mut left: Vec<(sysinfo::Pid, &Path, usize)> = companions
+        .iter()
+        .map(|(id, folder)| (sysinfo::Pid::from_u32(*id), *folder, 0))
+        .collect();
     let mut system = sysinfo::System::new();
     let started = Instant::now();
-    let mut gone = 0;
-    while gone < GONE_FOR && started.elapsed() < TIDY_WITHIN {
+    while started.elapsed() < TIDY_WITHIN {
+        let pids: Vec<sysinfo::Pid> = left.iter().map(|(pid, ..)| *pid).collect();
         _ = system.refresh_processes_specifics(
-            sysinfo::ProcessesToUpdate::Some(&[pid]),
+            sysinfo::ProcessesToUpdate::Some(&pids),
             true,
             sysinfo::ProcessRefreshKind::nothing().without_tasks(),
         );
-        if system
-            .process(pid)
-            .is_none_or(|process| process.status() == sysinfo::ProcessStatus::Zombie)
-        {
+        left.retain_mut(|(pid, folder, gone)| {
+            *gone = if folder.exists() { 0 } else { *gone + 1 };
+            *gone < GONE_FOR
+                && system
+                    .process(*pid)
+                    .is_some_and(|process| process.status() != sysinfo::ProcessStatus::Zombie)
+        });
+        if left.is_empty() {
             break;
         }
-        gone = if folder.exists() { 0 } else { gone + 1 };
         thread::sleep(CLEAR_EVERY);
     }
 }
@@ -730,7 +748,7 @@ impl Companion {
             drop(self.requests.take());
             #[cfg(unix)]
             ask_to_end(self.tree.id());
-            let_it_tidy(self.tree.id(), &self.scratch);
+            let_them_tidy(&[(self.tree.id(), &self.scratch)]);
             self.tree.kill();
             clear(&self.scratch);
         }
@@ -768,11 +786,13 @@ pub(crate) fn watch_signals() {
                         }
                         let companions = COMPANIONS.lock().unwrap_or_else(PoisonError::into_inner);
                         companions.keys().copied().for_each(ask_to_end);
-                        for (id, folder) in &*companions {
-                            let_it_tidy(*id, folder);
-                            kill_group(*id);
-                            clear(folder);
-                        }
+                        let all: Vec<(u32, &Path)> = companions
+                            .iter()
+                            .map(|(id, folder)| (*id, folder.as_path()))
+                            .collect();
+                        let_them_tidy(&all);
+                        companions.keys().copied().for_each(kill_group);
+                        companions.values().for_each(|folder| clear(folder));
                         let _written = rasp_write::wait_and_block();
                         drop(signal_hook::low_level::emulate_default_handler(signal));
                         drop(companions);

@@ -39,6 +39,8 @@ const ERROR_PAGES: [&str; 6] = [
 ];
 const MOUNT_PROBES: usize = 40;
 const LONGEST_ROBOTS: u64 = 1 << 20;
+const MOST_MISSES: usize = 10;
+const MOST_PEEKS: usize = 3;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum Kindred {
@@ -831,21 +833,27 @@ fn robots_text(answer: Result<Vec<u8>>) -> Result<String> {
 enum Host {
     Files,
     Site,
-    Silent,
+}
+
+#[derive(Debug, Clone, Copy, Default)]
+struct Known {
+    kind: Option<Host>,
+    misses: usize,
 }
 
 struct StandIn {
     named: Url,
     own: Url,
-    checked: bool,
+    of_a_site: bool,
 }
 
 struct Sitemaps<'a> {
     origin: &'a Url,
     headers: &'a Headers,
     asked: Option<String>,
-    hosts: RefCell<BTreeMap<String, Host>>,
+    hosts: RefCell<BTreeMap<String, Known>>,
     peeked: RefCell<Option<(Url, Vec<u8>)>>,
+    direct: RefCell<BTreeSet<Url>>,
     stand_ins: RefCell<Vec<StandIn>>,
     elsewhere: RefCell<Vec<Url>>,
 }
@@ -855,11 +863,10 @@ impl<'a> Sitemaps<'a> {
         Self {
             origin,
             headers,
-            asked: asked
-                .filter(|url| !same_site(url, origin))
-                .map(live::origin),
+            asked: asked.map(live::origin),
             hosts: RefCell::default(),
             peeked: RefCell::default(),
+            direct: RefCell::default(),
             stand_ins: RefCell::default(),
             elsewhere: RefCell::default(),
         }
@@ -891,100 +898,150 @@ impl<'a> Sitemaps<'a> {
         }
     }
 
-    fn is_of_a_site(&self, url: &Url, bytes: &[u8], left: Duration) -> bool {
-        let started = Instant::now();
-        let own = |page: &Url| same_site(page, url);
-        let mut current = bytes.to_vec();
-        for _ in 0..LIMITS.depth {
-            if sitemap::lists_a_page(&current, url, &own) {
-                return true;
-            }
-            let Some(child) = sitemap::first_child(&current, url).filter(own) else {
-                return false;
-            };
-            let left = left.saturating_sub(started.elapsed());
-            let Ok(Some(next)) = self.present(&child, left) else {
-                return false;
-            };
-            *self.peeked.borrow_mut() = Some((child, next.clone()));
-            current = next;
+    fn named(&self, url: &Url, host: &str, left: Duration) -> Result<Vec<u8>> {
+        let known = self.hosts.borrow().get(host).copied().unwrap_or_default();
+        if known.kind.is_none() && known.misses >= MOST_MISSES {
+            bail!("{host} gave no sitemap before");
         }
-        false
+        let (misses, answer) = match self.present(url, left) {
+            Ok(Some(bytes)) => match sitemap::usable(&bytes) {
+                Ok(()) => (0, Ok(bytes)),
+                Err(error) => (1, Err(error.context(format!("cannot use {url}")))),
+            },
+            Ok(None) => (1, Err(anyhow!("{host} has no such file"))),
+            Err(error) if error.downcast_ref::<Status>().is_some() => (1, Err(error)),
+            Err(error) => (MOST_MISSES, Err(error)),
+        };
+        self.hosts
+            .borrow_mut()
+            .entry(host.to_owned())
+            .or_default()
+            .misses += misses;
+        answer
     }
 
-    fn stand_in(&self, named: &Url, own: Url, bytes: Vec<u8>, checked: bool) -> Fetched {
+    fn kind(&self, url: &Url, bytes: &[u8], left: Duration) -> Option<Host> {
+        let started = Instant::now();
+        let own = |page: &Url| same_site(page, url);
+        let of = |bytes: &[u8]| {
+            if sitemap::lists_a_page(bytes, url, &own) {
+                Some(Host::Site)
+            } else {
+                sitemap::lists_a_page(bytes, url, &|_| true).then_some(Host::Files)
+            }
+        };
+        of(bytes).or_else(|| {
+            sitemap::children(bytes, url)
+                .into_iter()
+                .filter(own)
+                .take(MOST_PEEKS)
+                .find_map(|child| {
+                    let left = left.saturating_sub(started.elapsed());
+                    let bytes = self.present(&child, left).ok()??;
+                    let kind = of(&bytes);
+                    *self.peeked.borrow_mut() = Some((child, bytes));
+                    kind
+                })
+        })
+    }
+
+    fn stand_in(&self, named: &Url, own: &Url, of_a_site: bool) {
         self.stand_ins.borrow_mut().push(StandIn {
             named: named.clone(),
             own: own.clone(),
-            checked,
+            of_a_site,
         });
-        Fetched::File { at: own, bytes }
     }
 
     fn file(&self, url: &Url, left: Duration) -> Result<Fetched> {
         let started = Instant::now();
         let left = || left.saturating_sub(started.elapsed());
-        let own = on(self.origin, url);
         let file = |at: &Url, bytes| Fetched::File {
             at: at.clone(),
             bytes,
         };
-        if same_site(self.origin, url) || !matches!(url.scheme(), "http" | "https") {
-            return Ok(file(&own, self.read(&own, left())?));
-        }
         let host = live::origin(url);
         if self.asked.as_ref() == Some(&host) {
             return Ok(file(url, self.read(url, left())?));
         }
-        let known = self.hosts.borrow().get(&host).copied();
-        if known == Some(Host::Site)
-            && let Some(bytes) = self.present(&own, left())?
-        {
-            return Ok(self.stand_in(url, own, bytes, true));
+        let own = on(self.origin, url);
+        if same_site(self.origin, url) || !matches!(url.scheme(), "http" | "https") {
+            _ = self.direct.borrow_mut().insert(own.clone());
+            return Ok(file(&own, self.read(&own, left())?));
         }
-        let named = match known {
-            Some(Host::Silent) => Err(anyhow!("{host} gave no sitemap before")),
-            _ => self
-                .present(url, left())
-                .and_then(|bytes| bytes.ok_or_else(|| anyhow!("{host} has no such file"))),
-        };
-        let kind = match &named {
-            Ok(bytes) if self.is_of_a_site(url, bytes, left()) => Host::Site,
-            Ok(_) => Host::Files,
-            Err(_) => Host::Silent,
-        };
-        if kind == Host::Site || known.is_none() {
-            _ = self.hosts.borrow_mut().insert(host, kind);
-        }
-        if let (Host::Files, Ok(bytes)) = (kind, &named) {
-            return Ok(file(url, bytes.clone()));
-        }
-        let missing = match self.present(&own, left()) {
-            Ok(Some(bytes)) => return Ok(self.stand_in(url, own, bytes, kind == Host::Site)),
-            Ok(None) => anyhow!("{} has no such file", live::origin(self.origin)),
-            Err(error) => error,
-        };
-        match named {
-            Err(error) => Err(anyhow!("{missing:#}, and {error:#}")),
-            Ok(_) if missing.downcast_ref::<Status>().is_some() => Err(missing),
-            Ok(bytes)
-                if sitemap::first_child(&bytes, url).is_some()
-                    || sitemap::lists_a_page(&bytes, url, &|page| !same_site(page, url)) =>
-            {
-                Ok(file(url, bytes))
+        let was_read = self.direct.borrow().contains(&own)
+            || self.stand_ins.borrow().iter().any(|other| other.own == own);
+        let known = self.hosts.borrow().get(&host).copied().unwrap_or_default();
+        if known.kind == Some(Host::Site) {
+            let bytes = if was_read {
+                None
+            } else {
+                self.present(&own, left())?
+            };
+            if was_read || bytes.is_some() {
+                self.stand_in(url, &own, true);
+                return Ok(bytes.map_or(Fetched::LeftOut, |bytes| file(&own, bytes)));
             }
-            Ok(_) => {
-                self.elsewhere.borrow_mut().push(url.clone());
+        }
+        let named = self.named(url, &host, left());
+        let kind = named
+            .as_ref()
+            .ok()
+            .and_then(|bytes| self.kind(url, bytes, left()));
+        if let Some(kind) = kind.filter(|_| known.kind != Some(Host::Site)) {
+            self.hosts.borrow_mut().entry(host).or_default().kind = Some(kind);
+        }
+        let named = match named {
+            Ok(bytes) if kind == Some(Host::Files) || (kind.is_none() && was_read) => {
+                return Ok(file(url, bytes));
+            }
+            named => named,
+        };
+        match (self.present(&own, left()), named) {
+            (Ok(Some(_)), Ok(_)) if was_read => {
+                self.stand_in(url, &own, true);
                 Ok(Fetched::LeftOut)
             }
+            (Ok(Some(bytes)), _) => {
+                self.stand_in(url, &own, kind == Some(Host::Site));
+                Ok(file(&own, bytes))
+            }
+            (Ok(None), Err(error)) => Err(anyhow!(
+                "{} has no such file, and {error:#}",
+                live::origin(self.origin)
+            )),
+            (Ok(None), Ok(bytes)) => {
+                let lists = |wanted: &Url| {
+                    sitemap::lists_a_page(&bytes, url, &|page| same_site(page, wanted))
+                };
+                if lists(url) && !lists(self.origin) {
+                    self.elsewhere.borrow_mut().push(url.clone());
+                    return Ok(Fetched::LeftOut);
+                }
+                Ok(file(url, bytes))
+            }
+            (Err(missing), Err(error)) => Err(anyhow!("{missing:#}, and {error:#}")),
+            (Err(missing), Ok(_)) => Err(missing),
         }
     }
 
     fn settle(self, crawl: &mut Crawl, public: &Url) {
         let origin = live::origin(self.origin);
+        let direct = self.direct.into_inner();
+        let (twice, stand_ins): (Vec<StandIn>, Vec<StandIn>) = self
+            .stand_ins
+            .into_inner()
+            .into_iter()
+            .partition(|stand_in| direct.contains(&stand_in.own));
+        let kept = |url: &Url| {
+            same_site(url, public)
+                || stand_ins
+                    .iter()
+                    .any(|stand_in| stand_in.of_a_site && same_site(&stand_in.named, url))
+        };
         for url in self.elsewhere.into_inner() {
             let text = format!("the sitemap {url}, which lists the pages of that site");
-            if same_site(&url, public) {
+            if kept(&url) {
                 crawl
                     .missing
                     .push(format!("{origin} does not have its own copy of {text}"));
@@ -992,20 +1049,33 @@ impl<'a> Sitemaps<'a> {
                 crawl.notes.push(format!("left out {text}"));
             }
         }
-        let mut hosts: BTreeMap<String, usize> = BTreeMap::new();
-        for StandIn {
-            named,
-            own,
-            checked,
-        } in self.stand_ins.into_inner()
-        {
-            let times = crawl.read.iter().filter(|read| *read == own.as_str());
-            if !checked && times.count() > 1 {
-                crawl.missing.push(format!(
-                    "the sitemap {named} cannot be read, and {own} is another sitemap of the site"
+        for StandIn { named, .. } in twice.iter().filter(|twice| twice.of_a_site) {
+            if !kept(named) {
+                crawl.notes.push(format!(
+                    "left out the sitemap {named}, which lists the pages of that site"
                 ));
             }
-            *hosts.entry(live::origin(&named)).or_default() += 1;
+        }
+        let shared = stand_ins.iter().enumerate().filter(|(index, one)| {
+            !one.of_a_site
+                && stand_ins
+                    .iter()
+                    .take(*index)
+                    .any(|other| other.own == one.own && !same_site(&other.named, &one.named))
+        });
+        for one in twice
+            .iter()
+            .filter(|twice| !twice.of_a_site)
+            .chain(shared.map(|(_, one)| one))
+        {
+            crawl.missing.push(format!(
+                "the sitemap {} cannot be read, and {} is another sitemap of the site",
+                one.named, one.own
+            ));
+        }
+        let mut hosts: BTreeMap<String, usize> = BTreeMap::new();
+        for stand_in in &stand_ins {
+            *hosts.entry(live::origin(&stand_in.named)).or_default() += 1;
         }
         for (host, count) in hosts {
             crawl.notes.push(format!(
