@@ -16,6 +16,7 @@ use super::{Comparison, Place, place};
 use crate::limit;
 use crate::proto::Keyword;
 
+const MANY_NAMES: usize = 100;
 const ENUM_TYPE: i32 = 2;
 const JSON_FORMAT: i32 = 6;
 const JSON_NAME: &[i32] = &[998, 1];
@@ -90,9 +91,15 @@ fn by_number<'i>(side: &'i Side<'_>, ty: At) -> Values<'i> {
     output
 }
 
-fn quoted<'n>(names: impl Iterator<Item = &'n &'n str>) -> String {
-    let names: Vec<String> = names.map(|name| quote(name)).collect();
-    names.join(", ")
+fn quoted<'n>(names: impl ExactSizeIterator<Item = &'n &'n str>) -> String {
+    let more = names.len().saturating_sub(MANY_NAMES);
+    let names: Vec<String> = names.take(MANY_NAMES).map(|name| quote(name)).collect();
+    let names = names.join(", ");
+    if more == 0 {
+        names
+    } else {
+        format!("{names} and {more} more")
+    }
 }
 
 fn plural(is_plural: bool) -> &'static str {

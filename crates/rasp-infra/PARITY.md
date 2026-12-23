@@ -64,6 +64,7 @@ The corpus has 240 Terraform and 248 Protobuf repositories. Another run of the s
 - A file that git ignores now, or that a sparse checkout leaves out, is not a deleted file.
 - When the commit has no `.proto` files, nothing can break. buf stops with an error.
 - buf stops at a module with its own copy of a file of `google/protobuf`, with "has a name conflict", and at message sets. rasp compares such modules.
+- When more than 100 enum values with one number change their names, the message has the first 100.
 
 ## Terraform lint
 

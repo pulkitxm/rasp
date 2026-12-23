@@ -24,7 +24,7 @@ const SUBMODULE: &str = "160000";
 pub(super) struct Base {
     files: Memory,
     protos: BTreeSet<String>,
-    absent: HashSet<String>,
+    absent: BTreeSet<String>,
     pub(super) gone: BTreeSet<String>,
 }
 
@@ -33,13 +33,15 @@ type Known = HashMap<(PathBuf, String), Arc<Result<Base, String>>>;
 static KNOWN: Mutex<Option<Known>> = Mutex::new(None);
 
 pub(super) fn base(root: &Path, reference: &str) -> Arc<Result<Base, String>> {
-    let mut known = KNOWN.lock().unwrap_or_else(PoisonError::into_inner);
     let key = (root.to_path_buf(), reference.to_owned());
+    let mut known = KNOWN.lock().unwrap_or_else(PoisonError::into_inner);
     let found = known.get_or_insert_default().entry(key).or_insert_with(|| {
         let base = Base::read(root, reference);
         Arc::new(base.map_err(|error| format!("{error:#}")))
     });
-    Arc::clone(found)
+    let found = Arc::clone(found);
+    drop(known);
+    found
 }
 
 struct Object {
@@ -293,7 +295,7 @@ impl Base {
         !self.protos.is_empty()
     }
 
-    pub(super) fn files<'b>(&'b self, shown: &'b HashSet<String>) -> Old<'b> {
+    pub(super) const fn files<'b>(&'b self, shown: &'b HashSet<String>) -> Old<'b> {
         Old { base: self, shown }
     }
 
@@ -340,7 +342,7 @@ fn is_here(path: &Path) -> bool {
     }
 }
 
-fn ignored(root: &Path, top: &Path, paths: &HashSet<String>) -> Result<HashSet<String>> {
+fn ignored(root: &Path, top: &Path, paths: &BTreeSet<String>) -> Result<HashSet<String>> {
     let mut rules: HashMap<PathBuf, Gitignore> = HashMap::new();
     let mut output = HashSet::new();
     let mut asked = String::new();

@@ -1101,9 +1101,17 @@ def breaking_folders(entry, work, tools):
     return folder, module_roots(new)
 
 
-OWN_LIMITS = re.compile(
-    r"has a name conflict over google\.|MessageSet, which is a legacy|had no \.proto files"
-)
+ONLY_OFFICIAL = {
+    "folders where only buf stops, at a limit of its own": re.compile(
+        r"has a name conflict over google\.|MessageSet, which is a legacy|had no \.proto files"
+    ),
+    "folders where buf needs a plugin or policy that is not there": re.compile(
+        r'plugin "|policy config "'
+    ),
+    "folders that buf accepts only in their workspace": re.compile(
+        r"you must provide the workspace"
+    ),
+}
 KEEP_NAMES = re.compile(r"\.proto$|^buf\.(yaml|work\.yaml|mod|lock)$")
 
 
@@ -1196,10 +1204,13 @@ def check_breaking(entry, work, tools):
             ]
             if official["reason"] or stops:
                 both = official["reason"] and stops
-                own = OWN_LIMITS.search(official["reason"] or "")
                 kind = "folders where both stop" if both else "folders where one stops"
-                if own and not stops:
-                    kind = "folders where only buf stops, at a limit of its own"
+                if not stops:
+                    causes = ONLY_OFFICIAL.items()
+                    reason = official["reason"]
+                    kind = next(
+                        (name for name, own in causes if own.search(reason)), kind
+                    )
                 total[kind] += 1
                 if not both:
                     differences.append([kind, place, official["reason"], stops])

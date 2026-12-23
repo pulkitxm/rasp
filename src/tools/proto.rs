@@ -426,6 +426,73 @@ fn changes(task: &Task<'_>, name: &str, report: buf::Report) -> Vec<Found> {
     output
 }
 
+fn add_changes(
+    task: &Task<'_>,
+    folder: &str,
+    name: &str,
+    compared: Result<buf::Report, String>,
+    linted: &mut Linted,
+) {
+    let report = match compared {
+        Ok(report) => report,
+        Err(reason) => {
+            let hint = if task.module.is_configured {
+                ""
+            } else {
+                ". A buf.yaml tells where its imports start"
+            };
+            let reason = format!("it cannot be compared with `{name}`: {reason}{hint}");
+            linted.lost.push(lost(folder.to_owned(), reason));
+            return;
+        }
+    };
+    for notice in &report.notices {
+        note(format!("{}: {}", notice.path, notice.message));
+    }
+    if let [config, ..] = &report.plugins[..] {
+        note(format!(
+            "the plugins and policies in {config} were not asked for changes since `{name}`"
+        ));
+    }
+    linted.found.extend(changes(task, name, report));
+}
+
+fn ask_plugins(
+    root: &Path,
+    task: &Task<'_>,
+    config: &str,
+    options: &ProtobufLint,
+    linted: &mut Linted,
+) {
+    if options.skip_plugins {
+        note(format!(
+            "the plugins and policies in {config} did not run, because `skip_plugins` is set"
+        ));
+        return;
+    }
+    let wanted = &task.chosen.here;
+    let limits = Limits::per_file(wanted.len());
+    let outcome = BUF.find().map_or_else(
+        || {
+            Err(anyhow!(
+                "its plugins and policies did not run, because rasp does not have them and buf is not installed. Install buf or set RASP_BUF, or accept this with `skip_plugins = true` under `[lint.protobuf]` in rasp.toml"
+            ))
+        },
+        |binary| official(root, &task.module.dir, &binary, limits),
+    );
+    match outcome {
+        Ok(found) => {
+            let found = found.into_iter();
+            linted
+                .found
+                .extend(found.filter(|found| wanted.contains(&found.path)));
+        }
+        Err(error) => linted
+            .lost
+            .push(lost(config.to_owned(), format!("{error:#}"))),
+    }
+}
+
 fn lint_module(
     root: &Path,
     task: &Task<'_>,
@@ -442,7 +509,6 @@ fn lint_module(
     let mut run = Run::default();
     let visible = Arc::clone(shown);
     let disk = Disk::new(root).showing(move |path, is_dir| is_dir || visible.contains(path));
-    let limits = Limits::per_file(wanted.len());
     let work = || match task.base {
         Some((_, base)) => {
             let both = buf::lint_against(&disk, &base.files(shown), input);
@@ -460,30 +526,8 @@ fn lint_module(
         }
     };
     let is_compared = matches!(compared, Some(Ok(_)));
-    match (task.base, compared) {
-        (Some((name, _)), Some(Ok(report))) => {
-            for notice in &report.notices {
-                note(format!("{}: {}", notice.path, notice.message));
-            }
-            if let [config, ..] = &report.plugins[..] {
-                note(format!(
-                    "the plugins and policies in {config} were not asked for changes since `{name}`"
-                ));
-            }
-            run.linted.found.extend(changes(task, name, report));
-        }
-        (Some((name, _)), Some(Err(reason))) => {
-            let hint = if module.is_configured {
-                ""
-            } else {
-                ". A buf.yaml tells where its imports start"
-            };
-            run.linted.lost.push(lost(
-                folder.to_owned(),
-                format!("it cannot be compared with `{name}`: {reason}{hint}"),
-            ));
-        }
-        _ => {}
+    if let (Some((name, _)), Some(compared)) = (task.base, compared) {
+        add_changes(task, folder, name, compared, &mut run.linted);
     }
     let report = match report {
         Ok(report) => report,
@@ -549,34 +593,9 @@ fn lint_module(
                 )
             }),
     );
-    for config in &report.plugins {
+    if let [config, ..] = &report.plugins[..] {
         run.plugins = true;
-        if options.skip_plugins {
-            note(format!(
-                "the plugins and policies in {config} did not run, because `skip_plugins` is set"
-            ));
-            continue;
-        }
-        let outcome = BUF.find().map_or_else(
-            || {
-                Err(anyhow!(
-                    "its plugins and policies did not run, because rasp does not have them and buf is not installed. Install buf or set RASP_BUF, or accept this with `skip_plugins = true` under `[lint.protobuf]` in rasp.toml"
-                ))
-            },
-            |binary| official(root, &module.dir, &binary, limits),
-        );
-        match outcome {
-            Ok(found) => run.linted.found.extend(
-                found
-                    .into_iter()
-                    .filter(|found| wanted.contains(&found.path)),
-            ),
-            Err(error) => run
-                .linted
-                .lost
-                .push(lost(config.clone(), format!("{error:#}"))),
-        }
-        break;
+        ask_plugins(root, task, config, options, &mut run.linted);
     }
     run
 }

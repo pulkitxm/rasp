@@ -168,3 +168,23 @@ fn many_fields_with_one_large_enum_that_moves_are_compared_quickly() {
     assert_eq!(count("FIELD_WIRE_COMPATIBLE_TYPE"), 0);
     assert!(time < Duration::from_secs(20), "{time:?}");
 }
+
+#[test]
+fn many_names_for_one_number_do_not_fill_the_memory() {
+    let side = |name: &str| -> Memory {
+        let values: Vec<String> = (0..20_000).map(|at| format!("{name}{at} = 0;")).collect();
+        let text = format!(
+            "syntax = \"proto3\";\npackage p;\nenum E {{\noption allow_alias = true;\n{}\n}}\n",
+            values.join("\n")
+        );
+        std::iter::once(("a.proto".to_owned(), text)).collect()
+    };
+    let report = breaking(&side("B"), ".", &side("A"), ".").unwrap();
+    let longest = report.findings.iter().map(|finding| finding.message.len());
+    assert!(longest.max().unwrap() < 3000);
+    let first = report
+        .findings
+        .iter()
+        .find(|finding| finding.rule == "ENUM_VALUE_SAME_NAME");
+    assert!(first.unwrap().message.contains(" and 19900 more to "));
+}
