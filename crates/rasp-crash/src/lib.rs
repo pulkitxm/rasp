@@ -400,6 +400,7 @@ pub fn kept(what: &str, path: &Path) -> Option<&'static str> {
 }
 
 fn key(what: &str, path: &Path) -> String {
+    let path: PathBuf = path.components().collect();
     path.to_str().map_or_else(
         || format!("{what}\0\0{path:?}"),
         |path| format!("{what}\0{path}"),
@@ -490,6 +491,18 @@ mod tests {
             path: path.into(),
             reason: "boom".to_owned(),
         }
+    }
+
+    #[test]
+    fn a_kept_value_is_found_by_every_spelling_of_its_path() {
+        let folder = Path::new("a").join("b");
+        assert_eq!(
+            key("x", &folder.join("c/d")),
+            key("x", &folder.join("c").join("d"))
+        );
+        assert_eq!(key("x", Path::new("a//b/./c")), key("x", &folder.join("c")));
+        assert_ne!(key("x", &folder), key("y", &folder));
+        assert_ne!(key("x", &folder), key("x", Path::new("a")));
     }
 
     #[test]

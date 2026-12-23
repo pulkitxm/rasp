@@ -29,6 +29,7 @@ static RESTARTS: AtomicBool = AtomicBool::new(false);
 static STUCK: AtomicBool = AtomicBool::new(false);
 static LEADING: AtomicBool = AtomicBool::new(false);
 static HELD: AtomicBool = AtomicBool::new(false);
+static LET_GO: AtomicBool = AtomicBool::new(false);
 static ANSWERED: AtomicBool = AtomicBool::new(false);
 static FOLDERS: Mutex<Vec<PathBuf>> = Mutex::new(Vec::new());
 static CRASHED: Mutex<Vec<Crash>> = Mutex::new(Vec::new());
@@ -189,7 +190,7 @@ fn crashed(info: &PanicHookInfo<'_>) {
         say(&format!("rasp: {}", line(crash)));
     }
     if let Some(holder) = quiet {
-        HELD.store(false, Ordering::Release);
+        LET_GO.store(true, Ordering::Release);
         holder.thread().unpark();
         drop(holder.join());
     }
@@ -204,6 +205,7 @@ fn stop_printing() -> Option<JoinHandle<()>> {
     let asked = Instant::now();
     while !HELD.load(Ordering::Acquire) {
         if asked.elapsed() >= LONGEST_PRINT {
+            LET_GO.store(true, Ordering::Release);
             return None;
         }
         std::thread::sleep(Duration::from_millis(1));
@@ -214,7 +216,7 @@ fn stop_printing() -> Option<JoinHandle<()>> {
 fn hold_stdout() {
     let _out = std::io::stdout().lock();
     HELD.store(true, Ordering::Release);
-    while HELD.load(Ordering::Acquire) {
+    while !LET_GO.load(Ordering::Acquire) {
         std::thread::park();
     }
 }

@@ -596,8 +596,7 @@ fn group_total(system: &sysinfo::System, leader: u32) -> u64 {
         .fold(0, u64::saturating_add)
 }
 
-fn family(system: &sysinfo::System, leaders: impl Iterator<Item = u32>) -> Vec<sysinfo::Pid> {
-    let mut family: Vec<_> = leaders.map(sysinfo::Pid::from_u32).collect();
+fn family(system: &sysinfo::System, mut family: Vec<sysinfo::Pid>) -> Vec<sysinfo::Pid> {
     loop {
         let children: Vec<_> = system
             .processes()
@@ -619,7 +618,7 @@ fn family(system: &sysinfo::System, leaders: impl Iterator<Item = u32>) -> Vec<s
 
 #[cfg(windows)]
 fn group_total(system: &sysinfo::System, leader: u32) -> u64 {
-    family(system, std::iter::once(leader))
+    family(system, vec![sysinfo::Pid::from_u32(leader)])
         .iter()
         .filter_map(|pid| system.process(*pid))
         .map(sysinfo::Process::memory)
@@ -787,20 +786,29 @@ fn kill_families(leaders: &BTreeSet<u32>) {
 
 #[cfg(unix)]
 fn kill_families(leaders: &BTreeSet<u32>) {
-    if leaders.is_empty() {
-        return;
+    use nix::sys::signal::Signal::{SIGKILL, SIGSTOP};
+
+    let mut found: Vec<_> = leaders
+        .iter()
+        .copied()
+        .map(sysinfo::Pid::from_u32)
+        .collect();
+    let mut stopped = 0;
+    while stopped < found.len() {
+        for member in found.iter().skip(stopped) {
+            signal(member.as_u32(), SIGSTOP);
+        }
+        stopped = found.len();
+        let mut system = sysinfo::System::new();
+        _ = system.refresh_processes_specifics(
+            sysinfo::ProcessesToUpdate::All,
+            true,
+            sysinfo::ProcessRefreshKind::nothing().without_tasks(),
+        );
+        found = family(&system, found);
     }
-    for leader in leaders {
-        signal(*leader, nix::sys::signal::Signal::SIGSTOP);
-    }
-    let mut system = sysinfo::System::new();
-    _ = system.refresh_processes_specifics(
-        sysinfo::ProcessesToUpdate::All,
-        true,
-        sysinfo::ProcessRefreshKind::nothing().without_tasks(),
-    );
-    for member in family(&system, leaders.iter().copied()) {
-        signal(member.as_u32(), nix::sys::signal::Signal::SIGKILL);
+    for member in found {
+        signal(member.as_u32(), SIGKILL);
     }
 }
 
