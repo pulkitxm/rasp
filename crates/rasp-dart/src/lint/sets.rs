@@ -49,6 +49,13 @@ pub(crate) fn is_known(package: &str) -> bool {
     DATA.packages.contains_key(package)
 }
 
+pub(crate) fn has(package: &str, file: &str) -> bool {
+    let releases = DATA.packages.get(package).into_iter().flatten();
+    releases
+        .into_iter()
+        .any(|(_, _, changed)| matches!(changed.get(file), Some(Some(_))))
+}
+
 pub(crate) fn can_need(package: &str, other: &str) -> bool {
     let releases = DATA.packages.get(package);
     releases

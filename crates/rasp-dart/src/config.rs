@@ -659,7 +659,10 @@ impl Search<'_> {
                 self.notes = known;
                 first.get_or_insert_with(|| include.clone());
                 match &mut blocking {
-                    Some(blocking) => blocking.retain(|include| impossible.contains(include)),
+                    Some(blocking) => {
+                        let impossible: HashSet<String> = impossible.into_iter().collect();
+                        blocking.retain(|include| impossible.contains(include));
+                    }
                     None => blocking = Some(impossible),
                 }
             } else if let Some(settings) = &mut found {
@@ -986,7 +989,8 @@ impl Search<'_> {
             Origin::Set(set) if set.is_from(package) => set.beside(file),
             _ => {
                 let is_known = sets::is_known(package);
-                let is_lost = !is_known || self.lost.contains(include);
+                let wanted = format!("{package}/{file}");
+                let is_lost = !sets::has(package, file) || self.lost.contains(&wanted);
                 if is_known {
                     for file in self.cache.projects.damaged(self.directory)? {
                         _ = self.notes.insert(Note::DamagedProject { file });
@@ -1006,7 +1010,7 @@ impl Search<'_> {
                 let release = self.choose(package);
                 let set = release.and_then(|release| release.file(file));
                 if set.is_none() {
-                    self.impossible.push(include.to_owned());
+                    self.impossible.push(wanted);
                 }
                 set
             }
@@ -1264,6 +1268,35 @@ mod tests {
                 serde_yaml_ng::to_string(&every).unwrap(),
                 "{all:?}"
             );
+        }
+    }
+
+    #[test]
+    fn sets_that_no_version_has_are_left_out_together() {
+        let missing: Vec<String> = (0..1_000)
+            .map(|n| format!("package:lints/x{n}.yaml"))
+            .collect();
+        let spelled: Vec<String> = (0..1_000)
+            .map(|n| {
+                let dots = "./".repeat(n);
+                format!("package:very_good_analysis/{dots}analysis_options.11.1.0.yaml")
+            })
+            .collect();
+        for includes in [missing, spelled] {
+            let dir = tempfile::tempdir().unwrap();
+            let options = format!("include: [{}]\n", includes.join(", "));
+            write(
+                dir.path(),
+                &[
+                    (OPTIONS, &options),
+                    (
+                        "pubspec.yaml",
+                        "name: app\ndev_dependencies: {very_good_analysis: 1.0.0}\n",
+                    ),
+                ],
+            );
+            let settings = settings_within(60, dir.path()).unwrap();
+            assert_eq!(settings.lint_notes.len(), includes.len());
         }
     }
 
