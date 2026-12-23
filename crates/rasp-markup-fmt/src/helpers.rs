@@ -326,11 +326,12 @@ pub(crate) fn allows_regex(before: &str, after: &str) -> bool {
     match before.strip_prefix(rest) {
         Some("") => {
             before.is_empty()
-                || before.ends_with("=>")
+                || before.ends_with("...")
                 || before.ends_with([
                     '(', '[', '{', ',', ';', ':', '=', '!', '?', '&', '|', '^', '~', '+', '-', '*',
-                    '%',
+                    '%', '<',
                 ])
+                || ends_with_statement_head(before)
         }
         Some(name) => {
             !rest.ends_with('.')
@@ -354,6 +355,37 @@ pub(crate) fn allows_regex(before: &str, after: &str) -> bool {
         }
         None => false,
     }
+}
+
+/// Whether `code` ends with the `(...)` of a statement that takes another one, not with a value in parens.
+fn ends_with_statement_head(code: &str) -> bool {
+    let mut depth = 0_usize;
+    let open = code.ends_with(')').then(|| {
+        code.bytes().rposition(|byte| {
+            match byte {
+                b')' => depth += 1,
+                b'(' => depth -= 1,
+                _ => {}
+            }
+            depth == 0
+        })
+    });
+    let Some(before) = open.flatten().and_then(|open| code.get(..open)) else {
+        return false;
+    };
+    let before = before.trim_end();
+    // `{:else if (a) / b}`
+    if before
+        .strip_suffix("if")
+        .is_some_and(|rest| rest.trim_end().ends_with(":else"))
+    {
+        return false;
+    }
+    ["if", "while", "for", "with"].iter().any(|keyword| {
+        before.strip_suffix(keyword).is_some_and(|rest| {
+            !rest.ends_with(|c: char| c.is_alphanumeric() || matches!(c, '_' | '$' | '.' | '#'))
+        })
+    })
 }
 
 pub(crate) fn regex_len(line: &str) -> Option<usize> {
