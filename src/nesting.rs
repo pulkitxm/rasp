@@ -1,4 +1,6 @@
-use crate::fmt::depth;
+use memchr::memmem;
+
+use crate::fmt::depth::{self, Patterns};
 
 const MAX_NESTING: usize = 20_000;
 const MAX_PYTHON_NESTING: usize = 10_000;
@@ -22,12 +24,33 @@ fn reason(levels: usize) -> String {
 }
 
 fn nesting(script: &[u8], jsx: bool) -> usize {
-    let start = script.get(..start_of_the_rest(script)).unwrap_or(script);
-    let (deepest, open) = depth::script(start, jsx, MAX_NESTING);
-    if open <= HARMLESS_NESTING {
-        return deepest;
+    let patterns = patterns(script);
+    if patterns == Patterns::None {
+        let start = script.get(..start_of_the_rest(script)).unwrap_or(script);
+        let (deepest, open) = depth::script(start, jsx, patterns, MAX_NESTING);
+        if open <= HARMLESS_NESTING {
+            return deepest;
+        }
     }
-    depth::script(script, jsx, MAX_NESTING).0
+    depth::script(script, jsx, patterns, MAX_NESTING).0
+}
+
+fn patterns(script: &[u8]) -> Patterns {
+    if script.len() <= MAX_NESTING {
+        return Patterns::None;
+    }
+    let many = |found: usize| found > MAX_NESTING;
+    let literals = many(memchr::memchr_iter(b'(', script).count());
+    let escaped = |code: &[u8]| memmem::find_iter(script, code).count();
+    if memmem::find(script, b"RegExp").is_some()
+        && (literals || many(escaped(b"28") + escaped(b"50")))
+    {
+        Patterns::LiteralsAndStrings
+    } else if literals {
+        Patterns::Literals
+    } else {
+        Patterns::None
+    }
 }
 
 fn start_of_the_rest(script: &[u8]) -> usize {

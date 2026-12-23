@@ -17,6 +17,7 @@ test = false
 doctest = false
 
 [dependencies]
+memchr = { version = "2.8.2" }
 oxc_allocator = { version = "=0.163.0", features = ["fixed_size", "pool"] }
 oxc_ast = { version = "=0.163.0" }
 oxc_ast_visit = { version = "=0.163.0", features = ["serialize"] }

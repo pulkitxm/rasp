@@ -44,6 +44,54 @@ fn printed(output: &Output) -> String {
         .concat()
 }
 
+#[test]
+fn patterns_that_are_too_deep_are_named_and_the_rest_is_linted() {
+    let groups = |open: &str, close: &str| open.repeat(900_000) + "a" + &close.repeat(900_000);
+    let literal = format!("x = /{}/;\n", groups("(", ")"));
+    let text = format!("x = new RegExp(\"{}\");\n", groups("(", ")"));
+    let escaped = format!("x = RegExp('{}');\n", groups("\\x28", "\\x29"));
+    let dir = project(&[
+        ("literal.js", &literal),
+        ("text.js", &text),
+        ("escaped.js", &escaped),
+        ("flat.js", "debugger;\n"),
+    ]);
+    let output = rasp(dir.path(), &["lint", "--format", "json"], "");
+    let text = printed(&output);
+    assert_eq!(output.status.code(), Some(1), "{text}");
+    let reason = "nested more than 20000 levels deep, too deep to lint";
+    assert_eq!(text.matches(reason).count(), 3, "{text}");
+    assert!(text.contains("no-debugger"), "{text}");
+}
+
+#[test]
+#[cfg(target_os = "linux")]
+fn a_limited_address_space_is_enough_for_an_ordinary_project() {
+    let dir = project(&[
+        ("a.js", "debugger;\n"),
+        ("b.py", "import os\n"),
+        ("c.json", "{ \"a\": 1 }\n"),
+    ]);
+    for limit in [3_000_000, 4_000_000, 6_000_000, 16_000_000] {
+        for (command, expected) in [("fmt --check .", 0), ("lint .", 1), ("check .", 0)] {
+            let output = Command::new("sh")
+                .arg("-c")
+                .arg(format!("ulimit -v {limit} && exec \"$0\" {command}"))
+                .arg(env!("CARGO_BIN_EXE_rasp"))
+                .env("RAYON_NUM_THREADS", "4")
+                .current_dir(dir.path())
+                .output()
+                .unwrap();
+            let text = printed(&output);
+            assert_eq!(
+                output.status.code(),
+                Some(expected),
+                "{limit} {command}: {text}"
+            );
+        }
+    }
+}
+
 fn translated(levels: usize) -> tempfile::TempDir {
     let source = format!(
         "import {{ t }} from \"i18next\";\nt(\"a\");\nx = {}1{};\n",

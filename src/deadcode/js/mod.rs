@@ -1576,7 +1576,7 @@ fn html_entries(root_dir: &Path, ws: &Ws) -> Pages {
                 continue;
             };
             let dir = path.parent().unwrap_or(root);
-            let page = html::page(&text);
+            let page = html::page(&path, &text);
             globs.extend(page.globs.iter().map(|glob| {
                 let patterns: Vec<String> = glob
                     .iter()

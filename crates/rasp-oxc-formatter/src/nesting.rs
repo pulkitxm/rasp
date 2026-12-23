@@ -49,5 +49,5 @@ pub fn too_deep(program: &Program<'_>) -> Option<String> {
     let mut nesting = Nesting::default();
     nesting.visit_program(program);
     (nesting.deepest > MAX_NESTING)
-        .then(|| format!("nested more than {MAX_NESTING} levels deep, too deep to format"))
+        .then(|| format!("the syntax tree is more than {MAX_NESTING} levels deep, too deep to format"))
 }

@@ -349,6 +349,7 @@ pub(crate) fn script_source(path: &Path, source: &str) -> String {
 
 pub(crate) fn config_aliases(path: &Path, source: &str) -> Vec<(String, String)> {
     let allocator = Allocator::default();
+    let source = shallow(path, source);
     let ret = Parser::new(&allocator, source, source_type(path)).parse();
     let mut finder = AliasFinder::default();
     finder.visit_program(&ret.program);

@@ -61,6 +61,34 @@ fn scripts_that_are_too_deep_stop_the_analysis_before_anything_is_removed() {
 }
 
 #[test]
+fn a_deep_config_or_page_is_named() {
+    let deep = format!("x = {}1{};", "[".repeat(DEPTH), "]".repeat(DEPTH));
+    let config =
+        format!("export default {{ resolve: {{ alias: {{ \"@\": \"./src\" }} }} }};\n{deep}\n");
+    let page = format!("<script type=\"module\">{deep}</script>\n");
+    for (file, text) in [("vite.config.js", &config), ("index.html", &page)] {
+        let dir = tempfile::tempdir().unwrap();
+        write(
+            dir.path(),
+            &[
+                (
+                    "package.json",
+                    "{\"name\":\"a\",\"main\":\"index.js\",\"devDependencies\":{\"vite\":\"7\"}}\n",
+                ),
+                ("index.js", "1;\n"),
+                (file, text),
+            ],
+        );
+        let (code, text) = deadcode(dir.path(), &[]);
+        assert_eq!(code, Some(2), "{file}: {text}");
+        assert!(
+            text.contains(&format!("{file} is nested more than 20000 levels deep")),
+            "{file}: {text}"
+        );
+    }
+}
+
+#[test]
 fn python_that_is_too_deep_stops_the_analysis() {
     for deep in [
         format!("x = {}1{}\n", "[".repeat(DEPTH), "]".repeat(DEPTH)),

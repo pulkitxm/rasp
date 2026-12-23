@@ -1,37 +1,64 @@
 use std::io;
-use std::sync::{Arc, Mutex, PoisonError};
-use std::thread::{Builder, scope};
-
-use rayon::{ThreadBuilder, ThreadPool, ThreadPoolBuildError, ThreadPoolBuilder};
+use std::sync::LazyLock;
+use std::thread::{Builder, available_parallelism, scope};
 
 pub const SMALLEST: usize = 64 << 20;
-const SIZES: [usize; 2] = [1 << 30, SMALLEST];
+#[cfg(target_pointer_width = "64")]
+const LARGE: [usize; 2] = [4 << 30, 1 << 30];
+#[cfg(not(target_pointer_width = "64"))]
+const LARGE: [usize; 0] = [];
+#[cfg(target_pointer_width = "64")]
+const RESERVED_AT_MOST: usize = 256 << 30;
+#[cfg(not(target_pointer_width = "64"))]
+const RESERVED_AT_MOST: usize = 0;
 
-pub fn pool(threads: usize) -> Result<ThreadPool, ThreadPoolBuildError> {
-    ThreadPoolBuilder::new()
-        .num_threads(threads)
-        .spawn_handler(start)
-        .build()
+static LARGEST: LazyLock<usize> = LazyLock::new(|| {
+    let starts = |size: &usize| {
+        let thread = Builder::new().stack_size(*size).spawn(|| {});
+        thread.is_ok_and(|thread| thread.join().is_ok())
+    };
+    if is_limited() {
+        SMALLEST
+    } else {
+        LARGE.into_iter().find(starts).unwrap_or(SMALLEST)
+    }
+});
+
+#[cfg(target_os = "linux")]
+fn is_limited() -> bool {
+    let read = |file| std::fs::read_to_string(file).unwrap_or_default();
+    has_limit(
+        &read("/proc/self/limits"),
+        &read("/proc/sys/vm/overcommit_memory"),
+    )
 }
 
-pub fn global_pool(threads: usize) -> Result<(), ThreadPoolBuildError> {
-    ThreadPoolBuilder::new()
-        .num_threads(threads)
-        .spawn_handler(start)
-        .build_global()
+#[cfg(not(target_os = "linux"))]
+const fn is_limited() -> bool {
+    false
 }
 
-fn start(thread: ThreadBuilder) -> io::Result<()> {
-    let thread = Arc::new(Mutex::new(Some(thread)));
-    first_that_starts(&mut |size| {
-        let thread = Arc::clone(&thread);
-        drop(Builder::new().stack_size(size).spawn(move || {
-            if let Some(thread) = take(&thread) {
-                thread.run();
-            }
-        })?);
-        Ok(())
-    })
+#[cfg(any(target_os = "linux", test))]
+fn has_limit(limits: &str, overcommit: &str) -> bool {
+    let address_space = limits
+        .lines()
+        .find_map(|line| line.strip_prefix("Max address space"))
+        .and_then(|line| line.split_whitespace().next());
+    address_space != Some("unlimited") || overcommit.trim() == "2"
+}
+
+#[must_use]
+pub fn size(threads: usize) -> usize {
+    let threads = if threads == 0 {
+        available_parallelism().map_or(1, usize::from)
+    } else {
+        threads
+    };
+    LARGE
+        .into_iter()
+        .filter(|size| *size <= *LARGEST)
+        .find(|size| threads.saturating_mul(*size) <= RESERVED_AT_MOST)
+        .unwrap_or(SMALLEST)
 }
 
 pub fn run<T: Send>(run: impl FnOnce() -> T + Send) -> io::Result<T> {
@@ -42,71 +69,55 @@ pub fn run<T: Send>(run: impl FnOnce() -> T + Send) -> io::Result<T> {
 }
 
 fn run_once(run: &mut (dyn FnMut() + Send)) -> io::Result<()> {
-    let run = Mutex::new(run);
     scope(|scope| {
-        first_that_starts(&mut |size| {
-            Builder::new()
-                .stack_size(size)
-                .spawn_scoped(scope, || {
-                    run.lock().unwrap_or_else(PoisonError::into_inner)();
-                })?
-                .join()
-                .unwrap_or_else(|panic| std::panic::resume_unwind(panic));
-            Ok(())
-        })
+        Builder::new()
+            .stack_size(size(1))
+            .spawn_scoped(scope, run)?
+            .join()
+            .unwrap_or_else(|panic| std::panic::resume_unwind(panic));
+        Ok(())
     })
-}
-
-fn take<T>(slot: &Mutex<Option<T>>) -> Option<T> {
-    slot.lock().unwrap_or_else(PoisonError::into_inner).take()
-}
-
-fn first_that_starts(start: &mut dyn FnMut(usize) -> io::Result<()>) -> io::Result<()> {
-    let mut result = Ok(());
-    for size in SIZES {
-        result = start(size);
-        if result.is_ok() {
-            break;
-        }
-    }
-    result
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{SMALLEST, first_that_starts, pool, run};
-
-    fn deep(levels: usize) -> usize {
-        let used = std::hint::black_box([levels; 64]);
-        if levels == 0 {
-            0
-        } else {
-            1 + deep(levels - 1) + used.len() - 64
-        }
-    }
+    use super::{SMALLEST, has_limit, size};
 
     #[test]
+    #[cfg(all(target_os = "linux", target_pointer_width = "64"))]
     fn code_that_needs_more_than_the_smallest_stack_runs() {
+        fn deep(levels: usize) -> usize {
+            let used = std::hint::black_box([levels; 64]);
+            if levels == 0 {
+                0
+            } else {
+                1 + deep(levels - 1) + used.len() - 64
+            }
+        }
         let levels = SMALLEST / 256;
-        assert_eq!(run(move || deep(levels)).unwrap(), levels);
-        let pool = pool(2).unwrap();
-        assert_eq!(pool.current_num_threads(), 2);
-        assert_eq!(pool.install(|| deep(levels)), levels);
+        assert_eq!(super::run(move || deep(levels)).unwrap(), levels);
     }
 
     #[test]
-    fn a_smaller_stack_is_tried_when_the_large_one_is_refused() {
-        let mut sizes = Vec::new();
-        let result = first_that_starts(&mut |size| {
-            sizes.push(size);
-            if size > SMALLEST {
-                Err(std::io::Error::other("refused"))
-            } else {
-                Ok(())
-            }
-        });
-        assert!(result.is_ok());
-        assert_eq!(sizes, [1 << 30, SMALLEST]);
-        assert!(first_that_starts(&mut |_| Err(std::io::Error::other("refused"))).is_err());
+    fn many_threads_get_small_stacks() {
+        assert_eq!(size(100_000), SMALLEST);
+        assert!(size(1) >= SMALLEST);
+        assert_eq!(super::run(|| 1).unwrap(), 1);
+    }
+
+    #[test]
+    fn a_limit_of_the_address_space_is_seen() {
+        let limits = |soft: &str| {
+            format!(
+                "Limit                     Soft Limit           Hard Limit           Units     \n\
+                 Max cpu time              unlimited            unlimited            seconds   \n\
+                 Max address space         {soft:<20} unlimited            bytes     \n"
+            )
+        };
+        assert!(!has_limit(&limits("unlimited"), "0\n"));
+        assert!(!has_limit(&limits("unlimited"), "1\n"));
+        assert!(has_limit(&limits("unlimited"), "2\n"));
+        assert!(has_limit(&limits("16384000000"), "0\n"));
+        assert!(has_limit("", ""));
     }
 }

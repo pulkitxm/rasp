@@ -268,8 +268,14 @@ fn worker_threads() -> usize {
         .min(MAX_THREADS)
 }
 
-static WORKERS: LazyLock<Result<rayon::ThreadPool, String>> =
-    LazyLock::new(|| rasp_write::stack::pool(worker_threads()).map_err(|error| error.to_string()));
+static WORKERS: LazyLock<Result<rayon::ThreadPool, String>> = LazyLock::new(|| {
+    let threads = worker_threads();
+    rayon::ThreadPoolBuilder::new()
+        .num_threads(threads)
+        .stack_size(rasp_write::stack::size(threads))
+        .build()
+        .map_err(|error| error.to_string())
+});
 
 pub(crate) fn on_large_stacks<T: Send>(work: impl FnOnce() -> T + Send) -> Result<T> {
     match &*WORKERS {

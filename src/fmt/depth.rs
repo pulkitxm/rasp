@@ -27,8 +27,16 @@ pub(crate) fn nesting(text: &str, syntax: Syntax) -> usize {
     }
 }
 
-pub(crate) fn script(bytes: &[u8], jsx: bool, limit: usize) -> (usize, usize) {
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Patterns {
+    None,
+    Literals,
+    LiteralsAndStrings,
+}
+
+pub(crate) fn script(bytes: &[u8], jsx: bool, patterns: Patterns, limit: usize) -> (usize, usize) {
     let mut script = Script::new(bytes, 0, jsx);
+    script.patterns = patterns;
     script.scan(false, limit);
     (script.deepest, script.total)
 }
@@ -80,6 +88,24 @@ fn skip_quoted(bytes: &[u8], start: usize) -> usize {
         }
     }
     index
+}
+
+fn groups(text: &[u8]) -> usize {
+    const OPEN: [&[u8]; 4] = [b"\\x28", b"\\u0028", b"\\u{28}", b"\\50"];
+    const CLOSE: [&[u8]; 4] = [b"\\x29", b"\\u0029", b"\\u{29}", b"\\51"];
+    let mut open: usize = 0;
+    let mut deepest = 0;
+    for at in memchr::memchr3_iter(b'(', b')', b'\\', text) {
+        let rest = text.get(at..).unwrap_or_default();
+        let is = |escapes: [&[u8]; 4]| escapes.iter().any(|escape| rest.starts_with(escape));
+        if rest.starts_with(b"(") || is(OPEN) {
+            open += 1;
+            deepest = deepest.max(open);
+        } else if rest.starts_with(b")") || is(CLOSE) {
+            open = open.saturating_sub(1);
+        }
+    }
+    deepest
 }
 
 fn find(bytes: &[u8], from: usize, needle: &[u8]) -> Option<usize> {
@@ -869,6 +895,7 @@ struct Script<'b> {
     ended_operand: bool,
     newline: bool,
     pending_head: bool,
+    patterns: Patterns,
 }
 
 #[derive(Clone, Copy)]
@@ -916,7 +943,13 @@ impl<'b> Script<'b> {
             ended_operand: false,
             newline: false,
             pending_head: false,
+            patterns: Patterns::None,
         }
+    }
+
+    fn measure(&mut self, from: usize, to: usize) {
+        let text = self.bytes.get(from..to).unwrap_or_default();
+        self.deepest = self.deepest.max(groups(text));
     }
 
     const fn code(close: u8, head: bool) -> Frame {
@@ -1193,6 +1226,9 @@ impl<'b> Script<'b> {
             }
             index += 1;
         }
+        if self.patterns != Patterns::None {
+            self.measure(self.index, index);
+        }
         self.index = index + 1;
         while self.peek(0).is_some_and(|c| c.is_ascii_alphabetic()) {
             self.index += 1;
@@ -1276,11 +1312,19 @@ impl<'b> Script<'b> {
                 if newline && self.ended_operand {
                     self.end_statement();
                 }
-                self.index = skip_quoted(self.bytes, self.index);
+                let end = skip_quoted(self.bytes, self.index);
+                if self.patterns == Patterns::LiteralsAndStrings {
+                    self.measure(self.index, end);
+                }
+                self.index = end;
                 self.operand();
             }
             b'`' => {
                 self.index += 1;
+                if self.patterns == Patterns::LiteralsAndStrings {
+                    let end = find(self.bytes, self.index, b"`").unwrap_or(self.bytes.len());
+                    self.measure(self.index, end);
+                }
                 self.push(Frame::Template);
             }
             b'(' | b'[' | b'{' => {

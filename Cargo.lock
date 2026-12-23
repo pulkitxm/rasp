@@ -4862,6 +4862,7 @@ dependencies = [
  "bpaf",
  "cow-utils",
  "ignore",
+ "memchr",
  "oxc-schemars",
  "oxc_allocator",
  "oxc_ast",
@@ -4947,7 +4948,6 @@ name = "rasp-write"
 version = "0.1.6"
 dependencies = [
  "nix 0.32.0",
- "rayon",
  "tempfile",
  "winsafe",
  "xattr",

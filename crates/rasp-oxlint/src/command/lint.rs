@@ -155,7 +155,10 @@ impl LintCommand {
 
         RAYON_INIT
             .get_or_init(|| {
-                oxc_linter::stack::global_pool(thread_count)
+                rayon::ThreadPoolBuilder::new()
+                    .num_threads(thread_count)
+                    .stack_size(oxc_linter::stack::size(thread_count))
+                    .build_global()
                     // A pool that is already there has no source error, and is used as it is.
                     .or_else(|error| {
                         std::error::Error::source(&error).map_or(Ok(()), |_| Err(error.to_string()))
