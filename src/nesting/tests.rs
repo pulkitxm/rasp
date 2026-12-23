@@ -76,3 +76,17 @@ fn brackets_that_could_fill_every_stack_are_counted_without_reading_the_code() {
     let flat = "x([{ a: '(' }], ')');\n";
     assert!(!may_overflow(large(flat).as_bytes()));
 }
+
+#[test]
+fn every_level_needs_a_byte_between_words() {
+    for level in [
+        "[", "typeof ", "a?", "a=>", "if(a)", "<a>", "a.", "\\050", "-",
+    ] {
+        let bytes = super::bytes_between_words(level.repeat(1000).as_bytes());
+        assert!((1000..=3000).contains(&bytes), "{level} has {bytes}");
+    }
+    assert_eq!(
+        super::bytes_between_words("a\u{e9}1".repeat(1000).as_bytes()),
+        0
+    );
+}

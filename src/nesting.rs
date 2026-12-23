@@ -11,14 +11,28 @@ const STACK_OF_THE_REST: usize = 48 << 20;
 const STACK_OF_A_BRACKET: usize = 2400;
 const STACK_OF_AN_OPERATOR: usize = 1100;
 const STACK_OF_A_LETTER: usize = 100;
+const AT_ONCE: usize = 255;
 
 pub(crate) fn script_too_deep(script: &[u8], jsx: bool) -> Option<String> {
-    let too_deep = nesting(script, jsx) > MAX_NESTING || may_overflow(script);
+    let too_deep = bytes_between_words(script) > MAX_NESTING
+        && (nesting(script, jsx) > MAX_NESTING || may_overflow(script));
     too_deep.then(|| reason(MAX_NESTING))
 }
 
+fn bytes_between_words(text: &[u8]) -> usize {
+    let is_between =
+        |byte: u8| !(byte.is_ascii_digit() | (byte | 0x20).is_ascii_lowercase() | (byte >= 0x80));
+    text.chunks(AT_ONCE)
+        .map(|part| {
+            let found = |sum, byte: &u8| sum + u8::from(is_between(*byte));
+            usize::from(part.iter().fold(0, found))
+        })
+        .sum()
+}
+
 pub(crate) fn may_overflow(script: &[u8]) -> bool {
-    if script.len().saturating_mul(STACK_OF_A_BRACKET) <= stack::size(0) {
+    let most = script.len().saturating_mul(STACK_OF_A_BRACKET);
+    if most <= stack::SMALLEST || most <= stack::size(0) {
         return false;
     }
     let mut open: usize = 0;
@@ -37,8 +51,9 @@ pub(crate) fn may_overflow(script: &[u8]) -> bool {
 }
 
 pub(crate) fn python_too_deep(source: &str) -> Option<String> {
-    (depth::nesting(source, depth::Syntax::Python) > MAX_PYTHON_NESTING)
-        .then(|| reason(MAX_PYTHON_NESTING))
+    let too_deep = bytes_between_words(source.as_bytes()) > MAX_PYTHON_NESTING
+        && depth::nesting(source, depth::Syntax::Python) > MAX_PYTHON_NESTING;
+    too_deep.then(|| reason(MAX_PYTHON_NESTING))
 }
 
 fn reason(levels: usize) -> String {
@@ -76,7 +91,6 @@ fn patterns(script: &[u8]) -> Patterns {
 }
 
 fn start_of_the_rest(script: &[u8]) -> usize {
-    const AT_ONCE: usize = 255;
     if script.len() * STACK_OF_A_BRACKET <= STACK_OF_THE_REST {
         return 0;
     }
