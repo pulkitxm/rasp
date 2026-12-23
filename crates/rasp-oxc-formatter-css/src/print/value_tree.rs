@@ -130,6 +130,7 @@ fn tokenize(source: &str, variant: CssVariant) -> Option<SmallVec<[Token; 24]>> 
             }
             b'@' => (TokenKind::AtWord, scan(bytes, start + 1, &AT_WORD_END)),
             b'\\' => (TokenKind::Word, start + 1),
+            b'`' => return None,
             b'-' if bytes.get(start + 1) == Some(&b'-') => (TokenKind::Word, start + 2),
             b'/' if in_url && bytes.get(start + 1) == Some(&b'*') => return None,
             b'/' if bytes.get(start + 1) == Some(&b'*') => {

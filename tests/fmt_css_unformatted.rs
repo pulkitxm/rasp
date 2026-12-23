@@ -591,3 +591,13 @@ fn a_call_after_a_division_stays_a_call() {
 }
 ");
 }
+
+#[test]
+fn the_javascript_in_a_less_value_is_kept() {
+    check(
+        "a.less",
+        "@a:~`\"@{b}\".split(/a,b|[+-]/)`;
+@c:~`foo( 1,2 )`;
+",
+    );
+}

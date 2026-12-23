@@ -291,6 +291,9 @@ fn push_word<'a>(word: &'a str, nodes: &mut Vec<Node<'a>>) {
 }
 
 fn parse(source: &str) -> Option<Vec<Vec<Node<'_>>>> {
+    if memchr::memchr(b'`', source.as_bytes()).is_some() {
+        return None;
+    }
     let tokens = tokenize(source)?;
     Parser { source, tokens, position: 0 }.selectors(false)
 }
