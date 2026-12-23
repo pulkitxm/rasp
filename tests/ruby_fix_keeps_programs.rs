@@ -263,7 +263,7 @@ fn a_rubocop_that_writes_a_file_itself_is_reported() {
     .unwrap();
     std::fs::set_permissions(&fake, std::fs::Permissions::from_mode(0o755)).unwrap();
     let project = dir.path().join("project");
-    std::fs::create_dir(&project).unwrap();
+    std::fs::create_dir_all(&project).unwrap();
     std::fs::write(project.join("a.rb"), "puts 'a'\n").unwrap();
     let output = Command::new(env!("CARGO_BIN_EXE_rasp"))
         .args(["lint", "--fix", "a.rb"])
