@@ -116,6 +116,7 @@ tool does. `tests/java_lint_parity.rs` compares both paths in CI.
 
 The rules of `google_checks.xml` are written from the public description of the rules and from the
 output of the official 14.5.0 binary. No checkstyle source, test or message text is used.
+`ORIGIN.md` names the documentation of every module and has the audit against the Checkstyle source.
 The comparison is the set of file, line, column and rule. The official tool prints more lines than there
 are places, because it reports some places twice for one rule, such as a `<p>` with two faults.
 rasp mostly prints one line for such a place.
