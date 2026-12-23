@@ -460,8 +460,23 @@ fn sql_that_starts_like_a_command_of_sqlplus_stays_sql() {
 fn commands_of_psql_are_no_sign_of_mysql() {
     let module = "module m\n\ngo 1.22\n\nrequire github.com/go-sql-driver/mysql v1.8.1\n";
     let dir = project(&[("go.mod", module), ("a.sql", "\\d t\nSELECT 1;\n")]);
-    let found = unread(dir.path());
-    assert!(found.iter().any(|line| line.contains("a.sql")), "{found:?}");
+    assert_eq!(unread(dir.path()), Vec::<String>::new());
+    let said = note(dir.path());
+    assert!(said.contains("chose postgres for 1 file"), "{said}");
+}
+
+#[test]
+fn a_driver_of_another_part_of_the_project_is_only_a_guess() {
+    let module = "module m\n\ngo 1.22\n\nrequire github.com/mattn/go-sqlite3 v1.14.0\n";
+    let system = "ALTER SYSTEM SET work_mem = 30;\n";
+    let dir = project(&[("tool/go.mod", module), ("docker/a.sql", system)]);
+    assert_eq!(unread(dir.path()), Vec::<String>::new());
+    let said = note(dir.path());
+    assert!(said.contains("chose postgres for 1 file"), "{said}");
+    let pom = "<artifactId>mysql-connector-j</artifactId>\n";
+    let other = "CREATE TABLE t (a INT, b LONG VARBINARY, PRIMARY KEY (a));\n";
+    let dir = project(&[("app/pom.xml", pom), ("init/tables.sql", other)]);
+    assert_eq!(unread(dir.path()), Vec::<String>::new());
 }
 
 #[test]

@@ -98,7 +98,7 @@ impl Reader<'_> {
             }
         }
         let hint = template::hint(text);
-        let is_a_guess = !is_set && choices.first().is_none_or(Choice::is_a_guess);
+        let is_a_guess = !is_set && choices.first().is_none_or(|choice| choice.is_a_guess);
         let mut furthest: Option<(usize, Settings, Option<DialectKind>)> = None;
         let mut read_more = |choice: Option<&Choice>| -> Result<Option<T>> {
             let settings = choice.map_or_else(|| settings.clone(), |choice| chosen(choice.dialect));
