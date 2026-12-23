@@ -20,7 +20,10 @@ use oxc_formatter_core::{
 };
 use oxc_htmlish_parser::{
     Span,
-    ast::{AstroElement, AstroExpressionKind, Attribute, AttributeKind, NodeId, NodeKind, Quote},
+    ast::{
+        AstroElement, AstroExpressionKind, Attribute, AttributeKind, Element, NodeId, NodeKind,
+        Quote,
+    },
 };
 
 use super::{
@@ -64,7 +67,7 @@ pub fn write_template<'a>(t: &'a Tree<'a>, skip: usize, f: &mut HtmlishFormatter
     }
 }
 
-/// Writes node `id` as written, a hole: an element whose name JSX cannot read.
+/// Writes node `id` as written, a hole: an element whose name JSX cannot read, or with a comment beside it.
 fn as_written<'a>(
     t: &'a Tree<'a>,
     id: NodeId,
@@ -106,6 +109,34 @@ fn written(t: &Tree<'_>, id: NodeId) -> Span {
     Span::new(start, start + raw.len() as u32)
 }
 
+/// `/* c */ // d⏎`
+fn is_only_comments(source: &str) -> bool {
+    let mut rest = source.trim_ascii_start();
+    while !rest.is_empty() {
+        let after = if let Some(comment) = rest.strip_prefix("/*") {
+            comment.split_once("*/")
+        } else if let Some(comment) = rest.strip_prefix("//") {
+            Some(comment.split_once(['\r', '\n']).unwrap_or_default())
+        } else {
+            None
+        };
+        let Some((_, after)) = after else { return false };
+        rest = after.trim_ascii_start();
+    }
+    true
+}
+
+/// `</* c */p>`, `</ /* c */ p>` or `</p /* c */>`.
+fn has_comment_beside_name(el: &Element<'_>, source: &str) -> bool {
+    let is_written = |from: u32, to: u32| {
+        from < to && !Span::new(from, to).slice(source).trim_ascii().is_empty()
+    };
+    is_written(el.start_tag.start + 1, el.name.start)
+        || el.end_tag.is_some_and(|tag| {
+            tag.ignored.is_some() || is_written(tag.span.start + 2, tag.name.start)
+        })
+}
+
 fn has_end_tag(t: &Tree<'_>, id: NodeId) -> bool {
     t.element(id).is_some_and(|el| el.end_tag.is_some())
 }
@@ -121,7 +152,9 @@ fn node<'a>(t: &'a Tree<'a>, id: NodeId, s: &mut JsText<'a>, f: &mut HtmlishForm
         NodeKind::Element(el) => {
             // The compiler of these rules reads no more than a name in an end tag, and JSX has no place for it:
             // an end tag without its `>` takes in the next tag (`</span⏎<Icon name="a" />`)
-            if let Some(ignored) = el.end_tag.and_then(|tag| tag.ignored) {
+            if let Some(ignored) = el.end_tag.and_then(|tag| tag.ignored)
+                && !is_only_comments(ignored.slice(source))
+            {
                 f.context_mut().set_syntax_error(
                     OxcDiagnostic::error("Syntax error: expected `>` after the name of an end tag")
                         .with_label(oxc_span::Span::new(ignored.start, ignored.end)),
@@ -134,11 +167,13 @@ fn node<'a>(t: &'a Tree<'a>, id: NodeId, s: &mut JsText<'a>, f: &mut HtmlishForm
             }
             let name = el.name.slice(source);
             // A name JSX cannot read, or with type arguments (`C<T>`): as written;
-            // the host's children element's name too, which JS would print without its tags.
+            // the host's children element's name too, which JS would print without its tags,
+            // and a tag with a comment beside its name, which is in no node.
             // Not laid out then (the plugin formats it): JS telling the children element by its offset would lay it out
             if name != el.key
                 || !jsx_element_name(name)
                 || name == JsInAstroExpression::MARKUP_CHILDREN
+                || has_comment_beside_name(el, source)
             {
                 as_written(t, id, s, f);
                 return;

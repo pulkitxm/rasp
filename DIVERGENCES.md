@@ -1848,6 +1848,10 @@ type Id =
   Brand<string>;
 ```
 
+## Astro: a comment before the name of a tag stays
+
+Astro 7 reads `</* note */ p>` as a paragraph with a comment in its tag. rasp leaves such an element as written. Prettier formats it and moves the name behind the comment, to `< /* note */ p>`.
+
 ## JSX: a comment at the end of a nested closing tag stays in the tag
 
 ```jsx

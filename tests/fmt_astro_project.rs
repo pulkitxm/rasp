@@ -725,3 +725,21 @@ fn a_quote_in_a_nested_fragment_and_a_comment_after_a_quote_keep_their_lines() {
         assert_eq!(formatted_page(page, &[OLD]), expected);
     }
 }
+
+#[test]
+fn a_comment_beside_the_name_of_a_tag_stays() {
+    for page in [
+        "</* c */p>x</p>\n",
+        "</* c */ p class=\"a\">x</p>\n",
+        "<p>x</ /* c */ p>\n",
+        "<p>x</p /* c */>\n",
+        "<p>x</p // c\n>\n",
+        "<//c\np>x</p>\n",
+        "<//Fragment\n  set:html={t}\n/>\n",
+        "</* c */>x</>\n",
+        "{t && </* c */p>x</p>}\n",
+        "<img /* c */ />\n",
+    ] {
+        assert_eq!(formatted_page(page, &[NEW]), page);
+    }
+}
