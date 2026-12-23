@@ -3868,6 +3868,15 @@ for (const a of // 2
 for (const a /* x */ /** @type {T} */ of b) {}
 ";
 
+const COMMENTS_AROUND_FINALLY: &str = "try { a } catch (b) { c } /* 1 */
+ finally // 2
+ { d }
+try { a } finally /* 2 */
+ { d }
+try { a } /* 1 */ finally // 2
+ { d }
+";
+
 const SHORT_CHAINS: &str = "res.status(401).json({ aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa: 1, bbbbbbbbbbbbbbbbbbbbbbbbbbbbbb: 2 });
 const a = { b: jest.fn().mockReturnValue({ aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa: () => 1, bbbbbbbbbbbbbbbbbbbb: 2 }) };
 this.a(1).json({ aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa: 1, bbbbbbbbbbbbbbbbbbbbbbbbbbbbbb: 2 });
@@ -5066,6 +5075,11 @@ fn comments_behind_parenthesised_jsx_in_an_attribute_stay_in_order() {
 #[test]
 fn a_type_in_the_head_of_a_loop_stays_behind_the_keyword() {
     assert_matches_prettier("a.js", TYPES_IN_THE_HEAD_OF_A_LOOP);
+}
+
+#[test]
+fn comments_around_finally_go_into_its_block() {
+    assert_matches_prettier("a.js", COMMENTS_AROUND_FINALLY);
 }
 
 fn assert_keeps(name: &str, source: &str) {

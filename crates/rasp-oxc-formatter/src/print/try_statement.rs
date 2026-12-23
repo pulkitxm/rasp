@@ -46,9 +46,14 @@ impl<'a> FormatWrite<'a> for AstNode<'_, 'a, TryStatement<'a>> {
             let previous_end = handler.map_or(block.span().end, |handler| handler.span().end);
             let before_keyword =
                 f.context().comments().comments_before_character(previous_end, b'f');
-            let head_has_comments =
-                f.context().comments().comments_before(finalizer.span.start).len()
-                    > before_keyword.len();
+            // One of them stays in front of the `{`
+            let head_has_comments = f
+                .context()
+                .comments()
+                .comments_before(finalizer.span.start)
+                .iter()
+                .skip(before_keyword.len())
+                .any(|comment| !is_own_line_or_end_of_line_comment(comment));
             let kept_len = if head_has_comments {
                 before_keyword.len()
             } else {
