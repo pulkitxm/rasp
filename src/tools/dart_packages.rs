@@ -35,12 +35,15 @@ impl Members {
     }
 
     pub(super) fn note_unresolved(&self, root: &Path, files: &[PathBuf], fixed: &mut super::Fixed) {
-        let mut unresolved = self.that_use(files);
-        unresolved.retain(|package| missing(package).is_some());
-        if !unresolved.is_empty() {
+        let (unresolved, commands): (Vec<PathBuf>, Vec<&str>) = self
+            .that_use(files)
+            .into_iter()
+            .filter_map(|package| missing(&package).map(|command| (package, command)))
+            .unzip();
+        if let Some(command) = commands.first() {
             let named = first_of(root, &unresolved, "package");
             fixed.note(format!(
-                "the fixes were not checked against {named}: run dart pub get there first"
+                "the fixes were not checked against {named}: run {command} there first"
             ));
         }
     }
