@@ -9,7 +9,8 @@ pub(crate) struct Parsed {
     pub(crate) files: Vec<String>,
     pub(crate) packages: Vec<String>,
     pub(crate) configs: Vec<(String, String)>,
-    pub(crate) patterns: Vec<String>,
+    patterns: Vec<String>,
+    pub(crate) commands: Vec<Vec<String>>,
 }
 
 const RUNNERS: &[&str] = &[
@@ -654,6 +655,9 @@ fn follow(commands: Vec<Vec<String>>, parsed: &mut Parsed, depth: u8) {
                         found = found.with_optional_binaries();
                     }
                     found.move_into(&run.0, branches);
+                    if !found.patterns.is_empty() {
+                        found.commands.push(std::mem::take(&mut found.patterns));
+                    }
                     parsed.extend(found);
                 }
             }
@@ -678,10 +682,11 @@ impl Parsed {
         self.files
             .retain(|name| stays || is_script_file(name) || name.starts_with('/'));
         self.files.extend(files);
-        let patterns: Vec<String> = self.patterns.iter().flat_map(inside).collect();
-        self.patterns
-            .retain(|pattern| stays || signed(pattern).1.starts_with('/'));
-        self.patterns.extend(patterns);
+        for patterns in self.commands.iter_mut().chain([&mut self.patterns]) {
+            let moved: Vec<String> = patterns.iter().flat_map(inside).collect();
+            patterns.retain(|pattern| stays || signed(pattern).1.starts_with('/'));
+            patterns.extend(moved);
+        }
         let configs: Vec<(String, String)> = self
             .configs
             .iter()
@@ -706,6 +711,7 @@ impl Parsed {
         self.packages.extend(other.packages);
         self.configs.extend(other.configs);
         self.patterns.extend(other.patterns);
+        self.commands.extend(other.commands);
     }
 }
 
@@ -821,6 +827,7 @@ fn command_into(tokens: &[String], parsed: &mut Parsed, depth: u8) {
                 command_into(args.get(index..).unwrap_or(&[]), &mut found, depth + 1);
                 parsed.files.extend(found.files);
                 parsed.patterns.extend(found.patterns);
+                parsed.commands.extend(found.commands);
                 parsed.configs.extend(found.configs);
                 parsed.packages.extend(found.packages);
             }
@@ -1012,7 +1019,7 @@ fn mocha_folders(args: &[String]) -> Vec<String> {
     let named: Vec<&String> = args
         .iter()
         .zip(before)
-        .filter(|(arg, before)| !arg.starts_with('-') && !MOCHA_VALUES.contains(before))
+        .filter(|(arg, before)| !arg.starts_with(['-', '!']) && !MOCHA_VALUES.contains(before))
         .map(|(arg, _)| arg)
         .collect();
     if deep && named.is_empty() {
@@ -1041,7 +1048,8 @@ fn file_args(binary: &str, args: &[String], parsed: &mut Parsed) {
         }
     }
     if FILE_RUNNERS.contains(&binary) {
-        for arg in args.iter().filter(|arg| !arg.starts_with('-')) {
+        let named = args.iter().filter(|arg| !arg.starts_with('-'));
+        for arg in named.filter(|arg| binary != "mocha" || !arg.starts_with('!')) {
             if arg.contains('*') {
                 parsed.patterns.push(arg.clone());
             } else if arg.ends_with('/') {
@@ -1136,7 +1144,11 @@ fn runner_args(binary: &str, args: &[String], parsed: &mut Parsed, depth: u8) {
             return;
         }
         if matches!(binary, "node" | "tsx") && args.iter().take(index).any(|arg| arg == "--test") {
-            for arg in args.iter().skip(index).filter(|arg| !arg.starts_with('-')) {
+            for arg in args
+                .iter()
+                .skip(index)
+                .filter(|arg| !arg.starts_with(['-', '!']))
+            {
                 if arg.contains(['*', '{']) {
                     parsed.patterns.push(arg.clone());
                 } else {

@@ -572,7 +572,7 @@ fn test_runners_follow_folders_and_exclusions() {
     let files = [
         (
             "package.json",
-            "{\"name\":\"r\",\"workspaces\":[\"packages/*\"],\"scripts\":{\"a\":\"cd web && bun test ./one\",\"b\":\"cd web; mocha 'spec/*.js' '!spec/skip*.js'\",\"c\":\"node --watch web/serve.js\",\"d\":\"npx -c 'node web/call.js'\"},\"devDependencies\":{\"mocha\":\"10.0.0\"},\"mocha\":{\"recursive\":true,\"spec\":[\"checks\"]}}",
+            "{\"name\":\"r\",\"workspaces\":[\"packages/*\"],\"scripts\":{\"a\":\"cd web && bun test ./one\",\"b\":\"cd web; ava 'spec/*.js' '!spec/skip*.js'\",\"c\":\"node --watch web/serve.js\",\"d\":\"npx -c 'node web/call.js'\"},\"devDependencies\":{\"mocha\":\"10.0.0\"},\"mocha\":{\"recursive\":true,\"spec\":[\"checks\"]}}",
         ),
         ("web/one/a.test.ts", EMPTY),
         ("web/two/a.test.ts", EMPTY),
@@ -600,6 +600,51 @@ fn test_runners_follow_folders_and_exclusions() {
         ];
         assert_eq!(unused(&files), want, "{script}");
     }
+}
+
+#[test]
+fn an_exclusion_counts_only_for_its_own_command() {
+    for (script, want) in [
+        ("mocha 'checks/*.js' '!checks/b*.js'", vec![]),
+        ("mocha checks '!checks/b.js'", vec![]),
+        ("node --test 'checks/*.js' '!checks/b*.js'", vec![]),
+        ("npx tsx --test 'checks/*.js' '!checks/b*.js'", vec![]),
+        (
+            "ava 'checks/*.js' '!checks/b*.js'",
+            vec!["files p/a/checks/b.js"],
+        ),
+        (
+            "ava 'checks/*.js' '!checks/b*.js' && ava 'checks/b*.js'",
+            vec![],
+        ),
+        (
+            "concurrently \\\"ava 'checks/*.js' '!checks/b*.js'\\\" \\\"npx ava 'checks/b*.js'\\\"",
+            vec![],
+        ),
+        ("cd checks && ava '*.js' '!b*.js'; ava 'b*.js'", vec![]),
+    ] {
+        let manifest = format!("{{\"name\":\"a\",\"scripts\":{{\"go\":\"{script}\"}}}}");
+        let files = [
+            ("package.json", "{\"name\":\"r\",\"workspaces\":[\"p/*\"]}"),
+            ("p/a/package.json", manifest.as_str()),
+            ("p/a/checks/a.js", EMPTY),
+            ("p/a/checks/b.js", EMPTY),
+        ];
+        assert_eq!(unused(&files), want, "{script}");
+    }
+    let files = [
+        (
+            "package.json",
+            "{\"name\":\"m\",\"scripts\":{\"go\":\"mocha\"},\"devDependencies\":{\"mocha\":\"10.0.0\"}}",
+        ),
+        (
+            ".mocharc.json",
+            "{\"spec\":[\"checks/*.js\",\"!checks/b.js\"]}",
+        ),
+        ("checks/a.js", EMPTY),
+        ("checks/b.js", EMPTY),
+    ];
+    assert_eq!(unused(&files), Vec::<String>::new());
 }
 
 #[test]
