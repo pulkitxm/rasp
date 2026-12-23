@@ -26,6 +26,7 @@ allow = [
   "MIT-0",
   "CDLA-Permissive-2.0",
 ]
+exceptions = [{ name = "rasp-java", allow = ["LicenseRef-PMD"] }]
 
 [bans]
 multiple-versions = "allow"
