@@ -4252,6 +4252,11 @@ function f(): /* c0 */ T /* c1 */
 x = { f(): /* c0 */ T { a } }
 ";
 
+const LINE_COMMENTS_AROUND_THE_EQUALS_SIGN_OF_A_PROPERTY: &str = "class A { a // 1
+= // 2
+b.c(d); }
+";
+
 const SHORT_CHAINS: &str = "res.status(401).json({ aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa: 1, bbbbbbbbbbbbbbbbbbbbbbbbbbbbbb: 2 });
 const a = { b: jest.fn().mockReturnValue({ aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa: () => 1, bbbbbbbbbbbbbbbbbbbb: 2 }) };
 this.a(1).json({ aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa: 1, bbbbbbbbbbbbbbbbbbbbbbbbbbbbbb: 2 });
@@ -5575,6 +5580,11 @@ fn an_arrow_chain_with_a_comment_breaks_out_of_the_parentheses() {
 #[test]
 fn a_comment_behind_the_colon_of_a_return_type_stays_there() {
     assert_matches_prettier("a.ts", COMMENTS_BEHIND_THE_COLON_OF_A_RETURN_TYPE);
+}
+
+#[test]
+fn line_comments_around_the_equals_sign_of_a_property_break_behind_it() {
+    assert_matches_prettier("a.js", LINE_COMMENTS_AROUND_THE_EQUALS_SIGN_OF_A_PROPERTY);
 }
 
 fn assert_keeps(name: &str, source: &str) {

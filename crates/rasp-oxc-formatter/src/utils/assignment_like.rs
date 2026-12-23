@@ -1202,6 +1202,11 @@ impl<'a> Format<'a, JsFormatContext<'a>> for AssignmentLike<'a, '_> {
                 if let Some(last) = operator_line_run.last() {
                     f.context_mut().comments_mut().skip_comments_before(last.span.end);
                 }
+                // In front of the operator of a property, the line comment behind another one breaks the left side
+                let left_may_break = left_may_break
+                    || !is_assignment_like_node
+                        && printed_line_comment_before_operator
+                        && !operator_line_run.is_empty();
                 let natural_layout = self.layout(is_left_short, left_may_break, false, f);
                 f.context_mut().comments_mut().restore(snapshot);
                 natural_layout
