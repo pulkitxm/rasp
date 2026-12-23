@@ -3,7 +3,7 @@ use std::process::{Command, Output};
 
 const MESSY: &str = "fun  main( ){println(\"a\")}\n";
 const TIDY: &str = "fun main() {\n    println(\"a\")\n}\n";
-const LATIN: &[u8] = b"val a=\"caf\xe9\"\n";
+const LATIN: &[u8] = b"val a=\"\xe9\"\n";
 
 struct Project {
     root: PathBuf,
