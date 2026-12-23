@@ -4214,6 +4214,27 @@ x = /** @type {T} *//** d */([b]).c;
 x = /** @type {T} */ /** d */([b]).c;
 ";
 
+const ARROW_CHAINS_WITH_COMMENTS_AS_ARGUMENTS: &str = "f((error) => /* c */ (itemssssssssssssssssssssssssssssssss) => (aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa) => { a });
+f((error) => /* c */ (itemssssssssssssssssssssssssssssssss) => (aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa) => a.b);
+f((error) => (itemssssssssssssssssssssssssssssssss) => /* c */ (aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa) => { a });
+f((error) => /* c */ (items) => /* d */ (aaaaaaaaa) => { a });
+f((error) => /* c
+ x */ (items) => (aaaaaaaaa) => { a });
+f(b, (error) =>\x20
+/* c */
+(items) => (aaaaaaaaa) => { a });
+f((error) => // c
+(items) => (aaaaaaaaa) => { a });
+f((error) => /* c */ (items) => (aaaaaaaaa) => { a }, b);
+f((error) => /* c */ (items, bbbbbbbbbbbbbbbbbbbbbb, cccccccccccccccccccccccc, ddddddddddd) => { a });
+f((error) => /* c */ ({items, bbbbbbbbbbbbbbbbbbbbbb, cccccccccccccccccccccccc, ddddddddddd}) => { a });
+f((error) => /* c */ // d
+(items) => (aaaaaaaaa) => { a });
+f((error) => (items) => (
+/* c */
+aaaaaaaaa) => { a });
+";
+
 const SHORT_CHAINS: &str = "res.status(401).json({ aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa: 1, bbbbbbbbbbbbbbbbbbbbbbbbbbbbbb: 2 });
 const a = { b: jest.fn().mockReturnValue({ aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa: () => 1, bbbbbbbbbbbbbbbbbbbb: 2 }) };
 this.a(1).json({ aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa: 1, bbbbbbbbbbbbbbbbbbbbbbbbbbbbbb: 2 });
@@ -5527,6 +5548,11 @@ fn a_line_comment_in_front_of_a_loop_keyword_breaks_the_left_side() {
 #[test]
 fn nestled_comments_are_one_type_comment() {
     assert_matches_prettier("a.js", NESTLED_TYPE_COMMENTS);
+}
+
+#[test]
+fn an_arrow_chain_with_a_comment_breaks_out_of_the_parentheses() {
+    assert_matches_prettier("a.js", ARROW_CHAINS_WITH_COMMENTS_AS_ARGUMENTS);
 }
 
 fn assert_keeps(name: &str, source: &str) {

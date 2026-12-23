@@ -501,7 +501,10 @@ impl<'a> Format<'a, JsFormatContext<'a>> for ArrowChain<'a, '_> {
         let format_arrow_signatures = format_with(|f| {
             let join_signatures = format_with(|f| {
                 let mut is_first_in_chain = true;
+                let mut end_of_previous = 0;
                 for arrow in self.arrows() {
+                    let previous_end = end_of_previous;
+                    end_of_previous = arrow.params.span.end;
                     // The first comment in the chain gets formatted by the
                     // parent (the FormatJsArrowFunctionExpression), but the
                     // rest of the arrows in the chain need to format their
@@ -514,43 +517,44 @@ impl<'a> Format<'a, JsFormatContext<'a>> for ArrowChain<'a, '_> {
                     let formatted_signature = format_with(|f| {
                         let format_leading_comments = format_with(|f| {
                             if should_format_comments {
-                                // A grouped layout implies that the arrow chain is trying to be rendered
-                                // in a condensed, single-line format (at least the signatures, not
-                                // necessarily the body). In that case, we _need_ to prevent the leading
-                                // comments from inserting line breaks. But if it's _not_ a grouped layout,
-                                // then we want to _force_ the line break so that the leading comments
-                                // don't inadvertently end up on the previous line after the fat arrow.
-                                if is_grouped_call_arg_layout {
-                                    write!(f, [space(), format_leading_comments(arrow.span())]);
-                                } else {
-                                    write!(
-                                        f,
-                                        [
-                                            soft_line_break_or_space(),
-                                            format_leading_comments(arrow.span())
-                                        ]
-                                    );
-                                }
+                                // _Force_ the line break, or the leading comments
+                                // inadvertently end up on the previous line after the fat arrow.
+                                write!(
+                                    f,
+                                    [
+                                        soft_line_break_or_space(),
+                                        format_leading_comments(arrow.span())
+                                    ]
+                                );
                             }
                         });
 
                         let start = arrow.span().start;
+                        let format_leading_comments = FormatContentWithCacheMode::new(
+                            Span::new(start, start),
+                            format_leading_comments,
+                            self.options.cache_mode,
+                        );
+                        // A grouped layout implies that the arrow chain is trying to be rendered
+                        // in a condensed, single-line format (at least the signatures, not
+                        // necessarily the body). In that case, we _need_ to prevent the leading
+                        // comments from inserting line breaks.
+                        if is_grouped_call_arg_layout
+                            && !f.comments().has_own_line_comment_in_range(previous_end, start)
+                        {
+                            f.remove_soft_lines(|f| write!(f, [format_leading_comments]));
+                        } else {
+                            write!(f, [format_leading_comments]);
+                        }
                         write!(
                             f,
-                            [
-                                FormatContentWithCacheMode::new(
-                                    Span::new(start, start),
-                                    format_leading_comments,
-                                    self.options.cache_mode,
-                                ),
-                                format_signature(
-                                    arrow,
-                                    is_grouped_call_arg_layout,
-                                    is_first,
-                                    should_format_comments,
-                                    self.options.cache_mode
-                                )
-                            ]
+                            [format_signature(
+                                arrow,
+                                is_grouped_call_arg_layout,
+                                is_first,
+                                should_format_comments,
+                                self.options.cache_mode
+                            )]
                         );
                     });
 
