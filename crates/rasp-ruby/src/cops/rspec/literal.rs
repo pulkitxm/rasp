@@ -1,6 +1,4 @@
 use crate::ast::Node;
-use crate::cop::Cx;
-use crate::cops::shared::frozen_string_literal::is_frozen_string_literal;
 use crate::kind::Kind;
 use crate::util::{inspect, str_text};
 
@@ -20,17 +18,6 @@ pub fn is_recursive_literal_or_const(node: Node<'_>) -> bool {
         node.child_nodes().all(is_recursive_literal_or_const)
     } else {
         kind == Kind::Const || kind.is_literal()
-    }
-}
-
-#[must_use]
-pub fn is_immutable(cx: &Cx<'_>, node: Node<'_>) -> bool {
-    match node.kind() {
-        Kind::Begin if node.is_parenthesized() => {
-            node.child_nodes().all(|child| is_immutable(cx, child))
-        }
-        Kind::Str => is_frozen_string_literal(cx, node),
-        kind => kind.is_basic_literal(),
     }
 }
 

@@ -1,10 +1,10 @@
 use super::preference::{Preference, is_movable};
 use crate::ast::Node;
 use crate::cop::{Cop, Cx};
-use crate::kind::Kind;
 
 crate::patterns! {
     EXISTS = r"(send nil? _ (send (const _ :File) {:exist? :exists?} $_) ...)";
+    ROOT_CLASS = r"(send (const cbase :File) ...)";
     CORE_CLASS = r"(send (const {nil? cbase} :File) ...)";
 }
 
@@ -18,8 +18,11 @@ impl PathRule {
         let arguments = node.arguments();
         let first = *arguments.first()?;
         let message = arguments.get(1).copied();
-        let has_own_names = || node.ancestors().any(|outer| outer.is(Kind::Module));
-        let is_core_class = CORE_CLASS.matches(first) && !(cx.keeps_code() && has_own_names());
+        let is_core_class = if cx.keeps_code() {
+            ROOT_CLASS.matches(first)
+        } else {
+            CORE_CLASS.matches(first)
+        };
         let preference = Preference {
             method: self.preferred,
             replaced: first.range(),

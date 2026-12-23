@@ -10,6 +10,7 @@ use crate::util::by_whole_lines;
 pub static COP: CopDef = CopDef {
     kinds: &[Kind::Class],
     autocorrect: true,
+    may_change_code: true,
     make: |_| Box::new(LifecycleHooksOrder),
     ..CopDef::new("Minitest/LifecycleHooksOrder")
 };

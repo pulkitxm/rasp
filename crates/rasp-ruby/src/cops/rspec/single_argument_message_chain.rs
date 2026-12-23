@@ -65,6 +65,15 @@ fn is_equivalent(argument: Node<'_>) -> bool {
     is_method_name(argument)
 }
 
+fn has_block(chain: Node<'_>) -> bool {
+    let is_inside = |call: Node<'_>| call.end_pos() >= chain.end_pos();
+    chain.has_block_argument()
+        || chain
+            .ancestors()
+            .take_while(|outer| outer.is_call() || outer.is_any_block())
+            .any(|outer| outer.has_block_argument() || outer.send_node().is_some_and(is_inside))
+}
+
 fn check<'a>(node: Node<'a>, cx: &Cx<'a>) -> Option<()> {
     let argument = only_argument(node).filter(|argument| is_single_message(*argument))?;
     let method = node.method_name();
@@ -77,7 +86,7 @@ fn check<'a>(node: Node<'a>, cx: &Cx<'a>) -> Option<()> {
     let message =
         format!("Use `{recommended}` instead of calling `{method}` with a single argument.");
     cx.add(selector, message, |fix| {
-        if cx.keeps_code() && !is_equivalent(argument) {
+        if cx.keeps_code() && (has_block(node) || !is_equivalent(argument)) {
             return;
         }
         let Some((name, suffix)) = replacement(argument) else {

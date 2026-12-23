@@ -301,41 +301,12 @@ describe 'x' do
   before { create }
   subject!(:foo) { bar }
 end
-@@ RSpec/LeadingSubject
-describe 'x' do
-  let(:a) { 1 }
-  value = 1
-  subject(:foo) { value }
-end
-@@ RSpec/LeadingSubject
-describe 'x' do
-  include_context 'with foo'
-  subject { bar }
-end
-@@ RSpec/LeadingSubject
-describe 'x' do
-  let(:foo) { 1 }
-  subject(:foo) { 2 }
-end
-@@ RSpec/LeadingSubject
-describe 'x' do
-  let(:subject) { 1 }
-  subject(:foo) { 2 }
-end
 @@ RSpec/IteratedExpectation
 it 'x' do
   results.each { |r| expect(r).to eq(expected.next) }
 end
 @@ RSpec/ReturnFromStub
 allow(foo).to receive(:list) { [] }
-@@ RSpec/ReturnFromStub
-allow(foo).to receive(:list) { { a: 1 } }
-@@ RSpec/ReturnFromStub
-allow(foo).to receive(:list) { 'a' }
-@@ RSpec/ReturnFromStub
-allow(foo).to receive(:list) { Bar }
-@@ RSpec/ReturnFromStub
-expect(foo).not_to receive(:list) { 1 }
 @@ Sorbet/SelectByIsA
 xs.select { |x| x.is_a?(Integer) }
 @@ Minitest/TestMethodName
@@ -364,23 +335,6 @@ describe 'x' do
     subject { 2 }
   end
 end
-@@ RSpec/MultipleSubjects
-describe 'x' do
-  subject(:foo) { 1 }
-  if a
-    subject { 2 }
-  end
-end
-@@ RSpec/ReturnFromStub
-allow(foo).to receive(:bar).and_wrap_original { 5 }
-@@ RSpec/ReturnFromStub
-allow(foo).to receive(:bar).and_raise(E) { 5 }
-@@ RSpec/ReturnFromStub
-expect(foo).to receive(:bar) { 1 }.never
-@@ RSpec/ReturnFromStub
-expect(foo).not_to receive(:bar) do
-  1
-end
 @@ RSpec/Yield
 allow(foo).to receive(:each) { |&block| block.call(@now) }
 @@ RSpec/ReceiveNever
@@ -406,9 +360,6 @@ it 'x', b: true, **c do
 end
 @@ RSpec/SortMetadata
 it 'x', b: 1, a: 2, a: 3 do
-end
-@@ RSpec/SortMetadata
-it 'x', b: foo, a: bar do
 end
 @@ RSpec/ImplicitSubject
 it 'x' do
@@ -482,16 +433,8 @@ class A
   T::Sig::WithoutRuntime.sig { void }
   def foo; end
 end
-@@ RSpec/ImplicitSubject
-it 'x' do |subject|
-  is_expected.to eq(1)
-end
 @@ RSpec/ExpectActual
 expect("1.2.3.4").to eq(address)
-@@ RSpec/ReturnFromStub
-allow(foo).to receive(:bar) { |name:| 5 }
-@@ RSpec/ReturnFromStub
-expect(foo).to receive(:bar).exactly(count).times { 5 }
 @@ RSpec/ReceiveNever
 expect(foo).to receive(:bar).once.never
 @@ RSpec/DuplicatedMetadata
@@ -523,3 +466,34 @@ module A
 end
 @@ Sorbet/BindingConstantWithoutTypeAlias
 A = T.any(Integer, Float)
+@@ Minitest/LifecycleHooksOrder
+class FooTest < Minitest::Test
+  focus
+  def test_a
+    assert(a)
+  end
+
+  def setup
+    b
+  end
+end
+@@ Minitest/AssertOperator
+assert A === b
+@@ Minitest/RefuteOperator
+refute A === b
+@@ Minitest/AssertPathExists
+assert File.exist?('a')
+@@ Minitest/RefutePathExists
+refute File.exist?('a')
+@@ RSpec/DuplicatedMetadata
+describe 'x', :a, 'y', :a do
+end
+@@ RSpec/DuplicatedMetadata
+it 'x', a, a do
+end
+@@ RSpec/SingleArgumentMessageChain
+allow(foo).to receive_message_chain(bar: 1) do
+  5
+end
+@@ Performance/DoubleStartEndWith
+a::B.start_with?('a') || a::B.start_with?('b')

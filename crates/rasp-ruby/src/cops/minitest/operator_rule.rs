@@ -10,6 +10,7 @@ pub(super) struct OperatorRule {
 }
 
 const MATCHES: &[&str] = &["=~", "!~"];
+const SETS_LAST_MATCH: &[&str] = &["=~", "!~", "==="];
 
 impl OperatorRule {
     fn check<'a>(&self, node: Node<'a>, cx: &Cx<'a>) -> Option<()> {
@@ -33,8 +34,8 @@ impl OperatorRule {
                 && call.child_count() == 3
                 && is_movable(right, arguments.get(1).copied())
                 && arguments.len() <= 2
-                && !(MATCHES.contains(&operator)
-                    && (cx.keeps_code() || self.last_match.is_read_after(node, cx))),
+                && !(cx.keeps_code() && SETS_LAST_MATCH.contains(&operator))
+                && !(MATCHES.contains(&operator) && self.last_match.is_read_after(node, cx)),
         }
         .report(node, cx)
     }

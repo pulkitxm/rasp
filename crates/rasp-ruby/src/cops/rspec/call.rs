@@ -136,9 +136,3 @@ pub fn is_plain_stub(mut call: Node<'_>) -> bool {
     }
     !call.has_block_argument()
 }
-
-#[must_use]
-pub fn is_never_called(stub: Node<'_>) -> bool {
-    let mut outer = stub.ancestors().take_while(|outer| outer.is_call());
-    outer.any(|call| call.is_method_in(&["never", "not_to", "to_not"]))
-}

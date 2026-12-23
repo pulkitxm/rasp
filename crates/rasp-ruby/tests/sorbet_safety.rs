@@ -37,13 +37,17 @@ impl Project {
     }
 
     fn check(&self, file: &str, cop: &str, text: &str) -> Outcome {
+        self.check_with(Options::default(), file, cop, text)
+    }
+
+    fn check_with(&self, options: Options, file: &str, cop: &str, text: &str) -> Outcome {
         let config = self.config().for_pwd().unwrap();
         let cop = format!("Sorbet/{cop}");
         let request = Request {
             only: &[&cop],
             options: Options {
                 autocorrect: true,
-                ..Options::default()
+                ..options
             },
             ..Request::default()
         };
@@ -280,6 +284,12 @@ fn the_locked_version_decides_what_is_checked() {
         project.check("a.rb", old, text).output.as_deref(),
         Some("def a\n  @a ||= T.let(b, T.nilable(B))\nend\n")
     );
+    let keep_code = Options {
+        keep_code: true,
+        ..Options::default()
+    };
+    let kept = project.check_with(keep_code, "a.rb", old, text);
+    assert_eq!((kept.offenses.len(), kept.output), (1, None));
     assert_eq!(
         project.check("a.rb", buggy, wrong).output.as_deref(),
         Some("def a\n  @a = T.let(@a, T.nilable(B))\n  @a ||= b\nend\n")

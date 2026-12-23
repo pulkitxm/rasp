@@ -2,12 +2,12 @@ use crate::ast::Node;
 use crate::cop::{Cop, CopDef, Cx};
 use crate::cops::rspec::call::has_heredoc;
 use crate::cops::rspec::metadata::metadata_of;
-use crate::cops::shared::plain_value::is_plain_value;
 use crate::kind::Kind;
 
 pub static COP: CopDef = CopDef {
     kinds: &[Kind::Block],
     autocorrect: true,
+    may_change_code: true,
     make: |_| Box::new(SortMetadata),
     ..CopDef::new("RSpec/SortMetadata")
 };
@@ -40,15 +40,8 @@ fn is_replaceable(symbols: &[Node<'_>], hash: Option<Node<'_>>) -> bool {
     })
 }
 
-fn has_at_most_one_call(hash: Node<'_>) -> bool {
-    let pairs = hash.pairs().into_iter();
-    pairs.filter(|pair| !is_plain_value(*pair)).count() < 2
-}
-
 fn check<'a>(node: Node<'a>, cx: &Cx<'a>) {
     for metadata in metadata_of(cx, node) {
-        let is_equivalent = !cx.keeps_code()
-            || (metadata.names_are_unique() && metadata.hash.is_none_or(has_at_most_one_call));
         let symbols = trailing_symbols(metadata.owner, metadata.symbols);
         let pairs = metadata.hash.map(Node::pairs).unwrap_or_default();
         if symbols.is_sorted_by_key(|symbol| symbol_order(*symbol))
@@ -62,9 +55,7 @@ fn check<'a>(node: Node<'a>, cx: &Cx<'a>) {
         };
         let range = first.range().with_end(last.end_pos());
         cx.add(range, "Sort metadata alphabetically.", |fix| {
-            if !is_equivalent
-                || !is_replaceable(&symbols, metadata.hash)
-                || all.iter().any(|item| has_heredoc(*item))
+            if !is_replaceable(&symbols, metadata.hash) || all.iter().any(|item| has_heredoc(*item))
             {
                 return;
             }

@@ -12,6 +12,7 @@ pub static COP: CopDef = CopDef {
     kinds: &[Kind::Send, Kind::Csend],
     methods: &["gsub", "gsub!"],
     autocorrect: true,
+    may_change_code: true,
     make: |_| Box::new(StringReplacement),
     ..CopDef::new("Performance/StringReplacement")
 };
@@ -55,9 +56,6 @@ fn check<'a>(node: Node<'a>, cx: &Cx<'a>) -> Option<()> {
         selector.with_end(node.end_pos()),
         format!("Use `{method}{bang}` instead of `{}`.", node.method_name()),
         |fix| {
-            if cx.keeps_code() {
-                return;
-            }
             fix.replace(selector, format!("{method}{bang}"));
             if !pattern.is(Kind::Str) {
                 fix.replace(pattern, to_string_literal(&old));
