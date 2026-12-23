@@ -863,6 +863,9 @@ fn svelte_expressions_hold_quotes_and_braces_in_regexes_and_comments() {
         "<p>{s.replace(/* slashes */ /\\//g, \"\")}</p>\n",
         "<p>\n  {s.replace(\n    // strip\n    /\\//g,\n    \"\",\n  )}\n</p>\n",
         "<p>\n  {s.split(\n    // strip\n    /}/,\n  )}\n</p>\n",
+        "<p>{total // it's, in cents,\n / 100}</p>\n",
+        "<p>{of / 2} / {this.#in / 2} / {b}, it's</p>\n",
+        "<p>{a!! / 2} / {c}, it's</p>\n",
     ] {
         let once = format_default("a.svelte", text);
         for part in [

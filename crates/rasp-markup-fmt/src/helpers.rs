@@ -293,9 +293,10 @@ pub(crate) fn allows_regex(before: &str, after: &str) -> bool {
     }
     let before = before.trim_end();
     let is_name = |c: char| c.is_alphanumeric() || matches!(c, '_' | '$');
-    let is_non_null = before
-        .strip_suffix('!')
-        .is_some_and(|value| value.ends_with(|c| is_name(c) || matches!(c, ')' | ']')));
+    let is_non_null = before.ends_with('!')
+        && before
+            .trim_end_matches('!')
+            .ends_with(|c| is_name(c) || matches!(c, ')' | ']'));
     if is_non_null || before.ends_with("++") || before.ends_with("--") {
         return false;
     }
@@ -310,7 +311,7 @@ pub(crate) fn allows_regex(before: &str, after: &str) -> bool {
                 ])
         }
         Some(name) => {
-            !rest.ends_with('.')
+            !rest.ends_with(['.', '#'])
                 && matches!(
                     name,
                     "await"
@@ -344,6 +345,7 @@ pub(crate) fn regex_len(line: &str) -> Option<usize> {
             '[' => in_class = true,
             ']' => in_class = false,
             '/' if !in_class => return Some(at + 1),
+            '\n' | '\r' => return None,
             _ => {}
         }
     }

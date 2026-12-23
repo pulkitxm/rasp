@@ -2379,8 +2379,10 @@ impl<'s> Parser<'s> {
                     let len = rest.find("*/").map_or(rest.len(), |end| end + 2);
                     code.skip_comment(self.source, start, len);
                     len
-                } else if helpers::allows_regex(code.before(self.source, start), " ")
-                    && let Some(len) = rest.lines().next().and_then(helpers::regex_len)
+                } else if let before = code.before(self.source, start)
+                    && !matches!(before.trim(), "of" | "in" | "instanceof")
+                    && helpers::allows_regex(before, " ")
+                    && let Some(len) = helpers::regex_len(rest)
                 {
                     len
                 } else {
