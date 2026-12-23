@@ -262,6 +262,8 @@ pub enum FormatTrailingComments<'a> {
     // (enclosing_span, preceding_span, following_span_start)
     Node((Span, Span, u32)),
     Comments(&'a [Comment]),
+    /// The second ones, in front of the first ones: these are the next to print
+    AheadOf(&'a [Comment], &'a [Comment]),
 }
 
 impl<'a> Format<'a, JsFormatContext<'a>> for FormatTrailingComments<'a> {
@@ -409,6 +411,14 @@ impl<'a> Format<'a, JsFormatContext<'a>> for FormatTrailingComments<'a> {
                 }
 
                 format_trailing_comments_impl(*comments, None, None, f);
+            }
+            Self::AheadOf(next, comments) => {
+                let Some(last) = comments.last() else { return };
+                let start = next.first().map(|comment| comment.span.start);
+                format_trailing_comments_impl(*comments, start, None, f);
+                if !next.is_empty() {
+                    f.context_mut().comments_mut().note_printed_ahead(next.len(), last);
+                }
             }
         }
     }

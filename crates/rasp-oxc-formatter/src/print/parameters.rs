@@ -382,7 +382,7 @@ pub fn write_comments_behind_empty_parameters(
 
 /// The comments in front of the first parameter that end their line trail the name or the type parameters:
 /// `function f( // c⏎ a);` -> `function f(a); // c`
-/// A type that ends its line stays with the first parameter: `function f(/** @type {T} */⏎ a) {}`
+/// A type stays with the first parameter: `function f(/** @type {T} */⏎ a) {}`
 pub fn write_comments_in_front_of_parameters(
     list: &FormalParameters<'_>,
     this: Option<&TSThisParameter<'_>>,
@@ -399,14 +399,18 @@ pub fn write_comments_in_front_of_parameters(
     }
     let comments = f.context().comments().comments_before(first.start);
     let same_line = comments.iter().take_while(|comment| !comment.preceded_by_newline()).count();
+    let comments = &comments[..same_line];
     // Only the last one can end the line
-    let count = match comments[..same_line].split_last() {
-        Some((last, rest)) if last.followed_by_newline() => {
-            if f.comments().is_type_cast_comment(last) { rest.len() } else { same_line }
-        }
-        _ => 0,
-    };
-    write!(f, FormatTrailingComments::Comments(&comments[..count]));
+    if !comments.last().is_some_and(Comment::followed_by_newline) {
+        return;
+    }
+    let is_type = |comment: &Comment| f.comments().is_type_cast_comment(comment);
+    let first_type = comments.iter().position(is_type).unwrap_or(comments.len());
+    let (in_front, rest) = comments.split_at(first_type);
+    let types = rest.iter().take_while(|comment| is_type(comment)).count();
+    let (types, behind) = rest.split_at(types);
+    write!(f, FormatTrailingComments::Comments(in_front));
+    write!(f, FormatTrailingComments::AheadOf(types, behind));
 }
 
 struct FormalParametersIter<'a, 'b> {

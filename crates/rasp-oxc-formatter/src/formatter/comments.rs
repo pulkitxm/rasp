@@ -223,13 +223,11 @@ impl<'a> Comments<'a> {
             let next = source_text.next_non_whitespace_byte(comment.span.end);
             matches!(next, Some(b'(' | b'/')) && result.is_type_cast_comment(comment)
         });
-        if result.has_type_casts {
-            for pair in comments.windows(2) {
-                if should_nestle_adjacent_comments(&pair[0], &pair[1], source_text)
-                    && result.is_type_cast_comment(&pair[0])
-                {
-                    result.starts_behind_nestled_type.push(pair[1].span.start);
-                }
+        for pair in comments.windows(2) {
+            if should_nestle_adjacent_comments(&pair[0], &pair[1], source_text)
+                && result.is_type_cast_comment(&pair[0])
+            {
+                result.starts_behind_nestled_type.push(pair[1].span.start);
             }
         }
         result

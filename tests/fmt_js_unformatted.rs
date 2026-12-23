@@ -4278,6 +4278,22 @@ f((error) => ({aaaaaaaaaaaaaaaaaaaaaaaaaa, bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb}) =>
 f((error) => (aaa) => /* c */ ({aaaaaaaaaaaaaaaaaaaaaaaaaa, bbbbbbbbbbbbbbbbbbbbbbbbbbbb}) => (ccccccc) => { a });
 ";
 
+const TYPE_COMMENTS_AMONG_OTHERS: &str = "function f(/**
+ * @type {T}
+ *//**
+ * b
+ */
+a) {}
+function f(/** @type {T} */ /* b */ // c
+a) {}
+function f(/** @type {T} */ // c
+a) {}
+function f(/* x */ /** @type {T} */ // c
+a) {}
+function f(// c
+a) {}
+";
+
 const SHORT_CHAINS: &str = "res.status(401).json({ aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa: 1, bbbbbbbbbbbbbbbbbbbbbbbbbbbbbb: 2 });
 const a = { b: jest.fn().mockReturnValue({ aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa: () => 1, bbbbbbbbbbbbbbbbbbbb: 2 }) };
 this.a(1).json({ aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa: 1, bbbbbbbbbbbbbbbbbbbbbbbbbbbbbb: 2 });
@@ -5621,6 +5637,11 @@ fn jsx_in_a_type_cast_behind_a_logical_operator_is_indented() {
 #[test]
 fn an_arrow_chain_behind_a_parenthesis_is_not_indented() {
     assert_matches_prettier("a.js", ARROW_CHAINS_BEHIND_A_PARENTHESIS);
+}
+
+#[test]
+fn a_type_comment_among_others_stays_with_the_first_parameter() {
+    assert_matches_prettier("a.js", TYPE_COMMENTS_AMONG_OTHERS);
 }
 
 fn assert_keeps(name: &str, source: &str) {
