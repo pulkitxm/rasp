@@ -162,12 +162,6 @@ pub(crate) fn format_marking_verbatim_lines(
     format_with(&Arc::new(settings), language, text, column)
 }
 
-pub(crate) fn check_mdx(options: &Options, before: &str, after: &str) -> Result<()> {
-    super::mdx::check(before, after, &|language, code| {
-        format(options, language, code).ok()
-    })
-}
-
 fn changes_meaning(settings: &Arc<Settings>, code: mdx::MdxCode, text: &str) -> bool {
     let part = match code {
         mdx::MdxCode::Jsx | mdx::MdxCode::Esm => return false,

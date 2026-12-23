@@ -371,7 +371,7 @@ fn stdin_prints_a_kept_file_unchanged() {
 }
 
 #[test]
-fn a_range_that_would_split_a_list_is_left_alone() {
+fn a_range_in_a_list_formats_the_whole_list() {
     let dir = project(&[("page.mdx", "#   Title\n\n* a\n* b\n")]);
     let output = rasp(dir.path(), &["--range", "1-1", "page.mdx"]);
     assert_eq!(output.status.code(), Some(0), "{}", both(&output));
@@ -379,12 +379,7 @@ fn a_range_that_would_split_a_list_is_left_alone() {
     assert_eq!(read(), "# Title\n\n* a\n* b\n");
     let output = rasp(dir.path(), &["--range", "3-3", "page.mdx"]);
     assert_eq!(output.status.code(), Some(0), "{}", both(&output));
-    assert_eq!(read(), "# Title\n\n* a\n* b\n");
-    assert!(
-        both(&output).contains("left unformatted"),
-        "{}",
-        both(&output)
-    );
+    assert_eq!(read(), "# Title\n\n- a\n- b\n");
 }
 
 #[test]
