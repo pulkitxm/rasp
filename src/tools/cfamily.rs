@@ -1008,7 +1008,7 @@ mod tests {
     #[test]
     fn the_same_folder_under_many_names_is_held_once() {
         let (dir, bases, deps) = project(4, 8);
-        let mut spelled = bases.clone();
+        let mut spelled = bases;
         for _ in 0..3 {
             spelled = spelled
                 .iter()
@@ -1083,7 +1083,7 @@ mod tests {
         let (dir, bases, _) = project(1, 0);
         std::fs::write(bases[0].join("near.h"), "").unwrap_or_else(|error| panic!("{error}"));
         let door = dir.path().join("door");
-        std::fs::create_dir(&door).unwrap_or_else(|error| panic!("{error}"));
+        std::fs::create_dir_all(&door).unwrap_or_else(|error| panic!("{error}"));
         let name = bases[0].file_name().unwrap_or_default();
         let base = [door.join("..").join(name)];
         let digest = || Stamps::default().digest(&[], &base, &["near.h".to_owned()]);

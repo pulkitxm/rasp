@@ -704,7 +704,10 @@ mod tests {
         let group: Vec<usize> = (0..sizes.len()).collect();
         let dealt = super::dealt(&group, 3, |index| sizes[index]);
         assert_eq!(dealt, [vec![0, 3, 6], vec![1, 4], vec![2, 5]]);
-        assert!(super::dealt(&[], 3, |index| sizes[index]).is_empty());
+        assert_eq!(
+            super::dealt(&[], 3, |index| sizes[index]),
+            Vec::<Vec<usize>>::new()
+        );
     }
 
     #[test]
