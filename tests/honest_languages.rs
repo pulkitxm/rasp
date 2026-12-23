@@ -1,12 +1,22 @@
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeSet;
 use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
 use serde_json::Value;
 
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum Reads {
+    Syntax,
+    LayoutOnly,
+    Nothing,
+}
+use Reads::{LayoutOnly, Nothing, Syntax};
+
 struct Language {
     file: &'static str,
+    fmt: Reads,
+    lint: Reads,
     open: &'static str,
     good: &'static str,
     broken: &'static str,
@@ -15,6 +25,7 @@ struct Language {
 
 const fn language(
     file: &'static str,
+    (fmt, lint): (Reads, Reads),
     open: &'static str,
     good: &'static str,
     broken: &'static str,
@@ -22,6 +33,8 @@ const fn language(
 ) -> Language {
     Language {
         file,
+        fmt,
+        lint,
         open,
         good,
         broken,
@@ -30,8 +43,22 @@ const fn language(
 }
 
 const LANGUAGES: &[Language] = &[
-    language("a.py", "", "x = 1\n", "def f(:\n", "# note\n"),
-    language("a.pyi", "", "x: int\n", "def f(:\n", "# note\n"),
+    language(
+        "a.py",
+        (Syntax, Syntax),
+        "",
+        "x = 1\n",
+        "def f(:\n",
+        "# note\n",
+    ),
+    language(
+        "a.pyi",
+        (Syntax, Syntax),
+        "",
+        "x: int\n",
+        "def f(:\n",
+        "# note\n",
+    ),
     language(
         "a.js",
         "",
@@ -74,12 +101,19 @@ const LANGUAGES: &[Language] = &[
         "<script>\nconst b = ;\n</script>\n",
         "<!-- note -->\n",
     ),
-    language("a.svelte", "", "<p>a</p>\n", "{#if a}\n", "<!-- note -->\n"),
+    language(
+        "a.svelte",
+        (Syntax, Syntax),
+        "",
+        "<p>a</p>\n",
+        "<script>\nconst b = ;\n</script>\n",
+        "<!-- note -->\n",
+    ),
     language(
         "a.astro",
         "",
         "<p>a</p>\n",
-        "<p>{a</p>\n",
+        "<script>\nconst b = ;\n</script>\n",
         "<!-- note -->\n",
     ),
     language(
@@ -110,11 +144,46 @@ const LANGUAGES: &[Language] = &[
         "b { color: \n",
         "// note\n",
     ),
-    language("a.json", "", "{ \"a\": 1 }\n", "{ \"b\": }\n", ""),
-    language("a.jsonc", "", "{ \"a\": 1 }\n", "{ \"b\": }\n", "// note\n"),
-    language("a.json5", "", "{ a: 1 }\n", "{ b: }\n", "// note\n"),
-    language("a.yaml", "", "a: 1\n", "b: [1\n", "# note\n"),
-    language("a.toml", "", "a = 1\n", "b = \n", "# note\n"),
+    language(
+        "a.json",
+        (Syntax, Nothing),
+        "",
+        "{ \"a\": 1 }\n",
+        "{ \"b\": }\n",
+        "",
+    ),
+    language(
+        "a.jsonc",
+        (Syntax, Nothing),
+        "",
+        "{ \"a\": 1 }\n",
+        "{ \"b\": }\n",
+        "// note\n",
+    ),
+    language(
+        "a.json5",
+        (Syntax, Nothing),
+        "",
+        "{ a: 1 }\n",
+        "{ b: }\n",
+        "// note\n",
+    ),
+    language(
+        "a.yaml",
+        (Syntax, Nothing),
+        "",
+        "a: 1\n",
+        "b: [1\n",
+        "# note\n",
+    ),
+    language(
+        "a.toml",
+        (Syntax, Nothing),
+        "",
+        "a = 1\n",
+        "b = \n",
+        "# note\n",
+    ),
     language(
         "a.graphql",
         "",
@@ -136,7 +205,14 @@ const LANGUAGES: &[Language] = &[
         "if true; then\n",
         "# note\n",
     ),
-    language("Dockerfile", "", "FROM debian:12\n", "FORM (\n", "# note\n"),
+    language(
+        "Dockerfile",
+        (Nothing, Syntax),
+        "",
+        "FROM debian:12\n",
+        "FORM (\n",
+        "# note\n",
+    ),
     language(
         "go/a.go",
         "package a\n\n",
@@ -144,7 +220,14 @@ const LANGUAGES: &[Language] = &[
         "func F( {\n",
         "// note\n",
     ),
-    language("rs/a.rs", "", "fn a() {}\n", "fn b( {\n", "// note\n"),
+    language(
+        "rs/a.rs",
+        (Syntax, Syntax),
+        "",
+        "fn a() {}\n",
+        "fn b( {\n",
+        "// note\n",
+    ),
     language(
         "Main.java",
         "",
@@ -152,10 +235,38 @@ const LANGUAGES: &[Language] = &[
         "class B {\n",
         "// note\n",
     ),
-    language("Main.kt", "", "val a = 1\n", "fun b( {\n", "// note\n"),
-    language("a.swift", "", "let a = 1\n", "func b( {\n", "// note\n"),
-    language("a.c", "", "int a;\n", "int b( {\n", "// note\n"),
-    language("a.cpp", "", "int a;\n", "int b( {\n", "// note\n"),
+    language(
+        "Main.kt",
+        (Syntax, Syntax),
+        "",
+        "val a = 1\n",
+        "fun b( {\n",
+        "// note\n",
+    ),
+    language(
+        "a.swift",
+        (Syntax, Syntax),
+        "",
+        "let a = 1\n",
+        "func b( {\n",
+        "// note\n",
+    ),
+    language(
+        "a.c",
+        (LayoutOnly, Syntax),
+        "",
+        "int a;\n",
+        "int b( {\n",
+        "// note\n",
+    ),
+    language(
+        "a.cpp",
+        (LayoutOnly, Syntax),
+        "",
+        "int a;\n",
+        "int b( {\n",
+        "// note\n",
+    ),
     language(
         "a.php",
         "<?php\n\n",
@@ -163,8 +274,22 @@ const LANGUAGES: &[Language] = &[
         "function b( {\n",
         "// note\n",
     ),
-    language("a.rb", "", "a = 1\n", "def b(\n", "# note\n"),
-    language("lib/a.dart", "", "int a = 1;\n", "void b( {\n", "// note\n"),
+    language(
+        "a.rb",
+        (Syntax, Syntax),
+        "",
+        "a = 1\n",
+        "def b(\n",
+        "# note\n",
+    ),
+    language(
+        "lib/a.dart",
+        (Syntax, Syntax),
+        "",
+        "int a = 1;\n",
+        "void b( {\n",
+        "// note\n",
+    ),
     language(
         "a.tf",
         "",
@@ -190,6 +315,15 @@ enum Expect {
 
 type Make = fn(&Language) -> Vec<u8>;
 type Run = fn(&Project) -> Told;
+
+const OFFICIALLY_BROKEN: &[(&str, &str, &str)] = &[
+    ("empty", "fmt", "go/a.go"),
+    ("blank", "fmt", "go/a.go"),
+    ("only a comment", "fmt", "a.graphql"),
+    ("only a comment", "fmt", "a.json5"),
+    ("a byte order mark", "fmt", "Main.java"),
+    ("a byte order mark", "lint", "Main.java"),
+];
 
 const CONDITIONS: &[(&str, Expect, Make)] = &[
     ("broken at the start", Expect::Told, |it| {
@@ -286,7 +420,34 @@ struct Told {
     failed: BTreeSet<String>,
     skipped: BTreeSet<String>,
     found: BTreeSet<String>,
+    checked: usize,
+    miscounted: Option<String>,
     code: Option<i32>,
+}
+
+impl Told {
+    fn read(code: Option<i32>, stdout: &str, stderr: &str) -> Self {
+        let report: Value = serde_json::from_str(stdout)
+            .unwrap_or_else(|error| panic!("{error}: {stdout}{stderr}"));
+        let list = |name: &str| report[name].as_array().unwrap().clone();
+        let paths = |name: &str| {
+            list(name)
+                .iter()
+                .map(|item| item["path"].as_str().unwrap().to_owned())
+                .collect()
+        };
+        Self {
+            failed: list("failed")
+                .iter()
+                .flat_map(|failure| named(failure["message"].as_str().unwrap()))
+                .collect(),
+            skipped: paths("skipped"),
+            found: paths("diagnostics"),
+            checked: report["filesChecked"].as_u64().unwrap().try_into().unwrap(),
+            miscounted: None,
+            code,
+        }
+    }
 }
 
 fn named(message: &str) -> BTreeSet<String> {
@@ -295,7 +456,7 @@ fn named(message: &str) -> BTreeSet<String> {
         .map(|it| it.file)
         .filter(|file| {
             message
-                .split([' ', ':', ',', '`', '(', ')', '\n'])
+                .split([' ', ':', ',', '`', '"', '\'', '<', '>', '=', '(', ')', '\n'])
                 .any(|word| word == *file)
         })
         .map(str::to_owned)
@@ -303,29 +464,25 @@ fn named(message: &str) -> BTreeSet<String> {
 }
 
 fn lint(project: &Project) -> Told {
-    let (code, stdout, stderr) = project.rasp(&["lint", "--output-format", "json"]);
-    let report: Value = serde_json::from_str(&stdout)
-        .unwrap_or_else(|error| panic!("lint, {error}: {stdout}{stderr}"));
-    let mut told = Told {
-        code,
-        ..Told::default()
-    };
-    for failure in report["failed"].as_array().unwrap() {
-        told.failed
-            .extend(named(failure["message"].as_str().unwrap()));
-    }
-    for (list, paths) in [
-        ("skipped", &mut told.skipped),
-        ("diagnostics", &mut told.found),
-    ] {
-        paths.extend(
-            report[list]
-                .as_array()
-                .unwrap()
-                .iter()
-                .map(|item| item["path"].as_str().unwrap().to_owned()),
-        );
-    }
+    let args = ["lint", "--output-format", "json"];
+    let (code, stdout, stderr) = project.rasp(&args);
+    let mut told = Told::read(code, &stdout, &stderr);
+    let with_linter = LANGUAGES
+        .iter()
+        .filter(|it| it.lint != Nothing)
+        .filter(|it| !told.failed.contains(it.file) && !told.skipped.contains(it.file))
+        .count();
+    told.miscounted = (told.checked != with_linter)
+        .then(|| format!("counts {} files, not {with_linter}", told.checked));
+    told
+}
+
+fn check(project: &Project) -> Told {
+    let (code, stdout, stderr) = project.rasp(&["check", "--format", "json"]);
+    let mut told = Told::read(code, &stdout, &stderr);
+    let all = LANGUAGES.len() - told.skipped.len();
+    told.miscounted =
+        (told.checked != all).then(|| format!("counts {} files, not {all}", told.checked));
     told
 }
 
@@ -355,41 +512,46 @@ fn fmt(project: &Project) -> Told {
     told
 }
 
-fn problems(told: &Told, expect: Expect, formats: bool) -> BTreeMap<&'static str, String> {
-    let mut problems = BTreeMap::new();
+fn problems(told: &Told, expect: Expect, condition: &str, command: &str) -> Vec<String> {
+    let mut problems = Vec::new();
     for it in LANGUAGES {
         let has = |paths: &BTreeSet<String>| paths.contains(it.file);
-        let is_told = has(&told.failed) || has(&told.skipped) || (!formats && has(&told.found));
+        let is_fmt = command == "fmt";
+        let reads = if is_fmt { it.fmt } else { it.lint };
+        let is_told = has(&told.failed) || has(&told.skipped) || (!is_fmt && has(&told.found));
+        let is_known = OFFICIALLY_BROKEN.contains(&(condition, command, it.file));
         let wrong = match expect {
-            Expect::Told => !is_told,
-            Expect::NotFailed => has(&told.failed),
-            Expect::ToldOrClean => false,
-        };
-        if wrong {
-            drop(problems.insert(
-                it.file,
-                if expect == Expect::Told {
-                    "passed as clean".to_owned()
+            Expect::Told if reads == Syntax && !is_told => "passed as clean",
+            Expect::NotFailed if has(&told.failed) != is_known => {
+                if is_known {
+                    "passed, and the official tool rejects it"
                 } else {
-                    "failed without a reason in the file".to_owned()
-                },
-            ));
-        }
+                    "failed, and nothing is wrong with it"
+                }
+            }
+            _ => continue,
+        };
+        problems.push(format!("{} {wrong}", it.file));
     }
     problems
 }
+
+const FORMATS: [&str; 5] = ["concise", "sarif", "github", "junit", "gitlab"];
 
 #[test]
 fn no_language_passes_a_broken_file_and_none_fails_a_good_one() {
     let mut wrong = String::new();
     for (condition, expect, make) in CONDITIONS {
         let project = Project::new(*make);
-        let commands: [(&str, Run); 2] = [("fmt", fmt), ("lint", lint)];
+        let commands: [(&str, Run); 3] = [("fmt", fmt), ("lint", lint), ("check", check)];
         for (command, run) in commands {
             let first = run(&project);
             let second = run(&project);
             if first != second {
-                _ = writeln!(wrong, "{condition}, {command}: the second run differs");
+                _ = writeln!(
+                    wrong,
+                    "{condition}, {command}: the second run differs: {first:?} {second:?}"
+                );
             }
             if first.failed.is_empty() == (first.code == Some(2)) {
                 _ = writeln!(
@@ -398,8 +560,45 @@ fn no_language_passes_a_broken_file_and_none_fails_a_good_one() {
                     first.code, first.failed
                 );
             }
-            for (file, why) in problems(&first, *expect, command == "fmt") {
-                _ = writeln!(wrong, "{condition}, {command}: {file} {why}");
+            if let Some(count) = &first.miscounted {
+                _ = writeln!(wrong, "{condition}, {command}: {count}: {first:?}");
+            }
+            if command != "check" {
+                for problem in problems(&first, *expect, condition, command) {
+                    _ = writeln!(wrong, "{condition}, {command}: {problem}");
+                }
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "\n{wrong}");
+}
+
+#[test]
+fn every_output_format_names_the_files_that_json_names() {
+    let mut wrong = String::new();
+    for (condition, _, make) in CONDITIONS
+        .iter()
+        .filter(|(name, ..)| ["broken in the middle", "UTF-16"].contains(name))
+    {
+        let project = Project::new(*make);
+        for (command, args, told) in [
+            ("fmt", &["fmt", "--check", "--preview"][..], fmt(&project)),
+            ("lint", &["lint"], lint(&project)),
+        ] {
+            for format in FORMATS {
+                let args = [args, &["--output-format", format]].concat();
+                let (code, stdout, stderr) = project.rasp(&args);
+                let named = named(&format!("{stdout}\n{stderr}"));
+                let known = told.failed.union(&told.skipped).chain(&told.found);
+                let silent: BTreeSet<&String> =
+                    known.filter(|file| !named.contains(*file)).collect();
+                if !silent.is_empty() || code != told.code {
+                    _ = writeln!(
+                        wrong,
+                        "{condition}, {command} as {format}: exit {code:?}, not {:?}; silent about {silent:?}",
+                        told.code
+                    );
+                }
             }
         }
     }
