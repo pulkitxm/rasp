@@ -628,7 +628,7 @@ fn private_keys(text: &str, holds: fn(&str, bool) -> bool) -> impl Iterator<Item
     KEY_HEADER
         .iter()
         .flat_map(|re| re.find_iter(text))
-        .filter_map(|header| {
+        .filter_map(move |header| {
             let after = text.get(header.end()..)?;
             let end = after.find("-----");
             let body = end.and_then(|end| after.get(..end)).unwrap_or(after);
