@@ -1250,6 +1250,21 @@ fn a_media_query_is_printed_word_by_word() {
 }
 
 #[test]
+fn an_import_is_printed_like_a_value() {
+    for name in ["a.css", "a.scss", "a.less"] {
+        check(
+            name,
+            "@import \"a\" ONLY Screen AND (Color:RED) , PRINT;
+@import url(a) LAYER(b) SUPPORTS(Display:Grid) Screen and (MIN-WIDTH <= 100px);
+@import url(\"../common/buttons/ButtonColorButtons.css\")
+  url(\"../common/buttons/ButtonColorButtons.css\");
+@import url(\"chrome://communicator/skin/\") screen and (orientation:landscape), projection, tv;
+",
+        );
+    }
+}
+
+#[test]
 fn a_string_behind_an_escaped_comma_has_a_space() {
     check(
         "a.css",

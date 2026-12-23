@@ -1003,6 +1003,7 @@ pub enum AtRuleScope {
     None,
     Control,
     Forward,
+    Import,
     Namespace,
     Supports,
     Utility,
@@ -1014,6 +1015,7 @@ impl AtRuleScope {
         match name {
             "if" | "else" | "for" | "each" | "while" if scss => Self::Control,
             _ if name.eq_ignore_ascii_case("forward") => Self::Forward,
+            _ if name.eq_ignore_ascii_case("import") => Self::Import,
             _ if name.eq_ignore_ascii_case("namespace") => Self::Namespace,
             _ if name.eq_ignore_ascii_case("supports") => Self::Supports,
             _ if name.eq_ignore_ascii_case("utility") => Self::Utility,
@@ -2081,6 +2083,10 @@ fn write_group<'a>(
             write!(f, dedent(&group(&indent(&body))));
         });
         write!(f, group(&inner));
+    } else if root.scope == AtRuleScope::Import
+        && matches!(groups, [first, _] if first.is_function() && first.text == "url")
+    {
+        write!(f, group(&body));
     } else {
         write!(f, group(&indent(&body)));
     }
