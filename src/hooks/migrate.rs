@@ -1,3 +1,4 @@
+use std::collections::BTreeMap;
 use std::fmt::Write as _;
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
@@ -672,6 +673,7 @@ fn lefthook(top: &Path, migration: &mut Migration) -> Result<()> {
     Ok(())
 }
 
+const SCRIPT_GLOBS: &[&str] = &["*.py", "*.js", "*.sh"];
 const PYTHON: &[&str] = &["*.py", "*.pyi"];
 const JAVASCRIPT: &[&str] = &["*.js", "*.mjs", "*.cjs"];
 const PRETTIER: &[&str] = &[
@@ -694,6 +696,9 @@ const PRETTIER: &[&str] = &[
     "*.scss",
     "*.less",
     "*.html",
+    "*.htm",
+    "*.jsonc",
+    "*.code-workspace",
     "*.vue",
     "*.graphql",
     "*.gql",
@@ -764,6 +769,14 @@ struct Filters {
     exclude_regex: Option<String>,
 }
 
+impl Filters {
+    fn leaves_out_scripts(&self) -> bool {
+        self.glob
+            .iter()
+            .any(|one| SCRIPT_GLOBS.contains(&one.as_str()))
+    }
+}
+
 fn hook_filters(spec: &Yaml, doc: &Yaml, id: &str, local: bool) -> Option<Filters> {
     let is_unread = |node: &Yaml, key: &str| {
         node.get(key)
@@ -786,11 +799,28 @@ fn hook_filters(spec: &Yaml, doc: &Yaml, id: &str, local: bool) -> Option<Filter
     for pattern in [&regex, &exclude_regex].into_iter().flatten() {
         drop(Regex::new(pattern).ok()?);
     }
+    let mut glob = hook_globs(spec, id, local)?;
+    let mut regex = regex;
+    let scripts = glob.iter().any(|one| SCRIPT_GLOBS.contains(&one.as_str()));
+    if !local && scripts && id != "prettier" {
+        if regex.is_none() {
+            regex = Some(or_no_extension(&glob));
+        }
+        glob.clear();
+    }
     Some(Filters {
-        glob: hook_globs(spec, id, local)?,
+        glob,
         regex,
         exclude_regex,
     })
+}
+
+fn or_no_extension(globs: &[String]) -> String {
+    let extensions: Vec<&str> = globs
+        .iter()
+        .map(|glob| glob.trim_start_matches("*."))
+        .collect();
+    format!(r"(\.({})|(^|/)\.?[^./]+)$", extensions.join("|"))
 }
 
 fn grouped(pattern: &str) -> String {
@@ -978,6 +1008,11 @@ fn pre_commit(top: &Path, migration: &mut Migration) -> Result<()> {
         .cloned()
         .unwrap_or_default();
     let mut delegated: Vec<String> = Vec::new();
+    let imported: BTreeMap<String, usize> = migration
+        .hooks
+        .iter()
+        .map(|(name, hook)| (name.clone(), hook.commands.len()))
+        .collect();
     for repo in &repos {
         let url = yaml_str(repo, "repo").unwrap_or_default();
         let hooks = repo
@@ -1007,6 +1042,11 @@ fn pre_commit(top: &Path, migration: &mut Migration) -> Result<()> {
             let always = matches!(spec.get("always_run"), Some(Yaml::Bool(true)));
             let local = url == "local";
             let filters = hook_filters(spec, &doc, &id, local);
+            if local && filters.as_ref().is_some_and(Filters::leaves_out_scripts) {
+                migration.notes.push(format!(
+                    "pre-commit hook `{id}` gets files by extension, so a script with no extension is not passed to it"
+                ));
+            }
             let mapped = if filters.is_none() {
                 None
             } else if local {
@@ -1050,7 +1090,7 @@ fn pre_commit(top: &Path, migration: &mut Migration) -> Result<()> {
     migration
         .imported
         .push(".pre-commit-config.yaml".to_owned());
-    run_once_through_pre_commit(migration, &delegated);
+    run_once_through_pre_commit(migration, &imported, &delegated);
     retire(migration, path, &delegated);
     if pre_commit_scripts_installed(top) {
         migration.notes.push(
@@ -1079,22 +1119,29 @@ fn local_entry(spec: &Yaml, id: &str, args: &[String], with_files: bool) -> Opti
     Some(run)
 }
 
-fn run_once_through_pre_commit(migration: &mut Migration, delegated: &[String]) {
-    for hook in migration.hooks.values_mut() {
-        let left: Vec<String> = hook
+fn run_once_through_pre_commit(
+    migration: &mut Migration,
+    imported: &BTreeMap<String, usize>,
+    delegated: &[String],
+) {
+    for (name, hook) in &mut migration.hooks {
+        let mut ours = hook
             .commands
+            .split_off(imported.get(name).copied().unwrap_or(0));
+        let left: Vec<String> = ours
             .iter()
             .filter(|command| command.run.starts_with("pre-commit run "))
             .filter_map(|command| command.name.clone())
             .filter(|name| delegated.contains(name))
             .collect();
-        hook.commands.retain(|command| {
+        ours.retain(|command| {
             command.run.starts_with("pre-commit run ")
                 || command
                     .name
                     .as_ref()
                     .is_none_or(|name| !left.contains(name))
         });
+        hook.commands.append(&mut ours);
     }
 }
 

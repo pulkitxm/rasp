@@ -48,32 +48,25 @@ fn globs(command: &toml::Table) -> Vec<&str> {
 }
 
 #[test]
-fn python_hooks_keep_to_python_files() {
+fn python_hooks_keep_to_python_files_and_scripts() {
+    let python = r"(\.(py|pyi)|(^|/)\.?[^./]+)$";
+    let notebooks = r"(\.(py|pyi|ipynb)|(^|/)\.?[^./]+)$";
     for (hook, run, expected) in [
-        ("black", "rasp fmt {files}", vec!["*.py", "*.pyi"]),
-        (
-            "isort",
-            "rasp lint --fix --select I {files}",
-            vec!["*.py", "*.pyi"],
-        ),
-        ("flake8", "rasp lint {files}", vec!["*.py", "*.pyi"]),
-        (
-            "ruff-check",
-            "rasp lint {files}",
-            vec!["*.py", "*.pyi", "*.ipynb"],
-        ),
-        (
-            "ruff-format",
-            "rasp fmt {files}",
-            vec!["*.py", "*.pyi", "*.ipynb"],
-        ),
+        ("black", "rasp fmt {files}", python),
+        ("isort", "rasp lint --fix --select I {files}", python),
+        ("flake8", "rasp lint {files}", python),
+        ("ruff-check", "rasp lint {files}", notebooks),
+        ("ruff-format", "rasp fmt {files}", notebooks),
     ] {
         let (commands, text) = migrated(&remote(&format!("id: {hook}")));
         assert_eq!(commands[0]["run"].as_str(), Some(run), "{text}");
-        assert_eq!(globs(&commands[0]), expected, "{text}");
+        assert_eq!(commands[0]["regex"].as_str(), Some(expected), "{text}");
     }
     let (commands, _) = migrated(&remote("{id: ruff-format, types_or: [python]}"));
-    assert_eq!(globs(&commands[0]), ["*.py", "*.pyi"]);
+    assert_eq!(commands[0]["regex"].as_str(), Some(python));
+    let (commands, text) = migrated(&remote("{id: black, files: ^src/}"));
+    assert_eq!(commands[0]["regex"].as_str(), Some("^src/"), "{text}");
+    assert!(globs(&commands[0]).is_empty(), "{text}");
 }
 
 #[test]
@@ -321,5 +314,65 @@ fn a_hook_id_with_a_space_stays_one_word() {
     assert_eq!(
         run_of(&config, "pre-commit"),
         ["pre-commit run 'check version' --hook-stage pre-commit --files {files}"]
+    );
+}
+
+#[test]
+fn a_lefthook_command_with_the_name_of_a_delegated_hook_stays() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    let git = Command::new("git")
+        .args(["init", "-q"])
+        .current_dir(root)
+        .status()
+        .unwrap();
+    assert!(git.success());
+    std::fs::write(
+        root.join("lefthook.yml"),
+        "pre-commit:\n  commands:\n    mypy:\n      run: mypy --strict src\n",
+    )
+    .unwrap();
+    std::fs::write(root.join(".pre-commit-config.yaml"), remote("id: mypy")).unwrap();
+    let output = Command::new(env!("CARGO_BIN_EXE_rasp"))
+        .args(["hooks", "migrate", "--dry-run"])
+        .current_dir(root)
+        .output()
+        .unwrap();
+    let text = String::from_utf8_lossy(&output.stdout);
+    assert!(text.contains("run = \"mypy --strict src\""), "{text}");
+    assert!(text.contains("pre-commit run mypy "), "{text}");
+}
+
+#[test]
+fn a_script_with_no_extension_reaches_a_python_hook() {
+    let (commands, text) = migrated(&remote("id: ruff"));
+    let regex = regex::Regex::new(commands[0]["regex"].as_str().unwrap()).unwrap();
+    for file in ["tool", "bin/tool", "src/app.py", "a b/note.ipynb"] {
+        assert!(regex.is_match(file), "{file}: {text}");
+    }
+    for file in ["README.md", "src/app.js", "bin.d/a.toml"] {
+        assert!(!regex.is_match(file), "{file}: {text}");
+    }
+    let dir = tempfile::tempdir().unwrap();
+    let git = Command::new("git")
+        .args(["init", "-q"])
+        .current_dir(dir.path())
+        .status()
+        .unwrap();
+    assert!(git.success());
+    std::fs::write(
+        dir.path().join(".pre-commit-config.yaml"),
+        local("{id: check, entry: check, language: system, types: [python]}"),
+    )
+    .unwrap();
+    let output = Command::new(env!("CARGO_BIN_EXE_rasp"))
+        .args(["hooks", "migrate", "--dry-run"])
+        .current_dir(dir.path())
+        .output()
+        .unwrap();
+    let notes = String::from_utf8_lossy(&output.stderr);
+    assert!(
+        notes.contains("a script with no extension is not passed"),
+        "{notes}"
     );
 }

@@ -394,7 +394,7 @@ const sections: Section[] = [
           ],
         },
       },
-      "A pre-commit hook that rasp cannot run in the same way stays as `pre-commit run <id>`, so pre-commit must stay installed: a hook rasp does not know, a known hook with arguments, file types, an `entry` or extra dependencies it has no match for, and a local hook that needs an environment or is a pattern.",
+      "A pre-commit hook that rasp cannot run in the same way stays as `pre-commit run <id>`, so pre-commit must stay installed: a hook rasp does not know, a known hook with arguments, file types, an `entry` or extra dependencies it has no match for, and a local hook that needs an environment or is a pattern. A known Python or JavaScript hook other than prettier also gets files with no extension, so that scripts with a shebang line are still checked. A local hook gets files by extension only, and rasp says so when you migrate.",
       "From the other tools, anything else is kept as the original command. Run `rasp hooks run pre-commit` after migrating to make sure each one still works.",
     ],
   },
