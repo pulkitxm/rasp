@@ -179,7 +179,7 @@ fn a_file_past_a_limit_fails_the_run_after_the_other_files() {
         assert_eq!(run.code, Some(2), "{}", run.text);
         assert!(run.text.contains(&failed), "{}", run.text);
         assert_eq!(read(&root, "other.c"), "int a;\n");
-        assert!(read(&root, "long.c") == long);
+        assert_eq!(read(&root, "long.c"), long);
         let check = fmt(&root, &["--check"]);
         assert_eq!(check.code, Some(2), "{}", check.text);
         assert!(check.text.contains(&failed), "{}", check.text);
