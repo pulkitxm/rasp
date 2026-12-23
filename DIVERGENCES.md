@@ -957,6 +957,34 @@ a {
 
 Prettier prints the source with one space more after `--a:` on every run, rasp prints `--a: ;`.
 
+## CSS, SCSS and Less: a function after a division keeps its parenthesis
+
+After a number that starts with its dot and a `/`, Prettier 3.10.3 puts a space between the name of a function and its `(`. The value is then no function call any more and the browser drops the declaration. rasp prints the division as it does after `0.5em`.
+
+With the source:
+
+```text
+a {
+  border-radius: .5em/var(--a);
+}
+```
+
+Prettier prints:
+
+```text
+a {
+  border-radius: 0.5em/var (--a);
+}
+```
+
+rasp prints:
+
+```text
+a {
+  border-radius: 0.5em / var(--a);
+}
+```
+
 ## CSS, SCSS and Less: a comment inside a statement stays where it was written
 
 Prettier 3.10.3 deletes a comment between some tokens, moves a `;` or an `!important` into a `//` comment, or needs two or three runs until the result stops changing. rasp keeps every comment between the tokens it was written between, and a second run changes nothing. Where Prettier settles after more runs, rasp prints that result at once.

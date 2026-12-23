@@ -155,13 +155,14 @@ fn tokenize(source: &str, variant: CssVariant) -> Option<SmallVec<[Token; 24]>> 
             }
             b'+' | b'-' | b'*' | b'/' => (TokenKind::Operator, start + 1),
             _ => {
-                let is_number = byte.is_ascii_digit();
+                let is_number = byte.is_ascii_digit()
+                    || byte == b'.' && bytes.get(start + 1).is_some_and(u8::is_ascii_digit);
                 let mut end = if is_number {
                     scan(bytes, start + 1, &NUMBER_END)
                 } else {
                     scan_word(bytes, start + 1)
                 };
-                if (is_number || byte == b'.')
+                if is_number
                     && bytes[end - 1].eq_ignore_ascii_case(&b'e')
                     && matches!(bytes.get(end), Some(b'-' | b'+'))
                     && bytes.get(end + 1).is_some_and(u8::is_ascii_digit)
@@ -623,6 +624,9 @@ impl<'a> Parser<'a> {
             if let Some(name) = piece.strip_prefix('@') {
                 self.push(Kind::AtWord, name, start, end);
             } else if is_number {
+                if self.kind_at(self.position + 1) == Some(TokenKind::Open) {
+                    return None;
+                }
                 let mut split = number_length(piece);
                 if self.variant == CssVariant::Scss
                     && piece[split..] == *".."

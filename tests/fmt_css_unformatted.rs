@@ -579,3 +579,15 @@ $c:a b!IMPORTANT ;
 ",
     );
 }
+
+#[test]
+fn a_call_after_a_division_stays_a_call() {
+    check_prints("a.css", "a { border-radius:.5em/var(--a); font:.8em/var(--lh) a; line-height:.875rem/calc(1.25/.875); width:calc(.5em/calc(1px + 2px)); }
+", "a {
+  border-radius: 0.5em / var(--a);
+  font: 0.8em/var(--lh) a;
+  line-height: 0.875rem / calc(1.25 / 0.875);
+  width: calc(0.5em / calc(1px + 2px));
+}
+");
+}
