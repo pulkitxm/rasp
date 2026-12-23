@@ -1473,6 +1473,34 @@ fn a_query_behind_a_comment_of_its_own_line_stays_on_the_line() {
 }
 
 #[test]
+fn a_comment_before_a_semicolon_keeps_the_spaces_of_prettier() {
+    for file in ["a.css", "a.scss", "a.less"] {
+        check(
+            file,
+            "a{ color: red !important /* c */ ; b: c !important/* c */;}
+a{ color: red !important
+   /* c */
+; }
+",
+        );
+    }
+    check(
+        "a.less",
+        "@a: 1.50px  'a',b  +  c   /* c */  ;
+@b: 1px
+/* c */;
+@c: { b: c; } /* c */ ;
+@d: { b: c; }
+/* c */
+;
+a{ .b /* c */;.c; .d
+/* c */
+/* e */ !important; }
+",
+    );
+}
+
+#[test]
 fn a_long_line_comment_between_words_stays_on_its_line() {
     for file in ["a.scss", "a.less"] {
         check(

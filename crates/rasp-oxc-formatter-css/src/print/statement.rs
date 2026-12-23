@@ -703,6 +703,15 @@ pub(super) fn write_space_before_semicolon(
 ) {
     let source = f.context().source_text();
     let rest = &source.as_str()[end as usize..];
+    let semicolon = end_with_semicolon(end, f);
+    let is_commented = semicolon > end
+        && f.context().comments().iter_before(semicolon).next().is_some()
+        && !f.context().comments().iter_before(semicolon).any(|comment| comment.inline);
+    if is_commented {
+        f.context().comments().take_before(semicolon);
+        write_whole_text(source.slice_range(end, semicolon - 1), f);
+        return;
+    }
     let after = rest.trim_ascii_start();
     let gap = &rest[..rest.len() - after.len()];
     if !gap.is_empty() && (after.starts_with(';') || is_custom_property && after.starts_with('}')) {

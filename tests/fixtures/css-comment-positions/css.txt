@@ -19,7 +19,7 @@
 @apply| foo| bar|;|
 @foo| bar(|baz|)| qux|;|
 a| {| color|:| red|;| }|
-a| {| color|:| red| !important¦;| }|
+a| {| color|:| red| !important|;| }|
 a| {| margin|:| 1px| 2px| 3px|;| }|
 a| {| font|:| 12px|/¦1.5| "A"|,| serif|;| }|
 a| {| width|:| calc(|1px| +| 2px| *| 3|)|;| }|

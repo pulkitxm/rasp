@@ -15,7 +15,10 @@ use oxc_formatter_core::{
 use oxc_span::Span;
 
 use crate::{
-    comments::{BlockCommentAfter, FormatCommentBeforeContent, last_line_has_inline_comment},
+    comments::{
+        self, BlockCommentAfter, FormatCommentBeforeContent, comment_is_own_line,
+        last_line_has_inline_comment,
+    },
     format::to_span,
     print::{
         CssFormatter, format_with, has_comments_between,
@@ -93,7 +96,7 @@ pub(super) fn write_less_variable_declaration<'a>(
                 write!(f, FormatCommentBeforeContent::new(comment, BlockCommentAfter::HardLine));
             }
         }
-        let value_end = params_region_end(None, decl.span.end, f);
+        let value_end = start_of_last_comments(params_region_end(None, decl.span.end, f), f);
         let is_written = !matches!(&decl.value, ComponentValue::LessDetachedRuleset(_))
             && (!decl.value_is_raw
                 || settles_as_a_value(source.slice_range(value_start, value_end)))
@@ -120,8 +123,52 @@ pub(super) fn write_less_variable_declaration<'a>(
     } else {
         write!(f, body);
     }
-    write_terminator_tail_comments(decl.span.end, f);
+    let end = end_with_semicolon(decl.span.end, f);
+    let comments = f.context().comments().take_before(end);
+    if let ComponentValue::LessDetachedRuleset(_) = &decl.value
+        && !comments.iter().any(|comment| comment.inline)
+    {
+        write!(f, ";");
+        for &comment in comments {
+            if comment_is_own_line(comment, source) {
+                write!(f, hard_line_break());
+            } else {
+                write!(f, space());
+            }
+            comments::write_comment_text(comment, f);
+        }
+        return false;
+    }
+    for (i, &comment) in comments.iter().enumerate() {
+        if i > 0 || comment.inline {
+            write!(f, space());
+        }
+        comments::write_comment_text(comment, f);
+        if comment.inline {
+            write!(f, hard_line_break());
+        }
+    }
+    if comments.last().is_some_and(|comment| !comment.inline) {
+        write!(f, space());
+    }
     true
+}
+
+fn start_of_last_comments(end: u32, f: &CssFormatter<'_, '_>) -> u32 {
+    let source = f.context().source_text();
+    let mut start = None;
+    let mut previous = 0;
+    for comment in f.context().comments().iter_before(end) {
+        let follows = !comment.inline
+            && start.is_some()
+            && source.bytes_range(previous, comment.span.start).trim_ascii().is_empty();
+        if !follows {
+            start = (!comment.inline).then_some(comment.span.start);
+        }
+        previous = comment.span.end;
+    }
+    let is_last = previous > 0 && source.bytes_range(previous, end).trim_ascii().is_empty();
+    start.filter(|_| is_last).unwrap_or(end)
 }
 
 fn settles_as_a_value(raw: &str) -> bool {
@@ -308,10 +355,17 @@ pub(super) fn write_less_mixin_call_statement<'a>(
         None => span.end,
     };
     let raw = trim_end(source.slice_range(span.start, end));
+    let tail = start_of_last_comments(end, f);
     let comments = f.context().comments().take_before(end);
     let ends_with_line_comment = comments.last().is_some_and(|comment| comment.inline);
-    if !comments.is_empty() {
-        write!(f, text(raw));
+    if let Some(first) = comments.first() {
+        let name = trim_end(source.slice_range(span.start, first.span.start));
+        let rest = trim_end(source.slice_range(first.span.start, end));
+        if first.inline || name.contains('(') || tail != first.span.start {
+            write!(f, text(raw));
+        } else {
+            write!(f, [text(name), text(rest)]);
+        }
     } else if call.important.is_some()
         && is_raw_call(raw)
         && let Some(open) = raw.find('(')
