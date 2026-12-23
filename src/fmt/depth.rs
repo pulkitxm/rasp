@@ -1208,6 +1208,13 @@ impl<'b> Script<'b> {
                 self.index += 1;
                 self.push(Frame::JsxTag);
             }
+            Some(b'>') => {
+                self.index += 1;
+                while matches!(self.frames.last(), Some(Frame::JsxChildren)) {
+                    _ = self.pop();
+                }
+                self.operator();
+            }
             Some(b'{') => {
                 self.index += 1;
                 self.push(Self::code(b'}', false));

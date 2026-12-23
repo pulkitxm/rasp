@@ -19,7 +19,8 @@ pub(crate) fn script_too_deep(script: &[u8], jsx: bool) -> Option<String> {
 }
 
 fn is_script_too_deep(script: &[u8], jsx: bool, stack: usize) -> bool {
-    bytes_between_words(script) > MAX_NESTING
+    script.len() > MAX_NESTING
+        && bytes_between_words(script) > MAX_NESTING
         && (nesting(script, jsx, stack) > MAX_NESTING || has_brackets_for(script, stack))
 }
 
@@ -59,7 +60,8 @@ fn has_brackets_for(text: &[u8], stack: usize) -> bool {
 }
 
 pub(crate) fn python_too_deep(source: &str) -> Option<String> {
-    let too_deep = bytes_between_words(source.as_bytes()) > MAX_PYTHON_NESTING
+    let too_deep = source.len() > MAX_PYTHON_NESTING
+        && bytes_between_words(source.as_bytes()) > MAX_PYTHON_NESTING
         && (depth::nesting(source, depth::Syntax::Python) > MAX_PYTHON_NESTING
             || may_overflow(source.as_bytes()));
     too_deep.then(|| reason(MAX_PYTHON_NESTING))
@@ -84,9 +86,6 @@ fn nesting(script: &[u8], jsx: bool, stack: usize) -> usize {
 }
 
 fn patterns(script: &[u8]) -> Patterns {
-    if script.len() <= MAX_NESTING {
-        return Patterns::None;
-    }
     let many = |found: usize| found > MAX_NESTING;
     let literal = memchr::memchr_iter(b'(', script).count();
     let literals = many(literal);

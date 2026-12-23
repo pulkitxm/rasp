@@ -282,6 +282,9 @@ fn generics_and_comments_in_tsx_stay_shallow() {
         "const a = <T extends B>(b: T) => b;",
         "const a = <T extends keyof B<C>, U = D>(b: T) => b;",
         "const a = <const T,>(b: T) => b;",
+        "type A = <T>(b: T) => T;",
+        "type A = { b: <T>(c: Array<T>) => B<T>; c: Map<D, Array<B>> };",
+        "let a: <T>(b: (c: T) => B<T>, d: A<T>) => void = b;",
         "x = <A<B> c={1} />;",
         "x = <A<B, C<D, () => E>> c=\"d\">e</A>;",
         "x = <A /* > */ b />;",
@@ -302,6 +305,15 @@ fn generics_and_comments_in_tsx_stay_shallow() {
         let found = nesting(&lines(2000, line), JS);
         assert!(found < 10, "{line} found {found} levels");
     }
+}
+
+#[test]
+fn generics_after_a_generic_signature_in_tsx_stay_shallow() {
+    let text = format!(
+        "type A = <T>(b: T) => T;\n{}",
+        lines(2000, "export type B = Array<C>;")
+    );
+    assert!(nesting(&text, JS) < 10);
 }
 
 #[test]
