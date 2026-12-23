@@ -62,6 +62,14 @@ jobs:
           RASP_JAVA_FUZZ_SEED: ${{ github.run_id }}${{ matrix.shard }}
           RASP_JAVA_FUZZ_OUT: ${{ github.workspace }}/target/java-fuzz
         run: cargo test --locked -p rasp-java --test mutation -- --nocapture
+      - name: Show the inputs that were running when a shard stopped
+        if: failure()
+        run: |
+          for file in target/java-fuzz/current-*.java; do
+            [ -e "$file" ] || continue
+            echo "== $file $(wc -c < "$file") bytes"
+            head -c 20000 "$file" | python3 -c 'import sys; print(repr(sys.stdin.buffer.read()))'
+          done
       - name: Keep the smallest failing files
         if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

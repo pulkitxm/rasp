@@ -608,6 +608,7 @@ fn mutated_java_never_crashes_or_changes_on_a_second_run() {
                 .wrapping_mul(u64::try_from(index).unwrap_or(0) * 2 + 0x2545_f491_4f6c_dd1d)
                 | 1,
         );
+        let current = out.join(format!("current-{index}.java"));
         loop {
             let case = totals.cases.fetch_add(1, Ordering::Relaxed);
             let is_done = deadline.map_or(case >= SMOKE_CASES, |end| Instant::now() >= end);
@@ -630,6 +631,7 @@ fn mutated_java_never_crashes_or_changes_on_a_second_run() {
             if source.len() > LARGEST_SEED * 2 {
                 continue;
             }
+            drop(std::fs::write(&current, &source));
             let Err(failure) = examine(&source, &rules, Some(&totals)) else {
                 continue;
             };
@@ -661,6 +663,7 @@ fn mutated_java_never_crashes_or_changes_on_a_second_run() {
             }
         }
     };
+    drop(std::fs::create_dir_all(&out));
     let started = Instant::now();
     std::thread::scope(|scope| {
         for index in 0..threads {
@@ -672,6 +675,11 @@ fn mutated_java_never_crashes_or_changes_on_a_second_run() {
         }
     });
     drop(std::panic::take_hook());
+    for index in 0..threads {
+        drop(std::fs::remove_file(
+            out.join(format!("current-{index}.java")),
+        ));
+    }
     let known = failures.into_inner().unwrap_or_default();
     println!(
         "seeds {} cases {} parsed {} formatted {} refused {} failures {} threads {threads} wall seconds {} cpu seconds about {}",
