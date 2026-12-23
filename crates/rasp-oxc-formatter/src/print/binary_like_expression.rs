@@ -8,7 +8,7 @@ use crate::{
     ast_nodes::{AstNode, AstNodeKind, AstNodes},
     formatter::{
         JsFormatter,
-        trivia::{FormatLeadingComments, FormatTrailingComments},
+        trivia::{FormatLeadingComments, FormatTrailingComments, first_nestled_comment},
     },
     print::{host_pipe, unary_argument_takes_comment_parens},
     utils::typecast::is_cast_target,
@@ -739,7 +739,12 @@ fn format_operator_and_break(
             && comments.printed_line_comment_after(left_end).is_some();
         let leading = comments.comments_before(operand_span.start);
         let type_cast = leading.iter().position(|comment| comments.is_type_cast_comment(comment));
-        if is_behind_line_comment && let Some(type_cast) = type_cast {
+        if is_behind_line_comment
+            && let Some(type_cast) = type_cast
+            // An ignored one stays with its comment
+            && !leading.iter().any(|comment| comments.is_suppression_comment(comment))
+        {
+            let type_cast = first_nestled_comment(leading, type_cast, f.source_text());
             // Prettier moves them in front of the operator and back again: `a // 1⏎|| // 2⏎/** @type {T} */ (b)`
             let in_front = FormatLeadingComments::Comments(&leading[..type_cast]);
             write!(f, [soft_line_break_or_space(), in_front, operator, space()]);

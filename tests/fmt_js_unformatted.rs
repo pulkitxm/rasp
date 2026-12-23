@@ -6160,6 +6160,35 @@ fn a_chain_in_the_callee_of_new_breaks_on_the_line_of_the_equals_sign() {
     assert_matches_prettier("a.js", CHAINS_IN_THE_CALLEE_OF_NEW);
 }
 
+#[test]
+fn nestled_comments_in_front_of_a_type_cast_stay_behind_the_operator() {
+    let options = r#"{"endOfLine": "auto", "experimentalOperatorPosition": "start"}"#;
+    let rasp = Path::new(env!("CARGO_BIN_EXE_rasp"));
+    let expected = "x =
+  a // 1
+  // 2
+  || /** a
+   *//**
+   * @type {T}
+   */ (b);
+";
+    for source in [
+        "x = a // 1
+|| // 2
+/** a
+ *//**
+ * @type {T}
+ */ (b);
+",
+        expected,
+    ] {
+        assert_eq!(
+            format_stdin(rasp, &["fmt"], options, "a.js", source),
+            expected
+        );
+    }
+}
+
 fn assert_keeps(name: &str, source: &str) {
     let options = r#"{"endOfLine":"auto"}"#;
     let rasp = Path::new(env!("CARGO_BIN_EXE_rasp"));
