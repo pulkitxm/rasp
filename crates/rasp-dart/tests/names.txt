@@ -800,3 +800,140 @@ import 'b.dart';
 
 N a = null;
 ???
+=== library_private_types_in_public_api | constructors that only the same library can use
+--- lib/a.dart
+class _P {}
+
+sealed class A {
+  A(_P x);
+  A.n(_P x);
+  A.t({_P? x});
+  factory A.f(_P x) => B();
+  const factory A.r([_P x]) = B;
+  _P? m() => null;
+}
+
+class B implements A {
+  const B([_P? x]);
+  _P? m() => null;
+}
+
+abstract final class C {
+  C(_P x);
+}
+
+abstract interface class D {
+  D(_P x);
+}
+
+abstract class E {
+  E(_P x);
+}
+
+final class F {
+  F(_P x);
+}
+
+interface class G {
+  G(_P x);
+}
+
+abstract base class H {
+  H(_P x);
+}
+>>> lib/a.dart:9:3
+>>> lib/a.dart:13:12
+>>> lib/a.dart:14:3
+>>> lib/a.dart:26:5
+>>> lib/a.dart:30:5
+>>> lib/a.dart:34:5
+>>> lib/a.dart:38:5
+=== library_private_types_in_public_api | primary constructors of closed classes
+--- lib/a.dart
+class _P {}
+
+sealed class A(_P x);
+
+abstract final class B(_P x);
+
+class C(_P x);
+>>> lib/a.dart:3:16
+>>> lib/a.dart:5:24
+>>> lib/a.dart:7:9
+=== prefer_initializing_formals | values that Dart turns into a function
+--- lib/a.dart
+typedef F = T Function<T>(T);
+
+class C {
+  void call() {}
+}
+
+class D {
+  T call<T>(T a) => a;
+}
+
+class A {
+  void Function() x;
+  A(C x) : x = x;
+}
+
+class B {
+  Function x;
+  B(C x) : x = x;
+}
+
+class E {
+  int Function(int) x;
+  E(D x) : x = x;
+  E.a({required F x}) : x = x;
+  E.b(T x<T>(T a)) : x = x;
+}
+
+class G<T extends C> {
+  void Function()? x;
+  G(T x) : x = x;
+}
+???
+=== prefer_initializing_formals | values that stay as they are
+--- lib/a.dart
+typedef F = void Function();
+
+class C {
+  void call() {}
+}
+
+class A<T extends C> {
+  void Function() a;
+  F b;
+  Function? c;
+  C d;
+  Object? e;
+  T f;
+  num g;
+  void Function()? h;
+  A(void Function() a, F b, void c(), C d, C e, T f, int g, void Function() h)
+    : a = a, b = b, c = c, d = d, e = e, f = f, g = g, h = h;
+}
+>>> lib/a.dart:17:7
+>>> lib/a.dart:17:14
+>>> lib/a.dart:17:21
+>>> lib/a.dart:17:28
+>>> lib/a.dart:17:35
+>>> lib/a.dart:17:42
+>>> lib/a.dart:17:49
+>>> lib/a.dart:17:56
+=== unnecessary_getters_setters | several setters and fields
+--- lib/a.dart
+class A {
+  int _a = 1;
+  int _b = 1;
+  int get a => _a;
+  int get b => _b;
+  @deprecated
+  int get c => _b;
+  set c(int v) => _b = v;
+  set b(int v) => _b = v;
+  set a(int v) => _a = v;
+}
+>>> lib/a.dart:4:11
+>>> lib/a.dart:5:11

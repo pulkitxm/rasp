@@ -2,6 +2,7 @@
 
 use std::collections::BTreeSet;
 use std::path::Path;
+use std::time::{Duration, Instant};
 
 use rasp_dart::config::ConfigCache;
 use rasp_dart::lint::{Libraries, lint};
@@ -92,4 +93,27 @@ fn a_rule_that_cannot_know_what_a_name_means_says_so() {
             case.rule, case.name
         );
     }
+}
+
+#[test]
+fn a_class_with_many_fields_takes_no_longer_than_its_size() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().canonicalize().unwrap();
+    write(&root, "pubspec.yaml", "name: app\n");
+    let rules = "unnecessary_getters_setters, unnecessary_this, recursive_getters";
+    let options = format!("linter:\n  rules: [{rules}]\n");
+    write(&root, "analysis_options.yaml", &options);
+    let mut source = "class A {\n".to_owned();
+    for index in 0..10_000 {
+        source.push_str(&format!(
+            "  int _x{index};\n  int get x{index} => _x{index};\n  set x{index}(int v) => _x{index} = v;\n  int m{index}() => this.x{index};\n"
+        ));
+    }
+    source.push_str("}\n");
+    let path = root.join("a.dart");
+    let settings = ConfigCache::default().settings(&path).unwrap();
+    let mut options = settings.options.clone();
+    options.deadline = Instant::now().checked_add(Duration::from_secs(20));
+    let linted = lint(&source, &path, &options, &settings, &Libraries::default()).unwrap();
+    assert_eq!(linted.findings.len(), 20_000);
 }

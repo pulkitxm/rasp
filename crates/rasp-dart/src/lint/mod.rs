@@ -56,6 +56,7 @@ struct Linter<'a> {
     imported: HashMap<&'static str, libraries::Answer>,
     type_steps: Cell<u32>,
     names: OnceCell<scope::Names<'a>>,
+    members: scope::Members<'a>,
 }
 
 impl<'a> Linter<'a> {
@@ -118,6 +119,7 @@ pub fn lint(
             imported: HashMap::new(),
             type_steps: Cell::new(0),
             names: OnceCell::new(),
+            members: scope::Members::default(),
         };
         linter.run()?;
         let ignored = ignore::Ignored::new(&ast);

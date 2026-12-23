@@ -1,3 +1,4 @@
+use std::cell::RefCell;
 use std::collections::HashMap;
 
 use crate::ast::{Ast, Node, NodeId, NodeList};
@@ -15,6 +16,8 @@ pub(super) enum Declaration {
 }
 
 pub(super) type Names<'a> = HashMap<&'a str, Declaration>;
+type MemberNames<'a> = HashMap<&'a str, (NodeId, TokenId)>;
+pub(super) type Members<'a> = RefCell<HashMap<NodeId, MemberNames<'a>>>;
 
 pub(super) fn is_reference(ast: &Ast, identifier: NodeId) -> bool {
     let Some(parent) = ast.parent(identifier) else {
@@ -192,24 +195,6 @@ impl Search<'_> {
         self.pattern(guarded.pattern).map(Declaration::Local)
     }
 
-    fn members(&self, members: NodeList) -> Option<Declaration> {
-        self.ast
-            .list(members)
-            .iter()
-            .find_map(|&member| match self.ast.node(member) {
-                Node::FieldDeclaration(field) => self
-                    .variable(field.fields)
-                    .map(|name| Declaration::Member(member, name)),
-                Node::MethodDeclaration(method) if method.operator_keyword.is_none() => self
-                    .token(Some(method.name))
-                    .map(|name| Declaration::Member(member, name)),
-                Node::EnumConstantDeclaration(constant) => self
-                    .token(Some(constant.name))
-                    .map(|name| Declaration::Member(member, name)),
-                _ => None,
-            })
-    }
-
     fn name_part(&self, part: NodeId, from: NodeId) -> Option<Declaration> {
         match self.ast.node(part) {
             Node::NameWithTypeParameters(part) => self.type_parameter(part.type_parameters),
@@ -287,10 +272,6 @@ impl Search<'_> {
             Node::ConstructorDeclaration(constructor) if constructor.parameters != from => {
                 self.parameters(Some(constructor.parameters), constructor.body != from)
             }
-            Node::BlockClassBody(body) => self.members(body.members),
-            Node::BlockEnumBody(body) => self
-                .members(body.constants)
-                .or_else(|| self.members(body.members)),
             Node::ClassDeclaration(class) => self.name_part(class.name_part, from),
             Node::EnumDeclaration(node) => self.name_part(node.name_part, from),
             Node::ExtensionTypeDeclaration(node) => self.name_part(node.name_part, from),
@@ -321,8 +302,53 @@ pub(super) fn name_of(ast: &Ast, part: NodeId) -> Option<TokenId> {
     }
 }
 
-pub(super) fn resolve(
-    ast: &Ast,
+fn member_names<'a>(ast: &'a Ast, lists: &[NodeList]) -> MemberNames<'a> {
+    let mut names = MemberNames::new();
+    for &member in lists.iter().flat_map(|&list| ast.list(list)) {
+        let mut add = |name: TokenId| {
+            _ = names.entry(ast.lexeme(name)).or_insert((member, name));
+        };
+        match ast.node(member) {
+            Node::FieldDeclaration(field) => {
+                if let Node::VariableDeclarationList(list) = ast.node(field.fields) {
+                    for &variable in ast.list(list.variables) {
+                        if let Node::VariableDeclaration(variable) = ast.node(variable) {
+                            add(variable.name);
+                        }
+                    }
+                }
+            }
+            Node::MethodDeclaration(method) if method.operator_keyword.is_none() => {
+                add(method.name);
+            }
+            Node::EnumConstantDeclaration(constant) => add(constant.name),
+            _ => {}
+        }
+    }
+    names
+}
+
+pub(super) fn member_of<'a>(
+    ast: &'a Ast,
+    members: &Members<'a>,
+    body: NodeId,
+    name: &str,
+) -> Option<(NodeId, TokenId)> {
+    let lists: &[NodeList] = match ast.node(body) {
+        Node::BlockClassBody(body) => &[body.members],
+        Node::BlockEnumBody(body) => &[body.constants, body.members],
+        _ => return None,
+    };
+    let mut members = members.borrow_mut();
+    let names = members
+        .entry(body)
+        .or_insert_with(|| member_names(ast, lists));
+    names.get(name).copied()
+}
+
+pub(super) fn resolve<'a>(
+    ast: &'a Ast,
+    members: &Members<'a>,
     node: NodeId,
     name: &str,
     has_wildcards: bool,
@@ -335,7 +361,10 @@ pub(super) fn resolve(
     let mut from = node;
     let mut next = ast.parent(node);
     while let Some(scope) = next {
-        if let Some(found) = search.scope(scope, from)
+        let found = member_of(ast, members, scope, name)
+            .map(|(member, name)| Declaration::Member(member, name))
+            .or_else(|| search.scope(scope, from));
+        if let Some(found) = found
             && !(search.skips_locals
                 && matches!(
                     found,
@@ -419,16 +448,4 @@ pub(super) fn is_primary_field(ast: &Ast, name_part: NodeId, name: &str) -> bool
     };
     matches!(ast.node(name_part), Node::PrimaryConstructorDeclaration(primary)
         if search.declaring(primary.formal_parameters, false).is_some())
-}
-
-pub(super) fn member(ast: &Ast, members: NodeList, name: &str) -> Option<NodeId> {
-    let search = Search {
-        ast,
-        name,
-        skips_locals: false,
-    };
-    match search.members(members)? {
-        Declaration::Member(node, _) => Some(node),
-        _ => None,
-    }
 }

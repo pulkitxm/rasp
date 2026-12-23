@@ -54,6 +54,17 @@ impl Linter<'_> {
         owner.is_some_and(|owner| matches!(ast.node(owner), Node::EnumDeclaration(_)))
     }
 
+    fn is_in_closed_class(&self, member: NodeId) -> bool {
+        let ast = self.ast;
+        let owner = ast.parent(member).and_then(|body| ast.parent(body));
+        owner.is_some_and(|owner| {
+            matches!(ast.node(owner), Node::ClassDeclaration(class)
+                if class.sealed_keyword.is_some()
+                    || class.abstract_keyword.is_some()
+                        && (class.final_keyword.is_some() || class.interface_keyword.is_some()))
+        })
+    }
+
     fn is_in_internal_type(&self, member: NodeId) -> bool {
         const INTERNAL: &str = "internal";
         let ast = self.ast;
@@ -192,7 +203,9 @@ impl Linter<'_> {
                 self.public_parameters(method.parameters);
             }
             Node::ConstructorDeclaration(_)
-                if self.is_in_enum(node) || self.is_in_internal_type(node) => {}
+                if self.is_in_enum(node)
+                    || self.is_in_closed_class(node)
+                    || self.is_in_internal_type(node) => {}
             Node::ConstructorDeclaration(constructor)
                 if !constructor
                     .name

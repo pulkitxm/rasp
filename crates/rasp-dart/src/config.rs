@@ -1229,6 +1229,14 @@ mod tests {
             check("'>=4.0.0 <6.0.0'", &hosted("4.0.0")),
             (false, false, 0)
         );
+        let mirrored = |version: &str| {
+            hosted(version) + "    description: {url: 'https://pub.flutter-io.cn'}\n"
+        };
+        assert_eq!(
+            check("'>=4.0.0 <6.0.0'", &mirrored("4.0.0")),
+            (false, true, 0)
+        );
+        assert_eq!(check("^5.0.0", &mirrored("5.0.0")), (true, false, 0));
         assert_eq!(check("^5.0.0", &lock("git", "4.0.0")), (true, false, 0));
         assert_eq!(check("any", &lock("other", "5.0.0")), (false, false, 1));
         assert_eq!(check("{path: ../rules}", ""), (false, false, 1));

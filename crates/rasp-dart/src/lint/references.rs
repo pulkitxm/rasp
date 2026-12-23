@@ -1,9 +1,12 @@
+use std::collections::HashMap;
+
 use super::Linter;
 use super::libraries::{Answer, CORE_TYPES, OBJECT_MEMBERS, PRINT, Source};
 use super::names::is_just_underscores;
 use super::rules::directives;
 use super::scope::{self, Declaration};
 use super::types::{Formal, Type};
+
 use crate::Result;
 use crate::ast::{Node, NodeId, NodeList, VariableDeclarationList};
 use crate::options::Version;
@@ -35,6 +38,7 @@ pub(super) struct Parameter {
     pub(super) name: TokenId,
     pub(super) ty: Option<NodeId>,
     pub(super) is_function: bool,
+    is_generic: bool,
     is_named: bool,
 }
 
@@ -108,7 +112,7 @@ impl Linter<'_> {
 
     pub(super) fn resolve(&self, node: NodeId, name: &str) -> Option<Declaration> {
         let has_wildcards = self.language_version >= WILDCARDS;
-        scope::resolve(self.ast, node, name, has_wildcards)
+        scope::resolve(self.ast, &self.members, node, name, has_wildcards)
             .or_else(|| self.shared_names().get(name).copied())
     }
 
@@ -671,11 +675,7 @@ impl Linter<'_> {
             ),
             _ => return Membership::Unknown,
         };
-        let member = match ast.node(body) {
-            Node::BlockClassBody(body) => scope::member(ast, body.members, name),
-            Node::BlockEnumBody(body) => scope::member(ast, body.members, name),
-            _ => None,
-        };
+        let member = scope::member_of(ast, &self.members, body, name);
         let name_part = match ast.node(declaration) {
             Node::ClassDeclaration(class) => class.name_part,
             Node::EnumDeclaration(declaration) => declaration.name_part,
@@ -684,7 +684,7 @@ impl Linter<'_> {
         if scope::is_primary_field(ast, name_part, name) {
             return Membership::Known(true);
         }
-        let is_member = member.is_some_and(|member| match ast.node(member) {
+        let is_member = member.is_some_and(|(member, _)| match ast.node(member) {
             Node::FieldDeclaration(field) => field.static_keyword.is_none(),
             Node::MethodDeclaration(method) => method.modifier_keyword.is_none(),
             _ => false,
@@ -1037,9 +1037,31 @@ impl Linter<'_> {
     }
 
     fn wrapped_fields(&mut self, members: NodeList) {
+        const RULE: &str = "unnecessary_getters_setters";
+        if !self.is_enabled(RULE) {
+            return;
+        }
         let ast = self.ast;
         let fields = self.fields(members);
-        let find = |name: &str| fields.iter().find(|field| ast.lexeme(field.name) == name);
+        let mut fields_by_name = HashMap::new();
+        for field in &fields {
+            _ = fields_by_name
+                .entry(ast.lexeme(field.name))
+                .or_insert(field);
+        }
+        let find = |name: &str| fields_by_name.get(name).copied();
+        let mut setters_by_name: HashMap<&str, Vec<NodeId>> = HashMap::new();
+        for &member in ast.list(members) {
+            if let Node::MethodDeclaration(setter) = ast.node(member)
+                && setter
+                    .property_keyword
+                    .is_some_and(|keyword| ast.kind(keyword) == TokenKind::KwSet)
+                && ast.list(setter.metadata).is_empty()
+            {
+                let setters = setters_by_name.entry(ast.lexeme(setter.name));
+                setters.or_default().push(member);
+            }
+        }
         for &member in ast.list(members) {
             let Node::MethodDeclaration(getter) = ast.node(member) else {
                 continue;
@@ -1060,15 +1082,6 @@ impl Linter<'_> {
                 let Node::MethodDeclaration(setter) = ast.node(member) else {
                     return Some(false);
                 };
-                let is_setter = setter
-                    .property_keyword
-                    .is_some_and(|keyword| ast.kind(keyword) == TokenKind::KwSet);
-                if !is_setter
-                    || ast.lexeme(setter.name) != name
-                    || !ast.list(setter.metadata).is_empty()
-                {
-                    return Some(false);
-                }
                 let Some(Node::AssignmentExpression(assignment)) =
                     self.only_expression(setter.body).map(|id| ast.node(id))
                 else {
@@ -1096,14 +1109,14 @@ impl Linter<'_> {
                     Formal::Public | Formal::Elsewhere | Formal::Unknown => None,
                 }
             };
-            let setters = ast.list(members).iter().copied().map(is_simple_setter);
-            let setters: Vec<Option<bool>> = setters.collect();
+            let setters = setters_by_name.get(name).into_iter().flatten().copied();
+            let setters: Vec<Option<bool>> = setters.map(is_simple_setter).collect();
             if setters.contains(&None) {
-                self.is_uncertain("unnecessary_getters_setters", member);
+                self.is_uncertain(RULE, member);
             }
             if setters.contains(&Some(true)) {
                 self.report_token(
-                    "unnecessary_getters_setters",
+                    RULE,
                     getter.name,
                     "Unnecessary use of getter and setter to wrap a field.",
                 );
@@ -1200,6 +1213,10 @@ impl Linter<'_> {
                     name: parameter.name?,
                     ty: parameter.ty,
                     is_function: parameter.function_typed_suffix.is_some(),
+                    is_generic: parameter.function_typed_suffix.is_some_and(|suffix| {
+                        matches!(ast.node(suffix), Node::FunctionTypedFormalParameterSuffix(suffix)
+                            if suffix.type_parameters.is_some())
+                    }),
                     is_named: parameter.kind.is_named(),
                 }),
                 _ => None,
@@ -1323,10 +1340,18 @@ impl Linter<'_> {
         } else {
             self.is_dynamic(ty)
         };
-        match is_dynamic {
-            Some(false) => Some(true),
-            Some(true) => self.takes_everything(declared?),
-            None => self.is_same_or_nullable(declared?, ty?).then_some(true),
+        let is_converted = if parameter.is_function {
+            parameter.is_generic
+        } else {
+            ty.is_none_or(|ty| self.can_be_converted(ty))
+        };
+        if is_dynamic == Some(true) {
+            return self.takes_everything(declared?);
         }
+        let is_assigned = is_dynamic == Some(false) && !is_converted;
+        if is_assigned || self.can_be_a_function(declared?) == Some(false) && is_dynamic.is_some() {
+            return Some(true);
+        }
+        self.is_same_or_nullable(declared?, ty?).then_some(true)
     }
 }

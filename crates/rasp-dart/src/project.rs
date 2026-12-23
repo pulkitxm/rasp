@@ -13,7 +13,8 @@ use crate::lint::settings::pattern;
 use crate::options::Version;
 
 const MOST_GLOB_FOLDERS: usize = 100_000;
-const DEFAULT_HOSTS: [&str; 3] = ["pub.dev", "pub.dartlang.org", "pub.flutter-io.cn"];
+const MIRROR: &str = "pub.flutter-io.cn";
+const DEFAULT_HOSTS: [&str; 3] = ["pub.dev", "pub.dartlang.org", MIRROR];
 
 type Folder = Option<Arc<Path>>;
 type Folders = HashMap<Arc<str>, Folder>;
@@ -44,6 +45,7 @@ struct Lock {
     versions: HashMap<Arc<str>, Option<PackageVersion>>,
     folders: Folders,
     forks: HashSet<Arc<str>>,
+    mirrored: HashSet<Arc<str>>,
     direct: Vec<Arc<str>>,
     is_damaged: bool,
 }
@@ -162,7 +164,7 @@ impl Local {
         };
         match locked {
             Some(None) if self.is_current => Pinned::Elsewhere,
-            Some(Some(locked)) if self.is_current => {
+            Some(Some(locked)) if self.is_current && !self.lock.mirrored.contains(package) => {
                 Pinned::Fixed(Constraint::exactly(locked.clone()))
             }
             _ if !self.damaged.is_empty() => Pinned::Unknown,
@@ -193,6 +195,10 @@ pub(crate) fn is_default_host(url: &str) -> bool {
         url.host_str()
             .is_some_and(|host| DEFAULT_HOSTS.contains(&host))
     })
+}
+
+fn is_mirror(url: &str) -> bool {
+    Url::parse(url).is_ok_and(|url| url.host_str() == Some(MIRROR))
 }
 
 pub(crate) fn is_from_default_host(root: &Path) -> bool {
@@ -316,6 +322,7 @@ impl Lock {
         let mut versions = HashMap::new();
         let mut folders = Folders::new();
         let mut forks = HashSet::new();
+        let mut mirrored = HashSet::new();
         let mut direct = Vec::new();
         for (name, package) in packages.into_iter().flatten() {
             let Some(name) = name.as_str().map(Arc::<str>::from) else {
@@ -336,6 +343,9 @@ impl Lock {
                     None
                 }
             };
+            if described("url").is_some_and(is_mirror) {
+                _ = mirrored.insert(Arc::clone(&name));
+            }
             if matches!(text("source"), Some("git" | "path")) {
                 _ = forks.insert(Arc::clone(&name));
             }
@@ -348,6 +358,7 @@ impl Lock {
             versions,
             folders,
             forks,
+            mirrored,
             direct,
             is_damaged,
         }

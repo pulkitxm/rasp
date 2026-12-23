@@ -131,6 +131,31 @@ impl Linter<'_> {
         })
     }
 
+    pub(super) fn can_be_a_function(&self, ty: Type) -> Option<bool> {
+        self.is_kind(ty, |ty, _| {
+            matches!(self.ast.node(ty), Node::GenericFunctionType(_))
+                || self.is_plain(ty, "Function")
+        })
+    }
+
+    pub(super) fn can_be_converted(&self, ty: Type) -> bool {
+        let Type::Written(ty) = ty else {
+            return false;
+        };
+        let (ty, _) = self.expanded(ty);
+        match self.ast.node(ty) {
+            Node::GenericFunctionType(function) => function.type_parameters.is_some(),
+            Node::NamedType(named) => {
+                let name = self.ast.lexeme(named.name);
+                let is_core = named.import_prefix.is_none()
+                    && self.resolve(ty, name).is_none()
+                    && (CORE_TYPES.contains_key(name) || matches!(name, "void" | "Never"));
+                !is_core
+            }
+            _ => false,
+        }
+    }
+
     fn is_kind(&self, ty: Type, is_this: impl Fn(NodeId, bool) -> bool) -> Option<bool> {
         let mut ty = match ty {
             Type::Written(ty) => ty,
