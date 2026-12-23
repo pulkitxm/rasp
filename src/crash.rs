@@ -394,6 +394,10 @@ fn stopped_line(engine: &str) -> String {
     )
 }
 
+pub(crate) fn was_read(engine: &str, file: &Path) -> bool {
+    !rasp_crash::crashed(file) && rasp_crash::left_out(engine, file).is_none()
+}
+
 pub(crate) fn without_crashes(files: &HashSet<PathBuf>) -> usize {
     if rasp_crash::crashes().is_empty() {
         return files.len();
@@ -411,7 +415,7 @@ pub(crate) fn without_crashes(files: &HashSet<PathBuf>) -> usize {
                 },
                 crate::tools::Linter::tool,
             );
-            !rasp_crash::crashed(file) && rasp_crash::left_out(engine, file).is_none()
+            was_read(engine, file)
         })
         .count()
 }

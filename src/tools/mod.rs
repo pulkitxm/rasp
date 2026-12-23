@@ -1116,9 +1116,7 @@ pub(crate) fn lint(
         .iter()
         .filter_map(|file| Some((file, linter(file)?)))
         .filter(|(_, engine)| requirement(*engine).is_none_or(|(needed, _)| needed.is_met()))
-        .filter(|(file, engine)| {
-            !rasp_crash::crashed(file) && rasp_crash::left_out(engine.tool(), file).is_none()
-        })
+        .filter(|(file, engine)| crate::crash::was_read(engine.tool(), file))
         .count();
     outcome.duration = started.elapsed();
     outcome.failed = failures
