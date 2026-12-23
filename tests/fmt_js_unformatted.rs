@@ -1471,6 +1471,15 @@ let a, b;
 [a] = c;
 ";
 
+const TYPE_COMMENTS_IN_FRONT_OF_ARGUMENTS: &str = "x = f(a) /** @type {T} */ (b);
+new (foo())/** @type {T} */(a);
+f?./** @type {T} */(b);
+f(a /** @type {T} */, (b) => {});
+f(a /** @type {T} */, () => {});
+x = new B /** @type {T} */ (c);
+a.b().c(d) /** @type {T} */ (e);
+";
+
 const SHORT_CHAINS: &str = "res.status(401).json({ aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa: 1, bbbbbbbbbbbbbbbbbbbbbbbbbbbbbb: 2 });
 const a = { b: jest.fn().mockReturnValue({ aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa: () => 1, bbbbbbbbbbbbbbbbbbbb: 2 }) };
 this.a(1).json({ aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa: 1, bbbbbbbbbbbbbbbbbbbbbbbbbbbbbb: 2 });
@@ -2285,6 +2294,11 @@ fn a_no_break_space_does_not_join_two_comments() {
 #[test]
 fn a_type_cast_does_not_call_the_line_above_it() {
     assert_matches_prettier("a.js", TYPE_CASTS_THAT_START_A_LINE);
+}
+
+#[test]
+fn a_type_comment_in_front_of_arguments_is_no_cast() {
+    assert_matches_prettier("a.js", TYPE_COMMENTS_IN_FRONT_OF_ARGUMENTS);
 }
 
 fn assert_keeps(name: &str, source: &str) {

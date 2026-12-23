@@ -62,6 +62,17 @@ impl<'a> AstNode<'_, 'a, ArenaVec<'a, Argument<'a>>> {
         if let Some(ctx) = tailwind_ctx {
             f.context_mut().push_tailwind_context(ctx);
         }
+        let callee = match self.parent() {
+            AstNodes::CallExpression(call) => Some((&call.callee, &call.type_arguments)),
+            AstNodes::NewExpression(new) => Some((&new.callee, &new.type_arguments)),
+            _ => None,
+        };
+        if !self.is_empty()
+            && let Some((callee, type_arguments)) = callee
+        {
+            let end = type_arguments.as_ref().map_or(callee.span().end, |it| it.span.end);
+            f.context_mut().comments_mut().mark_call_parenthesis(end);
+        }
         self.write_arguments(in_member_chain, f);
         if tailwind_ctx.is_some() {
             f.context_mut().pop_tailwind_context();
