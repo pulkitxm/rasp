@@ -105,9 +105,13 @@ impl Reader<'_> {
             .skip(self.position + start)
             .take_while(|c| !ends_word(**c))
             .collect();
-        word == "{"
-            || COMPOUNDS.contains(&word.as_str())
-            || self.at(start + word.chars().count()) == Some('(')
+        let mut after = self
+            .chars
+            .iter()
+            .skip(self.position + start + word.chars().count());
+        let defines = after.next() == Some(&'(')
+            && (word.is_empty() || after.find(|c| !matches!(c, ' ' | '\t')) == Some(&')'));
+        word == "{" || COMPOUNDS.contains(&word.as_str()) || defines
     }
 
     fn coprocess_name(&mut self) {

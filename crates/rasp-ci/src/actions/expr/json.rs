@@ -298,7 +298,7 @@ mod tests {
             }
         );
         for (source, context) in [
-            ("tru", "in literal true (expecting 'e')"),
+            ("t", "in literal true (expecting 'r')"),
             ("-", "in numeric literal"),
             ("[1.", "after decimal point in numeric literal"),
             ("1e", "in exponent of numeric literal"),

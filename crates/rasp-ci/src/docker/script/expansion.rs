@@ -138,54 +138,59 @@ impl Reader<'_> {
     }
 
     fn parameter(&mut self, word: &mut Word) -> Step<()> {
-        let start = self.position;
-        self.advance(1);
-        let mut skipped = Word::default();
-        self.nested(|reader| reader.parameter_body(&mut skipped))?;
-        word.text.push('$');
-        word.text
-            .extend(self.chars.get(start..self.position).unwrap_or_default());
+        let mut inside = Word::default();
+        inside.text.push('$');
+        self.keep(&mut inside, 1);
+        self.nested(|reader| reader.parameter_body(&mut inside))?;
+        word.text.push_str(&inside.text);
         Ok(())
     }
 
-    fn parameter_body(&mut self, skipped: &mut Word) -> Step<()> {
+    fn keep(&mut self, word: &mut Word, count: usize) {
+        let kept = self.chars.iter().skip(self.position).take(count);
+        word.text.extend(kept);
+        self.advance(count);
+    }
+
+    fn parameter_body(&mut self, inside: &mut Word) -> Step<()> {
         while let Some(character) = self.peek() {
             match character {
                 '}' => {
-                    self.advance(1);
+                    self.keep(inside, 1);
                     return Ok(());
                 }
-                '\\' => self.advance(2),
+                '\\' => self.keep(inside, 2),
                 '\'' => {
-                    self.advance(1);
+                    self.keep(inside, 1);
                     while self.peek().is_some_and(|character| character != '\'') {
-                        self.advance(1);
+                        self.keep(inside, 1);
                     }
-                    if !self.eat("'") {
+                    if self.peek().is_none() {
                         return Err(Halt::Fatal);
                     }
+                    self.keep(inside, 1);
                 }
-                '$' | '`' => self.expansion(skipped)?,
+                '$' | '`' => self.expansion(inside)?,
                 '"' => {
-                    self.advance(1);
-                    self.quoted_part(skipped)?;
+                    self.keep(inside, 1);
+                    self.quoted_part(inside)?;
                 }
-                _ => self.advance(1),
+                _ => self.keep(inside, 1),
             }
         }
         Err(Halt::Fatal)
     }
 
-    fn quoted_part(&mut self, skipped: &mut Word) -> Step<()> {
+    fn quoted_part(&mut self, inside: &mut Word) -> Step<()> {
         while let Some(character) = self.peek() {
             match character {
                 '"' => {
-                    self.advance(1);
+                    self.keep(inside, 1);
                     return Ok(());
                 }
-                '\\' => self.advance(2),
-                '$' | '`' => self.quoted_expansion(skipped)?,
-                _ => self.advance(1),
+                '\\' => self.keep(inside, 2),
+                '$' | '`' => self.quoted_expansion(inside)?,
+                _ => self.keep(inside, 1),
             }
         }
         Err(Halt::Fatal)

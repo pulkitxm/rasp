@@ -1729,6 +1729,9 @@ fn commands_of_coprocesses_and_tests_are_found() {
         "coproc { sudo ls; }",
         "coproc sudo ls",
         "coproc sudo [ ls ]",
+        "coproc sudo $((1+2))",
+        "coproc sudo $(ls)",
+        "coproc sudo @(a|b)",
         "[[ $a < <(sudo ls) ]]",
         "[ $a = <(sudo ls) ]",
         "[[ a > >(sudo ls) ]]",
@@ -1856,4 +1859,22 @@ fn heredocs_without_an_end_are_read_quickly() {
         .map(|index| format!("COPY <<E{index} /a\n"))
         .collect();
     quickly(&different.concat());
+}
+
+#[test]
+fn a_value_set_inside_a_package_name_is_no_version() {
+    for name in ["${x:-$(a=b)}", "${x:-`echo a=b`}", "${x:-$((a=b))}"] {
+        let found = findings(
+            "",
+            &format!("FROM a:1\nRUN apk add --no-cache \"{name}\"\n"),
+        );
+        assert_eq!(found, ["DL3018 2:1 warning"], "{name}");
+    }
+    for name in ["${x:-a=b}", "${x:-${y:-a=b}}", "${x:-'a=b'}", "$x=1"] {
+        let found = findings(
+            "",
+            &format!("FROM a:1\nRUN apk add --no-cache \"{name}\"\n"),
+        );
+        assert_eq!(found, Vec::<String>::new(), "{name}");
+    }
 }

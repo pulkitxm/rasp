@@ -26,7 +26,7 @@ def expression(rng):
     return "".join(parts)
 
 
-def reference(directory, names):
+def reference(directory, names, also=()):
     run = subprocess.run(
         [HADOLINT, "-f", "json", "--no-fail", *names],
         cwd=directory,
@@ -39,11 +39,11 @@ def reference(directory, names):
         if len(names) == 1:
             return {names[0]: None}
         middle = len(names) // 2
-        first = reference(directory, names[:middle])
-        return first | reference(directory, names[middle:])
+        first = reference(directory, names[:middle], also)
+        return first | reference(directory, names[middle:], also)
     found = {name: set() for name in names}
     for finding in findings:
-        if finding["code"].startswith("DL"):
+        if finding["code"].startswith("DL") or finding["code"] in also:
             found[finding["file"]].add(finding["code"])
     return found
 

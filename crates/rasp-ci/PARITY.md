@@ -15,7 +15,7 @@ The real files of the last run are those of 132 public Go modules at the version
 
 A file counts as identical only when the rule, line, column, end column and message of every finding match, in the same order. actionlint runs without pyflakes.
 
-Last run, 2026-12-22:
+Last run, 2026-12-23:
 
 | Input                                               | Files | Findings | Identical | Explained by reruns of actionlint | Different |
 | --------------------------------------------------- | ----- | -------- | --------- | --------------------------------- | --------- |
@@ -84,7 +84,7 @@ hadolint is GPL-3.0, so this linter is written from its public documentation, th
 
 A file counts as identical when the rule, line, column and level of every finding match.
 
-Last run, 2026-12-22:
+Last run, 2026-12-23:
 
 | Input                                                            | Files | Findings    | Identical | hadolint crashes | Different |
 | ---------------------------------------------------------------- | ----- | ----------- | --------- | ---------------- | --------- |
@@ -92,6 +92,9 @@ Last run, 2026-12-22:
 | Randomly mutated Dockerfiles of them, seeds 701 and 702          | 2,000 | not counted | 1,999     | 0                | 1         |
 | Random instructions made from Dockerfile syntax, seeds 21 and 22 | 8,000 | not counted | 7,988     | 9                | 3         |
 | Random `$((` and `((` scripts, rule names only, seeds 31 and 32  | 8,000 | not counted | 7,998     | 0                | 2         |
+| Random valid bash scripts, rule names only, seeds 43 and 44      | 6,000 | not counted | 5,875     | 0                | 37        |
+
+hadolint cannot read 88 of the random bash scripts, so they are not compared. Of the 37 that differ, 34 have only extra rules, because hadolint stops at an unusual test and rasp-ci reads on, and 3 miss a rule.
 
 The first run on the 1,114 files had one difference: a dot inside a variable, as in `FROM ${A:-host.io/b}`, was taken for the name of a registry. It is fixed.
 
@@ -101,6 +104,7 @@ SHELLCHECK=SHELLCHECK target/debug/examples/docker_lint compare CORPUS CACHE
 HADOLINT=HADOLINT SHELLCHECK=SHELLCHECK python3 crates/rasp-ci/parity/docker_mutate.py CORPUS target/debug/examples/docker_lint 1000 701
 HADOLINT=HADOLINT SHELLCHECK=SHELLCHECK python3 crates/rasp-ci/parity/docker_grammar.py target/debug/examples/docker_lint 4000 21
 HADOLINT=HADOLINT SHELLCHECK=SHELLCHECK python3 crates/rasp-ci/parity/docker_arithmetic.py target/debug/examples/docker_lint 4000 31
+HADOLINT=HADOLINT SHELLCHECK=SHELLCHECK python3 crates/rasp-ci/parity/docker_shell.py target/debug/examples/docker_lint 3000 43
 ```
 
 Earlier run, commit `858c2bc`:
@@ -133,7 +137,7 @@ All of them come from input that no real file of the comparison has.
 | A redirection at the start of the first line of a `RUN` heredoc                           | `RUN <<E`, then `>x sudo a`: hadolint stops there |
 | Shell code that shellcheck cannot parse: rasp-ci also reports the commands it still finds | `RUN a[b[$(sudo a)]=1`                            |
 | A test with too many words: hadolint stops there, rasp-ci reads on                        | `RUN [ -f a b ]; sudo c`                          |
-| A command with `=` inside the default of a variable that names a package                  | `RUN apk add "${x:-$(a=b)}"`                      |
+| `let` or `export` with a value inside the name of a package                               | `RUN apk add "$(let x=1)"`                        |
 | A `# syntax=` comment that ends with the escape character between two `RUN` instructions  | only rasp-ci reports DL3059                       |
 | A no-break space in the path of `SHELL`                                                   |                                                   |
 | The column of the syntax error after a stray backslash                                    | `HEALTHCHECK NONE\"`                              |
