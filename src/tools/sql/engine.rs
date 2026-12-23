@@ -113,7 +113,7 @@ pub(super) fn is_one_token(dialect: &Dialect, text: &str) -> bool {
         })
 }
 
-pub(super) fn mask(linter: &Linter, tree: &ErasedSegment) -> Result<Option<IgnoreMask>> {
+fn mask(linter: &Linter, tree: &ErasedSegment) -> Result<Option<IgnoreMask>> {
     let core = |key: &str| linter.config().get(key, "core");
     let except = core("disable_noqa_except")
         .as_string()
@@ -143,20 +143,33 @@ pub(super) struct Fixer<'a> {
     pub(super) dialect: &'a Dialect,
     pub(super) rules: &'a [ErasedRule],
     pub(super) no_grammar: &'a Dialect,
-    pub(super) mask: Option<IgnoreMask>,
     pub(super) reads_again: bool,
     pub(super) passes: usize,
+}
+
+struct Version {
+    tree: ErasedSegment,
+    file: TemplatedFile,
+    mask: Option<IgnoreMask>,
+}
+
+impl Version {
+    fn new(linter: &Linter, tree: ErasedSegment, file: TemplatedFile) -> Result<Self> {
+        let mask = mask(linter, &tree)?;
+        Ok(Self { tree, file, mask })
+    }
 }
 
 impl Fixer<'_> {
     pub(super) fn fix(
         &self,
         tables: &Tables,
-        mut tree: ErasedSegment,
+        tree: ErasedSegment,
         file: &TemplatedFile,
-    ) -> ErasedSegment {
+    ) -> Result<ErasedSegment> {
         let mut versions: HashSet<String> = HashSet::from([tree.raw().to_string()]);
         let mut judged = vec![0; self.rules.len()];
+        let mut version = Version::new(self.linter, tree, file.clone())?;
         for phase in [LintPhase::Main, LintPhase::Post] {
             let passes = match phase {
                 LintPhase::Main => self.passes,
@@ -172,29 +185,35 @@ impl Fixer<'_> {
                         continue;
                     }
                     *judged = versions.len();
-                    if let Some(fixed) = self.apply(rule, tables, &tree, file, is_first)
-                        && versions.insert(fixed.raw().to_string())
-                    {
-                        tree = fixed;
-                    }
+                    let next = self.apply(rule, tables, &version, is_first);
+                    let Some((tree, keeps_places)) =
+                        next.filter(|(next, _)| versions.insert(next.raw().to_string()))
+                    else {
+                        continue;
+                    };
+                    version = if keeps_places {
+                        Version { tree, ..version }
+                    } else {
+                        let file = TemplatedFile::from(tree.raw().as_str());
+                        Version::new(self.linter, tree, file)?
+                    };
                 }
                 if versions.len() == before {
                     break;
                 }
             }
         }
-        tree
+        Ok(version.tree)
     }
 
     fn apply(
         &self,
         rule: &ErasedRule,
         tables: &Tables,
-        tree: &ErasedSegment,
-        file: &TemplatedFile,
+        version: &Version,
         is_first: bool,
-    ) -> Option<ErasedSegment> {
-        let mask = self.mask.as_ref();
+    ) -> Option<(ErasedSegment, bool)> {
+        let Version { tree, file, mask } = version;
         let mut edits = hashbrown::HashMap::new();
         let config = self.linter.config();
         crawl(
@@ -205,7 +224,8 @@ impl Fixer<'_> {
             tree.clone(),
             config,
             &mut |result| {
-                if !mask.is_some_and(|mask| mask.is_masked(&result, Some(rule), is_first)) {
+                let is_masked = |mask: &IgnoreMask| mask.is_masked(&result, Some(rule), is_first);
+                if !mask.as_ref().is_some_and(is_masked) {
                     compute_anchor_edit_info(&mut edits, result.fixes);
                 }
             },
@@ -218,12 +238,11 @@ impl Fixer<'_> {
         let mut unchecked: ParseContext<'_> = (&accepting).into();
         let (fixed, ..) = tree.apply_fixes_with_options(&mut edits, &mut unchecked, false);
         if !fixed.get_raw_segments().iter().all(has_a_place) {
-            return self.read(tables, &fixed).filter(|_| self.reads_again);
+            let again = self.read(tables, &fixed).filter(|_| self.reads_again);
+            return again.map(|tree| (tree, false));
         }
-        if reads_the_same(tree, &fixed) {
-            return Some(fixed);
-        }
-        self.read(tables, &fixed).map(|_| fixed)
+        let is_good = reads_the_same(tree, &fixed) || self.read(tables, &fixed).is_some();
+        is_good.then_some((fixed, true))
     }
 
     fn read(&self, tables: &Tables, tree: &ErasedSegment) -> Option<ErasedSegment> {

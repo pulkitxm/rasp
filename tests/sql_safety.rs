@@ -770,6 +770,7 @@ fn no_statement_ends_the_run() {
         ("sparksql", "all", "", "SELECT \"a\", ''''\n"),
         ("sparksql", "all", "", "SELECT 'a', \"\"\"\"\n"),
         ("postgres", "all", "", "SELECT CASE ELSE 1 END\n"),
+        ("postgres", "all", "", "SELECT CASE\nEND FROM t\n"),
     ] {
         let config = config(dialect, rules);
         let config = format!("{config}\n{more}");
@@ -853,5 +854,14 @@ fn a_wrong_value_of_a_rule_is_an_error_and_no_crash() {
                 shown(&output)
             );
         }
+    }
+}
+
+#[test]
+fn a_moved_comment_does_not_swallow_distinct() {
+    let text = "SELECT DISTINCT (a_long_column), another_column FROM t -- a comment\n";
+    for text in formatted("ansi", "core\nmax_line_length = 25", text) {
+        assert!(text.contains("SELECT DISTINCT\n"), "{text}");
+        assert!(text.starts_with("-- a comment\n"), "{text}");
     }
 }

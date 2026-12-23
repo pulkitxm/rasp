@@ -10,7 +10,7 @@ use sqruff_lib::core::rules::ErasedRule;
 use sqruff_lib_core::dialects::Dialect;
 use sqruff_lib_core::dialects::init::DialectKind;
 use sqruff_lib_core::errors::SQLBaseError;
-use sqruff_lib_core::parser::segments::{ErasedSegment, Tables};
+use sqruff_lib_core::parser::segments::Tables;
 
 use super::config::{self, Settings};
 use super::engine::{self, Fixer};
@@ -234,13 +234,12 @@ impl Setup {
         })
     }
 
-    fn fixer(&self, tree: &ErasedSegment, reads_again: bool) -> Result<Fixer<'_>> {
-        Ok(Fixer {
+    fn fixer(&self, reads_again: bool) -> Fixer<'_> {
+        Fixer {
             linter: &self.linter,
             dialect: &self.dialect,
             rules: &self.rules,
             no_grammar: &self.no_grammar,
-            mask: engine::mask(&self.linter, tree)?,
             reads_again,
             passes: self
                 .config
@@ -248,7 +247,7 @@ impl Setup {
                 .as_int()
                 .and_then(|limit| usize::try_from(limit).ok())
                 .unwrap_or(1),
-        })
+        }
     }
 
     fn placeholders(&self) -> bool {
@@ -423,10 +422,7 @@ impl Setup {
         };
         let file = parsed.templated_file;
         let is_raw = self.has_raw_text(text);
-        let has_noqa = memchr::memmem::find(text.as_bytes(), b"noqa").is_some();
-        let tree = self
-            .fixer(&tree, is_raw && !has_noqa)?
-            .fix(&tables, tree, &file);
+        let tree = self.fixer(is_raw).fix(&tables, tree, &file)?;
         let changes = rules::take_recorded();
         let fixed = if is_raw {
             tree.raw().replace('\n', ending)

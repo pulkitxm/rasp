@@ -286,6 +286,7 @@ impl Rule for Guarded {
             {
                 Vec::new()
             }
+            "LT10" => self.eval_on(context, from_first_code(&context.segment)),
             "ST08" => self.eval_on(context, without_blanks_in_brackets(&context.segment)),
             "CV10" if is_not_closed(context.segment.raw()) => Vec::new(),
             "LT06" if !is_plain_call(&context.segment) => Vec::new(),
@@ -591,7 +592,7 @@ fn has_a_whole_when_clause(case: &ErasedSegment) -> bool {
         .segments()
         .iter()
         .find(|part| part.is_type(SyntaxKind::WhenClause));
-    when.is_none_or(|when| {
+    when.is_some_and(|when| {
         let parts = when.segments().iter();
         parts
             .filter(|part| part.is_type(SyntaxKind::Expression))
@@ -667,6 +668,14 @@ fn without_blank_start(file: &ErasedSegment) -> ErasedSegment {
         .rposition(|part| part.is_type(SyntaxKind::Newline))
         .and_then(|newline| parts.get(newline + 1..))
         .map_or_else(|| file.clone(), |rest| file.new(rest.to_vec()))
+}
+
+fn from_first_code(clause: &ErasedSegment) -> ErasedSegment {
+    let parts = clause.segments();
+    match parts.iter().position(ErasedSegment::is_code) {
+        None | Some(0) => clause.clone(),
+        Some(first) => clause.new(parts.iter().skip(first).cloned().collect()),
+    }
 }
 
 fn without_main_query(with: &ErasedSegment) -> ErasedSegment {
