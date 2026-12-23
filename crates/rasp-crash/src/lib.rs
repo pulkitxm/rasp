@@ -173,14 +173,6 @@ pub fn before_first(run: fn()) {
     _ = BEFORE_FIRST.set(run);
 }
 
-pub fn prepare() {
-    FIRST.call_once(|| {
-        if let Some(run) = BEFORE_FIRST.get() {
-            run();
-        }
-    });
-}
-
 fn turn(engine: &str, path: &Path) -> Turn {
     let Some(known) = KNOWN.get().filter(|known| !known.suspects.is_empty()) else {
         return Turn::Free;
@@ -199,7 +191,11 @@ fn turn(engine: &str, path: &Path) -> Turn {
 }
 
 fn start(engine: &'static str, path: &Path, optional: bool) -> Working {
-    prepare();
+    FIRST.call_once(|| {
+        if let Some(run) = BEFORE_FIRST.get() {
+            run();
+        }
+    });
     let turn = turn(engine, path);
     let new = Work {
         engine,
@@ -275,7 +271,7 @@ pub fn has_room_for(bytes: u64) -> bool {
     };
     number("/proc/self/limits", "Max address space").is_none_or(|limit| {
         let used = number("/proc/self/status", "VmSize:").unwrap_or_default() * 1024;
-        limit.saturating_sub(used) / 2 >= bytes
+        limit.saturating_sub(used) / 4 >= bytes
     })
 }
 

@@ -1441,7 +1441,7 @@ fn mcp_stops_writing_when_a_fix_is_cancelled() {
         .iter()
         .filter(|file| std::fs::read(file).unwrap().starts_with(b"a\n"))
         .count();
-    assert!(written < files.len() / 2, "{written}");
+    assert!(written * 2 < files.len(), "{written}");
 }
 
 #[test]

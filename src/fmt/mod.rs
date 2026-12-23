@@ -291,19 +291,20 @@ fn worker_threads() -> usize {
 }
 
 static WORKERS: LazyLock<Result<rayon::ThreadPool, String>> = LazyLock::new(|| {
-    rasp_crash::prepare();
-    let pool = || rayon::ThreadPoolBuilder::new().num_threads(worker_threads());
-    pool()
+    rayon::ThreadPoolBuilder::new()
+        .num_threads(worker_threads())
         .stack_size(STACK_SIZE)
         .build()
-        .or_else(|_| pool().build())
         .map_err(|error| error.to_string())
 });
 
 pub(crate) fn on_large_stacks<T: Send>(work: impl FnOnce() -> T + Send) -> Result<T> {
     match &*WORKERS {
         Ok(pool) => Ok(pool.install(work)),
-        Err(error) => bail!("cannot start formatter threads: {error}"),
+        Err(error) => bail!(
+            "cannot start formatter threads with {} MiB stacks: {error}",
+            STACK_SIZE >> 20
+        ),
     }
 }
 

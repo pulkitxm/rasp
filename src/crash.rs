@@ -29,6 +29,7 @@ const LONGEST_REASON: usize = 200;
 const LONGEST_EXIT: u32 = 20;
 const MOST_ROUNDS: usize = 5;
 const OUT_OF_MEMORY: &str = "the memory ran out";
+const ROOM_FOR_WATCHERS: u64 = 192 << 20;
 const LONGEST_PRINT: Duration = Duration::from_secs(5);
 
 static RESTARTS: AtomicBool = AtomicBool::new(false);
@@ -50,6 +51,9 @@ pub(crate) fn watch() {
     }
     std::panic::set_hook(Box::new(crashed));
     rasp_crash::before_first(|| {
+        if !rasp_crash::has_room_for(ROOM_FOR_WATCHERS) {
+            return;
+        }
         #[cfg(unix)]
         drop(watch_the_alarm());
         watch_printing();
@@ -273,7 +277,7 @@ fn leave_blaming(
         crate::child::watch_signals();
     }
     let quiet = stop_printing();
-    let written = rasp_write::wait_and_block();
+    let held = (rasp_write::wait_and_block(), crate::child::end_all());
     let rounds = rasp_crash::rounds() + 1;
     let open = rasp_crash::open();
     let (wrong, finished): (Vec<&Work>, Vec<&Work>) = stopped
@@ -285,14 +289,12 @@ fn leave_blaming(
     if wrong.is_empty() && !finished.is_empty() {
         again = again.map(|(suspects, _)| (suspects, rounds));
     }
-    let companions = crate::child::end_all();
     remove_folders();
     #[cfg(feature = "python")]
     crate::ruff_capture::restore_stdout();
     if std::io::stderr().is_terminal() {
         drop(write!(std::io::stderr().lock(), "\r\x1b[K"));
     }
-    let held = (written, companions);
     let stuck = match again {
         None => String::new(),
         Some(_) if quiet.is_none() => {

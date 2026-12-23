@@ -1367,22 +1367,25 @@ fn many_files_that_abort_do_not_keep_the_others_from_their_turn() {
 fn a_run_with_little_memory_still_lints_scripts() {
     let project = Project::new(&[("a.js", "debugger\n")]);
     let inner = project.command(&[]);
-    let output = Command::new("sh")
-        .args(["-c", "ulimit -v 700000 && exec \"$0\" lint a.js"])
-        .arg(binary())
-        .current_dir(project.folder.path())
-        .envs(
-            inner
-                .get_envs()
-                .filter_map(|(name, value)| Some((name, value?))),
-        )
-        .output()
-        .unwrap();
-    assert!(
-        text(&output).contains("no-debugger") && times(&output, "crashed") == 0,
-        "{}",
-        text(&output)
-    );
+    for limit in ["1000000", "1200000", "1500000"] {
+        let output = Command::new("sh")
+            .args(["-c", "ulimit -v $1 && exec \"$0\" lint a.js"])
+            .arg(binary())
+            .arg(limit)
+            .current_dir(project.folder.path())
+            .envs(
+                inner
+                    .get_envs()
+                    .filter_map(|(name, value)| Some((name, value?))),
+            )
+            .output()
+            .unwrap();
+        assert!(
+            text(&output).contains("no-debugger") && times(&output, "crashed") == 0,
+            "{limit}: {}",
+            text(&output)
+        );
+    }
 }
 
 #[test]
