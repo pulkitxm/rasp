@@ -58,7 +58,7 @@ const guide: CommandGuide = {
         },
         "shellcheck and actionlint look at files together, since a script can source another and a workflow can use a local action, so when any of their files changed they run on all of them again. actionlint's key also covers the local actions a workflow names in `uses:`.",
         "Two cases are never cached. Web links checked with `rasp lint --online` or `online = true` in `[lint.links]` can break without any file changing, so those runs always go to lychee, which keeps its own response cache in `.lycheecache`. And shellcheck is not cached at all while a `.shellcheckrc` it reads turns on `external-sources`, because it may then follow `source` into files rasp does not see.",
-        "The other linters run every time: oxlint and ruff are compiled into rasp and fast enough on their own, and clippy, go vet, SwiftLint and the rest keep whatever cache their tool has. Set `RASP_NO_CACHE=1` to run every linter from scratch. In `rasp cache stats` each cached linter has its own line:",
+        "ruff keeps the findings of Python files that did not change in its own cache, described below. The other linters run every time: oxlint is compiled into rasp and fast enough on its own, and clippy, go vet, SwiftLint and the rest keep whatever cache their tool has. Set `RASP_NO_CACHE=1` to run every linter from scratch. In `rasp cache stats` each cached linter has its own line:",
         {
           code: "$ rasp cache stats\ncache           /home/you/.cache/rasp/results/5a32721a2fe03969\nlint-hadolint   1 file, 829 B\nlint-shellcheck 2 files, 791 B\ntotal           3 files, 1.6 KiB\nlimit           1.0 GiB, all projects use 1.6 KiB; set RASP_CACHE_MAX_SIZE to change it\nMeasured the cache in 1ms",
         },
