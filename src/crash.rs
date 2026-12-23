@@ -23,7 +23,6 @@ const RESTARTED: &str = "RASP_CRASH_RESTARTED";
 const DETAILS: &str = "RASP_CRASH_DETAILS";
 const ISSUES: &str = "https://github.com/pulkitxm/rasp/issues";
 const LONGEST_REASON: usize = 200;
-#[cfg(unix)]
 const LONGEST_EXIT: u32 = 20;
 const MOST_ROUNDS: usize = 5;
 const LONGEST_PRINT: Duration = Duration::from_secs(5);

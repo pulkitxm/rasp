@@ -79,6 +79,11 @@ impl Project {
             .stdin(Stdio::null())
             .output()
             .unwrap();
+        self.assert_left_no_files(&output);
+        output
+    }
+
+    fn assert_left_no_files(&self, output: &Output) {
         let left: Vec<PathBuf> = std::fs::read_dir(self.scratch.path())
             .unwrap()
             .map(|entry| entry.unwrap().path())
@@ -88,8 +93,7 @@ impl Project {
                 !(cfg!(windows) && is_empty())
             })
             .collect();
-        assert_eq!(left, Vec::<PathBuf>::new(), "{}", text(&output));
-        output
+        assert_eq!(left, Vec::<PathBuf>::new(), "{}", text(output));
     }
 }
 
@@ -449,7 +453,7 @@ fn a_state_file_of_another_process_is_not_read() {
     let state = folder.join("state.json");
     std::fs::write(
         &state,
-        r#"{"crashes":[{"engine":"the CSS formatter","path":"a.css","reason":"no"}],"kept":[]}"#,
+        r#"{"crashes":[{"engine":"the CSS formatter","path":"a.css","reason":"no"}],"suspects":[],"rounds":0,"kept":[]}"#,
     )
     .unwrap();
     let output = project
@@ -1172,12 +1176,7 @@ fn stopped(project: &Project, arguments: &[&str], crashes: &str, how: &str) -> O
         .stdin(Stdio::null())
         .output()
         .unwrap();
-    assert_eq!(
-        std::fs::read_dir(project.scratch.path()).unwrap().count(),
-        0,
-        "{}",
-        text(&output)
-    );
+    project.assert_left_no_files(&output);
     output
 }
 
