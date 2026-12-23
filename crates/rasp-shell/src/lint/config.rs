@@ -1,7 +1,7 @@
 use std::fmt;
 use std::path::{Path, PathBuf};
 
-use super::directive::Directives;
+use super::directive::{Directives, Silenced};
 use super::reader::settings;
 use super::sourced::Library;
 use super::tree::Tree;
@@ -80,8 +80,9 @@ impl Config {
     }
 
     pub(super) fn findings(&self, script: &Directives, broken: bool) -> Vec<Finding> {
+        let silenced = Silenced::new(script);
         let kept = |found: &&Finding| {
-            !script.disables_everywhere(found.code)
+            !silenced.covers(found.code, usize::MAX - 1)
                 && (!broken || !super::reader::UNREAD.contains(&found.code))
         };
         self.found.iter().filter(kept).cloned().collect()

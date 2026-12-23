@@ -229,6 +229,10 @@ impl<'a> Tree<'a> {
         (0..self.len()).any(|id| matches!(self.node(id), Node::Command(Command::TestDecl(_))))
     }
 
+    pub(super) fn has_let(&self) -> bool {
+        (0..self.len()).any(|id| matches!(self.node(id), Node::Command(Command::Let(_))))
+    }
+
     pub(super) const fn len(&self) -> usize {
         self.entries.len()
     }
@@ -358,8 +362,14 @@ impl<'a> Tree<'a> {
     }
 
     pub(super) fn position(&self, offset: usize) -> (usize, usize) {
+        self.place(offset, false)
+    }
+
+    pub(super) fn place(&self, offset: usize, closes: bool) -> (usize, usize) {
         self.backquotes
-            .position(offset, self.src, &self.lines, |at| self.plain_position(at))
+            .position((offset, closes), self.src, &self.lines, |at| {
+                self.plain_position(at)
+            })
             .unwrap_or_else(|| self.plain_position(offset))
     }
 

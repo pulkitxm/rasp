@@ -379,9 +379,10 @@ impl<'a> Engine<'_, 'a> {
         let locals: Vec<(usize, u16)> = locals
             .into_iter()
             .map(|at| {
-                let (a, b) = (self.scoped(into, at), self.scoped(&other, at));
-                let moved = (a ^ b) & PLACES != 0;
-                (at, join(a, b) | if moved { DIRTY } else { 0 })
+                let outside = || self.shared(&State::default(), at) & !PLACES;
+                let [a, b] =
+                    [&*into, &other].map(|state| state.locals.get(at).unwrap_or_else(outside));
+                (at, join(a, b))
             })
             .collect();
         for at in vars {
@@ -415,7 +416,7 @@ impl<'a> Engine<'_, 'a> {
             return (value | GLOBAL, self.frames.len());
         }
         if let Some(value) = state.locals.get(at) {
-            return (value | LOCAL, self.frames.len());
+            return (value, self.frames.len());
         }
         self.look_shared(state, at)
     }

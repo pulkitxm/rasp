@@ -10531,3 +10531,15 @@ time ! ELSE
 ! IF a
 ---
 1081 2:3-2:3 error
+=== the end quote behind continued lines in backquotes|t.sh|1078,1079
+d=`a
+ b \
+ m`cat
+e=`a "b
+ c" \
+`f
+---
+1078 1:3-1:3 warning
+1079 3:3-3:3 info
+1078 4:3-4:3 warning
+1079 6:1-6:1 info

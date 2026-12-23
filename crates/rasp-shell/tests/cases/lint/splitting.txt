@@ -374,3 +374,58 @@ t=0
 a | read -r t
 echo $t
 ---
+=== a local variable set in one branch only|t.sh|2086
+#!/bin/bash
+N=1
+k() {
+ N=$1
+ if a; then
+  local N=2
+ fi
+ echo $N
+}
+k a
+echo $N
+---
+2086 11:6-11:8 info
+=== a local variable in one branch and an unknown global one|t.sh|2086
+#!/bin/bash
+N=$1
+k() {
+ N=3
+ if a; then
+  local N=2
+ fi
+ echo $N
+}
+k
+---
+2086 8:7-8:9 info
+=== a local variable set at the end of a loop|t.sh|2086
+#!/bin/bash
+N=12
+u() {
+ while a; do
+  local o=$N
+  echo $N $o
+  local N=$o
+ done
+ echo $N $o
+}
+u
+---
+2086 9:10-9:12 info
+=== a variable seen in two places|t.sh|2086
+#!/bin/bash
+N=1
+k() {
+ echo $N
+}
+u() {
+ local N=2
+ k
+}
+k
+u
+---
+2086 4:7-4:9 info

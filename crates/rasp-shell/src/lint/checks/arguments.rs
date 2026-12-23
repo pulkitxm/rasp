@@ -21,8 +21,7 @@ pub(super) fn run(lint: &mut Lint<'_, '_>) {
     for id in 0..tree.len() {
         match tree.node(id) {
             Node::Command(Command::Func(func))
-                if reads_arguments(tree, id)
-                    && !lint.directives.disables(2120, tree.span(id).0) =>
+                if reads_arguments(tree, id) && !lint.silenced.covers(2120, tree.span(id).0) =>
             {
                 readers.extend(func_names(func).map(|name| (name, id)));
             }

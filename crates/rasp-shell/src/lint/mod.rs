@@ -40,9 +40,11 @@ pub use decode::decode;
 pub use fix::{Insertion, Replacement};
 
 const REPEATED: u16 = 2213;
+const END_QUOTE: u16 = 1079;
 const STRAY_KEYWORD: u16 = 1010;
 const EXTENDED: [u16; 5] = [2317, 2319, 2320, 2324, 2329];
 const INLINE_NESTING: u32 = 24;
+const INLINE_BYTES: usize = 32 << 10;
 const STACK: usize = 64 << 20;
 const NESTING: u32 = 400;
 const DEEP_STACK: usize = 1 << 30;
@@ -84,6 +86,7 @@ struct Lint<'t, 'a> {
     tree: &'t Tree<'a>,
     flow: &'t Flow<'a>,
     directives: &'t Directives,
+    silenced: &'t Silenced,
     shell: Shell,
     depths: OnceCell<Depths>,
     found: Vec<Raw>,
@@ -147,7 +150,11 @@ pub fn lint(path: &Path, text: &str, options: LintOptions<'_>) -> Result<Vec<Fin
                 .unwrap_or_else(panicked)
         })
     };
-    let mut outcome = catch_unwind(AssertUnwindSafe(here)).unwrap_or_else(panicked);
+    let mut outcome = if text.len() > INLINE_BYTES {
+        Err(Failure::TooDeep)
+    } else {
+        catch_unwind(AssertUnwindSafe(here)).unwrap_or_else(panicked)
+    };
     for (stack, max_nesting) in [(STACK, NESTING), (DEEP_STACK, parser::MAX_NESTING)] {
         if matches!(outcome, Err(Failure::TooDeep)) {
             outcome = read(stack, max_nesting);
@@ -307,8 +314,7 @@ fn script(
     if options.source.is_some() {
         shelf.link(&mut reading, 0);
     }
-    let sources = max_nesting == INLINE_NESTING && !shelf.is_empty();
-    if sources || shelf.too_deep && max_nesting < parser::MAX_NESTING {
+    if shelf.too_deep && max_nesting < parser::MAX_NESTING {
         return Err(Failure::TooDeep);
     }
     let library = shelf.finish();
@@ -340,6 +346,9 @@ fn script(
         Err(error) => return Err(Failure::Other(error.to_string())),
     };
     let mut tree = Tree::new(&library.text, &file, &library);
+    if max_nesting == INLINE_NESTING && tree.has_let() {
+        return Err(Failure::TooDeep);
+    }
     if !checked {
         tree = tree.with_backquotes(&reading.backquotes);
     }
@@ -351,6 +360,7 @@ fn script(
             .into_iter()
             .filter(|raw| !broken || raw.code < 2000),
     );
+    let silenced = Silenced::new(&reading.directives);
     let analysis = reading.directives.analysis.unwrap_or_default();
     let mut editable = 0;
     if checked {
@@ -364,6 +374,7 @@ fn script(
             tree: &tree,
             flow: &flow,
             directives: &reading.directives,
+            silenced: &silenced,
             shell: header.shell.unwrap_or(Shell::Bash),
             depths: OnceCell::new(),
             found,
@@ -372,7 +383,6 @@ fn script(
         found = lint.found;
     }
     let extended = analysis != Analysis::Off;
-    let silenced = Silenced::new(&reading.directives);
     found.retain(|raw| {
         raw.start <= text.len()
             && (extended || !EXTENDED.contains(&raw.code))
@@ -402,7 +412,8 @@ fn places(tree: &Tree<'_>, found: Vec<Raw>, editable: usize) -> Vec<Finding> {
                 .iter()
                 .map(|edit| edit.place(tree, returns.then_some(raw.stop)))
                 .collect();
-            let (start, stop) = (tree.position(raw.start), tree.position(stop));
+            let closes = raw.code == END_QUOTE;
+            let (start, stop) = (tree.place(raw.start, closes), tree.place(stop, closes));
             Finding {
                 code: raw.code,
                 severity: raw.severity,

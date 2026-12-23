@@ -55,16 +55,6 @@ impl Directives {
     pub(super) fn resolves(&self, at: usize) -> bool {
         self.resolved.binary_search(&at).is_ok()
     }
-
-    pub(super) fn disables_everywhere(&self, code: u16) -> bool {
-        self.disables(code, usize::MAX - 1)
-    }
-
-    pub(super) fn disables(&self, code: u16, at: usize) -> bool {
-        self.disabled
-            .iter()
-            .any(|off| (off.from..=off.to).contains(&code) && (off.start..off.stop).contains(&at))
-    }
 }
 
 #[derive(Debug)]
@@ -93,13 +83,15 @@ impl Silenced {
     }
 
     pub(super) fn covers(&self, code: u16, at: usize) -> bool {
-        self.0.iter().any(|((from, to), spans)| {
-            let before = spans.partition_point(|span| span.0 <= at);
-            (*from..=*to).contains(&code)
-                && spans
+        self.0
+            .iter()
+            .filter(|((from, to), _)| (*from..=*to).contains(&code))
+            .any(|(_, spans)| {
+                let before = spans.partition_point(|span| span.0 <= at);
+                spans
                     .get(..before)
                     .and_then(<[_]>::last)
                     .is_some_and(|span| at < span.1)
-        })
+            })
     }
 }

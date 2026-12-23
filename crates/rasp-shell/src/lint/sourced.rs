@@ -4,9 +4,9 @@ use std::path::{Component, Path, PathBuf};
 use super::directive::Disable;
 use super::reader::{self, End, Reading, Wanted};
 use super::shell::{Named, Program, Shell, program};
-use super::{LintOptions, Room, read_file};
+use super::{INLINE_NESTING, LintOptions, Room, read_file};
 use crate::ast::File;
-use crate::parser::Lang;
+use crate::parser::{Lang, MAX_NESTING};
 
 const MAX_BYTES: usize = 32 << 20;
 const NOT_READ: u16 = 1091;
@@ -84,10 +84,6 @@ impl<'o> Shelf<'o> {
         }
     }
 
-    pub(super) const fn is_empty(&self) -> bool {
-        self.library.files.is_empty()
-    }
-
     pub(super) fn finish(self) -> Library {
         self.library
     }
@@ -157,7 +153,7 @@ impl<'o> Shelf<'o> {
     }
 
     fn find(&mut self, wanted: &Wanted) -> Option<Known> {
-        let load = self.options.source?;
+        let load = self.options.source.filter(|_| !self.stopped())?;
         for path in self.candidates(wanted) {
             if let Some(known) = self.known.get(&path) {
                 return Some(*known);
@@ -166,10 +162,18 @@ impl<'o> Shelf<'o> {
                 return None;
             }
             if let Some(text) = load(&path) {
+                if self.max_nesting == INLINE_NESTING {
+                    self.too_deep = true;
+                    return None;
+                }
                 return Some(self.add(path, &text, wanted));
             }
         }
         None
+    }
+
+    const fn stopped(&self) -> bool {
+        self.too_deep && self.max_nesting < MAX_NESTING
     }
 
     fn add(&mut self, path: PathBuf, text: &str, wanted: &Wanted) -> Known {

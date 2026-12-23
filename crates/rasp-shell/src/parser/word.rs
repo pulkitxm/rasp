@@ -281,9 +281,11 @@ impl Parser<'_> {
             r = self.rune();
         }
         let value = self.end_lit();
-        let word = (self.wide && value.contains(['$', '`', '"', '\'', '\\']))
-            .then(|| self.pattern_word(start))
-            .flatten();
+        let word = if self.wide && value.contains(['$', '`', '"', '\'', '\\']) {
+            self.pattern_word(start)?
+        } else {
+            None
+        };
         let pattern = self.new_literal(op_pos.add_col(2), value);
         _ = self.rune();
         self.next()?;
@@ -298,17 +300,23 @@ impl Parser<'_> {
         }))
     }
 
-    fn pattern_word(&self, (bsp, r, w, line, col): (usize, char, u32, u32, u32)) -> Option<Word> {
-        let src = self.src.get(..self.bsp.checked_sub(1)?)?;
+    fn pattern_word(
+        &self,
+        (bsp, r, w, line, col): (usize, char, u32, u32, u32),
+    ) -> Res<Option<Word>> {
+        let end = self.bsp.saturating_sub(1);
+        let src = self.src.get(..end).unwrap_or_default();
         let mut parser = Parser::new(src, self.lang, self.max_nodes - self.open_nodes, self.plain);
         parser.wide = true;
         parser.loose = self.loose;
         (parser.bsp, parser.w, parser.line, parser.col) = (bsp, w, line, col);
         parser.r = r;
         parser.quote = quote::PARAM_EXP_EXP;
-        parser.next().ok()?;
-        let word = parser.get_word().ok()??;
-        (parser.tok == Token::Eof).then_some(word)
+        match parser.next().and_then(|()| parser.get_word()) {
+            Err(error) if error.is_too_deep() => Err(error),
+            Err(_) => Ok(None),
+            Ok(word) => Ok(word.filter(|_| parser.tok == Token::Eof)),
+        }
     }
 
     pub(crate) fn cmd_subst(&mut self) -> Res<CmdSubst> {

@@ -97,7 +97,8 @@ impl Reader {
     }
 
     fn alternatives(&mut self, double: bool) -> Res<()> {
-        loop {
+        for terms in 1.. {
+            self.too_deep |= terms > self.max_depth;
             self.negated(double)?;
             self.space_after_operand(double)?;
             let start = self.at;
@@ -128,6 +129,7 @@ impl Reader {
                 self.plain_sign(start, stop);
             }
         }
+        Ok(())
     }
 
     fn sees_join(&self) -> bool {
