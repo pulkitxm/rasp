@@ -318,13 +318,14 @@ fn imports(root: &Path, cwd: &Path, exclude: &[regex::Regex], notebooks: bool) -
             !exclude.iter().any(|r| r.is_match(&rel))
         })
         .collect();
-    let left_out = super::left_out(&[root.to_path_buf()], &files, false);
+    let [unreported, unread] =
+        [false, true].map(|by_git| super::left_out(&[root.to_path_buf()], &files, by_git));
     let mut sites: Vec<ImportSite> = files
         .par_iter()
         .flat_map_iter(|path| {
-            let is_left_out = left_out.contains(path);
+            let is_left_out = unreported.contains(path);
             let raw = super::read(path).unwrap_or_else(|error| {
-                if !is_left_out {
+                if !unread.contains(path) {
                     crate::skipped::unchecked(path, &error);
                 }
                 None

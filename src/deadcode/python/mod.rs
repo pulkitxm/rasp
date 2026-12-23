@@ -979,6 +979,7 @@ fn left_out(paths: &[PathBuf], files: &[PathBuf], by_git: bool) -> HashSet<PathB
             _ = left_out.remove(path);
             continue;
         }
+        let start = path.clone();
         let walker = ignore::WalkBuilder::new(path)
             .standard_filters(false)
             .parents(true)
@@ -989,10 +990,8 @@ fn left_out(paths: &[PathBuf], files: &[PathBuf], by_git: bool) -> HashSet<PathB
             .filter_entry(move |entry| {
                 !by_git
                     || entry.depth() == 0
-                    || !entry
-                        .file_name()
-                        .to_str()
-                        .is_some_and(|name| crate::engine::DEFAULT_EXCLUDES.contains(&name))
+                    || !entry.path().is_dir()
+                    || !crate::engine::is_excluded_dir(&start, entry.path())
             })
             .add_custom_ignore_filename(".raspignore")
             .build();

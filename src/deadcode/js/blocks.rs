@@ -2,8 +2,8 @@ use std::path::Path;
 use std::sync::LazyLock;
 
 use oxc_allocator::Allocator;
-use oxc_parser::Parser;
-use oxc_span::SourceType;
+use oxc_parser::{Parser, ParserReturn};
+use oxc_span::{GetSpan as _, SourceType};
 use regex::Regex;
 
 use super::parse::{pattern_length, quoted_length, starts_pattern};
@@ -11,6 +11,8 @@ use super::parse::{pattern_length, quoted_length, starts_pattern};
 const OPEN: &str = "<script";
 const CLOSE: &str = "</script";
 const MOST_READ_TWICE: usize = 4 * 1024 * 1024;
+const MOST_OF_A_LINE: usize = 1024;
+const DEEPEST: usize = 1000;
 
 type Range = (usize, usize);
 
@@ -24,6 +26,7 @@ pub(super) enum Syntax {
 pub(super) struct Script {
     pub(super) tag: Range,
     pub(super) body: Range,
+    whole: usize,
     is_certain: bool,
 }
 
@@ -71,35 +74,68 @@ pub(super) fn scripts(source: &str, start: usize, syntax: Syntax) -> Vec<Script>
             .and_then(|rest| memchr::memmem::find(rest.as_bytes(), what.as_bytes()))
             .map(|at| from + at)
     };
-    let quoted = if syntax == Syntax::Component {
-        quoted(source, start)
+    let quotes = if syntax == Syntax::Component {
+        quotes(source, start)
     } else {
         Vec::new()
     };
-    let mut found = Vec::new();
+    let mut found: Vec<Script> = Vec::new();
+    let mut patience = MOST_READ_TWICE;
+    let mut next_close = start;
     let mut from = start;
     while let Some(open) = find(from, OPEN) {
         from = open + OPEN.len();
-        let limit = quoted
+        let is_in_a_script = |at: usize| {
+            let later = found.partition_point(|script| script.whole <= at);
+            found.get(later).is_some_and(|script| script.tag.0 <= at)
+        };
+        let around: Vec<&Quote> = quotes
             .iter()
-            .filter_map(|ranges| ranges.get(ranges.partition_point(|(_, end)| *end <= open)))
-            .filter(|(start, _)| *start <= open)
-            .map(|(_, end)| *end)
+            .filter_map(|quotes| quotes.get(quotes.partition_point(|quote| quote.end <= open)))
+            .filter(|quote| quote.start <= open && !is_in_a_script(quote.start))
+            .collect();
+        if let Some(comment) = around.iter().find(|quote| quote.is_comment) {
+            from = comment.end;
+            continue;
+        }
+        let limit = around
+            .iter()
+            .map(|quote| quote.end)
+            .chain(end_of_string(text, open).filter(|_| syntax == Syntax::Component))
             .min();
         let last = limit.unwrap_or(text.len());
-        let Some((end, is_closed)) =
-            tag_end(text.as_bytes(), from, syntax).filter(|(end, _)| *end <= last)
-        else {
+        let bytes = text.as_bytes().get(..last).unwrap_or(&[]);
+        if !bytes
+            .get(from)
+            .is_some_and(|byte| matches!(byte, b'>' | b'/') || byte.is_ascii_whitespace())
+        {
             continue;
+        }
+        let end = if patience > 0 {
+            tag_end(bytes, from, syntax)
+        } else {
+            None
         };
-        let close = if is_closed {
+        let (end, is_closed) = if let Some(end) = end {
             end
         } else {
-            find(end, CLOSE).unwrap_or(last).min(last)
+            patience = patience.saturating_sub(last - from);
+            let rest = bytes.get(from..).unwrap_or(&[]);
+            let Some(length) = memchr::memchr(b'>', rest) else {
+                from = last;
+                continue;
+            };
+            (from + length + 1, false)
         };
+        if next_close < end {
+            next_close = find(end, CLOSE).unwrap_or(text.len());
+        }
+        let whole = if is_closed { end } else { next_close };
+        let close = whole.min(last);
         found.push(Script {
             tag: (from, end - 1),
             body: (end, close),
+            whole,
             is_certain: limit.is_none(),
         });
         from = close;
@@ -108,9 +144,6 @@ pub(super) fn scripts(source: &str, start: usize, syntax: Syntax) -> Vec<Script>
 }
 
 fn tag_end(bytes: &[u8], from: usize, syntax: Syntax) -> Option<(usize, bool)> {
-    if !matches!(bytes.get(from)?, b'>' | b'/') && !bytes.get(from)?.is_ascii_whitespace() {
-        return None;
-    }
     let is_component = syntax == Syntax::Component;
     let mut at = from;
     let mut is_value = false;
@@ -123,8 +156,8 @@ fn tag_end(bytes: &[u8], from: usize, syntax: Syntax) -> Option<(usize, bool)> {
         }
         at += match byte {
             b'"' | b'\'' if is_value => memchr::memchr(byte, rest.get(1..)?)? + 2,
-            b'`' if is_value && is_component => quoted_length(rest, byte),
-            b'{' if is_component => braces_length(rest).unwrap_or(1),
+            b'`' if is_value && is_component => braces_length(rest)?,
+            b'{' if is_component => braces_length(rest)?,
             _ => 1,
         };
         is_value = byte == b'=' || is_value && byte.is_ascii_whitespace();
@@ -132,6 +165,10 @@ fn tag_end(bytes: &[u8], from: usize, syntax: Syntax) -> Option<(usize, bool)> {
 }
 
 fn braces_length(bytes: &[u8]) -> Option<usize> {
+    code_length(bytes, |_, is_closed| is_closed)
+}
+
+fn code_length(bytes: &[u8], ends: impl Fn(&[u8], bool) -> bool) -> Option<usize> {
     let mut open: Vec<u8> = Vec::new();
     let mut at = 0;
     loop {
@@ -146,6 +183,9 @@ fn braces_length(bytes: &[u8]) -> Option<usize> {
                 }
                 b'`' => {
                     _ = open.pop();
+                    if ends(rest.get(1..)?, open.is_empty()) {
+                        return Some(at + 1);
+                    }
                     1
                 }
                 _ => 1,
@@ -153,21 +193,24 @@ fn braces_length(bytes: &[u8]) -> Option<usize> {
             continue;
         }
         at += match byte {
-            b'{' | b'`' => {
+            b'{' | b'(' | b'[' | b'`' => {
                 open.push(byte);
                 1
             }
-            b'}' => {
+            b'}' | b')' | b']' => {
                 _ = open.pop();
                 1
             }
-            b'"' | b'\'' => quoted_length(rest, byte),
+            b'"' | b'\'' => match quoted_length(rest, byte) {
+                1 if rest.get(1) != Some(&b'\n') => return None,
+                length => length,
+            },
             b'/' if rest.starts_with(b"//") => memchr::memchr(b'\n', rest)?,
             b'/' if rest.starts_with(b"/*") => memchr::memmem::find(rest, b"*/")? + 2,
             b'/' if starts_pattern(bytes.get(..at)?) => pattern_length(rest),
             _ => 1,
         };
-        if open.is_empty() {
+        if ends(bytes.get(at..)?, open.is_empty()) {
             return Some(at);
         }
     }
@@ -203,46 +246,161 @@ fn is_plain_typescript(tag: &str) -> bool {
     LANG.as_ref().is_some_and(|lang| lang.is_match(tag))
 }
 
-fn quoted(source: &str, start: usize) -> Vec<Vec<Range>> {
-    [("<!--", 0), ("{@html", 0), ("set:html={", 9), ("{/*", 0)]
-        .map(|(open, lead)| {
-            let mut ranges = Vec::new();
-            let mut from = start;
-            while let Some(at) = source.get(from..).and_then(|rest| rest.find(open)) {
-                let start = from + at + lead;
-                let rest = source.get(start..).unwrap_or("");
-                let length = if open == "<!--" {
-                    rest.find("-->").map(|at| at + 3)
-                } else {
-                    braces_length(rest.as_bytes())
-                };
-                let Some(length) = length else {
-                    break;
-                };
-                ranges.push((start, start + length));
-                from = start + length;
+#[derive(Debug)]
+struct Quote {
+    start: usize,
+    end: usize,
+    is_comment: bool,
+}
+
+fn line_before(text: &str, at: usize) -> &[u8] {
+    let near = text
+        .as_bytes()
+        .get(at.saturating_sub(MOST_OF_A_LINE)..at)
+        .unwrap_or(&[]);
+    memchr::memrchr(b'\n', near).map_or(near, |at| near.get(at..).unwrap_or(near))
+}
+
+fn end_of_string(text: &str, at: usize) -> Option<usize> {
+    let line = line_before(text, at);
+    let quote = if line.last() == Some(&b'\'') {
+        b'\''
+    } else {
+        *b"\"`"
+            .iter()
+            .find(|quote| memchr::memchr_iter(**quote, line).count() % 2 == 1)?
+    };
+    let rest = text.as_bytes().get(at..)?;
+    memchr::memchr(quote, rest).map(|length| at + length)
+}
+
+fn quotes(source: &str, start: usize) -> Vec<Vec<Quote>> {
+    [
+        ("<!--", 0),
+        ("{/*", 0),
+        ("{@html", 0),
+        ("={`", 1),
+        ("<docs", 0),
+    ]
+    .map(|(open, lead)| {
+        let mut quotes = Vec::new();
+        let mut from = start;
+        while let Some(at) = source.get(from..).and_then(|rest| rest.find(open)) {
+            let start = from + at + lead;
+            let rest = source.get(start..).unwrap_or("");
+            let length = match open {
+                "<!--" => rest.find("-->").map(|at| at + 3),
+                "<docs" => rest.find("</docs"),
+                _ => braces_length(rest.as_bytes()),
+            };
+            let Some(length) = length else {
+                break;
+            };
+            from = start + length;
+            quotes.push(Quote {
+                start,
+                end: from,
+                is_comment: matches!(open, "<!--" | "{/*")
+                    && end_of_string(source, start).is_none(),
+            });
+        }
+        quotes
+    })
+    .into()
+}
+
+pub(super) fn stops_early(ret: &ParserReturn<'_>, text: &str) -> bool {
+    if ret.fatal_error || ret.diagnostics.is_empty() {
+        return ret.fatal_error;
+    }
+    let program = &ret.program;
+    let mut end = [
+        program.hashbang.as_ref().map(|line| line.span.end),
+        program
+            .directives
+            .last()
+            .map(|directive| directive.span.end),
+        program.body.last().map(|statement| statement.span().end),
+    ]
+    .into_iter()
+    .flatten()
+    .max()
+    .unwrap_or(0) as usize;
+    let mut is_empty = |to: usize| {
+        let gap = text.get(end..to.max(end)).unwrap_or("");
+        end = end.max(to);
+        gap.trim_matches([' ', '\t', '\r', '\n', ';', '\u{feff}'])
+            .is_empty()
+    };
+    for comment in &program.comments {
+        if !is_empty(comment.span.start as usize) {
+            return true;
+        }
+        _ = is_empty(comment.span.end as usize);
+    }
+    !is_empty(text.len())
+}
+
+pub(super) fn is_too_deep(text: &str) -> bool {
+    let bytes = text.as_bytes();
+    let (mut brackets, mut tags) = (0_usize, 0_usize);
+    let mut last = b' ';
+    let mut at = 0;
+    while let Some(byte) = bytes.get(at) {
+        let next = bytes.get(at + 1).copied().unwrap_or(b' ');
+        match byte {
+            b'(' | b'[' | b'{' => brackets += 1,
+            b')' | b']' | b'}' => brackets = brackets.saturating_sub(1),
+            b'<' if next == b'/' => tags = tags.saturating_sub(1),
+            b'/' if next == b'>' => tags = tags.saturating_sub(1),
+            b'<' if next.is_ascii_alphabetic()
+                && !(last.is_ascii_alphanumeric() || b"_$.)]".contains(&last)) =>
+            {
+                tags += 1;
             }
-            ranges
-        })
-        .into()
+            _ => {}
+        }
+        if brackets > DEEPEST || tags > DEEPEST {
+            return true;
+        }
+        last = *byte;
+        at += match byte {
+            b'"' | b'\'' => quoted_length(bytes.get(at..).unwrap_or(&[]), *byte),
+            _ => 1,
+        };
+    }
+    false
 }
 
 fn parses(text: &str) -> bool {
-    [SourceType::tsx(), SourceType::ts()]
-        .into_iter()
-        .any(|kind| {
-            !Parser::new(&Allocator::default(), text, kind)
-                .parse()
-                .fatal_error
-        })
+    !is_too_deep(text)
+        && [SourceType::tsx(), SourceType::ts()]
+            .into_iter()
+            .any(|kind| {
+                let allocator = Allocator::default();
+                let ret = Parser::new(&allocator, text, kind).parse();
+                !stops_early(&ret, text)
+            })
 }
 
 fn component(source: &str, start: usize) -> Vec<Script> {
-    let mut found = scripts(source, start, Syntax::Component);
-    found.retain(|script| {
-        script.is_certain && holds_code(within(source, script.tag))
-            || parses(within(source, script.body))
-    });
+    let mut found = Vec::new();
+    let mut from = start;
+    for mut script in scripts(source, start, Syntax::Component) {
+        if script.body.0 < from {
+            continue;
+        }
+        let is_code = script.is_certain && holds_code(within(source, script.tag));
+        if !is_code && !parses(within(source, script.body)) {
+            let whole = (script.body.0, script.whole);
+            if script.whole == script.body.1 || !parses(within(source, whole)) {
+                continue;
+            }
+            script.body = whole;
+        }
+        from = script.body.1;
+        found.push(script);
+    }
     found
 }
 
@@ -256,88 +414,197 @@ fn frontmatter(source: &str) -> Option<Range> {
     }
     let rest = start.strip_prefix("---")?;
     let open = source.len() - rest.len();
-    let end = rest.find("\n---")?;
+    let mut ends = rest.match_indices("\n---").map(|(at, _)| at).take(10);
+    let first = ends.next()?;
+    let end = ends
+        .next()
+        .into_iter()
+        .chain(ends)
+        .filter(|_| !parses(within(rest, (0, first))))
+        .find(|end| parses(within(rest, (0, *end))))
+        .unwrap_or(first);
     Some((open, open + end))
 }
 
-fn mdx(source: &str) -> Vec<Range> {
-    let mut keep = Vec::new();
-    let mut lines = Vec::new();
-    let mut offset = 0;
-    for line in source.split_inclusive('\n') {
-        lines.push((offset, line));
-        offset += line.len();
-    }
-    let ends: Vec<usize> = lines
-        .iter()
-        .filter(|(_, line)| line.trim().is_empty())
-        .map(|(at, _)| *at)
-        .chain([source.len()])
-        .collect();
-    let mut budget = MOST_READ_TWICE;
-    let mut fence: Option<&str> = None;
-    let mut from = 0;
-    for (at, line) in lines {
-        if at < from {
-            continue;
-        }
+fn without_list_marks(line: &str) -> &str {
+    static MARKS: LazyLock<Option<Regex>> =
+        LazyLock::new(|| Regex::new(r"^[\s>]*(?:(?:[-*+]|\d{1,9}[.)])\s+|>\s*)*").ok());
+    MARKS
+        .as_ref()
+        .and_then(|marks| marks.find(line))
+        .and_then(|found| line.get(found.end()..))
+        .unwrap_or(line)
+}
+
+fn ends_a_block(rest: &[u8], is_closed: bool) -> bool {
+    let next = rest
+        .strip_prefix(b"\n")
+        .or_else(|| rest.strip_prefix(b"\r\n"));
+    let is_followed_by_a_blank_line = next.is_some_and(|next| {
+        next.iter()
+            .find(|byte| !matches!(byte, b' ' | b'\t' | b'\r'))
+            .is_none_or(|byte| *byte == b'\n')
+    });
+    is_closed && (rest.is_empty() || is_followed_by_a_blank_line)
+}
+
+fn mdx(source: &str) -> (Vec<Range>, Vec<Range>) {
+    let (mut keep, mut examples) = (Vec::new(), Vec::new());
+    let mut patience = MOST_READ_TWICE;
+    let mut fence: Option<(&str, usize)> = None;
+    let start = source.len() - source.trim_start_matches('\u{feff}').len();
+    let mut at = start;
+    while let Some(line) = source
+        .get(at..)
+        .and_then(|rest| rest.split_inclusive('\n').next())
+    {
+        let next = at + line.len();
+        let here = std::mem::replace(&mut at, next);
         let trimmed = line.trim_start();
-        let after = trimmed.trim_start_matches(['`', '~']);
-        let marks = trimmed.get(..trimmed.len() - after.len()).unwrap_or("");
-        let is_fence = marks.starts_with("```") && !after.contains('`') || marks.starts_with("~~~");
-        match fence {
-            Some(open) if is_fence && marks.starts_with(open) && after.trim().is_empty() => {
+        let is_marked = |text: &str| text.starts_with("```") || text.starts_with("~~~");
+        let marks = |text: &'_ str| text.len() - text.trim_start_matches(['`', '~']).len();
+        if let Some((open, begin)) = fence {
+            let (own, after) = trimmed.split_at(marks(trimmed));
+            if is_marked(own) && own.starts_with(open) && after.trim().is_empty() {
+                examples.push((begin, next));
                 fence = None;
             }
-            None if is_fence => fence = Some(marks),
-            _ => {}
-        }
-        if fence.is_some() || !(trimmed.starts_with("import ") || trimmed.starts_with("export ")) {
             continue;
         }
-        let mut later = ends.iter().skip(ends.partition_point(|end| *end <= at));
-        let mut end = later.next().copied().unwrap_or(source.len());
-        let first = within(source, (at, end));
-        from = end;
-        let may_go_on = first.contains(['(', '[', '{', '`']) || first.trim_end().ends_with('=');
-        let mut is_whole = parses(first);
-        while !is_whole
-            && may_go_on
-            && budget > 0
-            && let Some(next) = later.next()
-        {
-            let text = within(source, (at, *next));
-            budget = budget.saturating_sub(text.len());
-            is_whole = parses(text);
-            if is_whole {
-                end = *next;
-                from = end;
+        let text = without_list_marks(line);
+        let length = marks(text);
+        let (own, after) = text.split_at(length);
+        if is_marked(own) && !(own.starts_with('`') && after.contains('`')) {
+            fence = Some((own, here));
+            continue;
+        }
+        let is_esm = ["import", "export"].iter().any(|word| {
+            trimmed.strip_prefix(word).is_some_and(|rest| {
+                rest.starts_with(|c: char| c.is_whitespace() || matches!(c, '{' | '*' | '"' | '\''))
+            })
+        });
+        if !is_esm {
+            let brace = line.find("{/*").into_iter().chain(line.find("{`")).min();
+            if let Some(brace) = brace
+                && patience > 0
+            {
+                let rest = source.as_bytes().get(here + brace..).unwrap_or(&[]);
+                match braces_length(rest) {
+                    Some(length) => at = next.max(here + brace + length),
+                    None => patience = patience.saturating_sub(rest.len()),
+                }
+            }
+            continue;
+        }
+        let rest = source.as_bytes().get(here..).unwrap_or(&[]);
+        let first = here + paragraph_length(rest);
+        let mut end = first;
+        let mut is_whole = parses(within(source, (here, first)));
+        let may_go_on = is_open(within(source, (here, first)));
+        if !is_whole && may_go_on && patience > 0 {
+            let balanced = code_length(rest, ends_a_block).map(|length| here + length);
+            patience = patience.saturating_sub(balanced.map_or(rest.len(), |end| end - here));
+            if let Some(balanced) = balanced.filter(|end| *end > first)
+                && parses(within(source, (here, balanced)))
+            {
+                (end, is_whole) = (balanced, true);
             }
         }
-        if is_whole || is_code(first) || may_go_on && budget == 0 {
-            keep.push((at, end));
+        while !is_whole && may_go_on && patience > 0 && end < source.len() {
+            end += paragraph_length(source.as_bytes().get(end..).unwrap_or(&[]));
+            patience = patience.saturating_sub(end - here);
+            is_whole = parses(within(source, (here, end)));
         }
+        if !is_whole {
+            end = first;
+        }
+        if is_whole || trimmed.len() == line.len() && is_code(within(source, (here, first))) {
+            keep.push((here, end));
+        }
+        at = end.max(next);
     }
-    keep
+    (keep, examples)
+}
+
+fn paragraph_length(bytes: &[u8]) -> usize {
+    let mut at = 0;
+    let mut has_text = false;
+    for line in bytes.split_inclusive(|byte| *byte == b'\n') {
+        let is_blank = line.trim_ascii().is_empty();
+        if is_blank && has_text {
+            break;
+        }
+        has_text |= !is_blank;
+        at += line.len();
+    }
+    at
+}
+
+fn is_open(text: &str) -> bool {
+    let depth = text.bytes().fold(0_i32, |depth, byte| match byte {
+        b'(' | b'[' | b'{' => depth.saturating_add(1),
+        b')' | b']' | b'}' => depth.saturating_sub(1),
+        _ => depth,
+    });
+    depth > 0
+        || text.trim_end().ends_with('=')
+        || text.rfind("/*") > text.rfind("*/")
+        || memchr::memchr_iter(b'`', text.as_bytes()).count() % 2 == 1
 }
 
 fn is_code(text: &str) -> bool {
     static CODE: LazyLock<Option<Regex>> = LazyLock::new(|| {
         Regex::new(
-            r#"^\s*import\s+(?:type\s+)?(?:[\w$]+\s*,\s*)?(?:\{|\*\s*as\b)|^\s*import\s+(?:(?:type\s+)?[\w$]+\s+from\s*)?["'][^"'\n]*["'][ \t]*(?:;|[\r\n]|$)|^\s*export\s+(?:default\s+)?(?:async\s+)?(?:(?:const|let|var|function\s*\*?|class|type|interface|enum)\s+[\w$]+\s*[=(<{:]|function\s*\*?\s*\(|[({*])"#,
+            r#"(?x)
+            ^\s*import\s*(?:type\s+)?(?:[\w$]+\s*,\s*)?(?:\{|\*\s*as\s+[\w$]+\s+from\b)
+            |^\s*import\s*(?:(?:type\s+)?[\w$]+\s+from\s*)?["'][^"'\n]*["'][\ \t]*(?:$|[;\r\n]|\w*[^\w\s.,:!?])
+            |^\s*export\s*(?:\{|\*\s*(?:from|as)\b)
+            |^\s*export\s+(?:default\s+)?(?:async\s+)?(?:(?:const|let|var)\s+[\w$]+\s*[=:]|function\s*\*?\s*[\w$]*\s*[(<]|class\s+[\w$]+\s*(?:[<{]|extends\b)|class\s*\{|type\s+[\w$]+\s*[=<]|(?:interface|enum)\s+[\w$]+\s*(?:[<{]|extends\b)|[({])
+            |^\s*export\s[^\n]*\bimport\s*\(\s*["'`]
+            "#,
         )
         .ok()
     });
     CODE.as_ref().is_none_or(|code| code.is_match(text))
 }
 
-pub(super) fn script_source(path: &Path, source: &str) -> Option<(String, [SourceType; 2])> {
+#[derive(Debug)]
+pub(super) struct Code {
+    pub(super) text: String,
+    pub(super) kinds: [SourceType; 2],
+    pub(super) named: Vec<(u32, String)>,
+}
+
+fn named_outside(source: &str, keep: &[Range], examples: &[Range]) -> Vec<(u32, String)> {
+    static NAMED: LazyLock<Option<Regex>> = LazyLock::new(|| {
+        Regex::new(r#"\b(?:from|import)\s*\(?\s*["'`]([^"'`$\n]+)["'`]|<script\s[^>]*?\bsrc\s*=\s*["']?([^"'\s<>{}]+)"#)
+            .ok()
+    });
+    let is_within = |ranges: &[Range], at: usize| {
+        let later = ranges.partition_point(|(_, end)| *end <= at);
+        ranges.get(later).is_some_and(|(start, _)| *start <= at)
+    };
+    NAMED.as_ref().map_or_default(|named| {
+        named
+            .captures_iter(source)
+            .filter_map(|found| found.get(1).or_else(|| found.get(2)))
+            .filter(|name| !is_within(keep, name.start()) && !is_within(examples, name.start()))
+            .filter_map(|name| Some((u32::try_from(name.start()).ok()?, name.as_str().to_owned())))
+            .collect()
+    })
+}
+
+pub(super) fn code(path: &Path, source: &str) -> Option<Code> {
     let is_astro = match path.extension().and_then(|e| e.to_str()) {
         Some("vue" | "svelte") => false,
         Some("astro") => true,
         Some("mdx") => {
-            let text = blank(source, &mdx(source));
-            return Some((text, [SourceType::tsx(), SourceType::ts()]));
+            let (keep, examples) = mdx(source);
+            return Some(Code {
+                text: apart(source, &keep),
+                kinds: [SourceType::tsx(), SourceType::ts()],
+                named: named_outside(source, &keep, &examples),
+            });
         }
         _ => return None,
     };
@@ -355,7 +622,11 @@ pub(super) fn script_source(path: &Path, source: &str) -> Option<(String, [Sourc
         .into_iter()
         .chain(found.iter().map(|script| script.body))
         .collect();
-    Some((apart(source, &keep), kinds))
+    Some(Code {
+        text: apart(source, &keep),
+        kinds,
+        named: named_outside(source, &keep, &[]),
+    })
 }
 
 #[cfg(test)]

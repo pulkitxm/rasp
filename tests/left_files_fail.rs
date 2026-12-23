@@ -529,6 +529,12 @@ fn a_python_file_that_raspignore_lists_may_have_a_syntax_error() {
         (".raspignore", b"gen/\n"),
     ]);
     expect(dir.path(), &["deadcode"], 0, "");
+
+    let dir = project(&[
+        ("pyproject.toml", b"[project]\nname = \"a\"\n"),
+        ("src/coverage/run.py", b"print \"x\"\n"),
+    ]);
+    expect(dir.path(), &["deadcode"], 2, "src/coverage/run.py");
 }
 
 #[test]

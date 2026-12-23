@@ -21,6 +21,8 @@ use oxc_span::SourceType;
 use oxc_str::JSStr;
 use serde_json::Value as Json;
 
+use super::blocks::{self, Code};
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum ExportKind {
     Variable,
@@ -121,6 +123,7 @@ pub(crate) struct Module {
     pub(crate) imports: Vec<Import>,
     pub(crate) globs: Vec<ImportGlob>,
     pub(crate) urls: Vec<(u32, String)>,
+    pub(crate) named: Vec<(u32, String)>,
     pub(crate) exports: Vec<Export>,
     pub(crate) reexports: Vec<ReExport>,
     pub(crate) strings: Vec<String>,
@@ -253,24 +256,27 @@ fn without_templates(source: &str) -> String {
         let (template, after) = template.split_at(end);
         out.push_str(before);
         out.push_str("null");
-        out.push_str(&super::blocks::blank(template.get(4..).unwrap_or(""), &[]));
+        out.push_str(&blocks::blank(template.get(4..).unwrap_or(""), &[]));
         rest = after;
     }
     out.push_str(rest);
     out
 }
 
-fn script_source(path: &Path, source: &str) -> (String, [SourceType; 2]) {
-    super::blocks::script_source(path, source).unwrap_or_else(|| {
+fn code_of(path: &Path, source: &str) -> Code {
+    blocks::code(path, source).unwrap_or_else(|| {
         let is_ember = path
             .extension()
             .is_some_and(|ext| ext == "gjs" || ext == "gts");
-        let text = if is_ember {
-            without_templates(source)
-        } else {
-            source.to_owned()
-        };
-        (text, [source_type(path); 2])
+        Code {
+            text: if is_ember {
+                without_templates(source)
+            } else {
+                source.to_owned()
+            },
+            kinds: [source_type(path); 2],
+            named: Vec::new(),
+        }
     })
 }
 
@@ -550,20 +556,34 @@ pub(crate) fn is_module(path: &Path, raw: &str) -> bool {
 }
 
 pub(crate) fn parse(path: &Path, raw: &str, strings: bool) -> Module {
-    let (source, [kind, other]) = script_source(path, raw);
+    let Code {
+        text: source,
+        kinds: [kind, other],
+        named,
+    } = code_of(path, raw);
+    let is_script = source == raw;
+    if !is_script && blocks::is_too_deep(&source) {
+        return Module {
+            digest: crate::cache::content(raw.as_bytes()),
+            broken: Some("it is nested too deeply".to_owned()),
+            named,
+            ..Module::default()
+        };
+    }
     let (allocator, spare) = (Allocator::default(), Allocator::default());
     let mut ret = Parser::new(&allocator, &source, kind).parse();
-    if ret.fatal_error && kind != other {
+    let mut is_broken = blocks::stops_early(&ret, &source);
+    if is_broken && kind != other {
         let again = Parser::new(&spare, &source, other).parse();
-        if !again.fatal_error {
-            ret = again;
+        if !blocks::stops_early(&again, &source) {
+            (ret, is_broken) = (again, false);
         }
     }
     let mut module = Module {
         digest: crate::cache::content(raw.as_bytes()),
         lines: line_starts(&source),
-        broken: ret
-            .fatal_error
+        named,
+        broken: is_broken
             .then(|| ret.diagnostics.last().map(ToString::to_string))
             .map(Option::unwrap_or_default),
         ..Module::default()
@@ -583,7 +603,7 @@ pub(crate) fn parse(path: &Path, raw: &str, strings: bool) -> Module {
         collect_strings: strings,
     };
     collector.visit_program(program);
-    if source != raw {
+    if !is_script {
         outside_scripts(program, raw, &source, &mut collector.uses);
     }
     references(program, &source, &mut module);

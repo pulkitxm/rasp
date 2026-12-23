@@ -770,12 +770,13 @@ impl Graph<'_> {
                         });
                         imports.push((Target::Skip, Some(file)));
                     }
-                    for (pos, url) in std::mem::take(&mut module.urls) {
-                        let specifier = if url.starts_with(['.', '/']) {
-                            url
-                        } else {
-                            format!("./{url}")
-                        };
+                    let urls = std::mem::take(&mut module.urls).into_iter();
+                    let urls = urls.map(|(pos, url)| {
+                        let is_path = url.starts_with(['.', '/']);
+                        (pos, if is_path { url } else { format!("./{url}") })
+                    });
+                    let named: Vec<_> = urls.chain(std::mem::take(&mut module.named)).collect();
+                    for (pos, specifier) in named {
                         let (target, Some(file)) = self.target(path, &specifier) else {
                             continue;
                         };

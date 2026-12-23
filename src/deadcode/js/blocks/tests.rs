@@ -57,6 +57,20 @@ fn every_script_of_a_correct_component_is_read() {
             "<script lang=\"ts\">const n = <number>JSON.parse(\"1\");</script>\n",
         ),
         ("a.svelte", "{@html `<script>${code}</script>`}\n"),
+        (
+            "a.vue",
+            "<template><p title=\"a <script> tag\">it's</p></template>\n",
+        ),
+        ("a.vue", "<p v-text=\"'<!--'\"/>\n"),
+        ("a.vue", "<template>{{ \"<script>\" }}</template>\n"),
+        (
+            "a.vue",
+            "<docs>\n<script>\nimport ...\n</script>\n</docs>\n",
+        ),
+        ("a.svelte", "<Code>{\"<script>\"} opens</Code>\n"),
+        ("a.svelte", "<Code code={`<script>\n ...\n</script>`} />\n"),
+        ("a.svelte", "<Code code={'<script>'} />\n"),
+        ("a.astro", "---\nconst a = `\n---\nb\n---\n`;\n---\n"),
         ("a.svelte", "<p title=\"<!--\">x</p>\n"),
         ("a.svelte", "<!-- the <script> tag -->\n"),
         ("a.svelte", "<!-- the <script tag -->\n"),
@@ -121,6 +135,71 @@ fn a_script_between_two_marks_that_look_like_a_comment_is_read() {
 }
 
 #[test]
+fn a_string_that_looks_like_a_comment_hides_no_script() {
+    for tag in ["<script>", "<script type=\"text/x\">"] {
+        let page = format!(
+            "{tag}const a = \"<!--\";</script>\n<script setup>import {{ t }} from \"./side\"; const b = \"-->\"; t()</script>\n"
+        );
+        assert_eq!(imports("a.vue", &page), ["./side"]);
+    }
+}
+
+#[test]
+fn a_script_in_a_comment_is_not_read() {
+    for (name, page) in [
+        (
+            "a.vue",
+            "<!-- <script>import x from \"./gone\"</script> -->\n",
+        ),
+        (
+            "a.svelte",
+            "<p class=\"a\">b</p> <!--\n<script>import x from \"./gone\"</script>\n-->\n",
+        ),
+        (
+            "a.astro",
+            "{/* <script>import x from \"./gone\"</script> */}\n",
+        ),
+    ] {
+        assert_eq!(imports(name, &format!("{page}{SIDE}")), ["./side"]);
+    }
+}
+
+#[test]
+fn marks_that_never_close_take_little_work() {
+    let started = std::time::Instant::now();
+    for mark in [
+        "<script ",
+        "<script a=\"",
+        "<script a=`",
+        "<script {",
+        "<script a={`${",
+        "<script>",
+        "<!-- <script> ",
+        "{@html `<script>` } ",
+        "{/* <script a=",
+        "<script a={ \"",
+        "{ \"",
+        "<!-- the <script> tag -->",
+        "={`",
+    ] {
+        for name in ["a.vue", "a.astro"] {
+            drop(read(name, &mark.repeat(30_000)));
+            drop(read(name, &format!("<script {}", mark.repeat(30_000))));
+        }
+        drop(super::super::html::page(&mark.repeat(30_000)));
+    }
+    let prose = "import it (see below) in the entry file.\n\n".repeat(20_000);
+    assert_eq!(read("a.mdx", &prose).broken, None);
+    let open = "export const a = (\n\n".repeat(20_000);
+    assert!(read("a.mdx", &open).broken.is_some());
+    assert!(
+        started.elapsed() < std::time::Duration::from_secs(60),
+        "{:?}",
+        started.elapsed()
+    );
+}
+
+#[test]
 fn a_script_of_an_unknown_kind_is_read_when_it_is_code() {
     for tag in ["type=\"text/partytown\"", "type={kind}"] {
         let page = SIDE.replace("<script", &format!("<script {tag}"));
@@ -145,12 +224,27 @@ fn a_script_that_does_not_parse_is_told() {
         ),
         ("a.astro", "---\nlet = (\n---\n<p>a</p>\n"),
         ("a.astro", "<script>let = (</script>"),
-        ("a.vue", "<script>import \"./side\";\n<p>never</b>\n"),
+        ("a.vue", "<script>import \"./side\";\n<p>{never</p>\n"),
         ("a.mdx", "import { t } from \"./side\" oops(\n"),
         (
             "a.mdx",
             "export const a = lazy(async () => {\n\n  await import(\"./side\"\n});\n",
         ),
+        (
+            "a.ts",
+            "import a from \"a\";\n/* never closed\nimport { t } from \"./side\";\n",
+        ),
+        (
+            "a.ts",
+            "import a from \"a\";\n\"never closed\nimport { t } from './side';\n",
+        ),
+        (
+            "a.vue",
+            "<script>import a from \"a\";\n# no\nimport { t } from './side';</script>",
+        ),
+        ("a.mdx", "import t from \"./side\" oops(\n"),
+        ("a.mdx", "export const { a } = load(import(\"./side\")\n"),
+        ("a.mdx", "export default wrap(import(\"./side\")\n"),
     ] {
         assert!(read(name, source).broken.is_some(), "{source}");
     }
@@ -175,6 +269,74 @@ fn an_mdx_block_goes_on_over_blank_lines() {
     ] {
         assert_eq!(imports("a.mdx", &source), ["./side"]);
         assert_eq!(imports("a.mdx", &source.replace('\n', "\r\n")), ["./side"]);
+    }
+}
+
+#[test]
+fn mdx_text_that_looks_like_code_is_no_code() {
+    for text in [
+        "{/*\nimport Old from \"./old\"\n*/}\n\n",
+        "<CodeBlock>{`\nimport a from \"a\"\n...\n`}</CodeBlock>\n\n",
+        "- ```js\n  import { a } from \"a\" ...\n  ```\n\n",
+        "1. ```bash\n   npm i\n   ```\n\n",
+        "export type definitions: see below\n\n",
+        "export class names (see below)\n\n",
+        "import * as React style\n\n",
+        "export settings (such as the theme) to a file.\n\n",
+        "\u{feff}",
+    ] {
+        let page = format!("{text}import{{t}}from\"./side\"\n\n# Title\n");
+        assert_eq!(imports("a.mdx", &page), ["./side"]);
+    }
+    let list = "  { name: \"a\", say: \"it's (\" },\n\n".repeat(2000);
+    let page = format!("export const list = [\n{list}];\n\nimport {{ t }} from \"./side\"\n");
+    assert_eq!(imports("a.mdx", &page), ["./side"]);
+    let page = "import a from \"./side\"\n/* one\n\n two */\nimport { t } from \"./side\"\n";
+    assert_eq!(imports("a.mdx", page), ["./side"]);
+}
+
+#[test]
+fn files_that_only_the_markup_names_are_told() {
+    for (name, source) in [
+        ("a.vue", "<script src=\"./side\"></script>"),
+        (
+            "a.astro",
+            "<body><script defer src='./side'></script></body>",
+        ),
+        (
+            "a.svelte",
+            "{#await import(\"./side\") then m}{m.t}{/await}",
+        ),
+        ("a.vue", "<a @click=\"import('./side')\">b</a>"),
+        (
+            "a.vue",
+            "<script lang=\"coffee\">import { t } from './side'\nt = -> it's</script>",
+        ),
+        (
+            "a.mdx",
+            "<A load={() => import(\"./side\")} />\n\n```js\nimport \"./example\"\n```\n",
+        ),
+    ] {
+        let named: Vec<String> = read(name, source)
+            .named
+            .into_iter()
+            .map(|(_, file)| file)
+            .collect();
+        assert_eq!(named, ["./side"], "{source}");
+    }
+    let known = read("a.vue", "<script>import { t } from \"./side\"</script>");
+    assert_eq!(known.named, Vec::new());
+}
+
+#[test]
+fn errors_that_the_reader_gets_over_are_no_reason() {
+    for source in [
+        "const a = 1; // fine\nconst a = 2;\n/* end */\n",
+        "\"use strict\";\n// b\n",
+        "#!/usr/bin/env node\nreturn;\n;\n",
+        "",
+    ] {
+        assert_eq!(read("a.js", source).broken, None, "{source}");
     }
 }
 
