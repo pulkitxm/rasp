@@ -34,6 +34,7 @@ export const docsNav: NavGroup[] = [
       { href: "/docs/performance/", label: "Performance" },
       { href: "/research/", label: "Research" },
       { href: "/docs/roadmap/", label: "Roadmap" },
+      { href: "/docs/licenses/", label: "Licenses" },
     ],
   },
   {
