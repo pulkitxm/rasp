@@ -1140,9 +1140,28 @@ pub(super) fn write_important_annotation(
     important: &ImportantAnnotation<'_>,
     f: &mut CssFormatter<'_, '_>,
 ) {
-    write!(f, "!important");
-    if f.context().comments().peek().is_some_and(|c| c.span.start >= important.span.start) {
-        flush_trailing_value_comments(important.ident.span.start, f);
+    if holds_a_comment(important, f) {
+        f.context().comments().take_before(important.ident.span.start);
+        let source = f.context().source_text();
+        write!(f, text(source.slice_range(important.span.start, important.ident.span.end)));
+    } else {
+        write!(f, "!important");
+    }
+}
+
+fn holds_a_comment(important: &ImportantAnnotation<'_>, f: &CssFormatter<'_, '_>) -> bool {
+    f.context()
+        .comments()
+        .iter_before(important.ident.span.start)
+        .any(|comment| comment.span.start >= important.span.start)
+}
+
+fn write_space_before_important(important: &ImportantAnnotation<'_>, f: &mut CssFormatter<'_, '_>) {
+    if holds_a_comment(important, f) {
+        let before = &f.context().source_text().as_str()[..important.span.start as usize];
+        write!(f, text(&before[before.trim_ascii_end().len()..]));
+    } else {
+        write!(f, space());
     }
 }
 
@@ -1153,7 +1172,7 @@ pub(super) fn write_trailing_important(
     f: &mut CssFormatter<'_, '_>,
 ) {
     if f.context().comments().peek().is_none_or(|c| c.span.end > important.span.start) {
-        write!(f, space());
+        write_space_before_important(important, f);
         write_important_annotation(important, f);
         return;
     }

@@ -718,3 +718,13 @@ fn a_comment_in_the_selector_of_at_root_is_kept() {
 ",
     );
 }
+
+#[test]
+fn a_comment_inside_an_important_mark_is_copied() {
+    check(
+        "a.scss",
+        "a { b:c ! // d
+ important; e:f!/* g */IMPORTANT; h:i j,k ! /* l */ important }
+",
+    );
+}
