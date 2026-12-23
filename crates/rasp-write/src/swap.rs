@@ -1,3 +1,5 @@
+use std::borrow::Cow;
+use std::ffi::OsStr;
 use std::fs::File;
 use std::io::{self, ErrorKind, Read as _, Write as _};
 use std::path::Path;
@@ -10,6 +12,7 @@ use crate::room::{Room, Rooms};
 use crate::{beside, clear, deleted, parent, platform, settle};
 
 const KEPT: usize = 99;
+const TRADES: usize = 16;
 const PART: usize = 64 * 1024;
 
 pub(crate) const CHANGED: &str =
@@ -22,19 +25,28 @@ pub(crate) struct Swap<'a> {
     pub(crate) contents: &'a [u8],
     pub(crate) last_try: bool,
     pub(crate) pause: &'a dyn Fn(Point),
-    pub(crate) exchange: fn(&mut TempPath, &Path) -> io::Result<bool>,
+    pub(crate) exchange: fn(&mut TempPath, &Path) -> io::Result<Exchange>,
 }
 
-#[derive(Debug, PartialEq, Eq)]
+#[derive(Debug)]
 pub(crate) enum Swapped {
     Done,
     Touched,
+    Displaced(io::Error),
 }
 
 enum Moved {
-    Done,
-    Touched,
+    Ended(Swapped),
     Refused(io::Error),
+}
+
+#[derive(Debug)]
+pub(crate) enum Exchange {
+    Done,
+    Gone,
+    Unsupported,
+    #[cfg(windows)]
+    Stuck(TempPath, io::Error),
 }
 
 impl Swap<'_> {
@@ -44,8 +56,7 @@ impl Swap<'_> {
         if let Some(staged) = room.as_ref().and_then(|room| self.stage_in(room)) {
             settle(staged.as_file())?;
             match self.take_place(staged.into_temp_path())? {
-                Moved::Done => return Ok(Swapped::Done),
-                Moved::Touched => return Ok(Swapped::Touched),
+                Moved::Ended(swapped) => return Ok(swapped),
                 Moved::Refused(_) => rooms.avoid(folder),
             }
         }
@@ -65,8 +76,7 @@ impl Swap<'_> {
         let staged = self.stage(folder)?;
         settle(staged.as_file())?;
         match self.take_place(staged.into_temp_path())? {
-            Moved::Done => Ok(Swapped::Done),
-            Moved::Touched => Ok(Swapped::Touched),
+            Moved::Ended(swapped) => Ok(swapped),
             Moved::Refused(error) => Err(error),
         }
     }
@@ -94,26 +104,33 @@ impl Swap<'_> {
     }
 
     fn take_place(&self, mut staged: TempPath) -> io::Result<Moved> {
-        if let Some(touched) = self.look_again()? {
-            return Ok(touched);
+        if let Some(swapped) = self.look_again()? {
+            return Ok(Moved::Ended(swapped));
         }
         (self.pause)(Point::Checked);
         match (self.exchange)(&mut staged, self.target) {
-            Ok(true) => {}
-            Ok(false) => return self.move_over(staged),
-            Err(_) if is_gone(self.target) => return self.gone(),
+            Ok(Exchange::Done) => {}
+            Ok(Exchange::Gone) => return self.gone().map(Moved::Ended),
+            Ok(Exchange::Unsupported) => return self.move_over(staged),
+            #[cfg(windows)]
+            Ok(Exchange::Stuck(old, error)) => {
+                let kept = self.keep(old, &error.to_string());
+                return Ok(Moved::Ended(Swapped::Displaced(kept)));
+            }
             Err(error) => return Ok(Moved::Refused(error)),
         }
         staged.disable_cleanup(true);
         (self.pause)(Point::Swapped);
-        if self.read.is_none() || self.is_untouched(&staged) {
-            staged.disable_cleanup(false);
-            return Ok(Moved::Done);
-        }
-        self.give_back(staged)
+        let swapped = if self.read.is_none() || self.is_untouched(&staged) {
+            platform::discard(&staged);
+            Swapped::Done
+        } else {
+            self.give_back(staged)
+        };
+        Ok(Moved::Ended(swapped))
     }
 
-    fn look_again(&self) -> io::Result<Option<Moved>> {
+    fn look_again(&self) -> io::Result<Option<Swapped>> {
         let now = match Seen::at(self.target) {
             Err(error) if error.kind() == ErrorKind::NotFound => return self.gone().map(Some),
             now => now?,
@@ -121,7 +138,7 @@ impl Swap<'_> {
         if now.same_file(self.before) && now.same_state(self.before) {
             Ok(None)
         } else if !self.last_try {
-            Ok(Some(Moved::Touched))
+            Ok(Some(Swapped::Touched))
         } else if self.read.is_none() || self.is_untouched(self.target) {
             Ok(None)
         } else {
@@ -129,17 +146,17 @@ impl Swap<'_> {
         }
     }
 
-    fn gone(&self) -> io::Result<Moved> {
+    fn gone(&self) -> io::Result<Swapped> {
         if self.read.is_none() && !self.last_try {
-            Ok(Moved::Touched)
+            Ok(Swapped::Touched)
         } else {
             Err(deleted())
         }
     }
 
     fn move_over(&self, mut staged: TempPath) -> io::Result<Moved> {
-        if let Some(touched) = self.look_again()? {
-            return Ok(touched);
+        if let Some(swapped) = self.look_again()? {
+            return Ok(Moved::Ended(swapped));
         }
         if self.read.is_some() && !self.is_untouched(self.target) {
             return Err(io::Error::other(CHANGED));
@@ -147,9 +164,8 @@ impl Swap<'_> {
         match std::fs::rename(&staged, self.target) {
             Ok(()) => {
                 staged.disable_cleanup(true);
-                Ok(Moved::Done)
+                Ok(Moved::Ended(Swapped::Done))
             }
-            Err(_) if is_gone(self.target) => self.gone(),
             Err(error) => Ok(Moved::Refused(error)),
         }
     }
@@ -157,41 +173,56 @@ impl Swap<'_> {
     fn is_untouched(&self, path: &Path) -> bool {
         let look = || -> io::Result<bool> {
             let file = platform::open_alone(path)?;
-            let opened = Seen::of(&file)?;
-            Ok(opened.same_file(self.before)
-                && self.read.is_some_and(|read| holds(&file, read))
-                && Seen::of(&file)?.same_state(&opened))
+            let opened = file.metadata()?;
+            let is_equal = Seen::of(&file)?.same_rights(self.before)
+                && self.read.is_some_and(|read| holds(&file, read));
+            let read = file.metadata()?;
+            Ok(is_equal
+                && read.len() == opened.len()
+                && read.modified().ok() == opened.modified().ok())
         };
         look().unwrap_or(false)
     }
 
-    fn give_back(&self, mut edit: TempPath) -> io::Result<Moved> {
-        match platform::trade(&mut edit, self.target) {
-            Ok(true) => {}
-            Err(_) if is_gone(self.target) => {
-                edit.disable_cleanup(false);
-                return Err(deleted());
+    fn give_back(&self, mut edit: TempPath) -> Swapped {
+        let mut inside = Cow::Borrowed(self.contents);
+        for round in 0..TRADES {
+            let placed = platform::patient(|| std::fs::read(&edit));
+            match platform::trade(&mut edit, self.target) {
+                Ok(Exchange::Done) => edit.disable_cleanup(true),
+                Ok(Exchange::Gone) if round == 0 => {
+                    platform::discard(&edit);
+                    return Swapped::Displaced(deleted());
+                }
+                Ok(_) => return Swapped::Displaced(self.keep(edit, CHANGED)),
+                Err(error) => {
+                    return Swapped::Displaced(self.keep(edit, &format!("{CHANGED} ({error})")));
+                }
             }
-            Ok(false) => return Err(self.keep(edit, CHANGED)),
-            Err(error) => return Err(self.keep(edit, &error.to_string())),
+            (self.pause)(Point::Returned);
+            if platform::open_alone(&edit).is_ok_and(|file| holds(&file, &inside)) {
+                if round > 0 {
+                    break;
+                }
+                platform::discard(&edit);
+                return Swapped::Touched;
+            }
+            let Ok(placed) = placed else {
+                break;
+            };
+            inside = Cow::Owned(placed);
         }
-        edit.disable_cleanup(true);
-        (self.pause)(Point::Returned);
-        if platform::open_alone(&edit).is_ok_and(|file| holds(&file, self.contents)) {
-            edit.disable_cleanup(false);
-            return Ok(Moved::Touched);
-        }
-        drop(platform::trade(&mut edit, self.target));
-        edit.disable_cleanup(true);
-        Err(self.keep(edit, CHANGED))
+        Swapped::Displaced(self.keep(edit, CHANGED))
     }
 
-    fn keep(&self, edit: TempPath, why: &str) -> io::Error {
-        let mut name = self.target.file_name().unwrap_or_default().to_owned();
-        name.push(".rasp-kept");
+    fn keep(&self, mut edit: TempPath, why: &str) -> io::Error {
+        let mut long = self.target.file_name().unwrap_or_default().to_owned();
+        long.push(".rasp-kept");
         let own = parent(&edit).to_path_buf();
-        let mut edit = edit;
-        for folder in [parent(self.target), &own] {
+        let places = [parent(self.target), &own].map(|folder| {
+            [long.as_os_str(), OsStr::new("rasp-kept")].map(|name| (folder, name.to_owned()))
+        });
+        for (folder, name) in places.into_iter().flatten() {
             for number in 1..=KEPT {
                 let mut name = name.clone();
                 if number > 1 {
@@ -216,13 +247,7 @@ impl Swap<'_> {
 
 fn kept(place: &Path, why: &str) -> io::Error {
     let place = place.display();
-    io::Error::other(format!(
-        "{why}; another program saved it at the same moment, and that text is in {place}"
-    ))
-}
-
-fn is_gone(path: &Path) -> bool {
-    std::fs::symlink_metadata(path).is_err_and(|error| error.kind() == ErrorKind::NotFound)
+    io::Error::other(format!("{why}; a text that rasp took out is in {place}"))
 }
 
 fn holds(mut file: &File, text: &[u8]) -> bool {
@@ -252,7 +277,7 @@ mod tests {
 
     use tempfile::{TempDir, TempPath};
 
-    use super::{Swap, Swapped};
+    use super::{Exchange, Swap, Swapped};
     use crate::pause::Point;
     use crate::platform::{Seen, exchange};
     use crate::room::Rooms;
@@ -260,10 +285,10 @@ mod tests {
     const OLD: &str = "the original text";
     const EDIT: &str = "an edit";
 
-    type Exchange = fn(&mut TempPath, &Path) -> io::Result<bool>;
+    type Exchanging = fn(&mut TempPath, &Path) -> io::Result<Exchange>;
 
-    fn no_exchange(_: &mut TempPath, _: &Path) -> io::Result<bool> {
-        Ok(false)
+    fn no_exchange(_: &mut TempPath, _: &Path) -> io::Result<Exchange> {
+        Ok(Exchange::Unsupported)
     }
 
     fn file() -> (TempDir, PathBuf) {
@@ -284,7 +309,7 @@ mod tests {
 
     struct Case {
         last_try: bool,
-        exchange: Exchange,
+        exchange: Exchanging,
     }
 
     const CASES: [Case; 4] = [
@@ -346,9 +371,20 @@ mod tests {
         fs::rename(&other, path).unwrap();
     }
 
+    fn assert_done(swapped: io::Result<Swapped>) {
+        assert!(matches!(swapped, Ok(Swapped::Done)), "{swapped:?}");
+    }
+
+    fn displaced(swapped: io::Result<Swapped>) -> String {
+        match swapped {
+            Ok(Swapped::Displaced(error)) => error.to_string(),
+            other => panic!("{other:?}"),
+        }
+    }
+
     fn assert_left_alone(swapped: io::Result<Swapped>) {
         match swapped {
-            Ok(swapped) => assert_eq!(swapped, Swapped::Touched),
+            Ok(swapped) => assert!(matches!(swapped, Swapped::Touched), "{swapped:?}"),
             Err(error) => assert!(error.to_string().contains("changed while"), "{error}"),
         }
     }
@@ -357,7 +393,7 @@ mod tests {
     fn a_file_that_nobody_touches_is_replaced() {
         for case in CASES {
             let (folder, path) = file();
-            assert_eq!(case.swap(&path, |_| {}).unwrap(), Swapped::Done);
+            assert_done(case.swap(&path, |_| {}));
             assert_eq!(fs::read_to_string(&path).unwrap(), "new");
             assert_eq!(names(&folder), ["a.txt"]);
         }
@@ -463,7 +499,7 @@ mod tests {
         for case in &CASES[..2] {
             let (folder, path) = file();
             let swapped = case.swap(&path, at(Point::Swapped, || save_beside(&path, EDIT)));
-            assert_eq!(swapped.unwrap(), Swapped::Done);
+            assert_done(swapped);
             assert_eq!(fs::read_to_string(&path).unwrap(), EDIT);
             assert_eq!(names(&folder), ["a.txt"]);
         }
@@ -479,7 +515,7 @@ mod tests {
                 Point::Swapped => save_beside(&path, "second"),
                 Point::Returned => {}
             });
-            let error = swapped.unwrap_err().to_string();
+            let error = displaced(swapped);
             assert!(error.contains("a.txt.rasp-kept-2"), "{error}");
             assert_eq!(fs::read_to_string(&path).unwrap(), "second");
             let kept = |name: &str| fs::read_to_string(folder.path().join(name)).unwrap();
@@ -487,6 +523,40 @@ mod tests {
             assert_eq!(kept("a.txt.rasp-kept-2"), "first");
             assert_eq!(names(&folder).len(), 3);
         }
+    }
+
+    #[test]
+    fn the_last_of_many_edits_wins() {
+        for case in &CASES[..2] {
+            let (folder, path) = file();
+            let saved = std::cell::Cell::new(0);
+            let swapped = case.swap(&path, |_| {
+                if saved.get() < 6 {
+                    saved.set(saved.get() + 1);
+                    save_beside(&path, &format!("edit {}", saved.get()));
+                }
+            });
+            drop(displaced(swapped));
+            assert_eq!(fs::read_to_string(&path).unwrap(), "edit 6");
+            let kept = folder.path().join("a.txt.rasp-kept");
+            assert_eq!(fs::read_to_string(kept).unwrap(), "edit 5");
+        }
+    }
+
+    #[test]
+    fn a_kept_text_gets_a_short_name_when_the_long_one_does_not_fit() {
+        let folder = tempfile::tempdir().unwrap();
+        let path = folder.path().join("a".repeat(250));
+        fs::write(&path, OLD).unwrap();
+        let swapped = CASES[0].swap(&path, |point| match point {
+            Point::Checked => fs::write(&path, "first").unwrap(),
+            Point::Swapped => fs::write(&path, "second").unwrap(),
+            Point::Returned => {}
+        });
+        assert!(displaced(swapped).contains("rasp-kept"));
+        assert_eq!(fs::read_to_string(&path).unwrap(), "second");
+        let kept = folder.path().join("rasp-kept");
+        assert_eq!(fs::read_to_string(kept).unwrap(), "first");
     }
 
     #[test]
@@ -498,7 +568,7 @@ mod tests {
                 Point::Swapped => fs::remove_file(&path).unwrap(),
                 Point::Returned => {}
             });
-            assert_eq!(swapped.unwrap_err().to_string(), crate::DELETED);
+            assert_eq!(displaced(swapped), crate::DELETED);
             assert!(names(&folder).is_empty());
         }
     }
@@ -542,7 +612,7 @@ mod tests {
             let before = Seen::at(&path).unwrap();
             fs::hard_link(&path, folder.path().join("b.txt")).unwrap();
             let swapped = case.swap_since(&before, &path, Some(OLD.as_bytes()), |_| {});
-            assert_eq!(swapped.unwrap(), Swapped::Done);
+            assert_done(swapped);
             assert_eq!(fs::read_to_string(&path).unwrap(), "new");
         }
     }
@@ -554,12 +624,12 @@ mod tests {
             let before = Seen::at(&path).unwrap();
             fs::write(&path, "the report of another run").unwrap();
             let swapped = case.swap_since(&before, &path, None, |_| {}).unwrap();
-            let (expected, text) = if case.last_try {
-                (Swapped::Done, "new")
+            assert_eq!(matches!(swapped, Swapped::Done), case.last_try);
+            let text = if case.last_try {
+                "new"
             } else {
-                (Swapped::Touched, "the report of another run")
+                "the report of another run"
             };
-            assert_eq!(swapped, expected);
             assert_eq!(fs::read_to_string(&path).unwrap(), text);
         }
     }

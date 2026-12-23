@@ -6,6 +6,7 @@ use std::path::Path;
 use tempfile::TempPath;
 
 use crate::permit;
+use crate::swap::Exchange;
 
 pub(crate) fn carry_attributes(options: &mut OpenOptions, metadata: &Metadata) {
     permit(options, first_mode(metadata.mode()));
@@ -110,9 +111,14 @@ impl Seen {
         &self.0
     }
 
+    pub(crate) fn same_rights(&self, other: &Self) -> bool {
+        let rights = |file: &Metadata| (file.mode(), file.uid(), file.gid());
+        rights(&self.0) == rights(&other.0)
+    }
+
     pub(crate) fn same_file(&self, other: &Self) -> bool {
-        let marks = |file: &Metadata| (file.dev(), file.ino(), file.mode(), file.uid(), file.gid());
-        marks(&self.0) == marks(&other.0)
+        let place = |file: &Metadata| (file.dev(), file.ino());
+        place(&self.0) == place(&other.0) && self.same_rights(other)
     }
 
     pub(crate) fn same_state(&self, other: &Self) -> bool {
@@ -139,24 +145,31 @@ pub(crate) fn same_owner(wanted: &Metadata, created: &Metadata) -> bool {
 }
 
 #[cfg(any(target_os = "linux", target_os = "android", target_vendor = "apple"))]
-pub(crate) fn exchange(staged: &mut TempPath, target: &Path) -> io::Result<bool> {
+pub(crate) fn exchange(staged: &mut TempPath, target: &Path) -> io::Result<Exchange> {
     use rustix::fs::{CWD, RenameFlags, renameat_with};
     use rustix::io::Errno;
 
     match renameat_with(CWD, &**staged, CWD, target, RenameFlags::EXCHANGE) {
-        Ok(()) => Ok(true),
-        Err(Errno::INVAL | Errno::NOSYS | Errno::OPNOTSUPP | Errno::PERM) => Ok(false),
-        Err(error) if error == Errno::NOTSUP => Ok(false),
+        Ok(()) => Ok(Exchange::Done),
+        Err(Errno::NOENT) if staged.exists() => Ok(Exchange::Gone),
+        Err(Errno::INVAL | Errno::NOSYS | Errno::OPNOTSUPP | Errno::PERM) => {
+            Ok(Exchange::Unsupported)
+        }
+        Err(error) if error == Errno::NOTSUP => Ok(Exchange::Unsupported),
         Err(error) => Err(error.into()),
     }
 }
 
 #[cfg(not(any(target_os = "linux", target_os = "android", target_vendor = "apple")))]
-pub(crate) fn exchange(_: &mut TempPath, _: &Path) -> io::Result<bool> {
-    Ok(false)
+pub(crate) fn exchange(_: &mut TempPath, _: &Path) -> io::Result<Exchange> {
+    Ok(Exchange::Unsupported)
 }
 
-pub(crate) fn trade(edit: &mut TempPath, target: &Path) -> io::Result<bool> {
+pub(crate) fn discard(old: &Path) {
+    drop(std::fs::remove_file(old));
+}
+
+pub(crate) fn trade(edit: &mut TempPath, target: &Path) -> io::Result<Exchange> {
     exchange(edit, target)
 }
 

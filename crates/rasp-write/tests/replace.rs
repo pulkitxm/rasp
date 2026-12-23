@@ -367,3 +367,17 @@ fn the_reason_of_windows_is_kept_when_a_file_cannot_be_replaced() {
     assert_eq!(error.raw_os_error(), Some(SHARING_VIOLATION), "{error}");
     assert_eq!(fs::read_to_string(&path).unwrap(), "a long original text");
 }
+
+#[cfg(windows)]
+#[test]
+fn a_file_without_the_archive_mark_is_saved() {
+    let (_directory, path) = file("a.txt");
+    let status = std::process::Command::new("attrib")
+        .arg("-a")
+        .arg(&path)
+        .status()
+        .unwrap();
+    assert!(status.success());
+    rasp_write::update(&path, "a long original text", "new").unwrap();
+    assert_eq!(fs::read_to_string(&path).unwrap(), "new");
+}

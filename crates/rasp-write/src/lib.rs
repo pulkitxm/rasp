@@ -144,6 +144,7 @@ fn put(rooms: &Rooms, path: &Path, read: Option<&[u8]>, contents: &[u8]) -> io::
                 return Ok(());
             }
             Ok(Swapped::Touched) => {}
+            Ok(Swapped::Displaced(error)) => return Err(error),
             Err(error) => return already(turn.path(), contents, error),
         }
     }

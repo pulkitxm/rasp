@@ -7,6 +7,9 @@ use std::time::Duration;
 use tempfile::TempPath;
 use winapi_util::file::{Information, information};
 
+use crate::swap::Exchange;
+
+const FILE_READ_ONLY: u32 = 0x1;
 const HIDDEN: u32 = 0x2;
 const SYSTEM: u32 = 0x4;
 const ARCHIVE: u32 = 0x20;
@@ -15,9 +18,11 @@ const NOT_CONTENT_INDEXED: u32 = 0x2000;
 const READ_ATTRIBUTES: u32 = 0x80;
 const SHARE_READ_AND_DELETE: u32 = 0x1 | 0x4;
 
+const INVALID_FUNCTION: i32 = 1;
 const ACCESS_DENIED: i32 = 5;
 const SHARING_VIOLATION: i32 = 32;
 const LOCK_VIOLATION: i32 = 33;
+const NOT_SUPPORTED: i32 = 50;
 const UNABLE_TO_REMOVE_REPLACED: i32 = 1175;
 const UNABLE_TO_MOVE_REPLACEMENT: i32 = 1176;
 const UNABLE_TO_MOVE_REPLACEMENT_2: i32 = 1177;
@@ -70,15 +75,14 @@ impl Seen {
         &self.metadata
     }
 
+    pub(crate) fn same_rights(&self, other: &Self) -> bool {
+        let rights = |file: &Metadata| file.file_attributes() & (FILE_READ_ONLY | HIDDEN | SYSTEM);
+        rights(&self.metadata) == rights(&other.metadata)
+    }
+
     pub(crate) fn same_file(&self, other: &Self) -> bool {
-        let marks = |found: &Information| {
-            (
-                found.volume_serial_number(),
-                found.file_index(),
-                found.file_attributes(),
-            )
-        };
-        marks(&self.found) == marks(&other.found)
+        let place = |found: &Information| (found.volume_serial_number(), found.file_index());
+        place(&self.found) == place(&other.found) && self.same_rights(other)
     }
 
     pub(crate) fn same_state(&self, other: &Self) -> bool {
@@ -96,6 +100,10 @@ const fn is_busy(code: i32) -> bool {
             | UNABLE_TO_MOVE_REPLACEMENT
             | USER_MAPPED_FILE
     )
+}
+
+const fn is_busy_or_denied(code: i32) -> bool {
+    is_busy(code) || code == ACCESS_DENIED
 }
 
 fn insist<T>(busy: impl Fn(i32) -> bool, act: impl Fn() -> io::Result<T>) -> io::Result<T> {
@@ -125,55 +133,82 @@ pub(crate) const fn same_owner(_: &Metadata, _: &Metadata) -> bool {
     true
 }
 
-pub(crate) fn exchange(staged: &mut TempPath, target: &Path) -> io::Result<bool> {
+pub(crate) fn discard(old: &Path) {
+    drop(insist(is_busy_or_denied, || std::fs::remove_file(old)));
+}
+
+pub(crate) fn exchange(staged: &mut TempPath, target: &Path) -> io::Result<Exchange> {
     let old = staged.with_extension("old");
     let (Some(from), Some(to), Some(kept)) = (staged.to_str(), target.to_str(), old.to_str())
     else {
         return Err(io::ErrorKind::InvalidInput.into());
     };
-    insist(
-        |code| is_busy(code) || code == ACCESS_DENIED,
+    let replaced = insist(
+        |code| is_busy_or_denied(code) || (code == UNABLE_TO_MOVE_REPLACEMENT_2 && !old.exists()),
         || {
-            winsafe::ReplaceFile(to, from, Some(kept), winsafe::co::REPLACEFILE::default())
+            let flags = winsafe::co::REPLACEFILE::default();
+            winsafe::ReplaceFile(to, from, Some(kept), flags)
                 .map_err(os_error)
-                .or_else(|error| undo(&old, target, error))
+                .inspect_err(|error| {
+                    if error.raw_os_error() == Some(UNABLE_TO_MOVE_REPLACEMENT_2) {
+                        drop(move_new(&old, target));
+                    }
+                })
         },
-    )?;
-    staged.disable_cleanup(true);
-    *staged = TempPath::try_from_path(old)?;
-    Ok(true)
-}
-
-fn undo(old: &Path, target: &Path, error: io::Error) -> io::Result<()> {
-    if error.raw_os_error() != Some(UNABLE_TO_MOVE_REPLACEMENT_2) {
-        return Err(error);
+    );
+    match replaced {
+        Ok(()) => {
+            staged.disable_cleanup(true);
+            *staged = TempPath::try_from_path(old)?;
+            Ok(Exchange::Done)
+        }
+        Err(error) if old.exists() => {
+            let mut old = TempPath::try_from_path(old)?;
+            old.disable_cleanup(true);
+            Ok(Exchange::Stuck(old, error))
+        }
+        Err(error) if error.kind() == io::ErrorKind::NotFound && staged.exists() => {
+            Ok(Exchange::Gone)
+        }
+        Err(error) if matches!(error.raw_os_error(), Some(INVALID_FUNCTION | NOT_SUPPORTED)) => {
+            Ok(Exchange::Unsupported)
+        }
+        Err(error) => Err(error),
     }
-    move_new(old, target).map_err(|_| {
-        let old = old.display();
-        io::Error::other(format!("{error}; its text is in {old}"))
-    })?;
-    Err(error)
 }
 
 fn move_new(from: &Path, to: &Path) -> io::Result<()> {
     let (Some(from), Some(to)) = (from.to_str(), to.to_str()) else {
         return Err(io::ErrorKind::InvalidInput.into());
     };
-    patient(|| winsafe::MoveFile(from, to).map_err(os_error))
+    insist(is_busy_or_denied, || {
+        winsafe::MoveFile(from, to).map_err(os_error)
+    })
 }
 
 fn os_error(error: winsafe::co::ERROR) -> io::Error {
     io::Error::from_raw_os_error(error.raw().cast_signed())
 }
 
-pub(crate) fn trade(edit: &mut TempPath, target: &Path) -> io::Result<bool> {
-    let ours = edit.with_extension("tmp");
-    move_new(target, &ours)?;
-    if let Err(error) = move_new(edit, target) {
-        drop(move_new(&ours, target));
-        return Err(error);
+pub(crate) fn trade(edit: &mut TempPath, target: &Path) -> io::Result<Exchange> {
+    let other = if edit.extension().is_some_and(|end| end == "old") {
+        edit.with_extension("new")
+    } else {
+        edit.with_extension("old")
+    };
+    match move_new(target, &other) {
+        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(Exchange::Gone),
+        moved => moved?,
     }
-    edit.disable_cleanup(true);
-    *edit = TempPath::try_from_path(ours)?;
-    Ok(true)
+    if let Err(error) = move_new(edit, target) {
+        return match move_new(&other, target) {
+            Ok(()) => Err(error),
+            Err(again) => Err(io::Error::other(format!(
+                "{error}, then {again}; another text is in {}",
+                other.display()
+            ))),
+        };
+    }
+    *edit = TempPath::try_from_path(other)?;
+    Ok(Exchange::Done)
 }
