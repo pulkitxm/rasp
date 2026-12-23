@@ -641,6 +641,62 @@ fn karma_and_ava_leave_out_what_they_exclude() {
 }
 
 #[test]
+fn every_way_to_start_a_script_keeps_it() {
+    for script in [
+        "{ cd tools && node a.js; }",
+        "if [ -f x ]; then node tools/a.js; fi",
+        "echo \\\"$(cd tools && node a.js)\\\"",
+        "echo \\\"now `node tools/a.js`\\\"",
+        "cross-env-shell \\\"cd tools && node a.js\\\"",
+        "start-server-and-test \\\"node tools/a.js\\\" 3000 \\\"echo done\\\"",
+        "yarn tsx tools/a.js",
+        "pnpm tsx tools/a.js",
+        "pnpm dlx tsx tools/a.js",
+        "tsx watch --ignore ./src tools/a.js",
+        "c8 --reporter lcov node tools/a.js",
+        "c8 mocha tools",
+        "nyc mocha tools/a.js",
+        "node --test b.js tools/a.js",
+        "node --test 'tools/a*.js'",
+        "bun ./tools/a",
+        "bun --preload ./b.js tools/a.js",
+        "babel-node --presets env tools/a.js",
+        "node tools/a.js 2>&1 | tee log",
+        "! node tools/a.js",
+        "node ./node_modules/.bin/tsx tools/a.js",
+        "firebase emulators:exec \\\"node tools/a.js\\\"",
+        "NODE_OPTIONS='--max-old-space-size=4096 -r ./tools/a.js' node b.js",
+    ] {
+        let manifest = format!(
+            "{{\"name\":\"s\",\"main\":\"b.js\",\"scripts\":{{\"go\":\"{script}\"}},\"devDependencies\":{{\"tsx\":\"4.0.0\",\"c8\":\"10.0.0\",\"nyc\":\"17.0.0\",\"mocha\":\"10.0.0\"}}}}"
+        );
+        let files = [
+            ("package.json", manifest.as_str()),
+            ("b.js", EMPTY),
+            ("tools/a.js", EMPTY),
+            ("idle.js", EMPTY),
+        ];
+        let found = found(&files);
+        assert!(found.contains(&"files idle.js".to_owned()), "{script}");
+        assert!(!found.contains(&"files tools/a.js".to_owned()), "{script}");
+        assert!(!found.contains(&"binaries 1".to_owned()), "{script}");
+    }
+}
+
+#[test]
+fn mocha_settings_leave_out_ignored_files() {
+    let files = [
+        (
+            "package.json",
+            "{\"name\":\"m\",\"scripts\":{\"test\":\"mocha\"},\"devDependencies\":{\"mocha\":\"10.0.0\"},\"mocha\":{\"spec\":[\"checks/**/*.js\"],\"ignore\":[\"checks/off/**\"]}}",
+        ),
+        ("checks/sub/a.js", EMPTY),
+        ("checks/off/b.js", EMPTY),
+    ];
+    assert_eq!(unused(&files), ["files checks/off/b.js"]);
+}
+
+#[test]
 fn settings_that_load_nothing_keep_no_file() {
     let files = [
         (

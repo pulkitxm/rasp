@@ -1336,6 +1336,23 @@ fn manifest_inputs(root: &Path, ws: &Ws) -> (Vec<PathBuf>, Vec<Patterns>) {
                 None if deep => specs.push("test".to_owned()),
                 None => {}
             }
+            let mut left_out = Vec::new();
+            for name in ["ignore", "exclude"] {
+                if let Some(value) = object.get(name) {
+                    value_strings(value, &mut left_out);
+                }
+            }
+            let globs = specs.iter().filter(|spec| spec.contains('*'));
+            let globs = globs.map(|spec| ("", spec));
+            let signed = globs.chain(left_out.iter().map(|spec| ("!", spec)));
+            patterns.push(Patterns::new(
+                &signed
+                    .map(|(sign, spec)| {
+                        let path = absolute(&ws.dir, spec);
+                        format!("{sign}{}", rel_path(root, Path::new(&path)))
+                    })
+                    .collect::<Vec<_>>(),
+            ));
             let folders = specs
                 .iter()
                 .map(|spec| PathBuf::from(absolute(&ws.dir, spec)))

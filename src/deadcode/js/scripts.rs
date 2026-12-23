@@ -67,7 +67,41 @@ const SHELL: &[&str] = &[
     "sleep", "exit", "export", "local", "eval", "cd", "echo",
 ];
 
+const LEADING: &[&str] = &[
+    "!", "do", "elif", "else", "if", "then", "until", "while", "{",
+];
+
+const COVERAGE: &[&str] = &["c8", "nyc"];
+
+const NESTED_QUOTES: u8 = 6;
+
+fn nested(chars: &mut std::iter::Peekable<std::str::Chars<'_>>, end: char) -> String {
+    let mut open = 0_usize;
+    let mut out = String::new();
+    while let Some(c) = chars.next() {
+        if c == end && open == 0 {
+            break;
+        }
+        match c {
+            '(' => open += 1,
+            ')' => open = open.saturating_sub(1),
+            '\\' => {
+                out.push(c);
+                out.extend(chars.next());
+                continue;
+            }
+            _ => {}
+        }
+        out.push(c);
+    }
+    out
+}
+
 fn tokenize(script: &str) -> Vec<Vec<String>> {
+    quoted_commands(script, 0)
+}
+
+fn quoted_commands(script: &str, depth: u8) -> Vec<Vec<String>> {
     let mut commands = Vec::new();
     let mut current: Vec<String> = Vec::new();
     let mut token = String::new();
@@ -84,6 +118,20 @@ fn tokenize(script: &str) -> Vec<Vec<String>> {
         if let Some(q) = quote {
             if c == q {
                 quote = None;
+            } else if q == '"'
+                && depth < NESTED_QUOTES
+                && (c == '`' || c == '$' && chars.peek() == Some(&'('))
+            {
+                let end = if c == '`' {
+                    c
+                } else {
+                    _ = chars.next();
+                    ')'
+                };
+                commands.push(vec!["(".to_owned()]);
+                commands.extend(quoted_commands(&nested(&mut chars, end), depth + 1));
+                commands.push(vec![")".to_owned()]);
+                token.push('$');
             } else if c == '\\' && q == '"' {
                 if let Some(next) = chars.next() {
                     token.push(next);
@@ -135,6 +183,7 @@ fn tokenize(script: &str) -> Vec<Vec<String>> {
                     has_token = false;
                 }
                 flush(&mut token, &mut has_token, &mut current);
+                _ = chars.next_if(|next| matches!(next, '&' | '|' | '>'));
                 while chars.peek() == Some(&' ') {
                     _ = chars.next();
                 }
@@ -238,7 +287,11 @@ fn commands_into(script: &str, parsed: &mut Parsed, depth: u8) {
     let mut folder = String::new();
     let mut outside: Vec<String> = Vec::new();
     let mut seen: HashSet<(String, Vec<String>)> = HashSet::new();
-    for command in tokenize(script) {
+    for mut command in tokenize(script) {
+        let lead = command
+            .iter()
+            .take_while(|word| LEADING.contains(&word.as_str()));
+        let command = command.split_off(lead.count());
         match command.first().map_or("", String::as_str) {
             "(" => outside.push(folder.clone()),
             ")" => folder = outside.pop().unwrap_or(folder),
@@ -324,7 +377,13 @@ fn command_into(tokens: &[String], parsed: &mut Parsed, depth: u8) {
     }
     let mut rest = tokens;
     while let Some(first) = rest.first() {
-        if first.contains('=') && !first.starts_with('-') && !first.starts_with('=') {
+        if LEADING.contains(&first.as_str())
+            || first.contains('=') && !first.starts_with('-') && !first.starts_with('=')
+        {
+            if let Some(options) = first.strip_prefix("NODE_OPTIONS=") {
+                let words: Vec<String> = options.split_whitespace().map(str::to_owned).collect();
+                runner_args("node", &words, parsed, depth);
+            }
             rest = rest.get(1..).unwrap_or(&[]);
         } else {
             break;
@@ -426,8 +485,39 @@ fn command_into(tokens: &[String], parsed: &mut Parsed, depth: u8) {
                 parsed.packages.extend(found.packages);
             }
         }
+        _ if COVERAGE.contains(&binary) => {
+            parsed.binaries.push(binary.to_owned());
+            if let Some(start) = args
+                .iter()
+                .position(|arg| starts_files(arg) || arg == "npx")
+            {
+                command_into(args.get(start..).unwrap_or(&[]), parsed, depth + 1);
+            }
+        }
+        "cross-env-shell" | "start-server-and-test" => {
+            parsed.binaries.push(binary.to_owned());
+            for arg in args.iter().filter(|arg| arg.contains(' ')) {
+                commands_into(arg, parsed, depth + 1);
+            }
+        }
         "npm" | "pnpm" | "yarn" => {
             parsed.binaries.push(binary.to_owned());
+            if binary != "npm" {
+                let mut words = args
+                    .iter()
+                    .enumerate()
+                    .filter(|(_, arg)| !arg.starts_with('-') && *arg != "dlx");
+                if let Some((start, _)) = words.next().filter(|(_, arg)| starts_files(arg)) {
+                    let mut found = Parsed::default();
+                    command_into(args.get(start..).unwrap_or(&[]), &mut found, depth + 1);
+                    parsed.optional_binaries.extend(found.binaries);
+                    parsed.optional_binaries.extend(found.optional_binaries);
+                    parsed.files.extend(found.files);
+                    parsed.patterns.extend(found.patterns);
+                    parsed.configs.extend(found.configs);
+                    parsed.packages.extend(found.packages);
+                }
+            }
             let positional: Vec<&String> = args.iter().filter(|a| !a.starts_with('-')).collect();
             match positional.first().map(|s| s.as_str()) {
                 Some("exec" | "x") => {
@@ -465,9 +555,34 @@ fn command_into(tokens: &[String], parsed: &mut Parsed, depth: u8) {
                 }
             }
         }
-        _ => parsed.binaries.push(binary.to_owned()),
+        _ => {
+            parsed.binaries.push(binary.to_owned());
+            for arg in args {
+                if arg
+                    .split_once(' ')
+                    .is_some_and(|(first, _)| RUNNERS.contains(&first))
+                {
+                    commands_into(arg, parsed, depth + 1);
+                }
+            }
+        }
     }
 }
+
+fn starts_files(arg: &str) -> bool {
+    RUNNERS.contains(&arg) || FILE_RUNNERS.contains(&arg)
+}
+
+fn loads(binary: &str, flag: &str) -> bool {
+    matches!(
+        flag,
+        "-r" | "--require" | "--import" | "--loader" | "--experimental-loader"
+    ) || binary == "bun" && flag == "--preload"
+}
+
+const BABEL_NODE_VALUES: &[&str] = &["--extensions", "--plugins", "--presets", "-b", "-x"];
+
+const TSX_VALUES: &[&str] = &["--exclude", "--ignore", "--include"];
 
 const MOCHA_VALUES: &[&str] = &[
     "--config",
@@ -564,10 +679,7 @@ fn runner_args(binary: &str, args: &[String], parsed: &mut Parsed, depth: u8) {
         if let Some((flag, value)) = arg.split_once('=')
             && flag.starts_with('-')
         {
-            if matches!(
-                flag,
-                "-r" | "--require" | "--import" | "--loader" | "--experimental-loader"
-            ) {
+            if loads(binary, flag) {
                 loader(value, parsed);
             } else if flag == "--test-reporter" && is_script_file(value) {
                 parsed.files.push(value.to_owned());
@@ -577,13 +689,13 @@ fn runner_args(binary: &str, args: &[String], parsed: &mut Parsed, depth: u8) {
         }
         if arg.starts_with('-') {
             let takes = VALUE_FLAGS.contains(&arg.as_str())
+                || loads(binary, arg)
                 || binary == "nodemon" && matches!(arg.as_str(), "-w" | "--watch")
+                || binary == "tsx" && TSX_VALUES.contains(&arg.as_str())
+                || binary == "babel-node" && BABEL_NODE_VALUES.contains(&arg.as_str())
                 || binary.starts_with("ts-node") && TS_NODE_VALUES.contains(&arg.as_str());
             if takes && let Some(value) = args.get(index + 1) {
-                if matches!(
-                    arg.as_str(),
-                    "-r" | "--require" | "--import" | "--loader" | "--experimental-loader"
-                ) {
+                if loads(binary, arg) {
                     loader(value, parsed);
                 } else if arg == "--test-reporter" && is_script_file(value) {
                     parsed.files.push(value.clone());
@@ -608,7 +720,14 @@ fn runner_args(binary: &str, args: &[String], parsed: &mut Parsed, depth: u8) {
             index += 1;
             continue;
         }
-        if matches!(arg.as_str(), "watch" | "inspect") && binary != "bun" {
+        if arg.contains("node_modules/.bin/") {
+            command_into(args.get(index..).unwrap_or(&[]), parsed, depth + 1);
+            return;
+        }
+        if matches!(
+            (binary, arg.as_str()),
+            ("tsx", "watch") | ("node", "inspect")
+        ) {
             index += 1;
             continue;
         }
@@ -618,9 +737,21 @@ fn runner_args(binary: &str, args: &[String], parsed: &mut Parsed, depth: u8) {
             }
             return;
         }
+        if matches!(binary, "node" | "tsx") && args.iter().take(index).any(|arg| arg == "--test") {
+            for arg in args.iter().skip(index).filter(|arg| !arg.starts_with('-')) {
+                if arg.contains('*') {
+                    parsed.patterns.push(arg.clone());
+                } else {
+                    parsed.files.push(arg.clone());
+                }
+            }
+            return;
+        }
         let has_extension = Path::new(arg).extension().is_some();
         let plain = !has_extension && !arg.contains(['*', '$', '{']);
-        if is_script_file(arg) || plain && !matches!(binary, "bun" | "deno") {
+        if is_script_file(arg)
+            || plain && (!matches!(binary, "bun" | "deno") || arg.starts_with('.'))
+        {
             parsed.files.push(arg.clone());
         } else if binary == "bun"
             && !matches!(
