@@ -52,6 +52,16 @@ impl ProcessTree {
 }
 
 #[cfg(unix)]
+pub(crate) fn kill_leader(id: u32) {
+    if let Ok(pid) = i32::try_from(id) {
+        _ = nix::sys::signal::kill(
+            nix::unistd::Pid::from_raw(pid),
+            nix::sys::signal::Signal::SIGKILL,
+        );
+    }
+}
+
+#[cfg(unix)]
 pub(crate) fn kill_group(id: u32) {
     if let Ok(pid) = i32::try_from(id) {
         _ = nix::sys::signal::killpg(

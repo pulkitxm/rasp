@@ -89,7 +89,7 @@ pub(crate) fn java() -> Option<&'static PathBuf> {
 }
 
 fn runs(java: &Path) -> bool {
-    crate::child::unlimited(Command::new(java).arg("-version"))
+    crate::child::unlimited(Command::new(java).arg("-version"), false)
         .is_ok_and(|output| output.status.success())
 }
 

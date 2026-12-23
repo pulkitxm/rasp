@@ -150,11 +150,11 @@ fn crashed(info: &PanicHookInfo<'_>) {
     if LEADING.swap(true, Ordering::AcqRel) {
         stay_here();
     }
-    let _idle = crate::child::stop_starting();
     crate::child::watch_signals();
     let quiet = restarts.then(stop_printing).flatten();
-    let written = rasp_write::block_within(LONGEST_WRITE);
     rasp_crash::stop_working();
+    let _idle = crate::child::stop_starting();
+    let written = rasp_write::block_within(LONGEST_WRITE);
     crate::progress::stop();
     crate::child::end_all();
     remove_folders();

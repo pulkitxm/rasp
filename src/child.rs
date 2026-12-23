@@ -337,14 +337,18 @@ pub(crate) fn output(
     }
 }
 
-pub(crate) fn unlimited(command: &mut Command) -> std::io::Result<Output> {
+pub(crate) fn unlimited(command: &mut Command, may_ask: bool) -> std::io::Result<Output> {
     _ = command
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
     watch_signals();
     let starting = STARTING.pass();
-    let mut child = crate::tools::managed::spawn(command)?;
+    let mut child = if may_ask {
+        ProcessTree::foreground(command)?
+    } else {
+        crate::tools::managed::spawn(command)?
+    };
     let running = || UNLIMITED.lock().unwrap_or_else(PoisonError::into_inner);
     _ = running().insert(child.id());
     drop(starting);
@@ -792,7 +796,11 @@ pub(crate) fn end_all() {
             .for_each(kill_group);
     }
     if let Ok(running) = UNLIMITED.lock() {
-        running.iter().copied().for_each(kill_group);
+        for id in running.iter().copied() {
+            kill_group(id);
+            #[cfg(unix)]
+            crate::process_tree::kill_leader(id);
+        }
     }
     if let Ok(folders) = DETACHED.lock() {
         for folder in folders.iter() {

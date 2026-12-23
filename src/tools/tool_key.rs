@@ -37,9 +37,10 @@ impl Key {
     }
 
     pub(crate) fn probe(&mut self, binary: &Path, args: &[&str], dir: &Path) -> Option<()> {
-        let output = crate::child::unlimited(Command::new(binary).args(args).current_dir(dir))
-            .ok()
-            .filter(|output| output.status.success())?;
+        let output =
+            crate::child::unlimited(Command::new(binary).args(args).current_dir(dir), false)
+                .ok()
+                .filter(|output| output.status.success())?;
         self.parts.push(format!(
             "{}{}",
             String::from_utf8_lossy(&output.stdout),

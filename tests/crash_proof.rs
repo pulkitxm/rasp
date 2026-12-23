@@ -1252,40 +1252,62 @@ fn script(project: &Project, name: &str, text: &str) -> PathBuf {
 #[test]
 fn a_tool_that_runs_during_a_crash_is_ended_and_leaves_nothing_behind() {
     let slow = "SELECT a  from b\n".repeat(400);
-    let mut overtaken = 0;
-    for _ in 0..10 {
-        let project = Project::new(&[
-            ("Cargo.toml", "[package]\nname = \"a\"\n"),
-            ("src/lib.rs", "\n"),
-            ("a.sql", &slow),
-            ("z.sql", "SELECT a from b\n"),
-        ]);
-        let tools = Project::new(&[]);
-        let log = tools.path("log");
-        let cargo = script(
-            &tools,
-            "cargo",
-            "case $1 in\n\
-             locate-project) echo \"$PWD/Cargo.toml\" ;;\n\
-             clippy) echo began >> \"$TOOL_LOG\"; echo > Cargo.lock; sleep 0.6; echo ended >> \"$TOOL_LOG\" ;;\n\
-             esac\n",
-        );
-        let output = project
-            .command(&["lint", "."])
-            .env("RASP_CRASH_ON", "sqruff=z.sql")
-            .env("RASP_LINT_JOBS", "2")
-            .env("RASP_CARGO", cargo)
-            .env("TOOL_LOG", &log)
-            .output()
-            .unwrap();
-        assert_eq!(output.status.code(), Some(2), "{}", text(&output));
-        assert!(!project.path("Cargo.lock").exists(), "{}", text(&output));
-        std::thread::sleep(std::time::Duration::from_millis(700));
-        let log = std::fs::read_to_string(log).unwrap();
-        assert_eq!(log.matches("ended").count(), 1, "{log}");
-        overtaken += log.matches("began").count() - 1;
+    for flags in [&["lint", "."][..], &["lint", "--online", "."][..]] {
+        let overtaken = (0..10).any(|_| {
+            let project = Project::new(&[
+                ("Cargo.toml", "[package]\nname = \"a\"\n"),
+                ("src/lib.rs", "\n"),
+                ("a.sql", &slow),
+                ("z.sql", "SELECT a from b\n"),
+            ]);
+            let tools = Project::new(&[("log", "")]);
+            let log = tools.path("log");
+            let cargo = script(
+                &tools,
+                "cargo",
+                "case $1 in\n\
+                 locate-project) echo \"$PWD/Cargo.toml\" ;;\n\
+                 clippy)\n\
+                 if test -s \"$TOOL_LOG\"; then wait=0; else wait=8; fi\n\
+                 echo $$ >> \"$TOOL_LOG\"; echo > Cargo.lock; exec sleep $wait ;;\n\
+                 esac\n",
+            );
+            let output = project
+                .command(flags)
+                .env("RASP_CRASH_ON", "sqruff=z.sql")
+                .env("RASP_LINT_JOBS", "2")
+                .env("RASP_CARGO", cargo)
+                .env("TOOL_LOG", &log)
+                .output()
+                .unwrap();
+            assert_eq!(output.status.code(), Some(2), "{}", text(&output));
+            assert!(!project.path("Cargo.lock").exists(), "{}", text(&output));
+            let started = std::fs::read_to_string(log).unwrap();
+            for id in started.lines() {
+                let id = nix::unistd::Pid::from_raw(id.parse().unwrap());
+                assert!(nix::sys::signal::kill(id, None).is_err(), "{id} still runs");
+            }
+            started.lines().count() == 2
+        });
+        assert!(overtaken, "no crash came while cargo ran: {flags:?}");
     }
-    assert!(overtaken > 0, "no crash came while cargo ran");
+}
+
+#[test]
+fn a_crash_among_many_threads_that_write_does_not_end_the_run() {
+    let files: Vec<(String, &str)> = (0..3000).map(|n| (format!("{n}.css"), "a{b:c;}")).collect();
+    let project = Project::new(&borrowed(&files));
+    let output = project
+        .command(&["fmt", "."])
+        .env("RASP_CRASH_ON", "the CSS formatter=/7.css")
+        .env("RAYON_NUM_THREADS", "64")
+        .output()
+        .unwrap();
+    assert_left_out(&output, "the CSS formatter", "7.css");
+    let unformatted = files
+        .iter()
+        .filter(|(name, _)| project.read(name) == "a{b:c;}");
+    assert_eq!(unformatted.count(), 1);
 }
 
 #[test]
