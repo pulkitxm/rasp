@@ -762,6 +762,26 @@ fn a_doctor_run_that_crashes_reports_no_score() {
 }
 
 #[test]
+fn a_doctor_run_without_ruff_does_not_pass() {
+    let project = Project::new(&[
+        (
+            "pyproject.toml",
+            "[project]\nname = \"a\"\nversion = \"1.0.0\"\n",
+        ),
+        ("a.py", "import os\n"),
+        ("b.py", "import os\n"),
+    ]);
+    let whole = json(&project.rasp(&["doctor", "--format", "json"], ""));
+    assert_eq!(whole["summary"]["gate"]["passed"], true, "{whole}");
+    let output = project.rasp(&["doctor", "--format", "json"], "ruff=b.py");
+    let report = json(&output);
+    assert_eq!(output.status.code(), Some(2), "{}", text(&output));
+    assert_eq!(report["summary"]["gate"]["passed"], false, "{report}");
+    let reasons = report["summary"]["gate"]["reasons"].to_string();
+    assert!(reasons.contains("ruff failed"), "{report}");
+}
+
+#[test]
 fn a_stopped_engine_still_reports_what_it_wrote() {
     let names: Vec<String> = (0..60).map(|n| format!("a{n:02}")).collect();
     let files: Vec<(String, &str)> = names
@@ -974,6 +994,32 @@ fn an_mcp_check_of_changed_files_in_a_folder_writes_nothing() {
     );
     assert_eq!(result["files_checked"], 1, "{result}");
     assert_eq!(project.read("src/a.sh"), "echo   \n");
+}
+
+#[test]
+fn doctor_does_not_compare_with_a_base_that_ruff_failed_on() {
+    let project = Project::new(&[
+        (
+            "pyproject.toml",
+            "[project]\nname = \"a\"\nversion = \"1.0.0\"\n",
+        ),
+        ("a.py", "import os\n"),
+        ("old.py", "import os\n"),
+    ]);
+    git(&project, &["init", "-q"]);
+    git(&project, &["add", "."]);
+    git(&project, &["commit", "-qm", "a"]);
+    std::fs::remove_file(project.path("old.py")).unwrap();
+    let arguments = ["doctor", "--base", "HEAD"];
+    let output = project.rasp(&arguments, "");
+    assert_eq!(output.status.code(), Some(0), "{}", text(&output));
+    let output = project.rasp(&arguments, "ruff=old.py");
+    assert_eq!(output.status.code(), Some(2), "{}", text(&output));
+    assert!(
+        stderr(&output).contains("ruff failed on HEAD, so there is nothing to compare"),
+        "{}",
+        text(&output)
+    );
 }
 
 #[cfg(unix)]
