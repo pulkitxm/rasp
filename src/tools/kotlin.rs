@@ -432,8 +432,12 @@ struct Error {
 fn run(root: &Path, files: &[PathBuf]) -> Result<Vec<Report>> {
     let mut reports = Vec::new();
     for chunk in files.chunks(256) {
-        let args = chunk
-            .iter()
+        let mut largest_first: Vec<&PathBuf> = chunk.iter().collect();
+        largest_first.sort_by_cached_key(|path| {
+            std::cmp::Reverse(std::fs::metadata(root.join(path)).map_or(0, |meta| meta.len()))
+        });
+        let args = largest_first
+            .into_iter()
             .map(|p| crate::engine::relative(root, p))
             .collect();
         reports.append(&mut lint_reports(
