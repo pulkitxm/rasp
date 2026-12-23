@@ -656,10 +656,7 @@ impl Search<'_> {
             .get(decision.chosen)
             .cloned()
             .unwrap_or_default();
-        let release = decision.releases.first().copied();
-        let Some(release) = release else {
-            return None;
-        };
+        let release = decision.releases.first().copied()?;
         let mut is_possible = true;
         for decision in self.decisions.iter_mut().take(self.made) {
             if let Some(needed) = release.needs(&decision.package)
