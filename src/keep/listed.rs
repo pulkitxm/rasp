@@ -49,16 +49,33 @@ type Listed = Arc<Folder>;
 
 #[derive(Debug, Default)]
 struct Folder {
-    names: HashSet<String>,
     lists: Vec<HashSet<String>>,
+    signed: HashSet<String>,
+    summed: HashSet<String>,
     top: bool,
+}
+
+impl Folder {
+    fn add(&mut self, name: &str) {
+        let ends = |ext: &&str| {
+            let at = name.len().checked_sub(ext.len())?;
+            let (stem, end) = name.split_at_checked(at)?;
+            let is_one = end == *ext || end == ext.to_uppercase();
+            is_one.then(|| stem.strip_suffix('.')).flatten()
+        };
+        self.signed
+            .extend(SIGNATURES.iter().filter_map(ends).map(str::to_owned));
+        self.summed
+            .extend(DIGESTS.iter().filter_map(ends).map(str::to_owned));
+        self.top |= name == ".git";
+    }
 }
 
 static FOLDERS: LazyLock<Mutex<HashMap<PathBuf, Listed>>> = LazyLock::new(Mutex::default);
 
 static LIST_NAME: LazyLock<Option<Regex>> = LazyLock::new(|| {
     Regex::new(
-        r"(?i)^(?:.*(?:md5|sha\d*|sha|b2|b3)sums?(?:\d+)?(?:\.txt|\.asc)?|.*checksums?(?:\.txt|\.json|\.sha256|\.md5)?|(?:tag)?manifest-(?:md5|sha\d+)\.txt|manifest\.(?:md5|sha\d+))$",
+        r"(?i)^(?:.*(?:md5|sha[0-9]*|sha|b2|b3)sums?(?:[0-9]+)?(?:\.txt|\.asc)?|.*checksums?(?:\.txt|\.json|\.sha256|\.md5)?|(?:tag)?manifest-(?:md5|sha[0-9]+)\.txt|manifest\.(?:md5|sha[0-9]+))$",
     )
     .ok()
 });
@@ -181,8 +198,7 @@ fn folder(dir: &Path) -> Listed {
             if name.ends_with(".dist-info") {
                 found.lists.extend(list(&entry.path().join("RECORD")));
             }
-            found.top |= name == ".git";
-            _ = found.names.insert(name);
+            found.add(&name);
         }
         let found = Arc::new(found);
         drop(
@@ -199,27 +215,16 @@ pub(crate) fn beside(path: &Path) -> Option<Keep> {
     let path = std::path::absolute(path).ok()?;
     let name = path.file_name()?.to_str()?;
     let own = folder(path.parent()?);
-    let has = |ext: &&str| {
-        let ext = [(*ext).to_owned(), ext.to_uppercase()];
-        ext.iter()
-            .any(|ext| own.names.contains(&format!("{name}.{ext}")))
-    };
-    if SIGNATURES.iter().any(&has) {
+    if own.signed.contains(name) {
         return Some(Keep::Signed);
     }
-    if DIGESTS.iter().any(has) {
+    if own.summed.contains(name) {
         return Some(Keep::Listed);
     }
-    let inside = path
-        .ancestors()
-        .skip(1)
-        .any(|dir| dir.join(".git").exists());
-    let depth = if inside {
-        usize::MAX
-    } else {
-        DEPTH_WITHOUT_GIT
-    };
-    for dir in path.ancestors().skip(1).take(depth) {
+    for (depth, dir) in path.ancestors().skip(1).enumerate() {
+        if depth == DEPTH_WITHOUT_GIT && !dir.ancestors().any(|dir| dir.join(".git").exists()) {
+            break;
+        }
         let folder = folder(dir);
         if !folder.lists.is_empty() {
             let named = dir.ancestors().take(DEPTH_WITHOUT_GIT).any(|dir| {

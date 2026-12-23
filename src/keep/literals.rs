@@ -861,6 +861,11 @@ static KEPT_ELEMENT: LazyLock<Option<Regex>> = LazyLock::new(|| {
 });
 
 fn kept_elements(text: &str) -> Vec<Range<usize>> {
+    let lower = text.to_ascii_lowercase();
+    let marks = ["<pre", "<textarea", "<![cdata[", "<xsl:text", "xml:space"];
+    if !marks.iter().any(|mark| lower.contains(mark)) {
+        return Vec::new();
+    }
     KEPT_ELEMENT
         .iter()
         .flat_map(|re| re.find_iter(text).map(|found| found.range()))

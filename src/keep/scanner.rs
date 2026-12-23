@@ -82,7 +82,8 @@ fn first_bytes(grammar: &Grammar) -> [bool; 256] {
         .chain(grammar.short)
         .chain(grammar.chars.then_some(&b'\''))
         .chain(grammar.heredocs.then_some(&b'<'))
-        .chain(&[b'\n', grammar.escape])
+        .chain((grammar.heredocs || grammar.dialect == Dialect::Racket).then_some(&b'\n'))
+        .chain(&[grammar.escape])
     {
         if let Some(found) = found.get_mut(usize::from(*byte)) {
             *found = true;
@@ -520,6 +521,14 @@ impl Scanner<'_> {
 
     fn long(&mut self, at: usize, quote: Quote) -> usize {
         let mut i = at + quote.open.len();
+        if quote.inside == Inside::Nothing && self.is(Dialect::Plain) {
+            let end = self
+                .find(i, quote.close)
+                .map(|found| found + quote.close.len());
+            self.lost |= end.is_none();
+            self.found.extend(end.map(|end| at..end));
+            return end.unwrap_or(self.bytes.len());
+        }
         while let Some(&byte) = self.bytes.get(i) {
             let nix = quote.close == "''"
                 && self.starts(i, "''")

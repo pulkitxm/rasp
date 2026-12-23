@@ -23,8 +23,8 @@ static SEALED: LazyLock<Option<Regex>> = LazyLock::new(|| {
         ENC\[[A-Za-z0-9_-]+,[^\]\n]*\]
         | \$ANSIBLE_VAULT;[^\n]*(?:\r?\n[\ \t]*[0-9a-f]{2,})+
         | \beyJ[A-Za-z0-9_-]{8,}\.eyJ[A-Za-z0-9_-]{2,}\.[A-Za-z0-9_-]*
-        | \$(?:1|5|6|apr1)\$(?:rounds=\d+\$)?[./0-9A-Za-z]{1,16}\$[./0-9A-Za-z]{22,86}
-        | \$2[abxy]\$\d\d\$[./0-9A-Za-z]{53}
+        | \$(?:1|5|6|apr1)\$(?:rounds=[0-9]+\$)?[./0-9A-Za-z]{1,16}\$[./0-9A-Za-z]{22,86}
+        | \$2[abxy]\$[0-9][0-9]\$[./0-9A-Za-z]{53}
         | \$y\$[./0-9A-Za-z]+\$[./0-9A-Za-z]{0,86}\$[./0-9A-Za-z]{43}
         | \$(?:argon2(?:id?|d)|scrypt|pbkdf2[a-z0-9-]*)\$[A-Za-z0-9+/=,._-]+\$[A-Za-z0-9+/=,.$_-]{20,}
         ",
