@@ -192,8 +192,11 @@ fn atx_heading(value: &str) -> Option<Heading> {
     }
     let end = line_end(value, start);
     let line = &value[start..end];
-    let text = line.trim_end_matches([' ', '\t', '#']).len();
-    let content_end = if text == 0 { start } else { start + skip_byte(line, text, b'#') };
+    let text = line.trim_end_matches([' ', '\t']);
+    let open = text.trim_end_matches('#');
+    let content = open.trim_end_matches([' ', '\t']);
+    let is_closed = open.is_empty() || content.len() < open.len();
+    let content_end = start + if is_closed { content.len() } else { text.len() };
     Some(Heading { depth, start, content_end, len: end })
 }
 

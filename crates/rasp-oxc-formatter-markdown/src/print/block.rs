@@ -21,8 +21,9 @@ use crate::{
 };
 
 use super::{
-    MarkdownFormatter, blockquote, code, column_of, format_with, inline, join_pieces, line_shape,
-    link, list, python_block, table, with_depth, write_indented_lines, write_verbatim,
+    MarkdownFormatter, blockquote, code, column_of, ends_in_closing_hashes, format_with, inline,
+    join_pieces, line_shape, link, list, python_block, table, with_depth, write_indented_lines,
+    write_verbatim,
 };
 
 /// What contains the blocks being written; the gap policy depends on it.
@@ -572,6 +573,13 @@ fn write_heading<'a>(
             with_depth(f, MarkdownFormatContext::no_wrap_depth, |f| {
                 inline::write_inlines(&heading.children, inline::InlineParent::default(), f);
             });
+            if let [first, .., last] | [first @ last] = heading.children.as_slice() {
+                let source = f.context().source_text();
+                let content = source.slice_range(first.span().start, last.span().end);
+                if ends_in_closing_hashes(content) {
+                    write!(f, token(" #"));
+                }
+            }
         }
         HeadingKind::Setext { underline, .. } => {
             // Multi-line like a paragraph: its source lines get the paragraph's line rules

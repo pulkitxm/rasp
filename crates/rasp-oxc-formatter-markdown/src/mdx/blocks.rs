@@ -14,8 +14,8 @@ use oxc_formatter_core::{
 use crate::{
     options::ProseWrap,
     print::{
-        MarkdownFormatter, fence_run, format_with, max_run, write_code_lines, write_indented_lines,
-        write_lines,
+        MarkdownFormatter, ends_in_closing_hashes, fence_run, format_with, max_run,
+        write_code_lines, write_indented_lines, write_lines,
     },
 };
 
@@ -301,6 +301,12 @@ fn write_block(path: &Path<'_>, f: &mut Fmt<'_, '_>) {
             if !pieces.is_empty() {
                 write!(f, token(" "));
                 write_fill(&pieces, f);
+                if let [first, .., last] | [first @ last] = node.children.as_slice() {
+                    let content = first.position.start.offset..last.position.end.offset;
+                    if source(f).get(content).is_some_and(ends_in_closing_hashes) {
+                        write!(f, token(" #"));
+                    }
+                }
             }
         }
         Kind::ThematicBreak => {
@@ -319,7 +325,7 @@ fn write_block(path: &Path<'_>, f: &mut Fmt<'_, '_>) {
             write!(f, [token("> "), prefix_align(&"> ", &mark_as_root(&body))]);
         }
         Kind::List { .. } => write_list(path, f),
-        Kind::Code { .. } => write_code(node, f),
+        Kind::Code { .. } => write_code(path, f),
         Kind::Html(value) => {
             let last =
                 path.is_last() && path.parent.is_some_and(|parent| parent.node.kind == Kind::Root);
@@ -422,9 +428,16 @@ fn write_footnote(path: &Path<'_>, label: &str, f: &mut Fmt<'_, '_>) {
     write!(f, space_align(4, &mark_as_root(&body)));
 }
 
-fn write_code<'a>(node: &Node, f: &mut Fmt<'_, 'a>) {
+fn write_code<'a>(path: &Path<'_>, f: &mut Fmt<'_, 'a>) {
+    let node = path.node;
     let Kind::Code { lang, meta, value, indented } = &node.kind else { return };
+    let is_top_level = path.parent.is_some_and(|parent| parent.node.kind == Kind::Root);
     if *indented {
+        let raw = slice(source(f), node.position).unwrap_or_default();
+        if is_top_level && value.contains('`') && raw.contains('\t') {
+            write!(f, text(raw.trim_start_matches('\n')));
+            return;
+        }
         let value = arena(value, f);
         let body = format_with(|f| {
             write!(f, token("    "));

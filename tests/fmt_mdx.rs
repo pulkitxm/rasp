@@ -495,3 +495,46 @@ fn an_export_with_many_blank_lines_is_read_quickly() {
     assert!(formatted(&text).ends_with("];\n\n- a\n"));
     assert!(started.elapsed().as_secs() < 20, "{:?}", started.elapsed());
 }
+
+#[test]
+fn a_word_with_an_underscore_starts_no_emphasis() {
+    for (text, expected) in [
+        (
+            "Set MAX_SIZE and *restart* it.\n",
+            "Set MAX_SIZE and _restart_ it.\n",
+        ),
+        ("x a_b c _f g_ d\n", "x a_b c _f g_ d\n"),
+    ] {
+        assert_eq!(formatted(text), expected);
+    }
+}
+
+#[test]
+fn templates_keep_the_tabs_that_indent_them() {
+    let code = "\t<Code>{`\n\ta\n\t\tb\n\t`}</Code>\n";
+    for text in [code.to_owned(), format!("<Tabs>\n\n{code}\n</Tabs>\n")] {
+        assert_eq!(
+            formatted(&format!("{text}\n*  a\n")),
+            format!("{text}\n- a\n")
+        );
+    }
+}
+
+#[test]
+fn a_line_directly_below_a_table_or_a_quote_stays_where_mdx_reads_it() {
+    for text in [
+        "| a | b |\n|-|-|\n| 1 | 2 |\n**Note** text\n",
+        "| a | b |\n|-|-|\n| 1 | 2 |\n`x` text\n",
+        "> a\n> =\ntext\n",
+    ] {
+        assert_kept(text, "formatting it would change what MDX reads");
+    }
+}
+
+#[test]
+fn a_heading_keeps_its_hashes() {
+    for text in ["# # #\n", "# a # #\n", "## a \\#\n", "# a#\n"] {
+        assert_eq!(formatted(text), text);
+    }
+    assert_eq!(formatted("# a #\n"), "# a\n");
+}

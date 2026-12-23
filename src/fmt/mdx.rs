@@ -1,3 +1,4 @@
+use std::borrow::Cow;
 use std::cell::Cell;
 use std::sync::Once;
 use std::sync::mpsc::channel;
@@ -7,7 +8,7 @@ use markdown::mdast::{AlignKind, AttributeContent, AttributeValue, Node};
 use markdown::message::{Message, Place};
 use markdown::{Constructs, MdxExpressionKind, MdxSignal, ParseOptions};
 use oxc_formatter_core::spec::{parse_front_matter, split_bom};
-use oxc_formatter_markdown::mdx::{Markup, Script, is_balanced};
+use oxc_formatter_markdown::mdx::{Markup, Script, is_balanced, module_end};
 
 use super::kept;
 use super::oxc::Language;
@@ -278,6 +279,11 @@ fn outline(source: &str) -> Result<Vec<Item>, String> {
 }
 
 fn outline_with(source: &str, braces: Braces) -> Result<Vec<Item>, String> {
+    let mut outline = Outline::default();
+    let body = outline.front_matter(source)?;
+    outline.blank_lines = body.lines().map(is_blank_line).collect();
+    let mark = ('\u{E000}'..='\u{F8FF}').find(|mark| !source.contains(*mark));
+    let body = mark.map_or_else(|| body.clone(), |mark| marked(&body, mark));
     let options = ParseOptions {
         constructs: Constructs {
             gfm_autolink_literal: true,
@@ -292,22 +298,73 @@ fn outline_with(source: &str, braces: Braces) -> Result<Vec<Item>, String> {
             if braces == Braces::Balanced && !is_balanced(code) {
                 incomplete()
             } else {
-                signal(Script::Module, code)
+                signal(Script::Module, &unmarked(code, mark))
             }
         })),
         mdx_expression_parse: Some(Box::new(move |code, kind| {
-            parses_expression(code, kind, braces)
+            parses_expression(&unmarked(code, mark), kind, braces)
         })),
         ..ParseOptions::default()
     };
-    let mut outline = Outline::default();
-    let body = outline.front_matter(source)?;
-    outline.blank_lines = body.lines().map(is_blank_line).collect();
     outline.source = whole_ampersands(&body);
     let root = markdown::to_mdast(&outline.source, &options)
         .map_err(|error| format!("{}: {}", place(&error), error.reason))?;
     outline.children(&root);
+    for item in &mut outline.items {
+        item.unmark(mark);
+    }
     Ok(outline.items)
+}
+
+fn unmarked(text: &str, mark: Option<char>) -> Cow<'_, str> {
+    match mark {
+        Some(mark) if text.contains(mark) => Cow::Owned(text.replace(mark, "")),
+        _ => Cow::Borrowed(text),
+    }
+}
+
+fn marked(body: &str, mark: char) -> String {
+    let mut out = String::with_capacity(body.len());
+    let mut fence: Option<&str> = None;
+    let mut starts = true;
+    let mut rest = body;
+    while !rest.is_empty() {
+        if starts
+            && fence.is_none()
+            && (rest.starts_with("import ") || rest.starts_with("export "))
+            && let Some(end) = module_end(rest)
+            && let Some((code, after)) = rest.split_at_checked(end)
+        {
+            for (index, line) in code.split('\n').enumerate() {
+                if index > 0 {
+                    out.push('\n');
+                }
+                out.push_str(line);
+                if line.trim().is_empty() {
+                    out.push(mark);
+                }
+            }
+            rest = after;
+            starts = false;
+            continue;
+        }
+        let (line, after) = rest.split_at(rest.find('\n').map_or(rest.len(), |at| at + 1));
+        let text = line.trim_start_matches([' ', '\t', '>']).trim_end();
+        let run = text
+            .chars()
+            .take_while(|c| matches!(c, '`' | '~') && text.starts_with(*c))
+            .count();
+        let (marker, info) = text.split_at(run);
+        match fence {
+            Some(open) if info.is_empty() && marker.starts_with(open) => fence = None,
+            None if run >= 3 => fence = Some(marker),
+            _ => {}
+        }
+        starts = line.trim().is_empty();
+        out.push_str(line);
+        rest = after;
+    }
+    out
 }
 
 fn place(error: &Message) -> String {
@@ -336,6 +393,33 @@ enum Item {
     },
 }
 
+impl Item {
+    fn unmark(&mut self, mark: Option<char>) {
+        let clean = |text: &mut String| {
+            if let Cow::Owned(clean) = unmarked(text, mark) {
+                *text = clean;
+            }
+        };
+        match self {
+            Self::Close => {}
+            Self::Fence { code, .. } => clean(code),
+            Self::Open(text) | Self::Leaf(text) | Self::Text(text) | Self::Code(_, text) => {
+                clean(text);
+            }
+            Self::Element { attributes, .. } => {
+                for attribute in attributes {
+                    match attribute {
+                        Attribute::Flag(_) => {}
+                        Attribute::Text(_, text)
+                        | Attribute::Code(_, text)
+                        | Attribute::Spread(text) => clean(text),
+                    }
+                }
+            }
+        }
+    }
+}
+
 #[derive(Debug, PartialEq, Eq)]
 enum Attribute {
     Flag(String),
@@ -352,6 +436,7 @@ struct Outline {
     keeps_lines: bool,
     blank_lines: Vec<bool>,
     source: String,
+    quotes: usize,
 }
 
 const fn is_outside_bmp(c: char) -> bool {
@@ -565,9 +650,50 @@ impl Outline {
     }
 
     fn children(&mut self, node: &Node) {
+        let mut below_table = false;
         for child in node.children().into_iter().flatten() {
+            let continues = matches!(
+                child,
+                Node::Paragraph(_) | Node::MdxJsxFlowElement(_) | Node::MdxFlowExpression(_)
+            );
+            if below_table && continues && !self.follows_blank_line(child) {
+                self.items
+                    .push(Item::Leaf("a line of the table".to_owned()));
+            }
+            below_table = matches!(child, Node::Table(_));
             self.node(child);
         }
+    }
+
+    fn is_outside_quote(&self, node: &Node) -> bool {
+        self.quotes > 0
+            && node
+                .position()
+                .and_then(|position| self.source.get(..position.start.offset))
+                .and_then(|before| before.rsplit('\n').next())
+                .is_some_and(|line| line.matches('>').count() < self.quotes)
+    }
+
+    fn template_tabs(&self, node: &Node) -> Option<Item> {
+        let position = node.position()?;
+        let end = node
+            .children()
+            .and_then(|children| children.first()?.position())
+            .map_or(position.end.offset, |child| child.start.offset);
+        let code = self.source.get(position.start.offset..end)?;
+        (code.contains('`') && code.contains('\n') && self.source.contains('\t')).then(|| {
+            let tabs: Vec<usize> = code
+                .lines()
+                .skip(1)
+                .map(|line| {
+                    line.chars()
+                        .take_while(|c| matches!(c, ' ' | '\t' | '>'))
+                        .filter(|c| *c == '\t')
+                        .count()
+                })
+                .collect();
+            Item::Leaf(format!("tabs {tabs:?}"))
+        })
     }
 
     fn open(&mut self, node: &Node, opening: Item, block: bool) {
@@ -589,6 +715,10 @@ impl Outline {
         let block = is_block(node);
         if block {
             self.edge();
+            if self.is_outside_quote(node) {
+                self.items
+                    .push(Item::Leaf("outside of the quote".to_owned()));
+            }
         }
         if stands_alone(node) {
             for child in node.children().into_iter().flatten() {
@@ -630,6 +760,7 @@ impl Outline {
                     self.space = true;
                 } else {
                     self.flush();
+                    self.items.extend(self.template_tabs(node));
                     self.items.push(Item::Code(Code::Expression, value.clone()));
                 }
             }
@@ -667,8 +798,14 @@ impl Outline {
                 };
                 let outer = self.keeps_lines;
                 self.keeps_lines |= keeps_lines(name.as_deref(), attributes);
+                self.items.extend(self.template_tabs(node));
                 self.open(node, element, false);
                 self.keeps_lines = outer;
+            }
+            Node::Blockquote(_) => {
+                self.quotes += 1;
+                self.open(node, Item::Open(self.container(node)), block);
+                self.quotes -= 1;
             }
             _ => self.open(node, Item::Open(self.container(node)), block),
         }

@@ -580,3 +580,13 @@ fn deep_code_in_mdx_and_front_matter_is_an_error_wherever_it_stands() {
         );
     }
 }
+
+#[test]
+fn text_in_front_matter_is_no_nesting() {
+    for line in ["  x { y\n", "  x <none>\n"] {
+        let text = format!("---\na: |\n{}---\n\n# b\n", line.repeat(1100));
+        let (_dir, root) = project(&[("page.mdx", text)]);
+        let output = rasp(&root, &["fmt", "--check", "--no-cache"]);
+        assert_eq!(output.status.code(), Some(0), "{}", printed(&output));
+    }
+}

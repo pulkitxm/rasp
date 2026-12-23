@@ -370,6 +370,9 @@ fn strong(value: &str) -> Option<usize> {
 
 fn emphasis(value: &str) -> Option<usize> {
     let marker = at(value, 0);
+    if value[1..].starts_with(char::is_whitespace) {
+        return None;
+    }
     let mut index = 1;
     let mut character = 0;
     while index < value.len() {
@@ -382,6 +385,9 @@ fn emphasis(value: &str) -> Option<usize> {
                 let queue = &value[1..index - 1];
                 if is_blank(queue) || previous == marker {
                     return None;
+                }
+                if queue.ends_with(char::is_whitespace) {
+                    continue;
                 }
                 if marker == b'_' && is_word_char(value, index) {
                     continue;
@@ -526,6 +532,13 @@ impl Parser<'_> {
         self.point(eater.line, eater.column + by)
     }
 
+    fn follows_letter(&self, eater: &Eater<'_>) -> bool {
+        self.source
+            .get(..self.shifted(eater, 0).offset)
+            .and_then(|before| before.chars().next_back())
+            .is_some_and(char::is_alphanumeric)
+    }
+
     fn push(&mut self, eater: &mut Eater<'_>, len: usize, kind: Kind, out: &mut Vec<Node>) -> bool {
         let position = self.eat(eater, len);
         out.push(Node::new(kind, position));
@@ -594,6 +607,7 @@ impl Parser<'_> {
             }
             b'<' => self.angle(eater, out),
             b'[' | b'!' => self.bracket(eater, out),
+            b'_' if self.follows_letter(eater) => false,
             b'*' | b'_' => {
                 if let Some(end) = strong(value) {
                     return self.wrap(eater, end + 2, (2, end), Kind::Strong, out);
