@@ -11,7 +11,12 @@ struct Project {
 const FILES: &[(&str, &str)] = &[
     ("app/pubspec.yaml", "name: app\n"),
     ("app/analysis_options.yaml", "include: base.yaml\n"),
-    ("app/base.yaml", "linter:\n"),
+    (
+        "app/base.yaml",
+        "include: [../shared.yaml, 'package:near/lints.yaml']\n",
+    ),
+    ("shared.yaml", "linter:\n"),
+    ("near/lib/lints.yaml", "linter:\n"),
     ("app/lib/a.dart", "import '../bin/tool.dart';\n"),
     ("app/lib/b.dart", "import 'package:near/near.dart';\n"),
     ("app/bin/tool.dart", "void main() {}\n"),
@@ -92,6 +97,8 @@ fn dart_analyze_runs_again_only_when_something_it_reads_changed() {
         ("app/lib/new.dart", ""),
         ("app/lib/deep/data.g.dart", "int a = 1;\n"),
         ("app/.dart_tool/build/generated/app/lib/x.dart", ""),
+        ("shared.yaml", "linter:\n  rules:\n"),
+        ("near/lib/lints.yaml", "linter:\n  rules:\n"),
         ("app/base.yaml", "linter:\n  rules:\n"),
         ("app/analysis_options.yaml", "include: base.yaml\n\n"),
         ("app/pubspec.yaml", "name: app\nversion: 1.0.0\n"),
@@ -125,6 +132,10 @@ fn dart_analyze_is_not_cached_when_it_may_read_more_than_rasp_knows() {
         ("near/lib/near.dart", "import '../../elsewhere/x.dart';\n"),
         ("app/analysis_options.yaml", "analyzer:\n  plugins: [x]\n"),
         ("app/.dart_tool/package_config.json", "broken"),
+        ("shared.yaml", "analyzer:\n  plugins: [x]\n"),
+        ("near/lib/lints.yaml", "analyzer:\n  plugins: [x]\n"),
+        ("app/base.yaml", "include: file:///shared.yaml\n"),
+        ("app/base.yaml", "include: a\ninclude: b\n"),
     ] {
         let project = Project::new();
         project.write(rel, text);

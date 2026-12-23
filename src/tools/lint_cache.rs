@@ -320,7 +320,7 @@ fn namespace(
     }
     key.env(policy.env_prefixes);
     key.finish(&format!("lint-{}", linter.tool()), |path, bytes| {
-        reads_outside_inputs(path, bytes) || dart_inputs::reads_more(path, bytes)
+        reads_outside_inputs(path, bytes) || dart_inputs::reads_more(path)
     })
 }
 

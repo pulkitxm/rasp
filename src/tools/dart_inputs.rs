@@ -23,8 +23,17 @@ struct PackageConfig {
 
 #[derive(Deserialize)]
 struct Package {
+    name: String,
     #[serde(rename = "rootUri")]
     root: String,
+    #[serde(rename = "packageUri", default)]
+    library: String,
+}
+
+struct Dependency {
+    name: String,
+    root: PathBuf,
+    library: PathBuf,
 }
 
 struct Walked {
@@ -103,11 +112,6 @@ fn leaves(root: &Path, file: &Path) -> Option<bool> {
     let depth = file.parent()?.strip_prefix(root).ok()?.components().count();
     let bytes = std::fs::read(file).ok()?;
     let up = |line: &[u8]| find_iter(line, b"../").count() > depth;
-    if is_yaml(file) {
-        return Some(bytes.split(|byte| *byte == b'\n').any(|line| {
-            up(line) || find(line, b"include").is_some() && find(line, b" /").is_some()
-        }));
-    }
     let mut lines = bytes.split(|byte| *byte == b'\n');
     Some(
         uris(&String::from_utf8_lossy(&bytes))
@@ -117,14 +121,70 @@ fn leaves(root: &Path, file: &Path) -> Option<bool> {
     )
 }
 
-fn dependencies(config: &Path) -> Option<Vec<PathBuf>> {
+fn dependencies(config: &Path) -> Option<Vec<Dependency>> {
     let base = url::Url::from_file_path(std::path::absolute(config).ok()?).ok()?;
     let config: PackageConfig = serde_json::from_slice(&std::fs::read(config).ok()?).ok()?;
     config
         .packages
-        .iter()
-        .map(|package| base.join(&package.root).ok()?.to_file_path().ok())
+        .into_iter()
+        .map(|package| {
+            let root = base.join(&package.root).ok()?.to_file_path().ok()?;
+            Some(Dependency {
+                library: root.join(package.library),
+                name: package.name,
+                root,
+            })
+        })
         .collect()
+}
+
+fn included(options: &Path, packages: &[Dependency]) -> Option<Vec<PathBuf>> {
+    use serde_yaml_ng::Value;
+
+    let Ok(text) = std::fs::read_to_string(options) else {
+        return Some(Vec::new());
+    };
+    if !text.contains("include") {
+        return Some(Vec::new());
+    }
+    let Value::Mapping(map) = serde_yaml_ng::from_str(&text).ok()? else {
+        return Some(Vec::new());
+    };
+    let uris = match map.get("include") {
+        None | Some(Value::Null) => Vec::new(),
+        Some(Value::Sequence(uris)) => uris.iter().map(Value::as_str).collect::<Option<_>>()?,
+        Some(uri) => vec![uri.as_str()?],
+    };
+    let mut found = Vec::new();
+    for uri in uris {
+        if let Some((name, path)) = uri
+            .strip_prefix("package:")
+            .and_then(|uri| uri.split_once('/'))
+        {
+            let named = packages.iter().filter(|package| package.name == name);
+            found.extend(named.map(|package| package.library.join(path)));
+        } else if uri.contains([':', '%', '\\']) {
+            return None;
+        } else {
+            found.push(options.parent()?.join(uri));
+        }
+    }
+    Some(found)
+}
+
+fn options(key: &mut Key, mut queue: Vec<PathBuf>, packages: &[Dependency]) -> Option<()> {
+    let mut known = BTreeSet::new();
+    while let Some(options) = queue.pop() {
+        if known.insert(options.clone()) {
+            let bytes = std::fs::read(&options).unwrap_or_default();
+            if find(&bytes, b"plugins").is_some() {
+                return None;
+            }
+            queue.extend(included(&options, packages)?);
+        }
+    }
+    key.files(known);
+    Some(())
 }
 
 fn is_published(package: &Path) -> bool {
@@ -181,24 +241,10 @@ fn sources(key: &mut Key, dir: &Path) -> Option<Vec<PathBuf>> {
     Some(files)
 }
 
-fn is_set_up_from_outside(dir: &Path) -> bool {
-    let options = dir
-        .ancestors()
-        .map(|dir| dir.join("analysis_options.yaml"))
-        .find(|options| options.is_file());
-    options
-        .filter(|options| options.parent() != Some(dir))
-        .is_some_and(|options| {
-            std::fs::read_to_string(options).map_or(true, |text| {
-                text.lines()
-                    .any(|line| line.contains("include") && !line.contains("include: package:"))
-            })
-        })
-}
-
 pub(super) fn add(key: &mut Key, targets: &[PathBuf]) -> Option<()> {
     super::dart::format_identity(key)?;
     let mut configs = BTreeSet::new();
+    let mut settings = Vec::new();
     for target in targets {
         let target = std::path::absolute(target).ok()?;
         let dir = if target.is_dir() {
@@ -206,40 +252,42 @@ pub(super) fn add(key: &mut Key, targets: &[PathBuf]) -> Option<()> {
         } else {
             target.parent()?
         };
-        if is_set_up_from_outside(dir) {
-            return None;
+        let files = sources(key, dir)?;
+        let nearest = |name: &str| {
+            let above = dir.ancestors().map(|dir| dir.join(name));
+            above.into_iter().find(|path| path.is_file())
+        };
+        settings.extend(nearest("analysis_options.yaml"));
+        configs.extend(nearest(".dart_tool/package_config.json"));
+        for file in files {
+            if file.ends_with("analysis_options.yaml") {
+                settings.push(file);
+            } else if file.ends_with(".dart_tool/package_config.json") {
+                _ = configs.insert(file);
+            }
         }
-        configs.extend(
-            sources(key, dir)?
-                .into_iter()
-                .filter(|file| file.ends_with(".dart_tool/package_config.json")),
-        );
-        configs.extend(
-            dir.ancestors()
-                .map(|dir| dir.join(".dart_tool").join("package_config.json"))
-                .find(|config| config.is_file()),
-        );
     }
-    let mut packages = BTreeSet::new();
+    let mut packages = Vec::new();
     for config in configs {
         packages.extend(dependencies(&config)?);
     }
-    for package in packages {
-        if targets.iter().any(|target| package.starts_with(target)) {
+    options(key, settings, &packages)?;
+    let roots: BTreeSet<PathBuf> = packages.into_iter().map(|package| package.root).collect();
+    for root in roots {
+        if targets.iter().any(|target| root.starts_with(target)) {
             continue;
         }
-        if is_published(&package) {
-            key.part(Some(listed(&walk(&package)?)))?;
+        if is_published(&root) {
+            key.part(Some(listed(&walk(&root)?)))?;
         } else {
-            drop(sources(key, &package)?);
+            drop(sources(key, &root)?);
         }
     }
     Some(())
 }
 
-pub(super) fn reads_more(path: &Path, bytes: &[u8]) -> bool {
+pub(super) fn reads_more(path: &Path) -> bool {
     path.ends_with(".jiri_root")
-        || path.ends_with("analysis_options.yaml") && find(bytes, b"plugins").is_some()
 }
 
 #[cfg(test)]
@@ -276,9 +324,6 @@ mod tests {
                 "/// @docImport '../../../c.dart';\nlibrary;\n",
                 true,
             ),
-            ("a.yaml", "include: ../../base.yaml\n", false),
-            ("a.yaml", "include: ../../../base.yaml\n", true),
-            ("a.yaml", "include: /base.yaml\n", true),
         ] {
             let file = root.join("lib/src").join(name);
             std::fs::write(&file, text).unwrap();
