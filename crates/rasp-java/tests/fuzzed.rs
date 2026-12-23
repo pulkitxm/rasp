@@ -23,6 +23,27 @@ fn drops_the_comments_inside_an_import_it_removes() {
 }
 
 #[test]
+fn trims_wide_whitespace_in_comments_as_google_java_format_does() {
+    prints(
+        "enum Scope{\n    // available only to requests from an operator user\u{3000}\n}\n",
+        "enum Scope {\n// available only to requests from an operator user\n}\n",
+    );
+    prints(
+        "class A {\n  // a\u{a0}\n  int a;\n}\n",
+        "class A {\n  // a\n  int a;\n}\n",
+    );
+    prints(
+        "/**\n * a\u{3000}\n * b\u{3000}c \u{3000}\n *\u{3000}\n * @param x\u{3000} y\u{3000}\n\u{3000}*/\nclass A {}\n",
+        "/**\n * a\u{3000} b\u{3000}c\n *\n * @param x\u{3000} y\n */\nclass A {}\n",
+    );
+    let words = "aaaaaaaaaa bbbbbbbbbb cccccccccc dddddddddd eeeeeeeeee ffffffffff gggggggggg hhhhhhhhhh";
+    prints(
+        &format!("class A {{\n  // {words}\u{3000}\u{3000}iiiiiiiiii jjjjjjjjjj\n  int a;\n}}\n"),
+        &format!("class A {{\n  // {words}\n  // \u{3000}iiiiiiiiii jjjjjjjjjj\n  int a;\n}}\n"),
+    );
+}
+
+#[test]
 fn refuses_the_form_feed_that_google_java_format_cannot_print() {
     for source in [
         "interface UnaryFunctionInterface{}\n\u{c}",

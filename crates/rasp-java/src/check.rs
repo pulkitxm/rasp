@@ -2,6 +2,7 @@ use std::borrow::Cow;
 
 use crate::lexer::lex;
 use crate::literal::{string_value, text_block_value};
+use crate::text::is_guava_whitespace;
 use crate::token::{Keyword, Lexed, SyntaxError, TokenKind};
 
 #[derive(Debug, PartialEq, Eq)]
@@ -305,7 +306,7 @@ fn words(comment: &str) -> String {
             rest = &rest[end..];
             continue;
         }
-        if c <= ' ' || matches!(c, '/' | '*') {
+        if c <= ' ' || is_guava_whitespace(c) || matches!(c, '/' | '*') {
             out.push(' ');
         } else if !(is_markdown && c == '>') {
             out.push(c);
