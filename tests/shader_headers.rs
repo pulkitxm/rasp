@@ -86,6 +86,11 @@ fn a_script_that_writes_c_code_is_checked() {
             "comment.sh",
             "#define the folder\nroot=/tmp\nls $root/*.$NAME".to_owned(),
         ),
+        (
+            "attached.sh",
+            "cat >a.c<<EOF\n#include <stdio.h>\nint a;\nint b;\nint c;\nEOF\ncc a.c -o $NAME\n"
+                .to_owned(),
+        ),
     ];
     for (rel, text) in &files {
         std::fs::write(root.join(rel), text).unwrap();

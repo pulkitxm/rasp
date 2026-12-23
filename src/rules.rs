@@ -602,7 +602,7 @@ pub(crate) fn mask_secrets(line: &str) -> std::borrow::Cow<'_, str> {
     if !may_hold_a_secret(line) {
         return std::borrow::Cow::Borrowed(line);
     }
-    let hidden: Vec<(usize, usize)> = SECRET_PATTERNS
+    let mut hidden: Vec<(usize, usize)> = SECRET_PATTERNS
         .iter()
         .flat_map(|(_, re)| re.find_iter(line).map(|found| found.range()))
         .chain(private_key::blocks(line).map(|block| block.header.start..block.end()))
@@ -617,17 +617,16 @@ pub(crate) fn mask_secrets(line: &str) -> std::borrow::Cow<'_, str> {
     if hidden.is_empty() {
         return std::borrow::Cow::Borrowed(line);
     }
+    hidden.sort_unstable();
+    let mut hidden = hidden.into_iter().peekable();
+    let mut hidden_to = 0;
     std::borrow::Cow::Owned(
         line.char_indices()
             .map(|(at, c)| {
-                if hidden
-                    .iter()
-                    .any(|&(start, end)| (start..end).contains(&at))
-                {
-                    '*'
-                } else {
-                    c
+                while let Some((_, end)) = hidden.next_if(|&(start, _)| start <= at) {
+                    hidden_to = hidden_to.max(end);
                 }
+                if at < hidden_to { '*' } else { c }
             })
             .collect(),
     )
@@ -1105,6 +1104,19 @@ mod tests {
             .len(),
             1,
             "dbg"
+        );
+    }
+
+    #[test]
+    fn every_secret_of_a_line_is_masked_and_the_rest_is_shown() {
+        let token = ["AKIA", &"ABCD".repeat(4)].concat();
+        let header = ["-----BEGIN ", "PRIVATE KEY-----"].concat();
+        let line = format!("é {token} é {header}{token} é-----END {token} é");
+        let hidden = "*".repeat(16);
+        let block = "*".repeat(header.len() - 4 + token.len() + 2);
+        assert_eq!(
+            super::mask_secrets(&line),
+            format!("é AKIA{hidden} é ----{block}-----END AKIA{hidden} é")
         );
     }
 

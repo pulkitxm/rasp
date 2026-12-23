@@ -96,6 +96,21 @@ class JudgeTest(unittest.TestCase):
             )
             self.assertEqual(len(verdict["new"]), new, count)
             self.assertEqual(verdict["gone"], [])
+            self.assertEqual(
+                [entry["found"] for entry in verdict["fewer"]],
+                [1] if count == 1 else [],
+            )
+            self.assertEqual(
+                "F401 in `lint`, 1 instead of 2" in gate.markdown(verdict), count == 1
+            )
+
+    def test_a_repo_that_was_not_compared_keeps_its_known_failures(self):
+        known = [{"repo": name, **LOST, "issue": 7} for name in ("a/a", "b/b", "c/c")]
+        error = {"class": "gate error", "command": "gate", "detail": "TimeoutExpired"}
+        verdict = gate.judge(
+            [result("a/a", error), result("c/c")], known, ["a/a", "b/b", "c/c"]
+        )
+        self.assertEqual([entry["repo"] for entry in verdict["gone"]], ["c/c"])
 
     def test_a_repo_without_a_result_fails(self):
         verdict = gate.judge([result("a/a")], [], ["a/a", "b/b"])
@@ -111,6 +126,7 @@ class JudgeTest(unittest.TestCase):
                 "new": [{"repo": "a/a", **LOST}],
                 "known": [{"repo": "b/b", **PANIC, "issue": 8}],
                 "gone": [],
+                "fewer": [],
             }
         )
         self.assertIn("| a/a | lost finding | `lint` | F401 1 lost |", text)
@@ -202,6 +218,8 @@ class RunTest(unittest.TestCase):
         for entry in known:
             self.assertIn(entry["repo"], names)
             self.assertIsInstance(entry["issue"], int)
+            if entry["class"] == "lost finding":
+                self.assertIsInstance(entry["count"], int)
         keys = [
             tuple(entry.get(key) for key in ("repo", "class", "command", "rule"))
             for entry in known

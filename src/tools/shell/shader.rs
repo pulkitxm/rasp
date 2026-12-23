@@ -33,7 +33,7 @@ const DIRECTIVE_NAMES: &[&str] = &[
 const SHADER_INPUTS: &[&str] = &["$input", "$output", "$raw"];
 
 static HERE_DOCUMENT: LazyLock<Option<Regex>> =
-    LazyLock::new(|| Regex::new(r#"(?:^|\s)<<-?\s*["'\\]?([A-Za-z_]\w*)"#).ok());
+    LazyLock::new(|| Regex::new(r#"(?:^|[^<])<<-?\s*["'\\]?([A-Za-z_]\w*)"#).ok());
 
 static SCRIPT_CODE: LazyLock<Option<Regex>> = LazyLock::new(|| {
     Regex::new(concat!(
@@ -51,7 +51,7 @@ static SCRIPT_CODE: LazyLock<Option<Regex>> = LazyLock::new(|| {
 });
 
 static C_CODE: LazyLock<Option<Regex>> =
-    LazyLock::new(|| Regex::new(r"^\$|;$|\w\([^)\s]|(?:^|\s)//|/\*|^\{$").ok());
+    LazyLock::new(|| Regex::new(r"^\$|;$|\w\([^)\s]|(?:^|\s)//|/\*|^\{$|^[A-Z][A-Z0-9_]*(?:\(\))?$").ok());
 
 pub(super) fn is_shader(text: &str) -> bool {
     let text = text.trim_start_matches('\u{feff}');
@@ -62,10 +62,17 @@ pub(super) fn is_shader(text: &str) -> bool {
     if start.starts_with("//") || start.starts_with("/*") {
         return true;
     }
-    let has_directive = text
+    let Some(directive) = text
         .lines()
-        .any(|line| DIRECTIVES.iter().any(|name| line.starts_with(name)));
-    if !has_directive || has_here_document(text) {
+        .position(|line| DIRECTIVES.iter().any(|name| line.starts_with(name)))
+    else {
+        return false;
+    };
+    let redirects_before = text
+        .lines()
+        .take(directive)
+        .any(|line| line.contains("<<") && !is_statement(line.trim()));
+    if redirects_before || has_here_document(text) {
         return false;
     }
     let code = code_lines(text);
@@ -215,6 +222,9 @@ mod tests {
             "#define A 1\nSAMPLER2D (s_tex, 0);\n",
             "#define N (1 << 2)\nuniform uint u_n;\n",
             "uniform  uint u_n;\n#define N  (1 << 2)\n",
+            "uint x  = 1 << 2;\n#define N  4\n",
+            "#define A 1\nIMPORT_UNIFORMS()\nIMPORT_SAMPLERS()\n",
+            "#ifndef A\n#define A\nMY_MACRO\n#endif\n",
             "#define A 1\nif (A > 0)\n{\n  x = y;\n}\n",
             "#define A 1\nfloat x = 1.0; // costs $x\n",
             "#define A 1\nsource *= 2.0;\ntest -= 1.0;\n",
@@ -232,6 +242,15 @@ mod tests {
             "#!/bin/sh\n#define A 1\n",
             "cat >a.c <<EOF\n#include <stdio.h>\nEOF\n",
             "#define the probe\ncat >a.c << 'EOF'\nint a;\nint b;\nint c;\nEOF\n",
+            "cat >a.c<<EOF\n#include <a.h>\nint a;\nint b;\nint c;\nEOF\n",
+            "#define the probe\ncat >a.c<<'EOF'\nint a;\nint b;\nint c;\nEOF\n",
+            "cat >a.c <<'END CODE'\n#include <a.h>\nint a;\nint b;\nint c;\nEND CODE\n",
+            "cat >a.c <<EOF-C\n#include <a.h>\nint a;\nint b;\nint c;\nEOF-C\n",
+            "cat >a.c <<!\n#include <a.h>\nint a;\nint b;\nint c;\n!\n",
+            "cat 0<<1 >a.c\n#include <a.h>\nint a;\nint b;\nint c;\n1\n",
+            "a=$(cat <<EOF\n#include <a.h>\nint a;\nint b;\nint c;\nEOF)\n",
+            "read -r a <<<$1\necho '\n#include <a.h>\nint a;\nint b;\nint c;\n' >a.c\n",
+            "a=$((1 << 3))\necho '\n#include <a.h>\nint a;\nint b;\nint c;\n' >a.c\n",
             "# include the helpers\n. ./helpers.sh\n",
             "#include the helpers\n. ./helpers.sh\n",
             "/usr/bin/true\n",
