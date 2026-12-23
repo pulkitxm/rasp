@@ -8,13 +8,13 @@ Deprecated message
 Duration abs compareTo inDays inHours inMicroseconds inMilliseconds inMinutes inSeconds isNegative
 Enum index
 Error stackTrace
-Exception 
+Exception
 Expando name
 Finalizer attach detach
 FormatException message offset source
-Function 
+Function
 Future asStream catchError then timeout whenComplete
-FutureOr 
+FutureOr
 IndexError end indexable invalidValue length message name stackTrace start
 IntegerDivisionByZeroException message stackTrace
 Invocation isAccessor isGetter isMethod isSetter memberName namedArguments positionalArguments typeArguments
@@ -25,12 +25,12 @@ Map addAll addEntries cast clear containsKey containsValue entries forEach isEmp
 MapEntry key value
 Match end group groupCount groups input pattern start
 NoSuchMethodError stackTrace
-Null 
-Object 
+Null
+Object
 OutOfMemoryError stackTrace
 Pattern allMatches matchAsPrefix
 RangeError end invalidValue message name stackTrace start
-Record 
+Record
 RegExp allMatches firstMatch hasMatch isCaseSensitive isDotAll isMultiLine isUnicode matchAsPrefix pattern stringMatch
 RegExpMatch end group groupCount groupNames groups input namedGroup pattern start
 RuneIterator current currentAsString currentSize moveNext movePrevious rawIndex reset string
@@ -38,22 +38,22 @@ Runes any cast contains elementAt every expand first firstWhere fold followedBy 
 Set add addAll any cast clear contains containsAll difference elementAt every expand first firstWhere fold followedBy forEach intersection isEmpty isNotEmpty iterator join last lastWhere length lookup map reduce remove removeAll removeWhere retainAll retainWhere single singleWhere skip skipWhile take takeWhile toList toSet union where whereType
 Sink add close
 StackOverflowError stackTrace
-StackTrace 
+StackTrace
 StateError message stackTrace
 Stopwatch elapsed elapsedMicroseconds elapsedMilliseconds elapsedTicks frequency isRunning reset start stop
 Stream any asBroadcastStream asyncExpand asyncMap cast contains distinct drain elementAt every expand first firstWhere fold forEach handleError isBroadcast isEmpty join last lastWhere length listen map pipe reduce single singleWhere skip skipWhile take takeWhile timeout toList toSet transform where
 String allMatches codeUnitAt codeUnits compareTo contains endsWith indexOf isEmpty isNotEmpty lastIndexOf length matchAsPrefix padLeft padRight replaceAll replaceAllMapped replaceFirst replaceFirstMapped replaceRange runes split splitMapJoin startsWith substring toLowerCase toUpperCase trim trimLeft trimRight
 StringBuffer clear isEmpty isNotEmpty length write writeAll writeCharCode writeln
 StringSink write writeAll writeCharCode writeln
-Symbol 
-Type 
+Symbol
+Type
 TypeError stackTrace
 UnimplementedError message stackTrace
 UnsupportedError message stackTrace
 Uri authority data fragment hasAbsolutePath hasAuthority hasEmptyPath hasFragment hasPort hasQuery hasScheme host isAbsolute isScheme normalizePath origin path pathSegments port query queryParameters queryParametersAll removeFragment replace resolve resolveUri scheme toFilePath userInfo
 UriData charset contentAsBytes contentAsString contentText isBase64 isCharset isEncoding isMimeType mimeType parameters uri
 WeakReference target
-bool 
+bool
 double abs ceil ceilToDouble clamp compareTo floor floorToDouble isFinite isInfinite isNaN isNegative remainder round roundToDouble sign toDouble toInt toStringAsExponential toStringAsFixed toStringAsPrecision truncate truncateToDouble
 int >>> abs bitLength ceil ceilToDouble clamp compareTo floor floorToDouble gcd isEven isFinite isInfinite isNaN isNegative isOdd modInverse modPow oneBitCount remainder round roundToDouble sign toDouble toInt toRadixString toSigned toStringAsExponential toStringAsFixed toStringAsPrecision toUnsigned trailingZeroBitCount truncate truncateToDouble
 num abs ceil ceilToDouble clamp compareTo floor floorToDouble isFinite isInfinite isNaN isNegative remainder round roundToDouble sign toDouble toInt toStringAsExponential toStringAsFixed toStringAsPrecision truncate truncateToDouble

@@ -39,7 +39,7 @@ void main() {
 
       visit(all[n]!);
       final m = found.difference(object).toList()..sort();
-      print('$n ${m.join(' ')}');
+      print([n, ...m].join(' '));
     } catch (e) {
       print('ERR $n $e');
     }

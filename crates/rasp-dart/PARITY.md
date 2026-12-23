@@ -93,100 +93,100 @@ The formatter adds 0.95 MB to a stripped release binary that already contains th
 
 `rasp lint` runs `dart analyze` when a Dart SDK is installed, because most of its findings need types. Without an SDK it used to check nothing. Now it runs the 55 rules below, which need only the syntax of a file, and prints a warning that the other rules did not run.
 
-The files are the same 32,872 files, with all rules of `package:flutter_lints` 6.0.0 and `package:lints` 6.1.0 turned on. A finding is the same when the rule, the line and the column are the same.
+The files are those of the 1,021 pinned packages in `compare/packages.tsv`, with all 55 rules turned on and the options files of the packages themselves replaced, so no plugin of a package runs. A finding is the same when the rule, the line and the column are the same. The commands are:
 
-|                                                       |        |
-| ----------------------------------------------------- | ------ |
-| Files compared                                        | 32,855 |
-| Findings of `dart analyze` for these rules            | 21,964 |
-| Missing in rasp                                       | 70     |
-| Extra in rasp                                         | 0      |
-| Files not compared (syntax errors or invalid options) | 17     |
+```sh
+python3 crates/rasp-dart/compare/corpus.py corpus
+cargo build --release -p rasp-dart --examples
+python3 crates/rasp-dart/compare/lint.py corpus work
+```
+
+|                                                            |         |
+| ---------------------------------------------------------- | ------- |
+| Files                                                      | 52,657  |
+| Files not compared, because both tools find a syntax error | 6       |
+| Findings of `dart analyze` for these rules                 | 176,243 |
+| Missing in rasp, in a file where rasp names the rule       | 1,519   |
+| Missing in rasp without a word                             | 166     |
+| Extra in rasp                                              | 0       |
 
 The rules are also compared on the dart_style test inputs that have no syntax error, and on examples of every rule in `tests/fixtures/dart_lint`. Both run in `tests/dart_parity.rs`.
 
-### Second set of packages
-
-After the work on the first set was complete, both parts were compared on 117 other pub.dev packages with 10,375 files that had not been used before.
-
-| Check            | Result                                                                                  |
-| ---------------- | --------------------------------------------------------------------------------------- |
-| Formatter        | 10,311 files identical, 64 files with syntax errors that both tools reject, 0 different |
-| Lints, first run | 23 missing and 20 extra findings besides the causes below                               |
-| Lints now        | 16,766 findings, 31 missing (causes below), 0 extra                                     |
-
-Three causes were real errors and are fixed, each with an example in `tests/fixtures/dart_lint`: `file_names` judges a part file by the name of its library (22), `unnecessary_getters_setters` accepts a setter whose parameter is `_` (1), and `unintended_html_in_doc_comment` reports `<input/range>` (1). The other extra findings came from the comparison program, which ignored rules that a project turns off.
-
 ### Missing findings
 
-The first number is for the first set, the second number for the second set.
+| Findings | Rule                                  | Cause                                                                                                                                                                                                         |
+| -------- | ------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 110      | `avoid_print`                         | Wrong in the reference. Flutter is not installed on the test machine, so `dart analyze` does not know `kDebugMode`. With a `package:flutter` that contains it, both tools accept `if (kDebugMode) print(1);`. |
+| 53       | `type_init_formals`                   | Wrong in the reference. For the same reason it does not know the types, and takes `Widget` and `Widget?` for the same type.                                                                                   |
+| 3        | `library_private_types_in_public_api` | The type is that of a parameter of a superclass in another part of the library.                                                                                                                               |
 
-| Findings | Rule                | Cause                                                                                                                                                                                        |
-| -------- | ------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 25 / 22  | `unnecessary_this`  | The member comes from a superclass or an extended type. An import can hide such a name, so rasp reports only members that the class itself declares, and those of `Object`.                  |
-| 21 / 4   | `type_init_formals` | The type is that of a parameter in a superclass in another file.                                                                                                                             |
-| 17 / 5   | `type_init_formals` | Wrong in the reference. Flutter and some other packages are not installed on the test machine, so `dart analyze` does not know the types and takes `Widget` and `Widget?` for the same type. |
-| 7 / 0    | `avoid_print`       | Same cause: `dart analyze` does not know `kDebugMode` without Flutter. With a `package:flutter` that contains it, both tools accept `if (kDebugMode) print(1);`.                             |
+rasp names a rule once per run when it meets a place that it cannot decide:
+
+| Findings | Rule                | Cause                                                                                                |
+| -------- | ------------------- | ---------------------------------------------------------------------------------------------------- |
+| 1,395    | `avoid_print`       | The file imports a package that is not installed, and that package can contain a `print` of its own. |
+| 99       | `unnecessary_this`  | The member comes from a superclass or an extended type. An import can hide such a name.              |
+| 25       | `type_init_formals` | The type is that of a parameter of a superclass in another file.                                     |
 
 ### Rules
 
-| Rule                                            | Findings | Missing |
-| ----------------------------------------------- | -------- | ------- |
-| `constant_identifier_names`                     | 10374    | 0       |
-| `avoid_print`                                   | 3862     | 7       |
-| `non_constant_identifier_names`                 | 2053     | 0       |
-| `use_null_aware_elements`                       | 750      | 0       |
-| `use_function_type_syntax_for_parameters`       | 509      | 0       |
-| `prefer_initializing_formals`                   | 425      | 0       |
-| `no_leading_underscores_for_local_identifiers`  | 407      | 0       |
-| `library_private_types_in_public_api`           | 379      | 0       |
-| `unnecessary_new`                               | 377      | 0       |
-| `unnecessary_this`                              | 377      | 25      |
-| `use_string_in_part_of_directives`              | 355      | 0       |
-| `no_wildcard_variable_uses`                     | 313      | 0       |
-| `unnecessary_library_name`                      | 289      | 0       |
-| `unintended_html_in_doc_comment`                | 212      | 0       |
-| `prefer_function_declarations_over_variables`   | 137      | 0       |
-| `curly_braces_in_flow_control_structures`       | 114      | 0       |
-| `prefer_typing_uninitialized_variables`         | 109      | 0       |
-| `library_prefixes`                              | 99       | 0       |
-| `camel_case_types`                              | 78       | 0       |
-| `unnecessary_underscores`                       | 70       | 0       |
-| `prefer_generic_function_type_aliases`          | 63       | 0       |
-| `unnecessary_const`                             | 56       | 0       |
-| `unnecessary_brace_in_string_interps`           | 48       | 0       |
-| `prefer_if_null_operators`                      | 47       | 0       |
-| `dangling_library_doc_comments`                 | 46       | 0       |
-| `type_init_formals`                             | 41       | 38      |
-| `file_names`                                    | 36       | 0       |
-| `avoid_init_to_null`                            | 35       | 0       |
-| `avoid_single_cascade_in_expression_statements` | 32       | 0       |
-| `unnecessary_string_escapes`                    | 32       | 0       |
-| `prefer_conditional_assignment`                 | 25       | 0       |
-| `avoid_shadowing_type_parameters`               | 24       | 0       |
-| `slash_for_doc_comments`                        | 19       | 0       |
-| `avoid_return_types_on_setters`                 | 18       | 0       |
-| `unnecessary_null_in_if_null_operators`         | 16       | 0       |
-| `hash_and_equals`                               | 14       | 0       |
-| `no_leading_underscores_for_library_prefixes`   | 13       | 0       |
-| `empty_constructor_bodies`                      | 11       | 0       |
-| `provide_deprecation_message`                   | 11       | 0       |
-| `recursive_getters`                             | 10       | 0       |
-| `unnecessary_constructor_name`                  | 9        | 0       |
-| `camel_case_extensions`                         | 8        | 0       |
-| `prefer_spread_collections`                     | 8        | 0       |
-| `prefer_adjacent_string_concatenation`          | 7        | 0       |
-| `empty_statements`                              | 6        | 0       |
-| `prefer_inlined_adds`                           | 6        | 0       |
-| `control_flow_in_finally`                       | 5        | 0       |
-| `empty_catches`                                 | 5        | 0       |
-| `prefer_for_elements_to_map_fromiterable`       | 5        | 0       |
-| `unnecessary_getters_setters`                   | 5        | 0       |
-| `unnecessary_late`                              | 5        | 0       |
-| `avoid_relative_lib_imports`                    | 3        | 0       |
-| `prefer_is_not_operator`                        | 3        | 0       |
-| `use_rethrow_when_possible`                     | 2        | 0       |
-| `avoid_empty_else`                              | 1        | 0       |
+| Rule                                            | Findings | Missing | Named as not checked |
+| ----------------------------------------------- | -------- | ------- | -------------------- |
+| `constant_identifier_names`                     | 122,141  | 0       | 0                    |
+| `unnecessary_const`                             | 34,132   | 0       | 0                    |
+| `avoid_print`                                   | 8,181    | 110     | 1,395                |
+| `unnecessary_new`                               | 4,011    | 0       | 0                    |
+| `unintended_html_in_doc_comment`                | 1,012    | 0       | 0                    |
+| `non_constant_identifier_names`                 | 1,004    | 0       | 0                    |
+| `no_leading_underscores_for_local_identifiers`  | 677      | 0       | 0                    |
+| `library_private_types_in_public_api`           | 605      | 3       | 0                    |
+| `unnecessary_brace_in_string_interps`           | 583      | 0       | 0                    |
+| `unnecessary_this`                              | 539      | 0       | 99                   |
+| `curly_braces_in_flow_control_structures`       | 495      | 0       | 0                    |
+| `prefer_initializing_formals`                   | 385      | 0       | 0                    |
+| `no_leading_underscores_for_library_prefixes`   | 313      | 0       | 0                    |
+| `no_wildcard_variable_uses`                     | 309      | 0       | 0                    |
+| `unnecessary_library_name`                      | 299      | 0       | 0                    |
+| `use_null_aware_elements`                       | 237      | 0       | 0                    |
+| `unnecessary_underscores`                       | 151      | 0       | 0                    |
+| `prefer_function_declarations_over_variables`   | 140      | 0       | 0                    |
+| `dangling_library_doc_comments`                 | 136      | 0       | 0                    |
+| `use_string_in_part_of_directives`              | 129      | 0       | 0                    |
+| `unnecessary_string_escapes`                    | 96       | 0       | 0                    |
+| `unnecessary_getters_setters`                   | 87       | 0       | 0                    |
+| `type_init_formals`                             | 78       | 53      | 25                   |
+| `file_names`                                    | 76       | 0       | 0                    |
+| `hash_and_equals`                               | 73       | 0       | 0                    |
+| `avoid_init_to_null`                            | 64       | 0       | 0                    |
+| `camel_case_types`                              | 62       | 0       | 0                    |
+| `prefer_if_null_operators`                      | 32       | 0       | 0                    |
+| `prefer_conditional_assignment`                 | 27       | 0       | 0                    |
+| `prefer_adjacent_string_concatenation`          | 25       | 0       | 0                    |
+| `prefer_generic_function_type_aliases`          | 25       | 0       | 0                    |
+| `prefer_typing_uninitialized_variables`         | 24       | 0       | 0                    |
+| `slash_for_doc_comments`                        | 19       | 0       | 0                    |
+| `avoid_relative_lib_imports`                    | 13       | 0       | 0                    |
+| `use_function_type_syntax_for_parameters`       | 13       | 0       | 0                    |
+| `avoid_single_cascade_in_expression_statements` | 8        | 0       | 0                    |
+| `library_prefixes`                              | 8        | 0       | 0                    |
+| `avoid_shadowing_type_parameters`               | 5        | 0       | 0                    |
+| `camel_case_extensions`                         | 5        | 0       | 0                    |
+| `avoid_return_types_on_setters`                 | 4        | 0       | 0                    |
+| `prefer_is_not_operator`                        | 4        | 0       | 0                    |
+| `unnecessary_late`                              | 3        | 0       | 0                    |
+| `empty_constructor_bodies`                      | 2        | 0       | 0                    |
+| `empty_statements`                              | 2        | 0       | 0                    |
+| `provide_deprecation_message`                   | 2        | 0       | 0                    |
+| `unnecessary_null_in_if_null_operators`         | 2        | 0       | 0                    |
+| `use_rethrow_when_possible`                     | 2        | 0       | 0                    |
+| `control_flow_in_finally`                       | 1        | 0       | 0                    |
+| `empty_catches`                                 | 1        | 0       | 0                    |
+| `prefer_spread_collections`                     | 1        | 0       | 0                    |
+| `avoid_empty_else`                              | 0        | 0       | 0                    |
+| `prefer_for_elements_to_map_fromiterable`       | 0        | 0       | 0                    |
+| `prefer_inlined_adds`                           | 0        | 0       | 0                    |
+| `recursive_getters`                             | 0        | 0       | 0                    |
+| `unnecessary_constructor_name`                  | 0        | 0       | 0                    |
 
 ### Rules of the recommended set that rasp does not check itself
 
@@ -195,12 +195,14 @@ They need the types or values of expressions, the members of a superclass, `pubs
 ### Decisions
 
 - `linter: rules:`, `analyzer: errors:`, `analyzer: exclude:`, `include:`, `// ignore:` and `// ignore_for_file:` work as in `dart analyze`.
-- An `include:` of a well-known lint package works before `pub get`. rasp knows every stable version of `dart_flutter_team_lints`, `effective_dart`, `flame_lint`, `flint`, `flutter_lints`, `leancode_lint`, `lint`, `lints`, `pedantic`, `pedantic_mono`, `serverpod_lints`, `supabase_lints` and `very_good_analysis`, with their rules and formatter options. It takes the version from `pubspec.lock`, else every version that the constraint in `pubspec.yaml` allows. A rule on which these versions differ is not checked, and the run names it once. The lists are generated by `compare/lint_sets.py`.
+- An `include:` of a well-known lint package works before `pub get`. `compare/lint_sets.py` reads every stable version of `dart_flutter_team_lints`, `effective_dart`, `flame_lint`, `flint`, `flutter_lints`, `leancode_lint`, `lint`, `lints`, `pedantic`, `pedantic_mono`, `serverpod_lints`, `supabase_lints` and `very_good_analysis` from pub.dev and writes the rules that rasp has and the formatter options to `src/lint/sets.json`. A set whose version is newer than that list is not found, and the run says so. The version comes from `pubspec.lock` when the constraint in `pubspec.yaml` allows it, with `pubspec_overrides.yaml` and the root of a pub workspace taken into account. Without such a lock file, rasp tries every version that the constraint allows, also of the sets that a set includes. A rule on which these versions differ is not checked, and the run names it once.
 - The included files of other packages need `pub get`. The run names them once.
 - A file with a syntax error gives one `dart/syntax_error` finding. `dart analyze` often gives several.
 - A default value of a wrong type, such as `Unknown x = null` where the type `Unknown` does not exist, gives no `avoid_init_to_null` finding.
-- `avoid_print` accepts a `print` of the library or of a library that it imports, through any number of exports and parts, also in packages. When an imported package is not installed and is not on the list of 952 packages without a `print`, rasp does not report the call and says once that the rule was not checked everywhere. The list is generated by the example `without_print`.
-- In an extension, `this.name` can mean a member of the extended type that has the same name as a member of the extension. rasp then stays silent.
+- `avoid_print` accepts a `print` of the library or of a library that it imports, through any number of exports and parts, also in packages. When an imported package is not installed and is not on the list of 952 packages without a `print` (made from one version of each package), rasp does not report the call and says once that the rule was not checked everywhere. The list is generated by the example `without_print`.
+- In an extension, `this.name` can mean a member of the extended type that has the same name as a member of the extension. rasp knows the members of the types of `dart:core` and of classes in the same file (`compare/core_members.dart` writes the list). For other types it does not report the place and names the rule once.
+- `print` called with the prefix of a library that exports `dart:core` gives no `avoid_print` finding.
+- A constructor of a type with `@internal` can take private types, as in `dart analyze`. rasp takes every annotation with that name for the one of `package:meta`, unless the file declares the name itself.
 
 ## Next
 

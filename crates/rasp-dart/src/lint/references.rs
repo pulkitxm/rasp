@@ -590,11 +590,10 @@ impl Linter<'_> {
     fn has_member(&self, class: &str, name: &str) -> Option<bool> {
         let ast = self.ast;
         let Some(declaration) = scope::top_level(ast, class) else {
-            let (_, members) = CORE_MEMBERS
-                .lines()
-                .filter_map(|line| line.split_once(' '))
-                .find(|(core, _)| *core == class)?;
-            return Some(members.split(' ').any(|member| member == name));
+            return CORE_MEMBERS.lines().find_map(|line| {
+                let mut words = line.split(' ');
+                (words.next() == Some(class)).then(|| words.any(|member| member == name))
+            });
         };
         let (body, is_whole) = match ast.node(declaration) {
             Node::ClassDeclaration(class) => (

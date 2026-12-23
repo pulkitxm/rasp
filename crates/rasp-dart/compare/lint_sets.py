@@ -82,7 +82,9 @@ def absolute(options, name):
     if includes:
         includes = [includes] if isinstance(includes, str) else includes
         options["include"] = [
-            uri if uri.startswith("package:") else f"package:{name}/{uri.removeprefix('./')}"
+            uri
+            if uri.startswith("package:")
+            else f"package:{name}/{uri.removeprefix('./')}"
             for uri in includes
         ]
     return options
