@@ -111,9 +111,19 @@ fn keep_macro(
     indent: Indent,
     position: MacroPosition,
     span: Span,
-    is_first_line_indented: bool,
+    has_parsed: bool,
 ) -> RewriteResult {
     let snippet = context.snippet(span);
+    let trimmed = snippet
+        .lines()
+        .map(str::trim_end)
+        .collect::<Vec<_>>()
+        .join("\n");
+    let snippet = if has_parsed && same_macro_tokens(snippet, &trimmed, &Config::default()) {
+        &trimmed
+    } else {
+        snippet
+    };
     let is_like_block_indent_style = snippet.lines().last().is_some_and(|closing_line| {
         closing_line
             .trim()
@@ -129,7 +139,7 @@ fn keep_macro(
     };
     let mut kept = moved.unwrap_or_else(|| {
         let first = snippet.lines().next().unwrap_or_default();
-        let is_clean = is_first_line_indented && first.trim_end() == first;
+        let is_clean = has_parsed && first.trim_end() == first;
         let from = context.snippet_provider.line_of_byte_pos(span.lo()) + usize::from(is_clean);
         let to = context.snippet_provider.line_of_byte_pos(span.hi());
         if from <= to {
@@ -141,6 +151,14 @@ fn keep_macro(
         kept.push(';');
     }
     Ok(kept)
+}
+
+fn calls_try(snippet: &str) -> bool {
+    snippet.match_indices("try!").any(|(start, _)| {
+        !snippet
+            .get(..start)
+            .is_some_and(|before| before.ends_with(|c: char| c == '_' || c.is_alphanumeric()))
+    })
 }
 
 pub(crate) fn rewrite_macro(
@@ -174,7 +192,7 @@ pub(crate) fn rewrite_macro(
             Ok(Ok(rewritten))
                 if context.snippet(mac.path.span) != "vec"
                     && !(context.config.use_try_shorthand()
-                        && context.snippet(mac.span()).contains("try!"))
+                        && calls_try(context.snippet(mac.span())))
                     && !same_macro_tokens(
                         context.snippet(mac.span()),
                         &rewritten,

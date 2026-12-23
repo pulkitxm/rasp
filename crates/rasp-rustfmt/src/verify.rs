@@ -92,11 +92,13 @@ fn canonical_literals(text: &str, allowed: Allowed) -> Cow<'_, str> {
     let shebang = strip_shebang(text).unwrap_or(0);
     let (first, rest) = text.split_at_checked(shebang).unwrap_or(("", text));
     let mut out = first.to_owned();
-    let mut after_dot = false;
+    let mut dots = 0_usize;
     for (kind, literal) in tokens(rest) {
-        let is_index = after_dot;
-        if !is_trivia(kind) {
-            after_dot = literal == ".";
+        let is_index = dots == 1;
+        if literal == "." {
+            dots += 1;
+        } else if !is_trivia(kind) {
+            dots = 0;
         }
         match kind {
             _ if is_index => out.push_str(literal),
@@ -531,8 +533,9 @@ enum Place {
 
 fn normalize<'a>(nodes: Vec<Node<'a>>, place: Place) -> Vec<Node<'a>> {
     let may_be_tuple = place == Place::Tuple;
-    let mut nodes = sort_items(nodes);
+    let mut nodes = nodes;
     nodes.dedup_by(|node, previous| *node == Leaf(";") && previous == node);
+    let nodes = sort_items(nodes);
     let has_arms = nodes.windows(2).any(|pair| pair == [Leaf("="), Leaf(">")]);
     let mut out: Vec<Node<'a>> = Vec::with_capacity(nodes.len());
     let mut leaves_block = false;
@@ -643,7 +646,7 @@ fn normalize<'a>(nodes: Vec<Node<'a>>, place: Place) -> Vec<Node<'a>> {
                     in_loop = in_loop
                         && next.is_some_and(|next| {
                             is_operator(next)
-                                || matches!(next, Leaf("in" | "else" | "." | "?") | Group("{", _))
+                                || matches!(next, Leaf("in" | "else" | "." | "?" | ",") | Group(..))
                         });
                 }
                 let start = out.len();

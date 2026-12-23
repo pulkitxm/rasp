@@ -201,7 +201,7 @@ Other differences:
 
 ## Modules that cargo fmt skips
 
-`cargo fmt` starts at the crate roots of a package and does not open a module declared with `#[rustfmt::skip] mod x;`. When a file of a package mentions `rustfmt`, rasp follows the modules in the same way, with `#[path]`, `cfg_attr`, `cfg_if!`, inline modules and the targets of `Cargo.toml`, and leaves a file out when only skipped modules lead to it. It formats files that no module leads to, which `cargo fmt` does not. It does not see that another package skips a file or includes it with `#[path]`.
+`cargo fmt` starts at the crate roots of a package and does not open a module declared with `#[rustfmt::skip] mod x;`. When a file of a package mentions `rustfmt`, rasp follows the modules in the same way, with `#[path]`, `cfg_attr`, `cfg_if!`, inline modules and the targets of `Cargo.toml`, and leaves a file out when only skipped modules lead to it. It formats files that no module leads to, which `cargo fmt` does not. It does not see that another package skips a file or includes it with `#[path]`. It also misses a skipped module when the only file that skips it lies in a folder whose name starts with a dot.
 
 ## Safety
 

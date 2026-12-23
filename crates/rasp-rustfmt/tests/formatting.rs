@@ -177,6 +177,14 @@ fn a_harmless_rewrite_is_not_refused() {
             "fn f() {\n    match a {\n        _ => (1,),\n    }\n}\n",
         ),
         (
+            "fn f() {\n    use b;;use a;\n}\n",
+            "fn f() {\n    use a;\n    use b;\n}\n",
+        ),
+        (
+            "fn f() {\n    while unsafe { X }[0] {};\n    while { a }() {};\n    for x in f::<{ N }, u8>() {};\n}\n",
+            "fn f() {\n    while unsafe { X }[0] {}\n    while { a }() {}\n    for x in f::<{ N }, u8>() {}\n}\n",
+        ),
+        (
             "fn f() {\n    return 1;;\n}\n",
             "fn f() {\n    return 1;\n}\n",
         ),
@@ -265,6 +273,8 @@ fn a_try_that_would_bind_differently_is_refused() {
         .unwrap(),
         "fn f() {\n    a.b::<C<D>, _>()?;\n    <A as B>::c()?;\n}\n"
     );
+    let text = "fn f() {\n    retry!(& &x, ((1)));\n}\n";
+    assert_eq!(format(text, &config).unwrap(), text);
     for text in [
         "fn f() {\n    try!(a..b);\n}\n",
         "fn f() {\n    try!(return x);\n}\n",
@@ -282,6 +292,10 @@ fn a_long_run_of_attributes_ends_soon() {
 #[test]
 fn a_macro_that_is_kept_leaves_the_rest_alone() {
     for (text, expected) in [
+        (
+            "fn a() {}\n\n\n\nfn f() {\n    m!(& &x, \n        y);\n}\n",
+            "fn a() {}\n\nfn f() {\n    m!(& &x,\n        y);\n}\n",
+        ),
         (
             "extern \"C\" {\n    m!(\n        a, & &b\n    );\n    fn  f();\n}\n",
             "extern \"C\" {\n    m!(\n        a, & &b\n    );\n    fn f();\n}\n",
@@ -321,7 +335,18 @@ fn an_index_after_a_dot_is_not_a_float() {
             format("fn f() {\n    let a = t.0.0;\n    m!(a.1.0);\n}\n", &config).unwrap(),
             "fn f() {\n    let a = t.0 .0;\n    m!(a.1 .0);\n}\n"
         );
+        format(
+            "fn f() {\n    let a = 0.0..1.0;\n    let b = 0.0..=2.;\n}\n",
+            &config,
+        )
+        .unwrap();
     }
+    let config =
+        Config::from_toml("hex_literal_case = \"Lower\"\n", None, Channel::Stable).unwrap();
+    assert_eq!(
+        format("fn f() {\n    let a = 0xAA..0xBB;\n}\n", &config).unwrap(),
+        "fn f() {\n    let a = 0xaa..0xbb;\n}\n"
+    );
 }
 
 #[test]
