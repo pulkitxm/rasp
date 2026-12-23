@@ -25,6 +25,20 @@ const COMMENTS_BEHIND_UNION_MEMBERS: &str = "type A =
 | D;
 ";
 
+const LINE_COMMENTS_BEHIND_A_TYPE_NAME: &str = "type A = // one
+B;
+type C = // two
+| D | E;
+type F = // three
+g extends h ? i : j;
+type K = // prettier-ignore
+| L   |   M;
+type N = // prettier-ignore
+{ o  :p };
+q = // prettier-ignore
+{ r  :s };
+";
+
 const COMMENTS_IN_PARENTHESES_BEHIND_AN_EQUALS_SIGN: &str = "var functions = ( // one
 'a' + \"b\");
 v = ( // two
@@ -1470,6 +1484,11 @@ fn a_comment_of_several_lines_leads_the_whole_union() {
 #[test]
 fn comments_behind_a_commented_union_member_are_indented_with_it() {
     assert_matches_prettier("members.ts", COMMENTS_BEHIND_UNION_MEMBERS);
+}
+
+#[test]
+fn a_line_comment_behind_the_equals_sign_of_a_type_gets_its_own_line() {
+    assert_matches_prettier("types.ts", LINE_COMMENTS_BEHIND_A_TYPE_NAME);
 }
 
 #[test]

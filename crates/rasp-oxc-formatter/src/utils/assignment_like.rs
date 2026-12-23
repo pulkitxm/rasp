@@ -644,9 +644,9 @@ impl<'a, 'b> AssignmentLike<'a, 'b> {
         }
     }
 
-    fn right_is_complex_for_comments(&self) -> bool {
+    fn right_is_complex_for_comments(&self, has_line_comment: bool) -> bool {
         if let AssignmentLike::TSTypeAliasDeclaration(decl) = self {
-            return matches!(decl.type_annotation, TSType::TSTypeLiteral(_));
+            return has_line_comment || matches!(decl.type_annotation, TSType::TSTypeLiteral(_));
         }
         self.get_right_expression().is_some_and(|right| {
             matches!(
@@ -1053,13 +1053,13 @@ impl<'a> Format<'a, JsFormatContext<'a>> for AssignmentLike<'a, '_> {
             );
             let moves_comments_to_right = is_assignment_like_node
                 && operator_end.is_some()
-                && self.right_is_complex_for_comments()
                 && self.right_start().is_some_and(|right_start| {
                     let comments =
                         f.context().comments().comments_in_range(self.left_end(), right_start);
-                    comments
-                        .iter()
-                        .any(|comment| comment.is_line() || comment.followed_by_newline())
+                    self.right_is_complex_for_comments(comments.iter().any(Comment::is_line))
+                        && comments
+                            .iter()
+                            .any(|comment| comment.is_line() || comment.followed_by_newline())
                         && !comments
                             .iter()
                             .any(|comment| f.comments().is_type_cast_comment(comment))
@@ -1187,6 +1187,15 @@ impl<'a> Format<'a, JsFormatContext<'a>> for AssignmentLike<'a, '_> {
                         // No `line_suffix_boundary` here: it would fail the left side's fit measurement
                         // and expand its type arguments (`let a: Foo<X, Y> = // c`).
                         if !right_leading_run.is_empty() {
+                            if right_leading_run
+                                .iter()
+                                .any(|comment| f.comments().is_suppression_comment(comment))
+                                && let Some(start) = self.right_start()
+                            {
+                                f.context_mut()
+                                    .comments_mut()
+                                    .mark_suppressed_after_operator(start);
+                            }
                             write!(
                                 f,
                                 [indent(&format_args!(
