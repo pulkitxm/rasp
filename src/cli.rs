@@ -2228,15 +2228,7 @@ fn python_only(
     if dropped.is_empty() {
         return Some(invocation);
     }
-    let args: Vec<OsString> = rest
-        .iter()
-        .filter(|arg| {
-            !dropped
-                .iter()
-                .any(|file| file.as_os_str() == arg.as_os_str())
-        })
-        .cloned()
-        .collect();
+    let args = without_paths(&invocation, rest, &dropped);
     Some(python::parse(mode, &args, overrides).unwrap_or_else(|error| error.exit()))
 }
 
