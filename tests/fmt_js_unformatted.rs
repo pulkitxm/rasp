@@ -1309,6 +1309,14 @@ export // prettier-ignore
 import a = b.c /* c */;
 ";
 
+const NESTED_EMPTY_BLOCKS: &str = "function f() {{}}
+() => {{} a};
+class A { b() {{}} static {{}} }
+for (;;) {}
+try {} catch {}
+try {} catch {} finally {}
+";
+
 const OWN_LINE_COMMENTS_IN_FRONT_OF_BRACKETS: &str = "a = _b
 /* c */
 [\"d\"];
@@ -2110,6 +2118,11 @@ fn an_operand_in_its_own_parentheses_is_no_type_cast() {
 #[test]
 fn a_suppressed_exported_signature_prints_its_comment_once() {
     assert_matches_prettier("a.ts", SUPPRESSED_SIGNATURES);
+}
+
+#[test]
+fn an_empty_block_in_a_function_takes_two_lines() {
+    assert_matches_prettier("a.js", NESTED_EMPTY_BLOCKS);
 }
 
 #[test]

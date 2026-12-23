@@ -86,8 +86,7 @@ pub fn is_empty_block(block: &[Statement<'_>]) -> bool {
 /// * non empty block with comments (trailing comments on {, or leading comments on })
 fn is_non_collapsible(parent: &AstNodes<'_, '_>) -> bool {
     match parent {
-        AstNodes::FunctionBody(_)
-        | AstNodes::ForStatement(_)
+        AstNodes::ForStatement(_)
         | AstNodes::WhileStatement(_)
         | AstNodes::DoWhileStatement(_)
         | AstNodes::TSExternalModuleDeclaration(_)
