@@ -72,8 +72,7 @@ use crate::{
         token::number::{format_number_token, format_trimmed_number},
         trivia::{
             DanglingIndentMode, FormatDanglingComments, FormatLeadingComments,
-            FormatTrailingComments, format_comment_text, format_leading_comments,
-            format_trailing_comments,
+            FormatTrailingComments, format_leading_comments, format_trailing_comments,
         },
     },
     options::{FormatTrailingCommas, Semicolons, TrailingSeparator},
@@ -96,7 +95,8 @@ use crate::{
         },
         statement_body::{
             FormatStatementBody, has_body_first_comments, is_own_line_or_end_of_line_comment,
-            write_body_first_comments, write_comments_between_blocks, write_head_body_separator,
+            write_body_first_comments, write_comments_between_blocks,
+            write_comments_on_their_lines, write_head_body_separator,
             write_head_body_separator_moving_into_body, write_node_with_terminator,
             write_node_with_trailing_comments_before, write_trailing_comments_before,
         },
@@ -1163,15 +1163,7 @@ fn write_for_head_left<'a>(
         .take_while(|comment| f.comments().is_type_cast_comment(comment))
         .count();
     let in_front = &in_front[..in_front.len() - moved_len];
-    for comment in in_front {
-        match f.lines_before_comment(comment) {
-            0 => write!(f, [space()]),
-            1 => write!(f, [hard_line_break()]),
-            _ => write!(f, [empty_line()]),
-        }
-        write!(f, [format_comment_text(comment)]);
-        f.context_mut().comments_mut().increment_printed_count(comment);
-    }
+    write_comments_on_their_lines(in_front, f);
     if in_front.last().is_some_and(Comment::preceded_by_newline)
         || f.comments().printed_line_comment_after(left_end).is_some()
     {

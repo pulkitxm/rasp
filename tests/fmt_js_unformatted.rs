@@ -3933,6 +3933,39 @@ new a
 ();
 ";
 
+const EMPTY_LINES_AROUND_A_COMMENT_ABOVE_PARENTHESES: &str = "new a.b
+
+// c1
+
+();
+a
+
+// c1
+
+();
+new a
+
+// c1
+
+();
+";
+
+const COMMENTS_BEHIND_A_CALLEE_IN_PARENTHESES: &str = "(a
+// c2
+) /* c3
+ x */ ();
+f // c1
+ /* c2 */ <A>();
+a.b // c1
+ /* c2 */ ();
+(a
+// c2
+) /* c3 x */ ();
+new (a
+// c2
+) /* c3 x */ ();
+";
+
 const SHORT_CHAINS: &str = "res.status(401).json({ aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa: 1, bbbbbbbbbbbbbbbbbbbbbbbbbbbbbb: 2 });
 const a = { b: jest.fn().mockReturnValue({ aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa: () => 1, bbbbbbbbbbbbbbbbbbbb: 2 }) };
 this.a(1).json({ aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa: 1, bbbbbbbbbbbbbbbbbbbbbbbbbbbbbb: 2 });
@@ -5161,6 +5194,16 @@ fn two_types_in_the_head_of_a_loop_stay() {
 #[test]
 fn a_comment_above_the_parentheses_of_new_breaks_behind_the_equals_sign() {
     assert_matches_prettier("a.js", COMMENTS_ABOVE_THE_PARENTHESES_OF_NEW);
+}
+
+#[test]
+fn no_empty_line_goes_between_a_comment_and_empty_parentheses() {
+    assert_matches_prettier("a.js", EMPTY_LINES_AROUND_A_COMMENT_ABOVE_PARENTHESES);
+}
+
+#[test]
+fn comments_behind_a_callee_in_parentheses_keep_their_lines() {
+    assert_matches_prettier("a.ts", COMMENTS_BEHIND_A_CALLEE_IN_PARENTHESES);
 }
 
 fn assert_keeps(name: &str, source: &str) {

@@ -13,7 +13,10 @@ use crate::{
             empty_line, expand_parent, format_once, hard_line_break, line_suffix_boundary,
             soft_line_indent_or_space, space,
         },
-        trivia::{FormatCommentBeforeContent, FormatLeadingComments, FormatTrailingComments},
+        trivia::{
+            FormatCommentBeforeContent, FormatLeadingComments, FormatTrailingComments,
+            format_comment_text,
+        },
     },
     print::semicolon::write_suppressed_statement,
     utils::{
@@ -193,7 +196,15 @@ fn write_comments_before_arguments<'a>(
         return;
     }
     if comments.iter().any(Comment::preceded_by_newline) {
-        write_comments_between_blocks(comments, f);
+        write_comments_on_their_lines(comments, f);
+        // The last one leads the type arguments
+        if type_arguments.is_some()
+            && !comments.last().is_some_and(|comment| comment.followed_by_newline())
+        {
+            write!(f, space());
+        } else {
+            write!(f, hard_line_break());
+        }
     } else if !comments.is_empty() {
         FormatTrailingComments::Comments(comments).fmt(f);
         if comments.last().is_some_and(Comment::is_line) {
@@ -203,6 +214,21 @@ fn write_comments_before_arguments<'a>(
                 write!(f, line_suffix_boundary());
             }
         }
+    }
+}
+
+/// Keeps the line breaks in front of each comment.
+pub fn write_comments_on_their_lines<'a>(comments: &'a [Comment], f: &mut JsFormatter<'_, 'a>) {
+    for (index, comment) in comments.iter().enumerate() {
+        let is_behind_line_comment = index > 0 && comments[index - 1].is_line();
+        match f.lines_before_comment(comment) {
+            // The line ends in front of the parenthesis in `(a // c⏎) /* d */`
+            0 if !is_behind_line_comment => write!(f, [space()]),
+            0 | 1 => write!(f, [hard_line_break()]),
+            _ => write!(f, [empty_line()]),
+        }
+        write!(f, [format_comment_text(comment)]);
+        f.context_mut().comments_mut().increment_printed_count(comment);
     }
 }
 
