@@ -6061,19 +6061,13 @@ fn a_line_comment_behind_an_ignore_comment_breaks_the_parentheses_of_jsx() {
 
 #[test]
 fn an_html_comment_is_a_line_comment() {
-    assert_formats_to(
-        "a.cjs",
-        "(a <!-- c1
-); // c2
-/** @type {T} */ ( /* prettier-ignore */ (a).b <!-- c3
-)();
-",
-        "a; <!-- c1
-// c2
-/** @type {T} */ ( /* prettier-ignore */ (a).b <!-- c3
-)();
-",
-    );
+    let options = r#"{"endOfLine":"auto"}"#;
+    for text in [
+        "(a <!-- c1\n); <!-- c2\n",
+        "/** @type {T} */ (\n  /* prettier-ignore */ (a).b <!-- c3\n)();\n",
+    ] {
+        assert_same(options, "a.cjs", text);
+    }
 }
 
 #[test]

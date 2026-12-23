@@ -1813,6 +1813,28 @@ start()
 : e
 ```
 
+## JavaScript: comments in front of a leading operator stay there when a type cast follows
+
+With `experimentalOperatorPosition: "start"` and the source:
+
+```text
+ready =
+  loaded // from the cache
+  // or from the server
+  || /** @type {boolean} */ (fetched);
+```
+
+Prettier 3.10.3 moves the second comment behind the operator, and the next run moves it back, so the file never settles:
+
+```text
+ready =
+  loaded // from the cache
+  || // or from the server
+  /** @type {boolean} */ (fetched);
+```
+
+rasp prints the first form.
+
 ## JavaScript: comments in the condition of a ternary stay where they are
 
 With `experimentalTernaries: true`, Prettier 3.10.3 prints a comment inside an empty call or array of the condition a second time, and once more on every further run. rasp prints it once.
