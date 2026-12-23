@@ -301,6 +301,11 @@ Formatter: 114 projects, up to 1,000 files each in Google style and every fourth
 | the official tool then refuses its own output, rasp does not          |      3 |
 | different                                                             |      0 |
 
+### Size
+
+The Java tools add 5,155,584 bytes to the release binary: 95,862,808 against 90,707,224 for main at
+51b97d54, both built with `CARGO_PROFILE_RELEASE_LTO=thin cargo build --release --locked --bin rasp`.
+
 ## Lint: PMD
 
 The rules of `rulesets/java/quickstart.xml` are ported from the sources of PMD 7.30.0 (licence notice
