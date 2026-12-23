@@ -10,8 +10,8 @@ use crate::{
     formatter::{
         JsFormatContext, JsFormatter, JsFormatterExt as _,
         prelude::{
-            empty_line, expand_parent, format_once, hard_line_break, soft_line_indent_or_space,
-            space,
+            empty_line, expand_parent, format_once, hard_line_break, line_suffix_boundary,
+            soft_line_indent_or_space, space,
         },
         trivia::{FormatCommentBeforeContent, FormatLeadingComments, FormatTrailingComments},
     },
@@ -157,13 +157,22 @@ pub struct FormatConstructor<'b, 'a>(pub &'b AstNode<'b, 'a, NewExpression<'a>>)
 impl<'a> Format<'a, JsFormatContext<'a>> for FormatConstructor<'_, 'a> {
     fn fmt(&self, f: &mut JsFormatter<'_, 'a>) {
         FormatNodeWithoutTrailingComments(&self.0.callee()).fmt(f);
-        write_comments_between_blocks(comments_kept_by_constructor(self.0, f), f);
+        let comments = comments_kept_by_constructor(self.0, f);
+        if !comments.iter().any(|comment| f.comments().is_type_cast_comment(comment)) {
+            write_comments_between_blocks(comments, f);
+        }
     }
 }
 
 pub fn write_comments_kept_by_callee(call: &CallExpression<'_>, f: &mut JsFormatter<'_, '_>) {
     let comments = comments_kept_by_callee(call, f);
-    write_comments_between_blocks(comments, f);
+    let ends_line = comments.last().is_some_and(Comment::is_line)
+        && !comments.iter().any(Comment::preceded_by_newline);
+    if ends_line {
+        write!(f, [FormatTrailingComments::Comments(comments), line_suffix_boundary()]);
+    } else {
+        write_comments_between_blocks(comments, f);
+    }
 }
 
 /// Prints the pending comments before `opener` (a call's `?.`, `<` or `(`, a module's `with` or `assert`)
@@ -302,6 +311,7 @@ impl<'a> Format<'a, JsFormatContext<'a>> for FormatStatementBody<'a, '_> {
                 write!(f, space());
                 FormatLeadingComments::Comments(comments).fmt(f);
             }
+            f.context_mut().comments_mut().mark_semicolon_in_place(empty.span.start);
             write!(f, empty);
         } else if let AstNodeKind::BlockStatement(block) = &kind {
             write_head_body_separator(block.span().start, f);
@@ -316,6 +326,20 @@ impl<'a> Format<'a, JsFormatContext<'a>> for FormatStatementBody<'a, '_> {
                     if if_stmt.consequent.span() == body_span
                         && if_stmt.alternate.as_ref().is_some_and(|alternate| {
                             let source = f.source_text();
+                            let has_comment_before_semicolon =
+                                f.comments().all_comments_before(body_span.end).last().is_some_and(
+                                    |comment| {
+                                        comment.span.start > body_span.start
+                                            && comment.preceded_by_newline()
+                                            && source
+                                                .slice_range(comment.span.end, body_span.end)
+                                                .trim()
+                                                == ";"
+                                    },
+                                );
+                            if has_comment_before_semicolon {
+                                return false;
+                            }
                             let mut gap_start = body_span.end;
                             f.comments()
                                 .all_comments_in_range(body_span.end, alternate.span().start)
@@ -323,12 +347,17 @@ impl<'a> Format<'a, JsFormatContext<'a>> for FormatStatementBody<'a, '_> {
                                     let before_else =
                                         !source.bytes_contain(gap_start, comment.span.start, b'e');
                                     gap_start = comment.span.end;
-                                    before_else
+                                    before_else && !comment.preceded_by_newline()
                                 })
-                                .any(|comment| comment.is_line() && !comment.preceded_by_newline())
+                                .any(Comment::is_line)
                         })
             );
-            if consequent_has_trailing_line_comment {
+            let has_own_line_comment = f
+                .comments()
+                .comments_before(body_span.start)
+                .first()
+                .is_some_and(Comment::preceded_by_newline);
+            if consequent_has_trailing_line_comment || has_own_line_comment {
                 write!(f, expand_parent());
             }
             write!(
@@ -347,15 +376,26 @@ impl<'a> Format<'a, JsFormatContext<'a>> for FormatStatementBody<'a, '_> {
                     if is_consequent_of_if_statement_parent {
                         // A suppressed consequent still hands its terminator to the formatter
                         if write_suppressed_statement(self.body, f) {
-                            // Those before the `;`
                             let comments = f.context().comments().comments_before(body_span.end);
-                            FormatTrailingComments::Comments(comments).fmt(f);
+                            let behind =
+                                f.context().comments().end_of_line_comments_after(body_span.end);
+                            let has_suppression = |comments: &[Comment]| {
+                                comments.iter().any(|c| f.comments().is_suppression_comment(c))
+                            };
+                            if has_suppression(comments)
+                                || (has_suppression(behind)
+                                    && !comments.iter().any(Comment::preceded_by_newline))
+                            {
+                                FormatTrailingComments::Comments(comments).fmt(f);
+                            }
                         } else {
                             write!(f, FormatNodeWithoutTrailingComments(self.body));
                         }
-                        let comments =
-                            f.context().comments().end_of_line_comments_after(body_span.end);
-                        FormatTrailingComments::Comments(comments).fmt(f);
+                        if f.comments().comments_before(body_span.end).is_empty() {
+                            let comments =
+                                f.context().comments().end_of_line_comments_after(body_span.end);
+                            FormatTrailingComments::Comments(comments).fmt(f);
+                        }
                     } else {
                         write!(f, self.body);
                     }

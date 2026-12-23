@@ -28,14 +28,14 @@ impl<'a> FormatWrite<'a> for AstNode<'_, 'a, ComputedMemberExpression<'a>> {
 
 impl<'a> FormatWrite<'a> for AstNode<'_, 'a, StaticMemberExpression<'a>> {
     fn write(&self, f: &mut JsFormatter<'_, 'a>) {
-        write_non_computed_member(self.object(), self.optional(), self.property(), false, f);
+        write_non_computed_member(self.object(), self.optional(), self.property(), f);
     }
 }
 
 /// `a.#b` is laid out the same as `a.b`.
 impl<'a> FormatWrite<'a> for AstNode<'_, 'a, PrivateFieldExpression<'a>> {
     fn write(&self, f: &mut JsFormatter<'_, 'a>) {
-        write_non_computed_member(self.object(), self.optional(), self.field(), true, f);
+        write_non_computed_member(self.object(), self.optional(), self.field(), f);
     }
 }
 
@@ -55,7 +55,6 @@ fn write_non_computed_member<'b, 'a, P: GetSpan>(
     object: AstNode<'b, 'a, Expression<'a>>,
     optional: bool,
     property: AstNode<'b, 'a, P>,
-    property_is_private: bool,
     f: &mut JsFormatter<'_, 'a>,
 ) where
     AstNode<'b, 'a, P>: Format<'a, JsFormatContext<'a>>,
@@ -66,21 +65,14 @@ fn write_non_computed_member<'b, 'a, P: GetSpan>(
         let start = f.elements().len();
         write!(f, [object]);
         f.elements()[start..].has_label(LabelId::of(JsLabels::MemberChain))
+            && !has_non_null_assertion(&object)
     };
     write_boundary_after_object(object.span(), f);
     let property_start = property.span().start;
     // The member expression itself
     let member = property.parent();
 
-    match layout(
-        &object,
-        property_start,
-        property_is_private,
-        member,
-        is_member_chain,
-        object_is_cast_target,
-        f,
-    ) {
+    match layout(&object, property_start, member, is_member_chain, object_is_cast_target, f) {
         StaticMemberLayout::NoBreak => {
             let format_no_break = format_with(|f| write!(f, [operator_token(optional), property]));
 
@@ -112,6 +104,18 @@ fn write_non_computed_member<'b, 'a, P: GetSpan>(
     }
 }
 
+fn has_non_null_assertion(object: &Expression<'_>) -> bool {
+    let member = match object {
+        Expression::TSNonNullExpression(_) => return true,
+        Expression::ChainExpression(chain) => match &chain.expression {
+            ChainElement::TSNonNullExpression(_) => return true,
+            element => element.as_member_expression(),
+        },
+        _ => object.as_member_expression(),
+    };
+    member.is_some_and(|member| has_non_null_assertion(member.object()))
+}
+
 #[derive(Debug, Copy, Clone)]
 enum StaticMemberLayout {
     /// Forces that there's no line break between the object, operator, and member
@@ -130,7 +134,6 @@ fn operator_token(optional: bool) -> &'static str {
 fn layout<'a>(
     object: &Expression<'a>,
     property_start: u32,
-    property_is_private: bool,
     member: &AstNodes<'_, 'a>,
     is_member_chain: bool,
     object_is_cast_target: bool,
@@ -160,14 +163,14 @@ fn layout<'a>(
 
             false
         }
-        _ => parent.is_member_expression(),
+        _ => parent.is_member_expression() && !is_cast_target(member.span(), f),
     };
 
     // `a.b` stays together unless it is the object of another member; `this.b`, `super.b` and `a.#b` can break.
     if !is_nested
         && !object_is_cast_target
-        && !property_is_private
         && matches!(object, Expression::Identifier(_))
+        && matches!(member, AstNodes::StaticMemberExpression(_))
     {
         return StaticMemberLayout::NoBreak;
     }
