@@ -330,21 +330,21 @@ fn write_comments_behind_last_parameter<'a>(
         // Behind a line comment it would need a line of its own
         && comments.all_comments_in_range(parameter.end, list.span.end).len() == 0
     {
-        block_comments_in_front_of_body(list, f)
+        block_comments_in_front_of_body(list.span.end, f)
     } else {
         &[]
     };
     write!(f, FormatTrailingComments::Comments(comments));
 }
 
-/// Those behind the `)` up to the end of the line. A line comment goes into the body,
+/// Those behind the `)` or the return type up to the end of the line. A line comment goes into the body,
 /// and a type comment stays in front of it.
-fn block_comments_in_front_of_body<'a>(
-    list: &FormalParameters<'_>,
+pub fn block_comments_in_front_of_body<'a>(
+    signature_end: u32,
     f: &JsFormatter<'_, 'a>,
 ) -> &'a [Comment] {
     let comments = f.context().comments();
-    let run = comments.end_of_line_comments_after(list.span.end);
+    let run = comments.end_of_line_comments_after(signature_end);
     let count = run
         .iter()
         .take_while(|comment| {
@@ -368,7 +368,10 @@ pub fn write_comments_behind_empty_parameters(
     }
     let Some(return_type) = return_type else {
         if has_body {
-            write!(f, FormatTrailingComments::Comments(block_comments_in_front_of_body(list, f)));
+            write!(
+                f,
+                FormatTrailingComments::Comments(block_comments_in_front_of_body(list.span.end, f))
+            );
         }
         return;
     };

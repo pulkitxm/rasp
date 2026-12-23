@@ -48,7 +48,10 @@ use crate::{
 
 use super::{
     FormatReturnType, FormatTypeAnnotation, FormatWrite,
-    parameters::{write_comments_behind_empty_parameters, write_comments_in_front_of_parameters},
+    parameters::{
+        block_comments_in_front_of_body, write_comments_behind_empty_parameters,
+        write_comments_in_front_of_parameters,
+    },
     type_parameters::{FormatTSTypeParameters, FormatTSTypeParametersOptions},
 };
 
@@ -934,6 +937,12 @@ pub fn format_grouped_parameters_with_return_type_for_method<'a>(
         }
 
         write!(f, [format_return_type]);
+        if let Some(return_type) = &return_type
+            && matches!(params.parent(), AstNodes::Function(function) if function.body.is_some())
+        {
+            let comments = block_comments_in_front_of_body(return_type.span.end, f);
+            write!(f, FormatTrailingComments::Comments(comments));
+        }
     }))
     .fmt(f);
 }

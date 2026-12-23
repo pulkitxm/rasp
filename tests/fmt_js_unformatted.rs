@@ -4294,6 +4294,29 @@ function f(// c
 a) {}
 ";
 
+const COMMENTS_BEHIND_THE_RETURN_TYPE_OF_A_METHOD: &str = "class A { f(): T /* c */
+{ b } }
+class A { f(): T /* c */ // d
+{ b } }
+class A { f(): T /* c */ { b } }
+class A { f(a: B): T /* c */
+{ b } }
+class A { get f(): T | U /* c */
+{ b } }
+class A { f(): { a: b } /* c */
+{ b } }
+x = { f(): T /* c */
+{ b } }
+x = { get f(): T /* c */
+{ } }
+class A { f(): T /* c */
+{ } }
+class A { f(): T // c
+{ } }
+class A { f(): T /** @type {T} */
+{ b } }
+";
+
 const SHORT_CHAINS: &str = "res.status(401).json({ aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa: 1, bbbbbbbbbbbbbbbbbbbbbbbbbbbbbb: 2 });
 const a = { b: jest.fn().mockReturnValue({ aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa: () => 1, bbbbbbbbbbbbbbbbbbbb: 2 }) };
 this.a(1).json({ aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa: 1, bbbbbbbbbbbbbbbbbbbbbbbbbbbbbb: 2 });
@@ -5642,6 +5665,11 @@ fn an_arrow_chain_behind_a_parenthesis_is_not_indented() {
 #[test]
 fn a_type_comment_among_others_stays_with_the_first_parameter() {
     assert_matches_prettier("a.js", TYPE_COMMENTS_AMONG_OTHERS);
+}
+
+#[test]
+fn a_comment_behind_the_return_type_of_a_method_stays_on_its_line() {
+    assert_matches_prettier("a.ts", COMMENTS_BEHIND_THE_RETURN_TYPE_OF_A_METHOD);
 }
 
 fn assert_keeps(name: &str, source: &str) {
