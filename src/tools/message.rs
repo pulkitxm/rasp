@@ -1,6 +1,7 @@
 use std::sync::OnceLock;
 
 const LONGEST: usize = 400;
+const LONGEST_CAUSE: usize = 200;
 
 pub(crate) fn message(text: &str) -> String {
     if verbose() {
@@ -20,10 +21,7 @@ fn summary(text: &str) -> String {
         .lines()
         .filter(|line| !line.trim().is_empty())
         .collect();
-    let error = lines
-        .iter()
-        .position(|line| starts_with(line, "error:") || starts_with(line, "error["))
-        .unwrap_or(0);
+    let error = lines.iter().position(|line| is_error(line)).unwrap_or(0);
     let mut told = lines
         .iter()
         .skip(error)
@@ -44,17 +42,105 @@ fn summary(text: &str) -> String {
         message.push(' ');
         message.push_str(&place);
     }
-    if let Some((end, _)) = message.char_indices().nth(LONGEST) {
-        message.truncate(end);
-        message.push_str("...");
+    let mut causes = causes(lines.get(error..).unwrap_or_default());
+    causes.retain(|cause| !message.ends_with(cause.as_str()));
+    shortened(&message, &causes)
+}
+
+fn shortened(message: &str, causes: &[String]) -> String {
+    let told = |causes: &[String]| {
+        std::iter::once(message)
+            .chain(causes.iter().map(String::as_str))
+            .collect::<Vec<_>>()
+            .join(": ")
+    };
+    let whole = told(causes);
+    if whole.chars().count() <= LONGEST {
+        return whole;
     }
-    message
+    let Some(root) = causes.last() else {
+        return cut(&whole, LONGEST);
+    };
+    let root = cut(root, LONGEST_CAUSE);
+    let first = cut(message, LONGEST - root.chars().count());
+    format!("{first}: {root}")
+}
+
+fn cut(text: &str, longest: usize) -> String {
+    text.char_indices()
+        .nth(longest)
+        .and_then(|(end, _)| text.get(..end))
+        .map_or_else(|| text.to_owned(), |start| format!("{start}..."))
+}
+
+fn causes(lines: &[&str]) -> Vec<String> {
+    let mut causes: Vec<String> = Vec::new();
+    let mut wanted = false;
+    let mut inside = false;
+    let mut list = false;
+    for (index, line) in lines.iter().enumerate() {
+        let text = line.trim();
+        if let Some(cause) = strip_caused_by(line) {
+            inside = cause.is_empty();
+            wanted = inside;
+            list = inside;
+            if !inside {
+                causes.push(cause.to_owned());
+            }
+            continue;
+        }
+        if !line.starts_with(char::is_whitespace) {
+            if !causes.is_empty() || (index > 0 && is_error(line)) {
+                break;
+            }
+            inside = false;
+            continue;
+        }
+        if !inside {
+            continue;
+        }
+        if is_snippet(text) {
+            wanted = true;
+            continue;
+        }
+        let numbered = numbered(text).filter(|_| list);
+        list = numbered.is_some();
+        if wanted || list {
+            causes.push(numbered.unwrap_or(text).to_owned());
+            wanted = false;
+        }
+    }
+    causes.dedup();
+    causes
+}
+
+fn strip_caused_by(line: &str) -> Option<&str> {
+    let start = "Caused by:";
+    starts_with(line, start)
+        .then(|| line.trim_start().get(start.len()..))
+        .flatten()
+        .map(str::trim)
+}
+
+fn is_snippet(text: &str) -> bool {
+    text.trim_start_matches(|c: char| c.is_ascii_digit())
+        .trim_start()
+        .starts_with('|')
+}
+
+fn numbered(text: &str) -> Option<&str> {
+    let (number, cause) = text.split_once(": ")?;
+    (!number.is_empty() && number.bytes().all(|byte| byte.is_ascii_digit())).then_some(cause)
 }
 
 fn starts_with(line: &str, prefix: &str) -> bool {
     line.trim_start()
         .get(..prefix.len())
         .is_some_and(|start| start.eq_ignore_ascii_case(prefix))
+}
+
+fn is_error(line: &str) -> bool {
+    starts_with(line, "error:") || starts_with(line, "error[")
 }
 
 fn is_noise(line: &str) -> bool {
@@ -113,6 +199,62 @@ mod tests {
             ),
             "error: failed to parse manifest at `Cargo.toml`"
         );
+    }
+
+    #[test]
+    fn the_cause_of_an_error_is_kept() {
+        for (text, told) in [
+            (
+                "error: failed to download `cfg-if v1.0.0`\n\nCaused by:\n  attempting to make an HTTP request, but --offline was specified\n",
+                "error: failed to download `cfg-if v1.0.0`: attempting to make an HTTP request, but --offline was specified",
+            ),
+            (
+                "    Updating crates.io index\nerror: failed to get `a` as a dependency of package `b v0.1.0 (/b)`\n\nCaused by:\n  failed to load source for dependency `a`\n\nCaused by:\n  unable to update /a\n\nCaused by:\n  No such file or directory (os error 2)\n",
+                "error: failed to get `a` as a dependency of package `b v0.1.0 (/b)`: failed to load source for dependency `a`: unable to update /a: No such file or directory (os error 2)",
+            ),
+            (
+                "error: failed to parse manifest at `/b/Cargo.toml`\r\n\r\nCaused by:\r\n  TOML parse error at line 1, column 9\r\n    |\r\n  1 | [package\r\n    |         ^\r\n  unclosed table, expected `]`\r\n",
+                "error: failed to parse manifest at `/b/Cargo.toml`: TOML parse error at line 1, column 9: unclosed table, expected `]`",
+            ),
+            (
+                "Error: Cannot load config\n\nCaused by:\n    0: cannot read a.toml\n    1: Permission denied (os error 13)\n",
+                "Error: Cannot load config: cannot read a.toml: Permission denied (os error 13)",
+            ),
+            (
+                "java.lang.RuntimeException: no\n\tat a.B.c(B.java:1)\nCaused by: java.io.IOException: disk full\n\tat a.D.e(D.java:2)\n\t... 23 more\n",
+                "java.lang.RuntimeException: no: java.io.IOException: disk full",
+            ),
+            (
+                "error: a\n\nCaused by:\n  one\nerror: b\n\nCaused by:\n  two\n",
+                "error: a: one",
+            ),
+            ("error: a\nerror: b\n\nCaused by:\n  two\n", "error: a"),
+            (
+                "error: build failed\n\nCaused by:\n  process exited with 101\n  --- stderr\n  stack backtrace:\n     0: std::panicking::begin\n     1: core::ops::call_once\n",
+                "error: build failed: process exited with 101",
+            ),
+            ("error: a\nCaused by:\n", "error: a"),
+            ("Caused by:\n  b\n", "Caused by: b"),
+        ] {
+            assert_eq!(summary(text), told, "{text}");
+        }
+    }
+
+    #[test]
+    fn a_long_message_still_ends_with_the_first_cause_of_all() {
+        let told = summary(&format!(
+            "error: {}\n\nCaused by:\n  {}\n\nCaused by:\n  no space left on device\n",
+            "a".repeat(300),
+            "b".repeat(300)
+        ));
+        assert!(told.ends_with(": no space left on device"), "{told}");
+        assert!(told.starts_with("error: aaa"), "{told}");
+        let told = summary(&format!(
+            "error: {}\n\nCaused by:\n  {}\n",
+            "a".repeat(900),
+            "\u{e9}".repeat(900)
+        ));
+        assert!(told.chars().count() <= 410, "{told}");
     }
 
     #[test]

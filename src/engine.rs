@@ -491,7 +491,14 @@ pub(crate) fn is_excluded_dir(start: &Path, dir: &Path) -> bool {
 }
 
 fn is_pruned_dir(start: &Path, dir: &Path, vendored: bool) -> bool {
-    is_pruned_name(start, dir, vendored) || dir.join(walk::VIRTUALENV).is_file()
+    is_pruned_name(start, dir, vendored) || is_virtualenv(dir)
+}
+
+fn is_virtualenv(dir: &Path) -> bool {
+    dir.join(walk::VIRTUALENV).is_file()
+        && ["bin", "Scripts", "lib", "Lib"]
+            .iter()
+            .any(|name| dir.join(name).is_dir())
 }
 
 fn is_pruned_name(start: &Path, dir: &Path, vendored: bool) -> bool {
@@ -499,7 +506,7 @@ fn is_pruned_name(start: &Path, dir: &Path, vendored: bool) -> bool {
         let name = name.to_string_lossy();
         (DEFAULT_EXCLUDES.contains(&name.as_ref())
             && !(OUTPUT_DIRS.contains(&name.as_ref())
-                && (in_source_tree(start, dir) || is_jvm_package(dir)))
+                && (in_source_tree(start, dir) || is_jvm_package(dir) || holds_source(dir)))
             && !(matches!(name.as_ref(), "out" | "target") && holds_tracked_sources(dir)))
             || (!vendored && is_vendored(dir))
     })
@@ -553,18 +560,49 @@ fn in_source_tree(start: &Path, dir: &Path) -> bool {
         .is_some_and(|inside| inside.components().any(|part| part.as_os_str() == "src"))
 }
 
-fn holds_tracked_sources(dir: &Path) -> bool {
-    let Ok(dir) = std::path::absolute(dir) else {
-        return false;
-    };
-    if dir.with_file_name("package.json").is_file() {
+fn holds_source(dir: &Path) -> bool {
+    if dir.join("CACHEDIR.TAG").is_file() {
         return false;
     }
-    dir.ancestors()
+    if dir.join("Cargo.toml").is_file() || dir.join("__init__.py").is_file() {
+        return true;
+    }
+    let mut loose = HashSet::new();
+    for entry in std::fs::read_dir(dir).into_iter().flatten().flatten() {
+        let path = entry.path();
+        if entry.file_type().is_ok_and(|kind| kind.is_dir()) {
+            if path.join("Cargo.toml").is_file() {
+                return true;
+            }
+        } else if path
+            .extension()
+            .is_some_and(|ext| ext == "rs" || ext == "swift" || ext == "dart")
+        {
+            _ = loose.insert(entry.file_name().into_encoded_bytes());
+        }
+    }
+    !loose.is_empty()
+        && git_index(dir).is_some_and(|(index, rel)| {
+            let start = format!("{rel}/");
+            tracked(&index, &start).any(|name| {
+                name.get(start.len()..)
+                    .is_some_and(|name| loose.contains(name))
+            })
+        })
+}
+
+fn holds_tracked_sources(dir: &Path) -> bool {
+    !dir.with_file_name("package.json").is_file()
+        && git_index(dir).is_some_and(|(index, rel)| tracks_folder(&index, &rel))
+}
+
+fn git_index(dir: &Path) -> Option<(Vec<u8>, String)> {
+    let dir = std::path::absolute(dir).ok()?;
+    let top = dir
+        .ancestors()
         .skip(1)
-        .find(|ancestor| ancestor.join(".git").exists())
-        .and_then(|top| Some((std::fs::read(index_file(top)?).ok()?, relative(top, &dir))))
-        .is_some_and(|(index, rel)| tracks_folder(&index, &rel))
+        .find(|ancestor| ancestor.join(".git").exists())?;
+    Some((std::fs::read(index_file(top)?).ok()?, relative(top, &dir)))
 }
 
 fn index_file(top: &Path) -> Option<PathBuf> {
@@ -578,16 +616,30 @@ fn index_file(top: &Path) -> Option<PathBuf> {
 }
 
 fn tracks_folder(index: &[u8], rel: &str) -> bool {
-    memchr::memmem::find_iter(index, format!("{rel}/").as_bytes()).any(|at| {
-        let length = at
-            .checked_sub(2)
-            .and_then(|flags| index.get(flags..at)?.try_into().ok())
-            .map(|flags| usize::from(u16::from_be_bytes(flags) & 0x0fff));
-        let name = index
-            .get(at..)
-            .and_then(|rest| memchr::memchr(0, rest))
-            .map(|end| end.min(0x0fff));
-        length.is_some() && length == name
+    tracked(index, &format!("{rel}/")).next().is_some()
+}
+
+fn tracked<'a>(index: &'a [u8], start: &'a str) -> impl Iterator<Item = &'a [u8]> {
+    let is_extended = index.get(4..8) == Some(&[0, 0, 0, 3]);
+    memchr::memmem::find_iter(index, start.as_bytes()).filter_map(move |at| {
+        let flags = |before: usize| -> Option<u16> {
+            let bytes = index.get(at.checked_sub(before)?..)?.first_chunk()?;
+            Some(u16::from_be_bytes(*bytes))
+        };
+        let is_entry = |before: usize| {
+            [20, 32].iter().any(|digest| {
+                at.checked_sub(before + digest + 16)
+                    .and_then(|mode| index.get(mode..)?.first_chunk())
+                    .is_some_and(|mode| matches!(mode, [0, 0, 0x81 | 0xa0 | 0xe0, _]))
+            })
+        };
+        let rest = index.get(at..)?;
+        let name = rest.get(..memchr::memchr(0, rest)?)?;
+        let is_length = |flags: u16| usize::from(flags & 0x0fff) == name.len().min(0x0fff);
+        let is_plain = is_entry(2) && is_length(flags(2)?);
+        let is_long =
+            || is_entry(4) && flags(4).is_some_and(|flags| flags & 0x4000 != 0 && is_length(flags));
+        (is_plain || (is_extended && is_long())).then_some(name)
     })
 }
 
@@ -1268,6 +1320,128 @@ mod tests {
             .map(|path| super::relative(root, path))
             .collect();
         assert_eq!(files, ["app.py", "envs/readme.md"]);
+    }
+
+    #[test]
+    fn a_source_folder_with_a_stray_pyvenv_file_is_not_a_virtualenv() {
+        assert_eq!(
+            collected(&[
+                ("pkg/pyvenv.cfg", "home = /usr/bin\n"),
+                ("pkg/core/app.py", "x = 1\n"),
+                ("posix/pyvenv.cfg", "home = /usr/bin\n"),
+                ("posix/bin/tool.py", "y = 2\n"),
+                ("windows/pyvenv.cfg", "home = C:/Python\n"),
+                ("windows/Scripts/tool.py", "z = 3\n"),
+            ]),
+            ["pkg/core/app.py", "pkg/pyvenv.cfg"]
+        );
+    }
+
+    #[test]
+    fn a_python_package_named_like_an_output_folder_is_source() {
+        let source = "x = 1\n";
+        assert_eq!(
+            collected(&[
+                ("coverage/__init__.py", source),
+                ("coverage/parser.py", source),
+                ("tool/build/__init__.py", source),
+                ("tool/build/steps/run.py", source),
+                ("build/lib/tool/__init__.py", source),
+                ("dist/tool.py", source),
+                ("node_modules/__init__.py", source),
+            ]),
+            [
+                "coverage/__init__.py",
+                "coverage/parser.py",
+                "tool/build/__init__.py",
+                "tool/build/steps/run.py"
+            ]
+        );
+    }
+
+    fn collected(files: &[(&str, &str)]) -> Vec<String> {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        for (path, text) in files {
+            let file = root.join(path);
+            std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+            std::fs::write(file, text).unwrap();
+        }
+        collect_files(root, &[], &Config::default())
+            .unwrap()
+            .iter()
+            .map(|path| super::relative(root, path))
+            .collect()
+    }
+
+    #[test]
+    fn a_path_inside_another_path_is_not_an_index_entry() {
+        let entry = |mode: [u8; 4], flags: &[u16], name: &str| {
+            let mut bytes = vec![0; 24];
+            bytes.extend(mode);
+            bytes.extend([7; 32]);
+            bytes.extend(flags.iter().flat_map(|flags| flags.to_be_bytes()));
+            bytes.extend(name.as_bytes());
+            bytes.extend([0; 4]);
+            bytes
+        };
+        let index = |version: u8, entries: &[Vec<u8>]| {
+            let mut bytes = b"DIRC\0\0\0".to_vec();
+            bytes.push(version);
+            bytes.extend([0, 0, 0, 1]);
+            bytes.extend(entries.concat());
+            bytes
+        };
+        let length = |name: &str| u16::try_from(name.len()).unwrap();
+        let file = [0, 0, 0x81, 0xa4];
+        let plain = "out/tool.rs";
+        assert!(super::tracks_folder(
+            &index(2, &[entry(file, &[length(plain)], plain)]),
+            "out"
+        ));
+        let extended = [length(plain) | 0x4000, 0x4000];
+        assert!(super::tracks_folder(
+            &index(3, &[entry(file, &extended, plain)]),
+            "out"
+        ));
+        for (parent, name) in [
+            ("app/x/", format!("out/{}.c", "a".repeat(41))),
+            ("app/", format!("out/{}", "a".repeat(43))),
+        ] {
+            let nested = format!("{parent}{name}");
+            for version in [2, 3] {
+                assert!(
+                    !super::tracks_folder(
+                        &index(version, &[entry(file, &[length(&nested)], &nested)]),
+                        "out"
+                    ),
+                    "{nested} in version {version}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn a_large_index_is_read_once_for_a_folder_of_generated_files() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut index = b"DIRC".to_vec();
+        for number in 0..200_000 {
+            let name = format!("some/deep/folder/of/the/project/file{number}.rs");
+            index.extend([0; 60]);
+            index.extend(u16::try_from(name.len()).unwrap().to_be_bytes());
+            index.extend(name.as_bytes());
+            index.extend([0; 4]);
+        }
+        std::fs::create_dir_all(dir.path().join(".git")).unwrap();
+        std::fs::write(dir.path().join(".git/index"), index).unwrap();
+        let build = dir.path().join("gen/build");
+        std::fs::create_dir_all(&build).unwrap();
+        for number in 0..3000 {
+            std::fs::write(build.join(format!("made{number}.rs")), "").unwrap();
+        }
+        let started = std::time::Instant::now();
+        assert!(!super::holds_source(&build));
+        assert!(started.elapsed() < std::time::Duration::from_secs(20));
     }
 
     #[test]

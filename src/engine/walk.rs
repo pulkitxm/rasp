@@ -246,7 +246,7 @@ impl Inside<'_> {
 
     fn list(&self, folder: &Folder, is_start: bool) -> Option<Listed> {
         let dir = folder.path.as_path();
-        let is_virtualenv = || !is_start && dir.join(VIRTUALENV).is_file();
+        let is_virtualenv = || !is_start && super::is_virtualenv(dir);
         let names = match self.names(dir) {
             Ok(names) => names,
             Err(_) if is_virtualenv() => return None,
@@ -357,7 +357,7 @@ fn is_hidden(entry: &std::fs::DirEntry) -> bool {
 mod tests {
     use std::sync::Mutex;
 
-    use super::super::{is_excluded_dir, is_pruned_name, walk_by};
+    use super::super::{is_excluded_dir, is_pruned_name, is_virtualenv, walk_by};
     use super::*;
 
     const NAMES: &[&str] = &[
@@ -436,6 +436,9 @@ mod tests {
         }
         if depth > 0 && dice.below(15) == 0 {
             std::fs::write(dir.join(VIRTUALENV), "").unwrap();
+            if dice.below(4) > 0 {
+                std::fs::create_dir_all(dir.join("lib")).unwrap();
+            }
         }
         for _ in 0..dice.below(7) {
             let path = dir.join(dice.pick(NAMES));
@@ -479,9 +482,7 @@ mod tests {
                         .any(|target| target.starts_with(path) || path.starts_with(target));
                 let is_dir = entry.file_type().is_some_and(|kind| kind.is_dir());
                 in_scope
-                    && !(is_dir
-                        && (is_pruned_name(&from, path, vendored)
-                            || path.join(VIRTUALENV).is_file()))
+                    && !(is_dir && (is_pruned_name(&from, path, vendored) || is_virtualenv(path)))
             })
             .build_parallel()
             .run(|| {

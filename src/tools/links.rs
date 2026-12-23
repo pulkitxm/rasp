@@ -126,6 +126,8 @@ struct Span {
     column: usize,
 }
 
+const NEEDS_SITE_ROOT: &str = "Cannot resolve root-relative link";
+
 fn rule(status: &str) -> &'static str {
     if status.starts_with("File not found") {
         "links/missing-file"
@@ -342,6 +344,10 @@ pub(crate) fn lint(
                     .span
                     .as_ref()
                     .map_or((1, 1), |span| (span.line, span.column));
+                if entry.status.text.contains(NEEDS_SITE_ROOT) {
+                    found.push(super::unchecked::site_link(path.clone(), line, column));
+                    continue;
+                }
                 found.push(Found {
                     rule: rule.to_owned(),
                     severity: Severity::Error,

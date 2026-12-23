@@ -25,6 +25,7 @@ mod sql;
 pub(crate) mod swift;
 pub(crate) mod terraform;
 pub(crate) mod tool_key;
+mod unchecked;
 
 pub(crate) use self::cfamily::CppLint;
 pub(crate) use self::golang::GoFormat;
@@ -396,7 +397,7 @@ pub(crate) fn linter(path: &Path) -> Option<Linter> {
     if kotlin::is_kotlin(name) {
         return Some(Linter::Ktlint);
     }
-    if dart::is_dart(name) {
+    if dart::is_dart(name) || dart::is_dart_config(name) {
         return Some(Linter::Dart);
     }
     if rust::is_rust(name) {
@@ -890,7 +891,11 @@ fn run_fixers(
         }),
         (Linter::Swiftlint, &swift::fix),
         (Linter::Ktlint, &kotlin::fix),
-        (Linter::Dart, &dart::fix),
+        (Linter::Dart, &|root, files| {
+            let is_code = |file: &&PathBuf| file.extension().is_some_and(|ext| ext == "dart");
+            let code: Vec<PathBuf> = files.iter().filter(is_code).cloned().collect();
+            dart::fix(root, &code)
+        }),
         (Linter::Mago, &php::fix),
         (Linter::Rubocop, &ruby::fix),
     ];
@@ -951,6 +956,9 @@ pub(crate) fn lint(
         };
         failures.push((linter, error));
     }
+    let unchecked = unchecked::take(&mut found, |tool, path| {
+        plan.engine_level(tool, path) != Severity::Off
+    });
     let mut texts: BTreeMap<String, (String, LineIndex)> = BTreeMap::new();
     for mut item in found {
         item.rule = reported_rule(config, item.rule);
@@ -992,6 +1000,7 @@ pub(crate) fn lint(
         .map(|(linter, error)| ToolFailure::new(linter.tool(), error))
         .collect();
     let mut warnings = missing_runtimes(files);
+    warnings.extend(unchecked);
     warnings.extend(cfamily::missing_headers(root, config, &outcome.diagnostics));
     warnings.extend(jobs_warning);
     Ok((outcome, failures, warnings))
@@ -1091,6 +1100,18 @@ pub(crate) fn walk(roots: &[PathBuf]) -> impl Iterator<Item = PathBuf> {
         _ = builder
             .hidden(false)
             .filter_entry(|entry| entry.file_name() != ".git");
+    })
+}
+
+pub(crate) fn walk_sources(roots: &[PathBuf]) -> impl Iterator<Item = PathBuf> {
+    paths(roots, |builder| {
+        _ = builder.hidden(false).filter_entry(|entry| {
+            let hidden = entry.file_name().as_encoded_bytes().starts_with(b".");
+            entry.depth() == 0
+                || !hidden
+                || !entry.file_type().is_some_and(|kind| kind.is_dir())
+                || !engine::is_excluded_dir(entry.path(), entry.path())
+        });
     })
 }
 

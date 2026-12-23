@@ -86,6 +86,97 @@ fn a_vendored_path_given_on_the_command_line_is_checked() {
 }
 
 #[test]
+fn an_output_folder_with_rust_swift_or_dart_source_is_checked() {
+    let dir = tempfile::tempdir().unwrap_or_else(|error| panic!("{error}"));
+    let root = dir.path();
+    let manifest = "[package]\nname = \"tool\"\nversion = \"0.1.0\"\nedition = \"2024\"\n";
+    let tag = "Signature: 8a477f597d28d172789f06886806bc55\n";
+    for (rel, text, tracked) in [
+        ("app/build/helper.rs", "pub fn  help() {}\n", true),
+        ("app/build/data.json", UNFORMATTED_JSON, false),
+        ("build/tool/Cargo.toml", manifest, false),
+        ("build/tool/data.json", UNFORMATTED_JSON, false),
+        ("tests/coverage/data.json", UNFORMATTED_JSON, false),
+        ("tests/coverage/case.swift", "", true),
+        ("lib/target/data.json", UNFORMATTED_JSON, false),
+        ("lib/target/target.dart", "", true),
+        ("xtask/coverage/Cargo.toml", manifest, false),
+        ("xtask/coverage/data.json", UNFORMATTED_JSON, false),
+        ("site/build/data.json", UNFORMATTED_JSON, false),
+        ("site/coverage/data.json", UNFORMATTED_JSON, false),
+        ("target/debug/data.json", UNFORMATTED_JSON, false),
+        ("generated/build/bindings.rs", "pub fn  raw() {}\n", false),
+        ("generated/build/data.json", UNFORMATTED_JSON, false),
+        ("generated/dist/api.dart", "", false),
+        ("generated/dist/data.json", UNFORMATTED_JSON, false),
+        ("generated/out/api.swift", "", false),
+        ("generated/out/data.json", UNFORMATTED_JSON, false),
+        ("tagged/target/CACHEDIR.TAG", tag, false),
+        ("tagged/target/crate/Cargo.toml", manifest, false),
+        ("tagged/target/data.json", UNFORMATTED_JSON, false),
+        ("near/build/helper.rs.txt", "", true),
+        ("near/build/helper.rs", "pub fn  help() {}\n", false),
+        ("near/build/data.json", UNFORMATTED_JSON, false),
+    ] {
+        let path = root.join(rel);
+        if let Some(parent) = path.parent() {
+            std::fs::create_dir_all(parent).unwrap_or_else(|error| panic!("{error}"));
+        }
+        std::fs::write(path, text).unwrap_or_else(|error| panic!("{error}"));
+        if !root.join(".git").exists() {
+            git(root, &["init", "-q"]);
+        }
+        if tracked {
+            git(root, &["add", "-f", rel]);
+        }
+    }
+    let text = check(root, &["."]);
+    for source in [
+        "app/build",
+        "build/tool",
+        "tests/coverage",
+        "lib/target",
+        "xtask/coverage",
+    ] {
+        assert!(
+            text.contains(&format!("{source}/data.json")),
+            "{source}: {text}"
+        );
+    }
+    for output in [
+        "site/build",
+        "site/coverage",
+        "target/debug",
+        "generated/",
+        "tagged/",
+        "near/",
+    ] {
+        assert!(!text.contains(output), "{output}: {text}");
+    }
+    git(root, &["add", "-f", "generated/build/bindings.rs"]);
+    git(
+        root,
+        &[
+            "update-index",
+            "--skip-worktree",
+            "generated/build/bindings.rs",
+        ],
+    );
+    let text = check(root, &["."]);
+    assert!(text.contains("generated/build/data.json"), "{text}");
+    assert!(!text.contains("generated/dist"), "{text}");
+}
+
+fn git(root: &Path, args: &[&str]) {
+    let status = Command::new("git")
+        .args(args)
+        .current_dir(root)
+        .status()
+        .unwrap_or_else(|error| panic!("{error}"));
+    assert!(status.success(), "git {args:?}");
+}
+
+#[test]
 fn a_java_or_kotlin_package_with_a_vendored_name_is_source() {
     let dir = project(None);
     let sources = [

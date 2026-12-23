@@ -61,14 +61,30 @@ pub(crate) fn target() -> String {
 }
 
 fn libc(root: &Path, arch: &str) -> &'static str {
-    let musl = root.join(format!("lib/libc.musl-{arch}.so.1")).exists();
     let glibc = [
         format!("lib64/ld-linux-{}.so.2", arch.replace('_', "-")),
         format!("lib/ld-linux-{arch}.so.1"),
     ]
     .iter()
-    .any(|loader| root.join(loader).exists());
-    if musl || !glibc { "musl" } else { "gnu" }
+    .any(|loader| is_glibc_loader(&root.join(loader)));
+    if glibc { "gnu" } else { "musl" }
+}
+
+fn is_glibc_loader(loader: &Path) -> bool {
+    let library = |path: &Path| {
+        let path = std::fs::canonicalize(path).ok()?;
+        let name = path.to_string_lossy();
+        (!name.contains("musl") && !name.contains("compat")).then_some(path)
+    };
+    library(loader).is_some_and(|loader| {
+        if loader.to_string_lossy().contains("nix-ld") {
+            return true;
+        }
+        let folder = loader.parent().unwrap_or(&loader);
+        [folder.to_path_buf(), folder.with_file_name("lib64")]
+            .iter()
+            .any(|folder| library(&folder.join("libc.so.6")).is_some())
+    })
 }
 
 fn tools_dir() -> Result<PathBuf> {
@@ -310,7 +326,9 @@ mod tests {
     use std::io::{Error, ErrorKind};
     use std::time::Duration;
 
-    use super::{BUSY_RETRIES, libc, retry_while_busy};
+    #[cfg(unix)]
+    use super::libc;
+    use super::{BUSY_RETRIES, retry_while_busy};
 
     fn counted<T>(
         attempts: &Cell<u32>,
@@ -322,42 +340,125 @@ mod tests {
         })
     }
 
+    #[cfg(unix)]
     #[test]
     fn the_libc_is_read_from_the_installed_loaders() {
-        let glibc = "lib64/ld-linux-x86-64.so.2";
-        for (system, files, expected) in [
-            ("Debian", &[glibc][..], "gnu"),
+        let x86 = "usr/lib/x86_64-linux-gnu/ld-linux-x86-64.so.2";
+        let debian = [x86, "usr/lib/x86_64-linux-gnu/libc.so.6"];
+        let to_debian = ("lib64/ld-linux-x86-64.so.2", x86);
+        let musl = "lib/ld-musl-x86_64.so.1";
+        let alpine = ("lib/libc.musl-x86_64.so.1", musl);
+        for (system, arch, files, links, expected) in [
+            ("Debian", "x86_64", &debian[..], &[to_debian][..], "gnu"),
             (
-                "Debian with the musl package",
-                &[glibc, "lib/ld-musl-x86_64.so.1"],
+                "Debian with a link for musl programs",
+                "x86_64",
+                &[debian[0], debian[1], musl],
+                &[to_debian, alpine],
                 "gnu",
             ),
             (
-                "Alpine",
-                &["lib/ld-musl-x86_64.so.1", "lib/libc.musl-x86_64.so.1"],
+                "Fedora",
+                "x86_64",
+                &["lib64/ld-linux-x86-64.so.2", "lib64/libc.so.6"],
+                &[],
+                "gnu",
+            ),
+            (
+                "Debian on arm64",
+                "aarch64",
+                &[
+                    "usr/lib/aarch64-linux-gnu/ld-linux-aarch64.so.1",
+                    "usr/lib/aarch64-linux-gnu/libc.so.6",
+                ],
+                &[(
+                    "lib/ld-linux-aarch64.so.1",
+                    "usr/lib/aarch64-linux-gnu/ld-linux-aarch64.so.1",
+                )],
+                "gnu",
+            ),
+            (
+                "Fedora on arm64",
+                "aarch64",
+                &["usr/lib/ld-linux-aarch64.so.1", "usr/lib64/libc.so.6"],
+                &[("lib/ld-linux-aarch64.so.1", "usr/lib/ld-linux-aarch64.so.1")],
+                "gnu",
+            ),
+            ("Alpine", "x86_64", &[musl], &[alpine], "musl"),
+            (
+                "Alpine with gcompat",
+                "x86_64",
+                &[musl, "lib/ld-linux-x86-64.so.2"],
+                &[
+                    alpine,
+                    ("lib64/ld-linux-x86-64.so.2", "lib/ld-linux-x86-64.so.2"),
+                ],
                 "musl",
             ),
             (
-                "Alpine with gcompat",
-                &["lib/libc.musl-x86_64.so.1", glibc],
+                "Alpine with the old libc6-compat",
+                "x86_64",
+                &[musl],
+                &[
+                    alpine,
+                    ("lib64/ld-linux-x86-64.so.2", musl),
+                    ("lib/libc.so.6", musl),
+                ],
                 "musl",
             ),
-            ("an image with no loader", &[], "musl"),
+            (
+                "Alpine with a foreign glibc package",
+                "x86_64",
+                &[
+                    musl,
+                    "usr/glibc-compat/lib/ld-linux-x86-64.so.2",
+                    "usr/glibc-compat/lib/libc.so.6",
+                ],
+                &[
+                    alpine,
+                    (
+                        "lib64/ld-linux-x86-64.so.2",
+                        "usr/glibc-compat/lib/ld-linux-x86-64.so.2",
+                    ),
+                ],
+                "musl",
+            ),
+            (
+                "NixOS with the loader that only prints an error",
+                "x86_64",
+                &["nix/store/stub-ld/libexec/stub-ld"],
+                &[(
+                    "lib64/ld-linux-x86-64.so.2",
+                    "nix/store/stub-ld/libexec/stub-ld",
+                )],
+                "musl",
+            ),
+            (
+                "NixOS with nix-ld",
+                "x86_64",
+                &["nix/store/nix-ld-2.0.4/libexec/nix-ld"],
+                &[(
+                    "lib64/ld-linux-x86-64.so.2",
+                    "nix/store/nix-ld-2.0.4/libexec/nix-ld",
+                )],
+                "gnu",
+            ),
+            ("an image with no loader", "x86_64", &[], &[], "musl"),
         ] {
-            let root = tempfile::tempdir().unwrap_or_else(|error| panic!("{error}"));
-            for file in files {
+            let root = tempfile::tempdir().unwrap();
+            let at = |file: &str| {
                 let path = root.path().join(file);
-                std::fs::create_dir_all(path.parent().unwrap_or(&path))
-                    .and_then(|()| std::fs::write(&path, ""))
-                    .unwrap_or_else(|error| panic!("{error}"));
+                std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+                path
+            };
+            for file in files {
+                std::fs::write(at(file), "").unwrap();
             }
-            assert_eq!(libc(root.path(), "x86_64"), expected, "{system}");
+            for (link, target) in links {
+                std::os::unix::fs::symlink(root.path().join(target), at(link)).unwrap();
+            }
+            assert_eq!(libc(root.path(), arch), expected, "{system}");
         }
-        let arm = tempfile::tempdir().unwrap_or_else(|error| panic!("{error}"));
-        std::fs::create_dir_all(arm.path().join("lib"))
-            .and_then(|()| std::fs::write(arm.path().join("lib/ld-linux-aarch64.so.1"), ""))
-            .unwrap_or_else(|error| panic!("{error}"));
-        assert_eq!(libc(arm.path(), "aarch64"), "gnu", "Debian on arm64");
     }
 
     #[test]
