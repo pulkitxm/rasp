@@ -1,5 +1,5 @@
 use crate::code_content::{CodeContent, CodeToken, Kind, Reading, Strings, Unordered};
-use crate::syntax::Raw;
+use crate::syntax::{Raw, TokenKind};
 
 const READING: Reading = Reading {
     strings: Strings::Joined,
@@ -17,12 +17,37 @@ pub fn check_same_code(expected: Raw<'_>, actual: Raw<'_>) -> Result<(), String>
     if expected.string_text != actual.string_text {
         return Err("the text of a string would change".to_owned());
     }
-    if let Some((expected, actual)) = first_difference(&expected.tokens, &actual.tokens) {
+    let (placed, printed) = (behind_operators(&expected), behind_operators(&actual));
+    if let Some((expected, actual)) = first_difference(&placed, &printed) {
         return Err(format!(
             "a comment would move from {expected} to {actual}"
         ));
     }
     Ok(())
+}
+
+fn behind_operators<'a>(content: &CodeContent<'a>) -> Vec<CodeToken<'a>> {
+    let mut tokens = Vec::with_capacity(content.tokens.len());
+    let mut comments = Vec::new();
+    for token in &content.tokens {
+        if token.kind == Kind::Comment {
+            comments.push(*token);
+            continue;
+        }
+        if !is_infix(token) {
+            tokens.append(&mut comments);
+        }
+        tokens.push(*token);
+    }
+    tokens.append(&mut comments);
+    tokens
+}
+
+fn is_infix(token: &CodeToken<'_>) -> bool {
+    matches!(
+        token.kind,
+        Kind::Operator(TokenKind::BinaryOperator | TokenKind::InfixQuestionMark)
+    ) || matches!(token.text, "=" | ":" | "as" | "is")
 }
 
 fn of_kind<'a>(content: &CodeContent<'a>, comments: bool) -> Vec<CodeToken<'a>> {
@@ -52,7 +77,7 @@ fn first_difference<T: PartialEq + std::fmt::Display>(
 mod tests {
     use super::*;
     use crate::arena::Arena;
-    use crate::syntax::{SyntaxKind, SyntaxNode, TokenKind, TriviaPiece};
+    use crate::syntax::{SyntaxKind, SyntaxNode, TriviaPiece};
 
     struct Builder<'a>(&'a Arena);
 
@@ -185,5 +210,28 @@ mod tests {
         };
         let comment = [TriviaPiece::BlockComment("/* c */")];
         assert!(check_same_code(pair(&comment, &[]), pair(&[], &comment)).is_err());
+    }
+
+    #[test]
+    fn a_comment_may_cross_only_an_infix_operator() {
+        let arena = Arena::new();
+        let build = Builder(&arena);
+        let comment = [TriviaPiece::LineComment("// c")];
+        let item = |kind, operator, before: bool| {
+            let empty: &[TriviaPiece<'static>] = &[];
+            let first = build.token(TokenKind::Identifier, "a", empty);
+            let operator = build.token(kind, operator, if before { &comment } else { empty });
+            let second = build.token(
+                TokenKind::Identifier,
+                "b",
+                if before { empty } else { &comment },
+            );
+            let tokens = [Some(first), Some(operator), Some(second)];
+            build.0.raw_layout(SyntaxKind::CodeBlockItem, &tokens)
+        };
+        let or = TokenKind::BinaryOperator;
+        assert!(check_same_code(item(or, "||", true), item(or, "||", false)).is_ok());
+        let not = TokenKind::PrefixOperator;
+        assert!(check_same_code(item(not, "!", true), item(not, "!", false)).is_err());
     }
 }
