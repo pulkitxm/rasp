@@ -79,16 +79,21 @@ pub(super) fn check(
 
 /// The host reads the code as statements, holding a `;` ([`ExpressionRoot::reads_as_statements`]),
 /// and its leftmost node starts a declaration or a block there (`function`, `class`, `{`, `let [`),
-/// which the expression is not (`function () { a(); }`).
+/// which the expression is not (`{ a() { b(); } }`).
+///
+/// A leading function is the handler itself to Vue, which reads no other form of it that way in every version:
+/// Vue 2 never calls one in parens and does not compile one on a line of its own, Vue 3 reads one that holds a `;` as statements.
 fn starts_declaration_as_statements(
     program: &Program<'_>,
     expression: &Expression<'_>,
     source: Range<usize>,
 ) -> bool {
-    if !program.source_text[source.clone()].contains(';') {
+    let leftmost = ExpressionLeftSide::leftmost(expression);
+    let is_function =
+        matches!(leftmost, Expression::FunctionExpression(function) if !function.generator);
+    if !is_function && !program.source_text[source.clone()].contains(';') {
         return false;
     }
-    let leftmost = ExpressionLeftSide::leftmost(expression);
     // In parens in the source (`(function () {})()`), it starts no statement
     if skip_trivia(program, &source, source.start) != leftmost.span().start as usize {
         return false;
