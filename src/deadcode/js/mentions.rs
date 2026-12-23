@@ -14,6 +14,24 @@ use super::{is_script, rel_path};
 use crate::skipped::is_excluded;
 
 const BATCH: usize = 256;
+const LOOKS_AT: &[&str] = &[
+    "--collectCoverageFrom",
+    "--exclude",
+    "--ignore",
+    "--include",
+    "--watch",
+    "-w",
+];
+const INJECTED: &[&str] = &[
+    "@babel/runtime",
+    "@babel/runtime-corejs2",
+    "@babel/runtime-corejs3",
+    "@swc/helpers",
+    "core-js",
+    "core-js-pure",
+    "regenerator-runtime",
+    "tslib",
+];
 const LONGEST_COMMAND: usize = 4096;
 const NEAR: usize = 200;
 const NOT_RUN: &[&str] = &[
@@ -87,6 +105,7 @@ const FILLED_FOLDERS: &[&str] = &[
     "config",
     "cypress",
     "e2e",
+    "javascripts",
     "migrations",
     "packs",
     "seeders",
@@ -160,6 +179,7 @@ const COVERERS: &[&str] = &[
     ".babelrc",
     ".nycrc",
     "babel.",
+    "codegen.",
     "dependabot.",
     "jest.",
     "nyc.",
@@ -359,6 +379,19 @@ fn needed_dependencies<'d>(
             _ = needed.entry(&dependency.package).or_insert(&text.path);
         }
     }
+    for (manifest, _, name) in &plan.dependencies {
+        let is_going = |name: &str| plan.dependencies.iter().any(|(_, _, other)| other == name);
+        let types_of = name
+            .strip_prefix("@types/")
+            .map(|name| match name.split_once("__") {
+                Some((scope, name)) => format!("@{scope}/{name}"),
+                None => name.to_owned(),
+            });
+        let is_global = |name: String| !is_going(&name) && !has_dependency(manifest, &name);
+        if INJECTED.contains(&name.as_str()) || types_of.is_some_and(is_global) {
+            _ = needed.entry(name).or_insert(manifest);
+        }
+    }
     loop {
         let more: Vec<(&str, &PathBuf)> = dependencies
             .iter()
@@ -390,6 +423,26 @@ fn needed_dependencies<'d>(
         needed.extend(more);
     }
     needed
+}
+
+fn has_dependency(manifest: &Path, name: &str) -> bool {
+    let manifest = crate::engine::read_text(manifest)
+        .ok()
+        .and_then(|text| serde_json::from_str::<Json>(&text).ok());
+    manifest.is_some_and(|manifest| {
+        [
+            "dependencies",
+            "devDependencies",
+            "peerDependencies",
+            "optionalDependencies",
+        ]
+        .iter()
+        .any(|section| {
+            manifest
+                .get(section)
+                .is_some_and(|all| all.get(name).is_some())
+        })
+    })
 }
 
 fn dependency(manifest: &Path, name: &str) -> Dependency {
@@ -457,6 +510,7 @@ fn is_filled(top: &Path, path: &Path) -> bool {
     folders
         .split('/')
         .any(|step| FILLED_FOLDERS.contains(&step))
+        || format!("/{folders}/").contains("/app/javascript/")
 }
 
 fn has_framework(top: &Path, path: &Path, known: &mut HashMap<PathBuf, bool>) -> bool {
@@ -579,7 +633,8 @@ fn texts(
     unused: &HashSet<PathBuf>,
     removable: &[PathBuf],
 ) -> Vec<Text> {
-    let mut files: Vec<PathBuf> = ignore::WalkBuilder::new(top)
+    let mut found: Vec<Text> = Vec::new();
+    let mut files: BTreeSet<PathBuf> = ignore::WalkBuilder::new(top)
         .hidden(false)
         .require_git(false)
         .filter_entry(|entry| entry.file_name() != "node_modules" && entry.file_name() != ".git")
@@ -590,6 +645,9 @@ fn texts(
                 .ok()
         })
         .filter(|entry| {
+            if entry.path_is_symlink() {
+                found.extend(link(top, entry.path(), index));
+            }
             entry
                 .file_type()
                 .is_some_and(crate::engine::is_regular_file)
@@ -597,8 +655,23 @@ fn texts(
         .map(ignore::DirEntry::into_path)
         .filter(|path| names_code(path))
         .collect();
-    files.sort_by_cached_key(|path| (unused.contains(path), path.clone()));
-    let mut found: Vec<Text> = Vec::with_capacity(files.len());
+    let ignored = [
+        "ls-files",
+        "-z",
+        "--cached",
+        "--ignored",
+        "--exclude-standard",
+    ];
+    let ignored = crate::hooks::git::output(top, &ignored).unwrap_or_default();
+    files.extend(
+        String::from_utf8_lossy(&ignored)
+            .split('\0')
+            .filter(|name| !name.is_empty() && !name.contains("node_modules/"))
+            .map(|name| top.join(name))
+            .filter(|path| path.is_file() && names_code(path)),
+    );
+    let mut files: Vec<PathBuf> = files.into_iter().collect();
+    files.sort_by_cached_key(|path| unused.contains(path));
     let removable: HashSet<&PathBuf> = removable.iter().collect();
     for batch in files.chunks(BATCH) {
         let some: Vec<Text> = batch
@@ -617,6 +690,22 @@ fn texts(
         found.extend(some);
     }
     found
+}
+
+fn link(top: &Path, path: &Path, index: &Index<'_>) -> Option<Text> {
+    let place = std::fs::read_link(path).ok()?;
+    let place = place.to_string_lossy().replace('\\', "/");
+    let real = super::super::glob::absolute(path.parent().unwrap_or(top), &place);
+    let named: BTreeSet<usize> = numbered(index)
+        .filter(|(_, target)| target.path.starts_with(&real))
+        .map(|(at, _)| at)
+        .collect();
+    (!named.is_empty()).then(|| Text {
+        path: path.to_path_buf(),
+        body: Some("export *".to_owned()),
+        named,
+        dependencies: BTreeSet::new(),
+    })
 }
 
 fn read_text(
@@ -759,6 +848,9 @@ fn globs(path: &Path, body: &str) -> Vec<String> {
         || name.contains(".config.")
         || name.starts_with('.');
     let loads_all = is_builder || (is_script(path) && !covers);
+    if path.iter().any(|step| step == ".github") {
+        return Vec::new();
+    }
     let Some(quoted) = QUOTED.as_ref().filter(|_| is_config && !is_checker) else {
         return Vec::new();
     };
@@ -890,7 +982,8 @@ fn search(
         add_arguments(command, index, &mut found);
     }
     let is_builder = is_code && is_builder(path);
-    for glob in &parts.globs {
+    let mut seen = HashSet::new();
+    for glob in parts.globs.iter().filter(|glob| seen.insert(*glob)) {
         let within = (is_code && !is_builder && has_no_folder(glob)).then_some(folder);
         add_matches(glob, within, index, &mut found);
     }
@@ -988,6 +1081,14 @@ fn add_loaded(
     let from = path.parent().unwrap_or(index.top);
     for name in loaded::stems(body, is_code) {
         add_stem(&name, index, found);
+    }
+    for name in loaded::assets(body) {
+        add_stem(stem(name), index, found);
+    }
+    if is_script(path) && !index.analyzed.contains(path) {
+        for name in loaded::imports(body) {
+            add_stem(name, index, found);
+        }
     }
     if !index.tags.is_empty() {
         let targets = loaded::tags(body).into_iter();
@@ -1118,7 +1219,7 @@ fn add_named(
     let by_name = index.names.get(last).into_iter().flatten();
     let by_stem = [bare, stem(bare)]
         .into_iter()
-        .filter(|name| has_folder && !name.is_empty())
+        .filter(|name| (has_folder || is_built) && !name.is_empty())
         .filter_map(|name| index.stems.get(name))
         .flatten();
     let candidates: BTreeSet<usize> = by_name
@@ -1236,7 +1337,12 @@ fn add_arguments(command: &str, index: &Index<'_>, found: &mut BTreeSet<usize>) 
     let mut previous = "";
     for word in words(command) {
         let takes_folder = previous == RULES;
+        let (option, _) = word.split_once('=').unwrap_or((previous, ""));
+        let only_looks = LOOKS_AT.contains(&option);
         previous = word;
+        if only_looks {
+            continue;
+        }
         if word.contains('*') && !word.starts_with('!') && !is_checker {
             add_matches(word, None, index, found);
         } else if has_runner

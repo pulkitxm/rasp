@@ -1322,6 +1322,22 @@ fn common_hooks_keep_what_they_do() {
             vec!["run = \"npx lint-staged --config tools/a.json\""],
         ),
         (
+            husky,
+            "git diff --cached --name-only | grep -q x && echo ruff\necho tests\n".to_owned(),
+            vec!["set -e\ngit diff --cached --name-only | grep -q x && echo ruff\necho tests"],
+        ),
+        (
+            husky,
+            ". \"${0%/*}/common.sh\"\n".to_owned(),
+            vec!["uses `$0`"],
+        ),
+        (
+            config,
+            "default_install_hook_types: [pre-commit, pre-push, commit-msg]\nrepos:\n- repo: local\n  hooks:\n  - id: t\n    entry: run.sh\n    language: script\n"
+                .to_owned(),
+            vec!["[[hooks.pre-push.commands]]\nname = \"t\"\nrun = \"./run.sh {files}\"", "[[hooks.pre-commit.commands]]"],
+        ),
+        (
             ".huskyrc.yaml",
             "hooks:\n  pre-push: npm test\n".to_owned(),
             vec!["[[hooks.pre-push.commands]]\nrun = \"npm test\""],
@@ -1491,4 +1507,62 @@ fn a_hook_leaves_the_variables_of_the_shell_alone() {
     assert_eq!(code, Some(0), "{said}");
     assert!(said.contains("[own] [one] one"), "{said}");
     assert!(said.contains("a{1}.txt"), "{said}");
+}
+
+#[test]
+fn lint_staged_stays_when_rasp_would_do_something_else() {
+    for (name, text) in [
+        (
+            "a/package.json",
+            "{ \"lint-staged\": { \"*.css\": \"x\" } }\n",
+        ),
+        ("a/.lintstagedrc.json", "{ \"*.css\": \"x\" }\n"),
+        (
+            "package.json",
+            "{ \"lint-staged\": { \"src/*.js\": \"x\" } }\n",
+        ),
+        (
+            "package.json",
+            "{ \"lint-staged\": { \"!*.css\": \"x\" } }\n",
+        ),
+    ] {
+        let root = "{ \"lint-staged\": { \"*.js\": \"y\", \"src/**/*.js\": \"z\" } }\n";
+        let (_, said) = migrated(
+            &[
+                (".husky/pre-commit", "npx lint-staged\n"),
+                ("package.json", root),
+                (name, text),
+            ],
+            &["--dry-run"],
+        );
+        assert!(said.contains("run = \"npx lint-staged\""), "{text}: {said}");
+        assert!(
+            said.contains("so the hook still runs lint-staged"),
+            "{text}: {said}"
+        );
+    }
+}
+
+#[test]
+fn a_script_that_brings_husky_back_is_told() {
+    for script in [
+        "is-ci || husky install",
+        "npx husky install",
+        "cd .. && husky install web/.husky",
+    ] {
+        let package = format!("{{ \"scripts\": {{ \"prepare\": \"{script}\" }} }}\n");
+        let (project, said) = migrated(
+            &[
+                (".husky/pre-commit", "npm test\n"),
+                ("package.json", &package),
+            ],
+            &["--remove-sources"],
+        );
+        assert!(
+            said.contains("the `prepare` script in package.json still runs husky"),
+            "{script}: {said}"
+        );
+        let now = std::fs::read_to_string(project.root.join("package.json")).unwrap();
+        assert!(now.contains(script), "{now}");
+    }
 }

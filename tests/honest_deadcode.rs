@@ -966,220 +966,259 @@ const PLAIN: (&str, &str) = (
     "{ \"name\": \"a\", \"private\": true, \"main\": \"src/a.js\" }\n",
 );
 
+const NAMED: &[(&str, &str, &str)] = &[
+    (
+        "worker.js",
+        "Dockerfile",
+        "CMD [\"node\", \"/app/worker.js\"]\n",
+    ),
+    (
+        "src/worker.js",
+        "Dockerfile",
+        "CMD [\"node\", \"/app/worker.js\"]\n",
+    ),
+    ("src/used.js", "src/b/a.js", "import \"@/used.js\";\n"),
+    ("src/used.js", "src/b/a.js", "import \"#used\";\n"),
+    (
+        "used.js",
+        "src/a.js",
+        "run(path.join(ROOT, \"used.js\"));\n",
+    ),
+    ("s/my tool.js", "Makefile", "x:\n\tnode \"s/my tool.js\"\n"),
+    ("s/[id].js", "Makefile", "x:\n\tnode \"s/[id].js\"\n"),
+    ("s/Up.js", "Makefile", "x:\n\tnode s/up.js\n"),
+    (
+        "t/run.js",
+        "rasp.toml",
+        "[hooks.pre-commit]\ncommands = [{ run = \"node t/run.js\" }]\n",
+    ),
+    (
+        "t/run.js",
+        ".eslintrc.json",
+        "{ \"extends\": \"./t/run.js\" }\n",
+    ),
+    (
+        "t/run.js",
+        ".prettierrc",
+        "{ \"plugins\": [\"./t/run.js\"] }\n",
+    ),
+    (
+        "t/run.js",
+        "eslint.config.js",
+        "load(join(dir, \"t\", \"run.js\"));\n",
+    ),
+    (
+        "t/run.js",
+        "tools/package.json",
+        "{ \"scripts\": { \"x\": \"node ../t/run.js\" }, }\n",
+    ),
+    (
+        "src/rules/a.js",
+        "src/a.js",
+        "const load = (n) => require(`./rules/${n}`);\nload(1);\n",
+    ),
+    ("t/run.js", "x.sh", "eslint --rulesdir t src\n"),
+    ("src/w/index.js", "Procfile", "x: node src/w\n"),
+    ("app/javascript/channels/index.js", "x.txt", "\n"),
+    ("app/assets/javascripts/orders.js", "x.txt", "\n"),
+    (
+        "src/helpers.js",
+        "src/a.test.js",
+        "import { x } from \"helpers\";\n",
+    ),
+    (
+        "src/thing/index.js",
+        "src/a.test.js",
+        "require(\"thing\");\n",
+    ),
+    (
+        "lib/js/users.js",
+        "lib/js/b.erb",
+        "<%= javascript_include_tag 'users' %>\n",
+    ),
+    (
+        "lib/js/users.js",
+        "lib/js/main.css",
+        "/*\n *= require users\n */\n",
+    ),
+    (
+        "web/app.ts",
+        "web/index.html",
+        "<script src=\"app.js\"></script>\n",
+    ),
+    (
+        "src/background.ts",
+        "manifest.json",
+        "{ \"service_worker\": \"background.js\" }\n",
+    ),
+    (
+        "src/stores/a.js",
+        "vite.config.js",
+        "export default { plugins: [auto({ dirs: [\"src/stores\"] })] };\n",
+    ),
+    ("src/App.test.js", "x.txt", "\n"),
+    ("src/setupTests.js", "x.txt", "\n"),
+    ("e2e/a.js", "x.txt", "\n"),
+    ("webpack.mix.js", "x.txt", "\n"),
+    ("config-overrides.js", "x.txt", "\n"),
+    ("truffle-config.js", "x.txt", "\n"),
+    ("config/webpack/production.js", "x.txt", "\n"),
+    ("app/javascript/packs/application.js", "x.txt", "\n"),
+    ("api/a.js", "vercel.json", "{}\n"),
+    ("fns/a.js", "netlify.toml", "functions = \"fns\"\n"),
+    ("hook/index.js", "hook/function.json", "{}\n"),
+    (
+        "assets/controllers/a.js",
+        "src/a.js",
+        "start(require.context(\"@x/lazy!../assets/controllers\", true));\n",
+    ),
+    (
+        "src/build.js",
+        "src/a.js",
+        "load(require(\"./\" + name));\n",
+    ),
+    (
+        "src/x/msg-de.js",
+        "src/a.js",
+        "import(`./x/msg-${lang}.js`);\n",
+    ),
+    (
+        "src/commands/ping.js",
+        "src/a.js",
+        "glob(`${__dirname}/commands/*.js`);\n",
+    ),
+    (
+        "src/commands/ping.js",
+        "src/a.js",
+        "glob.sync(`${process.cwd()}/src/commands/**/*.js`);\n",
+    ),
+    (
+        "lambda/hello.js",
+        "src/a.js",
+        "make({ code: at(\"lambda\"), handler: \"hello.run\" });\n",
+    ),
+    (
+        "src/worker.ts",
+        "Dockerfile",
+        "CMD [\"node\", \"dist/worker\"]\n",
+    ),
+    ("src/worker.ts", "Procfile", "x: node dist/worker\n"),
+    (
+        "src/b/MyButton.vue",
+        "src/App.vue",
+        "<template><my-button /></template>\n",
+    ),
+    (
+        "src/entity/u.ts",
+        "src/a.js",
+        "source({ entities: [\"src/entity/*.ts\"] });\n",
+    ),
+    (
+        "db/migrations/a.js",
+        "knexfile.js",
+        "module.exports = { directory: \"./db/migrations\" };\n",
+    ),
+    (
+        "db/x/a.js",
+        ".sequelizerc",
+        "module.exports = { a: path.resolve(\"db\", \"x\") };\n",
+    ),
+    ("migrations/a.js", "x.txt", "\n"),
+    (
+        "src/plugins/a.js",
+        "src/a.js",
+        "app.register(load, { dir: path.join(__dirname, \"plugins\") });\n",
+    ),
+    (
+        "src/c/a.js",
+        "src/a.js",
+        "require(\"require-all\")(__dirname + \"/c\");\n",
+    ),
+    ("commands/a.js", "src/a.js", "loadAll(\"commands\");\n"),
+    (
+        "src/pages/a.js",
+        "webpack.config.js",
+        "module.exports = (n) => path.join(__dirname, \"src\", \"pages\", n + \".js\");\n",
+    ),
+    ("tests/a.js", "Makefile", "x:\n\tuvu tests\n"),
+    ("tests/a.js", "Makefile", "x:\n\ttestcafe chrome tests/\n"),
+    ("test/a.js", "Makefile", "x:\n\tnpx qunit\n"),
+    (
+        "handler.js",
+        "serverless.yml",
+        "functions:\n  a:\n    handler: handler.hello\n",
+    ),
+    ("lambda/main.js", "main.tf", "handler = \"main.run\"\n"),
+    (
+        "jobs/a.js",
+        "x.sh",
+        "find jobs -name \"*.js\" -exec node {} +\n",
+    ),
+    ("extra/go.js", "x.sh", "cd extra\nnode go\n"),
+    (
+        "src/w3.js",
+        "src/a.js",
+        "fork(path.join(__dirname, \"w3\"));\n",
+    ),
+    (
+        "src/jobs/w4.js",
+        "src/a.js",
+        "fork(path.join(__dirname, \"jobs\", \"w4\"));\n",
+    ),
+    (
+        "js/site.js",
+        "a.php",
+        "<?= $this->Html->script('site') ?>\n",
+    ),
+    (".vuepress/a.js", "x.txt", "\n"),
+    ("newrelic.js", "x.txt", "\n"),
+    ("src/_data/a.js", "x.txt", "\n"),
+    (
+        "src/r/a.js",
+        "src/a.js",
+        "glob.sync(\"./src/r/*.js\").forEach(load);\n",
+    ),
+    (
+        "src/r/a.js",
+        "src/a.js",
+        "glob.sync(path.join(__dirname, \"r/**/*.js\")).map(load);\n",
+    ),
+    (
+        "src/r/a.js",
+        "src/a.js",
+        "app.register(autoload, { dir: join(here, \"r\") });\n",
+    ),
+    (
+        "jobs/a.js",
+        "Dockerfile",
+        "RUN for f in jobs/*.js; do node $f; done\n",
+    ),
+    ("src/worker.ts", "Procfile", "x: node dist/worker.js\n"),
+    (
+        "t/gen.js",
+        "CMakeLists.txt",
+        "add_custom_command(COMMAND node gen.js)\n",
+    ),
+    (
+        "src/p/a.js",
+        "src/a.js",
+        "import(path.join(dir, \"p\", name + \".js\"));\n",
+    ),
+    (
+        "src/i18n/de.js",
+        "x.py",
+        "url = \"src/i18n/%s.js\" % name\n",
+    ),
+    (
+        "src/h.js",
+        "serverless.yml",
+        "functions:\n  a:\n    handler: src/h.handler\n",
+    ),
+];
+
 #[test]
 fn every_way_to_name_a_file_keeps_it() {
-    for (file, name, text) in [
-        (
-            "worker.js",
-            "Dockerfile",
-            "CMD [\"node\", \"/app/worker.js\"]\n",
-        ),
-        (
-            "src/worker.js",
-            "Dockerfile",
-            "CMD [\"node\", \"/app/worker.js\"]\n",
-        ),
-        ("src/used.js", "src/b/a.js", "import \"@/used.js\";\n"),
-        ("src/used.js", "src/b/a.js", "import \"#used\";\n"),
-        (
-            "used.js",
-            "src/a.js",
-            "run(path.join(ROOT, \"used.js\"));\n",
-        ),
-        ("s/my tool.js", "Makefile", "x:\n\tnode \"s/my tool.js\"\n"),
-        ("s/[id].js", "Makefile", "x:\n\tnode \"s/[id].js\"\n"),
-        ("s/Up.js", "Makefile", "x:\n\tnode s/up.js\n"),
-        (
-            "t/run.js",
-            "rasp.toml",
-            "[hooks.pre-commit]\ncommands = [{ run = \"node t/run.js\" }]\n",
-        ),
-        (
-            "t/run.js",
-            ".eslintrc.json",
-            "{ \"extends\": \"./t/run.js\" }\n",
-        ),
-        (
-            "t/run.js",
-            ".prettierrc",
-            "{ \"plugins\": [\"./t/run.js\"] }\n",
-        ),
-        (
-            "t/run.js",
-            "eslint.config.js",
-            "load(join(dir, \"t\", \"run.js\"));\n",
-        ),
-        (
-            "t/run.js",
-            "tools/package.json",
-            "{ \"scripts\": { \"x\": \"node ../t/run.js\" }, }\n",
-        ),
-        (
-            "src/rules/a.js",
-            "src/a.js",
-            "const load = (n) => require(`./rules/${n}`);\nload(1);\n",
-        ),
-        ("t/run.js", "x.sh", "eslint --rulesdir t src\n"),
-        ("src/w/index.js", "Procfile", "x: node src/w\n"),
-        ("src/App.test.js", "x.txt", "\n"),
-        ("src/setupTests.js", "x.txt", "\n"),
-        ("e2e/a.js", "x.txt", "\n"),
-        ("webpack.mix.js", "x.txt", "\n"),
-        ("config-overrides.js", "x.txt", "\n"),
-        ("truffle-config.js", "x.txt", "\n"),
-        ("config/webpack/production.js", "x.txt", "\n"),
-        ("app/javascript/packs/application.js", "x.txt", "\n"),
-        ("api/a.js", "vercel.json", "{}\n"),
-        ("fns/a.js", "netlify.toml", "functions = \"fns\"\n"),
-        ("hook/index.js", "hook/function.json", "{}\n"),
-        (
-            "assets/controllers/a.js",
-            "src/a.js",
-            "start(require.context(\"@x/lazy!../assets/controllers\", true));\n",
-        ),
-        (
-            "src/build.js",
-            "src/a.js",
-            "load(require(\"./\" + name));\n",
-        ),
-        (
-            "src/x/msg-de.js",
-            "src/a.js",
-            "import(`./x/msg-${lang}.js`);\n",
-        ),
-        (
-            "src/commands/ping.js",
-            "src/a.js",
-            "glob(`${__dirname}/commands/*.js`);\n",
-        ),
-        (
-            "src/commands/ping.js",
-            "src/a.js",
-            "glob.sync(`${process.cwd()}/src/commands/**/*.js`);\n",
-        ),
-        (
-            "lambda/hello.js",
-            "src/a.js",
-            "make({ code: at(\"lambda\"), handler: \"hello.run\" });\n",
-        ),
-        (
-            "src/worker.ts",
-            "Dockerfile",
-            "CMD [\"node\", \"dist/worker\"]\n",
-        ),
-        ("src/worker.ts", "Procfile", "x: node dist/worker\n"),
-        (
-            "src/b/MyButton.vue",
-            "src/App.vue",
-            "<template><my-button /></template>\n",
-        ),
-        (
-            "src/entity/u.ts",
-            "src/a.js",
-            "source({ entities: [\"src/entity/*.ts\"] });\n",
-        ),
-        (
-            "db/migrations/a.js",
-            "knexfile.js",
-            "module.exports = { directory: \"./db/migrations\" };\n",
-        ),
-        (
-            "db/x/a.js",
-            ".sequelizerc",
-            "module.exports = { a: path.resolve(\"db\", \"x\") };\n",
-        ),
-        ("migrations/a.js", "x.txt", "\n"),
-        (
-            "src/plugins/a.js",
-            "src/a.js",
-            "app.register(load, { dir: path.join(__dirname, \"plugins\") });\n",
-        ),
-        (
-            "src/c/a.js",
-            "src/a.js",
-            "require(\"require-all\")(__dirname + \"/c\");\n",
-        ),
-        ("commands/a.js", "src/a.js", "loadAll(\"commands\");\n"),
-        (
-            "src/pages/a.js",
-            "webpack.config.js",
-            "module.exports = (n) => path.join(__dirname, \"src\", \"pages\", n + \".js\");\n",
-        ),
-        ("tests/a.js", "Makefile", "x:\n\tuvu tests\n"),
-        ("tests/a.js", "Makefile", "x:\n\ttestcafe chrome tests/\n"),
-        ("test/a.js", "Makefile", "x:\n\tnpx qunit\n"),
-        (
-            "handler.js",
-            "serverless.yml",
-            "functions:\n  a:\n    handler: handler.hello\n",
-        ),
-        ("lambda/main.js", "main.tf", "handler = \"main.run\"\n"),
-        (
-            "jobs/a.js",
-            "x.sh",
-            "find jobs -name \"*.js\" -exec node {} +\n",
-        ),
-        ("extra/go.js", "x.sh", "cd extra\nnode go\n"),
-        (
-            "src/w3.js",
-            "src/a.js",
-            "fork(path.join(__dirname, \"w3\"));\n",
-        ),
-        (
-            "src/jobs/w4.js",
-            "src/a.js",
-            "fork(path.join(__dirname, \"jobs\", \"w4\"));\n",
-        ),
-        (
-            "js/site.js",
-            "a.php",
-            "<?= $this->Html->script('site') ?>\n",
-        ),
-        (".vuepress/a.js", "x.txt", "\n"),
-        ("newrelic.js", "x.txt", "\n"),
-        ("src/_data/a.js", "x.txt", "\n"),
-        (
-            "src/r/a.js",
-            "src/a.js",
-            "glob.sync(\"./src/r/*.js\").forEach(load);\n",
-        ),
-        (
-            "src/r/a.js",
-            "src/a.js",
-            "glob.sync(path.join(__dirname, \"r/**/*.js\")).map(load);\n",
-        ),
-        (
-            "src/r/a.js",
-            "src/a.js",
-            "app.register(autoload, { dir: join(here, \"r\") });\n",
-        ),
-        (
-            "jobs/a.js",
-            "Dockerfile",
-            "RUN for f in jobs/*.js; do node $f; done\n",
-        ),
-        ("src/worker.ts", "Procfile", "x: node dist/worker.js\n"),
-        (
-            "t/gen.js",
-            "CMakeLists.txt",
-            "add_custom_command(COMMAND node gen.js)\n",
-        ),
-        (
-            "src/p/a.js",
-            "src/a.js",
-            "import(path.join(dir, \"p\", name + \".js\"));\n",
-        ),
-        (
-            "src/i18n/de.js",
-            "x.py",
-            "url = \"src/i18n/%s.js\" % name\n",
-        ),
-        (
-            "src/h.js",
-            "serverless.yml",
-            "functions:\n  a:\n    handler: src/h.handler\n",
-        ),
-    ] {
+    for &(file, name, text) in NAMED {
         let main = if name == "src/b/a.js" {
             "import \"./b/a.js\";\n"
         } else {
@@ -1903,6 +1942,15 @@ fn a_config_that_only_names_the_folder_of_code_keeps_nothing() {
             "{ \"compilerOptions\": { \"rootDir\": \"src\" } }\n",
         ),
         ("vercel.json", "{ \"outputDirectory\": \"src\" }\n"),
+        (
+            ".github/workflows/b.yml",
+            "on:\n  push:\n    paths: ['src/**/*.js']\n",
+        ),
+        (
+            "codegen.ts",
+            "export default { documents: [\"src/**/*.js\"] };\n",
+        ),
+        ("Makefile", "x:\n\tnodemon --watch 'src/**/*.js' lib/b.js\n"),
     ] {
         let (project, said) = fixed(
             &[
@@ -1928,4 +1976,72 @@ fn only_what_was_asked_for_is_told() {
         &["--fix", "--include", "dependencies"],
     );
     assert!(!said.contains("unused export"), "{said}");
+}
+
+#[test]
+fn packages_that_tools_need_without_an_import_stay() {
+    let manifest = "{ \"name\": \"a\", \"private\": true, \"main\": \"src/a.js\", \"devDependencies\": { \"core-js\": \"1\", \"@types/chrome\": \"1\", \"@types/left-pad\": \"1\", \"left-pad\": \"1\" } }\n";
+    let names = ["core-js", "@types/chrome", "@types/left-pad", "left-pad"];
+    let installed = names.map(|name| {
+        (
+            format!("node_modules/{name}/package.json"),
+            format!("{{ \"name\": \"{name}\" }}\n"),
+        )
+    });
+    let mut files = vec![("package.json", manifest), ("src/a.js", "\n")];
+    files.extend(
+        installed
+            .iter()
+            .map(|(path, text)| (path.as_str(), text.as_str())),
+    );
+    let (project, said) = fixed(&files, FIX);
+    let now = std::fs::read_to_string(project.0.path().join("package.json")).unwrap();
+    assert!(
+        now.contains("core-js") && now.contains("@types/chrome"),
+        "{now}{said}"
+    );
+    assert!(!now.contains("left-pad"), "{now}{said}");
+}
+
+#[test]
+fn a_file_that_an_ignored_but_tracked_script_runs_stays() {
+    let (project, said) = {
+        let project = Project::new(&[
+            ("package.json", PLAIN.1.as_bytes()),
+            ("src/a.js", b"\n"),
+            ("src/tool.js", b"\n"),
+            ("src/dead.js", b"\n"),
+            (".gitignore", b"own/\n"),
+            ("own/run.sh", b"node ../src/tool.js\n"),
+        ]);
+        for args in [&["init", "-q"][..], &["add", "-f", "own/run.sh"]] {
+            let done = Command::new("git")
+                .args(args)
+                .current_dir(project.0.path())
+                .status();
+            assert!(done.unwrap().success(), "git");
+        }
+        let (_, out, err) = project.deadcode(FIX);
+        (project, format!("{out}{err}"))
+    };
+    assert!(project.has("src/tool.js"), "{said}");
+    assert!(!project.has("src/dead.js"), "{said}");
+}
+
+#[cfg(unix)]
+#[test]
+fn a_file_that_a_link_leads_to_stays() {
+    let project = Project::new(&[
+        (".git/HEAD", b""),
+        ("package.json", PLAIN.1.as_bytes()),
+        ("src/a.js", b"\n"),
+        ("src/main-app.js", b"\n"),
+        ("src/dead.js", b"\n"),
+        ("public/index.html", b"<script src=\"./app.js\"></script>\n"),
+    ]);
+    std::os::unix::fs::symlink("../src/main-app.js", project.0.path().join("public/app.js"))
+        .unwrap();
+    let (_, out, err) = project.deadcode(FIX);
+    assert!(project.has("src/main-app.js"), "{out}{err}");
+    assert!(!project.has("src/dead.js"), "{out}{err}");
 }

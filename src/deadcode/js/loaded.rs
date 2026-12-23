@@ -1,3 +1,4 @@
+use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 use std::sync::LazyLock;
 
@@ -116,7 +117,27 @@ pub(super) fn prefixes(text: &str) -> Vec<&str> {
         .flat_map(|regex| regex.captures_iter(text))
         .filter_map(|found| found.iter().skip(1).flatten().next())
         .map(|start| start.as_str())
+        .collect::<BTreeSet<&str>>()
+        .into_iter()
         .collect()
+}
+
+pub(super) fn imports(text: &str) -> Vec<&str> {
+    static IMPORT: LazyLock<Option<Regex>> = LazyLock::new(|| {
+        Regex::new(r#"(?:from|import|require)\s*\(?\s*["']([\w@][\w./@-]*)["']"#).ok()
+    });
+    captures(&IMPORT, text)
+}
+
+pub(super) fn assets(text: &str) -> Vec<&str> {
+    static ASSET: LazyLock<Option<Regex>> = LazyLock::new(|| {
+        let tag = r#"(?:include|pack)_tag\s*\(?\s*:?["']?"#;
+        Regex::new(&format!(
+            r"(?:(?m:^)\s*(?://|\*|#)=\s*(?:require|link)\s+|{tag})([\w./-]+)"
+        ))
+        .ok()
+    });
+    captures(&ASSET, text)
 }
 
 pub(super) fn tags(text: &str) -> Vec<String> {
@@ -148,6 +169,8 @@ pub(super) fn loaded_folders(text: &str, is_code: bool) -> Vec<&str> {
     static CONTEXT: LazyLock<Option<Regex>> = LazyLock::new(|| {
         Regex::new(r#"(?-u:\b)require\.context\(\s*["'`](?:[^"'`]*!)?([\w./-]+)["'`]"#).ok()
     });
+    static DIRS: LazyLock<Option<Regex>> =
+        LazyLock::new(|| Regex::new(r"(?-u:\b)dirs\s*:\s*\[([^\]]*)\]").ok());
     static SETTING: LazyLock<Option<Regex>> = LazyLock::new(|| {
         let what = "(?:functions|handlers|commands|events|plugins|migrations|seeds|tasks|jobs)";
         let key = format!("{what}(?:[_-]?(?:dir|directory|folder|path))?");
@@ -157,7 +180,15 @@ pub(super) fn loaded_folders(text: &str, is_code: bool) -> Vec<&str> {
         .ok()
     });
     if is_code {
-        [captures(&LOAD, text), captures(&CONTEXT, text)].concat()
+        let listed = captures(&DIRS, text);
+        let listed = listed.into_iter().flat_map(|list| {
+            list.split(',')
+                .map(|name| name.trim().trim_matches(['"', '\'', '`']))
+                .map(|name| name.trim_end_matches(['*', '/']))
+        });
+        let mut found = [captures(&LOAD, text), captures(&CONTEXT, text)].concat();
+        found.extend(listed.filter(|name| !name.is_empty()));
+        found
     } else {
         captures(&SETTING, text)
     }
@@ -229,7 +260,7 @@ pub(super) fn folder(top: &Path, from: &Path, name: &str) -> Option<PathBuf> {
 
 #[cfg(test)]
 mod tests {
-    use super::{Joined, joined, loads_own_folder, prefixes, stems, tags};
+    use super::{Joined, assets, imports, joined, loads_own_folder, prefixes, stems, tags};
 
     #[test]
     fn joined_paths_are_put_together() {
@@ -310,6 +341,15 @@ mod tests {
         for text in ["require('./a')", "import(name)", "require('x' + n)"] {
             assert!(prefixes(text).is_empty(), "{text}");
         }
+    }
+
+    #[test]
+    fn imports_and_assets_are_found() {
+        let text = "import 'a'; import { b } from \"b/c\"; require('d'); import('./e');";
+        assert_eq!(imports(text), ["a", "b/c", "d"], "imports");
+        let text = "//= require users\n *= require site\n<%= javascript_include_tag 'admin' %>\nstylesheet_pack_tag(\"x/y\")";
+        assert_eq!(assets(text), ["users", "site", "admin", "x/y"], "assets");
+        assert!(assets("// require x").is_empty(), "comment");
     }
 
     #[test]

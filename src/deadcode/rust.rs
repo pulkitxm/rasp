@@ -508,7 +508,7 @@ impl Package {
         } else if is_pinned(entry) || shared.is_some_and(|entry| is_pinned_text(version_of(entry)))
         {
             Some("its version is pinned, which may be on purpose")
-        } else if self.has_macro_crate(name) {
+        } else if self.has_macro_crate(name) || name == "wasm-bindgen-futures" {
             Some("a macro crate for it may write its name")
         } else if has("features") || has("default-features") {
             Some("it may be there to choose its features")

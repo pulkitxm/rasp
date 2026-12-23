@@ -354,6 +354,20 @@ fn lint_staged_config(top: &Path, migration: &mut Migration) -> Result<Option<(J
 fn plain_globs(glob: &str) -> Option<Vec<String>> {
     static GROUP: std::sync::LazyLock<Option<Regex>> =
         std::sync::LazyLock::new(|| Regex::new(r"([?@])\(([^()]*)\)").ok());
+    let lone_star = glob
+        .split('/')
+        .rev()
+        .skip(1)
+        .any(|step| step != "**" && step.contains('*'))
+        || (glob.contains('/')
+            && !glob.contains("**/")
+            && glob
+                .rsplit('/')
+                .next()
+                .is_some_and(|name| name.contains('*')));
+    if lone_star || glob.starts_with('!') {
+        return None;
+    }
     let mut globs = vec![glob.to_owned()];
     while let Some(one) = globs.iter().find(|glob| glob.contains('(')).cloned() {
         let found = GROUP.as_ref()?.captures(&one)?;
@@ -371,6 +385,33 @@ fn plain_globs(glob: &str) -> Option<Vec<String>> {
     Some(globs)
 }
 
+fn nested_lint_staged(top: &Path) -> Option<String> {
+    let files = git::paths(
+        top,
+        &[
+            "ls-files",
+            "-z",
+            "--cached",
+            "--others",
+            "--exclude-standard",
+        ],
+    )
+    .ok()?;
+    files.into_iter().find(|path| {
+        let Some((_, name)) = path.rsplit_once('/') else {
+            return false;
+        };
+        name.starts_with(".lintstagedrc")
+            || name.starts_with("lint-staged.config.")
+            || (name == "package.json"
+                && crate::engine::read_text(top.join(path)).is_ok_and(|text| {
+                    text.contains("\"lint-staged\":")
+                        && serde_json::from_str::<Json>(&text)
+                            .is_ok_and(|package| package.get("lint-staged").is_some())
+                }))
+    })
+}
+
 fn lint_staged(top: &Path, migration: &mut Migration, hook: &str) -> Result<bool> {
     let Some((config, source)) = lint_staged_config(top, migration)? else {
         return Ok(false);
@@ -381,6 +422,12 @@ fn lint_staged(top: &Path, migration: &mut Migration, hook: &str) -> Result<bool
         );
         return Ok(false);
     };
+    if let Some(other) = nested_lint_staged(top) {
+        migration.note(format!(
+            "{other} has lint-staged rules of its own for its folder, so the hook still runs lint-staged; port them by hand"
+        ));
+        return Ok(false);
+    }
     let mut commands = Vec::new();
     for (pattern, tasks) in map {
         let tasks: Option<Vec<&str>> = match tasks {
@@ -545,13 +592,23 @@ fn shell_script(
         .map(str::trim)
         .filter(|line| !line.is_empty() && !line.starts_with('#'))
         .collect();
-    if lines.iter().all(|line| stands_alone(line)) {
+    let is_guard = |(at, line): (usize, &&str)| at + 1 < lines.len() && line.contains("&&");
+    let has_guard = lines.iter().enumerate().any(is_guard);
+    if !has_guard && lines.iter().all(|line| stands_alone(line)) {
         for line in lines {
             shell_line(top, migration, hook, line)?;
         }
         return Ok(());
     }
-    if origin != "husky" && script.contains("$0") {
+    if ["HUSKY_GIT_STDIN", "HUSKY_GIT_PARAMS"]
+        .iter()
+        .any(|name| script.contains(name))
+    {
+        migration.note(format!(
+            "{origin} {hook} uses a `HUSKY_GIT_` variable, which rasp does not set; read `$1` or the standard input there"
+        ));
+    }
+    if script.contains("${0") || (origin != "husky" && script.contains("$0")) {
         migration.notes.push(format!(
             "{origin} {hook} uses `$0`, which is the name of the hook in rasp and not the path of the script; check that line"
         ));
@@ -606,6 +663,28 @@ fn husky(top: &Path, migration: &mut Migration) -> Result<()> {
         {
             migration.sources.push(Source::PrepareScript);
         }
+        note_installers(top, migration)?;
+    }
+    Ok(())
+}
+
+fn note_installers(top: &Path, migration: &mut Migration) -> Result<()> {
+    let package = package_json(top)?;
+    let scripts = package
+        .as_ref()
+        .and_then(|package| package.get("scripts")?.as_object());
+    for (name, script) in scripts.into_iter().flatten() {
+        let script = script.as_str().unwrap_or_default();
+        let left = if name == "prepare" {
+            without_husky(script)
+        } else {
+            script.to_owned()
+        };
+        if left.contains("husky") {
+            migration.note(format!(
+                "the `{name}` script in package.json still runs husky, which takes the hooks away from rasp; remove husky from it"
+            ));
+        }
     }
     Ok(())
 }
@@ -620,7 +699,7 @@ fn without_husky(prepare: &str) -> String {
         return prepare.to_owned();
     }
     let parts: Vec<&str> = whole.split("&&").map(str::trim).collect();
-    if !parts.iter().any(is_husky) {
+    if !parts.iter().any(is_husky) || parts.iter().any(|part| part.starts_with("cd ")) {
         return prepare.to_owned();
     }
     let rest: Vec<&str> = parts.into_iter().filter(|part| !is_husky(part)).collect();
@@ -1426,10 +1505,19 @@ fn pre_commit(top: &Path, migration: &mut Migration) -> Result<()> {
     let doc: Yaml = serde_yaml_ng::from_str(&text).context("invalid .pre-commit-config.yaml")?;
     let default_stages = {
         let stages = yaml_list(&doc, "default_stages");
-        if stages.is_empty() {
+        let mut installed = yaml_list(&doc, "default_install_hook_types");
+        installed.retain(|hook| {
+            matches!(
+                hook.as_str(),
+                "pre-commit" | "pre-merge-commit" | "pre-push"
+            )
+        });
+        if !stages.is_empty() {
+            stages
+        } else if installed.is_empty() {
             vec!["pre-commit".to_owned()]
         } else {
-            stages
+            installed
         }
     };
     let repos = doc
@@ -1550,6 +1638,10 @@ fn pre_commit_hook(
             }
         } else if runs_here {
             let mut run = yaml_str(spec, "entry").unwrap_or_else(|| id.clone());
+            let is_file = yaml_str(spec, "language").is_some_and(|name| name.ends_with("script"));
+            if is_file && !run.starts_with(['.', '/']) {
+                run.insert_str(0, "./");
+            }
             for arg in &args {
                 run.push(' ');
                 run.push_str(&super::run::quote(arg));
