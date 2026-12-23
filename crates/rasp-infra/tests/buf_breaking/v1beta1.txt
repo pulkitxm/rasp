@@ -1,0 +1,27 @@
+-- both/buf.yaml --
+version: v1beta1
+build:
+  roots: [proto]
+breaking:
+  use: [FILE, WIRE]
+  except: [FIELD_SAME_TYPE]
+  ignore_only:
+    FIELD_SAME_NAME: [a.proto]
+-- new/proto/a.proto --
+syntax = "proto3";
+package a;
+message A {
+  int32 v = 1;
+}
+-- old/proto/a.proto --
+syntax = "proto3";
+package a;
+message A {
+  int32 w = 1;
+}
+message B {
+  int32 w = 1;
+}
+-- want --
+proto/a.proto:1:1-1:1: MESSAGE_NO_DELETE: Previously present message "B" was deleted from file.
+proto/a.proto:4:3-4:15: FIELD_SAME_JSON_NAME: Field "1" with name "v" on message "A" changed option "json_name" from "w" to "v".

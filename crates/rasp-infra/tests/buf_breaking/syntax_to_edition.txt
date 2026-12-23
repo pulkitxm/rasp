@@ -1,0 +1,35 @@
+-- new/a.proto --
+edition = "2023";
+package a;
+message A {
+  string s = 1;
+  repeated int32 r = 2;
+  B b = 3;
+  E e = 4;
+}
+message B {}
+enum E {
+  E_ZERO = 0;
+}
+-- old/a.proto --
+syntax = "proto2";
+package a;
+message A {
+  optional string s = 1;
+  repeated int32 r = 2;
+  optional B b = 3;
+  optional E e = 4;
+}
+message B {}
+enum E {
+  E_ZERO = 0;
+}
+-- both/buf.yaml --
+version: v2
+breaking:
+  use: [FILE, PACKAGE, WIRE, WIRE_JSON]
+-- want --
+a.proto:1:1-1:18: FILE_SAME_SYNTAX: File syntax changed from "proto2" to "editions".
+a.proto:4:3-4:16: FIELD_SAME_JAVA_UTF8_VALIDATION: Field "1" with name "s" on message "A" changed Java string UTF8 validation from "NONE" to "VERIFY".
+a.proto:4:3-4:16: FIELD_SAME_UTF8_VALIDATION: Field "1" with name "s" on message "A" changed UTF8 validation from NONE to VERIFY.
+a.proto:10:1-12:2: ENUM_SAME_TYPE: Enum "E" changed from closed to open.

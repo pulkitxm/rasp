@@ -1,0 +1,37 @@
+-- new/a.proto --
+syntax = "proto3";
+package a;
+message A {
+  int32 v = 1;
+}
+-- old/a.proto --
+syntax = "proto3";
+package a;
+message A {
+  int32 v = 1;
+}
+message B {
+  int32 v = 1;
+}
+-- old/b.proto --
+syntax = "proto3";
+package a;
+message C {
+  int32 v = 1;
+}
+-- both/buf.yaml --
+version: v2
+breaking:
+  use: [FILE, PACKAGE, WIRE, WIRE_JSON]
+-- new/c.proto --
+syntax = "proto3";
+package a;
+message B {
+  int64 v = 1;
+}
+-- want --
+:1:1-1:1: FILE_NO_DELETE: Previously present file "b.proto" was deleted.
+:1:1-1:1: PACKAGE_MESSAGE_NO_DELETE: Previously present message "C" was deleted from package "a".
+a.proto:1:1-1:1: MESSAGE_NO_DELETE: Previously present message "B" was deleted from file.
+c.proto:4:3-4:8: FIELD_SAME_TYPE: Field "1" with name "v" on message "B" changed type from "int32" to "int64".
+c.proto:4:3-4:8: FIELD_WIRE_JSON_COMPATIBLE_TYPE: Field "1" with name "v" on message "B" changed type from "int32" to "int64". See https://developers.google.com/protocol-buffers/docs/proto3#updating for wire compatibility rules and https://developers.google.com/protocol-buffers/docs/proto3#json for JSON compatibility rules.

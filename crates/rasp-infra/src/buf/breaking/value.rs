@@ -10,7 +10,7 @@ use super::super::eval::Item;
 use super::super::names::quote;
 use crate::proto::Keyword;
 
-const LARGE: i32 = 21;
+const LARGE: i32 = 6;
 const SMALL: i32 = -4;
 
 #[derive(Debug, Clone, PartialEq)]

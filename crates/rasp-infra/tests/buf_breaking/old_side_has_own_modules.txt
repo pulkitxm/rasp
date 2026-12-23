@@ -1,0 +1,23 @@
+-- old/a.proto --
+syntax = "proto3";
+package a;
+message A {
+  int32 v = 1;
+}
+message B {
+  int32 v = 1;
+}
+-- new/buf.yaml --
+version: v2
+modules:
+  - path: proto
+-- old/buf.yaml --
+version: v1
+-- new/proto/a.proto --
+syntax = "proto3";
+package a;
+message A {
+  int32 v = 1;
+}
+-- want --
+proto/a.proto:1:1-1:1: MESSAGE_NO_DELETE: Previously present message "B" was deleted from file.

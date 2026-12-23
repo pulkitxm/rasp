@@ -129,3 +129,48 @@ official! {
     rpc_same_values
     service_no_delete
 }
+
+official! {
+    default_formats
+    deprecated_rules
+    editions
+    group
+    import_changed
+    map_field
+    module_added
+    module_moved_file
+    module_rules
+    module_swapped
+    moved_between_packages
+    old_side_has_own_modules
+    old_side_has_own_rules
+    package_split
+    proto2_to_proto3
+    syntax_to_edition
+    type_with_scope
+    v1_workspace
+    v1beta1
+}
+
+#[test]
+fn a_module_less_cannot_be_compared() {
+    let modules = |names: &[&str]| -> Memory {
+        let list: String = names.iter().fold(String::new(), |mut list, name| {
+            _ = writeln!(list, "  - path: {name}");
+            list
+        });
+        let config = (
+            "buf.yaml".to_owned(),
+            format!("version: v2\nmodules:\n{list}"),
+        );
+        let files = names.iter().map(|name| {
+            let text = format!("syntax = \"proto3\";\npackage {name};\n");
+            (format!("{name}/{name}.proto"), text)
+        });
+        files.chain([config]).collect()
+    };
+    assert_eq!(
+        breaking(&modules(&["x"]), ".", &modules(&["x", "y"]), ".").err(),
+        Some("input contained 1 images, whereas against contained 2 images".to_owned())
+    );
+}

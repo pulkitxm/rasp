@@ -1,0 +1,58 @@
+-- new/a.proto --
+syntax = "proto2";
+package a;
+message A {
+  optional group Gr = 1 {
+    optional int32 x = 1;
+  }
+  optional int32 h = 2;
+  extensions 100 to 200, 300 to max;
+  reserved 50 to 60;
+  reserved "z";
+}
+extend A {
+  optional string e = 100;
+}
+-- old/a.proto --
+syntax = "proto2";
+package a;
+message A {
+  optional group Gr = 1 {
+    optional int64 x = 1;
+    required int32 y = 2;
+  }
+  optional group H = 2 {
+  }
+  extensions 100 to max;
+  reserved 50 to 70, 80;
+  reserved "z", "y";
+}
+extend A {
+  optional int32 e = 100;
+  optional string f = 101;
+}
+-- both/buf.yaml --
+version: v2
+breaking:
+  use: [FILE, PACKAGE, WIRE, WIRE_JSON]
+-- want --
+a.proto:1:1-1:1: EXTENSION_NO_DELETE: Previously present extension "f" was deleted from file.
+a.proto:1:1-1:1: PACKAGE_EXTENSION_NO_DELETE: Previously present extension "f" was deleted from package "a".
+a.proto:3:1-11:2: EXTENSION_MESSAGE_NO_DELETE: Previously present extension range "[100,max]" on message "A" is missing values: [201,299] were removed.
+a.proto:3:1-11:2: MESSAGE_NO_DELETE: Previously present message "A.H" was deleted from file.
+a.proto:3:1-11:2: PACKAGE_MESSAGE_NO_DELETE: Previously present message "A.H" was deleted from package "a".
+a.proto:3:1-11:2: RESERVED_MESSAGE_NO_DELETE: Previously present reserved name "y" on message "A" was deleted.
+a.proto:3:1-11:2: RESERVED_MESSAGE_NO_DELETE: Previously present reserved range "[50,70]" on message "A" is missing values: [61,70] were removed.
+a.proto:3:1-11:2: RESERVED_MESSAGE_NO_DELETE: Previously present reserved range "[80]" on message "A" is missing values: [80] were removed.
+a.proto:4:3-6:4: FIELD_NO_DELETE: Previously present field "2" with name "y" on message "Gr" was deleted.
+a.proto:4:3-6:4: FIELD_NO_DELETE_UNLESS_NAME_RESERVED: Previously present field "2" with name "y" on message "Gr" was deleted without reserving the name "y".
+a.proto:4:3-6:4: FIELD_NO_DELETE_UNLESS_NUMBER_RESERVED: Previously present field "2" with name "y" on message "Gr" was deleted without reserving the number "2".
+a.proto:4:3-6:4: MESSAGE_SAME_REQUIRED_FIELDS: Message "Gr" had required field "2" deleted. Required fields must always be sent, so if one side does not know about the required field, this will result in a breakage.
+a.proto:5:14-5:19: FIELD_SAME_TYPE: Field "1" with name "x" on message "Gr" changed type from "int64" to "int32".
+a.proto:5:14-5:19: FIELD_WIRE_JSON_COMPATIBLE_TYPE: Field "1" with name "x" on message "Gr" changed type from "int64" to "int32". See https://developers.google.com/protocol-buffers/docs/proto3#updating for wire compatibility rules and https://developers.google.com/protocol-buffers/docs/proto3#json for JSON compatibility rules.
+a.proto:7:12-7:17: FIELD_SAME_TYPE: Field "2" with name "h" on message "A" changed type from "group" to "int32".
+a.proto:7:12-7:17: FIELD_WIRE_COMPATIBLE_TYPE: Field "2" with name "h" on message "A" changed type from "group" to "int32". See https://developers.google.com/protocol-buffers/docs/proto3#updating for wire compatibility rules.
+a.proto:7:12-7:17: FIELD_WIRE_JSON_COMPATIBLE_TYPE: Field "2" with name "h" on message "A" changed type from "group" to "int32". See https://developers.google.com/protocol-buffers/docs/proto3#updating for wire compatibility rules and https://developers.google.com/protocol-buffers/docs/proto3#json for JSON compatibility rules.
+a.proto:13:12-13:18: FIELD_SAME_TYPE: Extension "100" with name "a.e" on message "a.A" changed type from "int32" to "string".
+a.proto:13:12-13:18: FIELD_WIRE_COMPATIBLE_TYPE: Extension "100" with name "a.e" on message "a.A" changed type from "int32" to "string". See https://developers.google.com/protocol-buffers/docs/proto3#updating for wire compatibility rules.
+a.proto:13:12-13:18: FIELD_WIRE_JSON_COMPATIBLE_TYPE: Extension "100" with name "a.e" on message "a.A" changed type from "int32" to "string". See https://developers.google.com/protocol-buffers/docs/proto3#updating for wire compatibility rules and https://developers.google.com/protocol-buffers/docs/proto3#json for JSON compatibility rules.

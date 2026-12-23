@@ -1,0 +1,167 @@
+-- both/buf.yaml --
+version: v2
+breaking:
+  use: [FILE, PACKAGE, WIRE, WIRE_JSON]
+-- new/double.proto --
+syntax = "proto2";
+package double;
+message M {
+  optional double f0 = 1 [default = 7];
+  optional double f1 = 2 [default = 7];
+  optional double f2 = 3 [default = 7];
+  optional double f3 = 4 [default = 7];
+  optional double f4 = 5 [default = 7];
+  optional double f5 = 6 [default = 7];
+  optional double f6 = 7 [default = 7];
+  optional double f7 = 8 [default = 7];
+  optional double f8 = 9 [default = 7];
+  optional double f9 = 10 [default = 7];
+  optional double f10 = 11 [default = 7];
+  optional double f11 = 12 [default = 7];
+  optional double f12 = 13 [default = 7];
+  optional double f13 = 14 [default = 7];
+  optional double f14 = 15 [default = 7];
+  optional double f15 = 16 [default = 7];
+  optional string s0 = 50 [default = "z"];
+  optional bytes b0 = 60 [default = "z"];
+  optional string s1 = 51 [default = "z"];
+  optional bytes b1 = 61 [default = "z"];
+  optional string s2 = 52 [default = "z"];
+  optional bytes b2 = 62 [default = "z"];
+  optional int64 i=80 [default=1]; optional uint64 u=81 [default=1]; optional bool t=82 [default=false];
+}
+-- old/double.proto --
+syntax = "proto2";
+package double;
+message M {
+  optional double f0 = 1 [default = 1234567.0];
+  optional double f1 = 2 [default = 100000.0];
+  optional double f2 = 3 [default = 1e21];
+  optional double f3 = 4 [default = 1e20];
+  optional double f4 = 5 [default = 123456789012345678901.0];
+  optional double f5 = 6 [default = 0.0001];
+  optional double f6 = 7 [default = 0.00001];
+  optional double f7 = 8 [default = 1.5e-7];
+  optional double f8 = 9 [default = inf];
+  optional double f9 = 10 [default = -inf];
+  optional double f10 = 11 [default = nan];
+  optional double f11 = 12 [default = 3.4e38];
+  optional double f12 = 13 [default = 0.1];
+  optional double f13 = 14 [default = 16777217];
+  optional double f14 = 15 [default = 1e-45];
+  optional double f15 = 16 [default = -0.0];
+  optional string s0 = 50 [default = "a\x00\n\"é\\"];
+  optional bytes b0 = 60 [default = "a\x00\377\n\"é\\"];
+  optional string s1 = 51 [default = "\u200b\t\x7f"];
+  optional bytes b1 = 61 [default = "\u200b\t\x7f"];
+  optional string s2 = 52 [default = '\'q\a'];
+  optional bytes b2 = 62 [default = '\'q\a'];
+  optional int64 i=80 [default=-9223372036854775808]; optional uint64 u=81 [default=18446744073709551615]; optional bool t=82 [default=true];
+}
+-- new/float.proto --
+syntax = "proto2";
+package float;
+message M {
+  optional float f0 = 1 [default = 7];
+  optional float f1 = 2 [default = 7];
+  optional float f2 = 3 [default = 7];
+  optional float f3 = 4 [default = 7];
+  optional float f4 = 5 [default = 7];
+  optional float f5 = 6 [default = 7];
+  optional float f6 = 7 [default = 7];
+  optional float f7 = 8 [default = 7];
+  optional float f8 = 9 [default = 7];
+  optional float f9 = 10 [default = 7];
+  optional float f10 = 11 [default = 7];
+  optional float f11 = 12 [default = 7];
+  optional float f12 = 13 [default = 7];
+  optional float f13 = 14 [default = 7];
+  optional float f14 = 15 [default = 7];
+  optional float f15 = 16 [default = 7];
+  optional string s0 = 50 [default = "z"];
+  optional bytes b0 = 60 [default = "z"];
+  optional string s1 = 51 [default = "z"];
+  optional bytes b1 = 61 [default = "z"];
+  optional string s2 = 52 [default = "z"];
+  optional bytes b2 = 62 [default = "z"];
+  optional int64 i=80 [default=1]; optional uint64 u=81 [default=1]; optional bool t=82 [default=false];
+}
+-- old/float.proto --
+syntax = "proto2";
+package float;
+message M {
+  optional float f0 = 1 [default = 1234567.0];
+  optional float f1 = 2 [default = 100000.0];
+  optional float f2 = 3 [default = 1e21];
+  optional float f3 = 4 [default = 1e20];
+  optional float f4 = 5 [default = 123456789012345678901.0];
+  optional float f5 = 6 [default = 0.0001];
+  optional float f6 = 7 [default = 0.00001];
+  optional float f7 = 8 [default = 1.5e-7];
+  optional float f8 = 9 [default = inf];
+  optional float f9 = 10 [default = -inf];
+  optional float f10 = 11 [default = nan];
+  optional float f11 = 12 [default = 3.4e38];
+  optional float f12 = 13 [default = 0.1];
+  optional float f13 = 14 [default = 16777217];
+  optional float f14 = 15 [default = 1e-45];
+  optional float f15 = 16 [default = -0.0];
+  optional string s0 = 50 [default = "a\x00\n\"é\\"];
+  optional bytes b0 = 60 [default = "a\x00\377\n\"é\\"];
+  optional string s1 = 51 [default = "\u200b\t\x7f"];
+  optional bytes b1 = 61 [default = "\u200b\t\x7f"];
+  optional string s2 = 52 [default = '\'q\a'];
+  optional bytes b2 = 62 [default = '\'q\a'];
+  optional int64 i=80 [default=-9223372036854775808]; optional uint64 u=81 [default=18446744073709551615]; optional bool t=82 [default=true];
+}
+-- want --
+double.proto:4:27-4:38: FIELD_SAME_DEFAULT: Field "1" with name "f0" on message "M" changed default value from 1.234567e+06 to 7.
+double.proto:5:27-5:38: FIELD_SAME_DEFAULT: Field "2" with name "f1" on message "M" changed default value from 100000 to 7.
+double.proto:6:27-6:38: FIELD_SAME_DEFAULT: Field "3" with name "f2" on message "M" changed default value from 1e+21 to 7.
+double.proto:7:27-7:38: FIELD_SAME_DEFAULT: Field "4" with name "f3" on message "M" changed default value from 1e+20 to 7.
+double.proto:8:27-8:38: FIELD_SAME_DEFAULT: Field "5" with name "f4" on message "M" changed default value from 1.2345678901234568e+20 to 7.
+double.proto:9:27-9:38: FIELD_SAME_DEFAULT: Field "6" with name "f5" on message "M" changed default value from 0.0001 to 7.
+double.proto:10:27-10:38: FIELD_SAME_DEFAULT: Field "7" with name "f6" on message "M" changed default value from 1e-05 to 7.
+double.proto:11:27-11:38: FIELD_SAME_DEFAULT: Field "8" with name "f7" on message "M" changed default value from 1.5e-07 to 7.
+double.proto:12:27-12:38: FIELD_SAME_DEFAULT: Field "9" with name "f8" on message "M" changed default value from +Inf to 7.
+double.proto:13:28-13:39: FIELD_SAME_DEFAULT: Field "10" with name "f9" on message "M" changed default value from -Inf to 7.
+double.proto:14:29-14:40: FIELD_SAME_DEFAULT: Field "11" with name "f10" on message "M" changed default value from NaN to 7.
+double.proto:15:29-15:40: FIELD_SAME_DEFAULT: Field "12" with name "f11" on message "M" changed default value from 3.4e+38 to 7.
+double.proto:16:29-16:40: FIELD_SAME_DEFAULT: Field "13" with name "f12" on message "M" changed default value from 0.1 to 7.
+double.proto:17:29-17:40: FIELD_SAME_DEFAULT: Field "14" with name "f13" on message "M" changed default value from 1.6777217e+07 to 7.
+double.proto:18:29-18:40: FIELD_SAME_DEFAULT: Field "15" with name "f14" on message "M" changed default value from 1e-45 to 7.
+double.proto:19:29-19:40: FIELD_SAME_DEFAULT: Field "16" with name "f15" on message "M" changed default value from -0 to 7.
+double.proto:20:28-20:41: FIELD_SAME_DEFAULT: Field "50" with name "s0" on message "M" changed default value from "a\x00\n\"é\\" to "z".
+double.proto:21:27-21:40: FIELD_SAME_DEFAULT: Field "60" with name "b0" on message "M" changed default value from [0x61,0x0,0xFF,0xA,0x22,0xC3,0xA9,0x5C] to [0x7A].
+double.proto:22:28-22:41: FIELD_SAME_DEFAULT: Field "51" with name "s1" on message "M" changed default value from "\u200b\t\x7f" to "z".
+double.proto:23:27-23:40: FIELD_SAME_DEFAULT: Field "61" with name "b1" on message "M" changed default value from [0xE2,0x80,0x8B,0x9,0x7F] to [0x7A].
+double.proto:24:28-24:41: FIELD_SAME_DEFAULT: Field "52" with name "s2" on message "M" changed default value from "'q\a" to "z".
+double.proto:25:27-25:40: FIELD_SAME_DEFAULT: Field "62" with name "b2" on message "M" changed default value from [0x27,0x71,0x7] to [0x7A].
+double.proto:26:24-26:33: FIELD_SAME_DEFAULT: Field "80" with name "i" on message "M" changed default value from -9223372036854775808 to 1.
+double.proto:26:58-26:67: FIELD_SAME_DEFAULT: Field "81" with name "u" on message "M" changed default value from 18446744073709551615 to 1.
+double.proto:26:90-26:103: FIELD_SAME_DEFAULT: Field "82" with name "t" on message "M" changed default value from true to false.
+float.proto:4:26-4:37: FIELD_SAME_DEFAULT: Field "1" with name "f0" on message "M" changed default value from 1.234567e+06 to 7.
+float.proto:5:26-5:37: FIELD_SAME_DEFAULT: Field "2" with name "f1" on message "M" changed default value from 100000 to 7.
+float.proto:6:26-6:37: FIELD_SAME_DEFAULT: Field "3" with name "f2" on message "M" changed default value from 1e+21 to 7.
+float.proto:7:26-7:37: FIELD_SAME_DEFAULT: Field "4" with name "f3" on message "M" changed default value from 1e+20 to 7.
+float.proto:8:26-8:37: FIELD_SAME_DEFAULT: Field "5" with name "f4" on message "M" changed default value from 1.2345679e+20 to 7.
+float.proto:9:26-9:37: FIELD_SAME_DEFAULT: Field "6" with name "f5" on message "M" changed default value from 0.0001 to 7.
+float.proto:10:26-10:37: FIELD_SAME_DEFAULT: Field "7" with name "f6" on message "M" changed default value from 1e-05 to 7.
+float.proto:11:26-11:37: FIELD_SAME_DEFAULT: Field "8" with name "f7" on message "M" changed default value from 1.5e-07 to 7.
+float.proto:12:26-12:37: FIELD_SAME_DEFAULT: Field "9" with name "f8" on message "M" changed default value from +Inf to 7.
+float.proto:13:27-13:38: FIELD_SAME_DEFAULT: Field "10" with name "f9" on message "M" changed default value from -Inf to 7.
+float.proto:14:28-14:39: FIELD_SAME_DEFAULT: Field "11" with name "f10" on message "M" changed default value from NaN to 7.
+float.proto:15:28-15:39: FIELD_SAME_DEFAULT: Field "12" with name "f11" on message "M" changed default value from 3.4e+38 to 7.
+float.proto:16:28-16:39: FIELD_SAME_DEFAULT: Field "13" with name "f12" on message "M" changed default value from 0.1 to 7.
+float.proto:17:28-17:39: FIELD_SAME_DEFAULT: Field "14" with name "f13" on message "M" changed default value from 1.6777216e+07 to 7.
+float.proto:18:28-18:39: FIELD_SAME_DEFAULT: Field "15" with name "f14" on message "M" changed default value from 1e-45 to 7.
+float.proto:19:28-19:39: FIELD_SAME_DEFAULT: Field "16" with name "f15" on message "M" changed default value from -0 to 7.
+float.proto:20:28-20:41: FIELD_SAME_DEFAULT: Field "50" with name "s0" on message "M" changed default value from "a\x00\n\"é\\" to "z".
+float.proto:21:27-21:40: FIELD_SAME_DEFAULT: Field "60" with name "b0" on message "M" changed default value from [0x61,0x0,0xFF,0xA,0x22,0xC3,0xA9,0x5C] to [0x7A].
+float.proto:22:28-22:41: FIELD_SAME_DEFAULT: Field "51" with name "s1" on message "M" changed default value from "\u200b\t\x7f" to "z".
+float.proto:23:27-23:40: FIELD_SAME_DEFAULT: Field "61" with name "b1" on message "M" changed default value from [0xE2,0x80,0x8B,0x9,0x7F] to [0x7A].
+float.proto:24:28-24:41: FIELD_SAME_DEFAULT: Field "52" with name "s2" on message "M" changed default value from "'q\a" to "z".
+float.proto:25:27-25:40: FIELD_SAME_DEFAULT: Field "62" with name "b2" on message "M" changed default value from [0x27,0x71,0x7] to [0x7A].
+float.proto:26:24-26:33: FIELD_SAME_DEFAULT: Field "80" with name "i" on message "M" changed default value from -9223372036854775808 to 1.
+float.proto:26:58-26:67: FIELD_SAME_DEFAULT: Field "81" with name "u" on message "M" changed default value from 18446744073709551615 to 1.
+float.proto:26:90-26:103: FIELD_SAME_DEFAULT: Field "82" with name "t" on message "M" changed default value from true to false.
