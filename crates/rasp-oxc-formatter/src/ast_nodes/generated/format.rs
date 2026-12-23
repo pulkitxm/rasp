@@ -18,6 +18,7 @@ use crate::{
         called_function::write_called_function,
         suppressed::{
             FormatSuppressedNode, is_ignore_comment_of_last_operand, write_suppressed_expression,
+            write_suppressed_node,
         },
         typecast::{
             TypeCast, classify_type_cast, format_leading_comments_and_open_paren,
@@ -687,7 +688,8 @@ impl<'a> Format<'a, JsFormatContext<'a>> for AstNode<'_, 'a, IdentifierReference
         }
         let is_suppressed = f.comments().is_span_suppressed(self.span());
         if is_suppressed {
-            write_suppressed_expression(self.span(), self.needs_parentheses(f), f);
+            let needs_parentheses = self.needs_parentheses(f);
+            write_suppressed_node(self.span(), self.parent(), needs_parentheses, f);
             self.format_trailing_comments(f);
             return;
         }
@@ -777,7 +779,8 @@ impl<'a> Format<'a, JsFormatContext<'a>> for AstNode<'_, 'a, ThisExpression> {
         }
         let is_suppressed = f.comments().is_span_suppressed(self.span());
         if is_suppressed {
-            write_suppressed_expression(self.span(), self.needs_parentheses(f), f);
+            let needs_parentheses = self.needs_parentheses(f);
+            write_suppressed_node(self.span(), self.parent(), needs_parentheses, f);
             self.format_trailing_comments(f);
             return;
         }
@@ -823,7 +826,8 @@ impl<'a> Format<'a, JsFormatContext<'a>> for AstNode<'_, 'a, ArrayExpression<'a>
         }
         let is_suppressed = f.comments().is_span_suppressed(self.span());
         if is_suppressed {
-            write_suppressed_expression(self.span(), self.needs_parentheses(f), f);
+            let needs_parentheses = self.needs_parentheses(f);
+            write_suppressed_node(self.span(), self.parent(), needs_parentheses, f);
             self.format_trailing_comments(f);
             return;
         }
@@ -925,7 +929,8 @@ impl<'a> Format<'a, JsFormatContext<'a>> for AstNode<'_, 'a, ObjectExpression<'a
         }
         let is_suppressed = f.comments().is_span_suppressed(self.span());
         if is_suppressed {
-            write_suppressed_expression(self.span(), self.needs_parentheses(f), f);
+            let needs_parentheses = self.needs_parentheses(f);
+            write_suppressed_node(self.span(), self.parent(), needs_parentheses, f);
             self.format_trailing_comments(f);
             return;
         }
@@ -1106,7 +1111,8 @@ impl<'a> Format<'a, JsFormatContext<'a>> for AstNode<'_, 'a, TemplateLiteral<'a>
         }
         let is_suppressed = f.comments().is_span_suppressed(self.span());
         if is_suppressed {
-            write_suppressed_expression(self.span(), self.needs_parentheses(f), f);
+            let needs_parentheses = self.needs_parentheses(f);
+            write_suppressed_node(self.span(), self.parent(), needs_parentheses, f);
             self.format_trailing_comments(f);
             return;
         }
@@ -1152,7 +1158,8 @@ impl<'a> Format<'a, JsFormatContext<'a>> for AstNode<'_, 'a, TaggedTemplateExpre
         }
         let is_suppressed = f.comments().is_span_suppressed(self.span());
         if is_suppressed {
-            write_suppressed_expression(self.span(), self.needs_parentheses(f), f);
+            let needs_parentheses = self.needs_parentheses(f);
+            write_suppressed_node(self.span(), self.parent(), needs_parentheses, f);
             self.format_trailing_comments(f);
             return;
         }
@@ -1244,7 +1251,8 @@ impl<'a> Format<'a, JsFormatContext<'a>> for AstNode<'_, 'a, ComputedMemberExpre
         }
         let is_suppressed = f.comments().is_span_suppressed(self.span());
         if is_suppressed {
-            write_suppressed_expression(self.span(), self.needs_parentheses(f), f);
+            let needs_parentheses = self.needs_parentheses(f);
+            write_suppressed_node(self.span(), self.parent(), needs_parentheses, f);
             self.format_trailing_comments(f);
             return;
         }
@@ -1290,7 +1298,8 @@ impl<'a> Format<'a, JsFormatContext<'a>> for AstNode<'_, 'a, StaticMemberExpress
         }
         let is_suppressed = f.comments().is_span_suppressed(self.span());
         if is_suppressed {
-            write_suppressed_expression(self.span(), self.needs_parentheses(f), f);
+            let needs_parentheses = self.needs_parentheses(f);
+            write_suppressed_node(self.span(), self.parent(), needs_parentheses, f);
             self.format_trailing_comments(f);
             return;
         }
@@ -1336,7 +1345,8 @@ impl<'a> Format<'a, JsFormatContext<'a>> for AstNode<'_, 'a, PrivateFieldExpress
         }
         let is_suppressed = f.comments().is_span_suppressed(self.span());
         if is_suppressed {
-            write_suppressed_expression(self.span(), self.needs_parentheses(f), f);
+            let needs_parentheses = self.needs_parentheses(f);
+            write_suppressed_node(self.span(), self.parent(), needs_parentheses, f);
             self.format_trailing_comments(f);
             return;
         }
@@ -1382,7 +1392,8 @@ impl<'a> Format<'a, JsFormatContext<'a>> for AstNode<'_, 'a, CallExpression<'a>>
         }
         let is_suppressed = f.comments().is_span_suppressed(self.span());
         if is_suppressed {
-            write_suppressed_expression(self.span(), self.needs_parentheses(f), f);
+            let needs_parentheses = self.needs_parentheses(f);
+            write_suppressed_node(self.span(), self.parent(), needs_parentheses, f);
             self.format_trailing_comments(f);
             return;
         }
@@ -1428,7 +1439,8 @@ impl<'a> Format<'a, JsFormatContext<'a>> for AstNode<'_, 'a, NewExpression<'a>> 
         }
         let is_suppressed = f.comments().is_span_suppressed(self.span());
         if is_suppressed {
-            write_suppressed_expression(self.span(), self.needs_parentheses(f), f);
+            let needs_parentheses = self.needs_parentheses(f);
+            write_suppressed_node(self.span(), self.parent(), needs_parentheses, f);
             self.format_trailing_comments(f);
             return;
         }
@@ -1474,7 +1486,8 @@ impl<'a> Format<'a, JsFormatContext<'a>> for AstNode<'_, 'a, ImportMeta> {
         }
         let is_suppressed = f.comments().is_span_suppressed(self.span());
         if is_suppressed {
-            write_suppressed_expression(self.span(), self.needs_parentheses(f), f);
+            let needs_parentheses = self.needs_parentheses(f);
+            write_suppressed_node(self.span(), self.parent(), needs_parentheses, f);
             self.format_trailing_comments(f);
             return;
         }
@@ -1520,7 +1533,8 @@ impl<'a> Format<'a, JsFormatContext<'a>> for AstNode<'_, 'a, NewTarget> {
         }
         let is_suppressed = f.comments().is_span_suppressed(self.span());
         if is_suppressed {
-            write_suppressed_expression(self.span(), self.needs_parentheses(f), f);
+            let needs_parentheses = self.needs_parentheses(f);
+            write_suppressed_node(self.span(), self.parent(), needs_parentheses, f);
             self.format_trailing_comments(f);
             return;
         }
@@ -1614,7 +1628,8 @@ impl<'a> Format<'a, JsFormatContext<'a>> for AstNode<'_, 'a, UpdateExpression<'a
         }
         let is_suppressed = f.comments().is_span_suppressed(self.span());
         if is_suppressed {
-            write_suppressed_expression(self.span(), self.needs_parentheses(f), f);
+            let needs_parentheses = self.needs_parentheses(f);
+            write_suppressed_node(self.span(), self.parent(), needs_parentheses, f);
             self.format_trailing_comments(f);
             return;
         }
@@ -1660,7 +1675,8 @@ impl<'a> Format<'a, JsFormatContext<'a>> for AstNode<'_, 'a, UnaryExpression<'a>
         }
         let is_suppressed = f.comments().is_span_suppressed(self.span());
         if is_suppressed {
-            write_suppressed_expression(self.span(), self.needs_parentheses(f), f);
+            let needs_parentheses = self.needs_parentheses(f);
+            write_suppressed_node(self.span(), self.parent(), needs_parentheses, f);
             self.format_trailing_comments(f);
             return;
         }
@@ -1706,7 +1722,8 @@ impl<'a> Format<'a, JsFormatContext<'a>> for AstNode<'_, 'a, BinaryExpression<'a
         }
         let is_suppressed = f.comments().is_span_suppressed(self.span());
         if is_suppressed {
-            write_suppressed_expression(self.span(), self.needs_parentheses(f), f);
+            let needs_parentheses = self.needs_parentheses(f);
+            write_suppressed_node(self.span(), self.parent(), needs_parentheses, f);
             self.format_trailing_comments(f);
             return;
         }
@@ -1752,7 +1769,8 @@ impl<'a> Format<'a, JsFormatContext<'a>> for AstNode<'_, 'a, PrivateInExpression
         }
         let is_suppressed = f.comments().is_span_suppressed(self.span());
         if is_suppressed {
-            write_suppressed_expression(self.span(), self.needs_parentheses(f), f);
+            let needs_parentheses = self.needs_parentheses(f);
+            write_suppressed_node(self.span(), self.parent(), needs_parentheses, f);
             self.format_trailing_comments(f);
             return;
         }
@@ -1798,7 +1816,8 @@ impl<'a> Format<'a, JsFormatContext<'a>> for AstNode<'_, 'a, LogicalExpression<'
         }
         let is_suppressed = f.comments().is_span_suppressed(self.span());
         if is_suppressed {
-            write_suppressed_expression(self.span(), self.needs_parentheses(f), f);
+            let needs_parentheses = self.needs_parentheses(f);
+            write_suppressed_node(self.span(), self.parent(), needs_parentheses, f);
             self.format_trailing_comments(f);
             return;
         }
@@ -1844,7 +1863,8 @@ impl<'a> Format<'a, JsFormatContext<'a>> for AstNode<'_, 'a, ConditionalExpressi
         }
         let is_suppressed = f.comments().is_span_suppressed(self.span());
         if is_suppressed {
-            write_suppressed_expression(self.span(), self.needs_parentheses(f), f);
+            let needs_parentheses = self.needs_parentheses(f);
+            write_suppressed_node(self.span(), self.parent(), needs_parentheses, f);
             self.format_trailing_comments(f);
             return;
         }
@@ -1891,7 +1911,8 @@ impl<'a> Format<'a, JsFormatContext<'a>> for AstNode<'_, 'a, AssignmentExpressio
         let is_suppressed = f.comments().is_span_suppressed(self.span())
             && !is_ignore_comment_of_last_operand(self.span(), self.parent(), f);
         if is_suppressed {
-            write_suppressed_expression(self.span(), self.needs_parentheses(f), f);
+            let needs_parentheses = self.needs_parentheses(f);
+            write_suppressed_node(self.span(), self.parent(), needs_parentheses, f);
             self.format_trailing_comments(f);
             return;
         }
@@ -2259,7 +2280,8 @@ impl<'a> Format<'a, JsFormatContext<'a>> for AstNode<'_, 'a, SequenceExpression<
         let is_suppressed = f.comments().is_span_suppressed(self.span())
             && !is_ignore_comment_of_last_operand(self.span(), self.parent(), f);
         if is_suppressed {
-            write_suppressed_expression(self.span(), self.needs_parentheses(f), f);
+            let needs_parentheses = self.needs_parentheses(f);
+            write_suppressed_node(self.span(), self.parent(), needs_parentheses, f);
             self.format_trailing_comments(f);
             return;
         }
@@ -2305,7 +2327,8 @@ impl<'a> Format<'a, JsFormatContext<'a>> for AstNode<'_, 'a, Super> {
         }
         let is_suppressed = f.comments().is_span_suppressed(self.span());
         if is_suppressed {
-            write_suppressed_expression(self.span(), self.needs_parentheses(f), f);
+            let needs_parentheses = self.needs_parentheses(f);
+            write_suppressed_node(self.span(), self.parent(), needs_parentheses, f);
             self.format_trailing_comments(f);
             return;
         }
@@ -2351,7 +2374,8 @@ impl<'a> Format<'a, JsFormatContext<'a>> for AstNode<'_, 'a, AwaitExpression<'a>
         }
         let is_suppressed = f.comments().is_span_suppressed(self.span());
         if is_suppressed {
-            write_suppressed_expression(self.span(), self.needs_parentheses(f), f);
+            let needs_parentheses = self.needs_parentheses(f);
+            write_suppressed_node(self.span(), self.parent(), needs_parentheses, f);
             self.format_trailing_comments(f);
             return;
         }
@@ -2404,7 +2428,8 @@ impl<'a> Format<'a, JsFormatContext<'a>> for AstNode<'_, 'a, ChainExpression<'a>
             return;
         }
         if is_suppressed {
-            write_suppressed_expression(self.span(), self.needs_parentheses(f), f);
+            let needs_parentheses = self.needs_parentheses(f);
+            write_suppressed_node(self.span(), self.parent(), needs_parentheses, f);
             self.format_trailing_comments(f);
             return;
         }
@@ -2493,7 +2518,8 @@ impl<'a> Format<'a, JsFormatContext<'a>> for AstNode<'_, 'a, ParenthesizedExpres
         }
         let is_suppressed = f.comments().is_span_suppressed(self.span());
         if is_suppressed {
-            write_suppressed_expression(self.span(), self.needs_parentheses(f), f);
+            let needs_parentheses = self.needs_parentheses(f);
+            write_suppressed_node(self.span(), self.parent(), needs_parentheses, f);
             self.format_trailing_comments(f);
             return;
         }
@@ -3556,7 +3582,8 @@ impl<'a> Format<'a, JsFormatContext<'a>> for AstNode<'_, 'a, Function<'a>> {
         }
         let is_suppressed = f.comments().is_span_suppressed(self.span());
         if is_suppressed {
-            write_suppressed_expression(self.span(), self.needs_parentheses(f), f);
+            let needs_parentheses = self.needs_parentheses(f);
+            write_suppressed_node(self.span(), self.parent(), needs_parentheses, f);
             self.format_trailing_comments(f);
             return;
         }
@@ -3700,7 +3727,8 @@ impl<'a> Format<'a, JsFormatContext<'a>> for AstNode<'_, 'a, ArrowFunctionExpres
         }
         let is_suppressed = f.comments().is_span_suppressed(self.span());
         if is_suppressed {
-            write_suppressed_expression(self.span(), self.needs_parentheses(f), f);
+            let needs_parentheses = self.needs_parentheses(f);
+            write_suppressed_node(self.span(), self.parent(), needs_parentheses, f);
             self.format_trailing_comments(f);
             return;
         }
@@ -3746,7 +3774,8 @@ impl<'a> Format<'a, JsFormatContext<'a>> for AstNode<'_, 'a, YieldExpression<'a>
         }
         let is_suppressed = f.comments().is_span_suppressed(self.span());
         if is_suppressed {
-            write_suppressed_expression(self.span(), self.needs_parentheses(f), f);
+            let needs_parentheses = self.needs_parentheses(f);
+            write_suppressed_node(self.span(), self.parent(), needs_parentheses, f);
             self.format_trailing_comments(f);
             return;
         }
@@ -3792,7 +3821,8 @@ impl<'a> Format<'a, JsFormatContext<'a>> for AstNode<'_, 'a, Class<'a>> {
         }
         let is_suppressed = f.comments().is_span_suppressed(self.span());
         if is_suppressed {
-            write_suppressed_expression(self.span(), self.needs_parentheses(f), f);
+            let needs_parentheses = self.needs_parentheses(f);
+            write_suppressed_node(self.span(), self.parent(), needs_parentheses, f);
             self.format_trailing_comments(f);
             return;
         }
@@ -4105,7 +4135,8 @@ impl<'a> Format<'a, JsFormatContext<'a>> for AstNode<'_, 'a, ImportExpression<'a
         }
         let is_suppressed = f.comments().is_span_suppressed(self.span());
         if is_suppressed {
-            write_suppressed_expression(self.span(), self.needs_parentheses(f), f);
+            let needs_parentheses = self.needs_parentheses(f);
+            write_suppressed_node(self.span(), self.parent(), needs_parentheses, f);
             self.format_trailing_comments(f);
             return;
         }
@@ -4504,7 +4535,8 @@ impl<'a> Format<'a, JsFormatContext<'a>> for AstNode<'_, 'a, V8IntrinsicExpressi
         }
         let is_suppressed = f.comments().is_span_suppressed(self.span());
         if is_suppressed {
-            write_suppressed_expression(self.span(), self.needs_parentheses(f), f);
+            let needs_parentheses = self.needs_parentheses(f);
+            write_suppressed_node(self.span(), self.parent(), needs_parentheses, f);
             self.format_trailing_comments(f);
             return;
         }
@@ -4550,7 +4582,8 @@ impl<'a> Format<'a, JsFormatContext<'a>> for AstNode<'_, 'a, BooleanLiteral> {
         }
         let is_suppressed = f.comments().is_span_suppressed(self.span());
         if is_suppressed {
-            write_suppressed_expression(self.span(), self.needs_parentheses(f), f);
+            let needs_parentheses = self.needs_parentheses(f);
+            write_suppressed_node(self.span(), self.parent(), needs_parentheses, f);
             self.format_trailing_comments(f);
             return;
         }
@@ -4596,7 +4629,8 @@ impl<'a> Format<'a, JsFormatContext<'a>> for AstNode<'_, 'a, NullLiteral> {
         }
         let is_suppressed = f.comments().is_span_suppressed(self.span());
         if is_suppressed {
-            write_suppressed_expression(self.span(), self.needs_parentheses(f), f);
+            let needs_parentheses = self.needs_parentheses(f);
+            write_suppressed_node(self.span(), self.parent(), needs_parentheses, f);
             self.format_trailing_comments(f);
             return;
         }
@@ -4642,7 +4676,8 @@ impl<'a> Format<'a, JsFormatContext<'a>> for AstNode<'_, 'a, NumericLiteral<'a>>
         }
         let is_suppressed = f.comments().is_span_suppressed(self.span());
         if is_suppressed {
-            write_suppressed_expression(self.span(), self.needs_parentheses(f), f);
+            let needs_parentheses = self.needs_parentheses(f);
+            write_suppressed_node(self.span(), self.parent(), needs_parentheses, f);
             self.format_trailing_comments(f);
             return;
         }
@@ -4688,7 +4723,8 @@ impl<'a> Format<'a, JsFormatContext<'a>> for AstNode<'_, 'a, StringLiteral<'a>> 
         }
         let is_suppressed = f.comments().is_span_suppressed(self.span());
         if is_suppressed {
-            write_suppressed_expression(self.span(), self.needs_parentheses(f), f);
+            let needs_parentheses = self.needs_parentheses(f);
+            write_suppressed_node(self.span(), self.parent(), needs_parentheses, f);
             self.format_trailing_comments(f);
             return;
         }
@@ -4734,7 +4770,8 @@ impl<'a> Format<'a, JsFormatContext<'a>> for AstNode<'_, 'a, BigIntLiteral<'a>> 
         }
         let is_suppressed = f.comments().is_span_suppressed(self.span());
         if is_suppressed {
-            write_suppressed_expression(self.span(), self.needs_parentheses(f), f);
+            let needs_parentheses = self.needs_parentheses(f);
+            write_suppressed_node(self.span(), self.parent(), needs_parentheses, f);
             self.format_trailing_comments(f);
             return;
         }
@@ -4780,7 +4817,8 @@ impl<'a> Format<'a, JsFormatContext<'a>> for AstNode<'_, 'a, RegExpLiteral<'a>> 
         }
         let is_suppressed = f.comments().is_span_suppressed(self.span());
         if is_suppressed {
-            write_suppressed_expression(self.span(), self.needs_parentheses(f), f);
+            let needs_parentheses = self.needs_parentheses(f);
+            write_suppressed_node(self.span(), self.parent(), needs_parentheses, f);
             self.format_trailing_comments(f);
             return;
         }
@@ -5927,7 +5965,8 @@ impl<'a> Format<'a, JsFormatContext<'a>> for AstNode<'_, 'a, TSConditionalType<'
         }
         let is_suppressed = f.comments().is_span_suppressed(self.span());
         if is_suppressed {
-            write_suppressed_expression(self.span(), self.needs_parentheses(f), f);
+            let needs_parentheses = self.needs_parentheses(f);
+            write_suppressed_node(self.span(), self.parent(), needs_parentheses, f);
             self.format_trailing_comments(f);
             return;
         }
@@ -5955,7 +5994,8 @@ impl<'a> Format<'a, JsFormatContext<'a>> for AstNode<'_, 'a, TSUnionType<'a>> {
             || matches!(self.parent(), AstNodes::TSConditionalType(_))
                 && f.comments().is_suppressed(self.span().start);
         if is_suppressed {
-            write_suppressed_expression(self.span(), self.needs_parentheses(f), f);
+            let needs_parentheses = self.needs_parentheses(f);
+            write_suppressed_node(self.span(), self.parent(), needs_parentheses, f);
             self.format_trailing_comments(f);
             return;
         }
@@ -5996,7 +6036,8 @@ impl<'a> Format<'a, JsFormatContext<'a>> for AstNode<'_, 'a, TSIntersectionType<
         }
         let is_suppressed = f.comments().is_span_suppressed(self.span());
         if is_suppressed {
-            write_suppressed_expression(self.span(), self.needs_parentheses(f), f);
+            let needs_parentheses = self.needs_parentheses(f);
+            write_suppressed_node(self.span(), self.parent(), needs_parentheses, f);
             self.format_trailing_comments(f);
             return;
         }
@@ -6064,7 +6105,8 @@ impl<'a> Format<'a, JsFormatContext<'a>> for AstNode<'_, 'a, TSTypeOperator<'a>>
         }
         let is_suppressed = f.comments().is_span_suppressed(self.span());
         if is_suppressed {
-            write_suppressed_expression(self.span(), self.needs_parentheses(f), f);
+            let needs_parentheses = self.needs_parentheses(f);
+            write_suppressed_node(self.span(), self.parent(), needs_parentheses, f);
             self.format_trailing_comments(f);
             return;
         }
@@ -7200,7 +7242,8 @@ impl<'a> Format<'a, JsFormatContext<'a>> for AstNode<'_, 'a, TSInferType<'a>> {
         }
         let is_suppressed = f.comments().is_span_suppressed(self.span());
         if is_suppressed {
-            write_suppressed_expression(self.span(), self.needs_parentheses(f), f);
+            let needs_parentheses = self.needs_parentheses(f);
+            write_suppressed_node(self.span(), self.parent(), needs_parentheses, f);
             self.format_trailing_comments(f);
             return;
         }
@@ -7246,7 +7289,8 @@ impl<'a> Format<'a, JsFormatContext<'a>> for AstNode<'_, 'a, TSTypeQuery<'a>> {
         }
         let is_suppressed = f.comments().is_span_suppressed(self.span());
         if is_suppressed {
-            write_suppressed_expression(self.span(), self.needs_parentheses(f), f);
+            let needs_parentheses = self.needs_parentheses(f);
+            write_suppressed_node(self.span(), self.parent(), needs_parentheses, f);
             self.format_trailing_comments(f);
             return;
         }
@@ -7387,7 +7431,8 @@ impl<'a> Format<'a, JsFormatContext<'a>> for AstNode<'_, 'a, TSFunctionType<'a>>
         }
         let is_suppressed = f.comments().is_span_suppressed(self.span());
         if is_suppressed {
-            write_suppressed_expression(self.span(), self.needs_parentheses(f), f);
+            let needs_parentheses = self.needs_parentheses(f);
+            write_suppressed_node(self.span(), self.parent(), needs_parentheses, f);
             self.format_trailing_comments(f);
             return;
         }
@@ -7433,7 +7478,8 @@ impl<'a> Format<'a, JsFormatContext<'a>> for AstNode<'_, 'a, TSConstructorType<'
         }
         let is_suppressed = f.comments().is_span_suppressed(self.span());
         if is_suppressed {
-            write_suppressed_expression(self.span(), self.needs_parentheses(f), f);
+            let needs_parentheses = self.needs_parentheses(f);
+            write_suppressed_node(self.span(), self.parent(), needs_parentheses, f);
             self.format_trailing_comments(f);
             return;
         }
@@ -7523,7 +7569,8 @@ impl<'a> Format<'a, JsFormatContext<'a>> for AstNode<'_, 'a, TSAsExpression<'a>>
         }
         let is_suppressed = f.comments().is_span_suppressed(self.span());
         if is_suppressed {
-            write_suppressed_expression(self.span(), self.needs_parentheses(f), f);
+            let needs_parentheses = self.needs_parentheses(f);
+            write_suppressed_node(self.span(), self.parent(), needs_parentheses, f);
             self.format_trailing_comments(f);
             return;
         }
@@ -7569,7 +7616,8 @@ impl<'a> Format<'a, JsFormatContext<'a>> for AstNode<'_, 'a, TSSatisfiesExpressi
         }
         let is_suppressed = f.comments().is_span_suppressed(self.span());
         if is_suppressed {
-            write_suppressed_expression(self.span(), self.needs_parentheses(f), f);
+            let needs_parentheses = self.needs_parentheses(f);
+            write_suppressed_node(self.span(), self.parent(), needs_parentheses, f);
             self.format_trailing_comments(f);
             return;
         }
@@ -7615,7 +7663,8 @@ impl<'a> Format<'a, JsFormatContext<'a>> for AstNode<'_, 'a, TSTypeAssertion<'a>
         }
         let is_suppressed = f.comments().is_span_suppressed(self.span());
         if is_suppressed {
-            write_suppressed_expression(self.span(), self.needs_parentheses(f), f);
+            let needs_parentheses = self.needs_parentheses(f);
+            write_suppressed_node(self.span(), self.parent(), needs_parentheses, f);
             self.format_trailing_comments(f);
             return;
         }
@@ -7738,7 +7787,8 @@ impl<'a> Format<'a, JsFormatContext<'a>> for AstNode<'_, 'a, TSNonNullExpression
         }
         let is_suppressed = f.comments().is_span_suppressed(self.span());
         if is_suppressed {
-            write_suppressed_expression(self.span(), self.needs_parentheses(f), f);
+            let needs_parentheses = self.needs_parentheses(f);
+            write_suppressed_node(self.span(), self.parent(), needs_parentheses, f);
             self.format_trailing_comments(f);
             return;
         }
@@ -7850,7 +7900,8 @@ impl<'a> Format<'a, JsFormatContext<'a>> for AstNode<'_, 'a, TSInstantiationExpr
         }
         let is_suppressed = f.comments().is_span_suppressed(self.span());
         if is_suppressed {
-            write_suppressed_expression(self.span(), self.needs_parentheses(f), f);
+            let needs_parentheses = self.needs_parentheses(f);
+            write_suppressed_node(self.span(), self.parent(), needs_parentheses, f);
             self.format_trailing_comments(f);
             return;
         }

@@ -1976,6 +1976,24 @@ rasp leaves these comments where they are, also where Prettier's result would be
 
 A comment on its own line behind the last type of `(A | B)["id"]` stays in the parentheses. Prettier moves it into the brackets.
 
+## JavaScript and TypeScript: ignored code keeps the parentheses it needs
+
+```js
+(function ( ) {}  .a /* prettier-ignore */).b;
+```
+
+Prettier 3.10.3 prints ignored code without the parentheses around it. What is left does not parse, or is another program:
+
+```js
+function ( ) {}  .a /* prettier-ignore */.b;
+```
+
+The same happens to ignored code that starts with `{`, `class`, `async function`, a decorator, `let [` or `let as`, wherever that means something else: at the start of a statement and, depending on the token, behind `=>`, behind `export default` or in the head of a `for` loop. rasp keeps the parentheses:
+
+```js
+(function ( ) {}  .a) /* prettier-ignore */.b;
+```
+
 ## JavaScript and TypeScript: an ignored `new` without arguments keeps its parentheses
 
 ```js

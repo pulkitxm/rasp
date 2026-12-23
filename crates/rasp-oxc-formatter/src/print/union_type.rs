@@ -20,7 +20,7 @@ use crate::{
         format_node_without_trailing_comments::{
             FormatNodeWithoutTrailingComments, format_content_without_comments_after,
         },
-        suppressed::write_suppressed_expression,
+        suppressed::write_suppressed_node,
         typecast::outer_leading_comments_len,
     },
     write,
@@ -657,7 +657,7 @@ fn format_union_types<'a>(
                 has_suppression_comment_behind_separator(element_span.end, next.span().start, f)
             })
         {
-            write_suppressed_expression(element_span, element.needs_parentheses(f), f);
+            write_suppressed_node(element_span, element.parent(), element.needs_parentheses(f), f);
         } else if should_hug {
             write!(f, [element]);
         } else if !f.comments().has_comment_before(element_span.start)

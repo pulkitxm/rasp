@@ -7,6 +7,7 @@ use crate::{
     Format,
     ast_nodes::AstNodes,
     formatter::{prelude::*, trivia::FormatTrailingComments},
+    parentheses::verbatim_text_needs_parentheses,
     utils::typecast::{
         format_leading_comments_and_open_paren, is_cast_target, write_suppressed_cast_target,
     },
@@ -49,6 +50,18 @@ pub fn write_suppressed_expression(
         }
         write!(f, ")");
     }
+}
+
+/// [`write_suppressed_expression`] for the node at `span` in `parent`,
+/// in parentheses also where only its source text needs them.
+pub fn write_suppressed_node(
+    span: Span,
+    parent: &AstNodes<'_, '_>,
+    needs_parentheses: bool,
+    f: &mut JsFormatter<'_, '_>,
+) {
+    let needs_parentheses = needs_parentheses || verbatim_text_needs_parentheses(span, parent, f);
+    write_suppressed_expression(span, needs_parentheses, f);
 }
 
 /// Whether the ignore comment behind the sequence or assignment at `span` ignores only its last expression

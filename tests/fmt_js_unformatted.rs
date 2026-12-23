@@ -6120,6 +6120,16 @@ type A = [d: E, ...(B  | C // c
 )];
 ";
 
+const IGNORED_CODE_IN_PARENTHESES: &str = "export default /* prettier-ignore */ function  a() {}
+(({ a:  b }  .c /* prettier-ignore */), d);
+({ a:  b }  ?.c /* prettier-ignore */ .d).e;
+((let  [a]) /* prettier-ignore */, b);
+((function ( ) {}  .a /* prettier-ignore */), b);
+for ((let  .a /* prettier-ignore */) in b);
+x = () => (({ a:  b }  .c /* prettier-ignore */), d);
+x = () => (({ a:  b }  .c /* prettier-ignore */) = d);
+";
+
 const SHORT_CHAINS: &str = "res.status(401).json({ aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa: 1, bbbbbbbbbbbbbbbbbbbbbbbbbbbbbb: 2 });
 const a = { b: jest.fn().mockReturnValue({ aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa: () => 1, bbbbbbbbbbbbbbbbbbbb: 2 }) };
 this.a(1).json({ aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa: 1, bbbbbbbbbbbbbbbbbbbbbbbbbbbbbb: 2 });
@@ -7921,6 +7931,77 @@ fn several_expressions_behind_export_default_have_one_pair_of_parentheses() {
 #[test]
 fn a_comment_behind_the_last_member_of_the_union_of_a_rest_element_does_not_break_it() {
     assert_matches_prettier("a.ts", COMMENTS_IN_UNIONS_OF_REST_ELEMENTS);
+}
+
+#[test]
+fn ignored_code_in_other_parentheses_needs_none_of_its_own() {
+    assert_matches_prettier("a.js", IGNORED_CODE_IN_PARENTHESES);
+}
+
+#[test]
+fn ignored_code_keeps_the_parentheses_it_needs() {
+    for (text, expected) in [
+        (
+            "export default (function a( ) {}  (b) /* prettier-ignore */);",
+            "export default (function a( ) {}  (b)); /* prettier-ignore */",
+        ),
+        (
+            "(function a( ) {}  (b) /* prettier-ignore */).c;",
+            "(function a( ) {}  (b)) /* prettier-ignore */.c;",
+        ),
+        (
+            "(class a { }  [b] /* prettier-ignore */).c;",
+            "(class a { }  [b]) /* prettier-ignore */.c;",
+        ),
+        (
+            "({ a:  b }  .c /* prettier-ignore */).d;",
+            "({ a:  b }  .c) /* prettier-ignore */.d;",
+        ),
+        (
+            "(let  [a] /* prettier-ignore */) = b;",
+            "(let  [a]) /* prettier-ignore */ = b;",
+        ),
+        (
+            "(let /* c */ [a] /* prettier-ignore */) = b;",
+            "(let /* c */ [a]) /* prettier-ignore */ = b;",
+        ),
+        (
+            "x = () => ({ a:  b }  .c /* prettier-ignore */);",
+            "x = () => ({ a:  b }  .c); /* prettier-ignore */",
+        ),
+        (
+            "for ((let  .a /* prettier-ignore */) of b);",
+            "for ((let  .a) /* prettier-ignore */ of b);",
+        ),
+        (
+            "for ((let  [a] /* prettier-ignore */) in b);",
+            "for ((let  [a]) /* prettier-ignore */ in b);",
+        ),
+        (
+            "(async  function ( ) {}  .a /* prettier-ignore */).b;",
+            "(async  function ( ) {}  .a) /* prettier-ignore */.b;",
+        ),
+        (
+            "x = (a) => ({ b:  1 }[a]  ?.c /* prettier-ignore */ .d);",
+            "x = (a) => ({ b:  1 }[a]  ?.c /* prettier-ignore */.d);",
+        ),
+        (
+            "(function ( ) {}  ?.a /* prettier-ignore */ .b);",
+            "(function ( ) {}  ?.a /* prettier-ignore */.b);",
+        ),
+        (
+            "(async /* c */ function ( ) {}  .a /* prettier-ignore */).b;",
+            "(async /* c */ function ( ) {}  .a) /* prettier-ignore */.b;",
+        ),
+    ] {
+        assert_formats_to("a.js", &format!("{text}\n"), &format!("{expected}\n"));
+    }
+    assert_matches_prettier("a.ts", "(let  as B /* prettier-ignore */);\n");
+    assert_formats_to(
+        "a.ts",
+        "(@a class { }  .b /* prettier-ignore */).c;\n",
+        "(@a class { }  .b) /* prettier-ignore */.c;\n",
+    );
 }
 
 fn assert_keeps(name: &str, source: &str) {
