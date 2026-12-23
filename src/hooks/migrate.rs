@@ -7,6 +7,7 @@ use anyhow::{Context as _, Result, bail};
 use serde_json::Value as Json;
 use serde_yaml_ng::Value as Yaml;
 
+use super::arguments;
 use super::config::GIT_HOOKS;
 use super::config::{Conventional, HookCommand, HookConfig, Hooks, Skip, SkipWhen};
 use super::git;
@@ -84,6 +85,14 @@ const RUNNERS: &[&[&str]] = &[
     &["pipx", "run"],
 ];
 
+const COMMIT_TOOLS: &[&str] = &[
+    "commitlint",
+    "cz",
+    "commitizen",
+    "conventional-pre-commit",
+    "lint-staged",
+];
+
 fn strip_runner<'a>(tokens: &'a [&'a str]) -> &'a [&'a str] {
     let mut rest = tokens;
     for runner in RUNNERS {
@@ -104,15 +113,7 @@ fn has(args: &[&str], flags: &[&str]) -> bool {
     args.iter().any(|arg| flags.contains(arg))
 }
 
-fn positional<'a>(args: &[&'a str]) -> Vec<&'a str> {
-    args.iter()
-        .copied()
-        .filter(|arg| !arg.starts_with('-'))
-        .collect()
-}
-
-fn with_files(base: &str, args: &[&str], files: &str) -> String {
-    let paths = positional(args);
+fn with_files(base: &str, paths: &[&str], files: &str) -> String {
     let target = if paths.is_empty() {
         files.to_owned()
     } else {
@@ -132,6 +133,11 @@ fn map_tool(line: &str, files: &str) -> Mapped {
         return Mapped::Unknown;
     };
     let tool = tool.rsplit('/').next().unwrap_or(tool);
+    if !arguments::is_plain(tokens) && !COMMIT_TOOLS.contains(&tool) {
+        return Mapped::Unknown;
+    }
+    let paths = arguments::split(tool, args).paths;
+    let inner = || paths.get(1..).unwrap_or_default();
     match tool {
         "lint-staged" => Mapped::LintStaged,
         "commitlint" | "cz" | "commitizen" | "conventional-pre-commit" => Mapped::Conventional,
@@ -139,10 +145,12 @@ fn map_tool(line: &str, files: &str) -> Mapped {
             let check = has(args, &["--check", "-c", "--list-different", "-l"]);
             let base = if check {
                 "rasp fmt --check"
-            } else {
+            } else if has(args, &["--write", "-w"]) {
                 "rasp fmt"
+            } else {
+                return Mapped::Unknown;
             };
-            Mapped::Command(with_files(base, args, files))
+            Mapped::Command(with_files(base, &paths, files))
         }
         "eslint" | "oxlint" => {
             let base = if has(args, &["--fix"]) {
@@ -150,13 +158,12 @@ fn map_tool(line: &str, files: &str) -> Mapped {
             } else {
                 "rasp lint"
             };
-            Mapped::Command(with_files(base, args, files))
+            Mapped::Command(with_files(base, &paths, files))
         }
         "biome" => {
-            let (sub, rest) = args
-                .split_first()
-                .map_or(("check", &[][..]), |(s, r)| (*s, r));
-            let applies = has(rest, &["--write", "--apply", "--apply-unsafe", "--fix"]);
+            let sub = paths.first().copied().unwrap_or_default();
+            let rest = inner();
+            let applies = has(args, &["--write", "--apply", "--apply-unsafe", "--fix"]);
             let lint_cmd = if applies {
                 "rasp lint --fix"
             } else {
@@ -170,24 +177,23 @@ fn map_tool(line: &str, files: &str) -> Mapped {
             Mapped::Command(match sub {
                 "format" => with_files(fmt_cmd, rest, files),
                 "lint" => with_files(lint_cmd, rest, files),
-                _ => format!(
+                "check" | "ci" => format!(
                     "{} && {}",
                     with_files(lint_cmd, rest, files),
                     with_files(fmt_cmd, rest, files)
                 ),
+                _ => return Mapped::Unknown,
             })
         }
         "ruff" => {
-            let (sub, rest) = match args.split_first() {
-                Some((sub, rest)) if !sub.starts_with('-') => (*sub, rest),
-                _ => ("check", args),
-            };
-            let check = has(rest, &["--check", "--diff"]);
-            Mapped::Command(match sub {
+            let rest = inner();
+            let check = has(args, &["--check", "--diff"]);
+            Mapped::Command(match paths.first().copied().unwrap_or_default() {
                 "format" if check => with_files("rasp fmt --check", rest, files),
                 "format" => with_files("rasp fmt", rest, files),
-                _ if has(rest, &["--fix"]) => with_files("rasp lint --fix", rest, files),
-                _ => with_files("rasp lint", rest, files),
+                "check" if has(args, &["--fix"]) => with_files("rasp lint --fix", rest, files),
+                "check" => with_files("rasp lint", rest, files),
+                _ => return Mapped::Unknown,
             })
         }
         "black" => Mapped::Command(with_files(
@@ -196,7 +202,7 @@ fn map_tool(line: &str, files: &str) -> Mapped {
             } else {
                 "rasp fmt"
             },
-            args,
+            &paths,
             files,
         )),
         "isort" => Mapped::Command(with_files(
@@ -205,14 +211,35 @@ fn map_tool(line: &str, files: &str) -> Mapped {
             } else {
                 "rasp lint --fix --select I"
             },
-            args,
+            &paths,
             files,
         )),
         "flake8" | "pylint" | "shellcheck" | "hadolint" | "actionlint" => {
-            Mapped::Command(with_files("rasp lint", args, files))
+            Mapped::Command(with_files("rasp lint", &paths, files))
         }
-        "typos" | "codespell" | "cspell" => Mapped::Command(with_files("rasp spell", args, files)),
+        "cspell" if paths.first() == Some(&"lint") => {
+            Mapped::Command(with_files("rasp spell", inner(), files))
+        }
+        "typos" | "codespell" | "cspell" => {
+            Mapped::Command(with_files("rasp spell", &paths, files))
+        }
         _ => Mapped::Unknown,
+    }
+}
+
+fn note_dropped(migration: &mut Migration, line: &str) {
+    let tokens: Vec<&str> = line.split_whitespace().collect();
+    let Some((tool, args)) = strip_runner(&tokens).split_first() else {
+        return;
+    };
+    let name = tool.rsplit('/').next().unwrap_or(tool);
+    for option in arguments::split(name, args).dropped {
+        let note = format!(
+            "`{option}` of {name} was dropped; set the same in rasp.toml, or check that you do not need it"
+        );
+        if !migration.notes.contains(&note) {
+            migration.notes.push(note);
+        }
     }
 }
 
@@ -297,7 +324,10 @@ fn lint_staged(top: &Path, migration: &mut Migration, hook: &str) -> Result<()> 
         }
         for task in tasks {
             let run = match map_tool(task, "{staged_files}") {
-                Mapped::Command(run) => run,
+                Mapped::Command(run) => {
+                    note_dropped(migration, task);
+                    run
+                }
                 _ => format!("{task} {{staged_files}}"),
             };
             migration.command(
@@ -321,13 +351,16 @@ fn shell_line(top: &Path, migration: &mut Migration, hook: &str, line: &str) -> 
         match map_tool(part, "") {
             Mapped::LintStaged => lint_staged(top, migration, hook)?,
             Mapped::Conventional => migration.conventional(hook),
-            Mapped::Command(run) => migration.command(
-                hook,
-                HookCommand {
-                    run,
-                    ..HookCommand::default()
-                },
-            ),
+            Mapped::Command(run) => {
+                note_dropped(migration, part);
+                migration.command(
+                    hook,
+                    HookCommand {
+                        run,
+                        ..HookCommand::default()
+                    },
+                );
+            }
             Mapped::Unknown => migration.command(
                 hook,
                 HookCommand {
@@ -516,10 +549,59 @@ fn yaml_list(value: &Yaml, key: &str) -> Vec<String> {
     }
 }
 
-fn lefthook_run(run: &str) -> String {
-    match map_tool(run, "{files}") {
-        Mapped::Command(mapped) => mapped,
-        _ => run.to_owned(),
+const LEFTHOOK_COMMAND: &[&str] = &[
+    "description",
+    "env",
+    "exclude",
+    "fail_text",
+    "follow",
+    "glob",
+    "name",
+    "priority",
+    "root",
+    "run",
+    "runner",
+    "script",
+    "skip",
+    "stage_fixed",
+];
+const LEFTHOOK_HOOK: &[&str] = &["commands", "follow", "jobs", "parallel", "piped", "scripts"];
+const LEFTHOOK_TOP: &[&str] = &[
+    "$schema",
+    "assert_lefthook_installed",
+    "colors",
+    "min_version",
+    "no_auto_install",
+    "no_tty",
+    "output",
+    "skip_output",
+    "source_dir",
+];
+
+fn lefthook_run(migration: &mut Migration, run: &str) -> String {
+    let parts: Vec<String> = run
+        .split("&&")
+        .map(|part| match map_tool(part, "{files}") {
+            Mapped::Command(mapped) => {
+                note_dropped(migration, part);
+                mapped
+            }
+            _ => part.trim().to_owned(),
+        })
+        .collect();
+    parts.join(" && ")
+}
+
+fn note_unknown_keys(migration: &mut Migration, place: &str, spec: &Yaml, known: &[&str]) {
+    let keys = spec
+        .as_mapping()
+        .into_iter()
+        .flat_map(|map| map.keys())
+        .filter_map(Yaml::as_str);
+    for key in keys.filter(|key| !known.contains(key)) {
+        migration.notes.push(format!(
+            "`{key}` of lefthook {place} was dropped; port it by hand"
+        ));
     }
 }
 
@@ -535,7 +617,7 @@ fn lefthook_command(
             migration.conventional(hook);
             return;
         }
-        lefthook_run(&run)
+        lefthook_run(migration, &run)
     } else if let Some(script) = yaml_str(spec, "script") {
         let runner = yaml_str(spec, "runner").unwrap_or_else(|| "sh".to_owned());
         format!("{runner} {script_dir}/{hook}/{script} {{0}}")
@@ -546,6 +628,10 @@ fn lefthook_command(
         ));
         return;
     };
+    let place = name
+        .as_deref()
+        .map_or_else(|| hook.to_owned(), |name| format!("{hook} `{name}`"));
+    note_unknown_keys(migration, &place, spec, LEFTHOOK_COMMAND);
     let mut command = HookCommand {
         name,
         run,
@@ -560,8 +646,14 @@ fn lefthook_command(
     }
     if let Some(Yaml::Mapping(env)) = spec.get("env") {
         for (key, value) in env {
-            if let (Some(key), Some(value)) = (key.as_str(), value.as_str()) {
-                drop(command.env.insert(key.to_owned(), value.to_owned()));
+            let value = match value {
+                Yaml::String(value) => value.clone(),
+                Yaml::Number(value) => value.to_string(),
+                Yaml::Bool(value) => value.to_string(),
+                _ => continue,
+            };
+            if let Some(key) = key.as_str() {
+                drop(command.env.insert(key.to_owned(), value));
             }
         }
     }
@@ -620,11 +712,25 @@ fn lefthook(top: &Path, migration: &mut Migration) -> Result<()> {
         ".config/lefthook.yml",
         ".config/lefthook.yaml",
     ];
-    let Some((path, text)) = names
-        .iter()
-        .map(|name| top.join(name))
-        .find_map(|path| read(&path).ok().flatten().map(|text| (path, text)))
-    else {
+    let mut found = None;
+    for path in names.iter().map(|name| top.join(name)) {
+        if let Some(text) = read(&path)? {
+            found = Some((path, text));
+            break;
+        }
+    }
+    let Some((path, text)) = found else {
+        let others = [
+            "lefthook.toml",
+            ".lefthook.toml",
+            "lefthook.json",
+            ".lefthook.json",
+        ];
+        for name in others.iter().filter(|name| top.join(name).exists()) {
+            migration.notes.push(format!(
+                "{name} was not imported; only YAML configs of lefthook are, so port it by hand"
+            ));
+        }
         return Ok(());
     };
     let doc: Yaml =
@@ -639,8 +745,14 @@ fn lefthook(top: &Path, migration: &mut Migration) -> Result<()> {
     for (key, spec) in map {
         let Some(hook) = key.as_str() else { continue };
         if !GIT_HOOKS.contains(&hook) {
+            if !LEFTHOOK_TOP.contains(&hook) {
+                migration.notes.push(format!(
+                    "`{hook}` of the lefthook config was dropped; port it by hand"
+                ));
+            }
             continue;
         }
+        note_unknown_keys(migration, hook, spec, LEFTHOOK_HOOK);
         let parallel = matches!(spec.get("parallel"), Some(Yaml::Bool(true)));
         let piped = matches!(spec.get("piped"), Some(Yaml::Bool(true)));
         {
@@ -741,12 +853,7 @@ fn rasp_check(rule: &str, fix: bool) -> String {
 }
 
 fn known_pre_commit(id: &str, args: &[String]) -> Option<Mapped> {
-    let joined = args
-        .iter()
-        .filter(|arg| arg.starts_with('-'))
-        .map(String::as_str)
-        .collect::<Vec<_>>()
-        .join(" ");
+    let joined = args.join(" ");
     let line = |tool: &str| format!("{tool} {joined}");
     Some(match id {
         "ruff" | "ruff-check" => map_tool(&line("ruff check"), "{files}"),
@@ -845,6 +952,9 @@ fn pre_commit(top: &Path, migration: &mut Migration) -> Result<()> {
             } else {
                 known_pre_commit(&id, &args)
             };
+            if matches!(mapped, Some(Mapped::Command(_))) {
+                note_dropped(migration, &format!("{id} {}", args.join(" ")));
+            }
             for stage in &stages {
                 let Some(hook) = stage_hook(stage) else {
                     migration.notes.push(format!(

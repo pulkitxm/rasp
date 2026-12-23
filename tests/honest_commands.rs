@@ -1164,3 +1164,45 @@ fn a_commit_msg_hook_without_a_message_is_an_error() {
     assert_eq!(code, Some(2), "{said}");
     assert!(said.contains("needs the file with the message"), "{said}");
 }
+
+#[test]
+fn migrated_hooks_keep_their_meaning_and_name_what_they_lose() {
+    let project = with(&[
+        (
+            "lefthook.yml",
+            "remotes: []\npre-commit:\n  exclude_tags: [a]\n  commands:\n    lint:\n      run: \
+             npx eslint --max-warnings 0 src && npm test\n      only: main\n      env:\n        A: 1\n    \
+             show:\n      run: prettier src\n    pipe:\n      run: eslint src | tee log\n",
+        ),
+        (
+            ".husky/pre-push",
+            "npx eslint --ext .js lib\nbiome migrate\n",
+        ),
+        (
+            "package.json",
+            "{ \"name\": \"a\", \"lint-staged\": { \"*.js\": \"prettier --write --tab-width 4\" } }\n",
+        ),
+    ]);
+    git(&project.root, &["init", "-q"]);
+    let (code, said) = project.rasp(&["hooks", "migrate", "--dry-run"]);
+    assert_eq!(code, Some(0), "{said}");
+    for expected in [
+        "\"rasp lint src && npm test\"",
+        "\"prettier src\"",
+        "\"eslint src | tee log\"",
+        "\"rasp lint lib\"",
+        "\"biome migrate\"",
+        "A = \"1\"",
+        "`--max-warnings 0` of eslint was dropped",
+        "`--ext .js` of eslint was dropped",
+        "`only` of lefthook pre-commit `lint` was dropped",
+        "`exclude_tags` of lefthook pre-commit was dropped",
+        "`remotes` of the lefthook config was dropped",
+    ] {
+        assert!(said.contains(expected), "{expected}: {said}");
+    }
+    let project = with(&[("lefthook.toml", "[pre-commit]\n")]);
+    git(&project.root, &["init", "-q"]);
+    let (_, said) = project.rasp(&["hooks", "migrate", "--dry-run"]);
+    assert!(said.contains("lefthook.toml was not imported"), "{said}");
+}
