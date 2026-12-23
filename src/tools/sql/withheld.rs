@@ -185,27 +185,24 @@ pub(super) fn withhold(
         }
         return;
     }
-    match code {
-        "AL05" => {
-            let elements = segment.recursive_crawl(
-                &SyntaxSet::single(SyntaxKind::FromExpressionElement),
-                true,
-                &SyntaxSet::EMPTY,
-                false,
-            );
-            let output = names_its_output(context, words);
-            let words = words.of(context);
-            for result in results.iter_mut() {
-                let needed = output
+    if code == "AL05" {
+        let elements = segment.recursive_crawl(
+            &SyntaxSet::single(SyntaxKind::FromExpressionElement),
+            true,
+            &SyntaxSet::EMPTY,
+            false,
+        );
+        let output = names_its_output(context, words);
+        let words = words.of(context);
+        for result in results.iter_mut() {
+            let needed = output
                     || result.fixes.iter().any(|fix| {
                         matches!(fix, LintFix::Delete { anchor } if is_alias_needed(anchor, &elements, words))
                     });
-                if needed {
-                    result.fixes.clear();
-                }
+            if needed {
+                result.fixes.clear();
             }
         }
-        _ => {}
     }
 }
 
