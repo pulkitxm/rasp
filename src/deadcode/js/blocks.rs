@@ -20,6 +20,7 @@ type Range = (usize, usize);
 pub(super) enum Syntax {
     Page,
     Component,
+    Vue,
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -67,6 +68,7 @@ fn apart(source: &str, keep: &[Range]) -> String {
 }
 
 pub(super) fn scripts(source: &str, start: usize, syntax: Syntax) -> Vec<Script> {
+    let is_vue = syntax == Syntax::Vue;
     let lower = (syntax == Syntax::Page).then(|| source.to_ascii_lowercase());
     let text = lower.as_deref().unwrap_or(source);
     let find = |from: usize, what: &str| {
@@ -74,10 +76,10 @@ pub(super) fn scripts(source: &str, start: usize, syntax: Syntax) -> Vec<Script>
             .and_then(|rest| memchr::memmem::find(rest.as_bytes(), what.as_bytes()))
             .map(|at| from + at)
     };
-    let quotes = if syntax == Syntax::Component {
-        quotes(source, start)
-    } else {
+    let quotes = if syntax == Syntax::Page {
         Vec::new()
+    } else {
+        quotes(source, start, is_vue)
     };
     let mut found: Vec<Script> = Vec::new();
     let mut patience = MOST_READ_TWICE;
@@ -101,7 +103,7 @@ pub(super) fn scripts(source: &str, start: usize, syntax: Syntax) -> Vec<Script>
         let limit = around
             .iter()
             .map(|quote| quote.end)
-            .chain(end_of_string(text, open).filter(|_| syntax == Syntax::Component))
+            .chain(end_of_string(text, open).filter(|_| syntax != Syntax::Page))
             .min();
         let last = limit.unwrap_or(text.len());
         let bytes = text.as_bytes().get(..last).unwrap_or(&[]);
@@ -136,7 +138,7 @@ pub(super) fn scripts(source: &str, start: usize, syntax: Syntax) -> Vec<Script>
             tag: (from, end - 1),
             body: (end, close),
             whole,
-            is_certain: limit.is_none(),
+            is_certain: limit.is_none() && (syntax == Syntax::Page || begins_a_part(text, open)),
         });
         from = close;
     }
@@ -144,7 +146,7 @@ pub(super) fn scripts(source: &str, start: usize, syntax: Syntax) -> Vec<Script>
 }
 
 fn tag_end(bytes: &[u8], from: usize, syntax: Syntax) -> Option<(usize, bool)> {
-    let is_component = syntax == Syntax::Component;
+    let is_component = syntax != Syntax::Page;
     let mut at = from;
     let mut is_value = false;
     loop {
@@ -261,10 +263,21 @@ fn line_before(text: &str, at: usize) -> &[u8] {
     memchr::memrchr(b'\n', near).map_or(near, |at| near.get(at..).unwrap_or(near))
 }
 
+fn begins_a_part(text: &str, at: usize) -> bool {
+    line_before(text, at)
+        .trim_ascii_end()
+        .last()
+        .is_none_or(|byte| b">})({&|?:".contains(byte))
+}
+
 fn end_of_string(text: &str, at: usize) -> Option<usize> {
     let line = line_before(text, at);
-    let quote = if line.last() == Some(&b'\'') {
-        b'\''
+    let above = text
+        .as_bytes()
+        .get(..at)
+        .and_then(|before| before.trim_ascii_end().last());
+    let quote = if let Some(quote @ (b'\'' | b'`')) = above {
+        *quote
     } else {
         *b"\"`"
             .iter()
@@ -274,13 +287,13 @@ fn end_of_string(text: &str, at: usize) -> Option<usize> {
     memchr::memchr(quote, rest).map(|length| at + length)
 }
 
-fn quotes(source: &str, start: usize) -> Vec<Vec<Quote>> {
-    [
+fn quotes(source: &str, start: usize, is_vue: bool) -> Vec<Vec<Quote>> {
+    let mut quotes: Vec<Vec<Quote>> = [
         ("<!--", 0),
         ("{/*", 0),
         ("{@html", 0),
-        ("={`", 1),
-        ("<docs", 0),
+        ("{`", 0),
+        ("<style", 0),
     ]
     .map(|(open, lead)| {
         let mut quotes = Vec::new();
@@ -290,7 +303,7 @@ fn quotes(source: &str, start: usize) -> Vec<Vec<Quote>> {
             let rest = source.get(start..).unwrap_or("");
             let length = match open {
                 "<!--" => rest.find("-->").map(|at| at + 3),
-                "<docs" => rest.find("</docs"),
+                "<style" => rest.find("</style"),
                 _ => braces_length(rest.as_bytes()),
             };
             let Some(length) = length else {
@@ -306,7 +319,46 @@ fn quotes(source: &str, start: usize) -> Vec<Vec<Quote>> {
         }
         quotes
     })
-    .into()
+    .into();
+    if is_vue {
+        quotes.push(custom_blocks(source));
+    }
+    quotes
+}
+
+fn custom_blocks(source: &str) -> Vec<Quote> {
+    let mut blocks = Vec::new();
+    let mut from = 0;
+    while let Some(at) = source.get(from..).and_then(|rest| {
+        if from == 0 && rest.starts_with('<') {
+            Some(0)
+        } else {
+            rest.find("\n<").map(|at| at + 1)
+        }
+    }) {
+        let start = from + at;
+        let rest = source.get(start + 1..).unwrap_or("");
+        let length = rest
+            .find(|c: char| !c.is_ascii_alphanumeric() && c != '-')
+            .unwrap_or(rest.len());
+        let name = rest.get(..length).unwrap_or("");
+        from = start + 1;
+        if name.is_empty() {
+            continue;
+        }
+        let Some(end) = rest.find(&format!("</{name}")) else {
+            break;
+        };
+        from += end;
+        if !matches!(name, "script" | "template" | "style") {
+            blocks.push(Quote {
+                start,
+                end: from,
+                is_comment: false,
+            });
+        }
+    }
+    blocks
 }
 
 pub(super) fn stops_early(ret: &ParserReturn<'_>, text: &str) -> bool {
@@ -329,7 +381,7 @@ pub(super) fn stops_early(ret: &ParserReturn<'_>, text: &str) -> bool {
     let mut is_empty = |to: usize| {
         let gap = text.get(end..to.max(end)).unwrap_or("");
         end = end.max(to);
-        gap.trim_matches([' ', '\t', '\r', '\n', ';', '\u{feff}'])
+        gap.trim_matches(|c: char| c.is_whitespace() || matches!(c, ';' | '\u{feff}'))
             .is_empty()
     };
     for comment in &program.comments {
@@ -364,8 +416,13 @@ pub(super) fn is_too_deep(text: &str) -> bool {
             return true;
         }
         last = *byte;
+        let rest = bytes.get(at..).unwrap_or(&[]);
         at += match byte {
-            b'"' | b'\'' => quoted_length(bytes.get(at..).unwrap_or(&[]), *byte),
+            b'"' | b'\'' | b'`' => quoted_length(rest, *byte),
+            b'/' if next == b'/' => memchr::memchr(b'\n', rest).unwrap_or(rest.len()),
+            b'/' if next == b'*' => {
+                memchr::memmem::find(rest, b"*/").map_or(rest.len(), |end| end + 2)
+            }
             _ => 1,
         };
     }
@@ -383,17 +440,22 @@ fn parses(text: &str) -> bool {
             })
 }
 
-fn component(source: &str, start: usize) -> Vec<Script> {
+fn component(source: &str, start: usize, syntax: Syntax) -> Vec<Script> {
+    let mut patience = MOST_READ_TWICE;
     let mut found = Vec::new();
     let mut from = start;
-    for mut script in scripts(source, start, Syntax::Component) {
+    for mut script in scripts(source, start, syntax) {
         if script.body.0 < from {
             continue;
         }
         let is_code = script.is_certain && holds_code(within(source, script.tag));
         if !is_code && !parses(within(source, script.body)) {
             let whole = (script.body.0, script.whole);
-            if script.whole == script.body.1 || !parses(within(source, whole)) {
+            if script.whole == script.body.1 || patience == 0 {
+                continue;
+            }
+            patience = patience.saturating_sub(whole.1 - whole.0);
+            if !parses(within(source, whole)) {
                 continue;
             }
             script.body = whole;
@@ -463,15 +525,25 @@ fn mdx(source: &str) -> (Vec<Range>, Vec<Range>) {
         let trimmed = line.trim_start();
         let is_marked = |text: &str| text.starts_with("```") || text.starts_with("~~~");
         let marks = |text: &'_ str| text.len() - text.trim_start_matches(['`', '~']).len();
-        if let Some((open, begin)) = fence {
-            let (own, after) = trimmed.split_at(marks(trimmed));
-            if is_marked(own) && own.starts_with(open) && after.trim().is_empty() {
-                examples.push((begin, next));
-                fence = None;
-            }
-            continue;
-        }
         let text = without_list_marks(line);
+        if let Some((open, begin)) = fence {
+            let is_nested = !source
+                .get(begin..)
+                .is_some_and(|rest| rest.trim_start_matches(' ').starts_with(open));
+            let has_left = is_nested && line.starts_with(|c: char| !c.is_whitespace() && c != '>');
+            if has_left {
+                examples.push((begin, here));
+                fence = None;
+            } else {
+                let own = line.trim_start_matches([' ', '\t', '>']);
+                let (own, after) = own.split_at(marks(own));
+                if is_marked(own) && own.starts_with(open) && after.trim().is_empty() {
+                    examples.push((begin, next));
+                    fence = None;
+                }
+                continue;
+            }
+        }
         let length = marks(text);
         let (own, after) = text.split_at(length);
         if is_marked(own) && !(own.starts_with('`') && after.contains('`')) {
@@ -558,8 +630,9 @@ fn is_code(text: &str) -> bool {
             r#"(?x)
             ^\s*import\s*(?:type\s+)?(?:[\w$]+\s*,\s*)?(?:\{|\*\s*as\s+[\w$]+\s+from\b)
             |^\s*import\s*(?:(?:type\s+)?[\w$]+\s+from\s*)?["'][^"'\n]*["'][\ \t]*(?:$|[;\r\n]|\w*[^\w\s.,:!?])
-            |^\s*export\s*(?:\{|\*\s*(?:from|as)\b)
-            |^\s*export\s+(?:default\s+)?(?:async\s+)?(?:(?:const|let|var)\s+[\w$]+\s*[=:]|function\s*\*?\s*[\w$]*\s*[(<]|class\s+[\w$]+\s*(?:[<{]|extends\b)|class\s*\{|type\s+[\w$]+\s*[=<]|(?:interface|enum)\s+[\w$]+\s*(?:[<{]|extends\b)|[({])
+            |^\s*export\s*(?:\{[^}]*(?:$|\}\s*(?:$|;|from\b|[/\w]*[^\w\s.,:!?]))|\*\s*(?:from|as)\b)
+            |^\s*export\s+(?:default\s+)?(?:async\s+)?(?:(?:const|let|var)\s+[\w$]+\s*[=:]|function\s*\*?\s*[\w$]*\s*[(<]|class\s+[\w$]+\s*(?:[<{]|extends\b)|class\s*\{|type\s+[\w$]+\s*[=<]|(?:interface|enum)\s+[\w$]+\s*(?:[<{]|extends\b))
+            |^\s*export\s+default\s*[({]
             |^\s*export\s[^\n]*\bimport\s*\(\s*["'`]
             "#,
         )
@@ -577,7 +650,7 @@ pub(super) struct Code {
 
 fn named_outside(source: &str, keep: &[Range], examples: &[Range]) -> Vec<(u32, String)> {
     static NAMED: LazyLock<Option<Regex>> = LazyLock::new(|| {
-        Regex::new(r#"\b(?:from|import)\s*\(?\s*["'`]([^"'`$\n]+)["'`]|<script\s[^>]*?\bsrc\s*=\s*["']?([^"'\s<>{}]+)"#)
+        Regex::new(r#"\b(?:from|import|require|URL)\s*\(?\s*(?:/\*[^*]*\*/\s*)*["'`]([^"'`\n]+)["'`]|\bsrc\s*=\s*\{?\s*["'`]?([^"'`\s<>{}()]+)["'`\s>}]"#)
             .ok()
     });
     let is_within = |ranges: &[Range], at: usize| {
@@ -588,6 +661,7 @@ fn named_outside(source: &str, keep: &[Range], examples: &[Range]) -> Vec<(u32, 
         named
             .captures_iter(source)
             .filter_map(|found| found.get(1).or_else(|| found.get(2)))
+            .filter(|name| !name.as_str().contains("${"))
             .filter(|name| !is_within(keep, name.start()) && !is_within(examples, name.start()))
             .filter_map(|name| Some((u32::try_from(name.start()).ok()?, name.as_str().to_owned())))
             .collect()
@@ -595,9 +669,10 @@ fn named_outside(source: &str, keep: &[Range], examples: &[Range]) -> Vec<(u32, 
 }
 
 pub(super) fn code(path: &Path, source: &str) -> Option<Code> {
-    let is_astro = match path.extension().and_then(|e| e.to_str()) {
-        Some("vue" | "svelte") => false,
-        Some("astro") => true,
+    let (is_astro, syntax) = match path.extension().and_then(|e| e.to_str()) {
+        Some("vue") => (false, Syntax::Vue),
+        Some("svelte") => (false, Syntax::Component),
+        Some("astro") => (true, Syntax::Component),
         Some("mdx") => {
             let (keep, examples) = mdx(source);
             return Some(Code {
@@ -609,7 +684,7 @@ pub(super) fn code(path: &Path, source: &str) -> Option<Code> {
         _ => return None,
     };
     let front = is_astro.then(|| frontmatter(source)).flatten();
-    let found = component(source, front.map_or(0, |(_, end)| end));
+    let found = component(source, front.map_or(0, |(_, end)| end), syntax);
     let is_typescript = found
         .iter()
         .any(|script| is_plain_typescript(within(source, script.tag)));

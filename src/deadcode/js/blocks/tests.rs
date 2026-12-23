@@ -63,6 +63,20 @@ fn every_script_of_a_correct_component_is_read() {
         ),
         ("a.vue", "<p v-text=\"'<!--'\"/>\n"),
         ("a.vue", "<template>{{ \"<script>\" }}</template>\n"),
+        ("a.vue", "<style>/* it's <script> */</style>\n"),
+        ("a.vue", "<readme>Add a <script> tag.</readme>\n"),
+        (
+            "a.vue",
+            "<documentation>\nit's\n<script>\n ...\n</script>\n</documentation>\n",
+        ),
+        (
+            "a.astro",
+            "<Code>{`\n<script>\n ...\n</script>\n`}</Code>\n",
+        ),
+        (
+            "a.astro",
+            "<Code code={dedent`\n  <script>\n ...\n</script>`} />\n",
+        ),
         (
             "a.vue",
             "<docs>\n<script>\nimport ...\n</script>\n</docs>\n",
@@ -181,6 +195,8 @@ fn marks_that_never_close_take_little_work() {
         "{ \"",
         "<!-- the <script> tag -->",
         "={`",
+        "{@html \"<script>a b\"}\n",
+        "\n<a",
     ] {
         for name in ["a.vue", "a.astro"] {
             drop(read(name, &mark.repeat(30_000)));
@@ -282,10 +298,16 @@ fn mdx_text_that_looks_like_code_is_no_code() {
         "export type definitions: see below\n\n",
         "export class names (see below)\n\n",
         "import * as React style\n\n",
+        "export { a, b } in one go.\n\n",
+        "> ```bash\n> npm i\n> ```\n\n",
+        "- > ~~~\n  > npm i\n  > ~~~\n\n",
+        "- ```js\n  let a\n\n",
         "export settings (such as the theme) to a file.\n\n",
         "\u{feff}",
     ] {
         let page = format!("{text}import{{t}}from\"./side\"\n\n# Title\n");
+        assert_eq!(imports("a.mdx", &page), ["./side"]);
+        let page = format!("{page}\n```js\nx\n```\n");
         assert_eq!(imports("a.mdx", &page), ["./side"]);
     }
     let list = "  { name: \"a\", say: \"it's (\" },\n\n".repeat(2000);
@@ -303,6 +325,9 @@ fn files_that_only_the_markup_names_are_told() {
             "a.astro",
             "<body><script defer src='./side'></script></body>",
         ),
+        ("a.svelte", "<p>{import(/* @vite-ignore */ './side')}</p>"),
+        ("a.astro", "<script data-a='a>b' src={'./side'}></script>"),
+        ("a.vue", "<img :src=\"require('./side').t()\">"),
         (
             "a.svelte",
             "{#await import(\"./side\") then m}{m.t}{/await}",
@@ -324,8 +349,24 @@ fn files_that_only_the_markup_names_are_told() {
             .collect();
         assert_eq!(named, ["./side"], "{source}");
     }
+    let named = read("a.svelte", "{#await import('$lib/a.js') then m}{/await}").named;
+    assert_eq!(named, [(16, "$lib/a.js".to_owned())]);
     let known = read("a.vue", "<script>import { t } from \"./side\"</script>");
     assert_eq!(known.named, Vec::new());
+}
+
+#[test]
+fn text_in_strings_and_comments_is_not_nested() {
+    let page = "<br>".repeat(1100);
+    let notes = "// 1( one\n".repeat(1100);
+    let page = format!("---\nconst a = `{page}`;\n{notes}import {{ t }} from \"./side\";\n---\n");
+    assert_eq!(imports("a.astro", &page), ["./side"]);
+    let nested = format!(
+        "---\nconst a = {}1{};\n---\n",
+        "(".repeat(5000),
+        ")".repeat(5000)
+    );
+    assert!(read("a.astro", &nested).broken.is_some());
 }
 
 #[test]
@@ -333,7 +374,7 @@ fn errors_that_the_reader_gets_over_are_no_reason() {
     for source in [
         "const a = 1; // fine\nconst a = 2;\n/* end */\n",
         "\"use strict\";\n// b\n",
-        "#!/usr/bin/env node\nreturn;\n;\n",
+        "#!/usr/bin/env node\nreturn;\n;\n\u{c}\u{a0}",
         "",
     ] {
         assert_eq!(read("a.js", source).broken, None, "{source}");
