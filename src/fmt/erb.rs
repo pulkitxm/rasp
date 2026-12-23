@@ -23,7 +23,8 @@ fn rewrites_tags(text: &str, formatted: &str) -> bool {
         && text.contains("<%")
         && (text.lines().any(holds_statements)
             || tag_lines(text).ne(tag_lines(formatted))
-            || tags(text).ne(tags(formatted)))
+            || tags(text).ne(tags(formatted))
+            || line_writers(text).ne(line_writers(formatted)))
 }
 
 fn holds_statements(line: &str) -> bool {
@@ -45,6 +46,13 @@ fn tag_lines(text: &str) -> impl Iterator<Item = &str> {
         line.contains("<%")
             && (opens_tag(line) || marked(line).is_some_and(|marked| only_tags(&marked)))
     })
+}
+
+fn line_writers(text: &str) -> impl Iterator<Item = usize> {
+    text.trim_start_matches('\u{feff}')
+        .lines()
+        .filter(|line| tags(line).any(|tag| tag.starts_with('=') && tag.contains("\\n")))
+        .map(|line| line.len() - line.trim_start().len())
 }
 
 fn opens_tag(line: &str) -> bool {
