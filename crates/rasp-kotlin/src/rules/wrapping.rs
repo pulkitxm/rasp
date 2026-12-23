@@ -63,7 +63,7 @@ fn previous_outside_comment(tree: &Tree, node: Node) -> Option<Node> {
 }
 
 fn has_line_break(tree: &Tree, node: Node) -> bool {
-    tree.text_contains(node, '\n')
+    tree.has_line_break(node)
 }
 
 fn has_line_break_outside_lambda(tree: &Tree, node: Node) -> bool {
@@ -74,7 +74,7 @@ fn has_line_break_outside_lambda(tree: &Tree, node: Node) -> bool {
     !ignored.contains(&tree.kind(node))
         && tree
             .children(node)
-            .any(|child| !ignored.contains(&tree.kind(child)) && tree.text_contains(child, '\n'))
+            .any(|child| !ignored.contains(&tree.kind(child)) && tree.has_line_break(child))
 }
 
 fn block_start(tree: &Tree, block: Node) -> Option<Node> {
@@ -209,7 +209,7 @@ fn requires_super_type_separation(tree: &Tree, list: Node) -> bool {
     };
     let only_last_is_call =
         *last == SUPER_TYPE_CALL_ENTRY && others.iter().all(|kind| *kind == SUPER_TYPE_ENTRY);
-    !others.is_empty() && !only_last_is_call && tree.text_contains(list, '\n')
+    !others.is_empty() && !only_last_is_call && tree.has_line_break(list)
 }
 
 fn is_last_destructuring_parameter(tree: &Tree, node: Node) -> bool {
@@ -314,7 +314,7 @@ fn must_be_followed_by_newline(tree: &Tree, arrow: Node) -> bool {
     {
         return next_of_kind(tree, opening, closing).is_some();
     }
-    !tree.text_contains(next, '\n')
+    !tree.has_line_break(next)
 }
 
 fn require_newline_before(tree: &mut Tree, node: Node, indent: &str, emitter: &mut Emitter) {
@@ -484,7 +484,7 @@ impl WrappingRule {
     }
 
     fn wrap_type_arguments(&self, tree: &mut Tree, list: Node, emitter: &mut Emitter) -> Flow {
-        if !tree.text_contains(list, '\n') {
+        if !tree.has_line_break(list) {
             return Ok(());
         }
         let mut child = tree.first(list);
@@ -538,7 +538,7 @@ impl WrappingRule {
     fn wrap_arrow(&self, tree: &mut Tree, arrow: Node, emitter: &mut Emitter) -> Flow {
         let parent = tree.parent(arrow).or_crash()?;
         let kind = tree.kind(parent);
-        if !matches!(kind, FUNCTION_LITERAL | WHEN_ENTRY) || !tree.text_contains(parent, '\n') {
+        if !matches!(kind, FUNCTION_LITERAL | WHEN_ENTRY) || !tree.has_line_break(parent) {
             return Ok(());
         }
         if kind == WHEN_ENTRY

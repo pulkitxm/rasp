@@ -95,7 +95,7 @@ impl IfElseWrappingRule {
 
     fn visit_if(&self, tree: &mut Tree, node: Node, emitter: &mut Emitter) -> Flow {
         let outer = outer_if(tree, node);
-        let multiline = tree.text_contains(outer, '\n');
+        let multiline = tree.has_line_break(outer);
         let nested = is_nested_if(tree, outer);
         for kind in [THEN, ELSE_KEYWORD, ELSE] {
             let Some(branch) = tree.find_child(node, kind) else {

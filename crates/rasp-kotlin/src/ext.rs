@@ -252,12 +252,12 @@ impl Tree {
 
     pub fn is_white_space_with_newline(&self, node: impl Into<Option<Node>>) -> bool {
         node.into()
-            .is_some_and(|node| self.is_white_space(node) && self.text_contains(node, '\n'))
+            .is_some_and(|node| self.is_white_space(node) && self.has_line_break(node))
     }
 
     pub fn is_white_space_without_newline(&self, node: impl Into<Option<Node>>) -> bool {
         node.into()
-            .is_some_and(|node| self.is_white_space(node) && !self.text_contains(node, '\n'))
+            .is_some_and(|node| self.is_white_space(node) && !self.has_line_break(node))
     }
 
     pub fn is_white_space_without_newline_or_null(&self, node: impl Into<Option<Node>>) -> bool {
@@ -377,7 +377,7 @@ impl Tree {
     #[must_use]
     pub fn has_newline_in_closed_range(&self, from: Node, to: Node) -> bool {
         self.leaves_in_closed_range(from, to)
-            .any(|leaf| self.text_contains(leaf, '\n'))
+            .any(|leaf| self.has_line_break(leaf))
     }
 
     #[must_use]
@@ -389,7 +389,7 @@ impl Tree {
     pub fn no_newline_in_open_range(&self, from: Node, to: Node) -> bool {
         !self
             .leaves_in_open_range(from, to)
-            .any(|leaf| self.text_contains(leaf, '\n'))
+            .any(|leaf| self.has_line_break(leaf))
     }
 
     #[must_use]
@@ -429,7 +429,7 @@ impl Tree {
 
     #[must_use]
     pub fn last_leaf_on_line_or_null(&self, node: Node) -> Option<Node> {
-        self.next_leaf_where(node, |leaf| self.text_contains(leaf, '\n'))
+        self.next_leaf_where(node, |leaf| self.has_line_break(leaf))
             .and_then(|leaf| self.prev_leaf(leaf))
     }
 
@@ -455,7 +455,7 @@ impl Tree {
         let Some(first) = leaves.peek().copied() else {
             return Ok(0);
         };
-        if !self.text_contains(first, '\n') && self.prev_leaf(first).is_some() {
+        if !self.has_line_break(first) && self.prev_leaf(first).is_some() {
             return Err(Crash);
         }
         let mut started = false;

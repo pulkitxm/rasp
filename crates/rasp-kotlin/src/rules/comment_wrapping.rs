@@ -75,7 +75,7 @@ impl Rule for CommentWrappingRule {
                     emitter.report(tree.start(node), message);
                 }
             }
-            (Some(_), None) if tree.text_contains(node, '\n') => emitter.report(
+            (Some(_), None) if tree.has_line_break(node) => emitter.report(
                 tree.start(node),
                 "A block comment after any other element on the same line must be separated by a new line",
             ),

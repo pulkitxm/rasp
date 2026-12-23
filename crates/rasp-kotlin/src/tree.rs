@@ -26,7 +26,35 @@ struct Data {
     last: Option<Node>,
     start: u32,
     end: u32,
+    size: Size,
+}
+
+#[derive(Debug, Default, Clone, Copy)]
+struct Size {
     len16: u32,
+    breaks: u32,
+}
+
+impl Size {
+    fn changed(self, added: Self, removed: Self) -> Option<Self> {
+        Some(Self {
+            len16: self
+                .len16
+                .checked_add(added.len16)?
+                .checked_sub(removed.len16)?,
+            breaks: self
+                .breaks
+                .checked_add(added.breaks)?
+                .checked_sub(removed.breaks)?,
+        })
+    }
+
+    fn of(text: &str) -> Self {
+        Self {
+            len16: to_u32(utf16_len(text)),
+            breaks: to_u32(text.bytes().filter(|byte| *byte == b'\n').count()),
+        }
+    }
 }
 
 static DETACHED: Data = Data {
@@ -39,7 +67,10 @@ static DETACHED: Data = Data {
     last: None,
     start: 0,
     end: 0,
-    len16: 0,
+    size: Size {
+        len16: 0,
+        breaks: 0,
+    },
 };
 
 #[derive(Debug)]
@@ -135,7 +166,7 @@ impl Tree {
     }
 
     fn push(&mut self, kind: Kind, leaf: bool, start: usize, end: usize) -> Node {
-        let len16 = utf16_len(self.buffer_text(start, end));
+        let size = Size::of(self.buffer_text(start, end));
         if u32::try_from(end).is_err() {
             self.crash();
         }
@@ -144,7 +175,7 @@ impl Tree {
             leaf,
             start: to_u32(start),
             end: to_u32(end),
-            len16: to_u32(len16),
+            size,
             ..DETACHED
         })
     }
@@ -209,15 +240,14 @@ impl Tree {
     }
 
     #[must_use]
-    pub fn deeper_than(&self, limit: usize) -> bool {
+    pub fn depth(&self) -> usize {
+        let mut deepest = 0;
         let mut depth = 0;
         let mut node = self.root;
         loop {
             if let Some(first) = self.first(node) {
                 depth += 1;
-                if depth > limit {
-                    return true;
-                }
+                deepest = deepest.max(depth);
                 node = first;
                 continue;
             }
@@ -227,7 +257,7 @@ impl Tree {
                     break;
                 }
                 let Some(parent) = self.parent(node) else {
-                    return false;
+                    return deepest;
                 };
                 depth -= 1;
                 node = parent;
@@ -299,12 +329,12 @@ impl Tree {
 
     #[must_use]
     pub fn len(&self, node: Node) -> usize {
-        self.read(node, |data| data.len16 as usize)
+        self.read(node, |data| data.size.len16 as usize)
     }
 
     #[must_use]
     pub fn is_empty(&self, node: Node) -> bool {
-        self.read(node, |data| data.len16 == 0)
+        self.read(node, |data| data.size.len16 == 0)
     }
 
     #[must_use]
@@ -377,12 +407,8 @@ impl Tree {
     }
 
     #[must_use]
-    pub fn text_contains(&self, node: Node, needle: char) -> bool {
-        if self.data(node).leaf {
-            return self.leaf_text(node).contains(needle);
-        }
-        self.children(node)
-            .any(|child| self.text_contains(child, needle))
+    pub fn has_line_break(&self, node: Node) -> bool {
+        self.read(node, |data| data.size.breaks > 0)
     }
 
     #[must_use]
@@ -417,7 +443,7 @@ impl Tree {
             }
             let data = self.data(current);
             if data.leaf {
-                offset += data.len16;
+                offset += data.size.len16;
             }
             node = data.first.or_else(|| self.after_subtree(current));
         }
@@ -537,7 +563,7 @@ impl Tree {
         self.offsets.has(node.index()) || self.parents(node).last().unwrap_or(node) == self.root
     }
 
-    fn grow(&mut self, parent: Option<Node>, added: u32, removed: u32) {
+    fn grow(&mut self, parent: Option<Node>, added: Size, removed: Size) {
         self.version += 1;
         let mut current = parent;
         while let Some(node) = current {
@@ -545,9 +571,8 @@ impl Tree {
                 self.crash();
                 return;
             };
-            let length = data.len16.checked_add(added);
-            match length.and_then(|length| length.checked_sub(removed)) {
-                Some(length) => data.len16 = length,
+            match data.size.changed(added, removed) {
+                Some(size) => data.size = size,
                 None => self.crashed.set(true),
             }
             current = data.parent;
@@ -562,11 +587,11 @@ impl Tree {
             parent,
             prev,
             next,
-            len16,
+            size,
             ..
         } = *self.data(node);
         self.lines_before_removal(node);
-        self.shift_after(node, 0, len16);
+        self.shift_after(node, 0, size.len16);
         self.forget_offsets(node);
         match prev {
             Some(prev) => self.change(prev, |data| data.next = next),
@@ -590,7 +615,7 @@ impl Tree {
             data.next = None;
         });
         self.touch(node);
-        self.grow(parent, 0, len16);
+        self.grow(parent, Size::default(), size);
     }
 
     pub fn append(&mut self, parent: Node, node: Node) {
@@ -615,7 +640,7 @@ impl Tree {
             data.prev = prev;
             data.next = before;
         });
-        let len16 = self.data(node).len16;
+        let size = self.data(node).size;
         match prev {
             Some(prev) => self.change(prev, |data| data.next = Some(node)),
             None => self.change(parent, |data| data.first = Some(node)),
@@ -624,9 +649,9 @@ impl Tree {
             Some(before) => self.change(before, |data| data.prev = Some(node)),
             None => self.change(parent, |data| data.last = Some(node)),
         }
-        self.shift_after(node, len16, 0);
+        self.shift_after(node, size.len16, 0);
         self.touch(node);
-        self.grow(Some(parent), len16, 0);
+        self.grow(Some(parent), size, Size::default());
         self.lines_after_insertion(node);
     }
 
@@ -669,7 +694,7 @@ impl Tree {
         data.first = None;
         data.last = None;
         if !data.leaf {
-            data.len16 = 0;
+            data.size = Size::default();
         }
         let copy = self.add(data);
         for child in children {
@@ -755,6 +780,7 @@ impl Iterator for Descendants<'_> {
 mod tests {
     use super::*;
     use crate::kind::{IDENTIFIER, WHITE_SPACE};
+    use crate::parser::parse;
 
     fn other_node() -> Node {
         Node(NonZeroU32::new(1000).unwrap())
@@ -810,5 +836,56 @@ mod tests {
         ] {
             assert_eq!(tree.buffer_contains(needle, from), found, "{needle} {from}");
         }
+    }
+
+    fn check(tree: &Tree) {
+        for node in std::iter::once(tree.root()).chain(tree.descendants(tree.root())) {
+            let text = tree.text(node);
+            assert_eq!(tree.has_line_break(node), text.contains('\n'), "{text:?}");
+            assert_eq!(tree.len(node), utf16_len(&text), "{text:?}");
+        }
+    }
+
+    #[test]
+    fn a_copied_moved_or_imported_part_keeps_its_line_breaks() {
+        let mut tree = parse("fun f() {\n  g()\n}\nval a = 1\n", false);
+        let root = tree.root();
+        let function = tree.first(root).and_then(|first| tree.next(first));
+        let function = std::iter::successors(function, |node| tree.next(*node))
+            .find(|node| tree.has_line_break(*node) && tree.first(*node).is_some())
+            .unwrap();
+        let copy = tree.copy(function);
+        tree.append(root, copy);
+        check(&tree);
+        tree.add_child(root, function, None);
+        check(&tree);
+        let other = parse("class A {\n  val b = 1\n}\n", false);
+        let imported = tree.import(&other, other.root());
+        tree.append(root, imported);
+        check(&tree);
+        assert_eq!(tree.text(root).matches('\n').count(), 9);
+    }
+
+    #[test]
+    fn a_node_knows_its_line_breaks_after_every_edit() {
+        let mut tree = parse("fun f(\n  a: B,\n  \u{1f600}: C) {\n\n  g()\n}\n", false);
+        check(&tree);
+        loop {
+            let root = tree.root();
+            let Some(leaf) = tree
+                .descendants(root)
+                .find(|node| tree.is_leaf_element(*node) && tree.has_line_break(*node))
+            else {
+                break;
+            };
+            let copy = tree.copy(leaf);
+            tree.insert_after(leaf, copy);
+            check(&tree);
+            tree.remove(copy);
+            check(&tree);
+            _ = tree.replace_leaf_text(leaf, " ");
+            check(&tree);
+        }
+        assert!(!tree.has_line_break(tree.root()));
     }
 }

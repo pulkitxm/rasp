@@ -84,7 +84,7 @@ fn is_part_of_raw_multiline_string(tree: &Tree, node: Node) -> bool {
         .is_some_and(|template| {
             tree.first(template)
                 .is_some_and(|quote| tree.text(quote) == "\"\"\"")
-                && tree.text_contains(template, '\n')
+                && tree.has_line_break(template)
         })
 }
 

@@ -91,7 +91,7 @@ pub fn find_sides(tree: &Tree, comment: Node, sides: &mut Sides, budget: &mut Bu
             has_newline = false;
             has_separator = true;
         } else if tree.is_white_space(leaf) {
-            has_newline |= tree.text_contains(leaf, '\n');
+            has_newline |= tree.has_line_break(leaf);
         } else if !tree.is_empty(leaf) {
             is_at_end = false;
             break;

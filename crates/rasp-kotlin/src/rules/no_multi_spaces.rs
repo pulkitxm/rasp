@@ -18,7 +18,7 @@ impl Rule for NoMultipleSpacesRule {
     fn before_visit(&mut self, tree: &mut Tree, node: Node, emitter: &mut Emitter) -> Flow {
         if tree.kind(node) == WHITE_SPACE
             && tree.len(node) > 1
-            && !tree.text_contains(node, '\n')
+            && !tree.has_line_break(node)
             && !is_kdoc_tag_alignment(tree, node)
             && emitter.emit(tree.start(node) + 1, "Unnecessary long whitespace")
         {

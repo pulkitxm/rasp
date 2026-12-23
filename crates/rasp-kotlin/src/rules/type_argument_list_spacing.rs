@@ -49,7 +49,7 @@ fn newline_expected(tree: &mut Tree, node: Option<Node>, indent: &str, emitter: 
 impl TypeArgumentListSpacingRule {
     fn check_inside(&self, tree: &mut Tree, node: Node, emitter: &mut Emitter) {
         let indent = tree
-            .text_contains(node, '\n')
+            .has_line_break(node)
             .then(|| format!("{}{}", tree.indent(node), self.indent));
         let mut check = |tree: &mut Tree, space: Option<Node>| match &indent {
             Some(indent) => newline_expected(tree, space, indent, emitter),

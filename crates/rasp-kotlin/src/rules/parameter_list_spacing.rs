@@ -42,7 +42,7 @@ fn visit_space_in_list(
     emitter: &mut Emitter,
 ) -> Flow {
     let list = tree.parent(space).or_crash()?;
-    let is_indent = tree.text_contains(space, '\n');
+    let is_indent = tree.has_line_break(space);
     if !tree.has_child(list, VALUE_PARAMETER) && has_no_comments {
         remove_space(tree, space, emitter);
         return Ok(());
@@ -95,7 +95,7 @@ fn follows_annotation(tree: &Tree, space: Node) -> Flow<bool> {
 }
 
 fn visit_space_after_modifier(tree: &mut Tree, space: Node, emitter: &mut Emitter) -> Flow {
-    if !(tree.text_contains(space, '\n') && follows_annotation(tree, space)?) {
+    if !(tree.has_line_break(space) && follows_annotation(tree, space)?) {
         replace_with_single_space(tree, space, emitter);
     }
     Ok(())
@@ -156,7 +156,7 @@ impl ParameterListSpacingRule {
             add_missing_space(tree, colon, emitter);
             return Ok(());
         };
-        if tree.text_contains(space, '\n') {
+        if tree.has_line_break(space) {
             let has_modifiers = tree
                 .find_child(parameter, TYPE_REFERENCE)
                 .is_some_and(|reference| tree.has_child(reference, MODIFIER_LIST));

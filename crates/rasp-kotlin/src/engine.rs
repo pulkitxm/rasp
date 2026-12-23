@@ -11,6 +11,7 @@ use crate::kind::{COMMENTS, ERROR_ELEMENT, FILE, Kind, KindSet, PROPERTY_ACCESSO
 use crate::meaning::{Change, difference};
 use crate::parser::{TOO_COMPLEX, parse_within};
 use crate::rules::{self, Definition};
+use crate::stack;
 use crate::suppression::Suppressions;
 use crate::tree::{Node, Tree, utf16_len};
 
@@ -19,7 +20,7 @@ const MAX_SETTLE_RUNS: usize = 10;
 const MAX_TREE_DEPTH: usize = 20_000;
 const LARGE_NODE: usize = 32 << 10;
 const CHECK_EVERY: usize = 16;
-const STACK_SIZE: usize = 256 << 20;
+const DEEP: usize = 500;
 const MOST_CRASHED_RULES: usize = 4;
 const MOST_ROUNDS: usize = 5;
 const RISKY: &[&str] = &[
@@ -315,7 +316,17 @@ impl Run<'_> {
             .map_err(Broken::Limit)
     }
 
-    fn visit_node(&mut self, node: Node, live: Mask, phase: Phase) -> Result<bool, Broken> {
+    fn is_gone(&self, node: Node, attached: u64) -> bool {
+        self.tree.version() != attached && self.replaced(node)
+    }
+
+    fn visit_node(
+        &mut self,
+        node: Node,
+        attached: u64,
+        live: Mask,
+        phase: Phase,
+    ) -> Result<bool, Broken> {
         let is_large = self.tree.len(node) > LARGE_NODE;
         let mut waiting = live & self.interests.of(self.tree.kind(node), phase);
         while waiting != 0 {
@@ -353,7 +364,7 @@ impl Run<'_> {
                 self.emitter.idle = false;
                 self.retire(phase, index);
             }
-            if self.replaced(node) {
+            if self.is_gone(node, attached) {
                 return Ok(false);
             }
         }
@@ -367,23 +378,25 @@ impl Run<'_> {
             self.check()?;
         }
         let live = self.live;
-        if !self.visit_node(node, live.before, Phase::Before)? {
+        let attached = self.tree.version();
+        if !self.visit_node(node, attached, live.before, Phase::Before)? {
             return Ok(false);
         }
         let mut complete = true;
+        let listed = self.tree.version();
         let start = self.waiting.len();
         self.waiting.extend(self.tree.children(node));
         for index in start..self.waiting.len() {
             let Some(child) = self.waiting.get(index).copied() else {
                 break;
             };
-            complete &= !self.replaced(child) && self.visit(child)?;
+            complete &= !self.is_gone(child, listed) && self.visit(child)?;
         }
         self.waiting.truncate(start);
         if !complete {
             return Ok(false);
         }
-        self.visit_node(node, live.after, Phase::After)
+        self.visit_node(node, attached, live.after, Phase::After)
     }
 
     fn execute(&mut self, config: &Config) -> Result<(), Broken> {
@@ -485,12 +498,17 @@ impl<'a> Session<'a> {
         let text = normalize(source);
         let mut tree = parse_within(&text, is_script(path), &mut budget).map_err(limited)?;
         let locator = Locator::new(&text);
+        let depth = tree.depth();
+        if depth > DEEP {
+            stack::release();
+        }
         if tree.has_errors()
             && let Some(error) = tree
                 .descendants(tree.root())
                 .find(|node| tree.kind(*node) == ERROR_ELEMENT)
         {
             if tree.error_message(error) == Some(TOO_COMPLEX) {
+                stack::release();
                 return Err(limited(Limit::Depth));
             }
             let (line, column) = locator.locate(tree.start(error));
@@ -505,7 +523,7 @@ impl<'a> Session<'a> {
                 ),
             });
         }
-        if tree.deeper_than(MAX_TREE_DEPTH) {
+        if depth > MAX_TREE_DEPTH {
             return Err(limited(Limit::Depth));
         }
         tree.refresh_offsets();
@@ -670,7 +688,7 @@ fn semicolon_before(tree: &Tree, accessor: Node) -> Option<AccessorSemicolon> {
     let mut split = false;
     let mut before = tree.prev(accessor)?;
     while tree.is_white_space(before) || COMMENTS.contains(tree.kind(before)) {
-        split |= tree.text_contains(before, '\n');
+        split |= tree.has_line_break(before);
         before = tree.prev(before)?;
     }
     if tree.kind(before) == PROPERTY_ACCESSOR {
@@ -881,17 +899,6 @@ fn unless_limited(result: Result<String, Failure>) -> Result<Option<String>, Fai
     }
 }
 
-fn with_stack<T: Send>(work: impl FnOnce() -> T + Send) -> Result<T, Failure> {
-    std::thread::scope(|scope| {
-        std::thread::Builder::new()
-            .stack_size(STACK_SIZE)
-            .spawn_scoped(scope, work)
-            .map_err(|error| broken(&error.to_string()))?
-            .join()
-            .map_or_else(|panic| std::panic::resume_unwind(panic), Ok)
-    })
-}
-
 fn without_crashed(config: &Config, rule: &str) -> Config {
     config.without_rule(&format!("ktlint_{}", rule.replace(':', "_")))
 }
@@ -965,16 +972,18 @@ pub fn format(source: &str, path: &str, config: &Config) -> Result<String, Failu
     let mut config = config.clone();
     config.budget = Budget::new(config.limits);
     config.careful = true;
-    with_stack(|| {
-        if !has_comment(source) {
-            return format_until_stable(source, path, &config);
+    let (source, path) = (source.to_owned(), path.to_owned());
+    stack::run(move || {
+        if !has_comment(&source) {
+            return format_until_stable(&source, &path, &config);
         }
-        let text = format_until_stable(source, path, &config.without_rule(TRY_SPACING))?;
+        let text = format_until_stable(&source, &path, &config.without_rule(TRY_SPACING))?;
         if has_comment(&text) {
             return Ok(text);
         }
-        format_until_stable(&text, path, &config)
-    })?
+        format_until_stable(&text, &path, &config)
+    })
+    .unwrap_or_else(|error| Err(broken(&error.to_string())))
 }
 
 fn lint_safely(source: &str, path: &str, mut config: Config) -> (Vec<Finding>, Option<Failure>) {
@@ -1004,8 +1013,9 @@ pub fn lint(source: &str, path: &str, config: &Config) -> (Vec<Finding>, Option<
     let mut config = config.clone();
     config.budget = Budget::new(config.limits);
     config.careful = true;
-    with_stack(|| lint_safely(source, path, config))
-        .unwrap_or_else(|failure| (Vec::new(), Some(failure)))
+    let (source, path) = (source.to_owned(), path.to_owned());
+    stack::run(move || lint_safely(&source, &path, config))
+        .unwrap_or_else(|error| (Vec::new(), Some(broken(&error.to_string()))))
 }
 
 #[cfg(test)]
@@ -1014,14 +1024,6 @@ mod tests {
 
     use super::*;
     use crate::budget::Limits;
-
-    fn depth(level: usize) -> usize {
-        let frame = std::hint::black_box([level; 1024]);
-        if level == 0 {
-            return 0;
-        }
-        depth(level - 1) + usize::from(frame.contains(&level))
-    }
 
     #[test]
     fn a_limit_holds_after_the_last_rule() {
@@ -1040,18 +1042,6 @@ mod tests {
             compare(budget(None, Some(bytes + bytes.div_ceil(2)))),
             Err(Limit::Memory)
         );
-    }
-
-    #[test]
-    #[should_panic(expected = "a crash")]
-    fn a_crash_is_not_hidden() {
-        let crash = || assert!(std::hint::black_box(false), "a crash");
-        assert_eq!(with_stack(crash), Ok(()));
-    }
-
-    #[test]
-    fn the_formatter_has_a_large_stack() {
-        assert_eq!(with_stack(|| depth(8000)), Ok(8000));
     }
 
     fn compare_with_every_kind(source: &str, style: &str) {

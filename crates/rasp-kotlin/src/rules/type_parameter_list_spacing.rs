@@ -93,7 +93,7 @@ impl TypeParameterListSpacingRule {
         space: Option<Node>,
         emitter: &mut Emitter,
     ) {
-        if !tree.text_contains(node, '\n') {
+        if !tree.has_line_break(node) {
             remove_space(tree, space, emitter);
             return;
         }

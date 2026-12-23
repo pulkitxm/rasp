@@ -118,7 +118,7 @@ impl Settings {
         } else if tree.is_kind(tree.parent(list), FUNCTION_LITERAL) {
             return Ok(false);
         }
-        Ok(tree.text_contains(list, '\n') || self.exceeds_line(tree, list)?)
+        Ok(tree.has_line_break(list) || self.exceeds_line(tree, list)?)
     }
 
     fn exceeds_line(&self, tree: &Tree, list: Node) -> Flow<bool> {

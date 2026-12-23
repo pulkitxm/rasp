@@ -796,7 +796,7 @@ impl Meaning {
     fn enter(&mut self, tree: &Tree, node: Node) {
         match tree.kind(node) {
             WHITE_SPACE => {
-                if tree.text_contains(node, '\n') {
+                if tree.has_line_break(node) {
                     self.line = self.leaves;
                     if !tree
                         .next_leaf(node)

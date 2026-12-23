@@ -107,14 +107,14 @@ fn is_followed_by_expression(tree: &Tree, branch: Node, body: Node) -> bool {
 
 fn is_simple(tree: &Tree, branch: Node, body: Option<Node>) -> Flow<bool> {
     let previous = tree.prev(branch).or_crash()?;
-    if tree.text_contains(previous, '\n') {
+    if tree.has_line_break(previous) {
         return Ok(false);
     }
     if body.is_none_or(|body| tree.kind(body) == IF) {
         return Ok(true);
     }
     Ok(tree.parent(branch).is_some_and(|parent| {
-        !tree.text_contains(parent, '\n') && !tree.is_kind(tree.parent(parent), ELSE)
+        !tree.has_line_break(parent) && !tree.is_kind(tree.parent(parent), ELSE)
     }))
 }
 

@@ -67,7 +67,7 @@ pub(super) fn wrap_element(
 
 fn contains_newline_outside_lambda(tree: &Tree, node: Node) -> bool {
     tree.children(node).any(|child| match tree.kind(child) {
-        WHITE_SPACE | COLLECTION_LITERAL_EXPRESSION => tree.text_contains(child, '\n'),
+        WHITE_SPACE | COLLECTION_LITERAL_EXPRESSION => tree.has_line_break(child),
         VALUE_ARGUMENT => tree
             .children(child)
             .any(|part| contains_newline_outside_lambda(tree, part)),
@@ -136,7 +136,7 @@ impl Settings {
     }
 
     fn exceeds_line(&self, tree: &Tree, list: Node) -> Flow<bool> {
-        if tree.text_contains(list, '\n') || !tree.has_no_max_line_length_suppression(list) {
+        if tree.has_line_break(list) || !tree.has_no_max_line_length_suppression(list) {
             return Ok(false);
         }
         let closing = tree.find_child(list, RPAR);

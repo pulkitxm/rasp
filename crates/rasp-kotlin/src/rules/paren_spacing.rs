@@ -21,7 +21,7 @@ fn is_only_newline_after_lpar(tree: &Tree, node: Node) -> bool {
         && !tree
             .siblings_before(space)
             .take_while(|sibling| tree.kind(*sibling) != LPAR)
-            .any(|sibling| tree.kind(sibling) == EOL_COMMENT || tree.text_contains(sibling, '\n'))
+            .any(|sibling| tree.kind(sibling) == EOL_COMMENT || tree.has_line_break(sibling))
 }
 
 fn is_only_newline_before_rpar(tree: &Tree, node: Node) -> bool {
@@ -57,7 +57,7 @@ fn unexpected_before(tree: &Tree, node: Node) -> Option<Node> {
     let space = tree
         .prev_leaf(node)
         .filter(|leaf| tree.is_white_space(*leaf))?;
-    let unexpected = if tree.text_contains(space, '\n') {
+    let unexpected = if tree.has_line_break(space) {
         is_only_newline_after_lpar(tree, node)
     } else if tree.kind(node) == LPAR {
         is_unexpected_before_list(tree, node, space)

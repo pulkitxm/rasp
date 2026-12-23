@@ -39,7 +39,7 @@ impl Declaration {
     fn is_newline(self, tree: &Tree, leaf: Node) -> bool {
         let kind = tree.kind(leaf);
         (kind == WHITE_SPACE || (self == Self::Property && kind == REGULAR_STRING_PART))
-            && tree.text_contains(leaf, '\n')
+            && tree.has_line_break(leaf)
     }
 
     fn length_until(self, tree: &Tree, from: Node, child: Node) -> usize {

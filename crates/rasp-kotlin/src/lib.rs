@@ -13,6 +13,7 @@ mod offsets;
 pub mod parser;
 mod protection;
 mod rules;
+mod stack;
 mod suppression;
 pub mod tree;
 

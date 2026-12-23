@@ -103,7 +103,7 @@ fn wrap_closing_brace(tree: &mut Tree, node: Node, emitter: &mut Emitter) -> Flo
 
 fn is_single_statement_lambda(tree: &Tree, node: Node) -> bool {
     tree.kind(node) == FUNCTION_LITERAL
-        && !tree.text_contains(node, '\n')
+        && !tree.has_line_break(node)
         && tree.find_child(node, BLOCK).is_some_and(|block| {
             tree.children(block)
                 .filter(|child| !tree.is_any_kind(*child, &[VALUE_PARAMETER_LIST, ARROW]))

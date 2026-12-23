@@ -78,7 +78,7 @@ impl Chain {
         let before = Self::of(tree, previous)?;
         let after = Self::of(tree, next)?;
         let newline_after_last = after.as_ref().is_some_and(Self::contains_newline)
-            || tree.text_contains(next, '\n')
+            || tree.has_line_break(next)
             || tree
                 .siblings(operator)
                 .any(|sibling| tree.is_white_space_with_newline(sibling));
@@ -99,7 +99,7 @@ impl Chain {
         match chain.operators.as_slice() {
             [_] => {
                 chain.newline_before_first =
-                    tree.text_contains(previous, '\n') || follows_newline(tree, operator);
+                    tree.has_line_break(previous) || follows_newline(tree, operator);
                 chain.newline_between = false;
             }
             [first, _] if !chain.newline_between => {

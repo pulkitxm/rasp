@@ -24,7 +24,7 @@ impl Rule for CallExpressionWrappingRule {
 
     fn before_visit(&mut self, tree: &mut Tree, node: Node, emitter: &mut Emitter) -> Flow {
         if tree.kind(node) != CALL_EXPRESSION
-            || tree.text_contains(node, '\n')
+            || tree.has_line_break(node)
             || tree.is_part_of_string(node)
         {
             return Ok(());
