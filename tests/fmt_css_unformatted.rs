@@ -1600,3 +1600,16 @@ top, 1);.m(a // d
 ",
     );
 }
+
+#[test]
+fn a_comment_of_an_import_is_kept() {
+    for file in ["a.css", "a.scss"] {
+        check(
+            file,
+            "@import /* c */url(./a.css) // d
+print;
+@import /* e */ \"a\" /* f */ layer( /* g */ b);
+",
+        );
+    }
+}

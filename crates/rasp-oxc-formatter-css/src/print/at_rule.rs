@@ -171,7 +171,7 @@ fn write_at_rule_contents<'a>(at_rule: &AtRule<'a>, f: &mut CssFormatter<'_, 'a>
             AtRulePrelude::Import(_) | AtRulePrelude::SassImport(_) | AtRulePrelude::LessImport(_)
         )
     );
-    if (is_import && !has_params_comments
+    if (is_import
         || matches!(
             at_rule.prelude,
             Some(AtRulePrelude::SassUse(_) | AtRulePrelude::SassForward(_))

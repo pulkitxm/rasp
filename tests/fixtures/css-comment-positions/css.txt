@@ -1,6 +1,6 @@
 @import| "one"|;|
 @import| url(one.css)| screen|;|
-@import| "one"| layer(¦a¦)| supports(|display|:| grid|)| screen| and| (|min-width|:| 1px|)|;|
+@import| "one"| layer(|a|)| supports(|display|:| grid|)| screen| and| (|min-width|:| 1px|)|;|
 @charset| "utf-8"|;|
 @media| screen| and| (|min-width|:| 100px|)| {| a| {| b|:| c|;| }| }|
 @media| (|100px| <=| width| <=| 200px|)|,| print| {| a| {| b|:| c|;| }| }|
