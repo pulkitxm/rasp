@@ -285,7 +285,8 @@ impl<'a> Comments<'a> {
         self.has_line_to_end
     }
 
-    /// Notes a line break in the output.
+    /// Notes a line break in the output. Only the breaks between the entries of a list do:
+    /// a line comment that already ended costs an unneeded boundary, not a wrong one.
     pub fn end_line(&mut self) {
         self.has_line_to_end = false;
     }
