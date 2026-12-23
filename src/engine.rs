@@ -505,7 +505,7 @@ pub(crate) fn is_excluded_dir(start: &Path, dir: &Path) -> bool {
 }
 
 fn is_pruned_dir(start: &Path, dir: &Path, vendored: bool) -> bool {
-    is_pruned_name(start, dir, vendored) || dir.join(walk::VIRTUALENV).is_file()
+    is_pruned_name(start, dir, vendored) || walk::is_virtualenv(dir)
 }
 
 fn is_pruned_name(start: &Path, dir: &Path, vendored: bool) -> bool {
@@ -513,7 +513,9 @@ fn is_pruned_name(start: &Path, dir: &Path, vendored: bool) -> bool {
         let name = name.to_string_lossy();
         (DEFAULT_EXCLUDES.contains(&name.as_ref())
             && !(OUTPUT_DIRS.contains(&name.as_ref())
-                && (in_source_tree(start, dir) || is_jvm_package(dir)))
+                && (in_source_tree(start, dir)
+                    || is_jvm_package(dir)
+                    || dir.join("__init__.py").is_file()))
             && !(matches!(name.as_ref(), "out" | "target" | "coverage")
                 && holds_tracked_sources(dir))
             && !(name == "build" && !is_package_output(dir) && tracked::is_tracked(dir)))
@@ -1432,6 +1434,47 @@ mod tests {
     }
 
     #[test]
+    fn a_source_folder_with_a_stray_pyvenv_file_is_not_a_virtualenv() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        for (path, text) in [
+            ("pkg/pyvenv.cfg", "home = /usr/bin\n"),
+            ("pkg/core/app.py", "x = 1\n"),
+            ("tools/pyvenv.cfg", "home = /usr/bin\n"),
+            ("tools/bin/tool.py", "y = 2\n"),
+            ("tools/lib/util.py", "y = 2\n"),
+            ("posix/pyvenv.cfg", "home = /usr/bin\n"),
+            ("posix/bin/python", ""),
+            ("posix/lib/tool.py", "y = 2\n"),
+            ("windows/pyvenv.cfg", "home = C:/Python\n"),
+            ("windows/Scripts/python.exe", ""),
+            ("windows/tool.py", "z = 3\n"),
+            ("committed/pyvenv.cfg", "home = /usr/bin\n"),
+            ("committed/lib/python3.13/site-packages/a.py", "a = 1\n"),
+            ("committed/share/data.json", "{}\n"),
+        ] {
+            let file = root.join(path);
+            std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+            std::fs::write(file, text).unwrap();
+        }
+        let files: Vec<String> = collect_files(root, &[], &Config::default())
+            .unwrap()
+            .iter()
+            .map(|path| super::relative(root, path))
+            .collect();
+        assert_eq!(
+            files,
+            [
+                "pkg/core/app.py",
+                "pkg/pyvenv.cfg",
+                "tools/bin/tool.py",
+                "tools/lib/util.py",
+                "tools/pyvenv.cfg"
+            ]
+        );
+    }
+
+    #[test]
     fn fixes_apply_back_to_front_and_skip_overlaps() {
         let edits = vec![
             Fix {
@@ -1451,5 +1494,38 @@ mod tests {
             },
         ];
         assert_eq!(apply_fixes("abc", edits).as_deref(), Some("Xb"), "applied");
+    }
+
+    #[test]
+    fn a_python_package_named_like_an_output_folder_is_source() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        for path in [
+            "coverage/__init__.py",
+            "coverage/parser.py",
+            "tool/build/__init__.py",
+            "tool/build/steps/run.py",
+            "build/lib/tool/__init__.py",
+            "dist/tool.py",
+            "node_modules/__init__.py",
+        ] {
+            let file = root.join(path);
+            std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+            std::fs::write(file, "x = 1\n").unwrap();
+        }
+        let files: Vec<String> = collect_files(root, &[], &Config::default())
+            .unwrap()
+            .iter()
+            .map(|path| super::relative(root, path))
+            .collect();
+        assert_eq!(
+            files,
+            [
+                "coverage/__init__.py",
+                "coverage/parser.py",
+                "tool/build/__init__.py",
+                "tool/build/steps/run.py"
+            ]
+        );
     }
 }

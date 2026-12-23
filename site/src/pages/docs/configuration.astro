@@ -425,8 +425,10 @@ exclude = ["fixtures/**", "*.generated.ts", "src/gen", "**/legacy/**"]`}</code><
     , and build and dependency folders such as <code>node_modules</code>,{" "}
     <code>target</code>, <code>dist</code>, <code>build</code>, <code>out</code>
     , <code>.next</code>, <code>coverage</code>, <code>__pycache__</code>,{" "}
-    <code>site-packages</code> and Python virtualenvs of any name. Vendored
-    folders are skipped too unless <code>vendored = true</code>.
+    <code>site-packages</code> and Python virtualenvs of any name (a folder with{" "}
+    <code>pyvenv.cfg</code> beside an interpreter, an activate script or a{" "}
+    <code>site-packages</code> folder under <code>lib</code>). Vendored folders
+    are skipped too unless <code>vendored = true</code>.
   </p>
 
   <h2 id="limits">limits</h2>
@@ -438,11 +440,12 @@ exclude = ["fixtures/**", "*.generated.ts", "src/gen", "**/legacy/**"]`}</code><
     <code>failed big.c clang-format timed out after 120s</code>, formats the
     others and exits <code>2</code>. In <code>rasp lint</code>, the file is
     listed under <code>failed</code>, so the run is incomplete, and a linter
-    that checks a batch reruns the batch's other files one at a time. A
-    Dockerfile that crashes hadolint is listed the same way. When rasp itself is
-    interrupted or terminated, it stops these processes and their children
-    first. Only <code>go vet</code> and <code>cargo clippy</code> run without
-    these limits, because they build whole projects.
+    that checks a batch runs the batch's other files again, the Java linters by
+    halving the batch until the file is found. A Dockerfile that crashes
+    hadolint is listed the same way. When rasp itself is interrupted or
+    terminated, it stops these processes and their children first. Only{" "}
+    <code>go vet</code> and <code>cargo clippy</code> run without these limits,
+    because they build whole projects.
   </p>
   <dl>
     <dt>
@@ -450,8 +453,10 @@ exclude = ["fixtures/**", "*.generated.ts", "src/gen", "**/legacy/**"]`}</code><
     </dt>
     <dd>
       Seconds a tool may run per file. A tool that checks a batch of files gets
-      that many seconds for each file in the batch. Default <code>120</code>;{" "}
-      <code>0</code> turns the limit off.
+      that many seconds for each file in the batch. The Java and Kotlin tools,
+      buf and terraform share the time of a batch instead: one{" "}
+      <code>timeout</code> and a 64th of it for each file. Default{" "}
+      <code>120</code>; <code>0</code> turns the limit off.
     </dd>
     <dt>
       <code>memory</code>

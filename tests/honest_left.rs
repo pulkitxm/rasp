@@ -1,0 +1,183 @@
+use std::io::Write as _;
+use std::path::Path;
+use std::process::{Command, Output, Stdio};
+
+use serde_json::Value;
+
+const TEMPLATE: &str = "holds template code that a new layout could break";
+const UNPARSED: &str = "holds code that does not parse";
+const LWC: &str = "is set to prettier's `lwc` parser, which rasp does not support";
+const ERB: &str = "is completed by ERB";
+const LATIN: &str = "could not be read as UTF-8 text";
+
+const LEFT: [(&str, &[u8], &str); 5] = [
+    (
+        "page.html",
+        b"<p   >x</p>\n<% if a %>\n<b>\n<% end %>\n",
+        TEMPLATE,
+    ),
+    ("lwc/card.html", b"<p   >x</p>\n", LWC),
+    (
+        "database.yml",
+        b"a:\n<% if x %>\n  b:   1\n<% end %>\n",
+        ERB,
+    ),
+    ("latin.ts", b"const a   = '\xe9';\n", LATIN),
+    ("crlf.html", b"<p   >x</p>\r\n<% if a %>\r\n<b>", TEMPLATE),
+];
+
+fn project(files: &[(&str, &[u8])]) -> tempfile::TempDir {
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::create_dir_all(dir.path().join(".git")).unwrap();
+    write(
+        dir.path(),
+        ".prettierrc",
+        br#"{ "overrides": [{ "files": "lwc/**", "options": { "parser": "lwc" } }] }"#,
+    );
+    for (name, bytes) in files {
+        write(dir.path(), name, bytes);
+    }
+    dir
+}
+
+fn write(root: &Path, name: &str, bytes: &[u8]) {
+    let path = root.join(name);
+    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+    std::fs::write(path, bytes).unwrap();
+}
+
+fn command(root: &Path, args: &[&str]) -> Command {
+    let mut command = Command::new(env!("CARGO_BIN_EXE_rasp"));
+    _ = command
+        .arg("fmt")
+        .args(args)
+        .current_dir(root)
+        .env("RASP_CACHE_DIR", root.join(".git/cache"))
+        .env_remove("GITHUB_ACTIONS")
+        .env_remove("RASP_STRICT");
+    command
+}
+
+fn text(output: &Output) -> String {
+    format!(
+        "{}{}",
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr)
+    )
+    .replace('\r', "")
+}
+
+fn skipped(root: &Path) -> Vec<(String, String)> {
+    let output = command(root, &["--check", "--output-format", "json"])
+        .output()
+        .unwrap();
+    let whole: Value = serde_json::from_slice(&output.stdout).unwrap();
+    whole["skipped"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|file| {
+            assert!(file["byDesign"].is_null(), "{file}");
+            (
+                file["path"].as_str().unwrap().to_owned(),
+                file["reason"].as_str().unwrap().to_owned(),
+            )
+        })
+        .collect()
+}
+
+fn piped(root: &Path, args: &[&str], name: &str, input: &[u8]) -> Output {
+    let mut child = command(root, args)
+        .args(["--stdin-filepath", name])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    child.stdin.take().unwrap().write_all(input).unwrap();
+    child.wait_with_output().unwrap()
+}
+
+#[test]
+fn every_file_left_as_written_is_counted_with_its_reason_and_fails_a_strict_run() {
+    for (name, bytes, reason) in LEFT {
+        let dir = project(&[(name, bytes)]);
+        let root = dir.path();
+        for run in ["first", "second"] {
+            let lenient = command(root, &[]).output().unwrap();
+            let said = text(&lenient);
+            assert_eq!(lenient.status.code(), Some(0), "{name} {run} {said}");
+            assert!(
+                said.contains(&format!(
+                    "warning: {name} {reason}, so it was left unformatted"
+                )),
+                "{name} {run} {said}"
+            );
+            assert_eq!(said.matches(reason).count(), 1, "{name} {run} {said}");
+            assert!(said.contains(", 1 file skipped"), "{name} {run} {said}");
+            assert!(!said.contains('\u{2713}'), "{name} {run} {said}");
+        }
+        for args in [&["--strict"][..], &["--strict", "--check"]] {
+            let strict = command(root, args).output().unwrap();
+            let said = text(&strict);
+            assert_eq!(strict.status.code(), Some(2), "{name} {args:?} {said}");
+            assert!(said.contains(name), "{name} {args:?} {said}");
+        }
+        assert_eq!(std::fs::read(root.join(name)).unwrap(), bytes, "{name}");
+        if reason != ERB {
+            assert_eq!(skipped(root), [(name.to_owned(), reason.to_owned())]);
+        }
+    }
+}
+
+#[test]
+fn a_svelte_file_with_code_that_stays_as_written_is_formatted_and_counted() {
+    let source = b"<p   >{a +}</p>\n<b   >x</b>\n";
+    let dir = project(&[("Page.svelte", source), ("Fine.svelte", b"<p>x</p>\n")]);
+    let root = dir.path();
+    let note = format!("warning: Page.svelte {UNPARSED}, so that code stays as written");
+    let check = command(root, &["--check"]).output().unwrap();
+    let said = text(&check);
+    assert_eq!(check.status.code(), Some(1), "{said}");
+    assert!(said.contains(&note), "{said}");
+    for (args, code) in [
+        (&["--strict"][..], 2),
+        (&[], 0),
+        (&["--check"], 0),
+        (&["--check", "--strict"], 2),
+    ] {
+        let output = command(root, args).output().unwrap();
+        let said = text(&output);
+        assert_eq!(output.status.code(), Some(code), "{args:?} {said}");
+        assert_eq!(said.matches(&note).count(), 1, "{args:?} {said}");
+        assert!(said.contains(", 1 file skipped"), "{args:?} {said}");
+        assert!(said.contains("Scanned 2 files"), "{args:?} {said}");
+        let page = std::fs::read_to_string(root.join("Page.svelte")).unwrap();
+        assert_eq!(page, "<p>{a +}</p>\n<b>x</b>\n", "{args:?}");
+    }
+    assert_eq!(
+        skipped(root),
+        [("Page.svelte".to_owned(), UNPARSED.to_owned())]
+    );
+}
+
+#[test]
+fn standard_input_left_as_written_fails_a_strict_run() {
+    let dir = project(&[]);
+    let partly: (&str, &[u8], &str) = ("Page.svelte", b"<p>{a +}</p>\n", UNPARSED);
+    for (name, bytes, reason) in LEFT.into_iter().chain([partly]) {
+        let lenient = piped(dir.path(), &[], name, bytes);
+        let said = text(&lenient);
+        assert_eq!(lenient.status.code(), Some(0), "{name} {said}");
+        assert_eq!(lenient.stdout, bytes, "{name}");
+        assert!(said.contains(reason), "{name} {said}");
+        let strict = piped(dir.path(), &["--strict"], name, bytes);
+        let said = text(&strict);
+        assert_eq!(strict.status.code(), Some(2), "{name} {said}");
+        assert_eq!(strict.stdout, bytes, "{name}");
+        assert!(
+            said.contains("strict mode: 1 file was not checked"),
+            "{name} {said}"
+        );
+    }
+}
