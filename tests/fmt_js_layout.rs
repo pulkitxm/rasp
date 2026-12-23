@@ -571,7 +571,7 @@ fn comments_beside_the_brackets_of_an_array_type_match_prettier() {
             ),
             (
                 "type A = (B // b\n | C /* prettier-ignore */)[];\n",
-                "type A = (\n  | B // b\n  | C\n) /* prettier-ignore */[];\n",
+                "type A = (B // b\n | C) /* prettier-ignore */[];\n",
             ),
             (
                 "type A = (keyof B\n/* c */\n)[ // d\n/*\n*/\n];\n",

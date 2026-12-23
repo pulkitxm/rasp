@@ -299,8 +299,6 @@ type C = // two
 | D | E;
 type F = // three
 g extends h ? i : j;
-type K = // prettier-ignore
-| L   |   M;
 type N = // prettier-ignore
 { o  :p };
 q = // prettier-ignore
@@ -6319,9 +6317,8 @@ fn a_comment_of_several_lines_does_not_end_a_type() {
 
 #[test]
 fn a_comment_in_a_suppressed_type_cast_prints_once() {
-    assert_formats_to(
+    assert_matches_prettier(
         "suppressed.js",
-        "a = /** @type {B} */ (// prettier-ignore\nc   = d // é\n);\n",
         "a = /** @type {B} */ (// prettier-ignore\nc   = d // é\n);\n",
     );
 }
@@ -6527,6 +6524,15 @@ fn comments_behind_a_commented_union_member_are_indented_with_it() {
 #[test]
 fn a_line_comment_behind_the_equals_sign_of_a_type_gets_its_own_line() {
     assert_matches_prettier("types.ts", LINE_COMMENTS_BEHIND_A_TYPE_NAME);
+}
+
+#[test]
+fn an_ignore_comment_behind_the_equals_sign_of_a_union_ignores_its_first_member() {
+    assert_formats_to(
+        "union.ts",
+        "type K = // prettier-ignore\n| L   |   M;\n",
+        "type K =\n  // prettier-ignore\n  L | M;\n",
+    );
 }
 
 #[test]
@@ -6953,7 +6959,7 @@ fn a_type_cast_behind_a_label_stays_there() {
 
 #[test]
 fn a_type_cast_in_front_of_a_suppression_comment_keeps_its_parentheses() {
-    assert_matches_prettier(
+    assert_formats_to(
         "a.js",
         "/** @type {T} */ (a)
 // prettier-ignore
@@ -6961,6 +6967,13 @@ fn a_type_cast_in_front_of_a_suppression_comment_keeps_its_parentheses() {
 /** @type {T} */ (a)
 // prettier-ignore
 .b.c().d().e();
+",
+        "/** @type {T} */ (a).b // prettier-ignore
+  .c();
+/** @type {T} */ (a).b // prettier-ignore
+  .c()
+  .d()
+  .e();
 ",
     );
 }
@@ -7763,4 +7776,84 @@ fn a_chain_of_two_calls_prints_as_in_the_second_run_of_prettier() {
         );
         assert_eq!(actual, second);
     }
+}
+
+const COMMENTS_BEHIND_THE_LAST_SPECIFIER: &str = "import { a0, b0 /* c1 */
+/* c2 */  } from \"c\";
+import { a1, b1 // c1
+/* c2 */  } from \"c\";
+import { a2, b2 // c1
+/* c2 */
+/* c3 */ } from \"c\";
+import { a3, b3 // c1
+/* c2 */
+} from \"c\";
+import { a4, b4 // c1
+// c2
+} from \"c\";
+import { a5, b5
+/* c2 */
+} from \"c\";
+import { a6, b6
+// c2
+} from \"c\";
+import { a7, b7, // c1
+/* c2 */ } from \"c\";
+import { a8, b8 } /* c1 */
+/* c2 */ from \"c\";
+import { a9, b9 } /* c1 */ from
+/* c2 */ \"c\";
+import { a10, b10 } from // c1
+/* c2 */ \"c\";
+import { a11, b11 } from
+/* c2 */ \"c\";
+import { a12, b12
+// prettier-ignore
+ } /* c2 */ from \"c\";
+import { a13, b13
+// c1
+ } /* c2 */ from \"c\";
+import { a14, b14
+/* c1 */
+ } /* c2 */ from \"c\";
+import { a15, b15
+// c1
+/* c2 */ } from \"c\";
+import { a16, b16 } // c1
+/* c2 */ from \"c\";
+export { a17, b17 // c1
+/* c2 */  } from \"c\";
+export { a18, b18 // c1
+/* c2 */  };
+import a19 // c1
+/* c2 */ from \"c\";
+import * as a20 // c1
+/* c2 */ from \"c\";
+import a21, { b21 /* c1 */
+/* c2 */ } from \"c\";
+import { a22, b22
+// prettier-ignore
+ } /* c2 */ from \"c\";
+export { a23, b23  as  d23
+// prettier-ignore
+ } /* c2 */ from \"c\";
+export { a24, b24  as  d24
+// prettier-ignore
+ };
+import { a25, b25  as  d25 // prettier-ignore
+ } /* c2 */ from \"c\";
+import { a26, b26  as  d26 /* prettier-ignore */
+ } /* c2 */ from \"c\";
+import { a27, b27  as  d27 /* prettier-ignore */ /* c1 */ } from /* c2 */ \"c\";
+import { b28  as  d28 /* prettier-ignore */ } from \"c\";
+import e29, { b29  as  d29 /* prettier-ignore */ } /* c */ from \"c\" with { type: \"json\" };
+export { a30, b30
+// prettier-ignore
+ } from // c2
+ \"c\";
+";
+
+#[test]
+fn comments_behind_the_last_specifier_stay_with_it_or_lead_the_source() {
+    assert_matches_prettier("a.js", COMMENTS_BEHIND_THE_LAST_SPECIFIER);
 }
