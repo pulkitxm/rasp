@@ -193,25 +193,8 @@ impl<'a> Format<'a, JsFormatContext<'a>>
                             let trailing_separator =
                                 FormatTrailingCommas::ES5.trailing_separator(f.options());
                             let iter = FormatSeparatedIter::new(specifiers_iter, ",")
-                                .with_trailing_separator(trailing_separator)
-                                .enumerate()
-                                .map(|(index, specifier)| {
-                                    format_with(move |f| {
-                                        // Should add empty line before the specifier if there are comments on their own line before it.
-                                        let specifier_span = specifier.span();
-                                        if index > 0
-                                            && f.comments()
-                                                .comments_before_iter(specifier_span.start)
-                                                .next()
-                                                .is_some_and(Comment::followed_by_newline)
-                                            && f.lines_before(specifier_span) > 1
-                                        {
-                                            write!(f, [empty_line()]);
-                                        }
-                                        write!(f, specifier);
-                                    })
-                                });
-                            f.join_with(soft_line_break_or_space()).entries(iter);
+                                .with_trailing_separator(trailing_separator);
+                            write_specifiers(iter, f);
                         }),
                         should_insert_space_around_brackets
                     )),
@@ -219,6 +202,27 @@ impl<'a> Format<'a, JsFormatContext<'a>>
                 ]
             );
         }
+    }
+}
+
+/// Writes the specifiers between the braces of an import or export.
+/// Comments that end their line trail the specifier in front of them, so an empty line behind them goes away.
+pub fn write_specifiers<'a, S: Format<'a, JsFormatContext<'a>> + GetSpan>(
+    specifiers: impl Iterator<Item = S>,
+    f: &mut JsFormatter<'_, 'a>,
+) {
+    for (index, specifier) in specifiers.enumerate() {
+        if index > 0 {
+            let comments = f.context().comments();
+            let pending = comments.comments_before(specifier.span().start);
+            let count =
+                pending.iter().rposition(Comment::followed_by_newline).map_or(0, |last| last + 1);
+            write!(
+                f,
+                [FormatTrailingComments::Comments(&pending[..count]), soft_line_break_or_space()]
+            );
+        }
+        write!(f, specifier);
     }
 }
 

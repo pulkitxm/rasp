@@ -17,7 +17,7 @@ use crate::{
     },
     print::{
         function::function_content_end,
-        import_declaration::format_source_with_clause_and_semicolon,
+        import_declaration::{format_source_with_clause_and_semicolon, write_specifiers},
         semicolon::{
             FormatContentWithSemicolon, OptionalSemicolon,
             semicolon_terminated_expression_content_end,
@@ -320,28 +320,9 @@ impl<'a> FormatWrite<'a> for AstNode<'_, 'a, ExportFromDeclaration<'a>> {
 impl<'a> Format<'a, JsFormatContext<'a>> for AstNode<'_, 'a, ArenaVec<'a, ExportSpecifier<'a>>> {
     fn fmt(&self, f: &mut JsFormatter<'_, 'a>) {
         let trailing_separator = FormatTrailingCommas::ES5.trailing_separator(f.options());
-        f.join_with(soft_line_break_or_space()).entries(
-            FormatSeparatedIter::new(self.iter(), ",")
-                .with_trailing_separator(trailing_separator)
-                .enumerate()
-                .map(|(index, specifier)| {
-                    format_with(move |f| {
-                        // Should add empty line before the specifier if there are comments on their own line before it.
-                        let specifier_span = specifier.span();
-                        if index > 0
-                            && f.comments()
-                                .comments_before_iter(specifier_span.start)
-                                .next()
-                                .is_some_and(Comment::followed_by_newline)
-                            && f.lines_before(specifier_span) > 1
-                        {
-                            write!(f, [empty_line()]);
-                        }
-
-                        write!(f, specifier);
-                    })
-                }),
-        );
+        let specifiers =
+            FormatSeparatedIter::new(self.iter(), ",").with_trailing_separator(trailing_separator);
+        write_specifiers(specifiers, f);
     }
 }
 

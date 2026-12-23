@@ -1847,6 +1847,59 @@ function f() { return a /* c
  */ ?.b; }
 ";
 
+const COMMENTS_BETWEEN_SPECIFIERS: &str = "import {
+ a,
+ // section
+
+ b } from \"a\";
+import {
+ a,
+ /* section */
+
+ b } from \"a\";
+import {
+ // section
+
+ b } from \"a\";
+import {
+ a, // section
+
+ b } from \"a\";
+import {
+ a,
+
+ // section
+ b } from \"a\";
+export {
+ a,
+ // section
+
+ b }
+export {
+ a,
+
+ // section
+ b } from \"c\";
+import type {
+ a,
+ // section
+ // d
+
+ // e
+
+ b } from \"a\";
+import { a,
+// prettier-ignore
+b  as   c } from \"d\";
+import { a,
+// prettier-ignore
+
+b  as   c } from \"d\";
+export { a,
+// prettier-ignore
+b  as   c } from \"d\";
+";
+
 const SHORT_CHAINS: &str = "res.status(401).json({ aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa: 1, bbbbbbbbbbbbbbbbbbbbbbbbbbbbbb: 2 });
 const a = { b: jest.fn().mockReturnValue({ aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa: () => 1, bbbbbbbbbbbbbbbbbbbb: 2 }) };
 this.a(1).json({ aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa: 1, bbbbbbbbbbbbbbbbbbbbbbbbbbbbbb: 2 });
@@ -2681,6 +2734,11 @@ fn comments_in_the_parentheses_of_a_union_stay_in_them() {
 #[test]
 fn a_comment_above_a_member_leads_the_whole_expression() {
     assert_matches_prettier("a.ts", COMMENTS_ABOVE_A_MEMBER);
+}
+
+#[test]
+fn a_blank_line_behind_a_comment_between_specifiers_goes_away() {
+    assert_matches_prettier("a.ts", COMMENTS_BETWEEN_SPECIFIERS);
 }
 
 #[test]

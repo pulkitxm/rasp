@@ -242,15 +242,6 @@ impl<'a> Comments<'a> {
         &self.inner[..self.printed_count]
     }
 
-    /// Returns the span of the first not-yet-printed comment, if any.
-    ///
-    /// Used by [`SourceText::get_lines_before`], which only needs that comment's
-    /// span (not the `Comment` itself) to skip leading trivia.
-    #[inline]
-    pub fn first_unprinted_span(&self) -> Option<Span> {
-        self.unprinted_comments().first().map(|c| c.span)
-    }
-
     /// **Critical method**: Advances the printed cursor by one.
     ///
     /// This MUST be called after formatting each comment to maintain system integrity.
