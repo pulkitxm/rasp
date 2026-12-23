@@ -1,3 +1,4 @@
+use std::collections::HashMap;
 use std::sync::LazyLock;
 
 use regex::Regex;
@@ -80,17 +81,18 @@ pub(super) fn is_shader(text: &str) -> bool {
 }
 
 fn has_here_document(text: &str) -> bool {
-    let mut lines = text.lines();
-    while let Some(line) = lines.next() {
-        let end = HERE_DOCUMENT
-            .as_ref()
-            .filter(|_| !line.starts_with('#'))
-            .and_then(|start| start.captures(line)?.get(1));
-        if end.is_some_and(|end| lines.clone().any(|line| line.trim() == end.as_str())) {
-            return true;
-        }
-    }
-    false
+    let last: HashMap<&str, usize> = text
+        .lines()
+        .enumerate()
+        .map(|(at, line)| (line.trim(), at))
+        .collect();
+    HERE_DOCUMENT.as_ref().is_some_and(|start| {
+        text.lines()
+            .enumerate()
+            .filter(|(_, line)| !line.starts_with('#'))
+            .filter_map(|(at, line)| Some((at, start.captures(line)?.get(1)?.as_str())))
+            .any(|(at, end)| last.get(end).is_some_and(|end| *end > at))
+    })
 }
 
 fn is_statement(line: &str) -> bool {
@@ -110,8 +112,7 @@ fn matches(pattern: &LazyLock<Option<Regex>>, line: &str) -> bool {
 
 fn is_script(line: &str) -> bool {
     line.starts_with('#')
-        || !SHADER_INPUTS.iter().any(|name| line.starts_with(name))
-            && (matches(&SCRIPT_CODE, line) || matches(&HERE_DOCUMENT, line))
+        || !SHADER_INPUTS.iter().any(|name| line.starts_with(name)) && matches(&SCRIPT_CODE, line)
 }
 
 fn is_shell_comment(line: &str) -> bool {
