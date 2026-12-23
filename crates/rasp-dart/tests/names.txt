@@ -1,0 +1,261 @@
+=== unnecessary_this | an own class has the name of a type of dart:core
+--- lib/match.dart
+class Match {
+  int start = 1;
+}
+--- lib/a.dart
+import 'match.dart';
+
+extension Info on Match {
+  int get start => 2;
+  int get other => 2;
+  int get value => this.start + this.other;
+}
+???
+=== unnecessary_this | a static member of the extended class
+--- lib/a.dart
+class A {
+  static int foo = 1;
+  factory A.make() => A();
+  A();
+}
+
+extension E on A {
+  int get foo => 1;
+  int get make => 1;
+  int get bar => this.foo + this.make;
+}
+>>> lib/a.dart:10:18
+>>> lib/a.dart:10:29
+=== unnecessary_this | an imported function has the name of a member of every object
+--- lib/top.dart
+String toString() => '';
+int get hashCode => 1;
+--- lib/a.dart
+import 'top.dart' hide hashCode;
+
+class A {
+  String f() => this.toString();
+  int g() => this.hashCode;
+}
+>>> lib/a.dart:5:14
+???
+=== avoid_print | dart:core is imported without print
+--- lib/base.dart
+class Base {
+  void print(Object? o) {}
+}
+--- lib/a.dart
+import 'dart:core' hide print;
+import 'base.dart';
+
+class A extends Base {
+  void f() {
+    print(1);
+  }
+}
+=== avoid_print | dart:core is imported with a prefix
+--- lib/a.dart
+import 'dart:core' as core;
+
+void print(core.Object o) {}
+
+void f() {
+  print(1);
+  core.print(1);
+}
+>>> lib/a.dart:7:8
+=== avoid_print | two libraries name the same part
+--- lib/a/a.dart
+part '../b/p.dart';
+
+void print(Object? o) {}
+--- lib/b/b.dart
+part 'p.dart';
+--- lib/b/p.dart
+part of 'b.dart';
+
+void f() {
+  print(1);
+}
+>>> lib/b/p.dart:4:3
+=== library_private_types_in_public_api | a private type parameter
+--- lib/a.dart
+class Box<_T> {
+  final _T x;
+  Box(this.x);
+  _T get y => x;
+}
+>>> lib/a.dart:2:9
+>>> lib/a.dart:4:3
+=== library_private_types_in_public_api | an alias that is its own argument
+--- lib/a.dart
+typedef _Id<T> = T;
+typedef _Real = int;
+
+class A {
+  _Id<int> x = 1;
+  _Real y = 1;
+}
+>>> lib/a.dart:5:3
+>>> lib/a.dart:6:3
+=== library_private_types_in_public_api | an alias of another file
+--- lib/a.dart
+part 'p.dart';
+
+typedef _Id = int;
+typedef _Same<T> = T;
+
+class _Own {}
+--- lib/p.dart
+part of 'a.dart';
+
+class Foo {
+  final _Id x;
+  final _Own y;
+  Foo(this.x, this.y);
+  _Same<int> z() => 1;
+}
+>>> lib/p.dart:4:9
+>>> lib/p.dart:5:9
+>>> lib/p.dart:6:20
+>>> lib/p.dart:7:3
+=== type_init_formals | a generic superclass without arguments
+--- lib/a.dart
+class Base<T> {
+  Base(T x);
+}
+
+class Sub<T> extends Base {
+  Sub(T super.x);
+}
+???
+=== type_init_formals | a field that takes its type from a superclass
+--- lib/a.dart
+class P {
+  final int x = 0;
+}
+
+class C extends P {
+  @override
+  final x;
+  C(int this.x);
+}
+
+class D extends P {
+  @override
+  final x;
+  D(dynamic this.x);
+}
+???
+=== type_init_formals | a field that takes its type from a value
+--- lib/a.dart
+class D {
+  var list = <int>[];
+  var text = 'a' + 'b';
+  var number = 1;
+  D(List<int> this.list, String this.text, int this.number);
+}
+>>> lib/a.dart:5:44
+???
+=== type_init_formals | the field of an extension type
+--- lib/a.dart
+extension type T(int id) {
+  T.other(int this.id);
+}
+>>> lib/a.dart:2:11
+=== prefer_initializing_formals | a field that takes its type from a superclass
+--- lib/a.dart
+class P {
+  final int x = 0;
+}
+
+class C extends P {
+  @override
+  final x;
+  C(x) : x = x;
+}
+
+class D {
+  final x;
+  D(x) : x = x;
+}
+>>> lib/a.dart:13:10
+???
+=== unnecessary_getters_setters | a setter that takes its type from a superclass
+--- lib/a.dart
+class P {
+  int x = 0;
+}
+
+class C extends P {
+  dynamic _x;
+  get x => _x;
+  set x(v) => _x = v;
+}
+
+class D {
+  dynamic _x;
+  get x => _x;
+  set x(v) => _x = v;
+}
+>>> lib/a.dart:13:7
+???
+=== unnecessary_getters_setters | a field that takes its type from a superclass
+--- lib/a.dart
+class P {
+  int _x = 0;
+}
+
+class C extends P {
+  var _x = 1;
+  num get x => _x;
+  set x(num v) {
+    _x = v;
+  }
+}
+
+class D extends P {
+  @override
+  var _x;
+  get x => _x;
+  set x(dynamic v) {
+    _x = v;
+  }
+}
+???
+=== use_string_in_part_of_directives | a comment after an annotation
+--- lib/a.dart
+library app;
+
+part 'p.dart';
+--- lib/p.dart
+@deprecated
+
+/// About this part.
+part of app;
+>>> lib/p.dart:1:1
+=== slash_for_doc_comments | an empty comment
+--- lib/a.dart
+/**/
+class A {}
+
+/***/
+class B {}
+>>> lib/a.dart:1:1
+>>> lib/a.dart:4:1
+=== dangling_library_doc_comments | an empty comment
+--- lib/a.dart
+/**/
+
+import 'dart:async';
+>>> lib/a.dart:1:1
+=== unnecessary_this | a place that is ignored is not named
+--- lib/a.dart
+import 'package:unknown/a.dart';
+
+extension E on Foo {
+  int get foo => 1;
+  // ignore: unnecessary_this
+  int get bar => this.foo;
+}

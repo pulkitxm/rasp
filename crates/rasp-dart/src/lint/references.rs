@@ -1146,8 +1146,11 @@ impl Linter<'_> {
         if let Some(ty) = list.ty {
             return Some(self.type_text(ty));
         }
+        if self.has_supertypes(field) {
+            return None;
+        }
         let Some(value) = field.initializer else {
-            return (!self.has_supertypes(field)).then(|| "dynamic".to_owned());
+            return Some("dynamic".to_owned());
         };
         let ty = match ast.node(value) {
             Node::IntegerLiteral(_) => "int",
@@ -1213,9 +1216,9 @@ impl Linter<'_> {
             if !is_simple {
                 continue;
             }
-            let has_simple_setter = ast.list(members).iter().any(|&member| {
+            let is_simple_setter = |member: NodeId| {
                 let Node::MethodDeclaration(setter) = ast.node(member) else {
-                    return false;
+                    return Some(false);
                 };
                 let is_setter = setter
                     .property_keyword
@@ -1224,32 +1227,38 @@ impl Linter<'_> {
                     || ast.lexeme(setter.name) != name
                     || !ast.list(setter.metadata).is_empty()
                 {
-                    return false;
+                    return Some(false);
                 }
                 let Some(Node::AssignmentExpression(assignment)) =
                     self.only_expression(setter.body).map(|id| ast.node(id))
                 else {
-                    return false;
+                    return Some(false);
                 };
                 let [parameter] = &self.parameters(setter.parameters)[..] else {
-                    return false;
+                    return Some(false);
                 };
                 let target = ast.text(assignment.left_hand_side);
                 let source = ast.text(assignment.right_hand_side);
-                ast.kind(assignment.operator) == TokenKind::Eq
+                let is_plain = ast.kind(assignment.operator) == TokenKind::Eq
                     && ast.lexeme(parameter.name) == source
                     && target != source
-                    && !(source == "_" && self.language_version >= WILDCARDS)
-                    && find(target).is_some_and(|field| {
-                        self.field_type(field)
-                            == Some(
-                                parameter
-                                    .ty
-                                    .map_or_else(|| "dynamic".to_owned(), |ty| self.type_text(ty)),
-                            )
-                    })
-            });
-            if has_simple_setter {
+                    && !(source == "_" && self.language_version >= WILDCARDS);
+                let Some(field) = find(target).filter(|_| is_plain) else {
+                    return Some(false);
+                };
+                let ty = match parameter.ty {
+                    Some(ty) => self.type_text(ty),
+                    None if self.has_supertypes(field) => return None,
+                    None => "dynamic".to_owned(),
+                };
+                Some(self.field_type(field)? == ty)
+            };
+            let setters = ast.list(members).iter().copied().map(is_simple_setter);
+            let setters: Vec<Option<bool>> = setters.collect();
+            if setters.contains(&None) {
+                self.is_uncertain("unnecessary_getters_setters", member);
+            }
+            if setters.contains(&Some(true)) {
                 self.report_token(
                     "unnecessary_getters_setters",
                     getter.name,
@@ -1443,8 +1452,14 @@ impl Linter<'_> {
             else {
                 continue;
             };
-            if has_same_name && self.fits(parameter, field) && self.uses(root, parameter.name) == 1
-            {
+            if !has_same_name || self.uses(root, parameter.name) != 1 {
+                continue;
+            }
+            let fits = self.fits(parameter, field);
+            if fits.is_none() {
+                self.is_uncertain("prefer_initializing_formals", assignment);
+            }
+            if fits == Some(true) {
                 self.report_node(
                     "prefer_initializing_formals",
                     assignment,
@@ -1454,12 +1469,13 @@ impl Linter<'_> {
         }
     }
 
-    fn fits(&self, parameter: &Parameter, field: &Field) -> bool {
+    fn fits(&self, parameter: &Parameter, field: &Field) -> Option<bool> {
         let is_dynamic =
             !parameter.is_function && parameter.ty.is_none_or(|ty| self.ast.text(ty) == "dynamic");
-        !is_dynamic
-            || self
-                .field_type(field)
-                .is_some_and(|ty| matches!(ty.as_str(), "dynamic" | "Object ?"))
+        if !is_dynamic {
+            return Some(true);
+        }
+        let ty = self.field_type(field)?;
+        Some(matches!(ty.as_str(), "dynamic" | "Object ?"))
     }
 }

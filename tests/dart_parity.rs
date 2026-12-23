@@ -634,6 +634,47 @@ fn syntax_rules_match_dart_analyze_on_the_formatter_cases() {
 }
 
 #[test]
+fn rules_that_need_other_files_match_dart_analyze_or_say_so() {
+    let Some(dart) = official() else {
+        return;
+    };
+    let cases = include_str!("../crates/rasp-dart/tests/names.txt");
+    let mut count = 0;
+    for case in cases.split("=== ").skip(1) {
+        let (head, body) = case.split_once('\n').unwrap();
+        let rule = head.split(" | ").next().unwrap();
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().canonicalize().unwrap();
+        write_rules(&root);
+        std::fs::write(
+            root.join("analysis_options.yaml"),
+            format!("linter:\n  rules: [{rule}]\n"),
+        )
+        .unwrap();
+        for file in body.split("--- ").skip(1) {
+            let (path, source) = file.split_once('\n').unwrap();
+            let end = [">>> ", "???"].iter().filter_map(|mark| source.find(mark));
+            let path = root.join(path);
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(path, &source[..end.min().unwrap_or(source.len())]).unwrap();
+        }
+        let of_rule = |keys: BTreeSet<Key>| -> BTreeSet<Key> {
+            keys.into_iter()
+                .filter(|key| key.3 == format!("dart/{rule}"))
+                .collect()
+        };
+        let want = of_rule(analyze_findings(&dart, &root));
+        let found = of_rule(rasp_findings(&root, None));
+        assert!(
+            found == want || body.contains("\n???\n") && found.is_subset(&want),
+            "{head}\nwant: {want:#?}\nfound: {found:#?}"
+        );
+        count += want.len();
+    }
+    assert!(count > 20, "{count} findings");
+}
+
+#[test]
 fn lint_uses_the_syntax_rules_without_a_dart_sdk() {
     let fixture = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/dart_lint");
     let output = rasp(
