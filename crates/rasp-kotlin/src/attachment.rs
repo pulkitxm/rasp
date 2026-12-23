@@ -134,7 +134,8 @@ fn holds_comment(tree: &Tree, list: Node) -> bool {
 fn is_before_documentation(tree: &Tree, list: Node) -> bool {
     tree.leaves(tree.last_child_leaf_or_self(list))
         .find(|leaf| !tree.is_white_space(*leaf))
-        .is_some_and(|leaf| tree.is_part_of(leaf, KDOC))
+        .and_then(|leaf| tree.find_parent(leaf, KDOC))
+        .is_some_and(|documentation| tree.prev(documentation).is_none())
 }
 
 pub fn has_late_super_type_call(tree: &Tree, class: Node) -> bool {
@@ -144,10 +145,18 @@ pub fn has_late_super_type_call(tree: &Tree, class: Node) -> bool {
     })
 }
 
-pub fn is_behind_comment(tree: &Tree, node: Node) -> bool {
+fn is_behind_comment(tree: &Tree, node: Node) -> bool {
+    comment_before(tree, node).is_some()
+}
+
+pub fn is_below_comment(tree: &Tree, node: Node) -> bool {
+    comment_before(tree, node).is_some_and(|comment| starts_line(tree, comment))
+}
+
+fn comment_before(tree: &Tree, node: Node) -> Option<Node> {
     tree.leaves_before(tree.first_child_leaf_or_self(node))
         .find(|leaf| !tree.is_white_space(*leaf))
-        .is_some_and(|leaf| is_comment(tree, leaf))
+        .filter(|leaf| is_comment(tree, *leaf))
 }
 
 pub fn is_import_near_comment(tree: &Tree, node: Node) -> bool {

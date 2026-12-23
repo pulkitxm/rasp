@@ -635,6 +635,14 @@ fn a_comment_of_the_next_class_does_not_hold_the_super_types() {
     }
     let source = "class A :\n    B,\n    C()\n// about A\n{\n}\n";
     assert_eq!(formatted_by_default(source), source);
+    for source in [
+        "class A : B, C() /** x */\n",
+        "class A : B, C() // x\n{\n}\n",
+    ] {
+        let text = formatted_by_default(source);
+        assert!(text.starts_with("class A :\n    B,\n    C() /"), "{text}");
+        assert!(!text.contains('{'), "{text}");
+    }
     let config = Config::from_properties(
         [(
             "ktlint_standard_class-signature".to_owned(),

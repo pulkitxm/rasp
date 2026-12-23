@@ -1,4 +1,4 @@
-use crate::attachment::{has_late_super_type_call, is_behind_comment};
+use crate::attachment::{has_late_super_type_call, is_below_comment};
 use crate::config::Config;
 use crate::engine::{Emitter, Rule};
 use crate::ext::Flow;
@@ -44,7 +44,7 @@ impl Rule for NoEmptyClassBodyRule {
             return Ok(());
         }
         let is_held = self.careful
-            && is_behind_comment(tree, node)
+            && is_below_comment(tree, node)
             && tree
                 .parent(node)
                 .is_some_and(|class| has_late_super_type_call(tree, class));
