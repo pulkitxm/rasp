@@ -1046,6 +1046,7 @@ fn only_chosen_deleted_files_are_errors() {
     git(root, &["add", "-A"]);
     assert_eq!(compare(root, &["--staged"]).found, [TEAM_IS_GONE]);
     commit(root);
+    std::fs::write(root.join("README.md"), "three\n").unwrap();
     let run = compare(root, &["--changed", "HEAD"]);
     assert_eq!(run.code, Some(0), "{:?} {:?}", run.found, run.failed);
     std::fs::write(root.join("rasp.toml"), against("HEAD~2")).unwrap();
@@ -1146,7 +1147,11 @@ fn programs_that_a_repository_names_do_not_run() {
 
     git(root, &["config", "remote.origin.url", "file:///nowhere"]);
     git(root, &["config", "remote.origin.promisor", "true"]);
-    git(root, &["config", "extensions.partialClone", "origin"]);
+    git(
+        root,
+        &["config", "remote.origin.partialclonefilter", "blob:none"],
+    );
+    git(root, &["config", "core.repositoryformatversion", "1"]);
     let id = Command::new("git")
         .args(["rev-parse", "HEAD:a/v1/user.proto"])
         .current_dir(root)
@@ -1256,10 +1261,10 @@ fn a_task_with_a_script_runs_again_when_the_branch_moves() {
             .unwrap();
         String::from_utf8_lossy(&output.stdout).into_owned()
     };
-    assert!(!run().contains("cached"));
+    assert!(run().contains("0 cached"));
     assert!(run().contains("1 cached"));
     git(root, &["branch", "-q", "-f", "other", "feature"]);
-    assert!(!run().contains("cached"));
+    assert!(run().contains("0 cached"));
 }
 
 #[test]
@@ -1284,11 +1289,12 @@ fn a_local_that_a_folder_outside_of_the_project_uses_stays() {
         ("base/rasp.toml", ""),
         ("env/main.tf", "output \"r\" {\n  value = local.region\n}\n"),
     ]);
+    let fix = || drop(lint(&project.path().join("base"), &["--fix", "."], &[]));
     let read = || std::fs::read_to_string(project.path().join("base/common.tf")).unwrap();
     std::os::unix::fs::symlink("../base/common.tf", project.path().join("env/common.tf")).unwrap();
-    _ = lint(&project.path().join("base"), &["--fix", "."], &[]);
+    fix();
     assert_eq!(read(), common);
     std::fs::remove_file(project.path().join("env/common.tf")).unwrap();
-    _ = lint(&project.path().join("base"), &["--fix", "."], &[]);
+    fix();
     assert_eq!(read(), common.replace("  zone = \"y\"\n", ""));
 }

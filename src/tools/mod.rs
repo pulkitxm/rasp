@@ -627,6 +627,10 @@ pub(crate) fn take_notes() -> impl Iterator<Item = String> {
         .chain(infra::take_notes())
 }
 
+pub(crate) fn take_infra_notes() -> Vec<String> {
+    infra::take_notes().into_iter().collect()
+}
+
 fn reason(output: &Output) -> String {
     let stderr = message::message(&String::from_utf8_lossy(&output.stderr));
     if !stderr.is_empty() {

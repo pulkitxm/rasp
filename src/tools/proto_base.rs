@@ -19,6 +19,7 @@ const MAX_SUBMODULES: usize = 1000;
 const MAX_LINK: usize = 4096;
 const LINK: &str = "120000";
 const SUBMODULE: &str = "160000";
+const FETCH: &str = "`git fetch --refetch --no-filter` gets all old files";
 
 #[derive(Default)]
 pub(super) struct Base {
@@ -74,9 +75,7 @@ fn answer(mut command: Command, input: Option<&str>, files: usize) -> Result<Vec
     let output = run(&mut command, input, files)?;
     if !output.status.success() {
         if String::from_utf8_lossy(&output.stderr).contains("promisor remote") {
-            bail!(
-                "this clone leaves out old files, and rasp does not fetch them. `git fetch --refetch --no-filter` does"
-            );
+            bail!("this clone leaves out old files, and rasp does not fetch them. {FETCH}");
         }
         bail!("git stopped: {}", super::reason(&output));
     }
@@ -106,6 +105,9 @@ pub(crate) fn commit(root: &Path, reference: &str) -> Result<String> {
     if let Some(found) = resolve(&top, reference) {
         return Ok(found);
     }
+    let mut command = quiet(&top);
+    _ = command.args(["rev-parse", "--git-dir"]);
+    drop(answer(command, None, 1)?);
     let remote = format!("origin/{reference}");
     let mut message = format!("`{reference}` is not a commit in this repository");
     if resolve(&top, &remote).is_some() {
@@ -185,6 +187,9 @@ fn contents(mut git: Command, objects: &[Object]) -> Result<Vec<Vec<u8>>> {
             .position(|byte| *byte == b'\n')
             .ok_or_else(broken)?;
         let (head, body) = rest.split_at_checked(end + 1).ok_or_else(broken)?;
+        if head.ends_with(b" missing\n") {
+            bail!("{} is not in this clone. {FETCH}", object.path);
+        }
         let size = std::str::from_utf8(head)
             .ok()
             .and_then(|head| head.trim_end().rsplit_once(' '))

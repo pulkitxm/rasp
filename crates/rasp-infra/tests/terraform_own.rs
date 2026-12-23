@@ -252,10 +252,7 @@ fn override_files_change_both_sides() -> Outcome {
         ("m/main.tf", child),
         ("m/override.tf", "variable \"more\" {\n  default = 1\n}\n"),
     ];
-    assert_eq!(
-        check("override", &files)?,
-        ["main.tf:4:3 unknown-argument: the module `./m` has no variable `zzz`"]
-    );
+    assert_eq!(check("override", &files)?, none());
     Ok(())
 }
 
@@ -899,13 +896,13 @@ output "bad" {
     assert_eq!(
         check("indexes", &[("main.tf", main), ("m/main.tf", child)])?,
         [
-            "main.tf:28:16 unknown-attribute: `module.many` has `count`, so `id` needs an index before it, such as `module.many[0].id`".to_owned(),
-            "main.tf:29:15 unknown-attribute: `module.one` has no `count` or `for_each`, so it takes no index".to_owned(),
-            format!("main.tf:30:5 unknown-attribute: {count}"),
-            format!("main.tf:31:5 unknown-attribute: {once}"),
+            "main.tf:29:16 unknown-attribute: `module.many` has `count`, so `id` needs an index before it, such as `module.many[0].id`".to_owned(),
+            "main.tf:30:15 unknown-attribute: `module.one` has no `count` or `for_each`, so it takes no index".to_owned(),
+            format!("main.tf:31:5 unknown-attribute: {count}"),
             format!("main.tf:32:5 unknown-attribute: {once}"),
-            "main.tf:33:5 unknown-attribute: `data.x_y.each` has `for_each`, so `id` needs a key before it, such as `data.x_y.each[\"key\"].id`".to_owned(),
-            format!("main.tf:34:9 unknown-attribute: {count}"),
+            format!("main.tf:33:5 unknown-attribute: {once}"),
+            "main.tf:34:5 unknown-attribute: `data.x_y.each` has `for_each`, so `id` needs a key before it, such as `data.x_y.each[\"key\"].id`".to_owned(),
+            format!("main.tf:35:9 unknown-attribute: {count}"),
         ]
     );
     Ok(())

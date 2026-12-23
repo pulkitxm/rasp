@@ -1748,7 +1748,12 @@ struct External {
 
 fn run_external(setup: &Setup, files: &[PathBuf]) -> Result<Option<External>> {
     if files.is_empty() {
-        return Ok(None);
+        let warnings = tools::take_infra_notes();
+        return Ok((!warnings.is_empty()).then(|| External {
+            outcome: engine::Outcome::default(),
+            failures: Vec::new(),
+            warnings,
+        }));
     }
     let options = tools::LintOptions {
         fix: setup.extras.rest.iter().any(|arg| arg == "--fix"),
