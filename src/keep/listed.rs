@@ -1,4 +1,6 @@
 use std::collections::{HashMap, HashSet};
+use std::ffi::OsString;
+use std::hash::BuildHasherDefault;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, LazyLock, Mutex, MutexGuard, PoisonError};
 
@@ -36,7 +38,14 @@ pub(super) const DIGESTS: &[&str] = &[
 static SOURCES: LazyLock<Option<Regex>> =
     LazyLock::new(|| Regex::new(r#"(?m)^\s*source\w*\+?=(?:\([^)]*\)|"[^"]*"|'[^']*'|\S+)"#).ok());
 
+static KNOWN_EXTENSIONS: LazyLock<HashSet<&[u8]>> = LazyLock::new(|| {
+    let all = SIGNATURES.iter().chain(DIGESTS);
+    all.map(|ext| ext.as_bytes()).collect()
+});
+const LONGEST_EXTENSION: usize = 9;
+
 type Walked = Vec<(PathBuf, Vec<String>)>;
+type ByFolder<T> = HashMap<OsString, T, BuildHasherDefault<twox_hash::XxHash3_64>>;
 
 #[derive(Debug, Default)]
 struct Folder {
@@ -58,11 +67,20 @@ struct Node {
 #[derive(Debug, Default)]
 struct Known {
     fresh: Vec<Walked>,
-    walked: HashMap<PathBuf, Vec<String>>,
-    nodes: HashMap<PathBuf, Arc<Node>>,
+    walked: ByFolder<Vec<String>>,
+    nodes: ByFolder<Arc<Node>>,
 }
 
 static KNOWN: LazyLock<Mutex<Known>> = LazyLock::new(Mutex::default);
+
+impl Known {
+    fn walked(&mut self, dir: &Path) -> Option<&Vec<String>> {
+        let fresh = std::mem::take(&mut self.fresh).into_iter().flatten();
+        self.walked
+            .extend(fresh.map(|(dir, notable)| (dir.into_os_string(), notable)));
+        self.walked.get(dir.as_os_str())
+    }
+}
 
 fn known() -> MutexGuard<'static, Known> {
     KNOWN.lock().unwrap_or_else(PoisonError::into_inner)
@@ -127,13 +145,21 @@ fn may_be_a_list(name: &str) -> bool {
 
 pub(crate) fn is_notable(name: &str) -> bool {
     let ext = name.rsplit_once('.').map_or("", |(_, ext)| ext);
-    name == ".git"
+    let mut lower = [0; LONGEST_EXTENSION];
+    let known = lower.get_mut(..ext.len()).is_some_and(|lower| {
+        lower.copy_from_slice(ext.as_bytes());
+        lower.make_ascii_lowercase();
+        KNOWN_EXTENSIONS.contains(&&*lower)
+    });
+    known
+        || matches!(
+            name,
+            ".git" | "PKGBUILD" | "APKBUILD" | "Manifest" | "RECORD"
+        )
         || ext == "dist-info"
+        || name == ".cargo-checksum.json"
         || name.ends_with(".sigstore.json")
-        || SIGNATURES
-            .iter()
-            .any(|known| ext.eq_ignore_ascii_case(known))
-        || may_list_files(name)
+        || is_list(name)
 }
 
 fn has_code_extension(name: &str) -> bool {
@@ -235,41 +261,38 @@ fn read(dir: &Path, names: impl Iterator<Item = String>) -> Folder {
     found
 }
 
-fn folder(dir: &Path) -> (Folder, bool) {
-    let mut known = known();
-    for (path, notable) in std::mem::take(&mut known.fresh).into_iter().flatten() {
-        if let Ok(path) = std::path::absolute(path) {
-            drop(known.walked.insert(path, notable));
-        }
+fn folder(dir: &Path) -> (Folder, Option<PathBuf>) {
+    let notable = known().walked(dir).cloned();
+    if let Some(notable) = notable {
+        let above = dir.parent().filter(|above| known().walked(above).is_some());
+        let above = above.map(Path::to_path_buf).or_else(|| {
+            let dir = std::path::absolute(dir).ok()?;
+            dir.parent().map(Path::to_path_buf)
+        });
+        return (read(dir, notable.into_iter()), above);
     }
-    let notable = known.walked.get(dir).cloned();
-    drop(known);
-    let was_walked = notable.is_some();
-    let names = notable.unwrap_or_else(|| {
-        let entries = std::fs::read_dir(dir).into_iter().flatten().flatten();
-        entries
-            .filter_map(|entry| entry.file_name().into_string().ok())
-            .collect()
-    });
-    (read(dir, names.into_iter()), was_walked)
+    let entries = std::fs::read_dir(dir).into_iter().flatten().flatten();
+    let names = entries.filter_map(|entry| entry.file_name().into_string().ok());
+    (read(dir, names), dir.parent().map(Path::to_path_buf))
 }
 
 fn node(dir: &Path, above: usize) -> Arc<Node> {
-    if let Some(node) = known().nodes.get(dir)
+    if let Some(node) = known().nodes.get(dir.as_os_str())
         && (node.in_git || node.above >= above)
     {
         return Arc::clone(node);
     }
-    let (own, was_walked) = folder(dir);
-    let above = if was_walked { DEPTH_WITHOUT_GIT } else { above };
-    let goes_on = || {
-        let mut parents = dir.ancestors().skip(1);
-        above > 1 || parents.any(|dir| dir.join(".git").exists())
+    let above = if known().walked(dir).is_some() {
+        DEPTH_WITHOUT_GIT
+    } else {
+        above
     };
-    let up = dir
-        .parent()
-        .filter(|_| !own.top && goes_on())
-        .map(|parent| node(parent, above.saturating_sub(1)));
+    let (own, parent) = folder(dir);
+    let goes_on =
+        |parent: &PathBuf| above > 1 || parent.ancestors().any(|dir| dir.join(".git").exists());
+    let up = parent
+        .filter(|parent| !own.top && goes_on(parent))
+        .map(|parent| node(&parent, above.saturating_sub(1)));
     let node = Arc::new(Node {
         dir: dir.to_path_buf(),
         in_git: own.top || up.as_ref().is_some_and(|up| up.in_git),
@@ -277,14 +300,22 @@ fn node(dir: &Path, above: usize) -> Arc<Node> {
         up,
         above,
     });
-    drop(known().nodes.insert(dir.to_path_buf(), Arc::clone(&node)));
+    drop(
+        known()
+            .nodes
+            .insert(dir.as_os_str().to_owned(), Arc::clone(&node)),
+    );
     node
 }
 
 pub(crate) fn beside(path: &Path) -> Option<Keep> {
-    let path = std::path::absolute(path).ok()?;
     let name = path.file_name()?.to_str()?;
-    let start = node(path.parent()?, DEPTH_WITHOUT_GIT);
+    let dir = path.parent()?;
+    let start = if known().walked(dir).is_some() {
+        node(dir, DEPTH_WITHOUT_GIT)
+    } else {
+        node(std::path::absolute(path).ok()?.parent()?, DEPTH_WITHOUT_GIT)
+    };
     if start.own.signed.contains(name) {
         return Some(Keep::Signed);
     }
@@ -297,11 +328,17 @@ pub(crate) fn beside(path: &Path) -> Option<Keep> {
         DEPTH_WITHOUT_GIT
     };
     let is_named = |node: &Arc<Node>| {
-        !node.own.lists.is_empty()
-            && node.dir.ancestors().take(DEPTH_WITHOUT_GIT).any(|dir| {
-                let rel = crate::engine::relative(dir, &path);
-                node.own.lists.iter().any(|list| list.contains(&rel))
-            })
+        if node.own.lists.is_empty() {
+            return false;
+        }
+        let (Ok(dir), Ok(path)) = (std::path::absolute(&node.dir), std::path::absolute(path))
+        else {
+            return true;
+        };
+        dir.ancestors().take(DEPTH_WITHOUT_GIT).any(|dir| {
+            let rel = crate::engine::relative(dir, &path);
+            node.own.lists.iter().any(|list| list.contains(&rel))
+        })
     };
     std::iter::successors(Some(&start), |node| node.up.as_ref())
         .take(depth)

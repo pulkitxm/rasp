@@ -6,6 +6,57 @@ const HEX: &str = "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00
 const BASE64: &str = "wJ4lrXUtnF3EMIqK7MDENGqbPx2RfiCYzEX4aMPLEK9EY";
 
 #[test]
+fn every_name_that_is_read_from_a_folder_is_notable() {
+    for name in [
+        "a.SHA256",
+        "a.txt.asc",
+        "a.sigstore.json",
+        "a.sigstore",
+        "SHA256SUMS",
+        "sha256sums.txt",
+        "checksums.txt",
+        "b2sums",
+        "manifest-md5.txt",
+        "tagmanifest-sha256.txt",
+        "Manifest",
+        "PKGBUILD",
+        "APKBUILD",
+        "atlas.sum",
+        ".cargo-checksum.json",
+        "RECORD",
+        "x-1.0.dist-info",
+        ".git",
+        "a.b2",
+        "a.DIGESTS",
+        "release.md5sum",
+        "MD5SUM",
+    ] {
+        assert!(super::is_notable(name), "{name}");
+    }
+    for name in [
+        "a.py",
+        "a",
+        "a.json",
+        "summary.md",
+        "manifest.json",
+        ".github",
+        "a.averylongextension",
+    ] {
+        assert!(!super::is_notable(name), "{name}");
+    }
+}
+
+#[test]
+fn a_long_run_of_hex_digits_is_found_anywhere() {
+    for before in 0..70 {
+        let text = |length: usize| format!("{}{}x", "-".repeat(before), "a0".repeat(length / 2));
+        assert!(super::holds_long_hex(&text(32)), "{before}");
+        assert!(!super::holds_long_hex(&text(30)), "{before}");
+    }
+    assert!(!super::holds_long_hex(""));
+}
+
+#[test]
 fn a_line_that_names_a_generator_is_known() {
     for line in [
         "// @generated",

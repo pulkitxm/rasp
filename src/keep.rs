@@ -520,9 +520,11 @@ fn marked(rel: &str, text: &str) -> Option<Keep> {
         }
     }
     let lower = head.to_ascii_lowercase();
-    let names_a_generator = lower
-        .lines()
-        .any(|line| !line.contains(['"', '`']) && says_generated(line));
+    let may_name_one = holds(&lower, "generated") || holds(&lower, "do not");
+    let names_a_generator = may_name_one
+        && lower
+            .lines()
+            .any(|line| !line.contains(['"', '`']) && says_generated(line));
     (!prose && names_a_generator).then_some(Keep::Generated)
 }
 
@@ -582,11 +584,15 @@ pub(crate) fn has_prose_extension(rel: &str) -> bool {
 }
 
 fn holds_long_hex(text: &str) -> bool {
-    let mut run = 0;
-    text.bytes().any(|byte| {
-        run = if byte.is_ascii_hexdigit() { run + 1 } else { 0 };
-        run >= SHORTEST_DIGEST
-    })
+    let bytes = text.as_bytes();
+    let is_hex = |at: usize| bytes.get(at).is_some_and(u8::is_ascii_hexdigit);
+    (SHORTEST_DIGEST - 1..bytes.len())
+        .step_by(SHORTEST_DIGEST)
+        .any(|at| {
+            let before = (0..=at).rev().take_while(|at| is_hex(*at)).count();
+            let after = (at + 1..bytes.len()).take_while(|at| is_hex(*at));
+            before > 0 && before + after.take(SHORTEST_DIGEST).count() >= SHORTEST_DIGEST
+        })
 }
 
 fn holds_own_hash(head: &str, lang: Lang, rel: &str) -> bool {
