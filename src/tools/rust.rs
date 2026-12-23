@@ -499,7 +499,7 @@ fn compile_error(code: &str) -> bool {
 fn left_out(
     workspace: &Path,
     online: bool,
-    output: &std::process::Output,
+    output: &Output,
     left: Option<unchecked::Left>,
     explained: bool,
 ) -> Option<String> {
@@ -516,6 +516,24 @@ fn left_out(
         super::reason(output).trim_end_matches('.'),
         unchecked::hint(online, &String::from_utf8_lossy(&output.stderr))
     ))
+}
+
+fn finding(rule: String, path: String, span: &Span, message: &Message) -> Found {
+    Found {
+        rule,
+        severity: if message.level == "error" {
+            Severity::Error
+        } else {
+            Severity::Warn
+        },
+        path,
+        line: span.line_start,
+        column: span.column_start,
+        end_line: span.line_end,
+        end_column: span.column_end,
+        message: message.text.clone(),
+        fixes: Vec::new(),
+    }
 }
 
 fn shown_path(root: &Path, path: &Path) -> String {
@@ -641,21 +659,7 @@ fn clippy(
         {
             continue;
         }
-        found.push(Found {
-            rule,
-            severity: if message.level == "error" {
-                Severity::Error
-            } else {
-                Severity::Warn
-            },
-            path,
-            line: span.line_start,
-            column: span.column_start,
-            end_line: span.line_end,
-            end_column: span.column_end,
-            message: message.text.clone(),
-            fixes: Vec::new(),
-        });
+        found.push(finding(rule, path, span, &message));
     }
     let unchecked = if output.status.success() {
         None
