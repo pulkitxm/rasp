@@ -21,7 +21,7 @@ fn threads(root: &Path, asked: &str, args: &[&str]) -> String {
 #[test]
 fn lint_takes_the_thread_count_from_the_flag_then_the_environment_up_to_64() {
     let dir = tempfile::tempdir().unwrap();
-    std::fs::create_dir(dir.path().join(".git")).unwrap();
+    std::fs::create_dir_all(dir.path().join(".git")).unwrap();
     std::fs::write(dir.path().join("a.js"), "debugger;\n").unwrap();
     for (asked, args, used) in [
         ("3", &[][..], "3"),

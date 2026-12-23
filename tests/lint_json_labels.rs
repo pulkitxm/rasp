@@ -161,12 +161,12 @@ fn place(value: &Value) -> usize {
     usize::try_from(value.as_u64().unwrap()).unwrap()
 }
 
-fn by_the_handler(name: &str, text: &str) -> Vec<(usize, usize)> {
+fn by_the_handler(name: &'static str, text: &str) -> Vec<(usize, usize)> {
     text.match_indices("debugger")
         .map(|(offset, found)| {
             let error = OxcDiagnostic::warn("message")
                 .with_label(span(offset, found.len()))
-                .with_source_code(NamedSource::new(name.to_owned(), text.to_owned()));
+                .with_source_code(NamedSource::new(name, text.to_owned()));
             let report: Value = serde_json::from_str(&report(&error)).unwrap();
             let shown = &report["labels"][0]["span"];
             (place(&shown["line"]), place(&shown["column"]))
@@ -177,7 +177,7 @@ fn by_the_handler(name: &str, text: &str) -> Vec<(usize, usize)> {
 #[test]
 fn rasp_lint_places_labels_like_the_report_handler() {
     let dir = tempfile::tempdir().unwrap();
-    std::fs::create_dir(dir.path().join(".git")).unwrap();
+    std::fs::create_dir_all(dir.path().join(".git")).unwrap();
     for (name, text) in FILES {
         std::fs::write(dir.path().join(name), text).unwrap();
     }
