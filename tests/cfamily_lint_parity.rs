@@ -695,6 +695,7 @@ fn flags_that_c_does_not_allow_make_every_header_cpp() {
         "struct Vec {\n  int size(int *p) { return sizeof(p) / sizeof(int *); }\n};\n",
     )
     .unwrap();
+    std::fs::write(root.join("plain.h"), "namespace demo {\nint size();\n}\n").unwrap();
     for cached in [true, true, false] {
         let value = lint_json(&root, &tidy, cached);
         assert_eq!(value["summary"]["complete"], true, "{value}");
