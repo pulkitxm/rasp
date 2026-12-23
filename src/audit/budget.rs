@@ -520,7 +520,7 @@ mod tests {
 
     use super::{
         Aggregate, Baseline, FindingKind, TargetResult, aggregates, check_budgets,
-        check_regressions,
+        check_regressions, format_score, format_value,
     };
     use crate::audit::config::{AuditConfig, FormFactor, Regression, Scope};
     use crate::audit::lighthouse::{Measurement, Resource};
@@ -601,6 +601,23 @@ mod tests {
             check_regressions(noise.subject(), &before, &Regression::default()).is_empty(),
             "noise"
         );
+    }
+
+    #[test]
+    fn a_score_between_two_points_is_not_rounded_onto_its_budget() {
+        for (score, shown) in [
+            (0.955, "95.5"),
+            (0.57, "57"),
+            (1.0, "100"),
+            (0.0, "0"),
+            (0.29, "29"),
+        ] {
+            assert_eq!(format_score(score), shown);
+        }
+        let median = result(0.955, 1000.0, 1.0).median;
+        assert_eq!(format_value(&median, "performance"), "95.5");
+        assert_eq!(format_value(&median, "lcp"), "1000 ms");
+        assert_eq!(format_value(&median, "tbt"), "no value");
     }
 
     #[test]
