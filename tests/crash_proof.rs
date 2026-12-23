@@ -841,9 +841,10 @@ fn a_stopped_engine_still_reports_what_it_wrote() {
     }
 }
 
-fn check_through_mcp(
+fn call_through_mcp(
     project: &Project,
     crashes: &str,
+    tool: &str,
     arguments: &serde_json::Value,
 ) -> serde_json::Value {
     let request = |id: u8, method: &str, params: serde_json::Value| {
@@ -855,7 +856,7 @@ fn check_through_mcp(
         request(
             1,
             "tools/call",
-            serde_json::json!({ "name": "check", "arguments": arguments }),
+            serde_json::json!({ "name": tool, "arguments": arguments }),
         ),
         request(2, "ping", serde_json::json!({})),
     ]
@@ -867,9 +868,18 @@ fn check_through_mcp(
         .map(|line| serde_json::from_str(line).unwrap())
         .collect();
     assert_eq!(replies.len(), 2, "{replies:?}");
-    let check = replies.iter().find(|reply| reply["id"] == 1).unwrap();
-    assert_eq!(check["result"]["isError"], false, "{check}");
-    check["result"]["structuredContent"].clone()
+    let reply = replies.iter().find(|reply| reply["id"] == 1).unwrap();
+    reply["result"].clone()
+}
+
+fn check_through_mcp(
+    project: &Project,
+    crashes: &str,
+    arguments: &serde_json::Value,
+) -> serde_json::Value {
+    let check = call_through_mcp(project, crashes, "check", arguments);
+    assert_eq!(check["isError"], false, "{check}");
+    check["structuredContent"].clone()
 }
 
 #[test]
@@ -883,6 +893,46 @@ fn a_crash_in_a_check_does_not_end_the_mcp_server() {
     assert_eq!(result["errors"], 2, "{result}");
     assert_eq!(result["files_checked"], 2, "{result}");
     assert!(result["failed"].to_string().contains("b.sh"), "{result}");
+}
+
+#[test]
+fn a_crash_in_any_tool_does_not_end_the_mcp_server() {
+    let project = Project::new(&[
+        ("rasp.toml", ""),
+        ("package.json", "{\"name\":\"a\",\"main\":\"a.js\"}\n"),
+        ("a.js", "import \"./b.js\";\n"),
+        ("b.js", "export const unused = 1;\n"),
+        ("b.sh", "echo   \n"),
+        ("b.css", "a{b:c;}"),
+        ("c.css", "a{b:c;}"),
+        ("dist/index.html", "<html></html>\n"),
+        ("locales/en.json", "{\"a\":\"a\"}\n"),
+        ("locales/fr.json", "{\"a\":\"b\"}\n"),
+    ]);
+    let none = serde_json::json!({});
+    let site = serde_json::json!({ "target": "dist", "static_only": true });
+    for (tool, arguments, crashes, file) in [
+        ("fix", &none, "check=b.sh", "b.sh"),
+        ("deadcode", &none, "deadcode=b.js", "b.js"),
+        ("audit", &site, "the site audit=index.html", "index.html"),
+        ("i18n_check", &none, "the i18n check=fr.json", "fr.json"),
+        ("i18n_missing", &none, "the i18n check=fr.json", "fr.json"),
+    ] {
+        let result = call_through_mcp(&project, crashes, tool, arguments);
+        assert_eq!(result["isError"], true, "{tool}: {result}");
+        let message = result["content"].to_string();
+        assert!(message.contains(file), "{tool}: {message}");
+        assert!(message.contains("crashed"), "{tool}: {message}");
+    }
+    assert_eq!(project.read("b.sh"), "echo   \n");
+    let result = call_through_mcp(&project, "the CSS formatter=b.css", "format", &none);
+    let failed = result["structuredContent"]["failed"].to_string();
+    assert!(failed.contains("b.css"), "{result}");
+    assert_eq!(project.read("b.css"), "a{b:c;}");
+    assert_ne!(project.read("c.css"), "a{b:c;}");
+    let result = call_through_mcp(&project, "", "fix", &none);
+    assert_eq!(result["isError"], false, "{result}");
+    assert_eq!(project.read("b.sh"), "echo\n");
 }
 
 fn git(project: &Project, arguments: &[&str]) {

@@ -220,6 +220,7 @@ const guide: CommandGuide = {
             "If a tool says `no such path`, the path does not exist under the project root. Pass paths relative to the root, and make sure the client starts the server in the repository.",
             "`changed: true` needs a git repository. Call `check` without it to check everything.",
             "A broken `rasp.toml` makes every tool return an error that names the problem. Fix it, see `rasp schema`, and call again.",
+            "Every tool that reads your files runs in a process of its own. A crash there comes back as the error of that one call, and the server goes on.",
             "Windsurf and Cline keep MCP servers in user level settings. Add `rasp` with the argument `mcp` there yourself.",
           ],
         },

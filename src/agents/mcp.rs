@@ -286,6 +286,16 @@ fn call(params: &Value, cancelled: &AtomicBool) -> Result<Value, String> {
     if !args.is_object() {
         return Err("`arguments` must be a JSON object".to_owned());
     }
+    if matches!(name, "fix" | "i18n_check" | "i18n_missing" | "i18n_apply")
+        && std::env::var_os(commands::ALONE).is_none()
+    {
+        let writes = match name {
+            "fix" => !bool_arg(&args, "dry_run").unwrap_or_default(),
+            name => name == "i18n_apply",
+        };
+        return Ok(commands::apart(params, writes, cancelled)
+            .unwrap_or_else(|ToolError(message)| failed(&message)));
+    }
     let outcome = match name {
         "check" | "lint" | "spell" => commands::findings(name, &args, cancelled),
         "fix" => tool_fix(&args, cancelled),
@@ -309,10 +319,12 @@ fn call(params: &Value, cancelled: &AtomicBool) -> Result<Value, String> {
             let text = serde_json::to_string(&structured).unwrap_or_default();
             json!({ "content": [{ "type": "text", "text": text }], "structuredContent": structured, "isError": false })
         }
-        Err(ToolError(message)) => {
-            json!({ "content": [{ "type": "text", "text": message }], "isError": true })
-        }
+        Err(ToolError(message)) => failed(&message),
     })
+}
+
+fn failed(message: &str) -> Value {
+    json!({ "content": [{ "type": "text", "text": message }], "isError": true })
 }
 
 fn rule_json(meta: &Meta) -> Value {
