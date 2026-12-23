@@ -36,8 +36,7 @@ case "$path" in *slow*) score="${FAKE_SLOW:-0.6}" ;; esac
 work=100
 case "$path $line" in
   *heavy*'"again":false'*) score=0.4; work=9000 ;;
-  *heavy*) score=0.8 ;;
-  *shaky*'"again":false'*) echo "too slow" >&2; exit 1 ;;
+  *heavy*) score=0.92 ;;
 esac
 alt=1
 case "$path" in *blog*) alt=0 ;; esac
@@ -1141,16 +1140,20 @@ fn only_the_first_run_of_a_page_checks_more_than_its_speed() {
 fn a_page_that_a_busy_machine_slows_down_is_measured_again_in_quiet() {
     let site = Site::new(
         "[audit.web]\ndir = \"dist\"\nruns = 2\nform-factors = [\"mobile\"]\njobs = 64\n",
-        &["/", "/a/", "/heavy/", "/shaky/"],
+        &["/", "/a/", "/heavy/", "/crash-once/"],
     );
     let (code, report) = site.report(&[]);
     assert_eq!(code, Some(0), "{report}");
-    assert_eq!(targets(&report), ["/", "/a/", "/heavy/", "/shaky/"]);
-    let score = |at: usize| report["results"][at]["median"]["scores"].clone();
-    assert_eq!(score(0)["performance"], 0.95);
-    assert_eq!(score(2)["performance"], 0.8);
-    assert_eq!(score(2)["accessibility"], 0.9);
-    assert_eq!(report["results"][2]["runs"], 2);
+    assert_eq!(targets(&report), ["/", "/a/", "/crash-once/", "/heavy/"]);
+    let result = |page: &str| {
+        let all = report["results"].as_array().unwrap();
+        all.iter().find(|result| result["target"] == page).unwrap()
+    };
+    let score = |page: &str| &result(page)["median"]["scores"];
+    assert_eq!(score("/")["performance"], 0.95);
+    assert_eq!(score("/heavy/")["performance"], 0.92);
+    assert_eq!(score("/heavy/")["accessibility"], 0.9);
+    assert_eq!(result("/heavy/")["runs"], 2);
     let asked = |page: &str| {
         site.log()
             .iter()
