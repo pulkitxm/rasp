@@ -306,11 +306,11 @@ const S = {
   <h2 id="large-sites">Large sites</h2>
   <p>
     Everything is audited by default, several pages at a time. On 4 cores, one
-    run of 40 pages of the Django documentation on mobile and desktop took 49
+    run of 40 pages of the Django documentation on mobile and desktop took 50
     seconds. Lighthouse alone, one page after the other, took 573 seconds, and
     no score differed by more than 1 point. Pages with more work gain less: 20
-    pages of the Git documentation took 36 seconds instead of 273, and five
-    pages that run much JavaScript 20 seconds instead of 77. These things help
+    pages of the Git documentation took 34 seconds instead of 273, and five
+    pages that run much JavaScript 17 seconds instead of 77. These things help
     with a large site:
   </p>
   <ul>
@@ -342,12 +342,14 @@ const S = {
       with at most one page for every 2 cores. When it blocks the browser, does
       much work or shifts its layout, the others of its group are audited that
       way too. Pages audited with more at a time are measured again when they do
-      any of this, miss a file of another server, get a warning or no
+      any of this, do not get a file they asked for, get a warning or no
       performance score from Lighthouse, crash, fail a budget or count as a
-      regression. Then only the second speed counts, and other problems are kept
-      only if the second run sees them too. When a budget or the baseline of a
-      group or the whole site fails, rasp measures every page that way before it
-      says so. <code>--update-baseline</code> always does.
+      regression. Then only the second result counts. A page that shows less on
+      a busy machine without a failed request can still go unnoticed;{" "}
+      <code>--jobs</code> with half of the cores audits every page in quiet.
+      When a budget or the baseline of a group or the whole site fails, rasp
+      first measures all pages again that it had not audited that way.{" "}
+      <code>--update-baseline</code> always does.
     </li>
     <li>
       <strong>Live sites.</strong> A server can answer differently when many
