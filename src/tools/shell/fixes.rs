@@ -8,10 +8,10 @@ pub(super) struct SafeFixes<'a> {
 }
 
 impl<'a> SafeFixes<'a> {
-    pub(super) fn new(path: &str, text: &'a str) -> Self {
+    pub(super) fn new(text: &'a str, ksh: bool) -> Self {
         Self {
             text,
-            early: reads_substitutions_early(path, text),
+            early: ksh || reads_substitutions_early(text),
             translated: text.lines().any(has_translated_text),
             end: end_of_commands(text),
         }
@@ -38,13 +38,13 @@ impl<'a> SafeFixes<'a> {
     }
 }
 
-fn reads_substitutions_early(path: &str, text: &str) -> bool {
+fn reads_substitutions_early(text: &str) -> bool {
     let mut head = text
         .lines()
         .take_while(|line| line.is_empty() || line.starts_with(['#', '\u{feff}']));
-    path.ends_with("ksh")
-        || head.any(|line| line.contains("ksh"))
+    head.any(|line| line.contains("ksh"))
         || text.contains("alias")
+        || text.contains("BASH_ALIASES")
         || text.lines().any(reads_another_file)
 }
 
@@ -80,20 +80,24 @@ fn reads_another_file(line: &str) -> bool {
         let operand = file.trim_start();
         (before.is_empty() || before.ends_with(starts))
             && !before.trim_end().ends_with("find")
-            && (file.starts_with('\\') || operand.len() < file.len() && !operand.is_empty())
+            && (file.starts_with(['\\', '<', '>'])
+                || operand.len() < file.len() && !operand.is_empty())
             && !operand.starts_with([';', '&', '|', ')'])
     };
     !line.trim_start().starts_with('#')
-        && (line.match_indices('.').any(sources) || line.split(starts).any(|word| word == "source"))
+        && (line.match_indices('.').any(sources)
+            || line
+                .split(|c| starts(c) || matches!(c, '<' | '>'))
+                .any(|word| word == "source"))
 }
 
-fn braces_match(text: &str) -> bool {
+fn pairs_match(text: &str, start: char, stop: char) -> bool {
     let mut open = 0_usize;
     for c in text.chars() {
         match c {
-            '{' => open += 1,
-            '}' if open == 0 => return false,
-            '}' => open -= 1,
+            _ if c == start => open += 1,
+            _ if c == stop && open == 0 => return false,
+            _ if c == stop => open -= 1,
             _ => {}
         }
     }
@@ -101,20 +105,42 @@ fn braces_match(text: &str) -> bool {
 }
 
 fn has_translated_text(line: &str) -> bool {
-    line.match_indices("$\"").any(|(at, _)| {
-        let before = line.get(..at).unwrap_or_default();
-        let opens = |c: char| c.is_whitespace() || "=(\"'`;&|<>".contains(c);
-        before.is_empty() || before.ends_with(opens) || before.matches('"').count() % 2 == 0
-    })
+    let mut quoted = false;
+    let mut last = ' ';
+    let mut chars = line.chars().peekable();
+    while let Some(c) = chars.next() {
+        let opens = !quoted || last.is_whitespace() || "=(\"'`;&|<>".contains(last);
+        match c {
+            '\\' => _ = chars.next(),
+            '$' if opens && chars.peek() == Some(&'"') => return true,
+            '"' => quoted = !quoted,
+            _ => {}
+        }
+        last = c;
+    }
+    false
+}
+
+fn only_redirects(words: &str) -> bool {
+    let mut joined = false;
+    let mut any = false;
+    let whole = words.split_whitespace().all(|word| {
+        let redirect = joined || word.contains(['<', '>']);
+        joined = word.ends_with(['<', '>']);
+        any = true;
+        redirect
+    });
+    any && whole
 }
 
 fn end_of_commands(text: &str) -> usize {
     let mut at = 0;
     for line in text.split_inclusive('\n') {
-        let leaves = ["exit", "exec"].iter().any(|word| {
-            line.strip_prefix(word)
-                .is_some_and(|rest| !rest.starts_with(|c: char| c.is_alphanumeric() || c == '_'))
-        });
+        let word = line.split_whitespace().next().unwrap_or_default();
+        let name = word.trim_end_matches([';', '&']);
+        let rest = line.get(name.len()..).unwrap_or_default();
+        let leaves = line.starts_with("exit") && name == "exit"
+            || line.starts_with("exec") && name == "exec" && !only_redirects(rest);
         at += line.len();
         if leaves {
             break;
@@ -148,6 +174,27 @@ const KEYWORDS: [&str; 22] = [
     "nocorrect",
 ];
 
+fn changes_case(text: &str) -> bool {
+    text.split("${").skip(1).any(|value| {
+        let value = value.split('}').next().unwrap_or_default();
+        value.contains(['^', ',', '~'])
+    })
+}
+
+fn has_a_number_as_file(text: &str) -> bool {
+    let mut operator = false;
+    let mut number = false;
+    for c in text.chars() {
+        let redirects = matches!(c, '<' | '>');
+        if redirects && number || operator && c == '{' {
+            return true;
+        }
+        number = c.is_ascii_digit() && (operator || number);
+        operator = redirects || c == '|' || c == '&';
+    }
+    false
+}
+
 fn moves_out_of_backquotes(text: &str) -> bool {
     let Some(inner) = text
         .strip_prefix('`')
@@ -156,16 +203,18 @@ fn moves_out_of_backquotes(text: &str) -> bool {
         return false;
     };
     let mut words = inner.split(|c: char| !c.is_alphanumeric() && c != '_');
-    let special = ["|&", "LINENO", "<<", "\n", "[[", "! !", "\\", "#", "`"];
-    let changes_case = inner.contains("${") && inner.contains(['^', ',', '~']);
+    let special = ["|&", "LINENO", "<<", "\n", "[[", "! !", "{ ", "\\", "#"];
+    let parses = |script: &str| rasp_shell::same_script(script, script);
     if inner.replace("$(", "").contains('(')
         || special.iter().any(|text| inner.contains(text))
-        || changes_case
+        || changes_case(inner)
+        || has_a_number_as_file(inner)
         || words.any(|word| KEYWORDS.contains(&word))
     {
         return false;
     }
-    braces_match(inner)
-        && rasp_shell::same_script(inner, inner)
+    pairs_match(inner, '{', '}')
+        && pairs_match(inner, '[', ']')
+        && parses(inner)
         && rasp_shell::same_script(text, &format!("$({inner})"))
 }

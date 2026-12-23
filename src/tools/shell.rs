@@ -209,7 +209,8 @@ fn check(
     };
     let findings = rasp_shell::lint(Path::new(&script.rel), &text, options)?;
     let source = std::str::from_utf8(&script.bytes).ok();
-    let safe = source.map(|text| SafeFixes::new(&script.rel, text));
+    let ksh = script.rel.ends_with("ksh") || settings.is_some_and(Config::is_ksh);
+    let safe = source.map(|text| SafeFixes::new(text, ksh));
     Ok(findings
         .into_iter()
         .map(|finding| {

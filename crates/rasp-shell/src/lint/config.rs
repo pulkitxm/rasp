@@ -62,6 +62,11 @@ impl Config {
     }
 
     #[must_use]
+    pub fn is_ksh(&self) -> bool {
+        self.directives.shell == Some(super::shell::Shell::Ksh)
+    }
+
+    #[must_use]
     pub fn candidates(script: &Path, home: Option<&Path>, settings: Option<&Path>) -> Vec<PathBuf> {
         let folders = script
             .parent()

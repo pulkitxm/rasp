@@ -110,6 +110,11 @@ fn lint_fix_leaves_what_could_change_a_script() {
         "#!/bin/sh\nx=`echo }{`\necho \"$x\"\n",
         "#!/bin/bash\ny=`>o fi`\necho \"$y\"\n",
         "# shellcheck shell=sh enable=require-variable-braces\nx=a\necho \"$x[1]\" \"$x:h\"\n",
+        "#!/bin/sh\n.</dev/null ./rc; x=`foo`; echo \"$x\"\n",
+        "#!/bin/bash\nBASH_ALIASES[a]=b; x=`a`\necho \"$x\"\n",
+        "#!/bin/sh\nx=`echo a[b | cut -d\"[\" -f1`\necho \"$x\"\n",
+        "#!/bin/sh\nx=`echo a <2>&1`\necho \"$x\"\n",
+        "#!/bin/bash\necho 5\\\" x$\"Hello `date`\"\n",
         "#!/bin/bash\nx=`\ndie\n`\necho \"$x\"\n",
         "#!/bin/ksh\nx=`echo }`\necho \"$x\"\n",
         "#!/bin/mksh\nf() { echo \"`hi`\"; }\nalias hi='echo hello'\nf\n",
@@ -328,4 +333,39 @@ fn a_key_with_brackets_is_linted() {
             errors(&output)
         );
     }
+}
+
+#[test]
+fn common_commands_do_not_stop_the_fixes() {
+    for line in [
+        "exec 2>&1",
+        "exec > log 2>&1",
+        "exit=1",
+        "grep \"a$\" b",
+        "echo `echo \"${y}\" | cut -d, -f1`",
+    ] {
+        let script = format!("#!/bin/sh\ny=a\n{line}\nx=`date`\necho \"$x\"\n");
+        let dir = project(&[("a.sh", &script)]);
+        let output = command(dir.path(), &["lint", "--fix"]).output().unwrap();
+        let after = std::fs::read_to_string(dir.path().join("a.sh")).unwrap();
+        assert!(after.contains("x=$(date)"), "{after} {output:?}");
+    }
+}
+
+#[test]
+fn many_quoted_patterns_on_one_line_take_linear_time() {
+    let script = format!("#!/bin/sh\necho {}\n", "\"^a$\" ".repeat(100_000));
+    let dir = project(&[("a.sh", &script)]);
+    let started = std::time::Instant::now();
+    drop(command(dir.path(), &["lint"]).output().unwrap());
+    assert!(started.elapsed().as_secs() < 30);
+}
+
+#[test]
+fn a_shell_from_the_settings_file_counts_for_the_fixes() {
+    let script = "x=`date`\necho \"$x\"\n";
+    let dir = project(&[("a.sh", script), (".shellcheckrc", "shell=ksh\n")]);
+    drop(command(dir.path(), &["lint", "--fix"]).output().unwrap());
+    let after = std::fs::read_to_string(dir.path().join("a.sh")).unwrap();
+    assert_eq!(after, script);
 }
