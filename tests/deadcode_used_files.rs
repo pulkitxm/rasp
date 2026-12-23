@@ -711,6 +711,13 @@ fn every_way_to_start_a_script_keeps_it() {
         "cat <<E >> b.md\\n<b>Don't edit\\nE\\nnode tools/a",
         "case $1 in a) cd lib ;; esac; node tools/a",
         "cat <<'E' | sh\\nnode tools/a.js\\nE",
+        "cd server && node b.js & cd tools && node a.js",
+        "cd server && node b.js & cd tools && node a",
+        "ls &> x.log & cd tools; node a",
+        "X=\\\"$(\\n# don't\\necho 1)\\\"; Y=\\\"$(node tools/a.js)\\\"",
+        "nyc -r tsx -r ts-node mocha tools/a.js",
+        "read -r A <<< \\\"$(date)\\\"\\nsh <<E\\ncd tools\\nnode a.js\\nE",
+        "echo x >> \\\"my log.txt\\\"\\nsh <<E\\nnode tools/a\\nE",
         "release-it --hook \\\"tsx tools/a.js\\\"",
         "node ./node_modules/.bin/tsx tools/a.js",
         "firebase emulators:exec \\\"node tools/a.js\\\"",
@@ -742,20 +749,39 @@ fn every_way_to_start_a_script_keeps_it() {
 
 #[test]
 fn mocha_settings_leave_out_ignored_files() {
-    let files = [
-        (
-            "package.json",
-            "{\"name\":\"m\",\"scripts\":{\"test\":\"mocha\"},\"devDependencies\":{\"mocha\":\"10.0.0\"},\"mocha\":{\"spec\":[\"checks/**/{a,b}.js\",\"more\"],\"recursive\":true,\"ignore\":[\"checks/off/**\",\"more/off\"]}}",
-        ),
-        ("checks/sub/a.js", EMPTY),
-        ("checks/off/b.js", EMPTY),
-        ("more/sub/a.js", EMPTY),
-        ("more/off/b.js", EMPTY),
-    ];
-    assert_eq!(
-        unused(&files),
-        ["files checks/off/b.js", "files more/off/b.js"]
-    );
+    let settings = "{\"spec\":[\"checks/**/{a,b}.js\",\"more\"],\"recursive\":true,\"ignore\":[\"checks/off/**\",\"more/kept\"]}";
+    let yaml = "recursive: true\nspec: [\"checks/**/{a,b}.js\", more]\nignore: [\"checks/off/**\", more/kept]\n";
+    let script = format!("module.exports = {settings};\n");
+    let start = "{\"name\":\"m\",\"scripts\":{\"test\":\"mocha\"},\"devDependencies\":{\"mocha\":\"10.0.0\"}";
+    let whole = format!("{start}}}");
+    let within = format!("{start},\"mocha\":{settings}}}");
+    for (manifest, extra, text) in [
+        (&within, "README.md", ""),
+        (&whole, ".mocharc.json", settings),
+        (&whole, ".mocharc.yml", yaml),
+        (&whole, ".mocharc.js", &script),
+    ] {
+        let files = [
+            ("package.json", manifest.as_str()),
+            (extra, text),
+            ("checks/sub/a.js", EMPTY),
+            ("checks/off/b.js", EMPTY),
+            ("more/sub/a.js", EMPTY),
+            ("more/kept/b.js", EMPTY),
+        ];
+        let found = unused(&files);
+        assert!(
+            !found.iter().any(|line| line.contains("more/")),
+            "{extra} {found:?}"
+        );
+        assert!(
+            !found.contains(&"files checks/sub/a.js".to_owned()),
+            "{extra} {found:?}"
+        );
+        if extra == "README.md" {
+            assert_eq!(found, ["files checks/off/b.js"]);
+        }
+    }
 }
 
 #[test]

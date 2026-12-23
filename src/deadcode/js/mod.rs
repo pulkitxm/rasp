@@ -1305,6 +1305,51 @@ fn config_inputs(root: &Path, ws: &Ws, plugin: &str, path: &Path) -> (Vec<PathBu
     source_inputs(root, ws, plugin, path, &source)
 }
 
+fn mocha_settings(path: &Path) -> Option<Json> {
+    let text = crate::engine::read_text(path).ok()?;
+    if is_script(path) {
+        return parse::config_object(path, &text);
+    }
+    let text = text.trim_start_matches('\u{feff}');
+    let script = format!("module.exports = {text}");
+    serde_yaml_ng::from_str(text)
+        .ok()
+        .or_else(|| parse::config_object(Path::new("mocharc.js"), &script))
+}
+
+fn mocha_tests(root: &Path, dir: &Path, settings: &Json) -> Patterns {
+    let deep = settings.get("recursive").and_then(Json::as_bool) == Some(true);
+    let mut specs = Vec::new();
+    match settings.get("spec") {
+        Some(spec) => value_strings(spec, &mut specs),
+        None if deep => specs.push("test".to_owned()),
+        None => {}
+    }
+    let mut left_out = Vec::new();
+    for name in ["ignore", "exclude"] {
+        if let Some(value) = settings.get(name) {
+            value_strings(value, &mut left_out);
+        }
+    }
+    let plain = |spec: &String| !spec.starts_with("./");
+    left_out.retain(|spec| specs.iter().all(|other| plain(other) == plain(spec)));
+    let inside = |spec: &str| {
+        let path = PathBuf::from(absolute(dir, spec));
+        let all = if deep { "**/*" } else { "*" };
+        let folder = path.is_dir();
+        rel_path(root, &if folder { path.join(all) } else { path })
+    };
+    let mut tests = Patterns::default();
+    for spec in &specs {
+        tests.add(&inside(spec));
+    }
+    for spec in &left_out {
+        let path = absolute(dir, spec);
+        tests.add(&format!("!{}", rel_path(root, Path::new(&path))));
+    }
+    tests
+}
+
 fn manifest_inputs(root: &Path, ws: &Ws) -> (Vec<PathBuf>, Vec<Patterns>) {
     let mut files = Vec::new();
     let mut patterns = Vec::new();
@@ -1329,33 +1374,8 @@ fn manifest_inputs(root: &Path, ws: &Ws) -> (Vec<PathBuf>, Vec<Patterns>) {
         files.extend(named);
         patterns.push(matched);
         if key == "mocha" {
-            let deep = object.get("recursive").and_then(Json::as_bool) == Some(true);
-            let mut specs = Vec::new();
-            match value.get("spec") {
-                Some(spec) => value_strings(spec, &mut specs),
-                None if deep => specs.push("test".to_owned()),
-                None => {}
-            }
-            let mut left_out = Vec::new();
-            for name in ["ignore", "exclude"] {
-                if let Some(value) = object.get(name) {
-                    value_strings(value, &mut left_out);
-                }
-            }
-            let inside = |spec: &str, all: &str| {
-                let path = PathBuf::from(absolute(&ws.dir, spec));
-                let folder = path.is_dir();
-                rel_path(root, &if folder { path.join(all) } else { path })
-            };
-            let all = if deep { "**/*" } else { "*" };
-            let mut tests = Patterns::default();
-            for spec in &specs {
-                tests.add(&inside(spec, all));
-            }
-            for spec in &left_out {
-                tests.add(&format!("!{}", inside(spec, "**")));
-            }
-            patterns.push(tests);
+            let settings = Json::Object(object.clone());
+            patterns.push(mocha_tests(root, &ws.dir, &settings));
         }
     }
     (files, patterns)
@@ -2697,6 +2717,10 @@ pub(crate) fn analyze(root: &Path, options: &Options) -> Result<Analysis> {
                 .filter(|(binary, path)| *binary == plugin.name && !plugin.files.contains(path))
                 .map(|(_, path)| path);
             for path in plugin.files.iter().chain(named) {
+                if plugin.name == "mocha" && path.file_name().is_some_and(|n| n != "package.json") {
+                    let settings = mocha_settings(path).unwrap_or_default();
+                    config_patterns.push(mocha_tests(root, &ws.dir, &settings));
+                }
                 if path.file_name().is_some_and(|n| n != "package.json") {
                     let text = crate::engine::read_text(path).unwrap_or_default();
                     config_texts.extend(
