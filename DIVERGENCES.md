@@ -141,6 +141,37 @@ text: |+
 
 rasp prints the source as it is.
 
+## YAML: a block text that ends the file gains no line break
+
+The value of a `|` or `>` block ends with a line break only when the file does. In a file that ends with
+
+```text
+token: |
+  abc
+```
+
+and no line break after `abc`, the token is `abc`. Prettier 3.10.3 ends every file with a line break, which makes the token `abc` and a line break. rasp leaves the end of such a file as it is. Every other YAML file ends with a line break.
+
+## Helm: chart templates are left alone
+
+Files in the `templates` folder of a chart, next to its `Chart.yaml`, are Go templates that become YAML when Helm renders them. Prettier 3.10.3 formats the ones that happen to parse as YAML and reports the others as syntax errors. Its changes reach the rendered chart. With the source:
+
+```text
+password: '{{ .Values.password }}'
+text: |
+        {{ .Values.text | nindent 8 }}
+```
+
+Prettier prints:
+
+```text
+password: "{{ .Values.password }}"
+text: |
+  {{ .Values.text | nindent 8 }}
+```
+
+YAML reads a backslash in the first password as it is, and in the second as the start of an escape sequence. rasp formats `Chart.yaml` and the values files and leaves the templates as written. This holds for every file in that folder, whatever its extension, except Python files.
+
 ## Swift: the line after a shebang stays on its own line
 
 swift-format 6.4.4 moves a comment that follows a `#!` line onto the `#!` line, and another one on every further run. The script then no longer starts, because the comment becomes part of the interpreter's name or arguments. It also misses a `// swift-format-ignore-file` there. rasp formats the code below the shebang on its own and puts the shebang back as written, with one blank line after it where the source had any.
@@ -272,6 +303,20 @@ event.type.startsWith("touch");
 ```
 
 rasp reports the finding and leaves the code as it is, unless the value is a string or a template literal. The ESLint plugin does not fix such a value on its own either.
+
+## JavaScript: a template tag that is a statement stays on its line
+
+A site generator such as Jekyll fills in `{{ content }}` in a script. JavaScript reads the tag as a block inside a block, and Prettier 3.10.3 writes it over five lines:
+
+```text
+{
+  {
+    content;
+  }
+}
+```
+
+The generator no longer finds the tag then. rasp leaves a block that starts with `{{` and ends with `}}` on one line as it is written when it holds one expression and no semicolon at its end.
 
 ## PHP: the project's oldest PHP version decides the syntax
 
@@ -434,9 +479,117 @@ sqruff writes `s3a: / / bucket / path - to / data`, `'a' @ 'localhost'`,
 setting, an account name some servers refuse, a syntax error, another operator,
 a column with an alias, an unknown word and a command without its argument.
 rasp neither reports nor fixes a space where the fix would join two words, take
-a word apart from the number or the quote it belongs to, or change such an `@`
-or two operator characters. The same goes for everything inside the `SET`
-statements of Spark and Databricks and the script bodies of Exasol.
+a word apart from the number or the quote it belongs to, take the `:` off a
+parameter such as `:name`, or change such an `@` or two operator characters. The same goes for everything inside the `SET`
+statements of Spark, Databricks, Hive and Impala, the script bodies of Exasol
+and the operator names of Postgres, as in `OPERATOR(public.<%)`.
+
+## SQL: a fix that would change the code is not written
+
+sqruff 0.44.0 writes the result of its fixes without comparing it with the
+source, and some fixes lose code. With `rules = all` it turns
+
+```sql
+SELECT -- first
+    a
+FROM t;
+```
+
+into a query without its column:
+
+```sql
+SELECT -- first a
+FROM t;
+```
+
+rasp keeps such a column on its own line. It also reads every SQL file before
+and after a fix with a reader of its own. It follows each fix that adds, removes
+or changes code from rule to rule, and expects exactly that change at exactly
+that place. When a word, a string, an operator or a comment is lost, added,
+moved or changed anywhere else, the file stays as it was, rasp names it with the
+line, and the run ends with exit code 2. `rasp fmt --check` also ends with exit
+code 2 for a file that could not be parsed or checked. sqruff also turns
+all line breaks of a file with Windows line endings into `\n`, those inside
+strings too; rasp changes only the parts that a rule fixed.
+
+## SQL: comments and hints stay where they are
+
+sqruff 0.44.0 moves a comment at the end of a line that is too long above that
+line, and `DISTINCT` in front of a comment that follows `SELECT`. In BigQuery
+this can put `#legacySQL` in front of a query, where it chooses another
+language. rasp leaves the comment behind its word, so `LT05` and `LT10` still
+report the line. Only a comma or an operator may move past a comment, as `LT03`
+and `LT04` do. A hint such as `/*+ BROADCAST(t) */` keeps every byte, also in
+Spark and Databricks, where sqruff changes its spaces and its case.
+
+## SQL: a fix that can change the result of a query is only reported
+
+With `ST06` on, sqruff 0.44.0 sorts simple columns before calculations, also
+where the place of a column decides its meaning:
+
+```sql
+INSERT INTO x (p, q) SELECT b + 1, a FROM t;
+```
+
+sqruff writes this, which swaps `p` and `q`:
+
+```sql
+INSERT INTO x (p, q) SELECT a, b + 1 FROM t;
+```
+
+`rasp lint --fix` reports the finding and leaves the code. It applies the fixes
+of the layout and capitalisation rules and of `AL01`, `AL02`, `AL05`, `AL09`,
+`AM02`, `AM03`, `AM05`, `CV01`, `CV02`, `CV03`, `CV04`, `CV06`, `CV07`, `CV10`,
+`CV11`, `ST01`, `ST08`, `ST09`, `ST12`, `TQ03` and `TQ04`. All other rules only
+report. For the rules it does apply, it leaves out the fixes that are not safe:
+
+- `AL01` and `AL02` never remove an `AS`, and `AL02` adds none before a string,
+  which some dialects join with the string before it, nor after a word such as
+  `BINARY`, which sqruff reads as a column.
+- A word such as `FINAL` or `SEMI` after a table is no alias, so `AL01`, `AL05`
+  and `AM05` leave it alone. This matters most without a `dialect`.
+- `AM02` adds `DISTINCT` to `UNION` only where the dialect knows it, and `AM05`
+  changes no join in ClickHouse, where `SEMI INNER JOIN` is an error.
+- `AL05` keeps every alias in ClickHouse and in a file with hints. Elsewhere it
+  keeps an alias that is used in another place of the statement, the alias of a
+  subquery, a function or a column list, and the alias of a table whose name
+  stands in another place of the statement.
+- `AL09`, `AL05` and `CP02` keep the names of a T-SQL query with `FOR JSON` or
+  `FOR XML`. `AL09` works only in dialects that fold the case of names, since
+  the others name the result after the table without the alias.
+- `CP02` changes names only in dialects that fold their case, and never a name
+  with letters outside ASCII or the JSON path of an Oracle column. Without a
+  `dialect` rasp cannot know whether case counts, so `CP02` and `AL09` only
+  report then. The same goes for Redshift, since rasp cannot see whether
+  `enable_case_sensitive_identifier` is on, and for Trino and Athena, which name
+  a column of the result as the query spells it.
+- In BigQuery sqruff reads a word such as `day` in the brackets of any call as a
+  part of a date, so the column in `f(a, day)` becomes `DAY`. Where the dialect
+  does not fold case and the function takes no such part, `CP01` does not report
+  the name, and `CP03` and `CP05` report it without changing it.
+- `CP05` changes only types that rasp knows, and `CP03` in BigQuery only its own
+  functions. In ClickHouse they change nothing.
+- `ST08` keeps the brackets of a row and of a subquery.
+- `ST01` keeps the `ELSE NULL` of a PL/SQL `CASE` statement, which raises an
+  error without it.
+- `CV02` changes functions only in queries, and keeps `NVL` in Oracle.
+- `CV06` and `ST12` leave MySQL files with a `DELIMITER` command alone.
+- `CV10` changes quotes only in BigQuery, Hive and Impala, and keeps those of
+  `ADD FILE` and `ADD JAR`. Elsewhere double quotes mean a name, or a setting can
+  make them mean one, such as `ANSI_QUOTES` in MySQL and
+  `spark.sql.ansi.doubleQuotedIdentifiers` in Spark.
+- A fix that would change the value of a string, or whose text holds a comment, is
+  never applied. So `CV07` only reports the brackets of `(/* c */ SELECT 1)`.
+- `CV11` changes nothing in ClickHouse, writes `::` only where the dialect has it,
+  and does not rewrite a cast that is followed by `[`, `.` or `:`, nor from or to
+  `CONVERT`, nor `a::timestamp AT TIME ZONE 'UTC'` and `a::interval day`.
+- `CV07` keeps brackets that hold no query, as in Spark's
+  `SET VAR (a, b) = (SELECT 1, 2)`, and `ST09` keeps the sides of `&<` and `&>`.
+- `CV01` leaves an operator alone that touches the next one, as in `b<>-1`, since
+  Postgres reads `!=-` as one operator. `CV11` leaves `-1::text` alone, which
+  casts before it negates.
+- No rule may change, split or join an operator. The only exceptions are the
+  swaps of `CV01` and `ST09`, the `*` of `CV04` and the `::` of `CV11`.
 
 ## ClickHouse engines and types keep their case
 
@@ -739,6 +892,162 @@ rasp prints:
 | Type                            | Required |
 | ------------------------------- | -------- |
 | [a\|b](/types/a\|b.html "c\|d") | yes      |
+```
+
+## CSS: a comma at the end of a value stays where it has a meaning
+
+Prettier 3.10.3 removes a comma at the end of a value. rasp keeps it where the result differs without it:
+
+- A custom property can hold the first part of a list, comma included. Without the comma, the values that `var()` joins are no longer a list.
+- In SCSS, `$list: a,` is a list of one item, and `append()` joins the next item with a comma only then.
+- In a CSS or Less property, the browser rejects a declaration such as `font-family: Inter,` as a whole. Without the comma it would start to apply.
+
+In an SCSS property, in an SCSS variable with two or more items and in a Less variable the comma changes nothing, so rasp removes it too.
+
+With the source:
+
+```scss
+$fonts: "Inter",;
+
+a {
+  --shadow: 0 0 1px red,;
+  box-shadow: var(--shadow) 0 0 2px blue;
+}
+```
+
+Prettier prints:
+
+```scss
+$fonts: "Inter";
+
+a {
+  --shadow: 0 0 1px red;
+  box-shadow: var(--shadow) 0 0 2px blue;
+}
+```
+
+rasp prints the source.
+
+## CSS, SCSS and Less: a slash has the same space on both sides
+
+Prettier 3.10.3 keeps, adds or removes the space on one side of a `/` only, depending on the kinds of the two values. Some of these results change again on the next run: `.5/$a` becomes `0.5/$a` first and `0.5 / $a` after that. rasp prints a `/` with one space on both sides or with none, and prints the final form at once.
+
+With the source:
+
+```text
+a {
+  margin: $a/ 2;
+  padding: #{$a}/2;
+  width: 2/#{$a};
+  font: 12px/ 1.5 b;
+}
+```
+
+Prettier prints:
+
+```text
+a {
+  margin: $a/ 2;
+  padding: #{$a}/ 2;
+  width: 2 /#{$a};
+  font: 12px/1.5 b;
+}
+```
+
+rasp prints:
+
+```scss
+a {
+  margin: $a / 2;
+  padding: #{$a}/2;
+  width: 2/#{$a};
+  font: 12px / 1.5 b;
+}
+```
+
+## SCSS: a map key with several parts stays on one line
+
+When a key of an SCSS map has several parts and its value is a map or a list in parentheses, Prettier 3.10.3 breaks the line inside the key, however short it is. rasp breaks only the value.
+
+With the source:
+
+```text
+$map: (
+  "a" "b": (c: d)
+);
+```
+
+Prettier prints:
+
+```text
+$map: (
+  "a"
+    "b": (
+      c: d,
+    )
+);
+```
+
+rasp prints:
+
+```scss
+$map: (
+  "a" "b": (
+      c: d,
+    )
+);
+```
+
+## CSS, SCSS and Less: two spaces after an escape stay
+
+The first space after a hex escape belongs to the escape, and only the second one separates two values. Prettier 3.10.3 prints one space, which joins the two values into one word. rasp keeps both.
+
+With the source:
+
+```css
+a {
+  b: a\31  b;
+}
+```
+
+Prettier prints:
+
+```text
+a {
+  b: a\31 b;
+}
+```
+
+rasp keeps the source as it is.
+
+## SCSS: an operation in parentheses is no list
+
+When the value of a map key or of a named argument is an operation in parentheses, or has parentheses inside an operation, Prettier 3.10.3 prints the parentheses like a list: one item per line, with a comma at the end. In Sass `(a + b,)` is a list and `(a + b)` is a number. rasp keeps the operation on one line and adds no comma.
+
+With the source:
+
+```text
+$map: (
+  "a": (b + c)
+);
+```
+
+Prettier prints:
+
+```text
+$map: (
+  "a": (
+    b + c,
+  ),
+);
+```
+
+rasp prints:
+
+```scss
+$map: (
+  "a": (b + c),
+);
 ```
 
 ## Markdown: a tag line directly below a list item or a quote continues its text
@@ -1315,3 +1624,122 @@ Berlin
 ```
 
 Prettier prints the lines without the spaces. rasp prints them as they are.
+
+## JavaScript: a line comment behind the `(` of a named function stays there
+
+```text
+function sum( // both must be numbers
+  first, second) {
+  return first + second;
+}
+```
+
+Prettier 3.10.3 moves the comment behind the `{`, and a second run moves it into the body:
+
+```js
+function sum(first, second) {
+  // both must be numbers
+  return first + second;
+}
+```
+
+rasp leaves it with the parameters:
+
+```js
+function sum( // both must be numbers
+  first,
+  second,
+) {
+  return first + second;
+}
+```
+
+## TypeScript: two line comments around a `;` stay two comments
+
+```text
+type Id = string // from the API
+; // eslint-disable-line
+```
+
+Prettier 3.10.3 joins them for type aliases and the members of interfaces, so the second one no longer works: `type Id = string; // from the API // eslint-disable-line`. rasp starts a new line for the second one, as Prettier does after other statements:
+
+```ts
+type Id = string; // from the API
+// eslint-disable-line
+```
+
+## TypeScript: a line comment before the `=` of a type alias gets its own line
+
+```text
+type Id // from the API
+  = Brand<string>;
+```
+
+Prettier 3.10.3 needs two runs. The first one prints `type Id = // from the API` with the type below it, and the second one moves the comment to a line of its own. rasp prints that at once:
+
+```ts
+type Id =
+  // from the API
+  Brand<string>;
+```
+
+## JSX: a comment at the end of a nested closing tag stays in the tag
+
+```jsx
+page = (
+  <Card>
+    <Title>Offers</Title // from the shop
+    >
+  </Card>
+);
+```
+
+Prettier 3.10.3 moves the comment behind the tag, where it is text that the page shows:
+
+```text
+page = (
+  <Card>
+    <Title>Offers</Title> // from the shop
+  </Card>
+);
+```
+
+The same happens to a block comment on its own line. rasp leaves both in the tag.
+
+## JavaScript and TypeScript: a comment that ends a line does not move in front of a token that needs its line
+
+```ts
+class Shop {
+  static // from the API
+  async load() {}
+}
+
+type Id = Shop[/*
+ */
+"id"];
+```
+
+Prettier 3.10.3 prints `static async // from the API` with `load() {}` on the next line, which is a property `async` and a method `load`. The same happens behind `static` with `override`, `readonly`, `accessor` and `abstract`. A comment behind `async *` or `async [` stays there, as in Prettier.
+
+Prettier prints the comment of the type in front of the `[`. The code is then a type `Shop` and a separate array. In front of `extends` in a conditional type and `is` in a type predicate without `asserts`, the result does not parse.
+
+The same happens to a multi-line comment in the brackets of an array type, as in `Shop[/* ... */][]`.
+
+rasp leaves these comments where they are, also where Prettier's result would be valid.
+
+A comment on its own line behind the last type of `(A | B)["id"]` stays in the parentheses. Prettier moves it into the brackets.
+
+## JavaScript and TypeScript: an ignored expression that needs its parentheses keeps the comment inside them
+
+```js
+if (
+  (a  ,  b // prettier-ignore
+  )
+)
+  c();
+
+(new   Shop // prettier-ignore
+)(1);
+```
+
+Prettier 3.10.3 prints the comment behind the `)` in the first statement. In the second one it leaves out the parentheses, so `Shop` takes the `(1)` as its own arguments. rasp keeps the parentheses with the comment inside, so that the next run still finds the ignored code.
