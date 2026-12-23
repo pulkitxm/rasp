@@ -8,7 +8,7 @@ use sqruff_lib::core::linter::discovery::{PathDiscoveryOptions, paths_from_path_
 use sqruff_lib::ignore::IgnoreFile;
 
 use super::lint_cache::Linted;
-use super::{FileFailure, Found};
+use super::{Corrected, FileFailure, Fixed, Found};
 use crate::diagnostic::Severity;
 
 mod prepared;
@@ -133,29 +133,34 @@ impl Limits {
     }
 }
 
-pub(crate) fn fix(root: &Path, files: &[PathBuf]) -> Result<usize> {
-    crate::fmt::on_large_stack(|| fix_files(root, files))?
+pub(crate) fn fix(root: &Path, files: &[PathBuf]) -> Fixed {
+    crate::fmt::on_large_stack(|| fix_files(root, files))
+        .flatten()
+        .unwrap_or_else(|error| Err(error).into())
 }
 
-fn fix_files(root: &Path, files: &[PathBuf]) -> Result<usize> {
+fn fix_files(root: &Path, files: &[PathBuf]) -> Result<Fixed> {
     quiet();
     let Prepared { linter, config } = &*prepared(root, Use::Fix)?;
     _ = valid_rules(linter)?;
     let unparsable_ok = fixes_unparsable(config);
-    let mut fixed = 0;
+    let mut fixed = Fixed::default();
     for file in files {
         let Ok(text) = std::fs::read_to_string(file) else {
             continue;
         };
-        let updated = fix_text(
-            &prepared(file, Use::Fix)?.linter,
-            unparsable_ok,
-            file,
-            &text,
-        )?;
-        if updated != text {
-            crate::engine::overwrite(file, &text, &updated)?;
-            fixed += 1;
+        let after = prepared(file, Use::Fix)
+            .and_then(|prepared| fix_text(&prepared.linter, unparsable_ok, file, &text));
+        match after {
+            Ok(after) => fixed.save([Corrected {
+                path: file.clone(),
+                before: text.into_bytes(),
+                after: after.into_bytes(),
+            }]),
+            Err(error) => {
+                let path = crate::engine::relative(root, file);
+                fixed.fail(error.context(format!("cannot fix {path}")));
+            }
         }
     }
     Ok(fixed)
