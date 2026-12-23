@@ -718,8 +718,13 @@ fn a_comment_behind_static_stays_in_front_of_the_member_name() {
         ),
         (
             "async.ts",
-            "class A { private static /* é */ /* a\n b */ async c() {} }\n",
-            "class A {\n  private static /* é */ /* a\n b */ async c() {}\n}\n",
+            "class A { private static /* é */ /* a\r\n b */ async c() {} }\r\n",
+            "class A {\r\n  private static /* é */ /* a\r\n b */ async c() {}\r\n}\r\n",
+        ),
+        (
+            "array.ts",
+            "type A = (keyof B /* a\n b */)[\"c\"]",
+            "type A = (keyof B)[/* a\n b */ \"c\"];\n",
         ),
         (
             "line.ts",
@@ -862,5 +867,28 @@ fn a_comment_beside_the_equals_of_an_attribute_stays_in_the_tag() {
         ),
     ] {
         assert_formats_to(name, text, expected);
+    }
+}
+
+#[test]
+fn a_comment_behind_the_equals_stays_in_a_tag_that_keeps_its_bracket_on_the_line() {
+    let rasp = Path::new(env!("CARGO_BIN_EXE_rasp"));
+    let options = r#"{"bracketSameLine":true}"#;
+    for (text, expected) in [
+        (
+            "x = <p>\n  <b a= // é\n    \"v\">t</b>\n</p>;\n",
+            "x = (\n  <p>\n    <b\n      a=\"v\" // é\n    >\n      t\n    </b>\n  </p>\n);\n",
+        ),
+        (
+            "x = <p>\n  <b z=\"1\" a= // é\n    \"v\">t</b>\n</p>;\n",
+            "x = (\n  <p>\n    <b\n      z=\"1\"\n      a=\"v\" // é\n    >\n      t\n    </b>\n  </p>\n);\n",
+        ),
+    ] {
+        for source in [text, expected] {
+            assert_eq!(
+                format_stdin(rasp, &["fmt"], options, "a.jsx", source),
+                expected
+            );
+        }
     }
 }

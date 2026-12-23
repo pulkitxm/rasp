@@ -35,10 +35,22 @@ impl<'a, 'b> FormatOpeningElement<'a, 'b> {
 
         let comments = f.context().comments();
 
-        let last_attribute_has_comment = self
-            .attributes
-            .last()
-            .is_some_and(|a| comments.has_comment_in_range(a.span().end, self.span.end));
+        let line_comment_behind_equals = |attribute: &JSXAttributeItem<'_>| {
+            let JSXAttributeItem::Attribute(attribute) = attribute else {
+                return false;
+            };
+            let Some(JSXAttributeValue::StringLiteral(value)) = &attribute.value else {
+                return false;
+            };
+            comments
+                .comments_in_range(attribute.span.start, value.span.start)
+                .iter()
+                .any(|comment| comment.is_line() || comment.preceded_by_newline())
+        };
+        let last_attribute_has_comment = self.attributes.last().is_some_and(|a| {
+            line_comment_behind_equals(a)
+                || comments.has_comment_in_range(a.span().end, self.span.end)
+        });
 
         let type_arguments_or_name_end =
             self.type_arguments().map_or_else(|| self.name.span().end, |t| t.span.end);
@@ -55,11 +67,6 @@ impl<'a, 'b> FormatOpeningElement<'a, 'b> {
         } else if attributes.len() == 1
             && !name_has_comment
             && !last_attribute_has_comment
-            // Behind the `>`, a comment would be text
-            && !comments
-                .comments_in_range(attributes[0].span().start, attributes[0].span().end)
-                .iter()
-                .any(|comment| comment.is_line() || comment.preceded_by_newline())
             && string_literal_attribute_has_line_break(&attributes[0], &self.name, f) == Some(false)
         {
             OpeningElementLayout::SingleStringAttribute

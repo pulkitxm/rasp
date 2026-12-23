@@ -264,15 +264,7 @@ fn comments_kept_in_front_of<'a>(
     let Some(argument) = argument else {
         return before_opener;
     };
-    comments_kept_before_argument(before_opener, argument.span().start, optional, f)
-}
-
-pub fn comments_kept_before_argument<'a>(
-    before_opener: &'a [Comment],
-    argument_start: u32,
-    is_optional: bool,
-    f: &JsFormatter<'_, 'a>,
-) -> &'a [Comment] {
+    let argument_start = argument.span().start;
     let comments = f.context().comments();
     if before_opener.iter().any(|comment| comments.is_type_cast_comment(comment)) {
         return before_opener;
@@ -280,7 +272,7 @@ pub fn comments_kept_before_argument<'a>(
     let same_line_count =
         before_opener.iter().take_while(|comment| !comment.preceded_by_newline()).count();
     let same_line = &before_opener[..same_line_count];
-    if is_optional || same_line.last().is_none_or(Comment::is_line) {
+    if optional || same_line.last().is_none_or(Comment::is_line) {
         return same_line;
     }
     let breaks_before_argument =

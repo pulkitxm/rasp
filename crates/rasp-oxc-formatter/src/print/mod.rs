@@ -1562,7 +1562,6 @@ impl<'a> FormatWrite<'a> for AstNode<'_, 'a, TSTypeOperator<'a>> {
 impl<'a> FormatWrite<'a> for AstNode<'_, 'a, TSArrayType<'a>> {
     fn write(&self, f: &mut JsFormatter<'_, 'a>) {
         let element_type = self.element_type();
-        // A union in parentheses prints the comments in front of the `[`
         let is_parenthesized_union = matches!(
             element_type.as_kind(),
             AstNodeKind::TSUnionType(union) if union.needs_parentheses(f)
@@ -1572,11 +1571,10 @@ impl<'a> FormatWrite<'a> for AstNode<'_, 'a, TSArrayType<'a>> {
             next_start: self.span.end - 1,
             keeps_comments_in_parentheses: is_parenthesized_union,
         };
-        // Prettier moves the comments behind the type, where they are safe,
-        // when the first one is behind the `[` and ends its line or has its own
+        let element_end = self.element_type.span().end;
         let (before, behind) = f.comments().split_at_token_before(self.span.end - 1);
         let moves_behind = !is_parenthesized_union
-            && before.is_empty()
+            && before.iter().all(|comment| comment.span.end <= element_end)
             && behind
                 .first()
                 .is_some_and(|comment| comment.is_line() || comment.preceded_by_newline());

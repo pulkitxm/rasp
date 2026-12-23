@@ -644,7 +644,6 @@ impl<'a> Comments<'a> {
         comments
     }
 
-    /// `asserts a /* c */ is B` parses with a line break in front of `is`.
     fn follows_asserts(&self, name_end: u32) -> bool {
         let before = self.source_text.bytes_range(0, name_end);
         let name_start = before.iter().rposition(u8::is_ascii_whitespace).unwrap_or(0);

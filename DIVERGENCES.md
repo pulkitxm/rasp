@@ -356,24 +356,6 @@ interface Props {
 }
 ```
 
-## TypeScript: a comment of several lines stays inside the brackets of an array type
-
-With the source:
-
-```text
-type A = number[/* one
-two */];
-```
-
-Prettier 3.10.3 prints the following, which is no valid TypeScript, because a `[` on a later line does not continue the type:
-
-```text
-type A = number /* one
-two */[];
-```
-
-rasp leaves the comment where it is. The same goes for such a comment behind the `[` of `A[B]` or `a[b]`, the `is` of a type predicate and the `extends` of a conditional type.
-
 ## TypeScript: a comment does not split a class member
 
 With the source:
@@ -398,7 +380,7 @@ rasp leaves the comment in front of `readonly`.
 
 ## JavaScript and TypeScript: a file stays as it is when a comment would change the code
 
-rasp counts the statements and members again when a comment of several lines could move to where a line break ends one of them. If the count differs, it reports the comment and does not write the file. In a Markdown code block or a script of a Vue, Svelte, Astro or HTML file, it leaves that part as written and formats the rest.
+rasp counts the statements and members again when a comment of several lines could move to where a line break ends one of them. If the count differs, it reports the comment and does not write the file. The same goes for a Markdown code block and for a script of a Vue, Svelte, Astro or HTML file.
 
 ## JavaScript: a `#__PURE__` comment stays with its value
 
@@ -1828,13 +1810,16 @@ class Shop {
 type Id = Shop[/*
  */
 "id"];
+
+type Sizes = number[/* one
+ */];
 ```
 
 Prettier 3.10.3 prints `static async // from the API` with `load() {}` on the next line, which is a property `async` and a method `load`. The same happens behind `static` with `override`, `readonly`, `accessor` and `abstract`. A comment behind `async *` or `async [` stays there, as in Prettier.
 
 Prettier prints the comment of the type in front of the `[`. The code is then a type `Shop` and a separate array. In front of `extends` in a conditional type and `is` in a type predicate without `asserts`, the result does not parse.
 
-The same happens to a multi-line comment in the brackets of an array type, as in `Shop[/* ... */][]`.
+The same happens to a multi-line comment in the brackets of an array type: Prettier prints `type Sizes = number /* one */[];` over two lines, which is no valid TypeScript, because a `[` on a later line does not continue the type.
 
 rasp leaves these comments where they are, also where Prettier's result would be valid.
 
