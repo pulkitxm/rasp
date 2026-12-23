@@ -1949,3 +1949,27 @@ command = "check"
 rule = "secrets"
 count = 33
 issue = 731
+
+[[known]]
+repo = "steipete/CodexBar"
+class = "lost finding"
+command = "check"
+rule = "secrets"
+count = 1
+issue = 731
+
+[[known]]
+repo = "CodeEditApp/CodeEdit"
+class = "lost finding"
+command = "check"
+rule = "secrets"
+count = 1
+issue = 731
+
+[[known]]
+repo = "Caldis/Mos"
+class = "lost finding"
+command = "lint"
+rule = "links/broken"
+count = 74
+issue = 753
