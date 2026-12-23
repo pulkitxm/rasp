@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-version="${1:?usage: scripts/publish-npm.sh <version> [--dry-run]}"
+version="${1:?usage: scripts/publish-npm.sh <version> [--dry-run|--pack-only]}"
 dry_run="${2:-}"
 root="$(cd "$(dirname "$0")/.." && pwd)"
 work="$(mktemp -d)"
@@ -13,6 +13,9 @@ mkdir -p "$work/packed"
 
 publish() {
   local name
+  if [ "$dry_run" = "--pack-only" ]; then
+    return
+  fi
   name="$(node -p "require('$1/package.json').name")"
   if [ "$dry_run" != "--dry-run" ] && npm view "$name@$version" version >/dev/null 2>&1; then
     echo "$name@$version is already published"

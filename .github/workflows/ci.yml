@@ -351,6 +351,8 @@ jobs:
           command: check
       - name: Check the file with the third-party notices
         run: python3 scripts/licenses.py --check
+      - name: Test the license checks
+        run: python3 scripts/test_licenses.py
 
   site:
     name: Site build

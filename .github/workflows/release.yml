@@ -237,6 +237,7 @@ jobs:
           cp LICENSE THIRD-PARTY-LICENSES.txt context/
           cp packaging/docker/Dockerfile context/Dockerfile
           echo "version=${TAG#v}" >> "$GITHUB_OUTPUT"
+          echo "licenses=$(jq -r .expression site/src/data/licenses.json)" >> "$GITHUB_OUTPUT"
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069
       - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550
         with:
@@ -271,7 +272,7 @@ jobs:
           tags: ${{ steps.hub.outputs.tags }}
           labels: |
             org.opencontainers.image.source=https://github.com/pulkitxm/rasp
-            org.opencontainers.image.licenses=MIT
+            org.opencontainers.image.licenses=${{ steps.stage.outputs.licenses }}
             org.opencontainers.image.version=${{ steps.stage.outputs.version }}
       - name: Run the published image
         env:

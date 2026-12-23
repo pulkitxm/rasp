@@ -164,9 +164,8 @@ class Refusal(unittest.TestCase):
         self.assertEqual(licenses.parts(text), ([], text))
 
     def test_a_package_without_an_spdx_license_is_refused(self):
-        with contextlib.suppress(SystemExit):
+        with self.assertRaises(SystemExit):
             licenses.refuse([{"name": "a", "version": "1", "license": None}])
-            self.fail("accepted a package without a license")
 
     def test_the_script_refuses_a_workspace_with_a_gpl_dependency(self):
         for kind in ["dependencies", "build-dependencies"]:

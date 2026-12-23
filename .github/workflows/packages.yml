@@ -1,0 +1,124 @@
+name: Packages
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+    paths:
+      - ".github/workflows/packages.yml"
+      - ".github/workflows/build.yml"
+      - ".github/workflows/release.yml"
+      - "packaging/**"
+      - "scripts/**"
+      - "npm/**"
+      - "LICENSE"
+      - "THIRD-PARTY-LICENSES.txt"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: packages-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  linux:
+    name: Every package carries the licenses
+    if: github.event_name != 'pull_request' || !github.event.pull_request.draft
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install nfpm and squashfs-tools
+        run: |
+          curl -fsSL --retry 4 --retry-all-errors --retry-delay 5 --connect-timeout 20 --max-time 180 -o nfpm.tar.gz https://github.com/goreleaser/nfpm/releases/download/v2.49.0/nfpm_2.49.0_Linux_x86_64.tar.gz
+          echo "2afaa5ffb5e3493402e31e7c67a5a1fb42133e3f66fc315ca0051934125561c7  nfpm.tar.gz" | sha256sum -c -
+          tar -xzf nfpm.tar.gz -C "$RUNNER_TEMP" nfpm
+          rm nfpm.tar.gz
+          echo "$RUNNER_TEMP" >> "$GITHUB_PATH"
+          sudo apt-get update -qq
+          sudo apt-get install --yes -qq squashfs-tools >/dev/null
+      - name: Pick the latest release and fetch its binaries
+        id: release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tag="$(gh release view --repo "$GITHUB_REPOSITORY" --json tagName --jq .tagName)"
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          scripts/fetch-binaries.sh "$tag" "$RUNNER_TEMP/bin"
+      - name: deb, rpm, apk and Arch packages
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.release.outputs.tag }}
+        run: scripts/package.sh "$TAG" "$RUNNER_TEMP/dist"
+      - name: npm packages
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.release.outputs.tag }}
+        run: scripts/publish-npm.sh "${TAG#v}" --pack-only
+      - name: Python wheels
+        env:
+          TAG: ${{ steps.release.outputs.tag }}
+        run: |
+          python3 scripts/build-wheels.py "$TAG" "$RUNNER_TEMP/bin" "$RUNNER_TEMP/wheels"
+          python3 scripts/check-package-licenses.py "$RUNNER_TEMP"/wheels/*.whl
+      - name: AUR and Homebrew install steps
+        run: |
+          scripts/pack-archive.sh x86_64-unknown-linux-musl "$RUNNER_TEMP/bin/x86_64-unknown-linux-musl/rasp" "$RUNNER_TEMP/archives"
+          scripts/check-recipes.sh "$RUNNER_TEMP/archives/rasp-x86_64-unknown-linux-musl.tar.xz"
+      - name: Container image
+        run: |
+          context="$RUNNER_TEMP/context"
+          mkdir -p "$context/linux-amd64"
+          install -m 755 "$RUNNER_TEMP/bin/x86_64-unknown-linux-musl/rasp" "$context/linux-amd64/rasp"
+          cp LICENSE THIRD-PARTY-LICENSES.txt "$context"
+          cp packaging/docker/Dockerfile "$context/Dockerfile"
+          docker build --quiet --build-arg TARGETARCH=amd64 --tag rasp-licenses "$context"
+          scripts/check-image-licenses.sh rasp-licenses
+      - name: Snap
+        env:
+          TAG: ${{ steps.release.outputs.tag }}
+        run: |
+          sudo snap install snapcraft --classic
+          scripts/build-snap.sh "$TAG" "$RUNNER_TEMP/bin/x86_64-unknown-linux-musl/rasp" amd64 "$RUNNER_TEMP/snaps"
+
+  archives:
+    name: Release archive (${{ matrix.target }})
+    if: github.event_name != 'pull_request' || !github.event.pull_request.draft
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: ubuntu-latest, target: x86_64-unknown-linux-musl }
+          - { os: macos-latest, target: aarch64-apple-darwin }
+          - { os: windows-latest, target: x86_64-pc-windows-msvc }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Pack the archive as the release does and open it
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TARGET: ${{ matrix.target }}
+        run: |
+          case "$TARGET" in
+            *windows*) extension=zip binary=rasp.exe ;;
+            *) extension=tar.xz binary=rasp ;;
+          esac
+          tag="$(gh release view --repo "$GITHUB_REPOSITORY" --json tagName --jq .tagName)"
+          gh release download "$tag" --repo "$GITHUB_REPOSITORY" --pattern "rasp-$TARGET.$extension" --dir old
+          mkdir unpacked
+          if [ "$extension" = zip ]; then
+            (cd unpacked && 7z x "../old/rasp-$TARGET.zip" >/dev/null)
+          else
+            tar -xJf "old/rasp-$TARGET.tar.xz" -C unpacked
+          fi
+          scripts/pack-archive.sh "$TARGET" "unpacked/$binary" dist
+          python=python3
+          command -v python3 >/dev/null || python=python
+          "$python" scripts/check-package-licenses.py "dist/rasp-$TARGET.$extension"
