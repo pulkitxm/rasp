@@ -454,6 +454,38 @@ fn prettier_overrides_match_files_like_prettier() {
 
 #[test]
 #[cfg(feature = "js")]
+fn an_editorconfig_is_read_once_for_all_files() {
+    let source = "function f(){return 1}\n";
+    let tabs = Some("function f() {\n\treturn 1;\n}\n");
+    for (name, config) in [
+        ("biome.json", "{\"formatter\":{\"useEditorconfig\":true}}"),
+        (".oxfmtrc.json", "{}"),
+        (".prettierrc.json", "{}"),
+        ("other.json", "{}"),
+    ] {
+        let project = Project::new(&[
+            (name, config),
+            (".editorconfig", "root = true\n[*]\nindent_style = tab\n"),
+        ]);
+        let resolver = project.resolver("");
+        let first = project.format(&resolver, "a.js", source);
+        assert_eq!(first.as_deref(), tabs, "{name}");
+        std::fs::write(
+            project.root().join(".editorconfig"),
+            "root = true\n[*]\nindent_style = space\nindent_size = 8\n",
+        )
+        .unwrap_or_else(|e| panic!("{e}"));
+        for path in ["b.js", "sub/c.js"] {
+            let next = project.format(&resolver, path, source);
+            assert_eq!(next.as_deref(), tabs, "{name} {path}");
+        }
+        let again = project.format(&project.resolver(""), "a.js", source);
+        assert_ne!(again.as_deref(), tabs, "{name}");
+    }
+}
+
+#[test]
+#[cfg(feature = "js")]
 fn editorconfig_applies_and_prettierrc_wins() {
     let project = Project::new(&[
         (

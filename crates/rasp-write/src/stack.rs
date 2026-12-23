@@ -58,13 +58,11 @@ pub fn smallest_in_use() -> usize {
     size(0).min(SMALLEST_IN_USE.load(Ordering::Relaxed))
 }
 
+static CORES: LazyLock<usize> = LazyLock::new(|| available_parallelism().map_or(1, usize::from));
+
 #[must_use]
 pub fn size(threads: usize) -> usize {
-    let threads = if threads == 0 {
-        available_parallelism().map_or(1, usize::from)
-    } else {
-        threads
-    };
+    let threads = if threads == 0 { *CORES } else { threads };
     let size = LARGE
         .into_iter()
         .filter(|size| *size <= *LARGEST)

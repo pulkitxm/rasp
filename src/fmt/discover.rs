@@ -368,6 +368,7 @@ pub(crate) struct Resolver {
     prettier_cache: Mutex<HashMap<PathBuf, Found>>,
     python_sites: Mutex<HashMap<PathBuf, Arc<[PathBuf]>>>,
     editorconfigs: Mutex<HashMap<PathBuf, Arc<[Arc<EditorConfig>]>>>,
+    own_editorconfigs: Mutex<HashMap<PathBuf, Option<Arc<EditorConfig>>>>,
     ignores: Vec<Gitignore>,
     notes: Mutex<BTreeSet<String>>,
     external: FmtConfig,
@@ -416,6 +417,7 @@ impl Resolver {
             prettier_cache: Mutex::new(HashMap::new()),
             python_sites: Mutex::new(HashMap::new()),
             editorconfigs: Mutex::new(HashMap::new()),
+            own_editorconfigs: Mutex::new(HashMap::new()),
             ignores,
             notes: Mutex::new(notes.into_iter().collect()),
             external: fmt.clone(),
@@ -528,6 +530,25 @@ impl Resolver {
         found
     }
 
+    fn own_editorconfig(&self, dir: &Path) -> Option<Arc<EditorConfig>> {
+        if let Some(found) = self
+            .own_editorconfigs
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .get(dir)
+        {
+            return found.clone();
+        }
+        let found = EditorConfig::read(&dir.join(".editorconfig")).map(Arc::new);
+        drop(
+            self.own_editorconfigs
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .insert(dir.to_path_buf(), found.clone()),
+        );
+        found
+    }
+
     fn editorconfigs(&self, dir: &Path) -> Arc<[Arc<EditorConfig>]> {
         if let Some(found) = self
             .editorconfigs
@@ -616,7 +637,7 @@ impl Resolver {
         if editorconfig {
             let unlimited =
                 !matches!(origin, Origin::Biome | Origin::Oxfmt) && group != Group::Python;
-            let read = |dir: &Path| EditorConfig::read(&dir.join(".editorconfig")).map(Arc::new);
+            let read = |dir: &Path| self.own_editorconfig(dir);
             let mut above = external
                 .iter()
                 .flat_map(|external| external.path.ancestors().skip(1));
