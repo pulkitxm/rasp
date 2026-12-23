@@ -114,8 +114,7 @@ fn position_of(line: &str) -> Option<(&str, &str)> {
         let mut parts = posn.rsplitn(3, ':');
         let numbered =
             parts.next()?.parse::<usize>().is_ok() && parts.next()?.parse::<usize>().is_ok();
-        (numbered && parts.next()?.ends_with(".go"))
-            .then(|| (posn, message.trim_start_matches(": ")))
+        (numbered && is_go(parts.next()?)).then(|| (posn, message.trim_start_matches(": ")))
     })
 }
 
@@ -395,7 +394,7 @@ fn module_of(file: &Path) -> Option<&Path> {
         .find(|dir| dir.join("go.mod").is_file())
 }
 
-pub(crate) fn lint(root: &Path, files: &[PathBuf], online: bool) -> Result<Linted> {
+pub(crate) fn lint(root: &Path, files: &[PathBuf], online: bool) -> Linted {
     let sources = || {
         files
             .iter()
@@ -429,7 +428,7 @@ pub(crate) fn lint(root: &Path, files: &[PathBuf], online: bool) -> Result<Linte
     }
     let Some(go) = go_binary() else {
         linted.found.extend(vet_without_go(root, files));
-        return Ok(linted);
+        return linted;
     };
     for module in module_roots(files) {
         let (left_out, (vetted, state)) = rayon::join(
@@ -470,5 +469,5 @@ pub(crate) fn lint(root: &Path, files: &[PathBuf], online: bool) -> Result<Linte
                 .push(failure(root, &module, "go mod tidy", &error)),
         }
     }
-    Ok(linted)
+    linted
 }

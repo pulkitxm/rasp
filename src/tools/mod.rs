@@ -506,17 +506,22 @@ pub(crate) fn in_scope(_: &Path, files: Vec<PathBuf>) -> Result<Vec<PathBuf>> {
     Ok(files)
 }
 
+#[derive(Default)]
+struct Collected {
+    found: Vec<Found>,
+    failures: Vec<(Linter, anyhow::Error)>,
+    skipped: Vec<Skipped>,
+}
+
 fn collect(
     root: &Path,
     config: &Config,
     files: &[PathBuf],
     options: LintOptions,
     jobs: usize,
-    failures: &mut Vec<(Linter, anyhow::Error)>,
-    skipped: &mut Vec<Skipped>,
-) -> Vec<Found> {
-    let by_linter = selected(root, files, skipped);
-    let mut found = Vec::new();
+) -> Collected {
+    let mut collected = Collected::default();
+    let by_linter = selected(root, files, &mut collected.skipped);
     let mut prepared = BTreeMap::new();
     let mut work = Vec::new();
     for (linter, files) in by_linter {
@@ -526,7 +531,7 @@ fn collect(
         } else {
             lint_cache::prepare(root, linter, files, &lint_settings(linter, config))
         };
-        found.append(&mut ready.hits);
+        collected.found.append(&mut ready.hits);
         let misses = std::mem::take(&mut ready.misses);
         if !misses.is_empty() {
             work.push((linter, misses, ready.caching()));
@@ -543,17 +548,17 @@ fn collect(
                 if let Some(ready) = prepared.remove(&linter) {
                     ready.finish(&linted);
                 }
-                found.extend(linted.found);
-                skipped.extend(linted.skipped);
-                failures.extend(
+                collected.found.extend(linted.found);
+                collected.skipped.extend(linted.skipped);
+                collected.failures.extend(
                     linted
                         .failed
                         .into_iter()
                         .map(|failure| (linter, anyhow::Error::new(failure))),
                 );
             }
-            Ok(Err(error)) => failures.push((linter, error)),
-            Err(panic) => failures.push((
+            Ok(Err(error)) => collected.failures.push((linter, error)),
+            Err(panic) => collected.failures.push((
                 linter,
                 anyhow::anyhow!(
                     "{} panicked: {}",
@@ -563,7 +568,7 @@ fn collect(
             )),
         }
     }
-    found
+    collected
 }
 
 const TEXT_ONLY: &[Linter] = &[
@@ -810,7 +815,7 @@ fn run_linter(
         Linter::Shellcheck => return shell::lint(root, files),
         Linter::Hadolint => return docker::lint(root, files),
         Linter::Actionlint => return actions::lint(root, files),
-        Linter::Govet => return golang::lint(root, files, options.online),
+        Linter::Govet => return Ok(golang::lint(root, files, options.online)),
         Linter::Swiftlint => return swift::lint(root, files),
         Linter::Ktlint => kotlin::lint(root, files),
         Linter::Dart => dart::lint(root, files),
@@ -1021,34 +1026,19 @@ pub(crate) fn lint(
         std::env::var("RASP_LINT_JOBS").ok().as_deref(),
         std::thread::available_parallelism().map_or(1, std::num::NonZero::get),
     );
-    let mut failures = Vec::new();
     let before = if fix { digests(files) } else { HashMap::new() };
-    let mut skipped = Vec::new();
-    let mut found = collect(
-        root,
-        config,
-        files,
-        options,
-        jobs,
-        &mut failures,
-        &mut skipped,
-    );
+    let mut collected = collect(root, config, files, options, jobs);
     if fix {
-        write_fixes(root, &mut found, &before, &mut outcome)?;
+        write_fixes(root, &mut collected.found, &before, &mut outcome)?;
         if outcome.files_fixed > 0 {
-            failures.clear();
-            skipped.clear();
-            found = collect(
-                root,
-                config,
-                files,
-                options,
-                jobs,
-                &mut failures,
-                &mut skipped,
-            );
+            collected = collect(root, config, files, options, jobs);
         }
     }
+    let Collected {
+        found,
+        mut failures,
+        mut skipped,
+    } = collected;
     for (linter, error) in unfixed {
         if failures.iter().any(|(failed, _)| *failed == linter) {
             continue;
