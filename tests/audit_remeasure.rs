@@ -17,16 +17,18 @@ script="$here/script/$(printf '%s' "$path" | tr -d /)"
 [ -f "$script" ] || script="$here/script/steady"
 step=$(sed -n "${try}p" "$script")
 [ -n "$step" ] || step=$(tail -n 1 "$script")
-performance=1 accessibility=1 practices=1 seo=1 lcp=1000 size=10 network=network-requests
+performance=1 accessibility=1 practices=1 seo=1 lcp=1000 size=10 network=network-requests final="$url"
 for value in $step; do
 case "$value" in
   die) echo "Chrome went away" >&2; exit 1 ;;
+  wait) sleep 20 ;;
+  login) final="${url%"$path"}/login/" ;;
   rebuild) echo '<p>new</p>' >> "$here/dist${path}index.html" ;;
   *) eval "$value" ;;
 esac
 done
 tr -d '\n' <<JSON
-{"report":{"lighthouseVersion":"13.9.0","requestedUrl":"$url","finalDisplayedUrl":"$url","runWarnings":[],
+{"report":{"lighthouseVersion":"13.9.0","requestedUrl":"$url","finalDisplayedUrl":"$final","runWarnings":[],
 "categories":{"performance":{"score":$performance,"auditRefs":[]},"accessibility":{"score":$accessibility,"auditRefs":[]},
 "best-practices":{"score":$practices,"auditRefs":[]},"seo":{"score":$seo,"auditRefs":[]}},
 "audits":{"largest-contentful-paint":{"numericValue":$lcp},
@@ -94,7 +96,7 @@ impl Site {
         self.write(&format!("script/{name}"), &(steps.join("\n") + "\n"));
     }
 
-    fn rasp(&self, args: &[&str]) -> Output {
+    fn command(&self, args: &[&str]) -> Command {
         let mut command = Command::new(env!("CARGO_BIN_EXE_rasp"));
         for name in [
             "GITHUB_ACTIONS",
@@ -106,13 +108,16 @@ impl Site {
         ] {
             _ = command.env_remove(name);
         }
-        command
+        _ = command
             .args(args)
             .current_dir(self.root())
             .env("NO_COLOR", "1")
-            .env("RASP_LIGHTHOUSE", self.root().join("fake"))
-            .output()
-            .unwrap()
+            .env("RASP_LIGHTHOUSE", self.root().join("fake"));
+        command
+    }
+
+    fn rasp(&self, args: &[&str]) -> Output {
+        self.command(args).output().unwrap()
     }
 
     fn audit(&self, args: &[&str]) -> Output {
@@ -255,7 +260,7 @@ fn a_page_that_fails_gets_the_median_of_both_measurements() {
 }
 
 #[test]
-fn a_page_that_fails_half_of_the_time_does_not_pass_by_luck() {
+fn a_good_second_measurement_does_not_replace_a_bad_first_one() {
     let slow = ["performance=0.9", "performance=1", "performance=1"];
     let site = Site::new(&config(1, "performance = 0.96"), &[("/a/", &slow)]);
     let failure = "performance score 95 is below the budget 96";
@@ -303,6 +308,104 @@ fn an_unchanged_page_that_fails_costs_one_measurement_or_none() {
     site.write("dist/a/index.html", &PAGE.replace("<title>x", "<title>y"));
     let changed = site.step(&[]);
     assert_eq!((changed.code, changed.runs), (Some(1), 6), "{changed:?}");
+}
+
+#[test]
+fn a_run_without_the_cache_replaces_a_kept_failure() {
+    let site = Site::new(
+        &config(1, "performance = 0.95"),
+        &[("/a/", &["performance=0.5"])],
+    );
+    assert_eq!(site.step(&[]).code, Some(1));
+    site.script("/a/", &["performance=1"]);
+    assert_eq!(site.step(&[]).code, Some(1), "kept");
+    let fresh = site.step(&["--no-cache"]);
+    assert_eq!((fresh.code, fresh.runs), (Some(0), 1), "{fresh:?}");
+    assert_eq!(fresh.report["reused"], 0);
+    let next = site.step(&[]);
+    assert_eq!((next.code, next.runs), (Some(0), 0), "{next:?}");
+}
+
+#[test]
+fn a_value_that_misses_two_limits_is_told_once() {
+    let site = Site::new(
+        &config(1, "performance = 0.5"),
+        &[("/a/", &["performance=1"])],
+    );
+    assert_eq!(site.step(&["--update-baseline"]).code, Some(0));
+    site.write("rasp.toml", &config(1, "performance = 0.9"));
+    site.write("dist/a/index.html", &PAGE.replace("<title>x", "<title>y"));
+    site.script("/a/", &["performance=0.8"]);
+    let step = site.step(&[]);
+    assert_eq!(
+        step.failures()[..2],
+        [
+            "performance score 80 is below the budget 90",
+            "performance score dropped from 100 to 80"
+        ]
+    );
+    assert_eq!(
+        step.result("/a/")["measured_again"]["because"],
+        serde_json::json!(["performance"])
+    );
+}
+
+#[test]
+fn a_second_measurement_of_another_page_does_not_count() {
+    let slow = ["performance=0.94", "login performance=1"];
+    let site = Site::new(&config(1, "performance = 0.95"), &[("/a/", &slow)]);
+    let step = site.step(&[]);
+    assert_eq!((step.code, step.runs), (Some(1), 2), "{step:?}");
+    assert_eq!(step.failures(), [BELOW]);
+    assert!(
+        step.told.contains("could not be measured again") && step.told.contains("/login/"),
+        "{step:?}"
+    );
+    let next = site.step(&[]);
+    assert_eq!((next.code, next.runs), (Some(1), 1), "{next:?}");
+}
+
+#[test]
+fn a_live_page_that_fails_is_measured_twice_in_every_run() {
+    let server = tiny_http::Server::http("127.0.0.1:0").unwrap();
+    let url = format!("http://{}/a/", server.server_addr().to_ip().unwrap());
+    drop(std::thread::spawn(move || {
+        for request in server.incoming_requests() {
+            drop(request.respond(tiny_http::Response::from_string(PAGE)));
+        }
+    }));
+    let site = Site::new(&config(1, "performance = 0.95"), &[]);
+    site.script("/a/", &["performance=0.94"]);
+    for _ in 0..2 {
+        let step = site.step(&[&url]);
+        assert_eq!((step.code, step.runs), (Some(1), 2), "{step:?}");
+        assert_eq!(step.failures(), [BELOW]);
+    }
+}
+
+#[test]
+fn a_run_stopped_before_the_second_measurement_only_misses_that_one() {
+    let slow = ["performance=0.94", "wait"];
+    let site = Site::new(&config(1, "performance = 0.95"), &[("/a/", &slow)]);
+    let mut child = site
+        .command(&["audit", "web", "--chrome", "fake-chrome", "--no-static"])
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .spawn()
+        .unwrap();
+    for _ in 0..600 {
+        if site.runs() == 2 {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(50));
+    }
+    child.kill().unwrap();
+    drop(child.wait());
+    assert_eq!(site.runs(), 2);
+    site.script("/a/", &["performance=1"]);
+    let step = site.step(&[]);
+    assert_eq!((step.code, step.runs), (Some(0), 1), "{step:?}");
+    assert_eq!(step.performance("/a/"), 0.97);
 }
 
 #[test]

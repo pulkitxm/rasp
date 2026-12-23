@@ -29,7 +29,7 @@ pub(super) fn tool() -> Value {
                 "include": globs("Only pages whose path matches one of these globs"),
                 "exclude": globs("Leave out pages whose path matches one of these globs"),
                 "sample": { "type": "integer", "minimum": 1, "description": "Audit this many pages of each group of alike pages, such as /blog/*" },
-                "runs": { "type": "integer", "minimum": 1, "description": "Lighthouse runs per page and form factor; the median counts. Default: 3, or `runs` in rasp.toml" },
+                "runs": { "type": "integer", "minimum": 1, "description": "Lighthouse runs per page and form factor; the median counts, and a page that fails on timing gets as many runs once more. Default: 3, or `runs` in rasp.toml" },
                 "form_factor": { "type": "string", "enum": ["mobile", "desktop"], "description": "Default: both" },
                 "static_only": { "type": "boolean", "description": "Only the static checks of the built HTML, without Chrome", "default": false }
             },

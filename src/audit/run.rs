@@ -4,7 +4,7 @@ use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Mutex, PoisonError};
 use std::time::SystemTime;
 
-use anyhow::Result;
+use anyhow::{Result, anyhow};
 
 use super::budget::{Finding, MeasuredAgain, TargetResult};
 use super::config::FormFactor;
@@ -48,7 +48,8 @@ pub(crate) struct Settings<'a> {
     pub(crate) lighthouse: Options<'a>,
     pub(crate) runs: usize,
     pub(crate) workers: usize,
-    pub(crate) store: Option<&'a Store>,
+    pub(crate) store: &'a Store,
+    pub(crate) fresh: bool,
     pub(crate) allow_redirects: &'a PathGlobs,
 }
 
@@ -120,16 +121,13 @@ fn measure(
             distance(a).total_cmp(&distance(b))
         })
         .unwrap_or_default();
-    let prints: Option<BTreeMap<String, String>> =
-        settings.store.filter(|_| job.folder.is_some()).map_or_else(
-            || Some(BTreeMap::new()),
-            |store| {
-                elsewhere
-                    .into_iter()
-                    .map(|url| store.print_of(&url).map(|print| (url, print)))
-                    .collect()
-            },
-        );
+    if job.folder.is_none() {
+        elsewhere.clear();
+    }
+    let prints: Option<BTreeMap<String, String>> = elsewhere
+        .into_iter()
+        .map(|url| settings.store.print_of(&url).map(|print| (url, print)))
+        .collect();
     let files = job.folder.as_ref().map(|folder| {
         requested.extend(ALWAYS_READ.map(|path| format!("{}{path}", folder.mount)));
         requested.extend(url::Url::parse(&job.url).map(|url| url.path().to_owned()));
@@ -165,18 +163,17 @@ fn measure(
     Ok((record, retried))
 }
 
-fn add_new(warnings: &mut Vec<String>, more: Vec<String>) {
-    for warning in more {
-        if !warnings.contains(&warning) {
-            warnings.push(warning);
+fn add_new(known: &mut Vec<String>, more: impl IntoIterator<Item = String>) {
+    for text in more {
+        if !known.contains(&text) {
+            known.push(text);
         }
     }
 }
 
-fn union<T: PartialEq>(
-    mut first: BTreeMap<String, T>,
-    second: BTreeMap<String, T>,
-) -> Option<BTreeMap<String, T>> {
+type Files = BTreeMap<String, Option<String>>;
+
+fn union(mut first: Files, second: Files) -> Option<Files> {
     for (key, value) in second {
         if first.get(&key).is_some_and(|known| *known != value) {
             return None;
@@ -190,9 +187,10 @@ fn combined(first: Record, second: Record, because: Vec<String>) -> Record {
     let mut samples = first.samples;
     samples.extend(second.samples);
     let median = lighthouse::median(&samples);
-    let elsewhere = union(first.elsewhere, second.elsewhere);
+    let mut elsewhere = first.elsewhere;
+    elsewhere.extend(second.elsewhere);
     let files = first.files.zip(second.files).map(|(a, b)| {
-        if a.is_empty() || b.is_empty() || elsewhere.is_none() {
+        if a.is_empty() || b.is_empty() {
             return BTreeMap::new();
         }
         union(a, b).unwrap_or_default()
@@ -213,7 +211,7 @@ fn combined(first: Record, second: Record, because: Vec<String>) -> Record {
     Record {
         saved: 0,
         files,
-        elsewhere: elsewhere.unwrap_or_default(),
+        elsewhere,
         audits,
         result: TargetResult {
             runs: samples.len(),
@@ -226,15 +224,28 @@ fn combined(first: Record, second: Record, because: Vec<String>) -> Record {
     }
 }
 
+fn moved_away(job: &Job, settings: &Settings<'_>, result: &TargetResult) -> Option<String> {
+    let to = result.moved.as_deref()?;
+    scored_another_page(&job.path, &job.url, to, settings.allow_redirects)
+}
+
 fn unsure(job: &Job, settings: &Settings<'_>, result: &TargetResult) -> Vec<Finding> {
-    let another = result
-        .moved
-        .as_deref()
-        .and_then(|to| scored_another_page(&job.path, &job.url, to, settings.allow_redirects));
-    if result.measured_again.is_some() || another.is_some() {
+    if result.measured_again.is_some() || moved_away(job, settings, result).is_some() {
         return Vec::new();
     }
     job.limits.timing_failures(result)
+}
+
+fn measure_the_same_page(
+    job: &Job,
+    settings: &Settings<'_>,
+    worker: &mut Option<Worker>,
+) -> Result<(Record, Vec<String>)> {
+    let (record, retried) = measure(job, settings, worker)?;
+    match moved_away(job, settings, &record.result) {
+        Some(reason) => Err(anyhow!(reason)),
+        None => Ok((record, retried)),
+    }
 }
 
 fn save(job: &Job, store: Option<&Store>, record: &Record) {
@@ -249,10 +260,11 @@ fn save(job: &Job, store: Option<&Store>, record: &Record) {
 }
 
 fn perform(job: &Job, settings: &Settings<'_>, worker: &mut Option<Worker>) -> Result<Done> {
-    let store = settings
-        .store
-        .filter(|_| job.folder.is_some() || settings.lighthouse.headers.is_empty());
-    let saved = store.and_then(|store| store.load(&job.key(store), job.folder.as_ref()));
+    let store =
+        (job.folder.is_some() || settings.lighthouse.headers.is_empty()).then_some(settings.store);
+    let saved = store
+        .filter(|_| !settings.fresh)
+        .and_then(|store| store.load(&job.key(store), job.folder.as_ref()));
     let reused = saved.is_some();
     let (first, mut retried) = match saved {
         Some(record) => (record, Vec::new()),
@@ -278,19 +290,21 @@ fn perform(job: &Job, settings: &Settings<'_>, worker: &mut Option<Worker>) -> R
         return Ok(done(first, retried, reused));
     }
     let say = |line: &str| progress(&settings.lighthouse.headers.redact(line));
-    let (last, messages): (_, Vec<&str>) = (
-        if reused { "saved" } else { "first" },
-        failures.iter().map(|f| f.message.as_str()).collect(),
-    );
+    let last = if reused { "saved" } else { "first" };
+    let messages: Vec<&str> = failures.iter().map(|f| f.message.as_str()).collect();
     say(&format!(
         "rasp audit: {} is measured again, because its {last} result failed: {}",
         job.label(),
         messages.join("; ")
     ));
-    match measure(job, settings, worker) {
+    match measure_the_same_page(job, settings, worker) {
         Ok((second, more)) => {
             retried.extend(more);
-            let because = failures.into_iter().map(|failure| failure.key).collect();
+            let mut because = Vec::new();
+            add_new(
+                &mut because,
+                failures.into_iter().map(|failure| failure.key),
+            );
             let record = combined(first, second, because);
             save(job, store, &record);
             Ok(done(record, retried, false))
@@ -446,11 +460,7 @@ pub(crate) fn run(jobs: &[Job], settings: &Settings<'_>) -> Result<Outcome> {
             }
         };
         let Record { result, audits, .. } = *record;
-        if let Some(message) = result
-            .moved
-            .as_deref()
-            .and_then(|to| scored_another_page(&job.path, &job.url, to, settings.allow_redirects))
-        {
+        if let Some(message) = moved_away(job, settings, &result) {
             outcome.failed.push(failure(job, message));
             continue;
         }
@@ -464,12 +474,10 @@ pub(crate) fn run(jobs: &[Job], settings: &Settings<'_>) -> Result<Outcome> {
             ..result
         });
     }
-    if let Some(store) = settings.store {
-        jobs.iter()
-            .filter(|job| job.folder.is_none())
-            .for_each(|job| store.forget(&job.key(store)));
-        store.tidy();
-    }
+    jobs.iter()
+        .filter(|job| job.folder.is_none())
+        .for_each(|job| settings.store.forget(&job.key(settings.store)));
+    settings.store.tidy();
     Ok(outcome)
 }
 
@@ -540,7 +548,8 @@ mod tests {
             },
             runs: 1,
             workers: 1,
-            store: Some(&store),
+            store: &store,
+            fresh: false,
             allow_redirects: &PathGlobs::default(),
         };
         act(&settings, &store)
@@ -719,13 +728,6 @@ mod tests {
         assert_eq!(files(&old, &new).unwrap().len(), 0, "another content");
         assert_eq!(files(&[], &new).unwrap().len(), 0, "changed in the first");
         assert_eq!(files(&old, &[]).unwrap().len(), 0, "changed in the second");
-        let mut first = record(&[0.5], &old);
-        let mut second = record(&[1.0], &old);
-        let from = |print: &str| [("https://cdn.test/a.js".to_owned(), print.to_owned())].into();
-        first.elsewhere = from("one");
-        second.elsewhere = from("two");
-        let both = combined(first, second, Vec::new());
-        assert_eq!(both.files.unwrap().len(), 0, "another server");
         let live = |scores: &[f64]| Record {
             files: None,
             ..record(scores, &[])

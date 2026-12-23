@@ -14,7 +14,7 @@ const guide: CommandGuide = {
             "The static pass reads every HTML file and asset in the folder, or the HTML of each URL, and reports problems with file and line.",
             "Unless you pass `--static-only`, rasp prepares Chrome and Lighthouse, then runs Lighthouse for every page and form factor, `runs` times each. Pages of a folder whose files did not change since the last run keep their result. A run that crashes or takes too long is tried once more; if it fails again, the page is reported as failed and the others go on.",
             "For each page and form factor it keeps the median of every score, metric and resource total, then checks the medians against `[audit.web.budgets]` and, when a baseline exists, against the baseline.",
-            "A page whose performance score, LCP, TBT, FCP, CLS or Speed Index fails there is measured once more, with `runs` more Lighthouse runs. The median of all runs counts, and the report shows both measurements. Values that come out the same every time, such as SEO or the size of files, are not measured again. A failure that was measured twice is kept until the page changes.",
+            "A page whose performance score, LCP, TBT, FCP, CLS or Speed Index fails there is measured once more, with `runs` more Lighthouse runs. The median of all runs counts, and the report shows both measurements. Values that come out the same every time, such as SEO or the size of files, are not measured again. For a page of a folder, a failure that was measured twice is kept like any other result while the page is unchanged.",
             "It joins the problems of all pages, so one template mistake is one line with the number of pages it affects and the points it costs. It prints the report, writes report files when asked, appends a markdown summary to the GitHub job summary when `GITHUB_STEP_SUMMARY` is set, and exits `1` if anything failed.",
           ],
         },
@@ -114,7 +114,7 @@ const guide: CommandGuide = {
             },
             {
               flag: "--no-cache",
-              text: "Audit pages again even when nothing they load has changed. Use it when a failure of an unchanged page came from a busy machine.",
+              text: "Audit pages again even when nothing they load has changed, and keep the new results. Use it when a failure of an unchanged page came from a busy machine.",
             },
           ],
         },

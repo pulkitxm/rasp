@@ -309,8 +309,9 @@ const S = {
   <p>
     Everything is audited by default. One Lighthouse run takes about 10 seconds,
     and two run at a time, so 100 pages on mobile and desktop take about 15
-    minutes with one run each and 45 minutes with three. Four things make a
-    large site practical:
+    minutes with one run each and 45 minutes with three. A page that{" "}
+    <a href="#measured-again">fails on timing</a> takes twice as long. Four
+    things make a large site practical:
   </p>
   <ul>
     <li>
@@ -318,7 +319,8 @@ const S = {
       each page loaded, also those from other servers, which it asks for again
       once per run. When none of them changed, and the settings, Lighthouse and
       Chrome are the same, it uses the last result, for up to 30 days.{" "}
-      <code>--no-cache</code> audits everything again. Live URLs are always
+      <code>--no-cache</code> audits everything again and keeps the new
+      results. Live URLs are always
       audited again.
     </li>
     <li>
@@ -360,27 +362,28 @@ const S = {
   </p>
   <pre><code>{S.again}</code></pre>
   <p>
-    The better measurement does not win. A page that is slow half of the time
-    does not pass because the second try was a fast one, and{" "}
-    <code>--update-baseline</code> stores the same median.
+    The second measurement does not replace the first one, so a fast second try
+    alone does not make a slow page pass. <code>--update-baseline</code> stores
+    the same median.
   </p>
   <p>
     Accessibility, best practices, SEO and the size and number of files come out
     the same every time, so a page that fails only there is measured once.
   </p>
   <p>
-    The result of both measurements is kept like any other. An unchanged page
-    that failed costs nothing in the next run and gives the same answer, until
-    you change the page or pass <code>--no-cache</code>. A kept result with only
-    one measurement that fails now, for example because you raised the budget,
-    gets its second one. When the second measurement crashes, the failure stays,
-    the progress output says why, and the next run tries again.
+    For a page of a folder the result of both measurements is{" "}
+    <a href="#large-sites">kept like any other</a>. While the page is unchanged,
+    the failure costs nothing in the next run and gives the same answer. When
+    you think the machine was busy both times, <code>--no-cache</code> measures
+    again and replaces the kept result. A kept result with only one measurement
+    that fails now, for example because you raised the budget, gets its second
+    one.
   </p>
   <p>
-    With <code>--update-baseline</code> a result that is only worse than the old
-    baseline is not measured again, because you accept it. Budgets and baselines
-    of a group or of the whole site are checked after all pages and do not
-    measure a page again.
+    When the second measurement crashes or ends on another page, the failure
+    stays, the progress output says why, and the next run tries again. Budgets
+    and baselines of a group or of the whole site are checked after all pages
+    and do not measure a page again.
   </p>
 
   <h2>Run it in a pipeline</h2>

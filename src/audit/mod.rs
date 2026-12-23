@@ -192,7 +192,7 @@ pub(crate) struct WebArgs {
     pub(crate) timeout: Option<std::num::NonZeroU64>,
     #[arg(
         long,
-        help = "Audit pages again even when nothing they load has changed"
+        help = "Audit pages again even when nothing they load has changed, and keep the new results"
     )]
     pub(crate) no_cache: bool,
     #[arg(
@@ -513,7 +513,7 @@ fn lighthouse_pass(
             Kindred::Live { .. } => None,
         });
     }
-    let store = (!args.no_cache).then(|| Store::open(root, &runtime, web.runs));
+    let store = Store::open(root, &runtime, web.runs);
     if args.shard.is_some() {
         report.plan = Some(plan_print(
             &jobs(found, &servers, web, None, limits),
@@ -531,7 +531,8 @@ fn lighthouse_pass(
             },
             runs: web.runs,
             workers: web.jobs.map_or_else(default_jobs, NonZeroUsize::get),
-            store: store.as_ref(),
+            store: &store,
+            fresh: args.no_cache,
             allow_redirects: &PathGlobs::new(&web.allow_redirects, "allow-redirects")?,
         },
     )?;
@@ -742,10 +743,8 @@ fn web(args: &WebArgs) -> Result<ExitCode> {
     report.left_out = std::mem::take(&mut found.left_out);
     if let Some(place) = &place {
         let baseline = Baseline::load(&place.path)?;
-        let kept = baseline.as_ref().filter(|_| !args.output.update_baseline);
-        let limits = PageLimits::new(&web, kept)?;
-        lighthouse_pass(&mut report, &found, args, &headers, &root, &limits)?;
         let limits = PageLimits::new(&web, baseline.as_ref())?;
+        lighthouse_pass(&mut report, &found, args, &headers, &root, &limits)?;
         judge::pages(&mut report, &found.pages, &limits);
         if args.shard.is_none() {
             judge::whole(&mut report, &web, baseline.as_ref())?;
