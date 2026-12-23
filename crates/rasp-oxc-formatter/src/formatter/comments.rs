@@ -840,6 +840,15 @@ impl<'a> Comments<'a> {
             .filter(|comment| comment.is_line() && comment.span.start > pos)
     }
 
+    /// Whether any comment that starts behind `pos` and has printed is a line comment.
+    pub fn has_printed_line_comment_after(&self, pos: u32) -> bool {
+        self.printed_comments()
+            .iter()
+            .rev()
+            .take_while(|comment| comment.span.start > pos)
+            .any(Comment::is_line)
+    }
+
     /// Index into [`Self::unprinted_comments`] of the first cast comment
     /// ([`Self::is_type_cast_comment_followed_by_paren`]) before the given span.
     /// Cursor-based on purpose: printing peels nested casts one per pass (see `utils/typecast.rs`).

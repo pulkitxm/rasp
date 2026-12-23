@@ -1951,6 +1951,24 @@ fn assert_keeps(name: &str, source: &str) {
 }
 
 #[test]
+fn a_line_comment_in_front_of_other_comments_of_a_tag_stays_in_the_tag() {
+    assert_formats_to(
+        "a.jsx",
+        "a = <B c= // d
+/* e */ \"f\">g</B>;
+",
+        "a = (
+  <B
+    c=/* e */ \"f\" // d
+  >
+    g
+  </B>
+);
+",
+    );
+}
+
+#[test]
 fn a_chain_of_two_calls_prints_as_in_the_second_run_of_prettier() {
     let options = r#"{"endOfLine":"auto"}"#;
     let first = format_stdin(&prettier(), &[], options, "chain.ts", SHORT_CHAINS);
