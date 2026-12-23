@@ -556,15 +556,10 @@ fn a_file_clang_tidy_cannot_process_keeps_the_other_files_findings() {
     )
     .unwrap();
     std::fs::write(
-        root.join("src/table.c"),
+        root.join("src/table.inl"),
         "static const int table[] = {1, 2, 3};\n",
     )
     .unwrap();
-    let commands = serde_json::json!([
-        {"directory": root, "file": "src/ok.c", "arguments": ["clang", "-c", "src/ok.c"]},
-        {"directory": root, "file": "src/table.c", "arguments": ["clang", "-c"]},
-    ]);
-    std::fs::write(root.join("compile_commands.json"), commands.to_string()).unwrap();
     for cached in [true, true, false] {
         let value = lint_json(&root, &tidy, cached);
         let rules: Vec<(&str, &str)> = value["diagnostics"]
@@ -581,11 +576,9 @@ fn a_file_clang_tidy_cannot_process_keeps_the_other_files_findings() {
         assert_eq!(value["summary"]["complete"], false, "{value}");
         let failed = value["failed"].as_array().unwrap();
         assert_eq!(failed.len(), 1, "{value}");
-        assert!(
-            failed[0]["message"]
-                .as_str()
-                .unwrap()
-                .starts_with("clang-tidy could not lint src/table.c: "),
+        assert_eq!(
+            failed[0]["message"],
+            "clang-tidy could not lint src/table.inl: unable to handle compilation, expected exactly one compiler job in ''",
             "{value}"
         );
     }
@@ -603,8 +596,6 @@ fn headers_are_linted_in_the_language_of_their_project() {
         "#pragma once\nstatic inline bool same(int *p) { return sizeof(p) / sizeof(int *); }\n";
     let files = [
         ("vec.h", class.as_str(), 3),
-        ("vec.inl", &class, 3),
-        ("vec.ipp", &class, 3),
         ("vec.h++", &class, 3),
         ("shared.h", shared, 4),
         ("twin.h", twin, 2),
@@ -636,6 +627,30 @@ fn headers_are_linted_in_the_language_of_their_project() {
             .collect();
         assert_eq!(found, want, "cached {cached}: {value}");
     }
+}
+
+#[test]
+fn a_fragment_of_a_header_is_not_linted_on_its_own() {
+    let Some(tidy) = official() else {
+        return;
+    };
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().canonicalize().unwrap();
+    std::fs::write(
+        root.join("vec.h"),
+        "#pragma once\nnamespace demo {\nstruct Vec {\n  int size() const;\n};\n} // namespace demo\n#include \"vec.ipp\"\n",
+    )
+    .unwrap();
+    for fragment in ["vec.ipp", "vec.inl"] {
+        std::fs::write(
+            root.join(fragment),
+            "inline int demo::Vec::size() const { return 0; }\n",
+        )
+        .unwrap();
+    }
+    let value = lint_json(&root, &tidy, false);
+    assert_eq!(value["diagnostics"].as_array().unwrap().len(), 0, "{value}");
+    assert_eq!(value["failed"].as_array().unwrap().len(), 2, "{value}");
 }
 
 #[test]

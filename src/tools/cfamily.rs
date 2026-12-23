@@ -245,9 +245,7 @@ fn file_tail(file: &Path, tail: &[String]) -> Vec<String> {
 
 fn header_language(file: &Path) -> Option<&'static str> {
     match file.extension()?.to_str()? {
-        "cuh" => Some("cuda"),
-        "inl" if !is_cpp_header(file) => Some("c-header"),
-        "inl" | "ipp" | "h++" => Some("c++-header"),
+        "h++" => Some("c++-header"),
         "h" if is_cpp_header(file) => Some("c++-header"),
         _ => None,
     }
@@ -796,16 +794,15 @@ mod tests {
     }
 
     #[test]
-    fn headers_clang_does_not_know_get_a_language() {
+    fn only_headers_get_a_language() {
         let dir = tempfile::tempdir().unwrap();
         std::fs::write(dir.path().join("vec.hpp"), "").unwrap();
         for (file, language) in [
-            ("vec.ipp", Some("c++-header")),
             ("vec.h++", Some("c++-header")),
-            ("vec.cuh", Some("cuda")),
-            ("vec.inl", Some("c++-header")),
             ("vec.h", Some("c++-header")),
-            ("table.inl", Some("c-header")),
+            ("vec.ipp", None),
+            ("vec.inl", None),
+            ("vec.cuh", None),
             ("table.h", None),
             ("table.hpp", None),
             ("table.c", None),
