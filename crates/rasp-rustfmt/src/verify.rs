@@ -894,7 +894,6 @@ fn expects_operand(previous: Option<&Node<'_>>) -> bool {
                         | "async"
                         | "const"
                         | "move"
-                        | ","
                 )
             )
     })

@@ -190,6 +190,10 @@ fn a_statement_after_a_loop_is_not_part_of_it() {
 fn a_harmless_rewrite_is_not_refused() {
     for (text, expected) in [
         (
+            "fn f() {\n    impl<T> A for B<T> where T: C, { }\n    let a = D {\n        b: c\n    };\n}\n",
+            "fn f() {\n    impl<T> A for B<T> where T: C {}\n    let a = D { b: c };\n}\n",
+        ),
+        (
             "fn f() {\n    x >> ((y << 3)) as u32;\n}\n",
             "fn f() {\n    x >> (y << 3) as u32;\n}\n",
         ),
