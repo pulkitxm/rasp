@@ -16,7 +16,7 @@ use sqruff_lib_core::dialects::syntax::{SyntaxKind, SyntaxSet};
 use sqruff_lib_core::lint_fix::LintFix;
 use sqruff_lib_core::parser::segments::{ErasedSegment, SegmentBuilder};
 
-use super::indents::align_siblings;
+use super::indents::{after_a_gap, indented_as_if_split};
 use super::lexer::{Kind, Lexer, Syntax, joins_operators};
 use super::literals::Kept;
 use super::names;
@@ -258,29 +258,26 @@ impl Guarded {
         self.0.eval(&inner)
     }
 
-    fn eval_after_a_gap(&self, context: &RuleContext<'_>) -> Vec<LintResult> {
-        let file = &context.segment;
-        let first = file.segments().first();
-        let Some(first) = first.filter(|first| !first.is_whitespace() && !first.is_meta()) else {
-            return self.0.eval(context);
+    fn indents(&self, context: &RuleContext<'_>) -> Vec<LintResult> {
+        let judge = |file: &ErasedSegment| {
+            let (file, gap) = after_a_gap(file, context.tables)
+                .map_or_else(|| (file.clone(), None), |(file, gap)| (file, Some(gap)));
+            let mut inner = RuleContext::new(context.tables, context.dialect, context.config, file);
+            inner.templated_file.clone_from(&context.templated_file);
+            let mut results = self.0.eval(&inner);
+            results.retain(|result| {
+                let anchors = result.fixes.iter().map(LintFix::anchor);
+                !anchors
+                    .chain(&result.anchor)
+                    .any(|anchor| Some(anchor.id()) == gap)
+            });
+            results
         };
-        let gap = SegmentBuilder::token(context.tables.next_id(), "", SyntaxKind::Whitespace);
-        let gap = match first.get_position_marker() {
-            Some(place) => gap.with_position(place.clone()).finish(),
-            None => gap.finish(),
-        };
-        let parts = std::iter::once(&gap).chain(file.segments());
-        let segment = file.new(parts.cloned().collect());
-        let mut inner = RuleContext::new(context.tables, context.dialect, context.config, segment);
-        inner.templated_file.clone_from(&context.templated_file);
-        let mut results = self.0.eval(&inner);
-        results.retain(|result| {
-            let anchors = result.fixes.iter().map(LintFix::anchor);
-            !anchors
-                .chain(&result.anchor)
-                .any(|anchor| anchor.id() == gap.id())
-        });
-        results
+        if is_templated(context) {
+            judge(&context.segment)
+        } else {
+            indented_as_if_split(&context.segment, context.tables, judge)
+        }
     }
 }
 
@@ -368,7 +365,7 @@ impl Rule for Guarded {
             "LT06" if !is_plain_call(&context.segment) => Vec::new(),
             "LT07" => misplaced_brackets(context),
             "CP05" => self.eval_on(context, only_code(&context.segment)),
-            "LT02" => self.eval_after_a_gap(context),
+            "LT02" => self.indents(context),
             "LT05" => self.eval_on(context, without_blank_start(&context.segment)),
             "LT08" => self.eval_on(context, without_main_query(&context.segment)),
             _ => self.0.eval(context),
@@ -377,9 +374,6 @@ impl Rule for Guarded {
             see(self.code(), context);
         }
         match self.code() {
-            "LT02" if !is_templated(context) => {
-                align_siblings(&mut results, &context.segment, context.tables);
-            }
             "LT05" => keep_comments_in_place(&mut results),
             "LT10" if has_a_comment_before_its_modifier(&context.segment) => {
                 for result in &mut results {

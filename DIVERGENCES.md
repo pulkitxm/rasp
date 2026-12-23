@@ -613,8 +613,11 @@ For a list that starts on the line of its keyword, such as `SELECT a,` with `b,`
 and `c` on the next lines, LT02 asks for a line break before `a`. sqruff 0.44.0
 then also reports the correctly indented `c` as "Line should not be indented",
 because it forgets the missing break after one line. sqlfluff does not report
-it. In rasp all parts of a list have the indentation of the first part that
-starts a line.
+it. rasp judges all other lines as if the missing line break were there.
+
+With `indented_joins = True` and `indented_on_contents = False`, sqruff can ask
+for a line break without finding a place for it, and it ends the whole run. rasp
+leaves out that one line break and reports the other findings.
 
 ## SQL: LT09 adds no empty line before FROM
 

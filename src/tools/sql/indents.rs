@@ -1,228 +1,122 @@
-use std::ops::Range;
-
 use hashbrown::{HashMap, HashSet};
 use sqruff_lib::core::rules::LintResult;
 use sqruff_lib_core::dialects::syntax::SyntaxKind;
 use sqruff_lib_core::lint_fix::LintFix;
 use sqruff_lib_core::parser::segments::{ErasedSegment, SegmentBuilder, Tables};
 
-use super::noqa::changes_lines;
+use super::noqa::newlines;
 
-#[derive(Default)]
-struct Line {
-    newline: Option<usize>,
-    blank: Option<usize>,
-    first: Option<usize>,
-    result: Option<usize>,
-    current: String,
-    wanted: String,
+const MOST_ROUNDS: usize = 8;
+
+pub(super) fn indented_as_if_split(
+    file: &ErasedSegment,
+    tables: &Tables,
+    judge: impl Fn(&ErasedSegment) -> Vec<LintResult>,
+) -> Vec<LintResult> {
+    let mut results = judge(file);
+    let mut breaks = Breaks::of(&results);
+    if breaks.places.is_empty() {
+        return results;
+    }
+    let mut added = HashSet::new();
+    let mut view = file.clone();
+    let mut last = Vec::new();
+    for _ in 0..MOST_ROUNDS {
+        view = breaks.add_to(&view, tables, &mut added);
+        last = judge(&view);
+        breaks = Breaks::of(&last);
+        if breaks.places.is_empty() {
+            break;
+        }
+    }
+    results.retain(changes_lines);
+    results.extend(last.into_iter().filter(|result| {
+        let anchors = result.fixes.iter().map(LintFix::anchor);
+        !changes_lines(result)
+            && !anchors
+                .chain(&result.anchor)
+                .any(|anchor| added.contains(&anchor.id()))
+    }));
+    results
 }
 
-struct Layout {
-    tokens: Vec<ErasedSegment>,
-    numbers: Vec<usize>,
-    lines: Vec<Line>,
-    split: HashSet<usize>,
+fn changes_lines(result: &LintResult) -> bool {
+    result.fixes.iter().any(super::noqa::changes_lines)
 }
 
-pub(super) fn align_siblings(results: &mut Vec<LintResult>, root: &ErasedSegment, tables: &Tables) {
-    let splits = |result: &LintResult| result.fixes.iter().any(changes_lines);
-    if !results.iter().any(splits) {
-        return;
-    }
-    let mut layout = Layout::of(root);
-    let places: HashMap<u32, usize> = (0..)
-        .zip(&layout.tokens)
-        .map(|(at, token)| (token.id(), at))
-        .collect();
-    for (number, result) in results.iter().enumerate() {
-        let anchor = result.anchor.as_ref();
-        let Some(at) = anchor.and_then(|anchor| places.get(&anchor.id())) else {
-            continue;
-        };
-        let number_of_line = layout.line_of(*at);
-        if splits(result) {
-            layout.split.extend([number_of_line]);
-        } else if let [fix] = result.fixes.as_slice()
-            && let Some(line) = layout.lines.get_mut(number_of_line)
-        {
-            line.result = Some(number);
-            line.wanted = indent_after(fix);
-        }
-    }
-    let before: Vec<_> = layout
-        .lines
-        .iter()
-        .map(|line| line.wanted.clone())
-        .collect();
-    let _ = layout.align(root, 0);
-
-    let mut replaced = HashSet::new();
-    let mut corrected = Vec::new();
-    for (line, before) in layout.lines.iter().zip(&before) {
-        if line.wanted == *before {
-            continue;
-        }
-        replaced.extend(line.result);
-        if line.wanted != line.current {
-            corrected.extend(layout.indent(line, tables));
-        }
-    }
-    let mut number = 0..;
-    results.retain(|_| {
-        number
-            .next()
-            .is_none_or(|number| !replaced.contains(&number))
-    });
-    results.extend(corrected);
+struct Breaks {
+    places: HashMap<u32, LintFix>,
 }
 
-fn indent_after(fix: &LintFix) -> String {
-    match fix {
-        LintFix::Replace { edit, .. } => edit
-            .iter()
-            .filter(|part| part.is_type(SyntaxKind::Whitespace))
-            .map(|part| part.raw().as_str())
-            .collect(),
-        _ => String::new(),
-    }
-}
-
-impl Layout {
-    fn of(root: &ErasedSegment) -> Self {
-        let tokens = root.get_raw_segments();
-        let mut lines = vec![Line::default()];
-        let mut numbers = Vec::with_capacity(tokens.len());
-        for (at, token) in tokens.iter().enumerate() {
-            numbers.push(lines.len() - 1);
-            if token.is_type(SyntaxKind::Newline) {
-                lines.push(Line {
-                    newline: Some(at),
-                    ..Line::default()
-                });
-                continue;
-            }
-            let Some(line) = lines.last_mut().filter(|line| line.first.is_none()) else {
-                continue;
-            };
-            if token.is_type(SyntaxKind::Whitespace) {
-                line.blank = Some(at);
-                line.current += token.raw();
-                line.wanted.clone_from(&line.current);
-            } else if !token.is_meta() {
-                line.first = Some(at);
-            }
-        }
-        Self {
-            tokens,
-            numbers,
-            lines,
-            split: HashSet::new(),
-        }
-    }
-
-    fn align(&mut self, node: &ErasedSegment, start: usize) -> usize {
-        if node.segments().is_empty() {
-            return start + 1;
-        }
-        let first = (start..self.tokens.len())
-            .find(|at| self.is_code(*at))
-            .map(|at| self.line_of(at))
-            .filter(|line| self.split.contains(line));
-        let mut depth = 0;
-        let mut siblings: HashMap<i32, String> = HashMap::new();
-        let mut last_line = self.line_of(start);
-        let mut at = start;
-        for part in node.segments() {
-            let end = self.align(part, at);
-            depth += i32::from(part.indent_val());
-            let place = at..end;
-            at = end;
-            let Some((first, line)) = first.zip(self.line_begun_by(&place)) else {
-                continue;
-            };
-            let wanted = self.wanted(line).to_owned();
-            let last = self.line_of(end - 1);
-            if let Some(sibling) = siblings.get(&depth) {
-                if let Some(missing) = sibling.strip_prefix(wanted.as_str()) {
-                    let missing = missing.to_owned();
-                    self.move_right(last_line + 1..last + 1, &missing);
+impl Breaks {
+    fn of(results: &[LintResult]) -> Self {
+        let fixes = results.iter().flat_map(|result| &result.fixes);
+        let places = fixes
+            .filter(|fix| match fix {
+                LintFix::Delete { .. } => false,
+                LintFix::Replace { anchor, edit, .. } => {
+                    newlines(edit) > newlines(std::slice::from_ref(anchor))
                 }
-            } else if wanted.len() > self.wanted(first).len() {
-                siblings.extend([(depth, wanted)]);
-            }
-            last_line = last;
+                LintFix::CreateBefore { edit, .. } | LintFix::CreateAfter { edit, .. } => {
+                    newlines(edit) > 0
+                }
+            })
+            .map(|fix| (fix.anchor().id(), fix.clone()))
+            .collect();
+        Self { places }
+    }
+
+    fn add_to(
+        &self,
+        node: &ErasedSegment,
+        tables: &Tables,
+        added: &mut HashSet<u32>,
+    ) -> ErasedSegment {
+        if node.segments().is_empty() {
+            return node.clone();
         }
-        at
-    }
-
-    fn line_of(&self, at: usize) -> usize {
-        self.numbers.get(at).copied().unwrap_or_default()
-    }
-
-    fn wanted(&self, line: usize) -> &str {
-        self.lines.get(line).map_or("", |line| &line.wanted)
-    }
-
-    fn is_code(&self, at: usize) -> bool {
-        self.tokens.get(at).is_some_and(ErasedSegment::is_code)
-    }
-
-    fn line_begun_by(&self, place: &Range<usize>) -> Option<usize> {
-        let tokens = self.tokens.get(place.clone())?;
-        let skipped = tokens
-            .iter()
-            .position(|token| !token.is_meta() && !token.is_whitespace())?;
-        let first = place.start + skipped;
-        let line = self.line_of(first);
-        let begins = self.lines.get(line)?.first == Some(first);
-        (begins && self.is_code(first)).then_some(line)
-    }
-
-    fn move_right(&mut self, lines: Range<usize>, missing: &str) {
-        let tokens = &self.tokens;
-        let begins_with_code = |line: &Line| {
-            line.first
-                .and_then(|first| tokens.get(first))
-                .is_some_and(ErasedSegment::is_code)
-        };
-        for line in self.lines.get_mut(lines).unwrap_or_default() {
-            if begins_with_code(line) || line.result.is_some() {
-                line.wanted += missing;
+        let mut parts = Vec::with_capacity(node.segments().len());
+        for part in node.segments() {
+            let Some(fix) = self.places.get(&part.id()) else {
+                parts.push(self.add_to(part, tables, added));
+                continue;
+            };
+            let (LintFix::Replace { edit, .. }
+            | LintFix::CreateBefore { edit, .. }
+            | LintFix::CreateAfter { edit, .. }) = fix
+            else {
+                continue;
+            };
+            let blanks = edit.iter().map(|blank| {
+                let id = tables.next_id();
+                added.extend([id]);
+                let blank = SegmentBuilder::token(id, blank.raw(), blank.get_type());
+                match part.get_position_marker() {
+                    Some(place) => blank.with_position(place.clone()).finish(),
+                    None => blank.finish(),
+                }
+            });
+            if matches!(fix, LintFix::CreateAfter { .. }) {
+                parts.push(part.clone());
+            }
+            parts.extend(blanks);
+            if matches!(fix, LintFix::CreateBefore { .. }) {
+                parts.push(part.clone());
             }
         }
+        node.new(parts)
     }
+}
 
-    fn indent(&self, line: &Line, tables: &Tables) -> Option<LintResult> {
-        let indent = SegmentBuilder::whitespace(tables.next_id(), &line.wanted);
-        let (anchor, fix) = if let Some(blank) = line.blank {
-            let blank = self.tokens.get(blank)?;
-            if *blank.raw() != line.current {
-                return None;
-            }
-            (
-                blank.clone(),
-                LintFix::replace(blank.clone(), vec![indent], None),
-            )
-        } else {
-            let line_break = self.tokens.get(line.newline?)?;
-            let edit = vec![line_break.clone(), indent];
-            (
-                self.tokens.get(line.first?)?.clone(),
-                LintFix::replace(line_break.clone(), edit, None),
-            )
-        };
-        let unit = if line.wanted.contains('\t') {
-            "tabs"
-        } else {
-            "spaces"
-        };
-        let description = format!("Expected indent of {} {unit}.", line.wanted.len());
-        Some(LintResult::new(
-            Some(anchor),
-            vec![fix],
-            Some(description),
-            None,
-        ))
+pub(super) fn after_a_gap(file: &ErasedSegment, tables: &Tables) -> Option<(ErasedSegment, u32)> {
+    let first = file.segments().first()?;
+    if first.is_whitespace() || first.is_meta() {
+        return None;
     }
+    let id = tables.next_id();
+    let gap = SegmentBuilder::token(id, "", SyntaxKind::Whitespace)
+        .with_position(first.get_position_marker()?.clone())
+        .finish();
+    let parts = std::iter::once(&gap).chain(file.segments());
+    Some((file.new(parts.cloned().collect()), id))
 }

@@ -1550,6 +1550,11 @@ fn lines_around_noqa_keep_a_sensible_indentation() {
         "CREATE TABLE users (id int, -- noqa: CP05\n    name text,\n    email text,\n    age int\n);\n",
         "SELECT u.id\nFROM users AS u\nWHERE u.id = 1 -- noqa: RF01\n    AND u.name = 'x'\n    AND u.email = 'y'\n    AND u.age = 3;\n",
         "SELECT a, -- noqa: CP02\n    b,\n    c,\n    d\nFROM t;\n",
+        "SELECT a, -- noqa: CP02\n    -- about b\n    b,\n    /* more\n    lines */\n    c,\n    d\nFROM t;\n",
+        "SELECT a, -- noqa: CP02\n    coalesce(\n        b,\n        c\n    ) AS b,\n    d\nFROM t;\n",
+        "SELECT coalesce(a, -- noqa: CP02\n        b\n    ) AS x,\n    d,\n    e\nFROM t;\n",
+        "SELECT a, -- noqa: CP02\n    CASE WHEN x THEN 1 -- noqa: CP02\n        WHEN y THEN 2\n        WHEN z THEN 3\n    END AS q,\n    d\nFROM t;\n",
+        "SELECT a\nFROM t\nWHERE a = 1 -- noqa: CP02\n    AND b IN (\n        SELECT c\n        FROM u\n    )\n    AND d = 3;\n",
         "SELECT a, -- noqa\n    b,\n    coalesce(\n        c,\n        d\n    ) AS c,\n    -- the last\n    d\nFROM t;\n",
         "SELECT\n    x,\n    -- noqa: disable=all\n    a,   b,   c,\n    dd,  ee, ff,\n    -- noqa: enable=all\n    y\nFROM t;\n",
         "SELECT a\nFROM t\nWHERE\n    x = 1 and -- noqa: CP01\n    y = 2;\n",
@@ -1574,6 +1579,10 @@ fn lines_around_noqa_keep_a_sensible_indentation() {
             "SELECT a, b -- noqa: LT09\nFROM t\nWHERE\n    x = 1\n    AND y = 2;\n",
         ),
         (
+            "SELECT\n    a, -- noqa\nb,\nc\nFROM t;\n",
+            "SELECT\n    a, -- noqa\n    b,\n    c\nFROM t;\n",
+        ),
+        (
             "SELECT a, b -- see the noqa docs\nFROM t;\n",
             "SELECT\n    a,\n    b -- see the noqa docs\nFROM t;\n",
         ),
@@ -1596,6 +1605,8 @@ fn only_the_missing_line_break_is_reported_and_not_the_lines_after_it() {
     for text in [
         "SELECT a,\n    b,\n    c,\n    d\nFROM t;\n",
         "SELECT a\nFROM t\nWHERE x = 1\n    AND y = 2\n    AND z = 3\n    AND w = 4;\n",
+        "SELECT a,\n    -- about b\n    b,\n    c\nFROM t;\n",
+        "SELECT a\nFROM t\nWHERE a = 1\n    AND b IN (\n        SELECT c\n        FROM u\n    )\n    AND d = 3;\n",
     ] {
         std::fs::write(dir.path().join("a.sql"), text).unwrap();
         let output = rasp(dir.path(), &["lint", "--output-format", "concise", "a.sql"]);
@@ -1619,5 +1630,6 @@ fn a_line_without_a_place_for_its_break_does_not_end_the_run() {
     for args in [&["lint"][..], &["fmt", "--check"], &["lint", "--fix"]] {
         let output = rasp(dir.path(), args);
         assert!(output.status.code().is_some_and(|code| code < 3));
+        assert!(args != ["lint"] || shown(&output).contains("LT02"));
     }
 }

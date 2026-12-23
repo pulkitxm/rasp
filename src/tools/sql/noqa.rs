@@ -5,6 +5,7 @@ use hashbrown::HashSet;
 use sqruff_lib::core::linter::core::Linter;
 use sqruff_lib::core::rules::noqa::IgnoreMask;
 use sqruff_lib::core::rules::{ErasedRule, LintResult};
+use sqruff_lib_core::dialects::syntax::SyntaxKind;
 use sqruff_lib_core::lint_fix::LintFix;
 use sqruff_lib_core::parser::segments::ErasedSegment;
 
@@ -62,6 +63,7 @@ impl Noqa {
         !(is_masked(result.anchor.clone())
             || fixes
                 .iter()
+                .filter(|fix| !indents_the_next_line(fix))
                 .any(|fix| is_masked(Some(fix.anchor().clone())))
             || (!ONLY_EMPTY_LINES.contains(&rule.code()) && fixes.iter().any(changes_a_line))
             || (is_layout && self.moves_code(fixes)))
@@ -95,16 +97,25 @@ fn changes_code(fix: &LintFix) -> bool {
     }
 }
 
+fn indents_the_next_line(fix: &LintFix) -> bool {
+    fix.anchor().is_type(SyntaxKind::Newline) && !changes_lines(fix)
+}
+
+pub(super) fn newlines(parts: &[ErasedSegment]) -> usize {
+    parts
+        .iter()
+        .map(|part| part.raw().matches('\n').count())
+        .sum()
+}
+
 pub(super) fn changes_lines(fix: &LintFix) -> bool {
-    let count = |parts: &[ErasedSegment]| -> usize {
-        parts
-            .iter()
-            .map(|part| part.raw().matches('\n').count())
-            .sum()
-    };
     match fix {
         LintFix::Delete { anchor } => anchor.raw().contains('\n'),
-        LintFix::Replace { anchor, edit, .. } => count(std::slice::from_ref(anchor)) != count(edit),
-        LintFix::CreateBefore { edit, .. } | LintFix::CreateAfter { edit, .. } => count(edit) > 0,
+        LintFix::Replace { anchor, edit, .. } => {
+            newlines(std::slice::from_ref(anchor)) != newlines(edit)
+        }
+        LintFix::CreateBefore { edit, .. } | LintFix::CreateAfter { edit, .. } => {
+            newlines(edit) > 0
+        }
     }
 }
