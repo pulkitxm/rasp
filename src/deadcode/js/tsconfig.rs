@@ -117,7 +117,7 @@ pub(crate) fn folders(dir: &Path) -> Option<(String, Option<String>)> {
     let options = load(&dir.join("tsconfig.json"), &mut HashSet::new());
     let rel = |path: String| {
         let path = match path.split_once("${configDir}") {
-            Some((_, rest)) => absolute(dir, rest.trim_start_matches('/')),
+            Some((_, rest)) => absolute(dir, rest.trim_start_matches(['/', '\\'])),
             None => path,
         };
         super::rel_path(dir, Path::new(&path))
