@@ -6,9 +6,11 @@ locale = "en"
 
 [default.extend-words]
 abd = "abd"
+explicity = "explicity"
 fpr = "fpr"
 styl = "styl"
 writeable = "writeable"
+xdescribe = "xdescribe"
 
 [default.extend-identifiers]
 CPY001 = "CPY001"
