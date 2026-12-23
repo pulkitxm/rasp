@@ -347,23 +347,21 @@ impl<'a> Parser<'a> {
                 self.push_element(start, element)
             }
             "textarea" => {
-                let Some((length, close)) = closing_tag_of(self.rest(), name) else {
-                    return self.error(start, "`<textarea>` is not closed");
-                };
-                let end = self.at + length;
-                while self.at < end {
+                let mut end = self.at;
+                let mut close = 0;
+                loop {
+                    if close == 0 || self.at > end {
+                        let Some((length, found)) = closing_tag_of(self.rest(), name) else {
+                            return self.error(start, "`<textarea>` is not closed");
+                        };
+                        end = self.at + length;
+                        close = found;
+                    }
                     let from = self.at;
-                    if self.eat("{") {
-                        let code = self.braced()?;
-                        element.children.push(Node {
-                            start: from,
-                            end: self.at,
-                            kind: Kind::Expression(code),
-                        });
-                    } else {
-                        let text = self.slice(from, end);
-                        let text = text.get(..text.find('{').unwrap_or(text.len()));
-                        let text = text.unwrap_or_default();
+                    let text = self.slice(from, end);
+                    let text = text.get(..text.find('{').unwrap_or(text.len()));
+                    let text = text.unwrap_or_default();
+                    if !text.is_empty() {
                         self.at += text.len();
                         element.children.push(Node {
                             start: from,
@@ -371,6 +369,17 @@ impl<'a> Parser<'a> {
                             kind: Kind::Text(text),
                         });
                     }
+                    if self.at == end {
+                        break;
+                    }
+                    let from = self.at;
+                    self.at += 1;
+                    let code = self.braced()?;
+                    element.children.push(Node {
+                        start: from,
+                        end: self.at,
+                        kind: Kind::Expression(code),
+                    });
                 }
                 self.at += close;
                 self.push_element(start, element)
