@@ -161,6 +161,13 @@ fn ignored(root: &Path, ignore: &IgnoreFile, file: &Path) -> bool {
     paths_from_path_with_options(file.to_path_buf(), options).is_empty()
 }
 
+fn refused_fix(file: &Path, difference: &guard::Difference) -> RefusedFix {
+    RefusedFix {
+        path: crate::skipped::shown(file),
+        difference: difference.to_string(),
+    }
+}
+
 pub(crate) fn fix(root: &Path, files: &[PathBuf]) -> super::Fixed {
     quiet();
     let mut fixed = super::Fixed::default();
@@ -172,12 +179,14 @@ pub(crate) fn fix(root: &Path, files: &[PathBuf]) -> super::Fixed {
     };
     for (file, result) in files.iter().zip(results) {
         match result {
-            Ok(Outcome::Corrected(corrected)) => fixed.save([corrected]),
+            Ok(Outcome::Corrected(corrected, later)) => {
+                fixed.save([corrected]);
+                if let Some(difference) = later {
+                    fixed.fail(refused_fix(file, &difference));
+                }
+            }
             Ok(Outcome::Skipped(reason)) => crate::skipped::report(file, &reason),
-            Ok(Outcome::Refused(difference)) => fixed.fail(RefusedFix {
-                path: crate::skipped::shown(file),
-                difference: difference.to_string(),
-            }),
+            Ok(Outcome::Refused(difference)) => fixed.fail(refused_fix(file, &difference)),
             Ok(Outcome::Unchanged) => {}
             Err(error) => {
                 let path = crate::engine::relative(root, file);
@@ -189,7 +198,7 @@ pub(crate) fn fix(root: &Path, files: &[PathBuf]) -> super::Fixed {
 }
 
 enum Outcome {
-    Corrected(Corrected),
+    Corrected(Corrected, Option<guard::Difference>),
     Skipped(String),
     Refused(guard::Difference),
     Unchanged,
@@ -199,42 +208,54 @@ fn rewrite(file: &Path) -> Result<Outcome> {
     let Ok(text) = std::fs::read_to_string(file) else {
         return Ok(Outcome::Unchanged);
     };
-    Ok(match fix_file(file, &text)? {
+    let (rewritten, later) = fix_file(file, &text)?;
+    Ok(match rewritten {
         Rewritten::Text(after) if after == text => Outcome::Unchanged,
-        Rewritten::Text(after) => Outcome::Corrected(Corrected {
-            path: file.to_owned(),
-            before: text.into_bytes(),
-            after: after.into_bytes(),
-        }),
+        Rewritten::Text(after) => Outcome::Corrected(
+            Corrected {
+                path: file.to_owned(),
+                before: text.into_bytes(),
+                after: after.into_bytes(),
+            },
+            later,
+        ),
         Rewritten::Unparsed(unparsed) => Outcome::Skipped(format!("it {unparsed}")),
         Rewritten::Refused(difference) => Outcome::Refused(difference),
     })
 }
 
-fn fix_file(file: &Path, text: &str) -> Result<Rewritten> {
+fn fix_file(file: &Path, text: &str) -> Result<(Rewritten, Option<guard::Difference>)> {
     let settings = settings(file)?;
     if Limits::new(&settings, Use::Fix)?.require(text).is_err() {
-        return Ok(Rewritten::Text(text.to_owned()));
+        return Ok((Rewritten::Text(text.to_owned()), None));
     }
     let setup = Setup::of(settings, text, Use::Fix)?;
     let mut versions = vec![text.to_owned()];
+    let mut later = None;
     while let Some(version) = versions.last() {
         let next = match setup.fix(file, version)? {
             Rewritten::Text(next) => next,
-            other if versions.len() == 1 => return Ok(other),
-            _ => break,
+            other if versions.len() == 1 => return Ok((other, None)),
+            Rewritten::Refused(difference) => {
+                later = Some(difference);
+                break;
+            }
+            Rewritten::Unparsed(_) => {
+                drop(versions.pop());
+                break;
+            }
         };
         if let Some(start) = versions.iter().position(|version| *version == next) {
             let repeated = versions.split_off(start).into_iter();
             let shortest = repeated.min_by(|a, b| a.len().cmp(&b.len()).then_with(|| a.cmp(b)));
-            return Ok(Rewritten::Text(shortest.unwrap_or(next)));
+            return Ok((Rewritten::Text(shortest.unwrap_or(next)), None));
         }
         versions.push(next);
         if versions.len() > MOST_RUNS {
             break;
         }
     }
-    Ok(Rewritten::Text(versions.pop().unwrap_or_default()))
+    Ok((Rewritten::Text(versions.pop().unwrap_or_default()), later))
 }
 
 const MOST_RUNS: usize = 5;

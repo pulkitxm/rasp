@@ -335,6 +335,7 @@ impl Rule for Guarded {
             }
             "LT10" => self.eval_on(context, from_first_code(&context.segment)),
             "ST08" => self.eval_on(context, without_blanks_in_brackets(&context.segment)),
+            "CV05" if !has_a_right_side(context) => Vec::new(),
             "CV10" if is_not_closed(context.segment.raw()) => Vec::new(),
             "LT06" if !is_plain_call(&context.segment) => Vec::new(),
             "LT07" => misplaced_brackets(context),
@@ -360,6 +361,11 @@ impl Rule for Guarded {
             }
             "LT09" => keep_one_line_break(&mut results, context),
             "CV06" | "ST12" => keep_client_commands(&mut results, context),
+            "ST08" if is_templated(context) => {
+                for result in &mut results {
+                    result.fixes.clear();
+                }
+            }
             _ => {}
         }
         if results.is_empty() {
@@ -394,6 +400,13 @@ impl Rule for Guarded {
         }
         results
     }
+}
+
+fn is_templated(context: &RuleContext<'_>) -> bool {
+    context
+        .templated_file
+        .as_ref()
+        .is_some_and(|file| file.source_str != file.templated())
 }
 
 fn keep_one_line_break(results: &mut [LintResult], context: &RuleContext<'_>) {
@@ -748,6 +761,17 @@ fn has_a_whole_when_clause(case: &ErasedSegment) -> bool {
             .filter(|part| part.is_type(SyntaxKind::Expression))
             .count()
             >= 2
+    })
+}
+
+fn has_a_right_side(context: &RuleContext<'_>) -> bool {
+    context.parent_stack.last().is_some_and(|parent| {
+        parent
+            .segments()
+            .iter()
+            .skip_while(|part| part.id() != context.segment.id())
+            .skip(1)
+            .any(ErasedSegment::is_code)
     })
 }
 

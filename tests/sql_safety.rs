@@ -26,7 +26,10 @@ fn command(root: &Path, args: &[&str]) -> Command {
 }
 
 fn rasp(root: &Path, args: &[&str]) -> Output {
-    command(root, args).output().unwrap()
+    let output = command(root, args).output().unwrap();
+    let code = output.status.code();
+    assert!(code.is_some_and(|code| code != 101), "{args:?}: {output:?}");
+    output
 }
 
 fn with_stdin(root: &Path, args: &[&str], text: &str) -> Output {
@@ -1409,12 +1412,11 @@ fn brackets_are_only_removed_in_pairs() {
     let config = format!("{config}\n[sqruff:templater:placeholder]\nparam_style = colon\n");
     let text = "SELECT DISTINCT (a), :x FROM t;\n";
     let dir = project(&[(".sqruff", &config), ("a.sql", text)]);
-    drop(rasp(dir.path(), &["lint", "--fix"]));
-    let after = read(dir.path(), "a.sql");
+    let output = rasp(dir.path(), &["lint", "--fix"]);
+    assert!(shown(&output).contains("sqruff/ST08"), "{output:?}");
     assert_eq!(
-        after.matches('(').count(),
-        after.matches(')').count(),
-        "{after}"
+        read(dir.path(), "a.sql"),
+        "SELECT DISTINCT\n    (a),\n    :x\nFROM t;\n"
     );
 }
 
@@ -1433,4 +1435,33 @@ fn values_that_sqruff_reads_are_accepted() {
         assert!(output.status.success(), "{}", shown(&output));
         assert_eq!(read(dir.path(), "a.sql"), "SELECT 1;\n");
     }
+}
+
+#[test]
+fn a_line_with_noqa_stays_one_line() {
+    let line = "SELECT DISTINCT MyCol, b, count(1) from t; -- noqa: CP01,CP02,CV04\n";
+    let text = format!("{line}SELECT a, b from t;\n");
+    for made in formatted("postgres", "all", &text) {
+        assert!(made.starts_with(line), "{made}");
+        assert_eq!(made.lines().count(), 5, "{made}");
+    }
+}
+
+#[test]
+fn a_text_with_a_wrong_escape_character_does_not_end_the_run() {
+    let dir = project(&[
+        (".sqruff", &config("postgres", "")),
+        ("a.sql", "SELECT U&'a' UESCAPE x;\n"),
+        ("b.sql", "SELECT  U&'a' UESCAPE '!';\n"),
+    ]);
+    let output = rasp(dir.path(), &["fmt", "."]);
+    assert!(shown(&output).contains("a.sql"), "{output:?}");
+    assert_eq!(read(dir.path(), "b.sql"), "SELECT U&'a' UESCAPE '!';\n");
+}
+
+#[test]
+fn an_operator_without_a_right_side_does_not_end_the_run() {
+    let text = "ALTER SCHEMA s1 SET RAW_SIZE_LIMIT = p1*1024;\n";
+    let dir = project(&[(".sqruff", &config("exasol", "all")), ("a.sql", text)]);
+    drop(rasp(dir.path(), &["lint"]));
 }

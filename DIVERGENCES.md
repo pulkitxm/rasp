@@ -580,10 +580,20 @@ SELECT DISTINCT
 ( a) FROM t;
 ```
 
-rasp hands these rules a statement without the blanks or comments they cannot
-handle: `CP05`, `CV10`, `LT05`, `LT08`, `LT10`, `ST02` and `ST08`. An option
-with a value on which sqruff panics, such as `aliasing = foo`, is an error that
-names the option.
+rasp hands `CP05`, `LT05`, `LT08`, `LT10` and `ST08` the statement without the
+blanks or comments they cannot handle. It does not ask `CV05`, `CV10` and `ST02`
+about an operator without a right side, a string that is not closed and a `CASE`
+without a whole `WHEN`. `U&'a' UESCAPE x` counts as a statement that cannot be
+parsed, and `ST08` only reports in a file with a templater. An option with a
+value on which sqruff panics, such as `aliasing = foo`, is an error that names
+the option.
+
+## SQL: a line with noqa stays one line
+
+`-- noqa` covers one line. When sqruff 0.44.0 splits such a line, the comment
+stays behind its last part, and the next run changes the parts it no longer
+covers. rasp neither splits a line with a `noqa` comment nor joins it with
+another one. The layout finding of such a line is still reported.
 
 ## SQL: LT09 adds no empty line before FROM
 

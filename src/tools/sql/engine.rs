@@ -1,4 +1,5 @@
 use std::collections::HashSet;
+use std::ops::Range;
 
 use anyhow::{Result, anyhow};
 use sqruff_lib::core::config::FluffConfig;
@@ -10,6 +11,7 @@ use sqruff_lib_core::dialects::Dialect;
 use sqruff_lib_core::dialects::syntax::{SyntaxKind, SyntaxSet};
 use sqruff_lib_core::errors::{SQLBaseError, SQLParseError};
 use sqruff_lib_core::helpers::ToMatchable;
+use sqruff_lib_core::lint_fix::LintFix;
 use sqruff_lib_core::linter::compute_anchor_edit_info;
 use sqruff_lib_core::parser::Parser;
 use sqruff_lib_core::parser::context::ParseContext;
@@ -23,6 +25,7 @@ use super::rules::{explains_its_changes, has_a_place};
 use super::trail::{Fixes, Round, Trail};
 
 const PASSES_AFTER_MAIN: usize = 2;
+const ONLY_EMPTY_LINES: &[&str] = &["LT12", "LT13", "LT15"];
 const ALWAYS_APART: &[&str] = &[",", ";", "(", ")", "=", "<", ">", "<=", ">=", "<>", "!="];
 
 pub(super) fn completed(mut dialect: Dialect) -> Dialect {
@@ -66,7 +69,15 @@ pub(super) fn parse(
         let (tokens, errors) =
             Linter::lex_templated_file(tables, rendered.templated_file.clone(), dialect);
         violations.extend(errors.into_iter().map(Into::into));
-        if let Some(tokens) = tokens {
+        if let Some(escape) = tokens.as_deref().and_then(wrong_escape) {
+            violations.push(
+                SQLParseError {
+                    description: UNPARSABLE.to_owned(),
+                    segment: Some(escape),
+                }
+                .into(),
+            );
+        } else if let Some(tokens) = tokens {
             match parser(config, dialect).parse(tables, &tokens) {
                 Ok(parsed) => tree = parsed,
                 Err(mut error) => {
@@ -104,6 +115,31 @@ pub(super) fn parse(
     }
 }
 
+fn wrong_escape(tokens: &[ErasedSegment]) -> Option<ErasedSegment> {
+    let code: Vec<_> = tokens.iter().filter(|token| token.is_code()).collect();
+    let is_character = |text: &str| {
+        let mut letters = text.chars();
+        letters.next() == Some('\'')
+            && letters.next().is_some_and(|letter| {
+                !(letter.is_ascii_hexdigit() || letter.is_whitespace() || "'+-)".contains(letter))
+            })
+            && letters.as_str() == "'"
+    };
+    code.windows(3).find_map(|parts| match parts {
+        [text, word, escape]
+            if text
+                .raw()
+                .get(..3)
+                .is_some_and(|start| start.eq_ignore_ascii_case("u&'"))
+                && word.raw().eq_ignore_ascii_case("uescape")
+                && !is_character(escape.raw()) =>
+        {
+            Some((*escape).clone())
+        }
+        _ => None,
+    })
+}
+
 pub(super) fn is_one_token(dialect: &Dialect, text: &str) -> bool {
     let file = TemplatedFile::from(text);
     let (tokens, errors) = Linter::lex_templated_file(&Tables::default(), file, dialect);
@@ -114,7 +150,51 @@ pub(super) fn is_one_token(dialect: &Dialect, text: &str) -> bool {
         })
 }
 
-fn mask(linter: &Linter, tree: &ErasedSegment) -> Result<Option<IgnoreMask>> {
+fn has_noqa(text: &str) -> bool {
+    memchr::memmem::find(text.as_bytes(), b"noqa").is_some()
+}
+
+fn lines_with_noqa(text: &str) -> Vec<Range<usize>> {
+    if !has_noqa(text) {
+        return Vec::new();
+    }
+    let mut start = 0;
+    let mut lines = Vec::new();
+    for line in text.split_inclusive('\n') {
+        let end = start + line.len();
+        if has_noqa(line) {
+            lines.push(start..start + line.trim_end_matches(['\r', '\n']).len());
+        }
+        start = end;
+    }
+    lines
+}
+
+fn splits_or_joins(fix: &LintFix, lines: &[Range<usize>]) -> bool {
+    let count = |parts: &[ErasedSegment]| -> usize {
+        parts
+            .iter()
+            .map(|part| part.raw().matches('\n').count())
+            .sum()
+    };
+    let changes_lines = match fix {
+        LintFix::Delete { anchor } => anchor.raw().contains('\n'),
+        LintFix::Replace { anchor, edit, .. } => count(std::slice::from_ref(anchor)) != count(edit),
+        LintFix::CreateBefore { edit, .. } | LintFix::CreateAfter { edit, .. } => count(edit) > 0,
+    };
+    changes_lines
+        && fix.anchor().get_position_marker().is_none_or(|marker| {
+            let place = &marker.source_slice;
+            lines
+                .iter()
+                .any(|line| place.start <= line.end && line.start <= place.end)
+        })
+}
+
+fn mask(linter: &Linter, tree: &ErasedSegment, text: &str) -> Result<Option<IgnoreMask>> {
+    if !has_noqa(text) {
+        return Ok(None);
+    }
     let core = |key: &str| linter.config().get(key, "core");
     let except = core("disable_noqa_except")
         .as_string()
@@ -152,6 +232,7 @@ struct Version {
     tree: ErasedSegment,
     file: TemplatedFile,
     mask: Option<IgnoreMask>,
+    whole_lines: Vec<Range<usize>>,
 }
 
 struct Applied {
@@ -162,8 +243,18 @@ struct Applied {
 
 impl Version {
     fn new(linter: &Linter, tree: ErasedSegment, file: TemplatedFile) -> Result<Self> {
-        let mask = mask(linter, &tree)?;
-        Ok(Self { tree, file, mask })
+        let mask = mask(linter, &tree, &file.source_str)?;
+        let whole_lines = if mask.is_some() {
+            lines_with_noqa(&file.source_str)
+        } else {
+            Vec::new()
+        };
+        Ok(Self {
+            tree,
+            file,
+            mask,
+            whole_lines,
+        })
     }
 }
 
@@ -233,7 +324,12 @@ impl Fixer<'_> {
         is_first: bool,
         trail: &mut Trail<'_>,
     ) -> Option<Applied> {
-        let Version { tree, file, mask } = version;
+        let Version {
+            tree,
+            file,
+            mask,
+            whole_lines,
+        } = version;
         let mut edits = Fixes::default();
         let mut explained = explains_its_changes(rule.code()).then(Fixes::default);
         let changes_case = rule.code().starts_with("CP");
@@ -247,7 +343,14 @@ impl Fixer<'_> {
             config,
             &mut |result| {
                 let is_masked = |mask: &IgnoreMask| mask.is_masked(&result, Some(rule), is_first);
-                if mask.as_ref().is_some_and(is_masked) {
+                if mask.as_ref().is_some_and(is_masked)
+                    || (!whole_lines.is_empty()
+                        && !ONLY_EMPTY_LINES.contains(&rule.code())
+                        && result
+                            .fixes
+                            .iter()
+                            .any(|fix| splits_or_joins(fix, whole_lines)))
+                {
                     return;
                 }
                 if changes_case {
