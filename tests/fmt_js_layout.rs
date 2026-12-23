@@ -586,6 +586,34 @@ fn comments_beside_the_brackets_of_an_array_type_match_prettier() {
 }
 
 #[test]
+fn a_line_comment_behind_the_parenthesis_of_a_function_goes_into_the_body_at_once() {
+    assert_formats(
+        "a.js",
+        &[
+            (
+                "function f( // c\n  a, b) {\n  return a;\n}\n",
+                "function f(a, b) {\n  // c\n  return a;\n}\n",
+            ),
+            (
+                "class A {\n  f( // c\n    a, b) {\n    return a;\n  }\n}\n",
+                "class A {\n  f(a, b) {\n    // c\n    return a;\n  }\n}\n",
+            ),
+            (
+                "x = {\n  f( // c\n    a) {\n    return a;\n  },\n};\n",
+                "x = {\n  f(a) {\n    // c\n    return a;\n  },\n};\n",
+            ),
+        ],
+    );
+    assert_formats(
+        "a.ts",
+        &[(
+            "class A {\n  f<T>( // c\n    a: T) {\n    return a;\n  }\n}\n",
+            "class A {\n  f<T>(a: T) {\n    // c\n    return a;\n  }\n}\n",
+        )],
+    );
+}
+
+#[test]
 fn an_ignored_expression_keeps_its_parentheses() {
     assert_formats(
         "a.js",

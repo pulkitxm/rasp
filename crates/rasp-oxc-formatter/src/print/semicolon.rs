@@ -100,16 +100,9 @@ fn end_of_line_comments_behind_semicolon<'a>(
 /// [`arrow_body_keeps_trailing_comment_inside_parens`] encodes the arrow-body slice of this table (with any JSX)
 /// for the chain-leaf walk. Change all three together: if they drift, the comment silently lands elsewhere
 /// (no assert catches it), so pin every position change in a fixture.
-pub fn keeps_trailing_comment_inside_parens(
-    expr: &Expression<'_>,
-    gated: bool,
-    f: &JsFormatter<'_, '_>,
-) -> bool {
-    keeps_trailing_comment_inside_parens_up_to(u32::MAX, expr, gated, f)
-}
-
+///
 /// `parent_end` is where the parent of `expr` ends: JSX takes no comment behind it.
-fn keeps_trailing_comment_inside_parens_up_to(
+fn keeps_trailing_comment_inside_parens(
     parent_end: u32,
     expr: &Expression<'_>,
     gated: bool,
@@ -123,12 +116,12 @@ fn keeps_trailing_comment_inside_parens_up_to(
                     Expression::SequenceExpression(_) => true,
                     right => {
                         let end = assignment.span.end;
-                        keeps_trailing_comment_inside_parens_up_to(end, right, false, f)
+                        keeps_trailing_comment_inside_parens(end, right, false, f)
                     }
                 }
         }
         Expression::ArrowFunctionExpression(arrow) => arrow.get_expression().is_some_and(|body| {
-            keeps_trailing_comment_inside_parens_up_to(arrow.span.end, body, true, f)
+            keeps_trailing_comment_inside_parens(arrow.span.end, body, true, f)
         }),
         // The parentheses around JSX go away where it stays on one line, which cannot be known here in all cases:
         // a comment with a line break in it or next to it breaks them, and so does an element in the JSX
@@ -208,7 +201,7 @@ pub fn semicolon_terminated_expression_content_end(
     node_end: u32,
     gated: bool,
 ) -> u32 {
-    if keeps_trailing_comment_inside_parens(expr, gated, f) {
+    if keeps_trailing_comment_inside_parens(u32::MAX, expr, gated, f) {
         f.context().comments().end_including_source_parens(paren_scan_start, node_end)
     } else {
         assignment_chain_leaf_end(expr, f)
