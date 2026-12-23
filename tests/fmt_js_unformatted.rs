@@ -2269,6 +2269,18 @@ export { a // c
  as b } from \"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\";
 ";
 
+const LINE_COMMENTS_IN_A_CLASS_PROPERTY: &str = "class A { a = // c
+3; }
+class A { a = // c
+b.c(\"d\"); }
+class A { a: d = // c
+3; }
+class A { a // c
+= 3; }
+class A { a // c
+?: B | undefined; }
+";
+
 const SHORT_CHAINS: &str = "res.status(401).json({ aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa: 1, bbbbbbbbbbbbbbbbbbbbbbbbbbbbbb: 2 });
 const a = { b: jest.fn().mockReturnValue({ aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa: () => 1, bbbbbbbbbbbbbbbbbbbb: 2 }) };
 this.a(1).json({ aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa: 1, bbbbbbbbbbbbbbbbbbbbbbbbbbbbbb: 2 });
@@ -3152,6 +3164,11 @@ fn a_comment_behind_the_parenthesis_of_a_function_goes_behind_its_name() {
 #[test]
 fn a_comment_in_the_only_specifier_does_not_break_the_line() {
     assert_matches_prettier("a.ts", COMMENTS_IN_A_SINGLE_SPECIFIER);
+}
+
+#[test]
+fn a_line_comment_in_a_class_property_goes_behind_the_value() {
+    assert_matches_prettier("a.ts", LINE_COMMENTS_IN_A_CLASS_PROPERTY);
 }
 
 #[test]
