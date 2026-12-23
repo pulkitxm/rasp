@@ -1532,7 +1532,11 @@ def measure(args):
         downloads.mkdir(parents=True, exist_ok=True)
         for entry in shard_of(chosen, args.shard):
             started = time.monotonic()
-            project(tools, results, entry, downloads.resolve())
+            try:
+                project(tools, results, entry, downloads.resolve())
+            except Exception as error:
+                results.add("projects", "comparison stopped, not fully compared", "n")
+                results.differ("projects", entry[0], f"comparison stopped: {error!r}"[:600])
             results.save(args.out)
             print(f"{entry[0]} {time.monotonic() - started:.0f} s", flush=True)
         results.data["complete"] = True
