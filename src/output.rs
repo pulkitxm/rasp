@@ -220,7 +220,12 @@ fn compact(out: &mut dyn Write, outcome: &Outcome) -> Result<()> {
         duration(outcome.duration)
     );
     if !outcome.skipped.is_empty() {
-        _ = write!(line, ", {} skipped", plural(outcome.skipped.len(), "file"));
+        _ = write!(
+            line,
+            ", {} skipped ({})",
+            plural(outcome.skipped.len(), "file"),
+            crate::skipped::by_reason(&outcome.skipped)
+        );
     }
     if !outcome.failed.is_empty() {
         _ = write!(

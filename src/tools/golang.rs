@@ -263,6 +263,9 @@ fn lint_module(module: &Module<'_>, root: &Path, sources: &[&PathBuf], linted: &
             return;
         }
     };
+    if vetted.has_no_packages && sources.is_empty() {
+        return;
+    }
     if module.online
         && let Some(line) = vetted.missing.remove(&Missing::Module)
     {

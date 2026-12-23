@@ -188,7 +188,7 @@ pub(crate) fn line(skipped: &[Skipped]) -> String {
     )
 }
 
-fn by_reason(skipped: &[Skipped]) -> String {
+pub(crate) fn by_reason(skipped: &[Skipped]) -> String {
     let mut counts: BTreeMap<&str, usize> = BTreeMap::new();
     for file in skipped {
         let reason = if file.said {

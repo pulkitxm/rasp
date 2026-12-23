@@ -136,11 +136,11 @@ impl Packages {
         left
     }
 
-    pub(super) fn named(&self, names: &[&str]) -> Left {
+    pub(super) fn named(&self, names: &[&str], why: &'static str) -> Left {
         self.0
             .iter()
             .filter(|package| names.contains(&package.plain_name()))
-            .map(|package| (package.dir.clone(), NOT_LOADED))
+            .map(|package| (package.dir.clone(), why))
             .collect()
     }
 }

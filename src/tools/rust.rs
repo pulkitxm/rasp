@@ -761,7 +761,11 @@ pub(crate) fn lint(root: &Path, files: &[PathBuf], online: bool) -> Result<Linte
         let trouble = trouble::of_manifest(&unknown.reason);
         let manifest = root.join(&unknown.path);
         let sources = of(&mut std::iter::once(&manifest));
-        settle(root, trouble, &unknown.path, &sources, &mut linted);
+        if let Trouble::Failed(_) = trouble {
+            linted.failed.push(unknown);
+        } else {
+            settle(root, trouble, &unknown.path, &sources, &mut linted);
+        }
     }
     for (workspace, manifests) in workspaces {
         let sources = of(&mut manifests.iter());

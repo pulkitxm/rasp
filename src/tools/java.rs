@@ -252,6 +252,7 @@ pub(crate) enum Engine {
 }
 
 fn run_java(
+    tool: &str,
     args: &[String],
     stdin: Option<&str>,
     dir: &Path,
@@ -262,7 +263,7 @@ fn run_java(
     let mut command = super::kotlin::jvm(java);
     _ = command.args(args).current_dir(dir);
     crate::child::output(&mut command, stdin, limits)
-        .map_err(|error| crate::child::blame(error, "java", java))
+        .map_err(|error| crate::child::blame(error, tool, java))
 }
 
 fn format_on_jvm(
@@ -285,7 +286,7 @@ fn format_on_jvm(
             .into_owned(),
     );
     command.extend(args.iter().cloned());
-    run_java(&command, stdin, dir, limits)
+    run_java("google-java-format", &command, stdin, dir, limits)
 }
 
 pub(crate) fn is_java(name: &str) -> bool {
@@ -734,6 +735,7 @@ fn run_checkstyle(
     ]);
     args.extend(sources.iter().cloned());
     run_java(
+        "checkstyle",
         &args,
         None,
         root,
@@ -810,6 +812,7 @@ fn pmd(root: &Path, sources: &[String], ruleset: &str) -> Result<Vec<Found>> {
     ];
     args.extend(sources.iter().cloned());
     let output = run_java(
+        "pmd",
         &args,
         None,
         root,

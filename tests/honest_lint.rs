@@ -413,6 +413,10 @@ fn a_linter_that_gives_no_answer_never_means_no_problems() {
                 format!(
                     "if [ \"$1\" = locate-project ]; then echo '{root}/Cargo.toml'; exit 0; fi\n{body}"
                 )
+            } else if variable == "JAVA" {
+                format!(
+                    "case \" $* \" in *\" -version \"*) echo 'openjdk version \"21.0.1\"' >&2; exit 0;; esac\n{body}"
+                )
             } else {
                 body.to_owned()
             };

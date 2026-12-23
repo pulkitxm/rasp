@@ -90,6 +90,7 @@ pub(super) struct Vetted {
     pub(super) missing: BTreeMap<Missing, String>,
     pub(super) left: Left,
     pub(super) all_left: Option<&'static str>,
+    pub(super) has_no_packages: bool,
 }
 
 impl Vetted {
@@ -128,7 +129,11 @@ impl Vetted {
                 .into_iter()
                 .map(|error| compile_error(root, module, error)),
         );
-        self.problems.extend(said.problems);
+        for problem in said.problems {
+            if !self.problems.contains(&problem) {
+                self.problems.push(problem);
+            }
+        }
         for (missing, line) in said.missing {
             _ = self.missing.entry(missing).or_insert(line);
         }
@@ -171,6 +176,7 @@ pub(super) fn vet(module: &Module<'_>, root: &Path) -> Result<Vetted> {
         return Ok(vetted);
     }
     if vetted.is_silent() {
+        vetted.has_no_packages = no_packages;
         if !no_packages {
             vetted.problems.push(super::super::reason(&output));
         }
@@ -194,7 +200,12 @@ pub(super) fn vet(module: &Module<'_>, root: &Path) -> Result<Vetted> {
             let mut said = read(&output);
             broken.append(&mut said.broken);
             if !said.reached_packages {
-                vetted.left.extend(packages.named(names));
+                let why = said
+                    .missing
+                    .keys()
+                    .next()
+                    .map_or(NOT_LOADED, |missing| missing.reason());
+                vetted.left.extend(packages.named(names, why));
                 if output.status.success() || said == vet_output::Output::default() {
                     vetted.problems.push(super::super::reason(&output));
                 }
