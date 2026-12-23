@@ -46,6 +46,7 @@ pub use embedded::{
     object_prints_double_brace, root_wrapper, split_host_suffix,
 };
 pub use member_expression::{comments_leading_member, has_comments_leading_member};
+pub use return_or_throw_statement::has_argument_leading_comments;
 pub use semicolon::write_comments_before_closing_paren;
 pub use template::embed_hug;
 pub use union_type::{

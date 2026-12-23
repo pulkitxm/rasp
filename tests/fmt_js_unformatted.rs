@@ -2747,6 +2747,25 @@ new (a()
 x = (/* a */ /* c */ a?.b).c;
 ";
 
+const COMMENTS_ABOVE_A_RETURNED_ASSIGNMENT: &str = "function f() { return a
+// c
+.b = 1; }
+function f() { return (
+// c
+a = 1); }
+function f() { return (
+// c
+a = 1, b); }
+function f() { throw (
+// c
+a = 1); }
+function f() { return (a = 1); }
+function f() { throw a
+// c
+.b = 1; }
+function f() { return ( /* c */ a = 1); }
+";
+
 const SHORT_CHAINS: &str = "res.status(401).json({ aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa: 1, bbbbbbbbbbbbbbbbbbbbbbbbbbbbbb: 2 });
 const a = { b: jest.fn().mockReturnValue({ aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa: () => 1, bbbbbbbbbbbbbbbbbbbb: 2 }) };
 this.a(1).json({ aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa: 1, bbbbbbbbbbbbbbbbbbbbbbbbbbbbbb: 2 });
@@ -3718,6 +3737,11 @@ fn comments_stay_in_the_parentheses_of_an_optional_chain() {
 #[test]
 fn comments_leave_the_parentheses_of_an_optional_chain_in_javascript() {
     assert_matches_prettier("a.js", COMMENTS_IN_AN_OPTIONAL_CHAIN_IN_JS);
+}
+
+#[test]
+fn a_comment_above_a_returned_assignment_adds_one_pair_of_parentheses() {
+    assert_matches_prettier("a.ts", COMMENTS_ABOVE_A_RETURNED_ASSIGNMENT);
 }
 
 fn assert_keeps(name: &str, source: &str) {

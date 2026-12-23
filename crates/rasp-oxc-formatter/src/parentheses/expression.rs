@@ -8,8 +8,8 @@ use crate::{
     embed_context::is_html_placeholder,
     formatter::{JsFormatter, JsFormatterExt as _},
     print::{
-        BinaryLikeOperator, host_pipe, object_prints_double_brace, should_flatten,
-        unary_argument_takes_comment_parens,
+        BinaryLikeOperator, has_argument_leading_comments, host_pipe, object_prints_double_brace,
+        should_flatten, unary_argument_takes_comment_parens,
     },
     utils::{expression::ExpressionLeftSide, typecast::is_cast_target},
 };
@@ -711,6 +711,11 @@ impl NeedsParentheses<'_> for AstNode<'_, '_, AssignmentExpression<'_>> {
             // - `(a = b)[obj]` = parens needed for object
             #[expect(clippy::match_same_arms)]
             AstNodes::ComputedMemberExpression(_) => true,
+            // The statement adds them itself to keep a comment in front of the assignment
+            AstNodes::ReturnStatement(it) => {
+                !it.argument().is_some_and(|it| has_argument_leading_comments(&it, f))
+            }
+            AstNodes::ThrowStatement(it) => !has_argument_leading_comments(&it.argument(), f),
             // For statements, no parens needed in initializer or update sections:
             // - `for (a = 1; ...; a = 2) {}` = both assignments don't need parens
             AstNodes::ForStatement(stmt) => {
