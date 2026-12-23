@@ -4,12 +4,12 @@
 )]
 
 use std::collections::{BTreeMap, BTreeSet};
-use std::io::ErrorKind;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
 use anyhow::{Context as _, Result, bail};
 
 use super::super::report::{Issue, Kind};
+use crate::write::Seen;
 
 type Export<'a> = ((u32, u32), &'a str);
 
@@ -23,7 +23,7 @@ pub(crate) struct Removal {
 
 #[derive(Debug, Default)]
 pub(crate) struct Plan {
-    pub(crate) files: Vec<(PathBuf, Option<u64>)>,
+    pub(crate) files: Vec<(PathBuf, Seen)>,
     pub(crate) exports: Vec<Removal>,
     pub(crate) dependencies: Vec<(PathBuf, String, String)>,
     pub(crate) kept: Vec<&'static str>,
@@ -161,24 +161,11 @@ impl Plan {
             }
         }
         for (file, seen) in self.files.iter().filter(|_| remove_files && wants("files")) {
-            match remove(file, *seen) {
+            match seen.remove(file) {
                 Ok(()) => applied.files += 1,
                 Err(error) => applied.left.push(format!("{} ({error})", file.display())),
             }
         }
         Ok(applied)
     }
-}
-
-fn remove(file: &Path, seen: Option<u64>) -> std::io::Result<()> {
-    match (std::fs::read(file), seen) {
-        (Ok(text), Some(seen)) if digest(&text) == seen => crate::write::take_away(file, text),
-        (Err(error), None) if error.kind() == ErrorKind::NotFound => std::fs::remove_file(file),
-        (Err(error), _) => Err(error),
-        _ => Err(crate::write::changed()),
-    }
-}
-
-pub(crate) fn digest(text: &[u8]) -> u64 {
-    twox_hash::XxHash3_64::oneshot(text)
 }

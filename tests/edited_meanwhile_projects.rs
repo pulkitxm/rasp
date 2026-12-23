@@ -245,6 +245,74 @@ fn an_edit_that_does_not_change_the_hooks_keeps_the_old_files() {
 }
 
 #[test]
+fn old_hooks_that_stay_are_all_named_and_git_stops_using_them() {
+    let dir = project(&[
+        ("rasp.toml", "preset = \"strict\"\n"),
+        (".husky/pre-commit", ". ./.husky/common.sh\ncargo test\n"),
+        (".husky/common.sh", "set -e\n"),
+        (".husky/_/pre-commit", "#!/bin/sh\n"),
+    ]);
+    let path = || {
+        let mut command = Command::new("git");
+        _ = command.current_dir(dir.path()).env_remove("GIT_DIR");
+        command
+    };
+    let set = path()
+        .args(["config", "core.hooksPath", ".husky/_"])
+        .status();
+    assert!(set.unwrap().success());
+    let output = pause::rasp(
+        dir.path(),
+        &["hooks", "migrate", "--remove-sources"],
+        Some(&|| {
+            fs::write(dir.path().join(".husky/common.sh"), "set -eu\n").unwrap();
+            fs::write(dir.path().join(".husky/new.sh"), "new\n").unwrap();
+        }),
+    );
+    let said = said(&output);
+    assert!(!output.status.success(), "{said}");
+    assert!(said.contains(".husky/common.sh ("), "{said}");
+    assert!(said.contains(".husky/new.sh ("), "{said}");
+    assert!(!dir.path().join(".husky/pre-commit").exists(), "{said}");
+    let set = path().args(["config", "core.hooksPath"]).output().unwrap();
+    assert!(set.stdout.is_empty(), "{said}");
+}
+
+#[cfg(unix)]
+#[test]
+fn links_are_removed_with_the_files_they_name() {
+    use std::os::unix::fs::symlink;
+
+    let dir = project(&[
+        ("rasp.toml", "preset = \"strict\"\n"),
+        (".husky/pre-commit", "cargo test\n"),
+        (".husky/aaa", "a\n"),
+        (".husky/x", "x\n"),
+    ]);
+    symlink("aaa", dir.path().join(".husky/zz")).unwrap();
+    symlink("x", dir.path().join(".husky/b")).unwrap();
+    let output = pause::rasp(dir.path(), &["hooks", "migrate", "--remove-sources"], None);
+    assert!(output.status.success(), "{}", said(&output));
+    assert!(!dir.path().join(".husky").exists(), "{}", said(&output));
+
+    let dir = project(&[
+        ("package.json", "{\"name\":\"a\",\"main\":\"index.js\"}\n"),
+        ("index.js", "console.log(1);\n"),
+        ("real.js", "export const a = 1;\n"),
+    ]);
+    symlink("real.js", dir.path().join("zlink.js")).unwrap();
+    symlink("real.js", dir.path().join("alink.js")).unwrap();
+    let args = ["deadcode", "--fix", "--allow-remove-files"];
+    let output = pause::rasp(dir.path(), &args, None);
+    let said = said(&output);
+    assert!(!said.contains("cannot remove"), "{said}");
+    for file in ["real.js", "zlink.js", "alink.js"] {
+        assert!(!dir.path().join(file).is_symlink(), "{file}: {said}");
+        assert!(!dir.path().join(file).exists(), "{file}: {said}");
+    }
+}
+
+#[test]
 fn agent_files_that_somebody_edits_are_not_removed() {
     let dir = project(&[]);
     let added = pause::rasp(dir.path(), &["init", "--agents", "claude"], None);

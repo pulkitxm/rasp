@@ -435,3 +435,135 @@ fn a_staged_file_that_was_deleted_leaves_nothing_behind() {
     assert_eq!(git(dir, &["show", ":b.txt"]), "one\n");
     nothing_left(dir);
 }
+
+#[test]
+fn a_save_that_a_filter_hides_from_git_is_kept() {
+    for (hook_ends, unstaged) in [("exit 1", "line 13\n"), ("exit 0", "line 13\noutput OLD\n")] {
+        let dir = project("sh ./hook.sh", &[STRIP], "*.nb filter=strip -text\n");
+        let dir = dir.path();
+        put(dir, "a.nb", &lines());
+        commit_all(dir);
+        let staged = lines().replace("line 12\n", "line twelve\n");
+        put(dir, "a.nb", &staged);
+        stage(dir, "a.nb");
+        let unstaged = [&staged, unstaged].concat();
+        put(dir, "a.nb", &unstaged);
+        let typed = [&staged, "output HOURS\n"].concat();
+        put(dir, "typed", &typed);
+        put(dir, "hook.sh", &format!("cp typed a.nb\n{hook_ends}\n"));
+        let out = hook(dir);
+        let stderr = String::from_utf8_lossy(&out.stderr);
+        assert_eq!(get(dir, "a.nb"), unstaged, "{stderr}");
+        assert_eq!(kept(dir), [typed], "{stderr}");
+        assert!(stderr.contains("rasp-kept"), "{stderr}");
+        assert!(!out.status.success(), "{stderr}");
+    }
+}
+
+#[test]
+fn a_save_while_the_files_are_set_aside_that_a_filter_hides_is_kept() {
+    let dir = project(
+        "touch ran",
+        &[STRIP, ("filter.slow.smudge", "sh ./slow.sh")],
+        "*.nb filter=strip -text\n*.z filter=slow -text\n",
+    );
+    let dir = dir.path();
+    put(dir, "slow.sh", "cat\n");
+    let staged = lines().replace("line 2\n", "line two\n");
+    let unstaged = [&staged, "line 13\n"].concat();
+    for text in [&lines(), &staged] {
+        for file in ["a.nb", "b.z"] {
+            put(dir, file, text);
+        }
+        commit_or_stage(dir, *text == staged);
+    }
+    for file in ["a.nb", "b.z"] {
+        put(dir, file, &unstaged);
+    }
+    let typed = [&staged, "output HOURS\n"].concat();
+    put(dir, "typed", &typed);
+    put(dir, "slow.sh", "cat\ncp typed a.nb\n");
+    let out = hook(dir);
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert!(!out.status.success(), "{stderr}");
+    assert!(!dir.join("ran").exists(), "{stderr}");
+    assert_eq!(get(dir, "a.nb"), unstaged, "{stderr}");
+    assert_eq!(get(dir, "b.z"), unstaged, "{stderr}");
+    assert_eq!(kept(dir), [typed], "{stderr}");
+}
+
+fn commit_or_stage(dir: &Path, only_stage: bool) {
+    if only_stage {
+        stage(dir, ".");
+    } else {
+        commit_all(dir);
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn a_partly_staged_link_and_a_name_like_a_git_stage_come_back() {
+    use std::os::unix::fs::symlink;
+
+    let dir = project("true", &[], "*.txt text eol=crlf\n");
+    let dir = dir.path();
+    put(dir, "a.txt", "other\n");
+    put(dir, "0:a.txt", &lines());
+    symlink("one", dir.join("link")).unwrap();
+    commit_all(dir);
+    put(dir, "0:a.txt", &lines().replace("line 2\n", "line two\n"));
+    std::fs::remove_file(dir.join("link")).unwrap();
+    symlink("two", dir.join("link")).unwrap();
+    stage(dir, "0:a.txt");
+    stage(dir, "link");
+    let unstaged = lines().replace("line 9\n", "line nine\n");
+    put(dir, "0:a.txt", &unstaged);
+    std::fs::remove_file(dir.join("link")).unwrap();
+    symlink("three", dir.join("link")).unwrap();
+    let out = hook(dir);
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert_eq!(out.status.code(), Some(0), "{stderr}");
+    assert_eq!(get(dir, "0:a.txt"), unstaged);
+    let link = std::fs::read_link(dir.join("link")).unwrap();
+    assert_eq!(link.to_str(), Some("three"));
+    nothing_left(dir);
+}
+
+#[test]
+fn a_staged_file_in_a_folder_that_was_deleted_leaves_no_folder() {
+    let dir = project("true", &[], "");
+    let dir = dir.path();
+    std::fs::create_dir_all(dir.join("sub/deep")).unwrap();
+    put(dir, "sub/deep/b.txt", "one\n");
+    stage(dir, "sub/deep/b.txt");
+    std::fs::remove_dir_all(dir.join("sub")).unwrap();
+    let out = hook(dir);
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert_eq!(out.status.code(), Some(0), "{stderr}");
+    assert!(!dir.join("sub").exists(), "{stderr}");
+    nothing_left(dir);
+}
+
+#[test]
+fn a_file_in_the_place_of_a_staged_folder_is_left_alone() {
+    let dir = project("touch ran", &[], "");
+    let dir = dir.path();
+    put(dir, "a.txt", &lines());
+    commit_all(dir);
+    put(dir, "a.txt", "staged\n");
+    std::fs::create_dir_all(dir.join("d")).unwrap();
+    put(dir, "d/x", "hi\n");
+    stage(dir, "a.txt");
+    stage(dir, "d/x");
+    put(dir, "a.txt", "unstaged\n");
+    std::fs::remove_dir_all(dir.join("d")).unwrap();
+    put(dir, "d", "file\n");
+    let out = hook(dir);
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert!(!out.status.success(), "{stderr}");
+    assert!(stderr.contains("is not a folder any more"), "{stderr}");
+    assert!(!dir.join("ran").exists(), "{stderr}");
+    assert_eq!(get(dir, "d"), "file\n");
+    assert_eq!(get(dir, "a.txt"), "unstaged\n");
+    nothing_left(dir);
+}

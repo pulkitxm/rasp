@@ -23,6 +23,28 @@ impl Content {
             fs::read(path).ok().map(Self::Text)
         }
     }
+
+    fn is(&self, staged: &[u8]) -> bool {
+        match self {
+            Self::Text(text) => text == staged,
+            Self::Link(target) => *target == git::name(staged),
+        }
+    }
+
+    fn is_but_for_line_ends(&self, staged: &[u8]) -> bool {
+        match self {
+            Self::Text(text) => unix_lines(text).eq(unix_lines(staged)),
+            Self::Link(_) => self.is(staged),
+        }
+    }
+}
+
+fn unix_lines(text: &[u8]) -> impl Iterator<Item = &u8> {
+    let next = text.iter().skip(1).map(Some).chain([None]);
+    text.iter()
+        .zip(next)
+        .filter(|&(byte, next)| *byte != b'\r' || next != Some(&b'\n'))
+        .map(|(byte, _)| byte)
 }
 
 type Known = BTreeMap<String, Content>;
@@ -39,6 +61,7 @@ pub(crate) struct Unstaged {
     top: PathBuf,
     dir: PathBuf,
     kept: Vec<Kept>,
+    made: Vec<PathBuf>,
 }
 
 #[derive(Debug, Default)]
@@ -57,6 +80,7 @@ pub(crate) fn set_aside(top: &Path, files: &[String]) -> Result<Unstaged> {
         top: top.to_owned(),
         dir: dir(top)?,
         kept: Vec::new(),
+        made: Vec::new(),
     };
     if let Err(error) = unstaged.swap(files) {
         let known = unstaged.known();
@@ -96,6 +120,22 @@ impl Unstaged {
             let from = self.top.join(file);
             let at = self.dir.join(file);
             let there = from.symlink_metadata().is_ok();
+            let folders: Vec<&Path> = from
+                .ancestors()
+                .skip(1)
+                .take_while(|folder| *folder != self.top)
+                .collect();
+            if let Some(blocking) = folders
+                .iter()
+                .find(|folder| folder.symlink_metadata().is_ok() && !folder.is_dir())
+            {
+                bail!(
+                    "{} is not a folder any more, but {file} is staged; stage that change too or unstage {file}, then commit again",
+                    blocking.display()
+                );
+            }
+            let missing = folders.iter().filter(|folder| !folder.exists());
+            self.made.extend(missing.map(|folder| folder.to_path_buf()));
             if there {
                 move_file(&from, &at)?;
             }
@@ -122,52 +162,33 @@ impl Unstaged {
     }
 
     fn saved_meanwhile(&mut self) -> Vec<String> {
-        let differing = self.differing();
         let mut saved = Vec::new();
         for kept in &mut self.kept {
-            let is_same = differing.as_ref().map_or_else(
-                |_| matches!(kept.staged, Some(Content::Link(_))),
-                |files| !files.contains(&kept.file),
-            );
-            if is_same && kept.staged.is_some() {
-                continue;
-            }
-            let object = format!(":{}", kept.file);
-            let staged = git::output(&self.top, &["cat-file", "--filters", &object]);
-            let staged = staged.ok().map(Content::Text);
-            if staged.is_none() || staged != kept.staged {
+            let staged = staged(&self.top, &kept.file);
+            let is_staged = staged.as_ref().is_some_and(|staged| {
+                kept.staged
+                    .as_ref()
+                    .is_some_and(|content| content.is(staged))
+            });
+            if !is_staged {
                 saved.push(kept.file.clone());
-                kept.staged = staged;
+                kept.staged = staged.map(Content::Text);
             }
         }
         saved
     }
 
-    fn differing(&self) -> Result<Vec<String>> {
-        let mut args = vec!["diff", "--name-only", "-z", "--"];
-        args.extend(self.kept.iter().map(|kept| kept.file.as_str()));
-        git::paths(&self.top, &args)
-    }
-
     fn known(&self) -> Known {
-        let mut known: Known = self
-            .kept
+        self.kept
             .iter()
             .filter_map(|kept| {
                 let now = Content::of(&self.top.join(&kept.file))?;
-                (kept.staged.as_ref() != Some(&now)).then(|| (kept.file.clone(), now))
+                let is_known = kept.staged.as_ref() != Some(&now)
+                    && staged(&self.top, &kept.file)
+                        .is_some_and(|staged| now.is_but_for_line_ends(&staged));
+                is_known.then(|| (kept.file.clone(), now))
             })
-            .collect();
-        if known.is_empty() {
-            return known;
-        }
-        let Ok(differing) = self.differing() else {
-            return Known::new();
-        };
-        for file in differing {
-            drop(known.remove(&file));
-        }
-        known
+            .collect()
     }
 
     fn room(&self) -> Result<(PathBuf, PathBuf)> {
@@ -198,6 +219,9 @@ impl Unstaged {
                 back.failed.push(format!("{} ({error:#})", at.display()));
             }
             drop(fs::remove_dir(place));
+        }
+        for folder in &self.made {
+            drop(fs::remove_dir(folder));
         }
         drop(fs::remove_dir(room));
         drop(fs::remove_dir(folder));
@@ -313,6 +337,11 @@ impl Kept {
         fs::set_permissions(&now, at.metadata()?.permissions())?;
         Ok(())
     }
+}
+
+fn staged(top: &Path, file: &str) -> Option<Vec<u8>> {
+    let object = format!(":0:{file}");
+    git::output(top, &["cat-file", "--filters", &object]).ok()
 }
 
 fn earlier(rooms: &Path, other: &Path, now: &Content) -> Option<PathBuf> {

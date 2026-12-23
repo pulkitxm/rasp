@@ -30,6 +30,7 @@ use self::parse::{ExportKind, Import, ImportGlob, Module, ReExportKind};
 use self::plugins::Plugin;
 use super::glob::{Patterns, absolute, base_dir};
 use super::report::{Issue, Kind, Position};
+use crate::write::Seen;
 
 const PLATFORMS: &[&str] = &["native", "ios", "android", "web", "windows", "macos"];
 
@@ -2742,8 +2743,11 @@ pub(crate) fn analyze(root: &Path, options: &Options) -> Result<Analysis> {
                     continue;
                 }
             }
-            let seen = options.remove_files.then(|| std::fs::read(path).ok());
-            let seen = seen.flatten().map(|text| fix::digest(&text));
+            let seen = if options.remove_files {
+                Seen::at(path)
+            } else {
+                Seen::Unread
+            };
             plan.files.push((path.clone(), seen));
             issues.push(Issue {
                 kind: Kind::Files,

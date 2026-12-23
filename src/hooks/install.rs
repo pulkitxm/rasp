@@ -3,7 +3,7 @@ use std::io::Write as _;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
-use anyhow::{Context as _, Result};
+use anyhow::{Context as _, Result, bail};
 use serde_json::json;
 
 use super::config::{GIT_HOOKS, Hooks};
@@ -108,6 +108,12 @@ pub(crate) fn install(force: bool) -> Result<ExitCode> {
         if path.exists() && !managed(&path) {
             if force {
                 let backup = backup_of(&path);
+                if backup.symlink_metadata().is_ok() {
+                    bail!(
+                        "{} is an older hook that rasp kept; move or delete it first, so that your {name} hook can be kept there",
+                        shown(&top, &backup)
+                    );
+                }
                 rasp_write::move_new(&path, &backup).with_context(|| {
                     format!("cannot move your {name} hook to {}", shown(&top, &backup))
                 })?;

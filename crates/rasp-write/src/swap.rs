@@ -2,7 +2,7 @@ use std::borrow::Cow;
 use std::ffi::OsStr;
 use std::fs::File;
 use std::io::{self, ErrorKind, Read as _, Seek as _, Write as _};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use tempfile::{NamedTempFile, TempPath};
 
@@ -128,7 +128,7 @@ impl Swap<'_> {
         staged.disable_cleanup(true);
         (self.pause)(Point::Swapped);
         let swapped = if self.read.is_none() || self.is_untouched(&staged) {
-            platform::discard(&staged);
+            drop(platform::discard(&staged));
             Swapped::Done
         } else {
             self.give_back(staged)
@@ -221,7 +221,7 @@ impl Swap<'_> {
                 if round > 0 {
                     break;
                 }
-                platform::discard(&edit);
+                drop(platform::discard(&edit));
                 return Swapped::Touched;
             }
             let Ok(placed) = placed else {
@@ -266,18 +266,24 @@ pub(crate) fn keep(target: &Path, mut edit: TempPath, why: &str) -> io::Error {
     kept(&edit, why)
 }
 
-pub(crate) fn take_out(path: &Path, read: &[u8], pause: &dyn Fn(Point)) -> io::Result<()> {
-    let is_read = |path: &Path| platform::open_alone(path).map(|file| holds(&file, read));
+pub(crate) fn old_name(folder: &Path) -> io::Result<PathBuf> {
+    let spare = beside(folder, |_| {})?;
+    Ok(spare.path().with_extension("old"))
+}
+
+pub(crate) fn take_out(
+    path: &Path,
+    is_read: &dyn Fn(&Path) -> io::Result<bool>,
+    pause: &dyn Fn(Point),
+) -> io::Result<()> {
     if !is_read(path)? {
         return Err(io::Error::other(CHANGED));
     }
     pause(Point::Checked);
-    let spare = beside(parent(path), |_| {})?;
-    let out = spare.path().with_extension("old");
+    let out = old_name(parent(path))?;
     platform::move_new(path, &out)?;
     if is_read(&out).unwrap_or(false) {
-        platform::discard(&out);
-        return Ok(());
+        return platform::discard(&out).map_err(|error| kept(&out, &error.to_string()));
     }
     if platform::move_new(&out, path).is_ok() {
         return Err(io::Error::other(CHANGED));
@@ -287,12 +293,12 @@ pub(crate) fn take_out(path: &Path, read: &[u8], pause: &dyn Fn(Point)) -> io::R
     Err(keep(path, edit, CHANGED))
 }
 
-fn kept(place: &Path, why: &str) -> io::Error {
+pub(crate) fn kept(place: &Path, why: &str) -> io::Error {
     let place = place.display();
     io::Error::other(format!("{why}; a text that rasp took out is in {place}"))
 }
 
-fn holds(mut file: &File, text: &[u8]) -> bool {
+pub(crate) fn holds(mut file: &File, text: &[u8]) -> bool {
     let mut part = vec![0; PART.min(text.len() + 1)];
     let mut left = text;
     loop {
@@ -727,7 +733,8 @@ mod tests {
     #[test]
     fn a_file_that_is_edited_right_before_it_is_removed_stays() {
         let (folder, path) = file();
-        let removed = take_out(&path, OLD.as_bytes(), &|_| save_beside(&path, EDIT));
+        let is_old = |path: &Path| fs::read_to_string(path).map(|text| text == OLD);
+        let removed = take_out(&path, &is_old, &|_| save_beside(&path, EDIT));
         assert_eq!(removed.unwrap_err().to_string(), super::CHANGED);
         assert_eq!(fs::read_to_string(&path).unwrap(), EDIT);
         assert_eq!(names(&folder), ["a.txt"]);

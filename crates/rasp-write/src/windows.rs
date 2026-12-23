@@ -144,8 +144,12 @@ pub(crate) const fn same_owner(_: &Metadata, _: &Metadata) -> bool {
     true
 }
 
-pub(crate) fn discard(old: &Path) {
-    drop(insist(is_busy_or_denied, || std::fs::remove_file(old)));
+pub(crate) fn discard(old: &Path) -> io::Result<()> {
+    insist(is_busy_or_denied, || std::fs::remove_file(old))
+}
+
+pub(crate) fn link_to(_: &Path, _: &Path) -> io::Result<()> {
+    Err(io::ErrorKind::CrossesDevices.into())
 }
 
 pub(crate) fn exchange(staged: &mut TempPath, target: &Path) -> io::Result<Exchange> {
@@ -193,7 +197,7 @@ pub(crate) fn move_new(from: &Path, to: &Path) -> io::Result<()> {
         return Err(io::ErrorKind::InvalidInput.into());
     };
     insist(is_busy_or_denied, || {
-        winsafe::MoveFile(from, to).map_err(os_error)
+        winsafe::MoveFileEx(from, Some(to), winsafe::co::MOVEFILE::default()).map_err(os_error)
     })
 }
 

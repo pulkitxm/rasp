@@ -214,8 +214,12 @@ fn link_new(from: &Path, to: &Path) -> io::Result<()> {
     }
 }
 
-pub(crate) fn discard(old: &Path) {
-    drop(std::fs::remove_file(old));
+pub(crate) fn discard(old: &Path) -> io::Result<()> {
+    std::fs::remove_file(old)
+}
+
+pub(crate) fn link_to(target: &Path, link: &Path) -> io::Result<()> {
+    std::os::unix::fs::symlink(target, link)
 }
 
 pub(crate) fn trade(edit: &mut TempPath, target: &Path) -> io::Result<Exchange> {

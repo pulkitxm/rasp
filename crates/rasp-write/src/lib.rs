@@ -22,6 +22,7 @@ use std::time::Duration;
 
 use tempfile::{NamedTempFile, PathPersistError, TempPath};
 
+use crate::pause::Point;
 use crate::platform::Seen;
 use crate::room::Rooms;
 use crate::swap::{CHANGED, Swap, Swapped};
@@ -104,31 +105,55 @@ pub fn update(path: &Path, read: impl AsRef<[u8]>, contents: impl AsRef<[u8]>) -
 pub fn remove(path: &Path, read: impl AsRef<[u8]>) -> io::Result<()> {
     let _writing = writing();
     let turn = Turn::take(whole(path));
-    swap::take_out(turn.path(), read.as_ref(), &pause::at)
+    let is_read =
+        |path: &Path| platform::open_alone(path).map(|file| swap::holds(&file, read.as_ref()));
+    swap::take_out(turn.path(), &is_read, &pause::at)
+}
+
+pub fn remove_link(path: &Path, target: &Path) -> io::Result<()> {
+    let _writing = writing();
+    let turn = Turn::take(whole(path));
+    let is_read = |path: &Path| std::fs::read_link(path).map(|now| now == target);
+    swap::take_out(turn.path(), &is_read, &pause::at)
 }
 
 pub fn move_new(from: &Path, to: &Path) -> io::Result<()> {
     let _writing = writing();
     let (from, to) = (whole(from), whole(to));
     match platform::move_new(&from, &to) {
-        Err(error) if error.kind() == ErrorKind::CrossesDevices => copy_new(&from, &to),
+        Err(error) if error.kind() == ErrorKind::CrossesDevices => copy_new(&from, &to, &pause::at),
         moved => moved,
     }
 }
 
-fn copy_new(from: &Path, to: &Path) -> io::Result<()> {
+fn copy_new(from: &Path, to: &Path, pause: &dyn Fn(Point)) -> io::Result<()> {
+    let out = swap::old_name(parent(from))?;
+    platform::move_new(from, &out)?;
+    pause(Point::Checked);
+    let Err(error) = copy_to_new(&out, to) else {
+        return platform::discard(&out).map_err(|error| swap::kept(&out, &error.to_string()));
+    };
+    match platform::move_new(&out, from) {
+        Ok(()) => Err(error),
+        Err(_) => Err(swap::kept(&out, &error.to_string())),
+    }
+}
+
+fn copy_to_new(from: &Path, to: &Path) -> io::Result<()> {
     let found = std::fs::symlink_metadata(from)?;
+    if found.is_symlink() {
+        return platform::link_to(&std::fs::read_link(from)?, to);
+    }
     if !found.is_file() {
         return Err(ErrorKind::CrossesDevices.into());
     }
-    let copy = beside(parent(to), |_| {})?.into_temp_path();
-    _ = std::fs::copy(from, &copy)?;
-    let written = File::options().append(true).open(&copy)?;
-    written.set_modified(found.modified()?)?;
-    settle(&written)?;
-    drop(written);
-    copy.persist_noclobber(to).map_err(|error| error.error)?;
-    std::fs::remove_file(from)
+    let mut copy = beside(parent(to), |_| {})?;
+    _ = io::copy(&mut File::open(from)?, copy.as_file_mut())?;
+    copy.as_file().set_modified(found.modified()?)?;
+    copy.as_file().set_permissions(found.permissions())?;
+    settle(copy.as_file())?;
+    drop(copy.persist_noclobber(to).map_err(|error| error.error)?);
+    Ok(())
 }
 
 fn whole(path: &Path) -> PathBuf {
@@ -324,3 +349,55 @@ fn permit(options: &mut OpenOptions, mode: u32) {
 
 #[cfg(not(unix))]
 const fn permit(_: &mut OpenOptions, _: u32) {}
+
+#[cfg(test)]
+mod tests {
+    use std::fs;
+
+    use super::{copy_new, pause};
+
+    #[test]
+    fn a_save_during_a_move_to_another_disk_stays() {
+        let folder = tempfile::tempdir().unwrap();
+        let (from, to) = (folder.path().join("a.txt"), folder.path().join("b.txt"));
+        fs::write(&from, "old").unwrap();
+        copy_new(&from, &to, &|_| fs::write(&from, "typed").unwrap()).unwrap();
+        assert_eq!(fs::read_to_string(&from).unwrap(), "typed");
+        assert_eq!(fs::read_to_string(&to).unwrap(), "old");
+        assert_eq!(fs::read_dir(folder.path()).unwrap().count(), 2);
+    }
+
+    #[test]
+    fn a_move_to_another_disk_that_fails_leaves_the_file() {
+        let folder = tempfile::tempdir().unwrap();
+        let (from, to) = (folder.path().join("a.txt"), folder.path().join("b.txt"));
+        fs::write(&from, "old").unwrap();
+        fs::write(&to, "taken").unwrap();
+        let error = copy_new(&from, &to, &pause::at).unwrap_err();
+        assert_eq!(error.kind(), std::io::ErrorKind::AlreadyExists);
+        assert_eq!(fs::read_to_string(&from).unwrap(), "old");
+        assert_eq!(fs::read_to_string(&to).unwrap(), "taken");
+        let error = copy_new(&from, &to, &|_| fs::write(&from, "typed").unwrap()).unwrap_err();
+        assert!(error.to_string().contains(".old"), "{error}");
+        assert_eq!(fs::read_to_string(&from).unwrap(), "typed");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_read_only_file_and_a_link_move_to_another_disk() {
+        use std::os::unix::fs::{PermissionsExt as _, symlink};
+
+        let folder = tempfile::tempdir().unwrap();
+        let (from, to) = (folder.path().join("a.txt"), folder.path().join("b.txt"));
+        fs::write(&from, "old").unwrap();
+        fs::set_permissions(&from, fs::Permissions::from_mode(0o555)).unwrap();
+        copy_new(&from, &to, &pause::at).unwrap();
+        let mode = fs::metadata(&to).unwrap().permissions().mode();
+        assert_eq!(mode & 0o777, 0o555);
+        symlink("nowhere", &from).unwrap();
+        let link = folder.path().join("link");
+        copy_new(&from, &link, &pause::at).unwrap();
+        assert_eq!(fs::read_link(&link).unwrap().to_str(), Some("nowhere"));
+        assert!(!from.is_symlink());
+    }
+}

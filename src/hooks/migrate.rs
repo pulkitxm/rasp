@@ -1,3 +1,4 @@
+use std::collections::BTreeMap;
 use std::fmt::Write as _;
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
@@ -11,6 +12,7 @@ use super::config::GIT_HOOKS;
 use super::config::{Conventional, HookCommand, HookConfig, Hooks, Skip, SkipWhen};
 use super::git;
 use crate::config;
+use crate::write::Seen;
 
 #[derive(Debug)]
 enum Source {
@@ -980,7 +982,7 @@ pub(crate) fn render(hooks: &Hooks) -> Result<String> {
 }
 
 struct Snapshot {
-    files: Vec<(PathBuf, Option<Vec<u8>>)>,
+    files: Vec<(PathBuf, Seen)>,
     folders: Vec<PathBuf>,
 }
 
@@ -1003,33 +1005,34 @@ impl Snapshot {
                 left.extend(entries.map(|entry| entry.path()));
                 taken.folders.push(path);
             } else {
-                let text = std::fs::read(&path).ok();
-                taken.files.push((path, text));
+                let seen = Seen::at(&path);
+                taken.files.push((path, seen));
             }
         }
         taken
     }
 
-    fn remove(&self, top: &Path) -> Vec<String> {
-        let mut left = Vec::new();
-        for (path, text) in &self.files {
-            let removed = text.as_ref().map_or_else(
-                || std::fs::remove_file(path),
-                |text| crate::write::take_away(path, text),
-            );
-            if let Err(error) = removed
+    fn remove(&self) -> BTreeMap<PathBuf, String> {
+        let mut left = BTreeMap::new();
+        for (path, seen) in &self.files {
+            if let Err(error) = seen.remove(path)
                 && error.kind() != std::io::ErrorKind::NotFound
             {
-                left.push(format!("{} ({error})", shown(top, path)));
+                drop(left.insert(path.clone(), error.to_string()));
             }
         }
         for folder in self.folders.iter().rev() {
-            if let Err(error) = std::fs::remove_dir(folder)
-                && error.kind() != std::io::ErrorKind::NotFound
-                && left.is_empty()
-            {
-                left.push(format!("{} ({error})", shown(top, folder)));
+            let Err(error) = std::fs::remove_dir(folder) else {
+                continue;
+            };
+            let entries = std::fs::read_dir(folder).into_iter().flatten().flatten();
+            let mut inside: Vec<PathBuf> = entries.map(|entry| entry.path()).collect();
+            if inside.is_empty() && error.kind() != std::io::ErrorKind::NotFound {
+                drop(left.insert(folder.clone(), error.to_string()));
             }
+            inside.retain(|path| !self.folders.contains(path) && !left.contains_key(path));
+            let new = "it was created while rasp was running";
+            left.extend(inside.into_iter().map(|path| (path, new.to_owned())));
         }
         left
     }
@@ -1041,17 +1044,31 @@ fn cleanup(
     snapshot: &Snapshot,
     out: &mut impl std::io::Write,
 ) -> Result<()> {
-    let left = snapshot.remove(top);
-    if !left.is_empty() {
-        bail!(
-            "the hooks are imported, but these old files are still there: {}; compare them with the new hooks and remove them yourself",
-            left.join(", ")
-        );
+    let left = snapshot.remove();
+    let unset = forget(top, sources, out);
+    if left.is_empty() {
+        return unset;
     }
+    let left: Vec<String> = left
+        .iter()
+        .map(|(path, why)| format!("{} ({why})", shown(top, path)))
+        .collect();
+    let told = format!(
+        "the hooks are imported, but these old files are still there: {}; compare them with the new hooks and remove them yourself",
+        left.join(", ")
+    );
+    match unset {
+        Ok(()) => bail!(told),
+        Err(error) => Err(error.context(told)),
+    }
+}
+
+fn forget(top: &Path, sources: &[Source], out: &mut impl std::io::Write) -> Result<()> {
     let mut package_keys = Vec::new();
     let mut prepare = false;
     for source in sources {
         match source {
+            Source::Path(path) if path.symlink_metadata().is_ok() => {}
             Source::Path(path) => writeln!(out, "removed {}", shown(top, path))?,
             Source::PackageKey(key) => package_keys.push(*key),
             Source::PrepareScript => prepare = true,
