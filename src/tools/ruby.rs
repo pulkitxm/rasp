@@ -724,6 +724,7 @@ fn fix_chunk(root: &Path, dir: &Path, files: &[&PathBuf], fixed: &mut Fixed) -> 
         })
         .collect();
     let output = run_in(scratch.path(), Mode::Fix, &args, None, dir, limits)?;
+    let mut corrections = Vec::new();
     for report in std::fs::read_dir(&reports)? {
         let report = report?.path();
         if report.extension().is_none() {
@@ -733,12 +734,13 @@ fn fix_chunk(root: &Path, dir: &Path, files: &[&PathBuf], fixed: &mut Fixed) -> 
                         "{} was not fixed, because it is written in {encoding} and RuboCop would save it as UTF-8",
                         crate::engine::relative(root, &correction.path)
                     )),
-                    None => fixed.save([correction]),
+                    None => corrections.push(correction),
                 },
                 Err(error) => fixed.fail(error),
             }
         }
     }
+    fixed.save(corrections);
     for (path, before) in texts.into_values() {
         if std::fs::read(&path).is_ok_and(|now| now != before) {
             fixed.fail(anyhow::anyhow!(

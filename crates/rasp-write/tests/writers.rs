@@ -1,0 +1,202 @@
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::time::{Duration, SystemTime};
+
+use rasp_write::Writers;
+use tempfile::TempDir;
+
+const OLD: &str = "a long original text";
+
+fn repository(files: usize) -> (TempDir, Vec<PathBuf>) {
+    let folder = tempfile::tempdir().unwrap();
+    fs::create_dir(folder.path().join(".git")).unwrap();
+    fs::write(folder.path().join(".git/HEAD"), "ref: refs/heads/main\n").unwrap();
+    let paths: Vec<PathBuf> = (0..files)
+        .map(|n| folder.path().join(format!("{} f/{n}.txt", n % 7)))
+        .collect();
+    for path in &paths {
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(path, OLD).unwrap();
+    }
+    (folder, paths)
+}
+
+fn everything(folder: &Path) -> Vec<PathBuf> {
+    let mut found = Vec::new();
+    for entry in fs::read_dir(folder).unwrap() {
+        let path = entry.unwrap().path();
+        if path.is_dir() {
+            found.extend(everything(&path));
+        }
+        found.push(path);
+    }
+    found.sort();
+    found
+}
+
+fn save(paths: &[PathBuf]) -> Vec<rasp_write::Unsaved> {
+    let writers = Writers::default();
+    for path in paths {
+        writers.update(path, OLD, "new");
+    }
+    writers.finish()
+}
+
+fn texts(paths: &[PathBuf]) -> Vec<String> {
+    paths
+        .iter()
+        .map(|path| fs::read_to_string(path).unwrap())
+        .collect()
+}
+
+fn forgotten(path: &Path) {
+    let old = SystemTime::now() - Duration::from_hours(1);
+    let file = if path.is_dir() {
+        fs::File::open(path)
+    } else {
+        fs::OpenOptions::new().write(true).open(path)
+    };
+    file.unwrap().set_modified(old).unwrap();
+}
+
+#[test]
+fn all_files_are_replaced_and_nothing_is_left() {
+    let (folder, paths) = repository(3000);
+    let before = everything(folder.path());
+    assert!(save(&paths).is_empty());
+    assert_eq!(everything(folder.path()), before);
+    assert!(texts(&paths).iter().all(|text| text == "new"));
+}
+
+#[test]
+fn writers_that_are_dropped_finish_their_work() {
+    let (folder, paths) = repository(200);
+    let before = everything(folder.path());
+    let writers = Writers::default();
+    for path in &paths {
+        writers.update(path, OLD, "new");
+    }
+    drop(writers);
+    assert_eq!(everything(folder.path()), before);
+    assert!(texts(&paths).iter().all(|text| text == "new"));
+}
+
+#[test]
+fn every_file_that_changed_since_it_was_read_is_named_and_left_alone() {
+    let (_folder, paths) = repository(300);
+    let edited = [&paths[7], &paths[150], &paths[299]];
+    for path in edited {
+        fs::write(path, "saved by an edit.r").unwrap();
+    }
+    fs::remove_file(&paths[8]).unwrap();
+    let unsaved = save(&paths);
+    let mut named: Vec<&PathBuf> = unsaved.iter().map(|unsaved| &unsaved.path).collect();
+    named.sort();
+    let mut expected = vec![&paths[7], &paths[8], &paths[150], &paths[299]];
+    expected.sort();
+    assert_eq!(named, expected);
+    for path in edited {
+        assert_eq!(fs::read_to_string(path).unwrap(), "saved by an edit.r");
+    }
+    assert!(!paths[8].exists());
+    let changed =
+        |unsaved: &&rasp_write::Unsaved| unsaved.error.to_string().contains("changed while");
+    assert_eq!(unsaved.iter().filter(changed).count(), 3);
+    let deleted = unsaved.iter().find(|unsaved| unsaved.path == paths[8]);
+    assert_eq!(
+        deleted.unwrap().error.to_string(),
+        "the file was deleted while rasp was running"
+    );
+}
+
+#[test]
+fn a_folder_without_git_works_too() {
+    let folder = tempfile::tempdir().unwrap();
+    fs::create_dir(folder.path().join(".git")).unwrap();
+    let path = folder.path().join("a.txt");
+    fs::write(&path, OLD).unwrap();
+    assert!(save(std::slice::from_ref(&path)).is_empty());
+    assert_eq!(fs::read_to_string(&path).unwrap(), "new");
+    assert_eq!(everything(folder.path()).len(), 2);
+}
+
+#[test]
+fn what_a_killed_run_left_is_removed_and_a_running_one_is_kept() {
+    let (folder, paths) = repository(1);
+    let rooms = folder.path().join(".git/rasp-staged");
+    let room = |name: &str| {
+        fs::create_dir_all(rooms.join(name)).unwrap();
+        fs::write(rooms.join(name).join(".rasp-abc.tmp"), "half").unwrap();
+        rooms.join(name)
+    };
+    let hold = |name: &str| fs::File::create(room(name).join("lock")).unwrap();
+    drop(hold("killed"));
+    let running = hold("running");
+    running.lock().unwrap();
+    let starting = room("starting");
+    #[cfg(unix)]
+    let without_lock = room("without a lock");
+    #[cfg(unix)]
+    forgotten(&without_lock);
+    rasp_write::sweep(paths[0].parent().unwrap());
+    assert!(!rooms.join("killed").exists());
+    #[cfg(unix)]
+    assert!(!without_lock.exists());
+    assert!(starting.exists());
+    assert!(rooms.join("running/.rasp-abc.tmp").exists());
+    assert!(save(&paths).is_empty());
+    assert!(rooms.join("running/.rasp-abc.tmp").exists());
+}
+
+#[test]
+fn only_an_old_text_beside_a_file_is_forgotten() {
+    let folder = tempfile::tempdir().unwrap();
+    let staged = folder.path().join(".rasp-aB3xY9.tmp");
+    fs::write(&staged, "half").unwrap();
+    rasp_write::forget(&staged);
+    assert!(staged.exists());
+    forgotten(&staged);
+    rasp_write::forget(&staged);
+    assert!(!staged.exists());
+}
+
+#[test]
+fn all_hard_links_of_a_file_are_replaced_in_one_run() {
+    let (folder, mut paths) = repository(1);
+    for n in 0..5 {
+        let link = folder.path().join(format!("link{n}.txt"));
+        fs::hard_link(&paths[0], &link).unwrap();
+        paths.push(link);
+    }
+    let other = folder.path().join("other.txt");
+    fs::hard_link(&paths[0], &other).unwrap();
+    let unsaved = save(&paths);
+    assert!(unsaved.is_empty(), "{unsaved:?}");
+    assert!(texts(&paths).iter().all(|text| text == "new"));
+    assert_eq!(fs::read_to_string(&other).unwrap(), OLD);
+}
+
+#[cfg(unix)]
+#[test]
+fn a_link_to_a_file_stays_a_link() {
+    use std::os::unix::fs::PermissionsExt as _;
+
+    let (folder, paths) = repository(1);
+    fs::set_permissions(&paths[0], fs::Permissions::from_mode(0o751)).unwrap();
+    let link = folder.path().join("link.txt");
+    std::os::unix::fs::symlink(&paths[0], &link).unwrap();
+    assert!(save(std::slice::from_ref(&link)).is_empty());
+    assert!(fs::symlink_metadata(&link).unwrap().is_symlink());
+    assert_eq!(fs::read_to_string(&paths[0]).unwrap(), "new");
+    let mode = fs::metadata(&paths[0]).unwrap().permissions().mode();
+    assert_eq!(mode & 0o7777, 0o751);
+}
+
+#[test]
+fn a_file_that_another_run_already_saved_is_no_failure() {
+    let (_folder, paths) = repository(3);
+    fs::write(&paths[1], "new").unwrap();
+    let unsaved = save(&paths);
+    assert!(unsaved.is_empty(), "{unsaved:?}");
+    assert_eq!(texts(&paths), ["new", "new", "new"]);
+}
