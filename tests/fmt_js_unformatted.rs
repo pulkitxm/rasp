@@ -4649,6 +4649,14 @@ function f(a /* c */) /** a
  { b }
 ";
 
+const TYPE_COMMENTS_BEHIND_TYPED_VARIABLES: &str = "let a: B = /** @type {T} */ // c1
+ [];
+let a: B = /** @type {T} */ // c1
+ { c };
+let a: B = // c1
+ [];
+";
+
 const SHORT_CHAINS: &str = "res.status(401).json({ aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa: 1, bbbbbbbbbbbbbbbbbbbbbbbbbbbbbb: 2 });
 const a = { b: jest.fn().mockReturnValue({ aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa: () => 1, bbbbbbbbbbbbbbbbbbbb: 2 }) };
 this.a(1).json({ aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa: 1, bbbbbbbbbbbbbbbbbbbbbbbbbbbbbb: 2 });
@@ -6234,6 +6242,11 @@ fn jsx_in_a_type_cast_makes_no_jsx_conditional() {
 #[test]
 fn nestled_comments_in_front_of_a_function_body_stay_together() {
     assert_matches_prettier("a.ts", NESTLED_COMMENTS_IN_FRONT_OF_BODIES);
+}
+
+#[test]
+fn a_type_comment_behind_a_typed_variable_breaks_behind_the_equals_sign() {
+    assert_matches_prettier("a.ts", TYPE_COMMENTS_BEHIND_TYPED_VARIABLES);
 }
 
 fn assert_keeps(name: &str, source: &str) {

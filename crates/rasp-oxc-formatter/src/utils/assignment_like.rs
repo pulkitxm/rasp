@@ -1191,9 +1191,9 @@ impl<'a> Format<'a, JsFormatContext<'a>> for AssignmentLike<'a, '_> {
                         && comments
                             .iter()
                             .any(|comment| comment.is_line() || comment.followed_by_newline())
-                        && !comments
-                            .iter()
-                            .any(|comment| f.comments().is_type_cast_comment(comment))
+                        && !comments.iter().any(|comment| {
+                            f.comments().is_type_cast_comment_followed_by_paren(comment)
+                        })
                 });
             let view_limit_end = if moves_comments_to_right {
                 Some(self.end_of_comments_on_left(f))
