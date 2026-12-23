@@ -65,7 +65,20 @@ pub(crate) fn target() -> String {
     static LIBC: OnceLock<&str> = OnceLock::new();
     let (os, arch) = (std::env::consts::OS, std::env::consts::ARCH);
     if os == "linux" {
-        let libc = LIBC.get_or_init(|| libc(Path::new("/"), arch));
+        let libc = LIBC.get_or_init(|| {
+            let chosen = std::env::var("RASP_LIBC").unwrap_or_default();
+            match chosen.as_str() {
+                "gnu" => "gnu",
+                "musl" => "musl",
+                "" => libc(Path::new("/"), arch),
+                other => {
+                    install::say_once(&format!(
+                        "RASP_LIBC is `{other}`, but it can only be gnu or musl, so the system is asked instead"
+                    ));
+                    libc(Path::new("/"), arch)
+                }
+            }
+        });
         return format!("linux-{libc}-{arch}");
     }
     format!("{os}-{arch}")
@@ -77,11 +90,11 @@ fn libc(root: &Path, arch: &str) -> &'static str {
         format!("lib/ld-linux-{arch}.so.1"),
     ]
     .iter()
-    .any(|loader| is_glibc_loader(&root.join(loader)));
+    .any(|loader| is_glibc_loader(&root.join(loader), arch));
     if glibc { "gnu" } else { "musl" }
 }
 
-fn is_glibc_loader(loader: &Path) -> bool {
+fn is_glibc_loader(loader: &Path, arch: &str) -> bool {
     let library = |path: &Path| {
         let path = std::fs::canonicalize(path).ok()?;
         let name = path.to_string_lossy();
@@ -92,10 +105,28 @@ fn is_glibc_loader(loader: &Path) -> bool {
             return true;
         }
         let folder = loader.parent().unwrap_or(&loader);
-        [folder.to_path_buf(), folder.with_file_name("lib64")]
-            .iter()
-            .any(|folder| library(&folder.join("libc.so.6")).is_some())
+        let multiarch = folder
+            .with_file_name("lib")
+            .join(format!("{arch}-linux-gnu"));
+        [
+            folder.to_path_buf(),
+            folder.with_file_name("lib64"),
+            multiarch,
+        ]
+        .iter()
+        .any(|folder| library(&folder.join("libc.so.6")).is_some())
     })
+}
+
+fn nix_note(root: &Path, arch: &str) -> &'static str {
+    let nixos = root.join("etc/NIXOS").exists()
+        || std::fs::read_to_string(root.join("etc/os-release"))
+            .is_ok_and(|release| release.lines().any(|line| line == "ID=nixos"));
+    if nixos && libc(root, arch) != "gnu" {
+        ". This is NixOS without nix-ld, which cannot run downloaded programs that need a loader: enable programs.nix-ld, or use a build from nixpkgs"
+    } else {
+        ""
+    }
 }
 
 fn chosen_dir() -> Option<std::ffi::OsString> {
@@ -284,8 +315,9 @@ impl Tool {
                 assets.find(|asset| emulated && asset.target == "windows-x86_64")
             })
             .with_context(|| {
+                let note = nix_note(Path::new("/"), std::env::consts::ARCH);
                 format!(
-                    "{} {} has no official build for {target}; set {} to a local binary",
+                    "{} {} has no official build for {target}; set {} to a local binary{note}",
                     self.name, self.version, self.env
                 )
             })
@@ -337,9 +369,10 @@ impl Tool {
         let Some(loader) = interpreter(binary).filter(|loader| !Path::new(loader).exists()) else {
             return error;
         };
+        let note = nix_note(Path::new("/"), std::env::consts::ARCH);
         error
             .context(format!(
-                "this system does not have {loader}, which {} needs; install it or set {} to a build for this system",
+                "this system does not have {loader}, which {} needs; install it, pick the other build with RASP_LIBC=gnu or musl, or set {} to a build for this system{note}",
                 self.name, self.env
             ))
             .context(NotInstalled {
@@ -612,7 +645,7 @@ mod tests {
 
     #[cfg(unix)]
     use super::libc;
-    use super::{Archive, Asset, BUSY_RETRIES, mirrored, place, retry};
+    use super::{Archive, Asset, BUSY_RETRIES, mirrored, nix_note, place, retry};
 
     fn counted<T>(
         attempts: &Cell<u32>,
@@ -812,6 +845,37 @@ mod tests {
             }
             assert_eq!(libc(root.path(), arch), expected, "{system}");
         }
+    }
+
+    #[test]
+    fn a_loader_copied_into_lib64_finds_the_multiarch_libc() {
+        let root = tempfile::tempdir().unwrap();
+        for file in [
+            "lib64/ld-linux-x86-64.so.2",
+            "lib/x86_64-linux-gnu/libc.so.6",
+        ] {
+            let path = root.path().join(file);
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(path, "").unwrap();
+        }
+        assert_eq!(libc(root.path(), "x86_64"), "gnu");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn nixos_without_nix_ld_is_pointed_out() {
+        let root = tempfile::tempdir().unwrap();
+        std::fs::create_dir_all(root.path().join("etc")).unwrap();
+        assert_eq!(nix_note(root.path(), "x86_64"), "", "not NixOS");
+        std::fs::write(root.path().join("etc/os-release"), "NAME=NixOS\nID=nixos\n").unwrap();
+        assert!(nix_note(root.path(), "x86_64").contains("programs.nix-ld"));
+        let nix_ld = root.path().join("nix/store/nix-ld/libexec/nix-ld");
+        std::fs::create_dir_all(nix_ld.parent().unwrap()).unwrap();
+        std::fs::write(&nix_ld, "").unwrap();
+        std::fs::create_dir_all(root.path().join("lib64")).unwrap();
+        std::os::unix::fs::symlink(&nix_ld, root.path().join("lib64/ld-linux-x86-64.so.2"))
+            .unwrap();
+        assert_eq!(nix_note(root.path(), "x86_64"), "", "nix-ld runs them");
     }
 
     #[test]

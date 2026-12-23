@@ -433,6 +433,32 @@ fn a_tool_without_its_loader_is_named_and_fails_the_run() {
     assert!(text.contains("RASP_SHFMT"), "{text}");
 }
 
+#[cfg(target_os = "linux")]
+#[test]
+fn rasp_libc_picks_the_build_that_is_downloaded() {
+    for (libc, part, warned) in [
+        ("musl", "-unknown-linux-musl.tar.gz", false),
+        ("gnu", "-unknown-linux-gnu.tar.gz", false),
+        ("uclibc", "-unknown-linux-", true),
+    ] {
+        let project = Project::new(&[("a.php", "<?php\n")]);
+        let mirror = Mirror::of(Vec::new());
+        let output = project
+            .command(&mirror, &["fmt", "--check", "."])
+            .env("RASP_LIBC", libc)
+            .output()
+            .unwrap();
+        let text = all(&output);
+        let asked = mirror.asked();
+        assert!(
+            asked.iter().any(|(path, _)| path.contains(part)),
+            "{libc}: {asked:?}\n{text}"
+        );
+        let warning = "RASP_LIBC is `uclibc`, but it can only be gnu or musl";
+        assert_eq!(text.contains(warning), warned, "{libc}: {text}");
+    }
+}
+
 #[cfg(unix)]
 #[test]
 fn an_empty_tools_folder_variable_counts_as_unset() {
