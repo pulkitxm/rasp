@@ -55,13 +55,20 @@ pub(super) fn tag_of(ext: &str) -> &'static str {
     }
 }
 
-pub(super) fn holding(text: &str, tag: &str, code: &str) -> Vec<Range<usize>> {
-    let (mut with, without): (Vec<_>, Vec<_>) = bodies(text, tag).into_iter().partition(|body| {
-        text.get(body.clone())
-            .is_some_and(|body| body.contains(code.trim()))
-    });
-    with.extend(without);
-    with
+pub(super) fn of(text: &str, tag: &str) -> Vec<Range<usize>> {
+    bodies(text, tag)
+        .into_iter()
+        .filter(|body| !is_foreign(text, body))
+        .collect()
+}
+
+pub(super) fn is_whole(text: &str, tag: &str, code: &str) -> bool {
+    let bare = |text: &str| text.replace('\r', "").trim().to_owned();
+    let code = bare(code);
+    of(text, tag)
+        .into_iter()
+        .filter_map(|body| text.get(body))
+        .any(|body| bare(body) == code)
 }
 
 pub(super) enum Place {
@@ -89,19 +96,13 @@ pub(super) fn place(text: &str, code: &str) -> Place {
 
 #[cfg(test)]
 mod tests {
-    use super::{Place, holding, place};
+    use super::{Place, is_whole, place};
 
     #[test]
     fn a_block_is_found_behind_a_comment_that_names_its_tag() {
         let text = "<!-- a <style> tag -->\n<style>\na {\n</style>\n";
-        let bodies = holding(text, "style", "a {");
-        assert_eq!(
-            bodies
-                .iter()
-                .map(|body| text.get(body.clone()).unwrap())
-                .collect::<Vec<_>>(),
-            ["\na {\n"]
-        );
+        assert!(is_whole(text, "style", "a {"));
+        assert!(!is_whole(text, "style", "a"));
         assert!(matches!(place(text, "\na {\n"), Place::At(30)));
     }
 

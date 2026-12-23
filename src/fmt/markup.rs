@@ -88,14 +88,8 @@ fn in_its_place(
     embedded: &Embedded<'_>,
     error: anyhow::Error,
 ) -> Option<anyhow::Error> {
-    let bodies = block::holding(text, block::tag_of(ext), code);
-    if bodies
-        .first()
-        .is_some_and(|body| block::is_foreign(text, body))
-    {
-        return None;
-    }
-    let placed = bodies.into_iter().find_map(|body| {
+    let tag = block::tag_of(ext);
+    let placed = block::of(text, tag).into_iter().find_map(|body| {
         let blank = |c: char| match c {
             '\n' => "\n".to_owned(),
             _ => " ".repeat(c.len_utf8()),
@@ -104,5 +98,5 @@ fn in_its_place(
         placed.push_str(text.get(body)?);
         embedded(ext, &placed, None)?.err()
     });
-    Some(placed.unwrap_or(error))
+    placed.or_else(|| block::is_whole(text, tag, code).then_some(error))
 }

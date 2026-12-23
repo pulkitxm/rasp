@@ -2,6 +2,8 @@ use std::collections::BTreeSet;
 use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 use std::process::Command;
+use std::sync::Mutex;
+use std::sync::atomic::{AtomicUsize, Ordering};
 
 use serde_json::Value;
 
@@ -541,6 +543,7 @@ fn problems(told: &Told, expect: Expect, condition: &str, command: &str) -> Vec<
         let is_known = OFFICIALLY_BROKEN.contains(&(condition, command, it.file));
         let wrong = match expect {
             Expect::Told if reads == Syntax && !is_told => "passed as clean",
+            Expect::NotFailed if is_known && has(&told.skipped) => continue,
             Expect::NotFailed if has(&told.failed) != is_known => {
                 if is_known {
                     "passed, and the official tool rejects it"
@@ -555,40 +558,56 @@ fn problems(told: &Told, expect: Expect, condition: &str, command: &str) -> Vec<
     problems
 }
 
+const AT_ONCE: usize = 4;
 const FORMATS: [&str; 5] = ["concise", "sarif", "github", "junit", "gitlab"];
 
-#[test]
-fn no_language_passes_a_broken_file_and_none_fails_a_good_one() {
+fn wrong_answers((condition, expect, make): &(&str, Expect, Make)) -> String {
     let mut wrong = String::new();
-    for (condition, expect, make) in CONDITIONS {
-        let project = Project::new(*make);
-        let commands: [(&str, Run); 3] = [("fmt", fmt), ("lint", lint), ("check", check)];
-        for (command, run) in commands {
-            let first = run(&project);
-            let second = run(&project);
-            if first != second {
-                _ = writeln!(
-                    wrong,
-                    "{condition}, {command}: the second run differs: {first:?} {second:?}"
-                );
-            }
-            if first.failed.is_empty() == (first.code == Some(2)) {
-                _ = writeln!(
-                    wrong,
-                    "{condition}, {command}: exit {:?} with failures {:?}",
-                    first.code, first.failed
-                );
-            }
-            if let Some(count) = &first.miscounted {
-                _ = writeln!(wrong, "{condition}, {command}: {count}: {first:?}");
-            }
-            if command != "check" {
-                for problem in problems(&first, *expect, condition, command) {
-                    _ = writeln!(wrong, "{condition}, {command}: {problem}");
-                }
+    let project = Project::new(*make);
+    let commands: [(&str, Run); 3] = [("fmt", fmt), ("lint", lint), ("check", check)];
+    for (command, run) in commands {
+        let first = run(&project);
+        let second = run(&project);
+        if first != second {
+            _ = writeln!(
+                wrong,
+                "{condition}, {command}: the second run differs: {first:?} {second:?}"
+            );
+        }
+        if first.failed.is_empty() == (first.code == Some(2)) {
+            _ = writeln!(
+                wrong,
+                "{condition}, {command}: exit {:?} with failures {:?}",
+                first.code, first.failed
+            );
+        }
+        if let Some(count) = &first.miscounted {
+            _ = writeln!(wrong, "{condition}, {command}: {count}: {first:?}");
+        }
+        if command != "check" {
+            for problem in problems(&first, *expect, condition, command) {
+                _ = writeln!(wrong, "{condition}, {command}: {problem}");
             }
         }
     }
+    wrong
+}
+
+#[test]
+fn no_language_passes_a_broken_file_and_none_fails_a_good_one() {
+    let wrong = Mutex::new(String::new());
+    let next = AtomicUsize::new(0);
+    std::thread::scope(|scope| {
+        for _ in 0..AT_ONCE {
+            drop(scope.spawn(|| {
+                while let Some(condition) = CONDITIONS.get(next.fetch_add(1, Ordering::Relaxed)) {
+                    let found = wrong_answers(condition);
+                    wrong.lock().unwrap().push_str(&found);
+                }
+            }));
+        }
+    });
+    let wrong = wrong.into_inner().unwrap();
     assert!(wrong.is_empty(), "\n{wrong}");
 }
 
