@@ -636,6 +636,42 @@ mod tests {
         );
     }
 
+    #[test]
+    fn each_part_of_a_virtual_environment_marks_it() {
+        const PARTS: &[&str] = &[
+            "bin/python",
+            "bin/python3",
+            "bin/python.exe",
+            "bin/activate",
+            "Scripts/python.exe",
+            "Scripts/activate",
+            "Lib/site-packages",
+            "lib/python3.13/site-packages",
+        ];
+        let dir = tempfile::tempdir().unwrap();
+        let env = |name: &str| {
+            let env = dir.path().join(name);
+            std::fs::create_dir_all(&env).unwrap();
+            std::fs::write(env.join(VIRTUALENV), "home = /usr/bin\n").unwrap();
+            env
+        };
+        assert!(!is_virtualenv(&env("bare")));
+        for (at, part) in PARTS.iter().enumerate() {
+            let env = env(&format!("env{at}"));
+            std::fs::create_dir_all(env.join(part)).unwrap();
+            assert!(is_virtualenv(&env), "{part}");
+            std::fs::remove_file(env.join(VIRTUALENV)).unwrap();
+            assert!(!is_virtualenv(&env), "{part} without {VIRTUALENV}");
+        }
+        #[cfg(unix)]
+        {
+            let env = env("moved");
+            std::fs::create_dir_all(env.join("bin")).unwrap();
+            std::os::unix::fs::symlink("/no/such/python3", env.join("bin/python")).unwrap();
+            assert!(is_virtualenv(&env), "the interpreter link leads nowhere");
+        }
+    }
+
     const EVERY_RULE: IgnoreRules = IgnoreRules {
         hidden: false,
         dot_ignore: true,
