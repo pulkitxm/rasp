@@ -3776,6 +3776,27 @@ import {a} from \"b\" /* c */ /* d
  with {type:\"json\"};
 ";
 
+const BLOCK_COMMENTS_BEHIND_A_COMMA: &str = "[a // r
+ // t
+, /* q */
+ b];
+f(a // r
+ // t
+, /* q */
+ b);
+[a // r
+ // t
+, // q
+ b];
+[a // r
+, /* q */
+ b];
+let a // r
+ // t
+, /* q */
+ b;
+";
+
 const SHORT_CHAINS: &str = "res.status(401).json({ aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa: 1, bbbbbbbbbbbbbbbbbbbbbbbbbbbbbb: 2 });
 const a = { b: jest.fn().mockReturnValue({ aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa: () => 1, bbbbbbbbbbbbbbbbbbbb: 2 }) };
 this.a(1).json({ aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa: 1, bbbbbbbbbbbbbbbbbbbbbbbbbbbbbb: 2 });
@@ -4934,6 +4955,11 @@ fn a_type_cast_of_a_default_value_stays_with_it() {
 #[test]
 fn a_comment_in_front_of_with_or_while_stays_on_its_line() {
     assert_matches_prettier("a.js", COMMENTS_IN_FRONT_OF_WITH_AND_WHILE);
+}
+
+#[test]
+fn a_block_comment_behind_a_comma_goes_below_the_line_comment_in_front_of_it() {
+    assert_matches_prettier("a.js", BLOCK_COMMENTS_BEHIND_A_COMMA);
 }
 
 fn assert_keeps(name: &str, source: &str) {

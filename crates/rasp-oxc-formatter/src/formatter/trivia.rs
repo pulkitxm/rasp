@@ -268,7 +268,7 @@ impl<'a> Format<'a, JsFormatContext<'a>> for FormatTrailingComments<'a> {
     fn fmt(&self, f: &mut JsFormatter<'_, 'a>) {
         fn format_trailing_comments_impl<'a>(
             comments: impl IntoIterator<Item = &'a Comment>,
-            is_out_of_order: bool,
+            printed_ahead_of: Option<u32>,
             lines_before_first: Option<usize>,
             f: &mut JsFormatter<'_, 'a>,
         ) {
@@ -278,10 +278,13 @@ impl<'a> Format<'a, JsFormatContext<'a>> for FormatTrailingComments<'a> {
 
             for comment in comments {
                 let is_behind_line_comment = previous_comment.map_or_else(
-                    || f.comments().is_behind_printed_line_comment(comment.span.start),
+                    || {
+                        let position = printed_ahead_of.unwrap_or(comment.span.start);
+                        f.comments().is_behind_printed_line_comment(position)
+                    },
                     Comment::is_line,
                 );
-                if !is_out_of_order {
+                if printed_ahead_of.is_none() {
                     f.context_mut().comments_mut().increment_printed_count(comment);
                 }
 
@@ -357,7 +360,7 @@ impl<'a> Format<'a, JsFormatContext<'a>> for FormatTrailingComments<'a> {
                 );
 
                 if !comments.is_empty() {
-                    format_trailing_comments_impl(comments, false, None, f);
+                    format_trailing_comments_impl(comments, None, None, f);
                 }
 
                 if let Some((own_line, end_of_line)) = f
@@ -365,7 +368,8 @@ impl<'a> Format<'a, JsFormatContext<'a>> for FormatTrailingComments<'a> {
                     .comments()
                     .comments_around_separator(*enclosing_span, *following_span_start)
                 {
-                    format_trailing_comments_impl(end_of_line, true, None, f);
+                    let own_line_start = own_line.first().map(|comment| comment.span.start);
+                    format_trailing_comments_impl(end_of_line, own_line_start, None, f);
                     // The last one leads the next node: `a⏎/* b */, // c⏎d`
                     if let (Some(last_own), Some(last)) = (own_line.last(), end_of_line.last())
                         && !last_own.followed_by_newline()
@@ -389,7 +393,7 @@ impl<'a> Format<'a, JsFormatContext<'a>> for FormatTrailingComments<'a> {
                     } else {
                         is_in_array.then_some(1)
                     };
-                    format_trailing_comments_impl(own_line, false, lines_before, f);
+                    format_trailing_comments_impl(own_line, None, lines_before, f);
                     let comments = f.context_mut().comments_mut();
                     for comment in end_of_line {
                         comments.increment_printed_count(comment);
@@ -404,7 +408,7 @@ impl<'a> Format<'a, JsFormatContext<'a>> for FormatTrailingComments<'a> {
                     return;
                 }
 
-                format_trailing_comments_impl(*comments, false, None, f);
+                format_trailing_comments_impl(*comments, None, None, f);
             }
         }
     }
