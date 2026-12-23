@@ -224,3 +224,33 @@ fn a_killed_rasp_takes_its_formatter_down() {
     std::thread::sleep(Duration::from_secs(8));
     assert!(!ended.exists(), "the formatter outlived rasp");
 }
+
+#[test]
+fn a_pipeline_report_names_the_file_that_was_not_formatted() {
+    let dir = project("[limits]\ntimeout = 1\n[tasks.style]\nstep = \"fmt\"\n");
+    let tools = tempfile::tempdir().unwrap_or_else(|error| panic!("{error}"));
+    let slow = fake(tools.path(), "slow", slow_body());
+    let output = Command::new(env!("CARGO_BIN_EXE_rasp"))
+        .args(["run", "style"])
+        .args(["--report", "sarif=out.sarif", "--report", "markdown=out.md"])
+        .current_dir(dir.path())
+        .env("NO_COLOR", "1")
+        .env("RASP_NO_CACHE", "1")
+        .env("RASP_SHFMT", &slow)
+        .env_remove("GITHUB_ACTIONS")
+        .output()
+        .unwrap_or_else(|error| panic!("{error}"));
+    assert_eq!(output.status.code(), Some(1), "{}", text(&output));
+    let read = |name| {
+        std::fs::read_to_string(dir.path().join(name)).unwrap_or_else(|error| panic!("{error}"))
+    };
+    let sarif: serde_json::Value =
+        serde_json::from_str(&read("out.sarif")).unwrap_or_else(|error| panic!("{error}"));
+    let invocation = &sarif["runs"][0]["invocations"][0];
+    assert_eq!(invocation["executionSuccessful"], false, "{sarif}");
+    let named = invocation["toolExecutionNotifications"][0]["message"]["text"]
+        .as_str()
+        .unwrap_or_default();
+    assert!(named.contains("deploy.sh"), "{sarif}");
+    assert!(read("out.md").contains("deploy.sh"), "{}", read("out.md"));
+}

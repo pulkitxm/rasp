@@ -132,9 +132,9 @@ if docker info >/dev/null 2>&1; then
   docker cp "$container:/usr/share/licenses/rasp/THIRD-PARTY-NOTICES.txt" "$work/image-notices.txt" >/dev/null
   docker rm "$container" >/dev/null
   holds "the container image" cat "$work/image-notices.txt"
-elif [ -n "${CI:-}" ]; then
+else
   echo "the container image was not checked because Docker does not run" >&2
-  exit 1
+  [ -z "${CI:-}" ] || exit 1
 fi
 
 grep -qF 'prefix.install "THIRD-PARTY-NOTICES.txt"' "$work/packages/rasp.rb" || {
