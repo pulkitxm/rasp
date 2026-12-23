@@ -797,7 +797,21 @@ impl FormatClassElementWithSemicolon<'_, '_> {
                     )
                 })
                 .or_else(|| type_annotation.as_ref().map(|ta| ta.span.end))
-                .unwrap_or_else(|| key.span().end),
+                .unwrap_or_else(|| {
+                    // `[a]`, `a?`
+                    let source = f.source_text();
+                    let mut end = key.span().end;
+                    loop {
+                        let next = f.comments().start_of_code_behind(end);
+                        if !matches!(
+                            source.as_bytes().get(next as usize),
+                            Some(b')' | b']' | b'?' | b'!')
+                        ) {
+                            return end;
+                        }
+                        end = next + 1;
+                    }
+                }),
         )
     }
 }

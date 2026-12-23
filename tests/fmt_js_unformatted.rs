@@ -6130,6 +6130,57 @@ x = () => (({ a:  b }  .c /* prettier-ignore */), d);
 x = () => (({ a:  b }  .c /* prettier-ignore */) = d);
 ";
 
+const IGNORED_CLASS_FIELDS: &str = "class A {
+// prettier-ignore
+z  ?
+}
+class A {
+// prettier-ignore
+z  ? ;
+b  }
+class A {
+// prettier-ignore
+[z]  ?
+}
+class A {
+// prettier-ignore
+[z  ]
+}
+class A {
+// prettier-ignore
+static  [z  ] ;
+}
+class A {
+// prettier-ignore
+z  ?: B  <C>
+}
+class A {
+// prettier-ignore
+z  ? = c
+}
+class A {
+// prettier-ignore
+[z  ] /* c */ ;
+}
+class A {
+// prettier-ignore
+[z /* c */ ]
+}
+class A {
+[z  ] /* prettier-ignore */
+}
+class A {
+[z  ] /* c */;
+}
+class A {
+accessor  [z  ]; // prettier-ignore
+}
+class A {
+// prettier-ignore
+[\"z\"  ]
+}
+";
+
 const SHORT_CHAINS: &str = "res.status(401).json({ aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa: 1, bbbbbbbbbbbbbbbbbbbbbbbbbbbbbb: 2 });
 const a = { b: jest.fn().mockReturnValue({ aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa: () => 1, bbbbbbbbbbbbbbbbbbbb: 2 }) };
 this.a(1).json({ aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa: 1, bbbbbbbbbbbbbbbbbbbbbbbbbbbbbb: 2 });
@@ -8002,6 +8053,11 @@ fn ignored_code_keeps_the_parentheses_it_needs() {
         "(@a class { }  .b /* prettier-ignore */).c;\n",
         "(@a class { }  .b) /* prettier-ignore */.c;\n",
     );
+}
+
+#[test]
+fn an_ignored_class_field_keeps_its_brackets_and_its_question_mark() {
+    assert_matches_prettier("a.ts", IGNORED_CLASS_FIELDS);
 }
 
 fn assert_keeps(name: &str, source: &str) {
