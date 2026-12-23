@@ -81,6 +81,7 @@ fn skip_quoted(bytes: &[u8], start: usize) -> usize {
     let mut index = start + 1;
     while let Some(&byte) = bytes.get(index) {
         match byte {
+            b'\\' if bytes.get(index + 1..index + 3) == Some(b"\r\n") => index += 3,
             b'\\' => index += 2,
             b'\n' => return index,
             _ if byte == quote => return index + 1,
@@ -934,6 +935,7 @@ struct Script<'b> {
     pending_head: bool,
     patterns: Patterns,
     no_regex_before: usize,
+    before: u8,
 }
 
 #[derive(Clone, Copy)]
@@ -944,6 +946,7 @@ enum Word {
     Unary,
     Label,
     Operator,
+    Relation,
     Operand,
 }
 
@@ -954,8 +957,8 @@ const fn word_kind(word: &[u8]) -> Word {
         b"for" | b"while" | b"if" | b"with" => Word::Head,
         b"typeof" | b"void" | b"delete" | b"await" | b"new" | b"yield" => Word::Unary,
         b"case" | b"default" => Word::Label,
-        b"return" | b"throw" | b"in" | b"of" | b"instanceof" | b"extends" | b"export"
-        | b"satisfies" | b"as" => Word::Operator,
+        b"return" | b"throw" | b"in" | b"instanceof" | b"extends" | b"export" => Word::Operator,
+        b"of" | b"as" | b"satisfies" => Word::Relation,
         _ => Word::Operand,
     }
 }
@@ -983,6 +986,7 @@ impl<'b> Script<'b> {
             pending_head: false,
             patterns: Patterns::None,
             no_regex_before: 0,
+            before: 0,
         }
     }
 
@@ -1144,7 +1148,10 @@ impl<'b> Script<'b> {
                     *last = Frame::JsxChildren;
                 }
             }
-            Some(b'"' | b'\'') => self.index = skip_quoted(self.bytes, self.index),
+            Some(quote @ (b'"' | b'\'')) => {
+                self.index = find(self.bytes, self.index + 1, &[quote])
+                    .map_or(self.bytes.len(), |at| at + 1);
+            }
             Some(b'/') if self.peek(1) == Some(b'/') => {
                 self.index = line_end(self.bytes, self.index);
             }
@@ -1230,7 +1237,7 @@ impl<'b> Script<'b> {
             .unwrap_or(rest.len());
         self.index += length.max(1);
         let word = self.bytes.get(start..start + length).unwrap_or_default();
-        let member = self.index_before(start) == Some(b'.');
+        let member = self.before == b'.';
         if self.newline && self.ended_operand && !member {
             self.end_statement();
         }
@@ -1268,7 +1275,8 @@ impl<'b> Script<'b> {
                 self.clear([LABEL, UNARY, MEMBER, ANGLE]);
                 self.operator();
             }
-            Word::Operator => {
+            Word::Relation if self.expect_operand => self.operand(),
+            Word::Operator | Word::Relation => {
                 self.end_operand_chain();
                 self.operator();
             }
@@ -1377,6 +1385,7 @@ impl<'b> Script<'b> {
             return;
         }
         let newline = std::mem::take(&mut self.newline);
+        let comment = byte == b'/' && matches!(next, Some(b'/' | b'*'));
         match byte {
             b'/' if next == Some(b'/') => {
                 self.index = line_end(self.bytes, self.index);
@@ -1478,14 +1487,15 @@ impl<'b> Script<'b> {
                 self.operator();
             }
         }
+        if !comment {
+            self.before = self.bytes.get(self.index - 1).copied().unwrap_or(0);
+        }
     }
 
     fn colon(&mut self) {
         let label = self.chain(TERNARY) == 0
             && self.ended_operand
-            && self
-                .index_before(self.index)
-                .is_some_and(|c| c.is_ascii_alphanumeric() || matches!(c, b'_' | b'$'));
+            && IN_WORDS.get(usize::from(self.before)) == Some(&true);
         self.index += 1;
         self.clear([UNARY, MEMBER, ANGLE]);
         if label {
@@ -1529,7 +1539,7 @@ impl<'b> Script<'b> {
             return;
         }
         if matches!(next, Some(b'<' | b'=')) || self.expect_operand {
-            self.index += 1;
+            self.index += if next == Some(b'<') { 2 } else { 1 };
             self.end_operand_chain();
             self.operator();
             return;

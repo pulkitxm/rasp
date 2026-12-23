@@ -291,6 +291,13 @@ fn generics_and_comments_in_tsx_stay_shallow() {
         "x = <A extends=\"b\">c</A>;",
         "x = {} / 1;",
         "x = a.map((b) => ({})) / 2;",
+        "x = 1<<y; z <<= x<<y;",
+        "x = of<A>(b);",
+        "for (const x of <a />) as<B>(c);",
+        "x = <a b=\"c\n  (((\" />;",
+        "x = <a b=\"\\\" c='((('>d</a>;",
+        "() => {\n  // Read a.ts.\n  return /[(]/.test(b);\n};",
+        "x = 'a\\\r\n(((';",
     ] {
         let found = nesting(&lines(2000, line), JS);
         assert!(found < 10, "{line} found {found} levels");
