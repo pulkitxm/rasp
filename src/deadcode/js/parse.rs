@@ -116,6 +116,7 @@ pub(crate) struct Input {
 
 #[derive(Debug, Default)]
 pub(crate) struct Module {
+    pub(crate) broken: Option<String>,
     pub(crate) digest: u128,
     pub(crate) imports: Vec<Import>,
     pub(crate) globs: Vec<ImportGlob>,
@@ -630,6 +631,10 @@ pub(crate) fn parse(path: &Path, raw: &str, strings: bool) -> Module {
     let mut module = Module {
         digest: crate::cache::content(raw.as_bytes()),
         lines: line_starts(&source),
+        broken: ret
+            .fatal_error
+            .then(|| ret.diagnostics.first().map(ToString::to_string))
+            .map(Option::unwrap_or_default),
         ..Module::default()
     };
     let program = &ret.program;

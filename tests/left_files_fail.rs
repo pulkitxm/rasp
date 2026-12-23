@@ -447,3 +447,37 @@ fn a_file_its_linter_could_not_check_fails() {
     assert_eq!(output.status.code(), Some(2), "{said}");
     assert!(said.contains("a.sh"), "{said}");
 }
+
+#[test]
+fn an_export_stays_when_a_script_that_uses_it_does_not_parse() {
+    let used = b"export const a = () => 1;\nexport const b = 1;\n";
+    for broken in [
+        "import { a } from \"./used\";\nconst x = {{{ ;\na();\n",
+        "import { a } from \"./used\";\n<<<<<<< HEAD\na();\n=======\na(1);\n>>>>>>> x\n",
+    ] {
+        let dir = project(&[
+            ("package.json", br#"{"name": "a", "main": "src/main.ts"}"#),
+            (
+                "src/main.ts",
+                b"import \"./bad\";\nimport { b } from \"./used\";\nconsole.log(b);\n",
+            ),
+            ("src/bad.ts", broken.as_bytes()),
+            ("src/used.ts", used),
+        ]);
+        expect(dir.path(), &["deadcode"], 2, "bad.ts");
+        expect(dir.path(), &["deadcode", "--fix"], 2, "bad.ts");
+        let after = std::fs::read(dir.path().join("src/used.ts")).unwrap();
+        assert_eq!(after, used);
+    }
+}
+
+#[test]
+fn a_large_minified_file_passes() {
+    let large = "function a(b){return b?c(b):d(b)}".repeat(400_000);
+    let dir = project(&[
+        ("v.min.js", large.as_bytes()),
+        ("bundle.js", large.as_bytes()),
+        ("a.ts", b"const a = 1;\n"),
+    ]);
+    expect(dir.path(), &["fmt", "--check"], 0, "bundle.js");
+}

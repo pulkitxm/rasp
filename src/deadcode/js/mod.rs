@@ -430,16 +430,22 @@ fn is_script(path: &Path) -> bool {
         .is_some_and(|e| parse::SCRIPT_EXTENSIONS.contains(&e))
 }
 
-fn read_module(path: &Path) -> String {
-    let decoded = crate::engine::read_bytes(path).map(String::from_utf8);
-    match decoded {
-        Some(Ok(source)) => source,
-        Some(Err(error)) if is_script(path) => {
-            crate::skipped::unchecked(path, &error);
-            String::new()
-        }
-        _ => String::new(),
+fn read_module(path: &Path, strings: bool) -> Module {
+    if !is_script(path) {
+        return Module::default();
     }
+    let source = crate::engine::read_bytes(path)
+        .and_then(|bytes| {
+            String::from_utf8(bytes)
+                .map_err(|error| crate::skipped::unchecked(path, &error))
+                .ok()
+        })
+        .unwrap_or_default();
+    let module = parse::parse(path, &source, strings);
+    if let Some(reason) = &module.broken {
+        crate::skipped::unchecked(path, &format!("it does not parse: {reason}"));
+    }
+    module
 }
 
 const ASSET_EXTENSIONS: &[&str] = &[
@@ -741,12 +747,7 @@ impl Graph<'_> {
             let parsed: Vec<Parsed> = frontier
                 .par_iter()
                 .map(|path| {
-                    let source = read_module(path);
-                    let mut module = if is_script(path) {
-                        parse::parse(path, &source, self.string_files.contains(path))
-                    } else {
-                        Module::default()
-                    };
+                    let mut module = read_module(path, self.string_files.contains(path));
                     let mut imports: Vec<(Target, Option<PathBuf>)> = module
                         .imports
                         .iter()

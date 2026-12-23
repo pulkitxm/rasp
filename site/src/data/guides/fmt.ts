@@ -317,7 +317,7 @@ const guide: CommandGuide = {
           },
         },
         "A file that is not UTF-8 text, such as a README saved as UTF-16, is left untouched with one line like `failed README.md  could not be read as UTF-8 text, so it was left unformatted`, and the run exits `2`. Text from `--stdin-filepath` follows the same rules, and comes back as it was, except for Python, where nothing is printed. To make a run pass such a file, exclude it with `files.exclude` or `.raspignore`. Text from an editor is checked even then, and passes only when `.prettierignore` lists the path.",
-        'Minified JavaScript and CSS, source maps and files that end in a `sourceMappingURL` comment are skipped, whatever their name is. rasp names them in a warning and they do not change the exit code. A file counts as minified when at least four fifths of it are lines of 200 characters or more that are dense code: calls or rules one after the other, with almost no blanks. A long string, such as an image in base64, does not count. To format these files too, set `include = ["minified"]` under [`[fix]`](/docs/configuration/#fix).',
+        'Minified JavaScript and CSS, source maps and files that end in a `sourceMappingURL` comment are skipped, whatever their name is. rasp names them in a warning, except those with `.min.` in the name, which it skips without one. They do not change the exit code. A file counts as minified when at least four fifths of it are lines of 200 characters or more that are dense code: calls or rules one after the other, with almost no blanks. A long string, such as an image in base64, does not count. To format these files too, set `include = ["minified"]` under [`[fix]`](/docs/configuration/#fix).',
       ],
     },
     {
@@ -349,7 +349,7 @@ const guide: CommandGuide = {
                 "Listed as `failed`, exit code `2`.",
               ],
               [
-                "A file over 10 MiB that rasp has a formatter for, or one without read permission",
+                "A file over 10 MiB that rasp has a formatter for (Python has no limit), or one without read permission",
                 "A warning, exit code `0`.",
                 "The same warning, exit code `2`. The same holds for `rasp lint`, except for Python files over 10 MiB, which ruff checks.",
               ],
