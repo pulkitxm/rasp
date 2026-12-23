@@ -951,22 +951,27 @@ fn fixes_on_its_own(path: &Path) -> bool {
 }
 
 fn keep_found(root: &Path, found: &mut [Found], fix: bool) {
-    use crate::keep::{Change, leaves_alone, of};
+    use crate::keep::{Change, of};
 
-    let mut known: HashMap<String, Option<crate::keep::Keep>> = HashMap::new();
-    for item in found {
-        if item.fixes.is_empty() && !fix {
-            continue;
-        }
-        let keep = *known.entry(item.path.clone()).or_insert_with(|| {
-            let path = root.join(&item.path);
+    let paths: std::collections::HashSet<&str> = found
+        .iter()
+        .filter(|item| fix || !item.fixes.is_empty())
+        .map(|item| item.path.as_str())
+        .collect();
+    let known: HashMap<String, crate::keep::Keep> = paths
+        .into_par_iter()
+        .filter_map(|rel| {
+            let path = root.join(rel);
             let text = engine::read_bytes(&path).and_then(engine::decode)?;
-            let keep = of(&path, &text, Change::Content);
-            if fix && keep.is_some() {
-                _ = leaves_alone(&path, &text, Change::Content);
+            let keep = of(&path, &text, Change::Content)?;
+            if fix {
+                crate::keep::note_left(&path, keep);
             }
-            keep
-        });
+            Some((rel.to_owned(), keep))
+        })
+        .collect();
+    for item in found {
+        let keep = known.get(&item.path).copied();
         if let Some(keep) = keep
             && (!item.fixes.is_empty() || fix && fixes_on_its_own(&root.join(&item.path)))
         {

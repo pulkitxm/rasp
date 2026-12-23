@@ -28,6 +28,10 @@ const OFTEN_IGNORED: &[&str] = &[
     "checksums",
     "artifacts",
 ];
+const COMMON_CODE: &[&[u8]] = &[
+    b"ts", b"tsx", b"js", b"jsx", b"mjs", b"cjs", b"py", b"rs", b"go", b"java", b"kt", b"rb",
+    b"php", b"c", b"h", b"cc", b"cpp", b"hpp", b"cs", b"swift", b"css", b"html", b"vue",
+];
 const DIGEST_LENGTHS: &[usize] = &[32, 40, 56, 64, 96, 128];
 const NAME_KEYS: &[&str] = &["name", "path", "file", "filename", "fileName", "file_name"];
 const VAGUE_DIGESTS: &[&str] = &["digests", "hash", "sum"];
@@ -111,6 +115,7 @@ struct Folder {
 
 #[derive(Debug)]
 struct Node {
+    dir: PathBuf,
     own: Folder,
     up: Option<Arc<Self>>,
     in_git: bool,
@@ -362,14 +367,26 @@ fn may_be_a_list(name: &str) -> bool {
     (bytes.iter().enumerate()).any(|(at, byte)| matches!(byte, b'u' | b'U') && is_sum(at))
 }
 
+fn is_often_ignored(name: &str) -> bool {
+    OFTEN_IGNORED
+        .iter()
+        .any(|known| known.eq_ignore_ascii_case(name))
+}
+
 pub(crate) fn is_notable(name: &str) -> bool {
     let bytes = name.as_bytes();
     let dot = memchr::memrchr(b'.', bytes);
     let ext = dot.and_then(|dot| bytes.get(dot + 1..)).unwrap_or(&[]);
+    if COMMON_CODE.contains(&ext) {
+        return false;
+    }
     let is_ext =
         |known: &&str| known.len() == ext.len() && known.as_bytes().eq_ignore_ascii_case(ext);
     let known = match ext {
-        [] => matches!(name, "PKGBUILD" | "APKBUILD" | "Manifest" | "RECORD"),
+        [] => {
+            matches!(name, "PKGBUILD" | "APKBUILD" | "Manifest" | "RECORD")
+                || is_often_ignored(name)
+        }
         b"git" => name == ".git",
         b"json" | b"JSON" => {
             name == ".cargo-checksum.json" || SIGSTORE.iter().any(|end| name.ends_with(end))
@@ -661,11 +678,11 @@ fn read(dir: &Path, names: impl Iterator<Item = String>) -> Folder {
     for name in names {
         all.extend(lists(dir, &name));
         found.add(dir, &name);
-    }
-    let below = OFTEN_IGNORED.iter().map(|name| dir.join(name));
-    for below in below.filter(|below| below.is_dir()) {
-        let names = entries_of(&below);
-        all.extend(names.filter_map(|name| lists(&below, &name)));
+        if is_often_ignored(&name) {
+            let below = dir.join(name);
+            let names = entries_of(&below);
+            all.extend(names.filter_map(|name| lists(&below, &name)));
+        }
     }
     found.lists = all.into_iter().collect();
     found
@@ -710,6 +727,7 @@ fn node(dir: &Path, above: usize) -> Arc<Node> {
         .filter(|parent| !own.top && goes_on(parent))
         .map(|parent| node(&parent, above.saturating_sub(1)));
     let node = Arc::new(Node {
+        dir: dir.to_path_buf(),
         in_git: own.top || up.as_ref().is_some_and(|up| up.in_git),
         own,
         up,
@@ -851,9 +869,16 @@ pub(crate) fn beside(path: &Path) -> Option<Keep> {
         .any(|node| node.own.lists.has(&file))
         .then_some(Keep::Listed)
         .or_else(|| {
-            let whole = start.project.get_or_init(|| {
-                let path = std::path::absolute(path).ok()?;
-                top_of(&path).map(project)
+            let mut above = std::iter::successors(Some(&start), |node| node.up.as_ref());
+            let top = above.find(|node| node.own.top);
+            let whole = top.unwrap_or(&start).project.get_or_init(|| {
+                let path = std::path::absolute(top.map_or(path, |top| &top.dir)).ok()?;
+                let top = if top.is_some() {
+                    Some(&*path)
+                } else {
+                    top_of(&path)
+                };
+                top.map(project)
             });
             let is_listed = whole.as_ref().is_some_and(|whole| whole.has(&file));
             is_listed.then_some(Keep::Listed)

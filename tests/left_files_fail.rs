@@ -535,6 +535,32 @@ fn a_python_file_that_raspignore_lists_may_have_a_syntax_error() {
         ("src/coverage/run.py", b"print \"x\"\n"),
     ]);
     expect(dir.path(), &["deadcode"], 2, "src/coverage/run.py");
+
+    let dir = project(&[
+        ("pyproject.toml", b"[project]\nname = \"a\"\n"),
+        ("src/a/old.py", b"print \"x\"\n"),
+        ("src/.raspignore", b"old.py\n"),
+    ]);
+    expect(dir.path(), &["deadcode"], 0, "");
+}
+
+#[test]
+fn a_checksum_list_in_an_ignored_folder_counts() {
+    let text = "one \n";
+    let digest = "5b6e0cb1f8f3ea1f1ea08a9c4f2ec0a4c1ab0a3de1a4f2f9d4d0ab2f2ed2b0aa";
+    for folder in ["dist", "Release", "checksums"] {
+        let list = format!("{digest}  ../a.txt\n");
+        let ignored = format!("{folder}/\n");
+        let dir = project(&[
+            ("a.txt", text.as_bytes()),
+            (".gitignore", ignored.as_bytes()),
+            (&format!("{folder}/b2sums.txt"), list.as_bytes()),
+        ]);
+        let output = run(dir.path(), &["check", "--fix"], b"");
+        let after = std::fs::read_to_string(dir.path().join("a.txt")).unwrap();
+        assert_eq!(after, text, "{folder}: {}", said(&output));
+        assert_eq!(output.status.code(), Some(1), "{folder}: {}", said(&output));
+    }
 }
 
 #[test]

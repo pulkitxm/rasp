@@ -49,3 +49,14 @@ fn the_lists_of_a_project_are_read_once() {
         &node(&top.join("src"), DEPTH_WITHOUT_GIT)
     ));
 }
+
+#[test]
+fn a_source_file_never_lists_others() {
+    for ext in COMMON_CODE {
+        let name = format!("checksums.{}", str::from_utf8(ext).unwrap());
+        assert!(!may_list_files(&name) && !is_index(&name), "{name}");
+    }
+    for name in ["dist", "Release", "SHA256SUMS", ".git", "a.js.sig"] {
+        assert!(is_notable(name), "{name}");
+    }
+}

@@ -3,7 +3,7 @@ mod deps;
 
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::path::{Path, PathBuf};
-use std::sync::LazyLock;
+use std::sync::{LazyLock, OnceLock};
 
 use anyhow::{Context as _, Result};
 use rayon::prelude::*;
@@ -972,6 +972,51 @@ fn is_test_file(path: &Path) -> bool {
         .any(|r| r.is_match(&text))
 }
 
+#[derive(Debug)]
+struct LeftOut<'a> {
+    paths: &'a [PathBuf],
+    files: &'a [PathBuf],
+    unreported: HashSet<PathBuf>,
+    unread: OnceLock<HashSet<PathBuf>>,
+}
+
+impl<'a> LeftOut<'a> {
+    fn new(paths: &'a [PathBuf], files: &'a [PathBuf]) -> Self {
+        Self {
+            paths,
+            files,
+            unreported: if may_be_ignored(paths, files) {
+                left_out(paths, files, false)
+            } else {
+                HashSet::new()
+            },
+            unread: OnceLock::new(),
+        }
+    }
+
+    fn is_unreported(&self, path: &Path) -> bool {
+        self.unreported.contains(path)
+    }
+
+    fn unchecked(&self, path: &Path, error: &dyn std::fmt::Display) {
+        let unread = || left_out(self.paths, self.files, true);
+        if !self.unread.get_or_init(unread).contains(path) {
+            crate::skipped::unchecked(path, error);
+        }
+    }
+}
+
+fn may_be_ignored(paths: &[PathBuf], files: &[PathBuf]) -> bool {
+    let mut seen = HashSet::new();
+    let has_rules = |dir: &Path| dir.join(".raspignore").exists();
+    files.iter().any(|file| {
+        let above = file.ancestors().skip(1);
+        above.take_while(|dir| seen.insert(*dir)).any(has_rules)
+    }) || paths.iter().any(|path| {
+        std::path::absolute(path).is_ok_and(|path| path.ancestors().skip(1).any(has_rules))
+    })
+}
+
 fn left_out(paths: &[PathBuf], files: &[PathBuf], by_git: bool) -> HashSet<PathBuf> {
     let mut left_out: HashSet<PathBuf> = files.iter().cloned().collect();
     for path in paths {
@@ -1125,8 +1170,7 @@ pub(crate) fn analyze(root: &Path, cwd: &Path, options: &PythonOptions) -> Vec<F
         targets = config.paths.iter().map(|p| root.join(p)).collect();
     }
     let files = collect(&targets, &exclude);
-    let left_out = [false, true].map(|by_git| left_out(&targets, &files, by_git));
-    let [unreported, unread] = &left_out;
+    let left_out = LeftOut::new(&targets, &files);
     let results: Vec<FileResult> = files
         .par_iter()
         .enumerate()
@@ -1137,15 +1181,13 @@ pub(crate) fn analyze(root: &Path, cwd: &Path, options: &PythonOptions) -> Vec<F
             });
             match found {
                 Ok(mut result) => {
-                    if unreported.contains(path) {
+                    if left_out.is_unreported(path) {
                         result.items.clear();
                     }
                     Some(result)
                 }
                 Err(error) => {
-                    if !unread.contains(path) {
-                        crate::skipped::unchecked(path, &error);
-                    }
+                    left_out.unchecked(path, &error);
                     None
                 }
             }
