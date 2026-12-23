@@ -850,7 +850,7 @@ fn duration(cursor: &mut Cursor<'_>) -> Parsed<()> {
             return Err(Stop(exponent));
         }
     }
-    if ["s", "m", "h"].iter().any(|unit| cursor.eat_raw(unit)) {
+    if ["h", "m", "s"].iter().any(|unit| cursor.eat_raw(unit)) {
         Ok(())
     } else {
         Err(Stop(cursor.position))

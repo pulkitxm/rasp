@@ -1214,8 +1214,18 @@ fn scan(setup: &Setup, python: bool, scripts: bool) -> Result<Scan> {
         if !lintable || !path.is_file() {
             continue;
         }
-        let path = if linted || resolve {
-            let real = canonical.path(&path).unwrap_or_else(|_| path.clone());
+        let real = if linted || resolve {
+            canonical.path(&path).unwrap_or_else(|_| path.clone())
+        } else {
+            path.clone()
+        };
+        if only
+            .as_ref()
+            .is_some_and(|selected| !selected.contains(&real))
+        {
+            continue;
+        }
+        let path = if linted {
             if real != path && tools::is_built_in(&path) && !tools::is_built_in(&real) {
                 match (path.parent(), path.file_name()) {
                     (Some(folder), Some(name)) => canonical
@@ -1227,17 +1237,12 @@ fn scan(setup: &Setup, python: bool, scripts: bool) -> Result<Scan> {
                 real
             }
         } else {
-            path
+            real
         };
-        if only
-            .as_ref()
-            .is_none_or(|selected| selected.contains(&path))
-        {
-            if linted {
-                external.push(path.clone());
-            }
-            _ = checked.insert(path);
+        if linted {
+            external.push(path.clone());
         }
+        _ = checked.insert(path);
     }
     external.sort();
     external.dedup();

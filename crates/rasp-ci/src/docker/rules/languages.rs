@@ -58,7 +58,7 @@ fn pip_install(command: &Command, with_pipx: bool) -> Option<Command> {
 fn pip_pinned(install: &Command) -> bool {
     let listed = install.arguments.iter().any(|word| {
         let name = word.split('=').next().unwrap_or_default();
-        matches!(name, "-r" | "--requirement")
+        matches!(name, "--requirement" | "-r")
     });
     if listed || install.has_flag(&["c", "constraint", "e", "editable"]) {
         return true;

@@ -145,7 +145,7 @@ fn option(cursor: &mut Cursor<'_>) -> Parsed<(&'static str, &'static [&'static s
 }
 
 fn switch(cursor: &mut Cursor<'_>) -> String {
-    for value in ["=true", "=false"] {
+    for value in ["=false", "=true"] {
         if cursor.eat_text_any_case(value) {
             return String::from(value);
         }

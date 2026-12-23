@@ -244,7 +244,7 @@ fn module_streams(words: &[&str]) -> Option<bool> {
         !words.contains(&"install")
             || words
                 .iter()
-                .filter(|word| !matches!(**word, "module" | "install"))
+                .filter(|word| !matches!(**word, "install" | "module"))
                 .all(|word| word.contains(':'))
     })
 }

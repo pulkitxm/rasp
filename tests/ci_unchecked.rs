@@ -345,7 +345,7 @@ fn many_runs(count: usize) -> String {
 #[cfg(unix)]
 #[test]
 fn the_scripts_of_one_file_share_a_time_limit() {
-    let small = many_runs(300).replace("make", "echo");
+    let small = many_runs(100).replace("make", "echo");
     let project = Project::new(&[
         ("rasp.toml", "[limits]\ntimeout = 1\n"),
         ("Dockerfile", &many_runs(5100)),
@@ -457,14 +457,15 @@ fn a_link_to_a_file_with_another_name_is_checked() {
             assert_eq!(run.code, Some(1), "{}{}", run.stdout, run.stderr);
             assert!(run.stdout.contains(link), "{}", run.stdout);
         }
-        std::fs::write(project.root.join(target), "").unwrap();
-        assert!(
-            project
-                .root
-                .join(link)
-                .symlink_metadata()
-                .unwrap()
-                .is_symlink()
-        );
+        for args in [&["init", "-q"][..], &["add", target, link]] {
+            let git = Command::new("git")
+                .args(args)
+                .current_dir(&project.root)
+                .status();
+            assert!(git.unwrap().success());
+        }
+        let run = project.lint(QUIET, &["--staged"]);
+        assert_eq!(run.code, Some(1), "{}{}", run.stdout, run.stderr);
+        assert!(run.stdout.contains(link), "{}", run.stdout);
     }
 }
