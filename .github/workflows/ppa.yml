@@ -15,9 +15,7 @@ on:
     paths:
       - ".github/workflows/ppa.yml"
       - "scripts/build-ppa-sources.sh"
-      - "scripts/fetch-binaries.sh"
       - "scripts/test-ppa-package.sh"
-      - "scripts/third-party-notices.py"
 
 permissions:
   contents: read
