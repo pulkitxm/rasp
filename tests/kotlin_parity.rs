@@ -494,6 +494,10 @@ fn formats_without_a_rule(
     let root = dir.path().canonicalize().unwrap();
     let mut sets: Vec<Vec<&str>> = RULES_THAT_CAN_BREAK_CODE.map(|rule| vec![rule]).to_vec();
     sets.push(RULES_THAT_CAN_BREAK_CODE.to_vec());
+    sets.push(vec![
+        "standard:curly-spacing",
+        "standard:function-start-of-body-spacing",
+    ]);
     let mut copies = Vec::new();
     for (at, rules) in sets.iter().enumerate() {
         for (style, properties) in STYLES {
@@ -676,7 +680,7 @@ fn every_sample_has_the_format_of_ktlint_and_stays_the_same() {
             kept_strings,
             without_a_rule
         ),
-        (85, 81, 12, 8, 6, 105),
+        (84, 81, 12, 8, 6, 113),
         "{printed}"
     );
 }
