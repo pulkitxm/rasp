@@ -6,10 +6,12 @@ use rasp_kotlin::{Config, ConfigFailure, Failure, Limit, Loader};
 use rayon::prelude::*;
 
 use super::lint_cache::Linted;
-use super::{FileFailure, Found};
+use super::{Corrected, FileFailure, Fixed, Found};
 use crate::child::Limits;
 use crate::diagnostic::Severity;
 use crate::fmt::discover::ConfigError;
+
+const FIXED_TOGETHER: usize = 1024;
 
 static LOADER: LazyLock<Loader> = LazyLock::new(Loader::new);
 
@@ -51,32 +53,38 @@ pub(crate) fn format(path: &Path, text: &str) -> Result<String> {
     })
 }
 
-pub(crate) fn fix(root: &Path, files: &[PathBuf]) -> (usize, Vec<String>) {
-    let results: Vec<Result<bool, String>> = files.par_iter().map(|path| fix_file(path)).collect();
-    let fixed = results.iter().filter(|result| **result == Ok(true)).count();
-    let refused = files.iter().zip(results).filter_map(|(path, result)| {
-        result.err().map(|reason| {
-            let path = crate::engine::relative(root, path);
-            format!("Kotlin fixes left {path} as it was: {reason}")
-        })
-    });
-    (fixed, refused.collect())
+pub(crate) fn fix(root: &Path, files: &[PathBuf]) -> Fixed {
+    let mut fixed = Fixed::default();
+    for files in files.chunks(FIXED_TOGETHER) {
+        let results: Vec<Result<Option<Corrected>, String>> =
+            files.par_iter().map(|path| corrected(path)).collect();
+        for (path, result) in files.iter().zip(results) {
+            match result {
+                Ok(file) => fixed.save(file),
+                Err(reason) => {
+                    let path = crate::engine::relative(root, path);
+                    fixed.note(format!("Kotlin fixes left {path} as it was: {reason}"));
+                }
+            }
+        }
+    }
+    fixed
 }
 
-fn fix_file(path: &Path) -> Result<bool, String> {
+fn corrected(path: &Path) -> Result<Option<Corrected>, String> {
     if !super::project_formatter::formats_kotlin(path) {
-        return Ok(false);
+        return Ok(None);
     }
     let (Ok(text), Ok(config)) = (std::fs::read_to_string(path), load(path)) else {
-        return Ok(false);
+        return Ok(None);
     };
     match rasp_kotlin::format(&text, &path.to_string_lossy(), &config) {
-        Ok(updated) if updated == text => Ok(false),
-        Ok(updated) => match crate::write::replace(path, updated.as_bytes()) {
-            Ok(()) => Ok(true),
-            Err(error) => Err(error.to_string()),
-        },
-        Err(failure) if failure.is_syntax_error() => Ok(false),
+        Ok(updated) => Ok(Some(Corrected {
+            path: path.to_path_buf(),
+            before: text.into_bytes(),
+            after: updated.into_bytes(),
+        })),
+        Err(failure) if failure.is_syntax_error() => Ok(None),
         Err(failure) => Err(reason(failure).to_string()),
     }
 }
