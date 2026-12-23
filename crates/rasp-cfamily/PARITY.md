@@ -4,15 +4,15 @@ Reference tool: clang-format 23.1.8. Formatting has to be byte-identical, with t
 
 ## Status on 2026-12-22
 
-| Measure                                                                                                      | Value                                                                        |
-| ------------------------------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------- |
-| Real files compared                                                                                          | 7,278 from 62 repositories                                                   |
-| Identical                                                                                                    | 7,278                                                                        |
-| Different                                                                                                    | 0                                                                            |
-| Snippets from the unit tests of clang-format, in 7 predefined styles and 100 random option sets              | 48,182 identical, 0 different                                                |
-| Files below 200 KB where the result of `rasp fmt` equals clang-format run until its output no longer changes | 7,202                                                                        |
-| Speed                                                                                                        | `rasp fmt --check` takes about 1.14 times as long as clang-format, see below |
-| Size added to the binary                                                                                     | 0.87 MB on 108.4 MB (0.8%), Linux x86-64, thin LTO                           |
+| Measure                                                                                                      | Value                                                                                                                                        |
+| ------------------------------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------- |
+| Real files compared                                                                                          | 7,278 from 62 repositories                                                                                                                   |
+| Identical                                                                                                    | 7,278                                                                                                                                        |
+| Different                                                                                                    | 0                                                                                                                                            |
+| Snippets from the unit tests of clang-format, in 7 predefined styles and 100 random option sets              | 48,182 identical, 0 different                                                                                                                |
+| Files below 200 KB where the result of `rasp fmt` equals clang-format run until its output no longer changes | 7,202                                                                                                                                        |
+| Speed                                                                                                        | `rasp fmt --check` takes about 1.14 times as long as clang-format, see below                                                                 |
+| Size added to the binary                                                                                     | 1.0 MB for the formatter on 88.8 MB, Linux x86-64, without LTO. Release builds that contain a crash (`panic = "unwind"`) add another 21.5 MB |
 
 4,195 of the 7,202 files below 200 KB needed changes and 2,895 were already formatted. On the other 112 both tools stop with the same message, because the style file does not cover Objective-C or has a key twice. Another 76 files are between 200 KB and 5.6 MB.
 

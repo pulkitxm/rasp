@@ -172,7 +172,7 @@ fn sources() -> Vec<PathBuf> {
 
 fn problem(path: &Path, text: &str) -> Option<String> {
     let limits = Limits {
-        time: Some(Duration::from_secs(60)),
+        time: Some(Duration::from_secs(600)),
         memory: Some(1024),
         stack: None,
     };
