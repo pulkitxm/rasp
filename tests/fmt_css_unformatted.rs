@@ -1546,3 +1546,30 @@ b{@b: calc(@c -   @d * 2)? }
 ",
     );
 }
+
+#[test]
+fn an_open_parenthesis_does_not_repeat_the_semicolon() {
+    check_prints(
+        "a.less",
+        "@a::(\"b\";",
+        "@a::(\"b\";
+",
+    );
+    check_prints(
+        "a.less",
+        "@a: b [ c;",
+        "@a: b [ c;
+",
+    );
+    check_prints(
+        "a.css",
+        "@-moz-document url-prefix( {
+  b: c;
+}
+",
+        "@-moz-document url-prefix( {
+  b: c;
+};
+",
+    );
+}

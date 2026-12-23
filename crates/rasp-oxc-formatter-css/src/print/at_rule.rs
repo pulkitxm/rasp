@@ -127,6 +127,7 @@ fn write_at_rule_contents<'a>(at_rule: &AtRule<'a>, f: &mut CssFormatter<'_, 'a>
             && !value.starts_with('{')
             && count('(') == count(')')
             && count('{') == count('}')
+            && count('[') == count(']')
         {
             let gap = region.len() - region.trim_ascii_end().len();
             let end = region_end - u32::try_from(gap).unwrap_or(0);
@@ -492,7 +493,7 @@ pub(super) fn write_verbatim_at_rule_tail<'a>(
             write!(f, space());
         }
         statement::write_block(block, f);
-    } else {
+    } else if !raw.ends_with(';') {
         write!(f, ";");
     }
 }
