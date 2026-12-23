@@ -544,6 +544,22 @@ fn a_python_file_that_raspignore_lists_may_have_a_syntax_error() {
     expect(dir.path(), &["deadcode"], 0, "");
 }
 
+#[cfg(unix)]
+#[test]
+fn a_raspignore_beside_the_target_of_a_link_counts() {
+    let dir = project(&[
+        (
+            "app/pyproject.toml",
+            b"[project]\nname = \"a\"\n[tool.vulture]\npaths = [\"link\"]\n",
+        ),
+        ("other/.raspignore", b"old.py\n"),
+        ("other/pkg/old.py", b"def unused(): pass\n"),
+    ]);
+    let app = dir.path().join("app");
+    std::os::unix::fs::symlink("../other/pkg", app.join("link")).unwrap();
+    expect(&app, &["deadcode"], 0, "");
+}
+
 #[test]
 fn a_checksum_list_in_an_ignored_folder_counts() {
     let text = "one \n";

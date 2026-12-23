@@ -197,7 +197,7 @@ fn template_start(source: &str) -> Option<usize> {
             b'<' if rest.starts_with(b"<template") => return Some(at),
             b'/' if rest.starts_with(b"//") => skip(b"\n"),
             b'/' if rest.starts_with(b"/*") && at < last_close => skip(b"*/"),
-            b'/' if starts_pattern(bytes.get(..at)?) => pattern_length(rest),
+            b'/' if starts_pattern(bytes, at) => pattern_length(rest),
             b'"' | b'\'' | b'`' => quoted_length(rest, *byte),
             _ => 1,
         };
@@ -205,7 +205,17 @@ fn template_start(source: &str) -> Option<usize> {
     None
 }
 
-pub(super) fn starts_pattern(before: &[u8]) -> bool {
+fn ends_a_tag(before: &[u8], rest: &[u8]) -> bool {
+    before.ends_with(b"<") || rest.starts_with(b"/>") && before.trim_ascii_end().ends_with(b"}")
+}
+
+pub(super) fn starts_pattern(bytes: &[u8], at: usize) -> bool {
+    let Some((before, rest)) = bytes.split_at_checked(at) else {
+        return false;
+    };
+    if ends_a_tag(before, rest) {
+        return false;
+    }
     let before = before.trim_ascii_end();
     before
         .last()

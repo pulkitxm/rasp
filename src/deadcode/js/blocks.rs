@@ -219,7 +219,7 @@ fn code_length(bytes: &[u8], ends: impl Fn(&[u8], bool) -> bool) -> Option<usize
             },
             b'/' if rest.starts_with(b"//") => memchr::memchr(b'\n', rest)?,
             b'/' if rest.starts_with(b"/*") => memchr::memmem::find(rest, b"*/")? + 2,
-            b'/' if starts_pattern(bytes.get(..at)?) => pattern_length(rest),
+            b'/' if starts_pattern(bytes, at) => pattern_length(rest),
             _ => 1,
         };
         if ends(bytes.get(at..)?, open.is_empty()) {
@@ -432,7 +432,12 @@ pub(super) fn stops_early(ret: &ParserReturn<'_>, text: &str) -> bool {
 }
 
 pub(super) fn is_too_deep(text: &str) -> bool {
-    let bytes = text.as_bytes();
+    [true, false]
+        .into_iter()
+        .all(|skips| nests_too_deep(text.as_bytes(), skips))
+}
+
+fn nests_too_deep(bytes: &[u8], skips: bool) -> bool {
     let (mut brackets, mut tags) = (0_usize, 0_usize);
     let mut last = b' ';
     let mut at = 0;
@@ -453,15 +458,17 @@ pub(super) fn is_too_deep(text: &str) -> bool {
         if brackets > DEEPEST || tags > DEEPEST {
             return true;
         }
+        let is_apostrophe = *byte == b'\'' && last.is_ascii_alphanumeric();
         last = *byte;
         let rest = bytes.get(at..).unwrap_or(&[]);
         at += match byte {
+            _ if !skips || is_apostrophe => 1,
             b'"' | b'\'' | b'`' => quoted_length(rest, *byte),
             b'/' if next == b'/' => memchr::memchr(b'\n', rest).unwrap_or(rest.len()),
             b'/' if next == b'*' => {
                 memchr::memmem::find(rest, b"*/").map_or(rest.len(), |end| end + 2)
             }
-            b'/' if starts_pattern(bytes.get(..at).unwrap_or(&[])) => pattern_length(rest),
+            b'/' if starts_pattern(bytes, at) => pattern_length(rest),
             _ => 1,
         };
     }

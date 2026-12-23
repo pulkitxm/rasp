@@ -414,3 +414,38 @@ fn marks_pair_only_with_what_follows_them() {
         assert_eq!(imports(name, &format!("{before}{old}{SIDE}")), ["./side"]);
     }
 }
+
+#[test]
+fn markup_with_closing_tags_and_apostrophes_is_not_nested() {
+    let rows = [
+        "<li><b>x</b></li>",
+        "<li><b>don't</b></li>",
+        "<li><A b={c}/><i>x</i></li>",
+        "{a && <b>don't</b>}",
+        "<a><i>https://example.com</i></a>",
+    ];
+    for row in rows {
+        let rows = format!("{row}\n").repeat(1001);
+        let source = format!(
+            "<script lang=\"tsx\">\nimport './side.js'\nexport const a = <ul>\n{rows}</ul>;\n</script>\n"
+        );
+        assert_eq!(imports("a.vue", &source), ["./side.js"], "{row}");
+    }
+}
+
+#[test]
+fn code_after_a_closing_tag_is_still_seen_as_nested() {
+    let (open, close) = ("(".repeat(20_000), ")".repeat(20_000));
+    for before in ["", "<b></b>", "<b c={d}/>", "don't"] {
+        let source = format!("---\nconst a = <a>{before}{{{open}1{close}}}</a>;\n---\n");
+        let module = read("a.astro", &source);
+        let told = module.broken.unwrap_or_default();
+        assert_eq!(told, "it is nested too deeply", "{before}");
+    }
+}
+
+#[test]
+fn a_closing_tag_in_a_value_hides_no_name() {
+    let source = "<A b={<i>x</i>} c={d} />\n\n<B b={<i/>} c=\"/\" />\n\nimport './side.js'\n";
+    assert_eq!(imports("a.mdx", source), ["./side.js"]);
+}

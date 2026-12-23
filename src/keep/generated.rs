@@ -1,3 +1,4 @@
+use std::borrow::Cow;
 use std::sync::LazyLock;
 
 use regex::Regex;
@@ -164,7 +165,7 @@ fn has_the_annotation(text: &str) -> bool {
 
 fn may_name_a_generator(text: &str) -> bool {
     static WORDS: LazyLock<Option<Regex>> = LazyLock::new(|| {
-        Regex::new("(?i)generated|edit|modif|chang|touch|alter|created|maintained|, made|produced")
+        Regex::new("(?i)generated|edit|modif|chang|touch|alter|created|maintained|made|produced")
             .ok()
     });
     WORDS.as_ref().is_some_and(|words| words.is_match(text))
@@ -376,10 +377,21 @@ fn add(header: &mut String, is_open: &mut bool, comment: &str) {
             if !header.is_empty() && !header.ends_with('\n') {
                 header.push(' ');
             }
-            header.push_str(&word.to_lowercase());
+            header.push_str(&with_plain_letters(&word.to_lowercase()));
         }
         header.push('\n');
     }
+}
+
+fn with_plain_letters(word: &str) -> Cow<'_, str> {
+    static OTHER: LazyLock<Option<Regex>> =
+        LazyLock::new(|| Regex::new(r"[\w&&[^\x00-\x7F]]").ok());
+    if word.is_ascii() {
+        return Cow::Borrowed(word);
+    }
+    OTHER
+        .as_ref()
+        .map_or(Cow::Borrowed(word), |other| other.replace_all(word, "_"))
 }
 
 fn pattern(text: &str) -> Option<Regex> {

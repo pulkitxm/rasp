@@ -1008,7 +1008,10 @@ fn may_be_ignored(paths: &[PathBuf], files: &[PathBuf]) -> bool {
         let above = file.ancestors().skip(1);
         above.take_while(|dir| seen.insert(*dir)).any(has_rules)
     }) || paths.iter().any(|path| {
-        std::path::absolute(path).is_ok_and(|path| path.ancestors().skip(1).any(has_rules))
+        [std::path::absolute(path), path.canonicalize()]
+            .into_iter()
+            .flatten()
+            .any(|path| path.ancestors().skip(1).any(has_rules))
     })
 }
 
