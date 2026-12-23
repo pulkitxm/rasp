@@ -6,14 +6,30 @@ use std::process::Command;
 use rayon::prelude::*;
 
 fn official() -> Option<PathBuf> {
-    if let Some(path) = std::env::var_os("RASP_PARITY_SWIFTLINT") {
-        return Some(PathBuf::from(path));
-    }
-    assert!(
-        std::env::var_os("CI").is_none(),
-        "RASP_PARITY_SWIFTLINT must point at the official SwiftLint binary in CI"
+    reference("RASP_PARITY_SWIFTLINT", "version", SWIFTLINT_VERSION)
+}
+
+fn reference(variable: &str, version_argument: &str, version: &str) -> Option<PathBuf> {
+    let Some(path) = std::env::var_os(variable) else {
+        assert!(
+            std::env::var_os("CI").is_none(),
+            "{variable} must point at version {version} of the official tool in CI"
+        );
+        return None;
+    };
+    let path = PathBuf::from(path);
+    let output = Command::new(&path)
+        .arg(version_argument)
+        .output()
+        .unwrap_or_else(|error| panic!("{variable}={} does not run: {error}", path.display()));
+    assert_eq!(
+        String::from_utf8_lossy(&output.stdout).trim(),
+        version,
+        "{variable}={} is not version {version}: {}",
+        path.display(),
+        String::from_utf8_lossy(&output.stderr)
     );
-    None
+    Some(path)
 }
 
 const FILES: &[(&str, &str)] = &[
@@ -33,6 +49,8 @@ const WHITESPACE_ONLY: &[(&str, &str)] = &[
 ];
 
 const SWIFT_VERSION: &str = "6.4.4";
+
+const SWIFTLINT_VERSION: &str = "0.65.1";
 
 #[cfg(target_os = "linux")]
 const RULES_THAT_NEED_SOURCEKIT: &[&str] = &[
@@ -615,14 +633,7 @@ fn a_syntax_error_is_the_first_reason_fmt_gives() {
 }
 
 fn official_format() -> Option<PathBuf> {
-    if let Some(path) = std::env::var_os("RASP_PARITY_SWIFT_FORMAT") {
-        return Some(PathBuf::from(path));
-    }
-    assert!(
-        std::env::var_os("CI").is_none() || cfg!(windows),
-        "RASP_PARITY_SWIFT_FORMAT must point at swift-format in CI"
-    );
-    None
+    reference("RASP_PARITY_SWIFT_FORMAT", "--version", SWIFT_VERSION)
 }
 
 #[test]
@@ -682,11 +693,13 @@ fn fmt_matches_swift_format() {
         assert!(want.status.success(), "swift-format failed on {rel}");
         let got = std::fs::read_to_string(root.join(rel)).unwrap();
         assert_ne!(got, *original, "{rel} was reformatted");
-        assert_eq!(
-            got.as_bytes(),
-            want.stdout,
-            "{rel} differs from swift-format"
-        );
+        let want = String::from_utf8(want.stdout).unwrap();
+        let want = if cfg!(windows) {
+            want.replace("\r\n", "\n")
+        } else {
+            want
+        };
+        assert_eq!(got, want, "{rel} differs from swift-format");
     }
 }
 
@@ -822,13 +835,6 @@ fn fmt_matches_swift_format_on_every_example() {
     let Some(swift_format) = official_format() else {
         return;
     };
-    let version = Command::new(&swift_format)
-        .arg("--version")
-        .output()
-        .unwrap();
-    if String::from_utf8_lossy(&version.stdout).trim() != SWIFT_VERSION {
-        return;
-    }
     for configuration in FORMAT_CONFIGURATIONS {
         let (_expected_dir, expected) = project_with(&[]);
         let names = write_sources(&expected, configuration);
