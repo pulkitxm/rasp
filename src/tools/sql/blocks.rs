@@ -42,11 +42,19 @@ enum Place {
     Closed,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+enum Verb {
+    Create,
+    Declare,
+    #[default]
+    Other,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum End {
-    OfBlock,
-    OfValue,
-    OfRepeat,
+    Block,
+    Value,
+    Repeat,
 }
 
 pub(super) const ROUTINES: &[&str] = &["procedure", "function", "trigger", "event"];
@@ -81,9 +89,8 @@ struct Routine {
     start: usize,
     open: Vec<(Block, usize)>,
     has_opened: bool,
-    declares: bool,
+    verb: Verb,
     handles: bool,
-    creates: bool,
     brackets: usize,
     place: Place,
     end: Option<(End, usize)>,
@@ -202,8 +209,13 @@ impl Routine {
         let place = std::mem::take(&mut self.place);
         let is_at_an_edge = place == Place::Edge;
         if is_at_an_edge {
-            self.declares = is("declare");
-            self.creates = is("create");
+            self.verb = if is("create") {
+                Verb::Create
+            } else if is("declare") {
+                Verb::Declare
+            } else {
+                Verb::Other
+            };
         }
         match token.text {
             "(" => self.brackets += 1,
@@ -211,32 +223,35 @@ impl Routine {
             ";" => {
                 self.brackets = 0;
                 self.handles = false;
-                self.creates = false;
+                self.verb = Verb::Other;
                 if let Some((block @ Block::CaseOfValue, _)) = self.open.last_mut() {
                     *block = Block::Case;
                 }
             }
             _ => {}
         }
-        if self.creates && ROUTINES.iter().any(|routine| is(routine)) {
-            self.has_opened = false;
-            self.creates = false;
+        if self.verb == Verb::Create {
+            if ROUTINES.iter().any(|routine| is(routine)) {
+                self.has_opened = false;
+                self.verb = Verb::Other;
+            } else if token.text == "(" || OBJECTS.iter().any(|object| is(object)) {
+                self.verb = Verb::Other;
+            }
         }
-        self.creates &= token.text != "(" && !OBJECTS.iter().any(|object| is(object));
         let is_outside = self.brackets == 0;
         if is("end") {
             let ends_a_value = self.top() == Some(Block::CaseOfValue) && place != Place::Name;
             let end = if ends_a_value {
-                End::OfValue
+                End::Value
             } else if is_at_an_edge || place == Place::Closed {
-                End::OfBlock
+                End::Block
             } else {
-                End::OfRepeat
+                End::Repeat
             };
             self.end = Some((end, token.start));
             return;
         }
-        self.handles |= self.declares && is("handler");
+        self.handles |= self.verb == Verb::Declare && is("handler");
         let may_begin = is_at_an_edge || self.handles || (!self.has_opened && place != Place::Name);
         let opened = if is("begin") && is_outside && may_begin {
             self.handles = false;
@@ -279,13 +294,13 @@ impl Routine {
         let Some((end, start)) = self.end.take() else {
             return false;
         };
-        if end == End::OfValue {
+        if end == End::Value {
             _ = self.open.pop();
             return next("case");
         }
         let named = NAMED.into_iter().find(|(word, _)| next(word));
         let block = named.map_or(Block::Begin, |(_, block)| block);
-        if end == End::OfRepeat && block != Block::Repeat {
+        if end == End::Repeat && block != Block::Repeat {
             return false;
         }
         match self.open.last() {

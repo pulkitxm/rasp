@@ -361,16 +361,14 @@ fn command(text: &str, dialect: DialectKind, starts_line: bool) -> Option<Comman
 
 fn without_quoted(text: &str) -> String {
     let mut quote = None;
-    let kept = text.chars().filter(|&letter| match quote {
-        Some(open) => {
-            if letter == open {
-                quote = None;
-            }
+    let kept = text.chars().filter(|&letter| {
+        let is_quote = matches!(letter, '\'' | '"');
+        if quote.is_some() {
+            quote = quote.filter(|open| *open != letter);
             false
-        }
-        None => {
-            quote = matches!(letter, '\'' | '"').then_some(letter);
-            quote.is_none()
+        } else {
+            quote = is_quote.then_some(letter);
+            !is_quote
         }
     });
     kept.collect()

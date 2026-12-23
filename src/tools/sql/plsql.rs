@@ -8,15 +8,22 @@ enum Buffer {
     Block,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+enum Behind {
+    #[default]
+    Nothing,
+    Routine,
+    End,
+}
+
 #[derive(Debug, Default)]
 pub(super) struct Plsql {
     buffer: Buffer,
     start: usize,
     depth: usize,
     is_package: bool,
-    names_a_routine: bool,
+    behind: Behind,
     waits_for_begin: usize,
-    ends: bool,
     is_wrong: bool,
 }
 
@@ -27,7 +34,7 @@ impl Plsql {
 
     pub(super) fn finish(&mut self) -> Option<usize> {
         let mut block = std::mem::take(self);
-        if block.ends {
+        if block.behind == Behind::End {
             block.close();
         }
         let is_whole = block.depth == 0 && block.waits_for_begin == 0 && !block.is_wrong;
@@ -59,7 +66,9 @@ impl Plsql {
                 if is_one_of(&["procedure", "function", "package", "trigger", "type"]) =>
             {
                 self.buffer = Buffer::Block;
-                self.names_a_routine = is_one_of(&["procedure", "function"]);
+                if is_one_of(&["procedure", "function"]) {
+                    self.behind = Behind::Routine;
+                }
                 self.is_package = is("package");
                 self.depth = usize::from(self.is_package);
             }
@@ -68,7 +77,8 @@ impl Plsql {
     }
 
     fn take_in_a_block(&mut self, token: &Token<'_>, is: &dyn Fn(&str) -> bool) {
-        if std::mem::take(&mut self.ends) {
+        if self.behind == Behind::End {
+            self.behind = Behind::Nothing;
             if is("if") || is("loop") {
                 return;
             }
@@ -78,11 +88,11 @@ impl Plsql {
             }
         }
         if token.text == ";" {
-            self.names_a_routine = false;
+            self.behind = Behind::Nothing;
         } else if is("procedure") || is("function") {
-            self.names_a_routine = true;
-        } else if self.names_a_routine && (is("is") || is("as")) {
-            self.names_a_routine = false;
+            self.behind = Behind::Routine;
+        } else if self.behind == Behind::Routine && (is("is") || is("as")) {
+            self.behind = Behind::Nothing;
             self.waits_for_begin += 1;
         } else if is("language") || is("external") {
             self.waits_for_begin = self.waits_for_begin.saturating_sub(1);
@@ -99,12 +109,12 @@ impl Plsql {
             }
         } else if is("case") || is("compound") || (is("body") && !self.is_package) {
             self.depth += 1;
-        } else {
-            self.ends = is("end");
+        } else if is("end") {
+            self.behind = Behind::End;
         }
     }
 
-    fn close(&mut self) {
+    const fn close(&mut self) {
         self.is_wrong |= self.depth == 0;
         self.depth = self.depth.saturating_sub(1);
     }
