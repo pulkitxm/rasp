@@ -340,7 +340,10 @@ const guide: CommandGuide = {
       blocks: [
         {
           recipes: [
-            { command: "rasp fmt", text: "Format everything in the current folder in place." },
+            {
+              command: "rasp fmt",
+              text: "Format everything in the current folder in place.",
+            },
             {
               command: "rasp fmt --check",
               text: "Fail when any file is not formatted, without writing anything.",
