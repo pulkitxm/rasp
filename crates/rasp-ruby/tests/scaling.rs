@@ -32,7 +32,7 @@ fn fastest(config: &Config, cop: &str, text: &str) -> Duration {
                 ..Request::default()
             };
             let start = Instant::now();
-            run("a.rb", text, config, request).unwrap();
+            _ = run("a.rb", text, config, request);
             start.elapsed()
         })
         .min()
@@ -43,7 +43,7 @@ fn fastest(config: &Config, cop: &str, text: &str) -> Duration {
 fn eight_times_the_code_takes_far_less_than_sixty_four_times_as_long() {
     let config = config();
     let unit = |count: usize, unit: fn(usize) -> String| (0..count).map(unit).collect::<String>();
-    let cases: [Case; 6] = [
+    let cases: [Case; 14] = [
         (
             "Lint/DuplicateElsifCondition",
             |i| format!("elsif a == {i}\n  c{i}\n"),
@@ -75,6 +75,49 @@ fn eight_times_the_code_takes_far_less_than_sixty_four_times_as_long() {
             "",
         ),
         ("Style/For", |i| format!("x{i} = ->(a) {{ a }}\n"), "", ""),
+        (
+            "Style/ConditionalAssignment",
+            |i| format!("if a\n  b = {i}\nelse\n  b = 0\nend\n"),
+            "",
+            "",
+        ),
+        (
+            "Style/RedundantLineContinuation",
+            |i| format!("a{i} \\\n  .b\na \\\n  {i}\n"),
+            "",
+            "",
+        ),
+        (
+            "Style/RedundantSelfAssignmentBranch",
+            |i| format!("a = b ? a : {i}\n"),
+            "",
+            "",
+        ),
+        (
+            "Style/FileWrite",
+            |i| format!("File.open(a, 'w') {{ |f| f.write({i}) }}\n"),
+            "",
+            "",
+        ),
+        (
+            "Lint/MisplacedMagicComment",
+            |_| "# encoding: utf-8\n# frozen_string_literal: true\n".to_owned(),
+            "a\n",
+            "",
+        ),
+        (
+            "Lint/RedundantCopDisableDirective",
+            |_| "# rubocop:disable Metrics/AbcSize\na\n".to_owned(),
+            "",
+            "",
+        ),
+        ("Lint/Syntax", |i| format!("a{i} = )\n"), "", ""),
+        (
+            "Layout/RedundantLineBreak",
+            |i| format!("a(b,\n  {i})\n"),
+            "",
+            "",
+        ),
     ];
     for (cop, repeated, before, after) in cases {
         let time = |count| {

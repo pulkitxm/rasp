@@ -126,20 +126,26 @@ impl Surroundings {
         self.before.chars().count()
     }
 
-    #[must_use]
-    pub fn statement<'t>(&self, parsed: &'t Parsed<'t>) -> Option<Node<'t>> {
-        if !parsed.is_valid() {
-            return None;
-        }
-        let root = parsed.tree.root()?;
+    fn sequence<'t>(parsed: &'t Parsed<'t>) -> Option<Node<'t>> {
+        let root = parsed.tree.root().filter(|_| parsed.is_valid())?;
         let body = if root.is(Kind::Def) {
             root.body()?
         } else {
             root
         };
-        (is_sequence(body) && body.child_count() == 3)
-            .then(|| body.node(1))
-            .flatten()
+        is_sequence(body).then_some(body)
+    }
+
+    #[must_use]
+    pub fn statement<'t>(&self, parsed: &'t Parsed<'t>) -> Option<Node<'t>> {
+        Self::sequence(parsed)
+            .filter(|body| body.child_count() == 3)
+            .and_then(|body| body.node(1))
+    }
+
+    #[must_use]
+    pub fn is_split(&self, parsed: &Parsed<'_>) -> bool {
+        Self::sequence(parsed).is_some_and(|body| body.child_count() > 3)
     }
 }
 
@@ -161,6 +167,9 @@ pub fn check_alone<'a>(
     }
     let corrected = around.source(cx, &corrector.process_within(statement.range));
     let corrected = parse(&corrected, cx.ruby);
+    if !corrected.is_valid() {
+        return Some(false);
+    }
     let start = around.start();
     let moved = |at: usize| (at + start).saturating_sub(statement.range.begin_pos());
     Some(is_kept(

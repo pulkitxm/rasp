@@ -174,6 +174,9 @@ impl<'a> Reparse<'a> {
         let corrected = (self.preprocess)(&corrector.process_within(statement.range));
         let corrected = around.source(cx, &corrected);
         let corrected = parse(&corrected, cx.ruby);
+        if !corrected.is_valid() || around.is_split(&corrected) {
+            return Some(false);
+        }
         Some(self.tree(around.statement(&corrected)?) == *original)
     }
 

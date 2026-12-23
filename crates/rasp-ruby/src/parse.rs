@@ -19,7 +19,7 @@ use crate::regexp;
 use crate::source::{Source, to_u32};
 use crate::stack::max_nesting;
 use crate::strings::{Dedenter, Mode, Piece, indent_of, pieces};
-use crate::syntax_error::TOO_DEEP;
+use crate::syntax_error::{Lexed, TOO_DEEP};
 use crate::tokens::{self, Token};
 
 pub use crate::syntax_error::SyntaxError;
@@ -129,6 +129,7 @@ pub fn parse(src: &Source, version: u16) -> Parsed<'_> {
     }
     let tokens = tokens::normalize(src, &raw, &comments, version);
     let last = convert.pos(src.text.len());
+    let lexed = Lexed::new(&tokens);
     let rejected = result.diagnostics.iter().filter(|d| d.is_error());
     let mut errors: Vec<_> = rejected
         .map(|diagnostic| {
@@ -138,7 +139,7 @@ pub fn parse(src: &Source, version: u16) -> Parsed<'_> {
                 &diagnostic.message,
                 text.unwrap_or_default(),
                 span,
-                &tokens,
+                &lexed,
                 last,
                 version,
             )

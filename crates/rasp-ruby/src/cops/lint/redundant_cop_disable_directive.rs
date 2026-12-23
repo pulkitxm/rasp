@@ -72,6 +72,24 @@ fn is_in_department(directive: &Directive<'_>, cop: &str) -> bool {
     directive.is_in_department(cop, &AllCops)
 }
 
+fn repeats(range: &DisabledRange<'_>, cop: &str) -> bool {
+    range.directive.is_some_and(|directive| {
+        !is_unchecked(&directive)
+            && !directive.is_disabled_all()
+            && !is_in_department(&directive, cop)
+    })
+}
+
+fn chain_ends(cop: &str, ranges: &[DisabledRange<'_>]) -> Vec<usize> {
+    let mut ends: Vec<usize> = (0..ranges.len()).collect();
+    for index in (1..ranges.len()).rev() {
+        if follows(&ranges[index - 1], &ranges[index]) && repeats(&ranges[index], cop) {
+            ends[index - 1] = ends[index];
+        }
+    }
+    ends
+}
+
 struct Check<'c, 'a> {
     cx: &'c Cx<'a>,
     offenses: BTreeMap<&'c str, Vec<(i64, i64)>>,
@@ -143,27 +161,16 @@ impl<'a> Check<'_, 'a> {
         &self,
         cop: &str,
         directive: &Directive<'a>,
-        ranges: &[DisabledRange<'a>],
+        range: &DisabledRange<'a>,
+        next: Option<&DisabledRange<'a>>,
+        last: &DisabledRange<'a>,
     ) -> Option<Redundant> {
-        let (range, following) = ranges.split_first()?;
         if directive.is_disabled_all() {
-            let is_last = following.first().is_none_or(|next| !follows(range, next));
+            let is_last = next.is_none_or(|next| !follows(range, next));
             return (self.except.is_empty()
                 && is_last
                 && self.is_clean(range.first, range.last, |_| true))
             .then_some(Redundant::All);
-        }
-        let mut last = range;
-        for next in following {
-            let repeats = next.directive.is_some_and(|directive| {
-                !is_unchecked(&directive)
-                    && !directive.is_disabled_all()
-                    && !is_in_department(&directive, cop)
-            });
-            if !follows(last, next) || !repeats {
-                break;
-            }
-            last = next;
         }
         if is_in_department(directive, cop) {
             self.redundant_department(cop, range.first, last.last)
@@ -214,6 +221,7 @@ impl<'a> Check<'_, 'a> {
                     && names().contains(&cop.as_str())
                     && !cx.all.status(cop).is_true()
             };
+            let ends = chain_ends(cop, ranges);
             for (index, range) in ranges.iter().enumerate() {
                 if self.is_ignored(range) || is_final(range) {
                     continue;
@@ -221,7 +229,8 @@ impl<'a> Check<'_, 'a> {
                 let Some(directive) = range.directive.filter(|d| !is_unchecked(d)) else {
                     continue;
                 };
-                if let Some(redundant) = self.redundant_range(cop, &directive, &ranges[index..]) {
+                let (next, last) = (ranges.get(index + 1), &ranges[ends[index]]);
+                if let Some(redundant) = self.redundant_range(cop, &directive, range, next, last) {
                     self.note(directive, redundant);
                 }
             }

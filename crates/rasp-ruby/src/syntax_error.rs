@@ -25,8 +25,9 @@ impl SyntaxError {
         }
     }
 
-    fn unexpected(tokens: &[Token], from: u32, last: u32, version: u16) -> Self {
-        let token = tokens
+    fn unexpected(lexed: &Lexed<'_>, from: u32, last: u32, version: u16) -> Self {
+        let first = lexed.furthest.partition_point(|begin| *begin < from);
+        let token = lexed.tokens[first..]
             .iter()
             .find(|token| token.begin >= from && token.kind != "tCOMMENT");
         let Some(token) = token else {
@@ -57,13 +58,13 @@ impl SyntaxError {
         message: &Message,
         text: &str,
         mut span: (u32, u32),
-        tokens: &[Token],
+        lexed: &Lexed<'_>,
         last: u32,
         version: u16,
     ) -> Self {
         let message = match message {
             Message::UnexpectedToken { .. } => {
-                return Self::unexpected(tokens, span.0, last, version);
+                return Self::unexpected(lexed, span.0, last, version);
             }
             Message::UnknownTypeOfPercentString {} => {
                 format!("{text}: unknown type of percent-literal")
@@ -72,7 +73,7 @@ impl SyntaxError {
             | Message::UnterminatedRegexp {}
             | Message::UnterminatedString {}
             | Message::UnterminatedQuotedString {} => {
-                let begin = unterminated_literal(tokens, span.0).unwrap_or(span.0);
+                let begin = unterminated_literal(lexed.tokens, span.0).unwrap_or(span.0);
                 span = (begin, begin + 1);
                 match message {
                     Message::UnterminatedRegexp {} if version >= 33 => {
@@ -83,7 +84,7 @@ impl SyntaxError {
                 .to_owned()
             }
             Message::UnterminatedHeredoc { .. } => {
-                let opening = tokens.iter().rfind(|token| {
+                let opening = lexed.tokens.iter().rfind(|token| {
                     is_opening(token) && (token.begin..=token.end).contains(&span.0)
                 });
                 let begin = opening.map_or(span.0, |token| token.begin);
@@ -196,6 +197,24 @@ impl SyntaxError {
             }
         }
         self
+    }
+}
+
+pub(crate) struct Lexed<'t> {
+    tokens: &'t [Token],
+    furthest: Vec<u32>,
+}
+
+impl<'t> Lexed<'t> {
+    pub(crate) fn new(tokens: &'t [Token]) -> Self {
+        let furthest = tokens.iter().scan(0, |furthest: &mut u32, token| {
+            *furthest = (*furthest).max(token.begin);
+            Some(*furthest)
+        });
+        Self {
+            tokens,
+            furthest: furthest.collect(),
+        }
     }
 }
 
