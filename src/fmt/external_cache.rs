@@ -105,6 +105,7 @@ fn namespace(
     config: &FmtConfig,
 ) -> Option<u128> {
     let mut key = Key::new(format!("{formatter:?}\n{config:?}"));
+    key.by_value();
     match formatter {
         Formatter::Shfmt => {
             key.tool(&tools::shell::SHFMT)?;

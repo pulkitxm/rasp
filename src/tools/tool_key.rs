@@ -10,6 +10,7 @@ use super::managed::Tool;
 pub(crate) struct Key {
     parts: Vec<String>,
     candidates: BTreeSet<PathBuf>,
+    by_value: bool,
 }
 
 impl Key {
@@ -17,7 +18,12 @@ impl Key {
         Self {
             parts: vec![settings],
             candidates: BTreeSet::new(),
+            by_value: false,
         }
+    }
+
+    pub(crate) const fn by_value(&mut self) {
+        self.by_value = true;
     }
 
     pub(crate) fn part(&mut self, part: Option<String>) -> Option<()> {
@@ -154,15 +160,36 @@ impl Key {
                 if reject(&candidate, &bytes) {
                     return None;
                 }
-                self.parts.push(format!(
-                    "{}={:x}",
-                    candidate.display(),
-                    XxHash3_128::oneshot(&bytes)
-                ));
+                let value = self
+                    .by_value
+                    .then(|| value_of(&candidate, &bytes))
+                    .flatten();
+                let digest = value.map_or_else(
+                    || XxHash3_128::oneshot(&bytes),
+                    |value| XxHash3_128::oneshot(value.as_bytes()),
+                );
+                self.parts
+                    .push(format!("{}={digest:x}", candidate.display()));
             }
         }
         let parts: Vec<&str> = self.parts.iter().map(String::as_str).collect();
         Some(crate::cache::namespace(name, &parts))
+    }
+}
+
+fn value_of(path: &Path, bytes: &[u8]) -> Option<String> {
+    let text = std::str::from_utf8(bytes).ok()?;
+    match path.extension()?.to_str()? {
+        "toml" => toml::from_str::<toml::Table>(text)
+            .ok()
+            .map(|value| format!("{value:?}")),
+        "json" => serde_json::from_str::<serde_json::Value>(text)
+            .ok()
+            .map(|value| value.to_string()),
+        "yml" | "yaml" => serde_yaml_ng::from_str::<serde_yaml_ng::Value>(text)
+            .ok()
+            .map(|value| format!("{value:?}")),
+        _ => None,
     }
 }
 
