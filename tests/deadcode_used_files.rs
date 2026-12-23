@@ -603,6 +603,44 @@ fn test_runners_follow_folders_and_exclusions() {
 }
 
 #[test]
+fn karma_and_ava_leave_out_what_they_exclude() {
+    let manifest = "{\"name\":\"k\",\"scripts\":{\"test\":\"karma start && karma start web/karma.conf.js && ava\"},\"devDependencies\":{\"karma\":\"6.0.0\",\"ava\":\"6.0.0\"},\"ava\":{\"files\":[\"checks/**/*.js\",\"!checks/helpers\"]}}";
+    for (path, config) in [
+        (
+            "karma.conf.js",
+            "module.exports = function (c) {\r\n  c.set({ files: ['web/**/*.js'], exclude: ['web/off/*.js'] });\r\n};\r\n",
+        ),
+        (
+            "web/karma.conf.js",
+            "module.exports = (c) => { c.set({ basePath: '..', files: [{ pattern: 'web/**/*.js' }], exclude: ['web/off/b.js'] }); };\n",
+        ),
+        (
+            "karma.conf.js",
+            "module.exports = (c) => c.set({ basePath: 'web', files: ['**/*.js'], exclude: ['off/*.js'] });\n",
+        ),
+    ] {
+        let files = [
+            ("package.json", manifest),
+            (path, config),
+            ("web/a.js", EMPTY),
+            ("web/off/b.js", EMPTY),
+            ("idle.js", EMPTY),
+            ("checks/a.js", EMPTY),
+            ("checks/helpers/b.js", EMPTY),
+        ];
+        assert_eq!(
+            unused(&files),
+            [
+                "files checks/helpers/b.js",
+                "files idle.js",
+                "files web/off/b.js"
+            ],
+            "{config}"
+        );
+    }
+}
+
+#[test]
 fn settings_that_load_nothing_keep_no_file() {
     let files = [
         (
