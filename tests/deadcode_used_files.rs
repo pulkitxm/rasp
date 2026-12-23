@@ -701,7 +701,7 @@ fn every_way_to_start_a_script_keeps_it() {
         let found = found(&files);
         assert!(found.contains(&"files idle.js".to_owned()), "{script}");
         assert!(!found.contains(&"files tools/a.js".to_owned()), "{script}");
-        for binary in ["1", "N", "N+2", "tsx", "zx"] {
+        for binary in ["cd tools && node a.js", "1", "N", "N+2", "tsx", "zx"] {
             assert!(!found.contains(&format!("binaries {binary}")), "{script}");
         }
     }

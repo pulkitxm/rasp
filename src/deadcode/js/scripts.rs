@@ -556,7 +556,9 @@ fn command_into(tokens: &[String], parsed: &mut Parsed, depth: u8) {
             for arg in args.iter().filter(|arg| arg.contains(' ')) {
                 commands_into(arg, parsed, depth + 1);
             }
-            if binary == "cross-env-shell" {
+            let program = args.iter().find(|arg| !arg.contains('='));
+            if binary == "cross-env-shell" && program.is_some_and(|program| !program.contains(' '))
+            {
                 command_into(args, parsed, depth + 1);
             }
         }
