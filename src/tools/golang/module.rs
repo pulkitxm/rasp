@@ -1,5 +1,5 @@
 use std::collections::{BTreeMap, HashSet};
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf};
 use std::process::{Command, Output};
 use std::sync::atomic::{AtomicBool, Ordering};
 
@@ -50,8 +50,15 @@ impl Module<'_> {
 
 fn located(root: &Path, module: &Path, file: &str) -> String {
     let file = Path::new(file);
-    let file = module.join(file.strip_prefix(".").unwrap_or(file));
-    crate::engine::relative(root, &file)
+    let mut place = PathBuf::new();
+    for part in module.join(file).components() {
+        match part {
+            Component::ParentDir => _ = place.pop(),
+            Component::CurDir => {}
+            other => place.push(other),
+        }
+    }
+    crate::engine::relative(root, &place)
 }
 
 fn compile_error(root: &Path, module: &Path, error: Placed) -> Found {
@@ -183,6 +190,7 @@ pub(super) fn vet(module: &Module<'_>, root: &Path) -> Result<Vetted> {
         return Ok(vetted);
     }
     let packages = Packages::of(module);
+    vetted.left = packages.unloadable();
     if !reached {
         if packages.is_empty() {
             vetted.all_left = Some(
@@ -194,7 +202,6 @@ pub(super) fn vet(module: &Module<'_>, root: &Path) -> Result<Vetted> {
             );
             return Ok(vetted);
         }
-        vetted.left = packages.unloadable();
         for names in packages.loadable().chunks(PACKAGES_PER_RUN) {
             let output = module.run(&[&["vet", "-json"], names].concat())?;
             let mut said = read(&output);
@@ -227,6 +234,29 @@ struct Built {
     x_test_go_files: Vec<String>,
 }
 
+pub(super) const NOT_BUILT: &str = "left out of the Go build here";
+
+pub(super) fn uses_cgo(file: &Path) -> bool {
+    std::fs::read_to_string(file).is_ok_and(|text| {
+        text.lines()
+            .map(|line| line.trim().trim_start_matches("import").trim_start())
+            .any(|line| line.starts_with("\"C\""))
+    })
+}
+
+pub(super) fn why_without_cgo(module: &Module<'_>) -> &'static str {
+    let is_off = module
+        .run(&["env", "CGO_ENABLED"])
+        .is_ok_and(|output| output.stdout.trim_ascii() == b"0");
+    if !is_off {
+        NOT_BUILT
+    } else if std::env::var_os("CGO_ENABLED").is_some_and(|set| set == "0") {
+        "left out, because it uses cgo and CGO_ENABLED is 0"
+    } else {
+        "waiting for a C compiler, which its cgo code needs"
+    }
+}
+
 pub(super) fn built_files(module: &Module<'_>) -> Option<HashSet<PathBuf>> {
     let output = module
         .run(&[
@@ -254,6 +284,22 @@ pub(super) fn built_files(module: &Module<'_>) -> Option<HashSet<PathBuf>> {
     output.status.success().then_some(built)
 }
 
+fn takes_from_workspace(module: &Module<'_>) -> bool {
+    let Ok(listed) = module.run(&["list", "-m", "-f={{if not .Replace}}{{.Path}}{{end}}"]) else {
+        return false;
+    };
+    let Ok(manifest) = std::fs::read_to_string(module.dir.join("go.mod")) else {
+        return false;
+    };
+    let listed = String::from_utf8_lossy(&listed.stdout).into_owned();
+    let siblings: HashSet<&str> = listed.lines().map(str::trim).collect();
+    manifest
+        .lines()
+        .map(|line| line.trim().trim_start_matches("require ").trim_start())
+        .filter_map(|line| line.split_once(' '))
+        .any(|(name, version)| version.starts_with('v') && siblings.contains(name))
+}
+
 pub(super) enum Tidied {
     Yes,
     No,
@@ -273,6 +319,9 @@ pub(super) fn tidy(module: &Module<'_>) -> Result<Tidied> {
         return Ok(Tidied::Unknown(
             "`go mod tidy -diff` needs Go 1.23 or newer",
         ));
+    }
+    if takes_from_workspace(module) {
+        return Ok(Tidied::Yes);
     }
     if !module.online && vet_output::is_not_downloaded(&stderr) {
         return Ok(Tidied::Unknown(

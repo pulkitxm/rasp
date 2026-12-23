@@ -170,6 +170,12 @@ struct Annotation {
 }
 
 const NO_TARGET: &str = "no .proto files were targeted";
+fn is_syntax_error(message: &str) -> bool {
+    ["unexpected ", "expected ", "syntax error"]
+        .iter()
+        .any(|start| message.starts_with(start))
+}
+
 const NO_IMPORT: &str = "imported file does not exist";
 const OUT_OF_REACH: [(&str, &str); 2] = [
     (
@@ -407,7 +413,8 @@ fn lint_module(root: &Path, module: &Module, wanted: &[String]) -> Result<Linted
     }
     for annotation in &annotations {
         let path = crate::engine::relative(root, &dir.join(&annotation.path));
-        if !wanted.contains(&path) || unresolved.contains_key(annotation.path.as_str()) {
+        let is_unresolved = unresolved.contains_key(annotation.path.as_str());
+        if !wanted.contains(&path) || (is_unresolved && !is_syntax_error(&annotation.message)) {
             continue;
         }
         linted.found.push(Found {
@@ -427,7 +434,9 @@ fn lint_module(root: &Path, module: &Module, wanted: &[String]) -> Result<Linted
         if wanted.contains(&path) {
             linted.skipped.push(Skipped::new(
                 &path,
-                format!("missing an import (line {line} names a file that is not in {folder})"),
+                format!(
+                    "waiting for an import that its build adds (line {line} names a file that is not in {folder})"
+                ),
             ));
         }
     }

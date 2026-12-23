@@ -169,7 +169,12 @@ pub(crate) fn counts(out: &mut dyn Write, outcome: &Outcome, style: Style) -> Re
     }
     if errors + warnings == 0 {
         if outcome.failed.is_empty() {
-            writeln!(out, "{} no problems", style.green("✓"))?;
+            let verdict = if outcome.files_checked == 0 && !outcome.skipped.is_empty() {
+                format!("{} no file was checked", style.yellow("!"))
+            } else {
+                format!("{} no problems", style.green("✓"))
+            };
+            writeln!(out, "{verdict}")?;
         }
     } else {
         let mark = if errors > 0 {

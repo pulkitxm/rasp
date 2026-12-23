@@ -511,6 +511,7 @@ struct Collected {
     found: Vec<Found>,
     failures: Vec<(Linter, anyhow::Error)>,
     skipped: Vec<Skipped>,
+    unlinted: BTreeSet<String>,
 }
 
 fn collect(
@@ -543,11 +544,19 @@ fn collect(
         }
         drop(prepared.insert(linter, ready));
     }
-    let engines: Vec<Linter> = work.iter().map(|(linter, _, _)| *linter).collect();
+    let engines: Vec<(Linter, Vec<PathBuf>)> = work
+        .iter()
+        .map(|(linter, files, _)| (*linter, files.clone()))
+        .collect();
     let results = run_bounded(work, jobs, |(linter, files, track)| {
         run_linter(linter, root, config, &files, options, track)
     });
-    for (linter, result) in engines.into_iter().zip(results) {
+    for ((linter, files), result) in engines.into_iter().zip(results) {
+        if !matches!(result, Ok(Ok(_))) {
+            collected
+                .unlinted
+                .extend(files.iter().map(|file| engine::relative(root, file)));
+        }
         match result {
             Ok(Ok(mut linted)) => {
                 linted
@@ -558,6 +567,14 @@ fn collect(
                 }
                 collected.found.extend(linted.found);
                 collected.skipped.extend(linted.skipped);
+                collected.unlinted.extend(linted.unlinted);
+                collected.unlinted.extend(
+                    linted
+                        .failed
+                        .iter()
+                        .map(|failure| failure.path.clone())
+                        .filter(|path| self::linter(&root.join(path)) == Some(linter)),
+                );
                 collected.failures.extend(
                     linted
                         .failed
@@ -1049,6 +1066,7 @@ pub(crate) fn lint(
     if fix {
         write_fixes(root, &mut collected.found, &before, &mut outcome)?;
         if outcome.files_fixed > 0 {
+            drop(take_lint_notes());
             collected = collect(root, config, files, options, jobs);
         }
     }
@@ -1056,6 +1074,7 @@ pub(crate) fn lint(
         found,
         mut failures,
         mut skipped,
+        mut unlinted,
     } = collected;
     for (linter, error) in unfixed {
         if failures.iter().any(|(failed, _)| *failed == linter) {
@@ -1103,11 +1122,12 @@ pub(crate) fn lint(
     outcome.diagnostics.sort();
     skipped.sort();
     skipped.dedup_by(|left, right| left.path == right.path);
+    unlinted.extend(skipped.iter().map(|file| file.path.clone()));
     outcome.files_checked = files
         .iter()
         .filter(|file| linter(file).is_some())
         .count()
-        .saturating_sub(skipped.len() + crate::skipped::unread_files());
+        .saturating_sub(unlinted.len() + crate::skipped::unread_files());
     skipped.extend(crate::skipped::reported(root));
     skipped.sort();
     skipped.dedup_by(|left, right| left.path == right.path);

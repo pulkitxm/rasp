@@ -246,7 +246,7 @@ fn go_errors_are_found_in_every_package_of_a_module() {
     );
     assert_eq!(
         ran.skipped,
-        pairs(&[("d/d.go", "left out by its Go build constraints")]),
+        pairs(&[("d/d.go", "left out of the Go build here")]),
         "{}",
         ran.text
     );
@@ -565,4 +565,231 @@ fn broken_sql_is_a_finding_and_another_dialect_is_counted() {
         assert_eq!(ran.skipped[0].0, "other.sql", "{}", ran.text);
         assert_eq!(ran.code, Some(1), "{}", ran.text);
     }
+}
+
+#[test]
+fn a_denied_lint_does_not_vouch_for_files_that_were_not_compiled() {
+    let project = Project::new(&[
+        (
+            "Cargo.toml",
+            &format!("{PACKAGE}\n[lints.clippy]\nneedless_return = \"deny\"\n"),
+        ),
+        (
+            "src/lib.rs",
+            "mod a;\npub fn f() -> bool {\n    return a::A;\n}\n",
+        ),
+        ("src/a.rs", "pub const A: bool = true;\n"),
+        ("src/bin/x.rs", "fn main() {\n    let _x: i32 = \"\";\n}\n"),
+        ("src/orphan.rs", "fn (((\n"),
+    ]);
+    let ran = project.lint(&["src/bin/x.rs", "src/orphan.rs"]);
+    assert_eq!(ran.code, Some(2), "{}", ran.text);
+    assert_eq!(ran.skipped.len(), 2, "{}", ran.text);
+    let ran = project.lint(&[]);
+    assert_eq!(ran.code, Some(1), "{}", ran.text);
+    let not_reached = "not reached, because clippy stopped at an error before";
+    assert_eq!(
+        ran.skipped,
+        pairs(&[
+            ("src/bin/x.rs", not_reached),
+            ("src/orphan.rs", not_reached)
+        ]),
+        "{}",
+        ran.text
+    );
+}
+
+#[test]
+fn a_member_without_a_target_does_not_silence_its_workspace() {
+    for (member, manifest) in [
+        ("b", PACKAGE.replace("\"a\"", "\"b\"")),
+        ("{{project}}", PACKAGE.replace("\"a\"", "\"{{project}}\"")),
+    ] {
+        let project = Project::new(&[
+            (
+                "Cargo.toml",
+                &format!("[workspace]\nmembers = [\"a\", \"{member}\"]\n"),
+            ),
+            ("a/Cargo.toml", PACKAGE),
+            ("a/src/lib.rs", "pub fn f() -> i32 {\n    \"\"\n}\n"),
+            (&format!("{member}/Cargo.toml"), &manifest),
+            (&format!("{member}/src/helper.rs"), ""),
+        ]);
+        let ran = project.lint(&[]);
+        assert_eq!(ran.code, Some(2), "{}", ran.text);
+        assert!(
+            ran.failed.iter().any(|failure| failure.contains(member)),
+            "{}",
+            ran.text
+        );
+        assert!(ran.text.contains("\"filesChecked\": 0"), "{}", ran.text);
+    }
+}
+
+#[test]
+fn a_source_outside_its_package_is_linted_with_it() {
+    let project = Project::new(&[
+        ("a/Cargo.toml", PACKAGE),
+        (
+            "a/src/lib.rs",
+            "#[path = \"../../shared/s.rs\"]\npub mod s;\n",
+        ),
+        ("shared/s.rs", "pub fn f() -> bool {\n    return true;\n}\n"),
+        ("shared/other.rs", ""),
+    ]);
+    let ran = project.lint(&[]);
+    assert_eq!(
+        ran.rules,
+        pairs(&[("shared/s.rs", "clippy/needless_return")]),
+        "{}",
+        ran.text
+    );
+    assert_eq!(
+        ran.skipped,
+        pairs(&[("shared/other.rs", "outside a cargo package, so not linted")]),
+        "{}",
+        ran.text
+    );
+}
+
+#[test]
+fn a_go_package_whose_tests_cannot_load_is_counted_and_waited_for() {
+    if !has_go() {
+        return;
+    }
+    let project = Project::new(&[
+        (
+            "rasp.toml",
+            &format!(
+                "[tasks.outer]\nrun = '\"{}\" run lint'\ninputs = [\"**\"]\n",
+                env!("CARGO_BIN_EXE_rasp").replace('\\', "/")
+            ),
+        ),
+        (
+            "go.mod",
+            &format!("{MODULE}\nrequire github.com/pkg/errors v0.9.1\n"),
+        ),
+        (
+            "go.sum",
+            "github.com/pkg/errors v0.9.1 h1:FEBLx1zS214owpjy7qsBeixbURkuhQAwrK5UwLGTwt4=\ngithub.com/pkg/errors v0.9.1/go.mod h1:bwawxfHBFNV+L2hUp1rHADufV3IMtnDRdf1r5NINEl0=\n",
+        ),
+        ("ok/a.go", "package ok\n"),
+        (
+            "web/w.go",
+            "package web\n\nimport \"fmt\"\n\nfunc W() { fmt.Printf(\"%d\", \"a\") }\n",
+        ),
+        (
+            "web/w_test.go",
+            "package web\n\nimport _ \"github.com/pkg/errors\"\n",
+        ),
+    ]);
+    let ran = project.lint(&[]);
+    let wait = "waiting for `go mod download`";
+    assert_eq!(
+        ran.skipped,
+        pairs(&[("web/w.go", wait), ("web/w_test.go", wait)]),
+        "{}",
+        ran.text
+    );
+    for task in ["lint", "lint", "outer", "outer"] {
+        let output = project.rasp(&["run", task]);
+        let text = String::from_utf8_lossy(&output.stdout).into_owned();
+        assert!(text.contains("(0 cached)"), "{task}: {text}");
+        assert!(output.status.success(), "{task}: {text}");
+    }
+}
+
+#[test]
+fn go_names_the_file_that_uses_an_internal_package() {
+    if !has_go() {
+        return;
+    }
+    let project = Project::new(&[
+        ("go.mod", MODULE),
+        ("other/internal/x/x.go", "package x\n"),
+        (
+            "intr/a.go",
+            "package intr\n\nimport _ \"example.com/m/other/internal/x\"\n",
+        ),
+    ]);
+    let ran = project.lint(&[]);
+    assert_eq!(
+        ran.rules,
+        pairs(&[("intr/a.go", "govet/compile")]),
+        "{}",
+        ran.text
+    );
+}
+
+#[test]
+fn modules_of_one_go_workspace_share_their_findings() {
+    if !has_go() {
+        return;
+    }
+    let project = Project::new(&[
+        ("go.work", "go 1.21\n\nuse (\n\t./a\n\t./b\n)\n"),
+        ("a/go.mod", "module example.com/a\n\ngo 1.21\n"),
+        ("a/a.go", "package a\n\nfunc F() int { return \"\" }\n"),
+        (
+            "b/go.mod",
+            "module example.com/b\n\ngo 1.21\n\nrequire example.com/a v0.0.0 // see {{docs}}\n",
+        ),
+        (
+            "b/b.go",
+            "package b\n\nimport \"example.com/a\"\n\nvar B = a.F()\n",
+        ),
+    ]);
+    let ran = project.lint(&[]);
+    assert_eq!(
+        ran.rules,
+        pairs(&[("a/a.go", "govet/compile")]),
+        "{}",
+        ran.text
+    );
+    assert_eq!(ran.code, Some(1), "{}", ran.text);
+    std::fs::write(
+        project.root.join("a/a.go"),
+        "package a\n\nfunc F() int { return 1 }\n",
+    )
+    .unwrap();
+    let ran = project.lint(&[]);
+    assert_eq!(ran.code, Some(0), "{}", ran.text);
+    assert!(!ran.text.contains("tidy"), "{}", ran.text);
+}
+
+#[cfg(unix)]
+#[test]
+fn cgo_without_a_compiler_is_waited_for() {
+    if !has_go() {
+        return;
+    }
+    let project = Project::new(&[
+        ("go.mod", MODULE),
+        ("b/b.go", "package b\n"),
+        ("c/a.go", "package c\n\nimport \"C\"\n"),
+        ("c/b.go", "package c\n"),
+    ]);
+    let find = |name: &str| {
+        std::env::split_paths(&std::env::var_os("PATH").unwrap())
+            .map(|dir| dir.join(name))
+            .find(|path| path.is_file())
+            .unwrap()
+    };
+    let tools = tempfile::tempdir().unwrap();
+    for name in ["go", "git"] {
+        let real = std::fs::canonicalize(find(name)).unwrap();
+        std::os::unix::fs::symlink(real, tools.path().join(name)).unwrap();
+    }
+    let output = Command::new(env!("CARGO_BIN_EXE_rasp"))
+        .args(["lint", "--output-format", "json"])
+        .current_dir(&project.root)
+        .env("RASP_CACHE_DIR", project.cache.path())
+        .env("PATH", tools.path())
+        .output()
+        .unwrap();
+    let text = String::from_utf8_lossy(&output.stdout).into_owned();
+    assert!(
+        text.contains("waiting for a C compiler, which its cgo code needs"),
+        "{text}"
+    );
 }

@@ -553,7 +553,7 @@ fn a_proto_import_that_only_the_build_provides_is_a_warning() {
     assert_eq!(output.status.code(), Some(0), "{stderr}");
     assert!(
         stderr.contains(
-            "buf did not lint 1 file, for example src/main/proto/demo/person.proto, which is missing an import (line 5 names a file that is not in src/main/proto)"
+            "buf did not lint 1 file, for example src/main/proto/demo/person.proto, which is waiting for an import that its build adds (line 5 names a file that is not in src/main/proto)"
         ),
         "{stderr}"
     );
@@ -566,6 +566,16 @@ fn a_proto_import_that_only_the_build_provides_is_a_warning() {
         proto_findings(&root)
             .iter()
             .any(|(_, line, _, rule)| *line == 5 && rule == "buf/COMPILE")
+    );
+    std::fs::write(
+        root.join("src/main/proto/demo/person.proto"),
+        broken.replace("rules = 1;", "rules = 1"),
+    )
+    .unwrap();
+    let found = proto_findings(&root);
+    assert!(
+        found.len() == 1 && found.iter().all(|(_, _, _, rule)| rule == "buf/COMPILE"),
+        "{found:?}"
     );
 }
 

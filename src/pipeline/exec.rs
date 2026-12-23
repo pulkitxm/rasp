@@ -124,13 +124,17 @@ pub(crate) fn run(node: &Node, ctx: &Context<'_>) -> Result<Finished> {
         .diagnostics
         .iter()
         .any(|d| d.severity == Severity::Error);
+    let waits = waits_file.as_file().metadata()?.len() > 0;
+    if waits {
+        crate::skipped::tell_that_it_waits();
+    }
     Ok(Finished {
         success: step.code == Some(0) && !errors && step.failed.is_empty(),
         code: step.code,
         log: step.log,
         diagnostics: step.diagnostics,
         failed: step.failed,
-        waits: waits_file.as_file().metadata()?.len() > 0,
+        waits,
         duration: started.elapsed(),
     })
 }

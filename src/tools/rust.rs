@@ -2,6 +2,7 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output, Stdio};
 use std::sync::{LazyLock, Mutex, PoisonError};
+use std::time::{Duration, SystemTime};
 
 use anyhow::{Context as _, Result, bail};
 use ignore::gitignore::GitignoreBuilder;
@@ -451,21 +452,24 @@ fn ignored(root: &Path, path: &Path) -> bool {
 #[derive(Deserialize)]
 struct Metadata {
     target_directory: PathBuf,
+    build_directory: Option<PathBuf>,
 }
 
-fn private_target(cargo: &Path, root: &Path, workspace: &Path) -> Option<PathBuf> {
-    if std::env::var_os("CARGO_TARGET_DIR").is_some() || workspace.join("target").exists() {
-        return None;
-    }
+fn metadata(cargo: &Path, workspace: &Path) -> Option<Metadata> {
     let output = Command::new(cargo)
         .args(["metadata", "--no-deps", "--format-version", "1"])
         .current_dir(workspace)
         .stderr(Stdio::null())
         .output()
         .ok()?;
-    let target = serde_json::from_slice::<Metadata>(&output.stdout)
-        .ok()?
-        .target_directory;
+    serde_json::from_slice(&output.stdout).ok()
+}
+
+fn private_target(cargo: &Path, root: &Path, workspace: &Path) -> Option<PathBuf> {
+    if std::env::var_os("CARGO_TARGET_DIR").is_some() || workspace.join("target").exists() {
+        return None;
+    }
+    let target = metadata(cargo, workspace)?.target_directory;
     if target.exists() {
         return None;
     }
@@ -541,9 +545,11 @@ fn clippy(
     if !online {
         _ = command.arg("--offline");
     }
-    if let Some(target) = private_target(cargo, root, workspace) {
+    let target = private_target(cargo, root, workspace);
+    if let Some(target) = &target {
         _ = command.arg("--target-dir").arg(target);
     }
+    let started = SystemTime::now() - Duration::from_secs(1);
     let output = keep_going(cargo, &command)?;
     if !had_lock && lock.is_file() && !ignored(root, &lock) {
         drop(std::fs::remove_file(&lock));
@@ -622,6 +628,14 @@ fn clippy(
     fixes.trouble = trouble::of(&output, has_error, online);
     if !output.status.success() {
         fixes.compiled.refuse();
+    }
+    if fixes.compiled.needs_proof()
+        && let Some(folder) = target.or_else(|| {
+            let known = metadata(cargo, workspace)?;
+            Some(known.build_directory.unwrap_or(known.target_directory))
+        })
+    {
+        fixes.compiled.prove(workspace, &folder, started);
     }
     Ok(found)
 }
@@ -737,16 +751,14 @@ pub(crate) fn lint(root: &Path, files: &[PathBuf], online: bool) -> Result<Linte
     };
     let mut packages: HashMap<PathBuf, Vec<&PathBuf>> = HashMap::new();
     let mut known: HashMap<&Path, Option<PathBuf>> = HashMap::new();
+    let mut outside = Vec::new();
     for file in files {
         let Some(folder) = file.parent() else {
             continue;
         };
         match known.entry(folder).or_insert_with(|| manifest_of(file)) {
             Some(manifest) => packages.entry(manifest.clone()).or_default().push(file),
-            None => linted.skipped.push(Skipped::new(
-                &crate::engine::relative(root, file),
-                "outside a cargo package, so not linted",
-            )),
+            None => outside.push(file),
         }
     }
     let of = |manifests: &mut dyn Iterator<Item = &PathBuf>| -> Vec<&PathBuf> {
@@ -763,14 +775,32 @@ pub(crate) fn lint(root: &Path, files: &[PathBuf], online: bool) -> Result<Linte
         let sources = of(&mut std::iter::once(&manifest));
         if let Trouble::Failed(_) = trouble {
             linted.failed.push(unknown);
+            linted.unlinted.extend(
+                sources
+                    .iter()
+                    .map(|file| crate::engine::relative(root, file)),
+            );
         } else {
             settle(root, trouble, &unknown.path, &sources, &mut linted);
         }
     }
     for (workspace, manifests) in workspaces {
         let sources = of(&mut manifests.iter());
-        lint_workspace(&cargo, root, &workspace, &sources, online, &mut linted)?;
+        lint_workspace(
+            &cargo,
+            root,
+            &workspace,
+            (&sources, &mut outside),
+            online,
+            &mut linted,
+        )?;
     }
+    linted.skipped.extend(outside.into_iter().map(|file| {
+        Skipped::new(
+            &crate::engine::relative(root, file),
+            "outside a cargo package, so not linted",
+        )
+    }));
     Ok(linted)
 }
 
@@ -804,7 +834,7 @@ fn lint_workspace(
     cargo: &Path,
     root: &Path,
     workspace: &Path,
-    sources: &[&PathBuf],
+    (sources, outside): (&[&PathBuf], &mut Vec<&PathBuf>),
     online: bool,
     linted: &mut Linted,
 ) -> Result<()> {
@@ -813,6 +843,7 @@ fn lint_workspace(
     let manifest = crate::engine::relative(root, &workspace.join("Cargo.toml"));
     let wanted: BTreeSet<String> = sources
         .iter()
+        .chain(&*outside)
         .map(|file| crate::engine::relative(root, file))
         .collect();
     for item in &mut found {
@@ -856,19 +887,37 @@ fn lint_workspace(
             ),
         });
     }
+    outside.retain(|file| {
+        let path = crate::engine::relative(root, file);
+        !run.compiled.has(file) && !found.iter().any(|item| item.path == path)
+    });
+    if stopper.is_none()
+        && let Some(error) = found.iter().find(|item| {
+            item.severity == Severity::Error
+                && item.rule != "cargo/lockfile"
+                && !wanted.contains(&item.path)
+        })
+    {
+        super::note(format!(
+            "clippy also stopped at {}:{}:{}, a file outside this run: {}",
+            error.path, error.line, error.column, error.message
+        ));
+    }
     linted.found.extend(
         found
             .into_iter()
             .filter(|item| item.rule == "cargo/lockfile" || wanted.contains(&item.path)),
     );
-    let is_waiting = run
+    let trouble = run
         .trouble
+        .map(|trouble| trouble.of_every(sources.iter().filter_map(|file| manifest_of(file))));
+    let is_waiting = trouble
         .as_ref()
         .is_some_and(|trouble| trouble.waiting_for().is_some());
     if !is_waiting {
         linted.skipped.extend(left);
     }
-    if let Some(trouble) = run.trouble {
+    if let Some(trouble) = trouble {
         settle(root, trouble, &manifest, sources, linted);
     }
     Ok(())

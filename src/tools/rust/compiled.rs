@@ -1,5 +1,6 @@
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
+use std::time::SystemTime;
 
 use serde::Deserialize;
 
@@ -24,11 +25,15 @@ struct Told {
 struct Source {
     #[serde(default)]
     kind: Vec<String>,
+    #[serde(default)]
+    name: String,
     src_path: PathBuf,
 }
 
+#[derive(PartialEq, Eq, Hash)]
 struct Stopped {
     source: PathBuf,
+    name: String,
     is_build_script: bool,
     is_compiled: bool,
 }
@@ -54,7 +59,7 @@ pub(super) const NO_TARGET: &str = "not compiled by any target of its package he
 
 #[derive(Default)]
 pub(super) struct Compiled {
-    stopped: Vec<Stopped>,
+    stopped: HashSet<Stopped>,
     refused: bool,
     files: HashSet<PathBuf>,
     unsure: bool,
@@ -83,12 +88,42 @@ fn dep_infos(artifact: &Path) -> Vec<PathBuf> {
     if own.is_file() {
         return vec![own];
     }
+    entries(folder)
+        .filter(|path| path.extension().is_some_and(|extension| extension == "d"))
+        .collect()
+}
+
+fn entries(folder: &Path) -> impl Iterator<Item = PathBuf> + use<> {
     std::fs::read_dir(folder)
         .into_iter()
         .flatten()
         .flatten()
         .map(|entry| entry.path())
-        .filter(|path| path.extension().is_some_and(|extension| extension == "d"))
+}
+
+fn fresh_dep_infos(target: &Path, names: &HashSet<&str>, since: SystemTime) -> Vec<PathBuf> {
+    let is_wanted = |path: &PathBuf| {
+        path.extension().is_some_and(|extension| extension == "d")
+            && path.file_stem().is_some_and(|stem| {
+                let stem = stem.to_string_lossy();
+                names.contains(stem.rsplit_once('-').map_or(&*stem, |(name, _)| name))
+            })
+            && path
+                .metadata()
+                .and_then(|meta| meta.modified())
+                .is_ok_and(|written| written >= since)
+    };
+    std::iter::once(target.to_path_buf())
+        .chain(entries(target))
+        .map(|folder| folder.join("debug"))
+        .flat_map(|profile| {
+            entries(&profile.join("build"))
+                .flat_map(|package| entries(&package))
+                .flat_map(|unit| [unit.join("out"), unit])
+                .chain([profile.join("deps")])
+        })
+        .flat_map(|folder| entries(&folder))
+        .filter(is_wanted)
         .collect()
 }
 
@@ -126,12 +161,52 @@ impl Compiled {
 
     pub(super) fn stop_at(&mut self, event: &str, is_compiled: bool) {
         if let Ok(Told { target }) = serde_json::from_str(event) {
-            self.stopped.push(Stopped {
+            _ = self.stopped.insert(Stopped {
                 is_build_script: target.kind.iter().any(|kind| kind == "custom-build"),
                 source: resolved(&target.src_path),
+                name: target.name.replace('-', "_"),
                 is_compiled,
             });
         }
+    }
+
+    fn stopped_by_a_lint(&self) -> Vec<&Stopped> {
+        self.stopped
+            .iter()
+            .filter(|stopped| {
+                stopped.is_compiled
+                    && !self
+                        .stopped
+                        .iter()
+                        .any(|other| !other.is_compiled && other.source == stopped.source)
+            })
+            .collect()
+    }
+
+    pub(super) fn needs_proof(&self) -> bool {
+        !self.stopped_by_a_lint().is_empty()
+    }
+
+    pub(super) fn prove(&mut self, workspace: &Path, target: &Path, since: SystemTime) {
+        let stopped = self.stopped_by_a_lint();
+        let names: HashSet<&str> = stopped.iter().map(|stopped| &*stopped.name).collect();
+        let roots: HashSet<&PathBuf> = stopped.iter().map(|stopped| &stopped.source).collect();
+        let proven: Vec<PathBuf> = fresh_dep_infos(target, &names, since)
+            .into_iter()
+            .filter_map(|info| std::fs::read_to_string(info).ok())
+            .map(|text| {
+                sources(&text)
+                    .map(|file| resolved(&workspace.join(file)))
+                    .collect::<Vec<_>>()
+            })
+            .filter(|files| files.iter().any(|file| roots.contains(file)))
+            .flatten()
+            .collect();
+        self.files.extend(proven);
+    }
+
+    pub(super) fn has(&self, file: &Path) -> bool {
+        self.files.contains(&resolved(file))
     }
 
     pub(super) const fn refuse(&mut self) {
@@ -146,12 +221,11 @@ impl Compiled {
         if !self.refused {
             return Some(NO_TARGET);
         }
-        let mut holding = self.stopped.iter().filter(|stopped| stopped.holds(&file));
-        match holding.next() {
-            None => Some(NOT_REACHED),
-            Some(first) if first.is_compiled && holding.all(|stopped| stopped.is_compiled) => None,
-            Some(_) => Some(NOT_COMPILED),
-        }
+        let is_broken = self
+            .stopped
+            .iter()
+            .any(|stopped| !stopped.is_compiled && stopped.holds(&file));
+        Some(if is_broken { NOT_COMPILED } else { NOT_REACHED })
     }
 }
 
@@ -172,8 +246,7 @@ mod tests {
         compiled.stop_at(&event("/w/b/src/lib.rs", "lib"), false);
         compiled.stop_at(&event("/w/c/build.rs", "custom-build"), false);
         for (file, why) in [
-            ("/w/a/src/lib.rs", None),
-            ("/w/a/src/deep/x.rs", None),
+            ("/w/a/src/deep/x.rs", Some(NOT_REACHED)),
             ("/w/a/src/main.rs", Some(NOT_REACHED)),
             ("/w/a/tests/t.rs", Some(NOT_REACHED)),
             ("/w/b/src/x.rs", Some(NOT_COMPILED)),
@@ -181,6 +254,46 @@ mod tests {
             ("/w/c/src/lib.rs", Some(NOT_REACHED)),
         ] {
             assert_eq!(compiled.why_not(&PathBuf::from(file)), why, "{file}");
+        }
+    }
+
+    #[test]
+    fn a_denied_lint_covers_only_the_files_that_the_compiler_read() {
+        let folder = tempfile::tempdir().unwrap();
+        let root = dunce::canonicalize(folder.path()).unwrap();
+        let start = std::time::SystemTime::now() - std::time::Duration::from_secs(5);
+        let write = |name: &str, text: &str| {
+            let path = root.join(name);
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(path, text).unwrap();
+        };
+        for name in ["src/lib.rs", "src/a.rs", "src/bin/x.rs", "src/orphan.rs"] {
+            write(name, "");
+        }
+        write(
+            "target/debug/deps/my_crate-12.d",
+            "/t/libmy_crate.rmeta: src/lib.rs src/a.rs\n\nsrc/lib.rs:\nsrc/a.rs:\n",
+        );
+        write(
+            "target/debug/deps/x-12.d",
+            "/t/x: src/bin/x.rs\n\nsrc/bin/x.rs:\n",
+        );
+        let mut compiled = Compiled::default();
+        compiled.refuse();
+        let source = serde_json::to_string(&root.join("src/lib.rs")).unwrap();
+        compiled.stop_at(
+            &format!(r#"{{"target":{{"kind":["lib"],"name":"my-crate","src_path":{source}}}}}"#),
+            true,
+        );
+        assert!(compiled.needs_proof());
+        compiled.prove(&root, &root.join("target"), start);
+        for (name, why) in [
+            ("src/lib.rs", None),
+            ("src/a.rs", None),
+            ("src/bin/x.rs", Some(NOT_REACHED)),
+            ("src/orphan.rs", Some(NOT_REACHED)),
+        ] {
+            assert_eq!(compiled.why_not(&root.join(name)), why, "{name}");
         }
     }
 

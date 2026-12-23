@@ -1,12 +1,24 @@
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::Output;
 
 pub(super) enum Trouble {
     NotDownloaded,
     NoClippy,
     NoToolchain,
-    NoBuild(&'static str),
+    NoBuild(NoBuild),
     Failed(String),
+}
+
+pub(super) struct NoBuild {
+    why: &'static str,
+    package: Option<PathBuf>,
+    said: String,
+}
+
+fn manifest_in(said: &str) -> Option<PathBuf> {
+    let (_, rest) = said.split_once("manifest at `")?;
+    let (path, _) = rest.split_once('`')?;
+    Some(PathBuf::from(path))
 }
 
 const TEMPLATE: &str = "in the template of a package";
@@ -51,7 +63,11 @@ fn before_the_build(said: &str, online: bool) -> Option<Trouble> {
         return Some(Trouble::NoToolchain);
     }
     if let Some((_, why)) = NO_BUILD.iter().find(|(sign, _)| said.contains(sign)) {
-        return Some(Trouble::NoBuild(why));
+        return Some(Trouble::NoBuild(NoBuild {
+            why,
+            package: manifest_in(said),
+            said: super::super::message::message(said),
+        }));
     }
     let is_missing_here = said
         .lines()
@@ -103,12 +119,36 @@ pub(super) fn of_manifest(reason: &str) -> Trouble {
 }
 
 impl Trouble {
+    pub(super) fn of_every(self, mut manifests: impl Iterator<Item = PathBuf>) -> Self {
+        match self {
+            Self::NoBuild(NoBuild { package, said, .. })
+                if !manifests.all(|manifest| {
+                    package.as_ref().is_some_and(|package| {
+                        dunce::canonicalize(package).ok() == dunce::canonicalize(manifest).ok()
+                    })
+                }) =>
+            {
+                Self::Failed(match package {
+                    Some(package)
+                        if !package
+                            .parent()
+                            .is_some_and(|folder| said.contains(&*folder.to_string_lossy())) =>
+                    {
+                        format!("{}: {said}", package.display())
+                    }
+                    _ => said,
+                })
+            }
+            other => other,
+        }
+    }
+
     pub(super) const fn waiting_for(&self) -> Option<&'static str> {
         match self {
             Self::NotDownloaded => Some("waiting for `cargo fetch`"),
             Self::NoClippy => Some("waiting for `rustup component add clippy`"),
             Self::NoToolchain => Some("waiting for its Rust toolchain"),
-            Self::NoBuild(why) => Some(why),
+            Self::NoBuild(NoBuild { why, .. }) => Some(why),
             Self::Failed(_) => None,
         }
     }
@@ -138,7 +178,7 @@ mod tests {
             Some(Trouble::NotDownloaded) => "fetch",
             Some(Trouble::NoClippy) => "clippy",
             Some(Trouble::NoToolchain) => "toolchain",
-            Some(Trouble::NoBuild(why)) => why,
+            Some(Trouble::NoBuild(super::NoBuild { why, .. })) => why,
             Some(Trouble::Failed(_)) | None => "failed",
         }
     }

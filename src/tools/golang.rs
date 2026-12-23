@@ -1,3 +1,4 @@
+use std::cell::LazyCell;
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -9,7 +10,7 @@ use super::lint_cache::Linted;
 use super::{FileFailure, Found};
 use crate::diagnostic::Severity;
 use crate::skipped::Skipped;
-use module::{Module, Tidied, built_files, tidy, vet};
+use module::{Module, NOT_BUILT, Tidied, built_files, tidy, uses_cgo, vet, why_without_cgo};
 use vet_output::Missing;
 
 mod module;
@@ -159,7 +160,11 @@ fn is_template(path: &Path) -> bool {
 }
 
 fn has_template(manifest: &Path) -> bool {
-    std::fs::read_to_string(manifest).is_ok_and(|text| text.contains("{{"))
+    std::fs::read_to_string(manifest).is_ok_and(|text| {
+        text.lines()
+            .filter_map(|line| line.split("//").next())
+            .any(|line| line.contains("{{"))
+    })
 }
 
 pub(crate) fn lint(root: &Path, files: &[PathBuf], online: bool) -> Linted {
@@ -209,6 +214,11 @@ pub(crate) fn lint(root: &Path, files: &[PathBuf], online: bool) -> Linted {
             vet_without_types(root, &sources, &mut linted);
         }
     }
+    let mut seen = HashSet::new();
+    linted.found.retain(|item| {
+        let place = (item.path.clone(), item.line, item.column);
+        seen.insert((place, item.rule.clone(), item.message.clone()))
+    });
     linted
 }
 
@@ -234,11 +244,14 @@ fn note_missing(manifest: &str, missing: Missing, line: &str) {
         Missing::Module => format!(
             "go vet could not load the modules that {manifest} needs, so its Go files were not fully linted: {line}; rasp lint runs Go offline, so run `go mod download` first or pass --online"
         ),
+        Missing::Toolchain => format!(
+            "{manifest} needs a newer Go than the one here, so its Go files were not fully linted: {line}; install that Go or pass --online"
+        ),
         Missing::Embedded => format!(
             "go vet could not load every package of {manifest}: {line}; build the embedded files first"
         ),
         Missing::System => format!(
-            "go vet could not load every package of {manifest}: {line}; set GOOS to lint the Go files of another system"
+            "go vet could not load every package of {manifest}: {line}; set GOOS to lint the Go files of another system, or CGO_ENABLED=1 with a C compiler to lint those that use cgo"
         ),
         Missing::CLibrary => format!(
             "go vet could not build every package of {manifest}: {line}; install what is missing"
@@ -260,26 +273,47 @@ fn lint_module(module: &Module<'_>, root: &Path, sources: &[&PathBuf], linted: &
             linted
                 .failed
                 .push(failure(root, module.dir, "go vet", &error));
+            linted
+                .unlinted
+                .extend(sources.iter().map(|file| skip(root, file, "").path));
             return;
         }
     };
     if vetted.has_no_packages && sources.is_empty() {
         return;
     }
-    if module.online
-        && let Some(line) = vetted.missing.remove(&Missing::Module)
-    {
-        vetted.problems.push(line);
+    if module.online {
+        for missing in [Missing::Module, Missing::Toolchain] {
+            vetted.problems.extend(vetted.missing.remove(&missing));
+        }
+    }
+    if !vetted.missing.is_empty() {
+        crate::skipped::tell_that_it_waits();
+    }
+    if !vetted.problems.is_empty() && vetted.found.is_empty() && vetted.left.is_empty() {
+        linted
+            .unlinted
+            .extend(sources.iter().map(|file| skip(root, file, "").path));
     }
     let with_error: HashSet<String> = vetted.found.iter().map(|item| item.path.clone()).collect();
     linted.found.extend(vetted.found);
+    let without_cgo = LazyCell::new(|| why_without_cgo(module));
     linted.skipped.extend(sources.iter().filter_map(|file| {
         let why = vetted
             .all_left
-            .or_else(|| vetted.left.get(file.parent()?).copied())
             .or_else(|| {
-                let built = built.as_ref()?;
-                (!built.contains(*file)).then_some("left out by its Go build constraints")
+                let folder = dunce::simplified(file.parent()?);
+                vetted.left.get(folder).copied()
+            })
+            .or_else(|| {
+                let is_built = built.as_ref()?.contains(dunce::simplified(file));
+                (!is_built).then(|| {
+                    if uses_cgo(file) {
+                        *without_cgo
+                    } else {
+                        NOT_BUILT
+                    }
+                })
             })?;
         let skipped = skip(root, file, why);
         (!with_error.contains(&skipped.path)).then_some(skipped)
@@ -287,7 +321,9 @@ fn lint_module(module: &Module<'_>, root: &Path, sources: &[&PathBuf], linted: &
     for (missing, line) in &vetted.missing {
         note_missing(&manifest, *missing, line);
     }
-    let is_loaded = vetted.problems.is_empty() && !vetted.missing.contains_key(&Missing::Module);
+    let is_loaded = vetted.problems.is_empty()
+        && !vetted.missing.contains_key(&Missing::Module)
+        && !vetted.missing.contains_key(&Missing::Toolchain);
     linted.failed.extend(
         vetted
             .problems
@@ -299,7 +335,7 @@ fn lint_module(module: &Module<'_>, root: &Path, sources: &[&PathBuf], linted: &
     }
     if built.is_none() {
         super::note(format!(
-            "`go list` did not say which Go files of {manifest} belong to the build, so files left out by build constraints are not counted"
+            "`go list` did not say which Go files of {manifest} belong to the build, so files left out of it are not counted"
         ));
     }
     match tidy(module) {

@@ -13,6 +13,7 @@ pub(super) struct Placed {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub(super) enum Missing {
     Module,
+    Toolchain,
     Embedded,
     System,
     CLibrary,
@@ -21,7 +22,9 @@ pub(super) enum Missing {
 impl Missing {
     pub(super) fn of(message: &str) -> Option<Self> {
         let has = |sign: &str| message.contains(sign);
-        if is_not_downloaded(message) {
+        if has("GOTOOLCHAIN=local") {
+            Some(Self::Toolchain)
+        } else if is_not_downloaded(message) {
             Some(Self::Module)
         } else if has("pattern ") && has("no matching files found") {
             Some(Self::Embedded)
@@ -41,6 +44,7 @@ impl Missing {
     pub(super) const fn reason(self) -> &'static str {
         match self {
             Self::Module => "waiting for `go mod download`",
+            Self::Toolchain => "waiting for a newer Go",
             Self::Embedded => "waiting for the files that go:embed names",
             Self::System => "in a package that needs Go files of another system",
             Self::CLibrary => "waiting for a C library or compiler",
@@ -80,6 +84,13 @@ pub(super) fn is_outside_workspace(message: &str) -> bool {
     message.contains("go.work") && message.contains("does not contain modules listed")
 }
 
+fn is_snippet(line: &str) -> bool {
+    let rest = line
+        .trim_start()
+        .trim_start_matches(|c: char| c.is_ascii_digit());
+    line.starts_with(' ') && rest.trim_start().starts_with("| ")
+}
+
 const NOISE: [&str; 7] = [
     "exit status ",
     "go: warning: ",
@@ -92,6 +103,7 @@ const NOISE: [&str; 7] = [
 
 fn is_noise(line: &str) -> bool {
     line.trim().is_empty()
+        || is_snippet(line)
         || NOISE.iter().any(|start| line.starts_with(start))
         || (line.ends_with(':') && (line.contains(": In ") || line.contains(": At top level")))
         || line.ends_with(" generated.")
@@ -235,7 +247,11 @@ pub(super) fn read(stdout: &str, stderr: &str) -> Output {
             continue;
         }
         let plain = first.strip_prefix("vet: ").unwrap_or(first);
-        let text = joined(plain, more);
+        let text = more
+            .iter()
+            .map(|line| line.trim())
+            .find(|line| first.starts_with("package ") && placed(line).is_some())
+            .map_or_else(|| joined(plain, more), str::to_owned);
         let mut why = NOT_COMPILED;
         if text.contains("missing module declaration") {
             output.no_module = true;
