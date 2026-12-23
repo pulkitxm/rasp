@@ -4,6 +4,8 @@ Translated to Rust and changed for rasp. */
 
 use std::cmp::Ordering;
 
+use crate::numbers::saturate;
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Replacement {
     pub offset: u32,
@@ -42,7 +44,7 @@ impl Replacement {
     }
 
     fn growth(&self) -> u32 {
-        size(&self.text).wrapping_sub(self.length)
+        saturate(self.text.len()).wrapping_sub(self.length)
     }
 }
 
@@ -59,10 +61,6 @@ impl Ord for Replacement {
             .then(self.length.cmp(&other.length))
             .then_with(|| self.text.cmp(&other.text))
     }
-}
-
-const fn size(text: &str) -> u32 {
-    text.len() as u32
 }
 
 struct MergedReplacement {
@@ -99,7 +97,7 @@ impl MergedReplacement {
         if self.merge_second {
             let r_start = r.offset.wrapping_add(self.delta);
             let r_end = r_start.wrapping_add(r.length);
-            let end = self.offset.wrapping_add(self.text.len() as u32);
+            let end = self.offset.wrapping_add(saturate(self.text.len()));
             if r_end > end {
                 self.length = self.length.wrapping_add(r_end.wrapping_sub(end));
                 self.merge_second = false;
@@ -111,8 +109,8 @@ impl MergedReplacement {
         } else {
             let end = self.offset.wrapping_add(self.length);
             let tail = (end.wrapping_sub(r.offset) as usize).min(r.text.len());
-            self.text.extend_from_slice(&r.text.as_bytes()[tail..]);
-            if r.offset.wrapping_add(size(&r.text)) > end {
+            self.text.extend(r.text.bytes().skip(tail));
+            if r.offset.wrapping_add(saturate(r.text.len())) > end {
                 self.length = r.end().wrapping_sub(self.offset);
                 self.merge_second = true;
             } else {
@@ -124,7 +122,7 @@ impl MergedReplacement {
 
     fn ends_before(&self, r: &Replacement) -> bool {
         if self.merge_second {
-            self.offset.wrapping_add(self.text.len() as u32) < r.offset.wrapping_add(self.delta)
+            self.offset.wrapping_add(saturate(self.text.len())) < r.offset.wrapping_add(self.delta)
         } else {
             self.offset.wrapping_add(self.length) < r.offset
         }
@@ -181,15 +179,15 @@ impl Replacements {
             self.insert(r);
             return Ok(());
         }
-        let begin = self.0[..index]
-            .iter()
-            .rposition(|existing| !r.overlaps(existing))
-            .map_or(0, |last| last + 1);
-        if begin == index {
+        let before = self.0.iter().take(index);
+        let overlapping = before.rev().take_while(|existing| r.overlaps(existing));
+        let begin = index.saturating_sub(overlapping.count());
+        let touched: Vec<_> = self.0.iter().take(index).skip(begin).cloned().collect();
+        if touched.is_empty() {
             self.insert(r);
             return Ok(());
         }
-        let merged = Self(self.0[begin..index].to_vec()).merge_if_order_independent(&r)?;
+        let merged = Self(touched).merge_if_order_independent(&r)?;
         self.0.drain(begin..index);
         for replacement in merged {
             self.insert(replacement);
@@ -283,7 +281,7 @@ impl Replacements {
                 offset = offset.wrapping_add(r.growth());
                 continue;
             }
-            let new_end = r.offset.wrapping_add(size(&r.text));
+            let new_end = r.offset.wrapping_add(saturate(r.text.len()));
             if r.offset < position && new_end <= position {
                 position = new_end;
                 if !r.text.is_empty() {
