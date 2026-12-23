@@ -35,6 +35,7 @@ use url::Url;
 use self::budget::Baseline;
 use self::config::{ChromeSource, FormFactor, SitemapSource, WebConfig};
 use self::discover::{Folder, Found, Kindred, Request, Target, discover, relative};
+use self::judge::PageLimits;
 use self::lighthouse::Options;
 use self::live::Headers;
 use self::locate::Home;
@@ -186,7 +187,7 @@ pub(crate) struct WebArgs {
     pub(crate) timeout: Option<std::num::NonZeroU64>,
     #[arg(
         long,
-        help = "Audit pages again even when nothing they load has changed"
+        help = "Audit pages again even when nothing they load has changed and their last result passed"
     )]
     pub(crate) no_cache: bool,
     #[arg(
@@ -197,7 +198,7 @@ pub(crate) struct WebArgs {
     pub(crate) header_env: Vec<String>,
     #[arg(
         long,
-        help = "Lighthouse runs per page and form factor; the median counts"
+        help = "Lighthouse runs per page and form factor; the median counts, and a page that fails is measured once more with as many runs"
     )]
     pub(crate) runs: Option<usize>,
     #[arg(
@@ -389,6 +390,7 @@ fn jobs(
     servers: &[Option<(StaticServer, Folder)>],
     web: &WebConfig,
     shard: Option<Shard>,
+    limits: &PageLimits<'_>,
 ) -> Vec<Job> {
     let form_factors = |page: &pages::Page| {
         if page.form_factors.is_empty() {
@@ -422,6 +424,7 @@ fn jobs(
                 address: address.clone(),
                 form_factor,
                 folder: folder.clone(),
+                limits: limits.of(page, form_factor),
             })
         })
         .collect()
@@ -445,6 +448,7 @@ fn lighthouse_pass(
     web: &WebConfig,
     headers: &Headers,
     root: &Path,
+    limits: &PageLimits<'_>,
 ) -> Result<()> {
     let runtime = Runtime::prepare(&web.chrome, root)?;
     let mut servers = Vec::new();
@@ -460,13 +464,13 @@ fn lighthouse_pass(
     let store = (!args.no_cache).then(|| Store::open(root, &runtime, web.runs));
     if args.shard.is_some() {
         report.plan = Some(plan_print(
-            &jobs(found, &servers, web, None),
+            &jobs(found, &servers, web, None, limits),
             web.runs,
             &runtime,
         ));
     }
     let outcome = run::run(
-        &jobs(found, &servers, web, args.shard),
+        &jobs(found, &servers, web, args.shard, limits),
         &Settings {
             lighthouse: Options {
                 runtime: &runtime,
@@ -672,9 +676,10 @@ fn web(args: &WebArgs) -> Result<ExitCode> {
     }
     report.left_out = std::mem::take(&mut found.left_out);
     if let Some(place) = &place {
-        lighthouse_pass(&mut report, &found, args, &web, &headers, &root)?;
         let baseline = Baseline::load(&place.path)?;
-        judge::pages(&mut report, &found.pages, &web, baseline.as_ref())?;
+        let limits = PageLimits::new(&web, baseline.as_ref())?;
+        lighthouse_pass(&mut report, &found, args, &web, &headers, &root, &limits)?;
+        judge::pages(&mut report, &found.pages, &limits);
         if args.shard.is_none() {
             judge::whole(&mut report, &web, baseline.as_ref())?;
         }

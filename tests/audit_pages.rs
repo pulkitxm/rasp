@@ -34,6 +34,10 @@ case "$path" in
 esac
 score=0.95
 case "$path" in *slow*) score="${FAKE_SLOW:-0.6}" ;; esac
+case "$path" in
+  *one-off*) score=0.94; [ "$tries" -gt "${FAKE_BAD:-1}" ] && score=1 ;;
+  *then-crash*) score=0.94; [ "$tries" -gt 1 ] && { echo "Chrome went away" >&2; exit 1; } ;;
+esac
 alt=1
 case "$path" in *blog*) alt=0 ;; esac
 warning=$(printf '%s' "$headers" | tr -d '"{}')
@@ -858,4 +862,149 @@ fn a_run_with_a_header_does_not_continue_one_without() {
     let before = site.log().len();
     let header = ["--header-env", "x-bypass=PREVIEW_SECRET"];
     assert_eq!(run(&header, &[("PREVIEW_SECRET", "hunter2")]), before + 1);
+}
+
+const STRICT: &str = "[audit.web]\ndir = \"dist\"\nruns = 1\nform-factors = [\"mobile\"]\n[audit.web.budgets]\nperformance = 0.95\n";
+const FIRST_FAILURE: &str = "performance score 94 is below the budget 95";
+
+#[test]
+fn a_result_below_its_budget_is_measured_once_more_before_it_fails() {
+    let site = Site::new(STRICT, &["/one-off/", "/steady/"]);
+    let output = site.audit(&["--report-dir", "out"]);
+    let (shown, told) = (text(&output.stdout), text(&output.stderr));
+    assert_eq!(output.status.code(), Some(0), "{shown}{told}");
+    let line = format!("/one-off/ [mobile] was measured again: {FIRST_FAILURE}, then 100");
+    assert!(shown.contains(&line), "{shown}");
+    assert!(
+        told.contains(&format!(
+            "rasp audit: /one-off/ [mobile] is measured again, because the first measurement failed: {FIRST_FAILURE}"
+        )),
+        "{told}"
+    );
+    let read = |name: &str| std::fs::read_to_string(site.root().join("out").join(name)).unwrap();
+    assert!(
+        read("report.html").contains(&line),
+        "{}",
+        read("report.html")
+    );
+    let markdown = read("report.md");
+    assert!(
+        markdown.contains("### Measured again")
+            && markdown.contains(&format!("{FIRST_FAILURE}, then 100")),
+        "{markdown}"
+    );
+    let report: Value = serde_json::from_str(&read("report.json")).unwrap();
+    let result = |page: &str| {
+        let mut results = report["results"].as_array().unwrap().iter();
+        results.find(|result| result["target"] == page).unwrap()
+    };
+    let first = &result("/one-off/")["measured_again"][0];
+    assert_eq!(first["target"], "/one-off/", "{first}");
+    assert_eq!(first["actual"], 0.94, "{first}");
+    assert_eq!(result("/one-off/")["median"]["scores"]["performance"], 1.0);
+    assert!(result("/steady/").get("measured_again").is_none());
+    assert_eq!(site.log().len(), 3, "a page that passes runs once");
+    let (code, again) = site.report(&[]);
+    assert_eq!(code, Some(0), "{again}");
+    assert_eq!(
+        again["reused"], 2,
+        "the good result is the one that is kept"
+    );
+    assert!(!again.to_string().contains("measured_again"), "{again}");
+    assert_eq!(site.log().len(), 3);
+}
+
+#[test]
+fn a_saved_result_below_its_budget_is_not_reused() {
+    let site = Site::new(STRICT, &["/one-off/", "/steady/"]);
+    let bad = |args: &[&str], tries: &str| {
+        let mut all = vec!["audit", "web", "--chrome", "fake-chrome", "--no-static"];
+        all.extend_from_slice(args);
+        site.run_with(&all, &[("FAKE_BAD", tries)])
+    };
+    let failed = bad(&[], "2");
+    let shown = text(&failed.stdout);
+    assert_eq!(failed.status.code(), Some(1), "{shown}");
+    assert!(
+        shown.contains(&format!("{FIRST_FAILURE}, then 94")),
+        "{shown}"
+    );
+    assert!(
+        shown.contains(&format!("✗ /one-off/ [mobile] {FIRST_FAILURE}")),
+        "{shown}"
+    );
+    assert_eq!(site.log().len(), 3, "never more than one more measurement");
+    let passed = bad(&["--format", "json"], "2");
+    let told = text(&passed.stderr);
+    assert_eq!(passed.status.code(), Some(0), "{told}");
+    assert!(
+        told.contains(&format!(
+            "/one-off/ [mobile] is measured again, because the saved result failed: {FIRST_FAILURE}"
+        )),
+        "{told}"
+    );
+    let report: Value = serde_json::from_slice(&passed.stdout).unwrap();
+    assert_eq!(report["reused"], 1, "{report}");
+    assert_eq!(site.log().len(), 4, "only the page that failed");
+}
+
+#[test]
+fn a_saved_result_that_regressed_is_measured_again() {
+    let site = Site::new(ONE, &["/slow/", "/steady/"]);
+    let run = |args: &[&str], score: &str| {
+        let mut all = vec!["audit", "web", "--chrome", "fake-chrome", "--no-static"];
+        all.extend_from_slice(args);
+        site.run_with(&all, &[("FAKE_SLOW", score)])
+    };
+    assert_eq!(run(&["--update-baseline"], "0.9").status.code(), Some(0));
+    assert_eq!(run(&["--no-cache"], "0.5").status.code(), Some(1));
+    site.page("/slow/", "<p>new</p>");
+    let failed = run(&[], "0.5");
+    let shown = text(&failed.stdout);
+    assert_eq!(failed.status.code(), Some(1), "{shown}");
+    assert!(
+        shown.contains("performance score dropped from 90 to 50, then 50"),
+        "{shown}"
+    );
+    let passed = run(&[], "0.9");
+    assert_eq!(passed.status.code(), Some(0), "{}", text(&passed.stdout));
+    assert!(
+        text(&passed.stdout).contains("1 unchanged since the last run"),
+        "{}",
+        text(&passed.stdout)
+    );
+}
+
+#[test]
+fn a_page_that_cannot_be_measured_again_keeps_its_first_failure() {
+    let site = Site::new(STRICT, &["/then-crash/", "/steady/"]);
+    let output = site.audit(&["--format", "json"]);
+    let report: Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(output.status.code(), Some(1), "{report}");
+    assert_eq!(report["findings"][0]["message"], FIRST_FAILURE, "{report}");
+    assert_eq!(targets(&report), ["/steady/", "/then-crash/"]);
+    assert!(
+        text(&output.stderr).contains(
+            "/then-crash/ [mobile] could not be measured again, so its first measurement counts: "
+        ),
+        "{}",
+        text(&output.stderr)
+    );
+}
+
+#[test]
+fn a_shard_tells_the_merged_report_what_was_measured_again() {
+    let site = Site::new(STRICT, &["/one-off/", "/steady/"]);
+    for shard in ["1/2", "2/2"] {
+        let dir = format!("shards/{}", shard.replace('/', "-"));
+        let output = site.audit(&["--shard", shard, "--report-dir", &dir]);
+        assert_eq!(output.status.code(), Some(0), "{}", text(&output.stderr));
+    }
+    let output = site.run_with(&["audit", "merge", "shards"], &[]);
+    assert_eq!(output.status.code(), Some(0), "{}", text(&output.stderr));
+    assert!(
+        text(&output.stdout).contains(&format!("{FIRST_FAILURE}, then 100")),
+        "{}",
+        text(&output.stdout)
+    );
 }

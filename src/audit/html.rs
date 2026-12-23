@@ -5,7 +5,8 @@ use super::config::{CATEGORIES, Scope};
 use super::lighthouse::Measurement;
 use super::problem::Source;
 use super::report::{
-    Caps, cells, finding_line, left_out, origin_line, score_class, static_line, summary_line,
+    Caps, cells, finding_line, left_out, measured_again, origin_line, score_class, static_line,
+    summary_line,
 };
 use super::static_audit::rule_description;
 use super::summary::{Cause, Report, Shared, alike, alike_static};
@@ -236,6 +237,11 @@ fn findings(body: &mut String, report: &Report) {
         })
         .collect();
     lines(body, "Static audit", &found);
+    let again: Vec<(&str, String)> = measured_again(report, CAPS)
+        .iter()
+        .map(|line| ("note", escaped(line)))
+        .collect();
+    lines(body, "Measured again", &again);
     let notes: Vec<(&str, String)> = report
         .notes
         .iter()

@@ -6,9 +6,10 @@ use std::time::SystemTime;
 
 use anyhow::Result;
 
-use super::budget::TargetResult;
+use super::budget::{Finding, TargetResult};
 use super::config::FormFactor;
 use super::discover::Folder;
+use super::judge::Limits;
 use super::lighthouse::{self, Options, Refused, Run};
 use super::live::Headers;
 use super::problem::Audits;
@@ -27,11 +28,16 @@ pub(crate) struct Job {
     pub(crate) address: String,
     pub(crate) form_factor: FormFactor,
     pub(crate) folder: Option<Folder>,
+    pub(crate) limits: Limits,
 }
 
 impl Job {
     fn key(&self, store: &Store) -> String {
         store.key(&self.address, self.form_factor.name())
+    }
+
+    fn label(&self) -> String {
+        super::budget::result_key(&self.target, self.form_factor)
     }
 }
 
@@ -131,6 +137,7 @@ fn measure(job: &Job, settings: &Settings<'_>) -> Result<(Record, Vec<String>)> 
         files,
         audits: typical.audits,
         result: TargetResult {
+            target: job.target.clone(),
             form_factor: job.form_factor,
             runs: settings.runs,
             median,
@@ -143,15 +150,57 @@ fn measure(job: &Job, settings: &Settings<'_>) -> Result<(Record, Vec<String>)> 
     Ok((record, retried))
 }
 
+fn say_again(job: &Job, failures: &[Finding], last: &str) {
+    let reasons: Vec<&str> = failures
+        .iter()
+        .map(|failure| failure.message.as_str())
+        .collect();
+    progress(&format!(
+        "rasp audit: {} is measured again, because {last} failed: {}",
+        job.label(),
+        reasons.join("; ")
+    ));
+}
+
+fn measure_until_sure(job: &Job, settings: &Settings<'_>) -> Result<(Record, Vec<String>)> {
+    let (first, mut retried) = measure(job, settings)?;
+    let failures = job.limits.failures(&first.result);
+    if failures.is_empty() {
+        return Ok((first, retried));
+    }
+    say_again(job, &failures, "the first measurement");
+    match measure(job, settings) {
+        Ok((mut second, more)) => {
+            retried.extend(more);
+            second.result.measured_again = failures;
+            Ok((second, retried))
+        }
+        Err(error) if error.downcast_ref::<std::io::Error>().is_some() => Err(error),
+        Err(error) => {
+            progress(&format!(
+                "rasp audit: {} could not be measured again, so its first measurement counts: {}",
+                job.label(),
+                in_short(&format!("{error:#}"))
+            ));
+            Ok((first, retried))
+        }
+    }
+}
+
 fn perform(job: &Job, settings: &Settings<'_>) -> Result<Done> {
     let store = settings
         .store
         .filter(|_| job.folder.is_some() || settings.lighthouse.headers.is_empty());
     let saved = store.and_then(|store| store.load(&job.key(store), job.folder.as_ref()));
-    if let Some(record) = saved {
-        return Ok(Done::Reused(Box::new(record)));
+    if let Some(mut record) = saved {
+        let failures = job.limits.failures(&record.result);
+        if failures.is_empty() {
+            record.result.measured_again.clear();
+            return Ok(Done::Reused(Box::new(record)));
+        }
+        say_again(job, &failures, "the saved result");
     }
-    match measure(job, settings) {
+    match measure_until_sure(job, settings) {
         Ok((record, retried)) => {
             if let Some(store) = store
                 && let Err(error) = store.save(&job.key(store), record.clone())
@@ -189,7 +238,7 @@ fn in_short(text: &str) -> String {
 }
 
 fn tell(job: &Job, done: &Done, finished: usize, total: usize) {
-    let page = format!("{} [{}]", job.target, job.form_factor.name());
+    let page = job.label();
     let head = format!("rasp audit: {finished}/{total} {page}");
     match done {
         Done::Measured(record, retried) => {
@@ -325,4 +374,140 @@ pub(crate) fn run(jobs: &[Job], settings: &Settings<'_>) -> Result<Outcome> {
         store.tidy();
     }
     Ok(outcome)
+}
+
+#[cfg(test)]
+mod tests {
+    use std::collections::BTreeMap;
+    use std::ffi::OsString;
+    use std::time::Duration;
+
+    use super::{Done, Job, Options, Settings, perform};
+    use crate::audit::budget::TargetResult;
+    use crate::audit::config::{Budgets, FormFactor, Regression};
+    use crate::audit::discover::Folder;
+    use crate::audit::judge::Limits;
+    use crate::audit::lighthouse::Measurement;
+    use crate::audit::live::Headers;
+    use crate::audit::runtime::Runtime;
+    use crate::audit::store::{Record, Store, file_print};
+
+    fn scored(performance: f64) -> Measurement {
+        Measurement {
+            scores: [("performance".to_owned(), performance)].into(),
+            ..Measurement::default()
+        }
+    }
+
+    fn reused(saved: f64, limits: Limits) -> bool {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().canonicalize().unwrap();
+        std::fs::write(root.join("index.html"), "one").unwrap();
+        let folder = Folder {
+            dir: root.clone(),
+            mount: String::new(),
+        };
+        let runtime = Runtime {
+            chrome: root.join("no-chrome"),
+            chrome_label: "Chrome".to_owned(),
+            lighthouse: vec![OsString::from(root.join("no-lighthouse"))],
+            lighthouse_label: "Lighthouse 1".to_owned(),
+        };
+        let store = Store::open(&root, &runtime, 1);
+        let job = Job {
+            target: "/".to_owned(),
+            name: None,
+            group: String::new(),
+            path: "/".to_owned(),
+            url: "http://127.0.0.1:1/".to_owned(),
+            address: "dist /".to_owned(),
+            form_factor: FormFactor::Mobile,
+            folder: Some(folder.clone()),
+            limits,
+        };
+        let record = Record {
+            files: Some(BTreeMap::from([("/".to_owned(), file_print(&folder, "/"))])),
+            result: TargetResult {
+                median: scored(saved),
+                ..TargetResult::default()
+            },
+            ..Record::default()
+        };
+        store.save(&job.key(&store), record).unwrap();
+        let settings = Settings {
+            lighthouse: Options {
+                runtime: &runtime,
+                headers: &Headers::default(),
+                timeout: Duration::from_secs(5),
+            },
+            runs: 1,
+            workers: 1,
+            store: Some(&store),
+        };
+        match perform(&job, &settings) {
+            Ok(Done::Reused(record)) => {
+                assert_eq!(record.result.median, scored(saved));
+                true
+            }
+            Ok(_) => panic!("there is no Lighthouse to measure with"),
+            Err(error) => {
+                assert!(
+                    format!("{error:#}").contains("cannot start Lighthouse"),
+                    "{error:#}"
+                );
+                false
+            }
+        }
+    }
+
+    #[test]
+    fn a_saved_result_is_reused_only_while_it_passes_its_budgets() {
+        let limits = || Limits {
+            budgets: Budgets {
+                performance: Some(0.95),
+                inp: Some(200.0),
+                ..Budgets::default()
+            },
+            ..Limits::default()
+        };
+        assert!(!reused(0.94, limits()), "below");
+        assert!(reused(0.95, limits()), "at, and INP is never measured");
+        assert!(reused(1.0, limits()), "above");
+        assert!(reused(0.1, Limits::default()), "no budget");
+    }
+
+    #[test]
+    fn a_budget_of_the_other_form_factor_does_not_count() {
+        let strict = Budgets {
+            performance: Some(0.99),
+            ..Budgets::default()
+        };
+        let desktop = Limits {
+            budgets: Budgets {
+                desktop: Some(Box::new(strict.clone())),
+                ..Budgets::default()
+            },
+            ..Limits::default()
+        };
+        assert!(reused(0.95, desktop), "a mobile result");
+        let mobile = Limits {
+            budgets: Budgets {
+                mobile: Some(Box::new(strict)),
+                ..Budgets::default()
+            },
+            ..Limits::default()
+        };
+        assert!(!reused(0.95, mobile), "a mobile result");
+    }
+
+    #[test]
+    fn a_saved_result_that_regressed_is_measured_again() {
+        let limits = || Limits {
+            before: Some(scored(1.0)),
+            regression: Regression::default(),
+            ..Limits::default()
+        };
+        assert!(!reused(0.94, limits()), "6 points lower");
+        assert!(reused(0.95, limits()), "5 points are allowed");
+    }
 }

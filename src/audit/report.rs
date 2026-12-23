@@ -157,6 +157,37 @@ pub(crate) fn left_out(report: &Report) -> Vec<String> {
         .collect()
 }
 
+pub(crate) fn measured_again(report: &Report, caps: Caps) -> Vec<String> {
+    let again: Vec<&TargetResult> = report
+        .results
+        .iter()
+        .filter(|result| !result.measured_again.is_empty())
+        .collect();
+    let mut lines: Vec<String> = again
+        .iter()
+        .take(caps.lines)
+        .map(|result| {
+            let compared: Vec<String> = result
+                .measured_again
+                .iter()
+                .map(|first| format!("{}, then {}", first.message, result.shown(&first.key)))
+                .collect();
+            format!(
+                "{} was measured again: {}",
+                result.key(),
+                compared.join("; ")
+            )
+        })
+        .collect();
+    let more = again.len().saturating_sub(caps.lines);
+    if more > 0 {
+        lines.push(format!(
+            "{more} more measured again; the JSON report has all of them"
+        ));
+    }
+    lines
+}
+
 fn points(problem: &Shared) -> String {
     problem
         .points
@@ -422,7 +453,8 @@ pub(crate) fn pretty(out: &mut dyn Write, report: &Report, style: Style) -> Resu
         )?;
     }
     pretty_static(out, report, style)?;
-    for note in report.notes.iter().chain(&left_out(report)) {
+    let again = measured_again(report, TERMINAL);
+    for note in again.iter().chain(&report.notes).chain(&left_out(report)) {
         writeln!(out, "{} {note}", style.dim("note:"))?;
     }
     let mark = if report.passed {
@@ -691,6 +723,14 @@ pub(crate) fn markdown_with(report: &Report, caps: Caps) -> String {
     markdown_table(&mut text, report, caps);
     markdown_problems(&mut text, report, caps);
     markdown_findings(&mut text, report, caps);
+    let again = measured_again(report, caps);
+    if !again.is_empty() {
+        _ = writeln!(text, "### Measured again\n");
+        for line in &again {
+            _ = writeln!(text, "- {}", escape_cell(line));
+        }
+        _ = writeln!(text);
+    }
     let notes = left_out(report);
     if !report.notes.is_empty() || !notes.is_empty() {
         _ = writeln!(text, "### Left out\n");

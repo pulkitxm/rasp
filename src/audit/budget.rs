@@ -63,6 +63,12 @@ pub(crate) struct TargetResult {
     pub(crate) warnings: Vec<String>,
     #[serde(default)]
     pub(crate) problems: Vec<Problem>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub(crate) measured_again: Vec<Finding>,
+}
+
+pub(crate) fn result_key(target: &str, form_factor: FormFactor) -> String {
+    format!("{target} [{}]", form_factor.name())
 }
 
 impl TargetResult {
@@ -85,7 +91,27 @@ impl TargetResult {
     }
 
     pub(crate) fn key(&self) -> String {
-        format!("{} [{}]", self.target, self.form_factor.name())
+        result_key(&self.target, self.form_factor)
+    }
+
+    pub(crate) fn shown(&self, key: &str) -> String {
+        let Measurement {
+            scores,
+            metrics,
+            resources,
+        } = &self.median;
+        if let Some(&score) = scores.get(key) {
+            return format_score(score);
+        }
+        if let Some(&value) = metrics.get(key) {
+            return format_metric(key, value);
+        }
+        let of = |kind: &str| resources.get(kind).copied().unwrap_or_default();
+        match key.rsplit_once('.') {
+            Some((kind, "size")) => bytes(of(kind).size),
+            Some((kind, _)) => of(kind).count.to_string(),
+            None => "no value".to_owned(),
+        }
     }
 }
 

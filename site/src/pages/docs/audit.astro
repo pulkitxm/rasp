@@ -271,8 +271,9 @@ const S = {
     <li>
       <strong>Unchanged pages are skipped.</strong> rasp remembers the files
       each page loaded. When none of them changed, and the settings, Lighthouse
-      and Chrome are the same, it uses the last result. <code>--no-cache</code>{" "}
-      audits everything again. Live URLs are always audited again.
+      and Chrome are the same, it uses the last result, unless that result{" "}
+      <a href="#measured-again">fails a budget or the baseline</a>.{" "}
+      <code>--no-cache</code> audits everything again. Live URLs are always audited again.
     </li>
     <li>
       <strong>Samples.</strong> <code>sample = 2</code> audits two pages of each
@@ -303,6 +304,22 @@ const S = {
     keep their results, and the exit code is <code>1</code>.
   </p>
 
+  <h2 id="measured-again">A page that fails is measured again</h2>
+  <p>
+    A busy machine can cost a page a few points. So before a page fails one of
+    its budgets, or the baseline, rasp measures it once more, with another{" "}
+    <code>runs</code> Lighthouse runs. The second measurement counts, and the
+    report shows both:
+  </p>
+  <pre><code>{S.again}</code></pre>
+  <p>
+    A page with a real problem fails twice and takes twice as long. A saved
+    result that fails is never reused, so running a failed job again measures
+    its failed pages again and keeps the others. Budgets of a group or of the
+    whole site are checked after all pages and do not measure a page again;{" "}
+    <code>--no-cache</code> does.
+  </p>
+
   <h2>Run it in a pipeline</h2>
   <p>
     The built-in <code>audit</code> step runs <code>rasp audit web</code> with
@@ -323,7 +340,9 @@ const S = {
     which writes the job summary, a check run and one pull request comment that
     it edits on every push. With a committed baseline the comment starts with
     what changed. The action also keeps Lighthouse, Chrome and the results of
-    unchanged pages between runs:
+    unchanged pages between runs. It measures a page again when its kept result{" "}
+    <a href="#measured-again">fails</a>, so one slow runner cannot fail every
+    later run:
   </p>
   <pre data-title=".github/workflows/site.yml"><code>{S.gha}</code></pre>
   <p>
@@ -653,7 +672,8 @@ const S = {
       <code>runs</code>
     </dt>
     <dd>
-      Lighthouse runs per page and form factor. Default: <code>3</code>.
+      Lighthouse runs per page and form factor, and again for a page that fails.
+      Default: <code>3</code>.
     </dd>
     <dt>
       <code>form-factors</code>
@@ -720,7 +740,10 @@ const S = {
       factor.
     </dd>
   </dl>
-  <p>Budgets apply to the median of all runs.</p>
+  <p>
+    Budgets apply to the median of all runs. A page that misses one is{" "}
+    <a href="#measured-again">measured again</a> before it fails.
+  </p>
   <h3>Budgets for some pages, groups and the site</h3>
   <dl>
     <dt>
