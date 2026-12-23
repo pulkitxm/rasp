@@ -1184,6 +1184,34 @@ a {
 }
 ```
 
+## CSS and Less: every dot after a number stays
+
+Prettier 3.10.3 removes one dot of `1...` on every run. rasp keeps all three.
+
+With the source:
+
+```text
+.a(1...) {
+  b: c;
+}
+```
+
+Prettier prints:
+
+```text
+.a(1..) {
+  b: c;
+}
+```
+
+rasp prints:
+
+```text
+.a(1...) {
+  b: c;
+}
+```
+
 ## CSS, SCSS and Less: a comment inside a statement stays where it was written
 
 Prettier 3.10.3 deletes a comment between some tokens, moves a `;` or an `!important` into a `//` comment, or needs two or three runs until the result stops changing. rasp keeps every comment between the tokens it was written between, and a second run changes nothing. Where Prettier settles after more runs, rasp prints that result at once.

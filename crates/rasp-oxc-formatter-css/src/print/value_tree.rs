@@ -769,6 +769,12 @@ impl<'a> Parser<'a> {
                 {
                     split -= 1;
                 }
+                if piece[..split].ends_with('.')
+                    && piece[split..].starts_with('.')
+                    && self.variant != CssVariant::Scss
+                {
+                    return None;
+                }
                 self.push(Kind::Number { split: offset(split) }, piece, start, end);
             } else if is_call {
                 if to < word.len() {

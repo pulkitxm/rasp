@@ -220,7 +220,7 @@ pub(super) fn adjust_numbers_and_strings<'a>(
         while j < bytes.len() && bytes[j].is_ascii_digit() {
             j += 1;
         }
-        if j < bytes.len() && bytes[j] == b'.' {
+        if j < bytes.len() && bytes[j] == b'.' && !(j > start && bytes[j..].starts_with(b"...")) {
             let mut k = j + 1;
             while k < bytes.len() && bytes[k].is_ascii_digit() {
                 k += 1;

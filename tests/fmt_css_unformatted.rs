@@ -902,3 +902,20 @@ fn a_sign_after_a_word_stays_at_its_number_in_less() {
 ",
     );
 }
+
+#[test]
+fn the_dots_after_a_number_are_kept() {
+    check_prints(
+        "a.less",
+        ".a(@a:1...) { b: c }
+.b(1...) { c:d(2...) }
+",
+        ".a(@a:1...) {
+  b: c;
+}
+.b(1...) {
+  c: d(2...);
+}
+",
+    );
+}
