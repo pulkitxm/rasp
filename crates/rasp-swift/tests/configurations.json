@@ -1,92 +1,1184 @@
 [
-{"name": "disable until enable", "files": {".swiftlint.yml": "only_rules: [colon]\n", "a.swift": "let b : Int = 1\n// swiftlint:disable colon\nlet b : Int = 1\n// swiftlint:enable colon\nlet b : Int = 1\n"}, "findings": ["a.swift:1:6 warning colon: Colons should be next to the identifier when specifying a type and next to the key in dictionary literals", "a.swift:5:6 warning colon: Colons should be next to the identifier when specifying a type and next to the key in dictionary literals"]},
-{"name": "disable next, this and previous", "files": {".swiftlint.yml": "only_rules: [colon]\n", "a.swift": "// swiftlint:disable:next colon\nlet b : Int = 1\nlet b : Int = 1\nlet c : Int = 1 // swiftlint:disable:this colon\nlet b : Int = 1\n// swiftlint:disable:previous colon\nlet b : Int = 1\n"}, "findings": ["a.swift:3:6 warning colon: Colons should be next to the identifier when specifying a type and next to the key in dictionary literals", "a.swift:7:6 warning colon: Colons should be next to the identifier when specifying a type and next to the key in dictionary literals"]},
-{"name": "disable all and enable one", "files": {".swiftlint.yml": "only_rules: [colon, comma]\n", "a.swift": "// swiftlint:disable all\nlet a : [Int] = [1 ,2]\n// swiftlint:enable comma\nlet a : [Int] = [1 ,2]\n// swiftlint:enable all\nlet a : [Int] = [1 ,2]\n"}, "findings": ["a.swift:6:19 warning comma: There should be no space before and one after any comma", "a.swift:6:6 warning colon: Colons should be next to the identifier when specifying a type and next to the key in dictionary literals"]},
-{"name": "several rules with a reason", "files": {".swiftlint.yml": "only_rules: [colon, comma]\n", "a.swift": "// swiftlint:disable colon comma - the reason\nlet a : [Int] = [1 ,2]\n// swiftlint:disable:next colon - comma\nlet a : [Int] = [1 ,2]\n// swiftlint:enable comma\nlet a : [Int] = [1 ,2]\n"}, "findings": ["a.swift:6:19 warning comma: There should be no space before and one after any comma", "a.swift:6:6 warning colon: Colons should be next to the identifier when specifying a type and next to the key in dictionary literals"]},
-{"name": "commands in other comments", "files": {".swiftlint.yml": "only_rules: [colon]\n", "a.swift": "/* swiftlint:disable:next colon */\nlet b : Int = 1\n/// swiftlint:disable:next colon\nlet b : Int = 1\n// note swiftlint:disable:next colon\nlet b : Int = 1\n//swiftlint:disable:next colon\nlet b : Int = 1\nlet s = \"swiftlint:disable colon\"\nlet b : Int = 1\n"}, "findings": ["a.swift:10:6 warning colon: Colons should be next to the identifier when specifying a type and next to the key in dictionary literals", "a.swift:2:6 warning colon: Colons should be next to the identifier when specifying a type and next to the key in dictionary literals", "a.swift:4:6 warning colon: Colons should be next to the identifier when specifying a type and next to the key in dictionary literals"]},
-{"name": "commands with other words", "files": {".swiftlint.yml": "only_rules: [colon]\n", "a.swift": "// swiftlint:disable:later colon\nlet b : Int = 1\n// swiftlint:Disable colon\nlet b : Int = 1\n// swiftlint: disable colon\nlet b : Int = 1\n// swiftlint:disable:next\nlet b : Int = 1\n// swiftlint:disable\nlet b : Int = 1\n"}, "findings": ["a.swift:2:6 warning colon: Colons should be next to the identifier when specifying a type and next to the key in dictionary literals", "a.swift:4:6 warning colon: Colons should be next to the identifier when specifying a type and next to the key in dictionary literals"]},
-{"name": "a command with a rule that does not exist", "files": {".swiftlint.yml": "only_rules: [colon, superfluous_disable_command, invalid_swiftlint_command, blanket_disable_command]\n", "a.swift": "// swiftlint:disable:next nothing colon\nlet b : Int = 1\n// swiftlint:disable:next comma\nlet b : Int = 1\n// swiftlint:unknown colon\n// swiftlint:disable colon\nlet b : Int = 1\n"}, "findings": ["a.swift:2:- warning superfluous_disable_command: 'nothing' is not a valid SwiftLint rule; remove it from the disable command", "a.swift:4:6 warning colon: Colons should be next to the identifier when specifying a type and next to the key in dictionary literals", "a.swift:5:4 warning invalid_swiftlint_command: swiftlint command does not have a valid action", "a.swift:6:22 warning blanket_disable_command: Use 'next', 'this' or 'previous' instead to disable the 'colon' rule once, or re-enable it as soon as possible`"]},
-{"name": "an old name of a rule", "files": {".swiftlint.yml": "only_rules: [identifier_name]\nvariable_name:\n  min_length: 5\n", "a.swift": "// swiftlint:disable:next variable_name\nlet abc = 1\nlet abcd = 1\nlet abcde = 1\n"}, "findings": ["a.swift:3:5 warning identifier_name: Variable name 'abcd' should be between 5 and 40 characters long"]},
-{"name": "commands around a file rule", "files": {".swiftlint.yml": "only_rules: [line_length, file_length]\nline_length: 20\nfile_length: 3\n", "a.swift": "// swiftlint:disable file_length\nlet aaaaaaaaaaaaaaaaaaaaaaaa = 1\nlet a = 1\nlet a = 1\nlet a = 1\n"}, "findings": ["a.swift:1:1 warning line_length: Line should be 20 characters or less; currently it has 32 characters", "a.swift:2:1 warning line_length: Line should be 20 characters or less; currently it has 32 characters"]},
-{"name": "config strict: true", "files": {".swiftlint.yml": "strict: true\n", "a.swift": "let a = 1 // TODO: no\nlet b : Int = 2\n"}, "findings": ["a.swift:1:14 error todo: TODOs should be resolved (no)", "a.swift:1:5 error identifier_name: Variable name 'a' should be between 3 and 40 characters long", "a.swift:2:5 error identifier_name: Variable name 'b' should be between 3 and 40 characters long", "a.swift:2:6 error colon: Colons should be next to the identifier when specifying a type and next to the key in dictionary literals"]},
-{"name": "config lenient: true", "files": {".swiftlint.yml": "lenient: true\n", "a.swift": "let a = 1 // TODO: no\nlet b : Int = 2\n"}, "findings": ["a.swift:1:14 warning todo: TODOs should be resolved (no)", "a.swift:1:5 warning identifier_name: Variable name 'a' should be between 3 and 40 characters long", "a.swift:2:5 warning identifier_name: Variable name 'b' should be between 3 and 40 characters long", "a.swift:2:6 warning colon: Colons should be next to the identifier when specifying a type and next to the key in dictionary literals"]},
-{"name": "config colon: error", "files": {".swiftlint.yml": "colon: error\n", "a.swift": "let a = 1 // TODO: no\nlet b : Int = 2\n"}, "findings": ["a.swift:1:14 warning todo: TODOs should be resolved (no)", "a.swift:1:5 error identifier_name: Variable name 'a' should be between 3 and 40 characters long", "a.swift:2:5 error identifier_name: Variable name 'b' should be between 3 and 40 characters long", "a.swift:2:6 error colon: Colons should be next to the identifier when specifying a type and next to the key in dictionary literals"]},
-{"name": "config colon: warning; todo: error", "files": {".swiftlint.yml": "colon: warning\ntodo: error\n", "a.swift": "let a = 1 // TODO: no\nlet b : Int = 2\n"}, "findings": ["a.swift:1:14 error todo: TODOs should be resolved (no)", "a.swift:1:5 error identifier_name: Variable name 'a' should be between 3 and 40 characters long", "a.swift:2:5 error identifier_name: Variable name 'b' should be between 3 and 40 characters long", "a.swift:2:6 warning colon: Colons should be next to the identifier when specifying a type and next to the key in dictionary literals"]},
-{"name": "config colon:;   severity: error", "files": {".swiftlint.yml": "colon:\n  severity: error\n", "a.swift": "let a = 1 // TODO: no\nlet b : Int = 2\n"}, "findings": ["a.swift:1:14 warning todo: TODOs should be resolved (no)", "a.swift:1:5 error identifier_name: Variable name 'a' should be between 3 and 40 characters long", "a.swift:2:5 error identifier_name: Variable name 'b' should be between 3 and 40 characters long", "a.swift:2:6 error colon: Colons should be next to the identifier when specifying a type and next to the key in dictionary literals"]},
-{"name": "config todo:;   only: [FIXME]", "files": {".swiftlint.yml": "todo:\n  only: [FIXME]\n", "a.swift": "let a = 1 // TODO: no\nlet b : Int = 2\n"}, "findings": ["a.swift:1:5 error identifier_name: Variable name 'a' should be between 3 and 40 characters long", "a.swift:2:5 error identifier_name: Variable name 'b' should be between 3 and 40 characters long", "a.swift:2:6 warning colon: Colons should be next to the identifier when specifying a type and next to the key in dictionary literals"]},
-{"name": "config disabled_rules: [todo]", "files": {".swiftlint.yml": "disabled_rules: [todo]\n", "a.swift": "let a = 1 // TODO: no\nlet b : Int = 2\n"}, "findings": ["a.swift:1:5 error identifier_name: Variable name 'a' should be between 3 and 40 characters long", "a.swift:2:5 error identifier_name: Variable name 'b' should be between 3 and 40 characters long", "a.swift:2:6 warning colon: Colons should be next to the identifier when specifying a type and next to the key in dictionary literals"]},
-{"name": "config opt_in_rules: [all]; disabled_rules: [explicit_type_interface, explicit_acl, explicit_top_level_acl, file_header, sorted_imports]", "files": {".swiftlint.yml": "opt_in_rules: [all]\ndisabled_rules: [explicit_type_interface, explicit_acl, explicit_top_level_acl, file_header, sorted_imports]\n", "a.swift": "let a = 1 // TODO: no\nlet b : Int = 2\n"}, "findings": ["a.swift:1:14 warning todo: TODOs should be resolved (no)", "a.swift:1:5 error identifier_name: Variable name 'a' should be between 3 and 40 characters long", "a.swift:1:5 warning prefixed_toplevel_constant: Top-level constants should be prefixed by `k`", "a.swift:2:5 error identifier_name: Variable name 'b' should be between 3 and 40 characters long", "a.swift:2:5 warning prefixed_toplevel_constant: Top-level constants should be prefixed by `k`", "a.swift:2:6 warning colon: Colons should be next to the identifier when specifying a type and next to the key in dictionary literals"]},
-{"name": "config opt_in_rules: [explicit_type_interface]", "files": {".swiftlint.yml": "opt_in_rules: [explicit_type_interface]\n", "a.swift": "let a = 1 // TODO: no\nlet b : Int = 2\n"}, "findings": ["a.swift:1:14 warning todo: TODOs should be resolved (no)", "a.swift:1:5 error identifier_name: Variable name 'a' should be between 3 and 40 characters long", "a.swift:1:5 warning explicit_type_interface: Properties should have a type interface", "a.swift:2:5 error identifier_name: Variable name 'b' should be between 3 and 40 characters long", "a.swift:2:6 warning colon: Colons should be next to the identifier when specifying a type and next to the key in dictionary literals"]},
-{"name": "config only_rules: [all]; disabled_rules: [todo]", "files": {".swiftlint.yml": "only_rules: [all]\ndisabled_rules: [todo]\n", "a.swift": "let a = 1 // TODO: no\nlet b : Int = 2\n"}, "findings": ["a.swift:1:14 warning todo: TODOs should be resolved (no)", "a.swift:1:5 error identifier_name: Variable name 'a' should be between 3 and 40 characters long", "a.swift:2:5 error identifier_name: Variable name 'b' should be between 3 and 40 characters long", "a.swift:2:6 warning colon: Colons should be next to the identifier when specifying a type and next to the key in dictionary literals"]},
-{"name": "config only_rules: colon", "files": {".swiftlint.yml": "only_rules: colon\n", "a.swift": "let a = 1 // TODO: no\nlet b : Int = 2\n"}, "findings": ["a.swift:2:6 warning colon: Colons should be next to the identifier when specifying a type and next to the key in dictionary literals"]},
-{"name": "config disabled_rules: colon todo", "files": {".swiftlint.yml": "disabled_rules: colon todo\n", "a.swift": "let a = 1 // TODO: no\nlet b : Int = 2\n"}, "findings": ["a.swift:1:14 warning todo: TODOs should be resolved (no)", "a.swift:1:5 error identifier_name: Variable name 'a' should be between 3 and 40 characters long", "a.swift:2:5 error identifier_name: Variable name 'b' should be between 3 and 40 characters long", "a.swift:2:6 warning colon: Colons should be next to the identifier when specifying a type and next to the key in dictionary literals"]},
-{"name": "config colon: 5", "files": {".swiftlint.yml": "colon: 5\n", "a.swift": "let a = 1 // TODO: no\nlet b : Int = 2\n"}, "findings": ["a.swift:1:14 warning todo: TODOs should be resolved (no)", "a.swift:1:5 error identifier_name: Variable name 'a' should be between 3 and 40 characters long", "a.swift:2:5 error identifier_name: Variable name 'b' should be between 3 and 40 characters long", "a.swift:2:6 warning colon: Colons should be next to the identifier when specifying a type and next to the key in dictionary literals"]},
-{"name": "config colon:;   apply_to_dictionaries: 5", "files": {".swiftlint.yml": "colon:\n  apply_to_dictionaries: 5\n", "a.swift": "let a = 1 // TODO: no\nlet b : Int = 2\n"}, "findings": ["a.swift:1:14 warning todo: TODOs should be resolved (no)", "a.swift:1:5 error identifier_name: Variable name 'a' should be between 3 and 40 characters long", "a.swift:2:5 error identifier_name: Variable name 'b' should be between 3 and 40 characters long", "a.swift:2:6 warning colon: Colons should be next to the identifier when specifying a type and next to the key in dictionary literals"]},
-{"name": "config line_length: 10", "files": {".swiftlint.yml": "line_length: 10\n", "a.swift": "let a = 1 // TODO: no\nlet b : Int = 2\n"}, "findings": ["a.swift:1:1 warning line_length: Line should be 10 characters or less; currently it has 21 characters", "a.swift:1:14 warning todo: TODOs should be resolved (no)", "a.swift:1:5 error identifier_name: Variable name 'a' should be between 3 and 40 characters long", "a.swift:2:1 warning line_length: Line should be 10 characters or less; currently it has 15 characters", "a.swift:2:5 error identifier_name: Variable name 'b' should be between 3 and 40 characters long", "a.swift:2:6 warning colon: Colons should be next to the identifier when specifying a type and next to the key in dictionary literals"]},
-{"name": "config line_length: [10, 15]", "files": {".swiftlint.yml": "line_length: [10, 15]\n", "a.swift": "let a = 1 // TODO: no\nlet b : Int = 2\n"}, "findings": ["a.swift:1:1 error line_length: Line should be 15 characters or less; currently it has 21 characters", "a.swift:1:14 warning todo: TODOs should be resolved (no)", "a.swift:1:5 error identifier_name: Variable name 'a' should be between 3 and 40 characters long", "a.swift:2:1 warning line_length: Line should be 10 characters or less; currently it has 15 characters", "a.swift:2:5 error identifier_name: Variable name 'b' should be between 3 and 40 characters long", "a.swift:2:6 warning colon: Colons should be next to the identifier when specifying a type and next to the key in dictionary literals"]},
-{"name": "config line_length:;   warning: 10;   error: 12", "files": {".swiftlint.yml": "line_length:\n  warning: 10\n  error: 12\n", "a.swift": "let a = 1 // TODO: no\nlet b : Int = 2\n"}, "findings": ["a.swift:1:1 error line_length: Line should be 12 characters or less; currently it has 21 characters", "a.swift:1:14 warning todo: TODOs should be resolved (no)", "a.swift:1:5 error identifier_name: Variable name 'a' should be between 3 and 40 characters long", "a.swift:2:1 error line_length: Line should be 12 characters or less; currently it has 15 characters", "a.swift:2:5 error identifier_name: Variable name 'b' should be between 3 and 40 characters long", "a.swift:2:6 warning colon: Colons should be next to the identifier when specifying a type and next to the key in dictionary literals"]},
-{"name": "config only_rules: []", "files": {".swiftlint.yml": "only_rules: []\n", "a.swift": "let a = 1 // TODO: no\nlet b : Int = 2\n"}, "findings": ["a.swift:1:14 warning todo: TODOs should be resolved (no)", "a.swift:1:5 error identifier_name: Variable name 'a' should be between 3 and 40 characters long", "a.swift:2:5 error identifier_name: Variable name 'b' should be between 3 and 40 characters long", "a.swift:2:6 warning colon: Colons should be next to the identifier when specifying a type and next to the key in dictionary literals"]},
-{"name": "config whitelist_rules: [colon]", "files": {".swiftlint.yml": "whitelist_rules: [colon]\n", "a.swift": "let a = 1 // TODO: no\nlet b : Int = 2\n"}, "findings": ["a.swift:1:14 warning todo: TODOs should be resolved (no)", "a.swift:1:5 error identifier_name: Variable name 'a' should be between 3 and 40 characters long", "a.swift:2:5 error identifier_name: Variable name 'b' should be between 3 and 40 characters long", "a.swift:2:6 warning colon: Colons should be next to the identifier when specifying a type and next to the key in dictionary literals"]},
-{"name": "config enabled_rules: [explicit_type_interface]", "files": {".swiftlint.yml": "enabled_rules: [explicit_type_interface]\n", "a.swift": "let a = 1 // TODO: no\nlet b : Int = 2\n"}, "findings": ["a.swift:1:14 warning todo: TODOs should be resolved (no)", "a.swift:1:5 error identifier_name: Variable name 'a' should be between 3 and 40 characters long", "a.swift:1:5 warning explicit_type_interface: Properties should have a type interface", "a.swift:2:5 error identifier_name: Variable name 'b' should be between 3 and 40 characters long", "a.swift:2:6 warning colon: Colons should be next to the identifier when specifying a type and next to the key in dictionary literals"]},
-{"name": "config indentation: 3", "files": {".swiftlint.yml": "indentation: 3\n", "a.swift": "let a = 1 // TODO: no\nlet b : Int = 2\n"}, "findings": ["a.swift:1:14 warning todo: TODOs should be resolved (no)", "a.swift:1:5 error identifier_name: Variable name 'a' should be between 3 and 40 characters long", "a.swift:2:5 error identifier_name: Variable name 'b' should be between 3 and 40 characters long", "a.swift:2:6 warning colon: Colons should be next to the identifier when specifying a type and next to the key in dictionary literals"]},
-{"name": "config reporter: json", "files": {".swiftlint.yml": "reporter: json\n", "a.swift": "let a = 1 // TODO: no\nlet b : Int = 2\n"}, "findings": ["a.swift:1:14 warning todo: TODOs should be resolved (no)", "a.swift:1:5 error identifier_name: Variable name 'a' should be between 3 and 40 characters long", "a.swift:2:5 error identifier_name: Variable name 'b' should be between 3 and 40 characters long", "a.swift:2:6 warning colon: Colons should be next to the identifier when specifying a type and next to the key in dictionary literals"]},
-{"name": "config check_for_updates: false; allow_zero_lintable_files: true; cache_path: x", "files": {".swiftlint.yml": "check_for_updates: false\nallow_zero_lintable_files: true\ncache_path: x\n", "a.swift": "let a = 1 // TODO: no\nlet b : Int = 2\n"}, "findings": ["a.swift:1:14 warning todo: TODOs should be resolved (no)", "a.swift:1:5 error identifier_name: Variable name 'a' should be between 3 and 40 characters long", "a.swift:2:5 error identifier_name: Variable name 'b' should be between 3 and 40 characters long", "a.swift:2:6 warning colon: Colons should be next to the identifier when specifying a type and next to the key in dictionary literals"]},
-{"name": "config ", "files": {".swiftlint.yml": "\n", "a.swift": "let a = 1 // TODO: no\nlet b : Int = 2\n"}, "findings": ["a.swift:1:14 warning todo: TODOs should be resolved (no)", "a.swift:1:5 error identifier_name: Variable name 'a' should be between 3 and 40 characters long", "a.swift:2:5 error identifier_name: Variable name 'b' should be between 3 and 40 characters long", "a.swift:2:6 warning colon: Colons should be next to the identifier when specifying a type and next to the key in dictionary literals"]},
-{"name": "custom regex: 'abc'", "files": {".swiftlint.yml": "only_rules: [custom_rules]\ncustom_rules:\n  mine:\n    regex: 'abc'\n", "a.swift": "let abc = \"abc\" // abc\n/// abc\nfunc abc(abc: Abc) { abc() }\n@objc class Xabc {}\n"}, "findings": ["a.swift:1:12 warning mine: Regex matched", "a.swift:1:20 warning mine: Regex matched", "a.swift:1:5 warning mine: Regex matched", "a.swift:2:5 warning mine: Regex matched", "a.swift:3:10 warning mine: Regex matched", "a.swift:3:22 warning mine: Regex matched", "a.swift:3:6 warning mine: Regex matched", "a.swift:4:14 warning mine: Regex matched"]},
-{"name": "custom regex: 'abc'; match_kinds: comment", "files": {".swiftlint.yml": "only_rules: [custom_rules]\ncustom_rules:\n  mine:\n    regex: 'abc'\n    match_kinds: comment\n", "a.swift": "let abc = \"abc\" // abc\n/// abc\nfunc abc(abc: Abc) { abc() }\n@objc class Xabc {}\n"}, "findings": ["a.swift:1:20 warning mine: Regex matched"]},
-{"name": "custom regex: 'abc'; match_kinds: [identifier, string]", "files": {".swiftlint.yml": "only_rules: [custom_rules]\ncustom_rules:\n  mine:\n    regex: 'abc'\n    match_kinds: [identifier, string]\n", "a.swift": "let abc = \"abc\" // abc\n/// abc\nfunc abc(abc: Abc) { abc() }\n@objc class Xabc {}\n"}, "findings": ["a.swift:1:12 warning mine: Regex matched", "a.swift:1:5 warning mine: Regex matched", "a.swift:3:10 warning mine: Regex matched", "a.swift:3:22 warning mine: Regex matched", "a.swift:3:6 warning mine: Regex matched", "a.swift:4:14 warning mine: Regex matched"]},
-{"name": "custom regex: 'abc'; excluded_match_kinds: [comment, doccomment, string]", "files": {".swiftlint.yml": "only_rules: [custom_rules]\ncustom_rules:\n  mine:\n    regex: 'abc'\n    excluded_match_kinds: [comment, doccomment, string]\n", "a.swift": "let abc = \"abc\" // abc\n/// abc\nfunc abc(abc: Abc) { abc() }\n@objc class Xabc {}\n"}, "findings": ["a.swift:1:5 warning mine: Regex matched", "a.swift:3:10 warning mine: Regex matched", "a.swift:3:22 warning mine: Regex matched", "a.swift:3:6 warning mine: Regex matched", "a.swift:4:14 warning mine: Regex matched"]},
-{"name": "custom regex: '(func) (abc)'; capture_group: 2", "files": {".swiftlint.yml": "only_rules: [custom_rules]\ncustom_rules:\n  mine:\n    regex: '(func) (abc)'\n    capture_group: 2\n", "a.swift": "let abc = \"abc\" // abc\n/// abc\nfunc abc(abc: Abc) { abc() }\n@objc class Xabc {}\n"}, "findings": ["a.swift:3:6 warning mine: Regex matched"]},
-{"name": "custom regex: '(?i)ABC'; name: Other; message: No abc; severity: error", "files": {".swiftlint.yml": "only_rules: [custom_rules]\ncustom_rules:\n  mine:\n    regex: '(?i)ABC'\n    name: Other\n    message: No abc\n    severity: error\n", "a.swift": "let abc = \"abc\" // abc\n/// abc\nfunc abc(abc: Abc) { abc() }\n@objc class Xabc {}\n"}, "findings": ["a.swift:1:12 error mine: No abc", "a.swift:1:20 error mine: No abc", "a.swift:1:5 error mine: No abc", "a.swift:2:5 error mine: No abc", "a.swift:3:10 error mine: No abc", "a.swift:3:15 error mine: No abc", "a.swift:3:22 error mine: No abc", "a.swift:3:6 error mine: No abc", "a.swift:4:14 error mine: No abc"]},
-{"name": "custom regex: 'abc$'", "files": {".swiftlint.yml": "only_rules: [custom_rules]\ncustom_rules:\n  mine:\n    regex: 'abc$'\n", "a.swift": "let abc = \"abc\" // abc\n/// abc\nfunc abc(abc: Abc) { abc() }\n@objc class Xabc {}\n"}, "findings": ["a.swift:1:20 warning mine: Regex matched", "a.swift:2:5 warning mine: Regex matched"]},
-{"name": "custom regex: '^let.*\\n'", "files": {".swiftlint.yml": "only_rules: [custom_rules]\ncustom_rules:\n  mine:\n    regex: '^let.*\\n'\n", "a.swift": "let abc = \"abc\" // abc\n/// abc\nfunc abc(abc: Abc) { abc() }\n@objc class Xabc {}\n"}, "findings": ["a.swift:1:1 warning mine: Regex matched"]},
-{"name": "custom regex: 'a.*\\n.*c'", "files": {".swiftlint.yml": "only_rules: [custom_rules]\ncustom_rules:\n  mine:\n    regex: 'a.*\\n.*c'\n", "a.swift": "let abc = \"abc\" // abc\n/// abc\nfunc abc(abc: Abc) { abc() }\n@objc class Xabc {}\n"}, "findings": ["a.swift:1:5 warning mine: Regex matched"]},
-{"name": "custom regex: 'abc'; included: 'b.*swift'", "files": {".swiftlint.yml": "only_rules: [custom_rules]\ncustom_rules:\n  mine:\n    regex: 'abc'\n    included: 'b.*swift'\n", "a.swift": "let abc = \"abc\" // abc\n/// abc\nfunc abc(abc: Abc) { abc() }\n@objc class Xabc {}\n"}, "findings": []},
-{"name": "custom regex: 'abc'; excluded: ['a.*swift']", "files": {".swiftlint.yml": "only_rules: [custom_rules]\ncustom_rules:\n  mine:\n    regex: 'abc'\n    excluded: ['a.*swift']\n", "a.swift": "let abc = \"abc\" // abc\n/// abc\nfunc abc(abc: Abc) { abc() }\n@objc class Xabc {}\n"}, "findings": []},
-{"name": "custom regex: 'abc'; included: ['.*']; excluded: 'never-there'", "files": {".swiftlint.yml": "only_rules: [custom_rules]\ncustom_rules:\n  mine:\n    regex: 'abc'\n    included: ['.*']\n    excluded: 'never-there'\n", "a.swift": "let abc = \"abc\" // abc\n/// abc\nfunc abc(abc: Abc) { abc() }\n@objc class Xabc {}\n"}, "findings": ["a.swift:1:12 warning mine: Regex matched", "a.swift:1:20 warning mine: Regex matched", "a.swift:1:5 warning mine: Regex matched", "a.swift:2:5 warning mine: Regex matched", "a.swift:3:10 warning mine: Regex matched", "a.swift:3:22 warning mine: Regex matched", "a.swift:3:6 warning mine: Regex matched", "a.swift:4:14 warning mine: Regex matched"]},
-{"name": "custom regex: '\\babc\\b'; match_kinds: typeidentifier", "files": {".swiftlint.yml": "only_rules: [custom_rules]\ncustom_rules:\n  mine:\n    regex: '\\babc\\b'\n    match_kinds: typeidentifier\n", "a.swift": "let abc = \"abc\" // abc\n/// abc\nfunc abc(abc: Abc) { abc() }\n@objc class Xabc {}\n"}, "findings": []},
-{"name": "custom regex: 'class X'; match_kinds: [keyword, typeidentifier, identifier]", "files": {".swiftlint.yml": "only_rules: [custom_rules]\ncustom_rules:\n  mine:\n    regex: 'class X'\n    match_kinds: [keyword, typeidentifier, identifier]\n", "a.swift": "let abc = \"abc\" // abc\n/// abc\nfunc abc(abc: Abc) { abc() }\n@objc class Xabc {}\n"}, "findings": ["a.swift:4:7 warning mine: Regex matched"]},
-{"name": "custom regex: '@objc'; match_kinds: attribute.builtin", "files": {".swiftlint.yml": "only_rules: [custom_rules]\ncustom_rules:\n  mine:\n    regex: '@objc'\n    match_kinds: attribute.builtin\n", "a.swift": "let abc = \"abc\" // abc\n/// abc\nfunc abc(abc: Abc) { abc() }\n@objc class Xabc {}\n"}, "findings": ["a.swift:4:1 warning mine: Regex matched"]},
-{"name": "custom regex: '(?<=func )abc'", "files": {".swiftlint.yml": "only_rules: [custom_rules]\ncustom_rules:\n  mine:\n    regex: '(?<=func )abc'\n", "a.swift": "let abc = \"abc\" // abc\n/// abc\nfunc abc(abc: Abc) { abc() }\n@objc class Xabc {}\n"}, "findings": ["a.swift:3:6 warning mine: Regex matched"]},
-{"name": "custom regex: '\\p{Lu}bc'", "files": {".swiftlint.yml": "only_rules: [custom_rules]\ncustom_rules:\n  mine:\n    regex: '\\p{Lu}bc'\n", "a.swift": "let abc = \"abc\" // abc\n/// abc\nfunc abc(abc: Abc) { abc() }\n@objc class Xabc {}\n"}, "findings": ["a.swift:3:15 warning mine: Regex matched"]},
-{"name": "custom regex: '['", "files": {".swiftlint.yml": "only_rules: [custom_rules]\ncustom_rules:\n  mine:\n    regex: '['\n", "a.swift": "let abc = \"abc\" // abc\n/// abc\nfunc abc(abc: Abc) { abc() }\n@objc class Xabc {}\n"}, "findings": []},
-{"name": "custom name: none", "files": {".swiftlint.yml": "only_rules: [custom_rules]\ncustom_rules:\n  mine:\n    name: none\n", "a.swift": "let abc = \"abc\" // abc\n/// abc\nfunc abc(abc: Abc) { abc() }\n@objc class Xabc {}\n"}, "findings": []},
-{"name": "custom regex: 'abc'; match_kinds: nothing", "files": {".swiftlint.yml": "only_rules: [custom_rules]\ncustom_rules:\n  mine:\n    regex: 'abc'\n    match_kinds: nothing\n", "a.swift": "let abc = \"abc\" // abc\n/// abc\nfunc abc(abc: Abc) { abc() }\n@objc class Xabc {}\n"}, "findings": []},
-{"name": "custom regex: 'abc'; match_kinds: comment; excluded_match_kinds: string", "files": {".swiftlint.yml": "only_rules: [custom_rules]\ncustom_rules:\n  mine:\n    regex: 'abc'\n    match_kinds: comment\n    excluded_match_kinds: string\n", "a.swift": "let abc = \"abc\" // abc\n/// abc\nfunc abc(abc: Abc) { abc() }\n@objc class Xabc {}\n"}, "findings": []},
-{"name": "two custom rules, one off", "files": {".swiftlint.yml": "only_rules: [custom_rules]\ncustom_rules:\n  a:\n    regex: 'abc'\n  b:\n    regex: 'Xabc'\n", "a.swift": "// swiftlint:disable:next a\nlet abc = \"abc\" // abc\n/// abc\nfunc abc(abc: Abc) { abc() }\n@objc class Xabc {}\n// swiftlint:disable custom_rules\nlet abc = \"abc\" // abc\n/// abc\nfunc abc(abc: Abc) { abc() }\n@objc class Xabc {}\n"}, "findings": ["a.swift:3:5 warning a: Regex matched", "a.swift:4:10 warning a: Regex matched", "a.swift:4:22 warning a: Regex matched", "a.swift:4:6 warning a: Regex matched", "a.swift:5:13 warning b: Regex matched", "a.swift:5:14 warning a: Regex matched"]},
-{"name": "one custom rule in only_rules", "files": {".swiftlint.yml": "only_rules: [b]\ncustom_rules:\n  a:\n    regex: 'abc'\n  b:\n    regex: 'Xabc'\n", "a.swift": "let abc = \"abc\" // abc\n/// abc\nfunc abc(abc: Abc) { abc() }\n@objc class Xabc {}\n"}, "findings": ["a.swift:4:13 warning b: Regex matched"]},
-{"name": "a custom rule in disabled_rules", "files": {".swiftlint.yml": "disabled_rules: [a, todo]\ncustom_rules:\n  a:\n    regex: 'abc'\n  b:\n    regex: 'Xabc'\n", "a.swift": "let abc = \"abc\" // abc\n/// abc\nfunc abc(abc: Abc) { abc() }\n@objc class Xabc {}\n"}, "findings": ["a.swift:4:13 warning b: Regex matched"]},
-{"name": "nested off", "files": {".swiftlint.yml": "colon: error\n", "a.swift": "let a = 1 // TODO: no\nlet b : Int = 2\n", "D/a.swift": "let a = 1 // TODO: no\nlet b : Int = 2\n", "D/.swiftlint.yml": "disabled_rules: [todo]\n"}, "findings": ["D/a.swift:1:5 error identifier_name: Variable name 'a' should be between 3 and 40 characters long", "D/a.swift:2:5 error identifier_name: Variable name 'b' should be between 3 and 40 characters long", "D/a.swift:2:6 error colon: Colons should be next to the identifier when specifying a type and next to the key in dictionary literals", "a.swift:1:14 warning todo: TODOs should be resolved (no)", "a.swift:1:5 error identifier_name: Variable name 'a' should be between 3 and 40 characters long", "a.swift:2:5 error identifier_name: Variable name 'b' should be between 3 and 40 characters long", "a.swift:2:6 error colon: Colons should be next to the identifier when specifying a type and next to the key in dictionary literals"]},
-{"name": "nested on", "files": {".swiftlint.yml": "disabled_rules: [todo]\n", "a.swift": "let a = 1 // TODO: no\nlet b : Int = 2\n", "D/a.swift": "let a = 1 // TODO: no\nlet b : Int = 2\n", "D/.swiftlint.yml": "opt_in_rules: [todo]\n"}, "findings": ["D/a.swift:1:14 warning todo: TODOs should be resolved (no)", "D/a.swift:1:5 error identifier_name: Variable name 'a' should be between 3 and 40 characters long", "D/a.swift:2:5 error identifier_name: Variable name 'b' should be between 3 and 40 characters long", "D/a.swift:2:6 warning colon: Colons should be next to the identifier when specifying a type and next to the key in dictionary literals", "a.swift:1:5 error identifier_name: Variable name 'a' should be between 3 and 40 characters long", "a.swift:2:5 error identifier_name: Variable name 'b' should be between 3 and 40 characters long", "a.swift:2:6 warning colon: Colons should be next to the identifier when specifying a type and next to the key in dictionary literals"]},
-{"name": "nested only below normal", "files": {".swiftlint.yml": "todo: error\n", "a.swift": "let a = 1 // TODO: no\nlet b : Int = 2\n", "D/a.swift": "let a = 1 // TODO: no\nlet b : Int = 2\n", "D/.swiftlint.yml": "only_rules: [colon]\n"}, "findings": ["D/a.swift:2:6 warning colon: Colons should be next to the identifier when specifying a type and next to the key in dictionary literals", "a.swift:1:14 error todo: TODOs should be resolved (no)", "a.swift:1:5 error identifier_name: Variable name 'a' should be between 3 and 40 characters long", "a.swift:2:5 error identifier_name: Variable name 'b' should be between 3 and 40 characters long", "a.swift:2:6 warning colon: Colons should be next to the identifier when specifying a type and next to the key in dictionary literals"]},
-{"name": "nested normal below only", "files": {".swiftlint.yml": "only_rules: [colon]\n", "a.swift": "let a = 1 // TODO: no\nlet b : Int = 2\n", "D/a.swift": "let a = 1 // TODO: no\nlet b : Int = 2\n", "D/.swiftlint.yml": "disabled_rules: [colon]\nopt_in_rules: [todo]\n"}, "findings": ["D/a.swift:1:14 warning todo: TODOs should be resolved (no)", "a.swift:2:6 warning colon: Colons should be next to the identifier when specifying a type and next to the key in dictionary literals"]},
-{"name": "nested only below only", "files": {".swiftlint.yml": "only_rules: [colon]\n", "a.swift": "let a = 1 // TODO: no\nlet b : Int = 2\n", "D/a.swift": "let a = 1 // TODO: no\nlet b : Int = 2\n", "D/.swiftlint.yml": "only_rules: [todo]\n"}, "findings": ["D/a.swift:1:14 warning todo: TODOs should be resolved (no)", "a.swift:2:6 warning colon: Colons should be next to the identifier when specifying a type and next to the key in dictionary literals"]},
-{"name": "nested severity", "files": {".swiftlint.yml": "colon: error\n", "a.swift": "let a = 1 // TODO: no\nlet b : Int = 2\n", "D/a.swift": "let a = 1 // TODO: no\nlet b : Int = 2\n", "D/.swiftlint.yml": "colon:\n  flexible_right_spacing: true\n"}, "findings": ["D/a.swift:1:14 warning todo: TODOs should be resolved (no)", "D/a.swift:1:5 error identifier_name: Variable name 'a' should be between 3 and 40 characters long", "D/a.swift:2:5 error identifier_name: Variable name 'b' should be between 3 and 40 characters long", "D/a.swift:2:6 warning colon: Colons should be next to the identifier when specifying a type and next to the key in dictionary literals", "a.swift:1:14 warning todo: TODOs should be resolved (no)", "a.swift:1:5 error identifier_name: Variable name 'a' should be between 3 and 40 characters long", "a.swift:2:5 error identifier_name: Variable name 'b' should be between 3 and 40 characters long", "a.swift:2:6 error colon: Colons should be next to the identifier when specifying a type and next to the key in dictionary literals"]},
-{"name": "nested custom rules", "files": {".swiftlint.yml": "only_rules: [custom_rules]\ncustom_rules:\n  a:\n    regex: 'let'\n", "a.swift": "let a = 1 // TODO: no\nlet b : Int = 2\n", "D/a.swift": "let a = 1 // TODO: no\nlet b : Int = 2\n", "D/.swiftlint.yml": "custom_rules:\n  b:\n    regex: 'Int'\n"}, "findings": ["D/a.swift:1:1 warning a: Regex matched", "D/a.swift:2:1 warning a: Regex matched", "D/a.swift:2:9 warning b: Regex matched", "a.swift:1:1 warning a: Regex matched", "a.swift:2:1 warning a: Regex matched"]},
-{"name": "nested strict", "files": {".swiftlint.yml": "colon: warning\n", "a.swift": "let a = 1 // TODO: no\nlet b : Int = 2\n", "D/a.swift": "let a = 1 // TODO: no\nlet b : Int = 2\n", "D/.swiftlint.yml": "strict: true\n"}, "findings": ["D/a.swift:1:14 warning todo: TODOs should be resolved (no)", "D/a.swift:1:5 error identifier_name: Variable name 'a' should be between 3 and 40 characters long", "D/a.swift:2:5 error identifier_name: Variable name 'b' should be between 3 and 40 characters long", "D/a.swift:2:6 warning colon: Colons should be next to the identifier when specifying a type and next to the key in dictionary literals", "a.swift:1:14 warning todo: TODOs should be resolved (no)", "a.swift:1:5 error identifier_name: Variable name 'a' should be between 3 and 40 characters long", "a.swift:2:5 error identifier_name: Variable name 'b' should be between 3 and 40 characters long", "a.swift:2:6 warning colon: Colons should be next to the identifier when specifying a type and next to the key in dictionary literals"]},
-{"name": "nested excluded", "files": {".swiftlint.yml": "colon: warning\n", "a.swift": "let a = 1 // TODO: no\nlet b : Int = 2\n", "D/a.swift": "let a = 1 // TODO: no\nlet b : Int = 2\n", "D/.swiftlint.yml": "excluded: [a.swift]\n"}, "findings": ["D/a.swift:1:14 warning todo: TODOs should be resolved (no)", "D/a.swift:1:5 error identifier_name: Variable name 'a' should be between 3 and 40 characters long", "D/a.swift:2:5 error identifier_name: Variable name 'b' should be between 3 and 40 characters long", "D/a.swift:2:6 warning colon: Colons should be next to the identifier when specifying a type and next to the key in dictionary literals", "a.swift:1:14 warning todo: TODOs should be resolved (no)", "a.swift:1:5 error identifier_name: Variable name 'a' should be between 3 and 40 characters long", "a.swift:2:5 error identifier_name: Variable name 'b' should be between 3 and 40 characters long", "a.swift:2:6 warning colon: Colons should be next to the identifier when specifying a type and next to the key in dictionary literals"]},
-{"name": "main excluded", "files": {".swiftlint.yml": "excluded: [D]\n", "a.swift": "let a = 1 // TODO: no\nlet b : Int = 2\n", "D/a.swift": "let a = 1 // TODO: no\nlet b : Int = 2\n"}, "findings": ["a.swift:1:14 warning todo: TODOs should be resolved (no)", "a.swift:1:5 error identifier_name: Variable name 'a' should be between 3 and 40 characters long", "a.swift:2:5 error identifier_name: Variable name 'b' should be between 3 and 40 characters long", "a.swift:2:6 warning colon: Colons should be next to the identifier when specifying a type and next to the key in dictionary literals"]},
-{"name": "main included", "files": {".swiftlint.yml": "included: [D]\n", "a.swift": "let a = 1 // TODO: no\nlet b : Int = 2\n", "D/a.swift": "let a = 1 // TODO: no\nlet b : Int = 2\n"}, "findings": ["D/a.swift:1:14 warning todo: TODOs should be resolved (no)", "D/a.swift:1:5 error identifier_name: Variable name 'a' should be between 3 and 40 characters long", "D/a.swift:2:5 error identifier_name: Variable name 'b' should be between 3 and 40 characters long", "D/a.swift:2:6 warning colon: Colons should be next to the identifier when specifying a type and next to the key in dictionary literals"]},
-{"name": "child file", "files": {".swiftlint.yml": "child_config: x.yml\ntodo: error\n", "a.swift": "let a = 1 // TODO: no\nlet b : Int = 2\n", "D/a.swift": "let a = 1 // TODO: no\nlet b : Int = 2\n", "x.yml": "disabled_rules: [colon]\n"}, "findings": ["D/a.swift:1:14 error todo: TODOs should be resolved (no)", "D/a.swift:1:5 error identifier_name: Variable name 'a' should be between 3 and 40 characters long", "D/a.swift:2:5 error identifier_name: Variable name 'b' should be between 3 and 40 characters long", "a.swift:1:14 error todo: TODOs should be resolved (no)", "a.swift:1:5 error identifier_name: Variable name 'a' should be between 3 and 40 characters long", "a.swift:2:5 error identifier_name: Variable name 'b' should be between 3 and 40 characters long"]},
-{"name": "parent file", "files": {".swiftlint.yml": "parent_config: x.yml\nopt_in_rules: [colon]\n", "a.swift": "let a = 1 // TODO: no\nlet b : Int = 2\n", "D/a.swift": "let a = 1 // TODO: no\nlet b : Int = 2\n", "x.yml": "disabled_rules: [colon]\ntodo: error\n"}, "findings": ["D/a.swift:1:14 error todo: TODOs should be resolved (no)", "D/a.swift:1:5 error identifier_name: Variable name 'a' should be between 3 and 40 characters long", "D/a.swift:2:5 error identifier_name: Variable name 'b' should be between 3 and 40 characters long", "D/a.swift:2:6 warning colon: Colons should be next to the identifier when specifying a type and next to the key in dictionary literals", "a.swift:1:14 error todo: TODOs should be resolved (no)", "a.swift:1:5 error identifier_name: Variable name 'a' should be between 3 and 40 characters long", "a.swift:2:5 error identifier_name: Variable name 'b' should be between 3 and 40 characters long", "a.swift:2:6 warning colon: Colons should be next to the identifier when specifying a type and next to the key in dictionary literals"]},
-{"name": "parent and child", "files": {".swiftlint.yml": "parent_config: x.yml\nchild_config: y.yml\ncolon: warning\n", "a.swift": "let a = 1 // TODO: no\nlet b : Int = 2\n", "D/a.swift": "let a = 1 // TODO: no\nlet b : Int = 2\n", "x.yml": "colon: error\ntodo: error\n", "y.yml": "todo: warning\n"}, "findings": ["D/a.swift:1:14 warning todo: TODOs should be resolved (no)", "D/a.swift:1:5 error identifier_name: Variable name 'a' should be between 3 and 40 characters long", "D/a.swift:2:5 error identifier_name: Variable name 'b' should be between 3 and 40 characters long", "D/a.swift:2:6 warning colon: Colons should be next to the identifier when specifying a type and next to the key in dictionary literals", "a.swift:1:14 warning todo: TODOs should be resolved (no)", "a.swift:1:5 error identifier_name: Variable name 'a' should be between 3 and 40 characters long", "a.swift:2:5 error identifier_name: Variable name 'b' should be between 3 and 40 characters long", "a.swift:2:6 warning colon: Colons should be next to the identifier when specifying a type and next to the key in dictionary literals"]},
-{"name": "a chain of children", "files": {".swiftlint.yml": "child_config: x.yml\n", "a.swift": "let a = 1 // TODO: no\nlet b : Int = 2\n", "D/a.swift": "let a = 1 // TODO: no\nlet b : Int = 2\n", "x.yml": "child_config: y.yml\ncolon: error\n", "y.yml": "disabled_rules: [todo]\n"}, "findings": ["D/a.swift:1:5 error identifier_name: Variable name 'a' should be between 3 and 40 characters long", "D/a.swift:2:5 error identifier_name: Variable name 'b' should be between 3 and 40 characters long", "D/a.swift:2:6 error colon: Colons should be next to the identifier when specifying a type and next to the key in dictionary literals", "a.swift:1:5 error identifier_name: Variable name 'a' should be between 3 and 40 characters long", "a.swift:2:5 error identifier_name: Variable name 'b' should be between 3 and 40 characters long", "a.swift:2:6 error colon: Colons should be next to the identifier when specifying a type and next to the key in dictionary literals"]},
-{"name": "a child with only_rules", "files": {".swiftlint.yml": "child_config: x.yml\ncolon: error\n", "a.swift": "let a = 1 // TODO: no\nlet b : Int = 2\n", "D/a.swift": "let a = 1 // TODO: no\nlet b : Int = 2\n", "x.yml": "only_rules: [colon]\n"}, "findings": ["D/a.swift:2:6 error colon: Colons should be next to the identifier when specifying a type and next to the key in dictionary literals", "a.swift:2:6 error colon: Colons should be next to the identifier when specifying a type and next to the key in dictionary literals"]},
-{"name": "a child in a folder", "files": {".swiftlint.yml": "child_config: E/x.yml\n", "a.swift": "let a = 1 // TODO: no\nlet b : Int = 2\n", "D/a.swift": "let a = 1 // TODO: no\nlet b : Int = 2\n", "E/x.yml": "excluded: [../D]\n"}, "findings": ["a.swift:1:14 warning todo: TODOs should be resolved (no)", "a.swift:1:5 error identifier_name: Variable name 'a' should be between 3 and 40 characters long", "a.swift:2:5 error identifier_name: Variable name 'b' should be between 3 and 40 characters long", "a.swift:2:6 warning colon: Colons should be next to the identifier when specifying a type and next to the key in dictionary literals"]},
-{"name": "a circle", "files": {".swiftlint.yml": "child_config: x.yml\n", "a.swift": "let a = 1 // TODO: no\nlet b : Int = 2\n", "D/a.swift": "let a = 1 // TODO: no\nlet b : Int = 2\n", "x.yml": "child_config: .swiftlint.yml\n"}, "findings": ["D/a.swift:1:14 warning todo: TODOs should be resolved (no)", "D/a.swift:1:5 error identifier_name: Variable name 'a' should be between 3 and 40 characters long", "D/a.swift:2:5 error identifier_name: Variable name 'b' should be between 3 and 40 characters long", "D/a.swift:2:6 warning colon: Colons should be next to the identifier when specifying a type and next to the key in dictionary literals", "a.swift:1:14 warning todo: TODOs should be resolved (no)", "a.swift:1:5 error identifier_name: Variable name 'a' should be between 3 and 40 characters long", "a.swift:2:5 error identifier_name: Variable name 'b' should be between 3 and 40 characters long", "a.swift:2:6 warning colon: Colons should be next to the identifier when specifying a type and next to the key in dictionary literals"]},
-{"name": "an absent child", "files": {".swiftlint.yml": "child_config: gone.yml\ncolon: error\n", "a.swift": "let a = 1 // TODO: no\nlet b : Int = 2\n", "D/a.swift": "let a = 1 // TODO: no\nlet b : Int = 2\n"}, "findings": ["D/a.swift:1:14 warning todo: TODOs should be resolved (no)", "D/a.swift:1:5 error identifier_name: Variable name 'a' should be between 3 and 40 characters long", "D/a.swift:2:5 error identifier_name: Variable name 'b' should be between 3 and 40 characters long", "D/a.swift:2:6 error colon: Colons should be next to the identifier when specifying a type and next to the key in dictionary literals", "a.swift:1:14 warning todo: TODOs should be resolved (no)", "a.swift:1:5 error identifier_name: Variable name 'a' should be between 3 and 40 characters long", "a.swift:2:5 error identifier_name: Variable name 'b' should be between 3 and 40 characters long", "a.swift:2:6 error colon: Colons should be next to the identifier when specifying a type and next to the key in dictionary literals"]},
-{"name": "nested with a child", "files": {".swiftlint.yml": "colon: error\n", "a.swift": "let a = 1 // TODO: no\nlet b : Int = 2\n", "D/a.swift": "let a = 1 // TODO: no\nlet b : Int = 2\n", "D/.swiftlint.yml": "child_config: x.yml\ndisabled_rules: [colon]\n", "D/x.yml": "todo: error\n"}, "findings": ["D/a.swift:1:14 warning todo: TODOs should be resolved (no)", "D/a.swift:1:5 error identifier_name: Variable name 'a' should be between 3 and 40 characters long", "D/a.swift:2:5 error identifier_name: Variable name 'b' should be between 3 and 40 characters long", "a.swift:1:14 warning todo: TODOs should be resolved (no)", "a.swift:1:5 error identifier_name: Variable name 'a' should be between 3 and 40 characters long", "a.swift:2:5 error identifier_name: Variable name 'b' should be between 3 and 40 characters long", "a.swift:2:6 error colon: Colons should be next to the identifier when specifying a type and next to the key in dictionary literals"]},
-{"name": "only and disabled", "files": {".swiftlint.yml": "only_rules: [colon]\ndisabled_rules: [todo]\n", "a.swift": "let a = 1 // TODO: no\nlet b : Int = 2\n"}, "findings": ["a.swift:1:14 warning todo: TODOs should be resolved (no)", "a.swift:1:5 error identifier_name: Variable name 'a' should be between 3 and 40 characters long", "a.swift:2:5 error identifier_name: Variable name 'b' should be between 3 and 40 characters long", "a.swift:2:6 warning colon: Colons should be next to the identifier when specifying a type and next to the key in dictionary literals"]},
-{"name": "only and an empty list", "files": {".swiftlint.yml": "only_rules: [colon]\ndisabled_rules: []\n", "a.swift": "let a = 1 // TODO: no\nlet b : Int = 2\n"}, "findings": ["a.swift:2:6 warning colon: Colons should be next to the identifier when specifying a type and next to the key in dictionary literals"]},
-{"name": "nothing in only, some disabled", "files": {".swiftlint.yml": "only_rules: []\ndisabled_rules: [colon]\n", "a.swift": "let a = 1 // TODO: no\nlet b : Int = 2\n"}, "findings": ["a.swift:1:14 warning todo: TODOs should be resolved (no)", "a.swift:1:5 error identifier_name: Variable name 'a' should be between 3 and 40 characters long", "a.swift:2:5 error identifier_name: Variable name 'b' should be between 3 and 40 characters long"]},
-{"name": "two names of a rule", "files": {".swiftlint.yml": "identifier_name:\n  min_length: 1\nvariable_name:\n  min_length: 1\n", "a.swift": "let a = 1 // TODO: no\nlet b : Int = 2\n"}, "findings": ["a.swift:1:14 warning todo: TODOs should be resolved (no)", "a.swift:1:5 error identifier_name: Variable name 'a' should be between 3 and 40 characters long", "a.swift:2:5 error identifier_name: Variable name 'b' should be between 3 and 40 characters long", "a.swift:2:6 warning colon: Colons should be next to the identifier when specifying a type and next to the key in dictionary literals"]},
-{"name": "unknown names", "files": {".swiftlint.yml": "colour: 1\ndisabled_rules: [colour, todo]\n", "a.swift": "let a = 1 // TODO: no\nlet b : Int = 2\n"}, "findings": ["a.swift:1:5 error identifier_name: Variable name 'a' should be between 3 and 40 characters long", "a.swift:2:5 error identifier_name: Variable name 'b' should be between 3 and 40 characters long", "a.swift:2:6 warning colon: Colons should be next to the identifier when specifying a type and next to the key in dictionary literals"]},
-{"name": "a mode for custom rules", "files": {".swiftlint.yml": "custom_rules:\n  default_execution_mode: swiftsyntax\n  x:\n    regex: let\n    execution_mode: sourcekit\n", "a.swift": "let a = 1 // TODO: no\nlet b : Int = 2\n"}, "findings": ["a.swift:1:1 warning x: Regex matched", "a.swift:1:14 warning todo: TODOs should be resolved (no)", "a.swift:1:5 error identifier_name: Variable name 'a' should be between 3 and 40 characters long", "a.swift:2:1 warning x: Regex matched", "a.swift:2:5 error identifier_name: Variable name 'b' should be between 3 and 40 characters long", "a.swift:2:6 warning colon: Colons should be next to the identifier when specifying a type and next to the key in dictionary literals"]},
-{"name": "an unknown mode", "files": {".swiftlint.yml": "custom_rules:\n  default_execution_mode: other\n  x:\n    regex: let\n", "a.swift": "let a = 1 // TODO: no\nlet b : Int = 2\n"}, "findings": ["a.swift:1:14 warning todo: TODOs should be resolved (no)", "a.swift:1:5 error identifier_name: Variable name 'a' should be between 3 and 40 characters long", "a.swift:2:5 error identifier_name: Variable name 'b' should be between 3 and 40 characters long", "a.swift:2:6 warning colon: Colons should be next to the identifier when specifying a type and next to the key in dictionary literals"]},
-{"name": "custom rules in a list", "files": {".swiftlint.yml": "custom_rules: [a]\n", "a.swift": "let a = 1 // TODO: no\nlet b : Int = 2\n"}, "findings": ["a.swift:1:14 warning todo: TODOs should be resolved (no)", "a.swift:1:5 error identifier_name: Variable name 'a' should be between 3 and 40 characters long", "a.swift:2:5 error identifier_name: Variable name 'b' should be between 3 and 40 characters long", "a.swift:2:6 warning colon: Colons should be next to the identifier when specifying a type and next to the key in dictionary literals"]},
-{"name": "a custom rule that is no mapping", "files": {".swiftlint.yml": "custom_rules:\n  a: 5\n  b:\n    regex: let\n", "a.swift": "let a = 1 // TODO: no\nlet b : Int = 2\n"}, "findings": ["a.swift:1:1 warning b: Regex matched", "a.swift:1:14 warning todo: TODOs should be resolved (no)", "a.swift:1:5 error identifier_name: Variable name 'a' should be between 3 and 40 characters long", "a.swift:2:1 warning b: Regex matched", "a.swift:2:5 error identifier_name: Variable name 'b' should be between 3 and 40 characters long", "a.swift:2:6 warning colon: Colons should be next to the identifier when specifying a type and next to the key in dictionary literals"]},
-{"name": "one broken custom rule", "files": {".swiftlint.yml": "custom_rules:\n  a:\n    regex: '['\n  b:\n    regex: let\n", "a.swift": "let a = 1 // TODO: no\nlet b : Int = 2\n"}, "findings": ["a.swift:1:1 warning b: Regex matched", "a.swift:1:14 warning todo: TODOs should be resolved (no)", "a.swift:1:5 error identifier_name: Variable name 'a' should be between 3 and 40 characters long", "a.swift:2:1 warning b: Regex matched", "a.swift:2:5 error identifier_name: Variable name 'b' should be between 3 and 40 characters long", "a.swift:2:6 warning colon: Colons should be next to the identifier when specifying a type and next to the key in dictionary literals"]},
-{"name": "a contradiction in a child", "files": {".swiftlint.yml": "child_config: x.yml\ndisabled_rules: [colon]\n", "a.swift": "let a = 1 // TODO: no\nlet b : Int = 2\n", "D/a.swift": "let a = 1 // TODO: no\nlet b : Int = 2\n", "x.yml": "only_rules: [colon]\ndisabled_rules: [todo]\n"}, "findings": ["D/a.swift:1:14 warning todo: TODOs should be resolved (no)", "D/a.swift:1:5 error identifier_name: Variable name 'a' should be between 3 and 40 characters long", "D/a.swift:2:5 error identifier_name: Variable name 'b' should be between 3 and 40 characters long", "D/a.swift:2:6 warning colon: Colons should be next to the identifier when specifying a type and next to the key in dictionary literals", "a.swift:1:14 warning todo: TODOs should be resolved (no)", "a.swift:1:5 error identifier_name: Variable name 'a' should be between 3 and 40 characters long", "a.swift:2:5 error identifier_name: Variable name 'b' should be between 3 and 40 characters long", "a.swift:2:6 warning colon: Colons should be next to the identifier when specifying a type and next to the key in dictionary literals"]},
-{"name": "nested empty only_rules", "files": {".swiftlint.yml": "only_rules: [colon]\n", "a.swift": "let a = 1 // TODO: no\nlet b : Int = 2\n", "D/a.swift": "let a = 1 // TODO: no\nlet b : Int = 2\n", "D/.swiftlint.yml": "only_rules: []\nopt_in_rules: [todo]\n"}, "findings": ["D/a.swift:1:14 warning todo: TODOs should be resolved (no)", "D/a.swift:2:6 warning colon: Colons should be next to the identifier when specifying a type and next to the key in dictionary literals", "a.swift:2:6 warning colon: Colons should be next to the identifier when specifying a type and next to the key in dictionary literals"]},
-{"name": "two files that disagree", "files": {".swiftlint.yml": "child_config: x.yml\ndisabled_rules: [colon]\n", "a.swift": "let a = 1 // TODO: no\nlet b : Int = 2\n", "D/a.swift": "let a = 1 // TODO: no\nlet b : Int = 2\n", "x.yml": "parent_config: y.yml\n", "y.yml": "disabled_rules: [todo]\n"}, "findings": ["D/a.swift:1:14 warning todo: TODOs should be resolved (no)", "D/a.swift:1:5 error identifier_name: Variable name 'a' should be between 3 and 40 characters long", "D/a.swift:2:5 error identifier_name: Variable name 'b' should be between 3 and 40 characters long", "D/a.swift:2:6 warning colon: Colons should be next to the identifier when specifying a type and next to the key in dictionary literals", "a.swift:1:14 warning todo: TODOs should be resolved (no)", "a.swift:1:5 error identifier_name: Variable name 'a' should be between 3 and 40 characters long", "a.swift:2:5 error identifier_name: Variable name 'b' should be between 3 and 40 characters long", "a.swift:2:6 warning colon: Colons should be next to the identifier when specifying a type and next to the key in dictionary literals"]}
+  {
+    "name": "disable until enable",
+    "files": {
+      ".swiftlint.yml": "only_rules: [colon]\n",
+      "a.swift": "let b : Int = 1\n// swiftlint:disable colon\nlet b : Int = 1\n// swiftlint:enable colon\nlet b : Int = 1\n"
+    },
+    "findings": [
+      "a.swift:1:6 warning colon: Colons should be next to the identifier when specifying a type and next to the key in dictionary literals",
+      "a.swift:5:6 warning colon: Colons should be next to the identifier when specifying a type and next to the key in dictionary literals"
+    ]
+  },
+  {
+    "name": "disable next, this and previous",
+    "files": {
+      ".swiftlint.yml": "only_rules: [colon]\n",
+      "a.swift": "// swiftlint:disable:next colon\nlet b : Int = 1\nlet b : Int = 1\nlet c : Int = 1 // swiftlint:disable:this colon\nlet b : Int = 1\n// swiftlint:disable:previous colon\nlet b : Int = 1\n"
+    },
+    "findings": [
+      "a.swift:3:6 warning colon: Colons should be next to the identifier when specifying a type and next to the key in dictionary literals",
+      "a.swift:7:6 warning colon: Colons should be next to the identifier when specifying a type and next to the key in dictionary literals"
+    ]
+  },
+  {
+    "name": "disable all and enable one",
+    "files": {
+      ".swiftlint.yml": "only_rules: [colon, comma]\n",
+      "a.swift": "// swiftlint:disable all\nlet a : [Int] = [1 ,2]\n// swiftlint:enable comma\nlet a : [Int] = [1 ,2]\n// swiftlint:enable all\nlet a : [Int] = [1 ,2]\n"
+    },
+    "findings": [
+      "a.swift:6:19 warning comma: There should be no space before and one after any comma",
+      "a.swift:6:6 warning colon: Colons should be next to the identifier when specifying a type and next to the key in dictionary literals"
+    ]
+  },
+  {
+    "name": "several rules with a reason",
+    "files": {
+      ".swiftlint.yml": "only_rules: [colon, comma]\n",
+      "a.swift": "// swiftlint:disable colon comma - the reason\nlet a : [Int] = [1 ,2]\n// swiftlint:disable:next colon - comma\nlet a : [Int] = [1 ,2]\n// swiftlint:enable comma\nlet a : [Int] = [1 ,2]\n"
+    },
+    "findings": [
+      "a.swift:6:19 warning comma: There should be no space before and one after any comma",
+      "a.swift:6:6 warning colon: Colons should be next to the identifier when specifying a type and next to the key in dictionary literals"
+    ]
+  },
+  {
+    "name": "commands in other comments",
+    "files": {
+      ".swiftlint.yml": "only_rules: [colon]\n",
+      "a.swift": "/* swiftlint:disable:next colon */\nlet b : Int = 1\n/// swiftlint:disable:next colon\nlet b : Int = 1\n// note swiftlint:disable:next colon\nlet b : Int = 1\n//swiftlint:disable:next colon\nlet b : Int = 1\nlet s = \"swiftlint:disable colon\"\nlet b : Int = 1\n"
+    },
+    "findings": [
+      "a.swift:10:6 warning colon: Colons should be next to the identifier when specifying a type and next to the key in dictionary literals",
+      "a.swift:2:6 warning colon: Colons should be next to the identifier when specifying a type and next to the key in dictionary literals",
+      "a.swift:4:6 warning colon: Colons should be next to the identifier when specifying a type and next to the key in dictionary literals"
+    ]
+  },
+  {
+    "name": "commands with other words",
+    "files": {
+      ".swiftlint.yml": "only_rules: [colon]\n",
+      "a.swift": "// swiftlint:disable:later colon\nlet b : Int = 1\n// swiftlint:Disable colon\nlet b : Int = 1\n// swiftlint: disable colon\nlet b : Int = 1\n// swiftlint:disable:next\nlet b : Int = 1\n// swiftlint:disable\nlet b : Int = 1\n"
+    },
+    "findings": [
+      "a.swift:2:6 warning colon: Colons should be next to the identifier when specifying a type and next to the key in dictionary literals",
+      "a.swift:4:6 warning colon: Colons should be next to the identifier when specifying a type and next to the key in dictionary literals"
+    ]
+  },
+  {
+    "name": "a command with a rule that does not exist",
+    "files": {
+      ".swiftlint.yml": "only_rules: [colon, superfluous_disable_command, invalid_swiftlint_command, blanket_disable_command]\n",
+      "a.swift": "// swiftlint:disable:next nothing colon\nlet b : Int = 1\n// swiftlint:disable:next comma\nlet b : Int = 1\n// swiftlint:unknown colon\n// swiftlint:disable colon\nlet b : Int = 1\n"
+    },
+    "findings": [
+      "a.swift:2:- warning superfluous_disable_command: 'nothing' is not a valid SwiftLint rule; remove it from the disable command",
+      "a.swift:4:6 warning colon: Colons should be next to the identifier when specifying a type and next to the key in dictionary literals",
+      "a.swift:5:4 warning invalid_swiftlint_command: swiftlint command does not have a valid action",
+      "a.swift:6:22 warning blanket_disable_command: Use 'next', 'this' or 'previous' instead to disable the 'colon' rule once, or re-enable it as soon as possible`"
+    ]
+  },
+  {
+    "name": "an old name of a rule",
+    "files": {
+      ".swiftlint.yml": "only_rules: [identifier_name]\nvariable_name:\n  min_length: 5\n",
+      "a.swift": "// swiftlint:disable:next variable_name\nlet abc = 1\nlet abcd = 1\nlet abcde = 1\n"
+    },
+    "findings": [
+      "a.swift:3:5 warning identifier_name: Variable name 'abcd' should be between 5 and 40 characters long"
+    ]
+  },
+  {
+    "name": "commands around a file rule",
+    "files": {
+      ".swiftlint.yml": "only_rules: [line_length, file_length]\nline_length: 20\nfile_length: 3\n",
+      "a.swift": "// swiftlint:disable file_length\nlet aaaaaaaaaaaaaaaaaaaaaaaa = 1\nlet a = 1\nlet a = 1\nlet a = 1\n"
+    },
+    "findings": [
+      "a.swift:1:1 warning line_length: Line should be 20 characters or less; currently it has 32 characters",
+      "a.swift:2:1 warning line_length: Line should be 20 characters or less; currently it has 32 characters"
+    ]
+  },
+  {
+    "name": "config strict: true",
+    "files": {
+      ".swiftlint.yml": "strict: true\n",
+      "a.swift": "let a = 1 // TODO: no\nlet b : Int = 2\n"
+    },
+    "findings": [
+      "a.swift:1:14 error todo: TODOs should be resolved (no)",
+      "a.swift:1:5 error identifier_name: Variable name 'a' should be between 3 and 40 characters long",
+      "a.swift:2:5 error identifier_name: Variable name 'b' should be between 3 and 40 characters long",
+      "a.swift:2:6 error colon: Colons should be next to the identifier when specifying a type and next to the key in dictionary literals"
+    ]
+  },
+  {
+    "name": "config lenient: true",
+    "files": {
+      ".swiftlint.yml": "lenient: true\n",
+      "a.swift": "let a = 1 // TODO: no\nlet b : Int = 2\n"
+    },
+    "findings": [
+      "a.swift:1:14 warning todo: TODOs should be resolved (no)",
+      "a.swift:1:5 warning identifier_name: Variable name 'a' should be between 3 and 40 characters long",
+      "a.swift:2:5 warning identifier_name: Variable name 'b' should be between 3 and 40 characters long",
+      "a.swift:2:6 warning colon: Colons should be next to the identifier when specifying a type and next to the key in dictionary literals"
+    ]
+  },
+  {
+    "name": "config colon: error",
+    "files": {
+      ".swiftlint.yml": "colon: error\n",
+      "a.swift": "let a = 1 // TODO: no\nlet b : Int = 2\n"
+    },
+    "findings": [
+      "a.swift:1:14 warning todo: TODOs should be resolved (no)",
+      "a.swift:1:5 error identifier_name: Variable name 'a' should be between 3 and 40 characters long",
+      "a.swift:2:5 error identifier_name: Variable name 'b' should be between 3 and 40 characters long",
+      "a.swift:2:6 error colon: Colons should be next to the identifier when specifying a type and next to the key in dictionary literals"
+    ]
+  },
+  {
+    "name": "config colon: warning; todo: error",
+    "files": {
+      ".swiftlint.yml": "colon: warning\ntodo: error\n",
+      "a.swift": "let a = 1 // TODO: no\nlet b : Int = 2\n"
+    },
+    "findings": [
+      "a.swift:1:14 error todo: TODOs should be resolved (no)",
+      "a.swift:1:5 error identifier_name: Variable name 'a' should be between 3 and 40 characters long",
+      "a.swift:2:5 error identifier_name: Variable name 'b' should be between 3 and 40 characters long",
+      "a.swift:2:6 warning colon: Colons should be next to the identifier when specifying a type and next to the key in dictionary literals"
+    ]
+  },
+  {
+    "name": "config colon:;   severity: error",
+    "files": {
+      ".swiftlint.yml": "colon:\n  severity: error\n",
+      "a.swift": "let a = 1 // TODO: no\nlet b : Int = 2\n"
+    },
+    "findings": [
+      "a.swift:1:14 warning todo: TODOs should be resolved (no)",
+      "a.swift:1:5 error identifier_name: Variable name 'a' should be between 3 and 40 characters long",
+      "a.swift:2:5 error identifier_name: Variable name 'b' should be between 3 and 40 characters long",
+      "a.swift:2:6 error colon: Colons should be next to the identifier when specifying a type and next to the key in dictionary literals"
+    ]
+  },
+  {
+    "name": "config todo:;   only: [FIXME]",
+    "files": {
+      ".swiftlint.yml": "todo:\n  only: [FIXME]\n",
+      "a.swift": "let a = 1 // TODO: no\nlet b : Int = 2\n"
+    },
+    "findings": [
+      "a.swift:1:5 error identifier_name: Variable name 'a' should be between 3 and 40 characters long",
+      "a.swift:2:5 error identifier_name: Variable name 'b' should be between 3 and 40 characters long",
+      "a.swift:2:6 warning colon: Colons should be next to the identifier when specifying a type and next to the key in dictionary literals"
+    ]
+  },
+  {
+    "name": "config disabled_rules: [todo]",
+    "files": {
+      ".swiftlint.yml": "disabled_rules: [todo]\n",
+      "a.swift": "let a = 1 // TODO: no\nlet b : Int = 2\n"
+    },
+    "findings": [
+      "a.swift:1:5 error identifier_name: Variable name 'a' should be between 3 and 40 characters long",
+      "a.swift:2:5 error identifier_name: Variable name 'b' should be between 3 and 40 characters long",
+      "a.swift:2:6 warning colon: Colons should be next to the identifier when specifying a type and next to the key in dictionary literals"
+    ]
+  },
+  {
+    "name": "config opt_in_rules: [all]; disabled_rules: [explicit_type_interface, explicit_acl, explicit_top_level_acl, file_header, sorted_imports]",
+    "files": {
+      ".swiftlint.yml": "opt_in_rules: [all]\ndisabled_rules: [explicit_type_interface, explicit_acl, explicit_top_level_acl, file_header, sorted_imports]\n",
+      "a.swift": "let a = 1 // TODO: no\nlet b : Int = 2\n"
+    },
+    "findings": [
+      "a.swift:1:14 warning todo: TODOs should be resolved (no)",
+      "a.swift:1:5 error identifier_name: Variable name 'a' should be between 3 and 40 characters long",
+      "a.swift:1:5 warning prefixed_toplevel_constant: Top-level constants should be prefixed by `k`",
+      "a.swift:2:5 error identifier_name: Variable name 'b' should be between 3 and 40 characters long",
+      "a.swift:2:5 warning prefixed_toplevel_constant: Top-level constants should be prefixed by `k`",
+      "a.swift:2:6 warning colon: Colons should be next to the identifier when specifying a type and next to the key in dictionary literals"
+    ]
+  },
+  {
+    "name": "config opt_in_rules: [explicit_type_interface]",
+    "files": {
+      ".swiftlint.yml": "opt_in_rules: [explicit_type_interface]\n",
+      "a.swift": "let a = 1 // TODO: no\nlet b : Int = 2\n"
+    },
+    "findings": [
+      "a.swift:1:14 warning todo: TODOs should be resolved (no)",
+      "a.swift:1:5 error identifier_name: Variable name 'a' should be between 3 and 40 characters long",
+      "a.swift:1:5 warning explicit_type_interface: Properties should have a type interface",
+      "a.swift:2:5 error identifier_name: Variable name 'b' should be between 3 and 40 characters long",
+      "a.swift:2:6 warning colon: Colons should be next to the identifier when specifying a type and next to the key in dictionary literals"
+    ]
+  },
+  {
+    "name": "config only_rules: [all]; disabled_rules: [todo]",
+    "files": {
+      ".swiftlint.yml": "only_rules: [all]\ndisabled_rules: [todo]\n",
+      "a.swift": "let a = 1 // TODO: no\nlet b : Int = 2\n"
+    },
+    "findings": [
+      "a.swift:1:14 warning todo: TODOs should be resolved (no)",
+      "a.swift:1:5 error identifier_name: Variable name 'a' should be between 3 and 40 characters long",
+      "a.swift:2:5 error identifier_name: Variable name 'b' should be between 3 and 40 characters long",
+      "a.swift:2:6 warning colon: Colons should be next to the identifier when specifying a type and next to the key in dictionary literals"
+    ]
+  },
+  {
+    "name": "config only_rules: colon",
+    "files": {
+      ".swiftlint.yml": "only_rules: colon\n",
+      "a.swift": "let a = 1 // TODO: no\nlet b : Int = 2\n"
+    },
+    "findings": [
+      "a.swift:2:6 warning colon: Colons should be next to the identifier when specifying a type and next to the key in dictionary literals"
+    ]
+  },
+  {
+    "name": "config disabled_rules: colon todo",
+    "files": {
+      ".swiftlint.yml": "disabled_rules: colon todo\n",
+      "a.swift": "let a = 1 // TODO: no\nlet b : Int = 2\n"
+    },
+    "findings": [
+      "a.swift:1:14 warning todo: TODOs should be resolved (no)",
+      "a.swift:1:5 error identifier_name: Variable name 'a' should be between 3 and 40 characters long",
+      "a.swift:2:5 error identifier_name: Variable name 'b' should be between 3 and 40 characters long",
+      "a.swift:2:6 warning colon: Colons should be next to the identifier when specifying a type and next to the key in dictionary literals"
+    ]
+  },
+  {
+    "name": "config colon: 5",
+    "files": {
+      ".swiftlint.yml": "colon: 5\n",
+      "a.swift": "let a = 1 // TODO: no\nlet b : Int = 2\n"
+    },
+    "findings": [
+      "a.swift:1:14 warning todo: TODOs should be resolved (no)",
+      "a.swift:1:5 error identifier_name: Variable name 'a' should be between 3 and 40 characters long",
+      "a.swift:2:5 error identifier_name: Variable name 'b' should be between 3 and 40 characters long",
+      "a.swift:2:6 warning colon: Colons should be next to the identifier when specifying a type and next to the key in dictionary literals"
+    ]
+  },
+  {
+    "name": "config colon:;   apply_to_dictionaries: 5",
+    "files": {
+      ".swiftlint.yml": "colon:\n  apply_to_dictionaries: 5\n",
+      "a.swift": "let a = 1 // TODO: no\nlet b : Int = 2\n"
+    },
+    "findings": [
+      "a.swift:1:14 warning todo: TODOs should be resolved (no)",
+      "a.swift:1:5 error identifier_name: Variable name 'a' should be between 3 and 40 characters long",
+      "a.swift:2:5 error identifier_name: Variable name 'b' should be between 3 and 40 characters long",
+      "a.swift:2:6 warning colon: Colons should be next to the identifier when specifying a type and next to the key in dictionary literals"
+    ]
+  },
+  {
+    "name": "config line_length: 10",
+    "files": {
+      ".swiftlint.yml": "line_length: 10\n",
+      "a.swift": "let a = 1 // TODO: no\nlet b : Int = 2\n"
+    },
+    "findings": [
+      "a.swift:1:1 warning line_length: Line should be 10 characters or less; currently it has 21 characters",
+      "a.swift:1:14 warning todo: TODOs should be resolved (no)",
+      "a.swift:1:5 error identifier_name: Variable name 'a' should be between 3 and 40 characters long",
+      "a.swift:2:1 warning line_length: Line should be 10 characters or less; currently it has 15 characters",
+      "a.swift:2:5 error identifier_name: Variable name 'b' should be between 3 and 40 characters long",
+      "a.swift:2:6 warning colon: Colons should be next to the identifier when specifying a type and next to the key in dictionary literals"
+    ]
+  },
+  {
+    "name": "config line_length: [10, 15]",
+    "files": {
+      ".swiftlint.yml": "line_length: [10, 15]\n",
+      "a.swift": "let a = 1 // TODO: no\nlet b : Int = 2\n"
+    },
+    "findings": [
+      "a.swift:1:1 error line_length: Line should be 15 characters or less; currently it has 21 characters",
+      "a.swift:1:14 warning todo: TODOs should be resolved (no)",
+      "a.swift:1:5 error identifier_name: Variable name 'a' should be between 3 and 40 characters long",
+      "a.swift:2:1 warning line_length: Line should be 10 characters or less; currently it has 15 characters",
+      "a.swift:2:5 error identifier_name: Variable name 'b' should be between 3 and 40 characters long",
+      "a.swift:2:6 warning colon: Colons should be next to the identifier when specifying a type and next to the key in dictionary literals"
+    ]
+  },
+  {
+    "name": "config line_length:;   warning: 10;   error: 12",
+    "files": {
+      ".swiftlint.yml": "line_length:\n  warning: 10\n  error: 12\n",
+      "a.swift": "let a = 1 // TODO: no\nlet b : Int = 2\n"
+    },
+    "findings": [
+      "a.swift:1:1 error line_length: Line should be 12 characters or less; currently it has 21 characters",
+      "a.swift:1:14 warning todo: TODOs should be resolved (no)",
+      "a.swift:1:5 error identifier_name: Variable name 'a' should be between 3 and 40 characters long",
+      "a.swift:2:1 error line_length: Line should be 12 characters or less; currently it has 15 characters",
+      "a.swift:2:5 error identifier_name: Variable name 'b' should be between 3 and 40 characters long",
+      "a.swift:2:6 warning colon: Colons should be next to the identifier when specifying a type and next to the key in dictionary literals"
+    ]
+  },
+  {
+    "name": "config only_rules: []",
+    "files": {
+      ".swiftlint.yml": "only_rules: []\n",
+      "a.swift": "let a = 1 // TODO: no\nlet b : Int = 2\n"
+    },
+    "findings": [
+      "a.swift:1:14 warning todo: TODOs should be resolved (no)",
+      "a.swift:1:5 error identifier_name: Variable name 'a' should be between 3 and 40 characters long",
+      "a.swift:2:5 error identifier_name: Variable name 'b' should be between 3 and 40 characters long",
+      "a.swift:2:6 warning colon: Colons should be next to the identifier when specifying a type and next to the key in dictionary literals"
+    ]
+  },
+  {
+    "name": "config whitelist_rules: [colon]",
+    "files": {
+      ".swiftlint.yml": "whitelist_rules: [colon]\n",
+      "a.swift": "let a = 1 // TODO: no\nlet b : Int = 2\n"
+    },
+    "findings": [
+      "a.swift:1:14 warning todo: TODOs should be resolved (no)",
+      "a.swift:1:5 error identifier_name: Variable name 'a' should be between 3 and 40 characters long",
+      "a.swift:2:5 error identifier_name: Variable name 'b' should be between 3 and 40 characters long",
+      "a.swift:2:6 warning colon: Colons should be next to the identifier when specifying a type and next to the key in dictionary literals"
+    ]
+  },
+  {
+    "name": "config enabled_rules: [explicit_type_interface]",
+    "files": {
+      ".swiftlint.yml": "enabled_rules: [explicit_type_interface]\n",
+      "a.swift": "let a = 1 // TODO: no\nlet b : Int = 2\n"
+    },
+    "findings": [
+      "a.swift:1:14 warning todo: TODOs should be resolved (no)",
+      "a.swift:1:5 error identifier_name: Variable name 'a' should be between 3 and 40 characters long",
+      "a.swift:1:5 warning explicit_type_interface: Properties should have a type interface",
+      "a.swift:2:5 error identifier_name: Variable name 'b' should be between 3 and 40 characters long",
+      "a.swift:2:6 warning colon: Colons should be next to the identifier when specifying a type and next to the key in dictionary literals"
+    ]
+  },
+  {
+    "name": "config indentation: 3",
+    "files": {
+      ".swiftlint.yml": "indentation: 3\n",
+      "a.swift": "let a = 1 // TODO: no\nlet b : Int = 2\n"
+    },
+    "findings": [
+      "a.swift:1:14 warning todo: TODOs should be resolved (no)",
+      "a.swift:1:5 error identifier_name: Variable name 'a' should be between 3 and 40 characters long",
+      "a.swift:2:5 error identifier_name: Variable name 'b' should be between 3 and 40 characters long",
+      "a.swift:2:6 warning colon: Colons should be next to the identifier when specifying a type and next to the key in dictionary literals"
+    ]
+  },
+  {
+    "name": "config reporter: json",
+    "files": {
+      ".swiftlint.yml": "reporter: json\n",
+      "a.swift": "let a = 1 // TODO: no\nlet b : Int = 2\n"
+    },
+    "findings": [
+      "a.swift:1:14 warning todo: TODOs should be resolved (no)",
+      "a.swift:1:5 error identifier_name: Variable name 'a' should be between 3 and 40 characters long",
+      "a.swift:2:5 error identifier_name: Variable name 'b' should be between 3 and 40 characters long",
+      "a.swift:2:6 warning colon: Colons should be next to the identifier when specifying a type and next to the key in dictionary literals"
+    ]
+  },
+  {
+    "name": "config check_for_updates: false; allow_zero_lintable_files: true; cache_path: x",
+    "files": {
+      ".swiftlint.yml": "check_for_updates: false\nallow_zero_lintable_files: true\ncache_path: x\n",
+      "a.swift": "let a = 1 // TODO: no\nlet b : Int = 2\n"
+    },
+    "findings": [
+      "a.swift:1:14 warning todo: TODOs should be resolved (no)",
+      "a.swift:1:5 error identifier_name: Variable name 'a' should be between 3 and 40 characters long",
+      "a.swift:2:5 error identifier_name: Variable name 'b' should be between 3 and 40 characters long",
+      "a.swift:2:6 warning colon: Colons should be next to the identifier when specifying a type and next to the key in dictionary literals"
+    ]
+  },
+  {
+    "name": "config ",
+    "files": {
+      ".swiftlint.yml": "\n",
+      "a.swift": "let a = 1 // TODO: no\nlet b : Int = 2\n"
+    },
+    "findings": [
+      "a.swift:1:14 warning todo: TODOs should be resolved (no)",
+      "a.swift:1:5 error identifier_name: Variable name 'a' should be between 3 and 40 characters long",
+      "a.swift:2:5 error identifier_name: Variable name 'b' should be between 3 and 40 characters long",
+      "a.swift:2:6 warning colon: Colons should be next to the identifier when specifying a type and next to the key in dictionary literals"
+    ]
+  },
+  {
+    "name": "custom regex: 'abc'",
+    "files": {
+      ".swiftlint.yml": "only_rules: [custom_rules]\ncustom_rules:\n  mine:\n    regex: 'abc'\n",
+      "a.swift": "let abc = \"abc\" // abc\n/// abc\nfunc abc(abc: Abc) { abc() }\n@objc class Xabc {}\n"
+    },
+    "findings": [
+      "a.swift:1:12 warning mine: Regex matched",
+      "a.swift:1:20 warning mine: Regex matched",
+      "a.swift:1:5 warning mine: Regex matched",
+      "a.swift:2:5 warning mine: Regex matched",
+      "a.swift:3:10 warning mine: Regex matched",
+      "a.swift:3:22 warning mine: Regex matched",
+      "a.swift:3:6 warning mine: Regex matched",
+      "a.swift:4:14 warning mine: Regex matched"
+    ]
+  },
+  {
+    "name": "custom regex: 'abc'; match_kinds: comment",
+    "files": {
+      ".swiftlint.yml": "only_rules: [custom_rules]\ncustom_rules:\n  mine:\n    regex: 'abc'\n    match_kinds: comment\n",
+      "a.swift": "let abc = \"abc\" // abc\n/// abc\nfunc abc(abc: Abc) { abc() }\n@objc class Xabc {}\n"
+    },
+    "findings": ["a.swift:1:20 warning mine: Regex matched"]
+  },
+  {
+    "name": "custom regex: 'abc'; match_kinds: [identifier, string]",
+    "files": {
+      ".swiftlint.yml": "only_rules: [custom_rules]\ncustom_rules:\n  mine:\n    regex: 'abc'\n    match_kinds: [identifier, string]\n",
+      "a.swift": "let abc = \"abc\" // abc\n/// abc\nfunc abc(abc: Abc) { abc() }\n@objc class Xabc {}\n"
+    },
+    "findings": [
+      "a.swift:1:12 warning mine: Regex matched",
+      "a.swift:1:5 warning mine: Regex matched",
+      "a.swift:3:10 warning mine: Regex matched",
+      "a.swift:3:22 warning mine: Regex matched",
+      "a.swift:3:6 warning mine: Regex matched",
+      "a.swift:4:14 warning mine: Regex matched"
+    ]
+  },
+  {
+    "name": "custom regex: 'abc'; excluded_match_kinds: [comment, doccomment, string]",
+    "files": {
+      ".swiftlint.yml": "only_rules: [custom_rules]\ncustom_rules:\n  mine:\n    regex: 'abc'\n    excluded_match_kinds: [comment, doccomment, string]\n",
+      "a.swift": "let abc = \"abc\" // abc\n/// abc\nfunc abc(abc: Abc) { abc() }\n@objc class Xabc {}\n"
+    },
+    "findings": [
+      "a.swift:1:5 warning mine: Regex matched",
+      "a.swift:3:10 warning mine: Regex matched",
+      "a.swift:3:22 warning mine: Regex matched",
+      "a.swift:3:6 warning mine: Regex matched",
+      "a.swift:4:14 warning mine: Regex matched"
+    ]
+  },
+  {
+    "name": "custom regex: '(func) (abc)'; capture_group: 2",
+    "files": {
+      ".swiftlint.yml": "only_rules: [custom_rules]\ncustom_rules:\n  mine:\n    regex: '(func) (abc)'\n    capture_group: 2\n",
+      "a.swift": "let abc = \"abc\" // abc\n/// abc\nfunc abc(abc: Abc) { abc() }\n@objc class Xabc {}\n"
+    },
+    "findings": ["a.swift:3:6 warning mine: Regex matched"]
+  },
+  {
+    "name": "custom regex: '(?i)ABC'; name: Other; message: No abc; severity: error",
+    "files": {
+      ".swiftlint.yml": "only_rules: [custom_rules]\ncustom_rules:\n  mine:\n    regex: '(?i)ABC'\n    name: Other\n    message: No abc\n    severity: error\n",
+      "a.swift": "let abc = \"abc\" // abc\n/// abc\nfunc abc(abc: Abc) { abc() }\n@objc class Xabc {}\n"
+    },
+    "findings": [
+      "a.swift:1:12 error mine: No abc",
+      "a.swift:1:20 error mine: No abc",
+      "a.swift:1:5 error mine: No abc",
+      "a.swift:2:5 error mine: No abc",
+      "a.swift:3:10 error mine: No abc",
+      "a.swift:3:15 error mine: No abc",
+      "a.swift:3:22 error mine: No abc",
+      "a.swift:3:6 error mine: No abc",
+      "a.swift:4:14 error mine: No abc"
+    ]
+  },
+  {
+    "name": "custom regex: 'abc$'",
+    "files": {
+      ".swiftlint.yml": "only_rules: [custom_rules]\ncustom_rules:\n  mine:\n    regex: 'abc$'\n",
+      "a.swift": "let abc = \"abc\" // abc\n/// abc\nfunc abc(abc: Abc) { abc() }\n@objc class Xabc {}\n"
+    },
+    "findings": [
+      "a.swift:1:20 warning mine: Regex matched",
+      "a.swift:2:5 warning mine: Regex matched"
+    ]
+  },
+  {
+    "name": "custom regex: '^let.*\\n'",
+    "files": {
+      ".swiftlint.yml": "only_rules: [custom_rules]\ncustom_rules:\n  mine:\n    regex: '^let.*\\n'\n",
+      "a.swift": "let abc = \"abc\" // abc\n/// abc\nfunc abc(abc: Abc) { abc() }\n@objc class Xabc {}\n"
+    },
+    "findings": ["a.swift:1:1 warning mine: Regex matched"]
+  },
+  {
+    "name": "custom regex: 'a.*\\n.*c'",
+    "files": {
+      ".swiftlint.yml": "only_rules: [custom_rules]\ncustom_rules:\n  mine:\n    regex: 'a.*\\n.*c'\n",
+      "a.swift": "let abc = \"abc\" // abc\n/// abc\nfunc abc(abc: Abc) { abc() }\n@objc class Xabc {}\n"
+    },
+    "findings": ["a.swift:1:5 warning mine: Regex matched"]
+  },
+  {
+    "name": "custom regex: 'abc'; included: 'b.*swift'",
+    "files": {
+      ".swiftlint.yml": "only_rules: [custom_rules]\ncustom_rules:\n  mine:\n    regex: 'abc'\n    included: 'b.*swift'\n",
+      "a.swift": "let abc = \"abc\" // abc\n/// abc\nfunc abc(abc: Abc) { abc() }\n@objc class Xabc {}\n"
+    },
+    "findings": []
+  },
+  {
+    "name": "custom regex: 'abc'; excluded: ['a.*swift']",
+    "files": {
+      ".swiftlint.yml": "only_rules: [custom_rules]\ncustom_rules:\n  mine:\n    regex: 'abc'\n    excluded: ['a.*swift']\n",
+      "a.swift": "let abc = \"abc\" // abc\n/// abc\nfunc abc(abc: Abc) { abc() }\n@objc class Xabc {}\n"
+    },
+    "findings": []
+  },
+  {
+    "name": "custom regex: 'abc'; included: ['.*']; excluded: 'never-there'",
+    "files": {
+      ".swiftlint.yml": "only_rules: [custom_rules]\ncustom_rules:\n  mine:\n    regex: 'abc'\n    included: ['.*']\n    excluded: 'never-there'\n",
+      "a.swift": "let abc = \"abc\" // abc\n/// abc\nfunc abc(abc: Abc) { abc() }\n@objc class Xabc {}\n"
+    },
+    "findings": [
+      "a.swift:1:12 warning mine: Regex matched",
+      "a.swift:1:20 warning mine: Regex matched",
+      "a.swift:1:5 warning mine: Regex matched",
+      "a.swift:2:5 warning mine: Regex matched",
+      "a.swift:3:10 warning mine: Regex matched",
+      "a.swift:3:22 warning mine: Regex matched",
+      "a.swift:3:6 warning mine: Regex matched",
+      "a.swift:4:14 warning mine: Regex matched"
+    ]
+  },
+  {
+    "name": "custom regex: '\\babc\\b'; match_kinds: typeidentifier",
+    "files": {
+      ".swiftlint.yml": "only_rules: [custom_rules]\ncustom_rules:\n  mine:\n    regex: '\\babc\\b'\n    match_kinds: typeidentifier\n",
+      "a.swift": "let abc = \"abc\" // abc\n/// abc\nfunc abc(abc: Abc) { abc() }\n@objc class Xabc {}\n"
+    },
+    "findings": []
+  },
+  {
+    "name": "custom regex: 'class X'; match_kinds: [keyword, typeidentifier, identifier]",
+    "files": {
+      ".swiftlint.yml": "only_rules: [custom_rules]\ncustom_rules:\n  mine:\n    regex: 'class X'\n    match_kinds: [keyword, typeidentifier, identifier]\n",
+      "a.swift": "let abc = \"abc\" // abc\n/// abc\nfunc abc(abc: Abc) { abc() }\n@objc class Xabc {}\n"
+    },
+    "findings": ["a.swift:4:7 warning mine: Regex matched"]
+  },
+  {
+    "name": "custom regex: '@objc'; match_kinds: attribute.builtin",
+    "files": {
+      ".swiftlint.yml": "only_rules: [custom_rules]\ncustom_rules:\n  mine:\n    regex: '@objc'\n    match_kinds: attribute.builtin\n",
+      "a.swift": "let abc = \"abc\" // abc\n/// abc\nfunc abc(abc: Abc) { abc() }\n@objc class Xabc {}\n"
+    },
+    "findings": ["a.swift:4:1 warning mine: Regex matched"]
+  },
+  {
+    "name": "custom regex: '(?<=func )abc'",
+    "files": {
+      ".swiftlint.yml": "only_rules: [custom_rules]\ncustom_rules:\n  mine:\n    regex: '(?<=func )abc'\n",
+      "a.swift": "let abc = \"abc\" // abc\n/// abc\nfunc abc(abc: Abc) { abc() }\n@objc class Xabc {}\n"
+    },
+    "findings": ["a.swift:3:6 warning mine: Regex matched"]
+  },
+  {
+    "name": "custom regex: '\\p{Lu}bc'",
+    "files": {
+      ".swiftlint.yml": "only_rules: [custom_rules]\ncustom_rules:\n  mine:\n    regex: '\\p{Lu}bc'\n",
+      "a.swift": "let abc = \"abc\" // abc\n/// abc\nfunc abc(abc: Abc) { abc() }\n@objc class Xabc {}\n"
+    },
+    "findings": ["a.swift:3:15 warning mine: Regex matched"]
+  },
+  {
+    "name": "custom regex: '['",
+    "files": {
+      ".swiftlint.yml": "only_rules: [custom_rules]\ncustom_rules:\n  mine:\n    regex: '['\n",
+      "a.swift": "let abc = \"abc\" // abc\n/// abc\nfunc abc(abc: Abc) { abc() }\n@objc class Xabc {}\n"
+    },
+    "findings": []
+  },
+  {
+    "name": "custom name: none",
+    "files": {
+      ".swiftlint.yml": "only_rules: [custom_rules]\ncustom_rules:\n  mine:\n    name: none\n",
+      "a.swift": "let abc = \"abc\" // abc\n/// abc\nfunc abc(abc: Abc) { abc() }\n@objc class Xabc {}\n"
+    },
+    "findings": []
+  },
+  {
+    "name": "custom regex: 'abc'; match_kinds: nothing",
+    "files": {
+      ".swiftlint.yml": "only_rules: [custom_rules]\ncustom_rules:\n  mine:\n    regex: 'abc'\n    match_kinds: nothing\n",
+      "a.swift": "let abc = \"abc\" // abc\n/// abc\nfunc abc(abc: Abc) { abc() }\n@objc class Xabc {}\n"
+    },
+    "findings": []
+  },
+  {
+    "name": "custom regex: 'abc'; match_kinds: comment; excluded_match_kinds: string",
+    "files": {
+      ".swiftlint.yml": "only_rules: [custom_rules]\ncustom_rules:\n  mine:\n    regex: 'abc'\n    match_kinds: comment\n    excluded_match_kinds: string\n",
+      "a.swift": "let abc = \"abc\" // abc\n/// abc\nfunc abc(abc: Abc) { abc() }\n@objc class Xabc {}\n"
+    },
+    "findings": []
+  },
+  {
+    "name": "two custom rules, one off",
+    "files": {
+      ".swiftlint.yml": "only_rules: [custom_rules]\ncustom_rules:\n  a:\n    regex: 'abc'\n  b:\n    regex: 'Xabc'\n",
+      "a.swift": "// swiftlint:disable:next a\nlet abc = \"abc\" // abc\n/// abc\nfunc abc(abc: Abc) { abc() }\n@objc class Xabc {}\n// swiftlint:disable custom_rules\nlet abc = \"abc\" // abc\n/// abc\nfunc abc(abc: Abc) { abc() }\n@objc class Xabc {}\n"
+    },
+    "findings": [
+      "a.swift:3:5 warning a: Regex matched",
+      "a.swift:4:10 warning a: Regex matched",
+      "a.swift:4:22 warning a: Regex matched",
+      "a.swift:4:6 warning a: Regex matched",
+      "a.swift:5:13 warning b: Regex matched",
+      "a.swift:5:14 warning a: Regex matched"
+    ]
+  },
+  {
+    "name": "one custom rule in only_rules",
+    "files": {
+      ".swiftlint.yml": "only_rules: [b]\ncustom_rules:\n  a:\n    regex: 'abc'\n  b:\n    regex: 'Xabc'\n",
+      "a.swift": "let abc = \"abc\" // abc\n/// abc\nfunc abc(abc: Abc) { abc() }\n@objc class Xabc {}\n"
+    },
+    "findings": ["a.swift:4:13 warning b: Regex matched"]
+  },
+  {
+    "name": "a custom rule in disabled_rules",
+    "files": {
+      ".swiftlint.yml": "disabled_rules: [a, todo]\ncustom_rules:\n  a:\n    regex: 'abc'\n  b:\n    regex: 'Xabc'\n",
+      "a.swift": "let abc = \"abc\" // abc\n/// abc\nfunc abc(abc: Abc) { abc() }\n@objc class Xabc {}\n"
+    },
+    "findings": ["a.swift:4:13 warning b: Regex matched"]
+  },
+  {
+    "name": "nested off",
+    "files": {
+      ".swiftlint.yml": "colon: error\n",
+      "a.swift": "let a = 1 // TODO: no\nlet b : Int = 2\n",
+      "D/a.swift": "let a = 1 // TODO: no\nlet b : Int = 2\n",
+      "D/.swiftlint.yml": "disabled_rules: [todo]\n"
+    },
+    "findings": [
+      "D/a.swift:1:5 error identifier_name: Variable name 'a' should be between 3 and 40 characters long",
+      "D/a.swift:2:5 error identifier_name: Variable name 'b' should be between 3 and 40 characters long",
+      "D/a.swift:2:6 error colon: Colons should be next to the identifier when specifying a type and next to the key in dictionary literals",
+      "a.swift:1:14 warning todo: TODOs should be resolved (no)",
+      "a.swift:1:5 error identifier_name: Variable name 'a' should be between 3 and 40 characters long",
+      "a.swift:2:5 error identifier_name: Variable name 'b' should be between 3 and 40 characters long",
+      "a.swift:2:6 error colon: Colons should be next to the identifier when specifying a type and next to the key in dictionary literals"
+    ]
+  },
+  {
+    "name": "nested on",
+    "files": {
+      ".swiftlint.yml": "disabled_rules: [todo]\n",
+      "a.swift": "let a = 1 // TODO: no\nlet b : Int = 2\n",
+      "D/a.swift": "let a = 1 // TODO: no\nlet b : Int = 2\n",
+      "D/.swiftlint.yml": "opt_in_rules: [todo]\n"
+    },
+    "findings": [
+      "D/a.swift:1:14 warning todo: TODOs should be resolved (no)",
+      "D/a.swift:1:5 error identifier_name: Variable name 'a' should be between 3 and 40 characters long",
+      "D/a.swift:2:5 error identifier_name: Variable name 'b' should be between 3 and 40 characters long",
+      "D/a.swift:2:6 warning colon: Colons should be next to the identifier when specifying a type and next to the key in dictionary literals",
+      "a.swift:1:5 error identifier_name: Variable name 'a' should be between 3 and 40 characters long",
+      "a.swift:2:5 error identifier_name: Variable name 'b' should be between 3 and 40 characters long",
+      "a.swift:2:6 warning colon: Colons should be next to the identifier when specifying a type and next to the key in dictionary literals"
+    ]
+  },
+  {
+    "name": "nested only below normal",
+    "files": {
+      ".swiftlint.yml": "todo: error\n",
+      "a.swift": "let a = 1 // TODO: no\nlet b : Int = 2\n",
+      "D/a.swift": "let a = 1 // TODO: no\nlet b : Int = 2\n",
+      "D/.swiftlint.yml": "only_rules: [colon]\n"
+    },
+    "findings": [
+      "D/a.swift:2:6 warning colon: Colons should be next to the identifier when specifying a type and next to the key in dictionary literals",
+      "a.swift:1:14 error todo: TODOs should be resolved (no)",
+      "a.swift:1:5 error identifier_name: Variable name 'a' should be between 3 and 40 characters long",
+      "a.swift:2:5 error identifier_name: Variable name 'b' should be between 3 and 40 characters long",
+      "a.swift:2:6 warning colon: Colons should be next to the identifier when specifying a type and next to the key in dictionary literals"
+    ]
+  },
+  {
+    "name": "nested normal below only",
+    "files": {
+      ".swiftlint.yml": "only_rules: [colon]\n",
+      "a.swift": "let a = 1 // TODO: no\nlet b : Int = 2\n",
+      "D/a.swift": "let a = 1 // TODO: no\nlet b : Int = 2\n",
+      "D/.swiftlint.yml": "disabled_rules: [colon]\nopt_in_rules: [todo]\n"
+    },
+    "findings": [
+      "D/a.swift:1:14 warning todo: TODOs should be resolved (no)",
+      "a.swift:2:6 warning colon: Colons should be next to the identifier when specifying a type and next to the key in dictionary literals"
+    ]
+  },
+  {
+    "name": "nested only below only",
+    "files": {
+      ".swiftlint.yml": "only_rules: [colon]\n",
+      "a.swift": "let a = 1 // TODO: no\nlet b : Int = 2\n",
+      "D/a.swift": "let a = 1 // TODO: no\nlet b : Int = 2\n",
+      "D/.swiftlint.yml": "only_rules: [todo]\n"
+    },
+    "findings": [
+      "D/a.swift:1:14 warning todo: TODOs should be resolved (no)",
+      "a.swift:2:6 warning colon: Colons should be next to the identifier when specifying a type and next to the key in dictionary literals"
+    ]
+  },
+  {
+    "name": "nested severity",
+    "files": {
+      ".swiftlint.yml": "colon: error\n",
+      "a.swift": "let a = 1 // TODO: no\nlet b : Int = 2\n",
+      "D/a.swift": "let a = 1 // TODO: no\nlet b : Int = 2\n",
+      "D/.swiftlint.yml": "colon:\n  flexible_right_spacing: true\n"
+    },
+    "findings": [
+      "D/a.swift:1:14 warning todo: TODOs should be resolved (no)",
+      "D/a.swift:1:5 error identifier_name: Variable name 'a' should be between 3 and 40 characters long",
+      "D/a.swift:2:5 error identifier_name: Variable name 'b' should be between 3 and 40 characters long",
+      "D/a.swift:2:6 warning colon: Colons should be next to the identifier when specifying a type and next to the key in dictionary literals",
+      "a.swift:1:14 warning todo: TODOs should be resolved (no)",
+      "a.swift:1:5 error identifier_name: Variable name 'a' should be between 3 and 40 characters long",
+      "a.swift:2:5 error identifier_name: Variable name 'b' should be between 3 and 40 characters long",
+      "a.swift:2:6 error colon: Colons should be next to the identifier when specifying a type and next to the key in dictionary literals"
+    ]
+  },
+  {
+    "name": "nested custom rules",
+    "files": {
+      ".swiftlint.yml": "only_rules: [custom_rules]\ncustom_rules:\n  a:\n    regex: 'let'\n",
+      "a.swift": "let a = 1 // TODO: no\nlet b : Int = 2\n",
+      "D/a.swift": "let a = 1 // TODO: no\nlet b : Int = 2\n",
+      "D/.swiftlint.yml": "custom_rules:\n  b:\n    regex: 'Int'\n"
+    },
+    "findings": [
+      "D/a.swift:1:1 warning a: Regex matched",
+      "D/a.swift:2:1 warning a: Regex matched",
+      "D/a.swift:2:9 warning b: Regex matched",
+      "a.swift:1:1 warning a: Regex matched",
+      "a.swift:2:1 warning a: Regex matched"
+    ]
+  },
+  {
+    "name": "nested strict",
+    "files": {
+      ".swiftlint.yml": "colon: warning\n",
+      "a.swift": "let a = 1 // TODO: no\nlet b : Int = 2\n",
+      "D/a.swift": "let a = 1 // TODO: no\nlet b : Int = 2\n",
+      "D/.swiftlint.yml": "strict: true\n"
+    },
+    "findings": [
+      "D/a.swift:1:14 warning todo: TODOs should be resolved (no)",
+      "D/a.swift:1:5 error identifier_name: Variable name 'a' should be between 3 and 40 characters long",
+      "D/a.swift:2:5 error identifier_name: Variable name 'b' should be between 3 and 40 characters long",
+      "D/a.swift:2:6 warning colon: Colons should be next to the identifier when specifying a type and next to the key in dictionary literals",
+      "a.swift:1:14 warning todo: TODOs should be resolved (no)",
+      "a.swift:1:5 error identifier_name: Variable name 'a' should be between 3 and 40 characters long",
+      "a.swift:2:5 error identifier_name: Variable name 'b' should be between 3 and 40 characters long",
+      "a.swift:2:6 warning colon: Colons should be next to the identifier when specifying a type and next to the key in dictionary literals"
+    ]
+  },
+  {
+    "name": "nested excluded",
+    "files": {
+      ".swiftlint.yml": "colon: warning\n",
+      "a.swift": "let a = 1 // TODO: no\nlet b : Int = 2\n",
+      "D/a.swift": "let a = 1 // TODO: no\nlet b : Int = 2\n",
+      "D/.swiftlint.yml": "excluded: [a.swift]\n"
+    },
+    "findings": [
+      "D/a.swift:1:14 warning todo: TODOs should be resolved (no)",
+      "D/a.swift:1:5 error identifier_name: Variable name 'a' should be between 3 and 40 characters long",
+      "D/a.swift:2:5 error identifier_name: Variable name 'b' should be between 3 and 40 characters long",
+      "D/a.swift:2:6 warning colon: Colons should be next to the identifier when specifying a type and next to the key in dictionary literals",
+      "a.swift:1:14 warning todo: TODOs should be resolved (no)",
+      "a.swift:1:5 error identifier_name: Variable name 'a' should be between 3 and 40 characters long",
+      "a.swift:2:5 error identifier_name: Variable name 'b' should be between 3 and 40 characters long",
+      "a.swift:2:6 warning colon: Colons should be next to the identifier when specifying a type and next to the key in dictionary literals"
+    ]
+  },
+  {
+    "name": "main excluded",
+    "files": {
+      ".swiftlint.yml": "excluded: [D]\n",
+      "a.swift": "let a = 1 // TODO: no\nlet b : Int = 2\n",
+      "D/a.swift": "let a = 1 // TODO: no\nlet b : Int = 2\n"
+    },
+    "findings": [
+      "a.swift:1:14 warning todo: TODOs should be resolved (no)",
+      "a.swift:1:5 error identifier_name: Variable name 'a' should be between 3 and 40 characters long",
+      "a.swift:2:5 error identifier_name: Variable name 'b' should be between 3 and 40 characters long",
+      "a.swift:2:6 warning colon: Colons should be next to the identifier when specifying a type and next to the key in dictionary literals"
+    ]
+  },
+  {
+    "name": "main included",
+    "files": {
+      ".swiftlint.yml": "included: [D]\n",
+      "a.swift": "let a = 1 // TODO: no\nlet b : Int = 2\n",
+      "D/a.swift": "let a = 1 // TODO: no\nlet b : Int = 2\n"
+    },
+    "findings": [
+      "D/a.swift:1:14 warning todo: TODOs should be resolved (no)",
+      "D/a.swift:1:5 error identifier_name: Variable name 'a' should be between 3 and 40 characters long",
+      "D/a.swift:2:5 error identifier_name: Variable name 'b' should be between 3 and 40 characters long",
+      "D/a.swift:2:6 warning colon: Colons should be next to the identifier when specifying a type and next to the key in dictionary literals"
+    ]
+  },
+  {
+    "name": "child file",
+    "files": {
+      ".swiftlint.yml": "child_config: x.yml\ntodo: error\n",
+      "a.swift": "let a = 1 // TODO: no\nlet b : Int = 2\n",
+      "D/a.swift": "let a = 1 // TODO: no\nlet b : Int = 2\n",
+      "x.yml": "disabled_rules: [colon]\n"
+    },
+    "findings": [
+      "D/a.swift:1:14 error todo: TODOs should be resolved (no)",
+      "D/a.swift:1:5 error identifier_name: Variable name 'a' should be between 3 and 40 characters long",
+      "D/a.swift:2:5 error identifier_name: Variable name 'b' should be between 3 and 40 characters long",
+      "a.swift:1:14 error todo: TODOs should be resolved (no)",
+      "a.swift:1:5 error identifier_name: Variable name 'a' should be between 3 and 40 characters long",
+      "a.swift:2:5 error identifier_name: Variable name 'b' should be between 3 and 40 characters long"
+    ]
+  },
+  {
+    "name": "parent file",
+    "files": {
+      ".swiftlint.yml": "parent_config: x.yml\nopt_in_rules: [colon]\n",
+      "a.swift": "let a = 1 // TODO: no\nlet b : Int = 2\n",
+      "D/a.swift": "let a = 1 // TODO: no\nlet b : Int = 2\n",
+      "x.yml": "disabled_rules: [colon]\ntodo: error\n"
+    },
+    "findings": [
+      "D/a.swift:1:14 error todo: TODOs should be resolved (no)",
+      "D/a.swift:1:5 error identifier_name: Variable name 'a' should be between 3 and 40 characters long",
+      "D/a.swift:2:5 error identifier_name: Variable name 'b' should be between 3 and 40 characters long",
+      "D/a.swift:2:6 warning colon: Colons should be next to the identifier when specifying a type and next to the key in dictionary literals",
+      "a.swift:1:14 error todo: TODOs should be resolved (no)",
+      "a.swift:1:5 error identifier_name: Variable name 'a' should be between 3 and 40 characters long",
+      "a.swift:2:5 error identifier_name: Variable name 'b' should be between 3 and 40 characters long",
+      "a.swift:2:6 warning colon: Colons should be next to the identifier when specifying a type and next to the key in dictionary literals"
+    ]
+  },
+  {
+    "name": "parent and child",
+    "files": {
+      ".swiftlint.yml": "parent_config: x.yml\nchild_config: y.yml\ncolon: warning\n",
+      "a.swift": "let a = 1 // TODO: no\nlet b : Int = 2\n",
+      "D/a.swift": "let a = 1 // TODO: no\nlet b : Int = 2\n",
+      "x.yml": "colon: error\ntodo: error\n",
+      "y.yml": "todo: warning\n"
+    },
+    "findings": [
+      "D/a.swift:1:14 warning todo: TODOs should be resolved (no)",
+      "D/a.swift:1:5 error identifier_name: Variable name 'a' should be between 3 and 40 characters long",
+      "D/a.swift:2:5 error identifier_name: Variable name 'b' should be between 3 and 40 characters long",
+      "D/a.swift:2:6 warning colon: Colons should be next to the identifier when specifying a type and next to the key in dictionary literals",
+      "a.swift:1:14 warning todo: TODOs should be resolved (no)",
+      "a.swift:1:5 error identifier_name: Variable name 'a' should be between 3 and 40 characters long",
+      "a.swift:2:5 error identifier_name: Variable name 'b' should be between 3 and 40 characters long",
+      "a.swift:2:6 warning colon: Colons should be next to the identifier when specifying a type and next to the key in dictionary literals"
+    ]
+  },
+  {
+    "name": "a chain of children",
+    "files": {
+      ".swiftlint.yml": "child_config: x.yml\n",
+      "a.swift": "let a = 1 // TODO: no\nlet b : Int = 2\n",
+      "D/a.swift": "let a = 1 // TODO: no\nlet b : Int = 2\n",
+      "x.yml": "child_config: y.yml\ncolon: error\n",
+      "y.yml": "disabled_rules: [todo]\n"
+    },
+    "findings": [
+      "D/a.swift:1:5 error identifier_name: Variable name 'a' should be between 3 and 40 characters long",
+      "D/a.swift:2:5 error identifier_name: Variable name 'b' should be between 3 and 40 characters long",
+      "D/a.swift:2:6 error colon: Colons should be next to the identifier when specifying a type and next to the key in dictionary literals",
+      "a.swift:1:5 error identifier_name: Variable name 'a' should be between 3 and 40 characters long",
+      "a.swift:2:5 error identifier_name: Variable name 'b' should be between 3 and 40 characters long",
+      "a.swift:2:6 error colon: Colons should be next to the identifier when specifying a type and next to the key in dictionary literals"
+    ]
+  },
+  {
+    "name": "a child with only_rules",
+    "files": {
+      ".swiftlint.yml": "child_config: x.yml\ncolon: error\n",
+      "a.swift": "let a = 1 // TODO: no\nlet b : Int = 2\n",
+      "D/a.swift": "let a = 1 // TODO: no\nlet b : Int = 2\n",
+      "x.yml": "only_rules: [colon]\n"
+    },
+    "findings": [
+      "D/a.swift:2:6 error colon: Colons should be next to the identifier when specifying a type and next to the key in dictionary literals",
+      "a.swift:2:6 error colon: Colons should be next to the identifier when specifying a type and next to the key in dictionary literals"
+    ]
+  },
+  {
+    "name": "a child in a folder",
+    "files": {
+      ".swiftlint.yml": "child_config: E/x.yml\n",
+      "a.swift": "let a = 1 // TODO: no\nlet b : Int = 2\n",
+      "D/a.swift": "let a = 1 // TODO: no\nlet b : Int = 2\n",
+      "E/x.yml": "excluded: [../D]\n"
+    },
+    "findings": [
+      "a.swift:1:14 warning todo: TODOs should be resolved (no)",
+      "a.swift:1:5 error identifier_name: Variable name 'a' should be between 3 and 40 characters long",
+      "a.swift:2:5 error identifier_name: Variable name 'b' should be between 3 and 40 characters long",
+      "a.swift:2:6 warning colon: Colons should be next to the identifier when specifying a type and next to the key in dictionary literals"
+    ]
+  },
+  {
+    "name": "a circle",
+    "files": {
+      ".swiftlint.yml": "child_config: x.yml\n",
+      "a.swift": "let a = 1 // TODO: no\nlet b : Int = 2\n",
+      "D/a.swift": "let a = 1 // TODO: no\nlet b : Int = 2\n",
+      "x.yml": "child_config: .swiftlint.yml\n"
+    },
+    "findings": [
+      "D/a.swift:1:14 warning todo: TODOs should be resolved (no)",
+      "D/a.swift:1:5 error identifier_name: Variable name 'a' should be between 3 and 40 characters long",
+      "D/a.swift:2:5 error identifier_name: Variable name 'b' should be between 3 and 40 characters long",
+      "D/a.swift:2:6 warning colon: Colons should be next to the identifier when specifying a type and next to the key in dictionary literals",
+      "a.swift:1:14 warning todo: TODOs should be resolved (no)",
+      "a.swift:1:5 error identifier_name: Variable name 'a' should be between 3 and 40 characters long",
+      "a.swift:2:5 error identifier_name: Variable name 'b' should be between 3 and 40 characters long",
+      "a.swift:2:6 warning colon: Colons should be next to the identifier when specifying a type and next to the key in dictionary literals"
+    ]
+  },
+  {
+    "name": "an absent child",
+    "files": {
+      ".swiftlint.yml": "child_config: gone.yml\ncolon: error\n",
+      "a.swift": "let a = 1 // TODO: no\nlet b : Int = 2\n",
+      "D/a.swift": "let a = 1 // TODO: no\nlet b : Int = 2\n"
+    },
+    "findings": [
+      "D/a.swift:1:14 warning todo: TODOs should be resolved (no)",
+      "D/a.swift:1:5 error identifier_name: Variable name 'a' should be between 3 and 40 characters long",
+      "D/a.swift:2:5 error identifier_name: Variable name 'b' should be between 3 and 40 characters long",
+      "D/a.swift:2:6 error colon: Colons should be next to the identifier when specifying a type and next to the key in dictionary literals",
+      "a.swift:1:14 warning todo: TODOs should be resolved (no)",
+      "a.swift:1:5 error identifier_name: Variable name 'a' should be between 3 and 40 characters long",
+      "a.swift:2:5 error identifier_name: Variable name 'b' should be between 3 and 40 characters long",
+      "a.swift:2:6 error colon: Colons should be next to the identifier when specifying a type and next to the key in dictionary literals"
+    ]
+  },
+  {
+    "name": "nested with a child",
+    "files": {
+      ".swiftlint.yml": "colon: error\n",
+      "a.swift": "let a = 1 // TODO: no\nlet b : Int = 2\n",
+      "D/a.swift": "let a = 1 // TODO: no\nlet b : Int = 2\n",
+      "D/.swiftlint.yml": "child_config: x.yml\ndisabled_rules: [colon]\n",
+      "D/x.yml": "todo: error\n"
+    },
+    "findings": [
+      "D/a.swift:1:14 warning todo: TODOs should be resolved (no)",
+      "D/a.swift:1:5 error identifier_name: Variable name 'a' should be between 3 and 40 characters long",
+      "D/a.swift:2:5 error identifier_name: Variable name 'b' should be between 3 and 40 characters long",
+      "a.swift:1:14 warning todo: TODOs should be resolved (no)",
+      "a.swift:1:5 error identifier_name: Variable name 'a' should be between 3 and 40 characters long",
+      "a.swift:2:5 error identifier_name: Variable name 'b' should be between 3 and 40 characters long",
+      "a.swift:2:6 error colon: Colons should be next to the identifier when specifying a type and next to the key in dictionary literals"
+    ]
+  },
+  {
+    "name": "only and disabled",
+    "files": {
+      ".swiftlint.yml": "only_rules: [colon]\ndisabled_rules: [todo]\n",
+      "a.swift": "let a = 1 // TODO: no\nlet b : Int = 2\n"
+    },
+    "findings": [
+      "a.swift:1:14 warning todo: TODOs should be resolved (no)",
+      "a.swift:1:5 error identifier_name: Variable name 'a' should be between 3 and 40 characters long",
+      "a.swift:2:5 error identifier_name: Variable name 'b' should be between 3 and 40 characters long",
+      "a.swift:2:6 warning colon: Colons should be next to the identifier when specifying a type and next to the key in dictionary literals"
+    ]
+  },
+  {
+    "name": "only and an empty list",
+    "files": {
+      ".swiftlint.yml": "only_rules: [colon]\ndisabled_rules: []\n",
+      "a.swift": "let a = 1 // TODO: no\nlet b : Int = 2\n"
+    },
+    "findings": [
+      "a.swift:2:6 warning colon: Colons should be next to the identifier when specifying a type and next to the key in dictionary literals"
+    ]
+  },
+  {
+    "name": "nothing in only, some disabled",
+    "files": {
+      ".swiftlint.yml": "only_rules: []\ndisabled_rules: [colon]\n",
+      "a.swift": "let a = 1 // TODO: no\nlet b : Int = 2\n"
+    },
+    "findings": [
+      "a.swift:1:14 warning todo: TODOs should be resolved (no)",
+      "a.swift:1:5 error identifier_name: Variable name 'a' should be between 3 and 40 characters long",
+      "a.swift:2:5 error identifier_name: Variable name 'b' should be between 3 and 40 characters long"
+    ]
+  },
+  {
+    "name": "two names of a rule",
+    "files": {
+      ".swiftlint.yml": "identifier_name:\n  min_length: 1\nvariable_name:\n  min_length: 1\n",
+      "a.swift": "let a = 1 // TODO: no\nlet b : Int = 2\n"
+    },
+    "findings": [
+      "a.swift:1:14 warning todo: TODOs should be resolved (no)",
+      "a.swift:1:5 error identifier_name: Variable name 'a' should be between 3 and 40 characters long",
+      "a.swift:2:5 error identifier_name: Variable name 'b' should be between 3 and 40 characters long",
+      "a.swift:2:6 warning colon: Colons should be next to the identifier when specifying a type and next to the key in dictionary literals"
+    ]
+  },
+  {
+    "name": "unknown names",
+    "files": {
+      ".swiftlint.yml": "colour: 1\ndisabled_rules: [colour, todo]\n",
+      "a.swift": "let a = 1 // TODO: no\nlet b : Int = 2\n"
+    },
+    "findings": [
+      "a.swift:1:5 error identifier_name: Variable name 'a' should be between 3 and 40 characters long",
+      "a.swift:2:5 error identifier_name: Variable name 'b' should be between 3 and 40 characters long",
+      "a.swift:2:6 warning colon: Colons should be next to the identifier when specifying a type and next to the key in dictionary literals"
+    ]
+  },
+  {
+    "name": "a mode for custom rules",
+    "files": {
+      ".swiftlint.yml": "custom_rules:\n  default_execution_mode: swiftsyntax\n  x:\n    regex: let\n    execution_mode: sourcekit\n",
+      "a.swift": "let a = 1 // TODO: no\nlet b : Int = 2\n"
+    },
+    "findings": [
+      "a.swift:1:1 warning x: Regex matched",
+      "a.swift:1:14 warning todo: TODOs should be resolved (no)",
+      "a.swift:1:5 error identifier_name: Variable name 'a' should be between 3 and 40 characters long",
+      "a.swift:2:1 warning x: Regex matched",
+      "a.swift:2:5 error identifier_name: Variable name 'b' should be between 3 and 40 characters long",
+      "a.swift:2:6 warning colon: Colons should be next to the identifier when specifying a type and next to the key in dictionary literals"
+    ]
+  },
+  {
+    "name": "an unknown mode",
+    "files": {
+      ".swiftlint.yml": "custom_rules:\n  default_execution_mode: other\n  x:\n    regex: let\n",
+      "a.swift": "let a = 1 // TODO: no\nlet b : Int = 2\n"
+    },
+    "findings": [
+      "a.swift:1:14 warning todo: TODOs should be resolved (no)",
+      "a.swift:1:5 error identifier_name: Variable name 'a' should be between 3 and 40 characters long",
+      "a.swift:2:5 error identifier_name: Variable name 'b' should be between 3 and 40 characters long",
+      "a.swift:2:6 warning colon: Colons should be next to the identifier when specifying a type and next to the key in dictionary literals"
+    ]
+  },
+  {
+    "name": "custom rules in a list",
+    "files": {
+      ".swiftlint.yml": "custom_rules: [a]\n",
+      "a.swift": "let a = 1 // TODO: no\nlet b : Int = 2\n"
+    },
+    "findings": [
+      "a.swift:1:14 warning todo: TODOs should be resolved (no)",
+      "a.swift:1:5 error identifier_name: Variable name 'a' should be between 3 and 40 characters long",
+      "a.swift:2:5 error identifier_name: Variable name 'b' should be between 3 and 40 characters long",
+      "a.swift:2:6 warning colon: Colons should be next to the identifier when specifying a type and next to the key in dictionary literals"
+    ]
+  },
+  {
+    "name": "a custom rule that is no mapping",
+    "files": {
+      ".swiftlint.yml": "custom_rules:\n  a: 5\n  b:\n    regex: let\n",
+      "a.swift": "let a = 1 // TODO: no\nlet b : Int = 2\n"
+    },
+    "findings": [
+      "a.swift:1:1 warning b: Regex matched",
+      "a.swift:1:14 warning todo: TODOs should be resolved (no)",
+      "a.swift:1:5 error identifier_name: Variable name 'a' should be between 3 and 40 characters long",
+      "a.swift:2:1 warning b: Regex matched",
+      "a.swift:2:5 error identifier_name: Variable name 'b' should be between 3 and 40 characters long",
+      "a.swift:2:6 warning colon: Colons should be next to the identifier when specifying a type and next to the key in dictionary literals"
+    ]
+  },
+  {
+    "name": "one broken custom rule",
+    "files": {
+      ".swiftlint.yml": "custom_rules:\n  a:\n    regex: '['\n  b:\n    regex: let\n",
+      "a.swift": "let a = 1 // TODO: no\nlet b : Int = 2\n"
+    },
+    "findings": [
+      "a.swift:1:1 warning b: Regex matched",
+      "a.swift:1:14 warning todo: TODOs should be resolved (no)",
+      "a.swift:1:5 error identifier_name: Variable name 'a' should be between 3 and 40 characters long",
+      "a.swift:2:1 warning b: Regex matched",
+      "a.swift:2:5 error identifier_name: Variable name 'b' should be between 3 and 40 characters long",
+      "a.swift:2:6 warning colon: Colons should be next to the identifier when specifying a type and next to the key in dictionary literals"
+    ]
+  },
+  {
+    "name": "a contradiction in a child",
+    "files": {
+      ".swiftlint.yml": "child_config: x.yml\ndisabled_rules: [colon]\n",
+      "a.swift": "let a = 1 // TODO: no\nlet b : Int = 2\n",
+      "D/a.swift": "let a = 1 // TODO: no\nlet b : Int = 2\n",
+      "x.yml": "only_rules: [colon]\ndisabled_rules: [todo]\n"
+    },
+    "findings": [
+      "D/a.swift:1:14 warning todo: TODOs should be resolved (no)",
+      "D/a.swift:1:5 error identifier_name: Variable name 'a' should be between 3 and 40 characters long",
+      "D/a.swift:2:5 error identifier_name: Variable name 'b' should be between 3 and 40 characters long",
+      "D/a.swift:2:6 warning colon: Colons should be next to the identifier when specifying a type and next to the key in dictionary literals",
+      "a.swift:1:14 warning todo: TODOs should be resolved (no)",
+      "a.swift:1:5 error identifier_name: Variable name 'a' should be between 3 and 40 characters long",
+      "a.swift:2:5 error identifier_name: Variable name 'b' should be between 3 and 40 characters long",
+      "a.swift:2:6 warning colon: Colons should be next to the identifier when specifying a type and next to the key in dictionary literals"
+    ]
+  },
+  {
+    "name": "nested empty only_rules",
+    "files": {
+      ".swiftlint.yml": "only_rules: [colon]\n",
+      "a.swift": "let a = 1 // TODO: no\nlet b : Int = 2\n",
+      "D/a.swift": "let a = 1 // TODO: no\nlet b : Int = 2\n",
+      "D/.swiftlint.yml": "only_rules: []\nopt_in_rules: [todo]\n"
+    },
+    "findings": [
+      "D/a.swift:1:14 warning todo: TODOs should be resolved (no)",
+      "D/a.swift:2:6 warning colon: Colons should be next to the identifier when specifying a type and next to the key in dictionary literals",
+      "a.swift:2:6 warning colon: Colons should be next to the identifier when specifying a type and next to the key in dictionary literals"
+    ]
+  },
+  {
+    "name": "two files that disagree",
+    "files": {
+      ".swiftlint.yml": "child_config: x.yml\ndisabled_rules: [colon]\n",
+      "a.swift": "let a = 1 // TODO: no\nlet b : Int = 2\n",
+      "D/a.swift": "let a = 1 // TODO: no\nlet b : Int = 2\n",
+      "x.yml": "parent_config: y.yml\n",
+      "y.yml": "disabled_rules: [todo]\n"
+    },
+    "findings": [
+      "D/a.swift:1:14 warning todo: TODOs should be resolved (no)",
+      "D/a.swift:1:5 error identifier_name: Variable name 'a' should be between 3 and 40 characters long",
+      "D/a.swift:2:5 error identifier_name: Variable name 'b' should be between 3 and 40 characters long",
+      "D/a.swift:2:6 warning colon: Colons should be next to the identifier when specifying a type and next to the key in dictionary literals",
+      "a.swift:1:14 warning todo: TODOs should be resolved (no)",
+      "a.swift:1:5 error identifier_name: Variable name 'a' should be between 3 and 40 characters long",
+      "a.swift:2:5 error identifier_name: Variable name 'b' should be between 3 and 40 characters long",
+      "a.swift:2:6 warning colon: Colons should be next to the identifier when specifying a type and next to the key in dictionary literals"
+    ]
+  }
 ]

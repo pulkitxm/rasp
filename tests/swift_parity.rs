@@ -1144,7 +1144,8 @@ fn a_broken_configuration_in_a_folder_only_stops_the_files_below_it() {
 
 #[test]
 fn code_for_another_compiler_is_no_syntax_error() {
-    let source = "#if compiler(>=99)\nlet any = <later syntax>\n#else\nlet any = 1 as! Int\n#endif\n";
+    let source =
+        "#if compiler(>=99)\nlet any = <later syntax>\n#else\nlet any = 1 as! Int\n#endif\n";
     let (_dir, root) = project_with(&[("a.swift", source)]);
     let found: Vec<_> = rasp_findings(&root).into_iter().collect();
     let expected = (
