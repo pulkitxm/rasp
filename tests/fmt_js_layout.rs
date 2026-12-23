@@ -622,7 +622,10 @@ fn comments_on_both_sides_of_a_token_are_kept_in_order() {
                 "class A {\n  a\n  /* s */ = /* r */\n  b;\n}\n",
                 "class A {\n  a = /* s */ /* r */ b;\n}\n",
             ),
-            ("x = new A\n/* q */\n();\n", "x = new A\n/* q */\n();\n"),
+            (
+                "x = new A\n/* q */\n();\n",
+                "x =\n  new A\n  /* q */\n  ();\n",
+            ),
         ],
     );
     assert_formats(

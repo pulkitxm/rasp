@@ -3913,6 +3913,26 @@ for (const a of // c2
  /** @type {T} */ (b)) {}
 ";
 
+const COMMENTS_ABOVE_THE_PARENTHESES_OF_NEW: &str = "a = new B
+// c2
+();
+const agent = new Agent /* c */ // c1
+ // c2
+();
+a = new B(// c
+);
+new a.b
+
+// c1
+
+();
+new a
+
+// c1
+
+();
+";
+
 const SHORT_CHAINS: &str = "res.status(401).json({ aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa: 1, bbbbbbbbbbbbbbbbbbbbbbbbbbbbbb: 2 });
 const a = { b: jest.fn().mockReturnValue({ aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa: () => 1, bbbbbbbbbbbbbbbbbbbb: 2 }) };
 this.a(1).json({ aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa: 1, bbbbbbbbbbbbbbbbbbbbbbbbbbbbbb: 2 });
@@ -5136,6 +5156,11 @@ fn a_comment_in_front_of_a_nullable_object_goes_in_front_of_its_parentheses() {
 #[test]
 fn two_types_in_the_head_of_a_loop_stay() {
     assert_matches_prettier("a.js", TWO_TYPES_IN_THE_HEAD_OF_A_LOOP);
+}
+
+#[test]
+fn a_comment_above_the_parentheses_of_new_breaks_behind_the_equals_sign() {
+    assert_matches_prettier("a.js", COMMENTS_ABOVE_THE_PARENTHESES_OF_NEW);
 }
 
 fn assert_keeps(name: &str, source: &str) {

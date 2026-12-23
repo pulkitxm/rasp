@@ -1028,6 +1028,11 @@ fn should_break_after_operator<'a>(
             matches!(assignment.right, Expression::AssignmentExpression(_))
                 && !is_cast_target(assignment.right.span(), f)
         }
+        // `a =⏎ new B⏎ // c⏎ ()`
+        Expression::NewExpression(new) if new.arguments.is_empty() => comments
+            .comments_before_character(new.callee.span().end, b'(')
+            .iter()
+            .any(|comment| comment.preceded_by_newline() && comment.span.end < new.span.end),
         Expression::BinaryExpression(_)
         | Expression::PrivateInExpression(_)
         | Expression::SequenceExpression(_) => true,
@@ -1148,12 +1153,13 @@ impl<'a> Format<'a, JsFormatContext<'a>> for AssignmentLike<'a, '_> {
             if let (Self::PropertyDefinition(_) | Self::AccessorProperty(_), Some(operator_end)) =
                 (self, operator_end)
                 && let comments = f.context().comments()
+                && let run = comments.end_of_line_comments_after(operator_end)
+                && run.last().is_some_and(Comment::is_block)
+                && !comments.has_comment_before(operator_end)
                 // Those next to a line break in front of the operator lead the value
                 && !comments.all_comments_in_range(self.left_end(), operator_end).any(|comment| {
                     comment.preceded_by_newline() || comment.followed_by_newline()
                 })
-                && let run = comments.end_of_line_comments_after(operator_end)
-                && run.last().is_some_and(Comment::is_block)
                 && !run.iter().any(|comment| {
                     comments.is_suppression_comment(comment)
                         || comments.is_type_cast_comment(comment)
