@@ -64,8 +64,14 @@ impl<'a> FormatWrite<'a> for AstNode<'_, 'a, TryStatement<'a>> {
                 write!(f, space());
                 write_block_with_first_comments(&finalizer, f);
             } else {
-                write_head_body_separator(finalizer.span.start, f);
-                write!(f, finalizer);
+                write_head_body_separator_moving_into_body(
+                    finalizer.span.start,
+                    is_own_line_or_end_of_line_comment,
+                    f,
+                );
+                if !write_block_with_first_comments(&finalizer, f) {
+                    write!(f, finalizer);
+                }
             }
         }
     }

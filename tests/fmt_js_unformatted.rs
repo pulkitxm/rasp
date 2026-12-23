@@ -1241,6 +1241,18 @@ b) { c } }
 for (const p /* a */ of /* b */ c) {}
 ";
 
+const COMMENTS_BEHIND_FINALLY: &str = "try { a } finally // c
+{ b }
+try { a } finally // c
+{}
+try { a } finally
+// c
+{ b }
+try { a } finally
+/* c */ { b }
+try { a } finally /* c */ { b }
+";
+
 const TYPE_COMMENTS_OF_METHODS: &str =
     "class A { b /** @type {T} */ (a) {} c /** d */ (a) {} constructor /** e */ () {} }
 ";
@@ -2034,6 +2046,11 @@ fn the_comments_of_an_empty_slot_in_a_for_head_print_where_prettier_puts_them() 
 #[test]
 fn a_comment_behind_the_keyword_of_a_for_head_stays_there() {
     assert_matches_prettier("a.js", COMMENTS_BEHIND_THE_KEYWORD_OF_A_FOR_HEAD);
+}
+
+#[test]
+fn a_comment_behind_finally_goes_into_the_block() {
+    assert_matches_prettier("a.js", COMMENTS_BEHIND_FINALLY);
 }
 
 #[test]
