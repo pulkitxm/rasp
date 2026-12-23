@@ -142,7 +142,7 @@ struct Index<'t> {
     names: HashMap<&'t str, Vec<usize>>,
     stems: HashMap<&'t str, Vec<usize>>,
     folders: HashMap<&'t str, BTreeSet<&'t [String]>>,
-    odd: Vec<usize>,
+    odd: HashMap<&'t str, Vec<usize>>,
     dependencies: &'t [Dependency],
     exporters: BTreeSet<usize>,
 }
@@ -351,7 +351,12 @@ fn index<'t>(targets: &'t [Target], dependencies: &'t [Dependency]) -> Index<'t>
             index.stems.entry(own).or_default().push(at);
         }
         if !name.chars().all(is_token_char) {
-            index.odd.push(at);
+            let piece = name
+                .split(|char| !is_token_char(char))
+                .map(|piece| piece.trim_end_matches('.'))
+                .max_by_key(|piece| piece.len())
+                .unwrap_or(name);
+            index.odd.entry(piece).or_default().push(at);
         }
         for depth in 1..=folder.len() {
             let above = folder.get(..depth).unwrap_or_default();
@@ -593,6 +598,7 @@ fn search(
     let loads = is_code && loads_by_name(&parts.body);
     for (text, is_exact) in [(&parts.body, false), (&parts.exact, true)] {
         let mut seen: HashSet<(&str, bool)> = HashSet::new();
+        let mut odd: BTreeSet<usize> = BTreeSet::new();
         for raw in text.split_inclusive(|char: char| !is_token_char(char)) {
             let token = raw.trim_end_matches(|char| !is_token_char(char));
             let end = raw.get(token.len()..).unwrap_or_default();
@@ -605,15 +611,19 @@ fn search(
             if token.is_empty() || !seen.insert((token, is_folder)) {
                 continue;
             }
+            if !index.odd.is_empty() {
+                let last = token.rsplit('/').next().unwrap_or(token).to_lowercase();
+                odd.extend(index.odd.get(last.as_str()).into_iter().flatten());
+            }
             add_named(top, folder, token, is_exact, index, &mut found);
             if is_folder {
                 add_folder(token, false, index, &mut found);
             }
         }
-        if !index.odd.is_empty() {
-            let lower = text.to_lowercase();
-            found.extend(index.odd.iter().filter(|at| {
-                let name = index.targets.get(**at).and_then(|t| t.parts.last());
+        if !odd.is_empty() {
+            let lower = text.to_lowercase().replace("\\ ", " ");
+            found.extend(odd.into_iter().filter(|at| {
+                let name = index.targets.get(*at).and_then(|t| t.parts.last());
                 name.is_some_and(|name| lower.contains(name.as_str()))
             }));
         }
