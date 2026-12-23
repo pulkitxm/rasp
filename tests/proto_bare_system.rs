@@ -1,0 +1,87 @@
+#![cfg(unix)]
+
+use std::os::unix::fs::PermissionsExt as _;
+use std::path::Path;
+use std::process::{Command, Output};
+
+const BUF: &str = r#"#!/bin/sh
+case "$1 $2" in
+  -u*) echo different; exit 1 ;;
+  format*) diff -u a b > /dev/null; [ $? = 1 ] || { echo no diff >&2; exit 1; } ;;
+esac
+case "$1 $2" in
+  "format --write") for file in *.proto; do printf 'syntax = "proto3";\n' > "$file"; done ;;
+  format*) printf 'syntax = "proto3";\n' ;;
+  lint*) mkdir -p "${BUF_CACHE_DIR:-$HOME/.cache/buf}/v3" ;;
+esac
+"#;
+
+fn write(path: &Path, text: &str) {
+    std::fs::write(path, text).unwrap_or_else(|error| panic!("{error}"));
+}
+
+fn rasp(root: &Path, path: &str, files: usize, args: &[&str]) -> Output {
+    let buf = root.join("buf");
+    write(&buf, BUF);
+    std::fs::set_permissions(&buf, std::fs::Permissions::from_mode(0o755))
+        .and_then(|()| std::fs::create_dir_all(root.join("project/.git")))
+        .unwrap_or_else(|error| panic!("{error}"));
+    for index in 0..files {
+        write(
+            &root.join(format!("project/{index}.proto")),
+            "syntax  =  \"proto3\";\n",
+        );
+    }
+    write(&root.join("home"), "not a folder");
+    Command::new(env!("CARGO_BIN_EXE_rasp"))
+        .args(args)
+        .current_dir(root.join("project"))
+        .env("PATH", path)
+        .env("HOME", root.join("home"))
+        .env("RASP_BUF", &buf)
+        .env("RASP_TOOLS_DIR", root.join("tools"))
+        .env("RASP_CACHE_DIR", root.join("cache"))
+        .env("NO_COLOR", "1")
+        .env_remove("XDG_CACHE_HOME")
+        .env_remove("BUF_CACHE_DIR")
+        .env_remove("GITHUB_ACTIONS")
+        .output()
+        .unwrap_or_else(|error| panic!("{error}"))
+}
+
+fn text(output: &Output) -> String {
+    format!(
+        "{}{}",
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr)
+    )
+}
+
+fn formats_without_a_diff_program(files: usize) {
+    let dir = tempfile::tempdir().unwrap_or_else(|error| panic!("{error}"));
+    let output = rasp(dir.path(), "/nonexistent", files, &["fmt"]);
+    assert!(output.status.success(), "{}", text(&output));
+    for index in 0..files {
+        let formatted = std::fs::read_to_string(dir.path().join(format!("project/{index}.proto")))
+            .unwrap_or_else(|error| panic!("{error}"));
+        assert_eq!(formatted, "syntax = \"proto3\";\n");
+    }
+}
+
+#[test]
+fn a_proto_file_is_formatted_without_a_diff_program() {
+    formats_without_a_diff_program(1);
+}
+
+#[test]
+fn many_proto_files_are_formatted_without_a_diff_program() {
+    formats_without_a_diff_program(3);
+}
+
+#[test]
+fn proto_files_are_linted_without_a_writable_home() {
+    let dir = tempfile::tempdir().unwrap_or_else(|error| panic!("{error}"));
+    let path = std::env::var("PATH").unwrap_or_else(|error| panic!("{error}"));
+    let output = rasp(dir.path(), &path, 1, &["lint", "0.proto"]);
+    assert!(output.status.success(), "{}", text(&output));
+}

@@ -1,15 +1,17 @@
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::path::{Path, PathBuf};
-use std::sync::LazyLock;
+use std::process::Output;
+use std::sync::{LazyLock, OnceLock};
 
 use anyhow::{Context as _, Result, anyhow, bail};
+use etcetera::BaseStrategy as _;
 use rayon::prelude::*;
 use regex::Regex;
 use serde::Deserialize;
 
 use super::lint_cache::Linted;
 use super::managed::{Archive, Asset, Tool};
-use super::{FileFailure, Found, run_tool};
+use super::{FileFailure, Found, run_tool_with};
 use crate::diagnostic::Severity;
 
 pub(crate) static BUF: Tool = Tool {
@@ -59,14 +61,82 @@ pub(crate) fn is_proto(name: &str) -> bool {
     name.rsplit_once('.').is_some_and(|(_, ext)| ext == "proto")
 }
 
+fn run(
+    args: &[String],
+    stdin: Option<&str>,
+    dir: Option<&Path>,
+    limits: crate::child::Limits,
+) -> Result<Output> {
+    static SETTINGS: OnceLock<Vec<(&str, PathBuf)>> = OnceLock::new();
+    let binary = BUF.binary()?;
+    let settings: Vec<(&str, &Path)> = SETTINGS
+        .get_or_init(|| settings(&binary))
+        .iter()
+        .map(|(name, value)| (*name, value.as_path()))
+        .collect();
+    run_tool_with(&BUF, args, &settings, stdin, dir, limits)
+}
+
+fn settings(binary: &Path) -> Vec<(&'static str, PathBuf)> {
+    let installed = BUF.installed_path().ok();
+    let Some(own) = installed.as_deref().and_then(Path::parent) else {
+        return Vec::new();
+    };
+    let mut settings = Vec::new();
+    settings.extend(path_with_diff(binary, &own.join("path")).map(|path| ("PATH", path)));
+    if std::env::var_os("BUF_CACHE_DIR").is_none() {
+        let user = etcetera::choose_base_strategy()
+            .ok()
+            .map(|base| base.cache_dir().join("buf"));
+        settings.extend(
+            user.into_iter()
+                .chain([own.join("cache")])
+                .find(|dir| writable(dir))
+                .map(|dir| ("BUF_CACHE_DIR", dir)),
+        );
+    }
+    settings
+}
+
+fn path_with_diff(binary: &Path, folder: &Path) -> Option<PathBuf> {
+    let name = format!("diff{}", std::env::consts::EXE_SUFFIX);
+    let mut folders: Vec<PathBuf> = std::env::var_os("PATH")
+        .iter()
+        .flat_map(std::env::split_paths)
+        .collect();
+    if folders.iter().any(|dir| dir.join(&name).is_file()) {
+        return None;
+    }
+    if !folder.join(&name).is_file() {
+        stand_in(binary, folder, &name).ok()?;
+    }
+    folders.push(folder.to_path_buf());
+    std::env::join_paths(folders).ok().map(PathBuf::from)
+}
+
+fn stand_in(binary: &Path, folder: &Path, name: &str) -> std::io::Result<()> {
+    std::fs::create_dir_all(folder)?;
+    let target = folder.join(name);
+    if std::fs::hard_link(binary, &target).is_ok() || target.is_file() {
+        return Ok(());
+    }
+    let staging = tempfile::tempdir_in(folder)?;
+    let copy = staging.path().join(name);
+    _ = std::fs::copy(binary, &copy)?;
+    std::fs::rename(copy, target)
+}
+
+fn writable(dir: &Path) -> bool {
+    std::fs::create_dir_all(dir).is_ok() && tempfile::tempfile_in(dir).is_ok()
+}
+
 pub(crate) fn format(path: &Path, text: &str) -> Result<String> {
     let name = path.file_name().context("proto file has no name")?;
     let args = [
         "format".to_owned(),
         format!("--stdin-filepath={}", name.to_string_lossy()),
     ];
-    let output = run_tool(
-        &BUF,
+    let output = run(
         &args,
         Some(text),
         path.parent(),
@@ -109,8 +179,7 @@ fn format_together(files: &[(&Path, &str)]) -> Result<HashMap<usize, String>> {
         if left.len() < 2 {
             break;
         }
-        let output = run_tool(
-            &BUF,
+        let output = run(
             &["format", "--write", "."].map(str::to_owned),
             None,
             Some(dir.path()),
@@ -262,8 +331,7 @@ type Outcome<T> = std::result::Result<T, String>;
 fn annotate(dir: &Path, only: &[String], files: usize) -> Result<Outcome<Vec<Annotation>>> {
     let mut args = vec!["lint".to_owned(), "--error-format=json".to_owned()];
     args.extend(only.iter().map(|file| format!("--path={file}")));
-    let run = run_tool(
-        &BUF,
+    let run = run(
         &args,
         None,
         Some(dir),
