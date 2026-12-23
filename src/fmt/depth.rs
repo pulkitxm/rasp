@@ -1178,11 +1178,7 @@ impl<'b> Script<'b> {
                 self.clear([LABEL, UNARY, MEMBER, ANGLE]);
                 self.operator();
             }
-            Word::Extends => {
-                self.clear([MEMBER, ANGLE]);
-                self.bump(UNARY);
-                self.operator();
-            }
+            Word::Extends => self.nested_operator(0),
             Word::Cast => {
                 self.clear([UNARY, ANGLE]);
                 self.bump(MEMBER);
@@ -1371,12 +1367,7 @@ impl<'b> Script<'b> {
                 self.index += 1;
                 self.bump(UNARY);
             }
-            b'*' if next == Some(b'*') => {
-                self.index += 2;
-                self.clear([MEMBER, ANGLE]);
-                self.bump(UNARY);
-                self.operator();
-            }
+            b'*' if next == Some(b'*') => self.nested_operator(2),
             b':' => self.colon(),
             _ if byte.is_ascii_alphanumeric()
                 || matches!(byte, b'_' | b'$' | b'#' | b'@')
@@ -1391,6 +1382,13 @@ impl<'b> Script<'b> {
                 self.operator();
             }
         }
+    }
+
+    fn nested_operator(&mut self, length: usize) {
+        self.index += length;
+        self.clear([MEMBER, ANGLE]);
+        self.bump(UNARY);
+        self.operator();
     }
 
     fn colon(&mut self) {

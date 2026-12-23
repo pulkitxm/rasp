@@ -9,6 +9,7 @@ use oxc_diagnostics::DiagnosticSender;
 use crate::{DirectivesStore, Linter, RuleTimingStore, suppression::DiffManager};
 
 mod runtime;
+mod switches;
 use runtime::Runtime;
 pub use runtime::{OsFileSystem, RuntimeFileSystem, refuse_scripts_with};
 #[derive(Clone)]

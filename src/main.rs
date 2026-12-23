@@ -37,6 +37,7 @@ mod jvm_package;
 mod lang;
 mod loc;
 mod migrate;
+mod nesting;
 mod output;
 #[cfg(feature = "js")]
 mod oxlint;

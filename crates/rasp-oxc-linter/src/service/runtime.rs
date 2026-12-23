@@ -35,7 +35,7 @@ use crate::{
     suppression::DiffManager,
 };
 
-use super::LintServiceOptions;
+use super::{LintServiceOptions, switches::too_many_cases};
 
 type ModulesByPath =
     papaya::HashMap<Arc<OsStr>, SmallVec<[Arc<ModuleRecord>; 1]>, BuildHasherDefault<FxHasher>>;
@@ -1487,7 +1487,7 @@ impl Runtime {
         let section = section_source.start as usize..section_source.end as usize;
         if let Some(refuse) = REFUSE_SCRIPT.get()
             && let Some(reason) =
-                refuse(&source.as_bytes()[section], section_source.source_type.is_jsx())
+                refuse(&source.as_bytes()[section.clone()], section_source.source_type.is_jsx())
         {
             return Err(vec![OxcDiagnostic::error(reason).with_label(Span::empty(0))]);
         }
@@ -1507,6 +1507,10 @@ impl Runtime {
 
         if !ret.diagnostics.is_empty() {
             return Err(if ret.is_flow_language { vec![] } else { ret.diagnostics.into() });
+        }
+
+        if let Some(diagnostic) = too_many_cases(&source.as_bytes()[section], &ret.program) {
+            return Err(vec![diagnostic]);
         }
 
         let semantic_ret = SemanticBuilder::new_linter()

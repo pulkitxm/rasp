@@ -31,16 +31,17 @@ fn resolver(conditions: &[&str]) -> Resolver {
 }
 
 pub(super) fn evaluate(path: &Path) -> Result<Value> {
-    Modules::default()
-        .load(path, &Want::Default)
+    load(path)
+}
+
+fn load(path: &Path) -> Result<Value> {
+    super::on_large_stack(|| Modules::default().load(path, &Want::Default))?
         .map(|value| value.unwrap_or(Value::Null))
 }
 
 pub(super) fn evaluate_external(config: &Path, spec: &str) -> Result<Value> {
     let target = resolve(config, spec, &REQUIRE).or_else(|_| resolve(config, spec, &IMPORT))?;
-    Modules::default()
-        .load(&target, &Want::Default)
-        .map(|value| value.unwrap_or(Value::Null))
+    load(&target)
 }
 
 fn resolve(from: &Path, spec: &str, resolver: &Resolver) -> Result<PathBuf> {
@@ -245,6 +246,10 @@ impl Modules {
     fn module(&mut self, path: &Path, text: &str, want: &Want) -> Result<Option<Value>> {
         let allocator = Allocator::default();
         let source_type = SourceType::from_path(path).unwrap_or_default();
+        if let Some(reason) = crate::nesting::script_too_deep(text.as_bytes(), source_type.is_jsx())
+        {
+            bail!("{} is {reason}", path.display());
+        }
         let parsed = Parser::new(&allocator, text, source_type).parse();
         if let Some(error) = parsed.diagnostics.first() {
             bail!("{error}");

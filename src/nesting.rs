@@ -7,9 +7,17 @@ const STACK_OF_A_BRACKET: usize = 2400;
 const STACK_OF_AN_OPERATOR: usize = 1100;
 const STACK_OF_A_LETTER: usize = 100;
 
-pub(super) fn too_deep(script: &[u8], jsx: bool) -> Option<String> {
-    let deep = nesting(script, jsx) > MAX_NESTING;
-    deep.then(|| format!("nested more than {MAX_NESTING} levels deep, too deep to lint"))
+pub(crate) fn script_too_deep(script: &[u8], jsx: bool) -> Option<String> {
+    (nesting(script, jsx) > MAX_NESTING).then(|| reason(MAX_NESTING))
+}
+
+pub(crate) fn python_too_deep(source: &str) -> Option<String> {
+    (depth::nesting(source, depth::Syntax::Python) > depth::MAX_NESTING)
+        .then(|| reason(depth::MAX_NESTING))
+}
+
+fn reason(levels: usize) -> String {
+    format!("nested more than {levels} levels deep")
 }
 
 fn nesting(script: &[u8], jsx: bool) -> usize {

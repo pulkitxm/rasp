@@ -1,0 +1,121 @@
+#![cfg(all(feature = "js", feature = "python"))]
+
+use std::path::Path;
+use std::process::Command;
+
+const DEPTH: usize = 60_000;
+
+fn deadcode(root: &Path, args: &[&str]) -> (Option<i32>, String) {
+    let output = Command::new(env!("CARGO_BIN_EXE_rasp"))
+        .arg("deadcode")
+        .args(args)
+        .current_dir(root)
+        .env_remove("GITHUB_ACTIONS")
+        .output()
+        .unwrap();
+    let text = [&output.stdout, &output.stderr].map(|text| String::from_utf8_lossy(text));
+    (output.status.code(), text.concat())
+}
+
+fn write(root: &Path, files: &[(&str, &str)]) {
+    std::fs::create_dir_all(root.join(".git")).unwrap();
+    for (file, text) in files {
+        std::fs::write(root.join(file), text).unwrap();
+    }
+}
+
+#[test]
+fn scripts_that_are_too_deep_stop_the_analysis_before_anything_is_removed() {
+    let wrap = |open: &str, inner: &str, close: &str| {
+        format!("{}{inner}{};\n", open.repeat(DEPTH), close.repeat(DEPTH))
+    };
+    for deep in [
+        wrap("[", "1", "]"),
+        wrap("(", "a", ")"),
+        format!("a{};\n", ".b()".repeat(DEPTH)),
+        "`${".repeat(DEPTH),
+    ] {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        let used = "export const used = 1;\n";
+        write(
+            root,
+            &[
+                ("package.json", "{\"name\":\"a\",\"main\":\"index.js\"}\n"),
+                ("index.js", "import \"./deep.js\";\n"),
+                (
+                    "deep.js",
+                    &format!("import {{ used }} from \"./used.js\";\nused;\n{deep}"),
+                ),
+                ("used.js", used),
+            ],
+        );
+        let (code, text) = deadcode(root, &["--fix", "--allow-remove-files"]);
+        assert_eq!(code, Some(2), "{text}");
+        assert!(
+            text.contains("deep.js is nested more than 20000 levels deep, too deep to analyze"),
+            "{text}"
+        );
+        assert_eq!(std::fs::read_to_string(root.join("used.js")).unwrap(), used);
+    }
+}
+
+#[test]
+fn python_that_is_too_deep_stops_the_analysis() {
+    for deep in [
+        format!("x = {}1{}\n", "[".repeat(DEPTH), "]".repeat(DEPTH)),
+        format!("x = a{}\n", ".b()".repeat(DEPTH)),
+        format!("x: \"{}a{}\"\n", "a[".repeat(DEPTH), "]".repeat(DEPTH)),
+    ] {
+        let dir = tempfile::tempdir().unwrap();
+        write(
+            dir.path(),
+            &[
+                (
+                    "pyproject.toml",
+                    "[project]\nname = \"a\"\nversion = \"1\"\n",
+                ),
+                ("deep.py", &deep),
+            ],
+        );
+        let (code, text) = deadcode(dir.path(), &[]);
+        assert_eq!(code, Some(2), "{text}");
+        assert!(
+            text.contains("deep.py is nested more than 1000 levels deep, too deep to analyze"),
+            "{text}"
+        );
+    }
+}
+
+#[test]
+fn a_python_import_is_found_at_its_line_and_column() {
+    let dir = tempfile::tempdir().unwrap();
+    write(
+        dir.path(),
+        &[
+            (
+                "pyproject.toml",
+                "[project]\nname = \"a\"\nversion = \"1\"\ndependencies = []\n",
+            ),
+            (
+                "a.py",
+                "s = \"\u{e9}\"; import first\r\n\r\nif s:\r\n    import second, third\r\nimport fourth # deptry: ignore\r\nimport fifth",
+            ),
+        ],
+    );
+    let (_, text) = deadcode(dir.path(), &["--reporter", "compact"]);
+    let found: Vec<&str> = text
+        .lines()
+        .filter(|line| line.contains("DEP001"))
+        .collect();
+    let expected = [
+        ("1:18", "first"),
+        ("4:12", "second"),
+        ("4:20", "third"),
+        ("6:8", "fifth"),
+    ]
+    .map(|(at, name)| {
+        format!("a.py:{at}: DEP001 '{name}' imported but missing from the dependency definitions")
+    });
+    assert_eq!(found, expected, "{text}");
+}

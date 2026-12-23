@@ -10,7 +10,6 @@ use oxlint::cli::{
 };
 
 mod config;
-mod nesting;
 
 #[derive(Debug)]
 pub(crate) struct Invocation {
@@ -173,9 +172,13 @@ pub(crate) fn run_into(invocation: Invocation, out: &mut Vec<u8>) -> Result<u8> 
     Ok(u8::from(result.report() != ExitCode::SUCCESS))
 }
 
+fn too_deep(script: &[u8], jsx: bool) -> Option<String> {
+    crate::nesting::script_too_deep(script, jsx).map(|reason| format!("{reason}, too deep to lint"))
+}
+
 fn runner(command: LintCommand) -> CliRunner {
     skip_files_with(crate::skipped::too_large);
-    oxc_linter::refuse_scripts_with(nesting::too_deep);
+    oxc_linter::refuse_scripts_with(too_deep);
     CliRunner::new(command, None)
 }
 

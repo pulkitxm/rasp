@@ -321,7 +321,7 @@ pub(crate) fn run() -> Result<ExitCode> {
         Some(Command::Run(args)) => pipeline::run(&args),
         Some(Command::Plan(args)) => pipeline::plan(&args),
         Some(Command::Tasks) => pipeline::list(),
-        Some(Command::Deadcode(args)) => crate::deadcode::run(&args),
+        Some(Command::Deadcode(args)) => fmt::on_large_stacks(|| crate::deadcode::run(&args))?,
         Some(Command::Doctor(args)) => crate::doctor::run(&args),
         Some(Command::Cache {
             command: CacheCommand::Clean { all },
@@ -329,7 +329,7 @@ pub(crate) fn run() -> Result<ExitCode> {
         Some(Command::Cache {
             command: CacheCommand::Stats { all, json },
         }) => cache_stats(all, json),
-        Some(Command::I18n { command }) => i18n::command(command),
+        Some(Command::I18n { command }) => fmt::on_large_stacks(|| i18n::command(command))?,
         Some(Command::Audit { command }) => crate::audit::command(command),
     }
 }

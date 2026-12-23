@@ -1,4 +1,4 @@
-use super::{HARMLESS_NESTING, MAX_NESTING, nesting, start_of_the_rest, too_deep};
+use super::{HARMLESS_NESTING, MAX_NESTING, nesting, script_too_deep, start_of_the_rest};
 use crate::fmt::depth;
 
 const FUNCTION: &str =
@@ -10,7 +10,7 @@ fn the_end_of_an_ordinary_file_is_not_read_again() {
         let text = FUNCTION.repeat(functions);
         let start = start_of_the_rest(text.as_bytes());
         assert!(text.len() - start >= text.len().min(100_000), "{functions}");
-        assert_eq!(too_deep(text.as_bytes(), false), None, "{functions}");
+        assert_eq!(script_too_deep(text.as_bytes(), false), None, "{functions}");
     }
 }
 
@@ -37,7 +37,7 @@ fn deep_scripts_are_found_wherever_the_depth_starts() {
     ] {
         let start: String = text.chars().take(40).collect();
         assert_eq!(
-            too_deep(text.as_bytes(), false).is_some(),
+            script_too_deep(text.as_bytes(), false).is_some(),
             expected,
             "{start}"
         );

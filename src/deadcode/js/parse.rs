@@ -290,6 +290,15 @@ fn starts_at_module_scope(expression: &Expression<'_>) -> bool {
     }
 }
 
+fn shallow<'s>(path: &Path, source: &'s str) -> &'s str {
+    let jsx = source_type(path).is_jsx();
+    let Some(reason) = crate::nesting::script_too_deep(source.as_bytes(), jsx) else {
+        return source;
+    };
+    crate::deadcode::too_deep(path, &reason);
+    ""
+}
+
 pub(crate) fn is_module(path: &Path, raw: &str) -> bool {
     if path
         .extension()
@@ -298,6 +307,7 @@ pub(crate) fn is_module(path: &Path, raw: &str) -> bool {
         return true;
     }
     let allocator = Allocator::default();
+    let raw = shallow(path, raw);
     let ret = Parser::new(&allocator, raw, source_type(path)).parse();
     ret.program.body.iter().any(|statement| match statement {
         Statement::VariableDeclaration(declaration) => declaration
@@ -313,9 +323,10 @@ pub(crate) fn is_module(path: &Path, raw: &str) -> bool {
 pub(crate) fn parse(path: &Path, raw: &str, strings: bool) -> Module {
     let source = script_source(path, raw);
     let allocator = Allocator::default();
-    let ret = Parser::new(&allocator, &source, source_type(path)).parse();
+    let source = shallow(path, &source);
+    let ret = Parser::new(&allocator, source, source_type(path)).parse();
     let mut module = Module {
-        lines: line_starts(&source),
+        lines: line_starts(source),
         ..Module::default()
     };
     let program = &ret.program;
@@ -327,8 +338,8 @@ pub(crate) fn parse(path: &Path, raw: &str, strings: bool) -> Module {
         collect_strings: strings,
     };
     collector.visit_program(program);
-    references(program, &source, &mut module);
-    declarations(program, &source, &mut module, &collector.uses);
+    references(program, source, &mut module);
+    declarations(program, source, &mut module, &collector.uses);
     module.imports.extend(collector.imports);
     module.globs = collector.globs;
     for import in module.imports.extract_if(.., |i| {
@@ -1194,6 +1205,7 @@ impl<'a> Visit<'a> for Collector<'a> {
 
 pub(crate) fn config_object(path: &Path, source: &str) -> Option<Json> {
     let allocator = Allocator::default();
+    let source = shallow(path, source);
     let ret = Parser::new(&allocator, source, source_type(path)).parse();
     let program = &ret.program;
     let mut constants: HashMap<&str, &Expression<'_>> = HashMap::new();

@@ -431,6 +431,9 @@ fn is_fragment(code: &str) -> bool {
         return false;
     }
     let code = &*ruff_python_trivia::textwrap::dedent(code);
+    if crate::nesting::python_too_deep(code).is_some() {
+        return false;
+    }
     ruff_python_parser::parse_module(code).is_ok_and(|parsed| {
         parsed.syntax().body.iter().any(|statement| {
             let value = match statement {

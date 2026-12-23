@@ -401,6 +401,11 @@ mod jsx {
     ) -> anyhow::Result<Vec<Candidate>> {
         let allocator = Allocator::default();
         let source_type = SourceType::from_path(path).unwrap_or_default();
+        if let Some(reason) =
+            crate::nesting::script_too_deep(source.as_bytes(), source_type.is_jsx())
+        {
+            anyhow::bail!("{} is {reason}", path.display());
+        }
         let parsed = Parser::new(&allocator, source, source_type).parse();
         if !parsed.diagnostics.is_empty() && parsed.program.body.is_empty() {
             anyhow::bail!("cannot parse {}", path.display());
