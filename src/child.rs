@@ -1,15 +1,20 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::io::{BufReader, ErrorKind, Read, Write as _};
 use std::path::{Path, PathBuf};
-use std::process::{Child, ChildStdin, ChildStdout, Command, ExitStatus, Output, Stdio};
+use std::process::{
+    Child, ChildStderr, ChildStdin, ChildStdout, Command, ExitStatus, Output, Stdio,
+};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::sync::{Mutex, OnceLock, PoisonError, RwLock, RwLockReadGuard, RwLockWriteGuard};
+use std::sync::{
+    Mutex, MutexGuard, OnceLock, PoisonError, RwLock, RwLockReadGuard, RwLockWriteGuard,
+    TryLockError,
+};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
 use crate::process_tree::ProcessTree;
 #[cfg(unix)]
-use crate::process_tree::{kill_group, signal};
+use crate::process_tree::{ask_to_end, kill_group, signal};
 
 const SPAWNED: &str = "RASP_SPAWNED_BY_RASP";
 
@@ -147,7 +152,7 @@ static RUNNING: Mutex<BTreeMap<u64, Running>> = Mutex::new(BTreeMap::new());
 
 static UNLIMITED: Mutex<BTreeSet<u32>> = Mutex::new(BTreeSet::new());
 
-static DETACHED: Mutex<BTreeSet<PathBuf>> = Mutex::new(BTreeSet::new());
+static COMPANIONS: Mutex<BTreeMap<u32, PathBuf>> = Mutex::new(BTreeMap::new());
 
 static PEAKS: Mutex<BTreeMap<String, u64>> = Mutex::new(BTreeMap::new());
 
@@ -233,13 +238,6 @@ pub(crate) fn configure(limits: crate::config::Limits) {
 }
 
 impl Limits {
-    pub(crate) const fn time(limit: Duration) -> Self {
-        Self {
-            time: Some(limit),
-            memory: None,
-        }
-    }
-
     pub(crate) fn per_file(files: usize) -> Self {
         let configured = LIMITS.get().copied().unwrap_or_default();
         let files = u32::try_from(files.max(1)).unwrap_or(u32::MAX);
@@ -747,38 +745,154 @@ fn release(slot: u64) {
     );
 }
 
+fn unused_folder() -> PathBuf {
+    use std::hash::{BuildHasher as _, Hasher as _};
+    let random = std::hash::RandomState::new().build_hasher().finish();
+    let name = format!("rasp-{:08x}", random >> 32_u32);
+    let usual = std::env::temp_dir();
+    let short = Path::new("/tmp").join(&name);
+    if cfg!(unix)
+        && usual.as_os_str().len() > LONGEST_TEMPORARY
+        && private_folder(&short).is_ok()
+        && std::fs::remove_dir(&short).is_ok()
+    {
+        return short;
+    }
+    usual.join(name)
+}
+
+#[cfg(unix)]
+pub(crate) fn private_folder(path: &Path) -> std::io::Result<()> {
+    use std::os::unix::fs::DirBuilderExt as _;
+    std::fs::DirBuilder::new().mode(0o700).create(path)
+}
+
+#[cfg(not(unix))]
+pub(crate) fn private_folder(path: &Path) -> std::io::Result<()> {
+    std::fs::DirBuilder::new().create(path)
+}
+
+const LONGEST_TEMPORARY: usize = 40;
+
+const TIDY_WITHIN: Duration = Duration::from_secs(5);
+
+fn let_them_tidy(companions: &[(u32, &Path)]) {
+    let mut left: Vec<(sysinfo::Pid, &Path, usize)> = companions
+        .iter()
+        .map(|(id, folder)| (sysinfo::Pid::from_u32(*id), *folder, 0))
+        .collect();
+    let mut system = sysinfo::System::new();
+    let started = Instant::now();
+    while started.elapsed() < TIDY_WITHIN {
+        let pids: Vec<sysinfo::Pid> = left.iter().map(|(pid, ..)| *pid).collect();
+        _ = system.refresh_processes_specifics(
+            sysinfo::ProcessesToUpdate::Some(&pids),
+            true,
+            sysinfo::ProcessRefreshKind::nothing().without_tasks(),
+        );
+        left.retain_mut(|(pid, folder, gone)| {
+            *gone = if folder.exists() { 0 } else { *gone + 1 };
+            *gone < GONE_FOR
+                && system
+                    .process(*pid)
+                    .is_some_and(|process| process.status() != sysinfo::ProcessStatus::Zombie)
+        });
+        if left.is_empty() {
+            break;
+        }
+        thread::sleep(CLEAR_EVERY);
+    }
+}
+
+const CLEAR_WITHIN: Duration = Duration::from_secs(10);
+
+const CLEAR_EVERY: Duration = Duration::from_millis(25);
+
+const GONE_FOR: usize = 4;
+
+const LONGEST_END: Duration = Duration::from_secs(20);
+
+fn clear(folder: &Path) {
+    let started = Instant::now();
+    let mut gone = 0;
+    while gone < GONE_FOR && started.elapsed() < CLEAR_WITHIN {
+        if let Err(error) = std::fs::remove_dir_all(folder)
+            && error.kind() == ErrorKind::NotFound
+            && !folder.exists()
+        {
+            gone += 1;
+        } else {
+            gone = 0;
+        }
+        if gone < GONE_FOR {
+            thread::sleep(CLEAR_EVERY);
+        }
+    }
+}
+
 #[derive(Debug)]
-pub(crate) struct PidFolder(PathBuf);
+pub(crate) struct Companion {
+    tree: ProcessTree,
+    scratch: PathBuf,
+    requests: Option<ChildStdin>,
+}
 
-impl PidFolder {
-    pub(crate) fn watch(dir: &Path) -> Self {
-        _ = DETACHED
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .insert(dir.to_path_buf());
-        Self(dir.to_path_buf())
+impl Companion {
+    pub(crate) fn start(
+        command: impl FnOnce(&Path) -> std::io::Result<Command>,
+    ) -> std::io::Result<Self> {
+        watch_signals();
+        let _starting = STARTING.pass();
+        let mut companions = COMPANIONS.lock().unwrap_or_else(PoisonError::into_inner);
+        let scratch = unused_folder();
+        let mut command = command(&scratch)?;
+        let tree = crate::tools::managed::spawn(
+            command
+                .stdin(Stdio::piped())
+                .stdout(Stdio::piped())
+                .stderr(Stdio::piped()),
+        )
+        .inspect_err(|_| drop(std::fs::remove_dir_all(&scratch)))?;
+        #[cfg(windows)]
+        tree.keep_background_processes();
+        drop(companions.insert(tree.id(), scratch.clone()));
+        drop(companions);
+        Ok(Self {
+            tree,
+            scratch,
+            requests: None,
+        })
+    }
+
+    pub(crate) fn pipes(&mut self) -> Option<(ChildStdout, ChildStderr)> {
+        self.requests = self.tree.take_stdin();
+        self.tree.take_stdout().zip(self.tree.take_stderr())
+    }
+
+    pub(crate) fn ask(&mut self, request: &[u8]) -> std::io::Result<()> {
+        let requests = self.requests.as_mut().ok_or(ErrorKind::BrokenPipe)?;
+        requests.write_all(request)?;
+        requests.flush()
+    }
+
+    pub(crate) fn end(&mut self) {
+        let mut companions = COMPANIONS.lock().unwrap_or_else(PoisonError::into_inner);
+        if companions.remove(&self.tree.id()).is_some() {
+            drop(self.requests.take());
+            #[cfg(unix)]
+            ask_to_end(self.tree.id());
+            let_them_tidy(&[(self.tree.id(), &self.scratch)]);
+            self.tree.kill();
+            clear(&self.scratch);
+        }
+        drop(companions);
     }
 }
 
-impl Drop for PidFolder {
+impl Drop for Companion {
     fn drop(&mut self) {
-        end_detached(&self.0);
-        _ = DETACHED
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .remove(&self.0);
+        self.end();
     }
-}
-
-fn end_detached(dir: &Path) {
-    let Ok(entries) = std::fs::read_dir(dir) else {
-        return;
-    };
-    entries
-        .filter_map(|entry| std::fs::read_to_string(entry.ok()?.path().join("chrome.pid")).ok())
-        .filter_map(|pid| pid.trim().parse().ok())
-        .filter(|pid| *pid > 1)
-        .for_each(kill_group);
 }
 
 #[cfg(windows)]
@@ -825,7 +939,21 @@ fn kill_group(id: u32) {
     );
 }
 
-pub(crate) fn end_all() {
+pub(crate) type Ended = Option<MutexGuard<'static, BTreeMap<u32, PathBuf>>>;
+
+fn companions_within(patience: Duration) -> Ended {
+    let asked = Instant::now();
+    loop {
+        match COMPANIONS.try_lock() {
+            Ok(companions) => return Some(companions),
+            Err(TryLockError::Poisoned(companions)) => return Some(companions.into_inner()),
+            Err(TryLockError::WouldBlock) if asked.elapsed() >= patience => return None,
+            Err(TryLockError::WouldBlock) => thread::sleep(Duration::from_millis(1)),
+        }
+    }
+}
+
+pub(crate) fn end_all() -> Ended {
     if let Ok(running) = RUNNING.lock() {
         running
             .values()
@@ -835,12 +963,19 @@ pub(crate) fn end_all() {
     if let Ok(running) = UNLIMITED.lock() {
         kill_families(&running);
     }
-    if let Ok(folders) = DETACHED.lock() {
-        for folder in folders.iter() {
-            end_detached(folder);
-            drop(std::fs::remove_dir_all(folder));
-        }
+    let companions = companions_within(LONGEST_END)?;
+    #[cfg(unix)]
+    {
+        companions.keys().copied().for_each(ask_to_end);
+        let all: Vec<(u32, &Path)> = companions
+            .iter()
+            .map(|(id, folder)| (*id, folder.as_path()))
+            .collect();
+        let_them_tidy(&all);
     }
+    companions.keys().copied().for_each(kill_group);
+    companions.values().for_each(|folder| clear(folder));
+    Some(companions)
 }
 
 #[cfg(not(unix))]
@@ -988,9 +1123,10 @@ pub(crate) fn watch_signals() {
             .spawn(move || {
                 if let Some(signal) = signals.forever().next() {
                     let _idle = STARTING.close(LONGEST_START_AT_AN_END);
-                    end_all();
+                    let ended = end_all();
                     let _written = rasp_write::wait_and_block();
                     drop(signal_hook::low_level::emulate_default_handler(signal));
+                    drop(ended);
                 }
             });
         for signal in ending().iter().copied() {

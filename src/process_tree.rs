@@ -68,6 +68,11 @@ pub(crate) fn kill_group(id: u32) {
     }
 }
 
+#[cfg(unix)]
+pub(crate) fn ask_to_end(id: u32) {
+    signal(id, nix::sys::signal::Signal::SIGTERM);
+}
+
 #[cfg(windows)]
 #[derive(Debug)]
 pub(crate) struct ProcessTree {
@@ -162,7 +167,7 @@ impl ProcessTree {
         drop(self.leader.inner_mut().wait());
     }
 
-    fn keep_background_processes(&self) {
+    pub(crate) fn keep_background_processes(&self) {
         drop(
             self.ends_with_rasp
                 .set_extended_limit_info(&win32job::ExtendedLimitInfo::new()),

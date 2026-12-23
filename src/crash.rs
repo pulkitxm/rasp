@@ -157,7 +157,7 @@ fn crashed(info: &PanicHookInfo<'_>) {
     let _idle = crate::child::stop_starting();
     let written = rasp_write::block_within(LONGEST_WRITE);
     crate::progress::stop();
-    crate::child::end_all();
+    let _ended = crate::child::end_all();
     remove_folders();
     #[cfg(feature = "python")]
     crate::ruff_capture::restore_stdout();
