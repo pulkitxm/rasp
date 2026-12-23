@@ -19,6 +19,7 @@ for arch in x86_64 aarch64; do
 done
 install -m 644 "$root/LICENSE" "$root/THIRD-PARTY-LICENSES.txt" "$source"
 tar -C "$work" --sort=name --mtime=@0 --owner=0 --group=0 --numeric-owner -cJf "$work/rasp_$version.orig.tar.xz" "rasp-$version"
+python3 "$root/scripts/check-notices.py" "$work/rasp_$version.orig.tar.xz"
 cp "$work/rasp_$version.orig.tar.xz" "$out/"
 
 mkdir -p "$source/debian/source"
@@ -56,6 +57,9 @@ override_dh_auto_test:
 override_dh_strip:
 
 override_dh_dwz:
+
+override_dh_compress:
+	dh_compress -XTHIRD-PARTY-LICENSES.txt
 
 override_dh_auto_install:
 	install -D -m 0755 bin/$(DEB_HOST_GNU_CPU)/rasp debian/rasp/usr/bin/rasp

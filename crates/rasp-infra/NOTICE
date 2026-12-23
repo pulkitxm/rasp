@@ -38,7 +38,7 @@ except these, which are under the BSD 3-Clause License (see LICENSE-BSD-3-CLAUSE
   the version that buf v1.76.0 is built with
   https://github.com/golang/go
   Copyright 2009 The Go Authors.
-- `src/buf/cel/antlr`, from the Go runtime of ANTLR 4.13.1
+- `src/buf/cel/antlr`, except `table.rs` which comes from cel-go, from the Go runtime of ANTLR 4.13.1
   https://github.com/antlr4-go/antlr
   commit 4d7e18847d8881a176db3d7cca909e3f3942a05f
   Copyright (c) 2012-2023 The ANTLR Project.

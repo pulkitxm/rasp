@@ -250,17 +250,12 @@ def by_repository(repository):
 
 
 def derived_headers(crate):
-    headers = {}
-    for path in sorted(crate.glob("src/**/*.rs")):
+    headers = set()
+    for path in crate.glob("src/**/*.rs"):
         block = DERIVED.match(path.read_text("utf-8"))
         if block and "derived from" in block.group(1).lower():
-            headers.setdefault(block.group(1).strip(), []).append(
-                path.relative_to(crate).as_posix()
-            )
-    return "\n\n".join(
-        "\n".join([header, *(f"    {file}" for file in files)])
-        for header, files in sorted(headers.items(), key=lambda item: item[1])
-    )
+            headers.add(block.group(1).strip())
+    return "\n\n".join(sorted(headers))
 
 
 class Notices:

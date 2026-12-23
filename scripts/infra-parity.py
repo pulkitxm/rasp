@@ -717,7 +717,15 @@ def main():
     parser.add_argument(
         "work",
         type=pathlib.Path,
+        nargs="?",
         help="folder for the repositories and the results of the official tools",
+    )
+    parser.add_argument(
+        "--merge",
+        type=pathlib.Path,
+        nargs="+",
+        metavar="REPORT",
+        help="only add up the reports of several runs",
     )
     parser.add_argument(
         "--rasp", type=pathlib.Path, default=HERE.parent / "target/debug/rasp"
@@ -742,6 +750,10 @@ def main():
         "--report", type=pathlib.Path, help="where to write every difference as JSON"
     )
     options = parser.parse_args()
+    if options.merge:
+        return merge(options.merge)
+    if not options.work:
+        parser.error("the work folder is required")
     tools = {
         name: pathlib.Path(
             os.environ.get(f"RASP_PARITY_{name.upper()}")
@@ -798,6 +810,23 @@ def main():
         if options.report:
             options.report.write_text(json.dumps(reports, indent=1))
     return 1 if broken else 0
+
+
+def merge(paths):
+    reports = [report for path in paths for report in json.loads(path.read_text())]
+    summarize(reports)
+    expected = len(corpus())
+    print(f"compared {len(reports)} of {expected} repositories")
+    broken = sum(
+        report[part]["counts"].get(name, 0)
+        for report in reports
+        for part, name in (
+            ("format", "rasp crashes"),
+            ("format", "unstable"),
+            ("lint", "rasp crashes"),
+        )
+    )
+    return 1 if broken or len(reports) != expected else 0
 
 
 def summarize(reports):

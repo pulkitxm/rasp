@@ -2768,8 +2768,8 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 ----------------------------------------------------------------------------
 
-The files under src/buf/cel/antlr are derived from the Go runtime of ANTLR
-(https://github.com/antlr4-go/antlr).
+The files under src/buf/cel/antlr, except table.rs which comes from cel-go, are
+derived from the Go runtime of ANTLR (https://github.com/antlr4-go/antlr).
 
 Copyright (c) 2012-2023 The ANTLR Project. All rights reserved.
 
@@ -2846,7 +2846,7 @@ except these, which are under the BSD 3-Clause License (see LICENSE-BSD-3-CLAUSE
   the version that buf v1.76.0 is built with
   https://github.com/golang/go
   Copyright 2009 The Go Authors.
-- `src/buf/cel/antlr`, from the Go runtime of ANTLR 4.13.1
+- `src/buf/cel/antlr`, except `table.rs` which comes from cel-go, from the Go runtime of ANTLR 4.13.1
   https://github.com/antlr4-go/antlr
   commit 4d7e18847d8881a176db3d7cca909e3f3942a05f
   Copyright (c) 2012-2023 The ANTLR Project.
@@ -2867,155 +2867,13 @@ code in rasp from rasp-infra: files derived from other projects
 
 ------------------------------------------------------------------------------
 
-Derived from the Go runtime of ANTLR, changed and rewritten in Rust.
-Copyright (c) 2012-2023 The ANTLR Project.
-Licensed under the BSD 3-Clause License, see LICENSE-BSD-3-CLAUSE and NOTICE.
-    src/buf/cel/antlr/atn.rs
-    src/buf/cel/antlr/closure.rs
-    src/buf/cel/antlr/configs.rs
-    src/buf/cel/antlr/contexts.rs
-    src/buf/cel/antlr/intervals.rs
-    src/buf/cel/antlr/mod.rs
-    src/buf/cel/antlr/predict.rs
-    src/buf/cel/antlr/recover.rs
-
 Derived from cel-go, changed and rewritten in Rust.
 Copyright 2018-2026 Google LLC
 Licensed under the Apache License, Version 2.0, see LICENSE-APACHE and NOTICE.
-    src/buf/cel/antlr/table.rs
-    src/buf/cel/assign.rs
-    src/buf/cel/ast.rs
-    src/buf/cel/build.rs
-    src/buf/cel/catalog.rs
-    src/buf/cel/checker.rs
-    src/buf/cel/compile.rs
-    src/buf/cel/evaluate.rs
-    src/buf/cel/format.rs
-    src/buf/cel/functions.rs
-    src/buf/cel/globals.rs
-    src/buf/cel/grammar.rs
-    src/buf/cel/library.rs
-    src/buf/cel/literals.rs
-    src/buf/cel/mod.rs
-    src/buf/cel/parse.rs
-    src/buf/cel/scope.rs
-    src/buf/cel/signatures.rs
-    src/buf/cel/strings.rs
-    src/buf/cel/time.rs
-    src/buf/cel/token.rs
-    src/buf/cel/tree.rs
-    src/buf/cel/types.rs
-    src/buf/cel/unescape.rs
-    src/buf/cel/value.rs
-
-Derived from protovalidate-go, changed and rewritten in Rust.
-Copyright 2023-2026 Buf Technologies, Inc.
-Licensed under the Apache License, Version 2.0, see LICENSE-APACHE and NOTICE.
-    src/buf/cel/net/ip.rs
-    src/buf/cel/net/mod.rs
-    src/buf/cel/net/uri.rs
 
 Derived from protocompile and buf, changed and rewritten in Rust.
 Copyright 2020-2026 Buf Technologies, Inc.
 Licensed under the Apache License, Version 2.0, see LICENSE-APACHE and NOTICE.
-    src/buf/check/comment.rs
-    src/buf/check/files.rs
-    src/buf/check/import.rs
-    src/buf/check/mod.rs
-    src/buf/check/name.rs
-    src/buf/check/rpc.rs
-    src/buf/check/validate/descriptors.rs
-    src/buf/check/validate/expressions.rs
-    src/buf/check/validate/lengths.rs
-    src/buf/check/validate/mod.rs
-    src/buf/check/validate/names.rs
-    src/buf/check/validate/numbers.rs
-    src/buf/check/validate/rules.rs
-    src/buf/check/validate/spots.rs
-    src/buf/check/validate/subject.rs
-    src/buf/check/validate/types.rs
-    src/buf/comments.rs
-    src/buf/compile.rs
-    src/buf/config.rs
-    src/buf/eval/facts.rs
-    src/buf/eval/mod.rs
-    src/buf/eval/value.rs
-    src/buf/features.rs
-    src/buf/files.rs
-    src/buf/lines.rs
-    src/buf/link.rs
-    src/buf/load.rs
-    src/buf/locate.rs
-    src/buf/mod.rs
-    src/buf/names.rs
-    src/buf/option.rs
-    src/buf/path.rs
-    src/buf/rules.rs
-    src/buf/suppress.rs
-    src/buf/table.rs
-    src/buf/unit.rs
-    src/buf/verify/limits.rs
-    src/buf/verify/mod.rs
-    src/buf/verify/ranges.rs
-    src/buf/verify/shape.rs
-    src/buf/verify/style.rs
-    src/buf/verify/support.rs
-    src/buf/verify/visibility.rs
-    src/buf/version.rs
-    src/buf/walk.rs
-    src/buf/wkt.rs
-    src/buf/workspace.rs
-    src/buf/yaml.rs
-    src/proto/chars.rs
-    src/proto/check/def.rs
-    src/proto/check/file.rs
-    src/proto/check/mod.rs
-    src/proto/check/path.rs
-    src/proto/check/range.rs
-    src/proto/check/types.rs
-    src/proto/check/value.rs
-    src/proto/doc.rs
-    src/proto/guard.rs
-    src/proto/keyword.rs
-    src/proto/lexer.rs
-    src/proto/mod.rs
-    src/proto/noun.rs
-    src/proto/number.rs
-    src/proto/parser/decl.rs
-    src/proto/parser/def.rs
-    src/proto/parser/expr.rs
-    src/proto/parser/list.rs
-    src/proto/parser/mod.rs
-    src/proto/parser/path.rs
-    src/proto/parser/types.rs
-    src/proto/printer/comment.rs
-    src/proto/printer/decl.rs
-    src/proto/printer/expr.rs
-    src/proto/printer/literal.rs
-    src/proto/printer/mod.rs
-    src/proto/printer/options.rs
-    src/proto/printer/order.rs
-    src/proto/printer/path.rs
-    src/proto/text.rs
-    src/proto/token.rs
-    src/proto/tree.rs
-    src/proto/trivia.rs
-
-Derived from protovalidate-go and buf, changed and rewritten in Rust.
-Copyright 2020-2026 Buf Technologies, Inc.
-Licensed under the Apache License, Version 2.0, see LICENSE-APACHE and NOTICE.
-    src/buf/check/validate/examples.rs
-
-Derived from protovalidate, changed and rewritten in Rust.
-Copyright 2023-2026 Buf Technologies, Inc.
-Licensed under the Apache License, Version 2.0, see LICENSE-APACHE and NOTICE.
-    src/buf/check/validate/standard.rs
-
-Derived from protovalidate-go and cel-go, changed and rewritten in Rust.
-Copyright 2018-2026 Google LLC
-Copyright 2023-2026 Buf Technologies, Inc.
-Licensed under the Apache License, Version 2.0, see LICENSE-APACHE and NOTICE.
-    src/buf/check/validate/values.rs
 
 Derived from protocompile and buf, changed and rewritten in Rust.
 Copyright 2020-2026 Buf Technologies, Inc.
@@ -3024,8 +2882,27 @@ Licensed under the Apache License, Version 2.0, see LICENSE-APACHE and NOTICE.
 The error messages come from the package regexp/syntax of Go.
 Copyright 2009 The Go Authors.
 Licensed under the BSD 3-Clause License, see LICENSE-BSD-3-CLAUSE and NOTICE.
-    src/buf/pattern/translate.rs
-    src/buf/pattern.rs
+
+Derived from protovalidate, changed and rewritten in Rust.
+Copyright 2023-2026 Buf Technologies, Inc.
+Licensed under the Apache License, Version 2.0, see LICENSE-APACHE and NOTICE.
+
+Derived from protovalidate-go and buf, changed and rewritten in Rust.
+Copyright 2020-2026 Buf Technologies, Inc.
+Licensed under the Apache License, Version 2.0, see LICENSE-APACHE and NOTICE.
+
+Derived from protovalidate-go and cel-go, changed and rewritten in Rust.
+Copyright 2018-2026 Google LLC
+Copyright 2023-2026 Buf Technologies, Inc.
+Licensed under the Apache License, Version 2.0, see LICENSE-APACHE and NOTICE.
+
+Derived from protovalidate-go, changed and rewritten in Rust.
+Copyright 2023-2026 Buf Technologies, Inc.
+Licensed under the Apache License, Version 2.0, see LICENSE-APACHE and NOTICE.
+
+Derived from the Go runtime of ANTLR, changed and rewritten in Rust.
+Copyright (c) 2012-2023 The ANTLR Project.
+Licensed under the BSD 3-Clause License, see LICENSE-BSD-3-CLAUSE and NOTICE.
 
 ==============================================================================
 

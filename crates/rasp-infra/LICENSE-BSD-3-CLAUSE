@@ -1,6 +1,7 @@
 The files under src/buf/wkt are shortened copies of the files of Protocol
 Buffers that buf 1.76.0 embeds (https://github.com/protocolbuffers/protobuf):
-their comments are removed, except the header of each file.
+their comments are removed, except the header of each file. src/buf/cel/globals.txt
+holds the names of their messages.
 
 Protocol Buffers - Google's data interchange format
 Copyright 2008-2026 Google Inc. and Google LLC.  All rights reserved.
@@ -69,8 +70,8 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 ----------------------------------------------------------------------------
 
-The files under src/buf/cel/antlr are derived from the Go runtime of ANTLR
-(https://github.com/antlr4-go/antlr).
+The files under src/buf/cel/antlr, except table.rs which comes from cel-go, are
+derived from the Go runtime of ANTLR (https://github.com/antlr4-go/antlr).
 
 Copyright (c) 2012-2023 The ANTLR Project. All rights reserved.
 
