@@ -13,6 +13,11 @@ CONFIG = """AllCops:
   SuggestExtensions: false
 """
 
+STYLES = {
+    "Style/ConditionalAssignment": "  EnforcedStyle: assign_inside_condition\n"
+    "  IncludeTernaryExpressions: true\n"
+}
+
 RUNNER = r"""
 require 'timeout'
 $VERBOSE = nil
@@ -55,7 +60,8 @@ s.match?(/a/)|x.even?|x % 2 == 0|l.include?(x)|s.is_a?(String)|a.nil?|x >= 1 && 
 (x == 1 @@ x == 2)|l[0] == 1|l.select { ~e~ e > 1 }.first|l.map { ~e~ e + 1 }.include?(2)
 l.count == 0|s.start_with?("a")|s[0] == "a"|h[:k]|h.fetch(:k, nil)|l.find { ~e~ e == x }|not(a)
 !!b|(a)|!(x > y)|!(a && b)|!x.zero?|l.none? { ~e~ e == 1 }|!l.any? { ~e~ e.even? }|!l.empty?
-defined?(x)|x.between?(0, 1)"""
+defined?(x)|x.between?(0, 1)|a && defined? x|!defined? z|!s.is_a? String|s.start_with? "a"
+(x == 1)..(x == 2)|(a and b)|x == 1 && !l.include?(x)|x.eql? y|!a & b"""
 
 VALUES = r"""x|y|s|1|'q'|"w"|nil|x + 1|x - y|s + "z"|"#{s}"|"#{x}#{y}"|s.to_s|l.map { ~e~ e.to_s }
 l.map { ~e~ [e, 1] }.to_h|l.reduce(0) { ~m, e~ m + e }|l.inject { ~m, e~ m + e }|l.sort.first
@@ -122,7 +128,16 @@ K C;; B;; else t << V;; B;; end
 K C then;; B;; else t << V;; B;; end
 K C;;; B;; else t << V end
 K C;t << N;else t << N end
-if C;t << N;t << N;else t << N;; B;; end"""
+if C;t << N;t << N;else t << N;; B;; end
+z = if C;; V;; elsif C;; W and V;; else;; V if C;; end;; t << z
+z = case x;; when 0 then V;; when 1;; W or V;; else V;; end;; t << z
+z = case x;; in 0 then V;; in Integer;; W and V;; end;; t << z
+t << if C;; V;; elsif C;; W;; else;; x == y;; end
+a && t << (C ? V : V)
+z = (C ? V : V);; t << z
+if C;; t << V if C;; end
+unless C;; t << V unless C;; end
+t << "#{[1.50, 'a', :b]} #{%w[a b]} #{1..2}".to_s"""
 
 
 def options(text):
@@ -199,7 +214,8 @@ def configuration(index, chance):
         return CONFIG + "  NewCops: enable\n"
     cops = re.findall(r"^(?:Layout|Lint|Style)/\w+", DEFAULTS.read_text(), re.MULTILINE)
     share = chance.choice([0.1, 0.3, 0.6])
-    enabled = [f"{cop}:\n  Enabled: true\n" for cop in cops if chance.random() < share]
+    chosen = [cop for cop in cops if chance.random() < share]
+    enabled = [f"{cop}:\n  Enabled: true\n{STYLES.get(cop, '')}" for cop in chosen]
     return CONFIG + "  DisabledByDefault: true\n" + "".join(enabled)
 
 

@@ -1,5 +1,6 @@
 use crate::ast::{Child, Node};
 use crate::cop::{Cop, CopDef, Cx};
+use crate::cops::shared::open_end::has_open_end;
 use crate::cops::shared::reparse::is_merge_parsable;
 use crate::kind::Kind;
 use crate::rewriter::Corrector;
@@ -13,16 +14,6 @@ pub static COP: CopDef = CopDef {
     make: |_| Box::new(SoleNestedConditional),
     ..CopDef::new("Style/SoleNestedConditional")
 };
-
-const LOOSELY_BOUND: &[Kind] = &[
-    Kind::Erange,
-    Kind::If,
-    Kind::Irange,
-    Kind::MatchPattern,
-    Kind::MatchPatternP,
-    Kind::MatchWithLvasgn,
-    Kind::Rescue,
-];
 
 struct SoleNestedConditional;
 
@@ -46,7 +37,7 @@ impl<'a> Conditional<'a> {
         let condition = parenthesized_if_needed(self.condition);
         if self.node.is_if() {
             condition
-        } else if self.condition.is(Kind::And) {
+        } else if self.condition.is(Kind::And) && !is_loosely_bound(self.condition) {
             format!("!({condition})")
         } else {
             format!("!{condition}")
@@ -94,16 +85,21 @@ fn is_command_call(node: Node<'_>) -> bool {
     node.is_call() && node.has_arguments() && !node.is_parenthesized()
 }
 
+fn last_clause(node: Node<'_>) -> Node<'_> {
+    node.rhs()
+        .filter(|_| node.is(Kind::And) && !has_word(node))
+        .map_or(node, last_clause)
+}
+
+fn has_word(node: Node<'_>) -> bool {
+    node.loc_operator()
+        .is_some_and(|operator| operator.is("and"))
+}
+
 fn is_loosely_bound(node: Node<'_>) -> bool {
-    let is_bare_keyword = node.is_any(&[Kind::Defined, Kind::Yield, Kind::Super])
-        && node.has_arguments()
-        && !node.is_parenthesized();
-    node.is_any(LOOSELY_BOUND)
-        || is_bare_keyword
-        || (node.is(Kind::And)
-            && node
-                .loc_operator()
-                .is_some_and(|operator| operator.is("and")))
+    let is_wrapped_alone = node.is(Kind::And) && last_clause(node).is_assignment();
+    let is_command = is_command_call(node) && !node.is_operator_method();
+    node.is(Kind::MatchWithLvasgn) || (!is_command && !is_wrapped_alone && has_open_end(node))
 }
 
 fn is_parentheses_needed(node: Node<'_>) -> bool {
@@ -122,7 +118,7 @@ fn parenthesized_if_needed(condition: Node<'_>) -> String {
     if !is_parentheses_needed(condition.send_node().unwrap_or(condition)) {
         return source.to_owned();
     }
-    if is_command_call(condition) && !condition.is_operator_method() {
+    if is_command_call(condition) && !condition.is_operator_method() && !condition.is_assignment() {
         let (selector, argument) = (condition.loc_selector(), condition.first_argument());
         if let Some((selector, argument)) = selector.zip(argument) {
             let method = condition.range().with_end(selector.end_pos()).source();

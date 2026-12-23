@@ -1,5 +1,6 @@
 use crate::ast::Node;
 use crate::cop::{Cop, CopDef, Cx};
+use crate::cops::shared::local_names::{calls_assigned_name, can_reorder};
 use crate::cops::shared::reparse::is_correction_valid;
 use crate::kind::Kind;
 use crate::rewriter::Corrector;
@@ -197,20 +198,90 @@ fn assigned_value(branch: Node<'_>) -> Option<Node<'_>> {
         .filter(|_| branch.child_count() > 1)
 }
 
-fn can_move_inside(node: Node<'_>, value: Node<'_>) -> bool {
-    let is_operand = node.parent().is_some_and(Node::is_call);
-    let is_loose = |part: Node<'_>| {
-        part.is_any(&[Kind::And, Kind::Or])
-            && part
-                .loc_operator()
-                .is_some_and(|operator| operator.is("and") || operator.is("or"))
+fn is_statement(node: Node<'_>) -> bool {
+    let Some(parent) = node.parent() else {
+        return true;
     };
-    let ends_with_loose = |part: Node<'_>| tail(part).is_some_and(is_loose);
-    let mut branches = value.child_nodes().flat_map(|part| match part.kind() {
-        Kind::When => part.body(),
-        _ => Some(part),
-    });
-    !is_operand && !branches.any(ends_with_loose)
+    match parent.kind() {
+        Kind::Begin => !parent.is_parenthesized(),
+        Kind::Kwbegin | Kind::Ensure | Kind::Resbody | Kind::Rescue | Kind::When => true,
+        Kind::If => !parent.is_ternary() && !parent.condition().is_some_and(|c| c.same(node)),
+        Kind::Def | Kind::Defs => parent.loc_end().is_some(),
+        kind => kind.is_any_block(),
+    }
+}
+
+fn binds_tightly(node: Node<'_>) -> bool {
+    match node.kind() {
+        Kind::Begin => node.is_parenthesized(),
+        Kind::Array => node.is_bracketed(),
+        Kind::Hash => node.is_braces(),
+        Kind::Const | Kind::Self_ => true,
+        Kind::Send | Kind::Csend => {
+            node.is_method("[]")
+                || (!node.is_operator_method()
+                    && !node.is_prefix_not()
+                    && !node.is_assignment()
+                    && (node.is_parenthesized() || !node.has_arguments()))
+        }
+        kind => kind.is_variable() || kind.is_basic_literal(),
+    }
+}
+
+fn is_assignable(node: Node<'_>) -> bool {
+    let is_word = |operator: Range<'_>| operator.is("and") || operator.is("or");
+    !(node.is_any(&[
+        Kind::Alias,
+        Kind::Break,
+        Kind::Masgn,
+        Kind::MatchPattern,
+        Kind::MatchPatternP,
+        Kind::Next,
+        Kind::Redo,
+        Kind::Rescue,
+        Kind::Retry,
+        Kind::Return,
+        Kind::Undef,
+    ]) || node.is_modifier_form()
+        || (node.is_call() && node.is_prefix_not())
+        || (node.is_any(&[Kind::And, Kind::Or]) && node.loc_operator().is_some_and(is_word)))
+}
+
+fn results(conditional: Node<'_>) -> Vec<Option<Node<'_>>> {
+    let bodies = match conditional.kind() {
+        Kind::If => vec![conditional.if_branch(), conditional.else_branch()],
+        _ => conditional
+            .when_branches()
+            .into_iter()
+            .map(Node::body)
+            .chain([conditional.else_branch()])
+            .collect(),
+    };
+    bodies
+        .into_iter()
+        .flat_map(|body| match body.filter(|body| body.is_elsif()) {
+            Some(elsif) => results(elsif),
+            None => vec![body.and_then(tail)],
+        })
+        .collect()
+}
+
+fn can_move_inside(node: Node<'_>, value: Node<'_>) -> bool {
+    let conditional = if is_only_begin_child(value) {
+        value.node(0).unwrap_or(value)
+    } else {
+        value
+    };
+    let is_plain = node.is_assignment();
+    is_statement(node)
+        && can_reorder(node, Some(node), conditional.condition())
+        && results(conditional).into_iter().flatten().all(|result| {
+            if is_plain {
+                is_assignable(result)
+            } else {
+                binds_tightly(result)
+            }
+        })
 }
 
 fn wrapped_array(value: Node<'_>) -> String {
@@ -254,6 +325,9 @@ impl<'a> Mover<'_, 'a> {
     }
 
     fn move_outside(&mut self, node: Node<'a>) -> Option<()> {
+        if self.cx.keeps_code() && calls_assigned_name(node) {
+            return Some(());
+        }
         if node.is_ternary() {
             self.fix.replace(node, merged_ternary(node)?);
             return Some(());

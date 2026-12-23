@@ -24,3 +24,10 @@ Standard/BlockSingleLineBraces:
 
 Layout/SingleLineBlockChain:
   Enabled: true
+
+Style/ConditionalAssignment:
+  EnforcedStyle: assign_inside_condition
+  IncludeTernaryExpressions: true
+
+Style/ClassMethodsDefinitions:
+  Enabled: true

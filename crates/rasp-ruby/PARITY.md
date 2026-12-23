@@ -67,7 +67,7 @@ Other checks:
 - The finished `rasp lint`, `rasp fmt` and `rasp lint --fix`, run on copies of the 39 projects, give the
   same result as RuboCop in every file that rasp takes for Ruby, apart from the files named above.
 - `rasp lint` against RuboCop on 140 more projects with 24672 files, from the source archives of Ubuntu
-  24.04: 513803 offenses with their messages. 2497 are missing: 2488 behind links to other files or
+  24.04: 514342 offenses with their messages. 2497 are missing: 2488 behind links to other files or
   folders, 8 in a project whose configuration comes from a page that was not there, and 1 syntax error with
   another text. 81 are extra: 80 in that project and the other text.
 - `rasp fmt` on 264 projects from the same place: 8161 files changed, each with the same Prism syntax tree as before when
@@ -75,7 +75,8 @@ Other checks:
 - `python3 scripts/ruby-behavior.py target/debug/rasp --seed 1` writes 4000 Ruby programs with
   conditions, loops, rescues and blocks. It corrects half of them with the default configuration and
   `NewCops: enable`, and the others with 20 random selections of cops. Then it runs both versions with 24
-  sets of values. With the seeds 1 to 8, 24287 programs are corrected, and all of them still do the same.
+  sets of values. With the seeds 1 to 24, 76025 programs are corrected, and all of them still do the
+  same. Without the changes that DIVERGENCES.md lists, 432 of 3370 programs of seed 1 do not.
 - `rasp lint --fix` on 263 of these projects: 9949 files changed, each still valid for Prism, and none
   changed by a second run. The run on google-api-client passed the limit of 100 s and was not compared.
 - 929 snippets with the recorded offenses and corrections of 584 cops are part of the tests of this crate.

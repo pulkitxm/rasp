@@ -250,7 +250,8 @@ fn correct<'a>(cx: &Cx<'a>, fix: &mut Corrector<'a>, node: Node<'a>) {
     if cx.keeps_code() && node.condition().is_some_and(changes_on_every_call) {
         return;
     }
-    if node.is_ternary() && !has_method_calls(node) {
+    let is_assigning = node.if_branch().is_some_and(Node::is_assignment);
+    if node.is_ternary() && !has_method_calls(node) && !is_assigning {
         fix.replace(offense_range(node), "||");
         if let Some(branch) = node.else_branch().filter(|n| n.kind().is_range()) {
             fix.wrap(branch, "(", ")");

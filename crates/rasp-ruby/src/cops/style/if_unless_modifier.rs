@@ -1,5 +1,6 @@
 use crate::ast::{LocKey, Node};
 use crate::cop::{Cop, CopDef, Cx};
+use crate::cops::shared::local_names::can_reorder;
 use crate::cops::shared::statement_modifier::{
     is_acceptable_line, is_single_line_as_modifier, needs_parentheses, to_modifier_form,
 };
@@ -232,7 +233,13 @@ impl<'a> Cop<'a> for IfUnlessModifier {
             return;
         }
         cx.add(keyword, message, |fix| {
-            if !cx.is_part_of_ignored_node(node) && !is_sharing_line {
+            let order = if node.is_modifier_form() {
+                (node.body(), node.condition())
+            } else {
+                (node.condition(), node.body())
+            };
+            let is_kept = cx.keeps_code() && !can_reorder(node, order.0, order.1);
+            if !cx.is_part_of_ignored_node(node) && !is_sharing_line && !is_kept {
                 correct(cx, fix, node);
                 cx.ignore_node(node);
             }

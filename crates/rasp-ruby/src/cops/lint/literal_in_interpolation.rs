@@ -130,6 +130,37 @@ fn element_text(node: Node<'_>) -> String {
     text.unwrap_or_else(|| escape_quotes(node.source()))
 }
 
+fn inspected(node: Node<'_>) -> Option<String> {
+    match (node.kind(), node.child(0)) {
+        (Kind::Int | Kind::Float, _) => number_text(node),
+        (Kind::Nil | Kind::True | Kind::False, _) => Some(node.source().to_owned()),
+        (Kind::Str, Child::Str(bytes)) => Some(escape(&inspect_bytes(bytes))),
+        (Kind::Sym, Child::Sym(name)) => Some(escape(&Value::Sym(name.to_owned()).inspect())),
+        (Kind::Array, _) => {
+            let values: Option<Vec<_>> = node.child_nodes().map(inspected).collect();
+            Some(format!("[{}]", values?.join(", ")))
+        }
+        (Kind::Irange | Kind::Erange, _) => {
+            let end = |index| node.node(index).filter(|end| end.is(Kind::Int));
+            let operator = node.loc_operator()?.source();
+            let (first, last) = (number_text(end(0)?)?, number_text(end(1)?)?);
+            Some(format!("{first}{operator}{last}"))
+        }
+        (Kind::Hash, Child::None) => Some("{}".to_owned()),
+        _ => None,
+    }
+}
+
+fn prints_exactly(interpolation: Node<'_>, node: Node<'_>) -> bool {
+    match node.kind() {
+        Kind::Str => !interpolation
+            .parent()
+            .is_some_and(|parent| parent.is(Kind::Regexp) && node.source().contains('\\')),
+        Kind::Sym => !node.source().contains('\\'),
+        _ => inspected(node).is_some(),
+    }
+}
+
 fn literal_text(cx: &Cx<'_>, node: Node<'_>) -> String {
     match node.kind() {
         Kind::Str => node
@@ -146,6 +177,7 @@ fn literal_text(cx: &Cx<'_>, node: Node<'_>) -> String {
             escape_quotes(cx.range(begin.end_pos(), end).source())
         }
         Kind::Nil => String::new(),
+        _ if cx.keeps_code() => inspected(node).unwrap_or_default(),
         _ => element_text(node),
     }
 }
@@ -256,7 +288,8 @@ impl<'a> Cop<'a> for LiteralInInterpolation {
                 continue;
             };
             cx.add(literal, "Literal interpolation detected.", |fix| {
-                if follows_literal(cx, interpolation) {
+                let is_exact = !cx.keeps_code() || prints_exactly(interpolation, literal);
+                if !is_exact || follows_literal(cx, interpolation) {
                     return;
                 }
                 if literal.is(Kind::Str) && literal.str_value().is_none() {

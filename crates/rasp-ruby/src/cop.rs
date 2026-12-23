@@ -1,5 +1,5 @@
 use std::cell::{Cell, RefCell};
-use std::collections::HashSet;
+use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::ops::Deref;
 
 use crate::ast::Node;
@@ -282,15 +282,28 @@ impl<'a> Cx<'a> {
     }
 
     fn loses_comment(&self, edits: &[(usize, usize, String)]) -> bool {
-        let is_inserted = |part: &str| edits.iter().any(|(_, _, text)| text.contains(part));
-        edits.iter().any(|(begin, end, _)| {
+        let mut removed: BTreeMap<&str, BTreeSet<usize>> = BTreeMap::new();
+        for (begin, end, _) in edits {
             let first = self
                 .comments
                 .partition_point(|comment| comment.range.begin_pos() < *begin);
-            self.comments[first..]
+            for comment in self.comments[first..]
                 .iter()
                 .take_while(|comment| comment.range.begin_pos() < *end)
-                .any(|comment| !is_inserted(comment.text()))
+            {
+                let text = comment.text().trim_end();
+                let begin = comment.range.begin_pos();
+                _ = removed.entry(text).or_default().insert(begin);
+            }
+        }
+        removed.iter().any(|(comment, places)| {
+            let inserted = edits.iter().map(|(_, _, text)| {
+                text.match_indices(comment)
+                    .map(|(at, _)| text[at + comment.len()..].trim_start_matches([' ', '\t']))
+                    .filter(|rest| rest.is_empty() || rest.starts_with(['\r', '\n', '#']))
+                    .count()
+            });
+            inserted.sum::<usize>() < places.len()
         })
     }
 

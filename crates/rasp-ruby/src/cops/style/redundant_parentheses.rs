@@ -1,10 +1,14 @@
+use std::collections::{HashMap, HashSet};
+
 use crate::ast::{Child, Node};
 use crate::cop::{Cop, CopDef, Cx};
+use crate::cops::shared::open_end::has_open_end;
 use crate::cops::shared::parentheses_corrector::{
     correct_parentheses, is_heredoc_stranding_code_after_close,
 };
 use crate::cops::shared::reparse::{Reparse, Tree};
 use crate::kind::Kind;
+use crate::rewriter::Corrector;
 
 pub static COP: CopDef = CopDef {
     kinds: &[Kind::Begin],
@@ -12,6 +16,7 @@ pub static COP: CopDef = CopDef {
     make: |_| {
         Box::new(RedundantParentheses {
             pending: Vec::new(),
+            places: HashMap::new(),
         })
     },
     ..CopDef::new("Style/RedundantParentheses")
@@ -19,6 +24,7 @@ pub static COP: CopDef = CopDef {
 
 struct RedundantParentheses<'a> {
     pending: Vec<(Node<'a>, &'static str)>,
+    places: HashMap<u32, usize>,
 }
 
 fn is_parent<'a>(node: Node<'a>, matches: impl Fn(Node<'a>) -> bool) -> bool {
@@ -205,6 +211,38 @@ fn is_number_after_sign(cx: &Cx<'_>, node: Node<'_>) -> bool {
         && before.trim_end_matches(['(', ' ']).ends_with(['+', '-'])
 }
 
+fn ends_other(verified: &HashSet<u32>, node: Node<'_>) -> bool {
+    if !node.node(0).is_some_and(has_open_end) {
+        return false;
+    }
+    let mut end = node.end_pos();
+    for ancestor in node.ancestors() {
+        if ancestor.is(Kind::Begin) && ancestor.is_parenthesized() {
+            if ancestor
+                .last_child()
+                .node()
+                .is_none_or(|last| last.end_pos() != end)
+            {
+                return false;
+            }
+            let is_ternary_condition = ancestor.parent().is_some_and(|parent| {
+                parent.is(Kind::If)
+                    && parent.is_ternary()
+                    && parent
+                        .condition()
+                        .is_some_and(|condition| condition.same(ancestor))
+            });
+            if is_ternary_condition || verified.contains(&ancestor.id()) {
+                return true;
+            }
+            end = ancestor.end_pos();
+        } else if ancestor.end_pos() != end {
+            return false;
+        }
+    }
+    false
+}
+
 fn is_unwrapped_lambda(node: Node<'_>) -> bool {
     node.is_lambda_or_proc()
         && (node.is_braces() || node.send_node().is_some_and(Node::is_lambda_literal))
@@ -350,9 +388,11 @@ fn rotate(kind: Kind, mut children: Vec<Tree<'_>>) -> Tree<'_> {
 
 impl<'a> RedundantParentheses<'a> {
     fn register(&mut self, node: Node<'a>, subject: &'static str) {
-        match self.pending.iter_mut().find(|(other, _)| other.same(node)) {
-            Some((_, other)) => *other = subject,
-            None => self.pending.push((node, subject)),
+        let place = *self.places.entry(node.id()).or_insert(self.pending.len());
+        if place == self.pending.len() {
+            self.pending.push((node, subject));
+        } else {
+            self.pending[place].1 = subject;
         }
     }
 }
@@ -381,13 +421,15 @@ impl<'a> Cop<'a> for RedundantParentheses<'a> {
     fn on_investigation_end(&mut self, cx: &Cx<'a>) {
         let nodes: Vec<_> = self.pending.iter().map(|(node, _)| *node).collect();
         let mut reparse = Reparse::new(str::to_owned, normalize);
-        for node in reparse.verified(cx, &nodes, |fix, node| correct_parentheses(cx, fix, node)) {
-            let Some((_, subject)) = self.pending.iter().find(|(other, _)| other.same(node)) else {
-                continue;
-            };
+        let fix = |fix: &mut Corrector<'a>, node| correct_parentheses(cx, fix, node);
+        let nodes = reparse.verified(cx, &nodes, fix);
+        let verified: HashSet<_> = nodes.iter().map(|node| node.id()).collect();
+        for node in nodes {
+            let (_, subject) = self.pending[self.places[&node.id()]];
             let message = format!("Don't use parentheses around {subject}.");
             cx.add(node, message, |fix| {
-                if !(cx.keeps_code() && is_number_after_sign(cx, node)) {
+                let is_kept = || is_number_after_sign(cx, node) || ends_other(&verified, node);
+                if !(cx.keeps_code() && is_kept()) {
                     correct_parentheses(cx, fix, node);
                 }
             });

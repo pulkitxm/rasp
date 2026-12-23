@@ -1,4 +1,4 @@
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 use crate::ast::Node;
 use crate::comment_config::CommentConfig;
@@ -196,26 +196,51 @@ pub fn pass<'a>(
     pass
 }
 
+const CHANGE_BRACKETS: [&str; 4] = [
+    "Layout/SpaceInsideParens",
+    "Style/RedundantBegin",
+    "Style/RedundantParentheses",
+    "Style/TernaryParentheses",
+];
+
 #[derive(Default)]
 struct Rewritten {
     ends: BTreeMap<usize, usize>,
+    insertions: BTreeSet<usize>,
 }
 
 impl Rewritten {
-    fn spans(result: &CopResult<'_>) -> Vec<(usize, usize)> {
+    fn of(result: &CopResult<'_>) -> Self {
+        let mut rewritten = Self::default();
         if result.def.department() == "Layout" {
-            return Vec::new();
+            return rewritten;
         }
-        let edits = result.corrector.edits().into_iter();
-        edits
-            .map(|(begin, end, _)| (begin, end))
-            .filter(|(begin, end)| begin < end)
-            .collect()
+        for (begin, end, _) in result.corrector.edits() {
+            if begin < end {
+                _ = rewritten.ends.insert(begin, end);
+            } else {
+                _ = rewritten.insertions.insert(begin);
+            }
+        }
+        rewritten
     }
 
-    fn overlaps(&self, &(begin, end): &(usize, usize)) -> bool {
+    fn is_inside(&self, begin: usize, end: usize) -> bool {
         let before = self.ends.range(..end).next_back();
         before.is_some_and(|(_, &last)| last > begin)
+    }
+
+    fn overlaps(&self, other: &Self) -> bool {
+        let mut spans = other.ends.iter();
+        let mut insertions = other.insertions.iter();
+        spans.any(|(&begin, &end)| {
+            self.is_inside(begin, end) || self.insertions.range(begin + 1..end).next().is_some()
+        }) || insertions.any(|&at| self.is_inside(at, at))
+    }
+
+    fn extend(&mut self, other: Self) {
+        self.ends.extend(other.ends);
+        self.insertions.extend(other.insertions);
     }
 }
 
@@ -230,19 +255,23 @@ where
     let mut merged = Corrector::new(file.src);
     let mut applied: Vec<&CopDef> = Vec::new();
     let mut rewritten = Rewritten::default();
+    let is_apart = |first: &CopDef, second: &CopDef| {
+        let changes = |def: &CopDef| CHANGE_BRACKETS.contains(&def.name);
+        incompatible(first, second) || (keep_code && changes(first) && changes(second))
+    };
     for result in results {
         let CopResult { def, corrector, .. } = result;
-        if !corrector.is_empty() && !applied.iter().any(|other| incompatible(def, other)) {
-            let spans = if keep_code {
-                Rewritten::spans(result)
+        if !corrector.is_empty() && !applied.iter().any(|other| is_apart(def, other)) {
+            let changes = if keep_code {
+                Rewritten::of(result)
             } else {
-                Vec::new()
+                Rewritten::default()
             };
-            if spans.iter().any(|span| rewritten.overlaps(span)) {
+            if rewritten.overlaps(&changes) {
                 continue;
             }
             if merged.merge(corrector).is_ok() {
-                rewritten.ends.extend(spans);
+                rewritten.extend(changes);
             }
             applied.push(def);
         }

@@ -382,3 +382,153 @@ c = -(d.e)
 ==
 a = b - 1
 c = -d.e
+@@ Lint/LiteralInInterpolation
+"#{[1.50, 2e3, ['a', :b, nil]]} #{1 .. 2} #{{}}"
+==
+"[1.5, 2000.0, [\"a\", :b, nil]] 1..2 {}"
+@@ Style/ConditionalAssignment
+x = if a and b
+  1
+elsif c
+  d e
+else
+  f || g
+end
+t << (a ? b(1) : [2])
+==
+if a and b
+  x = 1
+elsif c
+  x = d e
+else
+  x = f || g
+end
+a ? t << b(1) : t << [2]
+@@ Style/SoleNestedConditional
+if (i == 2)..(i == 4)
+  foo if c
+end
+unless a..b
+  foo if c
+end
+==
+if ((i == 2)..(i == 4)) && c
+  foo
+end
+if !(a..b) && c
+  foo
+end
+@@ Style/SoleNestedConditional
+if a && defined? String
+  foo if c
+end
+if !defined? b
+  foo if c
+end
+if !b? :z
+  foo if d
+end
+if a == defined? b
+  foo if c
+end
+==
+if (a && defined? String) && c
+  foo
+end
+if (!defined? b) && c
+  foo
+end
+if (!b? :z) && d
+  foo
+end
+if (a == defined? b) && c
+  foo
+end
+@@ Style/SoleNestedConditional
+if a.b = 1
+  foo if c
+end
+unless a and b
+  foo if c
+end
+if a && b
+  foo if c.d
+end
+==
+if (a.b = 1) && c
+  foo
+end
+if !(a and b) && c
+  foo
+end
+if a && b && c.d
+  foo
+end
+@@ Style/RedundantParentheses
+foo if (a && (b && defined? c)) && d
+==
+foo if a && (b && defined? c) && d
+@@ Style/OneLineConditional
+if !defined? a then b else c end
+==
+(!defined? a) ? b : c
+@@ Style/MultilineIfModifier
+def foo(name)
+  name = [
+    1
+  ] if name
+end
+==
+def foo(name)
+  if name
+    name = [
+      1
+    ]
+  end
+end
+@@ Style/UnlessElse
+name = 0
+unless a
+  name = 1
+else
+  b(name)
+end
+==
+name = 0
+if a
+  b(name)
+else
+  name = 1
+end
+@@ Style/RedundantParentheses,Style/TernaryParentheses
+((a.b? C)) ? d : e
+==
+a.b?(C) ? d : e
+@@ Style/UnlessElse
+a.each { name = 1 }
+name = 1
+unless b
+  name = 2
+else
+  c(name)
+end
+==
+a.each { name = 1 }
+name = 1
+if b
+  c(name)
+else
+  name = 2
+end
+@@ Style/RedundantBegin,Style/RedundantParentheses
+a << ((begin; b; end) + c)
+==
+a << ((; b; ) + c)
+@@ Style/ConditionalAssignment,Style/RedundantCondition
+a = (b ? b : c)
+==
+a = b || c
+@@ Style/RedundantCondition
+b ? a = b : a = c
+==
+a = b || c
