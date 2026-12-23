@@ -40,7 +40,7 @@ const guide: CommandGuide = {
             "Generated files, licence texts and test data such as `fixtures` and `testdata` folders. `rasp fmt` still formats these.",
           ],
         },
-        "In every other file, a fix leaves values alone. rasp does not remove blanks inside a string of more than one line, a here-document, a YAML block, a `.properties` or Makefile value, or a `<pre>` element. In a text format rasp does not know, it reports trailing blanks and does not remove them. `rasp spell` never changes a word inside armour, a token, a hash or base64 text.",
+        "In every other file, a fix leaves values alone. rasp does not remove blanks inside a string of more than one line, a here-document, a YAML block, a `.properties` or Makefile value, or a `<pre>` element. It keeps a blank line at the end of a CSV file, and an invisible character that holds two others apart, such as `*` and `/` in a comment. In a text format rasp does not know, it reports trailing blanks and does not remove them. `rasp spell` never changes a word inside armour, a token, a hash or base64 text.",
       ],
     },
     {
