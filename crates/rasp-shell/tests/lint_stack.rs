@@ -1,5 +1,6 @@
 #![expect(clippy::unwrap_used, reason = "tests fail by panicking")]
 
+use std::fmt::Write as _;
 use std::path::Path;
 
 use rasp_shell::{Finding, LintOptions, lint};
@@ -77,9 +78,11 @@ fn nested_text_and_long_tests_fit_on_a_small_stack() {
 fn calls_between_nested_functions_fit_on_a_small_stack() {
     for (functions, depth) in [(62, 11), (70, 8), (50, 60), (20, 300)] {
         let (open, close) = ("( ".repeat(depth), " )".repeat(depth));
-        let chain: String = (0..functions)
-            .map(|at| format!("f{at}() {{ {open}f{}{close}; }}\n", at + 1))
-            .collect();
+        let mut chain = String::new();
+        for at in 0..functions {
+            let next = at + 1;
+            writeln!(chain, "f{at}() {{ {open}f{next}{close}; }}").unwrap();
+        }
         let script = format!("#!/bin/bash\n{chain}f{functions}() {{ echo $x; }}\nf0\n");
         assert_ne!(on_a_small_stack(script), 0);
     }
