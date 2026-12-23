@@ -472,9 +472,7 @@ impl Runtime {
         // `build_global` will return `Err` in that case, but we can ignore it.
         // That just means the config (and so number of threads) is already locked.
         // https://docs.rs/rayon/1.11.0/rayon/struct.ThreadPoolBuilder.html#method.build_global
-        let _ = rayon::ThreadPoolBuilder::new()
-            .spawn_handler(|thread| crate::stack::spawn(|| thread.run()))
-            .build_global();
+        let _ = crate::stack::global_pool(0);
 
         let thread_count = rayon::current_num_threads();
 
