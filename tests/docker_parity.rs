@@ -231,3 +231,15 @@ fn lint_matches_hadolint_on_every_variant_of_the_fixtures() {
         "missing {missing:#?}, extra {extra:#?}"
     );
 }
+
+#[test]
+fn a_dockerfile_named_like_a_flag_is_linted_with_the_rest() {
+    if official().is_none() {
+        return;
+    }
+    let (_dir, root) = project();
+    std::fs::write(root.join("-x.dockerfile"), "FROM ubuntu\n").unwrap();
+    let paths: BTreeSet<String> = rasp_findings(&root).into_iter().map(|key| key.0).collect();
+    assert!(paths.contains("-x.dockerfile"), "{paths:?}");
+    assert!(paths.contains("Dockerfile"), "{paths:?}");
+}
