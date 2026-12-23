@@ -205,7 +205,8 @@ fn keeps_a_string(got: &str, expected: &str) -> bool {
 
 fn rasp_fmt(root: &Path) -> (BTreeMap<String, String>, String) {
     let output = Command::new(env!("CARGO_BIN_EXE_rasp"))
-        .args(["fmt", ".", "--no-cache"])
+        .args(["fmt", "."])
+        .env("RASP_NO_CACHE", "1")
         .current_dir(root)
         .env("PATH", "")
         .env("NO_COLOR", "1")

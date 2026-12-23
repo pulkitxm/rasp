@@ -212,16 +212,16 @@ Other differences:
 
 ## Speed and size
 
-285 packages of nushell, bevy, wasmtime, servo, polars, surrealdb, swc and tokio, 4.1 million lines, checked without writing and without rasp's result cache. Median of three runs on a 4-core Linux machine. rustfmt starts once per package on `src/lib.rs` and follows the modules from there to 8,575 files. rasp reads all 9,009 Rust files and 379 other files.
+975 packages from crates.io, 20,357 Rust files, 8.1 million lines, checked without writing. Three runs each, one after the other, on a 4-core Linux machine, an optimised build without link-time optimisation. rustfmt starts once per package on `src/lib.rs` and follows the modules from there. rasp gets exactly the files that rustfmt reached, plus the manifests, and runs with `RASP_NO_CACHE=1 rasp fmt --check`. `--no-cache` is a flag of Ruff and does not turn off rasp's own cache.
 
-| | rustfmt 1.11.0 | rasp |
+| | rustfmt 1.11.0, median (lowest to highest) | rasp, median (lowest to highest) |
 | --- | ---: | ---: |
-| One core | 91.5 s | 55.4 s |
-| Four cores, four rustfmt processes at a time | 40.2 s | 16.2 s |
+| One core | 81.6 s (80.7 to 90.2) | 84.3 s (82.3 to 104.6) |
+| Four cores, four rustfmt processes at a time | 26.4 s (23.5 to 27.7) | 22.5 s (21.0 to 25.7) |
 
-The time of rasp includes the check of the tokens and the extra runs until nothing changes. When nothing has changed since the last run, the result cache answers in 0.7 seconds.
+So formatting is about as fast as in rustfmt, not faster. The time of rasp includes the check of the tokens and the extra runs until nothing changes. When nothing has changed since the last run, the result cache answers in 1.5 seconds (1.3 to 1.6). The goal of 100 times faster is not reached, with or without the cache.
 
-The formatter adds 1.7 MB to the binary, from 108.4 MB to 110.2 MB, measured with thin LTO on Linux x86-64.
+@SIZE
 
 ## Options that are not stable
 
@@ -254,4 +254,4 @@ Lints that compare two expressions, such as `eq_op`, look at types in one rare c
 
 ## Next
 
-Nothing is open for the formatter. The lints that need syntax alone would be the next step.
+Speed: the time is spread evenly over the formatter, so it needs a different design, not a fix in one place. After that, the lints that need syntax alone.
