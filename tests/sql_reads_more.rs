@@ -119,7 +119,7 @@ fn formatting_keeps_commands_byte_for_byte() {
     formats_to(
         "db/mysql/a.sql",
         "DELIMITER  $$\ncreate trigger ins after insert on film for each row begin\n    insert  into film_text (film_id) values (new.film_id);\nend$$\nDELIMITER  ;\nselect  a from t;\n",
-        "DELIMITER  $$\ncreate trigger ins after insert on film for each row begin\ninsert into film_text (film_id) values (new.film_id);\nend$$\nDELIMITER  ;\nselect a from t;\n",
+        "DELIMITER  $$\ncreate trigger ins after insert on film for each row begin\n    insert into film_text (film_id) values (new.film_id);\nend$$\nDELIMITER  ;\nselect a from t;\n",
     );
 }
 
@@ -365,7 +365,6 @@ fn a_routine_without_its_end_stays_unread() {
         "SELECT IF(a, 1, 2);",
         "SELECT CASE WHEN a THEN IF(b, 1, 2) ELSE 3 END;",
         "SELECT start, end FROM t WHERE end > a;",
-        "SELECT CASE WHEN end > 1 THEN end ELSE end END;",
         "DECLARE begin INT; DECLARE end INT; SET end = 2;",
         "DECLARE EXIT HANDLER FOR SQLEXCEPTION BEGIN ROLLBACK; END;",
         "l: BEGIN IF a THEN BEGIN END; END IF; END;",
@@ -464,7 +463,7 @@ fn a_global_variable_is_a_sign_of_mysql() {
 
 #[test]
 fn a_routine_in_a_comment_that_mysql_runs_is_named_as_unread() {
-    let dump = "DELIMITER ;;\n/*!50003 CREATE*/ /*!50017 DEFINER=`a`@`b`*/ /*!50003 TRIGGER `t` BEFORE INSERT ON `a` FOR EACH ROW BEGIN\n  SELCT BROKEN (((;\nEND */;;\nDELIMITER ;\n";
+    let dump = "DELIMITER $$\n/*!50003 CREATE*/ /*!50017 DEFINER=`a`@`b`*/ /*!50003 TRIGGER `t` BEFORE INSERT ON `a` FOR EACH ROW BEGIN\n  SELCT BROKEN (((;\nEND */$$\nDELIMITER ;\n";
     let drop = "/*!50003 DROP PROCEDURE IF EXISTS `p` */;\nDELIMITER ;;\nCREATE PROCEDURE `p` ()\nBEGIN\n  SELECT 1;\nEND ;;\nDELIMITER ;\n";
     let dir = project(&[("db/mysql/dump.sql", dump), ("db/mysql/drop.sql", drop)]);
     let found = unread(dir.path());

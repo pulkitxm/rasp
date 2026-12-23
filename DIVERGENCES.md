@@ -518,6 +518,16 @@ second reading, so its findings and its formatting stay those of sqruff.
   `mysql`, `:setvar` of `sqlcmd`, and `SET`, `PROMPT` or a lone `/` of
   SQL*Plus. rasp keeps them byte for byte and the lines of findings stay right.
   A command that rasp does not know, or one with SQL behind `\\`, is not left out.
+  Nor is a line of SQL*Plus with a word such as `SELECT` or `FROM`, or with a
+  bracket, outside its quotes.
+
+In a script with a `DELIMITER` other than `;` rasp does two more things. sqruff
+takes `BEGIN` for a statement of its own and accepts a routine without its `END`,
+so rasp matches the blocks itself. When they do not match, or when a routine is in
+a `/*!50003 ... */` comment that sqruff would skip, the file counts as unread and
+the message gives the line. sqruff also has no indentation for these blocks and
+would move every line of them to the left. Inside such a routine rasp therefore
+leaves out `LT02`, and reports the other rules that move lines without fixing them.
 
 When that fails too, only the text of the SQL files points to a dialect and the
 file is no template, rasp tries `postgres`, `sparksql` and `duckdb` and takes
@@ -528,7 +538,7 @@ sqruff checks a fix by parsing the changed statement again. In the second readin
 rasp makes that check with the added rules, so such a statement is formatted too.
 The loop that applies the fixes there, `src/tools/sql/extended.rs`, is ported from
 sqruff 0.44.0 (<https://github.com/quarylabs/sqruff>, Apache License 2.0) and
-changed to use the added rules.
+changed to use the added rules and to never fix a statement that is not parsed.
 
 A file that still cannot be parsed is named, and `rasp lint` exits with code 1
 even when nothing else is wrong. When it holds a tag such
