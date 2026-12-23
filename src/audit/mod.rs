@@ -201,7 +201,7 @@ pub(crate) struct WebArgs {
     pub(crate) header_env: Vec<String>,
     #[arg(
         long,
-        help = "Lighthouse runs per page and form factor; the median counts"
+        help = "Lighthouse runs per page and form factor; the median counts for performance"
     )]
     pub(crate) runs: Option<usize>,
     #[arg(

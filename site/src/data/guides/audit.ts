@@ -88,7 +88,7 @@ const guide: CommandGuide = {
             },
             {
               flag: "--runs <RUNS>",
-              text: "Lighthouse runs per page and form factor. The median counts.",
+              text: "Lighthouse runs per page and form factor. The median counts for performance.",
               default: "`3`",
             },
             {
