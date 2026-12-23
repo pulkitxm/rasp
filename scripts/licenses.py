@@ -414,7 +414,9 @@ def files_named(component):
 
 def required(expression):
     options = {frozenset(option) for option in alternatives(expression)}
-    return {option for option in options if not any(other < option for other in options)}
+    return {
+        option for option in options if not any(other < option for other in options)
+    }
 
 
 def check_crates(own, components, packages):
