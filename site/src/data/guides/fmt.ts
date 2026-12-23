@@ -311,7 +311,7 @@ const guide: CommandGuide = {
               ],
               [
                 "`2`",
-                "A file could not be formatted, for example because it does not parse, a Prettier or Ruff config could not be loaded, or a usage error such as `--range` with more than one file. Prettier exits `2` in the same cases.",
+                "A file could not be formatted, for example because it does not parse, a Prettier or Ruff config could not be loaded, the language toolchain it needs is missing under `--check`, `--diff` or `-l`, or a usage error such as `--range` with more than one file. Prettier exits `2` in the same cases.",
               ],
             ],
           },

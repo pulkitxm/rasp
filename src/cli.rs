@@ -580,7 +580,9 @@ impl Gone {
             Self::Format => {
                 python::is_python(path)
                     || name.is_some_and(|name| {
-                        fmt::Kind::detect(name).is_some() || tools::formatter(name).is_some()
+                        fmt::Kind::detect(name).is_some()
+                            || tools::formatter(name).is_some()
+                            || tools::toolchain::covers(name)
                     })
             }
         }

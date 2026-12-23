@@ -753,12 +753,19 @@ pub(crate) fn run(
         })
         .collect();
     let mut unavailable = Vec::new();
+    let mut unread = Vec::new();
     let files: Vec<_> = crate::tools::in_scope(request.root, selected, None)?
         .into_iter()
         .filter_map(|path| {
             let rel = engine::relative(request.root, &path);
             let Some(kind) = Kind::detect(&rel) else {
-                unavailable.extend(crate::tools::toolchain::unavailable(&path, &rel));
+                if let Some(missing) = crate::tools::toolchain::unavailable(&path, &rel) {
+                    if engine::read_source(&path, &rel).is_some() {
+                        unavailable.push(missing);
+                    } else {
+                        unread.extend(not_text_note(request.root, &rel));
+                    }
+                }
                 return None;
             };
             kind.native().then_some((path, rel, kind))
@@ -859,6 +866,7 @@ pub(crate) fn run(
         }
         report.files += 1;
     }
+    report.notes.extend(unread);
     crate::tools::toolchain::report(unavailable, mode.write, &mut report);
     report.changed.sort_by(|a, b| a.path.cmp(&b.path));
     report.failed.sort_by(|a, b| a.path.cmp(&b.path));
