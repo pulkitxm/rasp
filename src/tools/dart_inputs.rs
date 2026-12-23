@@ -1,5 +1,5 @@
 use std::collections::BTreeSet;
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf};
 use std::time::UNIX_EPOCH;
 
 use memchr::memmem::find;
@@ -8,6 +8,7 @@ use serde_yaml_ng::Value;
 
 use super::cargo_units::without_dots;
 use super::dart_directives::uris;
+use super::rust::canonical;
 use super::tool_key::Key;
 
 pub(super) const CONFIGS: &[&str] = &[
@@ -17,8 +18,6 @@ pub(super) const CONFIGS: &[&str] = &[
     ".dart_tool/package_graph.json",
     ".jiri_root",
 ];
-
-const UNREAD: &str = ".plugin_symlinks";
 
 #[derive(Deserialize)]
 struct PackageConfig {
@@ -60,16 +59,30 @@ fn is_input(path: &Path) -> bool {
         || path.ends_with(".dart_tool/package_graph.json")
 }
 
+fn is_hidden(name: &str) -> bool {
+    name.starts_with('.') && name != "." && name != ".."
+}
+
+fn is_below_a_hidden_folder(root: &Path, path: &Path) -> bool {
+    path.strip_prefix(root).is_ok_and(|rel| {
+        rel.components()
+            .any(|part| is_hidden(&part.as_os_str().to_string_lossy()))
+    })
+}
+
 fn walk(dir: &Path) -> Option<Vec<Walked>> {
     let mut found = Vec::new();
     let entries = ignore::WalkBuilder::new(dir)
         .standard_filters(false)
         .sort_by_file_name(Ord::cmp)
-        .filter_entry(|entry| entry.file_name() != ".git" && entry.file_name() != UNREAD)
+        .filter_entry(|entry| entry.file_name() != ".git")
         .build();
     for entry in entries {
         let entry = entry.ok()?;
         if entry.path_is_symlink() && entry.path().is_dir() && entry.depth() > 0 {
+            if is_below_a_hidden_folder(dir, entry.path()) {
+                continue;
+            }
             return None;
         }
         if !is_input(entry.path()) {
@@ -97,7 +110,10 @@ fn is_outside(depth: usize, uri: &str) -> bool {
     let Ok(uri) = percent_encoding::percent_decode_str(uri).decode_utf8() else {
         return true;
     };
-    if !uri.ends_with(".dart") || uri.contains(['\\', '$']) || uri.contains(UNREAD) {
+    if uri.is_empty() {
+        return false;
+    }
+    if !uri.ends_with(".dart") || uri.contains(['\\', '$']) || uri.split('/').any(is_hidden) {
         return true;
     }
     if let Some(uri) = uri.strip_prefix("package:") {
@@ -119,10 +135,14 @@ fn is_outside(depth: usize, uri: &str) -> bool {
 }
 
 fn leaves(root: &Path, file: &Path) -> Option<bool> {
-    let depth = file.parent()?.strip_prefix(root).ok()?.components().count();
+    let folder = file.parent()?.strip_prefix(root).ok()?;
+    let folders: Vec<_> = folder.components().map(Component::as_os_str).collect();
+    let package = folders
+        .windows(2)
+        .position(|part| part == ["build", "generated"]);
+    let depth = folders.len() - package.map_or(0, |at| folders.len().min(at + 3));
     let bytes = std::fs::read(file).ok()?;
-    let uris = uris(&String::from_utf8_lossy(&bytes));
-    Some(uris.iter().any(|uri| is_outside(depth, uri)))
+    Some(uris(&bytes)?.iter().any(|uri| is_outside(depth, uri)))
 }
 
 fn dependencies(config: &Path) -> Option<Vec<Dependency>> {
@@ -199,7 +219,7 @@ fn published() -> Option<PathBuf> {
             Some(std::env::home_dir()?.join(".pub-cache"))
         }
     })?;
-    Some(cache.join("hosted"))
+    Some(canonical(&cache.join("hosted")))
 }
 
 fn listed(files: &[Walked]) -> String {
@@ -263,7 +283,10 @@ fn named_paths(pubspec: &Path) -> Option<String> {
 fn sources(key: &mut Key, dir: &Path) -> Option<Vec<PathBuf>> {
     let files: Vec<PathBuf> = walk(dir)?.into_iter().map(|file| file.path).collect();
     for file in &files {
-        if leaves(dir, file)? {
+        let is_dart = file
+            .extension()
+            .is_some_and(|extension| extension == "dart");
+        if is_dart && leaves(dir, file)? {
             return None;
         }
         if file.ends_with("pubspec.yaml") {
@@ -301,25 +324,29 @@ pub(super) fn add(key: &mut Key, targets: &[PathBuf]) -> Option<()> {
         }
     }
     let mut packages = Vec::new();
+    let mut libraries = BTreeSet::new();
     for config in configs {
         packages.extend(dependencies(&config)?);
+        let generated = config.with_file_name("build").join("generated");
+        if generated.is_dir() {
+            _ = libraries.insert(generated);
+        }
     }
     options(key, settings, &packages)?;
-    let published = published();
     for package in packages {
-        if targets
-            .iter()
-            .any(|target| package.root.starts_with(target))
-        {
+        key.file(package.root.join("pubspec.yaml"));
+        _ = libraries.insert(package.library);
+    }
+    let published = published();
+    for library in libraries {
+        if targets.iter().any(|target| library.starts_with(target)) {
             continue;
         }
-        key.file(package.root.join("pubspec.yaml"));
-        let library = package.library;
         if !library.is_dir() {
             key.part(Some(format!("no {}", library.display())))?;
         } else if published
             .as_ref()
-            .is_some_and(|dir| library.starts_with(dir))
+            .is_some_and(|dir| canonical(&library).starts_with(dir))
         {
             key.part(Some(listed(&walk(&library)?)))?;
         } else {
@@ -358,6 +385,7 @@ mod tests {
             ("a.dart", "import 'file:///c.dart';\n", true),
             ("a.dart", "import '/c.dart';\n", true),
             ("a.dart", "import 'b.txt';\n", true),
+            ("a.dart", "import '' as self;\n", false),
             ("a.dart", "import 'package:a/../../b.dart';\n", true),
             ("a.dart", "@A<int>()\nimport '../../../c.dart';\n", true),
             (

@@ -293,6 +293,8 @@ fn a_dependency_outside_the_pub_cache_counts_by_its_content() {
 #[test]
 fn the_links_flutter_makes_for_its_plugins_do_not_stop_the_cache() {
     let project = Project::new();
+    std::fs::create_dir_all(project.path("app/.fvm")).unwrap();
+    std::os::unix::fs::symlink(project.path("near"), project.path("app/.fvm/sdk")).unwrap();
     let links = project.path("app/linux/flutter/ephemeral/.plugin_symlinks");
     std::fs::create_dir_all(&links).unwrap();
     std::os::unix::fs::symlink(project.path("near"), links.join("near")).unwrap();
@@ -312,7 +314,7 @@ fn options_that_include_themselves_in_many_spellings_are_read_once() {
     let include = "include: [x/../analysis_options.yaml, y/../analysis_options.yaml, z/../analysis_options.yaml]\n";
     project.write("app/analysis_options.yaml", include);
     for dir in ["x", "y", "z"] {
-        std::fs::create_dir(project.path("app").join(dir)).unwrap();
+        std::fs::create_dir_all(project.path("app").join(dir)).unwrap();
     }
     assert!(project.lint());
     assert!(!project.lint());
@@ -332,4 +334,48 @@ fn only_the_library_of_a_dependency_counts() {
     std::fs::remove_dir_all(project.path("near/lib")).unwrap();
     assert!(project.lint());
     assert!(!project.lint());
+}
+
+#[test]
+fn generated_files_beside_the_package_config_count() {
+    let project = Project::new();
+    let generated = "app/.dart_tool/build/generated/m/lib/a.g.dart";
+    project.write("app/lib/a.dart", "");
+    project.write("app/pkgs/m/pubspec.yaml", "name: m\n");
+    project.write("app/pkgs/m/lib/a.dart", "part 'a.g.dart';\n");
+    project.write(generated, "part of 'a.dart';\n");
+    project.dart(&format!(
+        "echo 'INFO|LINT|SOME_RULE|{}|1|1|1|found'",
+        project.path("app/pkgs/m/lib/a.dart").display()
+    ));
+    let member = project.path("app/pkgs/m");
+    assert!(project.lint_from(&member));
+    assert!(!project.lint_from(&member));
+    project.write(generated, "part of 'a.dart';\nint a = 1;\n");
+    assert!(project.lint_from(&member));
+    assert!(!project.lint_from(&member));
+    std::fs::remove_file(project.path(generated)).unwrap();
+    assert!(project.lint_from(&member));
+    project.write(generated, "import '../../x.dart';\n");
+    assert!(project.lint_from(&member));
+    assert!(project.lint_from(&member));
+}
+
+#[test]
+fn text_that_looks_like_a_directive_does_not_stop_the_cache() {
+    let project = Project::new();
+    let mut text = "var a = [\n".to_owned();
+    for _ in 0..20_000 {
+        text.push_str("  {'type': 'part', 'text': \"import '../../../x.txt'\"},\n");
+    }
+    text.push_str("];\n");
+    project.write("near/lib/near.dart", &text);
+    project.write(
+        "app/notes.yaml",
+        &"a: Don't \"import\" 'x'\n".repeat(20_000),
+    );
+    let started = std::time::Instant::now();
+    assert!(project.lint());
+    assert!(!project.lint());
+    assert!(started.elapsed().as_secs() < 20);
 }

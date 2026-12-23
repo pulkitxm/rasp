@@ -1,6 +1,6 @@
-use std::sync::LazyLock;
+const DEEPEST: usize = 64;
 
-use regex::Regex;
+const UNREAD: &str = "?";
 
 #[derive(Debug, PartialEq, Eq)]
 pub(super) enum Directive {
@@ -10,169 +10,257 @@ pub(super) enum Directive {
     Other,
 }
 
-fn after_trivia(mut text: &str) -> &str {
-    loop {
-        text = text.trim_start();
-        if text.starts_with("//") || text.starts_with("#!") {
-            text = text.split_once(['\n', '\r']).map_or("", |(_, rest)| rest);
-        } else if text.starts_with("/*") {
-            text = after_block_comment(text);
-        } else {
-            return text;
-        }
-    }
+enum Token<'t> {
+    Word(&'t [u8]),
+    Text(&'t [u8]),
+    Comment(&'t [u8]),
+    Mark(u8),
+    End,
+    Broken,
 }
 
-fn after_block_comment(text: &str) -> &str {
-    let mut depth = 0_usize;
-    let mut rest = text;
-    loop {
-        if let Some(inner) = rest.strip_prefix("/*") {
-            depth += 1;
-            rest = inner;
-        } else if let Some(outer) = rest.strip_prefix("*/") {
-            depth -= 1;
-            rest = outer;
-            if depth == 0 {
-                return rest;
+#[derive(Clone, Copy)]
+struct Tokens<'t> {
+    bytes: &'t [u8],
+    at: usize,
+    depth: usize,
+}
+
+const fn is_word(byte: u8) -> bool {
+    byte.is_ascii_alphanumeric() || matches!(byte, b'_' | b'$')
+}
+
+fn owned(text: &[u8]) -> String {
+    String::from_utf8_lossy(text).into_owned()
+}
+
+impl<'t> Tokens<'t> {
+    const fn new(bytes: &'t [u8]) -> Self {
+        Self {
+            bytes,
+            at: 0,
+            depth: 0,
+        }
+    }
+
+    fn rest(&self) -> &'t [u8] {
+        self.bytes.get(self.at..).unwrap_or_default()
+    }
+
+    fn take(&mut self, len: usize) -> &'t [u8] {
+        let taken = self.rest().get(..len).unwrap_or_else(|| self.rest());
+        self.at += taken.len();
+        taken
+    }
+
+    fn take_while(&mut self, wanted: impl Fn(u8) -> bool) -> &'t [u8] {
+        let rest = self.rest();
+        let end = rest.iter().position(|byte| !wanted(*byte));
+        self.take(end.unwrap_or(rest.len()))
+    }
+
+    fn next(&mut self) -> Token<'t> {
+        _ = self.take_while(|byte| byte.is_ascii_whitespace());
+        match self.rest() {
+            [] => Token::End,
+            [b'/', b'/', ..] => {
+                Token::Comment(self.take_while(|byte| !matches!(byte, b'\n' | b'\r')))
             }
-        } else {
-            let mut chars = rest.chars();
-            if chars.next().is_none() {
-                return "";
+            [b'#', b'!', ..] if self.at == 0 => {
+                Token::Comment(self.take_while(|byte| !matches!(byte, b'\n' | b'\r')))
             }
-            rest = chars.as_str();
+            [b'/', b'*', ..] => self.block_comment(),
+            [b'r', b'\'' | b'"', ..] => {
+                _ = self.take(1);
+                self.text(true)
+            }
+            [b'\'' | b'"', ..] => self.text(false),
+            [first, ..] if is_word(*first) => Token::Word(self.take_while(is_word)),
+            [first, ..] => {
+                self.at += 1;
+                Token::Mark(*first)
+            }
         }
     }
-}
 
-fn word(text: &str) -> (&str, &str) {
-    let end = text
-        .find(|c: char| !(c.is_ascii_alphanumeric() || matches!(c, '_' | '$' | '.')))
-        .unwrap_or(text.len());
-    text.split_at(end)
-}
-
-fn string(text: &str) -> Option<(String, &str)> {
-    let quoted = text.strip_prefix('r').unwrap_or(text);
-    let quote = ["'''", "\"\"\"", "'", "\""]
-        .into_iter()
-        .find(|quote| quoted.starts_with(quote))?;
-    let inside = quoted.strip_prefix(quote)?;
-    let is_raw = quoted.len() < text.len();
-    let end = inside.match_indices(quote).map(|(at, _)| at).find(|at| {
-        let before = inside.get(..*at).unwrap_or_default();
-        let slashes = before.len() - before.trim_end_matches('\\').len();
-        is_raw || slashes % 2 == 0
-    })?;
-    let rest = inside.get(end + quote.len()..)?;
-    Some((inside.get(..end)?.to_owned(), rest))
-}
-
-fn after(text: &str, close: char) -> &str {
-    let mut rest = text;
-    let mut depth = 0_usize;
-    loop {
-        rest = after_trivia(rest);
-        if let Some((_, after)) = string(rest) {
-            rest = after;
-            continue;
+    fn code(&mut self) -> Token<'t> {
+        loop {
+            let token = self.next();
+            if !matches!(token, Token::Comment(_)) {
+                return token;
+            }
         }
-        let mut chars = rest.chars();
-        let Some(next) = chars.next() else {
-            return "";
+    }
+
+    fn block_comment(&mut self) -> Token<'t> {
+        let start = self.at;
+        let mut depth = 0_usize;
+        loop {
+            match self.rest() {
+                [] => return Token::Broken,
+                [b'/', b'*', ..] => {
+                    self.at += 2;
+                    depth += 1;
+                }
+                [b'*', b'/', ..] => {
+                    self.at += 2;
+                    depth -= 1;
+                    if depth == 0 {
+                        let whole = self.bytes.get(start..self.at);
+                        return Token::Comment(whole.unwrap_or_default());
+                    }
+                }
+                _ => self.at += 1,
+            }
+        }
+    }
+
+    fn text(&mut self, is_raw: bool) -> Token<'t> {
+        let quote = match self.rest() {
+            [a, b, c, ..] if a == b && b == c => self.take(3),
+            _ => self.take(1),
         };
-        rest = chars.as_str();
-        depth = match next {
-            '(' => depth + 1,
-            ')' => depth.saturating_sub(1),
-            _ => depth,
-        };
-        if next == close && depth == 0 {
-            return rest;
+        let start = self.at;
+        loop {
+            let rest = self.rest();
+            if rest.starts_with(quote) {
+                let inside = self.bytes.get(start..self.at).unwrap_or_default();
+                self.at += quote.len();
+                return Token::Text(inside);
+            }
+            match rest {
+                [] => return Token::Broken,
+                [b'\n' | b'\r', ..] if quote.len() == 1 => return Token::Broken,
+                [b'\\', ..] if !is_raw => self.at += 2,
+                [b'$', b'{', ..] if !is_raw => {
+                    self.at += 1;
+                    if self.depth == DEEPEST {
+                        return Token::Broken;
+                    }
+                    self.depth += 1;
+                    if !self.balanced(b'{', b'}') {
+                        return Token::Broken;
+                    }
+                    self.depth -= 1;
+                }
+                _ => self.at += 1,
+            }
         }
     }
-}
 
-fn part(text: &str) -> Directive {
-    let text = after_trivia(text);
-    if let Some((uri, _)) = string(text) {
-        return Directive::Part(uri);
+    fn balanced(&mut self, open: u8, close: u8) -> bool {
+        let mut depth = 0_usize;
+        loop {
+            match self.next() {
+                Token::Mark(mark) if mark == open => depth += 1,
+                Token::Mark(mark) if mark == close => {
+                    depth = depth.saturating_sub(1);
+                    if depth == 0 {
+                        return true;
+                    }
+                }
+                Token::End | Token::Broken => return false,
+                _ => {}
+            }
+        }
     }
-    let ("of", rest) = word(text) else {
-        return Directive::Other;
-    };
-    let rest = after_trivia(rest);
-    string(rest).map_or_else(|| Directive::PartOf, |(uri, _)| Directive::PartOfUri(uri))
+
+    fn skip_annotation(&mut self) {
+        _ = self.code();
+        loop {
+            let mut ahead = *self;
+            match ahead.code() {
+                Token::Mark(b'.') => _ = ahead.code(),
+                Token::Mark(b'<') => _ = self.balanced(b'<', b'>'),
+                Token::Mark(b'(') => {
+                    _ = self.balanced(b'(', b')');
+                    return;
+                }
+                _ => return,
+            }
+            self.at = self.at.max(ahead.at);
+        }
+    }
+
+    fn skip_directive(&mut self) {
+        while !matches!(self.code(), Token::Mark(b';') | Token::End | Token::Broken) {}
+    }
+
+    fn part(mut self) -> Directive {
+        match self.code() {
+            Token::Text(uri) => Directive::Part(owned(uri)),
+            Token::Word(b"of") => match self.code() {
+                Token::Text(uri) => Directive::PartOfUri(owned(uri)),
+                _ => Directive::PartOf,
+            },
+            _ => Directive::Other,
+        }
+    }
 }
 
 pub(super) fn directives(text: &str) -> Vec<Directive> {
     let mut found = Vec::new();
-    let mut rest = text.trim_start_matches('\u{feff}');
+    let mut tokens = Tokens::new(text.trim_start_matches('\u{feff}').as_bytes());
     loop {
-        rest = after_trivia(rest);
-        if let Some(annotation) = rest.strip_prefix('@') {
-            rest = after_trivia(word(annotation).1);
-            if rest.starts_with('(') {
-                rest = after(rest, ')');
+        match tokens.code() {
+            Token::Mark(b'@') => {
+                tokens.skip_annotation();
+                continue;
             }
-            continue;
-        }
-        let (keyword, tail) = word(rest);
-        match keyword {
-            "part" => found.push(part(tail)),
-            "library" | "import" | "export" | "augment" => found.push(Directive::Other),
+            Token::Word(b"part") => found.push(tokens.part()),
+            Token::Word(b"library" | b"import" | b"export" | b"augment") => {
+                found.push(Directive::Other);
+            }
             _ => return found,
         }
-        rest = after(tail, ';');
+        tokens.skip_directive();
     }
 }
 
-#[expect(
-    clippy::expect_used,
-    reason = "the pattern is a constant exercised by the tests"
-)]
-fn keywords() -> Regex {
-    Regex::new(r"\b(?:import|export|part|library|docImport)\b").expect("keyword pattern compiles")
-}
-
-pub(super) fn uris(text: &str) -> Vec<String> {
-    static KEYWORDS: LazyLock<Regex> = LazyLock::new(keywords);
+pub(super) fn uris(text: &[u8]) -> Option<Vec<String>> {
     let mut found = Vec::new();
-    for keyword in KEYWORDS.find_iter(text) {
-        let tail = text.get(keyword.end()..).unwrap_or_default();
-        if keyword.as_str() == "docImport" && string(tail.trim_start()).is_none() {
-            found.push(String::new());
+    let mut tokens = Tokens::new(text);
+    let mut open: Option<String> = None;
+    let mut is_expected = false;
+    let mut is_inside = false;
+    loop {
+        let token = tokens.next();
+        if let Token::Text(uri) = token {
+            if is_expected || is_inside {
+                open.get_or_insert_default().push_str(&owned(uri));
+                is_inside = true;
+            }
+            is_expected = false;
             continue;
         }
-        let mut rest = after_trivia(tail);
-        while let ("of" | "augment" | "library", after) = word(rest) {
-            rest = after_trivia(after);
-        }
-        if string(rest).is_some() {
-            strings_until_semicolon(rest, &mut found);
-        }
-    }
-    found
-}
-
-fn strings_until_semicolon(text: &str, found: &mut Vec<String>) {
-    let mut rest = text;
-    let mut open: Option<String> = None;
-    loop {
-        rest = after_trivia(rest);
-        if let Some((uri, after)) = string(rest) {
-            open.get_or_insert_default().push_str(&uri);
-            rest = after;
+        if let Token::Comment(comment) = token {
+            found.extend(imported_by_comment(comment));
             continue;
         }
         found.extend(open.take());
-        let mut chars = rest.chars();
-        if matches!(chars.next(), None | Some(';')) {
-            return;
+        match token {
+            Token::End => return Some(found),
+            Token::Broken => return None,
+            Token::Word(b"import" | b"export" | b"part") => is_expected = true,
+            Token::Word(b"of" | b"augment" | b"library") => {}
+            Token::Mark(b';') => (is_expected, is_inside) = (false, false),
+            _ => is_expected = false,
         }
-        rest = chars.as_str();
     }
+}
+
+fn imported_by_comment(comment: &[u8]) -> Option<String> {
+    comment.split(|byte| *byte == b'\n').find_map(|line| {
+        let start = line
+            .iter()
+            .position(|byte| !matches!(byte, b'/' | b'*') && !byte.is_ascii_whitespace())?;
+        let imported = line.get(start..)?.strip_prefix(b"@docImport")?;
+        match Tokens::new(imported).next() {
+            Token::Text(uri) => Some(owned(uri)),
+            Token::End | Token::Broken => Some(UNREAD.to_owned()),
+            _ => None,
+        }
+    })
 }
 
 #[cfg(test)]
@@ -182,31 +270,49 @@ mod tests {
 
     #[test]
     fn every_uri_of_the_directives_is_read() {
+        let deep = format!("var a = {}", "'${".repeat(100_000));
         for (text, expected) in [
-            ("", vec![]),
-            ("var a = 'b';\nimport 'c.dart';", vec!["c.dart"]),
-            ("@A<int>()\nimport 'c.dart';", vec!["c.dart"]),
+            ("", Some(vec![])),
+            ("var a = 'b';\nimport 'c.dart';", Some(vec!["c.dart"])),
+            ("@A<int>()\nimport 'c.dart';", Some(vec!["c.dart"])),
             (
                 ";;@A . b ()\nexport 'c.dart'; void f() {}\npart 'd.dart';",
-                vec!["c.dart", "d.dart"],
+                Some(vec!["c.dart", "d.dart"]),
             ),
-            ("/// @docImport 'a.dart';\nlibrary;", vec!["a.dart"]),
-            ("/// @docImport\n/// 'a.dart';\nlibrary;", vec![""]),
+            ("/// @docImport 'a.dart';\nlibrary;", Some(vec!["a.dart"])),
+            ("/** @docImport\n * 'a.dart'; */", Some(vec!["?"])),
+            ("/// @docImport\n/// 'a.dart';\nlibrary;", Some(vec!["?"])),
             (
-                "var part = 'b'; var parts = ['c']; final important = 'd';",
-                vec![],
+                "/// Reads `@docImport` lines.\nf() => '@docImport ';",
+                Some(vec![]),
+            ),
+            (
+                "var part = 'b'; var parts = ['part', 'c', 'import ', ''' export 'd' ''', '${a['part']}', \"${b(\"import 'e'\")}\"];",
+                Some(vec![]),
             ),
             (
                 "import augment 'a.dart'; augment library 'b.dart';",
-                vec!["a.dart", "b.dart"],
+                Some(vec!["a.dart"]),
             ),
             (
                 "@A('no')\nlibrary a.b;\nimport 'a.dart'\n  if (dart.library.io) \"b.dart\" as c show D, E;\nexport '../' /* x */ r'f.dart';\npart of 'g.dart';\nvoid h() => print('i');",
-                vec!["a.dart", "b.dart", "../f.dart", "g.dart"],
+                Some(vec!["a.dart", "b.dart", "../f.dart", "g.dart"]),
             ),
-            ("import 'a.dart'", vec!["a.dart"]),
+            (
+                "#!/it's/dart\n// import 'no.dart';\n/* it's /* */ */ import 'a.dart'",
+                Some(vec!["a.dart"]),
+            ),
+            (
+                "import 'a.dart'\nimport 'b.dart'\nvar c;",
+                Some(vec!["a.dart", "b.dart"]),
+            ),
+            ("var a = 'open;\nimport 'a.dart';", None),
+            ("var a = '''open", None),
+            ("/* open", None),
+            (deep.as_str(), None),
         ] {
-            assert_eq!(uris(text), expected, "{text}");
+            let expected = expected.map(|uris| uris.into_iter().map(str::to_owned).collect());
+            assert_eq!(uris(text.as_bytes()), expected, "{text:.80}");
         }
     }
 

@@ -197,16 +197,13 @@ impl Prepared {
             } else {
                 let shared = root.join(&item.path);
                 let below = shared.parent().filter(|_| self.dart.is_some());
-                let mut is_kept = false;
-                for (path, slot) in &mut by_path {
-                    if below.is_some_and(|dir| root.join(path).starts_with(dir)) {
-                        slot.push(item);
-                        is_kept = true;
-                    }
-                }
-                if !is_kept {
+                let is_below =
+                    |path: &String| below.is_some_and(|dir| root.join(path).starts_with(dir));
+                if !self.known.iter().any(is_below) {
                     return;
                 }
+                let of_dir = by_path.iter_mut().filter(|(path, _)| is_below(path));
+                of_dir.for_each(|(_, slot)| slot.push(item));
             }
         }
         for (rel, pending) in self.pending {
