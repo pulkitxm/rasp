@@ -1474,8 +1474,6 @@ impl<'a, 'print> FitsMeasurer<'a, 'print> {
                 }
             }
 
-            FormatElement::LineCommentEnd => {}
-
             FormatElement::ExpandParent => {
                 if self.must_be_flat {
                     return Ok(Fits::No);
@@ -1605,7 +1603,7 @@ impl<'a, 'print> FitsMeasurer<'a, 'print> {
                 }
             }
             // Consumed by the host before printing; contributes no width here.
-            FormatElement::EmbedPlaceholder(_) => {}
+            FormatElement::EmbedPlaceholder(_) | FormatElement::LineCommentEnd => {}
         }
 
         Ok(Fits::Maybe)
