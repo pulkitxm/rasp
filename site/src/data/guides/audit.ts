@@ -79,7 +79,7 @@ const guide: CommandGuide = {
             },
             {
               flag: "--header-env <NAME=VARIABLE>",
-              text: "Send a header with the value of an environment variable to the audited URLs, for protected previews. Only the audited site gets it, also when a page loads files from other hosts. The value never appears in output. Repeatable.",
+              text: "Send a header with the value of an environment variable to the URLs given here or in `rasp.toml`, for protected previews. No other host gets it, also not one that a `--urls-from` file, a sitemap or a page names. The value is hidden in the output. Repeatable.",
             },
             {
               flag: "--form-factor <FORM_FACTORS>",

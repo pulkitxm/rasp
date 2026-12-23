@@ -1,12 +1,14 @@
+use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::path::{Path, PathBuf};
+use std::time::{Duration, Instant};
 
 use anyhow::{Result, anyhow, bail};
 use percent_encoding::{AsciiSet, CONTROLS, utf8_percent_encode};
 use url::Url;
 
 use super::config::{SitemapSource, WebConfig};
-use super::live::{self, Headers, same_site};
+use super::live::{self, Headers, REQUEST_WITHIN, Status, same_site};
 use super::markup::{self, Kind};
 use super::pages::{
     Choice, LeftOut, ListedPage, Page, Reason, choose, display_path, key, read_list,
@@ -35,6 +37,7 @@ const ERROR_PAGES: [&str; 6] = [
     "_error.html",
 ];
 const MOUNT_PROBES: usize = 40;
+const LONGEST_ROBOTS: u64 = 1 << 20;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum Kindred {
@@ -213,15 +216,24 @@ fn file_url(path: &Path) -> Result<Url> {
 }
 
 fn robots_in(dir: &Path) -> (Vec<PathBuf>, Vec<String>) {
-    let Ok(text) = crate::engine::read_text(dir.join("robots.txt")) else {
-        return (Vec::new(), Vec::new());
+    let path = dir.join("robots.txt");
+    let text = match std::fs::read(&path) {
+        Ok(bytes) => markup::decoded(&bytes),
+        Err(_) if !path.exists() => return (Vec::new(), Vec::new()),
+        Err(error) => {
+            let note = format!("cannot read robots.txt, which may name sitemaps: {error}");
+            return (Vec::new(), vec![note]);
+        }
     };
     let (mut found, mut gone) = (Vec::new(), Vec::new());
     for line in sitemap::robots_sitemaps(&text) {
         let path = Url::parse(&line).map_or_else(|_| line.clone(), |url| url.path().to_owned());
         match inside(dir, &path) {
             Some(path) => found.push(path),
-            None => gone.push(line),
+            None => gone.push(format!(
+                "robots.txt names the sitemap {}, which is not in the folder",
+                sitemap::quoted(&line)
+            )),
         }
     }
     (found, gone)
@@ -247,7 +259,7 @@ fn folder_crawl(dir: &Path, given: Option<&Path>) -> Result<Option<Crawl>> {
         .iter()
         .map(|path| file_url(path))
         .collect::<Result<Vec<_>>>()?;
-    let fetch = |url: &Url| -> Result<Vec<u8>> {
+    let fetch = |url: &Url, _: Duration| -> Result<Vec<u8>> {
         let path = if url.scheme() == "file" {
             url.to_file_path()
                 .map_err(|()| anyhow!("it is not a local path"))?
@@ -276,12 +288,7 @@ fn folder_crawl(dir: &Path, given: Option<&Path>) -> Result<Option<Crawl>> {
     for read in &mut crawl.read {
         *read = shown(read);
     }
-    for name in &gone {
-        crawl.notes.push(format!(
-            "robots.txt names the sitemap {}, which is not in the folder",
-            sitemap::quoted(name)
-        ));
-    }
+    crawl.notes.extend(gone);
     for (sitemap, ..) in &mut crawl.odd {
         *sitemap = shown(sitemap);
     }
@@ -623,11 +630,16 @@ impl Builder<'_> {
                 let url = origin
                     .join(at)
                     .map_err(|error| anyhow!("sitemap = \"{at}\" is not a URL: {error}"))?;
-                vec![on(origin, &url)]
+                vec![url]
             }
             Some(SitemapSource::Switch(false)) | None => return Ok(()),
         };
-        let fetch = |url: &Url| live::get(&on(origin, url), self.request.headers, LIMITS.bytes);
+        let sitemaps = Sitemaps {
+            origin,
+            headers: self.request.headers,
+            hosts: RefCell::new(BTreeMap::new()),
+        };
+        let fetch = |url: &Url, left| sitemaps.file(url, left);
         let crawl = sitemap::crawl(&start, LIMITS, &fetch);
         if crawl.entries.is_empty() {
             bail!(
@@ -665,17 +677,16 @@ impl Builder<'_> {
     }
 
     fn live_start(&self, origin: &Url, given: &[&Url]) -> Result<Vec<Url>> {
-        let robots = origin
-            .join("/robots.txt")
-            .ok()
-            .and_then(|url| live::get(&url, self.request.headers, 1 << 20).ok())
-            .map_or_else(String::new, |bytes| {
-                String::from_utf8_lossy(&bytes).into_owned()
-            });
+        let robots = robots_text(live::get(
+            &origin.join("/robots.txt")?,
+            self.request.headers,
+            LONGEST_ROBOTS,
+            REQUEST_WITHIN,
+        ))?;
         let named = sitemap::robots_sitemaps(&robots)
             .iter()
             .map(|line| {
-                origin.join(line).map(|url| on(origin, &url)).map_err(|error| {
+                origin.join(line).map_err(|error| {
                     anyhow!(
                         "the robots.txt of {} names the sitemap {}, which is not a URL: {error}; repair it, or pass --sitemap=URL",
                         live::origin(origin),
@@ -700,7 +711,7 @@ impl Builder<'_> {
             .iter()
             .flat_map(|folder| GUESSES.iter().filter_map(|name| folder.join(name).ok()))
         {
-            match live::get(&url, self.request.headers, LIMITS.bytes) {
+            match live::get(&url, self.request.headers, LIMITS.bytes, REQUEST_WITHIN) {
                 Ok(bytes) if markup::is_html(&bytes) => {
                     tried.push(format!("\n  {url} is an HTML page"));
                 }
@@ -766,12 +777,76 @@ impl Builder<'_> {
         });
         known.unwrap_or_else(|| {
             let origin = url.join("/").unwrap_or_else(|_| url.clone());
+            if !self.request.headers.is_empty() && !self.request.headers.go_to(url) {
+                self.found.notes.push(format!(
+                    "the --header-env values are not sent to {}, which only a urls-from file names; pass it on the command line, or list it in urls under [audit.web]",
+                    live::origin(url)
+                ));
+            }
             self.found.sites.push(Site {
                 shown: live::origin(url),
                 place: Kindred::Live { origin },
             });
             self.found.sites.len() - 1
         })
+    }
+}
+
+fn robots_text(answer: Result<Vec<u8>>) -> Result<String> {
+    match answer {
+        Ok(bytes) => Ok(String::from_utf8_lossy(&bytes).into_owned()),
+        Err(error)
+            if error
+                .downcast_ref::<Status>()
+                .is_some_and(|status| (400..500).contains(&status.0) && status.0 != 429) =>
+        {
+            Ok(String::new())
+        }
+        Err(error) => Err(error.context(
+            "the robots.txt of the site, which may name its sitemaps, could not be read; repair it, or pass --sitemap=URL",
+        )),
+    }
+}
+
+struct Sitemaps<'a> {
+    origin: &'a Url,
+    headers: &'a Headers,
+    hosts: RefCell<BTreeMap<String, bool>>,
+}
+
+impl Sitemaps<'_> {
+    fn read(&self, url: &Url, left: Duration) -> Result<Vec<u8>> {
+        live::get(url, self.headers, LIMITS.bytes, left.min(REQUEST_WITHIN))
+            .and_then(|bytes| sitemap::unpacked(bytes, LIMITS.bytes))
+    }
+
+    fn file(&self, url: &Url, left: Duration) -> Result<Vec<u8>> {
+        let started = Instant::now();
+        let answer = self.read(&on(self.origin, url), left);
+        let absent = match &answer {
+            Ok(bytes) => markup::is_html(bytes),
+            Err(error) => error
+                .downcast_ref::<Status>()
+                .is_some_and(|status| matches!(status.0, 403 | 404 | 410)),
+        };
+        if !absent || same_site(self.origin, url) || !matches!(url.scheme(), "http" | "https") {
+            return answer;
+        }
+        let missing = format!("{} has no such file", live::origin(self.origin));
+        let host = live::origin(url);
+        if self.hosts.borrow().get(&host) == Some(&false) {
+            bail!(missing);
+        }
+        let bytes = self
+            .read(url, left.saturating_sub(started.elapsed()))
+            .and_then(|bytes| {
+                if sitemap::lists_a_page(&bytes, &|page| same_site(page, url)) {
+                    bail!("the one on {host} lists the pages of that site");
+                }
+                Ok(bytes)
+            });
+        *self.hosts.borrow_mut().entry(host).or_default() |= bytes.is_ok();
+        bytes.map_err(|error| anyhow!("{missing}, and {error:#}"))
     }
 }
 

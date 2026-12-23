@@ -74,17 +74,8 @@ fn measure(
     let started = SystemTime::now();
     let mut runs: Vec<Run> = Vec::new();
     let mut retried = Vec::new();
-    let none = Headers::default();
-    let options = Options {
-        headers: if job.folder.is_some() {
-            &none
-        } else {
-            settings.lighthouse.headers
-        },
-        ..settings.lighthouse
-    };
     while runs.len() < settings.runs {
-        match lighthouse::run_once(worker, &options, &job.url, job.form_factor) {
+        match lighthouse::run_once(worker, &settings.lighthouse, &job.url, job.form_factor) {
             Ok(run) => runs.push(run),
             Err(error)
                 if retried.is_empty()

@@ -263,11 +263,12 @@ fn request(url: &str, form_factor: FormFactor, headers: &Headers) -> Result<Valu
         "url": url,
         "desktop": form_factor == FormFactor::Desktop,
     });
-    if !headers.is_empty()
+    let address = url::Url::parse(url)?;
+    if headers.go_to(&address)
         && let Some(fields) = request.as_object_mut()
     {
         drop(fields.insert("headers".to_owned(), headers.json()));
-        drop(fields.insert("origins".to_owned(), sent_to(&url::Url::parse(url)?).into()));
+        drop(fields.insert("origins".to_owned(), sent_to(&address).into()));
     }
     Ok(request)
 }

@@ -1,19 +1,35 @@
 use std::sync::OnceLock;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use anyhow::{Context as _, Result, anyhow, bail};
 use sha2::{Digest as _, Sha256};
 use url::Url;
 
-use super::secret::Secret;
+use super::secret::{Secret, forms};
 use crate::schema::fetch::tls;
 
 const MOST_REDIRECTS: usize = 5;
 const PRINT_WITHIN: Duration = Duration::from_secs(10);
 const PRINT_LIMIT: u64 = 64 * 1024 * 1024;
+pub(crate) const REQUEST_WITHIN: Duration = Duration::from_mins(1);
 
 #[derive(Clone, Default)]
-pub(crate) struct Headers(Vec<(String, Secret)>);
+pub(crate) struct Headers {
+    fields: Vec<(String, String)>,
+    hidden: Vec<Secret>,
+    origins: Vec<String>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct Status(pub(crate) u16);
+
+impl std::fmt::Display for Status {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(formatter, "http status: {}", self.0)
+    }
+}
+
+impl std::error::Error for Status {}
 
 #[derive(Debug)]
 pub(crate) struct AnotherSite {
@@ -37,7 +53,7 @@ impl std::fmt::Debug for Headers {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         formatter
             .debug_list()
-            .entries(self.0.iter().map(|(name, _)| name))
+            .entries(self.fields.iter().map(|(name, _)| name))
             .finish()
     }
 }
@@ -47,7 +63,7 @@ impl Headers {
         given: &[String],
         read: &dyn Fn(&str) -> Option<String>,
     ) -> Result<Self> {
-        given
+        let fields = given
             .iter()
             .map(|item| {
                 let Some((name, variable)) = item.split_once('=') else {
@@ -74,27 +90,45 @@ impl Headers {
                 if ureq::http::HeaderValue::from_str(&value).is_err() {
                     bail!("--header-env {name}: the value cannot be sent as a header");
                 }
-                Ok((name.to_owned(), Secret(value)))
+                Ok((name.to_owned(), value))
             })
-            .collect::<Result<Vec<_>>>()
-            .map(Self)
+            .collect::<Result<Vec<_>>>()?;
+        Ok(Self {
+            hidden: fields
+                .iter()
+                .flat_map(|(name, value)| forms(name, value))
+                .collect(),
+            fields,
+            origins: Vec::new(),
+        })
+    }
+
+    pub(crate) fn only_to<'a>(self, urls: impl Iterator<Item = &'a Url>) -> Self {
+        Self {
+            origins: urls.flat_map(sent_to).collect(),
+            ..self
+        }
+    }
+
+    pub(crate) fn go_to(&self, url: &Url) -> bool {
+        !self.is_empty() && self.origins.contains(&origin(url))
     }
 
     pub(crate) const fn is_empty(&self) -> bool {
-        self.0.is_empty()
+        self.fields.is_empty()
     }
 
     pub(crate) fn json(&self) -> serde_json::Value {
-        self.0
+        self.fields
             .iter()
-            .map(|(name, value)| (name.clone(), serde_json::Value::from(value.0.as_str())))
+            .map(|(name, value)| (name.clone(), serde_json::Value::from(value.as_str())))
             .collect()
     }
 
     pub(crate) fn redact(&self, text: &str) -> String {
-        self.0
+        self.hidden
             .iter()
-            .fold(text.to_owned(), |text, (_, value)| value.hide(&text))
+            .fold(text.to_owned(), |text, value| value.hide(&text))
     }
 }
 
@@ -102,9 +136,10 @@ pub(crate) fn origin(url: &Url) -> String {
     url.origin().ascii_serialization()
 }
 
-fn bare_host(url: &Url) -> Option<String> {
-    url.host_str()
-        .map(|host| host.trim_start_matches("www.").to_ascii_lowercase())
+fn same_host_but_for_www(one: &str, other: &str) -> bool {
+    one == other
+        || one.strip_prefix("www.") == Some(other)
+        || other.strip_prefix("www.") == Some(one)
 }
 
 fn usual_or_same_port(one: &Url, other: &Url) -> bool {
@@ -113,7 +148,10 @@ fn usual_or_same_port(one: &Url, other: &Url) -> bool {
 }
 
 pub(crate) fn same_site(one: &Url, other: &Url) -> bool {
-    bare_host(one).is_some() && bare_host(one) == bare_host(other) && usual_or_same_port(one, other)
+    one.host_str()
+        .zip(other.host_str())
+        .is_some_and(|(one, other)| same_host_but_for_www(one, other))
+        && usual_or_same_port(one, other)
 }
 
 pub(crate) fn sent_to(url: &Url) -> Vec<String> {
@@ -128,7 +166,7 @@ fn agent() -> &'static ureq::Agent {
     AGENT.get_or_init(|| {
         ureq::Agent::config_builder()
             .tls_config(tls())
-            .timeout_global(Some(Duration::from_mins(1)))
+            .timeout_global(Some(REQUEST_WITHIN))
             .max_redirects(0)
             .max_redirects_will_error(false)
             .user_agent(concat!("rasp/", env!("CARGO_PKG_VERSION")))
@@ -169,20 +207,43 @@ pub(crate) fn another_page(asked: &Url, shown: &Url) -> bool {
     !same_site(asked, shown) || page(asked) != page(shown)
 }
 
-pub(crate) fn get(url: &Url, headers: &Headers, limit: u64) -> Result<Vec<u8>> {
-    page(url, headers, limit).map(|(_, bytes)| bytes)
+pub(crate) fn get(url: &Url, headers: &Headers, limit: u64, within: Duration) -> Result<Vec<u8>> {
+    page(url, headers, limit, within).map(|(_, bytes)| bytes)
 }
 
-pub(crate) fn page(url: &Url, headers: &Headers, limit: u64) -> Result<(Url, Vec<u8>)> {
+fn reason(error: ureq::Error, headers: &Headers) -> anyhow::Error {
+    match error {
+        ureq::Error::StatusCode(status) => Status(status).into(),
+        ureq::Error::BodyExceedsLimit(limit) => {
+            anyhow!("it is larger than {} MB", limit.div_euclid(1 << 20))
+        }
+        other => anyhow!("{}", headers.redact(&other.to_string())),
+    }
+}
+
+pub(crate) fn page(
+    url: &Url,
+    headers: &Headers,
+    limit: u64,
+    within: Duration,
+) -> Result<(Url, Vec<u8>)> {
+    let started = Instant::now();
     let mut current = url.clone();
     for _ in 0..=MOST_REDIRECTS {
-        let mut request = agent().get(current.as_str());
-        for (name, value) in &headers.0 {
-            request = request.header(name, &value.0);
+        let given = headers.go_to(&current);
+        let mut request = agent()
+            .get(current.as_str())
+            .config()
+            .timeout_global(Some(within.saturating_sub(started.elapsed())))
+            .build();
+        if given {
+            for (name, value) in &headers.fields {
+                request = request.header(name, value);
+            }
         }
         let mut response = request
             .call()
-            .map_err(|error| anyhow!("{}", headers.redact(&error.to_string())))
+            .map_err(|error| reason(error, headers))
             .with_context(|| format!("cannot fetch {current}"))?;
         if !response.status().is_redirection() {
             let bytes = response
@@ -190,6 +251,7 @@ pub(crate) fn page(url: &Url, headers: &Headers, limit: u64) -> Result<(Url, Vec
                 .with_config()
                 .limit(limit)
                 .read_to_vec()
+                .map_err(|error| reason(error, headers))
                 .with_context(|| format!("cannot read {current}"))?;
             return Ok((current, bytes));
         }
@@ -206,14 +268,12 @@ pub(crate) fn page(url: &Url, headers: &Headers, limit: u64) -> Result<(Url, Vec
             }
             .into());
         }
-        let same_server =
-            current.host_str() == next.host_str() && usual_or_same_port(&current, &next);
-        if !headers.is_empty() && current.scheme() == "https" && next.scheme() != "https" {
+        if given && current.scheme() == "https" && next.scheme() != "https" {
             bail!(
                 "{current} redirects to plain http, where rasp does not send the --header-env values"
             );
         }
-        if !headers.is_empty() && !same_server {
+        if given && !headers.go_to(&next) {
             bail!(
                 "{current} redirects to {}, where rasp does not send the --header-env values; audit that address",
                 origin(&next)
@@ -228,7 +288,7 @@ pub(crate) fn page(url: &Url, headers: &Headers, limit: u64) -> Result<(Url, Vec
 mod tests {
     use url::Url;
 
-    use super::{Headers, same_site, sent_to};
+    use super::{Headers, another_page, same_site, sent_to};
 
     fn headers(given: &str) -> anyhow::Result<Headers> {
         Headers::from_variables(&[given.to_owned()], &|name| match name {
@@ -284,6 +344,71 @@ mod tests {
             &url("https://a.test/"),
             &url("https://a.test:8443/")
         ));
+    }
+
+    #[test]
+    fn only_one_www_is_left_out_of_a_host() {
+        let url = |text: &str| Url::parse(text).unwrap();
+        for (one, other) in [
+            ("https://www.www.test/", "https://test/"),
+            ("https://www.www.a.test/", "https://a.test/"),
+            ("https://www.a.test/", "https://www.www.www.a.test/"),
+        ] {
+            assert!(!same_site(&url(one), &url(other)), "{one} {other}");
+        }
+        assert!(same_site(
+            &url("https://www.www.test/"),
+            &url("https://www.test/")
+        ));
+    }
+
+    #[test]
+    fn a_change_of_only_the_query_or_the_fragment_is_the_same_page() {
+        let url = |text: &str| Url::parse(text).unwrap();
+        for shown in [
+            "/a/?tab=2",
+            "/a/",
+            "/a/?tab=1#top",
+            "/a?x=1&tab=1",
+            "/a.html?tab=1",
+        ] {
+            let shown = url(&format!("https://a.test{shown}"));
+            assert!(
+                !another_page(&url("https://a.test/a/?tab=1"), &shown),
+                "{shown}"
+            );
+        }
+        assert!(another_page(
+            &url("https://a.test/a/?tab=1"),
+            &url("https://a.test/b/?tab=1")
+        ));
+    }
+
+    #[test]
+    fn headers_only_go_to_the_origins_they_are_given_for() {
+        let url = |text: &str| Url::parse(text).unwrap();
+        let given = url("https://a.test/x");
+        let bound = headers("x-bypass=SECRET")
+            .unwrap()
+            .only_to(std::iter::once(&given));
+        assert!(bound.go_to(&url("https://a.test/y?z")));
+        for other in [
+            "https://b.test/",
+            "https://www.a.test/",
+            "http://a.test/",
+            "https://a.test:8443/",
+        ] {
+            assert!(!bound.go_to(&url(other)), "{other}");
+        }
+        assert!(
+            !headers("x-bypass=SECRET").unwrap().go_to(&given),
+            "nothing is given"
+        );
+        assert!(
+            !Headers::default()
+                .only_to(std::iter::once(&given))
+                .go_to(&given)
+        );
     }
 
     #[test]

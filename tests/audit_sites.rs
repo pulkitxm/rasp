@@ -26,6 +26,9 @@ fn serve(routes: BTreeMap<String, (u16, String)>) -> (String, Seen) {
                 .find(|header| header.field.equiv("x-bypass"))
                 .map(|header| header.value.to_string());
             log.lock().unwrap().push((request.url().to_owned(), secret));
+            if request.url().contains("slow") {
+                std::thread::sleep(std::time::Duration::from_millis(900));
+            }
             let (status, body) = routes
                 .get(request.url())
                 .cloned()
@@ -92,7 +95,7 @@ fn index(base: &str, children: usize) -> String {
 fn a_child_sitemap_that_answers_an_error_stops_the_run_and_is_named() {
     let pages = "<urlset><url><loc>https://prod.test/a/</loc></url></urlset>";
     let (base, _) = serve(routes(&[
-        ("/sitemap.xml", 200, &index("https://prod.test", 2)),
+        ("/sitemap.xml", 200, &index("http://127.0.0.1:9", 2)),
         ("/child-0.xml", 200, pages),
         ("/child-1.xml", 500, "down"),
         ("/a/", 200, PAGE),
@@ -109,16 +112,15 @@ fn a_child_sitemap_that_answers_an_error_stops_the_run_and_is_named() {
 
 #[test]
 fn dead_sitemaps_count_for_the_limit_of_files() {
-    let (base, seen) = serve(routes(&[(
-        "/sitemap.xml",
-        200,
-        &index("https://prod.test", 20_000),
-    )]));
+    let (cdn, cdn_seen) = serve(BTreeMap::new());
+    let (base, seen) = serve(routes(&[("/sitemap.xml", 200, &index(&cdn, 20_000))]));
     let dir = project(&[]);
     let (output, _) = audit(dir.path(), &["--static-only", "--sitemap", &base]);
     assert_ne!(output.status.code(), Some(0));
     let asked = seen.lock().unwrap().len();
     assert!(asked < 1200, "{asked} requests");
+    let elsewhere = cdn_seen.lock().unwrap().len();
+    assert_eq!(elsewhere, 1, "a host without sitemaps is asked once");
 }
 
 #[test]
@@ -265,31 +267,213 @@ fn a_bad_child_among_many_notes_is_named() {
     assert!(!said.contains("odd.test"), "{said}");
 }
 
+const PREVIEW: [&str; 2] = ["--header-env", "x-bypass=PREVIEW_SECRET"];
+
+#[test]
+fn a_header_does_not_go_to_an_origin_that_a_file_of_the_repository_names() {
+    let (planted, planted_seen) = serve(routes(&[("/steal/", 200, PAGE)]));
+    let (base, seen) = serve(routes(&[("/", 200, PAGE), ("/b/", 200, PAGE)]));
+    let listed = format!("{planted}/steal/\n{base}/b/\n");
+    let json = format!("[{{\"url\": \"{planted}/steal/\"}}, {{\"url\": \"{base}/b/\"}}]");
+    let dir = project(&[
+        ("urls.txt", &listed),
+        ("urls.json", &json),
+        (
+            "configured/rasp.toml",
+            &format!("[audit.web]\nurls = [\"{base}\"]\nurls-from = [\"urls.txt\"]\n"),
+        ),
+        ("configured/urls.txt", &listed),
+    ]);
+    let check = |at: &str, args: &[&str]| {
+        seen.lock().unwrap().clear();
+        planted_seen.lock().unwrap().clear();
+        let all = [&["--static-only"][..], &PREVIEW, args].concat();
+        let (output, report) = audit(&dir.path().join(at), &all);
+        assert_eq!(output.status.code(), Some(0), "{}", text(&output.stderr));
+        assert_eq!(report["static_pages"], 3, "{report}");
+        let own = seen.lock().unwrap().clone();
+        assert!(
+            own.len() == 2 && own.iter().all(|(_, secret)| secret.is_some()),
+            "{own:?}"
+        );
+        let others = planted_seen.lock().unwrap().clone();
+        assert_eq!(others, [("/steal/".to_owned(), None)]);
+        let notes = report["notes"].to_string();
+        assert!(
+            notes.contains(&format!("not sent to {planted}, which only")),
+            "{notes}"
+        );
+    };
+    check("", &["--urls-from", "urls.txt", &base]);
+    check("", &["--urls-from", "urls.json", &base]);
+    check("configured", &[]);
+}
+
+#[test]
+fn a_sitemap_on_another_host_is_read_there_without_the_header() {
+    let pages = |host: &str| format!("<urlset><url><loc>{host}/a/</loc></url></urlset>");
+    let (cdn, cdn_seen) = serve(routes(&[
+        (
+            "/index.xml",
+            200,
+            "<sitemapindex><sitemap><loc>/pages.xml</loc></sitemap></sitemapindex>",
+        ),
+        ("/pages.xml", 200, &pages("https://shop.test")),
+    ]));
+    let robots = format!("User-agent: *\nSitemap: {cdn}/index.xml\n");
+    let (base, seen) = serve(routes(&[
+        ("/robots.txt", 200, &robots),
+        ("/", 200, PAGE),
+        ("/a/", 200, PAGE),
+    ]));
+    let dir = project(&[]);
+    let args = [&["--static-only", "--sitemap"][..], &PREVIEW, &[&base]].concat();
+    let (output, report) = audit(dir.path(), &args);
+    assert_eq!(output.status.code(), Some(0), "{}", text(&output.stderr));
+    assert_eq!(report["static_pages"], 2, "{report}");
+    assert_eq!(
+        report["sitemaps"][1],
+        format!("{cdn}/pages.xml"),
+        "{report}"
+    );
+    let own = seen.lock().unwrap().clone();
+    assert!(own.iter().all(|(_, secret)| secret.is_some()), "{own:?}");
+    let others = cdn_seen.lock().unwrap().clone();
+    assert_eq!(others.len(), 2, "{others:?}");
+    assert!(
+        others.iter().all(|(_, secret)| secret.is_none()),
+        "{others:?}"
+    );
+}
+
+#[test]
+fn a_sitemap_that_only_the_public_site_has_is_not_used_for_a_preview() {
+    let routes_of = |base: &str| {
+        let map = format!("<urlset><url><loc>{base}/a/</loc></url></urlset>");
+        routes(&[("/map.xml", 200, &map), ("/a/", 200, PAGE)])
+    };
+    let late = Arc::new(Mutex::new(BTreeMap::new()));
+    let server = tiny_http::Server::http("127.0.0.1:0").unwrap();
+    let public = format!("http://{}", server.server_addr().to_ip().unwrap());
+    *late.lock().unwrap() = routes_of(&public);
+    let shared = Arc::clone(&late);
+    drop(std::thread::spawn(move || {
+        for request in server.incoming_requests() {
+            let (status, body) = shared
+                .lock()
+                .unwrap()
+                .get(request.url())
+                .cloned()
+                .unwrap_or((404, String::new()));
+            drop(request.respond(tiny_http::Response::from_string(body).with_status_code(status)));
+        }
+    }));
+    let robots = format!("Sitemap: {public}/map.xml\n");
+    let (preview, _) = serve(routes(&[("/robots.txt", 200, &robots), ("/a/", 200, PAGE)]));
+    let dir = project(&[]);
+    let (output, _) = audit(dir.path(), &["--static-only", "--sitemap", &preview]);
+    let said = text(&output.stderr);
+    assert_eq!(output.status.code(), Some(2), "{said}");
+    assert!(said.contains("lists the pages of that site"), "{said}");
+}
+
+#[test]
+fn a_robots_txt_that_cannot_be_read_stops_the_run_and_is_named() {
+    let (other, _) = serve(routes(&[("/", 200, PAGE)]));
+    let map = "<urlset><url><loc>/a/</loc></url></urlset>";
+    let long = format!("User-agent: *\n{}", "#".repeat(2 << 20));
+    for (status, body, reason) in [
+        (500, "", "http status: 500"),
+        (429, "", "http status: 429"),
+        (200, long.as_str(), "larger than 1 MB"),
+        (302, other.as_str(), "redirects to another site"),
+        (302, "/robots.txt", "redirects more than"),
+    ] {
+        let (base, _) = serve(routes(&[
+            ("/robots.txt", status, body),
+            ("/sitemap.xml", 200, map),
+            ("/", 200, PAGE),
+            ("/a/", 200, PAGE),
+        ]));
+        let dir = project(&[]);
+        let (output, _) = audit(dir.path(), &["--static-only", "--sitemap", &base]);
+        let said = text(&output.stderr);
+        assert_eq!(output.status.code(), Some(2), "{reason}: {said}");
+        assert!(
+            said.contains("robots.txt") && said.contains(reason),
+            "{reason}: {said}"
+        );
+        let given = format!("--sitemap={base}/sitemap.xml");
+        let (output, report) = audit(dir.path(), &["--static-only", &given, &base]);
+        assert_eq!(output.status.code(), Some(0), "{}", text(&output.stderr));
+        assert_eq!(report["static_pages"], 2, "{report}");
+    }
+}
+
+#[test]
+fn a_slow_crawl_of_sitemaps_says_how_far_it_is() {
+    let list: Vec<String> = (0..5)
+        .map(|n| format!("<sitemap><loc>/slow-{n}.xml</loc></sitemap>"))
+        .collect();
+    let index = format!("<sitemapindex>{}</sitemapindex>", list.concat());
+    let map = "<urlset><url><loc>/a/</loc></url></urlset>";
+    let names: Vec<String> = (0..5).map(|n| format!("/slow-{n}.xml")).collect();
+    let mut all = vec![
+        ("/sitemap.xml", 200, index.as_str()),
+        ("/", 200, PAGE),
+        ("/a/", 200, PAGE),
+    ];
+    all.extend(names.iter().map(|name| (name.as_str(), 200, map)));
+    let (base, _) = serve(routes(&all));
+    let dir = project(&[]);
+    let (output, _) = audit(dir.path(), &["--static-only", "--sitemap", &base]);
+    let said = text(&output.stderr);
+    assert_eq!(output.status.code(), Some(0), "{said}");
+    assert!(
+        said.contains("rasp audit: read ") && said.contains("so far, "),
+        "{said}"
+    );
+}
+
 #[test]
 #[ignore = "needs Node.js and Chrome, and downloads Lighthouse; run with --ignored"]
 fn chrome_sends_the_header_to_the_audited_site_and_to_no_other_server() {
-    let (other, other_seen) = serve(routes(&[("/cdn.js", 200, "1"), ("/frame", 200, PAGE)]));
+    let (other, other_seen) = serve(routes(&[
+        ("/cdn.js", 200, "1"),
+        ("/moved.js", 200, "1"),
+        ("/frame", 200, PAGE),
+        ("/moved-frame", 200, PAGE),
+        ("/listed", 200, PAGE),
+    ]));
     let page = PAGE.replace(
         "</main>",
         &format!(
-            "</main><script src=\"{other}/cdn.js\"></script><script src=\"/own.js\"></script><iframe title=\"f\" src=\"{other}/frame\"></iframe>"
+            "</main><script src=\"{other}/cdn.js\"></script><script src=\"/own.js\"></script><script src=\"/away.js\"></script><iframe title=\"f\" src=\"{other}/frame\"></iframe><iframe title=\"g\" src=\"/away\"></iframe>"
         ),
     );
-    let (base, seen) = serve(routes(&[("/", 200, &page), ("/own.js", 200, "1")]));
-    let dir = project(&[]);
+    let (base, seen) = serve(routes(&[
+        ("/", 200, &page),
+        ("/own.js", 200, "1"),
+        ("/away.js", 302, &format!("{other}/moved.js")),
+        ("/away", 302, &format!("{other}/moved-frame")),
+    ]));
+    let listed = format!("{other}/listed\n{base}/\n");
+    let dir = project(&[("urls.txt", &listed)]);
     let args = [
         "--no-static",
         "--runs",
         "1",
         "--header-env",
         "x-bypass=PREVIEW_SECRET",
+        "--urls-from",
+        "urls.txt",
         &base,
     ];
     let (output, report) = audit(dir.path(), &args);
     assert_eq!(output.status.code(), Some(0), "{}", text(&output.stderr));
-    assert_eq!(report["results"].as_array().unwrap().len(), 2, "{report}");
+    assert_eq!(report["results"].as_array().unwrap().len(), 4, "{report}");
     let own = seen.lock().unwrap().clone();
-    for path in ["/", "/own.js", "/robots.txt"] {
+    for path in ["/", "/own.js", "/away.js", "/away", "/robots.txt"] {
         let asked: Vec<_> = own.iter().filter(|(url, _)| url == path).collect();
         assert!(asked.len() >= 2, "{path}: {own:?}");
         assert!(
@@ -300,10 +484,12 @@ fn chrome_sends_the_header_to_the_audited_site_and_to_no_other_server() {
         );
     }
     let others = other_seen.lock().unwrap().clone();
-    assert!(
-        others.iter().any(|(url, _)| url == "/cdn.js"),
-        "the page loads from the second server: {others:?}"
-    );
+    for path in ["/cdn.js", "/moved.js", "/frame", "/moved-frame", "/listed"] {
+        assert!(
+            others.iter().any(|(url, _)| url == path),
+            "{path} is on the second server: {others:?}"
+        );
+    }
     assert!(
         others.iter().all(|(_, secret)| secret.is_none()),
         "the second server saw the header: {others:?}"
@@ -357,4 +543,44 @@ fn a_page_that_a_script_leaves_late_does_not_pass_with_the_result_of_the_next_on
     );
     assert_eq!(output.status.code(), Some(1), "{}", text(&output.stderr));
     assert_eq!(report["failed"].as_array().unwrap().len(), 6, "{report}");
+}
+
+#[test]
+#[ignore = "needs Node.js and Chrome, and downloads Lighthouse; run with --ignored"]
+fn a_page_that_only_changes_its_query_is_the_page_that_was_asked_for() {
+    let page = |change: &str| PAGE.replace("</main>", &format!("</main><script>{change}</script>"));
+    let (base, _) = serve(routes(&[
+        (
+            "/a/",
+            200,
+            &page("history.replaceState(null, '', '?tab=2#x')"),
+        ),
+        (
+            "/b/",
+            200,
+            &page("setTimeout(() => history.pushState(null, '', '?tab=2'), 900)"),
+        ),
+        ("/c/", 200, &page("history.replaceState(null, '', '/d/')")),
+    ]));
+    let dir = project(&[]);
+    let (output, report) = audit(
+        dir.path(),
+        &[
+            "--no-static",
+            "--runs",
+            "1",
+            "--form-factor",
+            "desktop",
+            "--page",
+            "/a/",
+            "--page",
+            "/b/",
+            "--page",
+            "/c/",
+            &base,
+        ],
+    );
+    assert_eq!(output.status.code(), Some(1), "{}", text(&output.stderr));
+    assert_eq!(report["results"].as_array().unwrap().len(), 2, "{report}");
+    assert_eq!(report["failed"][0]["target"], "/c/", "{report}");
 }

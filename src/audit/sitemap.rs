@@ -1,10 +1,13 @@
 use std::collections::{HashSet, VecDeque};
 use std::io::Read as _;
+use std::time::{Duration, Instant};
 
 use anyhow::{Context as _, Result, bail};
 use quick_xml::events::Event;
 use quick_xml::reader::Reader;
 use url::Url;
+
+use super::run::progress;
 
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct Limits {
@@ -12,6 +15,7 @@ pub(crate) struct Limits {
     pub(crate) files: usize,
     pub(crate) bytes: u64,
     pub(crate) urls: usize,
+    pub(crate) time: Duration,
 }
 
 pub(crate) const LIMITS: Limits = Limits {
@@ -19,8 +23,13 @@ pub(crate) const LIMITS: Limits = Limits {
     files: 1000,
     bytes: 50 * 1024 * 1024,
     urls: 100_000,
+    time: Duration::from_mins(5),
 };
 const MOST_NOTES: usize = 100;
+const MOST_NESTED: usize = 64;
+const LONGEST_NAME: usize = 40;
+const LONGEST_ADDRESS: usize = 8192;
+const TELL_EVERY: Duration = Duration::from_secs(3);
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct Entry {
@@ -53,6 +62,14 @@ impl Crawl {
             self.missing.push(text.clone());
         }
         self.note(text);
+    }
+
+    fn tell(&self, waiting: usize) {
+        progress(&format!(
+            "rasp audit: read {} with {} so far, {waiting} more to read",
+            crate::style::plural(self.read.len(), "sitemap"),
+            crate::style::plural(self.entries.len(), "page")
+        ));
     }
 
     fn finished(mut self) -> Self {
@@ -154,12 +171,25 @@ fn parse_xml(source: &[u8], most: usize) -> Result<Document> {
             Ok(Event::Start(tag)) => {
                 let name = tag.name();
                 let prefix = name.prefix().map(|prefix| prefix.as_ref().to_owned());
-                let name = name.local_name().as_ref().to_ascii_lowercase();
+                let name = name
+                    .local_name()
+                    .as_ref()
+                    .chars()
+                    .take(LONGEST_NAME)
+                    .collect::<String>()
+                    .to_ascii_lowercase();
                 if stack.is_empty() && name != "urlset" && name != "sitemapindex" {
                     bail!("it is <{name}> and not a sitemap");
                 }
                 if stack.is_empty() {
                     own_prefix.clone_from(&prefix);
+                }
+                if stack.len() >= MOST_NESTED {
+                    let line = lines.at(position);
+                    document.broken = Some(format!(
+                        "tags nested more than {MOST_NESTED} deep near line {line}"
+                    ));
+                    return Ok(document);
                 }
                 stack.push(if prefix == own_prefix {
                     name
@@ -168,6 +198,8 @@ fn parse_xml(source: &[u8], most: usize) -> Result<Document> {
                 });
                 text.clear();
             }
+            Ok(Event::Text(_) | Event::CData(_) | Event::GeneralRef(_))
+                if stack.last().is_none_or(|name| name != "loc") => {}
             Ok(Event::Text(part)) => text.push_str(&part),
             Ok(Event::CData(part)) => text.push_str(&part),
             Ok(Event::GeneralRef(entity)) => {
@@ -256,7 +288,17 @@ fn parse(bytes: &[u8], most: usize) -> Result<Document> {
     }
 }
 
-type Fetch<'a> = &'a dyn Fn(&Url) -> Result<Vec<u8>>;
+pub(crate) fn lists_a_page(bytes: &[u8], wanted: &dyn Fn(&Url) -> bool) -> bool {
+    parse(bytes, LIMITS.urls).is_ok_and(|document| {
+        document
+            .pages
+            .iter()
+            .filter_map(|page| Url::parse(&page.text).ok())
+            .any(|page| wanted(&page))
+    })
+}
+
+type Fetch<'a> = &'a dyn Fn(&Url, Duration) -> Result<Vec<u8>>;
 
 pub(crate) fn crawl(start: &[Url], limits: Limits, fetch: Fetch<'_>) -> Crawl {
     let mut found = Crawl::default();
@@ -274,8 +316,23 @@ pub(crate) fn crawl(start: &[Url], limits: Limits, fetch: Fetch<'_>) -> Crawl {
         _ = seen.insert(url.clone());
         queue.push_back((url.clone(), 0));
     }
+    let started = Instant::now();
+    let mut told = started;
     while let Some((url, depth)) = queue.pop_front() {
-        let document = fetch(&url)
+        let left = limits.time.saturating_sub(started.elapsed());
+        if left.is_zero() {
+            found.lost(format!(
+                "stopped reading sitemaps after {}s; {} left unread",
+                limits.time.as_secs(),
+                queue.len() + 1 + unread
+            ));
+            return found.finished();
+        }
+        if told.elapsed() >= TELL_EVERY {
+            told = Instant::now();
+            found.tell(queue.len() + 1);
+        }
+        let document = fetch(&url, left)
             .and_then(|bytes| unpacked(bytes, limits.bytes))
             .and_then(|bytes| parse(&bytes, limits.urls));
         let document = match document {
@@ -293,6 +350,14 @@ pub(crate) fn crawl(start: &[Url], limits: Limits, fetch: Fetch<'_>) -> Crawl {
             ));
         }
         for child in document.children {
+            if child.text.len() > LONGEST_ADDRESS {
+                found.lost(format!(
+                    "{url} line {}: {} is longer than {LONGEST_ADDRESS} bytes",
+                    child.line,
+                    quoted(&child.text)
+                ));
+                continue;
+            }
             match url.join(&child.text) {
                 Ok(_) if depth >= limits.depth => {
                     found.lost(format!(
@@ -325,7 +390,10 @@ pub(crate) fn crawl(start: &[Url], limits: Limits, fetch: Fetch<'_>) -> Crawl {
                 return found.finished();
             }
             match url.join(&page.text) {
-                Ok(target) if matches!(target.scheme(), "http" | "https") => {
+                Ok(target)
+                    if matches!(target.scheme(), "http" | "https")
+                        && page.text.len() <= LONGEST_ADDRESS =>
+                {
                     found.entries.push(Entry {
                         url: target,
                         sitemap: url.to_string(),
@@ -359,6 +427,7 @@ pub(crate) fn crawl(start: &[Url], limits: Limits, fetch: Fetch<'_>) -> Crawl {
 mod tests {
     use std::collections::HashMap;
     use std::io::Write as _;
+    use std::time::Duration;
 
     use anyhow::{Result, anyhow};
     use url::Url;
@@ -370,7 +439,7 @@ mod tests {
             .iter()
             .map(|(path, body)| (format!("https://a.test{path}"), body.to_vec()))
             .collect();
-        let fetch = |url: &Url| -> Result<Vec<u8>> {
+        let fetch = |url: &Url, _: Duration| -> Result<Vec<u8>> {
             files
                 .get(url.as_str())
                 .cloned()
@@ -396,6 +465,54 @@ mod tests {
         format!(
             "<?xml version=\"1.0\"?>\n<urlset xmlns=\"http://www.sitemaps.org/schemas/sitemap/0.9\">\n{urls}</urlset>"
         )
+    }
+
+    #[test]
+    fn a_crawl_that_takes_too_long_stops_and_says_what_it_left_out() {
+        let index = "<sitemapindex><sitemap><loc>/1.xml</loc></sitemap><sitemap><loc>/2.xml</loc></sitemap><sitemap><loc>/3.xml</loc></sitemap></sitemapindex>";
+        let lefts = std::cell::RefCell::new(Vec::new());
+        let fetch = |url: &Url, left: Duration| -> Result<Vec<u8>> {
+            lefts.borrow_mut().push(left);
+            if url.path() == "/sitemap.xml" {
+                return Ok(index.as_bytes().to_vec());
+            }
+            std::thread::sleep(Duration::from_millis(60));
+            Ok(urlset(&["/a/"]).into_bytes())
+        };
+        let start = [Url::parse("https://a.test/sitemap.xml").unwrap()];
+        let limits = Limits {
+            time: Duration::from_millis(100),
+            ..LIMITS
+        };
+        let found = crawl(&start, limits, &fetch);
+        assert_eq!(found.missing.len(), 1, "{found:#?}");
+        assert!(found.missing[0].contains("stopped reading sitemaps"));
+        assert!(found.missing[0].ends_with("1 left unread"), "{found:#?}");
+        let lefts = lefts.into_inner();
+        assert!(lefts.iter().all(|left| *left <= limits.time), "{lefts:?}");
+        assert!(lefts.is_sorted_by(|a, b| a >= b), "{lefts:?}");
+    }
+
+    #[test]
+    fn deep_tags_and_huge_names_and_addresses_stay_small() {
+        let deep = format!("<urlset>{}", "<a>".repeat(4_000_000));
+        let found = run(&[("/sitemap.xml", deep.as_bytes())], LIMITS);
+        assert_eq!(found.missing.len(), 1);
+        assert!(
+            found.missing[0].contains("tags nested more than 64 deep near line 1"),
+            "{}",
+            found.missing[0]
+        );
+        for name in ["<urlset><", "<"] {
+            let named = format!("{name}{}>", "a".repeat(1_000_000));
+            let found = run(&[("/sitemap.xml", named.as_bytes())], LIMITS);
+            assert!(found.missing[0].len() < 200, "{}", found.missing[0].len());
+        }
+        let long = urlset(&["/a/", &"b".repeat(9000)]);
+        let found = run(&[("/sitemap.xml", long.as_bytes())], LIMITS);
+        assert_eq!(paths(&found), ["/a/"]);
+        assert_eq!(found.odd.len(), 1, "it is reported");
+        assert!(found.odd[0].2.len() < 1000);
     }
 
     #[test]
@@ -503,6 +620,7 @@ mod tests {
             files: 3,
             bytes: 2000,
             urls: 2,
+            time: LIMITS.time,
         };
         let deep = "<sitemapindex><sitemap><loc>/b.xml</loc></sitemap></sitemapindex>";
         let deeper = "<sitemapindex><sitemap><loc>/c.xml</loc></sitemap></sitemapindex>";
@@ -561,7 +679,7 @@ mod tests {
             .collect();
         let index = format!("<sitemapindex>{}</sitemapindex>", children.concat());
         let asked = std::cell::Cell::new(0);
-        let fetch = |url: &Url| -> Result<Vec<u8>> {
+        let fetch = |url: &Url, _: Duration| -> Result<Vec<u8>> {
             asked.set(asked.get() + 1);
             if url.path() == "/sitemap.xml" {
                 Ok(index.clone().into_bytes())
