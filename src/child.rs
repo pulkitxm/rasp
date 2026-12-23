@@ -330,6 +330,7 @@ pub(crate) fn converse<T: Send>(
         .stderr(Stdio::piped());
     #[cfg(unix)]
     watch_signals();
+    let _untimed = rasp_crash::untimed();
     let tool = tool_name(Path::new(command.get_program()));
     let slot = admit(&tool, false, 0);
     let mut child = start(command, slot)?;

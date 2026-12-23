@@ -67,14 +67,6 @@ pub(crate) enum Formatter {
 }
 
 impl Formatter {
-    pub(crate) const fn is_program(self) -> bool {
-        match self {
-            #[cfg(feature = "sql")]
-            Self::Sqruff => false,
-            _ => true,
-        }
-    }
-
     pub(crate) const fn name(self) -> &'static str {
         match self {
             Self::Shfmt => "shfmt",

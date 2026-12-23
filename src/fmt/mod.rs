@@ -1071,7 +1071,6 @@ fn external(
     config: &crate::config::FmtConfig,
     mode: &Mode,
 ) -> Option<FileOutcome> {
-    let _untimed = tool.is_program().then(rasp_crash::untimed);
     let pending = match caches.lookup(tool, path, rel) {
         external_cache::Cached::Known(Settled::Clean) => return Some(clean(path, rel, mode)),
         external_cache::Cached::Known(settled) => {

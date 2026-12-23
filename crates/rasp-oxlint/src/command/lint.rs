@@ -151,10 +151,13 @@ impl LintCommand {
         };
 
         RAYON_INIT.get_or_init(|| {
-            let pool = || rayon::ThreadPoolBuilder::new().num_threads(thread_count);
-            if pool().stack_size(64 << 20).build_global().is_err() {
-                let _ = pool().build_global();
-            }
+            const STACK: usize = 64 << 20;
+            let pool = rayon::ThreadPoolBuilder::new().num_threads(thread_count);
+            let _ = if rasp_crash::has_room_for((STACK * thread_count) as u64) {
+                pool.stack_size(STACK).build_global()
+            } else {
+                pool.build_global()
+            };
         });
     }
 }

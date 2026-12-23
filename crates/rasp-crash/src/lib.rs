@@ -9,6 +9,7 @@ use std::time::Instant;
 use serde::{Deserialize, Serialize};
 
 pub const ENGINE_LIMIT: usize = 10;
+const DEEPEST: usize = 8;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Crash {
@@ -21,7 +22,7 @@ pub struct Crash {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Work {
     pub engine: &'static str,
-    pub path: PathBuf,
+    pub path: Arc<Path>,
     pub optional: bool,
     pub timed: bool,
     pub since: Instant,
@@ -138,7 +139,7 @@ static SOLO: RwLock<()> = RwLock::new(());
 
 thread_local! {
     static WORK: Slot = {
-        let slot = Slot::default();
+        let slot = Slot::new(Mutex::new(Vec::with_capacity(DEEPEST)));
         let mut slots = lock(&SLOTS);
         slots.retain(|slot| slot.strong_count() > 0);
         slots.push(Arc::downgrade(&slot));
@@ -196,15 +197,14 @@ fn start(engine: &'static str, path: &Path, optional: bool) -> Working {
         }
     });
     let turn = turn(engine, path);
-    _ = WORK.try_with(|work| {
-        lock(work).push(Work {
-            engine,
-            path: path.to_path_buf(),
-            optional,
-            timed: true,
-            since: Instant::now(),
-        });
-    });
+    let new = Work {
+        engine,
+        path: path.into(),
+        optional,
+        timed: true,
+        since: Instant::now(),
+    };
+    _ = WORK.try_with(|work| lock(work).push(new));
     #[cfg(debug_assertions)]
     planned::crash(engine, path);
     Working(turn)
@@ -260,6 +260,16 @@ pub fn open() -> Vec<Work> {
         .iter()
         .filter_map(|slot| lock(slot).last().cloned())
         .collect()
+}
+
+#[must_use]
+pub fn has_room_for(bytes: u64) -> bool {
+    let limits = std::fs::read_to_string("/proc/self/limits").unwrap_or_default();
+    limits
+        .lines()
+        .find_map(|line| line.strip_prefix("Max address space"))
+        .and_then(|limit| limit.split_whitespace().next()?.parse::<u64>().ok())
+        .is_none_or(|limit| limit / 4 >= bytes)
 }
 
 #[must_use]
@@ -474,7 +484,7 @@ mod tests {
             assert!(!current().unwrap().timed);
         }
         assert!(current().unwrap().timed);
-        assert_eq!(current().unwrap().path, Path::new("a.md"));
+        assert_eq!(&*current().unwrap().path, Path::new("a.md"));
         drop(outer);
         assert_eq!(current(), None);
     }

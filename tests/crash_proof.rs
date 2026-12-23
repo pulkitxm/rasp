@@ -1225,10 +1225,9 @@ fn a_file_that_overflows_the_stack_or_aborts_is_left_out_alone() {
     }
 }
 
-#[test]
-fn a_file_that_takes_too_long_is_left_out() {
+fn assert_stops_what_does_not_end(cases: [(&[&str], &str, &str); 2]) {
     let project = Project::new(&[
-        ("rasp.toml", "[limits]\ntimeout = 1\n"),
+        ("rasp.toml", "[limits]\ntimeout = 5\n"),
         ("a.css", "a{b:c;}"),
         ("b.css", "a{b:c;}"),
         ("a.py", "import os\n"),
@@ -1236,22 +1235,109 @@ fn a_file_that_takes_too_long_is_left_out() {
         ("a.sql", "SELECT a  FROM b\n"),
         ("b.sql", "SELECT a  FROM b\n"),
     ]);
-    for (arguments, engine, file) in [
-        (&["fmt", "a.sql", "b.sql"][..], "sqruff fix", "a.sql"),
-        (&["lint", "."], "sqruff", "a.sql"),
-        (&["fmt", "."], "the CSS formatter", "a.css"),
-        (&["lint", "."], "ruff", "a.py"),
-    ] {
+    for (arguments, engine, file) in cases {
+        let before = project.read(file);
         let output = stopped(&project, arguments, &format!("{engine}={file}"), "loop");
         assert_left_out(&output, engine, file);
         assert!(
-            text(&output).contains("it was not done after 1s"),
+            text(&output).contains("it was not done after 5s"),
             "{}",
             text(&output)
         );
+        assert_eq!(project.read(file), before);
     }
-    assert_eq!(project.read("a.css"), "a{b:c;}");
-    assert_ne!(project.read("b.css"), "a{b:c;}");
+}
+
+#[test]
+fn a_file_that_a_formatter_does_not_finish_is_left_out() {
+    assert_stops_what_does_not_end([
+        (&["fmt", "a.sql", "b.sql"], "sqruff fix", "a.sql"),
+        (&["fmt", "a.css", "b.css"], "the CSS formatter", "a.css"),
+    ]);
+}
+
+#[test]
+fn a_file_that_a_linter_does_not_finish_is_left_out() {
+    assert_stops_what_does_not_end([
+        (&["lint", "."], "sqruff", "a.sql"),
+        (&["lint", "."], "ruff", "a.py"),
+    ]);
+}
+
+#[cfg(unix)]
+#[test]
+fn many_files_that_abort_do_not_keep_the_others_from_their_turn() {
+    let names: Vec<String> = (0..60).map(|n| format!("n{n}.css")).collect();
+    let files: Vec<(&str, &str)> = names
+        .iter()
+        .map(|name| (name.as_str(), "a{b:c;}"))
+        .collect();
+    let bad: Vec<String> = (0..9).map(|n| format!("n{}.css", n * 7)).collect();
+    let crashes: Vec<String> = bad
+        .iter()
+        .map(|file| format!("the CSS formatter=/{file}"))
+        .collect();
+    for _ in 0..2 {
+        let project = Project::new(&files);
+        let output = stopped(&project, &["fmt", "."], &crashes.join(","), "abort");
+        assert_eq!(output.status.code(), Some(2), "{}", text(&output));
+        for name in &names {
+            let left = project.read(name) == "a{b:c;}";
+            assert_eq!(left, bad.contains(name), "{name}: {}", text(&output));
+        }
+    }
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn a_run_with_little_memory_still_lints_scripts() {
+    let project = Project::new(&[("a.js", "debugger\n")]);
+    let inner = project.command(&[]);
+    let output = Command::new("sh")
+        .args(["-c", "ulimit -v 700000 && exec \"$0\" lint a.js"])
+        .arg(binary())
+        .current_dir(project.folder.path())
+        .envs(
+            inner
+                .get_envs()
+                .filter_map(|(name, value)| Some((name, value?))),
+        )
+        .output()
+        .unwrap();
+    assert!(
+        text(&output).contains("no-debugger") && times(&output, "crashed") == 0,
+        "{}",
+        text(&output)
+    );
+}
+
+#[test]
+fn a_file_outside_the_folder_does_not_take_its_sql_settings() {
+    let own = "-- sqlfluff:rules:capitalisation.keywords:capitalisation_policy\nSELECT a  FROM b\n";
+    let project = Project::new(&[
+        ("root/.sqruff", "[sqruff]\nrules = LT01\n"),
+        ("root/in.sql", own),
+        ("other/out.sql", own),
+    ]);
+    for files in [
+        ["in.sql", "../other/out.sql"],
+        ["../other/out.sql", "in.sql"],
+    ] {
+        let output = project
+            .command(&["lint", "--output-format", "json"])
+            .args(files)
+            .current_dir(project.folder.path().join("root"))
+            .output()
+            .unwrap();
+        let report = json(&output);
+        let found = findings(&report);
+        assert_eq!(found, [("in.sql".to_owned(), "sqruff/LT01".to_owned())]);
+        let failed = report["failed"].to_string();
+        assert!(
+            failed.contains("out.sql") && !failed.contains("in.sql"),
+            "{failed}"
+        );
+    }
 }
 
 #[cfg(unix)]
@@ -1317,7 +1403,7 @@ fn read_slowly(project: &Project, arguments: &[&str]) -> (Option<i32>, String, S
 #[test]
 fn a_reader_that_takes_its_time_is_no_crash() {
     let lines = "import os\n".repeat(20);
-    let names: Vec<String> = (0..400).map(|n| format!("a{n}.py")).collect();
+    let names: Vec<String> = (0..400).map(|n| format!("{n:0>180}.py")).collect();
     let mut files: Vec<(&str, &str)> = names
         .iter()
         .map(|name| (name.as_str(), lines.as_str()))

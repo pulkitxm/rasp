@@ -7,6 +7,8 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Receiver, Sender, channel};
+#[cfg(unix)]
+use std::sync::{Arc, LazyLock};
 use std::sync::{Mutex, PoisonError, RwLockWriteGuard};
 use std::time::Duration;
 
@@ -25,6 +27,7 @@ const ISSUES: &str = "https://github.com/pulkitxm/rasp/issues";
 const LONGEST_REASON: usize = 200;
 const LONGEST_EXIT: u32 = 20;
 const MOST_ROUNDS: usize = 5;
+const OUT_OF_MEMORY: &str = "the memory ran out";
 const LONGEST_PRINT: Duration = Duration::from_secs(5);
 
 static RESTARTS: AtomicBool = AtomicBool::new(false);
@@ -46,6 +49,8 @@ pub(crate) fn watch() {
     }
     std::panic::set_hook(Box::new(crashed));
     rasp_crash::before_first(|| {
+        #[cfg(unix)]
+        drop(watch_the_alarm());
         watch_printing();
         watch::start();
     });
@@ -134,12 +139,25 @@ fn end_soon(seconds: u32) {
     if seconds == 0 {
         _ = nix::unistd::alarm::cancel();
     } else {
+        LEAVING.store(true, Ordering::Release);
         _ = nix::unistd::alarm::set(seconds);
     }
 }
 
 #[cfg(not(unix))]
 const fn end_soon(_: u32) {}
+
+#[cfg(unix)]
+static LEAVING: LazyLock<Arc<AtomicBool>> = LazyLock::new(Arc::default);
+
+#[cfg(unix)]
+fn watch_the_alarm() -> std::io::Result<()> {
+    use signal_hook::consts::SIGALRM;
+    use signal_hook::flag::{register_conditional_default, register_conditional_shutdown};
+    _ = register_conditional_shutdown(SIGALRM, 2, Arc::clone(&LEAVING))?;
+    _ = register_conditional_default(SIGALRM, Arc::new(AtomicBool::new(true)))?;
+    Ok(())
+}
 
 fn wants_details() -> bool {
     std::env::var_os(DETAILS).is_some_and(|value| !value.is_empty())
@@ -159,66 +177,93 @@ fn blame(work: &Work, reason: &str) {
         .unwrap_or_else(PoisonError::into_inner)
         .push(Crash {
             engine: work.engine.to_owned(),
-            path: work.path.clone(),
+            path: work.path.to_path_buf(),
             reason: reason.to_owned(),
         });
 }
 
 #[cfg(unix)]
 fn aborted() {
+    end_soon(LONGEST_EXIT);
     HOLDS_A_SIGNAL.store(true, Ordering::Release);
-    stopped_from_outside(&rasp_crash::open(), "it ran out of stack or memory");
+    stopped_from_outside(&rasp_crash::open(), "it ran out of stack or memory", false);
 }
 
-fn stopped_from_outside(open: &[Work], reason: &str) {
+fn stopped_from_outside(open: &[Work], reason: &str, all_are_wrong: bool) {
     if LEADING.swap(true, Ordering::AcqRel) {
         return;
     }
-    let restarts = may_start_again(open);
+    end_soon(LONGEST_EXIT);
+    let restarts = may_start_again(open) && (cfg!(unix) || reason != OUT_OF_MEMORY);
     let files = open
         .iter()
         .map(|work| format!("{} on {}", work.engine, shown(&work.path)))
         .collect::<Vec<_>>()
         .join(", ");
-    match open {
-        [] => leave(None, &format!("rasp crashed: {reason}")),
-        [work] => {
-            if wants_details() {
-                say(&format!(
-                    "rasp: {} crashed on {}, thread stopped\n{reason}",
-                    work.engine,
-                    shown(&work.path)
-                ));
-            }
-            leave_blaming(
-                Some((work, reason)),
-                restarts.then(|| (rasp_crash::suspects().to_vec(), 0)),
-                &format!("{} crashed on {}: {reason}", work.engine, shown(&work.path)),
-            )
-        }
-        _ => {
-            let suspects = open
-                .iter()
-                .map(|work| Suspect {
-                    engine: work.engine.to_owned(),
-                    path: work.path.clone(),
-                })
-                .collect();
-            let rounds = rasp_crash::rounds() + 1;
-            leave(
-                (restarts && rounds <= MOST_ROUNDS).then_some((suspects, rounds)),
-                &format!("rasp crashed, {reason}, during one of these: {files}"),
-            )
+    let (wrong, what) = match open {
+        [] => (open, format!("rasp crashed: {reason}")),
+        [work] => (
+            open,
+            format!("{} crashed on {}: {reason}", work.engine, shown(&work.path)),
+        ),
+        _ if all_are_wrong => (open, format!("rasp was stopped, {reason}: {files}")),
+        _ => (
+            &open[..0],
+            format!("rasp crashed, {reason}, during one of these: {files}"),
+        ),
+    };
+    if wants_details() {
+        for work in wrong {
+            say(&format!(
+                "rasp: {} crashed on {}, thread stopped\n{reason}",
+                work.engine,
+                shown(&work.path)
+            ));
         }
     }
+    let again = restarts.then(|| {
+        if wrong.is_empty() {
+            with_suspects(open)
+        } else {
+            (rasp_crash::suspects().to_vec(), 0)
+        }
+    });
+    leave_blaming(
+        wrong,
+        reason,
+        again.filter(|(_, rounds)| *rounds <= MOST_ROUNDS),
+        &what,
+    )
+}
+
+fn with_suspects(open: &[Work]) -> (Vec<Suspect>, usize) {
+    let known = rasp_crash::suspects();
+    let suspects = joined(known, open);
+    let rounds = rasp_crash::rounds() + usize::from(suspects.len() == known.len());
+    (suspects, rounds)
+}
+
+fn joined(known: &[Suspect], open: &[Work]) -> Vec<Suspect> {
+    let mut suspects = known.to_vec();
+    for work in open {
+        let suspect = Suspect {
+            engine: work.engine.to_owned(),
+            path: work.path.to_path_buf(),
+        };
+        if !suspects.contains(&suspect) {
+            suspects.push(suspect);
+        }
+    }
+    suspects
 }
 
 fn leave(again: Option<(Vec<Suspect>, usize)>, what: &str) -> ! {
-    leave_blaming(None, again, what)
+    leave_blaming(&[], "", again, what)
 }
 
 fn leave_blaming(
-    stopped: Option<(&Work, &str)>,
+    stopped: &[Work],
+    reason: &str,
     mut again: Option<(Vec<Suspect>, usize)>,
     what: &str,
 ) -> ! {
@@ -228,13 +273,16 @@ fn leave_blaming(
     }
     let quiet = stop_printing();
     let written = rasp_write::wait_and_block();
-    if let Some((work, reason)) = stopped {
-        let rounds = rasp_crash::rounds() + 1;
-        if rounds <= MOST_ROUNDS && !rasp_crash::open().contains(work) {
-            again = again.map(|(suspects, _)| (suspects, rounds));
-        } else {
-            blame(work, reason);
-        }
+    let rounds = rasp_crash::rounds() + 1;
+    let open = rasp_crash::open();
+    let (wrong, finished): (Vec<&Work>, Vec<&Work>) = stopped
+        .iter()
+        .partition(|work| rounds > MOST_ROUNDS || open.contains(work));
+    for work in &wrong {
+        blame(work, reason);
+    }
+    if wrong.is_empty() && !finished.is_empty() {
+        again = again.map(|(suspects, _)| (suspects, rounds));
     }
     crate::child::end_all();
     remove_folders();
@@ -549,4 +597,30 @@ pub(crate) fn tell_in_answer() -> Option<String> {
         )
         .collect();
     (!lines.is_empty()).then(|| lines.join("\n"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_suspect_stays_one_when_another_file_crashes_first() {
+        let open = |names: &[&str]| -> Vec<Work> {
+            names
+                .iter()
+                .map(|name| Work {
+                    engine: "ruff",
+                    path: Path::new(name).into(),
+                    optional: true,
+                    timed: true,
+                    since: std::time::Instant::now(),
+                })
+                .collect()
+        };
+        let first = joined(&[], &open(&["a", "b"]));
+        let second = joined(&first, &open(&["b", "c"]));
+        let names: Vec<_> = second.iter().filter_map(|one| one.path.to_str()).collect();
+        assert_eq!(names, ["a", "b", "c"]);
+        assert_eq!(joined(&second, &open(&["c", "a"])).len(), 3);
+    }
 }

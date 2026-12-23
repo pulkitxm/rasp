@@ -5,6 +5,9 @@ use rasp_crash::Work;
 const TICK: Duration = Duration::from_millis(100);
 const LONGEST_TICK: Duration = Duration::from_secs(1);
 const MEMORY_EVERY: u32 = 2;
+const IDLE: u32 = 50;
+#[cfg(unix)]
+const RESERVE: usize = 8 << 20;
 const LEAST_FREE_SHARE: u64 = 8;
 const LEAST_GROWTH: u64 = 256 << 20;
 
@@ -30,13 +33,19 @@ fn clock() -> ! {
     let mut seen: Vec<Seen> = Vec::new();
     let mut memory = Memory::new();
     let mut tick = 0_u32;
+    let mut idle = 0_u32;
     loop {
-        std::thread::sleep(TICK);
+        std::thread::sleep(if idle > IDLE { LONGEST_TICK } else { TICK });
         tick = tick.wrapping_add(1);
         let now = Instant::now();
         awake += now.duration_since(last).min(LONGEST_TICK);
         last = now;
         let open = rasp_crash::open();
+        idle = if open.is_empty() {
+            idle.saturating_add(1)
+        } else {
+            0
+        };
         seen.retain(|seen| open.contains(&seen.work));
         for work in &open {
             if !seen.iter().any(|known| known.work == *work) {
@@ -48,21 +57,21 @@ fn clock() -> ! {
             }
         }
         if let Some(limit) = crate::child::Limits::per_file(1).allowed() {
-            let late = seen
+            let late: Vec<Work> = seen
                 .iter()
-                .find(|seen| seen.work.timed && awake.saturating_sub(seen.at) >= limit);
-            if let Some(late) = late {
-                super::stopped_from_outside(
-                    std::slice::from_ref(&late.work),
-                    &format!("it was not done after {}s", limit.as_secs()),
-                );
+                .filter(|seen| seen.work.timed && awake.saturating_sub(seen.at) >= limit)
+                .map(|seen| seen.work.clone())
+                .collect();
+            if !late.is_empty() {
+                let reason = format!("it was not done after {}s", limit.as_secs());
+                super::stopped_from_outside(&late, &reason, true);
             }
         }
         if tick.is_multiple_of(MEMORY_EVERY) && !open.is_empty() {
             memory.refresh();
             let start = seen.iter().map(|seen| seen.memory).min();
             if start.is_some_and(|start| memory.runs_out_since(start)) {
-                super::stopped_from_outside(&open, "the memory ran out");
+                super::stopped_from_outside(&open, super::OUT_OF_MEMORY, false);
             }
         }
     }
@@ -148,8 +157,10 @@ mod aborts {
             std::thread::Builder::new()
                 .name("rasp-aborts".to_owned())
                 .spawn(move || {
+                    let reserve = std::hint::black_box(Vec::<u8>::with_capacity(super::RESERVE));
                     _ = ready.send(());
                     if told.read_exact(&mut [0]).is_ok() {
+                        drop(reserve);
                         crate::crash::aborted();
                     }
                     let _open = (drain, full);

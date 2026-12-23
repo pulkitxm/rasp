@@ -4893,6 +4893,7 @@ dependencies = [
  "oxc_semantic",
  "oxc_span",
  "oxc_str",
+ "rasp-crash",
  "rasp-oxc-config",
  "rasp-oxc-language-server",
  "rasp-oxc-linter",

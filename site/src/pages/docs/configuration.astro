@@ -448,7 +448,8 @@ exclude = ["fixtures/**", "*.generated.ts", "src/gen", "**/legacy/**"]`}</code><
     that overflows its stack, or that was open when the memory of the machine or
     the container ran out is named and left out. rasp then starts again without
     it, does everything else and exits with <code>2</code>. On Windows a stack
-    overflow still ends the run.
+    overflow or a lack of memory still ends the run, and a file that is not done
+    in time keeps one core busy until the run is over.
   </p>
   <dl>
     <dt>

@@ -1,5 +1,6 @@
 import argparse
 import concurrent.futures
+import os
 import pathlib
 import subprocess
 import sys
@@ -22,6 +23,7 @@ def git(folder, *args):
         ["git", "-C", folder, *args],
         check=True,
         timeout=900,
+        env={**os.environ, "GIT_LFS_SKIP_SMUDGE": "1"},
         stdout=subprocess.DEVNULL,
         stderr=subprocess.PIPE,
     )

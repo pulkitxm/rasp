@@ -187,7 +187,7 @@ fn skip_styled_string(bytes: &[u8], start: usize, quote: u8) -> usize {
         index += 1;
         match byte {
             b'\n' if !in_code => return index,
-            b'\\' => index += 1,
+            b'\\' => index += 1 + usize::from(bytes.get(index..index + 2) == Some(b"\r\n")),
             _ if byte == until => _ = waiting.pop(),
             b'#' if !in_code && bytes.get(index) == Some(&b'{') => {
                 waiting.push(b'}');

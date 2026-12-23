@@ -55,9 +55,12 @@ fn reading_settings<T>(root: &Path, read: impl FnOnce() -> Result<T>) -> Result<
         .unwrap_or_else(|| root.to_path_buf());
     if let Some(crash) = rasp_crash::crash_of(ENGINE, &place) {
         rasp_crash::tell(ENGINE, &place);
+        let place = match crate::engine::relative(root, &place) {
+            name if name.is_empty() => root.display().to_string(),
+            name => name,
+        };
         bail!(
-            "sqruff cannot use the settings in {}: it crashed: {}",
-            crate::engine::relative(root, &place),
+            "sqruff cannot use the settings in {place}: it crashed: {}",
             crash.reason
         );
     }
@@ -74,19 +77,12 @@ fn config_for(config: &FluffConfig, file: &Path) -> Result<FluffConfig> {
     Ok(config)
 }
 
+#[derive(Default)]
 struct SettingsFolders {
-    root: PathBuf,
     known: HashMap<PathBuf, Option<PathBuf>>,
 }
 
 impl SettingsFolders {
-    fn new(root: &Path) -> Self {
-        Self {
-            root: root.to_path_buf(),
-            known: HashMap::new(),
-        }
-    }
-
     fn of(&mut self, file: &Path) -> Option<PathBuf> {
         let folder = file.parent()?;
         if let Some(known) = self.known.get(folder) {
@@ -94,7 +90,6 @@ impl SettingsFolders {
         }
         let nearest = folder
             .ancestors()
-            .take_while(|folder| *folder != self.root)
             .find(|folder| SETTINGS.iter().any(|name| folder.join(name).exists()))
             .map(Path::to_path_buf);
         drop(self.known.insert(folder.to_path_buf(), nearest.clone()));
@@ -114,10 +109,10 @@ struct Unusable {
 }
 
 impl Folders {
-    fn new(root: &Path, config: FluffConfig) -> Self {
+    fn new(config: FluffConfig) -> Self {
         Self {
             config,
-            settings: SettingsFolders::new(root),
+            settings: SettingsFolders::default(),
             known: HashMap::new(),
         }
     }
@@ -280,7 +275,7 @@ fn within_limits(root: &Path, files: Vec<PathBuf>) -> Result<Vec<PathBuf>> {
     let Ok(config) = config(root) else {
         return Ok(files);
     };
-    let mut settings = SettingsFolders::new(root);
+    let mut settings = SettingsFolders::default();
     let mut limits = HashMap::new();
     Ok(files
         .into_iter()
@@ -364,7 +359,7 @@ pub(crate) fn fix(root: &Path, files: &[PathBuf]) -> Fixed {
 
 fn fix_files(root: &Path, files: &[PathBuf]) -> Result<Fixed> {
     let (linter, config) = linter(root, true)?;
-    let mut folders = Folders::new(root, config);
+    let mut folders = Folders::new(config);
     let mut fixed = Fixed::default();
     for file in files {
         let before = rasp_crash::kept(FIXED, file).is_some();
@@ -411,7 +406,7 @@ pub(crate) fn lint(root: &Path, files: &[PathBuf]) -> Result<Linted> {
 
 fn lint_files(root: &Path, files: &[PathBuf]) -> Result<Linted> {
     let (linter, config) = linter(root, false)?;
-    let mut folders = Folders::new(root, config);
+    let mut folders = Folders::new(config);
     let mut linted = Linted::default();
     for file in files {
         let path = crate::engine::relative(root, file);
