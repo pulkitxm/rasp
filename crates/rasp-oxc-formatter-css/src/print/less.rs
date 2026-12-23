@@ -95,7 +95,8 @@ pub(super) fn write_less_variable_declaration<'a>(
         }
         let value_end = params_region_end(None, decl.span.end, f);
         let is_written = !matches!(&decl.value, ComponentValue::LessDetachedRuleset(_))
-            && !decl.value_is_raw
+            && (!decl.value_is_raw
+                || settles_as_a_value(source.slice_range(value_start, value_end)))
             && value_tree::write_value(
                 Span::new(value_start, value_end),
                 Place::LessVariable,
@@ -121,6 +122,17 @@ pub(super) fn write_less_variable_declaration<'a>(
     }
     write_terminator_tail_comments(decl.span.end, f);
     true
+}
+
+fn settles_as_a_value(raw: &str) -> bool {
+    let is_sign_alone = raw.starts_with(['+', '-']) && raw[1..].starts_with([' ', '\t', '\n']);
+    let calls_a_mixin = raw.match_indices('\n').any(|(at, _)| {
+        let next = raw[at..].trim_ascii_start();
+        let gap = &raw[at + 1..raw.len() - next.len()];
+        let call = next.split(['\n', ';', ' ']).next().unwrap_or(next);
+        gap.contains('\n') && call.starts_with(['.', '#']) && call.contains('(')
+    });
+    !is_sign_alone && !calls_a_mixin && !raw.contains("++")
 }
 
 fn write_mixin_name<'a>(name: &LessMixinName<'a>, f: &mut CssFormatter<'_, 'a>) {

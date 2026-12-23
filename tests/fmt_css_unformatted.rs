@@ -1276,6 +1276,17 @@ a{b:~`'a;}' + 1`; c:~`\"b\" + c` !important;d:f(~`\"a\"  + 1`, 1.50)}
 }
 
 #[test]
+fn a_raw_less_variable_is_printed_like_a_value() {
+    check(
+        "a.less",
+        "@g: -moz-linear-gradient ( top, red 0%, blue 100% );
+@h: ( b , c);
+@i: a ( b , c) d;
+",
+    );
+}
+
+#[test]
 fn a_string_behind_an_escaped_comma_has_a_space() {
     check(
         "a.css",
