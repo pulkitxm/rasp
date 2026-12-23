@@ -72,11 +72,11 @@ impl CustomRule {
                 .map_err(|error| format!("the custom rule {id} has an invalid regex: {error}"))
         };
         let list = |key: &str| -> Result<Vec<Regex>, String> {
-            let patterns = options.strings(key).unwrap_or_default();
+            let patterns = options.texts(key).unwrap_or_default();
             patterns.iter().map(|pattern| compile(pattern)).collect()
         };
         let kinds = |key: &str| -> Result<Option<Vec<Kind>>, String> {
-            let Some(names) = options.strings(key) else {
+            let Some(names) = options.texts(key) else {
                 return Ok(None);
             };
             if let Some(name) = names.iter().find(|name| !Kind::is_known_name(name)) {
@@ -160,6 +160,14 @@ impl CustomRule {
     }
 }
 
+const ICU_SETS: [(&str, &str); 5] = [
+    (r"\h", r"[\t\p{Zs}]"),
+    (r"\H", r"[^\t\p{Zs}]"),
+    (r"\v", r"[\n\x0B\x0C\r\x{85}\x{2028}\x{2029}]"),
+    (r"\V", r"[^\n\x0B\x0C\r\x{85}\x{2028}\x{2029}]"),
+    (r"\R", r"(?:\r\n|[\n\x0B\x0C\r\x{85}\x{2028}\x{2029}])"),
+];
+
 fn without_icu_syntax(pattern: &str) -> String {
     let mut plain = String::with_capacity(pattern.len());
     let mut rest = pattern;
@@ -172,6 +180,11 @@ fn without_icu_syntax(pattern: &str) -> String {
         }
         if let Some(after) = rest.strip_prefix("(?w)") {
             rest = after;
+            continue;
+        }
+        if let Some((_, set)) = ICU_SETS.iter().find(|(name, _)| rest.starts_with(name)) {
+            plain.push_str(set);
+            rest = &rest[2..];
             continue;
         }
         let escaped = rest.chars().nth(1).filter(|_| first == '\\');

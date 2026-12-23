@@ -28,7 +28,7 @@ mod validate;
 
 pub use look::{Look, LoopProgress, is_contextual_punctuator};
 pub use spec::{SpecSet, TokenSpec};
-pub use top_level::parse_source_file;
+pub use top_level::{parse_source_file, parse_source_file_despite_warnings};
 pub use validate::validate;
 
 use crate::arena::Arena;
@@ -95,6 +95,7 @@ pub struct Parser<'a> {
     nesting_level: usize,
     recursion: usize,
     error: Option<ParseError>,
+    ignores_warnings: bool,
 }
 
 impl<'a> std::ops::Deref for Parser<'a> {
@@ -114,7 +115,13 @@ impl<'a> Parser<'a> {
             nesting_level: 0,
             recursion: 0,
             error: None,
+            ignores_warnings: false,
         }
+    }
+
+    pub const fn ignoring_warnings(mut self) -> Self {
+        self.ignores_warnings = true;
+        self
     }
 
     pub fn finish(self) -> PResult<()> {
@@ -178,6 +185,14 @@ impl<'a> Parser<'a> {
         Ok(())
     }
 
+    fn reported_message(&self, kind: LexerErrorKind<'a>) -> Option<&'a str> {
+        match kind {
+            LexerErrorKind::EditorPlaceholder => None,
+            LexerErrorKind::Other(message) => Some(message),
+            LexerErrorKind::Warning(message) => (!self.ignores_warnings).then_some(message),
+        }
+    }
+
     pub fn consume_any_token(&mut self) -> Raw<'a> {
         self.consume_any_token_as(self.current.kind)
     }
@@ -186,12 +201,9 @@ impl<'a> Parser<'a> {
         self.adjust_nesting_level(kind);
         let lexeme = self.look.current;
         if let Some(error) = lexeme.error
-            && error.kind != LexerErrorKind::EditorPlaceholder
+            && let Some(message) = self.reported_message(error.kind)
             && self.error.is_none()
         {
-            let LexerErrorKind::Other(message) = error.kind else {
-                unreachable!("placeholders are not errors")
-            };
             self.error = Some(ParseError {
                 offset: lexeme.start + error.byte_offset,
                 message: message.to_owned(),

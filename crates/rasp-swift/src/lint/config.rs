@@ -197,16 +197,16 @@ fn contradiction(mapping: &Mapping) -> Option<String> {
     })
 }
 
-fn checked_options(name: &str, value: &Value, warnings: &mut Vec<String>) -> Options {
+fn checked_options(name: &str, value: &Value, warnings: &mut Vec<String>) -> Option<Options> {
     let Some(rule) = RULES.iter().find(|rule| rule.is_named(name)) else {
-        return Options::new(value.clone());
+        return Some(Options::new(value.clone()));
     };
     let reads = reads_of(rule, value);
     if let Some(key) = reads.invalid.first() {
         warnings.push(format!(
             "the option `{key}` of the SwiftLint rule `{name}` has an invalid value, so the rule runs with its default options"
         ));
-        return Options::default();
+        return None;
     }
     let keys = value
         .as_mapping()
@@ -219,12 +219,13 @@ fn checked_options(name: &str, value: &Value, warnings: &mut Vec<String>) -> Opt
             ));
         }
     }
-    Options::new(value.clone())
+    Some(Options::new(value.clone()))
 }
 
 impl Configuration {
     pub fn from_yaml(text: &str) -> Result<Self, String> {
         let mut value: Value = serde_yaml_ng::from_str(text).map_err(|error| error.to_string())?;
+        value.apply_merge().map_err(|error| error.to_string())?;
         if text.contains("${") {
             with_environment(&mut value);
         }
@@ -266,7 +267,9 @@ impl Configuration {
             .iter()
             .filter_map(|(key, value)| Some((key.as_str()?, value)))
             .filter(|(key, _)| is_known(key))
-            .map(|(key, value)| (key.to_owned(), checked_options(key, value, &mut warnings)))
+            .filter_map(|(key, value)| {
+                Some((key.to_owned(), checked_options(key, value, &mut warnings)?))
+            })
             .collect();
         let mut broken_rules = Vec::new();
         let custom_rules = mapping

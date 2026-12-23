@@ -12,7 +12,7 @@ pub const RULE: Rule = Rule::warning("implicit_optional_initialization", check)
     .with_aliases(&["redundant_optional_initialization"]);
 
 fn check(file: &File<'_>, options: &Options, report: &mut Report<'_, '_>) {
-    let never = options.string("style") == Some("never");
+    let never = options.choice("style", &["always", "never"]) == Some("never");
     let ignored = options.strings("ignore_attributes").unwrap_or_default();
     for variable in file.nodes::<VariableDeclSyntax<'_>>() {
         if !variable.binding_specifier().is_keyword(Keyword::Var)

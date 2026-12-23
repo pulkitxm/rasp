@@ -1695,7 +1695,12 @@ fn run_external(setup: &Setup, files: &[PathBuf]) -> Result<Option<External>> {
     if files.is_empty() {
         return Ok(None);
     }
+    let named: Vec<PathBuf> = lint_targets(setup)
+        .into_iter()
+        .filter(|target| target.is_file())
+        .collect();
     let options = tools::LintOptions {
+        named: &named,
         fix: setup.extras.rest.iter().any(|arg| arg == "--fix"),
         online: setup.extras.online,
     };

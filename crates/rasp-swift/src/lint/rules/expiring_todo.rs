@@ -2,6 +2,7 @@ use std::sync::LazyLock;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use fancy_regex::{Regex, escape};
+use serde_yaml_ng::Value;
 
 use super::Rule;
 use crate::lint::file::File;
@@ -33,33 +34,42 @@ struct Settings {
 
 impl Settings {
     fn new(options: &Options) -> Option<Self> {
+        let valid = |key: &str, value: Option<String>| {
+            if value.is_none() {
+                options.reject(key);
+            }
+            value
+        };
         let severity = |key, default| match options.get(key) {
             Some(_) => options.severity_of(key),
             None => Some(default),
         };
-        let text = |options: &Options, key, default: &str| match options.get(key) {
-            Some(value) => value.as_str().map(str::to_owned),
+        let text = |key, default: &str| match options.get(key) {
+            Some(value) => valid(key, value.as_str().map(str::to_owned)),
             None => Some(default.to_owned()),
         };
-        let (opening, closing) = match options.get("date_delimiters") {
-            Some(value) => (
-                value.get("opening")?.as_str()?.to_owned(),
-                value.get("closing")?.as_str()?.to_owned(),
-            ),
-            None => ("[".to_owned(), "]".to_owned()),
+        let delimiter = |name, default: &str| match options.get("date_delimiters") {
+            Some(value) => {
+                let delimiter = value.get(name).and_then(Value::as_str);
+                valid("date_delimiters", delimiter.map(str::to_owned))
+            }
+            None => Some(default.to_owned()),
         };
         Some(Self {
             approaching: severity("approaching_expiry_severity", Severity::Warning)?,
             expired: severity("expired_severity", Severity::Error)?,
             malformed: severity("bad_formatting_severity", Severity::Error)?,
             threshold: match options.get("approaching_expiry_threshold") {
-                Some(value) => value.as_i64()?,
+                Some(value) => value.as_i64().or_else(|| {
+                    options.reject("approaching_expiry_threshold");
+                    None
+                })?,
                 None => 15,
             },
-            opening,
-            closing,
-            format: text(options, "date_format", DEFAULT_FORMAT)?,
-            separator: text(options, "date_separator", "/")?,
+            opening: delimiter("opening", "[")?,
+            closing: delimiter("closing", "]")?,
+            format: text("date_format", DEFAULT_FORMAT)?,
+            separator: text("date_separator", "/")?,
         })
     }
 

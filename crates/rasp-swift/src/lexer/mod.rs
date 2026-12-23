@@ -23,6 +23,7 @@ use crate::syntax::{Keyword, TokenKind};
 pub enum LexerErrorKind<'a> {
     EditorPlaceholder,
     Other(&'a str),
+    Warning(&'a str),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

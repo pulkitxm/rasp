@@ -64,11 +64,15 @@ impl Project {
         &self.main.configuration
     }
 
+    pub fn folder_of(&self, path: &Path) -> Result<Folder, String> {
+        match path.parent() {
+            Some(parent) if self.reads_files => self.folder_at(parent),
+            _ => Ok(self.main.clone()),
+        }
+    }
+
     pub fn folder(&self, path: &Path) -> Result<Option<Folder>, String> {
-        let folder = match path.parent() {
-            Some(parent) if self.reads_files => self.folder_at(parent)?,
-            _ => self.main.clone(),
-        };
+        let folder = self.folder_of(path)?;
         let relative = folder.base.relative(path);
         Ok(folder.base.scope.accepts(relative).then_some(folder))
     }

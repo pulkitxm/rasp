@@ -62,7 +62,8 @@ fn check(file: &File<'_>, options: &Options, report: &mut Report<'_, '_>) {
 }
 
 fn configured_asserts(options: &Options) -> Option<Vec<Asserts>> {
-    match options.strings("matchers") {
+    let known = ["one-argument-asserts", "two-argument-asserts"];
+    match options.names("matchers", &known) {
         Some(names) => names.iter().map(|name| Asserts::from_name(name)).collect(),
         None => Some(Asserts::ALL.to_vec()),
     }

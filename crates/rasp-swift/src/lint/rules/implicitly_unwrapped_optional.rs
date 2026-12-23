@@ -9,8 +9,10 @@ pub const RULE: Rule = Rule::warning("implicitly_unwrapped_optional", check).opt
 
 const REASON: &str = "Implicitly unwrapped optionals should be avoided when possible";
 
+const MODES: [&str; 3] = ["all_except_iboutlets", "all", "weak_except_iboutlets"];
+
 fn check(file: &File<'_>, options: &Options, report: &mut Report<'_, '_>) {
-    let mode = options.string("mode").unwrap_or("all_except_iboutlets");
+    let mode = options.choice("mode", &MODES).unwrap_or(MODES[0]);
     let is_allowed = |variable: VariableDeclSyntax<'_>| match mode {
         "all" => false,
         "weak_except_iboutlets" => {

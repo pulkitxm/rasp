@@ -92,6 +92,7 @@ impl Group {
 fn check(file: &File<'_>, options: &Options, report: &mut Report<'_, '_>) {
     let order = match options.strings("preferred_modifier_order") {
         Some(names) => groups(&names).unwrap_or_else(|| {
+            options.reject("preferred_modifier_order");
             report.severity = RULE.severity;
             DEFAULT_ORDER.to_vec()
         }),

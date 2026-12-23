@@ -128,13 +128,69 @@ impl Options {
     }
 
     pub fn strings(&self, key: &str) -> Option<Vec<String>> {
+        self.read(key, only_strings)
+    }
+
+    pub fn texts(&self, key: &str) -> Option<Vec<String>> {
         self.read(key, strings)
+    }
+
+    pub fn numbers(&self, key: &str) -> Option<Vec<f64>> {
+        self.read(key, |value| {
+            let texts = strings(value)?;
+            texts.iter().map(|text| text.parse().ok()).collect()
+        })
+    }
+
+    pub fn names(&self, key: &str, known: &[&str]) -> Option<Vec<String>> {
+        self.read(key, |value| {
+            only_strings(value)
+                .filter(|names| names.iter().all(|name| known.contains(&name.as_str())))
+        })
+    }
+
+    pub fn choice(&self, key: &str, known: &[&str]) -> Option<&str> {
+        self.read(key, |value| {
+            value.as_str().filter(|name| known.contains(name))
+        })
+    }
+
+    pub fn word<T>(&self, key: &str, read: impl FnOnce(&str) -> Option<T>) -> Option<T> {
+        self.get(key)?.as_str()?;
+        self.read(key, |value| read(value.as_str()?))
+    }
+
+    pub fn flag(&self, key: &str) -> Option<bool> {
+        self.get(key)?.as_bool()
+    }
+
+    pub fn reject(&self, key: &str) {
+        _ = self.read(key, |_| None::<()>);
     }
 
     pub fn nested(&self, key: &str) -> Self {
         Self {
             value: self.get(key).cloned().unwrap_or_default(),
             reads: self.reads.clone(),
+        }
+    }
+
+    pub fn levels_of(&self, key: &str, warning: usize) -> Levels {
+        self.check_levels(key);
+        self.nested(key).levels(warning, None)
+    }
+
+    pub fn check_levels(&self, key: &str) {
+        let is_valid = self.get(key).is_none_or(|value| {
+            let levels = value.as_sequence();
+            value.is_mapping()
+                || as_usize(value).is_some()
+                || levels.is_some_and(|list| {
+                    !list.is_empty() && list.iter().all(|level| as_usize(level).is_some())
+                })
+        });
+        if !is_valid {
+            self.reject(key);
         }
     }
 
@@ -167,6 +223,14 @@ impl Options {
 
 fn as_usize(value: &Value) -> Option<usize> {
     usize::try_from(value.as_u64()?).ok()
+}
+
+fn only_strings(value: &Value) -> Option<Vec<String>> {
+    let text = |value: &Value| value.as_str().map(str::to_owned);
+    match value {
+        Value::Sequence(list) => list.iter().map(text).collect(),
+        value => Some(vec![text(value)?]),
+    }
 }
 
 pub fn strings(value: &Value) -> Option<Vec<String>> {

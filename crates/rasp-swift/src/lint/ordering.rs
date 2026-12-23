@@ -51,6 +51,14 @@ pub fn misplaced<T: Ordered>(kinds: &[T], order: &[Vec<T>]) -> Vec<Misplaced<T>>
 }
 
 pub fn configured_order<T: Ordered>(options: &Options) -> Option<Vec<Vec<T>>> {
+    let order = read_order(options);
+    if order.is_none() {
+        options.reject("order");
+    }
+    order
+}
+
+fn read_order<T: Ordered>(options: &Options) -> Option<Vec<Vec<T>>> {
     let groups = match options.get("order") {
         None => return Some(T::ALL.iter().map(|kind| vec![*kind]).collect()),
         Some(Value::Sequence(groups)) => groups.iter().map(strings).collect::<Option<Vec<_>>>()?,

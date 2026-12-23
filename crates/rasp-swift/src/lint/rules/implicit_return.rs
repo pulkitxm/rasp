@@ -10,10 +10,11 @@ use crate::syntax::{
 
 pub const RULE: Rule = Rule::warning("implicit_return", check).opt_in();
 
+const KINDS: [&str; 5] = ["closure", "function", "getter", "initializer", "subscript"];
 const REASON: &str = "Prefer implicit returns in closures, functions and getters";
 
 fn check(file: &File<'_>, options: &Options, report: &mut Report<'_, '_>) {
-    let included = options.strings("included");
+    let included = options.names("included", &KINDS);
     let includes = |kind: &str| {
         included
             .as_ref()

@@ -476,6 +476,7 @@ fn needs_parentheses(wrapped_type: TypeSyntax<'_>) -> bool {
     matches!(
         wrapped_type.kind(),
         SyntaxKind::AttributedType
+            | SyntaxKind::CompositionType
             | SyntaxKind::FunctionType
             | SyntaxKind::SomeOrAnyType
             | SyntaxKind::PackElementType

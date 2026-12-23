@@ -13,7 +13,8 @@ const UNCUDDLED: &str =
 const BLANKS: [char; 2] = [' ', '\t'];
 
 fn check(file: &File<'_>, options: &Options, report: &mut Report<'_, '_>) {
-    let is_uncuddled = options.string("statement_mode") == Some("uncuddled_else");
+    let is_uncuddled =
+        options.choice("statement_mode", &["default", "uncuddled_else"]) == Some("uncuddled_else");
     for pair in file.tokens.windows(2) {
         let [previous, keyword] = pair else {
             continue;

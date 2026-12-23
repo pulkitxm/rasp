@@ -23,11 +23,6 @@ fn check(file: &File<'_>, _options: &Options, report: &mut Report<'_, '_>) {
         }
         let position = function.start_position();
         report.at(position, REASON);
-        let range = parameters.position()..parameters.end_position();
-        let has_comment = !file.comments_between(range.start, range.end).is_empty();
-        if !has_comment && parameter.ellipsis().is_none() {
-            report.edit(position, range, "");
-        }
     }
 }
 
@@ -38,21 +33,10 @@ mod tests {
     const RULE: &str = "empty_parameters";
 
     #[test]
-    fn repairs_nested_function_types() {
-        let source = "let f: ((Void) -> Int) -> (Void) async -> Void";
+    fn keeps_a_type_whose_closures_and_calls_have_a_value() {
+        let source = "let f: ((Void) -> Int) -> (Void) async -> Void = { _ in 1 }";
         assert_eq!(positions(RULE, "", source), [(1, Some(9)), (1, Some(27))]);
-        assert_eq!(
-            fixed(RULE, "", source),
-            "let f: (() -> Int) -> () async -> Void"
-        );
-    }
-
-    #[test]
-    fn keeps_comments_and_variadic_parameters() {
-        for source in ["let f: (Void /* a */) -> Int", "let f: (Void...) -> Int"] {
-            assert_eq!(positions(RULE, "", source), [(1, Some(8))]);
-            assert_eq!(fixed(RULE, "", source), source);
-        }
+        assert_eq!(fixed(RULE, "", source), source);
     }
 
     #[test]

@@ -11,7 +11,10 @@ pub const RULE: Rule = Rule::error("invisible_character", check);
 fn check(file: &File<'_>, options: &Options, report: &mut Report<'_, '_>) {
     let (severity, additional) = match additional_characters(options) {
         Some(characters) => (options.severity(Severity::Error), characters),
-        None => (Severity::Error, Vec::new()),
+        None => {
+            options.reject("additional_code_points");
+            (Severity::Error, Vec::new())
+        }
     };
     for token in &file.tokens {
         if token.token_kind() != TokenKind::StringSegment {

@@ -168,7 +168,12 @@ impl LexingDiagnostic {
                 .unwrap_or(char::REPLACEMENT_CHARACTER);
             LexerErrorKind::Other(arena.str(&format!("'{character}' {}", self.kind.message())))
         } else {
-            LexerErrorKind::Other(self.kind.message())
+            match self.kind {
+                DiagnosticKind::NonBreakingSpace | DiagnosticKind::NulCharacter => {
+                    LexerErrorKind::Warning(self.kind.message())
+                }
+                kind => LexerErrorKind::Other(kind.message()),
+            }
         };
         LexerError { kind, byte_offset }
     }

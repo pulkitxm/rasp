@@ -12,7 +12,19 @@ pub fn parse_source_file<'a>(
     source: &'a str,
     language_mode: LanguageMode,
 ) -> PResult<SourceFileSyntax<'a>> {
-    let mut parser = Parser::new(arena, source, language_mode);
+    finished(arena, Parser::new(arena, source, language_mode))
+}
+
+pub fn parse_source_file_despite_warnings<'a>(
+    arena: &'a Arena,
+    source: &'a str,
+    language_mode: LanguageMode,
+) -> PResult<SourceFileSyntax<'a>> {
+    let parser = Parser::new(arena, source, language_mode);
+    finished(arena, parser.ignoring_warnings())
+}
+
+fn finished<'a>(arena: &'a Arena, mut parser: Parser<'a>) -> PResult<SourceFileSyntax<'a>> {
     let source_file = parser.parse_source_file()?;
     parser.finish()?;
     let source_file = SourceFileSyntax::cast_unchecked(arena.root(source_file));

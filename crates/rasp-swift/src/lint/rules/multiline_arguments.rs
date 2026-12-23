@@ -22,7 +22,10 @@ struct Argument {
 }
 
 fn check(file: &File<'_>, options: &Options, report: &mut Report<'_, '_>) {
-    let first_argument = match options.string("first_argument_location") {
+    let first_argument = match options.choice(
+        "first_argument_location",
+        &["any_line", "same_line", "next_line"],
+    ) {
         Some("same_line") => FirstArgument::WithCall,
         Some("next_line") => FirstArgument::BelowCall,
         _ => FirstArgument::Anywhere,

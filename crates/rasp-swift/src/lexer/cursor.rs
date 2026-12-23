@@ -360,7 +360,8 @@ impl<'a> Cursor<'a> {
     }
 
     fn is_at_start_of_file(&self) -> bool {
-        !self.is_at_end_of_file() && self.previous() == 0
+        let is_at_start = self.previous() == 0 || &self.source[..self.position] == "\u{feff}";
+        !self.is_at_end_of_file() && is_at_start
     }
 
     pub(super) fn is_at_newline(&self) -> bool {

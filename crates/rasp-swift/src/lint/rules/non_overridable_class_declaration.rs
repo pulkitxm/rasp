@@ -13,14 +13,9 @@ pub const RULE: Rule = Rule::warning("non_overridable_class_declaration", check)
 const FINAL_CLASS: &str = "final class";
 
 fn check(file: &File<'_>, options: &Options, report: &mut Report<'_, '_>) {
-    let replacement = match options.string("final_class_modifier") {
-        None | Some(FINAL_CLASS) => FINAL_CLASS,
-        Some("static") => "static",
-        Some(_) => {
-            report.severity = RULE.severity;
-            FINAL_CLASS
-        }
-    };
+    let replacement = options
+        .choice("final_class_modifier", &[FINAL_CLASS, "static"])
+        .unwrap_or(FINAL_CLASS);
     let methods = file
         .nodes::<FunctionDeclSyntax<'_>>()
         .map(|function| (*function, function.modifiers(), "methods"));

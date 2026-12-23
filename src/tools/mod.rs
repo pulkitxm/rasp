@@ -111,7 +111,7 @@ impl Linter {
 
 pub(crate) type EngineFailure = (Linter, anyhow::Error);
 
-#[derive(Debug)]
+#[derive(Debug, PartialEq, Eq)]
 pub(crate) struct FileFailure {
     pub(crate) tool: &'static str,
     pub(crate) path: String,
@@ -458,9 +458,10 @@ fn reported_rule(config: &Config, rule: String) -> String {
 }
 
 #[derive(Debug, Clone, Copy, Default)]
-pub(crate) struct LintOptions {
+pub(crate) struct LintOptions<'a> {
     pub(crate) fix: bool,
     pub(crate) online: bool,
+    pub(crate) named: &'a [PathBuf],
 }
 
 #[cfg(feature = "sql")]
@@ -488,7 +489,7 @@ fn collect(
     root: &Path,
     config: &Config,
     files: &[PathBuf],
-    options: LintOptions,
+    options: LintOptions<'_>,
     jobs: usize,
     failures: &mut Vec<(Linter, anyhow::Error)>,
 ) -> Vec<Found> {
@@ -705,7 +706,7 @@ fn run_linter(
     root: &Path,
     config: &Config,
     files: &[PathBuf],
-    options: LintOptions,
+    options: LintOptions<'_>,
     track: bool,
 ) -> Result<lint_cache::Linted> {
     if linter == Linter::Lychee {
@@ -716,7 +717,7 @@ fn run_linter(
         Linter::Hadolint => return docker::lint(root, files),
         Linter::Actionlint => return actions::lint(root, files),
         Linter::Govet => golang::lint(root, files, options.online),
-        Linter::Swiftlint => return swift::lint(root, files),
+        Linter::Swiftlint => return swift::lint(root, files, options.named),
         Linter::Ktlint => kotlin::lint(root, files),
         Linter::Dart => dart::lint(root, files),
         Linter::Clippy => rust::lint(root, files, options.online),
@@ -871,7 +872,7 @@ fn write_fixes(
 fn run_fixers(
     root: &Path,
     files: &[PathBuf],
-    online: bool,
+    options: LintOptions<'_>,
     unfixed: &mut Vec<EngineFailure>,
 ) -> usize {
     let sources = |fixer: Linter| -> Vec<PathBuf> {
@@ -885,9 +886,11 @@ fn run_fixers(
         #[cfg(feature = "sql")]
         (Linter::Sqruff, &sql::fix),
         (Linter::Clippy, &|root, files| {
-            rust::fix(root, files, online)
+            rust::fix(root, files, options.online)
         }),
-        (Linter::Swiftlint, &swift::fix),
+        (Linter::Swiftlint, &|root, files| {
+            swift::fix(root, files, options.named)
+        }),
         (Linter::Ktlint, &kotlin::fix),
         (Linter::Dart, &dart::fix),
         (Linter::Mago, &php::fix),
@@ -911,7 +914,7 @@ pub(crate) fn lint(
     root: &Path,
     config: &Config,
     files: &[PathBuf],
-    options: LintOptions,
+    options: LintOptions<'_>,
 ) -> Result<(Outcome, Vec<EngineFailure>, Vec<String>)> {
     let fix = options.fix;
     let started = Instant::now();
@@ -920,7 +923,7 @@ pub(crate) fn lint(
     let mut outcome = Outcome::default();
     let mut unfixed = Vec::new();
     if fix {
-        outcome.files_fixed += run_fixers(root, files, options.online, &mut unfixed);
+        outcome.files_fixed += run_fixers(root, files, options, &mut unfixed);
     }
     let (jobs, jobs_warning) = lint_jobs(
         std::env::var("RASP_LINT_JOBS").ok().as_deref(),

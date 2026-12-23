@@ -41,15 +41,26 @@ fn check(file: &File<'_>, options: &Options, report: &mut Report<'_, '_>) {
 fn required_cases(options: &Options) -> Option<Vec<RequiredCase>> {
     let mut required = Vec::new();
     for (protocol, cases) in options.value().as_mapping()? {
-        for (name, severity) in cases.as_mapping()? {
-            required.push(RequiredCase {
-                protocol: protocol.as_str()?.to_owned(),
-                name: name.as_str()?.to_owned(),
-                severity: severity_of(severity)?,
-            });
-        }
+        let protocol = protocol.as_str()?;
+        _ = options.get(protocol);
+        let Some(cases) = cases_of(protocol, cases) else {
+            options.reject(protocol);
+            return None;
+        };
+        required.extend(cases);
     }
     Some(required)
+}
+
+fn cases_of(protocol: &str, cases: &Value) -> Option<Vec<RequiredCase>> {
+    let case = |(name, severity): (&Value, &Value)| {
+        Some(RequiredCase {
+            protocol: protocol.to_owned(),
+            name: name.as_str()?.to_owned(),
+            severity: severity_of(severity)?,
+        })
+    };
+    cases.as_mapping()?.iter().map(case).collect()
 }
 
 fn severity_of(value: &Value) -> Option<Severity> {

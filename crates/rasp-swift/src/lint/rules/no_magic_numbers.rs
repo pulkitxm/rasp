@@ -49,12 +49,8 @@ fn check(file: &File<'_>, options: &Options, report: &mut Report<'_, '_>) {
 }
 
 fn allowed_numbers(options: &Options) -> Vec<f64> {
-    let configured = options.strings("allowed_numbers").unwrap_or_default();
-    configured
-        .iter()
-        .filter_map(|text| text.parse().ok())
-        .chain(ALLOWED_NUMBERS)
-        .collect()
+    let configured = options.numbers("allowed_numbers").unwrap_or_default();
+    configured.into_iter().chain(ALLOWED_NUMBERS).collect()
 }
 
 fn test_classes<'a>(file: &File<'a>, parents: &[String]) -> FxHashSet<&'a str> {

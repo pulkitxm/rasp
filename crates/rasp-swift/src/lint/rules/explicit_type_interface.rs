@@ -48,7 +48,9 @@ impl VariableKind {
 }
 
 fn check(file: &File<'_>, options: &Options, report: &mut Report<'_, '_>) {
-    let names = options.strings("excluded").unwrap_or_default();
+    let names = options
+        .names("excluded", &["instance", "local", "static", "class"])
+        .unwrap_or_default();
     let excluded: Option<Vec<_>> = names
         .iter()
         .map(|name| VariableKind::from_name(name))

@@ -13,8 +13,8 @@ pub const RULE: Rule = Rule::warning("nesting", check);
 
 fn check(file: &File<'_>, options: &Options, report: &mut Report<'_, '_>) {
     let check = Check {
-        types: options.nested("type_level").levels(1, None),
-        functions: options.nested("function_level").levels(2, None),
+        types: options.levels_of("type_level", 1),
+        functions: options.levels_of("function_level", 2),
         enters_statements: options.bool("check_nesting_in_closures_and_statements", true),
         allows_type_in_function: options.bool("always_allow_one_type_in_functions", false),
     };

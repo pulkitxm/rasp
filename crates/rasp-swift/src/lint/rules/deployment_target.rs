@@ -73,8 +73,13 @@ impl Targets {
 }
 
 fn configured(options: &Options, platform: &str) -> Option<Version> {
-    let values = options.strings(&format!("{platform}_deployment_target"))?;
-    Version::parse(values.first()?)
+    let key = format!("{platform}_deployment_target");
+    let values = options.texts(&key)?;
+    let version = values.first().and_then(|text| Version::parse(text));
+    if version.is_none() {
+        options.reject(&key);
+    }
+    version
 }
 
 fn check(file: &File<'_>, options: &Options, report: &mut Report<'_, '_>) {

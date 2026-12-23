@@ -15,6 +15,7 @@ pub const RULE: Rule = Rule::warning("discouraged_default_parameter", check).opt
 fn check(file: &File<'_>, options: &Options, report: &mut Report<'_, '_>) {
     let mut visitor = Visitor {
         disallowed: disallowed_levels(options).unwrap_or_else(|| {
+            options.reject("disallowed_access_levels");
             report.severity = RULE.severity;
             DEFAULT_LEVELS.to_vec()
         }),

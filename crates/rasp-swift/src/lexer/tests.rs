@@ -17,7 +17,7 @@ fn described(lexeme: &Lexeme<'_>) -> String {
     if let Some(error) = lexeme.error {
         let message = match error.kind {
             LexerErrorKind::EditorPlaceholder => "placeholder",
-            LexerErrorKind::Other(message) => message,
+            LexerErrorKind::Other(message) | LexerErrorKind::Warning(message) => message,
         };
         write!(out, "|{}:{message}", error.byte_offset).expect("a string takes any text");
     }

@@ -87,9 +87,9 @@ impl<'a> Finder<'a> {
         }
         if let Some(assignment) = node.as_::<InfixOperatorExprSyntax<'_>>() {
             return is_assignment(assignment)
-                && assigned_local(assignment.left_operand()).is_none()
+                && self.hands_out(assignment.right_operand())
                 && assignment.left_operand().kind() != SyntaxKind::DiscardAssignmentExpr
-                && self.hands_out(assignment.right_operand());
+                && assigned_local(assignment.left_operand()).is_none();
         }
         node.as_::<ClosureExprSyntax<'_>>()
             .is_some_and(|closure| self.is_used_in(*closure))
@@ -137,16 +137,11 @@ impl<'a> Finder<'a> {
 
     fn follow_assignment(&mut self, assignment: InfixOperatorExprSyntax<'a>) {
         if is_assignment(assignment)
-            && let Some(local) = assigned_local(assignment.left_operand())
             && self.hands_out(assignment.right_operand())
+            && let Some(local) = assigned_local(assignment.left_operand())
         {
             self.names.push(local);
-            if !assignment
-                .left_operand()
-                .is::<DeclReferenceExprSyntax<'_>>()
-            {
-                self.escape = Escape::Possible;
-            }
+            self.escape = Escape::Possible;
         }
     }
 
@@ -160,6 +155,9 @@ impl<'a> Finder<'a> {
                 && self.hands_out(value)
             {
                 self.names.push(name.identifier().text());
+                if binding.type_annotation().is_some() {
+                    self.escape = Escape::Possible;
+                }
             }
             return;
         };

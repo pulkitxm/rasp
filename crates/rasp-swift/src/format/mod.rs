@@ -58,6 +58,11 @@ pub fn format(source: &str, config: &Configuration) -> Result<String, FormatErro
     if !matches!(result, Err(FormatError::Unsafe(_))) {
         return result;
     }
+    if source.contains("\r\n")
+        && let Ok(formatted) = format(&source.replace("\r\n", "\n"), config)
+    {
+        return Ok(formatted);
+    }
     Repair::attempts()
         .find_map(|repairs| format_until_stable(source, config, repairs).ok())
         .map_or(result, Ok)

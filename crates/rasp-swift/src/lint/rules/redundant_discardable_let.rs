@@ -4,7 +4,7 @@ use crate::lint::file::File;
 use crate::lint::options::Options;
 use crate::lint::report::Report;
 use crate::syntax::{
-    FunctionDeclSyntax, IdentifierPatternSyntax, IdentifierTypeSyntax, Keyword,
+    AccessorDeclSyntax, FunctionDeclSyntax, IdentifierPatternSyntax, IdentifierTypeSyntax, Keyword,
     MacroExpansionExprSyntax, PatternBindingSyntax, SomeOrAnyTypeSyntax, Syntax, SyntaxCollection,
     SyntaxKind, TypeSyntax, VariableDeclSyntax, WildcardPatternSyntax,
 };
@@ -23,7 +23,10 @@ fn check(file: &File<'_>, options: &Options, report: &mut Report<'_, '_>) {
         let start = variable.binding_specifier().start_position();
         let end = variable.bindings().start_position();
         report.at(start, REASON);
-        if is_statement(variable) && file.comments_between(start, end).is_empty() {
+        if is_statement(variable)
+            && !may_build_a_result(*variable)
+            && file.comments_between(start, end).is_empty()
+        {
             report.edit(start, start..end, "");
         }
     }
@@ -44,6 +47,35 @@ fn is_statement(variable: VariableDeclSyntax<'_>) -> bool {
         && variable
             .parent()
             .is_some_and(|parent| parent.kind() == SyntaxKind::CodeBlockItem)
+}
+
+fn may_build_a_result(node: Syntax<'_>) -> bool {
+    node.ancestors()
+        .take_while(|owner| owner.kind() != SyntaxKind::MemberBlock)
+        .find_map(|owner| match owner.kind() {
+            SyntaxKind::InitializerDecl | SyntaxKind::DeinitializerDecl => Some(false),
+            SyntaxKind::AccessorDecl => {
+                let accessor = owner.as_::<AccessorDeclSyntax<'_>>()?;
+                let is_getter = accessor.accessor_specifier().is_keyword(Keyword::Get);
+                Some(is_getter && !returns(owner))
+            }
+            SyntaxKind::FunctionDecl => {
+                let function = owner.as_::<FunctionDeclSyntax<'_>>()?;
+                let has_result = function.signature().return_clause().is_some();
+                Some(has_result && !returns(owner))
+            }
+            SyntaxKind::ClosureExpr | SyntaxKind::AccessorBlock => Some(!returns(owner)),
+            _ => None,
+        })
+        .unwrap_or_default()
+}
+
+fn returns(owner: Syntax<'_>) -> bool {
+    owner.children().any(|child| match child.kind() {
+        SyntaxKind::ReturnStmt => true,
+        SyntaxKind::ClosureExpr | SyntaxKind::FunctionDecl | SyntaxKind::MemberBlock => false,
+        _ => returns(child),
+    })
 }
 
 fn is_in_view(node: Syntax<'_>) -> bool {

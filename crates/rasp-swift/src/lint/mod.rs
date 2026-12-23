@@ -3,6 +3,7 @@ mod accessors;
 pub mod attributes;
 mod baseline;
 pub mod braces;
+mod branches;
 pub mod calls;
 pub mod code_lines;
 pub mod commands;
@@ -48,7 +49,8 @@ use rustc_hash::FxHashSet;
 use serde_yaml_ng::Value;
 
 use crate::arena::Arena;
-use crate::parser::{LanguageMode, SyntaxError, parse_source_file};
+use crate::parser::{LanguageMode, SyntaxError, parse_source_file_despite_warnings};
+use branches::without_skipped_branches;
 use commands::Commands;
 use config::Configuration;
 use custom_rules::CUSTOM_RULES;
@@ -86,8 +88,34 @@ pub fn lint(
     config: &Configuration,
 ) -> Result<Vec<Violation>, LintError> {
     let source = with_line_feeds(source);
+    let error = match lint_text(path, &source, &source, config) {
+        Err(LintError::InvalidSyntax(error)) => error,
+        result => return result,
+    };
+    let Some((readable, skipped)) = without_skipped_branches(&source) else {
+        return Err(LintError::InvalidSyntax(error));
+    };
+    match lint_text(path, &source, &readable, config) {
+        Err(LintError::InvalidSyntax(_)) => Err(LintError::InvalidSyntax(error)),
+        Err(unfinished) => Err(unfinished),
+        Ok(mut found) => {
+            found.retain(|violation| {
+                let line = violation.location.line;
+                !skipped.iter().any(|lines| lines.contains(&line))
+            });
+            Ok(found)
+        }
+    }
+}
+
+fn lint_text(
+    path: &Path,
+    source: &str,
+    readable: &str,
+    config: &Configuration,
+) -> Result<Vec<Violation>, LintError> {
     let mut found = Vec::new();
-    with_file(path, &source, |file| {
+    with_readable_file(path, source, readable, |file| {
         let commands = Commands::new(file);
         let superfluous = config
             .enabled_rules()
@@ -105,11 +133,11 @@ pub fn lint(
         };
         for rule in config.enabled_rules() {
             let mut violations = run(rule, file, &config.options(rule)).violations;
-            violations.retain(|violation| can_be_reported(&source, violation));
+            violations.retain(|violation| can_be_reported(source, violation));
             keep(&rule.identifiers(), violations);
         }
         for (rule, mut violations) in custom_rules::check(file, config.enabled_custom_rules())? {
-            violations.retain(|violation| can_be_reported(&source, violation));
+            violations.retain(|violation| can_be_reported(source, violation));
             keep(&[&rule.id, CUSTOM_RULES], violations);
         }
         if let Some(severity) = superfluous {
@@ -233,8 +261,17 @@ fn with_file<T>(
     source: &str,
     read: impl FnOnce(&File<'_>) -> T,
 ) -> Result<T, SyntaxError> {
+    with_readable_file(path, source, source, read)
+}
+
+fn with_readable_file<T>(
+    path: &Path,
+    source: &str,
+    readable: &str,
+    read: impl FnOnce(&File<'_>) -> T,
+) -> Result<T, SyntaxError> {
     let arena = Arena::new();
-    let root = parse_source_file(&arena, source, LanguageMode::Swift5)
+    let root = parse_source_file_despite_warnings(&arena, readable, LanguageMode::Swift5)
         .map_err(|error| error.at(source))?;
     Ok(read(&File::new(path, source, root)))
 }

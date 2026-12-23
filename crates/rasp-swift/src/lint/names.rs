@@ -33,7 +33,7 @@ impl NameOptions {
     pub fn new(options: &Options, defaults: &Limits) -> Self {
         let levels =
             |key, default: Levels| options.nested(key).levels(default.warning, default.error);
-        let excluded = options.strings("excluded").unwrap_or_else(|| {
+        let excluded = options.texts("excluded").unwrap_or_else(|| {
             defaults
                 .excluded
                 .iter()
@@ -47,15 +47,16 @@ impl NameOptions {
                 .iter()
                 .filter_map(|pattern| compiled(&format!("^{pattern}$")))
                 .collect(),
-            allowed_symbols: options.strings("allowed_symbols").unwrap_or_default(),
+            allowed_symbols: options.texts("allowed_symbols").unwrap_or_default(),
             unallowed_symbols: options
-                .severity_of("unallowed_symbols_severity")
+                .word("unallowed_symbols_severity", Severity::from_name)
                 .unwrap_or(Severity::Error),
-            start: match options.string("validates_start_with_lowercase") {
-                Some("off") => None,
-                Some(name) => Severity::from_name(name).or(Some(Severity::Error)),
-                None => Some(Severity::Error),
-            },
+            start: options
+                .word("validates_start_with_lowercase", |name| match name {
+                    "off" => Some(None),
+                    name => Severity::from_name(name).map(Some),
+                })
+                .unwrap_or(Some(Severity::Error)),
         }
     }
 

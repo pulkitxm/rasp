@@ -26,8 +26,10 @@ struct Block<'a> {
 fn check(file: &File<'_>, options: &Options, report: &mut Report<'_, '_>) {
     let allows_compact = options.bool("allow_compact_empty_blocks", false);
     let disabled = options
-        .strings("disabled_block_types")
-        .filter(|names| names.iter().all(|name| is_known(name)))
+        .names(
+            "disabled_block_types",
+            &[CLOSURES, FUNCTIONS, INITIALIZERS, STATEMENTS],
+        )
         .unwrap_or_default();
     let closures = file.nodes::<ClosureExprSyntax<'_>>().map(|closure| Block {
         kind: CLOSURES,
@@ -53,10 +55,6 @@ fn check(file: &File<'_>, options: &Options, report: &mut Report<'_, '_>) {
             report.at(block.left.start_position(), REASON);
         }
     }
-}
-
-fn is_known(name: &str) -> bool {
-    [CLOSURES, FUNCTIONS, INITIALIZERS, STATEMENTS].contains(&name)
 }
 
 fn kind(owner: Syntax<'_>) -> Option<&'static str> {

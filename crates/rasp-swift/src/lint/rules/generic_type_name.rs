@@ -20,6 +20,9 @@ const LIMITS: Limits = Limits {
 };
 
 fn check(file: &File<'_>, options: &Options, report: &mut Report<'_, '_>) {
+    options.check_levels("min_length");
+    options.check_levels("max_length");
+    _ = options.severity_of("unallowed_symbols_severity");
     let options = NameOptions::new(options, &LIMITS);
     for parameter in file.nodes::<GenericParameterSyntax<'_>>() {
         let is_value = parameter

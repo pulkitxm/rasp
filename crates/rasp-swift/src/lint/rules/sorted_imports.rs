@@ -17,7 +17,7 @@ const COMMAND: &str = "swiftlint:";
 type Key<'a> = (bool, Vec<&'a str>, usize, String);
 
 fn check(file: &File<'_>, options: &Options, report: &mut Report<'_, '_>) {
-    let by_attributes = options.string("grouping") == Some("attributes");
+    let by_attributes = options.choice("grouping", &["names", "attributes"]) == Some("attributes");
     for list in file.nodes::<CodeBlockItemListSyntax<'_>>() {
         let mut group: Vec<CodeBlockItemSyntax<'_>> = Vec::new();
         for item in list.iter() {

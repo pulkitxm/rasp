@@ -18,7 +18,7 @@ struct Gap<'a> {
 }
 
 fn check(file: &File<'_>, options: &Options, report: &mut Report<'_, '_>) {
-    let is_separated = options.string("separation") != Some("never");
+    let is_separated = options.choice("separation", &["always", "never"]) != Some("never");
     for list in file.nodes::<SwitchCaseListSyntax<'_>>() {
         let cases: Vec<_> = list.syntax().children().collect();
         for pair in cases.windows(2) {

@@ -11,8 +11,17 @@ const KEYWORD_REASON: &str = "Too many spaces between 'func' and function name";
 const OPERATOR_REASON: &str =
     "Operators should be surrounded by a single whitespace when defining them";
 
+const SPACINGS: [&str; 4] = [
+    "no_space",
+    "leading_space",
+    "trailing_space",
+    "leading_trailing_space",
+];
+
 fn check(file: &File<'_>, options: &Options, report: &mut Report<'_, '_>) {
-    let spacing = options.string("generic_spacing").unwrap_or("no_space");
+    let spacing = options
+        .choice("generic_spacing", &SPACINGS)
+        .unwrap_or(SPACINGS[0]);
     let before_generics = matches!(spacing, "leading_space" | "leading_trailing_space");
     let after_generics = matches!(spacing, "trailing_space" | "leading_trailing_space");
     for function in file.nodes::<FunctionDeclSyntax<'_>>() {

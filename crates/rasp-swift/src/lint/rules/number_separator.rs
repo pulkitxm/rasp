@@ -1,5 +1,7 @@
 use std::ops::Range;
 
+use serde_yaml_ng::Value;
+
 use super::Rule;
 use crate::lint::file::File;
 use crate::lint::options::Options;
@@ -41,10 +43,18 @@ fn excluded(options: &Options) -> Vec<Range<f64>> {
     };
     let single = std::slice::from_ref(value);
     let ranges = value.as_sequence().map_or(single, Vec::as_slice);
-    ranges
+    let bound = |range: &Value, name| {
+        let bound = range.get(name)?;
+        bound.is_f64().then(|| bound.as_f64())?
+    };
+    let ranges: Option<Vec<_>> = ranges
         .iter()
-        .filter_map(|range| Some(range.get("min")?.as_f64()?..range.get("max")?.as_f64()?))
-        .collect()
+        .map(|range| Some(bound(range, "min")?..bound(range, "max")?))
+        .collect();
+    ranges.unwrap_or_else(|| {
+        options.reject("exclude_ranges");
+        Vec::new()
+    })
 }
 
 fn check_literal(literal: TokenSyntax<'_>, limits: &Limits, report: &mut Report<'_, '_>) {
@@ -131,7 +141,13 @@ mod tests {
 
     #[test]
     fn a_range_does_not_contain_its_end() {
-        let options = "{exclude_ranges: [{min: 1000, max: 2000.0}]}";
+        let options = "{exclude_ranges: [{min: 1000.0, max: 2000.0}]}";
         assert_marked(RULE, options, "a(1000, -1999, ↓2000, 1.5e3, 1500e0)");
+    }
+
+    #[test]
+    fn a_range_of_integers_is_invalid() {
+        let options = "{exclude_ranges: [{min: 1000, max: 2000.0}]}";
+        assert_marked(RULE, options, "a(↓1000, ↓2000)");
     }
 }

@@ -21,10 +21,14 @@ fn check(file: &File<'_>, options: &Options, report: &mut Report<'_, '_>) {
     let mut visitor = Visitor {
         report,
         levels: levels(options),
-        excludes_extensions: options.bool("excludes_extensions", true),
-        excludes_inherited_types: options.bool("excludes_inherited_types", true),
-        excludes_trivial_init: options.bool("excludes_trivial_init", false),
-        scopes: AccessScopes::new(options.bool("evaluate_effective_access_control_level", false)),
+        excludes_extensions: options.flag("excludes_extensions").unwrap_or(true),
+        excludes_inherited_types: options.flag("excludes_inherited_types").unwrap_or(true),
+        excludes_trivial_init: options.flag("excludes_trivial_init").unwrap_or_default(),
+        scopes: AccessScopes::new(
+            options
+                .flag("evaluate_effective_access_control_level")
+                .unwrap_or_default(),
+        ),
     };
     walk(&mut visitor, *file.root);
 }
@@ -45,7 +49,10 @@ fn configured_levels(options: &Options) -> Option<Vec<(AccessLevel, Severity)>> 
     for severity in [Severity::Warning, Severity::Error] {
         let names = options.strings(severity.name()).unwrap_or_default();
         for name in names {
-            let level = AccessLevel::from_name(&name)?;
+            let Some(level) = AccessLevel::from_name(&name) else {
+                options.reject(severity.name());
+                return None;
+            };
             if levels.iter().any(|(known, _)| *known == level) {
                 return None;
             }

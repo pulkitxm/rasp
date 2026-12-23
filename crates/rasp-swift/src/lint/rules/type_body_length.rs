@@ -13,7 +13,10 @@ pub const RULE: Rule = Rule::warning("type_body_length", check);
 fn check(file: &File<'_>, options: &Options, report: &mut Report<'_, '_>) {
     let levels = options.levels(250, Some(350));
     let excluded = options
-        .strings("excluded_types")
+        .names(
+            "excluded_types",
+            &["actor", "class", "enum", "extension", "protocol", "struct"],
+        )
         .unwrap_or_else(|| ["extension", "protocol"].map(str::to_owned).to_vec());
     let lines = CodeLines::new(file);
     macro_rules! check_all {

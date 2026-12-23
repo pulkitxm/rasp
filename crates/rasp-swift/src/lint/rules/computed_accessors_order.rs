@@ -8,7 +8,7 @@ use crate::syntax::{AccessorBlockSyntax, AccessorDeclSyntax, Keyword};
 pub const RULE: Rule = Rule::warning("computed_accessors_order", check);
 
 fn check(file: &File<'_>, options: &Options, report: &mut Report<'_, '_>) {
-    let is_setter_first = options.string("order") == Some("set_get");
+    let is_setter_first = options.choice("order", &["get_set", "set_get"]) == Some("set_get");
     let (wrong, advice) = if is_setter_first {
         (
             [Keyword::Get, Keyword::Set],

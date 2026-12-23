@@ -8,7 +8,7 @@ use crate::syntax::{
     CodeBlockItemListSyntax, DeclReferenceExprSyntax, FunctionDeclSyntax,
     FunctionParameterClauseSyntax, IdentifierPatternSyntax, InitializerDeclSyntax,
     MemberAccessExprSyntax, OptionalBindingConditionSyntax, SubscriptDeclSyntax, Syntax,
-    SyntaxCollection, SyntaxKind, SyntaxVisitor, TokenSyntax, VisitorContinueKind, walk,
+    SyntaxCollection, SyntaxKind, SyntaxVisitor, TokenKind, TokenSyntax, VisitorContinueKind, walk,
 };
 
 pub const RULE: Rule = Rule::warning("unused_parameter", check).opt_in();
@@ -26,7 +26,8 @@ fn check(file: &File<'_>, options: &Options, report: &mut Report<'_, '_>) {
     for function in file.nodes::<FunctionDeclSyntax<'_>>() {
         if let Some(body) = function.body() {
             let clause = function.signature().parameter_clause();
-            check_all(parameters(clause, true), body.statements());
+            let is_operator = function.name().token_kind() != TokenKind::Identifier;
+            check_all(parameters(clause, !is_operator), body.statements());
         }
     }
     for initializer in file.nodes::<InitializerDeclSyntax<'_>>() {
