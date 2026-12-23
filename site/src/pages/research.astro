@@ -1053,8 +1053,8 @@ const ratio = (value: number) => `${value.toFixed(2)}x`;
       The {upkeep.repos.length} repositories of the{" "}
       <a href="#ci-steps">CI jobs above</a>, on {upkeep.date} with rasp{" "}
       {upkeep.rasp} and no <code>rasp.toml</code>: first <code>rasp</code>, then{" "}
-      <code>rasp --fix</code>, then <code>rasp</code> again. A bar is a number
-      of repositories.
+      <code>rasp --fix</code> until it changes nothing, then <code>rasp</code>{" "}
+      again. A bar is a number of repositories.
     </p>
     <BarList
       label="Repositories in which a rule finds something, before and after rasp --fix"
@@ -1112,7 +1112,7 @@ const ratio = (value: number) => `${value.toFixed(2)}x`;
       data-title="rasp.toml"
     ><code>{upkeep.example.config}</code></pre>
     <p>The commands in this order, with the end of their output:</p>
-    <table data-kind="data">
+    <table data-kind="prose">
       <thead>
         <tr>
           <th scope="col">Step</th>
@@ -1140,8 +1140,8 @@ const ratio = (value: number) => `${value.toFixed(2)}x`;
         <strong>Decide before the first fix.</strong> Run <code>rasp</code>,
         read which rules find something, and switch{" "}
         <code>trailing-whitespace</code> off for source files with long strings.
-        Run the fix until it changes nothing, read the changes in strings, run
-        the tests, and commit it alone.
+        Run the fix until it changes nothing, read the changes in strings and
+        code samples, run the tests, and commit it alone.
       </li>
       <li>
         <strong>Decide per rule, not per finding.</strong> It is a median of{" "}
@@ -1149,8 +1149,8 @@ const ratio = (value: number) => `${value.toFixed(2)}x`;
         {listed(upkeep.neverFixed.map((row) => row.rule))}, and the fix leaves{" "}
         <code>no-em-dash</code> alone where it is not sure, as in strings:{" "}
         {count(upkeep.emDash)} of the {count(upkeep.left)} findings that stay.
-        For each of them, repair it, silence one line with a{" "}
-        <code>rasp-ignore</code> comment that names the rule, or write an{" "}
+        For each of them, repair it, silence it with a <code>rasp-ignore</code>{" "}
+        comment on the same line that names the rule, or write an{" "}
         <code>[[overrides]]</code> entry for the folder. Never do the last for{" "}
         <code>secrets</code> in a folder of real code: the next real key would
         not be seen.
@@ -1158,13 +1158,21 @@ const ratio = (value: number) => `${value.toFixed(2)}x`;
       <li>
         <strong>Guard new code first.</strong> For these checks rasp has no file
         with accepted old findings.{" "}
-        <code>rasp --changed main --deny-warnings</code> checks only the files
-        that differ from <code>main</code>, all of their lines. Without a branch
+        <code>rasp --changed origin/main --deny-warnings</code> checks only the
+        files that differ from <code>origin/main</code>, all of their lines, and
+        follows your config. CI has to fetch that branch first. Without a branch
         it compares with the last commit, so in CI it would check nothing and
-        pass. <code>rasp doctor --base main --fail-on warn</code> fails only on
+        pass.
+      </li>
+      <li>
+        <strong>Use doctor as a second view, not as the same check.</strong>{" "}
+        <code>rasp doctor --base origin/main --fail-on warn</code> fails only on
         new findings, but by its own strict rules: it does not read{" "}
-        <code>[rules]</code> and <code>[[overrides]]</code>, so repeat your
-        decisions under <code>[doctor.rules]</code>.
+        <code>[rules]</code> and <code>[[overrides]]</code>.{" "}
+        <code>[doctor.rules]</code> switches a rule off for the whole project
+        only, by the name doctor prints, such as <code>eslint/no-console</code>.
+        In CI it needs a committed <code>.rasp/doctor.lock</code>, which{" "}
+        <code>rasp doctor update</code> writes.
       </li>
       <li>
         <strong>Compare the score of doctor, do not aim for it.</strong> With
@@ -1176,10 +1184,11 @@ const ratio = (value: number) => `${value.toFixed(2)}x`;
         about a project, but its change says something about a commit.
       </li>
       <li>
-        <strong>Let rasp check its config.</strong> An unknown rule name stops
-        the run, as in the last step of the example. A path in{" "}
-        <code>files</code> that matches nothing does not, so look at the result
-        after each change.
+        <strong>Let rasp check its config.</strong> An unknown rule name in{" "}
+        <code>[rules]</code> or <code>[[overrides]]</code> stops the run, as in
+        the last step of the example. In <code>[doctor.rules]</code> it does
+        not, and neither does a path in <code>files</code> that matches nothing,
+        so look at the result after each change.
       </li>
       <li>
         <strong>Delete the old config in the same commit</strong>, after reading

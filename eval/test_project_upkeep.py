@@ -107,32 +107,38 @@ class Clones(unittest.TestCase):
 
 
 class Measure(unittest.TestCase):
-    def test_counts_changed_files_strings_and_the_second_fix(self):
-        script = """case "$1" in
---fix) [ -e again ] && echo x > b.txt
-  printf 'a = \"\"\"x\\ny\"\"\"\\n' > a.py; [ -e again ] || echo x > again ;;
-doctor) echo '{"score": 5, "partial": false, "engines": []}' ;;
-*) cat <<'X'
-%s
-X
-esac""" % json.dumps(REPORT)
+    def measure(self, fixes):
+        report = json.dumps(REPORT)
+        steps = "".join(f"{n}) {fix} ;;\n" for n, fix in enumerate(fixes, 1))
+        script = f"""case "$1" in
+--fix) echo x >> "$HOME/runs"; case $(wc -l < "$HOME/runs") in
+{steps}esac ;;
+doctor) echo '{{"score": 5, "partial": false, "engines": []}}' ;;
+*) echo '{report}' ;;
+esac"""
         with tempfile.TemporaryDirectory() as box:
             folder = Path(box) / "repo"
             folder.mkdir()
             (folder / "a.py").write_text('a = """x  \ny"""\n')
-            (folder / "b.txt").write_text("b\n")
+            (folder / "b.txt").write_text("b\n  \n")
             subprocess.run(["git", "init", "-q", folder], check=True)
             upkeep.git(folder, box, "add", "-A")
             upkeep.git(folder, box, "commit", "-q", "-m", "x")
             rasp = Path(box) / "rasp"
-            rasp.write_text("#!/bin/sh\n" + script + "\n")
+            rasp.write_text(f"#!/bin/sh\n{script}\n")
             rasp.chmod(0o755)
-            found = upkeep.measure(rasp, folder, box)
-            self.assertEqual(
-                [found[key] for key in ("changed", "python", "strings", "again")],
-                [1, 1, 1, 1],
-            )
-            self.assertEqual((found["score"], found["blank_ends"]), (5, 0))
+            return upkeep.measure(rasp, folder, box)
+
+    def test_counts_python_files_strings_and_the_second_fix(self):
+        first = """sed -i 's/ *$//' a.py b.txt"""
+        for second, ends in (("echo b > b.txt", 1), ("echo c > b.txt", 0)):
+            found = self.measure([first, second])
+            keys = ("python", "strings", "again", "blank_ends", "score")
+            self.assertEqual([found[key] for key in keys], [1, 1, 1, ends, 5])
+
+    def test_a_third_fix_that_still_changes_files_is_an_error(self):
+        with self.assertRaisesRegex(ValueError, "a third fix still changes"):
+            self.measure(["true", "echo c > b.txt", "echo d > b.txt"])
 
 
 if __name__ == "__main__":

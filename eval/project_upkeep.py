@@ -82,7 +82,6 @@ def findings(rasp, folder, home):
     if sum(rules.values()) != summary["errors"] + summary["warnings"]:
         raise ValueError(f"the report of {folder} does not add up")
     return {
-        "files": found["filesChecked"],
         "errors": summary["errors"],
         "rules": dict(rules.most_common()),
     }
@@ -145,8 +144,7 @@ def measure(rasp, folder, home):
     first = findings(rasp, folder, home)
     score = health(rasp, folder, home)
     fixed(rasp, folder, home)
-    names = changed(folder, home)
-    python = [name for name in names if name.endswith(".py")]
+    python = [name for name in changed(folder, home) if name.endswith(".py")]
     values = [
         name
         for name in python
@@ -170,14 +168,12 @@ def measure(rasp, folder, home):
         raise ValueError(f"a third fix still changes {folder.name}")
     left = findings(rasp, folder, home)
     return {
-        "files": first["files"],
         "errors": first["errors"],
         "rules": first["rules"],
         "left_errors": left["errors"],
         "left": left["rules"],
         "again": len(again),
         "blank_ends": len(ends),
-        "changed": len(names),
         "python": len(python),
         "strings": len(values),
         "score": score,

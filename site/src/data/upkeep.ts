@@ -5,14 +5,12 @@ type Counts = Record<string, number>;
 type Row = {
   repo: string;
   commit: string;
-  files: number;
   errors: number;
   rules: Counts;
   left_errors: number;
   left: Counts;
   again: number;
   blank_ends: number;
-  changed: number;
   python: number;
   strings: number;
   score: number | null;
@@ -22,7 +20,7 @@ export const { rasp, date } = data;
 export const example = data.example;
 export const repos = data.repos as unknown as Row[];
 
-export const total = (counts: Counts) =>
+const total = (counts: Counts) =>
   Object.values(counts).reduce((sum, count) => sum + count, 0);
 
 export const found = repos.reduce((sum, row) => sum + total(row.rules), 0);
@@ -32,7 +30,6 @@ export const passing = repos.filter((row) => row.left_errors === 0);
 export const passingBefore = repos.filter((row) => row.errors === 0);
 export const again = repos.filter((row) => row.again > 0);
 export const otherAgain = again.filter((row) => row.blank_ends < row.again);
-export const emDash = byRuleLeft("no-em-dash");
 export const python = repos.filter((row) => row.python > 0);
 export const strings = repos
   .filter((row) => row.strings > 0)
@@ -51,10 +48,6 @@ export const mostRulesLeft = Math.max(
   ...repos.map((row) => Object.keys(row.left).length),
 );
 
-function byRuleLeft(rule: string) {
-  return repos.reduce((sum, row) => sum + (row.left[rule] ?? 0), 0);
-}
-
 const names = [...new Set(repos.flatMap((row) => Object.keys(row.rules)))];
 export const byRule = names
   .map((rule) => ({
@@ -64,5 +57,10 @@ export const byRule = names
   }))
   .toSorted((a, b) => b.repos - a.repos || a.rule.localeCompare(b.rule));
 
-export const neverFixed = byRule.filter((row) => row.left === row.repos);
+const sum = (kind: "rules" | "left", rule: string) =>
+  repos.reduce((all, row) => all + (row[kind][rule] ?? 0), 0);
+export const neverFixed = byRule.filter(
+  ({ rule }) => sum("left", rule) === sum("rules", rule),
+);
 export const listed = byRule.slice(0, 7);
+export const emDash = sum("left", "no-em-dash");

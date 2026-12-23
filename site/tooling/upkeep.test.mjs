@@ -11,6 +11,7 @@ import {
   passingBefore,
   rasp,
   repos,
+  scored,
   strings,
 } from "../src/data/upkeep.ts";
 
@@ -33,6 +34,7 @@ describe("repositories without a config", () => {
     expect(rasp).toBe(readIn);
     expect(again.length).toBeGreaterThan(otherAgain.length);
     expect(strings.length).toBeGreaterThan(1);
+    expect(scored.length).toBeLessThan(repos.length);
     const secrets = byRule.find((row) => row.rule === "secrets");
     expect(neverFixed).toContain(secrets);
   });
