@@ -994,3 +994,42 @@ b { grid-template-areas: \"a b\" /* a comment that is much longer than the line 
 ",
     );
 }
+
+#[test]
+fn a_line_comment_below_an_open_less_declaration_moves_up() {
+    check(
+        "a.less",
+        "a { b: c
+  // d
+}
+@media print { e: f(g)
+
+  // h
+}
+i { j: k;
+  // l
+}
+",
+    );
+    check_prints(
+        "a.less",
+        "a { b: c
+  // d
+  // e
+}
+f { g: h
+  // i;
+}
+",
+        "a {
+  b: c;
+  // d
+  // e
+}
+f {
+  g: h;
+  // i;
+}
+",
+    );
+}

@@ -98,7 +98,7 @@ pub(super) fn write_statement_sequence_bounded<'a>(
     for (i, stmt) in statements.iter().enumerate() {
         let start = stmt.span().start;
         if i > 0 {
-            let prev_end = stmt_end(&statements[i - 1], f);
+            let prev_end = trailing_comments_start(&statements[i - 1], f);
             // Trailing comment on the same line as the previous statement
             // (but not one that sits after the NEXT statement on that line).
             let prev_end = write_trailing_same_line_comments(prev_end, upper.min(start), f);
@@ -163,7 +163,30 @@ pub(super) fn write_statement_sequence_bounded<'a>(
         }
     }
     if let Some(last) = statements.last() {
-        write_trailing_same_line_comments(stmt_end(last, f), upper, f);
+        write_trailing_same_line_comments(trailing_comments_start(last, f), upper, f);
+    }
+}
+
+fn trailing_comments_start(stmt: &Statement<'_>, f: &CssFormatter<'_, '_>) -> u32 {
+    let end = stmt_end(stmt, f);
+    let is_open = f.options().variant == CssVariant::Less
+        && end == stmt.span().end
+        && matches!(stmt, Statement::Declaration(decl)
+            if !matches!(decl.value.last(), Some(ComponentValue::SassNestingDeclaration(_))));
+    if !is_open {
+        return end;
+    }
+    let source = f.context().source_text();
+    match f.context().comments().peek() {
+        Some(comment)
+            if comment.inline
+                && !source.text_for(&comment.span).contains([';', ':', '{', '}'])
+                && source.bytes_range(end, comment.span.start).trim_ascii().is_empty()
+                && !source.as_str()[comment.span.end as usize..].trim_start().starts_with("//") =>
+        {
+            comment.span.start
+        }
+        _ => end,
     }
 }
 
