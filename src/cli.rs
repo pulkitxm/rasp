@@ -2696,6 +2696,7 @@ fn print_licenses() -> Result<ExitCode> {
     let mut out = std::io::stdout().lock();
     writeln!(out, "{OWN}")?;
     _ = std::io::copy(&mut flate2::read::GzDecoder::new(OTHERS), &mut out)?;
+    crate::footer::say_beside_data("Listed all licenses");
     Ok(ExitCode::SUCCESS)
 }
 
