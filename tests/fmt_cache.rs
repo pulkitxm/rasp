@@ -170,3 +170,103 @@ fn cached_external_fmt_matches_an_uncached_run() {
         "after writing"
     );
 }
+
+const BUILT_IN: &[(&str, &str)] = &[
+    ("clean.js", "const a = 1;\n"),
+    ("long.js", "const b = 1\nconst c = 2\nconst d = 3;\n"),
+    ("windows.css", "a{b:c}\r\n"),
+    ("no end.md", "*  a\n*  \u{e4}\u{65e5}"),
+    ("broken.js", "const = ;\n"),
+    ("empty.js", ""),
+    ("clean.go", "package a\n\nvar a = 1\n"),
+    ("wide.go", "package a\nvar   b=1\n"),
+    ("broken.go", "package\n"),
+];
+
+fn built_in() -> tempfile::TempDir {
+    let dir = repo();
+    for (rel, text) in BUILT_IN {
+        write(dir.path(), rel, text);
+    }
+    dir
+}
+
+fn cached_files(root: &Path, cache: &Path, name: &str) -> usize {
+    let listed = stats(root, cache);
+    let line = listed
+        .lines()
+        .find(|line| line.split_whitespace().next() == Some(name));
+    let count = line.and_then(|line| line.split_whitespace().nth(1));
+    count.map_or(0, |count| count.parse().unwrap())
+}
+
+#[test]
+fn a_file_that_needs_formatting_is_known_to_the_next_check() {
+    let dir = built_in();
+    let root = dir.path();
+    let cache = tempfile::tempdir().unwrap();
+    let cached = |args: &[&str]| fmt(root, Some(cache.path()), args);
+    let uncached = |args: &[&str]| fmt(root, None, args);
+    let report = uncached(&["--check"]);
+    for name in [
+        "long.js",
+        "windows.css",
+        "no end.md",
+        "wide.go",
+        "broken.js",
+    ] {
+        assert!(report.contains(name), "{name}: {report}");
+    }
+    for run in ["cold", "warm", "third"] {
+        assert_eq!(cached(&["--check"]), report, "{run}");
+        assert_eq!(cached_files(root, cache.path(), "fmt"), 5, "{run}");
+        assert_eq!(cached_files(root, cache.path(), "fmt-gofmt"), 2, "{run}");
+    }
+    assert_eq!(cached(&["--diff"]), uncached(&["--diff"]), "diff");
+    assert_eq!(cached(&["--check"]), report, "check after diff");
+    assert_eq!(
+        cached(&["--check", "--diff"]),
+        uncached(&["--check", "--diff"]),
+        "both"
+    );
+
+    write(root, "long.js", "const b = 1\n");
+    write(root, "clean.go", "package a\n\nvar  a = 1\n");
+    let edited = uncached(&["--check"]);
+    assert_ne!(edited, report);
+    assert_eq!(cached(&["--check"]), edited, "edited");
+    write(root, ".prettierrc.json", "{\"semi\":false}");
+    let configured = uncached(&["--check"]);
+    assert_ne!(configured, edited);
+    assert_eq!(cached(&["--check"]), configured, "another config");
+}
+
+#[test]
+fn a_known_file_that_needs_formatting_is_still_written() {
+    let (dir, other) = (built_in(), built_in());
+    let cache = tempfile::tempdir().unwrap();
+    for _ in 0..2 {
+        _ = fmt(dir.path(), Some(cache.path()), &["--check"]);
+    }
+    for run in ["first", "second"] {
+        assert_eq!(
+            fmt(dir.path(), Some(cache.path()), &[]),
+            fmt(other.path(), None, &[]),
+            "{run}"
+        );
+        for (rel, _) in BUILT_IN {
+            assert_eq!(
+                std::fs::read(dir.path().join(rel)).unwrap(),
+                std::fs::read(other.path().join(rel)).unwrap(),
+                "{run} {rel}"
+            );
+        }
+        assert_eq!(
+            fmt(dir.path(), Some(cache.path()), &["--check"]),
+            fmt(other.path(), None, &["--check"]),
+            "{run}"
+        );
+    }
+    let long = std::fs::read_to_string(dir.path().join("long.js")).unwrap();
+    assert_eq!(long, "const b = 1;\nconst c = 2;\nconst d = 3;\n");
+}

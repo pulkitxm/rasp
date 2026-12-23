@@ -110,7 +110,7 @@ fn namespace(
             key.tool(&tools::shell::SHFMT)?;
             key.ancestors(files, &[".editorconfig"])?;
         }
-        Formatter::Gofmt => return None,
+        Formatter::Gofmt => {}
         Formatter::Terraform => key.tool(&tools::terraform::TERRAFORM)?,
         Formatter::ClangFormat => {
             key.tool(&tools::cfamily::CLANG_FORMAT)?;

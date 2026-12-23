@@ -696,7 +696,22 @@ impl ResultCache {
         T: Serialize + DeserializeOwned,
         F: FnOnce(Option<Vec<u8>>) -> Option<Computed<T>>,
     {
-        self.settle(path, self.lookup(path, rel, |_| true), compute)
+        self.get_valid_or_compute(path, rel, |_| true, compute)
+    }
+
+    pub(crate) fn get_valid_or_compute<T, V, F>(
+        &self,
+        path: &Path,
+        rel: &str,
+        valid: V,
+        compute: F,
+    ) -> Option<T>
+    where
+        T: Serialize + DeserializeOwned,
+        V: Fn(&T) -> bool,
+        F: FnOnce(Option<Vec<u8>>) -> Option<Computed<T>>,
+    {
+        self.settle(path, self.lookup(path, rel, valid), compute)
     }
 
     pub(crate) fn get_or_compute_known<T, F>(

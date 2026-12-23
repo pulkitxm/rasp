@@ -932,28 +932,46 @@ fn cached(
             .as_bytes()
         )
     );
+    let counts_are_enough = !mode.write && !mode.diff;
     let mut fresh = None;
-    let clean = results.get_or_compute(path, &key, |bytes| {
-        let Some(text) = bytes.and_then(engine::decode) else {
-            fresh = Some(FileOutcome::NotText(rel.to_owned()));
-            return Some(crate::cache::Computed::skip(false));
-        };
-        let outcome = native(path, rel, kind, &text, &settings.options, mode);
-        let is_clean = matches!(outcome, FileOutcome::Clean);
-        fresh = Some(outcome);
-        Some(if is_clean {
-            crate::cache::Computed::keep(true)
-        } else {
-            crate::cache::Computed::skip(false)
-        })
-    })?;
-    match fresh {
-        Some(outcome @ FileOutcome::NotText(_)) => Some((outcome, None)),
-        Some(outcome) => Some((outcome, trace)),
-        None if clean => Some((FileOutcome::Clean, trace)),
-        None => None,
-    }
+    let known = results.get_valid_or_compute(
+        path,
+        &key,
+        |known: &Option<Lines>| known.is_none() || counts_are_enough,
+        |bytes| {
+            let Some(text) = bytes.and_then(engine::decode) else {
+                fresh = Some(FileOutcome::NotText(rel.to_owned()));
+                return Some(crate::cache::Computed::skip(None));
+            };
+            let outcome = native(path, rel, kind, &text, &settings.options, mode);
+            let computed = match &outcome {
+                FileOutcome::Clean => crate::cache::Computed::keep(None),
+                FileOutcome::Changed(changed) if counts_are_enough => {
+                    crate::cache::Computed::keep(Some((changed.added, changed.removed)))
+                }
+                _ => crate::cache::Computed::skip(None),
+            };
+            fresh = Some(outcome);
+            Some(computed)
+        },
+    )?;
+    Some(match (fresh, known) {
+        (Some(outcome @ FileOutcome::NotText(_)), _) => (outcome, None),
+        (Some(outcome), _) => (outcome, trace),
+        (None, None) => (FileOutcome::Clean, trace),
+        (None, Some((added, removed))) => {
+            let changed = Changed {
+                path: rel.to_owned(),
+                added,
+                removed,
+                diff: None,
+            };
+            (FileOutcome::Changed(changed), trace)
+        }
+    })
 }
+
+type Lines = (usize, usize);
 
 fn native(
     path: &Path,
