@@ -14,7 +14,7 @@ use rayon::iter::{IntoParallelRefIterator, ParallelIterator};
 use ruff_db::diagnostic::{
     Annotation, Diagnostic, DiagnosticId, DisplayDiagnosticConfig, Severity, Span,
 };
-use ruff_linter::message::{RenderContext, create_panic_diagnostic, render_diagnostics};
+use ruff_linter::message::{RenderContext, create_panic_diagnostic};
 use ruff_linter::settings::types::OutputFormat;
 use ruff_markdown::{MarkdownResult, format_code_blocks};
 use ruff_notebook::NotebookIndex;
@@ -622,7 +622,7 @@ impl<'a> FormatResults<'a> {
 
     /// Write a diff of the formatting changes to the given writer.
     fn write_diff(&self, f: &mut impl Write) -> io::Result<()> {
-        for (path, unformatted, formatted) in self
+        let changed: Vec<_> = self
             .results
             .iter()
             .filter_map(|result| {
@@ -637,11 +637,13 @@ impl<'a> FormatResults<'a> {
                 }
             })
             .sorted_unstable_by_key(|(path, _, _)| *path)
-        {
-            write!(f, "{}", unformatted.diff(formatted, Some(path)).unwrap())?;
-        }
-
-        Ok(())
+            .collect();
+        crate::render::in_order(f, &changed, |few, text| {
+            for (path, unformatted, formatted) in few {
+                write!(text, "{}", unformatted.diff(formatted, Some(path)).unwrap())?;
+            }
+            Ok(())
+        })
     }
 
     /// Write a list of the files that would be changed and any errors to the given writer.
@@ -681,7 +683,7 @@ impl<'a> FormatResults<'a> {
             .hide_severity(true)
             .color(!cfg!(test) && colored::control::SHOULD_COLORIZE.should_colorize());
 
-        render_diagnostics(f, output_format, &config, &context, &diagnostics)
+        crate::render::render(f, output_format, &config, &context, &diagnostics)
     }
 
     /// Write a summary of the formatting results to the given writer.

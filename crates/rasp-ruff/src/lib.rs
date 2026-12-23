@@ -33,6 +33,7 @@ mod cache;
 mod commands;
 mod diagnostics;
 mod printer;
+mod render;
 pub mod resolve;
 mod stdin;
 mod version;

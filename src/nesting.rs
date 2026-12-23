@@ -33,27 +33,16 @@ fn bytes_between_words(text: &[u8]) -> usize {
 }
 
 fn python_could_nest(source: &str, limit: usize) -> bool {
-    let word = |word: &str| memmem::find_iter(source.as_bytes(), word).count();
+    let words = |word: &str| memmem::find_iter(source.as_bytes(), word).count();
     let signs = |byte| {
         u8::from(matches!(
             byte,
-            b'(' | b'[' | b'{' | b'.' | b'-' | b'+' | b'~'
+            b'(' | b'[' | b'{' | b'.' | b'-' | b'+' | b'~' | b'\\'
         ))
     };
-    let openers = count(source.as_bytes(), signs) + word("not") + word("lambda");
+    let openers = count(source.as_bytes(), signs) + words("not") + words("lambda");
     let indented = source.len().saturating_mul(2).isqrt();
-    2 * openers + indented > limit && openers + calls_of_results(source) + indented > limit
-}
-
-fn calls_of_results(source: &str) -> usize {
-    let bytes = source.as_bytes().iter();
-    bytes
-        .clone()
-        .zip(bytes.skip(1))
-        .filter(|(before, byte)| {
-            matches!(before, b')' | b']') && matches!(byte, b'(' | b'[' | b'{')
-        })
-        .count()
+    openers + indented > limit
 }
 
 fn count(text: &[u8], counted: impl Fn(u8) -> u8) -> usize {
