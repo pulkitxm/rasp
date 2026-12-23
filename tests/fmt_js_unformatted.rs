@@ -14,6 +14,12 @@ const COMMENTS_BEHIND_AN_ARROW: &str = "get = (a) => /* one */ { b; c };
 d = { e: (f) => /* two */ { g; h } };
 ";
 
+const BLOCK_COMMENTS_BEHIND_A_METHOD_NAME: &str = "class A { b /* one
+two */ (c, d = e) { f }
+constructor /** three
+four */ (g) { h } }
+";
+
 const BLOCK_COMMENTS_AROUND_A_UNION: &str = "export type A = /**
  * one
  */ | \"b\" /**
@@ -1509,6 +1515,11 @@ fn a_comment_makes_an_empty_last_argument_breakable() {
 #[test]
 fn a_comment_behind_an_arrow_does_not_indent_the_body() {
     assert_matches_prettier("a.js", COMMENTS_BEHIND_AN_ARROW);
+}
+
+#[test]
+fn a_comment_of_several_lines_behind_a_method_name_keeps_the_parameters_together() {
+    assert_matches_prettier("a.js", BLOCK_COMMENTS_BEHIND_A_METHOD_NAME);
 }
 
 #[test]

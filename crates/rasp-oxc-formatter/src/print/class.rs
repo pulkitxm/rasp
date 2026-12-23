@@ -776,6 +776,16 @@ pub fn format_grouped_parameters_with_return_type_for_method<'a>(
         write_comments_in_front_of_signature_parameters(params, this_param, f);
     }
 
+    let comments = f.context().comments().comments_before(params.span.start);
+    let is_multiline = comments.iter().any(Comment::is_multiline_block)
+        && !comments
+            .iter()
+            .any(|comment| comment.preceded_by_newline() || comment.followed_by_newline());
+    if is_multiline {
+        // Inside the group they would break the parameters
+        write!(f, FormatTrailingComments::Comments(comments));
+    }
+
     group(&format_with(|f| {
         let format_parameters = params.memoized();
         let format_return_type = FormatReturnType(&return_type).memoized();
