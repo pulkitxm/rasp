@@ -168,9 +168,10 @@ fn tools() -> Value {
                         }
                     },
                     "omitted": { "type": "integer", "description": "Files left out of `files`" },
-                    "failed": failed_schema("What could not be read; these files were not fixed")
+                    "failed": failed_schema("What could not be read; these files were not fixed"),
+                    "skipped": skipped_schema()
                 },
-                "required": ["dry_run", "files", "omitted", "failed"]
+                "required": ["dry_run", "files", "omitted", "failed", "skipped"]
             },
             "annotations": { "readOnlyHint": false, "destructiveHint": false, "idempotentHint": true, "openWorldHint": false }
         },
@@ -459,11 +460,9 @@ fn tool_check(args: &Value) -> ToolResult {
         .collect::<Result<Vec<_>, _>>()
         .map_err(|e| fail(&anyhow!(e)))?;
     let (diagnostics, omitted) = limited(found);
-    let skipped = outcome
-        .skipped
-        .iter()
-        .map(|file| json!({ "path": file.path, "reason": file.reason }))
-        .collect();
+    let skipped = as_json(&outcome.skipped);
+    let left_out = crate::left_out::folders(&root);
+    let left_out = left_out.into_iter().map(Value::String).collect();
     Ok(json!({
         "diagnostics": diagnostics,
         "omitted": omitted,
@@ -472,8 +471,15 @@ fn tool_check(args: &Value) -> ToolResult {
         "files_checked": outcome.files_checked,
         "failed": super::unchecked(&outcome),
         "skipped": limited(skipped).0,
-        "left_out": crate::left_out::folders(&root)
+        "left_out": limited(left_out).0
     }))
+}
+
+fn as_json(skipped: &[crate::skipped::Skipped]) -> Vec<Value> {
+    skipped
+        .iter()
+        .map(|file| json!({ "path": file.path, "reason": file.reason }))
+        .collect()
 }
 
 fn tool_fix(args: &Value, cancelled: &AtomicBool) -> ToolResult {
@@ -508,7 +514,14 @@ fn tool_fix(args: &Value, cancelled: &AtomicBool) -> ToolResult {
     }
     let (changed, omitted) = limited(changed);
     let failed = crate::skipped::unread_so_far();
-    Ok(json!({ "dry_run": dry_run, "files": changed, "omitted": omitted, "failed": failed }))
+    let skipped = as_json(&crate::skipped::reported(&root));
+    Ok(json!({
+        "dry_run": dry_run,
+        "files": changed,
+        "omitted": omitted,
+        "failed": failed,
+        "skipped": limited(skipped).0
+    }))
 }
 
 fn tool_explain(args: &Value) -> ToolResult {

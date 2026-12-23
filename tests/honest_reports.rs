@@ -291,3 +291,165 @@ fn fmt_in_a_folder_reads_that_folder_in_every_language() {
     assert!(ran.out.contains("2 files need formatting"), "{}", ran.out);
     assert!(ran.out.contains("Scanned 4 files"), "{}", ran.out);
 }
+
+#[test]
+fn an_anchored_star_stays_in_its_folder() {
+    let project = Project::new(&[
+        ("rasp.toml", "[files]\nexclude = [\"/*.js\", \"/*.py\"]\n"),
+        ("a.js", "a=1\n"),
+        ("b.py", "x=1\n"),
+        ("lib/a.js", "a=1\n"),
+        ("lib/deep/b.py", "x=1\n"),
+    ]);
+    let ran = project.rasp(&["fmt", "--check"]);
+    assert_eq!(ran.code, Some(1), "{}{}", ran.out, ran.err);
+    assert!(
+        ran.out.contains("2 files need formatting"),
+        "{}{}",
+        ran.out,
+        ran.err
+    );
+}
+
+#[test]
+fn a_folder_of_which_only_a_part_was_read_is_named_with_that_part() {
+    let project = Project::new(&[
+        ("a.py", "x = 1\n"),
+        ("coverage/a.py", "x = 1\n"),
+        ("coverage/a.json", "{\"a\":1}\n"),
+        ("dist/b.py", "import os\n"),
+        ("dist/b.sh", "#!/bin/sh\necho b\n"),
+        ("node_modules/x/b.py", "import os\n"),
+    ]);
+    let ran = project.rasp(&["fmt", "--check"]);
+    assert!(
+        ran.out.contains(
+            "Left out 3 folders by default: coverage (all but its Python files), dist, node_modules;"
+        ),
+        "{}{}",
+        ran.out,
+        ran.err
+    );
+    if !cfg!(feature = "python") {
+        return;
+    }
+    let report = project.json(&["lint", "--output-format", "json"]);
+    assert_eq!(report["leftOut"], serde_json::json!([]), "{report}");
+    assert_eq!(
+        report["partlyLeftOut"],
+        serde_json::json!([
+            { "path": "dist", "unread": "Python" },
+            { "path": "node_modules", "unread": "Python" }
+        ])
+    );
+    let ran = project.rasp(&["lint"]);
+    assert!(
+        ran.out
+            .contains("dist (only its Python files), node_modules (only its Python files);"),
+        "{}{}",
+        ran.out,
+        ran.err
+    );
+    let ran = project.rasp(&["lint", "dist"]);
+    assert_eq!(ran.code, Some(1), "{}{}", ran.out, ran.err);
+    assert!(!ran.out.contains("Left out"), "{}{}", ran.out, ran.err);
+}
+
+#[test]
+fn a_named_python_file_that_ruff_passes_over_is_counted() {
+    for (config, exclude, reason) in [
+        ("exclude = [\"data\"]\n", "", "by the settings of ruff"),
+        ("", "[files]\nexclude = [\"data\"]\n", "by `files.exclude`"),
+    ] {
+        let project = Project::new(&[
+            ("ruff.toml", &format!("force-exclude = true\n{config}")),
+            ("rasp.toml", exclude),
+            ("data/y.py", "x=1\n"),
+            ("a.py", "x = 1\n"),
+        ]);
+        for args in [
+            &["fmt", "--check", "data/y.py"][..],
+            &["fmt", "--check", "data/y.py", "a.py"],
+            &["lint", "data/y.py"],
+            &["lint", "data/y.py", "a.py"],
+        ] {
+            let ran = project.rasp(args);
+            let said = format!("{}{}", ran.out, ran.err);
+            assert_eq!(ran.code, Some(0), "{args:?}: {said}");
+            assert!(said.contains(reason), "{args:?}: {said}");
+        }
+    }
+}
+
+#[test]
+fn a_cache_does_not_hide_the_folder_that_holds_it() {
+    let project = Project::new(&[
+        ("a.json", "{ \"a\": 1 }\n"),
+        ("build/a.json", "{\"a\":1}\n"),
+    ]);
+    let run = || {
+        let output = Command::new(env!("CARGO_BIN_EXE_rasp"))
+            .args(["fmt", "--check"])
+            .current_dir(&project.root)
+            .env("RASP_CACHE_DIR", project.root.join("build/cache"))
+            .output()
+            .unwrap();
+        String::from_utf8(output.stdout).unwrap()
+    };
+    for _ in 0..2 {
+        let said = run();
+        assert!(said.contains("by default: build;"), "{said}");
+    }
+    std::fs::remove_file(project.root.join("build/a.json")).unwrap();
+    let said = run();
+    assert!(!said.contains("Left out"), "{said}");
+}
+
+#[test]
+fn named_files_without_a_linter_share_one_line() {
+    let project = Project::new(&[
+        ("a.json", "{}\n"),
+        ("b.css", ""),
+        ("c.txt", ""),
+        ("d.txt", ""),
+    ]);
+    let ran = project.rasp(&["lint", "a.json", "b.css", "c.txt", "d.txt"]);
+    assert_eq!(
+        ran.err
+            .lines()
+            .filter(|line| line.starts_with("warning"))
+            .collect::<Vec<_>>(),
+        [
+            "warning: 4 files have no linter in rasp, so they were not linted: a.json, b.css, c.txt and 1 more"
+        ]
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn a_java_that_hangs_is_not_called_missing() {
+    use std::os::unix::fs::PermissionsExt as _;
+
+    let project = Project::new(&[
+        ("rasp.toml", "[limits]\ntimeout = 1\n"),
+        ("a.kt", "val a = 1\n"),
+        ("bin/java", "#!/bin/sh\nexec /bin/sleep 30\n"),
+    ]);
+    let java = project.root.join("bin/java");
+    std::fs::set_permissions(&java, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let output = Command::new(env!("CARGO_BIN_EXE_rasp"))
+        .args(["fmt", "--check"])
+        .current_dir(&project.root)
+        .env("RASP_CACHE_DIR", project.cache.path())
+        .env("RASP_JAVA", &java)
+        .env("RASP_KTLINT", &java)
+        .env("PATH", "/nowhere")
+        .env_remove("JAVA_HOME")
+        .output()
+        .unwrap();
+    let said = String::from_utf8_lossy(&output.stderr).into_owned()
+        + &String::from_utf8_lossy(&output.stdout);
+    assert_eq!(output.status.code(), Some(2), "{said}");
+    assert!(said.contains("timed out"), "{said}");
+    assert!(!said.contains("not installed"), "{said}");
+}

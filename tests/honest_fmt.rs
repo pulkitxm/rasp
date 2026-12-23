@@ -218,6 +218,10 @@ fn components_with_languages_rasp_does_not_read_are_no_failure() {
             "<style type=\"text/scss\">\n  $a: 1px;\n  a {\n    // note\n    b { width: $a }\n  }\n</style>\n",
         ),
         (
+            "p.svelte",
+            "<script>\n  let a = 1;\n</script>\n\n<style lang=\"pcss\">\n  a {\n    // note\n    color: red;\n  }\n</style>\n",
+        ),
+        (
             "p.vue",
             "<style lang=\"postcss\">\na {\n  // note\n  color: red;\n}\n</style>\n",
         ),

@@ -1,7 +1,7 @@
 use std::collections::{BTreeMap, HashSet};
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
-use std::sync::{Mutex, PoisonError};
+use std::sync::{Arc, Mutex, PoisonError};
 
 const MIB: u64 = 1024 * 1024;
 const MAX_MIB: u64 = 10;
@@ -13,6 +13,8 @@ static REPORTED: Ledger = Mutex::new(BTreeMap::new());
 static UNREAD: Ledger = Mutex::new(BTreeMap::new());
 static ASKED: Ledger = Mutex::new(BTreeMap::new());
 static EXCLUDED: Mutex<BTreeMap<PathBuf, globset::GlobSet>> = Mutex::new(BTreeMap::new());
+static RULES: Mutex<BTreeMap<PathBuf, Option<Arc<ignore::gitignore::Gitignore>>>> =
+    Mutex::new(BTreeMap::new());
 static ONLY: Mutex<Option<HashSet<PathBuf>>> = Mutex::new(None);
 
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, serde::Serialize, serde::Deserialize)]
@@ -77,6 +79,7 @@ pub(crate) fn asked(path: &Path, reason: &str) {
 
 pub(crate) fn start_afresh() {
     crate::left_out::start_afresh();
+    RULES.lock().unwrap_or_else(PoisonError::into_inner).clear();
     for ledger in [&REPORTED, &UNREAD, &ASKED] {
         ledger
             .lock()
@@ -145,6 +148,16 @@ fn is_wanted(path: &Path) -> bool {
     selected && !is_excluded(path)
 }
 
+pub(crate) fn passed_over_by_ruff(path: &Path) -> &'static str {
+    if is_in_raspignore(path) {
+        "is listed in .raspignore"
+    } else if is_excluded(path) {
+        EXCLUDED_FILE
+    } else {
+        "is left out by the settings of ruff"
+    }
+}
+
 pub(crate) fn is_excluded(path: &Path) -> bool {
     let configs = EXCLUDED.lock().unwrap_or_else(PoisonError::into_inner);
     if configs.is_empty() {
@@ -155,19 +168,30 @@ pub(crate) fn is_excluded(path: &Path) -> bool {
         .filter(|(root, _)| path.starts_with(root))
         .any(|(root, globs)| {
             let rel = crate::engine::relative(root, path);
-            globs.is_match(&rel) || globs.is_match(format!("{rel}/any-file-of-this-folder"))
+            globs.is_match(&rel) || crate::config::covers_folder(globs, &rel)
         });
     drop(configs);
     by_config || is_in_raspignore(path)
 }
 
+fn rules_of(dir: &Path) -> Option<Arc<ignore::gitignore::Gitignore>> {
+    let mut known = RULES.lock().unwrap_or_else(PoisonError::into_inner);
+    if let Some(rules) = known.get(dir) {
+        return rules.clone();
+    }
+    let file = dir.join(".raspignore");
+    let rules = file
+        .is_file()
+        .then(|| Arc::new(ignore::gitignore::Gitignore::new(file).0));
+    drop(known.insert(dir.to_path_buf(), rules.clone()));
+    rules
+}
+
 fn is_in_raspignore(path: &Path) -> bool {
     path.ancestors()
         .skip(1)
-        .map(|dir| dir.join(".raspignore"))
-        .filter(|rules| rules.is_file())
+        .filter_map(rules_of)
         .map(|rules| {
-            let (rules, _) = ignore::gitignore::Gitignore::new(rules);
             let matched = rules.matched_path_or_any_parents(path, true);
             (!matched.is_none()).then(|| matched.is_ignore())
         })

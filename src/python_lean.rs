@@ -135,6 +135,10 @@ pub(crate) fn run(_: Invocation) -> Result<u8> {
     Ok(0)
 }
 
+pub(crate) const fn places_read() -> std::collections::BTreeSet<PathBuf> {
+    std::collections::BTreeSet::new()
+}
+
 pub(crate) const fn linted_files() -> usize {
     0
 }

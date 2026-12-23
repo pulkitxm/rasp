@@ -2,7 +2,7 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result, bail};
-use globset::{Glob, GlobSet, GlobSetBuilder};
+use globset::{Glob, GlobBuilder, GlobSet, GlobSetBuilder};
 use schemars::JsonSchema;
 use serde::{Deserialize, Deserializer};
 
@@ -521,20 +521,50 @@ fn schema_agrees(table: &toml::Value, origin: &Path) -> Result<()> {
 }
 
 pub(crate) fn globset(patterns: &[String]) -> Result<GlobSet> {
-    globset_by(patterns, exclude_globs)
+    let mut builder = GlobSetBuilder::new();
+    for pattern in patterns {
+        let stays_in_folder = anchored(pattern).is_some();
+        for glob in exclude_globs(pattern) {
+            let glob = GlobBuilder::new(&glob)
+                .literal_separator(stays_in_folder)
+                .build()
+                .with_context(|| format!("bad glob `{pattern}`"))?;
+            _ = builder.add(glob);
+        }
+    }
+    Ok(builder.build()?)
 }
 
-pub(crate) fn key_globset(patterns: &[String]) -> Result<GlobSet> {
-    globset_by(patterns, key_globs)
+pub(crate) fn covers_folder(globs: &GlobSet, folder: &str) -> bool {
+    globs.is_match(format!("{folder}/{}", "\u{1}".repeat(64)))
 }
 
-fn key_globs(pattern: &str) -> Vec<String> {
-    let whole = if pattern.contains('/') || pattern.starts_with("**") {
-        pattern.trim_start_matches("./").to_owned()
+fn anchored(pattern: &str) -> Option<&str> {
+    pattern
+        .strip_prefix("./")
+        .or_else(|| pattern.strip_prefix('/'))
+        .map(|rest| rest.trim_start_matches("./"))
+}
+
+pub(crate) fn has_anchored_star(pattern: &str) -> bool {
+    anchored(pattern).is_some_and(|rest| rest.contains(['*', '?', '[', '{']))
+}
+
+pub(crate) fn exclude_globs(pattern: &str) -> Vec<String> {
+    let anchored = anchored(pattern);
+    let folder = anchored.unwrap_or(pattern).trim_end_matches('/');
+    if matches!(folder, "" | ".") {
+        return Vec::new();
+    }
+    if anchored.is_none() && folder == "*" && pattern != folder {
+        return vec!["*/**".to_owned()];
+    }
+    let whole = if anchored.is_some() || folder.contains('/') || folder.starts_with("**") {
+        folder.to_owned()
     } else {
-        format!("**/{pattern}")
+        format!("**/{folder}")
     };
-    if whole.contains('*') {
+    if whole.ends_with("**") || (anchored.is_none() && whole.ends_with('*')) {
         vec![whole]
     } else {
         let below = format!("{whole}/**");
@@ -542,39 +572,21 @@ fn key_globs(pattern: &str) -> Vec<String> {
     }
 }
 
-fn globset_by(patterns: &[String], globs: fn(&str) -> Vec<String>) -> Result<GlobSet> {
+pub(crate) fn key_globset(patterns: &[String]) -> Result<GlobSet> {
     let mut builder = GlobSetBuilder::new();
     for pattern in patterns {
-        for glob in globs(pattern) {
-            _ = builder.add(Glob::new(&glob).with_context(|| format!("bad glob `{pattern}`"))?);
+        let whole = if pattern.contains('/') || pattern.starts_with("**") {
+            pattern.trim_start_matches("./").to_owned()
+        } else {
+            format!("**/{pattern}")
+        };
+        if !whole.contains('*') {
+            _ = builder.add(Glob::new(&format!("{whole}/**"))?);
         }
+        let glob = Glob::new(&whole).with_context(|| format!("bad glob `{pattern}`"))?;
+        _ = builder.add(glob);
     }
     Ok(builder.build()?)
-}
-
-pub(crate) fn exclude_globs(pattern: &str) -> Vec<String> {
-    let folder = pattern.trim_end_matches('/');
-    let anchored = folder
-        .strip_prefix("./")
-        .or_else(|| folder.strip_prefix('/'))
-        .map(|rest| rest.trim_start_matches("./"));
-    if matches!(anchored.unwrap_or(folder), "" | ".") {
-        return Vec::new();
-    }
-    if folder == "*" && pattern != folder {
-        return vec!["*/**".to_owned()];
-    }
-    let normalized = match anchored {
-        Some(anchored) => anchored.to_owned(),
-        None if folder.contains('/') || folder.starts_with("**") => folder.to_owned(),
-        None => format!("**/{folder}"),
-    };
-    if normalized.ends_with('*') {
-        vec![normalized]
-    } else {
-        let below = format!("{normalized}/**");
-        vec![normalized, below]
-    }
 }
 
 #[cfg(test)]
@@ -616,6 +628,14 @@ mod tests {
             ("./data", "lib/data/a.txt", false),
             ("./a.js", "a.js", true),
             ("./a.js", "lib/a.js", false),
+            ("/*.js", "a.js", true),
+            ("/*.js", "lib/a.js", false),
+            ("./*.js", "lib/a.js", false),
+            ("/lib/*.js", "lib/a.js", true),
+            ("/lib/*.js", "lib/deep/a.js", false),
+            ("/lib/*", "lib/deep/a.js", true),
+            ("/lib/**", "lib/deep/a.js", true),
+            ("/lib/**", "a/lib/a.js", false),
             ("/", "a.js", false),
             ("./", "a.js", false),
             (".", "a.js", false),

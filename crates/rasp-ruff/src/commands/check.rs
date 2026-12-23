@@ -1,7 +1,9 @@
+use std::collections::BTreeSet;
 use std::fmt::Write;
 use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Mutex, PoisonError};
 use std::time::Instant;
 
 use anyhow::Result;
@@ -31,6 +33,21 @@ use crate::cache::{Cache, PackageCacheMap, PackageCaches};
 use crate::diagnostics::Diagnostics;
 
 static LINTED: AtomicUsize = AtomicUsize::new(0);
+static READ: Mutex<BTreeSet<PathBuf>> = Mutex::new(BTreeSet::new());
+
+fn remember(path: &Path, named: bool) {
+    let kept = if named { Some(path) } else { path.parent() };
+    let mut read = READ.lock().unwrap_or_else(PoisonError::into_inner);
+    if let Some(kept) = kept
+        && !read.contains(kept)
+    {
+        read.insert(kept.to_path_buf());
+    }
+}
+
+pub fn places_read() -> BTreeSet<PathBuf> {
+    READ.lock().unwrap_or_else(PoisonError::into_inner).clone()
+}
 
 pub fn linted_files() -> usize {
     LINTED.load(Ordering::Relaxed)
@@ -107,8 +124,11 @@ pub(crate) fn check(
                 {
                     return None;
                 }
-                if matches!(SourceType::from(path), SourceType::Python(_)) {
+                if resolved_file.is_root()
+                    || matches!(SourceType::from(path), SourceType::Python(_))
+                {
                     LINTED.fetch_add(1, Ordering::Relaxed);
+                    remember(path, resolved_file.is_root());
                 }
 
                 let cache_root = package

@@ -1183,6 +1183,24 @@ fn lint_files(raw: Vec<OsString>) -> Result<ExitCode> {
     finish_lint(setup, ruff, script, to_file)
 }
 
+fn note_python_read(setup: &Setup, paths: &[PathBuf], only: Option<&HashSet<PathBuf>>) {
+    crate::left_out::linted_by_ruff();
+    let mut canonical = crate::canonical::Canonical::default();
+    for path in paths {
+        let path = canonical
+            .path(&setup.cwd.join(path))
+            .unwrap_or_else(|_| path.clone());
+        let expected = path.is_file()
+            && python::is_python(&path)
+            && only.is_none_or(|only| only.contains(&path));
+        if expected && !crate::left_out::was_read(&path) {
+            crate::skipped::asked(&path, crate::skipped::passed_over_by_ruff(&path));
+        }
+    }
+}
+
+const NAMED_AT_ONCE: usize = 3;
+
 fn tell_unlintable(setup: &Setup) -> Result<()> {
     let unlintable: Vec<PathBuf> = named(&setup.extras.rest, &setup.cwd)
         .into_iter()
@@ -1201,23 +1219,30 @@ fn tell_unlintable(setup: &Setup) -> Result<()> {
     if setup.flag("--quiet") || setup.flag("-q") {
         return Ok(());
     }
-    let shown = if unlintable.len() > MANY_SKIPPED {
-        1
-    } else {
-        unlintable.len()
-    };
+    let names: Vec<String> = unlintable
+        .iter()
+        .take(NAMED_AT_ONCE)
+        .map(|path| engine::relative(&setup.root, path))
+        .collect();
+    let names = names.join(", ");
     let mut err = std::io::stderr().lock();
-    for path in unlintable.iter().take(shown) {
-        let path = engine::relative(&setup.root, path);
-        writeln!(
+    match unlintable.len() {
+        0 => {}
+        1 => writeln!(
             err,
-            "warning: {path} {}, so it was not linted",
+            "warning: {names} {}, so it was not linted",
             crate::skipped::NO_LINTER
-        )?;
-    }
-    if unlintable.len() > shown {
-        let more = plural(unlintable.len() - shown, "more file");
-        writeln!(err, "warning: the same holds for {more}")?;
+        )?,
+        many => {
+            let more = match many.saturating_sub(NAMED_AT_ONCE) {
+                0 => String::new(),
+                more => format!(" and {more} more"),
+            };
+            writeln!(
+                err,
+                "warning: {many} files have no linter in rasp, so they were not linted: {names}{more}"
+            )?;
+        }
     }
     Ok(())
 }
@@ -1297,6 +1322,13 @@ fn scan(setup: &Setup, scripts: bool) -> Result<Scan> {
     for path in tools::walk_lintable(&targets, setup.config.files.vendored, &left_out) {
         let linted = tools::linter(&path).is_some();
         let lintable = linted || (scripts && oxlint::is_lintable(&path));
+        if python::is_python(&path)
+            && only.as_ref().is_none_or(|only| {
+                only.contains(&canonical.path(&path).unwrap_or_else(|_| path.clone()))
+            })
+        {
+            crate::left_out::python_file(&targets, &path);
+        }
         if !lintable || !path.is_file() {
             continue;
         }
@@ -1595,11 +1627,13 @@ fn engine_reports(
         )?;
         let mut ruff_setup = setup.clone();
         ruff_setup.extras.rest = with_flags(&engine_args(&setup.extras.rest).0);
+        let named_python = first.files.clone();
         let mut prepared = prepare_parsed(python::Mode::Check, ruff_setup, first)?;
         if let Some(invocation) = prepared.invocation.take() {
             match python::run(invocation) {
                 Ok(code) => {
                     codes.push(code);
+                    note_python_read(setup, &named_python, only.as_ref());
                     if let Ok(mut found) = std::fs::File::open(&file) {
                         _ = std::io::copy(&mut found, &mut json)?;
                     }
@@ -1830,7 +1864,12 @@ fn external_into(
     };
     let unread = add_unread(&mut external.outcome.failed, 0)?;
     let outcome = &external.outcome;
-    output::render(out, format, outcome, &setup.root.to_string_lossy())?;
+    let root = setup.root.to_string_lossy();
+    if setup.flag("--quiet") || setup.flag("-q") {
+        output::render_quiet(out, format, outcome, &root)?;
+    } else {
+        output::render(out, format, outcome, &root)?;
+    }
     let incomplete = (!outcome.failed.is_empty()
         && matches!(format, Format::Pretty | Format::Compact | Format::Github))
     .then(|| engine::describe(&outcome.failed));
@@ -2000,7 +2039,12 @@ fn lint_with(
                 skipped,
                 ..engine::Outcome::default()
             };
-            output::render(
+            let render = if setup.flag("--quiet") || setup.flag("-q") {
+                output::render_quiet
+            } else {
+                output::render
+            };
+            render(
                 &mut std::io::stdout().lock(),
                 lint_format(&setup.extras.rest),
                 &outcome,
@@ -2497,6 +2541,7 @@ fn format_files(raw: Vec<OsString>) -> Result<ExitCode> {
             match format_python(invocation, &prepared, others, &flags, summarized) {
                 Ok((code, python)) => {
                     codes.push(code);
+                    note_python_left(&prepared);
                     ruff = python;
                 }
                 Err(error) => {
@@ -2564,6 +2609,21 @@ fn warn_notes(report: &fmt::Report, level: LogLevel) -> Result<()> {
         }
     }
     Ok(())
+}
+
+fn note_python_left(prepared: &Prepared) {
+    if prepared.only.is_some() {
+        return;
+    }
+    for path in &prepared.paths {
+        if path.is_file()
+            && python::is_python(path)
+            && !prepared.unreadable.iter().any(|config| config.covers(path))
+            && !crate::left_out::was_read(path)
+        {
+            crate::skipped::asked(path, crate::skipped::passed_over_by_ruff(path));
+        }
+    }
 }
 
 fn format_python(

@@ -34,7 +34,7 @@ pub mod resolve;
 mod stdin;
 mod version;
 
-pub use commands::check::linted_files;
+pub use commands::check::{linted_files, places_read};
 
 #[derive(Copy, Clone)]
 pub enum ExitStatus {

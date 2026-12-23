@@ -115,6 +115,37 @@ fn every_tool_names_the_files_it_left_out_and_keeps_to_its_schema() {
     );
 }
 
+#[test]
+fn every_tool_names_what_was_asked_for_and_left_out() {
+    let project = project(&[
+        ("rasp.toml", b"[files]\nexclude = [\"data\"]\n"),
+        ("data/a.json", b"{ \"a\": 1 }\n"),
+        ("n.txt", b"hello\n"),
+    ]);
+    let calls = [
+        ("check", json!({ "paths": ["data/a.json"] })),
+        ("spell", json!({ "paths": ["data/a.json"] })),
+        ("fix", json!({ "paths": ["data/a.json"], "dry_run": true })),
+        (
+            "format",
+            json!({ "paths": ["data/a.json"], "dry_run": true }),
+        ),
+        ("lint", json!({ "paths": ["n.txt"] })),
+    ];
+    let mut answers = answers(project.path(), &calls);
+    let listed = answers.remove(0);
+    let tools = listed["result"]["tools"].as_array().unwrap();
+    for ((name, _), answer) in calls.iter().zip(&answers) {
+        let tool = tools.iter().find(|tool| tool["name"] == *name).unwrap();
+        let content = &answer["result"]["structuredContent"];
+        if let Err(problem) = follows(content, &tool["outputSchema"]) {
+            panic!("{name}: {problem}");
+        }
+        let skipped = content["skipped"].as_array().unwrap();
+        assert_eq!(skipped.len(), 1, "{name}: {answer}");
+    }
+}
+
 #[cfg(unix)]
 #[test]
 fn every_tool_names_what_it_cannot_read() {

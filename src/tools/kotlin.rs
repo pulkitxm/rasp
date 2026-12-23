@@ -92,8 +92,10 @@ pub(crate) fn java() -> Option<&'static PathBuf> {
 fn runs(java: &Path) -> bool {
     let mut command = Command::new(java);
     _ = command.arg("-version");
-    crate::child::output(&mut command, None, Limits::per_file(1))
-        .is_ok_and(|output| output.status.success())
+    match crate::child::output(&mut command, None, Limits::per_file(1)) {
+        Ok(output) => output.status.success(),
+        Err(error) => error.is::<crate::child::Stopped>(),
+    }
 }
 
 pub(crate) fn available() -> bool {

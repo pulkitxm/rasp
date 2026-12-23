@@ -22,6 +22,20 @@ fn front_matter(text: &str) -> Option<Range<usize>> {
         .then_some(start..end)
 }
 
+fn header(code: &str) -> &str {
+    let mut rest = code.trim_start();
+    loop {
+        let comment = if rest.starts_with("//") {
+            rest.find('\n').unwrap_or(rest.len())
+        } else if rest.starts_with("/*") {
+            rest.find("*/").map_or(rest.len(), |end| end + 2)
+        } else {
+            return code.get(..code.len() - rest.len()).unwrap_or_default();
+        };
+        rest = rest.get(comment..).unwrap_or_default().trim_start();
+    }
+}
+
 fn attribute<'a>(tag: &'a str, name: &str) -> Option<&'a str> {
     let (_, value) = tag.split_once(&format!(" {name}="))?;
     let value = value.trim_start_matches(['"', '\'']);
@@ -34,13 +48,9 @@ pub(super) fn is_foreign(text: &str, body: &Range<usize>) -> bool {
         .rfind('<')
         .and_then(|start| before.get(start..))
         .unwrap_or_default();
-    let inside = text.get(body.clone()).unwrap_or_default();
-    let is_flow = inside
-        .lines()
-        .map(str::trim)
-        .skip_while(|line| line.is_empty())
-        .take_while(|line| line.starts_with(['/', '*']))
-        .any(|line| line.contains("@flow"));
+    let tag = tag.replace(" =", "=").replace("= ", "=");
+    let tag = tag.as_str();
+    let is_flow = header(text.get(body.clone()).unwrap_or_default()).contains("@flow");
     let is_postcss = matches!(attribute(tag, "lang"), Some("postcss" | "pcss"));
     let is_other_style = tag.starts_with("<style")
         && attribute(tag, "type").is_some_and(|kind| !matches!(kind, "" | "text/css"));
@@ -48,7 +58,7 @@ pub(super) fn is_foreign(text: &str, body: &Range<usize>) -> bool {
 }
 
 pub(super) fn tag_of(ext: &str) -> &'static str {
-    if matches!(ext, "css" | "scss" | "less") {
+    if matches!(ext, "css" | "scss" | "less" | "pcss" | "postcss") {
         "style"
     } else {
         "script"
@@ -115,6 +125,7 @@ mod tests {
         for tag in [
             "<style lang=\"postcss\">",
             "<style scoped lang='pcss'>",
+            "<style lang = \"postcss\">",
             "<style type=\"text/scss\">",
         ] {
             let text = format!("{tag}\na {{\n</style>\n");
@@ -122,6 +133,9 @@ mod tests {
         }
         let plain = "<style type=\"text/css\" lang=\"scss\">\na {\n</style>\n";
         assert!(matches!(place(plain, "\na {\n"), Place::At(_)));
+        let doc = "<script>\n/**\n  Text\n  @flow\n*/\ntype = 1\n</script>\n";
+        let code = "\n/**\n  Text\n  @flow\n*/\ntype = 1\n";
+        assert!(matches!(place(doc, code), Place::Elsewhere));
         let flow = "<script>\n// @flow\ntype = 1\n</script>\n";
         assert!(matches!(
             place(flow, "\n// @flow\ntype = 1\n"),

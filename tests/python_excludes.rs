@@ -121,7 +121,22 @@ fn explicit_paths_skip_what_rasp_excludes() {
         let args: Vec<&str> = command.iter().copied().chain(paths).collect();
         let (text, code) = rasp(dir.path(), &args);
         assert_eq!(code, Some(1), "{text}");
-        assert_only_kept(&text);
+        let (warnings, report): (Vec<&str>, Vec<&str>) =
+            text.lines().partition(|line| line.starts_with("warning: "));
+        assert_only_kept(&report.join("\n"));
+        if command[0] == "fmt" {
+            for skipped in [
+                "a_old.py",
+                "legacy/leg.py",
+                "generated/gen.py",
+                "pkg/local.py",
+            ] {
+                assert!(
+                    warnings.iter().any(|line| line.contains(skipped)),
+                    "{skipped}: {text}"
+                );
+            }
+        }
     }
 }
 

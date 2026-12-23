@@ -561,7 +561,6 @@ pub(crate) fn discovered(user_args: &[OsString], overrides: &[String]) -> Result
             .any(|part| Path::new(part.as_os_str()).extension() == Some(OsStr::new("md")))
     });
     let others: Vec<PathBuf> = others.into_iter().map(|(path, _)| path).collect();
-    crate::left_out::except(&others);
     Ok(Discovered {
         blocks: Blocks(
             markdown
@@ -664,6 +663,7 @@ pub(crate) fn formattable(
         })?,
     };
     candidates.retain(|path| path.extension().is_none_or(|ext| ext != "toml"));
+    crate::left_out::read_by_ruff(&candidates, user_args);
     let results = ResultCache::open(
         root,
         "python-depth",
@@ -816,6 +816,10 @@ pub(crate) fn run(invocation: Invocation) -> Result<u8> {
         return Ok(captured.code);
     }
     run_here(invocation)
+}
+
+pub(crate) fn places_read() -> std::collections::BTreeSet<PathBuf> {
+    ruff::places_read()
 }
 
 pub(crate) fn linted_files() -> usize {

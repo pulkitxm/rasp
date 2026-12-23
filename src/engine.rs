@@ -478,7 +478,7 @@ pub(crate) fn name_excluded(root: &Path, paths: &[PathBuf], config: &Config) -> 
     for path in paths {
         let rel = relative(root, path);
         if path.is_dir() {
-            if excludes.is_match(format!("{rel}/any-file-of-this-folder")) {
+            if config::covers_folder(&excludes, &rel) {
                 crate::skipped::asked(path, crate::skipped::EXCLUDED_FOLDER);
             }
         } else if excludes.is_match(&rel) {

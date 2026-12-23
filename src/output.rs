@@ -38,7 +38,7 @@ pub(crate) fn render(
             tell_left_out(root)
         }
         Format::Json => json_report(out, outcome, root),
-        Format::Sarif => sarif(out, outcome, &crate::left_out::folders(Path::new(root))),
+        Format::Sarif => sarif(out, outcome, left_out_properties(Path::new(root))),
         Format::Github => {
             github(out, outcome, root)?;
             pretty(out, outcome, root, Style { color: false })
@@ -286,6 +286,8 @@ struct JsonReport<'a> {
     failed: &'a [ToolFailure],
     skipped: &'a [Skipped],
     left_out: Vec<String>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    partly_left_out: Vec<crate::left_out::Partly>,
     diagnostics: &'a [Diagnostic],
 }
 
@@ -305,6 +307,7 @@ fn json_report(out: &mut dyn Write, outcome: &Outcome, root: &str) -> Result<()>
         failed: &outcome.failed,
         skipped: &outcome.skipped,
         left_out: crate::left_out::folders(Path::new(root)),
+        partly_left_out: crate::left_out::partly(Path::new(root)),
         diagnostics: &outcome.diagnostics,
     };
     serde_json::to_writer_pretty(&mut *out, &report)?;
@@ -348,7 +351,24 @@ fn sarif_rule(id: &str) -> serde_json::Value {
     }
 }
 
-fn sarif(out: &mut dyn Write, outcome: &Outcome, left_out: &[String]) -> Result<()> {
+fn left_out_properties(root: &Path) -> Option<serde_json::Value> {
+    let mut properties = serde_json::Map::new();
+    let left_out = crate::left_out::folders(root);
+    if !left_out.is_empty() {
+        drop(properties.insert("leftOut".to_owned(), json!(left_out)));
+    }
+    let partly = crate::left_out::partly(root);
+    if !partly.is_empty() {
+        drop(properties.insert("partlyLeftOut".to_owned(), json!(partly)));
+    }
+    (!properties.is_empty()).then(|| json!(properties))
+}
+
+fn sarif(
+    out: &mut dyn Write,
+    outcome: &Outcome,
+    properties: Option<serde_json::Value>,
+) -> Result<()> {
     let mut rule_ids: Vec<&str> = outcome
         .diagnostics
         .iter()
@@ -377,7 +397,7 @@ fn sarif(out: &mut dyn Write, outcome: &Outcome, left_out: &[String]) -> Result<
                 }))).collect::<Vec<_>>(),
             }]),
             results: Each(&outcome.diagnostics, sarif_result),
-            properties: (!left_out.is_empty()).then(|| json!({ "leftOut": left_out })),
+            properties,
         }],
     };
     serde_json::to_writer_pretty(&mut *out, &report)?;
@@ -755,7 +775,7 @@ pub(crate) fn sarif_value(diagnostics: &[Diagnostic]) -> serde_json::Value {
         diagnostics: diagnostics.to_vec(),
         ..Outcome::default()
     };
-    if sarif(&mut buffer, &outcome, &[]).is_err() {
+    if sarif(&mut buffer, &outcome, None).is_err() {
         return serde_json::Value::Null;
     }
     serde_json::from_slice(&buffer).unwrap_or(serde_json::Value::Null)

@@ -664,7 +664,7 @@ impl Report {
         self.skipped
             .extend(crate::skipped::reported(root).into_iter().filter(|file| {
                 file.reason != crate::skipped::EXCLUDED_FILE
-                    || !crate::python::is_python(&root.join(&file.path))
+                    || !crate::left_out::was_read(&root.join(&file.path))
             }));
         self.failed.extend(
             crate::skipped::take_unread()
@@ -840,6 +840,10 @@ fn settle_external(
     }
 }
 
+pub(crate) fn has_formatter(rel: &str) -> bool {
+    Kind::detect(rel).is_some_and(Kind::native) || crate::tools::missing_formatter(rel).is_some()
+}
+
 pub(crate) fn run(
     request: &Request<'_>,
     resolver: &Resolver,
@@ -849,6 +853,11 @@ pub(crate) fn run(
     let started = Instant::now();
     let named: HashSet<&PathBuf> = request.paths.iter().collect();
     let mut skipped = Vec::new();
+    let targets = if request.paths.is_empty() {
+        vec![request.root.to_path_buf()]
+    } else {
+        request.paths.clone()
+    };
     let selected: Vec<PathBuf> = engine::select_files(request)?
         .into_iter()
         .filter(|path| {
@@ -862,9 +871,11 @@ pub(crate) fn run(
             !ignored
         })
         .filter(|path| {
-            crate::python::is_python(path)
-                || !std::fs::metadata(path)
-                    .is_ok_and(|meta| crate::skipped::too_large(path, meta.len()))
+            if crate::python::is_python(path) {
+                crate::left_out::python_file(&targets, path);
+                return true;
+            }
+            !std::fs::metadata(path).is_ok_and(|meta| crate::skipped::too_large(path, meta.len()))
         })
         .collect();
     let scoped = crate::tools::in_scope(request.root, selected)?;
