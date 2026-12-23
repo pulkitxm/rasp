@@ -3646,6 +3646,22 @@ import a = require(\"b\" /* c
 */);
 ";
 
+const COMMENTS_OF_SEVERAL_LINES_IN_FRONT_OF_A_NULLABLE_TYPE: &str = "let a: (
+// c1
+/* c2
+*/ B | null)[];
+let a: keyof (
+// c1
+/* c2
+*/ B | null);
+let a: (
+/* c2
+*/ B | null)[];
+let a: (
+// c1
+B | null)[];
+";
+
 const SHORT_CHAINS: &str = "res.status(401).json({ aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa: 1, bbbbbbbbbbbbbbbbbbbbbbbbbbbbbb: 2 });
 const a = { b: jest.fn().mockReturnValue({ aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa: () => 1, bbbbbbbbbbbbbbbbbbbb: 2 }) };
 this.a(1).json({ aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa: 1, bbbbbbbbbbbbbbbbbbbbbbbbbbbbbb: 2 });
@@ -4755,6 +4771,14 @@ fn comments_behind_parenthesised_jsx_stay_in_place() {
 #[test]
 fn a_comment_in_an_import_assignment_breaks_the_parentheses() {
     assert_matches_prettier("a.ts", COMMENTS_IN_A_REQUIRED_MODULE);
+}
+
+#[test]
+fn a_comment_of_several_lines_goes_in_front_of_a_nullable_type() {
+    assert_matches_prettier(
+        "a.ts",
+        COMMENTS_OF_SEVERAL_LINES_IN_FRONT_OF_A_NULLABLE_TYPE,
+    );
 }
 
 fn assert_keeps(name: &str, source: &str) {

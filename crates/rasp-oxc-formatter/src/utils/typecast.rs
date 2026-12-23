@@ -445,13 +445,17 @@ pub fn format_outer_leading_comments_and_open_paren(
 
 /// How many of a node's leading comments (in source order, up to `start`) print outside its kept parentheses:
 /// up to the last one with a `(` after it, then, as a member of a union or an intersection, the own-line ones following them.
-/// All of them if the last one ends its line in front of a union that hugs: `(⏎ // c⏎ A | null)[]`.
+/// All of them if the last one ends its line, or has several, in front of a union that hugs: `(⏎ // c⏎ A | null)[]`.
 pub fn outer_leading_comments_len(
     leading: &[Comment],
     union: &AstNode<'_, '_, TSUnionType<'_>>,
     f: &JsFormatter<'_, '_>,
 ) -> usize {
-    if is_hug_shape(&union.types) && leading.last().is_some_and(Comment::followed_by_newline) {
+    if is_hug_shape(&union.types)
+        && leading
+            .last()
+            .is_some_and(|last| last.followed_by_newline() || last.is_multiline_block())
+    {
         return leading.len();
     }
     let mut outside_len = 0;
