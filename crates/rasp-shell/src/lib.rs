@@ -52,6 +52,10 @@ impl From<ParseError> for Failure {
 }
 
 impl Formatter {
+    pub fn ignores(&self, path: &Path) -> Result<bool, String> {
+        self.configs.ignores(path)
+    }
+
     pub fn format(
         &self,
         path: &Path,

@@ -265,6 +265,10 @@ impl EditorConfigs {
         Ok(found)
     }
 
+    pub(crate) fn ignores(&self, path: &Path) -> Result<bool, String> {
+        Ok(self.find(path, &[])?.enabled(&["ignore"]))
+    }
+
     pub(crate) fn options(&self, path: &Path, lang: Lang) -> Result<Options, String> {
         let found = self.find(path, lang.section_names())?;
         let size = found

@@ -138,12 +138,15 @@ pub(crate) fn format(path: &Path, text: &str, options: &ShellFormat) -> Result<S
         return Ok(text.to_owned());
     }
     FORMATTED.store(true, Ordering::Relaxed);
+    let whole = std::path::absolute(path)?;
     FORMATTER
-        .format(
-            &std::path::absolute(path)?,
-            text,
-            options.options().as_ref(),
-        )
+        .ignores(&whole)
+        .and_then(|ignored| {
+            if ignored {
+                return Ok(text.to_owned());
+            }
+            FORMATTER.format(&whole, text, options.options().as_ref())
+        })
         .map_err(|error| anyhow!("{}:{error}", path.display()))
 }
 

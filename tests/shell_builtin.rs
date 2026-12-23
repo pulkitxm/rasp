@@ -209,12 +209,21 @@ fn deep_nesting_is_still_checked() {
     assert!(shown.contains("SC2086"), "{shown} {}", errors(&output));
 }
 
-#[cfg(unix)]
 #[test]
 fn a_script_that_cannot_be_replaced_does_not_stop_the_others() {
     let script = "#!/bin/sh\nx=`date`\necho \"$x\"\n";
     let dir = project(&[("a.sh", script), ("b.sh", script), ("c.sh", script)]);
-    std::fs::hard_link(dir.path().join("b.sh"), dir.path().join("b2.txt")).unwrap();
+    let locked = dir.path().join("b.sh");
+    let mut permissions = std::fs::metadata(&locked).unwrap().permissions();
+    permissions.set_readonly(true);
+    std::fs::set_permissions(&locked, permissions).unwrap();
+    if std::fs::OpenOptions::new()
+        .write(true)
+        .open(&locked)
+        .is_ok()
+    {
+        return;
+    }
     let output = command(dir.path(), &["lint", "--fix"]).output().unwrap();
     let after = |name: &str| std::fs::read_to_string(dir.path().join(name)).unwrap();
     let fixed = script.replace("`date`", "$(date)");
@@ -227,7 +236,7 @@ fn a_script_that_cannot_be_replaced_does_not_stop_the_others() {
         errors(&output)
     );
     assert!(
-        shown.contains("b.sh") && shown.contains("hard link"),
+        shown.contains("b.sh") && shown.contains("cannot write"),
         "{shown}"
     );
     assert!(shown.contains("SC2006"), "{shown}");
@@ -377,4 +386,50 @@ fn a_shell_from_the_settings_file_counts_for_the_fixes() {
     drop(command(dir.path(), &["lint", "--fix"]).output().unwrap());
     let after = std::fs::read_to_string(dir.path().join("a.sh")).unwrap();
     assert_eq!(after, script);
+}
+
+#[test]
+fn editorconfig_can_leave_scripts_alone() {
+    let text = "if true; then\n      echo a\nfi\n";
+    let spaced = "if true; then\n  echo a\nfi\n";
+    let rules = "root = true\n[*]\nindent_style = space\nindent_size = 2\n";
+    for settings in ["", "[fmt.shell]\nindent = 2\n"] {
+        let dir = project(&[
+            ("rasp.toml", settings),
+            (".editorconfig", rules),
+            ("made here/a.sh", text),
+            ("made here/broken.sh", "if true; then\n"),
+            ("made here/kept.sh", text),
+            ("language.bash", text),
+            ("upper.sh", text),
+        ]);
+        let fmt = |target: &str| {
+            let output = command(dir.path(), &["fmt", target])
+                .env_remove("RASP_NO_CACHE")
+                .env("RASP_CACHE_DIR", dir.path().join(".cache"))
+                .output()
+                .unwrap();
+            (output.status.code(), errors(&output))
+        };
+        let read = |name: &str| std::fs::read_to_string(dir.path().join(name)).unwrap();
+        assert_eq!(fmt("made here/broken.sh").0, Some(2));
+        assert_eq!(fmt("made here/a.sh").0, Some(0));
+        assert_eq!(read("made here/a.sh"), spaced);
+        std::fs::write(dir.path().join("made here/a.sh"), text).unwrap();
+        std::fs::write(
+            dir.path().join(".editorconfig"),
+            format!(
+                "{rules}[made here/**]\nignore = true\n[kept.sh]\nignore = false\n[[bash]]\nignore = true\n[upper.sh]\nignore = TRUE\n"
+            ),
+        )
+        .unwrap();
+        for _ in 0..2 {
+            assert_eq!(fmt("."), (Some(0), String::new()), "{settings}");
+            assert_eq!(read("made here/a.sh"), text, "{settings}");
+            assert_eq!(read("made here/broken.sh"), "if true; then\n");
+            for name in ["made here/kept.sh", "language.bash", "upper.sh"] {
+                assert_eq!(read(name), spaced, "{name} {settings}");
+            }
+        }
+    }
 }

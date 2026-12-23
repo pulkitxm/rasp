@@ -95,7 +95,7 @@ fn a_stopped_batch_keeps_its_other_files_and_names_the_one_at_fault() {
         let alone = std::fs::read_to_string(&log)
             .unwrap_or_default()
             .lines()
-            .filter(|line| *line == "--format=json --no-color Dockerfile.big")
+            .filter(|line| *line == "--format=json --no-color -- Dockerfile.big")
             .count();
         assert_eq!(
             alone, run,
