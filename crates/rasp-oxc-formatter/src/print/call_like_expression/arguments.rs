@@ -361,8 +361,8 @@ fn should_group_first_argument(
     second: &Expression,
     f: &JsFormatter<'_, '_>,
 ) -> bool {
-    match first {
-        Expression::FunctionExpression(_) => {}
+    let params = match first {
+        Expression::FunctionExpression(function) => &function.params,
         // Arrow expressions that are a plain expression or are a chain
         // don't get grouped as the first argument, since they'll either
         // fit entirely on the line or break fully. Only a single arrow
@@ -371,8 +371,14 @@ fn should_group_first_argument(
             if arrow.is_expression() {
                 return false;
             }
+            &arrow.params
         }
         _ => return false,
+    };
+
+    // A comment in empty parentheses belongs to the function, like one around it
+    if !params.has_parameter() && f.comments().has_comment_in_span(params.span) {
+        return false;
     }
 
     if matches!(
@@ -745,10 +751,17 @@ fn write_grouped_arguments<'a>(
         };
 
         let function_params = match argument.as_ref() {
-            Argument::ArrowFunctionExpression(arrow) => Some(&arrow.params),
-            Argument::FunctionExpression(function) => Some(&function.params),
+            Argument::ArrowFunctionExpression(arrow) => Some((&arrow.params, false)),
+            Argument::FunctionExpression(function) => {
+                Some((&function.params, function.this_param.is_some()))
+            }
             _ => None,
-        };
+        }
+        // Only comments can break empty parentheses, and those of the last argument stay hugged:
+        // `f((⏎ // c⏎) => {})`
+        .filter(|(params, has_this)| {
+            group_layout.is_grouped_first() || *has_this || params.has_parameter()
+        });
 
         // Turns out, using the grouped layout isn't a good fit because some parameters of the
         // grouped function or arrow expression break. In that case, fall back to the all args expanded
@@ -758,7 +771,7 @@ fn write_grouped_arguments<'a>(
         // any content in the signature breaks.
         //
         // <https://github.com/biomejs/biome/blob/98ca2ae9f3b9b25a14d63b243223583aba6e4907/crates/biome_js_formatter/src/js/expressions/call_arguments.rs#L466-L482>
-        if let Some(params) = function_params {
+        if let Some((params, _)) = function_params {
             let Some(cached_element) = f.context().get_cached_element(params.as_ref()) else {
                 unreachable!(
                     "The parameters should have already been formatted and cached in the `FormatFunction` or `FormatJsArrowFunctionExpression`"
@@ -1113,7 +1126,10 @@ fn is_react_hook_with_deps_array(
             Some(Argument::ArrowFunctionExpression(callback)),
             Some(Argument::ArrayExpression(deps)),
         ) => {
-            if callback.params.has_parameter() {
+            if callback.params.has_parameter()
+                || comments.has_comment_in_span(callback.params.span)
+                || (deps.elements.is_empty() && comments.has_comment_in_span(deps.span))
+            {
                 return false;
             }
 

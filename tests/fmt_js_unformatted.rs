@@ -44,6 +44,18 @@ export {} /* c */;
 export { /* d */ } from \"e\";
 ";
 
+const EMPTY_PARAMETERS: &str = "a(b, (
+// é
+) => {});
+a(b, function ( /* c */
+) { d });
+a((
+// e
+) => { f }, 100);
+useEffect((/* g */) => { h }, [i]);
+useEffect(() => { j }, [/* k */]);
+";
+
 const TYPE_ARGUMENTS: &str = "const a = useState<
   // é
   B
@@ -1190,6 +1202,11 @@ fn a_comment_behind_a_heritage_keyword_goes_behind_the_name() {
 #[test]
 fn a_comment_in_an_empty_export_goes_in_front_of_the_braces() {
     assert_matches_prettier("exports.ts", EMPTY_EXPORTS);
+}
+
+#[test]
+fn a_comment_in_the_empty_parameters_of_the_last_argument_keeps_it_hugged() {
+    assert_matches_prettier("parameters.ts", EMPTY_PARAMETERS);
 }
 
 #[test]
