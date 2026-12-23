@@ -521,6 +521,7 @@ fn owns_comments_in_parentheses(union: &AstNode<'_, '_, TSUnionType<'_>>) -> boo
         union.parent(),
         AstNodes::TSTypeOperator(_)
             | AstNodes::TSOptionalType(_)
+            | AstNodes::TSRestType(_)
             | AstNodes::TSIndexedAccessType(_)
     )
 }

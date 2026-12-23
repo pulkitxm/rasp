@@ -6113,6 +6113,13 @@ export { a  as b } /* prettier-ignore */ from \"d\";
 const SEQUENCES_BEHIND_EXPORT_DEFAULT: &str = "export default ((function ( ) {}  .a), b);
 ";
 
+const COMMENTS_IN_UNIONS_OF_REST_ELEMENTS: &str = "type A = [...(B  | C // c
+)];
+type A = [...(B  | C /* c */)];
+type A = [d: E, ...(B  | C // c
+)];
+";
+
 const SHORT_CHAINS: &str = "res.status(401).json({ aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa: 1, bbbbbbbbbbbbbbbbbbbbbbbbbbbbbb: 2 });
 const a = { b: jest.fn().mockReturnValue({ aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa: () => 1, bbbbbbbbbbbbbbbbbbbb: 2 }) };
 this.a(1).json({ aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa: 1, bbbbbbbbbbbbbbbbbbbbbbbbbbbbbb: 2 });
@@ -7909,6 +7916,11 @@ fn an_ignore_comment_in_the_parentheses_of_an_optional_chain_stays_there() {
 #[test]
 fn several_expressions_behind_export_default_have_one_pair_of_parentheses() {
     assert_matches_prettier("a.js", SEQUENCES_BEHIND_EXPORT_DEFAULT);
+}
+
+#[test]
+fn a_comment_behind_the_last_member_of_the_union_of_a_rest_element_does_not_break_it() {
+    assert_matches_prettier("a.ts", COMMENTS_IN_UNIONS_OF_REST_ELEMENTS);
 }
 
 fn assert_keeps(name: &str, source: &str) {
