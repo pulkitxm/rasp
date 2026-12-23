@@ -106,7 +106,7 @@ fn lint_fix_keeps_what_was_saved_while_a_rust_fix_was_being_checked() {
         ("", source),
         (
             "echo '// saved' >> src/lib.rs; ",
-            "pub fn one() -> i32 {\n    1\n}\n// saved\n",
+            "pub fn one() -> i32 {\n    return 1;\n}\n// saved\n",
         ),
     ] {
         std::fs::write(&path, source).unwrap();
@@ -125,6 +125,8 @@ fn lint_fix_keeps_what_was_saved_while_a_rust_fix_was_being_checked() {
             "{}",
             text(&output)
         );
+        let is_named = text(&output).contains("it was saved while rasp tried a fix in it");
+        assert_eq!(is_named, !save.is_empty(), "{}", text(&output));
     }
 }
 
