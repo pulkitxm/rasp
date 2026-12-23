@@ -236,20 +236,27 @@ fn a_named_file_that_is_not_unicode_is_never_reported_as_clean() {
         (name(b"d\xff"), 1, "debugger"),
         (name(b"p\xff"), 1, "F401"),
     ] {
-        let output = Command::new(env!("CARGO_BIN_EXE_rasp"))
-            .args(["lint", "--deny-warnings"])
-            .arg(target)
-            .current_dir(&root)
-            .env("NO_COLOR", "1")
-            .output()
-            .unwrap();
-        let shown = format!(
-            "{}{}",
-            String::from_utf8_lossy(&output.stdout),
-            String::from_utf8_lossy(&output.stderr)
-        );
-        assert_eq!(output.status.code(), Some(code), "{shown}");
-        assert!(shown.contains(message), "{shown}");
+        for actions in [false, true] {
+            let mut command = Command::new(env!("CARGO_BIN_EXE_rasp"));
+            _ = command
+                .args(["lint", "--deny-warnings"])
+                .arg(target)
+                .current_dir(&root)
+                .env("NO_COLOR", "1")
+                .env_remove("GITHUB_ACTIONS")
+                .env_remove("GITHUB_STEP_SUMMARY");
+            if actions {
+                _ = command.env("GITHUB_ACTIONS", "true");
+            }
+            let output = command.output().unwrap();
+            let shown = format!(
+                "{}{}",
+                String::from_utf8_lossy(&output.stdout),
+                String::from_utf8_lossy(&output.stderr)
+            );
+            assert_eq!(output.status.code(), Some(code), "{actions}: {shown}");
+            assert!(shown.contains(message), "{actions}: {shown}");
+        }
     }
 }
 
