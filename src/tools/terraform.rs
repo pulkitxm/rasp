@@ -4,7 +4,7 @@ use anyhow::{Result, bail};
 use serde::Deserialize;
 
 use super::managed::{Archive, Asset, Tool};
-use super::{Found, run_tool};
+use super::{Found, run_tool, run_tool_with};
 #[derive(Debug, Clone, Default, serde::Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct TerraformLint {
@@ -106,9 +106,10 @@ pub(crate) fn is_terraform(name: &str) -> bool {
 
 pub(crate) fn format(path: &Path, text: &str) -> Result<String> {
     let args = ["fmt".to_owned(), "-no-color".to_owned(), "-".to_owned()];
-    let output = run_tool(
+    let output = run_tool_with(
         &TERRAFORM,
         &args,
+        &[("CHECKPOINT_DISABLE", Path::new("1"))],
         Some(text),
         path.parent(),
         crate::child::Limits::per_file(1),

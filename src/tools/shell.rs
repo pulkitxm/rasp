@@ -273,15 +273,20 @@ fn keeps_meaning(code: u32, text: &str) -> bool {
     }
 }
 
-pub(crate) fn lint(root: &Path, files: &[PathBuf]) -> Result<Linted> {
-    let scripts: Vec<PathBuf> = files
+pub(super) fn scripts(files: &[PathBuf]) -> Vec<PathBuf> {
+    files
         .iter()
         .filter(|file| {
             !std::fs::read(file).is_ok_and(|text| is_shader(&String::from_utf8_lossy(&text)))
         })
         .cloned()
-        .collect();
-    super::lint_batches(SHELLCHECK.name, root, &scripts, |rels| check(root, rels))
+        .collect()
+}
+
+pub(crate) fn lint(root: &Path, files: &[PathBuf]) -> Result<Linted> {
+    super::lint_batches(SHELLCHECK.name, root, &scripts(files), |rels| {
+        check(root, rels)
+    })
 }
 
 fn check(root: &Path, rels: &[String]) -> Result<Vec<Found>> {

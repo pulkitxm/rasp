@@ -5,6 +5,7 @@ mod checkstyle_config;
 pub(crate) mod dart;
 mod docker;
 pub(crate) mod golang;
+mod install;
 pub(crate) mod java;
 pub(crate) mod kotlin;
 mod kotlin_tokens;
@@ -196,6 +197,7 @@ fn run_tool_with(
     }
     crate::child::output(&mut command, stdin, limits)
         .with_context(|| format!("cannot run {}", binary.display()))
+        .map_err(|error| tool.without_loader(&binary, error))
 }
 
 pub(crate) fn formatter(name: &str) -> Option<Formatter> {
@@ -517,6 +519,10 @@ fn collect(
         }
         drop(prepared.insert(linter, ready));
     }
+    managed::prefetch(
+        work.iter()
+            .flat_map(|(linter, files, _)| linter_tools(*linter, root, config, files)),
+    );
     let engines: Vec<Linter> = work.iter().map(|(linter, _, _)| *linter).collect();
     let results = run_bounded(work, jobs, |(linter, files, track)| {
         run_linter(linter, root, config, &files, options, track)
@@ -735,6 +741,45 @@ fn run_linter(
         Linter::Sqruff => return sql::lint(root, files),
     }?;
     Ok(found.into())
+}
+
+fn linter_tools(
+    linter: Linter,
+    root: &Path,
+    config: &Config,
+    files: &[PathBuf],
+) -> Vec<&'static managed::Tool> {
+    match linter {
+        Linter::Shellcheck
+            if !shell::SHELLCHECK.is_installed() && !shell::scripts(files).is_empty() =>
+        {
+            vec![&shell::SHELLCHECK]
+        }
+        Linter::Hadolint => vec![&docker::HADOLINT],
+        Linter::Actionlint => vec![&actions::ACTIONLINT, &shell::SHELLCHECK],
+        Linter::Swiftlint if !swift::in_scope(root, files).is_empty() => vec![&swift::SWIFTLINT],
+        Linter::Ktlint if kotlin::available() => vec![&kotlin::KTLINT],
+        Linter::Buf => vec![&proto::BUF],
+        Linter::Mago => vec![&php::MAGO],
+        Linter::Lychee => vec![&links::LYCHEE],
+        Linter::ClangTidy => vec![&cfamily::CLANG_TIDY],
+        Linter::Java if kotlin::available() => java::linter_tool(root, &config.lint.java)
+            .into_iter()
+            .collect(),
+        Linter::Tflint => vec![&terraform::TFLINT],
+        _ => Vec::new(),
+    }
+}
+
+pub(crate) const fn formatter_tool(formatter: Formatter) -> Option<&'static managed::Tool> {
+    match formatter {
+        Formatter::Shfmt => Some(&shell::SHFMT),
+        Formatter::Terraform => Some(&terraform::TERRAFORM),
+        Formatter::ClangFormat => Some(&cfamily::CLANG_FORMAT),
+        Formatter::Buf => Some(&proto::BUF),
+        Formatter::Mago => Some(&php::MAGO),
+        _ => None,
+    }
 }
 
 type Fixer<'a> = &'a dyn Fn(&Path, &[PathBuf]) -> Result<usize>;
@@ -1210,7 +1255,9 @@ pub(crate) fn init(root: &Path) -> Result<ExitCode> {
     for (name, uses) in TOOLCHAINS.iter().filter(|(name, _)| found.contains(name)) {
         writeln!(out, "{name}: uses {uses}")?;
     }
-    for eco in ECOSYSTEMS.iter().filter(|eco| found.contains(&eco.name)) {
+    let tools = ECOSYSTEMS.iter().filter(|eco| found.contains(&eco.name));
+    managed::prefetch(tools.clone().flat_map(|eco| eco.tools.iter().copied()));
+    for eco in tools {
         for tool in eco.tools.iter().filter(|tool| tool.native()) {
             let path = tool.binary()?;
             writeln!(
