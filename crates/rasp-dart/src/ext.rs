@@ -186,9 +186,7 @@ impl Ast {
 
     pub(crate) fn string_value(&self, node: NodeId) -> Option<String> {
         match self.node(node) {
-            Node::SimpleStringLiteral(node) => {
-                Some(string_contents(self.lexeme(node.literal)).to_owned())
-            }
+            Node::SimpleStringLiteral(node) => Some(string_value(self.lexeme(node.literal))),
             Node::AdjacentStrings(node) => self
                 .list(node.strings)
                 .iter()

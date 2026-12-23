@@ -79,13 +79,14 @@ struct Unchecked {
     of_a_package: BTreeSet<&'static str>,
 }
 
-fn settings(path: &Path) -> Result<Arc<Settings>, String> {
+fn settings(path: &Path, is_formatting: bool) -> Result<Arc<Settings>, String> {
     let settings = CONFIG.settings(path)?;
     if !settings.notes.is_empty() {
+        let is_shown = |note: &&Note| is_formatting || !matches!(note, Note::UncertainStyle { .. });
         NOTES
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
-            .extend(settings.notes.iter().cloned());
+            .extend(settings.notes.iter().filter(is_shown).cloned());
     }
     Ok(settings)
 }
@@ -100,15 +101,20 @@ fn shown(file: &Path) -> String {
 
 pub(crate) fn take_notes() -> Vec<String> {
     let notes = std::mem::take(&mut *NOTES.lock().unwrap_or_else(PoisonError::into_inner));
-    let mut includes: BTreeMap<String, Vec<PathBuf>> = BTreeMap::new();
+    let mut includes: BTreeMap<(String, bool), Vec<PathBuf>> = BTreeMap::new();
     let mut damaged = Vec::new();
     let mut projects = Vec::new();
     let mut uncertain = Vec::new();
     let mut excluded = Vec::new();
     for note in notes {
         match note {
-            Note::MissingInclude { include, file } => {
-                includes.entry(include).or_default().push(file);
+            Note::MissingInclude {
+                include,
+                file,
+                is_dependency,
+            } => {
+                let key = (include, is_dependency);
+                includes.entry(key).or_default().push(file);
             }
             Note::DamagedPackages { file } => damaged.push(file),
             Note::DamagedProject { file } => projects.push(file),
@@ -123,11 +129,11 @@ pub(crate) fn take_notes() -> Vec<String> {
     };
     let mut notes: Vec<String> = includes
         .iter()
-        .map(|(include, files)| {
-            let remedy = if include.starts_with("package:") {
-                "; run `dart pub get` to use them"
-            } else {
-                ""
+        .map(|((include, is_dependency), files)| {
+            let remedy = match (include.starts_with("package:"), is_dependency) {
+                (true, true) => "; run `dart pub get` to use them",
+                (true, false) => "; add the package to pubspec.yaml to use them",
+                (false, _) => "",
             };
             format!(
                 "`{include}` was not found, so its settings are missing for Dart files (included by {}){remedy}",
@@ -149,13 +155,13 @@ pub(crate) fn take_notes() -> Vec<String> {
     }
     if !uncertain.is_empty() {
         notes.push(format!(
-            "{} includes a package whose versions format Dart files in different ways, and rasp uses its newest version; run `dart pub get` to use the right one",
+            "rasp formats Dart files the way the newest version of a lint package asks for, and its other versions ask for another style (included by {}); run `dart pub get` to use the right one",
             all(&uncertain)
         ));
     }
     if !excluded.is_empty() {
         notes.push(format!(
-            "{} includes a package that leaves out some Dart files only in some of its versions, so rasp did not check them; run `dart pub get` to use the right version",
+            "rasp did not check Dart files that only some versions of a lint package leave out (included by {}); run `dart pub get` to use the right version",
             all(&excluded)
         ));
     }
@@ -189,7 +195,7 @@ fn limited(options: &Options) -> (Options, Option<Duration>) {
 }
 
 pub(crate) fn format(path: &Path, text: &str) -> Result<String> {
-    let settings = settings(path).map_err(anyhow::Error::msg)?;
+    let settings = settings(path, true).map_err(anyhow::Error::msg)?;
     let (options, limit) = limited(&settings.options);
     rasp_dart::format(text, &options).map_err(|error| match (error, limit) {
         (Error::TimedOut, Some(limit)) => {
@@ -388,7 +394,7 @@ fn analyzed(output: &Output) -> Result<String> {
 }
 
 fn syntax_findings(file: &Path, rel: &str) -> Result<Vec<Found>, String> {
-    let settings = settings(file)?;
+    let settings = settings(file, false)?;
     match settings.exclusion(file) {
         Exclusion::No => {}
         Exclusion::Yes => return Ok(Vec::new()),

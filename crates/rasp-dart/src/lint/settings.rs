@@ -4,7 +4,7 @@ use std::path::{Path, PathBuf};
 use regex::Regex;
 use serde_yaml_ng::{Mapping, Value};
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Severity {
     Info,
     Warning,
@@ -95,6 +95,12 @@ impl Rules {
 
     pub(crate) fn disable(&mut self, rule: &str) {
         _ = self.severities.remove(rule);
+    }
+
+    pub(crate) fn soften(&mut self, rule: &str, severity: Severity) {
+        if let Some(known) = self.severities.get_mut(rule) {
+            *known = severity.min(*known);
+        }
     }
 
     pub fn severity(&self, rule: &str) -> Severity {

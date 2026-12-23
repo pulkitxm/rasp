@@ -253,11 +253,9 @@ pub(crate) fn yaml(content: &[u8]) -> serde_yaml_ng::Result<Value> {
     serde_yaml_ng::from_slice(content.strip_prefix(b"\xef\xbb\xbf").unwrap_or(content))
 }
 
-fn folders_like(directory: &Path, glob: &str) -> Vec<PathBuf> {
+fn folders_like(directory: &Path, glob: &str) -> Option<Vec<PathBuf>> {
     let mut found = Vec::new();
-    let Some(regex) = pattern(glob.trim_end_matches('/')) else {
-        return found;
-    };
+    let regex = pattern(glob.trim_end_matches('/'))?;
     let levels = if glob.contains("**") {
         usize::MAX
     } else {
@@ -270,13 +268,13 @@ fn folders_like(directory: &Path, glob: &str) -> Vec<PathBuf> {
             .into_iter()
             .flatten()
             .flatten()
-            .filter(|entry| entry.file_type().is_ok_and(|kind| kind.is_dir()))
+            .filter(|entry| entry.path().is_dir())
             .map(|entry| entry.file_name())
             .collect();
         names.sort();
         seen += names.len();
         if seen > MOST_GLOB_FOLDERS {
-            break;
+            return None;
         }
         for name in names {
             let path = format!("{prefix}{}", name.to_string_lossy());
@@ -291,7 +289,7 @@ fn folders_like(directory: &Path, glob: &str) -> Vec<PathBuf> {
             }
         }
     }
-    found
+    Some(found)
 }
 
 impl Projects {
@@ -370,7 +368,9 @@ impl Projects {
                 }
                 for member in &pubspec.members {
                     if member.contains(['*', '?', '[', '{']) {
-                        open.extend(folders_like(&directory, member));
+                        let members = folders_like(&directory, member);
+                        workspace.is_damaged |= members.is_none();
+                        open.extend(members.unwrap_or_default());
                     } else {
                         open.push(normal(&directory.join(member)));
                     }

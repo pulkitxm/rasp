@@ -75,11 +75,23 @@ impl Packages {
 
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Note {
-    MissingInclude { include: String, file: PathBuf },
-    DamagedPackages { file: PathBuf },
-    DamagedProject { file: PathBuf },
-    UncertainStyle { file: PathBuf },
-    UncertainExclusion { file: PathBuf },
+    MissingInclude {
+        include: String,
+        file: PathBuf,
+        is_dependency: bool,
+    },
+    DamagedPackages {
+        file: PathBuf,
+    },
+    DamagedProject {
+        file: PathBuf,
+    },
+    UncertainStyle {
+        file: PathBuf,
+    },
+    UncertainExclusion {
+        file: PathBuf,
+    },
 }
 
 #[derive(Debug)]
@@ -314,7 +326,9 @@ impl ConfigCache {
             file: directory.join(OPTIONS),
             decisions: Vec::new(),
             made: 0,
-            is_impossible: false,
+            impossible: Vec::new(),
+            lost: BTreeSet::new(),
+            left_out: BTreeSet::new(),
             open: Vec::new(),
             merged: HashMap::new(),
         };
@@ -478,6 +492,7 @@ struct Decision {
     package: String,
     kinds: Vec<Vec<Release>>,
     chosen: usize,
+    is_fixed: bool,
     releases: Vec<Release>,
 }
 
@@ -489,7 +504,9 @@ struct Search<'a> {
     file: PathBuf,
     decisions: Vec<Decision>,
     made: usize,
-    is_impossible: bool,
+    impossible: Vec<String>,
+    lost: BTreeSet<String>,
+    left_out: BTreeSet<String>,
     open: Vec<PathBuf>,
     merged: HashMap<PathBuf, Mapping>,
 }
@@ -502,9 +519,23 @@ enum Origin<'a> {
 
 impl Search<'_> {
     fn all_settings(&mut self, language_version: Version) -> Result<Settings, String> {
+        loop {
+            match self.search(language_version)? {
+                Ok(settings) => return Ok(settings),
+                Err(include) => _ = self.lost.insert(include),
+            }
+            self.decisions.clear();
+            self.made = 0;
+            self.merged.clear();
+        }
+    }
+
+    fn search(&mut self, language_version: Version) -> Result<Result<Settings, String>, String> {
         let mut found: Option<Settings> = None;
         let mut enabled = Vec::new();
         let mut packages = BTreeSet::new();
+        let mut blocking: Option<Vec<String>> = None;
+        let mut first = None;
         let mut is_finished = false;
         for _ in 0..MOST_CHOICES {
             let known = self.notes.clone();
@@ -514,8 +545,14 @@ impl Search<'_> {
                     .iter()
                     .map(|decision| decision.package.clone()),
             );
-            if std::mem::take(&mut self.is_impossible) {
+            let impossible = std::mem::take(&mut self.impossible);
+            if let Some(include) = impossible.first() {
                 self.notes = known;
+                first.get_or_insert_with(|| include.clone());
+                match &mut blocking {
+                    Some(blocking) => blocking.retain(|include| impossible.contains(include)),
+                    None => blocking = Some(impossible),
+                }
             } else if let Some(settings) = &mut found {
                 self.compare(settings, &enabled, choice);
             } else {
@@ -528,14 +565,9 @@ impl Search<'_> {
                 break;
             }
         }
-        let mut settings = match found {
-            Some(settings) => settings,
-            None => {
-                self.decisions.clear();
-                self.made = 0;
-                self.merged.clear();
-                self.settings(language_version)?
-            }
+        let Some(mut settings) = found else {
+            let always = blocking.into_iter().flatten().next();
+            return Ok(Err(always.or(first).unwrap_or_default()));
         };
         if !is_finished {
             for package in &packages {
@@ -551,7 +583,7 @@ impl Search<'_> {
             }
         }
         settings.notes = std::mem::take(&mut self.notes);
-        Ok(settings)
+        Ok(Ok(settings))
     }
 
     fn compare(&mut self, settings: &mut Settings, enabled: &[&str], other: Settings) {
@@ -564,6 +596,7 @@ impl Search<'_> {
                 settings.rules.disable(rule);
                 _ = settings.uncertain_rules.insert(rule);
             }
+            settings.rules.soften(rule, other.rules.severity(rule));
         }
         for excluded in other.excluded {
             if !settings.excluded.contains(&excluded) {
@@ -612,6 +645,7 @@ impl Search<'_> {
                 package: package.to_owned(),
                 kinds,
                 chosen: 0,
+                is_fixed,
                 releases: Vec::new(),
             });
         }
@@ -624,20 +658,19 @@ impl Search<'_> {
             .unwrap_or_default();
         let release = decision.releases.first().copied();
         let Some(release) = release else {
-            self.is_impossible = true;
             return None;
         };
-        for index in 0..self.made {
-            let package = self.decisions[index].package.clone();
-            if let Some(needed) = release.needs(&package)
-                && !self.is_fixed(&package)
+        let mut is_possible = true;
+        for decision in self.decisions.iter_mut().take(self.made) {
+            if let Some(needed) = release.needs(&decision.package)
+                && !decision.is_fixed
             {
-                let releases = &mut self.decisions[index].releases;
+                let releases = &mut decision.releases;
                 releases.retain(|release| release.is_allowed(&needed));
-                self.is_impossible |= releases.is_empty();
+                is_possible &= !releases.is_empty();
             }
         }
-        Some(release)
+        is_possible.then_some(release)
     }
 
     fn is_needed(&self, package: &str) -> bool {
@@ -645,14 +678,6 @@ impl Search<'_> {
             let release = decision.releases.first();
             release.is_some_and(|release| release.needs(package).is_some())
         })
-    }
-
-    fn is_fixed(&self, package: &str) -> bool {
-        let pinned = self
-            .cache
-            .projects
-            .pinned(self.directory, package, &mut |_| {});
-        matches!(pinned, Ok(Pinned::Fixed(_)))
     }
 
     fn settings(&mut self, language_version: Version) -> Result<Settings, String> {
@@ -742,6 +767,7 @@ impl Search<'_> {
                 merge_mapping(&mut merged, options);
             } else {
                 _ = self.notes.insert(Note::MissingInclude {
+                    is_dependency: !self.left_out.contains(include),
                     include: include.to_owned(),
                     file: self.file.clone(),
                 });
@@ -797,6 +823,7 @@ impl Search<'_> {
             .packages()
             .is_some_and(|packages| packages.library(package).is_none());
         if is_left_out {
+            _ = self.left_out.insert(include.to_owned());
             return Ok(None);
         }
         let file = &plain_uri(file);
@@ -813,17 +840,20 @@ impl Search<'_> {
                     .cache
                     .projects
                     .pinned(self.directory, package, damaged)?;
-                let is_elsewhere = match pinned {
-                    Pinned::Elsewhere => true,
-                    Pinned::Unlisted => !self.is_needed(package),
-                    _ => false,
-                };
-                if is_elsewhere || !sets::is_known(package) {
+                let is_unlisted = pinned == Pinned::Unlisted && !self.is_needed(package);
+                if is_unlisted {
+                    _ = self.left_out.insert(include.to_owned());
+                }
+                let is_lost = self.lost.contains(include);
+                let is_elsewhere = is_unlisted || pinned == Pinned::Elsewhere;
+                if is_lost || is_elsewhere || !sets::is_known(package) {
                     return Ok(None);
                 }
                 let release = self.choose(package, &pinned);
                 let set = release.and_then(|release| release.file(file));
-                self.is_impossible |= set.is_none();
+                if set.is_none() {
+                    self.impossible.push(include.to_owned());
+                }
                 set
             }
         };
@@ -908,6 +938,7 @@ fn promote(list: Vec<Value>) -> Value {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::lint::Severity;
 
     fn write(root: &Path, files: &[(&str, &str)]) {
         for (name, text) in files {
@@ -1023,6 +1054,7 @@ mod tests {
             settings.notes,
             ["package:missing/base.yaml", "gone.yaml"]
                 .map(|include| Note::MissingInclude {
+                    is_dependency: true,
                     include: include.to_owned(),
                     file: file.clone(),
                 })
@@ -1274,6 +1306,44 @@ mod tests {
             assert!(!settings.rules.is_enabled(rule), "{rule}");
             assert!(settings.uncertain_rules.contains(rule), "{rule}");
         }
+    }
+
+    #[test]
+    fn an_include_that_is_missing_does_not_decide_the_version_of_another() {
+        let check = |others: &str, includes: &str| {
+            let pubspec =
+                format!("name: app\ndev_dependencies:\n  lints: '>=4.0.0 <6.0.0'\n{others}");
+            let options = format!("include: [package:lints/recommended.yaml{includes}]\n");
+            let settings = rules_of(&[("pubspec.yaml", &pubspec), (OPTIONS, &options)], "a.dart");
+            let rule = "unnecessary_library_name";
+            (
+                settings.rules.is_enabled(rule),
+                settings.uncertain_rules.contains(rule),
+                settings.notes.len(),
+            )
+        };
+        assert_eq!(check("", ""), (false, true, 0));
+        let newer = "  very_good_analysis: ^99.0.0\n";
+        let other = ", package:very_good_analysis/analysis_options.yaml";
+        assert_eq!(check(newer, other), (false, true, 1));
+        let known = "  flutter_lints: '>=2.0.0 <5.0.0'\n";
+        let wrong = ", package:flutter_lints/wrong.yaml, package:lints/gone.yaml";
+        assert_eq!(check(known, wrong), (false, true, 2));
+    }
+
+    #[test]
+    fn a_finding_has_the_lowest_severity_of_the_allowed_versions() {
+        let severity = |constraint: &str| {
+            let pubspec =
+                format!("name: app\ndev_dependencies: {{leancode_lint: '{constraint}'}}\n");
+            let options = "include: package:leancode_lint/analysis_options.yaml\n";
+            let settings = rules_of(&[("pubspec.yaml", &pubspec), (OPTIONS, options)], "a.dart");
+            assert!(settings.rules.is_enabled("empty_statements"));
+            settings.rules.severity("empty_statements")
+        };
+        assert_eq!(severity(">=4.0.0 <5.0.0"), Severity::Info);
+        assert_eq!(severity(">=5.0.0 <6.0.0"), Severity::Warning);
+        assert_eq!(severity(">=4.0.0 <6.0.0"), Severity::Info);
     }
 
     #[test]

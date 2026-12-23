@@ -10,6 +10,9 @@ const MOST_ALIASES: usize = 100;
 
 impl Linter<'_> {
     pub(super) fn private_types(&mut self) {
+        if !self.is_enabled("library_private_types_in_public_api") {
+            return;
+        }
         let ast = self.ast;
         let Node::CompilationUnit(unit) = ast.node(ast.root) else {
             return;

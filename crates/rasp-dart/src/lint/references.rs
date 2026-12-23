@@ -526,6 +526,9 @@ impl Linter<'_> {
         let Node::ThisExpression(this) = ast.node(target) else {
             return Ok(());
         };
+        if !self.is_enabled("unnecessary_this") {
+            return Ok(());
+        }
         let text = ast.text(name);
         let object_member = OBJECT_MEMBERS.into_iter().find(|known| *known == text);
         let is_unnecessary = match self.resolve(target, text) {

@@ -691,6 +691,7 @@ mod tests {
             }
             writeln!(source, "part 'part_{file}.dart';").unwrap();
             source.push_str("f() {\n  print(1);\n  print(2);\n}\n");
+            source.push_str("class A {\n  A(_P a);\n  f() => this.toString();\n}\n");
             sources.push((root.join(format!("a{file}.dart")), source));
             sources.push((
                 root.join(format!("part_{file}.dart")),
