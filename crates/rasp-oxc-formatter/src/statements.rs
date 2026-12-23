@@ -28,7 +28,7 @@ impl<'a> StatementCheck<'a> {
         source: &'a str,
         source_type: SourceType,
     ) -> Self {
-        let comment = formatted.context().comments().inline_comment_with_lines();
+        let comment = formatted.context().comments().comment_that_can_split_code();
         Self { comment, source, source_type }
     }
 

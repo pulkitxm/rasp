@@ -1135,6 +1135,10 @@ fn a_file_stays_as_it_is_when_a_moved_comment_would_split_a_member() {
             "async.ts",
             "class A { private static /* é */ /* a\r\n b */ async c() {} }\r\n",
         ),
+        (
+            "line.ts",
+            "class A { static // é\n/* a */\nreadonly c = 1 }\n",
+        ),
         ("array.ts", "type A = (keyof B /* a\n b */)[\"c\"]"),
     ] {
         let output = run(

@@ -237,19 +237,24 @@ impl<'a> Comments<'a> {
         self.has_printed_leading = false;
     }
 
-    /// The first comment of several lines with code in front of it on its first line.
+    /// The first comment that can bring a line break to where it ends a statement or a member:
+    /// one of several lines with code in front of it on its first line, or any behind `static`.
     /// Behind `{`, `,` and `;` a line break changes nothing, wherever the comment goes.
-    pub(crate) fn inline_comment_with_lines(&self) -> Option<Span> {
+    pub(crate) fn comment_that_can_split_code(&self) -> Option<Span> {
         let mut end = 0;
         let mut is_behind_code = false;
+        let mut is_behind_static = false;
         for comment in self.inner {
             let gap = self.source_text.bytes_range(end, comment.span.start).trim_ascii_end();
+            if !gap.is_empty() {
+                is_behind_static = gap.ends_with(b"static");
+            }
             if comment.preceded_by_newline() {
                 is_behind_code = false;
             } else if let Some(last) = gap.last() {
                 is_behind_code = !matches!(last, b'{' | b',' | b';');
             }
-            if is_behind_code && comment.is_multiline_block() {
+            if is_behind_static || is_behind_code && comment.is_multiline_block() {
                 return Some(comment.span);
             }
             end = comment.span.end;
