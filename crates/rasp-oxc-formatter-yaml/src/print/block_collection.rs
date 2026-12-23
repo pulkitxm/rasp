@@ -1,14 +1,15 @@
-use crate::yaml_parser::ast::{Content, Mapping, Sequence};
+use crate::yaml_parser::ast::{BlockScalar, Content, Mapping, Sequence};
 use oxc_formatter_core::{
     builders::{align, group},
     write,
 };
+use oxc_span::Span;
 
 use crate::{
     comments::{
-        flush_container_end_comments, flush_leading_comments, gap_upper_bound,
-        is_suppressed_last_before, pending_same_line_comment, write_blank_preserving_break,
-        write_trailing_same_line_comment,
+        container_end_comments_end, flush_container_end_comments, flush_leading_comments,
+        gap_upper_bound, is_suppressed_last_before, pending_same_line_comment,
+        write_blank_preserving_break, write_suppressed_entry, write_trailing_same_line_comment,
     },
     print::{
         YamlFormatter,
@@ -74,21 +75,50 @@ fn finish_previous_item(
     }
 }
 
+/// Writes an ignored item with all its lines.
+///
+/// Comments after a block scalar at its end belong to those lines and move with them:
+/// at the column of [`flush_container_end_comments`] they could become text of the scalar.
+/// Returns the position after them, if there are any.
+fn write_suppressed_item(
+    span: Span,
+    last_block: Option<&BlockScalar>,
+    item_column: u32,
+    tail: ItemTail,
+    f: &mut YamlFormatter<'_, '_>,
+) -> Option<u32> {
+    let end = (tail == ItemTail::EndsInBlockScalar)
+        .then(|| container_end_comments_end(item_column, span.end, f))
+        .flatten();
+    let Some(end) = end else {
+        write_suppressed_with_block(span, last_block, true, f);
+        return None;
+    };
+    write_suppressed_entry(Span::new(span.start, end), false, f);
+    let _ = f.context().comments().take_before(end);
+    Some(end)
+}
+
 pub fn write_mapping<'a>(
     mapping: &'a Mapping<'a>,
     parent_tag_is_set: bool,
     f: &mut YamlFormatter<'_, 'a>,
 ) {
+    // The value after `: ` sits 2 columns in, regardless of the tab width:
+    // a comment further in could become text of a block scalar in it
+    const EXPLICIT_VALUE_ALIGN: u8 = 2;
+
     let depth = f.context().collection_depth();
     depth.set(depth.get() + 1);
     let item_column = column_of(&f.context().source_text(), mapping.span.start);
     let align_width = f.options().indent_width.value();
+    let mut end_align = align_width;
     let mut prev_end: Option<u32> = None;
     let mut prev_tail = ItemTail::Plain;
     for item in &mapping.children {
         let start = item.span.start;
         if let Some(prev_end) = prev_end {
-            finish_previous_item(item_column, align_width, prev_end, prev_tail, Some(start), f);
+            finish_previous_item(item_column, end_align, prev_end, prev_tail, Some(start), f);
         }
         let last_node = last_item_content(item);
         let last_block = last_node.and_then(last_descendant_block_scalar);
@@ -100,9 +130,21 @@ pub fn write_mapping<'a>(
             _ if last_block.is_some() => ItemTail::EndsInBlockScalar,
             _ => ItemTail::Plain,
         };
+        end_align = if prev_tail == ItemTail::EndsInBlockScalar
+            && mapping_item::may_print_explicit(item, f)
+        {
+            align_width.min(EXPLICIT_VALUE_ALIGN)
+        } else {
+            align_width
+        };
 
         if is_suppressed_last_before(f, start) {
-            write_suppressed_with_block(to_span(item.span), last_block, f);
+            if let Some(end) =
+                write_suppressed_item(to_span(item.span), last_block, item_column, prev_tail, f)
+            {
+                prev_end = Some(end);
+                prev_tail = ItemTail::Plain;
+            }
             continue;
         }
         flush_leading_comments(start, f);
@@ -117,7 +159,7 @@ pub fn write_mapping<'a>(
         write!(f, group(&entry));
     }
     if let Some(prev_end) = prev_end {
-        finish_previous_item(item_column, align_width, prev_end, prev_tail, None, f);
+        finish_previous_item(item_column, end_align, prev_end, prev_tail, None, f);
     }
     let depth = f.context().collection_depth();
     depth.set(depth.get() - 1);
@@ -155,7 +197,12 @@ pub fn write_sequence<'a>(sequence: &'a Sequence<'a>, f: &mut YamlFormatter<'_, 
         };
 
         if is_suppressed_last_before(f, item.span.start) {
-            write_suppressed_with_block(to_span(item.span), last_block, f);
+            if let Some(end) =
+                write_suppressed_item(to_span(item.span), last_block, item_column, prev_tail, f)
+            {
+                prev_end = Some(end);
+                prev_tail = ItemTail::Plain;
+            }
             continue;
         }
         flush_leading_comments(item.span.start, f);

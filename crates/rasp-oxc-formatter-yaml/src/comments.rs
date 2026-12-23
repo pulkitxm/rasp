@@ -1,7 +1,8 @@
 use oxc_formatter_core::{
     Format, SourceText, SpanCursor,
     builders::{
-        align, empty_line, expand_parent, hard_line_break, line_suffix, maybe_space, space, text,
+        align, empty_line, expand_parent, hard_line_break, line_suffix, maybe_space,
+        shifted_line_break, space, text,
     },
     spec::is_suppression_marker,
     write,
@@ -10,7 +11,7 @@ use oxc_span::{GetSpan, Span};
 
 use crate::{
     context::YamlFormatContext,
-    print::{YamlFormatter, column_of, format_with},
+    print::{YamlFormatter, column_of, format_with, starts_with_document_marker},
 };
 
 /// A comment bridged from the parser: its span in the normalized source,
@@ -306,6 +307,42 @@ pub fn write_suppressed_text(span: Span, keep_end: bool, f: &mut YamlFormatter<'
     write!(f, text(if keep_end { raw } else { raw.trim_end() }));
 }
 
+/// [`write_suppressed_text`] for an entry of a block collection.
+/// Its other lines move as far as its first one: their columns relative to it are the value.
+///
+/// It is written as it is when a line cannot move:
+/// a document marker inside a scalar would become a real one at column 0.
+pub fn write_suppressed_entry(span: Span, keep_end: bool, f: &mut YamlFormatter<'_, '_>) {
+    let source = f.context().source_text();
+    let column = column_of(&source, span.start);
+    let raw = source.text_for(&span);
+    let raw = if keep_end { raw } else { raw.trim_end() };
+    let lead_of = |line: &str| line.len() - line.trim_start_matches(' ').len();
+    let (first, others) = raw.split_once('\n').unwrap_or((raw, ""));
+    let can_move = others.split('\n').all(|line| {
+        let lead = lead_of(line);
+        u16::try_from(lead).is_ok()
+            && (lead > column as usize || !starts_with_document_marker(&line[lead..]))
+    });
+    let (Ok(column), true) = (u16::try_from(column), can_move) else {
+        write_suppressed_text(span, keep_end, f);
+        return;
+    };
+    flush_leading_comments(span.start, f);
+    write!(f, text(first));
+    if first.len() == raw.len() {
+        return;
+    }
+    for line in others.split('\n') {
+        let (spaces, content) = line.split_at(lead_of(line));
+        let lead = u16::try_from(spaces.len()).unwrap_or(u16::MAX);
+        write!(f, shifted_line_break(column, lead, content.is_empty()));
+        if !content.is_empty() {
+            write!(f, text(content));
+        }
+    }
+}
+
 pub fn has_container_end_comment(
     item_start: u32,
     prev_end: u32,
@@ -326,6 +363,41 @@ pub fn has_container_end_comment(
     })
 }
 
+/// Whether `comment` is an end comment of the item before it, which ends at `prev_end`:
+/// on its own line, indented strictly deeper than the item.
+///
+/// An end-comment run directly follows its container;
+/// other tokens in between mean the comment belongs to a LATER node
+/// (a nested collection's unbounded tail flush must not jump over the parent's following items).
+fn is_end_comment(
+    comment: &SourceComment,
+    item_column: u32,
+    prev_end: u32,
+    f: &YamlFormatter<'_, '_>,
+) -> bool {
+    comment.own_line_column.is_some_and(|column| column > item_column)
+        && gap_is_trivia_only(&f.context().source_text(), prev_end, comment.span.start)
+}
+
+/// The end of the comments that [`flush_container_end_comments`] would claim after an item, if any.
+pub fn container_end_comments_end(
+    item_column: u32,
+    item_end: u32,
+    f: &YamlFormatter<'_, '_>,
+) -> Option<u32> {
+    f.context()
+        .comments()
+        .iter_remaining()
+        .skip_while(|comment| comment.span.start < item_end)
+        .scan(item_end, |prev_end, comment| {
+            is_end_comment(&comment, item_column, *prev_end, f).then(|| {
+                *prev_end = comment.span.end;
+                *prev_end
+            })
+        })
+        .last()
+}
+
 /// Claims pending comments indented strictly deeper than `item_column` as the preceding item's end comments,
 /// printed at the container's item-content column: `align_width` in from the items,
 /// the tab width for block mappings, the `- ` width (2) for block sequences
@@ -344,13 +416,7 @@ pub fn flush_container_end_comments(
     loop {
         let Some(comment) = f.context().comments().peek() else { return prev_end };
         let span = comment.span;
-        if span.end > upper_bound
-            || comment.own_line_column.is_none_or(|column| column <= item_column)
-            // An end-comment run directly follows its container;
-            // other tokens in between mean the comment belongs to a LATER node
-            // (a nested collection's unbounded tail flush must not jump over the parent's following items).
-            || !gap_is_trivia_only(&source, prev_end, span.start)
-        {
+        if span.end > upper_bound || !is_end_comment(&comment, item_column, prev_end, f) {
             return prev_end;
         }
         f.context().comments().take_before(span.end);

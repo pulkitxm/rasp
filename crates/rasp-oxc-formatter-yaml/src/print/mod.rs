@@ -110,7 +110,7 @@ pub fn write_node_or_suppressed<'a>(node: &'a Node<'a>, f: &mut YamlFormatter<'_
     let is_block_collection = matches!(node.content, Content::Mapping(_) | Content::Sequence(_));
     if !is_block_collection && is_suppressed_last_before(f, start) {
         let block = block::last_descendant_block_scalar(node);
-        block::write_suppressed_with_block(to_span(node.span), block, f);
+        block::write_suppressed_with_block(to_span(node.span), block, false, f);
         return true;
     }
     flush_leading_comments(suppression_flush_bound(is_block_collection, start, f), f);

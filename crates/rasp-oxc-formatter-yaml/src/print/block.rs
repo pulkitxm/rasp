@@ -12,7 +12,7 @@ use oxc_formatter_core::{
 use oxc_span::Span;
 
 use crate::{
-    comments::{write_comment_text, write_suppressed_node, write_suppressed_text},
+    comments::{write_comment_text, write_suppressed_entry, write_suppressed_text},
     options::ProseWrap,
     print::{
         YamlFormatter, format_with,
@@ -316,13 +316,17 @@ pub fn ends_with_keep_chomped_block(root: &Root<'_>) -> bool {
 /// The text of that scalar ends at its last content character, spaces at the end of the line included.
 /// Under keep chomping the line breaks after it are part of the value too.
 /// Otherwise [`item_gap_anchor`] counts one blank line as written by the scalar.
+/// Only an entry of a block collection moves as a whole: the lines of a value can be left of its start.
 pub fn write_suppressed_with_block(
     span: Span,
     block: Option<&BlockScalar>,
+    is_entry: bool,
     f: &mut YamlFormatter<'_, '_>,
 ) {
+    let write_suppressed = if is_entry { write_suppressed_entry } else { write_suppressed_text };
     let Some(block) = block else {
-        write_suppressed_node(span, f);
+        write_suppressed(span, false, f);
+        let _ = f.context().comments().take_before(span.end);
         return;
     };
     let has_text = block.content_start < block.content_end;
@@ -330,7 +334,7 @@ pub fn write_suppressed_with_block(
     let source = f.context().source_text();
     let tail = &source.as_str()[end as usize..block.span.end as usize];
     let newlines = tail.matches('\n').count() + usize::from(!has_text);
-    write_suppressed_text(Span::new(span.start, end), has_text, f);
+    write_suppressed(Span::new(span.start, end), has_text, f);
     let _ = f.context().comments().take_before(span.end);
 
     let is_last_descendant = block.span.end >= f.context().last_descendant_end();

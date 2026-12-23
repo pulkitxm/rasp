@@ -107,6 +107,22 @@ pub const fn literal_line_break() -> Line {
     Line::new(LineMode::Literal)
 }
 
+/// A forced line break inside verbatim content that started at `column` of its source,
+/// before a line that started with `lead` spaces there. The text that follows does not include them.
+///
+/// Both columns count from the enclosing [embedded_root], not from [mark_as_root].
+/// The line moves as far as the content did, from `column` to the current indention:
+/// it keeps its `lead` when the content stays at its column.
+/// A line left of `column` starts at the current indention when the content moves.
+///
+/// A blank line has nothing but its `lead`, which is printed when the content stays.
+/// When it moves, only spaces past `column` are printed, as they can be a part of a value.
+/// An empty line takes no indention.
+#[inline]
+pub const fn shifted_line_break(column: u16, lead: u16, is_blank: bool) -> Line {
+    Line::new(LineMode::Shifted { column, lead, is_blank })
+}
+
 #[derive(Copy, Clone, Eq, PartialEq)]
 pub struct Line {
     mode: LineMode,

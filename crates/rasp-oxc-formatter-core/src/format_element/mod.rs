@@ -116,6 +116,8 @@ pub enum LineMode {
     ExactLineBreaks(std::num::NonZeroU32),
     /// See [crate::builders::literal_line_break] for documentation.
     Literal,
+    /// See [crate::builders::shifted_line_break] for documentation.
+    Shifted { column: u16, lead: u16, is_blank: bool },
 }
 
 impl LineMode {
@@ -129,6 +131,7 @@ impl LineMode {
                 | LineMode::EmptyWithoutExpand
                 | LineMode::ExactLineBreaks(_)
                 | LineMode::Literal
+                | LineMode::Shifted { .. }
         )
     }
 

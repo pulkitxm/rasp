@@ -500,6 +500,26 @@ fn verbatim_pair<'a>(
         .then(|| source.slice_range(key.start, value.end))
 }
 
+/// Whether the item can be printed as `? key`: written so, or with a key that can break.
+/// The indention is not known here, so the width is the largest one the key can end at.
+pub fn may_print_explicit(item: &MappingItem<'_>, f: &YamlFormatter<'_, '_>) -> bool {
+    let Some(key) = item.key_content() else { return false };
+    if item.key.as_ref().is_some_and(|key| key.explicit) {
+        return true;
+    }
+    if is_absolutely_single_line(Some(key), f) {
+        return false;
+    }
+    let raw = f.context().source_text().text_for(&to_span(key.span));
+    // A flow collection gets a space beside each bracket and after each separator
+    let spaces = raw.matches(['{', '}', ',', ':']).count();
+    let indent = usize::from(f.options().indent_width.value()).max(2);
+    let depth = f.context().collection_depth().get() as usize;
+    raw.contains('\n')
+        || depth * indent + raw.len() + spaces + ": ".len()
+            >= usize::from(f.options().line_width.value())
+}
+
 /// `isInlineNode`: scalars, aliases and flow collections are inline.
 fn is_inline(node: Option<&Node<'_>>) -> bool {
     !node.is_some_and(|node| {

@@ -182,6 +182,14 @@ where
                     LineMode::Literal => {
                         w!(f, [token("literal_line_break")]);
                     }
+                    LineMode::Shifted { column, lead, is_blank } => {
+                        w!(
+                            f,
+                            [text(f.allocator().alloc_str(&std::format!(
+                                "shifted_line_break({column}, {lead}, {is_blank})"
+                            )))]
+                        );
+                    }
                 },
                 FormatElement::ExpandParent => {
                     w!(f, [token("expand_parent")]);

@@ -163,6 +163,16 @@ impl<'a> Printer<'a> {
                     return Ok(());
                 }
 
+                if let LineMode::Shifted { column, lead, is_blank } = line_mode {
+                    self.print_shifted_line(
+                        indent_stack.indention(),
+                        *column as usize,
+                        *lead as usize,
+                        *is_blank,
+                    );
+                    return Ok(());
+                }
+
                 if line_mode == &LineMode::Literal {
                     self.print_literal_line(indent_stack.root());
                     return Ok(());
@@ -872,6 +882,33 @@ impl<'a> Printer<'a> {
         }
         self.print_line_break(root);
         self.state.has_empty_line = false;
+    }
+
+    /// See [crate::builders::shifted_line_break].
+    fn print_shifted_line(
+        &mut self,
+        indention: Indention,
+        column: usize,
+        lead: usize,
+        is_blank: bool,
+    ) {
+        let root = self.state.text_root().unwrap_or_default();
+        let indent_width = self.options.indent_width();
+        let now = indention
+            .width(&self.state.prefix_nodes, indent_width)
+            .saturating_sub(root.width(&self.state.prefix_nodes, indent_width));
+        let start = if now == column {
+            lead
+        } else if lead < column {
+            now
+        } else {
+            lead - column + now
+        };
+        let align = root.align + u32::try_from(start).unwrap_or(u32::MAX);
+        self.print_literal_line(Indention { align, ..root });
+        if is_blank && lead > 0 && (now == column || lead > column) {
+            self.flush_pending_indention_and_space();
+        }
     }
 
     /// Prints an element that needs nothing but the print mode:

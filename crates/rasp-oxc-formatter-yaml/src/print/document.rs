@@ -176,7 +176,12 @@ fn write_document<'a>(document: &'a Document<'a>, f: &mut YamlFormatter<'_, 'a>)
             write_suppressed_node(Span::new(line_start, node.span.end), f);
             false
         } else if head_ignores_body {
-            write_suppressed_with_block(to_span(node.span), last_descendant_block_scalar(node), f);
+            write_suppressed_with_block(
+                to_span(node.span),
+                last_descendant_block_scalar(node),
+                false,
+                f,
+            );
             true
         } else {
             write_node_or_suppressed(node, f)

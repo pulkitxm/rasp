@@ -168,6 +168,21 @@ c: 1
 
 the value of `b` is `x` and three line breaks. Prettier 3.10.3 drops the blank lines, which leaves one line break. rasp writes the ignored entry with them. The same holds for spaces at the end of the last line and for a block at the end of the file.
 
+## YAML: an ignored entry moves with all its lines
+
+With the source:
+
+```text
+rules:
+# prettier-ignore
+- hosts:
+  - a
+  - b
+- x: 1
+```
+
+Prettier 3.10.3 indents the list by two spaces, but of the ignored entry it moves only the first line. `- a` is then at the column of `- hosts:`, so `a` and `b` become entries of `rules` and `hosts` is empty. rasp moves every line of the entry as far as its first one, so the value stays the same and the text inside the lines is still as it was. A comment left of the entry goes to the column of the entry. An entry that does not move is kept as it is.
+
 ## YAML: a question mark without a key stays
 
 An entry can have a question mark and no key. With the source:
