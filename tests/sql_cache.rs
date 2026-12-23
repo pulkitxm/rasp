@@ -26,7 +26,7 @@ fn write(root: &Path, rel: &str, text: &str) {
 
 fn project() -> (tempfile::TempDir, PathBuf) {
     let dir = tempfile::tempdir().unwrap();
-    let root = dir.path().join("project");
+    let root = dir.path().join("work/project");
     std::fs::create_dir_all(root.join(".git")).unwrap();
     std::fs::create_dir_all(dir.path().join("home")).unwrap();
     for (rel, text) in FILES {
@@ -36,7 +36,7 @@ fn project() -> (tempfile::TempDir, PathBuf) {
 }
 
 fn rasp(root: &Path, cache: Option<&Path>, args: &[&str]) -> String {
-    let home = root.parent().unwrap().join("home");
+    let home = root.ancestors().nth(2).unwrap().join("home");
     let mut command = Command::new(env!("CARGO_BIN_EXE_rasp"));
     _ = command
         .args(args)
@@ -110,9 +110,9 @@ fn sql_files_are_known_until_they_or_their_settings_change() {
     std::fs::remove_file(root.join(".sqruff")).unwrap();
     std::fs::remove_file(root.join("with space/.sqruff")).unwrap();
     assert_eq!(same(root, cache, "no settings"), start);
-    for place in ["home/.sqruff", ".sqruff"] {
+    for place in ["home/.sqruff", "work/.sqruff"] {
         write(dir.path(), place, policy);
-        assert_eq!(same(root, cache, place), all);
+        assert_eq!(same(root, cache, place), all, "{place}");
         std::fs::remove_file(dir.path().join(place)).unwrap();
         assert_eq!(same(root, cache, "no settings again"), start);
     }
