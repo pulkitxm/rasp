@@ -97,11 +97,15 @@ pub(super) fn write_statement_sequence_bounded<'a>(
     let mut swallowed = false;
     for (i, stmt) in statements.iter().enumerate() {
         let start = stmt.span().start;
+        let mut comment_on_the_line_before = None;
         if i > 0 {
-            let prev_end = trailing_comments_start(&statements[i - 1], f);
+            let statement_end = trailing_comments_start(&statements[i - 1], f);
             // Trailing comment on the same line as the previous statement
             // (but not one that sits after the NEXT statement on that line).
-            let prev_end = write_trailing_same_line_comments(prev_end, upper.min(start), f);
+            let prev_end = write_trailing_same_line_comments(statement_end, upper.min(start), f);
+            if prev_end > statement_end && !source.bytes_range(prev_end, start).contains(&b';') {
+                comment_on_the_line_before = f.context().comments().last_consumed();
+            }
             // The gap considered is from the end of the previous statement to the
             // next printed position (comment or stmt).
             let next_start =
@@ -120,7 +124,11 @@ pub(super) fn write_statement_sequence_bounded<'a>(
         }
 
         let leading = f.context().comments().take_before(start);
-        let is_suppressed = leading.last().is_some_and(|&c| is_suppression_comment(source, c));
+        let is_suppressed = leading
+            .last()
+            .copied()
+            .or(comment_on_the_line_before)
+            .is_some_and(|comment| is_suppression_comment(source, comment));
         if let Some(last) = leading.last() {
             write_comments(leading, style_attribute, f);
             let gap = classify_gap(source.bytes_range(last.span.end, start));

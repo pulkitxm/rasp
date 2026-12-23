@@ -1033,3 +1033,14 @@ f {
 ",
     );
 }
+
+#[test]
+fn an_ignore_comment_on_the_line_before_counts() {
+    check(
+        "a.scss",
+        "a{b:c; /* prettier-ignore */ d  :  e;  f  : g} /* prettier-ignore */ h , i{j : k}
+$l:m; // prettier-ignore
+$n  : o;
+",
+    );
+}
