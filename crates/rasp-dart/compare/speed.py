@@ -37,7 +37,7 @@ def copy(repository, folder):
             shutil.copyfile(file, target)
     configure(folder)
     (folder / "rasp.toml").write_text(
-        '[files]\nexclude = ["**/*.yaml", "**/*.lock", "**/*.json"]\n'
+        '[files]\nvendored = true\nexclude = ["**/*.yaml", "**/*.lock", "**/*.json"]\n'
     )
 
 

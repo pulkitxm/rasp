@@ -1,6 +1,6 @@
 # Dart parity
 
-Updated: 2026-12-22
+Updated: 2026-12-23
 
 The reference is `dart format` and `dart analyze` from Dart SDK 3.14.4, which contains dart_style 3.1.14.
 
@@ -78,12 +78,36 @@ After each run rasp parses its output again and compares the tokens, the syntax 
 
 ### Speed
 
-Wall time on the same files, 4 cores, no other work on the machine. rasp-dart runs on one thread here. `rasp fmt` uses all cores.
+```sh
+cargo build --release
+python3 crates/rasp-dart/compare/speed.py path/to/flutter --dart path/to/dart --rasp target/release/rasp
+```
 
-| Files                                | `dart format` | rasp-dart |
-| ------------------------------------ | ------------- | --------- |
-| Flutter framework, 2,899 files       | 34.4 s        | 8.4 s     |
-| pub.dev packages p to r, 3,005 files | 31.5 s        | 10.2 s    |
+Wall time of `dart format --output=none` and `rasp fmt --check` on the Flutter commit above, 6,559 files with 90.9 MB. The machine has 4 cores and no other work, and each number is the median of 5 runs. Both tools format the same Dart files and find the same 3 files to change. "Cold" is without a cache. "Warm" is a repeated run, where rasp reads the results of files that did not change from its cache.
+
+|                           | `dart format` | rasp cold        | rasp warm          |
+| ------------------------- | ------------- | ---------------- | ------------------ |
+| All files                 | 33.4 s        | 1.95 s, 17 times | 0.096 s, 348 times |
+| Small file, 670 bytes     | 18 ms         | 8 ms, 2.4 times  | 8 ms, 2.4 times    |
+| Median file, 3,578 bytes  | 21 ms         | 14 ms, 1.5 times | 12 ms, 1.7 times   |
+| Large file, 146,044 bytes | 72 ms         | 18 ms, 4.1 times | 7 ms, 9.9 times    |
+
+The target is 100 times the speed of `dart format`. rasp reaches it for a whole repository in a repeated run. It does not reach it in the first run or for a single file, where most of the time is the start of the program. The binary was built without link-time optimization.
+
+### Fuzzing
+
+`examples/fuzz.rs` takes two files of the pinned packages at random, cuts, swaps and repeats tokens, adds pieces of the second file, and runs the formatter and all lint rules on the result. It reports a crash, a run of more than one second, more than 1 GB of memory, and an output that a second run changes. The debug assertions also search for the best line breaks each time the formatter skips that search, and stop when it was wrong.
+
+```sh
+cargo build --release -p rasp-dart --example fuzz --config profile.release.debug-assertions=true
+target/release/examples/fuzz /tmp/packages /tmp/fuzz 900 101
+```
+
+The arguments are the packages, a folder for the inputs with a finding, the seconds and the seed. How many files a run reaches depends on the machine. The last runs, with the seeds 101 and 102, changed 416,927 files. 54,616 of them have no syntax error.
+
+- No crash, no output that a second run changes, and at most 305 MB of memory.
+- 33 files needed more than one second. 15 of them reached the limit of 20 seconds that the fuzzer sets, for example 128 assignments in one expression, `a = a = a = ...`. The target of one second is not reached for such code. `dart format` tries the same layouts, and needs more than 50 seconds for the two of them that were compared.
+- 12 files were left as they were, because the output would not be the same program. For 9 of them `dart format` writes code that does not parse, for 2 it moves text into a comment or a script line, and once it stops with an internal error.
 
 ### Size
 
