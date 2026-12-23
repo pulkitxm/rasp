@@ -89,15 +89,29 @@ function firstDifference(left, right) {
 
 const oneSpace = (text) => text.replace(/(?:\\[ntr]|\s)+/g, " ");
 const noSpace = (text) => text.replace(/\\[ntr]|\s/g, "");
+const spelling = (text) =>
+  noSpace(text)
+    .replace(/#[\da-f]{3,8}\b/gi, (color) => color.toLowerCase())
+    .replace(/(^|[^\d.])0+(?=\.\d)/g, "$1")
+    .replace(/(\.\d*?)0+(?!\d)/g, "$1")
+    .replace(/[\\"'`();,]/g, "");
 
 function judge(left, right) {
   if (left === right) return { status: "same" };
   const reason = firstDifference(left, right);
-  if (oneSpace(left) === oneSpace(right))
-    return { status: "same words, other line breaks", reason };
-  if (noSpace(left) === noSpace(right))
-    return { status: "same words, other white space", reason };
-  return { status: "differs", reason };
+  const steps = {
+    "other line breaks": oneSpace,
+    "other white space": noSpace,
+    "other quotes, parentheses, semicolons or spelling of numbers": spelling,
+  };
+  for (const [status, simplified] of Object.entries(steps)) {
+    if (simplified(left) === simplified(right)) return { status, reason };
+  }
+  const [simpleLeft, simpleRight] = [spelling(left), spelling(right)];
+  return {
+    status: "differs",
+    reason: firstDifference(simpleLeft, simpleRight),
+  };
 }
 
 async function compileStep() {
@@ -260,8 +274,18 @@ async function compileStep() {
     if (wrong) throw new Error(wrong.text);
     return [await script(code)];
   };
+  const inline = new Set(
+    (
+      "a abbr b bdi bdo big button cite code data del dfn em font i img input ins kbd label mark " +
+      "meter nobr object output picture progress q s samp select small span strong sub sup " +
+      "svg text textarea time tspan tt u var"
+    ).split(" "),
+  );
+  const besideBlocks = /\s*(\0<[^\0]*>\0)\s*/g;
   const htmlPage = (text) => {
     const words = [];
+    const tag = (name, written) =>
+      inline.has(name) ? written : `\0${written}\0`;
     const walk = (node, isKept) => {
       const name = node.tagName;
       if (node.nodeName === "#text") {
@@ -272,16 +296,19 @@ async function compileStep() {
         const attributes = node.attrs.map(
           ({ name, value }) => `${name}=${value.trim()}`,
         );
-        words.push(`<${name} ${attributes.join(" ")}>`);
+        words.push(tag(name, `<${name} ${attributes.join(" ")}>`));
       }
-      if (name === "script" || name === "style") return;
+      if (name === "script" || name === "style") {
+        words.push(...node.childNodes.map((child) => child.value));
+        return;
+      }
       const isPre = isKept || name === "pre" || name === "textarea";
       for (const child of (node.content ?? node).childNodes ?? [])
         walk(child, isPre);
-      if (name) words.push(`</${name}>`);
+      if (name) words.push(tag(name, `</${name}>`));
     };
     walk(parse(text), false);
-    return [words.join("")];
+    return [words.join("").replace(besideBlocks, "$1").replaceAll("\0", "")];
   };
 
   const read = (compile) => (root, name) =>

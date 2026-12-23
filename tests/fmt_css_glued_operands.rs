@@ -185,6 +185,8 @@ fn a_minus_before_a_name_keeps_its_space() {
         &[
             ("1px + - m.$a", "1px + - m.$a"),
             ("- m.$a", "- m.$a"),
+            ("- null", "- null"),
+            ("- a", "-a"),
             ("(2 + - not $a)", "(2 + - not $a)"),
             ("- m.f(1)", "- m.f(1)"),
             ("-m.f(1)", "-m.f(1)"),

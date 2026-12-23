@@ -8,6 +8,7 @@ import os
 import shutil
 import subprocess
 import tarfile
+import tempfile
 import urllib.request
 from collections import Counter
 from pathlib import Path
@@ -124,25 +125,40 @@ def identical(ours, theirs):
     return count
 
 
-def run(rasp, folder):
+def formatted(rasp, files):
     environment = {**os.environ, "RASP_NO_CACHE": "1", "NO_COLOR": "1"}
-    subprocess.run([rasp, "fmt", "."], cwd=folder, env=environment, capture_output=True)
+    with tempfile.TemporaryDirectory(dir=HOME) as folder:
+        plain = {
+            name: Path(folder, plain_name(at, name)) for at, name in enumerate(files)
+        }
+        for name, path in plain.items():
+            path.parent.mkdir(exist_ok=True)
+            path.write_bytes(files[name])
+        command = [rasp, "fmt", "."]
+        done = subprocess.run(command, cwd=folder, env=environment, capture_output=True)
+        print("rasp fmt", done.stdout.decode().strip().splitlines()[-1])
+        return {name: path.read_bytes() for name, path in plain.items()}
+
+
+def plain_name(at, name):
+    return f"p{at // 500}/f{at}{Path(name).suffix}"
 
 
 def check(rasp, name):
     folder = HOME / "formatted" / name
     if folder.exists():
         raise SystemExit(f"{folder} exists, choose another name")
-    shutil.copytree(HOME / "source", folder)
-    run(rasp, folder)
-    once = contents(folder)
-    run(rasp, folder)
-    again = contents(folder)
+    once = formatted(rasp, contents(HOME / "source"))
+    again = formatted(rasp, once)
     changed = [name for name in once if once[name] != again[name]]
     print("changed by a second run", len(changed), *changed[:10])
     theirs = contents(HOME / "prettier")
     for ending, row in sorted(identical(once, theirs).items()):
-        print("against Prettier", ending, dict(row))
+        print("against Prettier", ending, dict(row), flush=True)
+    for path, data in once.items():
+        target = folder / path
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_bytes(data)
     node("compile", HOME / "source", folder, HOME / f"{name}.json")
 
 

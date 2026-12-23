@@ -2119,8 +2119,11 @@ fn plus_percentage_gaps(
     Some(if is_spaced { (true, true) } else { (before, false) })
 }
 
-/// `- fn(1)` negates a result, `-fn(1)` calls `-fn`
+/// `- fn(1)` negates a result, `-fn(1)` calls `-fn`, while `- a` and `-a` are the same string
 fn starts_with_a_name(value: &ComponentValue<'_>, source: SourceText<'_>) -> bool {
+    if let ComponentValue::InterpolableIdent(InterpolableIdent::Literal(name)) = value {
+        return name.name == "null";
+    }
     let text = source.text_for(&to_span(value.span()));
     text.starts_with(|c: char| c.is_alphabetic() || matches!(c, '_' | '\\'))
 }
