@@ -1110,7 +1110,7 @@ fn a_missing_plugin_invents_nothing_and_a_misspelled_cop_is_still_told() {
         (
             ".rubocop.yml",
             &format!(
-                "{plugin}AllCops:\n  NewCops: disable\n  SuggestExtensions: false\n  MigratedSchemaVersion: '20250101000000'\n"
+                "{plugin}AllCops:\n  NewCops: disable\n  SuggestExtensions: false\n  MigratedSchemaVersion: '20250101000000'\nLayout/EndOfLine:\n  Enabled: false\n"
             ),
         ),
         ("db/migrate/20200101000000_old.rb", "puts 1  \n"),

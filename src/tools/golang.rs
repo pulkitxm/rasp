@@ -161,7 +161,10 @@ fn is_inside(rel: &str) -> bool {
 }
 
 fn compile_error(root: &Path, module: &Path, line: &str) -> Option<Found> {
-    let error = line.strip_prefix("vet: ").unwrap_or(line);
+    let error = ["vet: ", "vet.exe: "]
+        .iter()
+        .find_map(|program| line.strip_prefix(program))
+        .unwrap_or(line);
     let (posn, message) = error.split_once(": ")?;
     let (path, line, column) = position(root, module, posn)?;
     is_inside(&path).then(|| Found {
@@ -529,4 +532,25 @@ pub(crate) fn lint(root: &Path, files: &[PathBuf], online: bool) -> Linted {
     let vet = failures.into_iter().map(failure(Linter::Govet.tool()));
     linted.failed = vet.chain(unread.into_iter().map(failure(TIDY))).collect();
     linted
+}
+
+#[cfg(test)]
+mod tests {
+    use std::path::Path;
+
+    use super::{COMPILE, compile_error};
+
+    #[test]
+    fn a_compile_error_is_read_whatever_vet_calls_itself() {
+        let root = Path::new("/repo");
+        for program in ["", "vet: ", "vet.exe: "] {
+            let line = format!("{program}t/a.go:7:9: undefined: gone");
+            let found = compile_error(root, root, &line).unwrap();
+            assert_eq!(
+                (&*found.rule, &*found.path, found.line, found.column),
+                (COMPILE, "t/a.go", 7, 9)
+            );
+            assert_eq!(found.message, "undefined: gone");
+        }
+    }
 }
