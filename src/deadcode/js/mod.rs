@@ -1342,23 +1342,20 @@ fn manifest_inputs(root: &Path, ws: &Ws) -> (Vec<PathBuf>, Vec<Patterns>) {
                     value_strings(value, &mut left_out);
                 }
             }
-            let globs = specs.iter().filter(|spec| spec.contains(['*', '{']));
-            let globs = globs.map(|spec| ("", spec));
-            let signed = globs.chain(left_out.iter().map(|spec| ("!", spec)));
-            patterns.push(Patterns::new(
-                &signed
-                    .map(|(sign, spec)| {
-                        let path = absolute(&ws.dir, spec);
-                        format!("{sign}{}", rel_path(root, Path::new(&path)))
-                    })
-                    .collect::<Vec<_>>(),
-            ));
-            let folders = specs
-                .iter()
-                .map(|spec| PathBuf::from(absolute(&ws.dir, spec)))
-                .filter(|path| path.is_dir())
-                .map(|path| rel_path(root, &path.join(if deep { "**/*" } else { "*" })));
-            patterns.push(Patterns::new(&folders.collect::<Vec<_>>()));
+            let inside = |spec: &str, all: &str| {
+                let path = PathBuf::from(absolute(&ws.dir, spec));
+                let folder = path.is_dir();
+                rel_path(root, &if folder { path.join(all) } else { path })
+            };
+            let all = if deep { "**/*" } else { "*" };
+            let mut tests = Patterns::default();
+            for spec in &specs {
+                tests.add(&inside(spec, all));
+            }
+            for spec in &left_out {
+                tests.add(&format!("!{}", inside(spec, "**")));
+            }
+            patterns.push(tests);
         }
     }
     (files, patterns)

@@ -75,7 +75,7 @@ const NESTED_QUOTES: u8 = 6;
 
 type Letters<'a> = std::iter::Peekable<std::str::Chars<'a>>;
 
-fn quoted(chars: &mut Letters<'_>) -> Option<String> {
+fn backticked(chars: &mut Letters<'_>) -> Option<String> {
     let mut out = String::new();
     loop {
         let c = chars.next()?;
@@ -117,41 +117,74 @@ fn substituted(chars: &mut Letters<'_>) -> Option<String> {
     }
 }
 
-fn skip_target(chars: &mut Letters<'_>, whole: &mut bool) {
+fn redirected(chars: &mut Letters<'_>, tries: &mut u8) -> String {
+    let mut target = String::new();
     _ = chars.next_if(|next| matches!(next, '&' | '|' | '>'));
     while chars.next_if_eq(&' ').is_some() {}
-    while let Some(c) =
-        chars.next_if(|next| !next.is_whitespace() && !matches!(next, ';' | '&' | '|' | '(' | ')'))
-    {
+    while let Some(c) = chars.next_if(|next| {
+        !next.is_whitespace() && !matches!(next, ';' | '&' | '|' | '(' | ')' | '<' | '>')
+    }) {
+        if *tries == 0 {
+            continue;
+        }
+        target.push(c);
+        let mut ahead = chars.clone();
         if matches!(c, '"' | '\'') {
-            while chars.next().is_some_and(|next| next != c) {}
-        } else if c == '$' && *whole && chars.peek() == Some(&'(') {
-            let mut ahead = chars.clone();
-            _ = ahead.next();
-            *whole = substituted(&mut ahead).is_some();
-            if *whole {
+            let text: String = ahead
+                .by_ref()
+                .take_while(|next| *next != c && *next != '\n')
+                .collect();
+            let closed = chars.clone().nth(text.chars().count()) == Some(c);
+            if closed {
+                target.push_str(&text);
                 *chars = ahead;
+            }
+        } else if c == '$' && ahead.next() == Some('(') {
+            if let Some(inner) = substituted(&mut ahead) {
+                target.push('(');
+                target.push_str(&inner);
+                target.push(')');
+                *chars = ahead;
+            } else {
+                *tries = 0;
             }
         }
     }
+    target
 }
 
 fn is_arithmetic(inner: &str) -> bool {
-    inner.starts_with('(') && inner.ends_with(')')
+    let mut open = 0_usize;
+    let closes = inner.bytes().position(|byte| {
+        match byte {
+            b'(' => open += 1,
+            b')' => open = open.saturating_sub(1),
+            _ => {}
+        }
+        open == 0
+    });
+    inner.starts_with('(') && closes.is_some_and(|end| end + 1 == inner.len())
 }
 
-fn tokenize(script: &str) -> Vec<Vec<String>> {
-    quoted_commands(script, 0)
+fn substitutions(text: &str, depth: u8) -> Vec<Vec<String>> {
+    if !text.contains("$(") {
+        return Vec::new();
+    }
+    let mut commands =
+        quoted_commands(&format!("\"{}\"", text.replace('"', " ")), depth + 1, TRIES);
+    drop(commands.pop());
+    commands
 }
 
-fn quoted_commands(script: &str, depth: u8) -> Vec<Vec<String>> {
+const TRIES: u8 = 100;
+
+fn quoted_commands(script: &str, depth: u8, mut tries: u8) -> Vec<Vec<String>> {
     let mut commands = Vec::new();
     let mut current: Vec<String> = Vec::new();
     let mut token = String::new();
     let mut has_token = false;
     let mut chars = script.chars().peekable();
     let mut quote: Option<char> = None;
-    let mut whole = true;
     let flush = |token: &mut String, has: &mut bool, current: &mut Vec<String>| {
         if *has {
             current.push(std::mem::take(token));
@@ -164,23 +197,27 @@ fn quoted_commands(script: &str, depth: u8) -> Vec<Vec<String>> {
                 quote = None;
             } else if q == '"'
                 && depth < NESTED_QUOTES
-                && whole
+                && tries > 0
                 && (c == '`' || c == '$' && chars.peek() == Some(&'('))
             {
                 token.push('$');
                 let mut ahead = chars.clone();
                 let inner = if c == '`' {
-                    quoted(&mut ahead)
+                    backticked(&mut ahead)
                 } else {
                     _ = ahead.next();
                     substituted(&mut ahead)
                 };
-                whole = inner.is_some();
+                if inner.is_none() {
+                    tries = 0;
+                }
                 if let Some(inner) = inner {
                     chars = ahead;
-                    if !is_arithmetic(&inner) {
-                        commands.push(vec!["(".to_owned()]);
-                        commands.extend(quoted_commands(&inner, depth + 1));
+                    if is_arithmetic(&inner) {
+                        commands.extend(substitutions(&inner, depth));
+                    } else {
+                        commands.push(vec![QUOTED.to_owned()]);
+                        commands.extend(quoted_commands(&inner, depth + 1, tries));
                         commands.push(vec![")".to_owned()]);
                     }
                 }
@@ -228,13 +265,15 @@ fn quoted_commands(script: &str, depth: u8) -> Vec<Vec<String>> {
             '$' if chars.peek() == Some(&'(') => {
                 let mut ahead = chars.clone();
                 _ = ahead.next();
-                if whole && ahead.peek() == Some(&'(') {
+                if tries > 0 && ahead.peek() == Some(&'(') {
                     let inner = substituted(&mut ahead);
-                    whole = inner.is_some();
-                    if inner.is_some_and(|inner| is_arithmetic(&inner)) {
+                    tries = if inner.is_some() { tries - 1 } else { 0 };
+                    if let Some(inner) = inner.filter(|inner| is_arithmetic(inner)) {
+                        commands.extend(substitutions(&inner, depth));
                         chars = ahead;
                         token.push('$');
                         has_token = true;
+                        tries += 1;
                         continue;
                     }
                 }
@@ -247,7 +286,8 @@ fn quoted_commands(script: &str, depth: u8) -> Vec<Vec<String>> {
                     has_token = false;
                 }
                 flush(&mut token, &mut has_token, &mut current);
-                skip_target(&mut chars, &mut whole);
+                let target = redirected(&mut chars, &mut tries);
+                commands.extend(substitutions(&target, depth));
             }
             _ => {
                 token.push(c);
@@ -338,13 +378,41 @@ pub(crate) fn parse(script: &str) -> Parsed {
     parsed
 }
 
-fn commands_into(script: &str, parsed: &mut Parsed, depth: u8) {
-    follow(tokenize(script), parsed, depth);
-    if depth < 2 && (script.contains("$(") || script.contains('`')) {
-        let mut found = Parsed::default();
-        follow(quoted_commands(script, NESTED_QUOTES), &mut found, depth);
-        parsed.extend(found.with_optional_binaries());
+fn without_here_docs(script: &str) -> String {
+    let mut lines = script.split('\n');
+    let mut kept = Vec::new();
+    let mut tries = TRIES;
+    while let Some(line) = lines.next() {
+        kept.push(line);
+        let Some((_, end)) = line.split_once("<<").filter(|_| tries > 0) else {
+            continue;
+        };
+        let end = end.trim_start_matches(['-', ' ', '"', '\'', '\\']);
+        let length = end
+            .bytes()
+            .take_while(|byte| byte.is_ascii_alphanumeric() || *byte == b'_')
+            .count();
+        let end = end.get(..length).unwrap_or_default();
+        let mut ahead = lines.clone();
+        if !end.is_empty() && ahead.any(|line| line.trim() == end) {
+            lines = ahead;
+        } else {
+            tries -= 1;
+        }
     }
+    kept.join("\n")
+}
+
+fn commands_into(script: &str, parsed: &mut Parsed, depth: u8) {
+    if depth >= 2 || !script.contains(['$', '`', '<', '>']) {
+        follow(quoted_commands(script, 0, TRIES), parsed, depth);
+        return;
+    }
+    let commands = quoted_commands(&without_here_docs(script), 0, TRIES);
+    follow(commands, parsed, depth);
+    let mut found = Parsed::default();
+    follow(quoted_commands(script, 0, 0), &mut found, depth);
+    parsed.extend(found.with_optional_binaries());
 }
 
 fn enter(folder: &mut String, target: &str) {
@@ -358,13 +426,25 @@ fn enter(folder: &mut String, target: &str) {
     }
 }
 
+const QUOTED: &str = "$(";
+
+const FOLDERS: usize = 8;
+
+struct Outside {
+    folder: String,
+    unbranched: String,
+    reached: Vec<String>,
+    quoted: bool,
+}
+
 #[derive(Default)]
 struct Places {
     folder: String,
-    through: String,
-    outside: Vec<(String, String)>,
-    before: Vec<String>,
+    unbranched: String,
     reached: Vec<String>,
+    outside: Vec<Outside>,
+    before: Vec<String>,
+    quoted: bool,
 }
 
 impl Places {
@@ -373,30 +453,47 @@ impl Places {
             "if" => self.before.push(self.folder.clone()),
             "elif" | "else" => self.folder = self.before.last().cloned().unwrap_or_default(),
             "fi" => self.folder = self.before.pop().unwrap_or_default(),
-            "(" => self
-                .outside
-                .push((self.folder.clone(), self.through.clone())),
+            "(" | QUOTED => {
+                self.outside.push(Outside {
+                    folder: self.folder.clone(),
+                    unbranched: self.unbranched.clone(),
+                    reached: self.reached.clone(),
+                    quoted: self.quoted,
+                });
+                self.quoted |= word == QUOTED;
+            }
             ")" => {
-                if let Some((folder, through)) = self.outside.pop() {
-                    self.folder = folder;
-                    self.through = through;
+                if let Some(outside) = self.outside.pop() {
+                    self.folder = outside.folder;
+                    self.unbranched = outside.unbranched;
+                    self.reached = outside.reached;
+                    self.quoted = outside.quoted;
                 }
             }
             _ => {}
         }
     }
 
+    fn candidates(&self) -> Vec<String> {
+        let mut folders = self.reached.clone();
+        for folder in [&self.folder, &self.unbranched] {
+            if !folder.is_empty() && !folders.contains(folder) {
+                folders.push(folder.clone());
+            }
+        }
+        folders
+    }
+
     fn enter(&mut self, target: &str) {
         enter(&mut self.folder, target);
-        enter(&mut self.through, target);
-        for folder in [&self.folder, &self.through] {
+        enter(&mut self.unbranched, target);
+        for folder in [&self.folder, &self.unbranched] {
             if !folder.is_empty() && !self.reached.contains(folder) {
                 self.reached.push(folder.clone());
             }
         }
-        while self.reached.iter().map(String::len).sum::<usize>() > 2 * FOLDER_LENGTH {
-            drop(self.reached.remove(0));
-        }
+        let extra = self.reached.len().saturating_sub(FOLDERS);
+        self.reached.drain(..extra).for_each(drop);
     }
 }
 
@@ -407,7 +504,8 @@ fn follow(commands: Vec<Vec<String>>, parsed: &mut Parsed, depth: u8) {
         .iter()
         .filter_map(|command| command.first())
         .any(|word| {
-            LEADING.contains(&word.as_str()) || matches!(word.as_str(), "[" | "[[" | "test")
+            LEADING.contains(&word.as_str())
+                || matches!(word.as_str(), "[" | "[[" | "test" | "case")
         });
     for mut command in commands {
         places.step(command.first().map_or("", String::as_str));
@@ -417,11 +515,11 @@ fn follow(commands: Vec<Vec<String>>, parsed: &mut Parsed, depth: u8) {
         let lead = lead.count();
         let command = command.split_off(lead);
         match command.first().map_or("", String::as_str) {
-            "(" | ")" => {}
+            "(" | ")" | QUOTED => {}
             "cd" => places.enter(command.get(1).map_or("~", String::as_str)),
             _ => {
                 let folders = if branches {
-                    places.reached.clone()
+                    places.candidates()
                 } else {
                     vec![places.folder.clone()]
                 };
@@ -429,7 +527,7 @@ fn follow(commands: Vec<Vec<String>>, parsed: &mut Parsed, depth: u8) {
                 if seen.insert(run.clone()) {
                     let mut found = Parsed::default();
                     command_into(&run.1, &mut found, depth);
-                    if lead > 0 {
+                    if lead > 0 || places.quoted {
                         found = found.with_optional_binaries();
                     }
                     found.move_into(&run.0, branches);
@@ -552,7 +650,6 @@ fn command_into(tokens: &[String], parsed: &mut Parsed, depth: u8) {
                             2
                         };
                     } else if arg.contains('=') {
-                        node_options(arg, parsed, depth);
                         index += 1;
                     } else {
                         break;
@@ -561,6 +658,9 @@ fn command_into(tokens: &[String], parsed: &mut Parsed, depth: u8) {
                 Some(index)
             })
             .unwrap_or(0);
+        for setting in args.iter().take(start) {
+            node_options(setting, parsed, depth);
+        }
         command_into(args.get(start..).unwrap_or(&[]), parsed, depth + 1);
         return;
     }
@@ -611,16 +711,27 @@ fn command_into(tokens: &[String], parsed: &mut Parsed, depth: u8) {
             {
                 command_into(args.get(start..).unwrap_or(&[]), parsed, depth + 1);
             }
+            if !args.iter().any(|arg| starts_files(arg)) {
+                let file = args.iter().find(|arg| is_script_file(arg));
+                parsed.files.extend(file.cloned());
+            }
         }
-        "cross-env-shell" | "start-server-and-test" => {
+        "cross-env-shell" => {
+            parsed.binaries.push(binary.to_owned());
+            let settings = args.iter().take_while(|arg| is_setting(arg));
+            let (settings, rest) = args.split_at(settings.count());
+            for setting in settings {
+                node_options(setting, parsed, depth);
+            }
+            match rest {
+                [script, ..] if script.contains(' ') => commands_into(script, parsed, depth + 1),
+                _ => command_into(rest, parsed, depth + 1),
+            }
+        }
+        "start-server-and-test" => {
             parsed.binaries.push(binary.to_owned());
             for arg in args.iter().filter(|arg| arg.contains(' ')) {
                 commands_into(arg, parsed, depth + 1);
-            }
-            let program = args.iter().find(|arg| !arg.contains('='));
-            if binary == "cross-env-shell" && program.is_some_and(|program| !program.contains(' '))
-            {
-                command_into(args, parsed, depth + 1);
             }
         }
         "npm" | "pnpm" | "yarn" => {
@@ -689,6 +800,11 @@ fn command_into(tokens: &[String], parsed: &mut Parsed, depth: u8) {
             }
         }
     }
+}
+
+fn is_setting(arg: &str) -> bool {
+    arg.split_once('=')
+        .is_some_and(|(name, _)| !name.is_empty() && !name.contains([' ', '/', '-']))
 }
 
 fn node_options(assignment: &str, parsed: &mut Parsed, depth: u8) {

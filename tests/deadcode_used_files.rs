@@ -696,6 +696,21 @@ fn every_way_to_start_a_script_keeps_it() {
         "node b.js > \\\"a b.log\\\" && node tools/a.js",
         "node b.js > logs/$(date +%F).txt && node tools/a.js",
         "yarn node --stack-size 2000 tools/a.js",
+        "echo $(( $(node tools/a.js) / 1024 ))",
+        "echo \\\"$(( $(node tools/a.js) / 1024 ))\\\"",
+        "X=$((node tools/a.js) || (echo fail))",
+        "cat > o.html <<E\\n<p>Don't</p>\\nE\\nnode tools/a.js",
+        "cat < $(basename x; node tools/a.js)",
+        "cat < \\\"$(node tools/a.js)\\\"",
+        "node b.js > $(node tools/a.js)",
+        "git commit -m \\\"$(cat <<'E'\\nUpdate files\\nE\\n)\\\"; node tools/a.js",
+        "cross-env-shell MSG=\\\"hello world\\\" node tools/a.js \\\"x y\\\"",
+        "cross-env NODE_OPTIONS=\\\"-r ./tools/a.js\\\" -- node b.js",
+        "c8 tools/a.js",
+        "cat <<E >> b.md\\n> Don't edit\\nE\\ncd tools\\nnode a",
+        "cat <<E >> b.md\\n<b>Don't edit\\nE\\nnode tools/a",
+        "case $1 in a) cd lib ;; esac; node tools/a",
+        "cat <<'E' | sh\\nnode tools/a.js\\nE",
         "release-it --hook \\\"tsx tools/a.js\\\"",
         "node ./node_modules/.bin/tsx tools/a.js",
         "firebase emulators:exec \\\"node tools/a.js\\\"",
@@ -713,18 +728,15 @@ fn every_way_to_start_a_script_keeps_it() {
         let found = found(&files);
         assert!(found.contains(&"files idle.js".to_owned()), "{script}");
         assert!(!found.contains(&"files tools/a.js".to_owned()), "{script}");
-        for binary in [
-            "cd tools && node a.js",
-            ".txt",
-            "otherwise",
-            "1",
-            "N",
-            "N+2",
-            "tsx",
-            "zx",
-        ] {
-            assert!(!found.contains(&format!("binaries {binary}")), "{script}");
-        }
+        let started = script.split(' ').next().unwrap();
+        let odd = found
+            .iter()
+            .filter_map(|line| line.strip_prefix("binaries "));
+        assert_eq!(
+            odd.filter(|name| *name != started).count(),
+            0,
+            "{script} {found:?}"
+        );
     }
 }
 
@@ -733,12 +745,17 @@ fn mocha_settings_leave_out_ignored_files() {
     let files = [
         (
             "package.json",
-            "{\"name\":\"m\",\"scripts\":{\"test\":\"mocha\"},\"devDependencies\":{\"mocha\":\"10.0.0\"},\"mocha\":{\"spec\":[\"checks/**/{a,b}.js\"],\"ignore\":[\"checks/off/**\"]}}",
+            "{\"name\":\"m\",\"scripts\":{\"test\":\"mocha\"},\"devDependencies\":{\"mocha\":\"10.0.0\"},\"mocha\":{\"spec\":[\"checks/**/{a,b}.js\",\"more\"],\"recursive\":true,\"ignore\":[\"checks/off/**\",\"more/off\"]}}",
         ),
         ("checks/sub/a.js", EMPTY),
         ("checks/off/b.js", EMPTY),
+        ("more/sub/a.js", EMPTY),
+        ("more/off/b.js", EMPTY),
     ];
-    assert_eq!(unused(&files), ["files checks/off/b.js"]);
+    assert_eq!(
+        unused(&files),
+        ["files checks/off/b.js", "files more/off/b.js"]
+    );
 }
 
 #[test]
@@ -883,6 +900,27 @@ fn long_comments_pages_and_configs_take_little_time() {
         "{{\"name\":\"t\",\"scripts\":{{\"x\":\"{moves}\",\"y\":\"{tests}\",\"z\":\"bun test{words}\"}}}}"
     );
     ends_soon(&[("package.json", &manifest)]);
+    let nested = "$((".repeat(20_000);
+    let folders = (0..200).map(|n| format!("(cd d{n});"));
+    let folders = folders.collect::<Vec<_>>().concat();
+    let starts = (0..3000).map(|n| format!("node f{n}.js;"));
+    let starts = starts.collect::<Vec<_>>().concat();
+    let manifest = format!(
+        "{{\"name\":\"t\",\"scripts\":{{\"x\":\"{nested}\",\"y\":\"[ x ];{folders}{starts}\"}}}}"
+    );
+    ends_soon(&[("package.json", &manifest)]);
+}
+
+#[test]
+fn many_folders_do_not_hide_the_current_one() {
+    let lanes = (0..40).map(|n| format!("(cd packages/component-library-{n} && ls); "));
+    let steps = (0..40).map(|n| format!("cd part-{n}; cd ..; "));
+    for middle in [lanes.collect::<Vec<_>>(), steps.collect::<Vec<_>>()] {
+        let script = format!("cd tools; {}if [ -f x ]; then node a; fi", middle.concat());
+        let manifest = format!("{{\"name\":\"t\",\"scripts\":{{\"x\":\"{script}\"}}}}");
+        let found = unused(&[("package.json", &manifest), ("tools/a.js", EMPTY)]);
+        assert!(!found.contains(&"files tools/a.js".to_owned()), "{found:?}");
+    }
 }
 
 #[test]
