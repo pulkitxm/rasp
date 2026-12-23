@@ -1186,7 +1186,8 @@ fn lint_files(raw: Vec<OsString>) -> Result<ExitCode> {
 fn note_python_read(setup: &Setup, paths: &[PathBuf], only: Option<&HashSet<PathBuf>>) {
     crate::left_out::linted_by_ruff();
     let mut canonical = crate::canonical::Canonical::default();
-    for path in paths {
+    let here = [setup.cwd.clone()];
+    for path in if paths.is_empty() { &here } else { paths } {
         let path = canonical
             .path(&setup.cwd.join(path))
             .unwrap_or_else(|_| path.clone());
@@ -1203,7 +1204,7 @@ fn note_python_read(setup: &Setup, paths: &[PathBuf], only: Option<&HashSet<Path
             && tools::paths(std::slice::from_ref(&path), |_| {})
                 .any(|file| python::is_python(&file))
         {
-            crate::skipped::asked(&path, crate::skipped::EXCLUDED_FOLDER);
+            crate::skipped::asked(&path, crate::skipped::EXCLUDED_PYTHON);
         }
     }
 }
@@ -1323,6 +1324,7 @@ fn scan(setup: &Setup, scripts: bool) -> Result<Scan> {
         setup.extras.affected.as_deref(),
     )?;
     let targets = lint_targets(setup);
+    let starts: HashSet<&Path> = targets.iter().map(PathBuf::as_path).collect();
     let resolve = only.is_some() || targets.len() > 1;
     let mut external = Vec::new();
     let mut checked = HashSet::new();
@@ -1336,7 +1338,7 @@ fn scan(setup: &Setup, scripts: bool) -> Result<Scan> {
                 only.contains(&canonical.path(&path).unwrap_or_else(|_| path.clone()))
             })
         {
-            crate::left_out::python_file(&targets, &path);
+            crate::left_out::python_file(&starts, &path);
         }
         if !lintable || !path.is_file() {
             continue;

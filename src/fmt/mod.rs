@@ -858,6 +858,7 @@ pub(crate) fn run(
     } else {
         request.paths.clone()
     };
+    let starts: HashSet<&Path> = targets.iter().map(PathBuf::as_path).collect();
     let selected: Vec<PathBuf> = engine::select_files(request)?
         .into_iter()
         .filter(|path| {
@@ -872,7 +873,7 @@ pub(crate) fn run(
         })
         .filter(|path| {
             if crate::python::is_python(path) {
-                crate::left_out::python_file(&targets, path);
+                crate::left_out::python_file(&starts, path);
                 return true;
             }
             !std::fs::metadata(path).is_ok_and(|meta| crate::skipped::too_large(path, meta.len()))

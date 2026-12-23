@@ -5,8 +5,8 @@ use std::sync::atomic::AtomicBool;
 use serde_json::{Value, json};
 
 use super::mcp::{
-    CANCELLED, FILES, ToolError, ToolResult, bool_arg, diagnostic_schema, failed_schema, limited,
-    path_args, paths_schema, project, read_only, shorten, skipped_schema,
+    CANCELLED, FILES, LEFT_OUT, ToolError, ToolResult, bool_arg, diagnostic_schema, failed_schema,
+    limited, path_args, paths_schema, project, read_only, shorten, skipped_schema,
 };
 use crate::{child, engine};
 
@@ -25,9 +25,10 @@ pub(super) fn tools() -> Vec<Value> {
             "files_checked": { "type": "integer" },
             "fixed": { "type": "integer", "description": "Fixes written to files" },
             "failed": { "type": "array", "items": {}, "description": "Files or tools that could not run; these files were not checked" },
-            "skipped": skipped_schema()
+            "skipped": skipped_schema(),
+            "left_out": { "type": "array", "items": { "type": "string" }, "description": LEFT_OUT }
         },
-        "required": ["diagnostics", "omitted", "errors", "warnings", "files_checked", "fixed", "failed", "skipped"]
+        "required": ["diagnostics", "omitted", "errors", "warnings", "files_checked", "fixed", "failed", "skipped", "left_out"]
     });
     vec![
         json!({
@@ -205,6 +206,19 @@ pub(super) fn findings(command: &str, args: &Value, cancelled: &AtomicBool) -> T
     };
     let count = |pointer: &str| report.pointer(pointer).cloned().unwrap_or_else(|| json!(0));
     let (diagnostics, omitted) = limited(items(report.get("diagnostics")));
+    let mut left_out = items(report.get("leftOut"));
+    left_out.extend(
+        items(report.get("partlyLeftOut"))
+            .iter()
+            .filter_map(|part| {
+                let text = |key: &str| part.get(key).and_then(Value::as_str);
+                Some(json!(format!(
+                    "{} ({} files)",
+                    text("path")?,
+                    text("unread")?
+                )))
+            }),
+    );
     Ok(json!({
         "diagnostics": diagnostics,
         "omitted": omitted,
@@ -213,7 +227,8 @@ pub(super) fn findings(command: &str, args: &Value, cancelled: &AtomicBool) -> T
         "files_checked": count("/filesChecked"),
         "fixed": count("/summary/fixesApplied"),
         "failed": items(report.get("failed")),
-        "skipped": limited(items(report.get("skipped"))).0
+        "skipped": limited(items(report.get("skipped"))).0,
+        "left_out": limited(left_out).0
     }))
 }
 

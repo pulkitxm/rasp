@@ -36,26 +36,35 @@ impl Project {
         self.rasp_in(".", args)
     }
 
-    fn rasp_in(&self, folder: &str, args: &[&str]) -> Ran {
-        let output = Command::new(env!("CARGO_BIN_EXE_rasp"))
+    fn command(&self, args: &[&str]) -> Command {
+        let mut command = Command::new(env!("CARGO_BIN_EXE_rasp"));
+        _ = command
             .args(args)
-            .current_dir(self.root.join(folder))
+            .current_dir(&self.root)
             .env("RASP_CACHE_DIR", self.cache.path())
             .env_remove("GITHUB_ACTIONS")
             .env_remove("GITHUB_STEP_SUMMARY")
-            .output()
-            .unwrap();
-        Ran {
-            code: output.status.code(),
-            out: String::from_utf8(output.stdout).unwrap(),
-            err: String::from_utf8(output.stderr).unwrap(),
-        }
+            .env_remove("RUFF_OUTPUT_FORMAT");
+        command
+    }
+
+    fn rasp_in(&self, folder: &str, args: &[&str]) -> Ran {
+        ran(self.command(args).current_dir(self.root.join(folder)))
     }
 
     fn json(&self, args: &[&str]) -> Value {
         let ran = self.rasp(args);
         serde_json::from_str(&ran.out)
             .unwrap_or_else(|error| panic!("{args:?}: {error}: {}{}", ran.out, ran.err))
+    }
+}
+
+fn ran(command: &mut Command) -> Ran {
+    let output = command.output().unwrap();
+    Ran {
+        code: output.status.code(),
+        out: String::from_utf8(output.stdout).unwrap(),
+        err: String::from_utf8(output.stderr).unwrap(),
     }
 }
 
@@ -366,7 +375,13 @@ fn a_named_python_file_that_ruff_passes_over_is_counted() {
             ("rasp.toml", exclude),
             ("data/y.py", "x=1\n"),
             ("a.py", "x = 1\n"),
+            ("b.js", "export const b = 1;\n"),
         ]);
+        let named = ["lint", "data/y.py", "a.py", "b.js"];
+        let said = project.rasp(&named).out;
+        assert!(said.contains("Linted 2 files"), "{said}");
+        let report = project.json(&[&named[..], &["--format", "json"]].concat());
+        assert_eq!(report["filesChecked"], 2, "{report}");
         for args in [
             &["fmt", "--check", "data/y.py"][..],
             &["fmt", "--check", "data/y.py", "a.py"],
@@ -388,13 +403,10 @@ fn a_cache_does_not_hide_the_folder_that_holds_it() {
         ("build/a.json", "{\"a\":1}\n"),
     ]);
     let run = || {
-        let output = Command::new(env!("CARGO_BIN_EXE_rasp"))
-            .args(["fmt", "--check"])
-            .current_dir(&project.root)
-            .env("RASP_CACHE_DIR", project.root.join("build/cache"))
-            .output()
-            .unwrap();
-        String::from_utf8(output.stdout).unwrap()
+        ran(project
+            .command(&["fmt", "--check"])
+            .env("RASP_CACHE_DIR", project.root.join("build/cache")))
+        .out
     };
     for _ in 0..2 {
         let said = run();
@@ -437,19 +449,14 @@ fn a_java_that_hangs_is_not_called_missing() {
     ]);
     let java = project.root.join("bin/java");
     std::fs::set_permissions(&java, std::fs::Permissions::from_mode(0o755)).unwrap();
-    let output = Command::new(env!("CARGO_BIN_EXE_rasp"))
-        .args(["fmt", "--check"])
-        .current_dir(&project.root)
-        .env("RASP_CACHE_DIR", project.cache.path())
+    let ran = ran(project
+        .command(&["fmt", "--check"])
         .env("RASP_JAVA", &java)
         .env("RASP_KTLINT", &java)
         .env("PATH", "/nowhere")
-        .env_remove("JAVA_HOME")
-        .output()
-        .unwrap();
-    let said = String::from_utf8_lossy(&output.stderr).into_owned()
-        + &String::from_utf8_lossy(&output.stdout);
-    assert_eq!(output.status.code(), Some(2), "{said}");
+        .env_remove("JAVA_HOME"));
+    let said = format!("{}{}", ran.err, ran.out);
+    assert_eq!(ran.code, Some(2), "{said}");
     assert!(said.contains("timed out"), "{said}");
     assert!(!said.contains("not installed"), "{said}");
 }
@@ -515,7 +522,15 @@ fn lint_names_the_folder_that_the_config_leaves_out() {
     assert_eq!(ran.code, Some(0), "{}{}", ran.out, ran.err);
     assert!(
         ran.out
-            .contains("Skipped 1 folder: 1 left out by `files.exclude`"),
+            .contains("Skipped 1 folder: 1 with Python files left out by `files.exclude`"),
+        "{}{}",
+        ran.out,
+        ran.err
+    );
+    assert!(ran.out.contains("Linted 1 file"), "{}", ran.out);
+    let ran = project.rasp_in("gen", &["lint"]);
+    assert!(
+        ran.out.contains("1 with Python files left out"),
         "{}{}",
         ran.out,
         ran.err
@@ -563,7 +578,7 @@ fn quiet_flags_and_formats_without_a_summary_count_every_python_file() {
         ("b.py", "x = 1\n"),
         ("c.json", "{ \"a\": 1 }\n"),
     ]);
-    for quiet in ["--silent", "--quiet"] {
+    for quiet in ["--silent", "--quiet", "-s", "-qn", "-ns"] {
         let ran = project.rasp(&["fmt", "--check", quiet, "--output-format", "github"]);
         assert_eq!(ran.code, Some(1), "{}{}", ran.out, ran.err);
         assert!(!ran.out.contains("no problems"), "{}{}", ran.out, ran.err);
@@ -583,4 +598,75 @@ fn quiet_flags_and_formats_without_a_summary_count_every_python_file() {
             ran.err
         );
     }
+}
+
+#[test]
+fn the_format_that_the_environment_names_counts_every_file() {
+    if !cfg!(feature = "python") {
+        return;
+    }
+    let project = Project::new(&[("a.py", "x=1\n"), ("c.json", "{ \"a\": 1 }\n")]);
+    let ran = ran(project
+        .command(&["fmt", "--check"])
+        .env("RUFF_OUTPUT_FORMAT", "github"));
+    assert_eq!(ran.code, Some(1), "{}{}", ran.out, ran.err);
+    assert!(ran.out.contains("file=a.py"), "{}{}", ran.out, ran.err);
+}
+
+#[test]
+fn one_file_that_was_read_does_not_speak_for_its_folder() {
+    if !cfg!(feature = "python") {
+        return;
+    }
+    let project = Project::new(&[
+        ("a.py", "x = 1\n"),
+        ("dist/a.py", "x = 1\n"),
+        ("dist/b.py", "import os\nx=1\n"),
+        ("out/a.py", "x = 1\n"),
+        ("out/a.json", "{\"a\":1}\n"),
+        ("out/node_modules/z/b.py", "x=1\n"),
+    ]);
+    let left = |args: &[&str]| {
+        let ran = project.rasp(args);
+        let said = format!("{}{}", ran.out, ran.err);
+        let line = said.lines().find(|line| line.starts_with("Left out"));
+        line.unwrap_or_else(|| panic!("{args:?}: {said}"))
+            .to_owned()
+    };
+    for args in [
+        &["fmt", "--check"][..],
+        &["fmt", "--check", ".", "dist/a.py"],
+    ] {
+        let line = left(args);
+        assert!(line.contains("dist, out (all but"), "{args:?}: {line}");
+        assert!(line.contains("out/node_modules"), "{args:?}: {line}");
+    }
+    for args in [&["lint"][..], &["lint", ".", "dist/a.py"]] {
+        let line = left(args);
+        assert!(
+            line.contains("dist (only its Python files)"),
+            "{args:?}: {line}"
+        );
+    }
+}
+
+#[test]
+fn thousands_of_named_files_and_blocks_take_no_longer_than_they_should() {
+    let names: Vec<String> = (0..3000).map(|n| format!("a/b/c/f{n}.py")).collect();
+    let files: Vec<(&str, &str)> = names
+        .iter()
+        .map(|name| (name.as_str(), "x = 1\n"))
+        .collect();
+    let project = Project::new(&files);
+    let blocks = "<style lang=\"postcss\">\n}\n</style>\n".repeat(3000);
+    std::fs::write(project.root.join("a.vue"), blocks).unwrap();
+    let args: Vec<&str> = ["fmt", "--check", "a.vue"]
+        .into_iter()
+        .chain(names.iter().map(String::as_str))
+        .collect();
+    let started = std::time::Instant::now();
+    let ran = project.rasp(&args);
+    let spent = started.elapsed();
+    assert_eq!(ran.code, Some(0), "{}{}", ran.out, ran.err);
+    assert!(spent < std::time::Duration::from_secs(20), "{spent:?}");
 }

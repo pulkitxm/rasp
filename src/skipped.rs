@@ -65,11 +65,19 @@ pub(crate) fn reported(root: &Path) -> Vec<Skipped> {
 pub(crate) const NO_LINTER: &str = "has no linter in rasp";
 pub(crate) const EXCLUDED_FILE: &str = "is left out by `files.exclude`";
 pub(crate) const EXCLUDED_FOLDER: &str = "is a folder left out by `files.exclude`";
+pub(crate) const EXCLUDED_PYTHON: &str =
+    "is a folder whose Python files are left out by `files.exclude`";
 
 pub(crate) fn of_linted(skipped: &[Skipped]) -> usize {
+    let beside: HashSet<String> = ASKED
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .values()
+        .cloned()
+        .collect();
     skipped
         .iter()
-        .filter(|file| file.reason != NO_LINTER)
+        .filter(|file| !beside.contains(&file.reason))
         .count()
 }
 
@@ -168,7 +176,12 @@ pub(crate) fn is_excluded(path: &Path) -> bool {
         .filter(|(root, _)| path.starts_with(root))
         .any(|(root, globs)| {
             let rel = crate::engine::relative(root, path);
-            globs.is_match(&rel) || crate::config::covers_folder(globs, &rel)
+            let above = path.parent().filter(|dir| dir.starts_with(root));
+            globs.is_match(&rel)
+                || above.is_some_and(|dir| {
+                    crate::config::covers_folder(globs, &crate::engine::relative(root, dir))
+                })
+                || (path.is_dir() && crate::config::covers_folder(globs, &rel))
         });
     drop(configs);
     by_config || is_in_raspignore(path)
@@ -188,11 +201,12 @@ fn rules_of(dir: &Path) -> Option<Arc<ignore::gitignore::Gitignore>> {
 }
 
 fn is_in_raspignore(path: &Path) -> bool {
+    let is_dir = path.is_dir();
     path.ancestors()
         .skip(1)
         .filter_map(rules_of)
         .map(|rules| {
-            let matched = rules.matched_path_or_any_parents(path, true);
+            let matched = rules.matched_path_or_any_parents(path, is_dir);
             (!matched.is_none()).then(|| matched.is_ignore())
         })
         .find_map(std::convert::identity)
@@ -233,7 +247,7 @@ pub(crate) fn line(skipped: &[Skipped]) -> String {
 pub(crate) fn count(skipped: &[Skipped]) -> String {
     let folders = skipped
         .iter()
-        .filter(|entry| entry.reason == EXCLUDED_FOLDER)
+        .filter(|entry| [EXCLUDED_FOLDER, EXCLUDED_PYTHON].contains(&entry.reason.as_str()))
         .count();
     let files = skipped.len() - folders;
     let said: Vec<String> = [(files, "file"), (folders, "folder")]
@@ -253,6 +267,7 @@ pub(crate) fn by_reason(skipped: &[Skipped]) -> String {
             let reason = match (file.reason.as_str(), file.reason.strip_prefix("is ")) {
                 (NO_LINTER, _) => "without a linter in rasp",
                 (EXCLUDED_FOLDER, _) => "left out by `files.exclude`",
+                (EXCLUDED_PYTHON, _) => "with Python files left out by `files.exclude`",
                 (whole, reason) => reason.unwrap_or(whole),
             };
             let end = [" (", "; "]
