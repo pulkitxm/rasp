@@ -208,7 +208,8 @@ fn answer_apart(request: &Request, limits: Limits) -> Reply {
                 return Reply::Crashed(format!("sqruff could not start: {reason}"));
             }
         };
-        let used = helper.warm;
+        let used = helper.used;
+        helper.used = true;
         let outcome = ask_warm(&mut helper, request, limits);
         let again = match &outcome {
             Outcome::Stopped(stopped) => !stopped.ran_out_of_time(),
@@ -225,7 +226,8 @@ fn answer_apart(request: &Request, limits: Limits) -> Reply {
 }
 
 fn ask_warm(helper: &mut Helper, request: &Request, limits: Limits) -> Outcome {
-    if !helper.warm && !matches!(request.work, Work::Scope { .. }) {
+    let warms = limits.is_short() && !matches!(request.work, Work::Scope { .. });
+    if warms && !helper.warm {
         let first = Request {
             work: Work::Warm,
             path: request.path.clone(),

@@ -7,6 +7,7 @@ use crate::child::Served;
 pub(super) struct Helper {
     pub(super) served: Served,
     pub(super) warm: bool,
+    pub(super) used: bool,
 }
 
 struct Pool {
@@ -54,6 +55,7 @@ pub(super) fn take(fresh: bool) -> Result<Helper, String> {
                     return Ok(Helper {
                         served,
                         warm: false,
+                        used: false,
                     });
                 }
                 Err(reason) => {

@@ -41,6 +41,10 @@ impl Limits {
             memory: None,
         }
     }
+
+    pub(crate) fn is_short(self) -> bool {
+        self.time.is_some_and(|time| time < Duration::from_secs(10))
+    }
 }
 
 static WATCHED: Mutex<BTreeMap<u32, Watched>> = Mutex::new(BTreeMap::new());
