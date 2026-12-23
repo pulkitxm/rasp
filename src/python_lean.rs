@@ -6,6 +6,7 @@ use std::process::ExitCode;
 use anyhow::{Result, bail};
 
 use crate::config::Config;
+use crate::engine::WalkEntry;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Mode {
@@ -109,8 +110,8 @@ pub(crate) fn overrides(
     _: &Path,
     _: &[PathBuf],
     _: &[OsString],
-) -> Result<(Vec<String>, Vec<Unreadable>)> {
-    Ok((Vec::new(), Vec::new()))
+) -> Result<(Vec<String>, Vec<Unreadable>, Vec<WalkEntry>)> {
+    Ok((Vec::new(), Vec::new(), Vec::new()))
 }
 
 pub(crate) fn parse(

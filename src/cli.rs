@@ -3,6 +3,7 @@ use std::ffi::OsString;
 use std::io::{IsTerminal, Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
+use std::sync::Arc;
 
 use anyhow::{Context, Result, bail};
 use clap::{Args, Parser, Subcommand};
@@ -761,6 +762,7 @@ fn diagnose(args: &CheckArgs, label: &str, gone: Gone, run: Engine) -> Result<Ex
         only: scope.only,
         fix: args.fix,
         rule_filter: args.rules.clone(),
+        walked: &[],
     };
     let outcome = run(&request, &|done| spinner.files(done))?;
     spinner.finish();
@@ -848,6 +850,7 @@ struct Prepared {
     ruff_args: Vec<OsString>,
     overrides: Vec<String>,
     unreadable: Vec<Unreadable>,
+    walked: Arc<[engine::WalkEntry]>,
 }
 
 #[derive(Debug, Clone)]
@@ -858,6 +861,7 @@ struct Setup {
     config: config::Config,
     overrides: Vec<String>,
     unreadable: Vec<Unreadable>,
+    walked: Arc<[engine::WalkEntry]>,
 }
 
 impl Setup {
@@ -899,7 +903,7 @@ fn setup(raw: Vec<OsString>, gone: Gone) -> Result<Setup> {
             .collect();
         staged_on_disk(&root, &loaded.config, &named, gone)?;
     }
-    let (overrides, mut unreadable) =
+    let (overrides, mut unreadable, walked) =
         python::overrides(&loaded.config, &root, &scope, &extras.rest)?;
     if !unreadable.is_empty()
         && let Some(selected) = selection(
@@ -922,6 +926,7 @@ fn setup(raw: Vec<OsString>, gone: Gone) -> Result<Setup> {
         config: loaded.config,
         overrides,
         unreadable,
+        walked: walked.into(),
     })
 }
 
@@ -940,6 +945,7 @@ fn prepare_parsed(mode: python::Mode, setup: Setup, first: python::Invocation) -
         config,
         overrides,
         unreadable,
+        walked,
     } = setup;
     let ruff_args: Vec<OsString> = extras
         .rest
@@ -1020,6 +1026,7 @@ fn prepare_parsed(mode: python::Mode, setup: Setup, first: python::Invocation) -
         ruff_args,
         overrides,
         unreadable,
+        walked,
     })
 }
 
@@ -1164,23 +1171,23 @@ fn named(rest: &[OsString], cwd: &Path) -> Vec<PathBuf> {
     let mut targets = Vec::new();
     let mut skip_value = false;
     for arg in rest {
-        let Some(text) = arg.to_str() else { continue };
         if skip_value {
             skip_value = false;
             continue;
         }
+        let text = arg.to_string_lossy();
         if text == "--" {
             continue;
         }
         if text.starts_with('-') {
             skip_value = !text.contains('=')
-                && (FORMAT_FLAGS.contains(&text)
-                    || python::flag_takes_value(text)
-                        .or_else(|| oxlint::flag_takes_value(text))
+                && (FORMAT_FLAGS.contains(&text.as_ref())
+                    || python::flag_takes_value(&text)
+                        .or_else(|| oxlint::flag_takes_value(&text))
                         .unwrap_or(false));
             continue;
         }
-        targets.push(cwd.join(text));
+        targets.push(cwd.join(arg));
     }
     if targets.is_empty() {
         targets.push(cwd.to_path_buf());
@@ -2661,6 +2668,7 @@ fn native_report(
         only: prepared.only.clone(),
         fix: false,
         rule_filter: Vec::new(),
+        walked: &prepared.walked,
     };
     fmt::run(&request, &resolver, &mode, &|_| {}).map(Native::Report)
 }

@@ -104,3 +104,62 @@ fn every_level_needs_a_byte_between_words() {
         0
     );
 }
+
+#[test]
+fn python_that_nests_is_always_read() {
+    let parts = [
+        "(", "[", "{", ")", "]", "}", "()(", "\\)(", "\\](", "\\)[", "a", " ", ",", ".b", "-", "+",
+        "~", "not ", "lambda ", "lambda: ", ":", "=", "\n", "\n ", "\n  ", "\n\t\t\t", "\n    ",
+        "'s'", "# c\n", "if ", " else ", " ** ", "1.5",
+    ];
+    let mut seed: usize = 7;
+    let mut random = |below: usize| {
+        seed = seed.wrapping_mul(1_103_515_245).wrapping_add(12_345) % (1 << 31);
+        (seed >> 8) % below
+    };
+    let read = |text: &str| {
+        let nesting = super::depth::nesting(text, super::depth::Syntax::Python);
+        assert!(
+            nesting == 0 || super::python_could_nest(text, nesting - 1),
+            "{nesting}: {text:?}"
+        );
+        nesting
+    };
+    for _ in 0..4_000 {
+        let mut chosen = vec![parts[random(parts.len())]];
+        for _ in 0..random(3) {
+            chosen.push(parts[random(parts.len())]);
+        }
+        let text: String = (0..60).map(|_| chosen[random(chosen.len())]).collect();
+        let _ = read(&text);
+    }
+    for part in parts {
+        let _ = read(&part.repeat(3_000));
+    }
+    let stairs = (0..300).fold(String::new(), |stairs, width| {
+        stairs + &" ".repeat(width) + "a\n"
+    });
+    assert_eq!(read(&stairs), 299);
+}
+
+#[test]
+fn deep_python_is_found_whatever_nests_it() {
+    let limit = super::MAX_PYTHON_NESTING;
+    for open in [
+        "(", "[", "not ", "lambda: ", "-", "+", "~", "()(", ".a", "\\)(",
+    ] {
+        let deep = |levels: usize| format!("x = a{}\n", open.repeat(levels));
+        let refused = |levels| super::python_too_deep(&deep(levels)).is_some();
+        assert!(refused(limit + 10), "{open}");
+        assert!(!refused(1_250), "{open}");
+    }
+}
+
+#[test]
+fn ordinary_python_is_not_read_for_its_nesting() {
+    let class = "class A(B):\n    def f(self, a, b=None):\n        return self.b.c(a, [b])\n\n";
+    assert!(!super::python_could_nest(
+        &class.repeat(1_000),
+        super::MAX_PYTHON_NESTING
+    ));
+}

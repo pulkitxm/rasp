@@ -30,7 +30,7 @@ use ruff_workspace::script::script;
 use rustc_hash::FxHashMap;
 
 use crate::args::ConfigArguments;
-use crate::cache::{Cache, FileCache, FileCacheKey, ScriptCacheMode};
+use crate::cache::{Cache, FileCache, ScriptCacheMode};
 
 /// A collection of [`Diagnostic`]s and additional information needed to render them.
 ///
@@ -240,8 +240,9 @@ pub(crate) fn lint_path(
                 .relative_path(path)
                 .expect("wrong package cache for file");
 
-            let cache_key =
-                FileCacheKey::from_path(path, script_mode).context("Failed to create cache key")?;
+            let cache_key = cache
+                .file_key(path, script_mode, &project.settings)
+                .context("Failed to create cache key")?;
             let cached_diagnostics = cache
                 .get(relative_path, &cache_key)
                 .is_some_and(FileCache::linted);

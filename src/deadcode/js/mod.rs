@@ -400,11 +400,10 @@ impl std::fmt::Debug for Graph<'_> {
 }
 
 fn is_declaration(path: &Path) -> bool {
-    path.to_str().is_some_and(|p| {
-        [".d.ts", ".d.mts", ".d.cts"]
-            .iter()
-            .any(|ext| p.ends_with(ext))
-    })
+    let path = path.to_string_lossy();
+    [".d.ts", ".d.mts", ".d.cts"]
+        .iter()
+        .any(|ext| path.ends_with(ext))
 }
 
 fn declared_script(path: &Path) -> Option<PathBuf> {

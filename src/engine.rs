@@ -94,6 +94,7 @@ pub(crate) struct Request<'a> {
     pub(crate) only: Option<HashSet<PathBuf>>,
     pub(crate) fix: bool,
     pub(crate) rule_filter: Vec<String>,
+    pub(crate) walked: &'a [WalkEntry],
 }
 
 impl Request<'_> {
@@ -484,7 +485,7 @@ pub(crate) fn kept_files(
     Ok(files)
 }
 
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub(crate) struct WalkEntry {
     pub(crate) path: PathBuf,
     pub(crate) is_dir: bool,
@@ -738,6 +739,11 @@ pub(crate) fn select_files(request: &Request<'_>) -> Result<Vec<PathBuf>> {
     let Some(within) = request.within() else {
         return kept_files(request.root, Vec::new(), request.config);
     };
+    let whole_tree = request.paths.iter().all(|path| path == request.root);
+    if request.only.is_none() && whole_tree && !request.walked.is_empty() {
+        let files = request.walked.iter().filter(|entry| !entry.is_dir);
+        return kept_files(request.root, files.cloned().collect(), request.config);
+    }
     let mut files = collect_within(request.root, &request.paths, &within, request.config)?;
     if let Some(only) = &request.only {
         files.retain(|path| only.contains(path));

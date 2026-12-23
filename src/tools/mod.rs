@@ -491,7 +491,7 @@ pub(crate) fn linter(path: &Path) -> Option<Linter> {
     if actions::is_workflow(path) {
         return Some(Linter::Actionlint);
     }
-    let name = path.file_name()?.to_str()?;
+    let name = &*path.file_name()?.to_string_lossy();
     if docker::may_be_image(name)
         && std::fs::read_to_string(path).is_ok_and(|text| docker::is_image(path, &text))
     {
@@ -1037,6 +1037,28 @@ fn run_fixers(
     (fixed, notes)
 }
 
+fn with_readable_names(root: &Path, mut files: Vec<PathBuf>) -> Vec<PathBuf> {
+    files.retain(|file| {
+        file.to_str().is_some()
+            || match linter(file) {
+                None => true,
+                #[cfg(feature = "sql")]
+                Some(Linter::Sqruff) => true,
+                Some(linter) => readable(root, file, linter.tool()),
+            }
+    });
+    files
+}
+
+pub(crate) fn readable(root: &Path, file: &Path, tool: impl std::fmt::Display) -> bool {
+    let readable = file.strip_prefix(root).unwrap_or(file).to_str().is_some();
+    if !readable {
+        let reason = format!("{tool} cannot be given a path that is not valid UTF-8");
+        crate::skipped::report(file, &reason);
+    }
+    readable
+}
+
 pub(crate) fn lint(
     root: &Path,
     config: &Config,
@@ -1045,7 +1067,7 @@ pub(crate) fn lint(
 ) -> Result<(Outcome, Vec<EngineFailure>, Vec<String>)> {
     let fix = options.fix;
     let started = Instant::now();
-    let files = &in_scope(root, files.to_vec(), None)?;
+    let files = &with_readable_names(root, in_scope(root, files.to_vec(), None)?);
     let plan = Plan::new(config, &[])?;
     let mut outcome = Outcome::default();
     let mut unfixed = Vec::new();
