@@ -1023,7 +1023,7 @@ fn should_break_after_operator<'a>(
         // so it doesn't force the break itself,
         // and the comments after it sit inside the cast's parentheses and belong to the inner node, stop scanning;
         // the shape-based rules below still apply.
-        if comments.is_type_cast_comment(comment) {
+        if comments.is_type_cast_comment_followed_by_paren(comment) {
             break;
         }
     }

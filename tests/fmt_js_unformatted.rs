@@ -4535,6 +4535,22 @@ new (B<C>
 );
 ";
 
+const TYPE_COMMENTS_BEHIND_AN_EQUALS_SIGN: &str = "a ||=
+/** @type {T} */ // c2
+ b;
+a =
+/** @type {T} */ // c2
+ b;
+a =
+/* a */ // c2
+ b;
+let a =
+/** @type {T} */ // c2
+ b;
+const a = /** @type {T} */ // c2
+ b.c();
+";
+
 const SHORT_CHAINS: &str = "res.status(401).json({ aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa: 1, bbbbbbbbbbbbbbbbbbbbbbbbbbbbbb: 2 });
 const a = { b: jest.fn().mockReturnValue({ aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa: () => 1, bbbbbbbbbbbbbbbbbbbb: 2 }) };
 this.a(1).json({ aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa: 1, bbbbbbbbbbbbbbbbbbbbbbbbbbbbbb: 2 });
@@ -5989,6 +6005,11 @@ fn an_ignored_right_side_of_a_loop_stays_as_it_is() {
 #[test]
 fn the_brackets_of_new_break_in_front_of_a_comment() {
     assert_matches_prettier("a.ts", BRACKETS_OF_NEW);
+}
+
+#[test]
+fn a_type_comment_behind_an_equals_sign_is_no_type_cast() {
+    assert_matches_prettier("a.ts", TYPE_COMMENTS_BEHIND_AN_EQUALS_SIGN);
 }
 
 fn assert_keeps(name: &str, source: &str) {
