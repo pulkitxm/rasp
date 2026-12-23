@@ -82,6 +82,7 @@ impl FormatJsxChildList {
         let parent = children.parent();
         let drops_spaces = match parent {
             AstNodes::JSXElement(element) => host_raw_text::drops_spaces(element, f),
+            AstNodes::JSXFragment(_) => host_raw_text::drops_spaces_beside_comments(f),
             _ => DropsSpaces::Never,
         };
         let mut children = jsx_split_children(children, drops_spaces, f.context().comments());
@@ -141,6 +142,7 @@ impl FormatJsxChildList {
                             JsxChild::Newline
                             | JsxChild::Whitespace
                             | JsxChild::DroppedWhitespace
+                            | JsxChild::WhitespaceExpression
                             | JsxChild::EmptyLine,
                         )
                         | None => None,
@@ -173,8 +175,13 @@ impl FormatJsxChildList {
                     multiline.write_separator(&space(), f);
                 }
 
-                JsxChild::Whitespace => {
-                    flat.write(&JsxSpace, f);
+                JsxChild::Whitespace | JsxChild::WhitespaceExpression => {
+                    let prints_expression = matches!(child, JsxChild::WhitespaceExpression);
+                    if prints_expression {
+                        flat.write(&JsxRawSpace, f);
+                    } else {
+                        flat.write(&JsxSpace, f);
+                    }
 
                     // `<div>aaa </div>` or `<div> </div>`
                     let is_trailing_or_only_whitespace = children_iter.peek().is_none();
@@ -193,6 +200,8 @@ impl FormatJsxChildList {
                     // ```
                     else if last.is_none() {
                         multiline.write_with_separator(&JsxRawSpace, &hard_line_break(), f);
+                    } else if prints_expression {
+                        multiline.write_separator(&format_args!(JsxRawSpace, soft_line_break()), f);
                     } else {
                         multiline.write_separator(&JsxSpace, f);
                     }
@@ -307,6 +316,7 @@ impl FormatJsxChildList {
                             JsxChild::Newline
                             | JsxChild::Whitespace
                             | JsxChild::DroppedWhitespace
+                            | JsxChild::WhitespaceExpression
                             | JsxChild::EmptyLine,
                         )
                         // Don't insert trailing line breaks
@@ -812,6 +822,7 @@ impl<'a> FormatSingleChild<'a, '_> {
             JsxChild::Word(word) => word.fmt(f),
             JsxChild::Whitespace => JsxSpace.fmt(f),
             JsxChild::NonText(non_text) => non_text.fmt(f),
+            JsxChild::WhitespaceExpression => JsxRawSpace.fmt(f),
             JsxChild::Newline | JsxChild::EmptyLine | JsxChild::DroppedWhitespace => {}
         }
     }
@@ -828,6 +839,9 @@ impl<'a> Format<'a, JsFormatContext<'a>> for FormatSingleChild<'a, '_> {
             }
             JsxChild::NonText(non_text) => {
                 non_text.fmt(f);
+            }
+            JsxChild::WhitespaceExpression => {
+                JsxRawSpace.fmt(f);
             }
             JsxChild::DroppedWhitespace => {}
             JsxChild::Newline | JsxChild::EmptyLine => {

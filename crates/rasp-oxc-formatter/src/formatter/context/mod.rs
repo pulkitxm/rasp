@@ -12,8 +12,8 @@ use super::Comments;
 
 mod embedding;
 
-pub use embedding::HostText;
 pub use embedding::TopLevelSemicolons;
+pub use embedding::{HostText, PartKinds};
 
 /// Entry in the Tailwind context stack, tracking whether we're inside a Tailwind class context.
 #[derive(Clone, Copy, Debug)]

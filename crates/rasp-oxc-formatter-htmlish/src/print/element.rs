@@ -395,11 +395,12 @@ pub(super) fn has_markup_after_misread_page_line(t: &Tree<'_>) -> bool {
         .is_some_and(|(_, lines)| lines.contains(['{', '<']))
 }
 
-/// Markup on a line after a misread one, which joined lines would hide ([`misread_content`]).
+/// Markup on a line after a misread one, or a `</>` right after a text there, which joined lines would hide ([`misread_content`]).
 fn has_markup_after_misread_line(t: &Tree<'_>, id: NodeId) -> bool {
-    misread_content(t, id)
-        .and_then(|content| content.split_once('\n'))
-        .is_some_and(|(_, lines)| lines.contains(['{', '<']))
+    misread_content(t, id).and_then(|content| content.split_once('\n')).is_some_and(|(_, lines)| {
+        lines.contains(['{', '<'])
+            || t[id].last_child.is_some_and(|last| !t[last].has_trailing_spaces)
+    })
 }
 
 /// The `</>` stands on a line after a misread text, and stays off its line.

@@ -6,9 +6,10 @@ use std::{
 
 use oxc_allocator::ArenaVec;
 use oxc_ast::ast::*;
+use oxc_formatter_core::PartKind;
 
 use crate::QuoteStyle;
-use crate::formatter::Comments;
+use crate::formatter::{Comments, PartKinds};
 use crate::source_text::line_breaks;
 use crate::{ast_nodes::AstNode, format_args, formatter::prelude::*, write};
 
@@ -162,6 +163,9 @@ pub enum JsxChild<'a, 'b> {
     /// A ` ` that the host drops (`host_raw_text::drops_spaces`): a `{" "}` in its place would render.
     DroppedWhitespace,
 
+    /// A `{" "}` that prints as one, as the host would drop a ` ` in its place.
+    WhitespaceExpression,
+
     /// A new line at the start or end of a JSXText with meaningful content. (that isn't all whitespace
     /// and contains a new line).
     ///
@@ -291,42 +295,88 @@ impl FusedIterator for JsxSplitChunksIterator<'_> {}
 
 /// Which text of one line of white space the host drops, where a `{" "}` would render.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum DropsSpaces {
+pub enum DropsSpaces<'a> {
     Never,
     /// One after an expression, and one at the start that nothing or an expression follows.
     BesideExpressions,
+    /// As [`Self::BesideExpressions`], and each one where no `{" "}` is among the siblings, which hold no other content.
+    WithoutSpaceExpression,
+    /// One that only comments are before or after.
+    BesideComments(PartKinds<'a>),
     Always,
+}
+
+/// The [`DropsSpaces`] of `siblings`.
+struct SpaceDrops<'a, 'b> {
+    drops: DropsSpaces<'a>,
+    siblings: &'b [JSXChild<'a>],
+    /// All before the first are comments, and all after the last.
+    others: Option<(usize, usize)>,
+}
+
+impl<'a, 'b> SpaceDrops<'a, 'b> {
+    fn new(
+        drops: DropsSpaces<'a>,
+        siblings: &'b [JSXChild<'a>],
+        is_space: impl Fn(&JSXChild<'a>) -> bool,
+    ) -> Self {
+        let others = if let DropsSpaces::BesideComments(kinds) = drops {
+            let is_comment = |child: &JSXChild<'_>| matches!(child, JSXChild::Element(element) if kinds.get(element.span.start) == Some(PartKind::Comment));
+            let is_other = |child: &JSXChild<'a>| !is_comment(child) && !is_space(child);
+            siblings.iter().position(is_other).zip(siblings.iter().rposition(is_other))
+        } else {
+            None
+        };
+        Self { drops, siblings, others }
+    }
+
+    /// The host drops a space between the siblings before `from` and those from `to` on.
+    fn drops(&self, from: usize, to: usize) -> bool {
+        let is_expression =
+            |child: &JSXChild<'_>| matches!(child, JSXChild::ExpressionContainer(_));
+        match self.drops {
+            DropsSpaces::Never => false,
+            DropsSpaces::Always => true,
+            DropsSpaces::BesideExpressions | DropsSpaces::WithoutSpaceExpression => {
+                match self.siblings[..from].last() {
+                    Some(child) => is_expression(child),
+                    None => self.siblings.get(to).is_none_or(is_expression),
+                }
+            }
+            DropsSpaces::BesideComments(_) => {
+                self.others.map_or(from > 0 || to < self.siblings.len(), |(first, last)| {
+                    (from > 0 && from <= first) || (to < self.siblings.len() && last < to)
+                })
+            }
+        }
+    }
 }
 
 pub fn jsx_split_children<'a, 'b>(
     children: &'b AstNode<'b, 'a, ArenaVec<'a, JSXChild<'a>>>,
-    drops_spaces: DropsSpaces,
+    drops_spaces: DropsSpaces<'a>,
     comments: &Comments<'a>,
 ) -> Vec<JsxChild<'a, 'b>> {
     let mut builder = JsxSplitChildrenBuilder::new();
-    let mut is_after_expression = false;
-    let mut is_start = true;
-    let mut iter = children.iter().peekable();
+    let siblings = children.inner();
+    let is_space = |child: &JSXChild<'a>| match child {
+        JSXChild::Text(text) => text.value.trim().is_empty(),
+        JSXChild::ExpressionContainer(container) => {
+            is_whitespace_jsx_expression(container, comments)
+        }
+        _ => false,
+    };
+    let drops = SpaceDrops::new(drops_spaces, siblings, is_space);
+    // The spaces around a child, texts and expressions
+    let mut run = 0..0;
 
-    while let Some(child) = iter.next() {
-        let is_dropped = match drops_spaces {
-            DropsSpaces::Never => false,
-            DropsSpaces::Always => true,
-            DropsSpaces::BesideExpressions => {
-                is_after_expression
-                    || is_start
-                        && iter.peek().is_none_or(|next| {
-                            matches!(next.inner(), JSXChild::ExpressionContainer(_))
-                        })
-            }
-        };
-        is_start = false;
-        is_after_expression = matches!(child.inner(), JSXChild::ExpressionContainer(_));
+    for (index, child) in children.iter().enumerate() {
         match child.inner() {
             JSXChild::Text(text)
-                if is_dropped
+                if drops_spaces != DropsSpaces::Never
                     && !text.value.contains(['\n', '\r'])
-                    && text.value.trim().is_empty() =>
+                    && text.value.trim().is_empty()
+                    && drops.drops(index, index + 1) =>
             {
                 builder.entry(JsxChild::DroppedWhitespace);
             }
@@ -404,7 +454,23 @@ pub fn jsx_split_children<'a, 'b>(
             JSXChild::ExpressionContainer(container)
                 if is_whitespace_jsx_expression(container.as_ref(), comments) =>
             {
-                builder.entry(JsxChild::Whitespace);
+                if drops_spaces != DropsSpaces::Never && !run.contains(&index) {
+                    let start = siblings[..index].iter().rposition(|child| !is_space(child));
+                    let end = siblings[index..].iter().position(|child| !is_space(child));
+                    run = start.map_or(0, |last| last + 1)
+                        ..end.map_or(siblings.len(), |first| index + first);
+                }
+                let is_beside_text =
+                    matches!(siblings[..run.start].last(), Some(JSXChild::Text(_)))
+                        || matches!(siblings.get(run.end), Some(JSXChild::Text(_)));
+                // A plain space in its place would be dropped
+                let is_dropped = drops_spaces == DropsSpaces::WithoutSpaceExpression
+                    || !is_beside_text && drops.drops(run.start, run.end);
+                builder.entry(if is_dropped {
+                    JsxChild::WhitespaceExpression
+                } else {
+                    JsxChild::Whitespace
+                });
             }
             _ => {
                 builder.entry(JsxChild::NonText(child));
@@ -432,14 +498,18 @@ impl<'a, 'b> JsxSplitChildrenBuilder<'a, 'b> {
 
     fn entry(&mut self, child: JsxChild<'a, 'b>) {
         match self.buffer.last_mut() {
+            Some(JsxChild::WhitespaceExpression)
+                if !matches!(child, JsxChild::NonText(_) | JsxChild::Word(_)) => {}
             Some(last @ (JsxChild::EmptyLine | JsxChild::Newline | JsxChild::Whitespace)) => {
-                if matches!(child, JsxChild::Whitespace) {
+                if matches!(child, JsxChild::Whitespace | JsxChild::WhitespaceExpression) {
                     *last = child;
                 } else if matches!(child, JsxChild::NonText(_) | JsxChild::Word(_)) {
                     self.buffer.push(child);
                 }
             }
-            Some(last @ JsxChild::DroppedWhitespace) if matches!(child, JsxChild::Whitespace) => {
+            Some(last @ JsxChild::DroppedWhitespace)
+                if matches!(child, JsxChild::Whitespace | JsxChild::WhitespaceExpression) =>
+            {
                 *last = child;
             }
             _ => self.buffer.push(child),

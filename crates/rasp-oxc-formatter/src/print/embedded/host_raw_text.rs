@@ -46,8 +46,8 @@ pub fn reads_raw_text(name: &JSXElementName<'_>, f: &JsFormatter<'_, '_>) -> boo
 
 /// The host drops a space between two of `element`'s children that a line break would be, beside an expression
 /// (`<Card>{a} {b}</Card>` renders `ab` in Astro 7) or where each child has a named slot, as a default slot of a space alone is none:
-/// a component's or `<Fragment>`'s, not a custom element's.
-pub fn drops_spaces(element: &JSXElement<'_>, f: &JsFormatter<'_, '_>) -> DropsSpaces {
+/// a component's or `<Fragment>`'s. Any other element drops one that only comments are before or after.
+pub fn drops_spaces<'a>(element: &JSXElement<'_>, f: &JsFormatter<'_, 'a>) -> DropsSpaces<'a> {
     let name = &element.opening_element.name;
     let is_component = match name {
         JSXElementName::Identifier(_) | JSXElementName::NamespacedName(_) => false,
@@ -55,20 +55,38 @@ pub fn drops_spaces(element: &JSXElement<'_>, f: &JsFormatter<'_, '_>) -> DropsS
         JSXElementName::MemberExpression(_) | JSXElementName::ThisExpression(_) => true,
     };
     if !is_component || !reads_raw_text(name, f) {
-        return DropsSpaces::Never;
+        return drops_spaces_beside_comments(f);
     }
-    let holds_default_slot = element.children.iter().any(|child| match child {
-        JSXChild::Text(text) => !text.value.trim().is_empty(),
-        JSXChild::Element(child) => {
-            !host_markup::is_comment(child, f)
-                && !child.opening_element.attributes.iter().any(|attribute| {
-                    matches!(attribute, JSXAttributeItem::Attribute(attribute)
-                        if attribute.is_identifier("slot") && attribute.value.is_some())
-                })
+    let mut drops = DropsSpaces::Always;
+    for child in &element.children {
+        let holds_content = match child {
+            JSXChild::Text(text) => !text.value.trim().is_empty(),
+            JSXChild::Element(child) => {
+                !host_markup::is_comment(child, f)
+                    && !child.opening_element.attributes.iter().any(|attribute| {
+                        matches!(attribute, JSXAttributeItem::Attribute(attribute)
+                            if attribute.is_identifier("slot") && attribute.value.is_some())
+                    })
+            }
+            JSXChild::ExpressionContainer(container)
+                if is_whitespace_jsx_expression(container, f.context().comments()) =>
+            {
+                drops = DropsSpaces::WithoutSpaceExpression;
+                false
+            }
+            _ => true,
+        };
+        if holds_content {
+            return DropsSpaces::BesideExpressions;
         }
-        _ => true,
-    });
-    if holds_default_slot { DropsSpaces::BesideExpressions } else { DropsSpaces::Always }
+    }
+    drops
+}
+
+pub fn drops_spaces_beside_comments<'a>(f: &JsFormatter<'_, 'a>) -> DropsSpaces<'a> {
+    f.context()
+        .host_text()
+        .map_or(DropsSpaces::Never, |host| DropsSpaces::BesideComments(host.part_kinds()))
 }
 
 /// The edges of `element`'s children, where a text is at one.

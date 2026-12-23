@@ -110,5 +110,5 @@ fn ends_code<'a>(element: &AstNode<'_, 'a, JSXElement<'a>>, f: &JsFormatter<'_, 
 }
 
 fn part_kind(element: &JSXElement<'_>, f: &JsFormatter<'_, '_>) -> Option<PartKind> {
-    f.context().host_text()?.part_kind(element.span.start)
+    f.context().host_text()?.part_kinds().get(element.span.start)
 }

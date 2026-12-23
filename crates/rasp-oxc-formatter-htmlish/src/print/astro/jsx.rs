@@ -256,6 +256,43 @@ fn node<'a>(t: &'a Tree<'a>, id: NodeId, s: &mut JsText<'a>, f: &mut HtmlishForm
     }
 }
 
+/// Comment `id` is right beside a text, and on another line than the text at its other side: no space renders between the two texts,
+/// and one would in one line (`a⏎<!-- c -->b`).
+fn is_line_break_the_only_space(t: &Tree<'_>, id: NodeId) -> bool {
+    let item = &t[id];
+    let (Some(prev), Some(next)) = (item.prev, item.next) else { return false };
+    t.is_text(prev)
+        && t.is_text(next)
+        && ((!has_whitespace(t, end(t, prev), item.span.start)
+            && t.line_breaks(item.span.end, start(t, next)) > 0)
+            || (!has_whitespace(t, item.span.end, start(t, next))
+                && t.line_breaks(end(t, prev), item.span.start) > 0))
+}
+
+/// `{" "}`.
+fn is_space_expression(t: &Tree<'_>, id: NodeId) -> bool {
+    matches!(t.kind(id), NodeKind::AstroExpression(expression)
+        if matches!(expression.code.slice(t.source()).trim_ascii(), "\" \"" | "' '"))
+}
+
+/// The space between comment `id` and a tag of the component around it, which renders, and as a line break would not.
+fn has_space_at_component_edge(t: &Tree<'_>, id: NodeId) -> bool {
+    let item = &t[id];
+    let Some(parent) =
+        item.parent.filter(|&parent| t.astro_element(parent) == AstroElement::Component)
+    else {
+        return false;
+    };
+    (item.prev.is_none()
+        && item.has_leading_spaces
+        && t.line_breaks(t.content_start(parent), item.span.start) == 0)
+        || (item.next.is_none()
+            && item.has_trailing_spaces
+            && t.source()[item.span.end as usize..]
+                .find('<')
+                .is_some_and(|at| !t.source()[item.span.end as usize..][..at].contains('\n')))
+}
+
 /// Comment `id` is on one line with a text next to it on that line (`a <!-- c --> b`).
 fn in_text(t: &Tree<'_>, id: NodeId) -> bool {
     let span = t[id].span;
@@ -269,6 +306,10 @@ fn in_text(t: &Tree<'_>, id: NodeId) -> bool {
         })
     };
     t.line_breaks(span.start, span.end) == 0
+        && !has_space_at_component_edge(t, id)
+        && !is_line_break_the_only_space(t, id)
+        && !t[id].prev.is_some_and(|prev| is_space_expression(t, prev))
+        && !t[id].next.is_some_and(|next| is_space_expression(t, next))
         && (text_on_line(t[id].prev, true) || text_on_line(t[id].next, false))
 }
 

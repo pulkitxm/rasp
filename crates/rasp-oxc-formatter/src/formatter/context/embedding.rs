@@ -35,6 +35,21 @@ pub enum TopLevelSemicolons {
     Separated,
 }
 
+/// The kinds of the host's markup, by the program offset of the node each stands at.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct PartKinds<'a> {
+    shift: u32,
+    kinds: &'a [(u32, PartKind)],
+}
+
+impl PartKinds<'_> {
+    pub(crate) fn get(self, start: u32) -> Option<PartKind> {
+        let at = start.checked_sub(self.shift)?;
+        let index = self.kinds.binary_search_by_key(&at, |&(part, _)| part).ok()?;
+        Some(self.kinds[index].1)
+    }
+}
+
 /// The host's syntax in the code ([`crate::format_to_ir`]'s `preformatted`), whose offsets are the code's:
 /// the program's less [`Self::shift`], where the wrapper JS parses the code in ends.
 pub struct HostText<'a> {
@@ -58,11 +73,8 @@ impl<'a> HostText<'a> {
         self.preformatted.parts.binary_search_by_key(&at, |&(at, _)| at).ok()
     }
 
-    pub(crate) fn part_kind(&self, start: u32) -> Option<PartKind> {
-        let at = start.checked_sub(self.shift)?;
-        let kinds = self.preformatted.kinds;
-        let index = kinds.binary_search_by_key(&at, |&(part, _)| part).ok()?;
-        Some(kinds[index].1)
+    pub(crate) fn part_kinds(&self) -> PartKinds<'a> {
+        PartKinds { shift: self.shift, kinds: self.preformatted.kinds }
     }
 
     /// The host's IR for the node starting at program offset `start`, if any, marked written.
