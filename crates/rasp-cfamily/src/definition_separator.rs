@@ -92,8 +92,11 @@ struct Separator<'a, 's, 'l> {
     whitespaces: &'l WhitespaceManager<'a, 's>,
 }
 
-impl<'a> Separator<'a, '_, '_> {
-    fn insert_replacement(&self, opening_line_index: usize, target: Line<'a>, newlines: u32) {
+impl Separator<'_, '_, '_> {
+    fn insert_replacement(&self, opening_line_index: usize, newlines: u32) {
+        let Some(target) = self.lines.get(opening_line_index) else {
+            return;
+        };
         let tok = target.first;
         if tok.is(Kind::Comment) && is_clang_format_on(tok.text.get()) {
             return;
@@ -135,7 +138,7 @@ impl<'a> Separator<'a, '_, '_> {
     fn has_enum_on_line(&self, index: usize) -> bool {
         let mut found_enum_keyword = false;
         let mut bracket_level = 0;
-        let mut tok = Some(self.lines[index].first);
+        let mut tok = self.lines.get(index).map(|line| line.first);
         while let Some(current) = tok {
             if bracket_level == 0 {
                 if current.is(Kind::KwEnum) {
@@ -206,8 +209,7 @@ fn separate_blocks<'a>(
         whitespaces: &whitespaces,
     };
     let mut index = 0;
-    while index < lines.len() {
-        let line = lines[index];
+    while let Some(line) = lines.get(index) {
         if line.in_pp_directive.get() {
             index += 1;
             continue;
@@ -218,9 +220,9 @@ fn separate_blocks<'a>(
             is_definition_block = true;
             let opening = separator.start_of_definition(index);
             if !separator.follows_other_opening(opening) {
-                separator.insert_replacement(opening, lines[opening], newline_count);
+                separator.insert_replacement(opening, newline_count);
             } else if is_never_style {
-                separator.insert_replacement(opening, lines[opening], u32::from(opening != 0));
+                separator.insert_replacement(opening, u32::from(opening != 0));
             }
             let mut tok = Some(line.first);
             while let Some(current) = tok
@@ -229,15 +231,16 @@ fn separate_blocks<'a>(
                 tok = current.nxt();
             }
             if tok.is_none() {
-                while index < lines.len() && lines[index].first.is_not(Kind::RBrace) {
-                    index += 1;
-                }
+                let rest = lines.iter().skip(index);
+                index += rest
+                    .take_while(|line| line.first.is_not(Kind::RBrace))
+                    .count();
             }
         } else if line.first.closes_scope() {
-            let Some(mut opening) = line
+            let Some((mut opening, mut opening_line)) = line
                 .matching_opening_block_line_index
                 .get()
-                .filter(|&opening| opening < lines.len())
+                .and_then(|opening| Some((opening, *lines.get(opening)?)))
             else {
                 index += 1;
                 continue;
@@ -246,38 +249,44 @@ fn separate_blocks<'a>(
                 index += 1;
                 continue;
             }
-            if opening > 0
-                && lines[opening].first.is(Kind::LBrace)
-                && lines[opening - 1].last().is_not(Kind::LBrace)
+            if opening_line.first.is(Kind::LBrace)
+                && let Some(before) = opening.checked_sub(1)
+                && let Some(line_before) = lines.get(before)
+                && line_before.last().is_not(Kind::LBrace)
             {
-                opening -= 1;
+                opening = before;
+                opening_line = line_before;
             }
-            if is_likely_definition(lines[opening], false) {
+            if is_likely_definition(opening_line, false) {
                 is_definition_block = true;
                 opening = separator.start_of_definition(opening);
-                let target = lines[opening];
                 if !separator.follows_other_opening(opening) {
-                    if target.first.is_not(Kind::LBrace) {
-                        separator.insert_replacement(opening, target, newline_count);
+                    if lines
+                        .get(opening)
+                        .is_some_and(|line| line.first.is_not(Kind::LBrace))
+                    {
+                        separator.insert_replacement(opening, newline_count);
                     }
                 } else if is_never_style {
-                    separator.insert_replacement(opening, target, u32::from(opening != 0));
+                    separator.insert_replacement(opening, u32::from(opening != 0));
                 }
             }
         }
 
-        if is_definition_block && index + 1 < lines.len() {
-            let mut opening = index + 1;
-            let target = lines[opening];
+        if is_definition_block && let Some(target) = lines.get(index + 1) {
             if !target.first.closes_scope() && !is_pp_conditional(target) {
+                let mut opening = index + 1;
                 while opening + 1 < lines.len() && separator.may_precede_definition(opening) {
                     opening += 1;
                 }
-                if !is_likely_definition(lines[opening], false) {
-                    separator.insert_replacement(index + 1, target, newline_count);
+                if lines
+                    .get(opening)
+                    .is_some_and(|line| !is_likely_definition(line, false))
+                {
+                    separator.insert_replacement(index + 1, newline_count);
                 }
             } else if is_never_style {
-                separator.insert_replacement(opening, target, 1);
+                separator.insert_replacement(index + 1, 1);
             }
         }
         index += 1;
