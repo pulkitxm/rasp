@@ -546,12 +546,15 @@ pub(super) fn write_declaration_until<'a>(
             value::write_verbatim_value(Span::new(value_start, value_end), f);
         } else if decl.value_is_raw && is_custom_property {
             // Text the typed grammar could not read (`--z: */;`, `--x: 1px !foo;`, // Scss `--x: // (\n);`):
-            // like a value if it has no braces and no `!`, else verbatim.
+            // like a value if it has no block and no `!`, else verbatim.
             let has_line_comment = value_text.contains('\n') && value_text.contains("//");
             let bound = tail_end_of(decl.span().end, true, f);
             let value_bound = decl.important.as_ref().map_or(bound, |mark| mark.span.start);
             let is_scss = f.options().variant == CssVariant::Scss;
-            if !value_text.contains(['{', '!'])
+            let has_braces =
+                value_text.match_indices('{').any(|(at, _)| !value_text[..at].ends_with('@'));
+            if !has_braces
+                && !value_text.contains('!')
                 && (!is_scss || !value_text.contains("//"))
                 && value_tree::write_value(
                     Span::new(value_start, value_bound),

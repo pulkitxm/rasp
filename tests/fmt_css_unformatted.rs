@@ -1832,3 +1832,12 @@ fn a_media_query_with_interpolations_is_printed_as_written() {
     check("a.less", "@media only screen and @phone-landscape and (max-width: @screen-lg-max) and (orientation: landscape) { a { b: c } }
 ");
 }
+
+#[test]
+fn a_less_interpolation_in_a_custom_property_is_no_block() {
+    check(
+        "a.less",
+        "a { --x: @{c}  .5; --y: a   @{b}; }
+",
+    );
+}
