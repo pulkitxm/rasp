@@ -162,7 +162,7 @@ const guide: CommandGuide = {
             ],
           },
         },
-        "The exit code is `0` when there are no errors, `1` when there are errors (or warnings with `--deny-warnings`), and `2` when the command cannot run, for example because the schema is invalid.",
+        "The exit code is `0` when there are no errors, `1` when there are errors (or warnings with `--deny-warnings`), and `2` when the command cannot run, for example because the schema is invalid, or because a `.env` file or the schema is a link to a file that does not exist.",
       ],
     },
     {

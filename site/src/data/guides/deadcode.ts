@@ -464,12 +464,12 @@ const guide: CommandGuide = {
               ["`1`", "Issues were found."],
               [
                 "`2`",
-                "rasp could not run: a path that does not exist, a config it cannot parse, or a file or folder it cannot read.",
+                "rasp could not run: a path that does not exist, a config it cannot parse, a file or folder it cannot read, or a `package.json` it cannot parse, because that file names what is in use.",
               ],
             ],
           },
         },
-        "With `--fix`, the report still lists what was found before the fix, rasp prints a line such as `rasp deadcode: removed 3 exports, 1 dependencies and 0 files` to stderr, and the exit code is `0`. A file or folder that rasp cannot read may use what looks unused, so `--fix` then removes nothing from that project, says so, and rasp exits `2`.",
+        "With `--fix`, the report still lists what was found before the fix, rasp prints a line such as `rasp deadcode: removed 3 exports, 1 dependencies and 0 files` to stderr, and the exit code is `0`. A file or folder that rasp cannot read may use what looks unused, so `--fix` then removes nothing from that project, says so, and rasp exits `2`. The same goes for a source file with a syntax error: rasp names it with the place of the error.",
       ],
     },
     {

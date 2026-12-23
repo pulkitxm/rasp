@@ -251,7 +251,7 @@ const guide: CommandGuide = {
             ],
             [
               "`json`",
-              "The whole report: score, categories, packs, engines and every finding with its category, the pack that turned the rule on and a fingerprint.",
+              "The whole report: score, categories, packs, engines and every finding with its category, the pack that turned the rule on and a fingerprint. `failed` lists what rasp could not read, and `skipped` each file it left out on purpose, such as a binary file, with its `path` and `reason`.",
             ],
             [
               "`sarif`",
@@ -277,7 +277,7 @@ const guide: CommandGuide = {
             ],
             [
               "`2`",
-              "A usage error, a pack that cannot be read, does not match the schema or extends itself, a lock that is missing or does not match, a pack index that cannot be fetched or verified, or an installed engine that failed to run.",
+              "A usage error, a pack that cannot be read, does not match the schema or extends itself, a lock that is missing or does not match, a pack index that cannot be fetched or verified, an installed engine that failed to run, or a file or folder that rasp cannot read. The score then says how many paths it leaves out.",
             ],
           ],
         },
