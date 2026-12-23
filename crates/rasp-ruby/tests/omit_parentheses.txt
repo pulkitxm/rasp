@@ -79,4 +79,3 @@ foo(:a).tap { |foo| foo }
 foo(:a) { |b| b }
 
 == offenses
-

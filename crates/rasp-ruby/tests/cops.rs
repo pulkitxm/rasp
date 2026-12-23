@@ -26,7 +26,7 @@ fn failures(config: &str, cases: &str) -> Vec<String> {
         .for_pwd()
         .unwrap();
     let mut failures = Vec::new();
-    for case in cases.strip_suffix('\n').unwrap().split("\n@@ ") {
+    for case in cases.split("\n@@ ") {
         let (cop, case) = case.trim_start_matches("@@ ").split_once('\n').unwrap();
         let (source, expected) = case.split_once("\n== offenses\n").unwrap();
         let (offenses, corrected) = expected

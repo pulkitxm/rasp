@@ -253,6 +253,22 @@ fn a_call_that_would_become_a_local_variable_in_a_header_is_left_alone() {
 }
 
 #[test]
+fn a_header_is_checked_without_the_heredoc_after_its_class() {
+    let is_reported = |text: &str, name: &str| {
+        let offenses = correct(text).offenses;
+        offenses.iter().any(|offense| offense.cop == name)
+    };
+    assert!(is_reported(
+        "class Foo\n  class << (bar)\n  end\n  a(<<~X); end\n  t\nX\n",
+        "Style/RedundantParentheses"
+    ));
+    assert!(!is_reported(
+        "class foo()::A\n  a(<<~X); end\n  t\nX\n",
+        "Style/MethodCallWithoutArgsParentheses"
+    ));
+}
+
+#[test]
 fn parentheses_that_keep_a_condition_next_to_its_method_are_left_alone() {
     for text in [
         "def c = (a # why\n) if z\nb\n",

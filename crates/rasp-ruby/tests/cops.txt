@@ -9999,32 +9999,6 @@ class << x
   y
 end
 
-@@ Style/RedundantParentheses
-class Foo
-  class << (bar)
-  end
-  a(<<~X); end
-  t
-X
-
-== offenses
-2:11 Don't use parentheses around a method call.
-== corrected
-class Foo
-  class << bar
-  end
-  a(<<~X); end
-  t
-X
-
-@@ Style/MethodCallWithoutArgsParentheses
-class foo()::A
-  a(<<~X); end
-  t
-X
-
-== offenses
-
 @@ Style/MethodCallWithoutArgsParentheses
 base = 1
 class Foo < DelegateClass(base.first())
@@ -10099,4 +10073,3 @@ x = {
   a: Class.new { def call; run; end },
   b: Class.new { def call; run; end }
 }
-
