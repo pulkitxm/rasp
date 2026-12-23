@@ -1,4 +1,3 @@
-use std::collections::BTreeMap;
 use std::io::{ErrorKind, Read as _};
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -42,8 +41,6 @@ impl std::fmt::Display for NotInstalled {
 }
 
 const TOOLS_DIR_HINT: &str = "set RASP_TOOLS_DIR to a writable directory";
-
-static FAILED_EARLY: Mutex<BTreeMap<&str, anyhow::Error>> = Mutex::new(BTreeMap::new());
 
 #[derive(Debug)]
 pub(crate) struct Tool {
@@ -137,22 +134,8 @@ impl Tool {
             })
     }
 
-    pub(crate) fn install_early(&self) {
-        if let Err(error) = self.binary() {
-            let mut failed = FAILED_EARLY.lock().unwrap_or_else(PoisonError::into_inner);
-            drop(failed.insert(self.name, error));
-        }
-    }
-
     pub(crate) fn binary(&self) -> Result<PathBuf> {
         static INSTALL: Mutex<()> = Mutex::new(());
-        let failed = FAILED_EARLY
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .remove(self.name);
-        if let Some(error) = failed {
-            return Err(error);
-        }
         if let Some(path) = std::env::var_os(self.env) {
             return Ok(PathBuf::from(path));
         }
@@ -327,27 +310,7 @@ mod tests {
     use std::io::{Error, ErrorKind};
     use std::time::Duration;
 
-    use super::{BUSY_RETRIES, FAILED_EARLY, NotInstalled, Tool, libc, retry_while_busy};
-
-    #[test]
-    fn the_first_use_of_a_tool_reports_why_it_could_not_be_installed_early() {
-        static TOOL: Tool = Tool {
-            name: "no-such-tool",
-            version: "1.0.0",
-            env: "RASP_NO_SUCH_TOOL",
-            assets: &[],
-        };
-        let failed = || FAILED_EARLY.lock().unwrap().contains_key(TOOL.name);
-        TOOL.install_early();
-        assert!(failed());
-        let error = TOOL.binary().unwrap_err();
-        assert!(error.is::<NotInstalled>(), "{error:#}");
-        assert!(
-            format!("{error:#}").contains("no official build"),
-            "{error:#}"
-        );
-        assert!(!failed());
-    }
+    use super::{BUSY_RETRIES, libc, retry_while_busy};
 
     fn counted<T>(
         attempts: &Cell<u32>,

@@ -12,6 +12,8 @@ use serde::Serialize;
 use serde::de::DeserializeOwned;
 use twox_hash::{XxHash3_64, XxHash3_128};
 
+use crate::tools::tool_key::Namespace;
+
 mod stamp;
 mod table;
 
@@ -396,10 +398,17 @@ impl Stored {
 type FreshShard = Mutex<HashMap<String, Fresh>>;
 
 #[derive(Debug)]
+struct Late {
+    namespace: Namespace,
+    value: OnceLock<Option<u128>>,
+}
+
+#[derive(Debug)]
 pub(crate) struct ResultCache {
     dir: Option<PathBuf>,
     root: PathBuf,
     namespace: u128,
+    late: Option<Late>,
     stored: OnceLock<Stored>,
     fresh: Box<[FreshShard]>,
     any_fresh: AtomicBool,
@@ -461,6 +470,7 @@ impl ResultCache {
             dir,
             root,
             namespace,
+            late: None,
             stored: OnceLock::new(),
             fresh: (0..FRESH_SHARDS).map(|_| Mutex::default()).collect(),
             any_fresh: AtomicBool::new(false),
@@ -480,6 +490,30 @@ impl ResultCache {
             return Self::off();
         };
         Self::new(Some(dir), root.to_path_buf(), namespace)
+    }
+
+    pub(crate) fn of_tools(root: &Path, tool: &str, namespace: Namespace) -> Self {
+        Self::open(root, tool, 0).keyed_by(namespace)
+    }
+
+    fn keyed_by(mut self, namespace: Namespace) -> Self {
+        if let Some(namespace) = namespace.value() {
+            self.namespace = namespace;
+        } else {
+            self.late = Some(Late {
+                namespace,
+                value: OnceLock::new(),
+            });
+        }
+        self
+    }
+
+    fn namespace_to_store(&self, looked_up: u128) -> Option<u128> {
+        let Some(late) = &self.late else {
+            return Some(looked_up);
+        };
+        let value = *late.value.get_or_init(|| late.namespace.value());
+        Some(looked_up ^ self.namespace ^ value?)
     }
 
     #[cfg(test)]
@@ -700,13 +734,16 @@ impl ResultCache {
         let Ok(payload) = serde_json::to_vec(value) else {
             return;
         };
+        let Some(namespace) = self.namespace_to_store(pending.namespace) else {
+            return;
+        };
         self.remember(
             pending.hash,
             pending.rel,
             Fresh {
                 stamp: pending.stamp,
                 content: pending.content,
-                namespace: pending.namespace,
+                namespace,
                 payload: payload.into(),
                 used: now_secs(),
             },

@@ -6,7 +6,7 @@ use crate::cache::{Lookup, Pending, ResultCache};
 use crate::config::FmtConfig;
 use crate::engine::read_bytes;
 use crate::tools::settings_keys::{Nearest, OfFolder, SettingsKeys, Sources};
-use crate::tools::tool_key::Key;
+use crate::tools::tool_key::{Key, Namespace};
 use crate::tools::{self, Formatter, project_formatter};
 
 pub(super) struct Caches {
@@ -44,7 +44,7 @@ impl Caches {
             .into_iter()
             .filter_map(|(formatter, paths)| {
                 let namespace = namespace(formatter, root, &paths, config)?;
-                let results = ResultCache::open(root, &name(formatter), namespace);
+                let results = ResultCache::of_tools(root, &name(formatter), namespace);
                 let settings = SettingsKeys::from(sources(formatter, config));
                 results.enabled().then_some((formatter, results, settings))
             })
@@ -188,7 +188,7 @@ fn namespace(
     root: &Path,
     files: &[PathBuf],
     config: &FmtConfig,
-) -> Option<u128> {
+) -> Option<Namespace> {
     let mut key = Key::new(format!("{formatter:?}\n{config:?}"));
     match formatter {
         Formatter::Shfmt => {

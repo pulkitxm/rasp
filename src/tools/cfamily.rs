@@ -310,7 +310,7 @@ fn open_cache(root: &Path, files: &[PathBuf], options: &CppLint, base: &[String]
     }
     key.finish("lint-clang-tidy", |_, _| false)
         .map_or_else(ResultCache::off, |namespace| {
-            ResultCache::open(root, "lint-clang-tidy", namespace)
+            ResultCache::of_tools(root, "lint-clang-tidy", namespace)
         })
 }
 

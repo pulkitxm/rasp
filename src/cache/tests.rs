@@ -1,7 +1,7 @@
 use std::path::Path;
 use std::time::{Duration, SystemTime};
 
-use super::{Computed, ResultCache};
+use super::{Computed, Namespace, ResultCache};
 
 fn compute(cache: &ResultCache, path: &Path, calls: &mut usize) -> Option<String> {
     cache.get_or_compute(path, "a.txt", |bytes| {
@@ -524,4 +524,34 @@ fn a_save_that_writes_checks_the_cap_at_most_once_an_hour() {
         stamp,
         "not again within the hour"
     );
+}
+
+#[test]
+fn results_are_kept_when_their_tool_is_installed_during_the_run() {
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("a.txt");
+    let store = dir.path().join("store");
+    let tool = dir.path().join("tool");
+    std::fs::write(&file, "one").unwrap();
+    age(&file);
+    let open =
+        || ResultCache::at(store.clone(), 0).keyed_by(Namespace::with_tools(7, vec![tool.clone()]));
+    let mut calls = 0;
+    for run in 1..=2 {
+        let cache = open();
+        _ = compute(&cache, &file, &mut calls);
+        cache.save().unwrap();
+        assert_eq!(calls, run, "nothing is kept while the tool is missing");
+    }
+    let first = open();
+    std::fs::write(&tool, "version 1").unwrap();
+    _ = compute(&first, &file, &mut calls);
+    first.save().unwrap();
+    assert_eq!(calls, 3);
+    let second = open();
+    _ = compute(&second, &file, &mut calls);
+    assert_eq!(calls, 3, "the run that installed the tool is remembered");
+    std::fs::write(&tool, "version two").unwrap();
+    _ = compute(&open(), &file, &mut calls);
+    assert_eq!(calls, 4, "another tool gives other results");
 }

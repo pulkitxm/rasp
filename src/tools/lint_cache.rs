@@ -8,7 +8,7 @@ use twox_hash::XxHash3_128;
 
 use super::SettingsKeys;
 use super::managed::Tool;
-use super::tool_key::Key;
+use super::tool_key::{Key, Namespace};
 use super::{Found, Linter, actions, docker, kotlin, links, shell};
 use crate::cache::{Lookup, Pending, ResultCache};
 
@@ -221,7 +221,7 @@ pub(crate) fn prepare(
     let Some(namespace) = namespace(root, linter, &policy, &files, settings) else {
         return Prepared::uncached(files);
     };
-    let results = ResultCache::open(root, &format!("lint-{}", linter.tool()), namespace);
+    let results = ResultCache::of_tools(root, &format!("lint-{}", linter.tool()), namespace);
     if !results.enabled() {
         return Prepared::uncached(files);
     }
@@ -276,7 +276,7 @@ fn namespace(
     policy: &Policy,
     files: &[PathBuf],
     settings: &str,
-) -> Option<u128> {
+) -> Option<Namespace> {
     let mut key = Key::new(settings.to_owned());
     for tool in &policy.tools {
         key.tool(tool)?;

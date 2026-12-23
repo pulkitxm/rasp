@@ -7,8 +7,32 @@ use twox_hash::XxHash3_128;
 
 use super::managed::Tool;
 
+#[derive(Debug)]
+pub(crate) struct Namespace {
+    without_tools: u128,
+    tools: Vec<PathBuf>,
+}
+
+impl Namespace {
+    #[cfg(test)]
+    pub(crate) const fn with_tools(without_tools: u128, tools: Vec<PathBuf>) -> Self {
+        Self {
+            without_tools,
+            tools,
+        }
+    }
+
+    pub(crate) fn value(&self) -> Option<u128> {
+        self.tools.iter().try_fold(self.without_tools, |key, tool| {
+            let part = format!("{key:x} {}", stamp(tool)?);
+            Some(XxHash3_128::oneshot(part.as_bytes()))
+        })
+    }
+}
+
 pub(crate) struct Key {
     parts: Vec<String>,
+    tools: Vec<PathBuf>,
     candidates: BTreeSet<PathBuf>,
 }
 
@@ -16,6 +40,7 @@ impl Key {
     pub(crate) fn new(settings: String) -> Self {
         Self {
             parts: vec![settings],
+            tools: Vec::new(),
             candidates: BTreeSet::new(),
         }
     }
@@ -26,11 +51,11 @@ impl Key {
     }
 
     pub(crate) fn tool(&mut self, tool: &Tool) -> Option<()> {
-        tool.install_early();
         let path = std::env::var_os(tool.env)
             .map(PathBuf::from)
             .or_else(|| tool.installed_path().ok())?;
-        self.part(stamp(&path))
+        self.tools.push(path);
+        Some(())
     }
 
     pub(crate) fn binary(&mut self, path: &Path) -> Option<()> {
@@ -158,7 +183,7 @@ impl Key {
         mut self,
         name: &str,
         reject: impl Fn(&Path, &[u8]) -> bool,
-    ) -> Option<u128> {
+    ) -> Option<Namespace> {
         for candidate in std::mem::take(&mut self.candidates) {
             if let Ok(bytes) = std::fs::read(&candidate) {
                 if reject(&candidate, &bytes) {
@@ -172,7 +197,10 @@ impl Key {
             }
         }
         let parts: Vec<&str> = self.parts.iter().map(String::as_str).collect();
-        Some(crate::cache::namespace(name, &parts))
+        Some(Namespace {
+            without_tools: crate::cache::namespace(name, &parts),
+            tools: self.tools,
+        })
     }
 }
 
