@@ -30,7 +30,7 @@ pub(super) fn check(sources: &Sources<'_>, reports: &mut Reports) {
     sources.report_commands(reports, "DL3030", |command| {
         command.is(&["yum"])
             && command.has_any(&["groupinstall", "install", "localinstall"])
-            && !command.has_flag(&["y", "assumeyes"])
+            && !command.has_flag(&["assumeyes", "y"])
     });
     sources.report_commands(reports, "DL3034", |command| {
         command.is(&["zypper"])
@@ -54,7 +54,7 @@ pub(super) fn check(sources: &Sources<'_>, reports: &mut Reports) {
     sources.report_commands(reports, "DL3038", |command| {
         command.is(&DNF)
             && command.has_any(&["groupinstall", "install", "localinstall"])
-            && !command.has_flag(&["y", "assumeyes"])
+            && !command.has_flag(&["assumeyes", "y"])
     });
     versions(sources, reports);
     caches(sources, reports);
@@ -109,7 +109,7 @@ fn caches(sources: &Sources<'_>, reports: &mut Reports) {
         let zypper_mounted = step.mounts_cache(|target| target.starts_with("/var/cache/zypp"));
         if !zypper_mounted
             && keeps(step, is_zypper_install, |command| {
-                command.is(&["zypper"]) && command.has_any(&["clean", "cc"])
+                command.is(&["zypper"]) && command.has_any(&["cc", "clean"])
             })
         {
             reports.push(("DL3036", step.line));
@@ -147,7 +147,7 @@ fn cleans(command: &Command, name: &str) -> bool {
 
 fn removes(command: &Command, folder: &str) -> bool {
     command.is(&["rm"])
-        && command.has_flag(&["r", "R", "recursive"])
+        && command.has_flag(&["R", "r", "recursive"])
         && command.arguments.iter().any(|word| {
             word.strip_prefix(folder)
                 .is_some_and(|rest| matches!(rest, "" | "/" | "/*"))
@@ -169,7 +169,7 @@ fn apt_pinned(command: &Command) -> bool {
 fn apt_answers(command: &Command) -> bool {
     let quiet = command.flags().filter(|flag| flag == "q").count();
     let long_quiet = command.flags().filter(|flag| flag == "quiet").count();
-    command.has_flag(&["y", "yes", "assume-yes"])
+    command.has_flag(&["assume-yes", "y", "yes"])
         || quiet == 2
         || long_quiet == 2
         || command.arguments.iter().any(|word| word == "-q=2")
@@ -180,7 +180,7 @@ fn keeps_apt_lists(step: &RunStep<'_>) -> bool {
         .commands
         .list
         .iter()
-        .any(|command| command.is(&["apt-get", "apt"]) && command.has("update"));
+        .any(|command| command.is(&["apt", "apt-get"]) && command.has("update"));
     let lists = step.mounts_cache(|target| target.starts_with("/var/lib/apt/lists"));
     let both = step.mounts_cache(|target| target.trim_end_matches('/') == "/var/lib/apt")
         && step.mounts_cache(|target| target.trim_end_matches('/') == "/var/cache/apt");
@@ -189,7 +189,7 @@ fn keeps_apt_lists(step: &RunStep<'_>) -> bool {
         && !both
         && !step.commands.list.iter().any(|command| {
             removes(command, "/var/lib/apt/lists")
-                || command.is(&["apt-get", "apt"]) && command.has_any(&["dist-clean", "distclean"])
+                || command.is(&["apt", "apt-get"]) && command.has_any(&["dist-clean", "distclean"])
         })
 }
 
@@ -199,7 +199,7 @@ fn is_apk_add(command: &Command) -> bool {
 
 fn apk_pinned(command: &Command) -> bool {
     command
-        .plain_without(&["t", "virtual", "X", "repository"])
+        .plain_without(&["X", "repository", "t", "virtual"])
         .into_iter()
         .filter(|word| *word != "add")
         .all(|package| package.contains(['=', '~', '>', '<']) || has_extension(package, "apk"))
@@ -261,13 +261,13 @@ fn dnf_pinned(command: &Command, known: &[&str]) -> bool {
 }
 
 fn is_zypper_install(command: &Command) -> bool {
-    command.is(&["zypper"]) && command.has_any(&["install", "in"])
+    command.is(&["zypper"]) && command.has_any(&["in", "install"])
 }
 
 fn zypper_pinned(command: &Command) -> bool {
     command
         .plain()
         .into_iter()
-        .filter(|word| !matches!(*word, "install" | "in"))
+        .filter(|word| !matches!(*word, "in" | "install"))
         .all(|package| package.contains(['=', '>', '<']) || has_extension(package, "rpm"))
 }

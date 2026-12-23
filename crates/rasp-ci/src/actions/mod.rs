@@ -35,6 +35,7 @@ pub struct Analysis {
     ignored: Vec<regex::Regex>,
     inputs: Vec<Input>,
     budget: Budget,
+    parsed: bool,
 }
 
 fn yaml_report(error: &YamlError) -> Report {
@@ -72,7 +73,14 @@ pub fn analyze(
             inputs = outcome.inputs;
             reports
         });
+    if checked
+        .as_ref()
+        .is_err_and(|error| *error == yaml::too_deep())
+    {
+        budget.note_depth();
+    }
     Analysis {
+        parsed: checked.is_ok(),
         reports: checked.unwrap_or_else(|error| vec![yaml_report(&error)]),
         budget,
         embedded,
@@ -179,9 +187,17 @@ impl Analysis {
             .extend(self.embedded.shell.reports(issues, &self.budget));
         self.reports
             .extend(self.embedded.python.reports(python, &self.budget));
-        self.reports
-            .retain(|report| !self.ignored.iter().any(|re| re.is_match(&report.message)));
-        let unchecked = self.budget.is_spent().then_some(Unchecked::Workflow);
+        self.reports.retain(|report| {
+            !self.parsed || !self.ignored.iter().any(|re| re.is_match(&report.message))
+        });
+        let limits = [
+            (self.budget.is_spent(), Unchecked::Workflow),
+            (self.budget.is_too_deep(), Unchecked::Nesting),
+        ];
+        let unchecked = limits
+            .into_iter()
+            .filter_map(|(passed, limit)| passed.then_some(limit))
+            .collect();
         self.reports
             .sort_by(|a, b| (a.line, a.column, &a.message).cmp(&(b.line, b.column, &b.message)));
         self.reports
@@ -203,7 +219,7 @@ impl Analysis {
             .collect();
         Checked {
             findings,
-            unchecked: unchecked.into_iter().collect(),
+            unchecked,
         }
     }
 }

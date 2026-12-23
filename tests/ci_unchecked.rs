@@ -1,12 +1,14 @@
-#![cfg(unix)]
-
 use std::fmt::Write as _;
-use std::os::unix::fs::PermissionsExt as _;
 use std::path::{Path, PathBuf};
 use std::process::Command;
+#[cfg(unix)]
 use std::time::{Duration, Instant};
 
-const QUIET: &str = "echo '[]'\n";
+const QUIET: &str = if cfg!(windows) {
+    "echo []\r\n"
+} else {
+    "echo '[]'\n"
+};
 const DOCKERFILE: &str = "FROM debian:12\nRUN make\n";
 const WORKFLOW: &str =
     "on: push\njobs:\n  a:\n    runs-on: ubuntu-latest\n    steps:\n      - run: make\n";
@@ -22,10 +24,21 @@ struct Run {
     stderr: String,
 }
 
+#[cfg(unix)]
+fn allow(path: &Path, mode: u32) {
+    use std::os::unix::fs::PermissionsExt as _;
+    std::fs::set_permissions(path, std::fs::Permissions::from_mode(mode)).unwrap();
+}
+
+#[cfg(not(unix))]
+fn allow(path: &Path, _mode: u32) {
+    assert!(path.is_file());
+}
+
 impl Project {
     fn new(files: &[(&str, &str)]) -> Self {
         let dir = tempfile::tempdir().unwrap();
-        let root = dir.path().canonicalize().unwrap();
+        let root = dunce::canonicalize(dir.path()).unwrap();
         for (rel, text) in [&[(".git/HEAD", "ref: refs/heads/main\n")], files].concat() {
             let path = root.join(rel);
             std::fs::create_dir_all(path.parent().unwrap()).unwrap();
@@ -35,9 +48,14 @@ impl Project {
     }
 
     fn lint(&self, shellcheck: &str, args: &[&str]) -> Run {
-        let tool = self.root.join(".git/shellcheck");
-        std::fs::write(&tool, format!("#!/bin/sh\n{shellcheck}")).unwrap();
-        std::fs::set_permissions(&tool, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let (name, start) = if cfg!(windows) {
+            ("shellcheck.cmd", "@echo off\r\n")
+        } else {
+            ("shellcheck", "#!/bin/sh\n")
+        };
+        let tool = self.root.join(".git").join(name);
+        std::fs::write(&tool, format!("{start}{shellcheck}")).unwrap();
+        allow(&tool, 0o755);
         self.lint_with(&tool, args)
     }
 
@@ -92,6 +110,7 @@ fn checked_files_pass() {
     assert_eq!(run.code, Some(0), "{}{}", run.stdout, run.stderr);
 }
 
+#[cfg(unix)]
 #[test]
 fn a_file_that_cannot_be_read_fails_the_run() {
     for (file, tool) in [
@@ -101,8 +120,10 @@ fn a_file_that_cannot_be_read_fails_the_run() {
     ] {
         let project = Project::new(&[(file, DOCKERFILE), ("Dockerfile", DOCKERFILE)]);
         let path = project.root.join(file);
-        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o000)).unwrap();
+        allow(&path, 0o000);
         if std::fs::read(&path).is_ok() {
+            let user = Command::new("id").arg("-u").output().unwrap();
+            assert_eq!(user.stdout, b"0\n", "only root reads every file");
             return;
         }
         project.assert_fails(QUIET, &format!("{tool} could not lint {file}: "));
@@ -123,6 +144,7 @@ fn a_broken_config_fails_the_run() {
     project.assert_fails(QUIET, "hadolint failed: ");
 }
 
+#[cfg(unix)]
 #[test]
 fn a_script_over_the_time_limit_fails_the_run() {
     let hangs = "for file; do case $file in /*) grep -q HANG \"$file\" && sleep 60 ;; esac; done\necho '[]'\n";
@@ -144,6 +166,7 @@ fn a_script_over_the_time_limit_fails_the_run() {
     }
 }
 
+#[cfg(unix)]
 #[test]
 fn scripts_without_a_working_shellcheck_fail_the_run_and_name_every_file() {
     let project = Project::new(&[
@@ -161,6 +184,68 @@ fn scripts_without_a_working_shellcheck_fail_the_run_and_name_every_file() {
     }
     let missing = project.lint_with(&project.root.join("none"), &[]);
     assert_eq!(missing.code, Some(2), "{}", missing.stderr);
+    for named in ["Dockerfile, b/Dockerfile: ", ".github/workflows/a.yml: "] {
+        assert!(missing.stderr.contains(named), "{}", missing.stderr);
+    }
+}
+
+#[test]
+fn a_file_that_cannot_be_parsed_fails_the_run_even_without_its_rule() {
+    let rules = "[rules]\n\"hadolint/DL1000\" = \"off\"\n\"actionlint/syntax-check\" = \"off\"\n";
+    for (file, text) in [
+        ("Dockerfile", "FROM debian:12\nRUNS make\n"),
+        (".github/workflows/a.yml", "on: push\njobs: [\n"),
+    ] {
+        let project = Project::new(&[
+            ("rasp.toml", rules),
+            (".hadolint.yaml", "ignored: [DL1000]\n"),
+            (
+                ".github/actionlint.yaml",
+                "paths: {'**': {ignore: ['.*']}}\n",
+            ),
+            (file, text),
+        ]);
+        for _ in 1..=2 {
+            let run = project.lint(QUIET, &[]);
+            assert_eq!(run.code, Some(1), "{}{}", run.stdout, run.stderr);
+            assert!(run.stdout.contains(file), "{}", run.stdout);
+        }
+        for level in [
+            "[rules]\nhadolint = \"off\"\nactionlint = \"off\"\n",
+            "[[overrides]]\nfiles = [\"**/*\"]\n[overrides.rules]\nhadolint = \"off\"\nactionlint = \"off\"\n",
+        ] {
+            std::fs::write(project.root.join("rasp.toml"), level).unwrap();
+            let run = project.lint(QUIET, &[]);
+            assert_eq!(run.code, Some(0), "{}{}", run.stdout, run.stderr);
+        }
+    }
+}
+
+#[test]
+fn text_that_is_nested_too_deeply_fails_the_run_even_without_its_rule() {
+    let deep = |count: usize, open: &str, close: &str| {
+        format!("{}1{}", open.repeat(count), close.repeat(count))
+    };
+    let list = format!("env:\n  A: {}\n{WORKFLOW}", deep(250, "[", "]"));
+    let step = |value: &str| WORKFLOW.replace("run: make", &format!("run: make {value}"));
+    let expression = step(&format!("${{{{ {} }}}}", deep(120, "(", ")")));
+    let json = step(&format!(
+        "${{{{ fromJSON('{}')[0] }}}}",
+        deep(300, "[", "]")
+    ));
+    for text in [list, expression, json] {
+        let project = Project::new(&[
+            (
+                "rasp.toml",
+                "[rules]\n\"actionlint/syntax-check\" = \"off\"\n\"actionlint/expression\" = \"off\"\n",
+            ),
+            (".github/workflows/a.yml", &text),
+        ]);
+        project.assert_fails(
+            QUIET,
+            "actionlint could not lint .github/workflows/a.yml: its YAML, an expression or a JSON text is nested too deeply to be checked",
+        );
+    }
 }
 
 #[test]
@@ -236,6 +321,7 @@ fn a_workflow_that_expands_without_end_fails_the_run_even_without_its_rule() {
     );
 }
 
+#[cfg(unix)]
 fn many_runs(count: usize) -> String {
     let mut source = String::from("FROM debian:12\n");
     for index in 0..count {
@@ -244,12 +330,15 @@ fn many_runs(count: usize) -> String {
     source
 }
 
+#[cfg(unix)]
 #[test]
 fn the_scripts_of_one_file_share_a_time_limit() {
+    let small = many_runs(100).replace("make", "echo");
     let project = Project::new(&[
         ("rasp.toml", "[limits]\ntimeout = 1\n"),
         ("Dockerfile", &many_runs(64 * 80)),
-        ("b/Dockerfile", "FROM debian:12\nRUN echo b\n"),
+        ("b/Dockerfile", &small),
+        ("c/Dockerfile", "FROM debian:12\nRUN make 1\n"),
     ]);
     let started = Instant::now();
     let run = project.lint("sleep 0.8\necho '[]'\n", &[]);
@@ -262,10 +351,13 @@ fn the_scripts_of_one_file_share_a_time_limit() {
         ),
         "{shown}"
     );
-    assert!(!run.stderr.contains("b/Dockerfile"), "{shown}");
+    for other in ["b/Dockerfile", "c/Dockerfile"] {
+        assert!(!run.stderr.contains(other), "{shown}");
+    }
     assert!(!run.stderr.contains("timed out"), "{shown}");
 }
 
+#[cfg(unix)]
 #[test]
 fn a_file_within_the_shared_time_limit_passes() {
     let project = Project::new(&[

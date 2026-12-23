@@ -162,5 +162,5 @@ fn extracts(command: &Command) -> bool {
         "unxz",
         "unzip",
         "zcat",
-    ]) || command.is(&["tar"]) && command.has_flag(&["x", "extract", "get"])
+    ]) || command.is(&["tar"]) && command.has_flag(&["extract", "get", "x"])
 }

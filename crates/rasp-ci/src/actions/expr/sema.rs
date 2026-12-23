@@ -756,6 +756,7 @@ impl<'a> Sema<'a> {
                         );
                     }
                     Err(JsonFault::TooDeep) => {
+                        self.budget.note_depth();
                         _ = self.error(
                             literal,
                             "JSON string passed to fromJSON() is nested too deeply to be checked"

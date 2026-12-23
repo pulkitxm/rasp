@@ -25,6 +25,7 @@ pub enum Unchecked {
     Commands { runs: usize, line: usize },
     Scripts { runs: usize, line: usize },
     Workflow,
+    Nesting,
 }
 
 #[derive(Debug, Clone, Default)]
@@ -46,6 +47,9 @@ impl std::fmt::Display for Unchecked {
             ),
             Self::Workflow => f.write_str(
                 "it is too large to check completely, because its aliases, lists and expressions expand to more work than one file may take",
+            ),
+            Self::Nesting => f.write_str(
+                "its YAML, an expression or a JSON text is nested too deeply to be checked",
             ),
         }
     }

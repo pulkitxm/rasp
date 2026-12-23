@@ -1,4 +1,4 @@
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::process::Output;
 use std::sync::OnceLock;
@@ -10,7 +10,6 @@ use rasp_ci::Severity;
 use rasp_ci::shell::{Dialect, Issue, Script};
 use serde::Deserialize;
 
-use super::managed::NotInstalled;
 use super::shell::SHELLCHECK;
 use super::{Crashed, FileFailure, ScriptsUnchecked, cannot_run, cores, run_bounded, tool_command};
 use crate::child::{Limits, Stopped, timed_output};
@@ -40,6 +39,7 @@ struct Job<'a> {
     task: Task<'a>,
     path: PathBuf,
     files: Vec<usize>,
+    uses: Vec<usize>,
 }
 
 fn batches<'a, 'j>(mut jobs: &'j [Job<'a>]) -> Vec<&'j [Job<'a>]> {
@@ -95,14 +95,15 @@ impl Clock {
 
     fn charge(&self, jobs: &[Job<'_>], time: Duration) {
         let nanos = u64::try_from(time.as_nanos()).unwrap_or(u64::MAX);
-        let shares = jobs.iter().map(|job| job.files.len()).sum::<usize>().max(1);
-        let share = nanos.div_ceil(u64::try_from(shares).unwrap_or(u64::MAX));
-        for spent in jobs
-            .iter()
-            .flat_map(|job| &job.files)
-            .filter_map(|file| self.spent.get(*file))
-        {
-            _ = spent.fetch_add(share, Ordering::Relaxed);
+        let Some((first, others)) = jobs.split_first() else {
+            return;
+        };
+        for file in &first.files {
+            if others.iter().all(|job| job.files.contains(file))
+                && let Some(spent) = self.spent.get(*file)
+            {
+                _ = spent.fetch_add(nanos, Ordering::Relaxed);
+            }
         }
     }
 }
@@ -219,9 +220,6 @@ impl Shellcheck<'_> {
         let unchecked = (!paths.is_empty()).then(|| {
             let cause =
                 cause.unwrap_or_else(|| anyhow::anyhow!("shellcheck gave no answer for them"));
-            if cause.is::<NotInstalled>() {
-                return cause;
-            }
             cause.context(ScriptsUnchecked {
                 tool: SHELLCHECK.name,
                 paths,
@@ -261,15 +259,20 @@ impl Shellcheck<'_> {
             anyhow::Ok(path)
         };
         let mut jobs = Vec::new();
-        for (index, (task, uses)) in uses.iter().enumerate() {
-            let mut files: Vec<usize> = uses.iter().map(|(_, file)| *file).collect();
+        for (index, (task, uses)) in uses.into_iter().enumerate() {
+            let (uses, mut files): (Vec<usize>, Vec<usize>) = uses.into_iter().unzip();
             files.dedup();
             jobs.push(Job {
-                task: *task,
-                path: write(index.to_string(), *task)?,
+                task,
+                path: write(index.to_string(), task)?,
                 files,
+                uses,
             });
         }
+        jobs.sort_by(|a, b| {
+            let left = (a.task.dialect, a.task.excluded, a.files.first());
+            left.cmp(&(b.task.dialect, b.task.excluded, b.files.first()))
+        });
         let harmless = Task {
             dialect: jobs.first().and_then(|job| job.task.dialect),
             excluded: &[],
@@ -282,6 +285,7 @@ impl Shellcheck<'_> {
                 task: harmless,
                 path: write("harmless".to_owned(), harmless)?,
                 files: Vec::new(),
+                uses: Vec::new(),
             },
             works: OnceLock::new(),
         };
@@ -296,8 +300,8 @@ impl Shellcheck<'_> {
             answers.extend(ended.answers);
             cause = cause.or(ended.cause);
         }
-        for (uses, answer) in uses.values().zip(answers) {
-            for (index, _) in uses {
+        for (job, answer) in jobs.iter().zip(answers) {
+            for index in &job.uses {
                 if let Some(slot) = checked.get_mut(*index) {
                     slot.clone_from(&answer);
                 }
@@ -325,10 +329,7 @@ impl Shellcheck<'_> {
         let left = jobs.iter().filter_map(|job| clock.left(job)).max();
         let limits = Limits::per_batch(jobs.len());
         let (result, time) = self.run(jobs, left);
-        let owners: BTreeSet<usize> = jobs.iter().flat_map(|job| &job.files).copied().collect();
-        if result.is_ok() || jobs.len() == 1 || owners.len() == 1 {
-            clock.charge(jobs, time);
-        }
+        clock.charge(jobs, time);
         let error = match result {
             Ok(issues) => {
                 return Answers {
@@ -419,6 +420,11 @@ impl Shellcheck<'_> {
         }
         let comments: Vec<Comment> = serde_json::from_slice(&output.stdout)
             .map_err(|_| Crashed("shellcheck printed invalid JSON".to_owned()))?;
+        if comments.is_empty() && output.status.code() == Some(1) {
+            bail!(Crashed(
+                "shellcheck found problems but printed none".to_owned()
+            ));
+        }
         let mut issues = vec![Vec::new(); jobs.len()];
         for comment in comments {
             let own = jobs.iter().position(|job| job.path == comment.file);

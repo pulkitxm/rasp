@@ -541,6 +541,37 @@ fn configured(config: &Config, rule: &str) -> bool {
     named(config, rule) || named(config, family)
 }
 
+fn is_turned_off(root: &Path, config: &Config, plan: &Plan, file: &Path) -> bool {
+    let Some(tool) = linter(file)
+        .filter(|linter| linter.is_built_in())
+        .map(Linter::tool)
+    else {
+        return false;
+    };
+    let mut rules = config
+        .rules
+        .keys()
+        .chain(config.overrides.iter().flat_map(|o| o.rules.keys()));
+    named(config, tool)
+        && plan.engine_level(tool, &engine::relative(root, file)) == Severity::Off
+        && !rules.any(|rule| {
+            rule.split_once('/')
+                .is_some_and(|(family, _)| family == tool)
+        })
+}
+
+impl Found {
+    fn unparsed_by(&self) -> Option<&'static str> {
+        match self.rule.as_str() {
+            "hadolint/DL1000" => Some("hadolint"),
+            "actionlint/syntax-check" if self.message.starts_with("could not parse as YAML: ") => {
+                Some("actionlint")
+            }
+            _ => None,
+        }
+    }
+}
+
 fn reported_rule(config: &Config, rule: String) -> String {
     let Some((family, names)) = rule
         .split_once('/')
@@ -1068,12 +1099,17 @@ pub(crate) fn lint(
     );
     let mut failures = Vec::new();
     let before = if fix { digests(files) } else { HashMap::new() };
-    let mut found = collect(root, config, files, options, jobs, &mut failures);
+    let checked: Vec<PathBuf> = files
+        .iter()
+        .filter(|file| !is_turned_off(root, config, &plan, file))
+        .cloned()
+        .collect();
+    let mut found = collect(root, config, &checked, options, jobs, &mut failures);
     if fix {
         write_fixes(root, &mut found, &before, &mut outcome, &mut unfixed);
         if outcome.files_fixed > 0 {
             failures.clear();
-            found = collect(root, config, files, options, jobs, &mut failures);
+            found = collect(root, config, &checked, options, jobs, &mut failures);
         }
     }
     let broken: Vec<Linter> = failures.iter().map(|(linter, _)| *linter).collect();
@@ -1098,11 +1134,17 @@ pub(crate) fn lint(
     let mut texts: BTreeMap<String, (String, LineIndex)> = BTreeMap::new();
     for mut item in found {
         item.rule = reported_rule(config, item.rule);
-        let severity = if configured(config, &item.rule) {
+        let mut severity = if configured(config, &item.rule) {
             plan.engine_level(&item.rule, &item.path)
         } else {
             item.severity
         };
+        if severity == Severity::Off
+            && let Some(tool) = item.unparsed_by()
+            && !(named(config, tool) && plan.engine_level(tool, &item.path) == Severity::Off)
+        {
+            severity = item.severity;
+        }
         if severity == Severity::Off {
             continue;
         }

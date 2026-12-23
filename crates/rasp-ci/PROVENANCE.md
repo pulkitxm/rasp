@@ -10,7 +10,7 @@ The sources are:
 - **README**: the [README of hadolint](https://github.com/hadolint/hadolint#readme), which documents its configuration file, environment variables and comments. It is the manual of the program and holds none of its source code.
 - **Help**: the `--help` text and the manual of the program that a rule is about, such as `pip install --help`.
 
-Lists of words whose order does not matter are sorted, so their order carries nothing over from another project. The order matters in the tables of `mounts.rs` and `parser.rs`, where a longer name must come before its beginning.
+Lists of words whose order does not matter are sorted, so their order carries nothing over from another project. The order matters where a longer word must come before its beginning: in the tables of `mounts.rs` and `parser.rs` and for the operators in `script/`.
 
 ## Deleted lists
 
@@ -42,7 +42,7 @@ The other lists were then traced one by one. These had no public source and were
 | DL3007 | Messages | `latest`: Messages |
 | DL3008 | Messages, Output                                      | options with a value: Output for the options in the manual of apt-get                                                                    |
 | DL3009 | Messages, Output                                      | folders: the manual of apt-get; `dist-clean`: the manual, Output                                                                         |
-| DL3010 | Reference: `ADD` unpacks archives, Output | endings: the formats that `ADD` unpacks, Reference, with the short names in the manual of GNU tar; programs: Output for the programs of gzip, bzip2, xz, ncompress, unzip and tar; `-x`, `--extract`, `--get`: the manual of tar |
+| DL3010 | Reference: `ADD` unpacks archives, Output | endings: the formats that `ADD` unpacks, Reference, with the short names in the manual of GNU tar, as far as Output reports them; programs: Output for the programs of gzip, bzip2, xz, ncompress, unzip and tar; `-x`, `--extract`, `--get`: the manual of tar |
 | DL3011 | Messages, which name the range                        | none                                                                                                                                     |
 | DL3012 | Reference: `HEALTHCHECK`                              | none                                                                                                                                     |
 | DL3013 | Messages, Output | options: Help and the installed pip; version operators: PEP 440, Output; version control schemes: the pip documentation on VCS support, Output; `.whl` and `.tar.gz`: the file formats in the packaging guide of Python; program names (`pip`, `pip3.11`, `python -m pip`, `pipx`): Output |
@@ -118,6 +118,7 @@ The other lists were then traced one by one. These had no public source and were
 | `licenses.rs`                   | the SPDX license list, see `NOTICE`                                                                                                                                                                              |
 | `script/` | the Bash Reference Manual and the shell grammar of POSIX. Output shows which command wrappers count, which characters beyond ASCII are blanks, what may follow the `}` of a group, and where an unreadable script ends |
 | `scripts.rs` | proxy variables: Reference, predefined `ARG`s. Excluded shellcheck codes, shells and first lines of a heredoc: Output, by comparing its shellcheck findings with those of the released shellcheck 0.12.0 program |
+| `rules/mod.rs` | the letters that take a value for each program: Help for pip and dnf, the manuals of apt-get, gem, tar, useradd, wget, yum and zypper for the others |
 | `rules/catalog.rs` | the level of every rule and which rules are off by default: Output. The messages are written for rasp |
 | `mod.rs` | one shellcheck finding for each `RUN`: Output |
 | limits | the most bytes, nesting, retries and expansions (`MAX_` constants) are chosen for rasp, so that no file takes too much time or memory |

@@ -4,6 +4,7 @@ use crate::actions::go::{self, quote, quotes};
 
 const MAX_DEPTH: usize = 100;
 const MAX_HEIGHT: usize = 500;
+pub(crate) const TOO_DEEP: &str = "expression is nested too deeply";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum CompareOp {
@@ -302,7 +303,7 @@ impl<'a> Parser<'_, 'a> {
 
     fn grown(&mut self, expr: Expr<'a>, below: usize) -> Option<Tree<'a>> {
         if below >= MAX_HEIGHT {
-            self.fail("expression is nested too deeply".to_owned());
+            self.fail(TOO_DEEP.to_owned());
             return None;
         }
         Some(Tree {
@@ -375,7 +376,7 @@ impl<'a> Parser<'_, 'a> {
 
     fn nest(&mut self, parse: impl FnOnce(&mut Self) -> Option<Tree<'a>>) -> Option<Tree<'a>> {
         if self.depth >= MAX_DEPTH {
-            self.fail("expression is nested too deeply".to_owned());
+            self.fail(TOO_DEEP.to_owned());
             return None;
         }
         self.depth += 1;

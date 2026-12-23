@@ -12,7 +12,7 @@ use crate::actions::budget::Budget;
 use crate::actions::expr::ExprError;
 use crate::actions::expr::availability::Key;
 use crate::actions::expr::lexer::Lexer;
-use crate::actions::expr::parser::{Expr, parse};
+use crate::actions::expr::parser::{Expr, TOO_DEEP, parse};
 use crate::actions::expr::sema::Sema;
 use crate::actions::expr::types::{ObjectTy, Ty};
 use crate::actions::go::{from, parse_float, quote};
@@ -77,6 +77,9 @@ fn literal_type(text: &str) -> Ty {
 
 impl Checker<'_> {
     fn error(&mut self, error: ExprError, base: Pos) {
+        if error.message == TOO_DEEP {
+            self.budget.note_depth();
+        }
         let pos = Pos {
             line: error.line + base.line - 1,
             col: error.column + base.col - 1,

@@ -36,10 +36,11 @@ pub(crate) fn is_image(path: &Path, text: &str) -> bool {
 }
 
 pub(crate) fn holds_image(path: &Path) -> bool {
-    std::fs::read(path).map_or_else(
-        |error| error.kind() != ErrorKind::NotFound && path.is_file(),
-        |bytes| is_image(path, &String::from_utf8_lossy(&bytes)),
-    )
+    path.is_file()
+        && std::fs::read(path).map_or_else(
+            |error| error.kind() != ErrorKind::NotFound,
+            |bytes| is_image(path, &String::from_utf8_lossy(&bytes)),
+        )
 }
 
 pub(crate) fn config_file(root: &Path) -> Option<PathBuf> {

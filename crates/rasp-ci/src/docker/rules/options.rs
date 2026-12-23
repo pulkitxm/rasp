@@ -159,9 +159,12 @@ mod tests {
     }
 
     fn run(program: &OsStr, arguments: &[&str]) -> Output {
+        let folder = tempfile::tempdir().unwrap();
         Command::new(program)
             .args(arguments)
+            .current_dir(folder.path())
             .env("COLUMNS", "80")
+            .env("PIP_DISABLE_PIP_VERSION_CHECK", "1")
             .output()
             .unwrap_or_else(|error| panic!("{}: {error}", program.display()))
     }
@@ -222,12 +225,21 @@ mod tests {
         let Some(program) = installed("RASP_PARITY_PIP") else {
             return;
         };
-        let accepts = |arguments: &[&str]| run(&program, arguments).status.success();
-        assert!(!accepts(&["install", "--gribble", "1", "--help"]));
+        let says = |arguments: &[&str]| {
+            let Output { status, stderr, .. } = run(&program, arguments);
+            (
+                status.success(),
+                String::from_utf8_lossy(&stderr).into_owned(),
+            )
+        };
+        let (_, refusal) = says(&["install", "--gribble"]);
+        assert!(refusal.contains("no such option: --gribble"), "{refusal}");
         for name in PIP_ALIASES {
             let option = format!("--{name}");
-            assert!(accepts(&["install", &option, "1", "--help"]), "{option}");
-            assert!(!accepts(&["install", &option, "--help"]), "{option}");
+            let (accepted, stderr) = says(&["install", &option, "1", "--help"]);
+            assert!(accepted, "{option}: {stderr}");
+            let (_, stderr) = says(&["install", &option]);
+            assert!(stderr.contains("requires 1 argument"), "{stderr}");
         }
     }
 

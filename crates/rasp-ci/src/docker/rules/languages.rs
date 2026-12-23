@@ -124,7 +124,7 @@ fn pip_cache(sources: &Sources<'_>, reports: &mut Reports) {
 fn is_on(value: &str) -> bool {
     matches!(
         value.to_ascii_lowercase().as_str(),
-        "1" | "true" | "yes" | "on"
+        "1" | "on" | "true" | "yes"
     )
 }
 
@@ -163,7 +163,7 @@ fn npm_pinned(command: &Command) -> bool {
 }
 
 fn gems_pinned(command: &Command) -> bool {
-    if !command.has_any(&["install", "i"]) || command.has_flag(&["v", "version"]) {
+    if !command.has_any(&["i", "install"]) || command.has_flag(&["v", "version"]) {
         return true;
     }
     let mut words = command.arguments.iter().take_while(|word| *word != "--");
@@ -172,7 +172,7 @@ fn gems_pinned(command: &Command) -> bool {
             if !word.contains('=') {
                 let _ = words.next();
             }
-        } else if !matches!(word.as_str(), "install" | "i") && !word.contains(':') {
+        } else if !matches!(word.as_str(), "i" | "install") && !word.contains(':') {
             return false;
         }
     }
@@ -185,7 +185,7 @@ fn go_pinned(command: &Command) -> bool {
         return true;
     };
     let count = match *verb {
-        "install" | "get" => packages.len(),
+        "get" | "install" => packages.len(),
         "run" => 1,
         _ => 0,
     };

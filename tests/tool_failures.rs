@@ -91,7 +91,8 @@ fn lint_json_carries_the_failed_tools() {
         .iter()
         .map(|f| (f["tool"].as_str().unwrap(), f["problem"].as_str().unwrap()))
         .collect();
-    assert_eq!(tools, [("shellcheck", "notInstalled")]);
+    assert_eq!(tools, [("shellcheck", "notInstalled"); 2]);
+    assert!(stdout.contains("the scripts in Dockerfile: "), "{stdout}");
     assert!(
         failed
             .iter()

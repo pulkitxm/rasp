@@ -312,12 +312,11 @@ pub(crate) fn timed_output(
     watch_signals();
     let tool = tool_name(Path::new(command.get_program()));
     let mut needed = 0;
-    let mut running = Duration::ZERO;
     loop {
         let slot = admit(&tool, stdin.is_some(), needed);
         let started = Instant::now();
         let ended = attempt(command, stdin, limits, slot, &tool);
-        running += started.elapsed();
+        let running = started.elapsed();
         let result = match ended {
             Ok(Ok(output)) => Ok(output),
             Ok(Err(End::Crowded(rss))) => {
