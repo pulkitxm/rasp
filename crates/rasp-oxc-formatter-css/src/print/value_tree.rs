@@ -231,52 +231,105 @@ fn move_line_comments_after_commas(source: &str, tokens: &mut [Token]) {
 }
 
 fn has_only_known_comments(source: &str, tokens: &[Token]) -> bool {
-    let is_blank = |token: &&Token| matches!(token.kind, TokenKind::Space | TokenKind::Comment);
+    let is_blank = |kind: TokenKind| matches!(kind, TokenKind::Space | TokenKind::Comment);
+    let has_comma = tokens.iter().any(|token| token.kind == TokenKind::Comma);
     let mut depth = 0usize;
+    let mut before = None;
+    let mut follows_a_comment = false;
+    let mut next = 0;
+    let mut selector_depth = None;
     for (i, token) in tokens.iter().enumerate() {
         match token.kind {
-            TokenKind::Open => depth += 1,
-            TokenKind::Close => depth = depth.saturating_sub(1),
-            TokenKind::Comment => {
-                let before = tokens[..i].iter().rfind(|token| !is_blank(token));
-                let after = tokens[i..].iter().find(|token| !is_blank(token));
-                let comment = token.text(source);
-                let is_first = before
-                    .is_some_and(|token| matches!(token.kind, TokenKind::Open | TokenKind::Comma));
-                let is_last = before.is_some_and(|token| token.kind != TokenKind::Open)
-                    && after.is_some_and(|token| {
-                        token.kind == TokenKind::Close
-                            || token.kind == TokenKind::Comma && comment.starts_with("/*")
-                    });
-                let is_in_a_run = is_last
-                    && (tokens[..i].iter().rfind(|token| token.kind != TokenKind::Space))
-                        .into_iter()
-                        .chain(tokens[i + 1..].iter().find(|token| token.kind != TokenKind::Space))
-                        .any(|token| token.kind == TokenKind::Comment);
-                let ends_the_value = depth == 0
-                    && after.is_none()
-                    && before.is_some_and(|token| token.kind != TokenKind::Comma)
-                    && tokens.iter().any(|token| token.kind == TokenKind::Comma);
-                if ends_the_value && comment.starts_with("/*") && !comment.contains(['\\', '\n']) {
-                    continue;
+            TokenKind::Open => {
+                let is_selector = i
+                    .checked_sub(1)
+                    .is_some_and(|before| tokens[before].text(source) == "selector");
+                if is_selector && selector_depth.is_none() {
+                    selector_depth = Some(depth);
                 }
-                if depth == 0
-                    || is_in_a_run
-                    || !is_first && !is_last
-                    || !is_last
-                        && after.is_none_or(|token| {
-                            matches!(token.kind, TokenKind::Close | TokenKind::Comma)
-                        })
-                    || comment.contains(['\\', '\n'])
-                    || comment.starts_with("/*//")
-                {
+                depth += 1;
+            }
+            TokenKind::Close => {
+                depth = depth.saturating_sub(1);
+                selector_depth = selector_depth.filter(|&selector| selector < depth);
+            }
+            TokenKind::Comment if selector_depth.is_none() => {
+                while next <= i || tokens.get(next).is_some_and(|token| is_blank(token.kind)) {
+                    next += 1;
+                }
+                let after = tokens.get(next).map(|token| token.kind);
+                let precedes_a_comment = tokens[i + 1..]
+                    .iter()
+                    .find(|token| token.kind != TokenKind::Space)
+                    .is_some_and(|token| token.kind == TokenKind::Comment);
+                let place = Neighbours {
+                    depth,
+                    before,
+                    after,
+                    has_comma,
+                    is_in_a_run: follows_a_comment || precedes_a_comment,
+                    precedes_a_comment,
+                };
+                if !place.allow(token.text(source)) {
                     return false;
                 }
             }
             _ => {}
         }
+        if !is_blank(token.kind) {
+            before = Some(token.kind);
+        }
+        if token.kind != TokenKind::Space {
+            follows_a_comment = token.kind == TokenKind::Comment;
+        }
     }
     true
+}
+
+struct Neighbours {
+    depth: usize,
+    before: Option<TokenKind>,
+    after: Option<TokenKind>,
+    has_comma: bool,
+    is_in_a_run: bool,
+    precedes_a_comment: bool,
+}
+
+impl Neighbours {
+    fn allow(&self, comment: &str) -> bool {
+        let is_block = comment.starts_with("/*");
+        if comment.contains(['\\', '\n']) || comment.starts_with("/*//") {
+            return false;
+        }
+        if self.depth == 0 {
+            let is_between_words = matches!(
+                self.before,
+                Some(TokenKind::Word | TokenKind::Str | TokenKind::Close | TokenKind::Other)
+            ) && matches!(
+                self.after,
+                Some(
+                    TokenKind::Word
+                        | TokenKind::Str
+                        | TokenKind::Open
+                        | TokenKind::Operator
+                        | TokenKind::Other
+                )
+            );
+            let ends_the_value = self.after.is_none() && self.before.is_some();
+            return is_block && is_between_words
+                || ends_the_value
+                    && (self.precedes_a_comment
+                        || is_block && (self.has_comma || self.is_in_a_run));
+        }
+        let is_first = matches!(self.before, Some(TokenKind::Open | TokenKind::Comma));
+        let is_last = self.before.is_some_and(|kind| kind != TokenKind::Open)
+            && (self.after == Some(TokenKind::Close)
+                || is_block && self.after == Some(TokenKind::Comma));
+        if is_last {
+            return !self.is_in_a_run;
+        }
+        is_first && !matches!(self.after, None | Some(TokenKind::Close | TokenKind::Comma))
+    }
 }
 
 fn opens_interpolation(string: &str) -> Option<bool> {
@@ -447,6 +500,7 @@ struct Parser<'a> {
     follows_operator: bool,
     has_space: bool,
     variant: CssVariant,
+    scope: AtRuleScope,
 }
 
 impl<'a> Parser<'a> {
@@ -537,7 +591,10 @@ impl<'a> Parser<'a> {
             && rest.next().is_some_and(|at| self.tokens[at].kind == TokenKind::Close)
             && match self.frames.last() {
                 Some(Frame { call: Some(_), .. }) => true,
-                _ => self.frames.len() == 2 && rest.next().is_none(),
+                _ => {
+                    self.frames.len() == 2
+                        && rest.all(|at| self.tokens[at].kind == TokenKind::Comma)
+                }
             }
     }
 
@@ -622,7 +679,11 @@ impl<'a> Parser<'a> {
         let last = self.tokens[self.position];
         let word = &self.source[first.start as usize..last.end as usize];
         let is_number = number_length(last.text(self.source)) > 0;
-        let is_call = !is_number && self.kind_at(self.position + 1) == Some(TokenKind::Open);
+        let is_condition = self.scope == AtRuleScope::Supports
+            && self.position > 0
+            && ["not", "and", "or"].iter().any(|name| word.eq_ignore_ascii_case(name));
+        let is_call =
+            !is_number && !is_condition && self.kind_at(self.position + 1) == Some(TokenKind::Open);
         let mut from = 0;
         while from < word.len() {
             let to = if first.kind == TokenKind::AtWord {
@@ -713,7 +774,12 @@ impl<'a> Parser<'a> {
     }
 }
 
-fn parse<'a>(source: &'a str, variant: CssVariant, allocator: &'a Allocator) -> Option<Node<'a>> {
+fn parse<'a>(
+    source: &'a str,
+    variant: CssVariant,
+    scope: AtRuleScope,
+    allocator: &'a Allocator,
+) -> Option<Node<'a>> {
     let tokens = tokenize(source, variant)?;
     if tokens.is_empty() {
         return None;
@@ -730,6 +796,7 @@ fn parse<'a>(source: &'a str, variant: CssVariant, allocator: &'a Allocator) -> 
         follows_operator: true,
         has_space: false,
         variant,
+        scope,
     };
     parser.run()
 }
@@ -1823,7 +1890,9 @@ pub(super) fn write_value<'a>(
         write_single(source, f);
         return true;
     }
-    let Some(node) = parse(source, f.options().variant, f.allocator()) else {
+    let Some(node) =
+        parse(source, f.options().variant, f.context().at_rule_scope().get(), f.allocator())
+    else {
         return false;
     };
     if !holds_all_comments(&node, span, f) {
@@ -1893,8 +1962,14 @@ pub(super) fn write_plain_params(span: Span, f: &mut CssFormatter<'_, '_>) -> bo
 }
 
 fn parse_params<'a>(source: &'a str, span: Span, f: &CssFormatter<'_, 'a>) -> Option<Node<'a>> {
-    let node = parse(source, f.options().variant, f.allocator())?;
-    if !holds_all_comments(&node, span, f) {
+    let node =
+        parse(source, f.options().variant, f.context().at_rule_scope().get(), f.allocator())?;
+    let is_split_by_a_comment = f.context().at_rule_scope().get() == AtRuleScope::Forward
+        && node
+            .children()
+            .windows(2)
+            .any(|pair| pair[0].is_word_of(&["as"]) && pair[1].is_comment());
+    if is_split_by_a_comment || !holds_all_comments(&node, span, f) {
         return None;
     }
     f.context().comments().take_before(span.end);

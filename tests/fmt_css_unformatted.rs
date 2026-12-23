@@ -637,3 +637,21 @@ fn the_flag_of_an_attribute_is_not_part_of_its_value() {
 ",
     );
 }
+
+#[test]
+fn a_comment_between_the_conditions_of_supports_stays_there() {
+    check("a.css", "@supports (not (-webkit-appearance:-apple-pay-button-with-a-name-that-is-longer-than-a-line-of-text))/* c */or (contain-intrinsic-size:1px) { a { b: c } }
+@supports   not (a:b) /* e */ { a { b: c } }
+");
+}
+
+#[test]
+fn a_comment_between_the_words_of_a_value_stays_there() {
+    check(
+        "a.scss",
+        "$m:a,b,/* c */;
+@include a /* c */ ((b:1,c:2));
+a { b:c /* d */ e; f: g/* h */, i j; }
+",
+    );
+}

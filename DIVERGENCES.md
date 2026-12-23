@@ -1050,8 +1050,9 @@ rasp also puts one space around a comment where Prettier copies the spaces of th
 
 ```scss
 $sizes: (
-  small: 1px,
-) /* in px */;
+    small: 1px,
+  )
+  /* in px */;
 ```
 
 A `//` comment behind the last entry of a map inside a call moves to the next line only in the second run of Prettier. rasp puts it there at once:

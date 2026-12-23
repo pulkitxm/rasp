@@ -21,7 +21,7 @@
 a| {| color|:| red|;| }|
 a| {| color|:| red| !important¦;| }|
 a| {| margin|:| 1px| 2px| 3px|;| }|
-a| {| font|:| 12px¦/¦1.5| "A"|,| serif|;| }|
+a| {| font|:| 12px|/¦1.5| "A"|,| serif|;| }|
 a| {| width|:| calc(|1px| +| 2px| *| 3|)|;| }|
 a| {| color|:| rgb(|1|,| 2|,| 3|)|;| }|
 a| {| color|:| rgb(|1| 2| 3| /| 50%|)|;| }|
@@ -29,7 +29,7 @@ a| {| color|:| var(|--a|,| red|)|;| }|
 a| {| background|:| url(¦"a.png"|)| no-repeat|,| red|;| }|
 a| {| background|:| url(a.png)| no-repeat|;| }|
 a| {| grid-template-areas|:| "a b"| "c d"|;| }|
-a| {| grid-template-columns|:| [¦a¦]| 1fr| [¦b¦]| 2fr|;| }|
+a| {| grid-template-columns|:| [|a|]| 1fr| [|b|]| 2fr|;| }|
 a| {| transition|:| color| 1s|,| width| 2s|;| }|
 a| {| --x|:| 1px| 2px|;| }|
 a| {| --x|:| {| a¦:¦ b¦;| }¦;| }|
@@ -54,7 +54,7 @@ a| {| b|:| c|;| d|:| e| }|
 a| {| --x|:| ;| }|
 a| {| --x|:| {|}¦;| }|
 a| {| --x|:| a|,| b| c|;| }|
-a| {| --x|:| [¦1|,| 2|]|;| }|
+a| {| --x|:| [|1|,| 2|]|;| }|
 a| {| b|:| #FFF|;| c|:| 1E3px|;| }|
 a| {| unicode-range|:| U|+¦0025-00FF|,| u|+¦4|?|?|;| }|
 a| {| filter|:| progid|:|DXImageTransform.Microsoft.gradient(|a|=|1|)|;| }|
