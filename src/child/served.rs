@@ -122,17 +122,25 @@ impl Served {
         }
     }
 
+    pub(crate) fn deadline() -> Instant {
+        Instant::now() + GRACE
+    }
+
     pub(crate) fn dismiss(&mut self) {
         drop(self.requests.take());
     }
 
-    pub(crate) fn end(mut self) -> std::io::Result<ExitStatus> {
+    pub(crate) fn end(self) -> std::io::Result<ExitStatus> {
+        self.end_by(Self::deadline())
+    }
+
+    pub(crate) fn end_by(mut self, deadline: Instant) -> std::io::Result<ExitStatus> {
         self.dismiss();
         let mut tree = lock(&self.tree);
         let asked = Instant::now();
         let ended = loop {
             match tree.try_wait() {
-                Ok(None) if asked.elapsed() < GRACE => thread::sleep(pause(asked.elapsed())),
+                Ok(None) if Instant::now() < deadline => thread::sleep(pause(asked.elapsed())),
                 Ok(None) => {
                     tree.kill();
                     self.killed = true;
@@ -251,5 +259,37 @@ impl Profile {
                 drop(std::fs::remove_file(entry.path()));
             }
         }
+    }
+}
+
+#[cfg(all(test, unix))]
+mod tests {
+    use std::process::Command;
+    use std::time::Duration;
+
+    use super::Served;
+
+    fn served(program: &str, argument: &str) -> std::io::Result<Served> {
+        Served::start(Command::new(program).arg(argument), "test")
+    }
+
+    #[test]
+    fn a_process_ends_by_itself_and_is_killed_only_when_it_hangs() {
+        for (program, argument, expected) in
+            [("cat", "-", "exit status: 0"), ("sleep", "60", "signal: 9")]
+        {
+            let end = served(program, argument).unwrap().end().unwrap();
+            assert!(end.to_string().contains(expected), "{program}: {end}");
+        }
+    }
+
+    #[test]
+    fn processes_that_hang_share_one_deadline() {
+        let all: Vec<Served> = (0..4).map(|_| served("sleep", "60").unwrap()).collect();
+        let deadline = Served::deadline();
+        for process in all {
+            drop(process.end_by(deadline));
+        }
+        assert!(deadline.elapsed() < Duration::from_secs(1));
     }
 }
