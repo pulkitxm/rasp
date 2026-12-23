@@ -16,7 +16,7 @@ use rasp_ruby::source::Source;
 use rayon::prelude::*;
 
 use super::lint_cache::Linted;
-use super::{FileFailure, Found, rubocop};
+use super::{FileFailure, Fixed, Found, rubocop};
 use crate::diagnostic::Severity;
 use crate::fmt::discover::ConfigError;
 
@@ -439,7 +439,7 @@ fn format_built_in(path: &Path, text: &str, config: &Config) -> Result<String> {
     Ok(output.unwrap_or_else(|| text.to_owned()))
 }
 
-pub(super) fn has_windows_data(text: &str) -> bool {
+fn has_windows_data(text: &str) -> bool {
     text.split_once("__END__")
         .is_some_and(|(_, rest)| rest.contains("\r\n"))
 }
@@ -638,7 +638,8 @@ fn fix_file(root: &Path, file: &Path, config: &Config) -> Result<bool> {
     if output == text {
         return Ok(false);
     }
-    crate::write::replace(file, &output)?;
+    crate::engine::overwrite(file, &text, &output)
+        .map_err(|error| crate::engine::Unsaved::new(file, error))?;
     Ok(true)
 }
 
@@ -740,26 +741,34 @@ impl Split {
     }
 }
 
-pub(crate) fn fix(root: &Path, files: &[PathBuf]) -> Result<usize> {
+pub(crate) fn fix(root: &Path, files: &[PathBuf]) -> Fixed {
     let mut split = split(root, files);
-    let fixed = split.run_installed(|files| rubocop::fix(root, files))?;
-    let built_in = crate::fmt::on_large_stacks(|| {
+    let mut fixed = Fixed::default();
+    match split.run_installed(|files| rubocop::fix(root, files)) {
+        Ok(installed) => fixed = installed.unwrap_or_default(),
+        Err(error) => fixed.fail(error),
+    }
+    let results: Result<Vec<_>> = crate::fmt::on_large_stacks(|| {
         split
             .built_in
             .par_iter()
-            .map(|(file, config)| {
-                fix_file(root, file, config).unwrap_or_else(|error| {
-                    note(format!(
-                        "{}: {error:#}",
-                        crate::engine::relative(root, file)
-                    ));
-                    false
-                })
-            })
-            .filter(|fixed| *fixed)
-            .count()
-    })?;
-    Ok(fixed.unwrap_or_default() + built_in)
+            .map(|(file, config)| (file, fix_file(root, file, config)))
+            .collect()
+    });
+    for (file, result) in results.unwrap_or_else(|error| {
+        fixed.fail(error);
+        Vec::new()
+    }) {
+        match result {
+            Ok(is_fixed) => fixed.files += usize::from(is_fixed),
+            Err(error) if error.is::<crate::engine::Unsaved>() => fixed.fail(error),
+            Err(error) => fixed.note(format!(
+                "{}: {error:#}",
+                crate::engine::relative(root, file)
+            )),
+        }
+    }
+    fixed
 }
 
 fn found(path: &str, offense: Offense) -> Found {
