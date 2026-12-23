@@ -71,23 +71,6 @@ f() {
   echo $c
 }
 ---
-=== a value is unknown when a variable is global in one call and local in another|case.sh|2086
-#!/bin/bash
-f() { echo $x; }
-g() { local x=1; f; }
-x=1
-f
-g
----
-2086 2:12-2:14 info
-=== a value given in front of a call lives only in that call|case.sh|2086
-#!/bin/bash
-f() { echo $x; }
-x=0
-x=1 f
-f
----
-2086 2:12-2:14 info
 === a function that is replaced before it runs has unknown values|case.sh|2086
 #!/bin/bash
 f() { local x=1; echo $x; }
@@ -128,16 +111,6 @@ a | while b; do
   [ $x -eq 1 ]
   exit
 done
----
-=== what a function reads is forgotten when it was seen before|case.sh|2086
-#!/bin/bash
-f() { echo $x; }
-g() { f; }
-x=1
-f
-g
-x=$a
-g
 ---
 === a call with another value is looked at again|case.sh|2086
 #!/bin/bash
@@ -415,17 +388,3 @@ u() {
 u
 ---
 2086 9:10-9:12 info
-=== a variable seen in two places|t.sh|2086
-#!/bin/bash
-N=1
-k() {
- echo $N
-}
-u() {
- local N=2
- k
-}
-k
-u
----
-2086 4:7-4:9 info

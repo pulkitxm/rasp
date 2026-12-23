@@ -60,3 +60,79 @@ if ! (
 ---
 2233 11:4-14:2 style
 2234 17:3-17:18 style
+=== nested subshells that set the same variable|t.sh|2030,2031
+#!/bin/bash
+(
+ export R=a
+ (
+  export R=b
+ )
+)
+echo "$R"
+---
+2030 3:9-3:10 info
+2031 8:7-8:9 info
+=== nested subshells that set and read the same variable|t.sh|2030,2031
+#!/bin/bash
+(
+ R=a
+ (
+  (
+   R=b
+  )
+  echo "$R"
+ )
+ R=c
+)
+echo "$R"
+R=d
+echo "$R"
+---
+2030 3:2-3:3 info
+2030 6:4-6:5 info
+2031 8:9-8:11 info
+2031 12:7-12:9 info
+=== subshells one after another inside a subshell|t.sh|2030,2031
+#!/bin/bash
+(
+ R=a
+ (
+  cp "$R"
+  R=b
+ )
+ (
+  cp "$R"
+  R=c
+ )
+)
+echo "$R"
+---
+2030 3:2-3:3 info
+2030 6:3-6:4 info
+2031 9:7-9:9 info
+2031 13:7-13:9 info
+=== only the inner subshells set the variable|t.sh|2030,2031
+#!/bin/bash
+(
+ (
+  R=a
+ )
+ (
+  R=b
+ )
+)
+echo "$R"
+---
+2030 7:3-7:4 info
+2031 10:7-10:9 info
+=== a substitution inside a subshell|t.sh|2030,2031
+#!/bin/bash
+( R=a; x=$(R=c; echo "$R"); echo "$x" )
+echo "$R"
+( R=a; b | R=c ) | R=d
+echo "$R"
+---
+2030 2:3-2:4 info
+2031 3:7-3:9 info
+2030 4:20-4:21 info
+2031 5:7-5:9 info

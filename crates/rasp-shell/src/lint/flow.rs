@@ -18,13 +18,9 @@ pub(super) const EMPTY: u16 = 1;
 pub(super) const CLEAN: u16 = 2;
 pub(super) const DIRTY: u16 = 4;
 const INTEGER: u16 = 8;
-const LOCAL: u16 = 16;
-const GLOBAL: u16 = 32;
-const PREFIX: u16 = 64;
-const NUMBER: u16 = 128;
-const MAYBE_INTEGER: u16 = 256;
-const READONLY: u16 = 512;
-const PLACES: u16 = LOCAL | GLOBAL | PREFIX;
+const NUMBER: u16 = 16;
+const MAYBE_INTEGER: u16 = 32;
+const READONLY: u16 = 64;
 const VALUE: u16 = EMPTY | CLEAN | DIRTY;
 const MAX_STEPS: usize = 3_000_000;
 
@@ -281,7 +277,7 @@ impl Flow<'_> {
     pub(super) fn value(&self, id: Id) -> u16 {
         let seen = self.values.get(&id).or_else(|| self.dead_values.get(&id));
         match seen {
-            Some(value) if (value & PLACES).count_ones() < 2 => value & VALUE,
+            Some(value) => value & VALUE,
             _ => DIRTY,
         }
     }
@@ -379,7 +375,7 @@ impl<'a> Engine<'_, 'a> {
         let locals: Vec<(usize, u16)> = locals
             .into_iter()
             .map(|at| {
-                let outside = || self.shared(&State::default(), at) & !PLACES;
+                let outside = || self.shared(&State::default(), at);
                 let [a, b] =
                     [&*into, &other].map(|state| state.locals.get(at).unwrap_or_else(outside));
                 (at, join(a, b))
@@ -387,7 +383,7 @@ impl<'a> Engine<'_, 'a> {
             .collect();
         for at in vars {
             let value = join(self.shared(into, at), self.shared(&other, at));
-            into.vars.insert(at, value & !PLACES);
+            into.vars.insert(at, value);
         }
         for (at, value) in locals {
             into.locals.insert(at, value);
@@ -413,7 +409,7 @@ impl<'a> Engine<'_, 'a> {
     fn look_scoped(&self, state: &State, at: usize) -> (u16, usize) {
         if !state.live && !state.lost {
             let value = if at < ALWAYS_NUMERIC { CLEAN } else { DIRTY };
-            return (value | GLOBAL, self.frames.len());
+            return (value, self.frames.len());
         }
         if let Some(value) = state.locals.get(at) {
             return (value, self.frames.len());
@@ -422,21 +418,18 @@ impl<'a> Engine<'_, 'a> {
     }
 
     fn look_shared(&self, state: &State, at: usize) -> (u16, usize) {
-        let mut seen = state.vars.get(at).map(|value| (value, self.frames.len()));
-        for (level, frame) in self.frames.iter().enumerate().rev() {
-            let bound = match frame.prefixed.get(&at) {
-                Some(value) => Some((*value, PREFIX)),
-                None => frame.outer.locals.get(at).map(|value| (value, LOCAL)),
-            };
-            if let Some((value, place)) = bound {
-                let (value, level) = seen.unwrap_or((value, level));
-                return (value | place, level);
-            }
-            seen = seen.or_else(|| Some((frame.outer.vars.get(at)?, level)));
+        if let Some(value) = state.vars.get(at) {
+            return (value, self.frames.len());
         }
-        let initial = || (self.initial.get(at).copied().unwrap_or(DIRTY), 0);
-        let (value, level) = seen.unwrap_or_else(initial);
-        (value | GLOBAL, level)
+        for (level, frame) in self.frames.iter().enumerate().rev() {
+            let outer = &frame.outer;
+            let own = frame.prefixed.get(&at).copied();
+            let found = own.or_else(|| outer.locals.get(at).or_else(|| outer.vars.get(at)));
+            if let Some(value) = found {
+                return (value, level);
+            }
+        }
+        (self.initial.get(at).copied().unwrap_or(DIRTY), 0)
     }
 
     fn look_func(&self, state: &State, at: usize) -> (u32, usize) {
@@ -499,7 +492,7 @@ impl<'a> Engine<'_, 'a> {
     fn get(&self, state: &State, name: &str) -> u16 {
         self.names
             .get(name)
-            .map_or(DIRTY | GLOBAL, |at| self.scoped(state, *at))
+            .map_or(DIRTY, |at| self.scoped(state, *at))
     }
 
     fn put(&self, state: &mut State, name: &str, value: u16) {
@@ -595,15 +588,15 @@ impl<'a> Engine<'_, 'a> {
         match part {
             WordPart::Param(param) => {
                 let name = param_name(param).filter(|_| param.names.is_none());
-                let value = name.map_or(DIRTY | GLOBAL, |name| self.get(state, name));
-                let value = value & (VALUE | PLACES | NUMBER | READONLY);
+                let value = name.map_or(DIRTY, |name| self.get(state, name));
+                let value = value & (VALUE | NUMBER | READONLY);
                 let values = if state.live {
                     &mut self.flow.values
                 } else {
                     &mut self.flow.dead_values
                 };
                 let seen = values.entry(id).or_insert(value);
-                *seen = join(*seen, value) | ((*seen | value) & PLACES);
+                *seen = join(*seen, value);
                 self.children(id, state);
             }
             WordPart::Lit(lit) if self.is_appended(id) => {
@@ -945,14 +938,14 @@ impl<'a> Engine<'_, 'a> {
     fn make_readonly(&self, state: &mut State, name: &str) {
         if let Some(at) = self.names.get(name).filter(|_| state.live) {
             let old = self.scoped(state, *at);
-            state.slot(*at).insert(*at, (old & !PLACES) | READONLY);
+            state.slot(*at).insert(*at, old | READONLY);
         }
     }
 
     fn drop_flags(&self, state: &mut State, name: &str, flags: u16) {
         if let Some(at) = self.names.get(name).filter(|_| state.live) {
             let old = self.scoped(state, *at);
-            state.slot(*at).insert(*at, old & !(flags | PLACES));
+            state.slot(*at).insert(*at, old & !flags);
         }
     }
 
@@ -1243,7 +1236,10 @@ impl<'a> Engine<'_, 'a> {
         let known = self.memo.get(&set).and_then(|seen| {
             seen.iter()
                 .find(|seen| seen.live == live && self.fits(&start, &seen.needs))
-                .map(|seen| seen.result.clone())
+                .map(|seen| {
+                    self.pass_on(&start, &seen.needs);
+                    seen.result.clone()
+                })
         });
         let result = known.clone().unwrap_or_else(|| self.run_all(set, &start));
         self.shell = shell;
@@ -1274,6 +1270,18 @@ impl<'a> Engine<'_, 'a> {
                 needs: frame.needs.into_inner(),
                 result,
             });
+        }
+    }
+
+    fn pass_on(&self, start: &State, needs: &Needs) {
+        for at in needs.scoped.keys() {
+            _ = self.scoped(start, *at);
+        }
+        for at in needs.shared.keys() {
+            _ = self.shared(start, *at);
+        }
+        for at in needs.funcs.keys() {
+            _ = self.func(start, *at);
         }
     }
 

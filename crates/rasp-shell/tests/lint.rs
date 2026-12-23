@@ -5,6 +5,7 @@
 )]
 
 use std::collections::BTreeSet;
+use std::ffi::OsStr;
 use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -142,51 +143,61 @@ fn recorded_findings_match_the_official_linter() {
     let Some(program) = std::env::var_os("RASP_PARITY_SHELLCHECK") else {
         return;
     };
-    let folder = tempfile::tempdir().unwrap();
     for file in case_files() {
         for case in cases(&file) {
-            let path = folder.path().join(&case.file);
-            std::fs::write(&path, &case.text).unwrap();
-            let output = Command::new(&program)
-                .args(["--norc", "--format=json1"])
-                .arg(&path)
-                .output()
-                .unwrap();
-            let report: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
-            let mut got = String::new();
-            for found in report
-                .get("comments")
-                .and_then(|found| found.as_array())
-                .unwrap()
-            {
-                let field = |name: &str| found.get(name).unwrap().to_string().replace('"', "");
-                if case.compares(&field("code")) {
-                    write!(
-                        got,
-                        "{} {}:{}-{}:{} {}",
-                        field("code"),
-                        field("line"),
-                        field("column"),
-                        field("endLine"),
-                        field("endColumn"),
-                        field("level")
-                    )
-                    .unwrap();
-                    if case.fixes {
-                        got.push_str(&official_fix(found));
-                    }
-                    got.push('\n');
-                }
-            }
-            assert_eq!(
-                got.trim_end(),
-                case.want,
-                "{}: {}",
-                file.display(),
-                case.name
-            );
+            let got = official(&program, &case);
+            assert_eq!(got, case.want, "{}: {}", file.display(), case.name);
         }
     }
+}
+
+#[test]
+fn deliberate_differences_stay() {
+    let program = std::env::var_os("RASP_PARITY_SHELLCHECK");
+    for case in cases(&Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/cases/lint_ours.txt")) {
+        assert_eq!(ours(&case), case.want, "{}", case.name);
+        if let Some(program) = &program {
+            assert_ne!(official(program, &case), case.want, "{}", case.name);
+        }
+    }
+}
+
+fn official(program: &OsStr, case: &Case) -> String {
+    let folder = tempfile::tempdir().unwrap();
+    let path = folder.path().join(&case.file);
+    std::fs::write(&path, &case.text).unwrap();
+    let output = Command::new(program)
+        .args(["--norc", "--format=json1"])
+        .arg(&path)
+        .output()
+        .unwrap();
+    let report: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+    let mut got = String::new();
+    for found in report
+        .get("comments")
+        .and_then(|found| found.as_array())
+        .unwrap()
+    {
+        let field = |name: &str| found.get(name).unwrap().to_string().replace('"', "");
+        if case.compares(&field("code")) {
+            write!(
+                got,
+                "{} {}:{}-{}:{} {}",
+                field("code"),
+                field("line"),
+                field("column"),
+                field("endLine"),
+                field("endColumn"),
+                field("level")
+            )
+            .unwrap();
+            if case.fixes {
+                got.push_str(&official_fix(found));
+            }
+            got.push('\n');
+        }
+    }
+    got.trim_end().to_owned()
 }
 
 fn official_fix(found: &serde_json::Value) -> String {

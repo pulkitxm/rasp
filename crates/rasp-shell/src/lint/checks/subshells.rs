@@ -11,7 +11,40 @@ use crate::walk::Node;
 
 struct Set<'v> {
     used: &'v Use<'v>,
-    scope: Option<Id>,
+    lost: bool,
+}
+
+#[derive(Default)]
+struct State<'v> {
+    sets: HashMap<&'v str, Set<'v>>,
+    open: Vec<(Id, Vec<&'v Use<'v>>)>,
+}
+
+impl<'v> State<'v> {
+    fn enter(&mut self, tree: &Tree<'_>, scope: Option<Id>) {
+        let ended = |(open, _): &mut (Id, _)| scope.is_none_or(|id| !is_within(tree, id, *open));
+        while let Some((_, sets)) = self.open.pop_if(ended) {
+            for used in sets.into_iter().rev() {
+                self.put(used, true);
+            }
+        }
+        if let Some(id) = scope
+            && self.open.last().is_none_or(|(open, _)| *open != id)
+        {
+            self.open.push((id, Vec::new()));
+        }
+    }
+
+    fn set(&mut self, used: &'v Use<'v>) {
+        self.put(used, false);
+        if let Some((_, sets)) = self.open.last_mut() {
+            sets.push(used);
+        }
+    }
+
+    fn put(&mut self, used: &'v Use<'v>, lost: bool) {
+        _ = self.sets.insert(used.name.as_ref(), Set { used, lost });
+    }
 }
 
 pub(super) fn run(lint: &mut Lint<'_, '_>, vars: &Vars<'_>) {
@@ -28,24 +61,18 @@ pub(super) fn run(lint: &mut Lint<'_, '_>, vars: &Vars<'_>) {
         .collect();
     events.sort_by_key(|(_, used)| used.order);
     let scopes = scopes(tree, last_stays);
-    let mut state: HashMap<&str, Set<'_>> = HashMap::new();
+    let mut state = State::default();
     for (sets, used) in events {
-        let scope = scopes.get(used.at).copied().flatten();
-        let known = state.get(used.name.as_ref());
+        state.enter(tree, scopes.get(used.at).copied().flatten());
         if sets {
-            if known.is_none_or(|known| known.scope != scope) {
-                _ = state.insert(used.name.as_ref(), Set { used, scope });
-            }
+            state.set(used);
             continue;
         }
-        let Some(known) = known else {
+        let known = state.sets.get(used.name.as_ref());
+        let Some(known) = known.filter(|known| known.lost) else {
             continue;
         };
-        if known
-            .scope
-            .is_none_or(|scope| is_within(tree, used.at, scope))
-            || !same_function(tree, used.at, known.used.at)
-        {
+        if !same_function(tree, used.at, known.used.at) {
             continue;
         }
         lint.span(

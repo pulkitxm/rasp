@@ -1,0 +1,97 @@
+=== keys of a read-only associative array|t.sh|2154
+#!/bin/bash
+readonly -A k=(
+  [ansi]=a
+  [putty-256color]=b
+)
+echo "${k[ansi]}"
+---
+=== the attributes of a variable named in another one|t.sh|2034
+#!/bin/bash
+is_array() {
+  local v=$1
+  [[ ${!v@a} = *a* ]]
+}
+is_array x
+---
+=== a second export of a value with quotes|t.sh|2089,2090
+#!/bin/sh
+export E="a \"b\""
+export E="c"
+echo "$E"
+---
+=== a colon on the second line of a default value|t.sh|3057
+#!/bin/sh
+test() {
+  echo "${2-a
+b:c}"
+}
+test
+---
+=== set -A with a value that holds -e|t.ksh|2164
+#!/bin/ksh
+set -A d "-Hr -o name $T"
+cd /tmp
+echo "${d[0]}"
+---
+2164 3:1-3:8 warning
+=== a variable that is global in one call and local in another|t.sh|2086
+#!/bin/bash
+N=1
+k() {
+ echo $N
+}
+u() {
+ local N=2
+ k
+}
+k
+u
+N=3 k
+---
+=== a variable that the function sets and a caller has as its own|t.sh|2086
+#!/bin/bash
+k() {
+ r=$?
+ return $r
+}
+u() {
+ local r
+ k
+}
+u
+k
+---
+=== an unknown value from the caller of the caller|t.sh|2086
+#!/bin/bash
+P=casper
+is() {
+ echo $P
+}
+n() {
+ is
+}
+m() {
+ P=$1
+ n
+}
+---
+2086 4:7-4:9 info
+=== a value given in front of a call lives only in that call|case.sh|2086
+#!/bin/bash
+f() { echo $x; }
+x=0
+x=1 f
+f
+---
+=== what a function reads is kept when it was seen before|case.sh|2086
+#!/bin/bash
+f() { echo $x; }
+g() { f; }
+x=1
+f
+g
+x=$a
+g
+---
+2086 2:12-2:14 info
