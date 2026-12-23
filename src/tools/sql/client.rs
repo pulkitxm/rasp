@@ -365,7 +365,7 @@ fn without_quoted(text: &str) -> String {
     for letter in text.chars() {
         if quote.is_some() {
             quote = quote.filter(|open| *open != letter);
-        } else if matches!(letter, '\'' | '"') {
+        } else if matches!(letter, '\'' | '"' | '`') {
             quote = Some(letter);
             kept.push('_');
         } else {
@@ -497,19 +497,28 @@ fn hides_a_routine(text: &str) -> bool {
         return false;
     };
     let code = code.trim_start_matches(|letter: char| letter.is_ascii_digit());
-    code.split(';').any(defines_a_routine)
+    without_quoted(code).split(';').any(defines_a_routine)
 }
 
 fn defines_a_routine(code: &str) -> bool {
+    let is_definer = |word: &&str| {
+        let start = word.get(.."definer".len());
+        start.is_some_and(|start| start.eq_ignore_ascii_case("definer"))
+    };
+    let first = code.split_whitespace().next().unwrap_or("");
+    let has_a_definer = is_definer(&first);
     let words: Vec<_> = code
-        .split(|letter: char| !(letter.is_alphanumeric() || letter == '_'))
+        .split_whitespace()
+        .filter(|word| !is_definer(word))
+        .flat_map(|part| part.split(|letter: char| !(letter.is_alphanumeric() || letter == '_')))
         .filter(|word| !word.is_empty())
         .collect();
     let is_in =
         |names: &[&str], word: &str| names.iter().any(|name| word.eq_ignore_ascii_case(name));
     let first = words.first().copied().unwrap_or("");
-    let creates = is_in(ROUTINES, first)
-        || is_in(&["create", "definer"], first)
+    let creates = has_a_definer
+        || is_in(ROUTINES, first)
+        || is_in(&["create"], first)
         || (is_in(&["alter"], first) && words.iter().any(|word| is_in(&["do"], word)));
     let object = words
         .iter()

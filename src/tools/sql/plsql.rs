@@ -26,6 +26,7 @@ enum Last {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Open {
+    Waiting,
     Block,
     Package,
     Case,
@@ -42,7 +43,6 @@ pub(super) struct Plsql {
     last: Last,
     brackets: usize,
     names_a_routine: bool,
-    waits_for_begin: usize,
     is_wrong: bool,
 }
 
@@ -56,7 +56,7 @@ impl Plsql {
         if matches!(block.last, Last::End { .. }) {
             block.close();
         }
-        let is_whole = block.open.is_empty() && block.waits_for_begin == 0 && !block.is_wrong;
+        let is_whole = block.open.is_empty() && !block.is_wrong;
         (block.is_in_a_block() && !is_whole).then_some(block.start)
     }
 
@@ -74,7 +74,7 @@ impl Plsql {
                     self.open.push(Open::Block);
                 } else {
                     self.last = Last::As;
-                    self.waits_for_begin = 1;
+                    self.open.push(Open::Waiting);
                 }
             }
             _ if starts_a_statement && is("create") => {
@@ -123,15 +123,18 @@ impl Plsql {
         } else if (is("procedure") || is("function")) && may_declare {
             self.names_a_routine = true;
         } else if (is("is") || is("as")) && self.brackets == 0 && last != Last::Itself {
-            self.waits_for_begin += usize::from(self.names_a_routine);
-            self.names_a_routine = false;
+            if std::mem::take(&mut self.names_a_routine) {
+                self.open.push(Open::Waiting);
+            }
             self.last = Last::As;
         } else if (is("language") || is("external")) && last == Last::As {
             self.last = Last::Foreign;
         } else if last == Last::Foreign && LANGUAGES.iter().any(|word| is(word)) {
-            self.waits_for_begin = self.waits_for_begin.saturating_sub(1);
+            if self.open.last() == Some(&Open::Waiting) {
+                _ = self.open.pop();
+            }
         } else if is("declare") {
-            self.waits_for_begin += 1;
+            self.open.push(Open::Waiting);
             self.last = Last::As;
         } else if is("begin") {
             self.begin();
@@ -153,17 +156,15 @@ impl Plsql {
     }
 
     fn begin(&mut self) {
-        if self.waits_for_begin > 0 {
-            self.waits_for_begin -= 1;
-            self.open.push(Open::Block);
-        } else if self.open == [Open::Package] {
-            self.open = vec![Open::Block];
-        } else {
-            self.open.push(Open::Block);
+        let starts_a_body =
+            self.open.last() == Some(&Open::Waiting) || self.open == [Open::Package];
+        if starts_a_body {
+            _ = self.open.pop();
         }
+        self.open.push(Open::Block);
     }
 
     fn close(&mut self) {
-        self.is_wrong |= self.open.pop().is_none();
+        self.is_wrong |= matches!(self.open.pop(), None | Some(Open::Waiting));
     }
 }

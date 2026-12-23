@@ -599,6 +599,7 @@ fn whole_plsql_blocks_end_at_their_slash() {
         "CREATE OR REPLACE PACKAGE pk IS\n  PROCEDURE a;\nEND pk;",
         "CREATE OR REPLACE PACKAGE BODY pk IS\n  PROCEDURE a IS\n  BEGIN\n    NULL;\n  END;\nEND pk;",
         "BEGIN\n  UPDATE t SET body = 'x' WHERE a = 1;\nEND;",
+        "CREATE OR REPLACE PACKAGE BODY k IS\nPROCEDURE p IS\n  PROCEDURE i IS\n  BEGIN\n    BEGIN\n      NULL;\n    END;\n  END i;\nBEGIN\n  NULL;\nEND p;\nEND k;",
         "CREATE OR REPLACE PROCEDURE p IS\n  language VARCHAR2(10);\nBEGIN\n  NULL;\nEND;",
         "CREATE OR REPLACE FUNCTION f (a NUMBER) RETURN NUMBER AS LANGUAGE JAVA NAME 'a.b()';",
         "CREATE OR REPLACE PROCEDURE p IS\n  body CLOB;\n  compound NUMBER;\n  language VARCHAR2(10);\nBEGIN\n  NULL;\nEND;",
@@ -623,6 +624,8 @@ fn a_routine_in_part_of_a_comment_for_mysql_is_named_as_unread() {
     for hidden in [
         "/*!50003 CREATE*/ /*!50020 DEFINER=`a`@`b` PROCEDURE p () BEGIN SELCT (((; END */",
         "/*!50003 ALTER EVENT e DO BEGIN SELCT (((; END */",
+        "/*!50003 CREATE DEFINER=`user`@`localhost` PROCEDURE p () BEGIN SELCT (((; END */",
+        "/*!50003 CREATE*/ /*!50020 DEFINER='app'@'server' PROCEDURE p () BEGIN SELCT (((; END */",
         "/*!50003 DROP PROCEDURE p; CREATE PROCEDURE p () BEGIN SELCT; END */",
     ] {
         let text = format!("DELIMITER $$\n{hidden}$$\nDELIMITER ;\n");
