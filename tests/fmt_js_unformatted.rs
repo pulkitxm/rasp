@@ -4235,6 +4235,23 @@ f((error) => (items) => (
 aaaaaaaaa) => { a });
 ";
 
+const COMMENTS_BEHIND_THE_COLON_OF_A_RETURN_TYPE: &str = "class A { show(): /* c0 */\x20
+void { a } }
+class A { show(): /* c0 */ void { a } }
+class A { show()/* c0 */: void { a } }
+class A { show()/* c0 */
+: void { a } }
+class A { show(a): /* c0 */\x20
+void { a } }
+function show(): /* c0 */\x20
+void { a }
+class A { show(): // c0
+void { a } }
+function f(): /* c0 */ T /* c1 */
+{ a }
+x = { f(): /* c0 */ T { a } }
+";
+
 const SHORT_CHAINS: &str = "res.status(401).json({ aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa: 1, bbbbbbbbbbbbbbbbbbbbbbbbbbbbbb: 2 });
 const a = { b: jest.fn().mockReturnValue({ aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa: () => 1, bbbbbbbbbbbbbbbbbbbb: 2 }) };
 this.a(1).json({ aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa: 1, bbbbbbbbbbbbbbbbbbbbbbbbbbbbbb: 2 });
@@ -5553,6 +5570,11 @@ fn nestled_comments_are_one_type_comment() {
 #[test]
 fn an_arrow_chain_with_a_comment_breaks_out_of_the_parentheses() {
     assert_matches_prettier("a.js", ARROW_CHAINS_WITH_COMMENTS_AS_ARGUMENTS);
+}
+
+#[test]
+fn a_comment_behind_the_colon_of_a_return_type_stays_there() {
+    assert_matches_prettier("a.ts", COMMENTS_BEHIND_THE_COLON_OF_A_RETURN_TYPE);
 }
 
 fn assert_keeps(name: &str, source: &str) {

@@ -864,6 +864,7 @@ pub fn format_grouped_parameters_with_return_type_for_method<'a>(
     // Behind a computed name, Prettier prints the comment into the brackets.
     // The value of an object method starts at the `(` in TypeScript, so the comment stays there.
     if this_param.is_none()
+        && return_type.is_none()
         && matches!(
             params.parent(),
             AstNodes::Function(function) if function.body.is_some()
