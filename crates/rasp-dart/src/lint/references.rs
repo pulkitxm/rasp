@@ -13,6 +13,8 @@ const NULL_AWARE_ELEMENTS: Version = Version::new(3, 8);
 const PRIVATE_NAMED_PARAMETERS: Version = Version::new(3, 12);
 const OBJECT_MEMBERS: [&str; 4] = ["hashCode", "noSuchMethod", "runtimeType", "toString"];
 
+const CORE_MEMBERS: &str = include_str!("core_members.txt");
+
 const AVOID_PRINT: &str = "avoid_print";
 
 pub(super) fn is_private(name: &str) -> bool {
@@ -61,6 +63,11 @@ impl Linter<'_> {
             Node::ClassDeclaration(class) => {
                 if let Node::BlockClassBody(body) = ast.node(class.body) {
                     self.equality(body.members);
+                    self.wrapped_fields(body.members);
+                }
+            }
+            Node::ExtensionTypeDeclaration(declaration) => {
+                if let Node::BlockClassBody(body) = ast.node(declaration.body) {
                     self.wrapped_fields(body.members);
                 }
             }
@@ -515,51 +522,101 @@ impl Linter<'_> {
         };
         let text = ast.text(name);
         let is_unnecessary = match self.resolve(target, text) {
-            None => OBJECT_MEMBERS.contains(&text),
-            Some(Declaration::Member(member, _)) => !self.is_hidden_by_extended_type(member, text),
-            Some(_) => false,
+            None if OBJECT_MEMBERS.contains(&text) => Some(true),
+            None => None,
+            Some(Declaration::Member(member, _)) => {
+                self.is_member_of_extended_type(member, text).map(|is| !is)
+            }
+            Some(_) => Some(false),
         };
-        if is_unnecessary {
-            self.unnecessary_this(this.this_keyword);
+        match is_unnecessary {
+            Some(true) => self.unnecessary_this(this.this_keyword),
+            Some(false) => {}
+            None => self.is_uncertain("unnecessary_this"),
         }
     }
 
-    fn is_hidden_by_extended_type(&self, member: NodeId, name: &str) -> bool {
-        let ast = self.ast;
-        let Some(extension) = ast.parent(member).and_then(|body| ast.parent(body)) else {
-            return false;
-        };
-        let Node::ExtensionDeclaration(extension) = ast.node(extension) else {
-            return false;
-        };
-        let mut is_own_use = false;
-        scope::walk(ast, member, &mut |node| {
-            let used = match ast.node(node) {
-                Node::PropertyAccess(access) => access.target.zip(Some(access.property_name)),
-                Node::MethodInvocation(call) => call.target.zip(Some(call.method_name)),
-                _ => None,
-            };
-            is_own_use |= used.is_some_and(|(target, used)| {
-                matches!(ast.node(target), Node::ThisExpression(_)) && ast.text(used) == name
-            });
-        });
-        if is_own_use {
-            return true;
+    fn is_uncertain(&mut self, rule: &'static str) {
+        if self.is_enabled(rule) {
+            _ = self.uncertain.insert(rule);
         }
-        let Some(Node::ExtensionOnClause(clause)) = extension.on_clause.map(|id| ast.node(id))
-        else {
-            return false;
+    }
+
+    fn is_member_of_extended_type(&self, member: NodeId, name: &str) -> Option<bool> {
+        let ast = self.ast;
+        let owner = ast.parent(member).and_then(|body| ast.parent(body));
+        let Some(Node::ExtensionDeclaration(extension)) = owner.map(|id| ast.node(id)) else {
+            return Some(false);
         };
-        let Node::NamedType(extended) = ast.node(clause.extended_type) else {
-            return false;
+        let Node::ExtensionOnClause(clause) = ast.node(extension.on_clause?) else {
+            return None;
         };
-        let Some(Node::ClassDeclaration(class)) =
-            scope::top_level(ast, ast.lexeme(extended.name)).map(|id| ast.node(id))
-        else {
-            return false;
+        if OBJECT_MEMBERS.contains(&name) {
+            return Some(true);
+        }
+        let mut extended = clause.extended_type;
+        let parameters = match extension.type_parameters.map(|id| ast.node(id)) {
+            Some(Node::TypeParameterList(list)) => ast.list(list.type_parameters),
+            _ => &[],
         };
-        matches!(ast.node(class.body), Node::BlockClassBody(body)
-            if scope::member(ast, body.members, name).is_some())
+        for _ in 0..=parameters.len() {
+            let named = match ast.node(extended) {
+                Node::NamedType(named) => named,
+                Node::GenericFunctionType(_) => return Some(name == "call"),
+                _ => return None,
+            };
+            if named.import_prefix.is_some() {
+                return None;
+            }
+            if named.question.is_some() {
+                return Some(false);
+            }
+            let text = ast.lexeme(named.name);
+            let bound = parameters.iter().find_map(|&id| match ast.node(id) {
+                Node::TypeParameter(parameter) if ast.lexeme(parameter.name) == text => {
+                    Some(parameter.bound)
+                }
+                _ => None,
+            });
+            match bound {
+                Some(Some(bound)) => extended = bound,
+                Some(None) => return Some(false),
+                None => return self.has_member(text, name),
+            }
+        }
+        None
+    }
+
+    fn has_member(&self, class: &str, name: &str) -> Option<bool> {
+        let ast = self.ast;
+        let Some(declaration) = scope::top_level(ast, class) else {
+            let (_, members) = CORE_MEMBERS
+                .lines()
+                .filter_map(|line| line.split_once(' '))
+                .find(|(core, _)| *core == class)?;
+            return Some(members.split(' ').any(|member| member == name));
+        };
+        let (body, is_whole) = match ast.node(declaration) {
+            Node::ClassDeclaration(class) => (
+                class.body,
+                class.extends_clause.is_none()
+                    && class.with_clause.is_none()
+                    && class.implements_clause.is_none(),
+            ),
+            Node::EnumDeclaration(declaration) => (
+                declaration.body,
+                declaration.with_clause.is_none()
+                    && declaration.implements_clause.is_none()
+                    && name != "index",
+            ),
+            _ => return None,
+        };
+        let is_member = match ast.node(body) {
+            Node::BlockClassBody(body) => scope::member(ast, body.members, name).is_some(),
+            Node::BlockEnumBody(body) => scope::member(ast, body.members, name).is_some(),
+            _ => false,
+        };
+        (is_member || is_whole).then_some(is_member)
     }
 
     fn null_check_element(&mut self, node: NodeId) {
@@ -986,6 +1043,9 @@ impl Linter<'_> {
                 self.field_type(&self.field(constructor, name)?)
             }),
         };
+        if declared.is_none() && field.is_none() {
+            self.is_uncertain("type_init_formals");
+        }
         if declared == Some(self.type_text(ty)) {
             self.report_node(
                 "type_init_formals",

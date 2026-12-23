@@ -22,6 +22,8 @@ struct Content {
 
 #[derive(Default, serde::Deserialize)]
 struct Data {
+    #[cfg(test)]
+    rules: Vec<String>,
     packages: HashMap<String, Vec<Release>>,
     files: Vec<Content>,
 }
@@ -172,6 +174,11 @@ impl LintSet {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn the_lists_hold_every_rule_of_rasp() {
+        assert_eq!(super::DATA.rules, crate::lint::RULES);
+    }
+
     use std::collections::BTreeSet;
 
     use super::*;

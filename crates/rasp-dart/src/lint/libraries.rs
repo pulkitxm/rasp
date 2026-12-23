@@ -1,4 +1,4 @@
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Instant;
@@ -41,6 +41,7 @@ pub(super) struct Unit {
     exports: Vec<Link>,
     parts: Vec<String>,
     owner: Option<Owner>,
+    aliases: HashMap<String, Option<String>>,
 }
 
 type Owners = HashMap<PathBuf, PathBuf>;
@@ -181,6 +182,35 @@ impl Reader<'_> {
         ends_name && starts_name
     }
 
+    fn alias(&mut self) -> Option<(String, Option<String>)> {
+        use TokenKind as Kind;
+        self.at += 1;
+        let start = self.at;
+        let mut name = None;
+        let mut equals = None;
+        loop {
+            match self.kind(self.at) {
+                Kind::Semicolon | Kind::Eof => break,
+                Kind::Eq => equals = Some(self.at),
+                Kind::Identifier => name = Some(self.at),
+                _ => {}
+            }
+            self.next();
+        }
+        let named = equals.map_or(name, |_| Some(start))?;
+        let named = self.text(named).to_owned();
+        if !named.starts_with('_') {
+            return None;
+        }
+        let last = match self.kind(self.at - 1) {
+            Kind::Question => self.at - 2,
+            _ => self.at - 1,
+        };
+        let is_type = matches!(self.kind(last), Kind::Identifier | Kind::Gt);
+        let aliased = name.filter(|_| equals.is_some() && is_type);
+        Some((named, aliased.map(|name| self.text(name).to_owned())))
+    }
+
     fn unit(mut self) -> Unit {
         let mut unit = Unit::default();
         let mut in_value = false;
@@ -201,6 +231,9 @@ impl Reader<'_> {
                     } else {
                         Owner::Name
                     });
+                }
+                TokenKind::KwTypedef if self.text(self.at + 1) != PRINT => {
+                    unit.aliases.extend(self.alias());
                 }
                 kind => {
                     unit.declares_print |= !in_value && self.declares_print();
@@ -259,6 +292,37 @@ impl Libraries {
             }
             if folder.join("pubspec.yaml").is_file() {
                 return None;
+            }
+        }
+        None
+    }
+
+    pub(super) fn alias(
+        &self,
+        path: &Path,
+        name: &str,
+        settings: &Settings,
+    ) -> Option<Option<String>> {
+        let mut library = path.to_path_buf();
+        let mut visited = HashSet::new();
+        while visited.insert(library.clone())
+            && let Some(owner) = &self.unit(&library)?.owner
+        {
+            library = self.library_of(&library, owner, settings)?;
+        }
+        visited.clear();
+        let mut open = vec![library];
+        while let Some(path) = open.pop() {
+            let Some(unit) = self.unit(&path).filter(|_| visited.insert(path.clone())) else {
+                continue;
+            };
+            if let Some(alias) = unit.aliases.get(name) {
+                return Some(alias.clone());
+            }
+            for part in &unit.parts {
+                if let Place::File(part) = settings.place(part, &path) {
+                    open.push(part);
+                }
             }
         }
         None
@@ -583,12 +647,60 @@ mod tests {
     }
 
     #[test]
+    fn directives_name_files_the_way_dart_reads_them() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        let part = "part 'package:app/a.g.dart';\n";
+        write(
+            root,
+            &[
+                ("pubspec.yaml", "name: app\n"),
+                ("analysis_options.yaml", RULE),
+                ("lib/a b.dart", "void print(Object? o) {}\n"),
+                ("lib/a.dart", part),
+                (
+                    "lib/a.g.dart",
+                    "part of 'a.dart';\nvoid print(Object? o) {}\n",
+                ),
+                ("lib/none.dart", "void log() {}\n"),
+            ],
+        );
+        let cache = ConfigCache::default();
+        let path = root.join("lib/main.dart");
+        let settings = cache.settings(&path).unwrap();
+        for (uri, findings) in [
+            ("'a%20b.dart'", 0),
+            ("'\\x61 b.dart'", 0),
+            ("'\\u{61} b.dart'", 0),
+            ("'\\u0061 b.dart'", 0),
+            ("'\'\'\na b.dart'\'\'", 0),
+            ("'gone/../a b.dart'", 0),
+            ("'package:app/a%20b.dart'", 0),
+            ("'a' r' b.dart'", 0),
+            ("'a.dart'", 0),
+            ("'none.dart'", 1),
+        ] {
+            let text = format!("import {uri};\n\nf() {{\n  print(1);\n}}\n");
+            std::fs::write(&path, &text).unwrap();
+            let libraries = Libraries::default();
+            let linted =
+                crate::lint::lint(&text, &path, &settings.options, &settings, &libraries).unwrap();
+            assert_eq!(linted.findings.len(), findings, "{uri}");
+        }
+    }
+
+    #[test]
     fn only_a_declaration_named_print_hides_the_one_of_dart() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("a.dart");
         for (text, declares) in [
             ("void go() async => await print(2);\n", false),
             ("var a = b > print(1), c = 2;\n", false),
+            ("void log(m) => on ? print(m) : null;\n", false),
+            ("set print(int a) {}\n", false),
+            ("#!/usr/bin/env dart\nprint(Object? a) {}\n", true),
+            ("extension print on int {}\n", true),
+            ("enum print implements B { a }\n", true),
             ("library print;\n", false),
             ("import 'b.dart' as print;\n", false),
             ("class A {\n  void print() {}\n}\n", false),

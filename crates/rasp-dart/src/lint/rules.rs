@@ -228,7 +228,13 @@ impl Linter<'_> {
                 "Angle brackets will be interpreted as HTML.",
             );
         }
-        self.block_documentation(&doc);
+        let is_directive = matches!(
+            ast.node(node),
+            Node::ImportDirective(_) | Node::ExportDirective(_) | Node::PartDirective(_)
+        );
+        if !is_directive || directives(ast).next() == Some(node) {
+            self.block_documentation(&doc);
+        }
     }
 
     fn block_documentation(&mut self, doc: &comments::Doc) {

@@ -45,7 +45,7 @@ fn show(name: &str, [expected, missing, extra, unchecked]: [usize; 4]) {
 
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
-    let report: Vec<serde_json::Value> =
+    let report: serde_json::Value =
         serde_json::from_slice(&std::fs::read(&args[0]).unwrap()).unwrap();
     let enabled: BTreeSet<String> = rasp_dart::lint::RULES
         .iter()
@@ -54,7 +54,8 @@ fn main() {
     let mut expected: BTreeSet<Key> = BTreeSet::new();
     let mut files = Vec::new();
     let mut broken = BTreeSet::new();
-    for unit in report.iter().filter(|unit| unit["error"].is_null()) {
+    let results = report["results"].as_array().unwrap();
+    for unit in results.iter().filter(|unit| unit["error"].is_null()) {
         for folder in unit["units"].as_array().unwrap() {
             collect(Path::new(folder.as_str().unwrap()), &mut files);
         }
@@ -116,9 +117,12 @@ fn main() {
     for key in &expected {
         let entry = counts.entry(&key.0).or_default();
         entry[0] += 1;
+        if actual.contains(key) {
+            continue;
+        }
         if unchecked.contains(&(key.0.clone(), key.1.clone())) {
             entry[3] += 1;
-        } else if !actual.contains(key) {
+        } else {
             entry[1] += 1;
             if args.get(1).is_none_or(|rule| *rule == key.0) {
                 println!("missing {} {}:{}:{}", key.0, key.1.display(), key.2, key.3);
@@ -147,4 +151,5 @@ fn main() {
         show(rule, counts);
     }
     show("total", total);
+    std::process::exit(i32::from(total[1] + total[2] > 0));
 }

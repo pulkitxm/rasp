@@ -907,7 +907,13 @@ mod tests {
         assert_eq!(check(">=4.0.0 <6.0.0", &hosted("4.0.0")), (false, false, 0));
         assert_eq!(check("^5.0.0", &lock("git", "5.0.0")), (false, false, 1));
         assert_eq!(check("{path: ../rules}", ""), (false, false, 1));
-        assert_eq!(check("^5.0.0", &hosted("99.0.0")), (false, false, 1));
+        assert_eq!(check("^5.0.0", &hosted("5.99.0")), (false, false, 1));
+        assert_eq!(check("^5.0.0", &hosted("4.0.0")), (true, false, 0));
+        assert_eq!(
+            check("{hosted: 'https://pub.dev'}", &hosted("5.0.0")),
+            (true, false, 0)
+        );
+        assert_eq!(check("^18446744073709551615.0.0", ""), (false, false, 1));
     }
 
     fn rules_of(files: &[(&str, &str)], file: &str) -> Arc<Settings> {
@@ -1013,6 +1019,44 @@ mod tests {
         let rule = "unintended_html_in_doc_comment";
         assert!(settings.uncertain_rules.contains(rule));
         assert!(!settings.rules.is_enabled(rule));
+    }
+
+    #[test]
+    fn the_source_of_a_package_decides_where_its_libraries_are() {
+        let dir = tempfile::tempdir().unwrap();
+        write(
+            dir.path(),
+            &[
+                (
+                    "pubspec.yaml",
+                    "name: root\nworkspace: [app]\ndependency_overrides: {crypto: {path: crypto}}\n",
+                ),
+                (
+                    "app/pubspec.yaml",
+                    "name: app\nresolution: workspace\ndependencies: {path: ^1.9.0, crypto: ^3.0.0, args: ^2.0.0, http: {git: 'https://example.com/http.git'}}\n",
+                ),
+                (
+                    "app/pubspec_overrides.yaml",
+                    "dependency_overrides: {path: {path: ../path}}\n",
+                ),
+                (
+                    "app/analysis_options.yaml",
+                    "linter: {rules: [avoid_print]}\n",
+                ),
+                ("path/lib/path.dart", ""),
+                ("crypto/lib/crypto.dart", ""),
+            ],
+        );
+        let file = dir.path().join("app/lib/main.dart");
+        let settings = ConfigCache::default().settings(&file).unwrap();
+        let place = |uri| settings.place(uri, &file);
+        for name in ["path", "crypto"] {
+            let library = dir.path().join(format!("{name}/lib/{name}.dart"));
+            let uri = format!("package:{name}/{name}.dart");
+            assert_eq!(settings.place(&uri, &file), Place::File(library));
+        }
+        assert_eq!(place("package:http/http.dart"), Place::Unknown);
+        assert_eq!(place("package:args/args.dart"), Place::Nowhere);
     }
 
     #[test]

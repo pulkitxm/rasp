@@ -25,6 +25,15 @@ PACKAGES = (
     "very_good_analysis",
 )
 
+CRATE = pathlib.Path(__file__).resolve().parent.parent
+RULES = re.findall(
+    r'"(\w+)"',
+    (CRATE / "src/lint/rules.rs")
+    .read_text()
+    .partition("RULES: &[&str] = &[")[2]
+    .partition("];")[0],
+)
+LICENSE = re.compile(r"(licen[sc]e|copying)(\.(md|txt))?", re.IGNORECASE)
 FILE = re.compile(r"(?!analysis_options\.\d+\.yaml).+\.yaml")
 
 
@@ -48,7 +57,11 @@ def entries_of(options):
     entries |= {
         f"!{name.lower()}": f"={action}".lower() for name, action in errors.items()
     }
-    return entries
+    return {
+        name: value
+        for name, value in entries.items()
+        if name.removeprefix("!") in RULES
+    }
 
 
 def rest_of(options):
@@ -78,9 +91,12 @@ def absolute(options, name):
 def read(name, version, dependencies):
     data = get(f"{HOST}/api/archives/{name}-{version}.tar.gz")
     files = {}
+    license_text = ""
     with tarfile.open(fileobj=io.BytesIO(data)) as archive:
         for member in archive:
             path = pathlib.PurePosixPath(member.name)
+            if member.isfile() and LICENSE.fullmatch(member.name):
+                license_text = archive.extractfile(member).read().decode()
             if (
                 member.isfile()
                 and str(path.parent) == "lib"
@@ -89,13 +105,14 @@ def read(name, version, dependencies):
                 options = yaml.safe_load(archive.extractfile(member).read())
                 if isinstance(options, dict) and {"linter", "include"} & options.keys():
                     files[path.name] = absolute(options, name)
-    return version, {k: v for k, v in dependencies.items() if k in PACKAGES}, files
+    needs = {k: v for k, v in dependencies.items() if k in PACKAGES}
+    return version, needs, files, license_text
 
 
 def main():
-    parser = argparse.ArgumentParser()
-    parser.add_argument("output", type=pathlib.Path)
-    options = parser.parse_args()
+    argparse.ArgumentParser().parse_args()
+    if not RULES:
+        raise SystemExit("lint_sets: no rules in src/lint/rules.rs")
     contents = []
     known = {}
 
@@ -121,6 +138,7 @@ def main():
         return known[identity]
 
     packages = {}
+    licenses = {}
     with concurrent.futures.ThreadPoolExecutor(12) as pool:
         for name in PACKAGES:
             jobs = []
@@ -134,7 +152,7 @@ def main():
             earlier = set()
             before = {}
             packages[name] = []
-            for version, needs, files in versions:
+            for version, needs, files, license_text in versions:
                 now = {
                     file: content(options, earlier)
                     for file, options in sorted(files.items())
@@ -147,6 +165,8 @@ def main():
                 gone = {file: None for file in before if file not in now}
                 packages[name].append([version, needs, new | gone])
                 before = now
+                if license_text:
+                    licenses[name] = license_text
     lines = ",\n".join(
         json.dumps(entry, separators=(",", ":")) for _, entry in contents
     )
@@ -154,8 +174,22 @@ def main():
         f"{json.dumps(name)}:{json.dumps(versions, separators=(',', ':'))}"
         for name, versions in packages.items()
     )
-    options.output.write_text(
-        f'{{"packages":{{\n{names}\n}},\n"files":[\n{lines}\n]}}\n'
+    rules = json.dumps(RULES, separators=(",", ":"))
+    (CRATE / "src/lint/sets.json").write_text(
+        f'{{"rules":{rules},\n"packages":{{\n{names}\n}},\n"files":[\n{lines}\n]}}\n'
+    )
+    texts = {}
+    for name in PACKAGES:
+        if name not in licenses:
+            raise SystemExit(f"lint_sets: {name} has no license")
+        text = "\n".join(line.rstrip() for line in licenses[name].splitlines())
+        texts.setdefault(text.replace("\N{EM DASH}", "-").strip("\n"), []).append(name)
+    (CRATE / "LICENSE-lint-sets").write_text(
+        "The lists of lint rules in src/lint/sets.json come from these packages.\n"
+        + "".join(
+            f"\n{'-' * 79}\n\n{', '.join(names)}\n\n{text}\n"
+            for text, names in texts.items()
+        )
     )
 
 

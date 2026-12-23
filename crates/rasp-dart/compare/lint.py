@@ -65,6 +65,7 @@ def main():
     if version.returncode:
         sys.exit("the comparison did not run: there is no Dart SDK")
     print(version.stdout.strip())
+    made_with = {"dart": version.stdout.strip(), "rules": rules()}
     options.work.mkdir(parents=True, exist_ok=True)
     root = (options.work / "lint").resolve()
     found = options.work / "analyzed.json"
@@ -77,12 +78,15 @@ def main():
         ]
         with concurrent.futures.ThreadPoolExecutor(options.jobs) as pool:
             results = list(pool.map(lambda some: analyze(options.dart, some), batches))
-        found.write_text(json.dumps(results))
-    results = json.loads(found.read_text())
-    for result in results:
-        if "error" in result:
-            print(f"left out, dart analyze stopped: {' '.join(result['units'])}")
-    sys.exit(subprocess.run([options.compare, found]).returncode)
+        found.write_text(json.dumps(made_with | {"results": results}))
+    known = json.loads(found.read_text())
+    if made_with != {key: known.get(key) for key in made_with}:
+        sys.exit(f"{found} is from another SDK or other rules; delete it and {root}")
+    left_out = [result["units"] for result in known["results"] if "error" in result]
+    for units in left_out:
+        print(f"left out, dart analyze stopped: {' '.join(units)}")
+    compared = subprocess.run([options.compare, found]).returncode
+    sys.exit(compared or bool(left_out))
 
 
 if __name__ == "__main__":

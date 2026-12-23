@@ -3,6 +3,8 @@ use super::{Linter, scope};
 use crate::ast::{Node, NodeId, NodeList};
 use crate::token::TokenId;
 
+const MOST_ALIASES: usize = 100;
+
 impl Linter<'_> {
     pub(super) fn private_types(&mut self) {
         let ast = self.ast;
@@ -25,6 +27,26 @@ impl Linter<'_> {
             matches!(ast.node(directive), Node::PartDirective(_) | Node::PartOfDirective(_))
         }));
         has_parts || scope::top_level(ast, name).is_some()
+    }
+
+    fn is_in_internal_type(&self, member: NodeId) -> bool {
+        const INTERNAL: &str = "internal";
+        let ast = self.ast;
+        let owner = ast.parent(member).and_then(|body| ast.parent(body));
+        owner.is_some_and(|owner| {
+            ast.list(ast.metadata(owner)).iter().any(|&annotation| {
+                let Node::Annotation(annotation) = ast.node(annotation) else {
+                    return false;
+                };
+                match ast.node(annotation.name) {
+                    Node::PrefixedIdentifier(name) => ast.text(name.identifier) == INTERNAL,
+                    _ => {
+                        ast.text(annotation.name) == INTERNAL
+                            && scope::top_level(ast, INTERNAL).is_none()
+                    }
+                }
+            })
+        })
     }
 
     fn public_members(&mut self, members: NodeList) {
@@ -147,6 +169,7 @@ impl Linter<'_> {
                 self.public_type_parameters(method.type_parameters);
                 self.public_parameters(method.parameters);
             }
+            Node::ConstructorDeclaration(_) if self.is_in_internal_type(node) => {}
             Node::ConstructorDeclaration(constructor)
                 if !constructor
                     .name
@@ -270,17 +293,35 @@ impl Linter<'_> {
     }
 
     fn is_private_class(&self, ty: NodeId) -> bool {
-        let ast = self.ast;
-        let Node::NamedType(ty) = ast.node(ty) else {
+        let Node::NamedType(ty) = self.ast.node(ty) else {
             return false;
         };
-        let name = ast.lexeme(ty.name);
-        is_private(name)
-            && !scope::top_level(ast, name).is_some_and(|node| {
-                matches!(
-                    ast.node(node),
-                    Node::GenericTypeAlias(_) | Node::FunctionTypeAlias(_)
-                )
-            })
+        let mut name = self.ast.lexeme(ty.name).to_owned();
+        for _ in 0..MOST_ALIASES {
+            if !is_private(&name) {
+                return false;
+            }
+            name = match self.alias(&name) {
+                Some(Some(aliased)) => aliased,
+                Some(None) => return false,
+                None => return true,
+            };
+        }
+        false
+    }
+
+    fn alias(&self, name: &str) -> Option<Option<String>> {
+        let ast = self.ast;
+        let Some(declaration) = scope::top_level(ast, name) else {
+            return self.libraries.alias(self.path, name, self.settings);
+        };
+        match ast.node(declaration) {
+            Node::GenericTypeAlias(alias) => Some(match ast.node(alias.ty) {
+                Node::NamedType(aliased) => Some(ast.lexeme(aliased.name).to_owned()),
+                _ => None,
+            }),
+            Node::FunctionTypeAlias(_) => Some(None),
+            _ => None,
+        }
     }
 }

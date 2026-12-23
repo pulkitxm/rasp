@@ -149,7 +149,7 @@ pub(crate) fn take_notes() -> Vec<String> {
     if !unchecked.is_empty() {
         let rules: Vec<String> = unchecked.iter().map(|rule| format!("`{rule}`")).collect();
         notes.push(format!(
-            "some Dart files were not checked with {}, because rasp could not find or read a package or library that decides it; `dart pub get` installs missing packages",
+            "some places in Dart files were not checked with {}, because that needs a package or type that rasp cannot read there; run `dart pub get` and `dart analyze` to check them",
             rules.join(", ")
         ));
     }

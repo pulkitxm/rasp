@@ -1,4 +1,4 @@
-use super::Linter;
+use super::{Linter, comments};
 use crate::ast::{Node, NodeId, VariableDeclarationList};
 use crate::options::Version;
 use crate::token::TokenKind;
@@ -20,9 +20,12 @@ impl Linter<'_> {
                     );
                 }
             }
-            Node::PartOfDirective(part) if part.library_name.is_some() => self.report_node(
+            Node::PartOfDirective(part) if part.library_name.is_some() => self.report(
                 "use_string_in_part_of_directives",
-                node,
+                comments::of(ast, node)
+                    .and_then(|doc| Some(doc.comments.first()?.offset))
+                    .unwrap_or_else(|| ast.offset(node)),
+                ast.end_offset(node),
                 "The part-of directive uses a library name.",
             ),
             Node::ImportDirective(import) => {
