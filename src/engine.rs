@@ -20,6 +20,7 @@ use crate::config::{self, Config, RuleSetting};
 use crate::diagnostic::{Diagnostic, Finding, Fix, LineIndex, Severity};
 use crate::jvm_package::is_jvm_package;
 use crate::lang::Lang;
+use crate::lsp::details::Detail;
 use crate::rules::{self, CATALOG, FileCtx, Options};
 use walk::Walk;
 
@@ -761,7 +762,7 @@ pub(crate) fn overwrite(
     read: impl AsRef<[u8]>,
     updated: impl AsRef<[u8]>,
 ) -> std::io::Result<()> {
-    if std::fs::read(path)? != read.as_ref() {
+    if rasp_write::read(path)? != read.as_ref() {
         return Err(std::io::Error::other(
             "the file changed while rasp was running, so it was left alone; run rasp again",
         ));
@@ -777,7 +778,7 @@ pub(crate) fn read_source(path: &Path, rel: &str) -> Option<String> {
 }
 
 pub(crate) fn read_bytes(path: &Path) -> Option<Vec<u8>> {
-    std::fs::read(path)
+    rasp_write::read(path)
         .map_err(|error| crate::skipped::read_error(path, &error))
         .ok()
 }
@@ -885,8 +886,9 @@ fn cached_check(
         .map_err(|error| crate::skipped::read_error(path, &error))
         .ok()?;
     let file = plan.for_file(rel);
-    let found = if state.len > file.options.max_bytes {
-        file.oversized(rel, state.len)
+    let len = rasp_write::held(path).map_or(state.len, |held| held.len() as u64);
+    let found = if len > file.options.max_bytes {
+        file.oversized(rel, len)
     } else {
         results.get_or_compute_known(path, rel, &state, |bytes| {
             Some(Computed::keep(
@@ -1000,8 +1002,9 @@ pub(crate) fn to_diagnostics(
             let source = rules::mask_secrets(index.line_text(text, line));
             shown = (line, source.chars().take(240).collect());
         }
-        diagnostics.push(Diagnostic {
-            fixable: finding.fix.is_some_and(|fix| !changes_a_name(&names, &fix)),
+        let fix = finding.fix.filter(|fix| !changes_a_name(&names, fix));
+        let diagnostic = Diagnostic {
+            fixable: fix.is_some(),
             rule,
             severity,
             path: rel.to_owned(),
@@ -1011,7 +1014,11 @@ pub(crate) fn to_diagnostics(
             end_column,
             message: finding.message,
             source: Some(shown.1.clone()),
+        };
+        crate::lsp::details::record(&diagnostic, || {
+            Detail::at(finding.start..finding.end).with_fix(fix.into_iter().collect(), true)
         });
+        diagnostics.push(diagnostic);
     }
     diagnostics
 }

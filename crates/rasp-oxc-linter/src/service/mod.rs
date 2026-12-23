@@ -10,7 +10,9 @@ use crate::{DirectivesStore, Linter, RuleTimingStore, suppression::DiffManager};
 
 mod runtime;
 use runtime::Runtime;
-pub use runtime::{OsFileSystem, RuntimeFileSystem};
+pub use runtime::{
+    OsFileSystem, RuntimeFileSystem, SeeMessages, messages_are_seen, see_messages_with,
+};
 #[derive(Clone)]
 pub struct LintServiceOptions {
     /// Current working directory

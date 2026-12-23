@@ -170,7 +170,7 @@ pub(crate) fn run_unless(
     }))
 }
 
-fn end(child: &mut ProcessTree) -> std::io::Result<()> {
+pub(crate) fn end(child: &mut ProcessTree) -> std::io::Result<()> {
     #[cfg(unix)]
     if let Ok(pid) = i32::try_from(child.id()) {
         _ = nix::sys::signal::kill(

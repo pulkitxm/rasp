@@ -1,0 +1,477 @@
+#[path = "lsp/client.rs"]
+mod client;
+
+use std::path::Path;
+
+use client::{Client, apply, apply_as, cli, everywhere, modern, project, slice, uri};
+use serde_json::{Value, json};
+
+const NOISY_PYTHON: &str = "import os\nx = 1 \nprint(f\"a teh word\")\n";
+
+fn rules(diagnostics: &[Value]) -> Vec<&str> {
+    diagnostics
+        .iter()
+        .map(|item| item["code"].as_str().unwrap())
+        .collect()
+}
+
+fn from_cli(dir: &Path, name: &str) -> Vec<(String, u64, u64, String, u64)> {
+    let mut found = Vec::new();
+    for command in ["check", "lint", "spell"] {
+        let output = cli(dir, &[command, "--format", "json", name]);
+        if output.stdout.is_empty() {
+            continue;
+        }
+        let report: Value = serde_json::from_slice(&output.stdout).unwrap();
+        for item in report["diagnostics"].as_array().unwrap() {
+            found.push((
+                item["rule"].as_str().unwrap().to_owned(),
+                item["line"].as_u64().unwrap() - 1,
+                item["column"].as_u64().unwrap() - 1,
+                item["message"].as_str().unwrap().to_owned(),
+                if item["severity"] == "error" { 1 } else { 2 },
+            ));
+        }
+    }
+    found.sort_unstable();
+    found
+}
+
+fn from_server(diagnostics: &[Value]) -> Vec<(String, u64, u64, String, u64)> {
+    let mut found: Vec<_> = diagnostics
+        .iter()
+        .map(|item| {
+            (
+                item["code"].as_str().unwrap().to_owned(),
+                item["range"]["start"]["line"].as_u64().unwrap(),
+                item["range"]["start"]["character"].as_u64().unwrap(),
+                item["message"].as_str().unwrap().to_owned(),
+                item["severity"].as_u64().unwrap(),
+            )
+        })
+        .collect();
+    found.sort_unstable();
+    found
+}
+
+const SAMPLES: &[(&str, &str)] = &[
+    ("a.py", NOISY_PYTHON),
+    (
+        "b.ts",
+        "const a = 1;\nvar b = 2;\nif (a == b) {\n  debugger;\n}\n// a recieve note \n",
+    ),
+    (
+        "c.jsx",
+        "export const C = () => {\n  console.log('x');\n  return <img src='a.png' />;\n};\n",
+    ),
+    ("d.sql", "select a,b from t where a = 1\n"),
+    ("e.md", "# Title  \n\nteh text\n"),
+    ("f.json", "{\"a\": 1, \"a\": 2}\n"),
+    ("g.yml", "a: 1 \nb: 2\n"),
+    ("h.toml", "a = 1 \n"),
+    (
+        "i.vue",
+        "<template><p>teh</p></template>\n<script>\nlet a = 1;\ndebugger;\n</script>\n",
+    ),
+    ("j.css", "a { color: red; } \n"),
+    ("k.rs", "fn main() {\n    dbg!(1);\n}\n"),
+    ("empty.py", ""),
+    ("broken.py", "def f(:\n"),
+    ("broken.ts", "const = ;\n"),
+    ("crlf.py", "import os\r\nx = 1 \r\n"),
+    ("no_newline.py", "import os"),
+    ("sub dir/a b.py", "import sys\n"),
+];
+
+#[test]
+fn findings_match_the_command_line() {
+    let dir = project(SAMPLES);
+    let mut client = Client::start(dir.path(), &modern());
+    let mut total = 0;
+    for (name, text) in SAMPLES {
+        if *name == "k.rs" {
+            continue;
+        }
+        let path = dir.path().join(name);
+        client.open(&path, text);
+        let found = from_server(&client.published(&path, 1));
+        total += found.len();
+        assert_eq!(found, from_cli(dir.path(), name), "{name}");
+    }
+    assert!(total > 20, "only {total} findings, so little was compared");
+    assert_eq!(client.stop(), Some(0));
+}
+
+#[test]
+fn an_unsaved_buffer_is_what_gets_checked() {
+    let dir = project(&[("a.py", "x = 1\n"), ("b.ts", "let a = 1;\nexport { a };\n")]);
+    let mut client = Client::start(dir.path(), &json!({}));
+    let path = dir.path().join("a.py");
+    client.open(&path, "x = 1\n");
+    assert_eq!(client.published(&path, 1), Vec::<Value>::new());
+    client.replace(&path, 2, NOISY_PYTHON);
+    let found = client.published(&path, 2);
+    assert!(rules(&found).contains(&"ruff/F401"), "{found:?}");
+    assert_eq!(std::fs::read_to_string(&path).unwrap(), "x = 1\n");
+    let script = dir.path().join("b.ts");
+    client.open(&script, "debugger;\n");
+    let found = client.published(&script, 1);
+    assert!(
+        rules(&found).contains(&"oxlint/eslint/no-debugger"),
+        "{found:?}"
+    );
+    client.replace(&path, 3, "x = 1\n");
+    assert_eq!(client.published(&path, 3), Vec::<Value>::new());
+}
+
+#[test]
+fn typing_quickly_publishes_the_last_version() {
+    let dir = project(&[("a.py", "x = 1\n")]);
+    let mut client = Client::start(dir.path(), &json!({}));
+    let path = dir.path().join("a.py");
+    client.open(&path, "");
+    let text = "import os\nimport sys\n";
+    for (at, c) in text.char_indices() {
+        let before = text.get(..at).unwrap();
+        let line = before.matches('\n').count();
+        let character = before.len() - before.rfind('\n').map_or(0, |at| at + 1);
+        let place = json!({ "line": line, "character": character });
+        client.change(
+            &path,
+            i64::try_from(at).unwrap() + 2,
+            &json!([{ "range": { "start": place, "end": place }, "text": c.to_string() }]),
+        );
+    }
+    let last = i64::try_from(text.len()).unwrap() + 1;
+    let found = client.published(&path, last);
+    assert_eq!(rules(&found), ["ruff/F401", "ruff/F401"]);
+}
+
+#[test]
+fn positions_count_utf16_by_default_and_utf8_when_offered() {
+    let text = "a = 1; b = '\u{1f600}\u{6f22}\u{5b57}'; import os\n";
+    let dir = project(&[("a.py", text)]);
+    let path = dir.path().join("a.py");
+    let mut client = Client::start(dir.path(), &modern());
+    client.open(&path, text);
+    let found = client.published(&path, 1);
+    let unused = found
+        .iter()
+        .find(|item| item["code"] == "ruff/F401")
+        .unwrap();
+    assert_eq!(slice(text, &unused["range"]), "os");
+    assert_eq!(unused["range"]["start"]["character"], 26);
+    let offered = json!({ "general": { "positionEncodings": ["utf-16", "utf-8"] } });
+    let mut client = Client::start(dir.path(), &offered);
+    assert_eq!(client.ready()["capabilities"]["positionEncoding"], "utf-8");
+    client.open(&path, text);
+    let found = client.published(&path, 1);
+    let unused = found
+        .iter()
+        .find(|item| item["code"] == "ruff/F401")
+        .unwrap();
+    assert_eq!(unused["range"]["start"]["character"], 32);
+    let edits = client.format(&path).unwrap();
+    let updated = apply_as(text, &edits, char::len_utf8);
+    assert!(
+        updated.contains("\"\u{1f600}\u{6f22}\u{5b57}\"\n"),
+        "{updated}"
+    );
+}
+
+#[test]
+fn formatting_matches_the_command_line_and_is_stable() {
+    let files = [
+        ("a.py", "x = {  'a':1 }\r\ny=2"),
+        ("b.ts", "const  a = '\u{1f600}' ;\nlet b=[1,2]\n"),
+        ("c.json", "{\"a\":1,\n\n\"b\":[1,2]}"),
+        ("d.css", "a{color:red}"),
+        ("e.md", "* a\n* b\n"),
+        ("f.yml", "a:   1\n"),
+        ("g.toml", "a   =   1\n"),
+        ("sp ace.html", "<div   ><p>a</p>   </div>\n"),
+    ];
+    let dir = project(&files);
+    let mut client = Client::start(dir.path(), &json!({}));
+    for (name, text) in files {
+        let path = dir.path().join(name);
+        client.open(&path, text);
+        let edits = client.format(&path).unwrap();
+        let updated = apply(text, &edits);
+        client.replace(&path, 2, &updated);
+        assert_eq!(client.format(&path).unwrap(), json!([]), "{name}");
+        let output = cli(dir.path(), &["fmt", name]);
+        assert!(output.status.success(), "{name}");
+        assert_eq!(updated, std::fs::read_to_string(&path).unwrap(), "{name}");
+        assert_ne!(updated, text, "{name}");
+    }
+}
+
+#[test]
+fn broken_code_is_refused_and_left_alone() {
+    let dir = project(&[("a.py", ""), ("b.ts", "")]);
+    let mut client = Client::start(dir.path(), &json!({}));
+    for (name, text) in [("a.py", "def f(:\n"), ("b.ts", "const = ;\n")] {
+        let path = dir.path().join(name);
+        client.open(&path, text);
+        let error = client.format(&path).unwrap_err();
+        assert_eq!(error["code"], -32803, "{error}");
+        assert!(!error["message"].as_str().unwrap().is_empty(), "{error}");
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), "");
+    }
+}
+
+#[test]
+fn a_range_is_formatted_alone() {
+    let text = "a   =   1\nb   =   2\nc   =   3\n";
+    let dir = project(&[("a.py", text)]);
+    let path = dir.path().join("a.py");
+    let mut client = Client::start(dir.path(), &json!({}));
+    client.open(&path, text);
+    let edits = client
+        .ask(
+            "textDocument/rangeFormatting",
+            &json!({
+                "textDocument": { "uri": uri(&path) },
+                "range": { "start": { "line": 1, "character": 0 }, "end": { "line": 2, "character": 0 } },
+                "options": { "tabSize": 2, "insertSpaces": true },
+            }),
+        )
+        .unwrap();
+    assert_eq!(apply(text, &edits), "a   =   1\nb = 2\nc   =   3\n");
+}
+
+fn edits_of(action: &Value, path: &Path) -> Value {
+    let change = &action["edit"]["documentChanges"][0];
+    assert_eq!(change["textDocument"]["uri"], uri(path).as_str());
+    change["edits"].clone()
+}
+
+#[test]
+fn every_fix_is_offered_and_fix_all_matches_the_command_line() {
+    let files = [
+        ("a.py", "import os\nx = 1 \n"),
+        (
+            "b.ts",
+            "const a = 1;\nif (!!a) {\n  debugger;\n}\n\u{200b}\n",
+        ),
+        ("d.sql", "select a from t where a = 1 \n"),
+    ];
+    let dir = project(&files);
+    let mut client = Client::start(dir.path(), &modern());
+    for (name, text) in files {
+        let path = dir.path().join(name);
+        client.open(&path, text);
+        let found = client.published(&path, 1);
+        let quick = client.actions(&path, &everywhere(), &["quickfix"]);
+        assert!(!quick.is_empty(), "{name}: {found:?}");
+        for action in &quick {
+            assert_eq!(action["kind"], "quickfix");
+            assert_ne!(apply(text, &edits_of(action, &path)), text, "{action}");
+            assert!(found.contains(&action["diagnostics"][0]), "{action}");
+        }
+        let all = client.actions(&path, &everywhere(), &["source.fixAll"]);
+        assert_eq!(all.len(), 1, "{name}: {all:?}");
+        let fixed = client.ask("codeAction/resolve", &all[0]).unwrap();
+        let updated = apply(text, &edits_of(&fixed, &path));
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), text);
+        for command in ["lint", "check"] {
+            drop(cli(dir.path(), &[command, "--fix", name]));
+        }
+        assert_eq!(updated, std::fs::read_to_string(&path).unwrap(), "{name}");
+        assert_ne!(updated, text, "{name}");
+    }
+}
+
+#[test]
+fn an_editor_that_cannot_resolve_gets_the_whole_edit() {
+    let text = "import os\nx = 1\n";
+    let dir = project(&[("a.py", text)]);
+    let path = dir.path().join("a.py");
+    let mut client = Client::start(dir.path(), &json!({}));
+    client.open(&path, text);
+    let all = client.actions(&path, &everywhere(), &["source.fixAll.rasp"]);
+    let edits = &all[0]["edit"]["changes"][uri(&path)];
+    assert_eq!(apply(text, edits), "x = 1\n");
+}
+
+#[test]
+fn config_edits_take_effect_at_once() {
+    let text = "import os\n";
+    let dir = project(&[("a.py", text), ("ruff.toml", "")]);
+    let path = dir.path().join("a.py");
+    let mut client = Client::start(dir.path(), &json!({}));
+    client.open(&path, text);
+    assert_eq!(rules(&client.published(&path, 1)), ["ruff/F401"]);
+    let config = dir.path().join("ruff.toml");
+    std::fs::write(&config, "[lint]\nignore = [\"F401\"]\n").unwrap();
+    client.tell(
+        "workspace/didChangeWatchedFiles",
+        &json!({ "changes": [{ "uri": uri(&config), "type": 2 }] }),
+    );
+    assert_eq!(client.published(&path, 1), Vec::<Value>::new());
+    std::fs::write(&config, "").unwrap();
+    client.save(&config);
+    assert_eq!(rules(&client.published(&path, 1)), ["ruff/F401"]);
+}
+
+#[test]
+fn a_broken_config_is_reported_and_never_clean() {
+    let dir = project(&[("a.py", "x = 1\n"), ("rasp.toml", "nonsense = [\n")]);
+    let path = dir.path().join("a.py");
+    let mut client = Client::start(dir.path(), &json!({}));
+    client.open(&path, "x = 1\n");
+    let found = client.published(&path, 1);
+    assert!(rules(&found).contains(&"rasp/unchecked"), "{found:?}");
+}
+
+#[test]
+fn each_folder_uses_its_own_config() {
+    let one = project(&[
+        ("a.py", "import os\n"),
+        ("ruff.toml", "[lint]\nignore = [\"F401\"]\n"),
+    ]);
+    let two = project(&[("a.py", "import os\n")]);
+    let mut client = Client::start(one.path(), &json!({}));
+    client.tell(
+        "workspace/didChangeWorkspaceFolders",
+        &json!({ "event": { "added": [{ "uri": uri(two.path()), "name": "two" }], "removed": [] } }),
+    );
+    let (first, second) = (one.path().join("a.py"), two.path().join("a.py"));
+    client.open(&first, "import os\n");
+    client.open(&second, "import os\n");
+    assert_eq!(client.published(&first, 1), Vec::<Value>::new());
+    assert_eq!(rules(&client.published(&second, 1)), ["ruff/F401"]);
+}
+
+#[test]
+fn closing_a_file_clears_its_findings() {
+    let dir = project(&[("a.py", "import os\n")]);
+    let path = dir.path().join("a.py");
+    let mut client = Client::start(dir.path(), &json!({}));
+    client.open(&path, "import os\n");
+    assert_eq!(client.published(&path, 1).len(), 1);
+    client.tell(
+        "textDocument/didClose",
+        &json!({ "textDocument": { "uri": uri(&path) } }),
+    );
+    let cleared = client.wait(|message| {
+        message["method"] == "textDocument/publishDiagnostics"
+            && message["params"].get("version").is_none()
+    });
+    assert_eq!(cleared["params"]["diagnostics"], json!([]));
+}
+
+#[test]
+fn a_byte_order_mark_moves_nothing() {
+    let text = "\u{feff}import os\nx = 1 \n";
+    let dir = project(&[("a.py", text)]);
+    let path = dir.path().join("a.py");
+    let mut client = Client::start(dir.path(), &modern());
+    client.open(&path, text);
+    let found = client.published(&path, 1);
+    let unused = found
+        .iter()
+        .find(|item| item["code"] == "ruff/F401")
+        .unwrap();
+    assert_eq!(slice(text, &unused["range"]), "os");
+    let quick = client.actions(&path, &unused["range"], &["quickfix"]);
+    let removal = quick
+        .iter()
+        .find(|action| action["diagnostics"][0]["code"] == "ruff/F401")
+        .unwrap();
+    let updated = apply(text, &edits_of(removal, &path));
+    assert_eq!(updated, "\u{feff}x = 1 \n");
+}
+
+#[test]
+fn protocol_edges_are_answered() {
+    let dir = project(&[("a.py", "import os\n")]);
+    let path = dir.path().join("a.py");
+    let mut client = Client::spawn(dir.path());
+    let early = client
+        .ask("textDocument/formatting", &json!({}))
+        .unwrap_err();
+    assert_eq!(early["code"], -32002);
+    drop(client);
+    let mut client = Client::start(dir.path(), &json!({}));
+    let unknown = client.ask("rasp/nothing", &json!({})).unwrap_err();
+    assert_eq!(unknown["code"], -32601);
+    let invalid = client
+        .ask("textDocument/formatting", &json!({ "a": 1 }))
+        .unwrap_err();
+    assert_eq!(invalid["code"], -32602);
+    assert_eq!(client.format(&path).unwrap_err()["code"], -32602);
+    client.tell("rasp/nothing", &json!({}));
+    client.tell("$/setTrace", &json!({ "value": "off" }));
+    client.replace(&path, 2, "never opened");
+    client.open(&path, "import os\n");
+    client.change(
+        &path,
+        2,
+        &json!([{
+            "range": {
+                "start": { "line": 700, "character": 9000 },
+                "end": { "line": 4_000_000_000_u32, "character": 4_000_000_000_u32 },
+            },
+            "text": "import sys\n",
+        }]),
+    );
+    let found = client.published(&path, 2);
+    assert_eq!(rules(&found), ["ruff/F401", "ruff/F401"]);
+    assert_eq!(
+        client.actions(
+            &path,
+            &json!({
+                "start": { "line": 500, "character": 9000 },
+                "end": { "line": 400, "character": 0 },
+            }),
+            &["source.organizeImports"]
+        ),
+        Vec::<Value>::new()
+    );
+    assert_eq!(client.ask("shutdown", &Value::Null), Ok(Value::Null));
+    let late = client.ask("textDocument/hover", &json!({})).unwrap_err();
+    assert_eq!(late["code"], -32600);
+    client.tell("exit", &Value::Null);
+    assert_eq!(client.code(), Some(0));
+}
+
+#[test]
+fn leaving_without_shutdown_is_an_error_exit() {
+    let dir = project(&[]);
+    let mut client = Client::start(dir.path(), &json!({}));
+    client.tell("exit", &Value::Null);
+    assert_eq!(client.code(), Some(1));
+    let mut client = Client::start(dir.path(), &json!({}));
+    client.hang_up();
+    assert_eq!(client.code(), Some(1));
+}
+
+#[test]
+fn a_cancelled_request_is_answered_as_cancelled() {
+    let dir = project(&[("a.py", "x = 1\n")]);
+    let path = dir.path().join("a.py");
+    let mut client = Client::start(dir.path(), &json!({}));
+    client.open(&path, &"x  =  1\n".repeat(20_000));
+    let id = client.begin(
+        "textDocument/formatting",
+        &json!({ "textDocument": { "uri": uri(&path) }, "options": { "tabSize": 2, "insertSpaces": true } }),
+    );
+    client.tell("$/cancelRequest", &json!({ "id": id }));
+    assert_eq!(client.finish(id).unwrap_err()["code"], -32800);
+}
+
+#[test]
+fn an_answer_for_an_older_text_is_refused() {
+    let dir = project(&[("a.py", "x = 1\n")]);
+    let path = dir.path().join("a.py");
+    let mut client = Client::start(dir.path(), &json!({}));
+    client.open(&path, &"x  =  1\n".repeat(20_000));
+    let id = client.begin(
+        "textDocument/formatting",
+        &json!({ "textDocument": { "uri": uri(&path) }, "options": { "tabSize": 2, "insertSpaces": true } }),
+    );
+    client.replace(&path, 2, "x  =  1\n");
+    assert_eq!(client.finish(id).unwrap_err()["code"], -32801);
+}

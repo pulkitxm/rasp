@@ -9,6 +9,10 @@ use oxlint::cli::{
     skip_folders_with,
 };
 
+use crate::diagnostic::Fix;
+use crate::lsp::details::{self, Repair};
+use oxc_linter::{FixKind, PossibleFixes};
+
 mod config;
 
 #[derive(Debug)]
@@ -170,7 +174,46 @@ pub(crate) fn run_into(invocation: Invocation, out: &mut Vec<u8>) -> Result<u8> 
 
 fn runner(command: LintCommand) -> CliRunner {
     skip_files_with(crate::skipped::too_large);
+    if details::wanted() {
+        oxc_linter::see_messages_with(see);
+    }
     CliRunner::new(command, None)
+}
+
+fn see(_: &Path, _: &str, messages: &[oxc_linter::Message]) {
+    details::see(messages.iter().map(|message| {
+        let error = &message.error;
+        let (offset, length) = error
+            .labels
+            .first()
+            .map_or((0, 0), |label| (label.offset(), label.len()));
+        let help = error.help.as_deref();
+        let fixes: &[oxc_linter::Fix] = match &message.fixes {
+            PossibleFixes::None => &[],
+            PossibleFixes::Single(fix) => std::slice::from_ref(fix),
+            PossibleFixes::Multiple(fixes) => fixes,
+        };
+        details::Seen {
+            offset: offset as usize,
+            length: length as usize,
+            message: help.map_or_else(
+                || error.message.to_string(),
+                |help| format!("{}: {help}", error.message),
+            ),
+            repairs: fixes
+                .iter()
+                .map(|fix| Repair {
+                    title: fix.message.as_deref().or(help).map(str::to_owned),
+                    safe: FixKind::SafeFix.can_apply(fix.kind),
+                    edits: vec![Fix {
+                        start: fix.span.start as usize,
+                        end: fix.span.end as usize,
+                        replacement: fix.content.to_string(),
+                    }],
+                })
+                .collect(),
+        }
+    }));
 }
 
 pub(crate) fn skip_vendored() {

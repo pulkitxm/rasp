@@ -157,7 +157,7 @@ fn fix_files(root: &Path, files: &[PathBuf]) -> Fixed {
     quiet();
     let mut fixed = Fixed::default();
     for file in files {
-        let Ok(text) = std::fs::read_to_string(file) else {
+        let Ok(text) = rasp_write::read_to_string(file) else {
             continue;
         };
         match fix_file(file, &text) {
@@ -213,7 +213,7 @@ fn lint_files(root: &Path, files: &[PathBuf]) -> Linted {
 }
 
 fn lint_file(file: &Path, rel: &str, linted: &mut Linted) -> Result<()> {
-    let text = std::fs::read_to_string(file)?;
+    let text = rasp_write::read_to_string(file)?;
     let settings = settings(file)?;
     let found = |rule: String, severity: Severity, (line, column): (usize, usize), message| Found {
         rule,

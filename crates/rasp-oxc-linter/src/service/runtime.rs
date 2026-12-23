@@ -426,6 +426,18 @@ pub trait RuntimeFileSystem {
     fn write_file(&self, path: &Path, content: &str) -> Result<(), std::io::Error>;
 }
 
+pub type SeeMessages = fn(&Path, &str, &[Message]);
+
+static SEE_MESSAGES: std::sync::OnceLock<SeeMessages> = std::sync::OnceLock::new();
+
+pub fn see_messages_with(see: SeeMessages) {
+    _ = SEE_MESSAGES.set(see);
+}
+
+pub fn messages_are_seen() -> bool {
+    SEE_MESSAGES.get().is_some()
+}
+
 pub struct OsFileSystem;
 
 impl RuntimeFileSystem for OsFileSystem {
@@ -436,6 +448,9 @@ impl RuntimeFileSystem for OsFileSystem {
         source_type: SourceType,
         allocator: &'a Allocator,
     ) -> Result<Source<'a>, std::io::Error> {
+        if let Some(held) = rasp_write::held(path) {
+            return Source::read_from_reader(held.as_slice(), source_type, allocator);
+        }
         Source::read_from_file_with_source_type(path, source_type, allocator)
     }
 
@@ -998,7 +1013,9 @@ impl Runtime {
                             me.directives_store.insert(path.to_path_buf(), disable_directives);
                         }
 
-                        if me.linter.options().fix.is_some() {
+                        if let Some(see) = SEE_MESSAGES.get() {
+                            see(path, dep.source_text, &messages);
+                        } else if me.linter.options().fix.is_some() {
                             let fix_result = Fixer::new(
                                 dep.source_text,
                                 messages,

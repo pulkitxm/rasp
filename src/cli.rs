@@ -88,6 +88,10 @@ enum Command {
     },
     #[command(about = "Run an MCP server over stdio for coding agents")]
     Mcp,
+    #[command(
+        about = "Run a language server over stdio: findings, formatting and fixes as you type, in any editor"
+    )]
+    Lsp(crate::lsp::LspArgs),
     #[command(about = "Run as a coding agent hook, reading the hook payload on stdin")]
     Hook {
         #[arg(value_enum)]
@@ -265,7 +269,18 @@ pub(crate) struct CheckArgs {
 }
 
 pub(crate) fn run() -> Result<ExitCode> {
-    let cli = Cli::parse();
+    dispatch(Cli::parse())
+}
+
+pub(crate) fn run_with(args: impl IntoIterator<Item = OsString>) -> Result<ExitCode> {
+    dispatch(Cli::try_parse_from(args)?)
+}
+
+pub(crate) fn warm() {
+    <Cli as clap::CommandFactory>::command().build();
+}
+
+fn dispatch(cli: Cli) -> Result<ExitCode> {
     match cli.command {
         None => diagnose(&cli.check, "checking files", Gone::Check, engine::run),
         Some(Command::Check(args)) => diagnose(&args, "checking files", Gone::Check, engine::run),
@@ -277,6 +292,7 @@ pub(crate) fn run() -> Result<ExitCode> {
         Some(Command::Rules { json }) => list_rules(json),
         Some(Command::Explain { rule }) => explain(&rule),
         Some(Command::Mcp) => agents::mcp_server::serve(),
+        Some(Command::Lsp(args)) => crate::lsp::run(&args),
         Some(Command::Hook { agent, event }) => hook::run(agent, event),
         Some(Command::Init {
             agents,

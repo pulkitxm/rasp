@@ -1,0 +1,279 @@
+use std::ops::Range;
+
+use lsp_types::{Position, PositionEncodingKind, TextDocumentContentChangeEvent, TextEdit};
+use similar::{Algorithm, DiffOp, TextDiff};
+
+use crate::diagnostic::Fix;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Encoding {
+    Utf8,
+    Utf16,
+    Utf32,
+}
+
+impl Encoding {
+    pub(super) fn negotiate(offered: Option<&[PositionEncodingKind]>) -> Self {
+        let offered = offered.unwrap_or_default();
+        if offered.contains(&PositionEncodingKind::UTF8) {
+            Self::Utf8
+        } else if offered.contains(&PositionEncodingKind::UTF16) {
+            Self::Utf16
+        } else if offered.contains(&PositionEncodingKind::UTF32) {
+            Self::Utf32
+        } else {
+            Self::Utf16
+        }
+    }
+
+    pub(super) const fn kind(self) -> PositionEncodingKind {
+        match self {
+            Self::Utf8 => PositionEncodingKind::UTF8,
+            Self::Utf16 => PositionEncodingKind::UTF16,
+            Self::Utf32 => PositionEncodingKind::UTF32,
+        }
+    }
+
+    const fn width(self, c: char) -> usize {
+        match self {
+            Self::Utf8 => c.len_utf8(),
+            Self::Utf16 => c.len_utf16(),
+            Self::Utf32 => 1,
+        }
+    }
+
+    fn measure(self, text: &str) -> usize {
+        if self == Self::Utf8 || text.is_ascii() {
+            text.len()
+        } else {
+            text.chars().map(|c| self.width(c)).sum()
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(super) struct Text {
+    content: String,
+    lines: Vec<usize>,
+}
+
+const MARK: char = '\u{feff}';
+
+impl Text {
+    pub(super) fn new(content: String) -> Self {
+        let lines = line_starts(&content);
+        Self { content, lines }
+    }
+
+    pub(super) fn base(&self) -> usize {
+        if self.content.starts_with(MARK) {
+            MARK.len_utf8()
+        } else {
+            0
+        }
+    }
+
+    pub(super) fn body(&self) -> &str {
+        self.content.strip_prefix(MARK).unwrap_or(&self.content)
+    }
+
+    fn line_range(&self, line: usize) -> Option<Range<usize>> {
+        let start = *self.lines.get(line)?;
+        let next = self.lines.get(line + 1).copied();
+        let end = next.unwrap_or(self.content.len());
+        let text = self.content.get(start..end)?;
+        let bare = match next {
+            None => text,
+            Some(_) => text
+                .strip_suffix("\r\n")
+                .or_else(|| text.strip_suffix('\n'))
+                .or_else(|| text.strip_suffix('\r'))
+                .unwrap_or(text),
+        };
+        Some(start..start + bare.len())
+    }
+
+    pub(super) fn offset(&self, position: Position, encoding: Encoding) -> usize {
+        let Some(range) = usize::try_from(position.line)
+            .ok()
+            .and_then(|line| self.line_range(line))
+        else {
+            return self.content.len();
+        };
+        let line = self.content.get(range.clone()).unwrap_or_default();
+        let wanted = usize::try_from(position.character).unwrap_or(usize::MAX);
+        if line.is_ascii() {
+            return range.start + wanted.min(line.len());
+        }
+        let mut seen = 0;
+        for (at, c) in line.char_indices() {
+            let width = encoding.width(c);
+            if seen + width > wanted {
+                return range.start + at;
+            }
+            seen += width;
+        }
+        range.end
+    }
+
+    pub(super) fn position(&self, offset: usize, encoding: Encoding) -> Position {
+        let mut offset = offset.min(self.content.len());
+        while !self.content.is_char_boundary(offset) {
+            offset -= 1;
+        }
+        let line = self
+            .lines
+            .partition_point(|start| *start <= offset)
+            .saturating_sub(1);
+        let start = self.lines.get(line).copied().unwrap_or(0);
+        let before = self.content.get(start..offset).unwrap_or_default();
+        Position {
+            line: u32::try_from(line).unwrap_or(u32::MAX),
+            character: u32::try_from(encoding.measure(before)).unwrap_or(u32::MAX),
+        }
+    }
+
+    pub(super) fn range(&self, span: &Range<usize>, encoding: Encoding) -> lsp_types::Range {
+        lsp_types::Range {
+            start: self.position(span.start, encoding),
+            end: self.position(span.end, encoding),
+        }
+    }
+
+    pub(super) fn span(&self, range: lsp_types::Range, encoding: Encoding) -> Range<usize> {
+        let start = self.offset(range.start, encoding);
+        let end = self.offset(range.end, encoding);
+        start.min(end)..end.max(start)
+    }
+
+    pub(super) fn whole_lines(&self, first: usize, last: usize) -> String {
+        let line = |offset: usize| {
+            let before = self.content.get(..offset).unwrap_or(&self.content);
+            memchr::memchr_iter(b'\n', before.as_bytes()).count() + 1
+        };
+        let (first, last) = (line(first), line(last));
+        let end = self
+            .body()
+            .lines()
+            .nth(last - 1)
+            .map_or(0, |text| text.chars().count());
+        format!("--range={first}:1-{last}:{}", end + 1)
+    }
+
+    pub(super) fn engine_offset(&self, line: usize, column: usize) -> usize {
+        let body = self.body();
+        let base = self.base();
+        let start = if line <= 1 {
+            0
+        } else {
+            memchr::memchr_iter(b'\n', body.as_bytes())
+                .nth(line - 2)
+                .map_or(body.len(), |at| at + 1)
+        };
+        let rest = body.get(start..).unwrap_or_default();
+        let line = rest.split('\n').next().unwrap_or_default();
+        let line = line.strip_suffix('\r').unwrap_or(line);
+        let at = line
+            .char_indices()
+            .nth(column.saturating_sub(1))
+            .map_or(line.len(), |(at, _)| at);
+        base + start + at
+    }
+
+    pub(super) fn apply(
+        &mut self,
+        change: TextDocumentContentChangeEvent,
+        encoding: Encoding,
+    ) -> Fix {
+        let Some(range) = change.range else {
+            let fix = difference(&self.content, &change.text);
+            *self = Self::new(change.text);
+            return fix;
+        };
+        let span = self.span(range, encoding);
+        self.content.replace_range(span.clone(), &change.text);
+        self.lines = line_starts(&self.content);
+        Fix {
+            start: span.start,
+            end: span.end,
+            replacement: change.text,
+        }
+    }
+
+    pub(super) fn edit(&self, fix: &Fix, encoding: Encoding) -> TextEdit {
+        TextEdit {
+            range: self.range(&(fix.start..fix.end), encoding),
+            new_text: fix.replacement.clone(),
+        }
+    }
+
+    pub(super) fn edits_to(&self, updated: &str, encoding: Encoding) -> Vec<TextEdit> {
+        let old: Vec<&str> = self.body().split_inclusive('\n').collect();
+        let new: Vec<&str> = updated.split_inclusive('\n').collect();
+        let offsets = |lines: &[&str], base: usize| -> Vec<usize> {
+            std::iter::once(base)
+                .chain(lines.iter().scan(base, |at, line| {
+                    *at += line.len();
+                    Some(*at)
+                }))
+                .collect()
+        };
+        let old_at = offsets(&old, self.base());
+        TextDiff::configure()
+            .algorithm(Algorithm::Histogram)
+            .diff_slices(&old, &new)
+            .ops()
+            .iter()
+            .filter(|op| !matches!(op, DiffOp::Equal { .. }))
+            .filter_map(|op| {
+                let start = *old_at.get(op.old_range().start)?;
+                let end = *old_at.get(op.old_range().end)?;
+                Some(self.edit(
+                    &Fix {
+                        start,
+                        end,
+                        replacement: new.get(op.new_range())?.concat(),
+                    },
+                    encoding,
+                ))
+            })
+            .collect()
+    }
+}
+
+fn difference(old: &str, new: &str) -> Fix {
+    let start: usize = old
+        .chars()
+        .zip(new.chars())
+        .take_while(|(a, b)| a == b)
+        .map(|(c, _)| c.len_utf8())
+        .sum();
+    let old_rest = old.get(start..).unwrap_or_default();
+    let new_rest = new.get(start..).unwrap_or_default();
+    let same: usize = old_rest
+        .chars()
+        .rev()
+        .zip(new_rest.chars().rev())
+        .take_while(|(a, b)| a == b)
+        .map(|(c, _)| c.len_utf8())
+        .sum();
+    Fix {
+        start,
+        end: old.len() - same,
+        replacement: new_rest
+            .get(..new_rest.len() - same)
+            .unwrap_or_default()
+            .to_owned(),
+    }
+}
+
+fn line_starts(text: &str) -> Vec<usize> {
+    let bytes = text.as_bytes();
+    std::iter::once(0)
+        .chain(
+            memchr::memchr2_iter(b'\n', b'\r', bytes)
+                .filter(|at| bytes.get(*at) == Some(&b'\n') || bytes.get(at + 1) != Some(&b'\n'))
+                .map(|at| at + 1),
+        )
+        .collect()
+}

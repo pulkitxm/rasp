@@ -1,3 +1,7 @@
+mod held;
+
+pub use held::{held, hold, is_holding, read, read_to_string};
+
 use std::fs::{File, Metadata, OpenOptions};
 use std::io::{self, ErrorKind, Write as _};
 use std::path::Path;
@@ -12,6 +16,9 @@ pub fn wait_and_block() -> RwLockWriteGuard<'static, ()> {
 }
 
 pub fn replace(path: &Path, contents: impl AsRef<[u8]>) -> io::Result<()> {
+    if is_holding() {
+        return held::keep(path, contents.as_ref());
+    }
     let _writing = WRITING.read().unwrap_or_else(PoisonError::into_inner);
     let contents = contents.as_ref();
     let target = match std::fs::canonicalize(path) {

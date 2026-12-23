@@ -78,6 +78,8 @@ ctrlc = "3.5"
 sysinfo = { version = "0.38", default-features = false, features = ["system"] }
 normpath = "1.5"
 crossbeam-channel = "0.5"
+lsp-server = "0.10"
+lsp-types = "0.95.1"
 faccess = "0.2"
 filedescriptor = "0.8"
 jiff = "0.2"

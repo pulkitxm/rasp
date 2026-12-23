@@ -47,6 +47,7 @@ use twox_hash::XxHash3_128;
 use crate::config::{Config, FmtConfig};
 use crate::diagnostic::{Diagnostic, Fix, LineIndex, Severity};
 use crate::engine::{self, Outcome, Plan, ToolFailure};
+use crate::lsp::details::{Detail, without_mark};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Formatter {
@@ -88,6 +89,14 @@ pub(crate) enum Linter {
 }
 
 impl Linter {
+    pub(crate) const fn runs_in_process(self) -> bool {
+        #[cfg(feature = "sql")]
+        if matches!(self, Self::Sqruff) {
+            return true;
+        }
+        false
+    }
+
     pub(crate) const fn tool(self) -> &'static str {
         match self {
             Self::Shellcheck => "shellcheck",
@@ -916,7 +925,7 @@ fn digests(files: &[PathBuf]) -> HashMap<PathBuf, u128> {
         .par_iter()
         .filter(|file| linter(file).is_some())
         .filter_map(|file| {
-            let bytes = std::fs::read(file).ok()?;
+            let bytes = rasp_write::read(file).ok()?;
             Some((file.clone(), XxHash3_128::oneshot(&bytes)))
         })
         .collect()
@@ -938,7 +947,7 @@ fn write_fixes(
     }
     for (path, fixes) in edits.into_iter().filter(|(_, f)| !f.is_empty()) {
         let absolute = root.join(&path);
-        let Ok(text) = std::fs::read_to_string(&absolute) else {
+        let Ok(text) = rasp_write::read_to_string(&absolute) else {
             continue;
         };
         let now = XxHash3_128::oneshot(text.as_bytes());
@@ -1066,11 +1075,11 @@ pub(crate) fn lint(
             continue;
         }
         let (text, index) = texts.entry(item.path.clone()).or_insert_with(|| {
-            let text = std::fs::read_to_string(root.join(&item.path)).unwrap_or_default();
+            let text = rasp_write::read_to_string(&root.join(&item.path)).unwrap_or_default();
             let index = LineIndex::new(&text);
             (text, index)
         });
-        outcome.diagnostics.push(Diagnostic {
+        let diagnostic = Diagnostic {
             source: Some(crate::rules::mask_secrets(index.line_text(text, item.line)).into_owned()),
             rule: item.rule,
             severity,
@@ -1081,7 +1090,11 @@ pub(crate) fn lint(
             end_column: item.end_column,
             message: item.message,
             fixable: !item.fixes.is_empty(),
+        };
+        crate::lsp::details::record(&diagnostic, || {
+            Detail::default().with_fix(without_mark(text, item.fixes), true)
         });
+        outcome.diagnostics.push(diagnostic);
     }
     outcome.diagnostics.sort();
     outcome.files_checked = files
