@@ -40,6 +40,7 @@ export const python = repos.filter((row) => row.python > 0);
 export const strings = repos
   .filter((row) => row.strings > 0)
   .toSorted((a, b) => b.strings - a.strings);
+export const mostStrings = strings.slice(0, 2);
 export const stringFiles = strings.reduce((sum, row) => sum + row.strings, 0);
 export const pythonFiles = python.reduce((sum, row) => sum + row.python, 0);
 export const score = median(repos.map((row) => row.score));

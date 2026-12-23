@@ -1102,8 +1102,7 @@ const ratio = (value: number) => `${value.toFixed(2)}x`;
         {upkeep.python.length} repositories, {upkeep.stringFiles} in{" "}
         {upkeep.strings.length} repositories then held another string value,
         docstrings not counted,{" "}
-        {upkeep.strings
-          .slice(0, examples - 1)
+        {upkeep.mostStrings
           .map((row) => `${row.strings} of them in ${row.repo}`)
           .join(" and ")}
         . Python's own parser counted them. Other languages have the same fault,
