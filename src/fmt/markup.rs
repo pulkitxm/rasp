@@ -91,7 +91,9 @@ fn in_its_place(
     error: anyhow::Error,
 ) -> Option<anyhow::Error> {
     let tag = block::tag_of(ext);
-    let body = own.body(tag, code)?;
+    let Some(body) = own.body(tag, code) else {
+        return own.may_hold(code).then_some(error);
+    };
     let mut placed = block::blanked(text.get(..body.start)?);
     placed.push_str(text.get(body)?);
     let placed = embedded(ext, &placed, None).and_then(Result::err);

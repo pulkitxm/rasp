@@ -1096,9 +1096,7 @@ fn lint_files(raw: Vec<OsString>) -> Result<ExitCode> {
     let ruff_rest = json_for(&ruff_args, "--output-format");
     let script_rest = json_for(&script_args, "--format");
     let ruff = python::parse(python::Mode::Check, &ruff_rest, &setup.overrides);
-    if !setup.config.files.vendored {
-        oxlint::skip_vendored();
-    }
+    oxlint::leave_out(setup.config.files.vendored);
     let script = oxlint::parse(&script_rest);
     let (ruff, mut script) = match (ruff, script) {
         (Err(error), Err(rejected)) => {
@@ -2147,11 +2145,17 @@ fn languages(targets: &[PathBuf]) -> (bool, bool) {
     let mut scripts = false;
     let (present, missing): (Vec<PathBuf>, Vec<PathBuf>) =
         targets.iter().cloned().partition(|target| target.exists());
-    let is_installed = |path: &Path| path.iter().any(|name| name == "site-packages");
-    let wants_installed = targets.iter().any(|target| is_installed(target));
+    let starts: HashSet<&Path> = targets.iter().map(PathBuf::as_path).collect();
+    let is_below = |path: &Path, leaves_out: fn(&Path) -> bool| {
+        path.ancestors()
+            .take_while(|dir| !starts.contains(dir))
+            .skip(1)
+            .any(leaves_out)
+    };
     for path in missing.into_iter().chain(tools::walk(&present)) {
-        python |= python::is_python(&path);
-        scripts |= oxlint::is_lintable(&path) && (wants_installed || !is_installed(&path));
+        python = python
+            || (python::is_python(&path) && !is_below(&path, crate::left_out::is_hidden_from_ruff));
+        scripts = scripts || (oxlint::is_lintable(&path) && !is_below(&path, engine::is_installed));
         if python && scripts {
             return (true, true);
         }
@@ -2602,11 +2606,10 @@ fn warn_notes(report: &fmt::Report, level: LogLevel) -> Result<()> {
         let to_say =
             |file: &&Skipped| !file.said && !tools::TOLD_IN_A_NOTE.contains(&file.reason.as_str());
         for file in report.skipped.iter().filter(to_say) {
-            let kind = file
-                .reason
-                .split_once(" (")
-                .map_or(file.reason.as_str(), |(kind, _)| kind);
-            by_reason.entry(kind).or_default().push(file);
+            by_reason
+                .entry(crate::skipped::kind(&file.reason))
+                .or_default()
+                .push(file);
         }
         for files in by_reason.into_values() {
             let named = if files.len() > MANY_SKIPPED {

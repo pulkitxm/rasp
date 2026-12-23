@@ -581,6 +581,14 @@ pub(crate) fn is_vendored(dir: &Path) -> bool {
         && !is_jvm_package(dir)
 }
 
+pub(crate) fn is_installed(dir: &Path) -> bool {
+    dir.file_name().is_some_and(|name| name == "site-packages")
+}
+
+pub(crate) fn is_not_linted(dir: &Path) -> bool {
+    is_installed(dir) || is_vendored(dir)
+}
+
 fn in_source_tree(start: &Path, dir: &Path) -> bool {
     let (Ok(start), Ok(dir)) = (std::path::absolute(start), std::path::absolute(dir)) else {
         return false;

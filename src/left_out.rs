@@ -175,6 +175,12 @@ fn is_left_out_by_ruff(name: Option<&OsStr>) -> bool {
         .is_some_and(|name| RUFF_LEAVES_OUT.contains(&name))
 }
 
+pub(crate) fn is_hidden_from_ruff(folder: &Path) -> bool {
+    let is_hidden = |name: &OsStr| name.as_encoded_bytes().starts_with(b".");
+    crate::engine::is_installed(folder)
+        || (folder.file_name().is_some_and(is_hidden) && is_left_out_by_ruff(folder.file_name()))
+}
+
 pub(crate) fn python_file(targets: &HashSet<&Path>, file: &Path) {
     let Some(parent) = file.parent() else {
         return;
