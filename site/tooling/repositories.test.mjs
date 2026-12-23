@@ -41,12 +41,19 @@ const page = `<!doctype html><title>fixture</title><style>${styles}</style><div 
   .join("")}</tr></thead><tbody></tbody></table></div></div>
 <button class="button more" type="button" hidden>Show more</button></div></div><script src="/script.js"></script>`;
 
+let server;
+let browser;
+afterAll(async () => {
+  await browser?.close();
+  await server?.stop(true);
+}, 0);
+
 const asked = [];
 const built = await Bun.build({
   entrypoints: [at("../src/scripts/repositories.ts")],
 });
 const script = await built.outputs[0].text();
-const server = Bun.serve({
+server = Bun.serve({
   port: 0,
   fetch(request) {
     const { pathname } = new URL(request.url);
@@ -61,17 +68,12 @@ const server = Bun.serve({
       : new Response("", { status: 404 });
   },
 });
-const browser = await chromium.launch({
+browser = await chromium.launch({
   executablePath: Launcher.getInstallations()[0],
   timeout: 0,
 });
 const tab = await browser.newPage();
 await tab.goto(server.url.href, { timeout: 0 });
-
-afterAll(async () => {
-  await browser.close();
-  await server.stop(true);
-});
 
 const status = (text) =>
   tab.waitForFunction(

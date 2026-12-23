@@ -1,9 +1,7 @@
 use std::collections::BTreeMap;
 use std::io::{BufRead as _, BufReader, ErrorKind, Read, Write as _};
 use std::path::{Path, PathBuf};
-use std::process::{
-    Child, ChildStderr, ChildStdin, ChildStdout, Command, ExitStatus, Output, Stdio,
-};
+use std::process::{ChildStderr, ChildStdin, ChildStdout, Command, ExitStatus, Output, Stdio};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::mpsc::{Receiver, RecvTimeoutError};
 use std::sync::{Mutex, OnceLock, PoisonError};
@@ -39,84 +37,91 @@ pub(crate) struct Finished {
 }
 
 pub(crate) enum Outcome {
-    Finished(Finished),
+    Answered(Vec<u8>),
+    Ended(Finished),
     Missing,
     TimedOut,
     Failed(String),
 }
 
-pub(crate) fn run(command: &mut Command, limit: Duration) -> Outcome {
+pub(crate) fn ask(command: &mut Command, mark: &str, limit: Duration) -> Outcome {
     _ = command
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
-    let mut child = match command.spawn() {
+    watch_signals();
+    let tool = tool_name(Path::new(command.get_program()));
+    let slot = admit(&tool, false, 0);
+    let mut child = match start(command, slot) {
         Ok(child) => child,
         Err(error) if error.kind() == ErrorKind::NotFound => return Outcome::Missing,
         Err(error) => return Outcome::Failed(error.to_string()),
     };
-    let stdout = drain(child.stdout.take());
-    let stderr = drain(child.stderr.take());
-    match wait(&mut child, limit) {
-        Ok(Some(status)) => Outcome::Finished(Finished {
-            status,
-            stdout: stdout.join().unwrap_or_default(),
-            stderr: stderr.join().unwrap_or_default(),
-        }),
-        Ok(None) => Outcome::TimedOut,
-        Err(error) => Outcome::Failed(error),
-    }
+    let outcome = listen(&mut child, mark, limit).unwrap_or_else(|error| {
+        child.kill();
+        Outcome::Failed(error.to_string())
+    });
+    release(slot);
+    outcome
 }
 
-pub(crate) fn run_until(
-    command: &mut Command,
-    limit: Duration,
-    said_all: impl Fn(&[u8]) -> bool,
-) -> Outcome {
-    _ = command
-        .stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped());
-    let mut child = match command.spawn() {
-        Ok(child) => child,
-        Err(error) if error.kind() == ErrorKind::NotFound => return Outcome::Missing,
-        Err(error) => return Outcome::Failed(error.to_string()),
-    };
+fn listen(child: &mut ProcessTree, mark: &str, limit: Duration) -> std::io::Result<Outcome> {
     let started = Instant::now();
-    let said = pieces(child.stdout.take());
-    let stderr = drain(child.stderr.take());
+    let said = pieces(child.take_stdout());
+    let complained = pieces(child.take_stderr());
     let mut stdout = Vec::new();
     loop {
-        let left = limit.saturating_sub(started.elapsed());
-        match said.recv_timeout(left) {
-            Ok(piece) => stdout.extend(piece),
-            Err(RecvTimeoutError::Disconnected) => break,
-            Err(RecvTimeoutError::Timeout) => {
-                stop(&mut child);
-                return Outcome::TimedOut;
+        let status = child.try_wait()?;
+        let wait = status.map_or_else(|| pause(started.elapsed()), |_| GRACE);
+        match (said.recv_timeout(wait), status) {
+            (Ok(piece), _) => {
+                stdout.extend(piece);
+                if let Some(answer) = between(&stdout, mark) {
+                    let answer = answer.to_vec();
+                    end_by_itself(child)?;
+                    return Ok(Outcome::Answered(answer));
+                }
             }
+            (Err(_), Some(status)) => {
+                let mut stderr = Vec::new();
+                while let Ok(piece) = complained.recv_timeout(GRACE) {
+                    stderr.extend(piece);
+                }
+                return Ok(Outcome::Ended(Finished {
+                    status,
+                    stdout,
+                    stderr,
+                }));
+            }
+            (Err(RecvTimeoutError::Disconnected), None) => thread::sleep(wait),
+            (Err(RecvTimeoutError::Timeout), None) => {}
         }
-        if said_all(&stdout) {
-            stop(&mut child);
-            return Outcome::Finished(Finished {
-                status: ExitStatus::default(),
-                stdout,
-                stderr: Vec::new(),
-            });
+        if started.elapsed() >= limit {
+            child.kill();
+            return Ok(Outcome::TimedOut);
         }
-    }
-    match wait(&mut child, limit.saturating_sub(started.elapsed())) {
-        Ok(Some(status)) => Outcome::Finished(Finished {
-            status,
-            stdout,
-            stderr: stderr.join().unwrap_or_default(),
-        }),
-        Ok(None) => Outcome::TimedOut,
-        Err(error) => Outcome::Failed(error),
     }
 }
 
-fn pieces(pipe: Option<ChildStdout>) -> Receiver<Vec<u8>> {
+fn between<'a>(said: &'a [u8], mark: &str) -> Option<&'a [u8]> {
+    let finder = memchr::memmem::Finder::new(mark);
+    let rest = said.get(finder.find(said)? + mark.len()..)?;
+    rest.get(..finder.find(rest)?)
+}
+
+fn end_by_itself(child: &mut ProcessTree) -> std::io::Result<()> {
+    let answered = Instant::now();
+    while child.try_wait()?.is_none() {
+        if answered.elapsed() >= GRACE {
+            child.kill();
+            break;
+        }
+        thread::sleep(pause(answered.elapsed()));
+    }
+    Ok(())
+}
+
+fn pieces<R: Read + Send + 'static>(pipe: Option<R>) -> Receiver<Vec<u8>> {
     let (sender, receiver) = std::sync::mpsc::channel();
     drop(thread::spawn(move || {
         let Some(mut pipe) = pipe.map(BufReader::new) else {
@@ -131,11 +136,6 @@ fn pieces(pipe: Option<ChildStdout>) -> Receiver<Vec<u8>> {
         }
     }));
     receiver
-}
-
-fn stop(child: &mut Child) {
-    drop(child.kill());
-    drop(child.wait());
 }
 
 pub(crate) fn on_path(name: &str) -> Option<PathBuf> {
@@ -157,21 +157,6 @@ fn drain<R: Read + Send + 'static>(pipe: Option<R>) -> JoinHandle<Vec<u8>> {
         }
         bytes
     })
-}
-
-fn wait(child: &mut Child, limit: Duration) -> Result<Option<ExitStatus>, String> {
-    let started = Instant::now();
-    loop {
-        match child.try_wait() {
-            Ok(Some(status)) => return Ok(Some(status)),
-            Ok(None) if started.elapsed() >= limit => {
-                stop(child);
-                return Ok(None);
-            }
-            Ok(None) => thread::sleep(Duration::from_millis(10)),
-            Err(error) => return Err(error.to_string()),
-        }
-    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -762,21 +747,26 @@ fn release(slot: u64) {
 
 #[cfg(unix)]
 fn end_the_running() {
+    let running = RUNNING.lock().unwrap_or_else(PoisonError::into_inner);
+    ENDING.store(true, Ordering::Release);
+    running
+        .values()
+        .filter_map(|running| running.pid)
+        .for_each(kill_group);
+    drop(running);
     let asked = Instant::now();
-    loop {
-        let running = RUNNING.lock().unwrap_or_else(PoisonError::into_inner);
-        ENDING.store(true, Ordering::Release);
-        running
-            .values()
-            .filter_map(|running| running.pid)
-            .for_each(kill_group);
-        let starting = running.values().any(|running| running.pid.is_none());
-        drop(running);
-        if !starting || asked.elapsed() >= GRACE {
-            break;
-        }
+    while asked.elapsed() < GRACE && is_starting() {
         thread::sleep(Duration::from_millis(1));
     }
+}
+
+#[cfg(unix)]
+fn is_starting() -> bool {
+    RUNNING
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .values()
+        .any(|running| running.pid.is_none())
 }
 
 fn unused_folder() -> PathBuf {

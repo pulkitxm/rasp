@@ -154,7 +154,7 @@ fn a_terminated_rasp_takes_its_formatter_and_its_children_down() {
     let slow = fake(
         tools.path(),
         "slow",
-        "echo started >&3\nsleep 60\necho outlived rasp >&3",
+        "(sleep 60; echo outlived rasp >&3) &\necho started >&3\nwait",
     );
     let mut child = Command::new("sh")
         .args(["-c", "exec \"$0\" fmt --check . 3>&1 >/dev/null 2>&1"])

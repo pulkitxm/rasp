@@ -1246,3 +1246,24 @@ fn a_config_loads_as_soon_as_node_printed_it() {
         );
     }
 }
+
+#[test]
+fn the_exit_handlers_of_a_config_still_run() {
+    if !node_on_path() {
+        return;
+    }
+    let project = Project::new(&[(
+        ".prettierrc.cjs",
+        "const fs = require('node:fs');\nfs.writeFileSync('scratch', '');\nprocess.on('exit', () => { for (const end = Date.now() + 100; Date.now() < end; ); fs.rmSync('scratch'); });\nmodule.exports = { semi: false };\n",
+    )]);
+    let result = super::node_config::run(
+        &project.root().join(".prettierrc.cjs"),
+        None,
+        std::time::Duration::MAX,
+    );
+    assert_eq!(
+        result.unwrap_or_else(|error| panic!("{error:?}")),
+        serde_json::json!({ "semi": false })
+    );
+    assert!(!project.root().join("scratch").exists());
+}

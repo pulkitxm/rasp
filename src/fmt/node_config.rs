@@ -80,28 +80,22 @@ pub(super) fn run(config: &Path, spec: Option<&str>, limit: Duration) -> Result<
     if let Some(dir) = config.parent() {
         _ = command.current_dir(dir);
     }
-    let output = match crate::child::run_until(&mut command, limit, |said| printed(said).is_some())
-    {
-        Outcome::Finished(output) => output,
-        Outcome::Missing => return Err(NodeError::Missing),
-        Outcome::TimedOut => return Err(NodeError::TimedOut(limit)),
-        Outcome::Failed(error) => return Err(NodeError::Failed(error)),
-    };
-    if let Some(json) = printed(&output.stdout) {
-        return serde_json::from_slice(json).map_err(|error| NodeError::Failed(error.to_string()));
+    match crate::child::ask(&mut command, MARK, limit) {
+        Outcome::Answered(json) => {
+            serde_json::from_slice(&json).map_err(|error| NodeError::Failed(error.to_string()))
+        }
+        Outcome::Ended(output) if output.status.success() => {
+            Err(NodeError::Failed("node printed no config".to_owned()))
+        }
+        Outcome::Ended(output) => {
+            let stderr = String::from_utf8_lossy(&output.stderr);
+            let message = stderr.trim().lines().next();
+            Err(NodeError::Failed(
+                message.unwrap_or("node exited with an error").to_owned(),
+            ))
+        }
+        Outcome::Missing => Err(NodeError::Missing),
+        Outcome::TimedOut => Err(NodeError::TimedOut(limit)),
+        Outcome::Failed(error) => Err(NodeError::Failed(error)),
     }
-    let stderr = String::from_utf8_lossy(&output.stderr);
-    let message = if output.status.success() {
-        "node printed no config"
-    } else {
-        let first = stderr.trim().lines().next();
-        first.unwrap_or("node exited with an error")
-    };
-    Err(NodeError::Failed(message.to_owned()))
-}
-
-fn printed(stdout: &[u8]) -> Option<&[u8]> {
-    let mark = memchr::memmem::Finder::new(MARK);
-    let rest = stdout.get(mark.find(stdout)? + MARK.len()..)?;
-    rest.get(..mark.find(rest)?)
 }
