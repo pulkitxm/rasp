@@ -377,7 +377,7 @@ fn texts(top: &Path, index: &Index<'_>, unused: &HashSet<PathBuf>) -> Vec<Text> 
         .filter_map(|path| {
             let bytes = crate::engine::read_bytes(&path)?;
             let body = if is_script(&path) {
-                crate::deadcode::decode(&path, bytes)
+                crate::deadcode::decode_quietly(bytes).0
             } else if crate::engine::is_binary(&bytes) {
                 return None;
             } else {
@@ -787,9 +787,12 @@ fn anchored(pattern: &str) -> Option<Glob> {
     {
         rest = inner;
     }
-    (!rest.trim_matches(['*', '/', '.']).is_empty() || rest.contains('/'))
-        .then(|| compile(&rest.to_lowercase()))
-        .flatten()
+    let is_glob = |char| is_token_char(char) || "*?[]{},".contains(char);
+    (rest.contains(['/', '.'])
+        && rest.chars().all(is_glob)
+        && rest.chars().any(char::is_alphabetic))
+    .then(|| compile(&rest.to_lowercase()))
+    .flatten()
 }
 
 fn add_matches(pattern: &str, index: &Index<'_>, found: &mut BTreeSet<usize>) {

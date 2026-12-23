@@ -179,18 +179,26 @@ pub(crate) fn read_text(path: impl AsRef<Path>) -> std::io::Result<String> {
 }
 
 pub(crate) fn decode(path: &Path, bytes: Vec<u8>) -> String {
+    let (text, is_text) = decode_quietly(bytes);
+    if !is_text {
+        crate::skipped::report(path, &NOT_TEXT);
+        return String::new();
+    }
+    text
+}
+
+pub(crate) fn decode_quietly(bytes: Vec<u8>) -> (String, bool) {
     let marked = encoding_rs::Encoding::for_bom(&bytes)
         .filter(|(encoding, _)| *encoding != encoding_rs::UTF_8);
     if let Some((encoding, _)) = marked {
-        return encoding.decode(&bytes).0.into_owned();
+        return (encoding.decode(&bytes).0.into_owned(), true);
     }
     match String::from_utf8(bytes) {
-        Ok(text) => text,
-        Err(error) if crate::engine::is_binary(error.as_bytes()) => {
-            crate::skipped::report(path, &NOT_TEXT);
-            String::new()
-        }
-        Err(error) => String::from_utf8_lossy(error.as_bytes()).into_owned(),
+        Ok(text) => (text, true),
+        Err(error) => (
+            String::from_utf8_lossy(error.as_bytes()).into_owned(),
+            !crate::engine::is_binary(error.as_bytes()),
+        ),
     }
 }
 
