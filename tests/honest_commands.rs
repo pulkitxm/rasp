@@ -856,7 +856,7 @@ fn a_link_that_leads_nowhere_is_counted_once_in_every_selection() {
             &["check", "--changed", "HEAD"],
             "Skipped 2 files: 2 broken links",
         ),
-        (&["spell", "--staged"], "Skipped 2 files: 2 broken links"),
+        (&["spell", "--staged"], "2 broken links, 2 hidden files"),
         (&["lint", "--staged"], "Skipped 2 files: 2 broken links"),
         (&["fmt", "--check", "--staged"], "2 files skipped"),
         (
