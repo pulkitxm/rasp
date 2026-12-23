@@ -133,10 +133,10 @@ fn an_output_folder_with_rust_swift_or_dart_source_is_checked() {
     let text = check(root, &["."]);
     for source in [
         "app/build",
-        "build/tool",
         "tests/coverage",
         "lib/target",
         "xtask/coverage",
+        "near/dist",
     ] {
         assert!(
             text.contains(&format!("{source}/data.json")),
@@ -144,12 +144,12 @@ fn an_output_folder_with_rust_swift_or_dart_source_is_checked() {
         );
     }
     for output in [
+        "build/tool",
         "site/build",
         "site/coverage",
         "target/debug",
         "generated/",
         "tagged/",
-        "near/",
     ] {
         assert!(!text.contains(output), "{output}: {text}");
     }
@@ -168,7 +168,7 @@ fn an_output_folder_with_rust_swift_or_dart_source_is_checked() {
 }
 
 #[test]
-fn a_tracked_source_that_is_gone_does_not_open_a_folder_of_built_files() {
+fn a_folder_stays_source_while_the_index_still_tracks_a_file_in_it() {
     let dir = tempfile::tempdir().unwrap_or_else(|error| panic!("{error}"));
     let root = dir.path();
     let write = |rel: &str, text: &str| {
@@ -193,8 +193,8 @@ fn a_tracked_source_that_is_gone_does_not_open_a_folder_of_built_files() {
         .unwrap_or_else(|error| panic!("{error}"));
     let text = check(root, &["."]);
     assert!(text.contains("kept/dist/data.json"), "{text}");
-    assert!(!text.contains(" dist/"), "{text}");
-    assert!(!text.contains("kit/"), "{text}");
+    assert!(text.contains(" dist/data.json"), "{text}");
+    assert!(text.contains("kit/dist/api.dart/data.json"), "{text}");
 }
 
 #[cfg(target_os = "linux")]
