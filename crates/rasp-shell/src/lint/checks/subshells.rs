@@ -127,13 +127,14 @@ fn scopes(tree: &Tree<'_>, last_stays: bool) -> Vec<Place> {
     let mut places: Vec<Place> = Vec::with_capacity(tree.len());
     for id in 0..tree.len() {
         let above = tree.parent(id).and_then(|id| places.get(id)).copied();
-        let mut place = above.unwrap_or_default();
-        if is_scope(tree, id, last_stays) {
-            place = Place {
+        let mut place = if is_scope(tree, id, last_stays) {
+            Place {
                 scope: Some(id),
                 in_function: false,
-            };
-        }
+            }
+        } else {
+            above.unwrap_or_default()
+        };
         place.in_function |= matches!(tree.node(id), Node::Command(Command::Func(_)));
         places.push(place);
     }

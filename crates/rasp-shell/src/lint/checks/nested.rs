@@ -63,8 +63,8 @@ fn list_in(tree: &Tree<'_>, id: Id) -> Option<Id> {
         .find(|id| matches!(tree.node(*id), Node::List(_)))
 }
 
-fn only_tests(lint: &Lint<'_, '_>, list: Id, tested: &HashSet<Id>) -> bool {
-    let found = stmts(lint.tree, list);
+fn only_tests(lint: &Lint<'_, '_>, id: Id, tested: &HashSet<Id>) -> bool {
+    let found = stmts(lint.tree, id);
     !found.is_empty() && found.iter().all(|id| tests(lint, *id, tested))
 }
 

@@ -1074,7 +1074,7 @@ impl<'a> Engine<'_, 'a> {
             }
             for (at, old) in before {
                 let value = state.slot(at).replace(at, old);
-                _ = inside.entry(at).or_insert(value.unwrap_or(DIRTY));
+                _ = inside.entry(at).or_insert_with(|| value.unwrap_or(DIRTY));
             }
             let sourced = |child: &Id| matches!(tree.node(*child), Node::Stmt(_));
             for child in tree.children(id).filter(|child| !assigns(child)) {
@@ -1273,7 +1273,7 @@ impl<'a> Engine<'_, 'a> {
         let known = self.memo.get(&set).and_then(|results| {
             let is_exact = |seen: &&Seen| seen.refused.iter().all(|set| self.is_running(*set));
             let mut fits = results.iter().filter(|seen| {
-                work += 1 + seen.needs.len() / 8;
+                work += 1 + (seen.needs.len() >> 3);
                 seen.live == live && self.fits(&start, &seen.needs)
             });
             let enough = results.len() >= MOST_RESULTS;
