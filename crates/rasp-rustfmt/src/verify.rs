@@ -19,10 +19,13 @@ pub(crate) enum Node<'a> {
 
 use Node::{Group, Leaf};
 
+const MAX_NESTING: usize = 1 << 12;
+
 pub(crate) struct Source<'a> {
     pub(crate) nodes: Vec<Node<'a>>,
     comments: Vec<Comment<'a>>,
     exact: Vec<Exact<'a>>,
+    is_too_deep: bool,
 }
 
 impl<'a> Source<'a> {
@@ -91,7 +94,8 @@ pub(crate) fn changed_token(before: &str, after: &str, config: &Config) -> Optio
     let before_text = canonical_text(before, allowed);
     let after = after.replace("\r\n", "\n");
     let after_text = canonical_text(&after, allowed);
-    let (Some(mut before), Some(mut after)) = (read(&before_text), read(&after_text)) else {
+    let (Some(mut before), Some(mut after)) = (read_whole(&before_text), read_whole(&after_text))
+    else {
         return Some("unbalanced delimiters".to_owned());
     };
     let changed_comment = changed_comment(&before, &after, allowed);
@@ -140,7 +144,7 @@ fn exact_tokens<'a>(source: &Source<'a>) -> Vec<&'a str> {
 }
 
 pub(crate) fn digest(code: &str) -> Option<String> {
-    let source = read(code)?;
+    let source = read_whole(code)?;
     let mut parts = vec![prose(&[source.comment_texts()])];
     parts.extend(exact_tokens(&source).into_iter().map(str::to_owned));
     let tokens = normal_tokens(source.nodes);
@@ -463,6 +467,7 @@ struct Reader<'a> {
     comments: Vec<Comment<'a>>,
     exact: Vec<Exact<'a>>,
     count: usize,
+    is_too_deep: bool,
 }
 
 impl<'a> Reader<'a> {
@@ -491,6 +496,12 @@ impl<'a> Reader<'a> {
         }
         self.count = self.count.plus(2);
         let text = self.text.get(group.start..at)?;
+        let nodes = if self.stack.len() > MAX_NESTING {
+            self.is_too_deep = true;
+            Vec::new()
+        } else {
+            group.nodes
+        };
         let outer = self.stack.last_mut()?;
         outer.last_group = text;
         match outer.nodes.as_slice() {
@@ -504,7 +515,7 @@ impl<'a> Reader<'a> {
             }),
             _ => {}
         }
-        outer.nodes.push(Group(group.delimiter, group.nodes));
+        outer.nodes.push(Group(group.delimiter, nodes));
         Some(())
     }
 
@@ -537,6 +548,10 @@ impl<'a> Reader<'a> {
     }
 }
 
+fn read_whole(text: &str) -> Option<Source<'_>> {
+    read(text).filter(|source| !source.is_too_deep)
+}
+
 pub(crate) fn read(text: &str) -> Option<Source<'_>> {
     let shebang = strip_shebang(text).unwrap_or(0);
     let (first, rest) = text.split_at_checked(shebang)?;
@@ -546,6 +561,7 @@ pub(crate) fn read(text: &str) -> Option<Source<'_>> {
         comments: Vec::new(),
         exact: Vec::new(),
         count: 0,
+        is_too_deep: false,
     };
     reader.open("", 0);
     if !first.is_empty() {
@@ -632,6 +648,7 @@ pub(crate) fn read(text: &str) -> Option<Source<'_>> {
         nodes,
         comments: reader.comments,
         exact: reader.exact,
+        is_too_deep: reader.is_too_deep,
     })
 }
 
@@ -1286,7 +1303,7 @@ fn may_break_with_value(nodes: &[Node<'_>]) -> bool {
 }
 
 pub(crate) fn is_loop_with_value(text: &str) -> bool {
-    read(text).is_none_or(|source| may_break_with_value(&source.nodes))
+    read_whole(text).is_none_or(|source| may_break_with_value(&source.nodes))
 }
 
 fn binds_weaker_than_try(nodes: &[Node<'_>]) -> bool {

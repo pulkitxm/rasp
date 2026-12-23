@@ -1,3 +1,5 @@
+#![cfg(test)]
+
 use rasp_rustfmt::{Channel, Config, format};
 
 fn formatted(text: &str) -> String {

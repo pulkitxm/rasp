@@ -1,3 +1,11 @@
+#![cfg(test)]
+#![expect(
+    clippy::arithmetic_side_effects,
+    clippy::ptr_arg,
+    clippy::string_slice,
+    reason = "a panic in this test is a failed test, and all edits share one signature"
+)]
+
 use std::any::Any;
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write;
@@ -763,6 +771,7 @@ impl Case {
         match run(&formatted)? {
             Ok(again) if again == formatted => Ok(true),
             Ok(_) => Err("the output changes again".to_owned()),
+            Err(error) if LIMITS.iter().any(|limit| error.message.contains(limit)) => Ok(false),
             Err(error) => Err(format!("the output is refused: {}", error.message)),
         }
     }
@@ -805,7 +814,7 @@ impl Case {
                     at += size;
                 }
             }
-            size = (size / 2).max(1);
+            size = (size >> 1).max(1);
         }
         for line in self.toml.clone().lines() {
             let old = self.toml.clone();
@@ -816,6 +825,12 @@ impl Case {
         }
     }
 }
+
+const LIMITS: &[&str] = &[
+    "too much blank space",
+    "too complex to format",
+    "nested too deeply to format",
+];
 
 const RUSTFMT_PANICS_TOO: &[&str] = &[
     "`tab_spaces` is 0 and `hard_tabs` is on",

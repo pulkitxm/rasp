@@ -34,7 +34,6 @@ impl fmt::Display for Bug {
 
 const MAX_STACK: usize = 48 << 20;
 const STACK: usize = 64 << 20;
-const STACK_PER_BYTE: usize = 1 << 10;
 const WORK_PER_BYTE: usize = 1 << 6;
 const MIN_WORK: usize = 1 << 25;
 const FREE_WIDTH: usize = 1 << 10;
@@ -50,16 +49,15 @@ pub(crate) fn run_limited<T: Send>(
     length: usize,
     run: impl FnOnce() -> T + Send,
 ) -> Result<T, String> {
-    let stack = length.saturating_mul(STACK_PER_BYTE).saturating_add(STACK);
     std::thread::scope(|scope| {
         std::thread::Builder::new()
-            .stack_size(stack)
+            .stack_size(STACK)
             .spawn_scoped(scope, || {
                 BASE.set(stack_address());
                 LENGTH.set(length);
                 run()
             })
-            .map_err(|error| format!("cannot start a thread with a {stack} byte stack: {error}"))?
+            .map_err(|error| format!("cannot start a thread with a {STACK} byte stack: {error}"))?
             .join()
             .map_or_else(|panic| resume_unwind(panic), Ok)
     })
@@ -88,6 +86,10 @@ fn stop(reason: &'static str) {
     }
 }
 
+pub(crate) fn refuse_nesting() {
+    stop("nested too deeply to format");
+}
+
 fn spend(work: usize) {
     match WORK.get().checked_sub(work) {
         Some(left) => WORK.set(left),
@@ -102,7 +104,7 @@ pub(crate) fn enter() -> bool {
 pub(crate) fn enter_text(length: usize) -> bool {
     let used = BASE.get().abs_diff(stack_address());
     if used > MAX_STACK {
-        stop("nested too deeply to format");
+        refuse_nesting();
     }
     spend((used >> 12).plus(length >> 1).plus(1));
     STOPPED.get().is_none()
@@ -170,6 +172,37 @@ impl<T> Cut for [T] {
         } else {
             report();
             &[]
+        }
+    }
+}
+
+#[cfg(all(test, target_os = "linux"))]
+mod tests {
+    use super::{MAX_STACK, STACK, run_limited, stack_address};
+
+    fn reserved(length: usize) -> usize {
+        run_limited(length, || {
+            let here = stack_address();
+            std::fs::read_to_string("/proc/self/maps")
+                .unwrap_or_default()
+                .lines()
+                .filter_map(|line| {
+                    let (start, end) = line.split_whitespace().next()?.split_once('-')?;
+                    let start = usize::from_str_radix(start, 16).ok()?;
+                    let end = usize::from_str_radix(end, 16).ok()?;
+                    (start..end).contains(&here).then(|| end.abs_diff(start))
+                })
+                .sum()
+        })
+        .unwrap_or_default()
+    }
+
+    #[test]
+    fn a_large_file_asks_for_no_larger_stack() {
+        for length in [0, 10 << 20, 10 << 30, usize::MAX] {
+            let reserved = reserved(length);
+            assert!(reserved > MAX_STACK, "{length}: {reserved}");
+            assert!(reserved < STACK + (8 << 20), "{length}: {reserved}");
         }
     }
 }

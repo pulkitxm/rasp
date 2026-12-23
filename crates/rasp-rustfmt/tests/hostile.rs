@@ -1,3 +1,5 @@
+#![cfg(test)]
+
 use rasp_rustfmt::{Config, format};
 
 fn check(name: &str, text: &str) {

@@ -1,3 +1,5 @@
+#![cfg(test)]
+
 use rasp_rustfmt::{Module, declared_modules};
 
 fn shown(modules: Vec<Module>) -> Vec<String> {
