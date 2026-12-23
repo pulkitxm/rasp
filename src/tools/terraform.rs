@@ -228,7 +228,7 @@ impl Project<'_> {
             Ok(Ok(report)) => report,
             Ok(Err(error)) => {
                 run.broken = true;
-                let name = self.config_name.clone();
+                let name = shown(&self.config_name).to_owned();
                 run.linted.lost.push(lost(name, error.to_string()));
                 return run;
             }

@@ -235,9 +235,9 @@ impl<'m, 'a> Evaluator<'m, 'a> {
 
     pub(super) fn eval_in(&mut self, file: usize, expr: &Expr<'a>) -> Option<Value> {
         let before = self.problems.len();
-        _ = self.resolve(file, expr);
+        let is_resolved = self.resolve(file, expr);
         let value = self.eval(expr);
-        (self.problems.len() == before).then_some(value)
+        (is_resolved && self.problems.len() == before).then_some(value)
     }
 
     pub(super) fn quiet(&mut self, file: usize, expr: &Expr<'a>) -> Option<Value> {

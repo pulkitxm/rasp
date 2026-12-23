@@ -86,6 +86,7 @@ official! {
     does_not_compile
     duplicates
     editions
+    empty_option_name
     features
     ignores_v1
     import_option
