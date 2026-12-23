@@ -179,6 +179,9 @@ fn tokenize(source: &str, variant: CssVariant, tokens: &mut SmallVec<[Token; 24]
                 let has_line_comments = variant != CssVariant::Css && !in_url;
                 (TokenKind::Word, scan_escape(source, start, has_line_comments)?)
             }
+            b'`' if variant == CssVariant::Less => {
+                (TokenKind::Word, start + 2 + source[start + 1..].find('`')?)
+            }
             b'`' => return None,
             b'-' if bytes.get(start + 1) == Some(&b'-') => (TokenKind::Word, start + 2),
             b'/' if in_url && bytes.get(start + 1) == Some(&b'*') => return None,
@@ -2138,6 +2141,19 @@ pub(super) fn write_value<'a>(
     let source = if is_important { source.trim_ascii() } else { trim(source) };
     if is_single(source) && has_no_comment_before(span.end, f) {
         write_single(source, f);
+        return true;
+    }
+    if f.options().variant == CssVariant::Less && source.starts_with("~`") {
+        let holds_comments = f
+            .context()
+            .comments()
+            .iter_before(span.end)
+            .all(|comment| !comment.inline && comment.span.start >= span.start);
+        if !holds_comments {
+            return false;
+        }
+        f.context().comments().take_before(span.end);
+        write!(f, text(source));
         return true;
     }
     let Some(node) =

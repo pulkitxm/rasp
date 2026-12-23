@@ -1265,6 +1265,17 @@ fn an_import_is_printed_like_a_value() {
 }
 
 #[test]
+fn the_javascript_of_a_less_value_is_kept() {
+    check(
+        "a.less",
+        "@a:~`'a' + 1`;
+@b: ~`'a'+1` 1.50px;
+a{b:~`'a;}' + 1`; c:~`\"b\" + c` !important;d:f(~`\"a\"  + 1`, 1.50)}
+",
+    );
+}
+
+#[test]
 fn a_string_behind_an_escaped_comma_has_a_space() {
     check(
         "a.css",
