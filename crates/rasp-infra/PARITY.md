@@ -57,10 +57,10 @@ The corpus has 240 Terraform and 248 Protobuf repositories. Another run of the s
 | Result                                                                 | Count  |
 | ---------------------------------------------------------------------- | ------ |
 | Linted files                                                           | 19138  |
-| Identical findings                                                     | 107263 |
-| Only buf, see "Not covered" and "Differences on purpose"               | 24     |
+| Identical findings                                                     | 107274 |
+| Only buf, see "Not covered" and "Differences on purpose"               | 13     |
 | Only rasp, in a folder that compiles                                   | 0      |
-| Only rasp, in a folder where buf stops at a file that does not compile | 82420  |
+| Only rasp, in a folder where buf stops at a file that does not compile | 82389  |
 
 ### Random changes
 
