@@ -411,20 +411,30 @@ impl Folder<'_> {
         Ok(Ok(checked))
     }
 
-    fn disputed(&self, run: &[String], reason: &str) -> Option<String> {
-        static DISPUTE: LazyLock<Regex> =
-            LazyLock::new(|| compile(r#"file "([^"\n]+)" has a name conflict over (\S+)"#));
+    fn disputed(&self, run: &[String], reason: &str) -> Option<(String, String)> {
+        static DISPUTE: LazyLock<Regex> = LazyLock::new(|| {
+            compile(r#"file "([^"\n]+)" has a (?:package )?name conflict over (\S+)"#)
+        });
         let caught = DISPUTE.captures(reason)?;
         let (file, name) = (caught.get(1)?.as_str(), caught.get(2)?.as_str());
-        let path = self.dir.join(file);
+        let folder = self.dir.join(file).parent()?.to_path_buf();
         let paths: Vec<PathBuf> = run.iter().map(|file| self.dir.join(file)).collect();
-        let beside = self
+        let beside: Vec<PathBuf> = self
             .roots
             .needed(self.dir, &paths)
             .into_iter()
-            .filter(|other| *other != path && other.parent() == path.parent())
-            .any(|other| self.roots.read(&other).holds(name));
-        run.iter().find(|target| beside && *target == file).cloned()
+            .filter(|path| path.parent() == Some(&folder))
+            .collect();
+        let package = beside
+            .iter()
+            .find(|path| self.roots.read(path).is_inside(name))?;
+        let declaring = run.iter().find(|file| {
+            let path = self.dir.join(file);
+            path.parent() == Some(&folder) && self.roots.read(&path).declares(name)
+        })?;
+        let place = self.roots.relative(package);
+        let reason = format!("it declares {name}, which is a package in {place}");
+        Some((declaring.clone(), reason))
     }
 
     fn copied(&self, run: &[String], found: &[Annotation]) -> Option<Annotation> {
@@ -497,7 +507,7 @@ impl Folder<'_> {
             let found = match annotate(dir, &rest, rest.len())? {
                 Ok(found) => found,
                 Err(reason) if !apart || reason.contains(MESSAGE_SET) => return Ok(Err(reason)),
-                Err(reason) if let Some(file) = self.disputed(&rest, &reason) => {
+                Err(reason) if let Some((file, reason)) = self.disputed(&rest, &reason) => {
                     rest.retain(|kept| *kept != file);
                     checked.failed.push((file, reason));
                     runs.push(rest);

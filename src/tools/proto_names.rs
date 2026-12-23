@@ -208,10 +208,14 @@ impl Source {
             .any(|name| is_named(name, named))
     }
 
-    pub(super) fn holds(&self, name: &str) -> bool {
-        let package = self.package.strip_prefix(name);
+    pub(super) fn declares(&self, name: &str) -> bool {
         self.names.contains(name)
-            || package.is_some_and(|rest| rest.is_empty() || rest.starts_with('.'))
+    }
+
+    pub(super) fn is_inside(&self, package: &str) -> bool {
+        self.package
+            .strip_prefix(package)
+            .is_some_and(|rest| rest.is_empty() || rest.starts_with('.'))
     }
 
     pub(super) fn declares_twice(&self, named: &str) -> bool {

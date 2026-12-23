@@ -689,5 +689,8 @@ fn a_package_and_a_message_of_one_folder_with_one_name_are_named() {
     let (_, found, failed) = lint(&root, &["."]);
     assert_eq!(named(&found, NAME), ["x/one.proto:3"], "{found:?}");
     assert_eq!(failed.len(), 1, "{failed:?}");
-    assert!(failed[0].contains("conflict over a.b"), "{failed:?}");
+    assert!(
+        failed[0].ends_with("x/two.proto: it declares a.b, which is a package in x/one.proto"),
+        "{failed:?}"
+    );
 }
