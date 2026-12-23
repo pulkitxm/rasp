@@ -1341,6 +1341,9 @@ fn scan(setup: &Setup, scripts: bool) -> Result<Scan> {
             crate::left_out::python_file(&starts, &path);
         }
         if !lintable || !path.is_file() {
+            if lintable && only.is_none() && path.is_symlink() && !path.exists() {
+                crate::skipped::asked(&path, crate::skipped::BROKEN_LINK);
+            }
             continue;
         }
         let path = if linted || resolve {

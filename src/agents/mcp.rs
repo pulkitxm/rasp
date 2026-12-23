@@ -478,7 +478,7 @@ fn tool_check(args: &Value) -> ToolResult {
 pub(super) const LEFT_OUT: &str = "Folders that were left out by default, some of them only in part; name one in `paths` to include it";
 
 fn left_out(root: &Path) -> Vec<Value> {
-    let (folders, _) = crate::left_out::wholly_and_partly(root);
+    let folders = crate::left_out::all(root);
     limited(folders.into_iter().map(Value::String).collect()).0
 }
 

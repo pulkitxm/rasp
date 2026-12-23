@@ -103,6 +103,7 @@ pub(crate) fn note_what_ruff_passed_over() {
     let seen = std::mem::take(&mut *SEEN.lock().unwrap_or_else(PoisonError::into_inner));
     for file in seen {
         if !read.contains(dunce::simplified(&file))
+            && file.is_file()
             && !file
                 .canonicalize()
                 .is_ok_and(|real| read.contains(dunce::simplified(&real)))
@@ -352,6 +353,20 @@ pub(crate) fn wholly_and_partly(root: &Path) -> (Vec<String>, Vec<Partly>) {
         partly.push(Partly { path, unread });
     }
     (whole, partly)
+}
+
+pub(crate) const FILE: &str = "RASP_LEFT_OUT_FILE";
+
+pub(crate) fn all(root: &Path) -> Vec<String> {
+    parts(root).into_keys().collect()
+}
+
+pub(crate) fn tell(root: &Path) {
+    if let Some(file) = std::env::var_os(FILE)
+        && let Ok(folders) = serde_json::to_vec(&all(root))
+    {
+        drop(std::fs::write(file, folders));
+    }
 }
 
 pub(crate) fn line(root: &Path) -> Option<String> {

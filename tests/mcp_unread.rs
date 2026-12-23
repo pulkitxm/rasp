@@ -196,18 +196,19 @@ fn fix_leaves_binary_files_alone_and_names_the_folders_it_left_out() {
         ("ok.js", b"export const a = 1;\n"),
         ("vendor/d.js", b"const d = 1  \n"),
     ]);
-    let calls = [("fix", json!({})), ("lint", json!({}))];
+    let calls = [
+        ("fix", json!({})),
+        ("lint", json!({})),
+        ("format", json!({ "dry_run": true })),
+        ("spell", json!({})),
+    ];
     let answers = answers(project.path(), &calls);
-    let content = |at: usize| &answers[at]["result"]["structuredContent"];
+    let fixed = &answers[1]["result"]["structuredContent"];
     let left = json!([{ "path": "bin.txt", "reason": "binary" }]);
-    assert_eq!(content(1)["skipped"], left, "{}", content(1));
-    for at in [1, 2] {
-        assert_eq!(
-            content(at)["left_out"],
-            json!(["vendor"]),
-            "{}",
-            answers[at]
-        );
+    assert_eq!(fixed["skipped"], left, "{fixed}");
+    for answer in answers.iter().skip(1) {
+        let left_out = &answer["result"]["structuredContent"]["left_out"];
+        assert_eq!(left_out, &json!(["vendor"]), "{answer}");
     }
     assert_eq!(
         std::fs::read(project.path().join("bin.txt")).unwrap(),

@@ -744,6 +744,7 @@ impl Serialize for Gitlab<'_> {
 }
 
 pub(crate) fn tell_left_out(root: &str) -> Result<()> {
+    crate::left_out::tell(Path::new(root));
     if let Some(line) = crate::left_out::line(Path::new(root)) {
         writeln!(std::io::stderr().lock(), "{line}")?;
     }

@@ -75,9 +75,10 @@ pub(super) fn tools() -> Vec<Value> {
                         }
                     },
                     "skipped": skipped_schema(),
+                    "left_out": { "type": "array", "items": { "type": "string" }, "description": LEFT_OUT },
                     "diff": { "type": "string", "description": "Only with `dry_run`" }
                 },
-                "required": ["dry_run", "files", "omitted", "failed"]
+                "required": ["dry_run", "files", "omitted", "failed", "skipped", "left_out"]
             },
             "annotations": writes
         }),
@@ -137,6 +138,7 @@ struct Runner<'a> {
     root: PathBuf,
     scope: Vec<String>,
     cancelled: &'a AtomicBool,
+    left_out: tempfile::TempPath,
 }
 
 impl<'a> Runner<'a> {
@@ -150,11 +152,22 @@ impl<'a> Runner<'a> {
             let inside = path.strip_prefix(&root).unwrap_or(&path);
             scope.push(Path::new(".").join(inside).to_string_lossy().into_owned());
         }
+        let left_out = tempfile::NamedTempFile::new()
+            .map_err(|error| ToolError(format!("cannot create a temporary file: {error}")))?
+            .into_temp_path();
         Ok(Self {
             root,
             scope,
             cancelled,
+            left_out,
         })
+    }
+
+    fn left_out(&self) -> Vec<Value> {
+        std::fs::read(&self.left_out)
+            .ok()
+            .and_then(|folders| serde_json::from_slice(&folders).ok())
+            .unwrap_or_default()
     }
 
     fn run(&self, args: &[&str], writes: bool) -> Result<child::Finished, ToolError> {
@@ -164,6 +177,7 @@ impl<'a> Runner<'a> {
             .args(args)
             .args(&self.scope)
             .current_dir(&self.root)
+            .env(crate::left_out::FILE, &self.left_out)
             .env("NO_COLOR", "1");
         let never = AtomicBool::new(false);
         let cancelled = if writes { &never } else { self.cancelled };
@@ -244,7 +258,12 @@ pub(super) fn format(args: &Value, cancelled: &AtomicBool) -> ToolResult {
             files.push(path);
         }
     }
-    let mut result = json!({ "dry_run": dry_run, "failed": failed, "skipped": limited(skipped).0 });
+    let mut result = json!({
+        "dry_run": dry_run,
+        "failed": failed,
+        "skipped": limited(skipped).0,
+        "left_out": limited(runner.left_out()).0
+    });
     if dry_run {
         let printed = runner.run(&["fmt", "--diff"], false)?;
         let diff: String = String::from_utf8_lossy(&printed.stdout)

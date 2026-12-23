@@ -147,6 +147,7 @@ const fn case(
 const CHECK: &[&str] = &["check"];
 const FMT: &[&str] = &["fmt", "--check"];
 const DOCTOR: &[&str] = &["doctor"];
+const LINT: &[&str] = &["lint"];
 const DEADCODE: &[&str] = &["deadcode"];
 const DEADCODE_PYTHON: &[&str] = &["deadcode", "--lang", "python"];
 const SPELL: &[&str] = &["spell"];
@@ -380,7 +381,20 @@ const CASES: &[Case] = &[
         2,
         &["has no HTML page to audit"],
     ),
-    case(AUDIT, "dist/index.html", EMPTY, 0, &["no whole HTML page"]),
+    case(
+        AUDIT,
+        "dist/index.html",
+        EMPTY,
+        0,
+        &["1 page without a doctype"],
+    ),
+    case(
+        LINT,
+        "a.sh",
+        BrokenLink,
+        0,
+        &["Skipped 1 file: 1 broken link"],
+    ),
 ];
 
 const WRONG_CONFIGS: &[(&str, &str, &[&str])] = &[
