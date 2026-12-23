@@ -443,6 +443,34 @@ fn a_correction_that_may_be_wrong_is_not_written() {
         ("f.py", NAME, "# the package recieve is what they need\n"),
         ("g.py", NAME, "# files that they opened can't be seeked\n"),
         ("h.py", NAME, "# the matrix to precess to the right place\n"),
+        ("ia.py", NAME, "# rename the wrong recieve in the api\n"),
+        ("ib.py", NAME, "# they recieve what the others receive\n"),
+        (
+            "ic.md",
+            NAME,
+            "This is the function called\nrecieve that they need.\n",
+        ),
+        (
+            "id.md",
+            NAME,
+            "This is \"the long text\nthat they recieve here\" now.\n",
+        ),
+        (
+            "ie.py",
+            NAME,
+            "# this is the option\n# recieve that they need\n",
+        ),
+        (
+            "if.md",
+            OUTSIDE,
+            "This is <code>a\n\nthat they recieve\n\n</code>\n",
+        ),
+        (
+            "ig.js",
+            CODE,
+            "a = <p>\n  {x}\n  // that they recieve\n</p>;\n",
+        ),
+        ("ih.sh", VALUE, "cat <<{A}\n# they recieve the data\n{A}\n"),
         (
             "i.py",
             CODE,
@@ -498,5 +526,9 @@ fn a_correction_that_may_be_wrong_is_not_written() {
         ),
         ("w.html", CODE, "<!-->\nthey recieve the data\n"),
     ];
-    assert_kept(&files.map(|(name, reason, text)| (name, reason, text.to_owned())));
+    let files: Vec<_> = files
+        .iter()
+        .map(|(name, reason, text)| (*name, *reason, (*text).to_owned()))
+        .collect();
+    assert_kept(&files);
 }

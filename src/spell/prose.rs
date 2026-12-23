@@ -28,43 +28,82 @@ const SMALL: &[&str] = &[
 const NOUNS: &[&str] = &[
     "argument",
     "attribute",
+    "binary",
+    "branch",
+    "channel",
     "class",
     "column",
     "command",
+    "constant",
     "directive",
+    "directory",
+    "endpoint",
+    "enum",
+    "event",
     "field",
     "file",
     "flag",
+    "folder",
     "function",
+    "header",
+    "hook",
+    "interface",
     "key",
+    "label",
+    "library",
+    "macro",
     "method",
     "module",
+    "name",
+    "node",
+    "object",
     "option",
     "package",
     "parameter",
+    "plugin",
+    "program",
     "property",
+    "queue",
+    "role",
+    "script",
+    "service",
     "setting",
+    "struct",
     "table",
     "tag",
+    "term",
+    "tool",
+    "topic",
     "type",
     "variable",
+    "word",
 ];
 const CALLS: &[&str] = &[
     "call", "called", "git", "install", "named", "run", "sudo", "use",
 ];
 const REAL_WORDS: &[&str] = &[
+    "algined",
+    "buildd",
     "collapser",
     "darcula",
+    "fallsback",
     "filetime",
     "gague",
+    "invokable",
+    "occasionly",
     "precess",
     "requer",
     "requeue",
     "seeked",
+    "similart",
     "skool",
+    "structed",
     "vally",
     "vertex",
     "wheres",
+];
+const ABOUT_WORDS: &[&str] = &[
+    "(sic)", "misspel", "rename", "spelled", "spelling", "spelt", "typo",
 ];
 const SHORT_WORDS: &[&str] = &["and", "that", "the", "this", "with"];
 const OTHERS: &[&str] = &[
@@ -164,9 +203,22 @@ const MOST_LINES: usize = 5000;
 const MOST_LISTS: usize = 8;
 const MOST_MARKS: usize = 8000;
 const MOST_MARKS_IN_A_LINE: usize = 200;
+const TAGS: &[&str] = &["code", "Code", "kbd", "math", "pre", "samp"];
 const TEMPLATES: &[&str] = &[
-    "$$", "\\[", "\\begin{", "{%", "{{", "<%", "\n<code", "\n<Code", "\n<samp", "\n<pre", "\n.. ",
-    "--8<--", ":::", "\n;;;",
+    "$$",
+    "\\[",
+    "\\begin{",
+    "{%",
+    "{{",
+    "<%",
+    "\n@startuml",
+    "\n#+",
+    "\n<<<<<<<",
+    "\n$ ",
+    "\n.. ",
+    "--8<--",
+    ":::",
+    "\n;;;",
 ];
 const LABELS: &[&str] = &[
     "todo", "note", "fixme", "hack", "warning", "bug", "xxx", "nb",
@@ -222,7 +274,10 @@ impl<'a> Prose<'a> {
             },
             unknown: lang == Lang::Text
                 || [".mdx", "justfile"].iter().any(|end| name.ends_with(end)),
-            is_jsx: ["jsx", "tsx"].iter().any(|end| name.ends_with(end)),
+            is_jsx: text.contains("</")
+                && [".js", ".jsx", ".tsx"]
+                    .iter()
+                    .any(|end| name.ends_with(end)),
             comments_are_code: match lang {
                 _ if ["<!-->", "<!--->", "--!>"]
                     .iter()
@@ -277,6 +332,8 @@ impl<'a> Prose<'a> {
             Some(CODE)
         } else if !is_certain(line.word, fix)
             || line.holds_a_name(is_common)
+            || line.is_about(fix)
+            || self.goes_on_with_a_name(&own, start, &line, is_common)
             || is_comment && line.words() < FEWEST_WORDS
         {
             Some(NAME)
@@ -285,16 +342,43 @@ impl<'a> Prose<'a> {
         }
     }
 
+    fn goes_on_with_a_name(
+        &self,
+        own: &Range<usize>,
+        at: usize,
+        line: &Line<'_>,
+        is_common: bool,
+    ) -> bool {
+        let is_open = |text: &str| {
+            ['"', '`']
+                .iter()
+                .any(|mark| text.matches(*mark).count() % 2 == 1)
+        };
+        let from = at.saturating_sub(LONGEST_LINE).max(own.start);
+        let since = self.text.as_bytes().get(from..at).unwrap_or(&[]);
+        let is_quoted = since.split(|byte| *byte == b'"').count() % 2 == 0;
+        let above = at
+            .checked_sub(line.before.len() + 1)
+            .and_then(|end| self.text.get(..end))
+            .unwrap_or("");
+        let start = memchr::memrchr(b'\n', above.as_bytes()).map_or(0, |newline| newline + 1);
+        let above = above.get(start..).unwrap_or("");
+        let is_first = !line.before.contains(char::is_alphanumeric);
+        let previous = above.split_whitespace().next_back().unwrap_or("");
+        is_quoted
+            || is_open(above)
+            || is_first && !is_common && (CALLS.contains(&previous) || is_a_kind(previous))
+    }
+
     fn comment(&self, at: usize) -> Option<Range<usize>> {
         let comments = &self.places.lexed().comments;
         let after = comments.partition_point(|comment| comment.start <= at);
         let index = after.checked_sub(1)?;
         let comment = comments.get(index)?;
-        let before = self.text.get(comment.start..at)?;
         let body = self.text.get(comment.start..comment.end)?;
         let is_code = self.comments_are_code
             || *self.examples.get(index)?
-            || before.len() > LARGEST_COMMENT
+            || body.len() > LARGEST_COMMENT
             || self.is_markup() && !body.starts_with("<!--")
             || starts_a_directive(body)
             || !self.margin(comment.start)?.trim_start().is_empty()
@@ -316,10 +400,11 @@ impl<'a> Prose<'a> {
             .unwrap_or("")
             .trim_end_matches([' ', '\t']);
         let above = above.strip_suffix('\n').unwrap_or("").trim_end();
+        let last = above.rsplit('\n').next().unwrap_or("").trim_start();
         let is_code = above.is_empty()
             || above.ends_with("=>")
             || above.ends_with([';', '{', '}', ',', '(', ')', '[', ']', ':', '/']);
-        above.ends_with('\\') || self.is_jsx && !is_code
+        above.ends_with('\\') || self.is_jsx && (!is_code || last.starts_with('{'))
     }
 
     fn margin(&self, at: usize) -> Option<&str> {
@@ -438,6 +523,14 @@ impl<'a> Line<'a> {
             || !is_common && (CALLS.contains(&previous) || is_a_kind(previous) || is_a_kind(after))
             || previous.starts_with('-') && previous.contains(char::is_alphanumeric)
             || next.starts_with(|c: char| c.is_ascii_digit() || c == '-')
+    }
+
+    fn is_about(&self, fix: &str) -> bool {
+        [self.before, self.after].iter().any(|side| {
+            let lower = side.to_lowercase();
+            lower.contains(&fix.to_lowercase()) && fix.len() >= SHORTEST_WORD
+                || ABOUT_WORDS.iter().any(|about| lower.contains(about))
+        })
     }
 
     fn stands_alone(&self) -> bool {
@@ -592,6 +685,13 @@ fn front_matter(root: &Node) -> usize {
     position.map_or(0, |position| position.end.offset)
 }
 
+fn holds_an_open_tag(line: &str) -> bool {
+    line.contains('<')
+        && TAGS.iter().any(|tag| {
+            line.matches(&format!("<{tag}")).count() != line.matches(&format!("</{tag}")).count()
+        })
+}
+
 fn starts_with_a_key(text: &str) -> bool {
     text.split_once(':').is_some_and(|(key, rest)| {
         !key.is_empty()
@@ -646,6 +746,7 @@ impl Page {
             .filter_map(|(from, to)| text.get(from..to))
             .any(|part| TEMPLATES.iter().any(|template| part.contains(template)))
             || body.starts_with(";;;")
+            || body.lines().any(holds_an_open_tag)
             || body.starts_with("<%")
             || body.starts_with(".. ")
             || holds_loose_keys(text.get(self.start..).unwrap_or("").trim_start_matches(BOM))

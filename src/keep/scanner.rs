@@ -735,7 +735,7 @@ impl Scanner<'_> {
                 let shell = self.is(Dialect::Shell);
                 let stops = |c: char| {
                     let symbol = c == '-' && self.is(Dialect::Terraform)
-                        || shell && matches!(c, '-' | '.' | '!' | '%' | '+' | '$' | '@');
+                        || shell && "-.!%+$@{}[]:,/=".contains(c);
                     !(c.is_alphanumeric() || c == '_' || symbol)
                 };
                 rest.split(stops).next().unwrap_or("")
@@ -753,7 +753,7 @@ impl Scanner<'_> {
         });
         let odd_name = || {
             self.is(Dialect::Shell)
-                && word.starts_with(['-', '$', '@', '.'])
+                && !word.starts_with(char::is_alphanumeric)
                 && !self.in_arithmetic(at)
                 && self.has_line(word)
         };

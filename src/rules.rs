@@ -410,13 +410,10 @@ fn yaml_values(text: &str) -> Vec<std::ops::Range<usize>> {
 }
 
 fn block_header(line: &str) -> Option<&str> {
-    let before = line.split(" #").next().unwrap_or(line);
-    let is_quoted = |mark: char| before.matches(mark).count() % 2 == 1;
-    header(before).or_else(|| {
-        (is_quoted('"') || is_quoted('\''))
-            .then(|| header(line))
-            .flatten()
-    })
+    line.match_indices(" #")
+        .filter_map(|(at, _)| line.get(..at))
+        .find_map(header)
+        .or_else(|| header(line))
 }
 
 fn header(code: &str) -> Option<&str> {
