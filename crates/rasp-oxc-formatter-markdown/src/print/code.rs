@@ -10,7 +10,7 @@ use oxc_formatter_core::{
     builders::{
         FormatOnce, embedded_root, exact_line_breaks, hard_line_break, space_align, text, token,
     },
-    dispatch_ir, write,
+    dispatch_ir, expand_unbroken_text, write,
 };
 use oxc_markdown_parser::{
     ast::{CodeBlock, CodeBlockKind},
@@ -128,6 +128,7 @@ fn format_embedded<'a>(
             host_language: false,
         },
     )?;
+    let ir = expand_unbroken_text(ir, f.allocator());
 
     if !any_text_in_ir(&ir, &mut |text| text.as_bytes().contains(&fence_char)) {
         return Some((ir, 0));

@@ -6344,6 +6344,27 @@ fn an_ignore_comment_at_the_end_of_a_condition_is_obeyed() {
     assert_matches_prettier("a.js", IGNORED_CONDITIONS);
 }
 
+#[test]
+fn ignored_code_on_several_lines_breaks_what_is_around_it_in_markdown() {
+    let code = "foo(/* prettier-ignore */ a(b,\n c), d);\n";
+    let fence = format!("```js\n{code}```\n");
+    let in_list = format!("- x\n\n  {}", fence.replace('\n', "\n  ").trim_end());
+    let in_template = format!(
+        "markdown`\n  {}\n`;\n",
+        fence.replace('`', "\\`").replace('\n', "\n  ").trim_end()
+    );
+    let options = r#"{"endOfLine":"auto"}"#;
+    assert_same(options, "a.md", &format!("{fence}\n{in_list}\n"));
+    assert_same(options, "a.js", &in_template);
+    assert_same(
+        options,
+        "a.vue",
+        &format!(
+            "<template>\n  <a :b='f(/* prettier-ignore */ a(\"x\",\n cccc), dddd)' />\n</template>\n<script>\n{code}</script>\n"
+        ),
+    );
+}
+
 fn assert_keeps(name: &str, source: &str) {
     let options = r#"{"endOfLine":"auto"}"#;
     let rasp = Path::new(env!("CARGO_BIN_EXE_rasp"));

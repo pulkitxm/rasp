@@ -491,10 +491,16 @@ impl TextWidth {
         (self.flags & Self::MULTILINE_MASK) != 0
     }
 
+    /// Returns true for a text with several lines from [`Self::of_unbroken_text`].
+    #[inline]
+    pub(crate) const fn is_unbroken(self) -> bool {
+        (self.flags & Self::UNBROKEN_MASK) != 0
+    }
+
     /// Returns true if the width ends at the first of several lines.
     #[inline]
     pub(crate) const fn ends_at_first_line(self) -> bool {
-        (self.flags & (Self::MULTILINE_MASK | Self::UNBROKEN_MASK)) == Self::MULTILINE_MASK
+        self.is_multiline() && !self.is_unbroken()
     }
 
     /// Marks a multiline width so its newlines do NOT expand enclosing groups
