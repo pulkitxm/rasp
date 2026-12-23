@@ -45,6 +45,13 @@ impl<'a> AnyJsxTagWithChildren<'a, '_> {
         }
     }
 
+    fn has_following_node(&self) -> bool {
+        match self {
+            Self::Element(element) => element.following_span_start != 0,
+            Self::Fragment(fragment) => fragment.following_span_start != 0,
+        }
+    }
+
     /// The parent has to hold them, not a node further out: `a || (<A /> // c⏎)`, not `(a || <A /> // c⏎)`.
     /// Those on their own lines lead what follows in the parent: `(<A />⏎ // c⏎) || b`.
     fn takes_comments_behind(&self, comments: &[Comment], f: &JsFormatter<'_, 'a>) -> bool {
@@ -58,17 +65,13 @@ impl<'a> AnyJsxTagWithChildren<'a, '_> {
         if !comments.iter().any(Comment::preceded_by_newline) {
             return true;
         }
-        let following_span_start = match self {
-            Self::Element(element) => element.following_span_start,
-            Self::Fragment(fragment) => fragment.following_span_start,
-        };
         match parent {
             AstNodes::StaticMemberExpression(member) => {
                 !matches!(member.parent(), AstNodes::CallExpression(call) if call.is_callee_span(member.span))
             }
             AstNodes::CallExpression(call) if call.is_callee_span(span) => false,
             AstNodes::FormalParameter(_) => false,
-            _ => following_span_start == 0,
+            _ => !self.has_following_node(),
         }
     }
 
@@ -109,16 +112,13 @@ impl<'a> AnyJsxTagWithChildren<'a, '_> {
             f.context().comments().comments_before_closing_paren(self.span().end)
             && self.takes_comments_behind(comments, f)
         {
-            let mut comments = comments;
-            loop {
+            // With those behind the parentheses: `((<a /> /* b */) /* c */)`, `{(<a /> /* b */) /* c */}`
+            let all = f.context().comments().comments_behind_parentheses(comments[0].span.start);
+            let ends_line = comments.last().is_some_and(Comment::is_line);
+            if !(ends_line && self.has_following_node()) && self.takes_comments_behind(all, f) {
+                FormatTrailingComments::Comments(all).fmt(f);
+            } else {
                 FormatTrailingComments::Comments(comments).fmt(f);
-                // Those behind the parentheses, if there are more around them: `((<a /> /* b */) /* c */)`
-                let Some(last) = comments.last().filter(|last| last.is_block()) else { return };
-                let end = f.comments().position_after_character(last.span.end, b')');
-                match f.context().comments().comments_before_closing_paren(end) {
-                    Some(outer) if self.takes_comments_behind(outer, f) => comments = outer,
-                    _ => break,
-                }
             }
             return self.format_default_trailing_comments(f);
         } else {

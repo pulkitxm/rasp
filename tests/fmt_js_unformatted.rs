@@ -3781,6 +3781,25 @@ type A = (keyof B // c1
 */];
 ";
 
+const COMMENTS_BEHIND_THE_PARENTHESES_OF_JSX: &str = "x = <P>{(<A /> /* a */) /* b */}</P>;
+x = <P>{(<A /> /* a */) // b
+}</P>;
+x = <P>{(<A /> // a
+) /* b */}</P>;
+x = <P>{(<A />
+// a
+)
+// b
+}</P>;
+x = <P>{((<A /> /* a */) /* b */) /* c */}</P>;
+x = <P b={(<A /> /* a */) /* b */} />;
+f((<A /> /* a */) /* b */);
+f((<A /> // a
+) /* b */);
+x = [(<A /> /* a */) /* b */, c];
+x = (<A /> /* a */) /* b */ || c;
+";
+
 const SHORT_CHAINS: &str = "res.status(401).json({ aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa: 1, bbbbbbbbbbbbbbbbbbbbbbbbbbbbbb: 2 });
 const a = { b: jest.fn().mockReturnValue({ aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa: () => 1, bbbbbbbbbbbbbbbbbbbb: 2 }) };
 this.a(1).json({ aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa: 1, bbbbbbbbbbbbbbbbbbbbbbbbbbbbbb: 2 });
@@ -4933,6 +4952,11 @@ fn a_comment_that_ignores_the_type_of_a_property_stays() {
 #[test]
 fn comments_in_the_brackets_of_an_array_type_keep_their_lines() {
     assert_matches_prettier("a.ts", COMMENTS_IN_THE_BRACKETS_OF_AN_ARRAY_TYPE);
+}
+
+#[test]
+fn comments_behind_the_parentheses_of_jsx_stay_in_the_braces() {
+    assert_matches_prettier("a.jsx", COMMENTS_BEHIND_THE_PARENTHESES_OF_JSX);
 }
 
 fn assert_keeps(name: &str, source: &str) {

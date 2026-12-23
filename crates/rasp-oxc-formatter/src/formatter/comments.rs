@@ -578,6 +578,21 @@ impl<'a> Comments<'a> {
         self.comment_run_before_closing_paren(comments, start)
     }
 
+    /// The pending comments behind `pos` with only closing parentheses between them.
+    pub(crate) fn comments_behind_parentheses(&self, pos: u32) -> &'a [Comment] {
+        let comments = self.comments_after(pos);
+        let mut end = pos;
+        let count = comments
+            .iter()
+            .take_while(|comment| {
+                let is_behind = self.source_text.is_blank_between(end, comment.span.start, ")");
+                end = comment.span.end;
+                is_behind
+            })
+            .count();
+        &comments[..count]
+    }
+
     /// Gets trailing comments for a node based on its context.
     /// Returns comments that should be printed as trailing comments for `preceding_node`.
     ///
