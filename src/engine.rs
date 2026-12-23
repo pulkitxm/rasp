@@ -1000,11 +1000,7 @@ pub(crate) fn to_diagnostics(
 
 impl FilePlan<'_> {
     fn analyze(&self, rel: &str, text: &str, lang: Lang) -> Vec<(String, Severity, Finding)> {
-        let ctx = FileCtx {
-            path: rel,
-            text,
-            lang,
-        };
+        let ctx = FileCtx::new(rel, text, lang);
         let mut out: Vec<(String, Severity, Finding)> = Vec::new();
         let mut run = |id: &'static str, check: &dyn Fn(&mut Vec<Finding>)| {
             let level = self.level(id);

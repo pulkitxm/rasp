@@ -73,13 +73,14 @@ fn optimised_binary() -> OsString {
         .unwrap_or_else(|| panic!("RASP_LINEAR_TIME must name an optimised rasp"))
 }
 
-fn instructions(rasp: &OsStr, case: &Case, args: &[&str], bytes: usize) -> u64 {
+fn instructions(rasp: &OsStr, files: &[(String, String)], args: &[&str]) -> u64 {
     let dir = tempfile::tempdir().unwrap_or_else(|error| panic!("{error}"));
     let root = dir.path().join("project");
     let log = dir.path().join("instructions");
     std::fs::create_dir_all(root.join(".git")).unwrap_or_else(|error| panic!("{error}"));
-    std::fs::write(root.join(case.file), case.text(bytes))
-        .unwrap_or_else(|error| panic!("{error}"));
+    for (file, text) in files {
+        std::fs::write(root.join(file), text).unwrap_or_else(|error| panic!("{error}"));
+    }
     let status = Command::new("valgrind")
         .args(["--tool=cachegrind", "--cache-sim=no"])
         .arg("--cachegrind-out-file=/dev/null")
@@ -96,7 +97,12 @@ fn instructions(rasp: &OsStr, case: &Case, args: &[&str], bytes: usize) -> u64 {
         .stderr(Stdio::null())
         .status()
         .unwrap_or_else(|error| panic!("{error}"));
-    let shown = format!("rasp {} on {} {}", args.join(" "), case.file, case.name);
+    let first = files.first().map_or("nothing", |(file, _)| file);
+    let shown = format!(
+        "rasp {} on {} files like {first}",
+        args.join(" "),
+        files.len()
+    );
     assert!(
         matches!(status.code(), Some(0..=2)),
         "{shown} ended with {status}"
@@ -118,7 +124,7 @@ fn count(log: &Path) -> Option<u64> {
 
 fn steep(rasp: &OsStr, case: &Case, args: &[&str]) -> Option<String> {
     let [small, middle, large] = [SMALL, SMALL * STEP, SMALL * STEP * STEP]
-        .map(|bytes| instructions(rasp, case, args, bytes));
+        .map(|bytes| instructions(rasp, &[(case.file.to_owned(), case.text(bytes))], args));
     let first = middle.saturating_sub(small).max(1);
     let second = large.saturating_sub(middle);
     (second > first * STEEPEST).then(|| {
@@ -198,4 +204,65 @@ fn every_case_grows_with_the_file() {
     let every: Vec<&Case> = WIDE.iter().collect();
     assert_linear(&["fmt", "--check", "."], &every);
     assert_linear(&["check"], &every);
+}
+
+#[test]
+#[ignore = "needs valgrind and an optimised rasp in RASP_LINEAR_TIME"]
+fn check_needs_few_instructions_for_a_byte_of_ordinary_text() {
+    const LINES: usize = 2000;
+    let rasp = optimised_binary();
+    for (file, line, most) in [
+        (
+            "a.py",
+            "    total = measure(\u{e9}t\u{e9}, \"text\")  # one more\n",
+            40,
+        ),
+        (
+            "a.go",
+            "\ttotal := measure(\u{e9}t\u{e9}, \"text\") // one more\n",
+            40,
+        ),
+        (
+            "a.txt",
+            "A line of plain text, \u{e9}t\u{e9}, that only makes the file longer.\n",
+            20,
+        ),
+        (
+            "a.js",
+            "    total = measure(\u{e9}t\u{e9}, \"text\"); // one more\n",
+            40,
+        ),
+    ] {
+        let count = |lines: usize| {
+            let text = format!("{}\u{ad}\n", line.repeat(lines));
+            instructions(&rasp, &[(file.to_owned(), text)], &["check"])
+        };
+        let more = count(LINES * 2).saturating_sub(count(LINES));
+        let bytes = LINES * line.len();
+        println!("{file}: {more} more instructions for {bytes} more bytes");
+        assert!(
+            usize::try_from(more).is_ok_and(|more| more <= bytes * most),
+            "{file}: {more} more instructions for {bytes} more bytes"
+        );
+    }
+}
+
+#[test]
+#[ignore = "needs valgrind and an optimised rasp in RASP_LINEAR_TIME"]
+fn fmt_prepares_the_sql_rules_once() {
+    const FILES: usize = 10;
+    const MOST: u64 = 5_000_000;
+    let rasp = optimised_binary();
+    let count = |files: usize| {
+        let files: Vec<_> = (0..files)
+            .map(|index| (format!("{index}.sql"), format!("SELECT a{index} FROM b;\n")))
+            .collect();
+        instructions(&rasp, &files, &["fmt", "--check", "."])
+    };
+    let more = count(FILES * 2).saturating_sub(count(FILES));
+    println!("{more} more instructions for {FILES} more files");
+    assert!(
+        more <= MOST * u64::try_from(FILES).unwrap_or(1),
+        "{more} more instructions for {FILES} more files"
+    );
 }

@@ -84,10 +84,6 @@ const SCRIPT: Syntax = Syntax {
     ..CLIKE
 };
 
-pub(crate) fn find(text: &str, lang: Lang) -> Vec<Comment> {
-    lex(text, lang).comments
-}
-
 pub(crate) fn lex(text: &str, lang: Lang) -> Lexed {
     let rust = lang == Lang::Rust;
     match lang.comment_style() {
@@ -241,8 +237,18 @@ struct Lexer<'a> {
 impl Lexer<'_> {
     fn code(&mut self) {
         let (bytes, syntax, rust) = (self.bytes, self.syntax, self.rust);
+        let stops = self.stops();
+        let stop = |byte: &u8| stops.get(usize::from(*byte)).is_some_and(|stop| *stop);
         let mut i = 0;
-        while let Some(&byte) = bytes.get(i) {
+        loop {
+            let ahead = bytes.get(i..).unwrap_or_default();
+            let plain = ahead.iter().position(stop).unwrap_or(ahead.len());
+            let skipped = ahead.get(..plain).unwrap_or_default();
+            if let Some(at) = skipped.iter().rposition(|byte| !byte.is_ascii_whitespace()) {
+                self.last = Some(i + at);
+            }
+            i += plain;
+            let Some(&byte) = bytes.get(i) else { break };
             if syntax.escapes_outside_strings && byte == b'\\' {
                 self.last = Some(i);
                 i += 2;
@@ -299,6 +305,35 @@ impl Lexer<'_> {
             let end = bytes.len();
             self.found.strings.push((end.saturating_sub(1), end));
         }
+    }
+
+    fn stops(&self) -> [bool; 256] {
+        let syntax = self.syntax;
+        let mut stops = [false; 256];
+        let mut add = |bytes: &[u8]| {
+            for byte in bytes {
+                if let Some(stop) = stops.get_mut(usize::from(*byte)) {
+                    *stop = true;
+                }
+            }
+        };
+        add(syntax.quotes);
+        for marker in syntax.line.iter().chain([&syntax.block_open]) {
+            add(marker.as_bytes().get(..1).unwrap_or_default());
+        }
+        if syntax.escapes_outside_strings {
+            add(b"\\");
+        }
+        if syntax.javascript {
+            add(b"`/{}");
+        }
+        if syntax.triple_quotes {
+            add(b"\"'");
+        }
+        if self.rust {
+            add(b"'rbc");
+        }
+        stops
     }
 
     fn string(&mut self, start: usize, end: usize) -> usize {
@@ -513,11 +548,18 @@ fn rust_literal(bytes: &[u8], i: usize) -> Option<usize> {
 fn block_end(bytes: &[u8], start: usize, syntax: Syntax) -> usize {
     let open = syntax.block_open.as_bytes();
     let close = syntax.block_close.as_bytes();
+    if !syntax.nested {
+        let body = start + open.len();
+        return bytes
+            .get(body..)
+            .and_then(|rest| memchr::memmem::find(rest, close))
+            .map_or(bytes.len(), |at| body + at + close.len());
+    }
     let mut depth = 0_usize;
     let mut i = start;
     while i < bytes.len() {
         let rest = bytes.get(i..).unwrap_or(&[]);
-        if rest.starts_with(open) && (syntax.nested || depth == 0) {
+        if rest.starts_with(open) {
             depth += 1;
             i += open.len();
         } else if rest.starts_with(close) {
@@ -535,11 +577,15 @@ fn block_end(bytes: &[u8], start: usize, syntax: Syntax) -> usize {
 
 #[cfg(test)]
 mod tests {
-    use super::{find, lex};
+    use super::lex;
     use crate::lang::Lang;
 
     fn bodies(text: &str, lang: Lang) -> Vec<String> {
-        find(text, lang).into_iter().map(|c| c.body).collect()
+        lex(text, lang)
+            .comments
+            .into_iter()
+            .map(|c| c.body)
+            .collect()
     }
 
     fn strings(text: &str, lang: Lang) -> Vec<&str> {

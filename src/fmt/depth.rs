@@ -1,3 +1,5 @@
+use std::sync::LazyLock;
+
 pub(crate) const MAX_NESTING: usize = 1000;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -863,23 +865,37 @@ struct Script<'b> {
     pending_head: bool,
 }
 
-const UNARY_KEYWORDS: &[&[u8]] = &[b"typeof", b"void", b"delete", b"await", b"new", b"yield"];
-const OPERATOR_KEYWORDS: &[&[u8]] = &[
-    b"return",
-    b"throw",
-    b"case",
-    b"in",
-    b"of",
-    b"instanceof",
-    b"else",
-    b"extends",
-    b"export",
-    b"default",
-    b"do",
-    b"satisfies",
-    b"as",
-];
-const HEAD_KEYWORDS: &[&[u8]] = &[b"for", b"while", b"if", b"with"];
+#[derive(Clone, Copy)]
+enum Word {
+    Else,
+    Do,
+    Head,
+    Unary,
+    Label,
+    Operator,
+    Operand,
+}
+
+const fn word_kind(word: &[u8]) -> Word {
+    match word {
+        b"else" => Word::Else,
+        b"do" => Word::Do,
+        b"for" | b"while" | b"if" | b"with" => Word::Head,
+        b"typeof" | b"void" | b"delete" | b"await" | b"new" | b"yield" => Word::Unary,
+        b"case" | b"default" => Word::Label,
+        b"return" | b"throw" | b"in" | b"of" | b"instanceof" | b"extends" | b"export"
+        | b"satisfies" | b"as" => Word::Operator,
+        _ => Word::Operand,
+    }
+}
+
+static IN_WORDS: LazyLock<[bool; 256]> = LazyLock::new(|| {
+    std::array::from_fn(|byte| {
+        u8::try_from(byte).is_ok_and(|byte| {
+            byte.is_ascii_alphanumeric() || matches!(byte, b'_' | b'$' | b'#') || !byte.is_ascii()
+        })
+    })
+});
 
 impl<'b> Script<'b> {
     fn new(bytes: &'b [u8], index: usize, jsx: bool) -> Self {
@@ -920,7 +936,7 @@ impl<'b> Script<'b> {
         }
     }
 
-    fn clear(&mut self, which: &[usize]) {
+    fn clear<const N: usize>(&mut self, which: [usize; N]) {
         if let Some(Frame::Code {
             chains,
             saved_statement,
@@ -931,7 +947,7 @@ impl<'b> Script<'b> {
             if which.contains(&ASSIGN) {
                 *assigned = false;
             }
-            for &chain in which {
+            for chain in which {
                 if let Some(count) = chains.get_mut(chain) {
                     if chain == STATEMENT && *count > 0 {
                         *saved_statement = *count;
@@ -951,13 +967,13 @@ impl<'b> Script<'b> {
     }
 
     fn end_statement(&mut self) {
-        self.clear(&[
+        self.clear([
             STATEMENT, UNARY, MEMBER, TERNARY, ARROW, ASSIGN, ANGLE, LABEL,
         ]);
     }
 
     fn end_operand_chain(&mut self) {
-        self.clear(&[UNARY, MEMBER, ANGLE]);
+        self.clear([UNARY, MEMBER, ANGLE]);
     }
 
     fn chain(&self, which: usize) -> usize {
@@ -1091,17 +1107,14 @@ impl<'b> Script<'b> {
         let start = self.index;
         let number = self.bytes.get(start).is_some_and(u8::is_ascii_digit)
             || self.bytes.get(start) == Some(&b'.');
-        let length = self
-            .bytes
+        let rest = self.bytes.get(start..).unwrap_or_default();
+        let in_words = &*IN_WORDS;
+        let length = rest
             .iter()
-            .skip(start)
-            .take_while(|c| {
-                c.is_ascii_alphanumeric()
-                    || matches!(c, b'_' | b'$' | b'#')
-                    || **c >= 0x80
-                    || number && **c == b'.'
+            .position(|&byte| {
+                !(in_words.get(usize::from(byte)) == Some(&true) || number && byte == b'.')
             })
-            .count();
+            .unwrap_or(rest.len());
         self.index += length.max(1);
         let word = self.bytes.get(start..start + length).unwrap_or_default();
         let member = self.index_before(start) == Some(b'.');
@@ -1112,35 +1125,41 @@ impl<'b> Script<'b> {
             self.operand();
             return;
         }
-        if word == b"else" {
-            if let Some(Frame::Code {
-                chains,
-                saved_statement,
-                ..
-            }) = self.frames.last_mut()
-                && let Some(statement) = chains.get_mut(STATEMENT)
-            {
-                self.total = self.total - *statement + *saved_statement;
-                *statement = *saved_statement;
+        match word_kind(word) {
+            Word::Else => {
+                if let Some(Frame::Code {
+                    chains,
+                    saved_statement,
+                    ..
+                }) = self.frames.last_mut()
+                    && let Some(statement) = chains.get_mut(STATEMENT)
+                {
+                    self.total = self.total - *statement + *saved_statement;
+                    *statement = *saved_statement;
+                }
+                self.operator();
             }
-            self.operator();
-        } else if word == b"do" {
-            self.bump(STATEMENT);
-            self.operator();
-        } else if HEAD_KEYWORDS.contains(&word) {
-            self.pending_head = true;
-            self.operator();
-        } else if UNARY_KEYWORDS.contains(&word) && self.expect_operand {
-            self.bump(UNARY);
-            self.operator();
-        } else if OPERATOR_KEYWORDS.contains(&word) {
-            if word == b"case" || word == b"default" {
-                self.clear(&[LABEL]);
+            Word::Do => {
+                self.bump(STATEMENT);
+                self.operator();
             }
-            self.end_operand_chain();
-            self.operator();
-        } else {
-            self.operand();
+            Word::Head => {
+                self.pending_head = true;
+                self.operator();
+            }
+            Word::Unary if self.expect_operand => {
+                self.bump(UNARY);
+                self.operator();
+            }
+            Word::Label => {
+                self.clear([LABEL, UNARY, MEMBER, ANGLE]);
+                self.operator();
+            }
+            Word::Operator => {
+                self.end_operand_chain();
+                self.operator();
+            }
+            Word::Unary | Word::Operand => self.operand(),
         }
     }
 
@@ -1223,10 +1242,15 @@ impl<'b> Script<'b> {
         };
         let next = self.peek(1);
         if byte.is_ascii_whitespace() {
-            if byte == b'\n' {
-                self.newline = true;
-            }
-            self.index += 1;
+            let rest = self.bytes.get(self.index..).unwrap_or_default();
+            let blank = rest
+                .iter()
+                .position(|byte| !byte.is_ascii_whitespace())
+                .unwrap_or(rest.len());
+            self.newline |= rest
+                .get(..blank)
+                .is_some_and(|blank| blank.contains(&b'\n'));
+            self.index += blank;
             return;
         }
         let newline = std::mem::take(&mut self.newline);
@@ -1266,13 +1290,13 @@ impl<'b> Script<'b> {
             }
             b',' => {
                 self.index += 1;
-                self.clear(&[UNARY, MEMBER, TERNARY, ARROW, ASSIGN, ANGLE, LABEL]);
+                self.clear([UNARY, MEMBER, TERNARY, ARROW, ASSIGN, ANGLE, LABEL]);
                 self.operator();
             }
             b'?' => self.question(next),
             b'=' if next == Some(b'>') => {
                 self.index += 2;
-                self.clear(&[UNARY, MEMBER]);
+                self.clear([UNARY, MEMBER]);
                 self.bump(ARROW);
                 self.operator();
             }
@@ -1283,7 +1307,7 @@ impl<'b> Script<'b> {
             }
             b'=' => {
                 self.index += 1;
-                self.clear(&[UNARY, MEMBER, ANGLE]);
+                self.clear([UNARY, MEMBER, ANGLE]);
                 if self.assigned_before() {
                     self.bump(ASSIGN);
                 }
@@ -1337,7 +1361,7 @@ impl<'b> Script<'b> {
                 .index_before(self.index)
                 .is_some_and(|c| c.is_ascii_alphanumeric() || matches!(c, b'_' | b'$'));
         self.index += 1;
-        self.clear(&[UNARY, MEMBER, ANGLE]);
+        self.clear([UNARY, MEMBER, ANGLE]);
         if label {
             self.bump(LABEL);
         }
@@ -1358,7 +1382,7 @@ impl<'b> Script<'b> {
             self.index += 1;
         } else {
             self.index += 1;
-            self.clear(&[UNARY, MEMBER, ANGLE]);
+            self.clear([UNARY, MEMBER, ANGLE]);
             self.bump(TERNARY);
             self.operator();
         }
