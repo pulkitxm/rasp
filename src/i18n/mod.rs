@@ -686,7 +686,15 @@ fn run_split(args: &SplitArgs) -> Result<ExitCode> {
         if !args.dry_run {
             split::write_plan(&plan, &indent)?;
             if args.remove {
-                std::fs::remove_file(target)?;
+                let text = crate::engine::read_text(target)?;
+                if serde_json::from_str::<serde_json::Value>(&text).ok() != Some(value) {
+                    anyhow::bail!(
+                        "{} changed while rasp was running, so it was not removed; run rasp again",
+                        target.display()
+                    );
+                }
+                crate::write::remove(target, &text)
+                    .with_context(|| format!("cannot remove {}", target.display()))?;
             }
         }
     }

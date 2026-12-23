@@ -1,7 +1,103 @@
 use std::io;
-use std::path::Path;
+use std::path::{Path, PathBuf};
+
+pub(crate) use rasp_write::{Writers, changed};
+
+const MARK: &str = "\u{feff}";
 
 pub(crate) fn replace(path: &Path, contents: impl AsRef<[u8]>) -> io::Result<()> {
     crate::child::watch_signals();
     rasp_write::replace(path, contents)
+}
+
+pub(crate) fn update(
+    path: &Path,
+    read: impl AsRef<[u8]>,
+    contents: impl AsRef<[u8]>,
+) -> io::Result<()> {
+    crate::child::watch_signals();
+    rasp_write::update(path, read, contents)
+}
+
+pub(crate) fn create_new(path: &Path, contents: impl AsRef<[u8]>) -> io::Result<()> {
+    crate::child::watch_signals();
+    rasp_write::create_new(path, contents)
+}
+
+pub(crate) fn amend(path: &Path, read: Option<&str>, contents: &str) -> io::Result<()> {
+    let Some(read) = read else {
+        return create_new(path, contents);
+    };
+    crate::child::watch_signals();
+    marked(path, read)?.map_or_else(
+        || rasp_write::update(path, read, contents),
+        |now| {
+            let contents = [MARK, contents.trim_start_matches(MARK)].concat();
+            rasp_write::update(path, now, contents)
+        },
+    )
+}
+
+pub(crate) fn remove(path: &Path, read: &str) -> io::Result<()> {
+    let now = marked(path, read)?;
+    take_away(path, now.as_deref().unwrap_or(read.as_bytes()))
+}
+
+pub(crate) fn take_away(path: &Path, read: impl AsRef<[u8]>) -> io::Result<()> {
+    crate::child::watch_signals();
+    rasp_write::remove(path, read)
+}
+
+#[derive(Debug, Clone)]
+pub(crate) enum Seen {
+    Text(u64),
+    Link(PathBuf),
+    Unread,
+}
+
+impl Seen {
+    pub(crate) fn at(path: &Path) -> Self {
+        std::fs::read_link(path).map_or_else(
+            |_| {
+                let text = path.is_file().then(|| std::fs::read(path).ok()).flatten();
+                text.map_or(Self::Unread, |text| Self::Text(digest(&text)))
+            },
+            Self::Link,
+        )
+    }
+
+    pub(crate) fn remove(&self, path: &Path) -> io::Result<()> {
+        match self {
+            Self::Link(target) => {
+                crate::child::watch_signals();
+                rasp_write::remove_link(path, target)
+            }
+            Self::Text(seen) => {
+                let text = std::fs::read(path)?;
+                if digest(&text) == *seen {
+                    take_away(path, text)
+                } else {
+                    Err(changed())
+                }
+            }
+            Self::Unread => Err(io::Error::other("rasp could not read it")),
+        }
+    }
+}
+
+fn digest(text: &[u8]) -> u64 {
+    twox_hash::XxHash3_64::oneshot(text)
+}
+
+fn marked(path: &Path, read: &str) -> io::Result<Option<Vec<u8>>> {
+    let now = std::fs::read(path)?;
+    let is_marked = now
+        .strip_prefix(MARK.as_bytes())
+        .is_some_and(|text| text == read.as_bytes());
+    Ok(is_marked.then_some(now))
+}
+
+pub(crate) fn writers() -> Writers {
+    crate::child::watch_signals();
+    Writers::default()
 }

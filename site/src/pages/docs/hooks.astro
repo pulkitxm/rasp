@@ -34,7 +34,7 @@ const sections: Section[] = [
     blocks: [
       "`rasp hooks install` writes one small script per configured hook. The script looks for rasp in `$RASP_BIN`, then at the absolute path of the binary that installed it, then on `PATH`, and calls `rasp hooks run <hook>` with git's arguments. If rasp is missing it prints a notice and lets git continue, so a teammate without rasp is never locked out.",
       "When the hook fires, rasp reads `rasp.toml` at the repository root and runs the commands of the matching table in order, with `sh -c` from the repository root. Before the commands, commit-msg checks the message. After them, pre-commit stages the files the commands fixed.",
-      "Install follows `core.hooksPath` and linked worktrees, because it asks git where hooks live. Every script carries the line `: rasp-managed-hook`; rasp only replaces or removes files with that marker. A hook file written by another tool is kept unless you pass `--force`, which moves it to `<hook>.pre-rasp`. `rasp hooks uninstall` puts it back.",
+      "Install follows `core.hooksPath` and linked worktrees, because it asks git where hooks live. Every script carries the line `: rasp-managed-hook`; rasp only replaces or removes files with that marker. A hook file written by another tool is kept unless you pass `--force`, which moves it to `<hook>.pre-rasp`, and stops when that name is taken. `rasp hooks uninstall` puts it back.",
       "Any git hook name can be a table: `pre-commit`, `prepare-commit-msg`, `commit-msg`, `post-commit`, `pre-push`, `post-checkout`, `post-merge`, `post-rewrite`, `pre-rebase` and the rest. `rasp hooks install` rejects a name that is not a git hook.",
     ],
   },
@@ -84,6 +84,7 @@ const sections: Section[] = [
       {
         code: "error: a hook changed lines on or right next to your unstaged edits; src/math.ts is as you left it and only the staged version has the changes of the hook, commit again to use it",
       },
+      "What you save in a partly staged file while the hooks run is never thrown away, but rasp cannot tell it from the work of a hook. When the hooks pass, it is staged and committed with their fixes. When it is not staged, it is merged into your file, or, if it touches the same lines as your unstaged edits, moved to a folder under `rasp-kept` in the git directory. rasp names that file, puts your unstaged edits back and never deletes it.",
       "If rasp is killed while the commands run, your files are still in the `rasp-unstaged` folder of the git directory, under the same paths. rasp refuses to run hooks while that folder exists, so nothing is lost by accident: move the files back and delete the folder. Each worktree has its own folder.",
     ],
   },

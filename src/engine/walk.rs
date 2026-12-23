@@ -59,6 +59,7 @@ pub(super) struct Walk<'a> {
 
 impl Walk<'_> {
     pub(super) fn run(&self) -> Vec<WalkEntry> {
+        rasp_write::sweep(self.start);
         let real = self.start.canonicalize().ok();
         let above = real.as_deref().and_then(|real| self.above(real));
         let inside = Inside {
@@ -298,6 +299,17 @@ impl Inside<'_> {
                     continue;
                 }
             };
+            if entry
+                .file_name()
+                .to_str()
+                .is_some_and(rasp_write::is_staged)
+            {
+                rasp_write::forget(&entry.path());
+                continue;
+            }
+            if entry.file_name() == ".git" {
+                rasp_write::sweep(dir);
+            }
             match entry.file_type() {
                 Ok(kind) => names.push(Found {
                     kind,
