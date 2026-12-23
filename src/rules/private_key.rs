@@ -1,4 +1,4 @@
-use std::collections::HashSet;
+use std::collections::HashMap;
 use std::ops::Range;
 use std::sync::LazyLock;
 
@@ -12,7 +12,8 @@ static LINE: LazyLock<Option<Regex>> =
     LazyLock::new(|| Regex::new("^(?s:.{0,300}?)[A-Za-z0-9+/]{40}").ok());
 static FIELD: LazyLock<Option<Regex>> = LazyLock::new(|| {
     Regex::new(concat!(
-        "Proc-Type: ?4,ENCRYPTED|DEK-Info: ?[A-Za-z0-9-]+,[0-9A-Fa-f]+",
+        "Proc-Type(?::|%3A)(?: |%20|[+])?4(?:,|%2C)ENCRYPTED",
+        "|DEK-Info(?::|%3A)(?: |%20|[+])?[A-Za-z0-9-]+(?:,|%2C)[0-9A-Fa-f]+",
         r"|[A-Za-z][A-Za-z-]*: [^\r\n\\]*"
     ))
     .ok()
@@ -141,17 +142,17 @@ fn holds_pieces(body: &str) -> bool {
 }
 
 fn joined(pieces: &[(usize, &str)], belongs: impl Fn(&str) -> bool) -> String {
-    let mut seen = HashSet::new();
-    let mut key = String::new();
+    let mut times = HashMap::new();
+    let mut near = Vec::new();
     let mut reach = FIRST_GAP;
     for (start, piece) in pieces.iter().filter(|(_, piece)| belongs(piece)) {
         if *start > reach {
             break;
         }
-        reach = start + piece.len() + GAP;
-        if seen.insert(*piece) {
-            key.push_str(piece);
-        }
+        reach = reach.max(start + piece.len() + GAP);
+        *times.entry(*piece).or_insert(0) += 1;
+        near.push(*piece);
     }
-    key
+    near.retain(|piece| times.get(piece) == Some(&1));
+    near.concat()
 }

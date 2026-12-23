@@ -50,7 +50,7 @@ static SCRIPT_CODE: LazyLock<Option<Regex>> = LazyLock::new(|| {
 });
 
 static C_CODE: LazyLock<Option<Regex>> =
-    LazyLock::new(|| Regex::new(r"^\$|;$|\w\([^)\s]|//|/\*|^\{$").ok());
+    LazyLock::new(|| Regex::new(r"^\$|;$|\w\([^)\s]|(?:^|\s)//|/\*|^\{$").ok());
 
 pub(super) fn is_shader(text: &str) -> bool {
     let text = text.trim_start_matches('\u{feff}');
@@ -69,8 +69,24 @@ pub(super) fn is_shader(text: &str) -> bool {
         return false;
     }
     let code = code_lines(text);
-    !code.iter().any(|line| is_script(line))
-        && (code.is_empty() || code.iter().any(|line| matches(&C_CODE, line)))
+    if code.iter().any(|line| is_shellcheck_comment(line)) {
+        return false;
+    }
+    let statements = code.iter().filter(|line| is_statement(line)).count();
+    let scripts = code
+        .iter()
+        .filter(|line| !is_statement(line) && is_script(line))
+        .count();
+    scripts <= statements && (code.is_empty() || code.iter().any(|line| matches(&C_CODE, line)))
+}
+
+fn is_statement(line: &str) -> bool {
+    line.ends_with(';') && !line.ends_with(";;")
+}
+
+fn is_shellcheck_comment(line: &str) -> bool {
+    line.strip_prefix('#')
+        .is_some_and(|comment| comment.trim_start().starts_with("shellcheck "))
 }
 
 fn matches(pattern: &LazyLock<Option<Regex>>, line: &str) -> bool {
@@ -92,7 +108,7 @@ fn is_shell_comment(line: &str) -> bool {
             .split(|c: char| !c.is_ascii_lowercase())
             .next()
             .unwrap_or_default();
-        word.starts_with("shellcheck")
+        is_shellcheck_comment(line)
             || !word.is_empty() && word.len() < comment.len() && !DIRECTIVE_NAMES.contains(&name)
     })
 }
@@ -168,6 +184,13 @@ mod tests {
             "uniform  uint u_n;\n#define N  (1 << 2)\n",
             "#define A 1\nif (A > 0)\n{\n  x = y;\n}\n",
             "#define A 1\nfloat x = 1.0; // costs $x\n",
+            "#define A 1\nsource *= 2.0;\ntest -= 1.0;\n",
+            "#define A 1\nx=u_a.x*\n  2.0;\n",
+            "#define A 1\nuint x = 1 <<BITS;\n",
+            "#define A 1\n# Shared inputs\nuniform vec4 u_tint;\n",
+            "#define A 1\nvec4 $name = x;\n",
+            "#define A 1\nfloat x = a;;\nfloat y;\n",
+            "#define A 1\nfloat  y; /* start\n costs $x\n*/\n",
         ] {
             assert!(is_shader(text), "{text:?}");
         }
@@ -185,7 +208,7 @@ mod tests {
             "function build () {\n  echo \"\n#define A 1\n\" >a.h\n}\n",
             "if(test -f a.h); then\n  echo '\n#define A 1\n' >a.h\nfi\n",
             "{\n  echo '\n#define A 1\n'\n} >a.h\n",
-            "sudo apt update;\n#define the rest\n",
+            "sudo apt update;\n#define the rest\nsudo apt upgrade -y\nsudo reboot\n",
             "#define the layout\nlayout=us\nsetxkbmap $layout\n",
             "#define the folder\nstatic=/var/www\nls $static/*\n",
             "#define the tool\nflat/build.sh $1\n",
@@ -201,7 +224,8 @@ mod tests {
             "#define the dir\nout () {\n  Rscript \"$1\"\n}\n",
             "#define the dir\n# shellcheck shell=bash\nXvfb display;\n",
             "#shellcheck shell=bash\n#define the dir\nGET url;\n",
-            "#define the dir\n# Say hello.\nhello;\n",
+            "#define the dir\n# Say hello.\nhello\n",
+            "#define the page\nxdg-open https://example.com\n",
         ] {
             assert!(!is_shader(text), "{text:?}");
         }

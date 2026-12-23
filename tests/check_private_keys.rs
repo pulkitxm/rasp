@@ -248,6 +248,13 @@ fn a_key_in_pieces_is_found_and_hidden() {
             format!("{start}\n{}\n", pieces(&key, 38).join("\n")),
         ),
         ("fields.txt", wrapped("EC ", 12, " ")),
+        ("nine.rb", wrapped("EC ", 9, "\" <<\n  \"")),
+        (
+            "legacy_query.txt",
+            wrapped("EC ", 14, "%0A")
+                .replace(": ", "%3A%20")
+                .replace(',', "%2C"),
+        ),
     ];
     for (file, text) in &files {
         std::fs::write(dir.path().join(file), text).unwrap();
