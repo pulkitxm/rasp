@@ -57,12 +57,6 @@ const POWERSHELL_VERBS: [&str; 34] = [
     "Where",
     "Write",
 ];
-const WINDOWS_IMAGES: [&str; 4] = [
-    "mcr.microsoft.com/windows",
-    "servercore",
-    "nanoserver",
-    "powershell",
-];
 const DEEPEST: usize = 20;
 const MOST_TEXT: usize = 8 << 20;
 
@@ -245,12 +239,8 @@ impl<'a> Pipeline<'a> {
             let name = value.get("name").map(|name| &**name);
             let items = value.items().iter().map(|item| &**item);
             let is_windows = |value: &Value| {
-                let text = value.text().map_or("", |text| &text.value);
-                if key == "image" {
-                    WINDOWS_IMAGES.iter().any(|image| text.contains(image))
-                } else {
-                    names_windows(text)
-                }
+                let compiles_elsewhere = |name: &Text| name.value.contains("cross");
+                is_windows(value) && !value.text().is_some_and(compiles_elsewhere)
             };
             if items.chain(name).chain([value]).any(is_windows) {
                 return Some(true);
@@ -447,9 +437,14 @@ fn is_parameter(text: &str) -> bool {
 }
 
 fn reads_environment(line: &str) -> bool {
-    ["$env:", "$Env:"].iter().any(|mark| {
-        let mut names = line.split(mark).skip(1);
-        names.any(|name| name.starts_with(|c: char| c.is_ascii_uppercase()))
+    let mut marks = line
+        .match_indices("$env:")
+        .chain(line.match_indices("$Env:"));
+    marks.any(|(at, mark)| {
+        let before = line.get(..at).and_then(|text| text.chars().next_back());
+        let after = line.get(at + mark.len()..).unwrap_or_default();
+        after.starts_with(|c: char| c.is_ascii_alphabetic())
+            && before.is_none_or(|c| c.is_whitespace() || matches!(c, '"' | '\'' | '(' | '='))
     })
 }
 
@@ -534,6 +529,9 @@ windows:
     - i
 server:
   image: {name: mcr.microsoft.com/windows/servercore}
+  script: dir
+variable:
+  image: $WINDOWS_IMAGE
   script: dir
 powershell:
   script:
@@ -687,6 +685,7 @@ runs:
             "& 'C:\\a b.exe'",
             "C:\\a.exe",
             "echo $env:A",
+            "cd \"$env:temp\"",
         ] {
             assert!(is_powershell(text), "{text}");
         }

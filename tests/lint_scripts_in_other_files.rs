@@ -332,3 +332,11 @@ fn settings_name_the_shell_and_their_errors_stay_in_their_file() {
     let (found, output, _) = lint(dir.path(), &["."]);
     assert_eq!(found, ["b/.shellcheckrc:2:1 SC1107"], "{output}");
 }
+
+#[test]
+fn single_quotes_after_an_unknown_name_are_not_judged() {
+    let make = "a:\n\t$(AWK) -F';' '{print $$1}' a\n\tif $(AWK) '{print $$1}' a; then b; fi\n\tV=`$(AWK) '{print $$1}' a`; echo \"$$V\"\n\t$(SED) -e 's|a|b|' \\\n\t  -e 's|$$x|c|' a\n\t$(Q)echo '$$x'\n\techo a; \\\n\techo '$$x' $(Y)\n";
+    let dir = repo(&[("Makefile", make)]);
+    let (found, output, _) = lint(dir.path(), &["."]);
+    assert_eq!(found, ["Makefile:9:7 SC2016"], "{output}");
+}

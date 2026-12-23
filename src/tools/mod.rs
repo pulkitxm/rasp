@@ -1195,7 +1195,7 @@ const ECOSYSTEMS: &[Ecosystem] = &[
 ];
 
 fn ecosystem(path: &Path) -> Option<&'static str> {
-    if !links::is_markdown(path.file_name()?.to_str()?) && shell::has_scripts(path) {
+    if linter(path) == Some(Linter::Shellcheck) && shell::has_scripts(path) {
         return None;
     }
     linter(path).map(|linter| match linter {

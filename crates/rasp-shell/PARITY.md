@@ -145,7 +145,7 @@ rasp also checks scripts in Makefiles, `package.json`, GitLab CI and CircleCI fi
 | Files                                          | Scripts | Same | Missing | Extra | Reason for the differences                                                     |
 | ---------------------------------------------- | ------: | ---: | ------: | ----: | ------------------------------------------------------------------------------ |
 | 271 GitLab CI and CircleCI files               |   1,243 |  820 |      94 |     2 | Windows shells, text kept for a later step in `$BASH_ENV`, and an escaped `<<` |
-| 500 Makefiles, chosen at random from 3,076     |   4,976 |  592 |       1 |     1 | One finding that the comparison counted under two spellings of its line        |
+| 500 Makefiles, chosen at random from 3,076     |   4,976 |  587 |       1 |     1 | One finding that the comparison counted under two spellings of its line        |
 | 605 `package.json`                             |     540 |   13 |       0 |     0 |                                                                                |
 | 62 Markdown files with `#!`, chosen from 1,405 |      32 |   28 |       0 |     0 |                                                                                |
 
@@ -154,12 +154,13 @@ What rasp leaves out in these files:
 - SC1090, SC1091, SC1128, SC2153 and SC2154, because variables and files come from the outside, and SC2034 in GitLab CI files, where another job can use the variable.
 - Findings that touch text from a template, and checks that need to know that text.
 - A script that cannot be read because of text from a template.
+- SC2016 after text from a template on the same line, because the unknown program can be one that reads `$1` itself, such as `awk`.
 - Markdown blocks without a shebang. In 2,500 such blocks marked as shell, 829 show a prompt and 152 cannot be read. Many of the findings in the rest point at placeholders, tables or the output of a program.
 - Nix and Helm files. Their templates can put in any code, so a script is only known after the template has run.
 - SC2164 for a `cd` at the end of a script, because the step then fails with it.
 - Makefiles with `.RECIPEPREFIX` or lines that start with `!`, recipes with a conditional inside them under `.ONESHELL`, and targets whose own `SHELL` is not a shell that rasp knows.
 - Jobs in CI files that run on Windows. rasp knows them by their tags, their image, or by their name when they have no image.
-- Markdown blocks inside a `>` quote, and indented blocks that are never closed.
+- Markdown blocks inside a `>` quote.
 - A `package.json` or `action.yml` that cannot be read, because nothing can run its scripts.
 - Dockerfiles. hadolint already reports these codes for `RUN`.
 

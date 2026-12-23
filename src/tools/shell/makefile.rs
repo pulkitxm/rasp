@@ -6,7 +6,9 @@ use super::text::Text;
 
 const CONDITIONS: [&str; 4] = ["ifeq", "ifneq", "ifdef", "ifndef"];
 const PREFIXES: [char; 3] = ['@', '-', '+'];
-const BSD_CONDITIONS: [&str; 6] = [".if", ".ifdef", ".ifndef", ".elif", ".else", ".endif"];
+const BSD_CONDITIONS: [&str; 8] = [
+    "if", "ifdef", "ifndef", "elif", "else", "endif", "for", "endfor",
+];
 const COMPOUND: [&str; 10] = [
     "if", "for", "while", "until", "case", "function", "[", "[[", "{", "!",
 ];
@@ -78,7 +80,7 @@ impl Reader {
             && !matches!(word, "else" | "include")
         {
             self.statement(lines);
-        } else if word.starts_with('.') && !BSD_CONDITIONS.contains(&word) {
+        } else if word.starts_with('.') && !is_bsd_condition(first) {
             self.special(lines);
         }
         self.is_foreign |= first.starts_with('!') && self.defines == 0;
@@ -168,10 +170,19 @@ impl Reader {
     }
 }
 
+fn is_bsd_condition(line: &str) -> bool {
+    let words = line.trim_start().trim_start_matches('.');
+    let word = words.split_ascii_whitespace().next();
+    word.is_some_and(|word| BSD_CONDITIONS.contains(&word))
+}
+
 fn starts_define(line: &str) -> bool {
     let words = line.split_ascii_whitespace();
     let mut words = words.skip_while(|word| matches!(*word, "override" | "export"));
-    words.next() == Some("define") && words.next().is_some_and(|name| !name.contains('='))
+    words.next() == Some("define")
+        && words
+            .next()
+            .is_some_and(|name| !name.starts_with(['=', ':', '?', '+', '!']))
 }
 
 fn is_batch(script: &str) -> bool {
@@ -214,6 +225,7 @@ fn split_at_recipe(text: &str) -> (&str, &str) {
         match c {
             '(' | '{' => depth += 1,
             ')' | '}' => depth = depth.saturating_sub(1),
+            '#' if text.get(..at).is_some_and(|before| before.ends_with('\\')) => {}
             '#' if depth == 0 => break,
             ';' if depth == 0 => {
                 let recipe = text.get(at + 1..).unwrap_or_default();
@@ -246,7 +258,11 @@ fn shell(value: &str, before: Option<Shell>) -> Option<Shell> {
             ..shell
         })
     } else if value.to_ascii_lowercase().contains("bash") {
-        Some(Shell::known(value).unwrap_or(Shell::new("bash")))
+        let bash = Shell {
+            stops: stops_on_errors(value.split_ascii_whitespace()),
+            ..Shell::new("bash")
+        };
+        Some(Shell::known(value).unwrap_or(bash))
     } else {
         Shell::known(value).or_else(|| Shell::known(last?.trim_end_matches(')')))
     };
@@ -469,6 +485,10 @@ $(T): %.o: %.c
             count("a:\n\tIF b\n\tif EXIST b c\n\tfor %i in (*) do b\n"),
             1
         );
+        assert_eq!(
+            count("define a=\nb:\n\tc\nendef\ndefine = a\nd: e \\# f ; g\n\th\n.  if y\n\ti\n"),
+            3
+        );
         assert_eq!(count("\u{feff}.ONESHELL:\na:\n\tb\n\tc\n"), 1);
     }
 
@@ -500,6 +520,7 @@ $(T): %.o: %.c
             ("SHELL := $(SHELL) -e", "sh -e"),
             ("SHELL := /bin/bash -o errexit", "bash -e"),
             ("SHELL := $(shell command -v dash)", "dash"),
+            ("SHELL := $(shell which bash) -e", "bash -e"),
             ("SHELL := C:/Git/bin/sh.exe", "sh"),
             ("SHELL := /bin/busybox ash", "ash"),
             (".POSIX:", "sh -e"),

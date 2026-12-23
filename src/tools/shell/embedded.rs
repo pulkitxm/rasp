@@ -133,24 +133,21 @@ impl Step {
         ))
     }
 
-    fn runs_unknown_program(&self, finding: &Finding) -> bool {
+    fn follows_unknown_text(&self, finding: &Finding) -> bool {
         let before = self.text.get(..finding.start).unwrap_or_default();
-        let command = before
-            .rfind([';', '|', '&', '(', '\n'])
-            .map_or(0, |at| at + 1);
-        let mut words = before.get(command..).unwrap_or_default().split(' ');
-        let program = words.find(|word| !word.is_empty() && !word.contains('='));
-        let program = program.unwrap_or_default();
-        let at = command
-            + before
-                .get(command..)
-                .unwrap_or_default()
-                .find(program)
-                .unwrap_or(0);
-        let unknown = |range: &Range<usize>| {
-            range.start + self.start < at + program.len() && at < range.end + self.start
-        };
-        self.filled.iter().any(unknown)
+        let line = before.rmatch_indices('\n').find_map(|(at, _)| {
+            let continues = before.get(..at)?.ends_with('\\');
+            (!continues).then_some(at)
+        });
+        let line = line.unwrap_or_default();
+        let known = self
+            .filled
+            .partition_point(|range| range.start + self.start < finding.start);
+        let earlier = self.filled.get(..known).unwrap_or_default().iter().rev();
+        earlier
+            .map(|range| range.start + self.start)
+            .take_while(|at| *at > line)
+            .any(|at| before.get(at..).is_some_and(|text| text.starts_with('_')))
     }
 
     pub(super) fn is_known(&self, finding: &Finding) -> bool {
@@ -163,7 +160,7 @@ impl Step {
         !(FROM_OUTSIDE.contains(code)
             || self.never.contains(code)
             || *code == CHANGE_OF_FOLDER && after.is_empty()
-            || *code == IN_SINGLE_QUOTES && self.runs_unknown_program(finding)
+            || *code == IN_SINGLE_QUOTES && self.follows_unknown_text(finding)
             || self.has_unknown_text() && WITH_UNKNOWN_TEXT.contains(code)
             || self.filled.iter().any(touches))
     }

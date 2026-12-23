@@ -3,16 +3,27 @@ use super::text::Text;
 
 pub(super) fn steps(source: &str) -> Vec<Step> {
     let mut found = Vec::new();
-    let mut lines = Lines { source, at: 0 };
+    let mut items: Vec<usize> = Vec::new();
+    let mut lines = Lines { source, at: 0 }.peekable();
     while let Some((_, line)) = lines.next() {
-        let Some(fence) = Fence::opened_by(line) else {
+        if !line.trim().is_empty() {
+            items.retain(|item| *item <= width(line));
+        }
+        let mut text = line.trim_start_matches([' ', '\t']);
+        while let Some(item) = after_list_marker(text) {
+            text = item;
+            items.push(width_before(line, text));
+        }
+        let item = items.last().copied().unwrap_or_default();
+        let Some(fence) = Fence::opened_by(line, text).filter(|fence| fence.column < item + 4)
+        else {
             continue;
         };
         let mut script = Text::default();
-        let mut is_closed = false;
-        for (at, line) in lines.by_ref() {
-            is_closed = fence.is_closed_by(line);
-            if is_closed {
+        while let Some((at, line)) =
+            lines.next_if(|(_, line)| line.trim().is_empty() || width(line) >= item)
+        {
+            if fence.is_closed_by(line) {
                 break;
             }
             let spaces = line.len() - line.trim_start_matches([' ', '\t']).len();
@@ -25,16 +36,25 @@ pub(super) fn steps(source: &str) -> Vec<Step> {
                 script.push(text, at + cut);
             }
         }
-        let ends = is_closed || fence.indent == 0;
         let first = script.value.lines().next();
-        let shell = first
-            .filter(|line| ends && line.starts_with("#!"))
-            .and_then(Shell::known);
-        if shell.is_some() {
+        let shell = first.filter(|line| line.starts_with("#!"));
+        if shell.and_then(Shell::known).is_some() {
             found.push(Step::new(script, Vec::new(), None, Vec::new()));
         }
     }
     found
+}
+
+fn width(line: &str) -> usize {
+    width_before(line, line.trim_start_matches([' ', '\t']))
+}
+
+fn width_before(line: &str, text: &str) -> usize {
+    let before = line.get(..line.len() - text.len()).unwrap_or_default();
+    before.chars().fold(0, |column, c| match c {
+        '\t' => (column + 1).next_multiple_of(4),
+        _ => column + 1,
+    })
 }
 
 struct Lines<'a> {
@@ -69,14 +89,11 @@ struct Fence {
     mark: char,
     length: usize,
     indent: usize,
+    column: usize,
 }
 
 impl Fence {
-    fn opened_by(line: &str) -> Option<Self> {
-        let mut text = line.trim_start_matches([' ', '\t']);
-        while let Some(item) = after_list_marker(text) {
-            text = item;
-        }
+    fn opened_by(line: &str, text: &str) -> Option<Self> {
         let mark = text
             .chars()
             .next()
@@ -87,6 +104,7 @@ impl Fence {
             mark,
             length,
             indent: line.len() - text.len(),
+            column: width_before(line, text),
         })
     }
 
@@ -120,12 +138,28 @@ mod tests {
     }
 
     #[test]
+    fn a_block_ends_with_its_list_item() {
+        for source in [
+            "1. A\n\n   ```sh\n   #!/bin/sh\n   a\n\nB\n\n```sh\n#!/bin/sh\nb\n```\n",
+            "- A\n  - ```sh\n    #!/bin/sh\n    a\n\n```sh\n#!/bin/sh\nb\n```\n",
+            "-\t```sh\n\t#!/bin/sh\n\ta\n\n- ```sh\n  #!/bin/sh\n  b\n",
+        ] {
+            assert_eq!(
+                texts(source),
+                ["#!/bin/sh\na\n\n", "#!/bin/sh\nb\n"],
+                "{source}"
+            );
+        }
+    }
+
+    #[test]
     fn examples_and_other_languages_are_left_out() {
         for source in [
             "```sh\n$ a <name>\n```\n",
             "```python\n#!/usr/bin/env python\n```\n",
             "```zsh\n#!/bin/zsh\n```\n",
             "#!/bin/sh\n",
+            "A\n\n    ```sh\n    #!/bin/sh\n    ```\n",
             "```a``` #!/bin/sh\n#!/bin/sh\n",
             "````md\n```sh\n#!/bin/sh\n```\n````\n",
         ] {
