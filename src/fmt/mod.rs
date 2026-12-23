@@ -700,7 +700,7 @@ fn settle_external(
         Ok(first) => first,
         Err(settled) => return Ok(settled),
     };
-    if tool == crate::tools::Formatter::Gofmt {
+    if tool.is_built_in() {
         return stable::resume(text, first, format);
     }
     let caches = external_cache::Caches::open(root, vec![(tool, path.to_path_buf())], config);

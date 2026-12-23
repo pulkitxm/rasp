@@ -1,3 +1,4 @@
+use std::fmt::Write as _;
 use std::path::Path;
 use std::str::FromStr as _;
 
@@ -16,6 +17,26 @@ pub(super) fn settings(path: &Path) -> Result<Settings> {
         .map_err(|error| anyhow!("{}", error.value))?;
     check(&settings)?;
     Ok(settings)
+}
+
+pub(crate) fn settings_hash(path: &Path) -> Option<u128> {
+    let mut text = String::new();
+    describe(&settings(path).ok()?, &mut text);
+    Some(twox_hash::XxHash3_128::oneshot(text.as_bytes()))
+}
+
+fn describe(settings: &Settings, text: &mut String) {
+    let mut entries: Vec<_> = settings.iter().collect();
+    entries.sort_unstable_by_key(|(name, _)| *name);
+    text.push('{');
+    for (name, value) in entries {
+        _ = write!(text, "{name:?}:");
+        match value {
+            Value::Map(map) => describe(map, text),
+            value => _ = write!(text, "{value:?},"),
+        }
+    }
+    text.push('}');
 }
 
 pub(super) fn core<'a>(settings: &'a Settings, key: &str) -> Option<&'a Value> {
@@ -317,4 +338,27 @@ pub(super) fn check(settings: &Settings) -> Result<()> {
         }
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Settings, Value, describe};
+
+    fn described(names: impl Iterator<Item = i32>) -> String {
+        let nested: Settings = names
+            .map(|name| (name.to_string(), Value::Int(name)))
+            .collect();
+        let mut text = String::new();
+        describe(
+            &Settings::from([("core".to_owned(), Value::Map(nested))]),
+            &mut text,
+        );
+        text
+    }
+
+    #[test]
+    fn settings_are_described_in_one_order() {
+        assert_eq!(described(0..50), described((0..50).rev()));
+        assert_ne!(described(0..50), described(0..49));
+    }
 }

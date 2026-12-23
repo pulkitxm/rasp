@@ -6,6 +6,7 @@ use sqruff_lib::core::linter::discovery::{PathDiscoveryOptions, paths_from_path_
 use sqruff_lib::ignore::IgnoreFile;
 
 use self::config::settings;
+pub(crate) use self::config::settings_hash;
 use self::fixed::{Rewritten, Setup, UNPARSABLE, Use, same_code};
 use self::limits::Limits;
 use super::lint_cache::Linted;

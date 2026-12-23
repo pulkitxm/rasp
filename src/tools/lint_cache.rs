@@ -7,6 +7,7 @@ use serde::{Deserialize, Serialize};
 use twox_hash::XxHash3_128;
 
 use super::managed::Tool;
+use super::settings_keys::SettingsKeys;
 use super::tool_key::Key;
 use super::{Found, Linter, actions, docker, kotlin, links, shell};
 use crate::cache::{Lookup, Pending, ResultCache};
@@ -67,6 +68,15 @@ fn policy(linter: Linter) -> Option<Policy> {
             configs: &["lychee.toml", ".lycheeignore"],
             home_configs: &[],
             env_prefixes: &["LYCHEE_"],
+            whole_run: false,
+        }),
+        #[cfg(feature = "sql")]
+        Linter::Sqruff => Some(Policy {
+            tools: Vec::new(),
+            java: false,
+            configs: &[],
+            home_configs: &[],
+            env_prefixes: &[],
             whole_run: false,
         }),
         _ => None,
@@ -214,10 +224,15 @@ pub(crate) fn prepare(
     let mut misses = Vec::new();
     let mut pending = Vec::new();
     let mut known = BTreeSet::new();
+    let keys = SettingsKeys::default();
     for file in &files {
         let rel = crate::engine::relative(root, file);
         _ = known.insert(rel.clone());
-        match results.lookup(file, &rel, |cached: &Cached| {
+        let Some(key) = keys.key(file, &rel) else {
+            misses.push(file.clone());
+            continue;
+        };
+        match results.lookup(file, &key, |cached: &Cached| {
             cached.deps.iter().all(Dependency::holds)
         }) {
             Lookup::Hit(cached) => hits.extend(cached.found),
