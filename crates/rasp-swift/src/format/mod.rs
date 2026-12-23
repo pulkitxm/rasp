@@ -54,15 +54,17 @@ impl fmt::Display for FormatError {
 impl std::error::Error for FormatError {}
 
 pub fn format(source: &str, config: &Configuration) -> Result<String, FormatError> {
+    if source.contains("\r\r\n") {
+        return Err(FormatError::Unsafe(
+            "a line ends in two carriage returns".to_owned(),
+        ));
+    }
+    if source.contains("\r\n") {
+        return format(&source.replace("\r\n", "\n"), config);
+    }
     let result = format_until_stable(source, config, &[]);
     if !matches!(result, Err(FormatError::Unsafe(_))) {
         return result;
-    }
-    if source.contains("\r\n")
-        && !source.contains("\r\r\n")
-        && let Ok(formatted) = format(&source.replace("\r\n", "\n"), config)
-    {
-        return Ok(formatted);
     }
     Repair::attempts()
         .find_map(|repairs| format_until_stable(source, config, repairs).ok())
@@ -191,11 +193,23 @@ mod tests {
     }
 
     #[test]
+    fn windows_line_ends_give_the_same_result() {
+        for source in [
+            "import B\n\n// MARK: - Item\n\n/// Doc of item.\nstruct Item {\n  let a = 1\n}\n\n/// Doc of other.\nstruct Other {}\n",
+            "struct S {\n    var description: String {\n        \"\"\"\n        /* Type at \\(range) */\n        \\(tokens.string)\n\n        b\n        \"\"\"\n    }\n}\n",
+        ] {
+            assert_eq!(formatted(&source.replace('\n', "\r\n")), formatted(source));
+        }
+    }
+
+    #[test]
     fn a_returned_operator_that_has_a_value_stays() {
         for source in [
             "func a(b: B) -> Int? {\n  return b += {}\n}\n",
             "var a: Int? {\n  return b += {}\n}\n",
             "let a = {\n  return b += {}\n}\n",
+            "let a = {\n  return b?.c = 1\n}\n",
+            "let a = {\n  return b?[\"c\"] = 1\n}\n",
         ] {
             assert_eq!(formatted(source), source);
         }

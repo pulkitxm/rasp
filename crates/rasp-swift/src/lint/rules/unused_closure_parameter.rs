@@ -21,10 +21,10 @@ fn check(file: &File<'_>, _options: &Options, report: &mut Report<'_, '_>) {
         let last =
             references.partition_point(|(position, _)| *position < statements.end_position());
         let used = references.get(first..last).unwrap_or_default();
-        for name in parameters(closure) {
+        for (name, is_wrapped) in parameters(closure) {
             if used
                 .iter()
-                .any(|(_, reference)| refers_to(reference, name.text()))
+                .any(|(_, reference)| refers_to(reference, name.text(), is_wrapped))
             {
                 continue;
             }
@@ -35,7 +35,7 @@ fn check(file: &File<'_>, _options: &Options, report: &mut Report<'_, '_>) {
     }
 }
 
-fn parameters(closure: ClosureExprSyntax<'_>) -> Vec<TokenSyntax<'_>> {
+fn parameters(closure: ClosureExprSyntax<'_>) -> Vec<(TokenSyntax<'_>, bool)> {
     let Some(clause) = closure
         .signature()
         .and_then(|signature| signature.parameter_clause())
@@ -46,14 +46,16 @@ fn parameters(closure: ClosureExprSyntax<'_>) -> Vec<TokenSyntax<'_>> {
         clause
             .parameters()
             .iter()
-            .map(|parameter| parameter.first_name())
+            .map(|parameter| (parameter.first_name(), !parameter.attributes().is_empty()))
             .collect()
     } else if let Some(list) = clause.as_::<ClosureShorthandParameterListSyntax<'_>>() {
-        list.iter().map(|parameter| parameter.name()).collect()
+        list.iter()
+            .map(|parameter| (parameter.name(), false))
+            .collect()
     } else {
         Vec::new()
     };
-    names.retain(|name| name.token_kind() != TokenKind::Wildcard);
+    names.retain(|(name, _)| name.token_kind() != TokenKind::Wildcard);
     names
 }
 
@@ -91,9 +93,9 @@ fn plain_name(name: &str) -> &str {
     name.trim_matches('`').trim_start_matches('$')
 }
 
-fn refers_to(reference: &str, parameter: &str) -> bool {
+fn refers_to(reference: &str, parameter: &str, is_wrapped: bool) -> bool {
     let name = plain_name(parameter);
-    let is_projected = parameter.trim_matches('`').starts_with('$');
+    let is_projected = is_wrapped || parameter.trim_matches('`').starts_with('$');
     reference == name || is_projected && reference.strip_prefix('_') == Some(name)
 }
 
@@ -109,6 +111,7 @@ mod tests {
             "f { a in if let a { g() } }",
             "f { a in { [weak a] in g() } }",
             "f { $a in g(_a) }",
+            "f { (@Binding a: Int) in g(_a) }",
         ] {
             assert!(positions(RULE, "", source).is_empty(), "{source}");
         }

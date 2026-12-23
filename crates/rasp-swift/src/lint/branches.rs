@@ -4,8 +4,10 @@ use crate::arena::Arena;
 use crate::lexer::Lexemes;
 use crate::syntax::TokenKind;
 
-const COMPILER_VERSION: [usize; 3] = [6, 4, 4];
-const OLDEST_LANGUAGE_VERSION: [usize; 3] = [5, 0, 0];
+type Version = [usize; 5];
+
+const COMPILER_VERSION: Version = [6, 4, 4, 0, 0];
+const OLDEST_LANGUAGE_VERSION: Version = [5, 10, 0, 0, 0];
 const MAXIMUM_DEPTH: usize = 100;
 
 #[derive(Default)]
@@ -89,7 +91,7 @@ fn skipped_branches(
 ) -> Option<Vec<Range<usize>>> {
     let mut skipped: Vec<Range<usize>> = Vec::new();
     let mut open: Vec<Block> = Vec::new();
-    for (kind, token) in tokens {
+    for (index, (kind, token)) in tokens.iter().enumerate() {
         let mut block = match kind {
             TokenKind::PoundIf => Block::default(),
             TokenKind::PoundElseif | TokenKind::PoundElse | TokenKind::PoundEndif => open.pop()?,
@@ -105,21 +107,55 @@ fn skipped_branches(
         if *kind == TokenKind::PoundEndif {
             continue;
         }
-        let rest = &source[token.end..];
-        let line = rest.split_inclusive('\n').next().unwrap_or_default();
+        let condition = condition(source, &tokens[index..]);
         let mut is_active = None;
-        if *kind != TokenKind::PoundElse {
-            let verdict = Condition::of(line);
+        if *kind != TokenKind::PoundElse && !block.has_active_branch {
+            let text: String = condition
+                .iter()
+                .skip(1)
+                .map(|(_, token)| &source[token.clone()])
+                .collect();
+            let verdict = Condition::of(&text);
             block.is_versioned = verdict.is_versioned;
             is_active = verdict.is_active;
         }
         if block.is_versioned && (block.has_active_branch || is_active == Some(false)) {
-            block.skipped_from = Some(token.end + line.len());
+            let end = condition.last().map_or(token.end, |(_, last)| last.end);
+            let line = source[end..].split_inclusive('\n').next();
+            block.skipped_from = Some(end + line.map_or(0, str::len));
         }
         block.has_active_branch |= is_active == Some(true);
         open.push(block);
     }
     open.is_empty().then_some(skipped)
+}
+
+fn condition<'t>(
+    source: &str,
+    tokens: &'t [(TokenKind, Range<usize>)],
+) -> &'t [(TokenKind, Range<usize>)] {
+    let mut depth = 0_usize;
+    let mut last = 0;
+    while let Some((kind, token)) = tokens.get(last + 1) {
+        let between = &source[tokens[last].1.end..token.start];
+        let is_directive = matches!(
+            kind,
+            TokenKind::PoundIf
+                | TokenKind::PoundElseif
+                | TokenKind::PoundElse
+                | TokenKind::PoundEndif
+        );
+        if is_directive || depth == 0 && between.contains('\n') {
+            break;
+        }
+        match kind {
+            TokenKind::LeftParen => depth += 1,
+            TokenKind::RightParen => depth = depth.saturating_sub(1),
+            _ => {}
+        }
+        last += 1;
+    }
+    &tokens[..=last]
 }
 
 impl<'a> Condition<'a> {
@@ -199,8 +235,8 @@ impl<'a> Condition<'a> {
         let (arguments, rest) = self.rest.split_once(')').unwrap_or((self.rest, ""));
         self.rest = rest;
         let is_newer = match name {
-            "compiler" => |version: [usize; 3]| Some(version <= COMPILER_VERSION),
-            "swift" => |version: [usize; 3]| match version {
+            "compiler" => |version: Version| Some(version <= COMPILER_VERSION),
+            "swift" => |version: Version| match version {
                 version if version <= OLDEST_LANGUAGE_VERSION => Some(true),
                 version if version > COMPILER_VERSION => Some(false),
                 _ => None,
@@ -230,8 +266,8 @@ impl<'a> Condition<'a> {
     }
 }
 
-fn version(text: &str) -> Option<[usize; 3]> {
-    let mut version = [0; 3];
+fn version(text: &str) -> Option<Version> {
+    let mut version = Version::default();
     for (index, part) in text.trim().split('.').enumerate() {
         *version.get_mut(index)? = part.parse().ok()?;
     }
@@ -254,6 +290,12 @@ mod tests {
             "#if compiler(>=99)",
             "#if compiler(<5.1)",
             "#if compiler(>=6.4.5)",
+            "#if compiler(>=6.4.4.1)",
+            "#if compiler(>=6.4.5.1)",
+            "#if swift(<5.10)",
+            "#if swift(<5.0.1)",
+            "#if (compiler(>=99)\n  && os(macOS))",
+            "#if compiler(>=6)\nlet b = 1\n#elseif FOO",
             "#if swift(>=99)",
             "#if !compiler(>=5)",
             "#if os(macOS) && compiler(>=99)",
@@ -272,6 +314,8 @@ mod tests {
             "#if os(macOS)",
             "#if compiler(>=6.4)",
             "#if compiler(<6.4.9)",
+            "#if compiler(>=7) /* c */ || DEBUG",
+            "#if swift(<5.10.1)",
             "#if swift(>=6)",
             "#if os(macOS) && compiler(>=5)",
             "#if canImport(A) || compiler(>=99)",

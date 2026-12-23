@@ -96,12 +96,20 @@ fn is_introduced_beside(child: Syntax<'_>, name: &str) -> bool {
 }
 
 fn is_local_list(list: Syntax<'_>) -> bool {
-    list.parent().is_some_and(|parent| {
-        !matches!(
-            parent.kind(),
-            SyntaxKind::SourceFile | SyntaxKind::IfConfigClause
-        )
-    })
+    list.ancestors()
+        .find(|owner| !is_part_of_condition(owner.kind()))
+        .is_some_and(|owner| owner.kind() != SyntaxKind::SourceFile)
+}
+
+const fn is_part_of_condition(kind: SyntaxKind) -> bool {
+    matches!(
+        kind,
+        SyntaxKind::CodeBlockItem
+            | SyntaxKind::CodeBlockItemList
+            | SyntaxKind::IfConfigClause
+            | SyntaxKind::IfConfigClauseList
+            | SyntaxKind::IfConfigDecl
+    )
 }
 
 fn siblings_before(node: Syntax<'_>) -> impl Iterator<Item = Syntax<'_>> {
@@ -120,6 +128,9 @@ fn declares(item: Option<Syntax<'_>>, name: &str) -> bool {
     }
     if let Some(guard) = item.as_::<GuardStmtSyntax<'_>>() {
         return binds(*guard.conditions(), name);
+    }
+    if is_part_of_condition(item.kind()) {
+        return item.children().any(|child| declares(Some(child), name));
     }
     declared_name(item).is_some_and(|declared| is_named(declared, name))
 }

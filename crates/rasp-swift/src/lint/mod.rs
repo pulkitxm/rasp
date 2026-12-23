@@ -251,8 +251,17 @@ fn with_line_breaks_of(source: &str, fixed: &str) -> String {
         "\n"
     };
     let changed = new[first..new.len() - last].iter().map(|line| {
-        line.strip_suffix('\n')
-            .map_or_else(|| (*line).to_owned(), |text| format!("{text}{line_break}"))
+        line.strip_suffix('\n').map_or_else(
+            || (*line).to_owned(),
+            |text| {
+                let line_break = if text.ends_with('\r') {
+                    "\r\n"
+                } else {
+                    line_break
+                };
+                format!("{text}{line_break}")
+            },
+        )
     });
     let kept = |lines: &[&str]| lines.concat();
     let middle: String = changed.collect();

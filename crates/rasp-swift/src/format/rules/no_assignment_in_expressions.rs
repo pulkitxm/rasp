@@ -146,6 +146,10 @@ fn is_void(type_: TypeSyntax<'_>) -> bool {
     matches!(type_.trimmed_description().as_str(), "Void" | "Swift.Void")
 }
 
+fn has_optional_chain(node: Syntax<'_>) -> bool {
+    node.kind() == SyntaxKind::OptionalChainingExpr || node.children().any(has_optional_chain)
+}
+
 fn returned_assignment(
     item: Syntax<'_>,
     result: BodyResult,
@@ -159,7 +163,10 @@ fn returned_assignment(
         .as_::<InfixOperatorExprSyntax<'_>>()
         .filter(|expr| match result {
             BodyResult::Nothing => is_assignment_expression(*expr),
-            BodyResult::Unknown => expr.operator().is::<AssignmentExprSyntax<'_>>(),
+            BodyResult::Unknown => {
+                expr.operator().is::<AssignmentExprSyntax<'_>>()
+                    && !has_optional_chain(*expr.left_operand())
+            }
             BodyResult::Value => false,
         })?;
     Some((return_stmt, assignment))

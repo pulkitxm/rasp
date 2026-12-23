@@ -92,7 +92,7 @@ fn check_parameters(
             start,
             format!("@escaping attribute not required as '{name}' does not escape"),
         );
-        if !escapes.contains(&Escape::Possible) && !may_be_overridden(owner) {
+        if !escapes.contains(&Escape::Possible) && !may_be_overridden(file, owner) {
             let end = attribute.end_position_before_trailing_trivia();
             let blanks = usize::from(file.source[end..].starts_with(' '));
             report.edit(start, start..end + blanks, "");
@@ -100,37 +100,44 @@ fn check_parameters(
     }
 }
 
-fn may_be_overridden(member: Syntax<'_>) -> bool {
-    let modifiers = member
-        .children()
-        .find_map(|child| child.as_::<DeclModifierListSyntax<'_>>());
-    let has = |keyword| modifiers.is_some_and(|list| has_modifier(list, keyword));
-    if has(Keyword::Override) {
+fn may_be_overridden(file: &File<'_>, member: Syntax<'_>) -> bool {
+    let has = |member: Syntax<'_>, keyword| {
+        member
+            .children()
+            .find_map(|child| child.as_::<DeclModifierListSyntax<'_>>())
+            .is_some_and(|list| has_modifier(list, keyword))
+    };
+    if has(member, Keyword::Override) {
         return true;
     }
-    let is_closed = [
-        Keyword::Final,
-        Keyword::Private,
-        Keyword::Fileprivate,
-        Keyword::Static,
-    ]
-    .into_iter()
-    .any(has);
-    let is_in_open_class = || {
-        member.ancestors().find_map(|owner| match owner.kind() {
-            SyntaxKind::ClassDecl => {
-                let class = owner.as_::<ClassDeclSyntax<'_>>()?;
-                Some(!has_modifier(class.modifiers(), Keyword::Final))
-            }
-            SyntaxKind::ActorDecl
-            | SyntaxKind::CodeBlock
-            | SyntaxKind::EnumDecl
-            | SyntaxKind::ExtensionDecl
-            | SyntaxKind::StructDecl => Some(false),
-            _ => None,
-        })
+    if has(member, Keyword::Final) || has(member, Keyword::Static) {
+        return false;
+    }
+    let is_in_open_class = member.ancestors().find_map(|owner| match owner.kind() {
+        SyntaxKind::ClassDecl => {
+            let class = owner.as_::<ClassDeclSyntax<'_>>()?;
+            Some(!has_modifier(class.modifiers(), Keyword::Final))
+        }
+        SyntaxKind::ActorDecl
+        | SyntaxKind::CodeBlock
+        | SyntaxKind::EnumDecl
+        | SyntaxKind::ExtensionDecl
+        | SyntaxKind::StructDecl => Some(false),
+        _ => None,
+    });
+    let is_local_to_file = has(member, Keyword::Private) || has(member, Keyword::Fileprivate);
+    is_in_open_class.unwrap_or_default()
+        && (!is_local_to_file || is_overridden_in_file(file, member))
+}
+
+fn is_overridden_in_file(file: &File<'_>, member: Syntax<'_>) -> bool {
+    let Some(function) = member.as_::<FunctionDeclSyntax<'_>>() else {
+        return true;
     };
-    !is_closed && is_in_open_class().unwrap_or_default()
+    file.nodes::<FunctionDeclSyntax<'_>>().any(|other| {
+        other.name().text() == function.name().text()
+            && has_modifier(other.modifiers(), Keyword::Override)
+    })
 }
 
 fn escaping_attribute(type_: TypeSyntax<'_>) -> Option<AttributeSyntax<'_>> {
@@ -215,6 +222,7 @@ mod tests {
             format!("class A: B {{ override {method} }}"),
             format!("final class A: B {{ override {method} }}"),
             format!("class A {{ {method} }}"),
+            format!("class A {{ private {method} }}; class B: A {{ override func m() {{ }} }}"),
             format!("class A {{\n#if DEBUG\n{method}\n#endif\n}}"),
         ] {
             assert_eq!(fixed("unneeded_escaping", &source), source);

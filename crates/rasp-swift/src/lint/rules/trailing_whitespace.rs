@@ -15,7 +15,12 @@ fn check(file: &File<'_>, options: &Options, report: &mut Report<'_, '_>) {
     let mut texts = file
         .tokens
         .iter()
-        .filter(|token| token.token_kind() == TokenKind::StringSegment)
+        .filter(|token| {
+            matches!(
+                token.token_kind(),
+                TokenKind::StringSegment | TokenKind::RegexLiteralPattern
+            )
+        })
         .map(|token| token.start_position()..token.end_position_before_trailing_trivia())
         .peekable();
     for line in &file.lines {
@@ -66,5 +71,11 @@ mod tests {
             fixed("trailing_whitespace", source),
             "let a = \"\"\"\n  b  \n\n    \n  \\(c)  \n  \"\"\"\n"
         );
+    }
+
+    #[test]
+    fn a_regular_expression_keeps_its_blanks() {
+        let source = "let a = #/\n  key:\\ \n/#\n";
+        assert_eq!(fixed("trailing_whitespace", source), source);
     }
 }

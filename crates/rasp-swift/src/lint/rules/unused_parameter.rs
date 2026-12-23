@@ -84,7 +84,7 @@ fn closure_parameters(closure: ClosureExprSyntax<'_>) -> Vec<Parameter<'_>> {
                 first_name: name,
                 name,
                 has_label: false,
-                is_wrapped: false,
+                is_wrapped: is_projected(name),
             })
             .collect();
     }
@@ -96,9 +96,13 @@ fn closure_parameters(closure: ClosureExprSyntax<'_>) -> Vec<Parameter<'_>> {
             first_name: parameter.first_name(),
             name: parameter.second_name().unwrap_or(parameter.first_name()),
             has_label: parameter.second_name().is_some(),
-            is_wrapped: !parameter.attributes().is_empty(),
+            is_wrapped: !parameter.attributes().is_empty() || is_projected(parameter.first_name()),
         })
         .collect()
+}
+
+fn is_projected(name: TokenSyntax<'_>) -> bool {
+    name.text().trim_matches('`').starts_with('$')
 }
 
 fn check_parameter(
@@ -108,7 +112,11 @@ fn check_parameter(
     report: &mut Report<'_, '_>,
 ) {
     let mut finder = Finder {
-        name: parameter.name.text().trim_matches('`'),
+        name: parameter
+            .name
+            .text()
+            .trim_matches('`')
+            .trim_start_matches('$'),
         is_wrapped: parameter.is_wrapped,
         declarations: Declarations::default(),
         is_used: false,
@@ -251,6 +259,11 @@ mod tests {
             "unused_parameter",
             "",
             "func f(@W a: Int) { $a }\nfunc f(@W a: Int) { _a }\nfunc f(@W ↓a: Int) { b }\nfunc f(↓a: Int) { _a }",
+        );
+        assert_marked(
+            "unused_parameter",
+            "",
+            "f { $a in a }\nf { $a in _a }\nf { $a in $a }\nf { ($a: Binding<B>) in a }\nf { ↓$a in b }",
         );
     }
 }

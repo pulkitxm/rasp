@@ -197,11 +197,82 @@ fn contradiction(mapping: &Mapping) -> Option<String> {
     })
 }
 
+const RULES_WITHOUT_SEVERITY: [&str; 10] = [
+    "cyclomatic_complexity",
+    "expiring_todo",
+    "file_length",
+    "function_parameter_count",
+    "identifier_name",
+    "large_tuple",
+    "line_length",
+    "nesting",
+    "type_body_length",
+    "type_name",
+];
+
+const RULES_WITH_PLAIN_SEVERITY: [&str; 2] = ["deployment_target", "file_header"];
+
+const RULES_WITH_LEVELS_ONLY: [&str; 3] = [
+    "closure_body_length",
+    "enum_case_associated_values_count",
+    "function_body_length",
+];
+
+const RULES_WITH_OPTIONS_ONLY: [&str; 9] = [
+    "deployment_target",
+    "expiring_todo",
+    "file_header",
+    "generic_type_name",
+    "identifier_name",
+    "missing_docs",
+    "nesting",
+    "required_enum_case",
+    "type_name",
+];
+
 fn checked_options(name: &str, value: &Value, warnings: &mut Vec<String>) -> Option<Options> {
     let Some(rule) = RULES.iter().find(|rule| rule.is_named(name)) else {
         return Some(Options::new(value.clone()));
     };
-    let reads = reads_of(rule, value);
+    let mut reads = reads_of(rule, value);
+    if RULES_WITHOUT_SEVERITY.contains(&rule.id) {
+        _ = reads.known.remove("severity");
+    }
+    let has_other_options = [&reads, &reads_of(rule, &Value::Null)]
+        .into_iter()
+        .flat_map(|reads| &reads.known)
+        .any(|key| key != "severity");
+    let has_severity = |value: &Value| {
+        value
+            .as_str()
+            .is_some_and(|name| Severity::from_name(name).is_some())
+    };
+    let is_number = |value: &Value| value.is_number();
+    let is_valid = match value {
+        Value::Mapping(mapping) => {
+            let severity = mapping.get("severity");
+            if has_other_options {
+                !RULES_WITH_PLAIN_SEVERITY.contains(&rule.id) || severity.is_none_or(has_severity)
+            } else {
+                severity.is_some_and(has_severity)
+            }
+        }
+        value if RULES_WITH_LEVELS_ONLY.contains(&rule.id) => {
+            let levels = value.as_sequence();
+            is_number(value)
+                || levels.is_some_and(|list| !list.is_empty() && list.iter().all(is_number))
+        }
+        value => {
+            !RULES_WITH_OPTIONS_ONLY.contains(&rule.id)
+                && (has_other_options || has_severity(value))
+        }
+    };
+    if !is_valid {
+        warnings.push(format!(
+            "the SwiftLint rule `{name}` has an invalid value, so it runs with its default options"
+        ));
+        return None;
+    }
     if let Some(key) = reads.invalid.first() {
         warnings.push(format!(
             "the option `{key}` of the SwiftLint rule `{name}` has an invalid value, so the rule runs with its default options"
@@ -605,5 +676,38 @@ mod tests {
             let text = format!("line_length: {{ignores_comments: {value}}}");
             assert_eq!(warnings(&text).len(), 1, "{value}");
         }
+    }
+
+    #[test]
+    fn a_rule_without_options_takes_only_a_severity() {
+        for value in [
+            "~",
+            "[warning]",
+            "{severity: {severity: warning}}",
+            "loud",
+            "{}",
+        ] {
+            assert_eq!(
+                warnings(&format!("force_cast: {value}")).len(),
+                1,
+                "{value}"
+            );
+        }
+        for value in ["warning", "Error", "{severity: warning}"] {
+            assert!(
+                warnings(&format!("force_cast: {value}")).is_empty(),
+                "{value}"
+            );
+        }
+        for text in [
+            "identifier_name: {severity: error}",
+            "identifier_name: warning",
+            "function_body_length: warning",
+            "file_header: {severity: {severity: error}}",
+        ] {
+            assert_eq!(warnings(text).len(), 1, "{text}");
+        }
+        assert!(warnings("function_body_length: 60").is_empty());
+        assert!(warnings("trailing_whitespace: {severity: {severity: error}}").is_empty());
     }
 }

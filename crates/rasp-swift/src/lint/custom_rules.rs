@@ -17,6 +17,7 @@ const MAXIMUM_STEPS: usize = 100_000_000;
 pub struct CustomRule {
     pub id: String,
     pattern: Regex,
+    pattern_at_end: Option<Regex>,
     loose: Option<regex::Regex>,
     capture_group: usize,
     message: String,
@@ -64,13 +65,13 @@ impl CustomRule {
         let pattern = options
             .string("regex")
             .ok_or_else(|| format!("the custom rule {id} has no regex"))?;
-        let with_flags = |pattern: &str| format!("(?ms){}", without_icu_syntax(pattern));
-        let compile = |pattern: &str| {
-            RegexBuilder::new(&with_flags(pattern))
+        let build = |pattern: &str| {
+            RegexBuilder::new(&format!("(?ms){pattern}"))
                 .backtrack_limit(MAXIMUM_STEPS)
                 .build()
                 .map_err(|error| format!("the custom rule {id} has an invalid regex: {error}"))
         };
+        let compile = |pattern: &str| build(&without_icu_syntax(pattern));
         let list = |key: &str| -> Result<Vec<Regex>, String> {
             let patterns = options.texts(key).unwrap_or_default();
             patterns.iter().map(|pattern| compile(pattern)).collect()
@@ -105,14 +106,20 @@ impl CustomRule {
         }
         Ok(Self {
             id: id.to_owned(),
+            pattern_at_end: line_starts_before_the_end(&without_icu_syntax(pattern))
+                .map(|pattern| build(&pattern))
+                .transpose()?,
             pattern: regex,
-            loose: loose(&with_flags(pattern)),
+            loose: loose(&format!("(?ms){}", without_icu_syntax(pattern))),
             capture_group,
             message: options
                 .string("message")
                 .unwrap_or("Regex matched")
                 .to_owned(),
-            severity: options.severity(Severity::Warning),
+            severity: options
+                .string("severity")
+                .and_then(Severity::from_name)
+                .unwrap_or(Severity::Warning),
             included: list("included")?,
             excluded: list("excluded")?,
             kinds: match (kinds("match_kinds")?, kinds("excluded_match_kinds")?) {
@@ -138,13 +145,31 @@ impl CustomRule {
     }
 
     fn check(&self, file: &File<'_>, ranges: &[KindRange]) -> Result<Vec<Violation>, String> {
+        let source = file.source;
         let mut violations = Vec::new();
-        for captures in self.pattern.captures_iter(file.source) {
-            let captures = captures.map_err(|error| {
-                format!("the custom rule {} could not finish: {error}", self.id)
-            })?;
-            if let Some(whole) = captures.get(0)
-                && let Some(group) = captures.get(self.capture_group)
+        let mut pattern = &self.pattern;
+        let mut position = 0;
+        while position <= source.len() {
+            let captures = pattern
+                .captures_from_pos(source, position)
+                .map_err(|error| {
+                    format!("the custom rule {} could not finish: {error}", self.id)
+                })?;
+            let Some(captures) = captures else {
+                break;
+            };
+            let Some(whole) = captures.get(0) else {
+                break;
+            };
+            if let Some(strict) = &self.pattern_at_end
+                && whole.end() == source.len()
+                && !std::ptr::eq(pattern, strict)
+            {
+                pattern = strict;
+                position = whole.start();
+                continue;
+            }
+            if let Some(group) = captures.get(self.capture_group)
                 && self.kinds.accept(ranges, whole.start(), whole.end())
             {
                 violations.push(Violation {
@@ -154,6 +179,15 @@ impl CustomRule {
                     reason: self.message.clone(),
                 });
             }
+            let skipped = if whole.start() == whole.end() {
+                source[whole.end()..]
+                    .chars()
+                    .next()
+                    .map_or(1, char::len_utf8)
+            } else {
+                0
+            };
+            position = whole.end() + skipped;
         }
         Ok(violations)
     }
@@ -257,6 +291,11 @@ fn without_icu_syntax(pattern: &str) -> String {
             rest = &rest[2..];
             continue;
         }
+        if open_sets > 0 && (first.is_ascii_whitespace() || matches!(first, '#' | '~')) {
+            plain.push_str(&format!(r"\x{{{:X}}}", u32::from(first)));
+            rest = &rest[1..];
+            continue;
+        }
         match first {
             '[' => open_sets += 1,
             ']' => open_sets = open_sets.saturating_sub(1),
@@ -268,6 +307,28 @@ fn without_icu_syntax(pattern: &str) -> String {
         rest = &rest[length..];
     }
     plain
+}
+
+fn line_starts_before_the_end(pattern: &str) -> Option<String> {
+    let mut strict = String::with_capacity(pattern.len());
+    let mut open_sets = 0_usize;
+    let mut characters = pattern.chars();
+    while let Some(next) = characters.next() {
+        match next {
+            '[' => open_sets += 1,
+            ']' => open_sets = open_sets.saturating_sub(1),
+            '^' if open_sets == 0 => {
+                strict.push_str(r"(?:\A|^(?!\z))");
+                continue;
+            }
+            _ => {}
+        }
+        strict.push(next);
+        if next == '\\' {
+            strict.extend(characters.next());
+        }
+    }
+    (strict != pattern).then_some(strict)
 }
 
 impl KindFilter {
@@ -314,9 +375,12 @@ pub fn check<'r>(
 
 #[cfg(test)]
 mod tests {
+    use std::path::Path;
+
     use fancy_regex::Regex;
 
     use super::without_icu_syntax;
+    use crate::lint::{Configuration, lint};
 
     #[test]
     fn sets_that_only_icu_knows_are_translated() {
@@ -338,11 +402,38 @@ mod tests {
             (r"^[[:Alpha:]]$", "\u{e9}", "1"),
             (r"^[[:print:]]$", " ", "\t"),
             (r"^[:][a:]$", ":a", "aa"),
+            (r"^(?x)[ a ]b$", " b", "b"),
+            (r"^[~~]$", "~", "a"),
             (r"^\cI\011$", "\t\t", "II"),
         ] {
             let regex = Regex::new(&without_icu_syntax(pattern)).expect("the pattern is valid");
             assert!(matches!(regex.is_match(matching), Ok(true)), "{pattern}");
             assert!(matches!(regex.is_match(other), Ok(false)), "{pattern}");
+        }
+    }
+
+    #[test]
+    fn a_line_starts_only_before_the_end_of_the_file() {
+        for (pattern, expected) in [
+            ("^$", &["2:1"][..]),
+            (r"^\s*$", &["2:1"]),
+            ("^(?!let)", &["2:1"]),
+            (r"\s*$", &["1:6", "2:1", "3:6", "4:1"]),
+            ("e*(?=t)", &["1:2", "1:3", "3:2", "3:3"]),
+        ] {
+            let options =
+                format!("only_rules: [custom_rules]\ncustom_rules: {{a: {{regex: '{pattern}'}}}}");
+            let config = Configuration::from_yaml(&options).expect("the configuration is valid");
+            let found = lint(Path::new("a.swift"), "let a\n\nlet b\n", &config);
+            let places: Vec<_> = found
+                .expect("the source is valid")
+                .iter()
+                .map(|found| {
+                    let place = found.location;
+                    format!("{}:{}", place.line, place.character.unwrap_or(1))
+                })
+                .collect();
+            assert_eq!(places, expected, "{pattern}");
         }
     }
 }
