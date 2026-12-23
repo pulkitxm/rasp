@@ -405,8 +405,16 @@ impl<'a> Format<'a, JsFormatContext<'a>> for FormatStatementBody<'a, '_> {
             f.context_mut().comments_mut().mark_semicolon_in_place(empty.span.start);
             write!(f, empty);
         } else if let AstNodeKind::BlockStatement(block) = &kind {
-            write_head_body_separator(block.span().start, f);
-            write!(f, [block]);
+            let start = block.span().start;
+            let comments = f.comments().comments_before(start);
+            let is_ignored =
+                comments.iter().any(|comment| f.comments().is_suppression_comment(comment));
+            write_head_body_separator(start, f);
+            if is_ignored {
+                format_suppressed_content(block, block.span(), f);
+            } else {
+                write!(f, [block]);
+            }
         } else if self.force_space {
             write!(f, [space(), self.body]);
         } else {
