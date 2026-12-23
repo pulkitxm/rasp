@@ -157,8 +157,7 @@
         "dbeaver/dbeaver",
         "apache/dubbo"
       ],
-      "prs": [310],
-      "open": true
+      "prs": [310]
     },
     {
       "issue": 304,
@@ -172,14 +171,14 @@
       "kind": "parity diff",
       "problem": "a member chain with an optional call broke differently from Prettier",
       "repos": ["microsoft/vscode"],
-      "prs": []
+      "prs": [373]
     },
     {
       "issue": 314,
       "kind": "lost findings",
       "problem": "a nested .clang-tidy file either failed clang-tidy or was overridden by the root one",
       "repos": ["WerWolv/ImHex"],
-      "prs": []
+      "prs": [362]
     },
     {
       "issue": 315,
@@ -208,14 +207,14 @@
       "kind": "nondeterministic",
       "problem": "fmt and lint failure messages carried the tool's whole stderr, which changes between runs",
       "repos": ["open-ani/animeko", "moby/moby"],
-      "prs": []
+      "prs": [364]
     },
     {
       "issue": 321,
       "kind": "lost findings",
       "problem": "one Dockerfile that crashed hadolint dropped every hadolint finding",
       "repos": ["dani-garcia/vaultwarden"],
-      "prs": []
+      "prs": [349]
     },
     {
       "issue": 322,
@@ -230,7 +229,7 @@
       "kind": "nondeterministic",
       "problem": "sqruff LT07 reported a different CTE bracket on each run",
       "repos": ["apache/spark", "duckdb/duckdb"],
-      "prs": []
+      "prs": [391]
     },
     {
       "issue": 324,
@@ -241,7 +240,7 @@
         "Mintplex-Labs/anything-llm",
         "infinitered/ignite"
       ],
-      "prs": []
+      "prs": [350]
     },
     {
       "issue": 325,
@@ -262,22 +261,21 @@
       "kind": "parity diff",
       "problem": "a TypeScript member's semicolon moved after a trailing block comment",
       "repos": ["openai/codex", "openinterpreter/openinterpreter"],
-      "prs": []
+      "prs": [344]
     },
     {
       "issue": 328,
       "kind": "parity diff",
       "problem": "fenced Python code in Markdown was reformatted, where prettier leaves it",
       "repos": ["ente/ente", "ruvnet/RuView", "matt8707/ha-fusion"],
-      "prs": []
+      "prs": [356]
     },
     {
       "issue": 329,
       "kind": "high memory",
       "problem": "the memory limit did not cover processes a tool starts, such as actionlint's shellcheck",
       "repos": ["nvm-sh/nvm"],
-      "prs": [342],
-      "open": true
+      "prs": [342]
     },
     {
       "issue": 331,
