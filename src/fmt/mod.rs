@@ -3,6 +3,8 @@ mod biome;
 pub(crate) mod depth;
 pub(crate) mod discover;
 mod editorconfig;
+#[cfg(feature = "js")]
+mod erb;
 mod external_cache;
 #[cfg(feature = "js")]
 mod liquid_code;
@@ -387,6 +389,7 @@ pub(crate) fn format_text(
                     template::format_html(&name, text, format)
                 }
                 oxc::Language::Markdown => liquid_code::format_markdown(text, format),
+                oxc::Language::Yaml => erb::format_yaml(text, format),
                 _ => format(text),
             }
         }
@@ -649,6 +652,7 @@ pub(crate) fn format_file(
         stable::settle(text, |text| {
             format_text(path, kind, text, &settings.options)
         })
+        .map(|settled| left_for_template(kind, text, &settings.options, settled))
     })??;
     Ok(Some(settled_text(
         resolver, path, rel, text, settled, range,
@@ -762,15 +766,8 @@ pub(crate) fn run(
     let caches = external_caches(request.root, &files, resolver, mode);
     let (files, batched) = split_batched(files);
     let done = AtomicUsize::new(total - files.len());
-    let results = (mode.range.is_none())
-        .then(|| {
-            crate::cache::ResultCache::open(
-                request.root,
-                "fmt",
-                crate::cache::namespace("fmt", &[]),
-            )
-        })
-        .filter(crate::cache::ResultCache::enabled);
+    let (c_family, files) = split_small_c_family(files);
+    let results = result_cache(request.root, mode);
     let (outcomes, batched_outcomes) = std::thread::scope(|scope| {
         let handles: Vec<_> = batched
             .iter()
@@ -795,6 +792,11 @@ pub(crate) fn run(
                     }
                     uncached(resolver, mode, path, rel, *kind)
                 })
+                .chain(clang_format_batches(&c_family).flat_map_iter(|batch| {
+                    progress(done.fetch_add(batch.len(), Ordering::Relaxed) + batch.len());
+                    let tool = crate::tools::Formatter::ClangFormat;
+                    format_batch(tool, batch, mode, &caches, resolver.external())
+                }))
                 .collect()
         });
         let batched: Outcomes = handles
@@ -996,13 +998,36 @@ fn native(
     match stable::settle(text, |text| {
         format_with_blocks(path, kind, text, options, mode)
     }) {
-        Ok(settled) => finish(path, rel, text, &settled, mode),
+        Ok(settled) => {
+            let settled = left_for_template(kind, text, options, settled);
+            finish(path, rel, text, &settled, mode)
+        }
         Err(error) => FileOutcome::Failed(Failed {
             path: rel.to_owned(),
             message: format!("{error:#}"),
             missing: None,
         }),
     }
+}
+
+fn left_for_template(kind: Kind, text: &str, options: &Options, settled: Settled) -> Settled {
+    if matches!(settled, Settled::Clean) && leaves_template(kind, text, options) {
+        return Settled::Left("is completed by ERB".to_owned());
+    }
+    settled
+}
+
+#[cfg(feature = "js")]
+fn leaves_template(kind: Kind, text: &str, options: &Options) -> bool {
+    let yaml = oxc::Language::Yaml;
+    matches!(kind, Kind::Oxc(oxc::Language::Yaml))
+        && (options.require_pragma != Some(true) || has_pragma(text))
+        && erb::leaves_as_written(text, |text| oxc::format(options, yaml, text))
+}
+
+#[cfg(not(feature = "js"))]
+const fn leaves_template(_: Kind, _: &str, _: &Options) -> bool {
+    false
 }
 
 fn format_with_blocks(
@@ -1083,7 +1108,29 @@ fn external(
     })
 }
 
+fn result_cache(root: &Path, mode: &Mode) -> Option<crate::cache::ResultCache> {
+    (mode.range.is_none())
+        .then(|| crate::cache::ResultCache::open(root, "fmt", crate::cache::namespace("fmt", &[])))
+        .filter(crate::cache::ResultCache::enabled)
+}
+
 type Files = Vec<(PathBuf, String, Kind)>;
+
+const CLANG_FORMAT_BATCHED_SIZE: u64 = 64 * 1024;
+
+fn split_small_c_family(files: Files) -> (Files, Files) {
+    files.into_iter().partition(|(path, _, kind)| {
+        *kind == Kind::External(crate::tools::Formatter::ClangFormat)
+            && std::fs::metadata(path).is_ok_and(|meta| meta.len() <= CLANG_FORMAT_BATCHED_SIZE)
+    })
+}
+
+fn clang_format_batches(
+    files: &[(PathBuf, String, Kind)],
+) -> rayon::slice::Chunks<'_, (PathBuf, String, Kind)> {
+    let cores = std::thread::available_parallelism().map_or(1, std::num::NonZero::get);
+    files.par_chunks(files.len().div_ceil(cores * 4).clamp(1, 32))
+}
 
 fn split_batched(files: Files) -> (Files, Vec<(crate::tools::Formatter, Files)>) {
     let mut rest = files;
