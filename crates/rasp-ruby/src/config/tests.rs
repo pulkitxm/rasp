@@ -410,12 +410,12 @@ fn unknown_cops_fail_unless_a_plugin_may_define_them() {
     );
     let project = single(
         "unknown-2",
-        "plugins: rubocop-rspec\nrequire: ./lib/cop.rb\nRSpec/Foo:\n  Enabled: true\n",
+        "plugins: rubocop-rails\nrequire: ./lib/cop.rb\nRails/Foo:\n  Enabled: true\n",
     );
     let expected = [
-        Unsupported::Plugin("rubocop-rspec".to_owned()),
+        Unsupported::Plugin("rubocop-rails".to_owned()),
         Unsupported::RequiredFile("./lib/cop.rb".to_owned()),
-        Unsupported::Cop("RSpec/Foo".to_owned()),
+        Unsupported::Cop("Rails/Foo".to_owned()),
     ];
     assert_eq!(project.config().unsupported(), expected);
 }
@@ -917,4 +917,108 @@ fn a_wrong_department_of_a_plugin_cop_is_a_warning() {
     let config = Project::new("plugin-department", &[("app/.rubocop.yml", own)]).config();
     assert_eq!(config.status("Performance/Detect"), Enabled::False);
     assert!(config.warnings()[0].contains("replace it with Performance/Detect"));
+}
+
+#[test]
+fn the_language_of_rspec_is_merged_with_the_own_words() {
+    let project = Project::new(
+        "rspec-language",
+        &[
+            (
+                "app/.rubocop.yml",
+                "plugins: rubocop-rspec
+inherit_from: base.yml
+RSpec:
+  Language:
+    inherit_mode: {override: [Subjects]}
+    Helpers: [given]
+    ErrorMatchers: [raise_it]
+    Subjects: [thing]
+    ExampleGroups:
+      inherit_mode: {override: [Regular]}
+      Regular: [suite]
+      Focused: [fsuite]
+",
+            ),
+            (
+                "app/base.yml",
+                "RSpec:
+  Language:
+    Helpers: [base_let]
+    Hooks: [base_before]
+    ExampleGroups:
+      Skipped: [xbase]
+",
+            ),
+        ],
+    );
+    let config = project.config();
+    let language = config.get("RSpec").unwrap().get("Language").unwrap();
+    let words = |key: &str| language.get(key).map(Value::strings).unwrap_or_default();
+    assert_eq!(words("Helpers"), ["let", "let!", "given"]);
+    assert_eq!(words("Hooks").last().unwrap(), "base_before");
+    assert_eq!(words("ErrorMatchers"), ["raise_it"]);
+    assert_eq!(words("Subjects"), ["thing"]);
+    let groups = language.get("ExampleGroups").unwrap();
+    assert_eq!(groups.get("Regular").unwrap().strings(), ["suite"]);
+    let focused = groups.get("Focused").unwrap().strings();
+    assert_eq!(focused, ["fdescribe", "fcontext", "ffeature", "fsuite"]);
+    assert_eq!(groups.get("Skipped").unwrap().strings()[3], "xbase");
+}
+
+#[test]
+fn names_of_cops_are_looked_up_among_the_loaded_plugins() {
+    let rspec = |index: usize, text: &str| {
+        let text = format!("plugins: rubocop-rspec\n{text}\n");
+        single(&format!("rspec-name-{index}"), &text).load()
+    };
+    for (index, (text, message)) in [
+        (
+            "RSpec/FilePath: {Enabled: false}",
+            "has been split into `RSpec/SpecFilePathFormat` and `RSpec/SpecFilePathSuffix`.",
+        ),
+        (
+            "RSpec/VerifiedDoubleReference: {EnforcedStyle: string}",
+            "String references are not verifying unless the class is loaded.",
+        ),
+        (
+            "RSpec/Rails/HttpStatus: {Enabled: true}",
+            "`RSpec/Rails/*` has been extracted to the `rubocop-rspec_rails` gem.",
+        ),
+        (
+            "RSpec/Focuss: {Enabled: true}",
+            "Did you mean `RSpec/Focus`?",
+        ),
+        (
+            "ClassCheck: {EnforcedStyle: be_a}",
+            "Did you mean Style/ClassCheck or RSpec/ClassCheck?",
+        ),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let error = rspec(index, text).unwrap_err();
+        assert!(error.message().contains(message), "{error}");
+    }
+    for (index, (text, warning)) in [
+        (
+            "Dialect: {PreferredMethods: {a: b}}",
+            "no department given for Dialect.",
+        ),
+        (
+            "Style/Dialect: {PreferredMethods: {a: b}}",
+            "Style/Dialect has the wrong namespace - replace it with RSpec/Dialect",
+        ),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let config = rspec(10 + index, text).unwrap();
+        assert!(config.warnings()[0].contains(warning));
+        let methods = config.for_cop("RSpec/Dialect").map("PreferredMethods");
+        assert_eq!(methods.unwrap().len(), 1);
+    }
+    let patterns = rspec(20, "RSpec/VariableName: {IgnoredPatterns: [a]}").unwrap();
+    let renamed = "`IgnoredPatterns` has been renamed to `AllowedPatterns`.";
+    assert!(patterns.warnings()[0].contains(renamed));
 }

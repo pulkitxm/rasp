@@ -8,6 +8,9 @@ pub(super) static DEFAULTS: LazyLock<Map> = LazyLock::new(|| embedded(include_st
 pub(super) static OBSOLETION: LazyLock<Map> =
     LazyLock::new(|| embedded(include_str!("obsoletion.yml")));
 
+pub(super) static PLUGIN_OBSOLETION: LazyLock<Map> =
+    LazyLock::new(|| embedded(include_str!("plugin_obsoletion.yml")));
+
 pub(super) static PLUGINS: LazyLock<Map> = LazyLock::new(|| embedded(include_str!("plugins.yml")));
 
 fn embedded(text: &str) -> Map {

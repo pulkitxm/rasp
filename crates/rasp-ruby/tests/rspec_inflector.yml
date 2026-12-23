@@ -1,0 +1,9 @@
+plugins: rubocop-rspec
+AllCops:
+  DisabledByDefault: true
+  SuggestExtensions: false
+  TargetRubyVersion: 3.4
+RSpec/SpecFilePathFormat:
+  Enabled: true
+  EnforcedInflector: active_support
+  InflectorPath: tests/rspec_inflections.rb

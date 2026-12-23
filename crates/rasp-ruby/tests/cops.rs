@@ -9,6 +9,7 @@ fn file_name(cop: &str) -> &'static str {
     match cop.split('/').next() {
         Some("Bundler") => "Gemfile",
         Some("Gemspec") => "a.gemspec",
+        Some("RSpec") => "a_spec.rb",
         _ => "a.rb",
     }
 }
@@ -64,6 +65,7 @@ fn offenses_and_corrections_of_each_cop_match_rubocop() {
     let mut failures = failures("cops.yml", cases);
     for plugin in [
         include_str!("performance.txt"),
+        include_str!("rspec.txt"),
         include_str!("standard.txt"),
     ] {
         failures.extend(self::failures("cops.yml", plugin));
@@ -71,6 +73,10 @@ fn offenses_and_corrections_of_each_cop_match_rubocop() {
     failures.extend(self::failures(
         "omit_parentheses.yml",
         include_str!("omit_parentheses.txt"),
+    ));
+    failures.extend(self::failures(
+        "rspec_options.yml",
+        include_str!("rspec_options.txt"),
     ));
     assert!(failures.is_empty(), "{}", failures.join("\n"));
 }

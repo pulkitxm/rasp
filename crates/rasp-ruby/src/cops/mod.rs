@@ -7,6 +7,7 @@ mod migration;
 mod names;
 mod naming;
 mod performance;
+pub(crate) mod rspec;
 mod security;
 pub(crate) mod shared;
 mod standard;
@@ -32,6 +33,11 @@ const EXTENSIONS: &[Extension] = &[
         gem: "rubocop-rails-omakase",
         version: "1.1.0",
         cops: &[],
+    },
+    Extension {
+        gem: "rubocop-rspec",
+        version: "3.11.0",
+        cops: rspec::COPS,
     },
     Extension {
         gem: "standard",

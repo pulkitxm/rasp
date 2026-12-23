@@ -520,7 +520,7 @@ fn plugins_change_the_settings_of_the_built_in_cops() {
     let project = Project::new(&[
         (
             ".rubocop.yml",
-            "plugins:\n  - rubocop-sorbet\n  - rubocop-rspec\nLayout/EndOfLine:\n  EnforcedStyle: lf\n",
+            "plugins:\n  - rubocop-sorbet\n  - rubocop-rspec\nRSpec:\n  Enabled: false\nLayout/EndOfLine:\n  EnforcedStyle: lf\n",
         ),
         ("a.rb", signature),
         ("spec/foo_spec.rb", &spec),
