@@ -191,10 +191,10 @@ fn frontmatter(code: &str) -> String {
 
 fn formatted_frontmatter(code: &str, project: (&str, &str)) -> String {
     let page = formatted_page(&frontmatter(code), &[project]);
-    let end = page
-        .find("\nconst title = \"x\";\n---\n")
-        .unwrap_or_else(|| panic!("{page}"));
-    page[4..end].to_owned()
+    page.strip_prefix("---\n")
+        .and_then(|page| page.split_once("\nconst title = \"x\";\n---\n"))
+        .map(|(code, _)| code.to_owned())
+        .unwrap_or_else(|| panic!("{page}"))
 }
 
 #[test]

@@ -159,20 +159,16 @@ fn template_end(code: &str, at: usize) -> usize {
         let mut next = at + 1;
         match (braces, byte) {
             (None, b'\\') => next += 1,
-            (None, b'`') => {
+            (None, b'`') | (Some(0), b'}') => {
                 open.pop();
             }
             (None, b'$') if bytes.get(next) == Some(&b'{') => {
                 open.push(Some(0_u32));
                 next += 1;
             }
-            (None, _) => {}
             (Some(_), b'`') => open.push(None),
             (Some(_), b'"' | b'\'') => next = quoted_end(bytes, at),
             (Some(depth), b'{') => *open.last_mut().unwrap_or(&mut None) = Some(depth + 1),
-            (Some(0), b'}') => {
-                open.pop();
-            }
             (Some(depth), b'}') => *open.last_mut().unwrap_or(&mut None) = Some(depth - 1),
             _ => {}
         }
