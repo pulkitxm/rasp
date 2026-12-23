@@ -18,7 +18,7 @@ pub(crate) fn lex(text: &str, lang: Lang) -> Option<Lexed> {
         Lang::Makefile => &MAKEFILE,
         Lang::Ruby => &RUBY,
         Lang::Php => return Some(php(text)),
-        Lang::PowerShell => &POWERSHELL,
+        Lang::PowerShell => return Some(powershell(text)),
         Lang::Terraform => &TERRAFORM,
         Lang::Nix => &NIX,
         Lang::Sql => return Some(sql(text)),
@@ -35,6 +35,16 @@ fn doubtful() -> Lexed {
         is_doubtful: true,
         ..Lexed::default()
     }
+}
+
+fn powershell(text: &str) -> Lexed {
+    let found = scan(text, 0, &POWERSHELL);
+    let is_curly = |c: char| matches!(c, '\u{2018}'..='\u{201E}');
+    let mut quotes = text.match_indices(is_curly);
+    if quotes.any(|(at, _)| found.comment_at(at).is_none()) {
+        return doubtful();
+    }
+    found
 }
 
 static LAST_EXIT: LazyLock<Option<Regex>> =

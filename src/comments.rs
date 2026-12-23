@@ -184,6 +184,7 @@ pub(crate) fn lex(text: &str, lang: Lang) -> Lexed {
             for (start, end) in blocks {
                 if let Some(inner) = text.get(start..end) {
                     let lexed = scan(inner, SCRIPT).shifted(start);
+                    found.is_doubtful |= lexed.is_doubtful;
                     found.comments.extend(lexed.comments);
                     found.strings.extend(lexed.strings);
                 }
@@ -318,6 +319,9 @@ impl Lexer<'_> {
             if syntax.javascript && byte == b'/' && starts_regex(bytes, i, self.last) {
                 i = self.string(i, skip_regex(bytes, i));
                 continue;
+            }
+            if syntax.javascript && byte == b'/' && may_hide_a_quote(bytes, i) {
+                self.found.is_doubtful = true;
             }
             if syntax.quotes.contains(&byte) {
                 if !(rust || syntax.quotes == CLIKE.quotes)
@@ -510,6 +514,30 @@ fn starts_regex(bytes: &[u8], i: usize, last: Option<usize>) -> bool {
     before
         .get(word_start..=last)
         .is_some_and(|word| REGEX_KEYWORDS.contains(&word))
+}
+
+fn may_hide_a_quote(bytes: &[u8], slash: usize) -> bool {
+    if matches!(bytes.get(slash + 1), Some(b'/' | b'*')) {
+        return false;
+    }
+    let before = bytes.get(..slash).unwrap_or(&[]);
+    if before
+        .iter()
+        .rev()
+        .find(|byte| !matches!(byte, b' ' | b'\t'))
+        != Some(&b')')
+    {
+        return false;
+    }
+    let body = bytes
+        .get(slash + 1..skip_regex(bytes, slash))
+        .and_then(|body| body.strip_suffix(b"/"));
+    body.is_some_and(|body| {
+        let is_odd = |quote: u8| memchr::memchr_iter(quote, body).count() % 2 == 1;
+        b"\"'`".iter().any(|quote| is_odd(*quote))
+            || position(body, 0, b"/*").is_some()
+            || position(body, 0, b"//").is_some()
+    })
 }
 
 fn skip_regex(bytes: &[u8], start: usize) -> usize {
@@ -715,7 +743,8 @@ fn swift_regex(bytes: &[u8], start: usize, last: Option<usize>) -> Option<usize>
         }
         i += 1;
     };
-    (!is_plain || bytes.get(body..i)?.contains(&b'"')).then_some(end)
+    let holds_text = |byte: &u8| *byte == b'"' || !byte.is_ascii();
+    (!is_plain || bytes.get(body..i)?.iter().any(holds_text)).then_some(end)
 }
 
 fn raw_swift_string(bytes: &[u8], start: usize) -> Option<usize> {

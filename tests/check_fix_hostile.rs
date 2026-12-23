@@ -513,7 +513,7 @@ const LANGUAGES: &[Language] = &[
             value("$a = '", "'\n", &["'"]),
             value("$a = @\"\n", "\n\"@\n", &["\"", "$", "`"]),
         ],
-        may_keep_all: false,
+        may_keep_all: true,
     },
     Language {
         name: "a.tf",

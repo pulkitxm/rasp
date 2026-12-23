@@ -1,3 +1,4 @@
+use std::collections::HashMap;
 use std::sync::LazyLock;
 
 use regex::Regex;
@@ -288,6 +289,11 @@ pub(crate) fn text_values(text: &str) -> Vec<Span> {
             found.push((start, end));
         }
     };
+    let last_of: HashMap<&str, usize> = lines(text)
+        .map(|(start, line)| (line.trim_end(), start))
+        .filter(|(line, _)| is_delimiter(line))
+        .collect();
+    let has_partner = |content, end| last_of.get(content).is_some_and(|last| *last >= end);
     for (start, line) in lines(text) {
         let end = start + line.len();
         let content = line.trim_end_matches(|c: char| c.is_whitespace() || is_invisible(c));
@@ -302,7 +308,7 @@ pub(crate) fn text_values(text: &str) -> Vec<Span> {
             close(&mut block, start);
             continue;
         }
-        if is_delimiter(content) && has_partner(text, end, content) {
+        if is_delimiter(content) && has_partner(content, end) {
             close(&mut block, start);
             delimiter = Some(content);
             block = Some((start, false));
@@ -323,13 +329,6 @@ fn is_delimiter(line: &str) -> bool {
     let is_mark = matches!(first, '-' | '.' | '+' | '/' | '*' | '_');
     (line.len() >= 4 && is_mark && line.trim_start_matches(first).is_empty())
         || fence_mark(line).is_some()
-}
-
-fn has_partner(text: &str, from: usize, mark: &str) -> bool {
-    text.get(from..)
-        .unwrap_or("")
-        .lines()
-        .any(|line| line.trim_end() == mark)
 }
 
 #[cfg(test)]

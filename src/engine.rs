@@ -892,11 +892,9 @@ fn cached_check(
         .map_err(|error| crate::skipped::read_error(path, &error))
         .ok()?;
     let file = plan.for_file(rel);
-    let is_oversized =
-        state.len > file.options.max_bytes && file.level("max-file-size") != Severity::Off;
     let mut analyzed = None;
-    let found = if is_oversized {
-        file.oversized(rel, state.len)
+    let found = if let Some(oversized) = file.oversized(rel, state.len) {
+        vec![oversized]
     } else {
         results.get_or_compute_known(path, rel, &state, |bytes| {
             let diagnostics = bytes.and_then(decode).map_or_else(Vec::new, |text| {
@@ -926,10 +924,11 @@ fn cached_check(
 }
 
 impl FilePlan<'_> {
-    fn oversized(&self, rel: &str, len: u64) -> Vec<Diagnostic> {
-        vec![Diagnostic {
+    fn oversized(&self, rel: &str, len: u64) -> Option<Diagnostic> {
+        let severity = self.level("max-file-size");
+        (len > self.options.max_bytes && severity != Severity::Off).then(|| Diagnostic {
             rule: "max-file-size".to_owned(),
-            severity: self.level("max-file-size"),
+            severity,
             path: rel.to_owned(),
             line: 1,
             column: 1,
@@ -938,7 +937,7 @@ impl FilePlan<'_> {
             message: format!("{len} bytes, budget is {}", self.options.max_bytes),
             source: None,
             fixable: false,
-        }]
+        })
     }
 
     fn fix(
@@ -958,8 +957,12 @@ impl FilePlan<'_> {
         if let Some((updated, left)) = self.fixed(rel, &text, &found) {
             match overwrite(path, &text, &updated) {
                 Ok(()) => {
+                    let oversized = self.oversized(rel, updated.len() as u64);
                     return Some(FileResult {
-                        diagnostics: to_diagnostics(rel, &updated, left),
+                        diagnostics: oversized.map_or_else(
+                            || to_diagnostics(rel, &updated, left),
+                            |found| vec![found],
+                        ),
                         fixes: wanted_fixes(&text, &found).len(),
                         unsaved,
                     });
@@ -1155,8 +1158,11 @@ pub(crate) fn preview_fix(path: &Path, rel: &str, plan: &Plan) -> Option<(String
     if skip_by_name(rel) {
         return None;
     }
-    let text = std::fs::read_to_string(path).ok()?;
+    let text = decode(read_bytes(path)?)?;
     let plan = plan.for_file(rel);
+    if plan.oversized(rel, text.len() as u64).is_some() {
+        return None;
+    }
     let found = plan.analyze(rel, &text);
     let (updated, _) = plan.fixed(rel, &text, &found)?;
     Some((text, updated))

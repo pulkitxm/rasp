@@ -210,6 +210,101 @@ fn values_in_prose_are_kept_and_reported() {
 }
 
 #[test]
+fn values_behind_a_regex_and_in_page_text_are_kept_and_reported() {
+    let found = changed(&[
+        (
+            "a.vue",
+            "<script>if (a) /`/.test(x); const z = `a  \nb`;</script>\n",
+        ),
+        (
+            "a.html",
+            "<script>if (a) /`/.test(x); const z = `a  \nb`;</script>\n",
+        ),
+        (
+            "a.astro",
+            "---\nif (a) /`/.test(x); const z = `a  \nb`;\n---\n",
+        ),
+        (
+            "a.svelte",
+            "<script>if (a) /'/.test(x); const z = '// a @ b';</script>\n",
+        ),
+        (
+            "a.svelte",
+            "<script>if (a) /[/*]/.test(x); const z = `a  \nb`; /* */</script>\n",
+        ),
+        (
+            "a.ts",
+            "if (a) /\"/.test(x); const u = \"http://b @ c\"; let let = ;\n",
+        ),
+        (
+            "a.php",
+            "<script>if (a) /`/.test(x); const z = `a  \nb`;</script><?php f();\n",
+        ),
+        ("a.vue", "<p>`</p><p>{{ `a  \nb` }}</p>\n"),
+        ("a.svelte", "<p>it`s</p>\n{@html `a  \nb`}\n"),
+        ("a.ps1", "$a = \u{201c}x # c @ d\u{201d}\n"),
+        ("a.ps1", "$a = \u{201c}x  \ny\u{201d}\n"),
+        ("a.ps1", "$a = \u{2018}x  \ny\u{2019}\n"),
+    ]);
+    assert!(found.is_empty(), "{}", found.concat());
+}
+
+#[test]
+fn comments_that_a_program_reads_are_kept_and_reported() {
+    let found = changed(&[
+        (
+            "a.go",
+            "package a\n\n//go:embed \"x @ y.txt\"\nvar a string\n",
+        ),
+        ("a.go", "package a\n\n//go:generate echo \"a @ b\"\n"),
+        (
+            "a.go",
+            "package a\n\n// char *s = X(a @ b);\nimport \"C\"\n",
+        ),
+        (
+            "a_test.go",
+            "package a\n\nfunc ExampleA() {\n\tA()\n\t// Output: a @ b\n}\n",
+        ),
+        ("a.sql", "/*!50001 SELECT 'x @ y' */;\n"),
+        ("a.js", "import(/* webpackChunkName: \"a @ b\" */ './a');\n"),
+        ("a.ts", "/// <reference path=\"a @ b.ts\" />\n"),
+        (
+            "a.rs",
+            "/// ```\n/// assert_eq!(f(), \"x @ y\");\n/// ```\nfn f() {}\n",
+        ),
+        (
+            "a.php",
+            "<?php\n/** @Route(\"/a @ b\") */\nfunction a() {}\n",
+        ),
+        ("a.py", "# /// script\n# description = \"a @ b\"\n# ///\n"),
+        ("a.sh", "#!/bin/sh\n# a @ b\nsed -n 2p \"$0\"\n"),
+        (
+            "Makefile",
+            "help: ## a @ b\n\t@grep '##' $(MAKEFILE_LIST)\n",
+        ),
+    ]);
+    assert!(found.is_empty(), "{}", found.concat());
+}
+
+#[test]
+fn the_report_after_a_fix_is_the_report_of_the_next_run() {
+    let dir = tempfile::tempdir().unwrap();
+    let rules = "[rules]\nmax-file-size = { level = \"error\", max_bytes = 20 }\n";
+    std::fs::write(dir.path().join("rasp.toml"), rules).unwrap();
+    std::fs::write(dir.path().join("a.txt"), "a".repeat(20)).unwrap();
+    let first = check_fix(dir.path());
+    let second = check_fix(dir.path());
+    assert!(
+        first.contains("a.txt:1:1: error [max-file-size] 21 bytes"),
+        "{first}"
+    );
+    assert!(
+        second.contains("a.txt:1:1: error [max-file-size] 21 bytes"),
+        "{second}"
+    );
+}
+
+#[test]
 fn custom_rules_and_runs_from_inside_leave_recorded_folders_alone() {
     let dir = tempfile::tempdir().unwrap();
     std::fs::create_dir_all(dir.path().join(".git")).unwrap();
@@ -229,6 +324,11 @@ fn custom_rules_and_runs_from_inside_leave_recorded_folders_alone() {
 
 #[test]
 fn hostile_repeats_take_linear_time() {
+    let fences: String = (0..90_000).map(|n| format!("```{n}\n")).collect();
+    let dashes = format!("// a{} b\n", "\u{2014}".repeat(260_000));
+    let returns = format!("a{}\n", "\r".repeat(799_990));
+    let repeated = |part: &str| part.chars().cycle().take(800_000).collect::<String>();
+    let mut cases = vec![("a.txt", fences), ("a.rs", dashes), ("a.txt", returns)];
     for (name, part) in [
         ("a.txt", "  \r"),
         ("a.yaml", "\"b\":\"c\","),
@@ -237,23 +337,32 @@ fn hostile_repeats_take_linear_time() {
         ("a.svelte", "<script></script>"),
         ("a.md", "](`a` "),
         ("a.php", "<?php\n$a = <<<A\nb\nA;\n?>\n"),
+        ("a.php", "<?php ?>"),
+        ("a.vue", "<script>a()/"),
         ("a.groovy", "/${"),
         ("a.txt", "----\n"),
         ("a.md", "<pre"),
     ] {
-        let time = |size: usize| {
+        cases.push((name, repeated(part)));
+    }
+    for (name, text) in cases {
+        let time = |text: &str| {
             let dir = tempfile::tempdir().unwrap();
-            let text: String = part.chars().cycle().take(size).collect();
+            let rules = "[rules]\nno-crlf = \"error\"\n";
+            std::fs::write(dir.path().join("rasp.toml"), rules).unwrap();
             std::fs::write(dir.path().join(name), text).unwrap();
             let started = std::time::Instant::now();
             drop(check_fix(dir.path()));
             started.elapsed().as_secs_f64()
         };
-        let small = time(100_000);
-        let large = time(800_000);
+        let part: String = text.chars().take(100_000).collect();
+        let small = time(&part);
+        let large = time(&text).min(time(&text));
+        let start: String = part.chars().take(24).collect();
+        println!("{name} {start:?} {small:.2} {large:.2}");
         assert!(
-            large < 24.0_f64.mul_add(small, 20.0),
-            "{name} {part:?}: {small:.2}s, then {large:.2}s"
+            large < 24.0_f64.mul_add(small, 3.0),
+            "{name} {start:?}: {small:.2}s, then {large:.2}s"
         );
     }
 }

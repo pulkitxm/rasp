@@ -4,7 +4,7 @@ use std::sync::LazyLock;
 use aho_corasick::{AhoCorasick, MatchKind};
 use regex::Regex;
 
-use crate::comments::{self, Lexed};
+use crate::comments::{self, Comment, Lexed};
 use crate::config::{Config, Preset, RuleSetting};
 use crate::diagnostic::{Finding, Severity};
 use crate::kept_spaces::{
@@ -19,6 +19,7 @@ pub(crate) struct FileCtx<'a> {
     pub(crate) text: &'a str,
     pub(crate) lang: Lang,
     lexed: OnceCell<Lexed>,
+    reads_comments: OnceCell<bool>,
     places: OnceCell<Places<'a>>,
 }
 
@@ -29,6 +30,7 @@ impl<'a> FileCtx<'a> {
             text,
             lang,
             lexed: OnceCell::new(),
+            reads_comments: OnceCell::new(),
             places: OnceCell::new(),
         }
     }
@@ -353,9 +355,52 @@ pub(crate) fn no_comments(ctx: &FileCtx<'_>, options: &Options, out: &mut Vec<Fi
     }
 }
 
+static READS_ITSELF: LazyLock<Option<Regex>> = LazyLock::new(|| {
+    Regex::new(r"\b(?:sed|grep|awk|cat|head|tail|cut)\b[^\n]*(?:\$\{?0|BASH_SOURCE)").ok()
+});
+
+fn is_read_by_a_program(ctx: &FileCtx<'_>, comment: &Comment, at: usize) -> bool {
+    let is_read_whole = *ctx.reads_comments.get_or_init(|| match ctx.lang {
+        Lang::Go => {
+            ctx.text.contains("import \"C\"")
+                || (ctx.path.ends_with("_test.go") && ctx.text.contains("utput:"))
+        }
+        Lang::Shell => READS_ITSELF
+            .as_ref()
+            .is_some_and(|regex| regex.is_match(ctx.text)),
+        Lang::Makefile => ctx.text.contains("MAKEFILE_LIST"),
+        _ => false,
+    });
+    is_read_whole || directive(&comment.body) || is_quoted_in(ctx.text, comment, at)
+}
+
+fn is_quoted_in(text: &str, comment: &Comment, at: usize) -> bool {
+    const LONGEST_QUOTE: usize = 1000;
+    let before = text
+        .get(comment.start..at)
+        .unwrap_or("")
+        .bytes()
+        .rev()
+        .take(LONGEST_QUOTE)
+        .take_while(|byte| *byte != b'\n')
+        .filter(|byte| *byte == b'"')
+        .count()
+        % 2;
+    let after = text
+        .get(at..comment.end)
+        .unwrap_or("")
+        .bytes()
+        .take(LONGEST_QUOTE)
+        .take_while(|byte| *byte != b'\n')
+        .filter(|byte| *byte == b'"')
+        .count();
+    before == 1 && after > 0
+}
+
 const EM_DASH: &str = "\u{2014}";
 
 fn between_words(text: &str, from: usize, start: usize, end: usize) -> bool {
+    const LONGEST_ASIDE: usize = 1000;
     const QUOTES: [char; 5] = ['"', '\'', '`', '(', ')'];
     let before = text.get(from..start).unwrap_or("");
     let after = text.get(end..).unwrap_or("");
@@ -365,10 +410,12 @@ fn between_words(text: &str, from: usize, start: usize, end: usize) -> bool {
         && before
             .chars()
             .rev()
+            .take(LONGEST_ASIDE)
             .take_while(is_inside)
             .any(char::is_alphanumeric)
         && after
             .chars()
+            .take(LONGEST_ASIDE)
             .take_while(is_inside)
             .any(char::is_alphanumeric)
 }
@@ -383,10 +430,10 @@ pub(crate) fn no_em_dash(ctx: &FileCtx<'_>, out: &mut Vec<Finding>) {
     for at in found {
         let end = at + EM_DASH.len();
         let fixable = match places.at(at) {
-            Place::Comment => {
-                let from = places.comment(at).map_or(0, |comment| comment.start);
-                between_words(ctx.text, from, at, end)
-            }
+            Place::Comment => places.comment(at).is_some_and(|comment| {
+                !is_read_by_a_program(ctx, comment, at)
+                    && between_words(ctx.text, comment.start, at, end)
+            }),
             Place::Prose => between_words(ctx.text, 0, at, end),
             Place::Code | Place::Value => false,
         };
@@ -683,7 +730,10 @@ pub(crate) fn invisible_unicode(ctx: &FileCtx<'_>, out: &mut Vec<Finding>) {
                 .find(|&(_, next)| !is_invisible(next))
                 .map_or((ctx.text.len(), None), |(by, next)| (end + by, Some(next)));
         }
-        let fixable = match ctx.places().at(at) {
+        let places = ctx.places();
+        let is_read = |comment| is_read_by_a_program(ctx, comment, at);
+        let fixable = match places.at(at) {
+            Place::Comment if places.comment(at).is_some_and(is_read) => false,
             Place::Comment | Place::Prose => !holds_apart(last_visible, next_visible.1),
             Place::Code => !may_be_in_a_name(ctx.lang, c),
             Place::Value => false,
@@ -849,12 +899,14 @@ pub(crate) fn no_crlf(ctx: &FileCtx<'_>, out: &mut Vec<Finding>) {
         return;
     }
     for at in memchr::memmem::find_iter(ctx.text.as_bytes(), b"\r\n") {
+        let returns = ctx.text.get(..=at).unwrap_or("");
+        let start = returns.trim_end_matches('\r').len();
         let finding = Finding::new(at, at + 2, "CRLF line ending");
         out.push(
             if !reads_crlf_as_lf(ctx.lang) && ctx.places().keep_line_end(at) {
                 finding
             } else {
-                finding.with_fix("\n")
+                finding.with_span_fix(start, at + 2, "\n")
             },
         );
     }

@@ -20,13 +20,14 @@ const guide: CommandGuide = {
         "Each file is read once, matched to a language by its name, and every enabled rule runs on it. Some rules only apply to some files: `json-syntax` to JSON, `toml-syntax` to TOML, `debug-leftovers` to JavaScript, TypeScript, Vue, Svelte, Astro, Python, Rust and Ruby, and `no-smart-quotes` to code. A file larger than the `max-file-size` budget is reported once and skipped by the other rules. With that rule off, the other rules read files of any size. `lockfile-conflict` looks at the whole file list once.",
         "With `--fix`, rasp applies every safe fix to the file, runs the rules again until none is left to apply, writes the file once and reports what remains. A line with a `rasp-ignore` comment keeps the problems it names. Fixes never overlap: when two fixes touch the same text, one wins and the other rule looks at the new text. The `replace` of a custom rule is applied once per run, in the order of the rules.",
         { h3: "What a fix never touches" },
-        "A fix never changes a value that a program reads. A problem inside such a value is reported and left for you:",
+        "A fix never changes a value that a program reads. A problem inside such a value is reported and left for you. Only the `replace` of a custom rule is applied wherever its pattern matches.",
         {
           list: [
+            "A comment that a program reads, such as `//go:embed`, `webpackChunkName`, a doctest string or the `## help` text of a Makefile.",
             "Text in a string, a heredoc, a YAML block, an XML element or a code example in Markdown.",
             "A file of a kind rasp does not know, such as `.properties` or `.env`.",
-            "A file in Lua, Dart, Scala, Groovy, Erlang, Elixir, Lisp, Nim, Julia, R, CMake, GraphQL, Zig, Haskell, fish or INI that holds a string over several lines, or anything else that rasp cannot read with certainty. In these languages only a comment on its own line is changed.",
-            "Recorded data: every file in a folder named `fixtures`, `__fixtures__`, `testdata`, `test-data`, `test_data`, `snapshots`, `__snapshots__`, `golden`, `goldens`, `expected`, `baseline` or `baselines`, in any letter case, and files such as `a.approved.txt`, `a.verified.txt`, `a.received.txt`, `a.expected.txt` and `a.golden.txt`. The `replace` of a custom rule leaves them alone too.",
+            "A file in Lua, Dart, Scala, Groovy, Erlang, Elixir, Lisp, Nim, Julia, R, CMake, GraphQL, Zig, Haskell, fish or INI that holds a string over several lines, or anything else that rasp cannot read with certainty. In these languages an em-dash or an invisible character is changed only in a comment on its own line.",
+            "Recorded data: every file in a folder named `fixtures`, `__fixtures__`, `testdata`, `test-data`, `test_data`, `snapshots`, `__snapshots__`, `golden`, `goldens`, `expected`, `baseline` or `baselines`, in any letter case, and files such as `a.approved.txt`, `a.verified.txt`, `a.received.txt`, `a.expected.txt` `a.snap.json` and `a.golden.txt`. The `replace` of a custom rule leaves them alone too.",
           ],
         },
         "Results are kept per file in the [result cache](/docs/performance/#the-result-cache), so files that did not change since the last run with the same config are not checked again. On a large project, also scope runs with `--changed` or `--staged`.",

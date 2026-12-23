@@ -176,13 +176,16 @@ impl<'a> Places<'a> {
             Place::Value
         };
         let (mut lexed, markup_text) = parsed.unwrap_or_else(|| (ctx.lexed().clone(), Vec::new()));
+        if lang == Lang::Php {
+            let page = page_around_php(text);
+            lexed.strings.extend(page.strings);
+            lexed.is_doubtful |= page.is_doubtful;
+        }
         if lexed.is_doubtful {
             return Self::unknown(text);
         }
-        match lang {
-            Lang::Php => lexed.strings.extend(page_around_php(text)),
-            Lang::Makefile => lexed.strings.extend(makefile_values(text)),
-            _ => {}
+        if lang == Lang::Makefile {
+            lexed.strings.extend(makefile_values(text));
         }
         crate::quoting::join(&mut lexed.strings);
         Self {
@@ -195,22 +198,27 @@ impl<'a> Places<'a> {
     fn of_page(text: &'a str, lang: Lang) -> Self {
         let mut lexed = comments::lex(text, lang);
         if lang == Lang::Html {
-            lexed.strings = comments::lex(text, Lang::Vue).strings;
+            let page = comments::lex(text, Lang::Vue);
+            lexed.strings = page.strings;
+            lexed.is_doubtful = page.is_doubtful;
+        }
+        if lexed.is_doubtful {
+            return Self::unknown(text);
         }
         let mut scripts = comments::script_blocks(text);
         crate::quoting::join(&mut scripts);
-        let is_in_script = |&(start, _): &(usize, usize)| is_within(&scripts, start);
         lexed.strings.extend(elements(text));
         lexed
             .strings
             .extend(crate::markup::scan(text, true).attributes);
         if lang != Lang::Html {
-            let templates = TEMPLATE.iter().flat_map(|regex| regex.find_iter(text));
-            lexed.strings.extend(
-                templates
-                    .map(|found| (found.start(), found.end()))
-                    .filter(|found| !is_in_script(found)),
-            );
+            let is_on_page = |at: &usize| !is_within(&scripts, *at);
+            let ticks = || memchr::memchr_iter(b'`', text.as_bytes());
+            let first = ticks().find(is_on_page);
+            let last = ticks().rev().find(is_on_page);
+            lexed
+                .strings
+                .extend(first.zip(last).filter(|(first, last)| first < last));
         }
         crate::quoting::join(&mut lexed.strings);
         let may_hold_markup = |&(start, end): &(usize, usize)| {
@@ -359,22 +367,26 @@ static ELEMENT: LazyLock<Option<Regex>> = LazyLock::new(|| {
     .ok()
 });
 
-static TEMPLATE: LazyLock<Option<Regex>> = LazyLock::new(|| Regex::new("(?s)`[^`]*`").ok());
-
 static ASSIGNMENT: LazyLock<Option<Regex>> = LazyLock::new(|| {
     Regex::new(r"^(?: *(?:export|override|private|unexport) +)*[^\t#=][^#=]*=|^\t\s*(?:(?:export|override|private) +)*[\w.-]+\s*(?:[:?+!]*=\s|:=)").ok()
 });
 
-fn page_around_php(text: &str) -> Vec<(usize, usize)> {
+fn page_around_php(text: &str) -> Lexed {
     let page = crate::markup::scan(text, true);
     let is_php = |start: usize| is_within(&page.instructions, start);
     let mut found = page.attributes;
-    let scripts = comments::lex(text, Lang::Vue).strings;
-    found.extend(scripts.into_iter().filter(|&(start, _)| !is_php(start)));
+    let scripts = comments::lex(text, Lang::Vue);
+    found.extend(
+        scripts
+            .strings
+            .into_iter()
+            .filter(|&(start, _)| !is_php(start)),
+    );
     found.extend(page.instructions.iter().filter_map(|&(_, end)| {
         let rest = text.get(end..)?;
-        let line = rest.split('\n').next()?;
-        (!line.is_empty() && line.trim().is_empty()).then_some((end, end + line.len() + 1))
+        let blank = rest.len() - rest.trim_start_matches([' ', '\t', '\r']).len();
+        let is_whole = matches!(rest.as_bytes().get(blank), Some(b'\n') | None);
+        (blank > 0 && is_whole).then_some((end, end + blank + 1))
     }));
     found.extend(elements(text).filter(|&(start, _)| !is_php(start)));
     let closed = page.instructions.last().map(|&(_, end)| end);
@@ -384,7 +396,11 @@ fn page_around_php(text: &str) -> Vec<(usize, usize)> {
             .map(|end| (text.trim_end().len().max(end), text.len()))
             .filter(|(start, end)| start < end),
     );
-    found
+    Lexed {
+        strings: found,
+        is_doubtful: scripts.is_doubtful,
+        ..Lexed::default()
+    }
 }
 
 fn makefile_values(text: &str) -> Vec<(usize, usize)> {
