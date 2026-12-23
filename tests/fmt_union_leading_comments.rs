@@ -70,6 +70,46 @@ let short: /* a */ A | B;
 function inline(a: /* a */ A | B): /* b */ C | D {}
 ";
 
+const PARENTHESES: &str = "type A1 = C & (// a
+  /* b */ A | B);
+type A2 = C & (/* a */
+  /* b */ FirstVeryLongTypeName | SecondVeryLongTypeName | ThirdVeryLongTypeName) & D;
+type A3 = C & (// a
+  // c
+  /* b */ { a: 1 } | null);
+type A4 = C & (// a
+  /*
+   * b
+   */ A | B);
+type A5 = Z | (C & (// a
+  /* b */ A | B));
+type A6 = C &
+  // a
+  (A | B);
+let a7: C & (// a
+  /* b */ A | B);
+";
+
+const IN_UNION: &str = "type A1 = Z | (// a
+  /* b */ A | B);
+type A2 = Z | (// a
+  // c
+  /* b */ A | B) | Y;
+type A3 = Z | (/* a */
+  /* b */ { a: 1 } | null);
+";
+
+const IN_UNION_FORMATTED: &str = "type A1 =
+  | Z // a
+  | (/* b */ A | B);
+type A2 =
+  | Z // a
+  // c
+  | (/* b */ A | B)
+  | Y;
+type A3 = Z /* a */ | (/* b */ { a: 1 } | null);
+";
+
 #[test]
 fn a_block_comment_after_a_line_comment_is_printed_once_before_the_union() {
     assert_matches_prettier("found.ts", FUZZ_FIND);
@@ -84,6 +124,21 @@ fn the_comments_before_the_first_member_of_an_alias_stay_in_order() {
 #[test]
 fn the_comments_before_a_union_stay_in_place_in_every_type_position() {
     assert_matches_prettier("positions.ts", POSITIONS);
+}
+
+#[test]
+fn the_comments_inside_the_parentheses_of_a_union_stay_there() {
+    assert_matches_prettier("parentheses.ts", PARENTHESES);
+}
+
+#[test]
+fn a_comment_in_the_parentheses_of_a_member_stays_with_it() {
+    let rasp = std::path::Path::new(env!("CARGO_BIN_EXE_rasp"));
+    for source in [IN_UNION, IN_UNION_FORMATTED] {
+        let output = prettier::format_stdin(rasp, &["fmt"], "members.ts", source);
+        assert_eq!(output.status.code(), Some(0));
+        assert_eq!(String::from_utf8_lossy(&output.stdout), IN_UNION_FORMATTED);
+    }
 }
 
 #[test]

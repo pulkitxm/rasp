@@ -1541,7 +1541,8 @@ fn write_import_modifiers<'a>(
             vec![]
         } else {
             comments
-                .iter_before(href_start)
+                .take_before(href_start)
+                .iter()
                 .map(|&comment| FormatCommentBeforeContent::new(comment, BlockCommentAfter::None))
                 .collect()
         };
@@ -1549,11 +1550,7 @@ fn write_import_modifiers<'a>(
         let word_count = leads.len() + 1 + first_group.len();
         let words = format_with(move |f: &mut CssFormatter<'_, 'a>| {
             let href = format_with(move |f: &mut CssFormatter<'_, 'a>| {
-                if has_leads {
-                    f.context().comments().take_before(href_start);
-                } else {
-                    value::flush_value_comments(href_start, f);
-                }
+                value::flush_value_comments(href_start, f);
                 write_import_href(&import.href, f);
             });
             let mut head: Vec<&dyn Format<'a, CssFormatContext<'a>>> = Vec::new();

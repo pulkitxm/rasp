@@ -16,8 +16,8 @@ permissions:
   contents: read
 
 concurrency:
-  group: fuzz-${{ github.event_name }}-${{ github.ref }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  group: fuzz-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: true
 
 env:
   CARGO_TERM_COLOR: always
@@ -41,7 +41,7 @@ jobs:
         env:
           RASP_FUZZ_MINUTES: 10
           PROPTEST_RNG_SEED: ${{ github.run_id }}
-        run: cargo test --locked --test fuzz_fmt -- --nocapture --skip python --skip notebook --skip sql
+        run: cargo test --locked --test fuzz_fmt -- --skip python --skip notebook --skip sql
       - name: Format random files with a new seed
         if: github.event_name != 'pull_request'
         env:

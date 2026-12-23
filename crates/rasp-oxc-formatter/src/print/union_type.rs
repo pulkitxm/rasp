@@ -108,7 +108,7 @@ impl<'a> FormatWrite<'a> for AstNode<'_, 'a, TSUnionType<'a>> {
         // yet reformats that own output into the canonical form above;
         // we normalize directly to the fixed point.
         //
-        // Only comments that END their source line stay before the `|`:
+        // Only comments up to the last one that ENDS its source line (or spans lines after it) stay before the `|`:
         // moving one would force a break between the `|` and its member.
         // ```ts
         // type X = /* c */
@@ -129,6 +129,7 @@ impl<'a> FormatWrite<'a> for AstNode<'_, 'a, TSUnionType<'a>> {
         let comment_info = LeadingCommentsInfo::from_comments(leading_comments, f.source_text());
         // The inline ones stay unprinted for the first member's own leading pass,
         // inside its `align(2)` like every other member's (a multi-line comment re-aligns under its `/*`).
+        // All-or-nothing under a conditional type: one line-ending comment keeps the whole list before the `|`.
         let before_pipe_comments =
             if matches!(union_type_at_top.parent(), AstNodes::TSConditionalType(_))
                 && comment_info.has_end_of_line_comment
@@ -367,10 +368,15 @@ pub fn comments_before_first_pipe(comments: &[Comment]) -> &[Comment] {
     if !comments.iter().any(Comment::followed_by_newline) {
         return &[];
     }
-    let last = comments
+    &comments[..comments.len() - trailing_inline_len(comments)]
+}
+
+pub fn trailing_inline_len(comments: &[Comment]) -> usize {
+    comments
         .iter()
-        .rposition(|comment| comment.followed_by_newline() || comment.is_multiline_block());
-    &comments[..last.map_or(0, |last| last + 1)]
+        .rev()
+        .take_while(|comment| !comment.followed_by_newline() && !comment.is_multiline_block())
+        .count()
 }
 
 /// A trailing (same-line start) jsdoc comment that ends its source line;
@@ -651,7 +657,13 @@ fn format_union_types<'a>(
             // only its trailing-comment printer preserves the empty line (`printTrailingComment`),
             // and this comment attaches as trailing there, leading in binary-like chains.
             if f.comments().has_leading_own_line_comment(next_node_span.start) {
-                let comments = f.context().comments().comments_before(next_node_span.start);
+                let mut comments = f.context().comments().comments_before(next_node_span.start);
+                if node_iter.peek().is_some_and(|next| {
+                    union_prints_itself(next.as_ref(), f.comments()) && next.needs_parentheses(f)
+                }) {
+                    let outside_len = outer_leading_comments_len(comments, next_node_span.start, f);
+                    comments = &comments[..outside_len];
+                }
                 let format_comments = FormatTrailingComments::Comments(comments);
                 if has_leading_comment {
                     write!(f, [align(2, &format_comments)]);

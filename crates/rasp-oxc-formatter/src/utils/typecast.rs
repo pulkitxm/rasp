@@ -38,7 +38,7 @@ use crate::{
         prelude::*,
         trivia::{FormatLeadingComments, format_leading_comments, format_trailing_comments},
     },
-    print::write_comments_before_closing_paren,
+    print::{trailing_inline_len, write_comments_before_closing_paren},
     utils::{
         format_node_without_trailing_comments::format_content_without_comments_after,
         suppressed::FormatSuppressedNode,
@@ -415,7 +415,8 @@ pub fn format_outer_leading_comments_and_open_paren(
 }
 
 /// How many of a node's leading comments (in source order, up to `start`) print outside its kept parentheses:
-/// up to the last one with a `(` after it, then the own-line ones following them.
+/// up to the last one with a `(` after it, then the own-line ones following them
+/// (after an inline one inside, printed or not, those that end a line or span several).
 pub fn outer_leading_comments_len(
     leading: &[Comment],
     start: u32,
@@ -428,10 +429,33 @@ pub fn outer_leading_comments_len(
             outside_len = index + 1;
         }
     }
+    if outside_len == 0 && follows_inline_comment(leading, f) {
+        return leading.len() - trailing_inline_len(leading);
+    }
     while leading.get(outside_len).is_some_and(Comment::preceded_by_newline) {
         outside_len += 1;
     }
     outside_len
+}
+
+fn follows_inline_comment(leading: &[Comment], f: &JsFormatter<'_, '_>) -> bool {
+    let Some(first) = leading.first() else {
+        return false;
+    };
+    let mut gap_end = first.span.start;
+    f.context()
+        .comments()
+        .all_comments_before(gap_end)
+        .iter()
+        .rev()
+        .take_while(|comment| {
+            let is_adjacent = f
+                .source_text()
+                .all_bytes_match(comment.span.end, gap_end, |b| b.is_ascii_whitespace());
+            gap_end = comment.span.start;
+            is_adjacent
+        })
+        .any(|comment| !comment.preceded_by_newline())
 }
 
 /// What the source between a cast comment and the node start contains.

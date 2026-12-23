@@ -1,4 +1,5 @@
 use std::collections::HashSet;
+use std::io::Write as _;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::LazyLock;
@@ -367,11 +368,13 @@ fn fuzz(language: &Language) {
         );
         rounds += 1;
     }
-    eprintln!(
+    writeln!(
+        std::io::stderr(),
         "{}: {rounds} rounds of {CASES_PER_ROUND} batches in {} s, first seed {first_seed}",
         language.extension,
         start.elapsed().as_secs()
-    );
+    )
+    .unwrap_or_else(|error| panic!("{error}"));
 }
 
 fn time_limit() -> Option<Duration> {
@@ -379,12 +382,13 @@ fn time_limit() -> Option<Duration> {
     let minutes: u64 = minutes
         .parse()
         .unwrap_or_else(|error| panic!("{MINUTES}={minutes}: {error}"));
+    assert!(minutes > 0, "{MINUTES} must be at least 1");
     Some(Duration::from_secs(minutes * 60))
 }
 
-fn run_cases(language: &Language, seeds: &[&str], names: &[String], cases: u32, seed: u64) {
+fn run_cases(language: &Language, seeds: &[&str], names: &[String], cases_per_run: u32, seed: u64) {
     let config = Config {
-        cases: cases.div_ceil(if language.extension == "sql" { 10 } else { 1 }),
+        cases: cases_per_run.div_ceil(if language.extension == "sql" { 10 } else { 1 }),
         rng_seed: RngSeed::Fixed(seed),
         failure_persistence: None,
         max_shrink_iters: 2000,
@@ -401,8 +405,11 @@ fn run_cases(language: &Language, seeds: &[&str], names: &[String], cases: u32, 
             Ok(Some((_, message))) | Err(message) => Err(TestCaseError::fail(message)),
         }
     });
+    let again = format!(
+        "again: PROPTEST_CASES={cases_per_run} PROPTEST_RNG_SEED={seed} cargo test --test fuzz_fmt"
+    );
     let Err(TestError::Fail(reason, cases)) = outcome else {
-        outcome.unwrap_or_else(|error| panic!("{error}"));
+        outcome.unwrap_or_else(|error| panic!("{error}\n{again}"));
         return;
     };
     let sources: Vec<String> = cases
@@ -413,7 +420,7 @@ fn run_cases(language: &Language, seeds: &[&str], names: &[String], cases: u32, 
         .iter()
         .find(|source| failure(&names[0], source).is_some());
     let Some(source) = failing else {
-        panic!("{reason}\nonly these files together: {sources:?}");
+        panic!("{reason}\nonly these files together: {sources:?}\n{again}");
     };
     let (source, message) = smallest(&names[0], source);
     let directory = Path::new(env!("CARGO_TARGET_TMPDIR")).join("fuzz");
@@ -421,7 +428,7 @@ fn run_cases(language: &Language, seeds: &[&str], names: &[String], cases: u32, 
     let path = directory.join(format!("found.{}", language.extension));
     std::fs::write(&path, source).unwrap_or_else(|error| panic!("{error}"));
     panic!(
-        "{message}\nseed {seed}, saved as {}, keep it in {SAVED} once it is fixed",
+        "{message}\n{again}\nsaved as {}, keep it in {SAVED} once it is fixed",
         path.display()
     );
 }
