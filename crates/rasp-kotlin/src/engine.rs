@@ -900,7 +900,7 @@ mod tests {
             Err(Limit::Time)
         );
         assert_eq!(
-            compare(budget(None, Some(bytes * 3 / 2))),
+            compare(budget(None, Some(bytes + bytes.div_ceil(2)))),
             Err(Limit::Memory)
         );
     }
