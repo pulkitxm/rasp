@@ -16,11 +16,14 @@ case "$1 $2" in
 esac
 "#;
 
+const TOOLS: &str = "../tools";
+const READ_ONLY: &str = "../home/tools";
+
 fn write(path: &Path, text: &str) {
     std::fs::write(path, text).unwrap_or_else(|error| panic!("{error}"));
 }
 
-fn rasp(root: &Path, path: &str, files: usize, args: &[&str]) -> Output {
+fn rasp(root: &Path, path: &str, tools: &str, files: usize, args: &[&str]) -> Output {
     let buf = root.join("buf");
     write(&buf, BUF);
     std::fs::set_permissions(&buf, std::fs::Permissions::from_mode(0o755))
@@ -39,7 +42,7 @@ fn rasp(root: &Path, path: &str, files: usize, args: &[&str]) -> Output {
         .env("PATH", path)
         .env("HOME", root.join("home"))
         .env("RASP_BUF", &buf)
-        .env("RASP_TOOLS_DIR", root.join("tools"))
+        .env("RASP_TOOLS_DIR", tools)
         .env("RASP_CACHE_DIR", root.join("cache"))
         .env("NO_COLOR", "1")
         .env_remove("XDG_CACHE_HOME")
@@ -57,9 +60,9 @@ fn text(output: &Output) -> String {
     )
 }
 
-fn formats_without_a_diff_program(files: usize) {
+fn formats_without_a_diff_program(files: usize, tools: &str) {
     let dir = tempfile::tempdir().unwrap_or_else(|error| panic!("{error}"));
-    let output = rasp(dir.path(), "/nonexistent", files, &["fmt"]);
+    let output = rasp(dir.path(), "/nonexistent", tools, files, &["fmt"]);
     assert!(output.status.success(), "{}", text(&output));
     for index in 0..files {
         let formatted = std::fs::read_to_string(dir.path().join(format!("project/{index}.proto")))
@@ -70,18 +73,23 @@ fn formats_without_a_diff_program(files: usize) {
 
 #[test]
 fn a_proto_file_is_formatted_without_a_diff_program() {
-    formats_without_a_diff_program(1);
+    formats_without_a_diff_program(1, TOOLS);
 }
 
 #[test]
 fn many_proto_files_are_formatted_without_a_diff_program() {
-    formats_without_a_diff_program(3);
+    formats_without_a_diff_program(3, TOOLS);
+}
+
+#[test]
+fn proto_files_are_formatted_when_the_tools_folder_is_read_only() {
+    formats_without_a_diff_program(3, READ_ONLY);
 }
 
 #[test]
 fn proto_files_are_linted_without_a_writable_home() {
     let dir = tempfile::tempdir().unwrap_or_else(|error| panic!("{error}"));
     let path = std::env::var("PATH").unwrap_or_else(|error| panic!("{error}"));
-    let output = rasp(dir.path(), &path, 1, &["lint", "0.proto"]);
+    let output = rasp(dir.path(), &path, READ_ONLY, 1, &["lint", "0.proto"]);
     assert!(output.status.success(), "{}", text(&output));
 }

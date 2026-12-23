@@ -78,46 +78,53 @@ fn run(
 }
 
 fn settings(binary: &Path) -> Vec<(&'static str, PathBuf)> {
-    let installed = BUF.installed_path().ok();
-    let Some(own) = installed.as_deref().and_then(Path::parent) else {
-        return Vec::new();
-    };
+    let own = || own_folder().and_then(|folder| std::path::absolute(folder).ok());
     let mut settings = Vec::new();
-    settings.extend(path_with_diff(binary, &own.join("path")).map(|path| ("PATH", path)));
+    let mut path: Vec<PathBuf> = std::env::var_os("PATH")
+        .iter()
+        .flat_map(std::env::split_paths)
+        .collect();
+    let diff = format!("diff{}", std::env::consts::EXE_SUFFIX);
+    if !path.iter().any(|dir| dir.join(&diff).is_file())
+        && let Some(folder) = own().map(|own| own.join("path"))
+        && stand_in(binary, &folder, &diff).is_ok()
+    {
+        path.push(folder);
+        settings.extend(std::env::join_paths(path).map(|path| ("PATH", path.into())));
+    }
     if std::env::var_os("BUF_CACHE_DIR").is_none() {
         let user = etcetera::choose_base_strategy()
             .ok()
-            .map(|base| base.cache_dir().join("buf"));
+            .map(|base| base.cache_dir().join("buf"))
+            .filter(|dir| writable(dir));
         settings.extend(
-            user.into_iter()
-                .chain([own.join("cache")])
-                .find(|dir| writable(dir))
+            user.or_else(|| own().map(|own| own.join("cache")))
                 .map(|dir| ("BUF_CACHE_DIR", dir)),
         );
     }
     settings
 }
 
-fn path_with_diff(binary: &Path, folder: &Path) -> Option<PathBuf> {
-    let name = format!("diff{}", std::env::consts::EXE_SUFFIX);
-    let mut folders: Vec<PathBuf> = std::env::var_os("PATH")
-        .iter()
-        .flat_map(std::env::split_paths)
-        .collect();
-    if folders.iter().any(|dir| dir.join(&name).is_file()) {
-        return None;
-    }
-    if !folder.join(&name).is_file() {
-        stand_in(binary, folder, &name).ok()?;
-    }
-    folders.push(folder.to_path_buf());
-    std::env::join_paths(folders).ok().map(PathBuf::from)
+fn own_folder() -> Option<PathBuf> {
+    let installed = BUF.installed_path().ok();
+    let beside = installed.as_deref().and_then(Path::parent);
+    let cached = crate::cache::base_dir(Path::new("."))
+        .and_then(|results| Some(results.parent()?.join(format!("buf-{}", BUF.version))));
+    beside
+        .map(Path::to_path_buf)
+        .into_iter()
+        .chain(cached)
+        .find(|dir| writable(dir))
 }
 
 fn stand_in(binary: &Path, folder: &Path, name: &str) -> std::io::Result<()> {
-    std::fs::create_dir_all(folder)?;
     let target = folder.join(name);
-    if std::fs::hard_link(binary, &target).is_ok() || target.is_file() {
+    if target.is_file() {
+        return Ok(());
+    }
+    std::fs::create_dir_all(folder)?;
+    let binary = binary.canonicalize()?;
+    if std::fs::hard_link(&binary, &target).is_ok() || target.is_file() {
         return Ok(());
     }
     let staging = tempfile::tempdir_in(folder)?;
