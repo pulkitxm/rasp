@@ -245,6 +245,18 @@ impl Roots {
         self.graph(dir, files).files
     }
 
+    pub(super) fn belong_together(&self, one: &Path, other: &Path) -> bool {
+        let source_folder = |file: &Path| {
+            let source = self.read(file);
+            let package: PathBuf = source.package()?.split('.').collect();
+            let folder = file.parent().filter(|dir| dir.ends_with(&package))?;
+            let depth = package.components().count();
+            folder.ancestors().nth(depth).map(Path::to_path_buf)
+        };
+        let one_source = source_folder(one);
+        one.parent() == other.parent() || one_source.is_some() && one_source == source_folder(other)
+    }
+
     pub(super) fn contested(
         &self,
         dir: &Path,
@@ -455,6 +467,14 @@ impl Roots {
         }
         needs
     }
+}
+
+pub(super) fn every(dir: &Path) -> BTreeSet<PathBuf> {
+    super::paths(&[dir.to_path_buf()], |builder| {
+        _ = builder.standard_filters(false);
+    })
+    .filter(|file| is_proto(&file.to_string_lossy()))
+    .collect()
 }
 
 fn source_root(file: &Path, import: &str) -> PathBuf {

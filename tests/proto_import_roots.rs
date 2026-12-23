@@ -694,3 +694,107 @@ fn a_package_and_a_message_of_one_folder_with_one_name_are_named() {
         "{failed:?}"
     );
 }
+
+fn proto(package: &str, rest: &str) -> String {
+    format!("syntax = \"proto3\";\npackage {package};\n{rest}\n")
+}
+
+#[test]
+fn an_error_of_a_file_stays_when_it_imports_a_broken_file() {
+    let bad = proto("p.v1", "message Bad { reserved 5; int32 a = 5; }");
+    let user = proto(
+        "p.v1",
+        "import \"p/v1/bad.proto\";\nmessage Good { Bad bad = 1; int32 one = 2; int32 two = 2; }",
+    );
+    let (_dir, root) = project(&[("p/v1/bad.proto", &bad), ("p/v1/user.proto", &user)]);
+    for args in [".", "p/v1/user.proto"] {
+        let (code, found, _) = lint(&root, &[args]);
+        let errors = named(&found, "COMPILE");
+        assert!(errors.contains(&"p/v1/user.proto:4"), "{args} {found:?}");
+        assert_eq!(code, Some(1), "{args}");
+    }
+}
+
+#[test]
+fn a_name_that_two_files_of_one_folder_declare_is_an_error_for_one_file_too() {
+    let twice = proto("p.v1", "message D {}");
+    let (_dir, root) = project(&[("p/v1/one.proto", &twice), ("p/v1/two.proto", &twice)]);
+    let (code, found, _) = lint(&root, &["p/v1/one.proto"]);
+    assert_eq!(named(&found, "COMPILE"), ["p/v1/one.proto:3"]);
+    assert_eq!(code, Some(1));
+
+    let bad = proto("p.v1", "message Bad { reserved 5; int32 a = 5; }");
+    let uses = proto(
+        "p.v1",
+        "import \"p/v1/bad.proto\";\nmessage D { Bad e = 1; }",
+    );
+    let (_dir, root) = project(&[
+        ("p/v1/a.proto", &twice),
+        ("p/v1/bad.proto", &bad),
+        ("p/v1/z.proto", &uses),
+    ]);
+    let (_, found, _) = lint(&root, &["."]);
+    let errors = named(&found, "COMPILE");
+    assert!(errors.contains(&"p/v1/bad.proto:3"), "{found:?}");
+    assert!(
+        errors.contains(&"p/v1/a.proto:3") || errors.contains(&"p/v1/z.proto:4"),
+        "{found:?}"
+    );
+}
+
+#[test]
+fn a_package_named_like_a_message_of_the_same_sources_is_named() {
+    let message = proto("p", "message v1 {}");
+    let package = proto("p.v1", "message Z {}");
+    for files in [["x.proto", "y.proto"], ["p/x.proto", "p/v1/y.proto"]] {
+        let (_dir, root) = project(&[(files[0], &message), (files[1], &package)]);
+        for args in [&["."][..], &[files[0]], &[files[1]], &files] {
+            let (_, _, failed) = lint(&root, args);
+            assert_eq!(failed.len(), 1, "{files:?} {args:?} {failed:?}");
+            assert!(failed[0].contains("p.v1"), "{failed:?}");
+        }
+    }
+}
+
+#[test]
+fn copies_do_not_keep_an_import_from_another_source_root_from_being_found() {
+    let (_dir, root) = project(&[
+        (
+            "a/one.proto",
+            &proto(
+                "p.v1",
+                "import \"p2/v1/z.proto\";\nmessage D { p2.v1.Z z = 1; }",
+            ),
+        ),
+        ("b/one.proto", &proto("p.v1", "message D {}")),
+        ("other/p2/v1/z.proto", &proto("p2.v1", "message Z {}")),
+    ]);
+    let (_, found, failed) = lint(&root, &["."]);
+    assert_eq!(named(&found, "COMPILE"), Vec::<&str>::new(), "{found:?}");
+    assert_eq!(failed, Vec::<String>::new());
+}
+
+#[test]
+fn a_copy_in_a_folder_that_git_ignores_is_no_error() {
+    let text = proto("p.v1", "message D { string BadName = 1; }");
+    let (_dir, root) = project(&[
+        (".gitignore", "build/\n"),
+        ("build/include/p/v1/one.proto", &text),
+        ("src/p/v1/one.proto", &text),
+    ]);
+    let (_, found, failed) = lint(&root, &["."]);
+    assert_eq!(named(&found, "COMPILE"), Vec::<&str>::new(), "{found:?}");
+    assert_eq!(named(&found, NAME), ["src/p/v1/one.proto:3"]);
+    assert_eq!(failed, Vec::<String>::new());
+}
+
+#[test]
+fn a_file_with_a_comma_in_its_name_is_linted() {
+    let text = proto("p.v1", "message D { string BadName = 1; }");
+    let bad = proto("p.v1", "message B { int32 a = 1; int32 b = 1; }");
+    let (_dir, root) = project(&[("p/v1/x,y.proto", &text), ("p/v1/bad, too.proto", &bad)]);
+    let (_, found, failed) = lint(&root, &["."]);
+    assert_eq!(named(&found, NAME), ["p/v1/x,y.proto:3"], "{found:?}");
+    assert_eq!(named(&found, "COMPILE"), ["p/v1/bad, too.proto:3"]);
+    assert_eq!(failed, Vec::<String>::new());
+}

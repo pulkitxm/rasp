@@ -232,9 +232,36 @@ fn is_named(name: &str, named: &str) -> bool {
         .is_some_and(|before| before.ends_with(['.', '=']))
 }
 
+type Sources = BTreeMap<PathBuf, Arc<Source>>;
+
+#[derive(Default)]
 struct Apart {
     files: Vec<String>,
     names: HashMap<String, PathBuf>,
+}
+
+impl Apart {
+    fn takes(&self, sources: &Sources) -> bool {
+        sources.iter().all(|(path, source)| {
+            source.names.iter().all(|name| {
+                self.names
+                    .get(name)
+                    .is_none_or(|held| held == path || held.parent() == path.parent())
+            })
+        })
+    }
+
+    fn add(&mut self, files: Vec<String>, sources: &Sources) {
+        for (path, source) in sources {
+            for name in &source.names {
+                _ = self
+                    .names
+                    .entry(name.clone())
+                    .or_insert_with(|| path.clone());
+            }
+        }
+        self.files.extend(files);
+    }
 }
 
 pub(super) struct Runs {
@@ -242,7 +269,7 @@ pub(super) struct Runs {
     pub(super) clashing: Vec<([PathBuf; 2], Vec<String>)>,
 }
 
-fn clash(sources: &BTreeMap<PathBuf, Arc<Source>>) -> Option<[PathBuf; 2]> {
+fn clash(sources: &Sources) -> Option<[PathBuf; 2]> {
     let mut held: HashMap<&str, &Path> = HashMap::new();
     sources.iter().find_map(|(path, source)| {
         source.names.iter().find_map(|name| {
@@ -252,46 +279,41 @@ fn clash(sources: &BTreeMap<PathBuf, Arc<Source>>) -> Option<[PathBuf; 2]> {
     })
 }
 
-pub(super) fn apart(
-    files: Vec<String>,
-    mut closure: impl FnMut(&str) -> BTreeMap<PathBuf, Arc<Source>>,
-) -> Runs {
+pub(super) fn apart(files: Vec<String>, mut closure: impl FnMut(&str) -> Sources) -> Runs {
     let mut clashing: BTreeMap<[PathBuf; 2], Vec<String>> = BTreeMap::new();
-    let mut groups: Vec<Apart> = Vec::new();
+    let mut folders: BTreeMap<PathBuf, Vec<(String, Sources)>> = BTreeMap::new();
     for file in files {
         let sources = closure(&file);
         if let Some(pair) = clash(&sources) {
             clashing.entry(pair).or_default().push(file);
             continue;
         }
-        let names = || {
-            sources.iter().flat_map(|(path, source)| {
-                source.names.iter().map(move |name| (name, path.as_path()))
-            })
-        };
-        let fits = |group: &Apart| {
-            names().all(|(name, path)| {
-                group
-                    .names
-                    .get(name)
-                    .is_none_or(|held| held == path || held.parent() == path.parent())
-            })
-        };
-        let at = groups.iter().position(fits).unwrap_or(groups.len());
-        if at == groups.len() {
-            groups.push(Apart {
-                files: Vec::new(),
-                names: HashMap::new(),
-            });
+        let folder = Path::new(&file).parent().unwrap_or_else(|| Path::new(""));
+        let folder = folder.to_path_buf();
+        folders.entry(folder).or_default().push((file, sources));
+    }
+    let mut groups: Vec<Apart> = Vec::new();
+    let mut add = |files: Vec<String>, sources: &Sources| {
+        let at = groups.iter().position(|group| group.takes(sources));
+        if let Some(group) = at.and_then(|at| groups.get_mut(at)) {
+            group.add(files, sources);
+            return;
         }
-        if let Some(group) = groups.get_mut(at) {
-            for (name, path) in names() {
-                _ = group
-                    .names
-                    .entry(name.clone())
-                    .or_insert_with(|| path.to_path_buf());
-            }
-            group.files.push(file);
+        let mut group = Apart::default();
+        group.add(files, sources);
+        groups.push(group);
+    };
+    for folder in folders.into_values() {
+        let all: Sources = folder
+            .iter()
+            .flat_map(|(_, sources)| sources.clone())
+            .collect();
+        if clash(&all).is_none() {
+            add(folder.into_iter().map(|(file, _)| file).collect(), &all);
+            continue;
+        }
+        for (file, sources) in folder {
+            add(vec![file], &sources);
         }
     }
     Runs {

@@ -270,7 +270,13 @@ type Outcome<T> = std::result::Result<T, String>;
 
 fn annotate(dir: &Path, only: &[String], files: usize) -> Result<Outcome<Vec<Annotation>>> {
     let mut args = vec!["lint".to_owned(), "--error-format=json".to_owned()];
-    args.extend(only.iter().map(|file| format!("--path={file}")));
+    args.extend(only.iter().map(|file| {
+        if file.contains([',', '"']) {
+            format!("--path=\"{}\"", file.replace('"', "\"\""))
+        } else {
+            format!("--path={file}")
+        }
+    }));
     let run = run_tool(
         &BUF,
         &args,
@@ -353,6 +359,49 @@ fn conflict(found: &Annotation) -> bool {
     found.kind == "COMPILE" && CONFLICTS.iter().any(|text| found.message.contains(text))
 }
 
+fn take_copies(
+    roots: &Roots,
+    dir: &Path,
+    files: &BTreeSet<PathBuf>,
+    annotations: &mut Vec<Annotation>,
+) -> Vec<Annotation> {
+    let copied = |found: &mut Annotation| {
+        let file = dir.join(&found.path);
+        quoted(found).is_some_and(|name| roots.between_copies(&file, name, files))
+    };
+    annotations.extract_if(.., copied).collect()
+}
+
+fn dispute(
+    roots: &Roots,
+    dir: &Path,
+    files: &BTreeSet<PathBuf>,
+    wanted: &[String],
+    reason: &str,
+) -> Option<(String, String)> {
+    static DISPUTE: LazyLock<Regex> = LazyLock::new(|| {
+        compile(r#"file "([^"\n]+)" has a (?:package )?name conflict over (\S+)"#)
+    });
+    let caught = DISPUTE.captures(reason)?;
+    let (file, name) = (caught.get(1)?.as_str(), caught.get(2)?.as_str());
+    let named = dir.join(file);
+    let own: Vec<&PathBuf> = files
+        .iter()
+        .filter(|path| roots.belong_together(path, &named))
+        .collect();
+    let declaring = own.iter().find(|path| roots.read(path).declares(name))?;
+    let package = own.iter().find(|path| roots.read(path).is_inside(name))?;
+    let is = |path: &Path| wanted.iter().find(|file| dir.join(file) == path).cloned();
+    if let Some(file) = is(declaring) {
+        let place = roots.relative(package);
+        let reason = format!("it declares {name}, which is a package in {place}");
+        return Some((file, reason));
+    }
+    let place = roots.relative(declaring);
+    let reason = format!("its package is inside {name}, which {place} declares as a name");
+    Some((is(package)?, reason))
+}
+
 fn quoted(found: &Annotation) -> Option<&str> {
     found.message.split('`').nth(1).filter(|_| conflict(found))
 }
@@ -411,43 +460,9 @@ impl Folder<'_> {
         Ok(Ok(checked))
     }
 
-    fn disputed(&self, run: &[String], reason: &str) -> Option<(String, String)> {
-        static DISPUTE: LazyLock<Regex> = LazyLock::new(|| {
-            compile(r#"file "([^"\n]+)" has a (?:package )?name conflict over (\S+)"#)
-        });
-        let caught = DISPUTE.captures(reason)?;
-        let (file, name) = (caught.get(1)?.as_str(), caught.get(2)?.as_str());
-        let folder = self.dir.join(file).parent()?.to_path_buf();
+    fn needed(&self, run: &[String]) -> BTreeSet<PathBuf> {
         let paths: Vec<PathBuf> = run.iter().map(|file| self.dir.join(file)).collect();
-        let beside: Vec<PathBuf> = self
-            .roots
-            .needed(self.dir, &paths)
-            .into_iter()
-            .filter(|path| path.parent() == Some(&folder))
-            .collect();
-        let package = beside
-            .iter()
-            .find(|path| self.roots.read(path).is_inside(name))?;
-        let declaring = run.iter().find(|file| {
-            let path = self.dir.join(file);
-            path.parent() == Some(&folder) && self.roots.read(&path).declares(name)
-        })?;
-        let place = self.roots.relative(package);
-        let reason = format!("it declares {name}, which is a package in {place}");
-        Some((declaring.clone(), reason))
-    }
-
-    fn copied(&self, run: &[String], found: &[Annotation]) -> Option<Annotation> {
-        if self.configured || !found.iter().any(conflict) {
-            return None;
-        }
-        let paths: Vec<PathBuf> = run.iter().map(|file| self.dir.join(file)).collect();
-        let needed = self.roots.needed(self.dir, &paths);
-        let copied = found.iter().find(|found| {
-            let file = self.dir.join(&found.path);
-            quoted(found).is_some_and(|name| self.roots.between_copies(&file, name, &needed))
-        });
-        copied.cloned()
+        self.roots.needed(self.dir, &paths)
     }
 
     fn annotate_clashing(
@@ -504,10 +519,13 @@ impl Folder<'_> {
                 runs.push(rest.split_off(rest.len().div_ceil(2)));
                 runs.push(rest);
             };
-            let found = match annotate(dir, &rest, rest.len())? {
+            let mut found = match annotate(dir, &rest, rest.len())? {
                 Ok(found) => found,
                 Err(reason) if !apart || reason.contains(MESSAGE_SET) => return Ok(Err(reason)),
-                Err(reason) if let Some((file, reason)) = self.disputed(&rest, &reason) => {
+                Err(reason)
+                    if let Some((file, reason)) =
+                        dispute(self.roots, dir, &self.needed(&rest), &rest, &reason) =>
+                {
                     rest.retain(|kept| *kept != file);
                     checked.failed.push((file, reason));
                     runs.push(rest);
@@ -524,7 +542,15 @@ impl Folder<'_> {
                     continue;
                 }
             };
-            if let Some(copy) = self.copied(&rest, &found) {
+            let copies = if apart && found.iter().any(conflict) {
+                take_copies(self.roots, dir, &self.needed(&rest), &mut found)
+            } else {
+                Vec::new()
+            };
+            if let Some(copy) = copies.first() {
+                found.retain(conflict);
+                broken.extend(broken_files(&found));
+                checked.found.extend(found);
                 if rest.len() > 1 {
                     halve(rest);
                     continue;
@@ -626,6 +652,68 @@ impl Checked<'_> {
             message: annotation.message.clone(),
             fixes: Vec::new(),
         });
+    }
+
+    fn rest(
+        &mut self,
+        module: &Module,
+        wanted: &[String],
+        annotations: &mut Vec<Annotation>,
+        conflicts: bool,
+    ) -> Result<()> {
+        let (root, dir) = (self.root, &module.dir);
+        let in_module = |file: &String| crate::engine::relative(dir, &root.join(file));
+        let in_project = |file: &str| crate::engine::relative(root, &dir.join(file));
+        let files: Vec<String> = wanted.iter().map(in_module).collect();
+        let folder_of = Folder {
+            roots: self.roots,
+            dir,
+            configured: module.configured,
+        };
+        let broken = broken_files(annotations);
+        let mut rest = folder_of.annotate_rest(files.clone(), &broken, conflicts)?;
+        if matches!(&rest, Err(reason) if reason.contains(MESSAGE_SET)) {
+            let files = self.message_sets(dir, &files, in_project);
+            rest = folder_of.annotate_rest(files, &broken, conflicts)?;
+        }
+        let Rest {
+            found,
+            unread,
+            failed,
+            ..
+        } = match rest {
+            Ok(rest) => rest,
+            Err(reason) => {
+                self.failed(shown(root, dir), reason);
+                Rest::default()
+            }
+        };
+        annotations.extend(found);
+        for (file, reason) in failed {
+            self.failed(in_project(&file), reason);
+        }
+        for (file, cause) in unread {
+            let needed = in_project(&cause);
+            if wanted.contains(&needed) {
+                continue;
+            }
+            match annotations.iter().find(|found| found.path == cause) {
+                Some(error) => self.needs(in_project(&file), &needed, error),
+                None => self.failed(
+                    in_project(&file),
+                    format!("it needs {needed}, which has an error"),
+                ),
+            }
+        }
+        Ok(())
+    }
+
+    fn holds(&self, path: &str, annotation: &Annotation) -> bool {
+        self.linted.found.iter().any(|found| {
+            found.path == path
+                && (found.line, found.column) == (annotation.start_line, annotation.start_column)
+                && found.message == annotation.message
+        })
     }
 
     fn message_sets(
@@ -752,6 +840,12 @@ impl Checked<'_> {
     }
 }
 
+fn shown(root: &Path, dir: &Path) -> String {
+    Some(crate::engine::relative(root, dir))
+        .filter(|folder| !folder.is_empty())
+        .unwrap_or_else(|| "the project".to_owned())
+}
+
 struct Borrowers {
     groups: Vec<Group>,
     lost: BTreeMap<String, Lost>,
@@ -844,9 +938,7 @@ fn lint_module(
         build_adds_imports: module.build_adds_imports,
         linted: Linted::default(),
     };
-    let folder = Some(crate::engine::relative(root, dir))
-        .filter(|folder| !folder.is_empty())
-        .unwrap_or_else(|| "the project".to_owned());
+    let folder = shown(root, dir);
     let in_module = |file: &String| crate::engine::relative(dir, &root.join(file));
     let in_project = |file: &str| crate::engine::relative(root, &dir.join(file));
     let mut outcome = annotate(dir, &[], wanted.len())?;
@@ -865,6 +957,13 @@ fn lint_module(
         Ok(annotations) => annotations,
         Err(reason) if !module.configured && reason.contains(IMAGE) => {
             conflicts = true;
+            let files: Vec<String> = wanted.iter().map(in_module).collect();
+            let all = proto_roots::every(dir);
+            if let Some((file, reason)) = dispute(roots, dir, &all, &files, &reason) {
+                let path = in_project(&file);
+                wanted.retain(|kept| *kept != path);
+                checked.failed(path, reason);
+            }
             Vec::new()
         }
         Err(reason) => {
@@ -872,66 +971,28 @@ fn lint_module(
             return Ok(checked.linted);
         }
     };
-    if !module.configured && annotations.iter().any(conflict) {
-        conflicts = true;
-        let unclear: BTreeSet<String> = annotations
-            .iter()
-            .filter(|found| conflict(found))
-            .map(|found| found.path.clone())
-            .collect();
-        annotations.retain(|found| found.kind != "COMPILE" || !unclear.contains(&found.path));
+    let apart = conflicts || !module.configured && annotations.iter().any(conflict);
+    if apart && !conflicts {
+        conflicts = !take_copies(roots, dir, &proto_roots::every(dir), &mut annotations).is_empty();
     }
     let mut lost = BTreeMap::new();
     if !module.configured && annotations.iter().any(|found| found.message == NO_IMPORT) {
+        let borrowed = wanted.clone();
         let borrowers = borrowers(root, roots, dir, wanted, conflicts);
         for group in borrowers.groups {
             checked.group(group)?;
         }
         lost = borrowers.lost;
         wanted = borrowers.rest;
+        for real in annotations.iter().filter(|found| conflict(found)) {
+            let path = in_project(&real.path);
+            if borrowed.contains(&path) && !wanted.contains(&path) && !checked.holds(&path, real) {
+                checked.found(path, real);
+            }
+        }
     }
-    if (conflicts || !broken_files(&annotations).is_empty()) && !wanted.is_empty() {
-        let files: Vec<String> = wanted.iter().map(in_module).collect();
-        let folder_of = Folder {
-            roots,
-            dir,
-            configured: module.configured,
-        };
-        let broken = broken_files(&annotations);
-        let mut rest = folder_of.annotate_rest(files.clone(), &broken, conflicts)?;
-        if matches!(&rest, Err(reason) if reason.contains(MESSAGE_SET)) {
-            let files = checked.message_sets(dir, &files, in_project);
-            rest = folder_of.annotate_rest(files, &broken, conflicts)?;
-        }
-        let Rest {
-            found,
-            unread,
-            failed,
-            ..
-        } = match rest {
-            Ok(rest) => rest,
-            Err(reason) => {
-                checked.failed(folder, reason);
-                Rest::default()
-            }
-        };
-        annotations.extend(found);
-        for (file, reason) in failed {
-            checked.failed(in_project(&file), reason);
-        }
-        for (file, cause) in unread {
-            let needed = in_project(&cause);
-            if wanted.contains(&needed) {
-                continue;
-            }
-            match annotations.iter().find(|found| found.path == cause) {
-                Some(error) => checked.needs(in_project(&file), &needed, error),
-                None => checked.failed(
-                    in_project(&file),
-                    format!("it needs {needed}, which has an error"),
-                ),
-            }
-        }
+    if (apart || !broken_files(&annotations).is_empty()) && !wanted.is_empty() {
+        checked.rest(module, &wanted, &mut annotations, apart)?;
     }
     let mut unresolved = BTreeSet::new();
     for annotation in annotations
