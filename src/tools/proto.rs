@@ -376,14 +376,14 @@ fn take_copies(
         let file = dir.join(&found.path);
         quoted(found).is_some_and(|name| roots.between_copies(dir, &file, name, files))
     };
-    let mut copies: Vec<Annotation> = annotations.extract_if(.., copied).collect();
-    let paths: BTreeSet<String> = copies.iter().map(|copy| copy.path.clone()).collect();
+    let mut taken: Vec<Annotation> = annotations.extract_if(.., copied).collect();
+    let paths: BTreeSet<String> = taken.iter().map(|copy| copy.path.clone()).collect();
     let inside_a_copy = |found: &mut Annotation| {
         let own = roots.read(&dir.join(&found.path));
         paths.contains(&found.path) && quoted(found).is_some_and(|name| !own.declares_named(name))
     };
-    copies.extend(annotations.extract_if(.., inside_a_copy));
-    copies
+    taken.extend(annotations.extract_if(.., inside_a_copy));
+    taken
 }
 
 fn dispute(
