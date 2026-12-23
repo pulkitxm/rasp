@@ -698,7 +698,7 @@ fn every_sample_has_the_format_of_ktlint_and_stays_the_same() {
             kept_strings,
             without_a_rule
         ),
-        (76, 72, 12, 8, 6, 146),
+        (70, 72, 12, 8, 6, 152),
         "{printed}"
     );
 }

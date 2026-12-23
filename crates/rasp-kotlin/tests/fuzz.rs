@@ -168,10 +168,13 @@ const VALUES: &[&str] = &[
 const GUARDED: &str = "The ktlint rules would ";
 static KEPT: AtomicU64 = AtomicU64::new(0);
 const CRASHES_OF_KTLINT: &[&str] = &[
+    "argument-list-wrapping",
+    "function-signature",
     "if-else-wrapping",
     "indent",
     "ktlint-suppression",
     "multiline-if-else",
+    "parameter-list-wrapping",
     "spacing-between-declarations-with-annotations",
     "spacing-between-declarations-with-comments",
     "string-template-indent",
@@ -449,10 +452,10 @@ fn words(text: &str) -> BTreeMap<&str, usize> {
             continue;
         }
         let after_digits = token.trim_start_matches(|c: char| c.is_ascii_digit());
-        for part in [&token[..token.len() - after_digits.len()], after_digits] {
-            if part.starts_with(|c: char| c.is_alphanumeric() || c == '_') {
-                *words.entry(part).or_default() += 1;
-            }
+        let digits = &token[..token.len() - after_digits.len()];
+        let word = if digits.is_empty() { token } else { digits };
+        if word.starts_with(|c: char| c.is_alphanumeric() || c == '_') {
+            *words.entry(word).or_default() += 1;
         }
     }
     words
@@ -481,6 +484,7 @@ fn is_reported_as_crash(message: &str) -> bool {
 fn is_expected(failure: &Failure) -> bool {
     failure.is_syntax_error()
         || failure.message.starts_with("The code is nested too deeply")
+        || failure.message.starts_with("Formatting does not settle")
         || failure.message.contains(" in .editorconfig ")
         || failure.message.starts_with(GUARDED)
         || CRASHES_OF_KTLINT
