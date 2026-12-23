@@ -190,8 +190,7 @@ pub(crate) fn take_notes() -> Vec<String> {
 }
 
 const SEARCH_SHARE: u64 = 256 << 20;
-const FORMATTING: u64 = 1;
-const LINTING: u64 = 2;
+pub(crate) const BUILT_IN_RULES: &str = "rasp";
 const SCAN_PER_SOURCE_BYTE: u64 = 50;
 
 struct Admitted {
@@ -200,8 +199,31 @@ struct Admitted {
     _memory: crate::child::Held<'static>,
 }
 
-fn admitted(text: &str, options: &Options, share: u64) -> Result<Admitted, Error> {
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Work {
+    Formatting,
+    Linting,
+}
+
+impl Work {
+    const fn share(self) -> u64 {
+        match self {
+            Self::Formatting => 1,
+            Self::Linting => 2,
+        }
+    }
+
+    const fn search(self) -> u64 {
+        match self {
+            Self::Formatting => SEARCH_SHARE,
+            Self::Linting => 0,
+        }
+    }
+}
+
+fn admitted(text: &str, options: &Options, work: Work) -> Result<Admitted, Error> {
     let limits = crate::child::Limits::per_file(1);
+    let share = work.share();
     let mut options = Options {
         memory_limit: limits
             .memory_bytes()
@@ -218,9 +240,10 @@ fn admitted(text: &str, options: &Options, share: u64) -> Result<Admitted, Error
             error => error,
         })?
     };
-    let memory = crate::child::hold_memory(needed.div_ceil(share).saturating_add(SEARCH_SHARE));
+    let memory = crate::child::hold_memory(needed.div_ceil(share).saturating_add(work.search()));
     let time = limits.time_limit();
     options.deadline = time.and_then(|time| Instant::now().checked_add(time));
+    options.estimated_memory = Some(needed);
     Ok(Admitted {
         options,
         time,
@@ -236,7 +259,7 @@ pub(crate) fn format_identity(path: &Path) -> Option<u128> {
 
 pub(crate) fn format(path: &Path, text: &str) -> Result<String> {
     let settings = settings(path, true).map_err(anyhow::Error::msg)?;
-    let admitted = admitted(text, &settings.options, FORMATTING)
+    let admitted = admitted(text, &settings.options, Work::Formatting)
         .map_err(|error| described(text, error, None))?;
     rasp_dart::format(text, &admitted.options)
         .map_err(|error| described(text, error, admitted.time))
@@ -425,7 +448,7 @@ fn syntax_findings(file: &Path, rel: &str) -> Result<Vec<Found>, String> {
         }
     }
     let text = std::fs::read_to_string(file).map_err(|error| error.to_string())?;
-    let linted = match admitted(&text, &settings.options, LINTING)
+    let linted = match admitted(&text, &settings.options, Work::Linting)
         .map_err(|error| (error, None))
         .and_then(|admitted| {
             rasp_dart::lint::lint(&text, file, &admitted.options, &settings, &LIBRARIES)
@@ -486,7 +509,7 @@ fn lint_syntax(root: &Path, files: &[PathBuf]) -> Linted {
         match result.unwrap_or_else(|_| Err("the Dart rules stopped early".to_owned())) {
             Ok(found) => linted.found.extend(found),
             Err(reason) => linted.failed.push(super::FileFailure {
-                tool: "rasp",
+                tool: BUILT_IN_RULES,
                 path: crate::engine::relative(root, file),
                 reason,
             }),
@@ -545,7 +568,20 @@ pub(crate) fn lint(root: &Path, files: &[PathBuf]) -> Result<Linted> {
 
 #[cfg(test)]
 mod tests {
-    use super::{FILES_PER_RUN, runs};
+    use rasp_dart::Options;
+
+    use super::{FILES_PER_RUN, SEARCH_SHARE, Work, admitted, runs};
+
+    #[test]
+    fn a_file_keeps_its_memory_until_it_is_done() {
+        let source = "var a = 1;\n";
+        let formatting = admitted(source, &Options::default(), Work::Formatting);
+        assert!(formatting.is_ok());
+        assert!(crate::child::held_memory() > SEARCH_SHARE);
+        drop(formatting);
+        let linting = admitted(source, &Options::default(), Work::Linting);
+        assert!(linting.is_ok_and(|admitted| admitted.options.estimated_memory > Some(0)));
+    }
 
     #[test]
     fn packages_are_spread_over_runs_by_their_number_of_files() {

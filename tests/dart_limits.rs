@@ -76,6 +76,8 @@ fn files_within_the_limit_are_formatted_under_a_tiny_total_budget() {
         let found = std::fs::read_to_string(root.join(format!("lib/f{index}.dart"))).unwrap();
         assert_eq!(found, TIDY);
     }
+    let large = std::fs::read_to_string(root.join("lib/large.dart")).unwrap();
+    assert_ne!(large, big(2_000));
 }
 
 #[test]
@@ -90,4 +92,17 @@ fn a_file_past_the_time_limit_fails_the_check() {
     assert_ne!(output.status.code(), Some(0), "{said}");
     assert!(said.contains("lib/slow.dart"), "{said}");
     assert!(said.contains("timed out after 1s"), "{said}");
+}
+
+#[test]
+fn a_dart_file_that_cannot_be_read_as_text_fails_lint() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    std::fs::create_dir_all(root.join("lib")).unwrap();
+    std::fs::write(root.join("lib/latin.dart"), b"var a = '\xe9';\n").unwrap();
+    write(root, "lib/small.dart", TIDY);
+    let output = rasp(root, &["lint", "."]);
+    let said = said(&output);
+    assert_ne!(output.status.code(), Some(0), "{said}");
+    assert!(said.contains("lib/latin.dart"), "{said}");
 }

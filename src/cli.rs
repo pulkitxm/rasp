@@ -1740,7 +1740,7 @@ impl External {
                 requested.contains(linter)
                     || error
                         .downcast_ref::<tools::FileFailure>()
-                        .is_some_and(|file| file.tool == "rasp")
+                        .is_some_and(|file| file.tool == tools::DART_RULES)
                     || error.is::<engine::Unsaved>()
                     || tools::is_refused_fix(error)
                     || error

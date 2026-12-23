@@ -186,12 +186,17 @@ pub(crate) fn hold_memory(bytes: u64) -> Held<'static> {
     IN_PROCESS.hold(bytes, budget(), children_memory)
 }
 
+#[cfg(test)]
+pub(crate) fn held_memory() -> u64 {
+    IN_PROCESS.held()
+}
+
 fn children_memory() -> u64 {
     RUNNING
         .lock()
         .unwrap_or_else(PoisonError::into_inner)
         .values()
-        .map(|running| running.rss)
+        .map(|running| running.rss.max(LEAST))
         .fold(0, u64::saturating_add)
 }
 
@@ -690,8 +695,7 @@ fn try_admit(slot: u64, tool: &str, filter: bool, needed: u64) -> bool {
             .values()
             .map(|running| (running.tool.as_str(), running.rss))
             .collect();
-        let left = budget().map(|budget| budget.saturating_sub(held));
-        fits(&live, &peaks, tool, needed, left)
+        fits(&live, &peaks, tool, needed, held, budget())
     };
     if fitting {
         drop(running.insert(
@@ -713,12 +717,13 @@ fn fits(
     peaks: &BTreeMap<String, u64>,
     tool: &str,
     needed: u64,
+    held: u64,
     budget: Option<u64>,
 ) -> bool {
     let Some(budget) = budget else {
         return true;
     };
-    if live.is_empty() {
+    if live.is_empty() && held == 0 {
         return true;
     }
     let estimate = |tool: &str| {
@@ -728,7 +733,7 @@ fn fits(
     let reserved = live
         .iter()
         .map(|(tool, rss)| (*rss).max(estimate(tool)))
-        .fold(0_u64, u64::saturating_add);
+        .fold(held, u64::saturating_add);
     reserved.saturating_add(estimate(tool).max(needed)) <= budget
 }
 
@@ -972,11 +977,12 @@ mod tests {
     fn a_child_starts_only_while_the_running_ones_and_it_fit_the_budget() {
         let mut peaks = BTreeMap::new();
         let budget = Some(2048 * MIB);
-        assert!(fits(&[], &peaks, "clang-tidy", 0, Some(MIB)));
+        assert!(fits(&[], &peaks, "clang-tidy", 0, 0, Some(MIB)));
         assert!(fits(
             &[("clang-tidy", 50 * MIB)],
             &peaks,
             "clang-tidy",
+            0,
             0,
             budget
         ));
@@ -984,6 +990,7 @@ mod tests {
             &[("clang-tidy", 50 * MIB), ("clang-tidy", 50 * MIB)],
             &peaks,
             "clang-tidy",
+            0,
             0,
             budget
         ));
@@ -996,12 +1003,14 @@ mod tests {
             &peaks,
             "clang-tidy",
             0,
+            0,
             budget
         ));
         assert!(!fits(
             &[("clang-tidy", 1200 * MIB), ("clang-tidy", 300 * MIB)],
             &peaks,
             "clang-tidy",
+            0,
             0,
             budget
         ));
@@ -1011,13 +1020,15 @@ mod tests {
             &peaks,
             "clang-tidy",
             0,
+            0,
             budget
         ));
-        assert!(fits(&[("shfmt", 10 * MIB)], &peaks, "shfmt", 0, budget));
+        assert!(fits(&[("shfmt", 10 * MIB)], &peaks, "shfmt", 0, 0, budget));
         assert!(fits(
             &[("clang-tidy", 4096 * MIB), ("clang-tidy", 4096 * MIB)],
             &peaks,
             "clang-tidy",
+            0,
             0,
             None
         ));
@@ -1035,9 +1046,9 @@ mod tests {
         let peaks = BTreeMap::new();
         let budget = Some(4096 * MIB);
         let live = [("clang-format", 2048 * MIB)];
-        assert!(fits(&live, &peaks, "clang-format", 0, budget));
-        assert!(!fits(&live, &peaks, "clang-format", 2100 * MIB, budget));
-        assert!(fits(&[], &peaks, "clang-format", 9000 * MIB, budget));
+        assert!(fits(&live, &peaks, "clang-format", 0, 0, budget));
+        assert!(!fits(&live, &peaks, "clang-format", 2100 * MIB, 0, budget));
+        assert!(fits(&[], &peaks, "clang-format", 9000 * MIB, 0, budget));
     }
 
     #[test]
@@ -1045,9 +1056,18 @@ mod tests {
         let peaks = BTreeMap::from([("java".to_owned(), 40 * MIB)]);
         let budget = Some(3 * LEAST_JAVA);
         let running = [("java", 0), ("java", 40 * MIB), ("java", 0)];
-        assert!(fits(&running[..2], &peaks, "java", 0, budget));
-        assert!(!fits(&running, &peaks, "java", 0, budget));
-        assert!(fits(&[], &peaks, "java", 0, Some(MIB)));
+        assert!(fits(&running[..2], &peaks, "java", 0, 0, budget));
+        assert!(!fits(&running, &peaks, "java", 0, 0, budget));
+        assert!(fits(&[], &peaks, "java", 0, 0, Some(MIB)));
+        assert!(!fits(&[], &peaks, "java", 0, MIB, Some(MIB)));
+        assert!(!fits(
+            &running[..1],
+            &peaks,
+            "java",
+            0,
+            2 * LEAST_JAVA,
+            budget
+        ));
     }
 }
 

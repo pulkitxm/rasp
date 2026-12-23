@@ -3,10 +3,9 @@ use crate::{BYTE_ORDER_MARK, Error, Options, Result, scanner};
 
 const PER_SOURCE_BYTE: u64 = 50;
 const PER_TOKEN: u64 = 450;
+const PER_COMMENT: u64 = 350;
 const PER_OUTPUT_BYTE: u64 = 6;
 const INDENT: u64 = 2;
-const MOST_PER_SOURCE_BYTE: u64 = 2500;
-const NEGLIGIBLE: u64 = 64 << 20;
 
 pub(crate) const MIB: u64 = 1 << 20;
 
@@ -14,10 +13,6 @@ pub fn estimated_memory(source: &str, options: &Options) -> Result<u64> {
     let text = source.strip_prefix(BYTE_ORDER_MARK).unwrap_or(source);
     let bytes = text.len() as u64;
     let limit = options.memory_limit.unwrap_or(u64::MAX);
-    let most = bytes.saturating_mul(MOST_PER_SOURCE_BYTE);
-    if most <= NEGLIGIBLE.min(limit) {
-        return Ok(most);
-    }
     let by_size = bytes.saturating_mul(PER_SOURCE_BYTE);
     if by_size > limit {
         return Err(over(by_size, limit));
@@ -47,6 +42,7 @@ pub fn estimated_memory(source: &str, options: &Options) -> Result<u64> {
     }
     let needed = by_size
         .saturating_add(PER_TOKEN.saturating_mul(scanned.tokens.len() as u64))
+        .saturating_add(PER_COMMENT.saturating_mul(scanned.comments.len() as u64))
         .saturating_add(PER_OUTPUT_BYTE.saturating_mul(output));
     if needed > limit {
         return Err(over(needed, limit));
@@ -87,6 +83,13 @@ mod tests {
             estimated_memory(&broken, &limited(16)),
             Err(Error::OverMemory { .. })
         ));
+    }
+
+    #[test]
+    fn counts_every_comment() {
+        let comments = "//\n".repeat(100_000);
+        let found = estimated_memory(&comments, &Options::default()).unwrap_or_default();
+        assert!(found > 100_000 * 500, "{found}");
     }
 
     #[test]

@@ -85,7 +85,7 @@ const MOST_MEMORY: usize = 256 << 20;
 #[cfg(test)]
 const MOST_MEMORY: usize = 1 << 20;
 const MAX_EXTRA_PASSES: usize = 6;
-const LEAST_SEARCH_MEMORY: u64 = 32 << 20;
+const LEAST_SEARCH_MEMORY: u64 = 8 << 20;
 const STACK_SIZE: usize = 256 << 20;
 const STATEMENT_PREFIX: &str = "void foo() { ";
 
@@ -122,7 +122,11 @@ pub fn format_once(source: &str, options: &Options) -> Result<String> {
 fn within_memory_limit(source: &str, options: &Options) -> Result<Options> {
     let mut options = options.clone();
     if let Some(limit) = options.memory_limit {
-        let left = limit.saturating_sub(estimated_memory(source, &options)?);
+        let needed = match options.estimated_memory {
+            Some(needed) => needed,
+            None => estimated_memory(source, &options)?,
+        };
+        let left = limit.saturating_sub(needed);
         options.memory_limit = Some(left.max(LEAST_SEARCH_MEMORY));
     }
     Ok(options)
@@ -218,7 +222,27 @@ fn write(ast: &Ast, node: NodeId, options: &Options, statement: bool) -> Result<
 
 #[cfg(test)]
 mod tests {
-    use super::{Error, Options, Version, format};
+    use super::{Error, LEAST_SEARCH_MEMORY, Options, Version, format, pass, within_memory_limit};
+
+    #[test]
+    fn the_search_for_line_breaks_gets_what_the_limit_leaves() {
+        let source = "final x = someFunction(firstArgument, anotherFunction(secondArgument, third), fourthArgument);\n";
+        for language_version in [Version::LATEST_SHORT_STYLE, Version::LATEST] {
+            let options = |memory_limit| Options {
+                language_version,
+                memory_limit,
+                ..Options::default()
+            };
+            assert!(pass(source, &options(None)).is_ok());
+            assert_eq!(pass(source, &options(Some(1))), Err(Error::TooLarge));
+            let spent = Options {
+                estimated_memory: Some(1 << 30),
+                ..options(Some(1 << 30))
+            };
+            let left = within_memory_limit(source, &spent).map(|options| options.memory_limit);
+            assert_eq!(left, Ok(Some(LEAST_SEARCH_MEMORY)));
+        }
+    }
 
     fn stops_at_the_memory_limit(code: &str, language_version: Version) -> bool {
         let options = Options {

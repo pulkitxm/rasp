@@ -28,6 +28,7 @@ pub(crate) mod terraform;
 pub(crate) mod tool_key;
 
 pub(crate) use self::cfamily::CppLint;
+pub(crate) use self::dart::BUILT_IN_RULES as DART_RULES;
 pub(crate) use self::golang::GoFormat;
 pub(crate) use self::java::{JavaFormat, JavaLint};
 pub(crate) use self::links::LinksLint;

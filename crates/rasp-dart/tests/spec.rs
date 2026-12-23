@@ -214,6 +214,7 @@ fn run(style: &str) {
                     .concat(),
                     deadline: None,
                     memory_limit: None,
+                    estimated_memory: None,
                 };
                 let result = if path.extension().is_some_and(|ext| ext == "stmt") {
                     format_statement(&case.input, &options)

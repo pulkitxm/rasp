@@ -31,6 +31,7 @@ pub struct Options {
     pub experiments: Vec<String>,
     pub deadline: Option<Instant>,
     pub memory_limit: Option<u64>,
+    pub estimated_memory: Option<u64>,
 }
 
 impl Default for Options {
@@ -43,6 +44,7 @@ impl Default for Options {
             experiments: Vec::new(),
             deadline: None,
             memory_limit: None,
+            estimated_memory: None,
         }
     }
 }
