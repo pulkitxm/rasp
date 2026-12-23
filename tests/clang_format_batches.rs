@@ -199,3 +199,80 @@ fn a_newline_in_a_file_name_does_not_move_edits_to_another_file() {
         assert_eq!(text, kept, "x{n}.c");
     }
 }
+
+fn wrapped(folder: &Path, body: &str) -> PathBuf {
+    let script = folder.join("clang-format");
+    std::fs::write(&script, format!("#!/bin/sh\n{body}\n")).unwrap();
+    std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).unwrap();
+    script
+}
+
+#[test]
+fn a_shared_run_that_does_not_name_every_file_moves_no_edits_to_another_file() {
+    let Some(tool) = official() else {
+        return;
+    };
+    let texts = [
+        "int  a ;int  bbbbbbbbbbbbbbbbbbbbbbbb ;\n",
+        "int  table[] = {1,2};\nint  important_value = 12345;\n",
+    ];
+    let wanted = [
+        "int a;\nint bbbbbbbbbbbbbbbbbbbbbbbb;\n",
+        "int table[] = {1, 2};\nint important_value = 12345;\n",
+    ];
+    for filter in ["1d", "s/^Formatting [^ ]* /Formatting /"] {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().join("project");
+        std::fs::create_dir_all(root.join(".git")).unwrap();
+        for n in 0..400 {
+            std::fs::write(root.join(format!("part{n:03}.c")), texts[n % 2]).unwrap();
+        }
+        let script = wrapped(
+            dir.path(),
+            &format!(
+                "case \"$1\" in --output-replacements-xml) ;; *) exec '{tool}' \"$@\" ;; esac\n\
+                 '{tool}' \"$@\" 2> '{notes}'.$$\ncode=$?\nsed '{filter}' '{notes}'.$$ >&2\nexit $code",
+                tool = tool.display(),
+                notes = dir.path().join("notes").display(),
+            ),
+        );
+        let output = fmt(&root, &script);
+        assert_eq!(output.status.code(), Some(0), "{filter}: {output:?}");
+        for n in 0..400 {
+            let text = std::fs::read_to_string(root.join(format!("part{n:03}.c"))).unwrap();
+            assert_eq!(text, wanted[n % 2], "{filter}: part{n:03}.c");
+        }
+    }
+}
+
+#[test]
+fn a_file_that_changes_during_a_shared_run_is_checked_as_it_was_read() {
+    let Some(tool) = official() else {
+        return;
+    };
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().join("project");
+    std::fs::create_dir_all(root.join(".git")).unwrap();
+    for n in 0..400 {
+        std::fs::write(root.join(format!("part{n}.c")), "int  a;\n").unwrap();
+    }
+    let script = wrapped(
+        dir.path(),
+        &format!(
+            "case \"$1\" in --output-replacements-xml)\n\
+             for file in \"$@\"; do case \"$file\" in *.c) echo 'int a;' > \"$file\" ;; esac; done ;;\n\
+             esac\nexec '{}' \"$@\"",
+            tool.display()
+        ),
+    );
+    let output = Command::new(env!("CARGO_BIN_EXE_rasp"))
+        .args(["fmt", "--check", "."])
+        .current_dir(&root)
+        .env("RASP_CLANG_FORMAT", &script)
+        .env("RASP_NO_CACHE", "1")
+        .output()
+        .unwrap();
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert_eq!(output.status.code(), Some(1), "{output:?}");
+    assert!(stdout.contains("400 files"), "{stdout}");
+}
