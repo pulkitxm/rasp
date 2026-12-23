@@ -1243,10 +1243,7 @@ fn scan(setup: &Setup, python: bool, scripts: bool) -> Result<Scan> {
     external.dedup();
     Ok(Scan {
         external,
-        checked: checked
-            .iter()
-            .filter(|path| !crash::left_out_by_any(path))
-            .count(),
+        checked: crash::without_crashes(&checked),
     })
 }
 
