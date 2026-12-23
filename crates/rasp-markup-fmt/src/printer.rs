@@ -5,7 +5,7 @@ use crate::{
     ctx::{AttrExpr, Ctx, Hints},
     doc::{Doc, ExprKind},
     helpers,
-    parser::parse_as_interpolated,
+    parser::{parse_as_interpolated, parse_raw_svelte_expressions},
     state::State,
 };
 use anyhow::Error;
@@ -930,7 +930,21 @@ impl<'s> DocGen<'s> for Element<'s> {
                 },
             ] = &self.children[..]
             {
-                docs.extend(reflow_raw(text_node.raw));
+                let mut text = text_node.raw;
+                if ctx.language == Language::Svelte {
+                    let mut end = 0;
+                    for expr in parse_raw_svelte_expressions(text, tag_name == "pre") {
+                        let Some(doc) = ctx.embed_expr(expr.code, ExprKind::Expression) else {
+                            continue;
+                        };
+                        let (before, _) = text.split_at(expr.start - end);
+                        docs.extend(reflow_raw(before));
+                        docs.push(doc.nest(ctx.indent_width * expr.depth));
+                        end = expr.start + expr.code.len();
+                        text = text_node.raw.split_at(end).1;
+                    }
+                }
+                docs.extend(reflow_raw(text));
             }
         } else if is_empty {
             use crate::config::ClosingTagLineBreakForEmpty;

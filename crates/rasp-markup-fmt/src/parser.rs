@@ -2921,6 +2921,45 @@ impl<'s> HasJinjaFlowControl<'s> for Attribute<'s> {
     }
 }
 
+pub(crate) struct RawExpr<'s> {
+    pub(crate) code: &'s str,
+    pub(crate) start: usize,
+    pub(crate) depth: usize,
+}
+
+pub(crate) fn parse_raw_svelte_expressions(text: &str, has_elements: bool) -> Vec<RawExpr<'_>> {
+    let mut parser = Parser::new(text, Language::Svelte);
+    let mut nodes = Vec::new();
+    while let Some((_, c)) = parser.chars.peek() {
+        if *c != '{' && !has_elements {
+            parser.chars.next();
+            continue;
+        }
+        match parser.parse_node() {
+            Ok(node) => nodes.push(node),
+            Err(_) => return Vec::new(),
+        }
+    }
+    let mut expressions = Vec::new();
+    collect_raw_expressions(&nodes, 1, &mut expressions);
+    expressions
+}
+
+fn collect_raw_expressions<'s>(nodes: &[Node<'s>], depth: usize, out: &mut Vec<RawExpr<'s>>) {
+    for node in nodes {
+        let (code, start) = match &node.kind {
+            NodeKind::SvelteInterpolation(interpolation) => interpolation.expr,
+            NodeKind::SvelteAtTag(tag) if matches!(tag.name, "html" | "render") => tag.expr,
+            NodeKind::Element(element) => {
+                collect_raw_expressions(&element.children, depth + 1, out);
+                continue;
+            }
+            _ => continue,
+        };
+        out.push(RawExpr { code, start, depth });
+    }
+}
+
 pub fn parse_as_interpolated(
     text: &'_ str,
     base_start: usize,
