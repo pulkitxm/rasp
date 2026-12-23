@@ -998,7 +998,14 @@ fn should_break_after_operator<'a>(
         return false;
     }
 
-    if right.as_member_expression().is_some_and(|member| {
+    let member = match right.as_ref() {
+        // In TypeScript the comment goes in front of the whole property
+        Expression::ChainExpression(chain) if !f.context().source_type().is_typescript() => {
+            chain.expression.as_member_expression()
+        }
+        right => right.as_member_expression(),
+    };
+    if member.is_some_and(|member| {
         comments_leading_member(member, f).iter().any(Comment::followed_by_newline)
     }) {
         return true;
