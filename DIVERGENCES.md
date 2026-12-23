@@ -344,7 +344,7 @@ interface Props {
 }
 ```
 
-Two `//` comments on both sides of a `;` or a `,` end up on one line in the same way. rasp starts the second comment on a line of its own:
+Two `//` comments on both sides of a `;` or a `,` end up on one line in the same way, so the second one no longer works: `type Id = string; // from the API // eslint-disable-line`. rasp starts the second comment on a line of its own:
 
 ```text
 interface Props {
@@ -1725,20 +1725,6 @@ function sum( // both must be numbers
 ```
 
 The same goes for a method, where rasp prints the comment on its own line.
-
-## TypeScript: two line comments around a `;` stay two comments
-
-```text
-type Id = string // from the API
-; // eslint-disable-line
-```
-
-Prettier 3.10.3 joins them for type aliases and the members of interfaces, so the second one no longer works: `type Id = string; // from the API // eslint-disable-line`. rasp starts a new line for the second one, as Prettier does after other statements:
-
-```ts
-type Id = string; // from the API
-// eslint-disable-line
-```
 
 ## TypeScript: a line comment before the `=` of a type alias gets its own line
 

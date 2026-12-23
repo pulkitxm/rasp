@@ -173,7 +173,7 @@ impl<'a> FormatWrite<'a> for AstNode<'_, 'a, FunctionBody<'a>> {
             let comments = format_with(|f| {
                 let comments = f.context().comments().comments_before(self.span.end);
                 for (index, comment) in comments.iter().enumerate() {
-                    if index > 0 && f.lines_before(comment.span) > 1 {
+                    if index > 0 && f.lines_before_comment(comment) > 1 {
                         write!(f, empty_line());
                     } else if index > 0 && !comments[index - 1].is_line() {
                         write!(f, hard_line_break());

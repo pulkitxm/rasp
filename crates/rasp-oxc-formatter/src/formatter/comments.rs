@@ -884,23 +884,14 @@ impl<'a> Comments<'a> {
                     .any(|comment| self.is_suppression_comment(comment)))
     }
 
+    /// Suppresses the node at `start` whichever comments are visible; returns the previous mark.
+    ///
     /// ```ts
     /// const a = // oxfmt-ignore
     ///   1+2;
     /// ```
-    /// In this case, suppression line comment ending the operator's line is:
-    /// - printed right after the operator for placement (it keeps its line)
-    /// - and still targets the right-hand side
-    ///
-    /// `AssignmentLike` marks the node it targets after printing the operator's comment run,
-    /// and the node's own `fmt` then takes the suppressed path.
-    /// The mark is never cleared: no ancestor shares the right-hand side's start (it follows the operator),
-    /// its descendants are not visited after the verbatim print, and a re-format of the same node must answer the same.
-    pub fn mark_suppressed_after_operator(&mut self, start: u32) {
-        self.mark_suppressed(Some(start));
-    }
-
-    /// Suppresses the node at `start` whichever comments are visible; returns the previous mark.
+    /// Here the comment prints behind the operator, which it keeps its line with, and still targets the right-hand side.
+    /// No ancestor shares the start of a right-hand side, so `AssignmentLike` leaves the mark set.
     pub fn mark_suppressed(&mut self, start: Option<u32>) -> Option<u32> {
         std::mem::replace(&mut self.suppressed_start, start)
     }

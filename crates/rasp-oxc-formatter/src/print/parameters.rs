@@ -137,13 +137,15 @@ impl<'a> FormatWrite<'a> for AstNode<'_, 'a, FormalParameters<'a>> {
     }
 }
 
-/// The parameters of a signature that is no function of its own: a comment in front of the `(` leads the first one.
-/// `declare function f /* c */ (a);` -> `declare function f(/* c */ a);`
+/// Whether a comment behind `async` goes behind the `(` of the arrow function:
 /// `async /* c */ (a) => b` -> `async (/* c */ a) => b`, `async /* c */ () => b` -> `async () => /* c */ b`
 fn moves_behind_arrow_parenthesis(params: &AstNode<'_, '_, FormalParameters<'_>>) -> bool {
     matches!(params.parent(), AstNodes::ArrowFunctionExpression(arrow)
         if params.has_parameter() || arrow.type_parameters.is_none())
 }
+
+/// The parameters of a signature that is no function of its own: a comment in front of the `(` leads the first one.
+/// `declare function f /* c */ (a);` -> `declare function f(/* c */ a);`
 fn is_signature_with_parameters(params: &AstNode<'_, '_, FormalParameters<'_>>) -> bool {
     (params.has_parameter() || get_this_param(params.parent()).is_some())
         && match params.parent() {

@@ -60,7 +60,7 @@ pub struct FormatBeforeSameLineToken<'b, T> {
 }
 
 impl<T: GetSpan> FormatBeforeSameLineToken<'_, T> {
-    pub fn hidden_comments_start(&self, f: &JsFormatter<'_, '_>) -> Option<u32> {
+    fn hidden_comments_start(&self, f: &JsFormatter<'_, '_>) -> Option<u32> {
         let node_end = self.node.span().end;
         let comments = f.comments().comments_in_range(node_end, self.next_start);
         if !comments.iter().any(Comment::is_multiline_block)

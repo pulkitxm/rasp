@@ -1244,9 +1244,7 @@ impl<'a> Format<'a, JsFormatContext<'a>> for AssignmentLike<'a, '_> {
                                 .any(|comment| f.comments().is_suppression_comment(comment))
                                 && let Some(start) = self.right_start()
                             {
-                                f.context_mut()
-                                    .comments_mut()
-                                    .mark_suppressed_after_operator(start);
+                                f.context_mut().comments_mut().mark_suppressed(Some(start));
                             }
                             write!(
                                 f,
@@ -1540,8 +1538,7 @@ pub fn is_short_argument(
             .is_some_and(|ctx| !ctx.preserve_whitespace)
     };
 
-    // JavaScript's `length`, not the columns that the text takes
-
+    // Lengths are JavaScript's, not the columns that the text takes
     match argument {
         Expression::Identifier(identifier) => utf16_length(&identifier.name) <= threshold as usize,
         Expression::UnaryExpression(unary_expression) => {
