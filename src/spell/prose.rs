@@ -160,6 +160,8 @@ const DEEPEST: usize = 100;
 const LONGEST_LINE: usize = 1000;
 const LARGEST_DOCUMENT: usize = 256 << 10;
 const LARGEST_COMMENT: usize = 16 << 10;
+const MOST_LINES: usize = 5000;
+const MOST_LISTS: usize = 8;
 const MOST_MARKS: usize = 8000;
 const MOST_MARKS_IN_A_LINE: usize = 200;
 const TEMPLATES: &[&str] = &[
@@ -565,13 +567,20 @@ fn is_tame(text: &str) -> bool {
     let is_mark = |byte: &u8| matches!(byte, b'[' | b'>' | b'*' | b'_' | b'~' | b'`' | b'<' | b'&');
     let marks = |text: &str| text.as_bytes().iter().filter(|byte| is_mark(byte)).count();
     text.len() <= LARGEST_DOCUMENT
+        && text.lines().count() <= MOST_LINES
         && marks(text) <= MOST_MARKS
         && text.lines().all(|line| {
-            let lists = ["- ", "+ ", ". ", ") "]
-                .iter()
-                .map(|mark| line.matches(mark).count());
-            marks(line) + lists.sum::<usize>() <= MOST_MARKS_IN_A_LINE && indent(line) <= DEEPEST
+            let words = line.split([' ', '\t']).filter(|word| !word.is_empty());
+            marks(line) <= MOST_MARKS_IN_A_LINE
+                && indent(line) <= DEEPEST
+                && words.take_while(|word| is_a_list_marker(word)).count() <= MOST_LISTS
         })
+}
+
+fn is_a_list_marker(word: &str) -> bool {
+    let number = word.trim_end_matches(['.', ')']);
+    matches!(word, "-" | "+" | "*" | ">")
+        || number.len() < word.len() && number.bytes().all(|byte| byte.is_ascii_digit())
 }
 
 fn front_matter(root: &Node) -> usize {
