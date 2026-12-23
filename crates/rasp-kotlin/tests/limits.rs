@@ -93,29 +93,3 @@ fn a_changed_config_is_read_again() {
     write("root = true\n[*.kt]\nindent_size = 10\n");
     assert_eq!(indent().as_deref(), Some("10"));
 }
-
-#[test]
-fn an_indent_that_would_fill_the_memory_is_refused() {
-    for (size, is_used) in [
-        ("8", true),
-        ("100", true),
-        ("101", false),
-        ("2147483647", false),
-    ] {
-        let properties = [("indent_size".to_owned(), size.to_owned())];
-        let config = Config::from_properties(properties.into_iter().collect());
-        let source = "fun f(){\ng()\n}\n";
-        match rasp_kotlin::format(source, "A.kt", &config) {
-            Ok(text) => assert!(is_used, "{size}: {text}"),
-            Err(failure) => {
-                assert!(!is_used, "{size}: {failure:?}");
-                assert_eq!(
-                    failure.message,
-                    format!(
-                        "The indent_size in .editorconfig must be a whole number from 1 to 100, not `{size}`"
-                    )
-                );
-            }
-        }
-    }
-}

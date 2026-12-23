@@ -310,12 +310,14 @@ impl Config {
             .map(|(_, name)| name)
             .chain(["indent_size"])
             .filter_map(|name| Some((name, self.property(name)?)))
-            .find(|(name, value)| {
-                if *name == "indent_size" {
-                    indent_size(value).is_none() && *value != "tab"
+            .find_map(|(name, value)| {
+                let (is_valid, wanted) = if name == "indent_size" {
+                    let is_valid = value == "tab" || indent_size(value).is_some();
+                    (is_valid, "from 1 to 100")
                 } else {
-                    positive_int(value).is_none()
-                }
+                    (positive_int(value).is_some(), "above 0")
+                };
+                (!is_valid).then_some((name, value, wanted))
             })
     }
 

@@ -12,7 +12,7 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
-use rasp_kotlin::{Config, Limit, Limits, Loader, format, lint};
+use rasp_kotlin::{Config, Failure, Limit, Limits, Loader, format, lint};
 
 const CASES: u64 = 400;
 const LONGEST: usize = 24_000;
@@ -164,6 +164,18 @@ const VALUES: &[&str] = &[
     "",
     "\u{65e5}\u{672c}",
     "upper_or_camel_cases",
+];
+const GUARDED: &str = "The ktlint rules would ";
+static KEPT: AtomicU64 = AtomicU64::new(0);
+const CRASHES_OF_KTLINT: &[&str] = &[
+    "if-else-wrapping",
+    "multiline-if-else",
+    "spacing-between-declarations-with-annotations",
+    "spacing-between-declarations-with-comments",
+    "string-template-indent",
+    "then-spacing",
+    "when-entry-bracing",
+    "wrapping",
 ];
 const MAY_GO: &[&str] = &[
     "return",
@@ -373,29 +385,58 @@ fn config(case: &Case, folder: &Path) -> Option<Config> {
     Some(config)
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Comment {
+    None,
+    Line,
+    Block(usize),
+}
+
+impl Comment {
+    fn next(self, before: &str, token: &str) -> Self {
+        match (self, before, token) {
+            (Self::None, "/", "/") => Self::Line,
+            (Self::None, "/", "*") => Self::Block(1),
+            (Self::Block(depth), "/", "*") => Self::Block(depth + 1),
+            (Self::Block(1), "*", "/") => Self::None,
+            (Self::Block(depth), "*", "/") => Self::Block(depth - 1),
+            (Self::Line, ..) if token.contains(['\n', '\r']) => Self::None,
+            _ => self,
+        }
+    }
+}
+
+fn is_left_open(text: &str) -> bool {
+    let (mut comment, mut before) = (Comment::None, "");
+    for token in tokens(text) {
+        let next = comment.next(before, token);
+        before = if next == comment { token } else { "" };
+        comment = next;
+    }
+    matches!(comment, Comment::Block(_))
+}
+
 fn words(text: &str) -> BTreeMap<&str, usize> {
     let mut words = BTreeMap::new();
     let mut is_import = false;
-    let mut comment = None;
+    let mut comment = Comment::None;
     let mut is_directive = false;
     let mut before = "";
     for token in tokens(text) {
         let ends_line = token.contains(['\n', '\r']);
-        match (comment, before, token) {
-            (None, "/", "/" | "*") => comment = Some(token),
-            (Some("*"), "*", "/") => comment = None,
-            (Some("/"), ..) if ends_line => comment = None,
-            _ => {}
-        }
-        before = token;
-        is_directive = comment.is_some() && (is_directive || token == "ktlint");
-        if comment.is_none() {
+        let state = comment.next(before, token);
+        is_directive =
+            state != Comment::None && (is_directive || before == "ktlint" && token == "-");
+        before = if state == comment { token } else { "" };
+        comment = state;
+        if comment == Comment::None {
             let is_in_path = token.starts_with(|c: char| {
                 c.is_alphanumeric() || c.is_whitespace() || "_.*`/".contains(c)
             });
-            is_import = token == "import" || is_import && !ends_line && is_in_path;
+            is_import = token.trim_start_matches(|c: char| c.is_ascii_digit()) == "import"
+                || is_import && !ends_line && is_in_path;
         }
-        if is_directive || is_import && comment.is_none() || MAY_GO.contains(&token) {
+        if is_directive || is_import && comment == Comment::None || MAY_GO.contains(&token) {
             continue;
         }
         let after_digits = token.trim_start_matches(|c: char| c.is_ascii_digit());
@@ -428,6 +469,17 @@ fn is_reported_as_crash(message: &str) -> bool {
     message.contains("stopped unexpectedly")
 }
 
+fn is_expected(failure: &Failure) -> bool {
+    failure.is_syntax_error()
+        || failure.message.contains(" in .editorconfig ")
+        || failure.message.starts_with(GUARDED)
+        || CRASHES_OF_KTLINT.iter().any(|rule| {
+            failure
+                .message
+                .contains(&format!("(rule 'standard:{rule}')"))
+        })
+}
+
 fn problem(case: &Case, folder: &Path) -> Option<String> {
     let config = config(case, folder)?;
     let source = &case.source;
@@ -440,6 +492,9 @@ fn problem(case: &Case, folder: &Path) -> Option<String> {
         if failure.limit.is_some() {
             return Some(format!("lint passed a limit: {}", failure.message));
         }
+        if !is_expected(&failure) {
+            return Some(format!("lint stopped, {}", failure.message));
+        }
     }
     let once = match format(source, case.path, &config) {
         Ok(once) => once,
@@ -449,7 +504,14 @@ fn problem(case: &Case, folder: &Path) -> Option<String> {
         Err(failure) if failure.limit == Some(Limit::Memory) || failure.limit.is_some() => {
             return Some(format!("format passed a limit: {}", failure.message));
         }
-        Err(_) => return None,
+        Err(_) if is_left_open(source) => return None,
+        Err(failure) if is_expected(&failure) => {
+            if failure.message.starts_with(GUARDED) {
+                _ = KEPT.fetch_add(1, Ordering::Relaxed);
+            }
+            return None;
+        }
+        Err(failure) => return Some(format!("refused, {}", failure.message)),
     };
     if started.elapsed() > SLOW * 2 {
         return Some("the time limit did not hold".to_owned());
@@ -466,6 +528,12 @@ fn problem(case: &Case, folder: &Path) -> Option<String> {
     }
     if markers(source) != markers(&once) {
         return Some(format!("a comment is gone or doubled: {once:?}"));
+    }
+    let returns = |text: &str| text.matches("return").count() - text.matches("return@").count();
+    let values = |text: &str| text.matches('=').count();
+    if returns(source).saturating_sub(returns(&once)) > values(&once).saturating_sub(values(source))
+    {
+        return Some(format!("a return is gone: {once:?}"));
     }
     let (before, after) = (words(source), words(&once));
     let gone = before
@@ -486,7 +554,12 @@ fn guarded(case: &Case, folder: &Path) -> Option<String> {
 }
 
 fn kind(message: &str) -> &str {
-    message.split([':', '\n']).next().unwrap_or(message)
+    let end = if message.contains("Internal Error") {
+        ')'
+    } else {
+        ':'
+    };
+    message.split([end, '\n']).next().unwrap_or(message)
 }
 
 fn smallest(case: &Case, folder: &Path, message: String) -> (Case, String) {
@@ -588,9 +661,10 @@ fn changed_files_never_crash_or_lose_anything() {
         .saturating_sub(u64::try_from(threads).unwrap());
     let found = found.into_inner().unwrap_or_else(PoisonError::into_inner);
     let summary = format!(
-        "{cases} changed files from {} sources in {:.1} thread hours, {} problems",
+        "{cases} changed files from {} sources in {:.1} thread hours, {} left as they were by the guard, {} problems",
         seeds.len(),
         started.elapsed().as_secs_f64() * f64::from(u32::try_from(threads).unwrap()) / 3600.0,
+        KEPT.load(Ordering::Relaxed),
         found.len()
     );
     println!("{summary}");

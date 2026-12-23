@@ -319,20 +319,20 @@ fn a_tree_of_odd_code_still_holds_all_of_it() {
 #[test]
 fn a_huge_indent_is_refused() {
     let source = "class A {\n\tval a = 1\n}\n";
-    for (value, wanted) in [
-        ("2147483647", "of at most 1000"),
-        ("1001", "of at most 1000"),
-        ("2147483648", "above 0"),
-        ("99999999999999999999", "above 0"),
-        ("-9223372036854775808", "above 0"),
-        ("-1", "above 0"),
-        ("0", "above 0"),
-        ("+", "above 0"),
-        ("\u{664}", "above 0"),
+    for value in [
+        "2147483647",
+        "101",
+        "2147483648",
+        "99999999999999999999",
+        "-9223372036854775808",
+        "-1",
+        "0",
+        "+",
+        "\u{664}",
     ] {
         let config = config(&[("indent_size", value)]);
         let message = format!(
-            "The indent_size in .editorconfig must be a whole number {wanted}, not `{value}`"
+            "The indent_size in .editorconfig must be a whole number from 1 to 100, not `{value}`"
         );
         assert_eq!(
             format(source, "A.kt", &config).unwrap_err().message,
@@ -340,8 +340,8 @@ fn a_huge_indent_is_refused() {
         );
         assert_eq!(lint(source, "A.kt", &config).1.unwrap().message, message);
     }
-    let config = config(&[("indent_size", "1000"), ("max_line_length", "off")]);
-    let wide = format!("class A {{\n{}val a = 1\n}}\n", " ".repeat(1000));
+    let config = config(&[("indent_size", "100"), ("max_line_length", "off")]);
+    let wide = format!("class A {{\n{}val a = 1\n}}\n", " ".repeat(100));
     assert_eq!(format(source, "A.kt", &config).unwrap(), wide);
 }
 
