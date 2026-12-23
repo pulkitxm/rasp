@@ -5,11 +5,11 @@ use serde::{Deserialize, Serialize};
 use super::budget::{Aggregate, Baseline, Finding, FindingKind, TargetResult};
 use super::config::{CATEGORIES, FormFactor, METRICS};
 use super::pages::{LeftOut, Shard};
-use super::problem::{Audits, Place, Source};
+use super::problem::{Place, Source};
 use crate::diagnostic::{Diagnostic, Severity};
 
 const MOST_CAUSES: usize = 50;
-const MOST_EXAMPLES: usize = 20;
+pub(crate) const MOST_EXAMPLES: usize = 20;
 const NOTICEABLE: f64 = 0.01;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -203,11 +203,6 @@ impl Report {
             let ((low_a, sum_a), (low_b, sum_b)) = (a.badness(), b.badness());
             low_a.total_cmp(&low_b).then(sum_a.total_cmp(&sum_b))
         });
-        for result in &mut self.results {
-            for problem in &mut result.problems {
-                problem.places.clear();
-            }
-        }
         let measured: BTreeSet<String> = self
             .failed
             .iter()
@@ -227,54 +222,7 @@ impl Report {
     }
 }
 
-struct Gathered<'a> {
-    place: &'a Place,
-    pages: BTreeSet<&'a str>,
-    elements: usize,
-}
-
-fn causes(affected: &[(&TargetResult, &[Place])]) -> (Vec<Cause>, usize) {
-    let mut gathered: BTreeMap<String, Gathered<'_>> = BTreeMap::new();
-    for (result, places) in affected {
-        let mut here: BTreeMap<String, usize> = BTreeMap::new();
-        for place in *places {
-            let signature = place.signature();
-            let entry = gathered
-                .entry(signature.clone())
-                .or_insert_with(|| Gathered {
-                    place,
-                    pages: BTreeSet::new(),
-                    elements: 0,
-                });
-            _ = entry.pages.insert(result.target.as_str());
-            *here.entry(signature).or_default() += 1;
-        }
-        for (signature, count) in here {
-            if let Some(entry) = gathered.get_mut(&signature) {
-                entry.elements = entry.elements.max(count);
-            }
-        }
-    }
-    let mut all: Vec<Cause> = gathered
-        .into_values()
-        .map(|found| Cause {
-            place: found.place.clone(),
-            pages: found.pages.len(),
-            elements: found.elements,
-            examples: found
-                .pages
-                .iter()
-                .take(MOST_EXAMPLES)
-                .map(|page| (*page).to_owned())
-                .collect(),
-            source: None,
-        })
-        .collect();
-    let more = trim(&mut all);
-    (all, more)
-}
-
-fn trim(causes: &mut Vec<Cause>) -> usize {
+pub(crate) fn trim(causes: &mut Vec<Cause>) -> usize {
     causes.sort_by(|a, b| {
         b.pages
             .cmp(&a.pages)
@@ -285,47 +233,7 @@ fn trim(causes: &mut Vec<Cause>) -> usize {
     more
 }
 
-pub(crate) fn shared(results: &[TargetResult], audits: &Audits) -> Vec<Shared> {
-    type Affected<'a> = Vec<(&'a TargetResult, &'a [Place])>;
-    let mut by_audit: BTreeMap<&str, (BTreeMap<String, f64>, Affected<'_>)> = BTreeMap::new();
-    for result in results {
-        for problem in &result.problems {
-            let (points, affected) = by_audit.entry(&problem.audit).or_default();
-            for (category, lost) in &problem.points {
-                *points.entry(category.clone()).or_default() += lost;
-            }
-            affected.push((result, &problem.places));
-        }
-    }
-    let mut all: Vec<Shared> = by_audit
-        .into_iter()
-        .map(|(audit, (points, affected))| {
-            #[expect(clippy::cast_precision_loss, reason = "page counts are small")]
-            let results = affected.len() as f64;
-            let about = audits.get(audit).cloned().unwrap_or_default();
-            let pages: BTreeSet<&str> = affected.iter().map(|(r, _)| r.target.as_str()).collect();
-            let (causes, more_causes) = causes(&affected);
-            Shared {
-                audit: audit.to_owned(),
-                title: about.title,
-                fix: about.fix,
-                help: about.help,
-                points: points
-                    .into_iter()
-                    .map(|(category, lost)| (category, lost / results))
-                    .collect(),
-                results: affected.len(),
-                pages: pages.into_iter().map(str::to_owned).collect(),
-                causes,
-                more_causes,
-            }
-        })
-        .collect();
-    heaviest_first(&mut all);
-    all
-}
-
-fn heaviest_first(problems: &mut [Shared]) {
+pub(crate) fn heaviest_first(problems: &mut [Shared]) {
     problems.sort_by(|a, b| b.weight().total_cmp(&a.weight()));
 }
 

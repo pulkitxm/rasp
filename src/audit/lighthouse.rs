@@ -258,10 +258,11 @@ pub(crate) struct Options<'a> {
     pub(crate) timeout: Duration,
 }
 
-fn request(url: &str, form_factor: FormFactor, headers: &Headers) -> Result<Value> {
+fn request(url: &str, form_factor: FormFactor, again: bool, headers: &Headers) -> Result<Value> {
     let mut request = serde_json::json!({
         "url": url,
         "desktop": form_factor == FormFactor::Desktop,
+        "again": again,
     });
     if !headers.is_empty()
         && let Some(fields) = request.as_object_mut()
@@ -273,6 +274,34 @@ fn request(url: &str, form_factor: FormFactor, headers: &Headers) -> Result<Valu
 }
 
 impl Run {
+    pub(crate) fn with_checks_of(&mut self, first: &Self) {
+        for problem in &first.problems {
+            let checks = problem
+                .points
+                .iter()
+                .filter(|(category, _)| *category != "performance")
+                .map(|(category, points)| (category.clone(), *points))
+                .collect::<BTreeMap<_, _>>();
+            if checks.is_empty() {
+                continue;
+            }
+            match self.problems.iter_mut().find(|p| p.audit == problem.audit) {
+                Some(known) => known.points.extend(checks),
+                None => self.problems.push(Problem {
+                    points: checks,
+                    ..problem.clone()
+                }),
+            }
+        }
+        for (id, audit) in &first.audits {
+            if !self.audits.contains_key(id) {
+                drop(self.audits.insert(id.clone(), audit.clone()));
+            }
+        }
+        self.problems
+            .sort_by(|a, b| b.total().total_cmp(&a.total()));
+    }
+
     fn redact(&mut self, headers: &Headers) {
         if headers.is_empty() {
             return;
@@ -299,12 +328,13 @@ pub(crate) fn run_once(
     options: &Options<'_>,
     url: &str,
     form_factor: FormFactor,
+    again: bool,
 ) -> Result<Run> {
     let mut current = match worker.take().filter(|worker| !worker.worn_out()) {
         Some(worker) => worker,
         None => Worker::start(options.runtime)?,
     };
-    let request = request(url, form_factor, options.headers)?;
+    let request = request(url, form_factor, again, options.headers)?;
     let run = current
         .ask(&request, options.timeout)
         .and_then(|mut report| {
@@ -381,7 +411,7 @@ pub(crate) fn median(runs: &[Measurement]) -> Measurement {
 mod tests {
     use serde_json::json;
 
-    use super::{Measurement, Resource, median, median_of, parse_report};
+    use super::{Measurement, Problem, Resource, Run, median, median_of, parse_report};
 
     #[test]
     fn parses_scores_metrics_and_resource_summary() {
@@ -414,6 +444,43 @@ mod tests {
             },
             "script"
         );
+    }
+
+    #[test]
+    fn a_later_run_keeps_the_checks_of_the_first() {
+        let problem = |audit: &str, points: &[(&str, f64)]| Problem {
+            audit: audit.to_owned(),
+            points: points
+                .iter()
+                .map(|(category, lost)| ((*category).to_owned(), *lost))
+                .collect(),
+            places: Vec::new(),
+        };
+        let about = |id: &str| (id.to_owned(), super::super::problem::Audit::default());
+        let first = Run {
+            problems: vec![
+                problem("slow", &[("performance", 9.0)]),
+                problem("both", &[("performance", 2.0), ("seo", 4.0)]),
+                problem("alt", &[("accessibility", 5.0)]),
+            ],
+            audits: ["slow", "both", "alt"].map(about).into(),
+            ..Run::default()
+        };
+        let mut later = Run {
+            problems: vec![problem("both", &[("performance", 3.0)])],
+            audits: ["both"].map(about).into(),
+            ..Run::default()
+        };
+        later.with_checks_of(&first);
+        assert_eq!(
+            later.problems,
+            [
+                problem("both", &[("performance", 3.0), ("seo", 4.0)]),
+                problem("alt", &[("accessibility", 5.0)]),
+            ],
+            "speed comes from the typical run, everything else from the first"
+        );
+        assert!(later.audits.contains_key("alt"));
     }
 
     #[test]

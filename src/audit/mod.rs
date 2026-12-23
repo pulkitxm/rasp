@@ -1,6 +1,7 @@
 pub(crate) mod budget;
 pub(crate) mod config;
 mod discover;
+mod gathered;
 mod html;
 mod judge;
 pub(crate) mod lighthouse;
@@ -535,7 +536,7 @@ fn lighthouse_pass(
             plural(outcome.resumed, "result")
         ));
     }
-    report.problems = summary::shared(&outcome.results, &outcome.audits);
+    report.problems = outcome.problems.finish();
     let homes: BTreeMap<String, Home> = found
         .pages
         .iter()

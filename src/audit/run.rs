@@ -9,11 +9,11 @@ use anyhow::Result;
 use super::budget::TargetResult;
 use super::config::FormFactor;
 use super::discover::Folder;
+use super::gathered::Gathered;
 use super::lighthouse::{self, Options, Refused, Run};
 use super::live::Headers;
 use super::pages::PathGlobs;
-use super::problem::Audits;
-use super::store::{Record, Store, changed_since, file_print};
+use super::store::{Record, Store, changed_since};
 use super::summary::Failure;
 use super::worker::Worker;
 
@@ -50,7 +50,7 @@ pub(crate) struct Settings<'a> {
 pub(crate) struct Outcome {
     pub(crate) results: Vec<TargetResult>,
     pub(crate) failed: Vec<Failure>,
-    pub(crate) audits: Audits,
+    pub(crate) problems: Gathered,
     pub(crate) reused: usize,
     pub(crate) resumed: usize,
 }
@@ -84,7 +84,13 @@ fn measure(
         ..settings.lighthouse
     };
     while runs.len() < settings.runs {
-        match lighthouse::run_once(worker, &options, &job.url, job.form_factor) {
+        match lighthouse::run_once(
+            worker,
+            &options,
+            &job.url,
+            job.form_factor,
+            !runs.is_empty(),
+        ) {
             Ok(run) => runs.push(run),
             Err(error)
                 if retried.is_empty()
@@ -114,13 +120,22 @@ fn measure(
     let performance =
         |scores: &BTreeMap<String, f64>| scores.get("performance").copied().unwrap_or(0.0);
     let middle = performance(&median.scores);
-    let typical = runs
-        .into_iter()
+    let distance = |run: &Run| (performance(&run.measurement.scores) - middle).abs();
+    let nearest = (0..runs.len())
         .min_by(|a, b| {
-            let distance = |run: &Run| (performance(&run.measurement.scores) - middle).abs();
+            let distance = |at: &usize| runs.get(*at).map_or(f64::MAX, distance);
             distance(a).total_cmp(&distance(b))
         })
         .unwrap_or_default();
+    let mut runs = runs.into_iter();
+    let first = runs.next().unwrap_or_default();
+    let typical = match nearest.checked_sub(1).and_then(|at| runs.nth(at)) {
+        Some(mut later) => {
+            later.with_checks_of(&first);
+            later
+        }
+        None => first,
+    };
     let prints: Option<BTreeMap<String, String>> =
         settings.store.filter(|_| job.folder.is_some()).map_or_else(
             || Some(BTreeMap::new()),
@@ -143,7 +158,12 @@ fn measure(
         }
         requested
             .iter()
-            .map(|address| (address.clone(), file_print(folder, address)))
+            .map(|address| {
+                let print = settings
+                    .store
+                    .and_then(|store| store.print_of_file(folder, address));
+                (address.clone(), print)
+            })
             .collect()
     });
     let record = Record {
@@ -266,10 +286,81 @@ pub(crate) fn scored_another_page(
     ))
 }
 
+#[derive(Default)]
+struct Ledger {
+    early: BTreeMap<usize, Done>,
+    settled: usize,
+    finished: usize,
+    outcome: Outcome,
+}
+
+impl Ledger {
+    fn enter(&mut self, jobs: &[Job], index: usize, done: Done, settings: &Settings<'_>) {
+        self.finished += 1;
+        if let Some(job) = jobs.get(index) {
+            tell(
+                job,
+                &done,
+                self.finished,
+                jobs.len(),
+                settings.lighthouse.headers,
+            );
+        }
+        drop(self.early.insert(index, done));
+        while let Some(done) = self.early.remove(&self.settled) {
+            if let Some(job) = jobs.get(self.settled) {
+                self.outcome.settle(job, done, settings.allow_redirects);
+            }
+            self.settled += 1;
+        }
+    }
+}
+
+impl Outcome {
+    fn settle(&mut self, job: &Job, done: Done, allowed: &PathGlobs) {
+        let record = match done {
+            Done::Measured(record, _) => record,
+            Done::Reused(record) => {
+                if job.folder.is_some() {
+                    self.reused += 1;
+                } else {
+                    self.resumed += 1;
+                }
+                record
+            }
+            Done::Failed(message) => {
+                self.failed.push(failure(job, message));
+                return;
+            }
+        };
+        let Record {
+            mut result, audits, ..
+        } = *record;
+        if let Some(message) = result
+            .moved
+            .as_deref()
+            .and_then(|to| scored_another_page(&job.path, &job.url, to, allowed))
+        {
+            self.failed.push(failure(job, message));
+            return;
+        }
+        self.problems.about(audits);
+        self.problems.add(&job.target, &mut result.problems);
+        self.results.push(TargetResult {
+            target: job.target.clone(),
+            name: job.name.clone(),
+            path: job.path.clone(),
+            group: job.group.clone(),
+            url: job.url.clone(),
+            ..result
+        });
+    }
+}
+
 pub(crate) fn run(jobs: &[Job], settings: &Settings<'_>) -> Result<Outcome> {
     let next = AtomicUsize::new(0);
     let stop = AtomicBool::new(false);
-    let finished = Mutex::new(Vec::with_capacity(jobs.len()));
+    let ledger = Mutex::new(Ledger::default());
     let broken = Mutex::new(None);
     std::thread::scope(|scope| {
         for _ in 0..settings.workers.clamp(1, jobs.len().max(1)) {
@@ -282,15 +373,7 @@ pub(crate) fn run(jobs: &[Job], settings: &Settings<'_>) -> Result<Outcome> {
                     };
                     match perform(job, settings, &mut worker) {
                         Ok(done) => {
-                            let mut finished = lock(&finished);
-                            tell(
-                                job,
-                                &done,
-                                finished.len() + 1,
-                                jobs.len(),
-                                settings.lighthouse.headers,
-                            );
-                            finished.push((index, done));
+                            lock(&ledger).enter(jobs, index, done, settings);
                         }
                         Err(error) => {
                             stop.store(true, Ordering::Relaxed);
@@ -304,54 +387,14 @@ pub(crate) fn run(jobs: &[Job], settings: &Settings<'_>) -> Result<Outcome> {
     if let Some(error) = broken.into_inner().unwrap_or_else(PoisonError::into_inner) {
         return Err(error);
     }
-    let mut finished = finished
-        .into_inner()
-        .unwrap_or_else(PoisonError::into_inner);
-    finished.sort_by_key(|(index, _)| *index);
-    let mut outcome = Outcome::default();
-    for (index, done) in finished {
-        let Some(job) = jobs.get(index) else {
-            continue;
-        };
-        let record = match done {
-            Done::Measured(record, _) => record,
-            Done::Reused(record) => {
-                if job.folder.is_some() {
-                    outcome.reused += 1;
-                } else {
-                    outcome.resumed += 1;
-                }
-                record
-            }
-            Done::Failed(message) => {
-                outcome.failed.push(failure(job, message));
-                continue;
-            }
-        };
-        let Record { result, audits, .. } = *record;
-        if let Some(message) = result
-            .moved
-            .as_deref()
-            .and_then(|to| scored_another_page(&job.path, &job.url, to, settings.allow_redirects))
-        {
-            outcome.failed.push(failure(job, message));
-            continue;
-        }
-        outcome.audits.extend(audits);
-        outcome.results.push(TargetResult {
-            target: job.target.clone(),
-            name: job.name.clone(),
-            path: job.path.clone(),
-            group: job.group.clone(),
-            url: job.url.clone(),
-            ..result
-        });
-    }
     if let Some(store) = settings.store {
         jobs.iter()
             .filter(|job| job.folder.is_none())
             .for_each(|job| store.forget(&job.key(store)));
         store.tidy();
     }
-    Ok(outcome)
+    Ok(ledger
+        .into_inner()
+        .unwrap_or_else(PoisonError::into_inner)
+        .outcome)
 }

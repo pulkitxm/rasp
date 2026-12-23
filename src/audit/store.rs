@@ -43,6 +43,22 @@ pub(crate) struct Store {
     dir: PathBuf,
     settings: String,
     elsewhere: Mutex<HashMap<String, Print>>,
+    files: Mutex<HashMap<PathBuf, Print>>,
+}
+
+fn once<K: std::hash::Hash + Eq>(
+    known: &Mutex<HashMap<K, Print>>,
+    key: K,
+    read: impl FnOnce() -> Option<String>,
+) -> Option<String> {
+    let print = Arc::clone(
+        known
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .entry(key)
+            .or_default(),
+    );
+    print.get_or_init(read).clone()
 }
 
 fn now() -> u64 {
@@ -90,8 +106,7 @@ fn chrome_print(chrome: &Path) -> String {
         .join(";")
 }
 
-pub(crate) fn file_print(folder: &Folder, address: &str) -> Option<String> {
-    let file = folder.file(address)?;
+fn file_print(file: &Path) -> Option<String> {
     Some(hex(&Sha256::digest(std::fs::read(file).ok()?)))
 }
 
@@ -118,18 +133,17 @@ impl Store {
                 &runs.to_string(),
             ]),
             elsewhere: Mutex::default(),
+            files: Mutex::default(),
         }
     }
 
     pub(crate) fn print_of(&self, url: &str) -> Option<String> {
-        let print = Arc::clone(
-            self.elsewhere
-                .lock()
-                .unwrap_or_else(PoisonError::into_inner)
-                .entry(url.to_owned())
-                .or_default(),
-        );
-        print.get_or_init(|| super::live::print(url)).clone()
+        once(&self.elsewhere, url.to_owned(), || super::live::print(url))
+    }
+
+    pub(crate) fn print_of_file(&self, folder: &Folder, address: &str) -> Option<String> {
+        let file = folder.file(address)?;
+        once(&self.files, file.clone(), || file_print(&file))
     }
 
     pub(crate) fn key(&self, address: &str, form_factor: &str) -> String {
@@ -150,7 +164,7 @@ impl Store {
                     && age < KEEP_FOR
                     && files
                         .iter()
-                        .all(|(file, print)| file_print(folder, file) == *print)
+                        .all(|(file, print)| self.print_of_file(folder, file) == *print)
                     && record
                         .elsewhere
                         .iter()
@@ -198,7 +212,7 @@ impl Store {
 mod tests {
     use std::collections::BTreeMap;
 
-    use super::{KEEP_FOR, Record, Store, file_print, now};
+    use super::{KEEP_FOR, Record, Store, now};
     use crate::audit::discover::Folder;
     use crate::audit::runtime::{Engine, Runtime};
 
@@ -225,7 +239,7 @@ mod tests {
         let store = Store::open(&root, &runtime(), 3);
         let key = store.key("dist/", "mobile");
         assert!(store.load(&key, Some(&folder)).is_none(), "empty");
-        let print = |path: &str| (path.to_owned(), file_print(&folder, path));
+        let print = |path: &str| (path.to_owned(), store.print_of_file(&folder, path));
         let record = Record {
             files: Some(BTreeMap::from([
                 print("/docs/"),
@@ -236,18 +250,13 @@ mod tests {
         store.save(&key, record).unwrap();
         assert!(store.load(&key, Some(&folder)).is_some(), "unchanged");
         assert!(store.load(&key, None).is_none(), "another kind of site");
+        let load = || Store::open(&root, &runtime(), 3).load(&key, Some(&folder));
         std::fs::write(site.join("favicon.ico"), "new").unwrap();
-        assert!(
-            store.load(&key, Some(&folder)).is_none(),
-            "a missing file came"
-        );
+        assert!(load().is_none(), "a missing file came");
         std::fs::remove_file(site.join("favicon.ico")).unwrap();
-        assert!(store.load(&key, Some(&folder)).is_some(), "back again");
+        assert!(load().is_some(), "back again");
         std::fs::write(site.join("index.html"), "two").unwrap();
-        assert!(
-            store.load(&key, Some(&folder)).is_none(),
-            "the page changed"
-        );
+        assert!(load().is_none(), "the page changed");
         let more = Store::open(&root, &runtime(), 5);
         assert_ne!(more.key("dist/", "mobile"), key, "runs");
         assert_ne!(store.key("dist/", "desktop"), key, "form factor");
@@ -264,7 +273,10 @@ mod tests {
         };
         let store = Store::open(&root, &runtime(), 1);
         let record = Record {
-            files: Some(BTreeMap::from([("/".to_owned(), file_print(&folder, "/"))])),
+            files: Some(BTreeMap::from([(
+                "/".to_owned(),
+                store.print_of_file(&folder, "/"),
+            )])),
             ..Record::default()
         };
         store.save("k", record.clone()).unwrap();

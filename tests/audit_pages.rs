@@ -13,9 +13,11 @@ while IFS= read -r line; do
 url=$(printf '%s' "$line" | sed 's/.*"url":"\([^"]*\)".*/\1/')
 ff=mobile
 case "$line" in *'"desktop":true'*) ff=desktop ;; esac
+again=
+case "$line" in *'"again":true'*) again=again ;; esac
 headers=$(printf '%s' "$line" | sed -n 's/.*"headers":\({[^}]*}\).*/\1/p')
 path="/${url#http://*/}"
-echo "$path $ff $headers" >> "$FAKE_LOG"
+echo "$path $ff $again$headers" >> "$FAKE_LOG"
 tries=$(grep -c "^$path $ff" "$FAKE_LOG")
 case "$path" in
   *crash-once*) [ "$tries" = 1 ] && { echo "Chrome went away $headers" >&2; exit 1; } ;;
@@ -1111,5 +1113,19 @@ fn the_home_page_is_audited_when_the_sitemap_forgets_it() {
     assert!(
         report["left_out"].to_string().contains("copy"),
         "a page that is not audited is named: {report}"
+    );
+}
+
+#[test]
+fn only_the_first_run_of_a_page_checks_more_than_its_speed() {
+    let site = Site::new(
+        "[audit.web]\ndir = \"dist\"\nruns = 3\nform-factors = [\"mobile\"]\n",
+        &["/"],
+    );
+    let (code, report) = site.report(&[]);
+    assert_eq!(code, Some(0), "{report}");
+    assert_eq!(
+        site.log(),
+        ["/ mobile ", "/ mobile again", "/ mobile again"]
     );
 }

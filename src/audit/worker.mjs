@@ -20,11 +20,11 @@ const [lighthouse, entry] = await load(
 const [puppeteer] = await load(entry, "puppeteer-core");
 const [{ Launcher }] = await load(entry, "chrome-launcher");
 
-const PICTURES = [
-  "full-page-screenshot",
-  "final-screenshot",
-  "screenshot-thumbnails",
-];
+const CATEGORIES = ["performance", "accessibility", "best-practices", "seo"];
+const UNSCORED =
+  "full-page-screenshot final-screenshot screenshot-thumbnails bf-cache diagnostics interactive main-thread-tasks max-potential-fid metrics network-rtt network-server-latency script-treemap-data user-timings".split(
+    " ",
+  );
 const UNUSED = [
   "i18n",
   "timing",
@@ -92,6 +92,44 @@ const startChrome = async () => {
   });
 };
 
+const internal = (file) => import(pathToFileURL(join(dirname(entry), file)));
+
+const { pageFunctions } = await internal("lib/page-functions.js");
+
+const keepAnswers = (owner, name) => {
+  const original = owner[name].bind(owner);
+  const known = new Map();
+  owner[name] = (...given) => {
+    const key = JSON.stringify(given);
+    if (!known.has(key)) known.set(key, original(...given));
+    return known.get(key);
+  };
+};
+
+const saveWork = async () => {
+  const { initializeConfig } = await internal("config/config.js");
+  keepAnswers(Intl.NumberFormat, "supportedLocalesOf");
+  const { resolvedConfig } = await initializeConfig("navigation");
+  for (const { implementation } of resolvedConfig.audits) {
+    Object.defineProperty(implementation, "meta", {
+      value: implementation.meta,
+    });
+  }
+  const { performance, ...others } = resolvedConfig.categories;
+  const shown = new Set(performance.auditRefs.map(({ id }) => id));
+  for (const { id, weight } of CATEGORIES.flatMap(
+    (name) => others[name]?.auditRefs ?? [],
+  )) {
+    if (weight > 0) shown.add(id);
+  }
+  return [
+    ...UNSCORED,
+    ...Object.values(others)
+      .flatMap(({ auditRefs }) => auditRefs.map(({ id }) => id))
+      .filter((id) => !shown.has(id)),
+  ];
+};
+
 const originOf = (url) => {
   try {
     return new URL(url).origin;
@@ -100,9 +138,7 @@ const originOf = (url) => {
   }
 };
 
-const { Fetcher } = await import(
-  pathToFileURL(join(dirname(entry), "gather/fetcher.js"))
-);
+const { Fetcher } = await internal("gather/fetcher.js");
 const fetchInChrome = Fetcher.prototype.fetchResource;
 
 const fetchWithHeaders = (origins, headers) => {
@@ -149,7 +185,11 @@ const sendHeadersOnlyTo = async (browser, origins, headers) => {
   return session;
 };
 
-const audit = async (browser, { url, desktop, headers, origins }) => {
+const audit = async (
+  browser,
+  skipAudits,
+  { url, desktop, again, headers, origins },
+) => {
   const context = await browser.createBrowserContext();
   fetchWithHeaders(origins, headers);
   const guard = headers && (await sendHeadersOnlyTo(browser, origins, headers));
@@ -165,17 +205,15 @@ const audit = async (browser, { url, desktop, headers, origins }) => {
       url,
       {
         logLevel: "silent",
-        onlyCategories: [
-          "performance",
-          "accessibility",
-          "best-practices",
-          "seo",
-        ],
-        skipAudits: PICTURES,
+        onlyCategories: again ? ["performance"] : CATEGORIES,
+        skipAudits,
         disableFullPageScreenshot: true,
       },
       desktop ? lighthouse.desktopConfig : undefined,
       page,
+    );
+    pageFunctions.computeBenchmarkIndex = new Function(
+      `return ${Number(lhr.environment.benchmarkIndex)}`,
     );
     if (last) lhr.finalDisplayedUrl = last;
     for (const name of UNUSED) delete lhr[name];
@@ -202,13 +240,15 @@ const stop = async () => {
 };
 
 let browser;
+let unneeded;
 const lines = createInterface({ input: process.stdin });
 let last = Promise.resolve();
 lines.on("line", (line) => {
   last = last.then(async () => {
     try {
+      unneeded ??= await saveWork();
       browser ??= await startChrome();
-      await say(await audit(browser, JSON.parse(line)));
+      await say(await audit(browser, unneeded, JSON.parse(line)));
     } catch (error) {
       await say({
         error: String(error?.friendlyMessage ?? error?.message ?? error),
