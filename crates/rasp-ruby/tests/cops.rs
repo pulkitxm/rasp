@@ -78,6 +78,7 @@ fn offenses_and_corrections_of_each_cop_match_rubocop() {
         include_str!("performance.txt"),
         include_str!("rake.txt"),
         include_str!("rspec.txt"),
+        include_str!("shopify.txt"),
         include_str!("standard.txt"),
     ] {
         failures.extend(self::failures("cops.yml", plugin));

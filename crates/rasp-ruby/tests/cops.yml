@@ -3,6 +3,7 @@ plugins:
   - rubocop-performance
   - rubocop-rake
   - rubocop-rspec
+  - rubocop-shopify
   - standard-custom
 AllCops:
   TargetRubyVersion: 3.1

@@ -12,6 +12,7 @@ mod rake;
 pub(crate) mod rspec;
 mod security;
 pub(crate) mod shared;
+mod shopify;
 mod sorbet;
 mod standard;
 mod style;
@@ -54,6 +55,11 @@ const EXTENSIONS: &[Extension] = &[
         gem: "rubocop-rspec",
         version: "3.11.0",
         cops: rspec::COPS,
+    },
+    Extension {
+        gem: "rubocop-shopify",
+        version: "3.1.0",
+        cops: shopify::COPS,
     },
     Extension {
         gem: "rubocop-sorbet",

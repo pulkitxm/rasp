@@ -504,6 +504,19 @@ fn the_rails_preset_needs_no_installed_gem() {
 }
 
 #[test]
+fn the_shopify_preset_needs_no_installed_gem_and_brings_its_cops() {
+    let config = "inherit_gem: {rubocop-shopify: rubocop.yml}\n";
+    let project = Project::new("shopify", &[("app/.rubocop.yml", config)]);
+    let home = project.path("home");
+    let config = project.set("GEM_HOME", &home).config();
+    assert_eq!(config.status("Lint/NoReturnInMemoization"), Enabled::True);
+    assert_eq!(config.status("Style/ProcCaseWhen"), Enabled::True);
+    assert_eq!(config.status("Style/TimeNow"), Enabled::False);
+    assert_eq!(config.status("Lint/MissingSuper"), Enabled::False);
+    assert_eq!(left_out(&config), []);
+}
+
+#[test]
 fn an_installed_preset_comes_first_and_another_locked_version_is_named() {
     let lockfile = "GEM\n  specs:\n    rubocop-rails-omakase (1.0.0)\n";
     let locked = [
