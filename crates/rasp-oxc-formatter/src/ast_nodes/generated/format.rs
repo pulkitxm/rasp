@@ -17,8 +17,8 @@ use crate::{
     utils::{
         called_function::write_called_function,
         suppressed::{
-            FormatSuppressedNode, is_ignore_comment_of_last_operand, write_suppressed_expression,
-            write_suppressed_node,
+            FormatSuppressedNode, is_arrow_ignored_in_head, is_ignore_comment_of_last_operand,
+            write_suppressed_expression, write_suppressed_node,
         },
         typecast::{
             TypeCast, classify_type_cast, format_leading_comments_and_open_paren,
@@ -3701,15 +3701,18 @@ impl<'a> Format<'a, JsFormatContext<'a>> for AstNode<'_, 'a, ArrowFunctionBody<'
 
 impl<'a> Format<'a, JsFormatContext<'a>> for AstNode<'_, 'a, ArrowFunctionExpression<'a>> {
     fn fmt(&self, f: &mut JsFormatter<'_, 'a>) {
-        if write_called_function(self, f) {
+        let is_head_suppressed = is_arrow_ignored_in_head(self, f);
+        if !is_head_suppressed && write_called_function(self, f) {
             return;
         }
-        if f.comments().is_quiet(
-            self.span(),
-            || self.parent.span(),
-            self.following_span_start,
-            true,
-        ) {
+        if !is_head_suppressed
+            && f.comments().is_quiet(
+                self.span(),
+                || self.parent.span(),
+                self.following_span_start,
+                true,
+            )
+        {
             debug_assert!(
                 matches!(classify_type_cast(self.span(), f), TypeCast::None),
                 "a quiet node is in a type cast"
@@ -3724,7 +3727,7 @@ impl<'a> Format<'a, JsFormatContext<'a>> for AstNode<'_, 'a, ArrowFunctionExpres
             }
             return;
         }
-        let is_suppressed = f.comments().is_span_suppressed(self.span());
+        let is_suppressed = is_head_suppressed || f.comments().is_span_suppressed(self.span());
         if is_suppressed {
             let needs_parentheses = self.needs_parentheses(f);
             write_suppressed_node(self.span(), self.parent(), needs_parentheses, f);

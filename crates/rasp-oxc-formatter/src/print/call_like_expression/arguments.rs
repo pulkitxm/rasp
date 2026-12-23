@@ -30,8 +30,8 @@ use crate::{
     utils::{
         call_expression::is_test_call_expression,
         expression::as_call_expression_without_chain_wrappers, is_long_curried_call,
-        member_chain::simple_argument::SimpleArgument, tailwindcss::tailwind_context_for_callee,
-        typecast::is_cast_target,
+        member_chain::simple_argument::SimpleArgument, suppressed::is_arrow_ignored_in_head,
+        tailwindcss::tailwind_context_for_callee, typecast::is_cast_target,
     },
     write,
 };
@@ -382,7 +382,7 @@ fn should_group_first_argument(
         // fit entirely on the line or break fully. Only a single arrow
         // with a block body can be grouped to collapse the braces.
         Expression::ArrowFunctionExpression(arrow) => {
-            if arrow.is_expression() {
+            if arrow.is_expression() || is_arrow_ignored_in_head(arrow, f) {
                 return false;
             }
             &arrow.params
@@ -621,6 +621,17 @@ fn is_relatively_short_argument(argument: &Expression<'_>) -> bool {
     }
 }
 
+/// Whether an arrow in the body of `arrow` is ignored in its head.
+fn has_ignored_link(arrow: &ArrowFunctionExpression<'_>, f: &JsFormatter<'_, '_>) -> bool {
+    f.comments().has_suppressions()
+        && std::iter::successors(Some(arrow), |arrow| match arrow.get_expression() {
+            Some(Expression::ArrowFunctionExpression(body)) => Some(body),
+            _ => None,
+        })
+        .skip(1)
+        .any(|arrow| is_arrow_ignored_in_head(arrow, f))
+}
+
 /// Checks if `argument` benefits from grouping in call arguments.
 fn can_group_expression_argument(argument: &Expression<'_>, f: &JsFormatter<'_, '_>) -> bool {
     match argument {
@@ -642,7 +653,8 @@ fn can_group_expression_argument(argument: &Expression<'_>, f: &JsFormatter<'_, 
             can_group_expression_argument(&satisfies_expression.expression, f)
         }
         Expression::ArrowFunctionExpression(arrow_function) => {
-            can_group_arrow_function_expression_argument(arrow_function, false, f)
+            !is_arrow_ignored_in_head(arrow_function, f)
+                && can_group_arrow_function_expression_argument(arrow_function, false, f)
         }
         Expression::FunctionExpression(_) => true,
         _ => false,
@@ -698,8 +710,12 @@ fn write_grouped_arguments<'a>(
     let mut grouped_breaks = false;
     let mut has_cached = false;
 
+    // Prettier obeys an ignore comment inside of a chain of arrows only where the last argument is hugged:
+    // `f((a) => (b) /* prettier-ignore */ => c)`
+    let mut expanded_last = None;
+
     // Pre-format the arguments to determine if they can be grouped.
-    let elements = node
+    let mut elements = node
         .iter()
         .enumerate()
         .map(|(index, argument)| {
@@ -725,6 +741,11 @@ fn write_grouped_arguments<'a>(
                         }
                         AstNodeKind::ArrowFunctionExpression(arrow) => {
                             has_cached = true;
+                            if group_layout.is_grouped_last() && has_ignored_link(arrow, f) {
+                                let snapshot = f.context().comments().snapshot();
+                                expanded_last = f.intern(&argument);
+                                f.context_mut().comments_mut().restore(snapshot);
+                            }
                             return write!(
                                 f,
                                 [
@@ -758,6 +779,10 @@ fn write_grouped_arguments<'a>(
     // all arguments are printed in expanded mode.
     if non_grouped_breaks {
         return format_all_elements_broken_out(node, elements.into_iter(), true, f);
+    }
+
+    if let (Some(expanded), Some(last)) = (expanded_last, elements.last_mut()) {
+        *last = Some(expanded);
     }
 
     // First write the most expanded variant because it needs `arguments`.

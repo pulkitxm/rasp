@@ -1,7 +1,7 @@
 use cow_utils::CowUtils;
-use oxc_ast::Comment;
+use oxc_ast::{Comment, ast::ArrowFunctionExpression};
 use oxc_formatter_core::normalize_newlines_in;
-use oxc_span::Span;
+use oxc_span::{GetSpan, Span};
 
 use crate::{
     Format,
@@ -130,4 +130,25 @@ impl<'a> Format<'a, JsFormatContext<'a>> for FormatSuppressedNode {
             f.context_mut().comments_mut().mark_semicolon_in_place(self.0.end - 1);
         }
     }
+}
+
+/// Whether a comment in front of the `=>` ignores the whole function: `(a) /* prettier-ignore */ => b`
+pub fn is_arrow_ignored_in_head(
+    arrow: &ArrowFunctionExpression<'_>,
+    f: &JsFormatter<'_, '_>,
+) -> bool {
+    let comments = f.comments();
+    if !comments.has_suppressions() {
+        return false;
+    }
+    let head_end = arrow
+        .return_type
+        .as_ref()
+        .map_or(arrow.params.span.end, |return_type| return_type.span.end);
+    comments.all_comments_in_range(head_end, arrow.body.span().start).any(|comment| {
+        comments.is_suppression_comment(comment)
+            && f.source_text()
+                .slice_range(comments.start_of_code_behind(comment.span.end), arrow.span.end)
+                .starts_with("=>")
+    })
 }

@@ -14,7 +14,7 @@ use crate::{
     utils::{
         assignment_like::AssignmentLikeLayout,
         expression::ExpressionLeftSide,
-        suppressed::write_suppressed_expression,
+        suppressed::{is_arrow_ignored_in_head, write_suppressed_expression},
         tailwindcss::tailwind_collapses_template_line_breaks,
         typecast::{format_leading_comments_and_open_paren, is_cast_target},
     },
@@ -262,12 +262,15 @@ impl<'a, 'b> ArrowFunctionLayout<'a, 'b> {
             options.call_argument_layout,
             None | Some(GroupedCallArgumentLayout::GroupedLastArgument)
         );
+        let is_grouped_argument = options.call_argument_layout.is_some()
+            || matches!(options.cache_mode, FunctionCacheMode::Cache);
 
         loop {
             if is_non_grouped_or_grouped_last_argument
                 && let AstNodeKind::ArrowFunctionExpression(next) = current.body().as_kind()
                 // A type cast keeps its parens: `(a) => /** @type {T} */ ((b) => c)`
                 && !is_cast_target(next.span(), f)
+                && !(is_grouped_argument && is_arrow_ignored_in_head(&next, f))
             {
                 should_break = should_break || Self::should_break_chain(current);
 
@@ -439,6 +442,8 @@ impl<'a> Format<'a, JsFormatContext<'a>> for ArrowChain<'a, '_> {
                     | Expression::SequenceExpression(_)
                     | Expression::JSXElement(_)
                     | Expression::JSXFragment(_)
+                    // An ignored one, see `for_arrow`
+                    | Expression::ArrowFunctionExpression(_)
             ) && !is_cast_target(expression.span(), f)
         });
 

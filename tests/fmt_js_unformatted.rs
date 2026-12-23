@@ -6552,6 +6552,69 @@ class A /* prettier-ignore */ /* c */
 { a  = b }
 ";
 
+const IGNORE_COMMENTS_IN_FRONT_OF_ARROWS: &str = "x = (a  , b): D  .E /* prettier-ignore */ => c  .d;
+x = (a  , b) /* prettier-ignore */ => c  .d;
+x = (a  , b) /* prettier-ignore */ => { c  .d };
+x = a /* prettier-ignore */ => c  .d;
+x = async  (a  , b) /* prettier-ignore */ => c  .d;
+x = <T  ,>(a  , b) /* prettier-ignore */ => c  .d;
+x = (a  , b) => (c  , d) /* prettier-ignore */ => c  .d;
+x = (a  , b) /* prettier-ignore */ => (c  , d) => c  .d;
+x = (a  , b) /* prettier-ignore */ : D  .E => c  .d;
+f((a  , b) /* prettier-ignore */ => c  .d);
+f((a  , b): D  .E /* prettier-ignore */ => { c  .d });
+function f(a  , b) /* prettier-ignore */ { c  .d }
+function f(a  , b): D  .E /* prettier-ignore */ { c  .d }
+type A = (a  : b) /* prettier-ignore */ => c  .d;
+x = ( ) /* prettier-ignore */ => c  .d;
+x = ( ) : D  .E /* prettier-ignore */ => c  .d;
+f((a) => (c  , d) /* prettier-ignore */ => { c  .d });
+f(e, (a) => (c  , d) /* prettier-ignore */ => { c  .d });
+f((a) => (b) => (c  , d) /* prettier-ignore */ => { c  .d });
+x = (a) => (c  , d) /* prettier-ignore */ => { c  .d };
+f((a  ,b) /* prettier-ignore */ => (c  , d) => { c  .d });
+f((a) => (c  , d) /* prettier-ignore */ => c  .d);
+f((a) => (c  , d) /* prettier-ignore */ => c  .d, e);
+x = f((a) => /* prettier-ignore */ (c  , d) => c  .d);
+x = f((a) =>
+ // prettier-ignore
+ (c  , d) => c  .d);
+x = (a) =>
+ // prettier-ignore
+ (c  , d) => c  .d;
+f((a) => (c) /* prettier-ignore */ => { ddddddddddddddddd  .ddddddddddddddddddddddddddd.ddddddddddddddddddddddddddddddd });
+f((a) => (c) /* prettier-ignore */ => {
+ d  .d
+ });
+f(e, (a) => (c) /* prettier-ignore */ => {
+ d  .d
+ });
+f((a, b) => (c) /* prettier-ignore */ => {
+ d  .d
+ }, e);
+const middleware = applyMiddleware((storeApi) => (nextDispatch) => (action) /* prettier-ignore */ => { a  });
+const middleware = applyMiddleware((storeApi) => (nextDispatch) /* prettier-ignore */ => (action) => { a  });
+const middleware = applyMiddleware((storeApi) => (nextDispatch) => (action) /* prettier-ignore */ => { a  }, b);
+f((storeApi) => (nextDispatch) => (action) /* prettier-ignore */ => { a  });
+f(g, (storeApi) => (nextDispatch) => (action) /* prettier-ignore */ => { a  });
+const middleware = (storeApi) => (nextDispatch) => (action) /* prettier-ignore */ => { a  };
+const middlewareeeeeeeeeeeeeeeeeeeeeeeeee = (storeApi) => (nextDispatch) => (action) /* prettier-ignore */ => { a  };
+f((aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa) => (bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb) /* prettier-ignore */ => (ccccccccc) => { d  });
+const middleware = applyMiddleware((storeApi) => (nextDispatch) => (actionnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnn) /* prettier-ignore */ => { a  });
+const middleware = applyMiddleware((storeApi) => (nextDispatch) => (action) /* prettier-ignore */ => { a (
+ b, c
+) });
+f((a) => (b) => (c) /* prettier-ignore */ => { a (
+ b, c
+) });
+f((a) => (b) => (c) => /* prettier-ignore */ ({ a : (
+ b, c
+) }));
+f((a) /* prettier-ignore */ => (b) => { a (
+ b, c
+) });
+";
+
 const SHORT_CHAINS: &str = "res.status(401).json({ aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa: 1, bbbbbbbbbbbbbbbbbbbbbbbbbbbbbb: 2 });
 const a = { b: jest.fn().mockReturnValue({ aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa: () => 1, bbbbbbbbbbbbbbbbbbbb: 2 }) };
 this.a(1).json({ aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa: 1, bbbbbbbbbbbbbbbbbbbbbbbbbbbbbb: 2 });
@@ -8501,6 +8564,11 @@ fn an_ignore_comment_in_front_of_a_body_with_members_is_obeyed() {
 #[test]
 fn all_comments_of_the_line_in_front_of_a_body_go_into_it() {
     assert_matches_prettier("a.ts", LINES_OF_COMMENTS_IN_FRONT_OF_BODIES);
+}
+
+#[test]
+fn an_ignore_comment_in_front_of_an_arrow_ignores_the_function() {
+    assert_matches_prettier("a.ts", IGNORE_COMMENTS_IN_FRONT_OF_ARROWS);
 }
 
 fn assert_keeps(name: &str, source: &str) {
