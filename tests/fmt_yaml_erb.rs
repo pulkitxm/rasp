@@ -58,6 +58,8 @@ fn templates_with_generated_entries_stay_as_written() {
         "\u{feff}a:\n<% if x %>\n  b:   1\n<% end %>",
         "\u{feff}<%= adapter %>\nb:    1\n",
         "a:\n  <%= foo(x,\n    y) %>\n",
+        "list:\n  <%= items.map { |i|\n    i\n  }.join %>\n",
+        "key:\n  <% 1 -%>\n  - 1\n",
     ] {
         for args in [[].as_slice(), &["--check"]] {
             let (output, text) = rasp(source, args);

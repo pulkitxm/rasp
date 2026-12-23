@@ -6,7 +6,7 @@ pub(super) fn format_yaml<E>(
     format: impl Fn(&str) -> Result<String, E>,
 ) -> Result<String, E> {
     match format(text) {
-        Ok(formatted) if moves_output(text, &formatted) => Ok(text.to_owned()),
+        Ok(formatted) if moves_tag_lines(text, &formatted) => Ok(text.to_owned()),
         Err(_) if without_tags(text).is_some_and(|plain| format(&plain).is_ok()) => {
             Ok(text.to_owned())
         }
@@ -15,24 +15,23 @@ pub(super) fn format_yaml<E>(
 }
 
 pub(super) fn leaves_as_written<E>(text: &str, format: impl Fn(&str) -> Result<String, E>) -> bool {
-    text.contains("<%") && format(text).map_or(true, |formatted| moves_output(text, &formatted))
+    text.contains("<%") && format(text).map_or(true, |formatted| moves_tag_lines(text, &formatted))
 }
 
-fn moves_output(text: &str, formatted: &str) -> bool {
-    text.contains("<%=") && output_lines(text).ne(output_lines(formatted))
+fn moves_tag_lines(text: &str, formatted: &str) -> bool {
+    text.contains("<%") && tag_lines(text).ne(tag_lines(formatted))
 }
 
-fn output_lines(text: &str) -> impl Iterator<Item = &str> {
+fn tag_lines(text: &str) -> impl Iterator<Item = &str> {
     text.trim_start_matches('\u{feff}').lines().filter(|line| {
-        line.contains("<%=")
-            && (opens_output(line)
-                || marked(line).is_some_and(|marked| marked.contains(OUTPUT) && only_tags(&marked)))
+        line.contains("<%")
+            && (opens_tag(line) || marked(line).is_some_and(|marked| only_tags(&marked)))
     })
 }
 
-fn opens_output(line: &str) -> bool {
+fn opens_tag(line: &str) -> bool {
     let line = line.trim_start();
-    line.starts_with("<%=") && !line.contains("%>")
+    line.starts_with("<%") && !line.contains("%>")
 }
 
 const fn is_tag(c: char) -> bool {
