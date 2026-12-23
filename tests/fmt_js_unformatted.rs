@@ -60,6 +60,14 @@ function m({ a: { b } }: C, d) {}
 class A { constructor({ a: [b] }: C, d); constructor({ a: [b] }: C, d) { e } }
 ";
 
+const MAPPED_TYPES: &str = "type A<T> = {
+  [K in keyof T]: B<{ t: N }> };
+type A<T> = B & {
+  readonly [K in keyof T]?: B<{ t: N }> };
+type A<T> = { [K in keyof T]: B<{ t: N }>
+};
+";
+
 const COMMENTS_AROUND_AN_EMPTY_LAST_ARGUMENT: &str = "x.reduce((a, b) => { c; d }, /* one */ {});
 x.reduce((a, b) => { c; d }, /* two */ []);
 x.reduce((a, b) => { c; d }, {} /* three */);
@@ -1664,6 +1672,16 @@ fn a_comment_behind_a_called_function_goes_to_its_argument() {
 #[test]
 fn a_nested_pattern_breaks_in_a_signature_without_a_body() {
     assert_matches_prettier("a.ts", PATTERNS_IN_SIGNATURES);
+}
+
+#[test]
+fn a_mapped_type_collapses_like_an_object() {
+    assert_matches_prettier("a.ts", MAPPED_TYPES);
+    assert_same(
+        r#"{"endOfLine":"auto","objectWrap":"collapse"}"#,
+        "a.ts",
+        MAPPED_TYPES,
+    );
 }
 
 fn assert_keeps(name: &str, source: &str) {
