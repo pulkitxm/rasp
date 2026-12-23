@@ -1101,8 +1101,12 @@ const ratio = (value: number) => `${value.toFixed(2)}x`;
         {count(upkeep.pythonFiles)} Python files the fix changed in{" "}
         {upkeep.python.length} repositories, {upkeep.stringFiles} in{" "}
         {upkeep.strings.length} repositories then held another string value,
-        docstrings not counted, most of them in {upkeep.strings[0].repo}.
-        Python's own parser counted them. Other languages have the same fault,
+        docstrings not counted,{" "}
+        {upkeep.strings
+          .slice(0, examples - 1)
+          .map((row) => `${row.strings} of them in ${row.repo}`)
+          .join(" and ")}
+        . Python's own parser counted them. Other languages have the same fault,
         but it was not counted there.
       </li>
     </ul>
