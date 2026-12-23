@@ -386,7 +386,7 @@ fn details_show_the_place_of_the_crash() {
 fn a_state_file_of_another_process_is_not_read() {
     let project = Project::new(&[("a.css", "a{b:c;}")]);
     let folder = project.path("rasp-crash-other");
-    std::fs::create_dir(&folder).unwrap();
+    std::fs::create_dir_all(&folder).unwrap();
     let state = folder.join("state.json");
     std::fs::write(
         &state,
