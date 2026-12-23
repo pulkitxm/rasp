@@ -877,7 +877,7 @@ pub fn format_grouped_parameters_with_return_type_for_method<'a>(
         write_comments_behind_empty_parameters(params, None, true, f);
     }
     write!(f, type_parameters);
-    // Behind a private name only a line comment moves: `#a(/* b */⏎ c) {}`
+    // Behind a private name a comment only moves if a line comment breaks the parameters: `#a(/* b */⏎ c) {}`
     let stays_behind_parenthesis =
         matches!(
             params.parent(),
