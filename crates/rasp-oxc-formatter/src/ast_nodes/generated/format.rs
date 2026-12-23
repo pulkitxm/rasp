@@ -4203,6 +4203,7 @@ impl<'a> Format<'a, JsFormatContext<'a>> for AstNode<'_, 'a, ImportSpecifier<'a>
         self.format_leading_comments(f);
         if is_suppressed {
             FormatSuppressedNode(self.span()).fmt(f);
+            self.write_comments_behind_last(f);
         } else {
             self.write(f);
         }
@@ -4398,6 +4399,7 @@ impl<'a> Format<'a, JsFormatContext<'a>> for AstNode<'_, 'a, ExportSpecifier<'a>
         self.format_leading_comments(f);
         if is_suppressed {
             FormatSuppressedNode(self.span()).fmt(f);
+            self.write_comments_behind_last(f);
         } else {
             self.write(f);
         }

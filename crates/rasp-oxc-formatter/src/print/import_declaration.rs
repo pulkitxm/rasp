@@ -237,6 +237,12 @@ impl<'a> FormatWrite<'a> for AstNode<'_, 'a, ImportSpecifier<'a>> {
         } else {
             write!(f, [self.imported(), space(), "as", space(), self.local()]);
         }
+        self.write_comments_behind_last(f);
+    }
+}
+
+impl<'a> AstNode<'_, 'a, ImportSpecifier<'a>> {
+    pub fn write_comments_behind_last(&self, f: &mut JsFormatter<'_, 'a>) {
         if let AstNodes::ImportDeclaration(declaration) = self.parent()
             && declaration
                 .specifiers

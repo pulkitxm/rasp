@@ -334,6 +334,12 @@ impl<'a> FormatWrite<'a> for AstNode<'_, 'a, ExportSpecifier<'a>> {
         } else {
             write!(f, [self.local(), space(), "as", space(), self.exported()]);
         }
+        self.write_comments_behind_last(f);
+    }
+}
+
+impl<'a> AstNode<'_, 'a, ExportSpecifier<'a>> {
+    pub fn write_comments_behind_last(&self, f: &mut JsFormatter<'_, 'a>) {
         if let AstNodes::ExportFromDeclaration(declaration) = self.parent()
             && declaration.specifiers.last().is_some_and(|last| last.span == self.span)
         {
