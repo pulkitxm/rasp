@@ -46,7 +46,7 @@ clang-format is not stable: its output can change when it runs again. rasp repea
 - On two of these files (`rb.h` in redis and `dc395x.h` in linux) clang-format switches between two layouts for ever. rasp takes the shorter one, or the one that sorts first when both have the same length.
 - On one snippet clang-format never settles. rasp reports it and leaves it as it is.
 
-Before a file is written, rasp compares the tokens, comments and includes before and after. This refused no real file. It refused 27 snippets, all of them mistakes of clang-format 23.1.8 that change the code:
+Before a file is written, rasp compares the tokens, comments and includes before and after. Before the rules under "Macros" were added, this refused none of the 7,202 files. It refused 27 snippets, all of them mistakes of clang-format 23.1.8 that change the code:
 
 | Snippets | Mistake                                                        | Example                                                        |
 | -------- | -------------------------------------------------------------- | -------------------------------------------------------------- |
@@ -87,15 +87,16 @@ A formatter sees the call of a macro and not the code it stands for. clang-forma
 - starts with a macro defined in the same file, or with a name in capitals that the file does not define,
 - cannot be the call of a function: it has no semicolon, a block follows it, or an argument has a semicolon in it,
 - uses, anywhere in it, a macro of the same file whose body has a semicolon, a statement or a bracket without its partner, or
-- has a preprocessor line and one of the cases above in it.
+- has a preprocessor line and one of the cases above in it, or
+- comes right before a macro that goes on with it: one of the same file whose body starts with `else`, `catch` or, after a `do`, `while`, or an unknown name in capitals with `ELSE`, `ELIF`, `CATCH`, `EXCEPT` or `FINALLY` in it.
 
 The macros that the style names in `ForEachMacros` and `IfMacros` count as loops and conditions. A macro from a header whose name is written like that of a function, such as `list_add(a, b);`, looks like a function. rasp treats it as one, so its braces can change.
 
-**Quoted text.** `#define S(x) #x` turns its argument into a string, so `S(a+b)` and `S(a + b)` are two different strings. rasp keeps the spaces and the line in the arguments of every macro of the same file that quotes them, also through a second macro, `#__VA_ARGS__`, and in the body of a macro that is quoted that way. `SPECSPEC(Normal, non-virtual)` in doxygen is one of these: clang-format makes `non - virtual` of it. A macro from a header that quotes its argument, such as `assert`, cannot be told from a function. The text it prints can change, as it does with clang-format.
+**Quoted text.** `#define S(x) #x` turns its argument into a string, so `S(a+b)` and `S(a + b)` are two different strings. rasp keeps the spaces in the arguments of every macro of the same file that quotes them, and no option that rewrites code, such as `NumericLiteralCase`, touches them. A line may still end where there was a space, since that gives the same string. This holds for `#__VA_ARGS__`, for a macro that hands its argument to one that quotes it, for one that is passed on by name, as in `LIST(NAME)`, and for the body of a macro that is quoted that way. `SPECSPEC(Normal, non-virtual)` in doxygen is one of these: clang-format makes `non - virtual` of it. A macro from a header that quotes its argument, such as `assert`, cannot be told from a function. The text it prints can change, as it does with clang-format.
 
-**Line numbers.** When formatting would move a `__LINE__`, or a call of a macro of the same file that uses it, to another line, the file is reported and left as it is. A macro from a header can use `__LINE__` as well, and most ways to log or to assert something do. rasp does not refuse a file for those, because that would refuse nearly every C++ project.
+**Line numbers.** When formatting would move a `__LINE__`, or a call of a macro of the same file that uses it, to another line, the file is reported and left as it is. A macro from a header can use `__LINE__` as well, and most ways to log or to assert something do. rasp does not refuse a file for those, because that would refuse nearly every C++ project. It does not look for `__builtin_LINE()`, `std::source_location::current()` or a `__LINE__` that `##` puts together either. To format such a file all the same, put `// clang-format off` and `// clang-format on` around the lines whose numbers matter and leave the lines above them in their place, or list the file in `.clang-format-ignore` to have it skipped.
 
-rasp also compares the result with the original under these rules before it writes a file, apart from the code that lays it out.
+Before rasp writes a file, it compares the result with the original under the same rules. The rules find macros with one piece of code in both places, so a macro that they do not see is missed by both.
 
 ## Projects with their own style files
 
