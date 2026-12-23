@@ -716,10 +716,7 @@ fn is_video(bytes: &[u8]) -> bool {
     const PACKET: usize = 188;
     const SYNC: u8 = b'G';
     bytes.len() >= 2 * PACKET
-        && bytes
-            .chunks_exact(PACKET)
-            .take(5)
-            .all(|packet| packet.starts_with(&[SYNC]))
+        && (0..5).all(|at| bytes.get(at * PACKET).is_none_or(|byte| *byte == SYNC))
 }
 
 fn why_not_text(root: &Path, path: &str) -> Option<&'static str> {

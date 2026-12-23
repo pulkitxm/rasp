@@ -87,10 +87,10 @@ fn code_that_a_person_wrote_is_not_minified() {
             "a.js",
             format!("exports.a = \"{}\";\n", SCRIPT.replace('"', "'").repeat(5)),
         ),
-        ("a.js", spaced.clone()),
+        ("a.js", spaced),
         ("a.js", format!("{lines}const a = '{long}';\n")),
         ("a.js", format!("{lines}{SCRIPT}\n")),
-        ("a.js", lines.clone()),
+        ("a.js", lines),
         ("a.js", "a();b();c();d();e();f();g();h();i();\n".repeat(50)),
         (
             "a.js",

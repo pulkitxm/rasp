@@ -100,6 +100,9 @@ pub(super) fn says_so(rel: &str, text: &str) -> bool {
         end -= 1;
     }
     let text = text.get(..end).unwrap_or(text);
+    if matches!(lang, Lang::Java | Lang::Kotlin) && has_the_annotation(text) {
+        return true;
+    }
     may_name_a_generator(text) && is_a_header(&leading_comments(rel, text, lang))
 }
 
@@ -135,9 +138,23 @@ fn follows_the_go_convention(text: &str) -> bool {
     false
 }
 
+fn has_the_annotation(text: &str) -> bool {
+    static ANNOTATION: LazyLock<Option<Regex>> = LazyLock::new(|| {
+        Regex::new(
+            r#"(?m)^@(?:file:)?(?:(?:javax|jakarta)\.annotation\.(?:processing\.)?)?Generated\(\s*(?:value\s*=\s*)?[\[{]?\s*""#,
+        )
+        .ok()
+    });
+    let mut calls = memchr::memmem::find_iter(text.as_bytes(), "Generated(");
+    calls.next().is_some()
+        && ANNOTATION
+            .as_ref()
+            .is_some_and(|annotation| annotation.is_match(text))
+}
+
 fn may_name_a_generator(text: &str) -> bool {
     static WORDS: LazyLock<Option<Regex>> = LazyLock::new(|| {
-        Regex::new(r"(?i)generated|not (?:be )?(?:edit|modif|chang|touch)|created by|made by gnu")
+        Regex::new("(?i)generated|not (?:be )?(?:edit|modif|chang|touch)|created by|made by gnu")
             .ok()
     });
     WORDS.as_ref().is_some_and(|words| words.is_match(text))
@@ -249,12 +266,12 @@ const PROHIBITION: &str = r"(?:do not|don't|don\x{2019}t|never)\s+(?:manually\s+
 static SENTENCES: LazyLock<Option<Regex>> = LazyLock::new(|| {
     let auto = r"(?:(?:auto(?:matically)?|machine|computer|programmatically)[\s-]*)";
     let by = r"(?:by|from|with|using|via|based on|through)\b";
-    let whole = r"(?:source |header |go |java |python |typescript |javascript )?(?:file|dockerfile|makefile|workflow|script)";
-    let part = r"(?:source )?(?:file|code|source|class|module|package|header|schema|configuration)";
-    let was = r"(?:is|was|has been|gets|is being)";
+    let whole = "(?:source |header |go |java |python |typescript |javascript )?(?:file|dockerfile|makefile|workflow|script)";
+    let part = "(?:source )?(?:file|code|source|class|module|package|header|schema|configuration)";
+    let was = "(?:is|was|has been|gets|is being)";
     let alone = r"\s*(?:[.!,;:()\x{2013}\x{2014}-]|$)";
     let end = r"\s*(?:[.!\x{2013}\x{2014}-]|$)";
-    let edit = r"(?:edit|modify|change|touch|alter)";
+    let edit = "(?:edit|modify|change|touch|alter)";
     let not = r"(?:please\s+)?(?:do not|don't|don\x{2019}t|never)";
     let note =
         r"(?:(?:note|warning|attention|caution|important|notice|danger)\b[\s:!,-]*(?:that\s+)?)*";

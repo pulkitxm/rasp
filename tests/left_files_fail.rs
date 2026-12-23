@@ -213,7 +213,7 @@ fn a_video_with_the_extension_of_typescript_is_not_source() {
 
 #[test]
 fn a_file_over_the_size_limit_fails_and_is_named() {
-    let large = "var needle = 1;\n".repeat(11 * 1024 * 1024 / 16 + 1);
+    let large = "var needle = 1;\n".repeat(700_000);
     let dir = project(&[("bundle.js", large.as_bytes())]);
     for arguments in [&["fmt", "--check"][..], &["fmt"], &["lint"]] {
         expect(dir.path(), arguments, 2, "bundle.js");

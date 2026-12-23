@@ -1,3 +1,5 @@
+use std::fmt::Write as _;
+
 use super::*;
 
 const HEX: &str = "2d711642b726b04401627ca9fbac32f5c8530fb1903cc4db02258717921a4881";
@@ -15,20 +17,20 @@ fn a_file_is_looked_up_only_in_the_lists_that_may_name_it() {
     let mut all = String::new();
     for (at, name) in names.iter().enumerate() {
         write(&top.join(name), &format!("{HEX}  src/f{at}.ts\n"));
-        all.push_str(&format!("{HEX}  src/f{at}.ts\n"));
+        writeln!(all, "{HEX}  src/f{at}.ts").unwrap();
     }
     write(&top.join("SHA256SUMS"), &all);
     let names = names.iter().map(String::as_str).chain(["SHA256SUMS"]);
     let found: Lists = names.filter_map(|name| lists(&top, name)).collect();
     assert_eq!(found.lists.len(), 1001);
     let looked_at = |name: &str| found.that_may_name(&top.join(name)).count();
-    let named: usize = (0..1000)
+    let hits: usize = (0..1000)
         .map(|at| looked_at(&format!("src/f{at}.ts")))
         .sum();
-    let free: usize = (0..1000)
+    let others: usize = (0..1000)
         .map(|at| looked_at(&format!("src/g{at}.ts")))
         .sum();
-    assert_eq!((named, free), (2000, 0));
+    assert_eq!((hits, others), (2000, 0));
 }
 
 #[test]

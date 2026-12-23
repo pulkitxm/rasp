@@ -4,6 +4,7 @@ use super::Keep;
 
 const SMALLEST: usize = 200;
 const LONG_LINE: usize = 200;
+const SHORTEST_AVERAGE: usize = 50;
 const MAP_LINK: &str = "sourceMappingURL=";
 
 #[derive(Debug, Default)]
@@ -54,7 +55,7 @@ fn links_a_map(text: &str) -> bool {
 fn is_minified(text: &str, is_script: bool) -> bool {
     let body = without_comments_before(text);
     let lines = memchr::memchr_iter(b'\n', body.as_bytes()).count() + 1;
-    if body.len() < SMALLEST || body.len() / lines < LONG_LINE / 4 {
+    if body.len() < SMALLEST || body.len() < lines * SHORTEST_AVERAGE {
         return false;
     }
     let (mut all, mut long) = (0, 0);
