@@ -1444,6 +1444,21 @@ a { grid-template-columns: a (
 }
 
 #[test]
+fn a_comment_in_the_parentheses_of_a_less_value_stays_there() {
+    check(
+        "a.less",
+        r"a{b:x (/* c */ URL(x))}
+a{b:(/* c */ f(x)) `x`}
+a{b:(/* c */ f(x)) \31 0}
+a{b:x (// c
+ URL(x))}
+a{b:(// c
+ f(x)) `x`}
+",
+    );
+}
+
+#[test]
 fn a_long_line_comment_between_words_stays_on_its_line() {
     for file in ["a.scss", "a.less"] {
         check(
