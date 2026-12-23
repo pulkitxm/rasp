@@ -2796,6 +2796,12 @@ fn format_web(
             Style::stdout(),
         )?;
     } else if !flags.diff {
+        if ruff.is_none_or(|ruff| {
+            ruff.files == 0 && ruff.others.is_none_or(|others| others.files == 0)
+        }) {
+            let style = Style::stdout();
+            writeln!(out, "{} no file was checked", style.yellow("!"))?;
+        }
         output::left_out(&mut out, &prepared.root.to_string_lossy(), Style::stdout())?;
     }
     Ok(if report.failed.is_empty() {

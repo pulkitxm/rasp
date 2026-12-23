@@ -280,6 +280,18 @@ fn files_that_the_project_leaves_out_of_formatting_are_counted() {
 }
 
 #[test]
+fn a_folder_without_a_file_to_format_is_not_passed_in_silence() {
+    let project = Project::new(&[("a.txt", b"a\n")]);
+    for args in [&["fmt", "--check"][..], &["fmt"], &["fmt", "--check", "."]] {
+        let ran = project.rasp(args);
+        assert_eq!(ran.code, Some(0), "{}", ran.both());
+        assert!(ran.stdout.contains("no file was checked"), "{}", ran.both());
+    }
+    let ran = project.rasp(&["fmt", "--check", "--quiet"]);
+    assert_eq!(ran.both(), "", "{}", ran.both());
+}
+
+#[test]
 fn a_template_of_a_helm_chart_is_counted_under_its_own_reason() {
     let project = Project::new(&[
         ("chart/Chart.yaml", b"name: a\n"),
