@@ -132,6 +132,8 @@ All of them come from input that no real file of the comparison has.
 | Unfinished heredocs in `COPY` and `RUN`                                                   | `COPY <<E  <<E` without a body                    |
 | A redirection at the start of the first line of a `RUN` heredoc                           | `RUN <<E`, then `>x sudo a`: hadolint stops there |
 | Shell code that shellcheck cannot parse: rasp-ci also reports the commands it still finds | `RUN a[b[$(sudo a)]=1`                            |
+| A test with too many words: hadolint stops there, rasp-ci reads on                        | `RUN [ -f a b ]; sudo c`                          |
+| A command with `=` inside the default of a variable that names a package                  | `RUN apk add "${x:-$(a=b)}"`                      |
 | A `# syntax=` comment that ends with the escape character between two `RUN` instructions  | only rasp-ci reports DL3059                       |
 | A no-break space in the path of `SHELL`                                                   |                                                   |
 | The column of the syntax error after a stray backslash                                    | `HEALTHCHECK NONE\"`                              |
