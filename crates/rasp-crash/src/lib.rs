@@ -264,12 +264,15 @@ pub fn open() -> Vec<Work> {
 
 #[must_use]
 pub fn has_room_for(bytes: u64) -> bool {
-    let limits = std::fs::read_to_string("/proc/self/limits").unwrap_or_default();
-    limits
-        .lines()
-        .find_map(|line| line.strip_prefix("Max address space"))
-        .and_then(|limit| limit.split_whitespace().next()?.parse::<u64>().ok())
-        .is_none_or(|limit| limit / 4 >= bytes)
+    let number = |file: &str, name: &str| {
+        let text = std::fs::read_to_string(file).ok()?;
+        let line = text.lines().find_map(|line| line.strip_prefix(name))?;
+        line.split_whitespace().next()?.parse::<u64>().ok()
+    };
+    number("/proc/self/limits", "Max address space").is_none_or(|limit| {
+        let used = number("/proc/self/status", "VmSize:").unwrap_or_default() * 1024;
+        limit.saturating_sub(used) / 2 >= bytes
+    })
 }
 
 #[must_use]
