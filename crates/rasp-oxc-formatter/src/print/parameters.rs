@@ -358,7 +358,7 @@ pub fn block_comments_in_front_of_body<'a>(
                 && !comments.is_suppression_comment(comment)
         })
         .count();
-    &run[..count]
+    &run[..first_nestled_comment(run, count, f.source_text())]
 }
 
 /// Like [`write_comments_behind_parameters`] without parameters: the comment trails the name.

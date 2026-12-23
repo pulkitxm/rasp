@@ -4639,6 +4639,16 @@ x = a ? /** @type {T} */ (<d />) : // c1
 x = a ? b : /** @type {T} */ (c ? <d /> : <e />);
 ";
 
+const NESTLED_COMMENTS_IN_FRONT_OF_BODIES: &str = "class A { f(): T /** a
+ *//** @type {T}
+ */
+ { b } }
+function f(a /* c */) /** a
+ *//** @type {T}
+ */
+ { b }
+";
+
 const SHORT_CHAINS: &str = "res.status(401).json({ aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa: 1, bbbbbbbbbbbbbbbbbbbbbbbbbbbbbb: 2 });
 const a = { b: jest.fn().mockReturnValue({ aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa: () => 1, bbbbbbbbbbbbbbbbbbbb: 2 }) };
 this.a(1).json({ aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa: 1, bbbbbbbbbbbbbbbbbbbbbbbbbbbbbb: 2 });
@@ -6219,6 +6229,11 @@ fn an_ignored_expression_on_several_lines_does_not_break_what_is_around_it() {
 #[test]
 fn jsx_in_a_type_cast_makes_no_jsx_conditional() {
     assert_matches_prettier("a.jsx", JSX_IN_TYPE_CASTS);
+}
+
+#[test]
+fn nestled_comments_in_front_of_a_function_body_stay_together() {
+    assert_matches_prettier("a.ts", NESTLED_COMMENTS_IN_FRONT_OF_BODIES);
 }
 
 fn assert_keeps(name: &str, source: &str) {
