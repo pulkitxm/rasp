@@ -383,6 +383,12 @@ fn pieces(text: &str, dialect: DialectKind) -> Result<Vec<Piece>, String> {
             blocks.finish(text)?;
             blocks.is_on = token.separates || !ends_with_a_semicolon(token.text);
         }
+        if blocks.is_on && hides_a_routine(token.text) {
+            let line = memchr::memchr_iter(b'\n', before.as_bytes()).count() + 1;
+            return Err(format!(
+                "has a routine at line {line} inside a comment that only MySQL runs, which sqruff does not read"
+            ));
+        }
         let command = if token.separates {
             Some(Command::Sends)
         } else {
@@ -415,6 +421,19 @@ fn pieces(text: &str, dialect: DialectKind) -> Result<Vec<Piece>, String> {
     }
     blocks.finish(text)?;
     Ok(found)
+}
+
+fn hides_a_routine(text: &str) -> bool {
+    let is_routine = |word: &str| {
+        super::blocks::ROUTINES
+            .iter()
+            .any(|routine| word.eq_ignore_ascii_case(routine))
+    };
+    (text.starts_with("/*!") || text.starts_with("/*M!"))
+        && !text
+            .split_whitespace()
+            .any(|word| word.eq_ignore_ascii_case("drop"))
+        && text.split_whitespace().any(is_routine)
 }
 
 fn is_delimiter(command: &str) -> bool {

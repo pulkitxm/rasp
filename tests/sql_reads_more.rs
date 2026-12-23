@@ -457,3 +457,18 @@ fn a_global_variable_is_a_sign_of_mysql() {
     assert_eq!(unread(dir.path()), Vec::<String>::new());
     assert!(note(dir.path()).contains("chose mysql for 1 file"));
 }
+
+#[test]
+fn a_routine_in_a_comment_that_mysql_runs_is_named_as_unread() {
+    let dump = "DELIMITER ;;\n/*!50003 CREATE*/ /*!50017 DEFINER=`a`@`b`*/ /*!50003 TRIGGER `t` BEFORE INSERT ON `a` FOR EACH ROW BEGIN\n  SELCT BROKEN (((;\nEND */;;\nDELIMITER ;\n";
+    let drop = "/*!50003 DROP PROCEDURE IF EXISTS `p` */;\nDELIMITER ;;\nCREATE PROCEDURE `p` ()\nBEGIN\n  SELECT 1;\nEND ;;\nDELIMITER ;\n";
+    let dir = project(&[("db/mysql/dump.sql", dump), ("db/mysql/drop.sql", drop)]);
+    let found = unread(dir.path());
+    assert_eq!(found.len(), 1, "{found:?}");
+    let line = &found[0];
+    assert!(line.contains("dump.sql"), "{line}");
+    assert!(
+        line.contains("has a routine at line 2 inside a comment that only MySQL runs"),
+        "{line}"
+    );
+}

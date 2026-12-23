@@ -28,7 +28,7 @@ enum Last {
     },
 }
 
-const ROUTINES: &[&str] = &["procedure", "function", "trigger", "event"];
+pub(super) const ROUTINES: &[&str] = &["procedure", "function", "trigger", "event"];
 const OBJECTS: &[&str] = &[
     "table",
     "view",
