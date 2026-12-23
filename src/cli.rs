@@ -1225,19 +1225,16 @@ fn scan(setup: &Setup, python: bool, scripts: bool) -> Result<Scan> {
         {
             continue;
         }
-        let path = if linted {
-            if real != path && tools::is_built_in(&path) && !tools::is_built_in(&real) {
-                match (path.parent(), path.file_name()) {
-                    (Some(folder), Some(name)) => canonical
-                        .path(folder)
-                        .map_or_else(|_| path.clone(), |folder| folder.join(name)),
-                    _ => path,
-                }
-            } else {
-                real
-            }
-        } else {
-            real
+        let renamed =
+            linted && real != path && tools::is_built_in(&path) && !tools::is_built_in(&real);
+        let path = match (path.parent(), path.file_name()) {
+            (Some(folder), Some(name)) if renamed => canonical
+                .path(folder)
+                .map(|folder| folder.join(name))
+                .ok()
+                .filter(|link| tools::is_built_in(link))
+                .unwrap_or(path),
+            _ => real,
         };
         if linted {
             external.push(path.clone());

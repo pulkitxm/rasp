@@ -427,7 +427,16 @@ fn a_file_does_not_pay_for_the_scripts_of_another() {
     };
     let slow = runs(&mut (5..645).step_by(64), "slow");
     let hanging = runs(&mut (0..1), "hang");
-    for (first, quick, start) in [(&slow, 1270, "true"), (&hanging, 60, "sleep 0.2")] {
+    let mut shared = String::from("FROM debian:12\n");
+    for number in 0..200 {
+        let line = format!("RUN echo {number:05} quick\n");
+        write!(shared, "RUN echo {number:05} hang\n{line}").unwrap();
+    }
+    for (first, quick, start) in [
+        (&slow, 1270, "true"),
+        (&hanging, 60, "sleep 0.2"),
+        (&shared, 200, "sleep 0.1"),
+    ] {
         let project = Project::new(&[
             ("rasp.toml", "[limits]\ntimeout = 1\n"),
             ("a/Dockerfile", first),
@@ -441,6 +450,16 @@ fn a_file_does_not_pay_for_the_scripts_of_another() {
         assert!(run.stderr.contains("a/Dockerfile"), "{}", run.stderr);
         assert!(!run.stderr.contains("b/Dockerfile"), "{}", run.stderr);
     }
+}
+
+#[cfg(unix)]
+#[test]
+fn a_named_workflow_in_a_linked_folder_is_checked() {
+    let project = Project::new(&[("ci/b.yml", "on: push\njobs: [\n"), (".github/keep", "")]);
+    std::os::unix::fs::symlink("../ci", project.root.join(".github/workflows")).unwrap();
+    let run = project.lint(QUIET, &[".github/workflows/b.yml"]);
+    assert_eq!(run.code, Some(1), "{}{}", run.stdout, run.stderr);
+    assert!(run.stdout.contains(".github/workflows/b.yml"));
 }
 
 #[cfg(unix)]

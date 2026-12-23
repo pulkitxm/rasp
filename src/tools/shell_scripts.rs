@@ -270,8 +270,8 @@ impl Shellcheck<'_> {
             });
         }
         jobs.sort_by(|a, b| {
-            let left = (a.task.dialect, a.task.excluded, a.files.first());
-            left.cmp(&(b.task.dialect, b.task.excluded, b.files.first()))
+            let left = (a.task.dialect, a.task.excluded, &a.files);
+            left.cmp(&(b.task.dialect, b.task.excluded, &b.files))
         });
         let harmless = Task {
             dialect: jobs.first().and_then(|job| job.task.dialect),
