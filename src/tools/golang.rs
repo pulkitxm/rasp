@@ -309,7 +309,7 @@ fn first_lookup(stderr: &str) -> Option<String> {
     let lookups = stderr
         .lines()
         .filter(|line| line.starts_with("go: ") && line.contains("GOPROXY=off"));
-    lookups.min().map(str::to_owned)
+    lookups.min().map(super::message::message)
 }
 
 fn offline_hint(online: bool, message: &str) -> &'static str {

@@ -455,12 +455,8 @@ impl Folder {
     fn read(path: &Path) -> Self {
         let entries = match std::fs::read_dir(path) {
             Ok(entries) => entries,
-            Err(error) => {
-                return match error.kind() {
-                    ErrorKind::NotFound | ErrorKind::NotADirectory => Self::Missing,
-                    _ => Self::Unlisted,
-                };
-            }
+            Err(error) if is_absent(&error) => return Self::Missing,
+            Err(_) => return Self::Unlisted,
         };
         entries
             .map(|entry| Ok(entry?.file_name().to_string_lossy().to_ascii_lowercase()))
@@ -485,12 +481,25 @@ enum Door {
 
 impl Door {
     fn read(path: &Path) -> Self {
-        match std::fs::symlink_metadata(path) {
-            Ok(meta) if meta.is_dir() => Self::Plain,
-            Ok(meta) if meta.is_symlink() => path.canonicalize().map_or(Self::Missing, Self::Link),
-            _ => Self::Missing,
+        let target = std::fs::symlink_metadata(path).and_then(|meta| {
+            if meta.is_symlink() {
+                return path.canonicalize().map(Some);
+            }
+            meta.is_dir()
+                .then_some(None)
+                .ok_or_else(|| ErrorKind::NotADirectory.into())
+        });
+        match target {
+            Ok(Some(target)) => Self::Link(target),
+            Ok(None) => Self::Plain,
+            Err(error) if is_absent(&error) => Self::Missing,
+            Err(_) => Self::Plain,
         }
     }
+}
+
+fn is_absent(error: &std::io::Error) -> bool {
+    matches!(error.kind(), ErrorKind::NotFound | ErrorKind::NotADirectory)
 }
 
 #[derive(Default)]
@@ -517,13 +526,6 @@ impl Seen {
         self.follow(PathBuf::new(), &std::path::absolute(path).ok()?)
     }
 
-    fn under(&mut self, base: &Path, folder: &Path) -> Option<PathBuf> {
-        if cfg!(windows) {
-            return self.real_folder(&base.join(folder));
-        }
-        self.follow(base.to_path_buf(), folder)
-    }
-
     fn follow(&mut self, mut real: PathBuf, to: &Path) -> Option<PathBuf> {
         for part in to.components() {
             match part {
@@ -547,6 +549,7 @@ impl Seen {
     }
 
     fn real_file(&mut self, path: &Path) -> Option<PathBuf> {
+        let path = std::path::absolute(path).ok()?;
         let folder = self.real_folder(path.parent()?)?;
         Some(folder.join(path.file_name()?))
     }
@@ -590,6 +593,7 @@ impl Stamps {
             let folder = seen.real_folder(base);
             let real = folder.clone().or_else(|| seen.real_file(base));
             write_stamp(&mut hasher, real.and_then(|real| seen.stamp(&real)));
+            write_path(&mut hasher, folder.as_deref());
             real_bases.extend(folder);
         }
         let searched: HashSet<&Path> = bases.iter().map(PathBuf::as_path).collect();
@@ -602,22 +606,43 @@ impl Stamps {
             .chain(missing.iter().map(Path::new));
         let mut found = BTreeSet::new();
         for (folder, names) in by_folder(included) {
-            for base in &real_bases {
-                if let Some(place) = seen.under(base, folder) {
-                    let present = seen.present(place.clone(), &names);
-                    found.extend(present.into_iter().map(|name| place.join(name)));
+            let by_name = cfg!(windows) && folder.components().any(|c| c == Component::ParentDir);
+            let from: Vec<&PathBuf> = if by_name {
+                bases.iter().collect()
+            } else {
+                real_bases.iter().collect()
+            };
+            for base in from {
+                let spelled = base.join(folder);
+                let place = if by_name {
+                    seen.real_folder(&spelled)
+                } else {
+                    seen.follow(base.clone(), folder)
+                };
+                let Some(place) = place else { continue };
+                let present = seen.present(place.clone(), &names);
+                if !present.is_empty() && place != spelled {
+                    write_path(&mut hasher, Some(&spelled));
+                    write_path(&mut hasher, Some(&place));
                 }
+                found.extend(present.into_iter().map(|name| place.join(name)));
             }
         }
         for path in found {
             if let stamp @ Some(_) = seen.stamp(&path) {
-                hasher.write(path.as_os_str().as_encoded_bytes());
+                write_path(&mut hasher, Some(&path));
                 write_stamp(&mut hasher, stamp);
             }
         }
         drop(seen);
         format!("{:x}", hasher.finish_128())
     }
+}
+
+fn write_path(hasher: &mut XxHash3_128, path: Option<&Path>) {
+    let bytes = path.map_or_default(|path| path.as_os_str().as_encoded_bytes());
+    hasher.write(&bytes.len().to_le_bytes());
+    hasher.write(bytes);
 }
 
 fn write_stamp(hasher: &mut XxHash3_128, stamp: Stamp) {
@@ -1024,6 +1049,34 @@ mod tests {
         assert_ne!(first, absent);
         write("ab");
         assert_ne!(digest(), first);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_link_that_makes_another_known_header_win_changes_the_digest() {
+        let (dir, bases, _) = project(3, 0);
+        let folder = |at: usize| bases[at].join("sub/deep");
+        std::fs::remove_dir_all(folder(0)).unwrap_or_default();
+        for at in [1, 2] {
+            std::fs::create_dir_all(folder(at)).unwrap_or_else(|error| panic!("{error}"));
+            std::fs::write(folder(at).join("near.h"), "").unwrap_or_else(|error| panic!("{error}"));
+        }
+        let deps = [folder(1).join("near.h")];
+        let digest = || Stamps::default().digest(&deps, &bases, &[]);
+        let link = |at: usize| {
+            drop(std::fs::remove_file(folder(0)));
+            std::os::unix::fs::symlink(folder(at), folder(0))
+                .unwrap_or_else(|error| panic!("{error}"));
+        };
+        let absent = digest();
+        link(2);
+        let to_third = digest();
+        link(1);
+        let to_second = digest();
+        assert_ne!(to_third, absent);
+        assert_ne!(to_second, absent);
+        assert_ne!(to_second, to_third);
+        drop(dir);
     }
 
     #[cfg(unix)]

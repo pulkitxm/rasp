@@ -70,6 +70,10 @@ def collect(path, rasp):
             result = sweep.execute([rasp, *args], path, env, False, limit)
             if result["timed_out"]:
                 raise subprocess.TimeoutExpired([rasp, *args], limit)
+            if result["memory_killed"]:
+                raise ValueError(
+                    f"{rasp} {command} was stopped at {result['memory_killed']} MB"
+                )
             found[command] = findings(sweep.parse_json(result["stdout"]))
         return found
 

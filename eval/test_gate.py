@@ -39,6 +39,19 @@ class CollectTest(unittest.TestCase):
         finally:
             sweep.TIMEOUT_S, sweep.GRACE_S = saved
 
+    def test_a_rasp_past_the_memory_limit_is_not_compared(self):
+        saved = sweep.MEMORY_LIMIT_MB, sweep.GRACE_S
+        sweep.MEMORY_LIMIT_MB, sweep.GRACE_S = 1, 0.5
+        try:
+            with tempfile.TemporaryDirectory() as root:
+                rasp = Path(root, "rasp")
+                rasp.write_text(HANGS)
+                rasp.chmod(0o755)
+                with self.assertRaisesRegex(ValueError, "was stopped at"):
+                    gate.collect(root, str(rasp))
+        finally:
+            sweep.MEMORY_LIMIT_MB, sweep.GRACE_S = saved
+
 
 class DetailTest(unittest.TestCase):
     def test_high_memory_names_the_heaviest_process(self):
