@@ -1622,3 +1622,107 @@ fn a_feature_that_only_tests_switch_on_does_not_fail_firmware() {
     );
     assert_eq!(ran.code, Some(0), "{}", ran.text);
 }
+
+const TESTED: &str = "pub fn two() -> u32 {\n    2\n}\n#[cfg(test)]\nmod tests {\n    use super::two;\n    #[test]\n    fn a() {\n        assert_eq!(two(), 2);\n    }\n}\n";
+const USES_KIT: &str = "use std::cmp::max;\n#[cfg(test)]\nmod tests {\n    use super::*;\n    #[test]\n    fn a() {\n        assert_eq!(max(1, kit::N), 1);\n    }\n}\n";
+const DENIED_KIT: &str =
+    "#![deny(clippy::approx_constant)]\npub const N: u32 = 1;\npub const P: f64 = 3.14;\n";
+const NO_TESTS: &str = "without its test code, because clippy stopped at an error before";
+
+#[test]
+fn a_denied_lint_in_other_test_code_gives_the_same_answer_every_time() {
+    let project = Project::new(&[
+        ("Cargo.toml", &package("one")),
+        (
+            "src/lib.rs",
+            "#![deny(clippy::approx_constant)]\npub mod a;\npub mod b;\n",
+        ),
+        (
+            "src/a.rs",
+            "#[cfg(test)]\nmod tests {\n    #[test]\n    fn t() {\n        let x: f64 = 3.14;\n        assert!(x > 1.0);\n    }\n}\n",
+        ),
+        ("src/b.rs", TESTED),
+    ]);
+    for _ in 0..2 {
+        let ran = project.lint(&["src/b.rs"]);
+        assert_eq!(ran.failed, [""; 0], "{}", ran.text);
+        assert_eq!(ran.skipped, [], "{}", ran.text);
+        assert_eq!(ran.code, Some(0), "{}", ran.text);
+        std::thread::sleep(std::time::Duration::from_millis(1500));
+    }
+}
+
+#[test]
+fn a_warning_in_a_file_does_not_hide_that_its_test_code_was_not_reached() {
+    let project = Project::new(&[
+        (
+            "Cargo.toml",
+            "[workspace]\nmembers = [\"app\", \"kit\"]\nresolver = \"2\"\n",
+        ),
+        (
+            "app/Cargo.toml",
+            &format!(
+                "{}[lib]\ntest = false\n[dev-dependencies]\nkit = {{ path = \"../kit\" }}\n",
+                package("app")
+            ),
+        ),
+        ("app/src/lib.rs", USES_KIT),
+        ("kit/Cargo.toml", &package("kit")),
+        ("kit/src/lib.rs", DENIED_KIT),
+    ]);
+    let ran = project.lint(&["app"]);
+    assert_eq!(
+        ran.skipped,
+        pairs(&[("app/src/lib.rs", NO_TESTS)]),
+        "{}",
+        ran.text
+    );
+    assert!(ran.text.contains("unused_imports"), "{}", ran.text);
+    assert_eq!(ran.code, Some(2), "{}", ran.text);
+}
+
+#[test]
+fn a_library_built_for_a_macro_and_a_program_is_not_called_tested() {
+    let project = Project::new(&[
+        (
+            "Cargo.toml",
+            "[workspace]\nmembers = [\"core1\", \"mac\", \"app\", \"kit\"]\nresolver = \"2\"\n",
+        ),
+        (
+            "core1/Cargo.toml",
+            &format!(
+                "{}[dev-dependencies]\nkit = {{ path = \"../kit\" }}\n",
+                package("core1")
+            ),
+        ),
+        ("core1/src/lib.rs", USES_KIT),
+        (
+            "mac/Cargo.toml",
+            &format!(
+                "{}[lib]\nproc-macro = true\n[dependencies]\ncore1 = {{ path = \"../core1\" }}\n",
+                package("mac")
+            ),
+        ),
+        ("mac/src/lib.rs", "\n"),
+        (
+            "app/Cargo.toml",
+            &format!(
+                "{}[dependencies]\ncore1 = {{ path = \"../core1\" }}\nmac = {{ path = \"../mac\" }}\n",
+                package("app")
+            ),
+        ),
+        ("app/src/lib.rs", "\n"),
+        ("kit/Cargo.toml", &package("kit")),
+        ("kit/src/lib.rs", DENIED_KIT),
+    ]);
+    drop(project.lint(&["--fix"]));
+    let after = std::fs::read_to_string(project.root.join("core1/src/lib.rs")).unwrap();
+    assert_eq!(after, USES_KIT);
+    let ran = project.lint(&["core1"]);
+    assert_eq!(
+        ran.skipped,
+        pairs(&[("core1/src/lib.rs", NO_TESTS)]),
+        "{}",
+        ran.text
+    );
+}

@@ -13,7 +13,7 @@ use super::tool_key::Key;
 use super::{FileFailure, Found};
 use crate::diagnostic::Severity;
 use crate::skipped::Skipped;
-use compiled::{AS_TEXT, Compiled, NO_HARNESS, NO_TARGET, NOT_REACHED, Stop, resolved};
+use compiled::{AS_TEXT, Compiled, NO_HARNESS, NO_TARGET, NO_TESTS, NOT_REACHED, Stop, resolved};
 use harness::Lacking;
 use trouble::Trouble;
 
@@ -474,6 +474,8 @@ struct Metadata {
 #[derive(Deserialize)]
 struct Package {
     #[serde(default)]
+    name: String,
+    #[serde(default)]
     manifest_path: PathBuf,
     #[serde(default)]
     features: BTreeMap<String, Vec<String>>,
@@ -484,6 +486,8 @@ struct Package {
 struct Target {
     #[serde(default)]
     kind: Vec<String>,
+    #[serde(default)]
+    name: String,
     src_path: PathBuf,
     #[serde(default, rename = "required-features")]
     required_features: Vec<String>,
@@ -619,17 +623,8 @@ struct Reader<'a> {
     lacking: &'a Lacking,
     fixes: &'a mut Fixes,
     seen: BTreeSet<String>,
-    units: BTreeSet<(String, PathBuf)>,
-    sure: Vec<rustfix::Suggestion>,
     offered: Vec<Offer>,
     found: Vec<Found>,
-}
-
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum Pass {
-    Only,
-    Superseded,
-    Second,
 }
 
 struct Offer {
@@ -639,7 +634,7 @@ struct Offer {
 }
 
 impl Reader<'_> {
-    fn take(&mut self, line: &str, run: Pass) {
+    fn take(&mut self, line: &str, may_be_superseded: bool) {
         if line.starts_with(r#"{"reason":"compiler-artifact""#) {
             self.fixes.compiled.add(self.workspace, line);
             return;
@@ -647,7 +642,7 @@ impl Reader<'_> {
         let Ok(event) = serde_json::from_str::<Event>(line) else {
             return;
         };
-        if run == Pass::Superseded && self.lacking.supersedes(&event) {
+        if may_be_superseded && self.lacking.supersedes(&event) {
             return;
         }
         let Event {
@@ -686,14 +681,10 @@ impl Reader<'_> {
                 .insert((manifest_path, message.text));
             return;
         };
-        let source = target
-            .as_ref()
-            .map_or_else(PathBuf::new, |target| resolved(&target.src_path));
-        let rendered = message.rendered.clone().unwrap_or_else(|| line.to_owned());
-        if run != Pass::Second && !self.units.insert((rendered.clone(), source.clone())) {
-            self.sure.extend(suggestion(line));
-        }
-        if !self.seen.insert(rendered) {
+        if !self
+            .seen
+            .insert(message.rendered.clone().unwrap_or_else(|| line.to_owned()))
+        {
             return;
         }
         let path = located(self.root, self.workspace, &span.file_name);
@@ -701,11 +692,12 @@ impl Reader<'_> {
             _ = self.fixes.broken.insert((package_id.clone(), path.clone()));
         }
         if let Some(suggestion) = suggestion(line) {
-            let has_tests = target.is_some_and(|target| target.is_program() && target.test);
             self.offered.push(Offer {
                 package: package_id,
                 suggestion,
-                tests_may_need: (has_tests && code.starts_with("unused")).then_some(source),
+                tests_may_need: target
+                    .filter(|_| code.starts_with("unused"))
+                    .map(|target| resolved(&target.src_path)),
             });
         }
         let rule = code
@@ -763,7 +755,8 @@ fn clippy(
     let output = keep_going(cargo, &command(&["--workspace", "--all-targets"]))?;
     let known = (!output.status.success())
         .then(|| metadata(cargo, workspace))
-        .flatten();
+        .flatten()
+        .map(harness::with_benches);
     let mut lacking = Lacking::of(&String::from_utf8_lossy(&output.stdout), known.as_ref());
     let untested = match &known {
         Some(known) if !lacking.is_empty() => {
@@ -786,30 +779,18 @@ fn clippy(
         lacking: &lacking,
         fixes,
         seen: BTreeSet::new(),
-        units: BTreeSet::new(),
-        sure: Vec::new(),
         offered: Vec::new(),
         found: Vec::new(),
     };
-    let first = if untested.is_some() {
-        Pass::Superseded
-    } else {
-        Pass::Only
-    };
     for line in String::from_utf8_lossy(&output.stdout).lines() {
-        reader.take(line, first);
+        reader.take(line, untested.is_some());
     }
     if let Some(output) = &untested {
         for line in String::from_utf8_lossy(&output.stdout).lines() {
-            reader.take(line, Pass::Second);
+            reader.take(line, false);
         }
     }
-    let Reader {
-        found,
-        offered,
-        sure,
-        ..
-    } = reader;
+    let Reader { found, offered, .. } = reader;
     let has_error = !fixes.without_place.is_empty()
         || found.iter().any(|item| item.severity == Severity::Error);
     fixes.trouble = trouble::of(&output, has_error || untested.is_some(), online).or_else(|| {
@@ -820,11 +801,14 @@ fn clippy(
     let is_clean_without_tests = untested
         .as_ref()
         .is_some_and(|output| output.status.success());
-    if is_clean_without_tests && !has_error {
+    if is_clean_without_tests && !has_error && fixes.trouble.is_none() {
         lacking.excuse_every_test();
     }
     if let Some(known) = &known {
         fixes.compiled.refuse(&known.packages, lacking);
+        fixes
+            .compiled
+            .add_stopped_tests(&known.packages, &String::from_utf8_lossy(&output.stderr));
         if fixes.compiled.needs_proof() {
             let folder = known
                 .build_directory
@@ -839,9 +823,10 @@ fn clippy(
     fixes.suggestions = offered
         .into_iter()
         .filter(|offer| {
-            offer.tests_may_need.as_ref().is_none_or(|target| {
-                fixes.compiled.is_tested(target) || sure.contains(&offer.suggestion)
-            })
+            !offer
+                .tests_may_need
+                .as_ref()
+                .is_some_and(|target| fixes.compiled.misses_the_tests_of(target))
         })
         .map(|offer| (offer.package, offer.suggestion))
         .collect();
@@ -1077,7 +1062,7 @@ fn not_reached(
     sources
         .iter()
         .filter_map(|file| Some((crate::engine::relative(root, file), why_not(file)?)))
-        .filter(|(path, _)| !found.iter().any(|item| item.path == *path))
+        .filter(|(path, why)| *why == NO_TESTS || !found.iter().any(|item| item.path == *path))
         .map(|(path, why)| Skipped::new(&path, why))
         .collect()
 }

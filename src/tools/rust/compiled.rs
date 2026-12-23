@@ -277,8 +277,30 @@ impl Compiled {
         self.lacking.has(target) || self.lacking.excuses_all()
     }
 
-    pub(super) fn is_tested(&self, target: &PathBuf) -> bool {
-        self.tested.contains(target)
+    fn awaits_tests(&self, targets: &[PathBuf]) -> bool {
+        self.packages
+            .iter()
+            .flat_map(|package| &package.targets)
+            .any(|(role, target)| matches!(role, Role::Tested) && targets.contains(target))
+    }
+
+    pub(super) fn misses_the_tests_of(&self, target: &PathBuf) -> bool {
+        !self.tested.contains(target) && self.awaits_tests(std::slice::from_ref(target))
+    }
+
+    pub(super) fn add_stopped_tests(&mut self, packages: &[super::Package], stderr: &str) {
+        let targets = super::harness::stopped_tests(packages, stderr);
+        let only_by_a_lint: Vec<PathBuf> = targets
+            .into_iter()
+            .filter(|target| {
+                let is_broken = self
+                    .stopped
+                    .iter()
+                    .any(|stopped| stopped.stop == Stop::Error && stopped.source == *target);
+                !is_broken && !self.lacking.has(target)
+            })
+            .collect();
+        self.tested.extend(only_by_a_lint);
     }
 
     fn untested(&self, file: &PathBuf) -> Option<bool> {
@@ -287,13 +309,7 @@ impl Compiled {
             return None;
         }
         let is_excused = targets.iter().any(|target| self.is_excused(target));
-        let is_awaited = || {
-            self.packages
-                .iter()
-                .flat_map(|package| &package.targets)
-                .any(|(role, target)| matches!(role, Role::Tested) && targets.contains(target))
-        };
-        let is_missed = is_excused || is_awaited();
+        let is_missed = is_excused || self.awaits_tests(targets);
         (is_missed && std::fs::read_to_string(file).is_ok_and(|text| has_tests(&text)))
             .then_some(is_excused)
     }
@@ -325,7 +341,6 @@ impl Compiled {
         let stopped = self.stopped_by_a_lint();
         let names: HashSet<&str> = stopped.iter().map(|stopped| &*stopped.name).collect();
         let roots: HashSet<&PathBuf> = stopped.iter().map(|stopped| &stopped.source).collect();
-        let mut units: HashMap<PathBuf, usize> = HashMap::new();
         let mut proven = Vec::new();
         for info in targets
             .iter()
@@ -336,16 +351,9 @@ impl Compiled {
                 .map(|file| resolved(&workspace.join(file)))
                 .collect();
             if let Some(root) = files.iter().find(|file| roots.contains(file)).cloned() {
-                *units.entry(root.clone()).or_default() += 1;
                 proven.extend(files.into_iter().map(|file| (file, root.clone())));
             }
         }
-        self.tested.extend(
-            units
-                .into_iter()
-                .filter(|(_, count)| *count > 1)
-                .map(|(root, _)| root),
-        );
         for (file, root) in proven {
             self.read_by.entry(file.clone()).or_default().push(root);
             _ = self.files.insert(file);

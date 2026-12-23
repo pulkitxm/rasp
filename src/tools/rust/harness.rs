@@ -2,7 +2,7 @@ use std::collections::HashSet;
 use std::path::PathBuf;
 
 use super::compiled::resolved;
-use super::{Event, Message, Metadata, Target};
+use super::{Event, Message, Metadata, Package, Target};
 
 const MISSING: [&str; 2] = ["can't find crate for `test`", "can't find crate for `std`"];
 const THROUGH_TEST: &str = "(which `test` depends on)";
@@ -84,6 +84,69 @@ impl Lacking {
             .is_some_and(|message| message.level == "error")
             && self.holds(event)
     }
+}
+
+pub(super) fn with_benches(mut known: Metadata) -> Metadata {
+    let without_tests = |target: &Target| target.is_program() && !target.test;
+    for package in &mut known.packages {
+        if !package.targets.iter().any(without_tests) {
+            continue;
+        }
+        let manifest: toml::Table = std::fs::read_to_string(&package.manifest_path)
+            .ok()
+            .and_then(|text| text.parse().ok())
+            .unwrap_or_default();
+        for target in &mut package.targets {
+            if without_tests(target) {
+                let table = if target.is_library() {
+                    manifest.get("lib")
+                } else {
+                    let programs = manifest.get("bin").and_then(toml::Value::as_array);
+                    programs.into_iter().flatten().find(|program| {
+                        program.get("name").and_then(toml::Value::as_str) == Some(&target.name)
+                    })
+                };
+                let bench = table.and_then(|table| table.get("bench")?.as_bool());
+                target.test = bench != Some(false);
+            }
+        }
+    }
+    known
+}
+
+pub(super) fn stopped_tests(packages: &[Package], stderr: &str) -> Vec<PathBuf> {
+    let mut stopped = Vec::new();
+    for said in stderr
+        .lines()
+        .filter_map(|line| line.trim_start().strip_prefix("error: could not compile `"))
+    {
+        let Some((name, rest)) = said.split_once('`') else {
+            continue;
+        };
+        let unit = rest
+            .trim_start()
+            .strip_prefix('(')
+            .and_then(|rest| Some(rest.split_once(')')?.0));
+        stopped.extend(
+            packages
+                .iter()
+                .filter(|package| package.name == name)
+                .flat_map(|package| &package.targets)
+                .filter(|target| {
+                    unit.is_none_or(|unit| {
+                        if target.is_library() {
+                            unit == "lib test"
+                        } else if target.is(&["test"]) {
+                            unit == format!("test \"{}\"", target.name)
+                        } else {
+                            target.is(&["bin"]) && unit == format!("bin \"{}\" test", target.name)
+                        }
+                    })
+                })
+                .map(|target| resolved(&target.src_path)),
+        );
+    }
+    stopped
 }
 
 pub(super) fn selection(known: &Metadata) -> Vec<&'static str> {
