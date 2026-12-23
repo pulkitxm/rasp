@@ -7,7 +7,7 @@ use oxc_css_parser::ast::{
 use oxc_span::Span;
 
 use oxc_formatter_core::{
-    arena_cow_str,
+    SourceText, arena_cow_str,
     builders::{block_indent, hard_line_break, if_group_breaks, indent, space, text, token},
     write,
 };
@@ -74,6 +74,10 @@ pub(super) fn end_with_semicolon(end: u32, f: &CssFormatter<'_, '_>) -> u32 {
     if i < bytes.len() && bytes[i] == b';' { u32::try_from(i + 1).unwrap_or(end) } else { end }
 }
 
+fn is_else(statement: &Statement<'_>, source: SourceText<'_>) -> bool {
+    matches!(statement, Statement::AtRule(at_rule) if source.text_for(&to_span(at_rule.name.span())) == "else")
+}
+
 /// Emits `statements` separated by hard lines, preserving at most one blank line
 /// between consecutive statements, flushing comments at their source positions.
 /// Trailing same-line comments are only claimed when they end before `upper`
@@ -95,11 +99,16 @@ pub(super) fn write_statement_sequence_bounded<'a>(
     // (`${m}\ncolor: red` -> no `;`, but `${m}\ncolor: red;\nx: 1` -> `x: 1;`).
     // Track that run so swallowed declarations keep a source-driven `;`.
     let mut swallowed = false;
+    let mut follows_swallowed = false;
     for (i, stmt) in statements.iter().enumerate() {
         let start = stmt.span().start;
         let mut comment_on_the_line_before = None;
+        let mut is_glued = false;
         if i > 0 {
             let statement_end = trailing_comments_start(&statements[i - 1], f);
+            is_glued = statement_end == start;
+            let joins_else =
+                is_else(stmt, source) && f.context().comments().iter_before(start).next().is_none();
             // Trailing comment on the same line as the previous statement
             // (but not one that sits after the NEXT statement on that line).
             let prev_end = write_trailing_same_line_comments(statement_end, upper.min(start), f);
@@ -114,10 +123,20 @@ pub(super) fn write_statement_sequence_bounded<'a>(
             // A `;`-less css-in-js placeholder keeps whether whitespace follows it (none / space / newline):
             // its content is unknown, so `${a}${b}` may be one token (as Prettier does).
             // Other statements always start on a new line.
-            if matches!(statements[i - 1], Statement::Placeholder(_)) && gap == Gap::None {
+            if gap == Gap::None
+                && let Statement::Placeholder(previous) = &statements[i - 1]
+                && prev_end == previous.span.end
+            {
                 if prev_end < next_start {
                     write!(f, space());
                 }
+            } else if follows_swallowed
+                && let gap_text = source.slice_range(prev_end, start)
+                && gap_text.trim_ascii().is_empty()
+            {
+                write!(f, text(gap_text));
+            } else if joins_else {
+                write!(f, space());
             } else {
                 write_statement_separator(gap, style_attribute, f);
             }
@@ -157,11 +176,11 @@ pub(super) fn write_statement_sequence_bounded<'a>(
             write_statement(stmt, f);
         }
         // A `;`-less placeholder opens a swallowed run; any source `;` closes it
-        swallowed = if has_source_semicolon {
-            false
-        } else {
-            swallowed || matches!(stmt, Statement::Placeholder(_))
-        };
+        let swallows = !has_source_semicolon
+            && (matches!(stmt, Statement::Placeholder(_))
+                || (swallowed && matches!(stmt, Statement::Declaration(_))));
+        follows_swallowed = swallows && (follows_swallowed || (swallowed && !is_glued));
+        swallowed = swallows;
         // A suppressed statement printed its comments verbatim; any other comment left here has a position
         // the statement printer does not claim (`&:extend(a) /* c */;`), so it trails the statement
         if is_suppressed {
@@ -371,6 +390,11 @@ pub(super) fn write_declaration<'a>(decl: &Declaration<'a>, f: &mut CssFormatter
     write_declaration_until(decl, None, f);
 }
 
+fn is_selector_with_call(after_colon: &str) -> bool {
+    !after_colon.starts_with(|c: char| c.is_ascii_whitespace())
+        && ["}(", "`("].iter().any(|call| after_colon.contains(call))
+}
+
 /// [`write_declaration`] whose trailing comments wrap up to `tail_end` instead of its `;`
 /// (a `@supports` declaration's `)`).
 pub(super) fn write_declaration_until<'a>(
@@ -379,6 +403,12 @@ pub(super) fn write_declaration_until<'a>(
     f: &mut CssFormatter<'_, 'a>,
 ) {
     let source = f.context().source_text();
+    if let Some(ComponentValue::SassNestingDeclaration(nesting)) = decl.value.last()
+        && is_selector_with_call(source.slice_range(decl.colon_span.end, nesting.block.span.start))
+    {
+        write_verbatim_prelude_rule(decl.span.start, &nesting.block, false, f);
+        return;
+    }
     let name_span = to_span(decl.name.span());
     let prop = source.text_for(&name_span);
     let is_custom_property = decl.name.is_custom_property();
@@ -408,6 +438,8 @@ pub(super) fn write_declaration_until<'a>(
     let between_upper = value_start.unwrap_or(colon_end);
     let trimmed_between = source.slice_range(name_span.end, between_upper).trim_ascii();
     let mut between_breaks = false;
+    let after_line_comment = matches!(f.options().variant, crate::options::CssVariant::Scss)
+        && f.context().comments().iter_before(between_upper).last().is_some_and(|c| c.inline);
     // A Less merge marker (`prop+: val` / `prop+_: val`)
     // glues to the property name and its spaces drop, leaving only `:`
     // (as Prettier since #19517; the SPACED `+_` is ours alone, postcss-less cannot parse it).
@@ -507,6 +539,8 @@ pub(super) fn write_declaration_until<'a>(
             }
             // The raw text includes any comments; drop them from the cursor.
             let _ = f.context().comments().take_before(value_end);
+        } else if is_custom_property && has_line_comment_in_interpolation(value_text) {
+            value::write_verbatim_value(Span::new(value_start, value_end), f);
         } else if decl.value_is_raw && is_custom_property {
             // Text the typed grammar could not read (`--z: */;`, `--x: 1px !foo;`, // Scss `--x: // (\n);`):
             // verbatim in every variant (DIVERGENCES.md#custom-property-raw-verbatim).
@@ -539,6 +573,7 @@ pub(super) fn write_declaration_until<'a>(
                 // Prettier's printer counts a multi-line between's FULL width,
                 // so the first trailing comment always wraps.
                 tail_break: between_breaks,
+                after_line_comment,
                 ..ValueContext::default()
             };
 
@@ -551,11 +586,13 @@ pub(super) fn write_declaration_until<'a>(
             });
             let is_nested =
                 matches!(values.last(), Some(ComponentValue::SassNestingDeclaration(_)));
+            let follows_an_empty_line = after_line_comment && ctx.is_grid();
             let value_bound =
                 decl.important.as_ref().map_or(bound, |important| important.span.start);
             if !is_nested
                 && !ctx.no_break
                 && !between_breaks
+                && !follows_an_empty_line
                 && value_tree::write_value(
                     Span::new(value_start, value_bound),
                     Place::Declaration,
@@ -689,6 +726,15 @@ pub(super) fn write_terminator_tail_comments(content_end: u32, f: &mut CssFormat
     let end = end_with_semicolon(content_end, f);
     let bound = if end > content_end { end - 1 } else { content_end };
     value::flush_trailing_value_comments(bound, f);
+}
+
+fn has_line_comment_in_interpolation(value: &str) -> bool {
+    value.contains("//")
+        && value.split("#{").skip(1).any(|rest| {
+            rest.split_once("//").is_some_and(|(before, after)| {
+                !before.contains(['}', '"', '\'']) && after.contains('\n')
+            })
+        })
 }
 
 /// Prints a `--prop: { a: b; c: d }` rule-block value by re-flowing the raw text:

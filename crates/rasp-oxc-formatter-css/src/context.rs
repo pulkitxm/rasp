@@ -79,6 +79,10 @@ impl<'a> CssFormatContext<'a> {
         &self.at_rule_scope
     }
 
+    pub fn is_in_control_directive(&self) -> bool {
+        self.at_rule_scope.get() == AtRuleScope::Control
+    }
+
     pub fn block_depth(&self) -> &std::cell::Cell<u32> {
         &self.block_depth
     }

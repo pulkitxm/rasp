@@ -92,7 +92,9 @@ fn is_plain_escape(after: &[u8]) -> bool {
     match after.get(digits) {
         Some(byte) if digits > 0 && byte.is_ascii_whitespace() => {
             let next = after[digits..].iter().find(|byte| !byte.is_ascii_whitespace());
-            next.is_none_or(|byte| b"),!/*+\"'".contains(byte))
+            next.is_none_or(|byte| {
+                b"),!/*\"'".contains(byte) || *byte == b'+' && after[digits + 1] == b'+'
+            })
         }
         byte => digits > 0 || byte.is_none_or(is_escaped),
     }
@@ -415,6 +417,17 @@ impl<'a> Node<'a> {
 
     fn is_word(&self) -> bool {
         matches!(self.kind, Kind::Word)
+    }
+
+    fn is_name_before_a_wildcard(&self, after: Option<&Node<'_>>) -> bool {
+        self.is_word()
+            && self.text.starts_with("--")
+            && self.text.ends_with('-')
+            && after.is_none_or(|after| !after.glued)
+    }
+
+    fn is_mixin_call(&self) -> bool {
+        self.is_function() && self.text.starts_with(['.', '#'])
     }
 
     fn is_word_of(&self, words: &[&str]) -> bool {
@@ -1519,6 +1532,9 @@ fn arrange<'a>(
             && previous.is_some_and(|previous| previous.is_word_of(&["as"]))
             && next.is_operator("*")
             || root.scope == AtRuleScope::Utility && node.is_word() && next.is_operator("*")
+            || next.is_operator("*")
+                && next.glued
+                && node.is_name_before_a_wildcard(groups.get(i + 2))
             || in_if_branch && next.is_word_of(&[";"])
         {
             continue;
@@ -1550,6 +1566,7 @@ fn arrange<'a>(
         }
         if less
             && (next.is_word_of(&["["])
+                || next.glued && node.is_mixin_call() && next.text.starts_with('[')
                 || node.is_word() && node.text.ends_with('[') && next.is_any_word()
                 || node.is_any_word()
                     && node.text.ends_with("[$")
@@ -2013,7 +2030,9 @@ pub(super) fn write_value<'a>(
     let is_variable = f.options().variant == CssVariant::Scss
         && property.is_some_and(|name| name.starts_with('$'));
     if is_variable && is_list_of_one(source, &node)
-        || root.keeps_last_comma(f.options().variant) && source.ends_with(',')
+        || (root.keeps_last_comma(f.options().variant)
+            || f.options().variant == CssVariant::Less && place == Place::Declaration)
+            && source.ends_with(',')
     {
         write!(f, ",");
     }
