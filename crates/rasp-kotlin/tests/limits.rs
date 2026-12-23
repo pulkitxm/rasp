@@ -74,7 +74,7 @@ fn a_long_body_takes_time_in_proportion_to_its_length() {
 
 #[test]
 fn many_functions_take_time_in_proportion_to_their_number() {
-    grows_in_a_straight_line(|count| "// a\nfun f( ){return g(1,2)}\n".repeat(count / 4));
+    grows_in_a_straight_line(|count| "// a\nfun f( ){return g(1,2)}\n".repeat(count.div_ceil(4)));
 }
 
 #[test]

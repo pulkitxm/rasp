@@ -1,3 +1,5 @@
+#![expect(clippy::indexing_slicing, reason = "every measurement is a pair")]
+
 use std::time::Instant;
 
 use rasp_kotlin::{Config, Loader, format, lint};
@@ -61,7 +63,7 @@ const SHAPES: &[Shape] = &[
     ("when_mixed", |n| {
         format!(
             "fun f(a: Int)=when(a){{\n{}}}\n",
-            "1->2\n3->{4}\n".repeat(n / 2)
+            "1->2\n3->{4}\n".repeat(n >> 1)
         )
     }),
     ("when_conditions", |n| {

@@ -1,3 +1,5 @@
+#![expect(clippy::unwrap_used, reason = "a helper stops at the first surprise")]
+
 use rasp_kotlin::{Config, format, format_once, lint};
 
 fn config() -> Config {
