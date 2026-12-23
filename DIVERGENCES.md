@@ -495,7 +495,10 @@ of the layout and capitalisation rules and of `AL01`, `AL02`, `AL05`, `AL09`,
 report. For the rules it does apply, it leaves out the fixes that are not safe:
 
 - `AL01` and `AL02` never remove an `AS`, and `AL02` adds none before a string,
-  which some dialects join with the string before it.
+  which some dialects join with the string before it, nor after a word such as
+  `BINARY`, which sqruff reads as a column.
+- A word such as `FINAL` or `SEMI` after a table is no alias, so `AL01`, `AL05`
+  and `AM05` leave it alone. This matters most without a `dialect`.
 - `AM02` adds `DISTINCT` to `UNION` only where the dialect knows it, and `AM05`
   changes no join in ClickHouse, where `SEMI INNER JOIN` is an error.
 - `AL05` keeps every alias in ClickHouse and in a file with hints. Elsewhere it
@@ -526,11 +529,15 @@ report. For the rules it does apply, it leaves out the fixes that are not safe:
   `ADD FILE` and `ADD JAR`. Elsewhere double quotes mean a name, or a setting can
   make them mean one, such as `ANSI_QUOTES` in MySQL and
   `spark.sql.ansi.doubleQuotedIdentifiers` in Spark.
-- A fix that would change the value of a string, or touch a comment, is never
-  applied.
+- A fix that would change the value of a string, or remove, add or change a
+  comment, is never applied.
 - `CV11` changes nothing in ClickHouse, writes `::` only where the dialect has it,
   and does not rewrite a cast that is followed by `[`, `.` or `:`, nor from or to
-  `CONVERT`.
+  `CONVERT`, nor `a::timestamp AT TIME ZONE 'UTC'` and `a::interval day`.
+- `CV07` keeps brackets that hold no query, as in Spark's
+  `SET VAR (a, b) = (SELECT 1, 2)`, and `ST09` keeps the sides of `&<` and `&>`.
+- No rule may change, split or join an operator, except for the swap that `CV01`
+  and `ST09` are for.
 
 ## ClickHouse engines and types keep their case
 

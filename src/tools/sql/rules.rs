@@ -15,10 +15,10 @@ use sqruff_lib_core::dialects::syntax::{SyntaxKind, SyntaxSet};
 use sqruff_lib_core::lint_fix::LintFix;
 use sqruff_lib_core::parser::segments::{ErasedSegment, SegmentBuilder};
 
-use super::lexer::Syntax;
+use super::lexer::{Kind, Lexer, Syntax};
 use super::literals::Kept;
 use super::names;
-use super::trail::{Trail, is_operator};
+use super::trail::Trail;
 use super::withheld::{WordsOfStatement, folds_names, is_called, is_join_word, withhold};
 
 #[derive(Default)]
@@ -245,7 +245,7 @@ impl Rule for Guarded {
                 .chain(&result.anchor)
                 .any(|anchor| verbatim.contains(&anchor.id()))
         });
-        if self.code() == "LT01" {
+        if matches!(self.code(), "LT01" | "LT14") {
             let postgres = matches!(
                 context.dialect.name(),
                 DialectKind::Postgres
@@ -265,7 +265,7 @@ impl Rule for Guarded {
                 }
             });
         } else if !only_moves_text(self.code()) {
-            keep_operators_whole(&mut results, &context.segment);
+            keep_operators_whole(&mut results, context);
             keep_texts(&mut results, context.dialect.name());
             RECORDING.with_borrow_mut(|recording| {
                 if let Some(trail) = &mut recording.trail {
@@ -310,38 +310,43 @@ fn is_one_column_with_a_comment(clause: &ErasedSegment) -> bool {
         ]) > 0
 }
 
-fn keep_operators_whole(results: &mut [LintResult], segment: &ErasedSegment) {
+fn keep_operators_whole(results: &mut [LintResult], context: &RuleContext<'_>) {
     let adds_space = |fix: &LintFix| match fix {
         LintFix::CreateBefore { edit, .. } | LintFix::CreateAfter { edit, .. } => {
             edit.iter().all(ErasedSegment::is_whitespace)
         }
         _ => false,
     };
-    if !results
-        .iter()
-        .flat_map(|result| &result.fixes)
-        .any(adds_space)
-    {
+    let mut fixes = results.iter().flat_map(|result| &result.fixes);
+    if !fixes.any(adds_space) {
         return;
     }
-    let operators = SyntaxSet::new(&[SyntaxKind::BinaryOperator, SyntaxKind::ComparisonOperator]);
+    let segment = &context.segment;
+    let inner: HashSet<usize> = Syntax::readings(context.dialect.name(), false)
+        .into_iter()
+        .flat_map(|syntax| Lexer::new(segment.raw(), syntax))
+        .filter(|token| token.kind == Kind::Symbol)
+        .flat_map(|token| token.start + 1..token.start + token.text.len())
+        .collect();
     let mut starts = HashSet::new();
     let mut ends = HashSet::new();
-    for operator in segment.recursive_crawl(&operators, true, &SyntaxSet::EMPTY, true) {
-        if is_operator(&operator)
-            && let [first, middle @ .., last] = operator.segments()
-        {
-            starts.extend(middle.iter().chain([last]).map(ErasedSegment::id));
-            ends.extend(middle.iter().chain([first]).map(ErasedSegment::id));
+    let mut at = 0;
+    for token in segment.get_raw_segments() {
+        if inner.contains(&at) {
+            _ = starts.insert(token.id());
+        }
+        at += token.raw().len();
+        if inner.contains(&at) {
+            _ = ends.insert(token.id());
         }
     }
     for result in results {
         result.fixes.retain(|fix| {
-            let inner = match fix {
+            let split = match fix {
                 LintFix::CreateBefore { .. } => &starts,
                 _ => &ends,
             };
-            !(adds_space(fix) && inner.contains(&fix.anchor().id()))
+            !(adds_space(fix) && split.contains(&fix.anchor().id()))
         });
     }
 }
@@ -460,6 +465,27 @@ impl Spacing {
         start > left.len()
     }
 
+    fn changes_a_parameter(
+        &self,
+        left: &ErasedSegment,
+        right: &ErasedSegment,
+        joins: bool,
+    ) -> bool {
+        if joins {
+            return right.raw() == ":" && left.is_type(SyntaxKind::Keyword);
+        }
+        let place = self
+            .places
+            .get(&left.id())
+            .and_then(|place| place.checked_sub(1));
+        let before = place.and_then(|place| self.tokens.get(place));
+        left.raw() == ":"
+            && right
+                .raw()
+                .starts_with(|first: char| first.is_alphabetic() || first == '_')
+            && before.is_none_or(ErasedSegment::is_whitespace)
+    }
+
     fn changes_a_token(&self, fix: &LintFix) -> bool {
         let Some(place) = self.places.get(&fix.anchor().id()).copied() else {
             return false;
@@ -488,6 +514,9 @@ impl Spacing {
             return false;
         };
         let joins = matches!(fix, LintFix::Delete { .. });
+        if self.changes_a_parameter(left, right, joins) {
+            return true;
+        }
         if self.postgres
             && !joins
             && self

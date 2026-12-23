@@ -168,6 +168,22 @@ fn follows_a_kind_of_join(context: &RuleContext<'_>) -> bool {
     })
 }
 
+fn opens_a_query(results: &[LintResult]) -> bool {
+    let mut fixes = results.iter().flat_map(|result| &result.fixes);
+    fixes.all(|fix| {
+        let LintFix::Replace { anchor, .. } = fix else {
+            return true;
+        };
+        let code = anchor.get_raw_segments();
+        let mut words = code
+            .iter()
+            .filter(|part| part.is_code() && !matches!(part.raw().as_str(), "" | "("));
+        words
+            .next()
+            .is_some_and(|word| among(word.raw(), &["select", "with", "values", "from", "table"]))
+    })
+}
+
 fn has_a_long_type(fix: &LintFix) -> bool {
     let text = fix.anchor().raw().to_lowercase();
     let mut words = text.split_whitespace();
@@ -236,6 +252,8 @@ pub(super) fn withhold(
             }
             "ST01" => raw.contains(';'),
             "ST08" => is_a_row_or_a_query(segment),
+            "ST09" => raw.contains("&<") || raw.contains("&>"),
+            "CV07" => !opens_a_query(results),
             _ => false,
         };
     if all {

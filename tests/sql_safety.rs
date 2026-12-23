@@ -922,6 +922,11 @@ fn keywords_between_names_still_change_their_case() {
             "SELECT SQL_CACHE *",
         ),
         (
+            "clickhouse",
+            "create TABLE a (b Int32) engine = Memory;\n",
+            "create table a (b Int32)",
+        ),
+        (
             "bigquery",
             "SELECT DATE_TRUNC(a, month), EXTRACT(day FROM a) FROM t;\n",
             "DATE_TRUNC(a, MONTH), EXTRACT(DAY FROM a)",
@@ -1023,6 +1028,46 @@ fn an_operator_stays_in_one_piece() {
         assert!(!shown(&output).contains("damage"), "{text}: {output:?}");
         let result = read(dir.path(), "a.sql");
         assert!(squeezed(&result).contains(fixed), "{result}");
+    }
+}
+
+#[test]
+fn operators_of_every_kind_survive_all_rules() {
+    for (dialect, text, kept) in [
+        ("postgres", "select distinct(a&&b) from t;\n", "a && b"),
+        ("postgres", "select distinct(a&&b), c from t;\n", "a && b,"),
+        (
+            "greenplum",
+            "select distinct(x&&array[1]) from t;\n",
+            "x && ",
+        ),
+        ("redshift", "select distinct(a&&b) from t;\n", "a && b"),
+        ("oracle", "select distinct(a>=b) from t;\n", "a >= b"),
+        ("oracle", "select distinct(a!=b), c from t;\n", "a != b"),
+        ("duckdb", "select distinct(a^@b) from t;\n", "^@"),
+        (
+            "postgres",
+            "select t.a from t join u on u.a&<t.a;\n",
+            "u.a &< t.a",
+        ),
+        (
+            "postgres",
+            "select t.a from t join u on u.a &> t.a;\n",
+            "u.a &> t.a",
+        ),
+        ("sparksql", "set var (a, b) = (select 1, 2);\n", "(a, b)"),
+        ("databricks", "select * from t order by :s;\n", ":s"),
+        ("databricks", "select * from t group by :s;\n", ":s"),
+    ] {
+        let dir = project(&[(".sqruff", &config(dialect, "all")), ("a.sql", text)]);
+        for args in [&["fmt", "."][..], &["lint", "--fix", "."]] {
+            let output = rasp(dir.path(), args);
+            assert!(!shown(&output).contains("damage"), "{text}: {output:?}");
+            if args[0] == "lint" {
+                let result = squeezed(&read(dir.path(), "a.sql"));
+                assert!(result.contains(kept), "{dialect}: {result}");
+            }
+        }
     }
 }
 

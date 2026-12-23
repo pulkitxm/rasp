@@ -160,8 +160,7 @@ impl Trail {
     ) -> Result<(), Difference> {
         let allowed = self.allowed(dialect);
         self.follow(&round.root, dialect)?;
-        let expected = Expected::new(&round.root, round.fixes);
-        expected.check(&allowed)?;
+        let expected = Expected::new(round, &allowed)?;
         guard::compare(&expected.text, &source_of(after), &allowed)?;
         self.expected = Some(expected.text);
         Ok(())
@@ -182,10 +181,8 @@ impl Trail {
             return guard::compare(&self.known(), &fixed, &allowed);
         };
         self.follow(&round.root, dialect)?;
-        let expected = Expected::new(&round.root, round.fixes);
-        let applied = expected
-            .check(&allowed)
-            .and_then(|()| guard::compare(&expected.text, &fixed, &allowed));
+        let applied = Expected::new(round, &allowed)
+            .and_then(|expected| guard::compare(&expected.text, &fixed, &allowed));
         applied.or_else(|difference| {
             guard::compare(&self.known(), &fixed, &allowed).map_err(|_| difference)
         })
@@ -287,7 +284,6 @@ impl View {
 struct Expected {
     text: String,
     joints: Vec<usize>,
-    split: Option<Difference>,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -302,30 +298,28 @@ struct Writer {
     view: View,
     joints: Vec<usize>,
     cut: bool,
-    split: Option<Difference>,
 }
 
 impl Expected {
-    fn new(root: &ErasedSegment, fixes: Fixes) -> Self {
+    fn new(round: Round, allowed: &Allowed<'_>) -> Result<Self, Difference> {
         let mut writer = Writer {
-            fixes,
+            fixes: round.fixes,
             view: View::default(),
             joints: Vec::new(),
             cut: false,
-            split: None,
         };
-        writer.inside(root, Origin::Kept);
-        Self {
+        writer.inside(&round.root, Origin::Kept);
+        let expected = Self {
             text: writer.view.text,
             joints: writer.joints,
-            split: writer.split,
-        }
+        };
+        expected.check(allowed)?;
+        let before = source_of(&round.root);
+        guard::keeps_operators(round.code, &before, &expected.text, allowed)?;
+        Ok(expected)
     }
 
     fn check(&self, allowed: &Allowed<'_>) -> Result<(), Difference> {
-        if let Some(split) = &self.split {
-            return Err(split.clone());
-        }
         for syntax in guard::readings(&self.text, allowed) {
             let mut joints = self.joints.iter().copied().peekable();
             for token in Lexer::new(&self.text, syntax) {
@@ -347,9 +341,6 @@ impl Writer {
             return;
         }
         let mut parts = Vec::with_capacity(parent.segments().len());
-        if self.split.is_none() && is_operator(parent) && self.is_split(parent) {
-            self.split = Some(guard::split(&self.view.text, parent.raw()));
-        }
         for child in parent.segments() {
             let Some(mut found) = self.fixes.remove(&child.id()) else {
                 parts.push(Some((child.clone(), origin, false)));
@@ -402,21 +393,6 @@ impl Writer {
         }
     }
 
-    fn is_split(&self, operator: &ErasedSegment) -> bool {
-        let last = operator.segments().len() - 1;
-        let mut children = operator.segments().iter().enumerate();
-        children.any(|(place, child)| {
-            let found = self.fixes.get(&child.id());
-            found.is_some_and(|found| {
-                found.fixes.iter().any(|fix| match fix {
-                    LintFix::CreateBefore { .. } => place > 0,
-                    LintFix::CreateAfter { .. } => place < last,
-                    _ => false,
-                })
-            })
-        })
-    }
-
     fn token(&mut self, token: &ErasedSegment, origin: Origin) {
         let Some(first) = token.raw().chars().next() else {
             return;
@@ -438,13 +414,6 @@ impl Writer {
             self.view.text.push_str(token.raw());
         }
     }
-}
-
-pub(super) fn is_operator(part: &ErasedSegment) -> bool {
-    part.segments().len() > 1
-        && (part.is_type(SyntaxKind::BinaryOperator)
-            || part.is_type(SyntaxKind::ComparisonOperator))
-        && !part.raw().contains(char::is_whitespace)
 }
 
 fn joins(last: char, first: char) -> bool {

@@ -4,7 +4,7 @@ use hashbrown::HashSet;
 use sqruff_lib::core::config::FluffConfig;
 use sqruff_lib_core::dialects::init::DialectKind;
 
-use super::{Allowed, Case, compare};
+use super::{Allowed, Case, compare, keeps_operators};
 
 fn config(dialect: DialectKind) -> Arc<FluffConfig> {
     static KNOWN: Mutex<Vec<(DialectKind, Arc<FluffConfig>)>> = Mutex::new(Vec::new());
@@ -494,5 +494,32 @@ fn text_of_any_kind_equals_itself() {
         ] {
             assert_eq!(check(dialect, &text, &text), Ok(()), "{text:?}");
         }
+    }
+}
+
+#[test]
+fn a_rule_changes_only_its_own_operators() {
+    let config = config(DialectKind::Postgres);
+    let allowed = Allowed {
+        dialect: config.get_dialect(),
+        case: Case::Keywords,
+        placeholders: false,
+        keywords: None,
+    };
+    for (code, before, after, kept) in [
+        ("ST08", "(a && b)", "a && b", true),
+        ("ST08", "(a && b)", "a & & b", false),
+        ("ST08", "(a != b)", "a ! = b", false),
+        ("ST09", "a < b", "b > a", true),
+        ("ST09", "a &< b", "b &> a", false),
+        ("CV01", "a != b", "a <> b", true),
+        ("CV01", "a != b", "a = b", false),
+        ("AL01", "a != b", "a <> b", false),
+        ("CV11", "a::int", "CAST(a AS int)", true),
+        ("CV11", "a->b::int", "CAST(a - b AS int)", false),
+        ("CV04", "count(1)", "count(*)", true),
+    ] {
+        let result = keeps_operators(code, before, after, &allowed);
+        assert_eq!(result.is_ok(), kept, "{code}: {before} -> {after}");
     }
 }

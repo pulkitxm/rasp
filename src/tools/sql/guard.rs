@@ -1,7 +1,7 @@
 use std::collections::VecDeque;
 use std::fmt;
 
-use hashbrown::HashSet;
+use hashbrown::{HashMap, HashSet};
 use sqruff_lib_core::dialects::Dialect;
 
 use super::lexer::{Kind, Lexer, NESTED_TYPES, Syntax, Token};
@@ -21,7 +21,7 @@ pub(super) struct Allowed<'a> {
     pub(super) keywords: Option<&'a HashSet<String>>,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, PartialEq, Eq)]
 pub(super) struct Difference {
     line: usize,
     before: Option<String>,
@@ -77,10 +77,54 @@ pub(super) fn merged(text: &str, token: Token<'_>) -> Difference {
     found
 }
 
-pub(super) fn split(before: &str, operator: &str) -> Difference {
-    let mut found = difference(before, None, None);
-    found.before = Some(shown(operator));
-    found
+fn operator<'a>(code: &str, token: &Token<'a>) -> Option<&'a str> {
+    let text = token.text;
+    let is_operator = token.kind == Kind::Symbol && !"()[]{},;.".contains(text);
+    is_operator.then_some(match (code, text) {
+        ("CV01", "!=") => "<>",
+        ("ST09", ">") => "<",
+        ("ST09", ">=") => "<=",
+        _ => text,
+    })
+}
+
+pub(super) fn keeps_operators(
+    code: &str,
+    before: &str,
+    after: &str,
+    allowed: &Allowed<'_>,
+) -> Result<(), Difference> {
+    let ignored = match code {
+        "CV04" => "*",
+        "CV11" => "::",
+        _ => "",
+    };
+    for syntax in readings(before, allowed) {
+        let mut left = HashMap::new();
+        for token in Lexer::new(after, syntax) {
+            if let Some(text) = operator(code, &token) {
+                *left.entry(text).or_insert(0_usize) += 1;
+            }
+        }
+        for token in Lexer::new(before, syntax) {
+            let Some(text) = operator(code, &token).filter(|text| *text != ignored) else {
+                continue;
+            };
+            match left.get_mut(text) {
+                Some(count) if *count > 0 => *count -= 1,
+                _ => return Err(difference(before, Some(token), None)),
+            }
+        }
+        if let Some((text, _)) = left
+            .into_iter()
+            .find(|(text, count)| *count > 0 && *text != ignored)
+        {
+            let mut found = difference(before, None, None);
+            found.after = Some(shown(text));
+            return Err(found);
+        }
+    }
+    Ok(())
 }
 
 pub(super) fn readings(text: &str, allowed: &Allowed<'_>) -> Vec<Syntax> {
@@ -502,7 +546,7 @@ const CLICKHOUSE_KEYWORDS_BEFORE_BRACKETS: &[&str] = &[
 
 pub(super) fn is_clickhouse_name(word: &str, called: bool) -> bool {
     let among = |names: &[&str]| names.iter().any(|name| word.eq_ignore_ascii_case(name));
-    among(NESTED_TYPES)
+    (among(NESTED_TYPES) && !among(&["table"]))
         || (!called && among(TYPES) && !among(&["date", "time", "timestamp"]))
         || (called && !among(CLICKHOUSE_KEYWORDS_BEFORE_BRACKETS))
 }
