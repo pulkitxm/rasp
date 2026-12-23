@@ -82,37 +82,60 @@ impl From<SyntaxError> for LintError {
     }
 }
 
-const RULES_THAT_MISS_SKIPPED_CODE: [&str; 19] = [
+const RULES_THAT_MISS_SKIPPED_CODE: [&str; 27] = [
     "accessibility_label_for_image",
     "accessibility_trait_for_button",
     "async_without_await",
     "balanced_xctest_lifecycle",
     "convenience_type",
     "empty_xctest_method",
+    "extension_access_modifier",
     "file_name",
+    "let_var_whitespace",
+    "no_magic_numbers",
+    "operator_usage_whitespace",
     "overridden_super_call",
+    "override_in_extension",
     "required_deinit",
     "required_enum_case",
+    "unavailable_function",
     "unneeded_escaping",
     "unneeded_override",
     "unneeded_synthesized_initializer",
     "unneeded_throws_rethrows",
     "unused_closure_parameter",
     "unused_control_flow_label",
+    "unused_enumerated",
     "unused_parameter",
     "unused_setter_value",
+    "vertical_whitespace_between_cases",
     SUPERFLUOUS_DISABLE_COMMAND,
 ];
+
+#[derive(Debug, PartialEq, Eq)]
+pub struct Checked {
+    pub violations: Vec<Violation>,
+    pub has_skipped_branch: bool,
+}
 
 pub fn lint(
     path: &Path,
     source: &str,
     config: &Configuration,
 ) -> Result<Vec<Violation>, LintError> {
+    check(path, source, config).map(|checked| checked.violations)
+}
+
+pub fn check(path: &Path, source: &str, config: &Configuration) -> Result<Checked, LintError> {
     let source = with_line_feeds(source);
     let error = match lint_text(path, &source, &source, config) {
         Err(LintError::InvalidSyntax(error)) => error,
-        result => return result,
+        result => {
+            return result.map(|violations| Checked {
+                violations,
+                has_skipped_branch: false,
+            });
+        }
     };
     let Some(readable) = without_skipped_branches(&source) else {
         return Err(LintError::InvalidSyntax(error));
@@ -120,12 +143,15 @@ pub fn lint(
     match lint_text(path, &source, &readable.text, config) {
         Err(LintError::InvalidSyntax(_)) => Err(LintError::InvalidSyntax(error)),
         Err(unfinished) => Err(unfinished),
-        Ok(mut found) => {
-            found.retain(|violation| {
+        Ok(mut violations) => {
+            violations.retain(|violation| {
                 !readable.skips(violation.location.line)
                     && !RULES_THAT_MISS_SKIPPED_CODE.contains(&violation.rule.as_ref())
             });
-            Ok(found)
+            Ok(Checked {
+                violations,
+                has_skipped_branch: true,
+            })
         }
     }
 }
@@ -434,6 +460,8 @@ pub mod tests {
 
     #[test]
     fn a_skipped_branch_counts_as_use() {
+        let source = "#if compiler(>=99)\nclass A: B { let q = <new x> }\n#endif\nextension A { override func f() {} }\n";
+        assert!(findings("override_in_extension", "{}", source).is_empty());
         let branch = "#if compiler(>=99)\nlet a = <new b as! Int>\n#endif\n";
         let source = format!("func f(b: Int) {{\n{branch}}}\n");
         assert!(findings("unused_parameter", "{}", &source).is_empty());

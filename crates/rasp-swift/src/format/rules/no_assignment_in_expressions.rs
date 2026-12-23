@@ -4,9 +4,9 @@ use crate::format::convenience::{with_layout, without_leading_spaces};
 use crate::operators::{PrecedenceGroup, infix_precedence_group};
 use crate::syntax::{
     AccessorDeclSyntax, AssignmentExprSyntax, BinaryOperatorExprSyntax, ClosureExprSyntax,
-    CodeBlockItemSyntax, FunctionDeclSyntax, IdentifierTypeSyntax, InfixOperatorExprSyntax,
-    Keyword, Raw, ReturnClauseSyntax, ReturnStmtSyntax, Syntax, SyntaxCollection, SyntaxKind,
-    SyntaxRewriter, TriviaPiece, TupleTypeSyntax, TypeSyntax,
+    CodeBlockItemSyntax, FunctionDeclSyntax, InfixOperatorExprSyntax, Keyword,
+    PatternBindingSyntax, Raw, ReturnClauseSyntax, ReturnStmtSyntax, SubscriptDeclSyntax, Syntax,
+    SyntaxCollection, SyntaxKind, SyntaxRewriter, TriviaPiece, TupleTypeSyntax, TypeSyntax,
 };
 
 pub struct NoAssignmentInExpressions<'a> {
@@ -116,13 +116,17 @@ fn result_of(statements: Syntax<'_>) -> BodyResult {
             SyntaxKind::AccessorDecl => {
                 let accessor = owner.as_::<AccessorDeclSyntax<'_>>()?;
                 let is_getter = accessor.accessor_specifier().is_keyword(Keyword::Get);
-                Some(if is_getter {
-                    BodyResult::Value
-                } else {
-                    BodyResult::Nothing
-                })
+                (!is_getter).then_some(BodyResult::Nothing)
             }
-            SyntaxKind::AccessorBlock => Some(BodyResult::Value),
+            SyntaxKind::PatternBinding => {
+                let annotation = owner.as_::<PatternBindingSyntax<'_>>()?.type_annotation()?;
+                is_void(annotation.type_()).then_some(BodyResult::Nothing)
+            }
+            SyntaxKind::VariableDecl => Some(BodyResult::Value),
+            SyntaxKind::SubscriptDecl => {
+                let subscript = owner.as_::<SubscriptDeclSyntax<'_>>()?;
+                Some(of_clause(Some(subscript.return_clause())))
+            }
             SyntaxKind::InitializerDecl | SyntaxKind::DeinitializerDecl => {
                 Some(BodyResult::Nothing)
             }
@@ -132,12 +136,14 @@ fn result_of(statements: Syntax<'_>) -> BodyResult {
 }
 
 fn is_void(type_: TypeSyntax<'_>) -> bool {
-    type_
-        .as_::<IdentifierTypeSyntax<'_>>()
-        .is_some_and(|name| name.name().text() == "Void")
-        || type_
-            .as_::<TupleTypeSyntax<'_>>()
-            .is_some_and(|tuple| tuple.elements().is_empty())
+    if let Some(tuple) = type_.as_::<TupleTypeSyntax<'_>>() {
+        let elements = tuple.elements();
+        return elements.is_empty()
+            || elements
+                .only()
+                .is_some_and(|element| is_void(element.type_()));
+    }
+    matches!(type_.trimmed_description().as_str(), "Void" | "Swift.Void")
 }
 
 fn returned_assignment(

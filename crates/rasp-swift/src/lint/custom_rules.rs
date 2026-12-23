@@ -175,14 +175,19 @@ const ICU_SETS: [(&str, &str); 7] = [
     (r"\>", ">"),
 ];
 
-const NAMED_SETS: [(&str, &str); 8] = [
+const NAMED_SETS: [(&str, &str); 13] = [
     ("alnum", r"\p{Alphabetic}\p{Nd}"),
     ("alpha", r"\p{Alphabetic}"),
+    ("blank", r"\t\p{Zs}"),
+    ("cntrl", r"\p{Cc}"),
     ("digit", r"\p{Nd}"),
     ("graph", r"\p{L}\p{M}\p{N}\p{P}\p{S}\p{Cf}"),
     ("lower", r"\p{Lowercase}"),
+    ("print", r"\p{L}\p{M}\p{N}\p{P}\p{S}\p{Cf}\p{Zs}"),
     ("punct", r"\p{P}"),
+    ("space", r"\p{White_Space}"),
     ("upper", r"\p{Uppercase}"),
+    ("word", r"\w"),
     ("xdigit", r"\p{Nd}\p{Hex_Digit}"),
 ];
 
@@ -191,7 +196,14 @@ fn named_set(text: &str) -> Option<(String, &str)> {
     let (negation, name) = name
         .strip_prefix('^')
         .map_or(("", name), |name| ("^", name));
-    let (_, set) = NAMED_SETS.iter().find(|(known, _)| *known == name)?;
+    let is_name = |c: char| c.is_ascii_alphanumeric() || " _-=".contains(c);
+    if name.is_empty() || !name.chars().all(is_name) {
+        return None;
+    }
+    let set = NAMED_SETS
+        .iter()
+        .find(|(known, _)| known.eq_ignore_ascii_case(name))
+        .map_or_else(|| format!(r"\p{{{name}}}"), |(_, set)| (*set).to_owned());
     Some((format!("[{negation}{set}]"), rest))
 }
 
@@ -321,6 +333,11 @@ mod tests {
             (r"^[[:^alpha:]]$", "1", "\u{e9}"),
             (r"^[[:punct:]_]$", "-", "$"),
             (r"^[\b]$", "b", "\u{8}"),
+            (r"^[[:L:]][[:word:]]$", "\u{e9}\u{e9}", "1b"),
+            (r"^[[:script=Greek:]]$", "\u{3b1}", "a"),
+            (r"^[[:Alpha:]]$", "\u{e9}", "1"),
+            (r"^[[:print:]]$", " ", "\t"),
+            (r"^[:][a:]$", ":a", "aa"),
             (r"^\cI\011$", "\t\t", "II"),
         ] {
             let regex = Regex::new(&without_icu_syntax(pattern)).expect("the pattern is valid");

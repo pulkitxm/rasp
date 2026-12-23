@@ -116,16 +116,21 @@ fn may_be_overridden(member: Syntax<'_>) -> bool {
     ]
     .into_iter()
     .any(has);
-    !is_closed
-        && member
-            .ancestors()
-            .find(|owner| {
-                owner.kind() != SyntaxKind::MemberBlockItem
-                    && owner.kind() != SyntaxKind::MemberBlockItemList
-                    && owner.kind() != SyntaxKind::MemberBlock
-            })
-            .and_then(Syntax::as_::<ClassDeclSyntax<'_>>)
-            .is_some_and(|class| !has_modifier(class.modifiers(), Keyword::Final))
+    let is_in_open_class = || {
+        member.ancestors().find_map(|owner| match owner.kind() {
+            SyntaxKind::ClassDecl => {
+                let class = owner.as_::<ClassDeclSyntax<'_>>()?;
+                Some(!has_modifier(class.modifiers(), Keyword::Final))
+            }
+            SyntaxKind::ActorDecl
+            | SyntaxKind::CodeBlock
+            | SyntaxKind::EnumDecl
+            | SyntaxKind::ExtensionDecl
+            | SyntaxKind::StructDecl => Some(false),
+            _ => None,
+        })
+    };
+    !is_closed && is_in_open_class().unwrap_or_default()
 }
 
 fn escaping_attribute(type_: TypeSyntax<'_>) -> Option<AttributeSyntax<'_>> {
@@ -210,6 +215,7 @@ mod tests {
             format!("class A: B {{ override {method} }}"),
             format!("final class A: B {{ override {method} }}"),
             format!("class A {{ {method} }}"),
+            format!("class A {{\n#if DEBUG\n{method}\n#endif\n}}"),
         ] {
             assert_eq!(fixed("unneeded_escaping", &source), source);
         }

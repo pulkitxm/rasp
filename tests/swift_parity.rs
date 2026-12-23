@@ -1184,4 +1184,10 @@ fn code_for_another_compiler_is_no_syntax_error() {
         "swiftlint/force_cast".to_owned(),
     );
     assert_eq!(found, [expected]);
+    let output = rasp(&root, &["lint", "."]);
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(
+        stderr.contains("a.swift has code for another compiler version"),
+        "{stderr}"
+    );
 }

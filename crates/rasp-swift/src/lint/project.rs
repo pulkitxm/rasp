@@ -10,12 +10,15 @@ use super::config_file::{CONFIG_FILE_NAME, load, load_nested, standardized};
 use super::report::Violation;
 use super::scope::Scope;
 
+type Folders = RwLock<FxHashMap<PathBuf, Result<Folder, BrokenConfiguration>>>;
+
 #[derive(Debug)]
 pub struct Project {
     root: PathBuf,
     main: Folder,
     reads_files: bool,
-    folders: RwLock<FxHashMap<PathBuf, Result<Folder, BrokenConfiguration>>>,
+    folders: Folders,
+    bases: Folders,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -63,6 +66,7 @@ impl Project {
             main,
             reads_files,
             folders: RwLock::default(),
+            bases: RwLock::default(),
         }
     }
 
@@ -84,23 +88,17 @@ impl Project {
         if !self.main.base.files.is_empty() {
             return Ok(self.main.clone());
         }
-        if let Some(folder) = self.known(directory) {
-            return folder;
+        if let Some(base) = known(&self.bases, directory) {
+            return base;
         }
         let mut folders: Vec<_> = directory.ancestors().collect();
         folders.reverse();
-        folders
+        let base = folders
             .into_iter()
             .find(|folder| self.root.join(folder).join(CONFIG_FILE_NAME).is_file())
-            .map_or_else(|| Ok(self.main.clone()), |folder| self.folder_at(folder))
-    }
-
-    fn known(&self, directory: &Path) -> Option<Result<Folder, BrokenConfiguration>> {
-        self.folders
-            .read()
-            .unwrap_or_else(PoisonError::into_inner)
-            .get(directory)
-            .cloned()
+            .map_or_else(|| Ok(self.main.clone()), |folder| self.folder_at(folder));
+        remember(&self.bases, directory, &base);
+        base
     }
 
     pub fn thresholds(&self) -> Vec<(PathBuf, usize)> {
@@ -143,7 +141,7 @@ impl Project {
         if directory.as_os_str().is_empty() {
             return Ok(self.main.clone());
         }
-        if let Some(folder) = self.known(directory) {
+        if let Some(folder) = known(&self.folders, directory) {
             return folder;
         }
         let folder = self
@@ -155,11 +153,7 @@ impl Project {
                         reason,
                     })
             });
-        _ = self
-            .folders
-            .write()
-            .unwrap_or_else(PoisonError::into_inner)
-            .insert(directory.to_owned(), folder.clone());
+        remember(&self.folders, directory, &folder);
         folder
     }
 
@@ -177,6 +171,18 @@ impl Project {
             base: parent.base,
         })
     }
+}
+
+fn known(folders: &Folders, directory: &Path) -> Option<Result<Folder, BrokenConfiguration>> {
+    let folders = folders.read().unwrap_or_else(PoisonError::into_inner);
+    folders.get(directory).cloned()
+}
+
+fn remember(folders: &Folders, directory: &Path, folder: &Result<Folder, BrokenConfiguration>) {
+    _ = folders
+        .write()
+        .unwrap_or_else(PoisonError::into_inner)
+        .insert(directory.to_owned(), folder.clone());
 }
 
 impl Folder {

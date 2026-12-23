@@ -1,3 +1,5 @@
+use rustc_hash::FxHashSet;
+
 use super::Rule;
 use crate::lint::calls::starts_uppercase;
 use crate::lint::file::File;
@@ -16,6 +18,7 @@ const BARE_REASON: &str = "Prefer named constructors over .init and type inferen
 
 fn check(file: &File<'_>, options: &Options, report: &mut Report<'_, '_>) {
     let includes_bare = options.bool("include_bare_init", false);
+    let mut variables = None;
     for call in file.nodes::<FunctionCallExprSyntax<'_>>() {
         let Some(access) = call
             .called_expression()
@@ -35,7 +38,8 @@ fn check(file: &File<'_>, options: &Options, report: &mut Report<'_, '_>) {
                         .all(|comment| {
                             comment.end() <= removed.start && comment.text.starts_with("/*")
                         });
-                if keeps_comments && !is_variable(file, base) {
+                let variables = variables.get_or_insert_with(|| variables_of(file));
+                if keeps_comments && !variables.contains(file.text(*base)) {
                     report.edit(position, removed, "");
                 }
             }
@@ -45,23 +49,18 @@ fn check(file: &File<'_>, options: &Options, report: &mut Report<'_, '_>) {
     }
 }
 
-fn is_variable(file: &File<'_>, base: ExprSyntax<'_>) -> bool {
-    let Some(name) = base.as_::<DeclReferenceExprSyntax<'_>>() else {
-        return false;
-    };
-    let name = name.base_name().text();
-    let is_name = |token: TokenSyntax<'_>| token.text() == name;
-    file.nodes::<IdentifierPatternSyntax<'_>>()
-        .any(|pattern| is_name(pattern.identifier()))
-        || file
-            .nodes::<ClosureShorthandParameterSyntax<'_>>()
-            .any(|parameter| is_name(parameter.name()))
-        || file
-            .nodes::<ClosureParameterSyntax<'_>>()
-            .any(|parameter| is_name(parameter.second_name().unwrap_or(parameter.first_name())))
-        || file
-            .nodes::<FunctionParameterSyntax<'_>>()
-            .any(|parameter| is_name(parameter.second_name().unwrap_or(parameter.first_name())))
+fn variables_of<'a>(file: &File<'a>) -> FxHashSet<&'a str> {
+    let patterns = file.nodes::<IdentifierPatternSyntax<'_>>();
+    let shorthands = file.nodes::<ClosureShorthandParameterSyntax<'_>>();
+    let closures = file.nodes::<ClosureParameterSyntax<'_>>();
+    let functions = file.nodes::<FunctionParameterSyntax<'_>>();
+    patterns
+        .map(IdentifierPatternSyntax::identifier)
+        .chain(shorthands.map(ClosureShorthandParameterSyntax::name))
+        .chain(closures.map(|node| node.second_name().unwrap_or(node.first_name())))
+        .chain(functions.map(|node| node.second_name().unwrap_or(node.first_name())))
+        .map(TokenSyntax::text)
+        .collect()
 }
 
 fn is_type_name(file: &File<'_>, expression: ExprSyntax<'_>) -> bool {

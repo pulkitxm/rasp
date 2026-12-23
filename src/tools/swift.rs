@@ -103,6 +103,7 @@ fn open(root: &Path) -> Result<Project> {
 enum Read<T> {
     Done(T),
     Skipped,
+    LeftOut,
     Failed(FileFailure),
 }
 
@@ -117,7 +118,7 @@ fn for_each<T: Send>(
         let relative = crate::engine::relative(root, file);
         let folder = match project.folder(Path::new(&relative)) {
             Ok(Some(folder)) => folder,
-            Ok(None) => return Ok(Read::Skipped),
+            Ok(None) => return Ok(Read::LeftOut),
             Err(broken) => {
                 let path = crate::engine::relative(root, &root.join(&broken.path));
                 let reason = format!(
@@ -135,26 +136,28 @@ fn for_each<T: Send>(
         };
         work(file, &relative, &text, &folder)
     };
-    let is_left_out = |file: &PathBuf| {
-        let relative = crate::engine::relative(root, file);
-        matches!(project.folder(Path::new(&relative)), Ok(None))
-    };
-    if !files.is_empty() && files.iter().all(is_left_out) {
-        note(format!(
-            "`{CONFIG_FILE_NAME}` leaves out every Swift file here, so none was linted"
-        ));
-    }
     let results: Vec<Result<Read<T>>> =
         crate::fmt::on_large_stacks(|| files.par_iter().map(read).collect())?;
     let mut done = Vec::with_capacity(files.len());
     let mut failures = Vec::new();
+    let mut known = BTreeSet::new();
+    let mut left_out = 0;
     for result in results {
         match result? {
             Read::Done(value) => done.push(value),
-            Read::Failed(failure) if failures.contains(&failure) => {}
-            Read::Failed(failure) => failures.push(failure),
+            Read::Failed(failure) => {
+                if known.insert((failure.path.clone(), failure.reason.clone())) {
+                    failures.push(failure);
+                }
+            }
+            Read::LeftOut => left_out += 1,
             Read::Skipped => {}
         }
+    }
+    if left_out > 0 && left_out == files.len() {
+        note(format!(
+            "`{CONFIG_FILE_NAME}` leaves out every Swift file here, so none was linted"
+        ));
     }
     Ok((done, failures))
 }
@@ -223,8 +226,15 @@ fn broken_rules(root: &Path, project: &Project) -> Vec<FileFailure> {
 
 fn lint_project(root: &Path, project: &Project, files: &[PathBuf]) -> Result<Linted> {
     let (found, mut failed) = for_each(root, project, files, |file, relative, text, folder| {
-        let violations = match lint::lint(file, text, &folder.configuration) {
-            Ok(violations) => violations,
+        let violations = match lint::check(file, text, &folder.configuration) {
+            Ok(checked) => {
+                if checked.has_skipped_branch {
+                    note(format!(
+                        "{relative} has code for another compiler version that rasp cannot read, so rules that look for something missing did not check this file"
+                    ));
+                }
+                checked.violations
+            }
             Err(LintError::InvalidSyntax(error)) if error.is_nested_too_deeply() => {
                 return Ok(failed_file(relative.to_owned(), error.to_string()));
             }

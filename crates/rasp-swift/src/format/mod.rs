@@ -199,9 +199,14 @@ mod tests {
         ] {
             assert_eq!(formatted(source), source);
         }
-        for clause in ["", " -> Void", " -> ()"] {
-            let source = format!("func a(){clause} {{\n  return b += 1\n}}\n");
-            let expected = format!("func a() {{\n  b += 1\n  return\n}}\n");
+        for start in [
+            "func a()",
+            "func a() -> Swift.Void",
+            "var a: Void",
+            "init()",
+        ] {
+            let source = format!("{start} {{\n  return b += 1\n}}\n");
+            let expected = format!("{start} {{\n  b += 1\n  return\n}}\n");
             assert_eq!(formatted(&source), expected);
         }
     }
