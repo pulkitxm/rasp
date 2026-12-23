@@ -117,6 +117,35 @@ fn yaml_with_erb_values_is_formatted() {
 }
 
 #[test]
+fn quotes_around_an_erb_value_stay() {
+    for (source, expected) in [
+        (
+            "password:   '<%= password %>'\nname:   'app'\n",
+            "password: '<%= password %>'\nname: \"app\"\n",
+        ),
+        (
+            "url:   '<%= ENV[\"URL\"] %>'\n",
+            "url: '<%= ENV[\"URL\"] %>'\n",
+        ),
+        ("a:   \"it's <%= x %>\"\n", "a: \"it's <%= x %>\"\n"),
+    ] {
+        let (output, text) = rasp(source, &[]);
+        assert!(output.status.success(), "{source:?} {output:?}");
+        assert_eq!(text, expected);
+        let (output, _) = rasp(expected, &["--check"]);
+        assert!(output.status.success(), "{expected:?} {output:?}");
+    }
+}
+
+#[test]
+fn a_tag_that_writes_its_own_lines_keeps_its_indent() {
+    assert_left("hosts:\n    - <%= hosts.join(\"\\n    - \") %>\nb: 1\n");
+    let (output, text) = rasp("hosts:\n  - <%= hosts.join(\"\\n  - \") %>\nb:   1\n", &[]);
+    assert!(output.status.success(), "{output:?}");
+    assert_eq!(text, "hosts:\n  - <%= hosts.join(\"\\n  - \") %>\nb: 1\n");
+}
+
+#[test]
 fn broken_yaml_without_erb_is_an_error() {
     let (output, text) = rasp("a: b\n c: d\n", &[]);
     assert_eq!(output.status.code(), Some(2), "{output:?}");
