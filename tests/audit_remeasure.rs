@@ -626,6 +626,7 @@ fn pages_of_overlapping_folders_keep_their_own_budgets() {
         "[audit.web]\nruns = 1\nform-factors = [\"mobile\"]\n[audit.web.page-budgets.\"/a/\"]\nperformance = 0.95\n",
         &[("/in/a/", &[]), ("/x/", &[])],
     );
+    site.write("dist/in/logo.png", "png");
     site.script("/a/", &slow);
     let step = site.step(&["dist", "dist/in"]);
     let same: Vec<&Value> = step.report["results"]
