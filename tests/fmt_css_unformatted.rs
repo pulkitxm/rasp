@@ -1048,3 +1048,15 @@ b { margin: 0 }
 ",
     );
 }
+
+#[test]
+fn the_address_of_a_url_next_to_an_escape_stays() {
+    check_kept(
+        "a.css",
+        "a {
+  b: (a\\ b url(#FFF) 1px);
+  c: (a\\ b URL(#ABC) url(1.50/2.0.png));
+}
+",
+    );
+}
