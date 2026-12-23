@@ -15,6 +15,7 @@ enum Last {
     Semicolon,
     As,
     Compound,
+    Foreign,
     Itself,
     Kind,
     Type,
@@ -30,6 +31,7 @@ enum Open {
     Case,
 }
 
+const LANGUAGES: &[&str] = &["java", "c", "mle", "javascript", "library", "name"];
 const KINDS_OF_METHODS: &[&str] = &["member", "static", "map", "order", "constructor"];
 
 #[derive(Debug, Default)]
@@ -125,6 +127,8 @@ impl Plsql {
             self.names_a_routine = false;
             self.last = Last::As;
         } else if (is("language") || is("external")) && last == Last::As {
+            self.last = Last::Foreign;
+        } else if last == Last::Foreign && LANGUAGES.iter().any(|word| is(word)) {
             self.waits_for_begin = self.waits_for_begin.saturating_sub(1);
         } else if is("declare") {
             self.waits_for_begin += 1;

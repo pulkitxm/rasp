@@ -497,6 +497,10 @@ fn hides_a_routine(text: &str) -> bool {
         return false;
     };
     let code = code.trim_start_matches(|letter: char| letter.is_ascii_digit());
+    code.split(';').any(defines_a_routine)
+}
+
+fn defines_a_routine(code: &str) -> bool {
     let words: Vec<_> = code
         .split(|letter: char| !(letter.is_alphanumeric() || letter == '_'))
         .filter(|word| !word.is_empty())
