@@ -567,8 +567,11 @@ const annotations = `::group::check failed
           <code>github.token</code>
         </td>
         <td>
-          Token doctor and audit post with. It needs{" "}
-          <code>pull-requests: write</code> and <code>checks: write</code>.
+          Token rasp writes its <a href="#check-runs">check runs</a> with, which
+          needs <code>checks: write</code>. Doctor and audit also post a
+          comment, which needs <code>pull-requests: write</code>. rasp takes it
+          out of the environment of your own commands, unless a task lists{" "}
+          <code>RASP_GITHUB_TOKEN</code> in <code>pass_env</code>.
         </td>
       </tr>
       <tr>
@@ -577,7 +580,7 @@ const annotations = `::group::check failed
         </td>
         <td>empty</td>
         <td>
-          Post as this GitHub App instead. When its token cannot be created,
+          Write as this GitHub App instead. When its token cannot be created,
           rasp uses <code>github-token</code>.
         </td>
       </tr>
@@ -691,6 +694,18 @@ const annotations = `::group::check failed
         <td>
           Restore and save <code>.rasp/cache</code>, rasp's per-file results and
           ruff's cache.
+        </td>
+      </tr>
+      <tr>
+        <td>
+          <code>app-client-id</code>
+        </td>
+        <td>empty</td>
+        <td>
+          Client id of a GitHub App that writes the{" "}
+          <a href="#check-runs">check run</a>. Pass its private key as the{" "}
+          <code>app-private-key</code> secret. The workflow's own token can only
+          read, so without an app the findings are annotations of the job log.
         </td>
       </tr>
     </tbody>

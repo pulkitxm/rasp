@@ -726,3 +726,91 @@ fn ci_lint_runs_each_linter_once() {
         "{gitlab}"
     );
 }
+
+#[test]
+fn tasks_do_not_see_the_token_of_rasp_unless_they_ask_for_it() {
+    let dir = repo();
+    let root = dir.path();
+    write(
+        root,
+        "rasp.toml",
+        r#"
+[tasks.closed]
+run = "echo closed=${RASP_GITHUB_TOKEN-none} own=${GITHUB_TOKEN-none}"
+cache = false
+
+[tasks.open]
+run = "echo open=${RASP_GITHUB_TOKEN-none}"
+pass_env = ["RASP_GITHUB_TOKEN"]
+cache = false
+
+[pipelines.both]
+tasks = ["closed", "open"]
+"#,
+    );
+    let tokens = [
+        ("RASP_GITHUB_TOKEN", "from-the-action"),
+        ("GITHUB_TOKEN", "from-the-job"),
+    ];
+    let output = rasp_env(root, &["run", "both"], &tokens);
+    let shown = format!("{}{}", text(&output.stdout), text(&output.stderr));
+    assert!(output.status.success(), "{shown}");
+    assert!(shown.contains("closed=none own=from-the-job"), "{shown}");
+    assert!(shown.contains("open=from-the-action"), "{shown}");
+}
+
+fn yaml(path: &str) -> serde_yaml_ng::Value {
+    let text = read(Path::new(env!("CARGO_MANIFEST_DIR")), path);
+    serde_yaml_ng::from_str(&text).unwrap()
+}
+
+#[test]
+fn the_action_gives_rasp_run_the_token_the_docs_promise() {
+    let action = yaml("action.yml");
+    let steps = action["runs"]["steps"].as_sequence().unwrap();
+    let position = |name: &str| {
+        steps
+            .iter()
+            .position(|step| step["name"].as_str().is_some_and(|n| n.starts_with(name)))
+            .unwrap()
+    };
+    for (token, step, id) in [
+        (
+            "Create a GitHub App token for rasp run",
+            "rasp run",
+            "run-token",
+        ),
+        (
+            "Create a GitHub App token for rasp doctor",
+            "rasp doctor",
+            "app-token",
+        ),
+        (
+            "Create a GitHub App token for rasp doctor",
+            "rasp audit web",
+            "app-token",
+        ),
+    ] {
+        let (token, step) = (position(token), position(step));
+        assert!(token < step);
+        assert_eq!(steps[token]["id"].as_str(), Some(id));
+        let passed = format!("${{{{ steps.{id}.outputs.token || inputs.github-token }}}}");
+        assert_eq!(
+            steps[step]["env"]["RASP_GITHUB_TOKEN"].as_str(),
+            Some(passed.as_str())
+        );
+    }
+    let workflow = yaml(".github/workflows/rasp.yml");
+    let call = &workflow["on"]["workflow_call"];
+    let with = &workflow["jobs"]["rasp"]["steps"][1]["with"];
+    assert!(call["inputs"]["app-client-id"].is_mapping());
+    assert!(call["secrets"]["app-private-key"].is_mapping());
+    assert_eq!(
+        with["app-client-id"].as_str(),
+        Some("${{ inputs.app-client-id }}")
+    );
+    assert_eq!(
+        with["app-private-key"].as_str(),
+        Some("${{ secrets.app-private-key }}")
+    );
+}
