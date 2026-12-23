@@ -129,8 +129,8 @@ struct Engine<'t, 'a> {
     memo: HashMap<u32, Vec<Seen>>,
     steps: usize,
     depth: u32,
+    deepest: u32,
     max_depth: u32,
-    too_deep: bool,
     guessing: bool,
     sources: bool,
     scope: Id,
@@ -249,8 +249,8 @@ pub(super) fn analyse<'a>(
         memo: HashMap::new(),
         steps: 0,
         depth: 0,
+        deepest: 0,
         max_depth,
-        too_deep: false,
         guessing: false,
         sources: analysis == Analysis::Full,
         scope: 0,
@@ -262,7 +262,7 @@ pub(super) fn analyse<'a>(
     engine.run();
     let mut flow = engine.flow;
     flow.names = engine.names;
-    (!engine.too_deep).then_some(flow)
+    (engine.deepest <= max_depth).then_some(flow)
 }
 
 impl Flow<'_> {
@@ -557,12 +557,11 @@ impl<'a> Engine<'_, 'a> {
 
     fn visit(&mut self, id: Id, state: &mut State) {
         self.steps += 1;
-        self.too_deep |= self.depth == self.max_depth;
-        if self.steps > MAX_STEPS || self.too_deep {
-            return;
-        }
         self.depth += 1;
-        self.look_into(id, state);
+        self.deepest = self.deepest.max(self.depth);
+        if self.steps <= MAX_STEPS && self.deepest <= self.max_depth {
+            self.look_into(id, state);
+        }
         self.depth -= 1;
     }
 
