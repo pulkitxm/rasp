@@ -190,6 +190,76 @@
       "name": "sljit",
       "url": "https://github.com/zherczeg/sljit",
       "license": "BSD-2-Clause"
+    },
+    {
+      "name": "css_dataset",
+      "url": "https://github.com/g-plane/css_dataset",
+      "license": "MIT"
+    },
+    {
+      "name": "difflib",
+      "url": "https://github.com/DimaKudosh/difflib",
+      "license": "MIT"
+    },
+    {
+      "name": "fast-glob",
+      "url": "https://github.com/oxc-project/fast-glob",
+      "license": "MIT"
+    },
+    {
+      "name": "javascript-globals",
+      "url": "https://github.com/oxc-project/javascript-globals",
+      "license": "MIT"
+    },
+    {
+      "name": "jsonschema",
+      "url": "https://github.com/Stranger6667/jsonschema",
+      "license": "MIT"
+    },
+    {
+      "name": "lazy-regex",
+      "url": "https://github.com/Canop/lazy-regex",
+      "license": "MIT"
+    },
+    {
+      "name": "nodejs-built-in-modules",
+      "url": "https://github.com/oxc-project/nodejs-built-in-modules",
+      "license": "MIT"
+    },
+    {
+      "name": "objc2",
+      "url": "https://github.com/madsmtm/objc2",
+      "license": "MIT"
+    },
+    {
+      "name": "oxc-browserslist",
+      "url": "https://github.com/oxc-project/oxc-browserslist",
+      "license": "MIT"
+    },
+    {
+      "name": "seahash",
+      "url": "https://gitlab.redox-os.org/redox-os/seahash",
+      "license": "MIT"
+    },
+    {
+      "name": "selectors",
+      "url": "https://github.com/servo/stylo",
+      "license": "MPL-2.0"
+    },
+    {
+      "name": "sqruff",
+      "url": "https://github.com/quarylabs/sqruff",
+      "license": "Apache-2.0"
+    },
+    {
+      "name": "typos",
+      "url": "https://github.com/crate-ci/typos",
+      "license": "MIT"
+    },
+    {
+      "name": "uuid-simd and vsimd",
+      "url": "https://github.com/Nugine/simd",
+      "license": "MIT"
     }
   ],
   "crates": [

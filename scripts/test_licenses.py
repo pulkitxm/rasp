@@ -11,6 +11,7 @@ import tempfile
 import unittest
 import zipfile
 from pathlib import Path
+from unittest import mock
 
 SCRIPTS = Path(__file__).resolve().parent
 
@@ -230,6 +231,72 @@ class Components(unittest.TestCase):
             stale = generate(root, "--check")
             self.assertNotEqual(stale.returncode, 0)
             self.assertIn("is out of date", stale.stderr)
+
+
+class Holders(unittest.TestCase):
+    def test_a_crate_without_its_license_file_is_refused(self):
+        with self.assertRaises(SystemExit) as stopped:
+            notices_of({"LICENSE": MIT_TEXT}, {})
+        self.assertIn("no text of MIT for leaf", str(stopped.exception))
+
+    def test_copyright_files_and_third_party_notices_are_carried(self):
+        text = notices_of(
+            {
+                "LICENSE-MIT": MIT_TEXT,
+                "COPYING": "Copyright 2016 A Holder\n",
+                "THIRD_PARTY": "Adapted from the work of B Holder\n",
+            }
+        )
+        self.assertIn("Copyright 2016 A Holder", text)
+        self.assertIn("Adapted from the work of B Holder", text)
+
+    def test_a_repository_covers_only_its_own_crates(self):
+        components = [{"name": "Mono", "repository": "https://github.com/lab/mono"}]
+        for address, found in [
+            ("https://github.com/lab/mono", True),
+            ("https://github.com/lab/mono.git", True),
+            ("https://github.com/lab/mono-tools", False),
+            ("https://github.com/lab/other", False),
+        ]:
+            with self.subTest(address=address):
+                package = {"name": "leaf", "repository": address}
+                self.assertEqual(
+                    licenses.stand_in(components, package) is not None, found
+                )
+
+
+MIT_TEXT = """Permission is hereby granted, free of charge, to any person, provided
+that the above copyright notice is kept.
+"""
+
+
+def notices_of(*crates):
+    with tempfile.TemporaryDirectory() as folder:
+        packages = []
+        for at, files in enumerate(crates):
+            name = "leaf" if at == len(crates) - 1 else f"other{at}"
+            (Path(folder) / name).mkdir()
+            for file_name, content in files.items():
+                (Path(folder) / name / file_name).write_text(content)
+            packages.append(
+                {
+                    "name": name,
+                    "version": "1.0.0",
+                    "license": "MIT",
+                    "repository": f"https://github.com/lab/{name}",
+                    "authors": ["Somebody"],
+                    "manifest_path": str(Path(folder) / name / "Cargo.toml"),
+                }
+            )
+        with (
+            mock.patch.object(
+                licenses, "resolved_packages", return_value=(packages, [])
+            ),
+            mock.patch.object(licenses, "manifest", return_value=([], [])),
+            mock.patch.object(licenses, "check_crates"),
+            mock.patch.object(licenses, "check_kept"),
+        ):
+            return licenses.generate()[0]
 
 
 PORTED = """

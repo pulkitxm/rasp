@@ -72,8 +72,12 @@ STARTS = [
     "redistribution and use in source",
     "this software is provided 'as-is'",
 ]
-LICENSE_FILE = re.compile(r"(un)?licen[sc]e|copying|copyright$|notice", re.IGNORECASE)
-NOTICE_FILE = re.compile(r"notice|(licen[sc]es?.)?third.?party", re.IGNORECASE)
+LICENSE_FILE = re.compile(
+    r"(un)?licen[sc]e|copying|copyright|notice|third.?party", re.IGNORECASE
+)
+NOTICE_FILE = re.compile(
+    r"notice|copying|copyright|(licen[sc]es?.)?third.?party", re.IGNORECASE
+)
 EMBEDDED_BY_BUILD_SCRIPT = {"typos-dict"}
 FORBIDDEN = re.compile(r"(A|L)?GPL|SSPL|BUSL", re.IGNORECASE)
 NOT_LINKED = {"tests", "test_data", "assets", "examples", "docs", "benches"}
@@ -447,8 +451,8 @@ def stand_in(components, package):
         if name in component.get("stands_for", []):
             return component
     for component in components:
-        start = component.get("repository")
-        if start and repository.startswith(start):
+        address = repository.rstrip("/").removesuffix(".git")
+        if component.get("repository") == address:
             return component
     return None
 
@@ -491,12 +495,6 @@ def generate():
     folders = [Path(package["manifest_path"]).parent for package in packages]
     found = [files_of(folder) for folder in folders]
     texts = [[read(path) for path in own + nested] for own, nested in found]
-    standard = {}
-    for some in texts:
-        for text in some:
-            for name in PREFERRED:
-                if name not in standard and matches(text, name):
-                    standard[name] = parts(text)[1]
     crates = set()
     for package, (top, nested), some in zip(packages, found, texts):
         name = package["name"]
@@ -504,9 +502,11 @@ def generate():
         chosen = choose(package["license"], some)
         shipped.update(chosen)
         crates.add((name, package["license"], address or ""))
+        quoted = set()
         for license_name in chosen:
             text = find(some, license_name)
             if text:
+                quoted.add(text)
                 found_notices, body = parts(text)
                 if license_name.startswith("Apache") and not matches(
                     body, license_name
@@ -519,15 +519,12 @@ def generate():
             if kept:
                 notices.add(name, address, [], kept)
                 continue
-            people = ", ".join(
-                re.sub(r"\s*<[^>]*>", "", author) for author in package["authors"]
+            fail(
+                f"no text of {license_name} for {name}: add its license file to "
+                f"{MANIFEST.relative_to(ROOT).as_posix()} with `stands_for`"
             )
-            if license_name not in standard:
-                fail(f"no text of {license_name} for {name}")
-            holder = f"Copyright (c) {people or f'the authors of {name}'}"
-            notices.add(name, address, [holder], standard[license_name])
         for path in top:
-            if NOTICE_FILE.match(path.name):
+            if NOTICE_FILE.match(path.name) and read(path) not in quoted:
                 notices.add(name, address, [], read(path))
         for path in nested:
             notices.add(f"{name}: {path.parent.name}", address, *parts(read(path)))
