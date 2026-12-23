@@ -200,6 +200,10 @@ where
             }
             source_text.is_next_line_empty(end)
                 || (content_end != end && source_text.is_next_line_empty(content_end))
+                || self.fmt.comments().unprinted_comments().first().is_some_and(|comment| {
+                    // It was in parentheses that end the previous node
+                    comment.span.end <= end && self.fmt.lines_before_comment(comment) > 1
+                })
         })
     }
 }

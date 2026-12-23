@@ -966,6 +966,42 @@ fn a_comment_at_the_end_of_a_tag_does_not_become_text() {
 }
 
 #[test]
+fn a_comment_for_bundlers_stays_with_its_value() {
+    assert_formats_to(
+        "pure.js",
+        "a = {\n  b: /* #__PURE__ */\n    c(),\n  d: /*#__NO_SIDE_EFFECTS__*/\n    function () {},\n};\n",
+        "a = {\n  b: /* #__PURE__ */ c(),\n  d: /*#__NO_SIDE_EFFECTS__*/ function () {},\n};\n",
+    );
+}
+
+#[test]
+fn a_comment_of_several_lines_does_not_end_a_type() {
+    assert_formats_to(
+        "index.ts",
+        "type A = B[\"c\"][/** d\n */ /** @type {E} */ \"f\"];\n",
+        "type A = B[\"c\"][/** d\n */ /** @type {E} */ \"f\"];\n",
+    );
+    assert_formats_to(
+        "extends.ts",
+        "type A = B extends /** c\n */ /** @type {D} */ E ? F : G;\n",
+        "type A = B extends /** c\n */ /** @type {D} */ E\n  ? F\n  : G;\n",
+    );
+}
+
+#[test]
+fn a_type_cast_of_a_called_function_takes_a_second_cast() {
+    assert_matches_prettier(
+        "called.js",
+        "/** @type {T} */ (function () {}) /** @type {x} */ ();\n",
+    );
+}
+
+#[test]
+fn an_empty_line_before_a_comment_in_parentheses_stays() {
+    assert_matches_prettier("parentheses.js", "x = (\n  a\n\n  // é\n)\nz;\n");
+}
+
+#[test]
 fn a_type_cast_in_a_conditional_keeps_its_parentheses() {
     assert_matches_prettier("casts.js", TYPE_CASTS_IN_CONDITIONALS);
 }

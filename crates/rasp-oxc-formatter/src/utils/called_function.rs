@@ -11,7 +11,7 @@ use crate::{
     print::FormatWrite,
     utils::{
         suppressed::FormatSuppressedNode,
-        typecast::{TypeCast, classify_type_cast},
+        typecast::{TypeCast, classify_type_cast, is_cast_target},
     },
     write,
 };
@@ -30,7 +30,7 @@ where
         AstNodes::TaggedTemplateExpression(tagged) if tagged.tag.span() == span => false,
         _ => return false,
     };
-    if !matches!(classify_type_cast(span, f), TypeCast::None) {
+    if is_cast_target(span, f) || !matches!(classify_type_cast(span, f), TypeCast::None) {
         return false;
     }
     let trailing_end = trailing_comments_end(span, node.parent().span().end, has_arguments, f);
