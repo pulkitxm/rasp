@@ -304,8 +304,9 @@ fn named(rel: &str) -> Option<Keep> {
         return Some(Keep::Mail);
     }
     if RECORDED_EXTENSIONS.contains(&ext)
-        || matches!(inner, "golden" | "expected")
-        || matches!(inner, "approved" | "received" | "verified") && !Lang::detect(rel).is_code()
+        || inner == "golden"
+        || matches!(inner, "approved" | "received" | "verified" | "expected")
+            && !Lang::detect(rel).is_code()
     {
         return Some(Keep::Recorded);
     }

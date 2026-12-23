@@ -12,6 +12,7 @@ use crate::rules::{FileCtx, Place, Places};
 
 const NAME: &str = "not fixed: it may be a name";
 const CODE: &str = "not fixed: part of code";
+const OUTSIDE: &str = "not fixed: not in a plain paragraph";
 const FOREIGN: &str = "not fixed: it may not be English";
 const ENGLISH: &[&str] = &[
     "and", "have", "our", "some", "were", "because", "been", "between", "both", "cannot", "could",
@@ -48,7 +49,7 @@ const LARGEST_DOCUMENT: usize = 256 << 10;
 const MOST_MARKS: usize = 8000;
 const MOST_MARKS_IN_A_LINE: usize = 200;
 const TEMPLATES: &[&str] = &[
-    "$$", "\\[", "\\begin{", "{%", "{{", "<code", "<pre", "<script", "<style",
+    "$$", "\\[", "\\begin{", "{%", "{{", "\n<code", ":::", "\n;;;",
 ];
 const LABELS: &[&str] = &[
     "todo", "note", "fixme", "hack", "warning", "bug", "xxx", "nb",
@@ -65,9 +66,16 @@ struct Prose<'a> {
     lang: Lang,
     places: Places,
     fenced: Vec<bool>,
-    paragraphs: Vec<Range<usize>>,
+    page: Page,
     unknown: bool,
+    is_jsx: bool,
     comments_are_code: bool,
+}
+
+#[derive(Default)]
+struct Page {
+    paragraphs: Vec<Range<usize>>,
+    code: Vec<Range<usize>>,
 }
 
 struct Line<'a> {
@@ -88,12 +96,16 @@ impl<'a> Prose<'a> {
             text,
             lang,
             fenced: fenced(text, &places.lexed().comments),
-            paragraphs: if lang == Lang::Markdown {
-                paragraphs(text)
+            page: if lang == Lang::Markdown {
+                Page::read(text)
             } else {
-                Vec::new()
+                Page::default()
             },
             unknown: lang == Lang::Text || rel.to_ascii_lowercase().ends_with(".mdx"),
+            is_jsx: ["jsx", "tsx"].iter().any(|jsx| {
+                let extension = std::path::Path::new(rel).extension();
+                extension.is_some_and(|ext| ext.eq_ignore_ascii_case(jsx))
+            }),
             comments_are_code: match lang {
                 Lang::Go => text.contains("\"C\"") || text.contains("func Example"),
                 Lang::Python => text.contains("# /// "),
@@ -107,12 +119,18 @@ impl<'a> Prose<'a> {
         if self.unknown {
             return Some(keep::UNKNOWN);
         }
+        if holding(&self.page.code, start).is_some() {
+            return Some(CODE);
+        }
         let place = self.places.at(start);
         let is_comment = matches!(place, Place::Comment);
         let own = match place {
             Place::Value => return Some(keep::VALUE),
             Place::Code => return Some(CODE),
-            Place::Prose => self.paragraph(start, end),
+            Place::Prose => match holding(&self.page.paragraphs, start) {
+                Some(paragraph) if end <= paragraph.end => Some(paragraph.clone()),
+                _ => return Some(OUTSIDE),
+            },
             Place::Comment => self.comment(start),
         };
         let Some(own) = own else { return Some(CODE) };
@@ -140,12 +158,6 @@ impl<'a> Prose<'a> {
         }
     }
 
-    fn paragraph(&self, start: usize, end: usize) -> Option<Range<usize>> {
-        let after = self.paragraphs.partition_point(|span| span.start <= start);
-        let paragraph = self.paragraphs.get(after.checked_sub(1)?)?;
-        (end <= paragraph.end).then(|| paragraph.clone())
-    }
-
     fn comment(&self, at: usize) -> Option<Range<usize>> {
         let comments = &self.places.lexed().comments;
         let after = comments.partition_point(|comment| comment.start <= at);
@@ -167,8 +179,8 @@ impl<'a> Prose<'a> {
             .get(..at)
             .unwrap_or("")
             .trim_end_matches([' ', '\t']);
-        let above = above.strip_suffix('\n').unwrap_or("");
-        above.trim_end_matches('\r').ends_with('\\')
+        let above = above.strip_suffix('\n').unwrap_or("").trim_end();
+        above.ends_with('\\') || self.is_jsx && above.ends_with('>') && !above.ends_with("=>")
     }
 
     fn margin(&self, at: usize) -> Option<&str> {
@@ -179,13 +191,17 @@ impl<'a> Prose<'a> {
     fn is_directive(&self, comment: usize, line: &Line<'_>) -> bool {
         let unmarked = line.before.trim_start().trim_start_matches(MARKERS);
         let is_marked = unmarked.len() < line.before.trim_start().len();
-        let blanks = unmarked.len() - unmarked.trim_start_matches(' ').len();
         let body = unmarked.trim_start();
+        let indent = |text: &str| -> usize {
+            let blanks = text.chars().take_while(|c| c.is_whitespace());
+            blanks
+                .map(|c| if c == '\t' { CODE_INDENT } else { 1 })
+                .sum()
+        };
         let is_indented = if is_marked {
-            blanks != 1 && (blanks == 0 || blanks >= CODE_INDENT)
+            !(1..CODE_INDENT).contains(&indent(unmarked))
         } else {
-            let margin = self.margin(comment).map_or(0, str::len);
-            line.before.len() - body.len() >= margin + 3 + CODE_INDENT
+            indent(line.before) >= self.margin(comment).map_or(0, indent) + 3 + CODE_INDENT
         };
         let starts_with_a_word = body
             .chars()
@@ -334,6 +350,12 @@ fn mark(found: &mut [bool], range: Range<usize>, is_code: bool) {
     }
 }
 
+fn holding(spans: &[Range<usize>], at: usize) -> Option<&Range<usize>> {
+    let after = spans.partition_point(|span| span.start <= at);
+    let span = spans.get(after.checked_sub(1)?)?;
+    (at < span.end).then_some(span)
+}
+
 fn is_tame(text: &str) -> bool {
     let is_mark = |byte: &u8| matches!(byte, b'[' | b'>' | b'*' | b'_' | b'~' | b'`' | b'<' | b'&');
     let marks = |text: &str| text.as_bytes().iter().filter(|byte| is_mark(byte)).count();
@@ -343,50 +365,68 @@ fn is_tame(text: &str) -> bool {
             let lists = line.matches("- ").count() + line.matches(". ").count();
             marks(line) + lists <= MOST_MARKS_IN_A_LINE
         })
-        && !TEMPLATES.iter().any(|template| text.contains(template))
-        && !text.lines().any(|line| line.starts_with([':', ';']))
-        && !(text.starts_with("---") && text.contains("\n...\n"))
 }
 
-fn paragraphs(text: &str) -> Vec<Range<usize>> {
-    let mut options = markdown::ParseOptions::gfm();
-    options.constructs.frontmatter = true;
-    let mut found = Vec::new();
-    if is_tame(text)
-        && let Ok(root) = markdown::to_mdast(text, &options)
-    {
-        collect(&root, &mut found);
+impl Page {
+    fn read(text: &str) -> Self {
+        let mut options = markdown::ParseOptions::gfm();
+        options.constructs.frontmatter = true;
+        let mut page = Self::default();
+        if is_tame(text)
+            && let Ok(root) = markdown::to_mdast(text, &options)
+        {
+            page.collect(&root, true);
+        }
+        page.code.sort_unstable_by_key(|span| span.start);
+        page.paragraphs.sort_unstable_by_key(|span| span.start);
+        if page.is_a_template(text) {
+            page.paragraphs.clear();
+        }
+        page
     }
-    found.sort_unstable_by_key(|span| span.start);
-    found
-}
 
-fn collect(node: &Node, found: &mut Vec<Range<usize>>) {
-    let Some(children) = node.children() else {
-        return;
-    };
-    let is_paragraph = matches!(node, Node::Paragraph(_));
-    if is_paragraph && children.iter().any(|child| matches!(child, Node::Html(_))) {
-        return;
+    fn is_a_template(&self, text: &str) -> bool {
+        let ends = self.code.iter().map(|span| span.end);
+        let starts = self.code.iter().map(|span| span.start);
+        std::iter::once(0)
+            .chain(ends)
+            .zip(starts.chain([text.len()]))
+            .filter_map(|(from, to)| text.get(from..to))
+            .any(|part| TEMPLATES.iter().any(|template| part.contains(template)))
+            || text.starts_with(";;;")
+            || text.starts_with("---") && text.contains("\n...\n")
     }
-    for child in children {
-        match child {
-            Node::Text(text) if is_paragraph => {
-                if let Some(position) = &text.position {
-                    found.push(position.start.offset..position.end.offset);
-                }
+
+    fn collect(&mut self, node: &Node, is_plain: bool) {
+        let span = |node: &Node| {
+            let position = node.position()?;
+            Some(position.start.offset..position.end.offset)
+        };
+        if matches!(node, Node::Code(_) | Node::InlineCode(_)) {
+            self.code.extend(span(node));
+        }
+        let children = node.children().map_or(&[][..], Vec::as_slice);
+        let is_paragraph = is_plain
+            && matches!(node, Node::Paragraph(_))
+            && !children.iter().any(|child| matches!(child, Node::Html(_)));
+        for child in children {
+            if is_paragraph && matches!(child, Node::Text(_)) {
+                self.paragraphs.extend(span(child));
             }
-            Node::Blockquote(_)
-            | Node::List(_)
-            | Node::ListItem(_)
-            | Node::Paragraph(_)
-            | Node::FootnoteDefinition(_) => collect(child, found),
-            _ => {}
+            let stays_plain = matches!(
+                child,
+                Node::Blockquote(_)
+                    | Node::List(_)
+                    | Node::ListItem(_)
+                    | Node::Paragraph(_)
+                    | Node::FootnoteDefinition(_)
+            );
+            self.collect(child, is_plain && stays_plain);
         }
     }
 }
 
-pub(super) fn keep_names(rel: &str, text: &str, found: &mut [Finding]) {
+pub(super) fn fix_only_prose(rel: &str, text: &str, found: &mut [Finding]) {
     let prose = LazyCell::new(|| Prose::new(rel, text));
     let mut names = HashSet::new();
     let word = |finding: &Finding| {

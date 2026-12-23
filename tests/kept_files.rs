@@ -270,7 +270,14 @@ fn lint_fix_leaves_test_data_and_generated_code_alone() {
 #[test]
 fn deadcode_keeps_the_line_endings_and_the_mark_of_package_json() {
     let package = "\u{feff}{\r\n  \"name\": \"a\",\r\n  \"main\": \"index.js\",\r\n  \"dependencies\": {\r\n    \"left-pad\": \"1.0.0\"\r\n  }\r\n}";
-    let dir = project(&[("package.json", package), ("index.js", "console.log(1);\n")]);
+    let dir = project(&[
+        ("package.json", package),
+        ("index.js", "console.log(1);\n"),
+        (
+            "node_modules/left-pad/package.json",
+            "{\"name\": \"left-pad\"}",
+        ),
+    ]);
     let output = rasp(dir.path(), &["deadcode", "--fix"]);
     let after = read(dir.path(), "package.json");
     assert_ne!(after, package, "{}", text(&output));
@@ -637,4 +644,41 @@ fn a_word_between_dollar_signs_is_still_checked() {
     let dir = project(&[("a.txt", line.as_str())]);
     let output = rasp(dir.path(), &["spell"]);
     assert!(text(&output).contains(&misspelled()), "{}", text(&output));
+}
+
+#[test]
+fn blanks_in_a_value_that_is_hard_to_see_are_kept() {
+    let kept = [
+        (
+            "a.sh",
+            "size=$((1 << 1))\nfdisk a <<EOF\nn\n1\nkeep  \nEOF\n",
+        ),
+        ("b.sh", "cat <<-E-\nkeep  \n-E-\n"),
+        ("c.sh", "cat <<$E\nkeep  \n$E\n"),
+        ("d.yaml", "don't: | # c\n  keep  \nb: 1\n"),
+        ("e.yaml", "\"a # b\": |\n  keep  \nb: 1\n"),
+    ];
+    let dir = project(&kept);
+    drop(rasp(dir.path(), &["check", "--fix"]));
+    for (name, text) in kept {
+        assert_eq!(read(dir.path(), name), text, "{name}");
+    }
+}
+
+#[test]
+fn a_dash_in_a_quoted_text_of_several_lines_is_kept() {
+    let rules = "[rules]\nno-em-dash = \"error\"\n";
+    let quoted = "a:   'b\n  # one \u{2014} two'\n";
+    let comment = "a: 'x' # don't\n# one \u{2014} two\nb: 1\n# don't stop\n";
+    let dir = project(&[
+        ("rasp.toml", rules),
+        ("a.yaml", quoted),
+        ("b.yaml", comment),
+    ]);
+    drop(rasp(dir.path(), &["check", "--fix"]));
+    assert_eq!(read(dir.path(), "a.yaml"), quoted);
+    assert_eq!(
+        read(dir.path(), "b.yaml"),
+        comment.replace(" \u{2014} ", ", ")
+    );
 }

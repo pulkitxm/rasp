@@ -365,7 +365,7 @@ mod checker {
                 .collect();
         crate::keep::guard(rel, text, &mut found.iter_mut().collect::<Vec<_>>());
         if !rel.is_empty() {
-            super::prose::keep_names(rel, text, &mut found);
+            super::prose::fix_only_prose(rel, text, &mut found);
         }
         found
     }

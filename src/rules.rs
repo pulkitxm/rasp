@@ -340,8 +340,7 @@ pub(crate) enum Place {
 pub(crate) struct Places {
     lexed: comments::Lexed,
     literals: Option<Literals>,
-    yaml_blocks: Vec<std::ops::Range<usize>>,
-    yaml_quotes: Vec<std::ops::Range<usize>>,
+    yaml_values: Vec<std::ops::Range<usize>>,
     outside: Place,
 }
 
@@ -369,13 +368,8 @@ impl Places {
         Self {
             lexed: comments::lex(ctx.text, ctx.lang),
             literals: (!is_lexed).then(|| Literals::find(ctx.path, ctx.text)),
-            yaml_blocks: if ctx.lang == Lang::Yaml {
-                yaml_blocks(ctx.text)
-            } else {
-                Vec::new()
-            },
-            yaml_quotes: if ctx.lang == Lang::Yaml {
-                yaml_quotes(ctx.text)
+            yaml_values: if ctx.lang == Lang::Yaml {
+                yaml_values(ctx.text)
             } else {
                 Vec::new()
             },
@@ -388,9 +382,9 @@ impl Places {
     }
 
     pub(crate) fn at(&self, at: usize) -> Place {
-        let after = self.yaml_blocks.partition_point(|block| block.start <= at);
-        let in_block = self
-            .yaml_blocks
+        let after = self.yaml_values.partition_point(|block| block.start <= at);
+        let in_value = self
+            .yaml_values
             .get(..after)
             .and_then(<[_]>::last)
             .is_some_and(|block| block.contains(&at));
@@ -398,8 +392,7 @@ impl Places {
             let literals = self.literals.as_ref();
             literals.is_some_and(|literals| literals.holds(at))
         };
-        let in_quotes = || self.yaml_quotes.iter().any(|quote| quote.contains(&at));
-        if in_block || in_quotes() || self.lexed.in_string(at) || in_literal() {
+        if in_value || self.lexed.in_string(at) || in_literal() {
             Place::Value
         } else if self.lexed.comment_at(at).is_some() {
             Place::Comment
@@ -409,42 +402,24 @@ impl Places {
     }
 }
 
-fn yaml_quotes(text: &str) -> Vec<std::ops::Range<usize>> {
-    let mut quotes = Vec::new();
-    let mut open = None;
-    let mut offset = 0;
-    for line in text.split_inclusive('\n') {
-        let is_odd = line.matches('\'').count() % 2 == 1;
-        let opens = [": '", "- '", "[ '", "['", ", '"]
-            .iter()
-            .any(|start| line.contains(start))
-            || line.trim_start().starts_with('\'');
-        match open {
-            Some(start) if is_odd => {
-                let end = line.find('\'').unwrap_or(line.len());
-                quotes.push(start..offset + end);
-                open = None;
-            }
-            None if is_odd && opens && !line.trim_start().starts_with('#') => {
-                open = Some(offset + line.len());
-            }
-            _ => {}
-        }
-        offset += line.len();
-    }
-    quotes
+fn yaml_values(text: &str) -> Vec<std::ops::Range<usize>> {
+    let mut values = yaml_blocks(text);
+    values.extend(crate::yaml_quotes::over_several_lines(text, &values));
+    values.sort_unstable_by_key(|value| value.start);
+    values
 }
 
 fn block_header(line: &str) -> Option<&str> {
-    let comment = line
-        .match_indices(" #")
-        .map(|(at, _)| line.get(..at).unwrap_or(line))
-        .find(|code| {
-            ['"', '\'']
-                .iter()
-                .all(|mark| code.matches(*mark).count() % 2 == 0)
-        });
-    let code = comment.unwrap_or(line);
+    let before = line.split(" #").next().unwrap_or(line);
+    let is_quoted = |mark: char| before.matches(mark).count() % 2 == 1;
+    header(before).or_else(|| {
+        (is_quoted('"') || is_quoted('\''))
+            .then(|| header(line))
+            .flatten()
+    })
+}
+
+fn header(code: &str) -> Option<&str> {
     let last = code.split_whitespace().next_back()?;
     let is_header = !code.trim_start().starts_with('#')
         && last.starts_with(['|', '>'])

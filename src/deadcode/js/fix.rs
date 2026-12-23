@@ -160,16 +160,18 @@ impl Plan {
             }
         }
         if remove_files && wants("files") {
-            for file in &self.files {
-                let bytes = std::fs::read(file).unwrap_or_default();
-                let text = String::from_utf8_lossy(&bytes);
-                if !crate::keep::leaves_alone(file, &text, crate::keep::Change::Content)
-                    && std::fs::remove_file(file).is_ok()
-                {
-                    applied.files += 1;
-                }
-            }
+            applied.files = self.remove_files();
         }
         Ok(applied)
+    }
+
+    fn remove_files(&self) -> usize {
+        let is_removed = |file: &&PathBuf| {
+            let bytes = std::fs::read(file).unwrap_or_default();
+            let text = String::from_utf8_lossy(&bytes);
+            !crate::keep::leaves_alone(file, &text, crate::keep::Change::Content)
+                && std::fs::remove_file(file).is_ok()
+        };
+        self.files.iter().filter(is_removed).count()
     }
 }

@@ -71,7 +71,7 @@ enum Command {
         args: Vec<OsString>,
     },
     #[command(
-        about = "Find misspelled words, honoring the project's typos config (_typos.toml, typos.toml, .typos.toml or [tool.typos])"
+        about = "Find misspelled words, honoring the project's typos config (_typos.toml, typos.toml, .typos.toml or [tool.typos]). `--fix` corrects comments and prose, never names or strings"
     )]
     Spell(CheckArgs),
     #[command(

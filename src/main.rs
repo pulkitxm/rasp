@@ -65,6 +65,7 @@ mod style;
 mod tools;
 mod workspaces;
 mod write;
+mod yaml_quotes;
 
 use std::io::Write;
 use std::process::ExitCode;

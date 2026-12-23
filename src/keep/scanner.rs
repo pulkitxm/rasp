@@ -744,7 +744,12 @@ impl Scanner<'_> {
         );
         let names = |c: char| c.is_alphabetic() || matches!(c, '_' | '!' | '%' | '+');
         let blank_ends = quoted.is_some() && self.is(Dialect::Perl);
-        let odd_name = || self.is(Dialect::Shell) && self.has_line(word);
+        let odd_name = || {
+            self.is(Dialect::Shell)
+                && word.starts_with(['-', '$'])
+                && !self.in_arithmetic(at)
+                && self.has_line(word)
+        };
         let is_name = quoted.is_some() || word.starts_with(names);
         if word.is_empty() && !blank_ends || !is_name && !odd_name() {
             return at + 2;
