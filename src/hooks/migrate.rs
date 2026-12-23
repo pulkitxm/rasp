@@ -592,14 +592,6 @@ fn shell_script(
         .map(str::trim)
         .filter(|line| !line.is_empty() && !line.starts_with('#'))
         .collect();
-    let is_guard = |(at, line): (usize, &&str)| at + 1 < lines.len() && line.contains("&&");
-    let has_guard = lines.iter().enumerate().any(is_guard);
-    if !has_guard && lines.iter().all(|line| stands_alone(line)) {
-        for line in lines {
-            shell_line(top, migration, hook, line)?;
-        }
-        return Ok(());
-    }
     if ["HUSKY_GIT_STDIN", "HUSKY_GIT_PARAMS"]
         .iter()
         .any(|name| script.contains(name))
@@ -607,6 +599,20 @@ fn shell_script(
         migration.note(format!(
             "{origin} {hook} uses a `HUSKY_GIT_` variable, which rasp does not set; read `$1` or the standard input there"
         ));
+    }
+    let decides = |line: &str| {
+        line.starts_with("! ")
+            || ["&&", "|| exit", "|| return"]
+                .iter()
+                .any(|word| line.contains(word))
+    };
+    let is_guard = |(at, line): (usize, &&str)| at + 1 < lines.len() && decides(line);
+    let has_guard = lines.iter().enumerate().any(is_guard);
+    if !has_guard && lines.iter().all(|line| stands_alone(line)) {
+        for line in lines {
+            shell_line(top, migration, hook, line)?;
+        }
+        return Ok(());
     }
     if script.contains("${0") || (origin != "husky" && script.contains("$0")) {
         migration.notes.push(format!(
@@ -1637,7 +1643,8 @@ fn pre_commit_hook(
                 run.replace(" {files}", "")
             }
         } else if runs_here {
-            let mut run = yaml_str(spec, "entry").unwrap_or_else(|| id.clone());
+            let entry = yaml_str(spec, "entry");
+            let mut run = entry.map_or_else(|| id.clone(), |entry| entry.trim().to_owned());
             let is_file = yaml_str(spec, "language").is_some_and(|name| name.ends_with("script"));
             if is_file && !run.starts_with(['.', '/']) {
                 run.insert_str(0, "./");

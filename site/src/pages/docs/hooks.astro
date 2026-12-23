@@ -71,7 +71,7 @@ const sections: Section[] = [
       "`glob`, `exclude`, `regex` and `exclude_regex` filter the file list before it is substituted. A command with filters but no placeholder still uses them: it runs only when the hook's natural file list has a match.",
       {
         callout:
-          "Use `{files}` rather than `{staged_files}` when you also want to run the hook over the whole repository with `rasp hooks run --all-files`. `{staged_files}` always means the index.",
+          "Use `{files}` rather than `{staged_files}` when you also want to run the hook over the whole repository with `rasp hooks run --all-files`. `{staged_files}` always means the index. A `$` in front, as in `${1}` or `${files}`, leaves the text to the shell.",
       },
     ],
   },

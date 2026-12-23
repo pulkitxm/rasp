@@ -500,7 +500,10 @@ fn is_deployed(top: &Path, path: &Path) -> bool {
             .skip(1)
             .take_while(|folder| folder.starts_with(top))
             .any(|folder| {
-                folder.join("vercel.json").is_file() && path.starts_with(folder.join("api"))
+                (folder.join("package.json").is_file() || folder.join("vercel.json").is_file())
+                    && ["api", "functions", "netlify", "supabase/functions"]
+                        .iter()
+                        .any(|name| path.starts_with(folder.join(name)))
             })
 }
 
@@ -773,7 +776,10 @@ fn parts(path: &Path, body: &str) -> Parts {
             .filter(|command| {
                 runs(command, RUNNERS)
                     || command.contains(RULES)
-                    || (!is_data && command.contains('*') && names_a_program(command))
+                    || (!is_data
+                        && command.contains('*')
+                        && !only_lists(command)
+                        && names_a_program(command))
             })
             .collect()
     };
@@ -895,6 +901,13 @@ fn published(manifest: &Json) -> Vec<String> {
         .filter(|entry| !entry.is_empty() && !entry.starts_with('!'))
         .flat_map(|entry| [entry.to_owned(), format!("{entry}/**")])
         .collect()
+}
+
+fn only_lists(command: &str) -> bool {
+    command.trim_start().starts_with('#')
+        || [": [", "hashFiles(", "$(wildcard "]
+            .iter()
+            .any(|word| command.contains(word))
 }
 
 fn names_a_program(command: &str) -> bool {

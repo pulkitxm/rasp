@@ -967,6 +967,20 @@ const PLAIN: (&str, &str) = (
 );
 
 const NAMED: &[(&str, &str, &str)] = &[
+    ("netlify/functions/a.js", "x.txt", "\n"),
+    ("api/a.ts", "x.txt", "\n"),
+    ("functions/_middleware.js", "x.txt", "\n"),
+    ("supabase/functions/a/index.ts", "x.txt", "\n"),
+    (
+        "fns/a.js",
+        "netlify.toml",
+        "[build]\npublish = \"x\"\n\n[functions]\n  directory = \"fns\"\n",
+    ),
+    (
+        "fns/a.js",
+        "firebase.json",
+        "{ \"functions\": [{ \"codebase\": \"a\", \"source\": \"fns\" }] }\n",
+    ),
     (
         "worker.js",
         "Dockerfile",
@@ -1951,6 +1965,18 @@ fn a_config_that_only_names_the_folder_of_code_keeps_nothing() {
             "export default { documents: [\"src/**/*.js\"] };\n",
         ),
         ("Makefile", "x:\n\tnodemon --watch 'src/**/*.js' lib/b.js\n"),
+        (
+            ".github/workflows/c.yml",
+            "on:\n  push:\n    paths: ['src/**', 'package.json']\n",
+        ),
+        (
+            ".github/workflows/d.yml",
+            "key: v1-${{ hashFiles('src/**/*.js') }}\n",
+        ),
+        (
+            "codecov.yml",
+            "# run on src/** changes\nignore: ['src/**/*.js', test]\n",
+        ),
     ] {
         let (project, said) = fixed(
             &[

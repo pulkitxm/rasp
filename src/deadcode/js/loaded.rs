@@ -171,6 +171,13 @@ pub(super) fn loaded_folders(text: &str, is_code: bool) -> Vec<&str> {
     });
     static DIRS: LazyLock<Option<Regex>> =
         LazyLock::new(|| Regex::new(r"(?-u:\b)dirs\s*:\s*\[([^\]]*)\]").ok());
+    static FUNCTIONS: LazyLock<Option<Regex>> = LazyLock::new(|| {
+        let key = r#"(?:directory|source)["']?\s*[:=]\s*["']([\w./-]+)"#;
+        Regex::new(&format!(
+            r#"(?:\[functions\]|"functions"\s*:\s*[\[{{])[^\[\]]{{0,400}}?{key}"#
+        ))
+        .ok()
+    });
     static SETTING: LazyLock<Option<Regex>> = LazyLock::new(|| {
         let what = "(?:functions|handlers|commands|events|plugins|migrations|seeds|tasks|jobs)";
         let key = format!("{what}(?:[_-]?(?:dir|directory|folder|path))?");
@@ -190,7 +197,7 @@ pub(super) fn loaded_folders(text: &str, is_code: bool) -> Vec<&str> {
         found.extend(listed.filter(|name| !name.is_empty()));
         found
     } else {
-        captures(&SETTING, text)
+        [captures(&SETTING, text), captures(&FUNCTIONS, text)].concat()
     }
 }
 

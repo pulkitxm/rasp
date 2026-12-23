@@ -1328,6 +1328,17 @@ fn common_hooks_keep_what_they_do() {
         ),
         (
             husky,
+            "grep -q x a.txt || exit 0\nnpm test\n".to_owned(),
+            vec!["set -e\ngrep -q x a.txt || exit 0\nnpm test"],
+        ),
+        (
+            config,
+            "repos:\n- repo: local\n  hooks:\n  - id: t\n    entry: >\n      tool a\n      --x\n    language: system\n"
+                .to_owned(),
+            vec!["\"tool a --x {files}\""],
+        ),
+        (
+            husky,
             ". \"${0%/*}/common.sh\"\n".to_owned(),
             vec!["uses `$0`"],
         ),
