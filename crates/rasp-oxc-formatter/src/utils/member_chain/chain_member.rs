@@ -188,7 +188,7 @@ fn write_comments_behind_member<'a>(
     if let AstNodes::CallExpression(call) = parent
         && !call.optional
     {
-        write_comments_kept_by_callee(call, f);
+        write_comments_kept_by_callee(call, true, f);
     } else {
         format_trailing_comments(parent.span(), member, following_span_start).fmt(f);
     }

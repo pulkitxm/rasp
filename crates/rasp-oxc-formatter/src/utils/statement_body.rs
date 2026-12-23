@@ -150,7 +150,7 @@ pub struct FormatCallee<'b, 'a>(pub &'b AstNode<'b, 'a, CallExpression<'a>>);
 impl<'a> Format<'a, JsFormatContext<'a>> for FormatCallee<'_, 'a> {
     fn fmt(&self, f: &mut JsFormatter<'_, 'a>) {
         FormatNodeWithoutTrailingComments(&self.0.callee()).fmt(f);
-        write_comments_kept_by_callee(self.0, f);
+        write_comments_kept_by_callee(self.0, false, f);
         write_boundary_behind_line_comment(f);
     }
 }
@@ -161,19 +161,26 @@ impl<'a> Format<'a, JsFormatContext<'a>> for FormatConstructor<'_, 'a> {
     fn fmt(&self, f: &mut JsFormatter<'_, 'a>) {
         FormatNodeWithoutTrailingComments(&self.0.callee()).fmt(f);
         let comments = comments_kept_by_constructor(self.0, f);
-        write_comments_before_arguments(comments, self.0.type_arguments.as_deref(), f);
+        write_comments_before_arguments(comments, self.0.type_arguments.as_deref(), false, f);
         write_boundary_behind_line_comment(f);
     }
 }
 
-pub fn write_comments_kept_by_callee(call: &CallExpression<'_>, f: &mut JsFormatter<'_, '_>) {
+/// Behind a line comment, a member chain starts a new group and nothing in front of the comment breaks:
+/// `a.b()[c] // d`. Elsewhere the last brackets break: `a(⏎ b,⏎) // d`.
+pub fn write_comments_kept_by_callee(
+    call: &CallExpression<'_>,
+    in_member_chain: bool,
+    f: &mut JsFormatter<'_, '_>,
+) {
     let comments = comments_kept_by_callee(call, f);
-    write_comments_before_arguments(comments, call.type_arguments.as_deref(), f);
+    write_comments_before_arguments(comments, call.type_arguments.as_deref(), in_member_chain, f);
 }
 
 fn write_comments_before_arguments<'a>(
     comments: &'a [Comment],
     type_arguments: Option<&TSTypeParameterInstantiation<'_>>,
+    in_member_chain: bool,
     f: &mut JsFormatter<'_, 'a>,
 ) {
     if type_arguments.is_some_and(|arguments| {
@@ -190,7 +197,11 @@ fn write_comments_before_arguments<'a>(
     } else if !comments.is_empty() {
         FormatTrailingComments::Comments(comments).fmt(f);
         if comments.last().is_some_and(Comment::is_line) {
-            write!(f, line_suffix_boundary());
+            if in_member_chain {
+                write!(f, hard_line_break());
+            } else {
+                write!(f, line_suffix_boundary());
+            }
         }
     }
 }

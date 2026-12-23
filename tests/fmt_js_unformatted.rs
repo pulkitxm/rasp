@@ -1257,6 +1257,16 @@ const TYPE_COMMENTS_OF_METHODS: &str =
     "class A { b /** @type {T} */ (a) {} c /** d */ (a) {} constructor /** e */ () {} }
 ";
 
+const LINE_COMMENTS_BEHIND_BRACKETS: &str = "u.v().w(x)[y] // c
+(d);
+u.v().w(x)[y].z // c
+(d);
+new a[b] // c
+(d);
+a(\"b\") // c
+(\"d\");
+";
+
 const COMMENTS_IN_FRONT_OF_A_TYPE_COMMENT: &str = "a = b;/** c *//** @type {T} */let d;
 e = f;/** c *//** @type*/let g;
 h = i;/**
@@ -2056,6 +2066,11 @@ fn a_comment_behind_finally_goes_into_the_block() {
 #[test]
 fn the_type_comment_of_a_method_leads_its_parameter() {
     assert_matches_prettier("a.js", TYPE_COMMENTS_OF_METHODS);
+}
+
+#[test]
+fn brackets_do_not_break_at_a_line_comment_in_a_chain() {
+    assert_matches_prettier("a.js", LINE_COMMENTS_BEHIND_BRACKETS);
 }
 
 #[test]
