@@ -9,12 +9,13 @@ use serde_yaml_ng::{Mapping, Value};
 use url::Url;
 
 use crate::lint::RULES;
-use crate::lint::sets::{self, LintSet, Release};
+use crate::lint::sets::{self, LintSet, Release, SetKey};
 use crate::lint::settings::{Excluded, Rules};
 use crate::options::{Options, TrailingCommas, Version};
 use crate::project::{Local, Pinned, Project, Projects, below, is_from_default_host, normal, yaml};
 
 const MAX_INCLUDE_DEPTH: usize = 64;
+const MAX_INCLUDED_FILES: usize = 1024;
 const MOST_CHOICES: usize = 256;
 const PACKAGE_CONFIG: &str = ".dart_tool/package_config.json";
 pub const FLUTTER: [&str; 6] = [
@@ -421,6 +422,7 @@ impl ConfigCache {
             left_out: BTreeSet::new(),
             open: Vec::new(),
             merged: HashMap::new(),
+            merged_sets: HashMap::new(),
         };
         let language_version = language_version.unwrap_or(Version::LATEST);
         let mut settings = search.all_settings(language_version)?;
@@ -613,7 +615,8 @@ struct Search<'a> {
     lost: BTreeSet<String>,
     left_out: BTreeSet<String>,
     open: Vec<PathBuf>,
-    merged: HashMap<PathBuf, Mapping>,
+    merged: HashMap<PathBuf, Arc<Mapping>>,
+    merged_sets: HashMap<(SetKey, PathBuf), Arc<Mapping>>,
 }
 
 #[derive(Clone, Copy)]
@@ -632,6 +635,7 @@ impl Search<'_> {
             self.decisions.clear();
             self.made = 0;
             self.merged.clear();
+            self.merged_sets.clear();
         }
     }
 
@@ -714,6 +718,7 @@ impl Search<'_> {
         self.decisions.truncate(self.made);
         self.made = 0;
         self.merged.clear();
+        self.merged_sets.clear();
         while let Some(last) = self.decisions.last_mut() {
             last.chosen += 1;
             if last.chosen < last.kinds.len() {
@@ -784,6 +789,7 @@ impl Search<'_> {
         }
         let decision = self.decisions.get_mut(self.made)?;
         self.made += 1;
+        self.merged_sets.clear();
         decision.releases = decision
             .kinds
             .get(decision.chosen)
@@ -812,7 +818,7 @@ impl Search<'_> {
 
     fn settings(&mut self, language_version: Version) -> Result<Settings, String> {
         let found = self.options(self.directory)?;
-        let nearest = found.first().map(|(_, options)| options);
+        let nearest = found.first().map(|(_, options)| options.as_ref());
         let mut options = Options {
             language_version,
             ..Options::default()
@@ -842,7 +848,7 @@ impl Search<'_> {
         })
     }
 
-    fn options(&mut self, directory: &Path) -> Result<Vec<(PathBuf, Mapping)>, String> {
+    fn options(&mut self, directory: &Path) -> Result<Vec<(PathBuf, Arc<Mapping>)>, String> {
         let mut found = Vec::new();
         for directory in directory.ancestors() {
             if let Some(options) = self.read(&directory.join(OPTIONS), 0)? {
@@ -855,7 +861,7 @@ impl Search<'_> {
         Ok(found)
     }
 
-    fn read(&mut self, file: &Path, depth: usize) -> Result<Option<Mapping>, String> {
+    fn read(&mut self, file: &Path, depth: usize) -> Result<Option<Arc<Mapping>>, String> {
         if depth > MAX_INCLUDE_DEPTH {
             return Err(format!(
                 "{} is included through more than {MAX_INCLUDE_DEPTH} files",
@@ -863,21 +869,28 @@ impl Search<'_> {
             ));
         }
         if self.open.iter().any(|open| open == file) {
-            return Ok(Some(Mapping::new()));
+            return Ok(Some(Arc::default()));
         }
         if let Some(known) = self.merged.get(file) {
-            return Ok(Some(known.clone()));
+            return Ok(Some(Arc::clone(known)));
         }
         let Some(options) = self.cache.options(file)? else {
             return Ok(None);
         };
+        if self.merged.len() + self.open.len() >= MAX_INCLUDED_FILES {
+            let first = self.open.first().map_or(file, PathBuf::as_path);
+            return Err(format!(
+                "{} includes more than {MAX_INCLUDED_FILES} files",
+                first.display()
+            ));
+        }
         self.open.push(file.to_path_buf());
         let outer = std::mem::replace(&mut self.file, file.to_path_buf());
         let merged = self.merged((*options).clone(), Origin::File(file), depth);
         self.file = outer;
         _ = self.open.pop();
         let merged = merged?;
-        _ = self.merged.insert(file.to_path_buf(), merged.clone());
+        _ = self.merged.insert(file.to_path_buf(), Arc::clone(&merged));
         Ok(Some(merged))
     }
 
@@ -886,16 +899,16 @@ impl Search<'_> {
         mut options: Mapping,
         origin: Origin<'_>,
         depth: usize,
-    ) -> Result<Mapping, String> {
+    ) -> Result<Arc<Mapping>, String> {
         let includes = match options.shift_remove("include") {
             Some(Value::Sequence(includes)) => includes,
             Some(include) => vec![include],
             None => Vec::new(),
         };
-        let mut merged = Mapping::new();
+        let mut included = Vec::new();
         for include in includes.iter().filter_map(Value::as_str) {
             if let Some(options) = self.included(include, origin, depth + 1)? {
-                merge_mapping(&mut merged, options);
+                included.push(options);
             } else {
                 _ = self.notes.insert(Note::MissingInclude {
                     is_dependency: !self.left_out.contains(include),
@@ -904,8 +917,15 @@ impl Search<'_> {
                 });
             }
         }
+        if let [first, rest @ ..] = included.as_slice()
+            && options.is_empty()
+            && rest.iter().all(|other| Arc::ptr_eq(first, other))
+        {
+            return Ok(Arc::clone(first));
+        }
+        let mut merged = merge_all(&included);
         merge_mapping(&mut merged, options);
-        Ok(merged)
+        Ok(Arc::new(merged))
     }
 
     fn package_file(&self, uri: &Url) -> Option<PathBuf> {
@@ -921,7 +941,7 @@ impl Search<'_> {
         include: &str,
         origin: Origin<'_>,
         depth: usize,
-    ) -> Result<Option<Mapping>, String> {
+    ) -> Result<Option<Arc<Mapping>>, String> {
         let uri = Url::parse(include)
             .ok()
             .filter(|uri| uri.scheme() == "package");
@@ -994,8 +1014,13 @@ impl Search<'_> {
         let Some(set) = set else {
             return Ok(None);
         };
-        self.merged(set.options(), Origin::Set(set), depth)
-            .map(Some)
+        let key = (set.key(), self.file.clone());
+        if let Some(known) = self.merged_sets.get(&key) {
+            return Ok(Some(Arc::clone(known)));
+        }
+        let merged = self.merged(set.options(), Origin::Set(set), depth)?;
+        _ = self.merged_sets.insert(key, Arc::clone(&merged));
+        Ok(Some(merged))
     }
 }
 
@@ -1024,6 +1049,22 @@ fn plain_uri(path: &str) -> String {
     String::from_utf8_lossy(&bytes).into_owned()
 }
 
+fn merge_all(all: &[Arc<Mapping>]) -> Mapping {
+    let mut last = HashMap::new();
+    for (index, mapping) in all.iter().enumerate() {
+        _ = last.insert(Arc::as_ptr(mapping), index);
+    }
+    let mut seen = HashSet::new();
+    let mut merged = Mapping::new();
+    for (index, mapping) in all.iter().enumerate() {
+        let is_first = seen.insert(Arc::as_ptr(mapping));
+        if is_first || last.get(&Arc::as_ptr(mapping)) == Some(&index) {
+            merge_mapping(&mut merged, Mapping::clone(mapping));
+        }
+    }
+    merged
+}
+
 fn merge_mapping(defaults: &mut Mapping, overrides: Mapping) {
     for (key, value) in overrides {
         let merged = match defaults.get_mut(&key) {
@@ -1049,11 +1090,13 @@ fn merge(defaults: Value, overrides: Value) -> Value {
             Value::Mapping(defaults)
         }
         (Value::Sequence(mut defaults), Value::Sequence(overrides)) => {
-            for value in overrides {
-                if !defaults.contains(&value) {
-                    defaults.push(value);
-                }
-            }
+            let identity = |value: &Value| format!("{value:?}");
+            let mut known: HashSet<String> = defaults.iter().map(identity).collect();
+            defaults.extend(
+                overrides
+                    .into_iter()
+                    .filter(|value| known.insert(identity(value))),
+            );
             Value::Sequence(defaults)
         }
         (defaults, Value::Null) => defaults,
@@ -1079,6 +1122,148 @@ mod tests {
             let path = root.join(name);
             std::fs::create_dir_all(path.parent().unwrap()).unwrap();
             std::fs::write(path, text).unwrap();
+        }
+    }
+
+    fn settings_within(seconds: u64, root: &Path) -> Result<Arc<Settings>, String> {
+        let (send, receive) = std::sync::mpsc::channel();
+        let file = root.join("a.dart");
+        _ = std::thread::spawn(move || send.send(ConfigCache::default().settings(&file)));
+        receive
+            .recv_timeout(std::time::Duration::from_secs(seconds))
+            .unwrap()
+    }
+
+    fn entries(count: usize, prefix: &str) -> String {
+        let all: Vec<String> = (0..count).map(|n| format!("{prefix}{n}")).collect();
+        all.join(", ")
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn folders_that_link_to_themselves_do_not_multiply_the_included_files() {
+        let dir = tempfile::tempdir().unwrap();
+        for n in 0..30 {
+            let file = format!("a{n}.yaml");
+            let next = format!("a{}.yaml", n + 1);
+            let text = format!("include: [d1/{next}, d2/{next}]\n");
+            write(dir.path(), &[(&file, &text)]);
+        }
+        write(
+            dir.path(),
+            &[(OPTIONS, "include: a0.yaml\n"), ("a30.yaml", "x: 1\n")],
+        );
+        for name in ["d1", "d2"] {
+            std::os::unix::fs::symlink(".", dir.path().join(name)).unwrap();
+        }
+        let error = settings_within(30, dir.path()).unwrap_err();
+        assert!(error.contains("includes more than 1024 files"), "{error}");
+    }
+
+    #[test]
+    fn a_file_that_is_included_again_and_again_is_merged_once() {
+        let dir = tempfile::tempdir().unwrap();
+        let includes = vec!["a.yaml"; 20_000].join(", ");
+        let excluded = entries(20_000, "a");
+        write(
+            dir.path(),
+            &[
+                (OPTIONS, &format!("include: [{includes}]\n")),
+                ("a.yaml", &format!("analyzer: {{exclude: [{excluded}]}}\n")),
+            ],
+        );
+        let settings = settings_within(30, dir.path()).unwrap();
+        let file = dir.path().join("a19999");
+        assert_eq!(settings.exclusion(&file), Exclusion::Yes);
+    }
+
+    #[test]
+    fn long_lists_are_merged_without_comparing_every_pair() {
+        let dir = tempfile::tempdir().unwrap();
+        let (first, second) = (entries(100_000, "a"), entries(100_000, "b"));
+        write(
+            dir.path(),
+            &[
+                (OPTIONS, "include: [a.yaml, b.yaml]\n"),
+                ("a.yaml", &format!("analyzer: {{exclude: [{first}]}}\n")),
+                ("b.yaml", &format!("analyzer: {{exclude: [{second}]}}\n")),
+            ],
+        );
+        let settings = settings_within(60, dir.path()).unwrap();
+        for name in ["a0", "a99999", "b99999"] {
+            assert_eq!(settings.exclusion(&dir.path().join(name)), Exclusion::Yes);
+        }
+    }
+
+    #[test]
+    fn later_includes_and_the_including_file_still_win() {
+        let width = |include: &str, own: &str| {
+            let dir = tempfile::tempdir().unwrap();
+            let file = |width: usize| format!("formatter: {{page_width: {width}}}\n");
+            write(
+                dir.path(),
+                &[
+                    (OPTIONS, &format!("include: [{include}]\n{own}")),
+                    ("a.yaml", &file(90)),
+                    ("b.yaml", &file(100)),
+                    ("c.yaml", "include: [a.yaml, b.yaml]\n"),
+                    ("d.yaml", "include: [c.yaml, a.yaml, c.yaml, a.yaml]\n"),
+                    ("e.yaml", "include: [e.yaml, f.yaml, e.yaml]\n"),
+                    ("f.yaml", "include: [e.yaml, a.yaml]\n"),
+                ],
+            );
+            settings_within(30, dir.path()).unwrap().options.page_width
+        };
+        assert_eq!(width("a.yaml, b.yaml, a.yaml", ""), 90);
+        assert_eq!(width("a.yaml, b.yaml, a.yaml, b.yaml", ""), 100);
+        assert_eq!(width("c.yaml, a.yaml", ""), 90);
+        assert_eq!(width("a.yaml, c.yaml", ""), 100);
+        assert_eq!(width("d.yaml", ""), 90);
+        assert_eq!(width("e.yaml, b.yaml, e.yaml", ""), 90);
+        assert_eq!(width("a.yaml, a.yaml", "formatter: {page_width: 70}\n"), 70);
+    }
+
+    #[test]
+    fn leaving_out_repeats_does_not_change_the_merge() {
+        let mut state = 1_u64;
+        let mut random = move |limit: u64| {
+            state = state
+                .wrapping_mul(6_364_136_223_846_793_005)
+                .wrapping_add(1);
+            (state >> 33) % limit
+        };
+        for _ in 0..3_000 {
+            let mappings: Vec<Arc<Mapping>> = (0..4)
+                .map(|_| {
+                    let mut text = String::from("x: 1\n");
+                    if random(2) == 0 {
+                        text += &format!("width: {}\n", random(3));
+                    }
+                    if random(2) == 0 {
+                        text += &format!("list: [s{}, s{}]\n", random(5), random(5));
+                    }
+                    match random(3) {
+                        0 => text += &format!("rules: [r{}, r{}]\n", random(5), random(5)),
+                        1 => {
+                            text += &format!("rules: {{r{}: {}}}\n", random(5), random(2) == 0);
+                        }
+                        _ => {}
+                    }
+                    Arc::new(serde_yaml_ng::from_str(&text).unwrap())
+                })
+                .collect();
+            let all: Vec<Arc<Mapping>> = (0..random(10))
+                .filter_map(|_| mappings.get(usize::try_from(random(4)).unwrap()).cloned())
+                .collect();
+            let mut every = Mapping::new();
+            for mapping in &all {
+                merge_mapping(&mut every, Mapping::clone(mapping));
+            }
+            assert_eq!(
+                serde_yaml_ng::to_string(&merge_all(&all)).unwrap(),
+                serde_yaml_ng::to_string(&every).unwrap(),
+                "{all:?}"
+            );
         }
     }
 
