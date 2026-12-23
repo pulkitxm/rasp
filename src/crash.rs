@@ -4,10 +4,9 @@ use std::panic::PanicHookInfo;
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::mpsc::{Sender, channel};
 use std::sync::{Mutex, PoisonError, RwLockWriteGuard};
 use std::thread::JoinHandle;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use anyhow::Result;
 use rasp_crash::{Crash, Earlier};
@@ -29,6 +28,7 @@ const LONGEST_WRITE: Duration = Duration::from_secs(10);
 static RESTARTS: AtomicBool = AtomicBool::new(false);
 static STUCK: AtomicBool = AtomicBool::new(false);
 static LEADING: AtomicBool = AtomicBool::new(false);
+static HELD: AtomicBool = AtomicBool::new(false);
 static ANSWERED: AtomicBool = AtomicBool::new(false);
 static FOLDERS: Mutex<Vec<PathBuf>> = Mutex::new(Vec::new());
 static CRASHED: Mutex<Vec<Crash>> = Mutex::new(Vec::new());
@@ -188,28 +188,35 @@ fn crashed(info: &PanicHookInfo<'_>) {
     for crash in rasp_crash::untold() {
         say(&format!("rasp: {}", line(crash)));
     }
-    if let Some((let_go, holder)) = quiet {
-        drop(let_go);
+    if let Some(holder) = quiet {
+        HELD.store(false, Ordering::Release);
+        holder.thread().unpark();
         drop(holder.join());
     }
     end(2);
 }
 
-fn stop_printing() -> Option<(Sender<()>, JoinHandle<()>)> {
-    let (tell, held) = channel();
-    let (let_go, wait) = channel();
+fn stop_printing() -> Option<JoinHandle<()>> {
     let holder = std::thread::Builder::new()
         .name("rasp-stdout".to_owned())
-        .spawn(move || {
-            let _out = std::io::stdout().lock();
-            if tell.send(()).is_ok() {
-                _ = wait.recv();
-            }
-        })
+        .spawn(hold_stdout)
         .ok()?;
-    held.recv_timeout(LONGEST_PRINT)
-        .is_ok()
-        .then_some((let_go, holder))
+    let asked = Instant::now();
+    while !HELD.load(Ordering::Acquire) {
+        if asked.elapsed() >= LONGEST_PRINT {
+            return None;
+        }
+        std::thread::sleep(Duration::from_millis(1));
+    }
+    Some(holder)
+}
+
+fn hold_stdout() {
+    let _out = std::io::stdout().lock();
+    HELD.store(true, Ordering::Release);
+    while HELD.load(Ordering::Acquire) {
+        std::thread::park();
+    }
 }
 
 fn stay_here() -> ! {
