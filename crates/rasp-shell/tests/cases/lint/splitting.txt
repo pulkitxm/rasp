@@ -489,3 +489,77 @@ menu "$1"
 submenu "$1"
 echo $state
 ---
+=== a global set in one branch behind a value|t.sh|2086
+#!/bin/bash
+f() { if a; then declare -g x=ok; fi; }
+x=$1
+x=1 f
+echo $x
+---
+2086 5:6-5:8 info
+=== a global set in one branch behind a local of an outer function|t.sh|2086
+#!/bin/bash
+f() { declare -g x=ok; }
+m() { if a; then f; fi; }
+g() { local x=1; m; }
+x=$1
+g
+echo $x
+---
+2086 7:6-7:8 info
+=== a certain global before an uncertain one|t.sh|2086
+#!/bin/bash
+f() { if a; then declare -g x=ok; fi; }
+g() { declare -g x=no; f; }
+x=$1
+x=1 g
+echo $x
+---
+=== a global set in both branches|t.sh|2086
+#!/bin/bash
+f() { if a; then declare -g x="$1"; else declare -g x=ok; fi; }
+x=ok
+x=1 f "$1"
+echo $x
+---
+2086 5:6-5:8 info
+=== a hidden global integer|t.sh|2086
+#!/bin/bash
+f() { declare -gi x="$1"; }
+g() { local y=1; declare -gi y="$1"; }
+h() { builtin declare -gi z="$1"; }
+x=1 f "$1"
+g "$1"
+z=1 h "$1"
+echo $x $y $z
+---
+=== a global integer keeps the local as it is|t.sh|2086
+#!/bin/bash
+f() { local x=$1; declare -gi x=1; echo $x; }
+f "$1"
+---
+2086 2:41-2:43 info
+=== an integer keeps its type behind a value|t.sh|2086
+#!/bin/bash
+declare -i x
+f() { declare -g x="$1"; }
+x=1 f "$1"
+echo $x
+---
+=== a global set two calls behind a value|t.sh|2086
+#!/bin/bash
+f() { declare -g x="$1"; }
+g() { f "$1"; }
+x=ok
+x=1 g "$1"
+echo $x
+---
+2086 6:6-6:8 info
+=== a global set by builtin behind a value|t.sh|2086
+#!/bin/bash
+f() { builtin declare -g x="$1"; }
+x=ok
+x=1 f "$1"
+echo $x
+---
+2086 5:6-5:8 info

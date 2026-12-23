@@ -22,6 +22,7 @@ const INTEGER: u16 = 8;
 const NUMBER: u16 = 16;
 const MAYBE_INTEGER: u16 = 32;
 const READONLY: u16 = 64;
+const MAYBE_KEPT: u16 = 128;
 const VALUE: u16 = EMPTY | CLEAN | DIRTY;
 const MAX_STEPS: usize = 6_000_000;
 const MAX_STEPS_IN_CALLS: usize = 4_000_000;
@@ -169,12 +170,31 @@ const fn join(a: u16, b: u16) -> u16 {
     value | (a & b & (INTEGER | READONLY)) | ((a | b) & (NUMBER | MAYBE_INTEGER))
 }
 
+const fn written(old: u16, value: u16) -> u16 {
+    let value = if value & INTEGER != 0 {
+        value & !MAYBE_KEPT
+    } else if old & INTEGER != 0 {
+        CLEAN | INTEGER | (value & NUMBER)
+    } else {
+        value & (VALUE | NUMBER)
+    };
+    value | (old & (MAYBE_INTEGER | READONLY))
+}
+
 const fn concat(a: u16, b: u16) -> u16 {
     let joined = join(a, b) & (VALUE | NUMBER);
     if is_count(a) && is_count(b) {
         joined
     } else {
         joined & VALUE
+    }
+}
+
+const fn typed(value: u16, integer: bool) -> u16 {
+    if integer {
+        CLEAN | INTEGER | MAYBE_INTEGER | (value & NUMBER)
+    } else {
+        value & (VALUE | NUMBER)
     }
 }
 
@@ -422,10 +442,12 @@ impl<'a> Engine<'_, 'a> {
             into.locals.insert(at, value);
         }
         for at in into.globals.changed(&other.globals) {
-            let values = [&into.globals, &other.globals].map(|globals| globals.get(at));
-            if let Some(value) = values.into_iter().flatten().reduce(join) {
-                into.globals.insert(at, value);
-            }
+            let value = match (into.globals.get(at), other.globals.get(at)) {
+                (Some(a), Some(b)) => join(a, b) | ((a | b) & MAYBE_KEPT),
+                (Some(value), None) | (None, Some(value)) => value | MAYBE_KEPT,
+                (None, None) => continue,
+            };
+            into.globals.insert(at, value);
         }
         for at in funcs {
             let (a, b) = (self.func(into, at), self.func(&other, at));
@@ -546,14 +568,7 @@ impl<'a> Engine<'_, 'a> {
             .locals
             .get(at)
             .unwrap_or_else(|| self.look_shared(state, at).0);
-        let value = if old & INTEGER == 0 {
-            value & (VALUE | NUMBER)
-        } else {
-            CLEAN | INTEGER | (value & NUMBER)
-        };
-        state
-            .slot(at)
-            .insert(at, value | (old & (MAYBE_INTEGER | READONLY)));
+        state.slot(at).insert(at, written(old, value));
     }
 
     fn put_global(&self, state: &mut State, name: &str, value: u16) {
@@ -565,9 +580,27 @@ impl<'a> Engine<'_, 'a> {
         if state.locals.get(at).is_none() {
             self.put(state, name, value);
         } else {
-            state.vars.insert(at, value & (VALUE | NUMBER));
+            state
+                .vars
+                .insert(at, written(self.shared(state, at), value));
         }
-        state.globals.insert(at, value & (VALUE | NUMBER));
+        state.globals.insert(at, value);
+    }
+
+    fn take_global(&self, state: &mut State, at: usize, value: u16, was_hidden: bool) {
+        if was_hidden && !self.is_hidden(at) {
+            let old = self.shared(state, at);
+            let new = written(old, value);
+            let is_certain = value & MAYBE_KEPT == 0;
+            state
+                .vars
+                .insert(at, if is_certain { new } else { join(old, new) });
+        }
+        if !self.frames.is_empty() {
+            let earlier = state.globals.get(at).filter(|_| value & MAYBE_KEPT != 0);
+            let value = earlier.map_or(value, |old| join(old, value) | (old & MAYBE_KEPT));
+            state.globals.insert(at, value);
+        }
     }
 
     fn children(&mut self, id: Id, state: &mut State) {
@@ -1039,7 +1072,8 @@ impl<'a> Engine<'_, 'a> {
         };
         let flags = flags(decl);
         let variant = decl.variant.value.as_str();
-        let global = variant != "local" && flags.contains('g');
+        let global = matches!(variant, "declare" | "typeset") && flags.contains('g');
+        let integer = flags.contains('i') && variant != "export";
         let local = matches!(variant, "declare" | "typeset" | "local") && !global;
         self.children_of_assigns(id, state);
         let values: Vec<_> = decl
@@ -1053,12 +1087,13 @@ impl<'a> Engine<'_, 'a> {
                 self.make_local(state, name);
             }
             match value {
-                Some(value) if global => self.put_global(state, name, value),
+                Some(value) if global => {
+                    self.put_global(state, name, typed(value, integer));
+                }
                 Some(value) => self.put(state, name, value),
                 None => {}
             }
         }
-        let integer = flags.contains('i') && variant != "export";
         let readonly = variant == "readonly" || (flags.contains('r') && variant != "export");
         let readonly = readonly && !flags.contains('f');
         let text = decl.args.iter().any(|arg| {
@@ -1074,6 +1109,9 @@ impl<'a> Engine<'_, 'a> {
             let Some(name) = assign_name(arg).or_else(quoted) else {
                 continue;
             };
+            if global && self.hides(state, name) {
+                continue;
+            }
             if integer {
                 self.set_flag(state, name, INTEGER | MAYBE_INTEGER);
             } else if text {
@@ -1242,7 +1280,10 @@ impl<'a> Engine<'_, 'a> {
                 value
             };
             if global {
-                self.put_global(state, target, value);
+                self.put_global(state, target, typed(value, integer));
+                if self.hides(state, target) {
+                    continue;
+                }
             } else {
                 self.put(state, target, value);
             }
@@ -1368,12 +1409,7 @@ impl<'a> Engine<'_, 'a> {
             }
             for (at, value) in result.globals.iter() {
                 let was_hidden = frame.prefixed.contains_key(&at) || self.is_local(state, at);
-                if was_hidden && !self.is_hidden(at) {
-                    state.vars.insert(at, value);
-                }
-                if !self.frames.is_empty() {
-                    state.globals.insert(at, value);
-                }
+                self.take_global(state, at, value, was_hidden);
             }
             for (at, set) in result.funcs.iter() {
                 state.funcs.insert(at, set);
@@ -1413,6 +1449,11 @@ impl<'a> Engine<'_, 'a> {
         around
             .chain([state])
             .any(|state| state.locals.get(at).is_some())
+    }
+
+    fn hides(&self, state: &State, name: &str) -> bool {
+        let at = self.names.get(name);
+        at.is_some_and(|at| state.locals.get(*at).is_some())
     }
 
     fn is_hidden(&self, at: usize) -> bool {
