@@ -71,6 +71,11 @@ type A = (B | C extends D ? E : F) extends G ? H : I;
 type A = (Bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb | Cccccccccccccccccccccccccccccccccccc extends D ? E : F)[];
 ";
 
+const ARGUMENTS_OF_WIDE_CHARACTERS: &str =
+    "const aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa = bbbbbbbbb(\"日本語日本語日本語日日日日日\");
+const aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa = bbbbbbbbb(日本語日本語日本語日日日日日);
+";
+
 const SUPPRESSED_CATCH_PARAMETERS: &str =
     "try { a(); } catch (/* prettier-ignore */ { b  , c }) { d(b); }
 try { a(); } catch (/* prettier-ignore */ e) { d(e); }
@@ -1295,6 +1300,11 @@ fn a_comment_stays_on_its_side_of_the_equals_sign_of_a_type() {
 #[test]
 fn a_union_at_the_start_of_parentheses_has_no_space_in_front() {
     assert_matches_prettier("a.ts", CONDITIONAL_TYPES_THAT_START_WITH_A_UNION);
+}
+
+#[test]
+fn the_length_of_an_argument_is_its_number_of_characters() {
+    assert_matches_prettier("a.js", ARGUMENTS_OF_WIDE_CHARACTERS);
 }
 
 #[test]
