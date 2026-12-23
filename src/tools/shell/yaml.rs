@@ -71,6 +71,7 @@ impl Value {
 pub(super) enum Refused {
     Invalid(String),
     TooDeep,
+    TooDense,
 }
 
 impl From<Refused> for String {
@@ -78,13 +79,24 @@ impl From<Refused> for String {
         match refused {
             Refused::Invalid(error) => format!("not valid YAML: {error}"),
             Refused::TooDeep => format!("nested more than {MAX_NESTING} levels deep"),
+            Refused::TooDense => "it has too many brackets or too long a line".to_owned(),
         }
     }
+}
+
+const MOST_LEVELS: usize = 20_000;
+
+fn most_levels(source: &str) -> usize {
+    let longest_line = source.split('\n').map(str::len).max();
+    source.matches(['[', '{']).count() + longest_line.unwrap_or_default()
 }
 
 pub(super) fn read(source: &str) -> Result<Vec<Rc<Value>>, Refused> {
     if nesting(source, Syntax::Yaml) > MAX_NESTING {
         return Err(Refused::TooDeep);
+    }
+    if most_levels(source) > MOST_LEVELS {
+        return Err(Refused::TooDense);
     }
     let allocator = Allocator::new();
     let root = Parser::new(&allocator, source)
@@ -93,20 +105,35 @@ pub(super) fn read(source: &str) -> Result<Vec<Rc<Value>>, Refused> {
     let documents = root.children.iter();
     let contents = documents.filter_map(|document| document.body.content.as_deref());
     let read = |node| {
-        let anchors = HashMap::new();
-        Reader { source, anchors }.value(node)
+        let mut reader = Reader {
+            source,
+            anchors: HashMap::new(),
+            level: 0,
+            deepest: 0,
+        };
+        let value = reader.value(node);
+        (reader.deepest <= MAX_NESTING)
+            .then_some(value)
+            .ok_or(Refused::TooDeep)
     };
-    Ok(contents.map(read).collect())
+    contents.map(read).collect()
 }
 
 struct Reader<'a> {
     source: &'a str,
-    anchors: HashMap<&'a str, Rc<Value>>,
+    anchors: HashMap<&'a str, (Rc<Value>, usize)>,
+    level: usize,
+    deepest: usize,
 }
 
 impl Reader<'_> {
     fn value(&mut self, node: &Node<'_>) -> Rc<Value> {
+        self.level += 1;
+        let outside = std::mem::replace(&mut self.deepest, self.level);
         let content = self.content(node);
+        self.level -= 1;
+        let height = self.deepest - self.level;
+        self.deepest = self.deepest.max(outside);
         let tag = node
             .props
             .tag
@@ -124,7 +151,7 @@ impl Reader<'_> {
         };
         if let Some(anchor) = &node.props.anchor {
             let name = anchor.span.slice(self.source).trim_start_matches('&');
-            drop(self.anchors.insert(name, Rc::clone(&value)));
+            drop(self.anchors.insert(name, (Rc::clone(&value), height)));
         }
         value
     }
@@ -180,10 +207,13 @@ impl Reader<'_> {
             }
             Content::Alias(alias) => {
                 let name = alias.span.slice(source).trim_start_matches('*');
-                return self
-                    .anchors
-                    .get(name)
-                    .map_or_else(|| Rc::new(Value::Other), Rc::clone);
+                let known = self.anchors.get(name);
+                let Some((value, height)) = known.filter(|(_, height)| *height <= MAX_NESTING)
+                else {
+                    return Rc::new(Value::Other);
+                };
+                self.deepest = self.deepest.max(self.level - 1 + height);
+                return Rc::clone(value);
             }
         })
     }
@@ -434,5 +464,17 @@ job:
         assert!(matches!(**job.get("f").unwrap(), Value::Other));
         assert!(matches!(read("a: [b"), Err(Refused::Invalid(_))));
         assert!(matches!(read(&"[".repeat(200_000)), Err(Refused::TooDeep)));
+        for open in ["a:\t[", "--- [", "\u{feff}[", "a: [it's, [", "# a\r["] {
+            let source = open.to_owned() + &"[".repeat(200_000);
+            assert!(matches!(read(&source), Err(Refused::TooDense)), "{open}");
+        }
+        let chain = |links: usize| {
+            let link = |at| format!("- &a{} [*a{at}]\n", at + 1);
+            "- &a0 [b]\n".to_owned() + &(0..links).map(link).collect::<String>()
+        };
+        _ = read(&chain(900)).unwrap();
+        assert!(matches!(read(&chain(5_000)), Err(Refused::TooDeep)));
+        let same = "- &a [b]\n".to_owned() + &"- &a [*a]\n".repeat(5_000);
+        assert!(matches!(read(&same), Err(Refused::TooDeep)));
     }
 }

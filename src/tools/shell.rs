@@ -362,7 +362,7 @@ pub(crate) fn lint(root: &Path, files: &[PathBuf]) -> Result<Linted> {
     let mut linted = Linted::from(Vec::new());
     let mut configs = Configs::default();
     let mut scripts = Vec::new();
-    let read: Vec<_> = each(files, files.len() <= FEW_FILES, |file| read_scripts(file));
+    let read = each(files, files.len() <= FEW_FILES, |file| read_scripts(file));
     for (file, read) in files.iter().zip(read) {
         let Some(read) = read else {
             continue;
@@ -388,15 +388,16 @@ pub(crate) fn lint(root: &Path, files: &[PathBuf]) -> Result<Linted> {
         .map(|(script, _)| (Path::new(&script.rel), script))
         .collect();
     let size: usize = scripts.iter().map(|(script, _)| script.bytes.len()).sum();
+    let few = scripts.len() == 1 || size <= FEW_BYTES;
     let check_all = || {
-        each(&scripts, size <= FEW_BYTES, |(script, config)| {
+        each(&scripts, few, |(script, config)| {
             check(root, script, &given, config.as_ref())
         })
     };
-    let checked = if scripts.iter().any(|(script, _)| script.kind.is_none()) {
-        crate::fmt::on_large_stacks(check_all)?
+    let checked = if few {
+        crate::fmt::on_large_stack(check_all)?
     } else {
-        check_all()
+        crate::fmt::on_large_stacks(check_all)?
     };
     let mut in_configs = std::collections::BTreeSet::new();
     for ((script, _), result) in scripts.iter().zip(checked) {

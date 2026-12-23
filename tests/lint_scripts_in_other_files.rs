@@ -340,3 +340,20 @@ fn single_quotes_after_an_unknown_name_are_not_judged() {
     let (found, output, _) = lint(dir.path(), &["."]);
     assert_eq!(found, ["Makefile:9:7 SC2016"], "{output}");
 }
+
+#[test]
+fn many_files_are_checked_in_order() {
+    let names: Vec<String> = (10..60).map(|at| format!("p{at}/package.json")).collect();
+    let script = format!(
+        "{{\"scripts\": {{\"a\": \"echo $x{}\"}}}}\n",
+        " && ls".repeat(100)
+    );
+    let files: Vec<(&str, &str)> = names.iter().map(|name| (&**name, &*script)).collect();
+    let dir = repo(&files);
+    let (found, output, _) = lint(dir.path(), &["."]);
+    let want: Vec<String> = names
+        .iter()
+        .map(|name| format!("{name}:1:27 SC2086"))
+        .collect();
+    assert_eq!(found, want, "{output}");
+}
