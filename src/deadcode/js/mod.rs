@@ -1342,7 +1342,7 @@ fn manifest_inputs(root: &Path, ws: &Ws) -> (Vec<PathBuf>, Vec<Patterns>) {
                     value_strings(value, &mut left_out);
                 }
             }
-            let globs = specs.iter().filter(|spec| spec.contains('*'));
+            let globs = specs.iter().filter(|spec| spec.contains(['*', '{']));
             let globs = globs.map(|spec| ("", spec));
             let signed = globs.chain(left_out.iter().map(|spec| ("!", spec)));
             patterns.push(Patterns::new(
@@ -2735,6 +2735,7 @@ pub(crate) fn analyze(root: &Path, options: &Options) -> Result<Analysis> {
         entries.extend(files);
         config_patterns.extend(patterns);
         for (plugin, path) in shared_configs(ws) {
+            _ = string_files.insert(path.clone());
             let (files, patterns) = config_inputs(root, ws, plugin, &path);
             entries.extend(files);
             config_patterns.push(patterns);

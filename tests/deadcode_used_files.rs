@@ -663,6 +663,28 @@ fn every_way_to_start_a_script_keeps_it() {
         "babel-node --presets env tools/a.js",
         "node tools/a.js 2>&1 | tee log",
         "! node tools/a.js",
+        "cross-env NODE_OPTIONS='-r ./tools/a.js' node b.js",
+        "cross-env-shell A=1 node tools/a.js",
+        "c8 ./node_modules/.bin/mocha 'tools/*.js'",
+        "node --test 'tools/{a,z}.js'",
+        "(cd lib && node x.js 2>&1) && mocha 'tools/*.js'",
+        "(cd lib && node x.js >/dev/null) && mocha 'tools/*.js'",
+        "if [ -d lib ]; then cd lib; fi; mocha 'tools/*.js'",
+        "echo \\\"$(printf ')'; node tools/a.js)\\\"",
+        "echo \\\"$(node -e 'f(1))' && node tools/a.js)\\\"",
+        "echo \\\"$((N + 1))\\\" $((N+2)) && node tools/a.js",
+        "V=\\\"$(sed 's/(.*//' v.txt)\\\" && node tools/a.js",
+        "V=\\\"`grep '(' x`\\\" && node tools/a.js",
+        "V=\\\"$(case x in x) echo 1;; esac)\\\" && node tools/a.js",
+        "esno watch tools/a.js",
+        "nodemon inspect tools/a.js",
+        "if [ -d lib ]; then cd lib; node x; else node tools/a; fi",
+        "[ -d lib ] && { cd lib; exit; }; node tools/a",
+        "NODE_OPTIONS=\\\"$NODE_OPTIONS --require ./tools/a.js\\\" node b.js",
+        "yarn run tsx tools/a.js",
+        "pnpm dlx tsx@4 tools/a.js",
+        "git commit -m \\\"zx scripts\\\" && node tools/a.js",
+        "release-it --hook \\\"tsx tools/a.js\\\"",
         "node ./node_modules/.bin/tsx tools/a.js",
         "firebase emulators:exec \\\"node tools/a.js\\\"",
         "NODE_OPTIONS='--max-old-space-size=4096 -r ./tools/a.js' node b.js",
@@ -679,7 +701,9 @@ fn every_way_to_start_a_script_keeps_it() {
         let found = found(&files);
         assert!(found.contains(&"files idle.js".to_owned()), "{script}");
         assert!(!found.contains(&"files tools/a.js".to_owned()), "{script}");
-        assert!(!found.contains(&"binaries 1".to_owned()), "{script}");
+        for binary in ["1", "N", "N+2", "tsx", "zx"] {
+            assert!(!found.contains(&format!("binaries {binary}")), "{script}");
+        }
     }
 }
 
@@ -688,7 +712,7 @@ fn mocha_settings_leave_out_ignored_files() {
     let files = [
         (
             "package.json",
-            "{\"name\":\"m\",\"scripts\":{\"test\":\"mocha\"},\"devDependencies\":{\"mocha\":\"10.0.0\"},\"mocha\":{\"spec\":[\"checks/**/*.js\"],\"ignore\":[\"checks/off/**\"]}}",
+            "{\"name\":\"m\",\"scripts\":{\"test\":\"mocha\"},\"devDependencies\":{\"mocha\":\"10.0.0\"},\"mocha\":{\"spec\":[\"checks/**/{a,b}.js\"],\"ignore\":[\"checks/off/**\"]}}",
         ),
         ("checks/sub/a.js", EMPTY),
         ("checks/off/b.js", EMPTY),
@@ -735,11 +759,11 @@ fn a_project_flag_names_no_script() {
 
 #[test]
 fn entries_of_shared_configs_and_named_pages_are_used() {
-    let shared = "const path = require('path');\nmodule.exports = { entry: { a: { import: path.join(__dirname, 'app', 'a.js') } } };\n";
+    let shared = "const path = require('path');\nmodule.exports = { entry: { a: { import: path.join(__dirname, 'app', 'a.js') } }, module: { rules: [{ use: ['css-loader'] }] } };\n";
     let files = [
         (
             "package.json",
-            "{\"name\":\"s\",\"scripts\":{\"build\":\"webpack --config webpack.prod.js\"},\"devDependencies\":{\"webpack\":\"5.0.0\"}}",
+            "{\"name\":\"s\",\"scripts\":{\"build\":\"webpack --config webpack.prod.js\"},\"devDependencies\":{\"webpack\":\"5.0.0\",\"css-loader\":\"7.0.0\",\"idle-loader\":\"1.0.0\"}}",
         ),
         (
             "webpack.prod.js",
@@ -749,7 +773,10 @@ fn entries_of_shared_configs_and_named_pages_are_used() {
         ("app/a.js", EMPTY),
         ("app/idle.js", EMPTY),
     ];
-    assert_eq!(unused(&files), ["files app/idle.js"]);
+    assert_eq!(
+        found(&files),
+        ["devDependencies idle-loader", "files app/idle.js"]
+    );
     let files = [
         (
             "package.json",

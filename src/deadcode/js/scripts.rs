@@ -71,20 +71,41 @@ const LEADING: &[&str] = &[
     "!", "do", "elif", "else", "if", "then", "until", "while", "{",
 ];
 
-const COVERAGE: &[&str] = &["c8", "nyc"];
-
 const NESTED_QUOTES: u8 = 6;
 
-fn nested(chars: &mut std::iter::Peekable<std::str::Chars<'_>>, end: char) -> String {
-    let mut open = 0_usize;
+type Letters<'a> = std::iter::Peekable<std::str::Chars<'a>>;
+
+fn quoted(chars: &mut Letters<'_>) -> Option<String> {
     let mut out = String::new();
-    while let Some(c) = chars.next() {
-        if c == end && open == 0 {
-            break;
+    loop {
+        let c = chars.next()?;
+        if c == '`' {
+            return Some(out);
         }
+        if c == '\\' && chars.peek() == Some(&'`') {
+            out.extend(chars.next());
+        } else {
+            out.push(c);
+        }
+    }
+}
+
+fn substituted(chars: &mut Letters<'_>) -> Option<String> {
+    let mut open = Vec::new();
+    let mut out = String::new();
+    loop {
+        let c = chars.next()?;
+        let within = open.last() == Some(&'"');
         match c {
-            '(' => open += 1,
-            ')' => open = open.saturating_sub(1),
+            ')' if open.is_empty() => return Some(out),
+            '"' if within => _ = open.pop(),
+            ')' if !within => _ = open.pop(),
+            '"' => open.push('"'),
+            '(' if !within || out.ends_with('$') => open.push('('),
+            '\'' if !within => {
+                out.push(c);
+                out.extend(chars.by_ref().take_while(|next| *next != '\''));
+            }
             '\\' => {
                 out.push(c);
                 out.extend(chars.next());
@@ -94,7 +115,15 @@ fn nested(chars: &mut std::iter::Peekable<std::str::Chars<'_>>, end: char) -> St
         }
         out.push(c);
     }
-    out
+}
+
+fn skip_target(chars: &mut Letters<'_>) {
+    _ = chars.next_if(|next| matches!(next, '&' | '|' | '>'));
+    while chars.next_if_eq(&' ').is_some() {}
+    while chars
+        .next_if(|next| !next.is_whitespace() && !matches!(next, ';' | '&' | '|' | '(' | ')'))
+        .is_some()
+    {}
 }
 
 fn tokenize(script: &str) -> Vec<Vec<String>> {
@@ -108,6 +137,7 @@ fn quoted_commands(script: &str, depth: u8) -> Vec<Vec<String>> {
     let mut has_token = false;
     let mut chars = script.chars().peekable();
     let mut quote: Option<char> = None;
+    let mut whole = true;
     let flush = |token: &mut String, has: &mut bool, current: &mut Vec<String>| {
         if *has {
             current.push(std::mem::take(token));
@@ -120,18 +150,26 @@ fn quoted_commands(script: &str, depth: u8) -> Vec<Vec<String>> {
                 quote = None;
             } else if q == '"'
                 && depth < NESTED_QUOTES
+                && whole
                 && (c == '`' || c == '$' && chars.peek() == Some(&'('))
             {
-                let end = if c == '`' {
-                    c
-                } else {
-                    _ = chars.next();
-                    ')'
-                };
-                commands.push(vec!["(".to_owned()]);
-                commands.extend(quoted_commands(&nested(&mut chars, end), depth + 1));
-                commands.push(vec![")".to_owned()]);
                 token.push('$');
+                let mut ahead = chars.clone();
+                let inner = if c == '`' {
+                    quoted(&mut ahead)
+                } else {
+                    _ = ahead.next();
+                    substituted(&mut ahead)
+                };
+                whole = inner.is_some();
+                if let Some(inner) = inner {
+                    chars = ahead;
+                    if !inner.starts_with('(') {
+                        commands.push(vec!["(".to_owned()]);
+                        commands.extend(quoted_commands(&inner, depth + 1));
+                        commands.push(vec![")".to_owned()]);
+                    }
+                }
             } else if c == '\\' && q == '"' {
                 if let Some(next) = chars.next() {
                     token.push(next);
@@ -174,6 +212,17 @@ fn quoted_commands(script: &str, depth: u8) -> Vec<Vec<String>> {
                 commands.push(vec![c.to_string()]);
             }
             '$' if chars.peek() == Some(&'(') => {
+                let mut ahead = chars.clone();
+                _ = ahead.next();
+                if whole && ahead.peek() == Some(&'(') {
+                    whole = substituted(&mut ahead).is_some();
+                    if whole {
+                        chars = ahead;
+                        token.push('$');
+                        has_token = true;
+                        continue;
+                    }
+                }
                 flush(&mut token, &mut has_token, &mut current);
                 commands.push(std::mem::take(&mut current));
             }
@@ -183,16 +232,7 @@ fn quoted_commands(script: &str, depth: u8) -> Vec<Vec<String>> {
                     has_token = false;
                 }
                 flush(&mut token, &mut has_token, &mut current);
-                _ = chars.next_if(|next| matches!(next, '&' | '|' | '>'));
-                while chars.peek() == Some(&' ') {
-                    _ = chars.next();
-                }
-                while chars
-                    .peek()
-                    .is_some_and(|n| !n.is_whitespace() && !matches!(n, ';' | '&' | '|'))
-                {
-                    _ = chars.next();
-                }
+                skip_target(&mut chars);
             }
             _ => {
                 token.push(c);
@@ -287,7 +327,19 @@ fn commands_into(script: &str, parsed: &mut Parsed, depth: u8) {
     let mut folder = String::new();
     let mut outside: Vec<String> = Vec::new();
     let mut seen: HashSet<(String, Vec<String>)> = HashSet::new();
-    for mut command in tokenize(script) {
+    let commands = tokenize(script);
+    let branches = commands.iter().any(|command| {
+        command
+            .first()
+            .is_some_and(|word| LEADING.contains(&word.as_str()))
+    });
+    for mut command in commands {
+        match command.first().map(String::as_str) {
+            Some("if") => outside.push(folder.clone()),
+            Some("elif" | "else") => folder = outside.last().cloned().unwrap_or(folder),
+            Some("fi") => folder = outside.pop().unwrap_or(folder),
+            _ => {}
+        }
         let lead = command
             .iter()
             .take_while(|word| LEADING.contains(&word.as_str()));
@@ -313,7 +365,7 @@ fn commands_into(script: &str, parsed: &mut Parsed, depth: u8) {
                 command_into(&command, &mut found, depth);
                 _ = seen.insert((folder.clone(), command));
                 if !folder.is_empty() {
-                    found.move_into(&folder);
+                    found.move_into(&folder, branches);
                 }
                 parsed.extend(found);
             }
@@ -322,7 +374,7 @@ fn commands_into(script: &str, parsed: &mut Parsed, depth: u8) {
 }
 
 impl Parsed {
-    fn move_into(&mut self, folder: &str) {
+    fn move_into(&mut self, folder: &str, stays: bool) {
         let moved = |names: &mut Vec<String>| {
             let inside: Vec<String> = names
                 .iter()
@@ -333,7 +385,7 @@ impl Parsed {
         };
         moved(&mut self.files);
         self.files.retain(|name| {
-            is_script_file(name) || name.starts_with('/') || name.starts_with(folder)
+            stays || is_script_file(name) || name.starts_with('/') || name.starts_with(folder)
         });
         let patterns: Vec<String> = self
             .patterns
@@ -347,7 +399,11 @@ impl Parsed {
                 }
             })
             .collect();
-        self.patterns = patterns;
+        if stays {
+            self.patterns.extend(patterns);
+        } else {
+            self.patterns = patterns;
+        }
         let configs: Vec<(String, String)> = self
             .configs
             .iter()
@@ -355,6 +411,11 @@ impl Parsed {
             .map(|(binary, file)| (binary.clone(), format!("{folder}{file}")))
             .collect();
         self.configs.extend(configs);
+    }
+
+    fn with_optional_binaries(mut self) -> Self {
+        self.optional_binaries.append(&mut self.binaries);
+        self
     }
 
     fn extend(&mut self, other: Self) {
@@ -377,13 +438,8 @@ fn command_into(tokens: &[String], parsed: &mut Parsed, depth: u8) {
     }
     let mut rest = tokens;
     while let Some(first) = rest.first() {
-        if LEADING.contains(&first.as_str())
-            || first.contains('=') && !first.starts_with('-') && !first.starts_with('=')
-        {
-            if let Some(options) = first.strip_prefix("NODE_OPTIONS=") {
-                let words: Vec<String> = options.split_whitespace().map(str::to_owned).collect();
-                runner_args("node", &words, parsed, depth);
-            }
+        if first.contains('=') && !first.starts_with('-') && !first.starts_with('=') {
+            node_options(first, parsed, depth);
             rest = rest.get(1..).unwrap_or(&[]);
         } else {
             break;
@@ -437,6 +493,7 @@ fn command_into(tokens: &[String], parsed: &mut Parsed, depth: u8) {
                             2
                         };
                     } else if arg.contains('=') {
+                        node_options(arg, parsed, depth);
                         index += 1;
                     } else {
                         break;
@@ -485,7 +542,7 @@ fn command_into(tokens: &[String], parsed: &mut Parsed, depth: u8) {
                 parsed.packages.extend(found.packages);
             }
         }
-        _ if COVERAGE.contains(&binary) => {
+        "c8" | "nyc" => {
             parsed.binaries.push(binary.to_owned());
             if let Some(start) = args
                 .iter()
@@ -499,6 +556,9 @@ fn command_into(tokens: &[String], parsed: &mut Parsed, depth: u8) {
             for arg in args.iter().filter(|arg| arg.contains(' ')) {
                 commands_into(arg, parsed, depth + 1);
             }
+            if binary == "cross-env-shell" {
+                command_into(args, parsed, depth + 1);
+            }
         }
         "npm" | "pnpm" | "yarn" => {
             parsed.binaries.push(binary.to_owned());
@@ -506,16 +566,18 @@ fn command_into(tokens: &[String], parsed: &mut Parsed, depth: u8) {
                 let mut words = args
                     .iter()
                     .enumerate()
-                    .filter(|(_, arg)| !arg.starts_with('-') && *arg != "dlx");
-                if let Some((start, _)) = words.next().filter(|(_, arg)| starts_files(arg)) {
+                    .filter(|(_, arg)| !arg.starts_with('-') && *arg != "dlx" && *arg != "run");
+                if let Some((start, _)) = words
+                    .next()
+                    .filter(|(_, arg)| starts_files(strip_version(arg)))
+                {
+                    let mut command = args.get(start..).unwrap_or(&[]).to_vec();
+                    if let Some(first) = command.first_mut() {
+                        *first = strip_version(first).to_owned();
+                    }
                     let mut found = Parsed::default();
-                    command_into(args.get(start..).unwrap_or(&[]), &mut found, depth + 1);
-                    parsed.optional_binaries.extend(found.binaries);
-                    parsed.optional_binaries.extend(found.optional_binaries);
-                    parsed.files.extend(found.files);
-                    parsed.patterns.extend(found.patterns);
-                    parsed.configs.extend(found.configs);
-                    parsed.packages.extend(found.packages);
+                    command_into(&command, &mut found, depth + 1);
+                    parsed.extend(found.with_optional_binaries());
                 }
             }
             let positional: Vec<&String> = args.iter().filter(|a| !a.starts_with('-')).collect();
@@ -530,11 +592,6 @@ fn command_into(tokens: &[String], parsed: &mut Parsed, depth: u8) {
                         parsed
                             .optional_binaries
                             .push(strip_version(target).to_owned());
-                    }
-                }
-                Some("node") if binary == "yarn" => {
-                    if let Some(file) = positional.get(1).filter(|f| is_script_file(f)) {
-                        parsed.files.push((*file).clone());
                     }
                 }
                 _ => {}
@@ -562,14 +619,32 @@ fn command_into(tokens: &[String], parsed: &mut Parsed, depth: u8) {
                     .split_once(' ')
                     .is_some_and(|(first, _)| RUNNERS.contains(&first))
                 {
-                    commands_into(arg, parsed, depth + 1);
+                    let mut found = Parsed::default();
+                    commands_into(arg, &mut found, depth + 1);
+                    parsed.extend(found.with_optional_binaries());
                 }
             }
         }
     }
 }
 
+fn node_options(assignment: &str, parsed: &mut Parsed, depth: u8) {
+    if let Some(options) = assignment.strip_prefix("NODE_OPTIONS=") {
+        let words: Vec<String> = options
+            .split_whitespace()
+            .filter(|word| !word.starts_with('$'))
+            .map(str::to_owned)
+            .collect();
+        runner_args("node", &words, parsed, depth);
+    }
+}
+
 fn starts_files(arg: &str) -> bool {
+    let arg = arg
+        .strip_prefix("./")
+        .unwrap_or(arg)
+        .strip_prefix("node_modules/.bin/")
+        .unwrap_or(arg);
     RUNNERS.contains(&arg) || FILE_RUNNERS.contains(&arg)
 }
 
@@ -580,7 +655,7 @@ fn loads(binary: &str, flag: &str) -> bool {
     ) || binary == "bun" && flag == "--preload"
 }
 
-const BABEL_NODE_VALUES: &[&str] = &["--extensions", "--plugins", "--presets", "-b", "-x"];
+const BABEL_NODE_VALUES: &[&str] = &["--extensions", "--plugins", "--presets", "-b"];
 
 const TSX_VALUES: &[&str] = &["--exclude", "--ignore", "--include"];
 
@@ -724,10 +799,13 @@ fn runner_args(binary: &str, args: &[String], parsed: &mut Parsed, depth: u8) {
             command_into(args.get(index..).unwrap_or(&[]), parsed, depth + 1);
             return;
         }
-        if matches!(
-            (binary, arg.as_str()),
-            ("tsx", "watch") | ("node", "inspect")
-        ) {
+        if matches!(arg.as_str(), "watch" | "inspect") && binary != "bun" {
+            if !matches!(
+                (binary, arg.as_str()),
+                ("tsx", "watch") | ("node", "inspect")
+            ) {
+                parsed.files.push(arg.clone());
+            }
             index += 1;
             continue;
         }
@@ -739,7 +817,7 @@ fn runner_args(binary: &str, args: &[String], parsed: &mut Parsed, depth: u8) {
         }
         if matches!(binary, "node" | "tsx") && args.iter().take(index).any(|arg| arg == "--test") {
             for arg in args.iter().skip(index).filter(|arg| !arg.starts_with('-')) {
-                if arg.contains('*') {
+                if arg.contains(['*', '{']) {
                     parsed.patterns.push(arg.clone());
                 } else {
                     parsed.files.push(arg.clone());
