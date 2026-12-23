@@ -1551,11 +1551,13 @@ fn arrange<'a>(
         {
             continue;
         }
+        let would_open_a_comment =
+            node.is_operator("/") && (next.is_operator("/") || next.is_comment());
         let is_math = node.is_math();
         let is_next_math = next.is_math();
         if (is_math && next.is_hash() || is_next_math && node.is_word_of(&["}"])) && next.glued
             || next.is_operator("+") && in_type && next.glued
-            || previous.is_none() && node.is_operator("/")
+            || previous.is_none() && node.is_operator("/") && !would_open_a_comment
             || in_calc
                 && next.glued
                 && [node, next].iter().any(|side| side.is_operator("+") || side.is_operator("-"))
@@ -1579,15 +1581,18 @@ fn arrange<'a>(
         let follows_word = next.is_function()
             || next.is_any_word()
             || previous.is_some_and(|node| node.is_function() || node.is_any_word());
-        let is_tight =
-            !(next.is_operator("*") || node.is_operator("*") || in_calc || is_signed_channel)
-                && (next.is_operator("/") && !leads_to_word
-                    || node.is_operator("/") && !follows_word
-                    || next.is_operator("+") && !leads_to_word
-                    || node.is_operator("+") && !follows_word
-                    || next.is_operator("-")
-                    || node.is_operator("-"))
-                && (next.glued || is_math && previous.is_none_or(Node::is_math));
+        let is_tight = !(would_open_a_comment
+            || next.is_operator("*")
+            || node.is_operator("*")
+            || in_calc
+            || is_signed_channel)
+            && (next.is_operator("/") && !leads_to_word
+                || node.is_operator("/") && !follows_word
+                || next.is_operator("+") && !leads_to_word
+                || node.is_operator("+") && !follows_word
+                || next.is_operator("-")
+                || node.is_operator("-"))
+            && (next.glued || is_math && previous.is_none_or(Node::is_math));
         if is_tight
             || (scss || less)
                 && node.is_operator("-")

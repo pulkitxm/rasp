@@ -1122,6 +1122,34 @@ a {
 }
 ```
 
+## CSS, SCSS and Less: two divisions do not become a comment
+
+Prettier 3.10.3 prints a `/` without a space before another `/` or a comment. In SCSS and Less the rest of the line is then a comment. rasp puts a space between them.
+
+With the source:
+
+```text
+a {
+  b: / / c;
+}
+```
+
+Prettier prints:
+
+```text
+a {
+  b: // c;
+}
+```
+
+rasp prints:
+
+```text
+a {
+  b: / / c;
+}
+```
+
 ## CSS, SCSS and Less: a comment inside a statement stays where it was written
 
 Prettier 3.10.3 deletes a comment between some tokens, moves a `;` or an `!important` into a `//` comment, or needs two or three runs until the result stops changing. rasp keeps every comment between the tokens it was written between, and a second run changes nothing. Where Prettier settles after more runs, rasp prints that result at once.

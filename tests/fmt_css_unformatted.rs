@@ -850,3 +850,18 @@ fn a_url_in_capitals_or_after_an_operator_is_kept() {
 }
 ");
 }
+
+#[test]
+fn two_slashes_do_not_become_a_comment() {
+    check_prints(
+        "a.css",
+        "a { b:/ / c; d:/ /* e */ f; g:h(/ / i) }
+",
+        "a {
+  b: / / c;
+  d: / /* e */ f;
+  g: h(/ / i);
+}
+",
+    );
+}
