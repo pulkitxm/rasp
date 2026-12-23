@@ -68,6 +68,13 @@ pub fn format(text: &str) -> Result<String, Error> {
     if let Some(error) = check::syntax_error(&file) {
         return Err(file.error_at(error.span.start, error.message));
     }
+    let mut packages = file.decls.iter().filter_map(|decl| match decl {
+        Decl::Package(package) => Some(package.span(&file.tokens).start),
+        _ => None,
+    });
+    if let Some(second) = packages.nth(1) {
+        return Err(file.error_at(second, "unexpected `package` declaration".to_owned()));
+    }
     let result = if is_corrupt(&file) {
         Err(Diagnostic {
             span: Span::at(0),

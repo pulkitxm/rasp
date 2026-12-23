@@ -115,14 +115,45 @@ pub fn string_value(literal: &str) -> Vec<u8> {
             }
             rest = escape.get(length..).unwrap_or_default();
         } else {
-            let length = rest
-                .find('\\')
-                .unwrap_or(rest.len())
-                .min(rest.find(quote).unwrap_or(rest.len()));
+            let stops = |c: char| c == '\\' || quote.starts_with(c);
+            let inner = usize::from(rest.starts_with(stops));
+            let next = rest.get(inner..).and_then(|rest| rest.find(stops));
+            let length = next.map_or(rest.len(), |next| inner + next);
             let (plain, tail) = rest.split_at_checked(length).unwrap_or((rest, ""));
             value.extend_from_slice(plain.as_bytes());
             rest = tail;
         }
     }
     value
+}
+
+#[cfg(test)]
+mod tests {
+    use std::time::{Duration, Instant};
+
+    use super::string_value;
+
+    #[test]
+    fn reads_the_value_of_every_kind_of_string() {
+        for (literal, value) in [
+            (r#""""#, ""),
+            (r#""a\"b'c""#, "a\"b'c"),
+            (r#"'a"b' "c""#, "a\"b"),
+            (r#""""a"b""c\n""" d"#, "a\"b\"\"c\n"),
+            (r#""\x41\101\u00e9é""#, "AA\u{e9}\u{e9}"),
+            (r#""open"#, "open"),
+        ] {
+            assert_eq!(string_value(literal), value.as_bytes(), "{literal}");
+        }
+    }
+
+    #[test]
+    fn a_long_string_with_many_escapes_is_quick() {
+        let start = Instant::now();
+        for part in ["a\\n", "a\"", "é'"] {
+            let text = part.repeat(300_000);
+            assert_ne!(string_value(&format!("\"\"\"{text}\"\"\"")).len(), 0);
+        }
+        assert!(start.elapsed() < Duration::from_secs(60));
+    }
 }
