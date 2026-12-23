@@ -59,7 +59,7 @@ pub(super) fn normalized<'a>(style: &FormatStyle, mut items: Vec<Item<'a>>) -> V
         items = with_sorted_attributes(items);
     }
     if style.sort_using_declarations != SortUsingDeclarationsOptions::Never {
-        items = with_sorted_usings(items);
+        items = with_sorted_usings(&items);
     }
     if style.sort_includes.enabled {
         for item in &mut items {
@@ -78,8 +78,34 @@ pub(super) fn normalized<'a>(style: &FormatStyle, mut items: Vec<Item<'a>>) -> V
     items
 }
 
-fn partners(items: &[Item<'_>]) -> Vec<usize> {
-    let mut partners = vec![usize::MAX; items.len()];
+fn is_at(items: &[Item<'_>], index: usize, code: &str) -> bool {
+    items.get(index).is_some_and(|item| item.is(code))
+}
+
+fn code_at<'i>(items: &'i [Item<'_>], index: usize) -> Option<&'i str> {
+    items.get(index)?.code()
+}
+
+fn code_before<'i>(items: &'i [Item<'_>], index: usize) -> Option<&'i str> {
+    code_at(items, index.checked_sub(1)?)
+}
+
+fn up_to<'i, 'a>(items: &'i [Item<'a>], end: usize) -> &'i [Item<'a>] {
+    items.get(..end).unwrap_or(items)
+}
+
+fn partner(partners: &[Option<usize>], index: usize) -> Option<usize> {
+    partners.get(index).copied().flatten()
+}
+
+fn mark(marks: &mut [bool], index: usize) {
+    if let Some(mark) = marks.get_mut(index) {
+        *mark = true;
+    }
+}
+
+fn partners(items: &[Item<'_>]) -> Vec<Option<usize>> {
+    let mut partners = vec![None; items.len()];
     let mut open: Vec<(usize, &str)> = Vec::new();
     for (index, item) in items.iter().enumerate() {
         let opener = match item.code() {
@@ -92,11 +118,14 @@ fn partners(items: &[Item<'_>]) -> Vec<usize> {
             Some("}") => "{",
             _ => continue,
         };
-        if let Some(at) = open.iter().rposition(|&(_, code)| code == opener) {
-            let (start, _) = open[at];
-            open.truncate(at);
-            partners[start] = index;
-            partners[index] = start;
+        if let Some(at) = open.iter().rposition(|&(_, code)| code == opener)
+            && let Some((start, _)) = open.drain(at..).next()
+        {
+            for (at, partner) in [(start, index), (index, start)] {
+                if let Some(known) = partners.get_mut(at) {
+                    *known = Some(partner);
+                }
+            }
         }
     }
     partners
@@ -117,7 +146,7 @@ fn kept<'a>(items: Vec<Item<'a>>, is_dropped: &[bool]) -> Vec<Item<'a>> {
         .collect()
 }
 
-fn may_lose_its_semicolon(items: &[Item<'_>], partners: &[usize], open: usize) -> bool {
+fn may_lose_its_semicolon(items: &[Item<'_>], partners: &[Option<usize>], open: usize) -> bool {
     let mut has_parameters = false;
     let mut is_after_parameters = true;
     let mut is_empty = true;
@@ -125,12 +154,13 @@ fn may_lose_its_semicolon(items: &[Item<'_>], partners: &[usize], open: usize) -
     let mut index = open;
     while index > 0 {
         index -= 1;
-        let Some(code) = items[index].code() else {
+        let Some(code) = code_at(items, index) else {
             continue;
         };
+        let partner = partner(partners, index);
         match code {
             ";" | "{" => break,
-            "}" if is_empty || partners[index] == usize::MAX => break,
+            "}" if is_empty || partner.is_none() => break,
             "}" if items
                 .get(index + 1)
                 .and_then(Item::code)
@@ -152,25 +182,22 @@ fn may_lose_its_semicolon(items: &[Item<'_>], partners: &[usize], open: usize) -
                 break;
             }
             "struct" | "class" | "union" | "enum"
-                if has_colon
-                    && !index
-                        .checked_sub(1)
-                        .and_then(|before| items[before].code())
-                        .is_some_and(|before| matches!(before, "<" | ",")) =>
+                if has_colon && !matches!(code_before(items, index), Some("<" | ",")) =>
             {
                 return false;
             }
-            ")" if is_after_parameters && partners[index] != usize::MAX => {
-                index = partners[index];
-                if !has_parameters && starts_with_a_macro(&items[..index]) {
-                    return false;
+            ")" | "]" | "}" if let Some(partner) = partner => {
+                index = partner;
+                if code == ")" && is_after_parameters {
+                    if !has_parameters && starts_with_a_macro(up_to(items, index)) {
+                        return false;
+                    }
+                    has_parameters = true;
                 }
-                has_parameters = true;
             }
-            ")" | "]" | "}" if partners[index] != usize::MAX => index = partners[index],
             "namespace" | "extern" | "else" | "do" | "try" => return true,
             "return" => return false,
-            "=" if index == 0 || !items[index - 1].is("operator") => return false,
+            "=" if code_before(items, index) != Some("operator") => return false,
             "const" | "volatile" | "noexcept" | "override" | "final" | "&" | "&&" => {}
             "->" | ":" | "requires" => {
                 has_colon |= code == ":";
@@ -202,11 +229,14 @@ fn without_empty_statements(items: Vec<Item<'_>>) -> Vec<Item<'_>> {
         }
         if item.is("}") {
             may_drop = true;
-            closed = Some(partners[index]);
+            closed = Some(partner(&partners, index));
         } else if item.is(";") && may_drop {
-            is_dropped[index] = closed.take().is_none_or(|open| {
-                open != usize::MAX && may_lose_its_semicolon(&items, &partners, open)
+            let may_lose = closed.take().is_none_or(|open| {
+                open.is_some_and(|open| may_lose_its_semicolon(&items, &partners, open))
             });
+            if may_lose {
+                mark(&mut is_dropped, index);
+            }
         } else {
             may_drop = false;
         }
@@ -218,10 +248,10 @@ fn without_trailing_commas(items: Vec<Item<'_>>, keeps_lists: bool) -> Vec<Item<
     let mut is_dropped = vec![false; items.len()];
     for (index, item) in items.iter().enumerate() {
         if item.is("}")
-            && let Some(comma) = trailing_comma(&items[..index])
-            && !(keeps_lists && ends_with_a_list_macro(&items[..comma]))
+            && let Some(comma) = trailing_comma(up_to(&items, index))
+            && !(keeps_lists && ends_with_a_list_macro(up_to(&items, comma)))
         {
-            is_dropped[comma] = true;
+            mark(&mut is_dropped, comma);
         }
     }
     kept(items, &is_dropped)
@@ -245,7 +275,7 @@ fn ends_with_a_list_macro(items: &[Item<'_>]) -> bool {
     }) else {
         return false;
     };
-    code[open] == "("
+    code.get(open) == Some(&"(")
         && code
             .get(open + 1)
             .is_some_and(|name| starts_with_a_letter(name))
@@ -255,15 +285,12 @@ fn ends_with_a_list_macro(items: &[Item<'_>]) -> bool {
 }
 
 fn trailing_comma(items: &[Item<'_>]) -> Option<usize> {
-    let mut at = items.len();
-    while at > 0 {
-        at -= 1;
-        match &items[at] {
+    let mut backwards = items.iter().enumerate().rev();
+    while let Some((at, item)) = backwards.next() {
+        match item {
             Item::Comment(_) => {}
             Item::DirectiveEnd => {
-                while at > 0 && !items[at].is("#") {
-                    at -= 1;
-                }
+                backwards.find(|(_, item)| item.is("#"))?;
             }
             Item::Code(code) if code == "," => return Some(at),
             _ => return None,
@@ -280,24 +307,26 @@ fn without_double_parentheses<'a>(style: &FormatStyle, items: Vec<Item<'a>>) -> 
     let lambdas = bodies_with_their_own_results(&items, &partners);
     let is_argument_of_a_macro = arguments_of_macros(&items, &partners);
     let is_argument_of_a_declaration = arguments_of_declarations(&items, &partners);
-    for (open, &close) in partners.iter().enumerate() {
-        if close == usize::MAX || close < open || !items[open].is("(") {
+    let is_marked = |marks: &[bool], index: usize| marks.get(index) != Some(&false);
+    for (open, close) in partners.iter().enumerate() {
+        let Some(close) = *close else {
+            continue;
+        };
+        let Some(content) = items.get(open + 1..close) else {
+            continue;
+        };
+        if !is_at(&items, open, "(") {
             continue;
         }
-        let before = items[..open]
-            .iter()
-            .rev()
-            .find(|item| !matches!(item, Item::Comment(_)))
-            .and_then(Item::code);
-        let content = &items[open + 1..close];
-        let may_declare = is_argument_of_a_declaration[open]
+        let before = codes_backwards(up_to(&items, open)).next().flatten();
+        let may_declare = is_marked(&is_argument_of_a_declaration, open)
             && matches!(codes_backwards(content).next(), Some(Some(")" | "]")));
-        if is_argument_of_a_macro[open] || may_declare || holds_comma_or_fold(content) {
+        if is_marked(&is_argument_of_a_macro, open) || may_declare || holds_comma_or_fold(content) {
             continue;
         }
-        let is_inside_a_type = open > 1
-            && items[open - 1].is("(")
-            && items[open - 2].code().is_some_and(|name| {
+        let is_in_parentheses = code_before(&items, open) == Some("(");
+        let is_inside_a_type = is_in_parentheses
+            && code_before(&items, open - 1).is_some_and(|name| {
                 matches!(
                     name,
                     "decltype"
@@ -312,11 +341,13 @@ fn without_double_parentheses<'a>(style: &FormatStyle, items: Vec<Item<'a>>) -> 
         if is_inside_a_type {
             continue;
         }
-        let is_doubled = open > 0 && items[open - 1].is("(") && partners[open - 1] == close + 1;
+        let is_doubled =
+            is_in_parentheses && partners.get(open - 1).copied().flatten() == Some(close + 1);
         let is_returned = returns
             && matches!(before, Some("return" | "co_return"))
-            && items[close + 1..]
+            && items
                 .iter()
+                .skip(close + 1)
                 .find(|next| !matches!(next, Item::Comment(_)))
                 .is_some_and(|next| next.is(";"))
             && !content.is_empty()
@@ -327,30 +358,30 @@ fn without_double_parentheses<'a>(style: &FormatStyle, items: Vec<Item<'a>>) -> 
                 .and_then(Item::code)
                 .is_some_and(|next| matches!(next, ")" | "," | "}"))
             && !(holds_an_angle(content.iter().filter_map(Item::code))
-                && is_in_angles(codes_backwards(&items[..open])));
+                && is_in_angles(codes_backwards(up_to(&items, open))));
         if is_doubled || is_returned || is_argument {
-            is_dropped[open] = true;
-            is_dropped[close] = true;
+            mark(&mut is_dropped, open);
+            mark(&mut is_dropped, close);
         }
     }
     kept(items, &is_dropped)
 }
 
-fn arguments_of_declarations(items: &[Item<'_>], partners: &[usize]) -> Vec<bool> {
+fn arguments_of_declarations(items: &[Item<'_>], partners: &[Option<usize>]) -> Vec<bool> {
     let mut is_argument = vec![false; items.len()];
     for (index, item) in items.iter().enumerate().skip(2) {
-        let end = partners[index];
-        if !item.is("(") || end == usize::MAX || !names_a_variable(&items[..index]) {
+        let Some(end) = partner(partners, index)
+            .filter(|_| item.is("(") && names_a_variable(up_to(items, index)))
+        else {
             continue;
-        }
+        };
         let mut at = index + 1;
         while at < end {
-            is_argument[at] = true;
-            at = if items[at].is("(") && partners[at] != usize::MAX {
-                partners[at] + 1
-            } else {
-                at + 1
-            };
+            mark(&mut is_argument, at);
+            at = partner(partners, at)
+                .filter(|_| is_at(items, at, "("))
+                .unwrap_or(at)
+                + 1;
         }
     }
     is_argument
@@ -368,23 +399,24 @@ fn names_a_variable(items: &[Item<'_>]) -> bool {
     starts_a_declaration(codes_backwards(items))
 }
 
-fn arguments_of_macros(items: &[Item<'_>], partners: &[usize]) -> Vec<bool> {
+fn arguments_of_macros(items: &[Item<'_>], partners: &[Option<usize>]) -> Vec<bool> {
     let local: FxHashSet<&str> = items
-        .windows(2)
-        .filter(|pair| pair[1] == Item::FunctionMacro)
-        .filter_map(|pair| pair[0].code())
+        .iter()
+        .zip(items.iter().skip(1))
+        .filter(|(_, next)| **next == Item::FunctionMacro)
+        .filter_map(|(name, _)| name.code())
         .collect();
     let mut is_argument = vec![false; items.len()];
     let mut end = 0;
-    for (index, item) in items.iter().enumerate() {
-        is_argument[index] = index < end;
+    for (index, (item, is_argument)) in items.iter().zip(&mut is_argument).enumerate() {
+        *is_argument = index < end;
         if index >= end
             && item.is("(")
-            && partners[index] != usize::MAX
-            && let Some(name) = index.checked_sub(1).and_then(|at| items[at].code())
+            && let Some(close) = partner(partners, index)
+            && let Some(name) = code_before(items, index)
             && (names_a_macro(name) || local.contains(name))
         {
-            end = partners[index];
+            end = close;
         }
     }
     is_argument
@@ -401,34 +433,32 @@ fn is_deduced(deduced: &[Range<usize>], lambdas: &[Range<usize>], at: usize) -> 
     innermost(deduced).is_some_and(|start| Some(start) >= innermost(lambdas))
 }
 
-fn body_after(items: &[Item<'_>], partners: &[usize], at: usize) -> Option<Range<usize>> {
+fn body_after(items: &[Item<'_>], partners: &[Option<usize>], at: usize) -> Option<Range<usize>> {
     let open = at
         + items
             .get(at..)?
             .iter()
             .position(|item| item.is("{") || item.is(";"))?;
-    let end = partners[open];
-    (items[open].is("{") && end != usize::MAX).then_some(open..end)
+    let end = partner(partners, open)?;
+    is_at(items, open, "{").then_some(open..end)
 }
 
-fn bodies_with_their_own_results(items: &[Item<'_>], partners: &[usize]) -> Vec<Range<usize>> {
-    let starts_a_body = |index: usize| {
-        if items[index].is("struct") || items[index].is("class") || items[index].is("union") {
-            return true;
-        }
-        let open = partners[index];
-        items[index].is("]")
-            && open != usize::MAX
-            && !items[open + 1].is("[")
-            && !open
-                .checked_sub(1)
-                .and_then(|before| items[before].code())
-                .is_some_and(|before| {
+fn bodies_with_their_own_results(
+    items: &[Item<'_>],
+    partners: &[Option<usize>],
+) -> Vec<Range<usize>> {
+    let starts_a_body = |index: usize| match code_at(items, index) {
+        Some("struct" | "class" | "union") => true,
+        Some("]") => partner(partners, index).is_some_and(|open| {
+            !is_at(items, open + 1, "[")
+                && !code_before(items, open).is_some_and(|before| {
                     matches!(before, ")" | "]")
                         || starts_with_a_letter(before)
                             && before != "return"
                             && before != "co_return"
                 })
+        }),
+        _ => false,
     };
     (0..items.len())
         .filter(|&index| starts_a_body(index))
@@ -436,10 +466,10 @@ fn bodies_with_their_own_results(items: &[Item<'_>], partners: &[usize]) -> Vec<
             let mut at = index + 1;
             loop {
                 let code = items.get(at)?.code();
-                match code {
-                    Some("{") if partners[at] != usize::MAX => return Some(at..partners[at]),
-                    Some("(" | "[") if partners[at] != usize::MAX => at = partners[at] + 1,
-                    Some(";" | ")" | "]" | "}" | "{" | "=") => return None,
+                match (code, partner(partners, at)) {
+                    (Some("{"), Some(end)) => return Some(at..end),
+                    (Some("(" | "["), Some(end)) => at = end + 1,
+                    (Some(";" | ")" | "]" | "}" | "{" | "="), _) => return None,
                     _ => at += 1,
                 }
             }
@@ -461,10 +491,7 @@ fn names_of_deduced_types<'i>(items: &'i [Item<'_>]) -> FxHashSet<&'i str> {
         else {
             continue;
         };
-        if body
-            .windows(3)
-            .any(|w| w[0].is("decltype") && w[1].is("(") && w[2].is("auto"))
-        {
+        if body.windows(3).any(|words| is_deduced_type(words, 0)) {
             found.push(name);
         }
         for word in body.iter().filter_map(Item::code) {
@@ -480,35 +507,40 @@ fn names_of_deduced_types<'i>(items: &'i [Item<'_>]) -> FxHashSet<&'i str> {
     names
 }
 
-fn bodies_that_deduce_references(items: &[Item<'_>], partners: &[usize]) -> Vec<Range<usize>> {
+fn is_deduced_type(items: &[Item<'_>], at: usize) -> bool {
+    is_at(items, at, "decltype") && is_at(items, at + 1, "(") && is_at(items, at + 2, "auto")
+}
+
+fn bodies_that_deduce_references(
+    items: &[Item<'_>],
+    partners: &[Option<usize>],
+) -> Vec<Range<usize>> {
     let names = names_of_deduced_types(items);
     (0..items.len())
         .filter(|&at| {
-            items[at].is("decltype")
-                && items.get(at + 1).is_some_and(|next| next.is("("))
-                && items.get(at + 2).is_some_and(|next| next.is("auto"))
-                || items[at].code().is_some_and(|code| names.contains(code))
+            is_deduced_type(items, at)
+                || code_at(items, at).is_some_and(|code| names.contains(code))
         })
-        .filter(|&at| !is_defined(&items[..at]) && names_a_result(items, partners, at))
+        .filter(|&at| !is_defined(up_to(items, at)) && names_a_result(items, partners, at))
         .filter_map(|at| body_after(items, partners, at))
         .collect()
 }
 
-fn names_a_result(items: &[Item<'_>], partners: &[usize], at: usize) -> bool {
-    if at > 0 && items[at - 1].is("->") {
+fn names_a_result(items: &[Item<'_>], partners: &[Option<usize>], at: usize) -> bool {
+    if code_before(items, at) == Some("->") {
         return true;
     }
     let mut index = at;
     while let Some(before) = index.checked_sub(1) {
         index = before;
-        match items[index].code() {
-            Some(")" | "]" | "}") if partners[index] != usize::MAX => index = partners[index],
-            Some(";" | "{" | "}") => break,
-            Some("(") => return false,
+        match (code_at(items, index), partner(partners, index)) {
+            (Some(")" | "]" | "}"), Some(open)) => index = open,
+            (Some(";" | "{" | "}"), _) => break,
+            (Some("("), _) => return false,
             _ => {}
         }
     }
-    !is_in_angles(codes_backwards(&items[..at]))
+    !is_in_angles(codes_backwards(up_to(items, at)))
 }
 
 fn is_defined(before: &[Item<'_>]) -> bool {
@@ -540,30 +572,31 @@ fn start_of_specifiers(items: &[Item<'_>]) -> usize {
     let skip_group = |close: usize, opener: &str, closer: &str| {
         let mut depth = 0_usize;
         let mut parentheses = 0_usize;
-        for index in (0..=close).rev() {
-            if closer == ">" && items[index].is(")") {
+        for (index, item) in items.iter().enumerate().take(close + 1).rev() {
+            if closer == ">" && item.is(")") {
                 parentheses += 1;
-            } else if closer == ">" && items[index].is("(") {
+            } else if closer == ">" && item.is("(") {
                 parentheses = parentheses.saturating_sub(1);
-            } else if parentheses > 0 {
-                continue;
-            } else if items[index].is(closer) {
-                depth += 1;
-            } else if items[index].is(opener) {
-                depth -= 1;
-                if depth == 0 {
-                    return Some(index);
+            } else if parentheses == 0 {
+                if item.is(closer) {
+                    depth += 1;
+                } else if item.is(opener) {
+                    depth = depth.saturating_sub(1);
+                    if depth == 0 {
+                        return Some(index);
+                    }
+                } else if item.is(";") {
+                    return None;
                 }
-            } else if items[index].is(";") {
-                return None;
             }
         }
         None
     };
     let mut start = items.len();
-    while start > 0 {
-        let previous = start - 1;
-        match &items[previous] {
+    while let Some(previous) = start.checked_sub(1)
+        && let Some(item) = items.get(previous)
+    {
+        match item {
             Item::Comment(_) => start = previous,
             Item::Code(code) => match code.as_ref() {
                 ">" => match skip_group(previous, "<", ">") {
@@ -572,22 +605,21 @@ fn start_of_specifiers(items: &[Item<'_>]) -> usize {
                 },
                 ")" => match skip_group(previous, "(", ")") {
                     Some(open)
-                        if open > 0
-                            && matches!(
-                                items[open - 1].code(),
-                                Some(
-                                    "decltype"
-                                        | "typeof"
-                                        | "__typeof__"
-                                        | "alignas"
-                                        | "_Alignas"
-                                        | "__attribute__"
-                                        | "__declspec"
-                                        | "_BitInt"
-                                        | "_Atomic"
-                                        | "explicit"
-                                )
-                            ) =>
+                        if matches!(
+                            code_before(items, open),
+                            Some(
+                                "decltype"
+                                    | "typeof"
+                                    | "__typeof__"
+                                    | "alignas"
+                                    | "_Alignas"
+                                    | "__attribute__"
+                                    | "__declspec"
+                                    | "_BitInt"
+                                    | "_Atomic"
+                                    | "explicit"
+                            )
+                        ) =>
                     {
                         start = open;
                     }
@@ -599,7 +631,7 @@ fn start_of_specifiers(items: &[Item<'_>]) -> usize {
                     }
                     _ => break,
                 },
-                "template" if previous > 0 && items[previous - 1].is("::") => start = previous,
+                "template" if code_before(items, previous) == Some("::") => start = previous,
                 "return" | "co_return" | "co_yield" | "co_await" | "case" | "goto" | "throw"
                 | "new" | "delete" | "else" | "do" | "operator" | "sizeof" | "using"
                 | "template" => break,
@@ -703,10 +735,10 @@ fn with_sorted_attributes(items: Vec<Item<'_>>) -> Vec<Item<'_>> {
 
 fn using_declaration(items: &[Item<'_>]) -> Option<usize> {
     let end = items.iter().position(|item| item.is(";"))?;
-    let line = &items[1..end];
-    let is_plain = !line.is_empty()
-        && !line[0].is("namespace")
-        && !line[0].is("enum")
+    let line = items.get(1..end)?;
+    let is_plain = line
+        .first()
+        .is_some_and(|first| !first.is("namespace") && !first.is("enum"))
         && line.iter().all(|item| {
             item.code()
                 .is_some_and(|code| !matches!(code, "=" | "#" | "{"))
@@ -714,15 +746,16 @@ fn using_declaration(items: &[Item<'_>]) -> Option<usize> {
     is_plain.then_some(end)
 }
 
-fn with_sorted_usings(items: Vec<Item<'_>>) -> Vec<Item<'_>> {
+fn with_sorted_usings<'a>(items: &[Item<'a>]) -> Vec<Item<'a>> {
     let mut out: Vec<Item<'_>> = Vec::with_capacity(items.len());
     let mut index = 0;
-    while index < items.len() {
-        let item = &items[index];
+    while let Some(rest) = items.get(index..)
+        && let Some(item) = rest.first()
+    {
         if item.is("using")
-            && let Some(length) = using_declaration(&items[index..])
+            && let Some(length) = using_declaration(rest)
         {
-            let line = items[index..index + length]
+            let line = up_to(rest, length)
                 .iter()
                 .filter_map(Item::code)
                 .collect::<Vec<_>>()
@@ -833,7 +866,11 @@ impl Braces<'_, '_> {
 
     fn copy_directives(&mut self) {
         while self.sees("#") {
-            while self.at < self.items.len() && self.items[self.at] != Item::DirectiveEnd {
+            while self
+                .items
+                .get(self.at)
+                .is_some_and(|item| *item != Item::DirectiveEnd)
+            {
                 self.copy();
             }
             self.copy();
@@ -908,8 +945,10 @@ impl Braces<'_, '_> {
         while self.items.get(end).is_some_and(|item| item.is("["))
             && self.items.get(end + 1).is_some_and(|item| item.is("["))
         {
-            end += self.items[end..]
+            end += self
+                .items
                 .iter()
+                .skip(end)
                 .position(|item| item.is("]"))
                 .map_or(self.items.len(), |close| close + 2);
         }
