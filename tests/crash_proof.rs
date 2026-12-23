@@ -1058,7 +1058,6 @@ fn many_files() -> Vec<(String, &'static str)> {
     (0..300).map(|n| (format!("a{n}.css"), "a{b:c;}")).collect()
 }
 
-#[cfg(unix)]
 fn borrowed<'a>(files: &'a [(String, &'a str)]) -> Vec<(&'a str, &'a str)> {
     files
         .iter()
