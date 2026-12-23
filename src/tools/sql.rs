@@ -55,7 +55,6 @@ impl Reader<'_> {
         self,
         read: impl Fn(&Setup) -> Result<T>,
         failure: impl Fn(&Setup, &T) -> Option<String>,
-        same: impl Fn(&T, &T) -> bool,
     ) -> Result<(T, Option<String>)> {
         let Self {
             path,
@@ -94,8 +93,9 @@ impl Reader<'_> {
             }
         }
         let hint = template::hint(text);
-        let mut furthest: Option<((bool, usize), Settings)> = None;
-        let mut read_more = |settings: Settings, is_a_guess: bool| -> Result<Option<T>> {
+        let is_a_guess = !is_set && choices.is_empty();
+        let mut furthest: Option<(usize, Settings)> = None;
+        let mut read_more = |settings: Settings| -> Result<Option<T>> {
             let settings = config::read_more(settings);
             let setup = Setup::of(settings.clone(), text, used_for)?;
             let Some(line) = setup.unread_line(path, text)? else {
@@ -105,31 +105,27 @@ impl Reader<'_> {
             if is_refused && is_a_guess {
                 return Ok(None);
             }
-            let reached = (!is_a_guess, line);
-            if furthest.as_ref().is_none_or(|(most, _)| reached > *most) {
-                furthest = Some((reached, settings));
+            let is_further = |(most, _): &(usize, Settings)| is_a_guess && line > *most;
+            if furthest.as_ref().is_none_or(is_further) {
+                furthest = Some((line, settings));
             }
             Ok(None)
         };
         for choice in &choices {
-            if let Some(result) = read_more(chosen(choice.dialect), false)? {
+            if let Some(result) = read_more(chosen(choice.dialect))? {
                 dialect::remember(path, choice.clone());
                 return Ok((result, None));
             }
         }
-        if let Some(result) = read_more(settings.clone(), !is_set && choices.is_empty())? {
+        if let Some(result) = read_more(settings.clone())? {
             return Ok((result, None));
         }
         if !is_set && hint.is_none() {
-            let mut readers = Vec::new();
-            for dialect in dialect::others(&choices) {
-                if let Some(result) = read_more(chosen(dialect), true)? {
-                    readers.push((dialect, result));
+            for choice in dialect::others(&choices) {
+                if let Some(result) = read_more(chosen(choice.dialect))? {
+                    dialect::remember(path, choice);
+                    return Ok((result, None));
                 }
-            }
-            if let Some((choice, result)) = dialect::agreed_reading(readers, same) {
-                dialect::remember(path, choice);
-                return Ok((result, None));
             }
         }
         if let Some((_, settings)) = furthest
@@ -171,11 +167,7 @@ fn fix_text(path: &Path, text: &str, settings: Settings, used_for: Use) -> Resul
         Rewritten::Unparsed(reason) => Some(reason.clone()),
         _ => None,
     };
-    let same = |one: &Rewritten, other: &Rewritten| match (one, other) {
-        (Rewritten::Text(one), Rewritten::Text(other)) => one == other,
-        _ => false,
-    };
-    let (rewritten, failed) = reader.read(|setup| setup.fix(path, text), failure, same)?;
+    let (rewritten, failed) = reader.read(|setup| setup.fix(path, text), failure)?;
     Ok(failed.map_or(rewritten, Rewritten::Unparsed))
 }
 
@@ -396,19 +388,7 @@ fn lint_file(file: &Path, rel: &str, linted: &mut Linted) -> Result<()> {
         let failed = result.has_parse_or_templating_errors();
         failed.then(|| setup.unparsed(result))
     };
-    let same = |one: &LintedFile, other: &LintedFile| {
-        let found = |file: &LintedFile| -> Vec<_> {
-            let found = file.violations().iter();
-            found
-                .map(|found| {
-                    let place = (found.line_no, found.line_pos);
-                    (place, found.rule_code(), found.description.clone())
-                })
-                .collect()
-        };
-        found(one) == found(other)
-    };
-    let (result, failed) = reader.read(|setup| setup.lint(file, &text), failure, same)?;
+    let (result, failed) = reader.read(|setup| setup.lint(file, &text), failure)?;
     linted.failed.extend(failed.map(|reason| FileFailure {
         tool: "sqruff",
         path: rel.to_owned(),

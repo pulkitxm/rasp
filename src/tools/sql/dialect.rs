@@ -315,31 +315,17 @@ const OTHERS: &[DialectKind] = &[
     DialectKind::Db2,
 ];
 
-pub(super) fn others(tried: &[Choice]) -> impl Iterator<Item = DialectKind> {
+pub(super) fn others(tried: &[Choice]) -> impl Iterator<Item = Choice> {
     let is_tried = |dialect| tried.iter().any(|choice| choice.dialect == dialect);
+    let choice = |dialect| Choice {
+        dialect,
+        why: "the first dialect that reads them".to_owned(),
+    };
     OTHERS
         .iter()
         .copied()
         .filter(move |dialect| !is_tried(*dialect))
-}
-
-pub(super) fn agreed_reading<T>(
-    mut readers: Vec<(DialectKind, T)>,
-    same: impl Fn(&T, &T) -> bool,
-) -> Option<(Choice, T)> {
-    let votes = |(at, (_, result)): (usize, &(DialectKind, T))| {
-        let votes = readers.iter().filter(|(_, other)| same(result, other));
-        (votes.count(), std::cmp::Reverse(at))
-    };
-    let (_, std::cmp::Reverse(best)) = readers.iter().enumerate().map(votes).max()?;
-    let why = if readers.len() == 1 {
-        "no other dialect reads them"
-    } else {
-        "most dialects that read them agree"
-    };
-    let (dialect, result) = readers.swap_remove(best);
-    let why = why.to_owned();
-    Some((Choice { dialect, why }, result))
+        .map(choice)
 }
 
 pub(super) fn choices(file: &Path, text: &str) -> Vec<Choice> {

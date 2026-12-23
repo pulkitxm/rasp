@@ -1286,10 +1286,7 @@ fn equal_files_get_equal_answers_in_a_dialect_that_lacks_keywords() {
 #[test]
 fn a_dialect_that_rasp_does_not_choose_says_why() {
     let dir = project(&[
-        (
-            "mssql/a.sql",
-            "SELECT [a] FROM [t];\nrename_it 'dbo.a', 'b';\nGO\n",
-        ),
+        ("mssql/a.sql", "rename_it 'dbo.a', 'b';\nGO\n"),
         (
             "postgres/b.sql",
             "SELECT \"a\"\"b\"\nFROM t\nWHERE c @> d;\n",

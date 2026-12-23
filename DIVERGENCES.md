@@ -488,9 +488,10 @@ second reading, so its findings and its formatting stay those of sqruff.
   A command that rasp does not know, or one with SQL behind `\\`, is not left out.
 
 When that fails too, no dialect is set and the file is no template, rasp tries
-the other dialects and takes the reading that most of those which can read the
-file agree on. `tsql` is not among them, because it also reads statements that
-have no separator between them.
+the other dialects in a fixed order and takes the first that can read the file:
+`postgres`, `mysql`, `sqlite`, `sparksql`, `duckdb`, `oracle`, `bigquery`,
+`snowflake`, `clickhouse`, `db2`. `tsql` is not among them, because it also reads
+statements that have no separator between them.
 
 sqruff checks a fix by parsing the changed statement again. In the second reading
 rasp makes that check with the added rules, so such a statement is formatted too.
