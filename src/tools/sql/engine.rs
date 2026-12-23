@@ -19,7 +19,8 @@ use sqruff_lib_core::parser::segments::{ErasedSegment, Tables};
 use sqruff_lib_core::templaters::TemplatedFile;
 
 use super::fixed::UNPARSABLE;
-use super::rules::has_a_place;
+use super::rules::{explains_its_changes, has_a_place};
+use super::trail::{Fixes, Round, Trail};
 
 const PASSES_AFTER_MAIN: usize = 2;
 const ALWAYS_APART: &[&str] = &[",", ";", "(", ")", "=", "<", ">", "<=", ">=", "<>", "!="];
@@ -153,6 +154,12 @@ struct Version {
     mask: Option<IgnoreMask>,
 }
 
+struct Applied {
+    tree: ErasedSegment,
+    keeps_places: bool,
+    fixes: Option<Fixes>,
+}
+
 impl Version {
     fn new(linter: &Linter, tree: ErasedSegment, file: TemplatedFile) -> Result<Self> {
         let mask = mask(linter, &tree)?;
@@ -166,6 +173,7 @@ impl Fixer<'_> {
         tables: &Tables,
         tree: ErasedSegment,
         file: &TemplatedFile,
+        trail: &mut Trail<'_>,
     ) -> Result<ErasedSegment> {
         let mut versions: HashSet<String> = HashSet::from([tree.raw().to_string()]);
         let mut judged = vec![0; self.rules.len()];
@@ -185,12 +193,23 @@ impl Fixer<'_> {
                         continue;
                     }
                     *judged = versions.len();
-                    let next = self.apply(rule, tables, &version, is_first);
-                    let Some((tree, keeps_places)) =
-                        next.filter(|(next, _)| versions.insert(next.raw().to_string()))
+                    let next = self.apply(rule, tables, &version, is_first, trail);
+                    let Some(Applied {
+                        tree,
+                        keeps_places,
+                        fixes,
+                    }) = next.filter(|next| versions.insert(next.tree.raw().to_string()))
                     else {
                         continue;
                     };
+                    if let Some(fixes) = fixes {
+                        let round = Round {
+                            code: rule.code(),
+                            root: &version.tree,
+                            fixes,
+                        };
+                        trail.follow(round, &tree);
+                    }
                     version = if keeps_places {
                         Version { tree, ..version }
                     } else {
@@ -212,9 +231,12 @@ impl Fixer<'_> {
         tables: &Tables,
         version: &Version,
         is_first: bool,
-    ) -> Option<(ErasedSegment, bool)> {
+        trail: &mut Trail<'_>,
+    ) -> Option<Applied> {
         let Version { tree, file, mask } = version;
-        let mut edits = hashbrown::HashMap::new();
+        let mut edits = Fixes::default();
+        let mut explained = explains_its_changes(rule.code()).then(Fixes::default);
+        let changes_case = rule.code().starts_with("CP");
         let config = self.linter.config();
         crawl(
             rule,
@@ -225,9 +247,16 @@ impl Fixer<'_> {
             config,
             &mut |result| {
                 let is_masked = |mask: &IgnoreMask| mask.is_masked(&result, Some(rule), is_first);
-                if !mask.as_ref().is_some_and(is_masked) {
-                    compute_anchor_edit_info(&mut edits, result.fixes);
+                if mask.as_ref().is_some_and(is_masked) {
+                    return;
                 }
+                if changes_case {
+                    trail.read_as_keywords(&result);
+                }
+                if let Some(explained) = &mut explained {
+                    compute_anchor_edit_info(explained, result.fixes.clone());
+                }
+                compute_anchor_edit_info(&mut edits, result.fixes);
             },
         )
         .ok()?;
@@ -239,10 +268,18 @@ impl Fixer<'_> {
         let (fixed, ..) = tree.apply_fixes_with_options(&mut edits, &mut unchecked, false);
         if !fixed.get_raw_segments().iter().all(has_a_place) {
             let again = self.read(tables, &fixed).filter(|_| self.reads_again);
-            return again.map(|tree| (tree, false));
+            return again.map(|tree| Applied {
+                tree,
+                keeps_places: false,
+                fixes: explained,
+            });
         }
         let is_good = reads_the_same(tree, &fixed) || self.read(tables, &fixed).is_some();
-        is_good.then_some((fixed, true))
+        is_good.then_some(Applied {
+            tree: fixed,
+            keeps_places: true,
+            fixes: explained,
+        })
     }
 
     fn read(&self, tables: &Tables, tree: &ErasedSegment) -> Option<ErasedSegment> {

@@ -10,13 +10,16 @@ use sqruff_lib::core::rules::{
     Erased as _, ErasedRule, LintPhase, LintResult, Rule, RuleGroups, RuleSet,
 };
 use sqruff_lib_core::config::ConfigOption;
+use sqruff_lib_core::dialects::Dialect;
 use sqruff_lib_core::dialects::init::DialectKind;
 use sqruff_lib_core::dialects::syntax::{SyntaxKind, SyntaxSet};
 use sqruff_lib_core::lint_fix::LintFix;
 use sqruff_lib_core::parser::segments::{ErasedSegment, SegmentBuilder};
 
-use super::guard::Changes;
-use super::withheld::{WordsOfStatement, can_fix, is_called, is_join_word, withhold};
+use super::lexer::{Kind, Lexer, Syntax, joins_operators};
+use super::literals::Kept;
+use super::names;
+use super::withheld::{WordsOfStatement, can_fix, folds_names, is_called, is_join_word, withhold};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) struct Seen(u8);
@@ -132,64 +135,108 @@ fn see(code: &str, context: &RuleContext<'_>) {
     });
 }
 
+#[derive(Default)]
 struct Recording {
-    only_moves_text: fn(&str) -> bool,
-    changes: Changes,
     words: WordsOfStatement,
+    names: NamesOfFile,
 }
 
 thread_local! {
     static SEEN: RefCell<SeenCases> = RefCell::default();
-    static RECORDING: RefCell<Option<Recording>> = const { RefCell::new(None) };
+    static RECORDING: RefCell<Recording> = RefCell::default();
 }
 
-pub(super) fn start_recording(only_moves_text: fn(&str) -> bool) {
-    RECORDING.set(Some(Recording {
-        only_moves_text,
-        changes: Changes::default(),
-        words: WordsOfStatement::default(),
-    }));
+pub(super) fn forget_the_last_file() {
+    drop(SEEN.take());
+    drop(RECORDING.take());
 }
 
-pub(super) fn take_recorded() -> Changes {
-    RECORDING
-        .take()
-        .map_or_else(Changes::default, |recording| recording.changes)
-}
+#[derive(Default)]
+struct NamesOfFile(Option<(ErasedSegment, HashSet<u32>)>);
 
-fn record(code: &str, dialect: DialectKind, results: &[LintResult]) {
-    RECORDING.with_borrow_mut(|recording| {
-        let Some(recording) = recording
-            .as_mut()
-            .filter(|recording| !((recording.only_moves_text)(code) || code.starts_with("CP")))
-        else {
+impl NamesOfFile {
+    fn keep(&mut self, code: &str, results: &mut Vec<LintResult>, context: &RuleContext<'_>) {
+        if folds_names(context.dialect.name()) {
             return;
+        }
+        let root = context.parent_stack.first().unwrap_or(&context.segment);
+        let known = match self.0.take() {
+            Some(known) if known.0.addr() == root.addr() => known,
+            _ => (root.clone(), names_of(root, context.dialect)),
         };
-        if matches!(code, "CV01" | "ST09") {
-            for operator in results
-                .iter()
-                .flat_map(|_| ["<>", "!=", "<=", ">=", "<", ">"])
-            {
-                recording.changes.remove(dialect, operator);
-                recording.changes.add(dialect, operator);
-            }
+        let names = &self.0.insert(known).1;
+        let changes_a_name = |result: &LintResult| {
+            let mut anchors = result.fixes.iter().map(LintFix::anchor);
+            anchors.any(|anchor| names.contains(&anchor.id()))
+        };
+        if code != "CP03" && !is_in_a_call(context) {
+            return;
         }
-        for fix in results.iter().flat_map(|result| &result.fixes) {
-            let (removed, edit) = match fix {
-                LintFix::Delete { anchor } => (Some(anchor), None),
-                LintFix::Replace { anchor, edit, .. } => (Some(anchor), Some(edit)),
-                LintFix::CreateBefore { edit, .. } | LintFix::CreateAfter { edit, .. } => {
-                    (None, Some(edit))
+        if code == "CP01" {
+            results.retain(|result| !changes_a_name(result));
+        }
+        for result in results.iter_mut().filter(|result| changes_a_name(result)) {
+            result.fixes.clear();
+        }
+    }
+}
+
+fn is_in_a_call(context: &RuleContext<'_>) -> bool {
+    let mut outer = context.parent_stack.iter().rev();
+    outer
+        .find(|part| part.is_type(SyntaxKind::Bracketed))
+        .is_some_and(|_| {
+            outer
+                .next()
+                .is_some_and(|part| part.is_type(SyntaxKind::FunctionContents))
+        })
+}
+
+fn names_of(root: &ErasedSegment, dialect: &Dialect) -> HashSet<u32> {
+    let mut found = HashSet::new();
+    for syntax in Syntax::readings(dialect.name(), false) {
+        let names = names::of(root.raw(), dialect, syntax);
+        let mut at = 0;
+        for token in root.get_raw_segments() {
+            if names.contains(&at) {
+                _ = found.insert(token.id());
+            }
+            at += token.raw().len();
+        }
+    }
+    found
+}
+
+fn keep_texts(results: &mut [LintResult], dialect: DialectKind) {
+    for result in results {
+        let kept = |syntax| {
+            let removed = result.fixes.iter().filter_map(|fix| match fix {
+                LintFix::Delete { anchor } | LintFix::Replace { anchor, .. } => {
+                    Some(anchor.raw().as_str())
                 }
-            };
-            if let Some(removed) = removed {
-                recording.changes.remove(dialect, removed.raw());
-            }
-            for added in edit.into_iter().flatten() {
-                recording.changes.add(dialect, added.raw());
-            }
+                _ => None,
+            });
+            let added = result.fixes.iter().flat_map(|fix| match fix {
+                LintFix::Replace { edit, .. }
+                | LintFix::CreateBefore { edit, .. }
+                | LintFix::CreateAfter { edit, .. } => edit.as_slice(),
+                LintFix::Delete { .. } => &[],
+            });
+            Kept::of(removed, syntax)
+                .equals(&Kept::of(added.map(|part| part.raw().as_str()), syntax))
+        };
+        if !Syntax::readings(dialect, false).into_iter().all(kept) {
+            result.fixes.clear();
         }
-    });
+    }
+}
+
+pub(super) fn only_moves_text(code: &str) -> bool {
+    code.starts_with("LT") || matches!(code, "CP01" | "CP04" | "JJ01")
+}
+
+pub(super) fn explains_its_changes(code: &str) -> bool {
+    !(only_moves_text(code) || code.starts_with("CP"))
 }
 
 pub(super) static RULES: LazyLock<RuleSet> = LazyLock::new(|| {
@@ -300,7 +347,12 @@ impl Rule for Guarded {
             see(self.code(), context);
         }
         match self.code() {
-            "LT05" => keep_comments_of_statements(&mut results, &context.segment),
+            "LT05" => keep_comments_in_place(&mut results),
+            "LT10" if has_a_comment_before_its_modifier(&context.segment) => {
+                for result in &mut results {
+                    result.fixes.clear();
+                }
+            }
             "LT09" if is_one_column_with_a_comment(&context.segment) => {
                 for result in &mut results {
                     result.fixes.clear();
@@ -314,11 +366,10 @@ impl Rule for Guarded {
             return results;
         }
         RECORDING.with_borrow_mut(|recording| {
-            let mut words = WordsOfStatement::default();
-            let words = recording
-                .as_mut()
-                .map_or(&mut words, |recording| &mut recording.words);
-            withhold(self.code(), &mut results, context, words);
+            withhold(self.code(), &mut results, context, &mut recording.words);
+            if matches!(self.code(), "CP01" | "CP03" | "CP05") {
+                recording.names.keep(self.code(), &mut results, context);
+            }
         });
         for result in &mut results {
             if !result.fixes.iter().all(|fix| has_a_place(fix.anchor())) {
@@ -332,20 +383,15 @@ impl Rule for Guarded {
                 .chain(&result.anchor)
                 .any(|anchor| verbatim.contains(&anchor.id()))
         });
-        if self.code() == "LT01" {
-            let postgres = matches!(
-                context.dialect.name(),
-                DialectKind::Postgres
-                    | DialectKind::Greenplum
-                    | DialectKind::Redshift
-                    | DialectKind::Materialize
-                    | DialectKind::Duckdb
-                    | DialectKind::Vertica
-            );
+        if matches!(self.code(), "LT01" | "LT14") {
+            let postgres = joins_operators(context.dialect.name());
             let spacing = Spacing::new(&context.segment, &results, postgres);
             results.retain(|result| !result.fixes.iter().any(|fix| spacing.changes_a_token(fix)));
         }
-        record(self.code(), context.dialect.name(), &results);
+        if explains_its_changes(self.code()) {
+            keep_operators_whole(&mut results, context);
+            keep_texts(&mut results, context.dialect.name());
+        }
         results
     }
 }
@@ -412,43 +458,80 @@ fn is_one_column_with_a_comment(clause: &ErasedSegment) -> bool {
         ]) > 0
 }
 
-fn keep_comments_of_statements(results: &mut [LintResult], root: &ErasedSegment) {
-    let moved = |fix: &LintFix| matches!(fix, LintFix::Delete { anchor } if anchor.is_type(SyntaxKind::InlineComment));
-    if !results.iter().flat_map(|result| &result.fixes).any(moved) {
+fn keep_operators_whole(results: &mut [LintResult], context: &RuleContext<'_>) {
+    let adds_space = |fix: &LintFix| match fix {
+        LintFix::CreateBefore { edit, .. } | LintFix::CreateAfter { edit, .. } => {
+            edit.iter().all(ErasedSegment::is_whitespace)
+        }
+        _ => false,
+    };
+    let mut fixes = results.iter().flat_map(|result| &result.fixes);
+    if !fixes.any(adds_space) {
         return;
     }
-    let mut trailing = HashSet::new();
-    let mut ended = false;
-    for token in root.get_raw_segments() {
-        if ended && token.is_type(SyntaxKind::InlineComment) {
-            _ = trailing.insert(token.id());
+    let segment = &context.segment;
+    let inner: HashSet<usize> = Syntax::readings(context.dialect.name(), false)
+        .into_iter()
+        .flat_map(|syntax| Lexer::new(segment.raw(), syntax))
+        .filter(|token| token.kind == Kind::Symbol)
+        .flat_map(|token| token.start + 1..token.start + token.text.len())
+        .collect();
+    let mut starts = HashSet::new();
+    let mut ends = HashSet::new();
+    let mut at = 0;
+    for token in segment.get_raw_segments() {
+        if inner.contains(&at) {
+            _ = starts.insert(token.id());
         }
-        if !token.raw().trim().is_empty() {
-            ended = token.raw() == ";";
+        at += token.raw().len();
+        if inner.contains(&at) {
+            _ = ends.insert(token.id());
         }
     }
     for result in results {
-        if result
+        result.fixes.retain(|fix| {
+            let split = match fix {
+                LintFix::CreateBefore { .. } => &starts,
+                _ => &ends,
+            };
+            !(adds_space(fix) && split.contains(&fix.anchor().id()))
+        });
+    }
+}
+
+fn has_a_comment_before_its_modifier(clause: &ErasedSegment) -> bool {
+    let mut parts = clause
+        .segments()
+        .iter()
+        .take_while(|part| !part.is_type(SyntaxKind::SelectClauseModifier));
+    parts.any(ErasedSegment::is_comment)
+}
+
+fn keep_comments_in_place(results: &mut [LintResult]) {
+    for result in results {
+        let moves_a_comment = result
             .fixes
             .iter()
-            .any(|fix| moved(fix) && trailing.contains(&fix.anchor().id()))
-        {
+            .any(|fix| matches!(fix, LintFix::Delete { anchor } if anchor.is_comment()));
+        if moves_a_comment {
             result.fixes.clear();
         }
     }
 }
 
 fn verbatim_parts(context: &RuleContext<'_>) -> HashSet<u32> {
-    let kind = match context.dialect.name() {
-        DialectKind::Databricks
-        | DialectKind::Sparksql
-        | DialectKind::Hive
-        | DialectKind::Impala => SyntaxKind::SetStatement,
-        DialectKind::Exasol => SyntaxKind::ScriptContent,
+    let kinds = match context.dialect.name() {
+        DialectKind::Databricks | DialectKind::Sparksql => {
+            SyntaxSet::new(&[SyntaxKind::SetStatement, SyntaxKind::SelectHint])
+        }
+        DialectKind::Hive | DialectKind::Impala => SyntaxSet::single(SyntaxKind::SetStatement),
+        DialectKind::Exasol => SyntaxSet::single(SyntaxKind::ScriptContent),
         _ => return HashSet::new(),
     };
-    let kinds = SyntaxSet::single(kind);
-    let outer = context.parent_stack.iter().find(|part| part.is_type(kind));
+    let outer = context
+        .parent_stack
+        .iter()
+        .find(|part| kinds.contains(part.get_type()));
     outer
         .map_or_else(
             || {
@@ -530,6 +613,40 @@ impl Spacing {
         start > left.len()
     }
 
+    fn changes_a_parameter(
+        &self,
+        left: &ErasedSegment,
+        right: &ErasedSegment,
+        joins: bool,
+    ) -> bool {
+        let colon = if joins { right } else { left };
+        let Some(place) = self.places.get(&colon.id()).copied() else {
+            return false;
+        };
+        let names = |token: &ErasedSegment| {
+            let first = token.raw().chars().next();
+            first.is_some_and(|first| first.is_alphabetic() || first == '_')
+        };
+        if colon.raw() != ":" || !self.tokens.get(place + 1).is_some_and(names) {
+            return false;
+        }
+        if joins && matches!(left.raw().as_str(), "(" | "[") {
+            return false;
+        }
+        if joins && (left.is_type(SyntaxKind::Keyword) || left.is_type(SyntaxKind::BinaryOperator))
+        {
+            return true;
+        }
+        let mut before = self.tokens.iter().take(place).rev();
+        let last = before.find_map(|token| token.raw().chars().next_back());
+        let last = if joins {
+            left.raw().chars().next_back()
+        } else {
+            last
+        };
+        last.is_none_or(|last| !last.is_alphanumeric() && !"_$'\"`)]}:".contains(last))
+    }
+
     fn changes_a_token(&self, fix: &LintFix) -> bool {
         let Some(place) = self.places.get(&fix.anchor().id()).copied() else {
             return false;
@@ -558,6 +675,9 @@ impl Spacing {
             return false;
         };
         let joins = matches!(fix, LintFix::Delete { .. });
+        if self.changes_a_parameter(left, right, joins) {
+            return true;
+        }
         if self.postgres
             && !joins
             && self

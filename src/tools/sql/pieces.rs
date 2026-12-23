@@ -7,14 +7,14 @@ use rayon::prelude::*;
 use sqruff_lib::core::config::Value;
 
 use super::config::Settings;
-use super::fixed::{Fixed, Piece, Setup, Unparsed, Use, line_ending};
+use super::fixed::{Piece, Rewritten, Setup, Unparsed, Use, line_ending};
 use super::guard::Difference;
 use super::lexer::{Kind, Lexer, Syntax};
 use super::rules::Seen;
 
 const LARGEST_WHOLE: usize = 1 << 20;
 
-pub(super) fn format(path: &Path, settings: &Settings, text: &str) -> Result<Fixed> {
+pub(super) fn format(path: &Path, settings: &Settings, text: &str) -> Result<Rewritten> {
     let setup = Setup::of(settings.clone(), text, Use::Format)?;
     if !setup.formats_by_piece(text) {
         return setup.fix(path, text);
@@ -35,7 +35,7 @@ pub(super) fn format(path: &Path, settings: &Settings, text: &str) -> Result<Fix
                 return Ok(None);
             }
             let found = format(&setup, index)?;
-            if matches!(found.0, Fixed::Unparsed(_)) {
+            if matches!(found.0, Rewritten::Unparsed(_)) {
                 _ = stop.fetch_min(index, Ordering::Relaxed);
             }
             Ok(Some(found))
@@ -46,7 +46,7 @@ pub(super) fn format(path: &Path, settings: &Settings, text: &str) -> Result<Fix
     let mut results = Vec::with_capacity(formatted.len());
     for (index, found) in formatted.into_iter().enumerate() {
         match found {
-            Some((Fixed::Unparsed(unparsed), _)) if index == stop => {
+            Some((Rewritten::Unparsed(unparsed), _)) if index == stop => {
                 return not_parsed(&setup, path, text, unparsed.later(lines));
             }
             Some(found) => results.push(found),
@@ -93,29 +93,29 @@ pub(super) fn format(path: &Path, settings: &Settings, text: &str) -> Result<Fix
     let mut line = 0;
     for (piece, (result, _)) in pieces.iter().zip(results) {
         match result {
-            Fixed::Text(text) => fixed.push_str(&text),
-            Fixed::Unparsed(unparsed) => {
+            Rewritten::Text(text) => fixed.push_str(&text),
+            Rewritten::Unparsed(unparsed) => {
                 return not_parsed(&setup, path, text, unparsed.later(line));
             }
-            Fixed::Refused(difference) => {
-                return Ok(Fixed::Refused(Difference::later(difference, line)));
+            Rewritten::Refused(difference) => {
+                return Ok(Rewritten::Refused(Difference::later(difference, line)));
             }
         }
         line += lines_of(piece);
     }
-    Ok(Fixed::Text(fixed))
+    Ok(Rewritten::Text(fixed))
 }
 
 fn lines_of(text: &str) -> usize {
     memchr::memchr_iter(b'\n', text.as_bytes()).count()
 }
 
-fn not_parsed(setup: &Setup, path: &Path, text: &str, piece: Unparsed) -> Result<Fixed> {
+fn not_parsed(setup: &Setup, path: &Path, text: &str, piece: Unparsed) -> Result<Rewritten> {
     if text.len() > LARGEST_WHOLE || piece.too_large {
-        return Ok(Fixed::Unparsed(piece));
+        return Ok(Rewritten::Unparsed(piece));
     }
     Ok(match setup.fix(path, text)? {
-        Fixed::Unparsed(whole) if !whole.has_line() => Fixed::Unparsed(piece),
+        Rewritten::Unparsed(whole) if !whole.has_line() => Rewritten::Unparsed(piece),
         whole => whole,
     })
 }

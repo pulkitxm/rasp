@@ -1,41 +1,11 @@
-use std::collections::{BTreeMap, VecDeque};
+use std::collections::VecDeque;
 use std::fmt;
 
-use hashbrown::HashSet;
+use hashbrown::{HashMap, HashSet};
 use sqruff_lib_core::dialects::Dialect;
-use sqruff_lib_core::dialects::init::DialectKind;
 
 use super::lexer::{Kind, Lexer, NESTED_TYPES, Syntax, Token};
-
-#[derive(Debug, Clone, Default)]
-pub(super) struct Changes {
-    added: BTreeMap<String, usize>,
-    removed: BTreeMap<String, usize>,
-}
-
-fn key(text: &str) -> String {
-    text.replace("\r\n", "\n").to_lowercase()
-}
-
-impl Changes {
-    fn count(tokens: &mut BTreeMap<String, usize>, dialect: DialectKind, text: &str) {
-        for token in Lexer::new(text, Syntax::new(dialect, false)) {
-            *tokens.entry(key(token.text)).or_default() += 1;
-        }
-    }
-
-    pub(super) fn add(&mut self, dialect: DialectKind, text: &str) {
-        Self::count(&mut self.added, dialect, text);
-    }
-
-    pub(super) fn remove(&mut self, dialect: DialectKind, text: &str) {
-        Self::count(&mut self.removed, dialect, text);
-    }
-
-    fn is_empty(&self) -> bool {
-        self.added.is_empty() && self.removed.is_empty()
-    }
-}
+use super::names::Names;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub(super) enum Case {
@@ -47,9 +17,8 @@ pub(super) enum Case {
 pub(super) struct Allowed<'a> {
     pub(super) dialect: &'a Dialect,
     pub(super) case: Case,
-    pub(super) comments_leave_statements: bool,
     pub(super) placeholders: bool,
-    pub(super) changes: Changes,
+    pub(super) keywords: Option<&'a HashSet<String>>,
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -109,17 +78,82 @@ fn difference(source: &str, before: Option<Token<'_>>, after: Option<Token<'_>>)
     }
 }
 
-pub(super) fn compare(before: &str, after: &str, allowed: &Allowed<'_>) -> Result<(), Difference> {
-    let keywords = Keywords::new(allowed.dialect);
+pub(super) fn merged(text: &str, token: Token<'_>) -> Difference {
+    let mut found = difference(text, Some(token), None);
+    found.after = found.before.take();
+    found
+}
+
+fn operator<'a>(code: &str, token: &Token<'a>) -> Option<&'a str> {
+    let text = token.text;
+    let is_operator = token.kind == Kind::Symbol && !"()[]{},;.".contains(text);
+    is_operator.then_some(match (code, text) {
+        ("CV01", "!=") => "<>",
+        ("ST09", ">") => "<",
+        ("ST09", ">=") => "<=",
+        _ => text,
+    })
+}
+
+pub(super) fn keeps_operators(
+    code: &str,
+    before: &str,
+    after: &str,
+    allowed: &Allowed<'_>,
+) -> Result<(), Difference> {
+    let ignored = match code {
+        "CV04" => "*",
+        "CV11" => "::",
+        _ => "",
+    };
+    for syntax in readings(before, allowed) {
+        if let Some(token) = operator_only_in(before, after, syntax, code, ignored) {
+            return Err(difference(before, Some(token), None));
+        }
+        if let Some(token) = operator_only_in(after, before, syntax, code, ignored) {
+            return Err(merged(after, token));
+        }
+    }
+    Ok(())
+}
+
+fn operator_only_in<'a>(
+    text: &'a str,
+    other: &str,
+    syntax: Syntax,
+    code: &str,
+    ignored: &str,
+) -> Option<Token<'a>> {
+    let mut left: HashMap<&str, usize> = HashMap::new();
+    for token in Lexer::new(other, syntax) {
+        if let Some(found) = operator(code, &token) {
+            *left.entry(found).or_default() += 1;
+        }
+    }
+    Lexer::new(text, syntax).find(|token| {
+        let Some(found) = operator(code, token).filter(|found| *found != ignored) else {
+            return false;
+        };
+        match left.get_mut(found) {
+            Some(count) if *count > 0 => {
+                *count -= 1;
+                false
+            }
+            _ => true,
+        }
+    })
+}
+
+pub(super) fn readings(text: &str, allowed: &Allowed<'_>) -> Vec<Syntax> {
     let mut readings = Syntax::readings(allowed.dialect.name(), allowed.placeholders);
-    if !before.contains('\\') {
+    if !text.contains('\\') {
         readings.truncate(1);
     }
     if readings.len() > 1 {
         let clear: Vec<_> = readings
             .iter()
             .copied()
-            .filter(|syntax| reads_clearly(before, *syntax))
+            .filter(|syntax| reads_clearly(text, *syntax))
             .collect();
         if clear.is_empty() {
             readings.truncate(1);
@@ -128,8 +162,38 @@ pub(super) fn compare(before: &str, after: &str, allowed: &Allowed<'_>) -> Resul
         }
     }
     readings
+}
+
+pub(super) fn compare(before: &str, after: &str, allowed: &Allowed<'_>) -> Result<(), Difference> {
+    let keywords = Keywords::new(allowed.dialect);
+    readings(before, allowed)
         .into_iter()
         .try_for_each(|syntax| compare_reading(before, after, syntax, allowed, &keywords))
+}
+
+pub(super) fn keeps_line_ends(
+    before: &str,
+    after: &str,
+    allowed: &Allowed<'_>,
+) -> Result<(), Difference> {
+    if !before.contains('\r') {
+        return Ok(());
+    }
+    let ends = |text| {
+        let mut ends = Vec::new();
+        for syntax in readings(text, allowed) {
+            for token in Lexer::new(text, syntax).filter(|token| token.kind != Kind::Comment) {
+                let parts = token.text.split('\n').rev().skip(1);
+                ends.extend(parts.map(|line| line.ends_with('\r')));
+            }
+        }
+        ends
+    };
+    if ends(before) == ends(after) {
+        Ok(())
+    } else {
+        Err(difference(before, None, None))
+    }
 }
 
 fn reads_clearly(text: &str, syntax: Syntax) -> bool {
@@ -210,24 +274,22 @@ enum Gap {
     Line,
 }
 
-#[derive(Clone, Copy)]
+#[derive(Clone)]
 struct Step<'a> {
     token: Token<'a>,
     gap: Gap,
     after_string: bool,
-    boundary: bool,
     called: bool,
+    comments: Vec<Token<'a>>,
 }
 
 struct Side<'a> {
     text: &'a str,
     lexer: Lexer<'a>,
-    ahead: VecDeque<(Step<'a>, usize)>,
-    comments: VecDeque<Token<'a>>,
-    seen: usize,
-    compared: usize,
     end: usize,
     string: bool,
+    comments: Vec<Token<'a>>,
+    owed: VecDeque<Token<'a>>,
 }
 
 impl<'a> Side<'a> {
@@ -235,60 +297,44 @@ impl<'a> Side<'a> {
         Self {
             text,
             lexer: Lexer::new(text, syntax),
-            ahead: VecDeque::new(),
-            comments: VecDeque::new(),
-            seen: 0,
-            compared: 0,
             end: 0,
             string: false,
+            comments: Vec::new(),
+            owed: VecDeque::new(),
         }
     }
 
-    fn read(&mut self) -> Option<Step<'a>> {
+    fn next(&mut self) -> Option<Step<'a>> {
+        let mut gap = Gap::None;
         loop {
-            let token = self.lexer.next()?;
+            let token = self.lexer.next();
+            let start = token.map_or(self.text.len(), |token| token.start);
+            let space = self.text.get(self.end..start).unwrap_or("");
+            if space.contains(['\n', '\r']) {
+                gap = Gap::Line;
+            } else if gap == Gap::None && !space.is_empty() {
+                gap = Gap::Space;
+            }
+            let token = token?;
+            self.end = token.start + token.text.len();
             if token.kind == Kind::Comment {
-                self.comments.push_back(token);
-                self.seen += 1;
+                self.comments.push(token);
+                if gap == Gap::None {
+                    gap = Gap::Space;
+                }
                 continue;
             }
-            let gap = self.text.get(self.end..token.start).unwrap_or("");
             let quoted = token.kind == Kind::Quoted;
-            self.end = token.start + token.text.len();
             let step = Step {
                 token,
-                gap: if gap.is_empty() {
-                    Gap::None
-                } else if gap.contains(['\n', '\r']) {
-                    Gap::Line
-                } else {
-                    Gap::Space
-                },
+                gap,
                 after_string: self.string && quoted && token.text.starts_with('\''),
-                boundary: self.lexer.between_statements(),
                 called: self.text.get(self.end..).is_some_and(is_before_a_bracket),
+                comments: std::mem::take(&mut self.comments),
             };
             self.string = quoted && token.text.ends_with('\'');
             return Some(step);
         }
-    }
-
-    fn peek(&mut self, place: usize) -> Option<Step<'a>> {
-        while self.ahead.len() <= place {
-            let step = self.read()?;
-            self.ahead.push_back((step, self.seen));
-        }
-        self.ahead.get(place).map(|(step, _)| *step)
-    }
-
-    fn comments_until(&mut self, seen: usize) -> Vec<Token<'a>> {
-        let count = seen - self.compared;
-        self.compared = seen;
-        self.comments.drain(..count).collect()
-    }
-
-    fn comments_so_far(&self) -> usize {
-        self.ahead.front().map_or(self.seen, |(_, seen)| *seen)
     }
 }
 
@@ -344,130 +390,6 @@ const CALLS: &[&str] = &[
     "variance",
 ];
 
-const MOST_AHEAD: usize = 4096;
-const MOST_TRIES: usize = 4_000_000;
-
-struct Edits<'a> {
-    changes: &'a Changes,
-    removed: BTreeMap<String, usize>,
-    added: BTreeMap<String, usize>,
-    strings: BTreeMap<String, isize>,
-    tries: usize,
-}
-
-fn string_content(token: &Token<'_>) -> Option<String> {
-    let text = token.text;
-    let quote = text.chars().last().filter(|quote| "'\"".contains(*quote))?;
-    let (_, inner) = text.split_once(quote)?;
-    (token.kind == Kind::Quoted).then(|| {
-        inner
-            .chars()
-            .filter(|letter| !"\\'\"".contains(*letter))
-            .collect()
-    })
-}
-
-impl<'a> Edits<'a> {
-    const fn new(changes: &'a Changes) -> Self {
-        Self {
-            changes,
-            removed: BTreeMap::new(),
-            added: BTreeMap::new(),
-            strings: BTreeMap::new(),
-            tries: 0,
-        }
-    }
-
-    fn left(
-        most: &BTreeMap<String, usize>,
-        used: &BTreeMap<String, usize>,
-        token: &Token<'_>,
-    ) -> bool {
-        let text = key(token.text);
-        most.get(&text)
-            .is_some_and(|most| used.get(&text).is_none_or(|used| used < most))
-    }
-
-    fn may_go(&self, token: &Token<'_>) -> bool {
-        Self::left(&self.changes.removed, &self.removed, token)
-    }
-
-    fn may_come(&self, token: &Token<'_>) -> bool {
-        Self::left(&self.changes.added, &self.added, token)
-    }
-
-    fn remove(&mut self, token: &Token<'_>) -> bool {
-        let fine = self.may_go(token);
-        *self.removed.entry(key(token.text)).or_default() += 1;
-        if token.text.ends_with('\'')
-            && let Some(content) = string_content(token)
-        {
-            *self.strings.entry(content).or_default() -= 1;
-        }
-        fine
-    }
-
-    fn add(&mut self, token: &Token<'_>) -> bool {
-        let fine = self.may_come(token);
-        *self.added.entry(key(token.text)).or_default() += 1;
-        if let Some(content) = string_content(token) {
-            *self.strings.entry(content).or_default() += 1;
-        }
-        fine
-    }
-
-    fn keeps_strings(&self) -> bool {
-        self.strings.values().all(|count| *count >= 0)
-    }
-
-    fn find(
-        &mut self,
-        old: &mut Side<'_>,
-        new: &mut Side<'_>,
-        same: impl Fn(&Token<'_>, &Token<'_>) -> bool,
-    ) -> Option<(usize, usize)> {
-        let (mut gone, mut come) = (0, 0);
-        for total in 1..MOST_AHEAD {
-            if gone + 1 == total && old.peek(gone).is_some_and(|step| self.may_go(&step.token)) {
-                gone = total;
-            }
-            if come + 1 == total
-                && new
-                    .peek(come)
-                    .is_some_and(|step| self.may_come(&step.token))
-            {
-                come = total;
-            }
-            if gone + come < total {
-                return None;
-            }
-            for removed in total.saturating_sub(come)..=total.min(gone) {
-                self.tries += 1;
-                if self.tries > MOST_TRIES {
-                    return None;
-                }
-                let added = total - removed;
-                let agree = |old: Option<Step<'_>>, new: Option<Step<'_>>| match (old, new) {
-                    (Some(old), Some(new)) => same(&old.token, &new.token),
-                    (None, None) => true,
-                    _ => false,
-                };
-                if !agree(old.peek(removed), new.peek(added)) {
-                    continue;
-                }
-                let (left, right) = (old.peek(removed + 1), new.peek(added + 1));
-                if agree(left, right)
-                    || left.is_some_and(|step| self.may_go(&step.token))
-                    || right.is_some_and(|step| self.may_come(&step.token))
-                {
-                    return Some((removed, added));
-                }
-            }
-        }
-        None
-    }
-}
-
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Before {
     Table,
@@ -501,8 +423,9 @@ impl Before {
 }
 
 fn keeps_its_place(left: &Step<'_>, right: &Step<'_>, before: Before) -> bool {
-    let joins_strings =
-        left.after_string && right.after_string && left.gap == Gap::Line && right.gap != Gap::Line;
+    let joins_strings = left.after_string
+        && right.after_string
+        && (left.gap == Gap::Line) != (right.gap == Gap::Line);
     let glued = (left.gap == Gap::None, right.gap == Gap::None);
     let moves_bracket = left.token.text == "("
         && match before {
@@ -511,14 +434,6 @@ fn keeps_its_place(left: &Step<'_>, right: &Step<'_>, before: Before) -> bool {
             Before::Table | Before::Other => false,
         };
     !joins_strings && !moves_bracket
-}
-
-fn depth(token: &str) -> i32 {
-    match token {
-        "(" | "[" => 1,
-        ")" | "]" => -1,
-        _ => 0,
-    }
 }
 
 fn compare_reading(
@@ -530,70 +445,51 @@ fn compare_reading(
 ) -> Result<(), Difference> {
     let mut old = Side::new(before, syntax);
     let mut new = Side::new(after, syntax);
-    let mut edits = Edits::new(&allowed.changes);
     let mut place = Before::Other;
-    let mut brackets = 0_i32;
-    let mut unbalanced = None;
+    let mut names = Names::new(allowed.dialect);
+    let mut changed = None;
     loop {
-        let (left, right) = (old.peek(0), new.peek(0));
-        let same = match (&left, &right) {
-            (None, None) => break,
-            (Some(left), Some(right)) => {
-                same_token(left, right, allowed, keywords, syntax)
-                    && keeps_its_place(left, right, place)
-            }
-            _ => false,
-        };
-        let failed = || {
-            difference(
-                before,
-                left.map(|step| step.token),
-                right.map(|step| step.token),
-            )
-        };
-        if !same {
-            if allowed.changes.is_empty() {
-                return Err(failed());
-            }
-            let alike = |left: &Token<'_>, right: &Token<'_>| {
-                left.kind == right.kind && left.text.to_lowercase() == right.text.to_lowercase()
-            };
-            let (gone, come) = edits.find(&mut old, &mut new, alike).ok_or_else(failed)?;
-            for (step, _) in old.ahead.drain(..gone) {
-                if !edits.remove(&step.token) {
-                    return Err(failed());
-                }
-                brackets -= depth(step.token.text);
-            }
-            for (step, _) in new.ahead.drain(..come) {
-                if !edits.add(&step.token) {
-                    return Err(failed());
-                }
-                brackets += depth(step.token.text);
-            }
-            if brackets == 0 {
-                unbalanced = None;
-            } else if unbalanced.is_none() {
-                unbalanced = Some(failed());
-            }
-            place = Before::Other;
-            continue;
+        let (left, right) = (old.next(), new.next());
+        if let Some(name) = names.follow(left.as_ref().map(|step| step.token))
+            && let Some(other) = changed.take()
+            && allowed
+                .keywords
+                .is_some_and(|known| !known.contains(&name.text.to_lowercase()))
+        {
+            return Err(difference(before, Some(name), Some(other)));
         }
-        let Some(left) = left else { break };
+        let (left, right) = match (left, right) {
+            (None, None) => {
+                let (last, end) = (
+                    std::mem::take(&mut old.comments),
+                    std::mem::take(&mut new.comments),
+                );
+                return same_comments(&mut old, last, &mut new, end, None);
+            }
+            (Some(left), Some(right))
+                if same_token(&left, &right, allowed, keywords, syntax)
+                    && keeps_its_place(&left, &right, place) =>
+            {
+                (left, right)
+            }
+            (left, right) => {
+                return Err(difference(
+                    before,
+                    left.map(|step| step.token),
+                    right.map(|step| step.token),
+                ));
+            }
+        };
+        changed = (left.token.text != right.token.text).then_some(right.token);
         place = place.next(&left.token, syntax);
-        if left.boundary && !allowed.comments_leave_statements {
-            let (old_seen, new_seen) = (old.comments_so_far(), new.comments_so_far());
-            same_comments(before, &mut old, old_seen, &mut new, new_seen)?;
-        }
-        _ = old.ahead.pop_front();
-        _ = new.ahead.pop_front();
+        same_comments(
+            &mut old,
+            left.comments,
+            &mut new,
+            right.comments,
+            Some(&left.token),
+        )?;
     }
-    let (old_seen, new_seen) = (old.seen, new.seen);
-    same_comments(before, &mut old, old_seen, &mut new, new_seen)?;
-    if !edits.keeps_strings() {
-        return Err(difference(before, None, None));
-    }
-    unbalanced.map_or(Ok(()), Err)
 }
 
 pub(super) const TYPES: &[&str] = &[
@@ -681,7 +577,7 @@ const CLICKHOUSE_KEYWORDS_BEFORE_BRACKETS: &[&str] = &[
 
 pub(super) fn is_clickhouse_name(word: &str, called: bool) -> bool {
     let among = |names: &[&str]| names.iter().any(|name| word.eq_ignore_ascii_case(name));
-    among(NESTED_TYPES)
+    (among(NESTED_TYPES) && !among(&["table"]))
         || (!called && among(TYPES) && !among(&["date", "time", "timestamp"]))
         || (called && !among(CLICKHOUSE_KEYWORDS_BEFORE_BRACKETS))
 }
@@ -730,10 +626,6 @@ fn same_token(
             left.text.eq_ignore_ascii_case(right.text)
                 && may_change_case(left_step, allowed, keywords, syntax)
         }
-        Kind::Raw if left.text.starts_with("/*+") => {
-            let (old, new) = (tightened(left.text), tightened(right.text));
-            old == new || (allowed.case != Case::Keywords && old.eq_ignore_ascii_case(&new))
-        }
         Kind::Raw => {
             let word = left.text.split_whitespace().next().unwrap_or("");
             word.eq_ignore_ascii_case("go") && same_letters()
@@ -757,24 +649,6 @@ fn same_token(
         }
         _ => false,
     }
-}
-
-fn tightened(text: &str) -> String {
-    let word = |letter: char| letter.is_alphanumeric() || letter == '_';
-    let mut out = String::with_capacity(text.len());
-    let mut spaced = false;
-    for letter in text.chars() {
-        if letter.is_whitespace() {
-            spaced = true;
-            continue;
-        }
-        if spaced && word(letter) && out.ends_with(word) {
-            out.push(' ');
-        }
-        spaced = false;
-        out.push(letter);
-    }
-    out
 }
 
 fn without_tag_padding(text: &str) -> String {
@@ -815,41 +689,61 @@ fn lines<'a>(comment: &Token<'a>) -> impl Iterator<Item = &'a str> + use<'a> {
         .filter(|line| !line.is_empty())
 }
 
-fn same_comments(
-    source: &str,
-    old: &mut Side<'_>,
-    old_seen: usize,
-    new: &mut Side<'_>,
-    new_seen: usize,
+fn is_separator(token: &Token<'_>) -> bool {
+    match token.kind {
+        Kind::Symbol => !matches!(token.text, "(" | ")" | "[" | "]" | "{" | "}" | ";" | "."),
+        Kind::Word => ["and", "or"]
+            .iter()
+            .any(|word| token.text.eq_ignore_ascii_case(word)),
+        _ => false,
+    }
+}
+
+fn same_comments<'a>(
+    old: &mut Side<'a>,
+    before: Vec<Token<'a>>,
+    new: &mut Side<'a>,
+    after: Vec<Token<'a>>,
+    next: Option<&Token<'a>>,
 ) -> Result<(), Difference> {
-    let before = old.comments_until(old_seen);
-    let after = new.comments_until(new_seen);
+    if before.is_empty() && after.is_empty() && old.owed.is_empty() && new.owed.is_empty() {
+        return Ok(());
+    }
     let equal = |left: &Token<'_>, right: &Token<'_>| {
         left.text == right.text || lines(left).eq(lines(right))
     };
-    if before.len() == after.len() && before.iter().zip(&after).all(|(a, b)| equal(a, b)) {
+    let owed = (old.owed.len(), new.owed.len());
+    old.owed.extend(before);
+    new.owed.extend(after);
+    let mut matched = 0;
+    while let (Some(left), Some(right)) = (old.owed.front(), new.owed.front()) {
+        if !equal(left, right) {
+            break;
+        }
+        matched += 1;
+        _ = old.owed.pop_front();
+        _ = new.owed.pop_front();
+    }
+    let settled = matched >= owed.0 && matched >= owed.1;
+    let left_over = old.owed.is_empty() && new.owed.is_empty();
+    let one_side = old.owed.is_empty() || new.owed.is_empty();
+    if settled && (left_over || (one_side && next.is_some_and(is_separator))) {
         return Ok(());
     }
-    let mut counts: BTreeMap<Vec<&str>, isize> = BTreeMap::new();
-    for comment in &after {
-        *counts.entry(lines(comment).collect()).or_default() += 1;
-    }
-    for comment in &before {
-        let count = counts.entry(lines(comment).collect()).or_default();
-        *count -= 1;
-        if *count < 0 {
-            return Err(difference(source, Some(*comment), None));
+    let (lost, found) = (old.owed.front().copied(), new.owed.front().copied());
+    let elsewhere = |text: &str, comment: Token<'_>| text.contains(comment.text.trim());
+    Err(match (lost, found) {
+        (Some(lost), _) => {
+            let moved = elsewhere(new.text, lost).then_some(lost);
+            difference(old.text, Some(lost), moved)
         }
-    }
-    let extra = after.iter().find(|comment| {
-        counts
-            .get(&lines(comment).collect::<Vec<_>>())
-            .is_some_and(|count| *count > 0)
-    });
-    extra.map_or(Ok(()), |comment| {
-        let mut found = difference(source, before.first().copied(), Some(*comment));
-        found.before = None;
-        Err(found)
+        (None, Some(found)) => {
+            let place = next.copied().filter(|_| !elsewhere(old.text, found));
+            let mut result = difference(old.text, place.or_else(|| next.copied()), Some(found));
+            result.before = elsewhere(old.text, found).then(|| shown(found.text));
+            result
+        }
+        (None, None) => difference(old.text, next.copied(), None),
     })
 }
 

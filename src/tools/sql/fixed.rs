@@ -14,11 +14,12 @@ use sqruff_lib_core::parser::segments::Tables;
 
 use super::config::{self, Settings};
 use super::engine::{self, Fixer};
-use super::guard::{self, Allowed, Case, Changes, Difference};
+use super::guard::{self, Allowed, Case, Difference};
 use super::lexer::Syntax;
 use super::rows;
-use super::rules::{self, SeenCases};
+use super::rules::{self, SeenCases, only_moves_text};
 use super::shapes::Shapes;
+use super::trail::Trail;
 use super::withheld::never_changes_case;
 
 pub(super) const UNPARSABLE: &str = "Unparsable section";
@@ -58,7 +59,7 @@ impl std::fmt::Display for Unparsed {
     }
 }
 
-pub(super) enum Fixed {
+pub(super) enum Rewritten {
     Text(String),
     Unparsed(Unparsed),
     Refused(Difference),
@@ -73,7 +74,6 @@ pub(super) struct Setup {
     no_grammar: Dialect,
     config: FluffConfig,
     case: Case,
-    comments_leave_statements: bool,
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -117,10 +117,6 @@ impl Independent {
             by_row: !aligns && commas.is_none_or(|commas| commas == "trailing"),
         }
     }
-}
-
-fn only_moves_text(code: &str) -> bool {
-    code.starts_with("LT") || matches!(code, "CP01" | "CP04" | "JJ01")
 }
 
 fn allowed_case(codes: &[&str], dialect: DialectKind) -> Case {
@@ -222,7 +218,6 @@ impl Setup {
             ),
             layout: Independent::of(&config),
             case: allowed_case(&codes, config.dialect_kind()),
-            comments_leave_statements: codes.contains(&"CV06"),
             rules: linter
                 .rules()
                 .map_err(|error| anyhow!("{}", error.value))?
@@ -266,7 +261,7 @@ impl Setup {
             && !(self.syntax().is_ambiguous() && text.contains('\\'))
     }
 
-    fn fix_and_look(&self, path: &Path, piece: Piece<'_>) -> Result<(Fixed, SeenCases)> {
+    fn fix_and_look(&self, path: &Path, piece: Piece<'_>) -> Result<(Rewritten, SeenCases)> {
         let Piece { text, last, ending } = piece;
         let body = text.trim_end_matches(['\r', '\n']);
         let gap = text.get(body.len()..).unwrap_or("");
@@ -276,10 +271,10 @@ impl Setup {
         } else {
             text.to_owned()
         };
-        let fixed = match self.fix_with(path, &shown, ending)? {
-            Fixed::Text(mut text) if ended => {
+        let fixed = match self.fix_with(path, &shown, ending, |fixed| fixed)? {
+            Rewritten::Text(mut text) if ended => {
                 text.push_str(gap.get(ending.len()..).unwrap_or(""));
-                Fixed::Text(text)
+                Rewritten::Text(text)
             }
             other => other,
         };
@@ -290,7 +285,7 @@ impl Setup {
         &self,
         path: &Path,
         piece: Piece<'_>,
-    ) -> Result<(Fixed, SeenCases)> {
+    ) -> Result<(Rewritten, SeenCases)> {
         if !self.layout.by_shape || (piece.last && !ends_with_one_line_end(piece.text)) {
             return self.fix_and_look(path, piece);
         }
@@ -309,7 +304,7 @@ impl Setup {
             let one = |text: &str| {
                 self.shapes.format(text, syntax, &is_text, |text| {
                     Ok(match run(text)? {
-                        (Fixed::Text(text), seen) => Some((text, seen)),
+                        (Rewritten::Text(text), seen) => Some((text, seen)),
                         _ => None,
                     })
                 })
@@ -317,13 +312,13 @@ impl Setup {
             if let Some((text, seen)) = rows::format(piece.text, syntax, limit, one)?
                 && same_code(self, piece.text, &text).is_ok()
             {
-                return Ok((Fixed::Text(text), seen));
+                return Ok((Rewritten::Text(text), seen));
             }
         }
         let mut other = None;
         let found = self.shapes.format(piece.text, syntax, &is_text, |text| {
             Ok(match run(text)? {
-                (Fixed::Text(text), seen) => Some((text, seen)),
+                (Rewritten::Text(text), seen) => Some((text, seen)),
                 found => {
                     other = Some(found);
                     None
@@ -333,7 +328,7 @@ impl Setup {
         match (found, other) {
             (_, Some(other)) => Ok(other),
             (Some((text, seen)), _) if same_code(self, piece.text, &text).is_ok() => {
-                Ok((Fixed::Text(text), seen))
+                Ok((Rewritten::Text(text), seen))
             }
             _ => self.fix_and_look(path, piece),
         }
@@ -388,8 +383,7 @@ impl Setup {
             .linter
             .render_string(text, name.clone(), &self.config)
             .map_err(|error| anyhow!("{}", error.value))?;
-        drop(rules::take_seen());
-        rules::start_recording(only_moves_text);
+        rules::forget_the_last_file();
         Ok(engine::parse(
             &self.linter,
             &self.dialect,
@@ -408,22 +402,29 @@ impl Setup {
             && (endings == 0 || (endings == pairs && count(b'\n') == pairs))
     }
 
-    pub(super) fn fix(&self, path: &Path, source: &str) -> Result<Fixed> {
-        self.fix_with(path, source, line_ending(source))
+    pub(super) fn fix(&self, path: &Path, source: &str) -> Result<Rewritten> {
+        self.fix_with(path, source, line_ending(source), |fixed| fixed)
     }
 
-    fn fix_with(&self, path: &Path, source: &str, ending: &'static str) -> Result<Fixed> {
+    fn fix_with(
+        &self,
+        path: &Path,
+        source: &str,
+        ending: &'static str,
+        change: impl FnOnce(String) -> String,
+    ) -> Result<Rewritten> {
         let text = source.strip_prefix(BYTE_ORDER_MARK).unwrap_or(source);
         let mark = source.get(..source.len() - text.len()).unwrap_or("");
         let tables = Tables::default();
         let parsed = self.parse(&tables, path, text)?;
         let Some(tree) = parsed.tree.filter(|_| parsed.violations.is_empty()) else {
-            return Ok(Fixed::Unparsed(self.unparsed(&parsed.violations)));
+            return Ok(Rewritten::Unparsed(self.unparsed(&parsed.violations)));
         };
         let file = parsed.templated_file;
         let is_raw = self.has_raw_text(text);
-        let tree = self.fixer(is_raw).fix(&tables, tree, &file)?;
-        let changes = rules::take_recorded();
+        let dialect = self.config.get_dialect();
+        let mut trail = Trail::new(text, dialect, self.case, self.placeholders());
+        let tree = self.fixer(is_raw).fix(&tables, tree, &file, &mut trail)?;
         let fixed = if is_raw {
             tree.raw().replace('\n', ending)
         } else {
@@ -433,20 +434,13 @@ impl Setup {
                 LintedFile::new(parsed.filename, patches, file, map, Vec::new(), false, None);
             patched(text, &file)
         };
-        let fixed = [mark, &fixed].concat();
-        if fixed == source {
-            return Ok(Fixed::Text(fixed));
+        let fixed = change(fixed);
+        if fixed == text {
+            return Ok(Rewritten::Text(source.to_owned()));
         }
-        let allowed = Allowed {
-            dialect: self.config.get_dialect(),
-            case: self.case,
-            comments_leave_statements: self.comments_leave_statements,
-            placeholders: self.placeholders(),
-            changes,
-        };
-        Ok(match guard::compare(source, &fixed, &allowed) {
-            Ok(()) => Fixed::Text(fixed),
-            Err(difference) => Fixed::Refused(difference),
+        Ok(match trail.finish(&fixed) {
+            Ok(()) => Rewritten::Text([mark, &fixed].concat()),
+            Err(difference) => Rewritten::Refused(difference),
         })
     }
 }
@@ -488,9 +482,11 @@ pub(super) fn same_code(setup: &Setup, before: &str, after: &str) -> Result<(), 
         &Allowed {
             dialect: setup.config.get_dialect(),
             case: Case::Keywords,
-            comments_leave_statements: false,
             placeholders: setup.placeholders(),
-            changes: Changes::default(),
+            keywords: None,
         },
     )
 }
+
+#[cfg(test)]
+mod tests;

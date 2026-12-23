@@ -302,6 +302,16 @@ fn not_emptied(text: &str, formatted: String) -> Result<String> {
 }
 
 #[cfg(feature = "sql")]
+pub(crate) fn is_refused_fix(error: &anyhow::Error) -> bool {
+    error.is::<sql::RefusedFix>()
+}
+
+#[cfg(not(feature = "sql"))]
+pub(crate) const fn is_refused_fix(_: &anyhow::Error) -> bool {
+    false
+}
+
+#[cfg(feature = "sql")]
 pub(crate) fn keeps_code(path: &Path, before: &str, after: &str) -> bool {
     !sql::is_sql(&path.to_string_lossy()) || sql::keeps_code(path, before, after).unwrap_or(false)
 }
@@ -1032,7 +1042,7 @@ pub(crate) fn lint(
     }
     let broken: Vec<Linter> = failures.iter().map(|(linter, _)| *linter).collect();
     for (linter, error) in unfixed {
-        if error.is::<engine::Unsaved>() {
+        if error.is::<engine::Unsaved>() || is_refused_fix(&error) {
             failures.push((linter, error));
             continue;
         }

@@ -199,7 +199,7 @@ fn size(text: &str) -> u32 {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Item {
-    Fixed {
+    Rewritten {
         letters: u32,
         bytes: u32,
         solid: bool,
@@ -267,7 +267,7 @@ impl Template {
                     first.len_utf8()
                 };
                 let (piece, others) = rest.split_at(end);
-                self.items.push(Item::Fixed {
+                self.items.push(Item::Rewritten {
                     letters: count(piece),
                     bytes: size(piece),
                     solid,
@@ -293,11 +293,11 @@ impl Template {
 
 fn decide(line: &[Item], statement: &Statement<'_>, limit: u32, found: &mut Vec<u32>) {
     let line = match line.split_last() {
-        Some((Item::Fixed { solid: false, .. }, line)) => line,
+        Some((Item::Rewritten { solid: false, .. }, line)) => line,
         _ => line,
     };
     let measure = |item: &Item| match item {
-        Item::Fixed {
+        Item::Rewritten {
             letters,
             bytes,
             solid,

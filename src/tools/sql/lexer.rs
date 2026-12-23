@@ -71,15 +71,7 @@ impl Syntax {
     }
 
     const fn postgres(self) -> bool {
-        matches!(
-            self.dialect,
-            DialectKind::Postgres
-                | DialectKind::Greenplum
-                | DialectKind::Redshift
-                | DialectKind::Materialize
-                | DialectKind::Duckdb
-                | DialectKind::Vertica
-        )
+        joins_operators(self.dialect)
     }
 
     const fn mysql(self) -> bool {
@@ -115,7 +107,11 @@ impl Syntax {
         matches!(self.dialect, DialectKind::Mysql | DialectKind::Mariadb)
     }
 
-    fn escapes_after(self, prefix: &str) -> bool {
+    pub(super) const fn dialect(self) -> DialectKind {
+        self.dialect
+    }
+
+    pub(super) fn escapes_after(self, prefix: &str) -> bool {
         let raw = matches!(
             self.dialect,
             DialectKind::Sparksql | DialectKind::Databricks
@@ -155,12 +151,26 @@ impl Syntax {
     }
 }
 
+pub(super) const fn joins_operators(dialect: DialectKind) -> bool {
+    matches!(
+        dialect,
+        DialectKind::Postgres
+            | DialectKind::Greenplum
+            | DialectKind::Redshift
+            | DialectKind::Materialize
+            | DialectKind::Duckdb
+            | DialectKind::Vertica
+    )
+}
+
 const SYMBOLS: &[&str] = &[
     "->>", "<=>", "#>>", "!~*", "||/", "<<=", ">>=", "<->", "...", "::", ":=", "->", "=>", "<=",
     ">=", "<>", "!=", "||", "&&", "<<", ">>", "==", "**", "+=", "-=", "*=", "/=", "%=", "^=", "|=",
     "&=", "!<", "!>", "..", "~*", "!~", "#>", "#-", "@>", "<@", "?|", "?&", "@@", "@?", "|/", "|>",
     "//", "^@", "~~",
 ];
+
+const NEVER_BEFORE_A_VARIABLE: &[&str] = &["<@", "^@"];
 
 const PREFIXES: &[&str] = &[
     "e", "n", "b", "x", "r", "br", "rb", "u&", "q", "nq", "_utf8",
@@ -299,10 +309,6 @@ impl<'a> Lexer<'a> {
             never_closed: Vec::new(),
             plain_until: 0,
         }
-    }
-
-    pub(super) const fn between_statements(&self) -> bool {
-        self.place.statement
     }
 
     fn byte(&self, at: usize) -> u8 {
@@ -695,7 +701,11 @@ impl<'a> Lexer<'a> {
         }
         SYMBOLS
             .iter()
-            .find(|symbol| self.starts(at, symbol))
+            .find(|symbol| {
+                self.starts(at, symbol)
+                    && (self.syntax.dialect == DialectKind::Ansi
+                        || !NEVER_BEFORE_A_VARIABLE.contains(symbol))
+            })
             .map_or(at + 1, |symbol| at + symbol.len())
     }
 

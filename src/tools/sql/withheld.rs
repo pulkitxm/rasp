@@ -7,7 +7,7 @@ use sqruff_lib_core::lint_fix::LintFix;
 use sqruff_lib_core::parser::segments::ErasedSegment;
 
 use super::guard::TYPES;
-use super::lexer::NESTED_TYPES;
+use super::lexer::{NESTED_TYPES, joins_operators};
 
 const KEEP_RESULTS: &[&str] = &[
     "AL01", "AL02", "AL05", "AL09", "AM02", "AM03", "AM05", "CP01", "CP02", "CP03", "CP04", "CP05",
@@ -106,17 +106,13 @@ const BIGQUERY_FUNCTIONS: &[&str] = &[
 pub(super) const fn folds_names(dialect: DialectKind) -> bool {
     matches!(
         dialect,
-        DialectKind::Ansi
-            | DialectKind::Postgres
+        DialectKind::Postgres
             | DialectKind::Greenplum
             | DialectKind::Materialize
-            | DialectKind::Redshift
             | DialectKind::Oracle
             | DialectKind::Snowflake
             | DialectKind::Db2
             | DialectKind::Exasol
-            | DialectKind::Trino
-            | DialectKind::Athena
             | DialectKind::Hive
             | DialectKind::Impala
     )
@@ -134,6 +130,73 @@ pub(super) fn can_fix(code: &str) -> bool {
     code.starts_with("LT") || KEEP_RESULTS.contains(&code)
 }
 
+const AFTER_A_TABLE: &[&str] = &[
+    "anti",
+    "any",
+    "array",
+    "asof",
+    "final",
+    "global",
+    "sample",
+    "semi",
+    "tablesample",
+];
+
+const BEFORE_A_VALUE: &[&str] = &[
+    "binary",
+    "connect_by_root",
+    "distinctrow",
+    "high_priority",
+    "prior",
+    "stream",
+    "straight_join",
+    "try",
+    "unique",
+];
+
+fn among(text: &str, words: &[&str]) -> bool {
+    words.iter().any(|word| text.eq_ignore_ascii_case(word))
+}
+
+fn follows_a_kind_of_join(context: &RuleContext<'_>) -> bool {
+    context.parent_stack.last().is_some_and(|tables| {
+        tables
+            .recursive_crawl(
+                &SyntaxSet::single(SyntaxKind::AliasExpression),
+                true,
+                &SyntaxSet::EMPTY,
+                false,
+            )
+            .iter()
+            .any(|alias| among(alias.raw().trim(), AFTER_A_TABLE))
+    })
+}
+
+fn opens_a_query(results: &[LintResult]) -> bool {
+    let mut fixes = results.iter().flat_map(|result| &result.fixes);
+    fixes.all(|fix| {
+        let LintFix::Replace { anchor, .. } = fix else {
+            return true;
+        };
+        let code = anchor.get_raw_segments();
+        let mut words = code
+            .iter()
+            .filter(|part| part.is_code() && !matches!(part.raw().as_str(), "" | "("));
+        words
+            .next()
+            .is_some_and(|word| among(word.raw(), &["select", "with", "values", "from", "table"]))
+    })
+}
+
+fn is_no_plain_cast(fix: &LintFix) -> bool {
+    let text = fix.anchor().raw().to_lowercase();
+    let mut words = text.split_whitespace();
+    text.contains("::")
+        && (text.starts_with(['-', '+'])
+            || words.any(|word| word == "zone")
+            || text.ends_with("interval"))
+}
+
 pub(super) fn withhold(
     code: &str,
     results: &mut [LintResult],
@@ -149,10 +212,21 @@ pub(super) fn withhold(
     let all = !can_fix(code)
         || never_changes_case(code, dialect)
         || match code {
-            "AL01" => removes_text(results),
-            "AL02" => raw.starts_with(['\'', '"']) || removes_text(results),
+            "AL01" => removes_text(results) || among(raw, AFTER_A_TABLE),
+            "AL02" => {
+                raw.starts_with(['\'', '"'])
+                    || removes_text(results)
+                    || context.parent_stack.last().is_some_and(|element| {
+                        let word = element.raw().split_whitespace().next();
+                        word.is_some_and(|word| among(word, BEFORE_A_VALUE))
+                    })
+            }
             "AL05" => dialect == DialectKind::Clickhouse || has_a_hint(context),
             "AL09" => !folds_names(dialect) || names_its_output(context, words),
+            "CP01" => {
+                raw.eq_ignore_ascii_case("prior")
+                    && !(folds_names(dialect) || dialect == DialectKind::Redshift)
+            }
             "CP02" => {
                 !raw.is_ascii()
                     || segment.is_type(SyntaxKind::PropertiesNakedIdentifier)
@@ -164,10 +238,10 @@ pub(super) fn withhold(
             }
             "CP05" => raw.contains('[') && dialect == DialectKind::Tsql || !is_known_type(raw),
             "AM02" => !has_union_distinct(dialect),
-            "AM05" => dialect == DialectKind::Clickhouse,
+            "AM05" => dialect == DialectKind::Clickhouse || follows_a_kind_of_join(context),
             "CV02" => dialect == DialectKind::Oracle || !is_in_a_query(context),
             "CV10" => {
-                (writes(results, "\"") && !has_double_quoted_strings(dialect))
+                !always_quotes_strings_twice(dialect)
                     || context.parent_stack.iter().any(|parent| {
                         parent.is_type(SyntaxKind::AddFileStatement)
                             || parent.is_type(SyntaxKind::AddJarStatement)
@@ -177,10 +251,17 @@ pub(super) fn withhold(
                 dialect == DialectKind::Clickhouse
                     || is_subscripted(context)
                     || turns_around(results)
+                    || results
+                        .iter()
+                        .flat_map(|result| &result.fixes)
+                        .any(is_no_plain_cast)
                     || (writes(results, "::") && !has_short_casts(dialect))
             }
             "ST01" => raw.contains(';'),
             "ST08" => is_a_row_or_a_query(segment),
+            "ST09" => raw.contains("&<") || raw.contains("&>"),
+            "CV01" => joins_operators(dialect) && touches_an_operator(context),
+            "CV07" => !opens_a_query(results),
             _ => false,
         };
     if all {
@@ -209,6 +290,7 @@ pub(super) fn withhold(
         let words = words.of(context);
         for result in results.iter_mut() {
             let needed = output
+                    || result.fixes.iter().any(|fix| among(fix.anchor().raw().trim(), AFTER_A_TABLE))
                     || result.fixes.iter().any(|fix| {
                         matches!(fix, LintFix::Delete { anchor } if is_alias_needed(anchor, &elements, words))
                     });
@@ -383,6 +465,26 @@ fn is_subscripted(context: &RuleContext<'_>) -> bool {
     next_code(context).is_some_and(|part| part.raw().starts_with(['[', '.', ':']))
 }
 
+fn touches_an_operator(context: &RuleContext<'_>) -> bool {
+    let Some(parent) = context.parent_stack.last() else {
+        return false;
+    };
+    let parts = parent.segments();
+    let place = parts
+        .iter()
+        .position(|part| part.id() == context.segment.id());
+    let mut after = parts
+        .iter()
+        .skip(place.map_or(parts.len(), |place| place + 1));
+    after
+        .find(|part| !part.raw().is_empty())
+        .is_some_and(|part| part.raw().starts_with(is_operator_letter))
+}
+
+fn is_operator_letter(letter: char) -> bool {
+    "~!@#%^&|?+-*/<>=".contains(letter)
+}
+
 fn is_a_row_or_a_query(clause: &ErasedSegment) -> bool {
     let first = clause
         .segments()
@@ -432,18 +534,10 @@ const fn has_short_casts(dialect: DialectKind) -> bool {
     )
 }
 
-const fn has_double_quoted_strings(dialect: DialectKind) -> bool {
+const fn always_quotes_strings_twice(dialect: DialectKind) -> bool {
     matches!(
         dialect,
-        DialectKind::Bigquery
-            | DialectKind::Databricks
-            | DialectKind::Doris
-            | DialectKind::Hive
-            | DialectKind::Impala
-            | DialectKind::Mariadb
-            | DialectKind::Mysql
-            | DialectKind::Sparksql
-            | DialectKind::Starrocks
+        DialectKind::Bigquery | DialectKind::Hive | DialectKind::Impala
     )
 }
 
