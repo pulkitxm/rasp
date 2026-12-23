@@ -81,6 +81,10 @@ fn findings(output: &std::process::Output, prefix: &str) -> BTreeSet<Key> {
         "rasp lint failed: {}",
         String::from_utf8_lossy(&output.stderr)
     );
+    reported(output, prefix)
+}
+
+fn reported(output: &std::process::Output, prefix: &str) -> BTreeSet<Key> {
     let value: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap_or_else(|e| {
         panic!(
             "rasp lint printed invalid JSON ({e}): {}{}",
@@ -511,9 +515,10 @@ fn a_java_file_that_cannot_be_parsed_leaves_the_others_linted() {
         std::fs::write(root.join(rel), text).unwrap();
     }
     assert!(all.iter().any(|(path, ..)| path.ends_with("Box.java")));
-    assert_eq!(rasp_findings(&root, &java, "checkstyle/"), all);
-    let stderr = rasp(&root, &java, &["lint", "."]).stderr;
-    let stderr = String::from_utf8_lossy(&stderr);
+    let output = rasp(&root, &java, &["lint", "--output-format", "json", "."]);
+    assert_eq!(reported(&output, "checkstyle/"), all);
+    assert_eq!(output.status.code(), Some(2));
+    let stderr = String::from_utf8_lossy(&output.stderr);
     for want in [
         "checkstyle could not lint src/main/java/demo/Ax.java: 4:0: mismatched input",
         "checkstyle could not lint src/main/java/demo/Bad.java: 2:0: no viable alternative",
