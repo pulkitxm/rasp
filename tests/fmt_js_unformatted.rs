@@ -1226,6 +1226,21 @@ for (/* a */;;) {}
 for (/* a */ let a = 1; /* b */ b; /* c */ c /* d */) {}
 ";
 
+const COMMENTS_BEHIND_THE_KEYWORD_OF_A_FOR_HEAD: &str = "for (const p of // a
+b) { c }
+for (const p in // a
+b) { c }
+for (const p of
+// é a
+b) { c }
+for (const p of
+/* a */ /* b */
+b) { c }
+async () => { for await (const p of // a
+b) { c } }
+for (const p /* a */ of /* b */ c) {}
+";
+
 const TYPE_COMMENTS_OF_METHODS: &str =
     "class A { b /** @type {T} */ (a) {} c /** d */ (a) {} constructor /** e */ () {} }
 ";
@@ -2014,6 +2029,11 @@ fn nested_ternaries_take_time_in_proportion_to_their_depth() {
 #[test]
 fn the_comments_of_an_empty_slot_in_a_for_head_print_where_prettier_puts_them() {
     assert_matches_prettier("a.js", COMMENTS_IN_FOR_HEADS);
+}
+
+#[test]
+fn a_comment_behind_the_keyword_of_a_for_head_stays_there() {
+    assert_matches_prettier("a.js", COMMENTS_BEHIND_THE_KEYWORD_OF_A_FOR_HEAD);
 }
 
 #[test]
