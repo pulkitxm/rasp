@@ -1841,6 +1841,15 @@ fn arrange<'a>(
                 || next.is_operator("-")
                 || node.is_operator("-"))
             && (next.glued || is_math && previous.is_none_or(Node::is_math));
+        let is_sign = |node: &Node<'_>| node.is_operator("+") || node.is_operator("-");
+        let is_spaced = matches!(*entries.items, [.., Item::Space, Item::Node(_)] if node.glued);
+        if less && is_sign(node) && is_sign(next) && is_spaced {
+            entries.items.push(Item::Space);
+            continue;
+        }
+        if is_sign(node) && next.glued && previous.is_some_and(|node| node.is_word_of(&["%"])) {
+            continue;
+        }
         if is_tight
             || (scss || less)
                 && node.is_operator("-")
@@ -1879,6 +1888,7 @@ fn arrange<'a>(
             continue;
         }
         if root.property.is_some_and(|name| name == "font" || name.starts_with("--"))
+            && !would_open_a_comment
             && (next.is_operator("/") && next.glued && divides_a_number(Some(node))
                 || node.is_operator("/") && node.glued && divides_a_number(previous))
         {

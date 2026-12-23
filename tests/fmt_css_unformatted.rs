@@ -1935,3 +1935,40 @@ fn a_pseudo_class_in_supports_keeps_its_colon_behind_a_line_comment() {
 ",
     );
 }
+
+#[test]
+fn operators_that_change_their_meaning_together_stay_apart() {
+    check_prints(
+        "a.scss",
+        "a {
+  font: 12px/ // size
+    1.5 a, b;
+}
+",
+        "a {
+  font:
+    12px/ // size
+    1.5 a,
+    b;
+}
+",
+    );
+    check_prints(
+        "a.scss",
+        "a{b:min($d % +2px, 1px)}
+",
+        "a {
+  b: min($d % +2px, 1px);
+}
+",
+    );
+    check_prints(
+        "a.less",
+        "a{b:fn(1px)+-(@b * 2)}
+",
+        "a {
+  b: fn(1px) + -(@b * 2);
+}
+",
+    );
+}

@@ -1682,9 +1682,9 @@ a {
 }
 ```
 
-## CSS and Less: a sign stays at its number
+## CSS, SCSS and Less: a sign stays at its number
 
-In CSS and Less `+2px` after a word or a function is a number with a sign, not an addition. Prettier 3.10.3 puts a space after the `+`, and it removes the space after a lone `-` or `#`, which makes another name. rasp keeps both.
+In CSS and Less `+2px` after a word or a function is a number with a sign, not an addition. Prettier 3.10.3 puts a space after the `+`, and it removes the space after a lone `-` or `#`, which makes another name. rasp keeps both. The same goes for `%  +2px` in SCSS. In Less, `f(1px)+-@b` becomes `f(1px) +-@b`, which is a list and no addition, so rasp also puts a space behind the `+`.
 
 With the source:
 
