@@ -29,7 +29,7 @@ The files of the second set below on 4 cores, three runs each, with an empty ras
 | `rasp fmt --check`                                | 155 to 189 s | 402 to 435 s |
 | `clang-format`, 4 processes, 32 files per process | 61 to 66 s   | 240 to 259 s |
 
-rasp does more passes than clang-format: it formats a changed file again until nothing changes and compares the code before and after. The wall time is longer than the CPU time suggests, because `src/sysdep.c` of emacs alone takes over a minute: one pass takes 3.3 s in both tools, and clang-format moves its comments on every run.
+rasp does more passes than clang-format: it formats a changed file again until nothing changes and compares the code before and after. These numbers come from the state before files with many `#if` branches became faster. `src/sysdep.c` of emacs, with 288 combinations of branches, took more than a minute of CPU time and now takes 2.3 to 2.6 s. One run of clang-format takes 3.2 s.
 
 ## Files left out
 
@@ -74,7 +74,8 @@ Two more, found by hand:
 - With `NumericLiteralCase`, numbers in the file names of includes and of `__has_include` stay as they are, and so do the suffixes `I8` to `I64` when digit separators are added.
 - The text of `_Pragma("...")` is never split into two strings.
 - Two equal includes in a row become one only when they name a header. Files such as `x.def` can be included twice for a reason.
-- In a few files clang-format moves the text inside comments by some spaces on every run, for ever. rasp writes the text at which only that movement is left.
+- With `KeepFormFeed`, which the GNU style sets, clang-format copies a form feed before a comment into every line of that comment. Each copy makes the next run move the comment by one more column. rasp keeps the form feed where it is and leaves the comment alone.
+- In a few files clang-format moves the text inside comments on every run. When two runs in a row change nothing else, rasp writes the text from before them.
 - Code that is nested so deep that it needs more than 64 MB of stack is reported and left as it is. clang-format crashes on it.
 - An Objective-C interface with a `MacroBlockEnd` macro and no `MacroBlockBegin` macro makes clang-format run for ever. rasp formats it.
 
@@ -120,14 +121,14 @@ The refused file is `src/init.c` of mimalloc. It has a comment inside a broken `
 
 The table comes from the state before the rules under "Macros" were complete. Of these files, 8,681 from 64 projects were measured again with them:
 
-| Result                                                                                             | Files |
-| -------------------------------------------------------------------------------------------------- | ----- |
-| Identical to clang-format run until its output no longer changes                                   | 8,447 |
-| Both tools stop with the same message about the style file                                         | 150   |
-| Refused, because a `__LINE__` would move                                                           | 52    |
-| Text or braces of a macro, or a comment after a namespace, kept as written                         | 21    |
-| Only the layout of comments differs, in files where clang-format does not settle within a few runs | 10    |
-| Stopped at 120 seconds, on a machine that ran other work (`doctest.h`, 27 s for one clang-format)  | 1     |
+| Result                                                                                                                            | Files |
+| --------------------------------------------------------------------------------------------------------------------------------- | ----- |
+| Identical to clang-format run until its output no longer changes                                                                  | 8,423 |
+| Both tools stop with the same message about the style file                                                                        | 150   |
+| Refused, because a `__LINE__` would move                                                                                          | 53    |
+| Emacs files with a form feed before a comment: 21 equal the first run of clang-format without the copied form feeds, 3 the second | 24    |
+| Text or braces of a macro, or a comment after a namespace, kept as written                                                        | 21    |
+| Only the layout of comments differs, in files where clang-format does not settle within a few runs                                | 10    |
 
 ## Causes of differences
 
