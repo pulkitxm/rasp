@@ -192,7 +192,7 @@ fn translations_are_checked_next_to_deep_scripts() {
         assert_eq!(output.status.code(), Some(1), "{levels}: {text}");
         assert!(text.contains("i18n/missing-key"), "{levels}: {text}");
         assert_eq!(
-            text.contains("skipped src/a.js: it is nested more than 20000 levels deep"),
+            text.contains("warning: src/a.js is nested more than 20000 levels deep"),
             levels > 20_000,
             "{levels}: {text}"
         );
