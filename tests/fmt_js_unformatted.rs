@@ -4,6 +4,25 @@ use std::io::Write as _;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output, Stdio};
 
+const UNION_COMMENTS: &str = "interface A {
+  b?: // é
+    | C[\"d\"] | undefined
+  e: /* f
+      * g */ string | undefined
+  h(i: // j
+    K | L): // m
+    N | O
+  p: // q
+    R & S
+  t: /* u */
+    V
+}
+let w: x | Promise<y> /* z
+  * a */ | void;
+function b(c: // d
+  \"eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee\" | \"ffffffffffffffffffffffffffffffffffffffffff\") {}
+";
+
 const TYPE_ARGUMENTS: &str = "const a = useState<
   // é
   B
@@ -1135,6 +1154,11 @@ two */]
   | string;
 ",
     );
+}
+
+#[test]
+fn a_comment_in_front_of_a_union_is_indented_with_it() {
+    assert_matches_prettier("union.ts", UNION_COMMENTS);
 }
 
 #[test]

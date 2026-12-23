@@ -2011,7 +2011,20 @@ impl<'a> FormatWrite<'a> for AstNode<'_, 'a, TSPropertySignature<'a>> {
                 self.key.span(),
                 type_annotation.type_annotation.span().start,
             );
-            write!(f, FormatTrailingComments::Comments(comments));
+            // Behind the colon a block comment leads the type.
+            // So does every comment at the end of the line when the type is a union or an intersection.
+            let is_compound = matches!(
+                type_annotation.type_annotation,
+                TSType::TSUnionType(_) | TSType::TSIntersectionType(_)
+            );
+            let count = comments
+                .iter()
+                .take_while(|comment| {
+                    !(is_compound && comment.followed_by_newline()
+                        || comment.is_block() && comment.span.start > type_annotation.span.start)
+                })
+                .count();
+            write!(f, FormatTrailingComments::Comments(&comments[..count]));
         }
         if self.optional() {
             write!(f, "?");

@@ -16,7 +16,10 @@ use crate::{
     },
     parentheses::NeedsParentheses,
     print::FormatWrite,
-    utils::{suppressed::write_suppressed_expression, typecast::outer_leading_comments_len},
+    utils::{
+        format_node_without_trailing_comments::FormatNodeWithoutTrailingComments,
+        suppressed::write_suppressed_expression, typecast::outer_leading_comments_len,
+    },
     write,
 };
 
@@ -130,9 +133,11 @@ impl<'a> FormatWrite<'a> for AstNode<'_, 'a, TSUnionType<'a>> {
         // The sibling rule for the formatter-added `(` is `format_outer_leading_comments_and_open_paren`,
         // keyed on the source `(` instead.
         let comment_info = LeadingCommentsInfo::from_comments(leading_comments, f.source_text());
-        // The inline ones stay unprinted for the first member's own leading pass,
-        // inside its `align(2)` like every other member's (a multi-line comment re-aligns under its `/*`).
-        let before_pipe_comments = if comment_info.has_end_of_line_comment {
+        // The inline ones stay unprinted for the first member's own leading pass.
+        // One of several lines leads the whole union, or it would push the first member away from the others.
+        let before_pipe_comments = if comment_info.has_end_of_line_comment
+            || (!is_alias_level && leading_comments.iter().any(Comment::is_multiline_block))
+        {
             leading_comments
         } else {
             &leading_comments[..0]
@@ -259,7 +264,8 @@ impl<'a> FormatWrite<'a> for AstNode<'_, 'a, TSUnionType<'a>> {
             // (`type A = /* c */`), which is not own-line anymore and not idempotent.
             // Conditional branches hug instead (no break, see `is_conditional_branch`).
             let breaks_before_comments = (has_own_line_comment
-                || (comment_info.has_end_of_line_comment && only_type))
+                || (comment_info.has_end_of_line_comment && only_type)
+                || (should_indent && !is_alias_level && !before_pipe_comments.is_empty()))
                 && !is_conditional_branch;
             write!(
                 f,
@@ -532,6 +538,12 @@ fn format_union_types<'a>(
             );
         } else if should_hug {
             write!(f, [element]);
+        } else if !f.comments().has_comment_before(element_span.start)
+            && let Some(next) = node_iter.peek()
+            && f.comments().has_comment_before(next.span().start)
+        {
+            // The comments behind a member without one in front of it keep the indentation of the `|`
+            write!(f, [align(2, &FormatNodeWithoutTrailingComments(&element))]);
         } else {
             write!(f, [align(2, &element)]);
         }
