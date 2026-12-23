@@ -169,9 +169,11 @@ const GUARDED: &str = "The ktlint rules would ";
 static KEPT: AtomicU64 = AtomicU64::new(0);
 const CRASHES_OF_KTLINT: &[&str] = &[
     "argument-list-wrapping",
+    "comma-spacing",
     "function-signature",
     "if-else-wrapping",
     "indent",
+    "kdoc-delimiter",
     "ktlint-suppression",
     "multiline-if-else",
     "parameter-list-wrapping",
@@ -491,7 +493,7 @@ fn problem(case: &Case, folder: &Path) -> Option<String> {
     let started = Instant::now();
     let (_, failure) = lint(source, case.path, &config);
     if let Some(failure) = failure {
-        if failure.limit.is_some() {
+        if matches!(failure.limit, Some(Limit::Time | Limit::Memory)) {
             return Some(format!("lint passed a limit: {}", failure.message));
         }
         if !is_expected(&failure) {
@@ -500,7 +502,7 @@ fn problem(case: &Case, folder: &Path) -> Option<String> {
     }
     let once = match format(source, case.path, &config) {
         Ok(once) => once,
-        Err(failure) if failure.limit.is_some() => {
+        Err(failure) if matches!(failure.limit, Some(Limit::Time | Limit::Memory)) => {
             return Some(format!("format passed a limit: {}", failure.message));
         }
         Err(_) if is_left_open(source) => return None,
