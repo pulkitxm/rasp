@@ -559,3 +559,94 @@ fn markup_on_a_line_after_a_quote_in_a_fragment_is_not_joined_to_it() {
         "{a && (\n  <>\n    it's long <Foo /> {b} y\n  </>\n)}\n"
     );
 }
+
+#[test]
+fn a_component_keeps_the_spaces_it_renders() {
+    for (page, expected) in [
+        (
+            "<p>a<Card> <b>b</b></Card></p>\n",
+            "<p>\n  a\n  <Card>\n    {\" \"}\n    <b>b</b>\n  </Card>\n</p>\n",
+        ),
+        (
+            "<Card> {\" \"}<ul></ul>{a}</Card>\n",
+            "<Card>\n  {\" \"}\n  <ul></ul>\n  {a}\n</Card>\n",
+        ),
+        ("<Card> {\" \"} </Card>\n", "<Card>\n  {\" \"}\n</Card>\n"),
+        (
+            "<Card>{a}{\" \"}{b}</Card>\n",
+            "<Card>\n  {a}{\" \"}{b}\n</Card>\n",
+        ),
+        (
+            "<Card>t<!--c--> </Card>\n",
+            "<Card>t<!--c-->{\" \"}</Card>\n",
+        ),
+    ] {
+        assert_eq!(formatted_page(page, &[NEW]), expected);
+        assert_eq!(formatted_page(expected, &[NEW]), expected);
+    }
+}
+
+#[test]
+fn a_space_between_named_slots_makes_no_default_slot() {
+    for (page, expected) in [
+        (
+            "<Card><b slot=\"x\">a</b> </Card>\n",
+            "<Card>\n  <b slot=\"x\">a</b>\n</Card>\n",
+        ),
+        (
+            "<Card><b slot=\"x\">a</b> <!--c--> <i slot=\"y\">b</i></Card>\n",
+            "<Card>\n  <b slot=\"x\">a</b> <!--c--> <i slot=\"y\">b</i>\n</Card>\n",
+        ),
+        (
+            "<Card><b slot=\"x\">a</b>{\" \"}<i slot=\"y\">b</i></Card>\n",
+            "<Card>\n  <b slot=\"x\">a</b>{\" \"}<i slot=\"y\">b</i>\n</Card>\n",
+        ),
+    ] {
+        assert_eq!(formatted_page(page, &[NEW]), expected);
+    }
+}
+
+#[test]
+fn a_written_space_beside_a_comment_stays_an_expression() {
+    for (page, expected) in [
+        ("<p>{a}{\" \"}<!--c--></p>\n", "<p>{a}{\" \"}<!--c--></p>\n"),
+        (
+            "<p>x<b>t\n<!--c-->u</b></p>\n",
+            "<p>\n  x<b>t<!--c-->u</b>\n</p>\n",
+        ),
+        (
+            "<p>x<b><!--c--> {a}</b></p>\n",
+            "<p>\n  x<b><!--c--> {a}</b>\n</p>\n",
+        ),
+    ] {
+        assert_eq!(formatted_page(page, &[NEW]), expected);
+    }
+}
+
+#[test]
+fn text_with_a_quote_before_the_first_tag_keeps_its_lines() {
+    let page = "it's\n  <b>x</b>  {a}\n";
+    assert_eq!(formatted_page(page, &[OLD]), page);
+    assert_eq!(formatted_page(page, &[NEW]), "it's\n<b>x</b> {a}\n");
+    for (page, expected) in [
+        ("<p>x</p>\nit's\n late\n", "<p>x</p>\nit's late\n"),
+        ("its\n  {a}\n", "its\n{a}\n"),
+        (
+            "{a && <>it's\nlate</>}\n",
+            "{a && (\n  <>it's\nlate</>\n)}\n",
+        ),
+    ] {
+        assert_eq!(formatted_page(page, &[OLD]), expected);
+    }
+}
+
+#[test]
+fn markup_in_an_expression_of_a_pre_keeps_its_white_space() {
+    for page in [
+        "<pre>{list.map((x) => <b>  {x}\n</b>)}</pre>\n",
+        "<pre>{a && <>  b\n  c </>}</pre>\n",
+    ] {
+        assert_eq!(formatted_page(page, &[OLD]), page);
+        assert_eq!(formatted_page(page, &[NEW]), page);
+    }
+}

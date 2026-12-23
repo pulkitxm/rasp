@@ -603,7 +603,7 @@ Whether white space in a page can be seen depends on the styles of an element. P
 </p>
 ```
 
-In HTML files, rasp keeps the content of an element as written when its `style` attribute sets `white-space` to `pre`, `pre-wrap`, `pre-line` or `break-spaces`. When it sets `display` to `inline`, `inline-block`, `inline-flex`, `inline-grid` or `inline-table`, rasp adds no space around an element such as `<div>`, because that space would be visible. Vue, Angular and Astro remove or join such white space when they compile a template, so nothing changes there. Styles from a class or a style sheet are not known, as in Prettier.
+In HTML files, rasp keeps the content of an element as written when its `style` attribute sets `white-space` to `pre`, `pre-wrap`, `pre-line`, `break-spaces` or one of the newer `preserve` values. When it sets `display` to `inline`, `inline-block`, `inline-flex`, `inline-grid` or `inline-table`, rasp adds no space around an element such as `<div>`, because that space would be visible. Vue, Angular and Astro remove or join such white space when they compile a template, so nothing changes there. Styles from a class or a style sheet are not known, as in Prettier.
 
 ## HTML: pages with server code stay as written
 
@@ -1673,6 +1673,14 @@ rasp keeps the tags glued to the text:
 </p>
 ```
 
+## Vue: the space before a `<select>` stays
+
+Vue removes white space between two elements when it holds a line break, and keeps a space. In `<label>Size</label> <select>…</select>` Prettier puts the `<select>` on its own line, and the space between the label and the box disappears from the page. rasp keeps the `<select>` on the line of the label.
+
+## HTML: a `<textarea>` is a box in the line
+
+Prettier treats a `<textarea>` as a block: it drops the space in `<label>Text <textarea></textarea> </label>next`, and adds one in `a<span><textarea>…</textarea></span>` when the text has several lines. Browsers show both. rasp keeps the space, or adds none, as it does for an `<input>`. A `<textarea>` or a `<pre>` that starts with `&#10;` gets no line break after its tag: the browser drops the first line break only, so the value would grow by one.
+
 ## Astro: brackets an older compiler needs
 
 The compiler of Astro 6 and older (`@astrojs/compiler`) misreads some markup in `{}` that has no brackets around it, and prettier-plugin-astro 1.1.2 removes them. In a project that uses `html` or `none`, rasp keeps them in three places.
@@ -1705,9 +1713,11 @@ An expression that starts with an element and goes on with text, such as `{<b>x<
 
 ## Astro: white space the compiler of Astro 7 treats its own way
 
-Two cases where the layout of prettier-plugin-astro adds or removes a space that visitors see:
+Cases where the layout of prettier-plugin-astro adds or removes a space that visitors see:
 
 - In a component, Astro 7 drops the space of `<Card>{first} {last}</Card>`. When the line is too long, Prettier writes `{" "}` there and the space appears. rasp breaks the line without it. A `{" "}` in the source stays.
+- A space between two elements with a `slot` attribute is no content. As `{" "}` it would be, and the component would no longer show the fallback of its default slot. rasp writes no `{" "}` there.
+- A `{" "}` stays an expression where Astro would drop a plain space: beside an expression in a component, and where only comments are between it and a tag, as in `<p>{first}{" "}<!-- note --></p>`.
 - The last text of a page keeps a line break before it, and the line break shows as a space. rasp keeps `<Card />` and the text after it on one line when they are on one line in the page, and apart when they are apart.
 
 ## Astro: a `style` attribute beside `define:vars` stays on one line
@@ -1735,7 +1745,7 @@ Checked with `@astrojs/compiler` 2.10.3, 2.13.1, 3.0.1 and 4.0.0, which Astro 4,
 
 ## Astro: the end of a fragment an older compiler misses
 
-In the text of a fragment, the compiler of Astro 6 and older reads a quote or a slash as the start of a string that ends with the line. Tags and expressions on the rest of that line become text. In `<>it's</>` it misses the `</>` and puts the rest of the page into the fragment. In a project that uses `html` or `none`, rasp prints the `</>` of such a fragment on a line of its own when there is a space or a line break before it, where Prettier pulls it up. When a tag or an expression stands on a later line than the quote, rasp leaves the content of the fragment as written, because joined lines would turn it into text.
+In the text of a fragment, the compiler of Astro 6 and older reads a quote or a slash as the start of a string that ends with the line. Tags and expressions on the rest of that line become text. In `<>it's</>` it misses the `</>` and puts the rest of the page into the fragment. In a project that uses `html` or `none`, rasp prints the `</>` of such a fragment on a line of its own when there is a space or a line break before it, where Prettier pulls it up. When a tag or an expression stands on a later line than the quote, rasp leaves the content of the fragment as written, because joined lines would turn it into text. The text of a page before its first tag has the same problem when the page has no frontmatter. rasp leaves such a page as written.
 
 ```text
 {
