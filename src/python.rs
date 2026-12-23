@@ -256,7 +256,9 @@ fn matches(
         command_line.push(value.into());
     }
     command_line.extend(user_args.iter().cloned());
-    command(mode).try_get_matches_from(command_line)
+    command(mode)
+        .try_get_matches_from(&command_line)
+        .or_else(|_| with_rasp_usage(command(mode), mode).try_get_matches_from(command_line))
 }
 
 static CHECK_COMMAND: std::sync::LazyLock<clap::Command> =
@@ -290,7 +292,7 @@ pub(crate) fn flag_takes_value(flag: &str) -> Option<bool> {
 
 fn command(mode: Mode) -> clap::Command {
     let base = Args::command().bin_name("rasp");
-    let base = match mode {
+    match mode {
         Mode::Format => base
             .mut_arg("quiet", |arg| {
                 arg.help("Print errors only, on stderr: files that cannot be formatted")
@@ -370,8 +372,7 @@ fn command(mode: Mode) -> clap::Command {
                         .help("Also check that web links in Markdown resolve, and let go vet and clippy download modules, crates and Go toolchains"),
                 )
         }),
-    };
-    with_rasp_usage(base, mode)
+    }
 }
 
 fn with_selection(command: clap::Command, verb: &str) -> clap::Command {
@@ -641,7 +642,10 @@ pub(crate) fn parse(
     overrides: &[String],
 ) -> Result<Invocation, clap::Error> {
     let matches = matches(mode, user_args, overrides)?;
-    let args = Args::from_arg_matches(&matches)?;
+    let mut args = Args::from_arg_matches(&matches)?;
+    if crate::cache::disabled() {
+        args.leave_cache();
+    }
     let sub = matches
         .subcommand_matches(mode.subcommand())
         .ok_or_else(|| clap::Error::new(clap::error::ErrorKind::MissingSubcommand))?;
@@ -837,7 +841,7 @@ fn keeping_notebooks(
             Ok(())
         },
     };
-    let status = ruff::run_with(args, hooks)?;
+    let status = crate::fmt::on_large_stacks(|| ruff::run_with(args, hooks))??;
     keep_notebook_order(before)?;
     Ok(status)
 }

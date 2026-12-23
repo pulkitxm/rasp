@@ -340,7 +340,7 @@ pub(crate) fn lint_path(
         let target_version = settings.resolve_target_version(path).parser_version();
         parse_unchecked_source(source_kind, source_type, target_version)
     };
-    let mut modules = None;
+    let mut place = None;
     let warnings = crate::logging::warnings();
     // Lint the file.
     let (result, transformed, fixed) =
@@ -398,9 +398,11 @@ pub(crate) fn lint_path(
             }
         } else {
             let parsed = parse(&source_kind);
-            modules = caching
-                .is_some()
-                .then(|| recall::imported(path, package, &parsed));
+            place = caching.as_ref().map(|(cache, ..)| {
+                cache
+                    .surroundings(&project.settings)
+                    .place(outer_package, recall::imported(path, package, &parsed))
+            });
             let result = lint_only(
                 path,
                 package,
@@ -439,14 +441,12 @@ pub(crate) fn lint_path(
 
         let whole = use_fixes && (fix_mode.is_generate() || diagnostics.inner.is_empty());
         let recalled = if whole && warnings == crate::logging::warnings() {
-            let modules =
-                modules.unwrap_or_else(|| recall::imported(path, package, &parse(&transformed)));
-            cache.surroundings(&project.settings).remember(
-                path,
-                outer_package,
-                modules,
-                &diagnostics,
-            )
+            let surroundings = cache.surroundings(&project.settings);
+            let place = place.unwrap_or_else(|| {
+                let modules = recall::imported(path, package, &parse(&transformed));
+                surroundings.place(outer_package, modules)
+            });
+            surroundings.remember(path, outer_package, place, &diagnostics)
         } else {
             None
         };

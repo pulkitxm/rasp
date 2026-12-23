@@ -123,8 +123,9 @@ fn a_file_too_deep_to_format_is_named_on_every_run() {
 fn a_file_too_deep_to_format_is_named_after_ruff_called_it_clean() {
     let dir = project(&[("deep.py", &deep()), ("ok.py", "y = 1\n")]);
     let lint = rasp(dir.path(), &["lint"]);
+    assert_eq!(lint.status.code(), Some(0), "{lint:?}");
     let run = rasp(dir.path(), &["fmt", "--check"]);
-    assert_eq!(run.status.code(), Some(2), "{lint:?}\n{run:?}");
+    assert_eq!(run.status.code(), Some(2), "{run:?}");
     assert!(said(&run).contains("deep.py"), "{run:?}");
 }
 

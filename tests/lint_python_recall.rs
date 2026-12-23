@@ -56,14 +56,95 @@ fn warnings(output: &Output) -> Vec<String> {
         .collect()
 }
 
+fn settle() {
+    std::thread::sleep(std::time::Duration::from_millis(2100));
+}
+
 #[track_caller]
 fn same_as_fresh(root: &Path) -> Output {
+    settle();
+    let first = rasp(root, &[]);
     let warm = rasp(root, &[]);
     let fresh = rasp(root, &["--no-cache"]);
-    assert_eq!(found(&warm), found(&fresh));
-    assert_eq!(warm.status.code(), fresh.status.code());
-    assert_eq!(warnings(&warm), warnings(&fresh));
+    for run in [&first, &warm] {
+        assert_eq!(found(run), found(&fresh));
+        assert_eq!(run.status.code(), fresh.status.code());
+        assert_eq!(warnings(run), warnings(&fresh));
+    }
     warm
+}
+
+fn checked(output: &Output) -> usize {
+    String::from_utf8_lossy(&output.stderr)
+        .lines()
+        .filter(|line| line.contains("Checking: "))
+        .count()
+}
+
+fn cache_files(dir: &Path) -> Vec<std::path::PathBuf> {
+    let mut files = Vec::new();
+    for entry in std::fs::read_dir(dir).unwrap() {
+        let path = entry.unwrap().path();
+        if path.is_dir() {
+            files.extend(cache_files(&path));
+        } else if path
+            .parent()
+            .and_then(Path::file_name)
+            .is_some_and(|name| name.to_string_lossy().starts_with("rasp-"))
+        {
+            files.push(path);
+        }
+    }
+    files
+}
+
+#[test]
+fn an_unchanged_file_is_checked_only_once() {
+    let dir = project(&[("a.py", "import os\n"), ("b.py", "x = 1\n")]);
+    settle();
+    assert_eq!(checked(&rasp(dir.path(), &["-v"])), 2);
+    assert_eq!(checked(&rasp(dir.path(), &["-v"])), 0);
+    assert_eq!(checked(&rasp(dir.path(), &["-v", "--no-cache"])), 2);
+    let without = Command::new(env!("CARGO_BIN_EXE_rasp"))
+        .args(["lint", "-v"])
+        .current_dir(dir.path())
+        .env("RASP_CACHE_DIR", dir.path().join(".cache"))
+        .env("RASP_NO_CACHE", "1")
+        .output()
+        .unwrap();
+    assert_eq!(checked(&without), 2, "{without:?}");
+    write(dir.path(), "b.py", "y = 1\n");
+    assert_eq!(checked(&rasp(dir.path(), &["-v"])), 1);
+    assert_eq!(checked(&rasp(dir.path(), &["-v"])), 1);
+}
+
+#[test]
+fn a_damaged_cache_file_never_changes_the_report() {
+    let dir = project(&[("a.py", "import os\n\nprint(undefined)\n")]);
+    let first = found(&same_as_fresh(dir.path()));
+    assert_eq!(first.len(), 2);
+    let files = cache_files(&dir.path().join(".cache"));
+    assert!(!files.is_empty());
+    for file in files {
+        let whole = std::fs::read(&file).unwrap();
+        let mut flipped: Vec<Vec<u8>> = (0..whole.len())
+            .step_by(whole.len() / 12 + 1)
+            .map(|at| {
+                let mut bytes = whole.clone();
+                if let Some(byte) = bytes.get_mut(at) {
+                    *byte ^= 1;
+                }
+                bytes
+            })
+            .collect();
+        flipped.push(Vec::new());
+        flipped.push(whole.iter().copied().take(whole.len() / 2).collect());
+        for bytes in flipped {
+            std::fs::write(&file, bytes).unwrap();
+            assert_eq!(found(&rasp(dir.path(), &[])), first);
+            assert_eq!(found(&rasp(dir.path(), &[])), first);
+        }
+    }
 }
 
 #[test]
@@ -121,6 +202,7 @@ fn a_new_submodule_file_changes_the_import_order() {
 #[test]
 fn a_warning_about_a_clean_file_is_repeated() {
     let dir = project(&[("a.py", "import os  # noqa: \n\nprint(os)\n")]);
+    settle();
     let first = rasp(dir.path(), &["--quiet"]);
     assert!(first.status.success(), "{first:?}");
     for _ in 0..2 {
@@ -151,6 +233,7 @@ fn findings_outlive_other_changes_and_go_away_when_fixed() {
 #[test]
 fn fixing_after_a_remembered_run_still_fixes() {
     let dir = project(&[("a.py", "import os\n\nprint(undefined)\n")]);
+    settle();
     let first = found(&rasp(dir.path(), &["--no-fix"]));
     assert_eq!(first.len(), 2);
     assert_eq!(found(&rasp(dir.path(), &["--no-fix"])), first);
@@ -194,6 +277,7 @@ fn a_syntax_error_keeps_its_rule_below_a_nested_preview_config() {
         ),
         ("sub/a.py", "def broken(:\n"),
     ]);
+    settle();
     let first = found(&rasp(dir.path(), &["--no-fix"]));
     assert!(!first.is_empty());
     assert_eq!(found(&same_as_fresh(dir.path())), first);

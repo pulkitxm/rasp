@@ -141,7 +141,7 @@ pub fn run(args: Args) -> Result<ExitStatus> {
 
 pub struct Hooks<'a> {
     pub findings: Option<&'a mut Option<Vec<Finding>>>,
-    pub before_fixing: &'a mut dyn FnMut() -> Result<()>,
+    pub before_fixing: &'a mut (dyn FnMut() -> Result<()> + Send),
 }
 
 pub fn run_with(args: Args, hooks: Hooks<'_>) -> Result<ExitStatus> {

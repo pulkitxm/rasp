@@ -68,6 +68,7 @@ tempfile = { version = "3.9.0", default-features = false, features = ["getrandom
 thiserror = { version = "2.0.0", default-features = false, features = ["std"] }
 toml = { version = "1.0.0", default-features = false, features = ["display", "parse", "serde", "std"] }
 tracing = { version = "0.1.40", default-features = false, features = ["attributes", "std", "log"] }
+twox-hash = { version = "2.1", default-features = false, features = ["std", "xxhash3_64"] }
 walkdir = { version = "2.3.2", default-features = false }
 
 [lints.clippy]

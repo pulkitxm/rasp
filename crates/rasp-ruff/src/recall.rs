@@ -19,15 +19,21 @@ use crate::findings::{self, Finding};
 #[derive(Debug, Clone, rkyv::Archive, rkyv::Deserialize, rkyv::Serialize)]
 pub(crate) struct Recalled {
     pub(crate) findings: Vec<Finding>,
+    run: u64,
+    place: Place,
+}
+
+#[derive(Debug, Clone, rkyv::Archive, rkyv::Deserialize, rkyv::Serialize)]
+pub(crate) struct Place {
     modules: String,
-    place: u64,
+    hash: u64,
 }
 
 #[derive(Debug)]
 pub(crate) struct Surroundings {
     pub(crate) settings: u64,
     preview: PreviewMode,
-    directory: Option<PathBuf>,
+    run: u64,
     src: Vec<PathBuf>,
     folders: RwLock<FxHashMap<String, Vec<usize>>>,
     sources: RwLock<FxHashMap<String, Option<usize>>>,
@@ -60,10 +66,12 @@ impl Surroundings {
     ) -> Self {
         let mut hasher = CacheKeyHasher::new();
         settings.cache_key(&mut hasher);
+        let mut run = FxHasher::default();
+        (preview.is_enabled(), directory).hash(&mut run);
         Self {
             settings: hasher.finish(),
             preview,
-            directory: directory.cloned(),
+            run: run.finish(),
             src: settings.linter.src.clone(),
             folders: RwLock::default(),
             sources: RwLock::default(),
@@ -89,10 +97,15 @@ impl Surroundings {
         })
     }
 
-    fn place(&self, package: Option<PackageRoot<'_>>, modules: &str) -> u64 {
+    pub(crate) fn place(&self, package: Option<PackageRoot<'_>>, modules: String) -> Place {
+        Place {
+            hash: self.hash(package, &modules),
+            modules,
+        }
+    }
+
+    fn hash(&self, package: Option<PackageRoot<'_>>, modules: &str) -> u64 {
         let mut hasher = FxHasher::default();
-        self.preview.is_enabled().hash(&mut hasher);
-        self.directory.hash(&mut hasher);
         match package {
             Some(PackageRoot::Root { path }) => (1, path).hash(&mut hasher),
             Some(PackageRoot::Nested { path }) => (2, path).hash(&mut hasher),
@@ -109,14 +122,15 @@ impl Surroundings {
         package: Option<PackageRoot<'_>>,
         recalled: &Recalled,
     ) -> bool {
-        self.place(package, &recalled.modules) == recalled.place
+        (recalled.findings.is_empty() || recalled.run == self.run)
+            && self.hash(package, &recalled.place.modules) == recalled.place.hash
     }
 
     pub(crate) fn remember(
         &self,
         path: &Path,
         package: Option<PackageRoot<'_>>,
-        modules: String,
+        place: Place,
         diagnostics: &Diagnostics,
     ) -> Option<Recalled> {
         let looks_above =
@@ -127,8 +141,8 @@ impl Surroundings {
             .any(|diagnostic| diagnostic.severity() == Severity::Fatal);
         (!looks_above && !fatal).then(|| Recalled {
             findings: findings::collect(diagnostics, self.preview),
-            place: self.place(package, &modules),
-            modules,
+            run: self.run,
+            place,
         })
     }
 }

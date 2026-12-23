@@ -26,6 +26,8 @@ use ruff_workspace::Settings;
 use ruff_workspace::resolver::Resolver;
 use ruff_workspace::script::{Script, should_read_script_metadata};
 
+use twox_hash::XxHash3_64;
+
 use crate::args::ConfigArguments;
 use crate::recall::{Recalled, Surroundings};
 
@@ -82,7 +84,23 @@ pub(crate) struct FileCacheKey {
     script_mode: ScriptCacheMode,
     settings: u64,
     len: u64,
-    changed: Option<(i64, i64)>,
+    changed: (i64, i64),
+    file: u64,
+    #[cache_key(ignore)]
+    settled: bool,
+}
+
+const RACY_WINDOW: Duration = Duration::from_secs(2);
+
+fn is_settled(modified: SystemTime, changed: i64) -> bool {
+    let now = SystemTime::now();
+    let changed = u64::try_from(changed)
+        .ok()
+        .and_then(|seconds| SystemTime::UNIX_EPOCH.checked_add(Duration::from_secs(seconds)));
+    [Some(modified), changed].into_iter().all(|at| {
+        at.and_then(|at| now.duration_since(at).ok())
+            .is_some_and(|age| age > RACY_WINDOW)
+    })
 }
 
 impl FileCacheKey {
@@ -105,18 +123,29 @@ impl FileCacheKey {
         #[cfg(unix)]
         let changed = {
             use std::os::unix::fs::MetadataExt;
-            Some((metadata.ctime(), metadata.ctime_nsec()))
+            (metadata.ctime(), metadata.ctime_nsec())
         };
-        #[cfg(not(unix))]
-        let changed = None;
+        #[cfg(unix)]
+        let file = std::os::unix::fs::MetadataExt::ino(&metadata);
+        #[cfg(windows)]
+        let changed = {
+            use std::os::windows::fs::MetadataExt;
+            let created = metadata.creation_time().cast_signed();
+            (created / 10_000_000 - 11_644_473_600, created % 10_000_000)
+        };
+        #[cfg(windows)]
+        let file = 0;
+        let modified = metadata.modified()?;
 
         Ok(FileCacheKey {
-            file_last_modified: metadata.modified()?.into(),
+            file_last_modified: modified.into(),
             file_permissions_mode: permissions,
             script_mode,
             settings: cache.surroundings(settings).settings,
             len: metadata.len(),
             changed,
+            file,
+            settled: is_settled(modified, changed.0),
         })
     }
 }
@@ -150,6 +179,20 @@ pub(crate) struct Cache {
 
 type AllSurroundings = Arc<FxHashMap<usize, Surroundings>>;
 
+const CHECKSUM: usize = 16;
+
+fn checksum(bytes: &[u8]) -> [u8; CHECKSUM] {
+    let mut sum = [0; CHECKSUM];
+    sum[..8].copy_from_slice(&XxHash3_64::oneshot(bytes).to_le_bytes());
+    sum[8..].copy_from_slice(&(bytes.len() as u64).to_le_bytes());
+    sum
+}
+
+fn intact(stored: &[u8]) -> Option<&[u8]> {
+    let (bytes, sum) = stored.split_last_chunk::<CHECKSUM>()?;
+    (checksum(bytes) == *sum).then_some(bytes)
+}
+
 fn address(settings: &Settings) -> usize {
     std::ptr::from_ref(settings).addr()
 }
@@ -181,16 +224,19 @@ impl Cache {
             }
         };
 
-        let mut package =
-            match rkyv::access::<ArchivedPackageCache, rkyv::rancor::Error>(&serialized)
-                .and_then(rkyv::deserialize::<PackageCache, rkyv::rancor::Error>)
-            {
-                Ok(package) => package,
-                Err(err) => {
-                    warn_user!("Failed parse cache file `{}`: {err}", path.display());
-                    return Cache::empty(path, package_root, surroundings);
-                }
-            };
+        let Some(serialized) = intact(&serialized) else {
+            warn_user!("Damaged cache file `{}`", path.display());
+            return Cache::empty(path, package_root, surroundings);
+        };
+        let package = match rkyv::access::<ArchivedPackageCache, rkyv::rancor::Error>(serialized)
+            .and_then(rkyv::deserialize::<PackageCache, rkyv::rancor::Error>)
+        {
+            Ok(package) => package,
+            Err(err) => {
+                warn_user!("Failed parse cache file `{}`: {err}", path.display());
+                return Cache::empty(path, package_root, surroundings);
+            }
+        };
 
         // Sanity check.
         if package.package_root != package_root {
@@ -199,7 +245,7 @@ impl Cache {
                 package_root.display(),
                 package.package_root.display(),
             );
-            package.files.clear();
+            return Cache::empty(path, package_root, surroundings);
         }
         Cache::new(path, package, surroundings)
     }
@@ -255,6 +301,7 @@ impl Cache {
             .context("Failed to serialize cache data")?;
         temp_file
             .write_all(&serialized)
+            .and_then(|()| temp_file.write_all(&checksum(&serialized)))
             .context("Failed to write serialized cache to temporary file.")?;
 
         if let Err(err) = temp_file.persist(&self.path) {
@@ -378,6 +425,7 @@ impl Cache {
         key: &FileCacheKey,
         recalled: Option<Recalled>,
     ) {
+        let recalled = recalled.filter(|_| key.settled);
         self.update(path, key, ChangeData::Linted(recalled));
     }
 
