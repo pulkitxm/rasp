@@ -22,11 +22,10 @@ def seconds(command, runs, env):
 
 
 def copy(repository, folder):
-    keep = ("pubspec.yaml", "pubspec.lock", "analysis_options.yaml")
     for file in repository.rglob("*"):
         if file.is_symlink() or not file.is_file():
             continue
-        if file.suffix == ".dart" or file.name in keep:
+        if file.suffix in (".dart", ".yaml", ".lock"):
             target = folder / file.relative_to(repository)
             target.parent.mkdir(parents=True, exist_ok=True)
             shutil.copyfile(file, target)
@@ -58,7 +57,8 @@ def main():
 def measure(options, dart, whole, env):
     files = sorted(whole.rglob("*.dart"), key=lambda path: (path.stat().st_size, path))
     size = sum(path.stat().st_size for path in files)
-    print(f"{len(files)} files, {size / 1e6:.1f} MB")
+    run = subprocess.run([*dart, whole], capture_output=True, text=True, env=env)
+    print(f"{size / 1e6:.1f} MB. {run.stdout.strip().splitlines()[-1]}")
     cases = [("all files", whole)]
     for name, share in (("small file", 0.1), ("median file", 0.5), ("large file", 0.99)):
         file = files[int(share * (len(files) - 1))]

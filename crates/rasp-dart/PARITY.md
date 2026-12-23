@@ -30,11 +30,11 @@ python3 crates/rasp-dart/compare/format.py /tmp/packages /tmp/compared --dart pa
 | Files                             | After `pub get` | Before `pub get` |
 | --------------------------------- | --------------- | ---------------- |
 | Compared                          | 52,657          | 52,657           |
-| Identical, stable in a second run | 52,650          | 52,630           |
+| Identical, stable in a second run | 52,650          | 52,631           |
 | Syntax errors for both tools      | 6               | 6                |
-| Different                         | 1               | 21               |
+| Different                         | 1               | 20               |
 
-The one different file is the SDK bug below. "Before `pub get`" is a fresh clone: rasp formats it without `package_config.json` and is compared with `dart format` after `pub get`. The 20 other files are not errors of rasp. 19 of them (`multi_dropdown`, `flutter_secure_storage`, `pub_updater`, `formz`) ask for `very_good_analysis` 10, and rasp takes its `trailing_commas` setting, while the comparison installs version 11.1 for every package. The last one includes `analysis_lints`, a set that rasp does not know, and rasp says so.
+The one different file is the SDK bug below. "Before `pub get`" is a fresh clone: rasp formats it without `package_config.json` and is compared with `dart format` after `pub get`. The 19 other files are not errors of rasp. Their packages (`multi_dropdown`, `flutter_secure_storage`, `pub_updater`, `formz`) ask for `very_good_analysis` 10, and rasp takes its `trailing_commas` setting, while the comparison installs version 11.1 for every package.
 
 The 5,411 inputs of the dart_style test suite are compared as well, at five settings: language version 2.19 with width 40, 3.6 with width 80, 3.7 with width 40, 3.10 with width 60 and preserved trailing commas, and 3.14 with width 40. `tests/dart_parity.rs` runs this comparison.
 
