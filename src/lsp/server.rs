@@ -134,7 +134,7 @@ pub(super) fn serve() -> Result<ExitCode> {
     let forwarder = thread::spawn(move || {
         outbox
             .into_iter()
-            .try_for_each(|message| writer.send(message))
+            .all(|message| writer.send(message).is_ok())
     });
     let mut server = Server {
         out,
