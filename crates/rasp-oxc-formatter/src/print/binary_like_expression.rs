@@ -6,7 +6,10 @@ use oxc_syntax::precedence::{GetPrecedence, Precedence};
 use crate::{
     Format,
     ast_nodes::{AstNode, AstNodeKind, AstNodes},
-    formatter::{JsFormatter, trivia::FormatTrailingComments},
+    formatter::{
+        JsFormatter,
+        trivia::{FormatLeadingComments, FormatTrailingComments},
+    },
     print::{host_pipe, unary_argument_takes_comment_parens},
     utils::typecast::is_cast_target,
 };
@@ -731,14 +734,21 @@ fn format_operator_and_break(
     if f.options().operator_position.is_end() {
         write!(f, [space(), operator, soft_line_break_or_space()]);
     } else {
-        let comments = f.comments();
-        let has_line_comment_before_break = comments
-            .has_leading_own_line_comment(operand_span.start)
+        let comments = f.context().comments();
+        let is_behind_line_comment = comments.has_leading_own_line_comment(operand_span.start)
             && comments.printed_line_comment_after(left_end).is_some();
+        let leading = comments.comments_before(operand_span.start);
+        let type_cast = leading.iter().position(|comment| comments.is_type_cast_comment(comment));
+        if is_behind_line_comment && let Some(type_cast) = type_cast {
+            // Prettier moves them in front of the operator and back again: `a // 1⏎|| // 2⏎/** @type {T} */ (b)`
+            let in_front = FormatLeadingComments::Comments(&leading[..type_cast]);
+            write!(f, [soft_line_break_or_space(), in_front, operator, space()]);
+            return;
+        }
         write!(
             f,
             [
-                has_line_comment_before_break.then_some(token(" ")),
+                is_behind_line_comment.then_some(token(" ")),
                 soft_line_break_or_space(),
                 format_hoisted_leading_comments(operand_span),
                 operator,

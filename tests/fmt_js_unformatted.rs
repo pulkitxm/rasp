@@ -6076,6 +6076,29 @@ fn an_html_comment_is_a_line_comment() {
     );
 }
 
+#[test]
+fn comments_in_front_of_an_operator_and_a_type_cast_stay() {
+    let options = r#"{"endOfLine": "auto", "experimentalOperatorPosition": "start"}"#;
+    let rasp = Path::new(env!("CARGO_BIN_EXE_rasp"));
+    let expected = "x =
+  a // 1
+  // 2
+  || /** @type {T} */ (b);
+";
+    for source in [
+        "x = a // 1
+// 2
+|| /** @type {T} */ (b);
+",
+        expected,
+    ] {
+        assert_eq!(
+            format_stdin(rasp, &["fmt"], options, "a.js", source),
+            expected
+        );
+    }
+}
+
 fn assert_keeps(name: &str, source: &str) {
     let options = r#"{"endOfLine":"auto"}"#;
     let rasp = Path::new(env!("CARGO_BIN_EXE_rasp"));
