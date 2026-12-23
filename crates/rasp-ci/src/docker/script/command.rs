@@ -47,32 +47,43 @@ impl Command {
     }
 }
 
+const fn ends_word(character: char) -> bool {
+    matches!(
+        character,
+        ' ' | '\t' | '\n' | ';' | '&' | '|' | '<' | '>' | '(' | ')'
+    )
+}
+
 impl Reader<'_> {
     pub(super) fn command(&mut self) -> Step<()> {
         self.skip_blanks();
-        if self.eat_keyword("time") {
-            self.skip_blanks();
-            let _ = self.eat_keyword("-p");
-            self.skip_blanks();
-            if !self.command_follows() || self.peek() == Some('\n') {
-                return Ok(());
-            }
-            self.commands.push(Command {
-                name: String::from("time"),
-                own: String::from("time"),
-                ..Command::default()
-            });
-            return self.nested(Self::command);
-        }
         if self.eat_keyword("coproc") {
             self.skip_blanks();
             self.coprocess_name();
             if !self.command_follows() {
                 return Ok(());
             }
-            return self.nested(Self::plain_command);
+            return self.nested(Self::timed_command);
         }
-        self.plain_command()
+        self.timed_command()
+    }
+
+    fn timed_command(&mut self) -> Step<()> {
+        if !self.eat_keyword("time") {
+            return self.plain_command();
+        }
+        self.skip_blanks();
+        let _ = self.eat_keyword("-p");
+        self.skip_blanks();
+        if !self.command_follows() || self.peek() == Some('\n') {
+            return Ok(());
+        }
+        self.commands.push(Command {
+            name: String::from("time"),
+            own: String::from("time"),
+            ..Command::default()
+        });
+        self.nested(Self::command)
     }
 
     fn plain_command(&mut self) -> Step<()> {
@@ -87,27 +98,36 @@ impl Reader<'_> {
         after
     }
 
-    fn coprocess_name(&mut self) {
-        let rest = || self.chars.iter().skip(self.position);
-        let is_blank = |c: &&char| matches!(c, ' ' | '\t');
-        let ends = |c: &&char| {
-            matches!(
-                c,
-                ' ' | '\t' | '\n' | ';' | '&' | '|' | '<' | '>' | '(' | ')'
-            )
-        };
-        let length = rest().take_while(|c| !ends(c)).count();
-        let name: String = rest().take(length).collect();
-        let blanks = rest().skip(length).take_while(is_blank).count();
-        let body: String = rest()
-            .skip(length + blanks)
-            .take_while(|c| !ends(c))
+    fn opens_compound(&self, start: usize) -> bool {
+        let word: String = self
+            .chars
+            .iter()
+            .skip(self.position + start)
+            .take_while(|c| !ends_word(**c))
             .collect();
-        let opens = |word: &str| matches!(word, "{" | "[[" | "[") || COMPOUNDS.contains(&word);
-        let after = length + blanks + body.chars().count();
-        let compound = opens(&body) || self.at(after) == Some('(');
-        if length > 0 && blanks > 0 && compound && !opens(&name) {
-            self.advance(length + blanks);
+        matches!(word.as_str(), "{" | "[[" | "[")
+            || COMPOUNDS.contains(&word.as_str())
+            || self.at(start + word.chars().count()) == Some('(')
+    }
+
+    fn coprocess_name(&mut self) {
+        let mut quote = None;
+        let mut length = 0;
+        while let Some(character) = self.at(length) {
+            match quote {
+                Some(open) if open == character => quote = None,
+                None if matches!(character, '"' | '\'') => quote = Some(character),
+                None if ends_word(character) => break,
+                Some('"') | None if character == '\\' => length += 1,
+                _ => {}
+            }
+            length += 1;
+        }
+        let rest = self.chars.iter().skip(self.position + length);
+        let blanks = rest.take_while(|c| matches!(c, ' ' | '\t')).count();
+        let body = length + blanks;
+        if length > 0 && blanks > 0 && !self.opens_compound(0) && self.opens_compound(body) {
+            self.advance(body);
         }
     }
 

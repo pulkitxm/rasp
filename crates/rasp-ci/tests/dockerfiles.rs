@@ -7,7 +7,6 @@
 use std::time::{Duration, Instant};
 
 use rasp_ci::docker::{Config, analyse};
-use rasp_ci::shell::Dialect;
 use rasp_ci::{Finding, Severity};
 
 type Case = (&'static str, &'static str, &'static [&'static str]);
@@ -1722,6 +1721,10 @@ fn commands_of_coprocesses_and_tests_are_found() {
         "coproc x function f { sudo ls; }",
         "coproc x f() { sudo ls; }",
         "coproc x-y { sudo ls; }",
+        "coproc \"x y\" { sudo ls; }",
+        "coproc time sudo ls",
+        "coproc a=1 sudo ls",
+        "coproc time -p sudo ls",
         "coproc $x ( sudo ls )",
         "coproc { sudo ls; }",
         "coproc sudo ls",
@@ -1750,25 +1753,50 @@ fn a_shell_named_after_the_heredoc_word_reads_the_script() {
     let source =
         |shell: &str, run: &str| format!("FROM a:1\n{shell}RUN <<EOF {run}\necho a\nEOF\n");
     for (shell, run, expected) in [
-        ("", "bash", Some(Dialect::Bash)),
-        ("", "/usr/local/bin/bash", Some(Dialect::Bash)),
-        ("", "ksh", Some(Dialect::Ksh)),
-        ("", "bash -e", Some(Dialect::Sh)),
-        ("SHELL [\"/bin/bash\", \"-c\"]\n", "sh", Some(Dialect::Sh)),
-        (
-            "SHELL [\"/bin/bash\", \"-c\"]\n",
-            "cat",
-            Some(Dialect::Bash),
-        ),
-        (
-            "SHELL [\"/bin/pwsh\", \"-c\"]\n",
-            "bash",
-            Some(Dialect::Bash),
-        ),
+        ("", "bash", "bash"),
+        ("", "/usr/local/bin/bash", "bash"),
+        ("", "ksh", "ksh"),
+        ("", "bash -e", "sh"),
+        ("SHELL [\"/bin/bash\", \"-c\"]\n", "sh", "sh"),
+        ("SHELL [\"/bin/bash\", \"-c\"]\n", "cat", "bash"),
+        ("SHELL [\"/bin/pwsh\", \"-c\"]\n", "bash", "bash"),
     ] {
         let source = source(shell, run);
         let scripts = analyse(&source, &Config::default());
-        let first = scripts.scripts().first().and_then(|script| script.dialect);
-        assert_eq!(first, expected, "{shell}{run}");
+        let first = scripts
+            .scripts()
+            .first()
+            .map_or_default(|script| script.text.to_string());
+        let interpreter = first.lines().next().unwrap_or_default();
+        assert!(
+            interpreter.ends_with(&format!("/{expected}")),
+            "{shell}{run}: {interpreter}"
+        );
     }
+}
+
+#[test]
+fn names_that_use_each_other_are_found_among_many() {
+    let pairs: Vec<String> = (0..5_000).map(|index| format!("k{index}=v")).collect();
+    let pairs = pairs.join(" ");
+    let found = |last: &str| findings("", &format!("FROM a:1\nENV {pairs} {last}\n"));
+    let started = Instant::now();
+    for last in ["a=$k7", "a=${k7}/bin", "a=x$k7.b", "a=1 a=$a"] {
+        assert_eq!(found(last), ["DL3044 2:1 error"], "{last}");
+    }
+    for last in ["a=$k7x", "a=\\$k7", "a=$k7_", "a=$a", "a=${k7-x}", "a=$"] {
+        assert_eq!(found(last), Vec::<String>::new(), "{last}");
+    }
+    assert!(started.elapsed() < Duration::from_secs(20));
+}
+
+#[test]
+fn a_repeated_variable_takes_room_once() {
+    let source = format!(
+        "FROM a:1\n{}{}",
+        "ENV a=1\n".repeat(20_000),
+        "RUN a\n".repeat(4_000)
+    );
+    let found = findings("", &source);
+    assert!(!found.iter().any(|finding| finding.starts_with("DL1000")));
 }

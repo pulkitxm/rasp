@@ -96,15 +96,24 @@ pub(crate) fn lint(root: &Path, files: &[PathBuf]) -> Linted {
 )]
 static SOURCING: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(
-        r"\bsource\b|(?:^|[\s;&|(){}`!])\.(?:&?[<>]|[\s&&[^\n]]+(?:[^\s;&|)#-]|-[^a-oq-zA-Z]))",
+        r"\bsource\b|(?:^|[\s;&|(){}`!])\.(?:&?[<>]|[\s&&[^\n]]+(?:&>|[^\s;&|)#-]|-[^a-oq-zA-Z]))",
     )
     .expect("the pattern compiles")
+});
+
+#[expect(
+    clippy::expect_used,
+    reason = "the pattern is a constant exercised by the tests"
+)]
+static SOURCING_QUOTED: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r#"(?:^|[\s;&|(){}`!"'\\])\.["'\\]*[\s&&[^\n]]+(?:["']|\\[;&|)#-][^\s;])"#)
+        .expect("the pattern compiles")
 });
 
 fn sources_files(scripts: &[Script]) -> bool {
     scripts.iter().any(|script| {
         let plain = script.text.replace("\\\r\n", "").replace("\\\n", "");
-        SOURCING.is_match(&plain.replace(['\\', '"', '\''], ""))
+        SOURCING_QUOTED.is_match(&plain) || SOURCING.is_match(&plain.replace(['\\', '"', '\''], ""))
     })
 }
 
@@ -161,7 +170,7 @@ fn dependencies(
     let mut deps: Vec<Dependency> = looked_at.map(&mut exists).collect();
     deps.extend(analysis.inputs().iter().map(|input| match input {
         Input::Content(path, Some(bytes)) => Dependency::read(path.clone(), bytes),
-        Input::Content(path, None) => Dependency::observe(path.clone(), true),
+        Input::Content(path, None) => Dependency::unread(path.clone()),
         Input::Existence(path) => exists(path.clone()),
     }));
     deps

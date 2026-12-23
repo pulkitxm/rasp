@@ -1,9 +1,13 @@
+use std::collections::HashSet;
+
 use super::ast::{Arguments, Dockerfile, Instruction, Kind, Run};
 use super::pragma::{self, Pragma};
 use super::rules::Sources;
 use crate::shell::Script;
 
 const MAX_SCRIPT_BYTES: usize = 64 << 20;
+const EXPORT: &str = "export ";
+const VALUE: &str = "=1\n";
 const DEFAULT_SHELL: &str = "/bin/sh -c";
 const PROXIES: [&str; 8] = [
     "HTTP_PROXY",
@@ -31,7 +35,7 @@ const KNOWN_SHEBANGS: [&str; 6] = [
 struct State<'f> {
     shell: String,
     parent: Option<usize>,
-    variables: Vec<&'f str>,
+    variables: HashSet<&'f str>,
 }
 
 struct Room(usize);
@@ -55,7 +59,7 @@ impl<'f> State<'f> {
             Kind::Env(pairs) => self
                 .variables
                 .extend(pairs.iter().map(|pair| pair.key.as_str())),
-            Kind::Arg(name) => self.variables.push(name),
+            Kind::Arg(name) => _ = self.variables.insert(name),
             Kind::Shell(arguments) => self.shell = arguments.joined(),
             _ => {}
         }
@@ -74,29 +78,27 @@ impl<'f> State<'f> {
         else {
             return Read::Nothing;
         };
+        if room.0 == 0 {
+            return Read::Skipped;
+        }
         let ancestors = std::iter::successors(Some(self), |state| finals.get(state.parent?));
         let mut names = PROXIES.to_vec();
-        let mut size = text.len();
-        for state in ancestors {
-            names.extend(&state.variables);
-            size += state.variables.iter().map(|name| name.len()).sum::<usize>();
-            size += state.variables.len() + 1;
-            if size > room.0 {
-                return Read::Skipped;
-            }
-        }
-        room.0 -= size;
+        names.extend(ancestors.flat_map(|state| &state.variables));
         names.sort_unstable();
         names.dedup();
-        let mut full = format!(
-            "#!{}\n",
-            shell
-                .split([' ', '\t', '\n'])
-                .find(|word| !word.is_empty())
-                .unwrap_or_default()
-        );
+        let shell = shell.split_ascii_whitespace().next().unwrap_or_default();
+        let exports = names
+            .iter()
+            .map(|name| EXPORT.len() + name.len() + VALUE.len());
+        let size = "#!\n".len() + shell.len() + exports.sum::<usize>() + text.len();
+        room.0 = room.0.saturating_sub(size);
+        if room.0 == 0 {
+            return Read::Skipped;
+        }
+        let mut full = String::with_capacity(size);
+        full.extend(["#!", shell, "\n"]);
         for name in names {
-            full.extend(["export ", name, "=1\n"]);
+            full.extend([EXPORT, name, VALUE]);
         }
         full.push_str(text);
         Read::Known(Script {
@@ -190,7 +192,7 @@ pub(super) fn scripts(sources: &Sources<'_>) -> (Vec<(usize, Script)>, Vec<usize
                     current = State {
                         shell: shell.map_or_else(|| base.clone(), |state| state.shell.clone()),
                         parent,
-                        variables: Vec::new(),
+                        variables: HashSet::new(),
                     };
                     continue;
                 }

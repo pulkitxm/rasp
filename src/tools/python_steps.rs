@@ -26,6 +26,26 @@ const STACK_PER_BYTE: usize = 8 << 10;
 const MAX_LENGTH: usize = 64 << 10;
 const NAMES: [&str; 6] = ["F401", "F811", "F821", "F822", "F823", "F841"];
 
+const fn opens_a_block(kind: TokenKind) -> bool {
+    matches!(
+        kind,
+        TokenKind::If
+            | TokenKind::Elif
+            | TokenKind::Else
+            | TokenKind::For
+            | TokenKind::While
+            | TokenKind::With
+            | TokenKind::Try
+            | TokenKind::Except
+            | TokenKind::Finally
+            | TokenKind::Class
+            | TokenKind::Def
+            | TokenKind::Async
+            | TokenKind::Match
+            | TokenKind::Case
+    )
+}
+
 fn hides_names(script: &PythonScript) -> bool {
     if script.masks.is_empty() {
         return false;
@@ -33,6 +53,8 @@ fn hides_names(script: &PythonScript) -> bool {
     let parsed = parse_unchecked(&script.text, ParseOptions::from(PySourceType::Python));
     let mut starts = true;
     let mut brackets = 0_usize;
+    let mut opens_block = false;
+    let mut lambdas = 0_usize;
     let mut tokens = parsed
         .tokens()
         .iter()
@@ -44,7 +66,12 @@ fn hides_names(script: &PythonScript) -> bool {
         })
         .peekable();
     while let Some(token) = tokens.next() {
+        if starts {
+            opens_block = opens_a_block(token.kind());
+            lambdas = 0;
+        }
         match token.kind() {
+            TokenKind::Lambda if brackets == 0 => lambdas += 1,
             TokenKind::Lpar | TokenKind::Lsqb | TokenKind::Lbrace => brackets += 1,
             TokenKind::Rpar | TokenKind::Rsqb | TokenKind::Rbrace => {
                 brackets = brackets.saturating_sub(1);
@@ -71,14 +98,15 @@ fn hides_names(script: &PythonScript) -> bool {
             }
             _ => {}
         }
-        starts = matches!(
-            token.kind(),
-            TokenKind::Newline
-                | TokenKind::Indent
-                | TokenKind::Dedent
-                | TokenKind::Semi
-                | TokenKind::Colon
-        );
+        let ends_header = token.kind() == TokenKind::Colon && brackets == 0;
+        starts = ends_header && lambdas == 0 && opens_block
+            || matches!(
+                token.kind(),
+                TokenKind::Newline | TokenKind::Indent | TokenKind::Dedent | TokenKind::Semi
+            );
+        if ends_header {
+            lambdas = lambdas.saturating_sub(1);
+        }
     }
     false
 }

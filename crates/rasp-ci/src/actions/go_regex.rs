@@ -3,8 +3,10 @@ use regex::{Regex, RegexBuilder};
 use std::fmt::Write as _;
 
 pub(crate) const ROOM: usize = 256 << 20;
-const FIRST_SIZE: usize = 256 << 10;
+const FIRST_SIZE: usize = 1 << 10;
 const NEST_LIMIT: u32 = 2500;
+const MAX_OPEN: usize = 2000;
+const MAX_GROUPS: usize = 1000;
 const DEEP: usize = 100;
 const STACK: usize = 64 << 20;
 const EMPTY_CLASS: &str = "[^\\x{0}-\\x{10ffff}]";
@@ -247,9 +249,20 @@ impl<'a> Translator<'a> {
 
     fn open_group(&mut self, start: usize) {
         self.open.push(start);
+        if self.open.len() >= MAX_GROUPS && self.fault.is_none() && self.is_too_deep() {
+            self.refuse("expression nests too deeply", "");
+        }
         self.next_item();
         self.outer.push(std::mem::take(&mut self.heaviest));
         self.operand = Operand::Missing;
+    }
+
+    fn is_too_deep(&self) -> bool {
+        let captures = |start: &&usize| {
+            let group = self.out.get(**start..).unwrap_or_default();
+            !group.starts_with("(?")
+        };
+        self.open.len() > MAX_OPEN || self.open.iter().filter(captures).count() >= MAX_GROUPS
     }
 
     fn next_item(&mut self) {
@@ -491,14 +504,20 @@ fn translate(pattern: &str) -> Result<String, String> {
 }
 
 fn build(translated: &str, room: &mut usize) -> Result<Regex, String> {
-    let mut size = FIRST_SIZE;
-    while size <= *room {
+    let mut size = FIRST_SIZE.min(*room);
+    loop {
         let built = RegexBuilder::new(translated)
             .size_limit(size)
             .nest_limit(NEST_LIMIT)
             .build();
         match built {
-            Err(regex::Error::CompiledTooBig(_)) => size *= 2,
+            Err(regex::Error::CompiledTooBig(_)) if size < *room => size = (size * 2).min(*room),
+            Err(regex::Error::CompiledTooBig(_)) => {
+                return Err(format!(
+                    "the patterns of this file need more than {} MiB",
+                    ROOM >> 20
+                ));
+            }
             Err(error) => {
                 let reason = error.to_string();
                 return Err(reason.lines().last().unwrap_or_default().to_owned());
@@ -509,10 +528,6 @@ fn build(translated: &str, room: &mut usize) -> Result<Regex, String> {
             }
         }
     }
-    Err(format!(
-        "the patterns of this file need more than {} MiB",
-        ROOM >> 20
-    ))
 }
 
 pub(crate) fn compile(pattern: &str, room: &mut usize) -> Result<Regex, String> {

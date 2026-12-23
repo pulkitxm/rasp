@@ -1,6 +1,7 @@
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::LazyLock;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use anyhow::{Context as _, Result, bail};
 use rasp_ci::Severity;
@@ -31,28 +32,7 @@ impl<'a> From<&'a Script> for Task<'a> {
     }
 }
 
-const HOPELESS: usize = 8;
-
-#[derive(Default)]
-struct Attempts {
-    succeeded: AtomicUsize,
-    stopped: AtomicUsize,
-}
-
-impl Attempts {
-    fn count<T>(&self, result: &Result<T>) {
-        let counter = match result {
-            Ok(_) => &self.succeeded,
-            Err(_) => &self.stopped,
-        };
-        _ = counter.fetch_add(1, Ordering::Relaxed);
-    }
-
-    fn are_hopeless(&self) -> bool {
-        self.succeeded.load(Ordering::Relaxed) == 0
-            && self.stopped.load(Ordering::Relaxed) >= HOPELESS
-    }
-}
+const HARMLESS: &str = "true\n";
 
 pub(super) struct Shellcheck<'a> {
     pub(super) linter: &'static str,
@@ -145,8 +125,17 @@ impl Shellcheck<'_> {
             .flat_map(|same| same.chunks(SCRIPTS_PER_RUN))
             .collect();
         let mut results = Vec::new();
-        let attempts = Attempts::default();
-        for result in run_bounded(runs, cores(), |run| self.run_apart(run, &attempts)) {
+        let harmless = Task {
+            dialect: tasks.first().and_then(|(task, _)| task.dialect),
+            excluded: &[],
+            text: HARMLESS,
+        };
+        let harmless = (harmless, dir.path().join("harmless"));
+        std::fs::write(&harmless.1, HARMLESS)
+            .with_context(|| format!("cannot write {}", harmless.1.display()))?;
+        let probe = LazyLock::new(|| self.run(std::slice::from_ref(&harmless)).is_ok());
+        let broken = AtomicBool::new(false);
+        for result in run_bounded(runs, cores(), |run| self.run_apart(run, &broken, || *probe)) {
             results.extend(result.map_err(|_| anyhow::anyhow!("shellcheck panicked"))?);
         }
         let mut outcome = Ok(());
@@ -154,7 +143,7 @@ impl Shellcheck<'_> {
             let result = match result {
                 Ok(found) => Ok(found),
                 Err(error) => {
-                    let reason = stop_of(&error).filter(|_| !attempts.are_hopeless());
+                    let reason = stop_of(&error).filter(|_| !broken.load(Ordering::Relaxed));
                     let Some(reason) = reason else {
                         outcome = outcome.and(Err(error));
                         continue;
@@ -174,35 +163,34 @@ impl Shellcheck<'_> {
     fn run_apart(
         &self,
         tasks: &[(Task<'_>, PathBuf)],
-        attempts: &Attempts,
+        broken: &AtomicBool,
+        works: impl Fn() -> bool,
     ) -> Vec<Result<Vec<Issue>>> {
-        let run = |tasks: &[(Task<'_>, PathBuf)]| {
-            if attempts.are_hopeless() {
-                bail!(Crashed(
-                    "shellcheck stopped on every script before".to_owned()
-                ));
-            }
-            let result = self.run(tasks);
-            attempts.count(&result);
-            result
+        let result = if broken.load(Ordering::Relaxed) {
+            Err(Crashed("shellcheck does not work".to_owned()).into())
+        } else {
+            self.run(tasks)
         };
-        match run(tasks) {
-            Ok(issues) => issues.into_iter().map(Ok).collect(),
-            Err(error) if stop_of(&error).is_some() && tasks.len() > 1 => {
-                let alone = tasks.iter().map(std::slice::from_ref).collect();
-                run_bounded(alone, cores().div_ceil(2), run)
-                    .into_iter()
-                    .map(|result| {
-                        result
-                            .map_err(|_| anyhow::anyhow!("shellcheck panicked"))?
-                            .map(|issues| issues.into_iter().flatten().collect())
-                    })
-                    .collect()
-            }
-            Err(error) => std::iter::once(Err(error))
-                .chain(tasks.iter().skip(1).map(|_| Ok(Vec::new())))
-                .collect(),
+        let error = match result {
+            Ok(issues) => return issues.into_iter().map(Ok).collect(),
+            Err(error) => error,
+        };
+        if stop_of(&error).is_some() && !works() {
+            broken.store(true, Ordering::Relaxed);
+        } else if stop_of(&error).is_some() && tasks.len() > 1 {
+            let alone = tasks.iter().map(std::slice::from_ref).collect();
+            return run_bounded(alone, cores().div_ceil(2), |task| self.run(task))
+                .into_iter()
+                .map(|result| {
+                    result
+                        .map_err(|_| anyhow::anyhow!("shellcheck panicked"))?
+                        .map(|issues| issues.into_iter().flatten().collect())
+                })
+                .collect();
         }
+        std::iter::once(Err(error))
+            .chain(tasks.iter().skip(1).map(|_| Ok(Vec::new())))
+            .collect()
     }
 
     fn run(&self, tasks: &[(Task<'_>, PathBuf)]) -> Result<Vec<Vec<Issue>>> {

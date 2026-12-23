@@ -1,3 +1,5 @@
+use std::collections::{BTreeSet, HashMap, HashSet};
+
 use super::super::ast::{Instruction, Kind, Pair};
 use super::{Reports, Sources, unquoted, values};
 
@@ -11,21 +13,21 @@ const SECRET_WORDS: [&str; 6] = [
 ];
 
 pub(super) fn check(sources: &Sources<'_>, reports: &mut Reports) {
-    let mut known: Vec<&str> = Vec::new();
+    let mut known: HashSet<&str> = HashSet::new();
     for instruction in &sources.file.instructions {
         for rule in rules(&instruction.kind, &known) {
             reports.push((rule, instruction.line));
         }
         match &instruction.kind {
             Kind::Env(pairs) => known.extend(pairs.iter().map(|pair| pair.key.as_str())),
-            Kind::Arg(name) => known.push(name),
+            Kind::Arg(name) => _ = known.insert(name),
             _ => {}
         }
     }
     users(sources, reports);
 }
 
-fn rules(kind: &Kind, known: &[&str]) -> Vec<&'static str> {
+fn rules(kind: &Kind, known: &HashSet<&str>) -> Vec<&'static str> {
     let mut rules = Vec::new();
     match kind {
         Kind::Workdir(path) if !values::is_absolute(unquoted(path)) => rules.push("DL3000"),
@@ -60,38 +62,47 @@ fn is_secret(name: &str) -> bool {
         || SECRET_WORDS.iter().any(|word| name.contains(word))
 }
 
-fn uses_itself(pairs: &[Pair], known: &[&str]) -> bool {
-    pairs.iter().enumerate().any(|(index, user)| {
-        pairs.iter().enumerate().any(|(other, defined)| {
-            other != index
-                && !known.contains(&defined.key.as_str())
-                && uses(&user.value, &defined.key)
+fn uses_itself(pairs: &[Pair], known: &HashSet<&str>) -> bool {
+    let mut defined: HashMap<&str, (usize, usize)> = HashMap::new();
+    for (index, pair) in pairs.iter().enumerate() {
+        if !known.contains(pair.key.as_str()) {
+            let (count, last) = defined.entry(&pair.key).or_default();
+            *count += 1;
+            *last = index;
+        }
+    }
+    let lengths: BTreeSet<usize> = defined.keys().map(|name| name.len()).collect();
+    pairs.iter().enumerate().any(|(user, pair)| {
+        let is_other = |name: &str| {
+            defined
+                .get(name)
+                .is_some_and(|&(count, last)| count > 1 || last != user)
+        };
+        references(&pair.value).any(|rest| {
+            lengths.iter().any(|&length| {
+                bare(rest, length).is_some_and(is_other)
+                    || braced(rest, length).is_some_and(is_other)
+            })
         })
     })
 }
 
-fn uses(value: &str, name: &str) -> bool {
-    let braced = format!("${{{name}}}");
-    let bare = format!("${name}");
-    unescaped(value, &braced).any(|_| true)
-        || unescaped(value, &bare).any(|rest| {
-            rest.chars()
-                .next()
-                .is_none_or(|next| !next.is_ascii_alphanumeric() && next != '_')
-        })
+fn references(value: &str) -> impl Iterator<Item = &str> {
+    value.match_indices('$').filter_map(|(start, _)| {
+        let (before, rest) = value.split_at_checked(start)?;
+        rest.strip_prefix('$').filter(|_| !before.ends_with('\\'))
+    })
 }
 
-fn unescaped<'v>(value: &'v str, wanted: &str) -> impl Iterator<Item = &'v str> {
-    let width = wanted.len();
-    value
-        .match_indices(wanted)
-        .map(|(start, _)| start)
-        .collect::<Vec<_>>()
-        .into_iter()
-        .filter_map(move |start| {
-            let before = value.get(..start)?;
-            (!before.ends_with('\\')).then(|| value.get(start + width..).unwrap_or_default())
-        })
+fn bare(rest: &str, length: usize) -> Option<&str> {
+    let (name, after) = rest.split_at_checked(length)?;
+    let continues = after.starts_with(|next: char| next.is_ascii_alphanumeric() || next == '_');
+    (!continues).then_some(name)
+}
+
+fn braced(rest: &str, length: usize) -> Option<&str> {
+    let (name, after) = rest.strip_prefix('{')?.split_at_checked(length)?;
+    after.starts_with('}').then_some(name)
 }
 
 fn users(sources: &Sources<'_>, reports: &mut Reports) {

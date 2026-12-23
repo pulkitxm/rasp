@@ -94,6 +94,14 @@ impl Dependency {
         }
     }
 
+    pub(crate) fn unread(path: PathBuf) -> Self {
+        let mut seen = Self::observe(path, true);
+        if matches!(seen.state, State::Content(_)) {
+            seen.state = State::Missing;
+        }
+        seen
+    }
+
     pub(crate) fn observe(path: PathBuf, content: bool) -> Self {
         let state = match std::fs::metadata(&path) {
             Err(_) => State::Missing,

@@ -263,6 +263,12 @@ fn a_script_with_a_changed_sourced_file_is_checked_again() {
         "time -p . ./lib.sh",
         ">/dev/null . ./lib.sh",
         "&>/dev/null . ./lib.sh",
+        ". &>/dev/null ./lib.sh",
+        ". &>>log ./lib.sh",
+        ". \"&x\"",
+        ". '#x'",
+        ". \"-x\"",
+        ". \\;x",
         ">&2 . ./lib.sh",
         "{fd}>x . ./lib.sh",
         ".>/dev/null ./lib.sh",
@@ -404,6 +410,8 @@ fn names_next_to_expressions_in_texts_are_judged() {
         "import os\nmissing.loads('''\n${{ toJSON(github) }}\n''')",
         "import os\nx = [\n  ${{ matrix.a }}\n]\nprint(missing)",
         "import os\nif ${{ matrix.a }}: print(missing)",
+        "import os\nf = lambda: ${{ matrix.a }}\nprint(missing, f)",
+        "import os\nx: ${{ matrix.a }}\nprint(missing)",
     ];
     let (_dir, root) = project(&[(".github/workflows/a.yml", &run_steps("python", &scripts))]);
     let (stdout, stderr) = lint(&root, &[]);

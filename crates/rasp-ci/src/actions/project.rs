@@ -244,8 +244,17 @@ mod tests {
                 "{open}{close}"
             );
         }
-        let deep = format!("{}a{}", "(".repeat(3_000), ")".repeat(3_000));
-        assert!(go_regex::compile(&deep, &mut room()).is_err());
+        let nested = |open: &str, depth: usize| {
+            let pattern = format!("{}a{}", open.repeat(depth), ")".repeat(depth));
+            go_regex::compile(&pattern, &mut room()).is_ok()
+        };
+        assert!(nested("(", 999) && nested("(?:", 1_100));
+        assert!(!nested("(", 1_000) && !nested("(", 3_000) && !nested("(?:", 100_000));
+        let mut left = room();
+        for index in 0..5_000 {
+            let small = go_regex::compile(&format!("some message {index}"), &mut left);
+            assert!(small.is_ok(), "{index}");
+        }
     }
 
     #[test]

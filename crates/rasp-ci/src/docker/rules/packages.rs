@@ -86,7 +86,18 @@ pub(super) fn check(sources: &Sources<'_>, reports: &mut Reports) {
 
 fn versions(sources: &Sources<'_>, reports: &mut Reports) {
     for step in sources.runs {
-        let known = sources.variables(step);
+        let listed = |command: &Command| command.is(&["yum"]) || command.is(&DNF);
+        let refers = |command: &Command| command.plain().iter().any(|word| word.contains('$'));
+        let known = if step
+            .commands
+            .list
+            .iter()
+            .any(|command| listed(command) && refers(command))
+        {
+            sources.variables(step)
+        } else {
+            Vec::new()
+        };
         let any = |refuses: &dyn Fn(&Command) -> bool| step.commands.list.iter().any(refuses);
         if any(&|command| command.is(&["yum"]) && !versioned(command, &[], &YUM_VERSION, &known)) {
             reports.push(("DL3033", step.line));
