@@ -1,5 +1,7 @@
+use std::cell::RefCell;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
+use std::rc::Rc;
 
 use anyhow::{Result, anyhow, bail};
 use sqruff_lib::core::config::{FluffConfig, Value};
@@ -21,6 +23,13 @@ pub(crate) fn is_sql(name: &str) -> bool {
 
 const ENGINE: &str = "sqruff";
 const FIXED: &str = "sqruff fixes";
+const SETTINGS: [&str; 5] = [
+    ".sqruff",
+    ".sqruff.ini",
+    ".sqlfluff",
+    "sqruff.toml",
+    "pyproject.toml",
+];
 
 fn quiet() {
     if log::max_level() > log::LevelFilter::Warn {
@@ -39,17 +48,11 @@ fn config(root: &Path) -> Result<FluffConfig> {
 }
 
 fn reading_settings<T>(root: &Path, read: impl FnOnce() -> Result<T>) -> Result<T> {
-    let place = [
-        ".sqruff",
-        ".sqruff.ini",
-        ".sqlfluff",
-        "sqruff.toml",
-        "pyproject.toml",
-    ]
-    .iter()
-    .map(|name| root.join(name))
-    .find(|path| path.is_file())
-    .unwrap_or_else(|| root.to_path_buf());
+    let place = SETTINGS
+        .iter()
+        .map(|name| root.join(name))
+        .find(|path| path.is_file())
+        .unwrap_or_else(|| root.to_path_buf());
     if let Some(crash) = rasp_crash::crash_of(ENGINE, &place) {
         rasp_crash::tell(ENGINE, &place);
         bail!(
@@ -71,8 +74,37 @@ fn config_for(config: &FluffConfig, file: &Path) -> Result<FluffConfig> {
     Ok(config)
 }
 
+struct SettingsFolders {
+    root: PathBuf,
+    known: HashMap<PathBuf, Option<PathBuf>>,
+}
+
+impl SettingsFolders {
+    fn new(root: &Path) -> Self {
+        Self {
+            root: root.to_path_buf(),
+            known: HashMap::new(),
+        }
+    }
+
+    fn of(&mut self, file: &Path) -> Option<PathBuf> {
+        let folder = file.parent()?;
+        if let Some(known) = self.known.get(folder) {
+            return known.clone();
+        }
+        let nearest = folder
+            .ancestors()
+            .take_while(|folder| *folder != self.root)
+            .find(|folder| SETTINGS.iter().any(|name| folder.join(name).exists()))
+            .map(Path::to_path_buf);
+        drop(self.known.insert(folder.to_path_buf(), nearest.clone()));
+        nearest
+    }
+}
+
 struct Folders {
     config: FluffConfig,
+    settings: SettingsFolders,
     known: HashMap<Option<PathBuf>, Result<FluffConfig, Unusable>>,
 }
 
@@ -82,23 +114,21 @@ struct Unusable {
 }
 
 impl Folders {
-    fn new(config: FluffConfig) -> Self {
+    fn new(root: &Path, config: FluffConfig) -> Self {
         Self {
             config,
+            settings: SettingsFolders::new(root),
             known: HashMap::new(),
         }
     }
 
     fn of(&mut self, file: &Path) -> Result<&FluffConfig> {
-        let known = self
-            .known
-            .entry(file.parent().map(Path::to_path_buf))
-            .or_insert_with(|| {
-                config_for(&self.config, file).map_err(|error| Unusable {
-                    reason: format!("{error:#}"),
-                    wrong: error.downcast().ok(),
-                })
-            });
+        let known = self.known.entry(self.settings.of(file)).or_insert_with(|| {
+            config_for(&self.config, file).map_err(|error| Unusable {
+                reason: format!("{error:#}"),
+                wrong: error.downcast().ok(),
+            })
+        });
         known.as_ref().map_err(|unusable| {
             unusable
                 .wrong
@@ -184,10 +214,40 @@ fn only_moves_text(code: &str) -> bool {
     code.starts_with("LT") || matches!(code, "CP01" | "CP04" | "JJ01")
 }
 
+const MOST_FORMATTERS: usize = 4;
+
+struct SqlFormatter {
+    above: settings::Raw,
+    own: settings::Raw,
+    linter: Linter,
+    config: FluffConfig,
+}
+
+thread_local! {
+    static FORMATTERS: RefCell<Vec<Rc<SqlFormatter>>> = const { RefCell::new(Vec::new()) };
+}
+
 pub(crate) fn format(path: &Path, text: &str) -> Result<String> {
     quiet();
-    let mut config = config_for(&config(&std::env::current_dir()?)?, path)?;
-    check_own_settings(&config, text)?;
+    let formatter = formatter(path)?;
+    check_own_settings(&formatter.config, text)?;
+    fix_text(&formatter.linter, &formatter.config, path, text)
+}
+
+fn formatter(path: &Path) -> Result<Rc<SqlFormatter>> {
+    let root = std::env::current_dir()?;
+    let above = reading_settings(&root, || settings::read(&root))?;
+    let own = settings::read(path)?;
+    let known = FORMATTERS.with_borrow(|known| {
+        known
+            .iter()
+            .find(|known| known.above == above && known.own == own)
+            .cloned()
+    });
+    if let Some(known) = known {
+        return Ok(known);
+    }
+    let mut config = config_for(&config(&root)?, path)?;
     let allowed = with_rules(&config, true)?
         .rules()
         .map_err(|error| anyhow!("{}", error.value))?
@@ -197,7 +257,17 @@ pub(crate) fn format(path: &Path, text: &str) -> Result<String> {
         .map(|code| Value::String(code.into()))
         .collect();
     config.set_core_override("rule_allowlist", Value::Array(allowed));
-    fix_text(&with_rules(&config, true)?, &config, path, text)
+    let formatter = Rc::new(SqlFormatter {
+        above,
+        own,
+        linter: with_rules(&config, true)?,
+        config,
+    });
+    FORMATTERS.with_borrow_mut(|known| {
+        known.truncate(MOST_FORMATTERS - 1);
+        known.insert(0, Rc::clone(&formatter));
+    });
+    Ok(formatter)
 }
 
 pub(crate) fn in_scope(root: &Path, files: Vec<PathBuf>) -> Result<Vec<PathBuf>> {
@@ -210,6 +280,7 @@ fn within_limits(root: &Path, files: Vec<PathBuf>) -> Result<Vec<PathBuf>> {
     let Ok(config) = config(root) else {
         return Ok(files);
     };
+    let mut settings = SettingsFolders::new(root);
     let mut limits = HashMap::new();
     Ok(files
         .into_iter()
@@ -221,7 +292,7 @@ fn within_limits(root: &Path, files: Vec<PathBuf>) -> Result<Vec<PathBuf>> {
                 return false;
             }
             let limits = limits
-                .entry(file.parent().map(Path::to_path_buf))
+                .entry(settings.of(file))
                 .or_insert_with(|| Limits::new(&config, file));
             let reason = limits.exceeded_by(file);
             if let Some(reason) = &reason {
@@ -293,7 +364,7 @@ pub(crate) fn fix(root: &Path, files: &[PathBuf]) -> Fixed {
 
 fn fix_files(root: &Path, files: &[PathBuf]) -> Result<Fixed> {
     let (linter, config) = linter(root, true)?;
-    let mut folders = Folders::new(config);
+    let mut folders = Folders::new(root, config);
     let mut fixed = Fixed::default();
     for file in files {
         let before = rasp_crash::kept(FIXED, file).is_some();
@@ -340,7 +411,7 @@ pub(crate) fn lint(root: &Path, files: &[PathBuf]) -> Result<Linted> {
 
 fn lint_files(root: &Path, files: &[PathBuf]) -> Result<Linted> {
     let (linter, config) = linter(root, false)?;
-    let mut folders = Folders::new(config);
+    let mut folders = Folders::new(root, config);
     let mut linted = Linted::default();
     for file in files {
         let path = crate::engine::relative(root, file);
@@ -391,4 +462,26 @@ fn lint_file(linter: &Linter, folders: &mut Folders, file: &Path, rel: &str) -> 
             fixes: Vec::new(),
         })
         .collect())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn settings_that_change_between_two_files_are_read_again() {
+        let folder = tempfile::tempdir().unwrap();
+        let path = folder.path().join("a.sql");
+        for (policy, wanted) in [
+            ("upper", "SELECT a FROM b\n"),
+            ("lower", "select a from b\n"),
+            ("upper", "SELECT a FROM b\n"),
+        ] {
+            let settings = format!(
+                "[sqruff:rules:capitalisation.keywords]\ncapitalisation_policy = {policy}\n"
+            );
+            std::fs::write(folder.path().join(".sqruff"), settings).unwrap();
+            assert_eq!(format(&path, "Select a From b\n").unwrap(), wanted);
+        }
+    }
 }

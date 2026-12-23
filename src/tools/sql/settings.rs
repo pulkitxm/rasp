@@ -21,10 +21,16 @@ const SHARED: [(&str, &str); 3] = [
 ];
 const SPACINGS: [&str; 5] = ["touch", "touch:inline", "single", "single:inline", "any"];
 
-pub(super) fn check_files(path: &Path) -> Result<()> {
-    let raw = ConfigLoader
+pub(super) type Raw = HashMap<String, Value>;
+
+pub(super) fn read(path: &Path) -> Result<Raw> {
+    ConfigLoader
         .try_load_config_up_to_path(path, None, false)
-        .map_err(|error| anyhow!("{}", error.value))?;
+        .map_err(|error| anyhow!("{}", error.value))
+}
+
+pub(super) fn check_files(path: &Path) -> Result<()> {
+    let raw = read(path)?;
     check_section(&mut Vec::new(), &raw)?;
     let parts = raw
         .get("layout")
@@ -40,11 +46,7 @@ pub(super) fn check_files(path: &Path) -> Result<()> {
     Ok(())
 }
 
-fn layout_option<'c>(
-    raw: &'c HashMap<String, Value>,
-    part: &str,
-    option: &str,
-) -> Option<&'c Value> {
+fn layout_option<'c>(raw: &'c Raw, part: &str, option: &str) -> Option<&'c Value> {
     let parts = raw.get("layout")?.as_map()?.get("type")?.as_map()?;
     parts.get(part)?.as_map()?.get(option)
 }
@@ -98,7 +100,7 @@ pub(super) fn check_text(config: &FluffConfig, text: &str) -> Result<()> {
     Ok(())
 }
 
-fn set(raw: &mut HashMap<String, Value>, names: &[&str], value: Value) -> Result<()> {
+fn set(raw: &mut Raw, names: &[&str], value: Value) -> Result<()> {
     let Some((option, sections)) = names.split_last() else {
         return Ok(());
     };
@@ -121,7 +123,7 @@ fn set(raw: &mut HashMap<String, Value>, names: &[&str], value: Value) -> Result
     Ok(())
 }
 
-fn check_section<'v>(names: &mut Vec<&'v str>, section: &'v HashMap<String, Value>) -> Result<()> {
+fn check_section<'v>(names: &mut Vec<&'v str>, section: &'v Raw) -> Result<()> {
     for (name, value) in section {
         names.push(name);
         if let Value::Map(inner) = value {
@@ -413,7 +415,7 @@ mod tests {
         }
     }
 
-    fn settings_of(raw: &HashMap<String, Value>) -> Vec<Vec<String>> {
+    fn settings_of(raw: &Raw) -> Vec<Vec<String>> {
         let mut all = Vec::new();
         for (name, value) in raw {
             if let Value::Map(inner) = value {
