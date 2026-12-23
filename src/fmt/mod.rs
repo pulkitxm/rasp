@@ -3,6 +3,8 @@ mod biome;
 pub(crate) mod depth;
 pub(crate) mod discover;
 mod editorconfig;
+#[cfg(feature = "js")]
+mod erb;
 mod external_cache;
 #[cfg(feature = "js")]
 mod liquid_code;
@@ -387,6 +389,7 @@ pub(crate) fn format_text(
                     template::format_html(&name, text, format)
                 }
                 oxc::Language::Markdown => liquid_code::format_markdown(text, format),
+                oxc::Language::Yaml => erb::format_yaml(text, format),
                 _ => format(text),
             }
         }
