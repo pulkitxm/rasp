@@ -58,7 +58,7 @@ const POWERSHELL_VERBS: [&str; 34] = [
     "Write",
 ];
 const DEEPEST: usize = 20;
-const MOST_TEXT: usize = 8 << 20;
+const MOST_TEXT: usize = 16 << 20;
 
 pub(super) fn steps(kind: Kind, source: &str) -> Result<Vec<Step>, String> {
     let documents = match read(source) {
@@ -120,10 +120,14 @@ impl<'a> Pipeline<'a> {
                 }
             }
             Value::Reference(names) => {
-                let target = names.split_first().and_then(|(first, names)| {
-                    let start = *self.names.get(first.as_str())?;
-                    names.iter().try_fold(start, |at, name| at.get(name))
-                });
+                let mut names = names.iter();
+                let first = names.next().map(String::as_str);
+                let mut target = first.and_then(|first| self.names.get(first).copied());
+                for name in names {
+                    let Some(outer) = target else { break };
+                    self.spend(outer.weight())?;
+                    target = outer.get(name);
+                }
                 if let Some(target) = target {
                     self.gather(target, out, depth + 1)?;
                 }
@@ -137,13 +141,14 @@ impl<'a> Pipeline<'a> {
         let mut open = vec![(job, 0)];
         let mut whole = true;
         while let Some((job, depth)) = open.pop() {
-            self.spend(job.entries().len() + 1)?;
+            self.spend(job.weight())?;
             if let Some(value) = job.get(key) {
                 return Some(Inherited::Is(value));
             }
             let Some(parents) = job.get("extends") else {
                 continue;
             };
+            self.spend(parents.weight())?;
             let single = matches!(**parents, Value::Text(_)).then_some(parents);
             for name in single.into_iter().chain(parents.items()) {
                 let parent = name.text().and_then(|name| self.names.get(&*name.value));
@@ -173,6 +178,7 @@ impl<'a> Pipeline<'a> {
         };
         let mut is_shared_used = false;
         for (name, job) in document.entries() {
+            self.spend(job.weight())?;
             if NOT_JOBS.contains(&name.as_str()) || self.on_windows(name, job, shared)? {
                 continue;
             }
@@ -235,6 +241,7 @@ impl<'a> Pipeline<'a> {
                 Inherited::Unknown => None,
             };
             let Some(value) = value else { continue };
+            self.spend(value.weight())?;
             has_image |= key == "image";
             let name = value.get("name").map(|name| &**name);
             let items = value.items().iter().map(|item| &**item);
@@ -249,6 +256,7 @@ impl<'a> Pipeline<'a> {
         }
         if !has_image {
             let parents = job.get("extends").map(|parents| &**parents);
+            self.spend(parents.map_or(0, Value::weight))?;
             let names = parents.map_or(&[][..], Value::items).iter();
             let mut parents = parents.into_iter().chain(names.map(|name| &**name));
             return Some(names_windows(name) || parents.any(is_windows));
@@ -259,7 +267,9 @@ impl<'a> Pipeline<'a> {
     fn action(&mut self) -> Option<()> {
         let steps = self.document.get("runs").and_then(|runs| runs.get("steps"));
         for step in steps.map_or(&[][..], |steps| steps.items()) {
+            self.spend(step.weight())?;
             let shell = step.get("shell").and_then(|shell| shell.text());
+            self.spend(shell.map_or(0, |shell| shell.value.len()))?;
             let shell = shell.and_then(|shell| match shell.value.trim() {
                 "bash" => Some(BASH),
                 "sh" => Some(Shell::new("sh").that_stops()),
@@ -294,17 +304,22 @@ impl<'a> Pipeline<'a> {
     }
 
     fn circleci(&mut self, orb: &'a Value, depth: usize) -> Option<()> {
-        self.spend(1)?;
+        self.spend(orb.weight())?;
+        let executors = orb.get("executors");
         for group in ["jobs", "commands"] {
             for (_, job) in orb.get(group).map_or(&[][..], |group| group.entries()) {
+                self.spend(job.weight() + executors.map_or(0, |executors| executors.weight()))?;
                 let executor = job.get("executor");
                 let executor = executor.map(|name| name.get("name").unwrap_or(name));
                 let settings = executor
-                    .and_then(|name| orb.get("executors")?.get(&name.text()?.value))
+                    .and_then(|name| executors?.get(&name.text()?.value))
                     .map_or(&**job, |settings| &**settings);
                 let machine = settings
                     .get("machine")
                     .and_then(|machine| machine.get("image"));
+                let names = executor.into_iter().chain(machine);
+                let names = names.map(|name| name.weight()).sum::<usize>();
+                self.spend(settings.weight() + names)?;
                 if executor
                     .into_iter()
                     .chain(machine)
@@ -327,11 +342,12 @@ impl<'a> Pipeline<'a> {
     }
 
     fn runs(&mut self, steps: &'a Value, outer: Option<&'a Value>, depth: usize) -> Option<()> {
-        self.spend(1)?;
+        self.spend(steps.weight() + outer.map_or(0, Value::weight))?;
         if depth > DEEPEST {
             return Some(());
         }
         for (name, step) in steps.items().iter().flat_map(|step| step.entries()) {
+            self.spend(step.weight())?;
             if name != "run" {
                 if let Some(steps) = step.get("steps") {
                     self.runs(steps, outer, depth + 1)?;
@@ -343,6 +359,7 @@ impl<'a> Pipeline<'a> {
             };
             self.spend(text.value.len() + 1)?;
             let shell = step.get("shell").map(|shell| &**shell).or(outer);
+            self.spend(shell.map_or(0, Value::weight))?;
             let shell = shell.map_or(Some(BASH), |shell| Shell::known(&shell.text()?.value));
             let Some(shell) = shell else {
                 continue;
@@ -749,10 +766,46 @@ runs:
         orbs.push_str("orbs: {a: *o19}\n");
         assert_eq!(refusal(Kind::CircleCi, &orbs), TOO_REPEATED);
 
+        let list = "- q\n".repeat(10_000);
+        let jobs = |line: &str| -> String {
+            let job = |at| format!("  j{at}: {line}\n");
+            (0..10_000).map(job).collect()
+        };
+        for (kind, source) in [
+            (
+                Kind::GitLab,
+                format!(
+                    "l: &l\n{list}{}",
+                    jobs("{script: a, tags: *l}").replace("  j", "j")
+                ),
+            ),
+            (
+                Kind::GitLab,
+                format!(
+                    "l: &l\n{list}{}",
+                    jobs("{script: a, extends: *l}").replace("  j", "j")
+                ),
+            ),
+            (
+                Kind::CircleCi,
+                format!("l: &l\n{list}jobs:\n{}", jobs("{steps: *l}")),
+            ),
+            (
+                Kind::CircleCi,
+                format!(
+                    "o: &o\n  jobs:\n{}orbs:\n{}",
+                    jobs("{}").replace("  j", "    j"),
+                    jobs("*o")
+                ),
+            ),
+        ] {
+            assert_eq!(refusal(kind, &source), TOO_REPEATED, "{kind:?}");
+        }
+
         let key = |at| format!("  k{at}: b\n");
         let keys: String = (0..1000).map(key).collect();
         let mut jobs = format!("j0:\n{keys}");
-        for level in 1..22 {
+        for level in 1..14 {
             let below = level - 1;
             writeln!(
                 jobs,

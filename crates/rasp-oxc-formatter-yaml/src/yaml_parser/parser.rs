@@ -14,16 +14,19 @@ use oxc_allocator::{Allocator, Box, Vec};
 
 type ParseResult<T> = Result<T, Error>;
 
+const MAX_DEPTH: usize = 2500;
+
 pub struct Parser<'a> {
     allocator: &'a Allocator,
     source: &'a str,
     scanner: Scanner<'a>,
     peeked: Option<Token>,
+    depth: usize,
 }
 
 impl<'a> Parser<'a> {
     pub fn new(allocator: &'a Allocator, source: &'a str) -> Self {
-        Self { allocator, source, scanner: Scanner::new(allocator, source), peeked: None }
+        Self { allocator, source, scanner: Scanner::new(allocator, source), peeked: None, depth: 0 }
     }
 
     /// Parse the source into a [`Root`].
@@ -201,8 +204,14 @@ impl<'a> Parser<'a> {
     /// Parse a full node: properties, then the content they apply to.
     /// The node span covers both, so child spans always nest inside it.
     fn parse_node(&mut self, allow_indentless: bool) -> ParseResult<Node<'a>> {
+        if self.depth == MAX_DEPTH {
+            let span = self.peek()?.span;
+            return Err(Error::new(ErrorKind::TooDeep, span));
+        }
+        self.depth += 1;
         let props = self.parse_props()?;
         let content = self.parse_content(&props, allow_indentless)?;
+        self.depth -= 1;
         let content_span = content.span();
         let span = Span::new(props.start().unwrap_or(content_span.start), content_span.end);
         Ok(Node { span, props, content })

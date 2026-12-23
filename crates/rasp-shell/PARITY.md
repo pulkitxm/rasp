@@ -165,7 +165,9 @@ What rasp leaves out in these files:
 - Markdown blocks inside a `>` quote.
 - A `package.json` or `action.yml` that cannot be read, because nothing can run its scripts.
 - Dockerfiles. hadolint already reports these codes for `RUN`.
-- YAML and JSON files with more than 20,000 `[`, `{` and list markers at the start of one line, with anchors nested more than 1,000 levels, or with jobs that repeat too much text. rasp reports such a file as not checked. The highest count in 1,095 real files is below 1,400.
+- YAML and JSON files nested more than 1,000 levels, also through anchors, and files that repeat too much text through anchors, `extends` or `!reference`. rasp reports such a file as not checked.
+- `!reference`, `extends`, orbs and conditional steps nested more than 20 levels deep are not followed.
+- Windows batch lines in Makefiles, such as `if exist` and `for %i`.
 
 ## Speed
 
