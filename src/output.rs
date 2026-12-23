@@ -347,27 +347,12 @@ fn sarif(out: &mut dyn Write, outcome: &Outcome) -> Result<()> {
     rule_ids.sort_unstable();
     rule_ids.dedup();
     let rules_json: Vec<_> = rule_ids.iter().map(|id| sarif_rule(id)).collect();
-    let results: Vec<_> = outcome
-        .diagnostics
-        .iter()
-        .map(|d| {
-            json!({
-                "ruleId": d.rule,
-                "level": if d.severity == Severity::Error { "error" } else { "warning" },
-                "message": { "text": d.message },
-                "locations": [{ "physicalLocation": {
-                    "artifactLocation": { "uri": uri(&d.path) },
-                    "region": { "startLine": d.line, "startColumn": d.column, "endLine": d.end_line, "endColumn": d.end_column.max(d.column + usize::from(d.end_line == d.line && d.end_column <= d.column)) }
-                }}]
-            })
-        })
-        .collect();
-    let value = json!({
-        "$schema": "https://json.schemastore.org/sarif-2.1.0.json",
-        "version": "2.1.0",
-        "runs": [{
-            "tool": { "driver": { "name": "rasp", "version": env!("CARGO_PKG_VERSION"), "informationUri": "https://rasp.pulkit.page", "rules": rules_json } },
-            "invocations": [{
+    let report = Sarif {
+        schema: "https://json.schemastore.org/sarif-2.1.0.json",
+        version: "2.1.0",
+        runs: [SarifRun {
+            tool: json!({ "driver": { "name": "rasp", "version": env!("CARGO_PKG_VERSION"), "informationUri": "https://rasp.pulkit.page", "rules": rules_json } }),
+            invocations: json!([{
                 "executionSuccessful": outcome.failed.is_empty(),
                 "toolExecutionNotifications": outcome.failed.iter().map(|failure| json!({
                     "level": "error",
@@ -380,13 +365,51 @@ fn sarif(out: &mut dyn Write, outcome: &Outcome) -> Result<()> {
                         "artifactLocation": { "uri": uri(&file.path) },
                     }}],
                 }))).collect::<Vec<_>>(),
-            }],
-            "results": results
-        }]
-    });
-    serde_json::to_writer_pretty(&mut *out, &value)?;
+            }]),
+            results: Each(&outcome.diagnostics, sarif_result),
+        }],
+    };
+    serde_json::to_writer_pretty(&mut *out, &report)?;
     writeln!(out)?;
     Ok(())
+}
+
+struct Each<'a, T>(&'a [T], fn(&T) -> serde_json::Value);
+
+impl<T> Serialize for Each<'_, T> {
+    fn serialize<S: serde::Serializer>(
+        &self,
+        serializer: S,
+    ) -> std::result::Result<S::Ok, S::Error> {
+        serializer.collect_seq(self.0.iter().map(self.1))
+    }
+}
+
+#[derive(Serialize)]
+struct Sarif<'a> {
+    #[serde(rename = "$schema")]
+    schema: &'a str,
+    version: &'a str,
+    runs: [SarifRun<'a>; 1],
+}
+
+#[derive(Serialize)]
+struct SarifRun<'a> {
+    tool: serde_json::Value,
+    invocations: serde_json::Value,
+    results: Each<'a, Diagnostic>,
+}
+
+fn sarif_result(d: &Diagnostic) -> serde_json::Value {
+    json!({
+        "ruleId": d.rule,
+        "level": if d.severity == Severity::Error { "error" } else { "warning" },
+        "message": { "text": d.message },
+        "locations": [{ "physicalLocation": {
+            "artifactLocation": { "uri": uri(&d.path) },
+            "region": { "startLine": d.line, "startColumn": d.column, "endLine": d.end_line, "endColumn": d.end_column.max(d.column + usize::from(d.end_line == d.line && d.end_column <= d.column)) }
+        }}]
+    })
 }
 
 fn escape_data(text: &str) -> String {
@@ -644,44 +667,51 @@ pub(crate) fn hex(bytes: &[u8]) -> String {
     text
 }
 
+fn gitlab_item(d: &Diagnostic) -> serde_json::Value {
+    json!({
+        "description": format!("{}: {}", d.rule, d.message),
+        "check_name": d.rule,
+        "fingerprint": fingerprint(d),
+        "severity": if d.severity == Severity::Error { "major" } else { "minor" },
+        "location": {
+            "path": d.path,
+            "lines": { "begin": d.line, "end": d.end_line.max(d.line) },
+        },
+    })
+}
+
+fn gitlab_failure(failure: &ToolFailure) -> serde_json::Value {
+    let mut hasher = <sha2::Sha256 as sha2::Digest>::new();
+    sha2::Digest::update(&mut hasher, failure.tool.as_bytes());
+    sha2::Digest::update(&mut hasher, [0]);
+    sha2::Digest::update(&mut hasher, failure.message.as_bytes());
+    json!({
+        "description": failure.message,
+        "check_name": format!("{} incomplete", failure.tool),
+        "fingerprint": hex(&sha2::Digest::finalize(hasher)),
+        "severity": "blocker",
+        "location": { "path": ".", "lines": { "begin": 1 } },
+    })
+}
+
 pub(crate) fn gitlab_value(diagnostics: &[Diagnostic]) -> serde_json::Value {
-    serde_json::Value::Array(
-        diagnostics
-            .iter()
-            .map(|d| {
-                json!({
-                    "description": format!("{}: {}", d.rule, d.message),
-                    "check_name": d.rule,
-                    "fingerprint": fingerprint(d),
-                    "severity": if d.severity == Severity::Error { "major" } else { "minor" },
-                    "location": {
-                        "path": d.path,
-                        "lines": { "begin": d.line, "end": d.end_line.max(d.line) },
-                    },
-                })
-            })
-            .collect(),
-    )
+    serde_json::Value::Array(diagnostics.iter().map(gitlab_item).collect())
+}
+
+struct Gitlab<'a>(&'a Outcome);
+
+impl Serialize for Gitlab<'_> {
+    fn serialize<S: serde::Serializer>(
+        &self,
+        serializer: S,
+    ) -> std::result::Result<S::Ok, S::Error> {
+        let found = self.0.diagnostics.iter().map(gitlab_item);
+        serializer.collect_seq(found.chain(self.0.failed.iter().map(gitlab_failure)))
+    }
 }
 
 fn gitlab(out: &mut dyn Write, outcome: &Outcome) -> Result<()> {
-    let mut found = gitlab_value(&outcome.diagnostics);
-    if let serde_json::Value::Array(found) = &mut found {
-        found.extend(outcome.failed.iter().map(|failure| {
-            let mut hasher = <sha2::Sha256 as sha2::Digest>::new();
-            sha2::Digest::update(&mut hasher, failure.tool.as_bytes());
-            sha2::Digest::update(&mut hasher, [0]);
-            sha2::Digest::update(&mut hasher, failure.message.as_bytes());
-            json!({
-                "description": failure.message,
-                "check_name": format!("{} incomplete", failure.tool),
-                "fingerprint": hex(&sha2::Digest::finalize(hasher)),
-                "severity": "blocker",
-                "location": { "path": ".", "lines": { "begin": 1 } },
-            })
-        }));
-    }
-    serde_json::to_writer_pretty(&mut *out, &found)?;
+    serde_json::to_writer_pretty(&mut *out, &Gitlab(outcome))?;
     writeln!(out)?;
     Ok(())
 }
