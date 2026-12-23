@@ -45,7 +45,13 @@ exactly the ones in this list.
 
 Dockerfile rules
 
-hadolint is licensed under GPL-3.0. No source code, test or message of it is part
-of this crate. The rules in src/docker were written from the public list of its
-rules, the Dockerfile reference and what the official program prints for a file.
-The messages were written for this crate.
+hadolint and ShellCheck are licensed under GPL-3.0. No source code, test or
+message of them may be part of this crate. The rules in src/docker are written from the
+Dockerfile reference, the help texts and manuals of the programs that the rules
+are about, and what the released hadolint program prints for a file. The messages
+were written for this crate. PROVENANCE.md names the source of every rule and of
+every list of words.
+
+An unreleased state of this crate held lists of pip and dnf options that matched
+the source of hadolint. They were deleted and written again from the help texts of
+pip and dnf, see PROVENANCE.md.

@@ -82,7 +82,7 @@ python3 crates/rasp-ci/parity/mutate.py CORPUS MUTATED --count 2500 --seed 11
 
 ## Dockerfile
 
-hadolint is GPL-3.0, so this linter is written from its public documentation, the Dockerfile reference and the output of the official binary. No source, test or message text of hadolint was read or copied for it: the rule codes, lines, columns and levels are the same, the messages are its own.
+hadolint is GPL-3.0, so this linter is written from public documentation, the Dockerfile reference and the output of the official binary. The rule codes, lines, columns and levels are the same, the messages are its own. `PROVENANCE.md` names the source of every rule and every list of words, and the lists that were deleted because they matched hadolint's source.
 
 A file counts as identical when the rule, line, column and level of every finding match.
 

@@ -29,6 +29,7 @@ pub(super) fn check(sources: &Sources<'_>, reports: &mut Reports) {
 
 fn is_versioned_name(name: &str, base: &str) -> bool {
     name.strip_prefix(base).is_some_and(|rest| {
+        let rest = rest.strip_prefix('-').unwrap_or(rest);
         rest.is_empty()
             || rest.starts_with(|first: char| first.is_ascii_digit())
                 && rest

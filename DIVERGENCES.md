@@ -1451,6 +1451,23 @@ hadolint 2.16.1 ends with an internal error on some valid files, for example `FR
 
 The rule names, places and levels are those of hadolint 2.16.1, the messages are not. A `RUN` whose commands take too much work to read, for example 30 `$(` inside each other, is reported as `hadolint/DL1000`, because its commands were not checked. When the scripts of one file, each with an `export` line for every variable of its stage, come to more than 8 MiB, or tens of thousands of stages build on each other, the `RUN` that crosses this limit and every later one are reported the same way. A script that uses an unknown variable in a stage with more than 500 variables gets no SC2153, the suggestion of a similar name, because shellcheck needs gigabytes for such a list.
 
+## Dockerfile: the value of an option is not taken for a package
+
+```dockerfile
+RUN pip install --no-cache-dir --timeout 100 flask==3.1.0
+RUN dnf install -y --color never bash-5.2.37 && dnf clean all
+```
+
+hadolint 2.16.1 does not know that these options take a value, so it takes `100` and `never` for packages without a version and reports DL3013 and DL3041. rasp knows every option of `pip install` and `dnf install` that takes a value, from the help texts of pip 9.0.3 to 26.3.1 and dnf 4.14.0, and reports nothing. For pip this changes `--all-releases`, `--build-constraint`, `--cache-dir`, `--cert`, `--client-cert`, `--config-settings`, `--download`, `--exists-action`, `--global-option`, `--group`, `--install-option`, `--keyring-provider`, `--log`, `--only-final`, `--refresh-package`, `--report`, `--requirements-from-script`, `--resume-retries`, `--retries`, `--timeout`, `--uploaded-prior-to`, `--use-deprecated`, `--use-feature`, `-C` and `-d`. For dnf it changes `--advisory`, `--bz`, `--color`, `--cve`, `--disableexcludes`, `--excludepkgs`, `--rpmverbosity`, `--sec-severity` and their other spellings.
+
+## Dockerfile: `npm install github:user/repo#v1` is pinned
+
+npm takes the part behind `#` as the commit, tag or branch. hadolint 2.16.1 reports DL3016 for `github:user/repo#v1` and accepts `git+https://github.com/user/repo#v1`. rasp accepts both.
+
+## Dockerfile: more heredoc scripts are checked
+
+hadolint 2.16.1 gives a `RUN` heredoc to shellcheck only when its first line is one of a few interpreters, such as `#!/bin/bash`. rasp also checks scripts that start with `#!/bin/ash`, `#!/bin/dash` or `#!/usr/bin/bash`.
+
 ## `RASP_ACTIONLINT` and `RASP_HADOLINT` have no effect
 
 These variables named the programs that rasp ran before it had these rules itself. When one of them is set and the project has files it was for, `rasp lint` says once that the variable has no effect.

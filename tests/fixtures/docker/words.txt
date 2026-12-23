@@ -1,0 +1,181 @@
+add-archive: .tar ; .gz ; .tgz ; .taz ; .Z ; .taZ ; .tZ ; .bz2 ; .tz2 ; .tbz2 ; .tbz ; .tb2 ; .lz ; .tlz ; .lzma ; .lzo ; .tzo ; .xz ; .txz ; .zst ; .tzst ; .zip ; .rar ; .7z ; .tpz ; .cpio ; .jar ; .whl ; .br
+ADD a{} /b
+
+copy-archive: .tar ; .gz ; .tgz ; .taz ; .Z ; .taZ ; .tZ ; .bz2 ; .tz2 ; .tbz2 ; .tbz ; .tb2 ; .lz ; .tlz ; .lzma ; .lzo ; .tzo ; .xz ; .txz ; .zst ; .tzst ; .zip ; .rar ; .7z ; .tpz ; .cpio ; .jar ; .whl ; .br
+WORKDIR /x
+COPY a{} /b/
+RUN tar -xf /b/a{}
+
+extract-program: tar ; bsdtar ; gunzip ; gzip ; bunzip2 ; bzip2 ; unxz ; xz ; unlzma ; lzma ; uncompress ; zcat ; bzcat ; xzcat ; lzcat ; unzip ; unzstd ; zstd ; lunzip ; lzip ; lzop ; 7z ; unrar ; cpio ; pigz ; pax ; ar ; funzip
+WORKDIR /x
+COPY a.tar.gz /b/
+RUN {} -d -x /b/a.tar.gz
+
+extract-flag: -x ; x ; xf ; -xf ; -xzf ; --extract ; --get ; -zxvf ; -t ; --list ; -c ; -d ; --ungzip ; -z
+WORKDIR /x
+COPY a.tar.gz /b/
+RUN tar {} /b/a.tar.gz
+
+shell-pipefail: sh ; bash ; dash ; ash ; ksh ; zsh ; mksh ; fish ; csh ; tcsh ; pwsh ; powershell ; cmd ; /bin/sh ; /bin/bash ; /bin/ash ; /bin/zsh ; /bin/ksh ; /usr/local/bin/bash
+SHELL ["{}", "-o", "pipefail", "-c"]
+RUN a | b
+
+shell-plain: sh ; bash ; dash ; ash ; ksh ; zsh ; mksh ; fish ; csh ; tcsh ; pwsh ; powershell ; cmd
+SHELL ["{}", "-c"]
+RUN a | b
+
+shell-heredoc: sh ; bash ; dash ; ash ; ksh ; zsh ; /bin/sh ; /bin/bash ; /bin/ash ; /bin/ksh ; /bin/zsh ; #!/bin/sh ; #!/bin/bash ; #!/bin/ash ; #!/bin/dash ; #!/bin/ksh ; #!/usr/bin/bash ; #!/usr/bin/env sh ; #!/usr/bin/env bash ; #!/usr/bin/env ksh ; #!/usr/bin/env dash ; #!/usr/bin/env python3
+RUN <<EOF
+{}
+set -o pipefail
+[[ $a == b ]] | c
+EOF
+
+secret-env: PASSWORD ; PASSWD ; PASS ; PWD ; SECRET ; TOKEN ; API_KEY ; APIKEY ; PRIVATE_KEY ; PRIVATEKEY ; KEY ; ACCESS_KEY ; AWS_ACCESS_KEY_ID ; AWS_SECRET_ACCESS_KEY ; CREDENTIALS ; AUTH ; USERNAME ; USER ; LOGIN ; CERT ; SSH_KEY ; PASSPHRASE ; XPASSWORD ; PASSWORDX ; PASSWORD_FILE ; SECRET_FILE ; API_KEY_FILE ; AWS_ACCESS_KEY_IDX ; AWS_ACCESS_KEY_ID_FILE ; USERNAMEX ; USERNAME_FILE ; token
+ENV {}=1
+
+secret-arg: PASSWORD ; SECRETS ; my_token ; AWS_ACCESS_KEY_ID ; X_AWS_ACCESS_KEY_ID ; HOST ; TOKEN_FILE
+ARG {}
+
+stage-name: scratch ; context ; stage ; build ; base ; latest ; default
+FROM b:1 AS {}
+
+pointless: free ; kill ; mount ; ps ; service ; shutdown ; ssh ; top ; vim ; ifconfig ; vi ; nano ; htop ; reboot ; halt ; systemctl ; less ; man ; umount ; netstat
+RUN {} a
+
+wrapper: command ; builtin ; busybox ; exec ; env ; time ; nohup ; nice ; xargs ; eval ; sh ; timeout ; doas ; chroot ; setsid ; stdbuf ; toybox
+RUN {} apt b
+
+wget: -q ; --quiet ; -nv ; --no-verbose ; -o ; --output-file ; -a ; --append-output ; --progress=dot:giga ; --show-progress ; -b ; -c ; -O ; -N ; -nc ; -S ; -v ; -d ; -i
+RUN wget {} x
+
+useradd: -l -u 123456 ; --no-log-init -u 123456 ; -r -u 123456 ; -m -u 123456 ; -u 12345 ; -u 123456 ; --uid 123456 ; --uid=123456 ; -ou 123456 ; -u $(id) ; -u `id` ; -u $((1+1)) ; -u 1$((1+1)) ; -u ${A} ; -u ${ABCDEF}
+RUN useradd {} a
+
+apt-option: -t ; --target-release ; --default-release ; -o ; --option ; -c ; --config-file ; -a ; --host-architecture ; -P ; --build-profiles
+RUN apt-get install -y --no-install-recommends {} word a=1
+
+apt-yes: -y ; --yes ; --assume-yes ; -qq ; -q=2 ; -q ; -q=1 ; -qqq ; --quiet ; --quiet --quiet ; -q -q ; --assumeyes
+RUN apt-get install --no-install-recommends {} a=1
+
+apk-option: -t ; --virtual ; -X ; --repository ; -p ; --root ; --arch ; --keys-dir ; --repositories-file ; --wait ; --cache-dir ; --timeout ; --upgrade ; -U
+RUN apk add --no-cache {} word a=1
+
+apk-version: a ; a=1 ; a~1 ; a~=1 ; a>1 ; a<1 ; a@edge ; a.apk ; ./a
+RUN apk add --no-cache "{}"
+
+npm-option: --loglevel ; --registry ; --prefix ; --cache ; --userconfig ; --omit ; --tag ; --workspace ; -w ; --before ; -C ; -d
+RUN npm install {} word a@1
+
+npm-package: a ; a@1 ; a@latest ; @b/a ; @b/a@1 ; ./a ; ../a ; /a ; ~/a ; a.tgz ; a.tar.gz ; a.tar ; a.zip ; git+https://x/a ; git+https://x/a#1 ; git://x/a ; github:x/a ; github:x/a#1 ; x/a ; file:a ; https://x/a
+RUN npm install {}
+
+pip-program: pip ; pip2 ; pip3 ; pip3.11 ; pip-3 ; pipx ; pipenv ; uv ; python -m pip ; python3 -m pip ; python3.11 -m pip ; pypy -m pip
+RUN {} install --no-cache-dir a
+
+pip-package: git+https://a/b ; git+https://a/b@1 ; hg+https://a/b ; hg+https://a/b@1 ; svn+https://a/b ; bzr+https://a/b ; git://a/b ; https://a/b ; ./a ; a/b ; . ; a.whl ; a.tar.gz ; a.zip ; a[b] ; a ; a<1 ; a>1 ; a==1 ; a!=1 ; a~=1 ; a<=1 ; a>=1 ; a===1
+RUN pip install --no-cache-dir "{}"
+
+pip-mount: /root/.cache/pip ; /.cache/pip ; /x/.cache/pip/y ; /root/.cache ; /cache/pip
+RUN --mount=type=cache,target={} pip install a==1
+
+pip-no-cache: 1 ; 0 ; true ; True ; yes ; on ; off ; false ; no ; 2
+ENV PIP_NO_CACHE_DIR={}
+RUN pip install a==1
+
+gem-verb: install ; i ; update ; in ; ins ; cleanup ; uninstall
+RUN gem {} a
+
+gem-option: -v ; --version ; --no-document ; -N ; -i ; --install-dir ; -n ; --bindir ; -P ; --source
+RUN gem install {} v a:1
+
+go-verb: install ; get ; run ; build ; test ; mod ; generate ; tool ; vet
+RUN go {} x.y/a
+
+go-package: x.y/a ; x.y/a@v1 ; x.y/a@latest ; ./a ; ../a ; /a ; tool
+RUN go install {}
+
+composer-verb: require ; r ; req ; update ; u ; upgrade ; up ; install ; i ; create-project ; global ; remove
+RUN composer {} a/b
+
+composer-package: a/b ; a/b:1 ; a/b=1 ; a/b 1 ; a/b:* ; a/b * ; a
+RUN composer require {}
+
+pecl-verb: install ; upgrade ; i ; up ; uninstall ; download
+RUN pecl {} a
+
+pecl-option: -D ; -f ; --configureoptions ; --force ; -R ; --installroot ; -s
+RUN pecl install {} v a-1
+
+pecl-package: a ; a-1 ; a-beta ; a-$A ; a.tgz ; https://a/b ; channel://a/b-1
+RUN pecl install {}
+
+yarn-verb: install ; add ; "" ; install --frozen-lockfile ; global add
+RUN yarn {}
+
+yarn-clean: cache clean ; cache clean --all ; cache list ; clean
+RUN yarn install && yarn {}
+
+yum-verb: install ; groupinstall ; localinstall ; reinstall ; upgrade ; update ; remove ; swap ; in ; group ; module
+RUN yum {} a
+
+dnf-verb: install ; groupinstall ; localinstall ; reinstall ; upgrade ; update ; upgrade-minimal ; downgrade ; remove ; swap ; distro-sync ; builddep ; group ; module ; check
+RUN dnf {} a
+
+microdnf-verb: install ; groupinstall ; localinstall ; reinstall ; upgrade ; update ; upgrade-minimal ; remove ; module
+RUN microdnf {} a
+
+dnf-yes: -y ; --assumeyes ; --yes ; --assume-yes ; -q
+RUN dnf install {} a-1
+
+dnf-version: a ; a-1 ; a-1.0-2.fc40 ; a-1* ; a-* ; a-b ; a-$A ; a.rpm ; b-a.rpm ; https://x/a-b.rpm ; @group ; a-${A}
+RUN dnf install -y {} && dnf clean all
+
+yum-version: a ; a-1 ; a-1.0-2.el9 ; a-1* ; a-* ; a-b ; a.rpm ; b-a.rpm ; @group
+RUN yum install -y {} && yum clean all
+
+zypper-verb: install ; in ; remove ; rm ; patch ; source-install ; si ; update ; up ; dist-upgrade ; dup ; clean ; cc ; addrepo ; ar ; removerepo ; refresh ; ref ; verify ; ve ; inr ; patch-check ; search ; info ; addlock
+RUN zypper {} a
+
+zypper-clean: clean ; cc ; clean --all ; refresh
+RUN zypper in -y a=1 && zypper {}
+
+zypper-yes: -y ; --no-confirm ; -n ; --non-interactive ; --auto-agree-with-licenses ; -l
+RUN zypper {} in a=1 && zypper clean
+
+zypper-version: a ; a=1 ; a>=1 ; a<1 ; a.rpm ; a-1
+RUN zypper in -y "{}" && zypper clean
+
+cache-folder: /var/lib/apt/lists/* ; /var/lib/apt/lists ; /var/lib/apt/lists/ ; /var/lib/apt ; /var/cache/apt/* ; /var/lib/apt/lists/a
+RUN apt-get update && rm -rf {}
+
+cache-mount: /var/cache/apk ; /var/cache/apk/ ; /var/lib/apt/lists ; /var/cache/zypp ; /var/cache/libdnf5 ; /var/cache/dnf ; /var/cache/yum ; /root/.cache/yarn ; /usr/local/share/.cache/yarn/v6
+RUN --mount=type=cache,target={} apk add a=1 && apt-get update && zypper in -y b=1 && dnf install -y c-1 && yum install -y d-1 && yarn install
+
+yum-clean: yum clean all ; yum clean ; rm -rf /var/cache/yum ; rm -rf /var/cache/yum/* ; rm -r /var/cache/yum/ ; dnf clean all ; rm -f /var/cache/yum
+RUN yum install -y a-1 && {}
+
+dnf-clean: dnf clean all ; dnf clean ; dnf clean metadata ; rm -rf /var/cache/dnf ; rm -rf /var/cache/yum ; rm -rf /var/cache/libdnf5 ; microdnf clean all
+RUN dnf install -y a-1 && {}
+
+apt-clean: apt-get clean ; apt-get dist-clean ; apt-get distclean ; apt dist-clean ; apt-get autoclean
+RUN apt-get update && {}
+
+platform: $TARGETPLATFORM ; ${TARGETPLATFORM} ; $BUILDPLATFORM ; ${BUILDPLATFORM} ; linux/amd64 ; ${BUILDPLATFORM:-linux/amd64} ; $PLATFORM
+FROM --platform={} b:1
+
+label-key: a ; A ; a.b ; a-b ; a_b ; a--b ; a..b ; .a ; a. ; 1a ; com.docker.a ; io.docker.a ; org.dockerproject.a ; org.docker.a ; a/b
+LABEL {}=1
+
+user: root ; 0 ; 0:0 ; root:root ; 1 ; 1:1 ; a ; a:1 ; 1:a ; $A
+USER {}
+
+shellcheck-excluded: . $a ; . ./a ; source ./a ; a=(1 2) ; echo $a ; local a=1 ; [ a == b ] ; #!/bin/sh -e -x
+RUN {}
+
+shellcheck-ash: echo a ; . ./a ; [ "$a" == b ] ; local a=1
+SHELL ["/bin/ash", "-c"]
+RUN {}
+
+shellcheck-proxy: HTTP_PROXY ; http_proxy ; HTTPS_PROXY ; https_proxy ; FTP_PROXY ; ftp_proxy ; NO_PROXY ; no_proxy ; ALL_PROXY ; all_proxy ; SOCKS_PROXY
+RUN echo "${}"
