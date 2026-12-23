@@ -401,10 +401,13 @@ pub(super) fn vet_importers(target: &Module<'_>, files: &[PathBuf], vetted: Vett
         })
         .map(Path::to_path_buf)
         .collect();
-    if importers.is_empty() {
-        return vetted;
-    }
-    let untyped = vet_without_go(root, importers.iter().map(PathBuf::as_path));
+    let asked = package_dirs(files);
+    let refused = refused
+        .iter()
+        .map(PathBuf::as_path)
+        .filter(|dir| asked.contains(&(module, *dir)));
+    let without_types = importers.iter().map(PathBuf::as_path).chain(refused);
+    let untyped = vet_without_go(root, without_types);
     let names: Vec<String> = importers
         .iter()
         .map(|dir| match crate::engine::relative(root, dir) {
@@ -412,22 +415,19 @@ pub(super) fn vet_importers(target: &Module<'_>, files: &[PathBuf], vetted: Vett
             name => name,
         })
         .collect();
-    let importing = format!(
+    let importing = (!names.is_empty()).then(|| format!(
         "only checked without types, because their tests or a package they import do not compile: {}",
         names.join(", ")
-    );
+    ));
     let Vetted { mut found, broken } = vetted;
     let known: BTreeSet<_> = found.iter().map(place).collect();
     let more = untyped.found.into_iter();
     found.extend(more.filter(|found| !known.contains(&place(found))));
-    let told = broken.map_or_else(
-        || importing.clone(),
-        |error| format!("{error:#}; {importing}"),
-    );
-    Vetted {
-        found,
-        broken: Some(Error::msg(told)),
-    }
+    let broken = match (broken, importing) {
+        (Some(error), Some(importing)) => Some(Error::msg(format!("{error:#}; {importing}"))),
+        (broken, importing) => broken.or_else(|| importing.map(Error::msg)),
+    };
+    Vetted { found, broken }
 }
 
 fn place(found: &Found) -> (String, String, usize, usize) {

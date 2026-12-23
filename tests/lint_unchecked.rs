@@ -612,6 +612,7 @@ fn a_package_that_imports_one_with_a_type_error_is_named_and_partly_checked() {
     let report = go_project(&[
         ("go.mod", "module example.com/m\n\ngo 1.21\n".to_owned()),
         ("p/p.go", "package p\n\nvar P int = \"\"\n".to_owned()),
+        ("p/q.go", "package p\n\nfunc Q(x int) {\n\tx = x\n}\n".to_owned()),
         (
             "r/r.go",
             "package r\n\nimport \"example.com/m/p\"\n\ntype T struct {\n\tA int `json:\"a`\n}\n\nvar R = p.P\n".to_owned(),
@@ -636,6 +637,7 @@ fn a_package_that_imports_one_with_a_type_error_is_named_and_partly_checked() {
     .lint(&[("RASP_GO", &go)]);
     for rule in [
         "p/p.go:3 govet/compile",
+        "p/q.go:4 govet/assign",
         "r/r.go:6 govet/structtag",
         "t/t.go:4 govet/assign",
     ] {
