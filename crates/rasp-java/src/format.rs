@@ -39,6 +39,10 @@ impl<'s> Parsed<'s> {
         })
     }
 
+    #[expect(
+        clippy::trivially_copy_pass_by_ref,
+        reason = "passing options by reference keeps callers uniform"
+    )]
     pub(crate) fn layout(
         &self,
         options: &Options,
@@ -141,6 +145,10 @@ const PASSES: [Pass; 4] = [
     },
 ];
 
+#[expect(
+    clippy::trivially_copy_pass_by_ref,
+    reason = "passing options by reference keeps callers uniform"
+)]
 fn run(source: &str, options: &Options) -> Result<String, SyntaxError> {
     let mut contents = source.to_owned();
     let mut passes = PASSES.iter();
@@ -174,12 +182,20 @@ fn run(source: &str, options: &Options) -> Result<String, SyntaxError> {
 /// # Errors
 ///
 /// Returns the first syntax error, or the reason why the file cannot be formatted safely.
+#[expect(
+    clippy::trivially_copy_pass_by_ref,
+    reason = "passing options by reference keeps callers uniform"
+)]
 pub fn format_once(source: &str, options: &Options) -> Result<String, SyntaxError> {
     let formatted = run(source, options)?;
     check::same_meaning(source, &formatted)?;
     Ok(formatted)
 }
 
+#[expect(
+    clippy::trivially_copy_pass_by_ref,
+    reason = "passing options by reference keeps callers uniform"
+)]
 fn settle(source: &str, options: &Options) -> Result<Option<String>, SyntaxError> {
     let mut formatted = run(source, options)?;
     if formatted == source {
@@ -207,6 +223,10 @@ fn settle(source: &str, options: &Options) -> Result<Option<String>, SyntaxError
 /// # Errors
 ///
 /// Returns the first syntax error, or the reason why the file cannot be formatted safely.
+#[expect(
+    clippy::trivially_copy_pass_by_ref,
+    reason = "passing options by reference keeps callers uniform"
+)]
 pub fn format(source: &str, options: &Options) -> Result<String, SyntaxError> {
     if source.is_empty() {
         return Ok(String::new());
@@ -236,6 +256,10 @@ pub fn format(source: &str, options: &Options) -> Result<String, SyntaxError> {
 }
 
 impl Options {
+    #[expect(
+        clippy::trivially_copy_pass_by_ref,
+        reason = "passing options by reference keeps callers uniform"
+    )]
     const fn multiplier(&self) -> i32 {
         match self.style {
             Style::Google => 1,

@@ -344,10 +344,7 @@ impl<'s> Parser<'s, '_> {
                 },
             ));
         }
-        match otherwise {
-            Some(statement) => Ok(statement),
-            None => self.fail("expected 'if'"),
-        }
+        otherwise.map_or_else(|| self.fail("expected 'if'"), Ok)
     }
 
     fn for_statement(&mut self) -> Parse<Id> {

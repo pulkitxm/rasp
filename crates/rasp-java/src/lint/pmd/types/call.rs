@@ -50,6 +50,14 @@ enum Outcome {
     Failed,
 }
 
+#[expect(
+    clippy::partial_pub_fields,
+    reason = "the private fields keep their invariants"
+)]
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "each flag is an independent setting or fact"
+)]
 #[derive(Debug, Clone)]
 pub(super) struct Call {
     pub sig: Rc<Sig>,
@@ -79,6 +87,10 @@ impl Call {
     }
 }
 
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "each flag is an independent setting or fact"
+)]
 #[derive(Debug, Clone)]
 pub(super) struct Site {
     mirror: u32,
@@ -165,10 +177,7 @@ impl Engine<'_, '_> {
         context: Option<u32>,
         is_comparison: bool,
     ) -> u32 {
-        let context = match context {
-            Some(context) => context,
-            None => self.empty_context(),
-        };
+        let context = context.unwrap_or_else(|| self.empty_context());
         let id = next(self.inference.sites.len());
         self.inference.sites.push(Site {
             mirror,
@@ -236,14 +245,15 @@ impl Engine<'_, '_> {
         }
     }
 
+    #[expect(
+        clippy::let_underscore_must_use,
+        reason = "only the effect of the call matters here"
+    )]
     pub(super) fn infer_functional(&mut self, mirror: u32, expected: Option<Ty>) {
-        let found = match expected {
-            Some(expected) => {
-                let context = self.empty_context();
-                self.bound_or_defer(None, context, Phase::INVOKE_LOOSE, mirror, expected)
-            }
-            None => Err(Mismatch),
-        };
+        let found = expected.map_or(Err(Mismatch), |expected| {
+            let context = self.empty_context();
+            self.bound_or_defer(None, context, Phase::INVOKE_LOOSE, mirror, expected)
+        });
         if found.is_err() {
             let _ = self.fail_functional(mirror, expected);
         }
@@ -492,6 +502,10 @@ impl Engine<'_, '_> {
         Ok(self.final_sig(&solved))
     }
 
+    #[expect(
+        clippy::nonminimal_bool,
+        reason = "the written form follows the rule it checks"
+    )]
     fn propagates(&mut self, result: Ty, site: u32, context: u32) -> bool {
         let Site {
             context: outer,
@@ -610,6 +624,10 @@ impl Engine<'_, '_> {
         })
     }
 
+    #[expect(
+        clippy::nonminimal_bool,
+        reason = "the written form follows the rule it checks"
+    )]
     fn check_arguments(
         &mut self,
         context: u32,
@@ -873,6 +891,10 @@ impl Engine<'_, '_> {
         Ok(true)
     }
 
+    #[expect(
+        clippy::useless_let_if_seq,
+        reason = "the statements read in the order they apply"
+    )]
     fn functional_target(&mut self, checker: Checker, target: Ty, arg: u32) -> Attempt<Option<Ty>> {
         let mut found = Some(target);
         if self.is_infer(target)
@@ -1077,6 +1099,14 @@ impl Engine<'_, '_> {
         self.invocation_or_failure(site)
     }
 
+    #[expect(
+        clippy::nonminimal_bool,
+        reason = "the written form follows the rule it checks"
+    )]
+    #[expect(
+        clippy::useless_let_if_seq,
+        reason = "the statements read in the order they apply"
+    )]
     fn inexact_call(&mut self, arg: u32, function: &Rc<Sig>) -> Option<Call> {
         let adapter = self.adapter(arg, function, false);
         let site = self.new_site(adapter, None, None, None, false);

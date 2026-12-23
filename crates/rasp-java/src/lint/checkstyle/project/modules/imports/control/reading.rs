@@ -119,6 +119,10 @@ fn add_rule(tag: &BytesStart<'_>, version: u32, open: &mut Open) -> Option<()> {
     Some(())
 }
 
+#[expect(
+    clippy::match_same_arms,
+    reason = "arms are listed by meaning and keep their order"
+)]
 fn area(tag: &BytesStart<'_>, version: u32, parent: Option<&Open>) -> Option<Open> {
     let tag_name = tag.name();
     let (key, is_file) = match (tag_name.as_ref(), parent) {

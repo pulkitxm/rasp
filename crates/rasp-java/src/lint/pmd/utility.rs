@@ -4,6 +4,10 @@ use super::tree::{self, Visibility};
 use super::typing::is_exactly;
 use crate::ast::{Class, ClassKind, Data, Flags, Id, Method};
 
+#[expect(
+    clippy::match_same_arms,
+    reason = "arms are listed by meaning and keep their order"
+)]
 pub(super) fn is_utility(file: &File<'_>, id: Id, class: &Class<'_>) -> bool {
     if !tree::is_regular_class(class)
         || tree::explicit(file, id, Flags::ABSTRACT)

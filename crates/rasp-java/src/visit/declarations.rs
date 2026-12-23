@@ -108,6 +108,10 @@ impl<'a, 's> Visitor<'a, 's> {
         }
     }
 
+    #[expect(
+        clippy::useless_let_if_seq,
+        reason = "the statements read in the order they apply"
+    )]
     fn visit_compilation_unit(
         &mut self,
         package: Option<Id>,
@@ -409,6 +413,10 @@ impl<'a, 's> Visitor<'a, 's> {
         self.builder.guess_token(";");
     }
 
+    #[expect(
+        clippy::branches_sharing_code,
+        reason = "each branch keeps its whole sequence together"
+    )]
     fn visit_empty_enum(&mut self) {
         if self.builder.peek() == ";" {
             self.builder.open(self.plus(2));
@@ -490,8 +498,7 @@ impl<'a, 's> Visitor<'a, 's> {
             }
             self.add_arguments(args, self.plus(4), ZERO);
         }
-        if let Some(body) = body {
-            let class = self.class_body(*body);
+        if let Some(class) = body.and_then(|body| self.class_body(body)) {
             self.body_declarations(&class.members, true, true);
         }
     }
@@ -703,6 +710,10 @@ impl<'a, 's> Visitor<'a, 's> {
         self.builder.close();
     }
 
+    #[expect(
+        clippy::branches_sharing_code,
+        reason = "each branch keeps its whole sequence together"
+    )]
     pub(super) fn declare_one(&mut self, declaration: Declaration<'s>) {
         let Declaration {
             declares,
@@ -800,6 +811,10 @@ impl<'a, 's> Visitor<'a, 's> {
         self.token(if name.is_empty() { "_" } else { name });
     }
 
+    #[expect(
+        clippy::useless_let_if_seq,
+        reason = "the statements read in the order they apply"
+    )]
     fn declare_many(&mut self, fragments: &[Id], direction: Direction) {
         let Some(Data::Variable(first)) = fragments.first().map(|id| self.data(*id)) else {
             return;
@@ -856,6 +871,10 @@ impl<'a, 's> Visitor<'a, 's> {
         self.builder.close();
     }
 
+    #[expect(
+        clippy::useless_let_if_seq,
+        reason = "the statements read in the order they apply"
+    )]
     pub(super) fn visit_method(&mut self, id: Id, method: &'a Method<'s>) {
         self.record_markdown(id);
         self.sync(id);

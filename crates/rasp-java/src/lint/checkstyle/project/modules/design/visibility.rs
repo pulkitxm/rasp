@@ -83,6 +83,10 @@ impl Names {
     }
 }
 
+#[expect(
+    clippy::similar_names,
+    reason = "the names follow the terms of the grammar"
+)]
 pub(super) fn visibility_modifier(options: &mut Options<'_>) -> Check {
     let allows_protected = options.flag("protectedAllowed", false);
     let allows_package = options.flag("packageAllowed", false);

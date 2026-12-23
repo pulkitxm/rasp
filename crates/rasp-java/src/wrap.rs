@@ -10,6 +10,10 @@ use std::collections::{BTreeMap, VecDeque};
 
 const LIMIT: usize = MAX_WIDTH as usize;
 
+#[expect(
+    clippy::trivially_copy_pass_by_ref,
+    reason = "passing options by reference keeps callers uniform"
+)]
 pub(crate) fn wrap(source: &str, options: &Options) -> Result<String, SyntaxError> {
     if !lines(source).any(|line| line.contains('"') && width(line) > LIMIT) {
         return Ok(source.to_owned());

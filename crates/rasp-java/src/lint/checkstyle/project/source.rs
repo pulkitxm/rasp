@@ -5,6 +5,10 @@ use crate::lint::{File, Finding};
 use crate::token::SyntaxError;
 use std::cell::OnceCell;
 
+#[expect(
+    clippy::partial_pub_fields,
+    reason = "the private fields keep their invariants"
+)]
 pub(crate) struct Source<'f, 's> {
     pub file: &'f File<'s>,
     pub tree: Tree,

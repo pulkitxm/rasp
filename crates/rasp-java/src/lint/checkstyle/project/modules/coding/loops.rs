@@ -71,6 +71,10 @@ impl<'s> Walk<'_, '_, 's> {
         self.change(at, |count| count.saturating_sub(1));
     }
 
+    #[expect(
+        clippy::iter_over_hash_type,
+        reason = "the result does not depend on the order"
+    )]
     fn change(&mut self, body: Ref, change: fn(usize) -> usize) {
         let names = self.controls(body);
         if let Some(active) = self.active.last_mut() {

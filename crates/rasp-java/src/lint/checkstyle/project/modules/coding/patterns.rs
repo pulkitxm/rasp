@@ -10,6 +10,10 @@ const STEPS: [Kind; 4] = [Kind::Inc, Kind::Dec, Kind::PostInc, Kind::PostDec];
 
 type Range = (u32, u32);
 
+#[expect(
+    clippy::iter_over_hash_type,
+    reason = "the result does not depend on the order"
+)]
 pub(super) fn pattern_variable_assignment(_: &mut Options<'_>) -> Check {
     Box::new(|source, found| {
         let writes = writes(source, |kind| is_assignment(kind) || STEPS.contains(&kind));
@@ -66,6 +70,10 @@ fn variables<'a>(source: &'a Source<'_, '_>) -> impl Iterator<Item = Ref> + 'a {
     })
 }
 
+#[expect(
+    clippy::iter_over_hash_type,
+    reason = "the result does not depend on the order"
+)]
 fn writes<'s>(
     source: &Source<'_, 's>,
     counts: impl Fn(Kind) -> bool,

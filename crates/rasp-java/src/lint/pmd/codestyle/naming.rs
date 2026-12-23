@@ -37,10 +37,10 @@ impl Convention {
         name: &'static str,
         default: &'static str,
     ) -> Self {
-        match options.given(name) {
-            None => Self::Known(default),
-            Some(text) => Self::Own(text.to_owned(), options.compile(name, text)),
-        }
+        options.given(name).map_or_else(
+            || Self::Known(default),
+            |text| Self::Own(text.to_owned(), options.compile(name, text)),
+        )
     }
 
     fn text(&self) -> &str {

@@ -15,6 +15,10 @@ const STRUCTURED: [&str; 13] = [
     "value",
 ];
 
+#[expect(
+    clippy::similar_names,
+    reason = "the names follow the terms of the grammar"
+)]
 pub(super) fn formats(file: &File<'_>, found: &mut Vec<Violation>) {
     let flow = OnceCell::new();
     for (id, _) in file.nodes() {

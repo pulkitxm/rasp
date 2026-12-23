@@ -22,6 +22,7 @@ pub fn format_javadoc(input: &str, block_indent: usize, max_line_length: usize) 
     try_format_javadoc(input, block_indent, max_line_length).unwrap_or_else(|_| input.to_owned())
 }
 
+#[expect(clippy::missing_errors_doc, reason = "the error type says what failed")]
 pub fn try_format_javadoc(
     input: &str,
     block_indent: usize,

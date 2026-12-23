@@ -98,6 +98,10 @@ fn does_nothing(file: &File<'_>, body: Id) -> bool {
     }
 }
 
+#[expect(
+    clippy::verbose_bit_mask,
+    reason = "the mask reads better than a bit count"
+)]
 fn is_nothing(file: &File<'_>, id: Id) -> bool {
     if !matches!(file.data(id), Data::Literal { .. }) {
         return false;

@@ -54,6 +54,10 @@ impl<'s> Engine<'_, 's> {
             .and_then(|class| self.class_of_node(class))
     }
 
+    #[expect(
+        clippy::needless_pass_by_ref_mut,
+        reason = "the caller lends exclusive access on purpose"
+    )]
     pub(super) fn reaches(
         &mut self,
         flags: u32,
@@ -216,13 +220,15 @@ impl<'s> Engine<'_, 's> {
         let own = self
             .declared_field(class, name)
             .filter(|field| !matches!(self.field(*field).origin, FieldOrigin::Logger));
-        let found = match own {
-            Some(field) => Some((ty, field)),
-            None => self.first_member(ty, Some(class), true, &mut |engine, ty| {
-                let (field, flags, owner) = engine.own_field(ty, name)?;
-                Some(((ty, field), flags, owner))
-            }),
-        };
+        let found = own.map_or_else(
+            || {
+                self.first_member(ty, Some(class), true, &mut |engine, ty| {
+                    let (field, flags, owner) = engine.own_field(ty, name)?;
+                    Some(((ty, field), flags, owner))
+                })
+            },
+            |field| Some((ty, field)),
+        );
         _ = self.scope_fields.insert((class, name), found);
         found
     }
@@ -384,10 +390,9 @@ impl<'s> Engine<'_, 's> {
             return Some(self.declaration(class));
         }
         if let Some(imported) = self.import_named(name, false).first() {
-            let class = match self.find_canonical(imported) {
-                Some(class) => class,
-                None => self.missing_class(imported, 0),
-            };
+            let class = self
+                .find_canonical(imported)
+                .unwrap_or_else(|| self.missing_class(imported, 0));
             return Some(self.declaration(class));
         }
         for class in self.static_imports(name, false) {
@@ -532,6 +537,10 @@ impl<'s> Engine<'_, 's> {
         found
     }
 
+    #[expect(
+        clippy::match_same_arms,
+        reason = "arms are listed by meaning and keep their order"
+    )]
     fn resolve_expression(&mut self, node: Id) -> Option<Meaning> {
         let mut pending = Vec::new();
         let mut current = node;
@@ -718,10 +727,7 @@ impl<'s> Engine<'_, 's> {
                     match found {
                         None if is_qualifier || !pending.is_empty() => Meaning::Package,
                         found => Meaning::Class {
-                            sym: match found {
-                                Some(class) => class,
-                                None => self.missing_class(&prefix, arity),
-                            },
+                            sym: found.unwrap_or_else(|| self.missing_class(&prefix, arity)),
                             outer: None,
                             qualified: true,
                         },
@@ -730,10 +736,9 @@ impl<'s> Engine<'_, 's> {
                 Meaning::Class { sym, .. } => {
                     let ty = self.declaration(sym);
                     let inner = self.member_class(ty, name, site);
-                    let sym = match inner.and_then(|inner| self.class_of(inner)) {
-                        Some(sym) => sym,
-                        None => self.missing_member(Some(sym), name, arity),
-                    };
+                    let sym = inner
+                        .and_then(|inner| self.class_of(inner))
+                        .unwrap_or_else(|| self.missing_member(Some(sym), name, arity));
                     Meaning::Class {
                         sym,
                         outer: None,

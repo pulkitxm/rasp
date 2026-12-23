@@ -30,19 +30,16 @@ impl Engine<'_, '_> {
             return false;
         };
         let marks = self.marks();
-        let found = match top {
-            Context::Argument { call: outer, .. } => {
-                let (expected, target) = self.outer_target(outer);
-                self.inference.simulated = Some(simulated);
-                self.succeeds_in_call(outer, call, expected, target)
-            }
-            _ => {
-                let expected = self.target_of(context);
-                self.inference.simulated = Some(simulated);
-                let mirror = self.mirror_of(lambda, None, false);
-                self.infer_functional(mirror, expected);
-                self.has_succeeded(mirror)
-            }
+        let found = if let Context::Argument { call: outer, .. } = top {
+            let (expected, target) = self.outer_target(outer);
+            self.inference.simulated = Some(simulated);
+            self.succeeds_in_call(outer, call, expected, target)
+        } else {
+            let expected = self.target_of(context);
+            self.inference.simulated = Some(simulated);
+            let mirror = self.mirror_of(lambda, None, false);
+            self.infer_functional(mirror, expected);
+            self.has_succeeded(mirror)
         };
         self.inference.simulated = None;
         self.release(marks);
@@ -92,10 +89,9 @@ impl Engine<'_, '_> {
         let has_receiver = args.len() != params.len();
         let (searched, is_type) = match self.qualifier(call) {
             None => (method.owner, self.is_static(method.sym)),
-            Some(expr) => match self.named_type(expr) {
-                Some(ty) => (ty, true),
-                None => (self.typed(expr, 0), false),
-            },
+            Some(expr) => self
+                .named_type(expr)
+                .map_or_else(|| (self.typed(expr, 0), false), |ty| (ty, true)),
         };
         Some(Simulation {
             node: lambda,

@@ -26,6 +26,10 @@ struct Tok {
     tag: Tag,
 }
 
+#[expect(
+    clippy::option_option,
+    reason = "a missing answer and an answer of nothing differ"
+)]
 struct Parser<'s, 'l> {
     source: &'s str,
     toks: Vec<Tok>,
@@ -54,10 +58,12 @@ fn is_doc(comment: &str) -> bool {
         })
 }
 
+#[expect(clippy::missing_errors_doc, reason = "the error type says what failed")]
 pub fn parse<'s>(source: &'s str, lexed: &Lexed) -> Result<(Ast<'s>, Id), SyntaxError> {
     parse_with(source, lexed, false)
 }
 
+#[expect(clippy::missing_errors_doc, reason = "the error type says what failed")]
 pub fn parse_with<'s>(
     source: &'s str,
     lexed: &Lexed,
@@ -88,15 +94,15 @@ pub fn parse_with<'s>(
 
 impl<'s> Parser<'s, '_> {
     fn tok(&self, at: usize) -> Tok {
-        match self.toks.get(at) {
-            Some(tok) => *tok,
-            None => Tok {
+        self.toks.get(at).map_or_else(
+            || Tok {
                 start: self.end_of_source(),
                 end: self.end_of_source(),
                 close: 0,
                 tag: Tag::Eof,
             },
-        }
+            |tok| *tok,
+        )
     }
 
     fn end_of_source(&self) -> u32 {

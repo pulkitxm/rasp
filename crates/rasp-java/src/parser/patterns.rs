@@ -83,6 +83,10 @@ impl Parser<'_, '_> {
             .is_some_and(|end| !self.has_generic_array(self.at..end))
     }
 
+    #[expect(
+        clippy::match_same_arms,
+        reason = "arms are listed by meaning and keep their order"
+    )]
     fn looks_like_pattern(&self) -> bool {
         let mut at = self.at;
         let mut depth = 0_usize;

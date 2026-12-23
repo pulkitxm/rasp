@@ -107,6 +107,10 @@ fn passes_on(file: &File<'_>, params: &[Id], receiver: Option<Id>, args: &[Id]) 
             .all(|(arg, param)| is_reference(*arg, *param))
 }
 
+#[expect(
+    clippy::nonminimal_bool,
+    reason = "the written form follows the rule it checks"
+)]
 fn is_movable(file: &File<'_>, receiver: Option<Id>, ignored: Ignored, may_npe: bool) -> bool {
     let Some(receiver) = receiver else {
         return true;

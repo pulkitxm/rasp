@@ -76,10 +76,9 @@ impl Coupling {
         }
         for owner in owners {
             let own = source.name(owner.at);
-            let full = match &package {
-                Some(package) => format!("{package}.{own}"),
-                None => own.to_owned(),
-            };
+            let full = package
+                .as_ref()
+                .map_or_else(|| own.to_owned(), |package| format!("{package}.{own}"));
             let names = owner.names.iter();
             let count = names
                 .filter(|name| **name != own && **name != full && self.counts(name, &imports))

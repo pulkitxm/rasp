@@ -54,13 +54,13 @@ fn is_v6(text: &str) -> bool {
     if !head.split(':').all(is_hex) || !is_hex(tail) && v4_parts(tail).is_none() {
         return false;
     }
-    let (rest, mut is_shortened) = if let Some(rest) = text.strip_prefix("::") {
-        (rest, true)
-    } else if let Some(rest) = text.strip_suffix("::") {
-        (rest, true)
-    } else {
-        (text, false)
-    };
+    let (rest, mut is_shortened) = text.strip_prefix("::").map_or_else(
+        || {
+            text.strip_suffix("::")
+                .map_or((text, false), |rest| (rest, true))
+        },
+        |rest| (rest, true),
+    );
     if rest.starts_with(':') || rest.ends_with(':') {
         return false;
     }

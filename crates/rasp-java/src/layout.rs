@@ -129,6 +129,10 @@ impl Event {
     }
 }
 
+#[expect(
+    clippy::partial_pub_fields,
+    reason = "the private fields keep their invariants"
+)]
 #[derive(Debug)]
 pub(crate) struct LayoutBuilder<'i, 's> {
     pub input: &'i Input<'s>,
@@ -164,13 +168,13 @@ impl<'i, 's> LayoutBuilder<'i, 's> {
         }
     }
 
-    fn fail(&mut self, message: String) {
+    pub(crate) fn fail(&mut self, message: String) {
         if self.error.is_none() {
             let at = self
                 .input
                 .tokens
                 .get(self.next_token)
-                .or(self.input.tokens.last())
+                .or_else(|| self.input.tokens.last())
                 .map_or(0, |token| token.tok.start);
             self.error = Some((at, message));
         }
@@ -449,6 +453,10 @@ impl<'i, 's> LayoutBuilder<'i, 's> {
         }
     }
 
+    #[expect(
+        clippy::integer_division,
+        reason = "the division is meant to round down"
+    )]
     fn splice_comments(&mut self) -> Vec<Event> {
         let events = std::mem::take(&mut self.events);
         let mut result = Vec::with_capacity(events.len() + self.input.trivia.len() / 2);
@@ -1052,6 +1060,10 @@ struct Solver<'b, 's> {
 }
 
 impl Built<'_> {
+    #[expect(
+        clippy::iter_over_hash_type,
+        reason = "the result does not depend on the order"
+    )]
     #[must_use]
     pub(crate) fn solve<'i>(
         &'i self,
@@ -1173,12 +1185,12 @@ impl Solver<'_, '_> {
         let mut at = start;
         loop {
             let item = if at < group.children.end {
-                match &self.docs.nodes[self.docs.children[at as usize] as usize] {
-                    Doc::Break(item) => Some(*item),
-                    _ => {
-                        at += 1;
-                        continue;
-                    }
+                if let Doc::Break(item) = &self.docs.nodes[self.docs.children[at as usize] as usize]
+                {
+                    Some(*item)
+                } else {
+                    at += 1;
+                    continue;
                 }
             } else {
                 None

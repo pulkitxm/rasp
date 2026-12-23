@@ -6,6 +6,10 @@ use crate::lint::pmd::{File, expressions, tree};
 
 type Bits = Vec<u64>;
 
+#[expect(
+    clippy::integer_division,
+    reason = "the division is meant to round down"
+)]
 pub(crate) fn cohesion(file: &File<'_>, id: Id, class: &Class<'_>) -> (usize, usize) {
     let methods: Vec<Id> = class
         .members
@@ -27,6 +31,10 @@ pub(crate) fn cohesion(file: &File<'_>, id: Id, class: &Class<'_>) -> (usize, us
     (related(&groups), pairs)
 }
 
+#[expect(
+    clippy::integer_division,
+    reason = "the division is meant to round down"
+)]
 fn accessed(
     file: &File<'_>,
     method: Id,
@@ -59,6 +67,10 @@ fn accessed(
     bits
 }
 
+#[expect(
+    clippy::integer_division,
+    reason = "the division is meant to round down"
+)]
 fn related(groups: &BTreeMap<Bits, usize>) -> usize {
     let groups: Vec<(&Bits, usize)> = groups
         .iter()

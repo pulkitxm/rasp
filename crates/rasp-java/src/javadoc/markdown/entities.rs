@@ -56,10 +56,9 @@ fn push_entity(output: &mut String, entity: &str) {
     const ENTITIES: &str = include_str!("entities.txt");
     let name = &entity[1..entity.len() - 1];
     if let Some(number) = name.strip_prefix('#') {
-        let code = match number.strip_prefix(['x', 'X']) {
-            Some(hex) => u32::from_str_radix(hex, 16),
-            None => number.parse(),
-        };
+        let code = number
+            .strip_prefix(['x', 'X'])
+            .map_or_else(|| number.parse(), |hex| u32::from_str_radix(hex, 16));
         output.push(match code {
             Ok(0) | Err(_) => char::REPLACEMENT_CHARACTER,
             Ok(0xD800..=0xDFFF) => '?',

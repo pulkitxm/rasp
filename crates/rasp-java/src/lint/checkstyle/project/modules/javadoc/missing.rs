@@ -94,6 +94,10 @@ pub(super) fn package(_: &mut Options<'_>) -> Check {
     })
 }
 
+#[expect(
+    clippy::nonminimal_bool,
+    reason = "the written form follows the rule it checks"
+)]
 pub(super) fn method(options: &mut Options<'_>) -> Check {
     let kinds = options.tokens(
         &[
@@ -153,6 +157,10 @@ fn height(source: &Source<'_, '_>, at: Ref) -> i64 {
     }
 }
 
+#[expect(
+    clippy::similar_names,
+    reason = "the names follow the terms of the grammar"
+)]
 fn is_property(source: &Source<'_, '_>, at: Ref) -> bool {
     let name = source.name(at);
     let has = |prefix: &str| {

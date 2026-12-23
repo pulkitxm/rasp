@@ -40,6 +40,10 @@ pub(super) struct Use {
     pub frame: usize,
 }
 
+#[expect(
+    clippy::struct_field_names,
+    reason = "the names follow what the fields hold"
+)]
 #[derive(Default)]
 pub(super) struct Frames<'s> {
     pub frames: Vec<Frame<'s>>,
@@ -103,10 +107,8 @@ impl<'s> Frames<'s> {
             Kind::LiteralReturn => Some(source.start(step.at)),
             _ => step.returns,
         };
-        let inner = match names(source, step.at) {
-            Some(names) => Some(self.open(source, step, names)),
-            None => step.frame,
-        };
+        let inner =
+            names(source, step.at).map_or(step.frame, |names| Some(self.open(source, step, names)));
         for at in source.children(step.at) {
             let is_inside = kind != Kind::LiteralTry
                 || matches!(source.kind(at), Kind::ResourceSpecification | Kind::Slist);
@@ -194,6 +196,10 @@ fn all_of<'s>(
     all
 }
 
+#[expect(
+    clippy::similar_names,
+    reason = "the names follow the terms of the grammar"
+)]
 fn base_names<'s>(source: &Source<'_, 's>, list: Ref) -> impl Iterator<Item = &'s str> {
     source
         .children(list)

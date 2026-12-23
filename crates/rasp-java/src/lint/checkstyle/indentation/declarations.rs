@@ -138,7 +138,7 @@ impl Checker<'_, '_> {
             .filter(|id| !follows_type_parameters(id))
             .peekable();
         while let Some(id) = annotations.next() {
-            let from = group.unwrap_or(self.start(*id));
+            let from = group.unwrap_or_else(|| self.start(*id));
             let end = self.annotation_end(*id);
             let last = self.file.previous(end).map_or(end, |token| token.start);
             let joined = annotations
@@ -403,7 +403,9 @@ impl Checker<'_, '_> {
         self.annotations(method.modifiers, Some(self.by.wrap));
         let from = self.after_annotations(id, method.modifiers);
         let base = self.line_column(start);
-        let end = method.body.map_or(self.end(id), |body| self.start(body));
+        let end = method
+            .body
+            .map_or_else(|| self.end(id), |body| self.start(body));
         let open = if method.compact {
             None
         } else {
@@ -489,6 +491,14 @@ impl Checker<'_, '_> {
             .collect()
     }
 
+    #[expect(
+        clippy::manual_let_else,
+        reason = "the match shows both outcomes side by side"
+    )]
+    #[expect(
+        clippy::match_same_arms,
+        reason = "arms are listed by meaning and keep their order"
+    )]
     fn is_qualified(&self, start: u32, method: &Method<'_>) -> bool {
         let mut id = match method.return_type {
             Some(id) => id,
@@ -565,7 +575,7 @@ impl Checker<'_, '_> {
             .file
             .previous(self.end(id))
             .filter(|token| matches!(token.kind, TokenKind::Semicolon | TokenKind::Comma))
-            .map_or(self.end(id), |token| token.start);
+            .map_or_else(|| self.end(id), |token| token.start);
         let tokens = if later.is_some() {
             self.later_tokens(start, name, end, variable.modifiers)
         } else {
@@ -604,13 +614,14 @@ impl Checker<'_, '_> {
         let Data::Variable(variable) = self.file.data(id) else {
             return self.start(id);
         };
-        let mut token = match variable.init {
-            Some(init) => self
-                .file
-                .previous(self.start(init))
-                .and_then(|assign| self.file.previous(assign.start)),
-            None => self.file.previous(self.end(id)),
-        };
+        let mut token = variable.init.map_or_else(
+            || self.file.previous(self.end(id)),
+            |init| {
+                self.file
+                    .previous(self.start(init))
+                    .and_then(|assign| self.file.previous(assign.start))
+            },
+        );
         while let Some(found) = token {
             if !matches!(
                 found.kind,

@@ -44,18 +44,15 @@ impl<'s> Engine<'_, 's> {
                 None => to.push_str(&self.vars[var.at()].name),
             },
             Shape::Class(class) => {
-                match class.outer.filter(|outer| self.is_parameterized(*outer)) {
-                    Some(outer) => {
-                        self.write_type(to, outer, depth + 1);
-                        to.push('#');
-                        to.push_str(&self.class(class.sym).simple);
+                if let Some(outer) = class.outer.filter(|outer| self.is_parameterized(*outer)) {
+                    self.write_type(to, outer, depth + 1);
+                    to.push('#');
+                    to.push_str(&self.class(class.sym).simple);
+                } else {
+                    if self.is_unresolved(class.sym) {
+                        to.push('*');
                     }
-                    None => {
-                        if self.is_unresolved(class.sym) {
-                            to.push('*');
-                        }
-                        to.push_str(&self.class(class.sym).binary);
-                    }
+                    to.push_str(&self.class(class.sym).binary);
                 }
                 match class.kind {
                     Kind::Declared => to.push_str("<decl>"),
@@ -127,14 +124,14 @@ impl<'s> Engine<'_, 's> {
                 .is_some_and(|name| self.is_named(*component, name)),
             Shape::Class(class) => {
                 let class = self.class(class.sym);
-                match &class.canonical {
-                    Some(canonical) => **canonical == *name,
-                    None => {
+                class.canonical.as_ref().map_or_else(
+                    || {
                         matches!(class.origin, Origin::Missing)
                             && class.binary.len() == name.len()
                             && class.binary.replace('$', ".") == name
-                    }
-                }
+                    },
+                    |canonical| **canonical == *name,
+                )
             }
             Shape::Prim(prim) => prim.name() == name,
             Shape::Void => name == "void",
@@ -304,10 +301,7 @@ impl<'s> Engine<'_, 's> {
         let qualifier = self
             .qualifier(node)
             .filter(|_| self.explicit_target(node).is_none());
-        let ty = match qualifier {
-            Some(expr) => self.typed(expr, 0),
-            None => call.sig.owner,
-        };
+        let ty = qualifier.map_or_else(|| call.sig.owner, |expr| self.typed(expr, 0));
         if self.is_static(call.sig.sym) {
             self.is_named(ty, owner)
         } else {
@@ -317,8 +311,7 @@ impl<'s> Engine<'_, 's> {
 
     pub(super) fn override_of(&mut self, node: Id) -> Option<Rc<Sig>> {
         let class = self.enclosing(node)?;
-        if !self.resolved_classes.contains(&class) {
-            _ = self.resolved_classes.insert(class);
+        if self.resolved_classes.insert(class) {
             self.resolve_overrides(class);
         }
         self.overridden.get(&node).cloned()

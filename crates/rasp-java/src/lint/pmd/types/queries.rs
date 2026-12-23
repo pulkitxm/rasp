@@ -94,6 +94,10 @@ impl Types<'_, '_> {
         self.with(|engine| engine.class_shape(ty)?.outer)
     }
 
+    #[expect(
+        clippy::unused_self,
+        reason = "it reads as a method of the engine like its siblings"
+    )]
     #[must_use]
     pub(crate) fn promoted(self, left: Ty, right: Ty) -> Ty {
         Engine::binary_promotion(left, right)
@@ -283,26 +287,23 @@ impl Engine<'_, '_> {
             }
             Shape::Class(class) => {
                 let is_anonymous = self.is_anonymous(class.sym);
-                match class.outer.filter(|_| !is_anonymous) {
-                    Some(outer) => {
-                        self.print_type(to, outer, style, depth + 1);
-                        to.push('#');
-                        if self.is_unresolved(class.sym) {
-                            to.push('*');
-                        }
-                        to.push_str(&self.class(class.sym).simple);
+                if let Some(outer) = class.outer.filter(|_| !is_anonymous) {
+                    self.print_type(to, outer, style, depth + 1);
+                    to.push('#');
+                    if self.is_unresolved(class.sym) {
+                        to.push('*');
                     }
-                    None => {
-                        if self.is_unresolved(class.sym) {
-                            to.push('*');
-                        }
-                        let class = self.class(class.sym);
-                        to.push_str(if style.is_short {
-                            &class.simple
-                        } else {
-                            &class.binary
-                        });
+                    to.push_str(&self.class(class.sym).simple);
+                } else {
+                    if self.is_unresolved(class.sym) {
+                        to.push('*');
                     }
+                    let class = self.class(class.sym);
+                    to.push_str(if style.is_short {
+                        &class.simple
+                    } else {
+                        &class.binary
+                    });
                 }
                 let args = self.args(ty);
                 if class.kind == Kind::Raw || args.is_empty() {

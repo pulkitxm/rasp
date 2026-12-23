@@ -175,6 +175,10 @@ impl NodeKind {
 }
 
 impl Attribute {
+    #[expect(
+        clippy::match_same_arms,
+        reason = "arms are listed by meaning and keep their order"
+    )]
     fn of<'f>(self, file: &'f File<'_>, id: Id) -> Option<&'f str> {
         match (self, file.data(id)) {
             (Self::SimpleName, Data::Class(class)) => Some(class.name),

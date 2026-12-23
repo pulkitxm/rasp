@@ -240,6 +240,10 @@ const PARSED: [&str; 9] = [
     "SummaryJavadoc",
 ];
 
+#[expect(
+    clippy::nonminimal_bool,
+    reason = "the written form follows the rule it checks"
+)]
 fn is_ordered(file: &File<'_>, id: Id) -> bool {
     let is_qualified = |modifiers: Id, ty: Option<Id>| {
         missing::is_plain(file, modifiers)

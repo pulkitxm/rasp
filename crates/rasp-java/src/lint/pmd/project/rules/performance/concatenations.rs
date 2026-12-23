@@ -18,6 +18,10 @@ pub(super) fn repeated(file: &File<'_>, found: &mut Vec<Violation>) {
     }
 }
 
+#[expect(
+    clippy::useless_let_if_seq,
+    reason = "the statements read in the order they apply"
+)]
 fn check(file: &File<'_>, variable: Id, is_loop_only: bool, found: &mut Vec<Violation>) {
     let mut additions = 0;
     let mut outside = Vec::new();

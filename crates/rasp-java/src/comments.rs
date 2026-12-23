@@ -117,6 +117,10 @@ impl CommentsHelper<'_> {
         out
     }
 
+    #[expect(
+        clippy::useless_let_if_seq,
+        reason = "the statements read in the order they apply"
+    )]
     fn wrap_line(&self, out: &mut String, text: &str, column: i32) {
         let mut line = Cow::Borrowed(text);
         if is_missing_space(text) {

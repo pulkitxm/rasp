@@ -80,6 +80,10 @@ impl Tree {
     }
 }
 
+#[expect(
+    clippy::format_push_string,
+    reason = "writing into a String would mean discarding a Result"
+)]
 pub fn print(file: &File<'_>) -> String {
     let tree = Tree::new(file);
     let mut out = String::new();

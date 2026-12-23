@@ -134,6 +134,10 @@ struct Walk<'f, 's> {
     state: State,
 }
 
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "each flag is an independent setting or fact"
+)]
 #[derive(Debug, Clone, Copy)]
 struct State {
     is_guarded: bool,

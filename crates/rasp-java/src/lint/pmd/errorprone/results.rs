@@ -130,10 +130,10 @@ fn is_checked(file: &File<'_>, nodes: &BTreeMap<ClassId, Id>, sig: &Sig) -> bool
     if method.iter().any(|name| name == IGNORABLE) {
         return false;
     }
-    let owner = match nodes.get(&class) {
-        Some(node) => written(file, *node),
-        None => entry(file, class).map_or_else(Vec::new, |entry| compiled(entry.header)),
-    };
+    let owner = nodes.get(&class).map_or_else(
+        || entry(file, class).map_or_else(Vec::new, |entry| compiled(entry.header)),
+        |node| written(file, *node),
+    );
     owner.iter().any(|name| name == CHECKED)
         || CHECKED_PACKAGES.contains(&types.class(class).package.as_str())
             && !owner.iter().any(|name| name == IGNORABLE)

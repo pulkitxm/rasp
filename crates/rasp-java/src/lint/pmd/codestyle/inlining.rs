@@ -18,6 +18,10 @@ pub(crate) fn inlined_variables(options: &mut Options<'_>) -> Check {
     Box::new(move |file, found| inlined(file, is_ordered, found))
 }
 
+#[expect(
+    clippy::manual_let_else,
+    reason = "the match shows both outcomes side by side"
+)]
 fn inlined(file: &File<'_>, is_ordered: bool, found: &mut Vec<Violation>) {
     for (id, node) in file.nodes() {
         let expr = match node.data {
@@ -74,6 +78,10 @@ fn used_only<'s>(
     is_inlinable.then_some((declared, variable.name))
 }
 
+#[expect(
+    clippy::manual_let_else,
+    reason = "the match shows both outcomes side by side"
+)]
 fn before(file: &File<'_>, statement: Id) -> Option<Id> {
     let statements = match file.data(file.parent(statement)?) {
         Data::Block { statements, .. } | Data::Case { statements, .. } => statements,

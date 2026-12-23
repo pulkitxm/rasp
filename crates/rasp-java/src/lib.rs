@@ -32,6 +32,10 @@ pub enum Style {
     Aosp,
 }
 
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "each flag is an independent setting or fact"
+)]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Options {
     pub style: Style,

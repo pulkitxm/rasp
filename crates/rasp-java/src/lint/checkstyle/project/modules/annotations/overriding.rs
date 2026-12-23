@@ -3,6 +3,10 @@ use super::super::super::Check;
 use super::super::super::options::Options;
 use super::super::super::source::Source;
 
+#[expect(
+    clippy::nonminimal_bool,
+    reason = "the written form follows the rule it checks"
+)]
 pub(super) fn missing_override(options: &mut Options<'_>) -> Check {
     let is_old = options.flag("javaFiveCompatibility", false);
     let overrides = ["Override".to_owned(), "java.lang.Override".to_owned()];

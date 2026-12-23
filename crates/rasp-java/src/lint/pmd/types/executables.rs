@@ -10,6 +10,10 @@ pub struct Flow {
     pub from_args: Vec<bool>,
 }
 
+#[expect(
+    clippy::partial_pub_fields,
+    reason = "the private fields keep their invariants"
+)]
 #[derive(Debug, Clone)]
 pub struct Executable {
     pub(crate) formals: Vec<Ty>,

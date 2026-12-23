@@ -2,6 +2,10 @@ use super::super::super::super::tree::Kind;
 use super::super::super::options::Options;
 use super::Check;
 
+#[expect(
+    clippy::nonminimal_bool,
+    reason = "the written form follows the rule it checks"
+)]
 pub(super) fn interface_is_type(options: &mut Options<'_>) -> Check {
     let allows_markers = options.flag("allowMarkerInterfaces", true);
     Box::new(move |source, found| {

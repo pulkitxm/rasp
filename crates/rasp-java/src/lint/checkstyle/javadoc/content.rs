@@ -173,16 +173,15 @@ fn after_tag<'d>(doc: &'d Doc<'_>, element: usize) -> &'d [Node] {
 
 fn after_opening(doc: &Doc<'_>, element: usize) -> Next {
     let mut nodes = after_tag(doc, element).iter();
-    match nodes.find(|node| node.kind != Kind::Comment) {
-        None => Next::Space,
-        Some(node) => match node.kind {
+    nodes
+        .find(|node| node.kind != Kind::Comment)
+        .map_or(Next::Space, |node| match node.kind {
             Kind::Newline => Next::Line,
             Kind::Block => Next::Space,
             Kind::Text if doc.text(node).starts_with(' ') => Next::Space,
             Kind::Element(_) => Next::Element,
             _ => Next::Word,
-        },
-    }
+        })
 }
 
 fn precedes_block(doc: &Doc<'_>, element: usize) -> bool {
@@ -445,13 +444,16 @@ pub(crate) fn alignment(
     let first = doc.nodes.get(1).filter(|first| {
         first.is_asterisk() && first.start > doc.start && file.line(first.start) == file.line(begin)
     });
-    let expected = first.map_or(file.column(begin) + indentation, |first| {
-        if first.kind == Kind::Stars {
-            0
-        } else {
-            file.column(first.start)
-        }
-    });
+    let expected = first.map_or_else(
+        || file.column(begin) + indentation,
+        |first| {
+            if first.kind == Kind::Stars {
+                0
+            } else {
+                file.column(first.start)
+            }
+        },
+    );
     let mut align = |at: u32| {
         if file.column(at) != expected {
             let message = "Align this asterisk with the first one of the comment".to_owned();

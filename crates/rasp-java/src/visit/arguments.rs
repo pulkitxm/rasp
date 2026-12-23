@@ -147,6 +147,10 @@ impl<'a> Visitor<'a, '_> {
         specifier
     }
 
+    #[expect(
+        clippy::integer_division,
+        reason = "the division is meant to round down"
+    )]
     pub(super) fn tabular_columns(&self, args: &[Id]) -> Option<usize> {
         let (first, rest) = args.split_first()?;
         let column = |id: Id| self.builder.actual_column(self.node(id).start);

@@ -12,6 +12,10 @@ use crate::lint::pmd::{File, Violation};
 const RULE: Kind = ("LinguisticNaming", 3);
 const BOOLEAN: &str = "is,has,can,have,will,should";
 
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "each flag is an independent setting or fact"
+)]
 struct Naming {
     ignored: Vec<String>,
     boolean_methods: Vec<String>,

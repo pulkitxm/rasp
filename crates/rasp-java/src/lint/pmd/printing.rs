@@ -147,6 +147,10 @@ fn chain<'f>(file: &'f File<'_>, id: Id, parts: &mut Vec<Piece<'f>>) {
     }
 }
 
+#[expect(
+    clippy::too_many_lines,
+    reason = "one flat table of cases reads best in one place"
+)]
 fn expand<'f>(file: &'f File<'_>, id: Id, pieces: &mut Vec<Piece<'f>>) {
     let mut parts = Vec::new();
     match file.data(id) {

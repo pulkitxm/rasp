@@ -65,7 +65,7 @@ impl Checker<'_, '_> {
                 .file
                 .next(self.end(*enclosing))
                 .and_then(|dot| self.file.next(dot.end))
-                .map_or(self.start(id), |token| token.start),
+                .map_or_else(|| self.start(id), |token| token.start),
             _ => self.start(id),
         }
     }
@@ -154,7 +154,7 @@ impl Checker<'_, '_> {
     fn call_name(&self, select: Id) -> u32 {
         self.file
             .previous(self.end(select))
-            .map_or(self.start(select), |token| token.start)
+            .map_or_else(|| self.start(select), |token| token.start)
     }
 
     fn call_parent(&self, select: Id, end: u32, levels: &Levels) -> Parent {
@@ -195,18 +195,19 @@ impl Checker<'_, '_> {
         }
     }
 
+    #[expect(
+        clippy::branches_sharing_code,
+        reason = "each branch keeps its whole sequence together"
+    )]
     pub(super) fn expression_statement(&mut self, expr: Id, levels: &Levels) {
         let start = self.start(expr);
         let own = self.parent(start, levels);
-        match self.file.data(expr) {
-            Data::MethodInvocation { select, args, .. } => {
-                self.call_statement(expr, *select, args, levels);
-                self.nested(expr, &own, Place::Plain);
-            }
-            _ => {
-                self.nominal_after(Some(start), expr, levels.min() + self.by.wrap);
-                self.nested(expr, &own, Place::Plain);
-            }
+        if let Data::MethodInvocation { select, args, .. } = self.file.data(expr) {
+            self.call_statement(expr, *select, args, levels);
+            self.nested(expr, &own, Place::Plain);
+        } else {
+            self.nominal_after(Some(start), expr, levels.min() + self.by.wrap);
+            self.nested(expr, &own, Place::Plain);
         }
     }
 
@@ -230,6 +231,10 @@ impl Checker<'_, '_> {
         })
     }
 
+    #[expect(
+        clippy::similar_names,
+        reason = "the names follow the terms of the grammar"
+    )]
     fn call_statement(&mut self, expr: Id, select: Id, args: &[Id], levels: &Levels) {
         let start = self.start(expr);
         let end = self.end(expr);
@@ -338,7 +343,7 @@ impl Checker<'_, '_> {
             Data::MemberSelect { expr, .. } => self
                 .file
                 .next(self.end(*expr))
-                .map_or(self.start(select), |token| token.start),
+                .map_or_else(|| self.start(select), |token| token.start),
             _ => self.call_name(select),
         }
     }
@@ -572,7 +577,7 @@ impl Checker<'_, '_> {
                 if qualified {
                     self.file
                         .next(self.end(*ty))
-                        .map_or(self.end(*ty), |token| token.end)
+                        .map_or_else(|| self.end(*ty), |token| token.end)
                 } else {
                     self.end(*ty)
                 }
@@ -651,7 +656,8 @@ impl Checker<'_, '_> {
                 0
             };
             let owner = self.owner_mark(id);
-            let head = owner.map_or(self.head_column(parent.line), |at| self.line_column(at));
+            let head =
+                owner.map_or_else(|| self.head_column(parent.line), |at| self.line_column(at));
             Levels::one(head + step)
         };
         let wrapped = levels.plus(self.by.wrap);
@@ -757,6 +763,10 @@ impl Checker<'_, '_> {
         self.array_body(id, items, open, &levels);
     }
 
+    #[expect(
+        clippy::match_same_arms,
+        reason = "arms are listed by meaning and keep their order"
+    )]
     fn first_inside(&self, open: u32) -> Option<i32> {
         let index = self.file.line_index(open);
         let line = self.file.line_text(index);
@@ -872,7 +882,7 @@ pub(crate) fn mark(file: &File<'_>, id: Id) -> u32 {
     let start = |id: Id| file.ast[id].start;
     let after = |id: Id| {
         file.next(file.ast[id].end)
-            .map_or(start(id), |token| token.start)
+            .map_or_else(|| start(id), |token| token.start)
     };
     match file.data(id) {
         Data::Binary { left, .. } => after(*left),
@@ -886,7 +896,7 @@ pub(crate) fn mark(file: &File<'_>, id: Id) -> u32 {
         Data::MethodInvocation { select, .. } => after(*select),
         Data::Lambda { body, .. } => file
             .previous(start(*body))
-            .map_or(start(id), |arrow| arrow.start),
+            .map_or_else(|| start(id), |arrow| arrow.start),
         _ => start(id),
     }
 }

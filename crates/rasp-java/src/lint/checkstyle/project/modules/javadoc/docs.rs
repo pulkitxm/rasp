@@ -17,6 +17,10 @@ pub(crate) struct Comment<'s> {
     pub parsed: Rc<Parsed<'s>>,
 }
 
+#[expect(
+    clippy::partial_pub_fields,
+    reason = "the private fields keep their invariants"
+)]
 pub(crate) struct Comments<'s> {
     pub(in crate::lint::checkstyle) docs: Docs,
     pub all: Vec<Comment<'s>>,

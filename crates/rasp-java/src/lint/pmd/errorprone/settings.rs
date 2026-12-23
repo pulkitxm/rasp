@@ -1,5 +1,9 @@
 use crate::lint::checkstyle::project::Options;
 
+#[expect(
+    clippy::unused_peekable,
+    reason = "the iterator is passed on as peekable"
+)]
 pub(crate) fn list(
     options: &mut Options<'_>,
     name: &'static str,

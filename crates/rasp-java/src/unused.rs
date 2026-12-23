@@ -42,6 +42,10 @@ fn qualified_name(ast: &Ast<'_>, id: Id, out: &mut String) {
     }
 }
 
+#[expect(
+    clippy::useless_let_if_seq,
+    reason = "the statements read in the order they apply"
+)]
 #[must_use]
 pub(crate) fn find(parsed: &Parsed<'_>) -> Vec<Replacement> {
     let ast = &parsed.ast;

@@ -102,10 +102,9 @@ struct Shared<'m> {
 
 #[must_use]
 pub fn short_name(name: &str) -> &str {
-    let name = match name.strip_prefix("com.puppycrawl.tools.checkstyle.") {
-        Some(inner) => inner.rsplit('.').next().unwrap_or(inner),
-        None => name,
-    };
+    let name = name
+        .strip_prefix("com.puppycrawl.tools.checkstyle.")
+        .map_or(name, |inner| inner.rsplit('.').next().unwrap_or(inner));
     name.strip_suffix("Check").unwrap_or(name)
 }
 
@@ -118,10 +117,12 @@ fn builder(name: &str) -> Option<Build> {
 }
 
 impl Config {
+    #[expect(clippy::missing_errors_doc, reason = "the error type says what failed")]
     pub fn new(root: &Module) -> Result<Self, Vec<String>> {
         Self::with_files(root, &|_| None)
     }
 
+    #[expect(clippy::missing_errors_doc, reason = "the error type says what failed")]
     pub fn with_files(root: &Module, files: Files<'_>) -> Result<Self, Vec<String>> {
         let mut config = Self {
             rules: Vec::new(),
@@ -286,10 +287,12 @@ impl Config {
         }
     }
 
+    #[expect(clippy::missing_errors_doc, reason = "the error type says what failed")]
     pub fn check(&self, path: &str, text: &str) -> Result<Vec<Reported>, SyntaxError> {
         self.check_file(path, text, false)
     }
 
+    #[expect(clippy::missing_errors_doc, reason = "the error type says what failed")]
     pub fn check_first(&self, path: &str, text: &str) -> Result<Vec<Reported>, SyntaxError> {
         self.check_file(path, text, true)
     }

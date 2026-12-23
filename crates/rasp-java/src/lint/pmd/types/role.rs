@@ -51,6 +51,10 @@ pub(super) fn role_of(file: &File<'_>, source: &Source<'_>, node: Id) -> Role {
     }
 }
 
+#[expect(
+    clippy::match_same_arms,
+    reason = "arms are listed by meaning and keep their order"
+)]
 fn name_role(file: &File<'_>, above: Role, parent: Id, node: Id) -> Role {
     let when = |is_type| {
         if is_type {

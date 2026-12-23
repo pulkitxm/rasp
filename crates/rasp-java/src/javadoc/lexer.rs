@@ -54,15 +54,15 @@ impl ContextStack {
         self.counts[context as usize] > 0
     }
 
-    fn in_inline_tag(&self) -> bool {
+    const fn in_inline_tag(&self) -> bool {
         self.contains(Context::Snippet) || self.contains(Context::InlineTag)
     }
 
-    fn in_braces(&self) -> bool {
+    const fn in_braces(&self) -> bool {
         self.in_inline_tag() || self.contains(Context::Brace)
     }
 
-    fn preserves_formatting(&self) -> bool {
+    const fn preserves_formatting(&self) -> bool {
         self.contains(Context::HtmlPre)
             || self.contains(Context::Table)
             || self.contains(Context::HtmlCode)
@@ -144,6 +144,10 @@ impl Element {
     }
 }
 
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "each flag is an independent setting or fact"
+)]
 pub(super) struct Lexer<'a, 'm> {
     input: &'a str,
     bytes: &'a [u8],
@@ -160,6 +164,10 @@ pub(super) struct Lexer<'a, 'm> {
 }
 
 impl<'a, 'm> Lexer<'a, 'm> {
+    #[expect(
+        clippy::integer_division,
+        reason = "the division is meant to round down"
+    )]
     pub(super) fn new(input: &'a str, markdown: &'m Positions<'a>, classic: bool) -> Self {
         Self {
             input,

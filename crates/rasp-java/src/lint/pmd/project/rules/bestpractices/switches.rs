@@ -30,10 +30,10 @@ pub(super) fn exhaustive_with_default(file: &File<'_>, found: &mut Vec<Violation
         };
         let (enums, nodes) = known.get_or_insert_with(|| (Enums::new(file), declared_nodes(file)));
         let sealed = permitted(file, nodes, tested);
-        let is_exhaustive = match &sealed {
-            Some(permitted) => covers(file, nodes, permitted, cases),
-            None => is_exhaustive_enum(file, enums, id),
-        };
+        let is_exhaustive = sealed.as_ref().map_or_else(
+            || is_exhaustive_enum(file, enums, id),
+            |permitted| covers(file, nodes, permitted, cases),
+        );
         if !is_exhaustive {
             continue;
         }
@@ -45,10 +45,10 @@ pub(super) fn exhaustive_with_default(file: &File<'_>, found: &mut Vec<Violation
             "The switch block is exhaustive. The default case should only throw, nothing else."
                 .to_owned()
         } else {
-            let mut missing = match &sealed {
-                Some(permitted) => simple_names(file, permitted),
-                None => constants(file, nodes, tested),
-            };
+            let mut missing = sealed.as_ref().map_or_else(
+                || constants(file, nodes, tested),
+                |permitted| simple_names(file, permitted),
+            );
             let covered = covered_names(file, cases);
             missing.retain(|name| !covered.contains(name));
             missing.sort();

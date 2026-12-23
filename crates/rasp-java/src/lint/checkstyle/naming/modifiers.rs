@@ -25,6 +25,10 @@ enum Part {
     Word(u32, usize),
 }
 
+#[expect(
+    clippy::suspicious_operation_groupings,
+    reason = "the operands are meant to differ"
+)]
 fn parts(file: &File<'_>, modifiers: Id) -> Vec<Part> {
     let node = &file.ast[modifiers];
     let mut annotations = annotations(file, modifiers).iter().peekable();
@@ -155,10 +159,9 @@ fn check_locations(
     for (index, id) in annotations.iter().enumerate() {
         let start = file.ast[*id].start;
         let line = file.line(start);
-        let next = match annotations.get(index + 1) {
-            Some(next) => file.ast[*next].start,
-            None => anchor,
-        };
+        let next = annotations
+            .get(index + 1)
+            .map_or(anchor, |next| file.ast[*next].start);
         let after_other = line_before == Some(line);
         let before_other = file.line(next) == line;
         line_before = Some(line);
@@ -224,10 +227,9 @@ fn check_modifiers(file: &File<'_>, id: Id, place: Place, modifiers: Id, found: 
             Part::Word(at, _) => Some(at),
             Part::Annotation(_) => None,
         });
-    let leading = match keyword {
-        Some(at) => all.partition_point(|id| file.ast[*id].start < at),
-        None => all.len(),
-    };
+    let leading = keyword.map_or(all.len(), |at| {
+        all.partition_point(|id| file.ast[*id].start < at)
+    });
     let leading = all.get(..leading).unwrap_or_default();
     let Some(last) = leading.last() else {
         return;

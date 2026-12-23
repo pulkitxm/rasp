@@ -4,6 +4,10 @@ use crate::lint::{File, Finding};
 
 const RULE: &str = "SummaryJavadoc";
 
+#[expect(
+    clippy::struct_field_names,
+    reason = "the names follow what the fields hold"
+)]
 pub(crate) struct Forbidden<'t> {
     pub is_forbidden: &'t dyn Fn(&str) -> bool,
     pub longest: usize,

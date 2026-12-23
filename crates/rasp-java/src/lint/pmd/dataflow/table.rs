@@ -41,6 +41,10 @@ fn missing(known: &[u32], other: &[u32]) -> Vec<u32> {
     other.iter().filter(is_new).copied().collect()
 }
 
+#[expect(
+    clippy::rc_buffer,
+    reason = "the buffer is shared once built and never changed"
+)]
 #[derive(Debug, Clone, Default)]
 pub(super) struct Table {
     chunks: Rc<Vec<Option<Chunk>>>,
@@ -52,11 +56,19 @@ impl Table {
         self.count == 0
     }
 
+    #[expect(
+        clippy::integer_division,
+        reason = "the division is meant to round down"
+    )]
     pub(super) fn get(&self, slot: usize) -> Option<&Definition> {
         let chunk = self.chunks.get(slot / CHUNK)?.as_ref()?;
         chunk.get(slot % CHUNK)?.as_ref()
     }
 
+    #[expect(
+        clippy::integer_division,
+        reason = "the division is meant to round down"
+    )]
     pub(super) fn insert(&mut self, slot: usize, definition: Definition) -> Option<Definition> {
         let chunks = Rc::make_mut(&mut self.chunks);
         let index = slot / CHUNK;
@@ -70,6 +82,10 @@ impl Table {
         previous
     }
 
+    #[expect(
+        clippy::integer_division,
+        reason = "the division is meant to round down"
+    )]
     pub(super) fn remove(&mut self, slot: usize) {
         if self.get(slot).is_none() {
             return;
@@ -99,12 +115,11 @@ impl Table {
             let Some(from) = from else {
                 continue;
             };
-            match into {
-                Some(into) => self.count += merge_chunk(into, from),
-                None => {
-                    self.count += from.iter().flatten().count();
-                    *into = Some(Rc::clone(from));
-                }
+            if let Some(into) = into {
+                self.count += merge_chunk(into, from);
+            } else {
+                self.count += from.iter().flatten().count();
+                *into = Some(Rc::clone(from));
             }
         }
     }

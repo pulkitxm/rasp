@@ -223,6 +223,10 @@ impl Names<'_, '_> {
         })
     }
 
+    #[expect(
+        clippy::similar_names,
+        reason = "the names follow the terms of the grammar"
+    )]
     fn variable(&mut self, id: Id, role: Role) {
         let Data::Variable(variable) = self.file.data(id) else {
             return;

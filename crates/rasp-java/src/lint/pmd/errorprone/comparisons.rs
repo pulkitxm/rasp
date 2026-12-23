@@ -174,9 +174,9 @@ fn not_null<'s>(file: &File<'s>) -> BTreeMap<&'s str, Vec<u32>> {
             }
         }
     }
-    checked
-        .values_mut()
-        .for_each(|places| places.sort_unstable());
+    for places in checked.values_mut() {
+        places.sort_unstable();
+    }
     checked
 }
 

@@ -83,10 +83,10 @@ impl Rules {
         let is_closed = is_closed
             .into_iter()
             .any(|kind| source.has_modifier(method, kind));
-        let has_content = match source.child(method, Kind::Slist) {
-            Some(body) => !source.is(source.first(body), Kind::Rcurly),
-            None => source.has_modifier(method, Kind::LiteralNative),
-        };
+        let has_content = source.child(method, Kind::Slist).map_or_else(
+            || source.has_modifier(method, Kind::LiteralNative),
+            |body| !source.is(source.first(body), Kind::Rcurly),
+        );
         !is_closed
             && has_content
             && !doc(source, method).is_some_and(|doc| self.phrase.finds(doc))

@@ -479,10 +479,10 @@ impl<'s> Walk<'_, 's> {
         update: &[Id],
         state: &State<'s>,
     ) -> State<'s> {
-        let decision = match condition {
-            Some(condition) => self.condition(condition, state, state.here),
-            None => at(state.here),
-        };
+        let decision = condition.map_or_else(
+            || at(state.here),
+            |condition| self.condition(condition, state, state.here),
+        );
         let start = self.fork(state, decision.yes);
         let (start, exits) = self.enter(id, start, true, true);
         let end = self.visit(body, start);
@@ -589,6 +589,10 @@ fn target(label: Option<&str>, named: &[(&str, Point)], unnamed: Option<Point>) 
         .map(|(_, point)| *point)
 }
 
+#[expect(
+    clippy::needless_pass_by_value,
+    reason = "the signature is shared with other callbacks"
+)]
 fn restored<'s>(end: State<'s>, exits: &Exits<'s>) -> State<'s> {
     State {
         breaks: exits.before.breaks.clone(),

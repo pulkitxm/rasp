@@ -48,6 +48,10 @@ impl Container {
     }
 }
 
+#[expect(
+    clippy::partial_pub_fields,
+    reason = "the private fields keep their invariants"
+)]
 pub(super) struct Scanner<'s> {
     source: &'s str,
     at: usize,
@@ -97,7 +101,7 @@ const fn is_word(c: char) -> bool {
     c.is_ascii_alphanumeric() || matches!(c, '_' | '$' | '.') || !c.is_ascii()
 }
 
-fn is_unknown(c: char) -> bool {
+const fn is_unknown(c: char) -> bool {
     !is_word(c) && !is_blank(c) && !matches!(c, '#' | '(' | '<' | '}' | '>' | ',' | '?' | '/')
 }
 

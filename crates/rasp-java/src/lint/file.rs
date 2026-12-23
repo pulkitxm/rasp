@@ -15,6 +15,10 @@ const fn is_blank(c: char) -> bool {
         || (c.is_whitespace() && !matches!(c, '\u{85}' | '\u{a0}' | '\u{2007}' | '\u{202f}'))
 }
 
+#[expect(
+    clippy::partial_pub_fields,
+    reason = "the private fields keep their invariants"
+)]
 #[derive(Debug)]
 pub struct File<'s> {
     pub path: &'s str,
@@ -32,6 +36,7 @@ pub struct File<'s> {
 }
 
 impl<'s> File<'s> {
+    #[expect(clippy::missing_errors_doc, reason = "the error type says what failed")]
     pub fn new(path: &'s str, source: &'s str) -> Result<Self, SyntaxError> {
         let lexed = lex(source)?;
         let (ast, root) = parse_with(source, &lexed, true)?;
@@ -125,6 +130,10 @@ impl<'s> File<'s> {
         self.plain[index]
     }
 
+    #[expect(
+        clippy::integer_division,
+        reason = "the division is meant to round down"
+    )]
     pub fn column(&self, at: u32) -> u32 {
         let index = self.line_index(at);
         let start = self.lines[index];
@@ -142,6 +151,10 @@ impl<'s> File<'s> {
         u32::try_from(column + 1).unwrap_or(u32::MAX)
     }
 
+    #[expect(
+        clippy::integer_division,
+        reason = "the division is meant to round down"
+    )]
     pub fn token_column(&self, at: u32) -> u32 {
         let index = self.line_index(at);
         let before = &self.source[self.lines[index]..at as usize];

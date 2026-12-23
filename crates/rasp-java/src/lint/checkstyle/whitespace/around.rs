@@ -23,6 +23,10 @@ pub(super) fn check(sheet: &Sheet<'_, '_>, found: &mut Vec<Finding>) {
     }
 }
 
+#[expect(
+    clippy::match_same_arms,
+    reason = "arms are listed by meaning and keep their order"
+)]
 fn is_checked(sheet: &Sheet<'_, '_>, index: usize, token: Token, marks: Marks) -> bool {
     match token.kind {
         TokenKind::Assign | TokenKind::Arrow => true,

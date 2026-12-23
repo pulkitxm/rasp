@@ -153,6 +153,10 @@ impl<'f, 's> Cast<'f, 's> {
                 .is_some_and(|package| package != types.class(owner).package)
     }
 
+    #[expect(
+        clippy::nonminimal_bool,
+        reason = "the written form follows the rule it checks"
+    )]
     fn is_redundant(&self) -> bool {
         let types = self.file.types();
         if self.narrows_outer() {

@@ -148,6 +148,10 @@ pub(super) fn usage_distance(file: &File<'_>, found: &mut Vec<Finding>) {
     distant_uses(file, &limits, found);
 }
 
+#[expect(
+    clippy::similar_names,
+    reason = "the names follow the terms of the grammar"
+)]
 pub(crate) fn distant_uses(file: &File<'_>, limits: &Limits<'_>, found: &mut Vec<Finding>) {
     let mut uses: HashMap<&str, Vec<u32>> = HashMap::new();
     for token in &file.lexed.tokens {

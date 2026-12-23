@@ -6,6 +6,10 @@ use super::super::super::options::Options;
 use super::super::super::source::{Found, Source};
 use super::assignments::is_assignment;
 
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "each flag is an independent setting or fact"
+)]
 #[derive(Clone, Copy)]
 struct Wanted {
     variables: bool,

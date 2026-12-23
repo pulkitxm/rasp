@@ -24,6 +24,10 @@ pub(super) fn location(options: &mut Options<'_>) -> Check {
     })
 }
 
+#[expect(
+    clippy::similar_names,
+    reason = "the names follow the terms of the grammar"
+)]
 pub(super) fn whitespace(options: &mut Options<'_>) -> Check {
     each(options, |file, doc, found| {
         let stars = doc.nodes.iter().filter(|node| node.kind == Part::Asterisk);

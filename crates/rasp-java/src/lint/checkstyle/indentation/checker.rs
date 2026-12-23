@@ -120,6 +120,10 @@ struct Head {
     column: i32,
 }
 
+#[expect(
+    clippy::partial_pub_fields,
+    reason = "the private fields keep their invariants"
+)]
 pub(super) struct Checker<'a, 's> {
     pub file: &'a File<'s>,
     pub tasks: Vec<Task>,

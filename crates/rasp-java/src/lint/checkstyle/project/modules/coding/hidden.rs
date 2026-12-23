@@ -135,6 +135,10 @@ impl<'f, 's> Frames<'f, 's> {
     }
 }
 
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "each flag is an independent setting or fact"
+)]
 struct Rules {
     kinds: Kinds,
     ignored: Option<Pattern>,

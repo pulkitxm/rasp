@@ -4,6 +4,10 @@ use super::super::super::source::Source;
 use super::scope::{has_annotation, in_interface, is_field};
 use crate::lint::checkstyle::tree::{Kind, Ref};
 
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "each flag is an independent setting or fact"
+)]
 struct Ignored {
     final_ones: bool,
     static_ones: bool,

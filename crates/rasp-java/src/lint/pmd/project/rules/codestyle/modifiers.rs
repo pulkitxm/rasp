@@ -166,6 +166,10 @@ fn type_params(file: &File<'_>, owner: Id) -> Option<Span> {
     Some((file.previous(start)?.start, file.next(end)?.end))
 }
 
+#[expect(
+    clippy::similar_names,
+    reason = "the names follow the terms of the grammar"
+)]
 fn check(
     file: &File<'_>,
     owner: Id,
@@ -185,29 +189,26 @@ fn check(
     let mut at = node.start;
     let mut pending = list.iter().peekable();
     while let Some(token) = file.tokens(at, end).first().copied() {
-        let next = match pending.next_if(|id| file.ast[**id].start == token.start) {
-            Some(&id) => {
-                at = file.ast[id].end;
-                Modifier::Annotation {
-                    id,
-                    is_type: if accepts {
-                        annotations.is_type(id)
-                    } else {
-                        Some(false)
-                    },
-                    after: match last {
-                        Some(Modifier::Keyword(rank, _)) => Some(rank),
-                        _ => None,
-                    },
-                }
+        let next = if let Some(&id) = pending.next_if(|id| file.ast[**id].start == token.start) {
+            at = file.ast[id].end;
+            Modifier::Annotation {
+                id,
+                is_type: if accepts {
+                    annotations.is_type(id)
+                } else {
+                    Some(false)
+                },
+                after: match last {
+                    Some(Modifier::Keyword(rank, _)) => Some(rank),
+                    _ => None,
+                },
             }
-            None => {
-                let Some(rank) = rank(file, token) else {
-                    return;
-                };
-                at = keyword_end(file, token, rank);
-                Modifier::Keyword(rank, token)
-            }
+        } else {
+            let Some(rank) = rank(file, token) else {
+                return;
+            };
+            at = keyword_end(file, token, rank);
+            Modifier::Keyword(rank, token)
         };
         if let Some(last) = last
             && let Some((span, message)) = compare(file, last, next, place)

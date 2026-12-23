@@ -504,9 +504,9 @@ fn is_statement(file: &File<'_>, id: Id) -> bool {
             Role::Local | Role::ForInit | Role::ForEach | Role::Resource
         ),
         Data::Class(_) => !tree::is_nested(file, id),
-        Data::Block { .. } => !file
+        Data::Block { .. } => file
             .parent(id)
-            .is_some_and(|above| tree::class(file, above).is_some()),
+            .is_none_or(|above| tree::class(file, above).is_none()),
         Data::ExpressionStatement { .. } => !is_bare_expression(file, id),
         Data::If { .. }
         | Data::While { .. }

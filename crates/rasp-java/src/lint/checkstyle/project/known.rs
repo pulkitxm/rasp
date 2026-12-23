@@ -2,6 +2,10 @@ use super::short_name;
 
 const TABLE: &str = include_str!("../../../../data/modules.txt");
 
+#[expect(
+    clippy::partial_pub_fields,
+    reason = "the private fields keep their invariants"
+)]
 #[derive(Debug, Clone, Copy)]
 pub struct Known {
     is_check: bool,

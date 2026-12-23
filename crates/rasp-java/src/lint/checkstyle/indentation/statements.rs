@@ -243,10 +243,10 @@ impl Checker<'_, '_> {
         let open = self.start(id);
         if let Some(close) = self.file.previous(end).map(|token| token.start) {
             self.close_paren(open, close, levels);
-            if let Condition::Strong = kind {
+            if matches!(kind, Condition::Strong) {
                 self.tasks.push(Task::Wrap(start, close, inner));
             }
-            let step = if let Condition::Flat = kind {
+            let step = if matches!(kind, Condition::Flat) {
                 0
             } else {
                 self.by.basic
@@ -302,6 +302,10 @@ impl Checker<'_, '_> {
         }
     }
 
+    #[expect(
+        clippy::too_many_lines,
+        reason = "one flat table of cases reads best in one place"
+    )]
     pub(super) fn statement(&mut self, id: Id, levels: &Levels) {
         let start = self.start(id);
         match self.file.data(id) {
@@ -428,7 +432,9 @@ impl Checker<'_, '_> {
                     }
                 }
                 if let Some(finally) = finally {
-                    let from = catches.last().map_or(self.end(*block), |id| self.end(*id));
+                    let from = catches
+                        .last()
+                        .map_or_else(|| self.end(*block), |id| self.end(*id));
                     self.keyword(from, self.start(*finally), Keyword::Finally, levels);
                     self.try_block(*finally, levels);
                 }
@@ -622,7 +628,7 @@ impl Checker<'_, '_> {
         let mut group = None;
         for case in cases {
             let start = self.start(*case);
-            let line = *group.get_or_insert(self.line(start));
+            let line = *group.get_or_insert_with(|| self.line(start));
             if self.is_first(start) || self.line(start) != head {
                 self.exact(start, &inner);
             }

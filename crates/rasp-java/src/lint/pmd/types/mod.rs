@@ -120,22 +120,27 @@ impl<'s> Types<'_, 's> {
         })
     }
 
+    #[must_use]
     pub fn is_expression(self, node: Id) -> bool {
         self.with(|engine| engine.source.is_expression(node))
     }
 
+    #[must_use]
     pub fn is_type(self, node: Id) -> bool {
         self.with(|engine| engine.source.role_of(node) == Role::Type)
     }
 
+    #[must_use]
     pub fn name_kind(self, node: Id) -> NameKind {
         self.with(|engine| engine.name_kind(node))
     }
 
+    #[must_use]
     pub fn reference(self, name: Id) -> Option<Variable> {
         self.resolved(|engine| engine.reference(name))
     }
 
+    #[must_use]
     pub fn declaration(self, name: Id) -> Option<Id> {
         self.resolved(|engine| {
             let variable = engine.reference(name)?;
@@ -143,13 +148,17 @@ impl<'s> Types<'_, 's> {
         })
     }
 
+    #[must_use]
     pub fn usages(self, variable: Id) -> Rc<[Id]> {
-        self.resolved(|engine| match engine.usages.get(&variable) {
-            Some(usages) => Rc::clone(usages),
-            None => Rc::from([]),
+        self.resolved(|engine| {
+            engine
+                .usages
+                .get(&variable)
+                .map_or_else(|| Rc::from([]), Rc::clone)
         })
     }
 
+    #[must_use]
     pub fn type_of(self, node: Id) -> Ty {
         self.resolved(|engine| {
             let found = engine.any_type(node);
@@ -157,6 +166,7 @@ impl<'s> Types<'_, 's> {
         })
     }
 
+    #[must_use]
     pub fn call(self, node: Id) -> Invocation {
         self.resolved(|engine| {
             let call = engine.call_of(node);
@@ -169,10 +179,12 @@ impl<'s> Types<'_, 's> {
         })
     }
 
+    #[must_use]
     pub fn function(self, node: Id) -> Rc<Sig> {
         self.resolved(|engine| engine.function_of_node(node))
     }
 
+    #[must_use]
     pub fn conversion(self, node: Id) -> (ContextKind, Option<Ty>) {
         self.resolved(|engine| match engine.context_of(node, false, false) {
             Context::Missing => (ContextKind::Missing, None),
@@ -183,63 +195,78 @@ impl<'s> Types<'_, 's> {
         })
     }
 
+    #[must_use]
     pub fn receiver_class(self, enclosing: ClassId, declaring: ClassId) -> Option<ClassId> {
         self.with(|engine| engine.receiver_class(enclosing, declaring))
     }
 
+    #[must_use]
     pub fn accepts_reference(self, lambda: Id, call: Id) -> bool {
         self.resolved(|engine| engine.accepts_reference(lambda, call))
     }
 
+    #[must_use]
     pub fn constant(self, node: Id) -> Option<Folded> {
         self.resolved(|engine| engine.fold(node))
     }
 
+    #[must_use]
     pub fn overridden(self, method: Id) -> Option<Rc<Sig>> {
         self.with(|engine| engine.override_of(method))
     }
 
+    #[must_use]
     pub fn is_a(self, node: Id, name: &str) -> bool {
         let ty = self.type_of(node);
         self.is_subtype_of(ty, name)
     }
 
+    #[must_use]
     pub fn is_subtype_of(self, ty: Ty, name: &str) -> bool {
         self.with(|engine| engine.is_a(ty, name))
     }
 
+    #[must_use]
     pub fn is_kind_of(self, ty: Ty, name: &str) -> bool {
         self.with(|engine| engine.is_exactly(ty, name) || engine.is_kind_of_class(ty, name))
     }
 
+    #[must_use]
     pub fn is_exactly(self, ty: Ty, name: &str) -> bool {
         self.with(|engine| engine.is_exactly(ty, name))
     }
 
+    #[must_use]
     pub fn is_assignable(self, from: Ty, to: Ty) -> bool {
         self.with(|engine| engine.is_subtype(from, to))
     }
 
+    #[must_use]
     pub fn is_convertible(self, from: Ty, to: Ty) -> bool {
         self.with(|engine| engine.converts_boxing(from, to))
     }
 
+    #[must_use]
     pub fn is_castable(self, from: Ty, to: Ty) -> bool {
         self.with(|engine| engine.converts_in_cast(from, to))
     }
 
+    #[must_use]
     pub fn matches(self, call: Id, signature: &str) -> bool {
         self.resolved(|engine| engine.matches_call(call, signature))
     }
 
+    #[must_use]
     pub fn is_unresolved(self, ty: Ty) -> bool {
         self.with(|engine| engine.is_unresolved_type(ty))
     }
 
+    #[must_use]
     pub fn supertypes(self, ty: Ty) -> Rc<[Ty]> {
         self.with(|engine| engine.supertypes(ty))
     }
 
+    #[must_use]
     pub fn declared_methods(self, class: ClassId) -> Vec<(MethodId, Vec<Ty>)> {
         self.with(|engine| {
             let methods = &engine.members(class).methods;
@@ -252,22 +279,27 @@ impl<'s> Types<'_, 's> {
         })
     }
 
+    #[must_use]
     pub fn component(self, ty: Ty) -> Option<Ty> {
         self.with(|engine| engine.component(ty))
     }
 
+    #[must_use]
     pub fn arguments(self, ty: Ty) -> Rc<[Ty]> {
         self.with(|engine| engine.args(ty))
     }
 
+    #[must_use]
     pub fn erasure(self, ty: Ty) -> Ty {
         self.with(|engine| engine.erasure(ty))
     }
 
+    #[must_use]
     pub fn is_type_variable(self, ty: Ty) -> bool {
         self.with(|engine| engine.is_type_var(ty))
     }
 
+    #[must_use]
     pub fn describe(self, ty: Ty) -> String {
         self.with(|engine| {
             let mut text = String::new();
@@ -285,18 +317,22 @@ impl<'s> Types<'_, 's> {
         })
     }
 
+    #[must_use]
     pub fn canonical_name(self, ty: Ty) -> Option<String> {
         self.with(|engine| engine.canonical_name(ty))
     }
 
+    #[must_use]
     pub fn class_of(self, ty: Ty) -> Option<ClassId> {
         self.with(|engine| engine.class_of(ty))
     }
 
+    #[must_use]
     pub fn declared_class(self, node: Id) -> Option<ClassId> {
         self.with(|engine| engine.class_of_node(node))
     }
 
+    #[must_use]
     pub fn class(self, class: ClassId) -> ClassInfo {
         self.with(|engine| {
             let is_unresolved = engine.is_unresolved(class);
@@ -312,6 +348,7 @@ impl<'s> Types<'_, 's> {
         })
     }
 
+    #[must_use]
     pub fn method(self, method: MethodId) -> MethodInfo {
         self.with(|engine| MethodInfo {
             declaration: engine.method_declaration(method),
@@ -321,6 +358,7 @@ impl<'s> Types<'_, 's> {
         })
     }
 
+    #[must_use]
     pub fn field(self, field: FieldId) -> FieldInfo {
         self.with(|engine| FieldInfo {
             declaration: engine.field_declaration(field),
@@ -330,18 +368,26 @@ impl<'s> Types<'_, 's> {
         })
     }
 
+    #[must_use]
     pub fn named_class(self, node: Id) -> Option<(ClassId, bool)> {
         self.resolved(|engine| engine.named_class(node))
     }
 
+    #[must_use]
     pub fn searched_type(self, node: Id) -> Option<Ty> {
         self.resolved(|engine| engine.searched_by(node))
     }
 
+    #[must_use]
     pub fn is_same(self, left: Ty, right: Ty) -> bool {
         self.with(|engine| engine.same(left, right))
     }
 
+    #[expect(
+        clippy::unused_self,
+        reason = "it reads as a method of the engine like its siblings"
+    )]
+    #[must_use]
     pub fn is_same_variable(self, left: Variable, right: Variable) -> bool {
         match (left, right) {
             (Variable::Field { field: left, .. }, Variable::Field { field: right, .. }) => {
@@ -351,30 +397,37 @@ impl<'s> Types<'_, 's> {
         }
     }
 
+    #[must_use]
     pub fn is_same_method(self, left: &Sig, right: &Sig) -> bool {
         self.with(|engine| engine.is_same_sig(left, right))
     }
 
+    #[must_use]
     pub fn declared_type(self, class: ClassId) -> Ty {
         self.with(|engine| engine.declaration(class))
     }
 
+    #[must_use]
     pub fn find_class(self, canonical: &str) -> Option<ClassId> {
         self.with(|engine| engine.find_canonical(canonical))
     }
 
+    #[must_use]
     pub fn find_binary(self, binary: &str) -> Option<ClassId> {
         self.with(|engine| engine.find_class(binary))
     }
 
+    #[must_use]
     pub fn member_class(self, class: ClassId, name: &str) -> Option<ClassId> {
         self.with(|engine| engine.declared_class(class, name))
     }
 
+    #[must_use]
     pub fn outer_class(self, class: ClassId) -> Option<ClassId> {
         self.with(|engine| engine.class(class).outer)
     }
 
+    #[must_use]
     pub fn is_below(self, class: ClassId, above: ClassId) -> bool {
         self.with(|engine| {
             let class = engine.type_of(class, true);
@@ -383,30 +436,37 @@ impl<'s> Types<'_, 's> {
         })
     }
 
+    #[must_use]
     pub fn is_variable_in_scope(self, at: Id, name: &'s str) -> bool {
         self.resolved(|engine| engine.find_variable(at, name).is_some())
     }
 
+    #[must_use]
     pub fn type_scope(self, at: Id, name: &'s str) -> Option<(Scope, Vec<Ty>)> {
         self.resolved(|engine| engine.type_scope(at, name))
     }
 
+    #[must_use]
     pub fn unit_scopes(self, name: &str, limit: usize) -> Vec<(Scope, Vec<Ty>)> {
         self.resolved(|engine| engine.unit_scopes(name, limit))
     }
 
+    #[must_use]
     pub fn variable_scope(self, at: Id, name: &'s str) -> Option<(Scope, Vec<Variable>)> {
         self.resolved(|engine| engine.variable_scope(at, name))
     }
 
+    #[must_use]
     pub fn method_scope(self, at: Id, name: &'s str, method: MethodId) -> Option<Scope> {
         self.resolved(|engine| engine.scope_of_method(at, name, method))
     }
 
+    #[must_use]
     pub fn methods_in_scope(self, at: Id, name: &'s str) -> Vec<Rc<Sig>> {
         self.resolved(|engine| engine.methods_in_scope(at, name))
     }
 
+    #[must_use]
     pub fn annotation(self, modifiers: Id, name: &str) -> Option<Id> {
         self.with(|engine| engine.find_annotation(modifiers, name))
     }
@@ -471,13 +531,14 @@ impl Engine<'_, '_> {
         let call = self.call_of(node);
         match self.file.data(node) {
             Data::MethodInvocation { .. } if call.is_missing() => None,
-            Data::MethodInvocation { .. } => match self.qualifier(node) {
-                Some(expr) => Some(self.typed(expr, 0)),
-                None => {
+            Data::MethodInvocation { .. } => {
+                if let Some(expr) = self.qualifier(node) {
+                    Some(self.typed(expr, 0))
+                } else {
                     let class = self.enclosing(node)?;
                     Some(self.declaration(class))
                 }
-            },
+            }
             Data::MemberReference { expr, .. } => {
                 let expr = self.strip(*expr);
                 let searched = self.typed(expr, 0);

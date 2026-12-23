@@ -117,10 +117,10 @@ impl<'s> Usage<'_, '_, 's> {
         let is_shared = self.types(name.frame).find_map(|owner| {
             let method = owner.members.methods.get(&(text, count));
             let is_hidden = !owner.is_base && owner.members.fields.contains_key(text);
-            match method {
-                Some(is_static) => Some(owner.is_far || *is_static),
-                None => is_hidden.then_some(true),
-            }
+            method.map_or_else(
+                || is_hidden.then_some(true),
+                |is_static| Some(owner.is_far || *is_static),
+            )
         });
         is_shared == Some(false)
     }

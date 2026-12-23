@@ -104,6 +104,10 @@ fn is_declared(source: &Source<'_, '_>, at: Ref) -> bool {
     )
 }
 
+#[expect(
+    clippy::match_same_arms,
+    reason = "arms are listed by meaning and keep their order"
+)]
 fn named_part(source: &Source<'_, '_>, reference: Ref) -> Option<Ref> {
     let first = source.first(reference)?;
     let next = source.next(first)?;

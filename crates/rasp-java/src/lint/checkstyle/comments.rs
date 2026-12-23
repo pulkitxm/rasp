@@ -62,6 +62,10 @@ struct Ends<'a, 's> {
 }
 
 impl<'a, 's> Ends<'a, 's> {
+    #[expect(
+        clippy::too_many_lines,
+        reason = "one flat table of cases reads best in one place"
+    )]
     fn new(file: &'a File<'s>) -> Self {
         let mut before = HashMap::new();
         let mut arguments = HashMap::new();

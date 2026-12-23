@@ -359,6 +359,10 @@ impl<'f, 's> Sheet<'f, 's> {
         }
     }
 
+    #[expect(
+        clippy::too_many_lines,
+        reason = "one flat table of cases reads best in one place"
+    )]
     fn mark_node(&mut self, id: Id) {
         let file = self.file;
         let node = &file.ast[id];

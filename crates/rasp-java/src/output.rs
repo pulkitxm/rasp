@@ -44,6 +44,10 @@ const fn position(tok: &Tok) -> usize {
 }
 
 impl<'i> Output<'i> {
+    #[expect(
+        clippy::integer_division,
+        reason = "the division is meant to round down"
+    )]
     #[must_use]
     pub(crate) fn new(
         input: &'i Input<'i>,
@@ -254,6 +258,10 @@ impl<'i> Output<'i> {
             .collect()
     }
 
+    #[expect(
+        clippy::useless_let_if_seq,
+        reason = "the statements read in the order they apply"
+    )]
     fn replacement(
         &self,
         range: TokRange,

@@ -48,10 +48,9 @@ impl Fields {
         if let Some(rest) = word_after(method.name, "get") {
             return self.has(rest);
         }
-        match word_after(method.name, "is").filter(|_| returns_boolean(file, method)) {
-            Some(rest) => self.has(rest),
-            None => self.has(method.name),
-        }
+        word_after(method.name, "is")
+            .filter(|_| returns_boolean(file, method))
+            .map_or_else(|| self.has(method.name), |rest| self.has(rest))
     }
 
     pub(super) fn is_setter(&self, file: &File<'_>, method: &Method<'_>) -> bool {

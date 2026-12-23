@@ -227,6 +227,10 @@ fn starts_with_initializer(file: &File<'_>, class: Id) -> bool {
     first.is_some_and(|token| token.kind == TokenKind::LeftBrace)
 }
 
+#[expect(
+    clippy::nonminimal_bool,
+    reason = "the written form follows the rule it checks"
+)]
 pub(super) fn right_curly(file: &File<'_>, found: &mut Vec<Finding>) {
     let mut sheet = None;
     for Braces {
@@ -353,6 +357,10 @@ enum Event {
     Statement { start: u32, context: Option<Id> },
 }
 
+#[expect(
+    clippy::match_same_arms,
+    reason = "arms are listed by meaning and keep their order"
+)]
 fn events(file: &File<'_>, contexts: &mut HashMap<Id, Option<Id>>) -> Vec<(u32, Event)> {
     let mut all = Vec::new();
     let mut inside_opening = HashSet::new();

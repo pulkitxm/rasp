@@ -33,6 +33,10 @@ impl Group {
     }
 }
 
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "each flag is an independent setting or fact"
+)]
 struct Order {
     place: Place,
     groups: Vec<Group>,

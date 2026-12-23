@@ -9,6 +9,10 @@ use std::rc::Rc;
 const STEPS_PER_ITEM: usize = 200;
 const STEPS: usize = 1_000_000;
 
+#[expect(
+    clippy::rc_buffer,
+    reason = "the buffer is shared once built and never changed"
+)]
 pub(super) struct Run<'r, 's> {
     document: &'r Document,
     source: &'r Source<'r, 's>,
@@ -49,13 +53,12 @@ impl<'r, 's> Run<'r, 's> {
         for path in paths {
             if path.is_absolute {
                 let fixed = self.fixed.borrow().get(&path.id).cloned();
-                let fixed = match fixed {
-                    Some(fixed) => fixed,
-                    None => {
-                        let fixed = Rc::new(self.follow(path, DOCUMENT)?);
-                        drop(self.fixed.borrow_mut().insert(path.id, Rc::clone(&fixed)));
-                        fixed
-                    }
+                let fixed = if let Some(fixed) = fixed {
+                    fixed
+                } else {
+                    let fixed = Rc::new(self.follow(path, DOCUMENT)?);
+                    drop(self.fixed.borrow_mut().insert(path.id, Rc::clone(&fixed)));
+                    fixed
                 };
                 self.spend(fixed.len())?;
                 found.extend_from_slice(&fixed);
@@ -217,13 +220,12 @@ impl<'r, 's> Run<'r, 's> {
             return Some(!self.select(std::slice::from_ref(path), at)?.is_empty());
         }
         let known = self.starts.borrow().get(&path.id).cloned();
-        let known = match known {
-            Some(known) => known,
-            None => {
-                let starts = Rc::new(self.starts(path)?);
-                drop(self.starts.borrow_mut().insert(path.id, Rc::clone(&starts)));
-                starts
-            }
+        let known = if let Some(known) = known {
+            known
+        } else {
+            let starts = Rc::new(self.starts(path)?);
+            drop(self.starts.borrow_mut().insert(path.id, Rc::clone(&starts)));
+            starts
         };
         known.get(at as usize).copied()
     }
@@ -369,7 +371,7 @@ impl<'r, 's> Run<'r, 's> {
             let others: std::collections::HashSet<&String> = others.iter().collect();
             own.iter().any(|text| others.contains(text))
         } else {
-            let first = own.first().or(others.first());
+            let first = own.first().or_else(|| others.first());
             let mut all = own.iter().chain(&others);
             !own.is_empty() && !others.is_empty() && all.any(|text| Some(text) != first)
         })

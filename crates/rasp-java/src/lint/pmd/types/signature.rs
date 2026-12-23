@@ -125,6 +125,10 @@ fn type_end(sig: &str) -> usize {
     sig.len()
 }
 
+#[expect(
+    clippy::match_same_arms,
+    reason = "arms are listed by meaning and keep their order"
+)]
 fn split_vars(sig: &'static str) -> (Vec<(&'static str, &'static str)>, &'static str) {
     let mut vars = Vec::new();
     let Some(mut rest) = sig.strip_prefix('<') else {
@@ -188,10 +192,8 @@ impl<'a, 's> Engine<'a, 's> {
     }
 
     fn table_class(&mut self, name: &str, arity: usize) -> ClassId {
-        match self.find_class(name) {
-            Some(class) => class,
-            None => self.missing_class(name, arity),
-        }
+        self.find_class(name)
+            .unwrap_or_else(|| self.missing_class(name, arity))
     }
 
     pub(super) fn table_vars(

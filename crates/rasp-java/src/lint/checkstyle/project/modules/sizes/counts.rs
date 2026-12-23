@@ -162,6 +162,10 @@ fn method_owner(source: &Source<'_, '_>, method: Ref) -> Option<Ref> {
     }
 }
 
+#[expect(
+    clippy::integer_division,
+    reason = "the division is meant to round down"
+)]
 pub(super) fn statements(options: &mut Options<'_>) -> Check {
     let max = options.number("max", 30);
     let kinds = options.tokens(&CONTAINERS, &[]);

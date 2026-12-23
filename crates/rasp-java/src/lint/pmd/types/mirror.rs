@@ -27,6 +27,14 @@ pub(super) enum Shape {
     },
 }
 
+#[expect(
+    clippy::option_option,
+    reason = "a missing answer and an answer of nothing differ"
+)]
+#[expect(
+    clippy::partial_pub_fields,
+    reason = "the private fields keep their invariants"
+)]
 #[derive(Debug, Clone)]
 pub(super) struct Mirror {
     pub shape: Shape,
@@ -388,26 +396,24 @@ impl<'f, 's> Engine<'f, 's> {
             return Rc::clone(parts);
         }
         let current = self.mirror(mirror).clone();
-        let parts: Rc<[u32]> = match &current.shape {
-            Shape::Adapter {
-                as_instance,
-                target,
-                reference,
-            } => {
-                let skipped = usize::from(*as_instance && !target.params.is_empty());
-                let formals = target.params.iter().skip(skipped);
-                formals
-                    .map(|ty| {
-                        self.add_mirror(Shape::Formal(*ty), current.node, Some(*reference), false)
-                    })
-                    .collect()
-            }
-            _ => {
-                let args = self.args_of(current.node).to_vec();
-                args.into_iter()
-                    .map(|arg| self.mirror_of(arg, Some(mirror), false))
-                    .collect()
-            }
+        let parts: Rc<[u32]> = if let Shape::Adapter {
+            as_instance,
+            target,
+            reference,
+        } = &current.shape
+        {
+            let skipped = usize::from(*as_instance && !target.params.is_empty());
+            let formals = target.params.iter().skip(skipped);
+            formals
+                .map(|ty| {
+                    self.add_mirror(Shape::Formal(*ty), current.node, Some(*reference), false)
+                })
+                .collect()
+        } else {
+            let args = self.args_of(current.node).to_vec();
+            args.into_iter()
+                .map(|arg| self.mirror_of(arg, Some(mirror), false))
+                .collect()
         };
         self.mirror_mut(mirror).parts = Some(Rc::clone(&parts));
         parts
@@ -421,12 +427,16 @@ impl<'f, 's> Engine<'f, 's> {
     }
 
     pub(super) fn parts(&self, mirror: u32) -> Rc<[u32]> {
-        match &self.mirror(mirror).parts {
-            Some(parts) => Rc::clone(parts),
-            None => Rc::from([]),
-        }
+        self.mirror(mirror)
+            .parts
+            .as_ref()
+            .map_or_else(|| Rc::from([]), Rc::clone)
     }
 
+    #[expect(
+        clippy::manual_let_else,
+        reason = "the match shows both outcomes side by side"
+    )]
     pub(super) fn type_arguments(&mut self, mirror: u32) -> Vec<Ty> {
         let node = self.mirror(mirror).node;
         let nodes = match self.file.data(node) {
@@ -484,6 +494,10 @@ impl<'f, 's> Engine<'f, 's> {
         });
     }
 
+    #[expect(
+        clippy::unnecessary_wraps,
+        reason = "the signature is shared with other callbacks"
+    )]
     pub(super) fn fail_functional(&mut self, mirror: u32, target: Option<Ty>) -> Attempt<()> {
         self.set_inferred(mirror, Some(target.unwrap_or(Ty::UNKNOWN)));
         let unresolved = Rc::clone(&self.unresolved);
@@ -738,6 +752,10 @@ impl<'f, 's> Engine<'f, 's> {
         found
     }
 
+    #[expect(
+        clippy::needless_pass_by_ref_mut,
+        reason = "the caller lends exclusive access on purpose"
+    )]
     pub(super) fn site_class(&mut self, mirror: u32) -> Option<ClassId> {
         let node = self.mirror(mirror).node;
         match self.anonymous_body(node) {
@@ -796,6 +814,10 @@ impl<'f, 's> Engine<'f, 's> {
         }
     }
 
+    #[expect(
+        clippy::useless_let_if_seq,
+        reason = "the statements read in the order they apply"
+    )]
     fn method_candidates(&mut self, mirror: u32, node: Id) -> Vec<Rc<Sig>> {
         let Data::MethodInvocation { select, .. } = self.file.data(node) else {
             return Vec::new();
@@ -883,10 +905,7 @@ impl<'f, 's> Engine<'f, 's> {
             let simulated = self.simulation_of(self.mirror(mirror).node);
             return simulated.map_or(Ty::UNKNOWN, |simulated| simulated.searched);
         };
-        match self.named_type(expr) {
-            Some(ty) => ty,
-            None => self.typed(expr, 0),
-        }
+        self.named_type(expr).unwrap_or_else(|| self.typed(expr, 0))
     }
 
     pub(super) fn left_type(&mut self, mirror: u32) -> Option<Ty> {

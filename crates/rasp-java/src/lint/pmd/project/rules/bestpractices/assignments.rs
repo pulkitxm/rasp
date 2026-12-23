@@ -15,6 +15,10 @@ struct Assigned<'f, 's> {
     entry: Entry,
 }
 
+#[expect(
+    clippy::format_push_string,
+    reason = "writing into a String would mean discarding a Result"
+)]
 pub(super) fn unused(options: &mut Options<'_>) -> Check {
     let checks_prefix = options.flag("checkUnusedPrefixIncrement", false);
     let reports_variables = options.flag("reportUnusedVariables", false);
@@ -118,6 +122,10 @@ impl Assigned<'_, '_> {
         }
     }
 
+    #[expect(
+        clippy::ref_option,
+        reason = "the signature is shared with other callbacks"
+    )]
     fn subject(&self, reason: &Option<String>) -> String {
         if self.is_initializer() {
             let kind = if self.is_field() {

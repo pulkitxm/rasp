@@ -40,6 +40,10 @@ struct Names<'s> {
 }
 
 impl<'s> Names<'s> {
+    #[expect(
+        clippy::iter_over_hash_type,
+        reason = "the result does not depend on the order"
+    )]
     fn new(source: &Source<'_, 's>, imports: &[Import]) -> Self {
         let names = imports.iter().map(|import| simple_name(source, import));
         let mut names = Self {

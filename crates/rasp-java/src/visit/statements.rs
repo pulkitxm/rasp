@@ -462,6 +462,10 @@ impl<'a, 's> Visitor<'a, 's> {
         }
     }
 
+    #[expect(
+        clippy::branches_sharing_code,
+        reason = "each branch keeps its whole sequence together"
+    )]
     fn visit_catch(&mut self, id: Id, trailing_blank: bool) {
         let Data::Catch { param, block } = self.data(id) else {
             return;

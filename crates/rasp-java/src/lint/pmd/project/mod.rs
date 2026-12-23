@@ -99,6 +99,7 @@ fn listed(name: &str) -> Option<&'static Entry> {
 }
 
 impl Config {
+    #[expect(clippy::missing_errors_doc, reason = "the error type says what failed")]
     pub fn new(ruleset: &Ruleset) -> Result<Self, Vec<String>> {
         let mut config = Self {
             rules: BTreeMap::new(),
@@ -180,10 +181,9 @@ impl Config {
             .iter()
             .filter(|(name, _, _)| is_listed && *name == original.name)
             .map(|(_, property, value)| ((*property).to_owned(), (*value).to_owned()));
-        let properties: Vec<(String, String)> =
-            base.chain(reference.properties.iter().cloned()).collect();
-        let (hiding, properties): (Vec<_>, Vec<_>) = properties
-            .into_iter()
+
+        let (hiding, properties): (Vec<_>, Vec<_>) = base
+            .chain(reference.properties.iter().cloned())
             .partition(|(name, _)| name == "violationSuppressRegex");
         let (paths, properties): (Vec<_>, Vec<_>) = properties
             .into_iter()
@@ -208,22 +208,19 @@ impl Config {
                 pattern
             })
             .collect();
-        let check = match builder(original.name) {
-            Some(build) => {
-                let mut options = Options::new(&properties);
-                let check = build(&mut options);
-                let unknown = options.unknown().into_iter();
-                missing.extend(unknown.map(|property| format!("{}.{property}", entry.name)));
-                Some(check)
+        let check = if let Some(build) = builder(original.name) {
+            let mut options = Options::new(&properties);
+            let check = build(&mut options);
+            let unknown = options.unknown().into_iter();
+            missing.extend(unknown.map(|property| format!("{}.{property}", entry.name)));
+            Some(check)
+        } else {
+            if !super::RULES.contains(&original.name) {
+                missing.push(entry.name.to_owned());
             }
-            None => {
-                if !super::RULES.contains(&original.name) {
-                    missing.push(entry.name.to_owned());
-                }
-                let names = properties.iter().map(|(name, _)| name);
-                missing.extend(names.map(|name| format!("{}.{name}", entry.name)));
-                None
-            }
+            let names = properties.iter().map(|(name, _)| name);
+            missing.extend(names.map(|name| format!("{}.{name}", entry.name)));
+            None
         };
         let message = reference.message.clone();
         if !hiding.is_empty() && message.as_ref().is_some_and(|text| text.contains('{')) {
@@ -246,6 +243,7 @@ impl Config {
         !any(&self.excludes) || any(&self.includes)
     }
 
+    #[expect(clippy::missing_errors_doc, reason = "the error type says what failed")]
     pub fn check(&self, path: &str, source: &str) -> Result<Vec<Violation>, SyntaxError> {
         if !self.applies(path) {
             return Ok(Vec::new());

@@ -21,6 +21,10 @@ const PATTERNS: [(Pattern, &str); 7] = [
     (Pattern::Markdown, "["),
 ];
 
+#[expect(
+    clippy::partial_pub_fields,
+    reason = "the private fields keep their invariants"
+)]
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub(super) struct Reference<'t> {
     pub name: Option<&'t str>,
@@ -28,6 +32,10 @@ pub(super) struct Reference<'t> {
 }
 
 impl<'t> Reference<'t> {
+    #[expect(
+        clippy::similar_names,
+        reason = "the names follow the terms of the grammar"
+    )]
     pub(super) fn params(self) -> impl Iterator<Item = &'t str> {
         let list = self.list.unwrap_or_default();
         let mut params: Vec<&str> = list.split(',').collect();

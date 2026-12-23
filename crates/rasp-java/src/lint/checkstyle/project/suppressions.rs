@@ -33,6 +33,7 @@ fn group(name: &str, children: Vec<Module>) -> Module {
 }
 
 impl Suppressions {
+    #[expect(clippy::missing_errors_doc, reason = "the error type says what failed")]
     pub fn new(plain: &str, xpath: &str, files: Files<'_>) -> Result<Self, Vec<String>> {
         let tree = group("TreeWalker", vec![filter("SuppressionXpathFilter", xpath)]);
         let root = group("Checker", vec![filter("SuppressionFilter", plain), tree]);
@@ -48,6 +49,7 @@ impl Suppressions {
         }
     }
 
+    #[expect(clippy::missing_errors_doc, reason = "the error type says what failed")]
     pub fn keep(
         &self,
         path: &str,

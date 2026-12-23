@@ -238,15 +238,21 @@ fn header_end(lexed: &Lexed) -> u32 {
         let kind = TokenKind::Keyword(keyword);
         tokens.iter().rposition(|token| token.kind == kind)
     };
-    let code = match last(Keyword::Import).or_else(|| last(Keyword::Package)) {
-        Some(at) => tokens[at..]
-            .iter()
-            .skip_while(|token| token.kind != TokenKind::Semicolon)
-            .find(|token| token.kind != TokenKind::Semicolon),
-        None => tokens
-            .iter()
-            .find(|token| token.kind != TokenKind::Semicolon),
-    };
+    let code = last(Keyword::Import)
+        .or_else(|| last(Keyword::Package))
+        .map_or_else(
+            || {
+                tokens
+                    .iter()
+                    .find(|token| token.kind != TokenKind::Semicolon)
+            },
+            |at| {
+                tokens[at..]
+                    .iter()
+                    .skip_while(|token| token.kind != TokenKind::Semicolon)
+                    .find(|token| token.kind != TokenKind::Semicolon)
+            },
+        );
     code.map_or(u32::MAX, |token| token.start)
 }
 

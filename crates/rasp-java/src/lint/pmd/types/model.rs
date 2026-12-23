@@ -242,6 +242,10 @@ pub(super) const HAS_VAR: u8 = 1;
 pub(super) const HAS_INFER: u8 = 2;
 pub(super) const HAS_CAPTURE: u8 = 4;
 
+#[expect(
+    clippy::option_option,
+    reason = "a missing answer and an answer of nothing differ"
+)]
 #[derive(Debug, Clone)]
 pub(super) struct TypeData {
     pub shape: Shape,
@@ -266,6 +270,10 @@ pub(super) enum Origin {
     Induced { primary: Ty, interfaces: Tys },
 }
 
+#[expect(
+    clippy::option_option,
+    reason = "a missing answer and an answer of nothing differ"
+)]
 #[derive(Debug, Clone)]
 pub(super) struct ClassSym<'s> {
     pub binary: Rc<str>,
@@ -378,6 +386,10 @@ pub(crate) struct Param {
     pub bound: Ty,
 }
 
+#[expect(
+    clippy::partial_pub_fields,
+    reason = "the private fields keep their invariants"
+)]
 #[derive(Debug, Clone)]
 pub struct Sig {
     pub owner: Ty,
@@ -701,13 +713,12 @@ impl<'s> Engine<'_, 's> {
     }
 
     pub(super) fn missing_class(&mut self, name: &str, arity: usize) -> ClassId {
-        let class = match self.missing.get(name) {
-            Some(class) => *class,
-            None => {
-                let class = self.add_missing(name);
-                _ = self.missing.insert(name.into(), class);
-                class
-            }
+        let class = if let Some(class) = self.missing.get(name) {
+            *class
+        } else {
+            let class = self.add_missing(name);
+            _ = self.missing.insert(name.into(), class);
+            class
         };
         if self.class(class).vars.is_none() {
             self.classes[class.at()].vars = Some(Rc::from([]));

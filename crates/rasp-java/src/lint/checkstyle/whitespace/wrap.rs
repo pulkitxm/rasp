@@ -53,6 +53,10 @@ pub(super) fn check(sheet: &Sheet<'_, '_>, found: &mut Vec<Finding>) {
     }
 }
 
+#[expect(
+    clippy::match_same_arms,
+    reason = "arms are listed by meaning and keep their order"
+)]
 fn breaks_before_operand(sheet: &Sheet<'_, '_>, operator: usize) -> bool {
     let mut index = operator;
     loop {

@@ -18,6 +18,10 @@ pub(super) struct FencedCode<'a> {
     pub lines: Vec<std::borrow::Cow<'a, str>>,
 }
 
+#[expect(
+    clippy::partial_pub_fields,
+    reason = "the private fields keep their invariants"
+)]
 #[derive(Debug, Clone, Copy)]
 pub(super) struct Entry<'a> {
     pub position: usize,

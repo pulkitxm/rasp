@@ -13,6 +13,10 @@ const TYPES_AND_VALUES: [Kind; 7] = [
     Kind::EnumConstantDef,
 ];
 
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "each flag is an independent setting or fact"
+)]
 struct Numbers {
     kinds: Kinds,
     ignored: Vec<f64>,
@@ -135,6 +139,10 @@ fn in_field(source: &Source<'_, '_>, at: Ref) -> bool {
     })
 }
 
+#[expect(
+    clippy::cast_precision_loss,
+    reason = "the official tool computes in the same floating type"
+)]
 fn value(text: &str) -> Option<f64> {
     let text = text.replace('_', "").to_ascii_lowercase();
     let (digits, radix) = if let Some(digits) = text.strip_prefix("0x") {
@@ -160,6 +168,10 @@ fn value(text: &str) -> Option<f64> {
     Some(f64::from(value.cast_signed()))
 }
 
+#[expect(
+    clippy::suboptimal_flops,
+    reason = "the official tool rounds the same way"
+)]
 fn hexadecimal_float(text: &str) -> Option<f64> {
     let (digits, power) = text.trim_end_matches(['f', 'd']).split_once('p')?;
     let power: i32 = power.parse().ok()?;

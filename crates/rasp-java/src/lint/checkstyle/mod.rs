@@ -120,6 +120,7 @@ pub const RULES: [&str; 90] = [
     "WhitespaceBeforeEmptyBody",
 ];
 
+#[expect(clippy::missing_errors_doc, reason = "the error type says what failed")]
 pub fn check(path: &str, source: &str) -> Result<Vec<Finding>, SyntaxError> {
     let file = File::new(path, source)?;
     let mut found = Vec::new();

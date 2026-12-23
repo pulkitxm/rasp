@@ -14,6 +14,10 @@ struct Builder<'f, 's> {
     owner: ClassKind,
 }
 
+#[expect(
+    clippy::integer_division,
+    reason = "the division is meant to round down"
+)]
 pub(super) fn build(file: &File<'_>) -> Tree {
     let mut annotations: Vec<(u32, Id)> = file
         .nodes()
@@ -46,6 +50,10 @@ pub(super) fn build(file: &File<'_>) -> Tree {
     tree
 }
 
+#[expect(
+    clippy::needless_collect,
+    reason = "the walk cannot borrow the tree while it changes"
+)]
 fn place(tree: &mut Tree) {
     let order: Vec<Ref> = tree.walk().collect();
     let mut after = 0;
@@ -1350,6 +1358,10 @@ impl<'f, 's> Builder<'f, 's> {
         node
     }
 
+    #[expect(
+        clippy::too_many_lines,
+        reason = "one flat table of cases reads best in one place"
+    )]
     fn operand(&mut self, id: Id) -> Run {
         match self.data(id) {
             Data::Parenthesized { expr } => {
@@ -1613,13 +1625,11 @@ impl<'f, 's> Builder<'f, 's> {
             let block = self.object_block(class);
             self.adopt(node, block);
         }
-        match outer {
-            Some(outer) => {
-                self.adopt(outer, node);
-                outer
-            }
-            None => node,
-        }
+        let Some(outer) = outer else {
+            return node;
+        };
+        self.adopt(outer, node);
+        outer
     }
 
     fn new_array(&mut self, id: Id) -> Run {
@@ -1707,6 +1717,10 @@ impl<'f, 's> Builder<'f, 's> {
     }
 }
 
+#[expect(
+    clippy::match_same_arms,
+    reason = "arms are listed by meaning and keep their order"
+)]
 fn kind_of(token: Token, text: &str) -> Kind {
     match token.kind {
         TokenKind::Keyword(keyword) => keyword_kind(keyword, text),

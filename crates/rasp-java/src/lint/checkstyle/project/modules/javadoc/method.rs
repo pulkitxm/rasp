@@ -17,6 +17,10 @@ const METHODS: [Kind; 4] = [
     Kind::CompactCtorDef,
 ];
 
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "each flag is an independent setting or fact"
+)]
 struct Settings {
     allows_missing_params: bool,
     allows_missing_return: bool,

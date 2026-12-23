@@ -246,7 +246,7 @@ impl Paths<'_, '_, '_> {
         let cases = cases.max(1) + usize::from(!has_default && cases > 0);
         let chosen = source_header(self.source, at).map(|header| self.part(header));
         let chosen_paths = chosen.and_then(|part| part.inside.fresh);
-        let count = chosen_paths.map_or(cases.max(2), |paths| cases.saturating_add(paths));
+        let count = chosen_paths.map_or_else(|| cases.max(2), |paths| cases.saturating_add(paths));
         Flow::of(count.saturating_add(chosen.map_or(0, |part| part.operators)))
     }
 

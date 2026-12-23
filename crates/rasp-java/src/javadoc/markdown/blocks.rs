@@ -45,7 +45,7 @@ impl BlockKind {
         )
     }
 
-    fn can_contain(self, child: Self) -> bool {
+    const fn can_contain(self, child: Self) -> bool {
         match self {
             Self::List { .. } => matches!(child, Self::ListItem { .. }),
             _ => self.is_container(),
@@ -57,6 +57,10 @@ impl BlockKind {
     }
 }
 
+#[expect(
+    clippy::partial_pub_fields,
+    reason = "the private fields keep their invariants"
+)]
 #[derive(Debug, Clone, Copy)]
 pub(super) struct Line {
     pub start: usize,
@@ -64,6 +68,10 @@ pub(super) struct Line {
     span_start: usize,
 }
 
+#[expect(
+    clippy::partial_pub_fields,
+    reason = "the private fields keep their invariants"
+)]
 pub(super) struct Node {
     pub kind: BlockKind,
     pub parent: usize,
@@ -126,6 +134,10 @@ struct ListStart {
     content_column: usize,
 }
 
+#[expect(
+    clippy::partial_pub_fields,
+    reason = "the private fields keep their invariants"
+)]
 pub(super) struct BlockParser<'a> {
     input: &'a str,
     pub nodes: Vec<Node>,
@@ -319,6 +331,10 @@ impl<'a> BlockParser<'a> {
         Some(self.next_column + 1 + usize::from(space))
     }
 
+    #[expect(
+        clippy::match_same_arms,
+        reason = "arms are listed by meaning and keep their order"
+    )]
     fn try_continue(&mut self, node: usize) -> Continue {
         let here = Continue::AtIndex(self.index);
         match self.kind(node) {

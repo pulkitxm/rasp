@@ -12,6 +12,10 @@ const RETURN: Kind = ("UnnecessaryReturn", 3);
 const SEMICOLON: Kind = ("UnnecessarySemicolon", 3);
 const WHILE: Kind = ("ForLoopShouldBeWhileLoop", 3);
 
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "each flag is an independent setting or fact"
+)]
 #[derive(Clone, Copy)]
 struct Braces {
     chained_ifs: bool,

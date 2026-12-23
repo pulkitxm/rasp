@@ -40,6 +40,10 @@ pub(crate) fn unnecessary_qualifiers(options: &mut Options<'_>) -> Check {
     Box::new(move |file, found| removable(file, members, found))
 }
 
+#[expect(
+    clippy::similar_names,
+    reason = "the names follow the terms of the grammar"
+)]
 fn removable(file: &File<'_>, members: Members, found: &mut Vec<Violation>) {
     let types = file.types();
     for (id, node) in file.nodes() {

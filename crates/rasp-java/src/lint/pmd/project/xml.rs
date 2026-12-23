@@ -55,6 +55,10 @@ impl Ruleset {
         }
     }
 
+    #[expect(
+        clippy::match_same_arms,
+        reason = "arms are listed by meaning and keep their order"
+    )]
     fn open(
         &mut self,
         path: &[String],

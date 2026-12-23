@@ -18,6 +18,10 @@ enum Indent {
     BlockQuote,
 }
 
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "each flag is an independent setting or fact"
+)]
 pub(super) struct Writer {
     block_indent: usize,
     classic: bool,
@@ -36,6 +40,10 @@ pub(super) struct Writer {
 }
 
 impl Writer {
+    #[expect(
+        clippy::integer_division,
+        reason = "the division is meant to round down"
+    )]
     pub(super) fn new(
         block_indent: usize,
         classic: bool,

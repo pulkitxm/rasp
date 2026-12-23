@@ -78,6 +78,10 @@ impl Line<'_, '_, '_> {
         }
     }
 
+    #[expect(
+        clippy::match_same_arms,
+        reason = "arms are listed by meaning and keep their order"
+    )]
     fn follows_separator(&self, id: Id) -> bool {
         let file = self.sheet.file;
         let is_late = |list: &[Id]| list.first().is_some_and(|first| *first != id);

@@ -37,6 +37,11 @@ fn set(text: &str) -> Item {
     Item::Set(text.to_owned())
 }
 
+#[expect(
+    clippy::format_push_string,
+    reason = "writing into a String would mean discarding a Result"
+)]
+#[expect(clippy::type_complexity, reason = "the type is used once")]
 fn range(first: char, last: char, ignores_case: bool) -> String {
     let code = |c: char| format!("\\x{{{:x}}}", u32::from(c));
     let mut text = format!("{}-{}", code(first), code(last));

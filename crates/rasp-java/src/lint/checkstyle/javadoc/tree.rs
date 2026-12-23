@@ -35,6 +35,10 @@ impl Node {
     }
 }
 
+#[expect(
+    clippy::partial_pub_fields,
+    reason = "the private fields keep their invariants"
+)]
 pub(crate) struct Doc<'s> {
     pub start: u32,
     pub end: u32,

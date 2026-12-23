@@ -180,6 +180,10 @@ fn is_unprintable(text: &str) -> bool {
     raw_escapes(text).all(|(marks, code)| marks == 1 && has(UNPRINTABLE, code))
 }
 
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "each flag is an independent setting or fact"
+)]
 pub(super) struct Allowed {
     pub(super) control: bool,
     pub(super) unprintable: bool,

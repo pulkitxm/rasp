@@ -64,6 +64,10 @@ const TYPE_ANNOTATIONS: [(&str, &str); 4] = [
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 struct Kind(u8, u8);
 
+#[expect(
+    clippy::partial_pub_fields,
+    reason = "the private fields keep their invariants"
+)]
 #[derive(Debug)]
 pub(crate) struct Visitor<'a, 's> {
     ast: &'a Ast<'s>,
@@ -191,10 +195,12 @@ impl<'a, 's> Visitor<'a, 's> {
         matches!(self.data(id), Data::Block { .. })
     }
 
-    fn class_body(&self, id: Id) -> &'a Class<'s> {
-        match self.data(id) {
-            Data::Class(class) => class,
-            _ => unreachable!("a class body is a class node"),
+    fn class_body(&mut self, id: Id) -> Option<&'a Class<'s>> {
+        if let Data::Class(class) = self.data(id) {
+            Some(class)
+        } else {
+            self.builder.fail("a class body is not a class".to_owned());
+            None
         }
     }
 

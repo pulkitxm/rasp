@@ -65,6 +65,10 @@ enum Action {
     Solved(Ty, Ty),
 }
 
+#[expect(
+    clippy::partial_pub_fields,
+    reason = "the private fields keep their invariants"
+)]
 #[derive(Debug, Default)]
 pub(super) struct Context {
     listeners: Vec<(u32, Listener, Vec<Ty>)>,
@@ -93,6 +97,10 @@ pub(super) struct Simulation {
     pub left: Option<Ty>,
 }
 
+#[expect(
+    clippy::partial_pub_fields,
+    reason = "the private fields keep their invariants"
+)]
 #[derive(Debug, Default)]
 pub(super) struct Inference {
     pub simulated: Option<Simulation>,
@@ -384,10 +392,9 @@ impl Engine<'_, '_> {
     }
 
     pub(super) fn add_captured(&mut self, context: u32, captured: Ty) {
-        let bound = match self.var_of(captured) {
-            Some(var) => self.upper_bound(var),
-            None => Ty::OBJECT,
-        };
+        let bound = self
+            .var_of(captured)
+            .map_or(Ty::OBJECT, |var| self.upper_bound(var));
         let param = Param {
             var: captured,
             bound,
@@ -552,6 +559,10 @@ impl Engine<'_, '_> {
         Ok(())
     }
 
+    #[expect(
+        clippy::let_underscore_must_use,
+        reason = "only the effect of the call matters here"
+    )]
     pub(super) fn call_listeners(&mut self, context: u32) {
         let from = self.context(context);
         if from.listeners.is_empty() {

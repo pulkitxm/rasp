@@ -9,6 +9,10 @@ pub(crate) struct Document {
     starts: Vec<(u32, u32)>,
 }
 
+#[expect(
+    clippy::partial_pub_fields,
+    reason = "the private fields keep their invariants"
+)]
 pub(crate) struct Item {
     pub kind: Option<Kind>,
     pub start: u32,
@@ -89,6 +93,10 @@ impl Document {
         at
     }
 
+    #[expect(
+        clippy::rest_pat_in_fully_bound_structs,
+        reason = "new fields should not break the pattern"
+    )]
     fn comment(&mut self, source: &Source<'_, '_>, parent: u32, comment: Comment) {
         let Comment { start, end, .. } = comment;
         let text = source.file.text(start, end);

@@ -657,6 +657,10 @@ impl<'s> Parser<'s, '_> {
         self.fields(owner, ty, header("", type_params), members)
     }
 
+    #[expect(
+        clippy::needless_pass_by_value,
+        reason = "the signature is shared with other callbacks"
+    )]
     fn fields(
         &mut self,
         owner: Owner<'s>,
@@ -870,10 +874,10 @@ impl<'s> Parser<'s, '_> {
         }
         let name = self.text();
         self.advance();
-        let data = match path {
-            Some(expr) => Data::MemberSelect { expr, name },
-            None => Data::Identifier { name },
-        };
+        let data = path.map_or(Data::Identifier { name }, |expr| Data::MemberSelect {
+            expr,
+            name,
+        });
         let receiver_name = self.node(name_start, data);
         let variable = self.plain_variable(start, modifiers, name, ty);
         if let Data::Variable(variable) = &mut self.ast[variable].data {

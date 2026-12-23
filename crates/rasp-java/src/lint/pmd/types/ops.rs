@@ -879,6 +879,10 @@ impl<'s> Engine<'_, 's> {
         self.args_contained(declared, s, pure)
     }
 
+    #[expect(
+        clippy::unused_self,
+        reason = "it reads as a method of the engine like its siblings"
+    )]
     pub(super) fn is_unbounded(&self, ty: Ty) -> bool {
         ty == Ty::ANY
     }
@@ -943,10 +947,7 @@ impl<'s> Engine<'_, 's> {
     fn wild_upper(&mut self, ty: Ty) -> Ty {
         match *self.shape(ty) {
             Shape::Wild { upper: true, bound } => self.wild_upper(bound),
-            Shape::Wild { bound, .. } => match self.var_of(bound) {
-                Some(var) => self.upper_bound(var),
-                None => ty,
-            },
+            Shape::Wild { bound, .. } => self.var_of(bound).map_or(ty, |var| self.upper_bound(var)),
             Shape::Var(var) if self.captured(ty).is_some() => {
                 let upper = self.upper_bound(var);
                 self.wild_upper(upper)
@@ -955,6 +956,10 @@ impl<'s> Engine<'_, 's> {
         }
     }
 
+    #[expect(
+        clippy::needless_pass_by_ref_mut,
+        reason = "the caller lends exclusive access on purpose"
+    )]
     pub(super) fn is_wild_parameterized(&mut self, ty: Ty) -> bool {
         self.class_shape(ty)
             .is_some_and(|class| class.args.iter().any(|arg| self.is_wild(*arg)))
@@ -1133,6 +1138,14 @@ impl<'s> Engine<'_, 's> {
         self.lub_with(types, &mut Vec::new())
     }
 
+    #[expect(
+        clippy::excessive_nesting,
+        reason = "the nesting follows the structure of the input"
+    )]
+    #[expect(
+        clippy::useless_let_if_seq,
+        reason = "the statements read in the order they apply"
+    )]
     fn lub_with(&mut self, types: &[Ty], active: &mut Vec<(Ty, Ty)>) -> Ty {
         let mut us: Vec<Ty> = Vec::new();
         for ty in types {
@@ -1183,10 +1196,9 @@ impl<'s> Engine<'_, 's> {
                     }
                     let bare = self.erasure(*candidate);
                     if self.same(bare, ty) {
-                        merged = Some(match merged {
-                            Some(known) => self.least_containing(known, *candidate, active),
-                            None => *candidate,
-                        });
+                        merged = Some(merged.map_or(*candidate, |known| {
+                            self.least_containing(known, *candidate, active)
+                        }));
                     }
                 }
                 found = merged.unwrap_or(ty);
@@ -1352,17 +1364,12 @@ impl<'s> Engine<'_, 's> {
                 continue;
             }
             let formal = formals.get(index).and_then(|formal| self.var_of(*formal));
-            let bound = match formal {
-                Some(var) => self.upper_bound(var),
-                None => Ty::OBJECT,
-            };
+            let bound = formal.map_or(Ty::OBJECT, |var| self.upper_bound(var));
             let covered = above == Ty::OBJECT
                 || !self.mentions(bound, &formals) && self.is_subtype(bound, above);
             args.push(if covered {
-                match self.project(*arg, false, stops) {
-                    Some(below) => self.wildcard(false, below),
-                    None => Ty::ANY,
-                }
+                self.project(*arg, false, stops)
+                    .map_or(Ty::ANY, |below| self.wildcard(false, below))
             } else {
                 self.wildcard(true, above)
             });
@@ -1849,10 +1856,9 @@ impl<'s> Engine<'_, 's> {
                 found.push(*arg);
                 continue;
             };
-            let limit = match self.var_of(*formal) {
-                Some(var) => self.upper_bound(var),
-                None => Ty::OBJECT,
-            };
+            let limit = self
+                .var_of(*formal)
+                .map_or(Ty::OBJECT, |var| self.upper_bound(var));
             if self.mentions(limit, &formals) {
                 return None;
             }
@@ -1920,10 +1926,9 @@ impl<'s> Engine<'_, 's> {
             if !fits {
                 continue;
             }
-            let better = match &best {
-                Some(best) => self.is_subtype(candidate.ret, best.ret),
-                None => true,
-            };
+            let better = best
+                .as_ref()
+                .is_none_or(|best| self.is_subtype(candidate.ret, best.ret));
             if better {
                 best = Some(Rc::clone(candidate));
             }

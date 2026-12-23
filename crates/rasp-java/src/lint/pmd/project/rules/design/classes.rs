@@ -79,6 +79,10 @@ pub(super) fn data(_: &mut Options<'_>) -> Check {
     })
 }
 
+#[expect(
+    clippy::integer_division,
+    reason = "the division is meant to round down"
+)]
 fn percentage(part: usize, whole: usize) -> String {
     let whole = whole.max(1);
     let rounded = (200_000 * part + whole) / (2 * whole);

@@ -106,6 +106,10 @@ impl Module {
     }
 }
 
+#[expect(
+    clippy::option_option,
+    reason = "a missing answer and an answer of nothing differ"
+)]
 pub fn expanded(text: &str, values: Values<'_>) -> Option<Option<String>> {
     let mut out = String::with_capacity(text.len());
     let mut rest = text;

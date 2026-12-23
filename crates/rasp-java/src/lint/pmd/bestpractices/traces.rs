@@ -162,6 +162,10 @@ impl Search<'_, '_> {
         !parts.iter().any(is_own) && self.consumes(params, *value, true)
     }
 
+    #[expect(
+        clippy::match_same_arms,
+        reason = "arms are listed by meaning and keep their order"
+    )]
     fn chain_consumes(&mut self, params: &[Id], usage: Id) -> bool {
         let file = self.file;
         let mut child = usage;

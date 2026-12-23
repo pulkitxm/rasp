@@ -68,6 +68,10 @@ impl Bean<'_, '_, '_> {
         report(self.file, self.found, BEAN, place, message);
     }
 
+    #[expect(
+        clippy::similar_names,
+        reason = "the names follow the terms of the grammar"
+    )]
     fn check(&mut self, class: &Class<'_>, needs_serial: bool) {
         let file = self.file;
         let name = self.name;
@@ -91,6 +95,10 @@ impl Bean<'_, '_, '_> {
         }
     }
 
+    #[expect(
+        clippy::similar_names,
+        reason = "the names follow the terms of the grammar"
+    )]
     fn check_accessors(&mut self, key: &str, property: &Property, getters: bool, setters: bool) {
         let file = self.file;
         let Some(field) = property.field else {

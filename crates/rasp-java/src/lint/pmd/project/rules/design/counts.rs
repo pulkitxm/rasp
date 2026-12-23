@@ -70,6 +70,10 @@ pub(super) fn methods(options: &mut Options<'_>) -> Check {
     })
 }
 
+#[expect(
+    clippy::nonminimal_bool,
+    reason = "the written form follows the rule it checks"
+)]
 fn counts(file: &File<'_>, method: &Method<'_>) -> bool {
     let is_accessor = ["get", "set", "is"]
         .iter()

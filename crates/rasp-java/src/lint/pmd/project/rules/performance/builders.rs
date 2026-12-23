@@ -73,6 +73,10 @@ fn is_any_builder(file: &File<'_>, id: Id) -> bool {
     types.is_a(id, "java.lang.StringBuilder") || types.is_a(id, "java.lang.StringBuffer")
 }
 
+#[expect(
+    clippy::manual_let_else,
+    reason = "the match shows both outcomes side by side"
+)]
 pub(super) fn lengths(file: &File<'_>, found: &mut Vec<Violation>) {
     let types = file.types();
     let mut constants = None;

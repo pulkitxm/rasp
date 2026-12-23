@@ -208,6 +208,10 @@ impl<'s> Engine<'_, 's> {
         }
     }
 
+    #[expect(
+        clippy::manual_let_else,
+        reason = "the match shows both outcomes side by side"
+    )]
     fn binary_type(&mut self, op: BinaryOp, left: Id, right: Id, typing: u32) -> Ty {
         match op {
             BinaryOp::Or
@@ -489,7 +493,7 @@ impl<'s> Engine<'_, 's> {
         if marks.sites == 0
             && let Some(empty) = contexts.first_mut()
         {
-            *empty = Default::default();
+            *empty = super::infer::Context::default();
         }
     }
 
@@ -668,6 +672,10 @@ impl<'s> Engine<'_, 's> {
         Some(function.ret)
     }
 
+    #[expect(
+        clippy::match_same_arms,
+        reason = "arms are listed by meaning and keep their order"
+    )]
     fn depends_on_lambda(&mut self, lambda: Id, function: &Rc<Sig>) -> bool {
         let owner = self.method(function.sym).owner;
         if function.sym == super::model::MethodId::UNRESOLVED
@@ -859,6 +867,10 @@ impl<'s> Engine<'_, 's> {
         }
     }
 
+    #[expect(
+        clippy::match_same_arms,
+        reason = "arms are listed by meaning and keep their order"
+    )]
     fn conversion_context(&mut self, node: Id, parent: Id, child: Id) -> Context {
         let boolean = Context::Regular(ContextKind::Boolean, Ty::BOOLEAN);
         let text = Context::Regular(ContextKind::Text, Ty::STRING);
@@ -1022,9 +1034,6 @@ impl<'s> Engine<'_, 's> {
         }
         let components = self.members(class).components.clone();
         let field: Option<&FieldId> = components.get(at);
-        match field {
-            Some(field) => self.field_sig_type(ty, *field),
-            None => Ty::ERROR,
-        }
+        field.map_or(Ty::ERROR, |field| self.field_sig_type(ty, *field))
     }
 }

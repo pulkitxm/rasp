@@ -13,6 +13,10 @@ pub(super) fn file(options: &mut Options<'_>) -> Check {
     })
 }
 
+#[expect(
+    clippy::integer_division,
+    reason = "the division is meant to round down"
+)]
 fn width(text: &str, tab_width: usize) -> usize {
     if text.is_ascii() && !text.contains('\t') {
         return text.len();

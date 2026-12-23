@@ -478,7 +478,7 @@ impl<'c, 'f, 's> Gaps<'c, 'f, 's> {
             .comments_before(token.start)
             .filter(|_| node.is_none_or(|id| is_import(id) || self.has_plain_modifier(id)))
             .find(|comment| line(*comment) > from);
-        let at = comment.unwrap_or(node.map_or(token.start, |id| self.anchor(id)));
+        let at = comment.unwrap_or_else(|| node.map_or(token.start, |id| self.anchor(id)));
         let first = node_at(next.start);
         let first_at = first.map_or(next.start, |id| self.anchor(id));
         if line(next.start) == from {

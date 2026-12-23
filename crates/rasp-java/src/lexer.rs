@@ -10,6 +10,7 @@ const SPACE: u8 = 4;
 
 const CLASSES: [u8; 256] = classes();
 
+#[expect(clippy::cast_possible_truncation, reason = "the value is below 128")]
 const fn classes() -> [u8; 256] {
     let mut table = [0; 256];
     let mut byte = 0;
@@ -108,6 +109,11 @@ struct Lexer<'s> {
 
 type Lex<T> = Result<T, SyntaxError>;
 
+#[expect(
+    clippy::integer_division,
+    reason = "the division is meant to round down"
+)]
+#[expect(clippy::missing_errors_doc, reason = "the error type says what failed")]
 pub fn lex(source: &str) -> Lex<Lexed> {
     if u32::try_from(source.len()).is_err() {
         return Err(SyntaxError {
@@ -197,6 +203,10 @@ impl Lexer<'_> {
         Ok(true)
     }
 
+    #[expect(
+        clippy::match_same_arms,
+        reason = "arms are listed by meaning and keep their order"
+    )]
     fn other(&mut self, first: u8) -> Lex<()> {
         let second = self.byte(self.at + 1);
         let third = self.byte(self.at + 2);
@@ -441,6 +451,10 @@ impl Lexer<'_> {
         })
     }
 
+    #[expect(
+        clippy::match_same_arms,
+        reason = "arms are listed by meaning and keep their order"
+    )]
     fn escape_sequence(&self, backslash: usize, after: usize, text_block: bool) -> Lex<usize> {
         let decoded = self.decode(after)?;
         let end = match u8::try_from(decoded.code).unwrap_or(0) {

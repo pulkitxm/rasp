@@ -486,6 +486,10 @@ impl Data<'_> {
         )
     }
 
+    #[expect(
+        clippy::too_many_lines,
+        reason = "one flat table of cases reads best in one place"
+    )]
     pub fn children(&self, visit: &mut dyn FnMut(Id)) {
         let mut all = |ids: &[Id]| ids.iter().for_each(|id| visit(*id));
         match self {
@@ -674,7 +678,9 @@ impl Data<'_> {
                 all(dimensions);
                 all(initializers.as_deref().unwrap_or_default());
                 all(annotations);
-                dim_annotations.iter().for_each(|dim| all(dim));
+                for dim in dim_annotations {
+                    all(dim);
+                }
             }
             Self::ArrayAccess { expr, index } => all(&[*expr, *index]),
             Self::Lambda { params, body } => {

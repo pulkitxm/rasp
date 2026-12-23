@@ -288,10 +288,10 @@ impl<'s> Engine<'_, 's> {
                 continue;
             }
             let own = self.find_annotation(variable.modifiers, "lombok.Getter");
-            let visibility = match own.or(whole) {
-                Some(annotation) => getter_access(file, annotation),
-                None => data.then_some(access::PUBLIC),
-            };
+            let visibility = own.or(whole).map_or_else(
+                || data.then_some(access::PUBLIC),
+                |annotation| getter_access(file, annotation),
+            );
             let Some(flags) = visibility else {
                 continue;
             };
@@ -330,6 +330,10 @@ impl<'s> Engine<'_, 's> {
         }
     }
 
+    #[expect(
+        clippy::needless_pass_by_value,
+        reason = "the signature is shared with other callbacks"
+    )]
     fn add_builder(&mut self, class: ClassId, modifiers: Id, base: String, members: &mut Members) {
         let Some(annotation) = self.find_annotation(modifiers, "lombok.Builder") else {
             return;
@@ -340,10 +344,8 @@ impl<'s> Engine<'_, 's> {
                 self.file.text(node.start, node.end).trim_matches('"')
             })
             .filter(|value| !value.is_empty());
-        let simple = match configured {
-            Some(name) => name.replace('*', &base),
-            None => format!("{base}Builder"),
-        };
+        let simple =
+            configured.map_or_else(|| format!("{base}Builder"), |name| name.replace('*', &base));
         let taken = |class: &ClassId| self.class(*class).simple == simple.as_str();
         if members.classes.iter().any(taken) {
             return;
@@ -395,10 +397,9 @@ impl<'s> Engine<'_, 's> {
             ClassKind::Record => self
                 .find_class("java.lang.Record")
                 .map(|sym| self.declaration(sym)),
-            ClassKind::Class => match declared.extends {
-                Some(ty) => Some(self.type_of_node(ty)),
-                None => Some(Ty::OBJECT),
-            },
+            ClassKind::Class => declared
+                .extends
+                .map_or(Some(Ty::OBJECT), |ty| Some(self.type_of_node(ty))),
             ClassKind::Annotation => {
                 if let Some(sym) = self.find_class("java.lang.annotation.Annotation") {
                     interfaces.push(self.declaration(sym));
@@ -473,6 +474,10 @@ impl<'s> Engine<'_, 's> {
         )
     }
 
+    #[expect(
+        clippy::needless_pass_by_ref_mut,
+        reason = "the caller lends exclusive access on purpose"
+    )]
     fn leads_to(&mut self, from: Ty, class: ClassId) -> bool {
         let mut seen = Vec::new();
         let mut pending: Vec<ClassId> = self.class_of(from).into_iter().collect();
@@ -534,6 +539,10 @@ impl<'s> Engine<'_, 's> {
         }
     }
 
+    #[expect(
+        clippy::match_same_arms,
+        reason = "arms are listed by meaning and keep their order"
+    )]
     pub(super) fn type_of_node(&mut self, node: Id) -> Ty {
         if let Some(ty) = self.node_types.get(&node) {
             return *ty;
@@ -554,13 +563,10 @@ impl<'s> Engine<'_, 's> {
             }
             Data::IntersectionType { bounds } => self.bound_of(bounds),
             Data::TypeParameter { bounds, .. } => self.bound_of(bounds),
-            Data::Wildcard { kind, bound } => match bound {
-                Some(bound) => {
-                    let bound = self.type_of_node(*bound);
-                    self.wildcard(*kind != WildcardKind::Super, bound)
-                }
-                None => Ty::ANY,
-            },
+            Data::Wildcard { kind, bound } => bound.as_ref().map_or(Ty::ANY, |bound| {
+                let bound = self.type_of_node(*bound);
+                self.wildcard(*kind != WildcardKind::Super, bound)
+            }),
             _ => Ty::UNKNOWN,
         };
         _ = self.node_types.insert(node, ty);
@@ -645,10 +651,7 @@ impl<'s> Engine<'_, 's> {
             _ = self.unsettled.remove(&node);
             return *self.node_types.entry(node).or_insert(ty);
         }
-        let ty = match variable.ty {
-            Some(ty) => self.type_of_node(ty),
-            None => Ty::ERROR,
-        };
+        let ty = variable.ty.map_or(Ty::ERROR, |ty| self.type_of_node(ty));
         _ = self.node_types.insert(node, ty);
         ty
     }

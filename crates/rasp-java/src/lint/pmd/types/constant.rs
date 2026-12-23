@@ -266,10 +266,14 @@ impl Constant {
         match (self.promoted()?, op) {
             (Self::Int(value), BinaryOp::ShiftLeft) => Some(Self::Int(value.wrapping_shl(by))),
             (Self::Int(value), BinaryOp::ShiftRight) => Some(Self::Int(value.wrapping_shr(by))),
-            (Self::Int(value), _) => Some(Self::Int((value as u32).wrapping_shr(by) as i32)),
+            (Self::Int(value), _) => Some(Self::Int(
+                value.cast_unsigned().wrapping_shr(by).cast_signed(),
+            )),
             (Self::Long(value), BinaryOp::ShiftLeft) => Some(Self::Long(value.wrapping_shl(by))),
             (Self::Long(value), BinaryOp::ShiftRight) => Some(Self::Long(value.wrapping_shr(by))),
-            (Self::Long(value), _) => Some(Self::Long((value as u64).wrapping_shr(by) as i64)),
+            (Self::Long(value), _) => Some(Self::Long(
+                value.cast_unsigned().wrapping_shr(by).cast_signed(),
+            )),
             _ => None,
         }
     }

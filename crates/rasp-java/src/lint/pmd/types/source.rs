@@ -51,6 +51,10 @@ pub(super) struct Import {
 
 const MOST_SPELLINGS: usize = 32;
 
+#[expect(
+    clippy::partial_pub_fields,
+    reason = "the private fields keep their invariants"
+)]
 #[derive(Debug, Clone, Copy)]
 pub(super) struct Arity<'s> {
     outer: &'s str,
@@ -58,6 +62,10 @@ pub(super) struct Arity<'s> {
     pub count: usize,
 }
 
+#[expect(
+    clippy::partial_pub_fields,
+    reason = "the private fields keep their invariants"
+)]
 #[derive(Debug, Default)]
 pub(super) struct Source<'s> {
     pub package: String,
@@ -818,13 +826,15 @@ impl<'s> Collector<'_, 's> {
         let canonical = if anonymous || local || class.kind == ClassKind::Implicit {
             None
         } else {
-            match owner {
-                Some(owner) => owner
-                    .canonical
-                    .as_ref()
-                    .map(|owner| format!("{owner}.{}", class.name)),
-                None => Some(binary.clone()),
-            }
+            owner.map_or_else(
+                || Some(binary.clone()),
+                |owner| {
+                    owner
+                        .canonical
+                        .as_ref()
+                        .map(|owner| format!("{owner}.{}", class.name))
+                },
+            )
         };
         self.source.classes.push(Declared {
             node,
@@ -990,6 +1000,10 @@ impl Flow<'_, '_> {
             .all(|statement| self.completes(*statement))
     }
 
+    #[expect(
+        clippy::match_same_arms,
+        reason = "arms are listed by meaning and keep their order"
+    )]
     fn completes(&mut self, node: Id) -> bool {
         match self.file.data(node) {
             Data::Block { statements, .. } => self.all(statements),

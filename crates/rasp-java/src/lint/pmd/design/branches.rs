@@ -7,6 +7,10 @@ use crate::ast::{BinaryOp, Data, Id, LiteralKind, UnaryOp};
 
 const BOOLEAN_RETURNS: Kind = ("SimplifyBooleanReturns", 3);
 
+#[expect(
+    clippy::literal_string_with_formatting_args,
+    reason = "the braces are part of the text of the rule"
+)]
 pub(super) fn boolean_returns(file: &File<'_>, found: &mut Vec<Violation>) {
     for (id, node) in file.nodes() {
         let Data::If {

@@ -379,7 +379,7 @@ impl<'s> Pass<'_, 's> {
             let Some(found) = self.definition(at, key) else {
                 continue;
             };
-            let values = found.values.clone();
+            let values = std::rc::Rc::clone(&found.values);
             if is_call {
                 if !found.is_unknown {
                     let mut found = found.clone();
@@ -531,6 +531,14 @@ impl<'s> Pass<'_, 's> {
         at
     }
 
+    #[expect(
+        clippy::match_same_arms,
+        reason = "arms are listed by meaning and keep their order"
+    )]
+    #[expect(
+        clippy::too_many_lines,
+        reason = "one flat table of cases reads best in one place"
+    )]
     fn visit(&mut self, id: Id, at: At, context: Context<'_>) -> At {
         self.visits_left = self.visits_left.saturating_sub(1);
         let file = self.file;
@@ -697,10 +705,7 @@ impl<'s> Pass<'_, 's> {
     }
 
     fn target(&self, targets: &Targets<'s>, label: Option<&str>) -> Option<At> {
-        let target = match label {
-            Some(label) => targets.named.get(label),
-            None => targets.unnamed.last(),
-        };
+        let target = label.map_or_else(|| targets.unnamed.last(), |label| targets.named.get(label));
         target.copied().filter(|at| *at < self.spans.len())
     }
 
@@ -1075,6 +1080,10 @@ impl<'s> Pass<'_, 's> {
         }
     }
 
+    #[expect(
+        clippy::match_same_arms,
+        reason = "arms are listed by meaning and keep their order"
+    )]
     fn expression(&mut self, root: Id, mut at: At, context: Context<'_>) -> At {
         let file = self.file;
         let mut tasks = vec![Task::Visit(root)];

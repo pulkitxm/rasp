@@ -214,8 +214,7 @@ impl<'a, 's> Visitor<'a, 's> {
                 self.token("new");
                 self.builder.space();
                 self.add_type_arguments(type_args, self.plus(4));
-                if let Some(body) = body {
-                    let class = self.class_body(*body);
+                if let Some(class) = body.and_then(|body| self.class_body(body)) {
                     let split =
                         self.split_modifiers(class.modifiers, self.annotations_of(class.modifiers));
                     let annotations = self.visit_modifiers(split, Direction::Horizontal, None);
@@ -225,8 +224,7 @@ impl<'a, 's> Visitor<'a, 's> {
                 self.scan(*ty);
                 self.add_arguments(args, self.plus(4), ZERO);
                 self.builder.close();
-                if let Some(body) = body {
-                    let class = self.class_body(*body);
+                if let Some(class) = body.and_then(|body| self.class_body(body)) {
                     self.body_declarations(&class.members, true, true);
                 }
             }

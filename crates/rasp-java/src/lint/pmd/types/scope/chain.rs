@@ -65,12 +65,11 @@ impl<'s> Engine<'_, 's> {
             return found.clone();
         }
         let ty = self.declaration(class);
-        let found = match self.declared_class(class, name) {
-            Some(member) => Some((Scope::Member, vec![self.member_class_type(ty, member)])),
-            None => {
-                let inherited = self.inherited(class, &mut |engine, ty| engine.own_class(ty, name));
-                (!inherited.is_empty()).then_some((Scope::Inherited, inherited))
-            }
+        let found = if let Some(member) = self.declared_class(class, name) {
+            Some((Scope::Member, vec![self.member_class_type(ty, member)]))
+        } else {
+            let inherited = self.inherited(class, &mut |engine, ty| engine.own_class(ty, name));
+            (!inherited.is_empty()).then_some((Scope::Inherited, inherited))
         };
         if found.is_some() || self.source.inner.is_empty() {
             drop(self.member_scopes.insert((class, name), found.clone()));
@@ -139,10 +138,9 @@ impl<'s> Engine<'_, 's> {
     fn types_imported(&mut self, name: &str) -> Vec<Ty> {
         let mut found = Vec::new();
         for import in self.import_named(name, false) {
-            let class = match self.find_canonical(&import) {
-                Some(class) => class,
-                None => self.missing_class(&import, 0),
-            };
+            let class = self
+                .find_canonical(&import)
+                .unwrap_or_else(|| self.missing_class(&import, 0));
             found.push(self.declaration(class));
         }
         found

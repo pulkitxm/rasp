@@ -183,6 +183,10 @@ impl Path {
     }
 }
 
+#[expect(
+    clippy::manual_let_else,
+    reason = "the match shows both outcomes side by side"
+)]
 pub(super) fn parse(text: &str) -> Option<Vec<Path>> {
     let mut parser = Parser {
         words: words(text)?,

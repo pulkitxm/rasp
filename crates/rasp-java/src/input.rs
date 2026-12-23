@@ -150,6 +150,10 @@ impl ToksBuilder<'_> {
         };
     }
 
+    #[expect(
+        clippy::unnecessary_wraps,
+        reason = "the signature is shared with other callbacks"
+    )]
     const fn numbered(&mut self) -> Option<u32> {
         let index = self.next_index;
         self.next_index += 1;

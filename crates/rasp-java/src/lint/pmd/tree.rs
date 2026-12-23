@@ -689,6 +689,10 @@ pub(super) fn first_declarators<'f, 's>(
         .filter(move |(id, _)| role(file, *id) == wanted && is_first_declarator(file, *id))
 }
 
+#[expect(
+    clippy::match_same_arms,
+    reason = "arms are listed by meaning and keep their order"
+)]
 pub(super) fn accessed<'s>(file: &File<'s>, id: Id) -> Option<&'s str> {
     let Data::Identifier { name } = file.data(id) else {
         return None;

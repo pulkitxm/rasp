@@ -142,13 +142,13 @@ fn covers(file: &File<'_>, range: &Range, finding: &Finding) -> bool {
         (file.line(offset), column)
     };
     let (start, end) = (at(range.start), range.end.map(at));
-    match finding.column {
-        Some(column) => {
+    finding.column.map_or_else(
+        || finding.line >= start.0 && end.is_none_or(|end| finding.line <= end.0),
+        |column| {
             let place = (finding.line, column);
             place >= start && end.is_none_or(|end| place < end)
-        }
-        None => finding.line >= start.0 && end.is_none_or(|end| finding.line <= end.0),
-    }
+        },
+    )
 }
 
 fn names_rule(names: &[String], rule: &'static str) -> bool {

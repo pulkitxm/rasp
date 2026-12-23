@@ -183,6 +183,10 @@ pub(super) fn case_block(source: &Source<'_, '_>, at: Ref) -> Option<Ref> {
     block.filter(|block| source.kind(*block) == Kind::Slist)
 }
 
+#[expect(
+    clippy::struct_field_names,
+    reason = "the names follow what the fields hold"
+)]
 struct Close {
     open: Ref,
     close: Ref,
