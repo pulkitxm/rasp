@@ -536,6 +536,9 @@ impl<'a> Parser<'a> {
                 }
                 TokenKind::Colon => self.push_token(Kind::Colon),
                 TokenKind::Comma => {
+                    if self.is_only_entry_missing() {
+                        return None;
+                    }
                     if !self.is_before_last_comment() {
                         self.flatten()?;
                     }
@@ -587,6 +590,14 @@ impl<'a> Parser<'a> {
         }
         self.frames.last_mut()?.list = self.nodes.len();
         Some(())
+    }
+
+    fn is_only_entry_missing(&self) -> bool {
+        self.frames.last().is_some_and(|frame| frame.groups == self.nodes.len())
+            && self.tokens[self.position + 1..]
+                .iter()
+                .find(|token| token.kind != TokenKind::Space)
+                .is_some_and(|token| token.kind == TokenKind::Close)
     }
 
     fn is_before_last_comment(&self) -> bool {
@@ -1932,6 +1943,11 @@ pub(super) fn write_value<'a>(
     let after = &f.context().source_text().as_str()[span.end as usize..];
     let tail = if after.trim_start().starts_with('!') { IMPORTANT_TAIL_WIDTH } else { 1 };
     write_node(&node, None, ValueRoot { source, place, scope, property, tail }, false, f);
+    let is_variable = f.options().variant == CssVariant::Scss
+        && property.is_some_and(|name| name.starts_with('$'));
+    if is_variable && is_list_of_one(source, &node) {
+        write!(f, ",");
+    }
     true
 }
 
@@ -1962,6 +1978,9 @@ pub(super) fn write_at_rule_value<'a>(
     let content = format_with(|f: &mut CssFormatter<'_, 'a>| {
         write!(f, space());
         write_node(&node, None, root, false, f);
+        if is_expression && is_list_of_one(source, &node) {
+            write!(f, ",");
+        }
         if scope == AtRuleScope::Control {
             if node.is_wrapped() {
                 write!(f, space());
@@ -2007,6 +2026,10 @@ fn parse_params<'a>(source: &'a str, span: Span, f: &CssFormatter<'_, 'a>) -> Op
     }
     f.context().comments().take_before(span.end);
     Some(node)
+}
+
+fn is_list_of_one(source: &str, node: &Node<'_>) -> bool {
+    source.ends_with(',') && !matches!(node.kind, Kind::Paren { is_open: false, .. })
 }
 
 fn join_split_tokens(source: &str, is_expression: bool) -> Option<String> {

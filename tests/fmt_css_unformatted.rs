@@ -770,3 +770,22 @@ fn a_line_comment_before_the_arguments_of_an_include_is_settled_at_once() {
 );
 ");
 }
+
+#[test]
+fn the_comma_of_a_list_with_one_entry_is_kept() {
+    check_prints(
+        "a.scss",
+        "$x:a,;
+@function f($a) { @return $a,; }
+@debug a,;
+$y:(,);
+",
+        "$x: a,;
+@function f($a) {
+  @return $a,;
+}
+@debug a,;
+$y: (,);
+",
+    );
+}
