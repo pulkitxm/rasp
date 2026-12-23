@@ -600,6 +600,22 @@ impl FileOutcome {
             |stopped| Self::Stopped(rel.to_owned(), stopped.to_string()),
         )
     }
+
+    fn note(&self, root: &Path) -> Option<String> {
+        match self {
+            Self::NotText(path) => {
+                let reason = not_text(root, path).ok()?;
+                Some(format!("{path} {reason}, so it was left unformatted"))
+            }
+            Self::Stopped(path, reason) => Some(format!("skipped: {path} ({reason})")),
+            Self::Unparsed(path, parser) => Some(format!(
+                "{path} is set to prettier's `{}` parser, which rasp does not support, so it was left unformatted",
+                parser.name()
+            )),
+            Self::Unsettled(path) => Some(stable::unsettled(path)),
+            _ => None,
+        }
+    }
 }
 
 pub(crate) fn line_changes(before: &str, after: &str) -> (usize, usize) {
@@ -700,16 +716,33 @@ fn settle_external(
     }
 }
 
-fn not_text_note(root: &Path, path: &str) -> Option<String> {
-    let bytes = std::fs::read(root.join(path)).ok()?;
-    let reason = if std::str::from_utf8(&bytes).is_err() {
-        "could not be read as UTF-8 text"
+pub(crate) const NOT_UTF_8: &str = "could not be read as UTF-8 text";
+
+fn not_text(root: &Path, path: &str) -> std::io::Result<&'static str> {
+    let bytes = std::fs::read(root.join(path))?;
+    Ok(if std::str::from_utf8(&bytes).is_err() {
+        NOT_UTF_8
     } else if bytes.contains(&0) {
         "contains a NUL byte"
     } else {
         "names another encoding than UTF-8"
+    })
+}
+
+fn unread_rust(root: &Path, path: &str) -> FileOutcome {
+    if crate::tools::rustfmt::is_opted_out(&root.join(path)) {
+        return FileOutcome::Clean;
+    }
+    let message = match not_text(root, path) {
+        Ok(reason) => format!("{reason}, so it was left unformatted"),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return FileOutcome::Skipped,
+        Err(error) => error.to_string(),
     };
-    Some(format!("{path} {reason}, so it was left unformatted"))
+    FileOutcome::Failed(Failed {
+        path: path.to_owned(),
+        message,
+        missing: None,
+    })
 }
 
 pub(crate) fn run(
@@ -795,25 +828,19 @@ pub(crate) fn run(
     let mut broken = BTreeSet::new();
     for (outcome, trace) in outcomes.into_iter().chain(batched_outcomes) {
         report.sources.extend(trace);
+        let outcome = match outcome {
+            FileOutcome::NotText(path) if crate::tools::rustfmt::is_rust(Path::new(&path)) => {
+                unread_rust(request.root, &path)
+            }
+            other => other,
+        };
         match outcome {
-            FileOutcome::Skipped => continue,
-            FileOutcome::NotText(path) => {
-                report.notes.extend(not_text_note(request.root, &path));
-                continue;
-            }
-            FileOutcome::Stopped(path, reason) => {
-                report.notes.push(format!("skipped: {path} ({reason})"));
-                continue;
-            }
-            FileOutcome::Unparsed(path, parser) => {
-                report.notes.push(format!(
-                    "{path} is set to prettier's `{}` parser, which rasp does not support, so it was left unformatted",
-                    parser.name()
-                ));
-                continue;
-            }
-            FileOutcome::Unsettled(path) => {
-                report.notes.push(stable::unsettled(&path));
+            FileOutcome::Skipped
+            | FileOutcome::NotText(_)
+            | FileOutcome::Stopped(..)
+            | FileOutcome::Unparsed(..)
+            | FileOutcome::Unsettled(_) => {
+                report.notes.extend(outcome.note(request.root));
                 continue;
             }
             FileOutcome::Clean => {}
@@ -1027,6 +1054,12 @@ fn external_caches(
 }
 
 fn source(tool: crate::tools::Formatter, path: &Path, rel: &str) -> Option<String> {
+    if tool == crate::tools::Formatter::Rustfmt {
+        return (!engine::skip_by_name(rel))
+            .then(|| engine::read_bytes(path))
+            .flatten()
+            .and_then(|bytes| String::from_utf8(bytes).ok());
+    }
     engine::read_source(path, rel).filter(|text| !crate::tools::is_encoded(tool, text))
 }
 

@@ -232,6 +232,26 @@ The formatter adds 1.6 MB to the binary, from 88.84 MB to 90.46 MB, measured on 
 
 As in stable rustfmt, they are ignored, and rasp names them once per run. They apply when rustup would pick a nightly toolchain for the folder: `RUSTUP_TOOLCHAIN`, then upwards from the folder a `rustup override` or a `rust-toolchain.toml` or `rust-toolchain` file, then the default toolchain. rasp reads the settings file of rustup for that and does not start it. A linked toolchain counts as nightly when its name starts with `nightly`. With nightly, `format_generated_files` and `required_version` apply too. `ignore` is the exception: files that match it are left as they are on every toolchain.
 
+## Other warnings about options
+
+rustfmt prints these for every file it reads. rasp prints each once per run, also when the results come from the cache, and names the config file.
+
+| rustfmt 1.11.0 | rasp |
+| --- | --- |
+| ``Warning: Unknown configuration option `foo` `` | ``unknown configuration option `foo` in rustfmt.toml`` |
+| ``Warning: the `fn_args_layout` option is deprecated. Use `fn_params_layout`. instead`` | ``` `fn_args_layout` in rustfmt.toml is deprecated, use `fn_params_layout` instead ``` |
+| ``` `fn_call_width` cannot have a value that exceeds `max_width`. .. ``` | ``` `fn_call_width` in rustfmt.toml is larger than `max_width`, so it is set to `max_width` ``` |
+
+`merge_imports`, `version` and `hide_parse_errors` are deprecated too. As in rustfmt, that warning needs a nightly toolchain. A value of the wrong type or an unknown choice is an error in both, also for options that are not stable.
+
+## Other Rust versions
+
+rasp always formats as rustfmt 1.11.0, which came with Rust 1.100.0 and 1.100.1. Rust 1.99 has rustfmt 1.10.0, and Rust 1.85 has 1.8.0. When rustup would pick another version, rasp names it once per run, because `cargo fmt` can give another result there. That covers a version such as `1.85` or `1.100.0-beta.3`, and a channel with a date such as `nightly-2026-09-25`. `stable`, `beta` and `nightly` without a date and linked toolchains get no note, because their name does not say which version they are.
+
+## Files that are not plain UTF-8
+
+Both fail for a file that is not UTF-8, such as Latin-1 or UTF-16. rasp leaves it as it was, names it and exits with 2. A file that matches `ignore` or has `disable_all_formatting = true` is left out without an error. A byte order mark is removed when the file changes and kept when it is already formatted, as in rustfmt. A NUL byte is allowed inside a string and a syntax error elsewhere.
+
 ## Tests
 
 `tests/rustfmt_parity.rs` formats about 2,500 files of rasp's dependencies with rasp and with the official rustfmt, stable and nightly, under five stable and two nightly option sets. `tests/rust_fmt.rs` runs `rasp fmt` with an empty `PATH`. `crates/rasp-rustfmt/tests` covers the refusals and the hostile inputs.
