@@ -1,37 +1,9 @@
 #![cfg(feature = "js")]
 
-use std::io::Write as _;
-use std::process::{Command, Stdio};
+#[path = "support/formatted.rs"]
+mod formatted;
 
-fn formatted(name: &str, text: &str) -> String {
-    let dir = tempfile::tempdir().unwrap_or_else(|error| panic!("{error}"));
-    let root = dir.path();
-    std::fs::create_dir_all(root.join(".git")).unwrap_or_else(|error| panic!("{error}"));
-    let mut child = Command::new(env!("CARGO_BIN_EXE_rasp"))
-        .args(["fmt", "--stdin-filepath", name])
-        .current_dir(root)
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
-        .unwrap_or_else(|error| panic!("{error}"));
-    child
-        .stdin
-        .take()
-        .unwrap_or_else(|| panic!("no stdin"))
-        .write_all(text.as_bytes())
-        .unwrap_or_else(|error| panic!("{error}"));
-    let output = child
-        .wait_with_output()
-        .unwrap_or_else(|error| panic!("{error}"));
-    assert_eq!(
-        output.status.code(),
-        Some(0),
-        "{}",
-        String::from_utf8_lossy(&output.stderr)
-    );
-    String::from_utf8(output.stdout).unwrap_or_else(|error| panic!("{error}"))
-}
+use formatted::formatted;
 
 #[test]
 fn a_subtraction_after_a_glued_comment_stays_a_subtraction() {

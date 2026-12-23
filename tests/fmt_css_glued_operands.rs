@@ -1,32 +1,9 @@
 #![cfg(feature = "js")]
 
-use std::io::Write as _;
-use std::process::{Command, Stdio};
+#[path = "support/formatted.rs"]
+mod formatted;
 
-fn formatted(name: &str, input: &str) -> String {
-    let dir = tempfile::tempdir().expect("temporary directory");
-    let mut child = Command::new(env!("CARGO_BIN_EXE_rasp"))
-        .args(["fmt", "--stdin-filepath", name])
-        .current_dir(dir.path())
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
-        .expect("rasp starts");
-    child
-        .stdin
-        .take()
-        .expect("stdin is piped")
-        .write_all(input.as_bytes())
-        .expect("rasp reads its input");
-    let output = child.wait_with_output().expect("rasp ends");
-    assert!(
-        output.status.success(),
-        "{}",
-        String::from_utf8_lossy(&output.stderr)
-    );
-    String::from_utf8(output.stdout).expect("the output is text")
-}
+use formatted::formatted;
 
 fn assert_values(extension: &str, pairs: &[(&str, &str)]) {
     let sheet = |pick: fn(&(&str, &str)) -> String| {

@@ -1,8 +1,10 @@
 #![cfg(feature = "js")]
 
-use std::io::Write as _;
-use std::path::{Path, PathBuf};
-use std::process::{Command, Output, Stdio};
+#[path = "support/prettier.rs"]
+mod prettier;
+
+use prettier::{assert_matches_prettier, format_stdin};
+use std::path::Path;
 
 const PAGES: &[&str] = &[
     "comments_beside_pairs.scss",
@@ -45,57 +47,12 @@ fn fixture(name: &str) -> String {
         .replace("\r\n", "\n")
 }
 
-fn piped(command: &mut Command, input: &str) -> String {
-    let mut child = command
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
-        .expect("the formatter starts");
-    let mut stdin = child.stdin.take().expect("stdin is piped");
-    let input = input.to_owned();
-    let writer = std::thread::spawn(move || stdin.write_all(input.as_bytes()));
-    let output: Output = child.wait_with_output().expect("the formatter ends");
-    writer
-        .join()
-        .expect("the writer ends")
-        .expect("the formatter reads its input");
-    assert!(
-        output.status.success(),
-        "{}",
-        String::from_utf8_lossy(&output.stderr)
-    );
-    String::from_utf8(output.stdout).expect("the output is text")
-}
-
 fn rasp(name: &str, input: &str) -> String {
-    let dir = tempfile::tempdir().expect("temporary directory");
-    piped(
-        Command::new(env!("CARGO_BIN_EXE_rasp"))
-            .args(["fmt", "--stdin-filepath", name])
-            .current_dir(dir.path()),
-        input,
-    )
-}
-
-fn prettier() -> PathBuf {
-    if let Some(path) = std::env::var_os("RASP_PARITY_PRETTIER") {
-        return PathBuf::from(path);
-    }
-    let names: &[&str] = if cfg!(windows) {
-        &["prettier.cmd", "prettier.exe"]
-    } else {
-        &["prettier"]
-    };
-    std::env::var_os("PATH")
-        .map_or_default(|paths| {
-            std::env::split_paths(&paths)
-                .flat_map(|dir| names.iter().map(move |name| dir.join(name)))
-                .collect::<Vec<_>>()
-        })
-        .into_iter()
-        .find(|path| path.is_file())
-        .unwrap_or_else(|| panic!("prettier must be installed to run the parity tests"))
+    let program = Path::new(env!("CARGO_BIN_EXE_rasp"));
+    let output = format_stdin(program, &["fmt"], name, input);
+    let message = String::from_utf8_lossy(&output.stderr);
+    assert!(output.status.success(), "{name}: {message}");
+    String::from_utf8(output.stdout).expect("the output is text")
 }
 
 #[test]
@@ -122,19 +79,11 @@ fn line_endings_and_a_missing_last_line_do_not_change_the_layout() {
 }
 
 #[test]
-fn the_other_expected_style_sheets_are_what_prettier_prints() {
+fn the_other_style_sheets_are_laid_out_like_prettier() {
     for name in PAGES {
-        if DIFFERENT_FROM_PRETTIER.contains(name) {
-            continue;
+        if !DIFFERENT_FROM_PRETTIER.contains(name) {
+            assert_matches_prettier(name, &fixture(name));
         }
-        assert_eq!(
-            piped(
-                Command::new(prettier()).args(["--stdin-filepath", name]),
-                &fixture(name)
-            ),
-            fixture(&format!("expected/{name}")),
-            "{name}"
-        );
     }
 }
 
