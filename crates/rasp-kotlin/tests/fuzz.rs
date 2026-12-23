@@ -170,6 +170,7 @@ static KEPT: AtomicU64 = AtomicU64::new(0);
 const CRASHES_OF_KTLINT: &[&str] = &[
     "if-else-wrapping",
     "indent",
+    "ktlint-suppression",
     "multiline-if-else",
     "spacing-between-declarations-with-annotations",
     "spacing-between-declarations-with-comments",
@@ -482,11 +483,9 @@ fn is_expected(failure: &Failure) -> bool {
         || failure.message.starts_with("The code is nested too deeply")
         || failure.message.contains(" in .editorconfig ")
         || failure.message.starts_with(GUARDED)
-        || CRASHES_OF_KTLINT.iter().any(|rule| {
-            failure
-                .message
-                .contains(&format!("(rule 'standard:{rule}')"))
-        })
+        || CRASHES_OF_KTLINT
+            .iter()
+            .any(|rule| failure.message.contains(&format!(":{rule}')")))
 }
 
 fn problem(case: &Case, folder: &Path) -> Option<String> {
