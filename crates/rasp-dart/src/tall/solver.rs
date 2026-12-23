@@ -269,8 +269,25 @@ impl<'a> Solver<'a> {
                 .pieces
                 .fits(root.piece, width.saturating_sub(root.indent))
         {
+            debug_assert!(
+                self.stays_unsplit(root),
+                "a piece that fits on one line would split"
+            );
             return Solution::new(0, Vec::new());
         }
+        self.search(root)
+    }
+
+    fn stays_unsplit(&mut self, root: Root) -> bool {
+        let found = self.search(root);
+        self.stopped.is_some()
+            || found.is_valid
+                && found.overflow == 0
+                && found.total_cost() == 0
+                && found.bindings.iter().all(|&(_, state)| state == UNSPLIT)
+    }
+
+    fn search(&mut self, root: Root) -> Solution {
         let mut measure = Measure;
         let empty = Solution::new(0, Vec::new());
         let mut first = Layout::new(self, root, empty, &mut measure);

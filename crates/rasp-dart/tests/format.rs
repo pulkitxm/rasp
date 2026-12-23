@@ -71,3 +71,17 @@ fn the_first_language_version_comment_counts() {
     assert_eq!(body(&run("// @dart=3.0\n// @dart=3.9\n")), body(&short));
     assert_eq!(body(&run("// @dart=3.9\n// @dart=3.0\n")), body(&tall));
 }
+
+#[test]
+fn a_comment_that_starts_a_line_of_an_expression_keeps_its_line() {
+    for source in [
+        "var x =\n    /* c */ b;\n",
+        "f() {\n  g(\n    a:\n        /* c */ 2,\n  );\n}\n",
+        "typedef X =\n    /* c */ int;\n",
+        "f() {\n  a\n      /* c */ .d();\n}\n",
+    ] {
+        for language_version in [TALL, Version::new(3, 10), Version::LATEST] {
+            formats(language_version, source, source);
+        }
+    }
+}

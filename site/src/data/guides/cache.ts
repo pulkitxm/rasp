@@ -67,7 +67,7 @@ const guide: CommandGuide = {
     {
       title: "rasp cache stats",
       blocks: [
-        "Prints the result cache directory for the current project, then the number of files and bytes cached per tool, and a total. This is a small project after one `rasp check`, `rasp spell` and `rasp fmt --check`, with one file still unformatted:",
+        "Prints the result cache directory for the current project, then the number of files and bytes cached per tool, and a total. A Dart file counts once for each page width, language version and other setting it was formatted with. This is a small project after one `rasp check`, `rasp spell` and `rasp fmt --check`, with one file still unformatted:",
         {
           code: cacheStats,
         },

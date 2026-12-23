@@ -41,10 +41,13 @@ fn a_cached_run_reports_what_an_uncached_run_reports() {
     let cache = tempfile::tempdir().unwrap();
     let check = || {
         let uncached = rasp(root, None, &["fmt", "--check", "."]);
-        for run in ["cold", "warm"] {
-            let cached = rasp(root, Some(cache.path()), &["fmt", "--check", "."]);
-            assert_eq!(cached, uncached, "{run}");
-        }
+        let cached = || {
+            let found = rasp(root, Some(cache.path()), &["fmt", "--check", "."]);
+            assert_eq!(found, uncached);
+            rasp(root, Some(cache.path()), &["cache", "stats"])
+        };
+        let stats = cached();
+        assert_eq!(cached(), stats);
         uncached
     };
     write(

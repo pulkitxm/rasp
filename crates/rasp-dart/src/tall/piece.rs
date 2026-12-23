@@ -812,8 +812,9 @@ impl Pieces {
             return None;
         }
         let (own, between) = match self.kind(id) {
-            Kind::Constructor(_) => return None,
+            Kind::Constructor(_) | Kind::LeadingComment { .. } => return None,
             Kind::Comment(piece) if piece.toggle.is_some() => return None,
+            Kind::Code(piece) if !piece.leading_comments.range().is_empty() => return None,
             Kind::Comment(piece) => (piece.text.characters() + 1, 1),
             Kind::Code(piece) => (piece.text.characters(), 1),
             Kind::Space => (1, 0),

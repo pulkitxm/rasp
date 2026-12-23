@@ -120,9 +120,6 @@ fn namespace(
     files: &[PathBuf],
     config: &FmtConfig,
 ) -> Option<u128> {
-    if formatter == Formatter::Dart {
-        return Some(crate::cache::namespace("fmt-dart", &[]));
-    }
     let mut key = Key::new(format!("{formatter:?}\n{config:?}"));
     match formatter {
         Formatter::Shfmt => {
@@ -210,7 +207,7 @@ fn namespace(
             key.follow_yaml(&["inherit_from", "require", "plugins"])?;
             key.env(&["RUBOCOP_", "BUNDLE_", "GEM_", "RUBY", "RBENV_", "ASDF_"]);
         }
-        Formatter::Dart => return None,
+        Formatter::Dart => return Some(crate::cache::namespace(&name(formatter), &[])),
         #[cfg(feature = "sql")]
         Formatter::Sqruff => return None,
     }

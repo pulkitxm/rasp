@@ -213,8 +213,8 @@ rasp check src/payments`}</code></pre>
     macOS and Linux. Each project gets a folder named after a hash of its root
     path, with one folder per command, <code>check</code>, <code>spell</code>,{" "}
     <code>fmt</code> and <code>i18n</code>, one per cached linter, such as{" "}
-    <code>lint-shellcheck</code>, and a <code>root</code> file naming the
-    project. Each command keeps its results in one file,{" "}
+    <code>lint-shellcheck</code>, one per cached formatter, such as{" "}
+    <code>fmt-dart</code>, and a <code>root</code> file naming the project. Each command keeps its results in one file,{" "}
     <code>results.bin</code>, sorted by a hash of the file path and with a
     checksum on every entry. A run on the whole project reads that file once; a
     run on a few files reads only a few kilobytes of it, except on Windows,
