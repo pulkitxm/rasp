@@ -230,7 +230,7 @@ fn every_machine_format_names_the_files_of_every_language() {
             "{format}: {stdout}"
         );
         if !["github", "junit"].contains(&format) {
-            drop(serde_json::from_str::<serde_json::Value>(&stdout).unwrap());
+            drop(serde_json::from_str::<Value>(&stdout).unwrap());
         }
     }
 }
