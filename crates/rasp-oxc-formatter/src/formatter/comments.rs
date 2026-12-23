@@ -1180,15 +1180,15 @@ impl<'a> Comments<'a> {
 
     /// The parentheses right around `span` that only group it, not those of arguments, parameters or a statement head.
     fn grouping_parens(&self, span: Span) -> Option<Span> {
-        let open = self.end_of_code_before(span.start).checked_sub(1)?;
         let bytes = self.source_text.as_bytes();
-        if bytes[open as usize] != b'(' {
-            return None;
-        }
         let close = self.start_of_code_behind(span.end);
         if bytes.get(close as usize) != Some(&b')')
             || bytes[self.start_of_code_behind(close + 1) as usize..].starts_with(b"=>")
         {
+            return None;
+        }
+        let open = self.end_of_code_before(span.start).checked_sub(1)?;
+        if bytes[open as usize] != b'(' {
             return None;
         }
         let before = self.source_text.slice_range(0, self.end_of_code_before(open));
@@ -1228,7 +1228,7 @@ impl<'a> Comments<'a> {
     }
 
     /// Where the code behind `pos` starts, without blanks and comments.
-    fn start_of_code_behind(&self, pos: u32) -> u32 {
+    pub fn start_of_code_behind(&self, pos: u32) -> u32 {
         let mut start = pos as usize;
         loop {
             let rest = &self.source_text[start..];
