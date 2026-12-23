@@ -449,7 +449,7 @@ pub(crate) fn linter(path: &Path) -> Option<Linter> {
     {
         return Some(Linter::Hadolint);
     }
-    if shell::is_shell(name) {
+    if shell::is_shell(name) || shell::has_scripts(path) {
         return Some(Linter::Shellcheck);
     }
     if golang::is_go(name) || golang::is_go_mod(name) {

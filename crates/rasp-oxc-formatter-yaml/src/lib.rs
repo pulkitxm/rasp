@@ -20,7 +20,7 @@ mod format;
 mod options;
 mod print;
 #[expect(clippy::error_impl_error, reason = "vendored code keeps its type names")]
-mod yaml_parser;
+pub mod yaml_parser;
 
 pub use crate::{
     comments::SourceComment,

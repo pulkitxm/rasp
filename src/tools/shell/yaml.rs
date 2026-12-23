@@ -1,0 +1,439 @@
+use std::collections::{HashMap, HashSet};
+use std::rc::Rc;
+
+use oxc_allocator::Allocator;
+use oxc_formatter_yaml::yaml_parser::ast::{
+    BlockScalar, Content, FlowSequenceEntry, MappingItem, Node,
+};
+use oxc_formatter_yaml::yaml_parser::{Parser, Span};
+
+use crate::fmt::depth::{MAX_NESTING, Syntax, nesting};
+
+#[derive(Debug, Default, Clone)]
+pub(super) struct Text {
+    pub(super) value: String,
+    places: Vec<(usize, usize)>,
+}
+
+impl Text {
+    pub(super) fn push(&mut self, piece: &str, at: usize) {
+        let from = self.value.len();
+        let follows = self
+            .places
+            .last()
+            .is_some_and(|(start, place)| at == place + (from - start));
+        if !follows && !piece.is_empty() {
+            self.places.push((from, at));
+        }
+        self.value.push_str(piece);
+    }
+
+    pub(super) fn append(&mut self, other: &Self) {
+        let from = self.value.len();
+        self.value.push_str(&other.value);
+        let moved = other.places.iter().map(|(start, at)| (from + start, *at));
+        self.places.extend(moved);
+    }
+
+    pub(super) fn place(&self, offset: usize) -> Option<usize> {
+        let after = self.places.partition_point(|(start, _)| *start <= offset);
+        let (start, at) = self.places.get(after.checked_sub(1)?)?;
+        Some(at + (offset - start))
+    }
+}
+
+const MOST_MERGED: usize = 1000;
+
+#[derive(Debug)]
+pub(super) enum Value {
+    Text(Text),
+    List(Vec<Rc<Self>>),
+    Map(Vec<(String, Rc<Self>)>),
+    Reference(Vec<String>),
+    Other,
+}
+
+impl Value {
+    pub(super) fn get(&self, key: &str) -> Option<&Rc<Self>> {
+        self.entries()
+            .iter()
+            .find_map(|(name, value)| (name == key).then_some(value))
+    }
+
+    pub(super) fn entries(&self) -> &[(String, Rc<Self>)] {
+        match self {
+            Self::Map(entries) => entries,
+            _ => &[],
+        }
+    }
+
+    pub(super) fn items(&self) -> &[Rc<Self>] {
+        match self {
+            Self::List(items) => items,
+            _ => &[],
+        }
+    }
+
+    pub(super) const fn text(&self) -> Option<&Text> {
+        match self {
+            Self::Text(text) => Some(text),
+            _ => None,
+        }
+    }
+
+    fn with_merged(own: Vec<(String, Rc<Self>)>) -> Self {
+        let (merges, mut own): (Vec<_>, Vec<_>) = own.into_iter().partition(|(key, _)| key == "<<");
+        let mut known: HashSet<String> = own.iter().map(|(key, _)| key.clone()).collect();
+        let maps = merges.iter().flat_map(|(_, merge)| {
+            let single = matches!(**merge, Self::Map(_)).then_some(merge);
+            single.into_iter().chain(merge.items())
+        });
+        let entries = maps.flat_map(|map| map.entries()).take(MOST_MERGED);
+        for (key, value) in entries {
+            if known.insert(key.clone()) {
+                own.push((key.clone(), Rc::clone(value)));
+            }
+        }
+        Self::Map(own)
+    }
+}
+
+pub(super) fn read(source: &str) -> Result<Vec<Rc<Value>>, String> {
+    if nesting(source, Syntax::Yaml) > MAX_NESTING {
+        return Err(format!("nested more than {MAX_NESTING} levels deep"));
+    }
+    let allocator = Allocator::new();
+    let root = Parser::new(&allocator, source)
+        .parse()
+        .map_err(|error| format!("not valid YAML: {error}"))?;
+    let documents = root.children.iter();
+    let contents = documents.filter_map(|document| document.body.content.as_deref());
+    let read = |node| {
+        let anchors = HashMap::new();
+        Reader { source, anchors }.value(node)
+    };
+    Ok(contents.map(read).collect())
+}
+
+struct Reader<'a> {
+    source: &'a str,
+    anchors: HashMap<&'a str, Rc<Value>>,
+}
+
+impl Reader<'_> {
+    fn value(&mut self, node: &Node<'_>) -> Rc<Value> {
+        let content = self.content(node);
+        let tag = node
+            .props
+            .tag
+            .as_ref()
+            .map(|tag| tag.span.slice(self.source));
+        let value = match (tag, content) {
+            (Some("!reference"), content) => {
+                let names = content.items().iter().filter_map(|item| item.text());
+                Rc::new(Value::Reference(
+                    names.map(|text| text.value.clone()).collect(),
+                ))
+            }
+            (Some(tag), _) if !tag.starts_with("!!") => Rc::new(Value::Other),
+            (_, content) => content,
+        };
+        if let Some(anchor) = &node.props.anchor {
+            let name = anchor.span.slice(self.source).trim_start_matches('&');
+            drop(self.anchors.insert(name, Rc::clone(&value)));
+        }
+        value
+    }
+
+    fn below(&mut self, node: Option<&Node<'_>>) -> Rc<Value> {
+        node.map_or_else(|| Rc::new(Value::Other), |node| self.value(node))
+    }
+
+    fn mapping(&mut self, items: &[MappingItem<'_>]) -> Value {
+        let mut entries = Vec::with_capacity(items.len());
+        for item in items {
+            let key = self.below(item.key_content());
+            let value = self.below(item.value_content());
+            if let Some(key) = key.text() {
+                entries.push((key.value.clone(), value));
+            }
+        }
+        Value::with_merged(entries)
+    }
+
+    fn content(&mut self, node: &Node<'_>) -> Rc<Value> {
+        let source = self.source;
+        Rc::new(match &node.content {
+            Content::Plain(scalar) => Value::Text(folded(source, scalar.span)),
+            Content::QuoteSingle(scalar) => {
+                let inner = folded(source, inside(scalar.span));
+                Value::Text(unquoted(&inner, |rest| {
+                    rest.starts_with("''").then(|| (2, "'".to_owned()))
+                }))
+            }
+            Content::QuoteDouble(scalar) => {
+                Value::Text(unquoted(&folded(source, inside(scalar.span)), escape))
+            }
+            Content::BlockLiteral(block) => Value::Text(literal(source, block)),
+            Content::BlockFolded(block) => Value::Text(joined(&literal(source, block))),
+            Content::Mapping(mapped) => self.mapping(&mapped.children),
+            Content::FlowMapping(mapped) => self.mapping(&mapped.children),
+            Content::Sequence(list) => {
+                let items = list.children.iter();
+                Value::List(
+                    items
+                        .map(|item| self.below(item.content.as_deref()))
+                        .collect(),
+                )
+            }
+            Content::FlowSequence(list) => {
+                let items = list.children.iter().map(|entry| match entry {
+                    FlowSequenceEntry::Item(node) => self.value(node),
+                    FlowSequenceEntry::Pair(_) => Rc::new(Value::Other),
+                });
+                Value::List(items.collect())
+            }
+            Content::Alias(alias) => {
+                let name = alias.span.slice(source).trim_start_matches('*');
+                return self
+                    .anchors
+                    .get(name)
+                    .map_or_else(|| Rc::new(Value::Other), Rc::clone);
+            }
+        })
+    }
+}
+
+const fn inside(span: Span) -> Span {
+    Span {
+        start: span.start + 1,
+        end: span.end - 1,
+    }
+}
+
+fn lines(source: &str, start: usize, end: usize) -> impl Iterator<Item = (usize, &str)> {
+    let mut at = start;
+    let text = source.get(start..end).unwrap_or_default();
+    text.split_inclusive('\n').map(move |line| {
+        let from = at;
+        at += line.len();
+        (from, line.trim_end_matches(['\n', '\r']))
+    })
+}
+
+fn folded(source: &str, span: Span) -> Text {
+    let mut out = Text::default();
+    let (start, end) = (span.start as usize, span.end as usize);
+    let last = source
+        .get(start..end)
+        .unwrap_or_default()
+        .matches('\n')
+        .count();
+    let mut blank = 0;
+    for (count, (at, line)) in lines(source, start, end).enumerate() {
+        let mut text = line;
+        let mut from = at;
+        if count > 0 {
+            text = text.trim_start_matches([' ', '\t']);
+            from = at + line.len() - text.len();
+        }
+        if count < last {
+            text = text.trim_end_matches([' ', '\t']);
+        }
+        if count > 0 && text.is_empty() && count < last {
+            blank += 1;
+            continue;
+        }
+        if count > 0 {
+            let escaped = out.value.len() - out.value.trim_end_matches('\\').len();
+            let breaks = if blank > 0 {
+                "\n".repeat(blank)
+            } else {
+                " ".to_owned()
+            };
+            if escaped % 2 == 0 {
+                out.push(&breaks, at.saturating_sub(1));
+            } else {
+                out.push("\n", at.saturating_sub(1));
+            }
+            blank = 0;
+        }
+        out.push(text, from);
+    }
+    out
+}
+
+pub(super) fn unquoted(text: &Text, read: impl Fn(&str) -> Option<(usize, String)>) -> Text {
+    let mut out = Text::default();
+    let mut at = 0;
+    while let Some(rest) = text.value.get(at..).filter(|rest| !rest.is_empty()) {
+        let place = text.place(at).unwrap_or_default();
+        let (len, piece) = read(rest).unwrap_or_else(|| {
+            let len = rest.chars().next().map_or(1, char::len_utf8);
+            (len, rest.get(..len).unwrap_or_default().to_owned())
+        });
+        out.push(&piece, place);
+        at += len;
+    }
+    out
+}
+
+fn escape(rest: &str) -> Option<(usize, String)> {
+    let next = rest.strip_prefix('\\')?.chars().next()?;
+    let digits = match next {
+        'x' => 2,
+        'u' => 4,
+        'U' => 8,
+        _ => 0,
+    };
+    if digits > 0 {
+        let code = u32::from_str_radix(rest.get(2..2 + digits)?, 16).ok()?;
+        return Some((2 + digits, char::from_u32(code)?.to_string()));
+    }
+    let char = match next {
+        '\n' => return Some((2, String::new())),
+        '0' => '\0',
+        'a' => '\u{7}',
+        'b' => '\u{8}',
+        't' | '\t' => '\t',
+        'n' => '\n',
+        'v' => '\u{b}',
+        'f' => '\u{c}',
+        'r' => '\r',
+        'e' => '\u{1b}',
+        'N' => '\u{85}',
+        '_' => '\u{a0}',
+        'L' => '\u{2028}',
+        'P' => '\u{2029}',
+        other => other,
+    };
+    Some((1 + next.len_utf8(), char.to_string()))
+}
+
+fn literal(source: &str, block: &BlockScalar) -> Text {
+    let mut out = Text::default();
+    let indent = block.content_indent as usize;
+    let (start, end) = (block.content_start as usize, block.content_end as usize);
+    for (at, line) in lines(source, start, end) {
+        let spaces = line.len() - line.trim_start_matches(' ').len();
+        let cut = spaces.min(indent);
+        out.push(line.get(cut..).unwrap_or_default(), at + cut);
+        out.push("\n", at + line.len());
+    }
+    out
+}
+
+fn joined(text: &Text) -> Text {
+    let mut out = Text::default();
+    let mut at = 0_usize;
+    let mut blank = 0;
+    let mut before: Option<bool> = None;
+    for line in text.value.split_inclusive('\n') {
+        let words = line.trim_end_matches('\n');
+        let place = |offset| text.place(offset).unwrap_or_default();
+        if words.is_empty() {
+            blank += 1;
+        } else {
+            let deeper = words.starts_with([' ', '\t']);
+            if let Some(last) = before {
+                let kept = deeper || last;
+                let breaks = blank + usize::from(kept);
+                let gap = if breaks == 0 {
+                    " ".to_owned()
+                } else {
+                    "\n".repeat(breaks)
+                };
+                out.push(&gap, place(at.saturating_sub(1)));
+            }
+            out.push(words, place(at));
+            before = Some(deeper);
+            blank = 0;
+        }
+        at += line.len();
+    }
+    out.push("\n", text.place(at.saturating_sub(1)).unwrap_or_default());
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Value, read};
+
+    fn items(source: &str) -> Vec<(String, Vec<usize>)> {
+        let documents = read(source).unwrap();
+        let lists = documents.iter().flat_map(|document| document.items());
+        lists
+            .filter_map(|item| item.text())
+            .map(|text| {
+                let places = (0..text.value.len()).filter_map(|at| text.place(at));
+                (text.value.clone(), places.collect())
+            })
+            .collect()
+    }
+
+    #[test]
+    fn every_style_gives_the_value_that_yaml_defines() {
+        for (source, value) in [
+            ("- a b\n", "a b"),
+            ("- a\n  b\n\n  c\n", "a b\nc"),
+            ("- 'it''s'\n", "it's"),
+            ("- 'a\n  b'\n", "a b"),
+            ("- \"a\\tb\\n\\\"\\x41\\u00e9\\\\\"\n", "a\tb\n\"A\u{e9}\\"),
+            ("- \"a\\\n  b\"\n", "ab"),
+            ("- |\n  a\n\n    b\n  c\n", "a\n\n  b\nc\n"),
+            ("- |-\n  a\n", "a\n"),
+            ("- |2\n    a\n", "  a\n"),
+            ("- >\n  a\n  b\n\n  c\n", "a b\nc\n"),
+            ("- >\n  a\n    b\n  c\n", "a\n  b\nc\n"),
+            ("- |\r\n  a\r\n  b\r\n", "a\nb\n"),
+        ] {
+            let found = items(source);
+            assert_eq!(found.first().unwrap().0, value, "{source:?}");
+        }
+    }
+
+    #[test]
+    fn every_character_knows_its_place() {
+        for source in [
+            "- a \u{e9} b\n- c\n",
+            "- 'a b' # c\n- \"d e\"\n",
+            "- |\n  a $b\n    c\n- >\n  d\n  e\n",
+        ] {
+            for (value, places) in items(source) {
+                for (byte, place) in value.bytes().zip(places) {
+                    let there = source.as_bytes()[place];
+                    assert!(
+                        byte == there || (byte == b' ' && there == b'\n'),
+                        "{source:?} {value:?} {place}"
+                    );
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn aliases_merges_and_references_are_followed() {
+        let source = "\
+base: &base
+  a: &a [x, y]
+  b: 1
+job:
+  <<: *base
+  b: 2
+  c: !reference [base, a]
+  d: *a
+  e: *missing
+  f: !vault z
+";
+        let documents = read(source).unwrap();
+        let job = documents.first().unwrap().get("job").unwrap();
+        assert_eq!(job.get("a").unwrap().items().len(), 2);
+        assert_eq!(job.get("b").unwrap().text().unwrap().value, "2");
+        assert!(matches!(&**job.get("c").unwrap(), Value::Reference(names) if names.len() == 2));
+        assert_eq!(job.get("d").unwrap().items().len(), 2);
+        assert!(matches!(**job.get("e").unwrap(), Value::Other));
+        assert!(matches!(**job.get("f").unwrap(), Value::Other));
+        assert!(read("a: [b").is_err());
+        assert!(read(&"[".repeat(200_000)).is_err());
+    }
+}

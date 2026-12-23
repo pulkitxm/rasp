@@ -1,5 +1,9 @@
 use std::collections::HashMap;
 mod fixes;
+#[cfg(feature = "js")]
+mod pipelines;
+#[cfg(feature = "js")]
+mod yaml;
 
 use std::io::{Read as _, Write as _};
 use std::path::{Path, PathBuf};
@@ -218,6 +222,10 @@ fn check(
         source: Some(&source),
         ..LintOptions::default()
     };
+    #[cfg(feature = "js")]
+    if let Some(service) = pipelines::service(Path::new(&script.rel)) {
+        return check_steps(script, &text, service, options);
+    }
     let findings = rasp_shell::lint(Path::new(&script.rel), &text, options)?;
     let source = std::str::from_utf8(&script.bytes).ok();
     let ksh = script.rel.ends_with("ksh") || settings.is_some_and(Config::is_ksh);
@@ -233,6 +241,61 @@ fn check(
             found(path, finding, keeps)
         })
         .collect())
+}
+
+#[cfg(feature = "js")]
+fn check_steps(
+    script: &Script,
+    text: &str,
+    service: pipelines::Service,
+    options: LintOptions<'_>,
+) -> Result<Vec<Found>, String> {
+    let lines = Lines::new(text);
+    let mut all: Vec<Found> = Vec::new();
+    for step in pipelines::steps(service, text)? {
+        let options = LintOptions {
+            shell: Some(step.shell),
+            ..options
+        };
+        for mut finding in rasp_shell::lint(Path::new(&script.rel), &step.text, options)? {
+            let place = step.place(&finding).filter(|_| step.is_known(&finding));
+            let Some((start, end)) = place else {
+                continue;
+            };
+            (finding.line, finding.column) = lines.position(text, start);
+            (finding.end_line, finding.end_column) = lines.position(text, end);
+            all.push(found(script.rel.clone(), finding, false));
+        }
+    }
+    all.sort_by(|a, b| (a.line, a.column, &a.rule).cmp(&(b.line, b.column, &b.rule)));
+    all.dedup_by(|a, b| (a.line, a.column, &a.rule) == (b.line, b.column, &b.rule));
+    Ok(all)
+}
+
+#[cfg(feature = "js")]
+struct Lines(Vec<usize>);
+
+#[cfg(feature = "js")]
+impl Lines {
+    fn new(text: &str) -> Self {
+        let starts = text.match_indices('\n').map(|(at, _)| at + 1);
+        Self(std::iter::once(0).chain(starts).collect())
+    }
+
+    fn position(&self, text: &str, at: usize) -> (usize, usize) {
+        let line = self.0.partition_point(|start| *start <= at);
+        let start = line.checked_sub(1).and_then(|line| self.0.get(line));
+        let before = text.get(start.copied().unwrap_or_default()..at);
+        (line, before.unwrap_or_default().chars().count() + 1)
+    }
+}
+
+pub(super) fn has_scripts(path: &Path) -> bool {
+    #[cfg(feature = "js")]
+    let has = pipelines::service(path).is_some();
+    #[cfg(not(feature = "js"))]
+    let has = false;
+    has
 }
 
 fn found(path: String, finding: Finding, keeps: bool) -> Found {
