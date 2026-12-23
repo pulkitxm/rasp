@@ -6525,6 +6525,33 @@ interface A /* prettier-ignore */ { }
 namespace A /* prettier-ignore */ { }
 ";
 
+const LINES_OF_COMMENTS_IN_FRONT_OF_BODIES: &str = "interface A /* a */ // c
+{ a:  b }
+class A /* a */ // c
+{ a  = b }
+enum A /* a */ // c
+{ a  = b }
+namespace A /* a */ // c
+{ a  .b }
+declare module \"a\" /* a */ // c
+{ let a: b; }
+function f() /* a */ // c
+{ a  .b }
+function f() /* a */ /* d */
+{ a  .b }
+x = { f() /* a */ // c
+{ a  .b } };
+interface A /* a */
+/* b */ { a:  b }
+try /* a */ // c
+{ a  .b } catch { c  .d } finally /* a */ // c
+{ e  .f }
+interface A /* prettier-ignore */ // c
+{ a:  b }
+class A /* prettier-ignore */ /* c */
+{ a  = b }
+";
+
 const SHORT_CHAINS: &str = "res.status(401).json({ aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa: 1, bbbbbbbbbbbbbbbbbbbbbbbbbbbbbb: 2 });
 const a = { b: jest.fn().mockReturnValue({ aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa: () => 1, bbbbbbbbbbbbbbbbbbbb: 2 }) };
 this.a(1).json({ aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa: 1, bbbbbbbbbbbbbbbbbbbbbbbbbbbbbb: 2 });
@@ -8469,6 +8496,11 @@ fn a_line_comment_in_the_parentheses_of_a_union_ignores_its_last_member() {
 #[test]
 fn an_ignore_comment_in_front_of_a_body_with_members_is_obeyed() {
     assert_matches_prettier("a.ts", IGNORE_COMMENTS_IN_FRONT_OF_MEMBERS);
+}
+
+#[test]
+fn all_comments_of_the_line_in_front_of_a_body_go_into_it() {
+    assert_matches_prettier("a.ts", LINES_OF_COMMENTS_IN_FRONT_OF_BODIES);
 }
 
 fn assert_keeps(name: &str, source: &str) {

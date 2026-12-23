@@ -16,7 +16,7 @@ use crate::utils::{
     format_node_without_trailing_comments::FormatNodeWithoutTrailingComments,
     statement_body::{
         is_own_line_or_end_of_line_comment, write_comments_between_blocks,
-        write_head_body_separator, write_head_body_separator_moving_into_body,
+        write_head_body_separator, write_separator_moving_all_into_body,
     },
     suppressed::FormatSuppressedNode,
 };
@@ -28,11 +28,7 @@ impl<'a> FormatWrite<'a> for AstNode<'_, 'a, TryStatement<'a>> {
         let finalizer = self.finalizer();
 
         write!(f, "try");
-        write_head_body_separator_moving_into_body(
-            block.span.start,
-            is_own_line_or_end_of_line_comment,
-            f,
-        );
+        write_separator_moving_all_into_body(block.span.start, f);
         if !write_block_with_first_comments(&block, f) {
             write_block_before_keyword(&block, handler.is_some() || finalizer.is_some(), f);
         }
@@ -69,11 +65,7 @@ impl<'a> FormatWrite<'a> for AstNode<'_, 'a, TryStatement<'a>> {
                 write!(f, space());
                 write_block_with_first_comments(&finalizer, f);
             } else {
-                write_head_body_separator_moving_into_body(
-                    finalizer.span.start,
-                    is_own_line_or_end_of_line_comment,
-                    f,
-                );
+                write_separator_moving_all_into_body(finalizer.span.start, f);
                 if !write_block_with_first_comments(&finalizer, f) {
                     write!(f, finalizer);
                 }

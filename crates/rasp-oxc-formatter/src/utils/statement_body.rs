@@ -93,6 +93,14 @@ pub fn write_head_body_separator_moving_into_body(
     ignore_node_behind(outer, body_start, f);
 }
 
+/// [`write_head_body_separator_moving_into_body`] with one line of comments kept together:
+/// all of them go into the body when one stands next to a line break.
+pub fn write_separator_moving_all_into_body(body_start: u32, f: &mut JsFormatter<'_, '_>) {
+    let comments = f.context().comments().comments_before(body_start);
+    let moves = comments.iter().any(is_own_line_or_end_of_line_comment);
+    write_head_body_separator_moving_into_body(body_start, |_| moves, f);
+}
+
 /// Prints the `body` at `span` behind the head of a class, an interface, an enum or a module:
 /// as written where a comment in front of the `{` ignores it, those that end a line go into it.
 pub fn write_body_with_members<'a>(
@@ -100,7 +108,7 @@ pub fn write_body_with_members<'a>(
     body: &impl Format<'a, JsFormatContext<'a>>,
     f: &mut JsFormatter<'_, 'a>,
 ) {
-    write_head_body_separator_moving_into_body(span.start, is_own_line_or_end_of_line_comment, f);
+    write_separator_moving_all_into_body(span.start, f);
     if f.comments().is_marked_suppressed(span.start) {
         FormatSuppressedNode(span).fmt(f);
     } else {
