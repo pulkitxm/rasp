@@ -6,7 +6,8 @@ import time
 from pathlib import Path
 
 LIMIT_S = int(os.environ.get("RASP_DOWNLOAD_TIMEOUT", "600"))
-BUDGET_S = int(os.environ.get("RASP_DOWNLOAD_BUDGET", "1200"))
+BUDGET_S = int(os.environ.get("RASP_DOWNLOAD_BUDGET", "3600"))
+REPO_S = BUDGET_S / 4
 SKIPPED = re.compile(r"(^|/)(vendor|node_modules|third_party|testdata)/")
 PLUGINS = {
     "lint_roller",
@@ -37,7 +38,6 @@ PLUGINS = {
     "standard-rails",
     "test-prof",
 }
-PLUGIN_KEYS = ("plugins", "require", "inherit_gem")
 
 
 def tracked(path, *patterns):
@@ -45,11 +45,10 @@ def tracked(path, *patterns):
         ["git", "ls-files", "-z", "--", *patterns],
         cwd=path,
         capture_output=True,
-        text=True,
         check=False,
     ).stdout
     return sorted(
-        name for name in listed.split("\0") if name and not SKIPPED.search(name)
+        name for name in os.fsdecode(listed).split("\0") if name and not SKIPPED.search(name)
     )
 
 
@@ -58,21 +57,13 @@ def named(filename):
 
 
 def plugins(text):
-    found, inside = set(), False
-    for line in text.splitlines():
-        if line[:1] not in (" ", "-", "#", ""):
-            key, _, rest = line.partition(":")
-            inside = key in PLUGIN_KEYS
-            line = rest if inside else ""
-        if inside:
-            entry = line.split("#")[0].strip().removeprefix("- ")
-            for part in re.split(r":(?:\s|$)", entry)[0].strip("[] ").split(","):
-                name = part.strip("'\" ").replace("/", "-")
-                found.update({name} & PLUGINS)
-    return found
+    words = (re.findall(r"[\w/-]+", line.split("#")[0]) for line in text.splitlines())
+    return {word.replace("/", "-") for line in words for word in line} & PLUGINS
 
 
+_started = time.monotonic()
 _deadline = float("inf")
+_toolchains = set()
 
 
 def target(path):
@@ -108,6 +99,11 @@ def go(path):
         attempt(["go", "mod", "tidy", "-diff"], folder)
 
 
+def toolchains():
+    listed, _ = attempt(["rustup", "toolchain", "list", "--quiet"], Path.home())
+    return {line.split()[0] for line in (listed or "").splitlines() if line.strip()}
+
+
 def rust(path):
     for name in tracked(path, *named("rust-toolchain.toml"), *named("rust-toolchain")):
         folder = path / Path(name).parent
@@ -127,29 +123,40 @@ def rust(path):
 
 
 def ruby(path):
-    names = tracked(path, ".rubocop*", "**/.rubocop*", "**/.rubocop/*")
+    names = tracked(path, "*rubocop*.yml", "*rubocop*.yaml", "*.rubocop")
     texts = [
         (path / name).read_text(errors="replace")
         for name in names
         if (path / name).is_file()
     ]
     for gem in sorted(set().union(*map(plugins, texts))):
-        install = ["gem", "install", "--user-install", "--no-document"]
+        install = ["gem", "install", "--no-document"]
         yield attempt([*install, "--conservative", gem], path.parent)[1]
 
 
 def prepare(path):
-    global _deadline
-    _deadline = time.monotonic() + BUDGET_S
+    global _deadline, _toolchains
+    _deadline = min(time.monotonic() + REPO_S, _started + BUDGET_S)
+    _toolchains = toolchains()
+    system, _ = attempt(["gem", "env", "gempath"], path.parent)
     home = target(path)
     os.environ["CARGO_TARGET_DIR"] = str(home / "build")
     os.environ["CARGO_HOME"] = str(home / "cargo")
     os.environ["GOMODCACHE"] = str(home / "go")
     os.environ["GOFLAGS"] = "-modcacherw"
+    os.environ["GEM_HOME"] = str(home / "gems")
+    if system:
+        os.environ["GEM_PATH"] = os.pathsep.join([str(home / "gems"), system.strip()])
     return [
         note for language in (go, rust, ruby) for note in language(path) if note
     ]
 
 
 def clean(path):
+    global _deadline
+    _deadline = float("inf")
+    for added in sorted(toolchains() - _toolchains):
+        attempt(["rustup", "toolchain", "uninstall", added], Path.home())
+    for name in ("GEM_HOME", "GEM_PATH"):
+        os.environ.pop(name, None)
     shutil.rmtree(target(path), ignore_errors=True)

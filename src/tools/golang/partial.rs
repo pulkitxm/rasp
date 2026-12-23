@@ -194,26 +194,30 @@ fn chunks(typed: &[String]) -> Vec<Vec<&str>> {
     chunks
 }
 
-fn vet_typed(module: &Module<'_>, split: &Split) -> Result<Vetted> {
+fn vet_typed(module: &Module<'_>, hidden: &[PathBuf], typed: &mut Vec<String>) -> Result<Vetted> {
     let overlay = tempfile::NamedTempFile::new()?;
-    let hidden: BTreeMap<&Path, &str> = split
-        .hidden
-        .iter()
-        .map(|path| (path.as_path(), ""))
-        .collect();
-    serde_json::to_writer(&overlay, &serde_json::json!({ "Replace": hidden }))?;
+    let replaced: BTreeMap<&Path, &str> = hidden.iter().map(|path| (path.as_path(), "")).collect();
+    serde_json::to_writer(&overlay, &serde_json::json!({ "Replace": replaced }))?;
     let overlay = overlay.path().to_string_lossy();
     let mut vetted = Vetted::default();
-    for chunk in chunks(&split.typed) {
+    let mut left = Vec::new();
+    for chunk in chunks(typed) {
         let mut args: Vec<&str> = Vec::with_capacity(chunk.len() + 2);
-        if !split.hidden.is_empty() {
+        if !hidden.is_empty() {
             args.extend(["-overlay", &overlay]);
         }
-        args.extend(chunk);
-        let part = vet_with(module, &args)?;
+        args.extend(&chunk);
+        let part = vet_with(module, &args).unwrap_or_else(|error| {
+            left.extend(chunk.into_iter().map(str::to_owned));
+            Vetted {
+                found: Vec::new(),
+                broken: Some(error),
+            }
+        });
         vetted.found.extend(part.found);
         vetted.broken = vetted.broken.or(part.broken);
     }
+    *typed = left;
     Ok(vetted)
 }
 
@@ -274,6 +278,7 @@ pub(super) fn vet(target: &Module<'_>, files: &[PathBuf], error: &Error) -> Vett
         .filter(|(home, _)| *home == module)
         .map(|(_, dir)| dir)
         .collect();
+    let base = dunce::canonicalize(module).unwrap_or_else(|_| module.to_path_buf());
     let mut loaded = loaded(target);
     let mut packages = split(module, &all, &loaded);
     let mut vetted = Vetted::default();
@@ -281,15 +286,21 @@ pub(super) fn vet(target: &Module<'_>, files: &[PathBuf], error: &Error) -> Vett
         packages.typed.clear();
         packages.without_types = all.iter().map(|dir| dir.to_path_buf()).collect();
     } else if !packages.typed.is_empty() {
-        vetted = vet_typed(target, &packages).unwrap_or_else(|error| Vetted {
+        let mut left = std::mem::take(&mut packages.typed);
+        vetted = vet_typed(target, &packages.hidden, &mut left).unwrap_or_else(|error| Vetted {
             found: Vec::new(),
             broken: Some(error),
         });
         if vetted.broken.is_some() || vetted.found.iter().any(|found| found.rule == COMPILE) {
             let mut unbuilt = unbuilt(target);
-            if unbuilt.is_empty() && vetted.broken.is_some() {
-                unbuilt = loaded.keys().cloned().collect();
+            left.retain(|name| !unbuilt.contains(&base.join(name)));
+            if !left.is_empty()
+                && !unbuilt.is_empty()
+                && let Ok(again) = vet_typed(target, &packages.hidden, &mut left)
+            {
+                vetted.found.extend(again.found);
             }
+            unbuilt.extend(left.iter().map(|name| base.join(name)));
             for (dir, package) in &mut loaded {
                 package.broken |= unbuilt.contains(dir);
             }
@@ -314,7 +325,6 @@ pub(super) fn vet(target: &Module<'_>, files: &[PathBuf], error: &Error) -> Vett
         _ = packages.without_types.remove(dir);
         _ = packages.without_test_types.remove(dir);
     }
-    let base = dunce::canonicalize(module).unwrap_or_else(|_| module.to_path_buf());
     let listed: Vec<PathBuf> = loaded
         .keys()
         .filter_map(|dir| Some(module.join(dir.strip_prefix(&base).ok()?)))
@@ -323,24 +333,76 @@ pub(super) fn vet(target: &Module<'_>, files: &[PathBuf], error: &Error) -> Vett
     let every = every.collect();
     let names = named(root, module, &packages, &every);
     let unread = covering(root, module, &unread, &every).join(", ");
-    let mut told = format!("{error:#}");
+    let error = format!("{error:#}");
+    let mut told = vec![error.clone()];
     if let Some(broken) = vetted.broken.take() {
-        let broken = format!("{broken:#}");
-        if broken != told {
-            told = format!("{told}; {broken}");
+        let failed = format!("go vet failed in {}: ", module.display());
+        let broken = format!("{broken:#}").replacen(&failed, "", 1);
+        if !error.contains(&broken) {
+            told.push(broken);
         }
-        vetted.broken = Some(Error::msg(told.clone()));
+    } else if names.is_empty() && unread.is_empty() {
+        return vetted;
     }
     for (what, names) in [
         ("only checked without types", names),
         ("not checked", unread),
     ] {
         if !names.is_empty() {
-            told = format!("{told}; {what}: {names}");
-            vetted.broken = Some(Error::msg(told.clone()));
+            told.push(format!("{what}: {names}"));
         }
     }
+    vetted.broken = Some(Error::msg(told.join("; ")));
     vetted
+}
+
+pub(super) fn vet_importers(target: &Module<'_>, files: &[PathBuf], vetted: Vetted) -> Vetted {
+    let Module {
+        root, dir: module, ..
+    } = *target;
+    let unbuilt = unbuilt(target);
+    let base = dunce::canonicalize(module).unwrap_or_else(|_| module.to_path_buf());
+    let refused: BTreeSet<PathBuf> = vetted
+        .found
+        .iter()
+        .filter(|found| found.rule == COMPILE)
+        .filter_map(|found| Some(root.join(&found.path).parent()?.to_path_buf()))
+        .collect();
+    let importers: BTreeSet<PathBuf> = package_dirs(files)
+        .into_iter()
+        .filter(|(home, dir)| *home == module && !refused.contains(*dir))
+        .map(|(_, dir)| dir)
+        .filter(|dir| {
+            dir.strip_prefix(module)
+                .is_ok_and(|rel| unbuilt.contains(&base.join(rel)))
+        })
+        .map(Path::to_path_buf)
+        .collect();
+    if importers.is_empty() {
+        return vetted;
+    }
+    let untyped = vet_without_go(root, importers.iter().map(PathBuf::as_path));
+    let names: Vec<String> = importers
+        .iter()
+        .map(|dir| match crate::engine::relative(root, dir) {
+            name if name.is_empty() => ".".to_owned(),
+            name => name,
+        })
+        .collect();
+    let importing = format!(
+        "only checked without types, as a package they import does not compile: {}",
+        names.join(", ")
+    );
+    let Vetted { mut found, broken } = vetted;
+    found.extend(untyped.found);
+    let told = broken.map_or_else(
+        || importing.clone(),
+        |error| format!("{error:#}; {importing}"),
+    );
+    Vetted {
+        found,
+        broken: Some(Error::msg(told)),
+    }
 }
 
 fn place(found: &Found) -> (String, String, usize, usize) {

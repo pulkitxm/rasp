@@ -207,7 +207,8 @@ def check(repo, baseline, downloads=False):
         return failures + compare(path, baseline, run.rasp_binary())
     finally:
         shutil.rmtree(path, ignore_errors=True)
-        online.clean(path)
+        if downloads:
+            online.clean(path)
 
 
 def cmd_run(args):

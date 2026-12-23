@@ -1,0 +1,119 @@
+[[known]]
+repo = "junegunn/fzf"
+class = "tool failure"
+command = "lint"
+reason = "RuboCop itself refuses .rubocop.yml, which sets Minitest cops without loading rubocop-minitest; rasp names the gem to list and runs every other cop"
+
+[[known]]
+repo = "junegunn/fzf"
+class = "tool failure"
+command = "lint (second run)"
+reason = "RuboCop itself refuses .rubocop.yml, which sets Minitest cops without loading rubocop-minitest; rasp names the gem to list and runs every other cop"
+
+[[known]]
+repo = "fatedier/frp"
+class = "tool failure"
+command = "lint"
+reason = "web/frpc and web/frps embed a dist folder that a frontend build creates, so go vet cannot load them; rasp names them and what imports them"
+
+[[known]]
+repo = "fatedier/frp"
+class = "tool failure"
+command = "lint (second run)"
+reason = "web/frpc and web/frps embed a dist folder that a frontend build creates, so go vet cannot load them; rasp names them and what imports them"
+
+[[known]]
+repo = "astral-sh/uv"
+class = "tool failure"
+command = "lint"
+reason = "cargo refuses test/packages/deptry_reproducer/Cargo.toml, a fixture that is neither a member of the workspace above it nor excluded from it"
+
+[[known]]
+repo = "astral-sh/uv"
+class = "tool failure"
+command = "lint (second run)"
+reason = "cargo refuses test/packages/deptry_reproducer/Cargo.toml, a fixture that is neither a member of the workspace above it nor excluded from it"
+
+[[known]]
+repo = "denoland/deno"
+class = "tool failure"
+command = "lint"
+reason = "cargo refuses ext/console/Cargo.toml and libs/npm/fuzz/Cargo.toml, which are neither members of the workspace above them nor excluded from it"
+
+[[known]]
+repo = "denoland/deno"
+class = "tool failure"
+command = "lint (second run)"
+reason = "cargo refuses ext/console/Cargo.toml and libs/npm/fuzz/Cargo.toml, which are neither members of the workspace above them nor excluded from it"
+
+[[known]]
+repo = "github-linguist/linguist"
+class = "tool failure"
+command = "lint"
+reason = "cargo refuses samples/TOML/Cargo.toml, a language sample without a crate beside it"
+
+[[known]]
+repo = "github-linguist/linguist"
+class = "tool failure"
+command = "lint (second run)"
+reason = "cargo refuses samples/TOML/Cargo.toml, a language sample without a crate beside it"
+
+[[known]]
+repo = "lollipopkit/ServerBox"
+class = "tool failure"
+command = "lint"
+reason = "the root workspace needs packages/cmd_rules, a git submodule that is not checked out"
+
+[[known]]
+repo = "lollipopkit/ServerBox"
+class = "tool failure"
+command = "lint (second run)"
+reason = "the root workspace needs packages/cmd_rules, a git submodule that is not checked out"
+
+[[known]]
+repo = "mudler/LocalAI"
+class = "tool failure"
+command = "lint"
+reason = "backend/rust/kokoros needs sources/Kokoros, which its Makefile clones"
+
+[[known]]
+repo = "mudler/LocalAI"
+class = "tool failure"
+command = "lint (second run)"
+reason = "backend/rust/kokoros needs sources/Kokoros, which its Makefile clones"
+
+[[known]]
+repo = "rustdesk/rustdesk"
+class = "tool failure"
+command = "lint"
+reason = "the root workspace needs libs/hbb_common, a git submodule that is not checked out"
+
+[[known]]
+repo = "rustdesk/rustdesk"
+class = "tool failure"
+command = "lint (second run)"
+reason = "the root workspace needs libs/hbb_common, a git submodule that is not checked out"
+
+[[known]]
+repo = "ruvnet/RuView"
+class = "tool failure"
+command = "lint"
+reason = "v2 needs crates of vendor/rufield, a git submodule that is not checked out, and one crate depends on a folder of its author's computer"
+
+[[known]]
+repo = "ruvnet/RuView"
+class = "tool failure"
+command = "lint (second run)"
+reason = "v2 needs crates of vendor/rufield, a git submodule that is not checked out, and one crate depends on a folder of its author's computer"
+
+[[known]]
+repo = "topjohnwu/Magisk"
+class = "tool failure"
+command = "lint"
+reason = "native/src uses cargo features of nightly Rust without pinning a nightly toolchain, so stable cargo refuses its manifests"
+
+[[known]]
+repo = "topjohnwu/Magisk"
+class = "tool failure"
+command = "lint (second run)"
+reason = "native/src uses cargo features of nightly Rust without pinning a nightly toolchain, so stable cargo refuses its manifests"

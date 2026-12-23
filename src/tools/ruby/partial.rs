@@ -17,7 +17,9 @@ pub(super) struct Partial {
 #[derive(Deserialize)]
 pub(super) struct Missing {
     #[serde(rename = "missing")]
+    names: Vec<String>,
     gems: Vec<String>,
+    key: String,
     unlisted: Vec<String>,
     skipped: Vec<String>,
     syntax_only: bool,
@@ -78,31 +80,26 @@ impl Missing {
         cop == SYNTAX || !(self.syntax_only || self.skipped.iter().any(|skipped| skipped == cop))
     }
 
-    pub(super) fn reason(&self, root: &Path, config: &str) -> String {
+    pub(super) fn reason(&self, root: &Path) -> String {
         let left = if self.syntax_only {
             "only the syntax of Ruby files was checked".to_owned()
         } else {
-            format!("neither its cops nor {} ran", self.skipped.join(", "))
+            let whose = if self.names.len() > 1 { "their" } else { "its" };
+            format!("neither {whose} cops nor {} ran", self.skipped.join(", "))
         };
-        let gems: Vec<String> = self
-            .gems
-            .iter()
-            .filter(|name| !name.starts_with('.') && !self.unlisted.contains(name))
-            .map(|name| name.replace('/', "-"))
-            .collect();
-        let install = if gems.is_empty() {
+        let install = if self.gems.is_empty() {
             String::new()
         } else {
-            format!("; run `gem install {}`", gems.join(" "))
+            format!("; run `gem install {}`", self.gems.join(" "))
         };
         let list = if self.unlisted.is_empty() {
             String::new()
         } else {
             let names = listed(&self.unlisted);
-            format!("; list {names} under `plugins` in {config}")
+            format!("; list {names} under `{}` in that config", self.key)
         };
         let hint = bundle_hint(root).map_or_default(|hint| format!(" ({hint})"));
-        let names = listed(&self.gems);
+        let names = listed(&self.names);
         format!("{names} did not load, so {left}{install}{list}{hint}")
     }
 }

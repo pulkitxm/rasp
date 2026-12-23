@@ -279,6 +279,43 @@ fn a_folder_with_only_tests_keeps_its_types_and_a_broken_compiler_is_told_too() 
     assert_eq!(report.code, Some(1));
 }
 
+#[test]
+fn a_package_that_go_cannot_build_does_not_hide_the_findings_of_the_others() {
+    let Some(go) = official("RASP_PARITY_GO", "go") else {
+        return;
+    };
+    let cache = empty();
+    let mut files = go_files();
+    let long: Vec<String> = (0..160).map(|n| format!("p{n:0>180}/a.go")).collect();
+    for rel in &long {
+        files.push((rel.clone().leak(), "package p\n".to_owned()));
+    }
+    files.push((
+        "zz/a.go",
+        "package zz\n\n// int one(void) { return 1; }\nimport \"C\"\n\nvar One = C.one()\n"
+            .to_owned(),
+    ));
+    let report = go_project(&files).lint(&[
+        ("RASP_GO", &go),
+        ("GOMODCACHE", cache.path()),
+        ("CC", Path::new("no-such-compiler")),
+        ("CGO_ENABLED", Path::new("1")),
+    ]);
+    assert!(
+        report
+            .rules
+            .contains(&"whole/a.go:6 govet/printf".to_owned()),
+        "{:?}",
+        report.rules
+    );
+    assert!(
+        report.failed[0]
+            .contains("; only checked without types: needs it/..., zz, tested (tests);"),
+        "{:?}",
+        report.failed
+    );
+}
+
 const EQUAL: &str = "pub fn f(v: i32) -> bool {\n    v == v\n}\n";
 
 fn package(name: &str, rest: &str) -> String {
@@ -448,6 +485,147 @@ fn a_crate_whose_error_is_not_among_the_findings_is_named() {
 }
 
 #[test]
+fn a_crate_with_only_a_gated_program_is_named_when_its_build_fails() {
+    let tool = "[dependencies]\nnative = { path = \"../native\" }\n\n[features]\ndefault = [\"cli\"]\ncli = []\n\n[[bin]]\nname = \"tool\"\npath = \"src/main.rs\"\nrequired-features = [\"cli\"]\n";
+    let project = Project::new(&[
+        (
+            "Cargo.toml",
+            "[workspace]\nresolver = \"2\"\nmembers = [\"tool\", \"native\"]\n",
+        ),
+        ("tool/Cargo.toml", &package("tool", tool)),
+        ("tool/src/main.rs", "fn main() {}\n"),
+        ("native/Cargo.toml", &package("native", "")),
+        (
+            "native/build.rs",
+            "fn main() {\n    std::process::exit(3)\n}\n",
+        ),
+        ("native/src/lib.rs", ""),
+    ]);
+    let report = project.lint(&[]);
+    assert!(
+        report.failed[0].ends_with("; unchecked crates: native, tool"),
+        "{:?}",
+        report.failed
+    );
+    assert_eq!(report.code, Some(1));
+}
+
+#[test]
+fn a_file_is_checked_when_only_another_file_of_its_crate_has_a_finding() {
+    let project = Project::new(&[
+        ("Cargo.toml", &package("app", "exclude = [\"fix\"]\n")),
+        ("src/lib.rs", "pub mod a;\npub mod c;\n"),
+        ("src/a.rs", "pub fn a() {}\n"),
+        ("src/c.rs", EQUAL),
+        ("fix/Cargo.toml", &package("fix", "[workspace]\n")),
+        ("fix/src/lib.rs", ""),
+    ]);
+    let report = project.lint_paths(&["src/a.rs", "fix"], &[]);
+    assert!(report.failed.is_empty(), "{:?}", report.failed);
+    assert_eq!(report.code, Some(0), "{}", report.stderr);
+}
+
+#[test]
+fn a_crate_whose_source_is_outside_its_folder_is_named() {
+    let project = Project::new(&[
+        (
+            "Cargo.toml",
+            "[workspace]\nresolver = \"2\"\nmembers = [\"a\", \"b\", \"native\"]\n",
+        ),
+        (
+            "a/Cargo.toml",
+            &package(
+                "a",
+                "[lib]\npath = \"../shared/a.rs\"\n\n[dependencies]\nnative = { path = \"../native\" }\n",
+            ),
+        ),
+        ("shared/a.rs", ""),
+        ("b/Cargo.toml", &package("b", "")),
+        (
+            "b/src/lib.rs",
+            "#[path = \"../../inc/common.rs\"]\npub mod common;\n",
+        ),
+        ("inc/common.rs", EQUAL),
+        ("native/Cargo.toml", &package("native", "")),
+        (
+            "native/build.rs",
+            "fn main() {\n    std::process::exit(3)\n}\n",
+        ),
+        ("native/src/lib.rs", ""),
+    ]);
+    let report = project.lint_paths(&["b", "shared"], &[]);
+    assert!(
+        report.failed[0].ends_with("; unchecked crates: a"),
+        "{:?}",
+        report.failed
+    );
+    let report = project.lint_paths(&["b", "inc"], &[]);
+    assert!(
+        report
+            .rules
+            .iter()
+            .any(|found| found.starts_with("inc/common.rs:")),
+        "{:?}",
+        report.rules
+    );
+}
+
+#[test]
+fn a_file_is_checked_when_only_a_test_beside_its_crate_does_not_compile() {
+    let project = Project::new(&[
+        ("Cargo.toml", &package("app", "")),
+        ("src/lib.rs", ""),
+        (
+            "tests/t.rs",
+            "#[test]\nfn t() {\n    let _: u8 = \"\";\n}\n",
+        ),
+    ]);
+    let report = project.lint_paths(&["src/lib.rs"], &[]);
+    assert!(report.failed.is_empty(), "{:?}", report.failed);
+    assert_eq!(report.code, Some(0));
+}
+
+#[test]
+fn a_package_that_imports_one_with_a_type_error_is_named_and_partly_checked() {
+    let Some(go) = official("RASP_PARITY_GO", "go") else {
+        return;
+    };
+    let report = go_project(&[
+        ("go.mod", "module example.com/m\n\ngo 1.21\n".to_owned()),
+        ("p/p.go", "package p\n\nvar P int = \"\"\n".to_owned()),
+        (
+            "r/r.go",
+            "package r\n\nimport \"example.com/m/p\"\n\ntype T struct {\n\tA int `json:\"a`\n}\n\nvar R = p.P\n".to_owned(),
+        ),
+        ("s/s.go", "package s\n".to_owned()),
+    ])
+    .lint(&[("RASP_GO", &go)]);
+    for rule in ["p/p.go:3 govet/compile", "r/r.go:6 govet/structtag"] {
+        assert!(
+            report.rules.contains(&rule.to_owned()),
+            "{:?}",
+            report.rules
+        );
+    }
+    assert!(
+        report.failed[0]
+            .contains("only checked without types, as a package they import does not compile: r"),
+        "{:?}",
+        report.failed
+    );
+    assert_eq!(report.code, Some(1));
+}
+
+#[test]
+fn a_config_that_excludes_every_file_needs_no_gem() {
+    let config = "plugins: rubocop-graphql\nAllCops:\n  Exclude:\n    - \"**/*\"\n";
+    let Some(report) = ruby_with(&[(".rubocop.yml", config), ("a.rb", "puts 1  \n")]) else {
+        return;
+    };
+    assert!(report.failed.is_empty(), "{:?}", report.failed);
+}
+
+#[test]
 fn a_crate_nobody_asked_about_does_not_stop_the_others() {
     let project = Project::new(&[
         (
@@ -556,7 +734,7 @@ fn the_cops_of_the_plugins_that_loaded_run_and_the_missing_plugin_is_named() {
     }
     let report = ruby(&config).unwrap();
     assert!(
-        report.failed[0].ends_with("ran; list rubocop-graphql under `plugins` in .rubocop.yml"),
+        report.failed[0].ends_with("ran; list rubocop-graphql under `plugins` in that config"),
         "{:?}",
         report.failed
     );
@@ -660,6 +838,36 @@ fn a_local_cop_file_that_needs_a_missing_plugin_leaves_only_the_syntax_check() {
             )),
             "{:?}",
             report.failed
+        );
+    }
+}
+
+#[test]
+fn many_configs_that_need_the_same_gem_are_told_in_one_message() {
+    let needs = format!("plugins: rubocop-graphql\n{QUIET}");
+    let Some(report) = ruby_with(&[
+        ("a/.rubocop.yml", &needs),
+        ("a/a.rb", "puts 1  \n"),
+        ("b/.rubocop.yml", &needs),
+        ("b/b.rb", "puts 1  \n"),
+    ]) else {
+        return;
+    };
+    assert_eq!(report.failed.len(), 1, "{:?}", report.failed);
+    assert!(
+        report.failed[0].starts_with(
+            "rubocop could not lint a/.rubocop.yml, b/.rubocop.yml: rubocop-graphql did not load"
+        ),
+        "{:?}",
+        report.failed
+    );
+    for path in ["a/a.rb", "b/b.rb"] {
+        assert!(
+            report
+                .rules
+                .contains(&format!("{path}:1 rubocop/Layout/TrailingWhitespace")),
+            "{:?}",
+            report.rules
         );
     }
 }

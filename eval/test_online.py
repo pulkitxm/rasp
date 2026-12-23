@@ -31,6 +31,14 @@ class PluginsTest(unittest.TestCase):
             {"rubocop-rake", "rubocop-rspec"},
         )
 
+    def test_nested_and_quoted_names_are_read(self):
+        for text in (
+            "inherit_gem: { rubocop-shopify: rubocop.yml }\n",
+            '"plugins":\n  - rubocop-shopify\n',
+            "\ufeffplugins: rubocop-shopify\n",
+        ):
+            self.assertEqual(online.plugins(text), {"rubocop-shopify"}, text)
+
     def test_a_name_that_is_not_a_known_plugin_is_never_installed(self):
         for name in ("evil", "rubocop-acme", "rubocop-x; rm", "--source", "../rubocop-x", "rubocop"):
             self.assertEqual(online.plugins(f"plugins:\n  - {name}\n"), set(), name)
@@ -57,7 +65,13 @@ class PrepareTest(unittest.TestCase):
             ran = []
 
             def attempt(command, cwd):
-                ran.append((" ".join(command[:3]), str(cwd.relative_to(path.parent))))
+                if command[1:3] not in (["env", "gempath"], ["toolchain", "list"]):
+                    ran.append(
+                        (" ".join(command[:3]), str(cwd.relative_to(path.parent)))
+                    )
+                if command[:2] in (["gem", "env"], ["rustup", "toolchain"]):
+                    if command[2] in ("gempath", "list"):
+                        return "/system\n", None
                 if command[1] == "locate-project":
                     return f"{path / 'Cargo.toml'}\n", None
                 return None, "no network" if command[0] == "gem" else None
@@ -70,6 +84,10 @@ class PrepareTest(unittest.TestCase):
                 self.assertEqual(
                     online.os.environ["CARGO_TARGET_DIR"], f"{path}-target/build"
                 )
+                self.assertEqual(
+                    online.os.environ["GEM_PATH"],
+                    online.os.pathsep.join([f"{path}-target/gems", "/system"]),
+                )
         self.assertEqual(notes, ["no network"])
         self.assertEqual(
             [entry for entry in ran if "locate" not in entry[0]],
@@ -81,7 +99,7 @@ class PrepareTest(unittest.TestCase):
                 ("rustup toolchain install", "repo/a"),
                 ("rustup component add", "repo/a"),
                 ("cargo fetch", "repo"),
-                ("gem install --user-install", "."),
+                ("gem install --no-document", "."),
             ],
         )
 
@@ -95,6 +113,28 @@ class PrepareTest(unittest.TestCase):
     def test_a_repo_cannot_use_more_than_its_time_to_download(self):
         with mock.patch.object(online, "_deadline", 0):
             self.assertIn("used up", online.attempt(["git"], Path(__file__).parent)[1])
+
+    def test_what_a_repo_added_is_removed_after_it(self):
+        ran = []
+
+        def attempt(command, _):
+            ran.append(command)
+            return "stable (default)\nnightly-2026-01-01\n", None
+
+        with (
+            tempfile.TemporaryDirectory() as folder,
+            mock.patch.object(online, "attempt", side_effect=attempt),
+            mock.patch.object(online, "_toolchains", {"stable"}),
+            mock.patch.dict(online.os.environ, {"GEM_HOME": "x"}),
+        ):
+            path = Path(folder) / "repo"
+            (online.target(path) / "go").mkdir(parents=True)
+            online.clean(path)
+            self.assertFalse(online.target(path).exists())
+            self.assertNotIn("GEM_HOME", online.os.environ)
+        self.assertEqual(
+            ran[1:], [["rustup", "toolchain", "uninstall", "nightly-2026-01-01"]]
+        )
 
     def test_a_config_that_links_nowhere_is_passed_over(self):
         with tempfile.TemporaryDirectory() as folder:

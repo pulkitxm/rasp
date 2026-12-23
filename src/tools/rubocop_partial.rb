@@ -25,6 +25,7 @@ module Partial
       'Style/AndOr',
       'Style/CollectionCompact',
       'Style/FormatStringToken',
+      'Style/HashExcept',
       'Style/InverseMethods',
       'Style/InvertibleUnlessCondition',
       'Style/SymbolProc'
@@ -68,6 +69,10 @@ module Partial
       @unlisted ||= []
     end
 
+    def gems
+      @gems ||= []
+    end
+
     def note_unlisted(name)
       return if missing.include?(name)
 
@@ -79,11 +84,13 @@ module Partial
       return if missing.include?(name)
 
       missing << name
+      gems << name if name.start_with?('rubocop')
       like_rails if name == 'rubocop-rails'
       File.write(File.join(__dir__, 'missing'), JSON.generate(report))
     end
 
-    def attempt(name)
+    def attempt(name, gem: false)
+      gems << name if gem
       yield
     rescue ::LoadError, StandardError => e
       plugin = e.class.name == 'RuboCop::Plugin::LoadError'
@@ -106,6 +113,8 @@ module Partial
       own = missing.map { |name| own_cops(name) }
       {
         'missing' => missing,
+        'gems' => (gems & missing).map { |name| name.tr('/', '-') } - unlisted,
+        'key' => defined?(RuboCop::Plugin) ? 'plugins' : 'require',
         'unlisted' => unlisted,
         'skipped' => DIRECTIVES + own.compact.flatten,
         'syntax_only' => own.any?(&:nil?)
@@ -133,7 +142,7 @@ module Partial
     def resolve_plugins(config, plugins)
       Array(plugins).flat_map do |plugin|
         name = plugin.is_a?(Hash) ? plugin.keys.first : plugin
-        Array(Partial.attempt(name) { super(config, [plugin]) })
+        Array(Partial.attempt(name, gem: true) { super(config, [plugin]) })
       end
     end
 
@@ -150,7 +159,7 @@ module Partial
     def resolve_inheritance_from_gems(hash)
       gems = hash.delete('inherit_gem') || {}
       gems.each_pair do |name, config|
-        Partial.attempt(name) do
+        Partial.attempt(name, gem: true) do
           hash['inherit_gem'] = { name => config }
           super(hash)
         end

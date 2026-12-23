@@ -475,7 +475,11 @@ pub(crate) fn lint(root: &Path, files: &[PathBuf], online: bool) -> Linted {
             module.outside_work = true;
             vetted = vet_with(&module, &["./..."]);
         }
-        let vetted = vetted.unwrap_or_else(|error| partial::vet(&module, files, &error));
+        let vetted = match vetted {
+            Ok(vetted) if vetted.found.iter().all(|found| found.rule != COMPILE) => vetted,
+            Ok(vetted) => partial::vet_importers(&module, files, vetted),
+            Err(error) => partial::vet(&module, files, &error),
+        };
         found.extend(vetted.found);
         match (tidy(&module), vetted.broken) {
             (Ok(untidy), broken) => {
@@ -483,7 +487,7 @@ pub(crate) fn lint(root: &Path, files: &[PathBuf], online: bool) -> Linted {
                 failures.extend(broken.map(|error| (dir, error)));
             }
             (Err(_), Some(error)) => {
-                failures.push((dir, anyhow!("{error:#}; not checked that go.mod is tidy")))
+                failures.push((dir, anyhow!("{error:#}; not checked that go.mod is tidy")));
             }
             (Err(error), None) => unread.push((dir, error)),
         }

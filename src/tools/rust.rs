@@ -496,6 +496,41 @@ fn compile_error(code: &str) -> bool {
         .is_some_and(|number| number.bytes().all(|byte| byte.is_ascii_digit()))
 }
 
+fn left_out(
+    workspace: &Path,
+    online: bool,
+    output: &std::process::Output,
+    left: Option<unchecked::Left>,
+    explained: bool,
+) -> Option<String> {
+    let named = match left {
+        Some(left) if !left.asked.is_empty() => {
+            format!("; unchecked crates: {}", left.asked.join(", "))
+        }
+        Some(left) if left.others || explained => return None,
+        _ => String::new(),
+    };
+    Some(format!(
+        "cargo clippy failed in {}: {}{}{named}",
+        workspace.display(),
+        super::reason(output).trim_end_matches('.'),
+        unchecked::hint(online, &String::from_utf8_lossy(&output.stderr))
+    ))
+}
+
+fn shown_path(root: &Path, path: &Path) -> String {
+    let climbs = path
+        .components()
+        .any(|part| part == std::path::Component::ParentDir);
+    if climbs
+        && let (Ok(file), Ok(base)) = (dunce::canonicalize(path), dunce::canonicalize(root))
+        && let Ok(rel) = file.strip_prefix(&base)
+    {
+        return crate::engine::relative(root, &root.join(rel));
+    }
+    crate::engine::relative(root, path)
+}
+
 fn clippy(
     program: &Path,
     root: &Path,
@@ -543,6 +578,8 @@ fn clippy(
     }
     let mut found = Vec::new();
     let mut built = unchecked::Built::default();
+    let mut explained = false;
+    let mut shared = BTreeSet::new();
     let mut seen = BTreeSet::new();
     for line in String::from_utf8_lossy(&output.stdout).lines() {
         built.artifact(line);
@@ -558,10 +595,15 @@ fn clippy(
             continue;
         }
         let span = message.spans.iter().find(|span| span.is_primary);
-        let path = span.map(|span| crate::engine::relative(root, &workspace.join(&span.file_name)));
+        let path = span.map(|span| shown_path(root, &workspace.join(&span.file_name)));
         let shown = path.as_ref().is_some_and(|path| wanted.contains(path));
-        if shown && message.level == "error" {
+        let is_lint = message
+            .code
+            .as_ref()
+            .is_some_and(|code| !compile_error(&code.code));
+        if message.level == "error" && (shown || is_lint) {
             built.refused(line);
+            explained = true;
         }
         if !seen.insert(message.rendered.clone().unwrap_or_else(|| line.to_owned())) {
             continue;
@@ -588,6 +630,17 @@ fn clippy(
         let rule = code
             .strip_prefix("clippy::")
             .map_or_else(|| format!("rustc/{code}"), |lint| format!("clippy/{lint}"));
+        let is_shared = span.file_name.split(['/', '\\']).any(|part| part == "..");
+        if is_shared
+            && !shared.insert((
+                rule.clone(),
+                path.clone(),
+                span.line_start,
+                span.column_start,
+            ))
+        {
+            continue;
+        }
         found.push(Found {
             rule,
             severity: if message.level == "error" {
@@ -604,23 +657,13 @@ fn clippy(
             fixes: Vec::new(),
         });
     }
-    let unchecked = (!output.status.success())
-        .then(|| {
-            let files = wanted.iter().map(|path| root.join(path));
-            let crates = unchecked::crates(program, workspace, online, &built, files);
-            let named = match crates.as_deref() {
-                None => String::new(),
-                Some([]) => return None,
-                Some(crates) => format!("; unchecked crates: {}", crates.join(", ")),
-            };
-            Some(format!(
-                "cargo clippy failed in {}: {}{}{named}",
-                workspace.display(),
-                super::reason(&output).trim_end_matches('.'),
-                unchecked::hint(online, &String::from_utf8_lossy(&output.stderr))
-            ))
-        })
-        .flatten();
+    let unchecked = if output.status.success() {
+        None
+    } else {
+        let sources = wanted.iter().map(|path| root.join(path));
+        let left = unchecked::crates(program, workspace, online, &built, sources);
+        left_out(workspace, online, &output, left, explained)
+    };
     Ok(Checked { found, unchecked })
 }
 

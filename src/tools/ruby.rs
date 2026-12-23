@@ -1,4 +1,3 @@
-use std::collections::btree_map::Entry;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
@@ -8,7 +7,7 @@ use anyhow::{Context as _, Result, anyhow, bail};
 use rayon::prelude::*;
 use serde::Deserialize;
 
-use self::partial::Partial;
+use self::partial::{Missing, Partial};
 use super::lint_cache::Linted;
 use super::tool_key::Key;
 use super::{Corrected, FileFailure, Fixed, Found, Linter};
@@ -404,7 +403,7 @@ fn failure(root: &Path, output: &Output) -> String {
     let hint = bundle_hint(root).map_or_default(|hint| format!(" ({hint})"));
     let stderr = String::from_utf8_lossy(&output.stderr);
     let after_new_cops = stderr
-        .split_once("rubocop/versioning.html\n")
+        .split_once("rubocop/versioning.html")
         .map(|(_, after)| super::message::message(after))
         .filter(|message| !message.is_empty());
     let reason = after_new_cops.unwrap_or_else(|| super::reason(output));
@@ -653,6 +652,7 @@ fn configured<'a>(root: &Path, files: &'a [PathBuf]) -> BTreeMap<Option<String>,
 struct Inspected {
     found: Vec<Found>,
     whole: bool,
+    none: bool,
     output: Output,
 }
 
@@ -673,6 +673,9 @@ fn inspect(root: &Path, files: &[&PathBuf], partial: Option<&Partial>) -> Result
     let whole = answer
         .as_ref()
         .is_some_and(|Report { summary, .. }| summary.inspected == summary.target);
+    let none = answer
+        .as_ref()
+        .is_some_and(|Report { summary, .. }| summary.target == 0);
     let missing = partial.and_then(Partial::missing);
     let mut found = Vec::new();
     for file in answer.into_iter().flat_map(|answer| answer.files) {
@@ -688,8 +691,25 @@ fn inspect(root: &Path, files: &[&PathBuf], partial: Option<&Partial>) -> Result
     Ok(Inspected {
         found,
         whole,
+        none,
         output,
     })
+}
+
+fn inspect_group(
+    root: &Path,
+    files: &[&PathBuf],
+    plain: Option<Inspected>,
+) -> Result<(Inspected, Option<Missing>)> {
+    if let Some(plain) = plain
+        && (plain.whole || !partial::lacks_a_gem(&plain.output))
+    {
+        return Ok((plain, None));
+    }
+    let partial = Partial::new()?;
+    let inspected = inspect(root, files, Some(&partial))?;
+    let missing = partial.missing().filter(|_| !inspected.none);
+    Ok((inspected, missing))
 }
 
 pub(crate) fn lint(root: &Path, files: &[PathBuf]) -> Result<Linted> {
@@ -697,59 +717,59 @@ pub(crate) fn lint(root: &Path, files: &[PathBuf]) -> Result<Linted> {
     if !available() {
         return Ok(linted);
     }
-    let mut partials: BTreeMap<Option<String>, Partial> = BTreeMap::new();
-    let mut broken: BTreeMap<String, String> = BTreeMap::new();
+    let mut reasons: BTreeMap<Option<String>, String> = BTreeMap::new();
     for chunk in files.chunks(256) {
-        let all = if partials.is_empty() && broken.is_empty() {
-            let inspected = inspect(root, &chunk.iter().collect::<Vec<_>>(), None)?;
+        let all: Vec<_> = chunk.iter().collect();
+        let mut plain = None;
+        let mut gem = !reasons.is_empty();
+        if !gem {
+            let inspected = inspect(root, &all, None)?;
             if inspected.whole {
                 linted.found.extend(inspected.found);
                 continue;
             }
-            Some(inspected)
-        } else {
-            None
-        };
+            gem = partial::lacks_a_gem(&inspected.output);
+            plain = Some(inspected);
+        }
         let groups = configured(root, chunk);
-        let mut all = all.filter(|_| groups.len() == 1);
-        for (config, group) in groups {
-            let mut inspected = match (partials.get(&config), all.take()) {
-                (None, Some(inspected)) => inspected,
-                (partial, _) => inspect(root, &group, partial)?,
-            };
-            if !inspected.whole
-                && partial::lacks_a_gem(&inspected.output)
-                && let Entry::Vacant(entry) = partials.entry(config.clone())
-            {
-                let second = inspect(root, &group, Some(entry.insert(Partial::new()?)))?;
-                if second.whole {
-                    inspected = second;
-                } else {
-                    inspected.output = second.output;
-                }
-            }
+        let parts: Vec<_> = match plain {
+            Some(plain) if groups.len() == 1 => vec![inspect_group(root, &all, Some(plain))],
+            _ => groups
+                .par_iter()
+                .map(|(_, group)| {
+                    let plain = (!gem).then(|| inspect(root, group, None)).transpose()?;
+                    inspect_group(root, group, plain)
+                })
+                .collect(),
+        };
+        for (config, part) in groups.into_keys().zip(parts) {
+            let (inspected, missing) = part?;
             linted.found.extend(inspected.found);
-            if !inspected.whole {
-                let reason = failure(root, &inspected.output);
-                let Some(config) = config else {
-                    bail!("rubocop {reason}");
-                };
-                _ = broken.entry(config).or_insert(reason);
+            let reason = if inspected.whole {
+                missing.map(|missing| missing.reason(root))
+            } else {
+                Some(failure(root, &inspected.output))
+            };
+            if let Some(reason) = reason {
+                _ = reasons.entry(config).or_insert(reason);
             }
         }
     }
-    for (config, partial) in partials {
+    if let (1, Some(reason)) = (reasons.len(), reasons.get(&None))
+        && linted.found.is_empty()
+    {
+        bail!("rubocop {reason}");
+    }
+    let mut configs: BTreeMap<String, Vec<String>> = BTreeMap::new();
+    for (config, reason) in reasons {
         let config = config.unwrap_or_else(|| "your RuboCop config".to_owned());
-        if let Some(missing) = partial.missing() {
-            let reason = missing.reason(root, &config);
-            _ = broken.entry(config).or_insert(reason);
-        }
+        configs.entry(reason).or_default().push(config);
     }
     linted
         .failed
-        .extend(broken.into_iter().map(|(path, reason)| FileFailure {
+        .extend(configs.into_iter().map(|(reason, configs)| FileFailure {
             tool: Linter::Rubocop.tool(),
-            path,
+            path: configs.join(", "),
             reason,
         }));
     Ok(linted)

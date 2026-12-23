@@ -40,6 +40,26 @@ struct Package {
     name: String,
     manifest_path: PathBuf,
     targets: Vec<Target>,
+    features: BTreeMap<String, Vec<String>>,
+}
+
+impl Package {
+    fn default_features(&self) -> BTreeSet<&str> {
+        let mut on = BTreeSet::new();
+        let mut next = vec!["default"];
+        while let Some(feature) = next.pop() {
+            if on.insert(feature) {
+                next.extend(
+                    self.features
+                        .get(feature)
+                        .into_iter()
+                        .flatten()
+                        .map(|on| &**on),
+                );
+            }
+        }
+        on
+    }
 }
 
 #[derive(Deserialize)]
@@ -50,6 +70,8 @@ struct Target {
     test: bool,
     #[serde(default, rename = "required-features")]
     required_features: Vec<String>,
+    #[serde(default)]
+    src_path: PathBuf,
 }
 
 impl Target {
@@ -99,11 +121,16 @@ impl Built {
         ))
     }
 
-    fn covers(&self, package: &Package) -> bool {
+    fn covers(&self, package: &Package, needs: impl Fn(&Target) -> bool) -> bool {
+        let on = package.default_features();
         package
             .targets
             .iter()
-            .filter(|target| target.kind() != "custom-build" && target.required_features.is_empty())
+            .filter(|target| target.kind() != "custom-build" && needs(target))
+            .filter(|target| {
+                let mut needed = target.required_features.iter();
+                needed.all(|feature| on.contains(&**feature))
+            })
             .all(|target| {
                 let plain = self.holds(package, target, false);
                 let tests = self.holds(package, target, true);
@@ -116,20 +143,57 @@ impl Built {
     }
 }
 
+pub(super) struct Left {
+    pub(super) asked: Vec<String>,
+    pub(super) others: bool,
+}
+
+#[derive(Default)]
+struct Asked {
+    loose: bool,
+    files: BTreeSet<PathBuf>,
+    by_home: BTreeMap<PathBuf, Vec<PathBuf>>,
+}
+
+fn real(path: &Path) -> PathBuf {
+    dunce::canonicalize(path).unwrap_or_else(|_| path.to_path_buf())
+}
+
+fn needs(dir: &Path, package: &Package, asked: &Asked) -> Vec<bool> {
+    let homely = asked.by_home.get(dir).map_or(&[][..], Vec::as_slice);
+    let mut held = vec![false; homely.len()];
+    let mut needed = Vec::with_capacity(package.targets.len());
+    for target in &package.targets {
+        let source = real(&target.src_path);
+        let folder = source.parent().unwrap_or(&source);
+        let mut is_needed = asked.loose || asked.files.contains(&source);
+        for (file, held) in homely.iter().zip(&mut held) {
+            if file.starts_with(folder) {
+                is_needed = true;
+                *held = true;
+            }
+        }
+        needed.push(is_needed);
+    }
+    if held.contains(&false) {
+        needed.fill(true);
+    }
+    needed
+}
+
 pub(super) fn crates(
     cargo: &Path,
     workspace: &Path,
     online: bool,
     built: &Built,
     files: impl Iterator<Item = PathBuf>,
-) -> Option<Vec<String>> {
+) -> Option<Left> {
     let output = super::cargo(cargo, online)
         .args(["metadata", "--no-deps", "--format-version", "1"])
         .current_dir(workspace)
         .output()
         .ok()?;
     let metadata: Metadata = serde_json::from_slice(&output.stdout).ok()?;
-    let real = |path: &Path| dunce::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
     let base = real(workspace);
     let packages: BTreeMap<PathBuf, &Package> = metadata
         .packages
@@ -139,31 +203,44 @@ pub(super) fn crates(
             (real(dir), package)
         })
         .collect();
-    let folders: BTreeSet<PathBuf> = files
-        .filter_map(|file| file.parent().map(Path::to_path_buf))
-        .collect();
-    let asked: BTreeSet<&Path> = folders
+    let sources: BTreeSet<PathBuf> = metadata
+        .packages
         .iter()
-        .map(|folder| real(folder))
-        .filter_map(|folder| {
-            let above = folder.ancestors().find(|dir| packages.contains_key(*dir))?;
-            packages.get_key_value(above).map(|(dir, _)| dir.as_path())
-        })
+        .flat_map(|package| &package.targets)
+        .map(|target| real(&target.src_path))
         .collect();
-    let mut names: Vec<String> = packages
-        .iter()
-        .filter(|(dir, _)| asked.is_empty() || asked.contains(dir.as_path()))
-        .filter(|(_, package)| !built.covers(package))
-        .map(|(dir, package)| match dir.strip_prefix(&base) {
+    let mut wanted = Asked::default();
+    for file in files {
+        let file = real(&file);
+        let home = super::manifest(&file).and_then(|manifest| Some(manifest.parent()?.to_owned()));
+        match home.filter(|home| *home != base || packages.contains_key(home)) {
+            Some(home) => wanted.by_home.entry(home).or_default().push(file.clone()),
+            None => wanted.loose |= !sources.contains(&file),
+        }
+        _ = wanted.files.insert(file);
+    }
+    let mut asked = Vec::new();
+    let mut others = false;
+    for (dir, package) in &packages {
+        let needed = needs(dir, package, &wanted);
+        let is_needed = |target: &Target| {
+            let mut targets = package.targets.iter().zip(&needed);
+            targets.any(|(known, needed)| *needed && std::ptr::eq(known, target))
+        };
+        if built.covers(package, is_needed) {
+            others |= !built.covers(package, |_| true);
+            continue;
+        }
+        asked.push(match dir.strip_prefix(&base) {
             Ok(rel) if !rel.as_os_str().is_empty() && !rel.ends_with(&package.name) => {
                 let rel = rel.to_string_lossy().replace('\\', "/");
                 format!("{} ({rel})", package.name)
             }
             _ => package.name.clone(),
-        })
-        .collect();
-    names.sort_unstable();
-    Some(names)
+        });
+    }
+    asked.sort_unstable();
+    Some(Left { asked, others })
 }
 
 pub(super) fn cargo_offline(command: &mut Command) {
