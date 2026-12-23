@@ -227,6 +227,12 @@ const junit = `<?xml version="1.0" encoding="UTF-8"?>
     because rasp cannot know what it reads. Add <code>inputs</code>, or{" "}
     <code>cache = true</code> to hash every file in the task's directory.
   </p>
+  <p>
+    A <code>lint</code> step, or a <code>run</code> command with{" "}
+    <code>rasp</code> in it, whose inputs have Terraform or Protocol Buffers
+    files also hashes all such files of the project, because a change in one
+    folder can break another.
+  </p>
 
   <h2>Connect tasks into a pipeline</h2>
   <p>

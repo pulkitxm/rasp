@@ -64,8 +64,9 @@ The corpus has 240 Terraform and 248 Protobuf repositories. Another run of the s
 - Breaking changes in files that were not chosen are one note with the number of changes and the first place.
 - A file that git ignores now, or that a sparse checkout leaves out, is not a deleted file.
 - When the commit has no `.proto` files in the folder of the project, no change is reported, and a note says so. buf stops with an error.
+- A folder outside of the current project, as in `rasp lint ../other`, is compared in its own git repository. The nearest folder with `.git`, or else the highest one with a `buf.yaml`, is its project. A link in the project to a file outside is linted where the link is.
 - A change or a deleted file is an error only when the file or a folder around it was chosen. `--staged`, `--changed` and `--affected` choose the files that git names as deleted.
-- git runs without a network connection and without the programs that a repository can name in its configuration, and does not read a bare repository inside another one. A clone that leaves out old files, such as one with `--filter`, fails with the command that gets them.
+- To read the commit, git runs without a network connection and without the programs that a repository can name in its configuration, and does not read a bare repository inside another one. A clone that leaves out old files, such as one with `--filter`, fails with the command that gets them.
 - buf stops at a module with its own copy of a file of `google/protobuf`, with "has a name conflict", and at message sets. rasp compares such modules.
 - When more than 100 enum values with one number change their names, the message has the first 100.
 
@@ -316,13 +317,14 @@ The 79 findings of the first four rules were read one by one, and so were 300 of
 - Attributes of resources and data sources, because rasp has no provider schemas.
 - A call with a `_` block, and everything that depends on an unknown value.
 - A folder that is only a part of a module: examples in the documentation of a provider, folders with linked files, names that a folder above declares, and a kind of name of which the folder declares nothing. A folder that a local module of the project calls is always checked.
+- A key that is not a number, such as `module.net["id"]` or `aws_x.y[var.key]`, after something without `count` and `for_each`: it can be the name of an attribute. A plain text after a resource, such as `aws_x.y["id"]`, is an error in terraform and in rasp.
 - An argument that the module does not have, when an override file changes the same call. terraform accepts it too.
 - `terraform validate` finds more in these places: attributes inside a `for` over a known list, `tolist(null)`, lists of objects with `optional(any)` attributes of different types, attributes of the results of functions such as `merge`, `one`, `values`, `element`, `lookup`, `jsondecode` and `nonsensitive`, conversions of unknown values inside `tomap` and `toset`, and names in `depends_on` of a `.tf.json` file.
 - `unused-output` stays silent for a module that is read as a whole, called only from examples or tests, named in a script or another file of the project, or called from a place that rasp cannot read. When one module source in the project is not known, both optional rules report nothing.
 
 ### Fix
 
-`rasp lint --fix` removes a local value that `terraform_unused_declarations` reports. It does so only when the value stands alone on its lines, has no comment in it, beside it or directly above it, is declared once in a `.tf` file, and is not named as `local.<name>` in another file of the git repository that could be put into the folder. rasp then checks again, because the next value can now be unused. An empty `locals` block stays. No other rule has a fix: the right name or value is not certain.
+`rasp lint --fix` removes a local value that `terraform_unused_declarations` reports. It does so only when the value stands alone on its lines, has no comment in it, beside it or directly above it, is declared once in a `.tf` file, is in the current project, and is not named as `local.<name>` in another file of the git repository that could be put into the folder: Terraform, OpenTofu, Terragrunt and test files, and templates. A file of more than 4 MB that rasp cannot search keeps all of them. A folder that declares the same name itself does not count. rasp then checks again, because the next value can now be unused. An empty `locals` block stays. No other rule has a fix: the right name or value is not certain.
 
 On copies of the 252 repositories `--fix` removed lines at 361 places in 232 files. Everything else in the files was byte for byte the same, and a second run changed nothing.
 

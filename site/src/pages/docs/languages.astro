@@ -374,7 +374,7 @@ const sections: Section[] = [
       {
         code: "main.tf:3:3: error [terraform/unknown-argument] the module `./modules/net` has no variable `nmae`. Did you mean `name`?",
       },
-      "`rasp lint --fix` removes unused local values. It leaves one with a comment beside or directly above it, and changes nothing else in the file. `# rasp-ignore terraform/<rule>` and `# tflint-ignore: terraform/<rule>` silence a rule of rasp on a line.",
+      "`rasp lint --fix` removes unused local values. It leaves one with a comment beside or directly above it, one that another folder of the git repository may use, and everything outside the current project. It changes nothing else in the file. `# rasp-ignore terraform/<rule>` and `# tflint-ignore: terraform/<rule>` silence a rule of rasp on a line.",
     ],
   },
   {
