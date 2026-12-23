@@ -9802,7 +9802,7 @@ q
 
 @@ Style/RedundantParentheses
 def m; q; <<~H; end
-	h #{(a)}
+  h #{(a)}
   \tb
 H
 
