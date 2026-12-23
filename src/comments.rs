@@ -395,9 +395,9 @@ impl Lexer<'_> {
             Literals::Python => hole_string(bytes, i, Hole::Python)
                 .or_else(|| triple_string(bytes, i, Fence::Escaped)),
             Literals::Kotlin => hole_string(bytes, i, Hole::Kotlin),
-            Literals::Swift => {
-                raw_swift_string(bytes, i).or_else(|| hole_string(bytes, i, Hole::Swift))
-            }
+            Literals::Swift => raw_swift_string(bytes, i)
+                .or_else(|| swift_regex(bytes, i, self.last))
+                .or_else(|| hole_string(bytes, i, Hole::Swift)),
             Literals::Css => bare_url(bytes, i),
             Literals::Cpp => cpp_raw_string(bytes, i),
             Literals::CSharp => verbatim_string(bytes, i)
@@ -702,6 +702,38 @@ fn skip_format(bytes: &[u8], from: usize, depth: usize) -> usize {
         }
     }
     bytes.len()
+}
+
+fn swift_regex(bytes: &[u8], start: usize, last: Option<usize>) -> Option<usize> {
+    let rest = bytes.get(start..)?;
+    let hashes = rest.iter().take_while(|byte| **byte == b'#').count();
+    let is_after_hash = start > 0 && bytes.get(start - 1) == Some(&b'#');
+    if rest.get(hashes) != Some(&b'/') || is_after_hash {
+        return None;
+    }
+    let body = start + hashes + 1;
+    let line_end = position(bytes, body, b"\n").unwrap_or(bytes.len());
+    let line = bytes.get(body..line_end)?;
+    let spans_lines = hashes > 0 && line.trim_ascii().is_empty();
+    let limit = if spans_lines { bytes.len() } else { line_end };
+    let mut i = body;
+    let end = loop {
+        let byte = *bytes.get(..limit)?.get(i)?;
+        if byte == b'\\' {
+            i += 2;
+            continue;
+        }
+        let closing = bytes.get(i + 1..i + 1 + hashes);
+        if byte == b'/' && closing.is_some_and(|marks| marks.iter().all(|mark| *mark == b'#')) {
+            break i + 1 + hashes;
+        }
+        i += 1;
+    };
+    let is_plain = hashes == 0;
+    let found = bytes.get(body..i)?;
+    let holds_a_quote = found.contains(&b'"');
+    let is_padded = found.first().is_none_or(u8::is_ascii_whitespace);
+    (!is_plain || (holds_a_quote && !is_padded && starts_regex(bytes, start, last))).then_some(end)
 }
 
 fn raw_swift_string(bytes: &[u8], start: usize) -> Option<usize> {
@@ -1012,6 +1044,25 @@ mod tests {
             assert!(text.ends_with(&format!("{} ;", found[0])), "{found:?}");
         }
         assert_eq!(strings("x = \"{\" + \"}\"", Lang::Python).len(), 2);
+    }
+
+    #[test]
+    fn a_swift_regex_may_hold_quotes() {
+        for (text, comments) in [
+            ("let r = /\"/ // c\n", vec!["// c"]),
+            ("let r = #/\"\"\"/# // c\n", vec!["// c"]),
+            ("let r = ##/\"/#\"/## // c\n", vec!["// c"]),
+            ("let r = #/\n \" // no\n/# // c\n", vec!["// c"]),
+            ("f(1, /) // c \" /\n", vec!["// c \" /"]),
+            ("let a = b / 2 // \"c\" / d\n", vec!["// \"c\" / d"]),
+        ] {
+            let found: Vec<_> = lex(text, Lang::Swift)
+                .comments
+                .into_iter()
+                .map(|comment| comment.body)
+                .collect();
+            assert_eq!(found, comments, "{text}");
+        }
     }
 
     #[test]

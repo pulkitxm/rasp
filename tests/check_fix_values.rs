@@ -198,3 +198,19 @@ fn prose_comments_and_stray_characters_in_code_are_fixed() {
         assert_eq!(fixed(name, before).0, after, "{name}");
     }
 }
+
+#[test]
+fn many_findings_on_one_long_line_are_fixed_in_linear_time() {
+    let words = 20_000;
+    let started = std::time::Instant::now();
+    let (text, _) = fixed(
+        "a.js",
+        &format!("/* {}*/\n", "word \u{2014} word ".repeat(words)),
+    );
+    assert_eq!(text, format!("/* {}*/\n", "word, word ".repeat(words)));
+    assert!(
+        started.elapsed().as_secs() < 60,
+        "took {:?}",
+        started.elapsed()
+    );
+}

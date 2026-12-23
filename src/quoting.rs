@@ -204,7 +204,7 @@ static HEREDOC: LazyLock<Option<Regex>> = LazyLock::new(|| {
 });
 
 static RUBY_HEREDOC: LazyLock<Option<Regex>> = LazyLock::new(|| {
-    Regex::new(r#"^<<([-~]?)(?:'([^'\n]+)'|"([^"\n]+)"|`([^`\n]+)`|([\p{L}_][\p{L}\p{N}_]*))"#).ok()
+    Regex::new(r#"^<<([-~]?)(?:'([^'\n]*)'|"([^"\n]*)"|`([^`\n]+)`|([\p{L}_][\p{L}\p{N}_]*))"#).ok()
 });
 
 static SHELL_HEREDOC: LazyLock<Option<Regex>> = LazyLock::new(|| {
@@ -453,7 +453,10 @@ impl<'a> Scanner<'a> {
             .count();
         let open = at + 1 + letters;
         (letters > 0 && !self.starts(open, "\"\"\"") && !self.starts(open, "'''"))
-            .then(|| self.delimited(at, open, b"([{<|/\"'"))
+            .then(|| {
+                let interpolates = self.bytes.get(at + 1).is_some_and(u8::is_ascii_lowercase);
+                self.delimited(at, open, b"([{<|/\"'", interpolates)
+            })
             .flatten()
     }
 
@@ -484,6 +487,7 @@ impl<'a> Scanner<'a> {
                 });
                 Some(end)
             }
+            b'`' if self.names_a_method(at) => Some(at + 1),
             b'?' if self.is_operand(at) => {
                 let next = next.filter(|byte| !byte.is_ascii_whitespace())?;
                 let width = if next == b'\\' { 3 } else { 2 };
@@ -500,6 +504,19 @@ impl<'a> Scanner<'a> {
             b'%' if self.is_operand(at) => self.percent_literal(at),
             _ => None,
         }
+    }
+
+    fn names_a_method(&self, at: usize) -> bool {
+        let before = self.bytes.get(..at).unwrap_or(&[]);
+        let is_defined = before
+            .trim_ascii_end()
+            .strip_suffix(b"def")
+            .is_some_and(|rest| {
+                before.ends_with(b" ") && rest.last().is_none_or(u8::is_ascii_whitespace)
+            });
+        let is_called = before.ends_with(b".") && !before.ends_with(b"..");
+        let is_symbol = before.ends_with(b":") && !before.ends_with(b"::");
+        is_defined || is_called || is_symbol
     }
 
     fn ruby_regex(&mut self, at: usize) -> Option<usize> {
@@ -521,10 +538,16 @@ impl<'a> Scanner<'a> {
         } else {
             (at + 1, &b"([{<|!"[..])
         };
-        self.delimited(at, open_at, delimiters)
+        self.delimited(at, open_at, delimiters, !b"qwis".contains(&kind))
     }
 
-    fn delimited(&mut self, at: usize, open_at: usize, delimiters: &[u8]) -> Option<usize> {
+    fn delimited(
+        &mut self,
+        at: usize,
+        open_at: usize,
+        delimiters: &[u8],
+        interpolates: bool,
+    ) -> Option<usize> {
         let open = *self
             .bytes
             .get(open_at)
@@ -537,8 +560,13 @@ impl<'a> Scanner<'a> {
             _ => open,
         };
         let mut nested = 0_usize;
+        let mut segment = at;
         let mut i = open_at + 1;
         while let Some(&byte) = self.bytes.get(i) {
+            if interpolates && byte == b'#' && self.starts(i, "#{") && self.depth < DEEPEST {
+                (segment, i) = self.hole(segment, i);
+                continue;
+            }
             if byte == b'\\' {
                 i += 1;
             } else if byte == close {
@@ -552,7 +580,7 @@ impl<'a> Scanner<'a> {
             i += 1;
         }
         let end = (i + 1).min(self.bytes.len());
-        self.found.strings.push((at, end));
+        self.found.strings.push((segment, end));
         Some(end)
     }
 
@@ -646,6 +674,29 @@ impl<'a> Scanner<'a> {
         Some(find(comment, at, b"?>").unwrap_or(line))
     }
 
+    fn hole(&mut self, segment: usize, at: usize) -> (usize, usize) {
+        let grammar = self.grammar;
+        let Some(inner) = grammar
+            .interpolation
+            .iter()
+            .find(|inner| self.starts(at, inner.open))
+        else {
+            return (segment, at + 1);
+        };
+        let start = at + inner.open.len();
+        self.found.strings.push((segment, start));
+        self.depth += 1;
+        self.last = Some(start - 1);
+        let waiting = std::mem::take(&mut self.heredocs);
+        let end = self.code(start, Some(inner));
+        let pending = std::mem::replace(&mut self.heredocs, waiting);
+        if grammar.dialect == Some(Dialect::Ruby) {
+            self.heredocs.extend(pending);
+        }
+        self.depth -= 1;
+        (end.saturating_sub(1), end)
+    }
+
     fn string(&mut self, start: usize, quote: Quote) -> usize {
         let mut segment = start;
         let mut i = start + quote.open.len();
@@ -712,25 +763,8 @@ impl<'a> Scanner<'a> {
                 i = self.expansion(i, false);
                 continue;
             }
-            if quote.interpolates
-                && self.depth < DEEPEST
-                && let Some(inner) = self
-                    .grammar
-                    .interpolation
-                    .iter()
-                    .find(|inner| self.starts(i, inner.open))
-            {
-                self.found.strings.push((segment, i + inner.open.len()));
-                self.depth += 1;
-                self.last = Some(i + inner.open.len() - 1);
-                let waiting = std::mem::take(&mut self.heredocs);
-                i = self.code(i + inner.open.len(), Some(inner));
-                let pending = std::mem::replace(&mut self.heredocs, waiting);
-                if self.grammar.dialect == Some(Dialect::Ruby) {
-                    self.heredocs.extend(pending);
-                }
-                self.depth -= 1;
-                segment = i.saturating_sub(1);
+            if quote.interpolates && self.depth < DEEPEST {
+                (segment, i) = self.hole(segment, i);
                 continue;
             }
             i += 1;
@@ -952,6 +986,27 @@ mod tests {
         ] {
             let text = format!("{text} # d\n# e\n");
             assert_eq!(comments(&text, Lang::Ruby), ["# d", "# e"], "{text}");
+        }
+    }
+
+    #[test]
+    fn ruby_reads_an_empty_heredoc_name_a_backtick_method_and_a_hole_in_a_percent_literal() {
+        for text in [
+            "a = <<\"\"\nx\n\n# c\n",
+            "a = <<~''\n x\n \n# c\n",
+            "def `(c)\nend\na = `x\n` # c\n",
+            "def self.`(c)\nend\na = `x\n` # c\n",
+            "s = :`\na = `x\n` # c\n",
+            "a = %(x #{\")\"} y\n) # c\n",
+            "a = %w(x #{ y\n) # c\n",
+        ] {
+            assert_eq!(comments(text, Lang::Ruby), ["# c"], "{text}");
+            assert!(
+                strings(text, Lang::Ruby)
+                    .iter()
+                    .any(|found| found.contains(['x', 'y'])),
+                "{text}"
+            );
         }
     }
 

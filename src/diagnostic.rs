@@ -141,6 +141,16 @@ impl LineIndex {
         (line + 1, column)
     }
 
+    pub(crate) fn walk<'a>(&'a self, text: &'a str) -> Walk<'a> {
+        Walk {
+            index: self,
+            text,
+            line: usize::MAX,
+            offset: 0,
+            column: 1,
+        }
+    }
+
     pub(crate) fn line_text<'text>(&self, text: &'text str, line: usize) -> &'text str {
         let start = self
             .starts
@@ -152,6 +162,32 @@ impl LineIndex {
             .get(line)
             .map_or(text.len(), |next| next.saturating_sub(1));
         text.get(start..end).unwrap_or("").trim_end_matches('\r')
+    }
+}
+
+pub(crate) struct Walk<'a> {
+    index: &'a LineIndex,
+    text: &'a str,
+    line: usize,
+    offset: usize,
+    column: usize,
+}
+
+impl Walk<'_> {
+    pub(crate) fn position(&mut self, offset: usize) -> (usize, usize) {
+        let line = self.index.line_of(offset);
+        let (from, column) = if line == self.line && self.offset <= offset {
+            (self.offset, self.column)
+        } else {
+            (self.index.starts.get(line).copied().unwrap_or(0), 1)
+        };
+        let Some(between) = self.text.get(from..offset) else {
+            return self.index.position(self.text, offset);
+        };
+        self.line = line;
+        self.offset = offset;
+        self.column = column + between.chars().count();
+        (line + 1, self.column)
     }
 }
 
@@ -206,6 +242,24 @@ mod tests {
                 expected[..2].iter().rev().cloned().chain(tail).collect();
             order.sort();
             assert_eq!(order, expected);
+        }
+    }
+
+    #[test]
+    fn a_walk_finds_the_same_places_in_any_order() {
+        let text = "a\u{2014}b\u{1F600}c\r\n\n\u{E9}d\ne";
+        let index = LineIndex::new(text);
+        for first in 0..=text.len() + 1 {
+            for second in 0..=text.len() + 1 {
+                let mut walk = index.walk(text);
+                for at in [first, second, first] {
+                    assert_eq!(
+                        walk.position(at),
+                        index.position(text, at),
+                        "{first} {second}"
+                    );
+                }
+            }
         }
     }
 

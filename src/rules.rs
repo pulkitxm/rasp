@@ -358,11 +358,19 @@ const EM_DASH: &str = "\u{2014}";
 fn between_words(text: &str, from: usize, start: usize, end: usize) -> bool {
     const QUOTES: [char; 5] = ['"', '\'', '`', '(', ')'];
     let before = text.get(from..start).unwrap_or("");
-    let before = before.rsplit(['\n', '|']).next().unwrap_or("");
     let after = text.get(end..).unwrap_or("");
-    let after = after.split(['\n', '|']).next().unwrap_or("");
+    let is_inside = |c: &char| !matches!(c, '\n' | '|');
     let quoted = before.ends_with(QUOTES) && after.starts_with(QUOTES);
-    !quoted && before.contains(char::is_alphanumeric) && after.contains(char::is_alphanumeric)
+    !quoted
+        && before
+            .chars()
+            .rev()
+            .take_while(is_inside)
+            .any(char::is_alphanumeric)
+        && after
+            .chars()
+            .take_while(is_inside)
+            .any(char::is_alphanumeric)
 }
 
 pub(crate) fn no_em_dash(ctx: &FileCtx<'_>, out: &mut Vec<Finding>) {
