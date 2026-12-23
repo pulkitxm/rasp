@@ -105,7 +105,8 @@ pub(super) fn modifier_order(file: &File<'_>, found: &mut Vec<Finding>) {
                     break;
                 }
                 (Part::Word(at, rank), Some(before)) if rank < before => {
-                    let (word, other) = (ORDER[rank], ORDER[before]);
+                    let [word, other] =
+                        [rank, before].map(|rank| ORDER.get(rank).copied().unwrap_or_default());
                     let message = format!("Put the modifier `{word}` before `{other}`");
                     found.push(file.token_finding("ModifierOrder", at, message));
                     break;

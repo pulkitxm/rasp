@@ -1,4 +1,5 @@
 use super::type_anchor;
+use crate::arena::Arena;
 use crate::ast::{Data, Flags, Id, Variable};
 use crate::lint::{File, Finding};
 use crate::token::TokenKind;
@@ -76,8 +77,8 @@ fn receiver(file: &File<'_>, id: Id) -> Option<String> {
 struct Statements<'f, 's> {
     file: &'f File<'s>,
     ids: &'f [Id],
-    counted: Vec<usize>,
-    breaks: Vec<usize>,
+    counted: Arena<usize>,
+    breaks: Arena<usize>,
     receivers: Option<Vec<(Option<String>, usize)>>,
 }
 
@@ -102,8 +103,8 @@ impl<'f, 's> Statements<'f, 's> {
         Self {
             file,
             ids,
-            counted,
-            breaks,
+            counted: counted.into(),
+            breaks: breaks.into(),
             receivers: None,
         }
     }
@@ -128,8 +129,11 @@ impl<'f, 's> Statements<'f, 's> {
             return false;
         }
         let (first, last) = (self.counted[own], self.counted[user]);
-        let is_variable = matches!(self.file.data(self.ids[user]), Data::Variable(_));
-        let used_by = receiver(self.file, self.ids[user]);
+        let Some(&user_id) = self.ids.get(user) else {
+            return false;
+        };
+        let is_variable = matches!(self.file.data(user_id), Data::Variable(_));
+        let used_by = receiver(self.file, user_id);
         match self.receivers().get(last.saturating_sub(1)) {
             Some((Some(receiver), start)) => {
                 *start <= first && (is_variable || used_by.as_ref() == Some(receiver))

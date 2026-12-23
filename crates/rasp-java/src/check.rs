@@ -2,6 +2,7 @@ use std::borrow::Cow;
 
 use crate::lexer::lex;
 use crate::literal::{string_value, text_block_value};
+use crate::text::span;
 use crate::token::{Keyword, Lexed, SyntaxError, TokenKind};
 
 #[derive(Debug, PartialEq, Eq)]
@@ -55,9 +56,10 @@ impl<'s> Reader<'s, '_> {
 
     fn text(&self, at: usize) -> &'s str {
         let source = self.source;
-        self.lexed.tokens.get(at).map_or("", |token| {
-            &source[token.start as usize..token.end as usize]
-        })
+        self.lexed
+            .tokens
+            .get(at)
+            .map_or("", |token| span(source, token.start, token.end))
     }
 
     fn take_comments(&mut self, end: u32) {
@@ -66,7 +68,7 @@ impl<'s> Reader<'s, '_> {
             && comment.start < end
         {
             self.next_comment += 1;
-            let text = words(&self.source[comment.start as usize..comment.end as usize]);
+            let text = words(span(self.source, comment.start, comment.end));
             if comment.start < self.header_end {
                 self.outline.header.push_str(&text);
                 continue;
@@ -83,8 +85,8 @@ impl<'s> Reader<'s, '_> {
     }
 
     fn read(mut self) -> Outline<'s> {
-        while self.at < self.lexed.tokens.len() {
-            self.take_comments(self.lexed.tokens[self.at].start);
+        while let Some(start) = self.lexed.tokens.get(self.at).map(|token| token.start) {
+            self.take_comments(start);
             self.item();
         }
         self.take_comments(u32::MAX);
@@ -116,7 +118,7 @@ impl<'s> Reader<'s, '_> {
     fn push_code(&mut self) {
         let text = self.text(self.at);
         if text.bytes().all(|byte| byte == b'>') {
-            let halves = (0..text.len()).map(|at| Item::Code(&text[at..=at]));
+            let halves = text.split_inclusive('>').map(Item::Code);
             self.outline.items.extend(halves);
         } else {
             self.outline.items.push(Item::Code(text));
@@ -182,16 +184,14 @@ impl<'s> Reader<'s, '_> {
 
     fn string(&mut self) {
         let literal = self.text(self.at);
-        let mut value = string_value(&literal[1..literal.len() - 1]);
+        let mut value = string_value(unquoted(literal));
         self.at += 1;
         while self.text(self.at) == "+"
             && self.kind(self.at + 1) == TokenKind::StringLiteral
             && self.kind(self.at + 2) != TokenKind::Dot
         {
             let literal = self.text(self.at + 1);
-            value
-                .to_mut()
-                .push_str(&string_value(&literal[1..literal.len() - 1]));
+            value.to_mut().push_str(&string_value(unquoted(literal)));
             self.at += 2;
         }
         self.outline.items.push(Item::Text(value));
@@ -218,6 +218,13 @@ impl<'s> Reader<'s, '_> {
         run.sort_unstable();
         self.outline.items.push(Item::Modifiers(run));
     }
+}
+
+fn unquoted(literal: &str) -> &str {
+    literal
+        .strip_prefix('"')
+        .and_then(|rest| rest.strip_suffix('"'))
+        .unwrap_or(literal)
 }
 
 fn outline<'s>(source: &'s str, lexed: &Lexed) -> Outline<'s> {
@@ -247,8 +254,9 @@ fn header_end(lexed: &Lexed) -> u32 {
                     .find(|token| token.kind != TokenKind::Semicolon)
             },
             |at| {
-                tokens[at..]
+                tokens
                     .iter()
+                    .skip(at)
                     .skip_while(|token| token.kind != TokenKind::Semicolon)
                     .find(|token| token.kind != TokenKind::Semicolon)
             },
@@ -273,15 +281,17 @@ fn words(comment: &str) -> String {
     let mut rest = comment;
     let is_markdown = comment.starts_with("///");
     let is_doc = comment.starts_with("/**");
-    while let Some(c) = rest.chars().next() {
-        if let Some(end) = tag_end(rest, &LAYOUT_TAGS) {
+    loop {
+        let mut chars = rest.chars();
+        let Some(c) = chars.next() else { break };
+        if let Some((_, after)) = split_after(rest, tag_end(rest, &LAYOUT_TAGS)) {
             out.push(' ');
-            rest = &rest[end..];
+            rest = after;
             continue;
         }
-        if let Some(end) = tag_end(rest, &["br"]).filter(|_| is_doc) {
+        if let Some((_, after)) = split_after(rest, tag_end(rest, &["br"]).filter(|_| is_doc)) {
             out.push_str("<br>");
-            rest = &rest[end..];
+            rest = after;
             continue;
         }
         if c <= ' ' || matches!(c, '/' | '*') {
@@ -289,15 +299,19 @@ fn words(comment: &str) -> String {
         } else if !(is_markdown && c == '>') {
             out.push(c);
         }
-        rest = &rest[c.len_utf8()..];
+        rest = chars.as_str();
     }
     out
+}
+
+fn split_after(text: &str, end: Option<usize>) -> Option<(&str, &str)> {
+    text.split_at_checked(end?)
 }
 
 fn tag_end(text: &str, names: &[&str]) -> Option<usize> {
     let tag = text.strip_prefix('<')?;
     let tag = tag.strip_prefix('/').unwrap_or(tag);
-    let name = &tag[..tag.find(|c: char| !c.is_ascii_alphanumeric())?];
+    let (name, _) = tag.split_at_checked(tag.find(|c: char| !c.is_ascii_alphanumeric())?)?;
     names
         .iter()
         .any(|known| name.eq_ignore_ascii_case(known))

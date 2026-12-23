@@ -11,7 +11,13 @@ pub(super) fn build(options: &mut Options<'_>) -> Check {
     let errors = options.number("errorLimit", 100);
     let duplicates = match options.given("duplicateLimit").map(str::trim) {
         None => None,
-        Some(text) if text.starts_with('-') && text[1..].parse::<usize>().is_ok() => None,
+        Some(text)
+            if text
+                .strip_prefix('-')
+                .is_some_and(|rest| rest.parse::<usize>().is_ok()) =>
+        {
+            None
+        }
         Some(_) => Some(options.number("duplicateLimit", 0)),
     };
     let message = message(options, "The text breaks the rule for the pattern");

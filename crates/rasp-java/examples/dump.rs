@@ -1,3 +1,4 @@
+#![expect(clippy::print_stdout, reason = "an example reports on standard output")]
 use std::fmt::Write as _;
 use std::time::Instant;
 
@@ -67,6 +68,10 @@ fn speed(path: &str) -> String {
         .map(|(ast, _)| ast.len())
         .sum();
     let parsing = started.elapsed();
+    #[expect(
+        clippy::cast_precision_loss,
+        reason = "a rate in megabytes per second needs no exactness"
+    )]
     let rate = |seconds: f64| bytes as f64 / 1e6 / seconds;
     format!(
         "{} files, {bytes} bytes, {nodes} nodes, lexer {:.0} MB/s, parser {:.0} MB/s\n",
@@ -85,9 +90,10 @@ fn identifiers() -> String {
                 .filter(move |c| {
                     let source = format!("{prefix}{c}");
                     rasp_java::lexer::lex(&source).is_ok_and(|lexed| {
-                        let first = &lexed.tokens[0];
-                        first.kind == rasp_java::token::TokenKind::Identifier
-                            && first.end as usize == source.len()
+                        lexed.tokens.first().is_some_and(|first| {
+                            first.kind == rasp_java::token::TokenKind::Identifier
+                                && first.end as usize == source.len()
+                        })
                     })
                 })
                 .map(move |c| format!("{place} {}\n", u32::from(c)))

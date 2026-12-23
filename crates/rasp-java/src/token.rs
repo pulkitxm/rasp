@@ -80,6 +80,16 @@ pub struct Lexed {
     pub comments: Vec<Comment>,
 }
 
+impl Lexed {
+    #[expect(
+        clippy::indexing_slicing,
+        reason = "the parser only records the index of a comment it read"
+    )]
+    pub(crate) fn comment(&self, index: u32) -> &Comment {
+        &self.comments[index as usize]
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SyntaxError {
     pub offset: u32,

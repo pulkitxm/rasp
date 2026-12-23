@@ -126,7 +126,7 @@ impl Checker<'_, '_> {
         };
         let first = place(&lines, self.line(start) + 1);
         let mut kept = vec![true; lines.len()];
-        kept[..first].fill(false);
+        kept.iter_mut().take(first).for_each(|keep| *keep = false);
         let mut head = first;
         let mut group = None;
         let follows_type_parameters = |id: &Id| {
@@ -154,11 +154,18 @@ impl Checker<'_, '_> {
             let is_kept = lines
                 .get(from)
                 .is_some_and(|token| self.line(token.start) == line)
-                && kept[from];
+                && kept.get(from) == Some(&true);
             if is_kept {
-                kept[from..after.min(lines.len() - 1)].fill(false);
+                let through = after.min(lines.len() - 1);
+                kept.iter_mut()
+                    .take(through)
+                    .skip(from)
+                    .for_each(|keep| *keep = false);
             } else {
-                kept[from..after].fill(false);
+                kept.iter_mut()
+                    .take(after)
+                    .skip(from)
+                    .for_each(|keep| *keep = false);
                 while kept.get(head) == Some(&false) {
                     head += 1;
                 }
@@ -342,10 +349,11 @@ impl Checker<'_, '_> {
         let mark = tokens
             .windows(2)
             .find(|pair| {
-                pair[0].kind == TokenKind::At
-                    && pair[1].kind == TokenKind::Keyword(Keyword::Interface)
+                matches!(pair, [at, next] if at.kind == TokenKind::At
+                    && next.kind == TokenKind::Keyword(Keyword::Interface))
             })
-            .map_or(start, |pair| pair[0].start);
+            .and_then(|pair| pair.first())
+            .map_or(start, |at| at.start);
         if mark != start {
             self.exact_first(start, levels);
         }

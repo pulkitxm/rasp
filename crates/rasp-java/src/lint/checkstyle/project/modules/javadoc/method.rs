@@ -229,7 +229,7 @@ impl Settings {
         let mut is_inherited = false;
         let mut returned = false;
         for (index, tag) in &tags {
-            let start = doc.nodes[*index].start;
+            let start = doc.node(*index).start;
             match tag {
                 Tag::Inherit => is_inherited = true,
                 Tag::Return if !returns => {

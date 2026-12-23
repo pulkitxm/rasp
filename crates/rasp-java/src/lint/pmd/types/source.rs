@@ -1,3 +1,4 @@
+use crate::arena::Arena;
 use std::cmp::Reverse;
 
 use super::model::{Map, access};
@@ -70,14 +71,14 @@ pub(super) struct Arity<'s> {
 pub(super) struct Source<'s> {
     pub package: String,
     pub imports: Vec<Import>,
-    pub position: Vec<u32>,
-    pub last: Vec<u32>,
-    pub frame: Vec<u32>,
-    pub role: Vec<Role>,
-    boundary: Vec<u32>,
-    names: Vec<bool>,
+    pub position: Arena<u32>,
+    pub last: Arena<u32>,
+    pub frame: Arena<u32>,
+    pub role: Arena<Role>,
+    boundary: Arena<u32>,
+    names: Arena<bool>,
     pub frames: Vec<Frame>,
-    pub classes: Vec<Declared>,
+    pub classes: Arena<Declared>,
     pub class_index: Map<Id, u32>,
     pub variables: Names<'s>,
     pub types: Names<'s>,
@@ -103,12 +104,12 @@ struct Collector<'a, 's> {
 pub(super) fn collect<'s>(file: &File<'s>) -> Source<'s> {
     let count = file.ast.len();
     let source = Source {
-        position: vec![0; count],
-        last: vec![0; count],
-        frame: vec![NONE; count],
-        role: vec![Role::Other; count],
-        boundary: vec![NONE; count],
-        names: vec![false; count],
+        position: vec![0; count].into(),
+        last: vec![0; count].into(),
+        frame: vec![NONE; count].into(),
+        role: vec![Role::Other; count].into(),
+        boundary: vec![NONE; count].into(),
+        names: vec![false; count].into(),
         frames: vec![Frame {
             kind: FrameKind::Unit,
             class: NONE,
@@ -135,17 +136,13 @@ pub(super) fn collect<'s>(file: &File<'s>) -> Source<'s> {
 
 fn nest(spans: &mut [Span]) {
     spans.sort_by_key(|span| (span.from, Reverse(span.to)));
-    let mut open: Vec<u32> = Vec::new();
-    for at in 0..spans.len() {
-        let from = spans[at].from;
-        while open
-            .last()
-            .is_some_and(|last| spans[*last as usize].to <= from)
-        {
+    let mut open: Vec<(u32, u32)> = Vec::new();
+    for (at, span) in spans.iter_mut().enumerate() {
+        while open.last().is_some_and(|&(_, to)| to <= span.from) {
             _ = open.pop();
         }
-        spans[at].outer = open.last().copied().unwrap_or(NONE);
-        open.push(u32::try_from(at).unwrap_or(NONE));
+        span.outer = open.last().map_or(NONE, |&(outer, _)| outer);
+        open.push((u32::try_from(at).unwrap_or(NONE), span.to));
     }
 }
 
@@ -201,7 +198,7 @@ pub(super) fn rank(file: &File<'_>, source: &Source<'_>, node: Id) -> Rank {
 
 impl<'s> Source<'s> {
     pub(super) fn boundary(&self, node: Id) -> Option<Id> {
-        let found = self.boundary.get(node.0 as usize).copied();
+        let found = self.boundary.find(node.0 as usize).copied();
         found.filter(|id| *id != NONE).map(Id)
     }
 
@@ -220,7 +217,7 @@ impl<'s> Source<'s> {
     }
 
     pub(super) fn is_name(&self, node: Id) -> bool {
-        self.names.get(node.0 as usize).copied().unwrap_or(false)
+        self.names.find(node.0 as usize).copied().unwrap_or(false)
     }
 
     pub(super) fn position(&self, node: Id) -> u32 {
@@ -366,12 +363,12 @@ pub(super) const fn reflect(flags: Flags) -> u32 {
         (Flags::STRICTFP, 0x800),
     ];
     let mut found = 0;
-    let mut at = 0;
-    while at < PAIRS.len() {
-        if flags.contains(PAIRS[at].0) {
-            found |= PAIRS[at].1;
+    let mut pairs: &[_] = &PAIRS;
+    while let [(flag, bits), rest @ ..] = pairs {
+        if flags.contains(*flag) {
+            found |= *bits;
         }
-        at += 1;
+        pairs = rest;
     }
     found
 }
@@ -817,7 +814,7 @@ impl<'s> Collector<'_, 's> {
         } else {
             class.name.to_owned()
         };
-        let owner = outer.and_then(|outer| self.source.classes.get(outer as usize));
+        let owner = outer.and_then(|outer| self.source.classes.find(outer as usize));
         let binary = match owner {
             Some(owner) => format!("{}${simple}", owner.binary),
             None if self.source.package.is_empty() => simple,

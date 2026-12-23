@@ -226,7 +226,7 @@ fn is_filled(text: &str) -> bool {
     let bytes = text.as_bytes();
     bytes
         .windows(2)
-        .any(|pair| pair[0] == b'$' && pair[1].is_ascii_digit())
+        .any(|pair| matches!(pair, [b'$', digit] if digit.is_ascii_digit()))
 }
 
 fn format(options: &mut Options<'_>, name: &'static str) -> Option<Format> {
@@ -765,7 +765,9 @@ impl Marked {
             })
             .collect();
         let marks = self.marks.iter();
-        let mut marks = marks.filter(|mark| named[mark.names]).peekable();
+        let mut marks = marks
+            .filter(|mark| named.get(mark.names) == Some(&true))
+            .peekable();
         while let Some(mark) = marks.next() {
             let end = match mark.end {
                 End::Next => marks.peek().map_or(LAST, |next| next.start),

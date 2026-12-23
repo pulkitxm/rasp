@@ -1,8 +1,10 @@
 /*! Ported from google-java-format 2.0.0 (Copyright Google Inc.), Apache License 2.0, modified: rewritten in Rust. See LICENSE-google-java-format. */
 
 use crate::Style;
+use crate::arena::Arena;
 use crate::edit::Replacement;
 use crate::input::{Tok, TokKind, build_toks};
+use crate::text::span;
 use crate::text::{is_guava_whitespace, is_identifier_start, line_separator};
 use crate::token::{Lexed, SyntaxError};
 use std::cmp::Ordering;
@@ -89,13 +91,13 @@ impl Import {
 
 struct Scanner<'s> {
     source: &'s str,
-    toks: Vec<Tok>,
+    toks: Arena<Tok>,
     at: usize,
 }
 
 impl<'s> Scanner<'s> {
     fn text_at(&self, at: usize) -> &'s str {
-        self.toks.get(at).map_or("", |tok| tok.text(self.source))
+        self.toks.find(at).map_or("", |tok| tok.text(self.source))
     }
 
     fn text(&self) -> &'s str {
@@ -110,7 +112,7 @@ impl<'s> Scanner<'s> {
     }
 
     fn is(&self, kind: TokKind) -> bool {
-        self.toks.get(self.at).is_some_and(|tok| tok.kind == kind)
+        self.toks.find(self.at).is_some_and(|tok| tok.kind == kind)
     }
 
     fn take(&mut self, kind: TokKind, out: &mut String) {
@@ -134,7 +136,7 @@ impl<'s> Scanner<'s> {
 
     fn error(&self, message: &str) -> SyntaxError {
         SyntaxError {
-            offset: self.toks.get(self.at).map_or(0, |tok| tok.start),
+            offset: self.toks.find(self.at).map_or(0, |tok| tok.start),
             message: message.to_owned(),
         }
     }
@@ -210,7 +212,7 @@ pub(crate) fn find(
 ) -> Result<Vec<Replacement>, SyntaxError> {
     let mut scanner = Scanner {
         source,
-        toks: build_toks(source, lexed),
+        toks: build_toks(source, lexed).into(),
         at: 0,
     };
     let Some(first) = scanner.find_import_or_class(0) else {
@@ -238,25 +240,27 @@ pub(crate) fn find(
     });
     let separator = line_separator(source);
     let mut text = String::new();
-    if start > 0 && !source[..start].ends_with(['\n', '\r']) {
+    if start > 0 && !span(source, 0, start).ends_with(['\n', '\r']) {
         text.push_str(separator);
         text.push_str(separator);
     }
-    for (at, import) in imports.iter().enumerate() {
-        if at > 0 && import.needs_blank_line_after(&imports[at - 1], style) {
+    let mut previous = None;
+    for import in &imports {
+        if previous.is_some_and(|previous| import.needs_blank_line_after(previous, style)) {
             text.push_str(separator);
         }
         import.write(&mut text, separator);
+        previous = Some(import);
     }
     let after = scanner.toks[after_last].start as usize;
     let end = source.len()
-        - source[after..]
+        - span(source, after, source.len())
             .trim_start_matches(is_guava_whitespace)
             .len();
     if end < source.len() {
         text.push_str(separator);
     }
-    if text == source[start..end] {
+    if text == span(source, start, end) {
         return Ok(Vec::new());
     }
     Ok(vec![Replacement {

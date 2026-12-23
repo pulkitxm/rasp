@@ -1,3 +1,4 @@
+use crate::arena::Arena;
 use std::borrow::Cow;
 use std::collections::{HashMap, HashSet};
 use std::hash::{BuildHasherDefault, Hasher};
@@ -90,6 +91,10 @@ pub(super) const PRIMS: [(Prim, &str, &str); 8] = [
 ];
 
 impl Prim {
+    #[expect(
+        clippy::indexing_slicing,
+        reason = "the table lists every primitive in declaration order"
+    )]
     pub(super) const fn name(self) -> &'static str {
         PRIMS[self as usize].1
     }
@@ -403,12 +408,12 @@ pub struct Sig {
 
 #[derive(Debug)]
 pub(super) struct State<'s> {
-    pub types: Vec<TypeData>,
+    pub types: Arena<TypeData>,
     pub shapes: Map<Shape, Ty>,
-    pub classes: Vec<ClassSym<'s>>,
-    pub methods: Vec<MethodSym<'s>>,
-    pub fields: Vec<FieldSym<'s>>,
-    pub vars: Vec<VarSym<'s>>,
+    pub classes: Arena<ClassSym<'s>>,
+    pub methods: Arena<MethodSym<'s>>,
+    pub fields: Arena<FieldSym<'s>>,
+    pub vars: Arena<VarSym<'s>>,
     pub by_name: Map<Rc<str>, Option<ClassId>>,
     pub missing: Map<Rc<str>, ClassId>,
     pub induced: Map<Ty, ClassId>,
@@ -475,12 +480,12 @@ impl<'s> State<'s> {
             adapted: None,
         });
         Self {
-            types: Vec::new(),
+            types: Arena::default(),
             shapes: Map::default(),
-            classes: Vec::new(),
-            methods: Vec::new(),
-            fields: Vec::new(),
-            vars: Vec::new(),
+            classes: Arena::default(),
+            methods: Arena::default(),
+            fields: Arena::default(),
+            vars: Arena::default(),
             by_name: Map::default(),
             missing: Map::default(),
             induced: Map::default(),
@@ -553,7 +558,8 @@ impl<'s> Engine<'_, 's> {
             special("(*unknown method*)", 1, MethodOrigin::Unresolved),
             special("clone", shared, MethodOrigin::ArrayClone),
             special("<init>", shared, MethodOrigin::ArrayNew),
-        ];
+        ]
+        .into();
         self.fields.push(FieldSym {
             owner: ClassId::OBJECT,
             name: "length".into(),
@@ -588,7 +594,7 @@ impl<'s> Engine<'_, 's> {
             Shape::Inter { primary, parts } => parts
                 .iter()
                 .fold(self.flags(*primary), |flags, ty| flags | self.flags(*ty)),
-            Shape::Var(var) => match self.vars.get(var.at()).map(|var| var.bound) {
+            Shape::Var(var) => match self.vars.find(var.at()).map(|var| var.bound) {
                 Some(Bound::Capture { .. }) => HAS_VAR | HAS_CAPTURE,
                 _ => HAS_VAR,
             },

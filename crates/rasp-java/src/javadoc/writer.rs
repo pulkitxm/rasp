@@ -2,6 +2,7 @@
 use super::markdown::FencedCode;
 use super::text::{is_space, is_word, lines, run_end, utf16_len};
 use super::token::{Kind, Token};
+use crate::arena::Arena;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 enum Requested {
@@ -71,7 +72,7 @@ impl Writer {
         }
     }
 
-    pub(super) fn render(mut self, tokens: &[Token<'_>], fences: &[FencedCode<'_>]) -> String {
+    pub(super) fn render(mut self, tokens: &[Token<'_>], fences: &Arena<FencedCode<'_>>) -> String {
         for token in tokens {
             if token.kind == Kind::End {
                 break;
@@ -86,7 +87,7 @@ impl Writer {
         self.output
     }
 
-    fn write(&mut self, token: &Token<'_>, fences: &[FencedCode<'_>]) {
+    fn write(&mut self, token: &Token<'_>, fences: &Arena<FencedCode<'_>>) {
         let text = &*token.text;
         match token.kind {
             Kind::Begin => self.write_begin(),
@@ -414,5 +415,5 @@ fn is_simple_tag(text: &str) -> bool {
     if bytes.get(end) == Some(&b'/') {
         end = run_end(bytes, end + 1, is_space);
     }
-    name_end > 1 && end + 1 == bytes.len() && bytes[end] == b'>'
+    name_end > 1 && end + 1 == bytes.len() && bytes.get(end) == Some(&b'>')
 }

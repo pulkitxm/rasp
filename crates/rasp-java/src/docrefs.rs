@@ -1,4 +1,5 @@
 use crate::javadoc::{Indents, closes_fence, fence_marker, markdown_references};
+use crate::text::span;
 use crate::text::{is_identifier_part, is_identifier_start, is_java_whitespace, lines};
 use crate::token::Keyword;
 use std::collections::HashSet;
@@ -90,7 +91,7 @@ struct Scanner<'t> {
 
 impl<'t> Scanner<'t> {
     fn rest(&self) -> &'t str {
-        &self.text[self.at..]
+        span(self.text, self.at, self.text.len())
     }
 
     fn peek(&self) -> Option<char> {
@@ -107,7 +108,7 @@ impl<'t> Scanner<'t> {
         let rest = self.rest();
         let end = rest.find(|c| !accept(c)).unwrap_or(rest.len());
         self.at += end;
-        &rest[..end]
+        span(rest, 0, end)
     }
 
     fn skip_space(&mut self) -> &'t str {
@@ -152,7 +153,7 @@ impl<'t> Scanner<'t> {
                     if self.markdown {
                         self.skip_code(after_blank);
                     }
-                    plain.push_str(&self.text[start..self.at]);
+                    plain.push_str(span(self.text, start, self.at));
                     continue;
                 }
                 '{' if self.rest().starts_with("{@") => {
@@ -178,7 +179,7 @@ impl<'t> Scanner<'t> {
                 }
             }
             line_start &= c == ' ' || (!self.markdown && is_java_whitespace(c));
-            plain.push_str(&self.text[start..self.at]);
+            plain.push_str(span(self.text, start, self.at));
         }
         if !closed {
             self.names.truncate(known);
@@ -193,7 +194,7 @@ impl<'t> Scanner<'t> {
                     return;
                 }
                 let label = label.trim_matches(is_java_whitespace);
-                let label = &label[..reference_end(label, false)];
+                let label = span(label, 0, reference_end(label, false));
                 self.names
                     .extend(parse_reference(label, true).unwrap_or_default());
             });
@@ -213,7 +214,7 @@ impl<'t> Scanner<'t> {
                 self.at += line.len();
                 continue;
             };
-            let Some(open) = fence_marker(line[content..].trim_end()) else {
+            let Some(open) = fence_marker(span(line, content, line.len()).trim_end()) else {
                 return;
             };
             self.at += line.len();
@@ -235,8 +236,8 @@ impl<'t> Scanner<'t> {
                 return;
             }
             let mut at = 0;
-            while let Some(found) = line[at..].find('`') {
-                let rest = &line[at + found..];
+            while let Some(found) = span(line, at, line.len()).find('`') {
+                let rest = span(line, at + found, line.len());
                 let run = rest.len() - rest.trim_start_matches('`').len();
                 at += found + run;
                 if run == ticks {
@@ -390,7 +391,7 @@ impl<'t> Scanner<'t> {
             return;
         }
         let end = reference_end(self.rest(), true);
-        let has_member = self.rest()[..end].contains('#');
+        let has_member = span(self.rest(), 0, end).contains('#');
         if self.reference(true, true) && !(self.closes() && has_member) {
             self.names.truncate(known);
             self.at += self.peek().map_or(0, char::len_utf8);
@@ -439,7 +440,7 @@ impl<'t> Scanner<'t> {
         let rest = self.rest();
         let end = reference_end(rest, inline);
         self.at += end;
-        let Some(names) = parse_reference(&rest[..end], with_member) else {
+        let Some(names) = parse_reference(span(rest, 0, end), with_member) else {
             return false;
         };
         self.names.extend(names);
@@ -551,8 +552,8 @@ pub(crate) fn parse_reference(text: &str, with_member: bool) -> Option<Vec<Strin
     let mut names = Vec::new();
     let (qualifier, member) = match text.split_once('#') {
         Some((qualifier, member)) => (qualifier, Some(member)),
-        None => match text.find('(') {
-            Some(at) if !text[..at].contains('.') => ("", Some(text)),
+        None => match text.split_once('(') {
+            Some((before, _)) if !before.contains('.') => ("", Some(text)),
             _ => (text, None),
         },
     };

@@ -1,6 +1,8 @@
 use super::scan::Shape;
 use super::tree::{Doc, Kind, Node, is_blank, is_space};
+use crate::arena::Arena;
 use crate::lint::{File, Finding};
+use crate::text::span;
 
 const RULE: &str = "SummaryJavadoc";
 
@@ -20,7 +22,7 @@ impl Forbidden<'_> {
     }
 
     fn has_return(&self, doc: &Doc<'_>, index: usize) -> bool {
-        let last = doc.nodes[index].last;
+        let last = doc.node(index).last;
         let text = || format!("Returns {}", plain(doc, index + 1, last, self.longest));
         self.reads_sentence && (self.is_forbidden)(&text())
     }
@@ -63,11 +65,11 @@ pub(crate) fn check(
         .filter(|index| !is_good_summary(doc, **index, forbidden))
     {
         let message = "Write a full sentence that ends with a period in `{@summary}`";
-        report(doc.nodes[*index].start, message);
+        report(doc.node(*index).start, message);
     }
     let returns = returns(doc);
     for (index, is_filled) in &returns {
-        let at = doc.nodes[*index].start;
+        let at = doc.node(*index).start;
         if !is_filled {
             report(at, "Say what is returned in `{@return}`");
         } else if forbidden.has_return(doc, *index) {
@@ -116,14 +118,14 @@ fn is_layout(doc: &Doc<'_>, node: &Node) -> bool {
 
 fn summaries(doc: &Doc<'_>) -> Vec<usize> {
     let mut found = Vec::new();
-    let mut filled = vec![false; doc.nodes.len()];
+    let mut filled: Arena<bool> = vec![false; doc.nodes.len()].into();
     let mut reference = None;
     for (index, node) in doc.nodes.iter().enumerate().skip(1) {
         let is_filled = filled[node.parent];
         if node.kind == Kind::Inline && !is_filled && doc.tag(node) == "summary" {
             found.push(index);
         }
-        let parent = &doc.nodes[node.parent];
+        let parent = doc.node(node.parent);
         if matches!(node.kind, Kind::Element(_))
             && !is_filled
             && parent.kind == Kind::Block
@@ -138,21 +140,21 @@ fn summaries(doc: &Doc<'_>) -> Vec<usize> {
         let mut outer = node.parent;
         while !filled[outer] {
             filled[outer] = true;
-            if reference == Some(outer) || doc.nodes[outer].kind == Kind::Block {
+            if reference == Some(outer) || doc.node(outer).kind == Kind::Block {
                 break;
             }
-            outer = doc.nodes[outer].parent;
+            outer = doc.node(outer).parent;
         }
     }
     found
 }
 
 fn is_good_summary(doc: &Doc<'_>, summary: usize, forbidden: &Forbidden<'_>) -> bool {
-    let end = doc.nodes[summary].last;
+    let end = doc.node(summary).last;
     let mut index = summary + 1;
     let mut good = false;
     while index < end {
-        let node = &doc.nodes[index];
+        let node = doc.node(index);
         if node.kind == Kind::Inline {
             good = false;
             index = node.last;
@@ -199,14 +201,19 @@ fn returns(doc: &Doc<'_>) -> Vec<(usize, bool)> {
         .filter(|(_, node)| is_return(node))
         .map(|(index, node)| {
             let end = before.get(node.last).copied().unwrap_or(filled);
-            (index, end > before[index] + 1)
+            let own = before.get(index).copied().unwrap_or(filled);
+            (index, end > own + 1)
         })
         .collect()
 }
 
 fn ends_sentence(text: &str) -> bool {
-    text.match_indices('.')
-        .any(|(at, _)| text[at + 1..].chars().next().is_none_or(is_space))
+    text.match_indices('.').any(|(at, _)| {
+        span(text, at + 1, text.len())
+            .chars()
+            .next()
+            .is_none_or(is_space)
+    })
 }
 
 fn has_sentence(doc: &Doc<'_>) -> bool {
@@ -219,7 +226,7 @@ fn has_sentence(doc: &Doc<'_>) -> bool {
             _ => continue,
         };
         for index in visible {
-            let inner = &doc.nodes[index];
+            let inner = doc.node(index);
             if inner.kind == Kind::Text && !inner.in_inline {
                 let text = doc.text(inner);
                 if ends_sentence(text) {
@@ -250,7 +257,7 @@ fn has_any_sentence(doc: &Doc<'_>) -> bool {
 
 fn ends_token(text: &str) -> bool {
     text.match_indices('.').any(|(at, _)| {
-        text[at + 1..]
+        span(text, at + 1, text.len())
             .chars()
             .next()
             .is_none_or(|c| is_space(c) || c == '}')
@@ -260,7 +267,7 @@ fn ends_token(text: &str) -> bool {
 fn sentence_end(text: &str, ends_in_tag: bool) -> Option<usize> {
     let mut dots = text.match_indices('.').map(|(at, _)| at);
     dots.find(|at| {
-        let next = text[at + 1..].chars().next();
+        let next = span(text, at + 1, text.len()).chars().next();
         next.is_none_or(|c| is_space(c) || ends_in_tag && c == '}')
     })
 }
@@ -278,7 +285,7 @@ fn sentence(doc: &Doc<'_>) -> String {
         let inside = if is_break { " " } else { doc.text(node) };
         for (part, is_tag) in [(doc.between(at, node.start), true), (inside, false)] {
             let end = sentence_end(part, is_tag);
-            collapse(&mut text, &part[..end.unwrap_or(part.len())]);
+            collapse(&mut text, span(part, 0, end.unwrap_or(part.len())));
             if end.is_some() {
                 text.truncate(text.trim_end().len());
                 return text;
@@ -289,7 +296,7 @@ fn sentence(doc: &Doc<'_>) -> String {
     let rest = doc.between(at, end);
     collapse(
         &mut text,
-        &rest[..sentence_end(rest, true).unwrap_or(rest.len())],
+        span(rest, 0, sentence_end(rest, true).unwrap_or(rest.len())),
     );
     text.truncate(text.trim_end().len());
     text

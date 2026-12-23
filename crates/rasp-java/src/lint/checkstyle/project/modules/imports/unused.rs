@@ -70,7 +70,8 @@ impl<'s> Names<'s> {
         };
         let is_hidden = self.hidden.get(name).is_some_and(|scopes| {
             let next = scopes.partition_point(|(start, _)| *start <= at);
-            next > 0 && at < scopes[next - 1].1
+            let before = next.checked_sub(1).and_then(|index| scopes.get(index));
+            before.is_some_and(|scope| at < scope.1)
         });
         if !is_hidden {
             _ = self.used.insert(name);

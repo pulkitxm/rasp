@@ -116,7 +116,7 @@ fn star_prefix(line: &str) -> Option<usize> {
     let star = indentation(line)?;
     let bytes = line.as_bytes();
     let followed = bytes.get(star + 1).copied().is_some_and(is_space_or_tab);
-    (bytes[star] == b'*').then_some(star + 1 + usize::from(followed))
+    (bytes.get(star) == Some(&b'*')).then_some(star + 1 + usize::from(followed))
 }
 
 fn indentation(line: &str) -> Option<usize> {

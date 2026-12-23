@@ -4,6 +4,8 @@ use super::FencedCode;
 use super::entities::unescape;
 use super::html::{self, Closer};
 use super::link::DefinitionScanner;
+use crate::arena::Arena;
+use crate::text::span;
 use std::borrow::Cow;
 use std::ops::Range;
 
@@ -94,7 +96,7 @@ pub(super) struct Fence {
 impl Fence {
     pub(super) fn finish(self, input: &str) -> FencedCode<'_> {
         let visible = |range: Range<usize>| -> Cow<'_, str> {
-            let text = &input[range];
+            let text = span(input, range.start, range.end);
             if text.contains('\0') {
                 text.replace('\0', "\u{FFFD}").into()
             } else {
@@ -140,10 +142,10 @@ struct ListStart {
 )]
 pub(super) struct BlockParser<'a> {
     input: &'a str,
-    pub nodes: Vec<Node>,
-    pub lines: Vec<Line>,
-    pub fences: Vec<Fence>,
-    open: Vec<usize>,
+    pub nodes: Arena<Node>,
+    pub lines: Arena<Line>,
+    pub fences: Arena<Fence>,
+    open: Arena<usize>,
     definition: DefinitionScanner,
     line: &'a str,
     line_start: usize,
@@ -159,10 +161,10 @@ impl<'a> BlockParser<'a> {
     pub(super) fn parse(input: &'a str) -> Self {
         let mut parser = Self {
             input,
-            nodes: vec![Node::new(BlockKind::Document, 0, 0)],
-            lines: Vec::new(),
-            fences: Vec::new(),
-            open: vec![0],
+            nodes: vec![Node::new(BlockKind::Document, 0, 0)].into(),
+            lines: Arena::default(),
+            fences: Arena::default(),
+            open: vec![0].into(),
             definition: DefinitionScanner::default(),
             line: "",
             line_start: 0,
@@ -176,7 +178,7 @@ impl<'a> BlockParser<'a> {
         let mut start = 0;
         while start < input.len() && !parser.unsupported && !parser.too_deep {
             let end = find_byte(input.as_bytes(), start, b'\n').unwrap_or(input.len());
-            parser.line = &input[start..end];
+            parser.line = span(input, start, end);
             parser.line_start = start;
             parser.index = 0;
             parser.column = 0;
@@ -380,8 +382,9 @@ impl<'a> BlockParser<'a> {
                 return Continue::Finished;
             }
         }
-        let spaces = bytes[self.index..]
+        let spaces = bytes
             .iter()
+            .skip(self.index)
             .take(indent)
             .take_while(|&&byte| byte == b' ');
         Continue::AtIndex(self.index + spaces.count())
@@ -420,8 +423,11 @@ impl<'a> BlockParser<'a> {
             b'`' | b'~' => return self.fence_start(byte),
             b'<' => {
                 let lazy = self.kind(self.active()).accepts_lazy_lines();
-                return html::block_start(&self.line[self.next_index..], !paragraph && !lazy)
-                    .map(Start::Html);
+                return html::block_start(
+                    span(self.line, self.next_index, self.line.len()),
+                    !paragraph && !lazy,
+                )
+                .map(Start::Html);
             }
             _ => {}
         }
@@ -438,7 +444,11 @@ impl<'a> BlockParser<'a> {
     }
 
     fn is_thematic_break(&self, marker: u8) -> bool {
-        let rest = &self.line.as_bytes()[self.next_index..];
+        let rest = self
+            .line
+            .as_bytes()
+            .get(self.next_index..)
+            .unwrap_or_default();
         matches!(marker, b'-' | b'_' | b'*')
             && rest
                 .iter()
@@ -492,7 +502,7 @@ impl<'a> BlockParser<'a> {
         let info = run_end(bytes, self.next_index, |byte| byte == character);
         let opening = info - self.next_index;
         let mixed = matches!(self.byte(info), Some(b'`' | b'~'));
-        let ticks_in_info = character == b'`' && bytes[info..].contains(&b'`');
+        let ticks_in_info = character == b'`' && bytes.iter().skip(info).any(|&byte| byte == b'`');
         if opening < 3 || mixed || ticks_in_info {
             return None;
         }
@@ -510,11 +520,11 @@ impl<'a> BlockParser<'a> {
         const MAX_DIGITS: usize = 9;
         let bytes = self.line.as_bytes();
         let marker_start = self.next_index;
-        let marker_index = match bytes[marker_start] {
+        let marker_index = match bytes.get(marker_start)? {
             b'-' | b'+' | b'*' => marker_start,
             b'0'..=b'9' => {
                 let end = run_end(bytes, marker_start, |byte| byte.is_ascii_digit());
-                let number = &bytes[marker_start..end];
+                let number = bytes.get(marker_start..end)?;
                 let is_one = number
                     .strip_suffix(b"1")
                     .is_some_and(|zeros| zeros.iter().all(|&byte| byte == b'0'));
@@ -537,7 +547,7 @@ impl<'a> BlockParser<'a> {
         let column_after = self.next_column + after - marker_start;
         let mut content_column = column_after;
         let mut has_content = false;
-        for &byte in &bytes[after..] {
+        for &byte in bytes.iter().skip(after) {
             content_column += match byte {
                 b'\t' => columns_to_tab_stop(content_column),
                 b' ' => 1,
@@ -561,11 +571,12 @@ impl<'a> BlockParser<'a> {
     }
 
     fn starts_table(&self, paragraph: usize) -> bool {
-        let Some(header) = self.lines[self.nodes[paragraph].lines.clone()].last() else {
+        let Some(header) = self.lines.part(self.nodes[paragraph].lines.clone()).last() else {
             return false;
         };
-        let header = &self.input.as_bytes()[header.start..header.end];
-        separator_columns(&self.line.as_bytes()[self.index..]).is_some_and(|columns| {
+        let header = span(self.input, header.start, header.end).as_bytes();
+        let line = self.line.as_bytes().get(self.index..).unwrap_or_default();
+        separator_columns(line).is_some_and(|columns| {
             columns > 0 && header.contains(&b'|') && columns >= count_cells(header)
         })
     }
@@ -674,7 +685,7 @@ impl<'a> BlockParser<'a> {
 
     fn add_line(&mut self) {
         let active = self.active();
-        let content = &self.line[self.index..];
+        let content = span(self.line, self.index, self.line.len());
         match self.kind(active) {
             BlockKind::Paragraph => {
                 if self.definition.finds_definition(content) {
@@ -704,7 +715,7 @@ impl<'a> BlockParser<'a> {
     }
 
     fn add_source_spans(&mut self) {
-        for &node in &self.open[1..] {
+        for &node in self.open.iter().skip(1) {
             let node = &mut self.nodes[node];
             let start = node.source_index.min(self.index);
             if start < self.line.len() {
@@ -772,8 +783,9 @@ fn separator_columns(text: &[u8]) -> Option<usize> {
 fn count_cells(row: &[u8]) -> usize {
     let start = run_end(row, 0, is_space_or_tab);
     let (start, end) = if row.get(start) == Some(&b'|') {
-        let trailing = row[start + 1..]
+        let trailing = row
             .iter()
+            .skip(start + 1)
             .rev()
             .take_while(|&&byte| is_space_or_tab(byte));
         (start + 1, row.len() - trailing.count())
@@ -783,15 +795,17 @@ fn count_cells(row: &[u8]) -> usize {
     let mut cells = 0;
     let mut has_content = false;
     let mut at = start;
-    while at < end {
-        match row[at] {
+    while at < end
+        && let Some(&byte) = row.get(at)
+    {
+        match byte {
             b'|' => {
                 cells += 1;
                 has_content = false;
             }
             byte => {
                 has_content = true;
-                at += usize::from(byte == b'\\' && at + 1 < end && row[at + 1] == b'|');
+                at += usize::from(byte == b'\\' && at + 1 < end && row.get(at + 1) == Some(&b'|'));
             }
         }
         at += 1;

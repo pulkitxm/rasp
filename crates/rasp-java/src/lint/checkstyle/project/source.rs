@@ -2,6 +2,7 @@ use super::super::tree::{Kind, Ref, Tree};
 use super::modules::{Comments, Reader};
 use super::xpath::Document;
 use crate::lint::{File, Finding};
+use crate::text::span;
 use crate::token::SyntaxError;
 use std::cell::OnceCell;
 
@@ -76,7 +77,7 @@ impl<'f, 's> Source<'f, 's> {
         if self.file.is_plain(index) {
             return at as usize - start;
         }
-        self.file.source[start..at as usize].chars().count()
+        span(self.file.source, start, at as usize).chars().count()
     }
 
     pub(crate) fn leftmost(&self, at: Ref) -> u32 {

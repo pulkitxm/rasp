@@ -1,3 +1,5 @@
+use crate::arena::Key;
+
 #[must_use]
 pub(crate) fn width(text: &str) -> usize {
     if text.is_ascii() {
@@ -7,11 +9,20 @@ pub(crate) fn width(text: &str) -> usize {
     }
 }
 
+#[expect(
+    clippy::string_slice,
+    reason = "both ends are bounds of a token or a node of this text"
+)]
+#[must_use]
+pub(crate) fn span<K: Key>(text: &str, start: K, end: K) -> &str {
+    &text[start.at()..end.at()]
+}
+
 #[must_use]
 pub(crate) fn first_break(text: &str) -> Option<usize> {
     let bytes = text.as_bytes();
     let at = bytes.iter().position(|b| matches!(b, b'\n' | b'\r'))?;
-    if bytes[at] == b'\r' && bytes.get(at + 1) == Some(&b'\n') {
+    if bytes.get(at..at + 2) == Some(b"\r\n") {
         Some(at + 2)
     } else {
         Some(at + 1)
@@ -27,7 +38,7 @@ pub(crate) fn contains_break(text: &str) -> bool {
 pub(crate) fn line_separator(text: &str) -> &'static str {
     let bytes = text.as_bytes();
     match bytes.iter().position(|b| matches!(b, b'\n' | b'\r')) {
-        Some(at) if bytes[at] == b'\r' => {
+        Some(at) if bytes.get(at) == Some(&b'\r') => {
             if bytes.get(at + 1) == Some(&b'\n') {
                 "\r\n"
             } else {
@@ -172,10 +183,10 @@ const fn is_format(c: char) -> bool {
 
 #[must_use]
 pub(crate) fn first_line_width(text: &str) -> Option<usize> {
-    first_break(text).map(|at| width(&text[..at]))
+    first_break(text).map(|at| width(span(text, 0, at)))
 }
 
 #[must_use]
 pub(crate) fn last_line_width(text: &str) -> usize {
-    width(text.rfind(['\n', '\r']).map_or(text, |at| &text[at + 1..]))
+    width(text.rsplit(['\n', '\r']).next().unwrap_or(text))
 }

@@ -61,7 +61,7 @@ fn is_checked(sheet: &Sheet<'_, '_>, index: usize, token: Token, marks: Marks) -
             !marks.has(Marks::ARRAY_BRACE)
                 && sheet
                     .partners
-                    .get(index)
+                    .find(index)
                     .is_some_and(|open| is_checked_body(sheet, *open, marks))
         }
         _ => false,

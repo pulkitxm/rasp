@@ -6,6 +6,7 @@ use crate::format::Parsed;
 use crate::input::Tok;
 use crate::ranges::RangeSet;
 use crate::text::is_identifier_part;
+use crate::text::span;
 
 pub(crate) fn find(parsed: &Parsed<'_>) -> Vec<Replacement> {
     let mut scanner = Scanner {
@@ -33,8 +34,8 @@ pub(crate) fn find(parsed: &Parsed<'_>) -> Vec<Replacement> {
         .map(|&(start, end)| {
             let (start, end) = (start as usize, end as usize);
             let joins = |c: Option<char>| c.is_some_and(is_identifier_part);
-            let separate = joins(parsed.source[..start].chars().next_back())
-                && joins(parsed.source[end..].chars().next());
+            let separate = joins(span(parsed.source, 0, start).chars().next_back())
+                && joins(span(parsed.source, end, parsed.source.len()).chars().next());
             Replacement {
                 range: start..end,
                 text: if separate { " " } else { "" }.to_owned(),
@@ -162,8 +163,10 @@ impl Scanner<'_, '_> {
         }
         if class.kind == ClassKind::Enum && !spans.is_empty() {
             let from = self.token_at_or_after(last_constant);
-            let semicolon = self.tokens[from..]
+            let semicolon = self
+                .tokens
                 .iter()
+                .skip(from)
                 .take_while(|tok| tok.start < first_member)
                 .find(|tok| tok.text(self.source) == ";");
             if let Some(semicolon) = semicolon {
@@ -188,11 +191,11 @@ impl Scanner<'_, '_> {
     fn delete_semicolon(&mut self, position: u32) {
         let position = position as usize;
         let blank = |c: char| matches!(c, ' ' | '\t');
-        let start = self.source[..position].trim_end_matches(blank).len();
-        let line = self.source[..start]
+        let start = span(self.source, 0, position).trim_end_matches(blank).len();
+        let line = span(self.source, 0, start)
             .rfind(['\n', '\r'])
             .map_or(0, |at| at + 1);
-        let rest = &self.source[position + 1..];
+        let rest = span(self.source, position + 1, self.source.len());
         let mut end = self.source.len() - rest.trim_start_matches(blank).len();
         let to_u32 = |value: usize| u32::try_from(value).unwrap_or(u32::MAX);
         if start == line || self.deletions.encloses(to_u32(line), to_u32(start)) {

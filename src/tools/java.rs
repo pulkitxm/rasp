@@ -561,24 +561,20 @@ fn built_in(root: &Path, files: &[PathBuf], rules: &Rules) -> Result<Linted> {
         Rules::Checkstyle(config) => config.firsts(paths.iter().map(String::as_str)),
         _ => vec![false; files.len()],
     };
-    let runs: Vec<std::thread::Result<Result<Vec<Found>>>> = crate::fmt::on_large_stacks(|| {
+    let runs: Vec<Result<Vec<Found>>> = crate::fmt::on_large_stacks(|| {
         (files.par_iter(), firsts)
             .into_par_iter()
-            .map(|(file, is_first)| {
-                let run = || check(root, file, rules, is_first);
-                std::panic::catch_unwind(std::panic::AssertUnwindSafe(run))
-            })
+            .map(|(file, is_first)| check(root, file, rules, is_first))
             .collect()
     })?;
     let mut linted = Linted::from(Vec::new());
     for (file, run) in files.iter().zip(runs) {
         let reason = match run {
-            Ok(Ok(found)) => {
+            Ok(found) => {
                 linted.found.extend(found);
                 continue;
             }
-            Ok(Err(error)) => error.to_string(),
-            Err(panic) => super::panic_message(panic.as_ref()).to_owned(),
+            Err(error) => error.to_string(),
         };
         linted.failed.push(FileFailure {
             tool: match rules {

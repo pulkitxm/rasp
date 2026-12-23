@@ -1,11 +1,12 @@
 use super::super::super::tree::{Kind, Ref};
 use super::super::source::Source;
+use crate::arena::Arena;
 use crate::token::{Comment, TokenKind};
 
 pub(super) const DOCUMENT: u32 = 0;
 
 pub(crate) struct Document {
-    items: Vec<Item>,
+    items: Arena<Item>,
     starts: Vec<(u32, u32)>,
 }
 
@@ -29,7 +30,7 @@ impl Document {
     pub(crate) fn new(source: &Source<'_, '_>, has_comments: bool) -> Option<Self> {
         let file = source.file;
         let mut document = Self {
-            items: Vec::new(),
+            items: Arena::default(),
             starts: Vec::new(),
         };
         _ = document.push(None, None, (0, 0));
@@ -75,9 +76,9 @@ impl Document {
 
     fn push(&mut self, kind: Option<Kind>, parent: Option<u32>, (start, end): (u32, u32)) -> u32 {
         let at = u32::try_from(self.items.len()).unwrap_or(u32::MAX);
-        let previous = parent.and_then(|parent| self.items[parent as usize].tail.replace(at));
+        let previous = parent.and_then(|parent| self.items[parent].tail.replace(at));
         if let Some(previous) = previous {
-            self.items[previous as usize].next = Some(at);
+            self.items[previous].next = Some(at);
         }
         self.items.push(Item {
             kind,
@@ -118,14 +119,14 @@ impl Document {
         let is_line = !text.contains(['\n', '\r']);
         let close = end - 2 - u32::from(is_line);
         let close = self.push(Some(Kind::BlockCommentEnd), Some(block), (close, end));
-        self.items[close as usize].is_placed = !is_line || text.is_ascii();
+        self.items[close].is_placed = !is_line || text.is_ascii();
     }
 
     fn close(&mut self) {
         for at in (1..self.items.len()).rev() {
             let last = self.items[at].last;
             if let Some(parent) = self.items[at].parent {
-                let parent = &mut self.items[parent as usize].last;
+                let parent = &mut self.items[parent].last;
                 *parent = last.max(*parent);
             }
         }
@@ -143,7 +144,7 @@ impl Document {
     }
 
     pub(crate) fn item(&self, at: u32) -> &Item {
-        &self.items[at as usize]
+        &self.items[at]
     }
 
     pub(crate) fn starting(&self, start: u32) -> impl Iterator<Item = &Item> {

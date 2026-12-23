@@ -3,10 +3,17 @@ mod kind;
 
 pub use kind::Kind;
 
+use crate::arena::{Arena, Key};
 use crate::lint::File;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub struct Ref(u32);
+
+impl Key for Ref {
+    fn at(self) -> usize {
+        self.0 as usize
+    }
+}
 
 #[derive(Debug, Clone, Copy)]
 pub struct Node {
@@ -22,7 +29,7 @@ pub struct Node {
 
 #[derive(Debug)]
 pub struct Tree {
-    nodes: Vec<Node>,
+    nodes: Arena<Node>,
     root: Ref,
 }
 
@@ -30,7 +37,7 @@ impl std::ops::Index<Ref> for Tree {
     type Output = Node;
 
     fn index(&self, at: Ref) -> &Node {
-        &self.nodes[at.0 as usize]
+        &self.nodes[at]
     }
 }
 

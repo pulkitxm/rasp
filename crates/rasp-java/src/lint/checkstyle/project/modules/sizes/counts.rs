@@ -133,12 +133,13 @@ pub(super) fn methods(options: &mut Options<'_>) -> Check {
                 && let Some(owner) = method_owner(source, at)
                 && kinds.has(source.kind(owner))
             {
-                owners.entry(owner).or_default()[access(source, at) as usize] += 1;
+                let counts = owners.entry(owner).or_default();
+                *access(source, at).pick(counts.each_mut()) += 1;
             }
         }
         for (owner, counts) in owners {
             for (access, max, word) in limits {
-                let count = counts[access as usize];
+                let count = access.pick(counts);
                 if count > max {
                     let message = format!("{count} {word} methods, the limit is {max}");
                     found.node(source, owner, message);

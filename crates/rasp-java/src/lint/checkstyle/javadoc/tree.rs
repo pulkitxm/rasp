@@ -1,5 +1,6 @@
 use super::scan::{Event, Scanner, Shape};
 use crate::lint::File;
+use crate::text::span;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Kind {
@@ -112,6 +113,14 @@ impl Builder {
 }
 
 impl<'s> Doc<'s> {
+    #[expect(
+        clippy::indexing_slicing,
+        reason = "an index of a node is only made from the nodes of this doc"
+    )]
+    pub(crate) fn node(&self, index: usize) -> &Node {
+        &self.nodes[index]
+    }
+
     pub(crate) fn parse(file: &File<'s>, start: u32, end: u32) -> Result<Self, u32> {
         let mut scanner = Scanner::new(file.source, start as usize, end as usize);
         scanner.run().map_err(offset)?;
@@ -188,7 +197,7 @@ impl<'s> Doc<'s> {
     }
 
     pub(crate) fn text(&self, node: &Node) -> &'s str {
-        &self.source[node.start as usize..node.end as usize]
+        span(self.source, node.start, node.end)
     }
 
     pub(crate) fn between(&self, start: u32, end: u32) -> &'s str {
@@ -229,7 +238,7 @@ impl<'s> Doc<'s> {
         let end = text
             .find(|c: char| !super::scan::is_name(c))
             .unwrap_or(text.len());
-        &text[..end]
+        span(text, 0, end)
     }
 
     pub(crate) fn element(&self, node: &Node) -> &'s str {
@@ -238,7 +247,7 @@ impl<'s> Doc<'s> {
         let end = text
             .find(|c: char| !c.is_ascii_alphanumeric() && !matches!(c, '_' | '-' | '.' | ':'))
             .unwrap_or(text.len());
-        &text[..end]
+        span(text, 0, end)
     }
 
     pub(crate) fn is_blank_line(&self, newline: usize) -> bool {

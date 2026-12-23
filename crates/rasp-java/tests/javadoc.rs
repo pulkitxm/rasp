@@ -10,6 +10,7 @@ struct Case {
     expected: String,
 }
 
+#[cfg(test)]
 fn cases() -> Vec<Case> {
     let blocks = CASES.strip_prefix("%%%% ").unwrap().split("\n%%%% ");
     blocks
@@ -89,7 +90,7 @@ fn accepts_extreme_sizes() {
 fn every_prefix_of_every_case_is_accepted() {
     for case in cases() {
         for (end, _) in case.input.char_indices() {
-            let head = &case.input[..end];
+            let head = case.input.split_at(end).0;
             for input in [head.to_owned(), format!("{head}*/")] {
                 drop(format_javadoc(&input, case.indent, case.width));
             }

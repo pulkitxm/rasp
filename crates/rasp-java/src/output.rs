@@ -1,8 +1,10 @@
 /*! Ported from google-java-format 2.0.0 (Copyright Google Inc.), Apache License 2.0, modified: rewritten in Rust. See LICENSE-google-java-format. */
 
+use crate::arena::Arena;
 use crate::edit::Replacement;
 use crate::input::{Input, Tok, Token};
 use crate::layout::{EMPTY_RANGE, TokRange, index_of};
+use crate::text::span;
 use crate::text::{is_guava_whitespace, lines, newline_len_at};
 
 #[must_use]
@@ -146,13 +148,16 @@ impl<'i> Output<'i> {
         self.text.push_str(&self.spaces_pending);
         self.spaces_pending.clear();
         self.text.push_str(body);
-        self.spaces_pending.push_str(&segment[body.len()..]);
+        self.spaces_pending
+            .push_str(segment.strip_prefix(body).unwrap_or_default());
         if !*range_set {
             let line = self.line_ends.len();
             if self.ranges.len() <= line {
                 self.ranges.resize(line + 1, EMPTY_RANGE);
             }
-            self.ranges[line] = union(self.ranges[line], range);
+            if let Some(slot) = self.ranges.get_mut(line) {
+                *slot = union(*slot, range);
+            }
             *range_set = true;
         }
     }
@@ -174,7 +179,8 @@ impl<'i> Output<'i> {
 
     pub(crate) fn flush(&mut self) {
         let start = self.line_start();
-        if self.text[start..].chars().all(is_guava_whitespace) {
+        let line = span(&self.text, start, self.text.len());
+        if line.chars().all(is_guava_whitespace) {
             self.text.truncate(start);
         } else {
             self.line_ends.push(self.text.len());
@@ -190,19 +196,20 @@ impl<'i> Output<'i> {
     }
 
     fn line(&self, index: usize) -> &str {
-        let start = if index == 0 {
-            0
-        } else {
-            self.line_ends[index - 1]
-        };
-        &self.text[start..self.line_ends[index]]
+        let previous = index.checked_sub(1).and_then(|i| self.line_ends.get(i));
+        let end = self.line_ends.get(index).copied();
+        span(
+            &self.text,
+            previous.copied().unwrap_or(0),
+            end.unwrap_or(self.text.len()),
+        )
     }
 
     const fn line_count(&self) -> usize {
         self.line_ends.len()
     }
 
-    fn lines_by_tok(&self) -> Vec<(usize, usize)> {
+    fn lines_by_tok(&self) -> Arena<(usize, usize)> {
         let mut map = vec![(0, 0); self.input.last_index as usize + 1];
         for line in 0..=self.line_count() {
             let range = self.ranges.get(line).copied().unwrap_or(EMPTY_RANGE);
@@ -215,7 +222,7 @@ impl<'i> Output<'i> {
                 }
             }
         }
-        map
+        map.into()
     }
 
     fn token(&self, tok: i32) -> &Token {
@@ -265,13 +272,13 @@ impl<'i> Output<'i> {
     fn replacement(
         &self,
         range: TokRange,
-        by_tok: &[(usize, usize)],
+        by_tok: &Arena<(usize, usize)>,
         separator: &str,
     ) -> Replacement {
         let source = self.input.source;
         let first = self.input.first_numbered(self.token(range.0));
         let last = self.input.last_numbered(self.token(range.1 - 1));
-        let from = source[..position(&first)]
+        let from = span(source, 0, position(&first))
             .trim_end_matches(is_guava_whitespace)
             .len();
         let mut line = by_tok[first.index.unwrap_or(0) as usize].0;
@@ -294,7 +301,7 @@ impl<'i> Output<'i> {
             to = source.len();
         }
         let mut newline = None;
-        while let Some(next) = source[to..]
+        while let Some(next) = span(source, to, source.len())
             .chars()
             .next()
             .filter(|c| is_guava_whitespace(*c))
@@ -316,7 +323,7 @@ impl<'i> Output<'i> {
             let after = self.line(line);
             if let Some(indent) = after.find(|c| !is_guava_whitespace(c)) {
                 if newline.is_none() {
-                    text.push_str(&after[..indent]);
+                    text.push_str(span(after, 0, indent));
                 }
                 break;
             }

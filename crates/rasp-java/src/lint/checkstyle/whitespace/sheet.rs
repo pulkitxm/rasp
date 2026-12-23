@@ -1,3 +1,4 @@
+use crate::arena::Arena;
 use crate::ast::{ClassKind, Data, Id, UnaryOp};
 use crate::lint::{File, Finding};
 use crate::token::{Token, TokenKind};
@@ -46,7 +47,7 @@ impl Marks {
 pub(crate) struct Sheet<'f, 's> {
     pub file: &'f File<'s>,
     pub marks: Vec<Marks>,
-    pub partners: Vec<usize>,
+    pub partners: Arena<usize>,
 }
 
 const fn is_space(byte: u8) -> bool {
@@ -57,8 +58,8 @@ const fn is_line_end(byte: u8) -> bool {
     matches!(byte, b'\n' | b'\r')
 }
 
-fn partners(tokens: &[Token]) -> Vec<usize> {
-    let mut partners: Vec<usize> = (0..tokens.len()).collect();
+fn partners(tokens: &[Token]) -> Arena<usize> {
+    let mut partners: Arena<usize> = (0..tokens.len()).collect();
     let mut open = Vec::new();
     for (index, token) in tokens.iter().enumerate() {
         match token.kind {
@@ -140,7 +141,8 @@ impl<'f, 's> Sheet<'f, 's> {
                     let late = annotations
                         .iter()
                         .position(|annotation| self.file.ast[*annotation].start > start);
-                    self.mark_annotations(late.map_or(&[], |late| &annotations[late..]));
+                    let after = late.and_then(|late| annotations.get(late..));
+                    self.mark_annotations(after.unwrap_or_default());
                 }
             }
             _ => {}
@@ -319,7 +321,7 @@ impl<'f, 's> Sheet<'f, 's> {
     }
 
     pub(crate) fn partner(&self, index: usize) -> usize {
-        self.partners.get(index).copied().unwrap_or(index)
+        self.partners.find(index).copied().unwrap_or(index)
     }
 
     fn mark_only_case_block(&mut self, id: Id, statements: &[Id]) {
@@ -525,13 +527,13 @@ impl<'f, 's> Sheet<'f, 's> {
                     self.mark(open, Marks::EMPTY_HEADER_PART);
                 }
                 if update.is_empty()
-                    && let Some(close) = self.partners.get(open)
+                    && let Some(close) = self.partners.find(open)
                 {
                     self.mark(*close, Marks::EMPTY_HEADER_PART);
                 }
             }
             Data::Try { resources, .. } if !resources.is_empty() => {
-                if let Some(close) = self.partners.get(first() + 1).copied()
+                if let Some(close) = self.partners.find(first() + 1).copied()
                     && self
                         .token(close.wrapping_sub(1))
                         .is_some_and(|token| token.kind == TokenKind::Semicolon)

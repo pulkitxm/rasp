@@ -4,6 +4,7 @@ use super::{Data, Id, Kind, MAX_ITEM_LENGTH_FOR_FILLING, Visitor, ZERO};
 use crate::ast::{BinaryOp, LiteralKind};
 use crate::layout::{Break, BreakMode, Indent};
 use crate::literal::string_value;
+use crate::text::span;
 
 impl<'a> Visitor<'a, '_> {
     pub(super) fn add_type_arguments(&mut self, types: &[Id], indent: Indent) {
@@ -57,14 +58,17 @@ impl<'a> Visitor<'a, '_> {
                 self.builder.close();
             }
             self.builder.close();
-        } else if args.len() >= 2 && self.is_format_string(args[0]) {
+        } else if let Some((&format, values)) = args.split_first()
+            && !values.is_empty()
+            && self.is_format_string(format)
+        {
             self.builder.break_op("");
             self.builder.open(ZERO);
-            self.scan(args[0]);
+            self.scan(format);
             self.token(",");
             self.builder.break_op(" ");
             self.builder.open(ZERO);
-            self.arg_list(&args[1..], false);
+            self.arg_list(values, false);
             self.builder.close();
             self.builder.close();
         } else {
@@ -138,7 +142,7 @@ impl<'a> Visitor<'a, '_> {
                     kind: LiteralKind::String | LiteralKind::TextBlock,
                 } => {
                     let node = self.node(id);
-                    let source = &self.builder.input.source[node.start as usize..node.end as usize];
+                    let source = span(self.builder.input.source, node.start, node.end);
                     specifier = specifier || has_format_specifier(&string_value(source));
                 }
                 _ => return false,
@@ -163,27 +167,27 @@ impl<'a> Visitor<'a, '_> {
             if arg_column > start {
                 continue;
             }
-            if rows.is_empty() && self.row_length(&args[..at]) <= 1 {
+            if rows.is_empty() && self.row_length(args.get(..at)?) <= 1 {
                 return None;
             }
             if arg_column != start {
                 return None;
             }
-            rows.push(&args[row_start..at]);
+            rows.push(args.get(row_start..at)?);
             row_start = at;
         }
         if rows.is_empty() {
             return None;
         }
-        rows.push(&args[row_start..]);
-        let columns = rows[0].len();
+        rows.push(args.get(row_start..)?);
+        let columns = rows.first()?.len();
         if !self.are_parallel(&rows, 0, rows.len()) {
             return None;
         }
         if (1..columns).any(|column| !self.are_parallel(&rows, column, rows.len() / 2 + 1)) {
             return None;
         }
-        let (last, middle) = rows[1..].split_last()?;
+        let (last, middle) = rows.get(1..)?.split_last()?;
         if middle.is_empty() {
             return (columns == last.len()).then_some(columns);
         }
@@ -224,5 +228,5 @@ fn has_format_specifier(value: &str) -> bool {
         || value
             .as_bytes()
             .windows(3)
-            .any(|window| window[0] == b'{' && window[1].is_ascii_digit() && window[2] == b'}')
+            .any(|window| matches!(window, [b'{', digit, b'}'] if digit.is_ascii_digit()))
 }

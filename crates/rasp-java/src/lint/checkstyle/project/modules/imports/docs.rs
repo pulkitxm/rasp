@@ -1,4 +1,5 @@
 use crate::lint::checkstyle::javadoc::tree::{Doc, Kind, Node};
+use crate::text::span;
 use std::borrow::Cow;
 
 pub(super) fn references(doc: &Doc<'_>, use_name: &mut impl FnMut(&str)) {
@@ -123,7 +124,7 @@ fn arguments(text: &str) -> Option<(&str, &str)> {
     for (at, c) in text.char_indices() {
         match c {
             '<' => depth += 1,
-            '>' if depth == 1 => return Some((&text[1..at], &text[at + 1..])),
+            '>' if depth == 1 => return Some((span(text, 1, at), span(text, at + 1, text.len()))),
             '>' => depth = depth.saturating_sub(1),
             _ => {}
         }
@@ -152,7 +153,7 @@ fn parameter(text: &str, use_name: &mut impl FnMut(&str)) {
             return;
         };
         let bound = text.len() - bounded.unwrap_or(text).len();
-        let inner = arguments(&text[open..]);
+        let inner = arguments(span(text, open, text.len()));
         use_name(first_name(text.get(bound..open).unwrap_or_default()));
         match inner {
             Some((inner, _)) => text = inner,

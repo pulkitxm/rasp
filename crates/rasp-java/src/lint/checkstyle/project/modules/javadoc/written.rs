@@ -59,10 +59,11 @@ pub(super) fn block_tags(options: &mut Options<'_>) -> Check {
 
 fn misplaced<'t>(text: &'t str, tags: &'t [String]) -> impl Iterator<Item = (usize, &'t str)> {
     text.match_indices('@').filter_map(move |(at, _)| {
-        let rest = &text[at + 1..];
+        let (before, after) = text.split_at_checked(at)?;
+        let rest = after.strip_prefix('@')?;
         let end = rest.find(|c: char| !c.is_ascii_alphanumeric() && c != '_');
-        let tag = &rest[..end.unwrap_or(rest.len())];
-        let is_apart = text[..at].ends_with(is_space);
+        let (tag, _) = rest.split_at_checked(end.unwrap_or(rest.len()))?;
+        let is_apart = before.ends_with(is_space);
         (is_apart && tags.iter().any(|known| known == tag)).then_some((at, tag))
     })
 }

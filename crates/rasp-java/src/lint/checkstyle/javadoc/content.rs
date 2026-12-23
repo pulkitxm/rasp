@@ -1,5 +1,6 @@
 use super::scan::Shape;
 use super::tree::{Doc, Kind, Node, is_blank, is_space};
+use crate::arena::Arena;
 use crate::lint::{File, Finding};
 use std::collections::HashSet;
 
@@ -61,7 +62,7 @@ pub(crate) fn paragraphs(
     let mut started = false;
     for (index, node) in doc.nodes.iter().enumerate() {
         let described = index < description;
-        let parent = doc.nodes[node.parent].kind;
+        let parent = doc.node(node.parent).kind;
         let visible = !node.in_closed && !node.in_inline;
         match node.kind {
             Kind::Newline => {
@@ -89,7 +90,7 @@ pub(crate) fn paragraphs(
                 let separated = !node.in_inline
                     && newline.is_some_and(|newline| {
                         doc.is_blank_line(newline)
-                            && file.line(doc.nodes[newline].start) + 1 == file.line(node.start)
+                            && file.line(doc.node(newline).start) + 1 == file.line(node.start)
                     });
                 let place = if !started {
                     Some("Remove `<p>` from the first paragraph")
@@ -119,7 +120,7 @@ pub(crate) fn paragraphs(
         };
         if is_word
             && parent == Kind::Element(Shape::Unclosed)
-            && newline.is_some_and(|newline| doc.nodes[newline].parent == node.parent)
+            && newline.is_some_and(|newline| doc.node(newline).parent == node.parent)
         {
             newline = None;
         }
@@ -131,11 +132,11 @@ pub(crate) fn paragraphs(
     }
 }
 
-fn hidden(doc: &Doc<'_>) -> Vec<bool> {
-    let mut unclosed = vec![false; doc.nodes.len()];
-    let mut hidden = vec![false; doc.nodes.len()];
+fn hidden(doc: &Doc<'_>) -> Arena<bool> {
+    let mut unclosed: Arena<bool> = vec![false; doc.nodes.len()].into();
+    let mut hidden: Arena<bool> = vec![false; doc.nodes.len()].into();
     for (index, node) in doc.nodes.iter().enumerate().skip(1) {
-        let outer = doc.nodes[node.parent].kind;
+        let outer = doc.node(node.parent).kind;
         unclosed[index] = unclosed[node.parent] || outer == Kind::Element(Shape::Unclosed);
         hidden[index] = hidden[node.parent] || outer == Kind::Inline && unclosed[node.parent];
     }
@@ -197,17 +198,19 @@ fn precedes_block(doc: &Doc<'_>, element: usize) -> bool {
 }
 
 pub(crate) fn order(file: &File<'_>, doc: &Doc<'_>, order: &[&str], found: &mut Vec<Finding>) {
-    let mut highest = 0;
+    let mut highest = (0, "");
     for (_, block) in doc.blocks() {
         let name = doc.tag(block);
-        let Some(rank) = order.iter().position(|tag| *tag == name) else {
+        let Some((rank, tag)) = order.iter().enumerate().find(|(_, tag)| **tag == name) else {
             continue;
         };
-        if rank < highest {
-            let message = format!("Move `@{name}` before `@{}`", order[highest]);
+        if rank < highest.0 {
+            let message = format!("Move `@{name}` before `@{}`", highest.1);
             found.push(line_finding(file, "AtclauseOrder", block.start, &message));
         }
-        highest = highest.max(rank);
+        if rank >= highest.0 {
+            highest = (rank, tag);
+        }
     }
 }
 
@@ -375,11 +378,11 @@ fn continuation(
     found: &mut Vec<Finding>,
 ) {
     let mut index = block + 1;
-    let last = doc.nodes[block].last;
+    let last = doc.node(block).last;
     let mut filled = HashSet::new();
-    let mut referred = doc.tag(&doc.nodes[block]) != "see";
+    let mut referred = doc.tag(doc.node(block)) != "see";
     while index < last {
-        let node = &doc.nodes[index];
+        let node = doc.node(index);
         let is_content = match node.kind {
             Kind::Text => !is_blank(doc.text(node)),
             Kind::Element(_) if referred => true,

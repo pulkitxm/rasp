@@ -129,16 +129,17 @@ pub(in super::super) fn directives(
     let Data::Module { directives, .. } = file.data(*module) else {
         return;
     };
-    let mut seen = [false; 5];
+    let mut seen = Vec::new();
     let mut last = None;
     for id in directives.iter().copied() {
-        let Some(rank) = ranks[directive_rank(file.data(id))] else {
+        let ranked = ranks.get(directive_rank(file.data(id)));
+        let Some(rank) = ranked.copied().flatten() else {
             continue;
         };
         let Some((before, previous)) = last.replace((id, rank)) else {
             continue;
         };
-        seen[previous] = true;
+        seen.push(previous);
         let start = file.ast[id].start;
         let blank = file.blank_lines(file.ast[before].end, start);
         let message = if rank == previous {
@@ -146,7 +147,7 @@ pub(in super::super) fn directives(
                 continue;
             }
             "Remove the blank line between module directives of the same kind"
-        } else if rank < previous || seen[rank] {
+        } else if rank < previous || seen.contains(&rank) {
             "Put the module directives in the order of the rules"
         } else if blank != 1 && in_blocks {
             "Put one blank line between module directives of different kinds"

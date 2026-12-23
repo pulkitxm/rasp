@@ -87,7 +87,8 @@ pub(crate) fn strip_indent<'t>(content: &[&'t str]) -> Vec<&'t str> {
             let line = line.trim_end_matches(is_java_whitespace);
             line.char_indices()
                 .nth(indent)
-                .map_or("", |(at, _)| &line[at..])
+                .and_then(|(at, _)| line.split_at_checked(at))
+                .map_or("", |(_, tail)| tail)
         })
         .collect()
 }

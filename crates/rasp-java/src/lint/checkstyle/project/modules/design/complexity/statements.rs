@@ -36,7 +36,9 @@ pub(in super::super) fn statement_count(options: &mut Options<'_>) -> Check {
                     count += usize::from(is_statement(source, at));
                     let first = steps.len();
                     steps.extend(source.children(at).map(Step::Enter));
-                    steps[first..].reverse();
+                    if let Some(added) = steps.get_mut(first..) {
+                        added.reverse();
+                    }
                 }
             }
         }

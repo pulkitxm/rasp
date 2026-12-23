@@ -26,10 +26,13 @@ pub(super) fn pattern_variable_assignment(_: &mut Options<'_>) -> Check {
             }
         }
         for (name, mut ranges) in ranges {
+            let Some(places) = writes.get(name) else {
+                continue;
+            };
             ranges.sort_unstable();
             let mut end = 0;
             for (from, to) in ranges {
-                for at in between(&writes[name], (from.max(end), to)) {
+                for at in between(places, (from.max(end), to)) {
                     let message = format!("The pattern variable `{name}` gets a new value");
                     found.token(*at, message);
                 }

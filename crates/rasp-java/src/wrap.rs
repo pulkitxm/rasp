@@ -1,10 +1,13 @@
 /*! Ported from google-java-format 2.0.0 (Copyright Google Inc.), Apache License 2.0, modified: rewritten in Rust. See LICENSE-google-java-format. */
 
 use crate::Options;
+use crate::arena::Arena;
 use crate::ast::{BinaryOp, Data, Id, LiteralKind};
 use crate::edit::{Replacement, apply};
 use crate::format::{MAX_WIDTH, Parsed};
-use crate::text::{first_break, is_guava_whitespace, line_separator, lines, width};
+use crate::text::{
+    first_break, is_guava_whitespace, last_line_width, line_separator, lines, span, width,
+};
 use crate::token::SyntaxError;
 use std::collections::{BTreeMap, VecDeque};
 
@@ -54,9 +57,9 @@ fn find(parsed: &Parsed<'_>) -> Vec<Replacement> {
 impl Reflower<'_, '_> {
     fn scan(&mut self) {
         let parsed = self.parsed;
-        let mut parents = vec![None; parsed.ast.len()];
+        let mut parents: Arena<Option<Id>> = vec![None; parsed.ast.len()].into();
         parsed.ast.walk(parsed.root, &mut |id, parent| {
-            parents[id.0 as usize] = parent;
+            parents[id] = parent;
             if !self.is_string(id) {
                 return true;
             }
@@ -97,14 +100,12 @@ impl Reflower<'_, '_> {
     }
 
     fn column(&self, position: usize) -> usize {
-        let before = &self.parsed.source[..position];
-        let line = before.rfind(['\n', '\r']).map_or(0, |at| at + 1);
-        width(&before[line..])
+        last_line_width(span(self.parsed.source, 0, position))
     }
 
     fn trailing(&self, id: Id) -> usize {
-        let rest = &self.parsed.source[self.end(id)..];
-        let line = &rest[..first_break(rest).unwrap_or(rest.len())];
+        let rest = span(self.parsed.source, self.end(id), self.parsed.source.len());
+        let line = span(rest, 0, first_break(rest).unwrap_or(rest.len()));
         width(line.trim_end_matches(['\n', '\r']))
     }
 
@@ -131,14 +132,14 @@ impl Reflower<'_, '_> {
     fn adjacent(&self, left: Id, right: Id) -> bool {
         self.is_string(left)
             && self.is_string(right)
-            && self.parsed.source[self.end(left)..self.start(right)]
+            && span(self.parsed.source, self.end(left), self.start(right))
                 .chars()
                 .all(|c| is_guava_whitespace(c) || c == '+')
     }
 
-    fn reflow(&mut self, literal: Id, parents: &[Option<Id>]) {
+    fn reflow(&mut self, literal: Id, parents: &Arena<Option<Id>>) {
         let mut root = literal;
-        while let Some(parent) = parents[root.0 as usize].filter(|id| self.is_concatenation(*id)) {
+        while let Some(parent) = parents[root].filter(|id| self.is_concatenation(*id)) {
             root = parent;
         }
         let operands = self.operands(root);
@@ -146,21 +147,31 @@ impl Reflower<'_, '_> {
             return;
         };
         let (mut first, mut last) = (at, at);
-        while first > 0 && self.adjacent(operands[first - 1], operands[first]) {
+        let adjacent = |left: usize, right: usize| {
+            let pair = (operands.get(left), operands.get(right));
+            matches!(pair, (Some(left), Some(right)) if self.adjacent(*left, *right))
+        };
+        while first > 0 && adjacent(first - 1, first) {
             first -= 1;
         }
-        while last + 1 < operands.len() && self.adjacent(operands[last], operands[last + 1]) {
+        while adjacent(last, last + 1) {
             last += 1;
         }
-        let start = self.start(operands[first]);
-        let end = self.end(operands[last]);
+        let Some(chain) = operands.get(first..=last) else {
+            return;
+        };
+        let (Some(&head), Some(&tail)) = (chain.first(), chain.last()) else {
+            return;
+        };
+        let start = self.start(head);
+        let end = self.end(tail);
         let text = Reflow {
             separator: self.separator,
             column: self.column(start),
-            trailing: self.trailing(operands[last]),
+            trailing: self.trailing(tail),
             starts_chain: first == 0,
         }
-        .run(self.components(&operands[first..=last]));
+        .run(self.components(chain));
         drop(self.replacements.insert(
             start,
             Replacement {
@@ -175,7 +186,7 @@ impl Reflower<'_, '_> {
         let mut piece = String::new();
         for id in literals {
             split_literal(
-                &self.parsed.source[self.start(*id) + 1..self.end(*id) - 1],
+                span(self.parsed.source, self.start(*id) + 1, self.end(*id) - 1),
                 &mut piece,
                 &mut components,
             );
@@ -196,28 +207,36 @@ fn escaped_newline_len(text: &str) -> usize {
 fn split_literal(text: &str, piece: &mut String, components: &mut VecDeque<String>) {
     let mut start = 0;
     let mut at = 0;
-    while let Some(c) = text[at..].chars().next() {
+    while let Some(rest) = text.get(at..)
+        && let Some(c) = rest.chars().next()
+    {
         let split;
         if is_guava_whitespace(c) {
             split = at;
             at += c.len_utf8();
-        } else if text[at..].starts_with("\\t") {
+        } else if rest.starts_with("\\t") {
             split = at;
             at += 2;
-        } else if escaped_newline_len(&text[at..]) > 0 {
-            while escaped_newline_len(&text[at..]) > 0 {
-                at += escaped_newline_len(&text[at..]);
+        } else if escaped_newline_len(rest) > 0 {
+            let newline = |at| {
+                text.get(at..)
+                    .map(escaped_newline_len)
+                    .filter(|len| *len > 0)
+            };
+            while let Some(length) = newline(at) {
+                at += length;
             }
             split = at;
         } else {
             at += c.len_utf8();
             if c == '\\' {
-                at += text[at..].chars().next().map_or(0, char::len_utf8);
+                let escaped = text.get(at..).and_then(|rest| rest.chars().next());
+                at += escaped.map_or(0, char::len_utf8);
             }
             continue;
         }
         if split > start || !piece.is_empty() {
-            piece.push_str(&text[start..split]);
+            piece.push_str(span(text, start, split));
             components.push_back(std::mem::take(piece));
             start = split;
         }
@@ -225,7 +244,7 @@ fn split_literal(text: &str, piece: &mut String, components: &mut VecDeque<Strin
     if !piece.is_empty() {
         components.push_back(std::mem::take(piece));
     }
-    piece.push_str(&text[start..]);
+    piece.push_str(span(text, start, text.len()));
 }
 
 struct Reflow {

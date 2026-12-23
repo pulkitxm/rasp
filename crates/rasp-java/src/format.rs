@@ -6,7 +6,7 @@ use crate::edit::{Replacement, apply};
 use crate::input::{Input, TokKind};
 use crate::layout::TokRange;
 
-use crate::text::{is_guava_whitespace, line_separator};
+use crate::text::{is_guava_whitespace, line_separator, span};
 use crate::token::{Lexed, SyntaxError};
 use crate::visit::Visitor;
 use crate::{Options, Style, check, cleanup, imports, lexer, modifiers, parser, unused, wrap};
@@ -94,7 +94,8 @@ impl<'s> Parsed<'s> {
         let place = |id: &Id| &self.ast[*id];
         let start = imports.first().map_or(0, |id| place(id).start);
         let end = imports.last().map_or(0, |id| place(id).end);
-        let line = self.source[end as usize..].lines().next();
+        let tail = span(self.source, end as usize, self.source.len());
+        let line = tail.lines().next();
         let line = u32::try_from(line.unwrap_or_default().len()).unwrap_or(0);
         start..end + line
     }
@@ -102,7 +103,7 @@ impl<'s> Parsed<'s> {
     fn token_range(&self, wanted: &Range<usize>) -> Option<TokRange> {
         let input = &self.input;
         let end_index = i32::try_from(input.last_index).unwrap_or(i32::MAX);
-        let touches_end = self.source[wanted.end..]
+        let touches_end = span(self.source, wanted.end, self.source.len())
             .trim_start_matches(is_guava_whitespace)
             .is_empty();
         let mut enclosed = input.tokens.iter().filter(|token| {

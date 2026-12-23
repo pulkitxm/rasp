@@ -1,9 +1,10 @@
 /*! Ported from google-java-format 2.0.0 (Copyright Google Inc.), Apache License 2.0, modified: rewritten in Rust. See LICENSE-google-java-format. */
 
+use crate::arena::Arena;
 use crate::comments::CommentsHelper;
 use crate::input::{Input, Tok, TokKind};
 use crate::output::Output;
-use crate::text::{contains_break, first_line_width, last_line_width, width};
+use crate::text::{contains_break, first_line_width, last_line_width, span, width};
 use std::collections::HashMap;
 use std::collections::hash_map::Entry;
 use std::ops::Range;
@@ -173,7 +174,7 @@ impl<'i, 's> LayoutBuilder<'i, 's> {
             let at = self
                 .input
                 .tokens
-                .get(self.next_token)
+                .find(self.next_token)
                 .or_else(|| self.input.tokens.last())
                 .map_or(0, |token| token.tok.start);
             self.error = Some((at, message));
@@ -199,7 +200,7 @@ impl<'i, 's> LayoutBuilder<'i, 's> {
     pub(crate) fn sync(&mut self, position: u32) {
         if i64::from(position) > self.position {
             self.position = i64::from(position);
-            if let Some(token) = self.input.tokens.get(self.next_token)
+            if let Some(token) = self.input.tokens.find(self.next_token)
                 && position > token.tok.start
             {
                 let text = token.tok.text(self.input.source);
@@ -288,13 +289,15 @@ impl<'i, 's> LayoutBuilder<'i, 's> {
     pub(crate) fn peek_at(&self, skip: usize) -> &'s str {
         self.input
             .tokens
-            .get(self.next_token + skip)
+            .find(self.next_token + skip)
             .map_or("", |token| token.tok.text(self.input.source))
     }
 
     pub(crate) fn upcoming(&self) -> impl Iterator<Item = &'i Tok> + use<'i, 's> {
-        self.input.tokens[self.next_token.min(self.input.tokens.len())..]
+        self.input
+            .tokens
             .iter()
+            .skip(self.next_token)
             .map(|token| &token.tok)
     }
 
@@ -328,7 +331,7 @@ impl<'i, 's> LayoutBuilder<'i, 's> {
         };
         let mut start = first.tok;
         for tok in self.input.before(first) {
-            if contains_break(&self.input.source[tok.start as usize..first.tok.start as usize]) {
+            if contains_break(span(self.input.source, tok.start, first.tok.start)) {
                 break;
             }
             if tok.is_comment() && tok.start < start.start {
@@ -377,8 +380,8 @@ impl<'i, 's> LayoutBuilder<'i, 's> {
     }
 
     pub(crate) fn op(&mut self, op: &str) {
-        for (at, c) in op.char_indices() {
-            self.token(&op[at..at + c.len_utf8()]);
+        for c in op.chars() {
+            self.token(c.encode_utf8(&mut [0; 4]));
         }
     }
 
@@ -423,7 +426,7 @@ impl<'i, 's> LayoutBuilder<'i, 's> {
     }
 
     pub(crate) fn blank_line_wanted(&mut self, wanted: BlankLine) {
-        if let Some(token) = self.input.tokens.get(self.next_token) {
+        if let Some(token) = self.input.tokens.find(self.next_token) {
             let index = index_of(&self.input.first_numbered(token));
             self.add_blank_line(index, wanted);
         }
@@ -488,10 +491,10 @@ impl<'i, 's> LayoutBuilder<'i, 's> {
         let mut out = Vec::new();
         for (at, event) in events.iter().enumerate() {
             let Event::Token(op) = event else { continue };
-            let token = &self.input.tokens[op.token as usize];
+            let token = &self.input.tokens[op.token];
             if !token.before.is_empty() {
                 let mut first = at;
-                while first > 0 && matches!(events[first - 1], Event::Open(..)) {
+                while first > 0 && matches!(events.get(first - 1), Some(Event::Open(..))) {
                     first -= 1;
                 }
                 if op.real {
@@ -518,13 +521,13 @@ impl<'i, 's> LayoutBuilder<'i, 's> {
     }
 
     fn add_before(&mut self, op: &TokenOp, at: usize, out: &mut Vec<(usize, Event)>) {
-        let token = &self.input.tokens[op.token as usize];
+        let token = &self.input.tokens[op.token];
         let mut newlines = 0;
         let mut space = false;
         let mut last_was_comment = false;
         let mut allow_blank = false;
         for index in token.before.clone() {
-            let tok = &self.input.trivia[index as usize];
+            let tok = &self.input.trivia[index];
             if tok.kind == TokKind::Newline {
                 newlines += 1;
             } else if tok.is_comment() {
@@ -560,8 +563,8 @@ impl<'i, 's> LayoutBuilder<'i, 's> {
     }
 
     fn add_after(&self, op: &TokenOp, at: usize, out: &mut Vec<(usize, Event)>) {
-        for index in self.input.tokens[op.token as usize].after.clone() {
-            let tok = &self.input.trivia[index as usize];
+        for index in self.input.tokens[op.token].after.clone() {
+            let tok = &self.input.trivia[index];
             if !tok.is_comment() {
                 continue;
             }
@@ -587,7 +590,7 @@ impl<'i, 's> LayoutBuilder<'i, 's> {
         let mut newlines = 0;
         let mut last_was_comment = false;
         for index in before {
-            let tok = &self.input.trivia[index as usize];
+            let tok = &self.input.trivia[index];
             if tok.kind == TokKind::Newline {
                 newlines += 1;
             } else if tok.is_comment() {
@@ -662,8 +665,8 @@ enum Doc<'s> {
 #[derive(Debug, Default)]
 struct Docs<'s> {
     source: &'s str,
-    nodes: Vec<Doc<'s>>,
-    children: Vec<DocId>,
+    nodes: Arena<Doc<'s>>,
+    children: Arena<DocId>,
 }
 
 #[derive(Debug)]
@@ -682,7 +685,7 @@ impl<'s> Docs<'s> {
     }
 
     fn width(&self, id: DocId) -> i32 {
-        match &self.nodes[id as usize] {
+        match &self.nodes[id] {
             Doc::Text { width, .. } | Doc::Tok { width, .. } => *width,
             Doc::Lines { .. } => MAX_LINE_WIDTH,
             Doc::Space => 1,
@@ -702,7 +705,7 @@ impl<'s> Docs<'s> {
     }
 
     fn range(&self, id: DocId) -> TokRange {
-        match &self.nodes[id as usize] {
+        match &self.nodes[id] {
             Doc::Text { range, .. } | Doc::Lines { range, .. } => *range,
             Doc::Tok { tok, .. } => {
                 let index = index_of(tok);
@@ -718,7 +721,7 @@ impl<'s> Docs<'s> {
 
     fn total_width(&self, children: Range<u32>) -> i32 {
         let mut total = 0;
-        for &id in &self.children[children.start as usize..children.end as usize] {
+        for &id in self.children.part(children) {
             total += self.width(id);
             if total >= MAX_LINE_WIDTH {
                 return MAX_LINE_WIDTH;
@@ -744,8 +747,8 @@ impl<'s> Docs<'s> {
 
     fn width_before(&self, group: &Group, point: HugPoint) -> Option<i32> {
         let mut total = 0;
-        for &id in &self.children[group.children.start as usize..group.children.end as usize] {
-            let before = match &self.nodes[id as usize] {
+        for &id in self.children.part(group.children.clone()) {
+            let before = match &self.nodes[id] {
                 Doc::Hug(found) if *found == point => Some(0),
                 Doc::Group(inner)
                 | Doc::Choice {
@@ -765,7 +768,7 @@ impl<'s> Docs<'s> {
     }
 
     fn append_flat(&self, id: DocId, out: &mut String) {
-        match &self.nodes[id as usize] {
+        match &self.nodes[id] {
             Doc::Text { text, .. } => out.push_str(text),
             Doc::Tok { tok, .. } => out.push_str(&crate::comments::flat(tok, self.source)),
             Doc::Space => out.push(' '),
@@ -779,7 +782,7 @@ impl<'s> Docs<'s> {
     }
 
     fn append_group_flat(&self, group: &Group, out: &mut String) {
-        for &id in &self.children[group.children.start as usize..group.children.end as usize] {
+        for &id in self.children.part(group.children.clone()) {
             self.append_flat(id, out);
         }
     }
@@ -803,23 +806,23 @@ struct Level {
 
 struct TreeBuilder<'i, 's> {
     input: &'i Input<'s>,
-    multiline: Vec<Vec<String>>,
+    multiline: Arena<Vec<String>>,
     docs: Docs<'s>,
-    levels: Vec<Level>,
-    items: Vec<(Item, u32)>,
+    levels: Arena<Level>,
+    items: Arena<(Item, u32)>,
 }
 
 impl<'i, 's> TreeBuilder<'i, 's> {
     fn new(input: &'i Input<'s>, multiline: Vec<Vec<String>>) -> Self {
         Self {
             input,
-            multiline,
+            multiline: multiline.into(),
             docs: Docs {
                 source: input.source,
                 ..Docs::default()
             },
-            levels: Vec::new(),
-            items: Vec::new(),
+            levels: Arena::default(),
+            items: Arena::default(),
         }
     }
 
@@ -836,11 +839,11 @@ impl<'i, 's> TreeBuilder<'i, 's> {
     fn add(&mut self, level: u32, item: Item) {
         let index = u32::try_from(self.items.len()).unwrap_or(NONE);
         self.items.push((item, NONE));
-        let level = &mut self.levels[level as usize];
+        let level = &mut self.levels[level];
         if level.first == NONE {
             level.first = index;
         } else {
-            self.items[level.last as usize].1 = index;
+            self.items[level.last].1 = index;
         }
         level.last = index;
     }
@@ -877,7 +880,7 @@ impl<'i, 's> TreeBuilder<'i, 's> {
                     self.add_doc(append, doc);
                 }
                 Event::Tok(index) => {
-                    let tok = self.input.trivia[index as usize];
+                    let tok = self.input.trivia[index];
                     let width = tok_width(&tok, self.input.source);
                     self.add_doc(append, Doc::Tok { tok, width });
                 }
@@ -891,12 +894,12 @@ impl<'i, 's> TreeBuilder<'i, 's> {
     }
 
     fn token_doc(&mut self, op: TokenOp) -> Doc<'s> {
-        let tok = &self.input.tokens[op.token as usize].tok;
+        let tok = &self.input.tokens[op.token].tok;
         let index = index_of(tok);
         let range = (index, index + 1);
         if let Some(lines) = op.lines {
             return Doc::Lines {
-                lines: std::mem::take(&mut self.multiline[lines as usize]),
+                lines: std::mem::take(&mut self.multiline[lines]),
                 range,
             };
         }
@@ -910,7 +913,7 @@ impl<'i, 's> TreeBuilder<'i, 's> {
     }
 
     fn level(&mut self, level: u32) -> DocId {
-        let Level { indent, role, .. } = self.levels[level as usize];
+        let Level { indent, role, .. } = self.levels[level];
         if let Role::Huggable { .. } = role {
             return self.huggable(level);
         }
@@ -921,9 +924,9 @@ impl<'i, 's> TreeBuilder<'i, 's> {
 
     fn level_docs(&mut self, level: u32) -> Vec<DocId> {
         let mut docs = Vec::new();
-        let mut next = self.levels[level as usize].first;
+        let mut next = self.levels[level].first;
         while next != NONE {
-            let (item, following) = self.items[next as usize];
+            let (item, following) = self.items[next];
             docs.push(match item {
                 Item::Doc(id) => id,
                 Item::Level(inner) => self.level(inner),
@@ -939,20 +942,18 @@ impl<'i, 's> TreeBuilder<'i, 's> {
             role,
             first,
             ..
-        } = self.levels[level as usize];
+        } = self.levels[level];
         let mut fallback = Vec::new();
         let mut preferred = Vec::new();
         let mut can_hug = true;
         let mut next = first;
         while next != NONE {
-            let (item, following) = self.items[next as usize];
+            let (item, following) = self.items[next];
             next = following;
             match item {
-                Item::Level(inner)
-                    if matches!(self.levels[inner as usize].role, Role::Arguments) =>
-                {
+                Item::Level(inner) if matches!(self.levels[inner].role, Role::Arguments) => {
                     let docs = self.level_docs(inner);
-                    let inner_indent = self.levels[inner as usize].indent;
+                    let inner_indent = self.levels[inner].indent;
                     let group = self.docs.group(inner_indent, &docs);
                     fallback.push(self.docs.push(Doc::Group(group)));
                     for id in docs {
@@ -990,7 +991,7 @@ impl<'i, 's> TreeBuilder<'i, 's> {
     }
 
     fn flatten(&mut self, id: DocId, out: &mut Vec<DocId>) -> bool {
-        let Doc::Break(item) = self.docs.nodes[id as usize] else {
+        let Doc::Break(item) = self.docs.nodes[id] else {
             out.push(id);
             return true;
         };
@@ -1050,7 +1051,7 @@ struct Solver<'b, 's> {
     comments: &'b CommentsHelper<'b>,
     actions: Vec<Action>,
     text: String,
-    broken_tags: Vec<bool>,
+    broken_tags: Arena<bool>,
     first_line_ended: bool,
     first_line_end_column: i32,
     line_indent: i32,
@@ -1077,7 +1078,7 @@ impl Built<'_> {
             comments,
             actions: Vec::with_capacity(self.docs.nodes.len()),
             text: String::with_capacity(input.source.len()),
-            broken_tags: vec![false; self.tags],
+            broken_tags: vec![false; self.tags].into(),
             first_line_ended: false,
             first_line_end_column: 0,
             line_indent: 0,
@@ -1085,7 +1086,7 @@ impl Built<'_> {
             trials: 0,
             saved_tags: Vec::new(),
         };
-        if let Doc::Group(root) = &self.docs.nodes[self.root as usize] {
+        if let Doc::Group(root) = &self.docs.nodes[self.root] {
             _ = solver.group(
                 root,
                 State {
@@ -1102,7 +1103,7 @@ impl Built<'_> {
                 BlankLine::Preserve => None,
                 BlankLine::IfBroken(tags) => tags
                     .iter()
-                    .any(|tag| solver.broken_tags[tag.0 as usize])
+                    .any(|tag| solver.broken_tags[tag.0])
                     .then_some(true),
             };
             if let Some(slot) = usize::try_from(*index)
@@ -1116,7 +1117,7 @@ impl Built<'_> {
         for action in &solver.actions {
             match *action {
                 Action::Append { start, end, range } => {
-                    output.append(&solver.text[start..end], range);
+                    output.append(span(&solver.text, start, end), range);
                 }
                 Action::Newline(count) => output.newlines(count),
                 Action::IndentTo(spaces) => output.indent(spaces),
@@ -1136,7 +1137,7 @@ impl Solver<'_, '_> {
                 then,
                 otherwise,
             } => {
-                if self.broken_tags[tag.0 as usize] {
+                if self.broken_tags[tag.0] {
                     then
                 } else {
                     otherwise
@@ -1185,8 +1186,7 @@ impl Solver<'_, '_> {
         let mut at = start;
         loop {
             let item = if at < group.children.end {
-                if let Doc::Break(item) = &self.docs.nodes[self.docs.children[at as usize] as usize]
-                {
+                if let Doc::Break(item) = &self.docs.nodes[self.docs.children[at]] {
                     Some(*item)
                 } else {
                     at += 1;
@@ -1228,7 +1228,7 @@ impl Solver<'_, '_> {
         }
         let fits = state.column + segment_width <= self.max_width;
         for at in segment {
-            state = self.leaf(self.docs.children[at as usize], state);
+            state = self.leaf(self.docs.children[at], state);
             if self.first_line_ended {
                 break;
             }
@@ -1238,7 +1238,7 @@ impl Solver<'_, '_> {
 
     fn break_op(&mut self, item: &Break, taken: bool, state: State) -> State {
         if let Some(tag) = item.tag {
-            let slot = &mut self.broken_tags[tag.0 as usize];
+            let slot = &mut self.broken_tags[tag.0];
             if self.trials > 0 {
                 self.saved_tags.push((tag, *slot));
             }
@@ -1261,7 +1261,7 @@ impl Solver<'_, '_> {
 
     fn leaf(&mut self, id: DocId, state: State) -> State {
         let docs = self.docs;
-        match &docs.nodes[id as usize] {
+        match &docs.nodes[id] {
             Doc::Group(group) => self.group(group, state),
             Doc::Choice {
                 preferred,
@@ -1365,7 +1365,7 @@ impl Solver<'_, '_> {
     fn fits_on_next_line(&self, fallback: &Group, state: State) -> bool {
         let mut found = None;
         for at in fallback.children.clone() {
-            if let Doc::Break(item) = &self.docs.nodes[self.docs.children[at as usize] as usize] {
+            if let Doc::Break(item) = &self.docs.nodes[self.docs.children[at]] {
                 if found.is_some() {
                     return false;
                 }
@@ -1408,7 +1408,7 @@ impl Solver<'_, '_> {
         self.actions.truncate(actions);
         self.text.truncate(text);
         for (tag, was_broken) in self.saved_tags.drain(saved_tags..).rev() {
-            self.broken_tags[tag.0 as usize] = was_broken;
+            self.broken_tags[tag.0] = was_broken;
         }
         trial
     }

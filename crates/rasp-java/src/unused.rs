@@ -5,6 +5,7 @@ use crate::docrefs;
 use crate::edit::Replacement;
 use crate::format::Parsed;
 use crate::text::line_separator;
+use crate::text::span;
 use std::collections::HashSet;
 
 #[derive(Default)]
@@ -21,8 +22,8 @@ fn collect<'s>(parsed: &Parsed<'s>) -> Used<'s> {
             _ = used.code.insert(name);
         }
         if let Some(doc) = data.doc() {
-            let comment = parsed.lexed.comments[doc as usize];
-            let text = &parsed.source[comment.start as usize..comment.end as usize];
+            let comment = parsed.lexed.comment(doc);
+            let text = span(parsed.source, comment.start, comment.end);
             docrefs::collect(text, &mut used.docs);
         }
         !matches!(data, Data::Import { .. })
@@ -87,7 +88,8 @@ pub(crate) fn find(parsed: &Parsed<'_>) -> Vec<Replacement> {
             if !redundant && (name == "*" || used.code.contains(name) || used.docs.contains(name)) {
                 return None;
             }
-            let rest = parsed.source[node.end as usize..].trim_start_matches(' ');
+            let tail = span(parsed.source, node.end as usize, parsed.source.len());
+            let rest = tail.trim_start_matches(' ');
             let mut end = parsed.source.len() - rest.len();
             if rest.is_empty() {
                 end = node.end as usize;

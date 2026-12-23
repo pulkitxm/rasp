@@ -1,5 +1,6 @@
 use super::Rule;
 use crate::lint::{File, Finding};
+use crate::text::span;
 use crate::token::{Token, TokenKind};
 
 pub(super) const RULES: &[Rule] = &[literals, escapes, long_suffix, comments];
@@ -104,7 +105,7 @@ const fn is_unescaped_space(c: char) -> bool {
 
 fn has_named_escape(text: &str) -> bool {
     text.match_indices('\\').any(|(at, _)| {
-        let rest = &text[at + 1..];
+        let rest = span(text, at + 1, text.len());
         if let Some(code) = rest.strip_prefix("u00").and_then(|code| code.get(..2)) {
             let code = code.to_ascii_lowercase();
             return NAMED.contains(&code.as_str()) || code == "5c";
@@ -159,7 +160,7 @@ fn unicode_escapes(text: &str) -> impl Iterator<Item = u32> {
 
 fn raw_escapes(text: &str) -> impl Iterator<Item = (usize, u32)> {
     text.match_indices('\\').filter_map(|(at, _)| {
-        let after = &text[at + 1..];
+        let after = span(text, at + 1, text.len());
         let code = after.trim_start_matches('u');
         let value = u32::from_str_radix(code.get(..4)?, 16).ok()?;
         (code.len() < after.len()).then_some((after.len() - code.len(), value))
@@ -221,7 +222,10 @@ fn after_escape(text: &str) -> &str {
         && code
             .get(..4)
             .is_some_and(|code| code.bytes().all(|byte| byte.is_ascii_hexdigit()));
-    if is_unicode { &code[4..] } else { text }
+    match code.split_at_checked(4) {
+        Some((_, tail)) if is_unicode => tail,
+        _ => text,
+    }
 }
 
 fn strip_indent(block: &str) -> String {
@@ -275,8 +279,9 @@ fn is_explained(file: &File<'_>, token: Token) -> bool {
     let line = file.line(token.end);
     let comments = &file.lexed.comments;
     let first = comments.partition_point(|comment| comment.start < token.end);
-    let Some(last) = comments[first..]
+    let Some(last) = comments
         .iter()
+        .skip(first)
         .take_while(|comment| file.line(comment.start) == line)
         .last()
     else {
@@ -327,12 +332,12 @@ fn comments(file: &File<'_>, found: &mut Vec<Finding>) {
 
 fn is_wrong_todo(line: &str) -> bool {
     let line = line.trim_start_matches([' ', '\t']);
-    let Some(word) = line.get(..4) else {
+    let Some((word, rest)) = line.split_at_checked(4) else {
         return false;
     };
     word.eq_ignore_ascii_case("todo")
         && !line.starts_with("TODO:")
-        && !line[4..].starts_with(|c: char| c.is_ascii_alphanumeric() || c == '_')
+        && !rest.starts_with(|c: char| c.is_ascii_alphanumeric() || c == '_')
 }
 
 fn is_box(line: &str) -> bool {

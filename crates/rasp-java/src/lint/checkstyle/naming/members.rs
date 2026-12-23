@@ -45,7 +45,9 @@ pub(in super::super) fn overloads(file: &File<'_>, found: &mut Vec<Finding>) {
             let Some(before) = last.insert(method.name, index) else {
                 continue;
             };
-            if before + 1 != index || !follows(file, class.members[before], id) {
+            let previous = class.members.get(before);
+            if before + 1 != index || !previous.is_some_and(|previous| follows(file, *previous, id))
+            {
                 let message = format!("Put the overloads of `{}` side by side", method.name);
                 let at = method_anchor(file, id);
                 found.push(file.token_finding("OverloadMethodsDeclarationOrder", at, message));
@@ -63,7 +65,9 @@ pub(in super::super) fn constructors(file: &File<'_>, found: &mut Vec<Finding>) 
                 continue;
             }
             if let Some(before) = last {
-                split |= before + 1 != index || !follows(file, class.members[before], id);
+                let previous = class.members.get(before);
+                split |= before + 1 != index
+                    || !previous.is_some_and(|previous| follows(file, *previous, id));
             }
             if split {
                 let message = "Put the constructors side by side".to_owned();

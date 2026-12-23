@@ -68,7 +68,9 @@ fn unquote(java: &str) -> Vec<(char, bool)> {
     let mut chars = Vec::new();
     let mut rest = java;
     let mut is_quoted = false;
-    while let Some(c) = rest.chars().next() {
+    loop {
+        let mut next = rest.chars();
+        let Some(c) = next.next() else { break };
         if is_quoted {
             if let Some(after) = rest.strip_prefix("\\E") {
                 is_quoted = false;
@@ -85,7 +87,7 @@ fn unquote(java: &str) -> Vec<(char, bool)> {
             continue;
         }
         chars.push((c, is_quoted));
-        rest = &rest[c.len_utf8()..];
+        rest = next.as_str();
     }
     chars
 }

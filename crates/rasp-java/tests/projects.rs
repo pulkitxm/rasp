@@ -3,6 +3,7 @@ use std::path::{Path, PathBuf};
 
 use rasp_java::lint::{checkstyle, pmd};
 
+#[cfg(test)]
 fn sorted(folder: &Path) -> Vec<PathBuf> {
     let entries = std::fs::read_dir(folder).expect("the folder of the cases");
     let mut paths: Vec<PathBuf> = entries.map(|entry| entry.expect("a case").path()).collect();
@@ -10,6 +11,7 @@ fn sorted(folder: &Path) -> Vec<PathBuf> {
     paths
 }
 
+#[cfg(test)]
 fn compare(tool: &str, check: impl Fn(&str, &str, &[u8]) -> Vec<String>) {
     let folder = Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("tests/projects")

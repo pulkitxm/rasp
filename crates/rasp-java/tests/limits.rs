@@ -125,7 +125,7 @@ fn refuses_extreme_nesting_without_overflowing() {
                     result.err().as_deref(),
                     Some("the code is nested too deeply"),
                     "{}",
-                    &source[..80]
+                    source.split_at(80).0
                 );
             }
         }
@@ -135,7 +135,7 @@ fn refuses_extreme_nesting_without_overflowing() {
 #[test]
 fn accepts_long_chains() {
     for source in chains(50_000) {
-        let start = &source[..source.len().min(80)];
+        let start = source.split_at(source.len().min(80)).0;
         assert!(
             outcome(&source).is_ok(),
             "{start}: {:?}",
@@ -147,8 +147,9 @@ fn accepts_long_chains() {
 #[test]
 fn survives_unclosed_nesting() {
     for source in shapes(3_000) {
-        for part in [source.len() / 4, source.len() / 2, source.len() - 1] {
-            assert!(outcome(&source[..part]).is_err());
+        let length = source.len();
+        for part in [length.div_euclid(4), length.div_euclid(2), length - 1] {
+            drop(outcome(source.split_at(part).0).unwrap_err());
         }
     }
 }

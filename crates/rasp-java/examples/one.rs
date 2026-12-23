@@ -1,3 +1,4 @@
+#![expect(clippy::print_stdout, reason = "an example reports on standard output")]
 use rasp_java::{Options, Style, format};
 
 fn main() {

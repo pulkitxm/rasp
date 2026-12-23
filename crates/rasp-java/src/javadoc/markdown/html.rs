@@ -15,7 +15,7 @@ impl Closer {
             Self::Text(text) => line.contains(text),
             Self::RawText => line.match_indices("</").any(|(at, _)| {
                 RAW_TEXT_ELEMENTS.iter().any(|name| {
-                    let after = &line.as_bytes()[at + 2..];
+                    let after = line.as_bytes().get(at + 2..).unwrap_or_default();
                     starts_with_ignore_case(after, name) && after.get(name.len()) == Some(&b'>')
                 })
             }),
@@ -113,21 +113,27 @@ pub(super) fn block_start(line: &str, may_interrupt: bool) -> Option<Closer> {
 
 fn starts_raw_text(line: &str) -> bool {
     let name_end = run_end(line.as_bytes(), 1, |byte| byte.is_ascii_alphabetic());
-    let known = RAW_TEXT_ELEMENTS
-        .iter()
-        .any(|name| name.eq_ignore_ascii_case(&line[1..name_end]));
-    known && (line[name_end..].starts_with('>') || starts_space_or_end(&line[name_end..]))
+    let known = RAW_TEXT_ELEMENTS.iter().any(|name| {
+        line.get(1..name_end)
+            .is_some_and(|tag| name.eq_ignore_ascii_case(tag))
+    });
+    known
+        && line
+            .get(name_end..)
+            .is_some_and(|rest| rest.starts_with('>') || starts_space_or_end(rest))
 }
 
 fn starts_block_element(line: &str) -> bool {
     let bytes = line.as_bytes();
     let name = 1 + usize::from(bytes.get(1) == Some(&b'/'));
     let name_end = run_end(bytes, name, |byte| byte.is_ascii_alphanumeric());
-    let rest = &line[name_end..];
+    let (Some(tag), Some(rest)) = (line.get(name..name_end), line.get(name_end..)) else {
+        return false;
+    };
     (rest.starts_with('>') || rest.starts_with("/>") || starts_space_or_end(rest))
         && BLOCK_ELEMENTS
             .iter()
-            .any(|known| known.eq_ignore_ascii_case(&line[name..name_end]))
+            .any(|known| known.eq_ignore_ascii_case(tag))
 }
 
 fn starts_space_or_end(rest: &str) -> bool {
@@ -159,7 +165,10 @@ fn is_closing_tag(line: &str) -> bool {
 
 fn ends_line(line: &str, at: usize) -> bool {
     let bytes = line.as_bytes();
-    bytes.get(at) == Some(&b'>') && is_end(&line[run_end(bytes, at + 1, is_space)..])
+    bytes.get(at) == Some(&b'>')
+        && line
+            .get(run_end(bytes, at + 1, is_space)..)
+            .is_some_and(is_end)
 }
 
 fn is_open_tag(line: &str) -> bool {

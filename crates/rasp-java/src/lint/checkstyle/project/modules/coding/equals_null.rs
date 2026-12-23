@@ -45,7 +45,9 @@ impl<'s> Scopes<'s> {
             }
             let first = open.len();
             open.extend(source.children(at).map(|child| (child, Some(scope))));
-            open[first..].reverse();
+            if let Some(added) = open.get_mut(first..) {
+                added.reverse();
+            }
         }
         (scopes, calls)
     }
@@ -85,7 +87,9 @@ impl<'s> Scopes<'s> {
             let first = source.first(ty);
             let is_text = first.is_some_and(|ty| source.text(ty) == "String");
             let variable = Variable { at: name, is_text };
-            _ = self.0[scope].variables.insert(source.text(name), variable);
+            if let Some(scope) = self.0.get_mut(scope) {
+                _ = scope.variables.insert(source.text(name), variable);
+            }
         }
     }
 

@@ -1,3 +1,4 @@
+use crate::arena::Arena;
 use std::collections::{HashSet, VecDeque};
 use std::hash::BuildHasherDefault;
 use std::rc::Rc;
@@ -56,6 +57,26 @@ struct BoundSet {
     bounds: [Vec<Ty>; 3],
 }
 
+impl BoundSet {
+    const fn of(&self, kind: BoundKind) -> &Vec<Ty> {
+        let [upper, equal, lower] = &self.bounds;
+        match kind {
+            BoundKind::Upper => upper,
+            BoundKind::Eq => equal,
+            BoundKind::Lower => lower,
+        }
+    }
+
+    const fn of_mut(&mut self, kind: BoundKind) -> &mut Vec<Ty> {
+        let [upper, equal, lower] = &mut self.bounds;
+        match kind {
+            BoundKind::Upper => upper,
+            BoundKind::Eq => equal,
+            BoundKind::Lower => lower,
+        }
+    }
+}
+
 #[derive(Debug, Clone, Copy)]
 enum Action {
     Check(Ty, BoundKind, Ty),
@@ -105,11 +126,11 @@ pub(super) struct Simulation {
 pub(super) struct Inference {
     pub simulated: Option<Simulation>,
     pub typing: Vec<Typing>,
-    pub mirrors: Vec<Mirror>,
-    pub sites: Vec<Site>,
-    pub contexts: Vec<Context>,
+    pub mirrors: Arena<Mirror>,
+    pub sites: Arena<Site>,
+    pub contexts: Arena<Context>,
     unknowns: Vec<Unknown>,
-    sets: Vec<BoundSet>,
+    sets: Arena<BoundSet>,
     listeners: u32,
     pub steps: usize,
     pub depth: u32,
@@ -168,7 +189,7 @@ struct Vertex {
 
 #[derive(Debug, Default)]
 struct Graph {
-    vertices: Vec<Vertex>,
+    vertices: Arena<Vertex>,
     index: usize,
     stack: Vec<usize>,
 }
@@ -268,14 +289,14 @@ impl Engine<'_, '_> {
 
     pub(super) fn solution(&self, var: Ty) -> Option<Ty> {
         let set = self.set_of(var)?;
-        self.inference.sets.get(set as usize)?.solution
+        self.inference.sets.find(set as usize)?.solution
     }
 
     pub(super) fn bounds(&self, var: Ty, kind: BoundKind) -> Vec<Ty> {
         let set = self
             .set_of(var)
-            .and_then(|set| self.inference.sets.get(set as usize));
-        set.map_or_else(Vec::new, |set| set.bounds[kind as usize].clone())
+            .and_then(|set| self.inference.sets.find(set as usize));
+        set.map_or_else(Vec::new, |set| set.of(kind).clone())
     }
 
     fn is_captured_unknown(&self, var: Ty) -> bool {
@@ -298,8 +319,8 @@ impl Engine<'_, '_> {
         let Some(&Unknown { set, context, .. }) = self.unknown(var) else {
             return;
         };
-        if let Some(set) = self.inference.sets.get_mut(set as usize) {
-            set.bounds[kind as usize].push(bound);
+        if let Some(set) = self.inference.sets.find_mut(set as usize) {
+            set.of_mut(kind).push(bound);
         }
         if let Shape::Infer(id) = *self.shape(var)
             && let Some(unknown) = self.inference.unknowns.get_mut(id as usize)
@@ -645,7 +666,7 @@ impl Engine<'_, '_> {
             let Some(set) = self.set_of(var).map(|set| set as usize) else {
                 return;
             };
-            self.inference.sets[set].bounds[kind as usize].clear();
+            self.inference.sets[set].of_mut(kind).clear();
             for (old, new) in bounds.iter().zip(mapped) {
                 if *old != new && !self.contains(&bounds, new) {
                     self.add_bound(var, kind, new);
@@ -653,7 +674,7 @@ impl Engine<'_, '_> {
                 }
                 let known = self.bounds(var, kind);
                 if !self.contains(&known, new) {
-                    self.inference.sets[set].bounds[kind as usize].push(new);
+                    self.inference.sets[set].of_mut(kind).push(new);
                 }
             }
         }

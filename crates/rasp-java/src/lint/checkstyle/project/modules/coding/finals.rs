@@ -1,3 +1,4 @@
+use crate::arena::Arena;
 use std::collections::{HashMap, HashSet};
 
 use super::super::super::super::tree::{Kind, Ref};
@@ -67,7 +68,7 @@ struct Entry {
 struct Walk<'a, 'f, 's> {
     source: &'a Source<'f, 's>,
     wanted: Wanted,
-    variables: Vec<Variable>,
+    variables: Arena<Variable>,
     scopes: Vec<HashMap<&'s str, usize>>,
     types: Vec<usize>,
     log: Vec<Entry>,
@@ -81,11 +82,11 @@ struct Walk<'a, 'f, 's> {
 }
 
 impl<'a, 'f, 's> Walk<'a, 'f, 's> {
-    const fn new(source: &'a Source<'f, 's>, wanted: Wanted) -> Self {
+    fn new(source: &'a Source<'f, 's>, wanted: Wanted) -> Self {
         Self {
             source,
             wanted,
-            variables: Vec::new(),
+            variables: Arena::default(),
             scopes: Vec::new(),
             types: Vec::new(),
             log: Vec::new(),
@@ -109,7 +110,9 @@ impl<'a, 'f, 's> Walk<'a, 'f, 's> {
                     steps.push(Step::Leave(at));
                     let first = steps.len();
                     steps.extend(self.source.children(at).map(Step::Enter));
-                    steps[first..].reverse();
+                    if let Some(added) = steps.get_mut(first..) {
+                        added.reverse();
+                    }
                 }
             }
         }
@@ -235,7 +238,7 @@ impl<'a, 'f, 's> Walk<'a, 'f, 's> {
 
     fn reopen(&mut self, block: Ref, mark: usize) {
         let is_case = !self.is_frame(block);
-        for entry in &self.log[mark..] {
+        for entry in self.log.iter().skip(mark) {
             let variable = &mut self.variables[entry.variable];
             let is_own = is_case && variable.frames == self.breaks.len();
             if (entry.leaves || !is_own) && !entry.is_dead {
@@ -246,8 +249,9 @@ impl<'a, 'f, 's> Walk<'a, 'f, 's> {
 
     fn reopen_outer(&mut self, end: usize) {
         let outer = self.frames.len().saturating_sub(1);
-        let first = self.frames[..outer].last().copied().unwrap_or(end);
-        for entry in &self.log[first..end] {
+        let below = outer.checked_sub(1).and_then(|at| self.frames.get(at));
+        let first = below.copied().unwrap_or(end);
+        for entry in self.log.iter().take(end).skip(first) {
             let variable = &mut self.variables[entry.variable];
             if variable.frames < outer && !entry.is_dead {
                 variable.settle(entry.turn, false);
@@ -257,7 +261,7 @@ impl<'a, 'f, 's> Walk<'a, 'f, 's> {
 
     fn reset(&mut self, mark: usize, is_followed: bool) {
         let mut seen = HashSet::new();
-        for entry in &mut self.log[mark..] {
+        for entry in self.log.iter_mut().skip(mark) {
             let variable = &mut self.variables[entry.variable];
             if !entry.is_dead
                 && variable.is_assigned
@@ -333,7 +337,7 @@ impl<'a, 'f, 's> Walk<'a, 'f, 's> {
         }
         let text = self.source.text(name);
         let first = self.types.last().copied().unwrap_or(0);
-        let mut scopes = self.scopes[first..].iter().rev();
+        let mut scopes = self.scopes.iter().skip(first).rev();
         let Some(index) = scopes.find_map(|scope| scope.get(text).copied()) else {
             return;
         };

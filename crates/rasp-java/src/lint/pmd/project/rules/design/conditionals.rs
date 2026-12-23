@@ -1,3 +1,4 @@
+use crate::arena::Arena;
 use crate::ast::{BinaryOp, Data, Id, LiteralKind};
 use crate::lint::checkstyle::project::Options;
 use crate::lint::pmd::File;
@@ -13,11 +14,11 @@ const NESTED: Kind = ("AvoidDeeplyNestedIfStmts", 3);
 pub(super) fn deeply_nested(options: &mut Options<'_>) -> Check {
     let limit = super::positive(options, "problemDepth", 3);
     Box::new(move |file, found| {
-        let mut depths = vec![0_usize; file.ast.len()];
+        let mut depths: Arena<usize> = vec![0; file.ast.len()].into();
         file.ast.walk(file.root, &mut |id, above| {
-            let outer = above.map_or(0, |above| depths[above.0 as usize]);
+            let outer = above.map_or(0, |above| depths[above]);
             let depth = outer + above.map_or(0, |above| nesting(file, above, id));
-            depths[id.0 as usize] = depth;
+            depths[id] = depth;
             let is_too_deep = matches!(file.data(id), Data::If { .. }) && depth + 1 == limit;
             if is_too_deep {
                 let message = "Deeply nested if..then statements are hard to read";

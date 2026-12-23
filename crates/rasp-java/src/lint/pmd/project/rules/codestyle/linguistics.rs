@@ -8,6 +8,7 @@ use crate::lint::pmd::testing::is_void;
 use crate::lint::pmd::tree::{self, Role};
 use crate::lint::pmd::types::Ty;
 use crate::lint::pmd::{File, Violation};
+use crate::text::span;
 
 const RULE: Kind = ("LinguisticNaming", 3);
 const BOOLEAN: &str = "is,has,can,have,will,should";
@@ -98,10 +99,10 @@ fn first_word(name: &str) -> &str {
         if let Some((then, last)) = before.filter(|(then, _)| *then != now) {
             let is_capitalized = then == Letters::Upper && now == Letters::Lower;
             if !is_capitalized {
-                return &name[..at];
+                return span(name, 0, at);
             }
             if last > 0 {
-                return &name[..last];
+                return span(name, 0, last);
             }
         }
         before = Some((now, at));

@@ -20,6 +20,7 @@ const GROUP: &[&str] = &[
     "SummaryJavadoc",
 ];
 
+#[cfg(test)]
 fn findings(name: &str, source: &str) -> String {
     let mut rules: BTreeMap<&str, String> = BTreeMap::new();
     for finding in checkstyle::check(name, source).expect(name) {
@@ -39,7 +40,7 @@ fn findings(name: &str, source: &str) -> String {
 
 #[test]
 fn paragraphs() {
-    let source = r#"package a;
+    let source = "package a;
 
 /** Doc. */
 class Paragraphs {
@@ -111,7 +112,7 @@ class Paragraphs {
    */
   int f6;
 }
-"#;
+";
     let expected = "\
 JavadocParagraph 8:5 11:6 13:6 15:6 17:6 22:6 38:15 46:5 55:5 68:5
 JavadocTagContinuationIndentation 56:0
@@ -338,7 +339,7 @@ RequireEmptyLineBeforeBlockTagGroup 8:0
 
 #[test]
 fn methods() {
-    let source = r#"package a;
+    let source = "package a;
 
 /** Doc. */
 public class Methods {
@@ -388,7 +389,7 @@ public class Methods {
    */
   void k(int a) { }
 }
-"#;
+";
     let expected = "\
 AtclauseOrder 10:0 11:0 12:0 47:0
 JavadocMethod 11:6 12:0 20:6 22:6
@@ -508,7 +509,7 @@ MissingJavadocType 3:1 46:3 57:3 73:1 78:3 81:1
 
 #[test]
 fn comment_layout() {
-    let source = r#"package a;
+    let source = "package a;
 
 /** Foo
  * bar.
@@ -563,7 +564,7 @@ class Layout {
 
   /** Foo. */ /** Bar */ int e;
 }
-"#;
+";
     let expected = "\
 InvalidJavadocPosition 54:3
 JavadocContentLocation 3:1 41:3
@@ -577,7 +578,7 @@ SummaryJavadoc 54:18
 
 #[test]
 fn comment_positions() {
-    let source = r#"/**
+    let source = "/**
  * Foo.
  */
 /* x */
@@ -606,7 +607,7 @@ class Positions {
   /** Foo. */
 }
 /** Foo. */
-"#;
+";
     let expected = "\
 InvalidJavadocPosition 1:1 7:1 10:1 12:6 14:3 16:5 17:13 20:3 24:10 26:8 26:22 27:3 29:1
 ";
@@ -732,6 +733,6 @@ fn long_comments() {
     ];
     for body in bodies {
         let source = format!("package a;\n\n/**\n * Foo.\n * {body}\n */\nclass Long {{ }}\n");
-        assert!(checkstyle::check("long/a/Long.java", &source).is_ok());
+        drop(checkstyle::check("long/a/Long.java", &source).unwrap());
     }
 }

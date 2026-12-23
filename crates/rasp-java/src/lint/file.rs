@@ -1,8 +1,10 @@
 use super::Finding;
 use super::pmd::types::{Cell, Types};
+use crate::arena::Arena;
 use crate::ast::{Ast, Data, Id, Node};
 use crate::lexer::lex;
 use crate::parser::parse_with;
+use crate::text::span;
 use crate::token::{Lexed, SyntaxError, Token, TokenKind};
 use std::cell::RefCell;
 use std::collections::BTreeSet;
@@ -27,9 +29,9 @@ pub struct File<'s> {
     pub ast: Ast<'s>,
     pub root: Id,
     order: Vec<Id>,
-    parents: Vec<Option<Id>>,
-    lines: Vec<usize>,
-    plain: Vec<bool>,
+    parents: Arena<Option<Id>>,
+    lines: Arena<usize>,
+    plain: Arena<bool>,
     types: Cell<'s>,
     pub(super) hiding: Rc<RefCell<BTreeSet<Id>>>,
     pub tab_width: usize,
@@ -40,10 +42,10 @@ impl<'s> File<'s> {
     pub fn new(path: &'s str, source: &'s str) -> Result<Self, SyntaxError> {
         let lexed = lex(source)?;
         let (ast, root) = parse_with(source, &lexed, true)?;
-        let mut parents = vec![None; ast.len()];
+        let mut parents: Arena<Option<Id>> = vec![None; ast.len()].into();
         let mut order = Vec::with_capacity(ast.len());
         ast.walk(root, &mut |id, parent| {
-            parents[id.0 as usize] = parent;
+            parents[id] = parent;
             order.push(id);
             true
         });
@@ -69,8 +71,8 @@ impl<'s> File<'s> {
             root,
             order,
             parents,
-            lines,
-            plain,
+            lines: lines.into(),
+            plain: plain.into(),
             types: Cell::default(),
             hiding: Rc::default(),
             tab_width: TAB_WIDTH,
@@ -90,7 +92,7 @@ impl<'s> File<'s> {
     }
 
     pub fn parent(&self, id: Id) -> Option<Id> {
-        self.parents[id.0 as usize]
+        self.parents[id]
     }
 
     pub fn ancestors(&self, id: Id) -> impl Iterator<Item = Id> {
@@ -98,7 +100,7 @@ impl<'s> File<'s> {
     }
 
     pub fn text(&self, start: u32, end: u32) -> &'s str {
-        &self.source[start as usize..end as usize]
+        span(self.source, start, end)
     }
 
     pub const fn line_count(&self) -> usize {
@@ -120,10 +122,10 @@ impl<'s> File<'s> {
     pub fn line_text(&self, index: usize) -> &'s str {
         let end = self
             .lines
-            .get(index + 1)
+            .find(index + 1)
             .copied()
             .unwrap_or(self.source.len());
-        self.source[self.lines[index]..end].trim_end_matches(['\n', '\r'])
+        span(self.source, self.lines[index], end).trim_end_matches(['\n', '\r'])
     }
 
     pub fn is_plain(&self, index: usize) -> bool {
@@ -141,7 +143,7 @@ impl<'s> File<'s> {
             return u32::try_from(at as usize - start + 1).unwrap_or(u32::MAX);
         }
         let mut column = 0;
-        for c in self.source[start..at as usize].chars() {
+        for c in span(self.source, start, at as usize).chars() {
             column = if c == '\t' {
                 (column / self.tab_width + 1) * self.tab_width
             } else {
@@ -157,7 +159,7 @@ impl<'s> File<'s> {
     )]
     pub fn token_column(&self, at: u32) -> u32 {
         let index = self.line_index(at);
-        let before = &self.source[self.lines[index]..at as usize];
+        let before = span(self.source, self.lines[index], at as usize);
         if self.plain[index] || before.is_ascii() {
             return self.column(at);
         }
@@ -180,7 +182,7 @@ impl<'s> File<'s> {
 
     pub fn is_first_on_line(&self, at: u32) -> bool {
         let start = self.lines[self.line_index(at)];
-        self.source[start..at as usize].trim().is_empty()
+        span(self.source, start, at as usize).trim().is_empty()
     }
 
     pub fn offset_of(&self, text: &str) -> Option<u32> {
@@ -205,7 +207,7 @@ impl<'s> File<'s> {
     pub fn tokens(&self, start: u32, end: u32) -> &[Token] {
         let first = self.token_index(start);
         let last = self.token_index(end);
-        &self.lexed.tokens[first..last]
+        self.lexed.tokens.get(first..last).unwrap_or_default()
     }
 
     pub fn token_text(&self, token: Token) -> &'s str {

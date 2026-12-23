@@ -503,16 +503,18 @@ impl<'a, 's> Visitor<'a, 's> {
         }
     }
 
-    fn fragments(&self, items: &[Id], at: usize) -> usize {
+    fn fragments<'i>(&self, items: &'i [Id]) -> Option<(&'i [Id], &'i [Id])> {
         let is_variable = |id: Id| matches!(self.data(id), Data::Variable(_));
-        if !is_variable(items[at]) {
-            return 0;
+        let (first, rest) = items.split_first()?;
+        if !is_variable(*first) {
+            return None;
         }
-        let start = self.node(items[at]).start;
-        1 + items[at + 1..]
+        let start = self.node(*first).start;
+        let more = rest
             .iter()
             .take_while(|id| is_variable(**id) && self.node(**id).start == start)
-            .count()
+            .count();
+        items.split_at_checked(1 + more)
     }
 
     pub(super) fn body_declarations(&mut self, members: &[Id], braces: bool, first: bool) {
@@ -541,9 +543,8 @@ impl<'a, 's> Visitor<'a, 's> {
         self.builder.open(self.plus(2));
         let mut first = first;
         let mut last_had_blank = false;
-        let mut at = 0;
-        while at < members.len() {
-            let member = members[at];
+        let mut rest = members;
+        while let Some((&member, after)) = rest.split_first() {
             self.drop_empty_declarations();
             self.builder.forced_break();
             let variable = match self.data(member) {
@@ -557,14 +558,15 @@ impl<'a, 's> Visitor<'a, 's> {
                 self.blank_line(BlankLine::Yes);
             }
             self.mark();
-            if let Some(variable) = variable {
-                let count = self.fragments(members, at);
+            if let Some(variable) = variable
+                && let Some((group, after)) = self.fragments(rest)
+            {
                 let direction = self.field_annotation_direction(variable.modifiers);
-                self.visit_variables(&members[at..at + count], Declares::Field, direction);
-                at += count;
+                self.visit_variables(group, Declares::Field, direction);
+                rest = after;
             } else {
                 self.scan(member);
-                at += 1;
+                rest = after;
             }
             first = false;
             last_had_blank = gets_blank;
@@ -583,21 +585,22 @@ impl<'a, 's> Visitor<'a, 's> {
 
     pub(super) fn visit_statements(&mut self, statements: &[Id]) {
         self.drop_empty_declarations();
-        let mut at = 0;
-        while at < statements.len() {
+        let mut rest = statements;
+        while let Some((&statement, after)) = rest.split_first() {
             self.builder.forced_break();
-            if at > 0 {
+            if rest.len() < statements.len() {
                 self.blank_line(BlankLine::Preserve);
             }
             self.mark();
-            if let Data::Variable(variable) = self.data(statements[at]) {
-                let count = self.fragments(statements, at);
+            if let Data::Variable(variable) = self.data(statement)
+                && let Some((group, after)) = self.fragments(rest)
+            {
                 let direction = self.local_annotation_direction(variable.modifiers);
-                self.visit_variables(&statements[at..at + count], Declares::Other, direction);
-                at += count;
+                self.visit_variables(group, Declares::Other, direction);
+                rest = after;
             } else {
-                self.scan(statements[at]);
-                at += 1;
+                self.scan(statement);
+                rest = after;
             }
         }
     }
@@ -882,12 +885,12 @@ impl<'a, 's> Visitor<'a, 's> {
         let mut return_annotations = Vec::new();
         if let Some(first) = method.type_params.first() {
             let start = self.node(*first).start;
-            if let Some(split) = annotations
+            let split = annotations
                 .iter()
-                .position(|annotation| self.node(*annotation).start > start)
-            {
-                return_annotations = annotations[split..].to_vec();
-                annotations = &annotations[..split];
+                .position(|annotation| self.node(*annotation).start > start);
+            if let Some((before, after)) = split.and_then(|at| annotations.split_at_checked(at)) {
+                return_annotations = after.to_vec();
+                annotations = before;
             }
         }
         let split = self.split_modifiers(method.modifiers, annotations);

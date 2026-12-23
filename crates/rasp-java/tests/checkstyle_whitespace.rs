@@ -24,6 +24,7 @@ const GROUP: &[&str] = &[
 ];
 
 #[track_caller]
+#[cfg(test)]
 fn named(name: &str, source: &str, expected: &[&str]) {
     let mut findings: Vec<_> = checkstyle::check(name, source)
         .expect(source)

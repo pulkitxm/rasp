@@ -1,3 +1,4 @@
+use crate::text::span;
 use std::collections::HashMap;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -183,7 +184,11 @@ impl<'s> Scanner<'s> {
     }
 
     fn rest(&self) -> &'s str {
-        &self.source[self.at..self.end]
+        span(self.source, self.at, self.end)
+    }
+
+    fn tail(&self, skip: usize) -> &'s str {
+        span(self.source, self.at + skip, self.end)
     }
 
     fn peek(&self) -> Option<char> {
@@ -234,8 +239,9 @@ impl<'s> Scanner<'s> {
     fn asterisks(&mut self, report: bool) {
         let line = self.at;
         let rest = self.rest();
-        let indent = rest.len() - rest.trim_start_matches([' ', '\t', '\u{c}']).len();
-        if rest[indent..].starts_with('*') {
+        let after = rest.trim_start_matches([' ', '\t', '\u{c}']);
+        let indent = rest.len() - after.len();
+        if after.starts_with('*') {
             let start = self.at + indent;
             self.at = start;
             _ = self.take(|c| c == '*');
@@ -261,8 +267,9 @@ impl<'s> Scanner<'s> {
             return Ok(());
         }
         let rest = self.rest();
-        let indent = rest.len() - rest.trim_start_matches([' ', '\t', '\u{c}']).len();
-        if rest[indent..].starts_with('@') && !rest[indent..].starts_with("@@") {
+        let after = rest.trim_start_matches([' ', '\t', '\u{c}']);
+        let indent = rest.len() - after.len();
+        if after.starts_with('@') && !after.starts_with("@@") {
             if indent > 0 {
                 let start = self.at;
                 self.at += indent;
@@ -350,7 +357,7 @@ impl<'s> Scanner<'s> {
 
     fn comment(&mut self) -> Scan {
         let start = self.at;
-        let length = self.rest()[4..].find("-->").ok_or(self.end)?;
+        let length = self.tail(4).find("-->").ok_or(self.end)?;
         self.at += 4 + length + 3;
         self.push(Event::Comment, start);
         Ok(())
@@ -372,7 +379,7 @@ impl<'s> Scanner<'s> {
             }
         }
         let name = self.take(is_name);
-        let name = self.source[name..self.at].to_ascii_lowercase();
+        let name = span(self.source, name, self.at).to_ascii_lowercase();
         self.push(Event::Element(Shape::Unclosed), start);
         let empty = self.attributes()?;
         self.push(Event::TagEnd, self.at);
@@ -385,7 +392,9 @@ impl<'s> Scanner<'s> {
             }
             Shape::Empty
         };
-        self.items[index].event = Event::Element(shape);
+        if let Some(item) = self.items.get_mut(index) {
+            item.event = Event::Element(shape);
+        }
         Ok(())
     }
 
@@ -433,23 +442,24 @@ impl<'s> Scanner<'s> {
     fn value(&mut self) {
         while self.blank(Event::Newline) {}
         let rest = self.rest();
-        let (kind, quote) = if rest.starts_with('"') {
-            (0, '"')
-        } else {
-            (1, '\'')
-        };
+        let quote = if rest.starts_with('"') { '"' } else { '\'' };
         let mut quoted = 0;
-        if rest.starts_with(quote) && !self.unquoted[kind] {
-            match rest[1..].find(quote) {
-                Some(end) if !rest[1..=end].contains("</") => quoted = end + 2,
+        let [double, single] = &mut self.unquoted;
+        let unquoted = if quote == '"' { double } else { single };
+        if let Some(value) = rest.strip_prefix(quote)
+            && !*unquoted
+        {
+            match value.find(quote) {
+                Some(end) if !span(value, 0, end).contains("</") => quoted = end + 2,
                 Some(_) => {}
-                None => self.unquoted[kind] = true,
+                None => *unquoted = true,
             }
         }
         let is_end = |c| matches!(c, '>' | '}') || is_blank(c);
         let mut bare = rest.find(is_end).unwrap_or(rest.len());
-        if rest[..bare].contains(['"', '\'']) && rest[..bare].ends_with('/') {
-            bare -= usize::from(rest[bare..].starts_with('>'));
+        let (head, tail) = rest.split_at_checked(bare).unwrap_or((rest, ""));
+        if head.contains(['"', '\'']) && head.ends_with('/') {
+            bare -= usize::from(tail.starts_with('>'));
         }
         self.at += quoted.max(bare);
         if self.peek() == Some('}') {
@@ -461,7 +471,7 @@ impl<'s> Scanner<'s> {
         let start = self.at;
         self.at += 2;
         let name = self.take(is_name);
-        let name = self.source[name..self.at].to_ascii_lowercase();
+        let name = span(self.source, name, self.at).to_ascii_lowercase();
         if let Some(index) = self.open.get_mut(&name).and_then(Vec::pop)
             && let Some(item) = self.items.get_mut(index)
             && item.event == Event::Element(Shape::Unclosed)
@@ -496,10 +506,10 @@ impl<'s> Scanner<'s> {
             return Err(self.end);
         }
         let from = self.take(is_name);
-        if !is_strict(&self.source[from..self.at]) {
+        if !is_strict(span(self.source, from, self.at)) {
             _ = self.take(|c| !is_blank(c) && !matches!(c, '{' | '}' | '<'));
         }
-        let name = &self.source[from..self.at];
+        let name = span(self.source, from, self.at);
         self.push(Event::Inline, start);
         match name {
             "code" => self.raw(false),
@@ -618,8 +628,8 @@ impl<'s> Scanner<'s> {
                     return self.finish();
                 }
                 Some('"') => {
-                    let length = self.rest()[1..].find('"').ok_or(self.end)?;
-                    if !self.rest()[1..].starts_with('%') {
+                    let length = self.tail(1).find('"').ok_or(self.end)?;
+                    if !self.tail(1).starts_with('%') {
                         self.dropped = Some(self.at);
                     }
                     self.at += length + 2;
@@ -659,7 +669,7 @@ impl<'s> Scanner<'s> {
                     self.gap()?;
                     match self.peek() {
                         Some(quote @ ('"' | '\'')) => {
-                            let length = self.rest()[1..].find(quote).ok_or(self.end)?;
+                            let length = self.tail(1).find(quote).ok_or(self.end)?;
                             self.at += length + 2;
                         }
                         Some('}') => return Err(self.end),
@@ -677,7 +687,7 @@ impl<'s> Scanner<'s> {
         let start = self.at;
         let mut open = false;
         self.word()?;
-        if is_reserved(&self.source[start..self.at]) {
+        if is_reserved(span(self.source, start, self.at)) {
             return Err(start);
         }
         if self.at > start && self.dropped == self.at.checked_sub(1) {
@@ -703,7 +713,7 @@ impl<'s> Scanner<'s> {
             }
             open = true;
         }
-        let mut simple = !self.source[start..self.at].contains('.');
+        let mut simple = !span(self.source, start, self.at).contains('.');
         if self.peek() == Some('#') {
             self.at += 1;
             simple = true;
@@ -717,7 +727,7 @@ impl<'s> Scanner<'s> {
                 self.word()?;
             }
             let name = self.take(is_word);
-            if name == self.at || is_reserved(&self.source[name..self.at]) {
+            if name == self.at || is_reserved(span(self.source, name, self.at)) {
                 return Err(name);
             }
             if self.peek() == Some('*') {
@@ -763,7 +773,7 @@ impl<'s> Scanner<'s> {
 
     fn word(&mut self) -> Scan {
         while let Some(c) = self.peek() {
-            let rest = &self.rest()[c.len_utf8()..];
+            let rest = self.tail(c.len_utf8());
             match c {
                 '*' if rest.starts_with('}') => return Err(self.end),
                 '*' if rest.starts_with(['\n', '\r']) => {
@@ -820,14 +830,14 @@ impl<'s> Scanner<'s> {
                 return Ok(());
             }
             let bound = self.take(is_word);
-            if !matches!(&self.source[bound..self.at], "extends" | "super") {
+            if !matches!(span(self.source, bound, self.at), "extends" | "super") {
                 return Err(bound);
             }
             self.gap()?;
         }
         let name = self.at;
         self.word()?;
-        if name == self.at || is_reserved(&self.source[name..self.at]) {
+        if name == self.at || is_reserved(span(self.source, name, self.at)) {
             return Err(name);
         }
         Ok(())
@@ -871,7 +881,7 @@ impl<'s> Scanner<'s> {
             return Err(self.end);
         }
         let from = self.take(is_name);
-        let name = &self.source[from..self.at];
+        let name = span(self.source, from, self.at);
         self.push(Event::Block, start);
         if !takes_argument(name) {
             let glued = self.take(|c| !is_blank(c) && !matches!(c, '{' | '}' | '<'));
@@ -905,7 +915,7 @@ impl<'s> Scanner<'s> {
                     self.required(is_word)?;
                     let after = self.at;
                     self.name_start(is_word)?;
-                    let gap = &self.source[after..self.at];
+                    let gap = span(self.source, after, self.at);
                     if let Some(line) = gap.rfind(['\n', '\r']) {
                         let blank = self.at == self.end;
                         return Err(if blank { after + line } else { self.at });
@@ -960,12 +970,13 @@ impl<'s> Scanner<'s> {
         match self.peek() {
             None => Err(self.end),
             Some('"') => {
-                let length = self.rest()[1..].find('"').ok_or(self.end)?;
+                let length = self.tail(1).find('"').ok_or(self.end)?;
                 self.at += length + 2;
                 let mut rest = self.rest();
                 loop {
                     let next = rest.trim_start_matches(is_blank);
-                    let lines = rest[..rest.len() - next.len()].contains(['\n', '\r']);
+                    let skipped = rest.strip_suffix(next).unwrap_or_default();
+                    let lines = skipped.contains(['\n', '\r']);
                     let next = if lines {
                         next.trim_start_matches('*')
                     } else {
@@ -983,8 +994,8 @@ impl<'s> Scanner<'s> {
                 }
             }
             Some('<') => {
-                if self.rest()[1..].starts_with(|c: char| c.is_ascii_alphabetic()) {
-                    for item in &mut self.items[before..] {
+                if self.tail(1).starts_with(|c: char| c.is_ascii_alphabetic()) {
+                    for item in self.items.iter_mut().skip(before) {
                         if item.event == Event::NameNewline {
                             item.event = Event::Newline;
                         }

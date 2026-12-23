@@ -42,7 +42,9 @@ impl Docs {
                 && is_documented(file, id)
                 && !is_detached(file, id, *index)
             {
-                valid[*index] = true;
+                if let Some(slot) = valid.get_mut(*index) {
+                    *slot = true;
+                }
                 _ = lines.insert(file.line(node.start));
                 lines.extend(comments.get(*index).map(|comment| file.line(comment.start)));
             }

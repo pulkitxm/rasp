@@ -33,7 +33,8 @@ pub(super) fn descendant_token(options: &mut Options<'_>) -> Check {
     let above = options.text("maximumMessage", "").to_owned();
     let below = options.text("minimumMessage", "").to_owned();
     let kinds = limited.all().to_vec();
-    if (1..kinds.len()).any(|index| kinds[..index].contains(&kinds[index])) {
+    let is_repeat = |(index, kind)| kinds.iter().take(index).any(|other| other == kind);
+    if kinds.iter().enumerate().any(is_repeat) {
         options.refuse("limitedTokens");
     }
     for kind in COMMENTS {
@@ -107,7 +108,9 @@ impl Order {
         while let Some((at, depth)) = rest.pop() {
             let index = order.places.len();
             for closed in open.drain(depth.min(open.len())..) {
-                order.places[closed].end = index;
+                if let Some(place) = order.places.get_mut(closed) {
+                    place.end = index;
+                }
             }
             open.push(index);
             order.places.push(Place { at, depth, end: 0 });
@@ -120,17 +123,23 @@ impl Order {
             }
             let first = rest.len();
             rest.extend(source.children(at).map(|child| (child, depth + 1)));
-            rest[first..].reverse();
+            if let Some(added) = rest.get_mut(first..) {
+                added.reverse();
+            }
         }
         let last = order.places.len();
         for closed in open {
-            order.places[closed].end = last;
+            if let Some(place) = order.places.get_mut(closed) {
+                place.end = last;
+            }
         }
         order
     }
 
     fn count(&self, kind: Kind, owner: usize, depths: Depths) -> usize {
-        let place = &self.places[owner];
+        let Some(place) = self.places.get(owner) else {
+            return 0;
+        };
         let within = |all: Option<&Vec<usize>>| {
             all.map_or(0, |all| {
                 let first = all.partition_point(|index| *index < owner);

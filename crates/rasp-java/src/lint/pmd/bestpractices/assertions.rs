@@ -59,9 +59,10 @@ fn simpler_condition(
         } else {
             ["assertSame", "assertNotSame"]
         };
-        return Some(names[usize::from(!is_positive)]);
+        let [positive, negative] = names;
+        return Some(if is_positive { positive } else { negative });
     }
-    let pick = |names: [&'static str; 2]| Some(names[usize::from(!is_true)]);
+    let pick = |[yes, no]: [&'static str; 2]| Some(if is_true { yes } else { no });
     match file.data(condition) {
         Data::Unary {
             op: UnaryOp::Not,

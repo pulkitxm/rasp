@@ -2,6 +2,7 @@ use super::super::super::super::tree::{Kind, Ref};
 use super::super::super::Check;
 use super::super::super::options::Options;
 use super::super::super::source::Source;
+use crate::text::span;
 
 #[expect(
     clippy::nonminimal_bool,
@@ -52,8 +53,10 @@ fn doc<'s>(source: &Source<'_, 's>, method: Ref) -> Option<&'s str> {
 fn inherits(doc: &str) -> bool {
     doc.lines().any(|line| {
         line.match_indices("@inheritDoc").any(|(at, tag)| {
-            line[..at].trim_end().ends_with('{')
-                && line[at + tag.len()..].trim_start().starts_with('}')
+            span(line, 0, at).trim_end().ends_with('{')
+                && span(line, at + tag.len(), line.len())
+                    .trim_start()
+                    .starts_with('}')
         })
     })
 }

@@ -9,7 +9,7 @@ impl RangeSet {
         let from = self.0.partition_point(|range| range.1 < start);
         let to = self.0.partition_point(|range| range.0 <= end);
         let mut merged = (start, end);
-        for range in &self.0[from..to.max(from)] {
+        for range in self.0.iter().take(to.max(from)).skip(from) {
             merged = (merged.0.min(range.0), merged.1.max(range.1));
         }
         drop(self.0.splice(from..to.max(from), [merged]));
@@ -18,7 +18,8 @@ impl RangeSet {
     #[must_use]
     pub(crate) fn encloses(&self, start: u32, end: u32) -> bool {
         let next = self.0.partition_point(|range| range.0 <= start);
-        next > 0 && self.0[next - 1].1 >= end
+        let before = next.checked_sub(1).and_then(|at| self.0.get(at));
+        before.is_some_and(|range| range.1 >= end)
     }
 
     #[must_use]

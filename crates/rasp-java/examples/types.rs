@@ -1,3 +1,4 @@
+#![expect(clippy::print_stdout, reason = "an example reports on standard output")]
 use std::fmt::Write;
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -29,21 +30,24 @@ fn offsets(source: &str) -> Vec<u32> {
     let mut skip = 0;
     let mut is_escaped = false;
     for (index, c) in source.char_indices() {
-        found[index] = at;
+        if let Some(slot) = found.get_mut(index) {
+            *slot = at;
+        }
         if skip > 0 {
             skip -= 1;
             continue;
         }
         if c == '\\'
             && !is_escaped
-            && let Some(length) = escape_length(&source[index..])
+            && let Some(length) = source.get(index..).and_then(escape_length)
         {
             skip = length - 1;
             at += 1;
             continue;
         }
         is_escaped = c == '\\' && !is_escaped;
-        let is_joined = c == '\r' && source[index + 1..].starts_with('\n');
+        let rest = source.get(index + 1..);
+        let is_joined = c == '\r' && rest.is_some_and(|rest| rest.starts_with('\n'));
         at += if is_joined || index == 0 && c == '\u{feff}' {
             0
         } else {
@@ -57,9 +61,13 @@ fn offsets(source: &str) -> Vec<u32> {
 }
 
 impl Dump<'_, '_> {
+    fn offset(&self, at: u32) -> u32 {
+        self.offsets.get(at as usize).copied().unwrap_or_default()
+    }
+
     fn line(&mut self, start: u32, end: u32, kind: &str, value: &str) {
-        let (start, end) = (self.offsets[start as usize], self.offsets[end as usize]);
-        let _ = writeln!(self.out, "{start}\t{end}\t{kind}\t{value}");
+        let (start, end) = (self.offset(start), self.offset(end));
+        _ = writeln!(self.out, "{start}\t{end}\t{kind}\t{value}");
     }
 
     fn name_start(&self, variable: Id) -> (u32, u32) {
@@ -104,7 +112,7 @@ impl Dump<'_, '_> {
         self.line(start, end, "V", &ty);
         let mut usages = String::new();
         for usage in self.types.usages(node).iter() {
-            let _ = write!(usages, "{} ", self.offsets[self.region(*usage).0 as usize]);
+            _ = write!(usages, "{} ", self.offset(self.region(*usage).0));
         }
         self.line(start, end, "L", &usages);
     }
@@ -153,7 +161,7 @@ impl Dump<'_, '_> {
                 format!("{}.{}", self.types.class(field.owner).binary, field.name)
             }
             Some(Variable::Local(node)) => {
-                format!("@{}", self.offsets[self.name_start(node).0 as usize])
+                format!("@{}", self.offset(self.name_start(node).0))
             }
         }
     }
@@ -402,8 +410,7 @@ fn main() {
                     let bytes = std::fs::read(format!("{base}/{name}")).unwrap_or_default();
                     let source = String::from_utf8_lossy(&bytes);
                     let began = Instant::now();
-                    let text = std::panic::catch_unwind(|| dump(name, &source))
-                        .unwrap_or_else(|_| "0\t0\t!\tpanic\n".to_owned());
+                    let text = dump(name, &source);
                     let took = began.elapsed().as_micros();
                     if let Ok(mut slow) = slow.lock() {
                         slow.push((took, *name));

@@ -1,3 +1,4 @@
+#![expect(clippy::print_stdout, reason = "an example reports on standard output")]
 use std::io::Write as _;
 use std::path::Path;
 
@@ -9,7 +10,7 @@ fn main() {
         println!("modules RULES.xml FILE...");
         return;
     };
-    let folder = Path::new(rules).parent().unwrap_or(Path::new(""));
+    let folder = Path::new(rules).parent().unwrap_or_else(|| Path::new(""));
     let read = |name: &str| std::fs::read_to_string(folder.join(name)).ok();
     let text = std::fs::read_to_string(rules).unwrap_or_default();
     let rules = match rules.as_str() {

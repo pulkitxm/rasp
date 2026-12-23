@@ -49,7 +49,7 @@ fn units(source: &str) -> Vec<u32> {
         for _ in 0..c.len_utf8() {
             units.push(count);
         }
-        count += c.len_utf16() as u32;
+        count += u32::try_from(c.len_utf16()).unwrap_or(1);
     }
     units.push(count);
     units
@@ -568,7 +568,7 @@ impl Dump<'_, '_> {
 
     fn jump(&mut self, id: Id) -> bool {
         let ast = self.ast;
-        let quoted = |label: &Option<&str>| label.map_or(String::new(), |name| format!("'{name}'"));
+        let quoted = |label: Option<&str>| label.map_or(String::new(), |name| format!("'{name}'"));
         match &ast[id].data {
             Data::Return { expr } => {
                 self.open("Return", id, "");
@@ -578,8 +578,8 @@ impl Dump<'_, '_> {
                 self.open("Throw", id, "");
                 self.one(*expr);
             }
-            Data::Break { label } => self.open("Break", id, &quoted(label)),
-            Data::Continue { label } => self.open("Continue", id, &quoted(label)),
+            Data::Break { label } => self.open("Break", id, &quoted(*label)),
+            Data::Continue { label } => self.open("Continue", id, &quoted(*label)),
             Data::Yield { expr } => {
                 self.open("Yield", id, "");
                 self.one(*expr);

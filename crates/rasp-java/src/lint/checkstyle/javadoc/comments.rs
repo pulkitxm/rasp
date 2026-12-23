@@ -16,9 +16,9 @@ fn lines(text: &str) -> impl Iterator<Item = &str> {
             rest = None;
             return Some(text);
         };
-        let next = &text[at..];
+        let (line, next) = text.split_at_checked(at)?;
         rest = next.strip_prefix("\r\n").or_else(|| next.get(1..));
-        Some(&text[..at])
+        Some(line)
     })
 }
 

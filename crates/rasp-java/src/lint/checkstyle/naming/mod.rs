@@ -13,6 +13,7 @@ pub(super) use units::{DIRECTIVES, directives};
 use super::Rule;
 use crate::ast::{Data, Id};
 use crate::lint::File;
+use crate::text::span;
 
 pub(super) const RULES: &[Rule] = &[
     names,
@@ -96,5 +97,5 @@ fn raw_column(file: &File<'_>, at: u32) -> usize {
     if file.is_plain(index) {
         return at as usize - start;
     }
-    file.source[start..at as usize].chars().count()
+    span(file.source, start, at as usize).chars().count()
 }

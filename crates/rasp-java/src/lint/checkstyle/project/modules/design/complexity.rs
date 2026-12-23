@@ -65,8 +65,10 @@ pub(super) fn decision_count(options: &mut Options<'_>) -> Check {
             }
             in_switch &= !COUNTED_IN_SWITCHES.contains(&kind);
             let is_skipped = in_switch || (!joins_cases && kind == Kind::LiteralSwitch);
-            if let Some(index) = routine.filter(|_| tokens.has(kind) && !is_skipped) {
-                counts[index].1 += 1;
+            if let Some(index) = routine.filter(|_| tokens.has(kind) && !is_skipped)
+                && let Some((_, count)) = counts.get_mut(index)
+            {
+                *count += 1;
             }
             in_switch |= joins_cases && kind == Kind::LiteralSwitch;
             open.extend(source.children(at).map(|child| (child, routine, in_switch)));
@@ -103,8 +105,9 @@ pub(super) fn operator_count(options: &mut Options<'_>) -> Check {
             if let Some(index) = expression
                 && tokens.has(kind)
                 && !is_plain_argument(source, at)
+                && let Some(entry) = counts.get_mut(index)
             {
-                let entry: &mut (Ref, usize) = &mut counts[index];
+                let entry: &mut (Ref, usize) = entry;
                 entry.1 += 1;
             }
             open.extend(

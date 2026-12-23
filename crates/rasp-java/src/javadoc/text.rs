@@ -25,7 +25,9 @@ pub(super) const fn is_line_terminator(ch: char) -> bool {
 }
 
 pub(super) fn run_end(bytes: &[u8], start: usize, accept: impl Fn(u8) -> bool) -> usize {
-    bytes[start..]
+    bytes
+        .get(start..)
+        .unwrap_or_default()
         .iter()
         .position(|&byte| !accept(byte))
         .map_or(bytes.len(), |n| start + n)
@@ -49,7 +51,10 @@ pub(super) fn ends_word(text: &str, end: usize) -> bool {
     match text.as_bytes().get(end) {
         None => true,
         Some(&byte) if byte.is_ascii() => !is_word(byte),
-        Some(_) => !text[end..].chars().next().is_some_and(is_non_spacing_mark),
+        Some(_) => {
+            let next = text.get(end..).and_then(|rest| rest.chars().next());
+            !next.is_some_and(is_non_spacing_mark)
+        }
     }
 }
 
@@ -66,7 +71,8 @@ fn is_non_spacing_mark(ch: char) -> bool {
 
 fn in_ranges<T: Copy + Ord>(ranges: &[(T, T)], value: T) -> bool {
     let after = ranges.partition_point(|&(start, _)| start <= value);
-    after > 0 && value <= ranges[after - 1].1
+    let range = after.checked_sub(1).and_then(|at| ranges.get(at));
+    range.is_some_and(|&(_, end)| value <= end)
 }
 
 pub(super) fn lines(text: &str) -> impl Iterator<Item = &str> {
@@ -75,17 +81,12 @@ pub(super) fn lines(text: &str) -> impl Iterator<Item = &str> {
         if rest.is_empty() {
             return None;
         }
-        let bytes = rest.as_bytes();
-        let end = bytes.iter().position(|&byte| matches!(byte, b'\n' | b'\r'));
-        let line = &rest[..end.unwrap_or(rest.len())];
-        let skip = end.map_or(rest.len(), |at| {
-            at + if bytes[at] == b'\r' && bytes.get(at + 1) == Some(&b'\n') {
-                2
-            } else {
-                1
-            }
-        });
-        rest = &rest[skip..];
+        let end = rest.find(['\n', '\r']).unwrap_or(rest.len());
+        let (line, after) = rest.split_at_checked(end)?;
+        rest = after
+            .strip_prefix("\r\n")
+            .or_else(|| after.strip_prefix(['\n', '\r']))
+            .unwrap_or(after);
         Some(line)
     })
 }

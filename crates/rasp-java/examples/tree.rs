@@ -1,3 +1,4 @@
+#![expect(clippy::print_stdout, reason = "an example reports on standard output")]
 use std::path::Path;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
@@ -20,7 +21,8 @@ fn printed(path: &Path) -> Option<String> {
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let [base, gold] = args.as_slice() else {
-        println!("{}", printed(Path::new(&args[0])).unwrap_or_default());
+        let file = args.first().map(Path::new);
+        println!("{}", file.and_then(printed).unwrap_or_default());
         return;
     };
     let gold = std::fs::read_to_string(gold).unwrap_or_default();
@@ -32,8 +34,8 @@ fn main() {
                 while let Some(line) = lines.get(next.fetch_add(1, Ordering::Relaxed)) {
                     let (wanted, name) = line.split_once(' ').unwrap_or_default();
                     let found = printed(&Path::new(base).join(name));
-                    let found =
-                        found.map_or("error".to_owned(), |text| format!("{:x}", hash(&text)));
+                    let found = found
+                        .map_or_else(|| "error".to_owned(), |text| format!("{:x}", hash(&text)));
                     if found != wanted {
                         println!("{wanted} {found} {name}");
                     }

@@ -12,6 +12,7 @@ mod types;
 use crate::ast::{Ast, BinaryOp, Class, ClassKind, Data, Flags, Id, LiteralKind, Node, UnaryOp};
 use crate::input::Input;
 use crate::layout::{BlankLine, HugPoint, Indent, LayoutBuilder, ZERO};
+use crate::text::span;
 use crate::text::width;
 use std::collections::{HashMap, HashSet};
 
@@ -172,7 +173,12 @@ impl<'a, 's> Visitor<'a, 's> {
 
     fn record_markdown(&mut self, id: Id) {
         if let Some(at) = self.javadoc_position(id)
-            && self.builder.input.source[at as usize..].starts_with("///")
+            && span(
+                self.builder.input.source,
+                at as usize,
+                self.builder.input.source.len(),
+            )
+            .starts_with("///")
         {
             self.markdown_positions.push(at);
         }
@@ -180,7 +186,7 @@ impl<'a, 's> Visitor<'a, 's> {
 
     fn length(&self, id: Id) -> i32 {
         let node = self.node(id);
-        let text = &self.builder.input.source[node.start as usize..node.end as usize];
+        let text = span(self.builder.input.source, node.start, node.end);
         i32::try_from(width(text)).unwrap_or(i32::MAX)
     }
 

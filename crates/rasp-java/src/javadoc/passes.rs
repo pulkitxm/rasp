@@ -61,7 +61,10 @@ fn continues_hyphen(before: &Token<'_>, space: &Token<'_>, next: &Token<'_>) -> 
             .strip_suffix('-')
             .is_some_and(|word| word.chars().next_back().is_some_and(is_word_char))
         && next.text.chars().next().is_some_and(is_word_char)
-        && !matches!(&next.text[..next.first_fragment], "and" | "or")
+        && next
+            .text
+            .get(..next.first_fragment)
+            .is_none_or(|first| !matches!(first, "and" | "or"))
 }
 
 fn is_word_char(ch: char) -> bool {
@@ -137,8 +140,13 @@ fn deindent_pre_code_block<'a>(output: &mut Vec<Token<'a>>, mut block: Vec<Token
     for mut token in block {
         if token.kind == Kind::Literal && token.text.len() > trim {
             token.text = match token.text {
-                std::borrow::Cow::Borrowed(text) => text[trim..].into(),
-                std::borrow::Cow::Owned(text) => text[trim..].to_owned().into(),
+                std::borrow::Cow::Borrowed(text) => text.get(trim..).unwrap_or(text).into(),
+                std::borrow::Cow::Owned(mut text) => {
+                    if text.is_char_boundary(trim) {
+                        drop(text.drain(..trim));
+                    }
+                    text.into()
+                }
             };
         }
         output.push(token);

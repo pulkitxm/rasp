@@ -5,6 +5,7 @@ use super::{BinaryOp, COLLAPSED_BLOCK, Data, Declares, Direction, Id, UnaryOp, V
 use crate::ast::LiteralKind;
 use crate::layout::{Break, BreakMode, Indent};
 use crate::literal::{TEXT_BLOCK_DELIMITER, strip_indent};
+use crate::text::span;
 use crate::text::{is_java_whitespace, lines};
 use std::collections::VecDeque;
 
@@ -271,7 +272,7 @@ impl<'a, 's> Visitor<'a, 's> {
 
     fn source_of(&self, id: Id) -> &'s str {
         let node = self.node(id);
-        &self.builder.input.source[node.start as usize..node.end as usize]
+        span(self.builder.input.source, node.start, node.end)
     }
 
     fn visit_binary(&mut self, id: Id, precedence: u8) {
@@ -293,8 +294,10 @@ impl<'a, 's> Visitor<'a, 's> {
         }
         let mode = self.fill_mode(&operands);
         self.builder.open(self.plus(4));
-        self.scan(operands[0]);
-        for (op, operand) in operators.iter().zip(&operands[1..]) {
+        if let Some(&first) = operands.first() {
+            self.scan(first);
+        }
+        for (op, operand) in operators.iter().zip(operands.iter().skip(1)) {
             self.builder.push_break(Break::new(mode, " ", ZERO));
             self.builder.op(op.text());
             self.builder.space();
@@ -418,7 +421,8 @@ impl<'a, 's> Visitor<'a, 's> {
             if at > 0 {
                 self.builder.forced_break();
             }
-            let flush = columns == 1 || matches!(self.data(row[0]), Data::NewArray { .. });
+            let is_array = |id: &Id| matches!(self.data(*id), Data::NewArray { .. });
+            let flush = columns == 1 || row.first().is_some_and(is_array);
             self.builder.open(if flush { ZERO } else { self.plus(4) });
             for (at, item) in row.iter().enumerate() {
                 if at > 0 {

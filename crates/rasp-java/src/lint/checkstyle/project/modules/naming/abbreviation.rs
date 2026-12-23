@@ -3,6 +3,7 @@ use super::super::super::options::Options;
 use super::super::super::source::Source;
 use super::scope::{has_annotation, in_interface, is_field};
 use crate::lint::checkstyle::tree::{Kind, Ref};
+use crate::text::span;
 
 #[expect(
     clippy::struct_excessive_bools,
@@ -90,19 +91,23 @@ impl Limit {
                 continue;
             }
             if let Some(start) = start.take() {
-                let run = &name[start..at];
+                let run = span(name, start, at);
                 let word = if c == '_' {
                     run
                 } else {
-                    let last = run.chars().next_back().map_or(0, char::len_utf8);
-                    &run[..run.len() - last]
+                    let mut chars = run.chars();
+                    _ = chars.next_back();
+                    chars.as_str()
                 };
                 if self.is_wrong(run, word) {
                     return true;
                 }
             }
         }
-        start.is_some_and(|start| self.is_wrong(&name[start..], &name[start..]))
+        start.is_some_and(|start| {
+            let run = span(name, start, name.len());
+            self.is_wrong(run, run)
+        })
     }
 
     fn is_wrong(&self, run: &str, word: &str) -> bool {

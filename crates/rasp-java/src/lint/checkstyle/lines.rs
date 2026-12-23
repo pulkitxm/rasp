@@ -1,5 +1,6 @@
 use super::Rule;
 use crate::lint::{File, Finding};
+use crate::text::span;
 
 pub(super) const RULES: &[Rule] = &[tab_character, trailing_whitespace, line_length];
 
@@ -52,7 +53,7 @@ fn is_exempt(text: &str) -> bool {
             .iter()
             .any(|scheme| text.contains(scheme))
         || text.match_indices("href").any(|(at, word)| {
-            text[at + word.len()..]
+            span(text, at + word.len(), text.len())
                 .trim_start()
                 .strip_prefix('=')
                 .and_then(|rest| rest.trim_start().strip_prefix('"'))

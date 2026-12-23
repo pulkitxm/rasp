@@ -1,5 +1,7 @@
+#![expect(clippy::print_stdout, reason = "an example reports on standard output")]
 use rasp_java::lint::{checkstyle, pmd};
 use rasp_java::token::SyntaxError;
+use std::cmp;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::fmt::Write as _;
 use std::path::Path;
@@ -106,19 +108,15 @@ fn compare(
     let source = std::fs::read(&path).unwrap_or_default();
     let source = String::from_utf8_lossy(&source);
     let path = path.to_string_lossy();
-    let result = std::panic::catch_unwind(|| check(&path, &source));
+    let result = check(&path, &source);
     let mut problem = String::new();
     let actual: Vec<Key> = match result {
-        Ok(Ok(found)) => found
+        Ok(found) => found
             .into_iter()
             .filter(|(.., rule)| wanted(rule))
             .collect(),
-        Ok(Err(error)) => {
+        Err(error) => {
             _ = write!(problem, "ERROR {file}: {}", error.message);
-            Vec::new()
-        }
-        Err(_) => {
-            _ = write!(problem, "PANIC {file}");
             Vec::new()
         }
     };
@@ -141,19 +139,22 @@ fn compare(
     for ((line, column, end, rule), count) in left {
         let counts = total.0.entry(rule.clone()).or_default();
         let difference = count.unsigned_abs() as usize;
-        let word = if count > 0 {
-            counts[0] -= difference;
-            counts[1] += difference;
-            "missing"
-        } else if count < 0 {
-            counts[2] += difference;
-            "extra"
-        } else {
-            continue;
+        let word = match count.cmp(&0) {
+            cmp::Ordering::Greater => {
+                counts[0] -= difference;
+                counts[1] += difference;
+                "missing"
+            }
+            cmp::Ordering::Less => {
+                counts[2] += difference;
+                "extra"
+            }
+            cmp::Ordering::Equal => continue,
         };
         total.1.push(format!(
             "{word} {rule} {file}:{line}:{column} {}:{}",
             end.0, end.1
         ));
     }
+    drop(total);
 }

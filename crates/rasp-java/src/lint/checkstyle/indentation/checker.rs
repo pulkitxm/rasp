@@ -193,7 +193,9 @@ impl<'a, 's> Checker<'a, 's> {
                     self.wrapped(start, end, &skip, self.by.wrap);
                 }
             }
-            self.tasks[before..].reverse();
+            if let Some(added) = self.tasks.get_mut(before..) {
+                added.reverse();
+            }
         }
         self.one_per_line();
     }
@@ -452,7 +454,8 @@ impl<'a, 's> Checker<'a, 's> {
 
 pub(super) fn is_skipped(skip: &[(u32, u32)], at: u32) -> bool {
     let index = skip.partition_point(|(start, _)| *start <= at);
-    skip[..index].last().is_some_and(|(_, end)| at < *end)
+    let before = index.checked_sub(1).and_then(|index| skip.get(index));
+    before.is_some_and(|(_, end)| at < *end)
 }
 
 pub(super) fn merged(mut ranges: Vec<(u32, u32)>) -> Vec<(u32, u32)> {

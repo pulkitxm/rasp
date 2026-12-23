@@ -1,5 +1,6 @@
 /*! Ported from commonmark-java 0.29.0 (Copyright Atlassian Pty Ltd), BSD 2-Clause License, modified: rewritten in Rust. See LICENSE-commonmark-java. */
 use super::super::text::{is_space, run_end};
+use crate::text::span;
 
 #[derive(Clone, Copy)]
 pub(super) struct Cursor<'t> {
@@ -23,7 +24,8 @@ impl Cursor<'_> {
     }
 
     pub(super) fn next_are(&mut self, expected: &[u8]) -> bool {
-        let matches = self.text[self.at..].starts_with(expected);
+        let rest = self.text.get(self.at..);
+        let matches = rest.is_some_and(|rest| rest.starts_with(expected));
         if matches {
             self.at += expected.len();
         }
@@ -57,14 +59,14 @@ impl Cursor<'_> {
     }
 
     fn is_at_control(&self) -> bool {
-        match self.text[self.at] {
+        self.peek().is_some_and(|byte| match byte {
             0 => false,
             0xC2 => self
                 .text
                 .get(self.at + 1)
                 .is_some_and(|byte| (0x80..0xA0).contains(byte)),
             byte => byte.is_ascii_control(),
-        }
+        })
     }
 
     pub(super) fn skip_label_content(&mut self) -> bool {
@@ -239,7 +241,7 @@ impl DefinitionScanner {
         if !cursor.skip_label_content() {
             return Step::Fail;
         }
-        let label = &line[start..cursor.at];
+        let label = span(line, start, cursor.at);
         self.label_length += super::super::text::utf16_len(label);
         self.label_has_content |= label.bytes().any(|byte| !matches!(byte, 1..=b' '));
         if cursor.is_at_end() {

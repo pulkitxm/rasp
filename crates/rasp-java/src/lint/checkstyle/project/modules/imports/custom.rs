@@ -110,7 +110,11 @@ fn rules(options: &mut Options<'_>) -> Vec<Rule> {
             }
         };
         let kind = |word: &str| word.split('(').next().map(str::to_owned);
-        if words[..index].iter().any(|other| kind(other) == kind(word)) {
+        if words
+            .iter()
+            .take(index)
+            .any(|other| kind(other) == kind(word))
+        {
             options.refuse("customImportOrderRules");
         }
         rules.push(rule);
@@ -140,7 +144,7 @@ fn group(rules: &[Rule], package: &[String], import: &Import) -> usize {
             return false;
         };
         let name = import.name.split('.').take(*depth);
-        package.len() >= *depth && package[..*depth].iter().map(String::as_str).eq(name)
+        package.len() >= *depth && package.iter().take(*depth).map(String::as_str).eq(name)
     };
     find(&is_same)
         .or_else(|| best_match(rules, &import.name))

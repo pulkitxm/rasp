@@ -1,6 +1,7 @@
 /*! Ported from google-java-format 2.0.0 (Copyright Google Inc.), Apache License 2.0, modified: rewritten in Rust. See LICENSE-google-java-format. */
 
-use crate::text::{first_break, lines, width};
+use crate::arena::Arena;
+use crate::text::{first_break, lines, span, width};
 use crate::token::{Lexed, TokenKind};
 use std::ops::Range;
 
@@ -37,7 +38,7 @@ impl Tok {
 
     #[must_use]
     pub(crate) fn text<'s>(&self, source: &'s str) -> &'s str {
-        &source[self.start as usize..self.end as usize]
+        span(source, self.start, self.end)
     }
 
     #[must_use]
@@ -62,8 +63,8 @@ pub(crate) struct Token {
 #[derive(Debug)]
 pub(crate) struct Input<'s> {
     pub source: &'s str,
-    pub tokens: Vec<Token>,
-    pub trivia: Vec<Tok>,
+    pub tokens: Arena<Token>,
+    pub trivia: Arena<Tok>,
     pub line_ranges: Vec<(u32, u32)>,
     pub line_count: usize,
     pub last_index: u32,
@@ -118,7 +119,7 @@ impl ToksBuilder<'_> {
     }
 
     fn slice(&self, start: u32, end: u32) -> &str {
-        &self.source[start as usize..end as usize]
+        span(self.source, start, end)
     }
 
     fn width(&self, start: u32, end: u32) -> u32 {
@@ -164,7 +165,7 @@ impl ToksBuilder<'_> {
         if start >= end {
             return;
         }
-        let gap = &self.source[start as usize..end as usize];
+        let gap = span(self.source, start, end);
         let mut at = start;
         for line in lines(gap) {
             let blanks = line.trim_end_matches(['\n', '\r']);
@@ -183,7 +184,7 @@ impl ToksBuilder<'_> {
     }
 
     fn comment(&mut self, start: u32, end: u32) {
-        let text = &self.source[start as usize..end as usize];
+        let text = span(self.source, start, end);
         if text.starts_with("//") {
             let body = text
                 .strip_suffix("\r\n")
@@ -250,8 +251,8 @@ impl<'s> Input<'s> {
         let toks = build_toks(source, lexed);
         let mut input = Self {
             source,
-            tokens: Vec::with_capacity(lexed.tokens.len() + 1),
-            trivia: Vec::new(),
+            tokens: Vec::with_capacity(lexed.tokens.len() + 1).into(),
+            trivia: Arena::default(),
             line_ranges: Vec::new(),
             line_count: lines(source).count(),
             last_index: toks.last().and_then(|tok| tok.index).unwrap_or(0),
@@ -267,16 +268,18 @@ impl<'s> Input<'s> {
             let first = line;
             if !matches!(tok.kind, TokKind::Token | TokKind::Spaces) || tok.width > 1 {
                 let mut rest = tok.text(self.source);
-                while let Some(at) = first_break(rest) {
+                while let Some((_, after)) =
+                    first_break(rest).and_then(|at| rest.split_at_checked(at))
+                {
                     line += 1;
-                    rest = &rest[at..];
+                    rest = after;
                 }
             }
             let Some(index) = tok.index else { continue };
             if self.line_ranges.len() <= line {
                 self.line_ranges.resize(line + 1, (0, 0));
             }
-            for range in &mut self.line_ranges[first..=line] {
+            for range in self.line_ranges.iter_mut().take(line + 1).skip(first) {
                 if range.0 == range.1 {
                     range.0 = index;
                 }
@@ -297,28 +300,27 @@ impl<'s> Input<'s> {
         let mut at = 0;
         let mut before_start = 0;
         while at < toks.len() {
-            while !toks[at].is_token() {
-                self.trivia.push(toks[at]);
+            while let Some(leading) = toks.get(at).filter(|tok| !tok.is_token()) {
+                self.trivia.push(*leading);
                 at += 1;
-                if self.is_name_comment(&toks[at - 1]) {
+                if self.is_name_comment(leading) {
                     at = skip_newlines(toks, at);
                 }
             }
-            let tok = toks[at];
+            let Some(&tok) = toks.get(at) else { break };
             at += 1;
             let before = before_start..self.trivia_len();
             let after_start = self.trivia_len();
-            let mut parameter_comment = false;
-            while at < toks.len() && !toks[at].is_token() {
-                if self.belongs_to_next(&tok, &toks[at]) {
+            let mut parameter_comment = None;
+            while let Some(trailing) = toks.get(at).filter(|tok| !tok.is_token()) {
+                if self.belongs_to_next(&tok, trailing) {
                     break;
                 }
-                if self.is_name_comment(&toks[at]) {
-                    parameter_comment = true;
+                if self.is_name_comment(trailing) {
+                    parameter_comment = Some(*trailing);
                     break;
                 }
-                let trailing = toks[at];
-                self.trivia.push(trailing);
+                self.trivia.push(*trailing);
                 at += 1;
                 if trailing.kind == TokKind::Newline
                     || (trailing.kind == TokKind::BlockComment
@@ -330,8 +332,8 @@ impl<'s> Input<'s> {
             let after = after_start..self.trivia_len();
             self.tokens.push(Token { tok, before, after });
             before_start = self.trivia_len();
-            if parameter_comment {
-                self.trivia.push(toks[at]);
+            if let Some(comment) = parameter_comment {
+                self.trivia.push(comment);
                 at = skip_newlines(toks, at + 1);
             }
         }
@@ -347,12 +349,12 @@ impl<'s> Input<'s> {
 
     #[must_use]
     pub(crate) fn before(&self, token: &Token) -> &[Tok] {
-        &self.trivia[token.before.start as usize..token.before.end as usize]
+        self.trivia.part(token.before.clone())
     }
 
     #[must_use]
     pub(crate) fn after(&self, token: &Token) -> &[Tok] {
-        &self.trivia[token.after.start as usize..token.after.end as usize]
+        self.trivia.part(token.after.clone())
     }
 
     #[must_use]
@@ -378,19 +380,19 @@ impl<'s> Input<'s> {
         let next = self
             .tokens
             .partition_point(|token| self.first_numbered(token).start <= position);
-        let token = self.tokens.get(next.checked_sub(1)?)?;
+        let token = self.tokens.find(next.checked_sub(1)?)?;
         let last = self.last_numbered(token);
         (position < last.end.max(last.start + 1)).then_some(token)
     }
 
     #[must_use]
     pub(crate) fn width(&self, start: u32, end: u32) -> usize {
-        width(&self.source[start as usize..end as usize])
+        width(span(self.source, start, end))
     }
 }
 
 fn skip_newlines(toks: &[Tok], mut at: usize) -> usize {
-    while toks[at].kind == TokKind::Newline {
+    while toks.get(at).is_some_and(|tok| tok.kind == TokKind::Newline) {
         at += 1;
     }
     at

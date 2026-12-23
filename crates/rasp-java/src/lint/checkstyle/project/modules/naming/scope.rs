@@ -10,6 +10,17 @@ pub(in super::super) enum Access {
     Private,
 }
 
+impl Access {
+    pub(in super::super) fn pick<T>(self, [public, protected, package, private]: [T; 4]) -> T {
+        match self {
+            Self::Public => public,
+            Self::Protected => protected,
+            Self::Package => package,
+            Self::Private => private,
+        }
+    }
+}
+
 pub(in super::super) struct Allowed([bool; 4]);
 
 impl Allowed {
@@ -37,8 +48,8 @@ impl Allowed {
         Self(allowed)
     }
 
-    pub(in super::super) const fn has(&self, access: Access) -> bool {
-        self.0[access as usize]
+    pub(in super::super) fn has(&self, access: Access) -> bool {
+        access.pick(self.0)
     }
 
     pub(super) fn has_any(&self, source: &Source<'_, '_>, at: Ref) -> bool {

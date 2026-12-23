@@ -2,6 +2,7 @@ use super::super::super::tree::Kind;
 use super::super::source::Source;
 use super::document::{DOCUMENT, Document};
 use super::parse::{Axis, Ending, Expr, Path, Relation, Search, Step, Test};
+use crate::arena::Arena;
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::rc::Rc;
@@ -18,9 +19,9 @@ pub(super) struct Run<'r, 's> {
     source: &'r Source<'r, 's>,
     left: Cell<usize>,
     round: Cell<u32>,
-    seen: RefCell<Vec<u32>>,
+    seen: RefCell<Arena<u32>>,
     fixed: RefCell<HashMap<usize, Rc<Vec<u32>>>>,
-    starts: RefCell<HashMap<usize, Rc<Vec<bool>>>>,
+    starts: RefCell<HashMap<usize, Rc<Arena<bool>>>>,
 }
 
 #[derive(Clone, Copy)]
@@ -37,7 +38,7 @@ impl<'r, 's> Run<'r, 's> {
             source,
             left: Cell::new(STEPS + STEPS_PER_ITEM * document.len()),
             round: Cell::new(0),
-            seen: RefCell::new(vec![0; document.len()]),
+            seen: RefCell::new(vec![0; document.len()].into()),
             fixed: RefCell::default(),
             starts: RefCell::default(),
         }
@@ -154,7 +155,7 @@ impl<'r, 's> Run<'r, 's> {
         let mut chain = |found: &mut Vec<u32>, first, next: &dyn Fn(u32) -> Option<u32>| {
             let mut at = first;
             while let Some(one) = at {
-                if std::mem::replace(&mut seen[one as usize], round) == round {
+                if std::mem::replace(&mut seen[one], round) == round {
                     break;
                 }
                 found.push(one);
@@ -227,81 +228,79 @@ impl<'r, 's> Run<'r, 's> {
             drop(self.starts.borrow_mut().insert(path.id, Rc::clone(&starts)));
             starts
         };
-        known.get(at as usize).copied()
+        known.find(at).copied()
     }
 
-    fn starts(&self, path: &Path) -> Option<Vec<bool>> {
+    fn starts(&self, path: &Path) -> Option<Arena<bool>> {
         let ids = self.document.ids();
-        let mut good: Vec<bool> = ids.map(|at| self.ends(path.ending, at)).collect();
+        let mut good: Arena<bool> = ids.map(|at| self.ends(path.ending, at)).collect();
         for step in path.steps.iter().rev() {
             self.spend(good.len())?;
             for at in self.document.ids() {
-                let is_good = good[at as usize] && self.is_step(step, at)?;
-                good[at as usize] = is_good;
+                let is_good = good[at] && self.is_step(step, at)?;
+                good[at] = is_good;
             }
             good = self.reaching(step.axis, &good);
         }
         Some(good)
     }
 
-    fn reaching(&self, axis: Axis, good: &[bool]) -> Vec<bool> {
+    fn reaching(&self, axis: Axis, good: &Arena<bool>) -> Arena<bool> {
         let document = self.document;
-        let mut found = vec![false; good.len()];
-        let is_good = |at: Option<u32>| at.is_some_and(|at| good[at as usize]);
+        let mut found: Arena<bool> = vec![false; good.len()].into();
+        let is_good = |at: Option<u32>| at.is_some_and(|at| good[at]);
         match axis {
-            Axis::Itself => found.copy_from_slice(good),
+            Axis::Itself => found = good.clone(),
             Axis::Child => {
-                for at in document.ids().filter(|at| good[*at as usize]) {
+                for at in document.ids().filter(|at| good[*at]) {
                     if let Some(parent) = document.item(at).parent {
-                        found[parent as usize] = true;
+                        found[parent] = true;
                     }
                 }
             }
             Axis::Parent => {
                 for at in document.ids() {
-                    found[at as usize] = is_good(document.item(at).parent);
+                    found[at] = is_good(document.item(at).parent);
                 }
             }
             Axis::Ancestor | Axis::AncestorOrSelf => {
                 for at in document.ids() {
                     let parent = document.item(at).parent;
-                    found[at as usize] =
-                        is_good(parent) || parent.is_some_and(|parent| found[parent as usize]);
+                    found[at] = is_good(parent) || parent.is_some_and(|parent| found[parent]);
                 }
             }
             Axis::Descendant | Axis::DescendantOrSelf => {
                 for at in document.ids().rev() {
-                    let is_found = good[at as usize] || found[at as usize];
+                    let is_found = good[at] || found[at];
                     if let Some(parent) = document.item(at).parent.filter(|_| is_found) {
-                        found[parent as usize] = true;
+                        found[parent] = true;
                     }
                 }
             }
             Axis::FollowingSibling => {
                 for at in document.ids().rev() {
                     let next = document.item(at).next;
-                    found[at as usize] =
-                        is_good(next) || next.is_some_and(|next| found[next as usize]);
+                    found[at] = is_good(next) || next.is_some_and(|next| found[next]);
                 }
             }
             Axis::PrecedingSibling => {
                 for at in document.ids() {
                     let previous = document.item(at).previous;
-                    found[at as usize] = is_good(previous)
-                        || previous.is_some_and(|previous| found[previous as usize]);
+                    found[at] =
+                        is_good(previous) || previous.is_some_and(|previous| found[previous]);
                 }
             }
             Axis::Following => {
-                let last = document.ids().rev().find(|at| good[*at as usize]);
+                let last = document.ids().rev().find(|at| good[*at]);
                 for at in document.ids() {
                     let end = document.item(at).last;
-                    found[at as usize] = last.is_some_and(|last| last >= end);
+                    found[at] = last.is_some_and(|last| last >= end);
                 }
             }
             Axis::Preceding => {
-                let first = document.ids().skip(1).find(|at| good[*at as usize]);
+                let first = document.ids().skip(1).find(|at| good[*at]);
                 for at in document.ids() {
-                    found[at as usize] = first.is_some_and(|first| first < at);
+                    found[at] = first.is_some_and(|first| first < at);
                 }
             }
         }

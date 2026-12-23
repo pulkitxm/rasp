@@ -1,4 +1,5 @@
 use super::{Kind, Node, Ref, Tree};
+use crate::arena::Arena;
 use crate::ast::{Class, ClassKind, Data, Id, Method, UnaryOp};
 use crate::lint::File;
 use crate::token::{Keyword, Token, TokenKind};
@@ -8,7 +9,7 @@ struct Run(Option<(Ref, Ref)>);
 
 struct Builder<'f, 's> {
     file: &'f File<'s>,
-    nodes: Vec<Node>,
+    nodes: Arena<Node>,
     annotations: Vec<(u32, Id)>,
     at: u32,
     owner: ClassKind,
@@ -27,7 +28,7 @@ pub(super) fn build(file: &File<'_>) -> Tree {
     annotations.sort_unstable();
     let mut builder = Builder {
         file,
-        nodes: Vec::with_capacity(file.lexed.tokens.len() * 3 / 2),
+        nodes: Vec::with_capacity(file.lexed.tokens.len() * 3 / 2).into(),
         annotations,
         at: 0,
         owner: ClassKind::Class,
@@ -64,7 +65,7 @@ fn place(tree: &mut Tree) {
         }
         let near = node.first.or(node.next);
         after = near.map_or(after, |near| tree[near].start);
-        let node = &mut tree.nodes[at.0 as usize];
+        let node = &mut tree.nodes[at];
         (node.start, node.end) = (after, after);
     }
 }
@@ -94,8 +95,8 @@ impl<'f, 's> Builder<'f, 's> {
     fn join(&mut self, left: Run, right: Run) -> Run {
         match (left.0, right.0) {
             (Some((first, middle)), Some((next, last))) => {
-                self.nodes[middle.0 as usize].next = Some(next);
-                self.nodes[next.0 as usize].previous = Some(middle);
+                self.nodes[middle].next = Some(next);
+                self.nodes[next].previous = Some(middle);
                 Run(Some((first, last)))
             }
             (None, _) => right,
@@ -109,17 +110,17 @@ impl<'f, 's> Builder<'f, 's> {
         };
         let mut child = Some(first);
         while let Some(at) = child {
-            self.nodes[at.0 as usize].parent = Some(parent);
-            child = self.nodes[at.0 as usize].next;
+            self.nodes[at].parent = Some(parent);
+            child = self.nodes[at].next;
         }
-        match self.nodes[parent.0 as usize].last {
+        match self.nodes[parent].last {
             Some(before) => {
-                self.nodes[before.0 as usize].next = Some(first);
-                self.nodes[first.0 as usize].previous = Some(before);
+                self.nodes[before].next = Some(first);
+                self.nodes[first].previous = Some(before);
             }
-            None => self.nodes[parent.0 as usize].first = Some(first),
+            None => self.nodes[parent].first = Some(first),
         }
-        self.nodes[parent.0 as usize].last = Some(last);
+        self.nodes[parent].last = Some(last);
     }
 
     fn wrap(&mut self, kind: Kind, children: Run) -> Run {
@@ -362,7 +363,10 @@ impl<'f, 's> Builder<'f, 's> {
             let Ok(index) = found else {
                 break;
             };
-            let next = self.annotation(self.annotations[index].1);
+            let Some(&(_, annotation)) = self.annotations.get(index) else {
+                break;
+            };
+            let next = self.annotation(annotation);
             self.then(&mut run, next);
         }
         run
@@ -573,7 +577,7 @@ impl<'f, 's> Builder<'f, 's> {
 
     fn follow(&mut self, run: Run, next: Run) -> Run {
         if let Some((_, last)) = run.0
-            && self.nodes[last.0 as usize].kind == Kind::Dot
+            && self.nodes[last].kind == Kind::Dot
         {
             self.adopt(Run(Some((last, last))), next);
             return run;
@@ -664,7 +668,7 @@ impl<'f, 's> Builder<'f, 's> {
                     let end = self.at;
                     self.at = start;
                     if let Some(token) = self.peek() {
-                        let node = &mut self.nodes[head.0 as usize];
+                        let node = &mut self.nodes[head];
                         (node.start, node.end) = (token.start, token.start);
                     }
                     self.at = end;
@@ -1221,7 +1225,7 @@ impl<'f, 's> Builder<'f, 's> {
             Data::Variable(_) => {
                 let node = self.variable(id, None);
                 if let Some(head) = node.head() {
-                    self.nodes[head.0 as usize].kind = Kind::Resource;
+                    self.nodes[head].kind = Kind::Resource;
                 }
                 return node;
             }

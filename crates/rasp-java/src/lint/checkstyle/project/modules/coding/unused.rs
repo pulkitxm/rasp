@@ -1,3 +1,4 @@
+use crate::arena::Arena;
 use std::collections::HashMap;
 
 use super::super::super::super::tree::{Kind, Ref};
@@ -18,7 +19,7 @@ pub(super) fn unused_local_variable(options: &mut Options<'_>) -> Check {
             blocks: Vec::new(),
             scopes: HashMap::new(),
             names: HashMap::new(),
-            variables: Vec::new(),
+            variables: Arena::default(),
         };
         walk.run(found);
     })
@@ -43,7 +44,7 @@ struct Walk<'a, 'f, 's> {
     blocks: Vec<Ref>,
     scopes: HashMap<Ref, Vec<usize>>,
     names: HashMap<&'s str, Vec<usize>>,
-    variables: Vec<Variable<'s>>,
+    variables: Arena<Variable<'s>>,
 }
 
 impl<'s> Walk<'_, '_, 's> {
@@ -57,7 +58,9 @@ impl<'s> Walk<'_, '_, 's> {
                     steps.push(Step::Leave(at));
                     let first = steps.len();
                     steps.extend(self.source.children(at).map(Step::Enter));
-                    steps[first..].reverse();
+                    if let Some(added) = steps.get_mut(first..) {
+                        added.reverse();
+                    }
                 }
             }
         }

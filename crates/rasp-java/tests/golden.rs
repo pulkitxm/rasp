@@ -8,6 +8,7 @@ fn hash(text: &str) -> u64 {
     })
 }
 
+#[cfg(test)]
 fn unescape(text: &str) -> String {
     let mut out = String::new();
     let mut rest = text.chars();
@@ -67,9 +68,10 @@ fn survives_truncated_sources() {
     for line in include_str!("golden/verdicts.txt").lines().step_by(7) {
         let source = unescape(line.split_once(' ').unwrap().1);
         for end in (0..source.len()).filter(|&end| source.is_char_boundary(end)) {
-            if let Err(error) = dump(&source[..end], true) {
-                assert!(error.offset as usize <= end, "{}", &source[..end]);
-                assert!(!error.message.is_empty());
+            let head = source.split_at(end).0;
+            if let Err(error) = dump(head, true) {
+                assert!(error.offset as usize <= end, "{head}");
+                assert_ne!(error.message, "");
             }
         }
     }

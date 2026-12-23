@@ -155,7 +155,7 @@ fn value(text: &str) -> Option<f64> {
     } else if text.contains(['.', 'e', 'f', 'd']) {
         return text.trim_end_matches(['f', 'd']).parse().ok();
     } else if text.len() > 1 && text.starts_with('0') {
-        (&text[1..], 8)
+        (text.strip_prefix('0').unwrap_or(&text), 8)
     } else {
         (text.as_str(), 10)
     };

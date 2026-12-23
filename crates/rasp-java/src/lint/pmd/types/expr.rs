@@ -491,7 +491,7 @@ impl<'s> Engine<'_, 's> {
             context.release();
         }
         if marks.sites == 0
-            && let Some(empty) = contexts.first_mut()
+            && let Some(empty) = contexts.find_mut(0_usize)
         {
             *empty = super::infer::Context::default();
         }

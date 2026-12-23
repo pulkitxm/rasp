@@ -5,6 +5,7 @@ fn fixtures() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures")
 }
 
+#[cfg(test)]
 fn sources() -> Vec<(String, String)> {
     let mut files: Vec<(String, String)> = std::fs::read_dir(fixtures())
         .unwrap()
@@ -19,6 +20,7 @@ fn sources() -> Vec<(String, String)> {
     files
 }
 
+#[cfg(test)]
 fn message(source: &str) -> (u32, String) {
     let error = format(source, &Options::default()).unwrap_err();
     (error.offset, error.message)
@@ -72,7 +74,7 @@ fn refuses_what_it_cannot_format_safely() {
 fn every_prefix_of_a_file_formats_or_fails_cleanly() {
     for (name, source) in sources() {
         for (end, _) in source.char_indices().step_by(29) {
-            let head = &source[..end];
+            let head = source.split_at(end).0;
             if let Ok(once) = format(head, &Options::default()) {
                 assert_eq!(
                     format(&once, &Options::default()).as_ref(),
@@ -111,7 +113,7 @@ fn deep_and_long_code_does_not_overflow_the_stack() {
         for source in sources {
             let head: String = source.chars().take(60).collect();
             if let Ok(once) = format_once(&source, &Options::default()) {
-                assert!(once.len() > source.len() / 2, "{head}");
+                assert!(once.len() > source.len().div_euclid(2), "{head}");
             } else {
                 assert!(source.len() < 100_000, "{head}");
             }

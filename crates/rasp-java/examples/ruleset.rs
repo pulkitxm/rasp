@@ -1,3 +1,4 @@
+#![expect(clippy::print_stdout, reason = "an example reports on standard output")]
 use std::io::Write as _;
 
 use rasp_java::lint::pmd::project::{Config, Ruleset};

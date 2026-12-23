@@ -2,6 +2,7 @@ use rasp_java::{Options, format_once};
 
 const NAMES: [&str; 4] = ["Aa", "Bb", "Cc", "Dd"];
 
+#[cfg(test)]
 fn text(escaped: &str) -> String {
     let mut out = String::new();
     let mut chars = escaped.chars();
@@ -29,11 +30,9 @@ fn comment(text: &str, open: &str, prefix: &str, close: &str) -> String {
     format!("{open}{}\n{close}", lines.join("\n"))
 }
 
+#[cfg(test)]
 fn kept_imports(comment: &str) -> String {
-    let imports: String = NAMES
-        .iter()
-        .map(|name| format!("import q.{name};\n"))
-        .collect();
+    let imports = NAMES.map(|name| format!("import q.{name};\n")).concat();
     let source = format!("package p;\n\n{imports}\n{comment}class T {{}}\n");
     let formatted = format_once(&source, &Options::default()).unwrap();
     let kept: Vec<&str> = formatted

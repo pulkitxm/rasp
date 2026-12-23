@@ -11,6 +11,7 @@ const SPACE: u8 = 4;
 const CLASSES: [u8; 256] = classes();
 
 #[expect(clippy::cast_possible_truncation, reason = "the value is below 128")]
+#[expect(clippy::indexing_slicing, reason = "evaluated when compiling")]
 const fn classes() -> [u8; 256] {
     let mut table = [0; 256];
     let mut byte = 0;
@@ -25,6 +26,14 @@ const fn classes() -> [u8; 256] {
         byte += 1;
     }
     table
+}
+
+#[expect(
+    clippy::indexing_slicing,
+    reason = "the table has an entry for every byte"
+)]
+const fn class(byte: u8) -> u8 {
+    CLASSES[byte as usize]
 }
 
 const fn is_currency(c: char) -> bool {
@@ -169,7 +178,7 @@ impl Lexer<'_> {
     }
 
     fn next(&mut self) -> Lex<bool> {
-        while CLASSES[usize::from(self.byte(self.at))] & SPACE != 0 {
+        while class(self.byte(self.at)) & SPACE != 0 {
             self.at += 1;
         }
         let start = self.at;
@@ -177,7 +186,7 @@ impl Lexer<'_> {
             self.push(TokenKind::Eof, start);
             return Ok(false);
         };
-        if CLASSES[usize::from(first)] & START != 0 {
+        if class(first) & START != 0 {
             self.identifier()?;
             return Ok(true);
         }
@@ -257,8 +266,7 @@ impl Lexer<'_> {
     fn identifier(&mut self) -> Lex<()> {
         let start = self.at;
         loop {
-            while CLASSES[usize::from(self.byte(self.at))] & PART != 0 && self.at < self.bytes.len()
-            {
+            while class(self.byte(self.at)) & PART != 0 && self.at < self.bytes.len() {
                 self.at += 1;
             }
             let stopped = self.byte(self.at);

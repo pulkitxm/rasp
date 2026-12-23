@@ -1,12 +1,13 @@
 /*! Ported from commonmark-java 0.29.0 (Copyright Atlassian Pty Ltd), BSD 2-Clause License, modified: rewritten in Rust. See LICENSE-commonmark-java. */
 use super::blocks::Line;
 use super::link::Cursor;
+use crate::text::span;
 use std::borrow::Cow;
 
 pub(super) fn code_spans(input: &str, lines: &[Line], mut report: impl FnMut(usize, usize, usize)) {
     if !lines
         .iter()
-        .any(|line| input.as_bytes()[line.start..line.end].contains(&b'`'))
+        .any(|line| span(input, line.start, line.end).contains('`'))
     {
         return;
     }
@@ -17,14 +18,17 @@ pub(super) fn code_spans(input: &str, lines: &[Line], mut report: impl FnMut(usi
         disallowed_below: 0,
         unclosed_ticks: Vec::new(),
     };
-    let mut line = 0;
+    let mut rest = lines.iter();
+    let mut line = rest.next();
     let mut line_offset = 0;
     let mut to_input = |offset: usize| {
-        while offset - line_offset > lines[line].end - lines[line].start {
-            line_offset += lines[line].end - lines[line].start + 1;
-            line += 1;
+        while let Some(current) = line
+            && offset - line_offset > current.end - current.start
+        {
+            line_offset += current.end - current.start + 1;
+            line = rest.next();
         }
-        lines[line].start + offset - line_offset
+        line.map_or(input.len(), |current| current.start + offset - line_offset)
     };
     while let Some((start, end, ticks)) = spans.next_code_span() {
         report(to_input(start), to_input(end - 1) + 1, ticks);
@@ -32,16 +36,16 @@ pub(super) fn code_spans(input: &str, lines: &[Line], mut report: impl FnMut(usi
 }
 
 fn joined_text<'a>(input: &'a str, lines: &[Line]) -> Cow<'a, [u8]> {
-    let bytes = input.as_bytes();
+    let bytes = |line: &Line| span(input, line.start, line.end).as_bytes();
     if let [line] = lines {
-        return Cow::Borrowed(&bytes[line.start..line.end]);
+        return Cow::Borrowed(bytes(line));
     }
     let mut text = Vec::with_capacity(lines.iter().map(|line| line.end - line.start + 1).sum());
     for (index, line) in lines.iter().enumerate() {
         if index > 0 {
             text.push(b'\n');
         }
-        text.extend_from_slice(&bytes[line.start..line.end]);
+        text.extend_from_slice(bytes(line));
     }
     Cow::Owned(text)
 }
@@ -154,9 +158,9 @@ pub(super) fn skip_autolink(cursor: &mut Cursor<'_>) -> bool {
     if cursor.find_byte(b'>').is_none() {
         return false;
     }
-    let content = &cursor.text[start..cursor.at];
+    let content = cursor.text.get(start..cursor.at);
     cursor.at += 1;
-    is_uri(content) || is_email(content)
+    content.is_some_and(|content| is_uri(content) || is_email(content))
 }
 
 fn is_uri(content: &[u8]) -> bool {
@@ -165,7 +169,7 @@ fn is_uri(content: &[u8]) -> bool {
     };
     let (scheme, rest) = content.split_at(colon);
     matches!(scheme.len(), 2..=32)
-        && scheme[0].is_ascii_alphabetic()
+        && scheme.first().is_some_and(u8::is_ascii_alphabetic)
         && scheme
             .iter()
             .all(|&byte| byte.is_ascii_alphanumeric() || matches!(byte, b'.' | b'+' | b'-'))
@@ -175,10 +179,10 @@ fn is_uri(content: &[u8]) -> bool {
 }
 
 fn is_email(content: &[u8]) -> bool {
-    let Some(at) = content.iter().position(|&byte| byte == b'@') else {
+    let mut parts = content.splitn(2, |&byte| byte == b'@');
+    let (Some(local), Some(domain)) = (parts.next(), parts.next()) else {
         return false;
     };
-    let (local, domain) = (&content[..at], &content[at + 1..]);
     let is_local =
         |&byte: &u8| byte.is_ascii_alphanumeric() || b".!#$%&'*+/=?^_`{|}~-".contains(&byte);
     !local.is_empty()
@@ -191,8 +195,8 @@ fn is_domain_label(label: &[u8]) -> bool {
         && label
             .iter()
             .all(|&byte| byte.is_ascii_alphanumeric() || byte == b'-')
-        && label[0] != b'-'
-        && label[label.len() - 1] != b'-'
+        && label.first() != Some(&b'-')
+        && label.last() != Some(&b'-')
 }
 
 pub(super) fn skip_html(cursor: &mut Cursor<'_>) -> bool {
@@ -232,7 +236,10 @@ pub(super) fn skip_html(cursor: &mut Cursor<'_>) -> bool {
 }
 
 fn skip_past(cursor: &mut Cursor<'_>, end: &[u8]) -> bool {
-    while cursor.find_byte(end[0]).is_some() {
+    let Some(&first) = end.first() else {
+        return false;
+    };
+    while cursor.find_byte(first).is_some() {
         if cursor.next_are(end) {
             return true;
         }

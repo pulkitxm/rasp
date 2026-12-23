@@ -1,5 +1,6 @@
 use rasp_java::lint::checkstyle;
 
+#[cfg(test)]
 fn accepts(rule: &str, template: &str, column: usize) -> bool {
     let source = template.replace("@@", &" ".repeat(column));
     let findings = checkstyle::check("A.java", &source).expect(&source);
@@ -7,6 +8,7 @@ fn accepts(rule: &str, template: &str, column: usize) -> bool {
 }
 
 #[track_caller]
+#[cfg(test)]
 fn compare(rule: &str, cases: &str, columns: usize) {
     let mut wrong = Vec::new();
     for case in cases.split("# ").filter(|case| !case.is_empty()) {

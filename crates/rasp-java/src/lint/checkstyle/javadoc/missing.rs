@@ -1,4 +1,5 @@
 use super::Docs;
+use crate::arena::Arena;
 use crate::ast::{Class, ClassKind, Data, Flags, Id, Method};
 use crate::lint::{File, Finding};
 
@@ -48,14 +49,14 @@ pub(super) fn constant_owner(file: &File<'_>, body: Id) -> Option<Id> {
 }
 
 struct Reach {
-    types: Vec<bool>,
-    methods: Vec<bool>,
+    types: Arena<bool>,
+    methods: Arena<bool>,
 }
 
 fn reach(file: &File<'_>) -> Reach {
     let mut reach = Reach {
-        types: vec![false; file.ast.len()],
-        methods: vec![false; file.ast.len()],
+        types: vec![false; file.ast.len()].into(),
+        methods: vec![false; file.ast.len()].into(),
     };
     for (id, node) in file.nodes() {
         let index = id.0 as usize;
@@ -67,7 +68,7 @@ fn reach(file: &File<'_>) -> Reach {
         } else {
             enclosing(file, id)
         };
-        let outer = |all: &[bool]| owner.is_none_or(|owner| all[owner.0 as usize]);
+        let outer = |all: &Arena<bool>| owner.is_none_or(|owner| all[owner]);
         if class.kind == ClassKind::Implicit || class.name.is_empty() && owner.is_none() {
             continue;
         }
@@ -104,9 +105,9 @@ pub(super) fn qualifier(file: &File<'_>, mut ty: Id) -> Option<u32> {
 
 pub(super) fn check(file: &File<'_>, docs: &Docs, found: &mut Vec<Finding>) {
     let reach = reach(file);
-    let is_member_of = |id: Id, all: &[bool]| {
+    let is_member_of = |id: Id, all: &Arena<bool>| {
         file.parent(id)
-            .and_then(|parent| all.get(parent.0 as usize))
+            .and_then(|parent| all.find(parent.0 as usize))
             .copied()
             .unwrap_or_default()
     };
@@ -116,7 +117,7 @@ pub(super) fn check(file: &File<'_>, docs: &Docs, found: &mut Vec<Finding>) {
         }
         match &node.data {
             Data::Class(class)
-                if reach.types[id.0 as usize]
+                if reach.types[id]
                     && !class.name.is_empty()
                     && !docs.has_declaration(file.line(node.start))
                     && !has_annotation(file, class.modifiers, &["Generated"]) =>

@@ -11,6 +11,8 @@ pub use self::references::{Indents, closes_fence, fence_marker, references};
 use self::blocks::{BlockKind, BlockParser, Node};
 use super::text::{find_byte, is_space, run_end};
 use super::token::{Kind, Stop};
+use crate::arena::Arena;
+use crate::text::span;
 
 pub(super) struct FencedCode<'a> {
     pub start: String,
@@ -32,8 +34,8 @@ pub(super) struct Entry<'a> {
 
 #[derive(Default)]
 pub(super) struct Positions<'a> {
-    pub entries: Vec<Entry<'a>>,
-    pub fences: Vec<FencedCode<'a>>,
+    pub entries: Arena<Entry<'a>>,
+    pub fences: Arena<FencedCode<'a>>,
 }
 
 impl<'a> Positions<'a> {
@@ -54,7 +56,7 @@ impl<'a> Positions<'a> {
             let unwrapped = unwrapped_paragraph_of.take() == Some(node.parent);
             collector.add_node(node, unwrapped)?;
             if matches!(node.kind, BlockKind::Paragraph | BlockKind::Heading) {
-                collector.add_code_spans(&document.lines[node.lines.clone()]);
+                collector.add_code_spans(document.lines.part(node.lines.clone()));
             }
             if matches!(
                 node.kind,
@@ -70,7 +72,10 @@ impl<'a> Positions<'a> {
             .into_iter()
             .map(|fence| fence.finish(input))
             .collect();
-        Ok(Self { entries, fences })
+        Ok(Self {
+            entries: entries.into(),
+            fences,
+        })
     }
 }
 
@@ -105,8 +110,9 @@ impl<'a> Collector<'a> {
             }
             BlockKind::BlockQuote => {
                 let start = find_byte(self.input.as_bytes(), start, b'>').ok_or(Stop::Crashed)?;
-                let space = self.input[start + 1..].starts_with(' ');
-                let marker = &self.input[start..start + 1 + usize::from(space)];
+                let after = self.input.get(start + 1..);
+                let space = after.is_some_and(|after| after.starts_with(' '));
+                let marker = span(self.input, start, start + 1 + usize::from(space));
                 self.open(start, Kind::MarkdownBlockQuoteOpen, marker);
                 self.close(end, Kind::MarkdownBlockQuoteClose, "");
             }
@@ -116,7 +122,7 @@ impl<'a> Collector<'a> {
                 self.open(start, Kind::FencedCode(index), text);
             }
             BlockKind::Table { .. } => {
-                self.open(start, Kind::MarkdownTable, &self.input[start..end]);
+                self.open(start, Kind::MarkdownTable, span(self.input, start, end));
             }
             BlockKind::Paragraph | BlockKind::Html { .. } | BlockKind::Document => {}
         }
@@ -133,8 +139,8 @@ impl<'a> Collector<'a> {
             }
         };
         match bytes.get(end) {
-            None => Some(&self.input[start..end]),
-            Some(&byte) if is_space(byte) => Some(&self.input[start..=end]),
+            None => Some(span(self.input, start, end)),
+            Some(&byte) if is_space(byte) => Some(span(self.input, start, end + 1)),
             Some(_) => None,
         }
     }
@@ -144,12 +150,12 @@ impl<'a> Collector<'a> {
             self.open(
                 start,
                 Kind::CodeSpanStart,
-                &self.input[start..start + ticks],
+                span(self.input, start, start + ticks),
             );
             self.close(
                 end - ticks,
                 Kind::CodeSpanEnd,
-                &self.input[end - ticks..end],
+                span(self.input, end - ticks, end),
             );
         });
     }

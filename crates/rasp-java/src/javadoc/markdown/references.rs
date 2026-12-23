@@ -1,6 +1,7 @@
 use super::html::{Closer, block_start};
 use super::inline::{skip_autolink, skip_html};
 use super::link::Cursor;
+use crate::text::span;
 use std::collections::HashSet;
 
 const CODE_INDENT: usize = 4;
@@ -22,7 +23,7 @@ impl Indents {
             }
         }
         loop {
-            let rest = &line[at..];
+            let rest = span(line, at, line.len());
             if rest.starts_with('>') {
                 (at, column) = skip_blanks(line, at + 1, column + 1);
                 continue;
@@ -62,7 +63,7 @@ fn columns(line: &str) -> usize {
 }
 
 fn skip_blanks(line: &str, mut at: usize, mut column: usize) -> (usize, usize) {
-    for byte in line[at..].bytes() {
+    for byte in line.bytes().skip(at) {
         match byte {
             b' ' => column += 1,
             b'\t' => column += TAB - column % TAB,
@@ -74,9 +75,10 @@ fn skip_blanks(line: &str, mut at: usize, mut column: usize) -> (usize, usize) {
 }
 
 fn marker_len(text: &str) -> usize {
-    let digits = text.len() - text.trim_start_matches(|c: char| c.is_ascii_digit()).len();
+    let after = text.trim_start_matches(|c: char| c.is_ascii_digit());
+    let digits = text.len() - after.len();
     let markers = if digits == 0 { "-+*" } else { ".)" };
-    let mut rest = text[digits..].chars();
+    let mut rest = after.chars();
     let is_marker = digits < 10 && rest.next().is_some_and(|c| markers.contains(c));
     let is_open = rest.next().is_none_or(char::is_whitespace);
     if is_marker && is_open { digits + 1 } else { 0 }
@@ -114,7 +116,7 @@ pub fn references(text: &str, mut report: impl FnMut(&str)) {
         let Some(start) = indents.content(line, after_blank) else {
             continue;
         };
-        let content = line[start..].trim_end();
+        let content = span(line, start, line.len()).trim_end();
         if let Some(open) = fence_marker(content) {
             fence = Some(open);
             blocks.push(String::new());
@@ -152,14 +154,18 @@ pub fn references(text: &str, mut report: impl FnMut(&str)) {
 #[must_use]
 pub fn closes_fence(line: &str, open: &str) -> bool {
     let line = line.trim();
-    line.starts_with(open) && line.trim_start_matches(&open[..1]).is_empty()
+    line.starts_with(open)
+        && open
+            .chars()
+            .next()
+            .is_some_and(|marker| line.trim_start_matches(marker).is_empty())
 }
 
 #[must_use]
 pub fn fence_marker(line: &str) -> Option<&str> {
     let marker = line.chars().next().filter(|c| matches!(c, '`' | '~'))?;
     let rest = line.trim_start_matches(marker);
-    let open = &line[..line.len() - rest.len()];
+    let open = line.strip_suffix(rest)?;
     (open.len() >= 3 && !(marker == '`' && rest.contains('`'))).then_some(open)
 }
 
@@ -214,7 +220,7 @@ fn inline(text: &str, report: &mut dyn FnMut(&str)) {
                 }
                 open.push(Bracket {
                     start: cursor.at,
-                    is_image: start > 0 && text.as_bytes()[start - 1] == b'!',
+                    is_image: start > 0 && text.as_bytes().get(start - 1) == Some(&b'!'),
                     is_nested: false,
                 });
             }
@@ -227,7 +233,7 @@ fn inline(text: &str, report: &mut dyn FnMut(&str)) {
                     cursor = target;
                     continue;
                 }
-                let own = (!bracket.is_nested).then(|| &text[bracket.start..start]);
+                let own = (!bracket.is_nested).then(|| span(text, bracket.start, start));
                 let label = following_label(text, &mut cursor).or(own);
                 if let Some(label) = label.filter(|_| !bracket.is_image) {
                     report(label);
@@ -247,7 +253,7 @@ fn following_label<'t>(text: &'t str, cursor: &mut Cursor<'_>) -> Option<&'t str
     if !next.skip_label_content() || next.is_at_end() {
         return None;
     }
-    let label = &text[start..next.at];
+    let label = span(text, start, next.at);
     next.at += 1;
     *cursor = next;
     (!label.trim().is_empty()).then_some(label)

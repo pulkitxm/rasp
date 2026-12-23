@@ -40,6 +40,7 @@ const GROUP: &[&str] = &[
     "VariableDeclarationUsageDistance",
 ];
 
+#[cfg(test)]
 fn findings(name: &str, source: &str) -> String {
     let mut rules: BTreeMap<&str, String> = BTreeMap::new();
     for finding in checkstyle::check(name, source).expect(name) {
@@ -59,7 +60,7 @@ fn findings(name: &str, source: &str) -> String {
 
 #[test]
 fn fields() {
-    let source = r#"package a;
+    let source = "package a;
 
 class Fields<t, T, T1, TT, T12, FooT, FooBarT, Foo, F1T, FOoT> {
   int a, aB, abC, fooURL, iOS, foo1_2, foo1_2b, foo12_3_4, foo_1, _x, mFoo, fooAb1C, fooÄb;
@@ -77,7 +78,7 @@ class Version1_2 {}
 class Version1_a {}
 class fooURL {}
 interface Version1_2X {}
-"#;
+";
     let expected = "\
 AbbreviationAsWordInName 4:19 4:27 7:13 9:8 12:38 14:30 17:7
 ClassTypeParameterName 3:14 3:28 3:48 3:58
@@ -134,7 +135,7 @@ ParameterName 4:33 4:46 4:54 4:66 5:21 12:39 13:49
 
 #[test]
 fn locals() {
-    let source = r#"package a;
+    let source = "package a;
 
 class Locals {
   void run(Object o) {
@@ -156,7 +157,7 @@ class Locals {
     record local_R<q>(int A) { void A() {} }
   }
 }
-"#;
+";
     let expected = "\
 AbbreviationAsWordInName 5:42 6:35 10:30 16:28 17:54
 CatchParameterName 10:30 11:20
@@ -178,7 +179,7 @@ TypeName 19:11 20:12
 
 #[test]
 fn imports() {
-    let source = r#"package a;
+    let source = "package a;
 
 import static z.Z.z;
 import a.A;
@@ -201,7 +202,7 @@ import module java.base;
 import d.b;
 import e.E; import e.é;
 class Imports {}
-"#;
+";
     let expected = "\
 AvoidModuleImport 20:1
 AvoidStarImport 10:9 14:18
@@ -212,7 +213,7 @@ CustomImportOrder 4:1 6:1 9:1 11:1 12:1 14:1 16:1
 
 #[test]
 fn spaced() {
-    let source = r#"package a;
+    let source = "package a;
 
 import static a.A.b;
 
@@ -227,7 +228,7 @@ import a.B;
 */
 import a.C;
 class Imports {}
-"#;
+";
     let expected = "\
 CustomImportOrder 5:1 8:1 14:1
 ";
@@ -236,7 +237,7 @@ CustomImportOrder 5:1 8:1 14:1
 
 #[test]
 fn grouped() {
-    let source = r#"package a;
+    let source = "package a;
 
 
 import static a.A.b;
@@ -248,7 +249,7 @@ import a.b.C;
 import a.b_c.D;
 import a.b.D;
 class Imports {}
-"#;
+";
     let expected = "\
 AvoidModuleImport 8:1
 CustomImportOrder 11:1
@@ -258,7 +259,7 @@ CustomImportOrder 11:1
 
 #[test]
 fn module_directives() {
-    let source = r#"@Deprecated module Foo.b {
+    let source = "@Deprecated module Foo.b {
   exports b;
 
   requires c;
@@ -274,7 +275,7 @@ fn module_directives() {
 
   provides p with q;
 }
-"#;
+";
     let expected = "\
 AnnotationLocationTypeAndPackageAndMembers 1:1
 ModuleDirectiveOrder 4:3 7:3 11:3 12:3 13:3
@@ -284,13 +285,13 @@ ModuleDirectiveOrder 4:3 7:3 11:3 12:3 13:3
 
 #[test]
 fn types() {
-    let source = r#"package a;
+    let source = "package a;
 
 @X class First {}
 class Second {}
 private interface Third {}
 ;
-"#;
+";
     let expected = "\
 AnnotationLocationTypeAndPackageAndMembers 3:1
 OneTopLevelClass 4:1 5:1
@@ -301,12 +302,12 @@ OuterTypeFilename 3:1
 
 #[test]
 fn public_type() {
-    let source = r#"package a;
+    let source = "package a;
 
 class Second {}
 public class Third {}
 enum Fourth {}
-"#;
+";
     let expected = "\
 OneTopLevelClass 3:1 5:1
 ";
@@ -315,9 +316,9 @@ OneTopLevelClass 3:1 5:1
 
 #[test]
 fn nopackage() {
-    let source = r#"import a.B;
+    let source = "import a.B;
 class Foo {}
-"#;
+";
     let expected = "\
 OuterTypeFilename 2:1
 PackageDeclaration 1:1
@@ -327,12 +328,12 @@ PackageDeclaration 1:1
 
 #[test]
 fn folder() {
-    let source = r#"/* */ @X
+    let source = "/* */ @X
 package a._b.
   C;
 
 class Folder {}
-"#;
+";
     let expected = "\
 PackageDeclaration 2:1
 PackageName 2:9
@@ -342,7 +343,7 @@ PackageName 2:9
 
 #[test]
 fn compact() {
-    let source = r#"// note
+    let source = "// note
 import a.B;
 
 int a;
@@ -351,7 +352,7 @@ void main() {}
 void Run() {}
 void main(int x) {}
 class Q {}
-"#;
+";
     let expected = "\
 CompactSourceFileNotAllowed 2:1
 GoogleMethodName 7:6
@@ -363,7 +364,7 @@ OverloadMethodsDeclarationOrder 8:1
 
 #[test]
 fn members() {
-    let source = r#"package a;
+    let source = "package a;
 
 class Members {
   void a() {}
@@ -390,7 +391,7 @@ record Pair(int a, int b, int... c) {
   int[] c(int x) { return c; }
   static class Inner { int a() { return 1; } }
 }
-"#;
+";
     let expected = "\
 ConstructorsDeclarationGrouping 13:3 14:3 19:80
 GoogleMethodName 4:8 5:8 6:8 7:8 9:8 12:18 12:56 12:75 19:23 19:42 19:73 23:7 25:9 26:28
@@ -441,7 +442,7 @@ OverloadMethodsDeclarationOrder 16:3
 
 #[test]
 fn modifiers() {
-    let source = r#"package a;
+    let source = "package a;
 
 public final class Modifiers {
   final public static int a = 1;
@@ -468,7 +469,7 @@ public final class Modifiers {
 interface Service { default public void f() {} abstract default void g(); static private void h() {} }
 @interface Marker { public @A int g(); }
 record Pair(int a) { public @A Pair {} }
-"#;
+";
     let expected = "\
 GoogleMethodName 7:37 8:24 9:18 10:17 11:22 13:21 19:8 25:41 25:70 25:95
 ModifierOrder 4:9 6:10 7:12 9:10 13:13 14:9 16:14 18:33 22:28 25:29 25:82 26:28 27:29
@@ -480,7 +481,7 @@ OverloadMethodsDeclarationOrder 13:3 19:3
 
 #[test]
 fn annotations() {
-    let source = r#"package a;
+    let source = "package a;
 
 @A class Annotations {
   @A @B int a;
@@ -519,7 +520,7 @@ enum Level { @A X, @A
 @interface Marker { @A int a(); @A(1) int b = 1; }
 @A
 record Pair(@A(1) int a) {}
-"#;
+";
     let expected = "\
 AnnotationLocationMethodsAndCtors 12:3 13:3 14:6 15:3 15:9 18:5 21:9
 AnnotationLocationTypeAndPackageAndMembers 3:1 27:3 33:17 35:14 36:6 37:21
@@ -536,7 +537,7 @@ OverloadMethodsDeclarationOrder 32:3
 
 #[test]
 fn distance() {
-    let source = r#"package a;
+    let source = "package a;
 
 class Distance {
   void one() { int a = 1; f(); f(); g(a); }
@@ -554,7 +555,7 @@ class Distance {
   void one() { switch (x) { case 1: var a = 1; f(); f(); f(); g(() -> a); case 2: int b; f(); case 3: f(); f(); g(b); } }
   void one() { for (int a = 1;;) { f(); f(); f(); g(a); } }
 }
-"#;
+";
     let expected = "\
 MultipleVariableDeclarations 8:16 8:27 14:16 15:49
 VariableDeclarationUsageDistance 5:16 9:16 13:16 14:16 15:25 16:37
@@ -564,7 +565,7 @@ VariableDeclarationUsageDistance 5:16 9:16 13:16 14:16 15:25 16:37
 
 #[test]
 fn setup() {
-    let source = r#"package a;
+    let source = "package a;
 
 class Setup {
   void one() { int a = 1; b.f(); b.g(); b.h(); b.x(a); }
@@ -582,7 +583,7 @@ class Setup {
   void one() { int a = 1; this.b.f(); b.f(); this.b.f(); this.b.f(a); }
   void one() { int a = 1; b.f(); b.f(); b.f(); if (x) { b.f(a); } }
 }
-"#;
+";
     let expected = "\
 MultipleVariableDeclarations 6:48 7:48
 VariableDeclarationUsageDistance 5:16 7:16 8:16 9:16 10:16 13:16 15:16 16:16 17:16
@@ -592,14 +593,14 @@ VariableDeclarationUsageDistance 5:16 7:16 8:16 9:16 10:16 13:16 15:16 16:16 17:
 
 #[test]
 fn wide() {
-    let source = r#"package a;
+    let source = "package a;
 
 class Wide {
   /* 𐀀𐀀𐀀 */ int aURL;
 /* 𐀀𐀀𐀀 */	int bURL;	int cURL;
 	/* 𐀀é𐀀 */	int dURL;
 }
-"#;
+";
     let expected = "\
 AbbreviationAsWordInName 4:17 5:18 5:34 6:27
 GoogleNonConstantFieldName 4:17 5:18 5:34 6:27

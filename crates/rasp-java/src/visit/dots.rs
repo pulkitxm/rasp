@@ -134,7 +134,9 @@ impl<'s> Visitor<'_, 's> {
             prefixes.push(first);
         }
         if prefixes.is_empty()
-            && matches!(self.data(items[0]), Data::Identifier { name } if matches!(*name, "this" | "super"))
+            && items.first().is_some_and(|first| {
+                matches!(self.data(*first), Data::Identifier { name } if matches!(*name, "this" | "super"))
+            })
         {
             prefixes.push(1);
         }

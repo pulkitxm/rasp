@@ -1,3 +1,4 @@
+mod arena;
 pub mod ast;
 mod check;
 mod cleanup;

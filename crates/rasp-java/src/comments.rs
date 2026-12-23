@@ -31,7 +31,9 @@ const fn is_trim_space(c: char) -> bool {
 pub(crate) fn flat<'s>(tok: &Tok, source: &'s str) -> Cow<'s, str> {
     let text = tok.text(source);
     match tok.kind {
-        TokKind::LineComment if !text.starts_with("// ") => format!("// {}", &text[2..]).into(),
+        TokKind::LineComment if !text.starts_with("// ") => {
+            format!("// {}", text.strip_prefix("//").unwrap_or(text)).into()
+        }
         TokKind::BlockComment => parameter_comment(text).map_or(Cow::Borrowed(text), Cow::Owned),
         _ => text.into(),
     }
@@ -124,17 +126,19 @@ impl CommentsHelper<'_> {
     fn wrap_line(&self, out: &mut String, text: &str, column: i32) {
         let mut line = Cow::Borrowed(text);
         if is_missing_space(text) {
-            let slashes = text.len() - text.trim_start_matches('/').len();
-            line = format!("{} {}", &text[..slashes], &text[slashes..]).into();
+            let body = text.trim_start_matches('/');
+            let slashes = text.strip_suffix(body).unwrap_or(text);
+            line = format!("{slashes} {body}").into();
         }
         let limit = usize::try_from(self.max_width - column).unwrap_or(0);
         if !line.starts_with("// MOE:") {
             while width(&line) > limit {
-                let Some(at) = last_space_within(&line, limit) else {
+                let split = last_space_within(&line, limit);
+                let Some((head, tail)) = split.and_then(|at| line.split_at_checked(at)) else {
                     break;
                 };
-                push_line(out, line[..at].trim_matches(is_trim_space), column);
-                line = format!("//{}", &line[at..]).into();
+                push_line(out, head.trim_matches(is_trim_space), column);
+                line = format!("//{tail}").into();
             }
         }
         push_line(out, line.trim_matches(is_trim_space), column);
@@ -198,8 +202,11 @@ fn is_javadoc_shaped(lines: &[&str]) -> bool {
 }
 
 fn indent_javadoc(lines: &[&str], column: i32) -> String {
-    let mut out = lines[0].trim_matches(is_trim_space).to_owned();
-    for line in &lines[1..] {
+    let mut lines = lines.iter();
+    let mut out = lines.next().map_or_else(String::new, |first| {
+        first.trim_matches(is_trim_space).to_owned()
+    });
+    for line in lines {
         push_indent(&mut out, column + 1);
         let line = line.trim_matches(is_trim_space);
         if !line.starts_with('*') {
@@ -211,16 +218,19 @@ fn indent_javadoc(lines: &[&str], column: i32) -> String {
 }
 
 fn preserve_indentation(lines: &[&str], column: i32) -> String {
-    let start = lines[1..]
+    let Some((first, rest)) = lines.split_first() else {
+        return String::new();
+    };
+    let start = rest
         .iter()
         .filter_map(|line| {
-            line.find(|c| !is_guava_whitespace(c))
-                .map(|at| width(&line[..at]))
+            let at = line.find(|c| !is_guava_whitespace(c))?;
+            line.split_at_checked(at).map(|(indent, _)| width(indent))
         })
         .min()
         .unwrap_or(0);
-    let mut out = lines[0].to_owned();
-    for line in &lines[1..] {
+    let mut out = (*first).to_owned();
+    for line in rest {
         push_indent(&mut out, column);
         out.push_str(skip_width(line, start));
     }
@@ -234,7 +244,7 @@ fn skip_width(line: &str, count: usize) -> &str {
     let mut units = 0;
     for (at, c) in line.char_indices() {
         if units >= count {
-            return &line[at..];
+            return line.split_at_checked(at).map_or(line, |(_, tail)| tail);
         }
         units += c.len_utf16();
     }

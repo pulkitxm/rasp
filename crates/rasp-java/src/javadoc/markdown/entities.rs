@@ -7,9 +7,12 @@ pub(super) fn unescape(text: &str) -> Cow<'_, str> {
     }
     let mut output = String::with_capacity(text.len());
     let mut rest = text;
-    while let Some(at) = rest.find(['\\', '&']) {
-        output.push_str(&rest[..at]);
-        rest = &rest[at..];
+    while let Some((head, tail)) = rest
+        .find(['\\', '&'])
+        .and_then(|at| rest.split_at_checked(at))
+    {
+        output.push_str(head);
+        rest = tail;
         let consumed = if let Some(escaped) = rest.strip_prefix('\\') {
             escaped
                 .bytes()
@@ -20,13 +23,19 @@ pub(super) fn unescape(text: &str) -> Cow<'_, str> {
                     2
                 })
         } else {
-            entity_end(rest).inspect(|&end| push_entity(&mut output, &rest[..end]))
+            entity_end(rest).inspect(|&end| {
+                push_entity(&mut output, rest.get(..end).unwrap_or(rest));
+            })
         };
-        let consumed = consumed.unwrap_or_else(|| {
-            output.push_str(&rest[..1]);
-            1
-        });
-        rest = &rest[consumed..];
+        rest = if let Some((_, after)) =
+            consumed.and_then(|consumed| rest.split_at_checked(consumed))
+        {
+            after
+        } else {
+            let mut chars = rest.chars();
+            output.extend(chars.next());
+            chars.as_str()
+        };
     }
     output.push_str(rest);
     output.into()
@@ -34,7 +43,7 @@ pub(super) fn unescape(text: &str) -> Cow<'_, str> {
 
 fn entity_end(text: &str) -> Option<usize> {
     let end = text.find(';')?;
-    let name = &text.as_bytes()[1..end];
+    let name = text.as_bytes().get(1..end)?;
     let valid = match name {
         [b'#', b'x' | b'X', digits @ ..] => {
             matches!(digits.len(), 1..=6) && digits.iter().all(u8::is_ascii_hexdigit)
@@ -54,7 +63,10 @@ fn entity_end(text: &str) -> Option<usize> {
 
 fn push_entity(output: &mut String, entity: &str) {
     const ENTITIES: &str = include_str!("entities.txt");
-    let name = &entity[1..entity.len() - 1];
+    let name = entity
+        .strip_prefix('&')
+        .and_then(|name| name.strip_suffix(';'))
+        .unwrap_or(entity);
     if let Some(number) = name.strip_prefix('#') {
         let code = number
             .strip_prefix(['x', 'X'])

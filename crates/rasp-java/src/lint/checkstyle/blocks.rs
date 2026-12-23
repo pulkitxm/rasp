@@ -3,6 +3,7 @@ use super::siblings::token_after_switch;
 use super::whitespace::Sheet;
 use crate::ast::{Class, ClassKind, Data, Id};
 use crate::lint::{File, Finding};
+use crate::text::span;
 use crate::token::TokenKind;
 use std::collections::{HashMap, HashSet};
 
@@ -746,7 +747,7 @@ fn is_relieved(file: &File<'_>, next: u32, relieves: &dyn Fn(&str) -> bool) -> b
     let comments = &file.lexed.comments;
     let first = comments.partition_point(|comment| comment.start < start);
     let last = comments.partition_point(|comment| comment.start < next);
-    let comments = &comments[first..last];
+    let comments = comments.get(first..last).unwrap_or_default();
     let Some(line) = comments.last().map(|comment| file.line(comment.start)) else {
         return false;
     };
@@ -763,7 +764,7 @@ fn is_relieved(file: &File<'_>, next: u32, relieves: &dyn Fn(&str) -> bool) -> b
 
 fn says_fall_through(text: &str) -> bool {
     text.match_indices("fall").any(|(at, word)| {
-        let rest = &text[at + word.len()..];
+        let rest = span(text, at + word.len(), text.len());
         let rest = rest.strip_prefix('s').unwrap_or(rest);
         let rest = rest.strip_prefix([' ', '-']).unwrap_or(rest);
         rest.starts_with("thru") || rest.starts_with("through")

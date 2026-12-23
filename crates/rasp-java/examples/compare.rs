@@ -1,3 +1,4 @@
+#![expect(clippy::print_stdout, reason = "an example reports on standard output")]
 use rasp_java::{Options, Style, format, format_once};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -34,7 +35,7 @@ fn main() {
             let worker = std::thread::Builder::new().stack_size(256 << 20);
             let run = || {
                 while let Some(file) = files.get(next.fetch_add(1, Ordering::Relaxed)) {
-                    let line = compare(file, [sources, expected, out], &options, settled);
+                    let line = compare(file, [sources, expected, out], options, settled);
                     report
                         .lock()
                         .unwrap_or_else(PoisonError::into_inner)
@@ -56,7 +57,7 @@ fn main() {
 fn compare(
     file: &str,
     [sources, expected, out]: [&str; 3],
-    options: &Options,
+    options: Options,
     settled: bool,
 ) -> String {
     let Ok(source) = std::fs::read_to_string(Path::new(sources).join(file)) else {
@@ -64,18 +65,17 @@ fn compare(
     };
     let expected = std::fs::read_to_string(Path::new(expected).join(file)).unwrap_or_default();
     let run = if settled { format } else { format_once };
-    let formatted = std::panic::catch_unwind(|| run(&source, options));
+    let formatted = run(&source, &options);
     let unchanged = source == expected;
     match formatted {
-        Err(_) => format!("PANIC {file}"),
-        Ok(Err(error)) => {
+        Err(error) => {
             let status = if unchanged { "ERROR-SAME" } else { "ERROR" };
             format!("{status} {file} {}: {}", error.offset, error.message)
         }
-        Ok(Ok(actual)) if actual == expected => match format_once(&actual, options) {
+        Ok(actual) if actual == expected => match format_once(&actual, &options) {
             Ok(again) if again == actual => format!("SAME {file}"),
-            Ok(_) => match format(&source, options) {
-                Ok(fixed) if format(&fixed, options).as_ref() == Ok(&fixed) => {
+            Ok(_) => match format(&source, &options) {
+                Ok(fixed) if format(&fixed, &options).as_ref() == Ok(&fixed) => {
                     format!("SAME-ONCE {file}")
                 }
                 Ok(_) => format!("UNSTABLE {file}"),
@@ -83,7 +83,7 @@ fn compare(
             },
             Err(error) => format!("SECOND-ERROR {file} {}", error.message),
         },
-        Ok(Ok(actual)) => {
+        Ok(actual) => {
             let target = Path::new(out).join(file);
             if let Some(parent) = target.parent() {
                 drop(std::fs::create_dir_all(parent));

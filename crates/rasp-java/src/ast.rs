@@ -449,12 +449,20 @@ impl<'s> Ast<'s> {
 impl<'s> std::ops::Index<Id> for Ast<'s> {
     type Output = Node<'s>;
 
+    #[expect(
+        clippy::indexing_slicing,
+        reason = "an id is only made by the parser of the tree it reads"
+    )]
     fn index(&self, id: Id) -> &Node<'s> {
         &self.nodes[id.0 as usize]
     }
 }
 
 impl std::ops::IndexMut<Id> for Ast<'_> {
+    #[expect(
+        clippy::indexing_slicing,
+        reason = "an id is only made by the parser of the tree it reads"
+    )]
     fn index_mut(&mut self, id: Id) -> &mut Self::Output {
         &mut self.nodes[id.0 as usize]
     }
@@ -752,7 +760,9 @@ impl Ast<'_> {
                 self[id]
                     .data
                     .children(&mut |child| pending.push((child, Some(id))));
-                pending[first..].reverse();
+                if let Some(added) = pending.get_mut(first..) {
+                    added.reverse();
+                }
             }
         }
     }

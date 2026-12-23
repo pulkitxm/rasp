@@ -17,13 +17,19 @@ pub(super) fn line_ending(options: &mut Options<'_>) -> Check {
     Box::new(move |source, found| {
         let mut rest = source.file.source;
         let mut line = 0;
-        while let Some(at) = rest.find(['\n', '\r']) {
+        while let Some((_, tail)) = rest
+            .find(['\n', '\r'])
+            .and_then(|at| rest.split_at_checked(at))
+        {
             line += 1;
-            let length = if rest[at..].starts_with("\r\n") { 2 } else { 1 };
-            if rest[at..at + length] != *wanted {
+            let length = if tail.starts_with("\r\n") { 2 } else { 1 };
+            let Some((ending, after)) = tail.split_at_checked(length) else {
+                break;
+            };
+            if ending != wanted {
                 found.line(line, "End the line with the configured line separator");
             }
-            rest = &rest[at + length..];
+            rest = after;
         }
     })
 }

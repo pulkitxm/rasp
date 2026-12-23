@@ -1,3 +1,4 @@
+#![expect(clippy::print_stdout, reason = "an example reports on standard output")]
 use rasp_java::javadoc::try_format_javadoc;
 use std::fmt::Write as _;
 use std::process::ExitCode;
@@ -16,6 +17,10 @@ fn read_number(data: &mut &[u8]) -> Option<u32> {
     Some(u32::from_be_bytes(*head))
 }
 
+#[expect(
+    clippy::option_option,
+    reason = "the outer value says the data was complete, the inner one that a text was recorded"
+)]
 fn read_text(data: &mut &[u8]) -> Option<Option<String>> {
     let length = read_number(data)?;
     if length == u32::MAX {
@@ -41,12 +46,12 @@ fn read_case(data: &mut &[u8]) -> Option<Case> {
 
 fn describe(case: &Case, actual: Option<&String>) -> String {
     let mut text = format!("=== indent {} width {}\n", case.indent, case.width);
-    let _ = writeln!(text, "--- input\n{}", case.input);
-    let _ = writeln!(text, "--- input escaped\n{:?}", case.input);
+    _ = writeln!(text, "--- input\n{}", case.input);
+    _ = writeln!(text, "--- input escaped\n{:?}", case.input);
     for (label, output) in [("expected", case.expected.as_ref()), ("actual", actual)] {
-        let _ = writeln!(text, "--- {label}");
+        _ = writeln!(text, "--- {label}");
         for line in output.map_or("(crash)", String::as_str).split('\n') {
-            let _ = writeln!(text, "{line}$");
+            _ = writeln!(text, "{line}$");
         }
     }
     text

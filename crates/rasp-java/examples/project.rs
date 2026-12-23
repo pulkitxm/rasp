@@ -1,3 +1,4 @@
+#![expect(clippy::print_stdout, reason = "an example reports on standard output")]
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write as _;
 use std::path::Path;
@@ -31,7 +32,7 @@ fn wanted(gold: &str, names: &BTreeSet<String>) -> BTreeMap<String, Places> {
 }
 
 fn load(rules: &str, root: &Module) -> Result<Config, Vec<String>> {
-    let folder = Path::new(rules).parent().unwrap_or(Path::new(""));
+    let folder = Path::new(rules).parent().unwrap_or_else(|| Path::new(""));
     Config::with_files(root, &|name| {
         std::fs::read_to_string(folder.join(name)).ok()
     })
@@ -138,7 +139,9 @@ fn main() {
                         (false, _) => (1, "missing"),
                         _ => (2, "extra"),
                     };
-                    counts.entry(place.0.clone()).or_default()[at] += 1;
+                    if let Some(count) = counts.entry(place.0.clone()).or_default().get_mut(at) {
+                        *count += 1;
+                    }
                     if at > 0 {
                         _ = writeln!(out, "{word} {} {path}:{}:{}", place.0, place.1, place.2);
                     }

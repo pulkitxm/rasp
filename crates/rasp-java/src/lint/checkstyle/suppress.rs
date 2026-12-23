@@ -1,5 +1,7 @@
+use crate::arena::Arena;
 use crate::ast::{Data, Id, LiteralKind};
 use crate::lint::{File, Finding};
+use crate::text::span;
 use crate::token::TokenKind;
 
 const PACKAGES: &[(&str, &[&str])] = &[
@@ -137,7 +139,7 @@ fn annotations(file: &File<'_>, found: &mut Vec<Finding>) {
 fn covers(file: &File<'_>, range: &Range, finding: &Finding) -> bool {
     let at = |offset: u32| {
         let index = file.line_index(offset);
-        let before = &file.source[file.line_start(index)..offset as usize];
+        let before = span(file.source, file.line_start(index), offset as usize);
         let column = u32::try_from(before.chars().count() + 1).unwrap_or(u32::MAX);
         (file.line(offset), column)
     };
@@ -251,9 +253,9 @@ struct Tag {
 
 fn tagged<'t>(line: &'t str, mark: &str) -> Option<(&'t str, &'t str)> {
     let mut from = 0;
-    while let Some(at) = line[from..].find("CHECKSTYLE") {
+    while let Some(at) = span(line, from, line.len()).find("CHECKSTYLE") {
         from += at + "CHECKSTYLE".len();
-        let mut rest = line[from..].chars();
+        let mut rest = span(line, from, line.len()).chars();
         _ = rest.next()?;
         if let Some(names) = rest
             .as_str()
@@ -333,10 +335,10 @@ fn comments(file: &File<'_>, found: &mut Vec<Finding>) {
 
 fn nearby(text: &str, line: usize) -> Option<(u32, u32, &str)> {
     let mut from = 0;
-    while let Some(at) = text[from..].find("CHECKSTYLE") {
+    while let Some(at) = span(text, from, text.len()).find("CHECKSTYLE") {
         let start = from + at;
         from = start + "CHECKSTYLE".len();
-        let Some((names, rest)) = tagged(&text[start..], "SUPPRESS") else {
+        let Some((names, rest)) = tagged(span(text, start, text.len()), "SUPPRESS") else {
             continue;
         };
         let Some(count) = rest.strip_prefix(" for ") else {
@@ -345,8 +347,9 @@ fn nearby(text: &str, line: usize) -> Option<(u32, u32, &str)> {
         let Some((count, after)) = count.split_once(' ') else {
             continue;
         };
-        let signed =
-            count.starts_with(['+', '-']) && count[1..].bytes().all(|b| b.is_ascii_digit());
+        let signed = count
+            .strip_prefix(['+', '-'])
+            .is_some_and(|digits| digits.bytes().all(|b| b.is_ascii_digit()));
         if signed && after.starts_with("lines") && !names.contains('|') {
             let line = i64::try_from(line).ok()?;
             let other = line + count.parse::<i64>().ok()?;
@@ -358,8 +361,8 @@ fn nearby(text: &str, line: usize) -> Option<(u32, u32, &str)> {
 }
 
 fn text_blocks(file: &File<'_>, found: &mut Vec<Finding>) {
-    let mut line_length = vec![false; file.line_count()];
-    let mut indentation = vec![false; file.line_count()];
+    let mut line_length: Arena<bool> = vec![false; file.line_count()].into();
+    let mut indentation: Arena<bool> = vec![false; file.line_count()].into();
     let (mut in_text, mut at_margin) = (false, false);
     for index in 0..file.line_count() {
         let text = file.line_text(index);

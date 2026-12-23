@@ -4,6 +4,7 @@ use super::super::options::Options;
 use super::super::source::is_space;
 use super::super::{Build, Check};
 use crate::lint::File;
+use crate::text::span;
 use crate::token::Comment;
 
 pub(in super::super) const CHECKS: &[(&str, Build)] = &[
@@ -30,7 +31,7 @@ fn trailing(options: &mut Options<'_>) -> Check {
             let has_lines = text.contains(['\n', '\r']);
             let ends_line = text.starts_with("//") || has_lines || is_last(file, *comment);
             let start = file.line_start(file.line_index(comment.start));
-            let before = &file.source[start..comment.start as usize];
+            let before = span(file.source, start, comment.start as usize);
             if !ends_line || format.finds(before) {
                 continue;
             }
@@ -46,7 +47,7 @@ fn trailing(options: &mut Options<'_>) -> Check {
 }
 
 fn is_last(file: &File<'_>, comment: Comment) -> bool {
-    let rest = &file.source[comment.end as usize..];
+    let rest = span(file.source, comment.end as usize, file.source.len());
     let rest = rest.split(['\n', '\r']).next().unwrap_or(rest);
     let text = file.text(comment.start, comment.end);
     let wide = text.chars().filter(|c| c.len_utf16() == 2).count();

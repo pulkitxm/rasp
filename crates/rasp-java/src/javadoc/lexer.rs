@@ -4,6 +4,8 @@ use super::text::{
     ends_word, find_byte, is_line_terminator, is_space, is_space_or_tab, is_word, run_end,
 };
 use super::token::{Kind, Stop, Token};
+use crate::arena::Arena;
+use crate::text::span;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Context {
@@ -19,10 +21,18 @@ enum Context {
 
 const CONTEXTS: usize = 8;
 
-#[derive(Default)]
 struct ContextStack {
     stack: Vec<Context>,
-    counts: [usize; CONTEXTS],
+    counts: Arena<usize>,
+}
+
+impl Default for ContextStack {
+    fn default() -> Self {
+        Self {
+            stack: Vec::new(),
+            counts: vec![0; CONTEXTS].into(),
+        }
+    }
 }
 
 impl ContextStack {
@@ -50,19 +60,19 @@ impl ContextStack {
         }
     }
 
-    const fn contains(&self, context: Context) -> bool {
+    fn contains(&self, context: Context) -> bool {
         self.counts[context as usize] > 0
     }
 
-    const fn in_inline_tag(&self) -> bool {
+    fn in_inline_tag(&self) -> bool {
         self.contains(Context::Snippet) || self.contains(Context::InlineTag)
     }
 
-    const fn in_braces(&self) -> bool {
+    fn in_braces(&self) -> bool {
         self.in_inline_tag() || self.contains(Context::Brace)
     }
 
-    const fn preserves_formatting(&self) -> bool {
+    fn preserves_formatting(&self) -> bool {
         self.contains(Context::HtmlPre)
             || self.contains(Context::Table)
             || self.contains(Context::HtmlCode)
@@ -205,13 +215,14 @@ impl<'a, 'm> Lexer<'a, 'm> {
     fn markdown_tokens_here(&mut self) -> std::ops::Range<usize> {
         let entries = &self.markdown.entries;
         while entries
-            .get(self.cursor)
+            .find(self.cursor)
             .is_some_and(|entry| entry.position < self.position)
         {
             self.cursor += 1;
         }
-        let here = entries[self.cursor..]
+        let here = entries
             .iter()
+            .skip(self.cursor)
             .take_while(|entry| entry.position == self.position)
             .count();
         self.cursor..self.cursor + here
@@ -278,12 +289,14 @@ impl<'a, 'm> Lexer<'a, 'm> {
         if matches!(kind, Kind::Literal | Kind::Whitespace)
             && let Some(last) = self.tokens.last_mut()
             && last.kind == kind
+            && let Some(from) = start.checked_sub(last.text.len())
+            && let Some(joined) = self.input.get(from..end)
         {
-            let joined = &self.input[start - last.text.len()..end];
             last.text = joined.into();
             return;
         }
-        self.tokens.push(Token::new(kind, &self.input[start..end]));
+        self.tokens
+            .push(Token::new(kind, span(self.input, start, end)));
     }
 
     fn take(&mut self, kind: Kind, end: usize) {
@@ -293,7 +306,9 @@ impl<'a, 'm> Lexer<'a, 'm> {
 
     fn read_token(&mut self) -> Result<(), Stop> {
         let start = self.position;
-        let byte = self.bytes[start];
+        let Some(&byte) = self.bytes.get(start) else {
+            return Err(Stop::Crashed);
+        };
         let preserve = self.contexts.preserves_formatting();
         if matches!(byte, b' ' | b'\t' | b'\n') {
             self.read_blank(preserve);
@@ -394,7 +409,7 @@ impl<'a, 'm> Lexer<'a, 'm> {
             self.take(Kind::HardLineBreak, end + 1);
             return true;
         }
-        match self.input[after..].chars().next() {
+        match self.input.get(after..).and_then(|rest| rest.chars().next()) {
             Some(ch) if !is_line_terminator(ch) => {
                 self.something_since_newline = true;
                 self.take(Kind::Literal, after + ch.len_utf8());
@@ -407,7 +422,7 @@ impl<'a, 'm> Lexer<'a, 'm> {
     fn footer_tag_end(&self) -> Option<usize> {
         let name = self.position + 1;
         let name_end = run_end(self.bytes, name, is_word);
-        if self.bytes[name..].starts_with(b"param") {
+        if starts_at(self.bytes, name, b"param") {
             let after = name + "param".len();
             let open = run_end(self.bytes, after, is_space);
             if open > after && self.bytes.get(open) == Some(&b'<') {
@@ -433,7 +448,7 @@ impl<'a, 'm> Lexer<'a, 'm> {
             return;
         }
         let snippet_end = start + "{@snippet".len();
-        if self.bytes[start..].starts_with(b"{@snippet") && ends_word(self.input, snippet_end) {
+        if starts_at(self.bytes, start, b"{@snippet") && ends_word(self.input, snippet_end) {
             if self.contexts.in_braces() {
                 self.contexts.push(Context::Brace);
                 self.take(Kind::Literal, snippet_end);
@@ -479,7 +494,7 @@ impl<'a, 'm> Lexer<'a, 'm> {
         let closing = self.bytes.get(self.position + 1) == Some(&b'/');
         let name = self.position + 1 + usize::from(closing);
         let name_end = run_end(self.bytes, name, is_word);
-        let element = Element::parse(&self.bytes[name..name_end])?;
+        let element = Element::parse(self.bytes.get(name..name_end)?)?;
         if self.no_more_tag_ends || !ends_word(self.input, name_end) {
             return None;
         }
@@ -490,15 +505,16 @@ impl<'a, 'm> Lexer<'a, 'm> {
 
     fn html_comment(&mut self) -> Option<(Kind, usize)> {
         const OPEN: &str = "<!--";
-        if self.no_more_comment_ends || !self.rest().starts_with(OPEN) {
+        if self.no_more_comment_ends {
             return None;
         }
+        let after = self.rest().strip_prefix(OPEN)?;
         let content = self.position + OPEN.len();
-        let Some(length) = self.input[content..].find("-->") else {
+        let Some(length) = after.find("-->") else {
             self.no_more_comment_ends = true;
             return None;
         };
-        let text = &self.input[content..content + length];
+        let (text, _) = after.split_at_checked(length)?;
         let kind = match text.trim_matches(|ch| u8::try_from(ch).is_ok_and(is_space)) {
             "MOE:begin_intracomment_strip" => Kind::MoeBegin,
             "MOE:end_intracomment_strip" => Kind::MoeEnd,
@@ -524,13 +540,17 @@ impl<'a, 'm> Lexer<'a, 'm> {
             if self.bytes.get(ascii_end).is_none_or(u8::is_ascii) {
                 ascii_end
             } else {
-                let rest = &self.input[ascii_end..];
                 ascii_end
-                    + rest
-                        .find(|ch: char| !ch.is_alphabetic())
-                        .unwrap_or(rest.len())
+                    + self.input.get(ascii_end..).map_or(0, |rest| {
+                        rest.find(|ch: char| !ch.is_alphabetic())
+                            .unwrap_or(rest.len())
+                    })
             }
         };
         self.take(Kind::Literal, end);
     }
+}
+
+fn starts_at(bytes: &[u8], at: usize, prefix: &[u8]) -> bool {
+    bytes.get(at..).is_some_and(|rest| rest.starts_with(prefix))
 }

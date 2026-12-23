@@ -30,11 +30,12 @@ pub(crate) fn words(text: &str) -> Option<Vec<Word>> {
             }
             (Word::Number(number.parse().ok()?), after)
         } else if matches!(first, '\'' | '"') {
-            quoted(&rest[1..], first)?
+            quoted(rest.strip_prefix(first)?, first)?
         } else {
-            let mut symbols = SYMBOLS.into_iter();
-            let symbol = symbols.find(|symbol| rest.starts_with(symbol))?;
-            (Word::Symbol(symbol), &rest[symbol.len()..])
+            let (symbol, after) = SYMBOLS
+                .into_iter()
+                .find_map(|symbol| Some((symbol, rest.strip_prefix(symbol)?)))?;
+            (Word::Symbol(symbol), after)
         };
         words.push(word);
         rest = after.trim_start();

@@ -76,7 +76,9 @@ fn operands(source: &Source<'_, '_>, root: Ref, joins: &[Kind]) -> Vec<Ref> {
         if joins.contains(&source.kind(at)) {
             let first = rest.len();
             rest.extend(source.children(at));
-            rest[first..].reverse();
+            if let Some(added) = rest.get_mut(first..) {
+                added.reverse();
+            }
         } else {
             operands.push(at);
         }
