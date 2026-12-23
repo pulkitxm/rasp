@@ -53,6 +53,7 @@ pub(crate) struct Parser {
     pub(crate) prev_token: Token,
     restrictions: Restrictions,
     token_cursor: TokenCursor,
+    links: usize,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -92,7 +93,25 @@ pub(crate) fn token_descr(token: &Token) -> String {
     format!("{kind}`{text}`")
 }
 
+const MAX_LINKS: usize = 1 << 14;
+
 impl Parser {
+    fn with_own_links<T>(&mut self, run: impl FnOnce(&mut Self) -> T) -> T {
+        let outer = mem::take(&mut self.links);
+        let result = run(self);
+        self.links = self.links.max(outer);
+        result
+    }
+
+    fn link(&mut self) -> PResult<()> {
+        self.links = self.links.plus(1);
+        if self.links > MAX_LINKS {
+            bug::refuse_nesting();
+            return Err(Diag::new(self.token.span, "nested too deeply"));
+        }
+        Ok(())
+    }
+
     fn descend(&self) -> PResult<()> {
         if bug::enter() {
             Ok(())
@@ -108,6 +127,7 @@ impl Parser {
             prev_token: Token::dummy(),
             restrictions: Restrictions::empty(),
             token_cursor: TokenCursor::new(stream),
+            links: 0,
         };
         parser.bump();
         parser

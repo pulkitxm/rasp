@@ -39,7 +39,7 @@ impl Parser {
             && !self.is_path_start_item()
             && !self.is_builtin()
         {
-            return self.parse_stmt_path_start(lo, attrs);
+            return self.with_own_links(|this| this.parse_stmt_path_start(lo, attrs));
         }
         let mode = FnParseMode {
             req_name: |_, _| true,

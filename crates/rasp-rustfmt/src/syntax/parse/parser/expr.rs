@@ -202,13 +202,13 @@ impl Parser {
         attrs: AttrVec,
     ) -> PResult<(Box<Expr>, bool)> {
         self.with_res(restrictions, |this| {
-            this.parse_expr_assoc_after_attrs(Bound::Unbounded, attrs)
+            this.with_own_links(|this| this.parse_expr_assoc_after_attrs(Bound::Unbounded, attrs))
         })
     }
 
     fn parse_expr_assoc(&mut self, min_prec: Bound<ExprPrecedence>) -> PResult<Box<Expr>> {
         let attrs = self.parse_outer_attributes()?;
-        self.parse_expr_assoc_after_attrs(min_prec, attrs)
+        self.with_own_links(|this| this.parse_expr_assoc_after_attrs(min_prec, attrs))
             .map(|(expr, _)| expr)
     }
 
@@ -259,6 +259,7 @@ impl Parser {
             }
 
             parsed_something = true;
+            self.link()?;
             self.bump();
 
             if op.is_comparison() && is_comparison(&lhs) {
@@ -512,6 +513,7 @@ impl Parser {
         lo: Span,
     ) -> PResult<Box<Expr>> {
         loop {
+            self.link()?;
             expr = if self.eat(token::Question) {
                 Self::mk_expr(lo.to(self.prev_token.span), ExprKind::Try(expr))
             } else if self.eat(token::Dot) {
