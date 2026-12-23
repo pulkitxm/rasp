@@ -6,7 +6,7 @@
   content: 'a#{ f("x", $c+1)} \'b';
   content: '"#{$a}"';
   content: "'#{$a}'";
-  content: "'#{$a}\"";
+  content: '\'#{$a}"';
   content: '"#{$a}"' "b" "c";
 }
 $a: '"#{$a}"';
@@ -16,7 +16,8 @@ $a: (
 );
 @include f('"#{$a}"');
 @media (#{$rfs-mq-property-width}: #{$rfs-mq-value}),
-  (#{$rfs-mq-property-height}:#{$rfs-mq-value}) and (min-width:100px),PRINT and   (Min-width:$a+1) {
+  (#{$rfs-mq-property-height}: #{$rfs-mq-value}) and (min-width: 100px),
+  print and (min-width: $a + 1) {
   a {
     b: c;
   }
@@ -26,7 +27,7 @@ $a: (
     b: c;
   }
 }
-@media #{$a}   and #{ $b },   #{$c+1} {
+@media #{$a} and #{ $b }, #{$c+1} {
   a {
     b: c;
   }
@@ -36,12 +37,12 @@ $a: (
     b: c;
   }
 }
-@media screen and (min-width: #{$a+1}) {
+@media screen and (min-width: #{$a + 1}) {
   a {
     b: c;
   }
 }
-@media screen and (min-width: #{ $a + 1 }) and (max-width:#{$b}) {
+@media screen and (min-width: #{$a + 1}) and (max-width: #{$b}) {
   a {
     b: c;
   }
@@ -51,7 +52,7 @@ $a: (
     b: c;
   }
 }
-@media #{"screen"} and (MIN-width: #{ $a + 1 }) and (max-width:#{$b}) {
+@media #{"screen"} and (min-width: #{$a + 1}) and (max-width: #{$b}) {
   a {
     b: c;
   }

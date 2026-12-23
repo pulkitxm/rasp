@@ -2,19 +2,16 @@
   $a: (
     a: b,
     c: d,
-  )
-  !default,
+  ) !default,
   $b: 1 !default,
-  $c: map.get($foooooooooooooooooooooooooooooooooo, baaaaaaaaaaaaaaaaaaaar)
-    !default,
+  $c: map.get($foooooooooooooooooooooooooooooooooo, baaaaaaaaaaaaaaaaaaaar) !default,
   $d: 1 2 !default
 );
 @forward "x" with (
   $a: (
     a,
     b,
-  )
-  !default,
+  ) !default,
   $c: map.get(
       $foooooooooooooooooooooooooooooooooooooo,
       baaaaaaaaaaaaaaaaaaaar,

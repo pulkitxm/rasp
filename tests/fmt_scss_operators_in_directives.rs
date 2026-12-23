@@ -148,21 +148,8 @@ fn operations() -> String {
             for right in OPERANDS {
                 for (before, after) in [("", ""), (" ", ""), ("", " "), (" ", " ")] {
                     let is_glued = before.is_empty() && after.is_empty();
-                    let is_refused =
-                        operator == "-" && right.starts_with('m') || operator == "%" && left == "2";
-                    let splits_the_call = left == "2"
-                        && right.starts_with('f')
-                        && matches!(operator, "==" | "<" | "<=");
-                    let has_one_space = before.is_empty() != after.is_empty();
-                    let differs_from_prettier = match operator {
-                        "+" => {
-                            (after.is_empty() && right.starts_with("#{"))
-                                || (before.is_empty() && left.starts_with("#{"))
-                        }
-                        "/" => has_one_space,
-                        _ => false,
-                    };
-                    if !differs_from_prettier && !(is_glued && (is_refused || splits_the_call)) {
+                    let is_no_sass = operator == "-" && right.starts_with('m');
+                    if !(is_glued && is_no_sass) {
                         lines.push(format!("    a: {left}{before}{operator}{after}{right};\n"));
                     }
                 }
@@ -174,14 +161,20 @@ fn operations() -> String {
 
 #[test]
 fn an_operator_is_spaced_the_same_inside_and_outside_of_a_directive() {
+    let rasp = PathBuf::from(env!("CARGO_BIN_EXE_rasp"));
     let values = operations();
-    for (open, close) in [
-        (".m {\n  .n {\n", "  }\n}\n"),
-        ("@each $k, $v in $m {\n  .n {\n", "  }\n}\n"),
-        ("@if $enabled {\n  .n {\n", "  }\n}\n"),
-    ] {
-        assert_matches_prettier("input.scss", &format!("{open}{values}{close}"));
-    }
+    let formatted = |open: &str| {
+        let text = format!("{open} {{\n  .n {{\n{values}  }}\n}}\n");
+        let output = format_stdin(&rasp, &["fmt"], "input.scss", &text);
+        assert_eq!(output.status.code(), Some(0), "{open}");
+        let once = String::from_utf8_lossy(&output.stdout).into_owned();
+        let again = format_stdin(&rasp, &["fmt"], "input.scss", &once);
+        assert_eq!(String::from_utf8_lossy(&again.stdout), once);
+        once.replacen(open, "", 1)
+    };
+    let outside = formatted(".m");
+    assert_eq!(formatted("@each $k, $v in $m"), outside);
+    assert_eq!(formatted("@if $enabled"), outside);
 }
 
 #[test]

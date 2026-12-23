@@ -71,9 +71,9 @@ $x: #{f(
     )};
   $x: (
     #{fffffffff(
-        $aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa,
-        $bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb
-      )},
+      $aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa,
+      $bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb
+    )},
     2
   );
   $x: foo(

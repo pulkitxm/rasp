@@ -482,10 +482,8 @@ pub(super) fn write_declaration_until<'a>(
             // Escaped parens break postcss's value parser:
             // the whole value is a `value-unknown`, printed verbatim.
             value::write_verbatim_value(Span::new(value_start, value_end), f);
-        } else if (value_text.starts_with('"') || value_text.starts_with('\''))
-            && value_text.ends_with(value_text.as_bytes()[0] as char)
-            && value_text[1..value_text.len() - 1].contains("#{")
-            && decl.value.len() > 1
+        } else if decl.value.len() > 1
+            && value::is_one_interpolated_string(value_text)
             // Only when oxc-css-parser split ONE string apart (no gaps between parts).
             && decl.value.windows(2).all(|w| {
                 is_glued(w[0].span(), w[1].span())

@@ -489,6 +489,44 @@ pub(super) fn write_requoted_verbatim(span: Span, f: &mut CssFormatter<'_, '_>) 
     write!(f, text(f.allocator().alloc_str(&requoted)));
 }
 
+/// Whether the quote that opens `raw` closes at its end (`"#{"a"}"`, not `"#{$a}"/"#{$b}"`)
+/// with an interpolation in between.
+pub(super) fn is_one_interpolated_string(raw: &str) -> bool {
+    let bytes = raw.as_bytes();
+    if !matches!(bytes.first(), Some(b'"' | b'\'')) {
+        return false;
+    }
+    // The open strings (their quote) and interpolations (`{`), innermost last
+    let mut open = vec![bytes[0]];
+    let mut interpolates = false;
+    let mut i = 1;
+    while i < bytes.len() {
+        let innermost = open[open.len() - 1];
+        match bytes[i] {
+            b'\\' => i += 1,
+            b'#' if bytes.get(i + 1) == Some(&b'{') => {
+                interpolates = true;
+                open.push(b'{');
+                i += 1;
+            }
+            b'{' if innermost == b'{' => open.push(b'{'),
+            b'}' if innermost == b'{' => {
+                open.pop();
+            }
+            quote @ (b'"' | b'\'') if innermost == quote => {
+                open.pop();
+                if open.is_empty() {
+                    return interpolates && i + 1 == bytes.len();
+                }
+            }
+            quote @ (b'"' | b'\'') if innermost == b'{' => open.push(quote),
+            _ => {}
+        }
+        i += 1;
+    }
+    false
+}
+
 fn has_unescaped(content: &str, quote: u8) -> bool {
     let mut escaped = false;
     content.bytes().any(|byte| {
@@ -874,6 +912,8 @@ pub(super) struct ValueContext<'a> {
     pub no_leading_softline: bool,
     pub sole_interpolation: bool,
     pub is_less: bool,
+    /// SCSS reads `$a +50%` as an addition, plain CSS as two values
+    pub adds_percentages: bool,
     pub in_list: bool,
 }
 
@@ -1745,7 +1785,7 @@ fn write_led_comma_group<'a>(
     let source = f.context().source_text();
     let scss = matches!(f.options().variant, CssVariant::Scss);
     let is_less = matches!(f.options().variant, CssVariant::Less);
-    let ctx = ValueContext { is_less, ..ctx };
+    let ctx = ValueContext { is_less, adds_percentages: scss, ..ctx };
     let upper_bound = values[values.len() - 1].span().end;
     // Grid values that break across source lines start on their own line
     // (Prettier's `didBreak` + `parts.unshift(hardline)`),
@@ -1919,6 +1959,18 @@ fn write_led_comma_group<'a>(
                         write_verbatim(to_span(v.span()), f);
                         continue;
                     }
+                    if scss
+                        && run_start + j > 0
+                        && let ComponentValue::Percentage(percentage) = v
+                        && let Some((_, true)) =
+                            plus_percentage_gaps(&values[run_start + j - 1], v, source)
+                    {
+                        let raw = source.text_for(&to_span(percentage.value.span));
+                        write!(f, ["+", space()]);
+                        write!(f, text(arena_cow_str(&print_css_number(&raw[1..]), f)));
+                        write!(f, "%");
+                        continue;
+                    }
                     write_component_value(v, ctx, f);
                 }
                 // Same-line `//` comments stay attached to this entry
@@ -2056,6 +2108,20 @@ enum Separator {
 }
 
 /// Math-operator-ish raw token (`+`, `-`, `*`, `%`, `/`) parsed as a fallback token.
+/// The gaps around the `+` that starts a percentage (`$a+50%`), which the parser reads as a sign
+fn plus_percentage_gaps(
+    prev: &ComponentValue<'_>,
+    curr: &ComponentValue<'_>,
+    source: SourceText<'_>,
+) -> Option<(bool, bool)> {
+    let ComponentValue::Percentage(percentage) = curr else { return None };
+    source.text_for(&to_span(percentage.span)).strip_prefix('+')?;
+    let before = !is_glued(prev.span(), curr.span());
+    let prev = rightmost_operand(prev);
+    let is_spaced = is_plus_spaced(prev, curr) || is_interpolated(prev);
+    Some(if is_spaced { (true, true) } else { (before, false) })
+}
+
 fn math_op_token(value: &ComponentValue<'_>) -> bool {
     if let ComponentValue::TokenWithSpan(token) = value {
         matches!(
@@ -2172,6 +2238,11 @@ fn base_separator(
     let curr = &values[i];
     // `hasEmptyRawBefore(iNextNode)`
     let gap_empty = is_glued(prev.span(), curr.span());
+    if ctx.adds_percentages
+        && let Some((before, _)) = plus_percentage_gaps(prev, curr, source)
+    {
+        return if before { Separator::Space } else { Separator::Tight };
+    }
     if let Some(sep) = slash_separator(values, i, ctx, source, is_solidus) {
         return sep;
     }
@@ -2278,8 +2349,10 @@ fn base_separator(
     // keep gap-free neighbors tight (`10em+12em`, `-fb-url(/a/b)`).
     // So does the Less keyword `-` (`1 -"t"`, `1-`): a space after it would make it an operator,
     // and a comment glued after it is no space to less.js (`1 -/* c */ 2`)
+    // A `%` the parser reads as a word of its own ends the number before it (`1px-10%<$x`)
     if (gap_empty
-        && (matches!(prev, ComponentValue::TokenWithSpan(_) | ComponentValue::Placeholder(_))
+        && (matches!(raw_token(leftmost_operand(curr)), Some(Token::Percent(_)))
+            || matches!(prev, ComponentValue::TokenWithSpan(_) | ComponentValue::Placeholder(_))
             || matches!(curr, ComponentValue::TokenWithSpan(_) | ComponentValue::Placeholder(_))
             || matches!(prev, ComponentValue::Delimiter(_))
             || matches!(curr, ComponentValue::Delimiter(_))

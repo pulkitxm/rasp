@@ -7,7 +7,7 @@ use std::process::{Command, Output, Stdio};
 const CSS: &str = "a {
   background: url(a.png)-10px 0;
   margin: var(--size)-10px;
-  aspect-ratio: 16./ 9;
+  aspect-ratio: 16./9;
 }
 ";
 
