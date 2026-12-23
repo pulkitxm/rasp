@@ -169,7 +169,7 @@ fn many_folders_ask_rustup_once_and_print_one_note() {
     std::fs::remove_dir_all(root.join("src")).unwrap();
     for folder in 10..50 {
         let folder = root.join(format!("f{folder}"));
-        std::fs::create_dir(&folder).unwrap();
+        std::fs::create_dir_all(&folder).unwrap();
         std::fs::write(folder.join("lib.rs"), ORIGINAL).unwrap();
     }
     for run in 1..=3 {
