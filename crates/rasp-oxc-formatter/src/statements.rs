@@ -22,7 +22,19 @@ pub struct StatementCheck<'a> {
     source_type: SourceType,
 }
 
+const REFUSAL: &str = "The file stays as it is, or moving the comment would change the code";
+
 impl<'a> StatementCheck<'a> {
+    /// Is `error` the answer of a check that failed?
+    #[must_use]
+    pub fn is_refusal(error: &OxcDiagnostic) -> bool {
+        error.message == REFUSAL
+    }
+
+    pub(crate) fn of_embedded(comment: Span, source: &'a str, source_type: SourceType) -> Self {
+        Self { comment: Some(comment), source, source_type }
+    }
+
     pub fn new(
         formatted: &Formatted<'_, JsFormatContext<'_>>,
         source: &'a str,
@@ -43,10 +55,7 @@ impl<'a> StatementCheck<'a> {
         if count(self.source, self.source_type) == count(printed, self.source_type) {
             return Ok(());
         }
-        Err(OxcDiagnostic::error(
-            "The file stays as it is, or moving the comment would change the code",
-        )
-        .with_label(comment))
+        Err(OxcDiagnostic::error(REFUSAL).with_label(comment))
     }
 }
 

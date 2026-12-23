@@ -1,5 +1,6 @@
+use std::fmt;
 use std::ops::Range;
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 
 use anyhow::{Result, anyhow};
 use oxc_allocator::Allocator;
@@ -164,12 +165,13 @@ fn format_with(
         return Ok(String::new());
     }
     let allocator = Allocator::default();
+    let refused = Refused::default();
     let session = || {
         FormatSession::with_services(
             &allocator,
             InputKind::PhysicalFile,
             SessionServices {
-                dispatcher: Some(dispatcher(Arc::clone(settings))),
+                dispatcher: Some(dispatcher(Arc::clone(settings), Arc::clone(&refused))),
                 string_embedder: None,
                 tailwind_sorter: None,
                 embedded_languages_off: !settings.embedded,
@@ -227,8 +229,31 @@ fn format_with(
         )
         .and_then(print),
     };
-    result.map_err(|error| anyhow!("{}", describe(&error, text)))
+    if let Some(part) = refused.get() {
+        return Err(Refusal(part.clone()).into());
+    }
+    result.map_err(|error| {
+        let message = describe(&error, text);
+        if StatementCheck::is_refusal(&error) {
+            Refusal(message).into()
+        } else {
+            anyhow!(message)
+        }
+    })
 }
+
+type Refused = Arc<OnceLock<String>>;
+
+#[derive(Debug)]
+pub(crate) struct Refusal(String);
+
+impl fmt::Display for Refusal {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(&self.0)
+    }
+}
+
+impl std::error::Error for Refusal {}
 
 fn body_start(text: &str) -> usize {
     if text.starts_with("#!") {
@@ -335,12 +360,13 @@ fn print_from<C: FormatContext>(
         .map_err(|error| OxcDiagnostic::error(format!("failed to print: {error}")))
 }
 
-fn dispatcher(settings: Arc<Settings>) -> FormatDispatcher {
-    Arc::new(move |session, request| Ok(dispatch(&settings, session, &request)))
+fn dispatcher(settings: Arc<Settings>, refused: Refused) -> FormatDispatcher {
+    Arc::new(move |session, request| Ok(dispatch(&settings, &refused, session, &request)))
 }
 
 fn dispatch<'a>(
     settings: &Arc<Settings>,
+    refused: &Refused,
     session: &FormatSession<'a>,
     request: &DispatchRequest<'a, '_>,
 ) -> DispatchResponse<'a> {
@@ -453,7 +479,13 @@ fn dispatch<'a>(
     match ir {
         Ok(embedded) => DispatchResponse::Formatted(embedded),
         Err(EmbeddedError::Syntax(error)) => DispatchResponse::SyntaxError(error),
-        Err(EmbeddedError::Unformattable(_)) => DispatchResponse::PreserveOriginal,
+        Err(EmbeddedError::Unformattable(error)) => {
+            if StatementCheck::is_refusal(&error) {
+                let _ = refused
+                    .get_or_init(|| format!("{} of embedded code", describe(&error, request.text)));
+            }
+            DispatchResponse::PreserveOriginal
+        }
     }
 }
 

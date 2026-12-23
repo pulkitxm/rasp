@@ -15,11 +15,12 @@ mod source_text;
 mod statements;
 mod utils;
 
-use oxc_allocator::Allocator;
+use oxc_allocator::{Allocator, ArenaVec};
 use oxc_ast::ast::*;
 use oxc_diagnostics::{LabeledSpan, OxcDiagnostic};
 use oxc_formatter_core::{
-    EmbeddedError, EmbeddedIr, FormatSession, Formatted, InputKind, Preformatted,
+    Document, EmbeddedError, EmbeddedIr, FormatContext as _, FormatElement, FormatOptions as _,
+    FormatSession, Formatted, InputKind, Preformatted, Printed,
 };
 use oxc_parser::{ParseOptions, ParserReturn};
 
@@ -201,6 +202,18 @@ pub fn format_to_ir<'a>(
         oxc_formatter_core::Arguments::new(&[oxc_formatter_core::Argument::new(&content)]),
     );
 
+    if let Some(comment) = js_context.comments().comment_that_can_split_code() {
+        let printed = print_copy(&ir, js_context.options(), allocator)?;
+        let printed = printed.strip_suffix(&*host_suffix).unwrap_or(&printed);
+        let code = format!("{prefix}{source_text}{suffix}");
+        let prefix_len = u32::try_from(prefix.len()).unwrap_or(0);
+        let comment = Span::new(
+            comment.start.saturating_sub(prefix_len),
+            comment.end.saturating_sub(prefix_len),
+        );
+        StatementCheck::of_embedded(comment, &code, source_type)
+            .check(&format!("{prefix}{printed}{suffix}"))?;
+    }
     // Losing a comment is worse than leaving the code as written
     if js_context.comments().first_lost().is_some() {
         return Err(OxcDiagnostic::error("Some comments in the code were not printed").into());
@@ -209,6 +222,18 @@ pub fn format_to_ir<'a>(
         return Err(OxcDiagnostic::error("The host's markup would be lost, or print masked").into());
     }
     Ok(EmbeddedIr { ir })
+}
+
+fn print_copy<'a>(
+    ir: &[FormatElement<'a>],
+    options: &JsFormatOptions,
+    allocator: &'a Allocator,
+) -> Result<String, OxcDiagnostic> {
+    let elements = ArenaVec::from_iter_in(ir.iter().cloned(), &allocator);
+    Document::new(elements, Vec::new())
+        .print(0, options.as_print_options())
+        .map(Printed::into_code)
+        .map_err(|error| OxcDiagnostic::error(format!("failed to print: {error}")))
 }
 
 /// Format an already-parsed program, special-purpose AST-in entry point.

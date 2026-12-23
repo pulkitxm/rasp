@@ -24,13 +24,14 @@ mod template;
 #[cfg(feature = "js")]
 mod yaml_quotes;
 
+use std::cell::OnceCell;
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 use std::sync::LazyLock;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
 
-use anyhow::{Context as _, Result, bail};
+use anyhow::{Context as _, Result, anyhow, bail};
 #[cfg(feature = "js")]
 use oxc_formatter_htmlish::HtmlishVariant;
 use rayon::prelude::*;
@@ -394,9 +395,14 @@ pub(crate) fn format_text(
         #[cfg(feature = "markup")]
         Kind::Svelte => {
             let _ = path;
-            markup::format_svelte(text, options, &|ext, code, at| {
-                embedded(options, ext, code, at)
-            })
+            let refused = OnceCell::new();
+            let formatted = markup::format_svelte(text, options, &|ext, code, at| {
+                embedded(options, ext, code, at, &refused)
+            });
+            match refused.into_inner() {
+                Some(refusal) => Err(anyhow!("{refusal} of embedded code")),
+                None => formatted,
+            }
         }
     }
 }
@@ -439,7 +445,13 @@ fn json_in_yaml_config(path: &Path, options: &Options, text: &str) -> Option<Str
 }
 
 #[cfg(feature = "markup")]
-fn embedded(options: &Options, ext: &str, code: &str, at: Option<markup::At>) -> Option<String> {
+fn embedded(
+    options: &Options,
+    ext: &str,
+    code: &str,
+    at: Option<markup::At>,
+    refused: &OnceCell<String>,
+) -> Option<String> {
     #[cfg(feature = "js")]
     {
         let language = oxc::Language::embedded(ext)?;
@@ -453,11 +465,17 @@ fn embedded(options: &Options, ext: &str, code: &str, at: Option<markup::At>) ->
             let column = at.column + usize::from(prints_no_semicolon);
             (narrowed, u32::try_from(column).unwrap_or(0))
         });
-        oxc::format_marking_verbatim_lines(&options, language, code, column).ok()
+        oxc::format_marking_verbatim_lines(&options, language, code, column)
+            .inspect_err(|error| {
+                if error.is::<oxc::Refusal>() {
+                    let _ = refused.get_or_init(|| error.to_string());
+                }
+            })
+            .ok()
     }
     #[cfg(not(feature = "js"))]
     {
-        let _ = (options, ext, code, at);
+        let _ = (options, ext, code, at, refused);
         None
     }
 }
