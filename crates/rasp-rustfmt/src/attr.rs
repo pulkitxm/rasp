@@ -7,7 +7,9 @@ use crate::syntax::ast;
 use crate::syntax::span::{Span, sym};
 
 use self::doc_comment::DocCommentFormatter;
-use crate::comment::{CommentStyle, contains_comment, is_same_between_docs, rewrite_doc_comment};
+use crate::comment::{
+    CommentStyle, contains_comment, rewrite_doc_comment, rewrite_doc_comment_between,
+};
 use crate::config::IndentStyle;
 use crate::config::options::{ListTactic, SeparatorTactic};
 use crate::expr::rewrite_literal;
@@ -196,7 +198,7 @@ where
 fn rewrite_initial_doc_comments(
     context: &RewriteContext<'_>,
     attrs: &[ast::Attribute],
-    above: Option<&str>,
+    [above, below]: [Option<&str>; 2],
     shape: Shape,
 ) -> Result<(usize, Option<String>), RewriteError> {
     if attrs.is_empty() {
@@ -210,19 +212,14 @@ fn rewrite_initial_doc_comments(
             .collect::<Vec<_>>()
             .join("\n");
         let shape = shape.comment(context.config);
-        let rewritten = rewrite_doc_comment(&snippet, shape, context.config)?;
         let below = attrs
             .iter()
             .skip(sugared_docs.len())
-            .find(|attr| attr.is_doc_comment())
-            .map(|attr| context.snippet(attr.span));
-        let neighbours = [above, below];
-        let rewritten = if is_same_between_docs(neighbours, [&snippet, &rewritten], context.config)
-        {
-            rewritten
-        } else {
-            snippet
-        };
+            .find(|attr| attr.is_documentation())
+            .map(|attr| context.snippet(attr.span))
+            .or(below);
+        let rewritten =
+            rewrite_doc_comment_between([above, below], &snippet, shape, context.config)?;
         return Ok((sugared_docs.len(), Some(rewritten)));
     }
 
@@ -364,95 +361,75 @@ impl Rewrite for [ast::Attribute] {
     }
 
     fn rewrite_result(&self, context: &RewriteContext<'_>, shape: Shape) -> RewriteResult {
-        if self.is_empty() {
-            return Ok(String::new());
+        rewrite_attributes(self, [None; 2], context, shape)
+    }
+}
+
+pub(crate) fn rewrite_attributes(
+    attributes: &[ast::Attribute],
+    [above, below]: [Option<&str>; 2],
+    context: &RewriteContext<'_>,
+    shape: Shape,
+) -> RewriteResult {
+    if attributes.is_empty() {
+        return Ok(String::new());
+    }
+
+    let mut attrs = attributes;
+    let mut last_doc = above.map(str::to_owned);
+    let mut result = String::new();
+
+    let skip_derives = context.skip_context.attributes.skip("derive");
+
+    loop {
+        let Some(first_attr) = attrs.first() else {
+            return Ok(result);
+        };
+
+        let (doc_comment_len, doc_comment_str) =
+            rewrite_initial_doc_comments(context, attrs, [last_doc.as_deref(), below], shape)?;
+        if let Some(doc_comment_str) = doc_comment_str {
+            result.push_str(&doc_comment_str);
+            last_doc = Some(doc_comment_str);
+
+            let (doc_comments, other_attrs) =
+                (attrs.cut(..doc_comment_len), attrs.cut(doc_comment_len..));
+            let missing_span = doc_comments
+                .last()
+                .zip(other_attrs.first())
+                .map(|(last, next)| mk_sp(last.span.hi(), next.span.lo()));
+            if let Some(missing_span) = missing_span {
+                let snippet = context.snippet(missing_span);
+                let (mla, mlb) = has_newlines_before_after_comment(snippet);
+                let comment = crate::comment::recover_missing_comment_in_span(
+                    missing_span,
+                    shape.with_max_width(context.config),
+                    context,
+                    0,
+                )?;
+                let comment = if comment.is_empty() {
+                    format!("\n{mlb}")
+                } else {
+                    format!("{mla}{comment}\n{mlb}")
+                };
+                result.push_str(&comment);
+                result.push_str(&shape.indent.to_string(context.config));
+            }
+
+            attrs = other_attrs;
+
+            continue;
         }
 
-        let mut attrs = self;
-        let mut last_doc = None::<String>;
-        let mut result = String::new();
+        if !skip_derives && context.config.merge_derives() && is_derive(first_attr) {
+            let derives = take_while_with_pred(context, attrs, is_derive);
+            let derive_str = format_derive(derives, shape, context).unknown_error()?;
+            result.push_str(&derive_str);
 
-        let skip_derives = context.skip_context.attributes.skip("derive");
-
-        loop {
-            let Some(first_attr) = attrs.first() else {
-                return Ok(result);
-            };
-
-            let (doc_comment_len, doc_comment_str) =
-                rewrite_initial_doc_comments(context, attrs, last_doc.as_deref(), shape)?;
-            if let Some(doc_comment_str) = doc_comment_str {
-                result.push_str(&doc_comment_str);
-                last_doc = Some(doc_comment_str);
-
-                let (doc_comments, other_attrs) =
-                    (attrs.cut(..doc_comment_len), attrs.cut(doc_comment_len..));
-                let missing_span = doc_comments
-                    .last()
-                    .zip(other_attrs.first())
-                    .map(|(last, next)| mk_sp(last.span.hi(), next.span.lo()));
-                if let Some(missing_span) = missing_span {
-                    let snippet = context.snippet(missing_span);
-                    let (mla, mlb) = has_newlines_before_after_comment(snippet);
-                    let comment = crate::comment::recover_missing_comment_in_span(
-                        missing_span,
-                        shape.with_max_width(context.config),
-                        context,
-                        0,
-                    )?;
-                    let comment = if comment.is_empty() {
-                        format!("\n{mlb}")
-                    } else {
-                        format!("{mla}{comment}\n{mlb}")
-                    };
-                    result.push_str(&comment);
-                    result.push_str(&shape.indent.to_string(context.config));
-                }
-
-                attrs = other_attrs;
-
-                continue;
-            }
-
-            if !skip_derives && context.config.merge_derives() && is_derive(first_attr) {
-                let derives = take_while_with_pred(context, attrs, is_derive);
-                let derive_str = format_derive(derives, shape, context).unknown_error()?;
-                result.push_str(&derive_str);
-
-                let missing_span = derives
-                    .last()
-                    .zip(attrs.get(derives.len()))
-                    .map(|(last, next)| mk_sp(last.span.hi(), next.span.lo()));
-                if let Some(missing_span) = missing_span {
-                    let comment = crate::comment::recover_missing_comment_in_span(
-                        missing_span,
-                        shape.with_max_width(context.config),
-                        context,
-                        0,
-                    )?;
-                    result.push_str(&comment);
-                    if let Some(next) = attrs.get(derives.len())
-                        && next.is_doc_comment()
-                    {
-                        let snippet = context.snippet(missing_span);
-                        let (_, mlb) = has_newlines_before_after_comment(snippet);
-                        result.push_str(mlb);
-                    }
-                    result.push('\n');
-                    result.push_str(&shape.indent.to_string(context.config));
-                }
-
-                attrs = attrs.cut(derives.len()..);
-
-                continue;
-            }
-
-            let formatted_attr = first_attr.rewrite_result(context, shape)?;
-            result.push_str(&formatted_attr);
-
-            let missing_span = attrs
-                .get(1)
-                .map(|next| mk_sp(first_attr.span.hi(), next.span.lo()));
+            let missing_span = derives
+                .last()
+                .zip(attrs.get(derives.len()))
+                .map(|(last, next)| mk_sp(last.span.hi(), next.span.lo()));
             if let Some(missing_span) = missing_span {
                 let comment = crate::comment::recover_missing_comment_in_span(
                     missing_span,
@@ -461,7 +438,7 @@ impl Rewrite for [ast::Attribute] {
                     0,
                 )?;
                 result.push_str(&comment);
-                if let Some(next) = attrs.get(1)
+                if let Some(next) = attrs.get(derives.len())
                     && next.is_doc_comment()
                 {
                     let snippet = context.snippet(missing_span);
@@ -472,8 +449,40 @@ impl Rewrite for [ast::Attribute] {
                 result.push_str(&shape.indent.to_string(context.config));
             }
 
-            attrs = attrs.cut(1..);
+            attrs = attrs.cut(derives.len()..);
+
+            continue;
         }
+
+        let formatted_attr = first_attr.rewrite_result(context, shape)?;
+        result.push_str(&formatted_attr);
+        if first_attr.is_documentation() {
+            last_doc = Some(formatted_attr);
+        }
+
+        let missing_span = attrs
+            .get(1)
+            .map(|next| mk_sp(first_attr.span.hi(), next.span.lo()));
+        if let Some(missing_span) = missing_span {
+            let comment = crate::comment::recover_missing_comment_in_span(
+                missing_span,
+                shape.with_max_width(context.config),
+                context,
+                0,
+            )?;
+            result.push_str(&comment);
+            if let Some(next) = attrs.get(1)
+                && next.is_doc_comment()
+            {
+                let snippet = context.snippet(missing_span);
+                let (_, mlb) = has_newlines_before_after_comment(snippet);
+                result.push_str(mlb);
+            }
+            result.push('\n');
+            result.push_str(&shape.indent.to_string(context.config));
+        }
+
+        attrs = attrs.cut(1..);
     }
 }
 

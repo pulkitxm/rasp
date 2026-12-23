@@ -479,7 +479,10 @@ struct Open<'a> {
     nodes: Vec<Node<'a>>,
     start: usize,
     last_group: &'a str,
+    doc_above: (bool, usize),
 }
+
+const DOC: [Node<'static>; 2] = [Leaf("doc"), Leaf("=")];
 
 struct Reader<'a> {
     text: &'a str,
@@ -488,7 +491,6 @@ struct Reader<'a> {
     exact: Vec<Exact<'a>>,
     count: usize,
     is_too_deep: bool,
-    doc_above: (bool, usize),
 }
 
 impl<'a> Reader<'a> {
@@ -504,6 +506,7 @@ impl<'a> Reader<'a> {
             nodes: Vec::new(),
             start,
             last_group: "",
+            doc_above: (false, 0),
         });
     }
 
@@ -517,12 +520,26 @@ impl<'a> Reader<'a> {
         }
         self.count = self.count.plus(2);
         let text = self.text.get(group.start..at)?;
-        let nodes = if self.stack.len() > MAX_NESTING {
+        let mut nodes = if self.stack.len() > MAX_NESTING {
             self.is_too_deep = true;
             Vec::new()
         } else {
             group.nodes
         };
+        if group.delimiter == "[" && nodes.starts_with(&DOC) {
+            let mut blank = [false; 2];
+            if let [_, _, Leaf(literal)] = nodes.as_mut_slice() {
+                let inner = literal.trim_start_matches(['r', '#', '"']);
+                blank[0] = inner.starts_with('\n');
+                let inner = inner.trim_start_matches('\n');
+                let inner = inner.trim_end_matches(['#', '"']);
+                blank[1] = inner.ends_with('\n');
+                *literal = inner.trim_end_matches('\n');
+            }
+            let edges = self.edges((blank[1], 0), blank[0]);
+            self.count = self.count.plus(edges.len());
+            nodes.extend(edges);
+        }
         let outer = self.stack.last_mut()?;
         outer.last_group = text;
         match outer.nodes.as_slice() {
@@ -541,30 +558,51 @@ impl<'a> Reader<'a> {
     }
 
     fn doc(&mut self, comment: &'a str, style: DocStyle) -> Option<()> {
-        let follows_doc = self
-            .stack
-            .last()
-            .is_some_and(|open| ends_with_doc(&open.nodes, style));
         self.push(Leaf("#"))?;
         if style == DocStyle::Inner {
             self.push(Leaf("!"))?;
         }
-        let words = [Leaf("doc"), Leaf("=")].into_iter();
         let (lines, shared) = doc_lines(comment);
         let (blank_above, text, blank_below) = without_blank_edges(&lines);
-        let above = std::mem::replace(&mut self.doc_above, (blank_below, shared));
-        let edges = follows_doc.then(|| {
-            let blank = if above.0 || blank_above { "\n" } else { "" };
-            [Leaf(blank), Leaf(spaces(above.1)), Leaf(spaces(shared))]
-        });
+        let edges = self.edges((blank_below, shared), blank_above);
         let lines = doc_line_parts(text, shared).map(Leaf);
         self.push(Group(
             "[",
-            words
-                .chain(edges.into_iter().flatten())
-                .chain(lines)
-                .collect(),
+            DOC.into_iter().chain(edges).chain(lines).collect(),
         ))
+    }
+
+    fn edges(&mut self, doc: (bool, usize), blank_above: bool) -> Vec<Node<'a>> {
+        let above = self.doc_above();
+        if let Some(open) = self.stack.last_mut() {
+            open.doc_above = doc;
+        }
+        above.map_or_else(Vec::new, |above| {
+            let blank = if above.0 || blank_above { "\n" } else { "" };
+            vec![Leaf(blank), Leaf(spaces(above.1)), Leaf(spaces(doc.1))]
+        })
+    }
+
+    fn doc_above(&self) -> Option<(bool, usize)> {
+        let (open, outer) = self.stack.split_last()?;
+        let (mut nodes, is_inner_doc) = match open.nodes.as_slice() {
+            [before @ .., Leaf("#"), Leaf("!")] => (before, true),
+            [before @ .., Leaf("#")] => (before, false),
+            _ => return None,
+        };
+        while let Some((before, is_inner, is_doc)) = last_attribute(nodes) {
+            if is_inner && !is_inner_doc {
+                return None;
+            }
+            if is_doc {
+                return Some(open.doc_above);
+            }
+            nodes = before;
+        }
+        let outer = outer
+            .last()
+            .filter(|_| nodes.is_empty() && is_inner_doc && open.delimiter == "{")?;
+        ends_with_documented_item(&outer.nodes).then_some(outer.doc_above)
     }
 
     fn matcher(&mut self) -> Option<()> {
@@ -586,21 +624,23 @@ impl<'a> Reader<'a> {
     }
 }
 
-fn ends_with_doc(nodes: &[Node<'_>], style: DocStyle) -> bool {
+fn last_attribute<'t, 'a>(nodes: &'t [Node<'a>]) -> Option<(&'t [Node<'a>], bool, bool)> {
+    let (before, is_inner, inner) = match nodes {
+        [before @ .., Leaf("#"), Leaf("!"), Group("[", inner)] => (before, true, inner),
+        [before @ .., Leaf("#"), Group("[", inner)] => (before, false, inner),
+        _ => return None,
+    };
+    Some((before, is_inner, inner.starts_with(&DOC)))
+}
+
+fn ends_with_documented_item(nodes: &[Node<'_>]) -> bool {
     let mut nodes = nodes;
-    while let [before @ .., mark, Group("[", inner)] = nodes {
-        let (before, is_inner) = match (before, mark) {
-            ([before @ .., Leaf("#")], Leaf("!")) => (before, true),
-            (_, Leaf("#")) => (before, false),
-            _ => return false,
-        };
-        if is_inner != (style == DocStyle::Inner) {
-            return false;
+    while let Some((last, before)) = nodes.split_last() {
+        match last_attribute(nodes) {
+            Some((_, is_inner, true)) => return !is_inner,
+            _ if matches!(last, Leaf(";") | Group("{", _)) => return false,
+            _ => nodes = before,
         }
-        if inner.starts_with(&[Leaf("doc"), Leaf("=")]) {
-            return true;
-        }
-        nodes = before;
     }
     false
 }
@@ -619,7 +659,6 @@ pub(crate) fn read(text: &str) -> Option<Source<'_>> {
         exact: Vec::new(),
         count: 0,
         is_too_deep: false,
-        doc_above: (false, 0),
     };
     reader.open("", 0);
     if !first.is_empty() {
@@ -1716,6 +1755,14 @@ mod tests {
                 "/**\n * a\n\n * b\n */\nfn f() {}",
             ),
             (
+                "/**\n * a\n   */\n#[doc = \"b\"]\nfn f() {}",
+                "/**\n * a\n */\n#[doc = \"b\"]\nfn f() {}",
+            ),
+            (
+                "/**\n * a\n   */\nfn f<A, B>() {\n    //! b\n}",
+                "/**\n * a\n */\nfn f<A, B>() {\n    //! b\n}",
+            ),
+            (
                 "/// a\n/** \n * b\n */\nfn f() {}",
                 "/// a\n/**\n * b\n */\nfn f() {}",
             ),
@@ -1730,9 +1777,19 @@ mod tests {
         ]);
     }
 
+    fn assert_not_noticed(cases: &[(&str, &str)]) {
+        for (before, after) in cases {
+            assert_eq!(
+                changed_token(before, after, &Config::default()),
+                None,
+                "{before} became {after}"
+            );
+        }
+    }
+
     #[test]
     fn a_harmless_change_is_not_noticed() {
-        for (before, after) in [
+        assert_not_noticed(&[
             ("fn f(a: & &B) {}", "fn f(a: &&B) {}"),
             ("fn f() { a(& &b, | | c) }", "fn f() { a(&&b, || c) }"),
             ("fn f() { a && & &b }", "fn f() { a && &&b }"),
@@ -1755,23 +1812,6 @@ mod tests {
             ("fn f() { |a|| b }", "fn f() { |a| | b }"),
             ("impl A { fn a() -> () {} }", "impl A { fn a() {} }"),
             ("mod b; // b\nmod a; // a\n", "mod a; // a\nmod b; // b\n"),
-            (
-                "/// b\nuse b;\n/// a\nuse a;\n",
-                "/// a\nuse a;\n/// b\nuse b;\n",
-            ),
-            (
-                "/** a\n  * b\n  */\nfn f() {}",
-                "/** a\n * b\n */\nfn f() {}",
-            ),
-            (
-                "/** a\n  * ```\n  * b(\n  *     c)\n  * ```\n  */\nfn f() {}",
-                "/** a\n * ```\n * b(\n *     c)\n * ```\n */\nfn f() {}",
-            ),
-            (
-                "/**\n    a\n      b\n*/\nfn f() {}",
-                "/**\n  a\n    b\n*/\nfn f() {}",
-            ),
-            ("/// a \nfn f() {}", "/// a\nfn f() {}"),
             (
                 "fn f() { stringify!(a,\n    b) }",
                 "fn f() { stringify!(a, b) }",
@@ -1826,10 +1866,6 @@ mod tests {
             ),
             ("struct S<T:A+=B>(T);", "struct S<T: A = B>(T);"),
             ("fn f() { |x: dyn A+| x }", "fn f() { |x: dyn A| x }"),
-            (
-                "/** \n * a\n   */\n#[b]\nfn f() {}",
-                "/**\n * a\n */\n#[b]\nfn f() {}",
-            ),
             ("trait T{type A:B+=C;}", "trait T { type A: B = C; }"),
             ("fn f() { {a}& &b; }", "fn f() { {a} &&b; }"),
             ("fn f() { if x{}& &b; }", "fn f() { if x {} &&b; }"),
@@ -1837,10 +1873,46 @@ mod tests {
                 "fn f() { vec![& &a, |a||b||c|a] }",
                 "fn f() { vec![&&a, |a| |b| |c| a] }",
             ),
-        ] {
-            let config = Config::default();
-            assert_eq!(changed_token(before, after, &config), None, "{before}");
-        }
+        ]);
+    }
+
+    #[test]
+    fn a_harmless_change_of_a_comment_is_not_noticed() {
+        assert_not_noticed(&[
+            (
+                "/// b\nuse b;\n/// a\nuse a;\n",
+                "/// a\nuse a;\n/// b\nuse b;\n",
+            ),
+            (
+                "/** a\n  * b\n  */\nfn f() {}",
+                "/** a\n * b\n */\nfn f() {}",
+            ),
+            (
+                "/** a\n  * ```\n  * b(\n  *     c)\n  * ```\n  */\nfn f() {}",
+                "/** a\n * ```\n * b(\n *     c)\n * ```\n */\nfn f() {}",
+            ),
+            (
+                "/**\n    a\n      b\n*/\nfn f() {}",
+                "/**\n  a\n    b\n*/\nfn f() {}",
+            ),
+            ("/// a \nfn f() {}", "/// a\nfn f() {}"),
+            (
+                "/** \n * a\n   */\n#[b]\nfn f() {}",
+                "/**\n * a\n */\n#[b]\nfn f() {}",
+            ),
+            (
+                "mod m {\n  /**\n    a\n  */\n  fn f() {}\n  #[doc = \"b\"]\n  /// c\n  fn g() {}\n}",
+                "mod m {\n    /**\n      a\n    */\n    fn f() {}\n    #[doc = \"b\"]\n    /// c\n    fn g() {}\n}",
+            ),
+            (
+                "/** \n * a\n   */\nfn f() {}\n#[doc = \"b\"]\nfn g() {}",
+                "/**\n * a\n */\nfn f() {}\n#[doc = \"b\"]\nfn g() {}",
+            ),
+            (
+                "/**\n * a\n   */\nfn f() {}\nfn g() {\n    //! b\n}",
+                "/**\n * a\n */\nfn f() {}\nfn g() {\n    //! b\n}",
+            ),
+        ]);
     }
 
     #[test]

@@ -159,7 +159,11 @@ fn format_checked(text: &str, config: &Config) -> Result<String, Error> {
             .chars()
             .take(80)
             .collect();
-        Err(format!("formatting would change the meaning of the code at `{token}`").into())
+        Err(if token.trim().is_empty() {
+            "formatting would change the meaning of a doc comment".into()
+        } else {
+            format!("formatting would change the meaning of the code at `{token}`").into()
+        })
     })
 }
 
@@ -272,7 +276,7 @@ pub(crate) fn format_snippet(
 ) -> Option<FormattedSnippet> {
     let mut config = config.clone();
     if is_macro_def {
-        config.set_error_on_unformatted();
+        config.enter_macro_body();
     }
     bug::guard(|| {
         let snippet_provider = SnippetProvider::new(snippet);

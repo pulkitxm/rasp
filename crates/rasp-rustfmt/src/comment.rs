@@ -228,7 +228,24 @@ pub(crate) fn rewrite_doc_comment(orig: &str, shape: Shape, config: &Config) -> 
     keep_meaning(orig, rewritten, false, shape, config, true)
 }
 
-pub(crate) fn is_same_between_docs(
+pub(crate) fn rewrite_doc_comment_between(
+    neighbours: [Option<&str>; 2],
+    orig: &str,
+    shape: Shape,
+    config: &Config,
+) -> RewriteResult {
+    let rewritten = rewrite_doc_comment(orig, shape, config)?;
+    let is_checked = !config.in_macro_body() || config.rewrites_comments();
+    if !is_checked || is_same_between_docs(neighbours, [orig, &rewritten], config) {
+        Ok(rewritten)
+    } else if config.in_macro_body() {
+        rewrite_doc_comment(orig, shape, &config.without_comment_options())
+    } else {
+        Ok(orig.to_owned())
+    }
+}
+
+fn is_same_between_docs(
     [above, below]: [Option<&str>; 2],
     [orig, rewritten]: [&str; 2],
     config: &Config,
@@ -251,7 +268,8 @@ fn keep_meaning(
     config: &Config,
     is_doc_comment: bool,
 ) -> RewriteResult {
-    let may_change = config.rewrites_comments() || orig.contains("/*") && orig.contains('\n');
+    let may_change = config.rewrites_comments()
+        || !config.in_macro_body() && orig.contains("/*") && orig.contains('\n');
     if !may_change || rewritten == orig || changed_token(orig, &rewritten, config).is_none() {
         return Ok(rewritten);
     }
@@ -260,11 +278,13 @@ fn keep_meaning(
     }
     let plain = config.without_comment_options();
     let rewritten = identify_comment(orig, block_style, shape, &plain, is_doc_comment)?;
-    Ok(if changed_token(orig, &rewritten, config).is_none() {
-        rewritten
-    } else {
-        orig.to_owned()
-    })
+    Ok(
+        if config.in_macro_body() || changed_token(orig, &rewritten, config).is_none() {
+            rewritten
+        } else {
+            orig.to_owned()
+        },
+    )
 }
 
 pub(crate) fn rewrite_comment(

@@ -35,7 +35,7 @@ use crate::utils::{
     filtered_str_fits, indent_next_line, is_empty_line, mk_sp, remove_trailing_white_spaces,
     rewrite_ident, trim_left_preserve_layout,
 };
-use crate::verify::same_macro_tokens;
+use crate::verify::{changed_token, same_macro_tokens};
 use crate::visitor::FmtVisitor;
 
 const FORCED_BRACKET_MACROS: &[&str] = &["vec!"];
@@ -438,7 +438,10 @@ pub(crate) fn rewrite_macro_def(
     vis: &ast::Visibility,
     span: Span,
 ) -> RewriteResult {
-    let snippet = Ok(remove_trailing_white_spaces(context.snippet(span)));
+    let written = context.snippet(span);
+    let trimmed = remove_trailing_white_spaces(written);
+    let is_same = trimmed == written || changed_token(written, &trimmed, context.config).is_none();
+    let snippet = Ok(if is_same { trimmed } else { written.to_owned() });
     if snippet.as_ref().map_or(true, |s| s.ends_with(';')) {
         return snippet;
     }
@@ -1333,6 +1336,16 @@ impl MacroBranch {
                 });
             }
             new_body = new_body.replace(new, old);
+        }
+
+        let whole = |body: &str| format!("macro_rules! a {{ () => {{\n{body}\n}} }}");
+        if old_body != new_body.trim()
+            && changed_token(&whole(old_body), &whole(&new_body), &config).is_some()
+        {
+            return Err(RewriteError::MacroFailure {
+                kind: MacroErrorKind::Unknown,
+                span: self.span,
+            });
         }
 
         if has_block_body {

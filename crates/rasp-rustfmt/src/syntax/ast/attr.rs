@@ -10,7 +10,7 @@ use crate::syntax::ast::{
     AttrArgs, AttrItem, AttrKind, Attribute, ExprKind, MetaItem, MetaItemInner, MetaItemKind,
     MetaItemLit, Path, PathSegment, Safety,
 };
-use crate::syntax::span::{Ident, Span, Symbol};
+use crate::syntax::span::{Ident, Span, Symbol, sym};
 
 impl Attribute {
     fn normal_item(&self) -> Option<&AttrItem> {
@@ -22,6 +22,13 @@ impl Attribute {
 
     pub(crate) fn is_doc_comment(&self) -> bool {
         matches!(self.kind, AttrKind::DocComment(..))
+    }
+
+    pub(crate) fn is_documentation(&self) -> bool {
+        self.is_doc_comment()
+            || self.normal_item().is_some_and(|item| {
+                item.name() == Some(sym::doc) && matches!(item.args, AttrArgs::Eq { .. })
+            })
     }
 
     pub(crate) fn name(&self) -> Option<Symbol> {

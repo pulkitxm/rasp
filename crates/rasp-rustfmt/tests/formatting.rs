@@ -482,9 +482,51 @@ fn nightly(options: &str) -> Config {
 }
 
 #[test]
+fn a_doc_attribute_does_not_look_at_the_docs_of_another_item() {
+    for attributes in [
+        "#[doc = \"b\"]",
+        "#[doc = include_str!(\"b.md\")]",
+        "#[doc(hidden)]\n    #[doc = \"b\"]\n    #[inline]",
+    ] {
+        let source = format!(
+            "mod m {{\n  /**\n    a\n  */\n  pub fn  f() {{}}\n\n    {attributes}\n    /// c\n    pub fn g() {{}}\n}}\n"
+        );
+        assert!(formatted(&source).contains("pub fn f() {}"), "{source}");
+    }
+}
+
+#[test]
+fn docs_of_a_macro_body_are_judged_where_they_end_up() {
+    let item = "/** A typed id.\n         *\n         *     f();\n         */\n        #[derive(Clone)]\n        /// See b.\n        pub struct";
+    let source = |space| {
+        format!(
+            "macro_rules! id {{\n    ($a:ident) => {{\n        {item}{space}$a(u32);\n    }};\n}}\n"
+        )
+    };
+    assert_eq!(formatted(&source("  ")), source(" "));
+    let kept = "macro_rules! m {\n    () => {\n        /// a  \n        /// b\n        struct  A;\n    };\n}\n";
+    assert_eq!(
+        formatted(&format!("{kept}fn  f() {{}}\n")),
+        format!("{kept}fn f() {{}}\n")
+    );
+}
+
+#[test]
+fn a_blank_edge_between_outer_and_inner_docs_stays() {
+    for item in ["pub fn f()", "pub mod m", "impl A"] {
+        let kept = format!("/**\n * a\n   */\n{item} {{\n    //! b\n}}\n");
+        assert_eq!(formatted(&kept), kept);
+    }
+}
+
+#[test]
 fn a_blank_edge_between_two_doc_comments_stays() {
     let kept = "/// a\n/** \n * b\n */\nfn f() {}\n";
     assert_eq!(formatted(kept), kept);
+    let above = "#[doc = \"a\"]\n/** \n * b\n */\nfn f() {}\n";
+    assert_eq!(formatted(above), above);
+    let below = "/**\n * a\n   */\n#[doc = \"b\"]\nfn f() {}\n";
+    assert_eq!(formatted(below), below);
     let apart = "/// a\n#[c]\n/** \n * b\n   */\n#[d]\n/// e\nfn f() {}\n";
     assert_eq!(formatted(apart), apart);
     assert_eq!(

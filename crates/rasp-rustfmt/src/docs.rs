@@ -187,12 +187,21 @@ impl Run {
             canonical_markdown(&self.text, reading.code)
         } else {
             self.text
-                .lines()
+                .split('\n')
                 .map(expanded)
                 .collect::<Vec<_>>()
                 .join("\n")
         };
         let text = text.trim_matches('\n');
+        let edge = |is_blank| {
+            if is_blank && !text.is_empty() {
+                "\n"
+            } else {
+                ""
+            }
+        };
+        let above = edge(self.text.starts_with('\n'));
+        let below = edge(self.text.ends_with('\n'));
         let longest = text
             .split('"')
             .skip(1)
@@ -214,7 +223,9 @@ impl Run {
             "[doc = r",
             &hashes,
             "\"",
+            above,
             text,
+            below,
             "\"",
             &hashes,
             "]",
@@ -389,14 +400,13 @@ impl Markdown {
                 return;
             }
         }
-        let continues = self.in_paragraph && !self.in_table && indent >= self.content.plus(4);
         let quoted = text.strip_prefix('>').map(str::trim);
-        if let Some(quoted) = quoted.filter(|quoted| {
+        if self.in_paragraph && !self.in_table && indent >= self.content.plus(4) {
+            self.append(text);
+        } else if let Some(quoted) = quoted.filter(|quoted| {
             self.in_paragraph && self.in_quote && !quoted.is_empty() && !starts_block(quoted, true)
         }) {
             self.append(quoted);
-        } else if continues {
-            self.append(text);
         } else if starts_item(text, self.in_paragraph && self.list.is_none()) {
             let base = *self.list.get_or_insert(indent);
             self.start(indent.saturating_sub(base), text);

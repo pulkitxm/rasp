@@ -33,6 +33,7 @@ macro_rules! create_config {
             unknown: BTreeSet<String>,
             too_wide: BTreeSet<&'static str>,
             channel: Channel,
+            in_macro_body: bool,
         }
 
         impl Default for Config {
@@ -45,6 +46,7 @@ macro_rules! create_config {
                     unknown: BTreeSet::new(),
                     too_wide: BTreeSet::new(),
                     channel: Channel::Stable,
+                    in_macro_body: false,
                 }
             }
         }
@@ -314,8 +316,13 @@ impl Config {
         self.newline_style = newline_style;
     }
 
-    pub(crate) fn set_error_on_unformatted(&mut self) {
+    pub(crate) fn enter_macro_body(&mut self) {
         self.error_on_unformatted = true;
+        self.in_macro_body = true;
+    }
+
+    pub(crate) fn in_macro_body(&self) -> bool {
+        self.in_macro_body
     }
 
     pub(crate) fn set_wrap_comments(&mut self, wrap_comments: bool) {

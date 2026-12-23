@@ -5,7 +5,9 @@ use crate::count::Count;
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
-use crate::attr::{filter_inline_attrs, get_attrs_from_stmt, get_span_without_attrs};
+use crate::attr::{
+    filter_inline_attrs, get_attrs_from_stmt, get_span_without_attrs, rewrite_attributes,
+};
 use crate::bug::{self, Cut};
 use crate::comment::{
     CodeCharKind, CommentCodeSlices, contains_comment, recover_comment_removed, rewrite_comment,
@@ -724,17 +726,38 @@ impl<'b, 'a: 'b> FmtVisitor<'a> {
         self.snippet_provider.span_to_snippet(span)
     }
 
-    pub(crate) fn visit_attrs(&mut self, attrs: &[ast::Attribute], style: ast::AttrStyle) -> bool {
-        if contains_skip(attrs) {
+    pub(crate) fn visit_attrs(
+        &mut self,
+        all_attrs: &[ast::Attribute],
+        style: ast::AttrStyle,
+    ) -> bool {
+        if contains_skip(all_attrs) {
             return true;
         }
 
-        let attrs: Vec<_> = attrs.iter().filter(|a| a.style == style).cloned().collect();
+        let attrs: Vec<_> = all_attrs
+            .iter()
+            .filter(|a| a.style == style)
+            .cloned()
+            .collect();
         let ([first, .., last] | [first @ last]) = attrs.as_slice() else {
             return false;
         };
         let span = mk_sp(first.span.lo(), last.span.hi());
-        let rewrite = attrs.rewrite(&self.get_context(), self.shape());
+        let context = self.get_context();
+        let is_inner = style == ast::AttrStyle::Inner;
+        let neighbours = [is_inner, !is_inner].map(|is_wanted| {
+            let mut docs = all_attrs
+                .iter()
+                .filter(|attr| is_wanted && attr.style != style && attr.is_documentation());
+            let doc = if is_inner {
+                docs.next_back()
+            } else {
+                docs.next()
+            };
+            doc.map(|attr| context.snippet(attr.span))
+        });
+        let rewrite = rewrite_attributes(&attrs, neighbours, &context, self.shape()).ok();
         self.push_rewrite(span, rewrite);
 
         false

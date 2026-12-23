@@ -225,35 +225,59 @@ fn differs_only_in_kept_strings(source: &str, got: &str, expected: &str) -> bool
             })
 }
 
-fn split_comments(text: &str) -> (Vec<&str>, Vec<&str>) {
+struct Commented<'a> {
+    code: Vec<&'a str>,
+    lines: Vec<&'a str>,
+    blocks: Vec<(usize, String)>,
+}
+
+fn split_comments(text: &str) -> Commented<'_> {
+    let mut found = Commented {
+        code: Vec::new(),
+        lines: Vec::new(),
+        blocks: Vec::new(),
+    };
     let mut in_block = false;
-    let (comments, code): (Vec<&str>, Vec<&str>) = text.lines().partition(|line| {
-        let line = line.trim();
-        let is_comment = in_block || line.starts_with("//") || line.starts_with("/*");
+    for written in text.lines() {
+        let line = written.trim();
+        if !in_block && !line.starts_with("//") && !line.starts_with("/*") {
+            found.code.push(written);
+            continue;
+        }
         in_block = (in_block || line.starts_with("/*")) && !line.contains("*/");
-        is_comment
-    });
-    (comments.into_iter().map(str::trim).collect(), code)
+        found.lines.push(line);
+        let at = found.code.len();
+        if found.blocks.last().is_none_or(|(last, _)| *last != at) {
+            found.blocks.push((at, String::new()));
+        }
+        if let Some((_, words)) = found.blocks.last_mut() {
+            words.extend(line.chars().filter(|c| c.is_alphanumeric()));
+        }
+    }
+    found
 }
 
 fn differs_only_in_kept_comments(source: &str, got: &str, expected: &str) -> bool {
-    let (written, _) = split_comments(source);
-    let (got_comments, got_code) = split_comments(got);
-    let (expected_comments, expected_code) = split_comments(expected);
-    let words = |lines: &[&str]| {
-        let mut words: Vec<String> = lines
+    let source = split_comments(source);
+    let got = split_comments(got);
+    let expected = split_comments(expected);
+    let written: HashSet<&str> = source.blocks.iter().map(|(_, words)| &**words).collect();
+    let known: HashSet<&str> = source
+        .lines
+        .iter()
+        .chain(&expected.lines)
+        .copied()
+        .collect();
+    got.code == expected.code
+        && got.lines.iter().all(|line| known.contains(line))
+        && got.blocks.len() == expected.blocks.len()
+        && got
+            .blocks
             .iter()
-            .flat_map(|line| line.split(|c: char| !c.is_alphanumeric()))
-            .filter(|word| !word.is_empty())
-            .map(str::to_owned)
-            .collect();
-        words.sort_unstable();
-        words.dedup();
-        words
-    };
-    let is_kept = words(&got_comments) == words(&expected_comments);
-    let known: HashSet<&str> = written.into_iter().chain(expected_comments).collect();
-    is_kept && got_code == expected_code && got_comments.iter().all(|line| known.contains(line))
+            .zip(&expected.blocks)
+            .all(|(got, expected)| {
+                got == expected || got.0 == expected.0 && written.contains(&*got.1)
+            })
 }
 
 #[test]
@@ -265,6 +289,10 @@ fn only_kept_comments_may_differ_from_rustfmt() {
     assert!(differs_only_in_kept_comments(source, kept, expected));
     assert!(!differs_only_in_kept_comments(source, source, expected));
     assert!(!differs_only_in_kept_comments(source, invented, expected));
+    let source = "/// a\n/// a b\nfn f() {}\n";
+    let dropped = "/// a b\nfn f() {}\n";
+    assert!(!differs_only_in_kept_comments(source, dropped, source));
+    let source = "/// a\n/// # b\nfn  f() {}\n";
     assert!(!differs_only_in_kept_comments(
         source,
         "fn f() {}\n",
