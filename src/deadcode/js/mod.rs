@@ -1388,7 +1388,12 @@ fn source_inputs(
         }
     }
     let mut patterns = Patterns::default();
-    for pattern in &module.patterns {
+    let loaded = module
+        .inputs
+        .iter()
+        .filter(|input| plugin == "karma" && input.in_files && input.text.contains('*'))
+        .map(|input| &input.text);
+    for pattern in module.patterns.iter().chain(loaded) {
         let (sign, body) = pattern
             .strip_prefix('!')
             .map_or(("", pattern.as_str()), |rest| ("!", rest));
@@ -1702,7 +1707,12 @@ fn bun_tests(manifest: &Json) -> Vec<String> {
             .zip(words.iter().skip(1))
             .any(|(flag, value)| flag.starts_with('-') && !value.starts_with('-'));
         let named: Vec<&&str> = words.iter().filter(|word| !word.starts_with('-')).collect();
-        if valued || named.is_empty() || named.iter().any(|word| word.contains(['$', '>', '<'])) {
+        if valued
+            || named.is_empty()
+            || named
+                .iter()
+                .any(|word| **word == "." || word.contains(['$', '>', '<']))
+        {
             out.push(format!("**/*{BUN_TESTS}"));
             continue;
         }
