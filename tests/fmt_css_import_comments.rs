@@ -25,6 +25,8 @@ const TAILS: &str = "@import 'x' foo(1), /* b */ bar(2);
 @import /* a
  * b */ 'a', 'c';
 @import url() /* b */ supports(display: grid);
+@import 'x' foo(1),,bar(2);
+@import 'x' foo(1), /* b */, bar(2);
 ";
 
 const SCSS_TAILS: &str = "@import 'x' foo(1), // b
