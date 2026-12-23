@@ -426,7 +426,7 @@ const guide: CommandGuide = {
           code: "Unused files (1)\nsrc/legacy.ts: src/legacy.ts\nUnused dependencies (1)\npackage.json: left-pad\nUnlisted dependencies (1)\nsrc/index.ts: chalk\nUnused exports (1)\nsrc/price.ts: parsePrice, Region\nUnused exported types (1)\nsrc/price.ts: Currency",
         },
         { h3: "json" },
-        "One object with a key per language. The `js` value has knip's JSON shape: an `issues` array with one row per file and a list per issue type, each item with `name`, `line`, `col` and `pos`. The `python` and `rust` values are arrays of findings. When rasp cannot read a file or a folder, `failed` lists one message for each:",
+        "One object with a key per language. The `js` value has knip's JSON shape: an `issues` array with one row per file and a list per issue type, each item with `name`, `line`, `col` and `pos`. The `python` and `rust` values are arrays of findings. When rasp cannot read a file or a folder, `failed` lists one message for each. `skipped` lists the `path` and `reason` of files whose code was not read, such as Flow files, because what they use can be in the report by mistake:",
         {
           code: '{\n  "rust": [\n    {\n      "file": "Cargo.toml",\n      "line": 8,\n      "col": null,\n      "last_line": 8,\n      "code": "unused-dependency",\n      "kind": "dependencies",\n      "name": "serde",\n      "message": "unused dependency \'serde\' in [dependencies]",\n      "confidence": null\n    }\n  ]\n}',
         },

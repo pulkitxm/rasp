@@ -165,9 +165,13 @@ openapi.json`}</code></pre>
     per path. A file or folder rasp cannot read, for example one without read
     permission, was not checked, so <code>rasp check</code>,{" "}
     <code>rasp fmt</code>, <code>rasp lint</code>, <code>rasp spell</code>,{" "}
-    <code>rasp deadcode</code> and <code>rasp i18n check</code> finish the rest
-    of the project, name the path and exit <code>2</code>. The other commands
-    print a warning. A folder that git ignores is left alone.
+    <code>rasp deadcode</code>, <code>rasp doctor</code>,{" "}
+    <code>rasp schema validate</code> and <code>rasp i18n check</code> finish the
+    rest of the project, name the path and exit <code>2</code>. The other
+    commands print a warning. A pattern in <code>.raspignore</code> that is not
+    valid, such as <code>a[z-a]</code>, also ends the run with{" "}
+    <code>2</code>, with the file and the line, and so does a{" "}
+    <code>.raspignore</code> that is a link to nothing. A folder that git ignores is left alone.
   </p>
   <pre data-lang="text"><code>warning: skipped assets/bundle.js: 212 MiB is over the 10 MiB limit
 rasp: cannot read secrets: permission denied; make the folder readable, or add it to .gitignore</code></pre>

@@ -941,8 +941,7 @@ impl Marker<'_> {
 
 fn workspace_patterns(root: &Path, config: &KnipConfig) -> Vec<String> {
     let pnpm = root.join("pnpm-workspace.yaml");
-    let listed = crate::deadcode::read_text(&pnpm)
-        .ok()
+    let listed = crate::deadcode::read_settings(&pnpm)
         .and_then(|text| {
             serde_yaml_ng::from_str::<Json>(&text)
                 .map_err(|error| crate::skipped::unparsed(&pnpm, &error.to_string()))
@@ -976,29 +975,23 @@ fn workspace_patterns(root: &Path, config: &KnipConfig) -> Vec<String> {
         .collect()
 }
 
-fn read_manifest(dir: &Path) -> Result<(String, Json)> {
+fn read_manifest(dir: &Path) -> Option<(String, Json)> {
     let path = dir.join("package.json");
-    let text = match crate::deadcode::read_text(&path) {
-        Err(error)
-            if matches!(
-                error.kind(),
-                std::io::ErrorKind::NotFound | std::io::ErrorKind::PermissionDenied
-            ) =>
-        {
-            return Ok((String::new(), Json::Null));
-        }
-        text => text.with_context(|| format!("cannot read {}", crate::skipped::shown(&path)))?,
+    if crate::skipped::is_excluded(&path) {
+        let text = crate::engine::read_text(&path).ok()?;
+        let manifest = serde_json::from_str(&text).ok()?;
+        return Some((text, manifest));
+    }
+    let Some(text) = crate::deadcode::read_settings(&path) else {
+        return Some((String::new(), Json::Null));
     };
-    let manifest = serde_json::from_str(&text).with_context(|| {
-        format!(
-            "cannot parse {}, which names the files and packages in use; fix it, or add it to `files.exclude` in rasp.toml",
-            crate::skipped::shown(&path)
-        )
-    })?;
-    Ok((text, manifest))
+    serde_json::from_str(&text)
+        .map_err(|error| crate::skipped::unparsed(&path, &error.to_string()))
+        .ok()
+        .map(|manifest| (text, manifest))
 }
 
-fn discover_workspaces(root: &Path, config: &KnipConfig) -> Result<Vec<Ws>> {
+fn discover_workspaces(root: &Path, config: &KnipConfig) -> Vec<Ws> {
     let mut dirs: Vec<(String, PathBuf)> = vec![(".".to_owned(), root.to_path_buf())];
     for manifest in config_matches(root, &workspace_patterns(root, config)) {
         if let Some(dir) = manifest.parent()
@@ -1009,8 +1002,7 @@ fn discover_workspaces(root: &Path, config: &KnipConfig) -> Result<Vec<Ws>> {
     }
     dirs.retain(|(rel, dir)| {
         let manifest = dir.join("package.json");
-        manifest.is_file()
-            && (dir == root || !crate::skipped::is_excluded(&manifest))
+        (manifest.is_file() || crate::skipped::is_broken_link(&manifest))
             && !config
                 .ignore_workspaces
                 .iter()
@@ -1018,19 +1010,9 @@ fn discover_workspaces(root: &Path, config: &KnipConfig) -> Result<Vec<Ws>> {
     });
     dirs.sort();
     dirs.dedup();
-    let mut read = Vec::with_capacity(dirs.len());
-    for place in dirs {
-        match read_manifest(&place.1) {
-            Ok(manifest) => read.push((place, manifest)),
-            Err(error) if place.1 != root => {
-                let reason = error.root_cause().to_string();
-                crate::skipped::unparsed(&place.1.join("package.json"), &reason);
-            }
-            Err(error) => return Err(error),
-        }
-    }
-    let mut list: Vec<Ws> = read
+    let mut list: Vec<Ws> = dirs
         .into_iter()
+        .filter_map(|place| read_manifest(&place.1).map(|manifest| (place, manifest)))
         .map(|((rel, dir), (manifest_text, manifest))| {
             let deps = names(manifest.get("dependencies"));
             let dev = names(manifest.get("devDependencies"));
@@ -1095,7 +1077,7 @@ fn discover_workspaces(root: &Path, config: &KnipConfig) -> Result<Vec<Ws>> {
             .sort_by_key(|i| std::cmp::Reverse(dirs.get(*i).map_or(0, |d| d.as_os_str().len())));
         ws.ancestors = ancestors;
     }
-    Ok(list)
+    list
 }
 
 fn install_metadata(ws: &mut Ws, root: &Path, production: bool, lock: &binaries::Lock) {
@@ -2240,7 +2222,7 @@ fn is_ambient(module: &Module, source: &str) -> bool {
 #[expect(clippy::too_many_lines, reason = "the analysis is one pipeline")]
 pub(crate) fn analyze(root: &Path, options: &Options) -> Result<Analysis> {
     let config = config::load(root, options.config.as_deref())?;
-    let mut workspaces = discover_workspaces(root, &config)?;
+    let mut workspaces = discover_workspaces(root, &config);
     if workspaces.is_empty() {
         return Ok(Analysis::default());
     }

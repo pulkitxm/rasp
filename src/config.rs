@@ -394,8 +394,14 @@ fn check_excludes(path: &Path, table: &toml::Table) -> Result<()> {
 
 fn check_raspignore(dir: &Path) -> Result<()> {
     let file = dir.join(".raspignore");
-    if !file.is_file() {
+    if file.symlink_metadata().is_err() {
         return Ok(());
+    }
+    if crate::skipped::is_broken_link(&file) {
+        bail!(
+            "cannot read {}: it is a broken link; fix or remove it",
+            file.display()
+        );
     }
     let text = crate::engine::read_text(&file)
         .with_context(|| format!("cannot read {}", file.display()))?;

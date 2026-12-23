@@ -1,4 +1,4 @@
-use std::collections::{BTreeMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError};
@@ -102,11 +102,19 @@ pub(crate) fn start_afresh() {
             .clear();
     }
     *ONLY.lock().unwrap_or_else(PoisonError::into_inner) = None;
+    EXCLUDED
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .clear();
 }
 
 pub(crate) fn unread(path: &Path, error: &std::io::Error) {
     if error.kind() == std::io::ErrorKind::PermissionDenied {
         _ = enter(&UNREAD, path, &"permission denied");
+    } else if error.kind() == std::io::ErrorKind::InvalidData {
+        _ = enter(&UNREAD, path, &"it is not UTF-8 text");
+    } else if is_broken_link(path) {
+        _ = enter(&UNREAD, path, &"it is a broken link");
     } else {
         _ = enter(&UNREAD, path, error);
     }
@@ -143,7 +151,7 @@ pub(crate) fn unread_so_far() -> Vec<String> {
         .collect()
 }
 
-pub(crate) fn all_was_read() -> bool {
+pub(crate) fn all_unread() -> BTreeSet<PathBuf> {
     let unread = UNREAD
         .lock()
         .unwrap_or_else(PoisonError::into_inner)
@@ -152,8 +160,11 @@ pub(crate) fn all_was_read() -> bool {
         .lock()
         .unwrap_or_else(PoisonError::into_inner)
         .clone();
-    !unread.keys().any(|path| !path.is_dir() || is_wanted(path))
-        && !reported.keys().any(|path| path.is_file())
+    unread
+        .into_keys()
+        .filter(|path| !path.is_dir() || is_wanted(path))
+        .chain(reported.into_keys().filter(|path| path.is_file()))
+        .collect()
 }
 
 pub(crate) fn forget_excluded_files() {
@@ -401,6 +412,14 @@ pub(crate) fn place(error: &ignore::Error) -> Option<(&Path, String)> {
         }
         ignore::Error::Loop { child, .. } => Some((child, "it is a symlink loop".to_owned())),
         _ => None,
+    }
+}
+
+pub(crate) fn bad_pattern(error: &ignore::Error) {
+    if let ignore::Error::WithPath { path, err } = error
+        && path.ends_with(".raspignore")
+    {
+        unparsed(path, &err.to_string());
     }
 }
 

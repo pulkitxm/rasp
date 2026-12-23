@@ -2,6 +2,7 @@ mod dotenv;
 mod spec;
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::io::Write as _;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::time::Instant;
@@ -90,7 +91,7 @@ fn is_env_name(name: &str) -> bool {
         && !SKIPPED_SUFFIXES.iter().any(|s| name.ends_with(s))
 }
 
-fn discover(root: &Path, config: &EnvConfig) -> Result<Vec<PathBuf>> {
+fn discover(root: &Path, config: &EnvConfig, tells: bool) -> Result<Vec<PathBuf>> {
     let Some(patterns) = &config.files else {
         let mut found: Vec<PathBuf> = std::fs::read_dir(root)?
             .filter_map(Result::ok)
@@ -104,10 +105,11 @@ fn discover(root: &Path, config: &EnvConfig) -> Result<Vec<PathBuf>> {
     let mut builder = globset::GlobSetBuilder::new();
     for pattern in patterns {
         let is_one_file = !pattern.contains(['*', '?', '[', '{']);
-        if is_one_file && !is_there(&root.join(pattern)) {
-            anyhow::bail!(
-                "[env].files names {pattern}, which is not a file; fix the name or remove it"
-            );
+        if tells && is_one_file && !is_there(&root.join(pattern)) {
+            writeln!(
+                std::io::stderr().lock(),
+                "warning: [env].files names {pattern}, which is not there, so it was not checked"
+            )?;
         }
         _ = builder.add(
             Glob::new(pattern.trim_start_matches("./"))
@@ -352,7 +354,7 @@ pub(crate) fn check(args: &CheckArgs) -> Result<ExitCode> {
         drop(vars.insert(key.clone(), spec.clone()));
     }
     let files = if args.files.is_empty() {
-        discover(&root, config)?
+        discover(&root, config, !args.process)?
     } else {
         args.files
             .iter()

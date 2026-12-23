@@ -389,7 +389,7 @@ pub(crate) struct Resolver {
     external: FmtConfig,
 }
 
-pub(super) const LISTED_IN_AN_IGNORE_FILE: &str = "is listed in an ignore file";
+pub(crate) const LISTED_IN_AN_IGNORE_FILE: &str = "is listed in an ignore file";
 
 impl Resolver {
     pub(crate) fn new(
@@ -417,6 +417,12 @@ impl Resolver {
             } else {
                 root.join(path)
             };
+            if crate::skipped::is_broken_link(&path) {
+                bail!(
+                    "cannot read {}: it is a broken link; fix or remove it",
+                    path.display()
+                );
+            }
             if path.is_file() {
                 let dir = path.parent().unwrap_or(root);
                 let mut builder = GitignoreBuilder::new(dir);
@@ -524,7 +530,10 @@ impl Resolver {
         let biome_files: &[&str] = if with_biome { BIOME_FILES } else { &[] };
         for name in OXFMT_FILES.iter().chain(PRETTIER_FILES).chain(biome_files) {
             let candidate = dir.join(name);
-            if crate::skipped::is_broken_link(&candidate) {
+            let Ok(kind) = candidate.symlink_metadata() else {
+                continue;
+            };
+            if kind.is_symlink() && crate::skipped::is_broken_link(&candidate) {
                 found = Err(ConfigError {
                     reason: "it is a broken link; fix or remove it".to_owned(),
                     message: format!(

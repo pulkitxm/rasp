@@ -207,7 +207,12 @@ fn a_hook_in_a_linked_worktree_knows_its_own_folder_from_a_submodule() {
 fn a_link_that_leads_nowhere_does_not_hide_the_other_files() {
     let repo = Sandbox::repo(&[("a.js", "debugger;\n")]);
     std::os::unix::fs::symlink("nowhere", repo.path("bad.js")).unwrap();
-    drop(repo.rasp(&["lint", "bad.js", "a.js"]).exits(0).out("a.js"));
+    drop(
+        repo.rasp(&["lint", "bad.js", "a.js"])
+            .exits(0)
+            .out("a.js")
+            .out("Skipped 1 file: 1 broken link"),
+    );
     repo.write("b.js", "debugger;\n");
     repo.git(&["add", "-A"]);
     std::fs::remove_file(repo.path("b.js")).unwrap();

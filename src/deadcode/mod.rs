@@ -160,8 +160,19 @@ pub(crate) fn read_text(path: impl AsRef<Path>) -> std::io::Result<String> {
     crate::engine::read_text(path).inspect_err(|error| _ = crate::skipped::is_closed(path, error))
 }
 
+pub(crate) fn read_settings(path: &Path) -> Option<String> {
+    crate::engine::read_text(path)
+        .inspect_err(|error| {
+            if error.kind() != std::io::ErrorKind::NotFound || crate::skipped::is_broken_link(path)
+            {
+                crate::skipped::unread(path, error);
+            }
+        })
+        .ok()
+}
+
 pub(crate) fn read_toml(path: &Path) -> Option<(String, toml::Table)> {
-    let text = read_text(path).ok()?;
+    let text = read_settings(path)?;
     match text.parse::<toml::Table>() {
         Ok(table) => Some((text, table)),
         Err(error) => {
@@ -172,14 +183,20 @@ pub(crate) fn read_toml(path: &Path) -> Option<(String, toml::Table)> {
 }
 
 fn read_everything(err: &mut dyn std::io::Write, label: &str) -> Result<bool> {
-    let all = crate::skipped::all_was_read();
-    if !all {
-        writeln!(
-            err,
-            "rasp deadcode: removed nothing from {label}, because code that rasp cannot read may use it"
-        )?;
-    }
-    Ok(all)
+    let unread = crate::skipped::all_unread();
+    let Some(first) = unread.first() else {
+        return Ok(true);
+    };
+    let more = match unread.len() - 1 {
+        0 => String::new(),
+        more => format!(" and {more} more"),
+    };
+    writeln!(
+        err,
+        "rasp deadcode: removed nothing from {label}, because {}{more} may use it and rasp cannot read that; fix or delete it first",
+        crate::skipped::shown(first)
+    )?;
+    Ok(false)
 }
 
 fn targets(args: &DeadcodeArgs, base: &Path, paths: &[PathBuf]) -> Vec<Target> {
@@ -421,7 +438,9 @@ pub(crate) fn run(args: &DeadcodeArgs) -> Result<ExitCode> {
     };
     crate::skipped::forget_excluded_files();
     let mut out = std::io::stdout().lock();
-    report::render(&mut out, &report, reporter, args.sort_by_size)?;
+    let skipped = crate::skipped::reported(&cwd);
+    report::render(&mut out, &report, reporter, args.sort_by_size, &skipped)?;
+    crate::output::tell_skipped(&skipped)?;
     if matches!(
         reporter,
         Reporter::Symbols | Reporter::Compact | Reporter::Markdown
@@ -435,7 +454,7 @@ pub(crate) fn run(args: &DeadcodeArgs) -> Result<ExitCode> {
     let failed = !args.no_exit_code && errors > args.max_issues.unwrap_or(0) && !args.fix;
     if reporter == Reporter::Symbols
         && report.total() == 0
-        && crate::skipped::unread_so_far().is_empty()
+        && crate::skipped::all_unread().is_empty()
         && std::io::IsTerminal::is_terminal(&std::io::stdout())
     {
         writeln!(

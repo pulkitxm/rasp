@@ -15,8 +15,15 @@ struct Options {
 }
 
 fn read(path: &Path) -> Option<Json> {
-    let text = crate::deadcode::read_text(path).ok()?;
-    if text.trim().is_empty() {
+    let is_installed = path
+        .components()
+        .any(|part| part.as_os_str() == "node_modules");
+    if is_installed {
+        return json5::from_str(&crate::engine::read_text(path).ok()?).ok();
+    }
+    let text = crate::deadcode::read_settings(path)?;
+    let is_empty = json5::from_str::<Json>(&format!("{text}\n{{}}")).is_ok();
+    if is_empty {
         return None;
     }
     json5::from_str(&text)

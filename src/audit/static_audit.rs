@@ -475,7 +475,7 @@ fn page_of(
             return match crate::skipped::place(&error) {
                 Some((path, _)) if !is_kept(path) => Ok(None),
                 Some((path, reason)) => anyhow::bail!(
-                    "cannot read {}: {reason}; make it readable, or add it to `audit.static.exclude`",
+                    "cannot read {}: {reason}; make it readable, or add it to `exclude` in [audit.web.static]",
                     path.display()
                 ),
                 None => Err(error.into()),

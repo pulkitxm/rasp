@@ -551,6 +551,7 @@ pub(crate) fn render(
     report: &Report,
     reporter: Reporter,
     sort_by_size: bool,
+    skipped: &[crate::skipped::Skipped],
 ) -> Result<()> {
     let style = Style::stdout();
     match reporter {
@@ -574,6 +575,13 @@ pub(crate) fn render(
             let failed = crate::skipped::unread_so_far();
             if !failed.is_empty() {
                 drop(root.insert("failed".to_owned(), json!(failed)));
+            }
+            if !skipped.is_empty() {
+                let files: Vec<Json> = skipped
+                    .iter()
+                    .map(|file| json!({ "path": file.path, "reason": file.reason }))
+                    .collect();
+                drop(root.insert("skipped".to_owned(), Json::Array(files)));
             }
             writeln!(
                 out,

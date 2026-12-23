@@ -228,27 +228,78 @@ pub(crate) fn script_blocks(source: &str) -> Vec<(usize, usize)> {
     keep
 }
 
-fn own_scripts(source: &str) -> Vec<(usize, usize)> {
-    let comments: Vec<(usize, usize)> = source
-        .match_indices("<!--")
-        .map(|(start, _)| {
-            let rest = source.get(start..).unwrap_or_default();
-            (start, start + rest.find("-->").unwrap_or(rest.len()))
-        })
-        .collect();
-    let blocks = script_blocks(source);
+fn own_scripts(source: &str, markup: usize) -> Vec<(usize, usize)> {
+    let comments = comments(source, markup);
     let is_code = |open: usize| {
-        let commented = comments.iter().any(|(start, end)| {
-            (*start..*end).contains(&open)
-                && !blocks.iter().any(|(from, to)| (*from..*to).contains(start))
-        });
+        let commented = comments
+            .iter()
+            .any(|(start, end)| (*start..*end).contains(&open));
         !commented && source.get(..open).is_some_and(holds_code)
     };
-    blocks
-        .iter()
-        .copied()
+    script_blocks(source)
+        .into_iter()
         .filter(|(start, _)| is_code(*start))
         .collect()
+}
+
+fn comments(source: &str, markup: usize) -> Vec<(usize, usize)> {
+    let mut found = Vec::new();
+    let mut at = markup;
+    while let Some(rest) = source.get(at..)
+        && let Some(open) = rest.find('<')
+    {
+        let start = at + open;
+        let tag = source.get(start..).unwrap_or_default();
+        let is_quoted = source
+            .get(..start)
+            .is_some_and(|before| before.ends_with(['"', '\'', '`']));
+        let commented = tag
+            .strip_prefix("<!--")
+            .map(|inside| inside.find("-->").filter(|_| !is_quoted));
+        let length = match commented {
+            Some(Some(inside)) => {
+                found.push((start, start + inside + 7));
+                inside + 7
+            }
+            Some(None) => 4,
+            None => element_length(tag),
+        };
+        at = start + length;
+    }
+    found
+}
+
+fn element_length(tag: &str) -> usize {
+    if !tag
+        .get(1..)
+        .is_some_and(|name| name.starts_with(|first: char| first.is_ascii_alphabetic()))
+    {
+        return 1;
+    }
+    let opened = opening_length(tag);
+    let raw = ["script", "style"].into_iter().find(|name| {
+        tag.get(1..=name.len())
+            .is_some_and(|found| found.eq_ignore_ascii_case(name))
+    });
+    let body = tag.get(opened..).unwrap_or_default();
+    let closed = raw.and_then(|name| body.to_ascii_lowercase().find(&format!("</{name}")));
+    opened + closed.unwrap_or_default()
+}
+
+fn opening_length(tag: &str) -> usize {
+    let mut quote = None;
+    let mut braces = 0_usize;
+    for (at, char) in tag.char_indices() {
+        match (quote, char) {
+            (Some(open), _) if open == char => quote = None,
+            (None, '"' | '\'' | '`') => quote = Some(char),
+            (None, '{') => braces += 1,
+            (None, '}') => braces = braces.saturating_sub(1),
+            (None, '>') if braces == 0 => return at + 1,
+            _ => {}
+        }
+    }
+    1
 }
 
 fn holds_code(before: &str) -> bool {
@@ -288,12 +339,60 @@ fn frontmatter(source: &str) -> Option<(usize, usize)> {
     Some((lead + 3, lead + 3 + end))
 }
 
-fn mdx_blocks(source: &str) -> Vec<(usize, usize)> {
-    let mut keep = Vec::new();
-    let mut offset = 0;
-    let mut active: Option<usize> = None;
+const MOST_PARTS: usize = 32;
+
+fn starts_statement(code: &str) -> bool {
+    static STATEMENT: LazyLock<Option<Regex>> = LazyLock::new(|| {
+        Regex::new(concat!(
+            r#"^import\s+(?:["'{*]|type\s|[\w$]+\s*,\s*[{*]|[\w$]+\s+from\s*["'])"#,
+            r"|^export\s+(?:[{*]|(?:const|let|var|function|class|enum|interface|async function)\s+[\w$]|type\s+[\w$]+\s*[=<{]|default\s*(?:[({\[]|function|class|async))",
+        ))
+        .ok()
+    });
+    STATEMENT
+        .as_ref()
+        .is_some_and(|statement| statement.is_match(code))
+}
+
+fn readable_start(code: &str) -> usize {
+    code.match_indices('\n')
+        .map(|(at, _)| at + 1)
+        .take(MOST_PARTS)
+        .filter(|end| code.get(..*end).is_some_and(is_whole))
+        .last()
+        .unwrap_or_default()
+}
+
+struct Statements {
+    blocks: Vec<(usize, usize)>,
+    broken: Option<usize>,
+}
+
+fn mdx_statements(source: &str) -> Statements {
+    let lines: Vec<(usize, &str)> = source
+        .split_inclusive('\n')
+        .scan(0, |offset, line| {
+            let start = *offset;
+            *offset += line.len();
+            Some((start, line))
+        })
+        .collect();
+    let breaks: Vec<usize> = lines
+        .iter()
+        .filter(|(_, line)| line.trim().is_empty())
+        .map(|(start, _)| *start)
+        .chain([source.len()])
+        .collect();
+    let mut found = Statements {
+        blocks: Vec::new(),
+        broken: None,
+    };
     let mut fence = 0;
-    for line in source.split_inclusive('\n') {
+    let mut read = 0;
+    for (start, line) in lines {
+        if start < read {
+            continue;
+        }
         let trimmed = line.trim_start();
         let marks = trimmed.len() - trimmed.trim_start_matches('`').len();
         if fence == 0 && marks >= 3 {
@@ -301,25 +400,28 @@ fn mdx_blocks(source: &str) -> Vec<(usize, usize)> {
         } else if fence > 0 && marks >= fence {
             fence = 0;
         }
-        if fence == 0
-            && active.is_none()
-            && (trimmed.starts_with("import ") || trimmed.starts_with("export "))
-        {
-            active = Some(offset);
+        if fence > 0 || !(trimmed.starts_with("import ") || trimmed.starts_with("export ")) {
+            continue;
         }
-        if let Some(start) = active
-            && line.trim().is_empty()
-        {
-            keep.push((start, offset));
-            active = None;
+        let code = |end: usize| source.get(start..end).unwrap_or_default();
+        let ends = || breaks.iter().copied().filter(|end| *end > start);
+        let first = ends().next().unwrap_or(source.len());
+        let is_statement = starts_statement(code(first).trim_start());
+        let parts = if is_statement { MOST_PARTS } else { 1 };
+        if let Some(end) = ends().take(parts).find(|end| is_whole(code(*end))) {
+            found.blocks.push((start, end));
+            read = end;
+        } else {
+            read = first;
+            if is_statement {
+                found.broken = found.broken.or(Some(start));
+                found
+                    .blocks
+                    .push((start, start + readable_start(code(first))));
+            }
         }
-        offset += line.len();
     }
-    if let Some(start) = active {
-        keep.push((start, offset));
-    }
-    keep.retain(|(start, end)| source.get(*start..*end).is_some_and(is_whole));
-    keep
+    found
 }
 
 fn template_start(source: &str) -> Option<usize> {
@@ -400,18 +502,23 @@ fn without_templates(source: &str) -> String {
     out
 }
 
-pub(crate) fn script_source(path: &Path, source: &str) -> String {
-    match path.extension().and_then(|e| e.to_str()) {
-        Some("vue" | "svelte") => blank(source, &own_scripts(source)),
+fn script_source(path: &Path, source: &str) -> (String, Option<usize>) {
+    let code = match path.extension().and_then(|e| e.to_str()) {
+        Some("vue" | "svelte") => blank(source, &own_scripts(source, 0)),
         Some("astro") => {
-            let mut keep = own_scripts(source);
-            keep.extend(frontmatter(source));
+            let matter = frontmatter(source);
+            let mut keep = own_scripts(source, matter.map_or(0, |(_, end)| end));
+            keep.extend(matter);
             blank(source, &keep)
         }
-        Some("mdx") => blank(source, &mdx_blocks(source)),
+        Some("mdx") => {
+            let found = mdx_statements(source);
+            return (blank(source, &found.blocks), found.broken);
+        }
         Some("gjs" | "gts") => without_templates(source),
         _ => source.to_owned(),
-    }
+    };
+    (code, None)
 }
 
 pub(crate) fn config_aliases(path: &Path, source: &str) -> Vec<(String, String)> {
@@ -704,7 +811,7 @@ pub(crate) fn is_module(path: &Path, raw: &str) -> bool {
 }
 
 pub(crate) fn parse(path: &Path, raw: &str, strings: bool) -> Module {
-    let source = script_source(path, raw);
+    let (source, unread) = script_source(path, raw);
     let allocator = Allocator::default();
     let mut ret = Parser::new(&allocator, &source, source_type(path)).parse();
     if ret.fatal_error && is_component(path) {
@@ -719,6 +826,11 @@ pub(crate) fn parse(path: &Path, raw: &str, strings: bool) -> Module {
     };
     if ret.fatal_error {
         module.broken = Some(first_error(&ret.diagnostics, &module));
+    } else if let Some(start) = unread {
+        let (line, column) = module.line_col(u32::try_from(start).unwrap_or(u32::MAX));
+        module.broken = Some(format!(
+            "the import or export at {line}:{column} does not parse"
+        ));
     }
     let program = &ret.program;
     let mut collector = Collector {

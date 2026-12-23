@@ -57,6 +57,33 @@ fn answers(dir: &Path, calls: &[(&str, Value)]) -> Vec<Value> {
     answers.split_off(1)
 }
 
+#[cfg(unix)]
+#[test]
+fn check_counts_changed_links_that_lead_nowhere_in_every_request() {
+    let dir = project(&[("a.md", b"# A\n"), ("sub/rasp.toml", b"root = true\n")]);
+    std::fs::remove_dir_all(dir.path().join(".git")).unwrap();
+    std::os::unix::fs::symlink("nowhere", dir.path().join("c.md")).unwrap();
+    let git = Command::new("git")
+        .args(["init", "-q"])
+        .current_dir(dir.path())
+        .status()
+        .unwrap();
+    assert!(git.success());
+    let found = answers(
+        dir.path(),
+        &[
+            ("check", json!({ "changed": true })),
+            ("check", json!({})),
+            ("check", json!({ "changed": true, "paths": ["a.md"] })),
+        ],
+    );
+    let skipped = |at: usize| found[at]["result"]["structuredContent"]["skipped"].clone();
+    let link = json!([{ "path": "c.md", "reason": "broken link" }]);
+    assert_eq!(skipped(1), link, "{found:?}");
+    assert_eq!(skipped(2), link, "{found:?}");
+    assert_eq!(skipped(3), json!([]), "{found:?}");
+}
+
 fn follows(value: &Value, schema: &Value) -> Result<(), String> {
     for key in schema["required"].as_array().into_iter().flatten() {
         if value.get(key.as_str().unwrap()).is_none() {

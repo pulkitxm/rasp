@@ -902,6 +902,10 @@ struct Setup {
 }
 
 impl Setup {
+    const fn is_scoped(&self) -> bool {
+        self.extras.staged || self.extras.changed.is_some() || self.extras.affected.is_some()
+    }
+
     fn flag(&self, name: &str) -> bool {
         self.extras.rest.iter().any(|arg| arg == name)
     }
@@ -1186,9 +1190,8 @@ fn check_named(
         let path = setup.cwd.join(path);
         path.symlink_metadata().is_err() || crate::skipped::is_broken_link(&path)
     };
-    let is_scoped =
-        setup.extras.staged || setup.extras.changed.is_some() || setup.extras.affected.is_some();
-    let nothing_given = !setup.flag("--exit-zero") && !is_scoped && given.iter().all(missing);
+    let nothing_given =
+        !setup.flag("--exit-zero") && !setup.is_scoped() && given.iter().all(missing);
     let only_missing_scripts =
         nothing_given && !given.is_empty() && given.iter().all(|path| oxlint::is_lintable(path));
     let left_to_oxlint = nothing_given
@@ -1197,12 +1200,22 @@ fn check_named(
     if let Some(path) = given
         .iter()
         .filter(|path| !left_to_oxlint || !oxlint::is_lintable(path))
-        .find(|path| missing(path))
+        .find(|path| {
+            missing(path)
+                && (nothing_given || !crate::skipped::is_broken_link(&setup.cwd.join(path)))
+        })
     {
         bail!("no such path {}", path.display());
     }
-    if script.is_some() {
-        oxlint::check_config_links(&setup.cwd)?;
+    if !nothing_given {
+        for path in given.iter().map(|path| setup.cwd.join(path)) {
+            if crate::skipped::is_broken_link(&path) && !python::is_python(&path) {
+                crate::skipped::asked(&path, crate::skipped::BROKEN_LINK);
+            }
+        }
+    }
+    if let Some(script) = script {
+        script.check_config_link(&setup.cwd)?;
     }
     Ok(only_missing_scripts)
 }
@@ -1365,6 +1378,12 @@ fn scan(setup: &Setup, scripts: bool) -> Result<Scan> {
             crate::left_out::python_file(&starts, &path);
         }
         if !lintable || !path.is_file() {
+            if oxlint::is_config(&path)
+                && crate::skipped::is_broken_link(&path)
+                && !crate::skipped::is_excluded(&path)
+            {
+                crate::skipped::unread(&path, &std::io::ErrorKind::NotFound.into());
+            }
             if lintable
                 && only.is_none()
                 && crate::skipped::is_broken_link(&path)
@@ -2063,6 +2082,20 @@ fn say_unreadable(configs: &[Unreadable], root: &Path, undone: &str) -> Result<(
     Ok(())
 }
 
+fn selected_none(setup: &Setup) -> Result<bool> {
+    let only = selection(
+        &setup.root,
+        setup.extras.staged,
+        setup.extras.changed.as_deref(),
+        setup.extras.affected.as_deref(),
+    )?;
+    Ok(only.is_some_and(|selected| {
+        !selected
+            .iter()
+            .any(|file| python::is_python(file) || oxlint::is_lintable(file))
+    }))
+}
+
 fn finish_lint(
     setup: Setup,
     ruff: Option<python::Invocation>,
@@ -2092,9 +2125,16 @@ fn lint_with(
     {
         return lint_to_file(&path, format, &setup, ruff, script);
     }
-    if ruff.is_none() && script.is_none() && external_files(&setup)?.is_empty() {
+    let nothing_selected = setup.is_scoped()
+        && ruff
+            .as_ref()
+            .is_none_or(|python| !python.stdin && !python.standalone)
+        && script.as_ref().is_none_or(|script| !script.standalone())
+        && selected_none(&setup)?;
+    let nothing_to_run = nothing_selected || (ruff.is_none() && script.is_none());
+    if nothing_to_run && external_files(&setup)?.is_empty() {
         let skipped = crate::skipped::reported(&setup.root);
-        if !skipped.is_empty() {
+        if nothing_selected || !skipped.is_empty() {
             let outcome = engine::Outcome {
                 skipped,
                 ..engine::Outcome::default()

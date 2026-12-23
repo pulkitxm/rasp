@@ -583,11 +583,6 @@ const WRONG_CONFIGS: &[(&str, &str, &[&str])] = &[
     ),
     ("[files\n", "spell", &["rasp.toml"]),
     (
-        "[env]\nfiles = [\"nope.env\"]\n",
-        "env",
-        &["[env].files names nope.env"],
-    ),
-    (
         "[env]\nexample = \"nope\"\n",
         "env",
         &["[env].example names nope"],
@@ -597,8 +592,10 @@ const WRONG_CONFIGS: &[(&str, &str, &[&str])] = &[
 #[test]
 fn every_command_tells_what_it_could_not_read() {
     let mut wrong = Vec::new();
+    let mut left = Vec::new();
     for case in CASES {
         let Some(project) = Project::new(case.file, case.harm) else {
+            left.push(case.harm);
             continue;
         };
         let runs = [project.rasp(case.args), project.rasp(case.args)];
@@ -617,6 +614,9 @@ fn every_command_tells_what_it_could_not_read() {
         }
     }
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+    let may_be_left =
+        |harm: &Harm| matches!(harm, Unreadable) || cfg!(windows) && matches!(harm, BrokenLink);
+    assert!(left.iter().all(may_be_left), "{left:?}");
 }
 
 #[test]
@@ -831,6 +831,8 @@ fn a_glob_of_a_config_above_is_blamed_on_that_config() {
     let said = String::from_utf8_lossy(&output.stderr).replace('\\', "/");
     assert_eq!(output.status.code(), Some(2), "{said}");
     assert!(!said.contains("sub/rasp.toml"), "{said}");
+    assert!(said.contains("rasp.toml"), "{said}");
+    assert!(said.contains("files.exclude"), "{said}");
 }
 
 #[cfg(unix)]
@@ -888,4 +890,79 @@ fn hidden_files_are_counted_by_spell_and_ignored_ones_are_not() {
         said.contains("Skipped 3 files and 1 folder: 3 hidden files, 1 hidden folder"),
         "{said}"
     );
+}
+
+#[test]
+fn an_env_file_that_is_not_there_yet_is_named_without_failing() {
+    let project = with(&[(
+        "rasp.toml",
+        "[env]\nfiles = [\".env\", \"config/x.env\"]\n\n[env.vars.A]\ntype = \"int\"\n",
+    )]);
+    let (code, said) = project.rasp(&["env", "check"]);
+    assert_eq!(code, Some(0), "{said}");
+    assert!(
+        said.contains("[env].files names config/x.env, which is not there, so it was not checked"),
+        "{said}"
+    );
+}
+
+#[test]
+fn a_wrong_raspignore_in_a_folder_below_is_named() {
+    let project = with(&[("sub/.raspignore", "ok\nb[z-a]\n"), ("sub/a.md", "x\n")]);
+    for args in [&["check"][..], &["fmt", "--check"], &["spell"]] {
+        let (code, said) = project.rasp(args);
+        assert_eq!(code, Some(2), "{args:?}: {said}");
+        assert!(said.contains("sub/.raspignore"), "{args:?}: {said}");
+        assert!(said.contains("line 2"), "{args:?}: {said}");
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn only_the_oxlint_config_in_use_must_lead_somewhere() {
+    let project = with(&[
+        ("in/a.js", "export const a = 1;\n"),
+        ("in/.oxlintrc.json", "{}\n"),
+        ("deep/b.js", "export const b = 1;\n"),
+    ]);
+    let link = |name: &str| {
+        std::os::unix::fs::symlink("nowhere", project.root.join(name)).unwrap();
+    };
+    link("deep/.oxlintrc.json");
+    let (code, said) = project.rasp(&["lint"]);
+    assert_eq!(code, Some(2), "{said}");
+    assert!(said.contains("cannot read deep/.oxlintrc.json"), "{said}");
+    std::fs::remove_file(project.root.join("deep/.oxlintrc.json")).unwrap();
+    link(".oxlintrc.json");
+    let output = Command::new(env!("CARGO_BIN_EXE_rasp"))
+        .args(["lint", "a.js"])
+        .current_dir(project.root.join("in"))
+        .output()
+        .unwrap();
+    assert_eq!(output.status.code(), Some(0), "{output:?}");
+}
+
+#[cfg(unix)]
+#[test]
+fn a_selection_of_broken_links_alone_is_counted() {
+    let dir = tempfile::tempdir().unwrap();
+    for name in ["z.js", "y.py", "x.sh", "w.md"] {
+        std::os::unix::fs::symlink("nowhere", dir.path().join(name)).unwrap();
+    }
+    let run = |program: &str, args: &[&str]| {
+        Command::new(program)
+            .args(args)
+            .current_dir(dir.path())
+            .env_remove("GITHUB_ACTIONS")
+            .output()
+            .unwrap()
+    };
+    assert!(run("git", &["init", "-q"]).status.success());
+    assert!(run("git", &["add", "."]).status.success());
+    let rasp = env!("CARGO_BIN_EXE_rasp");
+    let said = String::from_utf8(run(rasp, &["lint", "--staged"]).stdout).unwrap();
+    assert!(said.contains("no file was checked"), "{said}");
+    let json = run(rasp, &["lint", "--staged", "--output-format", "json"]).stdout;
+    let report: serde_json::Value = serde_json::from_slice(&json).unwrap();
+    assert_eq!(report["skipped"].as_array().unwrap().len(), 4, "{report}");
 }

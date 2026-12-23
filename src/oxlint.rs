@@ -100,19 +100,30 @@ impl Invocation {
     }
 }
 
-pub(crate) fn check_config_links(cwd: &Path) -> Result<()> {
-    for dir in cwd.ancestors() {
-        for name in [".oxlintrc.json", ".oxlintrc.jsonc", "oxlint.config.ts"] {
-            let file = dir.join(name);
-            if crate::skipped::is_broken_link(&file) {
-                anyhow::bail!(
-                    "cannot read {}: it is a broken link; fix or remove it",
-                    file.display()
-                );
-            }
+const CONFIGS: [&str; 3] = [".oxlintrc.json", ".oxlintrc.jsonc", "oxlint.config.ts"];
+
+impl Invocation {
+    pub(crate) fn check_config_link(&self, cwd: &Path) -> Result<()> {
+        if self.command.basic_options.config.is_some() {
+            return Ok(());
         }
+        let nearest = cwd
+            .ancestors()
+            .flat_map(|dir| CONFIGS.map(|name| dir.join(name)))
+            .find(|file| file.symlink_metadata().is_ok());
+        if let Some(file) = nearest.filter(|file| crate::skipped::is_broken_link(file)) {
+            anyhow::bail!(
+                "cannot read {}: it is a broken link; fix or remove it",
+                file.display()
+            );
+        }
+        Ok(())
     }
-    Ok(())
+}
+
+pub(crate) fn is_config(path: &Path) -> bool {
+    path.file_name()
+        .is_some_and(|name| CONFIGS.iter().any(|config| name == *config))
 }
 
 pub(crate) fn is_lintable(path: &Path) -> bool {

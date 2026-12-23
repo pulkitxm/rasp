@@ -444,6 +444,9 @@ fn tool_check(args: &Value) -> ToolResult {
     let _reading = FILES.read().unwrap_or_else(PoisonError::into_inner);
     let (root, config) = project()?;
     let paths = path_args(args, &root)?;
+    crate::selection::count_broken_links(root.clone(), paths.clone(), |path| {
+        !engine::skip_by_name(&crate::slash::path(path))
+    });
     let only = if bool_arg(args, "changed")? {
         Some(changed_files(&root).map_err(|e| {
             ToolError(format!(

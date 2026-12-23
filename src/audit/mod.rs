@@ -391,7 +391,7 @@ fn static_pass(
                 static_audit::audit_dir(&folder.dir, &folder.mount, root, config)?;
             if pages == 0 && !config.exclude.is_empty() {
                 bail!(
-                    "{} has no HTML page that `audit.static.exclude` leaves in; build the site first, or exclude less",
+                    "{} has no HTML page that `exclude` in [audit.web.static] leaves in; build the site first, or exclude less",
                     folder.dir.display()
                 );
             }

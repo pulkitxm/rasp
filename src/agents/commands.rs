@@ -125,9 +125,10 @@ pub(super) fn tools() -> Vec<Value> {
                         }
                     },
                     "omitted": { "type": "integer", "description": "Entries left out of `unused`" },
-                    "failed": failed_schema("What could not be read, so `unused` can be wrong")
+                    "failed": failed_schema("What could not be read, so `unused` can be wrong"),
+                    "skipped": skipped_schema()
                 },
-                "required": ["unused", "omitted", "failed"]
+                "required": ["unused", "omitted", "failed", "skipped"]
             },
             "annotations": read_only()
         }),
@@ -318,7 +319,12 @@ pub(super) fn deadcode(args: &Value, cancelled: &AtomicBool) -> ToolResult {
         }
     }
     let (unused, omitted) = limited(unused);
-    Ok(json!({ "unused": unused, "omitted": omitted, "failed": items(report.get("failed")) }))
+    Ok(json!({
+        "unused": unused,
+        "omitted": omitted,
+        "failed": items(report.get("failed")),
+        "skipped": limited(items(report.get("skipped"))).0
+    }))
 }
 
 fn unused_entry(path: Option<&Value>, kind: Option<&Value>, entry: &Value) -> Value {

@@ -109,6 +109,10 @@ impl Walk<'_> {
             if !on || !has(name) {
                 return Gitignore::empty();
             }
+            if name == RASPIGNORE && !above_start && !dir.join(name).is_file() {
+                crate::skipped::unparsed(&dir.join(name), "it is not a file that can be read");
+                return Gitignore::empty();
+            }
             let file = if name == GIT {
                 exclude_file(dir).unwrap_or_else(|error| {
                     errors.push(error);
@@ -272,7 +276,11 @@ impl Inside<'_> {
             .into_iter()
             .any(has)
         {
-            self.walk.layer(dir, has, folder.layer.clone(), false).0
+            let (layer, errors) = self.walk.layer(dir, has, folder.layer.clone(), false);
+            for error in &errors {
+                crate::skipped::bad_pattern(error);
+            }
+            layer
         } else {
             folder.layer.clone()
         };
