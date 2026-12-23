@@ -659,22 +659,37 @@ impl Checked<'_> {
         module: &Module,
         wanted: &[String],
         annotations: &mut Vec<Annotation>,
-        conflicts: bool,
+        apart: bool,
     ) -> Result<()> {
         let (root, dir) = (self.root, &module.dir);
         let in_module = |file: &String| crate::engine::relative(dir, &root.join(file));
         let in_project = |file: &str| crate::engine::relative(root, &dir.join(file));
-        let files: Vec<String> = wanted.iter().map(in_module).collect();
+        let files: Vec<String> = if apart {
+            annotations.clear();
+            let partners = self.roots.partners(root, dir, wanted);
+            let relative = |path: &PathBuf| crate::engine::relative(dir, path);
+            partners.iter().map(relative).collect()
+        } else {
+            wanted.iter().map(in_module).collect()
+        };
         let folder_of = Folder {
             roots: self.roots,
             dir,
             configured: module.configured,
         };
         let broken = broken_files(annotations);
-        let mut rest = folder_of.annotate_rest(files.clone(), &broken, conflicts)?;
+        let mut rest = folder_of.annotate_rest(files.clone(), &broken, apart)?;
         if matches!(&rest, Err(reason) if reason.contains(MESSAGE_SET)) {
-            let files = self.message_sets(dir, &files, in_project);
-            rest = folder_of.annotate_rest(files, &broken, conflicts)?;
+            let asked: BTreeSet<String> = wanted.iter().map(in_module).collect();
+            let mut readable = files;
+            for (file, cause) in message_sets(self.roots, dir, &readable) {
+                readable.retain(|kept| *kept != file);
+                if asked.contains(&file) {
+                    let reason = message_set_reason(&file, &cause, in_project);
+                    self.failed(in_project(&file), reason);
+                }
+            }
+            rest = folder_of.annotate_rest(readable, &broken, apart)?;
         }
         let Rest {
             found,
@@ -690,11 +705,14 @@ impl Checked<'_> {
         };
         annotations.extend(found);
         for (file, reason) in failed {
-            self.failed(in_project(&file), reason);
+            let path = in_project(&file);
+            if wanted.contains(&path) {
+                self.failed(path, reason);
+            }
         }
         for (file, cause) in unread {
             let needed = in_project(&cause);
-            if wanted.contains(&needed) {
+            if wanted.contains(&needed) || !wanted.contains(&in_project(&file)) {
                 continue;
             }
             match annotations.iter().find(|found| found.path == cause) {

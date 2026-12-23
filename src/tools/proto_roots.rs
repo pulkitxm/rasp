@@ -245,16 +245,36 @@ impl Roots {
         self.graph(dir, files).files
     }
 
+    fn proven_source(&self, file: &Path) -> Option<PathBuf> {
+        let source = self.read(file);
+        let package: PathBuf = source.package()?.split('.').collect();
+        let folder = file.parent().filter(|dir| dir.ends_with(&package))?;
+        let depth = package.components().count();
+        folder.ancestors().nth(depth).map(Path::to_path_buf)
+    }
+
     pub(super) fn belong_together(&self, one: &Path, other: &Path) -> bool {
-        let source_folder = |file: &Path| {
-            let source = self.read(file);
-            let package: PathBuf = source.package()?.split('.').collect();
-            let folder = file.parent().filter(|dir| dir.ends_with(&package))?;
-            let depth = package.components().count();
-            folder.ancestors().nth(depth).map(Path::to_path_buf)
-        };
-        let one_source = source_folder(one);
-        one.parent() == other.parent() || one_source.is_some() && one_source == source_folder(other)
+        let source = self.proven_source(one);
+        one.parent() == other.parent() || source.is_some() && source == self.proven_source(other)
+    }
+
+    pub(super) fn partners(&self, root: &Path, dir: &Path, wanted: &[String]) -> BTreeSet<PathBuf> {
+        let mut partners: BTreeSet<PathBuf> = wanted.iter().map(|file| root.join(file)).collect();
+        let folders: BTreeSet<PathBuf> = partners
+            .iter()
+            .filter_map(|file| Some(file.parent()?.to_path_buf()))
+            .collect();
+        let sources: BTreeSet<PathBuf> = partners
+            .iter()
+            .filter_map(|file| self.proven_source(file))
+            .collect();
+        partners.extend(every(dir).into_iter().filter(|file| {
+            file.parent().is_some_and(|folder| folders.contains(folder))
+                || self
+                    .proven_source(file)
+                    .is_some_and(|source| sources.contains(&source))
+        }));
+        partners
     }
 
     pub(super) fn contested(
