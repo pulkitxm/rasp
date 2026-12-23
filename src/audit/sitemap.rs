@@ -466,6 +466,12 @@ pub(crate) struct Listed {
     pub(crate) broken: Option<String>,
 }
 
+impl Listed {
+    pub(crate) const fn is_empty(&self) -> bool {
+        self.pages.is_empty() && self.children.is_empty()
+    }
+}
+
 pub(crate) fn listed(bytes: &[u8], base: &Url) -> Option<Listed> {
     let document = parse(bytes, LIMITS.urls).ok()?;
     let urls = |list: &[Location]| {

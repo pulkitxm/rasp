@@ -326,20 +326,32 @@ fn folder_crawl(dir: &Path, given: Option<&Path>) -> Result<Option<Crawl>> {
     Ok(Some(crawl))
 }
 
-fn public_origin(entries: &[Entry], preferred: Option<&Url>) -> Option<Url> {
+fn public_origins(entries: &[Entry], preferred: Option<&Url>) -> Vec<Url> {
     if let Some(own) = preferred
         && entries.iter().any(|entry| same_site(&entry.url, own))
     {
-        return Some(own.clone());
+        return vec![own.clone()];
     }
-    let mut counts: BTreeMap<String, usize> = BTreeMap::new();
+    let own_files = preferred.map(|own| format!("{}/", live::origin(own)));
+    let mut counts: BTreeMap<String, (usize, usize)> = BTreeMap::new();
     for entry in entries.iter().filter(|entry| entry.url.scheme() != "file") {
-        *counts.entry(live::origin(&entry.url)).or_default() += 1;
+        let count = counts.entry(live::origin(&entry.url)).or_default();
+        let own = own_files
+            .as_deref()
+            .is_some_and(|own| entry.sitemap.starts_with(own));
+        count.0 += usize::from(own);
+        count.1 += 1;
     }
+    let most = counts.values().max().copied();
     counts
         .into_iter()
-        .max_by(|(a, count_a), (b, count_b)| count_a.cmp(count_b).then_with(|| b.cmp(a)))
-        .and_then(|(origin, _)| Url::parse(&origin).ok())
+        .filter(|(_, count)| Some(*count) == most)
+        .filter_map(|(origin, _)| Url::parse(&origin).ok())
+        .collect()
+}
+
+fn public_origin(entries: &[Entry], preferred: Option<&Url>) -> Option<Url> {
+    public_origins(entries, preferred).into_iter().next()
 }
 
 fn address(url: &Url) -> String {
@@ -665,14 +677,21 @@ impl Builder<'_> {
             Some(SitemapSource::Switch(false)) | None => return Ok(()),
         };
         let mut apart = BTreeSet::new();
+        let silent = RefCell::default();
         let (crawl, public) = loop {
-            let sitemaps = Sitemaps::new(origin, self.request.headers, asked.as_ref(), &apart);
+            let sitemaps = Sitemaps::new(
+                origin,
+                self.request.headers,
+                asked.as_ref(),
+                &apart,
+                &silent,
+            );
             let fetch = |url: &Url, left| sitemaps.file(url, left);
             let mut crawl = sitemap::crawl(&start, LIMITS, &watch, &fetch);
-            let public =
-                public_origin(&crawl.entries, Some(origin)).unwrap_or_else(|| origin.clone());
+            let public = public_origins(&crawl.entries, Some(origin));
             let more = sitemaps.doubtful(&public);
             if more.is_empty() {
+                let public = public.into_iter().next().unwrap_or_else(|| origin.clone());
                 sitemaps.settle(&mut crawl, &public);
                 break (crawl, public);
             }
@@ -856,6 +875,7 @@ fn robots_text(answer: Result<Vec<u8>>) -> Result<String> {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Why {
     Copy,
+    Alike,
     Site,
     Empty,
     Unreadable,
@@ -865,6 +885,7 @@ struct StandIn {
     named: Url,
     own: Url,
     why: Why,
+    others: Vec<Url>,
 }
 
 fn shares(one: &StandIn, direct: &BTreeSet<Url>, all: &[StandIn]) -> bool {
@@ -879,6 +900,7 @@ struct Sitemaps<'a> {
     headers: &'a Headers,
     asked: Option<&'a Url>,
     apart: &'a BTreeSet<Url>,
+    silent: &'a RefCell<BTreeMap<String, String>>,
     misses: RefCell<BTreeMap<String, usize>>,
     direct: RefCell<BTreeSet<Url>>,
     stand_ins: RefCell<Vec<StandIn>>,
@@ -893,12 +915,14 @@ impl<'a> Sitemaps<'a> {
         headers: &'a Headers,
         asked: Option<&'a Url>,
         apart: &'a BTreeSet<Url>,
+        silent: &'a RefCell<BTreeMap<String, String>>,
     ) -> Self {
         Self {
             origin,
             headers,
-            asked: asked.filter(|asked| live::origin(asked) != live::origin(origin)),
+            asked,
             apart,
+            silent,
             misses: RefCell::default(),
             direct: RefCell::default(),
             stand_ins: RefCell::default(),
@@ -930,26 +954,23 @@ impl<'a> Sitemaps<'a> {
 
     fn named(&self, url: &Url, left: Duration) -> Result<(Vec<u8>, Listed)> {
         let host = live::origin(url);
+        if let Some(reason) = self.silent.borrow().get(&host) {
+            bail!("{host} did not answer before: {reason}");
+        }
         let misses = self.misses.borrow().get(&host).copied().unwrap_or_default();
         if misses >= MOST_MISSES {
             bail!("{host} gave no sitemap before");
         }
-        let (more, answer) = match self.present(url, left) {
-            Ok(Some((
-                _,
-                Listed {
-                    broken: Some(broken),
-                    ..
-                },
-            ))) => {
-                return Err(anyhow!("the file of {host} has {broken}"));
-            }
+        let answer = match self.present(url, left) {
             Ok(Some(found)) => return Ok(found),
-            Ok(None) => (1, anyhow!("{host} has no such file")),
-            Err(error) if error.downcast_ref::<Status>().is_some() => (1, error),
-            Err(error) => (MOST_MISSES, error),
+            Ok(None) => anyhow!("{host} has no such file"),
+            Err(error) if error.downcast_ref::<Status>().is_some() => error,
+            Err(error) => {
+                drop(self.silent.borrow_mut().insert(host, format!("{error:#}")));
+                return Err(error);
+            }
         };
-        _ = self.misses.borrow_mut().insert(host, misses + more);
+        _ = self.misses.borrow_mut().insert(host, misses + 1);
         Err(answer)
     }
 
@@ -962,12 +983,20 @@ impl<'a> Sitemaps<'a> {
                 .any(|stand_in| stand_in.own == *own)
     }
 
-    fn stand_in(&self, named: &Url, own: &Url, bytes: Vec<u8>, why: Why) -> Fetched {
+    fn stand_in(
+        &self,
+        named: &Url,
+        own: &Url,
+        bytes: Vec<u8>,
+        why: Why,
+        others: Vec<Url>,
+    ) -> Fetched {
         let again = self.was_read(own);
         self.stand_ins.borrow_mut().push(StandIn {
             named: named.clone(),
             own: own.clone(),
             why,
+            others,
         });
         if again {
             return Fetched::LeftOut;
@@ -987,20 +1016,24 @@ impl<'a> Sitemaps<'a> {
                 bytes,
             })
         };
-        if self.asked.is_some_and(|asked| {
-            live::origin(asked) == live::origin(url)
-                || (same_site(asked, url) && !same_site(asked, self.origin))
-        }) {
+        let own = on(self.origin, url);
+        let web = matches!(url.scheme(), "http" | "https");
+        let here = same_site(self.origin, url) || !web;
+        if !here && self.asked.is_some_and(|asked| same_site(asked, url)) {
             return file(url, self.read(url, left())?);
         }
-        let own = on(self.origin, url);
-        if same_site(self.origin, url) || !matches!(url.scheme(), "http" | "https") {
+        if here {
             let again = self.was_read(&own);
             _ = self.direct.borrow_mut().insert(own.clone());
             if again {
                 return Ok(Fetched::LeftOut);
             }
-            return file(&own, self.read(&own, left())?);
+            let as_written = web
+                && self
+                    .asked
+                    .is_some_and(|asked| live::origin(asked) == live::origin(url));
+            let at = if as_written { url } else { &own };
+            return file(at, self.read(at, left())?);
         }
         let apart = self.apart.contains(url);
         let there = |other: &Url| same_site(other, url);
@@ -1010,7 +1043,7 @@ impl<'a> Sitemaps<'a> {
                     && !listed.children.contains(url)
                     && (listed.pages.iter().any(there) || listed.children.iter().any(there)) =>
             {
-                return Ok(self.stand_in(url, &own, bytes, Why::Copy));
+                return Ok(self.stand_in(url, &own, bytes, Why::Copy, Vec::new()));
             }
             other => other,
         };
@@ -1021,10 +1054,13 @@ impl<'a> Sitemaps<'a> {
                 "{} has no such file, and {error:#}",
                 live::origin(self.origin)
             )),
-            (Ok(Some((bytes, _))), Err(_)) => Ok(self.stand_in(url, &own, bytes, Why::Unreadable)),
+            (Ok(Some((bytes, _))), Err(_)) => {
+                Ok(self.stand_in(url, &own, bytes, Why::Unreadable, Vec::new()))
+            }
             (_, Ok((bytes, listed)))
                 if listed.pages.iter().any(|page| same_site(page, self.origin))
-                    || (!listed.pages.is_empty() && !listed.pages.iter().any(there)) =>
+                    || (!listed.pages.is_empty() && !listed.pages.iter().any(there))
+                    || (listed.broken.is_some() && listed.is_empty()) =>
             {
                 file(url, bytes)
             }
@@ -1040,22 +1076,30 @@ impl<'a> Sitemaps<'a> {
                 file(url, bytes)
             }
             (Ok(Some((bytes, own_listed))), Ok((other, listed))) => {
-                if !listed.pages.is_empty() {
-                    return Ok(self.stand_in(url, &own, bytes, Why::Site));
-                }
-                if listed.children.is_empty() {
-                    return Ok(self.stand_in(url, &own, bytes, Why::Empty));
-                }
-                let paths: BTreeSet<&str> = own_listed.children.iter().map(Url::path).collect();
-                if apart {
+                let sibling = !listed.pages.is_empty() && listed.pages.iter().all(there);
+                if apart && !sibling && !listed.is_empty() {
                     return file(url, other);
                 }
+                if !listed.pages.is_empty() {
+                    let mut others = listed.pages;
+                    others.retain(|page| !there(page));
+                    others.sort_by_key(live::origin);
+                    others.dedup_by_key(|page| live::origin(page));
+                    return Ok(self.stand_in(url, &own, bytes, Why::Site, others));
+                }
+                if listed.children.is_empty() {
+                    return Ok(self.stand_in(url, &own, bytes, Why::Empty, Vec::new()));
+                }
+                if own_listed.broken.is_none() && own_listed.is_empty() {
+                    return file(url, other);
+                }
+                let paths: BTreeSet<&str> = own_listed.children.iter().map(Url::path).collect();
                 if listed
                     .children
                     .iter()
                     .any(|child| paths.contains(child.path()))
                 {
-                    return Ok(self.stand_in(url, &own, bytes, Why::Copy));
+                    return Ok(self.stand_in(url, &own, bytes, Why::Alike, Vec::new()));
                 }
                 self.unclear.borrow_mut().push((url.clone(), own));
                 file(url, other)
@@ -1063,12 +1107,31 @@ impl<'a> Sitemaps<'a> {
         }
     }
 
-    fn doubtful(&self, public: &Url) -> Vec<Url> {
+    fn doubtful(&self, public: &[Url]) -> Vec<Url> {
         let direct = self.direct.borrow();
         let all = self.stand_ins.borrow();
+        let known = |url: &Url| matches!(public, [only] if same_site(url, only));
+        let another_copy = |one: &StandIn| {
+            all.iter().any(|other| {
+                other.own == one.own
+                    && other.why == Why::Copy
+                    && !same_site(&other.named, &one.named)
+            })
+        };
         all.iter()
-            .filter(|one| one.why == Why::Copy && !same_site(&one.named, public))
-            .filter(|one| shares(one, &direct, &all))
+            .filter(|one| !known(&one.named) && !self.apart.contains(&one.named))
+            .filter(|one| match one.why {
+                Why::Copy => direct.contains(&one.own) || another_copy(one),
+                Why::Alike => shares(one, &direct, &all),
+                Why::Site => {
+                    shares(one, &direct, &all)
+                        && one
+                            .others
+                            .iter()
+                            .any(|page| public.iter().any(|public| same_site(page, public)))
+                }
+                Why::Empty | Why::Unreadable => false,
+            })
             .map(|one| one.named.clone())
             .collect()
     }
@@ -1092,9 +1155,9 @@ impl<'a> Sitemaps<'a> {
             )
         };
         for url in self.elsewhere.into_inner() {
-            let copied = alone
-                .iter()
-                .any(|one| matches!(one.why, Why::Copy | Why::Site) && same_site(&one.named, &url));
+            let copied = alone.iter().any(|one| {
+                matches!(one.why, Why::Copy | Why::Alike | Why::Site) && same_site(&one.named, &url)
+            });
             if copied || same_site(&url, public) {
                 crawl.missing.push(no_copy(&url));
             } else {
@@ -1114,8 +1177,20 @@ impl<'a> Sitemaps<'a> {
                 ));
             }
         }
+        let copied = |url: &Url| {
+            all.iter()
+                .any(|one| one.why == Why::Copy && same_site(&one.named, url))
+        };
+        let mut rest = alone;
         for one in shared {
+            let only_siblings = copied(&one.named)
+                && !direct.contains(&one.own)
+                && all
+                    .iter()
+                    .filter(|other| other.own == one.own && !same_site(&other.named, &one.named))
+                    .all(|other| other.why == Why::Site && !copied(&other.named));
             match one.why {
+                Why::Unreadable if only_siblings => rest.push(one),
                 Why::Unreadable => crawl.missing.push(format!(
                     "the sitemap {} cannot be read, and {} is another sitemap",
                     short(one.named.as_str()),
@@ -1128,7 +1203,7 @@ impl<'a> Sitemaps<'a> {
             }
         }
         let mut hosts: BTreeMap<String, usize> = BTreeMap::new();
-        for one in alone {
+        for one in rest {
             *hosts.entry(live::origin(&one.named)).or_default() += 1;
         }
         for (host, count) in hosts {

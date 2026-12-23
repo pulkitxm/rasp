@@ -774,6 +774,99 @@ fn a_sitemap_of_the_site_given_by_its_address_is_read_like_a_found_one() {
 }
 
 #[test]
+fn a_damaged_or_mixed_sitemap_of_another_host_is_not_replaced_in_silence() {
+    let (public, _) = serve(routes(&[]));
+    let (blog, _) = serve(routes(&[
+        (
+            "/s.xml",
+            200,
+            "<urlset><url><loc>/post/</loc></url><url><loc>/cut/",
+        ),
+        (
+            "/i.xml",
+            200,
+            "<sitemapindex><sitemap><loc>/p.xml</loc></sitemap></sitemapindex>",
+        ),
+        (
+            "/p.xml",
+            200,
+            "<urlset><url><loc>/post/</loc></url></urlset>",
+        ),
+    ]));
+    let list = |pages: &[&str]| {
+        let pages: Vec<String> = pages
+            .iter()
+            .map(|page| format!("<url><loc>{public}{page}</loc></url>"))
+            .collect();
+        format!("<urlset>{}</urlset>", pages.concat())
+    };
+    let cut = list(&["/b/"]).replace("</urlset>", "</url");
+    let mixed = list(&["/b/"]).replace("</urlset>", "<url><loc>/file.pdf</loc></url></urlset>");
+    let (cdn, _) = serve(routes(&[
+        ("/s.xml", 200, &cut),
+        ("/m.xml", 200, &mixed),
+        (
+            "/empty.xml",
+            200,
+            "<sitemapindex><sitemap><loc>/b.xml</loc></sitemap></sitemapindex>",
+        ),
+        ("/b.xml", 200, &list(&["/b/"])),
+    ]));
+    let own = list(&["/a/"]);
+    let dead = "http://127.0.0.1:9";
+    let own_index =
+        format!("<sitemapindex><sitemap><loc>{dead}/p.xml</loc></sitemap></sitemapindex>");
+    let (base, seen) = serve(routes(&[
+        ("/s.xml", 200, &own),
+        ("/m.xml", 200, &own),
+        ("/i.xml", 200, &own_index),
+        ("/p.xml", 200, "<urlset><url><loc>/a/</loc></url></urlset>"),
+        ("/empty.xml", 200, "<urlset></urlset>"),
+        ("/a/", 200, PAGE),
+        ("/b/", 200, PAGE),
+        ("/", 200, PAGE),
+    ]));
+    let dir = project(&[]);
+    let of = |host: &str, name: &str| format!("{host}/{name}.xml");
+    for (names, code, pages, said) in [
+        (vec![of(&cdn, "s")], 2, &[][..], "s.xml"),
+        (
+            vec![of(&base, "s"), of(&blog, "s")],
+            0,
+            &["/", "/a/"],
+            "left out the sitemap",
+        ),
+        (
+            vec![of(&public, "m"), of(&cdn, "m")],
+            0,
+            &["/", "/a/", "/b/"],
+            "",
+        ),
+        (vec![of(&cdn, "empty")], 0, &["/", "/b/"], ""),
+        (
+            vec![of(dead, "i"), of(&blog, "i")],
+            0,
+            &["/", "/a/"],
+            "left out the sitemap",
+        ),
+    ] {
+        for names in orders(&names) {
+            let index = index_of(&names);
+            let (host, _) = serve(routes(&[("/list.xml", 200, &index)]));
+            seen.lock().unwrap().clear();
+            let given = format!("--sitemap={host}/list.xml");
+            let (output, report) = audit(dir.path(), &["--static-only", &given, &base]);
+            let all = text(&output.stderr) + &report["notes"].to_string();
+            assert_eq!(output.status.code(), Some(code), "{names:?}: {all}");
+            assert!(all.contains(said), "{names:?}: {all}");
+            if code == 0 {
+                assert_eq!(static_paths(&output, &seen), pages, "{names:?}: {all}");
+            }
+        }
+    }
+}
+
+#[test]
 fn a_missing_file_does_not_hide_the_others_of_that_host() {
     let (cdn, _) = serve(routes(&[("/ok.xml", 200, LISTS_B)]));
     let robots = format!("Sitemap: {cdn}/gone.xml\nSitemap: {cdn}/ok.xml\n");
