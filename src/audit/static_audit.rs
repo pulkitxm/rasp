@@ -59,7 +59,7 @@ pub(crate) const RULES: [(&str, Severity, &str); 11] = [
     (
         super::discover::MISSING,
         Severity::Error,
-        "Every page the sitemap lists must exist in the built folder",
+        "Every entry of the sitemap must be the URL of a page that exists",
     ),
     (
         super::discover::UNLISTED,
@@ -181,57 +181,11 @@ impl Emitter<'_> {
     }
 }
 
-fn opens(rest: &str, needle: &str) -> bool {
-    rest.starts_with(needle)
-        && rest
-            .as_bytes()
-            .get(needle.len())
-            .is_some_and(|b| b.is_ascii_whitespace() || *b == b'>' || *b == b'/')
-}
-
 fn tag_lines(source: &str, tag: &str) -> Vec<usize> {
-    let lower = source.to_ascii_lowercase();
-    let needle = format!("<{tag}");
-    let mut unclosed = [false; 2];
-    let mut lines = Vec::new();
-    let mut line = 1;
-    let mut index = 0;
-    let mut counted = 0;
-    while let Some(at) = lower
-        .as_bytes()
-        .get(index..)
-        .and_then(|rest| memchr::memchr(b'<', rest))
-    {
-        let start = index + at;
-        let rest = lower.get(start..).unwrap_or_default();
-        index = start + 1;
-        if rest.starts_with("<!--") {
-            index = rest.find("-->").map_or(lower.len(), |end| start + end + 3);
-            continue;
-        }
-        if opens(rest, &needle) {
-            line += newlines(&lower, counted..start);
-            counted = start;
-            lines.push(line);
-        }
-        for ((open, close), unclosed) in RAW_TEXT.iter().zip(&mut unclosed) {
-            if !*unclosed && opens(rest, open) {
-                match rest.find(close) {
-                    Some(end) => index = start + end + 2,
-                    None => *unclosed = true,
-                }
-            }
-        }
-    }
-    lines
-}
-
-const RAW_TEXT: [(&str, &str); 2] = [("<script", "</script"), ("<style", "</style")];
-
-fn newlines(text: &str, range: std::ops::Range<usize>) -> usize {
-    text.as_bytes()
-        .get(range)
-        .map_or(0, |skipped| memchr::memchr_iter(b'\n', skipped).count())
+    markup::tags(source, &|name| name == tag)
+        .into_iter()
+        .map(|tag| tag.line)
+        .collect()
 }
 
 fn elements<'a>(document: &'a Html, tag: &'a str) -> impl Iterator<Item = ElementRef<'a>> {
@@ -367,7 +321,10 @@ fn image_rules(emitter: &mut Emitter<'_>, document: &Html, source: &str) {
         let name = attr(&image, "src")
             .or_else(|| attr(&image, "srcset"))
             .unwrap_or("image");
-        let short: String = name.chars().take(80).collect();
+        let mut short: String = name.chars().take(80).collect();
+        if short.len() < name.len() {
+            short.push('…');
+        }
         if attr(&image, "alt").is_none() && !exempt_from_alt(&image) {
             emitter.emit(
                 "image-alt",
@@ -484,7 +441,7 @@ pub(crate) fn audit_dir(
     mount: &str,
     display_root: &Path,
     config: &StaticConfig,
-) -> Result<Vec<Diagnostic>> {
+) -> Result<(usize, Vec<Diagnostic>)> {
     let skip = excludes(config)?;
     let mut files: Vec<PathBuf> = ignore::WalkBuilder::new(site)
         .standard_filters(false)
@@ -504,7 +461,13 @@ pub(crate) fn audit_dir(
         .par_iter()
         .map(|page| audit_file(site, mount, page, display_root, config))
         .collect::<Result<_>>()?;
-    Ok(found.concat())
+    let pages = files.iter().filter(|file| is_html(file)).count();
+    Ok((pages, found.concat()))
+}
+
+fn is_html(path: &Path) -> bool {
+    path.extension()
+        .is_some_and(|e| e.eq_ignore_ascii_case("html") || e.eq_ignore_ascii_case("htm"))
 }
 
 fn audit_file(
@@ -520,11 +483,8 @@ fn audit_file(
         .to_string_lossy()
         .replace('\\', "/");
     let bytes = std::fs::metadata(page)?.len();
-    let is_html = page
-        .extension()
-        .is_some_and(|e| e.eq_ignore_ascii_case("html") || e.eq_ignore_ascii_case("htm"));
-    if is_html {
-        let source = String::from_utf8_lossy(&std::fs::read(page)?).into_owned();
+    if is_html(page) {
+        let source = markup::decoded(&std::fs::read(page)?);
         let resolve = |reference: &str| {
             local_target(site, mount, page, reference)
                 .and_then(|target| std::fs::metadata(target).ok())
@@ -633,5 +593,11 @@ mod tests {
         let source = "<img>\n<!--\n<img>\n-->\n<script>let a = '<img>';\n</script>\n<IMG src=x>";
         assert_eq!(tag_lines(source, "img"), vec![1, 7], "lines");
         assert_eq!(tag_lines(source, "script"), vec![5], "script");
+        let open = "<script>".repeat(100_000);
+        assert_eq!(
+            tag_lines(&open, "script").len(),
+            1,
+            "an open script is the rest"
+        );
     }
 }
