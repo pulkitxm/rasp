@@ -5698,6 +5698,17 @@ x = a ? b : /** @type {T} */
  (e);
 ";
 
+const IGNORED_JSX_BEHIND_KEYWORDS: &str =
+    "function f() { return /* prettier-ignore */ <a   b = \"1\"/>; }
+function f() { return /* prettier-ignore */ <a
+ b = \"1\"/>; }
+function* f() { yield /* prettier-ignore */ <a   b = \"1\"/>; }
+function f() { throw /* prettier-ignore */ <a   b = \"1\"/>; }
+function f() { return /* c */ <a   b = \"1\"/>; }
+function f() { return ( // prettier-ignore
+<a   b = \"1\"/>); }
+";
+
 const SHORT_CHAINS: &str = "res.status(401).json({ aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa: 1, bbbbbbbbbbbbbbbbbbbbbbbbbbbbbb: 2 });
 const a = { b: jest.fn().mockReturnValue({ aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa: () => 1, bbbbbbbbbbbbbbbbbbbb: 2 }) };
 this.a(1).json({ aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa: 1, bbbbbbbbbbbbbbbbbbbbbbbbbbbbbb: 2 });
@@ -7367,6 +7378,11 @@ fn a_line_comment_in_front_of_a_body_goes_behind_javascript_directives() {
 #[test]
 fn a_comment_behind_jsx_stays_in_front_of_the_colon() {
     assert_matches_prettier("a.jsx", COMMENTS_BEHIND_JSX_IN_CONDITIONALS);
+}
+
+#[test]
+fn ignored_jsx_behind_return_throw_or_yield_gets_parentheses() {
+    assert_matches_prettier("a.jsx", IGNORED_JSX_BEHIND_KEYWORDS);
 }
 
 fn assert_keeps(name: &str, source: &str) {

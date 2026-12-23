@@ -149,7 +149,15 @@ impl<'a> Format<'a, JsFormatContext<'a>> for FormatAdjacentArgument<'a, '_> {
     fn fmt(&self, f: &mut JsFormatter<'_, 'a>) {
         let argument = self.0;
 
-        if !argument.is_jsx() && has_argument_leading_comments(argument, f) {
+        // JSX brings its own parentheses, which stay away from ignored code
+        let needs_parentheses = if argument.is_jsx() {
+            let comments = f.comments().comments_before(argument.span().start);
+            !comments.iter().any(Comment::followed_by_newline)
+                && comments.iter().any(|comment| f.comments().is_suppression_comment(comment))
+        } else {
+            has_argument_leading_comments(argument, f)
+        };
+        if needs_parentheses {
             write!(f, [token("("), &block_indent(&argument), token(")")]);
         } else if is_cast_target(argument.span(), f) {
             write!(f, argument);
