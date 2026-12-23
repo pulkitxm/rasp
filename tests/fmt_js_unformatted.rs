@@ -2671,6 +2671,82 @@ x = `${a
 .b}`;
 ";
 
+const COMMENTS_IN_AN_OPTIONAL_CHAIN: &str = "x = !a
+// c
+?.b;
+(a
+// c
+?.b)();
+new (a
+// c
+?.b)();
+x = (a
+// c
+?.b).d;
+(/* c */ a?.b)();
+(// c
+a?.b)();
+(/* c */ a?.b).d();
+x = !(// c
+a?.b);
+x = !(/* c */ a?.b);
+x = !(// c
+a?.b());
+x = !(/* c */ a?.());
+(/* c */ a?.()).b;
+(/* c */ a?.b).c;
+(a?.b /* c */).c;
+(a?.b // c
+).c;
+new (/* c */ a?.b)();
+(/* c */ a?.b)`c`;
+class A extends (/* c */ a?.b) {}
+(/* c */ a?.b)!.c;
+(
+// c
+a?.b).c;
+f((/* c */ a?.b).c);
+x = (/* c */ a?.b)();
+await (/* c */ a?.b);
+() => ({}
+// c
+.b);
+new (a()
+// c
+.b)();
+x = (/* a */ /* c */ a?.b).c;
+/* z */ (/* c */ a?.b).c;
+";
+
+const COMMENTS_IN_AN_OPTIONAL_CHAIN_IN_JS: &str = "x = !(// c
+a?.b);
+x = !(a?.b // c
+);
+x = !(a?.b /* c */);
+x = !(/* c */ a?.b);
+x = !a
+/* c */
+?.b;
+x = !(// c
+a?.b());
+x = !(/* c */ a?.());
+(a?.b /* c */).c;
+(a?.b // c
+).c;
+new (/* c */ a?.b)();
+class A extends (/* c */ a?.b) {}
+f((/* c */ a?.b).c);
+x = (/* c */ a?.b)();
+await (/* c */ a?.b);
+() => ({}
+// c
+.b);
+new (a()
+// c
+.b)();
+x = (/* a */ /* c */ a?.b).c;
+";
+
 const SHORT_CHAINS: &str = "res.status(401).json({ aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa: 1, bbbbbbbbbbbbbbbbbbbbbbbbbbbbbb: 2 });
 const a = { b: jest.fn().mockReturnValue({ aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa: () => 1, bbbbbbbbbbbbbbbbbbbb: 2 }) };
 this.a(1).json({ aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa: 1, bbbbbbbbbbbbbbbbbbbbbbbbbbbbbb: 2 });
@@ -3632,6 +3708,16 @@ fn comments_in_front_of_a_nullable_type_stay_out_of_its_parentheses() {
 #[test]
 fn several_comments_around_the_object_of_a_member_keep_their_order() {
     assert_matches_prettier("a.ts", COMMENTS_ABOVE_A_MEMBER_IN_ORDER);
+}
+
+#[test]
+fn comments_stay_in_the_parentheses_of_an_optional_chain() {
+    assert_matches_prettier("a.ts", COMMENTS_IN_AN_OPTIONAL_CHAIN);
+}
+
+#[test]
+fn comments_leave_the_parentheses_of_an_optional_chain_in_javascript() {
+    assert_matches_prettier("a.js", COMMENTS_IN_AN_OPTIONAL_CHAIN_IN_JS);
 }
 
 fn assert_keeps(name: &str, source: &str) {

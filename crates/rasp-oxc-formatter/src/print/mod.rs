@@ -342,6 +342,12 @@ pub fn unary_argument_takes_comment_parens(
 ) -> bool {
     let unary_span = unary.span();
     let argument_span = unary.argument.span();
+    // Prettier attaches no comment to it, only to the expression in it
+    if f.context().source_type().is_typescript()
+        && matches!(unary.argument, Expression::ChainExpression(_))
+    {
+        return false;
+    }
     let comments = f.comments();
     comments.has_any_comment_in_range(unary_span.start, argument_span.start)
         || comments.has_any_comment_in_range(argument_span.end, unary_span.end)

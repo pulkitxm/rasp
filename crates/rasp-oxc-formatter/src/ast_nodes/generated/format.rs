@@ -2521,6 +2521,15 @@ impl<'a> Format<'a, JsFormatContext<'a>> for AstNode<'_, 'a, ChainExpression<'a>
             return;
         }
         let needs_parentheses = self.needs_parentheses(f);
+        if needs_parentheses && f.context().source_type().is_typescript() {
+            // Prettier attaches comments to the expression in it, so they stay in the parentheses
+            "(".fmt(f);
+            self.format_leading_comments(f);
+            self.write(f);
+            self.format_trailing_comments(f);
+            ")".fmt(f);
+            return;
+        }
         format_leading_comments_and_open_paren(
             self.span(),
             self.leading_comments_start(),
