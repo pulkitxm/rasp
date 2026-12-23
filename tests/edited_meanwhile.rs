@@ -97,10 +97,10 @@ impl Project {
     fn run(&self, case: &Case, during: Option<&dyn Fn(&Path)>) -> Output {
         let file = self.file(case);
         let root = self.dir.path().join("project");
-        match during {
-            Some(during) => pause::rasp(&root, case.args, Some(&|| during(&file))),
-            None => pause::rasp(&root, case.args, None),
-        }
+        let Some(during) = during else {
+            return pause::rasp(&root, case.args, None);
+        };
+        pause::rasp(&root, case.args, Some(&|| during(&file)))
     }
 
     fn names(&self) -> Vec<String> {

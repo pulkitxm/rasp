@@ -149,3 +149,48 @@ fn a_byte_order_mark_does_not_stop_a_change_and_stays() {
         assert!(text.starts_with('\u{feff}'), "{said}");
     }
 }
+
+#[cfg(unix)]
+#[test]
+fn an_edit_while_clippy_runs_survives_its_fixes() {
+    use std::os::unix::fs::PermissionsExt as _;
+
+    for (run, edit) in [
+        (1, "pub fn mine() -> u8 {\n    1\n}\n"),
+        (2, "pub fn mine( {\n"),
+    ] {
+        let dir = project(&[
+            (
+                "Cargo.toml",
+                "[package]\nname = \"shop\"\nversion = \"0.1.0\"\nedition = \"2021\"\n",
+            ),
+            (
+                "src/lib.rs",
+                "pub fn a(x: &String) -> bool {\n    let y = x.len() == 0;\n    return y;\n}\n",
+            ),
+            ("edit.txt", edit),
+        ]);
+        let cargo = dir.path().join("cargo.sh");
+        let script = format!(
+            "#!/bin/sh\ncase \" $* \" in *\" clippy \"*) ;; *) exec cargo \"$@\" ;; esac\necho >> {root}/runs\n[ \"$(wc -l < {root}/runs)\" -eq 2 ] && [ {run} = 2 ] && cp {root}/edit.txt {root}/src/lib.rs\ncargo \"$@\"\nended=$?\n[ {run} = 1 ] && cp {root}/edit.txt {root}/src/lib.rs\nexit $ended\n",
+            root = dir.path().display()
+        );
+        fs::write(&cargo, script).unwrap();
+        fs::set_permissions(&cargo, fs::Permissions::from_mode(0o755)).unwrap();
+        let output = Command::new(env!("CARGO_BIN_EXE_rasp"))
+            .args(["lint", "--fix", "."])
+            .current_dir(dir.path())
+            .env("RASP_CARGO", &cargo)
+            .env("RASP_CACHE_DIR", dir.path().join("cache"))
+            .env("NO_COLOR", "1")
+            .env_remove("CARGO_TARGET_DIR")
+            .output()
+            .unwrap();
+        let said = format!("run {run}: {}", said(&output));
+        assert!(dir.path().join("runs").exists(), "{said}");
+        let text = fs::read_to_string(dir.path().join("src/lib.rs")).unwrap();
+        assert_eq!(text, edit, "{said}");
+        assert!(!output.status.success(), "{said}");
+        assert!(said.contains("src/lib.rs changed while"), "{said}");
+    }
+}

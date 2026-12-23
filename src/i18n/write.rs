@@ -92,7 +92,7 @@ pub(crate) fn apply(
         .then(|| std::fs::read(path))
         .transpose()
         .with_context(|| format!("cannot read {}", path.display()))?;
-    let existing = read.as_deref().map(formats::decode).unwrap_or_default();
+    let existing = read.as_deref().map_or_default(formats::decode);
     let updated = match kind {
         Kind::Json | Kind::Arb => json(&existing, kind, locale, separator, additions)?,
         Kind::Yaml => yaml(&existing, locale, separator, additions)?,
@@ -104,6 +104,15 @@ pub(crate) fn apply(
             let source = units_from.map(formats::read_text).transpose()?;
             xliff(&existing, additions, source.as_deref())?
         }
+    };
+    let mark = "\u{feff}";
+    let is_marked = read
+        .as_ref()
+        .is_some_and(|read| read.starts_with(mark.as_bytes()));
+    let updated = if is_marked && !updated.starts_with(mark) {
+        [mark, &updated].concat()
+    } else {
+        updated
     };
     if let Some(parent) = path.parent() {
         std::fs::create_dir_all(parent)

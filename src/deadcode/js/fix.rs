@@ -10,6 +10,8 @@ use anyhow::{Context as _, Result, bail};
 
 use super::super::report::{Issue, Kind};
 
+type Export<'a> = ((u32, u32), &'a str);
+
 #[derive(Debug, Clone)]
 pub(crate) struct Removal {
     pub(crate) path: PathBuf,
@@ -56,7 +58,7 @@ impl Plan {
             ..Applied::default()
         };
         if wants("exports") || wants("types") {
-            let mut by_file: BTreeMap<&PathBuf, BTreeSet<((u32, u32), &str)>> = BTreeMap::new();
+            let mut by_file: BTreeMap<&PathBuf, BTreeSet<Export<'_>>> = BTreeMap::new();
             for removal in &self.exports {
                 let key = match removal.kind {
                     Kind::Types | Kind::NsTypes => "types",
