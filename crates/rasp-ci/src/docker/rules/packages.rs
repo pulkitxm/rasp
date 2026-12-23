@@ -1,4 +1,5 @@
-use super::super::script::{BACKTICK_TEXT, Command};
+use super::super::script::{COMPUTED, Command};
+use super::options::DNF_VALUES;
 use super::{Reports, RunStep, Sources, has_extension};
 use regex::Regex;
 use std::sync::LazyLock;
@@ -10,31 +11,6 @@ static DNF_VERSION: LazyLock<Option<Regex>> =
 
 const KNOWN: &str = "1\u{1}";
 const DNF: [&str; 2] = ["dnf", "microdnf"];
-const DNF_VALUES: [&str; 23] = [
-    "R",
-    "c",
-    "comment",
-    "config",
-    "d",
-    "debuglevel",
-    "destdir",
-    "disableplugin",
-    "disablerepo",
-    "downloaddir",
-    "e",
-    "enablerepo",
-    "errorlevel",
-    "exclude",
-    "forcearch",
-    "installroot",
-    "randomwait",
-    "releasever",
-    "repo",
-    "repofrompath",
-    "repoid",
-    "setopt",
-    "x",
-];
 
 pub(super) fn check(sources: &Sources<'_>, reports: &mut Reports) {
     sources.report_commands(reports, "DL3008", |command| {
@@ -244,7 +220,7 @@ fn versioned(
         .filter(|word| *word != "install")
         .all(|package| {
             let package = with_known(package, known);
-            !package.contains(BACKTICK_TEXT)
+            !package.contains(COMPUTED)
                 && version
                     .as_ref()
                     .is_some_and(|version| version.is_match(&package))

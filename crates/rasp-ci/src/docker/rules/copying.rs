@@ -2,31 +2,9 @@ use super::super::ast::{Kind, Transfer};
 use super::super::script::Command;
 use super::{Reports, Sources, unquoted, values};
 
-const LOCAL_ARCHIVES: [&str; 11] = [
-    ".tar", ".tar.gz", ".tgz", ".tar.xz", ".txz", ".tar.bz2", ".gz", ".bz2", ".xz", ".lzma", ".Z",
-];
-
-pub(super) const ARCHIVES: [&str; 20] = [
-    ".tar",
-    ".gz",
-    ".tgz",
-    ".taz.gz",
-    ".bz2",
-    ".tbz",
-    ".tbz2",
-    ".tb2",
-    ".xz",
-    ".txz",
-    ".lzma",
-    ".tlz",
-    ".lz",
-    ".Z",
-    ".tZ",
-    ".tpz",
-    ".tar.gz",
-    ".tar.xz",
-    ".tar.lzma",
-    ".tar.Z",
+const ARCHIVES: [&str; 15] = [
+    ".Z", ".bz2", ".gz", ".lz", ".lzma", ".tZ", ".tar", ".tb2", ".tbz", ".tbz2", ".tgz", ".tlz",
+    ".tpz", ".txz", ".xz",
 ];
 
 pub(super) fn check(sources: &Sources<'_>, reports: &mut Reports) {
@@ -73,9 +51,7 @@ pub(super) fn check(sources: &Sources<'_>, reports: &mut Reports) {
 }
 
 fn fits_add(source: &str) -> bool {
-    source.starts_with("http://")
-        || source.starts_with("https://")
-        || ARCHIVES.iter().any(|extension| source.ends_with(extension))
+    source.starts_with("http://") || source.starts_with("https://") || is_archive(source)
 }
 
 fn copy_rules(copy: &Transfer, workdir: bool) -> Vec<&'static str> {
@@ -126,13 +102,13 @@ fn from_rule(sources: &Sources<'_>, index: usize, from: &str) -> Option<&'static
 
 fn extracted_later(sources: &Sources<'_>, index: usize, copy: &Transfer) -> bool {
     let target = unquoted(&copy.target);
-    let names: Vec<&str> = if is_local_archive(target) {
+    let names: Vec<&str> = if is_archive(target) {
         vec![base_name(target)]
     } else {
         copy.sources
             .iter()
             .map(|source| unquoted(source))
-            .filter(|source| is_local_archive(source))
+            .filter(|source| is_archive(source))
             .map(base_name)
             .collect()
     };
@@ -140,7 +116,7 @@ fn extracted_later(sources: &Sources<'_>, index: usize, copy: &Transfer) -> bool
         || !copy
             .sources
             .iter()
-            .any(|source| is_local_archive(unquoted(source)))
+            .any(|source| is_archive(unquoted(source)))
     {
         return false;
     }
@@ -162,10 +138,8 @@ fn extracted_later(sources: &Sources<'_>, index: usize, copy: &Transfer) -> bool
         })
 }
 
-fn is_local_archive(path: &str) -> bool {
-    LOCAL_ARCHIVES
-        .iter()
-        .any(|extension| path.ends_with(extension))
+fn is_archive(path: &str) -> bool {
+    ARCHIVES.iter().any(|extension| path.ends_with(extension))
 }
 
 fn base_name(path: &str) -> &str {
@@ -174,12 +148,12 @@ fn base_name(path: &str) -> &str {
 
 fn extracts(command: &Command) -> bool {
     command.is(&[
-        "gunzip",
         "bunzip2",
-        "unxz",
-        "unlzma",
+        "gunzip",
         "uncompress",
-        "zcat",
+        "unlzma",
+        "unxz",
         "unzip",
+        "zcat",
     ]) || command.is(&["tar"]) && command.has_flag(&["x", "extract", "get"])
 }

@@ -1,6 +1,6 @@
 use super::{Halt, Reader, Step, Word};
 
-pub(in super::super) const BACKTICK_TEXT: &str = "??????";
+pub(in super::super) const COMPUTED: char = '\u{2}';
 
 const fn is_special(character: char) -> bool {
     matches!(character, '@' | '*' | '#' | '?' | '-' | '$' | '!')
@@ -11,7 +11,7 @@ impl Reader<'_> {
         let literal = word.literal;
         word.literal = false;
         if self.peek() == Some('`') {
-            word.text.push_str(BACKTICK_TEXT);
+            word.text.push(COMPUTED);
             return self.nested(Self::backticks);
         }
         self.advance(1);
@@ -111,7 +111,7 @@ impl Reader<'_> {
 
     fn arithmetic_or_command(&mut self, word: &mut Word) -> Step<()> {
         if self.arithmetic()? {
-            word.text.push_str(BACKTICK_TEXT);
+            word.text.push(COMPUTED);
             return Ok(());
         }
         self.advance(1);

@@ -21,8 +21,8 @@ const PROXIES: [&str; 8] = [
     "no_proxy",
 ];
 const EXCLUDED: &[u32] = &[1090, 1091, 2096, 2187];
-const FOREIGN: [&str; 3] = ["pwsh", "powershell", "cmd"];
-const SHELLS: [&str; 5] = ["sh", "bash", "ksh", "dash", "ash"];
+const FOREIGN: [&str; 3] = ["cmd", "powershell", "pwsh"];
+const SHELLS: [&str; 5] = ["ash", "bash", "dash", "ksh", "sh"];
 const KNOWN_SHEBANGS: [&str; 6] = [
     "/bin/sh",
     "/bin/bash",

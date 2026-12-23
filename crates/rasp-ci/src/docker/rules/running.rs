@@ -1,10 +1,10 @@
 use super::super::ast::Kind;
-use super::super::script::Command;
+use super::super::script::{COMPUTED, Command};
 use super::pipefail::{ShellOptions, guards_itself, shell_options};
 use super::{Reports, RunStep, Sources};
 
 const POINTLESS: [&str; 9] = [
-    "top", "ssh", "vim", "shutdown", "service", "ps", "free", "kill", "mount",
+    "free", "kill", "mount", "ps", "service", "shutdown", "ssh", "top", "vim",
 ];
 
 pub(super) fn check(sources: &Sources<'_>, reports: &mut Reports) {
@@ -30,7 +30,9 @@ fn high_user_id(command: &Command) -> bool {
     let mut words = command.arguments.iter();
     while let Some(word) = words.next() {
         if super::is_flag(word) && !word.starts_with("--") && word.contains('u') {
-            return words.next().is_some_and(|id| id.chars().count() > 5);
+            return words
+                .next()
+                .is_some_and(|id| id.contains(COMPUTED) || id.chars().count() > 5);
         }
     }
     false
@@ -38,14 +40,14 @@ fn high_user_id(command: &Command) -> bool {
 
 fn noisy_wget(command: &Command) -> bool {
     const QUIET: [&str; 8] = [
-        "q",
-        "o",
         "a",
-        "quiet",
-        "no-verbose",
-        "progress",
-        "output-file",
         "append-output",
+        "no-verbose",
+        "o",
+        "output-file",
+        "progress",
+        "q",
+        "quiet",
     ];
     command.is(&["wget"]) && !command.has_flag(&QUIET) && !command.has("-nv")
 }

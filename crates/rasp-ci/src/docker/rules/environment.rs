@@ -3,13 +3,14 @@ use std::collections::{BTreeSet, HashMap, HashSet};
 use super::super::ast::{Instruction, Kind, Pair};
 use super::{Reports, Sources, unquoted, values};
 
-const SECRET_WORDS: [&str; 6] = [
+const SECRET_WORDS: [&str; 7] = [
+    "API_KEY",
     "PASSWORD",
+    "PRIVATEKEY",
+    "PRIVATE_KEY",
     "SECRET",
     "TOKEN",
-    "API_KEY",
-    "PRIVATE_KEY",
-    "PRIVATEKEY",
+    "USERNAME",
 ];
 
 pub(super) fn check(sources: &Sources<'_>, reports: &mut Reports) {
@@ -57,9 +58,7 @@ fn is_secret(name: &str) -> bool {
     if name.ends_with("_FILE") {
         return false;
     }
-    name == "AWS_ACCESS_KEY_ID"
-        || name.contains("USERNAME")
-        || SECRET_WORDS.iter().any(|word| name.contains(word))
+    name == "AWS_ACCESS_KEY_ID" || SECRET_WORDS.iter().any(|word| name.contains(word))
 }
 
 fn uses_itself(pairs: &[Pair], known: &HashSet<&str>) -> bool {

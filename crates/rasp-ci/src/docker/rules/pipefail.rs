@@ -10,7 +10,7 @@ pub(super) fn shell_options(arguments: &Arguments) -> ShellOptions {
     let text = arguments.joined();
     let words: Vec<&str> = text.split_whitespace().collect();
     let first = words.first().copied().unwrap_or_default();
-    let known = matches!(file_name(first), "bash" | "ash" | "zsh");
+    let known = matches!(file_name(first), "ash" | "bash" | "zsh");
     let pipefail = words
         .iter()
         .zip(words.iter().skip(1))
@@ -21,7 +21,7 @@ pub(super) fn shell_options(arguments: &Arguments) -> ShellOptions {
         });
     ShellOptions {
         pipefail: known && pipefail,
-        foreign: ["pwsh", "powershell", "cmd"]
+        foreign: ["cmd", "powershell", "pwsh"]
             .iter()
             .any(|name| text.starts_with(name)),
     }
@@ -30,7 +30,7 @@ pub(super) fn shell_options(arguments: &Arguments) -> ShellOptions {
 pub(super) fn guards_itself(script: &str) -> bool {
     let mut lines = script.lines().skip_while(|line| line.trim().is_empty());
     let shell = lines.next().unwrap_or_default().trim_end();
-    if !matches!(file_name(shell), "bash" | "zsh" | "ksh" | "ash") {
+    if !matches!(file_name(shell), "ash" | "bash" | "ksh" | "zsh") {
         return false;
     }
     let mut guarded = false;

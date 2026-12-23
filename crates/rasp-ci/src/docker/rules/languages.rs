@@ -1,37 +1,8 @@
 use super::super::ast::{Kind, Pair};
 use super::super::script::Command;
+use super::options::PIP_VALUES;
 use super::packages::keeps;
 use super::{Reports, Sources, has_extension, is_flag};
-
-const PIP_VALUES: [&str; 27] = [
-    "abi",
-    "b",
-    "build",
-    "e",
-    "editable",
-    "extra-index-url",
-    "f",
-    "find-links",
-    "i",
-    "index-url",
-    "implementation",
-    "no-binary",
-    "only-binary",
-    "platform",
-    "prefix",
-    "progress-bar",
-    "proxy",
-    "python",
-    "python-version",
-    "root",
-    "root-user-action",
-    "src",
-    "t",
-    "target",
-    "trusted-host",
-    "upgrade-strategy",
-    "c",
-];
 
 pub(super) fn check(sources: &Sources<'_>, reports: &mut Reports) {
     sources.report_commands(reports, "DL3013", |command| {
@@ -96,8 +67,8 @@ fn pip_pinned(install: &Command) -> bool {
 }
 
 fn pip_package_pinned(package: &str) -> bool {
-    const VERSIONS: [&str; 7] = ["==", ">=", "<=", ">", "<", "!=", "~="];
-    const SOURCES: [&str; 5] = ["git+", "hg+", "svn+", "bzr+", "git://"];
+    const VERSIONS: [&str; 5] = ["!=", "<", "==", ">", "~="];
+    const SOURCES: [&str; 5] = ["bzr+", "git+", "git://", "hg+", "svn+"];
     if SOURCES.iter().any(|source| package.starts_with(source)) {
         return package.contains('@');
     }
@@ -175,7 +146,7 @@ fn npm_pinned(command: &Command) -> bool {
     }
     words.into_iter().skip(1).all(|package| {
         const LOCAL: [&str; 4] = ["/", "./", "../", "~/"];
-        const ARCHIVES: [&str; 3] = [".tgz", ".tar.gz", ".tar"];
+        const ARCHIVES: [&str; 3] = [".tar", ".tar.gz", ".tgz"];
         if package.starts_with("git") && package.contains(':') {
             return package.contains('#');
         }

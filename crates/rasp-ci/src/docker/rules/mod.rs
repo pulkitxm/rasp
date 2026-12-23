@@ -4,6 +4,7 @@ mod environment;
 mod images;
 mod labels;
 mod languages;
+mod options;
 mod packages;
 mod pipefail;
 mod running;
