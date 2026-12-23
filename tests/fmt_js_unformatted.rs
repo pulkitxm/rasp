@@ -13,6 +13,13 @@ w = (( // four
 (0, a.b)(c, d) && e));
 ";
 
+const COMMENTS_IN_FRONT_OF_THE_DOT: &str = "const s = a().b(c)
+/**
+ * one
+ */ .e(100);
+a().b(c) /* two */ .e(100);
+";
+
 const COMMENTS_AROUND_A_SEPARATOR: &str = "a()
 /* one */
 // two
@@ -1427,6 +1434,11 @@ fn a_comment_behind_a_separator_passes_those_in_front_of_it() {
 #[test]
 fn a_comment_in_dropped_parentheses_behind_an_equals_sign_stays_on_its_line() {
     assert_matches_prettier("equals.js", COMMENTS_IN_PARENTHESES_BEHIND_AN_EQUALS_SIGN);
+}
+
+#[test]
+fn a_comment_on_a_new_line_in_front_of_a_dot_stays_there() {
+    assert_matches_prettier("dots.js", COMMENTS_IN_FRONT_OF_THE_DOT);
 }
 
 #[test]

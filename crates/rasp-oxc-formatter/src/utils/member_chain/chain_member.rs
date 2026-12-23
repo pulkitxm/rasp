@@ -144,8 +144,10 @@ fn write_member_lookup<'b, 'a, P: GetSpan>(
     AstNode<'b, 'a, P>: Format<'a, JsFormatContext<'a>>,
 {
     let property_start = property.span().start;
-    if f.comments().has_leading_own_line_comment(property_start) {
-        let comments = f.context().comments().comments_before(property_start);
+    let comments = f.context().comments().comments_before(property_start);
+    if comments.first().is_some_and(Comment::preceded_by_newline)
+        || f.comments().has_leading_own_line_comment(property_start)
+    {
         write!(f, FormatLeadingComments::Comments(comments));
     }
     write!(f, [optional.then_some("?"), ".", property]);
