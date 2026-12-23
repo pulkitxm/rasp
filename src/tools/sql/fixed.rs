@@ -16,7 +16,7 @@ use super::withheld::never_changes_case;
 pub(super) const UNPARSABLE: &str = "Unparsable section";
 const BYTE_ORDER_MARK: char = '\u{feff}';
 
-pub(super) enum Fixed {
+pub(super) enum Rewritten {
     Text(String),
     Unparsed(String),
     Refused(Difference),
@@ -178,7 +178,7 @@ impl Setup {
         Ok((linted?, trail))
     }
 
-    pub(super) fn fix(&self, path: &Path, source: &str) -> Result<Fixed> {
+    pub(super) fn fix(&self, path: &Path, source: &str) -> Result<Rewritten> {
         self.fix_with(path, source, |fixed| fixed)
     }
 
@@ -187,7 +187,7 @@ impl Setup {
         path: &Path,
         source: &str,
         change: impl FnOnce(String) -> String,
-    ) -> Result<Fixed> {
+    ) -> Result<Rewritten> {
         let text = source.strip_prefix(BYTE_ORDER_MARK).unwrap_or(source);
         let trail = Trail::new(
             text,
@@ -197,7 +197,7 @@ impl Setup {
         );
         let (file, trail) = self.run(path, text, Some(trail))?;
         if file.has_parse_or_templating_errors() {
-            return Ok(Fixed::Unparsed(self.unparsed(&file)));
+            return Ok(Rewritten::Unparsed(self.unparsed(&file)));
         }
         let ending = line_ending(text);
         let mut fixed = String::with_capacity(source.len());
@@ -215,16 +215,16 @@ impl Setup {
         fixed.push_str(text.get(at..).unwrap_or(""));
         let fixed = change(fixed);
         if fixed == text {
-            return Ok(Fixed::Text(source.to_owned()));
+            return Ok(Rewritten::Text(source.to_owned()));
         }
         let dialect = self.config.get_dialect();
         let explained = trail.map_or(Ok(()), |trail| trail.finish(&fixed, dialect));
         Ok(match explained {
             Ok(()) => {
                 let mark = source.get(..source.len() - text.len()).unwrap_or("");
-                Fixed::Text([mark, &fixed].concat())
+                Rewritten::Text([mark, &fixed].concat())
             }
-            Err(difference) => Fixed::Refused(difference),
+            Err(difference) => Rewritten::Refused(difference),
         })
     }
 }

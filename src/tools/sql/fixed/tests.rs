@@ -1,6 +1,6 @@
 use std::path::Path;
 
-use super::{Fixed, Setup, Use};
+use super::{Rewritten, Setup, Use};
 use crate::tools::sql::config::Settings;
 use sqruff_lib::core::config::Value;
 
@@ -15,15 +15,15 @@ fn setup(dialect: &str, rules: &str) -> std::sync::Arc<Setup> {
 
 fn written(dialect: &str, rules: &str, text: &str) -> String {
     match setup(dialect, rules).fix(Path::new("a.sql"), text).unwrap() {
-        Fixed::Text(fixed) => fixed,
-        Fixed::Unparsed(reason) => panic!("{text}: {reason}"),
-        Fixed::Refused(difference) => panic!("{text}: {difference}"),
+        Rewritten::Text(fixed) => fixed,
+        Rewritten::Unparsed(reason) => panic!("{text}: {reason}"),
+        Rewritten::Refused(difference) => panic!("{text}: {difference}"),
     }
 }
 
 fn is_refused(dialect: &str, rules: &str, text: &str, damaged: &str) -> bool {
     let fixed = setup(dialect, rules).fix_with(Path::new("a.sql"), text, |_| damaged.to_owned());
-    matches!(fixed.unwrap(), Fixed::Refused(_))
+    matches!(fixed.unwrap(), Rewritten::Refused(_))
 }
 
 struct Tampered {

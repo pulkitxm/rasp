@@ -6,10 +6,10 @@ use sqruff_lib::core::linter::discovery::{PathDiscoveryOptions, paths_from_path_
 use sqruff_lib::ignore::IgnoreFile;
 
 use self::config::settings;
-use self::fixed::{Fixed, Setup, UNPARSABLE, Use, same_code};
+use self::fixed::{Rewritten, Setup, UNPARSABLE, Use, same_code};
 use self::limits::Limits;
 use super::lint_cache::Linted;
-use super::{FileFailure, Found};
+use super::{Corrected, FileFailure, Fixed, Found};
 use crate::diagnostic::Severity;
 use crate::fmt::Left;
 
@@ -40,9 +40,9 @@ pub(crate) fn format(path: &Path, text: &str) -> Result<String> {
     let settings = settings(path)?;
     Limits::new(&settings)?.require(text)?;
     match Setup::of(settings, text, Use::Format)?.fix(path, text)? {
-        Fixed::Text(fixed) => Ok(fixed),
-        Fixed::Unparsed(reason) => Err(Left(reason).into()),
-        Fixed::Refused(difference) => Err(refused(&difference)),
+        Rewritten::Text(fixed) => Ok(fixed),
+        Rewritten::Unparsed(reason) => Err(Left(reason).into()),
+        Rewritten::Refused(difference) => Err(refused(&difference)),
     }
 }
 
@@ -149,48 +149,43 @@ fn ignored(root: &Path, ignore: &IgnoreFile, file: &Path) -> bool {
     paths_from_path_with_options(file.to_path_buf(), options).is_empty()
 }
 
-pub(crate) fn fix(files: &[PathBuf]) -> Result<(usize, Vec<anyhow::Error>)> {
-    if files.is_empty() {
-        return Ok((0, Vec::new()));
-    }
-    crate::fmt::on_large_stack(|| fix_files(files))
+pub(crate) fn fix(root: &Path, files: &[PathBuf]) -> Fixed {
+    crate::fmt::on_large_stack(|| fix_files(root, files)).unwrap_or_else(|error| Err(error).into())
 }
 
-fn fix_files(files: &[PathBuf]) -> (usize, Vec<anyhow::Error>) {
+fn fix_files(root: &Path, files: &[PathBuf]) -> Fixed {
     quiet();
-    let mut fixed = 0;
-    let mut refused = Vec::new();
+    let mut fixed = Fixed::default();
     for file in files {
         let Ok(text) = std::fs::read_to_string(file) else {
             continue;
         };
         match fix_file(file, &text) {
-            Ok(Fixed::Text(updated)) if updated != text => {
-                match crate::engine::overwrite(file, &text, &updated) {
-                    Ok(()) => fixed += 1,
-                    Err(error) => crate::skipped::report(file, &format!("{error:#}")),
-                }
-            }
-            Ok(Fixed::Text(_)) => {}
-            Ok(Fixed::Unparsed(reason)) => {
+            Ok(Rewritten::Text(after)) => fixed.save([Corrected {
+                path: file.clone(),
+                before: text.into_bytes(),
+                after: after.into_bytes(),
+            }]),
+            Ok(Rewritten::Unparsed(reason)) => {
                 crate::skipped::report(file, &format!("it {reason}"));
             }
-            Ok(Fixed::Refused(difference)) => {
-                refused.push(anyhow::Error::new(RefusedFix {
-                    path: crate::skipped::shown(file),
-                    difference: difference.to_string(),
-                }));
+            Ok(Rewritten::Refused(difference)) => fixed.fail(RefusedFix {
+                path: crate::skipped::shown(file),
+                difference: difference.to_string(),
+            }),
+            Err(error) => {
+                let path = crate::engine::relative(root, file);
+                fixed.fail(error.context(format!("cannot fix {path}")));
             }
-            Err(error) => crate::skipped::report(file, &format!("{error:#}")),
         }
     }
-    (fixed, refused)
+    fixed
 }
 
-fn fix_file(file: &Path, text: &str) -> Result<Fixed> {
+fn fix_file(file: &Path, text: &str) -> Result<Rewritten> {
     let settings = settings(file)?;
     if Limits::new(&settings)?.require(text).is_err() {
-        return Ok(Fixed::Text(text.to_owned()));
+        return Ok(Rewritten::Text(text.to_owned()));
     }
     Setup::of(settings, text, Use::Fix)?.fix(file, text)
 }
