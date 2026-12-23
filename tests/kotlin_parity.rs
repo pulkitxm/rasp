@@ -1,6 +1,7 @@
 use std::collections::{BTreeMap, BTreeSet};
+use std::io::Write as _;
 use std::path::{Path, PathBuf};
-use std::process::Command;
+use std::process::{Command, Stdio};
 
 fn official() -> Option<(PathBuf, PathBuf)> {
     if let (Some(java), Some(jar)) = (
@@ -61,15 +62,26 @@ fn ktlint_on<'a>(
     args: &[&str],
     files: impl Iterator<Item = &'a str>,
 ) -> std::process::Output {
-    Command::new(java)
+    let mut child = Command::new(java)
         .args(["-Xlog:disable", "-Xlog:all=warning:stderr"])
         .arg("-jar")
         .arg(jar)
         .args(args)
-        .args(files)
+        .arg("--patterns-from-stdin")
         .current_dir(root)
-        .output()
-        .unwrap()
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let patterns = files.fold(String::new(), |patterns, file| patterns + file + "\0");
+    let mut stdin = child.stdin.take().unwrap();
+    std::thread::scope(|scope| {
+        let writer = scope.spawn(move || stdin.write_all(patterns.as_bytes()).unwrap());
+        let output = child.wait_with_output().unwrap();
+        writer.join().unwrap();
+        output
+    })
 }
 
 fn ktlint_findings(java: &Path, jar: &Path, root: &Path) -> BTreeSet<Key> {
@@ -895,8 +907,8 @@ fn stdin_keeps_a_leading_bar_in_a_when_branch() {
         .args(["fmt", "--stdin-filepath", "src/main/kotlin/Operator.kt"])
         .env("RASP_NO_CACHE", "1")
         .current_dir(&root)
-        .stdin(std::process::Stdio::piped())
-        .stdout(std::process::Stdio::piped())
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
         .spawn()
         .unwrap();
     std::io::Write::write_all(
