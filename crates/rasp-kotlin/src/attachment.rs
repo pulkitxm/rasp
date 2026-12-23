@@ -29,15 +29,17 @@ pub struct Place {
     pub neighbour: Option<Node>,
     is_before_brace: bool,
     is_behind_brace: bool,
+    pub is_before_blank_line: bool,
 }
 
 impl Place {
     pub fn is_kept(self, other: Self) -> bool {
-        let enters_body = self.is_before_brace
-            && !self.is_behind_brace
-            && other.is_behind_brace
-            && other.line == Some(Line::Own);
+        let is_in_body = |place: Self| place.is_behind_brace && place.line == Some(Line::Own);
+        let is_before_body = |place: Self| place.is_before_brace && !place.is_behind_brace;
+        let enters_body = is_before_body(self) && is_in_body(other);
+        let leaves_body = is_in_body(self) && is_before_body(other);
         !enters_body
+            && !leaves_body
             && match (self.side, self.line, other.side, other.line) {
                 (Some(side), _, Some(other), _) => side == other,
                 (Some(Side::ItemBefore), _, None, Some(line)) => line == Line::Shared,
@@ -116,19 +118,44 @@ pub fn is_beside_comment(tree: &Tree, list: Node) -> bool {
 pub fn is_around_comment(tree: &Tree, list: Node) -> bool {
     let first = tree.first_child_leaf_or_self(list);
     is_beside_comment(tree, list)
-        || is_before_comment(tree, list, |_| true)
+        || is_before_own_body(tree, list) && is_before_comment(tree, list, |_| true)
         || tree
             .leaves_before(first)
             .find(|leaf| !tree.is_white_space(*leaf))
             .is_some_and(|leaf| is_comment(tree, leaf))
 }
 
+fn is_before_own_body(tree: &Tree, list: Node) -> bool {
+    tree.next_code_sibling(list)
+        .is_some_and(|next| tree.kind(next) == CLASS_BODY)
+}
+
 pub fn is_import_near_comment(tree: &Tree, node: Node) -> bool {
-    is_beside_comment(tree, node)
-        || tree
-            .leaves_before(tree.first_child_leaf_or_self(node))
-            .find(|leaf| !tree.is_white_space(*leaf) || is_blank_line(tree, *leaf))
-            .is_some_and(|leaf| is_comment(tree, leaf))
+    is_beside_comment(tree, node) || is_behind_own_comment(tree, node)
+}
+
+fn is_behind_own_comment(tree: &Tree, node: Node) -> bool {
+    let mut has_newline = false;
+    for leaf in tree.leaves_before(tree.first_child_leaf_or_self(node)) {
+        if !tree.is_white_space(leaf) {
+            return is_comment(tree, leaf) && (!has_newline || starts_line(tree, leaf));
+        }
+        if is_blank_line(tree, leaf) {
+            return false;
+        }
+        has_newline |= tree.has_line_break(leaf);
+    }
+    false
+}
+
+fn starts_line(tree: &Tree, comment: Node) -> bool {
+    tree.leaves_before(comment)
+        .find(|leaf| !tree.is_part_of_comment(*leaf) && !is_space_in_line(tree, *leaf))
+        .is_none_or(|leaf| tree.is_white_space(leaf))
+}
+
+fn is_space_in_line(tree: &Tree, leaf: Node) -> bool {
+    tree.is_white_space(leaf) && !tree.has_line_break(leaf)
 }
 
 pub fn is_blank_line(tree: &Tree, node: Node) -> bool {
@@ -166,6 +193,7 @@ pub fn find_places(tree: &Tree, comment: Node, places: &mut Places, budget: &mut
     let mut has_separator = false;
     let mut is_separator_apart = false;
     let mut next = None;
+    let mut before_blank_line = 0;
     let first = tree.first_child_leaf_or_self(tree.root());
     let leaves = tree.leaves_including_self(previous.unwrap_or(first));
     for leaf in leaves.skip(usize::from(previous.is_some())) {
@@ -195,6 +223,9 @@ pub fn find_places(tree: &Tree, comment: Node, places: &mut Places, budget: &mut
             has_separator = true;
         } else if tree.is_white_space(leaf) {
             has_newline |= tree.has_line_break(leaf);
+            if is_blank_line(tree, leaf) {
+                before_blank_line = comments.len();
+            }
         } else if !tree.is_empty(leaf) {
             next = Some(leaf);
             break;
@@ -207,7 +238,7 @@ pub fn find_places(tree: &Tree, comment: Node, places: &mut Places, budget: &mut
     }
     let is_between_items = previous.is_some_and(|leaf| ends_item(tree, leaf, budget));
     let is_brace = |leaf: Option<Node>| tree.is_kind(leaf, LBRACE);
-    places.extend(comments.into_iter().map(|found| {
+    places.extend(comments.into_iter().enumerate().map(|(index, found)| {
         let is_after = found.side.map_or_else(
             || found.line == Some(Line::Own),
             |side| side == Side::ItemAfter,
@@ -218,6 +249,7 @@ pub fn find_places(tree: &Tree, comment: Node, places: &mut Places, budget: &mut
             neighbour: if is_after { next } else { previous },
             is_before_brace: is_brace(next),
             is_behind_brace: is_brace(previous),
+            is_before_blank_line: index < before_blank_line,
         };
         (found.comment, place)
     }));

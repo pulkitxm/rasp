@@ -36,12 +36,11 @@ impl Rule for BlankLineBeforeImports {
         let Some(space) = space.filter(|space| newlines(tree, *space) == 1) else {
             return Ok(());
         };
-        emitter.hold(self.careful && tree.prev_code_leaf(space).is_none());
-        let fix = emitter.emit(
+        let fix = emitter.emit_unless(
+            self.careful && tree.prev_code_leaf(space).is_none(),
             tree.start(space) + 1,
             "Expected a blank line before the import(s)",
         );
-        emitter.hold(false);
         if fix {
             tree.replace_text_with(space, "\n\n");
         }

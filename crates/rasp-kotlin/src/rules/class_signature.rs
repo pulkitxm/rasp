@@ -136,9 +136,11 @@ fn move_super_type_call_first(
     else {
         return Ok(());
     };
-    emitter.hold(careful && is_around_comment(tree, list));
-    let fix = emitter.emit(tree.start(call), "Super type call must be first super type");
-    emitter.hold(false);
+    let fix = emitter.emit_unless(
+        careful && is_around_comment(tree, list),
+        tree.start(call),
+        "Super type call must be first super type",
+    );
     if !fix {
         return Ok(());
     }

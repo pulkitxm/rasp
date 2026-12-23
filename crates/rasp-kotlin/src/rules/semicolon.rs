@@ -172,9 +172,11 @@ impl Rule for SemicolonRule {
         } else if is_followed_on_same_line(tree, node)
             && !tree.is_white_space_with_newline(tree.prev_leaf(node))
         {
-            emitter.hold(self.careful && starts_trailing_comment(tree, tree.next_leaf(node)));
-            let fix = emitter.emit(tree.start(node) + 1, "Missing newline after ';'");
-            emitter.hold(false);
+            let fix = emitter.emit_unless(
+                self.careful && starts_trailing_comment(tree, tree.next_leaf(node)),
+                tree.start(node) + 1,
+                "Missing newline after ';'",
+            );
             if !fix {
                 return Ok(());
             }

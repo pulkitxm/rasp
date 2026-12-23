@@ -89,9 +89,11 @@ impl Rule for ModifierOrderRule {
             "Incorrect modifier order (should be '{}')",
             description(tree, &sorted)
         );
-        emitter.hold(self.careful && is_beside_comment(tree, node));
-        let fix = emitter.emit(tree.start(node), message);
-        emitter.hold(false);
+        let fix = emitter.emit_unless(
+            self.careful && is_beside_comment(tree, node),
+            tree.start(node),
+            message,
+        );
         if fix {
             for ((_, old), (_, new)) in modifiers.into_iter().zip(sorted) {
                 let new = tree.copy(new);

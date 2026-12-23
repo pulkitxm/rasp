@@ -2,9 +2,7 @@ use std::borrow::Cow;
 use std::collections::{HashMap, HashSet};
 use std::hash::{DefaultHasher, Hash, Hasher};
 
-use crate::attachment::{
-    Place, Places, comment_content, find_places, is_around_comment, is_blank_line,
-};
+use crate::attachment::{Place, Places, comment_content, find_places, is_around_comment};
 use crate::budget::{Budget, Limit};
 use crate::kind::{
     ANNOTATED_EXPRESSION, ANNOTATION, ANNOTATION_ENTRY, ANNOTATION_TARGET, BLOCK, BY_KEYWORD,
@@ -73,6 +71,7 @@ struct Meaning {
     owners: Vec<(Node, usize)>,
     disabled: HashMap<String, Vec<usize>>,
     repeated: Vec<(usize, usize)>,
+    super_types: Vec<SuperTypes>,
     budget: Budget,
 }
 
@@ -80,6 +79,11 @@ struct Part {
     child: Node,
     rank: (u8, u64),
     code: u64,
+}
+
+struct SuperTypes {
+    order: u64,
+    has_comment: bool,
 }
 
 #[derive(Default)]
@@ -400,8 +404,11 @@ impl Meaning {
                 continue;
             }
             let code = hash(code);
-            self.modifiers.end = self.leaves;
-            self.modifiers.last = code;
+            self.modifiers = Modifiers {
+                first,
+                end: self.leaves,
+                last: code,
+            };
             for comment in self.comments.iter_mut().skip(comment) {
                 let inside = comment.before.wrapping_sub(leaves);
                 comment.anchor = hash((code, comment.anchor, inside));
@@ -645,16 +652,26 @@ impl Meaning {
 
     fn super_types(&mut self, tree: &Tree, node: Node) {
         self.code.push(hash("SUPER_TYPE_LIST"));
-        let (calls, others): (Vec<Node>, Vec<Node>) = tree
+        let mut children: Vec<(usize, Node)> = tree.children(node).enumerate().collect();
+        if !tree
             .children(node)
-            .partition(|child| tree.kind(*child) == SUPER_TYPE_CALL_ENTRY);
-        if is_around_comment(tree, node) {
-            self.children(tree, node);
-        } else {
-            for child in calls.into_iter().chain(others) {
-                self.visit(tree, child);
+            .any(|child| COMMENTS.contains(tree.kind(child)))
+        {
+            children.sort_by_key(|(_, child)| tree.kind(*child) != SUPER_TYPE_CALL_ENTRY);
+        }
+        let mut order = Vec::new();
+        for (index, child) in children {
+            let first = self.code.len();
+            self.visit(tree, child);
+            if let Some(code) = self.code.get(first..).filter(|code| !code.is_empty()) {
+                order.push((index, hash(code)));
             }
         }
+        order.sort_unstable();
+        self.super_types.push(SuperTypes {
+            order: hash(order.into_iter().map(|(_, code)| code).collect::<Vec<_>>()),
+            has_comment: is_around_comment(tree, node),
+        });
         self.code.push(0);
     }
 
@@ -675,7 +692,7 @@ impl Meaning {
             let place = self.place(tree, node);
             let import = place
                 .neighbour
-                .filter(|_| !(place.is_on_own_line() && is_before_blank_line(tree, node)))
+                .filter(|_| !(place.is_on_own_line() && place.is_before_blank_line))
                 .and_then(|leaf| import_of(tree, leaf));
             let mut anchor = import.map_or(0, |import| hash(import_text(tree, import)));
             let mut before = self.leaves;
@@ -759,6 +776,7 @@ impl Meaning {
             + self.comments.capacity() * size_of::<Comment>()
             + self.places.capacity() * size_of::<(Node, Place)>()
             + self.suppressions.capacity() * size_of::<Suppression>()
+            + self.super_types.capacity() * size_of::<SuperTypes>()
     }
 
     fn visit(&mut self, tree: &Tree, node: Node) {
@@ -830,6 +848,7 @@ impl Meaning {
     }
 
     fn import(&mut self, tree: &Tree, node: Node) {
+        self.modifiers = Modifiers::default();
         let text = import_text(tree, node);
         for comment in tree
             .descendants(node)
@@ -856,12 +875,6 @@ impl Meaning {
         budget.check(meaning.memory())?;
         Ok(meaning)
     }
-}
-
-fn is_before_blank_line(tree: &Tree, comment: Node) -> bool {
-    tree.leaves(comment)
-        .take_while(|leaf| tree.is_white_space(*leaf) || tree.is_part_of_comment(*leaf))
-        .any(|leaf| is_blank_line(tree, leaf))
 }
 
 fn import_of(tree: &Tree, leaf: Node) -> Option<Node> {
@@ -1046,6 +1059,10 @@ pub fn difference(
     };
     if before.code != after.code {
         return Ok(Some("change what the code in this file does".into()));
+    }
+    let mut super_types = before.super_types.iter().zip(&after.super_types);
+    if super_types.any(|(before, after)| before.has_comment && before.order != after.order) {
+        return Ok(Some("move a comment of this file to other code".into()));
     }
     if !keeps_comments(&before.comments, &after.comments) {
         if changes_a_comment(&before.comments, &after.comments) {

@@ -4,6 +4,7 @@ use std::rc::Rc;
 use super::string_template_indent::{
     RAW_QUOTES, has_mixed_margin, has_newline_entry, is_blank, is_followed_by, split_margin,
 };
+use crate::attachment::is_blank_line;
 use crate::config::{CodeStyle, Config, Defaults, IndentConfig, IndentStyle};
 use crate::engine::{Emitter, Rule};
 use crate::ext::{Crash, Flow, OrCrash};
@@ -895,10 +896,6 @@ fn preceding_comments_and_white_space(tree: &Tree, node: Node) -> Node {
         from = leaf;
     }
     from
-}
-
-fn is_blank_line(tree: &Tree, node: Node) -> bool {
-    tree.is_white_space(node) && tree.leaf_text(node).matches('\n').nth(1).is_some()
 }
 
 fn comment_after_body_expression(tree: &Tree, function: Node) -> Option<Node> {

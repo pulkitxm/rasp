@@ -291,10 +291,11 @@ impl NoUnusedImportsRule {
     }
 
     fn reports(&self, tree: &Tree, directive: Node, emitter: &mut Emitter) -> bool {
-        emitter.hold(self.careful && is_import_near_comment(tree, directive));
-        let fix = emitter.emit(tree.start(directive), MESSAGE);
-        emitter.hold(false);
-        fix
+        emitter.emit_unless(
+            self.careful && is_import_near_comment(tree, directive),
+            tree.start(directive),
+            MESSAGE,
+        )
     }
 
     fn check_static_calls(&mut self, tree: &mut Tree, emitter: &mut Emitter) {

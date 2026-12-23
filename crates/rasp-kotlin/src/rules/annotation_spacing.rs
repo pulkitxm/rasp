@@ -118,12 +118,11 @@ fn move_comments(tree: &mut Tree, modifiers: Node, careful: bool, emitter: &mut 
         .filter(|node| is_comment_on_own_line(tree, *node))
         .collect();
     for comment in comments {
-        emitter.hold(careful && is_before_annotation(tree, modifiers, comment));
-        let fix = emitter.emit(
+        let fix = emitter.emit_unless(
+            careful && is_before_annotation(tree, modifiers, comment),
             tree.start(comment),
             "No comment(s) expected between annotation and the annotated construct",
         );
-        emitter.hold(false);
         if fix {
             if !(careful && remove_space_before_comment(tree, comment)) {
                 let space = tree

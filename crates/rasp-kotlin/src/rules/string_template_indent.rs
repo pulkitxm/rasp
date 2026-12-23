@@ -354,12 +354,11 @@ fn visit_trim_indent(tree: &mut Tree, node: Node, careful: bool, emitter: &mut E
     if allowed {
         return Ok(());
     }
-    emitter.hold(careful && starts_trailing_comment(tree, Some(next)));
-    let fix = emitter.emit(
+    let fix = emitter.emit_unless(
+        careful && starts_trailing_comment(tree, Some(next)),
         tree.start(next),
         "Expected newline after 'trimIndent' in a multiline string template",
     );
-    emitter.hold(false);
     if fix {
         let indent = tree.indent(parent.or_crash()?);
         tree.upsert_white_space_before(next, &indent);

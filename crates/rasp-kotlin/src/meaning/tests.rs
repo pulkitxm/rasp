@@ -621,9 +621,22 @@ fn a_comment_that_is_not_at_the_end_of_an_item_may_get_its_own_line() {
 #[test]
 fn a_super_type_does_not_pass_a_comment() {
     refused(
-        CODE,
+        MOVED,
         &[
             ("class A : B, C() /* x */\n", "class A : C(), B /* x */\n"),
+            (
+                "class A : /* b */ B, C() {\n}\n",
+                "class A : // b\n    C(),\n    B {\n}\n",
+            ),
+            (
+                "class A : B, C() // x\n{\n}\n",
+                "class A : C(), B { // x\n}\n",
+            ),
+        ],
+    );
+    refused(
+        CODE,
+        &[
             (
                 "class A :\n    B,\n    /* c */ C() {\n}\n",
                 "class A :\n    C(),\n    B {\n    // c\n}\n",
@@ -631,10 +644,6 @@ fn a_super_type_does_not_pass_a_comment() {
             (
                 "class A : B, /* c */ C() {\n}\n",
                 "class A :\n    C(),\n    B /* c */ {\n}\n",
-            ),
-            (
-                "class A : /* b */ B, C() {\n}\n",
-                "class A : // b\n    C(),\n    B {\n}\n",
             ),
         ],
     );
@@ -659,6 +668,10 @@ fn a_comment_does_not_go_into_the_body_below_it() {
             (
                 "class A : B() /* x */ {\n    val a = 1\n}\n",
                 "class A : B() {\n    // x\n    val a = 1\n}\n",
+            ),
+            (
+                "class A : B() {\n    // x\n    val a = 1\n}\n",
+                "class A : B() /* x */ {\n    val a = 1\n}\n",
             ),
         ],
     );
@@ -711,6 +724,10 @@ fn a_comment_stays_with_its_import() {
             (
                 "import a.A; /* b */ import a.B\n",
                 "import a.A // b\nimport a.B\n",
+            ),
+            (
+                "@file:X\n\nimport a.A // x\nimport a.B\n",
+                "@file:X\n\nimport a.A\nimport a.B // x\n",
             ),
         ],
     );

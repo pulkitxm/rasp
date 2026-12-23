@@ -454,7 +454,7 @@ fn words(text: &str) -> BTreeMap<&str, usize> {
             is_import = token.trim_start_matches(|c: char| c.is_ascii_digit()) == "import"
                 || is_import && !ends_line && is_in_path;
         }
-        if !token.starts_with(char::is_whitespace) {
+        if comment == Comment::None && token != "/" && !token.starts_with(char::is_whitespace) {
             last = token.trim_start_matches(|c: char| c.is_ascii_digit());
         }
         let is_label = after_return == ["return", "@"];
@@ -495,6 +495,7 @@ fn the_words_of_an_import_are_not_the_words_behind_it() {
     assert_eq!(count("import a.b in \nval c"), ["c", "in", "val"]);
     assert_eq!(count("import a.b in val c"), ["c", "in", "val"]);
     assert_eq!(count("import a.`b/*` val c"), ["c", "val"]);
+    assert!(words("import/*ktlint-enable*/ a./*ktlint-enable*/b\n").is_empty());
 }
 
 fn is_expected(failure: &Failure) -> bool {
@@ -549,8 +550,14 @@ fn problem(case: &Case, folder: &Path) -> Option<String> {
         }
     }
     let outside_names = |text: &str| {
-        let parts = text.lines().flat_map(|line| line.split('`').step_by(2));
-        parts.collect::<Vec<_>>().join("\n")
+        let without_names = |line: &str| {
+            let step = 1 + usize::from(line.contains("import"));
+            line.split('`').step_by(step).collect::<Vec<_>>().join(" ")
+        };
+        text.lines()
+            .map(without_names)
+            .collect::<Vec<_>>()
+            .join("\n")
     };
     if markers(source) != markers(&once)
         && markers(&outside_names(source)) != markers(&outside_names(&once))

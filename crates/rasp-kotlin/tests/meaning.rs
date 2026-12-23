@@ -598,3 +598,54 @@ fn a_comment_that_gets_its_own_line_gets_the_indent_of_that_line() {
         "fun f() {\n    foo(\n        a,\n        /* x\n        y */\n        b,\n    )\n}\n"
     );
 }
+
+#[test]
+fn a_comment_below_a_list_of_annotations_moves_above_all_of_them() {
+    for (source, start) in [
+        (
+            "@Foo\n@[Bar Baz]\n// c\nclass A {\n    val  a = 1\n}\n",
+            "// c\n@Foo\n",
+        ),
+        (
+            "class A {\n    @Foo\n    @field:[Bar Baz]\n    // c\n    val  a = 1\n}\n",
+            "class A {\n    // c\n    @Foo\n",
+        ),
+    ] {
+        let text = formatted_by_default(source);
+        assert!(text.starts_with(start), "{text}");
+        assert!(text.contains("val a = 1"), "{text}");
+    }
+}
+
+#[test]
+fn a_comment_of_the_next_class_does_not_hold_the_super_types() {
+    for comment in ["/** Docs of D. */", "// about D"] {
+        let text = formatted_by_default(&format!("class A : B, C()\n\n{comment}\nclass D\n"));
+        assert!(text.contains("C(),\n    B\n"), "{text}");
+    }
+    let config = Config::from_properties(
+        [(
+            "ktlint_standard_class-signature".to_owned(),
+            "disabled".to_owned(),
+        )]
+        .into(),
+    );
+    for comment in ["\n\n/** Docs of D. */", " // about A"] {
+        let source = format!("class A : B, C() {{\n}}{comment}\nclass D\n");
+        let text = format(&source, "A.kt", &config).unwrap();
+        assert!(!text.contains('{'), "{text}");
+        assert_eq!(format(&text, "A.kt", &config).unwrap(), text);
+    }
+}
+
+#[test]
+fn a_comment_behind_the_line_above_does_not_hold_an_import() {
+    assert_eq!(
+        formatted("import a.A // why A\nimport a.Unused\nimport b.D\n\nval x = A + D\n"),
+        "import a.A // why A\nimport b.D\n\nval x = A + D\n"
+    );
+    assert_eq!(
+        formatted("package p // about p\n\nimport b.C\nimport a.D\n\nval x = C + D\n"),
+        "package p // about p\n\nimport a.D\nimport b.C\n\nval x = C + D\n"
+    );
+}

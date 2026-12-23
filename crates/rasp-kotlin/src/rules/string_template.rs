@@ -98,12 +98,11 @@ impl StringTemplateRule {
         {
             return Ok(());
         }
-        emitter.hold(self.careful && !is_never_null(tree, receiver));
-        let fix = emitter.emit(
+        let fix = emitter.emit_unless(
+            self.careful && !is_never_null(tree, receiver),
             tree.start(dot),
             "Redundant '.toString()' call in string template",
         );
-        emitter.hold(false);
         if !fix {
             return Ok(());
         }

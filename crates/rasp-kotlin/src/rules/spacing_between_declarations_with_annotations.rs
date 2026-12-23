@@ -1,3 +1,4 @@
+use crate::attachment::is_blank_line;
 use crate::engine::{Emitter, Rule};
 use crate::ext::{Flow, OrCrash};
 use crate::kind::{
@@ -29,10 +30,6 @@ pub(super) fn is_declaration(tree: &Tree, node: Node) -> bool {
 
 fn is_declaration_or_accessor(tree: &Tree, node: Node) -> bool {
     is_declaration(tree, node) || tree.kind(node) == PROPERTY_ACCESSOR
-}
-
-fn is_blank_line(tree: &Tree, node: Node) -> bool {
-    tree.is_white_space(node) && tree.leaf_text(node).matches('\n').count() > 1
 }
 
 fn has_blank_line_before(tree: &Tree, node: Node, previous: Node) -> bool {

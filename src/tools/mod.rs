@@ -770,6 +770,12 @@ fn gather(
             Err(error) => errors.push((path, error)),
         }
     }
+    if let Some(missing) = errors
+        .iter()
+        .position(|(_, error)| error.is::<managed::NotInstalled>())
+    {
+        return Err(errors.swap_remove(missing).1);
+    }
     let is_stopped = errors.iter().any(|(_, error)| hit_a_limit(error));
     if !is_any_done && !is_stopped && !errors.is_empty() {
         return Err(errors.swap_remove(0).1);
@@ -1369,6 +1375,23 @@ pub(crate) fn init(root: &Path) -> Result<ExitCode> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_tool_missing_for_one_batch_fails_the_run() {
+        let missing = super::managed::NotInstalled {
+            tool: "mago",
+            version: "1",
+        };
+        let runs = [
+            ("a".to_owned(), Ok(super::lint_cache::Linted::default())),
+            (
+                "b".to_owned(),
+                Err(anyhow::anyhow!("no network").context(missing)),
+            ),
+        ];
+        let error = super::gather("mago", runs).map(|_| ()).unwrap_err();
+        assert!(error.is::<super::managed::NotInstalled>(), "{error:#}");
+    }
+
     #[test]
     fn bounded_runs_keep_order_cap_concurrency_and_keep_going_after_a_panic() {
         use std::sync::atomic::{AtomicUsize, Ordering};

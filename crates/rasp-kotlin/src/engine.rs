@@ -104,6 +104,19 @@ impl Emitter {
         self.held = held;
     }
 
+    #[must_use]
+    pub fn emit_unless(
+        &mut self,
+        held: bool,
+        offset: usize,
+        message: impl Into<Cow<'static, str>>,
+    ) -> bool {
+        self.held = held;
+        let fix = self.emit(offset, message);
+        self.held = false;
+        fix
+    }
+
     pub const fn is_fixing(&self) -> bool {
         self.autocorrect
     }
@@ -496,7 +509,10 @@ impl<'a> Session<'a> {
         let mut budget = config.budget;
         budget.allows_source(source.len()).map_err(limited)?;
         let text = normalize(source);
-        let mut tree = parse_within(&text, is_script(path), &mut budget).map_err(limited)?;
+        let mut tree = parse_within(&text, is_script(path), &mut budget).map_err(|limit| {
+            stack::release();
+            limited(limit)
+        })?;
         let locator = Locator::new(&text);
         let depth = tree.depth();
         if depth > DEEP {

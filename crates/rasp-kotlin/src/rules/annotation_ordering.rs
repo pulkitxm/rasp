@@ -450,9 +450,11 @@ impl Rule for AnnotationOrderRule {
             emitter.report(offset, message);
             return Ok(());
         }
-        emitter.hold(self.careful && has_comment_beside_annotation(tree, node));
-        let fix = emitter.emit(offset, message);
-        emitter.hold(false);
+        let fix = emitter.emit_unless(
+            self.careful && has_comment_beside_annotation(tree, node),
+            offset,
+            message,
+        );
         if fix {
             self.reorder(tree, node, &sorted)?;
         }

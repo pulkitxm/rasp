@@ -436,9 +436,11 @@ impl Rule for ImportOrderingRule {
         if is_sorted(tree, &imports, &sorted) {
             return Ok(());
         }
-        emitter.hold(self.careful && is_import_near_comment(tree, node));
-        let fix = emitter.emit(tree.start(node), message);
-        emitter.hold(false);
+        let fix = emitter.emit_unless(
+            self.careful && is_import_near_comment(tree, node),
+            tree.start(node),
+            message,
+        );
         if fix {
             rebuild(tree, node, &sorted);
         }
