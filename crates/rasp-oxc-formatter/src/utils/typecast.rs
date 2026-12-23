@@ -256,10 +256,7 @@ where
 
     // Comments past the cast `)` trail the parens, not the node inside them (`(a) /* c */`):
     // hidden here, printed after the `)` below.
-    // A trailing suppression comment there must stay visible to the node.
-    let parens_end = cast_parens_span(cast_comment.span.end, span, f)
-        .map(|parens| parens.end)
-        .filter(|end| !f.comments().has_trailing_suppression_comment(*end));
+    let parens_end = cast_parens_span(cast_comment.span.end, span, f).map(|parens| parens.end);
 
     let format_node = format_with(|f| {
         match parens_end {

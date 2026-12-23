@@ -24,6 +24,7 @@ use crate::{
         format_node_without_trailing_comments::{
             FormatNodeWithoutTrailingComments, format_suppressed_content,
         },
+        typecast::cast_target_end,
     },
     write,
 };
@@ -177,11 +178,10 @@ impl<'a> Format<'a, JsFormatContext<'a>> for FormatConstructor<'_, 'a> {
         let is_ignored = |comment: &Comment| {
             comment.span.end <= self.0.span.end && f.comments().is_suppression_comment(comment)
         };
+        // The comments in the parentheses of a type cast print there
+        let callee_end = cast_target_end(callee.span(), f).unwrap_or_else(|| callee.span().end);
         if self.0.type_arguments.is_none()
-            && f.comments()
-                .comments_before_character(callee.span().end, b'(')
-                .iter()
-                .any(is_ignored)
+            && f.comments().comments_before_character(callee_end, b'(').iter().any(is_ignored)
         {
             format_suppressed_content(&callee, callee.span(), f);
         } else {

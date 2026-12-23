@@ -5909,6 +5909,11 @@ if (a) { c  .d /* c2 */
  } else { b; }
 ";
 
+const IGNORED_TYPE_CASTS: &str = "new (/** @type {T} */ (a /* prettier-ignore */ ))();
+/** @type {T} */ (a /* prettier-ignore */ )();
+x = f(/** @type {T} */ (a) /* prettier-ignore */ );
+";
+
 const SHORT_CHAINS: &str = "res.status(401).json({ aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa: 1, bbbbbbbbbbbbbbbbbbbbbbbbbbbbbb: 2 });
 const a = { b: jest.fn().mockReturnValue({ aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa: () => 1, bbbbbbbbbbbbbbbbbbbb: 2 }) };
 this.a(1).json({ aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa: 1, bbbbbbbbbbbbbbbbbbbbbbbbbbbbbb: 2 });
@@ -7626,6 +7631,11 @@ fn an_ignored_arrow_body_stays_as_it_is() {
 #[test]
 fn a_comment_behind_an_ignored_statement_stays_in_the_block() {
     assert_matches_prettier("a.js", COMMENTS_BEHIND_IGNORED_STATEMENTS);
+}
+
+#[test]
+fn an_ignored_type_cast_keeps_its_parentheses() {
+    assert_matches_prettier("a.jsx", IGNORED_TYPE_CASTS);
 }
 
 fn assert_keeps(name: &str, source: &str) {
