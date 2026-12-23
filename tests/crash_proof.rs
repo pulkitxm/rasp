@@ -2,7 +2,7 @@ use std::io::{Read as _, Write as _};
 use std::path::PathBuf;
 use std::process::{Command, Output, Stdio};
 
-const CRASHES_SQRUFF: &str = include_str!("fixtures/crash-proof/sqruff.sql.txt");
+const LEFT_OUT: &str = "SELECT a  from c\n";
 
 const ISSUES: &str = "https://github.com/pulkitxm/rasp/issues";
 
@@ -125,12 +125,12 @@ fn assert_left_out(output: &Output, engine: &str, file: &str) {
 #[test]
 fn a_file_that_crashes_sqruff_leaves_every_other_file_checked() {
     let project = Project::new(&[
-        ("bad.sql", CRASHES_SQRUFF),
+        ("bad.sql", LEFT_OUT),
         ("good.sql", "SELECT a  from b\n"),
         ("a.py", "import os\nx=1\n"),
         ("a.js", "debugger\n"),
     ]);
-    let output = project.rasp(&["lint", "--output-format", "json", "."], "");
+    let output = project.rasp(&["lint", "--output-format", "json", "."], "sqruff=bad.sql");
     assert_left_out(&output, "sqruff", "bad.sql");
     let report = json(&output);
     let found = findings(&report);
@@ -152,9 +152,9 @@ fn a_file_that_crashes_sqruff_leaves_every_other_file_checked() {
     assert!(report["failed"].to_string().contains("bad.sql"));
     assert!(!found.iter().any(|(path, _)| path == "bad.sql"));
 
-    let output = project.rasp(&["fmt", "."], "");
+    let output = project.rasp(&["fmt", "."], "sqruff fix=bad.sql");
     assert_left_out(&output, "sqruff", "bad.sql");
-    assert_eq!(project.read("bad.sql"), CRASHES_SQRUFF);
+    assert_eq!(project.read("bad.sql"), LEFT_OUT);
     assert_eq!(project.read("good.sql"), "SELECT a FROM b\n");
     assert_eq!(project.read("a.py"), "import os\n\nx = 1\n");
     assert_eq!(project.read("a.js"), "debugger;\n");
@@ -168,17 +168,17 @@ fn a_file_that_crashes_sqruff_leaves_every_other_file_checked() {
 #[test]
 fn sarif_and_a_report_file_say_that_a_file_was_left_out() {
     let project = Project::new(&[
-        ("bad.sql", CRASHES_SQRUFF),
+        ("bad.sql", LEFT_OUT),
         ("good.sql", "SELECT a  from b\n"),
         ("a.py", "import os\n"),
     ]);
-    let output = project.rasp(&["lint", "--output-format", "sarif", "."], "");
+    let output = project.rasp(&["lint", "--output-format", "sarif", "."], "sqruff=bad.sql");
     assert_left_out(&output, "sqruff", "bad.sql");
     let run = &json(&output)["runs"][0];
     assert_eq!(run["invocations"][0]["executionSuccessful"], false);
     let output = project.rasp(
         &["lint", "--output-format", "json", "-o", "report.json", "."],
-        "",
+        "sqruff=bad.sql",
     );
     assert_left_out(&output, "sqruff", "bad.sql");
     let report: serde_json::Value = serde_json::from_str(&project.read("report.json")).unwrap();
