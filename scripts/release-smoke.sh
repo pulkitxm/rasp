@@ -111,7 +111,10 @@ expect "files lists the project" 0 $? "README.md" "app.js" "notes.txt" "package.
 run loc
 expect "loc counts" 0 $? "JavaScript" "Python" "Markdown"
 
-{ echo "[limits]"; echo "memory = 1"; } >rasp.toml
+{
+  echo "[limits]"
+  echo "memory = 1"
+} >rasp.toml
 awk 'BEGIN { for (at = 0; at < 20000; at++) print "val a=1" }' >Large.kt
 printf 'fun  main( ){println("a")}\n' >Main.kt
 

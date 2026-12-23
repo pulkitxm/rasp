@@ -12,5 +12,5 @@ while read -r sum url; do
   mkdir -p "$name"
   unzip -qo "$name.jar" '*.kt' -d "$name"
   rm "$name.jar"
-done < "$list"
-echo "$(find . -name '*.kt' | wc -l) Kotlin files of $(wc -l < "$list") public artifacts"
+done <"$list"
+echo "$(find . -name '*.kt' | wc -l) Kotlin files of $(wc -l <"$list") public artifacts"
