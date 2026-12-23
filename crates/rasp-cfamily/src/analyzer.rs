@@ -13,6 +13,7 @@ use crate::parser::UnwrappedLineParser;
 use crate::replacements::Replacements;
 use crate::style::FormatStyle;
 use crate::token::{Arenas, Tok};
+use typed_arena::Arena;
 
 #[derive(Debug, Clone, Copy)]
 pub struct Env<'a> {
@@ -82,7 +83,8 @@ fn pieces<'t, 'a>(tokens: &'t [Tok<'a>]) -> impl Iterator<Item = Piece<'a>> + 't
 }
 
 fn keep_quoted_text(code: &str, lang: LangOpts, tokens: &[Tok<'_>]) {
-    let spelled = Source::read(code, lang).spelled();
+    let strings = Arena::new();
+    let spelled = Source::read(code, lang, &strings).spelled();
     let mut spelled = spelled.iter().peekable();
     let mut follows_comment = false;
     for tok in tokens {
@@ -126,7 +128,7 @@ fn process_in<'a>(
     let mut parser =
         UnwrappedLineParser::new(arenas, &style, env.first_start_column, tokens.clone());
     if style.insert_braces || style.remove_braces_llvm {
-        let source = Source::read(env.code, LangOpts::new(&style));
+        let source = Source::read(env.code, LangOpts::new(&style), &arenas.strings);
         let loops = style.loop_macros().collect();
         parser = parser.with_statements(Statements::read(pieces(&tokens), &source.names(), &loops));
     }

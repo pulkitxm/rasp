@@ -7,17 +7,24 @@ pub use statements::{LITERAL, Piece, Statements};
 
 use crate::kinds::{Kind, LangOpts};
 use crate::raw_lexer::RawLexer;
-use crate::verify::{has_line_break, is_only_joined_lines};
+use crate::verify::{
+    has_line_break, is_only_joined_lines, is_raw_string, without_escaped_newlines,
+};
 use rustc_hash::{FxHashMap, FxHashSet};
+use std::borrow::Cow;
 use std::ops::Range;
+use typed_arena::Arena;
 
 const CONTROL: [&str; 12] = [
     "if", "else", "for", "while", "do", "switch", "case", "default", "try", "catch", "return",
     "goto",
 ];
 
+const TAKES_A_BLOCK_BEFORE: [&str; 4] = ["else", "catch", "__except", "__finally"];
+
 #[derive(Debug, Clone, Copy)]
-struct Word {
+struct Word<'a> {
+    code: &'a str,
     start: usize,
     end: usize,
     kind: Kind,
@@ -47,7 +54,7 @@ impl Definition<'_> {
 #[derive(Debug)]
 pub struct Source<'a> {
     text: &'a str,
-    words: Vec<Word>,
+    words: Vec<Word<'a>>,
     partners: Vec<usize>,
     definitions: Vec<Definition<'a>>,
     by_name: FxHashMap<&'a str, Vec<usize>>,
@@ -58,10 +65,10 @@ fn is_a_word(code: &str) -> bool {
 }
 
 impl<'a> Source<'a> {
-    pub fn read(text: &'a str, lang: LangOpts) -> Self {
+    pub fn read(text: &'a str, lang: LangOpts, strings: &'a Arena<String>) -> Self {
         let mut source = Self {
             text,
-            words: words(text, lang),
+            words: words(text, lang, strings),
             partners: Vec::new(),
             definitions: Vec::new(),
             by_name: FxHashMap::default(),
@@ -72,10 +79,7 @@ impl<'a> Source<'a> {
     }
 
     fn code(&self, at: usize) -> &'a str {
-        self.words
-            .get(at)
-            .and_then(|word| self.text.get(word.start..word.end))
-            .unwrap_or_default()
+        self.words.get(at).map_or("", |word| word.code)
     }
 
     fn is_name(&self, at: usize) -> bool {
@@ -252,20 +256,60 @@ impl<'a> Source<'a> {
 
     #[must_use]
     pub fn names(&self) -> Names<'a> {
-        let open = self
+        let mut open: Vec<&str> = self
             .definitions
             .iter()
             .filter(|definition| self.is_open(definition))
             .map(|definition| definition.name)
             .collect();
+        if !open.is_empty() {
+            let pasting = self
+                .definitions
+                .iter()
+                .filter(|definition| definition.body.clone().any(|at| self.code(at) == "##"));
+            open.extend(pasting.map(|definition| definition.name));
+        }
         Names {
             defined: self.by_name.keys().copied().collect(),
             open: self.with_users(open),
+            taking_a_block: self.taking_a_block(),
         }
+    }
+
+    fn taking_a_block(&self) -> FxHashSet<&'a str> {
+        let mut starting: FxHashMap<&str, Vec<&'a str>> = FxHashMap::default();
+        for definition in &self.definitions {
+            if !definition.body.is_empty() {
+                let first = self.code(definition.body.start);
+                starting.entry(first).or_default().push(definition.name);
+            }
+        }
+        let mut queue = TAKES_A_BLOCK_BEFORE.to_vec();
+        let mut found = FxHashSet::default();
+        while let Some(first) = queue.pop() {
+            for &name in starting.get(first).into_iter().flatten() {
+                if found.insert(name) {
+                    queue.push(name);
+                }
+            }
+        }
+        found
     }
 }
 
-fn words(text: &str, lang: LangOpts) -> Vec<Word> {
+fn spelled_out(code: &str) -> &str {
+    match code {
+        "%:" => "#",
+        "%:%:" => "##",
+        "<%" => "{",
+        "%>" => "}",
+        "<:" => "[",
+        ":>" => "]",
+        _ => code,
+    }
+}
+
+fn words<'a>(text: &'a str, lang: LangOpts, strings: &'a Arena<String>) -> Vec<Word<'a>> {
     let mut lexer = RawLexer::new(text, lang);
     lexer.set_comment_retention(true);
     let mut words = Vec::with_capacity(text.len() / 4);
@@ -273,7 +317,7 @@ fn words(text: &str, lang: LangOpts) -> Vec<Word> {
     let mut breaks = true;
     loop {
         let token = lexer.lex();
-        let start = token.start as usize;
+        let mut start = token.start as usize;
         breaks |= has_line_break(text.get(end..start).unwrap_or_default());
         if token.kind == Kind::Eof {
             return words;
@@ -285,7 +329,23 @@ fn words(text: &str, lang: LangOpts) -> Vec<Word> {
                 .is_some_and(|comment| comment.ends_with('\n'));
             continue;
         }
+        let mut code = text.get(start..end).unwrap_or_default();
+        while let Some((blank, rest)) = code.split_once('\n')
+            && is_only_joined_lines(text.get(start..start + blank.len() + 1).unwrap_or_default())
+        {
+            start = end - rest.len();
+            code = rest;
+        }
+        if code.is_empty() {
+            continue;
+        }
+        if !is_raw_string(token.kind, code)
+            && let Cow::Owned(joined) = without_escaped_newlines(code)
+        {
+            code = strings.alloc(joined);
+        }
         words.push(Word {
+            code: spelled_out(code),
             start,
             end,
             kind: token.kind,
@@ -298,4 +358,5 @@ fn words(text: &str, lang: LangOpts) -> Vec<Word> {
 pub struct Names<'a> {
     defined: FxHashSet<&'a str>,
     open: FxHashSet<&'a str>,
+    taking_a_block: FxHashSet<&'a str>,
 }

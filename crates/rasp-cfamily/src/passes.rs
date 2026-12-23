@@ -13,6 +13,7 @@ use crate::kinds::{Kind, LangOpts, TT};
 use crate::line::Line;
 use crate::line_formatter::{FormattingAttemptStatus, UnwrappedLineFormatter};
 use crate::literal_fixers::{fix_integer_literal_separators, fix_numeric_literal_case};
+use crate::macros::{Source, may_quote};
 use crate::namespace_comments::NamespaceEndCommentsFixer;
 use crate::objc_property::ObjCPropertyAttributeOrderFixer;
 use crate::presets::{
@@ -33,6 +34,7 @@ use crate::token_passes::{
 };
 use crate::using_sorter::UsingDeclarationsSorter;
 use crate::whitespace::WhitespaceManager;
+use typed_arena::Arena;
 
 struct Formatter {
     bin_pack_inconclusive_functions: bool,
@@ -193,15 +195,41 @@ fn count_variable_alignments(lines: &[Line<'_>]) -> i32 {
 
 struct Runner<'c> {
     env: Env<'c>,
+    lang: LangOpts,
     changed_code: Option<String>,
     fixes: Replacements,
     penalty: u32,
 }
 
+fn outside_quoted_text(code: &str, lang: LangOpts, fixes: Replacements) -> Replacements {
+    let strings = Arena::new();
+    let places = Source::read(code, lang, &strings).quoted_places();
+    if places.is_empty() {
+        return fixes;
+    }
+    let mut kept = Replacements::default();
+    for fix in fixes {
+        let start = fix.offset as usize;
+        let end = start + fix.length as usize;
+        let at = places.partition_point(|place| place.start <= start);
+        let is_quoted = at
+            .checked_sub(1)
+            .and_then(|at| places.get(at))
+            .is_some_and(|place| end <= place.end);
+        if !is_quoted && kept.add(fix).is_err() {
+            return Replacements::default();
+        }
+    }
+    kept
+}
+
 impl Runner<'_> {
     fn run(&mut self, pass: impl FnOnce(&Env<'_>) -> (Replacements, u32)) {
         let env = self.current_env();
-        let (fixes, penalty) = pass(&env);
+        let (mut fixes, penalty) = pass(&env);
+        if !fixes.is_empty() && may_quote(env.code) {
+            fixes = outside_quoted_text(env.code, self.lang, fixes);
+        }
         if fixes.is_empty() {
             self.penalty = self.penalty.wrapping_add(penalty);
         } else if let Some(code) = fixes.apply(env.code) {
@@ -240,7 +268,7 @@ impl Runner<'_> {
     }
 }
 
-fn splits_a_word(code: &str) -> bool {
+pub fn splits_a_word(code: &str) -> bool {
     let is_word = |byte: u8| byte.is_ascii_alphanumeric() || byte == b'_';
     let bytes = code.as_bytes();
     code.match_indices('\\').any(|(at, _)| {
@@ -295,6 +323,7 @@ pub fn internal_reformat(
             next_start_column,
             last_start_column,
         },
+        lang: LangOpts::new(&expanded),
         changed_code: None,
         fixes: Replacements::default(),
         penalty: 0,

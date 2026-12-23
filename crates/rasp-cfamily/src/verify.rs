@@ -15,6 +15,7 @@ use crate::style::{
 use comments::{names_only, push_comment, shown};
 use rustc_hash::FxHashSet;
 use std::borrow::Cow;
+use typed_arena::Arena;
 
 #[derive(Debug, PartialEq, Eq, PartialOrd, Ord, Clone)]
 enum Item<'a> {
@@ -76,8 +77,9 @@ fn changed_code(rules: &Rules<'_>, before: &str, after: &str) -> Option<String> 
     if left == right {
         return None;
     }
+    let strings = Arena::new();
     let names = if rules.style.insert_braces || rules.style.remove_braces_llvm {
-        Source::read(before, rules.lang).names()
+        Source::read(before, rules.lang, &strings).names()
     } else {
         Names::default()
     };
@@ -89,8 +91,9 @@ fn changed_text(lang: LangOpts, before: &str, after: &str) -> Option<String> {
     if !quotes && !before.contains("__LINE__") {
         return None;
     }
-    let left = Source::read(before, lang);
-    let right = Source::read(after, lang);
+    let strings = Arena::new();
+    let left = Source::read(before, lang, &strings);
+    let right = Source::read(after, lang, &strings);
     if quotes {
         let (left, right) = (left.quoted_texts(), right.quoted_texts());
         if let Some((a, b)) = left.iter().zip(&right).find(|(a, b)| a != b) {
@@ -162,6 +165,13 @@ fn describe_change(before: &Item<'_>, after: &Item<'_>) -> String {
     }
 }
 
+pub fn is_raw_string(kind: Kind, code: &str) -> bool {
+    kind.is_string_literal()
+        && code
+            .split_once('"')
+            .is_some_and(|(prefix, _)| prefix.ends_with('R'))
+}
+
 pub fn has_line_break(gap: &str) -> bool {
     let mut escaped = false;
     for c in gap.chars() {
@@ -179,7 +189,7 @@ pub fn is_only_joined_lines(gap: &str) -> bool {
     gap.contains('\\') && without_escaped_newlines(gap).is_empty()
 }
 
-fn without_escaped_newlines(text: &str) -> Cow<'_, str> {
+pub fn without_escaped_newlines(text: &str) -> Cow<'_, str> {
     if !text.contains('\\') || !text.contains('\n') {
         return Cow::Borrowed(text);
     }
@@ -717,11 +727,7 @@ impl Rules<'_> {
     }
 
     fn push_token<'a>(&self, scan: &mut Scan<'a>, token: RawToken, raw: &'a str, touches: bool) {
-        let is_raw_string = token.kind.is_string_literal()
-            && raw
-                .split_once('"')
-                .is_some_and(|(prefix, _)| prefix.ends_with('R'));
-        let code = if is_raw_string {
+        let code = if is_raw_string(token.kind, raw) {
             Cow::Borrowed(raw)
         } else {
             without_escaped_newlines(raw)

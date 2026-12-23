@@ -35,6 +35,7 @@ pub struct Statements {
     frames: Vec<Frame>,
     directives: Vec<usize>,
     places: Vec<usize>,
+    continued: Vec<(usize, usize)>,
 }
 
 fn holds(places: &[usize], range: &Range<usize>) -> bool {
@@ -112,6 +113,7 @@ struct Reader<'n, 'a> {
     ended_call: Option<usize>,
     is_attribute: bool,
     before: [&'a str; 2],
+    last: usize,
     found: Statements,
 }
 
@@ -221,6 +223,10 @@ impl<'a> Reader<'_, 'a> {
         if self.names.open.contains(code) {
             self.note(at);
         }
+        if self.names.taking_a_block.contains(code) {
+            self.found.continued.push((self.last, at));
+        }
+        self.last = at;
         let was_start = std::mem::take(&mut self.starts);
         let call_at = self.call_at.take();
         let is_attribute = std::mem::take(&mut self.is_attribute);
@@ -277,6 +283,7 @@ impl Statements {
             ended_call: None,
             is_attribute: false,
             before: [""; 2],
+            last: 0,
             found: Self {
                 frames: vec![Frame::default()],
                 ..Self::default()
@@ -303,7 +310,20 @@ impl Statements {
         found
     }
 
+    fn is_continued(&self, range: &Range<usize>) -> bool {
+        let after = self
+            .continued
+            .partition_point(|&(last, _)| last <= range.end);
+        after
+            .checked_sub(1)
+            .and_then(|at| self.continued.get(at))
+            .is_some_and(|&(last, next)| last >= range.start && next >= range.end)
+    }
+
     pub fn may_be_several(&self, range: &Range<usize>) -> bool {
+        if self.is_continued(range) {
+            return true;
+        }
         if holds(&self.directives, range) {
             return holds(&self.places, range);
         }
