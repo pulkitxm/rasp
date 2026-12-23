@@ -1027,3 +1027,56 @@ fn a_nested_standard_configuration_ignores_its_files() {
         assert_eq!(project.read(ignored), text, "{ignored}");
     }
 }
+
+#[test]
+fn scripts_without_an_extension_are_checked_and_formatted() {
+    let script = "#!/usr/bin/env ruby\nx = [1,2]\nputs x\n";
+    let formatted = "#!/usr/bin/env ruby\nx = [1, 2]\nputs x\n";
+    let python = "#!/opt/ruby/bin/python3\nx = [1,2]\n";
+    let project = Project::new(&[
+        (
+            ".rubocop.yml",
+            "AllCops:\n  Exclude:\n    - bin/vendored\nLayout/EndOfLine:\n  EnforcedStyle: lf\n",
+        ),
+        ("bin/run", script),
+        ("bin/crlf", "#!/usr/bin/jruby -w\r\nx = [1,2]\r\nputs x\r\n"),
+        ("bin/broken", "#!/usr/bin/env ruby\ndef a(\n"),
+        ("bin/vendored", script),
+        ("bin/.hidden", script),
+        ("bin/python", python),
+        ("bin/empty", ""),
+        ("NOTES", "x = [1,2]\nruby\n"),
+        ("my docs/task", "#!/usr/bin/env -S rake -f\nx = [1,2]\n"),
+    ]);
+    let output = project.rasp(&["lint", "bin/run"]);
+    assert!(
+        shown(&output).contains("Layout/SpaceAfterComma"),
+        "{}",
+        shown(&output)
+    );
+    let output = project.rasp(&["lint", "."]);
+    for name in ["bin/broken\n", "bin/crlf\n", "bin/run\n", "my docs/task\n"] {
+        assert!(shown(&output).contains(name), "{}", shown(&output));
+    }
+    for name in ["vendored", "hidden", "bin/python", "NOTES", "bin/empty"] {
+        assert!(!shown(&output).contains(name), "{}", shown(&output));
+    }
+    let output = project.rasp(&["fmt", "."]);
+    assert!(shown(&output).contains("bin/broken"), "{}", shown(&output));
+    assert_eq!(project.read("bin/run"), formatted);
+    assert_eq!(
+        project.read("bin/crlf"),
+        "#!/usr/bin/jruby -w\nx = [1, 2]\nputs x\n"
+    );
+    assert_eq!(project.read("bin/vendored"), script);
+    assert_eq!(project.read("bin/.hidden"), script);
+    assert_eq!(project.read("bin/python"), python);
+    assert_eq!(project.read("bin/empty"), "");
+    assert_eq!(project.read("NOTES"), "x = [1,2]\nruby\n");
+    assert_eq!(
+        project.read("my docs/task"),
+        "#!/usr/bin/env -S rake -f\nx = [1, 2]\n"
+    );
+    let output = project.rasp(&["fmt", "--check", "bin/run", "my docs/task"]);
+    assert!(output.status.success(), "{}", shown(&output));
+}
