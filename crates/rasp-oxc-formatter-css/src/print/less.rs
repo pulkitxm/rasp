@@ -311,7 +311,7 @@ pub(super) fn write_less_mixin_call_statement<'a>(
     let comments = f.context().comments().take_before(end);
     let ends_with_line_comment = comments.last().is_some_and(|comment| comment.inline);
     if !comments.is_empty() {
-        value::write_adjusted_verbatim(raw, f);
+        write!(f, text(raw));
     } else if call.important.is_some()
         && is_raw_call(raw)
         && let Some(open) = raw.find('(')

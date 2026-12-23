@@ -1401,6 +1401,17 @@ b:c}
 }
 
 #[test]
+fn a_mixin_call_with_a_comment_is_kept() {
+    check(
+        "a.less",
+        "a{.m(1.50, /* c */ 2.0px);.n('a', /* c */ #FFF) !important;}
+a{.m(1.50, // c
+2.0px);}
+",
+    );
+}
+
+#[test]
 fn a_string_behind_an_escaped_comma_has_a_space() {
     check(
         "a.css",
