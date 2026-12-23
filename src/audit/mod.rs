@@ -445,11 +445,11 @@ fn lighthouse_pass(
     report: &mut Report,
     found: &Found,
     args: &WebArgs,
-    web: &WebConfig,
     headers: &Headers,
     root: &Path,
     limits: &PageLimits<'_>,
 ) -> Result<()> {
+    let web = limits.web;
     let runtime = Runtime::prepare(&web.chrome, root)?;
     let mut servers = Vec::new();
     for site in &found.sites {
@@ -679,7 +679,7 @@ fn web(args: &WebArgs) -> Result<ExitCode> {
         let baseline = Baseline::load(&place.path)?;
         let kept = baseline.as_ref().filter(|_| !args.output.update_baseline);
         let limits = PageLimits::new(&web, kept)?;
-        lighthouse_pass(&mut report, &found, args, &web, &headers, &root, &limits)?;
+        lighthouse_pass(&mut report, &found, args, &headers, &root, &limits)?;
         let limits = PageLimits::new(&web, baseline.as_ref())?;
         judge::pages(&mut report, &found.pages, &limits);
         if args.shard.is_none() {

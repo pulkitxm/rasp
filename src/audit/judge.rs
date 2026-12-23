@@ -38,7 +38,7 @@ impl Limits {
 }
 
 pub(crate) struct PageLimits<'a> {
-    web: &'a WebConfig,
+    pub(crate) web: &'a WebConfig,
     baseline: Option<&'a Baseline>,
     patterns: Vec<(PathGlobs, &'a Budgets)>,
 }
@@ -85,7 +85,7 @@ pub(crate) fn pages(report: &mut Report, planned: &[Page], limits: &PageLimits<'
     for result in &report.results {
         let page = planned
             .iter()
-            .find(|page| page.label == result.target && page.path == result.path);
+            .find(|page| (&page.label, &page.path) == (&result.target, &result.path));
         if let Some(page) = page {
             report
                 .findings

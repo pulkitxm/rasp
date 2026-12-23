@@ -207,10 +207,8 @@ fn perform(job: &Job, settings: &Settings<'_>) -> Result<Done> {
     let store = settings
         .store
         .filter(|_| job.folder.is_some() || settings.lighthouse.headers.is_empty());
-    let mut failed_before = None;
-    if let Some(mut record) =
-        store.and_then(|store| store.load(&job.key(store), job.folder.as_ref()))
-    {
+    let saved = store.and_then(|store| store.load(&job.key(store), job.folder.as_ref()));
+    let failed_before = if let Some(mut record) = saved {
         record.result.target.clone_from(&job.target);
         if job.folder.is_some() {
             record.result.measured_again.clear();
@@ -220,8 +218,10 @@ fn perform(job: &Job, settings: &Settings<'_>) -> Result<Done> {
             return Ok(Done::Reused(Box::new(record)));
         }
         say_again(job, &failures, "the saved result");
-        failed_before = Some((record, failures));
-    }
+        Some((record, failures))
+    } else {
+        None
+    };
     match measure_until_sure(job, settings) {
         Ok((mut record, retried)) => {
             if let Some((before, failures)) = failed_before {
