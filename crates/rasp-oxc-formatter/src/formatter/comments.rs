@@ -519,7 +519,18 @@ impl<'a> Comments<'a> {
     /// Comments sitting between `pos` and a closing source paren (a lexical byte scan, see the module doc).
     /// `None` when there is no such comment or another token intervenes.
     pub(crate) fn comments_before_closing_paren(&self, pos: u32) -> Option<&'a [Comment]> {
-        self.comment_run_before_closing_paren(self.comments_after(pos), pos)
+        let comments = self.comments_after(pos);
+        let first = comments.first()?;
+        // Those in front of them can have printed already
+        let start = self
+            .all_comments_in_range(pos, first.span.start)
+            .try_fold(pos, |end, comment| {
+                self.source_text
+                    .is_blank_between(end, comment.span.start, "")
+                    .then_some(comment.span.end)
+            })
+            .unwrap_or(pos);
+        self.comment_run_before_closing_paren(comments, start)
     }
 
     /// Gets trailing comments for a node based on its context.
@@ -1058,6 +1069,13 @@ impl<'a> Comments<'a> {
         let first = self.inner.partition_point(|comment| comment.span.start < start);
         let behind = &self.inner[first..];
         behind[..behind.iter().take_while(|comment| comment.span.end <= end).count()].iter()
+    }
+
+    /// Whether a comment behind `pos` ends its line in front of a closing parenthesis: `(a // c⏎)`
+    pub fn has_comment_ending_line_in_parentheses(&self, pos: u32) -> bool {
+        let run = self.comment_run_before_closing_paren(self.all_comments_after(pos), pos);
+        run.and_then(|run| run.iter().find(|comment| comment.followed_by_newline()))
+            .is_some_and(|comment| !comment.preceded_by_newline())
     }
 
     /// Position-based variant of [`Self::comments_before`].

@@ -438,7 +438,14 @@ pub fn should_hug_type(node: &AstNode<'_, '_, TSUnionType<'_>>, f: &JsFormatter<
         start = t.span().end;
     }
 
-    true
+    // `({ a: string } | null // comment⏎)[]`
+    let is_member = matches!(
+        node.parent(),
+        AstNodes::TSArrayType(_) | AstNodes::TSUnionType(_) | AstNodes::TSIntersectionType(_)
+    );
+    !(is_member
+        && node.needs_parentheses(f)
+        && f.comments().has_comment_ending_line_in_parentheses(node.span.end))
 }
 
 /// The union's leading comments, derived from the tree (no cursor), so a layout decision gets the same answer before and after printing:
@@ -496,6 +503,17 @@ fn is_suppressed(node: &AstNode<'_, '_, TSUnionType<'_>>, f: &JsFormatter<'_, '_
 /// and its parent lays it out like any other type (`AssignmentLike`, the cast site).
 pub fn union_prints_itself(ty: &TSType<'_>, comments: &Comments) -> bool {
     matches!(ty, TSType::TSUnionType(union) if !comments.is_span_suppressed(union.span))
+}
+
+/// Whether the comments behind the last member, in the parentheses of the union, belong to the whole union:
+/// they do not break it, as they do in `(A | B)[]`.
+fn owns_comments_in_parentheses(union: &AstNode<'_, '_, TSUnionType<'_>>) -> bool {
+    matches!(
+        union.parent(),
+        AstNodes::TSTypeOperator(_)
+            | AstNodes::TSOptionalType(_)
+            | AstNodes::TSIndexedAccessType(_)
+    )
 }
 
 /// Whether an alias-level union owns the break and indentation under the `=`,
@@ -694,8 +712,11 @@ fn format_union_types<'a>(
                 write!(f, [soft_line_break_or_space()]);
             }
             write!(f, ["|"]);
-        } else if let AstNodes::TSUnionType(parent) = element.parent()
+        } else if (!should_hug
+            || f.comments().unprinted_comments().first().is_some_and(Comment::is_multiline_block))
+            && let AstNodes::TSUnionType(parent) = element.parent()
             && parent.needs_parentheses(f)
+            && !owns_comments_in_parentheses(parent)
         {
             // ```ts
             // type Foo = (

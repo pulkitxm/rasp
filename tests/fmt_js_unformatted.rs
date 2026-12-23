@@ -2846,6 +2846,79 @@ enum A { a
 b }
 ";
 
+const COMMENTS_BEHIND_THE_LAST_MEMBER_OF_A_UNION: &str = "type A = (L | M // c
+)[];
+type A = (L | M // c
+)[\"d\"];
+type A = keyof (L | M // c
+);
+type A = keyof (L | null // c
+);
+type A = (L | null // c
+)[];
+type A = (L | null
+// c
+)[];
+type A = (L | M
+// c
+)[];
+type A = (L | M /* c */)[];
+type A = (L | M // c
+)[] | N;
+type A = N & (L | M // c
+);
+type A = N | (L | M // c
+);
+type A = keyof (L // d
+| M // c
+);
+type A = keyof (L | /* e */ M // c
+);
+type A = [(L | M // c1
+)?];
+type A = keyof (LLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLL | MMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMM // c
+);
+type A = (L | M // c1
+// c2
+)[];
+type A = unique (L | M // c1
+);
+type A = readonly (L | M // c1
+)[];
+type A = N & (L | null // c
+);
+type A = (L | null /* c */)[];
+type A = N | (L | null // c
+)[];
+type A = (L | null // c
+)[\"d\"];
+type A = N & (L | null /* c */);
+let a: (L | null // c
+)[];
+let a: ({ b: c } | null // c
+)[];
+type A = readonly (L | null // c
+)[];
+type A = keyof (L | M // c1
+// c2
+);
+type A = [(L | M // c1
+// c2
+)?];
+type A = keyof (L | M /* c1 */
+// c2
+);
+type A = keyof (L | M
+// c2
+);
+type I = keyof (A | B // c
+);
+type I = (A | B // c
+)[\"d\"];
+type I = [(A | B // c
+)?];
+";
+
 const SHORT_CHAINS: &str = "res.status(401).json({ aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa: 1, bbbbbbbbbbbbbbbbbbbbbbbbbbbbbb: 2 });
 const a = { b: jest.fn().mockReturnValue({ aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa: () => 1, bbbbbbbbbbbbbbbbbbbb: 2 }) };
 this.a(1).json({ aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa: 1, bbbbbbbbbbbbbbbbbbbbbbbbbbbbbb: 2 });
@@ -3836,6 +3909,11 @@ fn a_block_comment_behind_a_line_comment_and_a_return_type_stays_behind_it() {
 #[test]
 fn comments_around_the_comma_of_a_specifier_keep_their_order() {
     assert_matches_prettier("a.ts", COMMENTS_AROUND_THE_COMMA_OF_A_SPECIFIER);
+}
+
+#[test]
+fn a_comment_behind_the_last_member_of_a_union_belongs_to_what_prettier_says() {
+    assert_matches_prettier("a.ts", COMMENTS_BEHIND_THE_LAST_MEMBER_OF_A_UNION);
 }
 
 fn assert_keeps(name: &str, source: &str) {
