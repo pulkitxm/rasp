@@ -46,6 +46,7 @@ pub(crate) struct Settings<'a> {
     pub(crate) workers: usize,
     pub(crate) quiet_workers: usize,
     pub(crate) quiet_only: bool,
+    pub(crate) keep_quiet: bool,
     pub(crate) fails: &'a (dyn Fn(&Job, &TargetResult) -> bool + Sync),
     pub(crate) store: Option<&'a Store>,
     pub(crate) allow_redirects: &'a PathGlobs,
@@ -57,11 +58,12 @@ pub(crate) struct Outcome {
     pub(crate) failed: Vec<Failure>,
     pub(crate) problems: Gathered,
     pub(crate) reused: usize,
-    pub(crate) kept: usize,
+    pub(crate) kept: BTreeMap<usize, Done>,
     pub(crate) resumed: usize,
 }
 
-enum Done {
+#[derive(Debug, Clone)]
+pub(crate) enum Done {
     Measured(Box<Record>, Vec<String>, bool),
     Reused(Box<Record>),
     Failed(String),
@@ -78,12 +80,6 @@ enum Machine {
     Quiet,
 }
 
-#[derive(Default)]
-struct Attempt {
-    retried: Vec<String>,
-    runs: Vec<Run>,
-}
-
 type Measured = (Record, Vec<String>, bool);
 
 fn measure(
@@ -91,17 +87,14 @@ fn measure(
     settings: &Settings<'_>,
     worker: &mut Option<Worker>,
     machine: Machine,
-    before: Attempt,
-) -> Result<ControlFlow<Attempt, Measured>> {
-    let Attempt {
-        mut retried,
-        runs: loaded,
-    } = before;
+    mut retried: Vec<String>,
+) -> Result<ControlFlow<Vec<String>, Measured>> {
+    let is_busy = machine == Machine::Busy;
     let mut tries_left = 1;
     let mut is_calm = true;
     let mut runs: Vec<Run> = Vec::new();
     while runs.len() < settings.runs {
-        let checked = loaded.iter().chain(&runs).any(has_all_checks);
+        let checked = runs.iter().any(has_all_checks);
         match lighthouse::run_once(
             worker,
             &settings.lighthouse,
@@ -111,19 +104,15 @@ fn measure(
         ) {
             Ok(run) => {
                 is_calm &= run.is_calm(job.form_factor);
-                runs.push(run);
-                if machine == Machine::Busy && !is_calm {
-                    runs.retain(|run| {
-                        run.is_flawless()
-                            || another_page_of(job, run.moved.as_deref(), settings.allow_redirects)
-                                .is_some()
-                    });
-                    return Ok(ControlFlow::Break(Attempt { retried, runs }));
+                let leaves = another_page_of(job, run.moved.as_deref(), settings.allow_redirects);
+                if is_busy && (!is_calm || leaves.is_some()) {
+                    return Ok(ControlFlow::Break(retried));
                 }
+                runs.push(run);
             }
-            Err(error) if machine == Machine::Busy => {
+            Err(error) if is_busy => {
                 retried.push(format!("{error:#}"));
-                return Ok(ControlFlow::Break(Attempt { retried, runs }));
+                return Ok(ControlFlow::Break(retried));
             }
             Err(error) if error.downcast_ref::<std::io::Error>().is_some() => return Err(error),
             Err(error) if tries_left > 0 && error.downcast_ref::<Refused>().is_none() => {
@@ -133,19 +122,10 @@ fn measure(
             Err(error) => return Err(error),
         }
     }
-    let mut record = combine(job, settings, loaded, runs);
-    record.result.busy = machine == Machine::Busy;
-    if record.result.busy
-        && another_page_of(
-            job,
-            record.result.moved.as_deref(),
-            settings.allow_redirects,
-        )
-        .is_none()
-        && (settings.fails)(job, &record.result)
-    {
-        let runs = Vec::new();
-        return Ok(ControlFlow::Break(Attempt { retried, runs }));
+    let mut record = combine(job, settings, runs);
+    record.result.busy = is_busy;
+    if is_busy && (settings.fails)(job, &record.result) {
+        return Ok(ControlFlow::Break(retried));
     }
     Ok(ControlFlow::Continue((record, retried, is_calm)))
 }
@@ -154,7 +134,7 @@ fn has_all_checks(run: &Run) -> bool {
     run.has_checks() && run.warnings.is_empty()
 }
 
-fn combine(job: &Job, settings: &Settings<'_>, loaded: Vec<Run>, runs: Vec<Run>) -> Record {
+fn combine(job: &Job, settings: &Settings<'_>, mut runs: Vec<Run>) -> Record {
     let measurements: Vec<_> = runs.iter().map(|run| run.measurement.clone()).collect();
     let mut median = lighthouse::median(&measurements);
     let performance = |scores: &BTreeMap<String, f64>| scores.get(PERFORMANCE).copied();
@@ -167,13 +147,10 @@ fn combine(job: &Job, settings: &Settings<'_>, loaded: Vec<Run>, runs: Vec<Run>)
         .enumerate()
         .min_by(|(_, a), (_, b)| distance(a).total_cmp(&distance(b)))
         .map_or(0, |(at, _)| at);
-    let nearest = loaded.len() + nearest;
-    let was_loaded = loaded.len();
-    let mut all: Vec<Run> = loaded.into_iter().chain(runs).collect();
-    let moved = all.iter().find_map(|run| run.moved.clone());
-
+    let moved = runs.iter().find_map(|run| run.moved.as_deref());
+    let moved = moved.map(|to| without_origin(&job.url, to).to_owned());
     let find = |fits: fn(&Run) -> bool| {
-        let mut from = all.iter().enumerate();
+        let mut from = runs.iter().enumerate();
         from.find(|(_, run)| fits(run)).map(|(at, _)| at)
     };
     let checked = find(has_all_checks)
@@ -182,9 +159,8 @@ fn combine(job: &Job, settings: &Settings<'_>, loaded: Vec<Run>, runs: Vec<Run>)
     let mut warnings: Vec<String> = Vec::new();
     let mut requested: BTreeSet<String> = BTreeSet::new();
     let mut elsewhere: BTreeSet<String> = BTreeSet::new();
-    for (at, run) in all.iter_mut().enumerate() {
-        let counts = at >= was_loaded || at == checked;
-        for warning in run.warnings.drain(..).filter(|_| counts) {
+    for run in &mut runs {
+        for warning in run.warnings.drain(..) {
             if !warnings.contains(&warning) {
                 warnings.push(warning);
             }
@@ -192,8 +168,8 @@ fn combine(job: &Job, settings: &Settings<'_>, loaded: Vec<Run>, runs: Vec<Run>)
         requested.append(&mut run.requested);
         elsewhere.append(&mut run.elsewhere);
     }
-    let mut typical = all.get(nearest).cloned().unwrap_or_default();
-    if let Some(run) = all.get(checked).filter(|run| run.has_checks()) {
+    let mut typical = runs.get(nearest).cloned().unwrap_or_default();
+    if let Some(run) = runs.get(checked).filter(|run| run.has_checks()) {
         typical.take_checks_of(run);
         for (category, score) in &run.measurement.scores {
             if category != PERFORMANCE {
@@ -268,10 +244,10 @@ fn perform(
     settings: &Settings<'_>,
     worker: &mut Option<Worker>,
     machine: Machine,
-    before: Attempt,
-) -> Result<ControlFlow<Attempt, Done>> {
-    match measure(job, settings, worker, machine, before) {
-        Ok(ControlFlow::Break(attempt)) => Ok(ControlFlow::Break(attempt)),
+    retried: Vec<String>,
+) -> Result<ControlFlow<Vec<String>, Done>> {
+    match measure(job, settings, worker, machine, retried) {
+        Ok(ControlFlow::Break(retried)) => Ok(ControlFlow::Break(retried)),
         Ok(ControlFlow::Continue((record, retried, is_calm))) => {
             if let Some(store) = store_for(job, settings)
                 && let Err(error) = store.save(&job.key(store), record.clone())
@@ -295,10 +271,10 @@ fn in_quiet(
     job: &Job,
     settings: &Settings<'_>,
     worker: &mut Option<Worker>,
-    before: Attempt,
+    retried: Vec<String>,
 ) -> Result<Done> {
     Ok(
-        match perform(job, settings, worker, Machine::Quiet, before)? {
+        match perform(job, settings, worker, Machine::Quiet, retried)? {
             ControlFlow::Continue(done) => done,
             ControlFlow::Break(_) => Done::Failed("it was never measured in quiet".to_owned()),
         },
@@ -359,6 +335,15 @@ fn failure(job: &Job, message: String) -> Failure {
     }
 }
 
+fn without_origin<'a>(url: &str, to: &'a str) -> &'a str {
+    url::Url::parse(url)
+        .ok()
+        .map(|url| super::live::origin(&url))
+        .and_then(|origin| to.strip_prefix(&origin))
+        .filter(|path| path.starts_with('/'))
+        .unwrap_or(to)
+}
+
 pub(crate) fn scored_another_page(
     path: &str,
     url: &str,
@@ -371,12 +356,7 @@ pub(crate) fn scored_another_page(
     if to.starts_with("chrome-error:") {
         return Some("it leaves for an address that Chrome could not open".to_owned());
     }
-    let to = url::Url::parse(url)
-        .ok()
-        .map(|url| super::live::origin(&url))
-        .and_then(|origin| to.strip_prefix(&origin))
-        .filter(|path| path.starts_with('/'))
-        .unwrap_or(to);
+    let to = without_origin(url, to);
     Some(format!(
         "it ends on {to}, so the result would be that of another page; audit that one, exclude this one, or list it in allow-redirects under [audit.web]"
     ))
@@ -406,12 +386,33 @@ impl Ledger {
                 settings.lighthouse.headers,
             );
         }
+        if settings.keep_quiet && !done.is_busy() {
+            drop(self.outcome.kept.insert(index, done.clone()));
+        }
+        self.place(jobs, index, done, settings);
+    }
+
+    fn enter_again(&mut self, jobs: &[Job], index: usize, done: Done, settings: &Settings<'_>) {
+        self.finished += 1;
+        self.place(jobs, index, done, settings);
+    }
+
+    fn place(&mut self, jobs: &[Job], index: usize, done: Done, settings: &Settings<'_>) {
         drop(self.early.insert(index, done));
         while let Some(done) = self.early.remove(&self.settled) {
             if let Some(job) = jobs.get(self.settled) {
                 self.outcome.settle(job, done, settings.allow_redirects);
             }
             self.settled += 1;
+        }
+    }
+}
+
+impl Done {
+    fn is_busy(&self) -> bool {
+        match self {
+            Self::Measured(record, ..) | Self::Reused(record) => record.result.busy,
+            Self::Failed(_) => false,
         }
     }
 }
@@ -423,7 +424,6 @@ impl Outcome {
             Done::Reused(record) => {
                 if job.folder.is_some() {
                     self.reused += 1;
-                    self.kept += usize::from(!record.result.busy);
                 } else {
                     self.resumed += 1;
                 }
@@ -530,7 +530,11 @@ impl<'a> Known<'a> {
     }
 }
 
-pub(crate) fn run(jobs: &[Job], settings: &Settings<'_>) -> Result<Outcome> {
+pub(crate) fn run(
+    jobs: &[Job],
+    settings: &Settings<'_>,
+    mut before: BTreeMap<usize, Done>,
+) -> Result<Outcome> {
     let ledger = Mutex::new(Ledger::default());
     let enter = |index, done| lock(&ledger).enter(jobs, index, done, settings);
     let known: Mutex<Known<'_>> = Mutex::default();
@@ -541,7 +545,15 @@ pub(crate) fn run(jobs: &[Job], settings: &Settings<'_>) -> Result<Outcome> {
         settings.workers.max(1)
     };
     let mut workers: Vec<Option<Worker>> = std::iter::repeat_with(|| None).take(most).collect();
-    let numbered: Vec<(usize, &Job)> = jobs.iter().enumerate().collect();
+    let mut numbered: Vec<(usize, &Job)> = jobs.iter().enumerate().collect();
+    numbered.retain(|(index, _)| {
+        let done = before.remove(index);
+        let is_new = done.is_none();
+        if let Some(done) = done {
+            lock(&ledger).enter_again(jobs, *index, done, settings);
+        }
+        is_new
+    });
     for batch in numbered.chunks(most * BATCH_PER_WORKER) {
         let unsaved = Mutex::new(Vec::new());
         spread(&mut workers, batch.to_vec(), |(index, job), _| {
@@ -560,8 +572,7 @@ pub(crate) fn run(jobs: &[Job], settings: &Settings<'_>) -> Result<Outcome> {
             let samples = lock(&known).take_samples(&mut unsaved, SAMPLES_PER_WORKER * quiet);
             let few = workers.get_mut(..quiet).unwrap_or_default();
             spread(few, samples, |(index, job), worker| {
-                let none = Attempt::default();
-                let done = in_quiet(job, settings, worker, none)?;
+                let done = in_quiet(job, settings, worker, Vec::new())?;
                 if let Done::Measured(_, _, is_calm) = &done {
                     lock(&known).learn(job, *is_calm);
                 }
@@ -570,23 +581,23 @@ pub(crate) fn run(jobs: &[Job], settings: &Settings<'_>) -> Result<Outcome> {
             })?;
             spread(&mut workers, unsaved, |(index, job), worker| {
                 if job.folder.is_none() || !lock(&known).is_calm(job) {
-                    lock(&later).push((index, job, Attempt::default()));
+                    lock(&later).push((index, job, Vec::new()));
                     return Ok(());
                 }
-                match perform(job, settings, worker, Machine::Busy, Attempt::default())? {
+                match perform(job, settings, worker, Machine::Busy, Vec::new())? {
                     ControlFlow::Continue(done) => {
                         lock(&known).learn(job, true);
                         enter(index, done);
                     }
-                    ControlFlow::Break(attempt) => {
+                    ControlFlow::Break(retried) => {
                         lock(&known).learn(job, false);
-                        lock(&later).push((index, job, attempt));
+                        lock(&later).push((index, job, retried));
                     }
                 }
                 Ok(())
             })?;
         } else {
-            let first = |(index, job)| (index, job, Attempt::default());
+            let first = |(index, job)| (index, job, Vec::new());
             lock(&later).extend(unsaved.into_iter().map(first));
         }
         let mut later = later.into_inner().unwrap_or_else(PoisonError::into_inner);
@@ -597,18 +608,15 @@ pub(crate) fn run(jobs: &[Job], settings: &Settings<'_>) -> Result<Outcome> {
                 plural(later.len(), "result")
             ));
         }
-        if later
-            .iter()
-            .any(|(_, _, attempt)| !attempt.retried.is_empty())
-        {
+        if later.iter().any(|(_, _, retried)| !retried.is_empty()) {
             workers
                 .iter_mut()
                 .skip(quiet)
                 .for_each(|worker| *worker = None);
         }
         let few = workers.get_mut(..quiet).unwrap_or_default();
-        spread(few, later, |(index, job, attempt), worker| {
-            enter(index, in_quiet(job, settings, worker, attempt)?);
+        spread(few, later, |(index, job, retried), worker| {
+            enter(index, in_quiet(job, settings, worker, retried)?);
             Ok(())
         })?;
     }

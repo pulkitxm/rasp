@@ -40,8 +40,8 @@ case "$path" in *slow*) score="${FAKE_SLOW:-0.6}" ;; esac
 work=100
 lcp=1200
 seen_by_people=0.9
-case "$path $line" in
-  *heavy*'"again":false'*) score=0.4; work=9000 ;;
+case "$path $tries" in
+  *heavy*" 1") score=0.4; work=9000 ;;
   *heavy*) score=0.92; echo + >> "$FAKE_LOG.quiet"; sleep 0.1; echo - >> "$FAKE_LOG.quiet" ;;
   *watched*) echo + >> "$FAKE_LOG.quiet"; sleep 0.1; echo - >> "$FAKE_LOG.quiet" ;;
   *blank*) score=null ;;
@@ -50,9 +50,10 @@ esac
   *inflated*) lcp=9000 ;;
   *patchy*) seen_by_people=null ;;
   *faded*) seen_by_people=0.5; work=9000 ;;
+  *praised*) work=9000 ;;
 esac
 rest=1
-case "$path" in *unscored*) score=null; seen_by_people=null; rest=null ;; *heavy*) seen_by_people=1 ;; esac
+case "$path" in *unscored*) score=null; seen_by_people=null; rest=null ;; *heavy*) seen_by_people=1 ;; *praised*) seen_by_people=0.3; [ "$tries" = 1 ] && seen_by_people=1 ;; esac
 alt=1
 case "$path" in *blog*) alt=0 ;; esac
 warning=$(printf '%s' "$headers" | tr -d '"{}')
@@ -1264,12 +1265,18 @@ fn what_only_load_makes_worse_neither_fails_a_page_nor_enters_a_baseline() {
 }
 
 #[test]
-fn a_redirect_that_only_one_run_sees_fails_the_page() {
-    let site = busy_site("runs = 2\n", &["/once-away/", "/once-away-heavy/"]);
+fn a_redirect_counts_when_a_quiet_run_sees_it() {
+    let pages = ["/once-away/", "/calm/once-away/", "/calm/once-away-faded/"];
+    let site = busy_site("runs = 2\n", &pages);
     let (code, report) = site.report(&[]);
     assert_eq!(code, Some(1), "{report}");
     let failed = report["failed"].as_array().unwrap();
-    assert_eq!(failed.len(), 2, "{failed:?}");
+    assert_eq!(failed.len(), 1, "{failed:?}");
+    assert_eq!(failed[0]["target"], "/once-away/");
+    assert_eq!(site.tries("/calm/once-away/"), 3);
+    let again = site.report(&[]).1;
+    let message = again["failed"][0]["message"].as_str().unwrap();
+    assert!(message.starts_with("it ends on /signin/,"), "{message}");
 }
 
 #[test]
@@ -1420,16 +1427,51 @@ fn a_live_site_is_never_audited_by_more_workers_than_half_the_cores() {
 }
 
 #[test]
-fn a_check_that_fails_under_load_is_made_again_in_quiet() {
-    let site = busy_site("runs = 1\n", &["/calm/faded/", "/calm/once-away-faded/"]);
+fn nothing_that_a_disturbed_run_saw_is_kept() {
+    let site = busy_site("runs = 1\n", &["/calm/faded/", "/calm/praised/"]);
+    let seen = |report: &Value, page: &str| {
+        let scores = &result(report, page)["median"]["scores"];
+        scores["accessibility"].as_f64().unwrap()
+    };
     let (code, report) = site.report(&[]);
-    assert_eq!(code, Some(1), "a page that left once has failed");
+    assert_eq!(code, Some(0), "{report}");
+    assert!((seen(&report, "/calm/faded/") - 0.9).abs() < 1e-9);
+    assert!((seen(&report, "/calm/praised/") - 0.3).abs() < 1e-9);
+    assert_eq!(site.tries("/calm/praised/"), 2);
+    let config = std::fs::read_to_string(site.root().join("rasp.toml")).unwrap();
+    let budget = format!("{config}[audit.web.budgets]\naccessibility = 0.8\n");
+    site.write("rasp.toml", &budget);
+    let (code, report) = site.report(&[]);
+    assert_eq!(code, Some(1), "{report}");
+    let findings = report["findings"].as_array().unwrap();
+    assert_eq!(findings.len(), 1, "{findings:?}");
+    assert_eq!(findings[0]["target"], "/calm/praised/");
+}
+
+#[test]
+fn only_what_a_busy_machine_measured_is_measured_again_for_the_whole_site() {
+    let site = busy_site(
+        "runs = 1\n[audit.web.site-budgets.mobile]\nlcp = 1100\n",
+        &[],
+    );
+    let base = "http://127.0.0.1:9";
+    site.write("urls.txt", &format!("{base}/live/\n{base}/limited/\n"));
+    let args = ["--urls-from", "urls.txt", "--no-cache"];
+    let (code, report) = site.report(&args);
+    assert_eq!(code, Some(1), "{report}");
+    assert_eq!(report["findings"].as_array().unwrap().len(), 1);
     let failed = report["failed"].as_array().unwrap();
-    assert_eq!(failed.len(), 1, "{failed:?}");
-    assert_eq!(failed[0]["target"], "/calm/once-away-faded/");
-    let seen = &result(&report, "/calm/faded/")["median"]["scores"];
-    assert_eq!(seen["accessibility"], 0.9);
-    assert_eq!(site.tries("/calm/faded/"), 2);
+    assert_eq!(
+        failed.len(),
+        1,
+        "a failure of the first pass stays: {failed:?}"
+    );
+    assert_eq!(site.tries("/live/"), 1, "a live page is asked once");
+    assert_eq!(site.tries("/limited/"), 1);
+    assert_eq!(site.tries("/calm/0/"), 1, "it was measured in quiet");
+    assert_eq!(site.tries("/calm/3/"), 2);
+    assert_eq!(targets(&report).len(), 2 * cores() + 2);
+    assert_eq!(report["reused"], 0);
 }
 
 #[test]

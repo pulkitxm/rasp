@@ -156,14 +156,14 @@ fn elsewhere(report: &Value, origin: &str) -> BTreeSet<String> {
 }
 
 fn missed_a_file(report: &Value, origin: &str) -> bool {
+    let own = format!("{origin}/");
     let missed = |item: &Value| {
         let url = item.get("url")?.as_str()?;
         let status = item.get("statusCode").and_then(number)?;
-        let elsewhere = !url.starts_with(&format!("{origin}/"))
-            && ["http:", "https:", "ws:", "wss:"]
-                .iter()
-                .any(|scheme| url.starts_with(scheme));
-        Some(elsewhere && !(100.0..400.0).contains(&status))
+        let schemes = ["http:", "https:", "ws:", "wss:"];
+        let is_sent = schemes.iter().any(|scheme| url.starts_with(scheme));
+        let is_refused = status >= 400.0 && !url.starts_with(&own);
+        Some(is_sent && (status < 100.0 || is_refused))
     };
     report
         .pointer("/audits/network-requests/details/items")
@@ -323,14 +323,6 @@ impl Run {
             && below("tbt", 1.0)
             && below("cls", 0.01)
             && self.main_thread_ms.is_some_and(|ms| ms <= limit)
-    }
-
-    pub(crate) fn is_flawless(&self) -> bool {
-        let scores = &self.measurement.scores;
-        let flawless = |category: &str| scores.get(category).is_some_and(|score| *score >= 1.0);
-        CATEGORIES
-            .iter()
-            .all(|category| *category == PERFORMANCE || flawless(category))
     }
 
     pub(crate) fn has_checks(&self) -> bool {
@@ -515,7 +507,7 @@ mod tests {
     }
 
     #[test]
-    fn a_file_that_another_server_did_not_send_is_noticed_in_every_run() {
+    fn a_file_that_did_not_arrive_is_noticed_in_every_run() {
         let missed = |url: &str, status: i32| {
             let report = json!({
                 "requestedUrl": "http://127.0.0.1:80/a/",
@@ -537,6 +529,7 @@ mod tests {
             !missed("http://127.0.0.1/gone.js", 404),
             "missing in the folder"
         );
+        assert!(missed("http://127.0.0.1/list.json", -1), "given up");
         assert!(!missed("data:image/png;base64,AA", -1));
     }
 
