@@ -111,7 +111,22 @@ expect "files lists the project" 0 $? "README.md" "app.js" "notes.txt" "package.
 run loc
 expect "loc counts" 0 $? "JavaScript" "Python" "Markdown"
 
-checks=8
+{ echo "[limits]"; echo "memory = 1"; } >rasp.toml
+awk 'BEGIN { for (at = 0; at < 20000; at++) print "val a=1" }' >Large.kt
+printf 'fun  main( ){println("a")}\n' >Main.kt
+
+run fmt --check .
+expect "fmt --check fails over a limit" 2 $? "Large.kt" "more than 1 MiB of memory"
+
+run lint .
+expect "lint fails over a limit" 2 $? "Large.kt" "more than 1 MiB of memory"
+
+for file in LICENSE THIRD-PARTY-NOTICES.txt; do
+  cmp "$work/bin/$file" "$root/$file" >"$out" 2>&1
+  expect "the archive has $file" 0 $?
+done
+
+checks=12
 if [[ "$archive" == *-linux-musl.* ]]; then
   checks=$((checks + 1))
   readelf -h -r "$binary" >"$out" 2>&1

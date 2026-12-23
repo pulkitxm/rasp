@@ -241,6 +241,7 @@ runs:
         dir="$RUNNER_TEMP/ktlint"
         mkdir -p "$dir"
         curl -sSfL --retry 4 --retry-all-errors --retry-delay 5 --connect-timeout 20 --max-time 180 -o "$dir/ktlint" https://github.com/pinterest/ktlint/releases/download/2.0.0/ktlint
+        (cd "$dir" && echo "863fb449dff3d682a28eef9d00efec86e7da80228a413a11d235eda7472478e5  ktlint" | shasum -a 256 -c -)
         echo "RASP_PARITY_KTLINT=$dir/ktlint" >> "$GITHUB_ENV"
         echo "RASP_PARITY_JAVA=$JAVA_HOME/bin/java" >> "$GITHUB_ENV"
     - name: Install Dart and Terraform for their parity tests
