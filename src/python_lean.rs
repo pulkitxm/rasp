@@ -45,6 +45,10 @@ impl Blocks {
     }
 }
 
+pub(crate) const fn formats_blocks(_: &Path, _: &str) -> bool {
+    false
+}
+
 #[derive(Debug, Default)]
 pub(crate) struct Discovered {
     pub(crate) blocks: Blocks,

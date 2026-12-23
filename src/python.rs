@@ -15,8 +15,10 @@ use serde_json::value::RawValue;
 
 pub(crate) use crate::ruff_excludes::Unreadable;
 use rayon::prelude::*;
+use ruff_formatter::{IndentStyle, LineWidth};
 use ruff_markdown::{MarkdownResult, format_code_blocks};
 use ruff_python_ast::{Expr, Stmt};
+use ruff_python_formatter::{MagicTrailingComma, QuoteStyle};
 use ruff_text_size::Ranged;
 use ruff_workspace::resolver::{ResolvedFile, Resolver, match_exclusion, project_files_in_path};
 use ruff_workspace::{FormatterSettings, Settings};
@@ -531,6 +533,23 @@ impl Blocks {
         self.settings(path)
             .map_or_else(String::new, |settings| format!("{settings:?}"))
     }
+}
+
+pub(crate) fn formats_blocks(path: &Path, text: &str) -> bool {
+    let usual = FormatterSettings::default();
+    let unusual = FormatterSettings {
+        line_width: LineWidth::try_from(40).unwrap_or_default(),
+        indent_style: IndentStyle::Tab,
+        quote_style: QuoteStyle::Single,
+        magic_trailing_comma: MagicTrailingComma::Ignore,
+        ..FormatterSettings::default()
+    };
+    [usual, unusual].iter().any(|settings| {
+        matches!(
+            format_code_blocks(text, Some(path), settings),
+            MarkdownResult::Formatted(_)
+        )
+    })
 }
 
 #[derive(Debug, Default)]
