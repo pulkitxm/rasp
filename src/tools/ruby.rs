@@ -203,7 +203,7 @@ pub(crate) fn format(path: &Path, text: &str) -> Result<String> {
     if output.status.code().is_none_or(|code| code > 1) {
         let reason = super::reason(&output);
         if partial::lacks_a_gem(&String::from_utf8_lossy(&output.stderr))
-            && let Some(config) = governing(path)
+            && let Some(config) = nearest_config(path)
             && let Some(result) = format_without_gems(&config, &[(path, text)], &reason).pop()
         {
             return result;
@@ -213,10 +213,11 @@ pub(crate) fn format(path: &Path, text: &str) -> Result<String> {
     Ok(undo_text_mode(String::from_utf8(output.stdout)?))
 }
 
-fn governing(path: &Path) -> Option<PathBuf> {
-    path.ancestors()
-        .skip(1)
-        .map(|dir| dir.join(CONFIG))
+fn nearest_config(path: &Path) -> Option<PathBuf> {
+    let (dir, _) = run_folder(path);
+    CONFIGS
+        .iter()
+        .map(|name| dir.join(name))
         .find(|config| config.is_file())
 }
 
@@ -455,7 +456,11 @@ pub(crate) fn format_all(files: &[Source<'_>]) -> Vec<Result<String>> {
 }
 
 fn governs(config: &Path, path: &Path) -> bool {
-    governing(path).is_some_and(|found| found == config)
+    path.ancestors()
+        .skip(1)
+        .map(|dir| dir.join(CONFIG))
+        .find(|found| found.is_file())
+        .is_some_and(|found| found == config)
 }
 
 #[derive(Debug, PartialEq, Eq, Deserialize)]
