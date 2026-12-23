@@ -15,6 +15,8 @@ use oxc_formatter_core::{
 
 pub type Embed<'a, 'e> = dyn Fn(Code<'_>, &'a str) -> Option<Vec<FormatElement<'a>>> + 'e;
 
+pub type NeverObject<'e> = dyn Fn(&str) -> bool + 'e;
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Code<'l> {
     Expression {
@@ -116,6 +118,7 @@ pub fn format_svelte<'a>(
     source: &str,
     options: &SvelteOptions,
     embed: &Embed<'a, '_>,
+    never_object: &NeverObject<'_>,
 ) -> Result<String, SvelteError> {
     let before = |c: char| c.is_ascii_whitespace() || c == '\u{feff}';
     let after = |c: char| c.is_whitespace() || c == '\u{feff}';
@@ -158,6 +161,7 @@ pub fn format_svelte<'a>(
         text,
         options,
         embed,
+        never_object,
         typescript: is_typescript(&root, text),
         preserve_whitespace,
         ignore_next: false,

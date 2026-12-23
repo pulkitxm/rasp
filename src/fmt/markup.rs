@@ -40,18 +40,24 @@ pub(super) fn format_svelte(
     #[cfg(feature = "js")]
     let result = {
         let embedder = embed::Embedder::new(options, text, &allocator);
-        format(&allocator, text, &svelte, &|code, text| {
-            let formatted = embedder.format(code, text);
-            if formatted.is_none() {
-                keeps_code();
-            }
-            formatted
-        })
+        format(
+            &allocator,
+            text,
+            &svelte,
+            &|code, text| {
+                let formatted = embedder.format(code, text);
+                if formatted.is_none() {
+                    keeps_code();
+                }
+                formatted
+            },
+            &embed::never_object,
+        )
     };
     #[cfg(not(feature = "js"))]
     let _ = keeps_code;
     #[cfg(not(feature = "js"))]
-    let result = format(&allocator, text, &svelte, &|_, _| None);
+    let result = format(&allocator, text, &svelte, &|_, _| None, &|_| false);
     result.map_err(|error| anyhow!("{error}"))
 }
 
@@ -60,6 +66,7 @@ mod embed {
     use std::sync::Arc;
 
     use oxc_allocator::Allocator;
+    use oxc_ast::ast::{Expression, LogicalOperator};
     use oxc_formatter::{
         ExpressionLayout, JsEmbeddedIn, JsRoot, ProgramLayout, ProgramSemicolons, QuoteStyle,
         SourceType,
@@ -71,6 +78,42 @@ mod embed {
 
     use crate::fmt::options::Options;
     use crate::fmt::oxc::{self, Settings};
+
+    pub(super) fn never_object(code: &str) -> bool {
+        let allocator = Allocator::default();
+        oxc_parser::Parser::new(&allocator, code, SourceType::ts())
+            .parse_expression()
+            .is_ok_and(|expression| is_never_object(&expression))
+    }
+
+    fn is_never_object(expression: &Expression<'_>) -> bool {
+        match expression.get_inner_expression() {
+            Expression::BooleanLiteral(_)
+            | Expression::NullLiteral(_)
+            | Expression::NumericLiteral(_)
+            | Expression::BigIntLiteral(_)
+            | Expression::StringLiteral(_)
+            | Expression::TemplateLiteral(_)
+            | Expression::BinaryExpression(_)
+            | Expression::PrivateInExpression(_)
+            | Expression::UnaryExpression(_)
+            | Expression::UpdateExpression(_) => true,
+            Expression::Identifier(name) => {
+                matches!(name.name.as_str(), "undefined" | "NaN" | "Infinity")
+            }
+            Expression::ConditionalExpression(choice) => {
+                is_never_object(&choice.consequent) && is_never_object(&choice.alternate)
+            }
+            Expression::LogicalExpression(logical) => {
+                is_never_object(&logical.right)
+                    && (logical.operator == LogicalOperator::And || is_never_object(&logical.left))
+            }
+            Expression::SequenceExpression(sequence) => {
+                sequence.expressions.last().is_some_and(is_never_object)
+            }
+            _ => false,
+        }
+    }
 
     pub(super) struct Embedder<'a> {
         settings: Arc<Settings>,

@@ -17,6 +17,7 @@ pub(crate) struct Printer<'a, 'e> {
     pub(crate) text: &'a str,
     pub(crate) options: &'e SvelteOptions,
     pub(crate) embed: &'e Embed<'a, 'e>,
+    pub(crate) never_object: &'e crate::NeverObject<'e>,
     pub(crate) typescript: bool,
     pub(crate) preserve_whitespace: bool,
     pub(crate) ignore_next: bool,
@@ -202,7 +203,7 @@ impl<'a> Printer<'a, '_> {
         let pattern = self
             .formatted(function, self.text(&format!("({text}\n) => 0")))
             .and_then(|elements| {
-                let mut elements = code::single_line(self.allocator, &elements);
+                let mut elements = code::flat_line(&elements);
                 let has_suffix = elements.iter().any(code::is_line_comment);
                 (!has_suffix && code::strip_arrow(&mut elements)).then_some(Doc::Code(elements))
             });
@@ -455,7 +456,7 @@ impl<'a> Printer<'a, '_> {
         let mut opening = Vec::new();
         for attribute in attributes {
             opening.push(if line { Doc::Hardline } else { Doc::Line });
-            opening.push(self.attribute(attribute, false));
+            opening.push(self.attribute(attribute, ElementType::Other));
         }
         if !self.options.bracket_same_line {
             opening.push(dedent(Doc::Softline));
@@ -513,7 +514,7 @@ impl<'a> Printer<'a, '_> {
         let mut docs = Vec::new();
         for attribute in &attributes {
             docs.push(if hard { Doc::Hardline } else { Doc::Line });
-            docs.push(self.attribute(attribute, false));
+            docs.push(self.attribute(attribute, ElementType::Other));
         }
         if !same_line {
             docs.push(dedent(Doc::Line));
@@ -1021,7 +1022,7 @@ impl<'a> Printer<'a, '_> {
             while let Some(comment) = comments.next_if(|c| c.start < attribute.start) {
                 self.leading_comment(comment, &mut attributes);
             }
-            attributes.push(self.attribute(attribute, regular));
+            attributes.push(self.attribute(attribute, element.element_type));
             if index == last {
                 for comment in comments.by_ref() {
                     suffixed = self.trailing_comment(comment, suffixed, &mut attributes);
@@ -1305,7 +1306,8 @@ impl<'a> Printer<'a, '_> {
         false
     }
 
-    fn attribute(&mut self, attribute: &Attribute<'a>, regular: bool) -> Doc<'a> {
+    fn attribute(&mut self, attribute: &Attribute<'a>, owner: ElementType) -> Doc<'a> {
+        let regular = owner == ElementType::Regular;
         let (name, value) = match &attribute.kind {
             AttributeKind::Spread(code) => return self.braced("{...", code),
             AttributeKind::Attach(code) => return self.braced("{@attach ", code),
@@ -1318,6 +1320,15 @@ impl<'a> Printer<'a, '_> {
         {
             self.report_unless_named(code);
             return Doc::Text(written);
+        }
+        if name == "class"
+            && matches!(owner, ElementType::Regular | ElementType::SvelteElement)
+            && let Value::Expression(code) = value
+            && written.is_some_and(has_quoted_value)
+            && !(self.never_object)(code)
+        {
+            let chunks = Value::Chunks(vec![Chunk::Expression(code)]);
+            return self.quoted(name, &chunks, regular);
         }
         let (kind, rest) = name.split_once(':').unwrap_or(("", name));
         let shorthand = self.options.allow_shorthand;
@@ -1449,6 +1460,12 @@ impl<'a> Printer<'a, '_> {
         docs.push(Doc::Text(quote));
         Doc::List(docs)
     }
+}
+
+fn has_quoted_value(written: &str) -> bool {
+    written
+        .split_once('=')
+        .is_some_and(|(_, value)| value.trim_start().starts_with(['"', '\'']))
 }
 
 fn class_text(text: &str, is_last: bool) -> String {

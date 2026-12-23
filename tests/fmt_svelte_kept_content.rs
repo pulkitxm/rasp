@@ -148,14 +148,33 @@ fn an_ignored_element_without_a_closing_tag_stays_as_written() {
 }
 
 #[test]
-fn the_value_of_an_empty_then_block_is_kept() {
+fn a_destructured_value_of_an_empty_then_block_is_kept() {
     for source in [
-        "{#await load() then value}{/await}\n",
-        "{#await load()}wait{:then value}{/await}\n",
-        "{#await load()}wait{:then value}{:catch error}{error}{/await}\n",
-        "{#await load() then value}{:catch error}{error}{/await}\n",
+        "{#await load() then { id }}{/await}\n",
+        "{#await load()}wait{:then [first]}{/await}\n",
+        "{#await load() then { id }}{:catch error}{error}{/await}\n",
     ] {
         check("{}", source, source);
+    }
+}
+
+#[test]
+fn a_named_value_of_an_empty_then_block_is_dropped_like_prettier() {
+    for (source, expected) in [
+        (
+            "{#await load() then value}{/await}\n",
+            "{#await load()}{/await}\n",
+        ),
+        (
+            "{#await load()}wait{:then value}{/await}\n",
+            "{#await load()}wait{/await}\n",
+        ),
+        (
+            "{#await load() then value}{:catch error}{error}{/await}\n",
+            "{#await load() catch error}{error}{/await}\n",
+        ),
+    ] {
+        check("{}", source, expected);
     }
 }
 

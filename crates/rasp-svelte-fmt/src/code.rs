@@ -8,16 +8,24 @@ pub(crate) fn single_line<'a>(
     elements: &[FormatElement<'a>],
 ) -> Vec<FormatElement<'a>> {
     let mut out = Vec::with_capacity(elements.len());
-    collapse(allocator, elements, &mut HashMap::new(), &mut out);
+    let mut seen = HashMap::new();
+    collapse(elements, &mut Some((allocator, &mut seen)), &mut out);
+    out
+}
+
+pub(crate) fn flat_line<'a>(elements: &[FormatElement<'a>]) -> Vec<FormatElement<'a>> {
+    let mut out = Vec::with_capacity(elements.len());
+    collapse(elements, &mut None, &mut out);
     out
 }
 
 type Collapsed<'a> = HashMap<*const FormatElement<'a>, Interned<'a>>;
 
+type Nested<'s, 'a> = Option<(&'a Allocator, &'s mut Collapsed<'a>)>;
+
 fn collapse<'a>(
-    allocator: &'a Allocator,
     elements: &[FormatElement<'a>],
-    collapsed: &mut Collapsed<'a>,
+    nested: &mut Nested<'_, 'a>,
     out: &mut Vec<FormatElement<'a>>,
 ) {
     let mut skipped = 0_usize;
@@ -42,23 +50,42 @@ fn collapse<'a>(
             FormatElement::Line(LineMode::Soft) => {}
             FormatElement::Line(LineMode::SoftOrSpace) => out.push(FormatElement::Space),
             FormatElement::Interned(contents) => {
-                let own = collapsed.get(&contents.as_ptr()).cloned();
+                let Some((allocator, seen)) = nested else {
+                    collapse(contents, nested, out);
+                    continue;
+                };
+                let allocator = *allocator;
+                let own = seen.get(&contents.as_ptr()).cloned();
                 let own = own.unwrap_or_else(|| {
                     let mut own = Vec::with_capacity(contents.len());
-                    collapse(allocator, contents, collapsed, &mut own);
+                    collapse(contents, nested, &mut own);
                     let own = Interned::new(ArenaVec::from_iter_in(own, &allocator));
-                    collapsed.insert(contents.as_ptr(), own.clone());
+                    if let Some((_, seen)) = nested {
+                        seen.insert(contents.as_ptr(), own.clone());
+                    }
                     own
                 });
                 out.push(FormatElement::Interned(own));
             }
             FormatElement::BestFitting(best_fitting) => {
+                let Some(&mut (allocator, _)) = nested.as_mut() else {
+                    let flat = match best_fitting.most_flat() {
+                        [
+                            FormatElement::Tag(Tag::StartEntry),
+                            contents @ ..,
+                            FormatElement::Tag(Tag::EndEntry),
+                        ] => contents,
+                        contents => contents,
+                    };
+                    collapse(flat, nested, out);
+                    continue;
+                };
                 let expanded = best_fitting.most_expanded();
                 out.push(FormatElement::BestFitting(best_fitting.map_variants(
                     allocator,
                     |variant| {
                         let mut own = Vec::with_capacity(variant.len());
-                        collapse(allocator, variant, collapsed, &mut own);
+                        collapse(variant, nested, &mut own);
                         if std::ptr::eq(variant, expanded) {
                             space_arguments(&mut own);
                         }
