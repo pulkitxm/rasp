@@ -3,22 +3,22 @@ use oxc_span::GetSpan;
 
 use crate::{
     ast_nodes::AstNode,
-    format_args,
     formatter::{
         JsFormatter,
         prelude::*,
-        trivia::{FormatLeadingComments, FormatTrailingComments},
+        trivia::{FormatLeadingComments, FormatTrailingComments, format_leading_comments},
     },
     write,
 };
 
-use super::{FormatWrite, block_statement::write_block_with_first_comments};
+use super::{FormatTypeAnnotation, FormatWrite, block_statement::write_block_with_first_comments};
 use crate::utils::{
     format_node_without_trailing_comments::FormatNodeWithoutTrailingComments,
     statement_body::{
         is_own_line_or_end_of_line_comment, write_comments_between_blocks,
-        write_head_body_separator, write_head_body_separator_moving_into_body,
+        write_head_body_separator, write_separator_moving_all_into_body,
     },
+    suppressed::FormatSuppressedNode,
 };
 
 impl<'a> FormatWrite<'a> for AstNode<'_, 'a, TryStatement<'a>> {
@@ -28,11 +28,7 @@ impl<'a> FormatWrite<'a> for AstNode<'_, 'a, TryStatement<'a>> {
         let finalizer = self.finalizer();
 
         write!(f, "try");
-        write_head_body_separator_moving_into_body(
-            block.span.start,
-            is_own_line_or_end_of_line_comment,
-            f,
-        );
+        write_separator_moving_all_into_body(block.span.start, f);
         if !write_block_with_first_comments(&block, f) {
             write_block_before_keyword(&block, handler.is_some() || finalizer.is_some(), f);
         }
@@ -46,9 +42,14 @@ impl<'a> FormatWrite<'a> for AstNode<'_, 'a, TryStatement<'a>> {
             let previous_end = handler.map_or(block.span().end, |handler| handler.span().end);
             let before_keyword =
                 f.context().comments().comments_before_character(previous_end, b'f');
-            let head_has_comments =
-                f.context().comments().comments_before(finalizer.span.start).len()
-                    > before_keyword.len();
+            // One of them stays in front of the `{`
+            let head_has_comments = f
+                .context()
+                .comments()
+                .comments_before(finalizer.span.start)
+                .iter()
+                .skip(before_keyword.len())
+                .any(|comment| !is_own_line_or_end_of_line_comment(comment));
             let kept_len = if head_has_comments {
                 before_keyword.len()
             } else {
@@ -64,8 +65,10 @@ impl<'a> FormatWrite<'a> for AstNode<'_, 'a, TryStatement<'a>> {
                 write!(f, space());
                 write_block_with_first_comments(&finalizer, f);
             } else {
-                write_head_body_separator(finalizer.span.start, f);
-                write!(f, finalizer);
+                write_separator_moving_all_into_body(finalizer.span.start, f);
+                if !write_block_with_first_comments(&finalizer, f) {
+                    write!(f, finalizer);
+                }
             }
         }
     }
@@ -102,23 +105,15 @@ impl<'a> FormatWrite<'a> for AstNode<'_, 'a, CatchClause<'a>> {
             write!(f, space());
         }
 
-        let param = format_with(|f| {
-            let param = self.param();
-            if param.as_ref().is_some_and(|param| f.comments().is_span_suppressed(param.span())) {
-                write!(f, group(&format_args!("(", soft_block_indent(&param), ")")));
-            } else {
-                write!(f, param);
-            }
-        });
         if kept_len < leading_comments.len() {
             let snapshot = f.context().comments().snapshot();
             f.context_mut().comments_mut().skip_comments_before(self.span.start);
-            write!(f, ["catch", space(), param]);
+            write!(f, ["catch", space(), self.param()]);
             f.context_mut().comments_mut().restore(snapshot);
             write!(f, space());
             write_block_with_first_comments(&block, f);
         } else {
-            write!(f, ["catch", space(), param]);
+            write!(f, ["catch", space(), self.param()]);
             write_head_body_separator(block.span.start, f);
             write!(f, block);
         }
@@ -130,6 +125,15 @@ impl<'a> FormatWrite<'a> for AstNode<'_, 'a, CatchParameter<'a>> {
         write!(f, "(");
 
         let span = self.pattern.span();
+        let is_suppressed = f.comments().is_span_suppressed(self.span());
+        // The span ends in front of the `)`, so the parentheses are not part of the verbatim text
+        let format_parameter = format_with(|f| {
+            if is_suppressed {
+                write!(f, [format_leading_comments(span), FormatSuppressedNode(self.span())]);
+            } else {
+                write!(f, [self.pattern(), FormatTypeAnnotation(self.type_annotation())]);
+            }
+        });
 
         let leading_comments = f.context().comments().comments_before(span.start);
         let leading_comment_with_break = leading_comments
@@ -147,8 +151,7 @@ impl<'a> FormatWrite<'a> for AstNode<'_, 'a, CatchParameter<'a>> {
                 f,
                 soft_block_indent(&format_with(|f| {
                     write!(f, [FormatLeadingComments::Comments(leading_comments)]);
-                    write!(f, self.pattern());
-                    write!(f, self.type_annotation());
+                    write!(f, format_parameter);
                     // Re-queried after the cursor advanced:
                     // the pattern may have printed part of the earlier `trailing_comments` slice already
                     let remaining =
@@ -157,8 +160,7 @@ impl<'a> FormatWrite<'a> for AstNode<'_, 'a, CatchParameter<'a>> {
                 }))
             );
         } else {
-            write!(f, self.pattern());
-            write!(f, self.type_annotation());
+            write!(f, format_parameter);
         }
 
         // Bound the trailing print at the `)`:

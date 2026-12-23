@@ -88,6 +88,7 @@ impl std::fmt::Display for InvalidDocumentError {
 #[derive(Debug, Clone, Eq, PartialEq)]
 pub enum PrintError {
     InvalidDocument(InvalidDocumentError),
+    CodeBehindLineComment,
 }
 
 impl Error for PrintError {}
@@ -97,6 +98,12 @@ impl std::fmt::Display for PrintError {
         match self {
             PrintError::InvalidDocument(inner) => {
                 std::write!(f, "Invalid document: {inner}")
+            }
+            PrintError::CodeBehindLineComment => {
+                std::write!(
+                    f,
+                    "the file stays as it is, or the code behind a comment would become a part of it"
+                )
             }
         }
     }

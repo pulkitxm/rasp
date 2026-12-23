@@ -54,11 +54,6 @@ fn format_as_or_satisfies_expression<'a>(
         // Within those slots, comments keep their source side and their line-start side,
         // the head-body comment policy applied to the operator gap (see DIVERGENCES.md#binary-cast-own-line-comment).
         let comments = f.context().comments().comments_in_range(expression_end, type_start);
-        // A suppression comment must stay visible to the type it targets:
-        // leave the whole gap to the type's leading pass instead of consuming it
-        // (the break decision below still applies, keeping own-line ones own-line)
-        let has_suppression_comment =
-            comments.iter().any(|c| f.context().comments().is_suppression_comment(c));
         let before_operator_count = if comments.is_empty() {
             0
         } else {
@@ -70,6 +65,21 @@ fn format_as_or_satisfies_expression<'a>(
         };
         // Both scans start from the unprinted cursor at `expression_end`, so the count indexes `comments`
         debug_assert!(before_operator_count <= comments.len());
+        // A suppression comment must stay visible to the type it targets:
+        // leave what stands behind the operator to the type's leading pass instead of consuming it
+        // (the break decision below still applies, keeping own-line ones own-line)
+        // At the end of the line it targets the expression: `a as // c⏎ B`
+        let targets_expression = |c: &Comment| c.is_line() && !c.preceded_by_newline();
+        let has_suppression_comment = comments[before_operator_count..]
+            .iter()
+            .any(|c| f.context().comments().is_suppression_comment(c) && !targets_expression(c));
+        if comments
+            .iter()
+            .any(|c| f.context().comments().is_suppression_comment(c) && targets_expression(c))
+        {
+            let start = expression.span().start;
+            f.context_mut().comments_mut().mark_suppressed(Some(start));
+        }
         let pre_glued_count = comments[..before_operator_count]
             .iter()
             .take_while(|c| !c.preceded_by_newline() && !c.is_multiline_block())
@@ -109,9 +119,7 @@ fn format_as_or_satisfies_expression<'a>(
         // The non-glued rest stays unprinted and leads the type;
         // the expression must not claim the after-operator comments (it would pull them backward across the operator)
         write!(f, [FormatNodeWithoutTrailingComments(expression)]);
-        if !has_suppression_comment {
-            write!(f, [FormatTrailingComments::Comments(&comments[..pre_glued_count])]);
-        }
+        write!(f, [FormatTrailingComments::Comments(&comments[..pre_glued_count])]);
         write!(f, [space(), token(operation)]);
         if !has_suppression_comment {
             write!(f, [FormatTrailingComments::Comments(&after_operator_comments[..glued_count])]);

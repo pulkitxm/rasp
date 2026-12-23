@@ -291,6 +291,253 @@ rasp prints the following, which renders `<p>Read the<em>\n    docs\n  </em>toda
 
 Checked with `astro build` on Astro 7.4.14.
 
+## JavaScript: a chain of two calls prints as in Prettier's second run
+
+With the source:
+
+```text
+res.status(401).json({ message: "The session has expired, sign in again", code: "SESSION_EXPIRED" });
+```
+
+Prettier 3.10.3 breaks the chain on its first run:
+
+```text
+res
+  .status(401)
+  .json({
+    message: "The session has expired, sign in again",
+    code: "SESSION_EXPIRED",
+  });
+```
+
+The object now starts with a line break, so a second run of Prettier joins the chain again. rasp prints that result at once:
+
+```text
+res.status(401).json({
+  message: "The session has expired, sign in again",
+  code: "SESSION_EXPIRED",
+});
+```
+
+## JavaScript: a comment never ends up inside another comment
+
+With the source:
+
+```text
+interface Props {
+  zone? // first
+  : string; /**
+   * second
+   */
+  tooltip: string;
+}
+```
+
+Prettier 3.10.3 prints the first comment into the second one:
+
+```text
+interface Props {
+  zone?: string; /** // first
+   * second
+   */
+  tooltip: string;
+}
+```
+
+Two `//` comments on both sides of a `;` or a `,` end up on one line in the same way, so the second one no longer works: `type Id = string; // from the API // eslint-disable-line`. rasp starts the second comment on a line of its own:
+
+```text
+interface Props {
+  zone?: string; // first
+  /**
+   * second
+   */
+  tooltip: string;
+}
+```
+
+## JavaScript: a comment of several lines above a returned `a.b++` goes into parentheses
+
+```text
+function f() {
+  return a
+    /* b
+     */ .c++;
+}
+```
+
+Prettier prints the comment directly behind `return`.
+JavaScript ends the statement at the line break in the comment, so the function returns nothing.
+The same comment behind `throw` is a syntax error, and behind `yield` it ends the expression.
+
+```text
+function f() {
+  return /* b
+     */ a.c++;
+}
+```
+
+rasp puts the comment and the value in parentheses, as Prettier does for `a.c`.
+
+```js
+function f() {
+  return (
+    /* b
+     */ a.c++
+  );
+}
+```
+
+## JavaScript: a type cast on the left of an assignment stays there
+
+With the source:
+
+```text
+if (a !== (/** @type {any} */ (b)[c] ??= d(b))) {
+}
+```
+
+Prettier 3.10.3 puts the comment in front of the parentheses. It then casts the whole assignment and no longer `b`, and the next run drops the parentheses around `b`:
+
+```text
+if (a !== /** @type {any} */ ((b)[c] ??= d(b))) {
+}
+```
+
+rasp prints the source as it is.
+
+## JavaScript: a type comment in front of the arguments does not become a type cast
+
+With the source:
+
+```text
+f /** @type {T} */((a, b));
+```
+
+Prettier 3.10.3 prints the comment in front of the parentheses around `a, b`, where TypeScript reads it as a type cast:
+
+```text
+f(/** @type {T} */ (a, b));
+```
+
+rasp keeps the comment on its side of the parenthesis:
+
+```text
+f /** @type {T} */((a, b));
+```
+
+## JavaScript: a type cast stays a type cast behind another comment
+
+With the source:
+
+```text
+x = /*
+ *//** @type {T}
+ */ (a).b;
+```
+
+Prettier 3.10.3 reads the two comments as one that is no type comment, and drops the parentheses of the cast:
+
+```text
+x =
+  /*
+   *//** @type {T}
+   */ a.b;
+```
+
+rasp keeps them:
+
+```text
+x =
+  /*
+   *//** @type {T}
+   */ (a).b;
+```
+
+## JSX: a line comment in a tag stays in the tag
+
+With the source:
+
+```text
+x = <p><T. // one
+U /></p>;
+```
+
+Prettier 3.10.3 prints the comment behind the tag, where it is text that shows on the page:
+
+```text
+x = (
+  <p>
+    <T.U /> // one
+  </p>
+);
+```
+
+rasp ends the line in front of the `/>`:
+
+```text
+x = (
+  <p>
+    <T.U // one
+    />
+  </p>
+);
+```
+
+## JavaScript: a `#__PURE__` comment stays with its value
+
+With the source:
+
+```text
+const a = {
+  b: /* #__PURE__ */
+    c(),
+};
+```
+
+Prettier 3.10.3 moves the comment in front of the key. Bundlers then no longer see that they can drop the call:
+
+```text
+const a = {
+  /* #__PURE__ */
+  b: c(),
+};
+```
+
+rasp keeps it in front of the value, and `#__NO_SIDE_EFFECTS__` too:
+
+```text
+const a = {
+  b: /* #__PURE__ */ c(),
+};
+```
+
+## TypeScript: comments on both sides of the `]` of a mapped type stay there
+
+With the source:
+
+```text
+type A = {
+  [
+    K in U // one
+  ]: // two
+  string;
+};
+```
+
+Prettier 3.10.3 moves the second comment into the brackets, on its next run out of them again, and so on with every run:
+
+```text
+type A = {
+  [
+    K in U // one
+    // two
+  ]: string;
+};
+```
+
+rasp prints the source as it is.
+
 ## JavaScript: `lint --fix` keeps a regex test on a value that may not be a string
 
 oxlint 1.98.0 rewrites `/^touch/.test(event.type)` (`unicorn/prefer-string-starts-ends-with`). The regex returns `false` for `undefined`, `null` and numbers, and `startsWith` throws an error for them:
@@ -430,9 +677,117 @@ sqruff writes `s3a: / / bucket / path - to / data`, `'a' @ 'localhost'`,
 setting, an account name some servers refuse, a syntax error, another operator,
 a column with an alias, an unknown word and a command without its argument.
 rasp neither reports nor fixes a space where the fix would join two words, take
-a word apart from the number or the quote it belongs to, or change such an `@`
-or two operator characters. The same goes for everything inside the `SET`
-statements of Spark and Databricks and the script bodies of Exasol.
+a word apart from the number or the quote it belongs to, take the `:` off a
+parameter such as `:name`, or change such an `@` or two operator characters. The same goes for everything inside the `SET`
+statements of Spark, Databricks, Hive and Impala, the script bodies of Exasol
+and the operator names of Postgres, as in `OPERATOR(public.<%)`.
+
+## SQL: a fix that would change the code is not written
+
+sqruff 0.44.0 writes the result of its fixes without comparing it with the
+source, and some fixes lose code. With `rules = all` it turns
+
+```sql
+SELECT -- first
+    a
+FROM t;
+```
+
+into a query without its column:
+
+```sql
+SELECT -- first a
+FROM t;
+```
+
+rasp keeps such a column on its own line. It also reads every SQL file before
+and after a fix with a reader of its own. It follows each fix that adds, removes
+or changes code from rule to rule, and expects exactly that change at exactly
+that place. When a word, a string, an operator or a comment is lost, added,
+moved or changed anywhere else, the file stays as it was, rasp names it with the
+line, and the run ends with exit code 2. `rasp fmt --check` also ends with exit
+code 2 for a file that could not be parsed or checked. sqruff also turns
+all line breaks of a file with Windows line endings into `\n`, those inside
+strings too; rasp changes only the parts that a rule fixed.
+
+## SQL: comments and hints stay where they are
+
+sqruff 0.44.0 moves a comment at the end of a line that is too long above that
+line, and `DISTINCT` in front of a comment that follows `SELECT`. In BigQuery
+this can put `#legacySQL` in front of a query, where it chooses another
+language. rasp leaves the comment behind its word, so `LT05` and `LT10` still
+report the line. Only a comma or an operator may move past a comment, as `LT03`
+and `LT04` do. A hint such as `/*+ BROADCAST(t) */` keeps every byte, also in
+Spark and Databricks, where sqruff changes its spaces and its case.
+
+## SQL: a fix that can change the result of a query is only reported
+
+With `ST06` on, sqruff 0.44.0 sorts simple columns before calculations, also
+where the place of a column decides its meaning:
+
+```sql
+INSERT INTO x (p, q) SELECT b + 1, a FROM t;
+```
+
+sqruff writes this, which swaps `p` and `q`:
+
+```sql
+INSERT INTO x (p, q) SELECT a, b + 1 FROM t;
+```
+
+`rasp lint --fix` reports the finding and leaves the code. It applies the fixes
+of the layout and capitalisation rules and of `AL01`, `AL02`, `AL05`, `AL09`,
+`AM02`, `AM03`, `AM05`, `CV01`, `CV02`, `CV03`, `CV04`, `CV06`, `CV07`, `CV10`,
+`CV11`, `ST01`, `ST08`, `ST09`, `ST12`, `TQ03` and `TQ04`. All other rules only
+report. For the rules it does apply, it leaves out the fixes that are not safe:
+
+- `AL01` and `AL02` never remove an `AS`, and `AL02` adds none before a string,
+  which some dialects join with the string before it, nor after a word such as
+  `BINARY`, which sqruff reads as a column.
+- A word such as `FINAL` or `SEMI` after a table is no alias, so `AL01`, `AL05`
+  and `AM05` leave it alone. This matters most without a `dialect`.
+- `AM02` adds `DISTINCT` to `UNION` only where the dialect knows it, and `AM05`
+  changes no join in ClickHouse, where `SEMI INNER JOIN` is an error.
+- `AL05` keeps every alias in ClickHouse and in a file with hints. Elsewhere it
+  keeps an alias that is used in another place of the statement, the alias of a
+  subquery, a function or a column list, and the alias of a table whose name
+  stands in another place of the statement.
+- `AL09`, `AL05` and `CP02` keep the names of a T-SQL query with `FOR JSON` or
+  `FOR XML`. `AL09` works only in dialects that fold the case of names, since
+  the others name the result after the table without the alias.
+- `CP02` changes names only in dialects that fold their case, and never a name
+  with letters outside ASCII or the JSON path of an Oracle column. Without a
+  `dialect` rasp cannot know whether case counts, so `CP02` and `AL09` only
+  report then. The same goes for Redshift, since rasp cannot see whether
+  `enable_case_sensitive_identifier` is on, and for Trino and Athena, which name
+  a column of the result as the query spells it.
+- In BigQuery sqruff reads a word such as `day` in the brackets of any call as a
+  part of a date, so the column in `f(a, day)` becomes `DAY`. Where the dialect
+  does not fold case and the function takes no such part, `CP01` does not report
+  the name, and `CP03` and `CP05` report it without changing it.
+- `CP05` changes only types that rasp knows, and `CP03` in BigQuery only its own
+  functions. In ClickHouse they change nothing.
+- `ST08` keeps the brackets of a row and of a subquery.
+- `ST01` keeps the `ELSE NULL` of a PL/SQL `CASE` statement, which raises an
+  error without it.
+- `CV02` changes functions only in queries, and keeps `NVL` in Oracle.
+- `CV06` and `ST12` leave MySQL files with a `DELIMITER` command alone.
+- `CV10` changes quotes only in BigQuery, Hive and Impala, and keeps those of
+  `ADD FILE` and `ADD JAR`. Elsewhere double quotes mean a name, or a setting can
+  make them mean one, such as `ANSI_QUOTES` in MySQL and
+  `spark.sql.ansi.doubleQuotedIdentifiers` in Spark.
+- A fix that would change the value of a string, or whose text holds a comment, is
+  never applied. So `CV07` only reports the brackets of `(/* c */ SELECT 1)`.
+- `CV11` changes nothing in ClickHouse, writes `::` only where the dialect has it,
+  and does not rewrite a cast that is followed by `[`, `.` or `:`, nor from or to
+  `CONVERT`, nor `a::timestamp AT TIME ZONE 'UTC'` and `a::interval day`.
+- `CV07` keeps brackets that hold no query, as in Spark's
+  `SET VAR (a, b) = (SELECT 1, 2)`, and `ST09` keeps the sides of `&<` and `&>`.
+- `CV01` leaves an operator alone that touches the next one, as in `b<>-1`, since
+  Postgres reads `!=-` as one operator. `CV11` leaves `-1::text` alone, which
+  casts before it negates.
+- No rule may change, split or join an operator. The only exceptions are the
+  swaps of `CV01` and `ST09`, the `*` of `CV04` and the `::` of `CV11`.
 
 ## ClickHouse engines and types keep their case
 
@@ -1728,7 +2083,112 @@ Berlin
 
 Prettier prints the lines without the spaces. rasp prints them as they are.
 
-## JavaScript: a line comment behind the `(` of a named function stays there
+## JavaScript: a broken ternary does not become a call without semicolons
+
+With `experimentalTernaries: true`, a condition that does not fit on its line goes into parentheses. With `semi: false`, Prettier 3.10.3 prints that parenthesis at the start of a line without a `;` before it. The statement above it then becomes a call. rasp prints the `;` where the statement above would take the parenthesis.
+
+With the source:
+
+```text
+start();
+(a ? b : c) ? d : e;
+```
+
+Prettier prints the following, which calls the result of `start()`:
+
+```text
+start()
+(
+  a ? b : c
+) ?
+  d
+: e
+```
+
+rasp prints:
+
+```text
+start()
+;(
+  a ? b : c
+) ?
+  d
+: e
+```
+
+## JavaScript: comments in front of a leading operator stay there when a type cast follows
+
+With `experimentalOperatorPosition: "start"` and the source:
+
+```text
+ready =
+  loaded // from the cache
+  // or from the server
+  || /** @type {boolean} */ (fetched);
+```
+
+Prettier 3.10.3 moves the second comment behind the operator, and the next run moves it back, so the file never settles:
+
+```text
+ready =
+  loaded // from the cache
+  || // or from the server
+  /** @type {boolean} */ (fetched);
+```
+
+rasp prints the first form.
+
+## JavaScript: comments in the condition of a ternary stay where they are
+
+With `experimentalTernaries: true`, Prettier 3.10.3 prints a comment inside an empty call or array of the condition a second time, and once more on every further run. rasp prints it once.
+
+With the source:
+
+```text
+const value = list(/* all */) ? some : none;
+```
+
+Prettier prints:
+
+```text
+const value =
+  list(/* all */) ? some
+    /* all */
+  : none;
+```
+
+rasp prints the line as it is.
+
+A type cast before a condition that Prettier puts into parentheses then covers the whole condition instead of its first name. rasp breaks such a condition without parentheses. With the source:
+
+```text
+check(/** @type {Host} */ (node).firstElementChild.shadowRoot.activeElement.isConnected ? node : null);
+```
+
+Prettier prints:
+
+```text
+check(
+  /** @type {Host} */ (
+    (node).firstElementChild.shadowRoot.activeElement.isConnected
+  ) ?
+    node
+  : null,
+);
+```
+
+rasp prints:
+
+```text
+check(
+  /** @type {Host} */ (node).firstElementChild.shadowRoot.activeElement
+    .isConnected ?
+    node
+  : null,
+);
+```
+
+## JavaScript: a line comment behind the `(` of a named function goes into the body at once
 
 ```text
 function sum( // both must be numbers
@@ -1737,7 +2197,15 @@ function sum( // both must be numbers
 }
 ```
 
-Prettier 3.10.3 moves the comment behind the `{`, and a second run moves it into the body:
+Prettier 3.10.3 moves the comment behind the `{`, and only a second run moves it into the body:
+
+```text
+function sum(first, second) { // both must be numbers
+  return first + second;
+}
+```
+
+rasp prints the result of the second run in the first one:
 
 ```js
 function sum(first, second) {
@@ -1746,30 +2214,7 @@ function sum(first, second) {
 }
 ```
 
-rasp leaves it with the parameters:
-
-```js
-function sum( // both must be numbers
-  first,
-  second,
-) {
-  return first + second;
-}
-```
-
-## TypeScript: two line comments around a `;` stay two comments
-
-```text
-type Id = string // from the API
-; // eslint-disable-line
-```
-
-Prettier 3.10.3 joins them for type aliases and the members of interfaces, so the second one no longer works: `type Id = string; // from the API // eslint-disable-line`. rasp starts a new line for the second one, as Prettier does after other statements:
-
-```ts
-type Id = string; // from the API
-// eslint-disable-line
-```
+The same goes for a method in JavaScript, and in TypeScript for one with type parameters.
 
 ## TypeScript: a line comment before the `=` of a type alias gets its own line
 
@@ -1785,6 +2230,8 @@ type Id =
   // from the API
   Brand<string>;
 ```
+
+In front of a union, or of a conditional type that checks a type with type arguments, Prettier needs one run, and rasp prints the same: `type Id = string | number; // from the API`.
 
 ## JSX: a comment at the end of a nested closing tag stays in the tag
 
@@ -1832,17 +2279,44 @@ rasp leaves these comments where they are, also where Prettier's result would be
 
 A comment on its own line behind the last type of `(A | B)["id"]` stays in the parentheses. Prettier moves it into the brackets.
 
-## JavaScript and TypeScript: an ignored expression that needs its parentheses keeps the comment inside them
+## JavaScript and TypeScript: ignored code keeps the parentheses it needs
 
 ```js
-if (
-  (a  ,  b // prettier-ignore
-  )
-)
-  c();
-
-(new   Shop // prettier-ignore
-)(1);
+(function ( ) {}  .a /* prettier-ignore */).b;
 ```
 
-Prettier 3.10.3 prints the comment behind the `)` in the first statement. In the second one it leaves out the parentheses, so `Shop` takes the `(1)` as its own arguments. rasp keeps the parentheses with the comment inside, so that the next run still finds the ignored code.
+Prettier 3.10.3 prints ignored code without the parentheses around it. What is left does not parse, or is another program:
+
+```js
+function ( ) {}  .a /* prettier-ignore */.b;
+```
+
+The same happens to ignored code that starts with `{`, `class`, `async function`, a decorator, `let [` or `let as`, wherever that means something else: at the start of a statement and, depending on the token, behind `=>`, behind `export default` or in the head of a `for` loop. rasp keeps the parentheses:
+
+```js
+(function ( ) {}  .a) /* prettier-ignore */.b;
+```
+
+## TypeScript: `let` in front of `as` keeps its parentheses in the head of a loop
+
+Prettier 3.10.3 prints `for ((let) as Shop;;);` as `for (let as Shop; ;);`, which does not parse. rasp keeps the parentheses, as Prettier does at the start of a statement.
+
+## TypeScript: an ignored member without a semicolon ends its line
+
+```ts
+type Shop = { a:  B /* prettier-ignore */
+  c: D };
+```
+
+Prettier 3.10.3 puts both members on one line, `{ a:  B /* prettier-ignore */ c: D }`, which does not parse. rasp gives each a line of its own.
+
+## JavaScript and TypeScript: an ignored `new` without arguments keeps its parentheses
+
+```js
+(new   Shop) // prettier-ignore
+(1);
+```
+
+Prettier 3.10.3 leaves out the parentheses, so `Shop` takes the `(1)` as its own arguments. rasp keeps them.
+
+With `/* prettier-ignore */` in front of the `)`, Prettier's second run formats the code as well and prints `new Shop(/* prettier-ignore */ 1)`. rasp prints `new Shop()(/* prettier-ignore */ 1)`.

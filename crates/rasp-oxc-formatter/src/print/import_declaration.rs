@@ -4,13 +4,17 @@ use oxc_span::GetSpan;
 
 use crate::{
     Format, FormatTrailingCommas, JsLabels,
-    ast_nodes::{AstNode, AstNodeKind},
+    ast_nodes::{AstNode, AstNodeKind, AstNodes},
     format_args,
     formatter::{
-        JsFormatter, prelude::*, separated::FormatSeparatedIter, trivia::FormatLeadingComments,
+        JsFormatter,
+        prelude::*,
+        separated::FormatSeparatedIter,
+        trivia::{FormatLeadingComments, FormatTrailingComments, format_trailing_comments},
     },
     print::semicolon::{FormatContentWithSemicolon, OptionalSemicolon},
     utils::{
+        format_node_without_trailing_comments::FormatNodeWithoutTrailingComments,
         object::should_preserve_string_quote,
         statement_body::{FormatBeforeOpener, write_comments_between_blocks},
         string::{FormatLiteralStringToken, StringLiteralParentKind},
@@ -117,12 +121,28 @@ impl<'a> Format<'a, JsFormatContext<'a>>
 {
     fn fmt(&self, f: &mut JsFormatter<'_, 'a>) {
         let mut specifiers_iter = self.iter().peekable();
+        let AstNodes::ImportDeclaration(declaration) = self.parent() else {
+            unreachable!("only an import has import specifiers")
+        };
 
         while let Some(specifier) = specifiers_iter.peek() {
             match specifier.as_ref() {
                 ImportDeclarationSpecifier::ImportDefaultSpecifier(_)
                 | ImportDeclarationSpecifier::ImportNamespaceSpecifier(_) => {
-                    write!(f, [specifiers_iter.next().unwrap()]);
+                    let specifier = specifiers_iter.next().unwrap();
+                    if specifiers_iter.peek().is_some() {
+                        write!(f, specifier);
+                    } else {
+                        write!(f, FormatNodeWithoutTrailingComments(&specifier));
+                        write!(
+                            f,
+                            format_trailing_comments(
+                                declaration.span,
+                                specifier.span(),
+                                declaration.source.span.start
+                            )
+                        );
+                    }
                 }
                 ImportDeclarationSpecifier::ImportSpecifier(_) => {
                     break;
@@ -145,7 +165,11 @@ impl<'a> Format<'a, JsFormatContext<'a>>
                 specifiers_iter.peek().map(AsRef::as_ref),
                 Some(ImportDeclarationSpecifier::ImportSpecifier(_))
             )
-            && f.comments().comments_before_character(self.parent().span().start, b'}').is_empty()
+            && f.comments().keeps_single_specifier_on_line(
+                declaration.span.start,
+                self[0].span(),
+                Some(declaration.source.span.start),
+            )
         {
             write!(
                 f,
@@ -167,25 +191,8 @@ impl<'a> Format<'a, JsFormatContext<'a>>
                             let trailing_separator =
                                 FormatTrailingCommas::ES5.trailing_separator(f.options());
                             let iter = FormatSeparatedIter::new(specifiers_iter, ",")
-                                .with_trailing_separator(trailing_separator)
-                                .enumerate()
-                                .map(|(index, specifier)| {
-                                    format_with(move |f| {
-                                        // Should add empty line before the specifier if there are comments on their own line before it.
-                                        let specifier_span = specifier.span();
-                                        if index > 0
-                                            && f.comments()
-                                                .comments_before_iter(specifier_span.start)
-                                                .next()
-                                                .is_some_and(Comment::followed_by_newline)
-                                            && f.lines_before(specifier_span) > 1
-                                        {
-                                            write!(f, [empty_line()]);
-                                        }
-                                        write!(f, specifier);
-                                    })
-                                });
-                            f.join_with(soft_line_break_or_space()).entries(iter);
+                                .with_trailing_separator(trailing_separator);
+                            write_specifiers(iter, f);
                         }),
                         should_insert_space_around_brackets
                     )),
@@ -196,6 +203,31 @@ impl<'a> Format<'a, JsFormatContext<'a>>
     }
 }
 
+/// Writes the specifiers between the braces of an import or export.
+/// Comments that end their line trail the specifier in front of them, so an empty line behind them goes away.
+pub fn write_specifiers<'a, S: Format<'a, JsFormatContext<'a>> + GetSpan>(
+    specifiers: impl Iterator<Item = S>,
+    f: &mut JsFormatter<'_, 'a>,
+) {
+    f.context_mut().comments_mut().set_in_specifiers(true);
+    for (index, specifier) in specifiers.enumerate() {
+        if index > 0 {
+            let comments = f.context().comments();
+            let pending = comments.comments_before(specifier.span().start);
+            let cast = pending.iter().position(|comment| comments.is_type_cast_comment(comment));
+            let pending = &pending[..cast.unwrap_or(pending.len())];
+            let count =
+                pending.iter().rposition(Comment::followed_by_newline).map_or(0, |last| last + 1);
+            write!(
+                f,
+                [FormatTrailingComments::Comments(&pending[..count]), soft_line_break_or_space()]
+            );
+        }
+        write!(f, specifier);
+    }
+    f.context_mut().comments_mut().set_in_specifiers(false);
+}
+
 impl<'a> FormatWrite<'a> for AstNode<'_, 'a, ImportSpecifier<'a>> {
     fn write(&self, f: &mut JsFormatter<'_, 'a>) {
         let comments = f.context().comments().line_comments_before(self.local.span.end);
@@ -204,6 +236,29 @@ impl<'a> FormatWrite<'a> for AstNode<'_, 'a, ImportSpecifier<'a>> {
             write!(f, [self.local()]);
         } else {
             write!(f, [self.imported(), space(), "as", space(), self.local()]);
+        }
+        self.write_comments_behind_last(f);
+    }
+}
+
+impl<'a> AstNode<'_, 'a, ImportSpecifier<'a>> {
+    pub fn write_comments_behind_last(&self, f: &mut JsFormatter<'_, 'a>) {
+        let comments = self.comments_behind_last(f);
+        write!(f, FormatTrailingComments::Comments(comments));
+    }
+
+    pub fn comments_behind_last(&self, f: &JsFormatter<'_, 'a>) -> &'a [Comment] {
+        if let AstNodes::ImportDeclaration(declaration) = self.parent()
+            && declaration
+                .specifiers
+                .as_ref()
+                .and_then(|specifiers| specifiers.last())
+                .is_some_and(|last| last.span() == self.span)
+        {
+            let source_start = declaration.source.span.start;
+            f.context().comments().comments_behind_last_specifier(self.span.end, source_start)
+        } else {
+            &[]
         }
     }
 }
@@ -311,14 +366,11 @@ impl<'a> FormatWrite<'a> for AstNode<'_, 'a, TSImportEqualsDeclaration<'a>> {
 
 impl<'a> FormatWrite<'a> for AstNode<'_, 'a, TSExternalModuleReference<'a>> {
     fn write(&self, f: &mut JsFormatter<'_, 'a>) {
-        write!(f, ["require("]);
-
         if f.comments().has_comment_in_span(self.span) {
-            write!(f, [block_indent(&self.expression())]);
+            let expression = self.expression();
+            write!(f, ["require", group(&format_args!("(", soft_block_indent(&expression), ")"))]);
         } else {
-            write!(f, [self.expression()]);
+            write!(f, ["require(", self.expression(), ")"]);
         }
-
-        write!(f, [")"]);
     }
 }

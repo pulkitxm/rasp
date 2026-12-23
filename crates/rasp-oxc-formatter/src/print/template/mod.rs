@@ -8,7 +8,7 @@ use std::cmp;
 
 use oxc_allocator::{ArenaStringBuilder, ArenaVec};
 use oxc_ast::ast::*;
-use oxc_formatter_core::{Format, FormatElement, IndentWidth};
+use oxc_formatter_core::{Format, FormatElement, IndentWidth, LineEnding, PrintWidth};
 use oxc_span::{GetSpan, Span};
 
 use crate::{
@@ -22,7 +22,9 @@ use crate::{
     utils::{
         call_expression::is_test_each_pattern,
         expression::is_member_expression_without_chain_wrappers,
-        format_node_without_trailing_comments::FormatNodeWithoutTrailingComments,
+        format_node_without_trailing_comments::{
+            FormatNodeWithoutTrailingComments, format_suppressed_content,
+        },
         tailwindcss::{
             tailwind_context_for_callee, tailwind_context_for_class_list,
             write_tailwind_template_element,
@@ -276,8 +278,9 @@ impl<'a> Format<'a, JsFormatContext<'a>> for TemplateLike<'a, '_> {
                     );
                 }
                 // When Tailwind collapses newlines, treat as if there's no newline
-                let after_new_line = !tailwind_collapses_newlines && quasi_text.ends_with('\n');
-                let options = FormatTemplateExpressionOptions { indention, after_new_line };
+                let ends_with_new_line = !tailwind_collapses_newlines && quasi_text.ends_with('\n');
+                let options =
+                    FormatTemplateExpressionOptions::new(indention, ends_with_new_line, f);
 
                 // If in Tailwind context, push template expression context with quasi whitespace info
                 if let Some(ctx) = tailwind_ctx {
@@ -316,6 +319,23 @@ pub struct FormatTemplateExpressionOptions {
 
     /// Does the last template chunk (text element) end with a new line?
     pub(crate) after_new_line: bool,
+}
+
+impl FormatTemplateExpressionOptions {
+    /// In a Jest table, everything is indented by one level at least, also in the templates of its cells
+    fn new(
+        indention: TemplateElementIndention,
+        ends_with_new_line: bool,
+        f: &JsFormatter<'_, '_>,
+    ) -> Self {
+        if f.context().is_in_each_table() {
+            let one_level = u32::from(f.options().indent_width.value());
+            let indention = TemplateElementIndention(indention.0.max(one_level));
+            Self { indention, after_new_line: false }
+        } else {
+            Self { indention, after_new_line: ends_with_new_line }
+        }
+    }
 }
 
 pub enum TemplateExpression<'a, 'b> {
@@ -385,6 +405,8 @@ impl<'a> Format<'a, JsFormatContext<'a>> for FormatTemplateExpression<'a, '_> {
                     // `AnyJsxTagWithChildren::format_trailing_comments` handles
                     // the closing `}` boundary when the parent is a template literal.
                     e.fmt(f);
+                } else if is_ignored_in_template(e.span(), f) {
+                    format_suppressed_content(e, e.span(), f);
                 } else {
                     // The template owns the trailing comments;
                     // the generic trailing comments printing is not `}`-aware and could claim a later `${...}`'s comments,
@@ -397,7 +419,16 @@ impl<'a> Format<'a, JsFormatContext<'a>> for FormatTemplateExpression<'a, '_> {
                     f.context().comments().comments_before_character(e.span().end, b'}');
                 FormatTrailingComments::Comments(trailing_comments).fmt(f);
             }
-            TemplateExpression::TSType(t) => write!(f, t),
+            TemplateExpression::TSType(t) => {
+                if is_ignored_in_template(t.span(), f) {
+                    format_suppressed_content(t, t.span(), f);
+                    let comments =
+                        f.context().comments().comments_before_character(t.span().end, b'}');
+                    FormatTrailingComments::Comments(comments).fmt(f);
+                } else {
+                    write!(f, t);
+                }
+            }
         });
 
         // Intern the expression to check if it will break
@@ -432,6 +463,7 @@ impl<'a> Format<'a, JsFormatContext<'a>> for FormatTemplateExpression<'a, '_> {
                             | Expression::TSAsExpression(_)
                             | Expression::TSSatisfiesExpression(_)
                             | Expression::BinaryExpression(_)
+                            | Expression::PrivateInExpression(_)
                             | Expression::LogicalExpression(_)
                             | Expression::Identifier(_) => true,
                             e => is_member_expression_without_chain_wrappers(e),
@@ -703,34 +735,43 @@ impl<'a> EachTemplateTable<'a> {
 
         builder.entry(EachTemplateElement::LineBreak);
 
-        for expr in &quasi.expressions() {
-            let options = FormatTemplateExpressionOptions {
-                after_new_line: false,
-                indention: TemplateElementIndention::default(),
-            };
+        let indent_width = u32::from(f.options().indent_width.value());
+        let mut indention = TemplateElementIndention::after_last_new_line(
+            header_text,
+            indent_width,
+            TemplateElementIndention::default(),
+        );
 
-            // Removing the soft line breaks (replaced with a space or removed entirely)
-            // "mimics" an infinite print width
+        let mut ends_with_new_line = header_text.ends_with('\n');
+
+        f.context_mut().set_in_each_table(true);
+        for expr in &quasi.expressions() {
+            let options = FormatTemplateExpressionOptions::new(indention, ends_with_new_line, f);
+
             let elements = f.format_to_vec(|f| {
-                f.remove_soft_lines(|f| {
-                    write!(
-                        f,
-                        [FormatTemplateExpression::new(
-                            &TemplateExpression::Expression(expr),
-                            options
-                        )]
-                    );
-                });
+                write!(
+                    f,
+                    [FormatTemplateExpression::new(&TemplateExpression::Expression(expr), options)]
+                );
             });
 
             // TODO: The printed text IS the output, not just a width measurement,
             // so a `TailwindClass` inside `expr` (e.g. JSX `className` under `sortTailwindcss`) prints UNSORTED.
             let root = Document::new(elements, f.session().unsorted_tailwind_classes());
 
-            let print_options = f.options().as_print_options();
-            // TODO: if `unwrap()` panics here, it's a internal error
-            let printed = root.print(expr.span().size() as usize, print_options).unwrap();
-            let text = f.allocator().alloc_str(&printed.into_code());
+            // The table prints the line breaks of the cell with those of the file
+            let print_options = f
+                .options()
+                .as_print_options()
+                .with_line_ending(LineEnding::Lf)
+                .with_print_width(PrintWidth::new(u32::MAX));
+            let text = root.print(expr.span().size() as usize, print_options).map_or_else(
+                |_| {
+                    let source = f.source_text().text_for(&expr.span());
+                    f.allocator().alloc_str(&["${", source, "}"].concat())
+                },
+                |printed| f.allocator().alloc_str(&printed.into_code()),
+            );
             let will_break = text.contains('\n');
 
             let column = EachTemplateColumn::new(text, will_break);
@@ -738,6 +779,12 @@ impl<'a> EachTemplateTable<'a> {
 
             if let Some(quasi) = quasi_iter.next() {
                 let quasi_text = quasi.value.raw.as_str();
+                indention = TemplateElementIndention::after_last_new_line(
+                    quasi_text,
+                    indent_width,
+                    indention,
+                );
+                ends_with_new_line = quasi_text.ends_with('\n');
 
                 // go to the next line if the current element contains a line break
                 if quasi_text.contains('\n') {
@@ -745,6 +792,7 @@ impl<'a> EachTemplateTable<'a> {
                 }
             }
         }
+        f.context_mut().set_in_each_table(false);
 
         builder.finish()
     }
@@ -818,4 +866,10 @@ impl<'a> Format<'a, JsFormatContext<'a>> for EachTemplateTable<'a> {
 
         write!(f, ["`", indent(&format_args!(table_content)), hard_line_break(), "`"]);
     }
+}
+
+fn is_ignored_in_template(span: Span, f: &JsFormatter<'_, '_>) -> bool {
+    let comments = f.comments();
+    comments.has_suppressions()
+        && comments.has_suppression_in(comments.comments_before_character(span.end, b'}'))
 }

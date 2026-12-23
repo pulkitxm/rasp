@@ -8,14 +8,20 @@ use crate::{
     formatter::{
         JsFormatter,
         prelude::*,
-        trivia::{FormatLeadingComments, FormatTrailingComments, format_trailing_comments},
+        trivia::{
+            FormatLeadingComments, FormatTrailingComments, first_nestled_comment,
+            format_trailing_comments,
+        },
     },
     options::{FormatTrailingCommas, TrailingSeparator},
-    utils::call_expression::{is_angular_test_wrapper, is_test_call_expression},
+    utils::{
+        call_expression::{is_angular_test_wrapper, is_test_call_expression},
+        format_node_without_trailing_comments::FormatNodeWithoutTrailingComments,
+    },
     write,
 };
 
-use super::FormatWrite;
+use super::{FormatTypeAnnotation, FormatWrite, object_pattern_like::has_nested_pattern};
 
 /// NOTE: In the AST, `this_param` is a sibling field of `FormalParameters`,
 /// but the `FormalParameters` span covers the whole parens INCLUDING `this`.
@@ -40,8 +46,16 @@ impl<'a> FormatWrite<'a> for AstNode<'_, 'a, FormalParameters<'a>> {
         // `function foo /**/ () {}`
         //               ^^^ keep comments printed before parameters
         let comments = f.context().comments().comments_before(self.span.start);
-        if !comments.is_empty() {
-            write!(f, [space(), FormatTrailingComments::Comments(comments)]);
+        // `function /**/ (a) {}` has no name in front of the comment: it leads the first parameter or the body
+        let moves_behind = !comments.is_empty()
+            && (is_anonymous_function(self)
+                || is_signature_with_parameters(self)
+                || moves_behind_arrow_parenthesis(self)
+                || matches!(self.parent(), AstNodes::Function(function)
+                    if !function.params.items.is_empty() || !matches!(function.parent(), AstNodes::MethodDefinition(_)))
+                    && comments.iter().any(|comment| f.comments().is_type_cast_comment(comment)));
+        if !comments.is_empty() && !moves_behind {
+            write!(f, FormatTrailingComments::Comments(comments));
         }
 
         let parentheses_not_needed = if let AstNodes::ArrowFunctionExpression(arrow) = self.parent()
@@ -83,26 +97,8 @@ impl<'a> FormatWrite<'a> for AstNode<'_, 'a, FormalParameters<'a>> {
             write!(f, "(");
         }
 
-        if let AstNodes::Function(function) = self.parent()
-            && let Some(id) = &function.id
-            && let Some(first_start) = this_param
-                .map(|param| param.span.start)
-                .or_else(|| self.items.first().map(|param| param.span.start))
-                .or_else(|| self.rest.as_ref().map(|rest| rest.span.start))
-        {
-            let comments = f.context().comments();
-            if comments.printed_line_comment_after(id.span.end).is_none()
-                && let Some(first) = comments.comments_before(first_start).first()
-                && first.is_line()
-                && first.span.start >= self.span.start
-                && !first.preceded_by_newline()
-                && !comments.is_suppression_comment(first)
-            {
-                write!(f, FormatTrailingComments::Comments(std::slice::from_ref(first)));
-            }
-        }
-
         match layout {
+            ParameterLayout::NoParameters if moves_behind => {}
             ParameterLayout::NoParameters => {
                 write!(f, format_dangling_comments(self.span()).with_soft_block_indent());
             }
@@ -125,6 +121,40 @@ impl<'a> FormatWrite<'a> for AstNode<'_, 'a, FormalParameters<'a>> {
     }
 }
 
+/// Whether a comment behind `async` goes behind the `(` of the arrow function:
+/// `async /* c */ (a) => b` -> `async (/* c */ a) => b`, `async /* c */ () => b` -> `async () => /* c */ b`
+fn moves_behind_arrow_parenthesis(params: &AstNode<'_, '_, FormalParameters<'_>>) -> bool {
+    matches!(params.parent(), AstNodes::ArrowFunctionExpression(arrow)
+        if params.has_parameter() || arrow.type_parameters.is_none())
+}
+
+/// The parameters of a signature that is no function of its own: a comment in front of the `(` leads the first one.
+/// `declare function f /* c */ (a);` -> `declare function f(/* c */ a);`
+fn is_signature_with_parameters(params: &AstNode<'_, '_, FormalParameters<'_>>) -> bool {
+    (params.has_parameter() || get_this_param(params.parent()).is_some())
+        && match params.parent() {
+            AstNodes::Function(function) => {
+                function.body.is_none()
+                    && !matches!(function.parent(), AstNodes::MethodDefinition(_))
+            }
+            AstNodes::TSFunctionType(_)
+            | AstNodes::TSConstructorType(_)
+            | AstNodes::TSCallSignatureDeclaration(_)
+            | AstNodes::TSConstructSignatureDeclaration(_)
+            | AstNodes::TSMethodSignature(_) => true,
+            _ => false,
+        }
+}
+
+fn is_anonymous_function(list: &AstNode<'_, '_, FormalParameters<'_>>) -> bool {
+    let AstNodes::Function(function) = list.parent() else { return false };
+    function.id.is_none()
+        && !matches!(
+            list.grand_parent(),
+            AstNodes::MethodDefinition(_) | AstNodes::ObjectMethodProperty(_)
+        )
+}
+
 impl<'a> FormatWrite<'a> for AstNode<'_, 'a, FormalParameter<'a>> {
     fn write(&self, f: &mut JsFormatter<'_, 'a>) {
         let content = format_with(|f| {
@@ -138,17 +168,19 @@ impl<'a> FormatWrite<'a> for AstNode<'_, 'a, FormalParameter<'a>> {
                 if self.readonly {
                     write!(f, ["readonly", space()]);
                 }
-                write!(f, self.pattern());
+                let pattern = self.pattern();
+                if self.type_annotation.is_some()
+                    && matches!(self.pattern, BindingPattern::BindingIdentifier(_))
+                {
+                    write!(f, FormatNodeWithoutTrailingComments(&pattern));
+                } else {
+                    write!(f, pattern);
+                }
                 if self.optional {
                     write!(f, "?");
                 }
 
-                if let Some(type_ann) = self.type_annotation() {
-                    if f.comments().has_comment_before(type_ann.span().start) {
-                        write!(f, space());
-                    }
-                    write!(f, type_ann);
-                }
+                write!(f, FormatTypeAnnotation(self.type_annotation()));
             })
             .memoized();
 
@@ -176,20 +208,31 @@ impl<'a> FormatWrite<'a> for AstNode<'_, 'a, FormalParameter<'a>> {
         });
 
         let decorators = self.decorators();
+        let breaks_pattern = self.initializer.is_none()
+            && !is_in_function_with_body(self.parent())
+            && matches!(&self.pattern, BindingPattern::ObjectPattern(it) if has_nested_pattern(it));
 
         if is_hug_parameter && decorators.is_empty() {
             write!(f, [&content]);
         } else if decorators.is_empty() {
-            write!(f, [group(&content)]);
+            write!(f, [group(&content).should_expand(breaks_pattern)]);
         } else {
             write!(f, [group(&format_args!(decorators, group(&content)))]);
         }
     }
 }
 
+fn is_in_function_with_body(parameters: &AstNodes<'_, '_>) -> bool {
+    match parameters.parent() {
+        AstNodes::ArrowFunctionExpression(_) => true,
+        AstNodes::Function(function) => function.body.is_some(),
+        _ => false,
+    }
+}
+
 impl<'a> FormatWrite<'a> for AstNode<'_, 'a, TSThisParameter<'a>> {
     fn write(&self, f: &mut JsFormatter<'_, 'a>) {
-        write!(f, ["this", self.type_annotation()]);
+        write!(f, ["this", FormatTypeAnnotation(self.type_annotation())]);
     }
 }
 
@@ -227,11 +270,160 @@ impl<'a> Format<'a, JsFormatContext<'a>> for Parameter<'a, '_> {
                     .or_else(|| list.rest.as_deref().map(|r| r.span.start))
                     .unwrap_or(0);
                 format_trailing_comments(list.span(), param.span(), following_span_start).fmt(f);
+                if following_span_start == 0 {
+                    write_comments_behind_last_parameter(list, param.span(), f);
+                }
             }
-            Self::Formal(param) => param.fmt(f),
-            Self::Rest(e) => e.fmt(f),
+            Self::Formal(param) => {
+                param.fmt(f);
+                write_comments_behind_parameters(param.parent(), param.span(), f);
+            }
+            Self::Rest(rest) => {
+                rest.fmt(f);
+                write_comments_behind_parameters(rest.parent(), rest.span(), f);
+            }
         }
     }
+}
+
+/// A comment that ends its line between the `)` and the return type trails the last parameter,
+/// and so does a block comment in front of the body
+/// (Prettier attaches it to the node in front of it).
+fn write_comments_behind_parameters<'a>(
+    list: &AstNodes<'_, 'a>,
+    parameter: Span,
+    f: &mut JsFormatter<'_, 'a>,
+) {
+    if f.comments().unprinted_comments().is_empty() {
+        return;
+    }
+    let AstNodes::FormalParameters(list) = list else { return };
+    let last = list
+        .rest
+        .as_ref()
+        .map_or_else(|| list.items.last().map(|item| item.span), |rest| Some(rest.span));
+    if last == Some(parameter) {
+        write_comments_behind_last_parameter(list, parameter, f);
+    }
+}
+
+fn write_comments_behind_last_parameter<'a>(
+    list: &AstNode<'_, 'a, FormalParameters<'a>>,
+    parameter: Span,
+    f: &mut JsFormatter<'_, 'a>,
+) {
+    let return_type = match list.parent() {
+        AstNodes::Function(function) => function.return_type.as_deref(),
+        AstNodes::TSMethodSignature(method) => method.return_type.as_deref(),
+        AstNodes::TSCallSignatureDeclaration(call) => call.return_type.as_deref(),
+        AstNodes::TSConstructSignatureDeclaration(construct) => construct.return_type.as_deref(),
+        AstNodes::TSFunctionType(function) => Some(function.return_type.as_ref()),
+        AstNodes::TSConstructorType(constructor) => Some(constructor.return_type.as_ref()),
+        _ => None,
+    };
+    let comments = f.context().comments();
+    let mut is_behind_waiting = false;
+    let comments = if let Some(return_type) = return_type {
+        comments.get_trailing_comments(
+            Span::new(list.span.start, return_type.span.end),
+            parameter,
+            return_type.span.start,
+        )
+    } else if matches!(list.parent(), AstNodes::Function(function) if function.body.is_some())
+        && !comments.has_comment_before(list.span.end)
+    {
+        is_behind_waiting = comments
+            .all_comments_in_range(parameter.end, list.span.end)
+            .any(|comment| comment.is_line() || comment.preceded_by_newline());
+        block_comments_in_front_of_body(list.span.end, f)
+    } else {
+        &[]
+    };
+    if is_behind_waiting {
+        write!(f, FormatTrailingComments::BehindWaiting(comments));
+    } else {
+        write!(f, FormatTrailingComments::Comments(comments));
+    }
+}
+
+/// Those behind the `)` or the return type up to the end of the line. A line comment goes into the body,
+/// and a type comment stays in front of it.
+pub fn block_comments_in_front_of_body<'a>(
+    signature_end: u32,
+    f: &JsFormatter<'_, 'a>,
+) -> &'a [Comment] {
+    let comments = f.context().comments();
+    let run = comments.end_of_line_comments_after(signature_end);
+    let count = run
+        .iter()
+        .take_while(|comment| {
+            comment.is_block()
+                && !comments.is_type_cast_comment(comment)
+                && !comments.is_suppression_comment(comment)
+        })
+        .count();
+    &run[..first_nestled_comment(run, count, f.source_text())]
+}
+
+/// Like [`write_comments_behind_parameters`] without parameters: the comment trails the name.
+pub fn write_comments_behind_empty_parameters(
+    list: &FormalParameters<'_>,
+    return_type: Option<&TSTypeAnnotation<'_>>,
+    has_body: bool,
+    f: &mut JsFormatter<'_, '_>,
+) {
+    if list.has_parameter() || f.comments().has_comment_before(list.span.end) {
+        return;
+    }
+    let Some(return_type) = return_type else {
+        if has_body {
+            write!(
+                f,
+                FormatTrailingComments::Comments(block_comments_in_front_of_body(list.span.end, f))
+            );
+        }
+        return;
+    };
+    let comments = f.context().comments().comments_before(return_type.span.start);
+    let count = comments
+        .iter()
+        .take_while(|comment| !comment.preceded_by_newline() && comment.followed_by_newline())
+        .count();
+    write!(f, FormatTrailingComments::Comments(&comments[..count]));
+}
+
+/// The comments in front of the first parameter that end their line trail the name or the type parameters:
+/// `function f( // c⏎ a);` -> `function f(a); // c`
+/// A type stays with the first parameter: `function f(/** @type {T} */⏎ a) {}`
+pub fn write_comments_in_front_of_parameters(
+    list: &FormalParameters<'_>,
+    this: Option<&TSThisParameter<'_>>,
+    f: &mut JsFormatter<'_, '_>,
+) {
+    let first = this
+        .map(|this| this.span)
+        .or_else(|| list.items.first().map(|parameter| parameter.span))
+        .or_else(|| list.rest.as_ref().map(|rest| rest.span));
+    let Some(first) = first else { return };
+    // Suppressed parameters print their comments themselves
+    if f.comments().has_trailing_suppression_comment(list.span.end) {
+        return;
+    }
+    let comments = f.context().comments().comments_before(first.start);
+    let same_line = comments.iter().take_while(|comment| !comment.preceded_by_newline()).count();
+    let comments = &comments[..same_line];
+    // Only the last one can end the line
+    if !comments.last().is_some_and(Comment::followed_by_newline) {
+        return;
+    }
+    let is_type = |comment: &Comment| f.comments().is_type_cast_comment(comment);
+    let first_type = comments.iter().position(is_type).unwrap_or(comments.len());
+    let types = comments[first_type..].iter().take_while(|comment| is_type(comment)).count();
+    let (comments, behind) = comments.split_at(first_type + types);
+    let (in_front, types) =
+        comments.split_at(first_nestled_comment(comments, first_type, f.source_text()));
+    write!(f, FormatTrailingComments::Comments(in_front));
+    write!(f, FormatTrailingComments::AheadOf(types, behind));
 }
 
 struct FormalParametersIter<'a, 'b> {

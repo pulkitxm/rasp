@@ -14,8 +14,10 @@ use crate::{
     utils::{
         assignment_like::AssignmentLikeLayout,
         expression::ExpressionLeftSide,
-        format_node_without_trailing_comments::FormatNodeWithoutTrailingComments,
-        suppressed::write_suppressed_expression,
+        suppressed::{
+            has_comment_that_breaks_behind_operator, is_arrow_ignored_in_head,
+            write_suppressed_expression,
+        },
         tailwindcss::tailwind_collapses_template_line_breaks,
         typecast::{format_leading_comments_and_open_paren, is_cast_target},
     },
@@ -23,7 +25,7 @@ use crate::{
 };
 
 use super::{
-    FormatWrite, parameters::has_only_simple_parameters,
+    FormatReturnType, FormatWrite, parameters::has_only_simple_parameters,
     sequence_expression::sequence_leading_comments_start,
 };
 
@@ -109,6 +111,7 @@ impl<'a, 'b> FormatJsArrowFunctionExpression<'a, 'b> {
                                 arrow,
                                 self.options.call_argument_layout.is_some(),
                                 true,
+                                false,
                                 self.options.cache_mode
                             ),
                             space(),
@@ -164,10 +167,9 @@ impl<'a, 'b> FormatJsArrowFunctionExpression<'a, 'b> {
                     let body_kind_hugs = match expression {
                         Expression::ArrowFunctionExpression(_)
                         | Expression::ArrayExpression(_)
-                        | Expression::ObjectExpression(_) => {
-                            !has_own_line_comment_before_body(arrow, f)
-                        }
-                        Expression::JSXElement(_) | Expression::JSXFragment(_) => true,
+                        | Expression::ObjectExpression(_)
+                        | Expression::JSXElement(_)
+                        | Expression::JSXFragment(_) => !has_comment_that_breaks_body(arrow, f),
                         _ => embed_hug(expression, None, f).unwrap_or_else(|| {
                             is_multiline_template_starting_on_same_line(expression, f)
                         }),
@@ -262,12 +264,15 @@ impl<'a, 'b> ArrowFunctionLayout<'a, 'b> {
             options.call_argument_layout,
             None | Some(GroupedCallArgumentLayout::GroupedLastArgument)
         );
+        let is_grouped_argument = options.call_argument_layout.is_some()
+            || matches!(options.cache_mode, FunctionCacheMode::Cache);
 
         loop {
             if is_non_grouped_or_grouped_last_argument
                 && let AstNodeKind::ArrowFunctionExpression(next) = current.body().as_kind()
                 // A type cast keeps its parens: `(a) => /** @type {T} */ ((b) => c)`
                 && !is_cast_target(next.span(), f)
+                && !(is_grouped_argument && is_arrow_ignored_in_head(&next, f))
             {
                 should_break = should_break || Self::should_break_chain(current);
 
@@ -439,6 +444,8 @@ impl<'a> Format<'a, JsFormatContext<'a>> for ArrowChain<'a, '_> {
                     | Expression::SequenceExpression(_)
                     | Expression::JSXElement(_)
                     | Expression::JSXFragment(_)
+                    // An ignored one, see `for_arrow`
+                    | Expression::ArrowFunctionExpression(_)
             ) && !is_cast_target(expression.span(), f)
         });
 
@@ -448,7 +455,7 @@ impl<'a> Format<'a, JsFormatContext<'a>> for ArrowChain<'a, '_> {
         // their body formatting already places the leading comment (see `format_sequence_with_leading_comment`).
         let tail_body_has_leading_own_line_comment = match tail.get_expression() {
             Some(Expression::SequenceExpression(_)) => false,
-            Some(_) => has_own_line_comment_before_body(tail, f),
+            Some(_) => has_comment_that_breaks_body(tail, f),
             None => block_body_comments(tail, f) == BlockBodyComments::OnOwnLine,
         };
         let body_on_separate_line = body_on_separate_line || tail_body_has_leading_own_line_comment;
@@ -494,13 +501,20 @@ impl<'a> Format<'a, JsFormatContext<'a>> for ArrowChain<'a, '_> {
                     | AstNodes::NewExpression(_)
                     | AstNodes::ImportExpression(_)
                     | AstNodes::BinaryExpression(_)
+                    | AstNodes::PrivateInExpression(_)
                     | AstNodes::LogicalExpression(_)
             );
 
         let format_arrow_signatures = format_with(|f| {
             let join_signatures = format_with(|f| {
                 let mut is_first_in_chain = true;
+                let mut end_of_previous = self.head.span.start;
+                let mut has_line_break = false;
                 for arrow in self.arrows() {
+                    has_line_break |= f
+                        .comments()
+                        .has_own_line_comment_in_range(end_of_previous, arrow.span.start);
+                    end_of_previous = arrow.params.span.end;
                     // The first comment in the chain gets formatted by the
                     // parent (the FormatJsArrowFunctionExpression), but the
                     // rest of the arrows in the chain need to format their
@@ -513,42 +527,42 @@ impl<'a> Format<'a, JsFormatContext<'a>> for ArrowChain<'a, '_> {
                     let formatted_signature = format_with(|f| {
                         let format_leading_comments = format_with(|f| {
                             if should_format_comments {
-                                // A grouped layout implies that the arrow chain is trying to be rendered
-                                // in a condensed, single-line format (at least the signatures, not
-                                // necessarily the body). In that case, we _need_ to prevent the leading
-                                // comments from inserting line breaks. But if it's _not_ a grouped layout,
-                                // then we want to _force_ the line break so that the leading comments
-                                // don't inadvertently end up on the previous line after the fat arrow.
-                                if is_grouped_call_arg_layout {
-                                    write!(f, [space(), format_leading_comments(arrow.span())]);
-                                } else {
-                                    write!(
-                                        f,
-                                        [
-                                            soft_line_break_or_space(),
-                                            format_leading_comments(arrow.span())
-                                        ]
-                                    );
-                                }
+                                // _Force_ the line break, or the leading comments
+                                // inadvertently end up on the previous line after the fat arrow.
+                                write!(
+                                    f,
+                                    [
+                                        soft_line_break_or_space(),
+                                        format_leading_comments(arrow.span())
+                                    ]
+                                );
                             }
                         });
 
                         let start = arrow.span().start;
+                        let format_leading_comments = FormatContentWithCacheMode::new(
+                            Span::new(start, start),
+                            format_leading_comments,
+                            self.options.cache_mode,
+                        );
+                        // A grouped layout implies that the arrow chain is trying to be rendered
+                        // in a condensed, single-line format (at least the signatures, not
+                        // necessarily the body). In that case, we _need_ to prevent the leading
+                        // comments from inserting line breaks.
+                        if is_grouped_call_arg_layout && !has_line_break {
+                            f.remove_soft_lines(|f| write!(f, [format_leading_comments]));
+                        } else {
+                            write!(f, [format_leading_comments]);
+                        }
                         write!(
                             f,
-                            [
-                                FormatContentWithCacheMode::new(
-                                    Span::new(start, start),
-                                    format_leading_comments,
-                                    self.options.cache_mode,
-                                ),
-                                format_signature(
-                                    arrow,
-                                    is_grouped_call_arg_layout,
-                                    is_first,
-                                    self.options.cache_mode
-                                )
-                            ]
+                            [format_signature(
+                                arrow,
+                                is_grouped_call_arg_layout,
+                                is_first,
+                                should_format_comments,
+                                self.options.cache_mode
+                            )]
                         );
                     });
 
@@ -560,7 +574,10 @@ impl<'a> Format<'a, JsFormatContext<'a>> for ArrowChain<'a, '_> {
                     // Because the chain is printed as a flat list, each entry needs to set
                     // its own indention. The first item keeps the level of the surrounding content
                     // unless `indents_first_signature`.
-                    let is_indented = !has_initial_indent && (!is_first || indents_first_signature);
+                    // As an argument that stays behind the parenthesis it is one line, unless a comment ends it.
+                    let is_indented = !has_initial_indent
+                        && (!is_first || indents_first_signature)
+                        && (!is_grouped_call_arg_layout || has_line_break);
                     is_first_in_chain = false;
                     if is_indented {
                         write!(f, [indent(&formatted_signature)]);
@@ -628,9 +645,13 @@ impl<'a> Format<'a, JsFormatContext<'a>> for ArrowChain<'a, '_> {
             if has_initial_indent {
                 write!(
                     f,
-                    [group(&indent(&format_args!(soft_line_break(), format_arrow_signatures)))
-                        .with_group_id(Some(group_id))
-                        .should_expand(break_signatures)]
+                    [group(&indent(&format_args!(
+                        // Behind a name wider than the line, the break behind the `=` leaves an empty line
+                        exact_soft_line_break(),
+                        format_arrow_signatures
+                    )))
+                    .with_group_id(Some(group_id))
+                    .should_expand(break_signatures)]
                 );
             } else {
                 write!(
@@ -671,6 +692,21 @@ impl<'a> Format<'a, JsFormatContext<'a>> for ArrowChain<'a, '_> {
         });
 
         write!(f, [group(&format_inner)]);
+    }
+}
+
+/// Whether the comments of the body put it on a line of its own behind the `=>`.
+fn has_comment_that_breaks_body<'a>(
+    arrow: &AstNode<'_, 'a, ArrowFunctionExpression<'a>>,
+    f: &JsFormatter<'_, 'a>,
+) -> bool {
+    match arrow.get_expression() {
+        Some(body) if body.is_jsx() => {
+            has_comment_that_breaks_behind_operator(body, f)
+                // The comments of a grouped argument may have printed
+                || f.comments().has_suppression_in_front(body.span().start)
+        }
+        _ => has_own_line_comment_before_body(arrow, f),
     }
 }
 
@@ -786,6 +822,7 @@ fn format_signature<'a, 'b>(
     arrow: &'b AstNode<'b, 'a, ArrowFunctionExpression<'a>>,
     is_grouped_call_argument: bool,
     is_first_in_chain: bool,
+    is_behind_comments: bool,
     cache_mode: FunctionCacheMode,
 ) -> impl Format<'a, JsFormatContext<'a>> + 'b {
     format_with(move |f| {
@@ -794,8 +831,9 @@ fn format_signature<'a, 'b>(
         });
         let format_return_type = format_with(|f| {
             if let Some(return_type) = arrow.return_type() {
-                let content = FormatNodeWithoutTrailingComments(&return_type);
-                FormatContentWithCacheMode::new(return_type.span, content, cache_mode).fmt(f);
+                let span = return_type.span;
+                let content = FormatReturnType(&Some(return_type));
+                FormatContentWithCacheMode::new(span, content, cache_mode).fmt(f);
             }
         });
         let content = format_with(|f| {
@@ -835,7 +873,9 @@ fn format_signature<'a, 'b>(
                     // that the parameter group only tries to write on a single
                     // line and can't break pre-emptively without also causing
                     // the parent (i.e., this ArrowChain) to break first.
-                    (!is_first_in_chain).then_some(soft_line_break_or_space()),
+                    // It stands in front of the comments of the arrow.
+                    (!is_first_in_chain && !is_behind_comments)
+                        .then_some(soft_line_break_or_space()),
                     format_head
                 ]
             );
@@ -883,7 +923,7 @@ fn format_sequence_with_leading_comment<'a, 'b>(
         if is_suppressed {
             // The single owner keeps a cast target's source parens (`() => /** @type {A} */ (a, b)`),
             // which double as the sequence-body parens this site otherwise forces.
-            write_suppressed_expression(sequence_span, leading_comments_start, true, f);
+            write_suppressed_expression(sequence_span, true, f);
         } else {
             format_leading_comments_and_open_paren(sequence_span, leading_comments_start, true, f);
             write!(f, format_body);

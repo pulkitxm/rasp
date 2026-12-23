@@ -51,6 +51,9 @@ pub enum FormatElement<'a> {
     /// line suffixes, potentially by inserting a hard line break.
     LineSuffixBoundary,
 
+    /// Stands behind a comment that ends with its line. Printing fails if anything else follows on that line.
+    LineCommentEnd,
+
     /// An interned format element. Useful when the same content must be emitted multiple times to avoid
     /// deep cloning the IR when using the `best_fitting!` macro or `if_group_fits_on_line` and `if_group_breaks`.
     Interned(Interned<'a>),
@@ -83,6 +86,7 @@ impl std::fmt::Debug for FormatElement<'_> {
             FormatElement::Token { text } => fmt.debug_tuple("Token").field(text).finish(),
             FormatElement::Text { text, .. } => fmt.debug_tuple("Text").field(text).finish(),
             FormatElement::LineSuffixBoundary => fmt.write_str("LineSuffixBoundary"),
+            FormatElement::LineCommentEnd => fmt.write_str("LineCommentEnd"),
             FormatElement::BestFitting(best_fitting) => {
                 fmt.debug_tuple("BestFitting").field(&best_fitting).finish()
             }
@@ -104,6 +108,8 @@ pub enum LineMode {
     SoftOrSpace,
     /// See [crate::builders::soft_line_break] for documentation.
     Soft,
+    /// See [crate::builders::exact_soft_line_break] for documentation.
+    ExactSoft,
     /// See [crate::builders::hard_line_break] for documentation.
     Hard,
     /// See [crate::builders::Line::without_expand_parent] for documentation.
@@ -209,11 +215,8 @@ impl<'a> FormatElement<'a> {
 
     /// Creates a [FormatElement::Text], measuring its width.
     #[inline]
-    pub fn text(text: &'a str, indent_width: IndentWidth) -> Self {
-        FormatElement::Text {
-            text: ThinStr::new(text),
-            width: TextWidth::from_text(text, indent_width),
-        }
+    pub fn text(text: &'a str) -> Self {
+        FormatElement::Text { text: ThinStr::new(text), width: TextWidth::from_text(text) }
     }
 }
 
@@ -234,6 +237,7 @@ impl FormatElements for FormatElement<'_> {
             // `FormatElement::Token` cannot contain line breaks
             FormatElement::Token { .. }
             | FormatElement::LineSuffixBoundary
+            | FormatElement::LineCommentEnd
             | FormatElement::Space
             | FormatElement::Tag(_)
             | FormatElement::TailwindClass(_)
@@ -420,6 +424,9 @@ impl TextWidth {
     /// print literally, but `Document::propagate_expand` / `will_break` ignore them.
     const NO_EXPAND_MASK: u8 = 1 << 1;
 
+    /// Bit mask for the "multiline but measured as one line" flag, see [`Self::of_unbroken_text`].
+    const UNBROKEN_MASK: u8 = 1 << 2;
+
     /// The maximum width value, larger widths saturate to it
     const MAX_WIDTH: u32 = u16::MAX as u32;
 
@@ -444,45 +451,28 @@ impl TextWidth {
         self.width as u32
     }
 
-    /// Calculates width from text, handling tabs, newlines, and Unicode.
-    pub(crate) fn from_text(text: &str, indent_width: IndentWidth) -> TextWidth {
-        let (width, multiline) = Self::measure_text(text, indent_width);
-        Self::encode(width, multiline)
+    /// Calculates width from text, handling newlines and Unicode. A tab has no width, like other control characters.
+    #[expect(clippy::cast_possible_truncation)]
+    pub(crate) fn from_text(text: &str) -> TextWidth {
+        if is_all_printable_ascii(text) {
+            return Self::encode(text.len() as u32, false);
+        }
+        let line = text.split_once('\n').map(|(line, _)| line);
+        Self::encode(string_width(line.unwrap_or(text)) as u32, line.is_some())
     }
 
-    /// Returns the width up to the first line break, and whether there is one.
+    /// The width of a text that Prettier prints as one string with its line breaks in it, such as ignored code:
+    /// all its lines count, the text behind it continues at that width, and enclosing groups do not expand.
     #[expect(clippy::cast_possible_truncation)]
-    fn measure_text(text: &str, indent_width: IndentWidth) -> (u32, bool) {
-        // Fast path for empty text
-        if text.is_empty() {
-            return (0, false);
+    pub(crate) fn of_unbroken_text(text: &str) -> TextWidth {
+        let width = Self::from_text(text);
+        if !width.is_multiline() {
+            return width;
         }
-
-        // Excludes `\t`, `\n`, control bytes and multi-byte UTF-8,
-        // those fall through to the scan below.
-        if is_all_printable_ascii(text) {
-            return (text.len() as u32, false);
-        }
-
-        let mut width = 0u32;
-        let mut segment_start = 0;
-        for (i, c) in text.char_indices() {
-            match c {
-                '\t' => {
-                    width += string_width(&text[segment_start..i]) as u32;
-                    width += u32::from(indent_width.value());
-                    segment_start = i + 1; // Skip the tab character
-                }
-                '\n' => {
-                    width += string_width(&text[segment_start..i]) as u32;
-                    return (width, true);
-                }
-                _ => {}
-            }
-        }
-        width += string_width(&text[segment_start..]) as u32;
-
-        (width, false)
+        let total: usize = text.split('\n').map(string_width).sum();
+        let mut width = Self::encode(total.min(Self::MAX_WIDTH as usize) as u32, true);
+        width.flags |= Self::NO_EXPAND_MASK | Self::UNBROKEN_MASK;
+        width
     }
 
     /// Creates width from a string known to not contain whitespace.
@@ -499,6 +489,18 @@ impl TextWidth {
     #[inline]
     pub(crate) const fn is_multiline(self) -> bool {
         (self.flags & Self::MULTILINE_MASK) != 0
+    }
+
+    /// Returns true for a text with several lines from [`Self::of_unbroken_text`].
+    #[inline]
+    pub(crate) const fn is_unbroken(self) -> bool {
+        (self.flags & Self::UNBROKEN_MASK) != 0
+    }
+
+    /// Returns true if the width ends at the first of several lines.
+    #[inline]
+    pub(crate) const fn ends_at_first_line(self) -> bool {
+        self.is_multiline() && !self.is_unbroken()
     }
 
     /// Marks a multiline width so its newlines do NOT expand enclosing groups
@@ -521,12 +523,17 @@ impl TextWidth {
     }
 }
 
-/// The width of `text` up to its first line break, without saturating.
+/// The width of `text` up to its first line break, without saturating, where a tab is as wide as an indentation.
 ///
-/// Measured as [FormatElement::text] does.
 /// Use it where the width is used for more than comparing with the print width (e.g. table column padding).
+#[expect(clippy::cast_possible_truncation)]
 pub fn text_width(text: &str, indent_width: IndentWidth) -> u32 {
-    TextWidth::measure_text(text, indent_width).0
+    let line = text.split_once('\n').map_or(text, |(line, _)| line);
+    if is_all_printable_ascii(line) {
+        return line.len() as u32;
+    }
+    let tabs = line.bytes().filter(|&byte| byte == b'\t').count() as u32;
+    string_width(line) as u32 + tabs * u32::from(indent_width.value())
 }
 
 #[cfg(test)]
@@ -554,20 +561,21 @@ mod tests {
     #[test]
     fn from_text_saturates_but_text_width_does_not() {
         let text = "a".repeat(70_000);
-        debug_assert_eq!(TextWidth::from_text(&text, indent_width(2)).value(), u32::from(u16::MAX));
+        debug_assert_eq!(TextWidth::from_text(&text).value(), u32::from(u16::MAX));
         debug_assert_eq!(text_width(&text, indent_width(2)), 70_000);
     }
 
     #[test]
-    fn from_text_uses_indent_width_for_tabs() {
-        let width = TextWidth::from_text("\t", indent_width(4));
-        debug_assert_eq!(width.value(), 4);
+    fn a_tab_is_only_as_wide_as_an_indentation_when_asked() {
+        let width = TextWidth::from_text("a\tb");
+        debug_assert_eq!(width.value(), 2);
         debug_assert!(!width.is_multiline());
+        debug_assert_eq!(text_width("a\tb", indent_width(4)), 6);
     }
 
     #[test]
     fn from_text_marks_multiline_on_newline() {
-        let width = TextWidth::from_text("ab\nc", indent_width(2));
+        let width = TextWidth::from_text("ab\nc");
         debug_assert_eq!(width.value(), 2);
         debug_assert!(width.is_multiline());
     }
@@ -610,12 +618,12 @@ mod tests {
     #[test]
     fn from_text_handles_unicode() {
         // Emoji width
-        let width = TextWidth::from_text("👍", indent_width(2));
+        let width = TextWidth::from_text("👍");
         debug_assert_eq!(width.value(), 2); // Most emojis are width 2
         debug_assert!(!width.is_multiline());
 
         // Chinese characters
-        let width = TextWidth::from_text("你好", indent_width(2));
+        let width = TextWidth::from_text("你好");
         debug_assert_eq!(width.value(), 4); // Each CJK char is width 2
         debug_assert!(!width.is_multiline());
     }
@@ -633,21 +641,21 @@ mod tests {
         // Need to count by str for correct width
         debug_assert_eq!(emoji.width(), 2);
         // Verify `TextWidth` also gets it right
-        let width = TextWidth::from_text(emoji, indent_width(2));
+        let width = TextWidth::from_text(emoji);
         debug_assert_eq!(width.value(), 2);
 
         // Emoji with text
-        let width = TextWidth::from_text("🗑️ DELETE", indent_width(2));
+        let width = TextWidth::from_text("🗑️ DELETE");
         debug_assert_eq!(width.value(), 9); // 2 (emoji) + 1 (space) + 6 (DELETE)
 
         // Another emoji with variation selector: ⚠️ = U+26A0 + U+FE0F
-        let width = TextWidth::from_text("⚠️", indent_width(2));
+        let width = TextWidth::from_text("⚠️");
         debug_assert_eq!(width.value(), 2);
     }
 
     #[test]
     fn from_text_empty_returns_zero() {
-        let width = TextWidth::from_text("", indent_width(2));
+        let width = TextWidth::from_text("");
         debug_assert_eq!(width.value(), 0);
         debug_assert!(!width.is_multiline());
     }
@@ -656,7 +664,7 @@ mod tests {
     fn ascii_fast_path_is_byte_identical_to_slow_path() {
         // Reference: the original `from_text` scan, without the ASCII fast path.
         #[expect(clippy::cast_possible_truncation)]
-        fn from_text_slow(text: &str, indent_width: IndentWidth) -> TextWidth {
+        fn from_text_slow(text: &str) -> TextWidth {
             if text.is_empty() {
                 return TextWidth::single(0);
             }
@@ -666,7 +674,6 @@ mod tests {
                 match c {
                     '\t' => {
                         width += string_width(&text[segment_start..i]) as u32;
-                        width += u32::from(indent_width.value());
                         segment_start = i + 1;
                     }
                     '\n' => {
@@ -704,11 +711,10 @@ mod tests {
             "\u{1f}",   // unit separator
             "mix café \t 日 \n end",
         ];
-        let w = indent_width(4);
         for &s in &cases {
             debug_assert_eq!(
-                TextWidth::from_text(s, w),
-                from_text_slow(s, w),
+                TextWidth::from_text(s),
+                from_text_slow(s),
                 "from_text mismatch for {s:?}"
             );
         }

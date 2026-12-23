@@ -8,10 +8,13 @@ use crate::{
     embed_context::is_html_placeholder,
     formatter::{JsFormatter, JsFormatterExt as _},
     print::{
-        BinaryLikeOperator, host_pipe, object_prints_double_brace, should_flatten,
-        unary_argument_takes_comment_parens,
+        BinaryLikeOperator, has_argument_leading_comments, host_pipe, object_prints_double_brace,
+        should_flatten, unary_argument_takes_comment_parens,
     },
-    utils::{expression::ExpressionLeftSide, typecast::is_cast_target},
+    utils::{
+        expression::{ExpressionLeftSide, LeftSide},
+        typecast::is_cast_target,
+    },
 };
 
 use super::NeedsParentheses;
@@ -117,7 +120,7 @@ impl NeedsParentheses<'_> for AstNode<'_, '_, IdentifierReference<'_>> {
                         if m.object.span() == self.span() && !m.optional
                 );
 
-                let Some(LeftmostContainer { node, child_span, .. }) =
+                let Some(LeftmostContainer { node, child_span, is_parenthesized }) =
                     leftmost_container(self.span, self.parent(), f)
                 else {
                     return false;
@@ -125,7 +128,13 @@ impl NeedsParentheses<'_> for AstNode<'_, '_, IdentifierReference<'_>> {
                 match node {
                     node if starts_statement(node, f) => is_computed_member_object,
                     AstNodes::ForStatement(s) => {
-                        is_computed_member_object
+                        (is_computed_member_object
+                            // `for ((let) as B;;)`
+                            || !is_parenthesized
+                                && matches!(
+                                    self.parent(),
+                                    AstNodes::TSAsExpression(_) | AstNodes::TSSatisfiesExpression(_)
+                                ))
                             && matches!(&s.init, Some(init) if init.span() == child_span)
                     }
                     AstNodes::ForOfStatement(s) => s.left.span() == child_span,
@@ -615,7 +624,7 @@ impl NeedsParentheses<'_> for AstNode<'_, '_, ConditionalExpression<'_>> {
             return true;
         }
         if let AstNodes::ConditionalExpression(e) = parent {
-            e.test.span() == self.span()
+            e.test.span() == self.span() && !f.options().experimental_ternaries
         } else {
             update_or_lower_expression_needs_parens(self.span(), parent)
         }
@@ -711,6 +720,11 @@ impl NeedsParentheses<'_> for AstNode<'_, '_, AssignmentExpression<'_>> {
             // - `(a = b)[obj]` = parens needed for object
             #[expect(clippy::match_same_arms)]
             AstNodes::ComputedMemberExpression(_) => true,
+            // The statement adds them itself to keep a comment in front of the assignment
+            AstNodes::ReturnStatement(it) => {
+                !it.argument().is_some_and(|it| has_argument_leading_comments(&it, f))
+            }
+            AstNodes::ThrowStatement(it) => !has_argument_leading_comments(&it.argument(), f),
             // For statements, no parens needed in initializer or update sections:
             // - `for (a = 1; ...; a = 2) {}` = both assignments don't need parens
             AstNodes::ForStatement(stmt) => {
@@ -767,6 +781,8 @@ impl NeedsParentheses<'_> for AstNode<'_, '_, ChainExpression<'_>> {
         }
         // Check if chain expression needs parens based on how it's being accessed
         chain_expression_needs_parens(self.span, self.parent())
+            || starts_with_ignored_link(self, f)
+                && verbatim_text_needs_parentheses(self.span, self.parent(), f)
     }
 }
 
@@ -1196,6 +1212,81 @@ pub enum FirstInStatementMode {
     ExpressionStatementOrArrow,
     /// Considers [ExpressionStatement] and [ExportDefaultDeclaration] as the first statement.
     ExpressionOrExportDefault,
+}
+
+/// Whether a link of the chain, not the whole chain, is ignored: `{ a }?.b /* prettier-ignore */.c`.
+/// Parentheses around the link would end the chain.
+fn starts_with_ignored_link(
+    chain: &AstNode<'_, '_, ChainExpression<'_>>,
+    f: &JsFormatter<'_, '_>,
+) -> bool {
+    let comments = f.comments();
+    comments.has_suppressions()
+        && !comments.is_span_suppressed(chain.span)
+        && LeftSide::of(&AstNodes::ChainExpression(chain), false).is_some_and(|left| {
+            left.iter().any(|left| comments.has_suppression_comment_behind(left.span()))
+        })
+}
+
+/// Whether the source text at `span` needs parentheses of its own when it prints as written,
+/// because a token that starts it would start something else there: `({ a }).b`, `(function () {})()`, `(let[a]) = b`.
+/// The node that asks for them when it prints on its own is a part of the text.
+pub fn verbatim_text_needs_parentheses(
+    span: Span,
+    parent: &AstNodes<'_, '_>,
+    f: &JsFormatter<'_, '_>,
+) -> bool {
+    let text = f.source_text().text_for(&span);
+    let behind_word = |word: &str| {
+        text.strip_prefix(word)
+            .filter(|rest| {
+                !rest.starts_with(|c: char| c.is_alphanumeric() || matches!(c, '_' | '$'))
+            })
+            .map(|rest| {
+                #[expect(clippy::cast_possible_truncation)]
+                // Offsets fit in `u32`, source length does
+                let word_end = span.end - rest.len() as u32;
+                let start = f.comments().start_of_code_behind(word_end).min(span.end);
+                f.source_text().slice_range(start, span.end)
+            })
+    };
+    let is_object = text.starts_with('{');
+    let is_function_or_class = !is_object
+        && (behind_word("function").is_some()
+            || behind_word("class").is_some()
+            || text.starts_with('@')
+            || behind_word("async").is_some_and(|rest| rest.starts_with("function")));
+    let behind_let = behind_word("let");
+    if !is_object && !is_function_or_class && behind_let.is_none() {
+        return false;
+    }
+    // Those of the code around it are enough: `({ a }.b, c)`, `({ a }?.b.c)`
+    let Some(LeftmostContainer { node, child_span, is_parenthesized: false }) =
+        leftmost_container(span, parent, f)
+    else {
+        return false;
+    };
+    let Some(rest) = behind_let else {
+        // `export default` adds them around some expressions itself, a declaration takes none
+        let wraps_itself = matches!(parent, AstNodes::ExportDefaultDeclaration(export)
+            if export.declaration.as_expression().is_none_or(crate::print::export_default_needs_wrapping_parens));
+        let mode = if is_object {
+            FirstInStatementMode::ExpressionStatementOrArrow
+        } else {
+            FirstInStatementMode::ExpressionOrExportDefault
+        };
+        return !wraps_itself && is_first_in_statement(span, parent, mode, f);
+    };
+    // `let [a]`, `let as B`
+    let declares = rest.starts_with(['[', 'a', 's']);
+    match node {
+        AstNodes::ForOfStatement(statement) => statement.left.span() == child_span,
+        AstNodes::ForInStatement(statement) => declares && statement.left.span() == child_span,
+        AstNodes::ForStatement(statement) => {
+            declares && matches!(&statement.init, Some(init) if init.span() == child_span)
+        }
+        node => declares && starts_statement(node, f),
+    }
 }
 
 /// Returns `true` if the node at `span` starts a statement (or an arrow body / `export default`, per `mode`).

@@ -1,6 +1,7 @@
 mod arguments;
 
 use oxc_ast::ast::*;
+use oxc_span::GetSpan;
 
 use crate::{
     ast_nodes::AstNode,
@@ -8,7 +9,7 @@ use crate::{
     utils::{
         call_expression::is_test_call_expression,
         member_chain::MemberChain,
-        statement_body::{FormatBeforeOpener, FormatCallee, FormatNewCallee},
+        statement_body::{FormatCallee, FormatConstructor, write_boundary_behind_line_comment},
         tailwindcss::tailwind_context_for_callee,
     },
     write,
@@ -68,12 +69,26 @@ impl<'a> FormatWrite<'a> for AstNode<'_, 'a, NewExpression<'a>> {
     fn write(&self, f: &mut JsFormatter<'_, 'a>) {
         write!(f, ["new", space()]);
         if let Some(type_arguments) = self.type_arguments() {
-            write!(
-                f,
-                [FormatBeforeOpener(&self.callee(), b'<'), type_arguments, line_suffix_boundary()]
-            );
+            let comments = f.comments().comments_in_range(type_arguments.span.end, self.span.end);
+            let has_comments_on_their_lines = self.arguments.is_empty()
+                && comments.iter().any(|it| it.is_block() && it.preceded_by_newline());
+            write!(f, [FormatConstructor(self), type_arguments]);
+            if has_comments_on_their_lines {
+                write!(f, line_suffix_boundary());
+            } else {
+                write_boundary_behind_line_comment(f);
+            }
+        } else if self.arguments.is_empty()
+            && !f.comments().comments_in_range(self.callee.span().end, self.span.end).iter().any(
+                |comment| {
+                    comment.preceded_by_newline() || f.comments().is_suppression_comment(comment)
+                },
+            )
+        {
+            write!(f, self.callee());
+            write_boundary_behind_line_comment(f);
         } else {
-            write!(f, [FormatNewCallee(self)]);
+            write!(f, FormatConstructor(self));
         }
         write!(f, self.arguments());
     }

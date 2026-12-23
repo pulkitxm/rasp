@@ -1,4 +1,5 @@
 use oxc_ast::Comment;
+use oxc_formatter_core::SourceText;
 use oxc_span::{GetSpan, Span};
 
 use crate::{
@@ -11,8 +12,9 @@ use crate::{
     },
     print::FormatWrite,
     utils::{
+        call_expression::comments_kept_in_front_of,
         suppressed::FormatSuppressedNode,
-        typecast::{TypeCast, classify_type_cast},
+        typecast::{TypeCast, classify_type_cast, is_cast_target},
     },
     write,
 };
@@ -26,27 +28,18 @@ where
     AstNode<'parent, 'a, T>: FormatWrite<'a>,
 {
     let span = node.span();
-    let parent_end = node.parent().span().end;
-    let (has_following, comments_end) = match node.parent() {
-        AstNodes::CallExpression(call) if call.is_callee_span(span) => {
-            let start = call.arguments.first().map(|argument| argument.span().start);
-            let end = start.map_or(parent_end, |start| {
-                start_with_leading_comments(start, f, |comment| {
-                    !comment.preceded_by_newline() && !comment.followed_by_newline()
-                })
-            });
-            (start.is_some(), end)
-        }
-        AstNodes::TaggedTemplateExpression(tagged) if tagged.tag.span() == span => {
-            let start = tagged.quasi.span.start;
-            (true, start_with_leading_comments(start, f, |_| true))
-        }
-        _ => return false,
+    let is_called = match node.parent() {
+        AstNodes::CallExpression(call) => call.is_callee_span(span),
+        AstNodes::TaggedTemplateExpression(tagged) => tagged.tag.span() == span,
+        _ => false,
     };
-    if !matches!(classify_type_cast(span, f), TypeCast::None) {
+    if !is_called
+        || is_cast_target(span, f)
+        || !matches!(classify_type_cast(span, f), TypeCast::None)
+    {
         return false;
     }
-    let trailing_end = trailing_comments_end(span, comments_end, has_following, f);
+    let trailing_end = trailing_comments_end(span, node.parent(), f);
     if trailing_end.is_none() && f.comments().comments_before(span.start).is_empty() {
         return false;
     }
@@ -73,41 +66,61 @@ where
     true
 }
 
-fn trailing_comments_end(
+/// The end of the comments that print inside the parentheses: those in front of the `)`,
+/// and those behind it that stay with the callee.
+fn trailing_comments_end<'a>(
     span: Span,
-    comments_end: u32,
-    has_following: bool,
-    f: &JsFormatter<'_, '_>,
+    parent: &AstNodes<'_, 'a>,
+    f: &JsFormatter<'_, 'a>,
 ) -> Option<u32> {
-    let mut end = span.end;
-    for comment in f.comments().all_comments_in_range(span.end, comments_end) {
-        let after_function = f.source_text().all_bytes_match(end, comment.span.start, |byte| {
-            byte.is_ascii_whitespace() || matches!(byte, b')' | b'?' | b'.')
-        });
-        if !after_function {
-            break;
-        }
-        if has_following && comment.preceded_by_newline() {
-            break;
-        }
-        end = comment.span.end;
+    let comments =
+        f.context().comments().all_comments_in_range(span.end, parent.span().end).as_slice();
+    let source = f.source_text();
+    let (argument, optional) = match parent {
+        AstNodes::CallExpression(call) => (call.arguments.first(), call.optional),
+        _ => return leading_run(comments, span.end, "", source).last().map(|it| it.span.end),
+    };
+    if argument.is_none() {
+        return leading_run(comments, span.end, ")?.", source).last().map(|it| it.span.end);
     }
-    (end > span.end).then_some(end)
+    let inside = leading_run(comments, span.end, "", source);
+    let inside_end = inside.last().map_or(span.end, |comment| comment.span.end);
+    let inside = if source.next_non_whitespace_byte_is(inside_end, b')') { inside } else { &[] };
+    if inside.iter().any(Comment::preceded_by_newline) {
+        return None;
+    }
+    let inside_end = inside.last().map_or(span.end, |comment| comment.span.end);
+    let behind = leading_run(&comments[inside.len()..], inside_end, ")?.", source);
+    let same_line_count =
+        behind.iter().take_while(|comment| !comment.preceded_by_newline()).count();
+    let same_line = &behind[..same_line_count];
+    let kept = if same_line.is_empty() {
+        same_line
+    } else if same_line.last().is_some_and(Comment::followed_by_newline) {
+        // Inside of the parentheses, they do not end up in front of the argument the next time
+        same_line
+    } else {
+        let is_in_front_of_dot =
+            optional && !source.bytes_contain(inside_end, behind[0].span.start, b'?');
+        comments_kept_in_front_of(behind, argument, is_in_front_of_dot, f)
+    };
+    kept.last().or(inside.last()).map(|comment| comment.span.end)
 }
 
-fn start_with_leading_comments(
-    mut start: u32,
-    f: &JsFormatter<'_, '_>,
-    may_lead: impl Fn(&Comment) -> bool,
-) -> u32 {
-    for comment in f.comments().all_comments_before(start).iter().rev() {
-        let is_next_to_start = f.source_text().all_bytes_match(comment.span.end, start, |byte| {
-            byte.is_ascii_whitespace() || byte == b'('
-        });
-        if !is_next_to_start || !may_lead(comment) {
-            break;
-        }
-        start = comment.span.start;
-    }
-    start
+/// The comments behind `end` with only whitespace and `skipped` in front of each.
+fn leading_run<'a>(
+    comments: &'a [Comment],
+    mut end: u32,
+    skipped: &str,
+    source: SourceText<'_>,
+) -> &'a [Comment] {
+    let count = comments
+        .iter()
+        .take_while(|comment| {
+            let is_adjacent = source.is_blank_between(end, comment.span.start, skipped);
+            end = comment.span.end;
+            is_adjacent
+        })
+        .count();
+    &comments[..count]
 }

@@ -18,6 +18,7 @@ use rustc_hash::{FxHashMap, FxHashSet};
 use oxc_allocator::{Allocator, ArenaVec};
 use oxc_diagnostics::OxcDiagnostic;
 
+use crate::format_element::TextWidth;
 use crate::{
     FormatContext, FormatElement, FormatSession, Formatter, InputKind,
     format_element::{BestFittingElement, Interned},
@@ -225,7 +226,8 @@ pub fn dispatch_ir<'a, C: FormatContext>(
 /// `map_text` receives each `Text` and `Token` run (a child may print any character as a token, e.g. JS's `` ` ``)
 /// and what prints right after it ([NextText]), for a rewrite of a sequence the IR may split across elements;
 /// it either pushes replacement elements into the output and returns `true`, or returns `false` to keep the element unchanged.
-/// The `Text`s it pushes itself (not inside a pushed subtree) in place of a `text(..).without_expand_parent()` keep that flag.
+/// The `Text`s it pushes itself (not inside a pushed subtree) in place of a `text(..).without_expand_parent()`
+/// or an `unbroken_text(..)` keep that property.
 /// A shared `Interned` subtree is rebuilt once and the rebuilt element re-shared.
 /// Nothing is rebuilt until the first change, an IR with none is returned as is.
 /// The texts of an inner host's parts (`host_part`) in the IR are mapped too: they are the child's content to this host.
@@ -238,7 +240,47 @@ where
     F: FnMut(&'a str, NextText<'_, 'a>, &mut ArenaVec<'a, FormatElement<'a>>) -> bool,
 {
     let mut interned_cache = FxHashMap::default();
-    map_text_in_ir_impl(&ir, allocator, map_text, &mut interned_cache).unwrap_or(ir)
+    let mut map_text = |text: &'a str,
+                        width: Option<TextWidth>,
+                        next: NextText<'_, 'a>,
+                        out: &mut ArenaVec<'a, FormatElement<'a>>| {
+        let start = out.len();
+        let changed = map_text(text, next, out);
+        // The texts in its place are measured like the one they replace
+        let Some(width) = width.filter(|width| width.is_multiline()) else { return changed };
+        for element in &mut out[start..] {
+            if let FormatElement::Text { text, width: replaced } = element {
+                if width.is_unbroken() {
+                    *replaced = TextWidth::of_unbroken_text(text.as_str());
+                } else if !width.propagates_expand() {
+                    *replaced = replaced.without_expand_parent();
+                }
+            }
+        }
+        changed
+    };
+    map_text_in_ir_impl(&ir, allocator, &mut map_text, &mut interned_cache).unwrap_or(ir)
+}
+
+/// Turns the line breaks of texts that are measured as one line into ones that count.
+///
+/// They break the groups around them, as a host needs it where Prettier replaces the line breaks in the strings of the embedded code (Markdown).
+pub fn expand_unbroken_text<'a>(
+    ir: ArenaVec<'a, FormatElement<'a>>,
+    allocator: &'a Allocator,
+) -> ArenaVec<'a, FormatElement<'a>> {
+    let mut interned_cache = FxHashMap::default();
+    let mut expand = |text: &'a str,
+                      width: Option<TextWidth>,
+                      _: NextText<'_, 'a>,
+                      out: &mut ArenaVec<'a, FormatElement<'a>>| {
+        let is_unbroken = width.is_some_and(TextWidth::is_unbroken);
+        if is_unbroken {
+            out.push(FormatElement::text(text));
+        }
+        is_unbroken
+    };
+    map_text_in_ir_impl(&ir, allocator, &mut expand, &mut interned_cache).unwrap_or(ir)
 }
 
 /// What prints right after a `Text` or `Token` run of an embedded IR (see [map_text_in_ir]).
@@ -303,7 +345,12 @@ fn map_text_in_ir_impl<'a, F>(
     interned_cache: &mut FxHashMap<Interned<'a>, Option<Option<FormatElement<'a>>>>,
 ) -> Option<ArenaVec<'a, FormatElement<'a>>>
 where
-    F: FnMut(&'a str, NextText<'_, 'a>, &mut ArenaVec<'a, FormatElement<'a>>) -> bool,
+    F: FnMut(
+        &'a str,
+        Option<TextWidth>,
+        NextText<'_, 'a>,
+        &mut ArenaVec<'a, FormatElement<'a>>,
+    ) -> bool,
 {
     // Holds nothing until the first change, then the rebuilt IR
     let mut out = ArenaVec::new_in(&allocator);
@@ -312,19 +359,9 @@ where
         let next = NextText { rest: &ir[index + 1..] };
         let changed = match element {
             FormatElement::Text { text, width } => {
-                let start = out.len();
-                let changed = map_text(text.as_str(), next, &mut out);
-                // The texts replacing a `without_expand_parent()` one keep it
-                if width.is_multiline() && !width.propagates_expand() {
-                    for element in &mut out[start..] {
-                        if let FormatElement::Text { width: replaced, .. } = element {
-                            *replaced = replaced.without_expand_parent();
-                        }
-                    }
-                }
-                changed
+                map_text(text.as_str(), Some(*width), next, &mut out)
             }
-            FormatElement::Token { text } => map_text(text.as_str(), next, &mut out),
+            FormatElement::Token { text } => map_text(text.as_str(), None, next, &mut out),
             FormatElement::BestFitting(best_fitting) => {
                 let mut changed = false;
                 let mut variants =
@@ -379,11 +416,11 @@ where
 #[cfg(test)]
 mod tests {
     use super::{FormatElement, NextText, SourceRun};
-    use crate::{IndentWidth, format_element::LineMode, tag::Tag};
+    use crate::{format_element::LineMode, tag::Tag};
 
     #[test]
     fn next_text() {
-        let text = |s| FormatElement::text(s, IndentWidth::default());
+        let text = |s| FormatElement::text(s);
         let first = |rest: &[FormatElement<'_>]| NextText { rest }.first().map(str::to_string);
 
         // Through tags and an empty text: `$` then `{{` across an attribute's group

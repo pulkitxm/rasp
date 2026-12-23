@@ -9,7 +9,7 @@ use crate::{
     formatter::{
         JsFormatContext, JsFormatter,
         prelude::*,
-        trivia::{DanglingIndentMode, FormatDanglingComments},
+        trivia::{DanglingIndentMode, FormatDanglingComments, FormatLeadingComments},
     },
     options::{FormatTrailingCommas, TrailingSeparator},
     utils::{
@@ -142,6 +142,10 @@ impl<'a, 'b> FormatTSTypeParameters<'a, 'b> {
 impl<'a> Format<'a, JsFormatContext<'a>> for FormatTSTypeParameters<'a, '_> {
     fn fmt(&self, f: &mut JsFormatter<'_, 'a>) {
         let params = self.decl.params();
+        let comments = f.context().comments().comments_before(self.decl.span.start);
+        if !comments.iter().any(Comment::preceded_by_newline) {
+            write!(f, FormatLeadingComments::Comments(comments));
+        }
         if params.is_empty() && self.options.is_type_or_interface_decl {
             write!(f, "<>");
         } else {
@@ -182,21 +186,22 @@ impl<'a> FormatWrite<'a> for AstNode<'_, 'a, TSTypeParameterInstantiation<'a>> {
         let is_arrow_function_vars = is_arrow_function_variable_type_argument(self);
 
         // Check if the first (and only) argument can be hugged.
-        // `f<T // c` + `>()`: a comment before the `>` needs the broken layout to stay in place.
+        // `f<T // c` + `>()`: a line comment before the `>` needs the broken layout to stay in place.
         let first_arg_can_be_hugged = params.len() == 1
             && params.first().is_some_and(|first_type| {
                 (matches!(first_type.as_ref(), TSType::TSNullKeyword(_))
                     || should_hug_single_type(&first_type, f))
-                    && !f.comments().has_comment_in_range(first_type.span().end, self.span.end)
-                    && !f
-                        .comments()
-                        .comments_in_range(self.span.start, first_type.span().start)
-                        .iter()
-                        .rev()
-                        .enumerate()
-                        .any(|(index, comment)| {
-                            comment.is_line() || (index == 0 && comment.followed_by_newline())
-                        })
+                    && {
+                        let comments = f.comments();
+                        let leading = comments.comments_before(first_type.span().start);
+                        let trailing =
+                            comments.comments_in_range(first_type.span().end, self.span.end);
+                        !leading.iter().chain(trailing).any(Comment::is_line)
+                            && !trailing
+                                .last()
+                                .or(leading.last())
+                                .is_some_and(Comment::followed_by_newline)
+                    }
             });
 
         let format_params = format_with(|f| {

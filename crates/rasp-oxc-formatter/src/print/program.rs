@@ -2,16 +2,19 @@ use std::ops::Deref;
 
 use oxc_allocator::ArenaVec;
 use oxc_ast::ast::*;
-use oxc_span::GetSpan;
+use oxc_span::{GetSpan, Span};
 
 use crate::{
     Format,
-    ast_nodes::AstNode,
-    formatter::{prelude::*, trivia::FormatTrailingComments},
+    ast_nodes::{AstNode, AstNodes},
+    formatter::{
+        prelude::*,
+        trivia::{FormatTrailingComments, format_trailing_comments},
+    },
     ir_transform::sort_imports_chunk,
     print::semicolon::{OptionalSemicolon, suppressed_statement_content_end},
     utils::{
-        is_dropped_statement, statement_span,
+        is_dropped_statement, statement_ends,
         string::{FormatLiteralStringToken, StringLiteralParentKind},
         suppressed::write_suppressed_content,
     },
@@ -93,7 +96,8 @@ impl<'a> Format<'a, JsFormatContext<'a>> for FormatStatementsWithImports<'a, '_>
                 }
             }
 
-            join.entry(statement_span(stmt.as_ref()), &stmt);
+            let (end, content_end) = statement_ends(stmt.as_ref(), join.fmt());
+            join.entry_with_content_end(end, content_end, &stmt);
         }
     }
 }
@@ -119,11 +123,12 @@ fn format_import_decls_with_sort<'a, 'iter>(
 ) -> Option<AstNode<'iter, 'a, Statement<'a>>> {
     // Output inter-statement separator separately, so `chunk_start` points
     // to start of IR for the `ImportDeclaration` itself
-    join.separator_no_entry(stmt.span());
+    join.write_separator();
     let chunk_start = join.fmt().elements().len();
 
     // Output first `ImportDeclaration`
-    join.entry_no_separator(stmt);
+    let (end, content_end) = statement_ends(stmt.as_ref(), join.fmt());
+    join.entry_no_separator(end, content_end, stmt);
 
     // The first import was already written above, so start the count at 1.
     // A suppressed `ImportDeclaration` ends the run:
@@ -131,12 +136,13 @@ fn format_import_decls_with_sort<'a, 'iter>(
     let mut count = 1;
     let mut next_stmt = None;
     for stmt in stmts_iter {
-        if let Statement::ImportDeclaration(decl) = stmt.as_ref() {
+        if matches!(stmt.as_ref(), Statement::ImportDeclaration(_)) {
             if is_import_suppressed(&stmt, join.fmt()) {
                 next_stmt = Some(stmt);
                 break;
             }
-            join.entry(decl.span, &stmt);
+            let (end, content_end) = statement_ends(stmt.as_ref(), join.fmt());
+            join.entry_with_content_end(end, content_end, &stmt);
             count += 1;
         } else {
             next_stmt = Some(stmt);
@@ -177,25 +183,25 @@ impl<'a> Format<'a, JsFormatContext<'a>> for AstNode<'_, 'a, ArenaVec<'a, Direct
         //```
         // so we should keep an extra empty line after the last directive.
 
-        // If the last directive has a trailing comment, `lines_after` stops at the first
-        // non-whitespace character (`/`) and returns 0 before counting any newlines.
-        // Only the LAST directive is checked here
-        // (between-directive blanks go through `get_lines_before`, which is not subject to this hazard);
-        // the per-comment-kind pins live in `tests/fixtures/js/directives/issue-21152*.js`, one file each.
-        let check_pos = f
-            .context()
-            .comments()
-            .end_of_line_comments_after(last_directive.span.end)
-            .last()
-            .map_or(last_directive.span.end, |c| c.span.end);
-        let need_extra_empty_line = f.source_text().lines_after(check_pos) > 1;
+        let statements: &[Statement<'a>] = match self.parent() {
+            AstNodes::Program(program) => &program.body,
+            AstNodes::FunctionBody(body) => &body.statements,
+            AstNodes::TSModuleBlock(block) => &block.body,
+            _ => &[],
+        };
+        let has_statement = !statements.iter().all(is_dropped_statement);
+        let need_extra_empty_line = has_statement
+            && [last_directive.span.end, last_directive.expression.span.end]
+                .into_iter()
+                .any(|end| f.source_text().is_next_line_empty(end));
 
         let mut join = f.join_nodes_with_hardline();
         for directive in self {
             // Decided here like a statement (`write_suppressed_statement`), so a suppressed directive's `;` follows `semi`
             let content_end = directive.expression.span.end;
-            join.entry(
-                directive.span,
+            join.entry_with_content_end(
+                directive.span.end,
+                content_end,
                 &format_with(|f| {
                     if f.comments().is_node_suppressed(directive.span, || Some(content_end)) {
                         directive.format_leading_comments(f);
@@ -205,7 +211,14 @@ impl<'a> Format<'a, JsFormatContext<'a>> for AstNode<'_, 'a, ArenaVec<'a, Direct
                             OptionalSemicolon,
                             f,
                         );
-                        directive.format_trailing_comments(f);
+                        let span = directive.span;
+                        let end = f.comments().end_of_printed_comments_behind(span.end);
+                        format_trailing_comments(
+                            self.parent().span(),
+                            Span::new(span.start, end),
+                            directive.following_span_start(),
+                        )
+                        .fmt(f);
                     } else {
                         directive.fmt(f);
                     }

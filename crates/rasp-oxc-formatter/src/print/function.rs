@@ -1,11 +1,13 @@
 use std::ops::Deref;
 
 use oxc_ast::{CommentKind, ast::*};
+use oxc_span::GetSpan;
 
 use super::{
     FormatWrite,
     arrow_function_expression::{BlockBodyComments, FunctionCacheMode, block_body_comments},
     block_statement::is_empty_block,
+    parameters::{write_comments_behind_empty_parameters, write_comments_in_front_of_parameters},
 };
 use crate::{
     ast_nodes::{AstNode, AstNodes},
@@ -15,7 +17,10 @@ use crate::{
         trivia::{FormatCommentBeforeContent, FormatLeadingComments},
     },
     print::semicolon::OptionalSemicolon,
-    utils::statement_body::write_head_body_separator_moving_into_body,
+    utils::{
+        format_node_without_trailing_comments::format_content_without_comments_after,
+        is_dropped_statement, statement_body::write_head_body_separator_moving_into_body,
+    },
     write,
 };
 
@@ -59,9 +64,21 @@ impl<'a, 'b> FormatFunction<'a, 'b> {
                     self.generator().then_some("*"),
                     space(),
                     self.id(),
-                    group(&self.type_parameters()),
                 ]
             );
+            let type_parameters = self.type_parameters();
+            write!(f, group(&type_parameters));
+            if self.id.is_some() && self.this_param.is_none() {
+                write_comments_behind_empty_parameters(
+                    &self.params,
+                    self.return_type.as_deref(),
+                    self.body.is_some(),
+                    f,
+                );
+            }
+            if self.body.is_none() || self.id.is_some() {
+                write_comments_in_front_of_parameters(&self.params, self.this_param.as_deref(), f);
+            }
         });
         FormatContentWithCacheMode::new(self.span, head, self.cache_mode).fmt(f);
 
@@ -75,7 +92,22 @@ impl<'a, 'b> FormatFunction<'a, 'b> {
                 let content = format_with(move |f| {
                     let needs_space =
                         f.context().comments().has_comment_before(return_type.span.start);
-                    write!(f, [maybe_space(needs_space), return_type]);
+                    write!(f, maybe_space(needs_space));
+                    let body = self.body.as_ref().filter(|body| {
+                        is_empty_block(&body.statements) && body.directives.is_empty()
+                    });
+                    let first_in_body = body.and_then(|body| {
+                        let comments = f.comments();
+                        let gap = comments.comments_in_range(return_type.span.end, body.span.start);
+                        gap.iter()
+                            .find(|comment| comment.is_line())
+                            .filter(|_| !comments.has_suppression_in(gap))
+                    });
+                    if let Some(first) = first_in_body {
+                        format_content_without_comments_after(&return_type, first.span.start, f);
+                    } else {
+                        write!(f, return_type);
+                    }
                 });
                 FormatContentWithCacheMode::new(return_type.span, content, self.cache_mode)
             })
@@ -156,7 +188,7 @@ impl<'a> FormatWrite<'a> for AstNode<'_, 'a, FunctionBody<'a>> {
             let comments = format_with(|f| {
                 let comments = f.context().comments().comments_before(self.span.end);
                 for (index, comment) in comments.iter().enumerate() {
-                    if index > 0 && f.lines_before(comment.span) > 1 {
+                    if index > 0 && f.lines_before_comment(comment) > 1 {
                         write!(f, empty_line());
                     } else if index > 0 && !comments[index - 1].is_line() {
                         write!(f, hard_line_break());
@@ -166,8 +198,48 @@ impl<'a> FormatWrite<'a> for AstNode<'_, 'a, FunctionBody<'a>> {
             });
             write!(f, ["{", block_indent(&comments), "}"]);
         } else {
-            let comments = FormatLeadingComments::Comments(inner);
-            write!(f, ["{", block_indent(&format_args!(comments, directives, statements)), "}"]);
+            if inner.is_empty() {
+                write!(f, ["{", block_indent(&format_args!(directives, statements)), "}"]);
+                return;
+            }
+            // Prettier attaches the comments in front of the `{` to the first statement,
+            // and a directive is one for its TypeScript parser only
+            let is_typescript = f.context().source_type().is_typescript();
+            let first_statement =
+                statements.iter().find(|statement| !is_dropped_statement(statement));
+            let first_node = match (directives.first(), &first_statement) {
+                (Some(directive), _) if is_typescript => Some(directive.span()),
+                (_, statement) => statement.as_ref().map(GetSpan::span),
+            };
+            let is_ignored = f.comments().has_suppression_in(inner);
+            let content = format_with(|f| {
+                let is_behind_directives = !is_typescript && !directives.is_empty() && {
+                    let end =
+                        first_statement.map_or(self.span.end, |statement| statement.span().start);
+                    !f.comments().has_any_comment_in_range(self.span.start, end)
+                };
+                let ignored_start = first_node.filter(|_| is_ignored).map(|span| span.start);
+                if is_behind_directives {
+                    let comments = f.context_mut().comments_mut();
+                    let previous_limit = comments.limit_comments_up_to(inner[0].span.start);
+                    write!(f, directives);
+                    f.context_mut().comments_mut().restore_view_limit(previous_limit);
+                    if first_statement.is_none() {
+                        write!(f, hard_line_break());
+                    }
+                }
+                write!(f, FormatLeadingComments::Comments(inner));
+                let comments = f.context_mut().comments_mut();
+                let previous = ignored_start.map(|start| comments.mark_suppressed(Some(start)));
+                if !is_behind_directives {
+                    write!(f, directives);
+                }
+                write!(f, statements);
+                if let Some(previous) = previous {
+                    f.context_mut().comments_mut().mark_suppressed(previous);
+                }
+            });
+            write!(f, ["{", block_indent(&content), "}"]);
         }
     }
 }

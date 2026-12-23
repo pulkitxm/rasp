@@ -8,7 +8,7 @@ use crate::{
     ast_nodes::{AstNode, AstNodeKind, AstNodes},
     formatter::{JsFormatter, JsFormatterExt as _, TailwindContextEntry},
     utils::{
-        string::{FormatLiteralStringToken, StringLiteralParentKind},
+        string::{FormatLiteralStringToken, StringLiteralParentKind, is_simple_number_key},
         tailwindcss::{
             tailwind_context_for_class_list, tailwind_single_class_key,
             write_tailwind_string_literal,
@@ -118,8 +118,11 @@ pub fn should_preserve_string_quote(string: &StringLiteral<'_>, f: &JsFormatter<
 pub fn should_preserve_quote(key: &PropertyKey<'_>, f: &JsFormatter<'_, '_>) -> bool {
     // Sorted as Tailwind classes (`Err`) keeps the quotes
     matches!(&key, PropertyKey::StaticStringLiteral(string)
-        if !string_key_text(string, f)
-            .is_ok_and(|text| is_identifier_name_patched(&text[1..text.len() - 1])))
+    if !string_key_text(string, f).is_ok_and(|text| {
+        let text = &text[1..text.len() - 1];
+        is_identifier_name_patched(text)
+            || is_simple_number_key(text, f.context().source_type())
+    }))
 }
 
 /// Determine if the enum member name string literal should preserve its quotes.

@@ -12,6 +12,7 @@ mod options;
 mod parentheses;
 mod print;
 mod source_text;
+mod statements;
 mod utils;
 
 use oxc_allocator::Allocator;
@@ -35,6 +36,7 @@ pub use crate::embed_context::{
 pub use crate::formatter::JsFormatContext;
 pub use crate::ir_transform::options::*;
 pub use crate::options::*;
+pub use crate::statements::StatementCheck;
 #[cfg(feature = "detect_code_removal")]
 pub use detect_code_removal::detect_code_removal;
 // Types in the public API, re-exported so that callers do not need to depend on their crates
@@ -91,7 +93,16 @@ pub fn format_with_session<'a>(
     options: JsFormatOptions,
 ) -> FormatReturn<'a> {
     let (source_text, program) = parse(source);
-    let result = program.map(|program| format_program_with_session(session, program, options));
+    let result = program.and_then(|program| {
+        let formatted = format_program_with_session(session, program, options);
+        match formatted.context().comments().first_lost() {
+            Some(comment) => {
+                Err(OxcDiagnostic::error("The file stays as it is, or it would lose the comment")
+                    .with_label(comment))
+            }
+            None => Ok(formatted),
+        }
+    });
     FormatReturn { source_text, result }
 }
 
@@ -191,7 +202,7 @@ pub fn format_to_ir<'a>(
     );
 
     // Losing a comment is worse than leaving the code as written
-    if !js_context.comments().unprinted_comments().is_empty() {
+    if js_context.comments().first_lost().is_some() {
         return Err(OxcDiagnostic::error("Some comments in the code were not printed").into());
     }
     if js_context.host_text().is_some_and(formatter::HostText::lost) {
@@ -271,8 +282,10 @@ pub fn parse_for_format(mut source: Source<'_>) -> ParserReturn<'_> {
 fn parse(mut source: Source<'_>) -> (&str, Result<&Program<'_>, OxcDiagnostic>) {
     let allocator = source.allocator();
     let source_type = source.source_type();
-    let module_first =
-        source_type.is_unambiguous() && source.as_str().is_ok_and(|text| text.contains("await"));
+    let module_first = source_type.is_unambiguous()
+        && source
+            .as_str()
+            .is_ok_and(|text| memchr::memmem::find(text.as_bytes(), b"await").is_some());
     if module_first {
         source.set_source_type(source_type.with_module(true));
     }

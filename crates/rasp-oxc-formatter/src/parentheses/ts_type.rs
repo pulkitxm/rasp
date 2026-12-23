@@ -147,13 +147,15 @@ fn function_like_type_needs_parentheses<'a>(
 
             let is_extends_type = conditional.extends_type().span() == span;
             if is_extends_type {
-                // Need parentheses if the return type, or the type that a predicate names, is TSInferType with constraint
-                let returned = return_type.and_then(|it| match &it.type_annotation {
-                    TSType::TSTypePredicate(predicate) => {
-                        predicate.type_annotation.as_ref().map(|it| &it.type_annotation)
-                    }
-                    returned => Some(returned),
-                });
+                // Need parentheses if the return type, or the type of a type predicate,
+                // is a TSInferType with a constraint
+                let returned =
+                    return_type.and_then(|annotation| match &annotation.type_annotation {
+                        TSType::TSTypePredicate(predicate) => {
+                            predicate.type_annotation.as_ref().map(|it| &it.type_annotation)
+                        }
+                        ty => Some(ty),
+                    });
                 return matches!(
                     returned,
                     Some(TSType::TSInferType(infer)) if infer.type_parameter.constraint.is_some()

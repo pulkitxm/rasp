@@ -26,12 +26,12 @@ use crate::{
         function::FormatFunction,
         parameters::has_only_simple_parameters,
     },
-    source_text::line_breaks,
+    source_text::SourceTextExt as _,
     utils::{
         call_expression::is_test_call_expression,
         expression::as_call_expression_without_chain_wrappers, is_long_curried_call,
-        member_chain::simple_argument::SimpleArgument, tailwindcss::tailwind_context_for_callee,
-        typecast::is_cast_target,
+        member_chain::simple_argument::SimpleArgument, suppressed::is_arrow_ignored_in_head,
+        tailwindcss::tailwind_context_for_callee, typecast::is_cast_target,
     },
     write,
 };
@@ -61,6 +61,17 @@ impl<'a> AstNode<'_, 'a, ArenaVec<'a, Argument<'a>>> {
         };
         if let Some(ctx) = tailwind_ctx {
             f.context_mut().push_tailwind_context(ctx);
+        }
+        let callee = match self.parent() {
+            AstNodes::CallExpression(call) => Some((&call.callee, &call.type_arguments)),
+            AstNodes::NewExpression(new) => Some((&new.callee, &new.type_arguments)),
+            _ => None,
+        };
+        if !self.is_empty()
+            && let Some((callee, type_arguments)) = callee
+        {
+            let end = type_arguments.as_ref().map_or(callee.span().end, |it| it.span.end);
+            f.context_mut().comments_mut().mark_call_parenthesis(end);
         }
         self.write_arguments(in_member_chain, f);
         if tailwind_ctx.is_some() {
@@ -130,16 +141,10 @@ impl<'a> AstNode<'_, 'a, ArenaVec<'a, Argument<'a>>> {
             );
         }
 
-        // Check if there's an empty line (2+ newlines) between any consecutive arguments.
+        // Check if there's an empty line after any argument but the last one.
         // This is used to preserve intentional blank lines in the original source.
-        let has_empty_line = arguments.windows(2).any(|window| {
-            let (cur_arg, next_arg) = (&window[0], &window[1]);
-
-            // Check if there are at least two line breaks between arguments
-            line_breaks(f.source_text().slice_range(cur_arg.span().end, next_arg.span().start))
-                .nth(1)
-                .is_some()
-        });
+        let has_empty_line =
+            arguments.windows(2).any(|pair| is_empty_line_between(&pair[0], &pair[1], f));
 
         if has_empty_line
             || (!matches!(self.grand_parent(), AstNodes::Decorator(_))
@@ -248,9 +253,27 @@ pub fn is_function_composition_args(args: &[Argument<'_>]) -> bool {
     false
 }
 
+fn is_empty_line_between(
+    argument: &Argument<'_>,
+    next: &Argument<'_>,
+    f: &JsFormatter<'_, '_>,
+) -> bool {
+    let span = argument.span();
+    if let Some(end) = f.comments().moved_comments_end(span.end) {
+        return f.source_text().lines_after(end) > 1;
+    }
+    // The kept parentheses of a type cast end behind the argument
+    let end = if is_cast_target(span, f) {
+        f.comments().end_including_source_parens(span.end, next.span().start)
+    } else {
+        span.end
+    };
+    f.source_text().is_next_line_empty(end)
+}
+
 fn format_all_elements_broken_out<'a>(
     node: &AstNode<'_, 'a, ArenaVec<'a, Argument<'a>>>,
-    elements: impl Iterator<Item = (Option<FormatElement<'a>>, usize)>,
+    elements: impl Iterator<Item = Option<FormatElement<'a>>>,
     expand: bool,
     f: &mut JsFormatter<'_, 'a>,
 ) {
@@ -259,13 +282,10 @@ fn format_all_elements_broken_out<'a>(
         [group(&format_args!(
             "(",
             soft_block_indent(&format_once(move |f| {
-                for (index, (element, lines_before)) in elements.into_iter().enumerate() {
+                for (index, element) in elements.enumerate() {
                     if let Some(element) = element {
                         if index > 0 {
-                            match lines_before {
-                                0 | 1 => write!(f, [soft_line_break_or_space()]),
-                                _ => write!(f, [empty_line()]),
-                            }
+                            write!(f, [soft_line_break_or_space()]);
                         }
 
                         f.write_element(element);
@@ -297,9 +317,10 @@ fn format_all_args_broken_out<'a>(
             soft_block_indent(&format_with(move |f| {
                 for (index, argument) in node.iter().enumerate() {
                     if index > 0 {
-                        match f.lines_before(argument.span()) {
-                            0 | 1 => write!(f, [soft_line_break_or_space()]),
-                            _ => write!(f, [empty_line()]),
+                        if is_empty_line_between(&node[index - 1], argument.as_ref(), f) {
+                            write!(f, [empty_line()]);
+                        } else {
+                            write!(f, [soft_line_break_or_space()]);
                         }
                     }
 
@@ -354,18 +375,24 @@ fn should_group_first_argument(
     second: &Expression,
     f: &JsFormatter<'_, '_>,
 ) -> bool {
-    match first {
-        Expression::FunctionExpression(_) => {}
+    let params = match first {
+        Expression::FunctionExpression(function) => &function.params,
         // Arrow expressions that are a plain expression or are a chain
         // don't get grouped as the first argument, since they'll either
         // fit entirely on the line or break fully. Only a single arrow
         // with a block body can be grouped to collapse the braces.
         Expression::ArrowFunctionExpression(arrow) => {
-            if arrow.is_expression() {
+            if arrow.is_expression() || is_arrow_ignored_in_head(arrow, f) {
                 return false;
             }
+            &arrow.params
         }
         _ => return false,
+    };
+
+    // A comment in empty parentheses belongs to the function, like one around it
+    if !params.has_parameter() && f.comments().has_comment_in_span(params.span) {
+        return false;
     }
 
     if matches!(
@@ -378,6 +405,17 @@ fn should_group_first_argument(
     }
 
     let first_span = first.span();
+
+    // An empty object or array with a comment is one that can break itself
+    if matches!(second, Expression::ObjectExpression(_) | Expression::ArrayExpression(_))
+        && !is_cast_target(second.span(), f)
+        && (f.comments().has_comment_in_range(first_span.end, second.span().start)
+            || f.source_text()
+                .next_byte_skipping(second.span().end, |byte| byte.is_ascii_whitespace())
+                == Some(b'/'))
+    {
+        return false;
+    }
 
     // Don't group if there are comments around the first argument:
     // - Before the first argument
@@ -428,14 +466,16 @@ fn should_group_last_argument_impl(
     // Don't group if there are comments around the last argument
     let has_comment_before_last = if let Some(penultimate) = penultimate {
         // Check for comments between the penultimate and last argument
-        f.comments().comments_in_range(penultimate.span().end, last_span.start).last().is_some_and(
-            |c| {
+        let between = f.comments().comments_in_range(penultimate.span().end, last_span.start);
+        between.iter().any(Comment::preceded_by_newline)
+            || between.last().is_some_and(|c| {
                 // Exclude end-of-line comments (treated as previous node's comment)
-                // and comments followed by a comma
-                !c.followed_by_newline()
-                    && !f.source_text().next_non_whitespace_byte_is(c.span.end, b',')
-            },
-        )
+                // and comments followed by a comma, but for one on a line of its own
+                // A type comment is always one of the last argument.
+                f.comments().is_type_cast_comment(c)
+                    || !c.followed_by_newline()
+                        && !f.source_text().next_non_whitespace_byte_is(c.span.end, b',')
+            })
     } else {
         f.comments().has_comment_before(last_span.start)
     };
@@ -581,6 +621,17 @@ fn is_relatively_short_argument(argument: &Expression<'_>) -> bool {
     }
 }
 
+/// Whether an arrow in the body of `arrow` is ignored in its head.
+fn has_ignored_link(arrow: &ArrowFunctionExpression<'_>, f: &JsFormatter<'_, '_>) -> bool {
+    f.comments().has_suppressions()
+        && std::iter::successors(Some(arrow), |arrow| match arrow.get_expression() {
+            Some(Expression::ArrowFunctionExpression(body)) => Some(body),
+            _ => None,
+        })
+        .skip(1)
+        .any(|arrow| is_arrow_ignored_in_head(arrow, f))
+}
+
 /// Checks if `argument` benefits from grouping in call arguments.
 fn can_group_expression_argument(argument: &Expression<'_>, f: &JsFormatter<'_, '_>) -> bool {
     match argument {
@@ -602,7 +653,8 @@ fn can_group_expression_argument(argument: &Expression<'_>, f: &JsFormatter<'_, 
             can_group_expression_argument(&satisfies_expression.expression, f)
         }
         Expression::ArrowFunctionExpression(arrow_function) => {
-            can_group_arrow_function_expression_argument(arrow_function, false, f)
+            !is_arrow_ignored_in_head(arrow_function, f)
+                && can_group_arrow_function_expression_argument(arrow_function, false, f)
         }
         Expression::FunctionExpression(_) => true,
         _ => false,
@@ -652,29 +704,32 @@ fn write_grouped_arguments<'a>(
 ) {
     let last_index = node.len() - 1;
     let only_one_argument = last_index == 0;
+    // The parameters of a function in a `new` may break while it is hugged
+    let is_call = matches!(node.parent(), AstNodes::CallExpression(_));
     let mut non_grouped_breaks = false;
     let mut grouped_breaks = false;
     let mut has_cached = false;
 
+    // Prettier obeys an ignore comment inside of a chain of arrows only where the last argument is hugged:
+    // `f((a) => (b) /* prettier-ignore */ => c)`
+    let mut expanded_last = None;
+
     // Pre-format the arguments to determine if they can be grouped.
-    let elements = node
+    let mut elements = node
         .iter()
         .enumerate()
         .map(|(index, argument)| {
             let is_grouped_argument = (group_layout.is_grouped_first() && index == 0)
                 || (group_layout.is_grouped_last() && index == last_index);
 
-            // We have to get the lines before the argument has been formatted, because it relies on
-            // the comments before the argument. After formatting, the comments might marked as printed,
-            // which would lead to a wrong line count.
-            let lines_before = f.lines_before(argument.span());
             let comma = (last_index != index).then_some(",");
 
             let interned = f.intern(&format_once(|f| {
                 if is_grouped_argument {
                     match &argument.as_kind() {
                         AstNodeKind::Function(function)
-                            if !group_layout.is_grouped_first()
+                            if is_call
+                                && !group_layout.is_grouped_first()
                                 && keeps_parameters_on_one_line(
                                     &argument,
                                     function,
@@ -686,6 +741,11 @@ fn write_grouped_arguments<'a>(
                         }
                         AstNodeKind::ArrowFunctionExpression(arrow) => {
                             has_cached = true;
+                            if group_layout.is_grouped_last() && has_ignored_link(arrow, f) {
+                                let snapshot = f.context().comments().snapshot();
+                                expanded_last = f.intern(&argument);
+                                f.context_mut().comments_mut().restore(snapshot);
+                            }
                             return write!(
                                 f,
                                 [
@@ -711,7 +771,7 @@ fn write_grouped_arguments<'a>(
 
             *break_type = *break_type || interned.as_ref().is_some_and(FormatElement::will_break);
 
-            (interned, lines_before)
+            interned
         })
         .collect::<Vec<_>>();
 
@@ -719,6 +779,10 @@ fn write_grouped_arguments<'a>(
     // all arguments are printed in expanded mode.
     if non_grouped_breaks {
         return format_all_elements_broken_out(node, elements.into_iter(), true, f);
+    }
+
+    if let (Some(expanded), Some(last)) = (expanded_last, elements.last_mut()) {
+        *last = Some(expanded);
     }
 
     // First write the most expanded variant because it needs `arguments`.
@@ -737,26 +801,36 @@ fn write_grouped_arguments<'a>(
     if has_cached {
         let (argument, grouped_element) = match group_layout {
             GroupedCallArgumentLayout::GroupedFirstArgument => {
-                (node.first().unwrap(), &mut grouped.first_mut().unwrap().0)
+                (node.first().unwrap(), grouped.first_mut().unwrap())
             }
             GroupedCallArgumentLayout::GroupedLastArgument => {
-                (node.last().unwrap(), &mut grouped.last_mut().unwrap().0)
+                (node.last().unwrap(), grouped.last_mut().unwrap())
             }
         };
 
-        let return_type_breaks = matches!(
+        let signature_breaks = matches!(
             argument.as_ref(),
-            Argument::ArrowFunctionExpression(arrow) if has_breaking_return_type(arrow, f)
+            Argument::ArrowFunctionExpression(arrow) if has_breaking_chain_signature(arrow, f)
         );
         let function_params = match argument.as_ref() {
             Argument::ArrowFunctionExpression(arrow)
-                if return_type_breaks || !keeps_type_parameter_lines(arrow, f.comments()) =>
+                if signature_breaks || !keeps_type_parameter_lines(arrow, f.comments()) =>
             {
-                Some(&arrow.params)
+                Some((&arrow.params, false))
             }
-            Argument::FunctionExpression(function) => Some(&function.params),
+            Argument::FunctionExpression(function) => {
+                Some((&function.params, function.this_param.is_some()))
+            }
             _ => None,
-        };
+        }
+        // Only comments can break empty parentheses, and those of the last argument stay hugged:
+        // `f((⏎ // c⏎) => {})`
+        .filter(|(params, has_this)| {
+            signature_breaks
+                || group_layout.is_grouped_first()
+                || *has_this
+                || params.has_parameter()
+        });
 
         // Turns out, using the grouped layout isn't a good fit because some parameters of the
         // grouped function or arrow expression break. In that case, fall back to the all args expanded
@@ -766,7 +840,7 @@ fn write_grouped_arguments<'a>(
         // any content in the signature breaks.
         //
         // <https://github.com/biomejs/biome/blob/98ca2ae9f3b9b25a14d63b243223583aba6e4907/crates/biome_js_formatter/src/js/expressions/call_arguments.rs#L466-L482>
-        if let Some(params) = function_params {
+        if let Some((params, _)) = function_params {
             let Some(cached_element) = f.context().get_cached_element(params.as_ref()) else {
                 unreachable!(
                     "The parameters should have already been formatted and cached in the `FormatFunction` or `FormatJsArrowFunctionExpression`"
@@ -786,7 +860,7 @@ fn write_grouped_arguments<'a>(
             }));
 
             if let Some(interned) = interned {
-                if return_type_breaks || (interned.will_break() && !is_decorated) {
+                if signature_breaks || (interned.will_break() && !is_decorated) {
                     return format_all_elements_broken_out(node, grouped.into_iter(), true, f);
                 }
 
@@ -819,7 +893,7 @@ fn write_grouped_arguments<'a>(
                 format_with(|f| {
                     let mut joiner = f.join_with(soft_line_break_or_space());
 
-                    for (i, (element, _)) in grouped.iter().enumerate() {
+                    for (i, element) in grouped.iter().enumerate() {
                         if (group_layout.is_grouped_first() && i == 0)
                             || (group_layout.is_grouped_last() && i == last_index)
                         {
@@ -859,7 +933,7 @@ fn write_grouped_arguments<'a>(
                     "(",
                     format_once(|f| {
                         f.join_with(soft_line_break_or_space()).entries(grouped.into_iter().map(
-                            |(element, _)| {
+                            |element| {
                                 format_once(move |f| {
                                     if let Some(element) = element {
                                         f.write_element(element);
@@ -1022,7 +1096,16 @@ fn is_commonjs_or_amd_call(
     match ident.name.as_str() {
         "require" => {
             let first_argument = &arguments[0];
-            if f.comments().has_comment_before(first_argument.span().start) {
+            let first_end = first_argument.span().end;
+            let next_start =
+                arguments.get(1).map_or(call.span.end, |argument| argument.span().start);
+            if f.comments().has_comment_before(first_argument.span().start)
+                || f.comments().comments_in_range(first_end, next_start).iter().any(|comment| {
+                    comment.followed_by_newline()
+                        || arguments.len() == 1
+                        || comment.span.end <= f.source_text().next_comma(first_end)
+                })
+            {
                 return false;
             }
             match arguments.len() {
@@ -1118,7 +1201,10 @@ fn is_react_hook_with_deps_array(
             Some(Argument::ArrowFunctionExpression(callback)),
             Some(Argument::ArrayExpression(deps)),
         ) => {
-            if callback.params.has_parameter() {
+            if callback.params.has_parameter()
+                || comments.has_comment_in_span(callback.params.span)
+                || (deps.elements.is_empty() && comments.has_comment_in_span(deps.span))
+            {
                 return false;
             }
 
@@ -1136,7 +1222,8 @@ fn is_react_hook_with_deps_array(
     }
 }
 
-fn has_breaking_return_type<'a>(
+/// Whether a return type, or the parameters of an arrow function behind the first, break
+fn has_breaking_chain_signature<'a>(
     arrow: &ArrowFunctionExpression<'a>,
     f: &JsFormatter<'_, 'a>,
 ) -> bool {
@@ -1144,11 +1231,15 @@ fn has_breaking_return_type<'a>(
         Expression::ArrowFunctionExpression(next) => Some(next),
         _ => None,
     })
-    .filter_map(|arrow| arrow.return_type.as_ref())
-    .any(|return_type| {
-        f.context()
-            .get_cached_element(return_type.as_ref())
-            .is_some_and(|element| element.will_break())
+    .enumerate()
+    .any(|(index, arrow)| {
+        let will_break =
+            |element: Option<FormatElement<'a>>| element.is_some_and(|it| it.will_break());
+        arrow.return_type.as_ref().is_some_and(|return_type| {
+            will_break(f.context().get_cached_element(return_type.as_ref()))
+        }) || (index > 0
+            && arrow.params.has_parameter()
+            && will_break(f.context().get_cached_element(arrow.params.as_ref())))
     })
 }
 

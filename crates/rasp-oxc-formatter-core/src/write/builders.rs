@@ -8,7 +8,7 @@ use std::num::NonZeroU8;
 use oxc_allocator::ArenaVec;
 
 use crate::{
-    Argument, Arguments, Format, FormatContext, FormatElement, FormatOptions, Formatter, GroupId,
+    Argument, Arguments, Format, FormatContext, FormatElement, Formatter, GroupId,
     format_element::{
         self, LineMode, PrintMode, TextWidth, ThinStr,
         tag::{self, Condition, DedentMode, GroupMode, LabelId, Tag},
@@ -86,6 +86,14 @@ pub fn exact_line_breaks(count: usize) -> Line {
     let count = u32::try_from(count).expect("line break count must fit in u32");
     let count = std::num::NonZeroU32::new(count).expect("line break count must be >= 1");
     Line::new(LineMode::ExactLineBreaks(count))
+}
+
+/// A line break if the enclosing `Group` doesn't fit on a single line, nothing otherwise.
+///
+/// Unlike [soft_line_break], it prints at the start of a line too and leaves an empty line there.
+#[inline]
+pub const fn exact_soft_line_break() -> Line {
+    Line::new(LineMode::ExactSoft)
 }
 
 /// A forced line break that starts the next line at the marked root indention (Prettier's `literalline`).
@@ -284,6 +292,13 @@ pub fn text(text: &str) -> Text<'_> {
     Text { text, width: None, expand_parent: true }
 }
 
+/// Creates a text whose line breaks print literally but count as nothing where the text is measured:
+/// Prettier prints ignored code as one string.
+pub fn unbroken_text(text: &str) -> Text<'_> {
+    debug_assert_no_cr_line_break(text);
+    Text { text, width: Some(TextWidth::of_unbroken_text(text)), expand_parent: true }
+}
+
 /// Creates a text from a dynamic string that contains no whitespace characters
 pub fn text_without_whitespace(text: &str) -> Text<'_> {
     debug_assert!(
@@ -319,9 +334,7 @@ where
 {
     #[inline]
     fn fmt(&self, f: &mut Formatter<'_, 'a, C>) {
-        let width = self
-            .width
-            .unwrap_or_else(|| TextWidth::from_text(self.text, f.options().indent_width()));
+        let width = self.width.unwrap_or_else(|| TextWidth::from_text(self.text));
         let width = if self.expand_parent { width } else { width.without_expand_parent() };
         f.write_element(FormatElement::Text { text: ThinStr::new(self.text), width });
     }

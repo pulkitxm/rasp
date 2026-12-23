@@ -5,8 +5,11 @@ use oxc_span::GetSpan;
 
 use super::{FormatTagName, has_line_comment_before};
 use crate::{
-    ast_nodes::AstNode, formatter::prelude::*,
-    utils::tailwindcss::tailwind_context_for_jsx_attribute, write,
+    ast_nodes::AstNode,
+    format_args,
+    formatter::{prelude::*, trivia::FormatTrailingComments},
+    utils::tailwindcss::tailwind_context_for_jsx_attribute,
+    write,
 };
 
 pub struct FormatOpeningElement<'a, 'b> {
@@ -94,7 +97,13 @@ impl<'a> Format<'a, JsFormatContext<'a>> for FormatOpeningElement<'a, '_> {
 
         let format_open =
             format_with(|f| write!(f, ["<", FormatTagName(&self.name()), self.type_arguments()]));
-        let format_close = format_with(|f| write!(f, [self.is_self_closing.then_some("/"), ">"]));
+        let format_close = format_with(|f| {
+            // Behind the `>`, a line comment in the name or an attribute would be text
+            if f.comments().has_printed_line_comment_after(self.span.start) {
+                write!(f, [line_suffix_boundary()]);
+            }
+            write!(f, [self.is_self_closing.then_some("/"), ">"]);
+        });
 
         match layout {
             OpeningElementLayout::Inline => {
@@ -114,9 +123,22 @@ impl<'a> Format<'a, JsFormatContext<'a>> for FormatOpeningElement<'a, '_> {
                 let format_inner = format_with(|f| {
                     write!(f, [format_open]);
 
+                    // Those between the `/` and the `>`, which would be text behind the element
+                    let comments_before_close = format_with(|f| {
+                        let comments = f.context().comments().comments_before(self.span.end);
+                        FormatTrailingComments::Comments(comments).fmt(f);
+                    });
                     let attributes = self.attributes();
-                    if !attributes.is_empty() {
-                        write!(f, [soft_line_indent_or_space(&attributes)]);
+                    if attributes.is_empty() {
+                        write!(f, comments_before_close);
+                    } else {
+                        write!(
+                            f,
+                            soft_line_indent_or_space(&format_args!(
+                                attributes,
+                                comments_before_close
+                            ))
+                        );
                     }
 
                     let force_bracket_same_line = f.options().bracket_same_line;

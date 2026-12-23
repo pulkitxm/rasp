@@ -40,7 +40,8 @@ impl<'a> Format<'a, JsFormatContext<'a>> for FormatArrayExpression<'a, '_> {
                 })
             };
             let should_expand = !self.options.is_force_flat_mode
-                && (should_break(self.array) || has_trailing_line_comment());
+                && ((!f.context().is_in_each_table() && should_break(self.array))
+                    || has_trailing_line_comment());
 
             let array_elements = self.array.elements();
             let elements = ArrayElementList::new(&array_elements, group_id);

@@ -1,19 +1,26 @@
 use oxc_allocator::ArenaVec;
 use oxc_ast::ast::*;
+use oxc_span::GetSpan;
 
 use super::FormatWrite;
 use crate::{
     ast_nodes::{AstNode, AstNodes},
     format_args,
     formatter::{prelude::*, trivia::FormatLeadingComments},
-    utils::{is_dropped_statement, suppressed::FormatSuppressedNode},
+    utils::{
+        is_dropped_statement, statement_body::ignore_node_behind, statement_ends,
+        suppressed::FormatSuppressedNode,
+    },
     write,
 };
 
 impl<'a> Format<'a, JsFormatContext<'a>> for AstNode<'_, 'a, ArenaVec<'a, Statement<'a>>> {
     fn fmt(&self, f: &mut JsFormatter<'_, 'a>) {
-        f.join_nodes_with_hardline()
-            .entries(self.iter().filter(|stmt| !is_dropped_statement(stmt.as_ref())));
+        let mut join = f.join_nodes_with_hardline();
+        for stmt in self.iter().filter(|stmt| !is_dropped_statement(stmt.as_ref())) {
+            let (end, content_end) = statement_ends(stmt.as_ref(), join.fmt());
+            join.entry_with_content_end(end, content_end, &stmt);
+        }
     }
 }
 
@@ -67,7 +74,15 @@ pub fn write_block_with_first_comments<'a>(
         let dangling = format_dangling_comments(block.span);
         write!(f, ["{", block_indent(&format_args!(comments, dangling)), "}"]);
     } else {
-        write!(f, ["{", block_indent(&format_args!(comments, block.body())), "}"]);
+        let first = block.body.iter().find(|statement| !is_dropped_statement(statement));
+        let content = format_with(|f| {
+            write!(f, comments);
+            if let Some(first) = first {
+                ignore_node_behind(first_comments, first.span().start, f);
+            }
+            write!(f, block.body());
+        });
+        write!(f, ["{", block_indent(&content), "}"]);
     }
     true
 }
@@ -83,8 +98,7 @@ pub fn is_empty_block(block: &[Statement<'_>]) -> bool {
 /// * non empty block with comments (trailing comments on {, or leading comments on })
 fn is_non_collapsible(parent: &AstNodes<'_, '_>) -> bool {
     match parent {
-        AstNodes::FunctionBody(_)
-        | AstNodes::ForStatement(_)
+        AstNodes::ForStatement(_)
         | AstNodes::WhileStatement(_)
         | AstNodes::DoWhileStatement(_)
         | AstNodes::TSExternalModuleDeclaration(_)

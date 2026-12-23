@@ -118,7 +118,6 @@ pub(super) fn format_html_doc<'a>(
     // and substituting placeholders inside every `BestFitting` variant.
     // Escaping cannot alter placeholders: the sentinel is ASCII word characters only.
     // A run ending with a placeholder ends with the sentinel, so only its last text piece meets the next run.
-    let indent_width = f.options().indent_width;
     let ir = map_text_in_ir(ir, allocator, &mut |text, next, out| {
         let escaped = super::escape_template_chars(text, next, allocator);
         let text = escaped.unwrap_or(text);
@@ -127,7 +126,7 @@ pub(super) fn format_html_doc<'a>(
                 match piece {
                     PlaceholderPiece::Text(text) => {
                         if !text.is_empty() {
-                            out.push(FormatElement::text(text, indent_width));
+                            out.push(FormatElement::text(text));
                         }
                     }
                     PlaceholderPiece::Index(index) => {
@@ -139,7 +138,7 @@ pub(super) fn format_html_doc<'a>(
         }
         // No placeholder to substitute; push the escaped text if escaping changed it
         let Some(text) = escaped else { return false };
-        out.push(FormatElement::text(text, indent_width));
+        out.push(FormatElement::text(text));
         true
     });
     let format_content = format_once(move |f: &mut JsFormatter<'_, 'a>| f.write_elements(ir));

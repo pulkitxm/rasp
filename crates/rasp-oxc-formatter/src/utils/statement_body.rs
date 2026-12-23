@@ -1,9 +1,9 @@
 use oxc_ast::{
     Comment,
-    ast::{CallExpression, NewExpression, Statement},
+    ast::{CallExpression, NewExpression, Statement, TSTypeParameterInstantiation},
 };
 use oxc_formatter_core::Format;
-use oxc_span::GetSpan;
+use oxc_span::{GetSpan, Span};
 
 use crate::{
     ast_nodes::{AstNode, AstNodeKind, AstNodes},
@@ -13,12 +13,19 @@ use crate::{
             empty_line, expand_parent, format_once, hard_line_break, line_suffix_boundary,
             soft_line_indent_or_space, space,
         },
-        trivia::{FormatCommentBeforeContent, FormatLeadingComments, FormatTrailingComments},
+        trivia::{
+            FormatCommentBeforeContent, FormatLeadingComments, FormatTrailingComments,
+            format_comment_text,
+        },
     },
     print::semicolon::write_suppressed_statement,
     utils::{
-        call_expression::{comments_kept_before_argument, comments_kept_by_callee},
-        format_node_without_trailing_comments::FormatNodeWithoutTrailingComments,
+        call_expression::{comments_kept_by_callee, comments_kept_by_constructor},
+        format_node_without_trailing_comments::{
+            FormatNodeWithoutTrailingComments, format_suppressed_content,
+        },
+        suppressed::FormatSuppressedNode,
+        typecast::cast_target_end,
     },
     write,
 };
@@ -57,6 +64,14 @@ pub fn write_head_body_separator(body_start: u32, f: &mut JsFormatter<'_, '_>) {
         write!(f, space());
     }
     FormatLeadingComments::Comments(comments).fmt(f);
+    ignore_node_behind(comments, body_start, f);
+}
+
+/// Marks the node at `start` as ignored when one of the `comments` in front of it says so.
+pub fn ignore_node_behind(comments: &[Comment], start: u32, f: &mut JsFormatter<'_, '_>) {
+    if f.comments().has_suppression_in(comments) {
+        f.context_mut().comments_mut().mark_suppressed(Some(start));
+    }
 }
 
 pub fn write_head_body_separator_moving_into_body(
@@ -67,17 +82,51 @@ pub fn write_head_body_separator_moving_into_body(
     let comments = f.context().comments().comments_before(body_start);
     let outer_len = comments.iter().position(moves_into_body).unwrap_or(comments.len());
     let outer = &comments[..outer_len];
-    if outer.first().is_some_and(Comment::preceded_by_newline) {
+    if outer.first().is_some_and(Comment::preceded_by_newline)
+        && outer.iter().any(Comment::followed_by_newline)
+    {
         write!(f, hard_line_break());
     } else {
         write!(f, space());
     }
     FormatLeadingComments::Comments(outer).fmt(f);
+    ignore_node_behind(outer, body_start, f);
 }
 
-pub fn write_body_first_comments(body_start: u32, f: &mut JsFormatter<'_, '_>) {
+/// [`write_head_body_separator_moving_into_body`] with one line of comments kept together:
+/// all of them go into the body when one stands next to a line break.
+pub fn write_separator_moving_all_into_body(body_start: u32, f: &mut JsFormatter<'_, '_>) {
+    let comments = f.context().comments().comments_before(body_start);
+    let moves = comments.iter().any(is_own_line_or_end_of_line_comment);
+    write_head_body_separator_moving_into_body(body_start, |_| moves, f);
+}
+
+/// Prints the `body` at `span` behind the head of a class, an interface, an enum or a module:
+/// as written where a comment in front of the `{` ignores it, those that end a line go into it.
+pub fn write_body_with_members<'a>(
+    span: Span,
+    body: &impl Format<'a, JsFormatContext<'a>>,
+    f: &mut JsFormatter<'_, 'a>,
+) {
+    write_separator_moving_all_into_body(span.start, f);
+    if f.comments().is_marked_suppressed(span.start) {
+        FormatSuppressedNode(span).fmt(f);
+    } else {
+        body.fmt(f);
+    }
+}
+
+/// Prints the comments in front of the `{` at `body_start` in front of the first member, which they can ignore.
+pub fn write_body_first_comments(
+    body_start: u32,
+    first_member_start: Option<u32>,
+    f: &mut JsFormatter<'_, '_>,
+) {
     let comments = f.context().comments().comments_before(body_start);
     FormatLeadingComments::Comments(comments).fmt(f);
+    if let Some(start) = first_member_start {
+        ignore_node_behind(comments, start, f);
+    }
 }
 
 pub fn has_body_first_comments(body_start: u32, f: &JsFormatter<'_, '_>) -> bool {
@@ -107,7 +156,15 @@ pub fn write_node_with_trailing_comments_before<'a, T>(
 where
     T: Format<'a, JsFormatContext<'a>> + GetSpan,
 {
-    FormatNodeWithoutTrailingComments(node).fmt(f);
+    let comments = f.comments();
+    if comments.has_suppressions()
+        && comments
+            .has_suppression_in(comments.comments_before_character(node.span().end, character))
+    {
+        format_suppressed_content(node, node.span(), f);
+    } else {
+        FormatNodeWithoutTrailingComments(node).fmt(f);
+    }
     write_trailing_comments_before(node.span().end, character, f)
 }
 
@@ -143,44 +200,109 @@ where
     }
 }
 
-pub struct FormatNewCallee<'b, 'a>(pub &'b AstNode<'b, 'a, NewExpression<'a>>);
-
-impl<'a> Format<'a, JsFormatContext<'a>> for FormatNewCallee<'_, 'a> {
-    fn fmt(&self, f: &mut JsFormatter<'_, 'a>) {
-        let callee = self.0.callee();
-        let Some(argument) = self.0.arguments.first() else {
-            write!(f, [callee]);
-            return;
-        };
-        FormatNodeWithoutTrailingComments(&callee).fmt(f);
-        let before_opener =
-            f.context().comments().comments_before_character(callee.span().end, b'(');
-        if before_opener.iter().any(|comment| f.comments().is_type_cast_comment(comment)) {
-            return;
-        }
-        let comments =
-            comments_kept_before_argument(before_opener, argument.span().start, false, f);
-        write_comments_between_blocks(comments, f);
-    }
-}
-
 pub struct FormatCallee<'b, 'a>(pub &'b AstNode<'b, 'a, CallExpression<'a>>);
 
 impl<'a> Format<'a, JsFormatContext<'a>> for FormatCallee<'_, 'a> {
     fn fmt(&self, f: &mut JsFormatter<'_, 'a>) {
         FormatNodeWithoutTrailingComments(&self.0.callee()).fmt(f);
-        write_comments_kept_by_callee(self.0, f);
+        write_comments_kept_by_callee(self.0, false, f);
+        write_boundary_behind_line_comment(f);
     }
 }
 
-pub fn write_comments_kept_by_callee(call: &CallExpression<'_>, f: &mut JsFormatter<'_, '_>) {
+pub struct FormatConstructor<'b, 'a>(pub &'b AstNode<'b, 'a, NewExpression<'a>>);
+
+impl<'a> Format<'a, JsFormatContext<'a>> for FormatConstructor<'_, 'a> {
+    fn fmt(&self, f: &mut JsFormatter<'_, 'a>) {
+        let callee = self.0.callee();
+        let is_ignored = |comment: &Comment| {
+            comment.span.end <= self.0.span.end && f.comments().is_suppression_comment(comment)
+        };
+        // The comments in the parentheses of a type cast print there
+        let callee_end = cast_target_end(callee.span(), f).unwrap_or_else(|| callee.span().end);
+        if self.0.type_arguments.is_none()
+            && f.comments().comments_before_character(callee_end, b'(').iter().any(is_ignored)
+        {
+            format_suppressed_content(&callee, callee.span(), f);
+        } else {
+            FormatNodeWithoutTrailingComments(&callee).fmt(f);
+        }
+        let comments = comments_kept_by_constructor(self.0, f);
+        if self.0.type_arguments.is_none() && comments.iter().any(Comment::preceded_by_newline) {
+            write!(f, [FormatTrailingComments::Comments(comments), line_suffix_boundary()]);
+            return;
+        }
+        write_comments_before_arguments(comments, self.0.type_arguments.as_deref(), false, f);
+        write_boundary_behind_line_comment(f);
+    }
+}
+
+/// Behind a line comment, a member chain starts a new group and nothing in front of the comment breaks:
+/// `a.b()[c] // d`. Elsewhere the last brackets break: `a(⏎ b,⏎) // d`.
+pub fn write_comments_kept_by_callee(
+    call: &CallExpression<'_>,
+    in_member_chain: bool,
+    f: &mut JsFormatter<'_, '_>,
+) {
     let comments = comments_kept_by_callee(call, f);
-    let ends_line = comments.last().is_some_and(Comment::is_line)
-        && !comments.iter().any(Comment::preceded_by_newline);
-    if ends_line {
-        write!(f, [FormatTrailingComments::Comments(comments), line_suffix_boundary()]);
-    } else {
-        write_comments_between_blocks(comments, f);
+    write_comments_before_arguments(comments, call.type_arguments.as_deref(), in_member_chain, f);
+}
+
+fn write_comments_before_arguments<'a>(
+    comments: &'a [Comment],
+    type_arguments: Option<&TSTypeParameterInstantiation<'_>>,
+    in_member_chain: bool,
+    f: &mut JsFormatter<'_, 'a>,
+) {
+    if type_arguments.is_some_and(|arguments| {
+        comments.last().is_some_and(|comment| comment.span.end <= arguments.span.start)
+    }) && !comments
+        .iter()
+        .any(|comment| comment.preceded_by_newline() || comment.followed_by_newline())
+    {
+        // They lead the type arguments
+        return;
+    }
+    if comments.iter().any(Comment::preceded_by_newline) {
+        write_comments_on_their_lines(comments, f);
+        // The last one leads the type arguments
+        if type_arguments.is_some() && !comments.last().is_some_and(Comment::followed_by_newline) {
+            write!(f, space());
+        } else {
+            write!(f, hard_line_break());
+        }
+    } else if !comments.is_empty() {
+        FormatTrailingComments::Comments(comments).fmt(f);
+        if comments.last().is_some_and(Comment::is_line) {
+            if in_member_chain {
+                write!(f, hard_line_break());
+            } else {
+                write!(f, line_suffix_boundary());
+            }
+        }
+    }
+}
+
+/// Keeps the line breaks in front of each comment.
+pub fn write_comments_on_their_lines<'a>(comments: &'a [Comment], f: &mut JsFormatter<'_, 'a>) {
+    for (index, comment) in comments.iter().enumerate() {
+        let is_behind_line_comment = index > 0 && comments[index - 1].is_line();
+        match f.lines_before_comment(comment) {
+            // The line ends in front of the parenthesis in `(a // c⏎) /* d */`
+            0 if !is_behind_line_comment => write!(f, [space()]),
+            0 | 1 => write!(f, [hard_line_break()]),
+            _ => write!(f, [empty_line()]),
+        }
+        write!(f, [format_comment_text(comment)]);
+        f.context_mut().comments_mut().increment_printed_count(comment);
+    }
+}
+
+/// Behind a line comment that waits for the end of its line, ends that line:
+/// what is printed so far does not fit on one line with what follows.
+pub fn write_boundary_behind_line_comment(f: &mut JsFormatter<'_, '_>) {
+    if f.comments().has_line_to_end() {
+        write!(f, line_suffix_boundary());
     }
 }
 
@@ -241,7 +363,7 @@ pub fn write_trailing_comments<'a>(comments: &'a [Comment], f: &mut JsFormatter<
             if index > 0 {
                 write!(f, space());
             }
-        } else if f.lines_before(comment.span) > 1 {
+        } else if f.lines_before_comment(comment) > 1 {
             write!(f, empty_line());
         } else {
             write!(f, hard_line_break());
@@ -276,7 +398,7 @@ pub fn write_comments_between_blocks<'a>(
     if let Some(first) = own_line.first() {
         // Flushes a pending same-line line comment, then starts the own-line run
         write!(f, hard_line_break());
-        if f.lines_before(first.span) > 1 {
+        if f.lines_before_comment(first) > 1 {
             write!(f, empty_line());
         }
         FormatLeadingComments::Comments(own_line).fmt(f);
@@ -388,9 +510,8 @@ impl<'a> Format<'a, JsFormatContext<'a>> for FormatStatementBody<'a, '_> {
                             let comments = f.context().comments().comments_before(body_span.end);
                             let behind =
                                 f.context().comments().end_of_line_comments_after(body_span.end);
-                            let has_suppression = |comments: &[Comment]| {
-                                comments.iter().any(|c| f.comments().is_suppression_comment(c))
-                            };
+                            let has_suppression =
+                                |comments: &[Comment]| f.comments().has_suppression_in(comments);
                             if has_suppression(comments)
                                 || (has_suppression(behind)
                                     && !comments.iter().any(Comment::preceded_by_newline))

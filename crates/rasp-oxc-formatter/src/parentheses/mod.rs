@@ -44,7 +44,7 @@
 mod expression;
 mod ts_type;
 
-pub use expression::is_parenthesized_in_source;
+pub use expression::{is_parenthesized_in_source, verbatim_text_needs_parentheses};
 
 use crate::formatter::JsFormatter;
 

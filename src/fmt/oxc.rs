@@ -7,8 +7,9 @@ use oxc_diagnostics::OxcDiagnostic;
 use oxc_formatter::{
     CssInJsTemplate, ExpressionLayout, ExpressionRoot, HtmlInJsTemplate, JsEmbeddedIn,
     JsFormatOptions, JsRoot, JsxMarkup, MarkdownInJsTemplate, ProgramLayout, ProgramSemicolons,
-    Source, SourceType,
+    Source, SourceType, StatementCheck,
 };
+use oxc_formatter_core::spec::split_bom;
 use oxc_formatter_core::{
     DispatchRequest, DispatchResponse, EmbeddedError, EmbeddedIr, FormatContext, FormatDispatcher,
     FormatSession, Formatted, InputKind, Printed, SessionServices,
@@ -163,6 +164,12 @@ fn format_with(
     if text.trim().is_empty() {
         return Ok(String::new());
     }
+    if matches!(language, Language::Js(_))
+        && let (true, text) = split_bom(text)
+    {
+        let formatted = format_with(settings, language, text, column)?;
+        return Ok(format!("\u{feff}{formatted}"));
+    }
     let allocator = Allocator::default();
     let session = || {
         FormatSession::with_services(
@@ -186,7 +193,12 @@ fn format_with(
                 let source = Source::from_str(text, source_type, &allocator);
                 oxc_formatter::format_with_session(&session(), source, settings.js.clone())
                     .result
-                    .and_then(|formatted| print_from(formatted, column))
+                    .and_then(|formatted| {
+                        let statements = StatementCheck::new(&formatted, text, source_type);
+                        let printed = print_from(formatted, column)?;
+                        statements.check(&printed)?;
+                        Ok(printed)
+                    })
             };
             format(source_type).or_else(|error| {
                 if source_type.is_commonjs() {

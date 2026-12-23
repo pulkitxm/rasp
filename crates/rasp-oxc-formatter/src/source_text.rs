@@ -24,6 +24,36 @@ pub fn line_breaks(text: &str) -> impl Iterator<Item = char> + '_ {
     })
 }
 
+/// Whether the parser skips `c` between two tokens: more characters than [`char::is_whitespace`] knows.
+pub fn is_blank(c: char) -> bool {
+    is_white_space_single_line(c) || is_line_terminator(c)
+}
+
+/// The length of the line terminator at the start of `bytes`: `\n`, `\r`, `\r\n`, U+2028 or U+2029.
+fn line_terminator_length(bytes: &[u8]) -> usize {
+    match bytes {
+        [b'\r', b'\n', ..] => 2,
+        [b'\n' | b'\r', ..] => 1,
+        [0xE2, 0x80, 0xA8 | 0xA9, ..] => 3,
+        _ => 0,
+    }
+}
+
+/// The length of the line at the start of `bytes`, without its terminator.
+fn line_length(bytes: &[u8]) -> usize {
+    (0..bytes.len())
+        .find(|start| line_terminator_length(&bytes[*start..]) > 0)
+        .unwrap_or(bytes.len())
+}
+
+/// The length of the block comment at the start of `bytes`, or `0` when there is none.
+fn block_comment_length(bytes: &[u8]) -> usize {
+    if !bytes.starts_with(b"/*") {
+        return 0;
+    }
+    bytes[2..].windows(2).position(|pair| pair == b"*/").map_or(0, |length| length + 4)
+}
+
 /// JS/TS-specific source scanning, layered on the core mechanical [`SourceText`].
 pub trait SourceTextExt {
     /// Check if span contains line terminators.
@@ -31,6 +61,11 @@ pub trait SourceTextExt {
 
     /// Check if range contains line terminators.
     fn contains_newline_between(&self, start: u32, end: u32) -> bool;
+
+    /// Whether only whitespace and `punctuation` stand between two positions.
+    ///
+    /// See [`is_blank`] for what counts as whitespace.
+    fn is_blank_between(&self, start: u32, end: u32, punctuation: &str) -> bool;
 
     /// Count consecutive line breaks after position, returning `0` if only whitespace follows.
     fn lines_after(&self, end: u32) -> usize;
@@ -46,17 +81,20 @@ pub trait SourceTextExt {
     /// `None` is plain [`Self::lines_after`].
     fn lines_after_skipping_terminators(&self, end: u32, limit: Option<u32>) -> usize;
 
-    /// Count line breaks between syntax nodes, considering comments and parentheses.
+    /// Line breaks directly before a comment at `position`: `0`, `1`, or `2` when the line above is empty.
     ///
-    /// Encodes JS/TS leading-trivia rules:
-    /// it skips an ASI semicolon (`;(function(){});`)
-    /// and discounts newlines inside non-preserved parens (`(`…`)`).
-    /// That `;` is the ASI guard the next statement's own format emitted, sitting immediately before it;
-    /// a different token from the already-printed terminators [`Self::lines_after_skipping_terminators`] skips.
+    /// Matches Prettier's `hasNewline` and `isPreviousLineEmpty`.
+    fn lines_before_comment(&self, position: u32) -> usize;
+
+    /// Is the line after the one that ends at `end` empty? Separators, block comments and one line comment are skipped.
     ///
-    /// `first_unprinted_comment` is the span of the first not-yet-printed comment, or `None`.
-    /// When that comment ends before `span.start`, its leading trivia is included in the count.
-    fn get_lines_before(&self, span: Span, first_unprinted_comment: Option<Span>) -> usize;
+    /// Matches Prettier's `isNextLineEmptyAfterIndex`.
+    fn is_next_line_empty(&self, end: u32) -> bool;
+
+    /// Where the `,` behind the array element that ends at `end` starts, or the end of the text.
+    ///
+    /// Matches the search in Prettier's `isLineAfterElementEmpty`.
+    fn next_comma(&self, end: u32) -> u32;
 
     /// Is there a line terminator immediately before `position` (skipping only horizontal whitespace, space / tab)?
     ///
@@ -81,6 +119,10 @@ impl SourceTextExt for SourceText<'_> {
         self.slice_range(start, end).chars().any(is_line_terminator)
     }
 
+    fn is_blank_between(&self, start: u32, end: u32, punctuation: &str) -> bool {
+        self.slice_range(start, end).chars().all(|c| is_blank(c) || punctuation.contains(c))
+    }
+
     fn lines_after(&self, end: u32) -> usize {
         self.lines_after_skipping_terminators(end, None)
     }
@@ -96,7 +138,7 @@ impl SourceTextExt for SourceText<'_> {
         let mut discount_next_newline = false;
         let mut chars = text[end as usize..slice_end].chars().peekable();
         while let Some(char) = chars.next() {
-            if matches!(char, ';' | ')') && limit.is_some() {
+            if char == ')' && limit.is_some() {
                 discount_next_newline = count > 0;
                 continue;
             }
@@ -122,65 +164,55 @@ impl SourceTextExt for SourceText<'_> {
         if limit.is_some() { count } else { 0 }
     }
 
-    fn get_lines_before(&self, span: Span, first_unprinted_comment: Option<Span>) -> usize {
+    fn lines_before_comment(&self, position: u32) -> usize {
+        let text: &str = self;
+        let before = text[..position as usize].trim_end_matches([' ', '\t']);
+        let Some(line_above) =
+            before.strip_suffix("\r\n").or_else(|| before.strip_suffix(is_line_terminator))
+        else {
+            return 0;
+        };
+        1 + usize::from(line_above.trim_end_matches([' ', '\t']).ends_with(is_line_terminator))
+    }
+
+    fn is_next_line_empty(&self, end: u32) -> bool {
         let text: &str = self;
         let bytes = text.as_bytes();
-        let mut start = span.start;
-
-        // Should skip the leading comments of the node.
-        if let Some(comment) = first_unprinted_comment
-            && comment.end <= start
-        {
-            start = comment.start;
-        }
-        // Skip leading semicolon if present
-        // `;(function() {});` or `;/* comment */ (function() {});`
-        if start != 0 && matches!(bytes.get((start - 1) as usize).copied(), Some(b';')) {
-            start -= 1;
-        }
-
-        // Count the newlines in the leading trivia of the next node
-        let mut count = 0;
-        let mut following_source = bytes[span.end as usize..].iter().copied();
-        let mut chars = text[..start as usize].chars().rev().peekable();
-        while let Some(c) = chars.next() {
-            if is_white_space_single_line(c) {
-                continue;
+        let mut position = end as usize;
+        loop {
+            while matches!(bytes.get(position), Some(b',' | b';' | b' ' | b'\t')) {
+                position += 1;
             }
-
-            if c == '(' {
-                // We don't have a parenthesis node when `preserveParens` is turned off,
-                // but we will find the `(` and `)` around the node if it exists.
-                // If we find a `(`, we try to find the matching `)` and reset the count.
-                // This is necessary to avoid counting the newlines inside the parenthesis.
-
-                for c in following_source.by_ref() {
-                    if c.is_ascii_whitespace() {
-                        continue;
-                    }
-
-                    if c == b')' {
-                        break;
-                    }
-
-                    return count;
-                }
-
-                count = 0;
-                continue;
-            }
-
-            if !is_line_terminator(c) {
-                return count;
-            }
-
-            count += 1;
-            if c == LF && chars.peek() == Some(&CR) {
-                chars.next();
+            match block_comment_length(&bytes[position..]) {
+                0 => break,
+                length => position += length,
             }
         }
+        if bytes[position..].starts_with(b"//") {
+            position += line_length(&bytes[position..]);
+        }
+        position += line_terminator_length(&bytes[position..]);
+        while matches!(bytes.get(position), Some(b' ' | b'\t')) {
+            position += 1;
+        }
+        line_terminator_length(&bytes[position..]) > 0
+    }
 
-        0
+    fn next_comma(&self, end: u32) -> u32 {
+        let text: &str = self;
+        let bytes = text.as_bytes();
+        let mut position = end as usize;
+        while bytes.get(position).is_some_and(|byte| *byte != b',') {
+            position += 1;
+            if bytes[position..].starts_with(b"//") {
+                position += line_length(&bytes[position..]);
+            } else {
+                position += block_comment_length(&bytes[position..]);
+            }
+        }
+        #[expect(clippy::cast_possible_truncation)]
+        let position = position as u32;
+        position
     }
 
     fn has_line_terminator_before(&self, position: u32) -> bool {
@@ -268,10 +300,6 @@ const z = 3;
         assert_eq!(source_text.text_for(&span_y), "const y = 2;");
         assert_eq!(source_text.text_for(&span_z), "const z = 3;");
 
-        assert_eq!(source_text.get_lines_before(span_x, None), 0);
-        assert_eq!(source_text.get_lines_before(span_y, None), 2);
-        assert_eq!(source_text.get_lines_before(span_z, None), 3);
-
         assert_eq!(source_text.lines_after(span_x.end), 2);
         assert_eq!(source_text.lines_after(span_y.end), 3);
         assert_eq!(source_text.lines_after(span_z.end), 0);
@@ -289,9 +317,6 @@ const z = 3;
         assert_eq!(source_text.text_for(&span_y), "const y = 2;");
         assert_eq!(source_text.text_for(&span_z), "const z = 3;");
 
-        assert_eq!(source_text.get_lines_before(span_y, None), 2);
-        assert_eq!(source_text.get_lines_before(span_z, None), 3);
-
         assert_eq!(source_text.lines_after(span_x.end), 2);
         assert_eq!(source_text.lines_after(span_y.end), 3);
     }
@@ -307,9 +332,6 @@ const z = 3;
         assert_eq!(source_text.text_for(&span_x), "const x = 1;");
         assert_eq!(source_text.text_for(&span_y), "const y = 2;");
         assert_eq!(source_text.text_for(&span_z), "const z = 3;");
-
-        assert_eq!(source_text.get_lines_before(span_y, None), 2);
-        assert_eq!(source_text.get_lines_before(span_z, None), 2);
 
         assert_eq!(source_text.lines_after(span_x.end), 2);
         assert_eq!(source_text.lines_after(span_y.end), 2);

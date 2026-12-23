@@ -627,12 +627,29 @@ fn no_config_uses_defaults() {
 #[test]
 #[cfg(feature = "js")]
 fn unsupported_options_are_reported() {
-    let project = Project::new(&[(".prettierrc", "experimentalTernaries: true\nplugins: [x]\n")]);
+    let project = Project::new(&[(".prettierrc", "insertPragma: true\nplugins: [x]\n")]);
     let resolver = project.resolver("");
     drop(project.format(&resolver, "a.js", "a\n"));
     let notes = resolver.notes().join("\n");
-    assert!(notes.contains("experimentalTernaries"), "{notes}");
+    assert!(notes.contains("insertPragma"), "{notes}");
     assert!(notes.contains("plugins"), "{notes}");
+}
+
+#[test]
+#[cfg(feature = "js")]
+fn experimental_ternaries_follow_every_config() {
+    let source = "const animal = isBird ? bird : isCat ? cat : unknown;\n";
+    let expected = "const animal =\n  isBird ? bird\n  : isCat ? cat\n  : unknown;\n";
+    for (file, text, rasp) in [
+        (".prettierrc", "experimentalTernaries: true\n", ""),
+        ("empty.txt", "", "[fmt]\nexperimental_ternaries = true\n"),
+    ] {
+        let project = Project::new(&[(file, text)]);
+        let resolver = project.resolver(rasp);
+        let out = project.format(&resolver, "a.js", source);
+        assert_eq!(out.as_deref(), Some(expected), "{file}");
+        assert!(resolver.notes().is_empty(), "{:?}", resolver.notes());
+    }
 }
 
 #[test]
