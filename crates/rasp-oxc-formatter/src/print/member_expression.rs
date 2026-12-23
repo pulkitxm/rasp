@@ -118,39 +118,58 @@ fn write_non_computed_member<'b, 'a, P: GetSpan>(
     }
 }
 
-/// The comments on lines of their own between an object and a property that is a name.
+/// The comments that start on lines of their own between an object and a property that is a name.
 /// Outside of a member chain they lead the whole member expression:
 /// ```js
 /// a = b
 ///   // c
 ///   .d;
 /// ```
-/// Not in front of a type cast, which has to stay behind its comment.
+/// Those behind the `.` or `[` stay there, and a type cast stays behind its comment.
 fn comments_above_property<'a>(
     object: &Expression<'_>,
     property_start: u32,
     f: &JsFormatter<'_, 'a>,
 ) -> &'a [Comment] {
+    let unprinted = f.comments().unprinted_comments();
+    if unprinted.first().is_none_or(|next| next.span.start >= property_start) {
+        return &[];
+    }
+    all_comments_above_property(object, property_start, f)
+}
+
+/// Position-based variant of [`comments_above_property`].
+fn all_comments_above_property<'a>(
+    object: &Expression<'_>,
+    property_start: u32,
+    f: &JsFormatter<'_, 'a>,
+) -> &'a [Comment] {
     let comments = f.context().comments();
-    if comments.unprinted_comments().first().is_none_or(|next| next.span.start >= property_start) {
+    let object_span = object.span();
+    let gap = comments.all_comments_in_range(object_span.end, property_start).as_slice();
+    let Some(start) = gap.iter().position(Comment::preceded_by_newline) else {
         return &[];
-    }
-    let gap = comments.comments_in_range(object.span().end, property_start);
-    let start = gap.iter().position(Comment::preceded_by_newline).unwrap_or(gap.len());
-    let above = &gap[start..];
-    let stays = |comment: &Comment| {
-        !comment.preceded_by_newline()
-            || comments.is_suppression_comment(comment)
-            || comments.is_type_cast_comment(comment)
     };
-    if above.is_empty()
-        || above.iter().any(stays)
-        || (comments.has_type_casts()
-            && LeftSide::Expression(object).iter().any(|left| is_cast_target(left.span(), f)))
-    {
+    let behind = &gap[start + 1..];
+    let count = behind
+        .iter()
+        .zip(&gap[start..])
+        .take_while(|(comment, previous)| {
+            f.source_text().is_blank_between(previous.span.end, comment.span.start, "")
+        })
+        .count();
+    let above = &gap[start..=start + count];
+    if above.iter().any(|comment| {
+        comments.is_suppression_comment(comment) || comments.is_type_cast_comment(comment)
+    }) {
         return &[];
     }
-    above
+    let holds_type_cast = is_cast_target(object_span, f)
+        // Only parentheses at the start can be those of a cast further left
+        || comments.has_type_casts()
+            && f.source_text().bytes_range(object_span.start, object_span.end).starts_with(b"(")
+            && LeftSide::Expression(object).iter().any(|left| is_cast_target(left.span(), f));
+    if holds_type_cast { &[] } else { above }
 }
 
 /// See [`comments_above_property`].
@@ -158,15 +177,25 @@ pub fn comments_leading_member<'a>(
     member: &MemberExpression<'_>,
     f: &JsFormatter<'_, 'a>,
 ) -> &'a [Comment] {
-    let property_start = match member {
-        MemberExpression::StaticMemberExpression(member) => member.property.span.start,
-        MemberExpression::ComputedMemberExpression(member) => match &member.expression {
-            Expression::Identifier(property) => property.span.start,
-            _ => return &[],
-        },
-        MemberExpression::PrivateFieldExpression(_) => return &[],
-    };
+    let Some(property_start) = name_start(member) else { return &[] };
     comments_above_property(member.object(), property_start, f)
+}
+
+/// Whether comments lead the member expression, printed already or not, see [`comments_above_property`].
+pub fn has_comments_leading_member(member: &MemberExpression<'_>, f: &JsFormatter<'_, '_>) -> bool {
+    name_start(member)
+        .is_some_and(|start| !all_comments_above_property(member.object(), start, f).is_empty())
+}
+
+fn name_start(member: &MemberExpression<'_>) -> Option<u32> {
+    match member {
+        MemberExpression::StaticMemberExpression(member) => Some(member.property.span.start),
+        MemberExpression::ComputedMemberExpression(member) => match &member.expression {
+            Expression::Identifier(property) => Some(property.span.start),
+            _ => None,
+        },
+        MemberExpression::PrivateFieldExpression(_) => None,
+    }
 }
 
 /// Writes the object of a member expression behind the comments that lead the whole expression.
@@ -178,12 +207,20 @@ fn write_object<'a>(
     let (Some(first), Some(last)) = (comments.first(), comments.last()) else {
         return write!(f, object);
     };
+    // In the parentheses of a name: `(⏎ // c⏎ a)⏎ // d⏎ .b`
+    if matches!(object.as_ref(), Expression::Identifier(_)) {
+        let leading = f.context().comments().comments_before(object.span().start);
+        if leading.first().is_some_and(Comment::preceded_by_newline) {
+            write!(f, FormatLeadingComments::Comments(leading));
+        }
+    }
     write!(f, FormatLeadingComments::OutOfOrder(comments));
     f.context_mut().comments_mut().note_moved_to_front(first);
     let previous_limit = f.context_mut().comments_mut().limit_comments_up_to(first.span.start);
     write!(f, object);
     let behind_object = f.context().comments().comments_before(first.span.start);
     write!(f, FormatTrailingComments::Comments(behind_object));
+    write_boundary_behind_line_comment(f);
     let cursor = f.context_mut().comments_mut();
     cursor.restore_view_limit(previous_limit);
     cursor.skip_comments_before(last.span.end);

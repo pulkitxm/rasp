@@ -2604,6 +2604,73 @@ let a: (B | null
 )[];
 ";
 
+const COMMENTS_ABOVE_A_MEMBER_IN_ORDER: &str = "x = (
+// p
+a)
+// c
+.b;
+f((
+/* p */ a)
+// c
+.b);
+(
+// p
+a)
+// c
+.b;
+x = (/* p */ a)
+// c
+.b;
+x = (
+// p
+a())
+// c
+.b;
+x = a // p
+/* c */
+.b;
+x = a // p
+/* c */
+[b];
+x = a /* p */
+/* c */
+.b;
+x = a // p
+// c
+.b;
+x = a
+/* c */ // d
+.b;
+x = a
+/* c */ /* d */
+.b;
+x = a
+/* c */ /* d */
+// e
+.b;
+x = !(a
+// c
+.b);
+x = -(a
+/* c */
+.b);
+x = (/* c */ () => {})();
+x = a. // q
+b;
+x = typeof a
+// c
+.b;
+x = await a
+// c
+.b;
+x = [a
+// c
+.b, d];
+x = `${a
+// c
+.b}`;
+";
+
 const SHORT_CHAINS: &str = "res.status(401).json({ aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa: 1, bbbbbbbbbbbbbbbbbbbbbbbbbbbbbb: 2 });
 const a = { b: jest.fn().mockReturnValue({ aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa: () => 1, bbbbbbbbbbbbbbbbbbbb: 2 }) };
 this.a(1).json({ aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa: 1, bbbbbbbbbbbbbbbbbbbbbbbbbbbbbb: 2 });
@@ -3560,6 +3627,11 @@ fn comments_behind_the_parent_of_jsx_stay_out_of_its_parentheses() {
 #[test]
 fn comments_in_front_of_a_nullable_type_stay_out_of_its_parentheses() {
     assert_matches_prettier("a.ts", COMMENTS_IN_FRONT_OF_A_NULLABLE_TYPE);
+}
+
+#[test]
+fn several_comments_around_the_object_of_a_member_keep_their_order() {
+    assert_matches_prettier("a.ts", COMMENTS_ABOVE_A_MEMBER_IN_ORDER);
 }
 
 fn assert_keeps(name: &str, source: &str) {

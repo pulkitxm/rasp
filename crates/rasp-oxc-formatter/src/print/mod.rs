@@ -45,7 +45,7 @@ pub use embedded::{
     FormatName, FormatRoot, check_root, host_js_string, host_markup, host_pipe, host_raw_text,
     object_prints_double_brace, root_wrapper, split_host_suffix,
 };
-pub use member_expression::comments_leading_member;
+pub use member_expression::{comments_leading_member, has_comments_leading_member};
 pub use semicolon::write_comments_before_closing_paren;
 pub use template::embed_hug;
 pub use union_type::{
@@ -331,6 +331,7 @@ impl<'a> FormatWrite<'a> for AstNode<'_, 'a, UpdateExpression<'a>> {
 /// - before the argument: `!(/* c */ a && b)`
 /// - after it, before the closing source paren: `!(a && b /* c */)`
 /// - in the empty parentheses or braces of the argument: `!(a(/* c */))`
+/// - on its own line in front of the property of the argument, which moves to the front
 ///
 /// When this holds, these parentheses are the only pair:
 /// the argument must skip its own `needs_parentheses` and any paren-driven indent layout.
@@ -345,6 +346,11 @@ pub fn unary_argument_takes_comment_parens(
     comments.has_any_comment_in_range(unary_span.start, argument_span.start)
         || comments.has_any_comment_in_range(argument_span.end, unary_span.end)
         || has_dangling_comment(&unary.argument, comments)
+        || match &unary.argument {
+            Expression::ChainExpression(chain) => chain.expression.as_member_expression(),
+            argument => argument.as_member_expression(),
+        }
+        .is_some_and(|member| has_comments_leading_member(member, f))
 }
 
 impl<'a> FormatWrite<'a> for AstNode<'_, 'a, UnaryExpression<'a>> {
