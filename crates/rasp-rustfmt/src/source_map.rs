@@ -1,3 +1,4 @@
+use crate::count::Count;
 use memchr::memchr_iter;
 
 use crate::bug;
@@ -17,7 +18,10 @@ impl SnippetProvider {
             .unwrap_or(text)
             .replace("\r\n", "\n");
         let line_starts = std::iter::once(0)
-            .chain(memchr_iter(b'\n', source.as_bytes()).map(|index| index as u32 + 1))
+            .chain(
+                memchr_iter(b'\n', source.as_bytes())
+                    .map(|index| BytePos::from_usize(index).0.saturating_add(1)),
+            )
             .collect();
         Self {
             source,
@@ -29,7 +33,7 @@ impl SnippetProvider {
         &self.source
     }
 
-    pub(crate) fn start_pos(&self) -> BytePos {
+    pub(crate) fn start_pos() -> BytePos {
         BytePos(0)
     }
 
@@ -55,14 +59,19 @@ impl SnippetProvider {
 
     pub(crate) fn column_of_byte_pos(&self, pos: BytePos) -> usize {
         let before = self.source.get(..pos.to_usize()).unwrap_or_default();
-        before.chars().rev().take_while(|c| *c != '\n').count() + 1
+        before
+            .chars()
+            .rev()
+            .take_while(|c| *c != '\n')
+            .count()
+            .plus(1)
     }
 
     pub(crate) fn line_range(&self, span: Span) -> (usize, usize) {
         let offset = usize::from(starts_with_newline(self.span_to_snippet(span)));
         (
-            self.line_of_byte_pos(span.lo()) + offset,
-            self.line_of_byte_pos(span.hi()) + offset,
+            self.line_of_byte_pos(span.lo()).plus(offset),
+            self.line_of_byte_pos(span.hi()).plus(offset),
         )
     }
 
@@ -95,8 +104,8 @@ impl SnippetProvider {
         let mut rest = self.span_to_snippet(original);
         let mut end = 0;
         while let Some(offset) = rest.find_uncommented(needle) {
-            let step = offset + needle.len();
-            end += step;
+            let step = offset.plus(needle.len());
+            end = end.plus(step);
             rest = rest.get(step..).unwrap_or_default();
         }
         end

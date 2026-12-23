@@ -1,5 +1,10 @@
 use crate::syntax::ast;
-use crate::syntax::ast::ExprKind::*;
+use crate::syntax::ast::ExprKind::{
+    AddrOf, Array, Assign, AssignOp, Await, Become, Binary, Block, Break, Call, Cast, Closure,
+    ConstBlock, Continue, Field, ForLoop, Gen, If, Index, Let, Lit, Loop, MacCall, Match,
+    MethodCall, Move, OffsetOf, Paren, Path, Range, Repeat, Ret, Struct, Try, TryBlock, Tup, Type,
+    Unary, Underscore, UnsafeBinderCast, Use, While, Yeet, Yield,
+};
 use crate::syntax::ast::token::Delimiter;
 
 pub(crate) fn expr_is_complete(e: &ast::Expr) -> bool {
@@ -64,11 +69,8 @@ pub(crate) fn ends_with_brace(mut expr: &ast::Expr) -> bool {
                 break mac.args.delim == Delimiter::Brace;
             }
 
-            OffsetOf(_, _) => {
-                break false;
-            }
-
             Break(_, None)
+            | OffsetOf(_, _)
             | Range(_, None, _)
             | Ret(None)
             | Array(_)

@@ -468,8 +468,11 @@ pub(crate) enum BinOpKind {
 }
 
 impl BinOpKind {
-    pub(crate) fn as_str(&self) -> &'static str {
-        use BinOpKind::*;
+    pub(crate) fn as_str(self) -> &'static str {
+        use BinOpKind::{
+            Add, And, BitAnd, BitOr, BitXor, Div, Eq, Ge, Gt, Le, Lt, Mul, Ne, Or, Rem, Shl, Shr,
+            Sub,
+        };
         match self {
             Add => "+",
             Sub => "-",
@@ -492,13 +495,16 @@ impl BinOpKind {
         }
     }
 
-    pub(crate) fn is_lazy(&self) -> bool {
+    pub(crate) fn is_lazy(self) -> bool {
         matches!(self, BinOpKind::And | BinOpKind::Or)
     }
 
-    pub(crate) fn precedence(&self) -> ExprPrecedence {
-        use BinOpKind::*;
-        match *self {
+    pub(crate) fn precedence(self) -> ExprPrecedence {
+        use BinOpKind::{
+            Add, And, BitAnd, BitOr, BitXor, Div, Eq, Ge, Gt, Le, Lt, Mul, Ne, Or, Rem, Shl, Shr,
+            Sub,
+        };
+        match self {
             Mul | Div | Rem => ExprPrecedence::Product,
             Add | Sub => ExprPrecedence::Sum,
             Shl | Shr => ExprPrecedence::Shift,
@@ -511,8 +517,11 @@ impl BinOpKind {
         }
     }
 
-    pub(crate) fn fixity(&self) -> Fixity {
-        use BinOpKind::*;
+    pub(crate) fn fixity(self) -> Fixity {
+        use BinOpKind::{
+            Add, And, BitAnd, BitOr, BitXor, Div, Eq, Ge, Gt, Le, Lt, Mul, Ne, Or, Rem, Shl, Shr,
+            Sub,
+        };
         match self {
             Eq | Ne | Lt | Le | Gt | Ge => Fixity::None,
             Add | Sub | Mul | Div | Rem | And | Or | BitXor | BitAnd | BitOr | Shl | Shr => {
@@ -522,7 +531,10 @@ impl BinOpKind {
     }
 
     pub(crate) fn is_comparison(self) -> bool {
-        use BinOpKind::*;
+        use BinOpKind::{
+            Add, And, BitAnd, BitOr, BitXor, Div, Eq, Ge, Gt, Le, Lt, Mul, Ne, Or, Rem, Shl, Shr,
+            Sub,
+        };
         match self {
             Eq | Ne | Lt | Le | Gt | Ge => true,
             Add | Sub | Mul | Div | Rem | And | Or | BitXor | BitAnd | BitOr | Shl | Shr => false,
@@ -573,7 +585,7 @@ pub(crate) enum UnOp {
 }
 
 impl UnOp {
-    pub(crate) fn as_str(&self) -> &'static str {
+    pub(crate) fn as_str(self) -> &'static str {
         match self {
             UnOp::Deref => "*",
             UnOp::Not => "!",
@@ -727,7 +739,7 @@ pub(crate) enum RangeLimits {
 }
 
 impl RangeLimits {
-    pub(crate) fn as_str(&self) -> &'static str {
+    pub(crate) fn as_str(self) -> &'static str {
         match self {
             RangeLimits::HalfOpen => "..",
             RangeLimits::Closed => "..=",
@@ -840,7 +852,7 @@ impl fmt::Display for CoroutineKind {
 }
 
 impl CoroutineKind {
-    pub(crate) fn as_str(&self) -> &'static str {
+    pub(crate) fn as_str(self) -> &'static str {
         match self {
             CoroutineKind::Async => "async",
             CoroutineKind::Gen => "gen",
@@ -1301,8 +1313,7 @@ impl UseTree {
         match self.kind {
             UseTreeKind::Simple(None) => self.prefix.span,
             UseTreeKind::Simple(Some(name)) => name.span,
-            UseTreeKind::Nested { span, .. } => span,
-            UseTreeKind::Glob(span) => span,
+            UseTreeKind::Nested { span, .. } | UseTreeKind::Glob(span) => span,
         }
     }
 }

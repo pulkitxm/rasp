@@ -1,10 +1,11 @@
 use crate::bug::{self, Cut};
+use crate::count::Count;
 use crate::syntax::ast::{self, BindingMode, ByRef, Pat, PatField, PatKind};
 use crate::syntax::span::{BytePos, Span};
 
 use crate::comment::{FindUncommented, combine_strs_with_missing_comments};
 use crate::config::StyleEdition;
-use crate::config::options::*;
+use crate::config::options::{DefinitiveListTactic, ListTactic, SeparatorTactic};
 use crate::expr::{can_be_overflowed_expr, rewrite_unary_prefix, wrap_struct_field};
 use crate::lists::{
     ListFormatting, ListItem, Separator, definitive_tactic, itemize_list, shape_for_tactic,
@@ -37,13 +38,14 @@ fn is_short_pattern_inner(context: &RewriteContext<'_>, pat: &ast::Pat) -> bool 
         }
         ast::PatKind::Expr(expr) => match &expr.kind {
             ast::ExprKind::Lit(_) => true,
-            ast::ExprKind::Unary(ast::UnOp::Neg, expr) => match &expr.kind {
-                ast::ExprKind::Lit(_) => true,
-                _ => {
+            ast::ExprKind::Unary(ast::UnOp::Neg, expr) => {
+                if let ast::ExprKind::Lit(_) = &expr.kind {
+                    true
+                } else {
                     bug::report();
                     false
                 }
-            },
+            }
             ast::ExprKind::ConstBlock(_) | ast::ExprKind::Path(..) => {
                 context.config.style_edition() <= StyleEdition::Edition2024
             }
@@ -75,6 +77,10 @@ impl Rewrite for Pat {
         self.rewrite_result(context, shape).ok()
     }
 
+    #[expect(
+        clippy::too_many_lines,
+        reason = "the port keeps the functions of the original"
+    )]
     fn rewrite_result(&self, context: &RewriteContext<'_>, shape: Shape) -> RewriteResult {
         if !bug::enter() {
             return Err(RewriteError::Unknown);
@@ -129,12 +135,13 @@ impl Rewrite for Pat {
                         let width = shape
                             .width
                             .checked_sub(
-                                mut_prefix.len()
-                                    + ref_kw.len()
-                                    + pin_infix.len()
-                                    + mut_infix.len()
-                                    + id_str.len()
-                                    + 2,
+                                mut_prefix
+                                    .len()
+                                    .plus(ref_kw.len())
+                                    .plus(pin_infix.len())
+                                    .plus(mut_infix.len())
+                                    .plus(id_str.len())
+                                    .plus(2),
                             )
                             .max_width_error(shape.width, p.span())?;
                         let lo = context.snippet_provider.span_after(self.span, "@");
@@ -147,7 +154,7 @@ impl Rewrite for Pat {
                             true,
                         )?
                     }
-                    None => "".to_owned(),
+                    None => String::new(),
                 };
 
                 let (first_lo, first) = match (mut_prefix.is_empty(), ref_kw.is_empty()) {
@@ -174,7 +181,7 @@ impl Rewrite for Pat {
                         context.snippet_provider.span_after(self.span, "ref"),
                         ref_kw.to_owned(),
                     ),
-                    (true, true) => (self.span.lo(), "".to_owned()),
+                    (true, true) => (self.span.lo(), String::new()),
                 };
 
                 let (second_lo, second) = match (first.is_empty(), pin_infix.is_empty()) {
@@ -194,7 +201,7 @@ impl Rewrite for Pat {
                         )
                     }
                     (false, true) => (first_lo, first),
-                    (true, _) => (self.span.lo(), "".to_owned()),
+                    (true, _) => (self.span.lo(), String::new()),
                 };
 
                 let (third_lo, third) = match (second.is_empty(), mut_infix.is_empty()) {
@@ -218,10 +225,12 @@ impl Rewrite for Pat {
                         )
                     }
                     (false, true) => (second_lo, second),
-                    (true, _) => (self.span.lo(), "".to_owned()),
+                    (true, _) => (self.span.lo(), String::new()),
                 };
 
-                let next = if !sub_pat.is_empty() {
+                let next = if sub_pat.is_empty() {
+                    id_str.to_owned()
+                } else {
                     let hi = context.snippet_provider.span_before(self.span, "@");
                     combine_strs_with_missing_comments(
                         context,
@@ -231,8 +240,6 @@ impl Rewrite for Pat {
                         shape,
                         true,
                     )?
-                } else {
-                    id_str.to_owned()
                 };
 
                 combine_strs_with_missing_comments(
@@ -264,7 +271,6 @@ impl Rewrite for Pat {
                     })
                 }
             }
-            PatKind::Never => Err(RewriteError::Unknown),
             PatKind::Range(ref lhs, ref rhs, ref end_kind) => rewrite_range(
                 context,
                 shape,
@@ -275,15 +281,16 @@ impl Rewrite for Pat {
             PatKind::Ref(ref pat, pinnedness, mutability) => {
                 let (pin_prefix, mut_prefix) =
                     format_pinnedness_and_mutability(pinnedness, mutability);
-                let prefix = format!("&{}{}", pin_prefix, mut_prefix);
+                let prefix = format!("&{pin_prefix}{mut_prefix}");
                 rewrite_unary_prefix(context, &prefix, &**pat, shape)
             }
             PatKind::Tuple(ref items) => rewrite_tuple_pat(items, None, self.span, context, shape),
             PatKind::Path(ref q_self, ref path) => {
-                rewrite_path(context, PathContext::Expr, q_self, path, shape)
+                rewrite_path(context, PathContext::Expr, q_self.as_deref(), path, shape)
             }
             PatKind::TupleStruct(ref q_self, ref path, ref pat_vec) => {
-                let path_str = rewrite_path(context, PathContext::Expr, q_self, path, shape)?;
+                let path_str =
+                    rewrite_path(context, PathContext::Expr, q_self.as_deref(), path, shape)?;
                 rewrite_tuple_pat(pat_vec, Some(path_str), self.span, context, shape)
             }
             PatKind::Expr(ref expr) => expr.rewrite_result(context, shape),
@@ -312,7 +319,7 @@ impl Rewrite for Pat {
                 None,
             ),
             PatKind::Struct(ref qself, ref path, ref fields, rest) => rewrite_struct_pat(
-                qself,
+                qself.as_deref(),
                 path,
                 fields,
                 matches!(rest, ast::PatFieldsRest::Rest(_)),
@@ -326,15 +333,15 @@ impl Rewrite for Pat {
                     context,
                     shape.offset_left(1, self.span)?.sub_width(1, self.span)?,
                 )
-                .map(|inner_pat| format!("({})", inner_pat)),
+                .map(|inner_pat| format!("({inner_pat})")),
             PatKind::Guard(..) => Ok(context.snippet(self.span).to_string()),
-            PatKind::Deref(_) => Err(RewriteError::Unknown),
+            PatKind::Never | PatKind::Deref(_) => Err(RewriteError::Unknown),
         }
     }
 }
 
 fn rewrite_struct_pat(
-    qself: &Option<Box<ast::QSelf>>,
+    qself: Option<&ast::QSelf>,
     path: &ast::Path,
     fields: &[ast::PatField],
     ellipsis: bool,
@@ -354,8 +361,8 @@ fn rewrite_struct_pat(
     let (h_shape, v_shape) = struct_lit_shape(
         shape,
         context,
-        path_str.len() + 3,
-        ellipsis_str.len() + 2,
+        path_str.len().plus(3),
+        ellipsis_str.len().plus(2),
         span,
     )?;
 
@@ -389,13 +396,11 @@ fn rewrite_struct_pat(
             }
             fields_str.push('\n');
             fields_str.push_str(&nested_shape.indent.to_string(context.config));
-        } else {
-            if !fields_str.is_empty() {
-                if has_trailing_comma {
-                    fields_str.push(' ');
-                } else {
-                    fields_str.push_str(", ");
-                }
+        } else if !fields_str.is_empty() {
+            if has_trailing_comma {
+                fields_str.push(' ');
+            } else {
+                fields_str.push_str(", ");
             }
         }
         fields_str.push_str("..");
@@ -418,7 +423,7 @@ impl Rewrite for PatField {
         };
 
         let attrs_str = if self.attrs.is_empty() {
-            String::from("")
+            String::new()
         } else {
             self.attrs.rewrite_result(context, shape)?
         };
@@ -436,7 +441,7 @@ impl Rewrite for PatField {
         } else {
             let nested_shape = shape.block_indent(context.config.tab_spaces());
             let id_str = rewrite_ident(context, self.ident);
-            let one_line_width = id_str.len() + 2 + pat_str.len();
+            let one_line_width = id_str.len().plus(2).plus(pat_str.len());
             let pat_and_id_str = if one_line_width <= shape.width {
                 format!("{id_str}: {pat_str}")
             } else {
@@ -472,7 +477,7 @@ pub(crate) enum TuplePatField<'a> {
     Dotdot(Span),
 }
 
-impl<'a> Rewrite for TuplePatField<'a> {
+impl Rewrite for TuplePatField<'_> {
     fn rewrite(&self, context: &RewriteContext<'_>, shape: Shape) -> Option<String> {
         self.rewrite_result(context, shape).ok()
     }
@@ -485,7 +490,7 @@ impl<'a> Rewrite for TuplePatField<'a> {
     }
 }
 
-impl<'a> Spanned for TuplePatField<'a> {
+impl Spanned for TuplePatField<'_> {
     fn span(&self) -> Span {
         match *self {
             TuplePatField::Pat(p) => p.span(),
@@ -494,7 +499,7 @@ impl<'a> Spanned for TuplePatField<'a> {
     }
 }
 
-impl<'a> TuplePatField<'a> {
+impl TuplePatField<'_> {
     fn is_dotdot(&self) -> bool {
         match self {
             TuplePatField::Pat(pat) => matches!(pat.kind, ast::PatKind::Rest),
@@ -537,7 +542,7 @@ fn rewrite_tuple_pat(
     let mut pat_vec: Vec<_> = pats.iter().map(TuplePatField::Pat).collect();
 
     let wildcard_suffix_len = count_wildcard_suffix_len(context, &pat_vec, span, shape);
-    let first_wildcard = pat_vec.len() - wildcard_suffix_len;
+    let first_wildcard = pat_vec.len().minus(wildcard_suffix_len);
     let (pat_vec, span) = if context.config.condense_wildcard_suffixes()
         && wildcard_suffix_len >= 2
         && let Some(item) = pat_vec.get_mut(first_wildcard)
@@ -548,7 +553,7 @@ fn rewrite_tuple_pat(
             bug::report();
             0
         });
-        let lo = sp.lo() + BytePos(offset as u32);
+        let lo = sp.lo() + BytePos::from_usize(offset);
         *item = TuplePatField::Dotdot(mk_sp_lo_plus_one(lo));
         (
             pat_vec.cut(..=first_wildcard),
@@ -558,7 +563,7 @@ fn rewrite_tuple_pat(
         (&pat_vec[..], span)
     };
 
-    let is_last_pat_dotdot = pat_vec.last().is_some_and(|p| p.is_dotdot());
+    let is_last_pat_dotdot = pat_vec.last().is_some_and(TuplePatField::is_dotdot);
     let add_comma = path_str.is_none() && pat_vec.len() == 1 && !is_last_pat_dotdot;
     let path_str = path_str.unwrap_or_default();
 
@@ -604,7 +609,7 @@ fn count_wildcard_suffix_len(
         .rev()
         .take_while(|i| matches!(i.item, Ok(ref internal_string) if internal_string == "_"))
     {
-        suffix_len += 1;
+        suffix_len = suffix_len.plus(1);
 
         if item.has_comment() {
             break;

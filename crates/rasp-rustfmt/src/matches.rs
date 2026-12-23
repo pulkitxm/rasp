@@ -1,3 +1,4 @@
+use crate::count::Count;
 use std::iter::repeat;
 
 use crate::bug::{self, Cut};
@@ -5,7 +6,7 @@ use crate::syntax::ast::{self, MatchKind};
 use crate::syntax::span::{BytePos, Span};
 
 use crate::comment::{FindUncommented, combine_strs_with_missing_comments, rewrite_comment};
-use crate::config::options::*;
+use crate::config::options::SeparatorTactic;
 use crate::config::{Config, ControlBraceStyle, IndentStyle, MatchArmLeadingPipe, StyleEdition};
 use crate::expr::{
     ExprType, RhsTactics, format_expr, is_empty_block, is_simple_block, is_unsafe_block,
@@ -36,7 +37,7 @@ impl<'a> ArmWrapper<'a> {
     }
 }
 
-impl<'a> Spanned for ArmWrapper<'a> {
+impl Spanned for ArmWrapper<'_> {
     fn span(&self) -> Span {
         if let Some(lo) = self.beginning_vert {
             let lo = std::cmp::min(lo, self.arm.span().lo());
@@ -47,7 +48,7 @@ impl<'a> Spanned for ArmWrapper<'a> {
     }
 }
 
-impl<'a> Rewrite for ArmWrapper<'a> {
+impl Rewrite for ArmWrapper<'_> {
     fn rewrite(&self, context: &RewriteContext<'_>, shape: Shape) -> Option<String> {
         self.rewrite_result(context, shape).ok()
     }
@@ -85,7 +86,7 @@ pub(crate) fn rewrite_match(
     let block_sep = match context.config.control_brace_style() {
         ControlBraceStyle::AlwaysNextLine => alt_block_sep,
         _ if last_line_extendable(&cond_str) => " ",
-        _ if cond_str.contains('\n') || cond_str.len() + 2 > cond_shape.width => alt_block_sep,
+        _ if cond_str.contains('\n') || cond_str.len().plus(2) > cond_shape.width => alt_block_sep,
         _ => " ",
     };
 
@@ -109,7 +110,7 @@ pub(crate) fn rewrite_match(
         };
         inner_attrs
             .rewrite_result(context, shape)
-            .map(|s| format!("{}{}\n", nested_indent_str, s))?
+            .map(|s| format!("{nested_indent_str}{s}\n"))?
     };
 
     let open_brace_pos = if let Some(last_attr) = inner_attrs.last() {
@@ -256,7 +257,7 @@ fn rewrite_match_arm(
         ast::ExprKind::Block(_, Some(label)) => {
             let label_len = label.ident.as_str().len();
             shape
-                .sub_width(7 + label_len, arm.span)?
+                .sub_width(label_len.plus(7), arm.span)?
                 .offset_left(pipe_offset, arm.span)?
         }
         _ => shape
@@ -269,7 +270,7 @@ fn rewrite_match_arm(
     let new_line_guard = pats_str.contains('\n') && !block_like_pat;
     let guard_str = rewrite_guard(
         context,
-        &arm.guard,
+        arm.guard.as_deref(),
         shape,
         trimmed_last_line_width(&pats_str),
         new_line_guard,
@@ -360,6 +361,10 @@ fn flatten_arm_body<'a>(
     }
 }
 
+#[expect(
+    clippy::too_many_lines,
+    reason = "the port keeps the functions of the original"
+)]
 pub(crate) fn rewrite_match_body(
     context: &RewriteContext<'_>,
     body: &ast::Expr,
@@ -372,7 +377,7 @@ pub(crate) fn rewrite_match_body(
     let (extend, body) = flatten_arm_body(
         context,
         body,
-        shape.offset_left_opt(extra_offset(pats_str, shape) + 4),
+        shape.offset_left_opt(extra_offset(pats_str, shape).plus(4)),
     );
     let (is_block, is_empty_block) = if let ast::ExprKind::Block(ref block, _) = body.kind {
         (true, is_empty_block(context, block, Some(&body.attrs)))
@@ -389,7 +394,7 @@ pub(crate) fn rewrite_match_body(
             _ => " ",
         };
 
-        Ok(format!("{} =>{}{}{}", pats_str, block_sep, body_str, comma))
+        Ok(format!("{pats_str} =>{block_sep}{body_str}{comma}"))
     };
 
     let next_line_indent = if !is_block || is_empty_block {
@@ -412,7 +417,7 @@ pub(crate) fn rewrite_match_body(
             bug::report();
             return Err(RewriteError::Unknown);
         };
-        let comment_str = arrow_snippet.cut(arrow_index + 2..).trim();
+        let comment_str = arrow_snippet.cut(arrow_index.plus(2)..).trim();
         if comment_str.is_empty() {
             String::new()
         } else {
@@ -446,26 +451,25 @@ pub(crate) fn rewrite_match_body(
                 };
                 let semicolon = if context.config.style_edition() <= StyleEdition::Edition2021 {
                     ""
+                } else if semicolon_for_expr(context, body) {
+                    ";"
                 } else {
-                    if semicolon_for_expr(context, body) {
-                        ";"
-                    } else {
-                        ""
-                    }
+                    ""
                 };
-                ("{", format!("{}{}}}{}", semicolon, indent_str, comma))
+                ("{", format!("{semicolon}{indent_str}}}{comma}"))
             } else {
                 ("", String::from(","))
             };
 
-        let block_sep = match context.config.control_brace_style() {
-            _ if body_prefix.is_empty() => "".to_owned(),
-            ControlBraceStyle::AlwaysNextLine => format!("{}{}", alt_block_sep, body_prefix),
+        let mut block_sep = match context.config.control_brace_style() {
+            _ if body_prefix.is_empty() => String::new(),
+            ControlBraceStyle::AlwaysNextLine => format!("{alt_block_sep}{body_prefix}"),
             _ if forbid_same_line || !arrow_comment.is_empty() => {
-                format!("{}{}", alt_block_sep, body_prefix)
+                format!("{alt_block_sep}{body_prefix}")
             }
-            _ => format!(" {}", body_prefix),
-        } + &nested_indent_str;
+            _ => format!(" {body_prefix}"),
+        };
+        block_sep.push_str(&nested_indent_str);
 
         let mut result = pats_str.to_owned();
         result.push_str(" =>");
@@ -480,7 +484,7 @@ pub(crate) fn rewrite_match_body(
     };
 
     let orig_body_shape = shape
-        .offset_left_opt(extra_offset(pats_str, shape) + 4)
+        .offset_left_opt(extra_offset(pats_str, shape).plus(4))
         .and_then(|shape| shape.sub_width_opt(comma.len()));
     let orig_body = if forbid_same_line || !arrow_comment.is_empty() {
         Err(RewriteError::Unknown)
@@ -530,14 +534,14 @@ pub(crate) fn rewrite_match_body(
 
 fn rewrite_guard(
     context: &RewriteContext<'_>,
-    guard: &Option<Box<ast::Guard>>,
+    guard: Option<&ast::Guard>,
     shape: Shape,
     pattern_width: usize,
     multiline_pattern: bool,
 ) -> RewriteResult {
-    if let Some(ref guard) = *guard {
+    if let Some(guard) = guard {
         let cond_shape = shape
-            .offset_left_opt(pattern_width + 4)
+            .offset_left_opt(pattern_width.plus(4))
             .and_then(|s| s.sub_width_opt(5));
         if !multiline_pattern
             && let Some(cond_shape) = cond_shape
@@ -583,8 +587,6 @@ fn nop_block_collapse(block_str: RewriteResult, budget: usize) -> RewriteResult 
 
 fn can_flatten_block_around_this(body: &ast::Expr) -> bool {
     match body.kind {
-        ast::ExprKind::If(..) => false,
-        ast::ExprKind::ForLoop { .. } | ast::ExprKind::While(..) => false,
         ast::ExprKind::Loop(..)
         | ast::ExprKind::Match(..)
         | ast::ExprKind::Block(..)

@@ -1,3 +1,4 @@
+use crate::count::Count;
 use std::borrow::Cow;
 use std::cmp::min;
 use std::ops::{Add, Sub};
@@ -33,7 +34,7 @@ impl Indent {
                 bug::refuse(NO_TABS);
                 return Indent::new(width, 0);
             };
-            Indent::new(width - alignment, alignment)
+            Indent::new(width.minus(alignment), alignment)
         } else {
             Indent::new(width, 0)
         }
@@ -59,7 +60,7 @@ impl Indent {
         if self.block_indent < config.tab_spaces() {
             Indent::new(self.block_indent, 0)
         } else {
-            self.block_indent -= config.tab_spaces();
+            self.block_indent = self.block_indent.minus(config.tab_spaces());
             self
         }
     }

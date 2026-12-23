@@ -1,3 +1,4 @@
+use crate::count::Count;
 use std::borrow::Cow;
 use std::cmp::min;
 
@@ -21,9 +22,9 @@ use crate::utils::{
 
 use thin_vec::ThinVec;
 
-fn format_overflow_style(span: Span, context: &RewriteContext<'_>) -> Option<String> {
+fn format_overflow_style(span: Span, context: &RewriteContext<'_>) -> String {
     let lines = context.snippet(span).lines().map(str::trim_end);
-    Some(lines.collect::<Vec<_>>().join("\n"))
+    lines.collect::<Vec<_>>().join("\n")
 }
 
 fn format_chain_item(
@@ -34,7 +35,7 @@ fn format_chain_item(
 ) -> RewriteResult {
     if allow_overflow {
         item.rewrite_result(context, rewrite_shape)
-            .or_else(|_| format_overflow_style(item.span, context).unknown_error())
+            .or_else(|_| Ok(format_overflow_style(item.span, context)))
     } else {
         item.rewrite_result(context, rewrite_shape)
     }
@@ -60,13 +61,13 @@ fn get_visual_style_child_shape(
     parent_overflowing: bool,
     span: Span,
 ) -> Result<Shape, ExceedsMaxWidthError> {
-    if !parent_overflowing {
+    if parent_overflowing {
+        Ok(shape.visual_indent(offset))
+    } else {
         shape
             .with_max_width(context.config)
             .offset_left(offset, span)
             .map(|s| s.visual_indent(0))
-    } else {
-        Ok(shape.visual_indent(offset))
     }
 }
 
@@ -162,7 +163,7 @@ impl ChainItemKind {
                         .iter()
                         .filter_map(|x| match x {
                             ast::AngleBracketedArg::Arg(generic_arg) => Some(generic_arg.clone()),
-                            _ => None,
+                            ast::AngleBracketedArg::Constraint(_) => None,
                         })
                         .collect::<Vec<_>>(),
                     _ => vec![],
@@ -300,20 +301,6 @@ struct Chain {
 
 impl Chain {
     fn from_ast(expr: &ast::Expr, context: &RewriteContext<'_>) -> Chain {
-        let subexpr_list = Self::make_subexpr_list(expr, context);
-
-        let mut rev_children = vec![];
-        let mut sub_tries = 0;
-        for subexpr in &subexpr_list {
-            match subexpr.expr.kind {
-                ast::ExprKind::Try(_) => sub_tries += 1,
-                _ => {
-                    rev_children.push(ChainItem::new(context, subexpr, sub_tries));
-                    sub_tries = 0;
-                }
-            }
-        }
-
         fn is_tries(s: &str) -> bool {
             s.chars().all(|c| c == '?')
         }
@@ -354,6 +341,19 @@ impl Chain {
             }
         }
 
+        let subexpr_list = Self::make_subexpr_list(expr, context);
+
+        let mut rev_children = vec![];
+        let mut sub_tries = 0;
+        for subexpr in &subexpr_list {
+            if let ast::ExprKind::Try(_) = subexpr.expr.kind {
+                sub_tries = sub_tries.plus(1);
+            } else {
+                rev_children.push(ChainItem::new(context, subexpr, sub_tries));
+                sub_tries = 0;
+            }
+        }
+
         let parent = rev_children.pop().unwrap_or_else(|| {
             bug::report();
             ChainItem::comment(expr.span, String::new(), CommentPosition::SameLine)
@@ -386,7 +386,7 @@ impl Chain {
                 {
                     children.push(ChainItem::comment(
                         pre_comment_span,
-                        pre_comment.to_owned(),
+                        pre_comment.clone(),
                         CommentPosition::DifferentLine,
                     ));
                 }
@@ -561,7 +561,7 @@ impl<'a> ChainFormatterShared<'a> {
     fn new(chain: &'a Chain) -> ChainFormatterShared<'a> {
         ChainFormatterShared {
             children: &chain.children,
-            rewrites: Vec::with_capacity(chain.children.len() + 1),
+            rewrites: Vec::with_capacity(chain.children.len().plus(1)),
             fits_single_line: false,
             child_count: chain.children.len(),
             allow_overflow: false,
@@ -610,14 +610,14 @@ impl<'a> ChainFormatterShared<'a> {
         let extendable = may_extend && last_line_extendable(root_rewrite);
         let prev_last_line_width = last_line_width(root_rewrite, context.config.tab_spaces());
 
-        let almost_total = if extendable {
+        let almost_total = last.tries.plus(if extendable {
             prev_last_line_width
         } else {
             self.rewrites
                 .iter()
                 .map(|rw| utils::unicode_str_width(rw))
                 .sum()
-        } + last.tries;
+        });
         let one_line_budget = if self.child_count == 1 {
             shape.width
         } else {
@@ -633,7 +633,10 @@ impl<'a> ChainFormatterShared<'a> {
         } else if extendable {
             child_shape.sub_width(last.tries, last.span)?
         } else {
-            child_shape.sub_width(shape.rhs_overhead(context.config) + last.tries, last.span)?
+            child_shape.sub_width(
+                shape.rhs_overhead(context.config).plus(last.tries),
+                last.span,
+            )?
         };
 
         let mut last_subexpr_str = None;
@@ -655,8 +658,10 @@ impl<'a> ChainFormatterShared<'a> {
                     last_subexpr_str = Some(rw);
                     self.fits_single_line = all_in_one_line;
                 } else {
-                    let last_shape = child_shape
-                        .sub_width(shape.rhs_overhead(context.config) + last.tries, last.span)?;
+                    let last_shape = child_shape.sub_width(
+                        shape.rhs_overhead(context.config).plus(last.tries),
+                        last.span,
+                    )?;
                     match last.rewrite_result(context, last_shape) {
                         Ok(ref new_rw) if !could_fit_single_line => {
                             last_subexpr_str = Some(new_rw.clone());
@@ -680,7 +685,10 @@ impl<'a> ChainFormatterShared<'a> {
         let last_shape = if context.use_block_indent() {
             last_shape
         } else {
-            child_shape.sub_width(shape.rhs_overhead(context.config) + last.tries, last.span)?
+            child_shape.sub_width(
+                shape.rhs_overhead(context.config).plus(last.tries),
+                last.span,
+            )?
         };
 
         let last_subexpr_str =
@@ -715,7 +723,7 @@ impl<'a> ChainFormatterShared<'a> {
             match chain_item.kind {
                 ChainItemKind::Comment(_, CommentPosition::SameLine) => result.push(' '),
                 ChainItemKind::Comment(_, CommentPosition::DifferentLine) => {
-                    result.push_str(&connector)
+                    result.push_str(&connector);
                 }
                 _ => result.push_str(&connector),
             }
@@ -740,7 +748,7 @@ impl<'a> ChainFormatterBlock<'a> {
     }
 }
 
-impl<'a> ChainFormatter for ChainFormatterBlock<'a> {
+impl ChainFormatter for ChainFormatterBlock<'_> {
     fn format_root(
         &mut self,
         parent: &ChainItem,
@@ -829,7 +837,7 @@ impl<'a> ChainFormatterVisual<'a> {
     }
 }
 
-impl<'a> ChainFormatter for ChainFormatterVisual<'a> {
+impl ChainFormatter for ChainFormatterVisual<'_> {
     fn format_root(
         &mut self,
         parent: &ChainItem,
@@ -923,11 +931,11 @@ fn trim_tries(s: &str) -> String {
             '\n' => {
                 if result.is_empty() || !line_buffer.trim().is_empty() {
                     result.push_str(&line_buffer);
-                    result.push('\n')
+                    result.push('\n');
                 }
                 line_buffer.clear();
             }
-            '?' if kind == FullCodeCharKind::Normal => continue,
+            '?' if kind == FullCodeCharKind::Normal => {}
             c => line_buffer.push(c),
         }
     }

@@ -1,3 +1,4 @@
+use crate::count::Count;
 use unicode_properties::{GeneralCategory, UnicodeGeneralCategory};
 use unicode_segmentation::UnicodeSegmentation;
 
@@ -35,8 +36,8 @@ impl<'a> StringFormat<'a> {
         Some(
             self.shape
                 .width
-                .checked_sub(self.opener.len() + self.line_end.len() + 1)?
-                + 1,
+                .checked_sub(self.opener.len().plus(self.line_end.len()).plus(1))?
+                .plus(1),
         )
     }
 
@@ -45,9 +46,9 @@ impl<'a> StringFormat<'a> {
     }
 }
 
-pub(crate) fn rewrite_string<'a>(
+pub(crate) fn rewrite_string(
     orig: &str,
-    fmt: &StringFormat<'a>,
+    fmt: &StringFormat<'_>,
     newline_max_chars: usize,
 ) -> Option<String> {
     let max_width_with_indent = fmt.max_width_with_indent()?;
@@ -77,7 +78,7 @@ pub(crate) fn rewrite_string<'a>(
                 if is_new_line(grapheme) {
                     result = trim_end_but_line_feed(fmt.trim_end, result);
                     result.push('\n');
-                    if !is_bareline_ok && cur_start + i + 1 < graphemes.len() {
+                    if !is_bareline_ok && cur_start.plus(i).plus(1) < graphemes.len() {
                         result.push_str(&indent_without_newline);
                         result.push_str(fmt.line_start);
                     }
@@ -101,7 +102,7 @@ pub(crate) fn rewrite_string<'a>(
                 result.push_str(&indent_with_newline);
                 result.push_str(fmt.line_start);
                 cur_max_width = newline_max_chars;
-                cur_start += len;
+                cur_start = cur_start.plus(len);
             }
             SnippetState::EndWithLineFeed(line, len) => {
                 if line == "\n" && fmt.trim_end {
@@ -115,7 +116,7 @@ pub(crate) fn rewrite_string<'a>(
                     result.push_str(fmt.line_start);
                     cur_max_width = max_width_with_indent;
                 }
-                cur_start += len;
+                cur_start = cur_start.plus(len);
             }
             SnippetState::EndOfInput(line) => {
                 result.push_str(&line);
@@ -135,10 +136,10 @@ pub(crate) fn rewrite_string<'a>(
 
 fn detect_url(s: &[&str], index: usize) -> Option<usize> {
     let start = match s.cut(..=index).iter().rposition(|g| is_whitespace(g)) {
-        Some(pos) => pos + 1,
+        Some(pos) => pos.plus(1),
         None => 0,
     };
-    if s.len() < start + 8 {
+    if s.len() < start.plus(8) {
         return None;
     }
     let split = s.cut(start..).concat();
@@ -148,8 +149,8 @@ fn detect_url(s: &[&str], index: usize) -> Option<usize> {
         || split.contains("file://")
     {
         match s.cut(index..).iter().position(|g| is_whitespace(g)) {
-            Some(pos) => Some(index + pos - 1),
-            None => Some(s.len() - 1),
+            Some(pos) => Some(index.plus(pos).minus(1)),
+            None => Some(s.len().minus(1)),
         }
     } else {
         None
@@ -193,29 +194,32 @@ fn break_string(max_width: usize, trim_end: bool, line_end: &str, input: &[&str]
                     if trim_end {
                         line = line.trim_end();
                     }
-                    return SnippetState::EndWithLineFeed(format!("{}\n", line), i + 1);
+                    return SnippetState::EndWithLineFeed(format!("{line}\n"), i.plus(1));
                 }
                 break;
             }
         }
 
         let mut index_plus_ws = index;
-        for (i, grapheme) in input.cut(index + 1..).iter().enumerate() {
+        for (i, grapheme) in input.cut(index.plus(1)..).iter().enumerate() {
             if !trim_end && is_new_line(grapheme) {
                 return SnippetState::EndWithLineFeed(
-                    input.cut(0..=index + 1 + i).concat(),
-                    index + 2 + i,
+                    input.cut(0..=index.plus(1).plus(i)).concat(),
+                    index.plus(2).plus(i),
                 );
             } else if not_whitespace_except_line_feed(grapheme) {
-                index_plus_ws = index + i;
+                index_plus_ws = index.plus(i);
                 break;
             }
         }
 
         if trim_end {
-            SnippetState::LineEnd(input.cut(0..=index_minus_ws).concat(), index_plus_ws + 1)
+            SnippetState::LineEnd(
+                input.cut(0..=index_minus_ws).concat(),
+                index_plus_ws.plus(1),
+            )
         } else {
-            SnippetState::LineEnd(input.cut(0..=index_plus_ws).concat(), index_plus_ws + 1)
+            SnippetState::LineEnd(input.cut(0..=index_plus_ws).concat(), index_plus_ws.plus(1))
         }
     };
 
@@ -223,7 +227,7 @@ fn break_string(max_width: usize, trim_end: bool, line_end: &str, input: &[&str]
         let mut cur_width = 0;
         let mut cur_index = 0;
         for (i, grapheme) in input.iter().enumerate() {
-            cur_width += unicode_str_width(grapheme);
+            cur_width = cur_width.plus(unicode_str_width(grapheme));
             cur_index = i;
             if cur_width > max_width {
                 break;
@@ -238,24 +242,25 @@ fn break_string(max_width: usize, trim_end: bool, line_end: &str, input: &[&str]
     if line_end.is_empty()
         && trim_end
         && let Some([before, at]) =
-            input.get(max_width_index_in_input - 1..=max_width_index_in_input)
+            input.get(max_width_index_in_input.minus(1)..=max_width_index_in_input)
         && !is_whitespace(before)
         && is_whitespace(at)
     {
-        return break_at(max_width_index_in_input - 1);
+        return break_at(max_width_index_in_input.minus(1));
     }
     if let Some(url_index_end) = detect_url(input, max_width_index_in_input) {
-        let index_plus_ws = url_index_end
-            + input
+        let index_plus_ws = url_index_end.plus(
+            input
                 .cut(url_index_end..)
                 .iter()
                 .skip(1)
                 .position(|grapheme| not_whitespace_except_line_feed(grapheme))
-                .unwrap_or(0);
+                .unwrap_or(0),
+        );
         return if trim_end {
-            SnippetState::LineEnd(input.cut(..=url_index_end).concat(), index_plus_ws + 1)
+            SnippetState::LineEnd(input.cut(..=url_index_end).concat(), index_plus_ws.plus(1))
         } else {
-            SnippetState::LineEnd(input.cut(..=index_plus_ws).concat(), index_plus_ws + 1)
+            SnippetState::LineEnd(input.cut(..=index_plus_ws).concat(), index_plus_ws.plus(1))
         };
     }
 
@@ -294,7 +299,7 @@ fn is_valid_linebreak(input: &[&str], pos: usize) -> bool {
 }
 
 fn is_part_of_type(input: &[&str], pos: usize) -> bool {
-    input.get(pos..=pos + 1) == Some(&[":", ":"])
+    input.get(pos..=pos.plus(1)) == Some(&[":", ":"])
         || input.get(pos.saturating_sub(1)..=pos) == Some(&[":", ":"])
 }
 

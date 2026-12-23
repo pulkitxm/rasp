@@ -79,7 +79,7 @@ impl<'a> HeaderPart<'a> {
                 let path = segments_iter.collect::<Vec<_>>().join("::");
                 let in_str = if is_keyword(&path) { "" } else { "in " };
 
-                Cow::from(format!("pub({}{})", in_str, path))
+                Cow::from(format!("pub({in_str}{path})"))
             }
         };
 

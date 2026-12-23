@@ -1,3 +1,4 @@
+use crate::count::Count;
 use std::path::PathBuf;
 
 use memchr::memmem;
@@ -166,7 +167,7 @@ fn collect(nodes: &[Node<'_>], place: &Place, modules: &mut Modules) {
                     );
                     let inside = Place {
                         folder: inside.path,
-                        depth: place.depth + 1,
+                        depth: place.depth.plus(1),
                         is_beside: inside.is_beside,
                         is_skipped: is_skipped || opts_out(inner),
                     };

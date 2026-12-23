@@ -1,3 +1,4 @@
+use crate::count::Count;
 use std::cell::{Cell, RefCell};
 use std::cmp::min;
 use std::fmt;
@@ -109,6 +110,7 @@ impl FormattedSnippet {
     }
 }
 
+#[expect(clippy::missing_errors_doc, reason = "this code has no comments")]
 pub fn format(text: &str, config: &Config) -> Result<String, Error> {
     bug::run_limited(text.len(), || {
         let mut current = format_checked(text, config)?;
@@ -134,11 +136,14 @@ fn format_checked(text: &str, config: &Config) -> Result<String, Error> {
     if formatted == text {
         return Ok(formatted);
     }
-    changed_token(
-        SnippetProvider::new(text).entire_snippet(),
-        &formatted,
-        config,
-    )
+    bug::guard(|| {
+        changed_token(
+            SnippetProvider::new(text).entire_snippet(),
+            &formatted,
+            config,
+        )
+    })
+    .map_err(|bug| Error::from(bug.to_string()))?
     .map_or(Ok(formatted), |token| {
         let token: String = token
             .lines()
@@ -216,7 +221,7 @@ fn format_crate(
     let mut visitor = FmtVisitor::new(config, snippet_provider, report.clone());
     visitor.skip_context.update_with_attrs(&krate.attrs);
     visitor.is_macro_def = is_macro_def;
-    visitor.last_pos = snippet_provider.start_pos();
+    visitor.last_pos = SnippetProvider::start_pos();
     visitor.skip_empty_lines(snippet_provider.end_pos());
     visitor.format_crate(krate, snippet_provider.end_pos());
     visitor.buffer.push('\n');
@@ -288,7 +293,7 @@ pub(crate) fn format_code_block(
 
     fn enclose_in_main_block(s: &str, config: &Config) -> String {
         let indent = Indent::from_width(config, config.tab_spaces());
-        let mut result = String::with_capacity(s.len() * 2);
+        let mut result = String::with_capacity(s.len().times(2));
         result.push_str(FN_MAIN_PREFIX);
         let mut need_indent = true;
         for (kind, line) in LineClasses::new(s) {
@@ -321,10 +326,10 @@ pub(crate) fn format_code_block(
     let mut is_indented = true;
     let indent_str = Indent::from_width(config, config.tab_spaces()).to_string(config);
     for (kind, line) in LineClasses::new(formatted.snippet.get(block_start..block_len)?) {
-        if !is_first {
-            result.push('\n');
-        } else {
+        if is_first {
             is_first = false;
+        } else {
+            result.push('\n');
         }
         let trimmed_line = if !is_indented {
             &line
@@ -423,8 +428,8 @@ impl FormatLines<'_> {
         }
 
         self.line_len = 0;
-        self.cur_line += 1;
-        self.newline_count += 1;
+        self.cur_line = self.cur_line.plus(1);
+        self.newline_count = self.newline_count.plus(1);
         self.has_trailing_whitespace = false;
         self.current_line_contains_string_literal = false;
     }

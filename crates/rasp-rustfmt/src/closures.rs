@@ -1,10 +1,11 @@
+use crate::count::Count;
 use crate::syntax::ast::{self, Label};
 use crate::syntax::span::Span;
 use thin_vec::thin_vec;
 
 use crate::attr::get_attrs_from_stmt;
 use crate::config::StyleEdition;
-use crate::config::options::*;
+use crate::config::options::{DefinitiveListTactic, ListTactic};
 use crate::expr::{block_contains_comment, is_simple_block, is_unsafe_block, rewrite_cond};
 use crate::items::{span_hi_for_param, span_lo_for_param};
 use crate::lists::{ListFormatting, Separator, definitive_tactic, itemize_list, write_list};
@@ -18,7 +19,7 @@ pub(crate) fn rewrite_closure(
     binder: &ast::ClosureBinder,
     constness: ast::Const,
     capture: ast::CaptureBy,
-    coroutine_marker: &Option<ast::CoroutineMarker>,
+    coroutine_marker: Option<&ast::CoroutineMarker>,
     movability: ast::Movability,
     fn_decl: &ast::FnDecl,
     body: &ast::Expr,
@@ -44,7 +45,7 @@ pub(crate) fn rewrite_closure(
         if block.stmts.is_empty() && !block_contains_comment(context, block) {
             return body
                 .rewrite_result(context, shape)
-                .map(|s| format!("{} {}", prefix, s));
+                .map(|s| format!("{prefix} {s}"));
         }
 
         let result = match fn_decl.output {
@@ -83,7 +84,7 @@ fn get_inner_expr<'a>(
     context: &RewriteContext<'_>,
 ) -> &'a ast::Expr {
     if let ast::ExprKind::Block(ref block, ref label) = expr.kind
-        && !needs_block(block, label, prefix, context)
+        && !needs_block(block, label.as_ref(), prefix, context)
         && let Some(expr) = block.stmts.first().and_then(stmt_expr)
     {
         return get_inner_expr(expr, prefix, context);
@@ -94,7 +95,7 @@ fn get_inner_expr<'a>(
 
 fn needs_block(
     block: &ast::Block,
-    label: &Option<Label>,
+    label: Option<&Label>,
     prefix: &str,
     context: &RewriteContext<'_>,
 ) -> bool {
@@ -148,8 +149,7 @@ fn rewrite_closure_with_block(
         rules: ast::BlockCheckMode::Default,
         span: outer_attrs
             .first()
-            .map(|attr| attr.span.to(body.span))
-            .unwrap_or(body.span),
+            .map_or(body.span, |attr| attr.span.to(body.span)),
     };
     let block = crate::expr::rewrite_block_with_visitor(
         context,
@@ -197,7 +197,7 @@ fn rewrite_closure_expr(
                 Ok(rw)
             }
         })
-        .map(|rw| format!("{} {}", prefix, rw))
+        .map(|rw| format!("{prefix} {rw}"))
 }
 
 fn rewrite_closure_block(
@@ -217,7 +217,7 @@ fn rewrite_closure_fn_decl(
     binder: &ast::ClosureBinder,
     constness: ast::Const,
     capture: ast::CaptureBy,
-    coroutine_marker: &Option<ast::CoroutineMarker>,
+    coroutine_marker: Option<&ast::CoroutineMarker>,
     movability: ast::Movability,
     fn_decl: &ast::FnDecl,
     body: &ast::Expr,
@@ -234,7 +234,7 @@ fn rewrite_closure_fn_decl(
                 rewrite_bound_params(context, shape, generic_params).unknown_error()?;
             format!("for<{lifetime_str}> ")
         }
-        ast::ClosureBinder::NotPresent => "".to_owned(),
+        ast::ClosureBinder::NotPresent => String::new(),
     };
 
     let const_ = if matches!(constness, ast::Const::Yes(_)) {
@@ -248,13 +248,18 @@ fn rewrite_closure_fn_decl(
     } else {
         ""
     };
-    let coro = coroutine_marker.map_or_default(format_coro);
+    let coro = coroutine_marker.map_or_default(|marker| format_coro(*marker));
     let capture_str = match capture {
         ast::CaptureBy::Value { .. } => "move ",
         ast::CaptureBy::Use { .. } => "use ",
         ast::CaptureBy::Ref => "",
     };
-    let offset = binder.len() + const_.len() + immovable.len() + coro.len() + capture_str.len();
+    let offset = binder
+        .len()
+        .plus(const_.len())
+        .plus(immovable.len())
+        .plus(coro.len())
+        .plus(capture_str.len());
     let nested_shape = shape.shrink_left(offset, span)?.sub_width(4, span)?;
 
     let param_offset = nested_shape.indent + 1;
@@ -274,7 +279,7 @@ fn rewrite_closure_fn_decl(
         false,
     );
     let item_vec = param_items.collect::<Vec<_>>();
-    let horizontal_budget = nested_shape.width.saturating_sub(ret_str.len() + 1);
+    let horizontal_budget = nested_shape.width.saturating_sub(ret_str.len().plus(1));
     let tactic = definitive_tactic(
         &item_vec,
         ListTactic::HorizontalVertical,
@@ -282,7 +287,7 @@ fn rewrite_closure_fn_decl(
         horizontal_budget,
     );
     let param_shape = match tactic {
-        DefinitiveListTactic::Horizontal => param_shape.sub_width(ret_str.len() + 1, span)?,
+        DefinitiveListTactic::Horizontal => param_shape.sub_width(ret_str.len().plus(1), span)?,
         _ => param_shape,
     };
 
@@ -301,7 +306,7 @@ fn rewrite_closure_fn_decl(
         }
         prefix.push_str(&ret_str);
     }
-    let extra_offset = last_line_width(&prefix, context.config.tab_spaces()) + 1;
+    let extra_offset = last_line_width(&prefix, context.config.tab_spaces()).plus(1);
 
     Ok((prefix, extra_offset))
 }
@@ -338,7 +343,7 @@ pub(crate) fn rewrite_last_closure(
             binder,
             constness,
             capture_clause,
-            coroutine_marker,
+            coroutine_marker.as_ref(),
             movability,
             fn_decl,
             body,

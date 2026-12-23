@@ -23,6 +23,10 @@ pub(crate) struct Diag {
 }
 
 impl Diag {
+    #[expect(
+        clippy::unnecessary_box_returns,
+        reason = "a small error keeps every `Result` small"
+    )]
     pub(crate) fn new(span: Span, message: impl Into<Cow<'static, str>>) -> Box<Self> {
         Box::new(Self {
             span,

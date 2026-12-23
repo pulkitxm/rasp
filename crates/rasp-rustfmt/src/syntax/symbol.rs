@@ -1,3 +1,4 @@
+use crate::count::Count;
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::fmt;
@@ -30,6 +31,7 @@ macro_rules! symbols {
         }
 
         #[expect(non_upper_case_globals, reason = "constants are named after symbols")]
+        #[expect(clippy::cast_possible_truncation, reason = "a constant cannot use `try_from`")]
         pub(crate) mod sym {
             use super::{KEYWORDS, Name, Symbol};
             $(pub(crate) const $sym: Symbol = Symbol(KEYWORDS.len() as u32 + Name::$sym as u32);)*
@@ -204,6 +206,10 @@ impl PartialEq<&str> for SymbolText {
     }
 }
 
+#[expect(
+    clippy::cast_possible_truncation,
+    reason = "a constant cannot use `try_from`"
+)]
 const PREDEFINED_COUNT: u32 = PREDEFINED.len() as u32;
 
 impl Symbol {
@@ -215,7 +221,8 @@ impl Symbol {
             if let Some(index) = interner.indices.get(text) {
                 return Self(*index);
             }
-            let index = PREDEFINED_COUNT + interner.texts.len() as u32;
+            let index =
+                PREDEFINED_COUNT.plus(u32::try_from(interner.texts.len()).unwrap_or(u32::MAX));
             let text: Rc<str> = Rc::from(text);
             interner.texts.push(Rc::clone(&text));
             interner.indices.insert(text, index);
@@ -229,7 +236,7 @@ impl Symbol {
             None => INTERNER.with_borrow(|interner| {
                 interner
                     .texts
-                    .get((self.0 - PREDEFINED_COUNT) as usize)
+                    .get(self.0.saturating_sub(PREDEFINED_COUNT) as usize)
                     .map_or(SymbolText::Predefined(""), |text| {
                         SymbolText::Interned(Rc::clone(text))
                     })

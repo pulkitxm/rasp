@@ -1,4 +1,5 @@
 use crate::bug::Cut;
+use crate::count::Count;
 use itertools::EitherOrBoth;
 use itertools::Itertools;
 
@@ -20,7 +21,7 @@ impl<'a> VersionChunkIter<'a> {
         let mut is_end_of_chunk = false;
 
         for (idx, c) in chars {
-            end = self.start + idx;
+            end = self.start.plus(idx);
 
             if c.is_ascii_digit() {
                 continue;
@@ -50,12 +51,12 @@ impl<'a> VersionChunkIter<'a> {
         })
     }
 
-    fn parse_str_chunk(&mut self, chars: std::str::CharIndices<'a>) -> Option<VersionChunk<'a>> {
+    fn parse_str_chunk(&mut self, chars: std::str::CharIndices<'a>) -> VersionChunk<'a> {
         let mut end = self.start;
         let mut is_end_of_chunk = false;
 
         for (idx, c) in chars {
-            end = self.start + idx;
+            end = self.start.plus(idx);
 
             if c == '_' {
                 is_end_of_chunk = true;
@@ -80,7 +81,7 @@ impl<'a> VersionChunkIter<'a> {
             value
         };
 
-        Some(VersionChunk::Str(source))
+        VersionChunk::Str(source)
     }
 }
 
@@ -92,7 +93,7 @@ impl<'a> Iterator for VersionChunkIter<'a> {
         let (_, next) = chars.next()?;
 
         if next == '_' {
-            self.start += next.len_utf8();
+            self.start = self.start.plus(next.len_utf8());
             return Some(VersionChunk::Underscore);
         }
 
@@ -100,7 +101,7 @@ impl<'a> Iterator for VersionChunkIter<'a> {
             return self.parse_numeric_chunk(chars);
         }
 
-        self.parse_str_chunk(chars)
+        Some(self.parse_str_chunk(chars))
     }
 }
 
@@ -132,18 +133,16 @@ pub(crate) fn version_sort(a: &str, b: &str) -> std::cmp::Ordering {
             EitherOrBoth::Left(_) => return std::cmp::Ordering::Greater,
             EitherOrBoth::Right(_) => return std::cmp::Ordering::Less,
             EitherOrBoth::Both(a, b) => match (a, b) {
-                (VersionChunk::Underscore, VersionChunk::Underscore) => {
-                    continue;
-                }
+                (VersionChunk::Underscore, VersionChunk::Underscore) => {}
                 (VersionChunk::Underscore, _) => return std::cmp::Ordering::Less,
                 (_, VersionChunk::Underscore) => return std::cmp::Ordering::Greater,
-                (VersionChunk::Str(ca), VersionChunk::Str(cb))
-                | (VersionChunk::Str(ca), VersionChunk::Number { source: cb, .. })
-                | (VersionChunk::Number { source: ca, .. }, VersionChunk::Str(cb)) => {
+                (
+                    VersionChunk::Str(ca) | VersionChunk::Number { source: ca, .. },
+                    VersionChunk::Str(cb),
+                )
+                | (VersionChunk::Str(ca), VersionChunk::Number { source: cb, .. }) => {
                     match ca.cmp(cb) {
-                        std::cmp::Ordering::Equal => {
-                            continue;
-                        }
+                        std::cmp::Ordering::Equal => {}
                         order => return order,
                     }
                 }
@@ -160,16 +159,11 @@ pub(crate) fn version_sort(a: &str, b: &str) -> std::cmp::Ordering {
                     },
                 ) => match va.cmp(&vb) {
                     std::cmp::Ordering::Equal => {
-                        if lza == lzb {
-                            continue;
-                        }
-
                         if more_leading_zeros == MoreLeadingZeros::Equal && lza > lzb {
                             more_leading_zeros = MoreLeadingZeros::Left;
                         } else if more_leading_zeros == MoreLeadingZeros::Equal && lza < lzb {
                             more_leading_zeros = MoreLeadingZeros::Right;
                         }
-                        continue;
                     }
                     order => return order,
                 },

@@ -1,11 +1,10 @@
-use std::ops::Deref;
-
 use crate::bug;
+use crate::count::Count;
 use crate::syntax::ast::{self, FnRetTy, Mutability, Term};
 use crate::syntax::span::{BytePos, Span, kw};
 
 use crate::comment::{combine_strs_with_missing_comments, contains_comment};
-use crate::config::options::*;
+use crate::config::options::{DefinitiveListTactic, ListTactic, SeparatorPlace, SeparatorTactic};
 use crate::config::{IndentStyle, StyleEdition, TypeDensity};
 use crate::expr::{
     ExprType, RhsAssignKind, format_expr, rewrite_assign_rhs, rewrite_tuple, rewrite_unary_prefix,
@@ -34,7 +33,7 @@ pub(crate) enum PathContext {
 pub(crate) fn rewrite_path(
     context: &RewriteContext<'_>,
     path_context: PathContext,
-    qself: &Option<Box<ast::QSelf>>,
+    qself: Option<&ast::QSelf>,
     path: &ast::Path,
     shape: Shape,
 ) -> RewriteResult {
@@ -138,7 +137,7 @@ pub(crate) enum SegmentParam<'a> {
     Binding(&'a ast::AssocItemConstraint),
 }
 
-impl<'a> SegmentParam<'a> {
+impl SegmentParam<'_> {
     fn from_generic_arg(arg: &ast::GenericArg) -> SegmentParam<'_> {
         match arg {
             ast::GenericArg::Lifetime(lt) => SegmentParam::LifeTime(lt),
@@ -148,7 +147,7 @@ impl<'a> SegmentParam<'a> {
     }
 }
 
-impl<'a> Spanned for SegmentParam<'a> {
+impl Spanned for SegmentParam<'_> {
     fn span(&self) -> Span {
         match *self {
             SegmentParam::Const(const_) => const_.value.span,
@@ -159,7 +158,7 @@ impl<'a> Spanned for SegmentParam<'a> {
     }
 }
 
-impl<'a> Rewrite for SegmentParam<'a> {
+impl Rewrite for SegmentParam<'_> {
     fn rewrite(&self, context: &RewriteContext<'_>, shape: Shape) -> Option<String> {
         self.rewrite_result(context, shape).ok()
     }
@@ -183,7 +182,7 @@ impl Rewrite for ast::PreciseCapturingArg {
         match self {
             ast::PreciseCapturingArg::Lifetime(lt) => lt.rewrite_result(context, shape),
             ast::PreciseCapturingArg::Arg(p) => {
-                rewrite_path(context, PathContext::Type, &None, p, shape)
+                rewrite_path(context, PathContext::Type, None, p, shape)
             }
         }
     }
@@ -285,7 +284,7 @@ fn rewrite_segment(
             }
             _ => (),
         }
-        result.push_str(&generics_str)
+        result.push_str(&generics_str);
     }
 
     Ok(result)
@@ -386,7 +385,7 @@ fn format_function_type(
         )
     };
     if output.is_empty()
-        || last_line_width(&args, context.config.tab_spaces()) + first_line_width(&output)
+        || last_line_width(&args, context.config.tab_spaces()).plus(first_line_width(&output))
             <= shape.width
     {
         Ok(format!("{args}{output}"))
@@ -412,7 +411,7 @@ fn get_tactics(item_vec: &[ListItem], output: &str, shape: Shape) -> DefinitiveL
             item_vec,
             ListTactic::HorizontalVertical,
             Separator::Comma,
-            shape.width.saturating_sub(2 + output.len()),
+            shape.width.saturating_sub(output.len().plus(2)),
         )
     }
 }
@@ -449,12 +448,12 @@ impl Rewrite for ast::WherePredicate {
             }) => rewrite_bounded_lifetime(lifetime, bounds, self.span, context, shape)?,
         };
 
-        let mut result = String::with_capacity(attrs_str.len() + pred_str.len() + 1);
+        let mut result = String::with_capacity(attrs_str.len().plus(pred_str.len()).plus(1));
         result.push_str(&attrs_str);
         let pred_start = self.span.lo();
         let line_len = last_line_width(&attrs_str, context.config.tab_spaces())
-            + 1
-            + first_line_width(pred_str);
+            .plus(1)
+            .plus(first_line_width(pred_str));
         if let Some(last_attr) = self.attrs.last().filter(|last_attr| {
             contains_comment(context.snippet(mk_sp(last_attr.span.hi(), pred_start)))
         }) {
@@ -473,7 +472,10 @@ impl Rewrite for ast::WherePredicate {
             if !self.attrs.is_empty() {
                 if context.config.inline_attribute_width() < line_len
                     || self.attrs.len() > 1
-                    || self.attrs.last().is_some_and(|a| a.is_doc_comment())
+                    || self
+                        .attrs
+                        .last()
+                        .is_some_and(ast::Attribute::is_doc_comment)
                 {
                     result.push_str(&shape.indent.to_string_with_newline(context.config));
                 } else {
@@ -510,7 +512,7 @@ fn rewrite_generic_args(
     match gen_args {
         ast::GenericArgs::AngleBracketed(data) => {
             if data.args.is_empty() {
-                Ok("".to_owned())
+                Ok(String::new())
             } else {
                 let args = data
                     .args
@@ -548,7 +550,7 @@ fn rewrite_bounded_lifetime(
         Ok(result)
     } else {
         let colon = type_bound_colon(context);
-        let overhead = last_line_width(&result, context.config.tab_spaces()) + colon.len();
+        let overhead = last_line_width(&result, context.config.tab_spaces()).plus(colon.len());
         let shape = shape.sub_width(overhead, span)?;
         let result = format!(
             "{}{}{}",
@@ -592,7 +594,7 @@ impl Rewrite for ast::GenericBound {
                 let has_paren = snippet.starts_with('(') && snippet.ends_with(')');
                 poly_trait_ref
                     .rewrite_result(context, shape)
-                    .map(|s| if has_paren { format!("({})", s) } else { s })
+                    .map(|s| if has_paren { format!("({s})") } else { s })
             }
             ast::GenericBound::Use(ref args, span) => {
                 overflow::rewrite_with_angle_brackets(context, "use", args.iter(), shape, span)
@@ -657,7 +659,7 @@ impl Rewrite for ast::GenericParam {
 
         if !self.bounds.is_empty() {
             param.push_str(type_bound_colon(context));
-            param.push_str(&self.bounds.rewrite_result(context, shape)?)
+            param.push_str(&self.bounds.rewrite_result(context, shape)?);
         }
         if let ast::GenericParamKind::Type {
             default: Some(ref def),
@@ -689,7 +691,7 @@ impl Rewrite for ast::GenericParam {
                 !last_attr.is_doc_comment(),
             )?;
         } else {
-            if let Some(true) = self.attrs.last().map(|a| a.is_doc_comment()) {
+            if let Some(true) = self.attrs.last().map(ast::Attribute::is_doc_comment) {
                 result.push_str(&shape.indent.to_string_with_newline(context.config));
             } else if has_attrs {
                 result.push(' ');
@@ -710,7 +712,7 @@ impl Rewrite for ast::PolyTraitRef {
         let (binder, shape) = if let Some(lifetime_str) =
             rewrite_bound_params(context, shape, &self.bound_generic_params)
         {
-            let extra_offset = lifetime_str.len() + 6;
+            let extra_offset = lifetime_str.len().plus(6);
             let shape = shape.offset_left(extra_offset, self.span)?;
             (format!("for<{lifetime_str}> "), shape)
         } else {
@@ -744,7 +746,7 @@ impl Rewrite for ast::PolyTraitRef {
             ast::BoundPolarity::Negative(_) => "!",
             ast::BoundPolarity::Maybe(_) => "?",
         };
-        let shape = shape.offset_left(constness.len() + polarity.len(), self.span)?;
+        let shape = shape.offset_left(constness.len().plus(polarity.len()), self.span)?;
 
         let path_str = self.trait_ref.rewrite_result(context, shape)?;
         Ok(format!(
@@ -759,7 +761,7 @@ impl Rewrite for ast::TraitRef {
     }
 
     fn rewrite_result(&self, context: &RewriteContext<'_>, shape: Shape) -> RewriteResult {
-        rewrite_path(context, PathContext::Type, &None, &self.path, shape)
+        rewrite_path(context, PathContext::Type, None, &self.path, shape)
     }
 }
 
@@ -768,6 +770,10 @@ impl Rewrite for ast::Ty {
         self.rewrite_result(context, shape).ok()
     }
 
+    #[expect(
+        clippy::too_many_lines,
+        reason = "the port keeps the functions of the original"
+    )]
     fn rewrite_result(&self, context: &RewriteContext<'_>, shape: Shape) -> RewriteResult {
         if !bug::enter() {
             return Err(RewriteError::Unknown);
@@ -811,7 +817,7 @@ impl Rewrite for ast::Ty {
                 if let Some(ref lifetime) = *lifetime {
                     let lt_budget = shape
                         .width
-                        .checked_sub(2 + mut_len)
+                        .checked_sub(mut_len.plus(2))
                         .max_width_error(shape.width, self.span())?;
                     let lt_str = lifetime.rewrite_result(
                         context,
@@ -894,7 +900,7 @@ impl Rewrite for ast::Ty {
                         .max_width_error(shape.width, self.span())?;
                     return ty
                         .rewrite_result(context, Shape::legacy(budget, shape.indent + 1))
-                        .map(|ty_str| format!("({})", ty_str));
+                        .map(|ty_str| format!("({ty_str})"));
                 }
 
                 if let Some(sh) = shape.sub_width_opt(2)
@@ -922,13 +928,13 @@ impl Rewrite for ast::Ty {
                     .checked_sub(4)
                     .max_width_error(shape.width, self.span())?;
                 ty.rewrite_result(context, Shape::legacy(budget, shape.indent + 1))
-                    .map(|ty_str| format!("[{}]", ty_str))
+                    .map(|ty_str| format!("[{ty_str}]"))
             }
             ast::TyKind::Tup(ref items) => {
                 rewrite_tuple(context, items.iter(), self.span, shape, items.len() == 1)
             }
             ast::TyKind::Path(ref q_self, ref path) => {
-                rewrite_path(context, PathContext::Type, q_self, path, shape)
+                rewrite_path(context, PathContext::Type, q_self.as_deref(), path, shape)
             }
             ast::TyKind::Array(ref ty, ref repeats) => rewrite_pair(
                 &**ty,
@@ -953,7 +959,7 @@ impl Rewrite for ast::Ty {
             ast::TyKind::MacCall(ref mac) => {
                 rewrite_macro(mac, context, shape, MacroPosition::Expression)
             }
-            ast::TyKind::ImplicitSelf => Ok(String::from("")),
+            ast::TyKind::ImplicitSelf => Ok(String::new()),
             ast::TyKind::ImplTrait(ref it) => {
                 if it.is_empty() {
                     return Ok("impl".to_owned());
@@ -970,7 +976,7 @@ impl Rewrite for ast::Ty {
 
                 rw.map(|it_str| {
                     let space = if it_str.is_empty() { "" } else { " " };
-                    format!("impl{}{}", space, it_str)
+                    format!("impl{space}{it_str}")
                 })
             }
             ast::TyKind::CVarArgs => Ok("...".to_owned()),
@@ -985,7 +991,7 @@ impl Rewrite for ast::Ty {
             ast::TyKind::UnsafeBinder(ref binder) => {
                 let mut result = String::new();
                 if binder.generic_params.is_empty() {
-                    result.push_str("unsafe<> ")
+                    result.push_str("unsafe<> ");
                 } else if let Some(ref lifetime_str) =
                     rewrite_bound_params(context, shape, &binder.generic_params)
                 {
@@ -1081,6 +1087,10 @@ fn join_bounds(
     join_bounds_inner(context, shape, items, need_indent, false)
 }
 
+#[expect(
+    clippy::too_many_lines,
+    reason = "the port keeps the functions of the original"
+)]
 fn join_bounds_inner(
     context: &RewriteContext<'_>,
     shape: Shape,
@@ -1099,26 +1109,25 @@ fn join_bounds_inner(
             let segments = &poly_trait_ref.trait_ref.path.segments;
             if segments.len() > 1 {
                 true
+            } else if let Some(args_in) = segments.first().and_then(|segment| segment.args.as_ref())
+            {
+                matches!(
+                    &**args_in,
+                    ast::GenericArgs::AngleBracketed(bracket_args)
+                        if bracket_args.args.len() > 1
+                )
             } else {
-                if let Some(args_in) = segments.first().and_then(|segment| segment.args.as_ref()) {
-                    matches!(
-                        args_in.deref(),
-                        ast::GenericArgs::AngleBracketed(bracket_args)
-                            if bracket_args.args.len() > 1
-                    )
-                } else {
-                    false
-                }
+                false
             }
         }
         ast::GenericBound::Use(args, _) => args.len() > 1,
-        _ => false,
+        ast::GenericBound::Outlives(_) => false,
     };
 
     let result = items.iter().enumerate().try_fold(
         (String::new(), None, false),
         |(strs, prev_trailing_span, prev_extendable), (i, item)| {
-            let trailing_span = if let Some(next_item) = items.get(i + 1) {
+            let trailing_span = if let Some(next_item) = items.get(i.plus(1)) {
                 let hi = context
                     .snippet_provider
                     .span_before(mk_sp(next_item.span().lo(), item.span().hi()), "+");
@@ -1229,8 +1238,8 @@ fn join_bounds_inner(
     }
 }
 
-pub(crate) fn opaque_ty(ty: &Option<Box<ast::Ty>>) -> Option<&ast::GenericBounds> {
-    ty.as_ref().and_then(|t| match &t.kind {
+pub(crate) fn opaque_ty(ty: Option<&ast::Ty>) -> Option<&ast::GenericBounds> {
+    ty.and_then(|t| match &t.kind {
         ast::TyKind::ImplTrait(bounds) => Some(bounds),
         _ => None,
     })

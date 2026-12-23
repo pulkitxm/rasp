@@ -2,7 +2,9 @@ use crate::bug;
 use crate::bug::Cut;
 use crate::comment::{CodeCharKind, CommentCodeSlices, is_last_comment_block, rewrite_comment};
 use crate::config::StyleEdition;
+use crate::count::Count;
 use crate::shape::{Indent, Shape};
+use crate::source_map::SnippetProvider;
 use crate::syntax::span::{BytePos, Span};
 use crate::utils::{count_newlines, last_line_width, mk_sp};
 use crate::visitor::FmtVisitor;
@@ -12,7 +14,7 @@ struct SnippetStatus {
     last_wspace: Option<usize>,
 }
 
-impl<'a> FmtVisitor<'a> {
+impl FmtVisitor<'_> {
     fn output_at_start(&self) -> bool {
         self.buffer.is_empty()
     }
@@ -24,15 +26,15 @@ impl<'a> FmtVisitor<'a> {
             self.last_pos = end;
             return;
         }
-        self.format_missing_inner(end, |this, last_snippet, _| this.push_str(last_snippet))
+        self.format_missing_inner(end, |this, last_snippet, _| this.push_str(last_snippet));
     }
 
     pub(crate) fn format_missing_with_indent(&mut self, end: BytePos) {
-        self.format_missing_indent(end, true)
+        self.format_missing_indent(end, true);
     }
 
     pub(crate) fn format_missing_no_indent(&mut self, end: BytePos) {
-        self.format_missing_indent(end, false)
+        self.format_missing_indent(end, false);
     }
 
     fn format_missing_indent(&mut self, end: BytePos, should_indent: bool) {
@@ -46,7 +48,7 @@ impl<'a> FmtVisitor<'a> {
                 let indent = this.block_indent.to_string(config);
                 this.push_str(&indent);
             }
-        })
+        });
     }
 
     fn format_missing_inner<F: Fn(&mut FmtVisitor<'_>, &str, &str)>(
@@ -89,17 +91,17 @@ impl<'a> FmtVisitor<'a> {
         let newline_upper_bound = self.config.blank_lines_upper_bound().saturating_add(1);
         let newline_lower_bound = self.config.blank_lines_lower_bound().saturating_add(1);
 
-        if newline_count + offset > newline_upper_bound {
+        if newline_count.plus(offset) > newline_upper_bound {
             if offset >= newline_upper_bound {
                 newline_count = 0;
             } else {
-                newline_count = newline_upper_bound - offset;
+                newline_count = newline_upper_bound.minus(offset);
             }
-        } else if newline_count + offset < newline_lower_bound {
+        } else if newline_count.plus(offset) < newline_lower_bound {
             if offset >= newline_lower_bound {
                 newline_count = 0;
             } else {
-                newline_count = newline_lower_bound - offset;
+                newline_count = newline_lower_bound.minus(offset);
             }
         }
 
@@ -121,14 +123,14 @@ impl<'a> FmtVisitor<'a> {
             let newline_count = count_newlines(subslice);
             if CodeCharKind::Comment == kind {
                 let before = mk_sp(
-                    self.snippet_provider.start_pos(),
+                    SnippetProvider::start_pos(),
                     span.lo() + BytePos::from_usize(offset),
                 );
                 let before = self.snippet(before);
                 self.process_comment(&mut status, snippet, before, offset, subslice);
             } else if subslice.trim().is_empty() && newline_count > 0 {
                 self.push_vertical_spaces(newline_count);
-                status.line_start = offset + subslice.len()
+                status.line_start = offset.plus(subslice.len());
             } else {
                 self.process_missing_code(&mut status, snippet, subslice, offset);
             }
@@ -182,7 +184,7 @@ impl<'a> FmtVisitor<'a> {
                 None => {
                     self.push_str(subslice);
                 }
-                Some(offset) if offset + 1 == subslice.len() => {
+                Some(offset) if offset.plus(1) == subslice.len() => {
                     self.push_str(subslice.cut(..offset));
                 }
                 Some(offset) => {
@@ -190,7 +192,7 @@ impl<'a> FmtVisitor<'a> {
                     self.push_str(first_line);
                     self.push_str(&comment_indent.to_string_with_newline(self.config));
 
-                    let other_lines = subslice.cut(offset + 1..);
+                    let other_lines = subslice.cut(offset.plus(1)..);
                     let comment_str =
                         rewrite_comment(other_lines, false, comment_shape, self.config)
                             .unwrap_or_else(|_| String::from(other_lines));
@@ -204,7 +206,7 @@ impl<'a> FmtVisitor<'a> {
         }
 
         status.last_wspace = None;
-        status.line_start = offset + subslice.len();
+        status.line_start = offset.plus(subslice.len());
 
         if status.line_start <= snippet.len() {
             match snippet
@@ -212,7 +214,7 @@ impl<'a> FmtVisitor<'a> {
                 .chars()
                 .find(|c| !(*c == ' ' || *c == '\t'))
             {
-                Some('\n') | Some('\r') => {
+                Some('\n' | '\r') => {
                     if !is_last_comment_block(subslice) {
                         self.push_str("\n");
                     }
@@ -230,7 +232,7 @@ impl<'a> FmtVisitor<'a> {
         offset: usize,
     ) {
         for (mut i, c) in subslice.char_indices() {
-            i += offset;
+            i = i.plus(offset);
 
             if c == '\n' {
                 if let Some(lw) = status.last_wspace {
@@ -241,7 +243,7 @@ impl<'a> FmtVisitor<'a> {
                     self.push_str(snippet.cut(status.line_start..=i));
                 }
 
-                status.line_start = i + 1;
+                status.line_start = i.plus(1);
             } else if c.is_whitespace() && status.last_wspace.is_none() {
                 status.last_wspace = Some(i);
             } else {
@@ -249,8 +251,8 @@ impl<'a> FmtVisitor<'a> {
             }
         }
 
-        let mut remaining = snippet.cut(status.line_start..subslice.len() + offset);
-        status.line_start = subslice.len() + offset;
+        let mut remaining = snippet.cut(status.line_start..subslice.len().plus(offset));
+        status.line_start = subslice.len().plus(offset);
 
         remaining = remaining.trim();
         if !remaining.is_empty() {

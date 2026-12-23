@@ -1,3 +1,4 @@
+use crate::count::Count;
 use std::borrow::Cow;
 use std::cmp::{Ordering, max, min};
 
@@ -10,7 +11,7 @@ use crate::comment::{
     FindUncommented, combine_strs_with_missing_comments, contains_comment, is_last_comment_block,
     recover_comment_removed, recover_missing_comment_in_span, rewrite_missing_comment,
 };
-use crate::config::options::*;
+use crate::config::options::{DefinitiveListTactic, ListTactic, SeparatorTactic};
 use crate::config::{BraceStyle, Config, IndentStyle, StyleEdition};
 use crate::expr::{
     RhsAssignKind, RhsTactics, is_empty_block, is_simple_block_stmt, rewrite_assign_rhs,
@@ -27,7 +28,14 @@ use crate::shape::{Indent, Shape};
 use crate::spanned::Spanned;
 use crate::stmt::Stmt;
 use crate::types::opaque_ty;
-use crate::utils::*;
+use crate::utils::{
+    colon_spaces, contains_skip, first_line_contains_single_line_comment, first_line_width,
+    format_auto, format_constness, format_coro, format_defaultness, format_extern,
+    format_impl_restriction, format_mut_restriction, format_mutability, format_pinned_mutability,
+    format_safety, format_visibility, inner_attributes, is_attributes_extendable, is_single_line,
+    last_line_contains_single_line_comment, last_line_used_width, last_line_width, mk_sp,
+    rewrite_ident, starts_with_newline, trimmed_last_line_width,
+};
 use crate::vertical::rewrite_with_alignment;
 use crate::visitor::FmtVisitor;
 
@@ -70,7 +78,7 @@ impl Rewrite for ast::Local {
                 false,
             )?
         };
-        let let_kw_offset = result.len() - let_.len();
+        let let_kw_offset = result.len().minus(let_.len());
 
         let pat_shape = shape.offset_left(let_.len(), self.span())?;
         let pat_shape = pat_shape.sub_width(1, self.span())?;
@@ -89,7 +97,7 @@ impl Rewrite for ast::Local {
                     shape
                 }
                 .offset_left(
-                    last_line_width(&result, context.config.tab_spaces()) + separator.len(),
+                    last_line_width(&result, context.config.tab_spaces()).plus(separator.len()),
                     self.span(),
                 )?
                 .sub_width(2, self.span())?;
@@ -116,7 +124,7 @@ impl Rewrite for ast::Local {
                 context,
                 result,
                 init,
-                &RhsAssignKind::Expr(&init.kind, init.span),
+                &RhsAssignKind::Expr,
                 nested_shape,
             )?;
 
@@ -158,14 +166,14 @@ impl Rewrite for ast::Local {
                     rewrite_let_else_block(block, allow_single_line, context, shape)?;
 
                 let single_line_else = !rw_else_block.contains('\n');
-                let else_block_exceeds_width = rw_else_block.len() + 1 > available_space;
+                let else_block_exceeds_width = rw_else_block.len().plus(1) > available_space;
 
                 if allow_single_line && single_line_else && else_block_exceeds_width {
                     rw_else_block = rewrite_let_else_block(block, false, context, shape)?;
                 }
 
                 result.push_str(&rw_else_block);
-            };
+            }
         }
 
         result.push(';');
@@ -212,12 +220,10 @@ fn allow_single_line_let_else_block(result: &str, block: &ast::Block) -> bool {
     false
 }
 
-#[allow(dead_code)]
 #[derive(Debug)]
 struct Item<'a> {
     safety: ast::Safety,
     abi: Cow<'static, str>,
-    vis: Option<&'a ast::Visibility>,
     body: Vec<BodyElement<'a>>,
     span: Span,
 }
@@ -230,7 +236,6 @@ impl<'a> Item<'a> {
                 ast::Extern::from_abi(fm.abi, DUMMY_SP),
                 config.force_explicit_abi(),
             ),
-            vis: None,
             body: fm
                 .items
                 .iter()
@@ -301,7 +306,7 @@ impl<'a> FnSig<'a> {
     }
 }
 
-impl<'a> FmtVisitor<'a> {
+impl FmtVisitor<'_> {
     fn format_item(&mut self, item: &Item<'_>) {
         self.buffer.push_str(format_safety(item.safety));
         self.buffer.push_str(&item.abi);
@@ -314,7 +319,7 @@ impl<'a> FmtVisitor<'a> {
 
         self.push_str("{");
         if !item.body.is_empty() || contains_comment(snippet.cut(brace_pos..)) {
-            self.last_pos = item.span.lo() + BytePos(brace_pos as u32 + 1);
+            self.last_pos = item.span.lo() + BytePos::from_usize(brace_pos) + BytePos(1);
             self.block_indent = self.block_indent.block_indent(self.config);
 
             if !item.body.is_empty() {
@@ -358,7 +363,7 @@ impl<'a> FmtVisitor<'a> {
     pub(crate) fn rewrite_fn_before_block(
         &mut self,
         indent: Indent,
-        ident: Ident,
+        name: Ident,
         fn_sig: &FnSig<'_>,
         span: Span,
     ) -> Option<(String, FnBraceStyle)> {
@@ -366,13 +371,13 @@ impl<'a> FmtVisitor<'a> {
 
         let mut fn_brace_style = newline_for_brace(self.config, &fn_sig.generics.where_clause);
         let (result, _, force_newline_brace) =
-            rewrite_fn_base(&context, indent, ident, fn_sig, span, fn_brace_style).ok()?;
+            rewrite_fn_base(&context, indent, name, fn_sig, span, fn_brace_style).ok()?;
 
         if self.config.brace_style() == BraceStyle::AlwaysNextLine
             || force_newline_brace
-            || last_line_width(&result, context.config.tab_spaces()) + 2 > self.shape().width
+            || last_line_width(&result, context.config.tab_spaces()).plus(2) > self.shape().width
         {
-            fn_brace_style = FnBraceStyle::NextLine
+            fn_brace_style = FnBraceStyle::NextLine;
         }
 
         Some((result, fn_brace_style))
@@ -381,7 +386,7 @@ impl<'a> FmtVisitor<'a> {
     pub(crate) fn rewrite_required_fn(
         &mut self,
         indent: Indent,
-        ident: Ident,
+        name: Ident,
         sig: &ast::FnSig,
         vis: &ast::Visibility,
         generics: &ast::Generics,
@@ -394,7 +399,7 @@ impl<'a> FmtVisitor<'a> {
         let (mut result, ends_with_comment, _) = rewrite_fn_base(
             &context,
             indent,
-            ident,
+            name,
             &FnSig::from_method_sig(sig, generics, vis, defaultness),
             span,
             FnBraceStyle::None,
@@ -423,7 +428,7 @@ impl<'a> FmtVisitor<'a> {
 
         if self.config.empty_item_single_line()
             && is_empty_block(&context, block, None)
-            && self.block_indent.width() + fn_str.len() + 3 <= self.config.max_width()
+            && self.block_indent.width().plus(fn_str.len()).plus(3) <= self.config.max_width()
             && !last_line_contains_single_line_comment(fn_str)
         {
             return Some(format!("{fn_str} {{}}"));
@@ -436,7 +441,12 @@ impl<'a> FmtVisitor<'a> {
         let res = Stmt::from_ast_node(block.stmts.first()?, true)
             .rewrite(&self.get_context(), self.shape())?;
 
-        let width = self.block_indent.width() + fn_str.len() + res.len() + 5;
+        let width = self
+            .block_indent
+            .width()
+            .plus(fn_str.len())
+            .plus(res.len())
+            .plus(5);
         if !res.contains('\n') && width <= self.config.max_width() {
             Some(format!("{fn_str} {{ {res} }}"))
         } else {
@@ -473,7 +483,7 @@ impl<'a> FmtVisitor<'a> {
             bug::report();
             0
         });
-        let body_start = span.lo() + BytePos(brace_pos as u32 + 1);
+        let body_start = span.lo() + BytePos::from_usize(brace_pos) + BytePos(1);
         let generics_str = format_generics(
             &self.get_context(),
             generics,
@@ -625,7 +635,7 @@ impl<'a> FmtVisitor<'a> {
                 lhs,
                 ex,
                 shape,
-                &RhsAssignKind::Expr(&ex.kind, ex.span),
+                &RhsAssignKind::Expr,
                 RhsTactics::AllowOverflow,
             )
             .ok()?
@@ -640,9 +650,11 @@ impl<'a> FmtVisitor<'a> {
     fn visit_impl_items(&mut self, items: &[Box<ast::AssocItem>]) {
         if self.get_context().config.reorder_impl_items() {
             type TyOpt = Option<Box<ast::Ty>>;
-            use crate::syntax::ast::AssocItemKind::*;
-            let is_type = |ty: &TyOpt| opaque_ty(ty).is_none();
-            let is_opaque = |ty: &TyOpt| opaque_ty(ty).is_some();
+            use crate::syntax::ast::AssocItemKind::{
+                Const, Delegation, DelegationMac, Fn, MacCall, Type,
+            };
+            let is_type = |ty: &TyOpt| opaque_ty(ty.as_deref()).is_none();
+            let is_opaque = |ty: &TyOpt| opaque_ty(ty.as_deref()).is_some();
             let both_type = |l: &TyOpt, r: &TyOpt| is_type(l) && is_type(r);
             let both_opaque = |l: &TyOpt, r: &TyOpt| is_opaque(l) && is_opaque(r);
             let need_empty_line = |a: &ast::AssocItemKind, b: &ast::AssocItemKind| match (a, b) {
@@ -688,8 +700,8 @@ impl<'a> FmtVisitor<'a> {
                 (_, Const(..)) => Ordering::Greater,
                 (MacCall(..), _) => Ordering::Less,
                 (_, MacCall(..)) => Ordering::Greater,
-                (Delegation(..), _) | (DelegationMac(..), _) => Ordering::Less,
-                (_, Delegation(..)) | (_, DelegationMac(..)) => Ordering::Greater,
+                (Delegation(..) | DelegationMac(..), _) => Ordering::Less,
+                (_, Delegation(..) | DelegationMac(..)) => Ordering::Greater,
             });
             let mut prev_kind = None;
             for (buf, item) in buffer {
@@ -737,7 +749,7 @@ pub(crate) fn format_impl(
 
     let mut option = WhereClauseOption::snuggled(&ref_and_type, context.config.tab_spaces());
     let snippet = context.snippet(item.span);
-    let open_pos = snippet.find_uncommented("{").unknown_error()? + 1;
+    let open_pos = snippet.find_uncommented("{").unknown_error()?.plus(1);
     if !contains_comment(snippet.cut(open_pos..))
         && items.is_empty()
         && generics.where_clause.predicates.len() == 1
@@ -784,7 +796,7 @@ pub(crate) fn format_impl(
             result.push(',');
         }
         if where_clause_str.contains('\n') || last_line_contains_single_line_comment(&result) {
-            result.push_str(&format!("{sep}{{{sep}}}"));
+            result.extend([&sep, "{", &sep, "}"]);
         } else {
             result.push_str(" {}");
         }
@@ -799,10 +811,10 @@ pub(crate) fn format_impl(
         BraceStyle::AlwaysNextLine => result.push_str(&sep),
         BraceStyle::PreferSameLine => result.push(' '),
         BraceStyle::SameLineWhere => {
-            if !where_clause_str.is_empty() {
-                result.push_str(&sep);
-            } else {
+            if where_clause_str.is_empty() {
                 result.push(' ');
+            } else {
+                result.push_str(&sep);
             }
         }
     }
@@ -810,13 +822,13 @@ pub(crate) fn format_impl(
     result.push('{');
     let lo = max(self_ty.span.hi(), generics.where_clause.span.hi());
     let snippet = context.snippet(mk_sp(lo, item.span.hi()));
-    let open_pos = snippet.find_uncommented("{").unknown_error()? + 1;
+    let open_pos = snippet.find_uncommented("{").unknown_error()?.plus(1);
 
     if !items.is_empty() || contains_comment(snippet.cut(open_pos..)) {
         let mut visitor = FmtVisitor::from_context(context);
         let item_indent = offset.block_only().block_indent(context.config);
         visitor.block_indent = item_indent;
-        visitor.last_pos = lo + BytePos(open_pos as u32);
+        visitor.last_pos = lo + BytePos::from_usize(open_pos);
 
         visitor.visit_attrs(&item.attrs, ast::AttrStyle::Inner);
         visitor.visit_impl_items(items);
@@ -846,12 +858,12 @@ fn is_impl_single_line(
     item: &ast::Item,
 ) -> Result<bool, RewriteError> {
     let snippet = context.snippet(item.span);
-    let open_pos = snippet.find_uncommented("{").unknown_error()? + 1;
+    let open_pos = snippet.find_uncommented("{").unknown_error()?.plus(1);
 
     Ok(context.config.empty_item_single_line()
         && items.is_empty()
         && !result.contains('\n')
-        && result.len() + where_clause_str.len() <= context.config.max_width()
+        && result.len().plus(where_clause_str.len()) <= context.config.max_width()
         && !contains_comment(snippet.cut(open_pos..)))
 }
 
@@ -927,9 +939,9 @@ fn format_impl_ref_and_type(
         0
     };
     let used_space = last_line_width(&result, context.config.tab_spaces())
-        + trait_ref_overhead
-        + curly_brace_overhead;
-    let budget = context.budget(used_space + 1);
+        .plus(trait_ref_overhead)
+        .plus(curly_brace_overhead);
+    let budget = context.budget(used_space.plus(1));
     if let Some(self_ty_str) = self_ty.rewrite(context, Shape::legacy(budget, offset))
         && !self_ty_str.contains('\n')
     {
@@ -964,7 +976,7 @@ fn rewrite_trait_ref(
     polarity_str: &str,
     result_len: usize,
 ) -> RewriteResult {
-    let used_space = 1 + polarity_str.len() + result_len;
+    let used_space = polarity_str.len().plus(1).plus(result_len);
     let shape = Shape::indented(offset + used_space, context.config);
     if let Ok(trait_ref_str) = trait_ref.rewrite_result(context, shape)
         && !trait_ref_str.contains('\n')
@@ -1026,7 +1038,7 @@ impl<'a> StructParts<'a> {
 }
 
 fn enum_variant_span(variant: &ast::Variant, context: &RewriteContext<'_>) -> Span {
-    use ast::VariantData::*;
+    use ast::VariantData::{Struct, Tuple, Unit};
     if let Some(ref anon_const) = variant.disr_expr {
         let span_before_consts = variant.span.until(anon_const.value.span);
         let hi = match &variant.data {
@@ -1061,6 +1073,10 @@ fn format_struct(
     }
 }
 
+#[expect(
+    clippy::too_many_lines,
+    reason = "the port keeps the functions of the original"
+)]
 pub(crate) fn format_trait(
     context: &RewriteContext<'_>,
     item: &ast::Item,
@@ -1114,7 +1130,30 @@ pub(crate) fn format_trait(
         )?;
     }
 
-    if !generics.where_clause.predicates.is_empty() {
+    if generics.where_clause.predicates.is_empty() {
+        let item_snippet = context.snippet(item.span);
+        if let Some(lo) = item_snippet.find('/') {
+            let comment_hi = if generics.params.is_empty() {
+                body_lo - BytePos(1)
+            } else {
+                generics.span.lo() - BytePos(1)
+            };
+            let comment_lo = item.span.lo() + BytePos::from_usize(lo);
+            if comment_lo < comment_hi {
+                match recover_missing_comment_in_span(
+                    mk_sp(comment_lo, comment_hi),
+                    Shape::indented(offset, context.config),
+                    context,
+                    last_line_width(&result, context.config.tab_spaces()),
+                ) {
+                    Ok(ref missing_comment) if !missing_comment.is_empty() => {
+                        result.push_str(missing_comment);
+                    }
+                    _ => (),
+                }
+            }
+        }
+    } else {
         let where_on_new_line = context.config.indent_style() != IndentStyle::Block;
 
         let where_budget = context.budget(last_line_width(&result, context.config.tab_spaces()));
@@ -1136,11 +1175,13 @@ pub(crate) fn format_trait(
 
         if !where_clause_str.contains('\n')
             && last_line_width(&result, context.config.tab_spaces())
-                + where_clause_str.len()
-                + offset.width()
+                .plus(where_clause_str.len())
+                .plus(offset.width())
                 > context.config.comment_width()
         {
-            let width = (offset.block_indent + context.config.tab_spaces())
+            let width = offset
+                .block_indent
+                .plus(context.config.tab_spaces())
                 .checked_sub(1)
                 .unwrap_or_else(|| {
                     bug::report();
@@ -1150,38 +1191,15 @@ pub(crate) fn format_trait(
             result.push_str(&where_indent.to_string_with_newline(context.config));
         }
         result.push_str(&where_clause_str);
-    } else {
-        let item_snippet = context.snippet(item.span);
-        if let Some(lo) = item_snippet.find('/') {
-            let comment_hi = if !generics.params.is_empty() {
-                generics.span.lo() - BytePos(1)
-            } else {
-                body_lo - BytePos(1)
-            };
-            let comment_lo = item.span.lo() + BytePos(lo as u32);
-            if comment_lo < comment_hi {
-                match recover_missing_comment_in_span(
-                    mk_sp(comment_lo, comment_hi),
-                    Shape::indented(offset, context.config),
-                    context,
-                    last_line_width(&result, context.config.tab_spaces()),
-                ) {
-                    Ok(ref missing_comment) if !missing_comment.is_empty() => {
-                        result.push_str(missing_comment);
-                    }
-                    _ => (),
-                }
-            }
-        }
     }
 
     let block_span = mk_sp(generics.where_clause.span.hi(), item.span.hi());
     let snippet = context.snippet(block_span);
-    let open_pos = snippet.find_uncommented("{").unknown_error()? + 1;
+    let open_pos = snippet.find_uncommented("{").unknown_error()?.plus(1);
 
     match context.config.brace_style() {
         _ if last_line_contains_single_line_comment(&result)
-            || last_line_width(&result, context.config.tab_spaces()) + 2
+            || last_line_width(&result, context.config.tab_spaces()).plus(2)
                 > context.budget(offset.width()) =>
         {
             result.push_str(&offset.to_string_with_newline(context.config));
@@ -1215,7 +1233,7 @@ pub(crate) fn format_trait(
     if !items.is_empty() || contains_comment(snippet.cut(open_pos..)) {
         let mut visitor = FmtVisitor::from_context(context);
         visitor.block_indent = offset.block_only().block_indent(context.config);
-        visitor.last_pos = block_span.lo() + BytePos(open_pos as u32);
+        visitor.last_pos = block_span.lo() + BytePos::from_usize(open_pos);
 
         for item in items {
             visitor.visit_trait_item(item);
@@ -1241,7 +1259,7 @@ pub(crate) struct TraitAliasBounds<'a> {
     generics: &'a ast::Generics,
 }
 
-impl<'a> Rewrite for TraitAliasBounds<'a> {
+impl Rewrite for TraitAliasBounds<'_> {
     fn rewrite(&self, context: &RewriteContext<'_>, shape: Shape) -> Option<String> {
         self.rewrite_result(context, shape).ok()
     }
@@ -1266,7 +1284,7 @@ impl<'a> Rewrite for TraitAliasBounds<'a> {
 
         let fits_single_line = !generic_bounds_str.contains('\n')
             && !where_str.contains('\n')
-            && generic_bounds_str.len() + where_str.len() < shape.width;
+            && generic_bounds_str.len().plus(where_str.len()) < shape.width;
         let space = if generic_bounds_str.is_empty() || where_str.is_empty() {
             Cow::from("")
         } else if fits_single_line {
@@ -1350,8 +1368,8 @@ pub(crate) fn format_struct_struct(
         context.snippet_provider.span_after(span, "{")
     };
 
-    let generics_str = match struct_parts.generics {
-        Some(g) => format_generics(
+    let generics_str = if let Some(g) = struct_parts.generics {
+        format_generics(
             context,
             g,
             context.config.brace_style(),
@@ -1363,20 +1381,19 @@ pub(crate) fn format_struct_struct(
             offset,
             mk_sp(header_hi, body_lo),
             last_line_width(&result, context.config.tab_spaces()),
-        )?,
-        None => {
-            let overhead = if fields.is_empty() { 3 } else { 2 };
-            if (context.config.brace_style() == BraceStyle::AlwaysNextLine && !fields.is_empty())
-                || context.config.max_width() < overhead + result.len()
-            {
-                format!("\n{}{{", offset.block_only().to_string(context.config))
-            } else {
-                " {".to_owned()
-            }
+        )?
+    } else {
+        let overhead = if fields.is_empty() { 3 } else { 2 };
+        if (context.config.brace_style() == BraceStyle::AlwaysNextLine && !fields.is_empty())
+            || context.config.max_width() < overhead.plus(result.len())
+        {
+            format!("\n{}{{", offset.block_only().to_string(context.config))
+        } else {
+            " {".to_owned()
         }
     };
-    let overhead = if fields.is_empty() { 1 } else { 0 };
-    let total_width = result.len() + generics_str.len() + overhead;
+    let overhead = usize::from(fields.is_empty());
+    let total_width = result.len().plus(generics_str.len()).plus(overhead);
     if !generics_str.is_empty()
         && !generics_str.contains('\n')
         && total_width > context.config.max_width()
@@ -1394,7 +1411,7 @@ pub(crate) fn format_struct_struct(
         return Some(result);
     }
 
-    let one_line_budget = context.budget(result.len() + 3 + offset.width());
+    let one_line_budget = context.budget(result.len().plus(3).plus(offset.width()));
     let one_line_budget =
         one_line_width.map_or(0, |one_line_width| min(one_line_width, one_line_budget));
 
@@ -1440,9 +1457,10 @@ pub(crate) fn format_empty_struct_or_tuple(
     opener: &str,
     closer: &str,
 ) {
-    let used_width = last_line_used_width(result, offset.width(), context.config.tab_spaces()) + 3;
+    let used_width =
+        last_line_used_width(result, offset.width(), context.config.tab_spaces()).plus(3);
     if used_width > context.config.max_width() {
-        result.push_str(&offset.to_string_with_newline(context.config))
+        result.push_str(&offset.to_string_with_newline(context.config));
     }
     result.push_str(opener);
 
@@ -1522,7 +1540,7 @@ fn format_tuple_struct(
             )
             .ok()?
         }
-        None => "".to_owned(),
+        None => String::new(),
     };
 
     if fields.is_empty() {
@@ -1553,7 +1571,11 @@ fn format_tuple_struct(
     if !where_clause_str.is_empty()
         && !where_clause_str.contains('\n')
         && (result.contains('\n')
-            || offset.block_indent + result.len() + where_clause_str.len() + 1
+            || offset
+                .block_indent
+                .plus(result.len())
+                .plus(where_clause_str.len())
+                .plus(1)
                 > context.config.max_width())
     {
         let alignment = context
@@ -1589,15 +1611,15 @@ struct TyAliasRewriteInfo<'c, 'g>(
     Span,
 );
 
-pub(crate) fn rewrite_type_alias<'a>(
+pub(crate) fn rewrite_type_alias(
     ty_alias_kind: &ast::TyAlias,
     vis: &ast::Visibility,
-    context: &RewriteContext<'a>,
+    context: &RewriteContext<'_>,
     indent: Indent,
     visitor_kind: ItemVisitorKind,
     span: Span,
 ) -> RewriteResult {
-    use ItemVisitorKind::*;
+    use ItemVisitorKind::{AssocImplItem, AssocTraitItem, ForeignItem, Item};
 
     let ast::TyAlias {
         defaultness,
@@ -1612,7 +1634,7 @@ pub(crate) fn rewrite_type_alias<'a>(
         .as_ref()
         .map_or(generics.where_clause.span.hi(), |ty| ty.span.hi());
     let rw_info = &TyAliasRewriteInfo(context, indent, generics, after_where_clause, ident, span);
-    let op_ty = opaque_ty(ty);
+    let op_ty = opaque_ty(ty.as_deref());
     match (visitor_kind, &op_ty) {
         (Item | AssocTraitItem | ForeignItem, Some(op_bounds)) => {
             let op = OpaqueType { bounds: op_bounds };
@@ -1648,16 +1670,14 @@ fn rewrite_ty<R: Rewrite>(
     defaultness: ast::Defaultness,
 ) -> RewriteResult {
     let mut result = String::with_capacity(128);
-    let TyAliasRewriteInfo(context, indent, generics, after_where_clause, ident, span) = *rw_info;
-    result.push_str(&format!(
-        "{}{}type ",
-        format_visibility(context, vis),
-        format_defaultness(defaultness)
-    ));
-    let ident_str = rewrite_ident(context, ident);
+    let TyAliasRewriteInfo(context, indent, generics, after_where_clause, name, span) = *rw_info;
+    result.push_str(&format_visibility(context, vis));
+    result.push_str(format_defaultness(defaultness));
+    result.push_str("type ");
+    let ident_str = rewrite_ident(context, name);
 
     if generics.params.is_empty() {
-        result.push_str(ident_str)
+        result.push_str(ident_str);
     } else {
         let g_shape = Shape::indented(indent, context.config);
         let g_shape = g_shape
@@ -1671,10 +1691,10 @@ fn rewrite_ty<R: Rewrite>(
         && !bounds.is_empty()
     {
         let shape = Shape::indented(indent, context.config);
-        let shape = shape.offset_left(result.len() + 2, span)?;
+        let shape = shape.offset_left(result.len().plus(2), span)?;
         let type_bounds = bounds
             .rewrite_result(context, shape)
-            .map(|s| format!(": {}", s))?;
+            .map(|s| format!(": {s}"))?;
         result.push_str(&type_bounds);
     }
 
@@ -1716,11 +1736,11 @@ fn rewrite_ty<R: Rewrite>(
 
         let lhs = match comment_span {
             Some(comment_span) if contains_comment(context.snippet(comment_span)) => {
-                let comment_shape = if !generics.where_clause.predicates.is_empty() {
-                    Shape::indented(indent, context.config)
-                } else {
+                let comment_shape = if generics.where_clause.predicates.is_empty() {
                     let shape = Shape::indented(indent, context.config);
                     shape.block_left(context.config.tab_spaces(), span)?
+                } else {
+                    Shape::indented(indent, context.config)
                 };
 
                 combine_strs_with_missing_comments(
@@ -1776,7 +1796,7 @@ fn type_annotation_spacing(config: &Config) -> (&str, &str) {
 pub(crate) fn rewrite_struct_field_prefix(
     context: &RewriteContext<'_>,
     field: &ast::FieldDef,
-) -> RewriteResult {
+) -> String {
     let vis = format_visibility(context, &field.vis);
     let mut_restriction = field
         .mut_restriction()
@@ -1785,14 +1805,14 @@ pub(crate) fn rewrite_struct_field_prefix(
         });
     let safety = format_safety(field.safety());
     let type_annotation_spacing = type_annotation_spacing(context.config);
-    Ok(match field.ident {
+    match field.ident {
         Some(name) => format!(
             "{vis}{mut_restriction}{safety}{}{}:",
             rewrite_ident(context, name),
             type_annotation_spacing.0
         ),
         None => format!("{vis}{mut_restriction}{safety}"),
-    })
+    }
 }
 
 impl Rewrite for ast::FieldDef {
@@ -1820,7 +1840,7 @@ pub(crate) fn rewrite_struct_field(
     }
 
     let type_annotation_spacing = type_annotation_spacing(context.config);
-    let prefix = rewrite_struct_field_prefix(context, field)?;
+    let prefix = rewrite_struct_field_prefix(context, field);
 
     let attrs_str = field.attrs.rewrite_result(context, shape)?;
     let attrs_extendable = field.ident.is_none() && is_attributes_extendable(&attrs_str);
@@ -1852,7 +1872,7 @@ pub(crate) fn rewrite_struct_field(
     }
 
     let orig_ty = shape
-        .offset_left_opt(overhead + spacing.len())
+        .offset_left_opt(overhead.plus(spacing.len()))
         .and_then(|ty_shape| field.ty.rewrite_result(context, ty_shape).ok());
 
     if let Some(ref ty) = orig_ty
@@ -1941,7 +1961,7 @@ fn rewrite_static(
                 offset.block_indent,
             )
         })
-        .map_or("".into(), |x| x.to_string());
+        .map_or(String::new(), |x| x.clone());
     let colon = colon_spaces(context.config);
     let mut prefix = format!(
         "{}{}{}{} {}{}{}{}",
@@ -1956,22 +1976,21 @@ fn rewrite_static(
     );
 
     let ty_shape = Shape::indented(offset.block_only(), context.config)
-        .offset_left_opt(last_line_width(&prefix, context.config.tab_spaces()) + 2)?;
-    let ty_str = match static_parts.ty.rewrite(context, ty_shape) {
-        Some(ty_str) => ty_str,
-        None => {
-            if prefix.ends_with(' ') {
-                prefix.pop();
-            }
-            let nested_indent = offset.block_indent(context.config);
-            let nested_shape = Shape::indented(nested_indent, context.config);
-            let ty_str = static_parts.ty.rewrite(context, nested_shape)?;
-            format!(
-                "{}{}",
-                nested_indent.to_string_with_newline(context.config),
-                ty_str
-            )
+        .offset_left_opt(last_line_width(&prefix, context.config.tab_spaces()).plus(2))?;
+    let ty_str = if let Some(ty_str) = static_parts.ty.rewrite(context, ty_shape) {
+        ty_str
+    } else {
+        if prefix.ends_with(' ') {
+            prefix.pop();
         }
+        let nested_indent = offset.block_indent(context.config);
+        let nested_shape = Shape::indented(nested_indent, context.config);
+        let ty_str = static_parts.ty.rewrite(context, nested_shape)?;
+        format!(
+            "{}{}",
+            nested_indent.to_string_with_newline(context.config),
+            ty_str
+        )
     };
 
     if let Some(expr) = static_parts.expr_opt {
@@ -1981,13 +2000,13 @@ fn rewrite_static(
 
         let lhs = format!("{prefix}{ty_str} =");
 
-        let remaining_width = context.budget(offset.block_indent + 1);
+        let remaining_width = context.budget(offset.block_indent.plus(1));
         rewrite_assign_rhs_with_comments(
             context,
             &lhs,
             expr,
             Shape::legacy(remaining_width, offset.block_only()),
-            &RhsAssignKind::Expr(&expr.kind, expr.span),
+            &RhsAssignKind::Expr,
             RhsTactics::Default,
             comments_span,
             true,
@@ -2004,12 +2023,12 @@ struct OpaqueType<'a> {
     bounds: &'a ast::GenericBounds,
 }
 
-impl<'a> Rewrite for OpaqueType<'a> {
+impl Rewrite for OpaqueType<'_> {
     fn rewrite(&self, context: &RewriteContext<'_>, shape: Shape) -> Option<String> {
         let shape = shape.offset_left_opt(5)?;
         self.bounds
             .rewrite(context, shape)
-            .map(|s| format!("impl {}", s))
+            .map(|s| format!("impl {s}"))
     }
 }
 
@@ -2035,13 +2054,12 @@ impl Rewrite for ast::FnRetTy {
                             context,
                             Shape::legacy(inner_width, shape.indent + arrow_width),
                         )
-                        .map(|r| format!("-> {}", r));
+                        .map(|r| format!("-> {r}"));
                 }
 
                 let shape = shape.offset_left(arrow_width, self.span())?;
 
-                ty.rewrite_result(context, shape)
-                    .map(|s| format!("-> {}", s))
+                ty.rewrite_result(context, shape).map(|s| format!("-> {s}"))
             }
         }
     }
@@ -2078,11 +2096,11 @@ fn get_missing_param_comments(
     let comment_before_colon = rewrite_missing_comment(span_before_colon, shape, context)
         .ok()
         .filter(|comment| !comment.is_empty())
-        .map_or(String::new(), |comment| format!(" {}", comment));
+        .map_or(String::new(), |comment| format!(" {comment}"));
     let comment_after_colon = rewrite_missing_comment(span_after_colon, shape, context)
         .ok()
         .filter(|comment| !comment.is_empty())
-        .map_or(String::new(), |comment| format!("{} ", comment));
+        .map_or(String::new(), |comment| format!("{comment} "));
     (comment_before_colon, comment_after_colon)
 }
 
@@ -2100,7 +2118,7 @@ impl Rewrite for ast::Param {
                 (
                     mk_sp(attr.span.hi(), self.pat.span.lo()),
                     param_attrs_result.contains('\n'),
-                    self.attrs.iter().any(|a| a.is_doc_comment()),
+                    self.attrs.iter().any(ast::Attribute::is_doc_comment),
                 )
             } else {
                 (mk_sp(self.span.lo(), self.span.lo()), false, false)
@@ -2148,7 +2166,10 @@ impl Rewrite for ast::Param {
                     let prev_str = if param_attrs_result.is_empty() {
                         param_attrs_result
                     } else {
-                        param_attrs_result + &shape.to_string_with_newline(context.config)
+                        format!(
+                            "{param_attrs_result}{}",
+                            shape.to_string_with_newline(context.config)
+                        )
                     };
 
                     result = combine_strs_with_missing_comments(
@@ -2270,10 +2291,14 @@ pub(crate) enum FnBraceStyle {
     None,
 }
 
+#[expect(
+    clippy::too_many_lines,
+    reason = "the port keeps the functions of the original"
+)]
 fn rewrite_fn_base(
     context: &RewriteContext<'_>,
     indent: Indent,
-    ident: Ident,
+    name: Ident,
     fn_sig: &FnSig<'_>,
     span: Span,
     fn_brace_style: FnBraceStyle,
@@ -2293,7 +2318,7 @@ fn rewrite_fn_base(
         2
     };
     let used_width = last_line_used_width(&result, indent.width(), context.config.tab_spaces());
-    let one_line_budget = context.budget(used_width + overhead);
+    let one_line_budget = context.budget(used_width.plus(overhead));
     let shape = Shape {
         width: one_line_budget,
         indent,
@@ -2302,7 +2327,7 @@ fn rewrite_fn_base(
     let fd = fn_sig.decl;
     let generics_str = rewrite_generics(
         context,
-        rewrite_ident(context, ident),
+        rewrite_ident(context, name),
         fn_sig.generics,
         shape,
     )?;
@@ -2364,7 +2389,7 @@ fn rewrite_fn_base(
 
     let put_params_in_block = match context.config.indent_style() {
         IndentStyle::Block => param_str.contains('\n') || param_str.len() > one_line_budget,
-        _ => false,
+        IndentStyle::Visual => false,
     } && !fd.inputs.is_empty();
 
     let mut params_last_line_contains_comment = false;
@@ -2379,9 +2404,9 @@ fn rewrite_fn_base(
     } else {
         result.push_str(&param_str);
         let used_width = last_line_used_width(&result, indent.width(), context.config.tab_spaces())
-            + first_line_width(&ret_str);
+            .plus(first_line_width(&ret_str));
         let closing_paren_overflow_max_width =
-            fd.inputs.is_empty() && used_width + 1 > context.config.max_width();
+            fd.inputs.is_empty() && used_width.plus(1) > context.config.max_width();
         params_last_line_contains_comment = param_str
             .lines()
             .last()
@@ -2413,10 +2438,10 @@ fn rewrite_fn_base(
             _ if params_last_line_contains_comment => false,
             _ if result.contains('\n') || multi_line_ret_str => true,
             _ => {
-                let mut sig_length = result.len() + indent.width() + ret_str_len + 1;
+                let mut sig_length = result.len().plus(indent.width()).plus(ret_str_len).plus(1);
 
                 if where_clause.predicates.is_empty() {
-                    sig_length += 2;
+                    sig_length = sig_length.plus(2);
                 }
 
                 sig_length > context.config.max_width()
@@ -2465,7 +2490,8 @@ fn rewrite_fn_base(
                 .unwrap_or(ret_shape)
         };
 
-        let exceeds_max_width = last_line_width(&result, context.config.tab_spaces()) + ret_str_len
+        let exceeds_max_width = last_line_width(&result, context.config.tab_spaces())
+            .plus(ret_str_len)
             > context.config.max_width();
 
         if multi_line_ret_str
@@ -2595,15 +2621,15 @@ impl WhereClauseOption {
     }
 
     fn suppress_comma(&mut self) {
-        self.suppress_comma = true
+        self.suppress_comma = true;
     }
 
     fn allow_single_line(&mut self) {
-        self.allow_single_line = true
+        self.allow_single_line = true;
     }
 
     fn snuggle(&mut self) {
-        self.snuggle = WhereClauseSpace::Space
+        self.snuggle = WhereClauseSpace::Space;
     }
 
     fn veto_single_line(&mut self) {
@@ -2688,10 +2714,14 @@ fn compute_budgets_for_params(
 ) -> (usize, usize, Indent) {
     if !result.contains('\n') && !force_vertical_layout {
         let overhead = if ret_str_len == 0 { 2 } else { 3 };
-        let mut used_space = indent.width() + result.len() + ret_str_len + overhead;
+        let mut used_space = indent
+            .width()
+            .plus(result.len())
+            .plus(ret_str_len)
+            .plus(overhead);
         match fn_brace_style {
-            FnBraceStyle::None => used_space += 1,
-            FnBraceStyle::SameLine => used_space += 2,
+            FnBraceStyle::None => used_space = used_space.plus(1),
+            FnBraceStyle::SameLine => used_space = used_space.plus(2),
             FnBraceStyle::NextLine => (),
         }
         let one_line_budget = context.budget(used_space);
@@ -2700,14 +2730,15 @@ fn compute_budgets_for_params(
             let (indent, multi_line_budget) = match context.config.indent_style() {
                 IndentStyle::Block => {
                     let indent = indent.block_indent(context.config);
-                    (indent, context.budget(indent.width() + 1))
+                    (indent, context.budget(indent.width().plus(1)))
                 }
                 IndentStyle::Visual => {
                     let indent = indent + result.len() + 1;
-                    let multi_line_overhead = match fn_brace_style {
+                    let multi_line_overhead = (match fn_brace_style {
                         FnBraceStyle::SameLine => 4,
                         _ => 2,
-                    } + indent.width();
+                    })
+                    .plus(indent.width());
                     (indent, context.budget(multi_line_overhead))
                 }
             };
@@ -2718,8 +2749,10 @@ fn compute_budgets_for_params(
 
     let new_indent = indent.block_indent(context.config);
     let used_space = match context.config.indent_style() {
-        IndentStyle::Block => new_indent.width() + 1,
-        IndentStyle::Visual => new_indent.width() + if ret_str_len == 0 { 1 } else { 3 },
+        IndentStyle::Block => new_indent.width().plus(1),
+        IndentStyle::Visual => new_indent
+            .width()
+            .plus(if ret_str_len == 0 { 1 } else { 3 }),
     };
     (0, context.budget(used_space), new_indent)
 }
@@ -2762,7 +2795,9 @@ fn generics_shape_from_config(
     span: Span,
 ) -> Result<Shape, ExceedsMaxWidthError> {
     match config.indent_style() {
-        IndentStyle::Visual => shape.visual_indent(1 + offset).sub_width(offset + 2, span),
+        IndentStyle::Visual => shape
+            .visual_indent(offset.plus(1))
+            .sub_width(offset.plus(2), span),
         IndentStyle::Block => shape
             .block()
             .block_indent(config.tab_spaces())
@@ -2810,7 +2845,7 @@ fn rewrite_where_clause_rfc_style(
     )?;
 
     let clause_sep =
-        if allow_single_line && !preds_str.contains('\n') && 6 + preds_str.len() <= shape.width
+        if allow_single_line && !preds_str.contains('\n') && preds_str.len().plus(6) <= shape.width
             || force_single_line
         {
             Cow::from(" ")
@@ -2998,7 +3033,13 @@ fn rewrite_where_clause(
     };
     if on_new_line
         || preds_str.contains('\n')
-        || shape.indent.width() + " where ".len() + preds_str.len() + end_length > shape.width
+        || shape
+            .indent
+            .width()
+            .plus(" where ".len())
+            .plus(preds_str.len())
+            .plus(end_length)
+            > shape.width
     {
         Ok(format!(
             "\n{}where {}",
@@ -3096,12 +3137,32 @@ fn format_generics(
     );
     let mut result = rewrite_generics(context, "", generics, shape).ok()?;
 
-    let span_end_before_where = if !generics.params.is_empty() {
-        generics.span.hi()
-    } else {
+    let span_end_before_where = if generics.params.is_empty() {
         span.lo()
+    } else {
+        generics.span.hi()
     };
-    let (same_line_brace, missed_comments) = if !generics.where_clause.predicates.is_empty() {
+    let (same_line_brace, missed_comments) = if generics.where_clause.predicates.is_empty() {
+        (
+            brace_pos == BracePos::ForceSameLine
+                || (result.contains('\n') && brace_style == BraceStyle::PreferSameLine
+                    || brace_style != BraceStyle::AlwaysNextLine)
+                || trimmed_last_line_width(&result) == 1,
+            rewrite_missing_comment(
+                mk_sp(
+                    span_end_before_where,
+                    if brace_pos == BracePos::None {
+                        span.hi()
+                    } else {
+                        context.snippet_provider.span_before_last(span, "{")
+                    },
+                ),
+                shape,
+                context,
+            )
+            .ok(),
+        )
+    } else {
         let budget = context.budget(last_line_used_width(
             &result,
             offset.width(),
@@ -3127,26 +3188,6 @@ fn format_generics(
         (
             brace_pos == BracePos::ForceSameLine || brace_style == BraceStyle::PreferSameLine,
             None,
-        )
-    } else {
-        (
-            brace_pos == BracePos::ForceSameLine
-                || (result.contains('\n') && brace_style == BraceStyle::PreferSameLine
-                    || brace_style != BraceStyle::AlwaysNextLine)
-                || trimmed_last_line_width(&result) == 1,
-            rewrite_missing_comment(
-                mk_sp(
-                    span_end_before_where,
-                    if brace_pos == BracePos::None {
-                        span.hi()
-                    } else {
-                        context.snippet_provider.span_before_last(span, "{")
-                    },
-                ),
-                shape,
-                context,
-            )
-            .ok(),
         )
     };
     let missed_line_comments = missed_comments
@@ -3205,7 +3246,7 @@ impl Rewrite for ast::ForeignItem {
                     visitor.last_pos = self.span.lo();
                     let inner_attrs = inner_attributes(&self.attrs);
                     visitor.visit_fn(&self.vis, fn_kind, body, self.span, Some(&inner_attrs));
-                    Ok(visitor.buffer.to_owned())
+                    Ok(visitor.buffer.clone())
                 } else {
                     rewrite_fn_base(
                         context,
@@ -3215,7 +3256,7 @@ impl Rewrite for ast::ForeignItem {
                         span,
                         FnBraceStyle::None,
                     )
-                    .map(|(s, _, _)| format!("{};", s))
+                    .map(|(s, _, _)| format!("{s};"))
                 }
             }
             ast::ForeignItemKind::Static(ref static_foreign_item) => {
@@ -3276,7 +3317,7 @@ fn rewrite_attrs(
     let missed_span = mk_sp(missed_lo, item.span.lo());
 
     let allow_extend = if let [attr] = attrs.as_slice() {
-        let line_len = attrs_str.len() + 1 + item_str.len();
+        let line_len = attrs_str.len().plus(1).plus(item_str.len());
         !attr.is_doc_comment() && context.config.inline_attribute_width() >= line_len
     } else {
         false

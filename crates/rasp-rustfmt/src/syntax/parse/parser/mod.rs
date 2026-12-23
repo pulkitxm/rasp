@@ -8,6 +8,7 @@ mod path;
 mod stmt;
 mod ty;
 
+use crate::count::Count;
 use std::mem;
 
 use thin_vec::ThinVec;
@@ -219,7 +220,7 @@ impl Parser {
 
     fn check_inline_const(&self, dist: usize) -> bool {
         self.is_keyword_ahead(dist, &[kw::Const])
-            && self.look_ahead(dist + 1, |token| token.kind == token::OpenBrace)
+            && self.look_ahead(dist.plus(1), |token| token.kind == token::OpenBrace)
     }
 
     fn check_plus(&self) -> bool {
@@ -456,9 +457,9 @@ impl Parser {
         self.expect_keyword(kw::Const)?;
         let (attrs, block) = self.parse_inner_attrs_and_block()?;
         let block_span = block.span;
-        let value = self.mk_expr(block_span, ExprKind::Block(block, None));
+        let value = Self::mk_expr(block_span, ExprKind::Block(block, None));
         let kind = ExprKind::ConstBlock(AnonConst { value });
-        Ok(self.mk_expr_with_attrs(span.to(block_span), kind, attrs))
+        Ok(Self::mk_expr_with_attrs(span.to(block_span), kind, attrs))
     }
 
     fn parse_mutability(&mut self) -> Mutability {

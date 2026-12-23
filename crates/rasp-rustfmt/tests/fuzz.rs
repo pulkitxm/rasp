@@ -910,7 +910,10 @@ fn mutated_files_never_break_the_formatter() {
                 scope.spawn(move || work(corpus, first + worker, end, totals))
             })
             .collect();
-        workers.into_iter().map(|worker| worker.join()).collect()
+        workers
+            .into_iter()
+            .map(std::thread::ScopedJoinHandle::join)
+            .collect()
     });
     _ = std::panic::take_hook();
     for result in results {

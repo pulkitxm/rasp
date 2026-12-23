@@ -1,3 +1,4 @@
+use crate::count::Count;
 use std::mem;
 
 use thin_vec::ThinVec;
@@ -171,7 +172,7 @@ impl Parser {
         } else if let Const::Yes(_) = self.parse_constness() {
             self.parse_const_item(take_defaultness())?
         } else if let Some(kind) = self.is_reuse_item() {
-            self.parse_item_delegation(attrs, take_defaultness(), kind)?
+            self.parse_item_delegation(attrs, take_defaultness(), &kind)?
         } else if self.check_keyword(kw::Mod)
             || self.check_keyword(kw::Unsafe) && self.is_keyword_ahead(1, &[kw::Mod])
         {
@@ -287,7 +288,7 @@ impl Parser {
         let ty_first = self.parse_ty()?;
         let has_for = self.eat_keyword(kw::For);
         let ty_second = if self.eat(token::DotDot) {
-            Some(self.mk_ty(self.prev_token.span, TyKind::Dummy))
+            Some(Self::mk_ty(self.prev_token.span, TyKind::Dummy))
         } else if has_for || self.token.can_begin_type() {
             Some(self.parse_ty()?)
         } else {
@@ -345,7 +346,7 @@ impl Parser {
         &mut self,
         attrs: &mut AttrVec,
         defaultness: Defaultness,
-        kind: ReuseKind,
+        kind: &ReuseKind,
     ) -> PResult<ItemKind> {
         let lo = self.token.span;
         self.expect_keyword(kw::Reuse)?;
@@ -751,7 +752,7 @@ impl Parser {
     fn is_use_closure(&self) -> bool {
         self.token.is_keyword(kw::Use) && {
             let has_modifier = self.is_keyword_ahead(1, &[kw::Move, kw::Async]);
-            self.look_ahead(1 + usize::from(has_modifier), |token| {
+            self.look_ahead(usize::from(has_modifier).plus(1), |token| {
                 matches!(token.kind, token::Or | token::OrOr)
             })
         }
@@ -762,7 +763,7 @@ impl Parser {
             return false;
         }
         let has_abi = self.look_ahead(2, Token::can_begin_string_literal);
-        self.tree_look_ahead(2 + usize::from(has_abi), |tree| {
+        self.tree_look_ahead(usize::from(has_abi).plus(2), |tree| {
             matches!(tree, TokenTree::Delimited(_, _, Delimiter::Brace, _))
         }) == Some(true)
     }
@@ -1043,7 +1044,7 @@ impl Parser {
     fn is_macro_rules_item(&self) -> bool {
         self.check_keyword(kw::MacroRules) && {
             let has_bang = self.look_ahead(1, |token| token.kind == token::Bang);
-            self.look_ahead(1 + usize::from(has_bang), Token::is_ident)
+            self.look_ahead(usize::from(has_bang).plus(1), Token::is_ident)
         }
     }
 
@@ -1067,10 +1068,10 @@ impl Parser {
             return true;
         }
         for dist in 0..QUALIFIERS.len() {
-            if self.is_keyword_ahead(dist + look_ahead, &[kw::Impl]) {
+            if self.is_keyword_ahead(dist.plus(look_ahead), &[kw::Impl]) {
                 return true;
             }
-            if !self.is_keyword_ahead(dist + look_ahead, QUALIFIERS) {
+            if !self.is_keyword_ahead(dist.plus(look_ahead), QUALIFIERS) {
                 return false;
             }
         }

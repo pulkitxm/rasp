@@ -33,7 +33,7 @@ pub(crate) enum SkipNameContext {
 
 impl Default for SkipNameContext {
     fn default() -> Self {
-        Self::Values(Default::default())
+        Self::Values(HashSet::default())
     }
 }
 
@@ -61,7 +61,7 @@ impl SkipNameContext {
                 *this = Self::All;
             }
             (Self::Values(existing_values), Self::Values(new_values)) => {
-                existing_values.extend(new_values)
+                existing_values.extend(new_values);
             }
         }
     }

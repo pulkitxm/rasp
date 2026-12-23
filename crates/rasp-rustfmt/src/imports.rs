@@ -1,3 +1,4 @@
+use crate::count::Count;
 use std::borrow::Cow;
 use std::cmp::Ordering;
 use std::fmt;
@@ -12,7 +13,7 @@ use crate::syntax::span::{BytePos, DUMMY_SP, Ident, Span, kw, sym};
 
 use crate::comment::combine_strs_with_missing_comments;
 use crate::config::ImportGranularity;
-use crate::config::options::*;
+use crate::config::options::{DefinitiveListTactic, SeparatorTactic};
 use crate::config::{Edition, IndentStyle, StyleEdition};
 use crate::lists::{
     ListFormatting, ListItem, Separator, definitive_tactic, itemize_list, write_list,
@@ -38,7 +39,7 @@ fn module_prefix(path: &[UseSegment]) -> &[UseSegment] {
     path.cut(..path.len().saturating_sub(1).max(1))
 }
 
-impl<'a> FmtVisitor<'a> {
+impl FmtVisitor<'_> {
     pub(crate) fn format_import(&mut self, item: &ast::Item, tree: &ast::UseTree) {
         let span = item.span();
         let shape = self.shape();
@@ -56,11 +57,11 @@ impl<'a> FmtVisitor<'a> {
             Some(ref s) if s.is_empty() => {
                 let prev_span = mk_sp(self.last_pos, span.lo());
                 let trimmed_snippet = self.snippet(prev_span).trim_end();
-                let span_end = self.last_pos + BytePos(trimmed_snippet.len() as u32);
+                let span_end = self.last_pos + BytePos::from_usize(trimmed_snippet.len());
                 self.format_missing(span_end);
                 if self.buffer.ends_with('\n') {
                     self.buffer.pop();
-                    self.line_number -= 1;
+                    self.line_number = self.line_number.minus(1);
                 }
                 self.last_pos = span.hi();
             }
@@ -171,8 +172,8 @@ impl UseSegment {
             "super" => UseSegmentKind::Super(None),
             "crate" => UseSegmentKind::Crate(None),
             _ => {
-                let mod_sep = if modsep { "::" } else { "" };
-                UseSegmentKind::Ident(format!("{mod_sep}{name}"), None)
+                let separator = if modsep { "::" } else { "" };
+                UseSegmentKind::Ident(format!("{separator}{name}"), None)
             }
         };
 
@@ -184,7 +185,7 @@ impl UseSegment {
 
     fn contains_comment(&self) -> bool {
         if let UseSegmentKind::List(list) = &self.kind {
-            list.iter().any(|subtree| subtree.contains_comment())
+            list.iter().any(UseTree::contains_comment)
         } else {
             false
         }
@@ -318,7 +319,7 @@ impl UseTree {
                 if s.is_empty() {
                     s
                 } else {
-                    format!("{}use {};", vis, s)
+                    format!("{vis}use {s};")
                 }
             })?;
         match self.attrs {
@@ -329,7 +330,7 @@ impl UseTree {
                 let span = mk_sp(lo, hi);
 
                 let allow_extend = if let [attr] = attrs.as_slice() {
-                    let line_len = attr_str.len() + 1 + use_str.len();
+                    let line_len = attr_str.len().plus(1).plus(use_str.len());
                     !attr.is_doc_comment() && context.config.inline_attribute_width() >= line_len
                 } else {
                     false
@@ -420,7 +421,7 @@ impl UseTree {
         match a.kind {
             UseTreeKind::Glob(_) => {
                 if a.prefix.segments.len() == 1 && leading_modsep {
-                    let kind = UseSegmentKind::Ident("".to_owned(), None);
+                    let kind = UseSegmentKind::Ident(String::new(), None);
                     result.path.push(UseSegment {
                         kind,
                         style_edition,
@@ -441,14 +442,14 @@ impl UseTree {
                     ",",
                     |tree| tree.prefix.span.lo(),
                     |tree| tree.hi_span().hi(),
-                    |_| Ok("".to_owned()),
+                    |_| Ok(String::new()),
                     context.snippet_provider.span_after(a.span(), "{"),
                     a.hi_span().hi(),
                     false,
                 );
 
                 if a.prefix.segments.len() == 1 && leading_modsep {
-                    let kind = UseSegmentKind::Ident("".to_owned(), None);
+                    let kind = UseSegmentKind::Ident(String::new(), None);
                     result.path.push(UseSegment {
                         kind,
                         style_edition,
@@ -509,7 +510,7 @@ impl UseTree {
 
         match last.kind {
             _ if self.attrs.is_some() => (),
-            UseSegmentKind::List(ref list) if list.is_empty() => {
+            UseSegmentKind::List(ref items) if items.is_empty() => {
                 self.path = vec![];
                 return self;
             }
@@ -552,12 +553,15 @@ impl UseTree {
             return self.normalize();
         }
 
-        if let UseSegmentKind::List(list) = last.kind {
-            let mut list = list.into_iter().map(UseTree::normalize).collect::<Vec<_>>();
-            list.sort();
-            list.dedup();
+        if let UseSegmentKind::List(items) = last.kind {
+            let mut items = items
+                .into_iter()
+                .map(UseTree::normalize)
+                .collect::<Vec<_>>();
+            items.sort();
+            items.dedup();
             last = UseSegment {
-                kind: UseSegmentKind::List(list),
+                kind: UseSegmentKind::List(items),
                 style_edition: last.style_edition,
             };
         }
@@ -571,7 +575,7 @@ impl UseTree {
     }
 
     fn contains_comment(&self) -> bool {
-        self.has_comment() || self.path.iter().any(|path| path.contains_comment())
+        self.has_comment() || self.path.iter().any(UseSegment::contains_comment)
     }
 
     fn same_visibility(&self, other: &UseTree) -> bool {
@@ -580,7 +584,8 @@ impl UseTree {
                 Some(ast::Visibility {
                     kind: ast::VisibilityKind::Inherited,
                     ..
-                }),
+                })
+                | None,
                 None,
             )
             | (
@@ -589,8 +594,7 @@ impl UseTree {
                     kind: ast::VisibilityKind::Inherited,
                     ..
                 }),
-            )
-            | (None, None) => true,
+            ) => true,
             (Some(a), Some(b)) => is_same_visibility(a, b),
             _ => false,
         }
@@ -622,15 +626,15 @@ impl UseTree {
             return vec![self];
         };
         match &last.kind {
-            UseSegmentKind::List(list) => {
-                if let [tree] = list.as_slice()
+            UseSegmentKind::List(items) => {
+                if let [tree] = items.as_slice()
                     && let [segment] = tree.path.as_slice()
                     && let UseSegmentKind::Slf(..) = segment.kind
                 {
                     return vec![self];
-                };
+                }
                 let mut result = vec![];
-                for nested_use_tree in list {
+                for nested_use_tree in items {
                     for flattened in &mut nested_use_tree.clone().flatten(import_granularity) {
                         let mut new_path = prefix.to_vec();
                         new_path.append(&mut flattened.path);
@@ -657,7 +661,7 @@ impl UseTree {
         let mut prefix = 0;
         for (a, b) in self.path.iter().zip(other.path.iter()) {
             if (prefix == 0 && a.equal_except_alias(b)) || a == b {
-                prefix += 1;
+                prefix = prefix.plus(1);
             } else {
                 break;
             }
@@ -748,7 +752,7 @@ fn merge_rest(
             },
         ]);
     } else {
-        len -= 1;
+        len = len.minus(1);
     }
     let mut list = vec![
         UseTree::from_path(a.cut(len..).to_vec(), DUMMY_SP),
@@ -788,8 +792,8 @@ fn merge_use_trees_inner(trees: &mut Vec<UseTree>, use_tree: UseTree, merge_by: 
             let path_len = tree.path.len();
             Some(SimilarTree {
                 similarity,
-                tree,
                 path_len,
+                tree,
             })
         } else {
             None
@@ -838,7 +842,7 @@ impl PartialOrd for UseTree {
 }
 impl Ord for UseSegment {
     fn cmp(&self, other: &UseSegment) -> Ordering {
-        use self::UseSegmentKind::*;
+        use self::UseSegmentKind::{Crate, Glob, Ident, List, Slf, Super};
 
         fn is_upper_snake_case(s: &str) -> bool {
             s.chars()
@@ -1043,7 +1047,7 @@ impl Rewrite for UseTree {
             result.push_str(&segment_str);
             if iter.peek().is_some() {
                 result.push_str("::");
-                shape = shape.offset_left(2 + segment_str.len(), self.span())?;
+                shape = shape.offset_left(segment_str.len().plus(2), self.span())?;
             }
         }
         Ok(result)

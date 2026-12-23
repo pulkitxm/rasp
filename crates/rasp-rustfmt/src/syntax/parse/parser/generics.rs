@@ -1,3 +1,4 @@
+use crate::count::Count;
 use thin_vec::ThinVec;
 
 use crate::syntax::ast::token;
@@ -156,9 +157,9 @@ impl Parser {
         } = *self.parse_block()?;
         let precondition = match stmts.pop().map(|stmt| stmt.kind) {
             Some(StmtKind::Expr(expr)) => expr,
-            _ => self.mk_unit_expr(span),
+            _ => Self::mk_unit_expr(span),
         };
-        let requires = self.mk_closure_expr(precondition.span, precondition);
+        let requires = Self::mk_closure_expr(precondition.span, precondition);
         Ok((stmts, Some(requires)))
     }
 
@@ -234,15 +235,15 @@ impl Parser {
 
     pub(super) fn choose_generics_over_qpath(&self, start: usize) -> bool {
         self.look_ahead(start, |token| token.kind == token::Lt)
-            && (self.look_ahead(start + 1, |token| {
+            && (self.look_ahead(start.plus(1), |token| {
                 matches!(token.kind, token::Pound | token::Gt)
-            }) || self.look_ahead(start + 1, |token| token.is_lifetime() || token.is_ident())
-                && self.look_ahead(start + 2, |token| {
-                    matches!(
-                        token.kind,
-                        token::Gt | token::Comma | token::Colon | token::Eq | token::Question
-                    )
-                })
-                || self.is_keyword_ahead(start + 1, &[kw::Const]))
+            }) || self.look_ahead(start.plus(1), |token| {
+                token.is_lifetime() || token.is_ident()
+            }) && self.look_ahead(start.plus(2), |token| {
+                matches!(
+                    token.kind,
+                    token::Gt | token::Comma | token::Colon | token::Eq | token::Question
+                )
+            }) || self.is_keyword_ahead(start.plus(1), &[kw::Const]))
     }
 }

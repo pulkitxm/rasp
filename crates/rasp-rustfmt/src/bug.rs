@@ -1,3 +1,4 @@
+use crate::count::Count;
 use std::cell::Cell;
 use std::fmt;
 use std::panic::{Location, resume_unwind};
@@ -55,6 +56,7 @@ pub(crate) fn run_limited<T: Send>(
             .stack_size(stack)
             .spawn_scoped(scope, || {
                 BASE.set(stack_address());
+                LENGTH.set(length);
                 run()
             })
             .map_err(|error| format!("cannot start a thread with a {stack} byte stack: {error}"))?
@@ -64,7 +66,6 @@ pub(crate) fn run_limited<T: Send>(
 }
 
 pub(crate) fn start(length: usize) {
-    LENGTH.set(length);
     STOPPED.set(None);
     WORK.set(
         length
@@ -103,7 +104,7 @@ pub(crate) fn enter_text(length: usize) -> bool {
     if used > MAX_STACK {
         stop("nested too deeply to format");
     }
-    spend(1 + (used >> 12) + (length >> 1));
+    spend((used >> 12).plus(length >> 1).plus(1));
     STOPPED.get().is_none()
 }
 
@@ -152,12 +153,11 @@ pub(crate) trait Cut {
 impl Cut for str {
     #[track_caller]
     fn cut<I: SliceIndex<Self, Output = Self>>(&self, index: I) -> &Self {
-        match self.get(index) {
-            Some(part) => part,
-            None => {
-                report();
-                ""
-            }
+        if let Some(part) = self.get(index) {
+            part
+        } else {
+            report();
+            ""
         }
     }
 }
@@ -165,12 +165,11 @@ impl Cut for str {
 impl<T> Cut for [T] {
     #[track_caller]
     fn cut<I: SliceIndex<Self, Output = Self>>(&self, index: I) -> &Self {
-        match self.get(index) {
-            Some(part) => part,
-            None => {
-                report();
-                &[]
-            }
+        if let Some(part) = self.get(index) {
+            part
+        } else {
+            report();
+            &[]
         }
     }
 }

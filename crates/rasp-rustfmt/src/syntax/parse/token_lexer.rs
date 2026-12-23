@@ -1,3 +1,4 @@
+use crate::count::Count;
 use std::mem;
 
 use rustc_literal_escaper::{Mode, check_for_errors};
@@ -74,12 +75,12 @@ impl<'src> Lexer<'src> {
 
     fn lex_delimited(&mut self) -> PResult<TokenTree> {
         let open = self.token;
-        self.depth += 1;
+        self.depth = self.depth.plus(1);
         if self.depth > MAX_NESTING {
             return Err(Diag::new(open.span, "delimiters are nested too deeply"));
         }
         let (open_spacing, stream) = self.lex_token_trees(true)?;
-        self.depth -= 1;
+        self.depth = self.depth.minus(1);
         let close = self.token;
         match open.kind.open_delim() {
             Some(delimiter) if close.kind.close_delim() == Some(delimiter) => {
@@ -125,6 +126,10 @@ impl<'src> Lexer<'src> {
         })
     }
 
+    #[expect(
+        clippy::too_many_lines,
+        reason = "the port keeps the functions of the original"
+    )]
     fn next_token(&mut self) -> PResult<(Token, bool)> {
         let mut preceded_by_whitespace = false;
         loop {
@@ -487,13 +492,13 @@ fn is_valid_frontmatter(text: &str) -> bool {
     let Some(text) = text.find("---").and_then(|start| text.get(start..)) else {
         return false;
     };
-    let opening_len = text.len() - text.trim_start_matches('-').len();
+    let opening_len = text.len().minus(text.trim_start_matches('-').len());
     let Some((content, last_line)) = text.rsplit_once('\n') else {
         return false;
     };
     let content = content.split_once('\n').map_or("", |(_, content)| content);
     let after_close = last_line.trim_start_matches('-');
-    let closing_len = last_line.len() - after_close.len();
+    let closing_len = last_line.len().minus(after_close.len());
     !content.contains('\r')
         && closing_len == opening_len
         && u8::try_from(opening_len).is_ok()

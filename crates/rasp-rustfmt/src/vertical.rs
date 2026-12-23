@@ -1,3 +1,4 @@
+use crate::count::Count;
 use std::cmp;
 
 use crate::bug::Cut;
@@ -6,7 +7,7 @@ use crate::syntax::span::{BytePos, Span};
 use itertools::Itertools;
 
 use crate::comment::combine_strs_with_missing_comments;
-use crate::config::options::*;
+use crate::config::options::{DefinitiveListTactic, ListTactic, SeparatorTactic};
 use crate::expr::rewrite_field;
 use crate::items::{rewrite_struct_field, rewrite_struct_field_prefix};
 use crate::lists::{
@@ -48,7 +49,7 @@ impl AlignedItem for ast::FieldDef {
             .map_or(self.span.lo(), |attr| attr.span.hi());
         let missing_span = mk_sp(missing_lo, self.span.lo());
         let attrs_extendable = self.ident.is_none() && is_attributes_extendable(&attrs_str);
-        let field_str = rewrite_struct_field_prefix(context, self)?;
+        let field_str = rewrite_struct_field_prefix(context, self);
         combine_strs_with_missing_comments(
             context,
             &attrs_str,
@@ -119,7 +120,7 @@ pub(crate) fn rewrite_with_alignment<T: AlignedItem>(
         ("", fields.len().saturating_sub(1))
     };
     let init = fields.cut(0..=group_index);
-    let rest = fields.cut(group_index + 1..);
+    let rest = fields.cut(group_index.plus(1)..);
     let init_last_pos = if let ([.., init_last], [rest_first, ..]) = (init, rest) {
         let init_hi = init_last.get_span().hi();
         let rest_lo = rest_first.get_span().lo();
@@ -132,7 +133,7 @@ pub(crate) fn rewrite_with_alignment<T: AlignedItem>(
         let snippet = context.snippet(missing_span);
         if snippet.trim_start().starts_with("//") {
             let offset = snippet.lines().next().map_or(0, str::len);
-            init_hi + BytePos(offset as u32 + 2)
+            init_hi + BytePos::from_usize(offset) + BytePos(2)
         } else if snippet.trim_start().starts_with("/*") {
             let comment_lines = snippet
                 .lines()
@@ -141,12 +142,12 @@ pub(crate) fn rewrite_with_alignment<T: AlignedItem>(
 
             let offset = snippet
                 .lines()
-                .take(comment_lines + 1)
+                .take(comment_lines.plus(1))
                 .collect::<Vec<_>>()
                 .join("\n")
                 .len();
 
-            init_hi + BytePos(offset as u32 + 2)
+            init_hi + BytePos::from_usize(offset) + BytePos(2)
         } else {
             missing_span.lo()
         }
@@ -285,7 +286,7 @@ fn group_aligned_items<T: AlignedItem>(
         if has_blank_line {
             return ("\n", index);
         }
-        index += 1;
+        index = index.plus(1);
     }
     ("", index)
 }

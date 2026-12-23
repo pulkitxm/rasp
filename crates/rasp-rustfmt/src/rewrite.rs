@@ -118,7 +118,7 @@ impl Drop for InsideMacroGuard {
     }
 }
 
-impl<'a> RewriteContext<'a> {
+impl RewriteContext<'_> {
     #[track_caller]
     pub(crate) fn snippet(&self, span: Span) -> &str {
         self.snippet_provider.span_to_snippet(span)

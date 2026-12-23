@@ -167,6 +167,7 @@ fn parse<T: for<'de> Deserialize<'de>>(
 }
 
 impl Config {
+    #[expect(clippy::missing_errors_doc, reason = "this code has no comments")]
     pub fn from_toml(text: &str, edition: Option<&str>, channel: Channel) -> Result<Self, String> {
         let mut table: toml::Table =
             toml::from_str(text).map_err(|error| error.to_string().trim_end().to_owned())?;
@@ -222,10 +223,12 @@ impl Config {
         Ok(config)
     }
 
+    #[must_use]
     pub fn nightly_only(&self) -> Vec<&'static str> {
         self.nightly_only.iter().copied().collect()
     }
 
+    #[must_use]
     pub fn ignored(&self) -> Vec<PathBuf> {
         self.ignore()
     }

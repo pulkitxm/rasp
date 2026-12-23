@@ -189,6 +189,10 @@ impl From<Edition> for StyleEdition {
 }
 
 #[derive(Deserialize)]
+#[expect(
+    clippy::struct_field_names,
+    reason = "the fields are named after the options"
+)]
 pub(crate) struct WidthHeuristics {
     pub(crate) fn_call_width: usize,
     pub(crate) attr_fn_like_width: usize,
@@ -227,6 +231,12 @@ impl WidthHeuristics {
         }
     }
 
+    #[expect(
+        clippy::cast_precision_loss,
+        clippy::cast_possible_truncation,
+        clippy::cast_sign_loss,
+        reason = "rustfmt rounds these numbers as `f32`, and `as` limits them to the range of `usize`"
+    )]
     pub(crate) fn scaled(max_width: usize) -> Self {
         const DEFAULT_MAX_WIDTH: usize = 100;
         let ratio = if max_width > DEFAULT_MAX_WIDTH {

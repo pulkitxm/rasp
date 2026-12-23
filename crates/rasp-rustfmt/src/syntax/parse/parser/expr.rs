@@ -1,3 +1,4 @@
+use crate::count::Count;
 use std::mem;
 use std::ops::Bound;
 
@@ -218,7 +219,7 @@ impl Parser {
     ) -> PResult<(Box<Expr>, bool)> {
         if self.token.is_range_separator() {
             return self
-                .parse_expr_prefix_range(attrs)
+                .parse_expr_prefix_range(&attrs)
                 .map(|expr| (expr, false));
         }
         let lhs = self.parse_expr_prefix(attrs)?;
@@ -291,7 +292,7 @@ impl Parser {
                 AssocOp::AssignOp(op) => ExprKind::AssignOp(respan(op_span, op), lhs, rhs),
                 _ => ExprKind::Assign(lhs, rhs, op_span),
             };
-            lhs = self.mk_expr(span, kind);
+            lhs = Self::mk_expr(span, kind);
         }
 
         Ok((lhs, parsed_something))
@@ -376,7 +377,7 @@ impl Parser {
         let rhs_span = rhs.as_ref().map_or(op_span, |rhs| rhs.span);
         let span = mk_expr_sp(&lhs, lhs.span, op_span, rhs_span);
         let kind = mk_range(op_span, Some(lhs), rhs, limits)?;
-        Ok(self.mk_expr(span, kind))
+        Ok(Self::mk_expr(span, kind))
     }
 
     fn is_at_start_of_range_notation_rhs(&self) -> bool {
@@ -387,7 +388,7 @@ impl Parser {
         }
     }
 
-    fn parse_expr_prefix_range(&mut self, attrs: AttrVec) -> PResult<Box<Expr>> {
+    fn parse_expr_prefix_range(&mut self, attrs: &AttrVec) -> PResult<Box<Expr>> {
         let lo = self.token.span;
         if !attrs.is_empty() {
             return Err(Diag::new(
@@ -408,7 +409,7 @@ impl Parser {
         };
         let span = end.as_ref().map_or(lo, |end| lo.to(end.span));
         let kind = mk_range(lo, None, end, limits)?;
-        Ok(self.mk_expr(span, kind))
+        Ok(Self::mk_expr(span, kind))
     }
 
     fn parse_expr_prefix(&mut self, attrs: AttrVec) -> PResult<Box<Expr>> {
@@ -426,13 +427,13 @@ impl Parser {
             }
             _ => return self.parse_expr_dot_or_call(attrs),
         };
-        Ok(self.mk_expr_with_attrs(span, kind, attrs))
+        Ok(Self::mk_expr_with_attrs(span, kind, attrs))
     }
 
     fn parse_expr_prefix_common(&mut self, lo: Span) -> PResult<(Span, Box<Expr>)> {
         let attrs = self.parse_outer_attributes()?;
         let expr = if self.token.is_range_separator() {
-            self.parse_expr_prefix_range(attrs)?
+            self.parse_expr_prefix_range(&attrs)?
         } else {
             self.parse_expr_prefix(attrs)?
         };
@@ -462,7 +463,7 @@ impl Parser {
     ) -> PResult<Box<Expr>> {
         let ty = self.parse_ty_no_plus()?;
         let span = mk_expr_sp(&lhs, lhs_span, op_span, ty.span);
-        let cast = self.mk_expr(span, ExprKind::Cast(lhs, ty));
+        let cast = Self::mk_expr(span, ExprKind::Cast(lhs, ty));
         let with_postfix = self.parse_expr_dot_or_call_with(AttrVec::new(), cast, span)?;
         if !matches!(with_postfix.kind, ExprKind::Cast(..)) {
             return Err(Diag::new(
@@ -512,7 +513,7 @@ impl Parser {
     ) -> PResult<Box<Expr>> {
         loop {
             expr = if self.eat(token::Question) {
-                self.mk_expr(lo.to(self.prev_token.span), ExprKind::Try(expr))
+                Self::mk_expr(lo.to(self.prev_token.span), ExprKind::Try(expr))
             } else if self.eat(token::Dot) {
                 self.parse_dot_suffix_expr(lo, expr)?
             } else if self.expr_is_complete(&expr) {
@@ -539,34 +540,42 @@ impl Parser {
             token::Literal(lit) if lit.kind == token::Integer => {
                 check_tuple_index_suffix(lit.suffix, span)?;
                 self.bump();
-                Ok(self.mk_field_access(lo, base, Ident::new(lit.symbol, span)))
+                Ok(Self::mk_field_access(
+                    lo,
+                    base,
+                    Ident::new(lit.symbol, span),
+                ))
             }
             token::Literal(lit) if lit.kind == token::Float => match break_up_float(lit, span)? {
                 DestructuredFloat::Single(field) => {
                     self.bump();
-                    Ok(self.mk_field_access(lo, base, field))
+                    Ok(Self::mk_field_access(lo, base, field))
                 }
                 DestructuredFloat::TrailingDot(field, dot_span) => {
                     self.token =
                         Token::new(token::Ident(field.name, IdentKind::Normal), field.span);
                     self.bump_with(Token::new(token::Dot, dot_span), self.token_spacing);
-                    Ok(self.mk_field_access(lo, base, field))
+                    Ok(Self::mk_field_access(lo, base, field))
                 }
                 DestructuredFloat::MiddleDot(first, second) => {
                     let second_token =
                         Token::new(token::Ident(second.name, IdentKind::Normal), second.span);
                     self.bump_with(second_token, self.token_spacing);
                     self.bump();
-                    let base = self.mk_field_access(lo, base, first);
-                    Ok(self.mk_field_access(lo, base, second))
+                    let base = Self::mk_field_access(lo, base, first);
+                    Ok(Self::mk_field_access(lo, base, second))
                 }
             },
             _ => self.unexpected(),
         }
     }
 
-    fn mk_field_access(&self, lo: Span, base: Box<Expr>, field: Ident) -> Box<Expr> {
-        self.mk_expr(lo.to(field.span), ExprKind::Field(base, field))
+    #[expect(
+        clippy::unnecessary_box_returns,
+        reason = "the syntax tree keeps its nodes in boxes"
+    )]
+    fn mk_field_access(lo: Span, base: Box<Expr>, field: Ident) -> Box<Expr> {
+        Self::mk_expr(lo.to(field.span), ExprKind::Field(base, field))
     }
 
     pub(super) fn parse_floating_field_access(&mut self) -> PResult<ThinVec<Ident>> {
@@ -615,7 +624,10 @@ impl Parser {
 
     fn parse_expr_fn_call(&mut self, lo: Span, callee: Box<Expr>) -> PResult<Box<Expr>> {
         let args = self.parse_expr_paren_seq()?;
-        Ok(self.mk_expr(lo.to(self.prev_token.span), ExprKind::Call(callee, args)))
+        Ok(Self::mk_expr(
+            lo.to(self.prev_token.span),
+            ExprKind::Call(callee, args),
+        ))
     }
 
     fn parse_expr_index(&mut self, lo: Span, base: Box<Expr>) -> PResult<Box<Expr>> {
@@ -624,7 +636,7 @@ impl Parser {
         let index = self.parse_expr()?;
         self.expect(token::CloseBracket)?;
         let brackets_span = open_span.to(self.prev_token.span);
-        Ok(self.mk_expr(
+        Ok(Self::mk_expr(
             lo.to(self.prev_token.span),
             ExprKind::Index(base, index, brackets_span),
         ))
@@ -634,19 +646,25 @@ impl Parser {
         if current_edition() >= Edition::Edition2018 && self.eat_keyword(kw::Await) {
             self.check_not_called_without_args("await")?;
             let await_span = self.prev_token.span;
-            return Ok(self.mk_expr(lo.to(await_span), ExprKind::Await(receiver, await_span)));
+            return Ok(Self::mk_expr(
+                lo.to(await_span),
+                ExprKind::Await(receiver, await_span),
+            ));
         }
         if self.eat_keyword(kw::Use) {
             self.check_not_called_without_args("use")?;
             let use_span = self.prev_token.span;
-            return Ok(self.mk_expr(lo.to(use_span), ExprKind::Use(receiver, use_span)));
+            return Ok(Self::mk_expr(
+                lo.to(use_span),
+                ExprKind::Use(receiver, use_span),
+            ));
         }
         if self.eat_keyword(kw::Match) {
             return self.parse_match_block(lo, receiver, MatchKind::Postfix);
         }
         if self.eat_keyword(kw::Yield) {
             let kind = ExprKind::Yield(YieldKind::Postfix(receiver));
-            return Ok(self.mk_expr(lo.to(self.prev_token.span), kind));
+            return Ok(Self::mk_expr(lo.to(self.prev_token.span), kind));
         }
 
         let fn_span_lo = self.token.span;
@@ -667,7 +685,7 @@ impl Parser {
         } else {
             ExprKind::Field(receiver, seg.ident)
         };
-        Ok(self.mk_expr(lo.to(self.prev_token.span), kind))
+        Ok(Self::mk_expr(lo.to(self.prev_token.span), kind))
     }
 
     fn check_not_called_without_args(&self, keyword: &str) -> PResult<()> {
@@ -754,7 +772,7 @@ impl Parser {
         } else if self.check_keyword(kw::Let) {
             self.parse_expr_let(outer_restrictions)
         } else if self.eat_keyword(kw::Underscore) {
-            Ok(self.mk_expr(lo, ExprKind::Underscore))
+            Ok(Self::mk_expr(lo, ExprKind::Underscore))
         } else {
             let edition = current_edition();
             let at_async = edition >= Edition::Edition2018 && self.check_keyword(kw::Async);
@@ -776,7 +794,7 @@ impl Parser {
             return self.expected("expression");
         };
         self.bump();
-        Ok(self.mk_expr(self.prev_token.span, ExprKind::Lit(lit)))
+        Ok(Self::mk_expr(self.prev_token.span, ExprKind::Lit(lit)))
     }
 
     fn parse_expr_tuple_parens(&mut self, restrictions: Restrictions) -> PResult<Box<Expr>> {
@@ -792,7 +810,7 @@ impl Parser {
         } else {
             ExprKind::Tup(exprs)
         };
-        Ok(self.mk_expr(lo.to(self.prev_token.span), kind))
+        Ok(Self::mk_expr(lo.to(self.prev_token.span), kind))
     }
 
     fn parse_expr_array_or_repeat(&mut self) -> PResult<Box<Expr>> {
@@ -818,7 +836,7 @@ impl Parser {
                 ExprKind::Array(thin_vec![first])
             }
         };
-        Ok(self.mk_expr(lo.to(self.prev_token.span), kind))
+        Ok(Self::mk_expr(lo.to(self.prev_token.span), kind))
     }
 
     fn parse_expr_path_start(&mut self) -> PResult<Box<Expr>> {
@@ -835,12 +853,12 @@ impl Parser {
             }
             let args = self.parse_delim_args()?;
             let kind = ExprKind::MacCall(Box::new(MacCall { path, args }));
-            Ok(self.mk_expr(lo.to(self.prev_token.span), kind))
+            Ok(Self::mk_expr(lo.to(self.prev_token.span), kind))
         } else if self.is_at_struct_literal_brace()? {
             self.bump();
             self.parse_expr_struct(qself, path)
         } else {
-            Ok(self.mk_expr(lo, ExprKind::Path(qself, path)))
+            Ok(Self::mk_expr(lo, ExprKind::Path(qself, path)))
         }
     }
 
@@ -871,7 +889,7 @@ impl Parser {
     fn parse_expr_return(&mut self) -> PResult<Box<Expr>> {
         let lo = self.prev_token.span;
         let kind = ExprKind::Ret(self.parse_expr_opt()?);
-        Ok(self.mk_expr(lo.to(self.prev_token.span), kind))
+        Ok(Self::mk_expr(lo.to(self.prev_token.span), kind))
     }
 
     fn parse_expr_yeet(&mut self) -> PResult<Box<Expr>> {
@@ -879,13 +897,13 @@ impl Parser {
         self.bump();
         self.bump();
         let kind = ExprKind::Yeet(self.parse_expr_opt()?);
-        Ok(self.mk_expr(lo.to(self.prev_token.span), kind))
+        Ok(Self::mk_expr(lo.to(self.prev_token.span), kind))
     }
 
     fn parse_expr_become(&mut self) -> PResult<Box<Expr>> {
         let lo = self.prev_token.span;
         let kind = ExprKind::Become(self.parse_expr()?);
-        Ok(self.mk_expr(lo.to(self.prev_token.span), kind))
+        Ok(Self::mk_expr(lo.to(self.prev_token.span), kind))
     }
 
     fn parse_expr_break(&mut self) -> PResult<Box<Expr>> {
@@ -905,7 +923,7 @@ impl Parser {
             self.parse_expr_opt()?
         };
         let kind = ExprKind::Break(label, value);
-        Ok(self.mk_expr(lo.to(self.prev_token.span), kind))
+        Ok(Self::mk_expr(lo.to(self.prev_token.span), kind))
     }
 
     fn parse_expr_continue(&mut self, lo: Span) -> PResult<Box<Expr>> {
@@ -913,13 +931,16 @@ impl Parser {
         if label.is_none() && self.token.is_ident() {
             return self.expected("a label");
         }
-        Ok(self.mk_expr(lo.to(self.prev_token.span), ExprKind::Continue(label)))
+        Ok(Self::mk_expr(
+            lo.to(self.prev_token.span),
+            ExprKind::Continue(label),
+        ))
     }
 
     fn parse_expr_yield(&mut self) -> PResult<Box<Expr>> {
         let lo = self.prev_token.span;
         let kind = ExprKind::Yield(YieldKind::Prefix(self.parse_expr_opt()?));
-        Ok(self.mk_expr(lo.to(self.prev_token.span), kind))
+        Ok(Self::mk_expr(lo.to(self.prev_token.span), kind))
     }
 
     fn parse_expr_builtin(&mut self) -> PResult<Box<Expr>> {
@@ -935,7 +956,7 @@ impl Parser {
                 }
                 _ => return Ok(None),
             };
-            Ok(Some(this.mk_expr(lo.to(this.token.span), kind)))
+            Ok(Some(Self::mk_expr(lo.to(this.token.span), kind)))
         })
     }
 
@@ -1015,7 +1036,7 @@ impl Parser {
         let expr = self.parse_expr_lit()?;
         if has_minus {
             let span = lo.to(self.prev_token.span);
-            Ok(self.mk_expr(span, ExprKind::Unary(UnOp::Neg, expr)))
+            Ok(Self::mk_expr(span, ExprKind::Unary(UnOp::Neg, expr)))
         } else {
             Ok(expr)
         }
@@ -1028,7 +1049,11 @@ impl Parser {
         mode: BlockCheckMode,
     ) -> PResult<Box<Expr>> {
         let (attrs, block) = self.parse_block_common(lo, mode)?;
-        Ok(self.mk_expr_with_attrs(block.span, ExprKind::Block(block, label), attrs))
+        Ok(Self::mk_expr_with_attrs(
+            block.span,
+            ExprKind::Block(block, label),
+            attrs,
+        ))
     }
 
     fn parse_expr_closure(&mut self) -> PResult<Box<Expr>> {
@@ -1066,7 +1091,7 @@ impl Parser {
                 self.parse_expr_block(None, self.token.span, BlockCheckMode::Default)?
             }
         };
-        Ok(self.mk_expr(
+        Ok(Self::mk_expr(
             lo.to(body.span),
             ExprKind::Closure(Box::new(Closure {
                 binder,
@@ -1123,7 +1148,7 @@ impl Parser {
         let ty = if self.eat(token::Colon) {
             self.parse_ty()?
         } else {
-            self.mk_ty(pat.span, TyKind::Infer)
+            Self::mk_ty(pat.span, TyKind::Infer)
         };
         Ok(Param {
             attrs,
@@ -1143,7 +1168,7 @@ impl Parser {
         } else {
             None
         };
-        Ok(self.mk_expr(
+        Ok(Self::mk_expr(
             lo.to(self.prev_token.span),
             ExprKind::If(cond, then, otherwise),
         ))
@@ -1166,7 +1191,10 @@ impl Parser {
         self.expect(token::Eq)?;
         let expr = self.parse_expr_assoc(Bound::Excluded(prec_let_scrutinee_needs_par()))?;
         let span = lo.to(expr.span);
-        Ok(self.mk_expr(span, ExprKind::Let(Box::new(pat), expr, span)))
+        Ok(Self::mk_expr(
+            span,
+            ExprKind::Let(Box::new(pat), expr, span),
+        ))
     }
 
     fn parse_expr_else(&mut self) -> PResult<Box<Expr>> {
@@ -1174,7 +1202,7 @@ impl Parser {
             return self.parse_expr_if();
         }
         let block = self.parse_block()?;
-        Ok(self.mk_expr(block.span, ExprKind::Block(block, None)))
+        Ok(Self::mk_expr(block.span, ExprKind::Block(block, None)))
     }
 
     fn parse_expr_for(&mut self, label: Option<Label>, lo: Span) -> PResult<Box<Expr>> {
@@ -1195,21 +1223,33 @@ impl Parser {
             label,
             kind,
         }));
-        Ok(self.mk_expr_with_attrs(lo.to(self.prev_token.span), kind, attrs))
+        Ok(Self::mk_expr_with_attrs(
+            lo.to(self.prev_token.span),
+            kind,
+            attrs,
+        ))
     }
 
     fn parse_expr_while(&mut self, label: Option<Label>, lo: Span) -> PResult<Box<Expr>> {
         let cond = self.parse_expr_cond()?;
         let (attrs, body) = self.parse_inner_attrs_and_block()?;
         let kind = ExprKind::While(cond, body, label);
-        Ok(self.mk_expr_with_attrs(lo.to(self.prev_token.span), kind, attrs))
+        Ok(Self::mk_expr_with_attrs(
+            lo.to(self.prev_token.span),
+            kind,
+            attrs,
+        ))
     }
 
     fn parse_expr_loop(&mut self, label: Option<Label>, lo: Span) -> PResult<Box<Expr>> {
         let loop_span = self.prev_token.span;
         let (attrs, body) = self.parse_inner_attrs_and_block()?;
         let kind = ExprKind::Loop(body, label, loop_span);
-        Ok(self.mk_expr_with_attrs(lo.to(self.prev_token.span), kind, attrs))
+        Ok(Self::mk_expr_with_attrs(
+            lo.to(self.prev_token.span),
+            kind,
+            attrs,
+        ))
     }
 
     fn eat_label(&mut self) -> PResult<Option<Label>> {
@@ -1247,7 +1287,11 @@ impl Parser {
             arms.push(self.parse_arm()?);
         }
         let kind = ExprKind::Match(scrutinee, arms, match_kind);
-        Ok(self.mk_expr_with_attrs(lo.to(self.prev_token.span), kind, attrs))
+        Ok(Self::mk_expr_with_attrs(
+            lo.to(self.prev_token.span),
+            kind,
+            attrs,
+        ))
     }
 
     fn parse_arm(&mut self) -> PResult<Arm> {
@@ -1324,7 +1368,11 @@ impl Parser {
             ));
         }
         let span = lo.to(body.span);
-        Ok(self.mk_expr_with_attrs(span, ExprKind::TryBlock(body, annotation), attrs))
+        Ok(Self::mk_expr_with_attrs(
+            span,
+            ExprKind::TryBlock(body, annotation),
+            attrs,
+        ))
     }
 
     fn is_do_yeet(&self) -> bool {
@@ -1353,16 +1401,20 @@ impl Parser {
         let decl_span = lo.to(self.prev_token.span);
         let (attrs, body) = self.parse_inner_attrs_and_block()?;
         let kind = ExprKind::Gen(capture_clause, body, kind, decl_span);
-        Ok(self.mk_expr_with_attrs(lo.to(self.prev_token.span), kind, attrs))
+        Ok(Self::mk_expr_with_attrs(
+            lo.to(self.prev_token.span),
+            kind,
+            attrs,
+        ))
     }
 
     fn is_gen_block(&self, keyword: Symbol, lookahead: usize) -> bool {
         let is_brace_ahead =
             |dist| self.look_ahead(dist, |token: &Token| token.kind == token::OpenBrace);
         self.is_keyword_ahead(lookahead, &[keyword])
-            && (is_brace_ahead(lookahead + 1)
-                || self.is_keyword_ahead(lookahead + 1, &[kw::Move, kw::Use])
-                    && is_brace_ahead(lookahead + 2))
+            && (is_brace_ahead(lookahead.plus(1))
+                || self.is_keyword_ahead(lookahead.plus(1), &[kw::Move, kw::Use])
+                    && is_brace_ahead(lookahead.plus(2)))
     }
 
     pub(super) fn is_async_gen_block(&self) -> bool {
@@ -1427,7 +1479,7 @@ impl Parser {
             fields,
             rest,
         }));
-        Ok(self.mk_expr(lo.to(self.prev_token.span), kind))
+        Ok(Self::mk_expr(lo.to(self.prev_token.span), kind))
     }
 
     fn parse_expr_field(&mut self) -> PResult<ExprField> {
@@ -1438,7 +1490,7 @@ impl Parser {
         let (ident, expr) = if is_shorthand {
             let ident = self.parse_ident()?;
             let path = Path::from_ident(ident);
-            (ident, self.mk_expr(ident.span, ExprKind::Path(None, path)))
+            (ident, Self::mk_expr(ident.span, ExprKind::Path(None, path)))
         } else {
             let ident = self.parse_field_name()?;
             self.expect(token::Colon)?;
@@ -1453,25 +1505,36 @@ impl Parser {
         })
     }
 
-    pub(super) fn mk_expr_with_attrs(
-        &self,
-        span: Span,
-        kind: ExprKind,
-        attrs: AttrVec,
-    ) -> Box<Expr> {
+    #[expect(
+        clippy::unnecessary_box_returns,
+        reason = "the syntax tree keeps its nodes in boxes"
+    )]
+    pub(super) fn mk_expr_with_attrs(span: Span, kind: ExprKind, attrs: AttrVec) -> Box<Expr> {
         Box::new(Expr { kind, span, attrs })
     }
 
-    pub(super) fn mk_expr(&self, span: Span, kind: ExprKind) -> Box<Expr> {
-        self.mk_expr_with_attrs(span, kind, AttrVec::new())
+    #[expect(
+        clippy::unnecessary_box_returns,
+        reason = "the syntax tree keeps its nodes in boxes"
+    )]
+    pub(super) fn mk_expr(span: Span, kind: ExprKind) -> Box<Expr> {
+        Self::mk_expr_with_attrs(span, kind, AttrVec::new())
     }
 
-    pub(super) fn mk_unit_expr(&self, span: Span) -> Box<Expr> {
-        self.mk_expr(span, ExprKind::Tup(ThinVec::new()))
+    #[expect(
+        clippy::unnecessary_box_returns,
+        reason = "the syntax tree keeps its nodes in boxes"
+    )]
+    pub(super) fn mk_unit_expr(span: Span) -> Box<Expr> {
+        Self::mk_expr(span, ExprKind::Tup(ThinVec::new()))
     }
 
-    pub(super) fn mk_closure_expr(&self, span: Span, body: Box<Expr>) -> Box<Expr> {
-        self.mk_expr(
+    #[expect(
+        clippy::unnecessary_box_returns,
+        reason = "the syntax tree keeps its nodes in boxes"
+    )]
+    pub(super) fn mk_closure_expr(span: Span, body: Box<Expr>) -> Box<Expr> {
+        Self::mk_expr(
             span,
             ExprKind::Closure(Box::new(Closure {
                 binder: ClosureBinder::NotPresent,

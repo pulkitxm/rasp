@@ -1,11 +1,12 @@
 use crate::bug::Cut;
+use crate::count::Count;
 use crate::syntax::ast;
 use crate::syntax::span::{Span, sym};
 
 use self::doc_comment::DocCommentFormatter;
 use crate::comment::{CommentStyle, contains_comment, rewrite_doc_comment};
 use crate::config::IndentStyle;
-use crate::config::options::*;
+use crate::config::options::{ListTactic, SeparatorTactic};
 use crate::expr::rewrite_literal;
 use crate::lists::{ListFormatting, Separator, definitive_tactic, itemize_list, write_list};
 use crate::overflow;
@@ -109,14 +110,14 @@ fn format_derive(
 
     let prefix = attr_prefix(derives.first()?);
     let argument_shape = argument_shape(
-        "[derive()]".len() + prefix.len(),
+        "[derive()]".len().plus(prefix.len()),
         ")]".len(),
         false,
         shape,
         context,
     )?;
     let one_line_shape = shape
-        .offset_left_opt("[derive()]".len() + prefix.len())?
+        .offset_left_opt("[derive()]".len().plus(prefix.len()))?
         .sub_width_opt("()]".len())?;
     let one_line_budget = one_line_shape.width;
 
@@ -151,7 +152,7 @@ fn format_derive(
     } else if let SeparatorTactic::Always = context.config.trailing_comma() {
         result.push_str(&item_str);
     } else if item_str.ends_with(',') {
-        result.push_str(item_str.cut(..item_str.len() - 1));
+        result.push_str(item_str.cut(..item_str.len().minus(1)));
     } else {
         result.push_str(&item_str);
     }
@@ -173,7 +174,7 @@ where
 
     while let Some(attr) = iter.next() {
         if pred(attr) {
-            len += 1;
+            len = len.plus(1);
         } else {
             break;
         }
@@ -197,7 +198,7 @@ fn rewrite_initial_doc_comments(
     if attrs.is_empty() {
         return Ok((0, None));
     }
-    let sugared_docs = take_while_with_pred(context, attrs, |a| a.is_doc_comment());
+    let sugared_docs = take_while_with_pred(context, attrs, ast::Attribute::is_doc_comment);
     if !sugared_docs.is_empty() {
         let snippet = sugared_docs
             .iter()
@@ -256,10 +257,10 @@ impl Rewrite for ast::MetaItem {
     fn rewrite_result(&self, context: &RewriteContext<'_>, shape: Shape) -> RewriteResult {
         Ok(match self.kind {
             ast::MetaItemKind::Word => {
-                rewrite_path(context, PathContext::Type, &None, &self.path, shape)?
+                rewrite_path(context, PathContext::Type, None, &self.path, shape)?
             }
             ast::MetaItemKind::List(ref list) => {
-                let path = rewrite_path(context, PathContext::Type, &None, &self.path, shape)?;
+                let path = rewrite_path(context, PathContext::Type, None, &self.path, shape)?;
                 let has_trailing_comma = crate::expr::span_ends_with_comma(context, self.span);
                 overflow::rewrite_with_parens(
                     context,
@@ -276,8 +277,8 @@ impl Rewrite for ast::MetaItem {
                 )?
             }
             ast::MetaItemKind::NameValue(ref lit) => {
-                let path = rewrite_path(context, PathContext::Type, &None, &self.path, shape)?;
-                let lit_shape = shape.shrink_left(path.len() + 3, self.span)?;
+                let path = rewrite_path(context, PathContext::Type, None, &self.path, shape)?;
+                let lit_shape = shape.shrink_left(path.len().plus(3), self.span)?;
                 let value = rewrite_literal(context, lit.lit, lit.span, lit_shape)
                     .unwrap_or_else(|_| context.snippet(lit.span).to_owned());
                 format!("{path} = {value}")
@@ -298,8 +299,7 @@ impl Rewrite for ast::Attribute {
         } else {
             let should_skip = self
                 .name()
-                .map(|s| context.skip_context.attributes.skip(&s.as_str()))
-                .unwrap_or(false);
+                .is_some_and(|s| context.skip_context.attributes.skip(&s.as_str()));
             let prefix = attr_prefix(self);
 
             if should_skip || contains_comment(snippet) {
@@ -327,15 +327,17 @@ impl Rewrite for ast::Attribute {
                     );
                 }
 
-                let shape = shape.offset_left(prefix.len() + 1, self.span)?;
+                let shape = shape.offset_left(prefix.len().plus(1), self.span)?;
                 Ok(meta.rewrite_result(context, shape).map_or_else(
                     |_| snippet.to_owned(),
                     |rw| match &self.kind {
                         ast::AttrKind::Normal(normal_attr) => match normal_attr.unsafety {
-                            ast::Safety::Unsafe(_) => format!("{}[unsafe({})]", prefix, rw),
-                            _ => format!("{}[{}]", prefix, rw),
+                            ast::Safety::Unsafe(_) => format!("{prefix}[unsafe({rw})]"),
+                            ast::Safety::Safe(_) | ast::Safety::Default => {
+                                format!("{prefix}[{rw}]")
+                            }
                         },
-                        _ => format!("{}[{}]", prefix, rw),
+                        ast::AttrKind::DocComment(..) => format!("{prefix}[{rw}]"),
                     },
                 ))
             } else {

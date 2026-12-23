@@ -1,3 +1,4 @@
+use crate::count::Count;
 use thin_vec::ThinVec;
 
 use super::Parser;
@@ -201,7 +202,7 @@ impl Parser {
             if !self.check(token::Comma) && !self.check(token::CloseParen) {
                 return self.expected("`,` or `)`");
             }
-            (Box::new(self.mk_pat(ty.span, PatKind::Missing)), ty)
+            (Box::new(Self::mk_pat(ty.span, PatKind::Missing)), ty)
         };
         Ok(Param {
             attrs,
@@ -215,18 +216,18 @@ impl Parser {
         let lo = self.token.span;
         let (eself, ident) = if self.check(token::And) {
             let has_lifetime = self.look_ahead(1, Token::is_lifetime);
-            let start = 1 + usize::from(has_lifetime);
+            let start = usize::from(has_lifetime).plus(1);
             let is_pin = self.is_keyword_ahead(start, &[kw::Pin]);
             let is_mut = |dist| self.is_keyword_ahead(dist, &[kw::Mut]);
             let (is_pinned, mutability, modifiers) = if self.is_isolated_self(start) {
                 (false, Mutability::Not, 0)
-            } else if is_mut(start) && self.is_isolated_self(start + 1) {
+            } else if is_mut(start) && self.is_isolated_self(start.plus(1)) {
                 (false, Mutability::Mut, 1)
-            } else if !is_pin || !self.is_isolated_self(start + 2) {
+            } else if !is_pin || !self.is_isolated_self(start.plus(2)) {
                 return Ok(None);
-            } else if self.is_keyword_ahead(start + 1, &[kw::Const]) {
+            } else if self.is_keyword_ahead(start.plus(1), &[kw::Const]) {
                 (true, Mutability::Not, 2)
-            } else if is_mut(start + 1) {
+            } else if is_mut(start.plus(1)) {
                 (true, Mutability::Mut, 2)
             } else {
                 return Ok(None);
@@ -279,7 +280,7 @@ impl Parser {
 
     fn is_isolated_self(&self, dist: usize) -> bool {
         self.is_keyword_ahead(dist, &[kw::SelfLower])
-            && self.look_ahead(dist + 1, |token| token.kind != token::PathSep)
+            && self.look_ahead(dist.plus(1), |token| token.kind != token::PathSep)
     }
 
     fn is_named_param(&self) -> bool {
@@ -287,6 +288,6 @@ impl Parser {
             matches!(self.token.kind, token::And | token::AndAnd) || self.token.is_keyword(kw::Mut);
         let offset = usize::from(is_prefixed);
         self.look_ahead(offset, Token::is_ident)
-            && self.look_ahead(offset + 1, |token| token.kind == token::Colon)
+            && self.look_ahead(offset.plus(1), |token| token.kind == token::Colon)
     }
 }

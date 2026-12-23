@@ -1,3 +1,4 @@
+use crate::count::Count;
 use std::mem;
 use std::rc::Rc;
 
@@ -115,12 +116,12 @@ impl TokenTreeCursor {
         if n == 0 {
             bug::report();
         }
-        self.stream.get(self.next_idx + n.saturating_sub(1))
+        self.stream.get(self.next_idx.plus(n.saturating_sub(1)))
     }
 
     #[inline]
     fn bump(&mut self) {
-        self.next_idx += 1;
+        self.next_idx = self.next_idx.plus(1);
     }
 
     #[inline]
@@ -157,7 +158,7 @@ impl TokenCursor {
 
     #[inline]
     pub(crate) fn bump_to_end(&mut self) {
-        self.curr.bump_to_end()
+        self.curr.bump_to_end();
     }
 
     #[inline]

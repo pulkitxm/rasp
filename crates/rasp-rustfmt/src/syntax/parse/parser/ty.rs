@@ -192,7 +192,7 @@ impl Parser {
         {
             return self.unexpected();
         }
-        Ok(self.mk_ty(span, kind))
+        Ok(Self::mk_ty(span, kind))
     }
 
     fn parse_unsafe_binder_ty(&mut self) -> PResult<TyKind> {
@@ -359,8 +359,8 @@ impl Parser {
         let decl = self.parse_fn_decl(&mode, AllowPlus::No, recover_return_sign)?;
         let decl_span = span_start.to(self.prev_token.span);
         Ok(TyKind::FnPtr(Box::new(FnPtrTy {
-            ext,
             safety,
+            ext,
             generic_params,
             decl,
             decl_span,
@@ -593,7 +593,11 @@ impl Parser {
         Ok(Lifetime { ident })
     }
 
-    pub(super) fn mk_ty(&self, span: Span, kind: TyKind) -> Box<Ty> {
+    #[expect(
+        clippy::unnecessary_box_returns,
+        reason = "the syntax tree keeps its nodes in boxes"
+    )]
+    pub(super) fn mk_ty(span: Span, kind: TyKind) -> Box<Ty> {
         Box::new(Ty { kind, span })
     }
 }

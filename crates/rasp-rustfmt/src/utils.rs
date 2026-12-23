@@ -1,3 +1,4 @@
+use crate::count::Count;
 use std::borrow::Cow;
 
 use crate::bug::{self, Cut};
@@ -22,7 +23,9 @@ pub(crate) fn rewrite_ident<'a>(context: &'a RewriteContext<'_>, ident: Ident) -
 
 pub(crate) fn extra_offset(text: &str, shape: Shape) -> usize {
     match text.rfind('\n') {
-        Some(idx) => text.len().saturating_sub(idx + 1 + shape.used_width()),
+        Some(idx) => text
+            .len()
+            .saturating_sub(idx.plus(1).plus(shape.used_width())),
         None => text.len(),
     }
 }
@@ -235,13 +238,13 @@ pub(crate) fn last_line_used_width(s: &str, offset: usize, tab_spaces: usize) ->
     if s.contains('\n') {
         last_line_width(s, tab_spaces)
     } else {
-        offset + unicode_str_width(s)
+        offset.plus(unicode_str_width(s))
     }
 }
 
 pub(crate) fn trimmed_last_line_width(s: &str) -> usize {
     unicode_str_width(match s.rfind('\n') {
-        Some(n) => s.cut((n + 1)..).trim(),
+        Some(n) => s.cut((n.plus(1))..).trim(),
         None => s.trim(),
     })
 }
@@ -252,9 +255,9 @@ pub(crate) fn last_line_extendable(s: &str) -> bool {
     }
     for c in s.chars().rev() {
         match c {
-            '(' | ')' | ']' | '}' | '?' | '>' => continue,
+            '(' | ')' | ']' | '}' | '?' | '>' => {}
             '\n' => break,
-            _ if c.is_whitespace() => continue,
+            _ if c.is_whitespace() => {}
             _ => return false,
         }
     }
@@ -271,7 +274,7 @@ fn is_skip(meta_item: &MetaItem) -> bool {
             meta_item.has_name(sym::cfg_attr)
                 && matches!(l.as_slice(), [_, attr] if is_skip_nested(attr))
         }
-        _ => false,
+        MetaItemKind::NameValue(_) => false,
     }
 }
 
@@ -548,8 +551,9 @@ pub(crate) fn trim_left_preserve_layout(
                     |&(trimmed, ref line, prefix_space_width)| match prefix_space_width {
                         _ if !trimmed => line.to_owned(),
                         Some(original_indent_width) => {
-                            let new_indent_width = indent.width()
-                                + original_indent_width.saturating_sub(min_prefix_space_width);
+                            let new_indent_width = indent
+                                .width()
+                                .plus(original_indent_width.saturating_sub(min_prefix_space_width));
                             let new_indent = Indent::from_width(config, new_indent_width);
                             format!("{}{}", new_indent.to_string(config), line)
                         }
@@ -580,7 +584,7 @@ fn get_prefix_space_width_and_end(s: &str, tab_spaces: usize) -> (usize, usize) 
 
     for (i, c) in s.char_indices() {
         match c {
-            ' ' => width += 1,
+            ' ' => width = width.plus(1),
             '\t' => width = width.saturating_add(tab_spaces),
             _ => return (width, i),
         }

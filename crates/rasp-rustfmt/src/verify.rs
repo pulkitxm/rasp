@@ -1,3 +1,4 @@
+use crate::count::Count;
 use std::borrow::Cow;
 use std::collections::HashMap;
 
@@ -20,6 +21,10 @@ pub(crate) struct Source<'a> {
 }
 
 #[derive(Clone, Copy)]
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "every option allows one kind of change"
+)]
 struct Allowed {
     strings: bool,
     floats: bool,
@@ -98,7 +103,7 @@ fn canonical_literals(text: &str, allowed: Allowed) -> Cow<'_, str> {
     for (kind, literal) in tokens(rest) {
         let is_index = dots == 1;
         if literal == "." {
-            dots += 1;
+            dots = dots.plus(1);
         } else if !is_trivia(kind) {
             dots = 0;
         }
@@ -159,12 +164,13 @@ fn push_float(literal: &str, out: &mut String) {
 fn keep_missing(before: &mut Vec<String>, after: &[String], allowed: Allowed) {
     let mut known: HashMap<&str, usize> = HashMap::new();
     for word in after {
-        *known.entry(word).or_default() += 1;
+        let count = known.entry(word).or_default();
+        *count = count.plus(1);
     }
     before.retain(|word| match known.get_mut(word.as_str()) {
         Some(0) | None => true,
         Some(count) => {
-            *count -= usize::from(!allowed.comment_code);
+            *count = count.minus(usize::from(!allowed.comment_code));
             false
         }
     });
@@ -251,7 +257,7 @@ fn condense_wildcards(nodes: &mut Vec<Node<'_>>) {
     let kept = nodes
         .iter()
         .rposition(|node| !matches!(node, Leaf("_" | "," | ".")))
-        .map_or(0, |last| last + 1);
+        .map_or(0, |last| last.plus(1));
     if nodes.iter().skip(kept).any(|node| *node != Leaf(",")) {
         nodes.truncate(kept);
         nodes.push(Leaf(".."));
@@ -374,7 +380,7 @@ fn telling_tokens(text: &str, allowed: Allowed) -> (usize, Vec<Cow<'_, str>>) {
     for (kind, token) in tokens(text) {
         let rest = text.get(start..).unwrap_or_default();
         let at = start;
-        start += token.len();
+        start = start.plus(token.len());
         if let TokenKind::LineComment { doc_style: Some(_) }
         | TokenKind::BlockComment {
             doc_style: Some(_), ..
@@ -393,13 +399,13 @@ fn telling_tokens(text: &str, allowed: Allowed) -> (usize, Vec<Cow<'_, str>>) {
             || may_lose_paren && token == "!";
         previous = token;
         if let Some(joined) = JOINED.iter().find(|joined| rest.starts_with(**joined)) {
-            joined_until = at + joined.len();
+            joined_until = at.plus(joined.len());
             if previous == "|" && *joined == "||" {
                 found.push(Cow::Borrowed("|"));
             }
             previous = joined;
             if matches!(*joined, ">>" | ">=" | ">>=") {
-                closing += joined.len() - 1;
+                closing = closing.plus(joined.len().minus(1));
             } else {
                 found.push(Cow::Borrowed(*joined));
             }
@@ -454,7 +460,7 @@ fn string_value(literal: &str) -> String {
     let mut lines = literal.split("\\\n");
     let mut value = lines.next().unwrap_or_default().to_owned();
     for line in lines {
-        let slashes = value.len() - value.trim_end_matches('\\').len();
+        let slashes = value.len().minus(value.trim_end_matches('\\').len());
         if slashes & 1 == 1 {
             value.push_str("\\\n");
             value.push_str(line);
@@ -560,11 +566,15 @@ enum Place {
     Other,
 }
 
+#[expect(
+    clippy::too_many_lines,
+    reason = "every kind of token is handled in one place"
+)]
 fn normalize<'a>(nodes: Vec<Node<'a>>, place: Place) -> Vec<Node<'a>> {
     let may_be_tuple = place == Place::Tuple;
     let mut nodes = nodes;
     nodes.dedup_by(|node, previous| *node == Leaf(";") && previous == node);
-    let nodes = sort_items(nodes);
+    let nodes = sort_items(&nodes);
     let has_arms = nodes.windows(2).any(|pair| pair == [Leaf("="), Leaf(">")]);
     let mut out: Vec<Node<'a>> = Vec::with_capacity(nodes.len());
     let mut leaves_block = false;
@@ -594,7 +604,7 @@ fn normalize<'a>(nodes: Vec<Node<'a>>, place: Place) -> Vec<Node<'a>> {
                     || next.is_none() && out == [Leaf("."), Leaf(".")];
                 if !(has_arms
                     || ends_list
-                    || next.is_none() && !(may_be_tuple && !out.contains(&node)))
+                    || next.is_none() && (!may_be_tuple || out.contains(&node)))
                 {
                     out.push(node);
                 }
@@ -620,7 +630,7 @@ fn normalize<'a>(nodes: Vec<Node<'a>>, place: Place) -> Vec<Node<'a>> {
                                     | [.., Leaf("#"), Leaf("!"), Group("[", _)]
                             )) =>
             {
-                pipes += 1;
+                pipes = pipes.plus(1);
             }
             Leaf("::") if is_leaf(next, "<") || is_group(next, "(") => {}
             Leaf("+")
@@ -650,7 +660,7 @@ fn normalize<'a>(nodes: Vec<Node<'a>>, place: Place) -> Vec<Node<'a>> {
                         leaves_block = true;
                         opened = 0;
                     }
-                    "<" => opened += 1,
+                    "<" => opened = opened.plus(1),
                     "|" => {
                         after_operator = pipes & 1 == 0
                             && match &previous {
@@ -658,10 +668,10 @@ fn normalize<'a>(nodes: Vec<Node<'a>>, place: Place) -> Vec<Node<'a>> {
                                 Some(Leaf("return" | "break" | "move" | "else" | "in")) | None => {
                                     false
                                 }
-                                Some(Leaf("?")) | Some(Group(..)) => true,
+                                Some(Leaf("?") | Group(..)) => true,
                                 Some(leaf) => is_word(leaf),
                             };
-                        pipes += usize::from(!after_operator);
+                        pipes = pipes.plus(usize::from(!after_operator));
                     }
                     ">" if is_leaf(previous.as_ref(), "=") => pipes = 0,
                     _ => {}
@@ -700,7 +710,7 @@ fn shorten_field(out: &mut Vec<Node<'_>>, ends: bool) {
         && is_word(first)
         && matches!(before.last(), None | Some(Leaf(",") | Group("[", _)))
     {
-        out.truncate(out.len() - 2);
+        out.truncate(out.len().minus(2));
     }
 }
 
@@ -757,12 +767,12 @@ fn push_group<'a>(
     let inner = normalize(inner, place);
     match open {
         "(" if inner.is_empty() && out.ends_with(&[Leaf("-"), Leaf(">")]) => {
-            out.truncate(out.len() - 2);
+            out.truncate(out.len().minus(2));
         }
         "(" if matches!(out.as_slice(), [.., Leaf("try" | "r#try"), Leaf("!")])
             && !binds_weaker =>
         {
-            out.truncate(out.len() - 2);
+            out.truncate(out.len().minus(2));
             out.extend(inner);
             out.push(Leaf("?"));
         }
@@ -813,8 +823,9 @@ fn push_group<'a>(
             while let [Group("{", inner)] = body.as_slice()
                 && unwraps(inner)
             {
-                body = inner.clone();
-                depth += 1;
+                let inner = inner.clone();
+                body = inner;
+                depth = depth.plus(1);
             }
             let opens_closure = closures.get(depth).is_some_and(|opens| *opens);
             let last = body.len().saturating_sub(1);
@@ -919,12 +930,12 @@ impl LoopHeader {
         match text {
             "for" | "while" | "loop" if self.blocks > 0 || starts_statement => {
                 if !is_leaf(next, "<") {
-                    self.blocks += 1;
+                    self.blocks = self.blocks.plus(1);
                     self.in_pattern = text == "for";
                 }
             }
             _ if self.blocks == 0 => {}
-            "if" | "match" => self.blocks += 1,
+            "if" | "match" => self.blocks = self.blocks.plus(1),
             "let" => self.in_pattern = true,
             "in" => self.in_pattern = false,
             "=" if !is_leaf(previous, ".") => self.in_pattern = false,
@@ -933,9 +944,9 @@ impl LoopHeader {
                 || is_leaf(previous, "::")
                 || self.expects_operand(previous) && !is_leaf(previous, "<") =>
             {
-                self.generics += 1;
+                self.generics = self.generics.plus(1);
             }
-            ">" if closes_generics => self.generics -= 1,
+            ">" if closes_generics => self.generics = self.generics.minus(1),
             _ => {}
         }
     }
@@ -948,7 +959,7 @@ impl LoopHeader {
         {
             return false;
         }
-        self.blocks -= 1;
+        self.blocks = self.blocks.minus(1);
         self.blocks == 0
     }
 
@@ -977,7 +988,7 @@ impl LoopHeader {
 
 fn may_break_with_value(nodes: &[Node<'_>]) -> bool {
     nodes.iter().enumerate().any(|(at, node)| {
-        let rest = nodes.get(at + 1..).unwrap_or_default();
+        let rest = nodes.get(at.plus(1)..).unwrap_or_default();
         match node {
             Group(_, inner) => may_break_with_value(inner),
             Leaf("break") => {
@@ -992,7 +1003,7 @@ fn may_break_with_value(nodes: &[Node<'_>]) -> bool {
                 !matches!(value.first(), None | Some(Leaf(";" | ",")))
             }
             Leaf("if" | "while" | "match" | "return" | "in" | "try" | "r#try") => false,
-            _ => is_word(node) && matches!(rest, [Leaf("!"), Group(..), ..]),
+            Leaf(_) => is_word(node) && matches!(rest, [Leaf("!"), Group(..), ..]),
         }
     })
 }
@@ -1007,11 +1018,11 @@ fn binds_weaker_than_try(nodes: &[Node<'_>]) -> bool {
     for node in nodes {
         let is_weak = match node {
             Leaf("<") if generics > 0 || matches!(previous, None | Some(Leaf("::"))) => {
-                generics += 1;
+                generics = generics.plus(1);
                 false
             }
             Leaf(">") if generics > 0 => {
-                generics -= usize::from(previous != Some(&Leaf("-")));
+                generics = generics.minus(usize::from(previous != Some(&Leaf("-"))));
                 false
             }
             _ if generics > 0 => false,
@@ -1063,10 +1074,10 @@ fn push_brackets<'a>(out: &mut Vec<Node<'a>>, inner: Vec<Node<'a>>) {
     out.push(Group("[", inner));
 }
 
-fn sort_items(nodes: Vec<Node<'_>>) -> Vec<Node<'_>> {
+fn sort_items<'a>(nodes: &[Node<'a>]) -> Vec<Node<'a>> {
     let mut out = Vec::with_capacity(nodes.len());
-    let mut run: Vec<Vec<Node<'_>>> = Vec::new();
-    let mut rest = nodes.as_slice();
+    let mut run: Vec<Vec<Node<'a>>> = Vec::new();
+    let mut rest = nodes;
     let mut starts_item = true;
     while let Some(first) = rest.first() {
         if starts_item && let Some(length) = sortable_item(rest) {
@@ -1102,12 +1113,12 @@ fn flush<'a>(run: &mut Vec<Vec<Node<'a>>>, out: &mut Vec<Node<'a>>) {
 fn prefix_length(nodes: &[Node<'_>]) -> usize {
     let mut length = 0;
     while let [Leaf("#"), Group("[", _), ..] = nodes.get(length..).unwrap_or_default() {
-        length += 2;
+        length = length.plus(2);
     }
     if is_leaf(nodes.get(length), "pub") {
-        length += 1;
+        length = length.plus(1);
         if is_group(nodes.get(length), "(") {
-            length += 1;
+            length = length.plus(1);
         }
     }
     length
@@ -1127,7 +1138,7 @@ fn sortable_item(nodes: &[Node<'_>]) -> Option<usize> {
         return None;
     }
     let end = item.iter().position(|node| *node == Leaf(";"))?;
-    Some(prefix + end + 1)
+    Some(prefix.plus(end).plus(1))
 }
 
 fn applies_macro_use(attribute: &[Node<'_>]) -> bool {
@@ -1196,7 +1207,7 @@ fn expand_tree<'a>(mut path: Vec<Node<'a>>, tree: &[Node<'a>], run: &mut Vec<Vec
         _ => {
             path.extend(tree.iter().cloned());
             while path.ends_with(&[Leaf("::"), Leaf("self")]) {
-                path.truncate(path.len() - 2);
+                path.truncate(path.len().minus(2));
             }
             if tree != [Leaf("self")] || path.last() != Some(&Leaf("self")) {
                 run.push(path);

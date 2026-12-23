@@ -1,3 +1,4 @@
+use crate::count::Count;
 use std::cmp;
 use std::iter::Peekable;
 
@@ -5,7 +6,7 @@ use crate::bug::{self, Cut};
 use crate::syntax::span::{BytePos, Span};
 
 use crate::comment::{FindUncommented, find_comment_end, rewrite_comment};
-use crate::config::options::*;
+use crate::config::options::{DefinitiveListTactic, ListTactic, SeparatorPlace, SeparatorTactic};
 use crate::config::{Config, IndentStyle};
 use crate::rewrite::{ExceedsMaxWidthError, RewriteContext, RewriteError, RewriteResult};
 use crate::shape::{Indent, Shape};
@@ -15,6 +16,10 @@ use crate::utils::{
     unicode_str_width,
 };
 
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "the port keeps the fields of the original"
+)]
 pub(crate) struct ListFormatting<'a> {
     tactic: DefinitiveListTactic,
     separator: &'a str,
@@ -169,15 +174,17 @@ impl ListItem {
     }
 
     fn is_substantial(&self) -> bool {
-        fn empty(s: &Option<String>) -> bool {
-            !matches!(*s, Some(ref s) if !s.is_empty())
+        fn empty(s: Option<&String>) -> bool {
+            s.is_none_or(String::is_empty)
         }
 
         fn empty_result(s: &RewriteResult) -> bool {
             !matches!(*s, Ok(ref s) if !s.is_empty())
         }
 
-        !(empty(&self.pre_comment) && empty_result(&self.item) && empty(&self.post_comment))
+        !(empty(self.pre_comment.as_ref())
+            && empty_result(&self.item)
+            && empty(self.post_comment.as_ref()))
     }
 }
 
@@ -220,8 +227,8 @@ where
     };
 
     let (sep_count, total_width) = calculate_width(items.clone());
-    let total_sep_len = sep.len() * sep_count.saturating_sub(1);
-    let real_total = total_width + total_sep_len;
+    let total_sep_len = sep.len().times(sep_count.saturating_sub(1));
+    let real_total = total_width.plus(total_sep_len);
 
     if real_total <= limit && !items.into_iter().any(|item| item.as_ref().is_multiline()) {
         DefinitiveListTactic::Horizontal
@@ -233,6 +240,10 @@ where
     }
 }
 
+#[expect(
+    clippy::too_many_lines,
+    reason = "the port keeps the functions of the original"
+)]
 pub(crate) fn write_list<I, T>(items: I, formatting: &ListFormatting<'_>) -> RewriteResult
 where
     I: IntoIterator<Item = T> + Clone,
@@ -255,7 +266,7 @@ where
     let indent_str = &formatting.shape.indent.to_string(formatting.config);
     while let Some((i, item)) = iter.next() {
         let item = item.as_ref();
-        let inner_item = item.item.as_ref().map_err(|err| err.clone())?;
+        let inner_item = item.item.as_ref().map_err(std::clone::Clone::clone)?;
         let first = i == 0;
         let last = iter.peek().is_none();
         let mut separate = match sep_place {
@@ -269,9 +280,9 @@ where
         } else {
             inner_item.as_ref()
         };
-        let mut item_last_line_width = unicode_str_width(item_last_line) + item_sep_len;
+        let mut item_last_line_width = unicode_str_width(item_last_line).plus(item_sep_len);
         if item_last_line.starts_with(&**indent_str) {
-            item_last_line_width -= unicode_str_width(indent_str);
+            item_last_line_width = item_last_line_width.minus(unicode_str_width(indent_str));
         }
 
         if !item.is_substantial() {
@@ -286,7 +297,7 @@ where
                 if i == 0 {
                 } else if i < num_args_before {
                     result.push(' ');
-                } else if i <= num_args_before + 1 {
+                } else if i <= num_args_before.plus(1) {
                     result.push('\n');
                     result.push_str(indent_str);
                 } else {
@@ -300,9 +311,9 @@ where
                 result.push_str(indent_str);
             }
             DefinitiveListTactic::Mixed => {
-                let total_width = total_item_width(item) + item_sep_len;
+                let total_width = total_item_width(item).plus(item_sep_len);
 
-                if (line_len > 0 && line_len + 1 + total_width > formatting.shape.width)
+                if (line_len > 0 && line_len.plus(1).plus(total_width) > formatting.shape.width)
                     || prev_item_had_post_comment
                     || (formatting.nested
                         && (prev_item_is_nested_import || (!first && inner_item.contains("::"))))
@@ -315,14 +326,14 @@ where
                     }
                 } else if line_len > 0 {
                     result.push(' ');
-                    line_len += 1;
+                    line_len = line_len.plus(1);
                 }
 
                 if last && formatting.ends_with_newline {
                     separate = formatting.trailing_separator != SeparatorTactic::Never;
                 }
 
-                line_len += total_width;
+                line_len = line_len.plus(total_width);
             }
             _ => {}
         }
@@ -334,14 +345,14 @@ where
             result.push_str(&comment);
 
             if !inner_item.is_empty() {
-                use DefinitiveListTactic::*;
+                use DefinitiveListTactic::{Mixed, SpecialMacro, Vertical};
                 if matches!(tactic, Vertical | Mixed | SpecialMacro(_)) {
                     let keep_comment = if formatting.config.normalize_comments()
                         || item.pre_comment_style == ListItemCommentStyle::DifferentLine
                     {
                         false
                     } else {
-                        let total_width = total_item_width(item) + item_sep_len + 1;
+                        let total_width = total_item_width(item).plus(item_sep_len).plus(1);
                         total_width <= formatting.shape.width
                     };
                     if keep_comment {
@@ -352,7 +363,7 @@ where
                         line_len = item.item.as_ref().map_or(0, |s| unicode_str_width(s));
                     }
                 } else {
-                    result.push(' ')
+                    result.push(' ');
                 }
             }
             item_max_width = None;
@@ -386,7 +397,7 @@ where
             && let Some(comment) = &item.post_comment
         {
             let overhead = last_line_width(&result, formatting.config.tab_spaces())
-                + first_line_width(comment.trim());
+                .plus(first_line_width(comment.trim()));
 
             let rewrite_post_comment = |item_max_width: &mut Option<usize>| {
                 if item_max_width.is_none() && !last && !inner_item.contains('\n') {
@@ -400,9 +411,9 @@ where
                 let overhead = if starts_with_newline(comment) {
                     0
                 } else if let Some(max_width) = *item_max_width {
-                    max_width + 2
+                    max_width.plus(2)
                 } else {
-                    item_last_line_width + 1
+                    item_last_line_width.plus(1)
                 };
                 let width = formatting.shape.width.checked_sub(overhead).unwrap_or(1);
                 let offset = formatting.shape.indent + overhead;
@@ -426,14 +437,17 @@ where
 
             let mut formatted_comment = rewrite_post_comment(&mut item_max_width)?;
 
-            if !starts_with_newline(comment) {
+            if starts_with_newline(comment) {
+                result.push('\n');
+                result.push_str(indent_str);
+            } else {
                 if formatting.align_comments {
                     let mut comment_alignment =
                         post_comment_alignment(item_max_width, unicode_str_width(inner_item));
                     if first_line_width(&formatted_comment)
-                        + last_line_width(&result, formatting.config.tab_spaces())
-                        + comment_alignment
-                        + 1
+                        .plus(last_line_width(&result, formatting.config.tab_spaces()))
+                        .plus(comment_alignment)
+                        .plus(1)
                         > formatting.config.max_width()
                     {
                         item_max_width = None;
@@ -451,9 +465,6 @@ where
                 {
                     result.push(' ');
                 }
-            } else {
-                result.push('\n');
-                result.push_str(indent_str);
             }
             if formatted_comment.contains('\n') {
                 item_max_width = None;
@@ -497,7 +508,7 @@ where
         if !first
             && (item.is_different_group()
                 || item.post_comment.is_none()
-                || inner_item_width + overhead > max_budget)
+                || inner_item_width.plus(overhead) > max_budget)
         {
             return max_width;
         }
@@ -592,7 +603,7 @@ pub(crate) fn extract_post_comment(
         && (!post_snippet.trim().starts_with("//") || post_snippet.trim().contains('\n'))
     {
         post_snippet
-            .cut(..(post_snippet.len() - 1))
+            .cut(..(post_snippet.len().minus(1)))
             .trim_matches(white_space)
     } else {
         post_snippet
@@ -632,19 +643,19 @@ pub(crate) fn get_comment_end(
             bug::report();
             0
         });
-        len + start
+        len.plus(start)
     };
     let newline_index = post_snippet.find('\n');
     if let Some(separator_index) = post_snippet.find_uncommented(separator) {
         match (block_open_index, newline_index) {
-            (Some(i), None) if i > separator_index => separator_index + 1,
-            (Some(i), None) => cmp::max(block_comment_end(i), separator_index + 1),
-            (Some(i), Some(j)) if i < j => cmp::max(block_comment_end(i), separator_index + 1),
-            (_, Some(j)) if j > separator_index => j + 1,
+            (Some(i), None) if i > separator_index => separator_index.plus(1),
+            (Some(i), None) => cmp::max(block_comment_end(i), separator_index.plus(1)),
+            (Some(i), Some(j)) if i < j => cmp::max(block_comment_end(i), separator_index.plus(1)),
+            (_, Some(j)) if j > separator_index => j.plus(1),
             _ => post_snippet.len(),
         }
     } else if let Some(newline_index) = newline_index {
-        newline_index + 1
+        newline_index.plus(1)
     } else {
         0
     }
@@ -660,7 +671,7 @@ pub(crate) fn has_extra_newline(post_snippet: &str, comment_end: usize) -> bool 
         .chars()
         .last()
         .map_or(0, char::len_utf8);
-    let test_snippet = post_snippet.cut(comment_end - len_last..);
+    let test_snippet = post_snippet.cut(comment_end.minus(len_last)..);
     let first_newline = test_snippet.find('\n').unwrap_or(test_snippet.len());
     let test_snippet = test_snippet.cut(first_newline..);
     let first = test_snippet
@@ -671,7 +682,7 @@ pub(crate) fn has_extra_newline(post_snippet: &str, comment_end: usize) -> bool 
     count_newlines(test_snippet) > 1
 }
 
-impl<'a, T, I, F1, F2, F3> Iterator for ListItems<'a, I, F1, F2, F3>
+impl<T, I, F1, F2, F3> Iterator for ListItems<'_, I, F1, F2, F3>
 where
     I: Iterator<Item = T>,
     F1: Fn(&T) -> BytePos,
@@ -701,7 +712,7 @@ where
             let post_comment =
                 extract_post_comment(post_snippet, comment_end, self.separator, is_last);
 
-            self.prev_span_end = (self.get_hi)(&item) + BytePos(comment_end as u32);
+            self.prev_span_end = (self.get_hi)(&item) + BytePos::from_usize(comment_end);
 
             ListItem {
                 pre_comment,
@@ -718,7 +729,6 @@ where
     }
 }
 
-#[allow(clippy::too_many_arguments)]
 pub(crate) fn itemize_list<'a, T, I, F1, F2, F3>(
     snippet_provider: &'a SnippetProvider,
     inner: I,
@@ -759,20 +769,26 @@ where
     items
         .into_iter()
         .map(|item| total_item_width(item.as_ref()))
-        .fold((0, 0), |acc, l| (acc.0 + 1, acc.1 + l))
+        .fold((0, 0), |acc, l| (acc.0.plus(1), acc.1.plus(l)))
 }
 
 pub(crate) fn total_item_width(item: &ListItem) -> usize {
     comment_len(item.pre_comment.as_ref().map(|x| (*x).cut(..)))
-        + comment_len(item.post_comment.as_ref().map(|x| (*x).cut(..)))
-        + item.item.as_ref().map_or(0, |s| unicode_str_width(s))
+        .plus(comment_len(
+            item.post_comment.as_ref().map(|x| (*x).cut(..)),
+        ))
+        .plus(item.item.as_ref().map_or(0, |s| unicode_str_width(s)))
 }
 
 fn comment_len(comment: Option<&str>) -> usize {
     match comment {
         Some(s) => {
             let text_len = s.trim().len();
-            if text_len > 0 { text_len + 6 } else { text_len }
+            if text_len > 0 {
+                text_len.plus(6)
+            } else {
+                text_len
+            }
         }
         None => 0,
     }
@@ -800,7 +816,7 @@ pub(crate) fn struct_lit_shape(
     };
     let h_shape = shape
         .width
-        .checked_sub(prefix_width + suffix_width)
+        .checked_sub(prefix_width.plus(suffix_width))
         .map(|w| {
             let shape_width = cmp::min(w, context.config.struct_lit_width());
             Shape::legacy(shape_width, shape.indent)

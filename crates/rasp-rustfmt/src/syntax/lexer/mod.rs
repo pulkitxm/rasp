@@ -1,8 +1,14 @@
+use crate::count::Count;
 use std::str::Chars;
 
 use crate::bug::Cut;
-use LiteralKind::*;
-use TokenKind::*;
+use LiteralKind::{Byte, ByteStr, CStr, Char, Float, Int, RawByteStr, RawCStr, RawStr, Str};
+use TokenKind::{
+    And, At, Bang, BlockComment, Caret, CloseBrace, CloseBracket, CloseParen, Colon, Comma, Dollar,
+    Dot, Frontmatter, Gt, Ident, InvalidIdent, Lifetime, LineComment, Literal, Lt, Minus,
+    OpenBrace, OpenBracket, OpenParen, Or, Percent, Plus, Pound, Question, RawIdent, RawLifetime,
+    Semi, Slash, Star, Tilde, Unknown, UnknownPrefix, UnknownPrefixLifetime, Whitespace,
+};
 use unicode_properties::UnicodeEmoji;
 
 #[derive(Debug)]
@@ -150,7 +156,7 @@ pub(crate) fn strip_shebang(input: &str) -> Option<usize> {
                 )
             });
         if next_non_whitespace_token != Some(TokenKind::OpenBracket) {
-            return Some(2 + input_tail.lines().next().unwrap_or_default().len());
+            return Some(input_tail.lines().next().unwrap_or_default().len().plus(2));
         }
     }
     None
@@ -163,10 +169,10 @@ pub(crate) fn tokenize(
     let mut cursor = Cursor::new(input, frontmatter_allowed);
     std::iter::from_fn(move || {
         let token = cursor.advance_token();
-        if token.kind != TokenKind::Eof {
-            Some(token)
-        } else {
+        if token.kind == TokenKind::Eof {
             None
+        } else {
+            Some(token)
         }
     })
 }
@@ -244,7 +250,8 @@ impl<'a> Cursor<'a> {
     }
 
     pub(crate) fn pos_within_token(&self) -> u32 {
-        (self.len_remaining - self.chars.as_str().len()) as u32
+        u32::try_from(self.len_remaining.saturating_sub(self.chars.as_str().len()))
+            .unwrap_or(u32::MAX)
     }
 
     pub(crate) fn reset_pos_within_token(&mut self) {
@@ -310,7 +317,7 @@ impl<'a> Cursor<'a> {
 
             'r' => match (self.first(), self.second()) {
                 ('#', c1) if is_id_start(c1) => self.raw_ident(),
-                ('#', _) | ('"', _) => {
+                ('#' | '"', _) => {
                     let res = self.raw_double_quoted_string(1);
                     let suffix_start = self.pos_within_token();
                     if res.is_ok() {
@@ -366,7 +373,7 @@ impl<'a> Cursor<'a> {
             '?' => Question,
             ':' => Colon,
             '$' => Dollar,
-            '=' => Eq,
+            '=' => TokenKind::Eq,
             '!' => Bang,
             '<' => Lt,
             '>' => Gt,
@@ -406,7 +413,7 @@ impl<'a> Cursor<'a> {
         let pos = self.pos_within_token();
         self.eat_while(|c| c == '-');
 
-        let length_opening = self.pos_within_token() - pos + 1;
+        let length_opening = self.pos_within_token().minus(pos).plus(1);
 
         self.eat_while(|ch| ch != '\n' && is_horizontal_whitespace(ch));
 
@@ -421,7 +428,7 @@ impl<'a> Cursor<'a> {
         let mut found = false;
         let nl_fence_pattern = format!("\n{:-<1$}", "", length_opening as usize);
         if let Some(closing) = self.as_str().find(&nl_fence_pattern) {
-            self.bump_bytes(closing + nl_fence_pattern.len());
+            self.bump_bytes(closing.plus(nl_fence_pattern.len()));
             self.eat_until(b'\n');
             found = true;
         }
@@ -430,7 +437,7 @@ impl<'a> Cursor<'a> {
             let mut rest = self.as_str();
             let mut potential_closing = rest
                 .find("\n---")
-                .map(|x| x + 1)
+                .map(|x| x.plus(1))
                 .or_else(|| rest.find("\nuse "))
                 .or_else(|| rest.find("\n//!"))
                 .or_else(|| rest.find("\n#!["));
@@ -439,18 +446,17 @@ impl<'a> Cursor<'a> {
                 let mut base_index = 0;
                 while let Some(closing) = rest.find("---") {
                     let preceding_chars_start =
-                        rest.cut(..closing).rfind("\n").map_or(0, |i| i + 1);
+                        rest.cut(..closing).rfind('\n').map_or(0, |i| i.plus(1));
                     if rest
                         .cut(preceding_chars_start..closing)
                         .chars()
                         .all(is_horizontal_whitespace)
                     {
-                        potential_closing = Some(closing + base_index);
+                        potential_closing = Some(closing.plus(base_index));
                         break;
-                    } else {
-                        rest = rest.cut(closing + 3..);
-                        base_index += closing + 3;
                     }
+                    rest = rest.cut(closing.plus(3)..);
+                    base_index = base_index.plus(closing.plus(3));
                 }
             }
 
@@ -495,11 +501,11 @@ impl<'a> Cursor<'a> {
             match c {
                 '/' if self.first() == '*' => {
                     self.bump();
-                    depth += 1;
+                    depth = depth.plus(1);
                 }
                 '*' if self.first() == '/' => {
                     self.bump();
-                    depth -= 1;
+                    depth = depth.minus(1);
                     if depth == 0 {
                         break;
                     }
@@ -569,7 +575,7 @@ impl<'a> Cursor<'a> {
                 let kind = mk_kind(terminated);
                 Literal { kind, suffix_start }
             }
-            ('r', '"', _) | ('r', '#', _) => {
+            ('r', '"' | '#', _) => {
                 self.bump();
                 let res = self.raw_double_quoted_string(2);
                 let suffix_start = self.pos_within_token();
@@ -770,7 +776,7 @@ impl<'a> Cursor<'a> {
 
         let mut eaten = 0;
         while self.first() == '#' {
-            eaten += 1;
+            eaten = eaten.plus(1);
             self.bump();
         }
         let n_start_hashes = eaten;
@@ -798,15 +804,19 @@ impl<'a> Cursor<'a> {
 
             let mut n_end_hashes = 0;
             while self.first() == '#' && n_end_hashes < n_start_hashes {
-                n_end_hashes += 1;
+                n_end_hashes = n_end_hashes.plus(1);
                 self.bump();
             }
 
             if n_end_hashes == n_start_hashes {
                 return Ok(n_start_hashes);
             } else if n_end_hashes > max_hashes {
-                possible_terminator_offset =
-                    Some(self.pos_within_token() - start_pos - n_end_hashes + prefix_len);
+                possible_terminator_offset = Some(
+                    self.pos_within_token()
+                        .minus(start_pos)
+                        .minus(n_end_hashes)
+                        .plus(prefix_len),
+                );
                 max_hashes = n_end_hashes;
             }
         }

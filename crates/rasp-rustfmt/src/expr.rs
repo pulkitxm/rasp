@@ -1,3 +1,4 @@
+use crate::count::Count;
 use std::borrow::Cow;
 use std::cmp::min;
 
@@ -14,7 +15,10 @@ use crate::comment::{
     recover_comment_removed, rewrite_comment, rewrite_missing_comment,
 };
 use crate::config::{Config, ControlBraceStyle, HexLiteralCase, IndentStyle, StyleEdition};
-use crate::config::{FloatLiteralTrailingZero, options::*};
+use crate::config::{
+    FloatLiteralTrailingZero,
+    options::{ListTactic, SeparatorPlace, SeparatorTactic},
+};
 use crate::lists::{
     ListFormatting, Separator, definitive_tactic, itemize_list, shape_for_tactic,
     struct_lit_formatting, struct_lit_shape, struct_lit_tactic, write_list,
@@ -103,6 +107,10 @@ pub(crate) fn format_expr(
     })
 }
 
+#[expect(
+    clippy::too_many_lines,
+    reason = "the port keeps the functions of the original"
+)]
 fn format_new_expr(
     expr: &ast::Expr,
     expr_type: ExprType,
@@ -131,12 +139,10 @@ fn format_new_expr(
         ast::ExprKind::Lit(token_lit) => {
             if let Ok(expr_rw) = rewrite_literal(context, token_lit, expr.span, shape) {
                 Ok(expr_rw)
+            } else if let LitKind::StrRaw(_) = token_lit.kind {
+                Ok(context.snippet(expr.span).trim().into())
             } else {
-                if let LitKind::StrRaw(_) = token_lit.kind {
-                    Ok(context.snippet(expr.span).trim().into())
-                } else {
-                    Err(RewriteError::Unknown)
-                }
+                Err(RewriteError::Unknown)
             }
         }
         ast::ExprKind::Call(ref callee, ref args) => {
@@ -177,7 +183,7 @@ fn format_new_expr(
             rewrite_struct_lit(
                 context,
                 path,
-                qself,
+                qself.as_deref(),
                 fields,
                 rest,
                 &expr.attrs,
@@ -207,7 +213,7 @@ fn format_new_expr(
                 }
                 _ => anon_const.rewrite_result(context, shape)?,
             };
-            Ok(format!("const {}", rewrite))
+            Ok(format!("const {rewrite}"))
         }
         ast::ExprKind::Block(ref block, opt_label) => match expr_type {
             ExprType::Statement => {
@@ -239,7 +245,7 @@ fn format_new_expr(
             rewrite_match(context, cond, arms, shape, expr.span, &expr.attrs, kind)
         }
         ast::ExprKind::Path(ref qself, ref path) => {
-            rewrite_path(context, PathContext::Expr, qself, path, shape)
+            rewrite_path(context, PathContext::Expr, qself.as_deref(), path, shape)
         }
         ast::ExprKind::Assign(ref lhs, ref rhs, _) => {
             rewrite_assignment(context, lhs, rhs, None, shape)
@@ -251,7 +257,7 @@ fn format_new_expr(
             let id_str = match *opt_label {
                 Some(label) => {
                     let label_name = context.snippet(label.ident.span);
-                    format!(" {}", label_name)
+                    format!(" {label_name}")
                 }
                 None => String::new(),
             };
@@ -261,7 +267,7 @@ fn format_new_expr(
             let id_str = match *opt_label {
                 Some(label) => {
                     let label_name = context.snippet(label.ident.span);
-                    format!(" {}", label_name)
+                    format!(" {label_name}")
                 }
                 None => String::new(),
             };
@@ -283,7 +289,7 @@ fn format_new_expr(
             &cl.binder,
             cl.constness,
             cl.capture_clause,
-            &cl.coroutine_marker,
+            cl.coroutine_marker.as_ref(),
             cl.movability,
             &cl.fn_decl,
             &cl.body,
@@ -482,11 +488,11 @@ fn rewrite_empty_block(
     let user_str = context.snippet(block.span);
     let user_str = user_str.trim();
     if user_str.starts_with('{') && user_str.ends_with('}') {
-        let comment_str = user_str.cut(1..user_str.len() - 1).trim();
+        let comment_str = user_str.cut(1..user_str.len().minus(1)).trim();
         if block.stmts.is_empty()
             && !comment_str.contains('\n')
             && !comment_str.starts_with("//")
-            && comment_str.len() + 4 <= shape.width
+            && comment_str.len().plus(4) <= shape.width
         {
             return Some(format!("{prefix}{label_str}{{ {comment_str} }}"));
         }
@@ -502,7 +508,9 @@ fn block_prefix(context: &RewriteContext<'_>, block: &ast::Block, shape: Shape) 
             let open_pos = snippet.find_uncommented("{").unknown_error()?;
             let trimmed = snippet.cut(6..open_pos).trim();
 
-            if !trimmed.is_empty() {
+            if trimmed.is_empty() {
+                "unsafe ".to_owned()
+            } else {
                 let budget = shape
                     .width
                     .checked_sub(9)
@@ -516,8 +524,6 @@ fn block_prefix(context: &RewriteContext<'_>, block: &ast::Block, shape: Shape) 
                         context.config,
                     )?
                 )
-            } else {
-                "unsafe ".to_owned()
             }
         }
         ast::BlockCheckMode::Default => String::new(),
@@ -568,7 +574,7 @@ pub(crate) fn rewrite_block_with_visitor(
         (ast::BlockCheckMode::Unsafe, _) | (ast::BlockCheckMode::Default, Some(_)) => {
             let snippet = context.snippet(block.span);
             let open_pos = snippet.find_uncommented("{").unknown_error()?;
-            visitor.last_pos = block.span.lo() + BytePos(open_pos as u32)
+            visitor.last_pos = block.span.lo() + BytePos::from_usize(open_pos);
         }
         (ast::BlockCheckMode::Default, None) => visitor.last_pos = block.span.lo(),
     }
@@ -652,8 +658,10 @@ pub(crate) fn rewrite_cond(
             cond.rewrite(context, cond_shape)
         }
         _ => to_control_flow(expr, ExprType::SubExpression).and_then(|control_flow| {
-            let alt_block_sep =
-                String::from("\n") + &shape.indent.block_only().to_string(context.config);
+            let alt_block_sep = shape
+                .indent
+                .block_only()
+                .to_string_with_newline(context.config);
             control_flow
                 .rewrite_cond(context, shape, &alt_block_sep)
                 .ok()
@@ -851,19 +859,18 @@ impl<'a> ControlFlow<'a> {
             bug::report();
         }
         let else_block = self.else_block?;
-        let fixed_cost = self.keyword.len() + "  {  } else {  }".len();
+        let fixed_cost = self.keyword.len().plus("  {  } else {  }".len());
 
         if let ast::ExprKind::Block(ref else_node, _) = else_block.kind {
-            let (if_expr, else_expr) = match (
+            let (Some(if_expr), Some(else_expr), false) = (
                 stmt::Stmt::from_simple_block(context, self.block, None),
                 stmt::Stmt::from_simple_block(context, else_node, None),
                 pat_expr_str.contains('\n'),
-            ) {
-                (Some(if_expr), Some(else_expr), false) => (if_expr, else_expr),
-                _ => return None,
+            ) else {
+                return None;
             };
 
-            let new_width = width.checked_sub(pat_expr_str.len() + fixed_cost)?;
+            let new_width = width.checked_sub(pat_expr_str.len().plus(fixed_cost))?;
             let if_str = if_expr.rewrite(context, Shape::legacy(new_width, Indent::empty()))?;
 
             let new_width = new_width.checked_sub(if_str.len())?;
@@ -892,14 +899,14 @@ fn last_line_offsetted(start_column: usize, pat_str: &str) -> bool {
     for c in pat_str.chars().rev() {
         match c {
             '\n' => break,
-            _ if c.is_whitespace() => leading_whitespaces += 1,
+            _ if c.is_whitespace() => leading_whitespaces = leading_whitespaces.plus(1),
             _ => leading_whitespaces = 0,
         }
     }
     leading_whitespaces > start_column
 }
 
-impl<'a> ControlFlow<'a> {
+impl ControlFlow<'_> {
     fn rewrite_pat_expr(
         &self,
         context: &RewriteContext<'_>,
@@ -927,7 +934,7 @@ impl<'a> ControlFlow<'a> {
                 format!("{}{}{}", matcher, pat_string, self.connector),
                 expr,
                 cond_shape,
-                &RhsAssignKind::Expr(&expr.kind, expr.span),
+                &RhsAssignKind::Expr,
                 RhsTactics::Default,
                 comments_span,
                 true,
@@ -944,9 +951,13 @@ impl<'a> ControlFlow<'a> {
             .with_max_width(context.config);
         let nested_indent_str = nested_shape.indent.to_string_with_newline(context.config);
         expr.rewrite_result(context, nested_shape)
-            .map(|expr_rw| format!("{}{}", nested_indent_str, expr_rw))
+            .map(|expr_rw| format!("{nested_indent_str}{expr_rw}"))
     }
 
+    #[expect(
+        clippy::too_many_lines,
+        reason = "the port keeps the functions of the original"
+    )]
     fn rewrite_cond(
         &self,
         context: &RewriteContext<'_>,
@@ -1001,8 +1012,9 @@ impl<'a> ControlFlow<'a> {
             )
         };
 
-        let offset =
-            last_line_width(&keyword, context.config.tab_spaces()) + label_string.len() + 1;
+        let offset = last_line_width(&keyword, context.config.tab_spaces())
+            .plus(label_string.len())
+            .plus(1);
 
         let pat_expr_string = match self.cond {
             Some(cond) => self.rewrite_pat_expr(context, cond, constr_shape, offset)?,
@@ -1010,15 +1022,15 @@ impl<'a> ControlFlow<'a> {
         };
 
         let brace_overhead =
-            if context.config.control_brace_style() != ControlBraceStyle::AlwaysNextLine {
-                2
-            } else {
+            if context.config.control_brace_style() == ControlBraceStyle::AlwaysNextLine {
                 0
+            } else {
+                2
             };
         let one_line_budget = context
             .config
             .max_width()
-            .saturating_sub(constr_shape.used_width() + offset + brace_overhead);
+            .saturating_sub(constr_shape.used_width().plus(offset).plus(brace_overhead));
         let first_line_indent = if context.config.style_edition() >= StyleEdition::Edition2027 {
             shape.indent.width()
         } else {
@@ -1074,10 +1086,11 @@ impl<'a> ControlFlow<'a> {
         let used_width = if pat_expr_string.contains('\n') {
             last_line_width(&pat_expr_string, context.config.tab_spaces())
         } else {
-            label_string.len()
-                + last_line_width(&keyword, context.config.tab_spaces())
-                + pat_expr_string.len()
-                + 2
+            label_string
+                .len()
+                .plus(last_line_width(&keyword, context.config.tab_spaces()))
+                .plus(pat_expr_string.len())
+                .plus(2)
         };
 
         Ok((
@@ -1136,7 +1149,7 @@ pub(crate) fn rewrite_else_kw_with_comments(
     )
 }
 
-impl<'a> Rewrite for ControlFlow<'a> {
+impl Rewrite for ControlFlow<'_> {
     fn rewrite(&self, context: &RewriteContext<'_>, shape: Shape) -> Option<String> {
         self.rewrite_result(context, shape).ok()
     }
@@ -1183,28 +1196,27 @@ impl<'a> Rewrite for ControlFlow<'a> {
         if let Some(else_block) = self.else_block {
             let shape = Shape::indented(shape.indent, context.config);
             let mut last_in_chain = false;
-            let rewrite = match else_block.kind {
-                ast::ExprKind::If(ref cond, ref if_block, ref next_else_block) => {
-                    let (pats, cond) = extract_pats_and_cond(cond);
-                    ControlFlow::new_if(
-                        cond,
-                        pats,
-                        if_block,
-                        next_else_block.as_ref().map(|e| &**e),
-                        false,
-                        true,
-                        mk_sp(else_block.span.lo(), self.span.hi()),
-                    )
-                    .rewrite_result(context, shape)
-                }
-                _ => {
-                    last_in_chain = true;
-                    let else_shape = Shape {
-                        width: min(1, shape.width),
-                        ..shape
-                    };
-                    format_expr(else_block, ExprType::Statement, context, else_shape)
-                }
+            let rewrite = if let ast::ExprKind::If(ref cond, ref if_block, ref next_else_block) =
+                else_block.kind
+            {
+                let (pats, cond) = extract_pats_and_cond(cond);
+                ControlFlow::new_if(
+                    cond,
+                    pats,
+                    if_block,
+                    next_else_block.as_ref().map(|e| &**e),
+                    false,
+                    true,
+                    mk_sp(else_block.span.lo(), self.span.hi()),
+                )
+                .rewrite_result(context, shape)
+            } else {
+                last_in_chain = true;
+                let else_shape = Shape {
+                    width: min(1, shape.width),
+                    ..shape
+                };
+                format_expr(else_block, ExprType::Statement, context, else_shape)
             };
 
             let else_kw = rewrite_else_kw_with_comments(
@@ -1250,7 +1262,7 @@ pub(crate) fn is_simple_block(
 ) -> bool {
     matches!(block.stmts.as_slice(), [stmt] if stmt_is_expr(stmt))
         && !block_contains_comment(context, block)
-        && attrs.is_none_or(|a| a.is_empty())
+        && attrs.is_none_or(<[_]>::is_empty)
 }
 
 pub(crate) fn is_simple_block_stmt(
@@ -1260,7 +1272,7 @@ pub(crate) fn is_simple_block_stmt(
 ) -> bool {
     block.stmts.len() <= 1
         && !block_contains_comment(context, block)
-        && attrs.is_none_or(|a| a.is_empty())
+        && attrs.is_none_or(<[_]>::is_empty)
 }
 
 fn block_has_statements(block: &ast::Block) -> bool {
@@ -1319,15 +1331,14 @@ fn rewrite_string_lit(context: &RewriteContext<'_>, span: Span, shape: Shape) ->
             && context.config.style_edition() >= StyleEdition::Edition2024
         {
             return Ok(string_lit.to_owned());
-        } else {
-            return wrap_str(
-                string_lit.to_owned(),
-                context.config.max_width(),
-                context.config.tab_spaces(),
-                shape,
-            )
-            .max_width_error(shape.width, span);
         }
+        return wrap_str(
+            string_lit.to_owned(),
+            context.config.max_width(),
+            context.config.tab_spaces(),
+            shape,
+        )
+        .max_width_error(shape.width, span);
     }
 
     let str_lit = string_lit.cut(1..string_lit.len().saturating_sub(1));
@@ -1532,7 +1543,7 @@ pub(crate) fn can_be_overflowed_expr(
         }
         ast::ExprKind::MacCall(ref mac) => {
             match (mac.args.delim, context.config.overflow_delimited_expr()) {
-                (Delimiter::Bracket, true) | (Delimiter::Brace, true) => true,
+                (Delimiter::Bracket | Delimiter::Brace, true) => true,
                 _ => context.use_block_indent() && args_len == 1,
             }
         }
@@ -1633,7 +1644,7 @@ fn rewrite_paren_in_multi_line(
     let post_comment = rewrite_missing_comment(post_span, nested_shape, context)?;
     let subexpr_str = subexpr.rewrite_result(context, nested_shape)?;
 
-    let mut result = String::with_capacity(subexpr_str.len() * 2);
+    let mut result = String::with_capacity(subexpr_str.len().times(2));
     result.push('(');
     if !pre_comment.is_empty() {
         result.push_str(&nested_indent.to_string_with_newline(context.config));
@@ -1659,12 +1670,12 @@ fn rewrite_index(
 ) -> RewriteResult {
     let expr_str = expr.rewrite_result(context, shape)?;
 
-    let offset = last_line_width(&expr_str, context.config.tab_spaces()) + 1;
+    let offset = last_line_width(&expr_str, context.config.tab_spaces()).plus(1);
     let rhs_overhead = shape.rhs_overhead(context.config);
     let index_shape = if expr_str.contains('\n') {
         Shape::legacy(context.config.max_width(), shape.indent)
             .offset_left(offset, index.span())
-            .and_then(|shape| shape.sub_width(1 + rhs_overhead, index.span()))
+            .and_then(|shape| shape.sub_width(rhs_overhead.plus(1), index.span()))
     } else {
         match context.config.indent_style() {
             IndentStyle::Block => shape
@@ -1672,7 +1683,7 @@ fn rewrite_index(
                 .and_then(|shape| shape.sub_width(1, index.span())),
             IndentStyle::Visual => shape
                 .visual_indent(offset)
-                .sub_width(offset + 1, index.span()),
+                .sub_width(offset.plus(1), index.span()),
         }
     };
     let orig_index_rw = index_shape
@@ -1689,7 +1700,7 @@ fn rewrite_index(
     let indent = shape.indent.block_indent(context.config);
     let index_shape = Shape::indented(indent, context.config)
         .offset_left(1, index.span())?
-        .sub_width(1 + rhs_overhead, index.span())?;
+        .sub_width(rhs_overhead.plus(1), index.span())?;
     let new_index_rw = index.rewrite_result(context, index_shape);
     match (orig_index_rw, new_index_rw) {
         (_, Ok(ref new_index_str)) if !new_index_str.contains('\n') => Ok(format!(
@@ -1716,7 +1727,7 @@ fn struct_lit_can_be_aligned(fields: &[ast::ExprField], has_base: bool) -> bool 
 fn rewrite_struct_lit(
     context: &RewriteContext<'_>,
     path: &ast::Path,
-    qself: &Option<Box<ast::QSelf>>,
+    qself: Option<&ast::QSelf>,
     fields: &[ast::ExprField],
     struct_rest: &ast::StructRest,
     attrs: &[ast::Attribute],
@@ -1738,10 +1749,10 @@ fn rewrite_struct_lit(
             return Ok(format!("{path_str} {{ .. }}"));
         }
         ast::StructRest::Rest(_) | ast::StructRest::Base(_) => true,
-        _ => false,
+        ast::StructRest::None => false,
     };
 
-    let (h_shape, v_shape) = struct_lit_shape(shape, context, path_str.len() + 3, 2, span)?;
+    let (h_shape, v_shape) = struct_lit_shape(shape, context, path_str.len().plus(3), 2, span)?;
 
     let one_line_width = h_shape.map_or(0, |shape| shape.width);
     let body_lo = context.snippet_provider.span_after(span, "{");
@@ -1775,7 +1786,7 @@ fn rewrite_struct_lit(
                     bug::report();
                     0
                 });
-                last_field_hi + BytePos(pos as u32)
+                last_field_hi + BytePos::from_usize(pos)
             }
             StructLitField::Rest(span) => span.lo(),
         };
@@ -1790,7 +1801,7 @@ fn rewrite_struct_lit(
             }
             StructLitField::Base(expr) => expr
                 .rewrite_result(context, v_shape.offset_left(2, span)?)
-                .map(|s| format!("..{}", s)),
+                .map(|s| format!("..{s}")),
             StructLitField::Rest(_) => Ok("..".to_owned()),
         };
 
@@ -1882,7 +1893,7 @@ pub(crate) fn rewrite_field(
     let mut attrs_str = field.attrs.rewrite_result(context, shape)?;
     if !attrs_str.is_empty() {
         attrs_str.push_str(&shape.indent.to_string_with_newline(context.config));
-    };
+    }
     let name = context.snippet(field.ident.span);
     if field.is_shorthand {
         Ok(attrs_str + name)
@@ -1891,7 +1902,7 @@ pub(crate) fn rewrite_field(
         for _ in 0..prefix_max_width.saturating_sub(name.len()) {
             separator.push(' ');
         }
-        let overhead = name.len() + separator.len();
+        let overhead = name.len().plus(separator.len());
         let expr_shape = shape.offset_left(overhead, field.span)?;
         let expr = field.expr.rewrite_result(context, expr_shape);
         let is_lit = matches!(field.expr.kind, ast::ExprKind::Lit(_));
@@ -1939,7 +1950,7 @@ fn rewrite_tuple_in_visual_indent_style<'a, T: 'a + AsOverflowableItem<'a>>(
         };
         return item
             .rewrite_result(context, nested_shape)
-            .map(|s| format!("({},)", s));
+            .map(|s| format!("({s},)"));
     }
 
     let list_lo = context.snippet_provider.span_after(span, "(");
@@ -1997,7 +2008,7 @@ fn rewrite_let(
         result,
         expr,
         shape,
-        &RhsAssignKind::Expr(&expr.kind, expr.span),
+        &RhsAssignKind::Expr,
         RhsTactics::Default,
         comments_span,
         true,
@@ -2046,7 +2057,7 @@ pub(crate) fn rewrite_unary_prefix<R: Rewrite + Spanned>(
     let shape = shape.offset_left(prefix.len(), rewrite.span())?;
     rewrite
         .rewrite_result(context, shape)
-        .map(|r| format!("{}{}", prefix, r))
+        .map(|r| format!("{prefix}{r}"))
 }
 
 pub(crate) fn rewrite_unary_suffix<R: Rewrite + Spanned>(
@@ -2071,28 +2082,10 @@ fn rewrite_unary_op(
     rewrite_unary_prefix(context, op.as_str(), expr, shape)
 }
 
-pub(crate) enum RhsAssignKind<'ast> {
-    Expr(&'ast ast::ExprKind, #[allow(dead_code)] Span),
+pub(crate) enum RhsAssignKind {
+    Expr,
     Bounds,
     Ty,
-}
-
-impl<'ast> RhsAssignKind<'ast> {
-    #[allow(dead_code)]
-    fn is_chain(&self) -> bool {
-        match self {
-            RhsAssignKind::Expr(kind, _) => {
-                matches!(
-                    kind,
-                    ast::ExprKind::Try(..)
-                        | ast::ExprKind::Field(..)
-                        | ast::ExprKind::MethodCall(..)
-                        | ast::ExprKind::Await(_, _)
-                )
-            }
-            _ => false,
-        }
-    }
 }
 
 fn rewrite_assignment(
@@ -2107,7 +2100,7 @@ fn rewrite_assignment(
         None => "=",
     };
 
-    let lhs_shape = shape.sub_width(operator_str.len() + 1, lhs.span())?;
+    let lhs_shape = shape.sub_width(operator_str.len().plus(1), lhs.span())?;
     let lhs_str = format!(
         "{} {}",
         lhs.rewrite_result(context, lhs_shape)?,
@@ -2118,7 +2111,7 @@ fn rewrite_assignment(
         context,
         lhs_str,
         rhs,
-        &RhsAssignKind::Expr(&rhs.kind, rhs.span),
+        &RhsAssignKind::Expr,
         shape,
     )
 }
@@ -2134,7 +2127,7 @@ pub(crate) fn rewrite_assign_rhs<S: Into<String>, R: Rewrite>(
     context: &RewriteContext<'_>,
     lhs: S,
     ex: &R,
-    rhs_kind: &RhsAssignKind<'_>,
+    rhs_kind: &RhsAssignKind,
     shape: Shape,
 ) -> RewriteResult {
     rewrite_assign_rhs_with(context, lhs, ex, shape, rhs_kind, RhsTactics::Default)
@@ -2145,7 +2138,7 @@ pub(crate) fn rewrite_assign_rhs_expr<R: Rewrite>(
     lhs: &str,
     ex: &R,
     shape: Shape,
-    rhs_kind: &RhsAssignKind<'_>,
+    rhs_kind: &RhsAssignKind,
     rhs_tactics: RhsTactics,
 ) -> RewriteResult {
     let last_line_width =
@@ -2154,13 +2147,15 @@ pub(crate) fn rewrite_assign_rhs_expr<R: Rewrite>(
         } else {
             0
         });
-    let orig_shape = shape.offset_left_opt(last_line_width + 1).unwrap_or(Shape {
-        width: 0,
-        offset: shape.offset + last_line_width + 1,
-        ..shape
-    });
+    let orig_shape = shape
+        .offset_left_opt(last_line_width.plus(1))
+        .unwrap_or(Shape {
+            width: 0,
+            offset: shape.offset.plus(last_line_width).plus(1),
+            ..shape
+        });
     let has_rhs_comment = if let Some(offset) = lhs.find_last_uncommented("=") {
-        lhs.trim_end().len() > offset + 1
+        lhs.trim_end().len() > offset.plus(1)
     } else {
         false
     };
@@ -2181,7 +2176,7 @@ pub(crate) fn rewrite_assign_rhs_with<S: Into<String>, R: Rewrite>(
     lhs: S,
     ex: &R,
     shape: Shape,
-    rhs_kind: &RhsAssignKind<'_>,
+    rhs_kind: &RhsAssignKind,
     rhs_tactics: RhsTactics,
 ) -> RewriteResult {
     let lhs = lhs.into();
@@ -2194,7 +2189,7 @@ pub(crate) fn rewrite_assign_rhs_with_comments<S: Into<String>, R: Rewrite + Spa
     lhs: S,
     ex: &R,
     shape: Shape,
-    rhs_kind: &RhsAssignKind<'_>,
+    rhs_kind: &RhsAssignKind,
     rhs_tactics: RhsTactics,
     between_span: Span,
     allow_extend: bool,
@@ -2223,7 +2218,7 @@ fn choose_rhs<R: Rewrite>(
     expr: &R,
     shape: Shape,
     orig_rhs: RewriteResult,
-    _rhs_kind: &RhsAssignKind<'_>,
+    _rhs_kind: &RhsAssignKind,
     rhs_tactics: RhsTactics,
     has_rhs_comment: bool,
 ) -> RewriteResult {
@@ -2261,7 +2256,7 @@ fn choose_rhs<R: Rewrite>(
                 (Err(_), Err(_)) if rhs_tactics == RhsTactics::AllowOverflow => {
                     let shape = shape.infinite_width();
                     expr.rewrite_result(context, shape)
-                        .map(|s| format!("{}{}", before_space_str, s))
+                        .map(|s| format!("{before_space_str}{s}"))
                 }
                 (Err(_), Err(new_rhs_err)) => Err(new_rhs_err),
                 (Ok(orig_rhs), _) => Ok(format!("{before_space_str}{orig_rhs}")),
@@ -2293,7 +2288,7 @@ pub(crate) fn prefer_next_line(
 ) -> bool {
     rhs_tactics == RhsTactics::ForceNextLineWithoutIndent
         || !next_line_rhs.contains('\n')
-        || count_newlines(orig_rhs) > count_newlines(next_line_rhs) + 1
+        || count_newlines(orig_rhs) > count_newlines(next_line_rhs).plus(1)
         || first_line_ends_with(orig_rhs, '(') && !first_line_ends_with(next_line_rhs, '(')
         || first_line_ends_with(orig_rhs, '{') && !first_line_ends_with(next_line_rhs, '{')
         || first_line_ends_with(orig_rhs, '[') && !first_line_ends_with(next_line_rhs, '[')

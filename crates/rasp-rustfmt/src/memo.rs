@@ -74,7 +74,7 @@ impl Memo {
         let effects = || (context.skipped_range.borrow().len(), context.report.state());
         let before = (effects(), bug::work_left());
         let result = rewrite();
-        if before.0 == effects() && before.1 - bug::work_left() > MIN_WORK {
+        if before.0 == effects() && before.1.saturating_sub(bug::work_left()) > MIN_WORK {
             _ = self.0.borrow_mut().insert(
                 key,
                 Entry {

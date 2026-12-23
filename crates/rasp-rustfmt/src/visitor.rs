@@ -1,7 +1,8 @@
+use crate::count::Count;
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
-use crate::attr::*;
+use crate::attr::{filter_inline_attrs, get_attrs_from_stmt, get_span_without_attrs};
 use crate::bug::{self, Cut};
 use crate::comment::{
     CodeCharKind, CommentCodeSlices, contains_comment, recover_comment_removed, rewrite_comment,
@@ -27,6 +28,10 @@ use crate::utils::{
     ptr_vec_to_ref_vec, rewrite_ident, starts_with_newline,
 };
 
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "the port keeps the fields of the original"
+)]
 pub(crate) struct FmtVisitor<'a> {
     parent_context: Option<&'a RewriteContext<'a>>,
     pub(crate) buffer: String,
@@ -45,7 +50,7 @@ pub(crate) struct FmtVisitor<'a> {
     pub(crate) is_macro_def: bool,
 }
 
-impl<'a> Drop for FmtVisitor<'a> {
+impl Drop for FmtVisitor<'_> {
     fn drop(&mut self) {
         if let Some(ctx) = self.parent_context
             && self.macro_rewrite_failure
@@ -112,7 +117,7 @@ impl<'b, 'a: 'b> FmtVisitor<'a> {
                 } else {
                     let shape = self.shape();
                     let rewrite = self.with_context(|ctx| stmt.rewrite(ctx, shape));
-                    self.push_rewrite(stmt.span(), rewrite)
+                    self.push_rewrite(stmt.span(), rewrite);
                 }
             }
             ast::StmtKind::MacCall(ref mac_stmt) => {
@@ -166,7 +171,7 @@ impl<'b, 'a: 'b> FmtVisitor<'a> {
         if !bug::enter() {
             return;
         }
-        let brace_compensation = BytePos(if has_braces { 1 } else { 0 });
+        let brace_compensation = BytePos(u32::from(has_braces));
 
         self.last_pos = self.last_pos + brace_compensation;
         self.block_indent = self.block_indent.block_indent(self.config);
@@ -234,7 +239,7 @@ impl<'b, 'a: 'b> FmtVisitor<'a> {
                             None => {
                                 self.push_str(sub_slice);
                             }
-                            Some(offset) if offset + 1 == sub_slice.len() => {
+                            Some(offset) if offset.plus(1) == sub_slice.len() => {
                                 self.push_str(sub_slice.cut(..offset));
                             }
                             Some(offset) => {
@@ -242,7 +247,7 @@ impl<'b, 'a: 'b> FmtVisitor<'a> {
                                 self.push_str(first_line);
                                 self.push_str(&self.block_indent.to_string_with_newline(config));
 
-                                let other_lines = sub_slice.cut(offset + 1..);
+                                let other_lines = sub_slice.cut(offset.plus(1)..);
                                 let comment_str =
                                     rewrite_comment(other_lines, false, comment_shape, config);
                                 match comment_str {
@@ -253,8 +258,9 @@ impl<'b, 'a: 'b> FmtVisitor<'a> {
                         }
                     } else {
                         if comment_on_same_line {
-                            let offset_len = 1 + last_line_width(&self.buffer, config.tab_spaces())
-                                .saturating_sub(self.block_indent.width());
+                            let offset_len = last_line_width(&self.buffer, config.tab_spaces())
+                                .saturating_sub(self.block_indent.width())
+                                .plus(1);
                             match comment_shape
                                 .visual_indent(offset_len)
                                 .sub_width_opt(offset_len)
@@ -262,7 +268,7 @@ impl<'b, 'a: 'b> FmtVisitor<'a> {
                                 Some(shp) => comment_shape = shp,
                                 None => comment_on_same_line = false,
                             }
-                        };
+                        }
 
                         if comment_on_same_line {
                             self.push_str(" ");
@@ -291,7 +297,7 @@ impl<'b, 'a: 'b> FmtVisitor<'a> {
             }
             prev_ends_with_newline = sub_slice.ends_with('\n');
             extra_newline = false;
-            last_hi = span.lo() + BytePos::from_usize(offset + sub_slice.len());
+            last_hi = span.lo() + BytePos::from_usize(offset.plus(sub_slice.len()));
         }
         if unindented {
             self.block_indent = self.block_indent.block_indent(self.config);
@@ -334,7 +340,7 @@ impl<'b, 'a: 'b> FmtVisitor<'a> {
             match fn_brace_style {
                 FnBraceStyle::SameLine => self.push_str(" "),
                 FnBraceStyle::NextLine => {
-                    self.push_str(&self.block_indent.to_string_with_newline(self.config))
+                    self.push_str(&self.block_indent.to_string_with_newline(self.config));
                 }
                 FnBraceStyle::None => bug::report(),
             }
@@ -343,9 +349,13 @@ impl<'b, 'a: 'b> FmtVisitor<'a> {
             self.format_missing(body.span.lo());
         }
 
-        self.visit_block(body, inner_attrs, true)
+        self.visit_block(body, inner_attrs, true);
     }
 
+    #[expect(
+        clippy::too_many_lines,
+        reason = "the port keeps the functions of the original"
+    )]
     pub(crate) fn visit_item(&mut self, item: &ast::Item) {
         if !bug::enter() {
             return;
@@ -475,7 +485,7 @@ impl<'b, 'a: 'b> FmtVisitor<'a> {
                     } = **fn_kind;
                     if let Some(body) = body {
                         let inner_attrs = inner_attributes(&item.attrs);
-                        self.visit_fn(&item.vis, fn_kind, body, item.span, Some(&inner_attrs))
+                        self.visit_fn(&item.vis, fn_kind, body, item.span, Some(&inner_attrs));
                     } else {
                         let indent = self.block_indent;
                         let rewrite = self
@@ -510,9 +520,9 @@ impl<'b, 'a: 'b> FmtVisitor<'a> {
                     self.push_rewrite(item.span, rewrite);
                 }
                 ast::ItemKind::Delegation(..) | ast::ItemKind::DelegationMac(..) => {
-                    self.push_rewrite(item.span, None)
+                    self.push_rewrite(item.span, None);
                 }
-            };
+            }
         }
         self.skip_context = skip_context_saved;
     }
@@ -549,7 +559,7 @@ impl<'b, 'a: 'b> FmtVisitor<'a> {
 
         match (&ai.kind, visitor_kind) {
             (ast::AssocItemKind::Const(c), _) => {
-                self.visit_static(&StaticParts::from_const(c, &ai.vis, ai.span))
+                self.visit_static(&StaticParts::from_const(c, &ai.vis, ai.span));
             }
             (ast::AssocItemKind::Fn(fn_kind), _) => {
                 let ast::Fn {
@@ -608,10 +618,10 @@ impl<'b, 'a: 'b> FmtVisitor<'a> {
                 let hi = self.snippet_provider.span_before(search_span, ";");
                 let target_span = mk_sp(mac.span().lo(), hi + BytePos(1));
                 let rewrite = rewrite.map(|rw| {
-                    if !rw.ends_with(';') {
-                        format!("{};", rw)
-                    } else {
+                    if rw.ends_with(';') {
                         rw
+                    } else {
+                        format!("{rw};")
                     }
                 });
                 (target_span, rewrite)
@@ -626,18 +636,13 @@ impl<'b, 'a: 'b> FmtVisitor<'a> {
         if !bug::enter_text(s.len()) {
             return;
         }
-        self.line_number += count_newlines(s);
+        self.line_number = self.line_number.plus(count_newlines(s));
         self.buffer.push_str(s);
     }
 
-    #[allow(clippy::needless_pass_by_value)]
     fn push_rewrite_inner(&mut self, span: Span, rewrite: Option<String>) {
-        if let Some(ref s) = rewrite {
-            self.push_str(s);
-        } else {
-            let snippet = self.snippet(span);
-            self.push_str(snippet.trim());
-        }
+        let text = rewrite.unwrap_or_else(|| self.snippet(span).trim().to_owned());
+        self.push_str(&text);
         self.last_pos = span.hi();
     }
 
@@ -659,9 +664,9 @@ impl<'b, 'a: 'b> FmtVisitor<'a> {
             .max()
             .unwrap_or(1);
         let first_line = self.snippet_provider.line_of_byte_pos(main_span.lo());
-        let lo = std::cmp::min(attrs_end + 1, first_line);
+        let lo = std::cmp::min(attrs_end.plus(1), first_line);
         self.push_rewrite_inner(item_span, None);
-        let hi = self.line_number + 1;
+        let hi = self.line_number.plus(1);
         self.skipped_range.borrow_mut().push((lo, hi));
     }
 
@@ -774,8 +779,8 @@ impl<'b, 'a: 'b> FmtVisitor<'a> {
             let inner_span = spans.inner_span;
             match self.config.brace_style() {
                 BraceStyle::AlwaysNextLine => {
-                    let indent_str = self.block_indent.to_string_with_newline(self.config);
-                    self.push_str(&indent_str);
+                    let new_line = self.block_indent.to_string_with_newline(self.config);
+                    self.push_str(&new_line);
                     self.push_str("{");
                 }
                 _ => self.push_str(" {"),

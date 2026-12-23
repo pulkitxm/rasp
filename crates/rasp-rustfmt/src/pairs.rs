@@ -1,9 +1,10 @@
 use crate::bug;
+use crate::count::Count;
 use crate::syntax::ast::{self, token};
 use crate::syntax::span::Span;
 
 use crate::config::IndentStyle;
-use crate::config::options::*;
+use crate::config::options::SeparatorPlace;
 use crate::rewrite::{Rewrite, RewriteContext, RewriteErrorExt, RewriteResult};
 use crate::shape::Shape;
 use crate::spanned::Spanned;
@@ -81,10 +82,10 @@ fn rewrite_pairs_one_line<T: Rewrite>(
     }
 
     let prefix_len = result.len();
-    let last = list.list.last()?.0;
+    let last_item = list.list.last()?.0;
     let cur_shape =
         base_shape.offset_left_opt(last_line_width(&result, context.config.tab_spaces()))?;
-    let last_rewrite = last.rewrite(context, cur_shape)?;
+    let last_rewrite = last_item.rewrite(context, cur_shape)?;
     result.push_str(&last_rewrite);
 
     if first_line_width(&result) > shape.width {
@@ -125,7 +126,7 @@ fn rewrite_pairs_multiline<T: Rewrite>(
         bug::report();
         return Ok(result);
     };
-    result.push_str(first_rw.as_ref().map_err(|err| err.clone())?);
+    result.push_str(first_rw.as_ref().map_err(std::clone::Clone::clone)?);
 
     for ((e, default_rw), s) in rest.iter().zip(list.separators.iter()) {
         let offset = if result.contains('\n') {
@@ -133,10 +134,10 @@ fn rewrite_pairs_multiline<T: Rewrite>(
         } else {
             shape.used_width()
         };
-        if last_line_width(&result, context.config.tab_spaces()) + offset
+        if last_line_width(&result, context.config.tab_spaces()).plus(offset)
             <= nested_shape.used_width()
             && let Some(line_shape) =
-                shape.offset_left_opt(s.len() + 2 + trimmed_last_line_width(&result))
+                shape.offset_left_opt(s.len().plus(2).plus(trimmed_last_line_width(&result)))
             && let Ok(rewrite) = e.rewrite_result(context, line_shape)
         {
             result.push(' ');
@@ -159,7 +160,7 @@ fn rewrite_pairs_multiline<T: Rewrite>(
             }
         }
 
-        result.push_str(default_rw.as_ref().map_err(|err| err.clone())?);
+        result.push_str(default_rw.as_ref().map_err(std::clone::Clone::clone)?);
     }
     Ok(result)
 }
@@ -178,7 +179,10 @@ where
 {
     let tab_spaces = context.config.tab_spaces();
     let lhs_overhead = match separator_place {
-        SeparatorPlace::Back => shape.used_width() + pp.prefix.len() + pp.infix.trim_end().len(),
+        SeparatorPlace::Back => shape
+            .used_width()
+            .plus(pp.prefix.len())
+            .plus(pp.infix.trim_end().len()),
         SeparatorPlace::Front => shape.used_width(),
     };
     let lhs_shape = Shape {
@@ -190,7 +194,7 @@ where
         .map(|lhs_str| format!("{}{}", pp.prefix, lhs_str))?;
 
     let rhs_orig_result = shape
-        .offset_left_opt(last_line_width(&lhs_result, tab_spaces) + pp.infix.len())
+        .offset_left_opt(last_line_width(&lhs_result, tab_spaces).plus(pp.infix.len()))
         .and_then(|s| s.sub_width_opt(pp.suffix.len()))
         .and_then(|rhs_shape| rhs.rewrite_result(context, rhs_shape).ok());
 
@@ -199,13 +203,12 @@ where
             || rhs_result
                 .lines()
                 .next()
-                .map(|first_line| first_line.ends_with('{'))
-                .unwrap_or(false);
+                .is_some_and(|first_line| first_line.ends_with('{'));
         if !rhs_result.contains('\n') || allow_same_line {
             let one_line_width = last_line_width(&lhs_result, tab_spaces)
-                + pp.infix.len()
-                + first_line_width(rhs_result)
-                + pp.suffix.len();
+                .plus(pp.infix.len())
+                .plus(first_line_width(rhs_result))
+                .plus(pp.suffix.len());
             if one_line_width <= shape.width {
                 return Ok(format!(
                     "{}{}{}{}",
@@ -217,7 +220,7 @@ where
 
     let mut rhs_shape = match context.config.indent_style() {
         IndentStyle::Visual => shape
-            .sub_width(pp.suffix.len() + pp.prefix.len(), rhs.span())?
+            .sub_width(pp.suffix.len().plus(pp.prefix.len()), rhs.span())?
             .visual_indent(pp.prefix.len()),
         IndentStyle::Block => {
             let rhs_overhead = shape.rhs_overhead(context.config);
@@ -271,7 +274,7 @@ fn is_ident_or_bool_lit(expr: &ast::Expr) -> bool {
     }
 }
 
-impl<'a, 'b> PairList<'a, 'b, ast::Expr> {
+impl PairList<'_, '_, ast::Expr> {
     fn let_chain_count(&self) -> usize {
         self.list
             .iter()
@@ -306,7 +309,7 @@ impl FlattenPair for ast::Expr {
             if is_first {
                 return node.rewrite_result(context, shape);
             }
-            let nested_overhead = sep + 1;
+            let nested_overhead = sep.plus(1);
             let rhs_offset = shape.rhs_overhead(context.config);
             let nested_shape = (match context.config.indent_style() {
                 IndentStyle::Visual => shape.visual_indent(0),
@@ -346,7 +349,7 @@ impl FlattenPair for ast::Expr {
             }
         }
 
-        if list.len() != separators.len() + 1 {
+        if list.len() != separators.len().plus(1) {
             bug::report();
         }
         Some(PairList {

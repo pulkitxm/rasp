@@ -1,3 +1,4 @@
+use crate::count::Count;
 use thin_vec::ThinVec;
 
 use super::function::FnParseMode;
@@ -106,7 +107,7 @@ impl Parser {
         while self.look_ahead(position, |token| {
             matches!(token.kind, token::Shr | token::Gt)
         }) {
-            position += 1;
+            position = position.plus(1);
         }
         if position > 0 && self.look_ahead(position, |token| token.kind == end) {
             return Err(Diag::new(self.token.span, "unmatched angle bracket"));

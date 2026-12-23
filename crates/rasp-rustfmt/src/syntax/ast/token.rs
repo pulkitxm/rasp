@@ -20,16 +20,16 @@ pub(crate) enum Delimiter {
 }
 
 impl Delimiter {
-    pub(crate) fn as_open_token_kind(&self) -> TokenKind {
-        match *self {
+    pub(crate) fn as_open_token_kind(self) -> TokenKind {
+        match self {
             Delimiter::Parenthesis => OpenParen,
             Delimiter::Brace => OpenBrace,
             Delimiter::Bracket => OpenBracket,
         }
     }
 
-    pub(crate) fn as_close_token_kind(&self) -> TokenKind {
-        match *self {
+    pub(crate) fn as_close_token_kind(self) -> TokenKind {
+        match self {
             Delimiter::Parenthesis => CloseParen,
             Delimiter::Brace => CloseBrace,
             Delimiter::Bracket => CloseBracket,
@@ -480,76 +480,30 @@ impl Token {
         let kind = match (&self.kind, &joint.kind) {
             (Eq, Eq) => EqEq,
             (Eq, Gt) => FatArrow,
-            (Eq, _) => return None,
-
             (Lt, Eq) => Le,
             (Lt, Lt) => Shl,
-            (Lt, Le) => ShlEq,
             (Lt, Minus) => LArrow,
-            (Lt, _) => return None,
-
             (Gt, Eq) => Ge,
             (Gt, Gt) => Shr,
-            (Gt, Ge) => ShrEq,
-            (Gt, _) => return None,
-
             (Bang, Eq) => Ne,
-            (Bang, _) => return None,
-
             (Plus, Eq) => PlusEq,
-            (Plus, _) => return None,
-
             (Minus, Eq) => MinusEq,
             (Minus, Gt) => RArrow,
-            (Minus, _) => return None,
-
             (Star, Eq) => StarEq,
-            (Star, _) => return None,
-
             (Slash, Eq) => SlashEq,
-            (Slash, _) => return None,
-
             (Percent, Eq) => PercentEq,
-            (Percent, _) => return None,
-
             (Caret, Eq) => CaretEq,
-            (Caret, _) => return None,
-
             (And, Eq) => AndEq,
             (And, And) => AndAnd,
-            (And, _) => return None,
-
             (Or, Eq) => OrEq,
             (Or, Or) => OrOr,
-            (Or, _) => return None,
-
-            (Shl, Eq) => ShlEq,
-            (Shl, _) => return None,
-
-            (Shr, Eq) => ShrEq,
-            (Shr, _) => return None,
-
+            (Shl, Eq) | (Lt, Le) => ShlEq,
+            (Shr, Eq) | (Gt, Ge) => ShrEq,
             (Dot, Dot) => DotDot,
-            (Dot, DotDot) => DotDotDot,
-            (Dot, _) => return None,
-
-            (DotDot, Dot) => DotDotDot,
+            (Dot, DotDot) | (DotDot, Dot) => DotDotDot,
             (DotDot, Eq) => DotDotEq,
-            (DotDot, _) => return None,
-
             (Colon, Colon) => PathSep,
-            (Colon, _) => return None,
-
-            (
-                Le | EqEq | Ne | Ge | AndAnd | OrOr | Tilde | PlusEq | MinusEq | StarEq | SlashEq
-                | PercentEq | CaretEq | AndEq | OrEq | ShlEq | ShrEq | At | DotDotDot | DotDotEq
-                | Comma | Semi | PathSep | RArrow | LArrow | FatArrow | Pound | Dollar | Question
-                | OpenParen | CloseParen | OpenBrace | CloseBrace | OpenBracket | CloseBracket
-                | Literal(..) | Ident(..) | Lifetime(..) | DocComment(..) | Eof,
-                _,
-            ) => {
-                return None;
-            }
+            _ => return None,
         };
 
         Some(Token::new(kind, self.span.to(joint.span)))

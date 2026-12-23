@@ -22,11 +22,17 @@ impl Parser {
             self.bump();
             self.bump();
             let local = self.parse_local(Some(lo), attrs)?;
-            return Ok(self.mk_stmt(lo.to(self.prev_token.span), StmtKind::Let(local)));
+            return Ok(Self::mk_stmt(
+                lo.to(self.prev_token.span),
+                StmtKind::Let(local),
+            ));
         }
         if self.eat_keyword(kw::Let) {
             let local = self.parse_local(None, attrs)?;
-            return Ok(self.mk_stmt(lo.to(self.prev_token.span), StmtKind::Let(local)));
+            return Ok(Self::mk_stmt(
+                lo.to(self.prev_token.span),
+                StmtKind::Let(local),
+            ));
         }
         if self.token.is_path_start()
             && !self.token.is_qpath_start()
@@ -42,16 +48,19 @@ impl Parser {
         if let Some(item) =
             self.parse_item_common(attrs.clone(), false, true, mode, AllowConstBlockItems::No)?
         {
-            return Ok(self.mk_stmt(lo.to(item.span), StmtKind::Item(Box::new(item))));
+            return Ok(Self::mk_stmt(
+                lo.to(item.span),
+                StmtKind::Item(Box::new(item)),
+            ));
         }
         if self.eat(token::Semi) {
             return match attrs.last() {
                 Some(attr) => Err(Diag::new(attr.span, "expected statement after attribute")),
-                None => Ok(self.mk_stmt(lo, StmtKind::Empty)),
+                None => Ok(Self::mk_stmt(lo, StmtKind::Empty)),
             };
         }
         let (expr, _) = self.parse_expr_res(Restrictions::STMT_EXPR, attrs)?;
-        Ok(self.mk_stmt(lo.to(expr.span), StmtKind::Expr(expr)))
+        Ok(Self::mk_stmt(lo.to(expr.span), StmtKind::Expr(expr)))
     }
 
     fn parse_stmt_path_start(&mut self, lo: Span, attrs: AttrVec) -> PResult<Stmt> {
@@ -66,7 +75,7 @@ impl Parser {
             let expr = if self.eat(token::OpenBrace) {
                 self.parse_expr_struct(None, path)?
             } else {
-                self.mk_expr(lo.to(self.prev_token.span), ExprKind::Path(None, path))
+                Self::mk_expr(lo.to(self.prev_token.span), ExprKind::Path(None, path))
             };
             self.with_res(Restrictions::STMT_EXPR, |this| {
                 this.parse_expr_dot_or_call_with(attrs, expr, lo)
@@ -75,7 +84,10 @@ impl Parser {
         let (expr, _) = self.with_res(Restrictions::STMT_EXPR, |this| {
             this.parse_expr_assoc_rest(Bound::Unbounded, expr)
         })?;
-        Ok(self.mk_stmt(lo.to(self.prev_token.span), StmtKind::Expr(expr)))
+        Ok(Self::mk_stmt(
+            lo.to(self.prev_token.span),
+            StmtKind::Expr(expr),
+        ))
     }
 
     fn parse_stmt_mac(&mut self, lo: Span, attrs: AttrVec, path: Path) -> PResult<Stmt> {
@@ -93,12 +105,12 @@ impl Parser {
         let kind = if is_stmt {
             StmtKind::MacCall(Box::new(MacCallStmt { mac, style, attrs }))
         } else {
-            let expr = self.mk_expr(span, ExprKind::MacCall(mac));
+            let expr = Self::mk_expr(span, ExprKind::MacCall(mac));
             let expr = self.parse_expr_dot_or_call_with(attrs, expr, lo)?;
             let (expr, _) = self.parse_expr_assoc_rest(Bound::Unbounded, expr)?;
             StmtKind::Expr(expr)
         };
-        Ok(self.mk_stmt(span, kind))
+        Ok(Self::mk_stmt(span, kind))
     }
 
     fn parse_local(&mut self, super_: Option<Span>, attrs: AttrVec) -> PResult<Box<Local>> {
@@ -200,7 +212,7 @@ impl Parser {
             }
             stmts.push(self.parse_full_stmt()?);
         }
-        Ok(self.mk_block(stmts, rules, lo.to(self.prev_token.span)))
+        Ok(Self::mk_block(stmts, rules, lo.to(self.prev_token.span)))
     }
 
     fn parse_full_stmt(&mut self) -> PResult<Stmt> {
@@ -227,11 +239,15 @@ impl Parser {
         Ok(stmt)
     }
 
-    fn mk_block(&self, stmts: ThinVec<Stmt>, rules: BlockCheckMode, span: Span) -> Box<Block> {
+    #[expect(
+        clippy::unnecessary_box_returns,
+        reason = "the syntax tree keeps its nodes in boxes"
+    )]
+    fn mk_block(stmts: ThinVec<Stmt>, rules: BlockCheckMode, span: Span) -> Box<Block> {
         Box::new(Block { stmts, rules, span })
     }
 
-    fn mk_stmt(&self, span: Span, kind: StmtKind) -> Stmt {
+    fn mk_stmt(span: Span, kind: StmtKind) -> Stmt {
         Stmt { kind, span }
     }
 }

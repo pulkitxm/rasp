@@ -23,7 +23,7 @@ impl Parser {
             span_with_leading_if: leading_if_span.to(cond.span),
             cond: *cond,
         });
-        Ok(self.mk_pat(span, PatKind::Guard(Box::new(pat), guard)))
+        Ok(Self::mk_pat(span, PatKind::Guard(Box::new(pat), guard)))
     }
 
     pub(crate) fn parse_pat_no_top_alt(&mut self) -> PResult<Pat> {
@@ -61,7 +61,7 @@ impl Parser {
                 "unexpected token `||` in pattern",
             ));
         }
-        Ok(self.mk_pat(lo.to(self.prev_token.span), PatKind::Or(pats)))
+        Ok(Self::mk_pat(lo.to(self.prev_token.span), PatKind::Or(pats)))
     }
 
     pub(super) fn parse_pat_before_ty(&mut self) -> PResult<(Box<Pat>, bool)> {
@@ -121,7 +121,7 @@ impl Parser {
                 None => PatKind::Expr(begin),
             }
         };
-        let pat = self.mk_pat(lo.to(self.prev_token.span), kind);
+        let pat = Self::mk_pat(lo.to(self.prev_token.span), kind);
         if !allow_range_pat
             && let PatKind::Range(_, _, end) = &pat.kind
             && !matches!(end.node, RangeEnd::Included(RangeSyntax::DotDotDot))
@@ -141,13 +141,13 @@ impl Parser {
             self.parse_pat_mac_invoc(path)
         } else if let Some(end) = self.parse_range_end() {
             let span = lo.to(path.span);
-            let begin = self.mk_expr(span, ExprKind::Path(qself, path));
+            let begin = Self::mk_expr(span, ExprKind::Path(qself, path));
             self.parse_pat_range_begin_with(begin, end)
         } else if self.check(token::OpenBrace) {
             self.parse_pat_struct(qself, path)
         } else if self.check(token::OpenParen) {
-            let (pats, _) = self.parse_paren_comma_seq(Self::parse_pat_allow_top_guard)?;
-            Ok(PatKind::TupleStruct(qself, path, pats))
+            let (fields, _) = self.parse_paren_comma_seq(Self::parse_pat_allow_top_guard)?;
+            Ok(PatKind::TupleStruct(qself, path, fields))
         } else {
             Ok(PatKind::Path(qself, path))
         }
@@ -270,7 +270,7 @@ impl Parser {
         let lo = self.token.span;
         let (qself, path) = self.parse_pat_path()?;
         let span = lo.to(self.prev_token.span);
-        Ok(self.mk_expr(span, ExprKind::Path(qself, path)))
+        Ok(Self::mk_expr(span, ExprKind::Path(qself, path)))
     }
 
     fn is_start_of_pat_with_path(&self) -> bool {
@@ -350,7 +350,7 @@ impl Parser {
             let by_ref = self.parse_byref();
             let ident = self.parse_ident()?;
             let span = lo.to(self.prev_token.span);
-            let pat = self.mk_pat_ident(span, BindingMode(by_ref, mutability), ident);
+            let pat = Self::mk_pat_ident(span, BindingMode(by_ref, mutability), ident);
             (ident, pat, true)
         };
         Ok(PatField {
@@ -362,11 +362,11 @@ impl Parser {
         })
     }
 
-    fn mk_pat_ident(&self, span: Span, binding_mode: BindingMode, ident: Ident) -> Pat {
-        self.mk_pat(span, PatKind::Ident(binding_mode, ident, None))
+    fn mk_pat_ident(span: Span, binding_mode: BindingMode, ident: Ident) -> Pat {
+        Self::mk_pat(span, PatKind::Ident(binding_mode, ident, None))
     }
 
-    pub(super) fn mk_pat(&self, span: Span, kind: PatKind) -> Pat {
+    pub(super) fn mk_pat(span: Span, kind: PatKind) -> Pat {
         Pat { kind, span }
     }
 }
