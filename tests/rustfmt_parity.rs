@@ -1,4 +1,4 @@
-use std::collections::{BTreeMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output, Stdio};
@@ -225,59 +225,47 @@ fn differs_only_in_kept_strings(source: &str, got: &str, expected: &str) -> bool
             })
 }
 
-struct Commented<'a> {
-    code: Vec<&'a str>,
-    lines: Vec<&'a str>,
-    blocks: Vec<(usize, String)>,
-}
+type Blocks<'a> = Vec<(usize, Vec<&'a str>)>;
 
-fn split_comments(text: &str) -> Commented<'_> {
-    let mut found = Commented {
-        code: Vec::new(),
-        lines: Vec::new(),
-        blocks: Vec::new(),
-    };
+fn split_comments(text: &str) -> (Vec<&str>, Blocks<'_>) {
+    let mut code = Vec::new();
+    let mut blocks: Blocks<'_> = Vec::new();
     let mut in_block = false;
     for written in text.lines() {
         let line = written.trim();
         if !in_block && !line.starts_with("//") && !line.starts_with("/*") {
-            found.code.push(written);
+            code.push(written);
             continue;
         }
         in_block = (in_block || line.starts_with("/*")) && !line.contains("*/");
-        found.lines.push(line);
-        let at = found.code.len();
-        if found.blocks.last().is_none_or(|(last, _)| *last != at) {
-            found.blocks.push((at, String::new()));
-        }
-        if let Some((_, words)) = found.blocks.last_mut() {
-            words.extend(line.chars().filter(|c| c.is_alphanumeric()));
+        match blocks.last_mut() {
+            Some((at, lines)) if *at == code.len() => lines.push(line),
+            _ => blocks.push((code.len(), vec![line])),
         }
     }
-    found
+    (code, blocks)
+}
+
+fn comment_words<'a>(lines: &[&'a str]) -> BTreeSet<&'a str> {
+    lines
+        .iter()
+        .flat_map(|line| line.split(|c: char| !c.is_alphanumeric()))
+        .collect()
 }
 
 fn differs_only_in_kept_comments(source: &str, got: &str, expected: &str) -> bool {
-    let source = split_comments(source);
-    let got = split_comments(got);
-    let expected = split_comments(expected);
-    let written: HashSet<&str> = source.blocks.iter().map(|(_, words)| &**words).collect();
-    let known: HashSet<&str> = source
-        .lines
-        .iter()
-        .chain(&expected.lines)
-        .copied()
-        .collect();
-    got.code == expected.code
-        && got.lines.iter().all(|line| known.contains(line))
-        && got.blocks.len() == expected.blocks.len()
-        && got
-            .blocks
-            .iter()
-            .zip(&expected.blocks)
-            .all(|(got, expected)| {
-                got == expected || got.0 == expected.0 && written.contains(&*got.1)
-            })
+    let (_, written) = split_comments(source);
+    let (got_code, got) = split_comments(got);
+    let (expected_code, expected) = split_comments(expected);
+    let written: HashSet<Vec<&str>> = written.into_iter().map(|(_, lines)| lines).collect();
+    got_code == expected_code
+        && got.len() == expected.len()
+        && got.iter().zip(&expected).all(|(got, expected)| {
+            got == expected
+                || got.0 == expected.0
+                    && written.contains(&got.1)
+                    && comment_words(&got.1) == comment_words(&expected.1)
+        })
 }
 
 #[test]

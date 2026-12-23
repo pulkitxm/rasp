@@ -5,6 +5,7 @@ use crate::bug::Cut;
 use crate::count::Count;
 use crate::syntax::ast;
 use crate::syntax::span::{Span, sym};
+use std::borrow::Cow;
 
 use self::doc_comment::DocCommentFormatter;
 use crate::comment::{
@@ -195,6 +196,8 @@ where
     attrs.cut(..len)
 }
 
+const OTHER_ATTRIBUTE: &str = "\n#[a]";
+
 fn rewrite_initial_doc_comments(
     context: &RewriteContext<'_>,
     attrs: &[ast::Attribute],
@@ -216,10 +219,22 @@ fn rewrite_initial_doc_comments(
             .iter()
             .skip(sugared_docs.len())
             .find(|attr| attr.is_documentation())
-            .map(|attr| context.snippet(attr.span))
-            .or(below);
-        let rewritten =
-            rewrite_doc_comment_between([above, below], &snippet, shape, context.config)?;
+            .map(|attr| {
+                let next = attrs.get(sugared_docs.len());
+                let gap = if next.is_some_and(ast::Attribute::is_doc_comment) {
+                    ""
+                } else {
+                    OTHER_ATTRIBUTE
+                };
+                format!("{gap}\n{}", context.snippet(attr.span))
+            })
+            .or_else(|| below.map(str::to_owned));
+        let rewritten = rewrite_doc_comment_between(
+            [above, below.as_deref()],
+            &snippet,
+            shape,
+            context.config,
+        )?;
         return Ok((sugared_docs.len(), Some(rewritten)));
     }
 
@@ -376,7 +391,7 @@ pub(crate) fn rewrite_attributes(
     }
 
     let mut attrs = attributes;
-    let mut last_doc = above.map(str::to_owned);
+    let mut last_doc = above.map(Cow::Borrowed);
     let mut result = String::new();
 
     let skip_derives = context.skip_context.attributes.skip("derive");
@@ -390,7 +405,7 @@ pub(crate) fn rewrite_attributes(
             rewrite_initial_doc_comments(context, attrs, [last_doc.as_deref(), below], shape)?;
         if let Some(doc_comment_str) = doc_comment_str {
             result.push_str(&doc_comment_str);
-            last_doc = Some(doc_comment_str);
+            last_doc = Some(Cow::Owned(doc_comment_str));
 
             let (doc_comments, other_attrs) =
                 (attrs.cut(..doc_comment_len), attrs.cut(doc_comment_len..));
@@ -419,6 +434,12 @@ pub(crate) fn rewrite_attributes(
             attrs = other_attrs;
 
             continue;
+        }
+
+        if let Some(doc) = &mut last_doc
+            && !doc.ends_with(OTHER_ATTRIBUTE)
+        {
+            doc.to_mut().push_str(OTHER_ATTRIBUTE);
         }
 
         if !skip_derives && context.config.merge_derives() && is_derive(first_attr) {
@@ -457,7 +478,7 @@ pub(crate) fn rewrite_attributes(
         let formatted_attr = first_attr.rewrite_result(context, shape)?;
         result.push_str(&formatted_attr);
         if first_attr.is_documentation() {
-            last_doc = Some(formatted_attr);
+            last_doc = Some(Cow::Owned(formatted_attr));
         }
 
         let missing_span = attrs

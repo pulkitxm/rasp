@@ -473,13 +473,15 @@ pub(crate) fn is_block_expr(context: &RewriteContext<'_>, expr: &ast::Expr, repr
     }
 }
 
-pub(crate) fn remove_trailing_white_spaces(text: &str) -> String {
+pub(crate) fn remove_trailing_white_spaces(text: &str, keeps_comments: bool) -> String {
     let mut buffer = String::with_capacity(text.len());
     let mut space_buffer = String::with_capacity(128);
     for (char_kind, c) in CharClasses::new(text.chars()) {
         match c {
             '\n' => {
-                if char_kind == FullCodeCharKind::InString {
+                if char_kind == FullCodeCharKind::InString
+                    || keeps_comments && char_kind.is_comment()
+                {
                     buffer.push_str(&space_buffer);
                 }
                 space_buffer.clear();

@@ -417,7 +417,7 @@ impl FmtVisitor<'_> {
         block: &ast::Block,
         inner_attrs: Option<&[ast::Attribute]>,
     ) -> Option<String> {
-        if fn_str.contains('\n') || inner_attrs.is_some_and(|a| !a.is_empty()) {
+        if fn_str.contains('\n') || inner_attrs.is_some_and(|a| !inner_attributes(a).is_empty()) {
             return None;
         }
 

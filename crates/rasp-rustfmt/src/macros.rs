@@ -429,6 +429,20 @@ fn rewrite_empty_macro_def_body(
     block.rewrite_result(context, shape)
 }
 
+fn kept_macro_def(context: &RewriteContext<'_>, indent: Indent, span: Span) -> String {
+    let written = context.snippet(span);
+    let mut kept = remove_trailing_white_spaces(written, false);
+    if kept != written && changed_token(written, &kept, context.config).is_some() {
+        kept = remove_trailing_white_spaces(written, true);
+    }
+    if context.config.in_macro_body()
+        && let Some(moved) = trim_left_preserve_layout(&kept, indent, context.config)
+    {
+        kept = moved;
+    }
+    kept
+}
+
 pub(crate) fn rewrite_macro_def(
     context: &RewriteContext<'_>,
     shape: Shape,
@@ -437,20 +451,29 @@ pub(crate) fn rewrite_macro_def(
     name: Ident,
     vis: &ast::Visibility,
     span: Span,
-) -> RewriteResult {
+) -> String {
     let written = context.snippet(span);
-    let trimmed = remove_trailing_white_spaces(written);
-    let is_same = trimmed == written || changed_token(written, &trimmed, context.config).is_none();
-    let snippet = Ok(if is_same { trimmed } else { written.to_owned() });
-    if snippet.as_ref().map_or(true, |s| s.ends_with(';')) {
-        return snippet;
+    format_macro_def(context, shape, indent, def, name, vis, span)
+        .filter(|formatted| changed_token(written, formatted, context.config).is_none())
+        .unwrap_or_else(|| kept_macro_def(context, indent, span))
+}
+
+fn format_macro_def(
+    context: &RewriteContext<'_>,
+    shape: Shape,
+    indent: Indent,
+    def: &ast::MacroDef,
+    name: Ident,
+    vis: &ast::Visibility,
+    span: Span,
+) -> Option<String> {
+    if context.snippet(span).ends_with(';') {
+        return None;
     }
 
     let ts = def.body.tokens.clone();
     let mut parser = MacroParser::new(ts.iter());
-    let Some(parsed_def) = parser.parse() else {
-        return snippet;
-    };
+    let parsed_def = parser.parse()?;
 
     let mut header = if def.macro_rules {
         let pos = context.snippet_provider.span_after(span, "!");
@@ -481,8 +504,8 @@ pub(crate) fn rewrite_macro_def(
     if parsed_def.branches.is_empty() {
         let lo = context.snippet_provider.span_before(span, "{");
         result += " ";
-        result += &rewrite_empty_macro_def_body(context, span.with_lo(lo), shape)?;
-        return Ok(result);
+        result += &rewrite_empty_macro_def_body(context, span.with_lo(lo), shape).ok()?;
+        return Some(result);
     }
 
     let branch_items = itemize_list(
@@ -515,17 +538,14 @@ pub(crate) fn rewrite_macro_def(
         result.push_str(&arm_shape.indent.to_string_with_newline(context.config));
     }
 
-    match write_list(&branch_items, &fmt) {
-        Ok(ref s) => result += s,
-        Err(_) => return snippet,
-    }
+    result += &write_list(&branch_items, &fmt).ok()?;
 
     if multi_branch_style {
         result.push_str(&indent.to_string_with_newline(context.config));
         result += "}";
     }
 
-    Ok(result)
+    Some(result)
 }
 
 fn register_metavariable(
@@ -1336,16 +1356,6 @@ impl MacroBranch {
                 });
             }
             new_body = new_body.replace(new, old);
-        }
-
-        let whole = |body: &str| format!("macro_rules! a {{ () => {{\n{body}\n}} }}");
-        if old_body != new_body.trim()
-            && changed_token(&whole(old_body), &whole(&new_body), &config).is_some()
-        {
-            return Err(RewriteError::MacroFailure {
-                kind: MacroErrorKind::Unknown,
-                span: self.span,
-            });
         }
 
         if has_block_body {

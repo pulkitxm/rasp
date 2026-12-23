@@ -421,7 +421,7 @@ impl FormatLines<'_> {
         let reported =
             (!is_unformatted || self.config.error_on_unformatted()) && !self.is_skipped_line();
         if self.has_trailing_whitespace {
-            if reported {
+            if reported && !(self.config.in_macro_body() && kind.is_comment()) {
                 self.report
                     .push(self.cur_line, ErrorKind::TrailingWhitespace);
             }

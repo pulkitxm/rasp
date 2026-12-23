@@ -193,15 +193,17 @@ impl Run {
                 .join("\n")
         };
         let text = text.trim_matches('\n');
-        let edge = |is_blank| {
-            if is_blank && !text.is_empty() {
-                "\n"
-            } else {
-                ""
-            }
+        let is_blank = text.is_empty();
+        let above = if !is_blank && self.text.starts_with('\n') {
+            "\n"
+        } else {
+            ""
         };
-        let above = edge(self.text.starts_with('\n'));
-        let below = edge(self.text.ends_with('\n'));
+        let below = if !is_blank && self.text.ends_with('\n') {
+            "\n\n"
+        } else {
+            ""
+        };
         let longest = text
             .split('"')
             .skip(1)

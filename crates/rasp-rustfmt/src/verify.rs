@@ -527,16 +527,13 @@ impl<'a> Reader<'a> {
             group.nodes
         };
         if group.delimiter == "[" && nodes.starts_with(&DOC) {
-            let mut blank = [false; 2];
+            let mut blank = (false, false);
             if let [_, _, Leaf(literal)] = nodes.as_mut_slice() {
-                let inner = literal.trim_start_matches(['r', '#', '"']);
-                blank[0] = inner.starts_with('\n');
-                let inner = inner.trim_start_matches('\n');
-                let inner = inner.trim_end_matches(['#', '"']);
-                blank[1] = inner.ends_with('\n');
-                *literal = inner.trim_end_matches('\n');
+                let text = string_text(literal);
+                blank = (text.starts_with('\n'), text.ends_with("\n\n"));
+                *literal = text.trim_matches('\n');
             }
-            let edges = self.edges((blank[1], 0), blank[0]);
+            let edges = self.edges((blank.1, 0), blank.0);
             self.count = self.count.plus(edges.len());
             nodes.extend(edges);
         }
@@ -624,6 +621,15 @@ impl<'a> Reader<'a> {
     }
 }
 
+fn string_text(literal: &str) -> &str {
+    literal
+        .strip_prefix('r')
+        .map_or(literal, |raw| raw.trim_matches('#'))
+        .strip_prefix('"')
+        .and_then(|text| text.strip_suffix('"'))
+        .unwrap_or(literal)
+}
+
 fn last_attribute<'t, 'a>(nodes: &'t [Node<'a>]) -> Option<(&'t [Node<'a>], bool, bool)> {
     let (before, is_inner, inner) = match nodes {
         [before @ .., Leaf("#"), Leaf("!"), Group("[", inner)] => (before, true, inner),
@@ -635,12 +641,15 @@ fn last_attribute<'t, 'a>(nodes: &'t [Node<'a>]) -> Option<(&'t [Node<'a>], bool
 
 fn ends_with_documented_item(nodes: &[Node<'_>]) -> bool {
     let mut nodes = nodes;
+    let mut is_argument = false;
     while let Some((last, before)) = nodes.split_last() {
         match last_attribute(nodes) {
             Some((_, is_inner, true)) => return !is_inner,
-            _ if matches!(last, Leaf(";") | Group("{", _)) => return false,
+            _ if matches!(last, Leaf(";")) => return false,
+            _ if matches!(last, Group("{", _)) && !is_argument => return false,
             _ => nodes = before,
         }
+        is_argument = matches!(last, Leaf(text) if text.starts_with(['>', ',']));
     }
     false
 }
@@ -1763,6 +1772,15 @@ mod tests {
                 "/**\n * a\n */\nfn f<A, B>() {\n    //! b\n}",
             ),
             (
+                "/**\n * a\n   */\nfn f() -> A<{ 1 }, { 2 }> {\n    //! b\n}",
+                "/**\n * a\n */\nfn f() -> A<{ 1 }, { 2 }> {\n    //! b\n}",
+            ),
+            ("#[doc = \"# a\"]\nfn f() {}", "#[doc = \"a\"]\nfn f() {}"),
+            (
+                "#[doc = r\"a\n\"]\n/** \n * b\n */\nfn f() {}",
+                "#[doc = r\"a\n\"]\n/**\n * b\n */\nfn f() {}",
+            ),
+            (
                 "/// a\n/** \n * b\n */\nfn f() {}",
                 "/// a\n/**\n * b\n */\nfn f() {}",
             ),
@@ -1969,6 +1987,10 @@ mod tests {
         }
         for (before, after) in [
             ("/// x\nfn f() {}", "// x\nfn f() {}"),
+            ("/// # a\nfn f() {}", "/// ### a\nfn f() {}"),
+            ("///run\nfn f() {}", "///un\nfn f() {}"),
+            ("/// say \"a\"\nfn f() {}", "/// say \"a\nfn f() {}"),
+            ("/// > a\n///       > b\nfn f() {}", "/// > a b\nfn f() {}"),
             ("///     let x = 1;\nfn f() {}", "// let x = 1;\nfn f() {}"),
             (
                 "/// a\n///\n///     let x = 1;\nfn f() {}",

@@ -32,7 +32,6 @@ use crate::utils::{
     self, contains_skip, count_newlines, format_safety, inner_attributes, last_line_width, mk_sp,
     ptr_vec_to_ref_vec, rewrite_ident, starts_with_newline,
 };
-use crate::verify::changed_token;
 
 #[expect(
     clippy::struct_excessive_bools,
@@ -490,8 +489,7 @@ impl<'b, 'a: 'b> FmtVisitor<'a> {
                         ..
                     } = **fn_kind;
                     if let Some(body) = body {
-                        let inner_attrs = inner_attributes(&item.attrs);
-                        self.visit_fn(&item.vis, fn_kind, body, item.span, Some(&inner_attrs));
+                        self.visit_fn(&item.vis, fn_kind, body, item.span, Some(&item.attrs));
                     } else {
                         let indent = self.block_indent;
                         let rewrite = self
@@ -521,14 +519,8 @@ impl<'b, 'a: 'b> FmtVisitor<'a> {
                         ident,
                         &item.vis,
                         item.span,
-                    )
-                    .ok()
-                    .filter(|rewritten| {
-                        let written = self.snippet(item.span);
-                        !(written.contains("/**") || written.contains("/*!"))
-                            || changed_token(written, rewritten, self.config).is_none()
-                    });
-                    self.push_rewrite(item.span, rewrite);
+                    );
+                    self.push_rewrite(item.span, Some(rewrite));
                 }
                 ast::ItemKind::Delegation(..) | ast::ItemKind::DelegationMac(..) => {
                     self.push_rewrite(item.span, None);
@@ -582,8 +574,7 @@ impl<'b, 'a: 'b> FmtVisitor<'a> {
                     ..
                 } = **fn_kind;
                 if let Some(body) = body {
-                    let inner_attrs = inner_attributes(&ai.attrs);
-                    self.visit_fn(&ai.vis, fn_kind, body, ai.span, Some(&inner_attrs));
+                    self.visit_fn(&ai.vis, fn_kind, body, ai.span, Some(&ai.attrs));
                 } else {
                     let indent = self.block_indent;
                     let rewrite = self

@@ -14,10 +14,6 @@ fn refusal(text: &str) -> String {
 fn files_that_rustfmt_would_damage_are_refused() {
     for (text, expected) in [
         (
-            "macro_rules /* comment */ ! name { () => {} }\n",
-            "`comment`",
-        ),
-        (
             "trait T {\n    #![allow(dead_code)]\n}\nfn  f() {}\n",
             "`#`",
         ),
@@ -504,7 +500,27 @@ fn docs_of_a_macro_body_are_judged_where_they_end_up() {
         )
     };
     assert_eq!(formatted(&source("  ")), source(" "));
-    let kept = "macro_rules! m {\n    () => {\n        /// a  \n        /// b\n        struct  A;\n    };\n}\n";
+    let breaks = |space| {
+        format!(
+            "macro_rules! m {{\n    () => {{\n        /// a  \n        /// b\n        struct{space}A;\n    }};\n}}\n"
+        )
+    };
+    assert_eq!(formatted(&breaks("  ")), breaks(" "));
+}
+
+#[test]
+fn trailing_spaces_of_code_in_a_kept_macro_are_removed() {
+    let source = |space| {
+        format!(
+            "macro_rules! m {{\n    ($($t:tt)*) => {{{space}\n        /// a  \n        /// b\n        $($t)*\n    }};\n}}\nfn f() {{}}\n"
+        )
+    };
+    assert_eq!(formatted(&source(" ")), source(""));
+}
+
+#[test]
+fn a_macro_that_would_lose_a_comment_is_kept() {
+    let kept = "macro_rules /* comment */ ! name { () => {} }\n";
     assert_eq!(
         formatted(&format!("{kept}fn  f() {{}}\n")),
         format!("{kept}fn f() {{}}\n")
@@ -512,11 +528,30 @@ fn docs_of_a_macro_body_are_judged_where_they_end_up() {
 }
 
 #[test]
+fn a_macro_in_a_macro_body_does_not_move() {
+    let source = "macro_rules! a {\n    ($d:tt $name:ident) => {\n        macro_rules! $name {\n            ($d($d x:expr),*) => {\n                [$d($d x),*]\n            };\n        }\n    };\n}\n";
+    assert_eq!(formatted(source), source);
+}
+
+#[test]
 fn a_blank_edge_between_outer_and_inner_docs_stays() {
+    let source = "/// a\npub fn  f() {\n  /*!\n  b\n  */\n}\n";
+    assert_eq!(
+        formatted(source),
+        "/// a\npub fn f() {\n    /*!\n  b\n  */\n}\n"
+    );
     for item in ["pub fn f()", "pub mod m", "impl A"] {
         let kept = format!("/**\n * a\n   */\n{item} {{\n    //! b\n}}\n");
         assert_eq!(formatted(&kept), kept);
     }
+}
+
+#[test]
+fn an_empty_doc_line_before_another_attribute_stays() {
+    let kept = "/// # a\n///\n#[cfg_attr(b, doc = \"```\")]\n/// c\nfn f() {}\n";
+    let config = Config::from_toml("normalize_comments = true\n", None, Channel::Nightly);
+    let source = kept.replace("fn f", "fn  f");
+    assert_eq!(format(&source, &config.unwrap()).unwrap(), kept);
 }
 
 #[test]
