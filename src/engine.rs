@@ -16,7 +16,7 @@ use rayon::prelude::*;
 use regex::Regex;
 
 use crate::cache::{self, Computed, FileState, ResultCache};
-use crate::config::{self, Config, RuleSetting};
+use crate::config::{self, Config, Group, Home, RuleSetting, Tree};
 use crate::diagnostic::{Diagnostic, Finding, Fix, LineIndex, Severity};
 use crate::jvm_package::is_jvm_package;
 use crate::lang::Lang;
@@ -90,7 +90,7 @@ const ENCRYPTED_EXTENSIONS: &[&str] = &["enc", "encrypted", "gpg", "pgp", "age"]
 #[derive(Debug)]
 pub(crate) struct Request<'a> {
     pub(crate) root: &'a Path,
-    pub(crate) config: &'a Config,
+    pub(crate) tree: &'a Tree,
     pub(crate) paths: Vec<PathBuf>,
     pub(crate) only: Option<HashSet<PathBuf>>,
     pub(crate) fix: bool,
@@ -437,41 +437,30 @@ pub(crate) fn collect_files(
     paths: &[PathBuf],
     config: &Config,
 ) -> Result<Vec<PathBuf>> {
-    collect_within(root, paths, &[], config)
+    let excludes = config::globset(&config.files.exclude)?;
+    let entries = walk_from(root, paths, &[], config.files.vendored);
+    let mut files = file_paths(root, entries);
+    files.retain(|path| !excludes.is_match(relative(root, path)));
+    Ok(files)
 }
 
-fn collect_within(
-    root: &Path,
-    paths: &[PathBuf],
-    within: &[PathBuf],
-    config: &Config,
-) -> Result<Vec<PathBuf>> {
+fn walk_from(root: &Path, paths: &[PathBuf], within: &[PathBuf], vendored: bool) -> Vec<WalkEntry> {
     let starts: Vec<PathBuf> = if paths.is_empty() {
         vec![root.to_path_buf()]
     } else {
         paths.to_vec()
     };
-    let entries = walk_with(&starts, within, true, true, config.files.vendored);
-    kept_files(root, entries, config)
+    walk_with(&starts, within, true, true, vendored)
 }
 
-pub(crate) fn kept_files(
-    root: &Path,
-    entries: Vec<WalkEntry>,
-    config: &Config,
-) -> Result<Vec<PathBuf>> {
-    let excludes = config::globset(&config.files.exclude)?;
+fn file_paths(root: &Path, entries: Vec<WalkEntry>) -> Vec<PathBuf> {
     let cache = cache::dir_inside(root);
     let kept = |path: &PathBuf| {
-        if excludes.is_empty() && cache.is_none() {
-            return true;
-        }
-        let rel = relative(root, path);
-        !excludes.is_match(&rel)
-            && !cache.as_deref().is_some_and(|dir| {
-                rel.strip_prefix(dir)
-                    .is_some_and(|rest| rest.is_empty() || rest.starts_with('/'))
-            })
+        cache.as_deref().is_none_or(|dir| {
+            relative(root, path)
+                .strip_prefix(dir)
+                .is_none_or(|rest| !rest.is_empty() && !rest.starts_with('/'))
+        })
     };
     let files = entries.into_iter().filter(|entry| !entry.is_dir);
     let mut files: Vec<PathBuf> = if rayon::current_thread_index().is_some() {
@@ -482,7 +471,7 @@ pub(crate) fn kept_files(
     };
     path_order::sort(&mut files);
     files.dedup();
-    Ok(files)
+    files
 }
 
 #[derive(Debug)]
@@ -737,15 +726,37 @@ pub(crate) fn is_encrypted(rel: &str) -> bool {
     })
 }
 
-pub(crate) fn select_files(request: &Request<'_>) -> Result<Vec<PathBuf>> {
+pub(crate) fn select_groups(request: &Request<'_>) -> Result<Vec<Group>> {
     let Some(within) = request.within() else {
-        return kept_files(request.root, Vec::new(), request.config);
+        return Ok(Vec::new());
     };
-    let mut files = collect_within(request.root, &request.paths, &within, request.config)?;
+    let vendored = request.tree.home(request.root)?.config.files.vendored;
+    let entries = walk_from(request.root, &request.paths, &within, vendored);
+    grouped(request, entries)
+}
+
+pub(crate) fn grouped(request: &Request<'_>, entries: Vec<WalkEntry>) -> Result<Vec<Group>> {
+    let mut files = file_paths(request.root, entries);
     if let Some(only) = &request.only {
         files.retain(|path| only.contains(path));
     }
+    request.tree.groups(files)
+}
+
+pub(crate) fn select_files(request: &Request<'_>) -> Result<Vec<PathBuf>> {
+    let mut files: Vec<PathBuf> = select_groups(request)?
+        .into_iter()
+        .flat_map(|group| group.files)
+        .collect();
+    path_order::sort(&mut files);
     Ok(files)
+}
+
+pub(crate) fn rebased(root: &Path, home: &Home, mut diagnostic: Diagnostic) -> Diagnostic {
+    if home.base != root {
+        diagnostic.path = home.shown(root, &diagnostic.path);
+    }
+    diagnostic
 }
 
 pub(crate) fn read_text(path: impl AsRef<Path>) -> std::io::Result<String> {
@@ -790,49 +801,100 @@ pub(crate) fn decode(bytes: Vec<u8>) -> Option<String> {
     String::from_utf8(bytes).ok()
 }
 
-pub(crate) fn result_cache(request: &Request<'_>, tool: &str) -> ResultCache {
-    let namespace = cache::namespace(
+pub(crate) fn result_cache(
+    request: &Request<'_>,
+    home: &Home,
+    tool: &str,
+    shared: &ResultCache,
+) -> ResultCache {
+    shared.fork(cache::namespace(
         tool,
         &[
-            &format!("{:?}", request.config),
+            &home.base.to_string_lossy(),
+            &format!("{:?}", home.config),
             &request.rule_filter.join("\n"),
         ],
-    );
-    ResultCache::open(request.root, tool, namespace)
+    ))
+}
+
+pub(crate) struct Planned<'a> {
+    pub(crate) group: &'a Group,
+    pub(crate) plan: Plan,
+    pub(crate) results: ResultCache,
+}
+
+pub(crate) fn scopes<'a>(
+    request: &Request<'_>,
+    groups: &'a [Group],
+    tool: &str,
+    shared: &ResultCache,
+) -> Result<Vec<Planned<'a>>> {
+    groups
+        .iter()
+        .map(|group| {
+            Ok(Planned {
+                group,
+                plan: Plan::new(&group.home.config, &request.rule_filter)?,
+                results: result_cache(request, &group.home, tool, shared),
+            })
+        })
+        .collect()
+}
+
+pub(crate) fn scoped_files<'a>(scopes: &'a [Planned<'a>]) -> Vec<(&'a Planned<'a>, &'a PathBuf)> {
+    scopes
+        .iter()
+        .flat_map(|scope| scope.group.files.iter().map(move |file| (scope, file)))
+        .collect()
 }
 
 const STATES_AT_ONCE: usize = 256;
 
 pub(crate) fn run(request: &Request<'_>, progress: &(dyn Fn(usize) + Sync)) -> Result<Outcome> {
     let started = Instant::now();
-    let plan = Plan::new(request.config, &request.rule_filter)?;
-    let results = result_cache(request, "check");
+    let shared = ResultCache::open(request.root, "check", 0);
     let whole_project = request.paths.is_empty() && request.only.is_none();
-    let ((), files) = rayon::join(
+    let ((), groups) = rayon::join(
         || {
             if whole_project {
-                results.preload();
+                shared.preload();
             }
         },
-        || select_files(request),
+        || select_groups(request),
     );
-    let files = files?;
+    let groups = groups?;
+    let scopes = scopes(request, &groups, "check", &shared)?;
+    let files: usize = groups.iter().map(|group| group.files.len()).sum();
     let checked = AtomicUsize::new(0);
     let fixed_files = AtomicUsize::new(0);
     let fixes_applied = AtomicUsize::new(0);
     let unsaved = Mutex::new(Vec::new());
-    let mut diagnostics: Vec<Diagnostic> = files
-        .par_chunk_by(|a, b| a.parent() == b.parent())
-        .flat_map(|files| files.par_chunks(STATES_AT_ONCE))
-        .flat_map(|files| files.par_iter().zip(cache::states(files)))
-        .flat_map_iter(|(path, state)| {
-            let rel = relative(request.root, path);
-            let result = cached_check(&results, (path, state), &rel, &plan, request.fix);
+    let mut diagnostics: Vec<Diagnostic> = scopes
+        .par_iter()
+        .flat_map(|scope| {
+            scope
+                .group
+                .files
+                .par_chunk_by(|a, b| a.parent() == b.parent())
+                .flat_map(|files| files.par_chunks(STATES_AT_ONCE))
+                .flat_map(|files| files.par_iter().zip(cache::states(files)))
+                .map(move |(path, state)| (scope, path, state))
+        })
+        .flat_map_iter(|(scope, path, state)| {
+            let home = &scope.group.home;
+            let rel = home.rel(path);
+            let result = cached_check(
+                &scope.results,
+                (path, state),
+                &rel,
+                &scope.plan,
+                request.fix,
+            );
             let done = checked.fetch_add(1, Ordering::Relaxed) + 1;
             if done.is_multiple_of(64) {
                 progress(done);
             }
-            match result {
+            let found = match result {
                 Some(file) => {
                     if file.fixes > 0 {
                         _ = fixed_files.fetch_add(1, Ordering::Relaxed);
@@ -847,17 +909,27 @@ pub(crate) fn run(request: &Request<'_>, progress: &(dyn Fn(usize) + Sync)) -> R
                     file.diagnostics
                 }
                 None => Vec::new(),
-            }
+            };
+            found
+                .into_iter()
+                .map(|diagnostic| rebased(request.root, home, diagnostic))
         })
         .collect();
-    diagnostics.extend(lockfile_conflicts(request.root, &files, &plan));
+    for scope in &scopes {
+        let home = &scope.group.home;
+        diagnostics.extend(
+            lockfile_conflicts(&home.base, &scope.group.files, &scope.plan)
+                .into_iter()
+                .map(|diagnostic| rebased(request.root, home, diagnostic)),
+        );
+    }
     diagnostics.sort();
-    progress(files.len());
+    progress(files);
     Ok(Outcome {
         notes: Vec::new(),
         failed: unsaved.into_inner().unwrap_or_else(PoisonError::into_inner),
         diagnostics,
-        files_checked: files.len(),
+        files_checked: files,
         files_fixed: fixed_files.into_inner(),
         fixes_applied: fixes_applied.into_inner(),
         duration: started.elapsed(),

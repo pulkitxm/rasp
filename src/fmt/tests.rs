@@ -2,7 +2,7 @@ use std::path::{Path, PathBuf};
 
 use super::options::Options;
 use super::{Discovery, Kind, Resolver, Span, format_file, format_text, splice_range};
-use crate::config::{Config, FmtConfig};
+use crate::config::Config;
 
 macro_rules! fixture {
     ($name:literal) => {
@@ -80,8 +80,15 @@ impl Project {
     fn resolver(&self, rasp: &str) -> Resolver {
         let config =
             Config::parse(rasp, Path::new("rasp.toml")).unwrap_or_else(|e| panic!("{e:#}"));
-        Resolver::new(&self.root(), &config.fmt, Discovery::Auto, &[])
-            .unwrap_or_else(|e| panic!("{e:#}"))
+        let tree =
+            crate::config::Tree::single(&self.root(), config).unwrap_or_else(|e| panic!("{e:#}"));
+        Resolver::new(
+            &self.root(),
+            std::sync::Arc::new(tree),
+            Discovery::Auto,
+            &[],
+        )
+        .unwrap_or_else(|e| panic!("{e:#}"))
     }
 
     fn format(&self, resolver: &Resolver, rel: &str, text: &str) -> Option<String> {
@@ -618,8 +625,15 @@ fn no_config_uses_defaults() {
         (".prettierrc", "semi: false\n"),
         (".editorconfig", "[*]\nindent_style = tab\n"),
     ]);
-    let resolver = Resolver::new(&project.root(), &FmtConfig::default(), Discovery::Off, &[])
+    let tree = crate::config::Tree::single(&project.root(), Config::default())
         .unwrap_or_else(|e| panic!("{e:#}"));
+    let resolver = Resolver::new(
+        &project.root(),
+        std::sync::Arc::new(tree),
+        Discovery::Off,
+        &[],
+    )
+    .unwrap_or_else(|e| panic!("{e:#}"));
     let out = project.format(&resolver, "a.js", "if(a){b}\n");
     assert_eq!(out.as_deref(), Some("if (a) {\n  b;\n}\n"), "defaults only");
 }
