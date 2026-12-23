@@ -16,6 +16,7 @@ pub(super) enum Case {
 
 pub(super) struct Allowed<'a> {
     pub(super) dialect: &'a Dialect,
+    pub(super) counts_case: bool,
     pub(super) case: Case,
     pub(super) placeholders: bool,
     pub(super) keywords: Option<&'a HashSet<String>>,
@@ -425,7 +426,7 @@ fn compare_reading(
     let mut old = Side::new(before, syntax);
     let mut new = Side::new(after, syntax);
     let mut place = Before::Other;
-    let mut names = Names::new(allowed.dialect);
+    let mut names = Names::new(allowed.dialect, allowed.counts_case);
     let mut changed = None;
     loop {
         let (left, right) = (old.next(), new.next());

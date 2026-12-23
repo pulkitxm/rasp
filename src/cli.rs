@@ -1741,6 +1741,10 @@ impl External {
                         .downcast_ref::<tools::managed::NotInstalled>()
                         .is_some()
             });
+        let quiet = |arg: &OsString| arg == "-q" || arg == "--quiet" || arg == "--silent";
+        if !setup.extras.rest.iter().any(quiet) {
+            tools::say_sql_dialects();
+        }
         let mut err = std::io::stderr().lock();
         for warning in &self.warnings {
             writeln!(err, "warning: {warning}")?;
@@ -2385,6 +2389,9 @@ fn warn_notes(report: &fmt::Report, level: LogLevel) -> Result<()> {
         for note in &report.notes {
             writeln!(err, "warning: {note}")?;
         }
+    }
+    if level >= LogLevel::Log {
+        tools::say_sql_dialects();
     }
     Ok(())
 }

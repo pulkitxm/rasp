@@ -48,7 +48,7 @@ struct NamesOfFile(Option<(ErasedSegment, HashSet<u32>)>);
 
 impl NamesOfFile {
     fn keep(&mut self, code: &str, results: &mut Vec<LintResult>, context: &RuleContext<'_>) {
-        if folds_names(context.dialect.name()) {
+        if folds_names(context.config) {
             return;
         }
         let root = context.parent_stack.first().unwrap_or(&context.segment);
@@ -205,6 +205,7 @@ impl Rule for Guarded {
             code if code.starts_with("AL") && is_join_word(&context.segment) => Vec::new(),
             "ST02" if context.segment.raw().contains(';') => Vec::new(),
             "LT06" if !is_plain_call(&context.segment) => Vec::new(),
+            "CV05" if !has_a_right_side(context) => Vec::new(),
             "LT07" => misplaced_brackets(context),
             "LT08" => self.0.eval(&RuleContext::new(
                 context.tables,
@@ -573,6 +574,17 @@ fn is_clickhouse_name(context: &RuleContext<'_>) -> bool {
             || context.parent_stack.last().is_some_and(|parent| {
                 parent.is_type(SyntaxKind::EngineFunction) || parent.is_type(SyntaxKind::StructType)
             }))
+}
+
+fn has_a_right_side(context: &RuleContext<'_>) -> bool {
+    context.parent_stack.last().is_some_and(|parent| {
+        let mut after = parent
+            .segments()
+            .iter()
+            .skip_while(|part| part.id() != context.segment.id())
+            .skip(1);
+        after.any(ErasedSegment::is_code)
+    })
 }
 
 fn is_plain_call(call: &ErasedSegment) -> bool {

@@ -5,13 +5,14 @@ use anyhow::{Result, anyhow};
 use sqruff_lib::core::config::{FluffConfig, Value};
 use sqruff_lib::core::linter::core::Linter;
 use sqruff_lib::core::linter::linted_file::LintedFile;
-use sqruff_lib_core::dialects::init::DialectKind;
+use sqruff_lib_core::parser::segments::Tables;
 
 use super::config::{self, Settings};
 use super::guard::{self, Allowed, Case, Difference};
 use super::rules::{self, only_moves_text};
 use super::trail::{RuleNames, Trail, known_rules};
-use super::withheld::never_changes_case;
+use super::withheld::{folds_names, never_changes_case};
+use crate::fmt::Left;
 
 pub(super) const UNPARSABLE: &str = "Unparsable section";
 const BYTE_ORDER_MARK: char = '\u{feff}';
@@ -29,8 +30,8 @@ pub(super) struct Setup {
     known_rules: Option<RuleNames>,
 }
 
-fn allowed_case(codes: &[&str], dialect: DialectKind) -> Case {
-    let has = |code: &str| codes.contains(&code) && !never_changes_case(code, dialect);
+fn allowed_case(codes: &[&str], config: &FluffConfig) -> Case {
+    let has = |code: &str| codes.contains(&code) && !never_changes_case(code, config);
     if has("CP02") {
         Case::Any
     } else if has("CP03") || has("CP05") {
@@ -119,7 +120,7 @@ impl Setup {
             linter = with_rules(&config)?;
         }
         Ok(Self {
-            case: allowed_case(&codes, config.dialect_kind()),
+            case: allowed_case(&codes, &config),
             known_rules: known_rules(
                 &config,
                 linter
@@ -168,11 +169,17 @@ impl Setup {
         trail: Option<Trail>,
     ) -> Result<(LintedFile, Option<Trail>)> {
         let fix = trail.is_some();
+        let rendered = self
+            .linter
+            .render_string(text, path.to_string_lossy().into_owned(), &self.config)
+            .map_err(|error| anyhow!("{}", error.value))?;
+        let tables = Tables::default();
+        let parsed = super::dialect::parse(&self.linter, &self.config, path, rendered, &tables)
+            .map_err(Left)?;
         rules::start_recording(trail);
         let linted = self
             .linter
-            .render_string(text, path.to_string_lossy().into_owned(), &self.config)
-            .and_then(|rendered| self.linter.lint_rendered(rendered, fix))
+            .lint_parsed(&tables, parsed, fix)
             .map_err(|error| anyhow!("{}", error.value));
         let trail = rules::take_recorded();
         Ok((linted?, trail))
@@ -192,6 +199,7 @@ impl Setup {
         let trail = Trail::new(
             text,
             self.case,
+            !folds_names(&self.config),
             self.placeholders(),
             self.known_rules.clone(),
         );
@@ -241,6 +249,7 @@ pub(super) fn same_code(setup: &Setup, before: &str, after: &str) -> Result<(), 
         after,
         &Allowed {
             dialect: setup.config.get_dialect(),
+            counts_case: !folds_names(&setup.config),
             case: Case::Keywords,
             placeholders: setup.placeholders(),
             keywords: None,

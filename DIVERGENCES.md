@@ -435,6 +435,39 @@ parameter such as `:name`, or change such an `@` or two operator characters. The
 statements of Spark, Databricks, Hive and Impala, the script bodies of Exasol
 and the operator names of Postgres, as in `OPERATOR(public.<%)`.
 
+## SQL: a file that ansi cannot read gets another dialect
+
+sqruff 0.44.0 reads every file as `ansi` when no config names a dialect, so it
+cannot parse most migrations of Postgres, MySQL and SQL Server projects. rasp
+does the same first, and a file that `ansi` can read gives the findings and the
+formatting of `ansi`. For any other file rasp goes through the settings of the
+migration tool, the files of a Postgres extension, the name of the file and its
+folders, the SQL itself, the SQL files around it and the database drivers of the
+project. It tries up to four dialects, takes the first that can read the file,
+and prints what it chose and why. A file that none of them can read keeps its
+findings as `ansi` and is named as one that could not be checked. The dialect of
+a `.sqruff` or `.sqlfluff` file and of an inline `-- sqlfluff:dialect:` line is
+used as it is.
+
+When rasp chose the dialect itself, it differs from sqruff in these places:
+
+- `RF01` is left out for `oracle`, because sqruff does not find the table of
+  `SELECT t.a FROM t` there and reports the correct reference. It still runs
+  when `rules` in the config names `RF01`.
+- `postgres`, `redshift`, `duckdb`, `greenplum` and `materialize` read `"a""b"`,
+  one name with a quote in it, as two names. rasp does not choose them for such
+  a file.
+- `tsql` reads almost any words as the call of a procedure. rasp does not choose
+  it for a file that calls a procedure without `EXEC`.
+- `CP02`, `AL09` and, for functions that are not well-known ones such as
+  `COUNT`, `CP03` report names, and `rasp lint --fix` does not change them,
+  because in some databases `Orders` and `orders` are two names.
+
+In some dialects, such as `bigquery`, a few statements need a keyword that
+sqruff never defined, and sqruff ends there with a crash. rasp does not choose
+such a dialect for the file, and when a config sets it, rasp names the file as
+one it could not check.
+
 ## SQL: a fix that would change the code is not written
 
 sqruff 0.44.0 writes the result of its fixes without comparing it with the

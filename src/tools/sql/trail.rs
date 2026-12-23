@@ -27,6 +27,7 @@ struct Round {
 pub(super) struct Trail {
     source: String,
     case: Case,
+    counts_case: bool,
     placeholders: bool,
     rules: Option<RuleNames>,
     expected: Option<String>,
@@ -41,12 +42,14 @@ impl Trail {
     pub(super) fn new(
         source: &str,
         case: Case,
+        counts_case: bool,
         placeholders: bool,
         rules: Option<RuleNames>,
     ) -> Self {
         Self {
             source: source.to_owned(),
             case,
+            counts_case,
             placeholders,
             rules,
             expected: None,
@@ -62,6 +65,7 @@ impl Trail {
         Allowed {
             dialect,
             case: self.case,
+            counts_case: self.counts_case,
             placeholders: self.placeholders,
             keywords: Some(&self.keywords),
         }
