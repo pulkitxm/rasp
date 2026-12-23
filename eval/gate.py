@@ -12,6 +12,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import run
+import shards
 import sweep
 
 GATE = Path(__file__).with_name("gate.toml")
@@ -29,7 +30,7 @@ def load(path=GATE):
 
 
 def shard(repos, index, count):
-    return repos[index - 1 :: count]
+    return shards.pack(repos, count)[0][index - 1]
 
 
 def findings(report):

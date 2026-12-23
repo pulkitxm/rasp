@@ -4,6 +4,7 @@ import unittest
 import gate
 
 LOST = {"class": "lost finding", "command": "lint", "rule": "F401", "detail": "1 lost"}
+SLOW = (("slow/a", 900), ("a/a", 10), ("slow/b", 800), ("b/b", 10))
 PANIC = {"class": "panic", "command": "fmt", "detail": "panicked"}
 
 
@@ -107,6 +108,12 @@ class ManifestTest(unittest.TestCase):
         names = [repo["name"] for n in range(1, 5) for repo in gate.shard(repos, n, 4)]
         self.assertEqual(sorted(names), sorted(repo["name"] for repo in repos))
         self.assertEqual(len(set(names)), len(names))
+
+    def test_two_slow_repos_do_not_share_a_shard(self):
+        repos = [{"name": name, "seconds": seconds} for name, seconds in SLOW]
+        for index in (1, 2):
+            names = [repo["name"] for repo in gate.shard(repos, index, 2)]
+            self.assertEqual(sum(name.startswith("slow/") for name in names), 1)
 
     def test_every_repo_is_pinned_and_every_known_failure_has_an_issue(self):
         repos, known = gate.load()
