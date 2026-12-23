@@ -1,8 +1,4 @@
 #![cfg(test)]
-#![expect(
-    clippy::arithmetic_side_effects,
-    reason = "the numbers of this test are small"
-)]
 
 use rasp_rustfmt::{Config, declared_modules, format};
 
@@ -27,6 +23,20 @@ fn endless_chains_are_refused() {
     }
 }
 
+fn deep_chains(open: &str, close: &str, links: &[&str]) {
+    for depth in (800..=12_800).step_by(800) {
+        for link in links {
+            let text = format!(
+                "fn main() {{\n    let _ = {}x{}{};\n}}\n",
+                open.repeat(depth),
+                link.repeat(16_000),
+                close.repeat(depth)
+            );
+            _ = message(&text);
+        }
+    }
+}
+
 #[test]
 fn a_chain_at_the_end_of_the_stack_never_crashes() {
     for (open, close) in [
@@ -37,20 +47,8 @@ fn a_chain_at_the_end_of_the_stack_never_crashes() {
         ("f(", ")"),
     ] {
         std::thread::scope(|scope| {
-            for part in 0..4 {
-                _ = scope.spawn(move || {
-                    for depth in (1..=4).map(|step| (step * 4 - part) * 800) {
-                        for link in LINKS {
-                            let text = format!(
-                                "fn main() {{\n    let _ = {}x{}{};\n}}\n",
-                                open.repeat(depth),
-                                link.repeat(16_000),
-                                close.repeat(depth)
-                            );
-                            _ = message(&text);
-                        }
-                    }
-                });
+            for links in LINKS.chunks(3) {
+                _ = scope.spawn(move || deep_chains(open, close, links));
             }
         });
     }
