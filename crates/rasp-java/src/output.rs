@@ -5,6 +5,8 @@ use crate::input::{Input, Tok, Token};
 use crate::layout::{EMPTY_RANGE, TokRange, index_of};
 use crate::text::{is_guava_whitespace, lines, newline_len_at};
 
+pub const MAX_INDENT: i32 = 1000;
+
 #[must_use]
 pub const fn is_empty(range: TokRange) -> bool {
     range.0 == range.1
@@ -33,6 +35,7 @@ pub struct Output<'i> {
     last_tok: i32,
     newlines_pending: u32,
     spaces_pending: String,
+    too_deep: bool,
 }
 
 fn is_newline(text: &str) -> bool {
@@ -61,6 +64,7 @@ impl<'i> Output<'i> {
             last_tok: -1,
             newlines_pending: 0,
             spaces_pending: String::new(),
+            too_deep: false,
         }
     }
 
@@ -162,8 +166,14 @@ impl<'i> Output<'i> {
         self.spaces_pending.clear();
     }
 
+    #[must_use]
+    pub const fn too_deep(&self) -> bool {
+        self.too_deep
+    }
+
     pub fn indent(&mut self, spaces: i32) {
-        for _ in 0..spaces {
+        self.too_deep |= spaces > MAX_INDENT;
+        for _ in 0..spaces.min(MAX_INDENT) {
             self.spaces_pending.push(' ');
         }
     }

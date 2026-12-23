@@ -9,6 +9,7 @@ use serde::Deserialize;
 
 use super::checkstyle_compat::{self, LeftOut};
 use super::checkstyle_config::{self, Prepared};
+use super::java_apart;
 use super::lint_cache::Linted;
 use super::managed::{Archive, Asset, Tool};
 use super::tool_key::Key;
@@ -23,6 +24,7 @@ use super::{FileFailure, Found};
     Eq,
     PartialOrd,
     Ord,
+    serde::Serialize,
     serde::Deserialize,
     schemars::JsonSchema,
 )]
@@ -33,7 +35,7 @@ pub(crate) enum Style {
     Aosp,
 }
 
-#[derive(Debug, Clone, serde::Deserialize, schemars::JsonSchema)]
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
 #[serde(default, deny_unknown_fields)]
 #[expect(
     clippy::struct_excessive_bools,
@@ -59,7 +61,7 @@ impl Default for JavaFormat {
     }
 }
 
-#[derive(Debug, Clone, Default, serde::Deserialize, schemars::JsonSchema)]
+#[derive(Debug, Clone, Default, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct JavaLint {
     #[serde(default)]
@@ -154,7 +156,17 @@ pub(crate) static PMD: Tool = Tool {
     ],
 };
 
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, serde::Deserialize, schemars::JsonSchema)]
+#[derive(
+    Debug,
+    Clone,
+    Copy,
+    Default,
+    PartialEq,
+    Eq,
+    serde::Serialize,
+    serde::Deserialize,
+    schemars::JsonSchema,
+)]
 #[serde(rename_all = "lowercase")]
 pub(crate) enum Engine {
     #[default]
@@ -181,7 +193,7 @@ pub(crate) fn is_java(name: &str) -> bool {
 }
 
 impl JavaFormat {
-    const fn options(&self, style: Style) -> rasp_java::Options {
+    pub(super) const fn options(&self, style: Style) -> rasp_java::Options {
         rasp_java::Options {
             style: match style {
                 Style::Google => rasp_java::Style::Google,
@@ -211,9 +223,7 @@ pub(crate) fn format(path: &Path, text: &str, options: &JavaFormat) -> Result<St
     let Some(style) = super::project_formatter::java_style(path, options.style) else {
         return Ok(text.to_owned());
     };
-    let options = options.options(style);
-    let formatted = crate::fmt::on_large_stacks(|| rasp_java::format(text, &options))?;
-    formatted.map_err(|error| place(path, text, &error))
+    java_apart::format(text, options, style)?.map_err(|error| place(path, text, &error))
 }
 
 fn place(path: &Path, text: &str, error: &rasp_java::token::SyntaxError) -> anyhow::Error {
@@ -321,7 +331,7 @@ fn google_suppressions(root: &Path) -> Option<&'static str> {
         .find(|name| root.join(name).is_file())
 }
 
-enum Rules {
+pub(super) enum Rules {
     Google(Option<checkstyle::project::Suppressions>),
     Quickstart,
     Checkstyle(checkstyle::project::Config),
@@ -346,6 +356,13 @@ enum Choice {
         prepared: Prepared,
         missing: Vec<String>,
     },
+}
+
+pub(super) fn built_in_rules(root: &Path, options: &JavaLint) -> Result<Rules> {
+    match choose(root, options)? {
+        Choice::BuiltIn { rules, .. } => Ok(rules),
+        Choice::Official { .. } => bail!("its rules are not built into rasp"),
+    }
 }
 
 fn choose(root: &Path, options: &JavaLint) -> Result<Choice> {
@@ -435,13 +452,16 @@ pub(crate) fn needs_java(root: &Path, options: &JavaLint) -> bool {
 pub(crate) fn lint(root: &Path, files: &[PathBuf], options: &JavaLint) -> Result<Linted> {
     let (rules, reason) = match choose(root, options)? {
         Choice::BuiltIn { rules, left_out } => {
-            let mut linted = built_in(root, files, &rules)?;
+            let (mut linted, stopped) = built_in(root, files, options, &rules)?;
             linted.found.extend(left_out);
             match undecided(root, &rules, &linted)? {
                 Some(reason) if super::kotlin::java().is_some() => {
                     (prepared(root, options)?, reason)
                 }
-                _ => return Ok(linted),
+                _ => {
+                    linted.failed.extend(stopped);
+                    return Ok(linted);
+                }
             }
         }
         Choice::Official { prepared, missing } => (prepared, super::java_rules::lacks(&missing)),
@@ -479,7 +499,7 @@ fn undecided(root: &Path, rules: &Rules, linted: &Linted) -> Result<Option<Strin
     crate::fmt::on_large_stacks(|| {
         let is_java = |failure: &&FileFailure| {
             std::fs::read(root.join(&failure.path))
-                .is_ok_and(|bytes| checkstyle::check(&failure.path, &rules.text(&bytes)).is_ok())
+                .is_ok_and(|bytes| parses(&rules.text(&bytes)))
         };
         let first = linted.failed.iter().find(is_java);
         first.map(|failure| format!("rasp cannot decide its rules here: {}", failure.reason))
@@ -555,32 +575,41 @@ fn load_error(root: &Path, config: &Path, rules: &Prepared) -> Result<Option<Str
     Ok(Some(format!("{stdout}\n{stderr}")))
 }
 
-fn built_in(root: &Path, files: &[PathBuf], rules: &Rules) -> Result<Linted> {
+fn parses(text: &str) -> bool {
+    rasp_java::lexer::lex(text)
+        .and_then(|lexed| rasp_java::parser::parse(text, &lexed).map(drop))
+        .is_ok()
+}
+
+fn built_in(
+    root: &Path,
+    files: &[PathBuf],
+    options: &JavaLint,
+    rules: &Rules,
+) -> Result<(Linted, Vec<FileFailure>)> {
     let paths: Vec<String> = files.iter().map(|file| slashed(file)).collect();
     let firsts = match rules {
         Rules::Checkstyle(config) => config.firsts(paths.iter().map(String::as_str)),
         _ => vec![false; files.len()],
     };
-    let runs: Vec<std::thread::Result<Result<Vec<Found>>>> = crate::fmt::on_large_stacks(|| {
+    let runs: Vec<java_apart::Checked> = crate::fmt::on_large_stacks(|| {
         (files.par_iter(), firsts)
             .into_par_iter()
-            .map(|(file, is_first)| {
-                let run = || check(root, file, rules, is_first);
-                std::panic::catch_unwind(std::panic::AssertUnwindSafe(run))
-            })
+            .map(|(file, is_first)| java_apart::check(root, file, options, rules, is_first))
             .collect()
     })?;
     let mut linted = Linted::from(Vec::new());
+    let mut stopped = Vec::new();
     for (file, run) in files.iter().zip(runs) {
-        let reason = match run {
-            Ok(Ok(found)) => {
+        let (reason, failed) = match run {
+            java_apart::Checked::Done(found) => {
                 linted.found.extend(found);
                 continue;
             }
-            Ok(Err(error)) => error.to_string(),
-            Err(panic) => super::panic_message(panic.as_ref()).to_owned(),
+            java_apart::Checked::Failed(reason) => (reason, &mut linted.failed),
+            java_apart::Checked::Stopped(reason) => (reason, &mut stopped),
         };
-        linted.failed.push(FileFailure {
+        failed.push(FileFailure {
             tool: match rules {
                 Rules::Google(_) | Rules::Checkstyle(_) => CHECKSTYLE.name,
                 Rules::Quickstart | Rules::Pmd(_) => PMD.name,
@@ -589,14 +618,19 @@ fn built_in(root: &Path, files: &[PathBuf], rules: &Rules) -> Result<Linted> {
             reason,
         });
     }
-    Ok(linted)
+    Ok((linted, stopped))
 }
 
 fn slashed(file: &Path) -> String {
     file.to_string_lossy().replace('\\', "/")
 }
 
-fn check(root: &Path, file: &Path, rules: &Rules, is_first: bool) -> Result<Vec<Found>> {
+pub(super) fn check(
+    root: &Path,
+    file: &Path,
+    rules: &Rules,
+    is_first: bool,
+) -> Result<Vec<Found>> {
     let bytes = std::fs::read(file).with_context(|| format!("cannot read {}", file.display()))?;
     let text = rules.text(&bytes);
     let path = crate::engine::relative(root, file);

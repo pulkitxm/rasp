@@ -57,6 +57,25 @@ impl Table {
         chunk.get(slot % CHUNK)?.as_ref()
     }
 
+    pub fn changed<'t>(
+        &'t self,
+        base: &'t Self,
+    ) -> impl Iterator<Item = (usize, &'t Definition)> {
+        let chunks = self.chunks.iter().enumerate();
+        chunks
+            .filter_map(|(index, chunk)| {
+                let chunk = chunk.as_ref()?;
+                let old = base.chunks.get(index).and_then(Option::as_ref);
+                let is_same = old.is_some_and(|old| Rc::ptr_eq(chunk, old));
+                (!is_same).then_some((index, chunk))
+            })
+            .flat_map(|(index, chunk)| {
+                chunk.iter().enumerate().filter_map(move |(place, found)| {
+                    Some((index * CHUNK + place, found.as_ref()?))
+                })
+            })
+    }
+
     pub fn insert(&mut self, slot: usize, definition: Definition) -> Option<Definition> {
         let chunks = Rc::make_mut(&mut self.chunks);
         let index = slot / CHUNK;

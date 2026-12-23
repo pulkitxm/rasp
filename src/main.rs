@@ -80,8 +80,12 @@ fn main() -> ExitCode {
     child::end_with_parent();
     footer::start();
     let mut args = std::env::args_os();
-    if args.nth(1).is_some_and(|command| command == "grep") {
+    let command = args.nth(1);
+    if command.as_ref().is_some_and(|command| command == "grep") {
         return cli::grep(args.collect());
+    }
+    if command.is_some_and(|command| command == tools::JAVA_HELPER) {
+        return tools::serve_java();
     }
     if cfg!(windows) {
         enter_real_folder();

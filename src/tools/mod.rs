@@ -7,6 +7,7 @@ mod dart_fix;
 mod docker;
 pub(crate) mod golang;
 pub(crate) mod java;
+mod java_apart;
 mod java_rules;
 pub(crate) mod kotlin;
 mod kotlin_tokens;
@@ -31,6 +32,7 @@ pub(crate) mod tool_key;
 pub(crate) use self::cfamily::CppLint;
 pub(crate) use self::golang::GoFormat;
 pub(crate) use self::java::{JavaFormat, JavaLint};
+pub(crate) use self::java_apart::{HELPER as JAVA_HELPER, serve as serve_java};
 pub(crate) use self::links::LinksLint;
 pub(crate) use self::shell::ShellFormat;
 pub(crate) use self::terraform::TerraformLint;
@@ -113,6 +115,8 @@ impl Linter {
 }
 
 pub(crate) type EngineFailure = (Linter, anyhow::Error);
+
+const MOST_SOURCE_CHARS: usize = 4096;
 
 #[derive(Debug)]
 pub(crate) struct FileFailure {
@@ -1045,7 +1049,7 @@ pub(crate) fn lint(
         };
         failures.push((linter, error));
     }
-    let mut texts: BTreeMap<String, (String, LineIndex)> = BTreeMap::new();
+    let mut texts: BTreeMap<String, (String, LineIndex, HashMap<usize, String>)> = BTreeMap::new();
     for mut item in found {
         item.rule = reported_rule(config, item.rule);
         let severity = if configured(config, &item.rule) {
@@ -1056,13 +1060,17 @@ pub(crate) fn lint(
         if severity == Severity::Off {
             continue;
         }
-        let (text, index) = texts.entry(item.path.clone()).or_insert_with(|| {
+        let (text, index, lines) = texts.entry(item.path.clone()).or_insert_with(|| {
             let text = std::fs::read_to_string(root.join(&item.path)).unwrap_or_default();
             let index = LineIndex::new(&text);
-            (text, index)
+            (text, index, HashMap::new())
+        });
+        let source = lines.entry(item.line).or_insert_with(|| {
+            let line = crate::rules::mask_secrets(index.line_text(text, item.line));
+            line.chars().take(MOST_SOURCE_CHARS).collect()
         });
         outcome.diagnostics.push(Diagnostic {
-            source: Some(crate::rules::mask_secrets(index.line_text(text, item.line)).into_owned()),
+            source: Some(source.clone()),
             rule: item.rule,
             severity,
             path: item.path,

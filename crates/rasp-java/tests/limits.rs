@@ -1,5 +1,7 @@
 use rasp_java::lexer::lex;
 use rasp_java::parser::parse;
+use rasp_java::{Options, format};
+use std::time::{Duration, Instant};
 
 fn outcome(source: &str) -> Result<usize, String> {
     let lexed = lex(source).map_err(|error| error.message)?;
@@ -150,5 +152,48 @@ fn survives_unclosed_nesting() {
         for part in [source.len() / 4, source.len() / 2, source.len() - 1] {
             assert!(outcome(&source[..part]).is_err());
         }
+    }
+}
+
+fn formatted(source: String) -> Result<String, String> {
+    std::thread::Builder::new()
+        .stack_size(64 << 20)
+        .spawn(move || format(&source, &Options::default()).map_err(|error| error.message))
+        .unwrap()
+        .join()
+        .unwrap()
+}
+
+#[test]
+fn formats_long_chains_and_lists() {
+    let calls = ".a()".repeat(30_000);
+    let fields = ".a".repeat(30_000);
+    let annotations = "@B ".repeat(30_000);
+    let strings = format!("\"{}\"", "m".repeat(110));
+    let strings = vec![strings; 1_500].join(" + ");
+    let started = Instant::now();
+    for source in [
+        method(&format!("x{calls};")),
+        method(&format!("x{fields}.b();")),
+        format!("class A {{ {annotations}void f() {{}} }}"),
+        method(&format!("String s = {strings};")),
+    ] {
+        let start = source[..60].to_owned();
+        let result = formatted(source);
+        assert!(result.is_ok(), "{start}: {:?}", result.err());
+    }
+    let spent = started.elapsed();
+    assert!(spent < Duration::from_secs(90), "{spent:?}");
+}
+
+#[test]
+fn refuses_a_staircase_that_would_fill_the_memory() {
+    let chain = |length| field(&format!("{}c", "a ? b : ".repeat(length)));
+    assert!(formatted(chain(100)).is_ok());
+    for length in [300, 3_000] {
+        assert_eq!(
+            formatted(chain(length)),
+            Err("the formatted code would be indented more than 1000 columns".to_owned())
+        );
     }
 }

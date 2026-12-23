@@ -62,10 +62,12 @@ impl<'a, 's> Visitor<'a, 's> {
         }
         let mut items: Vec<(u32, Modifier)> = Vec::new();
         for tok in self.builder.upcoming() {
-            let inside = annotations.iter().any(|&annotation| {
-                let node = self.node(annotation);
-                (node.start..node.end).contains(&tok.start)
-            });
+            let after =
+                annotations.partition_point(|&annotation| self.node(annotation).start <= tok.start);
+            let inside = after
+                .checked_sub(1)
+                .and_then(|before| annotations.get(before))
+                .is_some_and(|&annotation| tok.start < self.node(annotation).end);
             if inside {
                 continue;
             }

@@ -5,6 +5,7 @@ use crate::comments::CommentsHelper;
 use crate::edit::{Replacement, apply};
 use crate::input::{Input, TokKind};
 use crate::layout::TokRange;
+use crate::output::MAX_INDENT;
 
 use crate::text::{is_guava_whitespace, line_separator};
 use crate::token::{Lexed, SyntaxError};
@@ -13,7 +14,8 @@ use crate::{Options, Style, check, cleanup, imports, lexer, modifiers, parser, u
 use std::cell::Cell;
 use std::ops::Range;
 
-const MAX_RUNS: usize = 8;
+const MAX_AGAIN: usize = 6;
+const MAX_RUNS: usize = 16;
 pub const MAX_WIDTH: i32 = 100;
 
 #[derive(Debug)]
@@ -78,6 +80,14 @@ impl<'s> Parsed<'s> {
             return Err(SyntaxError {
                 offset,
                 message: "this doc comment cannot be formatted".to_owned(),
+            });
+        }
+        if output.too_deep() {
+            return Err(SyntaxError {
+                offset: 0,
+                message: format!(
+                    "the formatted code would be indented more than {MAX_INDENT} columns"
+                ),
             });
         }
         Ok(output.replacements(&ranges, line_separator(self.source)))
@@ -180,13 +190,19 @@ pub fn format_once(source: &str, options: &Options) -> Result<String, SyntaxErro
     Ok(formatted)
 }
 
-fn settle(source: &str, options: &Options) -> Result<Option<String>, SyntaxError> {
-    let mut formatted = run(source, options)?;
+fn settle(
+    source: &str,
+    options: &Options,
+    runs: &mut Runs,
+) -> Result<Option<String>, SyntaxError> {
+    let Some(mut formatted) = runs.run(source, options)? else {
+        return Ok(None);
+    };
     if formatted == source {
         return Ok(Some(formatted));
     }
     check::same_meaning(source, &formatted)?;
-    for _ in 0..MAX_RUNS {
+    for _ in 0..MAX_AGAIN {
         let unstable = |error: SyntaxError| SyntaxError {
             offset: 0,
             message: format!(
@@ -194,7 +210,9 @@ fn settle(source: &str, options: &Options) -> Result<Option<String>, SyntaxError
                 error.message
             ),
         };
-        let again = run(&formatted, options).map_err(unstable)?;
+        let Some(again) = runs.run(&formatted, options).map_err(unstable)? else {
+            break;
+        };
         if again == formatted {
             return Ok(Some(formatted));
         }
@@ -204,6 +222,20 @@ fn settle(source: &str, options: &Options) -> Result<Option<String>, SyntaxError
     Ok(None)
 }
 
+struct Runs {
+    left: usize,
+}
+
+impl Runs {
+    fn run(&mut self, source: &str, options: &Options) -> Result<Option<String>, SyntaxError> {
+        let Some(left) = self.left.checked_sub(1) else {
+            return Ok(None);
+        };
+        self.left = left;
+        run(source, options).map(Some)
+    }
+}
+
 /// # Errors
 ///
 /// Returns the first syntax error, or the reason why the file cannot be formatted safely.
@@ -211,6 +243,7 @@ pub fn format(source: &str, options: &Options) -> Result<String, SyntaxError> {
     if source.is_empty() {
         return Ok(String::new());
     }
+    let mut runs = Runs { left: MAX_RUNS };
     for (format_javadoc, reflow_long_strings) in
         [(true, true), (false, true), (true, false), (false, false)]
     {
@@ -223,8 +256,8 @@ pub fn format(source: &str, options: &Options) -> Result<String, SyntaxError> {
             wrap_import_comments: false,
             ..options
         };
-        let settled = settle(source, &options)
-            .or_else(|error| settle(source, &on_one_line).map_err(|_| error))?;
+        let settled = settle(source, &options, &mut runs)
+            .or_else(|error| settle(source, &on_one_line, &mut runs).map_err(|_| error))?;
         if let Some(formatted) = settled {
             return Ok(formatted);
         }
@@ -241,5 +274,34 @@ impl Options {
             Style::Google => 1,
             Style::Aosp => 2,
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{MAX_AGAIN, MAX_RUNS, Options, Runs, format, settle};
+
+    const GROWS: &str = "/**\n * Config {@code {\n *\n * \"a\": 1}}\n */\nclass A {}\n";
+
+    fn spent(source: &str, left: usize) -> (Result<Option<String>, String>, usize) {
+        let mut runs = Runs { left };
+        let settled = settle(source, &Options::default(), &mut runs);
+        (settled.map_err(|error| error.message), left - runs.left)
+    }
+
+    #[test]
+    fn spent_runs_give_up_instead_of_writing() {
+        let source = "class A{int x;}\n";
+        assert_eq!(spent(source, 0), (Ok(None), 0));
+        assert_eq!(spent(source, 1), (Ok(None), 1));
+        let written = "class A {\n  int x;\n}\n".to_owned();
+        assert_eq!(spent(source, 2), (Ok(Some(written)), 2));
+    }
+
+    #[test]
+    fn a_growing_comment_costs_a_few_runs_and_is_never_written() {
+        assert_eq!(spent(GROWS, MAX_RUNS), (Ok(None), MAX_AGAIN + 1));
+        let formatted = format(GROWS, &Options::default()).map_err(|error| error.message);
+        assert_eq!(formatted.as_deref(), Ok(GROWS));
     }
 }

@@ -578,7 +578,7 @@ impl<'s> Engine<'_, 's> {
     fn array_node_type(&mut self, node: Id) -> Ty {
         let mut dimensions = 0;
         let mut element = node;
-        loop {
+        while dimensions <= MOST_DIMENSIONS {
             match self.file.data(element) {
                 Data::ArrayType { element: inner } => {
                     dimensions += 1;

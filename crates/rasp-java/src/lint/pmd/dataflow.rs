@@ -2,7 +2,7 @@ use super::File;
 use super::tree::{self, Role};
 use super::typing::{Enums, is_exhaustive_enum, is_on_this, truth};
 use crate::ast::{BinaryOp, Data, Flags, Id};
-use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use table::{Definition, Table};
 
 mod rules;
@@ -1039,7 +1039,11 @@ impl<'f, 's> Pass<'f, 's> {
         if !is_field(tree::role(self.file, key.0)) {
             return true;
         }
-        let own = context.fields.iter().find(|(field, _)| *field == key.0);
+        let own = context
+            .fields
+            .binary_search_by_key(&key.0, |(field, _)| *field)
+            .ok()
+            .and_then(|at| context.fields.get(at));
         match own {
             Some((_, true)) => true,
             Some((_, false)) => {
@@ -1260,6 +1264,7 @@ impl<'f, 's> Pass<'f, 's> {
             is_compact: false,
         };
         self.initializers(&class.members, &class.record_components, at, context);
+        let mut entries: [Option<Entered>; 2] = [None, None];
         for member in &class.members {
             match file.data(*member) {
                 Data::Method(method) if !method.constructor => {
@@ -1267,17 +1272,21 @@ impl<'f, 's> Pass<'f, 's> {
                         continue;
                     };
                     let is_static = tree::explicit(file, *member, Flags::STATIC);
+                    let entered = entries.get_mut(usize::from(is_static));
+                    let Some(entered) = entered else {
+                        continue;
+                    };
+                    let entered = entered.get_or_insert_with(|| self.enter(at, context, is_static));
                     let start_of = self.spans.len();
-                    let start = self.fork_away(at);
+                    let start = self.push(None, entered.table.clone());
                     let context = Context {
                         is_static,
                         is_method: true,
                         ..context
                     };
-                    self.declare_initial(start, context, is_static);
                     let start = self.list(&method.params, start, context);
                     let end = self.visit(body, start, context);
-                    self.escape(end, context, is_static, false);
+                    self.escape_method(end, entered);
                     self.spans.truncate(start_of);
                 }
                 Data::Class(_) => {
@@ -1288,6 +1297,35 @@ impl<'f, 's> Pass<'f, 's> {
             }
         }
         self.spans.truncate(mark);
+    }
+
+    fn enter(&mut self, at: At, context: Context<'_>, only_static: bool) -> Entered {
+        let mark = self.spans.len();
+        let start = self.fork_away(at);
+        self.declare_initial(start, context, only_static);
+        let table = self.table(start);
+        self.spans.truncate(mark);
+        let own = context.fields.iter();
+        let fields = own
+            .filter(|(_, is_static)| !only_static || *is_static)
+            .filter_map(|(field, _)| self.slots.get(&(*field, false)).copied())
+            .collect();
+        Entered { table, fields }
+    }
+
+    fn escape_method(&mut self, at: At, entered: &Entered) {
+        let table = self.table(at);
+        for (slot, found) in table.changed(&entered.table) {
+            if !entered.fields.contains(&slot) {
+                continue;
+            }
+            for value in found.values.iter() {
+                if let Some(end) = self.result.ends.get_mut(*value as usize) {
+                    end.is_kept = true;
+                }
+            }
+            self.mark_used(&found.values);
+        }
     }
 
     fn initializers(&mut self, members: &[Id], formals: &[Id], at: At, context: Context<'_>) {
@@ -1349,6 +1387,11 @@ impl<'f, 's> Pass<'f, 's> {
             self.escape(end, context, false, false);
         }
     }
+}
+
+struct Entered {
+    table: Table,
+    fields: HashSet<usize>,
 }
 
 fn initial() -> Definition {

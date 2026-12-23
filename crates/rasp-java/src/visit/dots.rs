@@ -214,7 +214,9 @@ impl<'a, 's> Visitor<'a, 's> {
                 };
                 self.dot_expression_args(*item, &indents);
             }
-            length += self.length(*item);
+            if length <= min_length {
+                length = length.saturating_add(self.length(*item));
+            }
             need_dot = true;
         }
         if !continued {

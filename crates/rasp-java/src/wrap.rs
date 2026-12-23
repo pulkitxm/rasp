@@ -6,7 +6,7 @@ use crate::edit::{Replacement, apply};
 use crate::format::{MAX_WIDTH, Parsed};
 use crate::text::{first_break, is_guava_whitespace, line_separator, lines, width};
 use crate::token::SyntaxError;
-use std::collections::{BTreeMap, VecDeque};
+use std::collections::{BTreeMap, HashSet, VecDeque};
 
 const LIMIT: usize = MAX_WIDTH as usize;
 
@@ -35,6 +35,7 @@ struct Reflower<'p, 's> {
     parsed: &'p Parsed<'s>,
     separator: &'static str,
     replacements: BTreeMap<usize, Replacement>,
+    joined: HashSet<Id>,
 }
 
 fn find(parsed: &Parsed) -> Vec<Replacement> {
@@ -42,6 +43,7 @@ fn find(parsed: &Parsed) -> Vec<Replacement> {
         parsed,
         separator: line_separator(parsed.source),
         replacements: BTreeMap::new(),
+        joined: HashSet::new(),
     };
     reflower.scan();
     reflower.replacements.into_values().collect()
@@ -58,7 +60,7 @@ impl Reflower<'_, '_> {
             }
             let receiver = parent
                 .is_some_and(|parent| matches!(parsed.ast[parent].data, Data::MemberSelect { .. }));
-            if !receiver && self.line_width(id) > LIMIT {
+            if !receiver && !self.joined.contains(&id) && self.line_width(id) > LIMIT {
                 self.reflow(id, &parents);
             }
             false
@@ -138,25 +140,37 @@ impl Reflower<'_, '_> {
             root = parent;
         }
         let operands = self.operands(root);
-        let Some(at) = operands.iter().position(|id| *id == literal) else {
+        let mut first = 0;
+        while first < operands.len() {
+            let mut last = first;
+            while last + 1 < operands.len() && self.adjacent(operands[last], operands[last + 1]) {
+                last += 1;
+            }
+            let run = &operands[first..=last];
+            let too_long = run
+                .iter()
+                .any(|id| self.is_string(*id) && self.line_width(*id) > LIMIT);
+            if too_long {
+                self.join(run, first == 0);
+            }
+            first = last + 1;
+        }
+    }
+
+    fn join(&mut self, run: &[Id], starts_chain: bool) {
+        let (Some(first), Some(last)) = (run.first(), run.last()) else {
             return;
         };
-        let (mut first, mut last) = (at, at);
-        while first > 0 && self.adjacent(operands[first - 1], operands[first]) {
-            first -= 1;
-        }
-        while last + 1 < operands.len() && self.adjacent(operands[last], operands[last + 1]) {
-            last += 1;
-        }
-        let start = self.start(operands[first]);
-        let end = self.end(operands[last]);
+        let start = self.start(*first);
+        let end = self.end(*last);
         let text = Reflow {
             separator: self.separator,
             column: self.column(start),
-            trailing: self.trailing(operands[last]),
-            starts_chain: first == 0,
+            trailing: self.trailing(*last),
+            starts_chain,
         }
-        .run(self.components(&operands[first..=last]));
+        .run(self.components(run));
+        self.joined.extend(run.iter().copied());
         self.replacements.insert(
             start,
             Replacement {
@@ -237,15 +251,16 @@ impl Reflow {
         let mut available = i64::from(MAX_WIDTH) - signed(self.column) - 2;
         let mut first = self.starts_chain;
         let mut out = String::from("\"");
+        let mut rest: usize = components.iter().map(|component| width(component)).sum();
         while let Some(component) = components.pop_front() {
-            let rest: usize = components.iter().map(|component| width(component)).sum();
-            if signed(rest + width(&component)) <= available {
+            if signed(rest) <= available {
                 available -= signed(self.trailing);
             }
             let mut length = 0;
             let mut next = Some(component);
             while let Some(component) = next {
                 out.push_str(&component);
+                rest -= width(&component);
                 length += signed(width(&component));
                 if component.ends_with("\\n") || component.ends_with("\\r") {
                     break;

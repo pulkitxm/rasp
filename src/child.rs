@@ -21,6 +21,17 @@ pub(crate) fn rasp() -> std::io::Result<Command> {
     Ok(command)
 }
 
+pub(crate) fn rasp_for_all_threads() -> std::io::Result<Command> {
+    let program = if cfg!(target_os = "linux") {
+        PathBuf::from("/proc/self/exe")
+    } else {
+        std::env::current_exe()?
+    };
+    let mut command = Command::new(program);
+    _ = command.env_remove(SPAWNED);
+    Ok(command)
+}
+
 #[cfg(target_os = "linux")]
 pub(crate) fn end_with_parent() {
     if std::env::var_os(SPAWNED).is_some() {
@@ -217,6 +228,28 @@ impl Limits {
             time: shared,
             memory: all.memory,
         }
+    }
+
+    pub(crate) fn exceeded(
+        self,
+        tool: &str,
+        started: Instant,
+        measured: &mut Instant,
+        leader: u32,
+    ) -> Option<Stopped> {
+        let stopped = |reason| Stopped {
+            tool: tool.to_owned(),
+            reason,
+        };
+        if let Some(limit) = self.time.filter(|limit| started.elapsed() >= *limit) {
+            return Some(stopped(Reason::Time(limit)));
+        }
+        let limit = self.memory?;
+        if measured.elapsed() < MEMORY_EVERY {
+            return None;
+        }
+        *measured = Instant::now();
+        (group_memory(leader) > limit.saturating_mul(MIB)).then(|| stopped(Reason::Memory(limit)))
     }
 
     pub(crate) fn seconds(self) -> Option<u64> {
