@@ -752,5 +752,5 @@ fn installed_packages_do_not_make_a_python_project_a_script_project() {
     let ran = project.rasp(&["lint"]);
     assert_eq!(ran.code, Some(0), "{}{}", ran.out, ran.err);
     let ran = project.rasp(&["lint", ".venv/lib/python3.11/site-packages/c"]);
-    assert_eq!(ran.code, Some(1), "{}{}", ran.out, ran.err);
+    assert!(ran.out.contains("no-debugger"), "{}{}", ran.out, ran.err);
 }

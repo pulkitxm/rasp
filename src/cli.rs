@@ -1922,6 +1922,7 @@ impl External {
             let named = failure.is::<tools::FileFailure>()
                 || failure.is::<tools::FixFailure>()
                 || failure.is::<engine::Unsaved>()
+                || tools::is_refused_fix(failure)
                 || said.starts_with(linter.tool());
             if named {
                 writeln!(err, "rasp: {said}")?;
