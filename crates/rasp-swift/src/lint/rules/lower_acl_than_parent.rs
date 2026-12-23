@@ -55,8 +55,10 @@ fn is_higher_than_parent(modifier: DeclModifierSyntax<'_>) -> bool {
                 || (parent_level.is_none() && is_private(level_of_extension(parent)))
         }
         AccessLevel::Public => {
-            (is_private(parent_level) || matches!(parent_level, None | Some(AccessLevel::Internal)))
-                && level_of_extension(parent) != Some(AccessLevel::Public)
+            is_private(parent_level)
+                || parent_level == Some(AccessLevel::Internal)
+                || (parent_level.is_none()
+                    && level_of_extension(parent) != Some(AccessLevel::Public))
         }
         _ => parent_level != Some(AccessLevel::Open),
     }
@@ -101,6 +103,17 @@ mod tests {
             fixed(RULE, "public class A { open func b() {} }\n"),
             "public class A { public func b() {} }\n"
         );
+    }
+
+    #[test]
+    fn a_public_extension_does_not_widen_a_private_type() {
+        for level in ["private", "fileprivate", "internal"] {
+            let source =
+                format!("public extension A {{ {level} struct B {{ public init() {{}} }} }}\n");
+            assert_eq!(positions(RULE, &source), [(1, 34 + level.len())]);
+        }
+        let source = "public extension A { struct B { public init() {} } }\n";
+        assert!(positions(RULE, source).is_empty());
     }
 
     #[test]

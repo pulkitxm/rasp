@@ -40,7 +40,7 @@ fn check_blank_line(
     report: &mut Report<'_, '_>,
 ) {
     let has_blank_line = gap.blanks().any(|(_, blanks)| newlines(blanks) > 1)
-        || follows_blank_line(file, previous, case);
+        || touches_blank_line(file, previous, case);
     if !has_blank_line && !are_short_neighbors(file, previous, case) {
         let position = case.start_position();
         report.at(position, REASON);
@@ -66,13 +66,14 @@ fn check_no_blank_line(position: usize, gap: &Gap<'_>, report: &mut Report<'_, '
     }
 }
 
-fn follows_blank_line(file: &File<'_>, previous: Syntax<'_>, case: Syntax<'_>) -> bool {
+fn touches_blank_line(file: &File<'_>, previous: Syntax<'_>, case: Syntax<'_>) -> bool {
     let line = file.line_number(case.start_position());
     line == file.line_number(previous.end_position_before_trailing_trivia())
-        && line
-            .checked_sub(2)
-            .and_then(|index| file.lines.get(index))
-            .is_some_and(|line| line.text.trim().is_empty())
+        && [line.checked_sub(2), Some(line)]
+            .into_iter()
+            .flatten()
+            .filter_map(|index| file.lines.get(index))
+            .any(|line| line.text.trim().is_empty())
 }
 
 fn are_short_neighbors(file: &File<'_>, previous: Syntax<'_>, case: Syntax<'_>) -> bool {
@@ -159,6 +160,12 @@ mod tests {
             fixed_with(RULE, options, source),
             "switch a {\ncase b: c\n// d\n\n// e\ncase d: e\n}\n"
         );
+    }
+
+    #[test]
+    fn a_blank_line_below_counts_for_every_case_on_a_line() {
+        let source = "switch a { case b: c; default: e }\n \nf()\n";
+        assert!(positions(RULE, source).is_empty());
     }
 
     #[test]
