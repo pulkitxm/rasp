@@ -6059,6 +6059,23 @@ fn a_line_comment_behind_an_ignore_comment_breaks_the_parentheses_of_jsx() {
     assert_matches_prettier("a.jsx", IGNORE_COMMENTS_BEHIND_JSX_IN_PARENTHESES);
 }
 
+#[test]
+fn an_html_comment_is_a_line_comment() {
+    assert_formats_to(
+        "a.cjs",
+        "(a <!-- c1
+); // c2
+/** @type {T} */ ( /* prettier-ignore */ (a).b <!-- c3
+)();
+",
+        "a; <!-- c1
+// c2
+/** @type {T} */ ( /* prettier-ignore */ (a).b <!-- c3
+)();
+",
+    );
+}
+
 fn assert_keeps(name: &str, source: &str) {
     let options = r#"{"endOfLine":"auto"}"#;
     let rasp = Path::new(env!("CARGO_BIN_EXE_rasp"));

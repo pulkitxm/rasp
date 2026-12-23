@@ -6,7 +6,7 @@ use super::call_stack::PrintElementArgs;
 #[derive(Debug, Default)]
 pub(super) struct LineSuffixes<'a> {
     suffixes: Vec<LineSuffixEntry<'a>>,
-    /// Does the last pending suffix hold a `//` comment, which would swallow the next one on its line?
+    /// Does the last pending suffix hold a line comment, which would swallow the next one on its line?
     holds_line_comment: bool,
 }
 
@@ -25,6 +25,7 @@ impl<'a> LineSuffixes<'a> {
         self.suffixes.extend(elements.into_iter().map(LineSuffixEntry::Suffix));
         self.holds_line_comment = self.suffixes[start..].iter().any(|entry| match entry {
             LineSuffixEntry::Suffix(FormatElement::Text { text, .. }) => text.starts_with("//"),
+            LineSuffixEntry::Suffix(FormatElement::LineCommentEnd) => true,
             _ => false,
         });
         self.suffixes.push(LineSuffixEntry::Args(args));

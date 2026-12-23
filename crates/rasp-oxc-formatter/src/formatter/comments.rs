@@ -1082,13 +1082,21 @@ impl<'a> Comments<'a> {
     #[inline]
     pub fn has_trailing_suppression_comment(&self, pos: u32) -> bool {
         // Asked once per node: gate on the (cache-hot) source bytes before searching the comment array.
-        // A same-line comment follows only the gap bytes and starts with `/`
         self.has_suppressions
-            && self.source_text.next_byte_skipping(pos, is_end_of_line_gap_byte) == Some(b'/')
+            && self.may_start_comment(pos)
             && self
                 .end_of_line_comments_after(pos)
                 .iter()
                 .any(|comment| self.is_suppression_comment(comment))
+    }
+
+    /// Whether the bytes behind `pos` can be those of a comment on the same line: `//`, `/*`, `<!--` or `-->`.
+    #[inline]
+    fn may_start_comment(&self, pos: u32) -> bool {
+        matches!(
+            self.source_text.next_byte_skipping(pos, is_end_of_line_gap_byte),
+            Some(b'/' | b'<' | b'-')
+        )
     }
 
     /// Whether no comment is for the generated `fmt` of the node at `span` to print or to act on,
@@ -1218,7 +1226,7 @@ impl<'a> Comments<'a> {
 
     /// Position-based variant of [`Self::has_trailing_suppression_comment`].
     pub fn has_any_trailing_suppression_comment(&self, pos: u32) -> bool {
-        self.source_text.next_byte_skipping(pos, is_end_of_line_gap_byte) == Some(b'/')
+        self.may_start_comment(pos)
             && self
                 .end_of_line_run(
                     &self.inner[self.inner.partition_point(|c| c.span.end < pos)..],
@@ -1246,11 +1254,11 @@ impl<'a> Comments<'a> {
 
     /// Whether the first non-whitespace byte after `pos` outside comments is `)`.
     pub(crate) fn is_followed_by_closing_paren(&self, pos: u32) -> bool {
-        // Only a comment can hide the `)`, so anything but `/` answers without touching the comments;
-        // a `/` that is an operator instead is settled by the comment spans below (no adjacent comment: `false`)
+        // Only a comment can hide the `)`, so anything but the start of one answers without touching the comments;
+        // an operator that looks like it is settled by the comment spans below (no adjacent comment: `false`)
         match self.source_text.next_non_whitespace_byte(pos) {
             Some(b')') => return true,
-            Some(b'/') => {}
+            Some(b'/' | b'<' | b'-') => {}
             _ => return false,
         }
         self.comment_run_before_closing_paren(self.all_comments_after(pos), pos).is_some()
