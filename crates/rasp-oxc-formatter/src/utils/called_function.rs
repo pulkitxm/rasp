@@ -2,7 +2,6 @@ use oxc_ast::Comment;
 use oxc_formatter_core::SourceText;
 use oxc_span::{GetSpan, Span};
 
-use crate::source_text::SourceTextExt as _;
 use crate::{
     Format,
     ast_nodes::{AstNode, AstNodes},

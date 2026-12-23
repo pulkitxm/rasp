@@ -1355,13 +1355,52 @@ const COMMENTS_WITH_COMMENTS_AROUND_A_SEMICOLON: &str = "a
 /* e */ f
 ";
 
-const COMMENTS_BEHIND_NO_BREAK_SPACES: &str = "throw a // b
- /* c */;
-d // e
-　/* f */;
-g // h
- // i
+const COMMENTS_BEHIND_NO_BREAK_SPACES: &str = "u = [v
+// w
+ , // x
+y];
+f(v
+// w
+ , // x
+y);
+a
+// c
+ ; // d
+b;
+a // c
+ ; // d
+b;
+throw a // c
+ ;
+b;
+x = [a // b
+// c
+ ];
+f(a) // b
+ // c
 ;
+x = { a // b
+ , // c
+b }
+a // b
+ // c
+ ;
+d;
+if (a) b // c
+ ;
+d;
+while (a) b
+// c
+ ;
+d;
+x = /** @type {T} */ (a);
+x = /* c */ (a, b);
+type A = /* c */ (B | C)[];
+async function f() { return a /* c */ ; }
+for (;;) a // c
+ // d
+ ;
+e;
 ";
 
 const SHORT_CHAINS: &str = "res.status(401).json({ aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa: 1, bbbbbbbbbbbbbbbbbbbbbbbbbbbbbb: 2 });
@@ -2172,7 +2211,7 @@ fn all_comments_of_the_line_in_front_of_a_semicolon_move_with_it() {
 
 #[test]
 fn a_no_break_space_does_not_join_two_comments() {
-    assert_matches_prettier("a.js", COMMENTS_BEHIND_NO_BREAK_SPACES);
+    assert_matches_prettier("a.ts", COMMENTS_BEHIND_NO_BREAK_SPACES);
 }
 
 fn assert_keeps(name: &str, source: &str) {
