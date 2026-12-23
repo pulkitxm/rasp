@@ -72,6 +72,16 @@ fn pipeline(path: &Path, name: &str) -> Option<Kind> {
     }
 }
 
+pub(super) fn may_hold_scripts(path: &Path, bytes: &[u8]) -> bool {
+    let sign = match kind(path) {
+        Some(Kind::Markdown) => "#!",
+        #[cfg(feature = "js")]
+        Some(Kind::Package) => "\"scripts\"",
+        _ => return true,
+    };
+    memchr::memmem::find(bytes, sign.as_bytes()).is_some()
+}
+
 pub(super) fn steps(kind: Kind, source: &str) -> Result<Vec<Step>, String> {
     match kind {
         Kind::Make => Ok(super::makefile::steps(source)),
@@ -151,7 +161,15 @@ pub(super) fn known(command: &str) -> Option<(&'static str, &'static str)> {
 mod tests {
     use std::path::Path;
 
-    use super::{Kind, kind};
+    use super::{Kind, kind, may_hold_scripts};
+
+    #[test]
+    fn files_without_scripts_are_passed_over() {
+        let holds = |name: &str, text: &str| may_hold_scripts(Path::new(name), text.as_bytes());
+        assert!(!holds("a.md", "# A\n") && holds("a.md", "```\n#!/bin/sh\n```\n"));
+        assert!(!holds("package.json", "{}") && holds("package.json", "{\"scripts\": 1}"));
+        assert!(holds("Makefile", "") && holds("a.sh", ""));
+    }
 
     #[test]
     fn files_are_known_by_their_names() {

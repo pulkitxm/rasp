@@ -5,9 +5,6 @@ const SHELLS: [&str; 4] = ["sh", "bash", "dash", "ksh"];
 
 pub(super) fn steps(source: &str) -> Vec<Step> {
     let mut found = Vec::new();
-    if !source.contains("#!") {
-        return found;
-    }
     let mut lines = Lines { source, at: 0 };
     while let Some((_, line)) = lines.next() {
         let Some(fence) = Fence::opened_by(line) else {

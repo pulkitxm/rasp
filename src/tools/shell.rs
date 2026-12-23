@@ -332,6 +332,12 @@ pub(crate) fn lint(root: &Path, files: &[PathBuf]) -> Result<Linted> {
             continue;
         }
         let read = std::fs::read(file).map_err(|error| error.to_string());
+        if read
+            .as_ref()
+            .is_ok_and(|bytes| !embedded::may_hold_scripts(file, bytes))
+        {
+            continue;
+        }
         match read.and_then(|bytes| Ok((bytes, configs.of(file)?))) {
             Ok((bytes, config)) => scripts.push((Script { rel, bytes }, config)),
             Err(reason) => linted.failed.push(FileFailure {
@@ -340,6 +346,9 @@ pub(crate) fn lint(root: &Path, files: &[PathBuf]) -> Result<Linted> {
                 reason,
             }),
         }
+    }
+    if scripts.is_empty() {
+        return Ok(linted);
     }
     let given = scripts
         .iter()
