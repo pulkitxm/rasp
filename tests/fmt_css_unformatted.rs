@@ -1360,6 +1360,20 @@ a{.m (\"a\") !important;.m(\"a\");}
 }
 
 #[test]
+fn the_arguments_of_any_pseudo_class_are_a_selector_list() {
+    for name in ["a.css", "a.scss", "a.less"] {
+        check(
+            name,
+            "a:lang(en,fr):not(b,c) d:Lang( 'e' , F)>g{b: c}
+a:foo(a+b,b>c){b: c}
+a::highlight(a,b){b: c}
+a:lang(\\*-Latn,fr){b: c}
+",
+        );
+    }
+}
+
+#[test]
 fn a_string_behind_an_escaped_comma_has_a_space() {
     check(
         "a.css",

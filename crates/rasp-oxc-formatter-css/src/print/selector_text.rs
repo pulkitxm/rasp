@@ -337,6 +337,31 @@ pub(super) fn write_parsed_list<'a>(
     true
 }
 
+pub(super) fn write_arguments<'a>(raw: &'a str, f: &mut CssFormatter<'_, 'a>) {
+    if let Some(selectors) = parse(raw) {
+        for (i, nodes) in selectors.iter().enumerate() {
+            if i > 0 {
+                write!(f, [",", soft_line_break_or_space()]);
+            }
+            write_nodes(nodes, false, f);
+        }
+        return;
+    }
+    let raw = raw.trim_ascii();
+    if raw.contains(|c: char| {
+        c.is_ascii_whitespace() || !(c.is_alphanumeric() || "-_\\*,".contains(c))
+    }) {
+        write!(f, text(raw));
+        return;
+    }
+    for (i, name) in raw.split(',').enumerate() {
+        if i > 0 {
+            write!(f, [",", soft_line_break_or_space()]);
+        }
+        write!(f, text(name));
+    }
+}
+
 fn write_nodes<'a>(nodes: &[Node<'a>], is_nth: bool, f: &mut CssFormatter<'_, 'a>) {
     let body = format_with(|f: &mut CssFormatter<'_, 'a>| {
         for (i, node) in nodes.iter().enumerate() {

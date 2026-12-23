@@ -703,6 +703,16 @@ pub(super) fn write_pseudo_args_group<'a>(
     );
 }
 
+fn write_raw_arguments<'a>(raw: &'a str, end: u32, f: &mut CssFormatter<'_, 'a>) {
+    let is_plain = f.context().template_placeholder().is_none()
+        && f.context().comments().iter_before(end).next().is_none();
+    if is_plain {
+        selector_text::write_arguments(raw, f);
+    } else if !raw.trim_ascii().is_empty() {
+        write!(f, text(raw));
+    }
+}
+
 fn write_pseudo_class_arg<'a>(
     kind: &PseudoClassSelectorArgKind<'a>,
     r_paren: u32,
@@ -739,16 +749,9 @@ fn write_pseudo_class_arg<'a>(
         PseudoClassSelectorArgKind::LessExtendList(list) => {
             less::write_less_extend_list(list, r_paren, f);
         }
-        // Number, LanguageRangeList, TokenSeq: print the source verbatim.
-        // An unknown name's arg is `<any-value>` per spec, so it is raw (AGENTS.md "Printing raw vs typed").
-        // NOTE: Prettier differs, `postcss-selector-parser` reparses every pseudo arg as selectors
-        // and normalizes them (`:lang('de')` -> `:lang("de")`, `:foo(.a [x='y'])` -> `[x="y"]`).
         _ => {
             let span = to_span(kind.span());
-            let raw = source.text_for(&span);
-            if !raw.trim_ascii().is_empty() {
-                write!(f, text(raw));
-            }
+            write_raw_arguments(source.text_for(&span), span.end, f);
         }
     }
 }
@@ -892,7 +895,7 @@ fn write_pseudo_element<'a>(pseudo: &PseudoElementSelector<'a>, f: &mut CssForma
             }
             PseudoElementSelectorArgKind::TokenSeq(seq) => {
                 let span = to_span(seq.span());
-                write!(f, text(source.text_for(&span)));
+                write_raw_arguments(source.text_for(&span), span.end, f);
             }
         };
         write_pseudo_args_group(write_argument, f);
