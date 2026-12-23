@@ -293,8 +293,12 @@ fn a_python_name_that_is_not_utf8_leaves_the_other_findings() {
     let report = report(&root, &[]);
     assert_eq!(engine(&report, "ruff")["ran"], true);
     let mut found = rules(&report);
-    found.retain(|rule| rule == "ruff/F401");
-    assert_eq!(found.len(), 2);
+    found.retain(|rule| rule.ends_with(":ruff/F401"));
+    found.sort();
+    assert_eq!(
+        found,
+        ["n\u{fffd}.py:ruff/F401", "scripts/seed.py:ruff/F401"]
+    );
 }
 
 #[cfg(unix)]
