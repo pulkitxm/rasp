@@ -1349,6 +1349,12 @@ _b
 [\"d\"] = 1;
 ";
 
+const COMMENTS_WITH_COMMENTS_AROUND_A_SEMICOLON: &str = "a
+/* b */ // c
+; // d
+/* e */ f
+";
+
 const COMMENTS_BEHIND_NO_BREAK_SPACES: &str = "throw a // b
  /* c */;
 d // e
@@ -2157,6 +2163,11 @@ fn a_line_comment_behind_default_stays_on_its_line() {
 #[test]
 fn a_comment_on_its_own_line_in_front_of_brackets_goes_into_them() {
     assert_matches_prettier("a.js", OWN_LINE_COMMENTS_IN_FRONT_OF_BRACKETS);
+}
+
+#[test]
+fn all_comments_of_the_line_in_front_of_a_semicolon_move_with_it() {
+    assert_matches_prettier("a.js", COMMENTS_WITH_COMMENTS_AROUND_A_SEMICOLON);
 }
 
 #[test]

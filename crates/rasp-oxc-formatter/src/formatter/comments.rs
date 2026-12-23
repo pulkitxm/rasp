@@ -689,7 +689,7 @@ impl<'a> Comments<'a> {
             Some(self.source_text.slice_range(comments[index].span.end, end).trim_matches(is_blank))
         };
         let mut last = 0;
-        while comments[last].followed_by_newline() && gap(last)?.is_empty() {
+        while gap(last)?.is_empty() {
             last += 1;
         }
         if !comments[last].followed_by_newline() || !matches!(gap(last)?, ";" | ",") {
