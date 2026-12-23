@@ -995,7 +995,7 @@ fn a_config_that_cannot_be_read_stops_only_the_folders_that_use_it() {
     std::fs::write(project.path().join(".tflint.hcl"), b"\xff\xfe").unwrap();
     let own = lint(project.path(), &["own"], &[]);
     assert!(own.failed.is_empty(), "{:?}", own.failed);
-    assert!(!own.found.is_empty());
+    assert_eq!(own.code, Some(1), "{}", own.stderr);
     let all = lint(project.path(), &["."], &[]);
     assert_eq!(all.code, Some(2));
     assert_eq!(all.failed.len(), 1, "{:?}", all.failed);

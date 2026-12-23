@@ -28,11 +28,14 @@ RACES = {
 }
 ENDS_GROUP = hasattr(os, "killpg")
 
+NAMES_FILES = 2
+
 
 class Failure(Exception):
-    def __init__(self, program, text):
+    def __init__(self, program, text, code=None):
         super().__init__(f"{program} {text}")
         self.program = program
+        self.code = code
 
 
 def without_configs(folder):
@@ -129,7 +132,7 @@ def once(command, codes, folder, limit):
         if late.is_set():
             raise Failure(program, f"did not end within {limit:g} seconds")
         if code not in codes:
-            raise Failure(program, f"ended with code {code}")
+            raise Failure(program, f"ended with code {code}", code)
         return seconds
 
 
@@ -157,7 +160,8 @@ def compare(name, folders, tools, rasp, options):
                 (official, codes), ([rasp, *own], (0, 1)), folder.path, options
             )
         except Failure as failure:
-            failures += failure.program == pathlib.Path(rasp).name
+            is_rasp = failure.program == pathlib.Path(rasp).name
+            failures += is_rasp and failure.code != NAMES_FILES
             print(f"  not measured: {folder.name}: {failure}", flush=True)
             continue
         rows.append((slow, fast))
@@ -180,7 +184,7 @@ def compare(name, folders, tools, rasp, options):
 
 def main():
     parser = argparse.ArgumentParser(
-        description="Race rasp without saved results against terraform fmt, tflint, buf format and buf lint on whole repositories. The repositories of scripts/infra-corpus.json are sorted by their number of files, and every tenth one runs, from the largest on. The race of buf lint uses the outermost folders of the comparison that buf can compile, because buf checks no rule in the others. A repository without a configuration has an empty one there. A repository in which the official program ends with an error is named and not measured. The script fails when rasp ends with an error."
+        description="Race rasp without saved results against terraform fmt, tflint, buf format and buf lint on whole repositories. The repositories of scripts/infra-corpus.json are sorted by their number of files, and every tenth one runs, from the largest on. The race of buf lint uses the outermost folders of the comparison that buf can compile, because buf checks no rule in the others. A repository without a configuration has an empty one there. A repository in which one of the two programs does not check every file, such as one with broken test files, is named and not measured. The script fails when rasp crashes or does not end in time."
     )
     parser.add_argument("work", type=pathlib.Path, help="folder for the repositories")
     parser.add_argument(
