@@ -501,3 +501,22 @@ fn the_query_of_at_root_is_printed_like_a_value() {
 ",
     );
 }
+
+#[test]
+fn a_grid_keeps_its_lines_after_a_line_name_or_a_negative_number() {
+    check(
+        "a.css",
+        "a { grid-template:
+    [row1-start] \"header header\" 40px [row1-end]
+    [row2-start]  \"main sidebar\" 1fr [row2-end]
+    /  2fr 1fr;
+  grid-template-columns: a -1px
+    b -2px
+    c;
+  grid-template-columns: repeat(
+      auto-fill,
+      minmax(100px,1fr)
+    ) b; }
+",
+    );
+}

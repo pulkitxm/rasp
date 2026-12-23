@@ -619,7 +619,7 @@ impl<'a> Parser<'a> {
                 word.len()
             };
             let piece = &word[from..to];
-            let (start, end) = (last.start + offset(from), last.start + offset(to));
+            let (start, end) = (first.start + offset(from), first.start + offset(to));
             if let Some(name) = piece.strip_prefix('@') {
                 self.push(Kind::AtWord, name, start, end);
             } else if is_number {
@@ -640,13 +640,7 @@ impl<'a> Parser<'a> {
                 self.open(Some(Call { text: piece, start, glued }));
                 return if piece == "selector" { self.selector() } else { Some(()) };
             } else {
-                let sign = match piece.as_bytes() {
-                    [b'-'] | [b'-', b'-'] => 0,
-                    [b'-', b'-', ..] => 2,
-                    [b'-', ..] => 1,
-                    _ => 0,
-                };
-                self.push(Kind::Word, piece, start - sign.min(start), end - sign);
+                self.push(Kind::Word, piece, start, end);
             }
             from = to;
         }
@@ -873,16 +867,12 @@ fn divides_a_number(node: Option<&Node<'_>>) -> bool {
     }
 }
 
-fn has_broken_lines(node: &Node<'_>, root: ValueRoot<'_>) -> bool {
-    let written = root.source.get(node.start as usize..node.end as usize).unwrap_or("");
-    node.is_function()
-        && written.split_once('(').is_some_and(|(_, arguments)| {
-            arguments.contains('\n') && !arguments.trim_start_matches([' ', '\t']).starts_with('\n')
-        })
-}
-
-fn breaks_lines(source: &str, from: u32, to: u32) -> bool {
-    source.as_bytes().get(from as usize..to as usize).is_some_and(|gap| gap.contains(&b'\n'))
+fn starts_on_another_line(source: &str, node: &Node<'_>, next: &Node<'_>) -> bool {
+    let from = if matches!(node.kind, Kind::Str) { node.end } else { node.start };
+    source
+        .as_bytes()
+        .get(from as usize..next.start as usize)
+        .is_some_and(|between| between.contains(&b'\n'))
 }
 
 fn skip(bytes: &[u8], from: usize, set: &[u8]) -> usize {
@@ -1464,7 +1454,7 @@ fn arrange<'a>(
             continue;
         }
         if is_grid {
-            if breaks_lines(root.source, node.end, next.start) || has_broken_lines(node, root) {
+            if starts_on_another_line(root.source, node, next) {
                 breaks_grid = true;
                 entries.separate(Separator::Hard);
             } else {
