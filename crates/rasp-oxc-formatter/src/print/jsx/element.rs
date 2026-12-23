@@ -109,15 +109,29 @@ impl<'a> AnyJsxTagWithChildren<'a, '_> {
             f.context().comments().comments_before_closing_paren(self.span().end)
             && self.takes_comments_behind(comments, f)
         {
-            comments
+            let mut comments = comments;
+            loop {
+                FormatTrailingComments::Comments(comments).fmt(f);
+                // Those behind the parentheses, if there are more around them: `((<a /> /* b */) /* c */)`
+                let Some(last) = comments.last().filter(|last| last.is_block()) else { return };
+                let end = f.comments().position_after_character(last.span.end, b')');
+                match f.context().comments().comments_before_closing_paren(end) {
+                    Some(outer) if self.takes_comments_behind(outer, f) => comments = outer,
+                    _ => break,
+                }
+            }
+            return self.format_default_trailing_comments(f);
         } else {
-            // Fall back to default trailing comments behavior
-            return match self {
-                Self::Element(element) => element.format_trailing_comments(f),
-                Self::Fragment(fragment) => fragment.format_trailing_comments(f),
-            };
+            return self.format_default_trailing_comments(f);
         };
         FormatTrailingComments::Comments(trailing_comments).fmt(f);
+    }
+
+    fn format_default_trailing_comments(&self, f: &mut JsFormatter<'_, 'a>) {
+        match self {
+            Self::Element(element) => element.format_trailing_comments(f),
+            Self::Fragment(fragment) => fragment.format_trailing_comments(f),
+        }
     }
 
     /// Checks if a JSX Element should be wrapped in parentheses. Returns a [WrapState] which

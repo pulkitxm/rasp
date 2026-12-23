@@ -1,4 +1,6 @@
-use oxc_ast::ast::{Comment, Declaration, ExportDefaultDeclarationKind, Expression, Statement};
+use oxc_ast::ast::{
+    Comment, Declaration, ExportDefaultDeclarationKind, Expression, JSXChild, Statement,
+};
 use oxc_formatter_core::Format;
 use oxc_span::GetSpan;
 
@@ -89,7 +91,7 @@ fn end_of_line_comments_behind_semicolon<'a>(
 /// a `return` argument, an arrow expression body, or an assignment's right-hand side.
 /// Positions where the parentheses survive in the output. (Notably not `throw` and not a plain expression statement.)
 /// The sequence/assignment itself prints the comment before its closing paren.
-/// JSX keeps a comment with a line break in it or next to it everywhere.
+/// JSX keeps a comment with a line break in it or next to it everywhere, and any if it holds an element itself.
 ///
 /// `gated` is `true` when `expr` itself sits in one of those positions.
 ///
@@ -128,21 +130,31 @@ fn keeps_trailing_comment_inside_parens_up_to(
         Expression::ArrowFunctionExpression(arrow) => arrow.get_expression().is_some_and(|body| {
             keeps_trailing_comment_inside_parens_up_to(arrow.span.end, body, true, f)
         }),
-        // Only a comment with a line break in it or next to it breaks the parentheses around JSX,
-        // which drops them otherwise
+        // The parentheses around JSX go away where it stays on one line, which cannot be known here in all cases:
+        // a comment with a line break in it or next to it breaks them, and so does an element in the JSX
         Expression::JSXElement(_) | Expression::JSXFragment(_) => {
             f.comments().comments_before_closing_paren(expr.span().end).is_some_and(|comments| {
                 comments.last().is_some_and(|last| last.span.end <= parent_end)
                     && !comments.iter().any(|comment| f.comments().is_suppression_comment(comment))
-                    && comments.iter().any(|comment| {
-                        comment.preceded_by_newline()
-                            || comment.followed_by_newline()
-                            || comment.is_multiline_block()
-                    })
+                    && (holds_element(expr)
+                        || comments.iter().any(|comment| {
+                            comment.preceded_by_newline()
+                                || comment.followed_by_newline()
+                                || comment.is_multiline_block()
+                        }))
             })
         }
         _ => false,
     }
+}
+
+fn holds_element(expr: &Expression<'_>) -> bool {
+    let children = match expr {
+        Expression::JSXElement(element) => &element.children,
+        Expression::JSXFragment(fragment) => &fragment.children,
+        _ => return false,
+    };
+    children.iter().any(|child| matches!(child, JSXChild::Element(_) | JSXChild::Fragment(_)))
 }
 
 /// The opposite outcome of [`keeps_trailing_comment_inside_parens`]:

@@ -3578,6 +3578,53 @@ x = !a /* c */ /* d */(b /* e */);
 x = !(a() /* c */);
 ";
 
+const COMMENTS_BEHIND_PARENTHESISED_JSX: &str = "f((<b /> /* a */) /* c */);
+f((<a /> /* c1 */) /* c2 */, b);
+x = [(<a /> /* 1 */) /* 2 */, b];
+x = (<a /> /* 1 */) /* 2 */ || d;
+x = (<a /> /* 1 */) /* 2 */ .d;
+x = [(<a /> /* 1 */) // 2
+, b];
+x = {b: (<a /> /* 1 */) /* 2 */, c};
+class A { b = (<c /> /* c
+*/); }
+class A { b = (<c /> /* c */); }
+class A { b = (<c /> // c
+); }
+class A { b = (<c />
+// c
+); }
+x = (<a><b /></a> /* c */);
+class A { x = (<a><b /></a> /* c */); }
+const x = (<a><b /></a> /* c */);
+throw (<a><b /></a> /* c */);
+function f() { return (<a><b /></a> /* c */); }
+x = <b /> /* c */;
+class A { b = (<c /> /* c */); }
+class A { b = (<c><d /></c> /* c */); }
+class A { b = <c><d /></c> /* c */; }
+x = <c><d /></c> /* c */;
+export default (<b><c /></b> /* c */);
+(<b><c /></b> /* c */);
+(<b /> /* c */);
+x = () => (<b><c /></b> /* c */);
+x = (<b /> // c
+);
+x = (<b><c /></b> // c
+);
+class A { b = (<aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa bbbbbbbbbbbbbbbbbbbbbbbbbbbb /> /* ccccccccccccccccccc */); }
+class A { b = (<b><c /></b> /* c
+*/); }
+class A { b = (<b><c /></b>
+/* c */); }
+class A { b = c = (<d /> /* c
+*/); }
+class A { b = c = (<d><e /></d> /* c */); }
+class A { b = () => (<d><e /></d> /* c */); }
+f(<d><e /></d> /* c */);
+x = <d><e /></d> /* c */;
+";
+
 const SHORT_CHAINS: &str = "res.status(401).json({ aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa: 1, bbbbbbbbbbbbbbbbbbbbbbbbbbbbbb: 2 });
 const a = { b: jest.fn().mockReturnValue({ aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa: () => 1, bbbbbbbbbbbbbbbbbbbb: 2 }) };
 this.a(1).json({ aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa: 1, bbbbbbbbbbbbbbbbbbbbbbbbbbbbbb: 2 });
@@ -4677,6 +4724,11 @@ fn comments_at_the_end_of_a_method_without_a_body_stay_in_order() {
 #[test]
 fn a_comment_in_front_of_empty_parentheses_adds_none_around_an_operand() {
     assert_matches_prettier("a.js", COMMENTS_IN_FRONT_OF_EMPTY_PARENTHESES);
+}
+
+#[test]
+fn comments_behind_parenthesised_jsx_stay_in_place() {
+    assert_matches_prettier("a.jsx", COMMENTS_BEHIND_PARENTHESISED_JSX);
 }
 
 fn assert_keeps(name: &str, source: &str) {

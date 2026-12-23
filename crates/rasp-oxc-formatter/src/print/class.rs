@@ -768,6 +768,19 @@ impl FormatClassElementWithSemicolon<'_, '_> {
             value
                 .as_ref()
                 .map(|value| {
+                    // Behind JSX, only a comment next to a line break stays in the parentheses
+                    if matches!(value, Expression::JSXElement(_) | Expression::JSXFragment(_))
+                        && !f
+                            .comments()
+                            .comments_before_closing_paren(value.span().end)
+                            .is_some_and(|comments| {
+                                comments.iter().any(|comment| {
+                                    comment.preceded_by_newline() || comment.followed_by_newline()
+                                })
+                            })
+                    {
+                        return value.span().end;
+                    }
                     semicolon_terminated_expression_content_end(
                         f,
                         value,
