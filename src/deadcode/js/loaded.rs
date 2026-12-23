@@ -105,7 +105,7 @@ pub(super) fn joined(text: &str) -> Vec<Joined> {
 
 pub(super) fn prefixes(text: &str) -> Vec<&str> {
     static COMPUTED: LazyLock<Option<Regex>> = LazyLock::new(|| {
-        let start = r"\b(?:require|import)\(\s*(?:/\*.{0,200}?\*/\s*)?";
+        let start = r"(?-u:\b)(?:require|import)\(\s*(?:/\*.{0,200}?\*/\s*)?";
         Regex::new(&format!(
             r#"{start}(?:"(\.[^"\n]*)"\s*\+|'(\.[^'\n]*)'\s*\+|`(\.[^`$\n]*)\$)"#
         ))
@@ -144,16 +144,13 @@ fn captures<'t>(regex: &'static LazyLock<Option<Regex>>, text: &'t str) -> Vec<&
 
 pub(super) fn loaded_folders(text: &str, is_code: bool) -> Vec<&str> {
     static LOAD: LazyLock<Option<Regex>> =
-        LazyLock::new(|| Regex::new(r#"(?i)\b\w*load\w*\(\s*["'`]([\w./-]+)["'`]"#).ok());
+        LazyLock::new(|| Regex::new(r#"(?i)load\w*\(\s*["'`]([\w./-]+)["'`]"#).ok());
     static CONTEXT: LazyLock<Option<Regex>> = LazyLock::new(|| {
-        Regex::new(r#"\brequire\.context\(\s*["'`](?:[^"'`]*!)?([\w./-]+)["'`]"#).ok()
+        Regex::new(r#"(?-u:\b)require\.context\(\s*["'`](?:[^"'`]*!)?([\w./-]+)["'`]"#).ok()
     });
     static SETTING: LazyLock<Option<Regex>> = LazyLock::new(|| {
         let key = "(?:functions|handlers|director(?:y|ies)|dirs?|folders?)";
-        Regex::new(&format!(
-            r#"(?i)\b\w*{key}["']?\s*[:=]\s*\[?["']?([\w./-]+)"#
-        ))
-        .ok()
+        Regex::new(&format!(r#"(?i){key}["']?\s*[:=]\s*\[?["']?([\w./-]+)"#)).ok()
     });
     if is_code {
         [captures(&LOAD, text), captures(&CONTEXT, text)].concat()
@@ -163,23 +160,28 @@ pub(super) fn loaded_folders(text: &str, is_code: bool) -> Vec<&str> {
 }
 
 pub(super) fn stems(text: &str, is_code: bool) -> Vec<String> {
-    static QUOTED_HANDLER: LazyLock<Option<Regex>> =
-        LazyLock::new(|| Regex::new(r#"(?i)\bhandler["']?\s*[:=]\s*["']([\w./-]+)\.\w+["']"#).ok());
-    static HANDLER: LazyLock<Option<Regex>> =
-        LazyLock::new(|| Regex::new(r#"(?i)\bhandler["']?\s*[:=]\s*["']?([\w./-]+)\.\w+"#).ok());
+    static QUOTED_HANDLER: LazyLock<Option<Regex>> = LazyLock::new(|| {
+        Regex::new(r#"(?i)(?-u:\b)handler["']?\s*[:=]\s*["']([\w./-]+)\.\w+["']"#).ok()
+    });
+    static HANDLER: LazyLock<Option<Regex>> = LazyLock::new(|| {
+        Regex::new(r#"(?i)(?-u:\b)handler["']?\s*[:=]\s*["']?([\w./-]+)\.\w+"#).ok()
+    });
     static PROGRAM: LazyLock<Option<Regex>> = LazyLock::new(|| {
         let names = "node|nodemon|ts-node|tsx|bun|deno run|pm2 start|forever start";
         Regex::new(&format!(
-            r#"\b(?:{names})["', \t]+(?:-[^\s"']+["', \t]+)*([\w./-]+)"#
+            r#"(?-u:\b)(?:{names})["', \t]+(?:-[^\s"']+["', \t]+)*([\w./-]+)"#
         ))
         .ok()
     });
     static MODULES: LazyLock<Option<Regex>> = LazyLock::new(|| {
         let name = r#"(?:["'][^"']*["']\s*,\s*)?"#;
-        Regex::new(&format!(r"\b(?:require|define)\(\s*{name}\[([^\]]*)\]")).ok()
+        Regex::new(&format!(
+            r"(?-u:\b)(?:require|define)\(\s*{name}\[([^\]]*)\]"
+        ))
+        .ok()
     });
     static ASSETS: LazyLock<Option<Regex>> =
-        LazyLock::new(|| Regex::new(r"\bscript\(\s*\[?([^\])]*)").ok());
+        LazyLock::new(|| Regex::new(r"(?-u:\b)script\(\s*\[?([^\])]*)").ok());
     let quoted = captures(&QUOTED_HANDLER, text);
     let mut found: Vec<String> = quoted.into_iter().map(str::to_owned).collect();
     if !is_code {

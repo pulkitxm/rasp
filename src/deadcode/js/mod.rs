@@ -2760,6 +2760,15 @@ pub(crate) fn analyze(root: &Path, options: &Options) -> Result<Analysis> {
             || ws_of(node).is_some_and(|w| w.ignore.matches(&rel_path(&w.dir, &node.path)))
     };
 
+    let passed_whole: HashSet<usize> = graph
+        .nodes
+        .iter()
+        .flat_map(|node| node.module.reexports.iter().zip(&node.reexport_targets))
+        .filter_map(|(reexport, target)| match (&reexport.kind, target) {
+            (ReExportKind::Star, Target::File(to)) => Some(*to),
+            _ => None,
+        })
+        .collect();
     let forwarded: HashSet<(usize, &str)> = graph
         .nodes
         .iter()
@@ -2910,6 +2919,7 @@ pub(crate) fn analyze(root: &Path, options: &Options) -> Result<Analysis> {
                     (Kind::Exports, used.namespaces.iter().next().cloned())
                 };
                 if let Some(range) = export.fix
+                    && !passed_whole.contains(&index)
                     && !forwarded.contains(&(index, export.name.as_str()))
                 {
                     plan.exports.push(fix::Removal {

@@ -1787,3 +1787,25 @@ fn an_unused_export_that_stays_is_told() {
         "{said}"
     );
 }
+
+#[test]
+fn an_export_that_a_star_passes_on_stays() {
+    let (project, said) = fixed(
+        &[
+            PLAIN,
+            ("src/a.js", "import { make } from \"./all.js\";\n\nmake;\n"),
+            ("src/all.js", "export * from \"./h.js\";\n"),
+            (
+                "src/h.js",
+                "export const make = 1;\nexport const other = 2;\n",
+            ),
+        ],
+        &["--fix"],
+    );
+    let now = std::fs::read_to_string(project.0.path().join("src/h.js")).unwrap();
+    assert!(now.contains("export const other"), "{now}{said}");
+    assert!(
+        said.contains("kept 1 unused export whose declaration"),
+        "{said}"
+    );
+}
