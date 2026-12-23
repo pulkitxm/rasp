@@ -77,6 +77,19 @@ fn a_file_that_checkstyle_never_finishes_is_reported_and_the_others_are_linted()
 }
 
 #[test]
+fn one_hanging_file_in_a_full_batch_is_found_without_waiting_for_every_file() {
+    let names: Vec<String> = (0..80).map(|at| format!("F{at:02}.java")).collect();
+    let mut files: Vec<(&str, &str)> = names
+        .iter()
+        .map(|name| (name.as_str(), "class F {}\n"))
+        .collect();
+    files.push(("Slow.java", "class Slow {}\n"));
+    let (value, _) = lint(&files);
+    assert_eq!(linted(&value).len(), 80, "{value}");
+    assert_eq!(value["failed"].as_array().unwrap().len(), 1, "{value}");
+}
+
+#[test]
 fn a_large_file_runs_alone_so_that_its_time_limit_is_its_own() {
     let large = format!("class Large {{\n{}}}\n", "  int x;\n".repeat(20_000));
     let (value, runs) = lint(&[

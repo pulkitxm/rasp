@@ -594,12 +594,11 @@ pub(crate) fn lint(root: &Path, files: &[PathBuf], options: &JavaLint) -> Result
     }
 }
 
-const LARGE_FILE: u64 = 128 * 1024;
-
 fn batches(root: &Path, files: &[PathBuf]) -> Vec<Vec<String>> {
-    let (large, small): (Vec<&PathBuf>, Vec<&PathBuf>) = files
-        .iter()
-        .partition(|path| std::fs::metadata(path).is_ok_and(|file| file.len() > LARGE_FILE));
+    let (large, small): (Vec<&PathBuf>, Vec<&PathBuf>) = files.iter().partition(|path| {
+        std::fs::metadata(path)
+            .is_ok_and(|file| usize::try_from(file.len()).is_ok_and(|len| len > super::LARGE_FILE))
+    });
     large
         .chunks(1)
         .chain(small.chunks(256))
@@ -780,7 +779,7 @@ fn run_checkstyle(
         &args,
         None,
         root,
-        crate::child::Limits::per_file(sources.len()),
+        crate::child::Limits::per_batch(sources.len()),
     )
 }
 
@@ -856,7 +855,7 @@ fn pmd(root: &Path, sources: &[String], ruleset: &str) -> Result<Vec<Found>> {
         &args,
         None,
         root,
-        crate::child::Limits::per_file(sources.len()),
+        crate::child::Limits::per_batch(sources.len()),
     )?;
     let Ok(report) = serde_json::from_slice::<PmdReport>(&output.stdout) else {
         bail!("pmd failed: {}", super::reason(&output));
