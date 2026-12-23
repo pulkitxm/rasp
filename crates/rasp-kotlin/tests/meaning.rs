@@ -625,8 +625,12 @@ fn a_comment_below_a_list_of_annotations_moves_above_all_of_them() {
 
 #[test]
 fn a_comment_of_the_next_class_does_not_hold_the_super_types() {
-    for comment in ["/** Docs of D. */", "// about D"] {
-        let text = formatted_by_default(&format!("class A : B, C()\n\n{comment}\nclass D\n"));
+    for comment in [
+        "\n\n/** Docs of D. */",
+        "\n\n// about D",
+        " /** Docs of D. */",
+    ] {
+        let text = formatted_by_default(&format!("class A : B, C(){comment}\nclass D\n"));
         assert!(text.contains("C(),\n    B\n"), "{text}");
     }
     let source = "class A :\n    B,\n    C()\n// about A\n{\n}\n";

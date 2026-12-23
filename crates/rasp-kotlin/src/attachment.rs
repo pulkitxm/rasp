@@ -3,9 +3,9 @@ use std::collections::HashMap;
 use crate::budget::Budget;
 use crate::kind::{
     BLOCK, BLOCK_COMMENT, CLASS_BODY, COLLECTION_LITERAL_EXPRESSION, COMMA, EOL_COMMENT, FILE,
-    FUNCTION_LITERAL, IMPORT_LIST, INDICES, LBRACE, SCRIPT, SEMICOLON, SHEBANG_COMMENT,
-    SUPER_TYPE_LIST, TYPE_ARGUMENT_LIST, TYPE_PARAMETER_LIST, VALUE_ARGUMENT_LIST,
-    VALUE_PARAMETER_LIST, WHEN, WHEN_ENTRY,
+    FUNCTION_LITERAL, IMPORT_LIST, INDICES, KDOC, LBRACE, SCRIPT, SEMICOLON, SHEBANG_COMMENT,
+    SUPER_TYPE_CALL_ENTRY, SUPER_TYPE_LIST, TYPE_ARGUMENT_LIST, TYPE_PARAMETER_LIST,
+    VALUE_ARGUMENT_LIST, VALUE_PARAMETER_LIST, WHEN, WHEN_ENTRY,
 };
 use crate::rules::ktlint_suppression::is_plain_directive;
 use crate::tree::{Node, Tree};
@@ -111,19 +111,37 @@ pub fn comment_content(text: &str) -> &str {
 }
 
 pub fn is_beside_comment(tree: &Tree, list: Node) -> bool {
-    tree.children(list).any(|child| is_comment(tree, child))
-        || is_before_comment_in_line(tree, list)
+    holds_comment(tree, list) || is_before_comment_in_line(tree, list)
 }
 
 pub fn is_around_comment(tree: &Tree, list: Node) -> bool {
-    is_beside_comment(tree, list)
-        || tree.next_code_sibling(list).is_some_and(|next| {
+    let is_followed = tree.next_code_sibling(list).map_or_else(
+        || is_before_comment_in_line(tree, list) && !is_before_documentation(tree, list),
+        |next| {
             is_before_comment(tree, list, |_| true)
                 || tree
                     .find_child(next, LBRACE)
                     .is_some_and(|brace| is_before_comment_in_line(tree, brace))
-        })
-        || is_behind_comment(tree, list)
+        },
+    );
+    is_followed || holds_comment(tree, list) || is_behind_comment(tree, list)
+}
+
+fn holds_comment(tree: &Tree, list: Node) -> bool {
+    tree.children(list).any(|child| is_comment(tree, child))
+}
+
+fn is_before_documentation(tree: &Tree, list: Node) -> bool {
+    tree.leaves(tree.last_child_leaf_or_self(list))
+        .find(|leaf| !tree.is_white_space(*leaf))
+        .is_some_and(|leaf| tree.is_part_of(leaf, KDOC))
+}
+
+pub fn has_late_super_type_call(tree: &Tree, class: Node) -> bool {
+    tree.find_child(class, SUPER_TYPE_LIST).is_some_and(|list| {
+        tree.has_child(list, SUPER_TYPE_CALL_ENTRY)
+            && !tree.is_kind(tree.first(list), SUPER_TYPE_CALL_ENTRY)
+    })
 }
 
 pub fn is_behind_comment(tree: &Tree, node: Node) -> bool {
