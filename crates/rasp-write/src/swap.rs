@@ -421,6 +421,29 @@ mod tests {
         assert_eq!(names(&folder), ["a.txt"]);
     }
 
+    #[cfg(windows)]
+    #[test]
+    fn a_program_that_only_opened_the_file_ends_up_in_it() {
+        let (folder, path) = file();
+        let editor = std::cell::RefCell::new(None);
+        let swapped = CASES[0].swap(
+            &path,
+            at(Point::Checked, || {
+                let open = fs::OpenOptions::new().append(true).open(&path).unwrap();
+                *editor.borrow_mut() = Some(open);
+            }),
+        );
+        assert_left_alone(swapped);
+        let mut open = editor.take().unwrap();
+        open.write_all(b" and more").unwrap();
+        drop(open);
+        assert_eq!(
+            fs::read_to_string(&path).unwrap(),
+            format!("{OLD} and more")
+        );
+        assert_eq!(names(&folder), ["a.txt"]);
+    }
+
     #[test]
     fn a_file_that_is_deleted_between_the_check_and_the_swap_stays_deleted() {
         for case in CASES {

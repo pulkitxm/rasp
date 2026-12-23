@@ -360,6 +360,21 @@ const faq = [
       folder takes no new files or you cannot keep its owner or the rights of
       its group, is left as it was and reported with exit code <code>2</code>.
     </dd>
+    <dt>Leaves your edits alone</dt>
+    <dd>
+      When you save a file while rasp is fixing it, your text stays and rasp
+      names the file, says to run it again and exits with a code other than{" "}
+      <code>0</code>. On Linux, macOS and Windows rasp swaps the two texts,
+      looks at the one it took out and puts it back when it is not the text rasp
+      read. If you save twice within that moment, the last text stays in the
+      file and the one before it is kept beside it as{" "}
+      <code>name.rasp-kept</code>. A file you delete meanwhile stays deleted.
+      Two limits: a file system that cannot swap two files, such as NFS or some
+      network and container mounts, only gets a last look right before the move,
+      so an edit within that instant can be lost, and a program that opened the
+      file before the swap but writes to it only afterwards, such as a logger,
+      is noticed on Windows but not on Linux and macOS.
+    </dd>
     <dt>Loud about mistakes</dt>
     <dd>
       An unknown key or a typo in <code>rasp.toml</code> stops every command

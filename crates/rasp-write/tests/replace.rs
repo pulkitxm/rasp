@@ -324,3 +324,46 @@ fn a_file_that_another_program_holds_is_left_alone_until_it_lets_go() {
     assert_eq!(fs::read_to_string(&path).unwrap(), "new");
     assert_eq!(names(directory.path()), ["a.txt"]);
 }
+
+#[cfg(windows)]
+#[test]
+fn a_file_that_another_program_holds_for_a_moment_is_replaced() {
+    use std::os::windows::fs::OpenOptionsExt as _;
+    const NOTHING: u32 = 0;
+    const READ: u32 = 1;
+
+    for share in [NOTHING, READ] {
+        let (directory, path) = file("a.txt");
+        let held = fs::OpenOptions::new()
+            .read(true)
+            .share_mode(share)
+            .open(&path)
+            .unwrap();
+        let program = std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(60));
+            drop(held);
+        });
+        rasp_write::update(&path, "a long original text", "new").unwrap();
+        program.join().unwrap();
+        assert_eq!(fs::read_to_string(&path).unwrap(), "new");
+        assert_eq!(names(directory.path()), ["a.txt"]);
+    }
+}
+
+#[cfg(windows)]
+#[test]
+fn the_reason_of_windows_is_kept_when_a_file_cannot_be_replaced() {
+    use std::os::windows::fs::OpenOptionsExt as _;
+    const SHARING_VIOLATION: i32 = 32;
+    const READ_WRITE: u32 = 3;
+
+    let (_directory, path) = file("a.txt");
+    let _held = fs::OpenOptions::new()
+        .read(true)
+        .share_mode(READ_WRITE)
+        .open(&path)
+        .unwrap();
+    let error = rasp_write::update(&path, "a long original text", "new").unwrap_err();
+    assert_eq!(error.raw_os_error(), Some(SHARING_VIOLATION), "{error}");
+    assert_eq!(fs::read_to_string(&path).unwrap(), "a long original text");
+}
