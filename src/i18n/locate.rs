@@ -114,10 +114,10 @@ impl<'t> Line<'t> {
             let indent = self.text.len() - self.text.trim_start().len();
             (indent < self.text.len()).then_some((indent, 0))
         })?;
-        let column = match &self.index {
-            Some(index) => index.columns.position(self.text, byte).1,
-            None => self.text.get(..byte).map_or(0, |text| text.chars().count()) + 1,
-        };
+        let column = self.index.as_ref().map_or_else(
+            || self.text.get(..byte).map_or(0, |text| text.chars().count()) + 1,
+            |index| index.columns.position(self.text, byte).1,
+        );
         Some((column, column + width))
     }
 

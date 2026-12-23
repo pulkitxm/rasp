@@ -28,9 +28,10 @@ fn check(root: &Path) -> (usize, Vec<Value>) {
 #[test]
 fn the_report_grows_with_the_findings_on_one_line() {
     let keys = 3000;
-    let extra: String = (0..keys)
+    let extra = (0..keys)
         .map(|key| format!(", \"k\u{e9}y{key}\": \"x\""))
-        .collect();
+        .collect::<Vec<_>>()
+        .concat();
     let translated = format!("{{ \"a\": \"y\"{extra} }}\n");
     let dir = tempfile::tempdir().unwrap();
     write(
