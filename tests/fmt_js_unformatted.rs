@@ -2198,6 +2198,63 @@ x = <A b={[a ? b : c ? d : () => { e; }]} />;
 x = <A>{[a ? b : c ? d : () => { e; }]}</A>;
 ";
 
+const COMMENTS_BEHIND_THE_PARENTHESIS_OF_A_FUNCTION: &str = "function f( // c
+a) {}
+class A { f( // c
+a) { b; } }
+a = { f: function( // c
+a) { b; } }
+function f( /* c */
+a) { b; }
+function f(
+// c
+a) { b; }
+declare function f( // c
+a): void;
+class A { f(a?: string/* c */ ); }
+class A { f(a?: string/* c */ ): void; }
+declare function f(a /* c */ );
+declare function f(a /* c */ ): void;
+function f() { return (b.c // c
+) === \"d\"; }
+class A { f(a): void // c
+; }
+function f(a// c
+: B) {}
+function f({ a }/* c */ : B) {}
+function b( // one
+  a, // two
+  b,
+) { c; }
+function b( // one
+  // two
+  a,
+) { c; }
+function b( // one
+  a // two
+) { c; }
+function b(
+  a // two
+) { c; }
+function b( /* one */
+  a, b
+) { c; }
+function b( // one
+) { c; }
+function b( // one
+  a = () => { e; }, d
+) { c; }
+function b( // one
+  aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa, bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb, cccccccccccccccccccc
+) { c; }
+b(function( // one
+  a
+) { c; });
+export default function ( // one
+  a
+) { c; }
+";
+
 const SHORT_CHAINS: &str = "res.status(401).json({ aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa: 1, bbbbbbbbbbbbbbbbbbbbbbbbbbbbbb: 2 });
 const a = { b: jest.fn().mockReturnValue({ aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa: () => 1, bbbbbbbbbbbbbbbbbbbb: 2 }) };
 this.a(1).json({ aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa: 1, bbbbbbbbbbbbbbbbbbbbbbbbbbbbbb: 2 });
@@ -3070,6 +3127,20 @@ fn a_block_comment_above_a_member_does_not_end_a_return() {
         "a.js",
         "function f() {\n  return a\n    /* b\n     */ .c++;\n}\n",
         "function f() {\n  return (\n    /* b\n     */ a.c++\n  );\n}\n",
+    );
+}
+
+#[test]
+fn a_comment_behind_the_parenthesis_of_a_function_goes_behind_its_name() {
+    assert_matches_prettier("a.ts", COMMENTS_BEHIND_THE_PARENTHESIS_OF_A_FUNCTION);
+}
+
+#[test]
+fn a_line_comment_behind_the_parenthesis_goes_into_the_body() {
+    assert_formats_to(
+        "a.js",
+        "function f( // a\n  b,\n) {\n  c;\n}\n",
+        "function f(b) {\n  // a\n  c;\n}\n",
     );
 }
 

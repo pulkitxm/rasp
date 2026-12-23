@@ -48,7 +48,7 @@ use crate::{
 
 use super::{
     FormatReturnType, FormatTypeAnnotation, FormatWrite,
-    parameters::write_comments_in_front_of_signature_parameters,
+    parameters::write_comments_in_front_of_parameters,
     type_parameters::{FormatTSTypeParameters, FormatTSTypeParametersOptions},
 };
 
@@ -819,7 +819,7 @@ pub fn format_grouped_parameters_with_return_type_for_method<'a>(
 ) {
     write!(f, type_parameters);
     if matches!(params.parent(), AstNodes::Function(function) if function.body.is_none()) {
-        write_comments_in_front_of_signature_parameters(params, this_param, f);
+        write_comments_in_front_of_parameters(params, this_param, f);
     }
 
     let comments = f.context().comments().comments_before(params.span.start);

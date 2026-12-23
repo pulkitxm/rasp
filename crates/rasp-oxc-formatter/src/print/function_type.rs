@@ -14,9 +14,7 @@ use crate::{
 
 use super::{
     FormatReturnType, FormatTypeAnnotation, FormatWrite,
-    parameters::{
-        write_comments_behind_empty_parameters, write_comments_in_front_of_signature_parameters,
-    },
+    parameters::{write_comments_behind_empty_parameters, write_comments_in_front_of_parameters},
 };
 
 impl<'a> FormatWrite<'a> for AstNode<'_, 'a, TSFunctionType<'a>> {
@@ -91,11 +89,7 @@ impl<'a> FormatWrite<'a> for AstNode<'_, 'a, TSMethodSignature<'a>> {
             let format_parameters = self.params().memoized();
             let format_type_parameters = format_with(|f| {
                 write!(f, self.type_parameters());
-                write_comments_in_front_of_signature_parameters(
-                    &self.params,
-                    self.this_param.as_deref(),
-                    f,
-                );
+                write_comments_in_front_of_parameters(&self.params, self.this_param.as_deref(), f);
             })
             .memoized();
             format_type_parameters.inspect(f);
@@ -159,7 +153,7 @@ pub fn format_grouped_parameters_with_return_type<'a>(
         let format_type_parameters = format_with(|f| {
             if type_parameters.is_some() {
                 write!(f, type_parameters);
-                write_comments_in_front_of_signature_parameters(params, this_param, f);
+                write_comments_in_front_of_parameters(params, this_param, f);
             }
         })
         .memoized();

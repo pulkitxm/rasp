@@ -94,25 +94,6 @@ impl<'a> FormatWrite<'a> for AstNode<'_, 'a, FormalParameters<'a>> {
             write!(f, "(");
         }
 
-        if let AstNodes::Function(function) = self.parent()
-            && let Some(id) = &function.id
-            && let Some(first_start) = this_param
-                .map(|param| param.span.start)
-                .or_else(|| self.items.first().map(|param| param.span.start))
-                .or_else(|| self.rest.as_ref().map(|rest| rest.span.start))
-        {
-            let comments = f.context().comments();
-            if comments.printed_line_comment_after(id.span.end).is_none()
-                && let Some(first) = comments.comments_before(first_start).first()
-                && first.is_line()
-                && first.span.start >= self.span.start
-                && !first.preceded_by_newline()
-                && !comments.is_suppression_comment(first)
-            {
-                write!(f, FormatTrailingComments::Comments(std::slice::from_ref(first)));
-            }
-        }
-
         match layout {
             ParameterLayout::NoParameters if moves_behind => {}
             ParameterLayout::NoParameters => {
@@ -353,9 +334,9 @@ pub fn write_comments_behind_empty_parameters(
     write!(f, FormatTrailingComments::Comments(&comments[..count]));
 }
 
-/// In a signature without a body, the comments in front of the first parameter that end their line
-/// trail the name or the type parameters: `f( // c⏎ a);` -> `f(a); // c`
-pub fn write_comments_in_front_of_signature_parameters(
+/// The comments in front of the first parameter that end their line trail the name or the type parameters:
+/// `function f( // c⏎ a);` -> `function f(a); // c`
+pub fn write_comments_in_front_of_parameters(
     list: &FormalParameters<'_>,
     this: Option<&TSThisParameter<'_>>,
     f: &mut JsFormatter<'_, '_>,

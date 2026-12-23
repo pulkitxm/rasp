@@ -6,9 +6,7 @@ use super::{
     FormatWrite,
     arrow_function_expression::{BlockBodyComments, FunctionCacheMode, block_body_comments},
     block_statement::is_empty_block,
-    parameters::{
-        write_comments_behind_empty_parameters, write_comments_in_front_of_signature_parameters,
-    },
+    parameters::{write_comments_behind_empty_parameters, write_comments_in_front_of_parameters},
 };
 use crate::{
     ast_nodes::{AstNode, AstNodes},
@@ -75,12 +73,8 @@ impl<'a, 'b> FormatFunction<'a, 'b> {
                 );
             }
             write!(f, group(&self.type_parameters()));
-            if self.body.is_none() {
-                write_comments_in_front_of_signature_parameters(
-                    &self.params,
-                    self.this_param.as_deref(),
-                    f,
-                );
+            if self.body.is_none() || self.id.is_some() {
+                write_comments_in_front_of_parameters(&self.params, self.this_param.as_deref(), f);
             }
         });
         FormatContentWithCacheMode::new(self.span, head, self.cache_mode).fmt(f);
