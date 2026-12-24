@@ -332,8 +332,13 @@ pub(super) fn vet(target: &Module<'_>, files: &[PathBuf], error: &Error) -> Vett
             packages = split(module, &all, &loaded);
         }
     }
-    let code = vet_without_go(root, packages.without_types.iter().map(PathBuf::as_path));
+    let code = vet_without_go(
+        target.platform(),
+        root,
+        packages.without_types.iter().map(PathBuf::as_path),
+    );
     let tests = vet_without_go(
+        target.platform(),
         root,
         packages.without_test_types.iter().map(PathBuf::as_path),
     );
@@ -411,7 +416,7 @@ pub(super) fn vet_importers(target: &Module<'_>, files: &[PathBuf], vetted: Vett
         .map(PathBuf::as_path)
         .filter(|dir| asked.contains(&(module, *dir)));
     let without_types = importers.iter().map(PathBuf::as_path).chain(refused);
-    let untyped = vet_without_go(root, without_types);
+    let untyped = vet_without_go(target.platform(), root, without_types);
     let (unread, importers): (BTreeSet<_>, BTreeSet<_>) = importers
         .iter()
         .partition(|dir| untyped.unread.contains(dir));

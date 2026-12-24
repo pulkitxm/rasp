@@ -877,7 +877,7 @@ fn everything_below_a_named_folder_that_go_leaves_out_is_told() {
     let project = Project::new(&[
         (
             "go.mod",
-            "module example.com/app\n\ngo 1.25\n\nignore (\n\t./skip // why\n\tany\n)\n",
+            "module example.com/app\n\ngo 1.25\n\nignore(\n\t./skip // why\n\tany\n)\n",
         ),
         ("a.go", "package app\n"),
         ("testdata/_y/z.go", "func {\n"),
@@ -908,6 +908,36 @@ fn everything_below_a_named_folder_that_go_leaves_out_is_told() {
         assert!(report.rules.is_empty(), "{:?}", report.rules);
         assert!(report.stderr.contains(told), "{target} {}", report.stderr);
     }
+}
+
+#[test]
+fn a_comment_that_was_fixed_or_deleted_is_not_told_again() {
+    let Some(go) = official("RASP_PARITY_GO", "go") else {
+        return;
+    };
+    let late = "package app\n\n//go:build plan9\n";
+    let project = Project::new(&[
+        ("go.mod", "module example.com/app\n\ngo 1.21\n"),
+        ("a.go", "package app\n"),
+        ("b_plan9.go", late),
+        ("c_plan9.go", late),
+    ]);
+    let env: [(&str, &Path); 1] = [("RASP_GO", &go)];
+    let report = project.lint(&env);
+    assert_eq!(
+        report.rules,
+        ["b_plan9.go:3 govet/buildtag", "c_plan9.go:3 govet/buildtag"]
+    );
+    assert_eq!(report.findings, 2);
+    std::fs::write(
+        project.root().join("b_plan9.go"),
+        "//go:build plan9\n\npackage app\n",
+    )
+    .unwrap();
+    std::fs::remove_file(project.root().join("c_plan9.go")).unwrap();
+    let report = project.lint(&env);
+    assert!(report.rules.is_empty(), "{:?}", report.rules);
+    assert_eq!(report.code, Some(0), "{:?}", report.failed);
 }
 
 #[test]

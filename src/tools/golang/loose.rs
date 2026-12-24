@@ -104,11 +104,15 @@ fn vet_folder(
     (reported(root, dir, findings), failed)
 }
 
-fn vet_folders(root: &Path, folders: Folders<'_>) -> (Vec<Found>, Vec<FileFailure>) {
+fn vet_folders(
+    platform: &rasp_go::Platform,
+    root: &Path,
+    folders: Folders<'_>,
+) -> (Vec<Found>, Vec<FileFailure>) {
     flat(
         folders
             .into_par_iter()
-            .map(|(dir, files)| vet_folder(super::platform(), root, dir, &files))
+            .map(|(dir, files)| vet_folder(platform, root, dir, &files))
             .collect(),
     )
 }
@@ -124,7 +128,7 @@ fn flat(vetted: Vec<(Vec<Found>, Vec<FileFailure>)>) -> (Vec<Found>, Vec<FileFai
 pub(super) fn vet(root: &Path, files: &[PathBuf]) -> (Vec<Found>, Vec<FileFailure>) {
     let mut folders = every_folder(files);
     folders.retain(|dir, _| module(dir).is_none() && !is_left_out(root, dir));
-    vet_folders(root, folders)
+    vet_folders(super::platform(), root, folders)
 }
 
 fn package_folders(files: &[PathBuf], is_asked: impl Fn(&Path) -> bool) -> Folders<'_> {
@@ -142,11 +146,16 @@ fn package_folders(files: &[PathBuf], is_asked: impl Fn(&Path) -> bool) -> Folde
 }
 
 pub(super) fn vet_module(
+    platform: &rasp_go::Platform,
     root: &Path,
     module: &Path,
     files: &[PathBuf],
 ) -> (Vec<Found>, Vec<FileFailure>) {
-    vet_folders(root, package_folders(files, |home| home == module))
+    vet_folders(
+        platform,
+        root,
+        package_folders(files, |home| home == module),
+    )
 }
 
 fn vet_left_out_of(
@@ -203,11 +212,27 @@ fn vet_left_out_of(
     (reported(root, dir, findings), failed)
 }
 
-pub(super) fn vet_left_out(root: &Path, files: &[PathBuf]) -> (Vec<Found>, Vec<FileFailure>) {
+pub(super) fn is_built(platform: &rasp_go::Platform, root: &Path, path: &str) -> bool {
+    let path = root.join(path);
+    std::fs::read_to_string(&path).is_ok_and(|text| {
+        let source = rasp_go::Source {
+            name: &name(&path),
+            text: &text,
+        };
+        platform.builds(&source)
+    })
+}
+
+pub(super) fn vet_left_out(
+    platform: &rasp_go::Platform,
+    root: &Path,
+    files: &[PathBuf],
+    is_asked: impl Fn(&Path) -> bool,
+) -> (Vec<Found>, Vec<FileFailure>) {
     flat(
-        package_folders(files, |_| true)
+        package_folders(files, is_asked)
             .into_par_iter()
-            .map(|(dir, files)| vet_left_out_of(super::platform(), root, dir, &files))
+            .map(|(dir, files)| vet_left_out_of(platform, root, dir, &files))
             .collect(),
     )
 }
