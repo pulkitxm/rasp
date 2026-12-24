@@ -867,26 +867,14 @@ impl Message {
     }
 
     fn point_where_it_is_shown(&mut self) {
-        let Some(shown) = self.rendered.as_deref().and_then(|told| {
-            told.lines()
-                .find_map(|line| line.trim_start().strip_prefix("--> "))
-        }) else {
-            return;
-        };
+        let told = self.rendered.as_deref().unwrap_or_default();
         let Some(primary) = self.spans.iter_mut().find(|span| span.is_primary) else {
             return;
         };
-        let used = std::iter::successors(Some(&*primary), |span| {
-            span.expansion.as_deref().map(|expansion| &expansion.span)
-        })
-        .find(|span| {
-            shown
-                == format!(
-                    "{}:{}:{}",
-                    span.file_name, span.line_start, span.column_start
-                )
-        })
-        .cloned();
+        let used = told
+            .lines()
+            .filter_map(|line| line.trim_start().strip_prefix("--> "))
+            .find_map(|shown| primary.of_a_macro_used_at(shown));
         if let Some(used) = used {
             *primary = Span {
                 is_primary: true,
@@ -919,6 +907,22 @@ struct Span {
 #[derive(Clone, Deserialize)]
 struct Expansion {
     span: Span,
+}
+
+impl Span {
+    fn of_a_macro_used_at(&self, shown: &str) -> Option<Self> {
+        std::iter::successors(Some(self), |span| {
+            span.expansion.as_deref().map(|expansion| &expansion.span)
+        })
+        .find(|span| {
+            shown
+                == format!(
+                    "{}:{}:{}",
+                    span.file_name, span.line_start, span.column_start
+                )
+        })
+        .cloned()
+    }
 }
 
 fn ignored(root: &Path, path: &Path) -> bool {
