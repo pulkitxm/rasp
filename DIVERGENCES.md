@@ -794,10 +794,16 @@ and after a fix with a reader of its own. It follows each fix that adds, removes
 or changes code from rule to rule, and expects exactly that change at exactly
 that place. When a word, a string, an operator or a comment is lost, added,
 moved or changed anywhere else, the file stays as it was, rasp names it with the
-line, and the run ends with exit code 2. `rasp fmt --check` also ends with exit
-code 2 for a file that could not be parsed or checked. sqruff also turns
-all line breaks of a file with Windows line endings into `\n`, those inside
-strings too; rasp changes only the parts that a rule fixed.
+line, and the run ends with exit code 2. The case of a word may change only
+where a capitalisation rule fixed that very word: `extract(DAY FROM a)` is no
+excuse for a changed column `day` on the same line. A `GO` line, the prefix of a
+string such as `N'a'` and `:new` or `:old` in a trigger mean the same in any
+case, so their case is not compared. With `rasp fmt --range` a
+word may change its case only where formatting the whole file changes it. `rasp
+fmt --check` also ends with exit code 2 for a file that could not be parsed or
+checked. sqruff also turns all line breaks of a file with Windows line endings
+into `\n`, those inside strings too; rasp changes only the parts that a rule
+fixed.
 
 ## SQL: comments and hints stay where they are
 
@@ -854,6 +860,15 @@ report. For the rules it does apply, it leaves out the fixes that are not safe:
   part of a date, so the column in `f(a, day)` becomes `DAY`. Where the dialect
   does not fold case and the function takes no such part, `CP01` does not report
   the name, and `CP03` and `CP05` report it without changing it.
+- In the other dialects that do not fold case, a part of a date comes first in its
+  call, but sqruff reads `day` as one anywhere in the call and whatever the number
+  of arguments. So `DATEADD(DAY, 1, day)` becomes `DATEADD(DAY, 1, DAY)` in
+  ClickHouse, which does not find the column. `MONTH(day)` in T-SQL becomes
+  `MONTH(DAY)`, which a database with a case-sensitive collation does not find, and
+  `date_add(day, 1)` in Databricks becomes `date_add(DAY, 1)`, which names the
+  result differently. rasp changes the case of the first word only, and only in a
+  call with at least three arguments, or two for `DATEPART`, `DATENAME`,
+  `DATETRUNC` and `DATE_PART`. The part of a date in `EXTRACT(day FROM a)` follows the setting.
 - `CP05` changes only types that rasp knows, and `CP03` in BigQuery only its own
   functions. In ClickHouse they change nothing. `CP03` also leaves the name in a
   statement such as `DROP FUNCTION myAvg` and the table functions of T-SQL,
@@ -1487,6 +1502,50 @@ start()
 
 rasp keeps the source.
 
+## Markdown: the text between Hugo's `{{< >}}` tags stays as written
+
+Hugo hands the text between `{{< name >}}` and `{{< /name >}}` to the shortcode without reading it as Markdown. It can be code, TOML or a diagram. Prettier 3.10.3 formats it as Markdown: it drops the indentation, turns `*` into `_` and `* one` into `- one`. rasp prints the text as written when the closing tag is on a later line. A tag shown as code is not one, and neither is a pair in two items of a list or two rows of a table. In a list item the text moves with the item. A tag that spans several lines stays as written too, where Prettier prints its end as `> }}`, which Hugo cannot read.
+
+With the source:
+
+```text
+{{< code-toggle file=hugo >}}
+[params]
+  pattern = *a* * b
+{{< /code-toggle >}}
+```
+
+Prettier prints the following, rasp keeps the source:
+
+```text
+{{< code-toggle file=hugo >}}
+[params]
+pattern = _a_ * b
+{{< /code-toggle >}}
+```
+
+## Markdown: the body of a MyST directive that is not Markdown stays as written
+
+MyST reads `:::{name}` as a directive up to the next `:::`. The body of `{code-block}`, `{toctree}` or `{math}` is not Markdown. Prettier 3.10.3 formats it as Markdown: code loses its indentation, and `*`, which adds all pages to a `{toctree}`, becomes `-`. rasp formats the body of directives that hold Markdown, such as `{note}` and `{tab-item}`, and prints any other directive as written.
+
+With the source:
+
+```text
+:::{code-block} yaml
+a:
+  b: *c*
+:::
+```
+
+Prettier prints the following, rasp keeps the source:
+
+```text
+:::{code-block} yaml
+a:
+b: _c_
+:::
+```
+
 ## Markdown: the blocks inside a definition stay there
 
 Hugo, Jekyll, PHP Markdown Extra and Pandoc read `: text` below a term as its definition, and indented blocks below it as a part of it. Prettier 3.10.3 does not know definitions. It moves those blocks to the first column, which takes them out of the definition. rasp prints a definition with indented blocks below it as written. That includes a line with a tag such as `<br>` directly below a list in it.
@@ -1558,6 +1617,10 @@ rasp prints:
 | 1   | 2   |
 {: .wide}
 ```
+
+When indented text follows such a line below a list, rasp prints the list and that text as written, as it does below a template tag, because the text may belong to the last item.
+
+One case is left as Prettier has it: when the next line is a lone `-`, `+` or `*`, or starts with a number and `)` other than `1)`, it only counts as text because the attribute line above it does, so rasp joins both lines.
 
 ## Markdown: code keeps the spaces at the end of its lines
 

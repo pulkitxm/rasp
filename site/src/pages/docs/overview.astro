@@ -352,13 +352,44 @@ const faq = [
     </dd>
     <dt>Never leaves half a file</dt>
     <dd>
-      Formatters and fixers write the new content beside the file and then swap
-      it in, so a crash, a full disk or Ctrl-C leaves either the old content or
-      the new. Permissions and symlinks stay as they were. A second hard link to
-      the file keeps the old content, as with <code>git checkout</code>. A file
-      that cannot be swapped, because its folder takes no new files or you
-      cannot keep its owner or the rights of its group, is left as it was and
-      reported with exit code <code>2</code>.
+      Formatters and fixers write the new content into a folder inside{" "}
+      <code>.git</code> first, or beside the file when there is no git folder,
+      and then swap it in, so a crash, a full disk or Ctrl-C leaves either the
+      old content or the new. What a killed run leaves there is removed by a
+      later run on that folder. Permissions and symlinks stay as they were. A
+      second hard link to the file keeps the old content, as with{" "}
+      <code>git checkout</code>. A rasp that is killed within the instant of the
+      swap can leave a text under a name like <code>.rasp-a1b2c3-....old</code>{" "}
+      in one of these places. The next <code>rasp fmt</code>, <code>lint</code>{" "}
+      or <code>check</code> of that folder names it when it may be yours, and
+      rasp only ever removes the text it read or the text it wrote. Windows
+      swaps files in two steps, so there the file itself can be missing after
+      such a kill: move the text that rasp names back. A file that cannot be
+      swapped, because its folder takes no new files or you cannot keep its
+      owner or the rights of its group, is left as it was, named, and makes the
+      exit code something other than <code>0</code>.
+    </dd>
+    <dt>Leaves your edits alone</dt>
+    <dd>
+      When you save a file while a formatter or a fixer of rasp works on it,
+      your text stays and rasp names the file, says to run it again and exits
+      with a code other than <code>0</code>. On Linux, macOS and Windows rasp
+      swaps the two texts, looks at the one it took out and puts it back when it
+      is not the text rasp read. If you save twice within that moment, the last
+      text stays in the file, and rasp names the place where it kept the one
+      before, usually <code>name.rasp-kept</code> beside the file. A file you
+      delete meanwhile stays deleted. Some limits: a file system that cannot
+      swap two files, such as NFS, only gets a last look right before the move,
+      so an edit or a deletion within that instant can be lost. A program that
+      opened the file before the swap but writes to it only afterwards, such as
+      a logger, is noticed on Windows but not on Linux and macOS. And a rasp
+      that is killed within the instant of the swap cannot put back a text you
+      saved in that same instant; the next <code>rasp fmt</code>,{" "}
+      <code>lint</code> or <code>check</code> of that folder names the place
+      where it is. An access list or an extended attribute that you set within
+      the instant before the swap is not kept. Tools that write the files
+      themselves, which are <code>swiftlint --fix</code> and the commands of
+      your hooks and pipelines, do not give an edit back.
     </dd>
     <dt>Loud about mistakes</dt>
     <dd>

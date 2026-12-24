@@ -290,6 +290,7 @@ fn fix_group(dir: &Path, paths: &[String], fixed: &mut Fixed) -> Result<()> {
         };
         let offers = corrected(offered, texts);
         let broken = unparsed(&offers)?;
+        let mut sound = Vec::with_capacity(offers.len());
         for (index, fix) in offers.into_iter().enumerate() {
             if broken.contains(&index) {
                 let path = crate::engine::relative(dir, &fix.path);
@@ -297,9 +298,10 @@ fn fix_group(dir: &Path, paths: &[String], fixed: &mut Fixed) -> Result<()> {
                     "the fixes of mago would break {path}, so it was left alone"
                 ));
             } else {
-                fixed.save([fix]);
+                sound.push(fix);
             }
         }
+        fixed.save(sound);
     }
     Ok(())
 }
