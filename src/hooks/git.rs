@@ -30,6 +30,25 @@ fn own_repository(dir: &Path) -> Option<(PathBuf, PathBuf)> {
     Some((lines.next()?.canonicalize().ok()?, lines.next()?))
 }
 
+pub(crate) const LOCAL_VARIABLES: [&str; 9] = [
+    "GIT_DIR",
+    "GIT_WORK_TREE",
+    "GIT_INDEX_FILE",
+    "GIT_PREFIX",
+    "GIT_OBJECT_DIRECTORY",
+    "GIT_ALTERNATE_OBJECT_DIRECTORIES",
+    "GIT_COMMON_DIR",
+    "GIT_QUARANTINE_PATH",
+    "GIT_INTERNAL_SUPER_PREFIX",
+];
+
+pub(crate) fn finds_the_same(dir: &Path) -> bool {
+    std::env::var_os("GIT_DIR").is_none_or(|named| {
+        let named = Path::new(&named).canonicalize().ok();
+        named.is_some() && own_repository(dir).map(|(own, _)| own) == named
+    })
+}
+
 pub(crate) fn is_elsewhere(top: &Path, entries: &HashMap<PathBuf, Entry>) -> bool {
     let Some(named) = std::env::var_os("GIT_DIR") else {
         return false;

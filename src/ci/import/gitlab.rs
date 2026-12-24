@@ -48,6 +48,7 @@ pub(super) fn find(root: &Path) -> Result<Found> {
         config: &config,
     };
     let stages = reader.stages();
+    let mut images = BTreeSet::new();
     let mut made: Vec<(usize, Option<Vec<String>>, bool, Job)> = Vec::new();
     for (name, job) in yaml::entries(Some(&config)) {
         if name.starts_with('.') || KEYWORDS.contains(&name.as_str()) || !job.is_mapping() {
@@ -73,9 +74,20 @@ pub(super) fn find(root: &Path) -> Result<Found> {
         let has_artifacts = job
             .get("artifacts")
             .is_some_and(|artifacts| artifacts.get("paths").is_some());
+        images.extend(
+            reader
+                .inherited(&job, "image")
+                .and_then(|image| yaml::scalar(image).or_else(|| yaml::text(image, "name"))),
+        );
         for built in reader.legs(&name, &job, &mut found) {
             made.push((stage, needs.clone(), has_artifacts, built));
         }
+    }
+    if !images.is_empty() {
+        found.note(format!(
+            "hosted CI runs its jobs in {}; here they run directly on your machine",
+            images.into_iter().collect::<Vec<_>>().join(", ")
+        ));
     }
     let earlier: Vec<(usize, String)> = made
         .iter()
@@ -263,7 +275,7 @@ impl Reader<'_> {
         whole
     }
 
-    fn lines(&self, value: Option<&Yaml>, depth: usize) -> Vec<String> {
+    fn lines(&self, value: Option<&Yaml>, depth: usize) -> Vec<Option<String>> {
         match value {
             Some(Yaml::Sequence(items)) => items
                 .iter()
@@ -276,7 +288,7 @@ impl Reader<'_> {
                 }
                 self.lines(target, depth + 1)
             }
-            Some(other) => yaml::scalar(other).into_iter().collect(),
+            Some(other) => vec![yaml::scalar(other)],
             None => Vec::new(),
         }
     }
@@ -347,14 +359,6 @@ impl Reader<'_> {
             .flatten()
             .filter_map(|service| yaml::scalar(service).or_else(|| yaml::text(service, "name")))
             .collect();
-        let image = self
-            .inherited(job, "image")
-            .and_then(|image| yaml::scalar(image).or_else(|| yaml::text(image, "name")));
-        if let Some(image) = image {
-            found.note(format!(
-                "{name} runs in the image {image} on hosted CI and directly on your machine here"
-            ));
-        }
         let has_several = legs.len() > 1;
         let mut jobs = Vec::new();
         for leg in legs {
@@ -382,18 +386,26 @@ impl Reader<'_> {
         let mut lines = self.lines(self.inherited(job, "before_script"), 0);
         lines.extend(self.lines(job.get("script"), 0));
         let mut env = BTreeMap::new();
-        let mut live = BTreeMap::new();
+        let mut looked_up = BTreeMap::new();
         for (name, value) in variables {
             if value.contains('$') {
-                drop(live.insert(name, lively(&value)));
+                drop(looked_up.insert(name, lively(&value)));
             } else {
                 drop(env.insert(name, value));
             }
         }
         let mut kept: Vec<String> = Vec::new();
         for line in lines {
+            let Some(line) = line else {
+                found.leave_out(
+                    name,
+                    "a line of its script",
+                    "is a YAML mapping, not a command; quote it",
+                );
+                continue;
+            };
             let step = Step {
-                env: live.clone(),
+                env: looked_up.clone(),
                 ..Step::plain(line.trim_end())
             };
             let why = commands::risk(&step.run)
@@ -403,7 +415,7 @@ impl Reader<'_> {
                 })
                 .or_else(|| {
                     secret(&step.run, |name| {
-                        env.contains_key(name) || live.contains_key(name)
+                        env.contains_key(name) || looked_up.contains_key(name)
                     })
                     .map(|name| format!("needs the secret {name}"))
                 });
@@ -432,7 +444,7 @@ impl Reader<'_> {
             steps: vec![Step {
                 name: Some(name.to_owned()),
                 lang: Lang::Bash,
-                env: live,
+                env: looked_up,
                 ..step
             }],
             env,

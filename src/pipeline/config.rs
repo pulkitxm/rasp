@@ -161,7 +161,16 @@ impl Task {
 
     pub(crate) fn command_label(&self) -> String {
         if let Some(run) = &self.run {
-            return run.lines().next().unwrap_or_default().trim().to_owned();
+            let first = run
+                .lines()
+                .map(str::trim)
+                .find(|line| !line.is_empty() && *line != "set -e")
+                .unwrap_or_default();
+            return first
+                .strip_prefix("echo '== ")
+                .and_then(|title| title.strip_suffix('\''))
+                .unwrap_or(first)
+                .to_owned();
         }
         if let Some(step) = self.step {
             let mut label = step.description().to_owned();

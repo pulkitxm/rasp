@@ -78,6 +78,8 @@ pub(crate) struct RunOptions {
         help = "Write a report file; FORMAT is junit, sarif, gitlab, json or markdown. Repeatable"
     )]
     reports: Vec<String>,
+    #[arg(skip)]
+    pub(crate) outside_git_hook: bool,
 }
 
 #[derive(Debug, Args)]
@@ -1075,6 +1077,25 @@ impl Done {
     }
 }
 
+fn running(graph: &Graph, loaded: &Loaded) -> Result<String> {
+    let nodes: Vec<&str> = graph.nodes.iter().map(|node| node.id.as_str()).collect();
+    let own = [
+        &loaded.root.to_string_lossy(),
+        graph.name.as_str(),
+        &nodes.join(" "),
+    ]
+    .join("\t");
+    let outer = std::env::var(exec::RUNNING).unwrap_or_default();
+    if outer.lines().any(|line| line == own) {
+        bail!(
+            "{} {} is running already and one of its tasks starts it again; take that command out of the task",
+            graph.kind.label(),
+            graph.name
+        );
+    }
+    Ok(format!("{outer}{own}\n"))
+}
+
 pub(crate) fn execute(
     title: &str,
     graph: &Graph,
@@ -1083,6 +1104,7 @@ pub(crate) fn execute(
     detail: Detail,
 ) -> Result<Done> {
     drop(parse_reports(&options.reports)?);
+    let running = running(graph, loaded)?;
     let started = Instant::now();
     let style = Style::stdout();
     let ctx = exec::Context {
@@ -1091,6 +1113,8 @@ pub(crate) fn execute(
             .affected
             .as_ref()
             .map(|scope| format!("{}={}", scope.flag, scope.base)),
+        running,
+        forget_git: options.outside_git_hook && crate::hooks::git::finds_the_same(&loaded.root),
     };
     let mut scheduler = Scheduler {
         graph,

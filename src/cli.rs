@@ -323,7 +323,7 @@ pub(crate) fn run() -> Result<ExitCode> {
         Some(Command::Workspaces(args)) => workspaces::run(&args),
         Some(Command::New { command }) => workspaces::new_command(command),
         Some(Command::Run(args)) => pipeline::run(&args),
-        Some(Command::Ci(args)) => crate::ci::run(&args),
+        Some(Command::Ci(args)) => crate::ci::run(args),
         Some(Command::Plan(args)) => pipeline::plan(&args),
         Some(Command::Tasks) => pipeline::list(),
         Some(Command::Deadcode(args)) => crate::deadcode::run(&args),

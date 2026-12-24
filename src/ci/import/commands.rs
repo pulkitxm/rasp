@@ -521,6 +521,13 @@ pub(super) fn writes(script: &str) -> bool {
     })
 }
 
+pub(super) fn reads_git(script: &str) -> bool {
+    commands(script).iter().any(|words| {
+        words.first().is_some_and(|word| program(word) == "git")
+            && !words.iter().any(|word| word == "submodule")
+    })
+}
+
 pub(super) fn depends_on_the_day(script: &str) -> bool {
     const FRESH: &[&str] = &[
         "audit",

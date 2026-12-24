@@ -311,6 +311,44 @@ fn share_a_folder(jobs: &[Job]) -> Option<(String, String)> {
     None
 }
 
+fn setup_name(install: &Install) -> String {
+    let words: Vec<&str> = install.command.split_whitespace().collect();
+    let verb = words
+        .iter()
+        .filter(|word| !matches!(**word, "python" | "python3" | "-m"))
+        .take(2)
+        .copied()
+        .collect::<Vec<_>>()
+        .join("-");
+    let list = words
+        .iter()
+        .skip_while(|word| **word != "-r")
+        .nth(1)
+        .and_then(|file| Path::new(file).file_stem()?.to_str())
+        .filter(|stem| *stem != "requirements")
+        .map_or_default(|stem| format!("-{stem}"));
+    let place = install
+        .dir
+        .as_deref()
+        .map_or_default(|dir| format!("-{dir}"));
+    slug(&format!("{verb}{place}{list}"))
+}
+
+fn uses_pip(install: &Install) -> bool {
+    install
+        .command
+        .split_whitespace()
+        .any(|word| matches!(word, "pip" | "pip3"))
+}
+
+fn setup_env(install: &Install) -> BTreeMap<String, String> {
+    let mut env = BTreeMap::from([("CI".to_owned(), "true".to_owned())]);
+    if uses_pip(install) {
+        drop(env.insert("PIP_REQUIRE_VIRTUALENV".to_owned(), "true".to_owned()));
+    }
+    env
+}
+
 fn setups(root: &Path, jobs: &[Job], names: &mut Names<'_>) -> Vec<Setup> {
     let mut setups: Vec<Setup> = Vec::new();
     for job in jobs {
@@ -319,12 +357,7 @@ fn setups(root: &Path, jobs: &[Job], names: &mut Names<'_>) -> Vec<Setup> {
                 continue;
             }
             let (inputs, creates) = made_by(root, install);
-            let words: Vec<&str> = install.command.split_whitespace().take(2).collect();
-            let place = install
-                .dir
-                .as_deref()
-                .map_or_default(|dir| format!("-{dir}"));
-            let name = names.pick(&slug(&format!("{}{place}", words.join("-"))), &job.source);
+            let name = names.pick(&setup_name(install), &job.source);
             let deps = setups
                 .iter()
                 .rev()
@@ -341,7 +374,7 @@ fn setups(root: &Path, jobs: &[Job], names: &mut Names<'_>) -> Vec<Setup> {
                     source: job.source.split('#').next().map(str::to_owned),
                     run: Some(in_dir(install)),
                     setup: true,
-                    env: BTreeMap::from([("CI".to_owned(), "true".to_owned())]),
+                    env: setup_env(install),
                     deps,
                     inputs,
                     creates,
@@ -369,6 +402,26 @@ fn assemble(root: &Path, found: &mut Found, taken: &BTreeSet<String>) -> Importe
         ));
     }
     let setups = setups(root, &found.jobs, &mut names);
+    if setups.iter().any(|setup| uses_pip(&setup.install)) {
+        found.note("pip installs into the active virtual environment and stops when there is none; activate the project's before `rasp ci`");
+    }
+    let compares = |job: &Job| {
+        job.steps
+            .iter()
+            .any(|step| step.run.contains("git diff") || step.run.contains("git status"))
+    };
+    let comparing: Vec<String> = found
+        .jobs
+        .iter()
+        .filter(|job| compares(job))
+        .map(|job| job.name.clone())
+        .collect();
+    if !comparing.is_empty() {
+        found.note(format!(
+            "{} looks for changes with git, so it fails while you have changes that are not staged",
+            comparing.join(", ")
+        ));
+    }
     let mut imported = Imported {
         one_at_a_time: clash.is_some(),
         ..Imported::default()
@@ -393,8 +446,10 @@ fn assemble(root: &Path, found: &mut Found, taken: &BTreeSet<String>) -> Importe
                 .map(|other| other.name.clone()),
         );
         let scripts: Vec<&str> = job.steps.iter().map(|step| step.run.as_str()).collect();
-        let is_stable =
-            !job.uncached && !scripts.iter().any(|run| commands::depends_on_the_day(run));
+        let is_stable = !job.uncached
+            && !scripts
+                .iter()
+                .any(|run| commands::depends_on_the_day(run) || commands::reads_git(run));
         let mut env = job.env.clone();
         _ = env
             .entry("CI".to_owned())
@@ -477,7 +532,7 @@ pub(crate) fn import(root: &Path, origins: &[Origin], dry_run: bool) -> Result<E
     writeln!(
         out,
         "{verb} {} from {} into {}",
-        plural(found.jobs.len(), "job"),
+        plural(found.jobs.len(), "task"),
         found.files.join(", "),
         change.shown()
     )?;
@@ -506,7 +561,7 @@ pub(crate) fn import(root: &Path, origins: &[Origin], dry_run: bool) -> Result<E
     crate::footer::say(format!(
         "{} {}",
         if dry_run { "Read" } else { "Imported" },
-        plural(found.jobs.len(), "job")
+        plural(found.jobs.len(), "task")
     ));
     Ok(ExitCode::SUCCESS)
 }

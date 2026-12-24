@@ -360,7 +360,6 @@ pub(super) fn taskfile(root: &Path) -> Result<Found> {
     let parsed = yaml::parse(&text, &file)?;
     let targets: Vec<Target> = yaml::entries(parsed.get("tasks"))
         .into_iter()
-        .filter(|(_, task)| yaml::text(task, "internal").as_deref() != Some("true"))
         .map(|(name, task)| task_target(name, task))
         .collect();
     Ok(jobs(
@@ -376,7 +375,8 @@ pub(super) fn taskfile(root: &Path) -> Result<Found> {
 fn task_target(name: String, task: &serde_yaml_ng::Value) -> Target {
     let mut target = Target {
         name,
-        needs_arguments: task.get("requires").is_some(),
+        needs_arguments: task.get("requires").is_some()
+            || yaml::text(task, "internal").as_deref() == Some("true"),
         ..Target::default()
     };
     let deps = task.get("deps").and_then(serde_yaml_ng::Value::as_sequence);

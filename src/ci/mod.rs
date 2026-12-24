@@ -61,10 +61,11 @@ pub(crate) fn repository_of(url: &str) -> Option<(String, String)> {
         .then(|| (host.to_ascii_lowercase(), format!("{owner}/{name}")))
 }
 
-pub(crate) fn run(args: &CiArgs) -> Result<ExitCode> {
+pub(crate) fn run(mut args: CiArgs) -> Result<ExitCode> {
+    args.options.outside_git_hook = true;
     match &args.command {
         Some(CiCommand::Import(args)) => import::run(args),
-        None => local(args),
+        None => local(&args),
     }
 }
 

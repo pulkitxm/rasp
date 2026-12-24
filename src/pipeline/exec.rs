@@ -26,10 +26,14 @@ pub(crate) struct Finished {
     pub(crate) duration: Duration,
 }
 
+pub(crate) const RUNNING: &str = "RASP_RUNNING";
+
 #[derive(Debug)]
 pub(crate) struct Context<'a> {
     pub(crate) root: &'a Path,
     pub(crate) affected: Option<String>,
+    pub(crate) running: String,
+    pub(crate) forget_git: bool,
 }
 
 #[derive(Debug)]
@@ -79,7 +83,13 @@ fn base_env(command: &mut Command, node: &Node, ctx: &Context<'_>) {
         .current_dir(&node.dir)
         .env("RASP_TASK", &node.task)
         .env("RASP_TASK_ID", &node.id)
-        .env("RASP_ROOT", ctx.root);
+        .env("RASP_ROOT", ctx.root)
+        .env(RUNNING, &ctx.running);
+    if ctx.forget_git {
+        for name in crate::hooks::git::LOCAL_VARIABLES {
+            _ = command.env_remove(name);
+        }
+    }
     if let Some(package) = &node.package {
         _ = command
             .env("RASP_PACKAGE", package)
