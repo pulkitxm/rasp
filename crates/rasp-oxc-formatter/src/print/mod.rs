@@ -51,7 +51,7 @@ pub use template::embed_hug;
 pub use union_type::{
     alias_union_breaks_after_operator, alias_union_owns_break, hoists_own_line_comments,
     is_line_ending_trailing_jsdoc_comment, should_hug_type, trailing_inline_len,
-    type_alias_left_end, union_prints_itself,
+    type_alias_left_end, union_prints_itself, up_to_last_line_ending_comment,
 };
 
 use cow_utils::CowUtils;

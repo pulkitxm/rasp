@@ -362,6 +362,11 @@ fn is_extends_type_before_line_comment<'a>(
             .any(Comment::is_line)
 }
 
+pub fn up_to_last_line_ending_comment(comments: &[Comment]) -> &[Comment] {
+    let end = comments.iter().rposition(Comment::followed_by_newline).map_or(0, |last| last + 1);
+    &comments[..end]
+}
+
 #[derive(Clone, Copy, Debug, Default)]
 struct LeadingCommentsInfo {
     has_own_line_comment: bool,
@@ -767,7 +772,8 @@ fn format_union_types<'a>(
             write!(f, [align(2, &element)]);
         }
 
-        if let Some(next_node_span) = node_iter.peek().map(GetSpan::span) {
+        if let Some(next_node) = node_iter.peek() {
+            let next_node_span = next_node.span();
             let comments_before_separator =
                 f.context().comments().comments_before_character(element_span.end, b'|');
 
