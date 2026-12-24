@@ -1,6 +1,6 @@
 #![cfg(feature = "sql")]
 
-use std::io::{BufRead as _, Write as _};
+use std::io::Write as _;
 use std::path::Path;
 use std::process::{Command, Output, Stdio};
 
@@ -669,6 +669,8 @@ fn a_helper_that_is_killed_while_it_starts_costs_no_file() {
 #[cfg(target_os = "linux")]
 #[test]
 fn a_helper_works_with_the_threads_it_can_start() {
+    use std::io::BufRead as _;
+
     let question = |id| {
         format!(
             "{{\"id\":{id},\"request\":{{\"work\":\"Warm\",\"path\":{{\"Text\":\"a.sql\"}},\"text\":\"\"}}}}\n"
@@ -709,6 +711,8 @@ fn a_helper_works_with_the_threads_it_can_start() {
 #[cfg(target_os = "linux")]
 #[test]
 fn a_helper_that_cannot_work_does_not_say_that_it_is_ready() {
+    use std::io::BufRead as _;
+
     let dir = project(&[]);
     let question =
         "{\"id\":1,\"request\":{\"work\":\"Warm\",\"path\":{\"Text\":\"a.sql\"},\"text\":\"\"}}\n";
