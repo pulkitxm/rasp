@@ -49,10 +49,13 @@ pub(crate) struct Journal {
     lock: File,
 }
 
-type Write<'a> = &'a dyn Fn(&Path, &str) -> std::io::Result<()>;
+type Write<'a> = &'a dyn Fn(&Path, Option<&[u8]>, &str) -> std::io::Result<()>;
 
-fn write(path: &Path, text: &str) -> std::io::Result<()> {
-    crate::write::replace(path, text)
+fn write(path: &Path, read: Option<&[u8]>, text: &str) -> std::io::Result<()> {
+    match read {
+        Some(read) => crate::write::update(path, read, text),
+        None => crate::write::replace(path, text),
+    }
 }
 
 const PATIENCE: Duration = Duration::from_secs(5);
@@ -142,8 +145,9 @@ impl Journal {
     pub(crate) fn guard(&self) {
         let record = self.record.clone();
         crate::child::before_stop(Box::new(move |blocked| {
-            let write =
-                |path: &Path, text: &str| rasp_write::replace_while_blocked(blocked, path, text);
+            let write = |path: &Path, read: Option<&[u8]>, text: &str| {
+                rasp_write::put_while_blocked(blocked, path, read, text.as_bytes())
+            };
             match record.put_back(&write, true) {
                 Ok(notes) => {
                     let notes = notes.iter().map(|note| format!("rasp: {note}"));
@@ -169,7 +173,7 @@ impl Journal {
             return;
         }
         if let Ok(text) = serde_json::to_string(failed) {
-            drop(write(&self.record.failed(), &text));
+            drop(write(&self.record.failed(), None, &text));
         }
     }
 
@@ -276,7 +280,7 @@ impl Record {
                         ));
                         continue;
                     }
-                    write(&path, &entry.before)
+                    write(&path, Some(&found), &entry.before)
                 }
                 Err(error) if error.kind() == ErrorKind::NotFound => {
                     notes.push(format!(
@@ -326,7 +330,7 @@ impl Record {
             std::fs::create_dir_all(folder)
                 .with_context(|| format!("cannot create {}", folder.display()))?;
         }
-        write(&self.file, &serde_json::to_string(entries)?)
+        write(&self.file, None, &serde_json::to_string(entries)?)
             .with_context(|| format!("cannot write {}", self.file.display()))
     }
 

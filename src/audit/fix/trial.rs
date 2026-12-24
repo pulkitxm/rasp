@@ -225,7 +225,7 @@ impl Ledger<'_> {
                         path.display()
                     );
                 }
-                crate::write::replace(&path, &text)
+                crate::write::update(&path, &found, &text)
                     .with_context(|| format!("cannot write {}", path.display()))?;
             }
             drop(self.now.insert(path, text));
@@ -297,13 +297,15 @@ impl Ledger<'_> {
             else {
                 continue;
             };
-            let found = std::fs::read(path);
-            let ours = match &found {
+            let back = match std::fs::read(path) {
                 Ok(found) if found == original.as_bytes() => continue,
-                Ok(found) => found == now.as_bytes(),
-                Err(error) => error.kind() == std::io::ErrorKind::NotFound,
+                Ok(_) => crate::write::update(path, now, original),
+                Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+                    crate::write::create_new(path, original)
+                }
+                Err(error) => Err(error),
             };
-            if !ours || crate::write::replace(path, original).is_err() {
+            if back.is_err() {
                 left.push(path.clone());
             }
         }
