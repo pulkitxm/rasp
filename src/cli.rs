@@ -2728,25 +2728,28 @@ fn format_stdin(
 ) -> Result<u8> {
     let mut bytes = Vec::new();
     _ = std::io::stdin().read_to_end(&mut bytes)?;
-    let Some(text) = engine::decode(bytes.clone()) else {
-        if level >= LogLevel::Warn {
-            writeln!(
-                std::io::stderr().lock(),
-                "warning: {}",
-                fmt::not_text(&bytes, &path.to_string_lossy())
-            )?;
-        }
-        if flags.dry() {
-            return Ok(2);
-        }
-        std::io::stdout().lock().write_all(&bytes)?;
-        return Ok(0);
-    };
     let absolute = std::env::current_dir()?.join(path);
     rasp_write::hold(rasp_write::names_of(&absolute), bytes);
     let rel = engine::relative(root, &absolute);
+    let decoded = engine::decode(bytes.clone());
     let ignored = resolver.ignored(&absolute)
-        || tools::in_scope(root, vec![absolute.clone()], true, Some(&text))?.is_empty();
+        || tools::in_scope(root, vec![absolute.clone()], true, decoded.as_deref())?.is_empty();
+    let Some(text) = decoded else {
+        let is_unchecked = flags.dry() && !ignored;
+        let (needed, label) = if is_unchecked {
+            (LogLevel::Error, "error")
+        } else {
+            (LogLevel::Warn, "warning")
+        };
+        if level >= needed {
+            let reason = fmt::not_text(&bytes, &path.to_string_lossy());
+            writeln!(std::io::stderr().lock(), "{label}: {reason}")?;
+        }
+        if !flags.dry() {
+            std::io::stdout().lock().write_all(&bytes)?;
+        }
+        return Ok(if is_unchecked { 2 } else { 0 });
+    };
     let formatted = if ignored {
         None
     } else {

@@ -1474,6 +1474,21 @@ fn an_edit_that_cuts_a_character_is_not_guessed() {
 }
 
 #[test]
+fn the_last_whole_text_of_a_message_wins() {
+    let text = "s = '\u{1f600}'\n";
+    let dir = project(&[("a.py", text)]);
+    let path = dir.path().join("a.py");
+    let mut client = Client::start(dir.path(), &json!({}));
+    client.open(&path, text);
+    drop(client.published(&path, 1));
+    let place = |character: u64| json!({ "line": 0, "character": character });
+    let cut = json!({ "start": place(5), "end": place(6) });
+    let changes = json!([{ "range": cut, "text": "" }, { "text": "import os\n" }]);
+    client.change(&path, 2, &changes);
+    assert_eq!(rules(&client.published(&path, 2)), ["ruff/F401"]);
+}
+
+#[test]
 fn an_edit_past_the_end_of_a_line_lands_on_its_end() {
     let dir = project(&[("a.py", "x = '\u{1f600}'\r\ny = 1\r\n")]);
     let path = dir.path().join("a.py");

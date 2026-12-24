@@ -549,16 +549,16 @@ impl Server {
         let Some(document) = self.documents.get_mut(&params.text_document.uri) else {
             return;
         };
+        let whole = params
+            .content_changes
+            .iter()
+            .rposition(|change| change.range.is_none());
+        drop(params.content_changes.drain(..whole.unwrap_or_default()));
         let was_lost = document.is_lost;
         if was_lost {
-            let whole = params
-                .content_changes
-                .iter()
-                .rposition(|change| change.range.is_none());
-            let Some(whole) = whole else {
+            if whole.is_none() {
                 return;
-            };
-            drop(params.content_changes.drain(..whole));
+            }
             document.is_lost = false;
             document.results.clear();
         }
