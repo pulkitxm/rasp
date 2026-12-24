@@ -1,3 +1,4 @@
+use std::borrow::Cow;
 use std::sync::LazyLock;
 
 use regex::{Captures, Regex};
@@ -65,7 +66,7 @@ fn rule(source: &str) -> String {
 
 fn plain(value: &str) -> String {
     let text =
-        quick_xml::escape::unescape(value).map_or_else(|_| value.to_owned(), |text| text.into());
+        quick_xml::escape::unescape(value).map_or_else(|_| value.to_owned(), Cow::into_owned);
     CONTROL
         .replace_all(&text, |found: &Captures<'_>| {
             found
