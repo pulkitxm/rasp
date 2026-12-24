@@ -386,7 +386,7 @@ fn workspaces(files: &[PathBuf]) -> Workspaces {
             plain(&cargo)
                 .args(["locate-project", "--workspace", "--message-format=plain"])
                 .arg("--manifest-path")
-                .arg(&manifest)
+                .arg(dunce::simplified(&manifest))
                 .output()
                 .ok()
         }) else {
