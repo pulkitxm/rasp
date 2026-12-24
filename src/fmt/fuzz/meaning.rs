@@ -835,6 +835,29 @@ fn with_one_derive(text: &str) -> String {
     merged
 }
 
+fn drop_empty_parts(tokens: &mut Vec<Token>) {
+    let is = |token: Option<&Token>, words: &[&str]| matches!(token, Some(Token::Code(code)) if words.contains(&code.as_str()));
+    let derive = ["#", "[", "derive", "(", ")", "]"];
+    for at in (0..tokens.len()).rev() {
+        let (here, behind) = (tokens.get(at), tokens.get(at + 1..).unwrap_or(&[]));
+        let next = behind
+            .iter()
+            .find(|token| !matches!(token, Token::Comment(_)));
+        let is_empty = is(here, &["where"]) && is(next, &["{", ";"])
+            || is(here, &[":"]) && is(next, &["{"])
+            || is(here, &["in"]) && is(next, &["self", "super", "crate"]);
+        let derives_nothing = derive
+            .iter()
+            .enumerate()
+            .all(|(step, word)| is(tokens.get(at + step), &[word]));
+        if derives_nothing {
+            drop(tokens.drain(at..at + derive.len()));
+        } else if is_empty {
+            drop(tokens.remove(at));
+        }
+    }
+}
+
 pub(super) fn rust(before: &str, after: &str) -> Result<bool, String> {
     let makes_a_list = before
         .split("vec!")
@@ -851,9 +874,7 @@ pub(super) fn rust(before: &str, after: &str) -> Result<bool, String> {
         let text = with_joined_fields(&text);
         let mut text = with_one_derive(&text.replace("#[derive()]", ""))
             .replace("\r\n", "\n")
-            .replace("::", " ")
-            .replace("where;", ";")
-            .replace("where {", " {");
+            .replace("::", " ");
         while let Some(slash) = text.find("\\\n") {
             let rest = &text[slash + 2..];
             let blanks = rest.len() - rest.trim_start().len();
@@ -863,6 +884,7 @@ pub(super) fn rust(before: &str, after: &str) -> Result<bool, String> {
             text.replace_range(start..end, " ");
         }
         let mut tokens = lex(&text, &RUST)?;
+        drop_empty_parts(&mut tokens);
         for at in (0..tokens.len()).rev() {
             let ends = tokens.get(at + 1).is_some_and(
                 |next| matches!(next, Token::Code(sign) if ";,={>)".contains(sign.as_str())),
@@ -2483,6 +2505,16 @@ const SAME_CODE: &[(Check, &str, &str)] = &[
     (rust, "(p//\n.h).a", "(\n    p //\n        .h,\n)\n.a"),
     (rust, "{0. .g()}", "{ (0.).g() }"),
     (rust, "a[1 .. 2]", "a[1..2]"),
+    (rust, "struct Bwhere{}", "struct Bwhere {}\n"),
+    (rust, "fn i()//\nwhere {}", "fn i() //\nwhere\n{\n}\n"),
+    (rust, "fn i() where {}", "fn i() {}\n"),
+    (rust, "pub(in self)struct F{}", "pub(self) struct F {}\n"),
+    (rust, "trait S:\n{\n}", "trait S {}\n"),
+    (
+        rust,
+        "#[e()]# [derive()]enum o{}",
+        "#[e()]\n#[derive()]\nenum o {}\n",
+    ),
     (ruby, "5#0", "5 # 0\n"),
     (ruby, "a = \"b\n\"#{c} d\n", "a = \"b\n\" # {c} d\n"),
     (ruby, "a(\"b#{c(d # e\n)}\")\nf", "a(\"b#{c(d)}\") # e\nf\n"),
