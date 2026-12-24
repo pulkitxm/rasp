@@ -422,7 +422,11 @@ fn code_after_a_header_is_no_key() {
     assert!(!report.contains("private key"), "{report}");
 }
 
-const KEY_STARTS: [(&str, &str); 20] = [
+const KEY_STARTS: [(&str, &str); 24] = [
+    ("rsa_three_primes", "MIIFWQIBAQKCAQEA"),
+    ("ml_dsa", "MDQCAQAwCwYJYIZIAWUDBAMR"),
+    ("encrypted_sha1", "MFcwGwYJKoZIhvcNAQUDMA4E"),
+    ("encrypted_rc4", "MFgwHAYKKoZIhvcNAQwBATAO"),
     ("rsa", "MIIEowIBAAKCAQEA"),
     ("rsa_8192", "MIISKQIBAAKCBAEA"),
     ("rsa_8192_pkcs8", "MIISQwIBADANBgkqhkiG"),
@@ -857,6 +861,100 @@ fn cut_samples_of_keys_next_to_other_text_are_no_secret() {
         std::fs::write(
             dir.path().join(file),
             format!("{text}use({});\n", template("")),
+        )
+        .unwrap();
+    }
+    let report = check(dir.path(), "compact");
+    assert!(!report.contains("private key"), "{report}");
+}
+
+#[test]
+fn an_encrypted_key_in_lines_with_long_prefixes_is_found() {
+    let dir = tempfile::tempdir().unwrap();
+    let key = wrapped("RSA ", 64, "\n");
+    let long = "2026-01-02T03:04:05.678Z host.example app[12]: INFO (worker-1) deploy.step: ";
+    let files = [
+        (
+            "sys.log",
+            key.lines()
+                .map(|line| format!("{long}{long}{line}\r\n"))
+                .collect::<String>(),
+        ),
+        (
+            "docker.json.log",
+            key.lines()
+                .map(|line| {
+                    format!("{{\"log\":\"{line}\\n\",\"stream\":\"stdout\",\"time\":\"2026-01-02T03:04:05.678901234Z\"}}\n")
+                })
+                .collect(),
+        ),
+    ];
+    for (file, text) in &files {
+        std::fs::write(dir.path().join(file), text).unwrap();
+    }
+    let report = check(dir.path(), "compact");
+    for (file, _) in &files {
+        assert!(report.contains(&format!("{file}:")), "{file}: {report}");
+    }
+}
+
+#[test]
+fn a_key_directly_after_an_escaped_line_end_is_found_and_hidden() {
+    let dir = tempfile::tempdir().unwrap();
+    let secret = short_key();
+    let files = [("percent.txt", "%0A"), ("unicode.json", "\\u000a")];
+    for (file, end) in &files {
+        std::fs::write(
+            dir.path().join(file),
+            format!(
+                "key={end}MIIEowIBAAKCAQEA{secret}\nuse({});\n",
+                template("RSA ")
+            ),
+        )
+        .unwrap();
+    }
+    let report = check(dir.path(), "pretty");
+    for (file, _) in &files {
+        assert!(report.contains(file), "{file}: {report}");
+    }
+    assert!(!report.contains(pieces(&secret, 8)[1]), "{report}");
+}
+
+#[test]
+fn a_short_key_apart_from_its_header_counts_its_last_line() {
+    let dir = tempfile::tempdir().unwrap();
+    let key: String = format!("MC4CAQAwBQYDK2VwBCIEI{}", short_key())
+        .chars()
+        .take(64)
+        .collect();
+    for width in [24, 32, 40, 48] {
+        std::fs::write(
+            dir.path().join(format!("w{width}.js")),
+            format!(
+                "const key = ['{}'];\nuse({});\n",
+                pieces(&key, width).join("',\n  '"),
+                template("")
+            ),
+        )
+        .unwrap();
+    }
+    let report = check(dir.path(), "compact");
+    for width in [24, 32, 40, 48] {
+        assert!(report.contains(&format!("w{width}.js:")), "{report}");
+    }
+}
+
+#[test]
+fn a_key_start_filled_up_with_one_letter_is_no_secret() {
+    let dir = tempfile::tempdir().unwrap();
+    for (file, letter) in [("x.js", "x"), ("a.js", "A")] {
+        std::fs::write(
+            dir.path().join(file),
+            format!(
+                "const key = 'MIIEowIBAAKCAQEA{}';\nuse({});\n",
+                letter.repeat(60),
+                template("")
+            ),
         )
         .unwrap();
     }

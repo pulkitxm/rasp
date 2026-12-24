@@ -10,6 +10,7 @@ static HEADER: LazyLock<Option<Regex>> = LazyLock::new(|| {
 });
 static LINE: LazyLock<Option<Regex>> =
     LazyLock::new(|| Regex::new("^(?s:.{0,300}?)[A-Za-z0-9+/]{40}").ok());
+static LONG_RUN: LazyLock<Option<Regex>> = LazyLock::new(|| Regex::new("[A-Za-z0-9+/]{40,}").ok());
 static FIELD: LazyLock<Option<Regex>> = LazyLock::new(|| {
     Regex::new(concat!(
         "Proc-Type(?::|%3A)(?: |%20|[+])?4(?:,|%2C)ENCRYPTED",
@@ -23,11 +24,12 @@ static HEX_BYTE: LazyLock<Option<Regex>> =
 static PIECE: LazyLock<Option<Regex>> = LazyLock::new(|| Regex::new("[A-Za-z0-9+/]{8,}").ok());
 static DETACHED: LazyLock<Option<Regex>> = LazyLock::new(|| {
     Regex::new(concat!(
-        r"(?:^|[^A-Za-z0-9+/\\]|\\[nrt])(?:(",
-        "(?:MII[A-Za-z][A-Za-z0-9+/][AQgw]IBA(?:D[A-D]|A[JK]|Q[QR])",
+        r"(?:^|[^A-Za-z0-9+/\\]|\\[nrt]|%0[AaDd]|\\u000[AaDd])(?:(",
+        "(?:MII[A-Za-z][A-Za-z0-9+/][AQgw]IBA(?:D[A-D]|A[JK]|Q[KQR])",
         "|MI[GH][A-Za-z0-9+/]AgE(?:AMB|BB)",
         "|M[C-H][A-Za-z0-9+/]CAQEE[GHIMQ]",
-        "|M[C-H][A-Za-z0-9+/]CAQ[AE]w(?:BQYDK2V|E[AwQ]YHKoZIzj0C)",
+        "|M[C-H][A-Za-z0-9+/]CAQ[AE]w(?:BQYDK2V|E[AwQ]YHKoZIzj0C|CwYJYIZIAWUD)",
+        "|M[C-H][A-Za-z0-9+/]w(?:GwYJKoZIhvcNAQUD|HAYKKoZIhvcNAQwB)",
         "|MII[A-Za-z][A-Za-z0-9+/][DTjz][A-D][A-Za-z0-9+/]Bg[ko]qhkiG9w0B(?:BQ|DAE)",
         "|MI[GH][A-Za-z0-9+/]M[A-Za-z0-9+/]{2}GC[Si]qGSIb3DQE[FM])",
         r#"(?:[A-Za-z0-9+/=]|\\{1,2}[nr/]|["'`]\s*(?:[+.\\]|\.\.|<<|&(?: _)?)?\s*["'`])*)"#,
@@ -38,7 +40,7 @@ static DETACHED: LazyLock<Option<Regex>> = LazyLock::new(|| {
 });
 static KEY_LINE: LazyLock<Option<Regex>> = LazyLock::new(|| {
     Regex::new(concat!(
-        r"(?:\\+[nrt]|%0[AaDd])*",
+        r"(?:\\+(?:[nrt]|u000[AaDd])|%0[AaDd])*",
         r"((?:[A-Za-z0-9+/]|\\+/|%2[BbFf]|\\+u002[BbFf])+)"
     ))
     .ok()
@@ -50,6 +52,7 @@ const FENCE: &str = "-----";
 const END: &str = "END";
 const READ: usize = 8192;
 const SHORTEST_KEY: usize = 60;
+const LONG_RUN_CHARS: usize = 40;
 const LONG_PIECE: usize = 16;
 const LONG_PIECES: usize = 48;
 const EVEN_PIECES: usize = 44;
@@ -60,7 +63,7 @@ const WEB_TOKEN_START: &str = "eyJ";
 const SHORT_KEY_START: &str = "MC4CAQAw";
 const KEY_STARTS: [&str; 2] = ["b3BlbnNz", SHORT_KEY_START];
 const SHORT_KEY_PIECES: usize = 32;
-const DETACHED_PARTS: [&str; 3] = ["MI", "CAQ", "b3Blbn"];
+const DETACHED_PARTS: [&str; 4] = ["MI", "CAQ", "KoZI", "b3Blbn"];
 const SHORTEST_DETACHED: usize = 64;
 const SHORTEST_DETACHED_OPENSSH: usize = 100;
 
@@ -110,10 +113,15 @@ fn length_in_even_lines(text: &str) -> usize {
         if place.start > reach || length >= READ || line.get(..3) == start.get(..3) {
             break;
         }
-        if line.len() == start.len() && is_key_piece(&line) && line != last {
+        if line == last || !is_key_piece(&line) {
+            continue;
+        }
+        if line.len() == start.len() {
             reach = place.end + GAP;
             length += line.len();
             last = line;
+        } else if line.len() < start.len() && start.starts_with(SHORT_KEY_START) {
+            return length + line.len();
         }
     }
     length
@@ -135,10 +143,11 @@ fn detached(text: &str) -> impl Iterator<Item = Detached> {
             let line = key.as_str().lines().next()?;
             Some(Detached {
                 first_line: key.start()..key.start() + line.len(),
-                is_whole: key.len() >= shortest
-                    || text
-                        .get(key.start()..)
-                        .is_some_and(|rest| length_in_even_lines(rest) >= shortest),
+                is_whole: changes(key.as_str()) * 4 >= key.len()
+                    && (key.len() >= shortest
+                        || text
+                            .get(key.start()..)
+                            .is_some_and(|rest| length_in_even_lines(rest) >= shortest)),
             })
         })
 }
@@ -197,7 +206,7 @@ impl Block<'_> {
             .unwrap_or(self.body);
         LINE.as_ref().is_some_and(|line| line.is_match(start))
             || is_random(&key_at_start(start), SHORTEST_KEY)
-            || self.closed && holds_pieces(start)
+            || self.closed && (holds_a_long_run(start) || holds_pieces(start))
     }
 }
 
@@ -275,6 +284,13 @@ fn is_key_piece(piece: &str) -> bool {
             || piece.contains(|c: char| c.is_ascii_uppercase())
                 && piece.contains(|c: char| c.is_ascii_lowercase())
                 && changes(piece) * 5 >= (piece.len() - 1) * 2)
+}
+
+fn holds_a_long_run(body: &str) -> bool {
+    LONG_RUN.as_ref().is_some_and(|run| {
+        run.find_iter(body)
+            .any(|run| is_random(run.as_str(), LONG_RUN_CHARS))
+    })
 }
 
 fn holds_pieces(body: &str) -> bool {
