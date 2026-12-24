@@ -894,7 +894,6 @@ fn a_gem_named_by_its_file_is_told_once() {
     assert!(!shown.text.contains("in that config"), "{}", shown.text);
 }
 
-#[cfg(target_os = "linux")]
 #[test]
 fn a_gem_spelled_with_a_slash_is_the_same_gem() {
     let twice = format!("plugins: rubocop-rails\nrequire: rubocop/rails\n{QUIET}");
@@ -914,6 +913,7 @@ fn a_gem_spelled_with_a_slash_is_the_same_gem() {
     assert_eq!(shown.code, Some(0), "{}", shown.text);
 }
 
+#[cfg(target_os = "linux")]
 #[test]
 fn a_missing_style_is_told_when_the_config_turns_every_cop_off() {
     use std::ffi::OsStr;

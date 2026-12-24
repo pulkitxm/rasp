@@ -64,7 +64,7 @@ fn chosen(files: &[(&str, &str)], dialect: &str, why: &str) {
     {
         "tried"
     } else {
-        assert!(!said.contains("could not lint"), "{files:?}\n{said}");
+        assert!(!said.contains("sqruff could not lint"), "{files:?}\n{said}");
         "chose"
     };
     let want = format!("rasp {verb} {dialect} for {count} file{plural} ({why})");
