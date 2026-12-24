@@ -75,6 +75,7 @@ pub(super) struct Named {
     pub(super) folders: Vec<String>,
     pub(super) runs_tasks: bool,
     pub(super) imports: Vec<String>,
+    pub(super) texts: HashSet<String>,
     pub(super) source: String,
     groups: Groups,
     values: Values,
@@ -204,6 +205,7 @@ pub(super) fn read(path: &Path, source: String) -> Named {
     });
     for _ in 0..MOST_PASSES {
         constants.0.imports.clear();
+        constants.0.texts.clear();
         constants.0.defined.clear();
         constants.visit_program(&parsed.program);
         let Named {
@@ -246,6 +248,13 @@ impl<'a> Visit<'a> for Uses {
         self.is_text = was_text;
     }
 
+    fn visit_call_expression(&mut self, it: &CallExpression<'a>) {
+        let was_text = self.is_text;
+        self.is_text &= !names_a_file(it);
+        walk::walk_call_expression(self, it);
+        self.is_text = was_text;
+    }
+
     fn visit_identifier_reference(&mut self, it: &oxc_ast::ast::IdentifierReference<'a>) {
         let uses = if self.is_text {
             &mut self.as_text
@@ -254,6 +263,15 @@ impl<'a> Visit<'a> for Uses {
         };
         _ = uses.insert(it.name.to_string());
     }
+}
+
+fn names_a_file(call: &CallExpression<'_>) -> bool {
+    let callee = dotted(&call.callee).unwrap_or_default();
+    let name = callee.rsplit('.').next().unwrap_or_default();
+    [READS_A_FILE, GLOBS, NAMES_OF_GLOB]
+        .iter()
+        .any(|names| names.contains(&name))
+        || callee.ends_with("file.read")
 }
 
 fn package_beside(path: &Path, source: &str) -> serde_json::Value {
@@ -349,9 +367,12 @@ impl<'a> Visit<'a> for Constants {
             && names
                 .clone()
                 .all(|name| self.0.uses.only_as_text(&name.name()));
-        if !holds_no_file {
-            self.0.imports.push(package.clone());
+        if holds_no_file && !self.0.imports.contains(&package) {
+            _ = self.0.texts.insert(package.clone());
+        } else {
+            _ = self.0.texts.remove(&package);
         }
+        self.0.imports.push(package.clone());
         for name in names.clone() {
             self.define(&name.name());
         }

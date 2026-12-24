@@ -455,3 +455,34 @@ fn an_import_that_a_config_uses_only_as_text_names_no_entry() {
         assert!(!text.contains("values.js"), "{settings}: {text}");
     }
 }
+
+#[test]
+fn a_module_used_only_as_text_still_names_the_files_it_works_on() {
+    let page = "{\"name\":\"s\",\"scripts\":{\"b\":\"vite build\"},\"devDependencies\":{\"vite\":\"6.0.0\",\"esbuild\":\"*\"}}";
+    for (settings, module) in [
+        (
+            "{ define: { v: values } }",
+            "import { build } from 'esbuild';\nawait build({ entryPoints: ['page.js'] });\nexport const values = '1';\n",
+        ),
+        (
+            "{ build: { rollupOptions: { output: { banner: readFileSync(values.licence, 'utf8') } } } }",
+            "export const values = { licence: './page.js' };\n",
+        ),
+        (
+            "{ build: { rollupOptions: { external: globSync(values.all) } } }",
+            "export const values = { all: './pag*.js' };\n",
+        ),
+    ] {
+        let config = format!(
+            "import {{ readFileSync, globSync }} from 'node:fs';\nimport {{ values }} from './values.js';\nexport default {settings};\n"
+        );
+        let files = [
+            ("vite.config.js", config.as_str()),
+            ("values.js", module),
+            ("page.js", "export {};\n"),
+        ];
+        let text = unused(page, &files).concat();
+        assert!(!text.contains("page.js"), "{settings}: {text}");
+        assert!(!text.contains("values.js"), "{settings}: {text}");
+    }
+}

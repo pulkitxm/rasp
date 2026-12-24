@@ -130,6 +130,7 @@ pub(super) fn named_by_script(script: &Path, root: &Path) -> Vec<PathBuf> {
 pub(super) struct Configs {
     pub(super) files: Vec<PathBuf>,
     contents: Vec<Named>,
+    texts: HashSet<PathBuf>,
     pub(super) packages: BTreeSet<String>,
     pub(super) tasks: Vec<PathBuf>,
     pub(super) is_complete: bool,
@@ -148,6 +149,7 @@ fn configs_after(config: &Path, first: Named) -> Configs {
     let mut configs = Configs {
         files: vec![config.to_path_buf()],
         contents: Vec::new(),
+        texts: HashSet::new(),
         packages: BTreeSet::new(),
         tasks: Vec::new(),
         is_complete: true,
@@ -198,11 +200,18 @@ fn configs_after(config: &Path, first: Named) -> Configs {
                 .filter(|found| is_script(found) && is_short(found))
                 .collect();
             configs.is_complete &= !found.is_empty();
+            let is_text = named.texts.contains(&import);
             for found in found {
+                if !is_text {
+                    _ = configs.texts.remove(&found);
+                }
                 if seen.contains(&found) {
                     continue;
                 }
                 if configs.files.len() < MOST_CONFIGS {
+                    if is_text {
+                        _ = configs.texts.insert(found.clone());
+                    }
                     _ = seen.insert(found.clone());
                     configs.files.push(found);
                 } else {
@@ -224,8 +233,11 @@ fn named_in(configs: Configs, root: &Path, patterns: bool, runs_tasks: bool) -> 
     let read = configs.files.iter().zip(&configs.contents);
     let named = read.enumerate().flat_map(|(at, (file, named))| {
         let is_imported = at > 0;
-        let counts =
-            |group: &&Group| !is_imported || group.is_entry || group.is_exported || runs_tasks;
+        let is_text = configs.texts.contains(file);
+        let counts = |group: &&Group| {
+            let is_named = group.is_entry || group.is_exported || runs_tasks;
+            !is_imported || (is_named && !(is_text && group.is_exported))
+        };
         let patterns_of = |group: &Group| {
             let is_task = runs_tasks && (group.is_exported || named.runs_tasks);
             group.is_globbed || (patterns && (!is_imported || group.is_entry || is_task))
