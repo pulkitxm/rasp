@@ -98,6 +98,13 @@ fn has_block(stmt: &Statement<'_>) -> bool {
     match stmt {
         Statement::AtRule(at_rule) => at_rule.block.is_some(),
         Statement::UnknownSassAtRule(at_rule) => at_rule.block.is_some(),
+        Statement::Declaration(declaration) => {
+            !declaration.name.is_custom_property()
+                && matches!(
+                    declaration.value.last(),
+                    Some(ComponentValue::SassNestingDeclaration(_))
+                )
+        }
         Statement::LessVariableDeclaration(declaration) => {
             matches!(declaration.value, ComponentValue::LessDetachedRuleset(_))
         }

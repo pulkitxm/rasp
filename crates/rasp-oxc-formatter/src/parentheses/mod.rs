@@ -46,7 +46,8 @@ mod ts_type;
 
 pub use expression::is_parenthesized_in_source;
 pub use ts_type::{
-    effective_parent, operand_needs_parentheses, suppressed_member_needs_parentheses,
+    effective_parent, is_arrow_function_return_type, operand_needs_parentheses,
+    suppressed_member_needs_parentheses,
 };
 
 use crate::formatter::JsFormatter;

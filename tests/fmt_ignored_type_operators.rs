@@ -49,15 +49,39 @@ const CASES: &[(&str, &str)] = &[
     ),
     (
         "type T = ((\n/* prettier-ignore */\n& (A)\n/* c\n */ )// d\n)[];\n",
-        "type T =\n  /* prettier-ignore */\n  (& (A)\n/* c\n */\n)[]; // d\n",
+        "type T =\n  /* prettier-ignore */\n  (& (A))[/* c\n */\n// d\n];\n",
     ),
     (
         "type T = (\n/* prettier-ignore */\n| A &   B\n/* c\n */ )[/* d */ \"a\"];\n",
-        "type T =\n  /* prettier-ignore */\n  (| A &   B\n/* c\n */\n)[/* d */ \"a\"];\n",
+        "type T =\n  /* prettier-ignore */\n  (| A &   B)[/* c\n */ /* d */ \"a\"];\n",
     ),
     (
         "type T = A | (\n// prettier-ignore\n|  A  &  B);\n",
         "type T =\n  | A\n  // prettier-ignore\n  | (|  A  &  B);\n",
+    ),
+    (
+        "type T = ((\n// prettier-ignore\nA  &  B) /* c1\n x */)[\"a\"];\n",
+        "type T = // prettier-ignore\n  (A  &  B)[/* c1\n x */ \"a\"];\n",
+    ),
+    (
+        "type T = ((\n// prettier-ignore\nA  &  B) /* c1\n x */)[];\n",
+        "type T = // prettier-ignore\n  (A  &  B)[/* c1\n x */];\n",
+    ),
+    (
+        "type T = ((\n// prettier-ignore\nA  |  B) /* c1\n x */)[][];\n",
+        "type T = // prettier-ignore\n  (A  |  B)[/* c1\n x */][];\n",
+    ),
+    (
+        "type T = (& ((\n// prettier-ignore\nA  &  B) // e\n /* f\n x */))[];\n",
+        "type T = // prettier-ignore\n  (A  &  B)[/* f\n x */]; // e\n",
+    ),
+    (
+        "type T = keyof (/* prettier-ignore */ A  &  B\n/* c1 */\n);\n",
+        "type T = keyof /* prettier-ignore */ (A  &  B);\n/* c1 */\n",
+    ),
+    (
+        "const f = (): (\n// prettier-ignore\n| (A)) => 1;\n",
+        "const f = (): // prettier-ignore\n(| (A)) => 1;\n",
     ),
 ];
 

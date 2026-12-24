@@ -4,7 +4,9 @@ use oxc_span::Span;
 
 use crate::{
     Format,
+    ast_nodes::AstNodes,
     formatter::{prelude::*, trivia::FormatTrailingComments},
+    parentheses::{effective_parent, is_arrow_function_return_type, operand_needs_parentheses},
     print::write_comments_before_closing_paren,
     utils::typecast::{format_leading_comments_and_open_paren, write_suppressed_cast_target},
     write,
@@ -27,25 +29,34 @@ pub fn write_suppressed_expression(
     needs_parentheses: bool,
     f: &mut JsFormatter<'_, '_>,
 ) {
-    write_suppressed(span, leading_comments_start, needs_parentheses, false, f);
+    write_suppressed(span, leading_comments_start, needs_parentheses, true, f);
 }
 
-/// [`write_suppressed_expression`] for a union or an intersection: an own-line comment before the `)` stays before it, too.
-/// Behind it, the comment would go to the end of the line, past the ones in the `[..]` of `(| A /* c */)[/* d */ "a"]`.
-pub fn write_suppressed_operand(
+/// [`write_suppressed_expression`] for a union or an intersection below `parent`.
+/// Before a `[`, the comments that `FormatBeforeSameLineToken` hides from the operand go behind the `[`,
+/// also the ones before the `)`.
+pub fn write_suppressed_operand<'a>(
     span: Span,
     leading_comments_start: u32,
-    needs_parentheses: bool,
-    f: &mut JsFormatter<'_, '_>,
+    parent: &AstNodes<'_, 'a>,
+    f: &mut JsFormatter<'_, 'a>,
 ) {
-    write_suppressed(span, leading_comments_start, needs_parentheses, true, f);
+    let sees_hidden_comments = !matches!(
+        effective_parent(parent),
+        AstNodes::TSArrayType(_) | AstNodes::TSIndexedAccessType(_)
+    );
+    // `(): | (A) => 1` is a function type to TypeScript
+    let needs_parentheses = operand_needs_parentheses(span, parent)
+        || (is_arrow_function_return_type(parent)
+            && f.source_text().text_for(&span).ends_with(')'));
+    write_suppressed(span, leading_comments_start, needs_parentheses, sees_hidden_comments, f);
 }
 
 fn write_suppressed(
     span: Span,
     leading_comments_start: u32,
     needs_parentheses: bool,
-    keeps_own_line_comments: bool,
+    sees_hidden_comments: bool,
     f: &mut JsFormatter<'_, '_>,
 ) {
     if write_suppressed_cast_target(span, f) {
@@ -61,13 +72,15 @@ fn write_suppressed(
         // type T = (A | B // prettier-ignore
         // ) & C;
         // ```
-        let previous_limit = f.context_mut().comments_mut().take_view_limit();
-        let run = write_comments_before_closing_paren(f, span.end);
-        f.context_mut().comments_mut().restore_view_limit(previous_limit);
-        if run.is_some_and(|run| {
-            run.last().is_some_and(Comment::is_line)
-                || (keeps_own_line_comments && run.iter().any(Comment::preceded_by_newline))
-        }) {
+        let run = if sees_hidden_comments {
+            let previous_limit = f.context_mut().comments_mut().take_view_limit();
+            let run = write_comments_before_closing_paren(f, span.end);
+            f.context_mut().comments_mut().restore_view_limit(previous_limit);
+            run
+        } else {
+            write_comments_before_closing_paren(f, span.end)
+        };
+        if run.and_then(<[_]>::last).is_some_and(Comment::is_line) {
             write!(f, [hard_line_break()]);
         }
         write!(f, ")");

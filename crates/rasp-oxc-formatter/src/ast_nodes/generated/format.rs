@@ -12,7 +12,7 @@ use crate::{
         JsFormatContext, JsFormatter, JsFormatterExt as _,
         trivia::{format_leading_comments, format_trailing_comments},
     },
-    parentheses::{NeedsParentheses, operand_needs_parentheses},
+    parentheses::NeedsParentheses,
     print::{FormatWrite, semicolon::write_suppressed_statement},
     utils::{
         called_function::write_called_function,
@@ -6117,12 +6117,7 @@ impl<'a> Format<'a, JsFormatContext<'a>> for AstNode<'_, 'a, TSUnionType<'a>> {
     fn fmt(&self, f: &mut JsFormatter<'_, 'a>) {
         let is_suppressed = f.comments().is_span_suppressed(self.span());
         if is_suppressed {
-            write_suppressed_operand(
-                self.span(),
-                self.leading_comments_start(),
-                operand_needs_parentheses(self.span(), self.parent()),
-                f,
-            );
+            write_suppressed_operand(self.span(), self.leading_comments_start(), self.parent(), f);
             self.format_trailing_comments(f);
             return;
         }
@@ -6163,12 +6158,7 @@ impl<'a> Format<'a, JsFormatContext<'a>> for AstNode<'_, 'a, TSIntersectionType<
         }
         let is_suppressed = f.comments().is_span_suppressed(self.span());
         if is_suppressed {
-            write_suppressed_operand(
-                self.span(),
-                self.leading_comments_start(),
-                operand_needs_parentheses(self.span(), self.parent()),
-                f,
-            );
+            write_suppressed_operand(self.span(), self.leading_comments_start(), self.parent(), f);
             self.format_trailing_comments(f);
             return;
         }

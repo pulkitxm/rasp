@@ -2104,7 +2104,7 @@ type Rows = // prettier-ignore
   (| Row & Named)[];
 ```
 
-For `| Row & Named` below a `prettier-ignore` comment in the parentheses, Prettier 3.10.3 drops the `|`. rasp prints the ignored type as written, and keeps the parentheses around it wherever the `|` or `&` needs them. The comments before the `)` then stay before it, where Prettier moves them behind the type.
+For `| Row & Named` below a `prettier-ignore` comment in the parentheses, Prettier 3.10.3 drops the `|`. rasp prints the ignored type as written, and keeps the parentheses around it wherever the `|` or `&` needs them.
 
 ## TypeScript: a comment of several lines at the end of `(X | null)[]` stays in the parentheses
 

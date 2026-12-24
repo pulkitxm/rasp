@@ -52,9 +52,7 @@ impl NeedsParentheses<'_> for AstNode<'_, '_, TSFunctionType<'_>> {
         // TSConstructorType does NOT need this — the `new` keyword is unambiguous.
         //
         // https://github.com/prettier/prettier/blob/812a4d0071270f61a7aa549d625b618be7e09d71/src/language-js/parentheses/needs-parentheses.js#L514-L525
-        if let AstNodes::TSTypeAnnotation(type_annotation) = parent
-            && matches!(type_annotation.parent(), AstNodes::ArrowFunctionExpression(_))
-        {
+        if is_arrow_function_return_type(parent) {
             return true;
         }
 
@@ -126,6 +124,14 @@ pub fn operand_needs_parentheses(span: Span, parent: &AstNodes<'_, '_>) -> bool 
         AstNodes::TSIntersectionType(intersection) => intersection.types.len() > 1,
         parent => operator_type_or_higher_needs_parens(span, parent),
     }
+}
+
+pub fn is_arrow_function_return_type(parent: &AstNodes<'_, '_>) -> bool {
+    matches!(
+        effective_parent(parent),
+        AstNodes::TSTypeAnnotation(annotation)
+            if matches!(annotation.parent(), AstNodes::ArrowFunctionExpression(_))
+    )
 }
 
 /// [`operand_needs_parentheses`] for a member of a union that prints as written.

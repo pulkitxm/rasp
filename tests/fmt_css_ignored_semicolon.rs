@@ -69,6 +69,11 @@ const CASES: &[(&str, &str, &str)] = &[
         ".a {\n  // prettier-ignore\n  @include  m{a:b} // c\n  ;\n}\n",
         ".a {\n  // prettier-ignore\n  @include  m{a:b} // c\n}\n",
     ),
+    (
+        "nested-properties.scss",
+        "// prettier-ignore\nfont:   {family:a} // c\n;\n// prettier-ignore\n$b:   2;\n",
+        "// prettier-ignore\nfont:   {family:a} // c\n// prettier-ignore\n$b:   2;\n",
+    ),
 ];
 
 fn format(folder: &Path) {
