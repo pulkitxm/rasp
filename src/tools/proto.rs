@@ -1,5 +1,4 @@
 use std::collections::{BTreeMap, BTreeSet, HashMap};
-use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 use std::process::Output;
 use std::sync::{LazyLock, OnceLock};
@@ -189,7 +188,7 @@ fn format_together(files: &[(&Path, &str)]) -> Result<HashMap<usize, String>> {
             &["format", "--write", "."].map(str::to_owned),
             None,
             Some(dir.path()),
-            Limits::per_batch(left.len()),
+            crate::child::Limits::per_batch(left.len()),
         )?;
         if output.status.success() {
             return left

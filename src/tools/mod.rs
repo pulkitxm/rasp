@@ -44,7 +44,6 @@ pub(crate) use self::shell::ShellFormat;
 pub(crate) use self::terraform::TerraformLint;
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
-use std::ffi::OsStr;
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode, Output};
@@ -193,7 +192,7 @@ pub(crate) fn run_tool(
 fn run_tool_with(
     tool: &'static managed::Tool,
     args: &[String],
-    settings: &[(&str, &OsStr)],
+    settings: &[(&str, &Path)],
     stdin: Option<&str>,
     cwd: Option<&Path>,
     limits: crate::child::Limits,
