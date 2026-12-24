@@ -624,7 +624,7 @@ fn corrected(report: &Path, texts: &mut Texts) -> Result<Corrected> {
 const CORRECTIONS: &str = include_str!("rubocop_corrections.rb");
 
 fn autocorrect(root: &Path, folder: &Path, files: &[PathBuf], fixed: &mut Fixed) -> Result<()> {
-    let dir = tempfile::tempdir()?;
+    let dir = crate::child::private_temp_folder()?;
     let script = dir.path().join("corrections.rb");
     let reports = dir.path().join("corrected");
     std::fs::write(&script, CORRECTIONS)?;

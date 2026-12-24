@@ -259,7 +259,7 @@ fn run_java(
 ) -> Result<Output> {
     let java = super::kotlin::java()
         .context("Java linting and the google-java-format jar need Java; install a JDK or set JAVA_HOME or RASP_JAVA")?;
-    let mut command = super::kotlin::jvm(java);
+    let mut command = super::kotlin::jvm(java, super::kotlin::Compiler::Quick);
     _ = command.args(args).current_dir(dir);
     crate::child::output(&mut command, stdin, limits)
         .with_context(|| format!("cannot run {}", java.display()))
@@ -332,7 +332,7 @@ pub(crate) fn format_identity(
     if format_on_jvm_runtime(options) {
         key.tool(&GOOGLE_JAVA_FORMAT_JAR)?;
         key.binary(super::kotlin::java()?)?;
-        key.env(&["JAVA_TOOL_OPTIONS", "JDK_JAVA_OPTIONS", "_JAVA_OPTIONS"]);
+        key.env(&super::kotlin::JVM_OPTIONS);
         Some(())
     } else {
         key.tool(&GOOGLE_JAVA_FORMAT)
@@ -392,12 +392,23 @@ fn format_styled(path: &Path, text: &str, options: &JavaFormat) -> Result<String
     Ok(String::from_utf8(output.stdout)?)
 }
 
+const NATIVE_FILES_PER_RUN: usize = 64;
+
+fn files_per_run(options: &JavaFormat) -> usize {
+    if format_on_jvm_runtime(options) {
+        usize::MAX
+    } else {
+        NATIVE_FILES_PER_RUN
+    }
+}
+
 pub(crate) fn format_all(
     files: &[(&Path, &str)],
     options: &JavaFormat,
 ) -> Result<Vec<Result<String>>> {
     super::format_groups(
         files,
+        files_per_run(options),
         |path| styled(path, options).and_then(|options| options.style),
         |files, style| {
             let options = JavaFormat {
@@ -616,8 +627,7 @@ fn run_chunks(
     chunks: &[Vec<String>],
     run: impl Fn(&[String]) -> Result<Linted> + Sync,
 ) -> Result<Linted> {
-    let cores = std::thread::available_parallelism().map_or(1, std::num::NonZero::get);
-    let runs = super::run_bounded(chunks.iter().collect(), cores, |sources| {
+    let runs = super::run_bounded(chunks.iter().collect(), super::cores(), |sources| {
         run_halves(tool, sources, &run)
     });
     let mut linted = Linted::default();

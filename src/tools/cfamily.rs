@@ -1,13 +1,11 @@
-use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::{Mutex, OnceLock, PoisonError};
-use std::time::UNIX_EPOCH;
 
 use anyhow::{Result, bail};
 
-use twox_hash::XxHash3_128;
-
+use super::include_stamps::Stamps;
 use super::managed::{Archive, Asset, Tool};
 use super::mirror::Mirror;
 use super::tool_key::Key;
@@ -271,7 +269,9 @@ pub(crate) fn lint(
     let failures = if results.enabled() {
         lint_cached(root, files, &base, &tail, &results, &merged)?
     } else {
-        bounded(files.iter().enumerate().collect(), |(at, file)| {
+        let mut all: Vec<(usize, &PathBuf)> = files.iter().enumerate().collect();
+        all.sort_by_cached_key(|(_, file)| largest_first(file));
+        bounded(all, |(at, file)| {
             let rel = crate::engine::relative(root, file);
             let run = tidy(root, &rel, &base, &tail, &[])?;
             merged.add(at, run.found);
@@ -288,6 +288,7 @@ pub(crate) fn lint(
             reason,
         })
         .collect();
+    linted.failed.sort_by(|a, b| a.path.cmp(&b.path));
     Ok(linted)
 }
 
@@ -351,6 +352,7 @@ fn lint_cached(
             )),
         }
     }
+    misses.sort_by_cached_key(|(_, rel, _)| largest_first(&root.join(rel)));
     let extra = ["--extra-arg=-H".to_owned(), "--extra-arg=-v".to_owned()];
     let failures = bounded(misses, |(at, rel, pending)| {
         let run = tidy(root, &rel, base, tail, &extra)?;
@@ -440,53 +442,6 @@ fn watched(stderr: &str, main: &Path) -> Option<(Vec<PathBuf>, Vec<PathBuf>)> {
             .filter_map(|dep| dep.parent().map(Path::to_path_buf)),
     );
     Some((deps, bases.into_iter().collect()))
-}
-
-#[derive(Default)]
-struct Stamps(Mutex<HashMap<PathBuf, Option<(u64, u128)>>>);
-
-impl Stamps {
-    fn digest(&self, deps: &[PathBuf], bases: &[PathBuf], missing: &[String]) -> String {
-        let mut memo = self.0.lock().unwrap_or_else(PoisonError::into_inner);
-        let mut hasher = XxHash3_128::new();
-        let mut visit = |path: &Path| {
-            let stamp = memo.get(path).copied().unwrap_or_else(|| {
-                let stamp = std::fs::metadata(path).ok().and_then(|meta| {
-                    let modified = meta.modified().ok()?.duration_since(UNIX_EPOCH).ok()?;
-                    Some((meta.len(), modified.as_nanos()))
-                });
-                _ = memo.insert(path.to_path_buf(), stamp);
-                stamp
-            });
-            match stamp {
-                Some((len, modified)) => {
-                    hasher.write(&[1]);
-                    hasher.write(&len.to_le_bytes());
-                    hasher.write(&modified.to_le_bytes());
-                }
-                None => hasher.write(&[0]),
-            }
-        };
-        for path in deps.iter().chain(bases) {
-            visit(path);
-        }
-        for dep in deps {
-            for base in bases {
-                let Ok(rest) = dep.strip_prefix(base) else {
-                    continue;
-                };
-                for shadow in bases {
-                    visit(&shadow.join(rest));
-                }
-            }
-        }
-        for name in missing {
-            for base in bases {
-                visit(&base.join(name));
-            }
-        }
-        format!("{:x}", hasher.finish_128())
-    }
 }
 
 struct Run {
@@ -584,6 +539,10 @@ fn tidy(root: &Path, rel: &str, base: &[String], tail: &[String], extra: &[Strin
         stderr,
         failure,
     })
+}
+
+fn largest_first(file: &Path) -> std::cmp::Reverse<u64> {
+    std::cmp::Reverse(std::fs::metadata(file).map_or(0, |meta| meta.len()))
 }
 
 fn bounded<T: Send, R: Send>(
@@ -850,6 +809,26 @@ mod tests {
             message: "suspicious".to_owned(),
             fixes: Vec::new(),
         }
+    }
+
+    #[test]
+    fn the_largest_file_is_linted_first() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut files: Vec<_> = [("a.c", 1), ("b.c", 300), ("c.c", 20)]
+            .into_iter()
+            .map(|(name, size)| {
+                let path = dir.path().join(name);
+                std::fs::write(&path, " ".repeat(size)).unwrap();
+                path
+            })
+            .collect();
+        files.sort_by_cached_key(|file| super::largest_first(file));
+        assert!(
+            files
+                .iter()
+                .map(|file| file.file_name().unwrap())
+                .eq(["b.c", "c.c", "a.c"])
+        );
     }
 
     #[test]

@@ -4,9 +4,11 @@ pub(crate) mod cfamily;
 mod checkstyle_compat;
 mod checkstyle_config;
 pub(crate) mod dart;
+mod dart_copies;
 mod dart_fix;
 mod docker;
 pub(crate) mod golang;
+mod include_stamps;
 pub(crate) mod java;
 pub(crate) mod kotlin;
 mod kotlin_tokens;
@@ -21,8 +23,12 @@ pub(crate) mod proto;
 pub(crate) mod relative;
 pub(crate) mod ruby;
 pub(crate) mod rust;
+pub(crate) mod rust_format;
 pub(crate) mod shell;
-mod shell_groups;
+mod shell_places;
+mod shell_sources;
+#[cfg_attr(not(target_os = "linux"), path = "shell_unstaged.rs")]
+mod shell_stage;
 #[cfg(feature = "sql")]
 mod sql;
 pub(crate) mod swift;
@@ -357,6 +363,7 @@ pub(crate) fn format(
 
 fn format_groups<K: Ord + Copy + Sync>(
     files: &[(&Path, &str)],
+    per_run: usize,
     group: impl Fn(&Path) -> Option<K>,
     format: impl Fn(&[(&Path, &str)], K) -> Result<Vec<Result<String>>> + Sync,
 ) -> Result<Vec<Result<String>>> {
@@ -379,7 +386,7 @@ fn format_groups<K: Ord + Copy + Sync>(
         let parts: Vec<Vec<usize>> = large
             .into_iter()
             .map(|at| vec![at])
-            .chain((!small.is_empty()).then_some(small))
+            .chain(small.chunks(per_run.max(1)).map(<[usize]>::to_vec))
             .collect();
         let cores = std::thread::available_parallelism().map_or(1, std::num::NonZero::get);
         let runs = run_bounded(parts, cores, |members| {
@@ -421,7 +428,7 @@ fn format_halves(
     Ok(results)
 }
 
-pub(crate) const BATCHED: [Formatter; 8] = [
+pub(crate) const BATCHED: [Formatter; 9] = [
     Formatter::Shfmt,
     Formatter::Mago,
     Formatter::Ktlint,
@@ -430,6 +437,7 @@ pub(crate) const BATCHED: [Formatter; 8] = [
     Formatter::Terraform,
     Formatter::Buf,
     Formatter::Dart,
+    Formatter::Rustfmt,
 ];
 
 pub(crate) fn format_all(
@@ -453,6 +461,7 @@ pub(crate) fn format_all(
         Formatter::Terraform => terraform::format_all(files),
         Formatter::Buf => unsettled(proto::format_all(files)),
         Formatter::Dart => unsettled(dart::format_all(files)),
+        Formatter::Rustfmt => unsettled(rust_format::format_all(files)),
         _ => files
             .iter()
             .map(|(path, text)| format(formatter, path, text, config).map(Formatted::from))
@@ -633,7 +642,10 @@ fn collect(
     }
     let engines: Vec<Linter> = work.iter().map(|(linter, _, _)| *linter).collect();
     let results = run_bounded(work, jobs, |(linter, files, track)| {
-        run_linter(linter, root, config, &files, options, track)
+        let timer = crate::timings::Timer::start();
+        let linted = run_linter(linter, root, config, &files, options, track);
+        timer.engine(linter.tool(), files.len());
+        linted
     });
     for (linter, result) in engines.into_iter().zip(results) {
         match result {
@@ -758,6 +770,13 @@ where
     done.into_iter().map(|(_, result)| result).collect()
 }
 
+fn why_stopped(error: anyhow::Error) -> Result<String> {
+    Ok(match error.downcast::<Crashed>() {
+        Ok(crashed) => crashed.0,
+        Err(error) => error.downcast::<crate::child::Stopped>()?.to_string(),
+    })
+}
+
 fn lint_batches(
     tool: &'static str,
     root: &Path,
@@ -804,10 +823,7 @@ fn lint_parts(
         Ok(found) => return Ok(lint_cache::Linted::from(found)),
         Err(error) => error,
     };
-    let reason = match error.downcast::<Crashed>() {
-        Ok(crashed) => crashed.0,
-        Err(error) => error.downcast::<crate::child::Stopped>()?.to_string(),
-    };
+    let reason = why_stopped(error)?;
     let mut linted = lint_cache::Linted::from(Vec::new());
     if let [rel] = rels {
         linted.failed.push(FileFailure {

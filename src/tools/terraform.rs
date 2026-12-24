@@ -147,7 +147,7 @@ pub(crate) fn format_all(files: &[Source<'_>]) -> Results<Formatted> {
 }
 
 fn format_together(files: &[Source<'_>]) -> Result<Option<Results<Formatted>>> {
-    let dir = tempfile::tempdir()?;
+    let dir = crate::child::private_temp_folder()?;
     let name = |index: usize| format!("{index}.tf");
     for (index, (_, text)) in files.iter().enumerate() {
         std::fs::write(dir.path().join(name(index)), text)?;

@@ -25,8 +25,12 @@ fn policy(linter: Linter) -> Option<Policy> {
         Linter::Shellcheck => Some(Policy {
             tools: vec![&shell::SHELLCHECK],
             java: false,
-            configs: &[".shellcheckrc", "shellcheckrc"],
-            home_configs: &[".shellcheckrc", ".config/shellcheckrc"],
+            configs: &[".shellcheckrc", "shellcheckrc", ".editorconfig"],
+            home_configs: &[
+                ".shellcheckrc",
+                ".config/shellcheckrc",
+                ".config/editorconfig.ini",
+            ],
             env_prefixes: &["SHELLCHECK_"],
             whole_run: true,
         }),
@@ -276,7 +280,7 @@ fn namespace(
 fn reads_outside_inputs(path: &Path, bytes: &[u8]) -> bool {
     path.file_name()
         .and_then(|name| name.to_str())
-        .is_some_and(|name| name.ends_with("shellcheckrc"))
+        .is_some_and(|name| name.ends_with("shellcheckrc") || name.contains("editorconfig"))
         && String::from_utf8_lossy(bytes).contains("external-sources")
 }
 

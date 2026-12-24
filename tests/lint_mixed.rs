@@ -214,11 +214,12 @@ fn engine_results_do_not_depend_on_lint_jobs() {
         stdout.contains("no-debugger"),
         "oxlint ran: {stdout}{stderr}"
     );
-    for name in ["hadolint", "shellcheck", "actionlint"] {
-        assert!(
-            stderr.contains(&format!("warning: {name} could not run")),
-            "{name}: {stderr}"
-        );
+    for warning in [
+        "hadolint could not run",
+        "shellcheck could not lint run.sh: shellcheck is broken",
+        "actionlint could not run",
+    ] {
+        assert!(stderr.contains(&format!("warning: {warning}")), "{stderr}");
     }
     let parallel = lint("3");
     let lines = |text: &str| {

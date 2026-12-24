@@ -103,7 +103,7 @@ fn lower_bound(constraint: &str) -> Option<String> {
     Some(format!("{major}.{minor}"))
 }
 
-fn language_version(path: &Path) -> Option<String> {
+pub(super) fn language_version(path: &Path) -> Option<String> {
     let path = std::path::absolute(path).ok()?;
     let resolved = |dir: &Path| dir.join(".dart_tool/package_config.json").is_file();
     if path.ancestors().skip(1).any(resolved) {
@@ -138,9 +138,9 @@ pub(crate) fn format(path: &Path, text: &str) -> Result<String> {
     Ok(String::from_utf8(output.stdout)?)
 }
 
-const BATCH: usize = 64;
+pub(super) const BATCH: usize = 64;
 
-type Source<'a> = (&'a Path, &'a str);
+pub(super) type Source<'a> = (&'a Path, &'a str);
 
 pub(crate) fn format_all(files: &[Source<'_>]) -> Vec<Result<String>> {
     let unchanged =
@@ -167,11 +167,17 @@ pub(crate) fn format_all(files: &[Source<'_>]) -> Vec<Result<String>> {
         .into_par_iter()
         .flat_map_iter(|(version, chunk)| together(version, chunk))
         .collect();
+    let elsewhere = files.iter().copied().enumerate();
+    let elsewhere = elsewhere.filter(|(_, source)| shared && !unchanged(source));
+    let copied = super::dart_copies::format_all(elsewhere.collect());
     files
         .par_iter()
-        .map(|source| match formatted.get(source.0) {
+        .enumerate()
+        .map(|(at, source)| match formatted.get(source.0) {
             Some(formatted) if unchanged(source) => Ok(formatted.clone()),
-            _ => format(source.0, source.1),
+            _ => copied
+                .get(&at)
+                .map_or_else(|| format(source.0, source.1), |text| Ok(text.clone())),
         })
         .collect()
 }
@@ -182,7 +188,7 @@ struct Formatted {
     source: String,
 }
 
-fn together(version: Option<&str>, files: &[&Path]) -> Vec<(PathBuf, String)> {
+pub(super) fn together(version: Option<&str>, files: &[&Path]) -> Vec<(PathBuf, String)> {
     let [first, _, ..] = files else {
         return Vec::new();
     };

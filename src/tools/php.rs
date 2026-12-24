@@ -612,7 +612,7 @@ fn unparsed(offers: &[Corrected]) -> Result<BTreeSet<usize>> {
     if offers.is_empty() {
         return Ok(BTreeSet::new());
     }
-    let dir = tempfile::tempdir()?;
+    let dir = crate::child::private_temp_folder()?;
     for (index, fix) in offers.iter().enumerate() {
         std::fs::write(dir.path().join(format!("{index}.php")), &fix.after)?;
     }

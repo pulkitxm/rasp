@@ -178,6 +178,9 @@ sql = ["dep:sqruff-lib", "dep:sqruff-lib-core", "dep:hashbrown", "dep:log"]
 nix = { version = "0.32", default-features = false, features = ["user", "hostname", "signal", "process", "fs"] }
 signal-hook = "0.4"
 
+[target.'cfg(target_os = "linux")'.dependencies]
+landlock = "0.4"
+
 [target.'cfg(windows)'.dependencies]
 process-wrap = { version = "11.1", default-features = false, features = ["std", "job-object"] }
 win32job = "2.1"

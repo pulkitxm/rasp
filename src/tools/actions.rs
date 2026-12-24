@@ -6,7 +6,7 @@ use serde_yaml_ng::Value;
 
 use super::lint_cache::Linted;
 use super::managed::{Archive, Asset, Tool};
-use super::{FileFailure, Found, run_bounded, run_tool, shell};
+use super::{FileFailure, Found, run_bounded, shell};
 use crate::diagnostic::Severity;
 
 pub(crate) static ACTIONLINT: Tool = Tool {
@@ -79,7 +79,14 @@ pub(crate) fn lint(root: &Path, files: &[PathBuf]) -> Result<Linted> {
         .collect();
     let long: Vec<bool> = files.iter().map(|file| has_long_script(file)).collect();
     let runs = run_bounded(rels.iter().zip(&long).collect(), cores, |(rel, long)| {
-        lint_one(root, rel, (!long).then_some(shellcheck.as_path()))
+        let stopped = match lint_one(root, rel, (!long).then_some(shellcheck.as_path()), None) {
+            Ok(found) => return Ok((found, None)),
+            Err(error) => error.downcast::<crate::child::Stopped>()?,
+        };
+        if *long {
+            return Ok((Vec::new(), Some(stopped.to_string())));
+        }
+        Ok(lint_again(root, rel, &shellcheck, &stopped))
     });
     let mut linted = Linted::from(Vec::new());
     for (rel, _) in rels.iter().zip(&long).filter(|(_, long)| **long) {
@@ -92,18 +99,43 @@ pub(crate) fn lint(root: &Path, files: &[PathBuf]) -> Result<Linted> {
     }
     for (rel, run) in rels.iter().zip(runs) {
         match run.map_err(|_| anyhow::anyhow!("actionlint panicked"))? {
-            Ok(found) => linted.found.extend(found),
-            Err(error) => {
-                let stopped = error.downcast::<crate::child::Stopped>()?;
-                linted.failed.push(FileFailure {
+            Ok((found, stopped)) => {
+                linted.found.extend(found);
+                linted.failed.extend(stopped.map(|reason| FileFailure {
                     tool: ACTIONLINT.name,
                     path: rel.clone(),
-                    reason: stopped.to_string(),
-                });
+                    reason,
+                }));
             }
+            Err(error) => return Err(error),
         }
     }
     Ok(linted)
+}
+
+fn lint_again(
+    root: &Path,
+    rel: &str,
+    shellcheck: &Path,
+    stopped: &crate::child::Stopped,
+) -> (Vec<Found>, Option<String>) {
+    let mut options = std::env::var_os("SHELLCHECK_OPTS").unwrap_or_default();
+    options.push(" --extended-analysis=false");
+    if let Ok(mut found) = lint_one(root, rel, Some(shellcheck), Some(Path::new(&options))) {
+        found.retain(|found| !shell::is_guess(&found.message));
+        let reason = format!(
+            "{stopped} while ShellCheck followed the data flow of its scripts, so only the rules that work without it ran on them; {} were left out",
+            shell::LEFT_OUT
+        );
+        return (found, Some(reason));
+    }
+    lint_one(root, rel, None, None).map_or_else(
+        |_| (Vec::new(), Some(stopped.to_string())),
+        |found| {
+            let reason = format!("{stopped}, so the file was linted without ShellCheck");
+            (found, Some(reason))
+        },
+    )
 }
 
 const LONGEST_SCRIPT: usize = 65_000;
@@ -141,7 +173,12 @@ fn is_checked_shell(shell: &str) -> bool {
     matches!(shell.split(' ').next(), Some("sh" | "bash"))
 }
 
-fn lint_one(root: &Path, rel: &str, shellcheck: Option<&Path>) -> Result<Vec<Found>> {
+fn lint_one(
+    root: &Path,
+    rel: &str,
+    shellcheck: Option<&Path>,
+    shellcheck_options: Option<&Path>,
+) -> Result<Vec<Found>> {
     let args = vec![
         "-format={{json .}}".to_owned(),
         "-no-color".to_owned(),
@@ -151,9 +188,11 @@ fn lint_one(root: &Path, rel: &str, shellcheck: Option<&Path>) -> Result<Vec<Fou
         ),
         rel.to_owned(),
     ];
-    let output = run_tool(
+    let settings = shellcheck_options.map(|options| ("SHELLCHECK_OPTS", options));
+    let output = super::run_tool_with(
         &ACTIONLINT,
         &args,
+        settings.as_slice(),
         None,
         Some(root),
         crate::child::Limits::per_file(1),
