@@ -1824,14 +1824,16 @@ fn is_moved(entry: &SitePage, image: &ElementRef<'_>) -> bool {
 }
 
 fn swaps_source(entry: &SitePage, image: &ElementRef<'_>) -> bool {
-    acts_on(entry, image, "swaps", |script| {
-        swaps(script) || may_swap(script)
-    }) || entry.recall("swaps beside", || {
-        entry
-            .scripts
-            .iter()
-            .any(|script| swaps(script) && points_at_any(script))
-    })
+    attributes(image).any(|(name, _)| name.ends_with(":src") || name.ends_with(":srcset"))
+        || acts_on(entry, image, "swaps", |script| {
+            swaps(script) || may_swap(script)
+        })
+        || entry.recall("swaps beside", || {
+            entry
+                .scripts
+                .iter()
+                .any(|script| swaps(script) && points_at_any(script))
+        })
 }
 
 fn swaps(script: &Script) -> bool {
@@ -1839,8 +1841,8 @@ fn swaps(script: &Script) -> bool {
     script.matches(
         &SWAPS,
         concat!(
-            r#"(?:\[|(?:setAttribute|[^e])\()\s*["'`](?i:src(?:set)?)["'`]|\.src(?:set)?\s*(?:=[^=]|=$|(?:\|\||&&|\?\?|\+)=)"#,
-            r"|\bbody\.innerHTML\s*=[^=;\n]*\.(?:replace(?:All)?|split)\(",
+            r#"(?:\[|(?:(?:set|create)Attribute|AttributeNode|[^e])\()\s*["'`](?i:src(?:set)?)["'`]|\.src(?:set)?\s*(?:=[^=]|=$|(?:\|\||&&|\?\?|\+)=)"#,
+            r"|\.style\.content\s*=[^=]|\bbody\.innerHTML\s*=[^=;\n]*\.(?:replace(?:All)?|split)\(",
             r#"|\b(?:set|setAttributeNS|attr|prop)\(.{0,200}?,\s*["'`]src(?:set)?["'`]\s*,|\battributes\.src(?:set)?\b|=\s*["'`]src(?:set)?["'`]"#,
             r"|\.(?:attr|prop)\(\s*\{[^}]*\bsrc(?:set)?\b",
             r"|(?s)\bassign\(.*\bsrc(?:set)?\s*[:,}]",

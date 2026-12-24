@@ -4837,6 +4837,15 @@ fn a_script_that_finds_the_image_by_an_attribute_needs_a_yes() {
             false,
         ),
         ("id=\"big\"", "open(big.getAttribute(\"src\"))", true),
+        ("id=\"big\"", "if(big.hasAttribute(\"src\"))go()", true),
+        ("id=\"big\"", "big.getAttributeNode(\"src\").value=u", false),
+        (
+            "id=\"big\"",
+            "big.setAttributeNode(document.createAttribute(\"src\"))",
+            false,
+        ),
+        ("id=\"big\"", "big.style.content=u", false),
+        (":src=\"now\"", "start()", false),
         (
             "data-main",
             "document.querySelector(\"[data-other]\").src=u",
