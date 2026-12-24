@@ -21,23 +21,36 @@ pub(super) fn indented_as_if_split(
     let mut added = HashSet::new();
     let mut view = file.clone();
     let mut last = Vec::new();
+    let mut later_breaks = Vec::new();
     for _ in 0..MOST_ROUNDS {
         view = breaks.add_to(&view, tables, &mut added);
         last = judge(&view);
         breaks = Breaks::of(&last);
+        let (asked, others) = last.into_iter().partition(asks_for_other_lines);
+        last = others;
+        later_breaks.extend::<Vec<_>>(asked);
         if breaks.places.is_empty() {
             break;
         }
     }
-    results.retain(asks_for_other_lines);
-    results.extend(last.into_iter().filter(|result| {
+    let is_in_the_file = |result: &LintResult| {
         let anchors = result.fixes.iter().map(LintFix::anchor);
-        !asks_for_other_lines(result)
-            && !anchors
-                .chain(&result.anchor)
-                .any(|anchor| added.contains(&anchor.id()))
+        !anchors
+            .chain(&result.anchor)
+            .any(|anchor| added.contains(&anchor.id()))
+    };
+    results.retain(asks_for_other_lines);
+    results.extend(last.into_iter().filter(is_in_the_file));
+    let mut reported: HashSet<_> = results.iter().filter_map(line_of).collect();
+    results.extend(later_breaks.into_iter().filter(|result| {
+        is_in_the_file(result) && line_of(result).is_some_and(|line| reported.insert(line))
     }));
     results
+}
+
+fn line_of(result: &LintResult) -> Option<usize> {
+    let place = result.anchor.as_ref()?.get_position_marker()?;
+    Some(place.source_position().0)
 }
 
 fn asks_for_other_lines(result: &LintResult) -> bool {

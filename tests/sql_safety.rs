@@ -1618,6 +1618,28 @@ fn only_the_missing_line_break_is_reported_and_not_the_lines_after_it() {
 }
 
 #[test]
+fn every_line_that_misses_a_line_break_is_reported() {
+    let text = "SELECT\n    a,\n    sum(CASE WHEN b = 'x'\n      THEN c\n        ELSE NULL END)\n    d\nFROM t\n";
+    let dir = project(&[
+        (".sqruff", "[sqruff]\ndialect = postgres\nrules = LT02\n"),
+        ("a.sql", text),
+    ]);
+    let output = shown(&rasp(
+        dir.path(),
+        &["lint", "--output-format", "concise", "a.sql"],
+    ));
+    for line in 3..=6 {
+        let place = format!("a.sql:{line}:");
+        assert_eq!(output.matches(&place).count(), 1, "{output}");
+    }
+    assert!(output.contains("before \"END\""), "{output}");
+    let fixed = "SELECT\n    a,\n    sum(CASE\n        WHEN b = 'x'\n            THEN c\n        ELSE NULL\n    END)\n        d\nFROM t\n";
+    rasp(dir.path(), &["lint", "--fix"]);
+    let made = std::fs::read_to_string(dir.path().join("a.sql")).unwrap();
+    assert_eq!(made, fixed);
+}
+
+#[test]
 fn a_line_without_a_place_for_its_break_does_not_end_the_run() {
     let text = "WITH all_sales(SELECT(SELECT(())      FROM(((store_sales\nJOIN(\"i_item_sk\"))JOIN(\"ws_sold_date_sk\"))JOIN web_returns ON(\"wr_order_number\")AND(\"ws_item_sk\"))()))SELECT";
     let dir = project(&[
