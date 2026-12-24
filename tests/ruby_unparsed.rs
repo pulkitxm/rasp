@@ -79,7 +79,7 @@ fn a_ruby_file_that_does_not_parse_is_named_and_fails_the_run() {
             assert_eq!(left, source, "{name}");
         }
         assert!(
-            text.contains("failed def.rb  Error: line 2: unexpected token"),
+            text.contains("failed def.rb  Error: line 2: unexpected token $end (read as Ruby "),
             "{text}"
         );
         assert!(!text.contains("failed fine.rb"), "{args:?}: {text}");

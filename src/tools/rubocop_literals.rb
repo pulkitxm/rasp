@@ -45,7 +45,9 @@ module SourceOnly
       unless source.valid_syntax?
         problem = source.diagnostics.find { |found| %i[error fatal].include?(found.level) }
         place = "line #{problem.location.line}: #{problem.message}" if problem
-        SourceOnly.unparsed ||= place || source.parser_error&.message || 'the file does not parse'
+        problem = place || source.parser_error&.message || 'the file does not parse'
+        SourceOnly.unparsed ||= "#{problem} (read as Ruby #{source.ruby_version}, " \
+                                'set by `TargetRubyVersion` of `AllCops`)'
       end
       super
     end
