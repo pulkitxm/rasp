@@ -309,18 +309,16 @@ fn comments_inside_parentheses<'a>(
 ) -> &'a [Comment] {
     let end = union.span().end;
     let comments = f.context().comments();
-    let before_paren = comments.comments_before(last_closing_paren(union, f));
-    if before_paren.is_empty() {
-        return &[];
-    }
+    let up_to = |token| {
+        let left_by_members = comments.comments_before(end).len();
+        let behind = comments.comments_before_character(end, token);
+        &comments.unprinted_comments()[..left_by_members + behind.len()]
+    };
     let inside = match effective_parent(parent) {
         AstNodes::TSUnionType(_) | AstNodes::TSIntersectionType(_) => return &[],
-        AstNodes::TSArrayType(_) | AstNodes::TSIndexedAccessType(_) => {
-            let left_by_members = comments.comments_before(end).len();
-            let behind = comments.comments_before_character(end, b'[');
-            &comments.unprinted_comments()[..left_by_members + behind.len()]
-        }
-        _ => before_paren,
+        AstNodes::TSArrayType(_) | AstNodes::TSIndexedAccessType(_) => up_to(b'['),
+        AstNodes::TSOptionalType(_) => up_to(b'?'),
+        _ => comments.comments_before(last_closing_paren(union, f)),
     };
     if inside.iter().any(|comment| comments.is_suppression_comment(comment)) {
         return &[];
@@ -606,7 +604,7 @@ pub fn comment_hoist(
     match effective_parent(union.parent()) {
         AstNodes::TSUnionType(parent) => member_comment_hoist(&parent.types, union.span),
         AstNodes::TSIntersectionType(_) => CommentHoist::LineEnding,
-        _ if hugs_by_its_members(union, f) => CommentHoist::LineEnding,
+        _ if hugs_by_its_members(union, f) => CommentHoist::FirstMember,
         _ => CommentHoist::Nothing,
     }
 }

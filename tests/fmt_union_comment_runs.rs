@@ -111,3 +111,18 @@ fn comments_on_their_own_line_in_a_nested_member_stay_in_the_parentheses() {
         "type T = (\n  A | (B | (C | D))\n  /* b */\n  /* c */\n  /* d */\n)[\"x\"];\n",
     );
 }
+
+#[test]
+fn a_comment_beside_the_parentheses_of_a_union_goes_inside() {
+    for source in [
+        "type T = (A | B) /* c */ [];\n",
+        "type T = (A | B) /* c */ [\"a\"];\n",
+        "type T = [(A | B) /* c */ ?];\n",
+        "type T = keyof /* c */ (A | B);\n",
+        "type T = keyof // c\n (A | B);\n",
+        "type T = ( // @ts-ignore\n((number | string)))[\"toString\"];\n",
+        "let x: readonly ( // c\n A | null ) [];\n",
+    ] {
+        assert_matches_prettier("input.ts", source);
+    }
+}

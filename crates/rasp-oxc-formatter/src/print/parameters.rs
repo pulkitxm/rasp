@@ -90,7 +90,7 @@ impl<'a> FormatWrite<'a> for AstNode<'_, 'a, FormalParameters<'a>> {
             let kept = &comments[..kept_len];
             // Behind the return type they would go behind a comment there too
             let leads_return_type = !self.has_parameter()
-                && kept.iter().all(|comment| comment.is_block())
+                && kept.iter().all(Comment::is_block)
                 && matches!(self.parent(), AstNodes::Function(function)
                 if function.return_type.is_some()
                     && function.body.is_some()

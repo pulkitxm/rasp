@@ -383,8 +383,8 @@ pub fn format_leading_comments_and_open_paren(
 /// and leaves the rest pending for the node's own leading-comments pass.
 ///
 /// Outside are:
-/// - inline comments that preceded the node's source `(`
-///   inline comments keep their source side (`X & /* outside */ (/* inside */ A | B)`)
+/// - inline comments that preceded the node's source `(`, in front of a member of a union or an intersection
+///   they keep their source side (`X & /* outside */ (/* inside */ A | B)`)
 /// - own-line comments of a member of a union or an intersection and of `X | null`, even from inside the source parentheses, and the inline ones between them (`CommentHoist`)
 ///   they stay own-line ABOVE the paren, or the paren line would end in a line comment and force a layout the source never had
 ///   ```ts
@@ -403,9 +403,7 @@ pub fn format_leading_comments_and_open_paren(
 /// When no gap contains a `(`, the paren precedes every pending comment.
 /// Comment bodies are never scanned (a `(` inside a comment cannot false-positive: gaps run between comment bounds).
 ///
-/// NOTE: Prettier normalizes `keyof /* c */ (A | B)` to `keyof (/* c */ A | B)`
-/// while keeping the same comment outside in array/indexed-access positions;
-/// one source-side rule instead of emulating that inconsistency (Known divergence, layout-only).
+/// Where `comment_hoist` is `Nothing`, all of them go inside: `keyof /* c */ (A | B)` -> `keyof (/* c */ A | B)`.
 ///
 /// NOTE: The own-line hoist can detach a next-line directive (`@ts-expect-error`, ...) written inside the parens:
 /// when the node expands, the added `(` takes the directive's former target line.
@@ -430,15 +428,16 @@ pub fn format_outer_leading_comments_and_open_paren(
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum CommentHoist {
     Nothing,
-    /// Up to the last one that ends its line or spans several: a member of an intersection and `X | null`
+    /// Up to the last one that ends its line or spans several: a member of an intersection
     LineEnding,
-    /// The same for the first member of a union, also when the first one stands behind the `(`
+    /// The same for the first member of a union and `X | null`, also when the first one stands behind the `(`
     FirstMember,
     /// Up to the end of the line of the last one that starts or ends a line: a later member of a union
     OwnLine,
 }
 
 /// How many of a node's leading comments (in source order, up to `start`) print outside its kept parentheses:
+/// - none for `CommentHoist::Nothing`
 /// - up to the last one with a `(` after it
 /// - further, up to the last one that `hoist` moves, when the first one after that `(` starts its line or spans several
 /// - all but the first member's (`trailing_inline_len`), when no `(` follows any of them and an inline comment precedes them
@@ -448,6 +447,9 @@ pub fn outer_leading_comments_len(
     hoist: CommentHoist,
     f: &JsFormatter<'_, '_>,
 ) -> usize {
+    if hoist == CommentHoist::Nothing {
+        return 0;
+    }
     let mut outside_len = 0;
     for (index, comment) in leading.iter().enumerate() {
         let gap_end = leading.get(index + 1).map_or(start, |next| next.span.start);

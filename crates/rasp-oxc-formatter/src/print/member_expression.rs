@@ -55,10 +55,7 @@ fn write_boundary_after_object(object: Span, f: &mut JsFormatter<'_, '_>) {
 fn keeps_comments_before_operator(property_start: u32, f: &JsFormatter<'_, '_>) -> bool {
     let comments = f.comments();
     comments.has_leading_own_line_comment(property_start)
-        || comments
-            .comments_before(property_start)
-            .iter()
-            .any(|comment| comment.is_multiline_block())
+        || comments.comments_before(property_start).iter().any(Comment::is_multiline_block)
 }
 
 /// Writes `a.b` or `a.#b`.
