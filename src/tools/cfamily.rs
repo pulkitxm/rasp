@@ -363,7 +363,7 @@ fn lint_cached(
             merged.add(at, run.found);
             return Ok(Some((rel, reason)));
         }
-        let pending = pending.filter(|_| run.main == rel);
+        let pending = pending.filter(|_| run.main == rel && !tidy.lacks_cuda(&rel));
         let found = match (pending, watched(&run.stderr, &root.join(&run.main))) {
             (Some(pending), Some((deps, bases))) => {
                 let missing: Vec<String> = run
@@ -678,7 +678,7 @@ impl Tidy<'_> {
                 format!("--checks={checks}")
             });
         }
-        if self.no_cuda.load(Ordering::Relaxed) && is_cuda(rel) {
+        if self.lacks_cuda(rel) {
             args.extend(NO_CUDA.map(str::to_owned));
         }
         if let Some(overlay) = self.views.overlay() {
@@ -696,6 +696,10 @@ impl Tidy<'_> {
             }
         }
         args
+    }
+
+    fn lacks_cuda(&self, rel: &str) -> bool {
+        self.no_cuda.load(Ordering::Relaxed) && is_cuda(rel)
     }
 
     fn run(

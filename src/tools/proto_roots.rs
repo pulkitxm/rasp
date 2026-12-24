@@ -370,6 +370,10 @@ impl Roots {
         crate::engine::relative(&self.root, file)
     }
 
+    pub(super) fn every(&self) -> impl Iterator<Item = &PathBuf> {
+        self.files().values().flatten()
+    }
+
     fn files(&self) -> &BTreeMap<String, Vec<PathBuf>> {
         self.files.get_or_init(|| {
             let mut files: BTreeMap<String, Vec<PathBuf>> = BTreeMap::new();
@@ -396,7 +400,7 @@ impl Roots {
     }
 
     fn sources(&self) -> Sources {
-        let files: Vec<&PathBuf> = self.files().values().flatten().collect();
+        let files: Vec<&PathBuf> = self.every().collect();
         let read: Vec<Arc<Source>> = files.par_iter().map(|file| self.read(file)).collect();
         let mut counts: BTreeMap<String, usize> = BTreeMap::new();
         for import in read.iter().flat_map(|source| &source.imports) {

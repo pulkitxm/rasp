@@ -275,9 +275,34 @@ pub(crate) fn lint(root: &Path, files: &[PathBuf]) -> Result<Linted> {
 
 type Outcome<T> = std::result::Result<T, String>;
 
+const LONGEST: usize = 24_000;
+
+fn selection(dir: &Path, only: &[String], longest: usize) -> Vec<String> {
+    let long: usize = only.iter().map(|file| file.len() + "--path= ".len()).sum();
+    if long <= longest {
+        return only.to_vec();
+    }
+    let chosen: BTreeSet<PathBuf> = only.iter().map(|file| dir.join(file)).collect();
+    let left_out = proto_roots::every(dir);
+    let mixed: BTreeSet<&Path> = left_out
+        .difference(&chosen)
+        .flat_map(|file| file.ancestors().skip(1))
+        .chain([dir])
+        .collect();
+    let whole = |file: &PathBuf| {
+        let folders = file.ancestors().take_while(|folder| *folder != dir);
+        folders
+            .take_while(|folder| !mixed.contains(folder))
+            .last()
+            .map(|folder| crate::engine::relative(dir, folder))
+    };
+    let paths: BTreeSet<String> = chosen.iter().filter_map(whole).collect();
+    paths.into_iter().collect()
+}
+
 fn annotate(dir: &Path, only: &[String], files: usize) -> Result<Outcome<Vec<Annotation>>> {
     let mut args = vec!["lint".to_owned(), "--error-format=json".to_owned()];
-    args.extend(only.iter().map(|file| {
+    args.extend(selection(dir, only, LONGEST).iter().map(|file| {
         if file.contains([',', '"']) {
             format!("--path=\"{}\"", file.replace('"', "\"\""))
         } else {
@@ -679,13 +704,11 @@ impl Checked<'_> {
         let (root, dir) = (self.root, &module.dir);
         let in_module = |file: &String| crate::engine::relative(dir, &root.join(file));
         let in_project = |file: &str| crate::engine::relative(root, &dir.join(file));
-        let files: Vec<String> = if apart {
-            let partners = self.roots.partners(root, dir, wanted);
-            let relative = |path: &PathBuf| crate::engine::relative(dir, path);
-            partners.iter().map(relative).collect()
-        } else {
-            wanted.iter().map(in_module).collect()
-        };
+        let partners = self.roots.partners(root, dir, wanted);
+        let files: Vec<String> = partners
+            .iter()
+            .map(|path| crate::engine::relative(dir, path))
+            .collect();
         let folder_of = Folder {
             roots: self.roots,
             dir,
@@ -735,7 +758,7 @@ impl Checked<'_> {
         }
         for (file, cause) in unread {
             let needed = in_project(&cause);
-            if wanted.contains(&needed) || !wanted.contains(&in_project(&file)) {
+            if !wanted.contains(&in_project(&file)) {
                 continue;
             }
             match annotations.iter().find(|found| found.path == cause) {
@@ -747,6 +770,15 @@ impl Checked<'_> {
             }
         }
         Ok(())
+    }
+
+    fn keep(&mut self, asked: &BTreeSet<String>) {
+        self.linted
+            .found
+            .retain(|found| asked.contains(&found.path));
+        self.linted
+            .failed
+            .retain(|failure| asked.contains(&failure.path));
     }
 
     fn holds(&self, path: &str, annotation: &Annotation) -> bool {
@@ -849,7 +881,15 @@ impl Checked<'_> {
                         .iter()
                         .find(|found| found.path == cause && found.kind == "COMPILE");
                     if let Some(error) = error {
-                        self.needs(real(target), &real(&cause), error);
+                        if original(&cause) == original(target) {
+                            let reason = format!(
+                                "it is imported as {cause}, and there line {} has an error: {}",
+                                error.start_line, error.message
+                            );
+                            self.failed(real(target), reason);
+                        } else {
+                            self.needs(real(target), &real(&cause), error);
+                        }
                     }
                 } else if broken.is_empty() {
                     self.compiled(real(target), &own);
@@ -939,13 +979,14 @@ fn neighbours(
 fn borrowers(
     root: &Path,
     roots: &Roots,
-    dir: &Path,
+    own: &Module,
     wanted: Vec<String>,
     conflicts: bool,
-    build_adds_imports: bool,
 ) -> Borrowers {
+    let dir = &own.dir;
     let paths: Vec<PathBuf> = wanted.iter().map(|file| root.join(file)).collect();
     let outside = roots.reaching_outside(dir, &paths);
+    let asked: BTreeSet<PathBuf> = paths.into_iter().collect();
     let mut borrowing = Vec::new();
     let mut unread = Vec::new();
     let mut targets = Vec::new();
@@ -959,7 +1000,7 @@ fn borrowers(
         }
         let target = crate::engine::relative(dir, &path);
         let mut needs = roots.needs(dir, &target);
-        if needs.lost.is_some() && !build_adds_imports {
+        if needs.lost.is_some() && !own.build_adds_imports {
             let found = roots.needs_except_missing(dir, &target);
             if found.borrowed && found.lost.is_none() {
                 needs = found;
@@ -977,11 +1018,20 @@ fn borrowers(
             None => rest.push(file),
         }
     }
-    for file in neighbours(roots, root, &borrowing, &mut rest, conflicts) {
-        let target = crate::engine::relative(dir, &root.join(file));
-        let needs = roots.needs(dir, &target);
-        targets.push((target, needs));
+    let kept: BTreeSet<String> = rest.iter().cloned().collect();
+    if !borrowing.is_empty() {
+        let others = roots.every().filter(|file| !asked.contains(*file));
+        let others = others.filter(|file| module(root, roots, file) == *own);
+        rest.extend(others.map(|file| roots.relative(file)));
     }
+    for file in neighbours(roots, root, &borrowing, &mut rest, conflicts) {
+        let target = crate::engine::relative(dir, &root.join(&file));
+        let needs = roots.needs(dir, &target);
+        if needs.lost.is_none() || kept.contains(&file) {
+            targets.push((target, needs));
+        }
+    }
+    rest.retain(|file| kept.contains(file));
     rest.append(&mut unread);
     Borrowers {
         groups: proto_roots::grouped(targets),
@@ -997,6 +1047,7 @@ fn lint_module(
     mut wanted: Vec<String>,
 ) -> Result<Linted> {
     let dir = &module.dir;
+    let asked: BTreeSet<String> = wanted.iter().cloned().collect();
     let mut checked = Checked {
         root,
         roots,
@@ -1045,17 +1096,11 @@ fn lint_module(
     let mut lost = BTreeMap::new();
     if !module.configured && annotations.iter().any(|found| found.message == NO_IMPORT) {
         let borrowed = wanted.clone();
-        let borrowers = borrowers(
-            root,
-            roots,
-            dir,
-            wanted,
-            conflicts,
-            module.build_adds_imports,
-        );
+        let borrowers = borrowers(root, roots, module, wanted, conflicts);
         for group in borrowers.groups {
             checked.group(group)?;
         }
+        checked.keep(&asked);
         lost = borrowers.lost;
         wanted = borrowers.rest;
         for real in annotations.iter().filter(|found| conflict(found)) {
@@ -1092,4 +1137,32 @@ fn lint_module(
         }
     }
     Ok(checked.linted)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::selection;
+
+    #[test]
+    fn a_long_list_of_files_names_the_folders_that_are_whole() {
+        let dir = tempfile::tempdir().unwrap();
+        let files = [
+            "a/b/one.proto",
+            "a/b/two.proto",
+            "a/c/x.proto",
+            "d/x.proto",
+            "top.proto",
+        ];
+        for file in files.iter().chain(&["d/broken.proto"]) {
+            let path = dir.path().join(file);
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(path, "").unwrap();
+        }
+        let chosen = files.map(str::to_owned);
+        assert_eq!(selection(dir.path(), &chosen, 1000), chosen);
+        assert_eq!(
+            selection(dir.path(), &chosen, 10),
+            ["a", "d/x.proto", "top.proto"]
+        );
+    }
 }

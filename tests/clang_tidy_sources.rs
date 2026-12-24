@@ -52,11 +52,21 @@ impl Linted {
 }
 
 fn lint(root: &Path, args: &[&str], cache: Option<&Path>) -> Linted {
+    lint_with(root, args, cache, &[])
+}
+
+fn lint_with(
+    root: &Path,
+    args: &[&str],
+    cache: Option<&Path>,
+    env: &[(&str, &std::ffi::OsStr)],
+) -> Linted {
     let mut command = Command::new(env!("CARGO_BIN_EXE_rasp"));
     _ = command
         .args(["lint", "--output-format", "json"])
         .args(args)
         .current_dir(root)
+        .envs(env.iter().copied())
         .env_remove("GITHUB_ACTIONS");
     _ = match cache {
         Some(cache) => command
@@ -427,4 +437,35 @@ fn an_includer_with_a_mark_and_others_with_the_include_in_a_comment() {
     let linted = lint(&root, &["parts/part.inl"], None);
     assert_eq!(linted.failed, Vec::<String>::new());
     assert_eq!(linted.lines(RULE, "parts/part.inl"), [2]);
+}
+
+#[cfg(unix)]
+#[test]
+fn a_cuda_source_is_linted_again_when_the_toolkit_appears() {
+    use std::os::unix::fs::PermissionsExt as _;
+    let source = "#include \"cuda_runtime.h\"\nint wide(void) { return WIDTH; }\n";
+    let (dir, root) = project(&[("wide.cu", source.as_bytes())]);
+    let cache = dir.path().join("cache");
+    for _ in 0..2 {
+        let linted = lint(&root, &["."], Some(&cache));
+        assert_eq!(linted.errors().len(), 1, "{:?}", linted.found);
+    }
+    let toolkit = dir.path().join("cuda");
+    for (file, text) in [
+        ("bin/ptxas", "#!/bin/sh\n"),
+        ("include/cuda.h", "#define CUDA_VERSION 12000\n"),
+        ("include/cuda_runtime.h", "#define WIDTH 4\n"),
+        ("nvvm/libdevice/libdevice.10.bc", ""),
+    ] {
+        let path = toolkit.join(file);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, text).unwrap();
+    }
+    let ptxas = toolkit.join("bin/ptxas");
+    std::fs::set_permissions(ptxas, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let path = std::env::var_os("PATH").unwrap();
+    let path = std::iter::once(toolkit.join("bin")).chain(std::env::split_paths(&path));
+    let path = std::env::join_paths(path).unwrap();
+    let linted = lint_with(&root, &["."], Some(&cache), &[("PATH", &path)]);
+    assert!(linted.errors().is_empty(), "{:?}", linted.found);
 }

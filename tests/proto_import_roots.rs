@@ -936,3 +936,130 @@ fn a_message_set_that_is_ignored_by_git_or_follows_a_comment_is_named() {
         ]
     );
 }
+
+#[test]
+fn one_borrowing_file_gets_the_findings_that_its_neighbours_cause() {
+    let own = |package: &str, option: &str, rest: &str| {
+        format!(
+            "syntax = \"proto3\";\npackage {package};\noption go_package = \"{option}\";\n{rest}"
+        )
+    };
+    let (_dir, root) = project(&[
+        ("inc/dep/d.proto", &proto("dep", "message D {}\n")),
+        (
+            "k/v1/a.proto",
+            &own(
+                "k.v1",
+                "one",
+                "import \"dep/d.proto\";\nmessage A { dep.D d = 1; }\n",
+            ),
+        ),
+        (
+            "k/v1/b.proto",
+            &own("k.v1", "two", "message B { string BadB = 1; }\n"),
+        ),
+        (".gitignore", "generated/\n"),
+        (
+            "generated/k/v1/c.proto",
+            &own("k.v1", "three", "message C {}\n"),
+        ),
+    ]);
+    let (code, found, failed) = lint(&root, &["k/v1/a.proto"]);
+    assert_eq!(failed, Vec::<String>::new());
+    assert_eq!(
+        named(&found, "PACKAGE_SAME_GO_PACKAGE"),
+        ["k/v1/a.proto:3"],
+        "{found:?}"
+    );
+    assert!(
+        found.iter().all(|found| found.starts_with("k/v1/a.proto:")),
+        "{found:?}"
+    );
+    assert_eq!(code, Some(1));
+}
+
+#[test]
+fn one_file_gets_the_findings_of_its_neighbours_when_another_file_is_broken() {
+    let own = |option: &str, name: &str| {
+        format!(
+            "syntax = \"proto3\";\npackage k.v1;\noption go_package = \"{option}\";\nmessage {name} {{}}\n"
+        )
+    };
+    for config in ["buf.yaml", "readme.txt"] {
+        let (_dir, root) = project(&[
+            (config, "version: v1\n"),
+            ("k/v1/a.proto", &own("one", "A")),
+            ("k/v1/b.proto", &own("two", "B")),
+            ("other/v1/broken.proto", "syntax = \"proto3\";\nmessage {\n"),
+        ]);
+        let (_, found, failed) = lint(&root, &["k/v1/a.proto"]);
+        assert_eq!(failed, Vec::<String>::new(), "{config}");
+        assert_eq!(
+            named(&found, "PACKAGE_SAME_GO_PACKAGE"),
+            ["k/v1/a.proto:3"],
+            "{config} {found:?}"
+        );
+    }
+}
+
+#[test]
+fn two_source_folders_that_import_each_other_in_a_circle_are_named_with_the_error() {
+    let (_dir, root) = project(&[
+        (
+            "a/v1/x.proto",
+            &proto(
+                "a.v1",
+                "import \"b/v1/y.proto\";\nmessage X { b.v1.Y y = 1; }\n",
+            ),
+        ),
+        (
+            "src2/b/v1/y.proto",
+            &proto(
+                "b.v1",
+                "import \"a/v1/x.proto\";\nmessage Y { a.v1.X x = 1; }\n",
+            ),
+        ),
+    ]);
+    let (_, found, failed) = lint(&root, &["."]);
+    let text = format!("{found:?} {failed:?}");
+    assert!(
+        text.contains("a/v1/x.proto") && text.contains("src2/b/v1/y.proto"),
+        "{text}"
+    );
+    for message in &failed {
+        let file = message
+            .strip_prefix("buf could not lint ")
+            .and_then(|rest| rest.split(": ").next())
+            .unwrap();
+        assert!(!message.contains(&format!("it needs {file},")), "{text}");
+    }
+}
+
+#[test]
+fn many_files_beside_a_broken_one_are_linted_in_one_module() {
+    let mut files = vec![
+        ("buf.yaml".to_owned(), "version: v1\n".to_owned()),
+        (
+            "broken/v1/broken.proto".to_owned(),
+            "syntax = \"proto3\";\nmessage {\n".to_owned(),
+        ),
+    ];
+    for at in 0..700 {
+        files.push((
+            format!("a_folder_with_a_long_name/part{at}/v1/a_file_with_a_long_name.proto"),
+            proto(
+                &format!("a_folder_with_a_long_name.part{at}.v1"),
+                "message M { string badName = 1; }\n",
+            ),
+        ));
+    }
+    let files: Vec<(&str, &str)> = files
+        .iter()
+        .map(|(path, text)| (&**path, &**text))
+        .collect();
+    let (_dir, root) = project(&files);
+    let (_, found, failed) = lint(&root, &["."]);
+    assert_eq!(failed, Vec::<String>::new());
+    assert_eq!(named(&found, NAME).len(), 700);
+    assert_eq!(named(&found, "COMPILE"), ["broken/v1/broken.proto:2"]);
+}
