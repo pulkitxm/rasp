@@ -1634,7 +1634,8 @@ fn every_line_that_misses_a_line_break_is_reported() {
     }
     assert!(output.contains("before \"END\""), "{output}");
     let fixed = "SELECT\n    a,\n    sum(CASE\n        WHEN b = 'x'\n            THEN c\n        ELSE NULL\n    END)\n        d\nFROM t\n";
-    rasp(dir.path(), &["lint", "--fix"]);
+    let output = rasp(dir.path(), &["lint", "--fix"]);
+    assert_eq!(output.status.code(), Some(0), "{}", shown(&output));
     let made = std::fs::read_to_string(dir.path().join("a.sql")).unwrap();
     assert_eq!(made, fixed);
 }
