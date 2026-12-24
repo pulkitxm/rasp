@@ -7,6 +7,7 @@ mod dart_fix;
 mod docker;
 pub(crate) mod golang;
 pub(crate) mod java;
+mod java_inputs;
 pub(crate) mod kotlin;
 mod kotlin_tokens;
 mod links;
@@ -596,7 +597,8 @@ fn collect(
     for (linter, files) in by_linter {
         let online = linter == Linter::Lychee && (options.online || config.lint.links.online());
         let key = (!options.fix && !online && !crate::cache::disabled())
-            .then(|| lint_key(linter, config));
+            .then(|| lint_key(linter, root, config))
+            .flatten();
         let mut ready = match key {
             Some(key) => lint_cache::prepare(root, linter, files, key),
             None => lint_cache::Prepared::uncached(files),
@@ -786,11 +788,12 @@ fn lint_batches(
     Ok(linted)
 }
 
-fn lint_key(linter: Linter, config: &Config) -> tool_key::Key {
-    tool_key::Key::new(match linter {
-        Linter::Lychee => format!("{:?}", config.lint.links),
-        _ => String::new(),
-    })
+fn lint_key(linter: Linter, root: &Path, config: &Config) -> Option<tool_key::Key> {
+    match linter {
+        Linter::Lychee => Some(tool_key::Key::new(format!("{:?}", config.lint.links))),
+        Linter::Java => java_inputs::key(root, &config.lint.java),
+        _ => Some(tool_key::Key::new(String::new())),
+    }
 }
 
 fn run_linter(

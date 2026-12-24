@@ -9,7 +9,7 @@ use twox_hash::XxHash3_128;
 
 use super::managed::Tool;
 use super::tool_key::Key;
-use super::{Found, Linter, actions, docker, kotlin, links, shell};
+use super::{Found, Linter, actions, docker, java, java_inputs, kotlin, links, shell};
 use crate::cache::{Lookup, Mark, Pending, ResultCache, mark};
 
 struct Policy {
@@ -52,6 +52,14 @@ fn policy(linter: Linter) -> Option<Policy> {
             configs: &[".editorconfig"],
             home_configs: &[],
             env_prefixes: &["KTLINT_"],
+            whole_run: false,
+        }),
+        Linter::Java => Some(Policy {
+            tools: Vec::new(),
+            java: true,
+            configs: &[],
+            home_configs: &[],
+            env_prefixes: &["LANG", "LC_"],
             whole_run: false,
         }),
         Linter::Actionlint => Some(Policy {
@@ -191,7 +199,7 @@ impl Inputs {
 
     fn unchanged(&self) -> bool {
         self.seen.iter().all(|(path, before)| mark(path) == *before)
-            && self.key.finish(&name(self.linter), reads_outside_inputs) == Some(self.namespace)
+            && self.key.finish(&name(self.linter), rejects(self.linter)) == Some(self.namespace)
     }
 }
 
@@ -237,6 +245,9 @@ impl Prepared {
                 continue;
             }
             let found = by_path.remove(&rel).unwrap_or_default();
+            if found.iter().any(|found| found.rule == java::PMD_UNREAD) {
+                continue;
+            }
             let deps = fresh.deps.get(&rel).map_or(&[][..], Vec::as_slice);
             results.store(pending, &CachedRef { found, deps });
         }
@@ -249,7 +260,7 @@ pub(crate) fn prepare(root: &Path, linter: Linter, files: Vec<PathBuf>, mut key:
         return Prepared::uncached(files);
     };
     let Some(namespace) = add_inputs(&mut key, root, linter, &policy, &files)
-        .and_then(|()| key.finish(&name(linter), reads_outside_inputs))
+        .and_then(|()| key.finish(&name(linter), rejects(linter)))
     else {
         return Prepared::uncached(files);
     };
@@ -304,7 +315,18 @@ pub(crate) fn prepare(root: &Path, linter: Linter, files: Vec<PathBuf>, mut key:
 }
 
 fn name(linter: Linter) -> String {
+    if linter == Linter::Java {
+        return "lint-java".to_owned();
+    }
     format!("lint-{}", linter.tool())
+}
+
+fn rejects(linter: Linter) -> fn(&Path, &[u8]) -> bool {
+    if linter == Linter::Java {
+        java_inputs::reads_more
+    } else {
+        reads_outside_inputs
+    }
 }
 
 fn add_inputs(
@@ -327,6 +349,9 @@ fn add_inputs(
     }
     if key.is_whole_run() {
         key.files(files.iter().cloned());
+        if linter == Linter::Java {
+            key.files(java_inputs::package_files(files));
+        }
     }
     if linter == Linter::Actionlint {
         key.files(local_references(root, files));

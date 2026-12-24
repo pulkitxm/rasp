@@ -1,0 +1,392 @@
+#![cfg(unix)]
+
+use std::ffi::OsStr;
+use std::os::unix::ffi::OsStrExt as _;
+use std::os::unix::fs::PermissionsExt as _;
+use std::path::PathBuf;
+use std::process::Command;
+
+const JAVA: &str = r#"#!/bin/sh
+if [ "$1" = -version ]; then
+  cat "${0%/*}/version" 2>/dev/null
+  exit 0
+fi
+if [ -n "$JAVA_EDITS" ]; then
+  text=$(cat "$JAVA_EDITS")
+  echo changed > "$JAVA_EDITS"
+  printf '%s\n' "$text" > "$JAVA_EDITS"
+fi
+separator=
+errors=
+case "$*" in *PmdCli*) printf '{"files":[' ;; esac
+for file; do
+  case "$*:$file" in
+    *:-*|*:*.xml|*:*/checkstyle) continue ;;
+    *PmdCli*.java)
+      echo "$file" >> "$JAVA_LOG"
+      if grep -q deep "$file"; then
+        echo java.lang.StackOverflowError >&2
+      elif grep -q unread "$file"; then
+        errors="{\"filename\":\"$file\",\"message\":\"cannot parse\"}"
+      else
+        printf '%s{"filename":"%s","violations":[{"beginline":1,"begincolumn":1,"endline":1,"endcolumn":2,"description":"seen","rule":"Seen","priority":3}]}' "$separator" "$file"
+        separator=,
+      fi
+      ;;
+    *.java) echo "$file" >> "$JAVA_LOG"; echo "[WARN] $file:1:1: seen [Seen]" ;;
+  esac
+done
+case "$*" in *PmdCli*) printf '],"processingErrors":[%s]}' "$errors" ;; *) echo Audit done. ;; esac
+"#;
+
+const CONFIG: &str = r#"<?xml version="1.0"?>
+<!DOCTYPE module PUBLIC "-//Checkstyle//DTD Checkstyle Configuration 1.3//EN" "https://checkstyle.org/dtds/configuration_1_3.dtd">
+<module name="Checker">
+  <module name="SuppressionFilter"><property name="file" value="${config_loc}/quiet.xml"/></module>
+  <module name="SuppressionXpathFilter">
+    <property name="file" value="${org.checkstyle.filter.config}" default="more.xml"/>
+  </module>
+  <module name="MultiFileRegexpHeader"><property name="headerFiles" value="one.txt, two.txt"/></module>
+  <module name="LineLength"><property name="ignorePattern" value="https://"/></module>
+  EXTRA
+</module>
+"#;
+
+struct Project {
+    dir: tempfile::TempDir,
+}
+
+impl Project {
+    fn new(files: &[(&str, &str)]) -> Self {
+        let project = Self {
+            dir: tempfile::tempdir().unwrap(),
+        };
+        project.write("java", JAVA);
+        std::fs::set_permissions(
+            project.dir.path().join("java"),
+            std::fs::Permissions::from_mode(0o755),
+        )
+        .unwrap();
+        project.write("checkstyle", "one");
+        project.write("pmd/bin/pmd", "one");
+        project.write("pmd/bin/lib/pmd-core.jar", "one");
+        for (name, text) in [
+            ("src/A.java", "class A {}\n"),
+            ("src/B.java", "class B {}\n"),
+        ]
+        .iter()
+        .chain(files)
+        {
+            project.write(&format!("project/{name}"), text);
+        }
+        _ = Command::new("git")
+            .args(["init", "-q"])
+            .current_dir(project.root())
+            .status()
+            .unwrap();
+        project
+    }
+
+    fn root(&self) -> PathBuf {
+        self.dir.path().join("project")
+    }
+
+    fn write(&self, name: &str, text: &str) {
+        let path = self.dir.path().join(name);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, text).unwrap();
+    }
+
+    fn checked(&self, env: &[(&str, &str)]) -> Vec<String> {
+        let env: Vec<(&OsStr, &OsStr)> = env
+            .iter()
+            .map(|(name, value)| (name.as_ref(), value.as_ref()))
+            .collect();
+        self.checked_with(&env)
+    }
+
+    fn checked_with(&self, env: &[(&OsStr, &OsStr)]) -> Vec<String> {
+        let (report, checked) = self.lint(env);
+        let mut found: Vec<&str> = report["diagnostics"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|found| found["rule"] == "checkstyle/Seen" || found["rule"] == "pmd/Seen")
+            .filter_map(|found| found["path"].as_str())
+            .collect();
+        found.sort_unstable();
+        assert_eq!(found, BOTH, "{report}");
+        checked
+    }
+
+    fn lint(&self, env: &[(&OsStr, &OsStr)]) -> (serde_json::Value, Vec<String>) {
+        let log = self.dir.path().join("java.log");
+        std::fs::write(&log, "").unwrap();
+        let output = Command::new(env!("CARGO_BIN_EXE_rasp"))
+            .args(["lint", "--format", "json"])
+            .current_dir(self.root())
+            .env_remove("GITHUB_ACTIONS")
+            .env_remove("RASP_NO_CACHE")
+            .env_remove("JAVA_TOOL_OPTIONS")
+            .env_remove("JDK_JAVA_OPTIONS")
+            .env_remove("_JAVA_OPTIONS")
+            .env_remove("CLASSPATH")
+            .env("RASP_CACHE_DIR", self.dir.path().join("cache"))
+            .env("RASP_JAVA", self.dir.path().join("java"))
+            .env("RASP_CHECKSTYLE", self.dir.path().join("checkstyle"))
+            .env("RASP_PMD", self.dir.path().join("pmd/bin/pmd"))
+            .env("JAVA_LOG", &log)
+            .envs(env.iter().copied())
+            .output()
+            .unwrap();
+        let mut report: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+        report["durationMs"] = serde_json::Value::Null;
+        let mut checked: Vec<String> = std::fs::read_to_string(&log)
+            .unwrap()
+            .lines()
+            .map(ToOwned::to_owned)
+            .collect();
+        checked.sort_unstable();
+        (report, checked)
+    }
+}
+
+const BOTH: [&str; 2] = ["src/A.java", "src/B.java"];
+
+#[test]
+fn an_unchanged_java_file_is_not_checked_again() {
+    let project = Project::new(&[]);
+    assert_eq!(project.checked(&[]), BOTH);
+    assert!(project.checked(&[]).is_empty());
+    project.write("project/src/B.java", "class B { }\n");
+    assert_eq!(project.checked(&[]), ["src/B.java"]);
+    assert!(project.checked(&[]).is_empty());
+}
+
+#[test]
+fn every_input_of_checkstyle_is_part_of_the_key() {
+    let extra = r#"<module name="TreeWalker"><module name="ImportControl"><property name="file" value="config/checkstyle/imports.xml"/></module></module>"#;
+    let config = CONFIG.replace("EXTRA", extra);
+    let project = Project::new(&[("config/checkstyle/checkstyle.xml", &config)]);
+    assert_eq!(project.checked(&[]), BOTH);
+    assert!(project.checked(&[]).is_empty());
+    for changed in [
+        "project/config/checkstyle/quiet.xml",
+        "project/more.xml",
+        "project/one.txt",
+        "project/two.txt",
+        "project/config/checkstyle/imports.xml",
+        "checkstyle",
+    ] {
+        project.write(changed, "changed");
+        assert_eq!(project.checked(&[]), BOTH, "{changed}");
+        assert!(project.checked(&[]).is_empty(), "{changed}");
+    }
+    let edited = config.replace("LineLength", "LineLengths");
+    project.write("project/config/checkstyle/checkstyle.xml", &edited);
+    assert_eq!(project.checked(&[]), BOTH);
+    assert!(project.checked(&[]).is_empty());
+    assert_eq!(project.checked(&[("LC_ALL", "de_DE.UTF-8")]), BOTH);
+    std::fs::remove_file(project.root().join("more.xml")).unwrap();
+    assert_eq!(project.checked(&[]), BOTH);
+}
+
+fn is_kept(project: &Project, env: &[(&str, &str)]) -> bool {
+    assert_eq!(project.checked(env), BOTH);
+    let again = project.checked(env);
+    assert!(again.is_empty() || again == BOTH, "{again:?}");
+    again.is_empty()
+}
+
+#[test]
+fn a_result_that_depends_on_something_unseen_is_never_kept() {
+    let with = |extra: &str| CONFIG.replace("EXTRA", extra);
+    let header = |value: &str| {
+        with(&format!(
+            r#"<module name="Header"><property name="headerFile" {value}/></module>"#
+        ))
+    };
+    let project = Project::new(&[("checkstyle.xml", &header(r#"value="header.txt""#))]);
+    assert!(is_kept(&project, &[]));
+    for config in [
+        header(r#"value="https://example.com/header.txt""#),
+        header(r#"value="file:${config_loc}/header.txt""#),
+        header(r#"value="${header}""#),
+        header(r#"value="${user.dir}/header.txt" default="other.txt""#),
+        with("").replace(
+            "configuration_1_3.dtd\">",
+            "configuration_1_3.dtd\" [<!ENTITY rest SYSTEM \"rest.xml\">]>",
+        ),
+        with("").replace(
+            "PUBLIC \"-//Checkstyle//DTD Checkstyle Configuration 1.3//EN\"",
+            "SYSTEM",
+        ),
+        "<module".to_owned(),
+    ] {
+        project.write("project/checkstyle.xml", &config);
+        assert!(!is_kept(&project, &[]), "{config}");
+    }
+    project.write("project/checkstyle.xml", &with(""));
+    assert!(is_kept(&project, &[]));
+    for quiet in [
+        "<!DOCTYPE s [<!ENTITY rest SYSTEM \"rest.xml\">]><s>&rest;</s>",
+        r#"<suppress-xpath query="//IDENT[doc-available ('x.xml')]"/>"#,
+        r#"<suppress-xpath query="//IDENT[environment-variable('X')]"/>"#,
+    ] {
+        project.write("project/more.xml", quiet);
+        assert!(!is_kept(&project, &[]), "{quiet}");
+    }
+}
+
+#[test]
+fn a_rule_that_looks_at_a_whole_folder_checks_every_file_again() {
+    let packages = CONFIG.replace("EXTRA", r#"<module name="JavadocPackageCheck"/>"#);
+    let project = Project::new(&[("checkstyle.xml", &packages)]);
+    assert!(is_kept(&project, &[]));
+    project.write("project/src/B.java", "class B { }\n");
+    assert!(is_kept(&project, &[]));
+    project.write("project/src/package.html", "<p>about</p>\n");
+    assert!(is_kept(&project, &[]));
+    project.write("project/src/more/C.java", "class C {}\n");
+    let (_, checked) = project.lint(&[]);
+    assert_eq!(checked, ["src/A.java", "src/B.java", "src/more/C.java"]);
+    std::fs::remove_file(project.root().join("src/more/C.java")).unwrap();
+    assert!(is_kept(&project, &[]));
+    std::fs::remove_file(project.root().join("checkstyle.xml")).unwrap();
+    assert!(is_kept(&project, &[]));
+    let sun = "[lint.java]\nconfig = \"/sun_checks.xml\"\n";
+    project.write("project/rasp.toml", sun);
+    assert!(is_kept(&project, &[]));
+    project.write("project/src/A.java", "class A { }\n");
+    assert!(is_kept(&project, &[]));
+}
+
+#[test]
+fn a_variable_java_reads_turns_the_cache_off_and_an_odd_one_does_no_harm() {
+    let project = Project::new(&[]);
+    assert!(is_kept(&project, &[]));
+    let plain = "-Dhttps.proxyHost=127.0.0.1 -Djdk.http.auth.tunneling.disabledSchemes= -Xmx2g -XX:+UseSerialGC -XX:MaxRAMPercentage=50.0";
+    for name in ["JAVA_TOOL_OPTIONS", "JDK_JAVA_OPTIONS", "_JAVA_OPTIONS"] {
+        assert!(is_kept(&project, &[(name, plain)]), "{name}");
+        for odd in [
+            "-Dorg.checkstyle.filter.config=other.xml",
+            "-javaagent:a.jar",
+            "@flags",
+            "-XX:Flags=flags",
+            "-Xmx2g '-Duser.dir=a b'",
+        ] {
+            assert!(!is_kept(&project, &[(name, odd)]), "{name} {odd}");
+        }
+    }
+    assert!(!is_kept(&project, &[("CLASSPATH", "x")]));
+    let odd = OsStr::from_bytes(b"\xff");
+    assert!(is_kept(&project, &[]));
+    assert!(project.checked_with(&[("ODD".as_ref(), odd)]).is_empty());
+    assert_eq!(project.checked_with(&[("LC_ODD".as_ref(), odd)]), BOTH);
+}
+
+#[test]
+fn files_a_build_script_names_are_part_of_the_key() {
+    let pom = r"<project><build><plugins><plugin>
+<groupId>org.apache.maven.plugins</groupId><artifactId>maven-checkstyle-plugin</artifactId>
+<configuration><configLocation>rules.xml</configLocation><headerLocation>head.txt</headerLocation>
+<suppressionsLocation>quiet.xml</suppressionsLocation></configuration>
+</plugin></plugins></build></project>";
+    let config = CONFIG.replace("EXTRA", "");
+    let project = Project::new(&[
+        ("pom.xml", pom),
+        ("rules.xml", &config),
+        ("head.txt", "one"),
+        ("quiet.xml", "<suppressions/>"),
+    ]);
+    assert!(is_kept(&project, &[]));
+    for changed in ["project/rules.xml", "project/head.txt", "project/quiet.xml"] {
+        let text = std::fs::read_to_string(project.dir.path().join(changed)).unwrap();
+        project.write(changed, &format!("{text}\n"));
+        assert!(is_kept(&project, &[]), "{changed}");
+    }
+    project.write("project/other.xml", &config);
+    project.write("project/rasp.toml", "[lint.java]\nconfig = \"other.xml\"\n");
+    assert!(is_kept(&project, &[]));
+    project.write("project/other.xml", &format!("{config}\n"));
+    assert!(is_kept(&project, &[]));
+    project.write("java", &format!("{JAVA}\n"));
+    assert!(is_kept(&project, &[]));
+}
+
+#[test]
+fn pmd_is_kept_only_while_its_whole_ruleset_is_known() {
+    let engine = "[lint.java]\nengine = \"pmd\"\n";
+    let ruleset = |rule: &str| format!("<ruleset name=\"r\">{rule}</ruleset>");
+    let known = ruleset(r#"<rule ref="category/java/bestpractices.xml/UnusedPrivateField"/>"#);
+    let project = Project::new(&[("rasp.toml", engine)]);
+    assert!(is_kept(&project, &[]));
+    project.write("project/pmd.xml", &known);
+    assert!(is_kept(&project, &[]));
+    project.write("project/pmd.xml", &known.replace("Private", "Local"));
+    assert!(is_kept(&project, &[]));
+    project.write("pmd/bin/lib/more.jar", "one");
+    assert!(is_kept(&project, &[]));
+    for rule in [
+        r#"<rule ref="https://example.com/rules.xml"/>"#,
+        r#"<rule name="n"><property name="xpath"><value>doc ('x.xml')</value></property></rule>"#,
+        r#"<rule name="n"><property name="xpath"><value>doc&#40;'x.xml')</value></property></rule>"#,
+        r#"<rule ref="more.xml"/>"#,
+    ] {
+        project.write("project/pmd.xml", &ruleset(rule));
+        assert!(!is_kept(&project, &[]), "{rule}");
+    }
+    project.write("project/pmd.xml", &known);
+    project.write("project/other.xml", &known);
+    let two = "[lint.java]\nengine = \"pmd\"\nconfig = \"pmd.xml,other.xml\"\n";
+    project.write("project/rasp.toml", two);
+    assert!(!is_kept(&project, &[]));
+    project.write("project/rasp.toml", engine);
+    project.write("pmd/bin/lib/category/java/own.xml", &known);
+    assert!(!is_kept(&project, &[]));
+    std::fs::remove_dir_all(project.dir.path().join("pmd/bin/lib/category")).unwrap();
+    assert!(is_kept(&project, &[]));
+    project.write("project/category/java/bestpractices.xml", &known);
+    assert!(!is_kept(&project, &[]));
+}
+
+#[test]
+fn a_result_is_not_kept_when_an_input_changed_while_java_ran() {
+    let config = CONFIG.replace("EXTRA", "");
+    for edited in ["checkstyle.xml", "src/A.java"] {
+        let project = Project::new(&[("checkstyle.xml", &config)]);
+        let path = project.root().join(edited);
+        let env = [("JAVA_EDITS", path.to_str().unwrap())];
+        assert!(!is_kept(&project, &env), "{edited}");
+        assert!(is_kept(&project, &[]), "{edited}");
+    }
+}
+
+#[test]
+fn another_java_behind_the_same_launcher_checks_again() {
+    let project = Project::new(&[]);
+    project.write("version", "21");
+    assert!(is_kept(&project, &[]));
+    project.write("version", "25");
+    assert!(is_kept(&project, &[]));
+}
+
+#[test]
+fn a_file_pmd_could_not_check_is_named_on_every_run() {
+    let project = Project::new(&[
+        ("rasp.toml", "[lint.java]\nengine = \"pmd\"\n"),
+        ("src/C.java", "unread\n"),
+        ("src/D.java", "deep\n"),
+    ]);
+    let (first, _) = project.lint(&[]);
+    assert_eq!(first["failed"].as_array().unwrap().len(), 1, "{first}");
+    assert!(first.to_string().contains("D.java"), "{first}");
+    assert!(
+        first.to_string().contains("pmd/processing-error"),
+        "{first}"
+    );
+    let (second, checked) = project.lint(&[]);
+    assert_eq!(first, second);
+    assert_eq!(checked.last().unwrap(), "src/D.java");
+    assert!(!checked.iter().any(|file| BOTH.contains(&file.as_str())));
+}

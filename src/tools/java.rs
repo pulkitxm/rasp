@@ -71,7 +71,7 @@ impl Default for JavaFormat {
 #[serde(deny_unknown_fields)]
 pub(crate) struct JavaLint {
     #[serde(default)]
-    engine: Engine,
+    pub(super) engine: Engine,
     config: Option<String>,
 }
 use crate::diagnostic::Severity;
@@ -548,7 +548,11 @@ static CHECKSTYLE_LINE: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock:
         .expect("valid checkstyle pattern")
 });
 
-fn rules(root: &Path, options: &JavaLint) -> Result<Prepared> {
+pub(super) const PMD_UNREAD: &str = "pmd/processing-error";
+
+pub(super) const PMD_RULES: &str = "rulesets/java/quickstart.xml";
+
+pub(super) fn rules(root: &Path, options: &JavaLint) -> Result<Prepared> {
     let engine = options.engine;
     let (candidates, fallback): (&[&str], &str) = match engine {
         Engine::Checkstyle => (
@@ -557,7 +561,7 @@ fn rules(root: &Path, options: &JavaLint) -> Result<Prepared> {
         ),
         Engine::Pmd => (
             &["pmd.xml", "pmd-ruleset.xml", "config/pmd/pmd.xml"],
-            "rulesets/java/quickstart.xml",
+            PMD_RULES,
         ),
     };
     if let Some(path) = &options.config {
@@ -896,7 +900,7 @@ fn pmd(root: &Path, sources: &[String], ruleset: &str) -> Result<Vec<Found>> {
         }
         bail!("pmd failed: {}", super::reason(&output));
     };
-    if report.processing_errors.is_empty()
+    if (report.processing_errors.is_empty() || sources.len() > 1)
         && let Some(crash) = crash
     {
         return Err(crash.into());
@@ -928,7 +932,7 @@ fn pmd(root: &Path, sources: &[String], ruleset: &str) -> Result<Vec<Found>> {
     for error in report.processing_errors {
         let path = crate::engine::relative(root, &root.join(&error.filename));
         found.push(Found {
-            rule: "pmd/processing-error".to_owned(),
+            rule: PMD_UNREAD.to_owned(),
             severity: Severity::Error,
             path,
             line: 1,
