@@ -151,12 +151,13 @@ fn comments_a_starred_parameter(source: &str) -> bool {
 
 fn comments_a_conversion(source: &str) -> bool {
     ruff_python_parser::parse_module(source).is_ok_and(|module| {
-        let kinds: Vec<TokenKind> = module
+        let mut kinds: Vec<TokenKind> = module
             .tokens()
             .iter()
             .map(|token| token.kind())
             .filter(|kind| *kind != TokenKind::NonLogicalNewline)
             .collect();
+        kinds.dedup_by(|next, kind| *next == TokenKind::Comment && next == kind);
         let between = kinds.windows(5).any(|kinds| {
             use TokenKind::{Comment, Equal, Exclamation};
             matches!(kinds, [Equal, Comment, Exclamation, _, Comment])

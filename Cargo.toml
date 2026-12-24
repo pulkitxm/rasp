@@ -323,5 +323,8 @@ debug-assertions = false
 [profile.dev.package.ruff_python_formatter]
 debug-assertions = false
 
+[profile.dev.package.sqruff-lib]
+overflow-checks = false
+
 [profile.dev.package.regex-automata]
 opt-level = 2

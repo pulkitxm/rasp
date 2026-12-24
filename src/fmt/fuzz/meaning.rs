@@ -677,20 +677,57 @@ fn without_empty_imports(text: &str) -> String {
     statements.concat()
 }
 
+fn with_joined_fields(text: &str) -> String {
+    let mut joined = String::new();
+    for part in text.split_inclusive('.') {
+        let kept = joined.trim_end_matches(char::is_whitespace);
+        if part == "." && !kept.ends_with('.') && kept.len() < joined.len() {
+            joined.truncate(kept.len());
+        }
+        let digits = part.trim_start();
+        let is_field = joined.ends_with('.')
+            && !joined.ends_with("..")
+            && digits.starts_with(|c: char| c.is_ascii_digit());
+        let part = if is_field { digits } else { part };
+        match part.strip_suffix('.') {
+            Some(before) if before.ends_with(|c: char| c.is_whitespace()) => {
+                joined.push_str(before.trim_end());
+                joined.push('.');
+            }
+            _ => joined.push_str(part),
+        }
+    }
+    joined
+}
+
+fn with_one_derive(text: &str) -> String {
+    let mut parts = text.split("#[derive(");
+    let mut merged = parts.next().unwrap_or_default().to_owned();
+    for part in parts {
+        if let Some(before) = merged.trim_end().strip_suffix(")]") {
+            merged = format!("{before}, ");
+        } else {
+            merged.push_str("#[derive(");
+        }
+        merged.push_str(part);
+    }
+    merged
+}
+
 pub(super) fn rust(before: &str, after: &str) -> Result<bool, String> {
     let makes_a_list = before
         .split("vec!")
         .skip(1)
         .any(|rest| rest.trim_start().starts_with(['{', '(']));
     compare(before, after, |text| {
-        let mut text = without_empty_imports(text)
+        let text = with_joined_fields(&without_empty_imports(text));
+        let mut text = with_one_derive(&text.replace("#[derive()]", ""))
             .replace("\r\n", "\n")
             .replace("::", " ")
             .replace("...", " \u{2026} ")
             .replace("where;", ";")
             .replace("where {", " {")
-            .replace("..", " .. ")
-            .replace("#[derive()]", "");
+            .replace("..", " .. ");
         while let Some(slash) = text.find("\\\n") {
             let rest = &text[slash + 2..];
             let blanks = rest.len() - rest.trim_start().len();
@@ -812,9 +849,10 @@ fn with_sorted_imports(text: &str) -> String {
 pub(super) fn kotlin(before: &str, after: &str) -> Result<bool, String> {
     let comments_an_import = before
         .lines()
-        .any(|line| line.trim_start().starts_with("import") && line.contains('/'));
+        .any(|line| line.contains("import") && line.contains('/'));
     compare(before, after, |text| {
-        let mut tokens = lex(&with_sorted_imports(text), &KOTLIN)?;
+        let text = text.replace("*/import", "*/\nimport");
+        let mut tokens = lex(&with_sorted_imports(&text), &KOTLIN)?;
         for at in 0..tokens.len() {
             let trims = tokens
                 .get(at + 2)
@@ -822,7 +860,13 @@ pub(super) fn kotlin(before: &str, after: &str) -> Result<bool, String> {
             if let Some(Token::Text(text)) = tokens.get_mut(at)
                 && trims
             {
-                *text = dedented(text);
+                let mut value = dedented(text);
+                let quotes = value.trim_end_matches('"').len();
+                let blank = value[..quotes].trim_end_matches(' ').len();
+                if value[..blank].ends_with('\n') {
+                    value.replace_range(blank..quotes, "");
+                }
+                *text = value;
             }
         }
         let mut units = code(&tokens, |token| without(&[",", ";", "{", "}"], token));
@@ -880,7 +924,7 @@ pub(super) fn terraform(before: &str, after: &str) -> Result<bool, String> {
                     .checked_sub(1)
                     .is_some_and(|at| is_kind(at, &["list", "map", "set"]))
             {
-                _ = units.remove(at);
+                drop(units.remove(at));
             }
         }
         units.push("and the comments".to_owned());
@@ -1609,6 +1653,12 @@ fn the_other_tool_checks_find_what_changes_the_code() {
         ),
         (java, "import\tn.e;class e/**/{}", "class e /**/ {}\n"),
         (swift, "import A\nimport A", "import A\n"),
+        (rust, "a. 0 .1 .b..4", "a.0.1.b..4"),
+        (
+            rust,
+            "#[derive(d)]#[derive(e)]struct e{}",
+            "#[derive(d, e)]\nstruct e {}\n",
+        ),
         (
             swift,
             "private var e = [],()",

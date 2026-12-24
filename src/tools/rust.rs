@@ -826,7 +826,9 @@ pub(crate) fn lint(root: &Path, files: &[PathBuf], online: bool) -> Result<Vec<F
 
 #[cfg(test)]
 mod tests {
-    use super::{changes_a_string, empty_brackets_in_calls, lockfile_refused, relative_inside};
+    use super::{
+        changes_a_string, empty_brackets_in_calls, lockfile_refused, relative_inside, visible_types,
+    };
 
     #[test]
     fn a_string_that_only_gets_other_line_breaks_is_the_same() {
