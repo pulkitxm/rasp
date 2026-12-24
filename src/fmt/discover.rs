@@ -731,8 +731,8 @@ impl Resolver {
 }
 
 fn below<'a>(dir: &Path, path: &'a Path) -> Option<&'a Path> {
-    dunce::simplified(path)
-        .strip_prefix(dunce::simplified(dir))
+    path.strip_prefix(dir)
+        .or_else(|_| dunce::simplified(path).strip_prefix(dunce::simplified(dir)))
         .ok()
 }
 

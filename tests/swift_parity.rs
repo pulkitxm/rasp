@@ -411,7 +411,7 @@ fn fmt_leaves_a_project_that_uses_swiftformat_alone() {
     assert_ne!(read("Tools/b.swift"), untidy, "{stderr}");
     assert_eq!(
         stderr
-            .matches(".swiftformat configures SwiftFormat")
+            .matches("Sources/a.swift is formatted with SwiftFormat by .swiftformat (")
             .count(),
         1,
         "{stderr}"

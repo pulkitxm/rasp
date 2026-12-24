@@ -354,19 +354,16 @@ fn run_format(
     }
 }
 
-fn styled(path: &Path, options: &JavaFormat) -> Option<JavaFormat> {
+fn styled(path: &Path, options: &JavaFormat) -> Result<JavaFormat> {
     let style = super::project_formatter::java_style(path, options.style)?;
-    Some(JavaFormat {
+    Ok(JavaFormat {
         style: Some(style),
         ..options.clone()
     })
 }
 
 pub(crate) fn format(path: &Path, text: &str, options: &JavaFormat) -> Result<String> {
-    styled(path, options).map_or_else(
-        || Ok(text.to_owned()),
-        |options| format_styled(path, text, &options),
-    )
+    format_styled(path, text, &styled(path, options)?)
 }
 
 fn format_styled(path: &Path, text: &str, options: &JavaFormat) -> Result<String> {
@@ -399,7 +396,7 @@ pub(crate) fn format_all(
 ) -> Result<Vec<Result<String>>> {
     super::format_groups(
         files,
-        |path| styled(path, options).and_then(|options| options.style),
+        |path| Ok(super::project_formatter::java_style(path, options.style)?),
         |files, style| {
             let options = JavaFormat {
                 style: Some(style),

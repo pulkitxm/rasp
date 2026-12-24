@@ -65,7 +65,9 @@ impl Diagnostics {
             // IO errors.
             SourceError::Io(_)
             | SourceError::Notebook(NotebookError::Io(_) | NotebookError::Json(_)) => {
-                if settings.rules.enabled(Rule::IOError) {
+                // Report a file that cannot be read even when `E902` is not selected.
+                let unread = matches!(err, SourceError::Io(error) if error.kind() != std::io::ErrorKind::InvalidData);
+                if unread || settings.rules.enabled(Rule::IOError) {
                     let name = path.map_or_else(|| "-".into(), Path::to_string_lossy);
                     let source_file = SourceFileBuilder::new(name, "").finish();
                     Self::new(

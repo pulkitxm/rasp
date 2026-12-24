@@ -5,6 +5,7 @@ use std::sync::{LazyLock, Mutex, PoisonError};
 use regex::Regex;
 
 use super::java::Style;
+use crate::fmt::LeftAlone;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 enum Java {
@@ -232,45 +233,31 @@ fn build_of(dir: &Path) -> Build {
     known
 }
 
-static NOTES: LazyLock<Mutex<BTreeSet<String>>> = LazyLock::new(Mutex::default);
-
-pub(crate) fn take_notes() -> BTreeSet<String> {
-    std::mem::take(&mut *NOTES.lock().unwrap_or_else(PoisonError::into_inner))
-}
-
-fn left_alone(language: &str, build: &Path, tool: &str, how: &str) {
-    let cwd = std::env::current_dir().unwrap_or_default();
-    let build = crate::engine::relative(&cwd, dunce::simplified(build));
-    _ = NOTES
-        .lock()
-        .unwrap_or_else(PoisonError::into_inner)
-        .insert(format!(
-            "left the {language} files that {build} formats with {tool} as they are; {how}"
-        ));
+pub(super) fn formatted_by(tool: &str, config: &Path, how: &str) -> LeftAlone {
+    LeftAlone::new(format!(
+        "is formatted with {tool} by {} ({how})",
+        crate::skipped::shown(config)
+    ))
 }
 
 fn folder(path: &Path) -> Option<PathBuf> {
     Some(std::path::absolute(path).ok()?.parent()?.to_path_buf())
 }
 
-pub(crate) fn java_style(path: &Path, configured: Option<Style>) -> Option<Style> {
-    if configured.is_some() {
-        return configured;
+pub(crate) fn java_style(path: &Path, configured: Option<Style>) -> Result<Style, LeftAlone> {
+    if let Some(style) = configured {
+        return Ok(style);
     }
     let Some((formatter, build)) = folder(path).and_then(|dir| build_of(&dir).java) else {
-        return Some(Style::default());
+        return Ok(Style::default());
     };
     match formatter {
-        Java::GoogleJavaFormat(style) => Some(style),
-        Java::Other(tool) => {
-            left_alone(
-                "Java",
-                &build,
-                tool,
-                "set `style` in `[fmt.java]` to format them with google-java-format",
-            );
-            None
-        }
+        Java::GoogleJavaFormat(style) => Ok(style),
+        Java::Other(tool) => Err(formatted_by(
+            tool,
+            &build,
+            "set `style` in `[fmt.java]` to use google-java-format",
+        )),
     }
 }
 
@@ -283,23 +270,21 @@ fn sets_up_ktlint(dir: &Path) -> bool {
     })
 }
 
-pub(crate) fn formats_kotlin(path: &Path) -> bool {
+pub(crate) fn kotlin_by_ktlint(path: &Path) -> Result<(), LeftAlone> {
     let Some(dir) = folder(path) else {
-        return true;
+        return Ok(());
     };
     let Some(build) = build_of(&dir).ktfmt else {
-        return true;
+        return Ok(());
     };
     if sets_up_ktlint(&dir) {
-        return true;
+        return Ok(());
     }
-    left_alone(
-        "Kotlin",
-        &build,
+    Err(formatted_by(
         "ktfmt",
-        "set `ktlint_code_style` in .editorconfig to format them with ktlint",
-    );
-    false
+        &build,
+        "set `ktlint_code_style` in .editorconfig to use ktlint",
+    ))
 }
 
 pub(crate) fn identity(files: &[PathBuf], treatment: impl Fn(&Path) -> String) -> String {

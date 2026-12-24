@@ -1520,13 +1520,13 @@ fn is_unread(root: &Path, found: &Diagnostic) -> bool {
         return false;
     }
     let path = root.join(&found.path);
-    let denied = std::fs::File::open(&path)
+    let closed = std::fs::File::open(&path)
         .err()
-        .filter(|error| error.kind() == std::io::ErrorKind::PermissionDenied);
-    if let Some(error) = &denied {
+        .filter(|error| error.kind() != std::io::ErrorKind::NotFound);
+    if let Some(error) = &closed {
         crate::skipped::unread(&path, error);
     }
-    denied.is_some()
+    closed.is_some()
 }
 
 fn engine_reports(

@@ -75,6 +75,8 @@ pub(crate) struct FileCacheKey {
     file_last_modified: FileTime,
     /// Permissions of the file before the (cached) check.
     file_permissions_mode: u32,
+    /// When the owner, the permissions or the contents last changed, where the system records it.
+    file_status_changed: Option<(i64, i64)>,
     /// Files with nested configurations can share a package cache with a different preview mode.
     script_mode: ScriptCacheMode,
 }
@@ -96,9 +98,18 @@ impl FileCacheKey {
         #[cfg(windows)]
         let permissions: u32 = metadata.permissions().readonly().into();
 
+        #[cfg(unix)]
+        let status_changed = {
+            use std::os::unix::fs::MetadataExt;
+            Some((metadata.ctime(), metadata.ctime_nsec()))
+        };
+        #[cfg(windows)]
+        let status_changed = None;
+
         Ok(FileCacheKey {
             file_last_modified: metadata.modified()?.into(),
             file_permissions_mode: permissions,
+            file_status_changed: status_changed,
             script_mode,
         })
     }
@@ -546,5 +557,39 @@ impl ChangeData {
                 data.formatted = true;
             }
         }
+    }
+}
+
+#[cfg(all(test, unix))]
+mod tests {
+    use std::fs;
+    use std::hash::Hasher;
+    use std::os::unix::fs::PermissionsExt;
+    use std::time::Duration;
+
+    use ruff_cache::{CacheKey, CacheKeyHasher};
+
+    use super::{FileCacheKey, ScriptCacheMode};
+
+    #[test]
+    fn a_file_whose_permissions_changed_and_came_back_is_read_again() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("a.py");
+        fs::write(&file, "a = 1\n").unwrap();
+        let mode = |mode| fs::set_permissions(&file, fs::Permissions::from_mode(mode)).unwrap();
+        let key = || {
+            let mut hasher = CacheKeyHasher::new();
+            FileCacheKey::from_path(&file, ScriptCacheMode::MetadataDisabled)
+                .unwrap()
+                .cache_key(&mut hasher);
+            hasher.finish()
+        };
+        mode(0o644);
+        let before = key();
+        assert_eq!(key(), before);
+        std::thread::sleep(Duration::from_millis(50));
+        mode(0o600);
+        mode(0o644);
+        assert_ne!(key(), before);
     }
 }

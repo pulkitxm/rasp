@@ -513,6 +513,38 @@ mod closed {
         assert_eq!(ran.code, Some(0), "{}", ran.both());
     }
 
+    #[cfg(feature = "python")]
+    #[test]
+    fn a_closed_python_file_fails_lint_when_its_rule_is_not_selected() {
+        let project = Project::new(&[
+            ("a.py", b"a = 1\n"),
+            ("closed.py", b"b = 1\n"),
+            ("ruff.toml", b"[lint]\nselect = [\"F401\"]\n"),
+        ]);
+        let file = project.root().join("closed.py");
+        let before = project.rasp(&["lint"]);
+        if !close(&file) {
+            return;
+        }
+        let closed: Vec<Ran> = [
+            &["lint"][..],
+            &["lint", "--no-cache"],
+            &["lint", "--fix"],
+            &["lint", "--ignore", "E902"],
+            &["lint", "--output-format", "json"],
+        ]
+        .iter()
+        .map(|args| project.rasp(args))
+        .collect();
+        open(&file);
+        assert_eq!(before.code, Some(0), "{}", before.both());
+        for ran in closed {
+            assert_eq!(ran.code, Some(2), "{}", ran.both());
+            assert!(ran.both().contains("closed.py"), "{}", ran.both());
+            assert!(!ran.both().contains("no problems"), "{}", ran.both());
+        }
+    }
+
     #[test]
     fn a_closed_folder_outside_the_run_does_not_fail_it() {
         let excludes = ["data", "data/**", "**/data"];
