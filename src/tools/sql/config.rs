@@ -18,6 +18,8 @@ const NO_DIALECT_IS_SET: &str = "rasp_found_no_dialect";
 const NO_HASH_COMMENTS: &str = "rasp_found_no_comments_with_a_hash";
 const POSTGRES_IS_POSSIBLE: &str = "rasp_found_signs_of_postgres";
 const SHOWN: &str = "rasp_found_a_sign_of";
+const MORE: &str = "rasp_reads_more";
+const COVERS: &str = "rasp_covers_what_it_cannot_read";
 const AT_PARAMETERS: &str = "rasp_reads_at_parameters";
 const CLICKHOUSE: &str = "rasp_may_read_clickhouse";
 
@@ -186,7 +188,7 @@ pub(super) fn has_no_dialect(config: &FluffConfig) -> bool {
 
 pub(super) fn guess(settings: Settings, choice: &super::dialect::Choice) -> Settings {
     let mut settings = choose_dialect(settings, choice.dialect);
-    if choice.only_the_parser_chose {
+    if choice.sign == super::dialect::Sign::Parser {
         mark(&mut settings, ONLY_PARSED);
     }
     if let Some(shown) = choice.shown {
@@ -197,6 +199,25 @@ pub(super) fn guess(settings: Settings, choice: &super::dialect::Choice) -> Sett
 
 pub(super) fn only_the_parser_chose(config: &FluffConfig) -> bool {
     core(&config.raw, ONLY_PARSED).is_some()
+}
+
+pub(super) fn read_more(mut settings: Settings) -> Settings {
+    mark(&mut settings, MORE);
+    settings
+}
+
+pub(super) fn reads_more(config: &FluffConfig) -> bool {
+    core(&config.raw, MORE).is_some()
+}
+
+pub(super) fn with_covers(settings: Settings) -> Settings {
+    let mut settings = read_more(settings);
+    mark(&mut settings, COVERS);
+    settings
+}
+
+pub(super) fn covers(config: &FluffConfig) -> bool {
+    core(&config.raw, COVERS).is_some()
 }
 
 pub(super) fn is_guess(config: &FluffConfig) -> bool {

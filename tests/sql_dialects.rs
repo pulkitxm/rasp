@@ -918,7 +918,7 @@ fn a_file_that_no_dialect_reads_keeps_its_findings() {
     for name in ["postgres", "mysql", "plain"] {
         let file = format!("{name}/a.sql");
         for text in [
-            "CREATE TABLE t (\n    \"a\"\"b\" jsonb not null\n);\nALTER TABLE t ALTER COLUMN x DROP NOT NULL;\n",
+            "CREATE TABLE t (\n    \"a\"\"b\" jsonb not null\n);\nALTER TABLE t ALTER COLUMN x DROP NOT;\n",
             "ALTER TABLE t ALTER COLUMN created_by DROP NOT NULL;\nselect A, b FROM (;\n",
         ] {
             let dir = project(&[(&file, text)]);
@@ -1372,7 +1372,7 @@ fn a_dialect_that_lacks_keywords_reads_equal_files_alike() {
 #[test]
 fn a_dialect_that_rasp_does_not_choose_says_why() {
     let dir = project(&[
-        ("mssql/a.sql", "sp_rename 'dbo.a', 'b';\nGO\n"),
+        ("mssql/a.sql", "rename_it 'dbo.a', 'b';\nGO\n"),
         (
             "postgres/b.sql",
             "SELECT \"a\"\"b\"\nFROM t\nWHERE c @> d;\n",
@@ -1449,7 +1449,7 @@ fn a_missing_semicolon_or_a_wrong_word_is_no_other_dialect() {
         "CREATE TABLEX t (a int);\n",
         "drop everything\n",
         "hello world\n",
-        "SELECT * FROM {{ ref('x') }};\n",
+        "SELECT * FROM {{ ref('x') }} WHERE;\n",
         "SELECT a\nFROM t\nORDER BYE a;\n",
         "UPDATE t SET a == ;\n",
         "CREATE TABLE t (a int;\n",

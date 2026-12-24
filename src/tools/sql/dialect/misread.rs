@@ -12,11 +12,12 @@ pub(crate) struct Guess {
     pub(crate) only_the_parser_chose: bool,
     pub(crate) shown: Option<DialectKind>,
     pub(crate) has_no_comments_with_a_hash: bool,
+    pub(crate) reads_more: bool,
 }
 
 pub(crate) fn misread(guess: Guess, tree: &ErasedSegment) -> Option<&'static str> {
     if guess.only_the_parser_chose && !is_of_a_database(tree) {
-        return Some("nothing in it shows a database that has such SQL");
+        return Some("only a dialect that nothing points to reads it, and that can be a slip");
     }
     if misreads_a_hash(guess, tree) {
         return Some(UNCLEAR_HASH);
@@ -25,7 +26,7 @@ pub(crate) fn misread(guess: Guess, tree: &ErasedSegment) -> Option<&'static str
         return Some("sqruff reads a name with a quote in it as two names");
     }
     if guess.dialect == DialectKind::Tsql {
-        if calls_without_exec(tree) {
+        if calls_without_exec(tree, guess.reads_more) {
             return Some(
                 "it calls a procedure without `EXEC`, so rasp does not choose tsql for it",
             );
@@ -37,7 +38,7 @@ pub(crate) fn misread(guess: Guess, tree: &ErasedSegment) -> Option<&'static str
     None
 }
 
-fn calls_without_exec(tree: &ErasedSegment) -> bool {
+fn calls_without_exec(tree: &ErasedSegment, only_starts_a_batch: bool) -> bool {
     let calls = tree.recursive_crawl(
         &SyntaxSet::single(SyntaxKind::ExecuteScriptStatement),
         true,
@@ -48,10 +49,21 @@ fn calls_without_exec(tree: &ErasedSegment) -> bool {
         let words = call.get_raw_segments();
         let first = words.iter().find(|word| word.is_code());
         let first = first.map_or("", |word| word.raw().as_str());
-        !["exec", "execute", "throw"]
+        let is_exec = ["exec", "execute", "throw"]
             .iter()
-            .any(|word| first.eq_ignore_ascii_case(word))
+            .any(|word| first.eq_ignore_ascii_case(word));
+        !(is_exec || only_starts_a_batch && names_a_procedure(call))
     })
+}
+
+fn names_a_procedure(call: &ErasedSegment) -> bool {
+    let raw = call.raw();
+    let name = raw.split_whitespace().next().unwrap_or_default();
+    let starts_with = |start: &&str| {
+        let head = name.get(..start.len());
+        head.is_some_and(|head| head.eq_ignore_ascii_case(start))
+    };
+    name.contains('.') || ["sp_", "xp_"].iter().any(starts_with)
 }
 
 fn names_nothing(tree: &ErasedSegment) -> bool {

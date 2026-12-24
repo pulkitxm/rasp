@@ -104,7 +104,7 @@ pub(super) fn is_of_a_database(tree: &ErasedSegment) -> bool {
 }
 
 fn is_standard(text: &str) -> bool {
-    let ansi = Setup::plain(DialectKind::Ansi);
+    let ansi = Setup::plain(DialectKind::Ansi, false);
     ansi.is_some_and(|ansi| ansi.reads(Path::new("standard.sql"), text))
 }
 

@@ -3,8 +3,10 @@ use std::fmt;
 
 use hashbrown::{HashMap, HashSet};
 use sqruff_lib_core::dialects::Dialect;
+use sqruff_lib_core::dialects::init::DialectKind;
 
-use super::lexer::{Kind, Lexer, NESTED_TYPES, Syntax, Token};
+use super::cover;
+use super::lexer::{self, Kind, Lexer, NESTED_TYPES, Syntax, Token};
 use super::names::Names;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
@@ -14,6 +16,7 @@ pub(super) enum Case {
     Any,
 }
 
+#[derive(Clone, Copy)]
 pub(super) struct Allowed<'a> {
     pub(super) dialect: &'a Dialect,
     pub(super) counts_case: bool,
@@ -102,6 +105,17 @@ pub(super) fn keeps_order(before: &str, after: &str) -> Result<(), Difference> {
         line: memchr::memchr_iter(b'\n', head.as_bytes()).count() + 1,
         before: None,
         after: None,
+    })
+}
+
+pub(super) fn moved_cover(before: &str, after: &str, dialect: DialectKind) -> Option<Difference> {
+    let moved = cover::lost_command(before, after, dialect)
+        .or_else(|| cover::moved_hole(before, after, dialect))?;
+    let head = before.find(moved.as_str()).and_then(|at| before.get(..at));
+    Some(Difference {
+        line: head.map_or(0, |head| head.matches('\n').count()) + 1,
+        before: Some(shown(&moved)),
+        after: Some(shown(&moved)),
     })
 }
 
@@ -654,11 +668,9 @@ fn same_token(
                 && may_change_case(left_step, allowed, keywords, syntax)
         }
         Kind::Raw => {
-            let (word, rest) = left.text.split_once(' ').unwrap_or((left.text, ""));
-            let is_client = ["go", "delimiter"]
-                .iter()
-                .any(|name| word.eq_ignore_ascii_case(name));
-            is_client && same_letters() && right.text.ends_with(rest)
+            let marks = [left.text, right.text].map(lexer::chosen_separator);
+            left.text.eq_ignore_ascii_case("go") && same_letters()
+                || marks[0].is_some() && marks[0] == marks[1]
         }
         Kind::Quoted if left.text.starts_with(':') => {
             [":new", ":old"]

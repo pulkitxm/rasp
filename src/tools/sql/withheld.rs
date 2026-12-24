@@ -277,6 +277,7 @@ pub(super) fn withhold(
                         .iter()
                         .any(ErasedSegment::is_comment)
             }
+            "LT08" => dialect == DialectKind::Oracle,
             "ST08" => is_a_row_or_a_query(segment),
             "ST09" => raw.contains("&<") || raw.contains("&>"),
             "CV01" => joins_operators(dialect) && touches_an_operator(context),

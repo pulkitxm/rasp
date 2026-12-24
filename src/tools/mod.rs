@@ -124,6 +124,12 @@ pub(crate) struct FileFailure {
     pub(crate) reason: String,
 }
 
+impl FileFailure {
+    pub(crate) fn leaves_sql_unread(&self) -> bool {
+        self.tool == "sqruff"
+    }
+}
+
 impl std::fmt::Display for FileFailure {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         write!(
