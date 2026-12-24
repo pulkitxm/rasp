@@ -434,6 +434,19 @@ test("the pin pull request starts at the commit that was pinned", (t) => {
   assert.ok(result.stdout.includes("https://example.test/pull/1"));
 });
 
+test("an older release or an unknown latest one opens no pin pull request", (t) => {
+  const latest = "GET repos/owner/rasp/releases/latest";
+  const older = pinPull(t, {
+    answers: { [latest]: { body: { tag_name: "v0.10.0" } } },
+  });
+  assert.equal(older.result.status, 0, older.result.stderr);
+  assert.ok(older.result.stdout.includes("older than the latest"));
+  assert.deepEqual(older.writes, []);
+  const unknown = pinPull(t, { answers: { [latest]: { status: 502 } } });
+  assert.notEqual(unknown.result.status, 0);
+  assert.deepEqual(unknown.writes, []);
+});
+
 test("a refused pin pull request fails the script", (t) => {
   const { result } = pinPull(t, {
     answers: { "POST repos/owner/rasp/pulls": { status: 422 } },
@@ -493,4 +506,33 @@ test("the follow-up runs its steps with pipefail", () => {
     "utf8",
   );
   assert.ok(workflow.includes("defaults:\n  run:\n    shell: bash\n"));
+});
+
+test("the follow-up writes only as the app, and only a dry run on a pull request", () => {
+  const workflow = fs.readFileSync(
+    path.join(ROOT, ".github/workflows/release-follow-up.yml"),
+    "utf8",
+  );
+  const steps = workflow.split(/^ {6}- /mu);
+  const writing = steps.filter((step) =>
+    /run: scripts\/(?:publish-manifest|open-pin-pr)\.sh /u.test(step),
+  );
+  assert.equal(writing.length, 2);
+  for (const step of writing) {
+    assert.ok(step.includes("if: steps.app.outputs.app == 'true'\n"), step);
+    assert.ok(
+      step.includes(
+        "DRY_RUN: ${{ github.event_name == 'pull_request' || inputs.dry-run }}\n",
+      ),
+      step,
+    );
+    assert.match(step, /run: scripts\/.* "\$DRY_RUN"\n/u);
+  }
+  const download = steps.find((step) => step.includes("gh release download"));
+  assert.ok(
+    download.includes(
+      'grep " $ASSET\\$" SHA256SUMS | sha256sum --check --strict',
+    ),
+    download,
+  );
 });

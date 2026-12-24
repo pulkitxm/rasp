@@ -188,3 +188,31 @@ test(
     }
   },
 );
+
+test("the reusable workflow passes the app's token on as the one to withhold", () => {
+  const workflow = read("..", "..", "workflows", "rasp.yml");
+  const step = workflow.slice(workflow.indexOf("      - uses: pulkitxm/rasp@"));
+  assert.ok(
+    step.includes("RASP_GITHUB_TOKEN: ${{ steps.app.outputs.token }}\n"),
+    step,
+  );
+  assert.ok(
+    step.includes(
+      "RASP_WITHHOLD_GITHUB_TOKEN: ${{ steps.app.outputs.token != '' && '1' || '' }}\n",
+    ),
+    step,
+  );
+});
+
+test("RELEASING.md names every permission the identity workflow asks for", () => {
+  const workflow = read("..", "..", "workflows", "identity.yml");
+  const asked = [
+    ...workflow.matchAll(/^ {10}permission-([a-z-]+): write$/gmu),
+  ].map((found) => found[1].replaceAll("-", " "));
+  assert.ok(asked.length > 0);
+  const text = read("..", "..", "..", "RELEASING.md");
+  const sentence = /It asks only for ([^.]*?) write on this repository/u.exec(
+    text,
+  );
+  assert.deepEqual(sentence[1].split(" and ").sort(), asked.sort());
+});

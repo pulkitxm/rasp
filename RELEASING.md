@@ -132,7 +132,7 @@ The workflows write to GitHub as `rasp-cli[bot]`, through `.github/actions/app-t
 
 In the app's own settings give it these repository permissions: actions, checks, contents, issues, pull requests and workflows, all read and write. Then [install rasp-cli](https://github.com/apps/rasp-cli/installations/new) on pulkitxm/rasp, pulkitxm/homebrew-tap and pulkitxm/scoop-bucket. A permission added later also has to be accepted on the installation.
 
-When the app is missing, suspended or lacks a permission, a job does not fail: it writes with its `GITHUB_TOKEN` as `github-actions[bot]`, or leaves out what that token cannot do, and a warning annotation and the job summary say why. To see which identity writes right now, run the GitHub identity workflow, which posts a comment on a test issue, reads back its author and deletes it. It asks only for issues write on this repository, so it does not show whether the tap, the bucket or the other permissions are in place:
+When the app is missing, suspended or lacks a permission, a job does not fail: it writes with its `GITHUB_TOKEN` as `github-actions[bot]`, or leaves out what that token cannot do, and a warning annotation and the job summary say why. To see which identity writes right now, run the GitHub identity workflow, which posts a comment on a test issue, reads back its author and deletes it, then runs the action and reads back who created its check run. It asks only for checks and issues write on this repository, so it does not show whether the tap, the bucket or the other permissions are in place:
 
 ```sh
 gh workflow run identity.yml -R pulkitxm/rasp
