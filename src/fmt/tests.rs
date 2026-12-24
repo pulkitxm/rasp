@@ -1,7 +1,7 @@
 use std::path::{Path, PathBuf};
 
 use super::options::Options;
-use super::{Discovery, Kind, Resolver, Span, format_file, format_text, splice_range};
+use super::{Discovery, Kind, Resolver, format_file, format_text};
 use crate::config::{Config, FmtConfig};
 
 macro_rules! fixture {
@@ -28,6 +28,8 @@ const FIXTURES: &[(&str, &str)] = &[
     fixture!("messy.jsonc"),
     #[cfg(feature = "js")]
     fixture!("messy.md"),
+    #[cfg(feature = "js")]
+    fixture!("messy.mdx"),
     #[cfg(feature = "js")]
     fixture!("messy.css"),
     #[cfg(feature = "js")]
@@ -747,22 +749,6 @@ fn require_pragma_does_not_apply_to_plain_json() {
         let left = format(name, "{\"a\" : 1}\n");
         assert_eq!(left, Err(NO_PRAGMA.to_owned()), "{name}");
     }
-}
-
-#[test]
-fn range_only_changes_touched_lines() {
-    let original = "a  =  1\nb  =  2\nc  =  3\n";
-    let formatted = "a = 1\nb = 2\nc = 3\n";
-    assert_eq!(
-        splice_range(original, formatted, Span::Lines(2, 2)),
-        "a  =  1\nb = 2\nc  =  3\n",
-        "line range"
-    );
-    assert_eq!(
-        splice_range(original, formatted, Span::Bytes(0, 3)),
-        "a = 1\nb  =  2\nc  =  3\n",
-        "byte range"
-    );
 }
 
 #[test]

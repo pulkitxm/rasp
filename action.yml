@@ -63,11 +63,11 @@ inputs:
     required: false
     default: ""
   github-token:
-    description: Token rasp doctor and rasp audit post with; it needs pull-requests write and checks write
+    description: Token rasp writes check runs with, which needs checks write; rasp doctor and rasp audit also post a comment, which needs pull-requests write
     required: false
     default: ${{ github.token }}
   app-client-id:
-    description: Client id of a GitHub App to post as instead of github-token
+    description: Client id of a GitHub App to write as instead of github-token
     required: false
     default: ""
   app-private-key:
@@ -210,6 +210,16 @@ runs:
           ${{ steps.cache-dir.outputs.versioned }}-
           ${{ steps.cache-dir.outputs.scope }}-
 
+    - name: Create a GitHub App token for rasp run
+      id: run-token
+      if: inputs.run == 'true' && inputs.app-client-id != '' && inputs.app-private-key != ''
+      continue-on-error: true
+      uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
+      with:
+        client-id: ${{ inputs.app-client-id }}
+        private-key: ${{ inputs.app-private-key }}
+        permission-checks: write
+
     - name: rasp run ${{ inputs.pipeline }}
       if: inputs.run == 'true'
       shell: bash
@@ -218,6 +228,7 @@ runs:
         RASP_PIPELINE: ${{ inputs.pipeline }}
         RASP_ARGS: ${{ inputs.args }}
         RASP_STRICT_INPUT: ${{ inputs.strict }}
+        RASP_GITHUB_TOKEN: ${{ steps.run-token.outputs.token || inputs.github-token }}
       run: |
         set -euo pipefail
         if [ -n "$RASP_STRICT_INPUT" ]; then

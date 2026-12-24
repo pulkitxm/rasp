@@ -110,3 +110,53 @@ fn malformed_ranges_fail_with_exit_two_and_leave_the_file() {
         );
     }
 }
+
+#[test]
+fn a_range_never_changes_what_the_file_means() {
+    for (name, source, range, expected) in [
+        (
+            "a.js",
+            "let a = 1\n;[1].map(f)\nlet y  =  1\nlet z = 0;\nlet x  =  1\n",
+            "2-2",
+            "let a = 1;\n[1].map(f);\nlet y = 1;\nlet z = 0;\nlet x  =  1\n",
+        ),
+        (
+            "a.astro",
+            "---\nconst a  =  1;\nconst b  =  2;\nconst c  =  3;\n---\n\n<p>{a + b + c}</p>\n",
+            "2-2",
+            "---\nconst a = 1;\nconst b  =  2;\nconst c  =  3;\n---\n\n<p>{a + b + c}</p>\n",
+        ),
+        (
+            "b.md",
+            "---\na:   1\nb:   2\n---\n\n* c\n",
+            "2-2",
+            "---\na: 1\nb: 2\n---\n\n* c\n",
+        ),
+        (
+            "b.js",
+            "if (a) {\n    b('c')\n}\n\nif (d) {\n    e('f')\n}\n\nif (g) {\n    h('i')\n}\n",
+            "6-6",
+            "if (a) {\n    b('c')\n}\n\nif (d) {\n  e(\"f\");\n}\n\nif (g) {\n    h('i')\n}\n",
+        ),
+        (
+            "a.md",
+            "* a\n* b\n\ntext  *x*\n",
+            "1-1",
+            "- a\n- b\n\ntext  *x*\n",
+        ),
+        (
+            "a.yaml",
+            "a:\n    b: 1\n    c: 2\nx: 1\nd:   3\n",
+            "2-2",
+            "a:\n  b: 1\n  c: 2\nx: 1\nd:   3\n",
+        ),
+    ] {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::create_dir_all(dir.path().join(".git")).unwrap();
+        let path = dir.path().join(name);
+        std::fs::write(&path, source).unwrap();
+        let output = rasp(dir.path(), &["fmt", "--range", range, name], None);
+        assert_eq!(output.status.code(), Some(0), "{name}: {output:?}");
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), expected, "{name}");
+    }
+}
