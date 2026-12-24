@@ -648,6 +648,11 @@ impl Merged {
     }
 }
 
+pub(crate) fn is_include_fragment(name: &str) -> bool {
+    name.rsplit_once('.')
+        .is_some_and(|(_, ext)| matches!(ext, "inl" | "ipp"))
+}
+
 pub(crate) fn is_c_family(name: &str) -> bool {
     name.rsplit_once('.').is_some_and(|(_, ext)| {
         matches!(
@@ -813,7 +818,25 @@ pub(crate) fn format(path: &Path, text: &str) -> Result<String> {
 
 #[cfg(test)]
 mod tests {
-    use super::{Found, Merged, Severity};
+    use super::{Found, Merged, Severity, is_c_family, is_include_fragment};
+
+    #[test]
+    fn include_fragments_are_formatted_but_not_linted_on_their_own() {
+        for name in ["examples/testcard.inl", "detail/impl.ipp"] {
+            assert!(is_c_family(name), "{name}");
+            assert!(is_include_fragment(name), "{name}");
+        }
+        for name in [
+            "main.c",
+            "api.h",
+            "lib.cpp",
+            "view.mm",
+            "inl",
+            "dir.inl/file.c",
+        ] {
+            assert!(!is_include_fragment(name), "{name}");
+        }
+    }
 
     fn found(line: usize, severity: Severity) -> Found {
         Found {

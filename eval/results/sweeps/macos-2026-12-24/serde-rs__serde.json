@@ -1,0 +1,191 @@
+{
+ "category": "rust",
+ "language": "Rust",
+ "stars": 11214,
+ "url": "https://github.com/serde-rs/serde",
+ "commit": "0233d417233589e5429d6235cacdb93d738d543a",
+ "group": 2,
+ "name": "serde-rs/serde",
+ "rasp": "rasp 0.1.6",
+ "inventory": {
+  "configs": {},
+  "hook_managers": [],
+  "dev_tools": {
+   "js": [],
+   "py": []
+  },
+  "ci": {
+   "workflows": 1,
+   "jobs": 10,
+   "steps": 58,
+   "quality_steps": 8,
+   "setup_steps": 10,
+   "install_steps": 0,
+   "tools": {
+    "clippy": 8
+   }
+  }
+ },
+ "findings": {
+  "check": {
+   "final-newline": 4
+  },
+  "lint": {},
+  "deadcode": {
+   "rust:dependencies": 3,
+   "rust:dev-dependencies": 1
+  },
+  "fmt": {
+   "files": 225,
+   "rewritten": 13
+  }
+ },
+ "stability": {
+  "orphans_tracked": false,
+  "timeout_s": 600,
+  "budget_s": 2700,
+  "commands": {
+   "check": {
+    "exit": 0,
+    "seconds": 0.061,
+    "peak_rss_mb": 16.5,
+    "rss_source": "wait4",
+    "orphans": null
+   },
+   "fmt --check": {
+    "exit": 1,
+    "seconds": 4.152,
+    "peak_rss_mb": 36.3,
+    "rss_source": "wait4",
+    "orphans": null,
+    "deterministic": true
+   },
+   "fmt --check (second run)": {
+    "exit": 1,
+    "seconds": 3.609,
+    "peak_rss_mb": 36.2,
+    "rss_source": "wait4",
+    "orphans": null
+   },
+   "lint": {
+    "exit": 0,
+    "seconds": 11.619,
+    "peak_rss_mb": 38.4,
+    "rss_source": "wait4",
+    "orphans": null,
+    "tool_failures": [
+     {
+      "tool": "clippy",
+      "problem": "failed",
+      "message": "cargo clippy failed in <eval-cache>/repos/serde-rs__serde: error: no matching package named `automod` found"
+     }
+    ],
+    "heaviest": {
+     "mb": 25.7,
+     "command": "(cargo-clippy)"
+    },
+    "classes": [
+     "tool failure"
+    ],
+    "stderr_tail": "warning: clippy could not run, so its files were not linted: cargo clippy failed in <eval-cache>/repos/serde-rs__serde: error: no matching package named `automod` found\n",
+    "deterministic": true
+   },
+   "lint (second run)": {
+    "exit": 0,
+    "seconds": 10.152,
+    "peak_rss_mb": 38.4,
+    "rss_source": "wait4",
+    "orphans": null,
+    "tool_failures": [
+     {
+      "tool": "clippy",
+      "problem": "failed",
+      "message": "cargo clippy failed in <eval-cache>/repos/serde-rs__serde: error: no matching package named `automod` found"
+     }
+    ],
+    "heaviest": {
+     "mb": 11.7,
+     "command": "(rustup)"
+    },
+    "classes": [
+     "tool failure"
+    ],
+    "stderr_tail": "warning: clippy could not run, so its files were not linted: cargo clippy failed in <eval-cache>/repos/serde-rs__serde: error: no matching package named `automod` found\n"
+   },
+   "spell": {
+    "exit": 1,
+    "seconds": 0.094,
+    "peak_rss_mb": 25.0,
+    "rss_source": "wait4",
+    "orphans": null
+   },
+   "deadcode": {
+    "exit": 1,
+    "seconds": 0.058,
+    "peak_rss_mb": 14.8,
+    "rss_source": "wait4",
+    "orphans": null
+   },
+   "grep": {
+    "exit": 0,
+    "seconds": 0.039,
+    "peak_rss_mb": 12.9,
+    "rss_source": "wait4",
+    "orphans": null
+   },
+   "files": {
+    "exit": 0,
+    "seconds": 0.03,
+    "peak_rss_mb": 12.6,
+    "rss_source": "wait4",
+    "orphans": null
+   },
+   "loc": {
+    "exit": 0,
+    "seconds": 0.064,
+    "peak_rss_mb": 19.1,
+    "rss_source": "wait4",
+    "orphans": null
+   },
+   "fmt": {
+    "exit": 0,
+    "seconds": 0.157,
+    "peak_rss_mb": 26.8,
+    "rss_source": "wait4",
+    "orphans": null
+   },
+   "fmt (second run)": {
+    "exit": 0,
+    "seconds": 4.48,
+    "peak_rss_mb": 36.2,
+    "rss_source": "wait4",
+    "orphans": null
+   },
+   "fmt --check (after fmt)": {
+    "exit": 0,
+    "seconds": 0.189,
+    "peak_rss_mb": 23.8,
+    "rss_source": "wait4",
+    "orphans": null
+   }
+  },
+  "idempotence": {
+   "files": 225,
+   "rewritten": 13,
+   "second_run_rewrote": [],
+   "check_after_fmt_exit": 0,
+   "idempotent": true
+  },
+  "parity": {}
+ },
+ "failures": [
+  {
+   "class": "tool failure",
+   "command": "lint"
+  },
+  {
+   "class": "tool failure",
+   "command": "lint (second run)"
+  }
+ ]
+}
