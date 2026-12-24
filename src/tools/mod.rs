@@ -1,4 +1,5 @@
 mod actions;
+pub(crate) mod batches;
 pub(crate) mod cfamily;
 mod checkstyle_compat;
 mod checkstyle_config;
@@ -21,6 +22,7 @@ pub(crate) mod relative;
 pub(crate) mod ruby;
 pub(crate) mod rust;
 pub(crate) mod shell;
+mod shell_groups;
 #[cfg(feature = "sql")]
 mod sql;
 pub(crate) mod swift;
@@ -44,6 +46,7 @@ use anyhow::{Context as _, Result, bail};
 use rayon::prelude::*;
 use twox_hash::XxHash3_128;
 
+use self::batches::{Formatted, Results};
 use crate::config::{Config, FmtConfig};
 use crate::diagnostic::{Diagnostic, Fix, LineIndex, Severity};
 use crate::engine::{self, Outcome, Plan, ToolFailure};
@@ -418,7 +421,9 @@ fn format_halves(
     Ok(results)
 }
 
-pub(crate) const BATCHED: [Formatter; 5] = [
+pub(crate) const BATCHED: [Formatter; 7] = [
+    Formatter::Shfmt,
+    Formatter::Mago,
     Formatter::Ktlint,
     Formatter::GoogleJavaFormat,
     Formatter::Rubocop,
@@ -430,27 +435,44 @@ pub(crate) fn format_all(
     formatter: Formatter,
     files: &[(&Path, &str)],
     config: &FmtConfig,
-) -> Result<Vec<Result<String>>> {
+) -> Result<Results<Formatted>> {
+    let unsettled = |results: Results| {
+        results
+            .into_iter()
+            .map(|result| result.map(Formatted::from))
+            .collect()
+    };
     let output = match formatter {
-        Formatter::Ktlint => kotlin::format_all(files),
-        Formatter::GoogleJavaFormat => java::format_all(files, &config.java),
-        Formatter::ClangFormat => Ok(cfamily::format_all(files)),
-        Formatter::Rubocop => Ok(ruby::format_all(files)),
-        Formatter::Terraform => Ok(terraform::format_all(files)),
-        Formatter::Buf => Ok(proto::format_all(files)),
-        _ => Ok(files
+        Formatter::Shfmt => shell::format_all(files, &config.shell),
+        Formatter::Mago => unsettled(php::format_all(files)?),
+        Formatter::Ktlint => unsettled(kotlin::format_all(files)?),
+        Formatter::GoogleJavaFormat => unsettled(java::format_all(files, &config.java)?),
+        Formatter::ClangFormat => unsettled(cfamily::format_all(files)),
+        Formatter::Rubocop => ruby::format_all(files),
+        Formatter::Terraform => terraform::format_all(files),
+        Formatter::Buf => unsettled(proto::format_all(files)),
+        _ => files
             .iter()
-            .map(|(path, text)| format(formatter, path, text, config))
-            .collect()),
-    }?;
+            .map(|(path, text)| format(formatter, path, text, config).map(Formatted::from))
+            .collect(),
+    };
     Ok(files
         .iter()
         .zip(output)
         .map(|((path, text), result)| {
             if docker::is_image(path, text) {
-                return Ok((*text).to_owned());
+                return Ok(Formatted::from((*text).to_owned()));
             }
-            not_emptied(text, result?)
+            let Formatted {
+                text: output,
+                settled,
+                passes,
+            } = result?;
+            Ok(Formatted {
+                text: not_emptied(text, output)?,
+                settled,
+                passes,
+            })
         })
         .collect())
 }
@@ -740,47 +762,66 @@ fn lint_batches(
     files: &[PathBuf],
     check: impl Fn(&[String]) -> Result<Vec<Found>> + Sync,
 ) -> Result<lint_cache::Linted> {
-    let failure = |rel: &String, error: anyhow::Error| -> Result<FileFailure> {
-        let reason = match error.downcast::<Crashed>() {
-            Ok(crashed) => crashed.0,
-            Err(error) => error.downcast::<crate::child::Stopped>()?.to_string(),
-        };
-        Ok(FileFailure {
+    let chunks = files
+        .chunks(256)
+        .map(|chunk| {
+            chunk
+                .iter()
+                .map(|file| engine::relative(root, file))
+                .collect()
+        })
+        .collect();
+    lint_chunks(tool, cores(), chunks, check)
+}
+
+fn cores() -> usize {
+    std::thread::available_parallelism().map_or(1, std::num::NonZero::get)
+}
+
+fn lint_chunks(
+    tool: &'static str,
+    jobs: usize,
+    chunks: Vec<Vec<String>>,
+    check: impl Fn(&[String]) -> Result<Vec<Found>> + Sync,
+) -> Result<lint_cache::Linted> {
+    let mut linted = lint_cache::Linted::from(Vec::new());
+    for run in run_bounded(chunks, jobs, |rels| lint_parts(tool, &rels, &check)) {
+        let run = run.map_err(|_| anyhow::anyhow!("{tool} panicked"))??;
+        linted.found.extend(run.found);
+        linted.failed.extend(run.failed);
+    }
+    Ok(linted)
+}
+
+fn lint_parts(
+    tool: &'static str,
+    rels: &[String],
+    check: &(impl Fn(&[String]) -> Result<Vec<Found>> + Sync),
+) -> Result<lint_cache::Linted> {
+    let error = match check(rels) {
+        Ok(found) => return Ok(lint_cache::Linted::from(found)),
+        Err(error) => error,
+    };
+    let reason = match error.downcast::<Crashed>() {
+        Ok(crashed) => crashed.0,
+        Err(error) => error.downcast::<crate::child::Stopped>()?.to_string(),
+    };
+    let mut linted = lint_cache::Linted::from(Vec::new());
+    if let [rel] = rels {
+        linted.failed.push(FileFailure {
             tool,
             path: rel.clone(),
             reason,
-        })
-    };
-    let cores = std::thread::available_parallelism().map_or(1, std::num::NonZero::get);
-    let mut linted = lint_cache::Linted::from(Vec::new());
-    for chunk in files.chunks(256) {
-        let rels: Vec<String> = chunk
-            .iter()
-            .map(|file| engine::relative(root, file))
-            .collect();
-        let error = match check(&rels) {
-            Ok(found) => {
-                linted.found.extend(found);
-                continue;
-            }
-            Err(error) => error,
-        };
-        if let [rel] = rels.as_slice() {
-            linted.failed.push(failure(rel, error)?);
-            continue;
-        }
-        if !error.is::<Crashed>() && !error.is::<crate::child::Stopped>() {
-            return Err(error);
-        }
-        let alone = run_bounded(rels.iter().collect(), cores.div_ceil(2), |rel| {
-            check(std::slice::from_ref(rel))
         });
-        for (rel, result) in rels.iter().zip(alone) {
-            match result.map_err(|_| anyhow::anyhow!("{tool} panicked"))? {
-                Ok(found) => linted.found.extend(found),
-                Err(error) => linted.failed.push(failure(rel, error)?),
-            }
-        }
+        return Ok(linted);
+    }
+    let parts = rels.chunks(rels.len().div_ceil(batches::PARTS)).collect();
+    for run in run_bounded(parts, cores().div_ceil(2), |part| {
+        lint_parts(tool, part, check)
+    }) {
+        let run = run.map_err(|_| anyhow::anyhow!("{tool} panicked"))??;
+        linted.found.extend(run.found);
+        linted.failed.extend(run.failed);
     }
     Ok(linted)
 }
@@ -810,11 +851,11 @@ fn run_linter(
         Linter::Govet => return golang::lint(root, files, options.online),
         Linter::Tflint => return terraform::lint(root, files, &config.lint.terraform),
         Linter::Swiftlint => return swift::lint(root, files),
-        Linter::Ktlint => kotlin::lint(root, files),
+        Linter::Ktlint => return kotlin::lint(root, files),
         Linter::Dart => dart::lint(root, files),
         Linter::Clippy => rust::lint(root, files, options.online),
         Linter::Buf => return proto::lint(root, files),
-        Linter::Mago => php::lint(root, files),
+        Linter::Mago => return php::lint(root, files),
         Linter::Rubocop => ruby::lint(root, files),
         Linter::Lychee => Ok(Vec::new()),
         Linter::ClangTidy => {

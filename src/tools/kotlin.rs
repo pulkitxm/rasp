@@ -6,10 +6,12 @@ use std::sync::OnceLock;
 use anyhow::{Context as _, Result, bail};
 use serde::Deserialize;
 
+use super::batches;
 use super::kotlin_tokens::{accessor_semicolons, empty_else_branches};
+use super::lint_cache::Linted;
 use super::managed::{Archive, Asset, Tool};
 use super::mirror::Mirror;
-use super::{Corrected, Fixed, Found};
+use super::{Corrected, Crashed, Fixed, Found};
 use crate::diagnostic::Severity;
 
 const KTLINT_URL: &str = "https://github.com/pinterest/ktlint/releases/download/2.0.0/ktlint";
@@ -302,18 +304,7 @@ fn format_keeping_bars(files: &[(&Path, &str)], disabled: &[&str]) -> Result<Vec
 
 fn format_mirrored(files: &[(&Path, &str)], disabled: &[&str]) -> Result<Vec<Result<String>>> {
     let mirror = Mirror::new(files)?;
-    let mut configs = BTreeSet::new();
-    for (path, _) in files {
-        configs.extend(
-            std::path::absolute(path)?
-                .ancestors()
-                .skip(1)
-                .map(|dir| dir.join(".editorconfig")),
-        );
-    }
-    for config in configs.iter().filter(|config| config.is_file()) {
-        mirror.copy(config)?;
-    }
+    mirror.editorconfigs(files)?;
     if !disabled.is_empty() {
         let rules: String = disabled
             .iter()
@@ -384,6 +375,10 @@ fn lint_reports(
     ];
     args.extend(rest);
     let output = ktlint(&args, None, cwd, limits)?;
+    let out_of_memory = String::from_utf8_lossy(&output.stderr).contains("OutOfMemoryError");
+    if out_of_memory || output.status.code().is_none() {
+        return Err(Crashed(failure(&output)).into());
+    }
     let text = std::fs::read_to_string(&report).unwrap_or_default();
     if text.trim().is_empty() {
         if output.status.success() {
@@ -406,22 +401,6 @@ struct Error {
     column: usize,
     message: String,
     rule: String,
-}
-
-fn run(root: &Path, files: &[PathBuf]) -> Result<Vec<Report>> {
-    let mut reports = Vec::new();
-    for chunk in files.chunks(256) {
-        let args = chunk
-            .iter()
-            .map(|p| crate::engine::relative(root, p))
-            .collect();
-        reports.append(&mut lint_reports(
-            args,
-            root,
-            crate::child::Limits::per_file(chunk.len()),
-        )?);
-    }
-    Ok(reports)
 }
 
 pub(crate) fn fix(_root: &Path, files: &[PathBuf]) -> Fixed {
@@ -465,12 +444,24 @@ fn corrected(files: &[PathBuf]) -> Result<Fixed> {
     Ok(fixed)
 }
 
-pub(crate) fn lint(root: &Path, files: &[PathBuf]) -> Result<Vec<Found>> {
+pub(crate) fn lint(root: &Path, files: &[PathBuf]) -> Result<Linted> {
     if !available() {
-        return Ok(Vec::new());
+        return Ok(Vec::new().into());
     }
+    let names = files
+        .iter()
+        .map(|file| crate::engine::relative(root, file))
+        .collect();
+    let chunks = batches::within_args(names, MOST_LINTED);
+    super::lint_chunks(KTLINT.name, 1, chunks, |rels| check(root, rels))
+}
+
+const MOST_LINTED: usize = 8192;
+
+fn check(root: &Path, rels: &[String]) -> Result<Vec<Found>> {
+    let limits = crate::child::Limits::per_batch(rels.len());
     let mut found = Vec::new();
-    for report in run(root, files)? {
+    for report in lint_reports(rels.to_vec(), root, limits)? {
         let path = crate::engine::relative(root, &root.join(&report.file));
         for error in report.errors {
             let rule = error.rule.replace(':', "/");

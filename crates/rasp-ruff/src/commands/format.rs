@@ -2,6 +2,7 @@ use std::fmt::{Display, Formatter};
 use std::io;
 use std::io::{BufWriter, Write, stderr, stdout};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Instant;
 
 use anyhow::Result;
@@ -66,6 +67,12 @@ impl FormatMode {
             FormatMode::Write
         }
     }
+}
+
+static FAILED_FILES: AtomicUsize = AtomicUsize::new(0);
+
+pub fn failed_files() -> usize {
+    FAILED_FILES.load(Ordering::Relaxed)
 }
 
 /// Format a set of files, and return the exit status.
@@ -202,6 +209,8 @@ pub(crate) fn format(
             error!("{error}");
         }
     }
+
+    FAILED_FILES.store(errors.len(), Ordering::Relaxed);
 
     let results = FormatResults::new(results.as_slice(), mode);
     if config_arguments.log_level > LogLevel::Silent && !mode.is_write() {

@@ -78,11 +78,16 @@ pub(crate) fn format(path: &Path, text: &str) -> Result<String> {
     complete(text, String::from_utf8(output.stdout)?)
 }
 
-const BATCH: usize = 256;
+const MOST_IN_A_RUN: usize = 256;
+const WORTH_A_START: usize = 64;
 const ROUNDS: usize = 4;
 
 pub(crate) fn format_all(files: &[(&Path, &str)]) -> Vec<Result<String>> {
-    files.par_chunks(BATCH).flat_map(format_batch).collect()
+    let share = files.len().div_ceil(super::cores());
+    files
+        .par_chunks(share.clamp(WORTH_A_START, MOST_IN_A_RUN))
+        .flat_map(format_batch)
+        .collect()
 }
 
 fn format_batch(files: &[(&Path, &str)]) -> Vec<Result<String>> {
