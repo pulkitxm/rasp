@@ -1,5 +1,5 @@
 use cow_utils::CowUtils;
-use memchr::memmem;
+use memchr::{memchr_iter, memchr3_iter, memmem};
 use oxc_css_parser::{
     ParserBuilder, ParserOptions, TemplatePlaceholder,
     ast::{AtRulePrelude, Statement, Stylesheet, UnknownAtRulePrelude},
@@ -543,6 +543,94 @@ fn mask_moz_pref<'a>(allocator: &'a Allocator, source: &'a str) -> &'a str {
     masked.map_or(source, |masked| allocator.alloc_str(&masked))
 }
 
+fn mask_nameless_nth_signs<'a>(allocator: &'a Allocator, source: &'a str) -> &'a str {
+    if !source.contains("+-") {
+        return source;
+    }
+    let mut masked = None;
+    for open in memchr_iter(b'(', source.as_bytes()) {
+        if !ends_with_nth_name(&source.as_bytes()[..open]) {
+            continue;
+        }
+        let argument = without_leading_comments(&source[open + 1..]);
+        let is_nameless = argument.strip_prefix("+-").is_some_and(|behind| {
+            !behind.starts_with(|c: char| {
+                c.is_ascii_alphabetic() || matches!(c, '-' | '_' | '\\') || !c.is_ascii()
+            })
+        });
+        if is_nameless {
+            let hyphen = source.len() - argument.len() + 1;
+            masked.get_or_insert_with(|| source.to_owned()).replace_range(hyphen..hyphen + 1, "_");
+        }
+    }
+    masked.map_or(source, |masked| allocator.alloc_str(&masked))
+}
+
+fn ends_with_nth_name(before: &[u8]) -> bool {
+    const NAMES: [&str; 6] = [
+        "nth-child",
+        "nth-last-child",
+        "nth-of-type",
+        "nth-last-of-type",
+        "nth-col",
+        "nth-last-col",
+    ];
+    const LONGEST_ESCAPED_NAME: usize = 16 * 8;
+    let near = &before[before.len().saturating_sub(LONGEST_ESCAPED_NAME + 1)..];
+    memchr3_iter(b'n', b'N', b'\\', near).any(|start| {
+        let is_whole_word = start.checked_sub(1).is_none_or(|before| {
+            let byte = near[before];
+            !(byte.is_ascii_alphanumeric()
+                || matches!(byte, b'-' | b'_' | b'\\')
+                || !byte.is_ascii())
+        });
+        is_whole_word && {
+            let name = unescaped(&near[start..]);
+            NAMES.iter().any(|nth| name.eq_ignore_ascii_case(nth.as_bytes()))
+        }
+    })
+}
+
+fn unescaped(name: &[u8]) -> Vec<u8> {
+    let mut plain = Vec::new();
+    let mut rest = name;
+    while let Some((&byte, behind)) = rest.split_first() {
+        rest = behind;
+        if byte != b'\\' {
+            plain.push(byte);
+            continue;
+        }
+        let digits = rest.iter().take(6).take_while(|byte| byte.is_ascii_hexdigit()).count();
+        let code = std::str::from_utf8(&rest[..digits])
+            .ok()
+            .and_then(|digits| u32::from_str_radix(digits, 16).ok());
+        if let Some(code) = code {
+            plain.push(u8::try_from(code).unwrap_or(b'?'));
+            rest = &rest[digits..];
+            rest = rest.strip_prefix(b"\r\n").unwrap_or(match rest.split_first() {
+                Some((space, behind)) if space.is_ascii_whitespace() => behind,
+                _ => rest,
+            });
+        }
+    }
+    plain
+}
+
+fn without_leading_comments(mut text: &str) -> &str {
+    loop {
+        text = text.trim_start();
+        let end = if text.starts_with("/*") {
+            text.find("*/").map(|end| end + 2)
+        } else if text.starts_with("//") {
+            text.find('\n')
+        } else {
+            None
+        };
+        let Some(end) = end else { return text };
+        text = &text[end..];
+    }
+}
+
 /// Parse the (already normalized, front-matter-blanked) source into an AST
 /// and collect comments, bailing out on any error.
 ///
@@ -568,6 +656,7 @@ fn parse_stylesheet<'a>(
         })?;
     let parse_source = end_calls_with_mixins(allocator, parse_source, options.variant);
     let parse_source = mask_moz_pref(allocator, parse_source);
+    let parse_source = mask_nameless_nth_signs(allocator, parse_source);
     let mut parser = ParserBuilder::new(allocator, parse_source)
         .syntax(options.variant.to_css_syntax())
         .options(ParserOptions {
