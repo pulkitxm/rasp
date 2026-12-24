@@ -67,7 +67,8 @@ const SHORT_KEY_START: &str = "MC4CAQAw";
 const SHORT_KEY_STARTS: [&str; 3] = [SHORT_KEY_START, "MDQCAQAw", "MFQCAQAw"];
 const KEY_STARTS: [&str; 2] = ["b3BlbnNz", SHORT_KEY_START];
 const SHORT_KEY_PIECES: usize = 32;
-const DETACHED_PARTS: [&str; 4] = ["MI", "CAQ", "KoZI", "b3Blbn"];
+const DER_PARTS: [&str; 3] = ["MI", "CAQ", "KoZI"];
+const OPENSSH_PART: &str = "b3Blbn";
 const SHORTEST_DETACHED_OPENSSH: usize = 100;
 
 struct Block<'a> {
@@ -148,9 +149,9 @@ fn length_in_even_lines(text: &str) -> usize {
 }
 
 fn detached(text: &str) -> impl Iterator<Item = Detached> {
-    DETACHED_PARTS
-        .iter()
-        .any(|part| text.contains(part))
+    let may_hold_a_start = text.contains('M') && DER_PARTS.iter().any(|part| text.contains(part))
+        || text.contains(OPENSSH_PART);
+    may_hold_a_start
         .then(|| DETACHED.as_ref())
         .flatten()
         .into_iter()
