@@ -423,7 +423,6 @@ struct Event {
 
 #[derive(Deserialize)]
 struct Target {
-    name: String,
     kind: Vec<String>,
     src_path: PathBuf,
     test: bool,
@@ -438,16 +437,6 @@ impl Target {
             "bin" => same_package,
             _ => true,
         })
-    }
-
-    fn title(&self) -> String {
-        match self.kind.first().map(String::as_str) {
-            Some(kind @ ("bin" | "test" | "bench" | "example")) => {
-                format!("{kind} \"{}\"", self.name)
-            }
-            Some("custom-build") => "build script".to_owned(),
-            _ => "lib".to_owned(),
-        }
     }
 }
 
@@ -743,6 +732,7 @@ fn clippy(
         (broken, killed)
     };
     fixes.failed = broken.is_some() || !killed.is_empty();
+    errors.sort_by(|one, other| (&one.path, one.line).cmp(&(&other.path, other.line)));
     Ok(Clippy {
         found,
         broken,
@@ -831,7 +821,6 @@ struct Members {
 
 #[derive(Deserialize)]
 struct Package {
-    name: String,
     manifest_path: PathBuf,
     dependencies: Vec<Dependency>,
     features: BTreeMap<String, Vec<String>>,
@@ -871,32 +860,6 @@ impl Package {
             .required_features
             .iter()
             .all(|feature| on.contains(feature.as_str()))
-    }
-
-    fn killed<'run>(&self, killed: &'run BTreeSet<String>) -> impl Iterator<Item = &'run str> {
-        let package = format!("`{}` (", self.name);
-        killed
-            .iter()
-            .filter_map(move |name| name.strip_prefix(&package))
-    }
-
-    fn was_killed(&self, target: &Target, killed: &BTreeSet<String>) -> bool {
-        let title = target.title();
-        self.killed(killed)
-            .filter_map(|name| name.strip_prefix(&title))
-            .any(|rest| rest.starts_with([')', ' ']))
-    }
-
-    fn may_miss(&self, file: &Path, killed: &BTreeSet<String>) -> bool {
-        let mut own = self
-            .targets
-            .iter()
-            .filter(|target| real(&target.src_path) == file)
-            .peekable();
-        if own.peek().is_none() {
-            return self.killed(killed).next().is_some();
-        }
-        own.any(|target| self.was_killed(target, killed))
     }
 
     fn targets_of(&self, file: &Path) -> Vec<&Target> {
@@ -957,8 +920,7 @@ fn cause<'run>(
     errors
         .iter()
         .find(others)
-        .or_else(|| errors.first())
-        .filter(|_| run.killed.is_empty())
+        .or_else(|| errors.first().filter(|_| run.killed.is_empty()))
 }
 
 fn unchecked_files(
@@ -977,34 +939,21 @@ fn unchecked_files(
     let Some(built) = run.built.as_ref().filter(|_| run.broken.is_none()) else {
         return killed.into_iter().collect();
     };
-    let mut hidden_by_kill = false;
     let members = members(cargo, workspace);
     let mut stopped: BTreeMap<(&str, usize), (&BuildError, BTreeSet<PathBuf>)> = BTreeMap::new();
     for path in wanted {
         let file = real(&root.join(path));
-        let checked = built.checked(&file);
-        if checked && (run.killed.is_empty() || hidden_by_kill) {
+        if built.checked(&file) {
             continue;
         }
-        let Some((manifest, package, member)) = manifest(&root.join(path)).and_then(|manifest| {
-            let package = real(&manifest);
-            let member = members.get(&package)?;
-            Some((manifest, package, member))
-        }) else {
-            hidden_by_kill = true;
+        let Some(manifest) = manifest(&root.join(path)) else {
             continue;
         };
-        hidden_by_kill |= member.may_miss(&file, &run.killed);
-        if checked {
+        let package = real(&manifest);
+        let Some(member) = members.get(&package) else {
             continue;
-        }
-        let targets = member.targets_of(&file);
-        let is_open = targets.is_empty()
-            || targets.iter().any(|target| {
-                let source = real(&target.src_path);
-                member.builds(target) && run.errors.iter().all(|error| error.target != source)
-            });
-        let error = targets.into_iter().find_map(|target| {
+        };
+        let error = member.targets_of(&file).into_iter().find_map(|target| {
             let source = real(&target.src_path);
             let mut own = run
                 .errors
@@ -1013,14 +962,10 @@ fn unchecked_files(
                 .peekable();
             let waits =
                 own.peek().is_none() && member.builds(target) && !built.targets.contains(&source);
-            own.find(|error| error.compile).or_else(|| {
-                (waits && !member.was_killed(target, &run.killed))
-                    .then(|| cause(&package, &members, run))
-                    .flatten()
-            })
+            own.find(|error| error.compile)
+                .or_else(|| waits.then(|| cause(&package, &members, run)).flatten())
         });
         let Some(error) = error else {
-            hidden_by_kill |= is_open;
             continue;
         };
         let shown = run
@@ -1050,7 +995,7 @@ fn unchecked_files(
                 ),
             })
         })
-        .chain(killed.filter(|_| hidden_by_kill))
+        .chain(killed)
         .collect()
 }
 
