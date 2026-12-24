@@ -12,3 +12,5 @@
 - The files around a file do not speak against a setting or a name. They do go before a driver, because in a repository with several packages the driver is often that of another package. They also do not keep the parser from trying other databases: files with `::` look like Postgres in a DuckDB project. So a broken file that only its neighbours show as Postgres can pass as another dialect, when it is valid there and has a keyword of a database.
 - A project with drivers of several databases gets only their dialects and close relatives from the parser.
 - `settings` alone is no sign of `clickhouse`, because many projects have a table with that name. `SETTINGS name =` is one.
+- When the SQL points to another database than the setting, the name or the drivers of the project, rasp asks for more: signs that cannot be names of tables or columns with 4 points together, or the proof that the parser needs. `N'x'`, `engine = 'v8'` or a table named `codec` is not enough.
+- A header of a MySQL dump, clear signs of MySQL in the file, or a MySQL driver as the only one let `#` start a comment, also in a folder with the name of a database without such comments.

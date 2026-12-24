@@ -3089,10 +3089,67 @@ fn two_drivers_leave_out_the_other_databases() {
 }
 
 #[test]
-fn a_hash_in_a_project_of_postgres_is_a_comment_in_no_dialect() {
-    let dir = project(&[(
-        "postgres/a.sql",
-        "CREATE TABLE t (a int AUTO_INCREMENT PRIMARY KEY) ENGINE=InnoDB;\nSELECT a # b, c\nFROM t;\n",
-    )]);
+fn signs_of_mysql_let_a_hash_start_a_comment_in_a_folder_named_otherwise() {
+    let dump = "-- MySQL dump 10.13\nCREATE TABLE t (\n    id INT NOT NULL, # key\n    PRIMARY KEY (id)\n);\n";
+    let engine = "CREATE TABLE t (a int AUTO_INCREMENT PRIMARY KEY) ENGINE=InnoDB;\nSELECT a # b, c\nFROM t;\n";
+    let plain = "SELECT id # the key\nFROM t;\n";
+    for files in [
+        &[("db/sqlite/legacy.sql", dump)][..],
+        &[("db/postgres/a.sql", engine)],
+        &[("db/oracle/a.sql", plain), ("package.json", MYSQL2)],
+    ] {
+        let dir = project(files);
+        assert_eq!(unread(dir.path()), Vec::<String>::new(), "{files:?}");
+    }
+    let dir = project(&[("db/oracle/a.sql", plain)]);
     assert_eq!(unread(dir.path()).len(), 1);
+}
+
+#[test]
+fn a_name_in_the_sql_does_not_speak_against_the_project() {
+    let both = "{\"dependencies\": {\"pg\": \"8\", \"mysql2\": \"3\"}}\n";
+    for (manifest, text) in [
+        (
+            MYSQL2,
+            "INSERT INTO codec (name) SELECT name FROM t WHERE x == 1;\n",
+        ),
+        (MYSQL2, "SELECT stored AS x FROM t WHERE a = = 1;\n"),
+        (MYSQL2, "SELECT current_setting FROM t;\nSELECT FROM t;\n"),
+        (
+            MYSQL2,
+            "SELECT c.name FROM film f JOIN language c ON c.id = f.id;\nSELECT FROM t;\n",
+        ),
+        (MYSQL2, "SELECT type AS enum FROM t;\nSELECT FROM t;\n"),
+        (PG, "UPDATE t SET a = N'x', WHERE b = 2;\n"),
+        (PG, "SELECT a FROM cars WHERE engine = 'v8' AND x == 1;\n"),
+        (
+            PG,
+            "UPDATE flags SET global = true;\nINSERT flags (a, b) VALUES (1, 2);\n",
+        ),
+        (
+            PG,
+            "UPDATE t SET names = 'a';\nINSERT t (a, b) VALUES (1, 2);\n",
+        ),
+        (
+            PG,
+            "SELECT delimiter, name FROM formats;\nINSERT t (a, b) VALUES (1, 2);\n",
+        ),
+        (PG, "UPDATE dbo.t SET a = 1, WHERE b = 2;\n"),
+        (PG, "SELECT value from user_prefs settings key = 'a';\n"),
+        (
+            both,
+            "SELECT DISTINCT ON (a) a, b FROM t WHERE a IN (1, 2,);\n",
+        ),
+        (
+            both,
+            "SELECT a::text FROM t WHERE x = $1 AND a IN (1, 2,);\n",
+        ),
+        (both, "SELECT a FROM cars WHERE engine = 'v8' AND x == 1;\n"),
+    ] {
+        let dir = project(&[("package.json", manifest), ("db/a.sql", text)]);
+        assert_eq!(unread(dir.path()).len(), 1, "{text}");
+    }
+    let mergetree = "CREATE TABLE t (a UInt64) ENGINE = MergeTree ORDER BY a;\n";
+    let dir = project(&[("package.json", PG), ("db/a.sql", mergetree)]);
+    assert_eq!(unread(dir.path()), Vec::<String>::new());
 }
