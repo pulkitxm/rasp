@@ -1210,18 +1210,20 @@ fn sends(words: &[String]) -> bool {
 
 const UNPACKS: &str = "unpacks an archive over files git tracks";
 
-fn unpacks(words: &[String]) -> bool {
+fn unpacks(name: &str, words: &[String]) -> bool {
     let first = words.first().map_or_default(String::as_str);
-    let is_bundled = !first.starts_with('-') && first.contains('x');
-    let lists = words
-        .iter()
-        .any(|word| matches!(word.as_str(), "-O" | "--to-stdout"));
-    !lists
-        && (is_bundled
-            || has_short(words, 'x')
-            || words
-                .iter()
-                .any(|word| matches!(word.as_str(), "--extract" | "--get")))
+    let has = |flags: &[&str]| words.iter().any(|word| flags.contains(&word.as_str()));
+    match name {
+        "unzip" => !['l', 't', 'p', 'Z', 'v', 'z']
+            .iter()
+            .any(|flag| has_short(words, *flag)),
+        "7z" | "7za" | "7zz" | "7zr" => matches!(first, "x" | "e"),
+        _ => {
+            let is_bundled = !first.starts_with('-') && first.contains('x');
+            !has(&["-O", "--to-stdout"])
+                && (is_bundled || has_short(words, 'x') || has(&["--extract", "--get"]))
+        }
+    }
 }
 
 fn has_short(words: &[String], wanted: char) -> bool {
@@ -1271,7 +1273,17 @@ fn risk_of_merging(source: &str, target: &str, project: &Project) -> Option<&'st
 }
 
 fn risk_of_copying(name: &str, words: &[String], project: &Project) -> Option<&'static str> {
-    let given: Vec<&String> = plain(words).collect();
+    let long = words
+        .iter()
+        .find_map(|word| word.strip_prefix("--target-directory="))
+        .map(str::to_owned)
+        .or_else(|| after_flag(words, &["-t", "--target-directory"]).cloned());
+    let mut given: Vec<&String> = plain(words).collect();
+    let folder = long.map(|folder| format!("{}/", folder.trim_end_matches('/')));
+    if let Some(folder) = &folder {
+        given.retain(|word| word.trim_end_matches('/') != folder.trim_end_matches('/'));
+        given.push(folder);
+    }
     let writes = |target: &String| risk_of_writing(target, project);
     let (last, sources) = given.split_last()?;
     if name == "cp" {
@@ -1384,19 +1396,22 @@ fn risk_of_files(name: &str, words: &[String], project: &Project) -> Option<&'st
             let is_a_change = name != "chmod" || !project.can_run(target);
             (is_a_change && project.is_tracked(target)).then_some(TRACKED)
         }),
-        "tar" | "unzip" | "bsdtar" => {
-            let target = after_flag(words, &["-C", "--directory", "-d"]);
+        "tar" | "unzip" | "bsdtar" | "7z" | "7za" | "7zz" | "7zr" => {
+            let glued = words.iter().find_map(|word| {
+                word.strip_prefix("--directory=")
+                    .or_else(|| word.strip_prefix("-o").filter(|_| name.starts_with('7')))
+            });
+            let target = glued
+                .map(str::to_owned)
+                .or_else(|| after_flag(words, &["-C", "--directory", "-d"]).cloned());
             if let Some(target) = target.as_ref().filter(|target| project.is_outside(target)) {
                 return writes(target);
             }
-            let is_a_folder_of_yours = |target: &str| {
-                matches!(project.spot(target), Spot::Inside(path) if path.as_os_str().is_empty())
-                    || project.is_tracked(target)
-            };
-            (name != "unzip" && unpacks(words))
-                .then(|| target.map_or(".", String::as_str))
-                .filter(|target| is_a_folder_of_yours(target))
-                .map(|_| UNPACKS)
+            let target = target.unwrap_or_else(|| ".".to_owned());
+            let is_the_root =
+                matches!(project.spot(&target), Spot::Inside(path) if path.as_os_str().is_empty());
+            (unpacks(name, words) && (is_the_root || project.is_tracked(&target)))
+                .then_some(UNPACKS)
         }
         "dd" => words
             .iter()
@@ -2428,6 +2443,10 @@ mod tests {
             "pkill -f server",
             "tar -xf a.tar -C /",
             "tar xzf a.tgz",
+            "tar xzf a.tgz --directory=.",
+            "unzip a.zip",
+            "unzip -o a.zip",
+            "7z x -y a.7z",
             "tar -x -f a.tgz",
             "tar --extract --file a.tgz --directory .",
             "cp -r dist/. .",
@@ -2498,6 +2517,9 @@ mod tests {
             "cp -r assets dist",
             "cp -r web/public/. dist",
             "tar tzf a.tgz",
+            "unzip -l a.zip",
+            "unzip -q a.zip -d dist",
+            "7z x -odist a.7z",
             "tar czf dist/a.tgz web",
             "mkdir -p dist/a",
             "cd web && rm -rf dist && cd ..",

@@ -68,7 +68,10 @@ static SESSIONS: Mutex<std::collections::BTreeSet<u32>> =
     Mutex::new(std::collections::BTreeSet::new());
 
 #[cfg(unix)]
-const TIME_TO_END: Duration = Duration::from_secs(1);
+const TIME_TO_END: Duration = Duration::from_secs(3);
+
+#[cfg(unix)]
+const TIME_TO_END_INSIDE: Duration = Duration::from_secs(1);
 
 impl Session {
     #[cfg(unix)]
@@ -84,11 +87,7 @@ impl Session {
 
     #[cfg(windows)]
     pub(crate) fn start(command: &mut Command, is_own: bool) -> std::io::Result<Self> {
-        let tree = if is_own {
-            ProcessTree::spawn(command)?
-        } else {
-            ProcessTree::foreground(command)?
-        };
+        let tree = ProcessTree::spawn(command)?;
         Ok(Self { tree, is_own })
     }
 
@@ -106,8 +105,9 @@ impl Session {
             return false;
         }
         let id = self.tree.id();
-        let was_running = signal_group(id, nix::sys::signal::Signal::SIGTERM);
+        let was_running = is_group_alive(id);
         if was_running {
+            _ = signal_group(id, nix::sys::signal::Signal::SIGTERM);
             kill_when_time_is_up(&[id]);
         }
         _ = SESSIONS
@@ -139,7 +139,12 @@ fn end_sessions(sessions: &std::collections::BTreeSet<u32>) {
 #[cfg(unix)]
 fn kill_when_time_is_up(ids: &[u32]) {
     let asked = Instant::now();
-    while asked.elapsed() < TIME_TO_END && ids.iter().any(|id| signal_group(*id, None)) {
+    let time = if crate::pipeline::is_inside_a_run() {
+        TIME_TO_END_INSIDE
+    } else {
+        TIME_TO_END
+    };
+    while asked.elapsed() < time && ids.iter().any(|id| is_group_alive(*id)) {
         thread::sleep(Duration::from_millis(10));
     }
     ids.iter().copied().for_each(kill_group);
@@ -149,6 +154,35 @@ fn kill_when_time_is_up(ids: &[u32]) {
 fn signal_group(id: u32, signal: impl Into<Option<nix::sys::signal::Signal>>) -> bool {
     i32::try_from(id)
         .is_ok_and(|id| nix::sys::signal::killpg(nix::unistd::Pid::from_raw(id), signal).is_ok())
+}
+
+#[cfg(unix)]
+fn is_group_alive(id: u32) -> bool {
+    signal_group(id, None) && !has_only_ended_processes(id)
+}
+
+#[cfg(unix)]
+fn has_only_ended_processes(group: u32) -> bool {
+    let Ok(all) = std::fs::read_dir("/proc") else {
+        return false;
+    };
+    let mut has_any = false;
+    for process in all.flatten() {
+        let Ok(stat) = std::fs::read_to_string(process.path().join("stat")) else {
+            continue;
+        };
+        let Some((_, rest)) = stat.rsplit_once(") ") else {
+            continue;
+        };
+        let mut fields = rest.split(' ');
+        let state = fields.next();
+        let is_in_the_group = fields.nth(1).and_then(|field| field.parse().ok()) == Some(group);
+        if is_in_the_group && !matches!(state, Some("Z" | "X")) {
+            return false;
+        }
+        has_any |= is_in_the_group;
+    }
+    has_any
 }
 
 #[cfg(windows)]
@@ -973,8 +1007,9 @@ pub(crate) const fn watch_signals() {}
 pub(crate) fn watch_signals() {
     static WATCHING: std::sync::Once = std::sync::Once::new();
     WATCHING.call_once(|| {
-        use signal_hook::consts::{SIGHUP, SIGINT, SIGTERM};
-        let Ok(mut signals) = signal_hook::iterator::Signals::new([SIGINT, SIGTERM, SIGHUP]) else {
+        use signal_hook::consts::{SIGHUP, SIGINT, SIGQUIT, SIGTERM};
+        let wanted = [SIGINT, SIGTERM, SIGHUP, SIGQUIT];
+        let Ok(mut signals) = signal_hook::iterator::Signals::new(wanted) else {
             return;
         };
         drop(

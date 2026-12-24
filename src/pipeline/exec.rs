@@ -49,6 +49,20 @@ struct Captured {
 const LOOK_EVERY: Duration = Duration::from_millis(100);
 const LEFT_BEHIND: Duration = Duration::from_secs(2);
 
+const QUIET: Duration = Duration::from_millis(500);
+
+fn drain(receiver: &mpsc::Receiver<Vec<u8>>, bytes: &mut Vec<u8>, quiet: Duration) -> bool {
+    let ended = Instant::now();
+    loop {
+        let left = LEFT_BEHIND.saturating_sub(ended.elapsed()).min(quiet);
+        match receiver.recv_timeout(left) {
+            Ok(part) if ended.elapsed() < LEFT_BEHIND => bytes.extend(part),
+            Ok(_) => return true,
+            Err(error) => return error == RecvTimeoutError::Timeout,
+        }
+    }
+}
+
 fn capture(command: Command, ends_what_it_started: bool) -> Result<Captured> {
     let own = ends_what_it_started
         .then(|| crate::child::in_own_session(&command))
@@ -87,15 +101,11 @@ fn capture(command: Command, ends_what_it_started: bool) -> Result<Captured> {
             }
         }
     };
+    if ends_what_it_started {
+        _ = drain(&receiver, &mut bytes, QUIET);
+    }
     let was_ended = child.end();
-    let ended = Instant::now();
-    let is_still_open = loop {
-        match receiver.recv_timeout(LEFT_BEHIND.saturating_sub(ended.elapsed())) {
-            Ok(part) if ended.elapsed() < LEFT_BEHIND => bytes.extend(part),
-            Ok(_) => break true,
-            Err(error) => break error == RecvTimeoutError::Timeout,
-        }
-    };
+    let is_still_open = drain(&receiver, &mut bytes, LEFT_BEHIND);
     let mut output = String::from_utf8_lossy(&bytes).into_owned();
     let said = if is_still_open {
         "rasp: a process this task started in the background is still running\n"

@@ -63,6 +63,11 @@ pub(super) fn find(root: &Root) -> Result<Found> {
         ));
     }
     for (job, path) in std::mem::take(&mut found.downloads) {
+        let place = if path.is_empty() {
+            "the project folder"
+        } else {
+            &path
+        };
         let is_made_there = found
             .jobs
             .iter()
@@ -78,7 +83,7 @@ pub(super) fn find(root: &Root) -> Result<Found> {
                 .any(|kept| kept.source.ends_with(&format!("#{job}")))
         {
             found.note(format!(
-                "{job} gets the files of an earlier job in {path} on hosted CI; here they stay where that job writes them, so change the paths in its task"
+                "{job} gets the files of an earlier job in {place} on hosted CI; here they stay where that job writes them, so change the paths in its task"
             ));
         }
     }
@@ -87,6 +92,11 @@ pub(super) fn find(root: &Root) -> Result<Found> {
             if job.needs.contains(&call) && !made.is_empty() {
                 job.needs.retain(|need| *need != call);
                 job.needs.extend(made.iter().cloned());
+            }
+        }
+        for waits in found.waits.values_mut() {
+            if waits.contains(&call) {
+                waits.extend(made.iter().cloned());
             }
         }
     }
@@ -117,24 +127,52 @@ static READS_A_STEP: LazyLock<Option<regex::Regex>> = LazyLock::new(|| {
 
 static FAILS: LazyLock<Option<regex::Regex>> = LazyLock::new(|| {
     regex::Regex::new(
-        r#"(?m)(?:^|[;&|{(]|\bthen\b|\belse\b|\bdo\b)\s*(?:exit\s+["']?[1-9$]|false\b)|^\s*(?:\[|test )|setFailed\("#,
+        r#"(?m)(?:^|[;&|{(]|\bthen\b|\belse\b|\bdo\b)\s*(?:exit\s+["']?[1-9$]|false\b|throw\b)|^\s*(?:\[|test )|setFailed\(|\bprocess\.exit\(\s*[^0)\s]|\bsys\.exit\(\s*[^0)\s]"#,
     )
     .ok()
 });
 
+static ENDS_IN_A_FAILURE: LazyLock<Option<regex::Regex>> = LazyLock::new(|| {
+    regex::Regex::new(
+        r#"^\s*(?:exit\s+["']?[1-9$]|false\s*$|throw\b|core\.setFailed\(|process\.exit\(\s*[^0)\s]|sys\.exit\(\s*[^0)\s])"#,
+    )
+    .ok()
+});
+
+fn always_fails(script: &str) -> bool {
+    const OPEN: &[&str] = &["if", "for", "while", "until", "case"];
+    const CLOSE: &[&str] = &["fi", "done", "esac"];
+    let Some(fails) = ENDS_IN_A_FAILURE.as_ref() else {
+        return false;
+    };
+    let mut depth = 0_usize;
+    for part in super::shell::joined(script)
+        .lines()
+        .flat_map(|line| line.split(';'))
+    {
+        let first = part.split_whitespace().next().unwrap_or_default();
+        if depth == 0 && fails.is_match(part) {
+            return true;
+        }
+        let closes = CLOSE.contains(&first) || part.trim_start().starts_with(['}', ')']);
+        depth = depth.saturating_sub(usize::from(closes));
+        let opens = OPEN.contains(&first) || part.trim_end().ends_with(['{', '(']);
+        depth += usize::from(opens || part.contains("{ ") && !part.contains('}'));
+    }
+    false
+}
+
 fn decided_by(step: &Yaml) -> Vec<(String, bool)> {
     let script = step.get("with").and_then(|with| yaml::text(with, "script"));
-    let is_script = script.is_some();
     let run = yaml::text(step, "run").or(script).unwrap_or_default();
     let can_fail = FAILS.as_ref().is_some_and(|fails| fails.is_match(&run));
     let Some(reads) = READS_A_STEP.as_ref().filter(|_| can_fail) else {
         return Vec::new();
     };
-    let only_judges = is_script || commands::only_judges(&run);
     let condition = step
         .get("if")
         .and_then(yaml::scalar)
-        .filter(|_| only_judges);
+        .filter(|_| always_fails(&run));
     let values = yaml::entries(step.get("env"));
     let mut found = Vec::new();
     for (text, is_condition) in values
@@ -147,7 +185,8 @@ fn decided_by(step: &Yaml) -> Vec<(String, bool)> {
         for read in reads.captures_iter(&text) {
             let part = |index: usize| read.get(index).map(|part| part.as_str());
             let is_output = part(2) == Some("outputs");
-            let wants_a_pass = is_condition && !is_output && part(3).is_some();
+            let wants_a_pass =
+                is_condition && !is_output && part(3).is_some() && !text.contains("!(");
             if let Some(id) = part(1).filter(|_| !wants_a_pass) {
                 found.push((id.to_owned(), is_output));
             }
@@ -600,10 +639,8 @@ impl Reader<'_> {
                 only_on = one_system(&text);
                 let is_quiet = uses.as_deref().is_some_and(actions::is_ready);
                 let run = yaml::text(step, "run").unwrap_or_default();
-                let is_a_verdict = text.contains("needs.")
-                    && text.contains(".outputs.")
-                    && FAILS.as_ref().is_some_and(|fails| fails.is_match(&run))
-                    && commands::only_judges(&run);
+                let is_a_verdict =
+                    text.contains("needs.") && text.contains(".outputs.") && always_fails(&run);
                 match expr::condition(&text, scope).filter(|_| !is_a_verdict) {
                     Some(true) => {}
                     Some(false) if text.contains("matrix.") || is_quiet => continue,
@@ -723,10 +760,8 @@ impl Reader<'_> {
         if uses.starts_with("actions/download-artifact@") {
             let path = with("path").unwrap_or_default();
             let path = path.trim().trim_start_matches("./").trim_end_matches('/');
-            if !path.is_empty() && path != "." {
-                let download = (place.job.to_owned(), path.to_owned());
-                _ = self.found.downloads.insert(download);
-            }
+            let download = (place.job.to_owned(), path.trim_matches('.').to_owned());
+            _ = self.found.downloads.insert(download);
         }
         let is_checkout = uses.starts_with("actions/checkout@");
         if is_checkout && (with("path").is_some() || with("repository").is_some()) {

@@ -111,7 +111,7 @@ fn chosen(loaded: &Loaded, jobs: &[String]) -> Result<Vec<String>> {
 }
 
 fn local(args: &CiArgs) -> Result<ExitCode> {
-    let (loaded, _turn) = in_turn(args.selection.config.as_deref())?;
+    let (loaded, _turn) = in_turn(args)?;
     let only = chosen(&loaded, &args.jobs)?;
     hint(&loaded)?;
     let graph = pipeline::build(
@@ -132,8 +132,10 @@ fn local(args: &CiArgs) -> Result<ExitCode> {
     Ok(done.exit_code())
 }
 
-fn in_turn(config: Option<&Path>) -> Result<(Loaded, Option<File>)> {
+fn in_turn(args: &CiArgs) -> Result<(Loaded, Option<File>)> {
+    let config = args.selection.config.as_deref();
     let loaded = pipeline::load(config)?;
+    drop(chosen(&loaded, &args.jobs)?);
     if pipeline::is_inside_a_run() {
         return Ok((loaded, None));
     }

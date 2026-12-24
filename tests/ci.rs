@@ -750,14 +750,15 @@ fn a_run_inside_a_run_that_ends_is_fine() {
 
 #[test]
 fn a_second_run_waits_for_the_first() {
+    use std::io::{BufRead as _, BufReader, Read as _};
     use std::process::Stdio;
     let dir = shop();
     let root = dir.path();
-    write(root, ".gitignore", "busy\nran.log\n");
+    write(root, ".gitignore", "busy\ngo\nran.log\n");
     write(
         root,
         "rasp.toml",
-        "[tasks.unit]\nshell = \"bash\"\nrun = \"echo ran >> ran.log; mkdir busy && sleep 6 && rmdir busy\"\n\n[pipelines.ci]\ntasks = [\"unit\"]\n",
+        "[tasks.unit]\nshell = \"bash\"\nrun = \"echo ran >> ran.log; mkdir busy && until test -e go; do sleep 0.1; done && rmdir busy\"\n\n[pipelines.ci]\ntasks = [\"unit\"]\n",
     );
     let first = Command::new(env!("CARGO_BIN_EXE_rasp"))
         .arg("ci")
@@ -783,9 +784,20 @@ fn a_second_run_waits_for_the_first() {
         "rasp.toml",
         "[tasks.unit]\nrun = \"echo the new command\"\n\n[tasks.log]\nshell = \"bash\"\nrun = \"echo ran >> ran.log; test ! -e busy\"\n\n[pipelines.ci]\ntasks = [\"unit\", \"log\"]\n",
     );
-    let shown = exits(root, &["ci", "--verbose"], 0);
-    assert!(shown.contains("the new command"), "{shown}");
+    let mut second = Command::new(env!("CARGO_BIN_EXE_rasp"))
+        .args(["ci", "--verbose"])
+        .current_dir(root)
+        .stdout(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let mut shown = String::new();
+    let mut lines = BufReader::new(second.stdout.take().unwrap());
+    let _ = lines.read_line(&mut shown).unwrap();
     assert!(shown.contains("another `rasp ci` is running"), "{shown}");
+    write(root, "go", "");
+    let _ = lines.read_to_string(&mut shown).unwrap();
+    assert_eq!(second.wait().unwrap().code(), Some(0), "{shown}");
+    assert!(shown.contains("the new command"), "{shown}");
     let first = first.wait_with_output().unwrap();
     assert_eq!(first.status.code(), Some(0), "{}", text(&first.stdout));
     assert_eq!(runs(root), 2, "one after the other");
@@ -862,4 +874,23 @@ fn stopping_rasp_stops_an_imported_job_and_all_it_started() {
     assert!(stopped.success());
     assert!(!rasp.wait().unwrap().success());
     assert!(!is_running(&id));
+}
+
+#[test]
+fn an_imported_job_never_writes_after_it_ended_and_keeps_its_last_words() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    let run =
+        "(sleep 4; echo late > late.txt) > /dev/null 2>&1 & (sleep 0.3; echo the reason) & exit 3";
+    write(
+        root,
+        "rasp.toml",
+        &format!(
+            "[tasks.e2e]\nshell = \"bash\"\nrun = {run:?}\nsource = \"ci.yml#e2e\"\n\n[pipelines.ci]\ntasks = [\"e2e\"]\n"
+        ),
+    );
+    let shown = exits(root, &["ci"], 1);
+    assert!(shown.contains("the reason"), "{shown}");
+    std::thread::sleep(std::time::Duration::from_secs(5));
+    assert!(!root.join("late.txt").exists(), "it was still running");
 }
