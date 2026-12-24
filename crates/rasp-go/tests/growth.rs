@@ -3,30 +3,33 @@ use std::time::{Duration, Instant};
 
 use rasp_go::{FormatError, Options, format};
 
-const TIMES_AS_MANY: usize = 8;
-const MOST_TIMES_AS_LONG: u32 = 24;
+const PARTS: usize = 8;
+const MOST_TIMES_AS_LONG: u32 = 3;
 const TRIES: usize = 4;
 
 fn grows_in_a_straight_line(
-    many: usize,
+    count: usize,
     source_and_output: impl Fn(usize) -> (String, String),
 ) -> Result<(), FormatError> {
-    let few = many / TIMES_AS_MANY;
-    let mut fastest = [Duration::MAX; 2];
-    for _ in 0..TRIES {
-        for (fastest, count) in fastest.iter_mut().zip([few, many]) {
-            let (source, expected) = source_and_output(count);
-            let start = Instant::now();
+    let time = |count, runs| {
+        let (source, expected) = source_and_output(count);
+        let start = Instant::now();
+        for _ in 0..runs {
             let output = format(&source, Options { simplify: true })?;
-            *fastest = start.elapsed().min(*fastest);
             assert!(output == expected, "{count} are not formatted as expected");
         }
-        let [of_few, of_many] = fastest;
-        if of_many < of_few * MOST_TIMES_AS_LONG {
+        Ok(start.elapsed())
+    };
+    let mut in_parts = Duration::MAX;
+    let mut at_once = Duration::MAX;
+    for _ in 0..TRIES {
+        in_parts = in_parts.min(time(count / PARTS, PARTS)?);
+        at_once = at_once.min(time(count, 1)?);
+        if at_once < in_parts * MOST_TIMES_AS_LONG {
             return Ok(());
         }
     }
-    panic!("{few} and {many} took {fastest:?}");
+    panic!("{count} took {at_once:?} at once and {in_parts:?} in {PARTS} parts");
 }
 
 #[test]
