@@ -121,8 +121,8 @@ impl<'a> FormatWrite<'a> for AstNode<'_, 'a, TSUnionType<'a>> {
         // ```
         // This also keeps own-line comments own-line, and line comments harmless (`| // c` would swallow the member).
         //
-        // All-or-nothing: a partial move would reorder comments or split a same-line group,
-        // so one line-ending comment keeps the whole list before the `|`.
+        // The last line-ending comment keeps the whole list up to it before the `|`: a partial move would reorder comments.
+        // The ones after it are on the member's own line and go behind the `|` with it.
         //
         // The guard is about the printed `|`.
         // A single plain member prints no operator, so a line-ending BLOCK comment there inlines with the member instead
@@ -132,11 +132,7 @@ impl<'a> FormatWrite<'a> for AstNode<'_, 'a, TSUnionType<'a>> {
         let comment_info = LeadingCommentsInfo::from_comments(leading_comments, f.source_text());
         // The inline ones stay unprinted for the first member's own leading pass,
         // inside its `align(2)` like every other member's (a multi-line comment re-aligns under its `/*`).
-        let before_pipe_comments = if comment_info.has_end_of_line_comment {
-            leading_comments
-        } else {
-            &leading_comments[..0]
-        };
+        let before_pipe_comments = up_to_last_line_ending_comment(leading_comments);
 
         // A `?`/`:` branch hugs the operator, like conditional expressions do:
         // its first `|`, or its leading comments, print right behind it,
@@ -351,6 +347,11 @@ fn is_extends_type_before_line_comment<'a>(
                 !f.source_text().contains_newline_between(end, comment.span.start)
             })
             .any(Comment::is_line)
+}
+
+pub fn up_to_last_line_ending_comment(comments: &[Comment]) -> &[Comment] {
+    let end = comments.iter().rposition(Comment::followed_by_newline).map_or(0, |last| last + 1);
+    &comments[..end]
 }
 
 #[derive(Clone, Copy, Debug, Default)]
@@ -586,6 +587,25 @@ fn should_indent_alias_union<'a>(
     )
 }
 
+/// The comments before a member that print before its `|`: all of them, but the ones that a union member prints
+/// with its own first member (`A | ( // c\n /* d */ B | C)`, see [`first_member_comment`]).
+fn hoisted_member_comments<'a>(
+    member: &AstNode<'_, 'a, TSType<'a>>,
+    f: &JsFormatter<'_, 'a>,
+) -> &'a [Comment] {
+    let start = member.span().start;
+    let comments = f.context().comments().comments_before(start);
+    let AstNodeKind::TSUnionType(union) = member.as_kind() else {
+        return comments;
+    };
+    let hoisted = up_to_last_line_ending_comment(comments);
+    if member.needs_parentheses(f) {
+        let outside_len = outer_leading_comments_len(comments, &union, f);
+        return &comments[..outside_len.max(hoisted.len())];
+    }
+    hoisted
+}
+
 fn format_union_types<'a>(
     node: &AstNode<'_, 'a, ArenaVec<'a, TSType<'a>>>,
     mut suppressed_node_span: Span,
@@ -612,7 +632,8 @@ fn format_union_types<'a>(
             write!(f, [align(2, &element)]);
         }
 
-        if let Some(next_node_span) = node_iter.peek().map(GetSpan::span) {
+        if let Some(next_node) = node_iter.peek() {
+            let next_node_span = next_node.span();
             let comments_before_separator =
                 f.context().comments().comments_before_character(element_span.end, b'|');
 
@@ -662,7 +683,7 @@ fn format_union_types<'a>(
             // only its trailing-comment printer preserves the empty line (`printTrailingComment`),
             // and this comment attaches as trailing there, leading in binary-like chains.
             if f.comments().has_leading_own_line_comment(next_node_span.start) {
-                let comments = f.context().comments().comments_before(next_node_span.start);
+                let comments = hoisted_member_comments(next_node, f);
                 let format_comments = FormatTrailingComments::Comments(comments);
                 if has_leading_comment {
                     write!(f, [align(2, &format_comments)]);
