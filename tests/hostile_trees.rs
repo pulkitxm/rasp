@@ -131,6 +131,36 @@ fn unreadable(root: &Path) {
     )
     .unwrap();
     std::fs::set_permissions(root.join("locked"), std::fs::Permissions::from_mode(0o000)).unwrap();
+    if owner(root) == 0 {
+        give_away(root.parent().unwrap());
+    }
+}
+
+#[cfg(unix)]
+const NOBODY: u32 = 65534;
+
+#[cfg(unix)]
+fn owner(path: &Path) -> u32 {
+    use std::os::unix::fs::MetadataExt as _;
+    std::fs::symlink_metadata(path).unwrap().uid()
+}
+
+#[cfg(unix)]
+fn give_away(path: &Path) {
+    if path.is_dir() && !path.is_symlink() {
+        for entry in std::fs::read_dir(path).unwrap() {
+            give_away(&entry.unwrap().path());
+        }
+    }
+    std::os::unix::fs::lchown(path, Some(NOBODY), Some(NOBODY)).unwrap();
+}
+
+#[cfg(unix)]
+fn run_as_owner(command: &mut Command, root: &Path) {
+    use std::os::unix::process::CommandExt as _;
+    if owner(root) == NOBODY {
+        _ = command.uid(NOBODY).gid(NOBODY);
+    }
 }
 
 fn encodings(root: &Path) {
@@ -353,6 +383,8 @@ fn run(root: &Path, home: &Path, command: &Cmd) -> Run {
     if !command.online {
         _ = child.env("RASP_OFFLINE", "1");
     }
+    #[cfg(unix)]
+    run_as_owner(&mut child, root);
     let mut child = child
         .args(command.args)
         .current_dir(root)
