@@ -1,0 +1,95 @@
+{
+  "name": "rasp",
+  "displayName": "rasp",
+  "description": "Findings, formatting and fixes from rasp as you type, for every language rasp checks",
+  "version": "0.1.6",
+  "publisher": "pulkitxm",
+  "license": "MIT",
+  "icon": "icon.png",
+  "homepage": "https://rasp.pulkit.page/docs/commands/lsp/",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/pulkitxm/rasp.git",
+    "directory": "editors/vscode"
+  },
+  "bugs": "https://github.com/pulkitxm/rasp/issues",
+  "categories": [
+    "Linters",
+    "Formatters"
+  ],
+  "keywords": [
+    "lint",
+    "formatter",
+    "spell checker",
+    "monorepo",
+    "multi-root ready"
+  ],
+  "engines": {
+    "vscode": "^1.110.0"
+  },
+  "main": "./dist/extension.js",
+  "extensionKind": [
+    "workspace"
+  ],
+  "activationEvents": [
+    "onStartupFinished"
+  ],
+  "capabilities": {
+    "untrustedWorkspaces": {
+      "supported": false,
+      "description": "rasp runs the linters and the config of the project."
+    },
+    "virtualWorkspaces": {
+      "supported": false,
+      "description": "rasp reads files from disk."
+    }
+  },
+  "contributes": {
+    "commands": [
+      {
+        "command": "rasp.restart",
+        "title": "Restart the Language Server",
+        "category": "rasp"
+      },
+      {
+        "command": "rasp.showLog",
+        "title": "Show the Log",
+        "category": "rasp"
+      }
+    ],
+    "configuration": {
+      "title": "rasp",
+      "properties": {
+        "rasp.path": {
+          "type": "string",
+          "default": "rasp",
+          "scope": "machine-overridable",
+          "markdownDescription": "The `rasp` program to run: a name on your `PATH` or an absolute path."
+        },
+        "rasp.trace.server": {
+          "type": "string",
+          "enum": ["off", "messages", "verbose"],
+          "default": "off",
+          "scope": "window",
+          "description": "Write the messages between VS Code and rasp to the log."
+        }
+      }
+    }
+  },
+  "scripts": {
+    "check": "tsc --noEmit",
+    "bundle": "esbuild src/extension.ts --bundle --platform=node --format=cjs --target=node22 --external:vscode --minify --outfile=dist/extension.js",
+    "vscode:prepublish": "npm run check && npm run bundle",
+    "package": "vsce package --no-dependencies",
+    "test": "npm run bundle && node test/run.mjs"
+  },
+  "devDependencies": {
+    "@types/node": "22.20.8",
+    "@types/vscode": "1.110.0",
+    "@vscode/test-electron": "3.1.0",
+    "@vscode/vsce": "4.1.1",
+    "esbuild": "0.28.2",
+    "typescript": "7.1.2",
+    "vscode-languageclient": "12.0.0"
+  }
+}

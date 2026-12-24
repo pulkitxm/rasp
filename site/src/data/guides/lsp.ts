@@ -19,6 +19,21 @@ const guide: CommandGuide = {
       ],
     },
     {
+      title: "VS Code",
+      blocks: [
+        "The extension in [editors/vscode](https://github.com/pulkitxm/rasp/tree/main/editors/vscode) starts `rasp lsp` for every file and also works in editors built on VS Code. It is not on the Marketplace yet, so build and install it from a checkout:",
+        {
+          code: "cd editors/vscode\nnpm ci\nnpm run package\ncode --install-extension rasp-*.vsix",
+        },
+        "To format and fix on save:",
+        {
+          title: ".vscode/settings.json",
+          code: '{\n  "editor.defaultFormatter": "pulkitxm.rasp",\n  "editor.formatOnSave": true,\n  "editor.codeActionsOnSave": {\n    "source.fixAll.rasp": "explicit"\n  }\n}',
+        },
+        "The extension runs the `rasp` on your `PATH`. Set `rasp.path` to use another one. It stays off in a folder until you trust it, because rasp runs the linters and the config of the project.",
+      ],
+    },
+    {
       title: "Neovim",
       blocks: [
         "Neovim 0.11 or newer needs no plugin. Leave out `filetypes`, and the server runs for every file:",
