@@ -339,9 +339,7 @@ class = "tool failure"
 command = "lint"
 message = "checkstyle could not lint"
 reason = "A test that is broken on purpose, and javac refuses it too."
-files = [
-  "sbt-app/src/sbt-test/java/error/changes/Fail.java",
-]
+files = ["sbt-app/src/sbt-test/java/error/changes/Fail.java"]
 
 [[known]]
 repo = "scala/scala"
@@ -372,6 +370,4 @@ class = "tool failure"
 command = "lint"
 message = "checkstyle could not lint"
 reason = "Coloured terminal output, which javac refuses too."
-files = [
-  "tests/syntax-tests/highlighted/Java/test.java",
-]
+files = ["tests/syntax-tests/highlighted/Java/test.java"]
