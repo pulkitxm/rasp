@@ -5,6 +5,7 @@ Translated to Rust and changed for rasp. */
 
 use crate::kinds::{Kind, LangOpts};
 use crate::lexer::{is_clang_format_off, is_clang_format_on};
+use crate::nesting::IncludePlaces;
 use crate::numbers::saturate;
 use crate::posix_regex::PosixRegex;
 use crate::raw_lexer::RawLexer;
@@ -46,67 +47,6 @@ pub fn sort_includes(style: &FormatStyle, code: &str, file_name: &str) -> Replac
     replaces
 }
 
-#[derive(Default)]
-struct Nesting<'a> {
-    open: Vec<bool>,
-    branches: Vec<(Vec<bool>, Vec<Vec<bool>>)>,
-    is_in_a_namespace_header: bool,
-    last: &'a str,
-    before_last: &'a str,
-}
-
-impl<'a> Nesting<'a> {
-    fn keeps_includes(&self) -> bool {
-        self.open.last().copied().unwrap_or_default() || matches!(self.last, "=" | ",")
-    }
-
-    fn read(&mut self, text: &'a str, kind: Kind, style: &FormatStyle) {
-        match kind {
-            Kind::LBrace => {
-                let is_a_linkage = self.before_last == "extern" && self.last.ends_with('"');
-                self.open
-                    .push(!self.is_in_a_namespace_header && !is_a_linkage);
-            }
-            Kind::LParen | Kind::LSquare => self.open.push(true),
-            Kind::RBrace | Kind::RParen | Kind::RSquare => {
-                self.open.pop();
-            }
-            _ => {}
-        }
-        if matches!(kind, Kind::LBrace | Kind::RBrace | Kind::Semi) {
-            self.is_in_a_namespace_header = false;
-        } else {
-            self.is_in_a_namespace_header |=
-                text == "namespace" || style.namespace_macros.iter().any(|name| name == text);
-        }
-        self.before_last = std::mem::replace(&mut self.last, text);
-    }
-
-    fn read_condition(&mut self, word: &str) {
-        match word {
-            "if" | "ifdef" | "ifndef" => self.branches.push((self.open.clone(), Vec::new())),
-            "else" | "elif" | "elifdef" | "elifndef" => {
-                if let Some((before, ends)) = self.branches.last_mut() {
-                    ends.push(std::mem::replace(&mut self.open, before.clone()));
-                }
-            }
-            "endif" => {
-                if let Some((before, mut ends)) = self.branches.pop() {
-                    ends.push(std::mem::take(&mut self.open));
-                    let closes = ends.iter().any(|end| end.len() < before.len());
-                    let end = if closes {
-                        ends.into_iter().rev().min_by_key(Vec::len)
-                    } else {
-                        ends.into_iter().max_by_key(Vec::len)
-                    };
-                    self.open = end.unwrap_or(before);
-                }
-            }
-            _ => {}
-        }
-    }
-}
-
 fn without_includes_in_code(
     style: &FormatStyle,
     code: &str,
@@ -114,36 +54,28 @@ fn without_includes_in_code(
 ) -> Replacements {
     let mut kept = Replacements::default();
     let mut waiting = replaces.iter().peekable();
-    let mut nesting = Nesting::default();
+    let mut places = IncludePlaces::default();
     let mut lexer = RawLexer::new(code, LangOpts::new(style));
+    lexer.set_comment_retention(true);
     let mut end = 0;
-    let mut starts_a_line = true;
-    let mut in_directive = false;
-    let mut is_a_directive_name = false;
     while waiting.peek().is_some() {
         let token = lexer.lex();
         let start = token.start as usize;
-        if has_line_break(code.get(end..start).unwrap_or_default()) {
-            starts_a_line = true;
-            in_directive = false;
-        }
         let is_done = token.kind == Kind::Eof;
         while let Some(replacement) = waiting.next_if(|next| is_done || next.offset <= token.start)
         {
-            if !nesting.keeps_includes() {
+            if !places.are_in_code() {
                 let _ = kept.add(replacement.clone());
             }
         }
+        let breaks = has_line_break(code.get(end..start).unwrap_or_default());
         end = start + token.len as usize;
-        let text = code.get(start..end).unwrap_or_default();
-        if std::mem::take(&mut starts_a_line) && token.kind == Kind::Hash {
-            in_directive = true;
-            is_a_directive_name = true;
-        } else if std::mem::take(&mut is_a_directive_name) {
-            nesting.read_condition(text);
-        } else if !in_directive {
-            nesting.read(text, token.kind, style);
-        }
+        places.read(
+            code.get(start..end).unwrap_or_default(),
+            token.kind,
+            breaks,
+            style,
+        );
     }
     kept
 }

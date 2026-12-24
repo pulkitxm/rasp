@@ -19,6 +19,7 @@ doxygen/deps/TinyDeflate/gunzip.hh differs 750ae48d0935bda6
 doxygen/src/docbookvisitor.cpp refused
 doxygen/src/types.h differs 4a2de8d020f59cc4
 emacs/exec/exec.c differs 97a59e721763b95b
+emacs/lib/stdlib.in.h differs 6009459b59b91539
 emacs/lib/verify.h refused
 emacs/src/android.h differs 5633d6cbc4252ca6
 emacs/src/androidgui.h differs a4ee033728ecf67a
@@ -74,6 +75,7 @@ google-glog/src/logging_unittest.cc refused
 googletest/googletest/test/googletest-output-test_.cc refused
 googletest/googletest/test/gtest_unittest.cc refused
 gtk4/gtk/gtktextbuffer.c differs 03b62915d2fdc38b
+hdf5/doxygen/examples/H5DO_examples.c differs 2425595962c9efe0
 hdf5/test/dtypes.c refused
 hdf5/test/tcoords.c refused
 hdf5/tools/src/h5perf/pio_engine.c refused

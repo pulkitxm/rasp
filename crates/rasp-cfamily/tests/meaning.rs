@@ -151,8 +151,8 @@ fn a_struct_keeps_its_semicolon() {
     becomes(
         options,
         "x.cpp",
-        "class C { C() : x{1} {}; int y{3}; };\n",
-        "class C {\n  C() : x{1} {}\n  int y{3};\n};\n",
+        "class Cat { Cat() : x{1} {}; int y{3}; };\n",
+        "class Cat {\n  Cat() : x{1} {}\n  int y{3};\n};\n",
     );
     becomes(
         options,

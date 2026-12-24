@@ -9,8 +9,10 @@ use std::cmp::Ordering;
 use rustc_hash::{FxHashMap, FxHashSet};
 
 use crate::analyzer::{Analyzer, Context, KeptLines};
-use crate::kinds::{Kind, TT};
+use crate::budget::is_spent;
+use crate::kinds::{Kind, LangOpts, TT};
 use crate::line::Line;
+use crate::raw_lexer::RawLexer;
 use crate::replacements::{Replacement, Replacements};
 use crate::style::{FormatStyle, SortUsingDeclarationsOptions};
 use crate::token::{Tok, TokenSet};
@@ -147,20 +149,22 @@ pub fn used_names<'t>(
     names
 }
 
-fn defined_names(code: &str) -> FxHashSet<&str> {
-    code.match_indices("define")
-        .filter(|&(at, _)| {
-            let before = code.get(..at).unwrap_or_default();
-            before
-                .trim_end_matches([' ', '\t'])
-                .ends_with(['#', ':', '/'])
-        })
-        .filter_map(|(at, word)| {
-            let name = code.get(at + word.len()..)?.trim_start_matches([' ', '\t']);
-            let end = name.find(|c: char| !c.is_alphanumeric() && c != '_');
-            name.get(..end.unwrap_or(name.len()))
-        })
-        .collect()
+fn defined_names(code: &str, lang: LangOpts) -> FxHashSet<&str> {
+    let mut lexer = RawLexer::new(code, lang);
+    let mut names = FxHashSet::default();
+    let mut before = Kind::Unknown;
+    loop {
+        let token = lexer.lex();
+        let text = || code.get(token.start as usize..(token.start + token.len) as usize);
+        if token.kind == Kind::Eof || is_spent() {
+            return names;
+        }
+        if before == Kind::Hash && text() == Some("define") {
+            let name = lexer.lex();
+            names.extend(code.get(name.start as usize..(name.start + name.len) as usize));
+        }
+        before = token.kind;
+    }
 }
 
 fn loses_text(
@@ -253,7 +257,7 @@ fn end_block<'a>(
     code: &'a str,
     defined: &OnceCell<FxHashSet<&'a str>>,
     fixes: &mut Replacements,
-    options: SortUsingDeclarationsOptions,
+    style: &FormatStyle,
 ) {
     if !declarations
         .iter()
@@ -262,6 +266,7 @@ fn end_block<'a>(
         declarations.clear();
         return;
     }
+    let options = style.sort_using_declarations;
     let mut sorted = declarations.clone();
     sorted.sort_by(|left, right| compare_labels(&left.label, &right.label, options));
     sorted.dedup_by(|current, kept| current.label == kept.label);
@@ -274,7 +279,7 @@ fn end_block<'a>(
         declarations.clear();
         return;
     }
-    let defined = defined.get_or_init(|| defined_names(code));
+    let defined = defined.get_or_init(|| defined_names(code, LangOpts::new(style)));
     if loses_text(declarations, &sorted, code)
         || breaks_a_dependency(declarations, &sorted, defined)
     {
@@ -326,7 +331,6 @@ pub fn sort_using_declarations(
     lines: &[Line<'_>],
     laid_out: &TokenSet,
 ) -> Replacements {
-    let options = style.sort_using_declarations;
     let mut fixes = Replacements::default();
     let mut declarations: Vec<UsingDeclaration<'_>> = Vec::new();
     let defined = OnceCell::new();
@@ -346,14 +350,14 @@ pub fn sort_using_declarations(
             || !line.starts_with((Kind::KwUsing,))
             || laid_out.keeps(first)
         {
-            end_block(&mut declarations, code, &defined, &mut fixes, options);
+            end_block(&mut declarations, code, &defined, &mut fixes, style);
             continue;
         }
         let is_in_another_body = declarations
             .last()
             .is_some_and(|last| last.line.level.get() != line.level.get());
         if first.newlines_before.get() > 1 || is_in_another_body {
-            end_block(&mut declarations, code, &defined, &mut fixes, options);
+            end_block(&mut declarations, code, &defined, &mut fixes, style);
         }
         let using_tok = if first.is(Kind::Comment) {
             first.next_non_comment()
@@ -361,7 +365,7 @@ pub fn sort_using_declarations(
             Some(first)
         };
         let Some(label) = using_tok.and_then(using_declaration_label) else {
-            end_block(&mut declarations, code, &defined, &mut fixes, options);
+            end_block(&mut declarations, code, &defined, &mut fixes, style);
             continue;
         };
         declarations.push(UsingDeclaration {
@@ -370,7 +374,7 @@ pub fn sort_using_declarations(
             in_class: classes.last().copied().unwrap_or_default(),
         });
     }
-    end_block(&mut declarations, code, &defined, &mut fixes, options);
+    end_block(&mut declarations, code, &defined, &mut fixes, style);
     fixes
 }
 

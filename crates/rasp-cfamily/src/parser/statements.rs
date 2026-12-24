@@ -241,17 +241,19 @@ impl<'a> UnwrappedLineParser<'a, '_> {
             return false;
         }
         let mut depth = 1_usize;
+        let mut is_all_hints = true;
         while let Some(tok) = tokens.next() {
             if tok.is(Kind::Semi) {
                 return false;
             }
+            is_all_hints &= tok.is(Kind::RSquare) || is_a_hint(tok.text.get());
             if tok.is(Kind::LSquare) {
                 depth += 1;
             } else if tok.is(Kind::RSquare) {
                 depth -= 1;
                 if depth == 0 {
                     return tokens.next().is_some_and(|tok| tok.is(Kind::RSquare))
-                        && !tokens.next().is_some_and(|tok| tok.is(Kind::Semi));
+                        && (is_all_hints || !tokens.next().is_some_and(|tok| tok.is(Kind::Semi)));
                 }
             }
         }

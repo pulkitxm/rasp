@@ -86,7 +86,7 @@ Two more, found by hand:
 - With `RemoveBracesLLVM`, `else{return 2;}` becomes `else return 2;` over two lines. clang-format writes `elsereturn 2;`.
 - A `using` that is the body of an `if` or a loop is never sorted together with the next one, and `using` declarations keep their order when one of them names what another one brings in, as in `using q::E;` and `using E::x;`. clang-format sorts both, and another function can be called.
 - `using` declarations also keep their order when a macro of the file has one of their names, and a repeated one stays when its comment or its list of names differs.
-- `#include` lines in the middle of code keep their order, such as the values of an array, the body of a function or of a class, and the arguments of a call. Order matters there. Only includes at the top of a file, in a namespace or in `extern "C"` are sorted.
+- `#include` lines in the middle of code keep their order, such as the values of an array, the body of a function or of a class, the arguments of a call, and a statement that is not finished yet. Order matters there. Includes are sorted at the top level of a file, in a namespace and in `extern "C"`.
 - With `BasedOnStyle: Google`, raw strings such as `R"pb(...)pb"` and `R"cc(...)cc"` stay as they are. clang-format changes their text, and so what the program reads or prints. They are formatted when `.clang-format` has its own `RawStringFormats`.
 - A comment on the line of the `}` that ends a namespace stays apart, as in `/* end of a */ }`. clang-format writes a second `// namespace a` behind it.
 - With `NumericLiteralCase` and `IntegerLiteralSeparator`, numbers in directives without an expression stay, such as `#line 10000` and `#pragma warning(disable : 10000)`.
@@ -98,8 +98,8 @@ Two more, found by hand:
 - With `RemoveParentheses`, a second pair of parentheses stays around a call that hands a macro of the file on by name, as in `if ((APPLY(QUOTE)))`, when that macro quotes its argument.
 - With an older `Standard`, what is newer stays in one piece, such as `u8"a"`, `u8'a'`, `U"a"`, `"a"_s`, `1'000'000` and `<=>`. clang-format puts blanks into them.
 - A comment is never joined with one from before an `#if` or another directive. clang-format can move its first words behind the `#ifdef`.
-- With `InsertBraces`, a statement with an attribute other than `[[likely]]` and `[[unlikely]]` gets no braces, as in `if (a) [[gnu::cold]] b();`, and neither does one with several groups of attributes or one behind `do`. The attribute would belong to the braces, or stop belonging to them.
-- With `RemoveBracesLLVM`, braces behind such an attribute stay, and so do braces around a declaration behind `[[likely]]` and around a statement that starts with an attribute.
+- With `InsertBraces`, a statement with an attribute other than `[[likely]]` and `[[unlikely]]` gets no braces, as in `if (a) [[gnu::cold]] b();`, and neither does one with several groups of attributes or one behind `do`. The attribute would belong to the braces, or stop belonging to them. An attribute alone, as in `if (a) [[fallthrough]];`, does get braces.
+- With `RemoveBracesLLVM`, braces behind such an attribute stay, and so do braces around a declaration behind `[[likely]]` and around a statement that starts with an attribute in square brackets, unless the attribute is all there is.
 - With `RemoveSemicolon`, a semicolon stays when a directive stands between it and the function, or in front of the opening brace.
 - With `RemoveBracesLLVM`, braces around a block with a comment behind it stay, as in `while (a) { { b(); } // c`.
 - With `EnumTrailingComma: Insert` and braces on their own line, the comma goes behind the last value and not behind an `#endif`.

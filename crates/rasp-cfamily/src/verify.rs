@@ -7,6 +7,7 @@ use crate::budget::{is_spent, vec_for};
 use crate::include_sorter::is_header;
 use crate::kinds::{Kind, LangOpts};
 use crate::macros::{Names, Source, may_quote};
+use crate::nesting::{Branches, IncludePlaces};
 use crate::raw_lexer::{RawLexer, RawToken};
 use crate::style::{
     EnumTrailingCommaStyle, FormatStyle, IntegerLiteralSeparatorStyle, LanguageKind,
@@ -360,43 +361,11 @@ pub fn path_in_angles(text: &str) -> Option<usize> {
 }
 
 #[derive(Default)]
-struct Branches<T>(Vec<(Vec<T>, Vec<Vec<T>>)>);
-
-impl<T: Clone> Branches<T> {
-    fn start(&mut self, open: &[T]) {
-        self.0.push((open.to_vec(), Vec::new()));
-    }
-
-    fn next(&mut self, open: &mut Vec<T>) {
-        if let Some((before, ends)) = self.0.last_mut() {
-            ends.push(std::mem::replace(open, before.clone()));
-        }
-    }
-
-    fn end(&mut self, open: &mut Vec<T>) {
-        let Some((before, mut ends)) = self.0.pop() else {
-            return;
-        };
-        ends.push(std::mem::take(open));
-        let shortest = ends.iter().map(Vec::len).min().unwrap_or_default();
-        let longest = ends.iter().map(Vec::len).max().unwrap_or_default();
-        let wanted = if shortest < before.len() {
-            shortest
-        } else {
-            longest
-        };
-        let end = ends.into_iter().rev().find(|end| end.len() == wanted);
-        *open = end.unwrap_or(before);
-    }
-}
-
-#[derive(Default)]
 struct Scan<'a> {
     items: Vec<Item<'a>>,
     namespaces: Vec<Option<Vec<String>>>,
     namespace_branches: Branches<Option<Vec<String>>>,
-    keeps_includes: Vec<bool>,
-    include_branches: Branches<bool>,
+    include_places: IncludePlaces<'a>,
     closing: Closing,
     closed_names: Vec<String>,
     noted: FxHashSet<(String, &'a str)>,
@@ -415,36 +384,6 @@ impl<'a> Scan<'a> {
                 .items
                 .last()
                 .is_some_and(|last| last.is("(") || last.is(","))
-    }
-
-    fn keeps_the_order_of_includes(&self) -> bool {
-        let last = self
-            .items
-            .iter()
-            .rev()
-            .find(|item| !matches!(item, Item::Comment(_) | Item::Includes(..)));
-        self.keeps_includes.last().copied().unwrap_or_default()
-            || last.is_some_and(|last| last.is("=") || last.is(","))
-    }
-
-    fn follow_brackets(&mut self, kind: Kind) {
-        if self.directive.is_open {
-            return;
-        }
-        match kind {
-            Kind::LBrace => {
-                let is_a_namespace = self.namespaces.last().is_some_and(Option::is_some);
-                let mut before = self.items.iter().rev();
-                let is_a_linkage = matches!(before.next(), Some(Item::Text(_)))
-                    && before.next().is_some_and(|item| item.is("extern"));
-                self.keeps_includes.push(!is_a_namespace && !is_a_linkage);
-            }
-            Kind::LParen | Kind::LSquare => self.keeps_includes.push(true),
-            Kind::RBrace | Kind::RParen | Kind::RSquare => {
-                self.keeps_includes.pop();
-            }
-            _ => {}
-        }
     }
 
     fn end_directive(&mut self) {
@@ -484,21 +423,7 @@ impl<'a> Scan<'a> {
             directive.defines = code == "define";
             directive.keeps_numbers = !takes_expressions(code);
             directive.names_files = is_import(code) || code == "embed";
-            match code {
-                "if" | "ifdef" | "ifndef" => {
-                    self.namespace_branches.start(&self.namespaces);
-                    self.include_branches.start(&self.keeps_includes);
-                }
-                "else" | "elif" | "elifdef" | "elifndef" => {
-                    self.namespace_branches.next(&mut self.namespaces);
-                    self.include_branches.next(&mut self.keeps_includes);
-                }
-                "endif" => {
-                    self.namespace_branches.end(&mut self.namespaces);
-                    self.include_branches.end(&mut self.keeps_includes);
-                }
-                _ => {}
-            }
+            self.namespace_branches.read(code, &mut self.namespaces);
         } else if directive.words == 3 && directive.defines && touches && kind == Kind::LParen {
             self.items.push(Item::FunctionMacro);
         } else if directive.words == 2 && code == "include_alias" {
@@ -778,6 +703,10 @@ impl Rules<'_> {
             let touches = start == end;
             end = start + token.len as usize;
             let raw = text.get(start..end).unwrap_or_default();
+            if self.style.sort_includes.enabled {
+                scan.include_places
+                    .read(raw, token.kind, breaks, self.style);
+            }
             if token.kind == Kind::Comment {
                 line_start |= raw.ends_with('\n');
                 if !self.is_label(&mut scan.closing, raw, breaks) {
@@ -793,7 +722,7 @@ impl Rules<'_> {
                     end = stop;
                     let rest = text.get(stop..).unwrap_or_default();
                     let note = rest.split('\n').next().unwrap_or_default().trim();
-                    let keeps_order = scan.keeps_the_order_of_includes();
+                    let keeps_order = scan.include_places.are_in_code();
                     let is_repeated = self.style.sort_includes.enabled
                         && !keeps_order
                         && matches!(scan.items.last(), Some(Item::Includes(..)))
@@ -883,7 +812,6 @@ impl Rules<'_> {
             Kind::Semi if scan.closing.closes => {}
             _ => scan.closing = Closing::default(),
         }
-        scan.follow_brackets(token.kind);
         self.push(scan, token.kind, code);
     }
 

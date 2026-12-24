@@ -3,6 +3,7 @@ use super::{Item, describe, describe_change, trailing_commas_may_change};
 use crate::budget::{is_spent, is_too_deep_to_lay_out, vec_for};
 use crate::include_sorter::is_header;
 use crate::macros::{LITERAL, Names, Piece, Statements};
+use crate::nesting::Branches;
 use crate::style::{
     EnumTrailingCommaStyle, FormatStyle, QualifierAlignmentStyle, RemoveParenthesesStyle,
     SortUsingDeclarationsOptions,
@@ -12,7 +13,7 @@ use crate::token::{
     is_a_hint, is_decltype, is_in_angles, may_name_a_macro, may_need_double_parentheses,
     names_a_macro, starts_a_declaration, takes_a_type,
 };
-use crate::using_sorter::used_names;
+use crate::using_sorter::{UsedName, used_names};
 use rustc_hash::{FxHashMap, FxHashSet};
 use std::ops::Range;
 
@@ -320,8 +321,10 @@ fn may_lose_its_semicolon(items: &[Item<'_>], partners: &[Option<usize>], open: 
                 index = partner;
                 if code == ")" && is_after_parameters {
                     if !has_parameters
-                        && !is_an_initializer(items, index)
-                        && starts_with_a_macro(up_to(items, index))
+                        && starts_with_a_macro(
+                            initialized_by(items, partners, index)
+                                .unwrap_or_else(|| up_to(items, index)),
+                        )
                     {
                         return false;
                     }
@@ -345,15 +348,31 @@ fn may_lose_its_semicolon(items: &[Item<'_>], partners: &[Option<usize>], open: 
     is_empty || has_parameters
 }
 
-fn is_an_initializer(items: &[Item<'_>], parenthesis: usize) -> bool {
-    let Some(before) = parenthesis.checked_sub(2) else {
-        return false;
-    };
-    match code_at(items, before) {
-        Some(",") => true,
-        Some(":") => matches!(code_before(items, before), Some(")" | "noexcept")),
-        _ => false,
+fn initialized_by<'i>(
+    items: &'i [Item<'_>],
+    partners: &[Option<usize>],
+    parenthesis: usize,
+) -> Option<&'i [Item<'i>]> {
+    let mut at = parenthesis;
+    while let Some(before) = at.checked_sub(1) {
+        at = before;
+        match code_at(items, at) {
+            Some(")" | "]") => at = partner(partners, at)?,
+            Some("}") if is_at(items, at + 1, ",") => at = partner(partners, at)?,
+            Some(";" | "{" | "}" | "(" | "?") => return None,
+            Some(":") => {
+                let mut end = at.checked_sub(1)?;
+                while code_at(items, end) != Some(")") {
+                    code_at(items, end)
+                        .filter(|code| matches!(*code, "noexcept" | "const" | "volatile"))?;
+                    end = end.checked_sub(1)?;
+                }
+                return Some(up_to(items, partner(partners, end)?));
+            }
+            _ => {}
+        }
     }
+    None
 }
 
 fn starts_with_a_macro(items: &[Item<'_>]) -> bool {
@@ -982,19 +1001,60 @@ fn is_a_body(
     }
 }
 
-fn opens_a_class(items: &[Item<'_>], brace: usize) -> bool {
-    if matches!(code_before(items, brace), None | Some(")")) {
-        return false;
+fn opens_a_class(
+    items: &[Item<'_>],
+    partners: &[Option<usize>],
+    in_directive: &[bool],
+    brace: usize,
+) -> bool {
+    let mut has_parameters = false;
+    let mut at = brace;
+    for _ in 0..MOST_CLASS_CODES {
+        let Some(before) = at.checked_sub(1) else {
+            return false;
+        };
+        at = before;
+        if in_directive.get(at).copied().unwrap_or_default() {
+            continue;
+        }
+        let Some(code) = code_at(items, at) else {
+            continue;
+        };
+        match code {
+            ")" | "]" | "}" => {
+                let ends_a_body = code == "}"
+                    && !matches!(code_at(items, at + 1), Some(">" | ">>" | "," | ")" | "::"));
+                let Some(open) = partner(partners, at).filter(|_| !ends_a_body) else {
+                    return false;
+                };
+                has_parameters |= code == ")"
+                    && !code_before(items, open).is_some_and(|name| {
+                        names_a_macro(name)
+                            || matches!(name, "alignas" | "_Alignas" | "__declspec" | "(")
+                            || name.starts_with("__attribute")
+                    });
+                at = open;
+            }
+            ";" | "{" | "->" => return false,
+            ":" => has_parameters = false,
+            "class" | "struct" | "union" if !matches!(code_before(items, at), Some("<" | ",")) => {
+                return !has_parameters;
+            }
+            _ => {}
+        }
     }
-    let header = up_to(items, brace);
-    let nearby = header.len().saturating_sub(MOST_CLASS_CODES);
-    (nearby..header.len())
-        .rev()
-        .take_while(|&at| !matches!(code_at(items, at), Some(";" | "{" | "}")))
-        .any(|at| {
-            matches!(code_at(items, at), Some("class" | "struct" | "union"))
-                && !matches!(code_before(items, at), Some("<" | ","))
+    false
+}
+
+fn directives(items: &[Item<'_>]) -> Vec<bool> {
+    let mut is_open = false;
+    items
+        .iter()
+        .map(|item| {
+            is_open = (is_open || item.is("#")) && !matches!(item, Item::DirectiveEnd);
+            is_open
         })
+        .collect()
 }
 
 struct UsingLine {
@@ -1028,24 +1088,19 @@ fn dependencies(lines: &[UsingLine], defined: &FxHashSet<&str>) -> Vec<String> {
             });
         }
     }
-    for (at, (line, names)) in lines.iter().zip(&names).enumerate() {
-        let reads_a_macro = names.iter().any(|name| {
+    let reads_a_macro = |names: &Vec<UsedName<'_>>| {
+        names.iter().any(|name| {
             let mut words = name.scopes.iter().chain(&name.introduced);
             words.any(|word| defined.contains(word))
-        });
-        if !reads_a_macro {
-            continue;
-        }
-        if found.len() > MOST_DEPENDENCIES {
-            return lines.iter().map(|line| line.text.clone()).collect();
-        }
-        for (place, other) in lines.iter().enumerate() {
-            let (line, other) = (&line.text, &other.text);
-            if at < place && line != other {
-                found.push(format!("{line} before {other}"));
-            } else if at > place && line != other {
-                found.push(format!("{other} before {line}"));
-            }
+        })
+    };
+    if names.iter().any(reads_a_macro) {
+        let mut place = 0_usize;
+        for (line, names) in lines.iter().zip(&names) {
+            let is_fixed = reads_a_macro(names);
+            place += usize::from(is_fixed);
+            found.push(format!("{} at {place}", line.text));
+            place += usize::from(is_fixed);
         }
     }
     found.sort_unstable();
@@ -1058,11 +1113,17 @@ fn with_sorted_usings<'a>(items: &[Item<'a>], loops: &FxHashSet<&str>) -> Vec<It
         return items.to_vec();
     }
     let partners = partners(items);
+    let in_directive = directives(items);
     let defined: FxHashSet<&str> = (0..items.len())
-        .filter(|&at| is_at(items, at, "#") && is_at(items, at + 1, "define"))
-        .filter_map(|at| code_at(items, at + 2))
+        .filter(|&at| is_at(items, at, "#"))
+        .filter_map(|at| {
+            let mut words = items.get(at + 1..)?.iter().filter_map(Item::code);
+            words.next().filter(|word| *word == "define")?;
+            words.next()
+        })
         .collect();
     let mut classes: Vec<bool> = Vec::new();
+    let mut branches = Branches::default();
     let mut groups: Vec<Vec<UsingLine>> = Vec::new();
     let mut follows_a_body = false;
     let mut out: Vec<Item<'_>> = vec_for(items.len());
@@ -1108,8 +1169,14 @@ fn with_sorted_usings<'a>(items: &[Item<'a>], loops: &FxHashSet<&str>) -> Vec<It
             index = end;
             continue;
         }
-        if item.is("{") {
-            classes.push(opens_a_class(items, index));
+        if in_directive.get(index).copied().unwrap_or_default() {
+            if item.is("#")
+                && let Some(word) = rest.iter().skip(1).find_map(Item::code)
+            {
+                branches.read(word, &mut classes);
+            }
+        } else if item.is("{") {
+            classes.push(opens_a_class(items, &partners, &in_directive, index));
         } else if item.is("}") {
             classes.pop();
         }

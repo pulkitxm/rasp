@@ -2,6 +2,8 @@ mod common;
 
 use common::{becomes, formatted, stays};
 use rasp_cfamily::budget::Limits;
+use std::fmt::Write as _;
+use std::time::{Duration, Instant};
 
 #[test]
 fn a_declaration_keeps_its_braces() {
@@ -779,12 +781,22 @@ fn using_declarations_that_need_each_other_keep_their_order() {
 }
 
 #[test]
+fn a_type_behind_a_macro_keeps_its_semicolon_after_a_base_with_arguments() {
+    let options = "RemoveSemicolon: true\n";
+    stays(options, "DECL(Foo) : mixin(x) { int x; };\n");
+    stays(
+        options,
+        "DECL(Foo) : public ns::make_base(int) { int x; };\n",
+    );
+}
+
+#[test]
 fn an_initializer_in_capitals_is_no_macro() {
     becomes(
         "RemoveSemicolon: true\n",
         "x.cpp",
-        "class C {\n  C() : x(1), Y{2} {};\n  C(int) : x(1) {};\n  int y;\n};\n",
-        "class C {\n  C() : x(1), Y{2} {}\n  C(int) : x(1) {}\n  int y;\n};\n",
+        "class Cat {\n  Cat() : x(1), Y{2} {};\n  Cat(int) : Y(1) {};\n  int y;\n};\n",
+        "class Cat {\n  Cat() : x(1), Y{2} {}\n  Cat(int) : Y(1) {}\n  int y;\n};\n",
     );
     becomes(
         "RemoveSemicolon: true\n",
@@ -940,4 +952,139 @@ fn using_declarations_on_one_line_are_not_commented_out() {
     let code = "using std::cout; using std::cin; // io\nint x;\n";
     let text = formatted("BasedOnStyle: LLVM\n", "x.cpp", code, Limits::default()).unwrap();
     assert!(text.contains("using std::cout;\n"), "{text}");
+}
+
+#[test]
+fn includes_inside_an_open_statement_keep_their_order() {
+    stays(
+        "",
+        "const char *s = \"x\"\n#include \"b.inc\"\n#include \"a.inc\"\n    ;\n",
+    );
+    stays(
+        "",
+        "int x = HEADER\n#include \"b.inc\"\n#include \"a.inc\"\n    ;\n",
+    );
+    stays(
+        "",
+        "int x = 1 +\n#include \"b.inc\"\n#include \"a.inc\"\n        2;\n",
+    );
+    stays(
+        "",
+        "auto f() -> int\n#include \"b.inc\"\n#include \"a.inc\"\n{\n}\n",
+    );
+    stays(
+        "",
+        "A::A()\n    : a(1)\n#include \"b.inc\"\n#include \"a.inc\"\n{\n}\n",
+    );
+    becomes(
+        "",
+        "x.cpp",
+        "FOO\n#include \"b.inc\"\n#include \"a.inc\"\n",
+        "FOO\n#include \"a.inc\"\n#include \"b.inc\"\n",
+    );
+    becomes(
+        "",
+        "x.cpp",
+        "FOO(a, b)\n#include \"b.inc\"\n#include \"a.inc\"\n",
+        "FOO(a, b)\n#include \"a.inc\"\n#include \"b.inc\"\n",
+    );
+    becomes(
+        "",
+        "x.cpp",
+        "struct A {\n} a;\n#include \"b.inc\"\n#include \"a.inc\"\n",
+        "struct A {\n} a;\n#include \"a.inc\"\n#include \"b.inc\"\n",
+    );
+    becomes(
+        "",
+        "x.cpp",
+        "extern \"C\" /* c */ {\n#include \"b.inc\"\n#include \"a.inc\"\n}\n",
+        "extern \"C\" /* c */ {\n#include \"a.inc\"\n#include \"b.inc\"\n}\n",
+    );
+}
+
+#[test]
+fn inherited_constructors_are_found_in_every_shape_of_a_class() {
+    becomes(
+        "",
+        "x.cpp",
+        "struct S : Base {\n#if X\n  void f() {\n#else\n  void g() {\n#endif\n  }\n  using Base::g;\n  using Base::Base;\n  using Base::f;\n};\n",
+        "struct S : Base {\n#if X\n  void f() {\n#else\n  void g() {\n#endif\n  }\n  using Base::Base;\n  using Base::f;\n  using Base::g;\n};\n",
+    );
+    becomes(
+        "",
+        "x.cpp",
+        "class A : public B, MIX(C) {\n  using Base::g;\n  using Base::Base;\n  using Base::f;\n};\n",
+        "class A : public B, MIX(C) {\n  using Base::Base;\n  using Base::f;\n  using Base::g;\n};\n",
+    );
+    becomes(
+        "",
+        "x.cpp",
+        "class A EXPORT(y) {\n  using Base::g;\n  using Base::Base;\n  using Base::f;\n};\n",
+        "class A EXPORT(y) {\n  using Base::Base;\n  using Base::f;\n  using Base::g;\n};\n",
+    );
+    becomes(
+        "",
+        "x.cpp",
+        "struct S : Base<C{1}> {\n  using Base::g;\n  using Base::Base;\n  using Base::f;\n};\n",
+        "struct S : Base<C{1}> {\n  using Base::Base;\n  using Base::f;\n  using Base::g;\n};\n",
+    );
+    becomes(
+        "",
+        "x.cpp",
+        "struct S : Base {\n#define X {\n  using Base::g;\n  using Base::Base;\n  using Base::f;\n};\n",
+        "struct S : Base {\n#define X {\n  using Base::Base;\n  using Base::f;\n  using Base::g;\n};\n",
+    );
+    stays(
+        "",
+        "struct A f() {\n  using Base::g;\n  using Base::Base;\n  using Base::f;\n}\n",
+    );
+}
+
+#[test]
+fn a_hint_alone_gets_and_loses_no_braces() {
+    stays(
+        "InsertBraces: true\n",
+        "void f() {\n  if (a)\n    [[likely]];\n}\n",
+    );
+    stays(
+        "RemoveBracesLLVM: true\n",
+        "void f() {\n  if (a) {\n    [[likely]];\n  }\n}\n",
+    );
+}
+
+#[test]
+fn a_macro_renames_using_declarations_however_it_is_written() {
+    becomes(
+        "",
+        "x.cpp",
+        "#define \\\n  T E\nusing NS::T;\nusing E::x;\n",
+        "#define T E\nusing NS::T;\nusing E::x;\n",
+    );
+    stays("", "#define /* c */ T E\nusing NS::T;\nusing E::x;\n");
+}
+
+#[test]
+fn many_using_declarations_that_a_macro_renames_are_fine() {
+    let mut code = "#define T E\n".to_owned();
+    for number in 0..400 {
+        let _ = writeln!(code, "using a{number}::T;");
+    }
+    becomes(
+        "",
+        "x.cpp",
+        &format!("{code}\nusing z::b;\nusing z::a;\n"),
+        &format!("{code}\nusing z::a;\nusing z::b;\n"),
+    );
+}
+
+#[test]
+fn many_includes_in_code_take_little_time() {
+    let mut code = "int  a[] = {\n".to_owned();
+    for number in 0..60_000 {
+        let _ = writeln!(code, "#include \"a{number}.inc\"");
+    }
+    code.push_str("};\n");
+    let start = Instant::now();
+    assert!(formatted("BasedOnStyle: LLVM\n", "x.cpp", &code, Limits::default()).is_ok());
+    assert!(start.elapsed() < Duration::from_secs(20));
 }
