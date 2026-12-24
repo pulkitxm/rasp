@@ -15,6 +15,7 @@ pub(super) struct Syntax {
     pub(super) lifetimes: bool,
     pub(super) hashed_quotes: bool,
     pub(super) returns_end_lines: bool,
+    pub(super) dollars_in_names: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -69,7 +70,7 @@ pub(super) fn lex(text: &str, syntax: &Syntax) -> Option<Vec<Token>> {
             found.push(Token::Number(canonical(&rest[..length])));
             length
         } else {
-            let length = word(rest, first);
+            let length = word(rest, first, syntax.dollars_in_names);
             found.push(Token::Code(rest[..length].to_owned()));
             length
         };
@@ -78,8 +79,8 @@ pub(super) fn lex(text: &str, syntax: &Syntax) -> Option<Vec<Token>> {
     Some(found)
 }
 
-fn word(rest: &str, first: char) -> usize {
-    let part = |c: char| c.is_alphanumeric() || c == '_';
+fn word(rest: &str, first: char, dollars: bool) -> usize {
+    let part = |c: char| c.is_alphanumeric() || c == '_' || c == '$' && dollars;
     if part(first) {
         rest.find(|c| !part(c)).unwrap_or(rest.len())
     } else {
@@ -103,7 +104,7 @@ fn numeric(rest: &str) -> Option<usize> {
     }
     let prefix = rest.get(..2).unwrap_or_default().to_ascii_lowercase();
     if matches!(prefix.as_str(), "0x" | "0b" | "0o") {
-        return Some(word(rest, '0'));
+        return Some(word(rest, '0', false));
     }
     let mut length = if rest.starts_with('.') {
         0

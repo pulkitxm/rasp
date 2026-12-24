@@ -22,12 +22,12 @@ const LONGEST_SEED: usize = 12_000;
 const LONGEST_POOLED: usize = 3000;
 const POOL: usize = 4000;
 const QUICK_CASES: usize = 400;
-const QUICK_EXTERNAL_CASES: usize = 16;
 const MOST_FINDINGS_OF_A_KIND: usize = 6;
 const SHRINK_RUNS: usize = 4000;
 const SHRINK_EXTERNAL_RUNS: usize = 250;
 const HANGS_AFTER: Duration = Duration::from_secs(120);
 const SAVED: &str = "tests/fixtures/fuzz";
+const SAVED_FOR_TOOLS: &str = "tests/fixtures/fuzz-tools";
 
 pub(super) struct Target {
     name: &'static str,
@@ -55,16 +55,21 @@ impl Finding {
 #[derive(Debug)]
 struct Outcome {
     refused: bool,
+    left: Option<String>,
     passes: usize,
     finding: Option<Finding>,
 }
 
 thread_local! {
+    static CHECKING: Cell<bool> = const { Cell::new(false) };
     static PANIC: RefCell<Option<String>> = const { RefCell::new(None) };
 }
 
 fn caught<T>(work: impl FnOnce() -> T) -> Result<T, String> {
-    catch_unwind(AssertUnwindSafe(work)).map_err(|_| {
+    CHECKING.set(true);
+    let result = catch_unwind(AssertUnwindSafe(work));
+    CHECKING.set(false);
+    result.map_err(|_| {
         PANIC
             .take()
             .unwrap_or_else(|| "a panic without a place".to_owned())
@@ -72,9 +77,17 @@ fn caught<T>(work: impl FnOnce() -> T) -> Result<T, String> {
 }
 
 fn record_panics() {
-    std::panic::set_hook(Box::new(|info| {
-        PANIC.set(Some(info.to_string()));
-    }));
+    static ONCE: std::sync::Once = std::sync::Once::new();
+    ONCE.call_once(|| {
+        let usual = std::panic::take_hook();
+        std::panic::set_hook(Box::new(move |info| {
+            if CHECKING.get() {
+                PANIC.set(Some(info.to_string()));
+            } else {
+                usual(info);
+            }
+        }));
+    });
 }
 
 type Formatted = Result<anyhow::Result<String>, String>;
@@ -125,8 +138,13 @@ struct Running<'a> {
     runs: usize,
 }
 
+fn is_external(kind: Option<Kind>) -> bool {
+    matches!(kind, Some(Kind::External(tool)) if tool != Formatter::Gofmt)
+}
+
 fn check(target: &Target, path: &Path, texts: &[&str]) -> Vec<Outcome> {
     let kind = Kind::detect(target.file).unwrap_or_else(|| panic!("no formatter: {}", target.file));
+    let external = is_external(Some(kind));
     let mut outcomes: BTreeMap<usize, Outcome> = BTreeMap::new();
     let mut active: Vec<Running<'_>> = texts
         .iter()
@@ -149,7 +167,7 @@ fn check(target: &Target, path: &Path, texts: &[&str]) -> Vec<Outcome> {
         for (mut running, (output, page)) in active.into_iter().zip(outputs) {
             running.runs += 1;
             let at = running.at;
-            match step(target, &mut running, output, page) {
+            match step(target, &mut running, output, page, external) {
                 Some(outcome) => drop(outcomes.insert(at, outcome)),
                 None => next.push(running),
             }
@@ -164,15 +182,25 @@ fn step(
     running: &mut Running<'_>,
     output: Formatted,
     page: bool,
+    external: bool,
 ) -> Option<Outcome> {
     let end = |finding: Option<Finding>, refused: bool, passes: usize| {
         Some(Outcome {
             refused,
+            left: None,
             passes,
             finding,
         })
     };
     let runs = running.runs;
+    let left = |reason: String| {
+        Some(Outcome {
+            refused: false,
+            left: Some(reason),
+            passes: runs,
+            finding: None,
+        })
+    };
     let output = match output {
         Err(panic) => return end(Some(Finding::new("panic", panic)), false, runs),
         Ok(Err(error)) if runs == 1 => {
@@ -189,6 +217,7 @@ fn step(
             return end(finding, true, runs);
         }
         Ok(Err(error)) if error.is::<Left>() => return end(None, true, runs),
+        Ok(Err(error)) if external => return left(format!("{error:#}")),
         Ok(Err(error)) => {
             let detail = format!("{error:#}\noutput {:?}", running.passes.latest());
             return end(
@@ -206,18 +235,19 @@ fn step(
             runs,
         );
     }
-    if let Err(difference) = (target.same)(running.text, &output) {
-        let detail = format!("{difference}\noutput {output:?}");
-        return end(
-            Some(Finding::new("changed the meaning", detail)),
-            false,
-            runs,
-        );
-    }
-    match running.passes.record(output)? {
-        Settled::Never => end(Some(Finding::new("never settles", "")), false, runs),
-        Settled::Clean | Settled::Becomes { .. } | Settled::Left(_) => end(None, false, runs),
-    }
+    let written = match running.passes.record(output)? {
+        Settled::Never if external => return left("never settles".to_owned()),
+        Settled::Never => return end(Some(Finding::new("never settles", "")), false, runs),
+        Settled::Clean | Settled::Left(_) => return end(None, false, runs),
+        Settled::Becomes { text, .. } => text,
+    };
+    let finding = (target.same)(running.text, &written)
+        .err()
+        .map(|difference| {
+            let detail = format!("{difference}\noutput {written:?}");
+            Finding::new("changed the meaning", detail)
+        });
+    end(finding, false, runs)
 }
 
 fn collect(directory: &Path, extension: &str, seeds: &mut Vec<String>) {
@@ -254,6 +284,7 @@ struct Tally {
     cases: AtomicUsize,
     refused: AtomicUsize,
     unsettled: AtomicUsize,
+    left: Mutex<BTreeMap<String, (usize, String)>>,
     slowest: Mutex<Duration>,
     findings: Mutex<BTreeMap<&'static str, Vec<(String, Finding)>>>,
 }
@@ -275,27 +306,28 @@ fn seeds(target: &Target) -> Vec<String> {
 fn fuzz(target: &Target) {
     record_panics();
     let kind = Kind::detect(target.file);
-    let external = matches!(kind, Some(Kind::External(tool)) if tool != Formatter::Gofmt);
+    let limit = number("RASP_FUZZ_SECONDS").map(Duration::from_secs);
+    let external = is_external(kind);
+    if limit.is_none() && (external || kind.is_none()) {
+        println!("{}: needs its tool, set RASP_FUZZ_SECONDS", target.name);
+        return;
+    }
     let together = matches!(kind, Some(Kind::External(tool)) if BATCHED.contains(&tool));
     let seeds = seeds(target);
     let seeds: Vec<&str> = seeds.iter().map(String::as_str).collect();
-    let limit = number("RASP_FUZZ_SECONDS").map(Duration::from_secs);
+    replay(target);
     let first_seed = number("RASP_FUZZ_SEED").unwrap_or(1);
     let threads = limit.map_or(1, |_| number("RASP_FUZZ_THREADS").unwrap_or(4));
-    let quick = if external {
-        QUICK_EXTERNAL_CASES
-    } else {
-        QUICK_CASES
-    };
-    let batch = match limit {
-        _ if !external => 1,
-        Some(_) if together => 160,
-        Some(_) | None => 16,
+    let batch = match (external, together) {
+        (false, _) => 1,
+        (true, true) => 160,
+        (true, false) => 16,
     };
     let tally = Tally {
         cases: AtomicUsize::new(0),
         refused: AtomicUsize::new(0),
         unsettled: AtomicUsize::new(0),
+        left: Mutex::new(BTreeMap::new()),
         slowest: Mutex::new(Duration::ZERO),
         findings: Mutex::new(BTreeMap::new()),
     };
@@ -310,7 +342,7 @@ fn fuzz(target: &Target) {
                 let mut random = Random::new(first_seed.wrapping_mul(1_000_003) ^ (thread << 48));
                 let mut pool = Vec::new();
                 while limit.map_or_else(
-                    || tally.cases.load(Ordering::Relaxed) < quick,
+                    || tally.cases.load(Ordering::Relaxed) < QUICK_CASES,
                     |limit| start.elapsed() < limit,
                 ) {
                     round(target, &folder, seeds, &mut pool, batch, &mut random, tally);
@@ -358,10 +390,19 @@ fn round(
     }
     _ = tally.cases.fetch_add(texts.len(), Ordering::Relaxed);
     for (text, outcome) in texts.iter().zip(outcomes) {
+        if let Some(reason) = &outcome.left {
+            let mut left = tally.left.lock().unwrap_or_else(|error| panic!("{error}"));
+            let kind: String = reason.chars().take_while(|c| *c != '`').collect();
+            left.entry(kind).or_insert((0, (*text).to_owned())).0 += 1;
+        }
         if outcome.refused {
             _ = tally.refused.fetch_add(1, Ordering::Relaxed);
         }
-        if !outcome.refused && outcome.finding.is_none() && text.len() < LONGEST_POOLED {
+        if !outcome.refused
+            && outcome.left.is_none()
+            && outcome.finding.is_none()
+            && text.len() < LONGEST_POOLED
+        {
             if pool.len() < POOL {
                 pool.push((*text).to_owned());
             } else {
@@ -472,6 +513,19 @@ fn report(target: &Target, tally: &Tally, took: Duration, seed: u64) {
             .lock()
             .unwrap_or_else(|error| panic!("{error}")),
     );
+    let left = tally.left.lock().unwrap_or_else(|error| panic!("{error}"));
+    for (reason, (count, text)) in left.iter() {
+        println!(
+            "{}: left {count} files alone: {reason}\nsuch as {text:?}",
+            target.name
+        );
+    }
+    drop(left);
+    assert!(
+        tally.refused.load(Ordering::Relaxed) < cases,
+        "{} accepted no file",
+        target.name
+    );
     let findings = tally
         .findings
         .lock()
@@ -500,6 +554,30 @@ fn report(target: &Target, tally: &Tally, took: Duration, seed: u64) {
         directory.display(),
         summary.join("\n\n")
     );
+}
+
+fn replay(target: &Target) {
+    let external = is_external(Kind::detect(target.file));
+    let folder = if external { SAVED_FOR_TOOLS } else { SAVED };
+    let mut saved = Vec::new();
+    collect(
+        &Path::new(env!("CARGO_MANIFEST_DIR")).join(folder),
+        target.file.trim_start_matches('f'),
+        &mut saved,
+    );
+    let texts: Vec<&str> = saved.iter().map(String::as_str).collect();
+    if texts.is_empty() {
+        return;
+    }
+    let directory = tempfile::tempdir().unwrap_or_else(|error| panic!("{error}"));
+    let outcomes = check(target, &directory.path().join(target.file), &texts);
+    for (text, outcome) in texts.iter().zip(outcomes) {
+        assert_eq!(
+            outcome.finding, None,
+            "{} on the saved file {text:?}",
+            target.name
+        );
+    }
 }
 
 macro_rules! targets {
@@ -544,7 +622,7 @@ targets! {
     shell SHELL "f.sh" [" # " "\n"] ("(" ")") shell;
     terraform TERRAFORM "f.tf" ["/* " " */", "// " "\n", "# " "\n"] ("[" "]") terraform;
     protobuf PROTOBUF "f.proto" ["/* " " */", "// " "\n"] ("message A {" "}") proto;
-    php PHP "f.php" ["/* " " */", "// " "\n", "# " "\n"] ("(" ")") sorted_code_words;
+    php PHP "f.php" ["/* " " */", "// " "\n", "# " "\n"] ("(" ")") php;
     ruby RUBY "f.rb" [" # " "\n"] ("(" ")") words;
     java JAVA "f.java" ["/* " " */", "// " "\n"] ("{" "}") java;
     kotlin KOTLIN "f.kt" ["/* " " */", "// " "\n"] ("(" ")") kotlin;

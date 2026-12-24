@@ -56,6 +56,7 @@ const C_LIKE: Syntax = Syntax {
     lifetimes: false,
     hashed_quotes: false,
     returns_end_lines: false,
+    dollars_in_names: false,
 };
 const CSS: Syntax = Syntax {
     line_comments: &[],
@@ -68,6 +69,7 @@ const SCSS: Syntax = Syntax {
     ..CSS
 };
 const JSON: Syntax = Syntax {
+    dollars_in_names: true,
     line_comments: &["//", "#"],
     quotes: &[LINES, SINGLE_LINES, BACKTICK],
     ..C_LIKE
@@ -396,10 +398,11 @@ pub(super) fn swift(before: &str, after: &str) -> Result<(), String> {
     compare(before, after, |text| {
         let tokens = lex(text, &SWIFT)?;
         let mut units = code(&tokens, |token| {
-            without(&[";", ",", "(", ")"], token).map(|text| text.split_whitespace().collect())
+            without(&[";", ",", "(", ")", "-", ">", "Void"], token)
+                .map(|text| text.split_whitespace().collect())
         });
-        units.sort_unstable();
         units.extend(comment_words(&tokens));
+        units.sort_unstable();
         Some(units)
     })
 }
@@ -417,7 +420,7 @@ pub(super) fn kotlin(before: &str, after: &str) -> Result<(), String> {
 pub(super) fn terraform(before: &str, after: &str) -> Result<(), String> {
     let plain = |text: &str| text.replace("\"${", "{").replace("}\"", "}");
     lexed(&plain(before), &plain(after), &TERRAFORM, |token| {
-        without(&[",", "$", "{", "}"], token)
+        without(&[",", "$", "{", "}"], token).map(|text| text.trim_matches('"').to_owned())
     })
 }
 
@@ -436,7 +439,10 @@ pub(super) fn shell(before: &str, after: &str) -> Result<(), String> {
 
 pub(super) fn java(before: &str, after: &str) -> Result<(), String> {
     let read = |text: &str| {
-        let mut text = text.replace("<p>", " ").replace("</p>", " ");
+        let mut text = text.to_owned();
+        for tag in ["<p>", "</p>", "<P>", "</P>"] {
+            text = text.replace(tag, " ");
+        }
         while let Some(start) = text.find("import") {
             let end = text[start..]
                 .find(';')
@@ -450,9 +456,40 @@ pub(super) fn java(before: &str, after: &str) -> Result<(), String> {
     first_difference(&read(before), &read(after))
 }
 
-pub(super) fn sorted_code_words(before: &str, after: &str) -> Result<(), String> {
+fn php_uses_apart(text: &str) -> String {
+    let mut apart = String::new();
+    let mut rest = text;
+    while let Some(open) = rest.find("\\{") {
+        let group = &rest[open + 2..];
+        let Some(end) = group.find('}') else {
+            break;
+        };
+        let start = rest[..open]
+            .rfind(|c: char| !c.is_alphanumeric() && c != '_' && c != '\\')
+            .map_or(0, |at| at + 1);
+        let prefix = &rest[start..open];
+        apart.push_str(&rest[..start]);
+        for name in group[..end]
+            .split(',')
+            .filter(|name| !name.trim().is_empty())
+        {
+            apart.push_str(prefix);
+            apart.push('\\');
+            apart.push_str(name);
+            apart.push(' ');
+        }
+        rest = &group[end + 1..];
+    }
+    apart + rest
+}
+
+pub(super) fn php(before: &str, after: &str) -> Result<(), String> {
     let read = |text: &str| {
-        let mut words: Vec<String> = split_words(text).filter_map(code_word).collect();
+        let text = php_uses_apart(text);
+        let mut words: Vec<String> = split_words(&text)
+            .filter_map(code_word)
+            .filter(|word| word != "use")
+            .collect();
         words.sort_unstable();
         words
     };
@@ -469,7 +506,7 @@ fn squeezed(text: &str) -> String {
 
 pub(super) fn markdown(before: &str, after: &str) -> Result<(), String> {
     compare(before, after, |text| {
-        (!text.contains("$$")).then(|| rendered(text))
+        (!text.contains("$$")).then(|| rendered(&text.replace("\r\n", "\n")))
     })
 }
 

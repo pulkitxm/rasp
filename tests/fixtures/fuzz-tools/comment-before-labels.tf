@@ -1,0 +1,2 @@
+resource /* kept */ "a" "b" {
+}

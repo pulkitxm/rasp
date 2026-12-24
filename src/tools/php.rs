@@ -136,7 +136,18 @@ fn workspace(root: &Path, file: &Path) -> PathBuf {
         .to_path_buf()
 }
 
+fn glued_open_tag(text: &str) -> Option<&str> {
+    let start = text.find("<?")?;
+    let tag = text.get(start..start + 5)?;
+    let glued = !text[start + 5..].starts_with(|c: char| c.is_ascii_whitespace());
+    (tag.eq_ignore_ascii_case("<?php") && glued && text.len() > start + 5)
+        .then(|| text[start..].split_whitespace().next())?
+}
+
 pub(crate) fn format(path: &Path, text: &str) -> Result<String> {
+    if let Some(tag) = glued_open_tag(text) {
+        bail!("`{tag}` is not an opening tag of PHP, so the file was left as it was");
+    }
     let dir = path.parent().unwrap_or_else(|| Path::new("."));
     let root = dir
         .ancestors()
