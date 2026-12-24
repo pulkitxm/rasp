@@ -1811,6 +1811,9 @@
         "glob": {
           "$ref": "#/$defs/OneOrMany"
         },
+        "shebang": {
+          "$ref": "#/$defs/OneOrMany"
+        },
         "exclude": {
           "$ref": "#/$defs/OneOrMany"
         },
@@ -1825,6 +1828,9 @@
             "string",
             "null"
           ]
+        },
+        "always_run": {
+          "type": "boolean"
         },
         "root": {
           "type": [
