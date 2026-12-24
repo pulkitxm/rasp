@@ -312,13 +312,15 @@ fn comments_inside_parentheses<'a>(
 ) -> &'a [Comment] {
     let end = union.span().end;
     let comments = f.context().comments();
-    let inside = match parent {
+    let behind = match parent {
         AstNodes::TSUnionType(_) | AstNodes::TSIntersectionType(_) => return &[],
         AstNodes::TSArrayType(_) | AstNodes::TSIndexedAccessType(_) => {
             comments.comments_before_character(end, b'[')
         }
         _ => comments.comments_before_closing_paren(end).unwrap_or_default(),
     };
+    let left_by_members = comments.comments_before(end).len();
+    let inside = &comments.unprinted_comments()[..left_by_members + behind.len()];
     if inside.iter().any(|comment| comments.is_suppression_comment(comment)) {
         return &[];
     }

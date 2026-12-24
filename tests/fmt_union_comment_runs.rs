@@ -101,3 +101,17 @@ fn comments_at_the_end_of_a_parenthesized_member_in_an_extends_clause_are_kept()
         "type C = X extends T | (A | B) /* a */ ? /* b */ Y : Z;\n",
     );
 }
+
+#[test]
+fn comments_on_their_own_line_in_a_nested_member_stay_in_the_parentheses() {
+    assert_formats_to(
+        "input.ts",
+        "type T = (A | (B | C /* a */\n/* b */) /* c */)[];\n",
+        "type T = (\n  A | (B | C) /* a */\n  /* b */ /* c */\n)[];\n",
+    );
+    assert_formats_to(
+        "input.ts",
+        "type T = (A | (B | (C | D\n/* b */)\n/* c */)\n/* d */)[\"x\"];\n",
+        "type T = (\n  A | (B | (C | D))\n  /* b */\n  /* c */\n  /* d */\n)[\"x\"];\n",
+    );
+}
