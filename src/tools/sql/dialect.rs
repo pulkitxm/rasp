@@ -713,6 +713,8 @@ pub(super) fn choices(file: &Path, text: &str) -> Signs {
         };
         of(dialect, sign, SYNTAX)
     };
+    let agrees = |around: &Choice| around.sign == Sign::Syntax && clear == Some(around.dialect);
+    choices.extend(around_a_name.clone().filter(agrees));
     choices.extend(clear.map(syntax));
     choices.extend(around.map(|dialect| of(dialect, Sign::Syntax, AROUND)));
     choices.extend(around_a_name);

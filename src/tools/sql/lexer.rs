@@ -307,13 +307,14 @@ pub(super) fn has_strings_of_another_dialect(text: &str, dialect: DialectKind) -
         escapes: !own.escapes,
         ..own
     };
-    ends_strings_elsewhere(text, own, flipped) || with_other_strings(text, dialect).next().is_some()
+    string_that_ends_elsewhere(text, own, flipped).is_some()
+        || with_other_strings(text, dialect).next().is_some()
 }
 
 pub(super) fn with_other_strings(
     text: &str,
     dialect: DialectKind,
-) -> impl Iterator<Item = DialectKind> {
+) -> impl Iterator<Item = (DialectKind, usize)> {
     let own = Syntax::new(dialect, false);
     let others = if own.escapes {
         WITHOUT_ESCAPES
@@ -322,15 +323,18 @@ pub(super) fn with_other_strings(
     };
     let mut others = others.iter().copied();
     std::iter::from_fn(move || {
-        others.find(|other| ends_strings_elsewhere(text, own, Syntax::new(*other, false)))
+        others.find_map(|other| {
+            let string = string_that_ends_elsewhere(text, own, Syntax::new(other, false))?;
+            Some((other, string))
+        })
     })
 }
 
-fn ends_strings_elsewhere(text: &str, own: Syntax, other: Syntax) -> bool {
+fn string_that_ends_elsewhere(text: &str, own: Syntax, other: Syntax) -> Option<usize> {
     let escaped = [&b"\\'"[..], b"\\\""];
     let is_there = |escaped: &&[u8]| memchr::memmem::find(text.as_bytes(), escaped).is_some();
     if !escaped.iter().any(is_there) || !is_whole(text, other) {
-        return false;
+        return None;
     }
     let strings = |syntax: Syntax| {
         Lexer::new(text, syntax)
@@ -338,12 +342,12 @@ fn ends_strings_elsewhere(text: &str, own: Syntax, other: Syntax) -> bool {
             .map(|token| (token.start, token.text.len()))
     };
     let known: Vec<_> = strings(own).collect();
-    let ends_elsewhere = |(start, length): (usize, usize)| {
+    let ends_elsewhere = |&(start, length): &(usize, usize)| {
         known
             .binary_search_by_key(&start, |known| known.0)
             .is_ok_and(|at| known.get(at).is_some_and(|known| known.1 != length))
     };
-    strings(other).any(ends_elsewhere)
+    strings(other).find(ends_elsewhere).map(|(start, _)| start)
 }
 
 pub(super) fn has_only_whole_strings(text: &str, dialect: DialectKind) -> bool {
@@ -367,7 +371,8 @@ pub(super) fn with_plain_strings(text: &str, dialect: DialectKind) -> String {
             }
             plain.push('_');
             if syntax.escapes {
-                plain.extend(letters.next().map(|_| '_'));
+                let escaped = letters.next();
+                plain.extend(escaped.map(|letter| if letter == '\n' { '\n' } else { '_' }));
             }
         }
         at = token.start + token.text.len();
@@ -381,19 +386,36 @@ pub(super) fn has_a_stray_backslash(text: &str, dialect: DialectKind) -> bool {
 }
 
 fn is_whole(text: &str, syntax: Syntax) -> bool {
-    let is_quote = |at: usize| {
-        let rest = text.get(at..).unwrap_or_default();
-        rest.trim_start_matches('\\').starts_with(['\'', '"'])
-    };
-    Lexer::new(text, syntax).all(|token| {
-        let is_stray = token.text.starts_with('\\');
-        if syntax.escapes {
-            (token.complete || token.text.starts_with('`'))
-                && !(is_stray && is_quote(token.start + 1))
-        } else {
-            token.complete && !is_stray
+    let mut from = 0;
+    while let Some(rest) = text.get(from..) {
+        let mut stray = None;
+        for token in Lexer::new(rest, syntax) {
+            if token.text.starts_with('\\') {
+                stray = Some(token);
+                break;
+            }
+            if !(token.complete || syntax.escapes && token.text.starts_with('`')) {
+                return false;
+            }
         }
-    })
+        let Some(stray) = stray else {
+            return true;
+        };
+        let after = stray.text.trim_start_matches('\\');
+        if !syntax.escapes || after.starts_with(['\'', '"']) {
+            return false;
+        }
+        let start = from + stray.start;
+        let before = text.get(..start).unwrap_or_default();
+        let before = before.trim_end_matches([' ', '\t']);
+        let is_a_command = before.is_empty() || before.ends_with(['\n', ';']);
+        from = start + stray.text.len();
+        if !is_a_command {
+            let letter = after.chars().next().map_or(0, char::len_utf8);
+            from -= after.len() - letter;
+        }
+    }
+    true
 }
 
 type OpenTag = (usize, &'static str);

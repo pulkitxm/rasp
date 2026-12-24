@@ -1,3 +1,4 @@
+use std::cell::RefCell;
 use std::collections::HashMap;
 use std::path::Path;
 
@@ -11,6 +12,7 @@ use super::{lexer, pieces, template};
 use crate::fmt::Left;
 
 const MOST_OTHERS: usize = 4;
+const LARGEST_READ_ANOTHER_WAY: usize = 64 * 1024;
 
 pub(super) struct Reader<'a> {
     pub(super) path: &'a Path,
@@ -27,6 +29,8 @@ struct Attempts<'a, T> {
     failure: &'a dyn Fn(&Setup, &T) -> Option<Unparsed>,
     is_set: bool,
     is_a_guess: bool,
+    certain: RefCell<HashMap<DialectKind, bool>>,
+    other_readings: RefCell<HashMap<DialectKind, bool>>,
     reasons: HashMap<DialectKind, Unparsed>,
     furthest: Option<Furthest>,
 }
@@ -66,23 +70,40 @@ impl<T> Attempts<'_, T> {
     }
 
     fn is_certain(&self, dialect: DialectKind) -> bool {
-        let text = self.reader.text.trim_start_matches(BYTE_ORDER_MARK);
-        !lexer::with_other_strings(text, dialect).any(|other| {
-            !lexer::has_only_whole_strings(text, dialect)
-                || lexer::has_a_stray_backslash(text, other)
-                || self.can_be_read_as(other, text)
+        let known = self.certain.borrow().get(&dialect).copied();
+        known.unwrap_or_else(|| {
+            let text = self.reader.text.trim_start_matches(BYTE_ORDER_MARK);
+            let is_certain = !lexer::with_other_strings(text, dialect).any(|(other, string)| {
+                !lexer::has_only_whole_strings(text, dialect)
+                    || lexer::has_a_stray_backslash(text, other)
+                    || self.can_be_read_as(other, text, string)
+            });
+            _ = self.certain.borrow_mut().insert(dialect, is_certain);
+            is_certain
         })
     }
 
-    fn can_be_read_as(&self, dialect: DialectKind, text: &str) -> bool {
-        let choice = Choice::plain(dialect, false);
-        let text = &lexer::with_plain_strings(text, dialect);
-        let parses = |setup: &Setup| setup.parses(self.reader.path, text);
-        if Setup::plain(&choice).is_some_and(|setup| parses(&setup)) {
-            return true;
-        }
-        let more = config::read_more(config::guess(Settings::new(), &choice));
-        Setup::of(more, text, Use::Lint).is_ok_and(|setup| parses(&setup))
+    fn can_be_read_as(&self, dialect: DialectKind, text: &str, string: usize) -> bool {
+        let known = self.other_readings.borrow().get(&dialect).copied();
+        known.unwrap_or_else(|| {
+            let line = 1 + text.get(..string).unwrap_or_default().matches('\n').count();
+            let text = &lexer::with_plain_strings(text, dialect);
+            let choice = Choice::plain(dialect, false);
+            let more = || {
+                let settings = config::guess(Settings::new(), &choice);
+                Setup::of(config::read_more(settings), text, Use::Lint).ok()
+            };
+            let reads = |setup: &Setup| {
+                let statement = pieces::statement_at(text, setup.syntax(), line);
+                let parses = |text: &str| setup.parses(self.reader.path, text);
+                let is_small = |text: &str| text.len() <= LARGEST_READ_ANOTHER_WAY;
+                !is_small(statement) || (parses(statement) && (!is_small(text) || parses(text)))
+            };
+            let can = Setup::plain(&choice).is_some_and(|setup| reads(&setup))
+                || more().is_some_and(|setup| reads(&setup));
+            _ = self.other_readings.borrow_mut().insert(dialect, can);
+            can
+        })
     }
 
     fn dialect_of(&self, choice: Option<&Choice>) -> Option<DialectKind> {
@@ -305,6 +326,8 @@ impl Reader<'_> {
             failure: &failure,
             is_set,
             is_a_guess: false,
+            certain: RefCell::default(),
+            other_readings: RefCell::default(),
             reasons: HashMap::new(),
             furthest: None,
         };
