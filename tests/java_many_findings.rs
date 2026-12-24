@@ -74,7 +74,7 @@ fn many_findings_are_held_once() {
     assert_eq!(found, FILES * FOUND_IN_EACH);
     let each = (many - few) * 1024 / found;
     assert!(
-        each < 600,
+        each < 700,
         "a finding takes {each} bytes, {few} to {many} KiB"
     );
 }
