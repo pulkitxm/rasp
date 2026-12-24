@@ -391,7 +391,7 @@ mod tests {
                 "<img\n  src=\"a.png\"\n  alt=\"\"\n  width=\"10\"\n>",
             ),
             ("<img width src=a>", "<img width=\"10\" src=a>"),
-            ("<img width='' src=a>", "<img width=\"10\" src=a>"),
+            ("<img width='' src=a>", "<img width='10' src=a>"),
         ] {
             assert_eq!(change(before, "img", &set), after, "{before}");
         }

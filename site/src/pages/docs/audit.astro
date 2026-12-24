@@ -553,9 +553,10 @@ const S = {
     comments do not count. When two tags could have made the element, or the
     same tag makes elements that need different values, rasp changes nothing and
     lists the places. It never edits generated files, ignored files, files
-    outside the project, symbolic links or read-only files. A page that names
-    its generator, such as Hugo or TypeDoc, counts as generated. A folder counts
-    as built when git ignores it, when a build script, a Makefile, a workflow or
+    outside the project, files of another git repository inside it, such as a
+    submodule, symbolic links or read-only files. A page that names its
+    generator, such as Hugo or TypeDoc, counts as generated. A folder counts as
+    built when git ignores it, when a build script, a Makefile, a workflow or
     another program of the project writes it, when its pages load scripts or
     styles that a bundler names, when its pages have every tag and text of a
     template outside it, apart from its optional parts, or when the text of its
