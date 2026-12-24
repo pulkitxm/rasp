@@ -36,6 +36,7 @@ static DETACHED: LazyLock<Option<Regex>> = LazyLock::new(|| {
     ))
     .ok()
 });
+const HEADER_NAME: &str = "PRIVATE KEY";
 const FENCE: &str = "-----";
 const END: &str = "-----END";
 const READ: usize = 8192;
@@ -50,6 +51,7 @@ const WEB_TOKEN_START: &str = "eyJ";
 const SHORT_KEY_START: &str = "MC4CAQAw";
 const KEY_STARTS: [&str; 2] = ["b3BlbnNz", SHORT_KEY_START];
 const SHORT_KEY_PIECES: usize = 32;
+const DETACHED_PARTS: [&str; 3] = ["MI", "CAQ", "b3Blbn"];
 const SHORTEST_DETACHED: usize = 64;
 const SHORTEST_DETACHED_OPENSSH: usize = 100;
 
@@ -77,8 +79,12 @@ fn blocks(text: &str) -> impl Iterator<Item = Block<'_>> {
 }
 
 fn detached(text: &str) -> impl Iterator<Item = Range<usize>> {
-    DETACHED
-        .iter()
+    let possible =
+        text.len() >= SHORTEST_DETACHED && DETACHED_PARTS.iter().any(|part| text.contains(part));
+    possible
+        .then(|| DETACHED.as_ref())
+        .flatten()
+        .into_iter()
         .flat_map(|key| key.captures_iter(text))
         .filter_map(|found| {
             let (key, shortest) = found
@@ -91,7 +97,10 @@ fn detached(text: &str) -> impl Iterator<Item = Range<usize>> {
 }
 
 pub(super) fn to_hide(text: &str) -> impl Iterator<Item = Range<usize>> {
-    blocks(text)
+    text.contains(HEADER_NAME)
+        .then(|| blocks(text))
+        .into_iter()
+        .flatten()
         .map(|block| block.header.start..block.end())
         .chain(detached(text))
 }
