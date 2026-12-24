@@ -86,10 +86,10 @@ install_into() {
   shift 2
   env -i HOME="$home" PATH="${TEST_PATH:+$TEST_PATH:}$work/bin:$base_path" SHELL="$(command -v "$shell")" TERM=dumb "$@" \
     sh -s <"$installer" >"$home.out" 2>&1 || {
-    echo "FAIL  install.sh for $shell in ${home##*/} ended with $?:"
-    cat "$home.out"
-    return 1
-  }
+      echo "FAIL  install.sh for $shell in ${home##*/} ended with $?:"
+      cat "$home.out"
+      return 1
+    }
 }
 
 startup_files() {
