@@ -271,7 +271,7 @@ fn ruby_comments_apart(text: &str) -> (String, bool) {
     {
         let is_value = text[at + 1..].starts_with(['{', '$', '@']);
         if !lexed.in_string(at) {
-            apart.insert_str(at + 1, " ");
+            apart.insert(at + 1, ' ');
             apart.insert(at, ' ');
         } else if !is_value {
             let mut around = lexed.strings.iter();
