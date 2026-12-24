@@ -453,12 +453,13 @@ pub(crate) fn is_refused_run(error: &anyhow::Error) -> bool {
 }
 
 #[cfg(feature = "sql")]
-pub(crate) fn keeps_code(path: &Path, before: &str, after: &str) -> bool {
-    !sql::is_sql(&path.to_string_lossy()) || sql::keeps_code(path, before, after).unwrap_or(false)
+pub(crate) fn keeps_code(path: &Path, before: &str, formatted: &str, after: &str) -> bool {
+    !sql::is_sql(&path.to_string_lossy())
+        || sql::keeps_code(path, before, formatted, after).unwrap_or(false)
 }
 
 #[cfg(not(feature = "sql"))]
-pub(crate) const fn keeps_code(_: &Path, _: &str, _: &str) -> bool {
+pub(crate) const fn keeps_code(_: &Path, _: &str, _: &str, _: &str) -> bool {
     true
 }
 
@@ -741,16 +742,8 @@ fn reason(output: &Output) -> String {
 }
 
 fn reason_from(output: &Output, marker: &str) -> String {
-    let stderr = String::from_utf8_lossy(&output.stderr);
-    let lines: Vec<&str> = stderr
-        .lines()
-        .skip_while(|line| !line.contains(marker))
-        .collect();
-    if lines.is_empty() {
-        reason(output)
-    } else {
-        message::message(&lines.join("\n"))
-    }
+    message::message_from(&String::from_utf8_lossy(&output.stderr), marker)
+        .unwrap_or_else(|| reason(output))
 }
 
 fn panic_message(panic: &(dyn std::any::Any + Send)) -> &str {

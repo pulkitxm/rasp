@@ -20,6 +20,7 @@ use oxc_formatter_core::{
 };
 
 use crate::{
+    attribute_lines::ends_in_attribute_line,
     context::{Container, DirectiveAround, MarkdownFormatContext},
     options::ProseWrap,
 };
@@ -27,7 +28,7 @@ use crate::{
 use super::{
     MarkdownFormatter, blockquote, code, column_of, ends_in_closing_hashes, format_with, inline,
     join_pieces, line_shape, link, list, python_block, table, with_depth, write_indented_lines,
-    write_verbatim,
+    write_lines, write_verbatim,
 };
 
 /// What contains the blocks being written; the gap policy depends on it.
@@ -175,7 +176,16 @@ pub fn write_blocks<'a>(
             continue;
         }
 
-        if let Some(end) = write_definition_list(blocks, index, f) {
+        if is_ignored(blocks, index, f) {
+            let end = list::last_of_split_list(blocks, index, f);
+            if end > index {
+                write_verbatim(Span::new(block.span().start, blocks[end].span().end), f);
+                index = end + 1;
+                continue;
+            }
+        }
+
+        if let Some(end) = write_kept(blocks, index, f) {
             index = end + 1;
             continue;
         }
@@ -239,17 +249,34 @@ fn next_is_below_liquid(
     }
 }
 
-pub fn write_definition_list(
+pub fn write_kept(
+    siblings: &[Block<'_>],
+    index: usize,
+    f: &mut MarkdownFormatter<'_, '_>,
+) -> Option<usize> {
+    let kept = kept(siblings, index, f)?;
+    write_kept_blocks(&siblings[index..=kept.end()], &kept, f);
+    Some(kept.end())
+}
+
+pub fn write_kept_blocks(blocks: &[Block<'_>], kept: &Kept, f: &mut MarkdownFormatter<'_, '_>) {
+    match kept {
+        Kept::Definition(list) => write_kept_definition(blocks, list.column, f),
+        Kept::Directive { column, .. } => write_kept_directive(blocks, *column, f),
+    }
+}
+
+fn write_definition_list(
     siblings: &[Block<'_>],
     index: usize,
     f: &mut MarkdownFormatter<'_, '_>,
 ) -> Option<usize> {
     let list = definition_list(siblings, index, f.context().source_text().as_str())?;
-    write_kept_blocks(&siblings[index..=list.end], list.column, f);
+    write_kept_definition(&siblings[index..=list.end], list.column, f);
     Some(list.end)
 }
 
-pub fn write_kept_blocks(blocks: &[Block<'_>], column: usize, f: &mut MarkdownFormatter<'_, '_>) {
+fn write_kept_definition(blocks: &[Block<'_>], column: usize, f: &mut MarkdownFormatter<'_, '_>) {
     let [first, ..] = blocks else { return };
     let span = Span::new(first.span().start, blocks[blocks.len() - 1].span().end);
     let mut start = span.start as usize;
@@ -275,16 +302,98 @@ pub fn write_kept_blocks(blocks: &[Block<'_>], column: usize, f: &mut MarkdownFo
     }
 }
 
-pub struct DefinitionList {
-    pub end: usize,
-    pub column: usize,
+fn write_kept_directive(blocks: &[Block<'_>], column: usize, f: &mut MarkdownFormatter<'_, '_>) {
+    let [first, ..] = blocks else { return };
+    let span = Span::new(first.span().start, blocks[blocks.len() - 1].span().end);
+    let source = f.context().source_text().as_str();
+    let line = first.span().start as usize - column_of(source, first.span().start);
+    let margin = Margin::of(source.get(line..line + column).unwrap_or_default(), true);
+    let mut lines = f.context().slice(span).trim_end_matches('\n').split('\n');
+    let head = lines.next().unwrap_or_default();
+    let body: Vec<&str> = lines
+        .map(|line| {
+            let (rest, spare) = margin.strip(line).unwrap_or((line, 0));
+            if spare == 0 || rest.is_empty() {
+                return rest;
+            }
+            f.allocator().alloc_concat_strs_array([&"   "[..spare], rest])
+        })
+        .collect();
+    write_lines(std::iter::once(head).chain(body), exact_line_breaks(1), f);
 }
 
-pub fn definition_list(
-    siblings: &[Block<'_>],
-    index: usize,
-    source: &str,
-) -> Option<DefinitionList> {
+struct Margin {
+    quotes: Vec<(usize, usize)>,
+    last: usize,
+}
+
+impl Margin {
+    fn of(prefix: &str, is_code: bool) -> Self {
+        let mut margin = Self { quotes: Vec::new(), last: 0 };
+        let mut column = 0;
+        let mut bytes = prefix.bytes().peekable();
+        while let Some(byte) = bytes.next() {
+            let width = column_width(column, byte);
+            column += width;
+            if byte == b'>' {
+                let spaced = bytes.peek().is_some_and(|next| matches!(next, b' ' | b'\t'));
+                let before = std::mem::take(&mut margin.last);
+                margin.quotes.push((before, usize::from(spaced || is_code)));
+                if spaced && let Some(next) = bytes.next() {
+                    let width = column_width(column, next);
+                    column += width;
+                    margin.last = width - 1;
+                }
+            } else {
+                margin.last += width;
+            }
+        }
+        margin
+    }
+
+    fn strip<'a>(&self, line: &'a str) -> Option<(&'a str, usize)> {
+        let mut rest = Columns { text: line, column: 0, spare: 0 };
+        for (before, space) in &self.quotes {
+            rest.skip(before + 3);
+            rest =
+                Columns { text: rest.text.strip_prefix('>')?, column: rest.column + 1, spare: 0 };
+            rest.skip(*space);
+        }
+        rest.skip(self.last);
+        Some((rest.text, rest.spare))
+    }
+}
+
+struct Columns<'a> {
+    text: &'a str,
+    column: usize,
+    spare: usize,
+}
+
+impl Columns<'_> {
+    fn skip(&mut self, count: usize) {
+        for _ in 0..count {
+            if self.spare == 0 {
+                let Some(rest) = self.text.strip_prefix([' ', '\t']) else { return };
+                self.spare = column_width(self.column, self.text.as_bytes()[0]);
+                self.column += self.spare;
+                self.text = rest;
+            }
+            self.spare -= 1;
+        }
+    }
+}
+
+fn column_width(column: usize, byte: u8) -> usize {
+    if byte == b'\t' { 4 - column % 4 } else { 1 }
+}
+
+pub struct DefinitionList {
+    end: usize,
+    column: usize,
+}
+
+fn definition_list(siblings: &[Block<'_>], index: usize, source: &str) -> Option<DefinitionList> {
     let Block::Paragraph(paragraph) = &siblings[index] else { return None };
     let mut start = paragraph.span.start as usize;
     let marker = paragraph
@@ -344,6 +453,117 @@ fn without_prefix(line: &str, column: usize) -> (usize, &str) {
         return (0, rest);
     }
     (indent.bytes().fold(at, next_column).saturating_sub(column), text)
+}
+
+pub enum Kept {
+    Definition(DefinitionList),
+    Directive { end: usize, column: usize },
+}
+
+impl Kept {
+    pub fn end(&self) -> usize {
+        match self {
+            Self::Definition(list) => list.end,
+            Self::Directive { end, .. } => *end,
+        }
+    }
+}
+
+pub fn kept(blocks: &[Block<'_>], index: usize, f: &MarkdownFormatter<'_, '_>) -> Option<Kept> {
+    let source = f.context().source_text().as_str();
+    definition_list(blocks, index, source).map(Kept::Definition).or_else(|| {
+        let end = directive_end(blocks, index, f)?;
+        Some(Kept::Directive { end, column: column_of(source, blocks[index].span().start) })
+    })
+}
+
+fn directive_end(
+    blocks: &[Block<'_>],
+    index: usize,
+    f: &MarkdownFormatter<'_, '_>,
+) -> Option<usize> {
+    let Block::ContainerDirective(directive) = &blocks[index] else { return None };
+    let source = f.context().source_text().as_str();
+    let colons = kept_directive(directive.opening.slice(source))?;
+    let last = blocks.last()?.span().end;
+    let ends = f.context().directive_ends();
+    let first = ends.partition_point(|&end| end < directive.opening.end);
+    let line = directive.opening.start as usize - column_of(source, directive.opening.start);
+    let margin = Margin::of(&source[line..directive.opening.start as usize], true);
+    let close = ends[first..].iter().take_while(|&&end| end < last).find(|&&end| {
+        let line = &source[end as usize - column_of(source, end)..];
+        let fence = &source[end as usize..];
+        fence.bytes().take_while(|&byte| byte == b':').count() >= colons
+            && margin
+                .strip(line.lines().next().unwrap_or_default())
+                .is_some_and(|(rest, _)| rest.trim_start().starts_with(':'))
+    })?;
+    (index..blocks.len()).find(|&i| blocks[i].span().end > *close)
+}
+
+const MARKDOWN_DIRECTIVES: &[&str] = &[
+    "admonition",
+    "applies-item",
+    "applies-switch",
+    "aside",
+    "attention",
+    "card",
+    "card-carousel",
+    "carousel",
+    "caution",
+    "container",
+    "danger",
+    "definition",
+    "deprecated",
+    "details",
+    "div",
+    "dropdown",
+    "epigraph",
+    "error",
+    "example",
+    "exercise",
+    "figure",
+    "grid",
+    "grid-item",
+    "grid-item-card",
+    "group-tab",
+    "highlights",
+    "hint",
+    "important",
+    "lemma",
+    "list-table",
+    "margin",
+    "note",
+    "only",
+    "proof",
+    "pull-quote",
+    "seealso",
+    "sidebar",
+    "solution",
+    "step",
+    "stepper",
+    "tab",
+    "tab-item",
+    "tab-set",
+    "table",
+    "tabs",
+    "theorem",
+    "tip",
+    "todo",
+    "topic",
+    "versionadded",
+    "versionchanged",
+    "versionremoved",
+    "warning",
+];
+
+fn kept_directive(line: &str) -> Option<usize> {
+    let rest = line.trim_start_matches(':');
+    let colons = line.len() - rest.len();
+    let (name, _) = rest.trim_start().strip_prefix('{')?.split_once('}')?;
+    let named = name.starts_with(|c: char| c.is_ascii_alphabetic())
+        && !name.contains(|c: char| c == '=' || c.is_whitespace());
+    (colons >= 3 && named && !MARKDOWN_DIRECTIVES.contains(&name)).then_some(colons)
 }
 
 fn ends_in_open_math(block: &Block<'_>, source: &str) -> bool {
@@ -466,7 +686,10 @@ pub fn double_gap(
         matches!((previous, node), (Block::Paragraph(_), Block::HtmlBlock(h)) if h.kind != 7);
     let list_in_python_paragraph = f.options().python_markdown
         && matches!((previous, node), (Block::Paragraph(_), Block::List(_)));
-    let liquid = ends_in_liquid(previous) || matches!(node, Block::Liquid(_));
+    let rule_below_attributes = matches!(node, Block::ThematicBreak(_))
+        && ends_in_attribute_line(ctx.source_text().slice_range(0, previous.span().end));
+    let liquid =
+        !rule_below_attributes && (ends_in_liquid(previous) || matches!(node, Block::Liquid(_)));
     let directive_in_text = matches!(
         (previous, node),
         (Block::ContainerDirective(_) | Block::Paragraph(_), Block::ContainerDirective(_))

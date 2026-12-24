@@ -12,7 +12,7 @@ use oxc_formatter_core::{
 };
 
 use crate::{
-    attribute_lines::{as_liquid, attribute_lines, liquid_starts},
+    attribute_lines::{as_liquid, attribute_lines, keep_blocks_whole, liquid_starts},
     context::MarkdownFormatContext,
     options::MarkdownFormatOptions,
     print::{self, MarkdownFormatter},
@@ -166,6 +166,8 @@ pub fn format_to_ir<'a>(
     Ok(EmbeddedIr { ir: buffer.into_vec() })
 }
 
+const MASKED_PASSES: usize = 8;
+
 pub fn parse_with_attributes<'a>(allocator: &'a Allocator, source: &'a str) -> ParserReturn<'a> {
     parse_lines(allocator, source, false)
 }
@@ -175,16 +177,23 @@ pub fn parse_lines<'a>(
     source: &'a str,
     folds_tag_lines: bool,
 ) -> ParserReturn<'a> {
-    let mut attributes = attribute_lines(source);
-    loop {
-        let masked: &'a str = if attributes.is_empty() {
-            source
-        } else {
-            allocator.alloc_str(&as_liquid(source, &attributes))
-        };
-        let parser = Parser::new(allocator, masked);
+    let parse = |text: &'a str| {
+        let parser = Parser::new(allocator, text);
         let parser = if folds_tag_lines { parser.folding_tag_lines() } else { parser };
-        let ret = parser.parse();
+        parser.parse()
+    };
+    let mut attributes = attribute_lines(source);
+    let plain = parse(source);
+    if attributes.is_empty() {
+        return plain;
+    }
+    keep_blocks_whole(&mut attributes, &plain.root, source);
+    for _ in 0..MASKED_PASSES {
+        if attributes.is_empty() {
+            break;
+        }
+        let masked: &'a str = allocator.alloc_str(&as_liquid(source, &attributes));
+        let ret = parse(masked);
         let liquid = liquid_starts(&ret.root, masked);
         let found = attributes.len();
         attributes.retain(|start| liquid.binary_search(start).is_ok());
@@ -192,6 +201,7 @@ pub fn parse_lines<'a>(
             return ret;
         }
     }
+    plain
 }
 
 fn with_nested_python_blocks(

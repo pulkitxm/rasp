@@ -8,7 +8,7 @@ use sqruff_lib::ignore::IgnoreFile;
 
 use self::config::{Settings, settings};
 pub(crate) use self::dialect::{asked_the_project, configure, take_note};
-use self::fixed::{Checked, Rewritten, Setup, UNPARSABLE, Use, same_code};
+use self::fixed::{Checked, Rewritten, Setup, UNPARSABLE, Use, mixes};
 use self::limits::Limits;
 use self::reader::{Reader, with_parameters};
 use super::lint_cache::Linted;
@@ -81,7 +81,7 @@ pub(crate) fn format(path: &Path, text: &str) -> Result<String> {
     }
 }
 
-pub(crate) fn keeps_code(path: &Path, before: &str, after: &str) -> Result<bool> {
+pub(crate) fn keeps_code(path: &Path, before: &str, formatted: &str, after: &str) -> Result<bool> {
     let mut settings = settings(path)?;
     if !config::sets_dialect(&settings)
         && let Some(dialect) = dialect::remembered(path)
@@ -91,7 +91,7 @@ pub(crate) fn keeps_code(path: &Path, before: &str, after: &str) -> Result<bool>
     settings = with_parameters(path, before, &settings).unwrap_or(settings);
     for settings in [settings.clone(), config::read_more(settings)] {
         let setup = Setup::of(settings, before, Use::Format)?;
-        if same_code(&setup, before, after).is_ok() {
+        if mixes(&setup, before, formatted, after) {
             return Ok(true);
         }
     }
