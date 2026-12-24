@@ -12,6 +12,8 @@ use sqruff_lib_core::dialects::syntax::SyntaxKind;
 pub(super) type Settings = HashMap<String, Value>;
 
 const GUESS: &str = "rasp_chose_the_dialect";
+const MORE: &str = "rasp_reads_more";
+const COVERS: &str = "rasp_covers_what_it_cannot_read";
 const AT_PARAMETERS: &str = "rasp_reads_at_parameters";
 const CLICKHOUSE: &str = "rasp_may_read_clickhouse";
 
@@ -88,25 +90,33 @@ pub(super) fn set_dialect(settings: &mut Settings, dialect: DialectKind) {
     }
 }
 
-pub(super) fn choose_dialect(mut settings: Settings, dialect: DialectKind) -> Settings {
+pub(super) fn choose_dialect(settings: Settings, dialect: DialectKind) -> Settings {
+    guess_dialect(settings, dialect, false)
+}
+
+pub(super) fn guess_dialect(
+    mut settings: Settings,
+    dialect: DialectKind,
+    only_the_parser_chose: bool,
+) -> Settings {
     set_dialect(&mut settings, dialect);
-    as_a_guess(settings)
+    marked(settings, GUESS, only_the_parser_chose)
 }
 
 pub(super) fn as_a_guess(settings: Settings) -> Settings {
-    marked(settings, GUESS)
+    marked(settings, GUESS, false)
 }
 
 pub(super) fn as_perhaps_clickhouse(settings: Settings) -> Settings {
-    marked(settings, CLICKHOUSE)
+    marked(settings, CLICKHOUSE, true)
 }
 
-fn marked(mut settings: Settings, mark: &str) -> Settings {
+fn marked(mut settings: Settings, mark: &str, value: bool) -> Settings {
     let core = settings
         .entry("core".to_owned())
         .or_insert_with(|| Value::Map(Settings::new()));
     if let Value::Map(core) = core {
-        drop(core.insert(mark.to_owned(), Value::Bool(true)));
+        drop(core.insert(mark.to_owned(), Value::Bool(value)));
     }
     settings
 }
@@ -115,8 +125,28 @@ pub(super) fn may_be_clickhouse(config: &FluffConfig) -> bool {
     config.dialect_kind() == DialectKind::Clickhouse || core(&config.raw, CLICKHOUSE).is_some()
 }
 
+pub(super) fn read_more(settings: Settings) -> Settings {
+    marked(settings, MORE, true)
+}
+
+pub(super) fn reads_more(config: &FluffConfig) -> bool {
+    core(&config.raw, MORE).is_some()
+}
+
+pub(super) fn with_covers(settings: Settings) -> Settings {
+    marked(read_more(settings), COVERS, true)
+}
+
+pub(super) fn covers(config: &FluffConfig) -> bool {
+    core(&config.raw, COVERS).is_some()
+}
+
 pub(super) fn is_guess(config: &FluffConfig) -> bool {
     core(&config.raw, GUESS).is_some()
+}
+
+pub(super) fn only_the_parser_chose(config: &FluffConfig) -> bool {
+    core(&config.raw, GUESS).and_then(Value::as_bool) == Some(true)
 }
 
 pub(super) fn misfires(rule: &str, dialect: DialectKind, settings: &Settings, text: &str) -> bool {

@@ -19,8 +19,9 @@ use sqruff_lib_core::parser::parsers::{RegexParser, StringParser};
 use sqruff_lib_core::parser::segments::{ErasedSegment, Tables};
 use sqruff_lib_core::templaters::TemplatedFile;
 
+use super::cover::changes_a_cover;
 use super::fixed::UNPARSABLE;
-use super::grammar;
+use super::forms;
 use super::noqa::Noqa;
 use super::rules::{explains_its_changes, has_a_place};
 use super::trail::{Fixes, Round, Trail};
@@ -43,9 +44,9 @@ pub(super) fn completed(mut dialect: Dialect, has_at_parameters: bool) -> Dialec
             ),
         ]);
     }
-    grammar::add_missing_forms(&mut dialect);
+    forms::add_missing_forms(&mut dialect);
     if has_at_parameters && dialect.name() == DialectKind::Postgres {
-        grammar::add_at_parameters(&mut dialect);
+        forms::add_at_parameters(&mut dialect);
     }
     loop {
         let missing: HashSet<_> = dialect
@@ -133,6 +134,21 @@ pub(super) fn parse(
     }
 }
 
+pub(super) fn unread_line(parsed: &ParsedString) -> Option<usize> {
+    let lines = parsed.violations.iter().map(|problem| problem.line_no);
+    (!is_read(parsed)).then(|| lines.min().unwrap_or_default())
+}
+
+fn is_read(parsed: &ParsedString) -> bool {
+    let is_read = |tree: &ErasedSegment| {
+        !tree.is_type(SyntaxKind::Unparsable)
+            && !tree.descendant_type_set().contains(SyntaxKind::Unparsable)
+    };
+    parsed.violations.is_empty()
+        && parsed.alternate_variants.is_empty()
+        && parsed.tree.as_ref().is_some_and(is_read)
+}
+
 fn wrong_escape(tokens: &[ErasedSegment]) -> Option<ErasedSegment> {
     let code: Vec<_> = tokens.iter().filter(|token| token.is_code()).collect();
     let is_character = |text: &str| {
@@ -182,6 +198,7 @@ pub(super) struct Fixer<'a> {
     pub(super) rules: &'a [ErasedRule],
     pub(super) no_grammar: &'a Dialect,
     pub(super) reads_again: bool,
+    pub(super) is_covered: bool,
     pub(super) passes: usize,
 }
 
@@ -282,6 +299,9 @@ impl Fixer<'_> {
             tree.clone(),
             config,
             &mut |result| {
+                if self.is_covered && result.fixes.iter().any(changes_a_cover) {
+                    return;
+                }
                 if noqa
                     .as_ref()
                     .is_some_and(|noqa| !noqa.allows(rule, &result))

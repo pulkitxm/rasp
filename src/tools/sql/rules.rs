@@ -1,4 +1,5 @@
 use std::cell::RefCell;
+use std::ops::Range;
 use std::rc::Rc;
 use std::sync::LazyLock;
 
@@ -16,6 +17,7 @@ use sqruff_lib_core::dialects::syntax::{SyntaxKind, SyntaxSet};
 use sqruff_lib_core::lint_fix::LintFix;
 use sqruff_lib_core::parser::segments::{ErasedSegment, SegmentBuilder};
 
+use super::cover::is_name_of_a_hole;
 use super::indents::{after_a_gap, indented_as_if_split};
 use super::lexer::{Kind, Lexer, Syntax, joins_operators};
 use super::literals::Kept;
@@ -141,6 +143,7 @@ fn see(code: &str, context: &RuleContext<'_>) {
 struct Recording {
     words: WordsOfStatement,
     names: NamesOfFile,
+    routines: Vec<Range<usize>>,
 }
 
 thread_local! {
@@ -148,9 +151,12 @@ thread_local! {
     static RECORDING: RefCell<Recording> = RefCell::default();
 }
 
-pub(super) fn forget_the_last_file() {
+pub(super) fn start_file(routines: Vec<Range<usize>>) {
     drop(SEEN.take());
-    drop(RECORDING.take());
+    RECORDING.set(Recording {
+        routines,
+        ..Recording::default()
+    });
 }
 
 #[derive(Default)]
@@ -248,6 +254,12 @@ pub(super) static RULES: LazyLock<RuleSet> = LazyLock::new(|| {
         .collect()
 });
 
+fn is_a_hole(segment: &ErasedSegment) -> bool {
+    let is_a_name =
+        |segment: &ErasedSegment| segment.is_templated() && is_name_of_a_hole(segment.raw());
+    is_a_name(segment) || segment.segments().iter().any(is_a_name)
+}
+
 #[derive(Debug)]
 struct Guarded(ErasedRule);
 
@@ -274,7 +286,8 @@ impl Guarded {
             });
             results
         };
-        if is_templated(context) {
+        let templater = context.config.get("templater", "core");
+        if is_templated(context) && templater.as_string() == Some("placeholder") {
             judge(&context.segment)
         } else {
             indented_as_if_split(&context.segment, context.tables, judge)
@@ -350,6 +363,7 @@ impl Rule for Guarded {
         }
         let mut results = match self.code() {
             "CP01" if is_clickhouse_name(context) => Vec::new(),
+            code if code.starts_with("CP") && is_a_hole(&context.segment) => Vec::new(),
             code if code.starts_with("AL") && is_join_word(&context.segment) => Vec::new(),
             "ST02"
                 if context.segment.raw().contains(';')
@@ -396,6 +410,9 @@ impl Rule for Guarded {
             _ => {}
         }
         sources::keep_true(self.code(), &mut results, context);
+        RECORDING.with_borrow(|recording| {
+            keep_lines(self.code(), &mut results, &recording.routines);
+        });
         if results.is_empty() {
             return results;
         }
@@ -427,6 +444,33 @@ impl Rule for Guarded {
             keep_texts(&mut results, context.dialect.name());
         }
         results
+    }
+}
+
+const MOVES_LINES: &[&str] = &[
+    "LT02", "LT03", "LT04", "LT05", "LT07", "LT08", "LT09", "LT10", "LT11", "LT14",
+];
+
+fn keep_lines(code: &str, results: &mut Vec<LintResult>, routines: &[Range<usize>]) {
+    if routines.is_empty() || !MOVES_LINES.contains(&code) {
+        return;
+    }
+    let is_inside = |result: &LintResult| {
+        let place = result
+            .anchor
+            .as_ref()
+            .and_then(ErasedSegment::get_position_marker);
+        place.is_some_and(|place| {
+            routines
+                .iter()
+                .any(|routine| routine.contains(&place.source_slice.start))
+        })
+    };
+    if code == "LT02" {
+        results.retain(|result| !is_inside(result));
+    }
+    for result in results.iter_mut().filter(|result| is_inside(result)) {
+        result.fixes.clear();
     }
 }
 

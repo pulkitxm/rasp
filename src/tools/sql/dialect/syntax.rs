@@ -6,12 +6,16 @@ use sqruff_lib_core::dialects::init::DialectKind::{
     Sparksql, Sqlite, Tsql,
 };
 
+use super::super::client;
+
 type Sign = (&'static str, &'static [(DialectKind, u32)]);
 
 const LEAST: u32 = 2;
 const MOST_WORDS: usize = 100_000;
 
 const SIGNS: &[Sign] = &[
+    ("\\X", &[(Postgres, 4)]),
+    (".X", &[(Sqlite, 3), (Duckdb, 2)]),
     (
         "::",
         &[(Postgres, 2), (Redshift, 1), (Snowflake, 1), (Duckdb, 1)],
@@ -124,6 +128,7 @@ const SIGNS: &[Sign] = &[
     ("INSERT IGNORE", &[(Mysql, 5)]),
     ("SET NAMES", &[(Mysql, 3)]),
     ("SET GLOBAL", &[(Mysql, 4)]),
+    ("SET @ @ GLOBAL", &[(Mysql, 4)]),
     ("SQL SECURITY", &[(Mysql, 3)]),
     ("AUTOINCREMENT", &[(Sqlite, 5), (Snowflake, 3)]),
     ("PRAGMA", &[(Sqlite, 6), (Duckdb, 3)]),
@@ -131,10 +136,12 @@ const SIGNS: &[Sign] = &[
     ("PRAGMA EXCEPTION_INIT", &[(Oracle, 9)]),
     ("PRAGMA SERIALLY_REUSABLE", &[(Oracle, 9)]),
     ("WITHOUT ROWID", &[(Sqlite, 6)]),
+    (") STRICT", &[(Sqlite, 6)]),
     ("INSERT OR", &[(Sqlite, 5), (Duckdb, 2)]),
     ("CREATE VIRTUAL TABLE", &[(Sqlite, 6)]),
     ("SQLITE_MASTER", &[(Sqlite, 6)]),
     ("SQLITE_SEQUENCE", &[(Sqlite, 6)]),
+    ("DEFAULT ( DATETIME (", &[(Sqlite, 4)]),
     ("STRFTIME (", &[(Sqlite, 3), (Duckdb, 1)]),
     ("RAISE (", &[(Sqlite, 4)]),
     ("GO", &[(Tsql, 5)]),
@@ -448,8 +455,14 @@ impl Tokens {
         {
             let before = text.get(..at).unwrap_or_default();
             let line = || memchr::memchr(b'\n', rest.as_bytes()).unwrap_or(rest.len());
+            let starts_a_line = before.is_empty() || before.ends_with('\n');
             at += if letter.is_whitespace() {
                 letter.len_utf8()
+            } else if starts_a_line
+                && let Some(owner) = client::owner(rest.lines().next().unwrap_or_default())
+            {
+                words.push(if owner == Sqlite { ".X" } else { "\\X" });
+                line()
             } else if rest.starts_with("--") || (letter == '#' && stands_alone(before, "")) {
                 let end = line();
                 let comment = rest.get(..end).unwrap_or_default();

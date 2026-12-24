@@ -1772,11 +1772,15 @@ impl External {
         if !fatal.is_empty() {
             return Ok(2);
         }
-        let left_sql = |(linter, error): &&tools::EngineFailure| {
-            linter.tool() == "sqruff" && !error.is::<tools::FixFailure>()
-        };
+        let leaves_sql_unread = skipped.iter().any(|(linter, error)| {
+            linter.tool() == "sqruff"
+                && !error.is::<tools::FixFailure>()
+                && error
+                    .downcast_ref::<tools::FileFailure>()
+                    .is_none_or(tools::FileFailure::leaves_sql_unread)
+        });
         let failing = self.outcome.count(Severity::Error) > 0
-            || skipped.iter().any(left_sql)
+            || leaves_sql_unread
             || (setup.flag(DENY_WARNINGS) && self.outcome.count(Severity::Warn) > 0);
         Ok(setup.forgiven(u8::from(failing)))
     }

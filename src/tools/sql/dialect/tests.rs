@@ -2,7 +2,7 @@ use std::path::Path;
 
 use sqruff_lib_core::dialects::init::DialectKind;
 
-use super::super::config::{Settings, choose_dialect};
+use super::super::config::{Settings, guess_dialect, read_more};
 use super::super::fixed::{Setup, Use};
 use super::{names, syntax, text};
 
@@ -221,25 +221,29 @@ fn lines_are_keys_and_values() {
 #[test]
 fn a_dialect_that_misreads_a_file_is_not_chosen() {
     let splits = "SELECT \"a\"\"b\" FROM t;\n";
+    let rename = "sp_rename 'a', 'b';\n";
+    let slip = "SELECT FROM t;\n";
     for (kind, text, fails) in [
-        (DialectKind::Postgres, splits, true),
-        (DialectKind::Postgres, "SELECT \"a\" FROM t;\n", false),
-        (DialectKind::Mysql, "SELECT \"\", \"\";\n", false),
-        (DialectKind::Mysql, splits, false),
-        (DialectKind::Tsql, "drop everything\n", true),
-        (DialectKind::Tsql, "exec everything\n", false),
-        (DialectKind::Tsql, "SELECT 1\nGO\n", false),
-        (DialectKind::Bigquery, "SELECT 1\n", false),
+        (DialectKind::Postgres, splits, [true; 3]),
+        (DialectKind::Postgres, "SELECT \"a\" FROM t;\n", [false; 3]),
+        (DialectKind::Postgres, slip, [false, false, true]),
+        (DialectKind::Mysql, "SELECT \"\", \"\";\n", [false; 3]),
+        (DialectKind::Mysql, splits, [false; 3]),
+        (DialectKind::Tsql, "drop everything\n", [true; 3]),
+        (DialectKind::Tsql, "exec everything\n", [false, false, true]),
+        (DialectKind::Tsql, rename, [true, false, true]),
+        (DialectKind::Tsql, "SELECT 1\nGO\n", [false; 3]),
+        (DialectKind::Bigquery, "SELECT 1\n", [false; 3]),
     ] {
-        for used_for in [Use::Lint, Use::Fix, Use::Format] {
-            let settings = choose_dialect(Settings::new(), kind);
-            let setup = Setup::of(settings, text, used_for).unwrap();
-            let result = setup.lint(Path::new("a.sql"), text).unwrap();
-            assert_eq!(
-                result.has_parse_or_templating_errors(),
-                fails,
-                "{kind:?}: {text}"
-            );
+        let chosen = guess_dialect(Settings::new(), kind, false);
+        let guessed = guess_dialect(Settings::new(), kind, true);
+        let readings = [chosen.clone(), read_more(chosen), guessed];
+        for (settings, fails) in readings.into_iter().zip(fails) {
+            for used_for in [Use::Lint, Use::Fix, Use::Format] {
+                let setup = Setup::of(settings.clone(), text, used_for).unwrap();
+                let result = setup.lint(Path::new("a.sql"), text).unwrap();
+                assert_eq!(result.has_errors(), fails, "{kind:?}: {text}");
+            }
         }
     }
 }

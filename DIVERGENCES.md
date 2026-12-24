@@ -488,6 +488,10 @@ rasp gives the rule only the opening bracket of that query, so the tables are
 still checked and the file is linted and formatted. Without the blank line,
 `rasp fmt` adds it.
 
+In Oracle, rasp reports a missing blank line after `WITH` and never adds it.
+SQL*Plus ends a statement at a blank line unless `SQLBLANKLINES` is on, so the
+query would run without its `WITH`.
+
 ## LT06 leaves Oracle functions alone
 
 In the Oracle dialect sqruff 0.44.0 gives function names a kind of their own,
@@ -503,7 +507,9 @@ formats a file as a whole, and a very large one not at all, when the file has
 
 - a `noqa` comment, a setting inside it or a templater,
 - both Windows and Unix line endings,
-- a backslash, if the dialect is ANSI, Athena or Redshift, or
+- a backslash, if the dialect is ANSI, Athena or Redshift,
+- a statement or a client command that only the second reading below can read
+  (at most 1 MiB, and for most files a few hundred kilobytes), or
 - a config that sets `maximum_empty_lines_between_statements` or
   `maximum_empty_lines_between_batches` to 0, or
   `minimum_empty_lines_between_statements` above 0.
@@ -552,12 +558,20 @@ does the same first, and a file that `ansi` can read gives the findings and the
 formatting of `ansi`. For any other file rasp goes through the settings of the
 migration tool, the files of a Postgres extension, the name of the file and its
 folders, the SQL itself, the SQL files around it and the database drivers of the
-project. It tries up to four dialects and takes the first that can read the file.
-When none of them can, it tries the statement that failed in the common dialects,
-except `tsql`, and takes the first of those that can read the whole file. For a
-file in the migrations folder of Prisma, the `out` folder of Drizzle or directly in
-a folder that `sqlc.yaml` lists, rasp tries only the dialect of that setting, and `mariadb` beside
-`mysql`, so a file in the wrong dialect still fails. It prints what it chose and
+project. It takes the first reading that succeeds, in this order:
+
+1. The first four dialects that these signs name.
+2. The second reading that the next section describes, in the same dialects, and
+   as `ansi` unless a setting or a name shows the dialect.
+3. The statement that failed in the close relatives of these dialects, such as
+   `mariadb` for `mysql`, and in the common dialects, except `tsql`. The common
+   dialects are left out when a setting or a name shows the dialect. rasp takes the
+   first that can read the whole file. When there is no sign at all, this step comes
+   before the second.
+
+For a file in the migrations folder of Prisma, the `out` folder of Drizzle or
+directly in a folder that `sqlc.yaml` lists, rasp tries only the dialect of that setting and its close
+relatives, so a file in the wrong dialect still fails. It prints what it chose and
 why. A file that none of them can read keeps its findings as `ansi` and is named
 as one that could not be checked. The dialect of a `.sqruff` or `.sqlfluff` file
 and of an inline `-- sqlfluff:dialect:` line is used as it is. Without one, rasp
@@ -586,6 +600,19 @@ When rasp chose the dialect itself, it differs from sqruff in these places:
 - `tsql` reads almost any words as the call of a procedure. rasp does not choose
   it for a file that calls a procedure without `EXEC`, or that holds `[]`, which
   `tsql` reads as a name.
+- Where nothing but the parser points to a dialect, rasp takes one only when each
+  statement that `ansi` cannot read holds keywords that databases add to standard
+  SQL, such as `DROP CONSTRAINT`, `AS IDENTITY`, `QUALIFY` or `REGEXP`. Those inside
+  a statement that starts with `SET` or `BEGIN` do not count.
+  `clickhouse`, `duckdb`, `mysql`, `oracle` and `snowflake` read many typos as valid
+  SQL, so a mistake such as `VALUES (2 'bob')` would pass. For the same reason rasp
+  takes no such dialect for a file with one of these:
+  - two statements without a `;` or `/` between them
+  - a name such as `delete` or `select`, which is the start of a statement whose `;`
+    is missing
+  - a comma before `)`, `,` or `;`, or a number beside another value without a comma
+  - a comment with `//`, which divides in `duckdb`, or a command with `\`
+  - an Oracle command such as `start x` whose file has no `.` and no `/`
 - `rasp lint --fix` only moves text and changes the case of keywords, literals,
   known types and well-known functions. Every other rule reports, and does not fix: with a wrong guess, `tags [i]` would become
   `tags AS [i]`, and `UNION` in SQLite would become `UNION DISTINCT`, which
@@ -597,6 +624,10 @@ When rasp chose the dialect itself, it differs from sqruff in these places:
 - `CP02` and, for functions that are not well-known ones such as `COUNT`, `CP03`
   report names and do not fix them, because in some databases `Orders` and
   `orders` are two names.
+
+In some dialects, such as `bigquery`, a few statements need a keyword that
+sqruff never defined, and sqruff ends there with a crash. rasp defines the
+missing keywords, so `CREATE TRIGGER x BEFORE INSERT ON t` is read.
 
 ## SQL: the parameters of sqlc are read
 
@@ -622,6 +653,78 @@ them. rasp adds the common forms of these to its grammar:
 - MySQL and MariaDB: the delimiters `//` and `$$`. At the end of a line they end a
   statement, also without a `DELIMITER` line. A space before one of them is not reported.
 - SQLite: `INDEXED BY`, `NOT INDEXED` and `COLLATE` in an expression.
+
+## SQL: a file that sqruff cannot parse gets a second reading
+
+One statement that sqruff 0.44.0 cannot parse makes it give up on the rest of the
+file. rasp then reads it once more, with two additions, in the dialect that is set
+or else in the dialects and the order of the section above. A file that sqruff can
+parse never gets this second reading, so its findings and its formatting stay
+those of sqruff.
+
+- Grammar rules for statements that the dialects of sqruff lack, for `ansi`,
+  `duckdb`, `mysql`, `mariadb`, `oracle`, `postgres`, `redshift`, `sparksql`,
+  `databricks`, `sqlite` and `tsql`. For example `CREATE NONCLUSTERED INDEX`,
+  `GRANT ALL ON db.* TO u`, `CREATE OPERATOR` or `INSERT ... ON CONFLICT` with
+  two targets. In this reading a T-SQL procedure can be called without `EXEC`
+  only at the start of a batch, and every Postgres statement needs its `;`.
+- Lines that belong to a shell and not to SQL are left out: `\connect` and other
+  commands of `psql`, `.timeout` and other commands of `sqlite3`, `DELIMITER` of
+  `mysql`, `:setvar` of `sqlcmd`, and `SET`, `PROMPT` or a lone `/` of
+  SQL*Plus. rasp keeps them byte for byte and the lines of findings stay right.
+  A command that rasp does not know, or one with SQL behind `\\`, is not left out.
+  Nor is a line of SQL*Plus with a word such as `SELECT` or `FROM`, or with a
+  bracket, outside its quotes, or a line of a PL/SQL block before its `/`.
+
+In a script with a `DELIMITER` other than `;` the second reading does two more
+things. For the delimiters `//` and `$$` the first reading does them too. sqruff takes `BEGIN` for a statement of its own and accepts a routine
+without its `END`, so rasp matches the blocks itself. When they do not match, or
+when a routine is in a `/*!50003 ... */` comment that sqruff would skip, the file
+counts as unread and the message gives the line. sqruff also has no indentation for these blocks and
+would move every line of them to the left. Inside such a routine rasp therefore
+leaves out `LT02`, and reports the other rules that move lines without fixing them.
+
+When all of this fails, the file is no template and no setting, name or driver
+points to a dialect, rasp tries the second reading in those of `postgres`,
+`sparksql` and `duckdb` that the syntax of another SQL file shows, in a folder above it or directly below one
+of those, inside the project. Without such a file, or when
+a driver in some part of the project names its database, it tries none of them:
+the grammars of sqruff also read broken SQL, so that a forgotten comma would pass
+in a dialect that the project does not use.
+
+sqruff checks a fix by parsing the changed statement again. In the second reading
+rasp makes that check with the added rules, so such a statement is formatted too.
+The loop that applies the fixes, `src/tools/sql/engine.rs`, follows that of
+sqruff 0.44.0 (<https://github.com/quarylabs/sqruff>, Apache License 2.0).
+
+A file that cannot be parsed even with the stand-ins of the next section is
+named, and `rasp lint` exits with code 1 even when nothing else is wrong. When it
+holds a tag such as `{{ ref('x') }}`, `<#if a>` or `{TABLE}`, the message says
+that it looks like a template, with the line of the tag.
+
+## SQL: templates that no reading knows
+
+One template tag makes sqruff 0.44.0 give up on the whole file. When the second
+reading above fails too, rasp reads the file a last time, in the same dialects
+and with the same additions, and shows sqruff something of the same width in
+place of each tag and client command. That happens only when the config has no
+templater but `raw`, and when the plain text cannot be parsed or a string holds a
+template with the same quotes, such as `'{{ a('b') }}'`. The tags are `{{ a }}`,
+`{% if a %}`, `${a}`, `$(a)`, `$a$`, `%s`, `%(a)s` and `{a}`.
+
+Those parts keep every byte. A fix that would change one, or move one away from
+its neighbours, is left out, and so is a rule that would do so. The warning
+`sqruff/unread` names the first tag. sqruff cannot know every name in such a
+file, so only the LT and CP rules and CV01, CV02, CV04, CV05, CV09, CV10 and CV11
+run there, and the warning lists them. It also names a client command that holds
+SQL, as `EXEC` of SQL*Plus does. Template blocks such as `{% if a %}` add no
+indent of their own: LT02 asks for the SQL inside them to start where it would
+without them.
+
+A mistake is still an error: no other text is skipped, and a file that cannot be
+parsed after this is reported with the line that is left. Templates that hold no
+complete SQL, such as FreeMarker files and queries without `;` between them,
+stay unread.
 
 ## SQL: a name that the query does define is not reported
 

@@ -12,10 +12,14 @@ use super::guard::Difference;
 use super::lexer::{Kind, Lexer, Syntax};
 use super::rules::Seen;
 
-const LARGEST_WHOLE: usize = 1 << 20;
+pub(super) const LARGEST_WHOLE: usize = 1 << 20;
 
-pub(super) fn format(path: &Path, settings: &Settings, text: &str) -> Result<Rewritten> {
-    let setup = Setup::of(settings.clone(), text, Use::Format)?;
+pub(super) fn format(
+    setup: &Setup,
+    settings: &Settings,
+    path: &Path,
+    text: &str,
+) -> Result<Rewritten> {
     if !setup.formats_by_piece(text) {
         return setup.fix(path, text);
     }
@@ -34,7 +38,7 @@ pub(super) fn format(path: &Path, settings: &Settings, text: &str) -> Result<Rew
             if index > stop.load(Ordering::Relaxed) {
                 return Ok(None);
             }
-            let found = format(&setup, index)?;
+            let found = format(setup, index)?;
             if matches!(found.0, Rewritten::Unparsed(_)) {
                 _ = stop.fetch_min(index, Ordering::Relaxed);
             }
@@ -47,7 +51,7 @@ pub(super) fn format(path: &Path, settings: &Settings, text: &str) -> Result<Rew
     for (index, found) in formatted.into_iter().enumerate() {
         match found {
             Some((Rewritten::Unparsed(unparsed), _)) if index == stop => {
-                return not_parsed(&setup, path, text, unparsed.later(lines));
+                return not_parsed(setup, path, text, unparsed.later(lines));
             }
             Some(found) => results.push(found),
             None => {}
@@ -95,7 +99,7 @@ pub(super) fn format(path: &Path, settings: &Settings, text: &str) -> Result<Rew
         match result {
             Rewritten::Text(text) => fixed.push_str(&text),
             Rewritten::Unparsed(unparsed) => {
-                return not_parsed(&setup, path, text, unparsed.later(line));
+                return not_parsed(setup, path, text, unparsed.later(line));
             }
             Rewritten::Refused(difference) => {
                 return Ok(Rewritten::Refused(Difference::later(difference, line)));

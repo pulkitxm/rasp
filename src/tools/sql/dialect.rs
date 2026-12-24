@@ -12,6 +12,7 @@ use self::project::{Evidence, Rank};
 mod misread;
 mod names;
 mod project;
+mod proof;
 mod syntax;
 #[cfg(test)]
 mod tests;
@@ -46,9 +47,18 @@ const MANIFESTS: &[&str] = &[
     "dbt_project.yml",
 ];
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Sign {
+    Proof,
+    Driver,
+    Syntax,
+    Parser,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) struct Choice {
     pub(super) dialect: DialectKind,
+    pub(super) sign: Sign,
     why: String,
 }
 
@@ -58,11 +68,20 @@ pub(super) struct Signs {
     pub(super) choices: Vec<Choice>,
 }
 
+impl Signs {
+    pub(super) const fn none() -> Self {
+        Self {
+            settled: true,
+            choices: Vec::new(),
+        }
+    }
+}
+
 #[derive(Debug)]
 struct Folder {
     evidence: Vec<Evidence>,
     beside: Lazy<Vec<Evidence>>,
-    neighbours: Lazy<Option<DialectKind>>,
+    votes: Lazy<BTreeMap<DialectKind, usize>>,
 }
 
 type Lazy<T> = LazyLock<T, Box<dyn FnOnce() -> T + Send>>;
@@ -143,12 +162,22 @@ pub(super) fn forget(file: &Path) {
     drop(run.tried.remove(file));
 }
 
-pub(super) fn remember_failure(file: &Path, first: Option<Choice>) {
-    let first = first.unwrap_or_else(|| Choice {
-        dialect: DialectKind::Ansi,
-        why: "nothing points to another".to_owned(),
-    });
-    drop(run().tried.insert(file.to_path_buf(), first));
+const SYNTAX: &str = "their syntax";
+const AROUND: &str = "the syntax of the files around them";
+
+pub(super) fn remember_failure(file: &Path, tried: Option<DialectKind>, first: Option<&Choice>) {
+    let dialect = tried.unwrap_or(DialectKind::Ansi);
+    let because = |why: &str| Choice {
+        dialect,
+        sign: Sign::Syntax,
+        why: why.to_owned(),
+    };
+    let choice = match first {
+        Some(first) if first.dialect == dialect => first.clone(),
+        None if tried.is_none() => because("nothing points to another"),
+        _ => because("it reads the most of them"),
+    };
+    drop(run().tried.insert(file.to_path_buf(), choice));
 }
 
 pub(super) fn remembered(file: &Path) -> Option<DialectKind> {
@@ -178,7 +207,7 @@ pub(crate) fn take_note() -> Option<String> {
 
 fn counted(choices: BTreeMap<PathBuf, Choice>) -> String {
     let mut dialects: BTreeMap<DialectKind, BTreeMap<String, usize>> = BTreeMap::new();
-    for Choice { dialect, why } in choices.into_values() {
+    for Choice { dialect, why, .. } in choices.into_values() {
         *dialects.entry(dialect).or_default().entry(why).or_default() += 1;
     }
     let mut parts: Vec<_> = dialects
@@ -222,7 +251,7 @@ fn folder(path: &Path) -> Arc<Folder> {
                 .flat_map(|folder| project::evidence(folder))
                 .collect()
         })),
-        neighbours: LazyLock::new(Box::new(move || neighbours(&around))),
+        votes: LazyLock::new(Box::new(move || votes(&around))),
     });
     let mut run = run();
     Arc::clone(run.folders.entry(path.to_path_buf()).or_insert(found))
@@ -257,7 +286,7 @@ fn sql_files(folder: &Path) -> (Vec<PathBuf>, Vec<PathBuf>) {
     )
 }
 
-fn neighbours(folder: &Path) -> Option<DialectKind> {
+fn votes(folder: &Path) -> BTreeMap<DialectKind, usize> {
     let (mut files, folders) = sql_files(folder);
     let folders = folders.into_iter().filter(|folder| !is_foreign(folder));
     for folder in folders.take(MOST_FOLDERS) {
@@ -274,35 +303,40 @@ fn neighbours(folder: &Path) -> Option<DialectKind> {
             *votes.entry(dialect).or_default() += 1;
         }
     }
+    votes
+}
+
+fn neighbours(votes: &BTreeMap<DialectKind, usize>) -> Option<DialectKind> {
     let all: usize = votes.values().sum();
-    let (dialect, most) = votes.into_iter().max_by_key(|(_, files)| *files)?;
-    (most * 4 > all * 3).then_some(dialect)
+    let (dialect, most) = votes.iter().max_by_key(|(_, files)| **files)?;
+    (most * 4 > all * 3).then_some(*dialect)
 }
 
 struct Project {
     top: PathBuf,
+    is_marked: bool,
     folders: Vec<Arc<Folder>>,
 }
 
 impl Project {
     fn of(file: &Path) -> Self {
         let mut around: Vec<&Path> = file.ancestors().skip(1).collect();
-        let marked = around.iter().position(|path| path.join(".git").exists());
-        let end = marked.unwrap_or_else(|| {
-            let home = std::env::home_dir();
-            let ends = |path: &&Path| path.parent().is_none() || Some(*path) == home.as_deref();
-            let own = around.iter().position(ends).unwrap_or(around.len());
-            let own = around.get(..own).unwrap_or_default();
-            own.iter()
-                .rposition(|path| MANIFESTS.iter().any(|name| path.join(name).is_file()))
-                .unwrap_or(FOLDERS_WITHOUT_A_PROJECT - 1)
-                .min(own.len().saturating_sub(1))
-        });
+        let home = std::env::home_dir();
+        let ends = |path: &&Path| path.parent().is_none() || Some(*path) == home.as_deref();
+        let own = around.iter().position(ends).unwrap_or(around.len());
+        let names_a_project = |path: &&Path| MANIFESTS.iter().any(|name| path.join(name).is_file());
+        let marked = around
+            .iter()
+            .position(|path| path.join(".git").exists())
+            .or_else(|| around.iter().take(own).rposition(names_a_project));
+        let end =
+            marked.unwrap_or_else(|| (FOLDERS_WITHOUT_A_PROJECT - 1).min(own.saturating_sub(1)));
         around.truncate(end + 1);
         Self {
             top: around
                 .last()
                 .map_or_else(PathBuf::new, |top| top.to_path_buf()),
+            is_marked: marked.is_some(),
             folders: around.into_iter().map(folder).collect(),
         }
     }
@@ -324,6 +358,7 @@ impl Project {
         let source = source.filter(|source| !source.as_os_str().is_empty());
         Choice {
             dialect: evidence.dialect,
+            sign: Sign::Proof,
             why: on_one_line(&crate::slash::path(source.unwrap_or(&evidence.source))),
         }
     }
@@ -399,26 +434,72 @@ fn place(file: &Path) -> (PathBuf, Project) {
 pub(super) fn others(signs: &Signs) -> impl Iterator<Item = Choice> {
     let is_tried =
         |dialect: &DialectKind| signs.choices.iter().any(|sign| sign.dialect == *dialect);
+    let because = |sign| {
+        move |dialect| Choice {
+            dialect,
+            sign,
+            why: "the first that can read them".to_owned(),
+        }
+    };
     let kin = KIN
         .iter()
         .filter(move |kin| kin.iter().any(is_tried))
         .copied()
         .flatten();
     let mut seen = BTreeSet::new();
-    let common = COMMON.iter().filter(|_| !signs.settled);
-    kin.chain(common)
-        .copied()
-        .filter(move |dialect| !is_tried(dialect) && seen.insert(*dialect))
+    let is_known = signs.settled || signs.choices.iter().any(|sign| sign.sign == Sign::Proof);
+    let common = COMMON.iter().filter(move |_| !is_known).copied();
+    kin.copied()
+        .map(because(Sign::Syntax))
+        .chain(common.map(because(Sign::Parser)))
+        .filter(move |choice| !is_tried(&choice.dialect) && seen.insert(choice.dialect))
+}
+
+const NEAR: &[DialectKind] = &[
+    DialectKind::Postgres,
+    DialectKind::Sparksql,
+    DialectKind::Duckdb,
+];
+
+fn has_slash_comments(text: &str) -> bool {
+    let is_word = |word: &str| word.bytes().all(|byte| byte.is_ascii_alphanumeric());
+    text.lines()
+        .filter_map(|line| line.split_once("//"))
+        .any(|(before, after)| {
+            let starts_a_word = after.trim_start().starts_with(char::is_alphabetic);
+            !before.ends_with(':') && starts_a_word && after.split_whitespace().all(is_word)
+        })
+}
+
+pub(super) fn near(file: &Path, text: &str, signs: &Signs) -> Vec<Choice> {
+    let mut seen: BTreeSet<_> = signs.choices.iter().map(|choice| choice.dialect).collect();
+    if has_slash_comments(text) {
+        _ = seen.insert(DialectKind::Duckdb);
+    }
+    let (_, project) = place(file);
+    if project.evidence().any(|found| !found.is_empty()) {
+        return Vec::new();
+    }
+    let reach = if project.is_marked { usize::MAX } else { 1 };
+    let near = project.folders.iter().take(reach).flat_map(|folder| {
+        let mut votes: Vec<_> = folder.votes.iter().collect();
+        votes.sort_by_key(|(_, files)| std::cmp::Reverse(**files));
+        votes.into_iter().map(|(dialect, _)| *dialect)
+    });
+    near.filter(|dialect| NEAR.contains(dialect) && seen.insert(*dialect))
         .map(|dialect| Choice {
             dialect,
-            why: "the first that can read them".to_owned(),
+            sign: Sign::Syntax,
+            why: "the syntax of other files of the project".to_owned(),
         })
+        .collect()
 }
 
 pub(super) fn choices(file: &Path, text: &str) -> Signs {
     let (file, project) = place(file);
-    let of = |dialect, why: &str| Choice {
+    let of = |dialect, sign, why: &str| Choice {
         dialect,
+        sign,
         why: why.to_owned(),
     };
     let covering = RANKS
@@ -436,20 +517,25 @@ pub(super) fn choices(file: &Path, text: &str) -> Signs {
         choices.push(choice);
     }
     let inside = file.strip_prefix(&project.top).unwrap_or(&file);
-    choices.extend(
-        names::dialects(inside)
-            .into_iter()
-            .map(|(dialect, name)| of(dialect, &format!("the name `{}`", on_one_line(&name)))),
-    );
+    choices.extend(names::dialects(inside).into_iter().map(|(dialect, name)| {
+        of(
+            dialect,
+            Sign::Proof,
+            &format!("the name `{}`", on_one_line(&name)),
+        )
+    }));
     let (clear, others) = syntax::dialects(text);
-    let syntax = |dialect| of(dialect, "their syntax");
+    let syntax = |dialect| of(dialect, Sign::Syntax, SYNTAX);
     choices.extend(clear.map(syntax));
     let mut near = project.folders.iter().take(2);
-    let around = near.find_map(|folder| *folder.neighbours);
-    choices.extend(around.map(|dialect| of(dialect, "the syntax of the files around them")));
+    let around = near.find_map(|folder| neighbours(&folder.votes));
+    choices.extend(around.map(|dialect| of(dialect, Sign::Syntax, AROUND)));
     choices.extend(RANKS.iter().filter_map(|rank| {
-        let nearest = project.nearest(|known| known.rank == *rank)?;
-        Some(project.because(nearest))
+        let hint = project.nearest(|known| known.rank == *rank)?;
+        Some(Choice {
+            sign: Sign::Driver,
+            ..project.because(hint)
+        })
     }));
     choices.extend(others.into_iter().map(syntax));
     let mut seen = BTreeSet::from([DialectKind::Ansi]);
