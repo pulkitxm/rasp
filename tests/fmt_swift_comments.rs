@@ -86,9 +86,11 @@ fn comments_stay_once_and_in_place() {
             assert_eq!(code, Some(0), "{printed}");
         }
     }
-    let (code, printed, text) = fmt(project.path(), TWICE);
-    assert_eq!(text, TWICE, "{printed}");
-    assert_eq!(code, Some(2), "{printed}");
+    for source in [TWICE, "e/*/**/\nk*/()\n"] {
+        let (code, printed, text) = fmt(project.path(), source);
+        assert_eq!(text, source, "{printed}");
+        assert_eq!(code, Some(2), "{printed}");
+    }
     let (code, printed, text) = fmt(project.path(), LOST);
     assert_eq!(text, LOST, "{printed}");
     assert!(

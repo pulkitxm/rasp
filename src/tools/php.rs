@@ -136,76 +136,36 @@ fn workspace(root: &Path, file: &Path) -> PathBuf {
         .to_path_buf()
 }
 
-fn glued_open_tag(text: &str) -> Option<&str> {
-    let is_glued = |tag: &str| {
-        let after = tag.as_bytes().get("<?php".len());
-        after.is_some_and(|byte| !matches!(byte, b' ' | b'\t' | b'\r' | b'\n'))
-    };
-    let mut page = text;
-    while let Some(tag) = page.find("<?").and_then(|at| page.get(at..)) {
-        let is_named = tag
-            .get(.."<?php".len())
-            .is_some_and(|name| name.eq_ignore_ascii_case("<?php"));
-        if is_named && is_glued(tag) {
-            return Some(tag);
-        }
-        page = if is_named || tag.starts_with("<?=") {
-            after_code(tag)
-        } else {
-            tag.get("<?".len()..)?
-        };
-    }
-    None
+fn is_open_tag(tag: &str) -> bool {
+    tag.get(.."<?php".len())
+        .is_some_and(|name| name.eq_ignore_ascii_case("<?php"))
 }
 
-fn after_code(code: &str) -> &str {
-    let mut at = 0;
-    while let Some(rest) = code.get(at..).filter(|rest| !rest.is_empty()) {
-        at = if rest.starts_with("?>") {
-            return code.get(at + 2..).unwrap_or_default();
-        } else if rest.starts_with("/*") {
-            let body = rest.get(2..).unwrap_or_default();
-            at + 2 + body.find("*/").map_or(body.len(), |end| end + 2)
-        } else if rest.starts_with("//") || rest.starts_with('#') && !rest.starts_with("#[") {
-            let line = rest.split(['\n', '\r']).next().unwrap_or_default();
-            at + line.find("?>").unwrap_or(line.len())
-        } else if rest.starts_with("<<<") {
-            let label = |c: char| c.is_alphanumeric() || c == '_';
-            let name = rest.trim_start_matches(['<', ' ', '\t', '\'', '"']);
-            let name = name.split(|c| !label(c)).next().unwrap_or_default();
-            let mut end = at + 3;
-            if !name.is_empty() {
-                let mut lines = rest.split_inclusive('\n');
-                end = at + lines.next().map_or(0, str::len);
-                for line in lines {
-                    let closes = line
-                        .trim_start_matches([' ', '\t'])
-                        .strip_prefix(name)
-                        .is_some_and(|tail| !tail.starts_with(label));
-                    if closes {
-                        break;
-                    }
-                    end += line.len();
-                }
-            }
-            end
-        } else if let Some(quote) = rest
-            .chars()
-            .next()
-            .filter(|c| matches!(c, '\'' | '"' | '`'))
-        {
-            let mut is_escaped = false;
-            let end = rest.char_indices().skip(1).find(|&(_, c)| {
-                let closes = c == quote && !is_escaped;
-                is_escaped = c == '\\' && !is_escaped;
-                closes
-            });
-            at + end.map_or(rest.len(), |(end, _)| end + 1)
-        } else {
-            at + rest.chars().next().map_or(1, char::len_utf8)
-        };
+fn is_glued(tag: &str) -> bool {
+    let after = tag.as_bytes().get("<?php".len());
+    is_open_tag(tag) && after.is_some_and(|byte| !matches!(byte, b' ' | b'\t' | b'\r' | b'\n'))
+}
+
+fn glued_open_tag(text: &str) -> Option<&str> {
+    let mut tags = text
+        .match_indices("<?")
+        .filter_map(|(at, _)| text.get(at..));
+    if !tags.any(is_glued) {
+        return None;
     }
-    ""
+    let mut page = text;
+    while let Some(tag) = page.find("<?").and_then(|at| page.get(at..)) {
+        if is_glued(tag) {
+            return Some(tag);
+        }
+        let length = if is_open_tag(tag) || tag.starts_with("<?=") {
+            crate::comments::php_code_end(tag, "<?".len())
+        } else {
+            "<?".len()
+        };
+        page = tag.get(length..)?;
+    }
+    None
 }
 
 pub(crate) fn format(path: &Path, text: &str) -> Result<String> {

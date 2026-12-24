@@ -905,8 +905,17 @@ pub(super) fn swift(before: &str, after: &str) -> Result<bool, String> {
             return Err(format!("`{word}` is gone"));
         }
     }
+    let splits =
+        count(after, "var") + count(after, "let") > count(before, "var") + count(before, "let");
     compare(before, after, |text| {
-        let text = text.replace("import\n", "import ");
+        let mut joined = String::new();
+        for line in text.lines() {
+            joined.push_str(line);
+            joined.push(if line.trim() == "import" { ' ' } else { '\n' });
+        }
+        let text = joined
+            .replace("...", " \u{2026} ")
+            .replace("..", " \u{2025} ");
         let text = with_sorted_imports(&text).replace("fileprivate", "private");
         let tokens = lex(&text, &SWIFT)?;
         let mut units = code(&tokens, |token| {
@@ -919,7 +928,9 @@ pub(super) fn swift(before: &str, after: &str) -> Result<bool, String> {
         units.extend(comment_words(&tokens));
         units.sort_unstable();
         units.dedup_by(|a, b| {
-            a == b && matches!(a.as_str(), "private" | "public" | "static" | "import")
+            let repeats =
+                splits || matches!(a.as_str(), "private" | "public" | "static" | "import");
+            a == b && repeats
         });
         Some(units)
     })
@@ -940,7 +951,10 @@ fn dedented(text: &str) -> String {
 
 fn with_sorted_imports(text: &str) -> String {
     let text = text.replace("\r\n", "\n");
-    let is_import = |line: &&str| line.trim_start().starts_with("import ");
+    let is_import = |line: &&str| {
+        let behind = line.trim_start().strip_prefix("import");
+        behind.is_some_and(|behind| behind.starts_with([' ', '\t']))
+    };
     let comment = |line: &str| {
         [line.find("//"), line.find("/*")]
             .into_iter()
@@ -2358,6 +2372,15 @@ const SAME_CODE: &[(Check, &str, &str)] = &[
     (java, "/**{@<p\n>*/", "/**{@<p\n * >*/"),
     (java, "package t;import/**/a.b//;5\n;", "package t;\n"),
     (swift, "fileprivate let e", "private let e"),
+    (swift, "import\tstruct i\n{}", "import struct i\n\n{}\n"),
+    (swift, "//import\r\nA", "//import\nA\n"),
+    (swift, "l..0", "l .. 0\n"),
+    (swift, "l...0", "l... 0\n"),
+    (
+        swift,
+        "@()var t:[T] = [],t",
+        "@() var t: [T] = []\n@() var t\n",
+    ),
     (swift, "1/*/*/ */ *//\nt", "1 /*/*/ */ */ / t"),
     (
         rust,

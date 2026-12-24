@@ -97,7 +97,7 @@ pub(crate) fn lex(text: &str, lang: Lang) -> Lexed {
         CommentStyle::CLike => scan(
             text,
             Syntax {
-                nested: rust,
+                nested: matches!(lang, Lang::Rust | Lang::Swift | Lang::Kotlin),
                 quotes: if rust { b"\"" } else { CLIKE.quotes },
                 javascript: lang.is_js_family(),
                 ..CLIKE
@@ -169,6 +169,10 @@ fn php(text: &str) -> Lexed {
         }
     }
     found
+}
+
+pub(crate) fn php_code_end(text: &str, from: usize) -> usize {
+    php_code(text, from, &mut Lexed::default())
 }
 
 fn php_code(text: &str, from: usize, found: &mut Lexed) -> usize {
@@ -1233,6 +1237,17 @@ mod tests {
             ("a = 1. / 2; // c\nb = 1 / 3;\n", vec!["// c"]),
         ] {
             assert_eq!(bodies(code, Lang::TypeScript), comments, "{code}");
+        }
+    }
+
+    #[test]
+    fn block_comments_nest_where_the_language_says_so() {
+        let code = "a /* b /**/ c\n*/ d // e\n";
+        for lang in [Lang::Rust, Lang::Swift, Lang::Kotlin] {
+            assert_eq!(bodies(code, lang), ["/* b /**/ c\n*/", "// e"], "{lang:?}");
+        }
+        for lang in [Lang::Java, Lang::Go, Lang::C, Lang::TypeScript] {
+            assert_eq!(bodies(code, lang), ["/* b /**/", "// e"], "{lang:?}");
         }
     }
 

@@ -438,7 +438,7 @@ fn lost_comment(before: &str, after: &str, written: &[String], left: &[String]) 
 
 fn drops_a_comment(lang: Lang, before: &str, after: &str) -> bool {
     let (written, left) = (comment_bodies(lang, before), comment_bodies(lang, after));
-    lost_comment(before, after, &written, &left).is_some()
+    written != left && lost_comment(before, after, &written, &left).is_some()
 }
 
 fn is_rustdoc(body: &str, start: &str) -> bool {
@@ -450,9 +450,10 @@ fn is_rustdoc(body: &str, start: &str) -> bool {
 
 fn keeps_comments(lang: Lang, before: &str, after: &str) -> Result<()> {
     let (written, left) = (comment_bodies(lang, before), comment_bodies(lang, after));
-    if differs_only_in_blanks(before, after)
-        && differs_only_in_blanks(&written.concat(), &left.concat())
-    {
+    let has_same_comments = written == left
+        || differs_only_in_blanks(before, after)
+            && differs_only_in_blanks(&written.concat(), &left.concat());
+    if has_same_comments {
         return Ok(());
     }
     let has_code = lang == Lang::Rust && written.iter().any(|body| is_rustdoc(body, "```"));

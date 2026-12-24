@@ -467,13 +467,23 @@ fn check(root: &Path, rels: &[String], config: Option<&Path>) -> Result<Vec<Foun
 mod tests {
     use std::path::Path;
 
-    use super::findings;
+    use super::{findings, repeats_a_comment};
 
     const WHITESPACE_ONLY_AND_TODO: &str = r#"[
   {"character": null, "file": "blank.swift", "line": 1, "reason": "Files should not contain leading whitespace", "rule_id": "leading_whitespace", "severity": "Warning", "type": "Leading Whitespace"},
   {"character": null, "file": "blank.swift", "line": null, "reason": "Limit vertical whitespace to a single empty line; currently 2", "rule_id": "vertical_whitespace", "severity": "Warning", "type": "Vertical Whitespace"},
   {"character": 4, "file": "a.swift", "line": 1, "reason": "TODOs should be resolved (a)", "rule_id": "todo", "severity": "Warning", "type": "Todo"}
 ]"#;
+
+    #[test]
+    fn a_comment_inside_a_comment_is_counted_with_it() {
+        let written = "e/*/**/\nk*/()";
+        assert!(repeats_a_comment(
+            written,
+            "e /*/**/\nk*/\n() /*/**/\nk*/\n"
+        ));
+        assert!(!repeats_a_comment(written, "e /*/**/\nk*/ ()\n"));
+    }
 
     #[test]
     fn a_violation_without_a_line_is_file_level_and_keeps_the_rest() {
