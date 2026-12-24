@@ -388,9 +388,16 @@ fn together<'a>(
     for item in found {
         of.entry(item.path.clone()).or_default().push(item);
     }
-    Ok(scripts
+    let mut runs: Vec<(&String, Vec<Found>)> = scripts
         .into_iter()
-        .map(|(script, _)| (script, Ok(of.remove(script).unwrap_or_default())))
+        .map(|(script, _)| (script, of.remove(script).unwrap_or_default()))
+        .collect();
+    if let Some((_, found)) = runs.first_mut() {
+        found.extend(of.into_values().flatten());
+    }
+    Ok(runs
+        .into_iter()
+        .map(|(script, found)| (script, Ok(found)))
         .collect())
 }
 

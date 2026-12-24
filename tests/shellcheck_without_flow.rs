@@ -303,3 +303,39 @@ echo '{"comments":[]}'
         assert!(started.lines().count() <= starts, "{scripts}");
     }
 }
+
+#[test]
+fn an_error_in_the_config_is_kept_beside_a_script_that_is_too_large() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().canonicalize().unwrap();
+    std::fs::create_dir_all(root.join(".git")).unwrap();
+    std::fs::write(root.join("rasp.toml"), "[limits]\nmemory = 100\n").unwrap();
+    std::fs::write(root.join("deep flow.sh"), "#!/bin/sh\necho $(id)\n").unwrap();
+    std::fs::write(root.join(".shellcheckrc"), "disable = SC1091\n").unwrap();
+    let tools = tempfile::tempdir().unwrap();
+    let shellcheck = fake_shellcheck(tools.path());
+    let text = std::fs::read_to_string(&shellcheck).unwrap();
+    let config = root.join(".shellcheckrc");
+    let broken = comment(1, 1134).replace("deep flow.sh", &config.to_string_lossy());
+    let with_config = text.replace(&comment(2, 2046), &format!("{},{broken}", comment(2, 2046)));
+    std::fs::write(&shellcheck, with_config).unwrap();
+    let output = Command::new(env!("CARGO_BIN_EXE_rasp"))
+        .args(["lint", "--no-cache", "--output-format", "json", "."])
+        .current_dir(&root)
+        .env("RASP_SHELLCHECK", &shellcheck)
+        .env_remove("GITHUB_ACTIONS")
+        .output()
+        .unwrap();
+    let report: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+    let found = report["diagnostics"].as_array().unwrap();
+    let mut rules: Vec<&str> = found
+        .iter()
+        .map(|item| item["rule"].as_str().unwrap())
+        .collect();
+    rules.sort_unstable();
+    assert_eq!(
+        rules,
+        ["shellcheck/SC1134", "shellcheck/SC2046"],
+        "{report}"
+    );
+}

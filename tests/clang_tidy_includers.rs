@@ -18,13 +18,9 @@ fn whole(folder: &str) -> String {
 }
 
 #[cfg(target_os = "linux")]
-#[test]
-fn a_cuda_source_is_linted_again_when_the_toolkit_comes_or_goes() {
+fn cuda_toolkit(dir: &std::path::Path) -> std::path::PathBuf {
     use std::os::unix::fs::PermissionsExt as _;
-    let source = "#include \"cuda_runtime.h\"\nint wide(void) { return WIDTH; }\n";
-    let (dir, root) = project(&[("wide.cu", source.as_bytes())]);
-    let cache = dir.path().join("cache");
-    let toolkit = dir.path().join("cuda");
+    let toolkit = dir.join("cuda");
     for (file, text) in [
         ("bin/ptxas", "#!/bin/sh\n"),
         ("include/cuda.h", "#define CUDA_VERSION 12000\n"),
@@ -37,6 +33,16 @@ fn a_cuda_source_is_linted_again_when_the_toolkit_comes_or_goes() {
     }
     let ptxas = toolkit.join("bin/ptxas");
     std::fs::set_permissions(ptxas, std::fs::Permissions::from_mode(0o755)).unwrap();
+    toolkit
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn a_cuda_source_is_linted_again_when_the_toolkit_comes_or_goes() {
+    let source = "#include \"cuda_runtime.h\"\nint wide(void) { return WIDTH; }\n";
+    let (dir, root) = project(&[("wide.cu", source.as_bytes())]);
+    let cache = dir.path().join("cache");
+    let toolkit = cuda_toolkit(dir.path());
     let path = std::env::var_os("PATH").unwrap();
     let path = std::iter::once(toolkit.join("bin")).chain(std::env::split_paths(&path));
     let path = std::env::join_paths(path).unwrap();
@@ -358,4 +364,34 @@ fn a_cached_part_is_linted_again_when_cpp_starts_to_include_it() {
     assert_ne!(as_c.found, fresh.found);
     assert_eq!(cached.found, fresh.found);
     assert_eq!(cached.failed, fresh.failed);
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn listed_cuda_sources_keep_their_toolkit_beside_one_without() {
+    let source = b"#include \"cuda_runtime.h\"\nint wide(void) { return WIDTH; }\n";
+    let names: Vec<String> = (0..24).map(|at| format!("b/{at}.cu")).collect();
+    let listed = names.iter().map(|name| (name.as_str(), &source[..]));
+    let alone: (&str, &[u8]) = ("a/0.cu", b"#ifdef LISTED\n#error listed\n#endif\nint a;\n");
+    let files: Vec<(&str, &[u8])> = listed.chain([alone]).collect();
+    let (dir, root) = project(&files);
+    let flag = format!("--cuda-path={}", cuda_toolkit(dir.path()).display());
+    let entry = |name: &String| {
+        serde_json::json!({
+            "directory": root,
+            "file": name,
+            "arguments": ["clang++", flag, "-DLISTED", "-c", name],
+        })
+    };
+    let database = serde_json::Value::from_iter(names.iter().map(entry)).to_string();
+    std::fs::write(root.join("compile_commands.json"), database).unwrap();
+    let linted = lint(&root, &["."], None);
+    let is_cuda = |text: &str| text.contains(".cu");
+    assert!(
+        !linted.failed.iter().any(|text| is_cuda(text)),
+        "{:?}",
+        linted.failed
+    );
+    let errors = linted.errors();
+    assert!(!errors.iter().any(|error| is_cuda(&error.1)), "{errors:?}");
 }

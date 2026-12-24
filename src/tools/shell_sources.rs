@@ -156,12 +156,11 @@ pub(super) fn not_followed(message: &str) -> Option<String> {
 }
 
 fn silences(line: &str) -> bool {
-    let codes = line.split_once("disable=").map(|(_, codes)| codes);
-    let codes = codes.and_then(|codes| codes.split_whitespace().next());
-    let codes = codes.unwrap_or("").trim_matches(['"', '\'']);
-    let mut codes = codes.split(',');
-    codes.any(|code| code == "all" || code.contains("1091") || code.contains('-'))
-        || line.contains("external-sources")
+    line.split("disable=").skip(1).any(|codes| {
+        let codes = codes.split_whitespace().next().unwrap_or("");
+        let mut codes = codes.trim_matches(['"', '\'']).split(',');
+        codes.any(|code| code == "all" || code.contains("1091") || code.contains('-'))
+    }) || line.contains("external-sources")
 }
 
 pub(super) fn heard(text: &str) -> String {
@@ -325,6 +324,7 @@ mod tests {
                 ("c.sh", "# shellcheck disable=SC2034,SC1091"),
                 ("d.sh", "# shellcheck disable=SC1000-SC1999"),
                 ("e.sh", "x=1 # shellcheck disable=all"),
+                ("f.sh", "# shellcheck disable=SC2034 disable=SC1091"),
                 ("heavy.sh", ""),
                 ("other.sh", ""),
                 ("v.sh", ""),
@@ -333,7 +333,7 @@ mod tests {
         );
         let ask = |_: &str| vec!["w.sh".to_owned()];
         let heard = Some(vec!["v.sh".to_owned()]);
-        let mut runs: Runs = ["a.sh", "b.sh", "c.sh", "d.sh", "e.sh"]
+        let mut runs: Runs = ["a.sh", "b.sh", "c.sh", "d.sh", "e.sh", "f.sh"]
             .map(|name| (name.to_owned(), heard.clone()))
             .into();
         drop(runs.insert("heavy.sh".to_owned(), None));
@@ -343,7 +343,7 @@ mod tests {
         for script in ["a.sh", "b.sh"] {
             assert_eq!(all(script), ["v.sh", "w.sh"], "{script}");
         }
-        for script in ["c.sh", "d.sh", "e.sh", "heavy.sh", "other.sh"] {
+        for script in ["c.sh", "d.sh", "e.sh", "f.sh", "heavy.sh", "other.sh"] {
             assert_eq!(all(script), ["w.sh"], "{script}");
         }
     }

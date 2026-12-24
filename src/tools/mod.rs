@@ -143,8 +143,14 @@ impl std::error::Error for FileFailure {}
 pub(crate) fn left_unchecked(linter: Linter, error: &anyhow::Error) -> bool {
     matches!(
         linter,
-        Linter::Buf | Linter::Dart | Linter::Shellcheck | Linter::Actionlint
+        Linter::Actionlint
+            | Linter::Buf
+            | Linter::ClangTidy
+            | Linter::Dart
+            | Linter::Java
+            | Linter::Shellcheck
     ) && !error.is::<FixFailure>()
+        && !error.is::<Unusable>()
 }
 
 #[derive(Debug)]

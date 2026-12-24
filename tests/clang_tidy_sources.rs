@@ -112,6 +112,7 @@ fn a_part_that_compiles_nowhere_is_named_and_brings_no_false_errors() {
             std::fs::create_dir_all(root.join("src")).unwrap();
             std::fs::write(root.join("src/whole.c"), whole).unwrap();
         }
+        assert_eq!(lint(&root, &["."], None).code, Some(1));
         let linted = lint(&root, &["parts/part.inl"], None);
         assert_eq!(linted.code, Some(2), "{:?}", linted.failed);
         assert!(linted.found.is_empty(), "{:?}", linted.found);
