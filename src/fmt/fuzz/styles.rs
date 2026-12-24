@@ -41,8 +41,16 @@ pub(super) struct Read {
 
 pub(super) fn read(text: &str, dialect: Dialect) -> Option<Read> {
     let mut text = text.replace("\r\n", "\n").replace('\r', "\n");
-    if text.starts_with("---") && !text.starts_with("----") {
+    if text.trim_start().starts_with("---") && text.contains("\n---") {
+        text = text.trim_start().to_owned();
+    }
+    if text.starts_with("---") && !text.starts_with("----") && text.contains("\n---") {
+        let line = text.find('\n').unwrap_or(text.len());
+        text.replace_range(3..line, text.get(3..line)?.to_owned().trim());
         text = text.replacen("\n---", "\n---\n;", 1);
+    }
+    if dialect == Dialect::Scss {
+        text = text.replace("@elseif", "@else if");
     }
     let mut reader = Reader {
         rest: &text,
@@ -132,7 +140,7 @@ impl Reader<'_> {
             && self
                 .rest
                 .get(name(self.rest)..)
-                .is_some_and(|rest| rest.trim_start().starts_with(':'))
+                .is_some_and(|rest| after_comments(rest).starts_with(':'))
         {
             self.custom = Some(self.open.len());
         }
@@ -194,6 +202,20 @@ impl Reader<'_> {
         })
     }
 
+    fn names_children(&self) -> bool {
+        let opener = self
+            .pieces
+            .iter()
+            .rposition(|piece| matches!(piece.kind, Kind::Sign('(' | ')')));
+        let Some((name, open)) =
+            opener.and_then(|at| self.pieces.get(at.checked_sub(1)?).zip(self.pieces.get(at)))
+        else {
+            return false;
+        };
+        open.kind == Kind::Sign('(')
+            && matches!(&name.kind, Kind::Word(name) if name.to_lowercase().starts_with("nth-"))
+    }
+
     fn number(&mut self, spaced: bool, apart: bool) -> Option<String> {
         let last = self.pieces.last().map(|piece| &piece.kind);
         let continues = !apart
@@ -210,7 +232,8 @@ impl Reader<'_> {
         } else {
             spaced
         };
-        if continues || signed && is_operand && (!apart || adds) {
+        let steps = signed && is_operand && self.names_children();
+        if continues || steps || signed && is_operand && (!apart || adds) {
             return None;
         }
         let sign = self.rest.get(..usize::from(signed))?;
@@ -223,7 +246,13 @@ impl Reader<'_> {
         let length = numeric(body)?;
         let has_two_dots = body.starts_with('.') && body.get(..length)?.ends_with('.');
         let length = length - usize::from(has_two_dots);
-        let (number, rest) = body.split_at(length);
+        let (number, mut rest) = body.split_at(length);
+        if has_two_dots
+            && let Some(after) = rest.strip_prefix('.')
+            && !after.starts_with(|c: char| c == '.' || c.is_alphanumeric())
+        {
+            rest = after;
+        }
         let powers = rest.strip_prefix('.').and_then(|rest| {
             let power = rest.strip_prefix(['e', 'E'])?;
             let digits = power.strip_prefix(['+', '-']).unwrap_or(power);
@@ -256,7 +285,14 @@ impl Reader<'_> {
         if self.open.last() != Some(&'[') || last != Some(&Kind::Sign('=')) {
             return None;
         }
-        if self.rest.starts_with(['~', '{']) {
+        let named = self
+            .pieces
+            .len()
+            .checked_sub(2)
+            .and_then(|at| self.pieces.get(at));
+        if self.rest.starts_with(['~', '{'])
+            || named.is_some_and(|piece| piece.kind == Kind::Sign('['))
+        {
             return None;
         }
         let mut depth = 0_usize;
@@ -324,6 +360,21 @@ impl Reader<'_> {
     }
 }
 
+fn after_comments(mut text: &str) -> &str {
+    loop {
+        text = text.trim_start();
+        let closes = match text.get(..2) {
+            Some("/*") => "*/",
+            Some("//") => "\n",
+            _ => return text,
+        };
+        text = text
+            .get(2..)
+            .and_then(|rest| rest.split_once(closes))
+            .map_or("", |(_, rest)| rest);
+    }
+}
+
 fn name(text: &str) -> usize {
     let mut chars = text.char_indices();
     while let Some((at, c)) = chars.next() {
@@ -342,15 +393,17 @@ fn name(text: &str) -> usize {
 }
 
 fn address(text: &str, dialect: Dialect) -> Option<usize> {
+    let escape = usize::from(text.starts_with('\\'));
     let call = text
-        .get(..4)
+        .get(escape..escape + 4)
         .filter(|call| call.eq_ignore_ascii_case("url("))?;
-    let body = text.get(call.len()..)?;
+    let opened = escape + call.len();
+    let body = text.get(opened..)?;
     let start = body.trim_start();
     let is_computed = match dialect {
         Dialect::Css => false,
         Dialect::Scss => start.starts_with('$') || start.starts_with("// "),
-        Dialect::Less => start.starts_with('@') || start.starts_with("// "),
+        Dialect::Less => start.starts_with('@'),
     };
     if is_computed {
         return None;
@@ -364,7 +417,7 @@ fn address(text: &str, dialect: Dialect) -> Option<usize> {
             '#' if dialect == Dialect::Scss && next == Some('{') => depth += 1,
             '}' => depth = depth.saturating_sub(1),
             '"' | '\'' if depth == 0 => return None,
-            ')' if depth == 0 => return Some(call.len() + at + 1),
+            ')' if depth == 0 => return Some(opened + at + 1),
             _ => {}
         }
     }
@@ -403,16 +456,21 @@ fn part(pieces: &[Piece], has_block: bool) -> Part {
     if QUERIES.iter().any(|known| name.eq_ignore_ascii_case(known)) {
         return Part::Query;
     }
-    if name.starts_with('@') {
+    let is_variable = !name.eq_ignore_ascii_case("@custom-selector")
+        && pieces
+            .get(1)
+            .is_some_and(|next| next.kind == Kind::Sign(':'));
+    if name.starts_with('@') && !is_variable {
         return Part::Rule;
     }
-    let names_block = match pieces {
-        [.., last] if last.kind == Kind::Sign(':') => true,
-        [_, colon, value, ..] if colon.kind == Kind::Sign(':') => {
-            value.apart || matches!(value.kind, Kind::Number(_))
-        }
-        _ => false,
-    };
+    let names_block = is_variable && name.starts_with('@')
+        || match pieces {
+            [.., last] if last.kind == Kind::Sign(':') => true,
+            [_, colon, value, ..] if colon.kind == Kind::Sign(':') => {
+                value.apart || matches!(value.kind, Kind::Number(_))
+            }
+            _ => false,
+        };
     if has_block && !names_block && !name.starts_with("--") {
         Part::Selector
     } else {
@@ -442,17 +500,25 @@ fn statement(pieces: &[Piece], has_block: bool, found: &mut Vec<String>) {
             .into_iter()
             .flatten()
             .find(|next| next.kind != Kind::Sign(','))
-            .is_none_or(|next| matches!(next.kind, Kind::Sign(')' | ']')));
+            .is_none_or(|next| matches!(next.kind, Kind::Sign(')' | ']' | ';')));
         found.push(match &piece.kind {
             Kind::Sign(',') if closes => continue,
             Kind::Sign(';')
-                if after.is_none_or(|next| next.kind == Kind::Sign('}'))
-                    || before.is_some_and(|before| before.kind == Kind::Sign('{')) =>
+                if after.is_none_or(|next| matches!(next.kind, Kind::Sign('}' | ';')))
+                    || before
+                        .is_some_and(|before| matches!(before.kind, Kind::Sign('{' | '}'))) =>
             {
                 continue;
             }
             Kind::Sign(sign) => sign.to_string(),
-            Kind::Word(word) => cased(word, starts, before, part),
+            Kind::Word(word) => {
+                let follows =
+                    before.is_none_or(|before| matches!(before.kind, Kind::Sign('{' | '}' | ';')));
+                let names_value =
+                    follows && after.is_some_and(|after| after.kind == Kind::Sign(':'));
+                let starts = starts || names_value && (has_block || at > 0);
+                cased(word, starts, before, part, has_block)
+            }
             Kind::Number(number) => number.clone(),
             Kind::Text(text) if starts => format!("{text:?}").to_lowercase(),
             Kind::Text(text) => format!("{text:?}"),
@@ -465,7 +531,8 @@ fn statement(pieces: &[Piece], has_block: bool, found: &mut Vec<String>) {
 }
 
 fn squeezed(address: &str) -> String {
-    let inner = address.get(4..address.len() - 1).unwrap_or_default();
+    let inner = address.split_once('(').map_or("", |(_, inner)| inner);
+    let inner = inner.strip_suffix(')').unwrap_or(inner);
     let part = |c: char| c.is_alphanumeric() || matches!(c, '-' | '_' | '.' | '%');
     let mut found = String::from("url(");
     for word in inner.split_whitespace() {
@@ -474,10 +541,13 @@ fn squeezed(address: &str) -> String {
         }
         found.push_str(word);
     }
-    found.replace('\'', "\"") + ")"
+    if inner.contains('(') {
+        found = found.replace(",)", ")").trim_end_matches(',').to_owned();
+    }
+    found.replace('\'', "\"").replace("\\\"", "\"") + ")"
 }
 
-fn cased(word: &str, starts: bool, before: Option<&Piece>, part: Part) -> String {
+fn cased(word: &str, starts: bool, before: Option<&Piece>, part: Part, has_block: bool) -> String {
     let names = |sign: char| before.is_some_and(|before| before.kind == Kind::Sign(sign));
     let is_color = names('#')
         && matches!(word.len(), 3 | 4 | 6 | 8)
@@ -488,8 +558,10 @@ fn cased(word: &str, starts: bool, before: Option<&Piece>, part: Part) -> String
         .iter()
         .any(|known| part != Part::Selector && word.eq_ignore_ascii_case(known));
     let is_frame = part == Part::Selector && matches!(word.to_lowercase().as_str(), "from" | "to");
-    let names_rule = before.is_none() && word.starts_with('@');
-    let is_pseudo = part != Part::Value && names(':');
+    let names_rule = word.starts_with('@')
+        && before.is_none_or(|before| matches!(before.kind, Kind::Sign('{' | '}' | ';')));
+    let is_pseudo =
+        (part != Part::Value || has_block) && names(':') && !word.starts_with(['$', '@']);
     if is_color
         || is_query
         || is_frame
@@ -516,7 +588,8 @@ fn matters(before: &Piece, piece: &Piece, after: Option<&Piece>, part: Part) -> 
             before.kind,
             Kind::Text(_) | Kind::Address(_) | Kind::Sign(')' | ']' | '*' | '%')
         );
-    let is_name = matches!(before.kind, Kind::Word(_) | Kind::Closes);
+    let is_name = matches!(&before.kind, Kind::Word(word) if !word.starts_with('@'))
+        || before.kind == Kind::Closes;
     let glued = after.is_some_and(|after| {
         !after.apart && matches!(after.kind, Kind::Word(_) | Kind::Number(_) | Kind::Opens(_))
     });
