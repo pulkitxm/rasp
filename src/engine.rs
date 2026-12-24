@@ -762,11 +762,15 @@ pub(crate) fn overwrite(
     updated: impl AsRef<[u8]>,
 ) -> std::io::Result<()> {
     if std::fs::read(path)? != read.as_ref() {
-        return Err(std::io::Error::other(
-            "the file changed while rasp was running, so it was left alone; run rasp again",
-        ));
+        return Err(changed());
     }
     crate::write::replace(path, updated)
+}
+
+pub(crate) fn changed() -> std::io::Error {
+    std::io::Error::other(
+        "the file changed while rasp was running, so it was left alone; run rasp again",
+    )
 }
 
 pub(crate) fn read_source(path: &Path, rel: &str) -> Option<String> {
