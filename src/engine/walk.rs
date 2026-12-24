@@ -325,7 +325,7 @@ impl Inside<'_> {
                 }
             };
             let name = entry.file_name();
-            if name.to_str().is_some_and(rasp_write::is_staged) {
+            if rasp_write::is_staged(&name) {
                 rasp_write::forget(&entry.path());
                 continue;
             }

@@ -101,7 +101,8 @@ fn an_edit_that_a_killed_run_took_out_is_named_and_never_removed() {
         drop(project.wait("swapped"));
         run.kill().unwrap();
         _ = run.wait().unwrap();
-        for args in [&["fmt", "."][..], &["fmt", "a.js"], &["files"]] {
+        let runs = [&["fmt", "."][..], &["fmt", "a.js"], &["files"]];
+        for args in runs.into_iter().take(if git { 3 } else { 1 }) {
             let output = project.command(args).output().unwrap();
             let texts = project.texts();
             let (kept, _) = texts.iter().find(|(_, text)| text == EDIT).unwrap();

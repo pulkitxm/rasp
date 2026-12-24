@@ -180,7 +180,7 @@ fn empty(folder: &Path) -> bool {
         let (name, path) = (entry.file_name(), entry.path());
         let removed = if name == LOCK {
             continue;
-        } else if name.to_str().is_some_and(crate::is_staged) {
+        } else if crate::is_staged(&name) {
             crate::leftover::settle(&path)
         } else {
             entry.file_type().is_ok_and(|kind| kind.is_dir())

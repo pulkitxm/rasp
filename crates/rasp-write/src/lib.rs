@@ -15,6 +15,7 @@ mod platform;
 
 use std::borrow::Cow;
 use std::collections::BTreeSet;
+use std::ffi::OsStr;
 use std::fs::{File, Metadata, OpenOptions};
 use std::io::{self, ErrorKind, Write as _};
 use std::path::{Path, PathBuf};
@@ -326,8 +327,11 @@ fn parent(path: &Path) -> &Path {
         .unwrap_or_else(|| Path::new("."))
 }
 
-pub fn is_staged(name: &str) -> bool {
-    is_draft(name) || leftover::is_leftover(name)
+pub fn is_staged(name: &OsStr) -> bool {
+    name.as_encoded_bytes().starts_with(PREFIX.as_bytes())
+        && name
+            .to_str()
+            .is_some_and(|name| is_draft(name) || leftover::is_leftover(name))
 }
 
 fn is_draft(name: &str) -> bool {
@@ -351,7 +355,7 @@ fn clear(folder: &Path) {
         .into_iter()
         .flatten()
         .flatten()
-        .filter(|entry| entry.file_name().to_str().is_some_and(is_staged))
+        .filter(|entry| is_staged(&entry.file_name()))
         .for_each(|entry| forget(&entry.path()));
 }
 

@@ -55,7 +55,6 @@ pub enum OxlintSuppressionFileAction {
     Created,
     HasUnprunedSuppressions,
     Malformed(OxcDiagnostic),
-    UnableToPerformFsOperation(OxcDiagnostic),
 }
 
 impl OxlintSuppressionFileAction {

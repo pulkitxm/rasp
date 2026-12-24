@@ -27,7 +27,7 @@ const UNUSED: &[(&str, &str)] = &[
     ),
 ];
 
-const CASES: [Case; 10] = [
+const CASES: [Case; 9] = [
     Case {
         args: &["deadcode", "--fix"],
         files: UNUSED,
@@ -94,18 +94,6 @@ const CASES: [Case; 10] = [
         target: "pnpm-workspace.yaml",
     },
     Case {
-        args: &["lint", "--suppress-all"],
-        files: &[
-            (
-                ".oxlintrc.json",
-                "{ \"rules\": { \"no-debugger\": \"error\" } }\n",
-            ),
-            ("a.js", "debugger;\n"),
-            ("oxlint-suppressions.json", "{}\n"),
-        ],
-        target: "oxlint-suppressions.json",
-    },
-    Case {
         args: &["i18n", "merge", "messages/en"],
         files: &[
             (
@@ -150,9 +138,22 @@ fn write(root: &Path, files: &[(&str, &str)]) {
     }
 }
 
+const SUPPRESSIONS: Case = Case {
+    args: &["lint", "--suppress-all"],
+    files: &[
+        (
+            ".oxlintrc.json",
+            "{ \"rules\": { \"no-debugger\": \"error\" } }\n",
+        ),
+        ("a.js", "debugger;\n"),
+        ("oxlint-suppressions.json", "{}\n"),
+    ],
+    target: "oxlint-suppressions.json",
+};
+
 #[test]
 fn an_edit_right_before_the_swap_survives_every_command_that_changes_a_project() {
-    for case in &CASES {
+    for case in CASES.iter().chain([&SUPPRESSIONS]) {
         let dir = project(case.files);
         let path = dir.path().join(case.target);
         let edit = "an edit of the user\n";

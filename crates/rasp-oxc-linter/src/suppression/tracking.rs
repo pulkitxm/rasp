@@ -120,7 +120,7 @@ impl SuppressionTracking {
             None => rasp_write::create_new(path, content),
         };
         saved.map_err(|err| {
-            OxcDiagnostic::error(format!("Failed to write suppression file: {err}"))
+            OxcDiagnostic::error(format!("cannot write {}: {err}", path.display()))
         })?;
 
         Ok(())

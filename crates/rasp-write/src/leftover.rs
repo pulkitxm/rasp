@@ -62,7 +62,9 @@ fn has_partner(path: &Path) -> bool {
         .flatten()
         .flatten()
         .filter_map(|entry| entry.file_name().into_string().ok())
-        .any(|other| other.starts_with(run) && Some(&*other) != name && crate::is_staged(&other))
+        .any(|other| {
+            other.starts_with(run) && Some(&*other) != name && crate::is_staged(other.as_ref())
+        })
 }
 
 pub(crate) fn settle(path: &Path) -> bool {
