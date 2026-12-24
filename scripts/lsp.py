@@ -25,7 +25,8 @@ USAGE = """Measure the language server on a folder that holds one project per su
       differ from what rasp check, rasp lint and rasp spell print for the file,
       or when the formatted text differs from what rasp fmt prints.
       With --unsaved the text comes from the editor alone: the file on disk holds
-      other text while the server runs and is put back afterwards.
+      other text while the server runs and is put back afterwards. package.json
+      is left out, because the config of the project is read from it.
 """
 
 IN_PROCESS = {
@@ -369,7 +370,12 @@ def compare(args):
     totals = {"projects": 0, "files": 0, "findings": 0, "problems": 0}
 
     def one(project):
-        paths = [path for path in files_of(project) if path.stat().st_size < 400_000]
+        paths = [
+            path
+            for path in files_of(project)
+            if path.stat().st_size < 400_000
+            and not (args.unsaved and path.name == "package.json")
+        ]
         paths.sort(
             key=lambda path: hashlib.sha256(
                 str(path.relative_to(project)).encode()
