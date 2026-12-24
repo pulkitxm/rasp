@@ -182,7 +182,6 @@ fn summary(graph: &Graph, done: &Done) -> Result<()> {
     } else {
         style.red("✗")
     };
-    writeln!(out, "{mark} {}", done.summary(graph))?;
     let failed: Vec<&str> = done
         .outcomes
         .iter()
@@ -192,6 +191,7 @@ fn summary(graph: &Graph, done: &Done) -> Result<()> {
     if let Some(first) = failed.first() {
         writeln!(out, "run one again with `rasp ci --job {first}`")?;
     }
+    writeln!(out, "{mark} {}", done.summary(graph))?;
     Ok(())
 }
 
