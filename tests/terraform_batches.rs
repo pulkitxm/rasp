@@ -1,5 +1,8 @@
 #![cfg(unix)]
 
+#[path = "support/reference.rs"]
+mod reference;
+
 use std::os::unix::fs::PermissionsExt as _;
 use std::path::Path;
 use std::process::{Command, Output};
@@ -144,11 +147,7 @@ fn an_error_without_a_file_makes_terraform_check_each_file_alone() {
 
 #[test]
 fn arguments_for_terraform_in_the_environment_do_not_hide_changes() {
-    if std::env::var_os("RASP_PARITY_TERRAFORM").is_none() {
-        assert!(
-            std::env::var_os("CI").is_none(),
-            "RASP_PARITY_TERRAFORM must point at the official terraform binary in CI"
-        );
+    if reference::official("RASP_PARITY_TERRAFORM", "terraform").is_none() {
         return;
     }
     let project = tempfile::tempdir().unwrap();

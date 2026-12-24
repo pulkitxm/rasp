@@ -102,7 +102,11 @@ impl Site {
     fn write(&self, path: &str, content: &str) {
         let full = self.root().join(path);
         std::fs::create_dir_all(full.parent().unwrap()).unwrap();
-        std::fs::write(full, content).unwrap();
+        std::fs::write(&full, content).unwrap();
+        let file = std::fs::File::options().write(true).open(full).unwrap();
+        let long_ago = std::time::Duration::from_mins(1);
+        file.set_modified(std::time::SystemTime::now() - long_ago)
+            .unwrap();
     }
 
     fn page(&self, path: &str, body: &str) {

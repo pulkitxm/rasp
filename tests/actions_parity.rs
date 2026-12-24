@@ -1,17 +1,11 @@
+#[path = "support/reference.rs"]
+mod reference;
+
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-fn official(env: &str, name: &str) -> Option<PathBuf> {
-    if let Some(path) = std::env::var_os(env) {
-        return Some(PathBuf::from(path));
-    }
-    assert!(
-        std::env::var_os("CI").is_none(),
-        "{env} must point at the official {name} binary in CI"
-    );
-    None
-}
+use reference::official;
 
 const FILES: &[(&str, &str)] = &[
     (

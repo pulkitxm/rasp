@@ -1,18 +1,14 @@
 #![cfg(feature = "sql")]
 
+#[path = "support/reference.rs"]
+mod reference;
+
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
 fn official() -> Option<PathBuf> {
-    if let Some(path) = std::env::var_os("RASP_PARITY_SQRUFF") {
-        return Some(PathBuf::from(path));
-    }
-    assert!(
-        std::env::var_os("CI").is_none(),
-        "RASP_PARITY_SQRUFF must point at the official sqruff binary in CI"
-    );
-    None
+    reference::official("RASP_PARITY_SQRUFF", "sqruff")
 }
 
 const FILES: &[(&str, &str)] = &[

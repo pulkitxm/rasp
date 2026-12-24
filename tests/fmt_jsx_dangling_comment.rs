@@ -1,8 +1,13 @@
 #![cfg(feature = "js")]
 
+#[path = "support/reference.rs"]
+mod reference;
+
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output, Stdio};
+
+use reference::official;
 
 const CASES: &[(&str, &str)] = &[
     (
@@ -37,26 +42,6 @@ const CASES: &[(&str, &str)] = &[
     ("member.tsx", "const a = <A x={{\n  // c\n}.a} />\n"),
 ];
 
-fn prettier() -> PathBuf {
-    if let Some(path) = std::env::var_os("RASP_PARITY_PRETTIER") {
-        return PathBuf::from(path);
-    }
-    let names: &[&str] = if cfg!(windows) {
-        &["prettier.cmd", "prettier.exe"]
-    } else {
-        &["prettier"]
-    };
-    std::env::var_os("PATH")
-        .map_or_default(|paths| {
-            std::env::split_paths(&paths)
-                .flat_map(|dir| names.iter().map(move |name| dir.join(name)))
-                .collect::<Vec<_>>()
-        })
-        .into_iter()
-        .find(|path| path.is_file())
-        .unwrap_or_else(|| panic!("prettier must be installed to run the parity tests"))
-}
-
 fn format_stdin(program: &Path, prefix: &[&str], name: &str, text: &str) -> Output {
     let dir = tempfile::tempdir().unwrap_or_else(|error| panic!("{error}"));
     let root = dir.path();
@@ -84,7 +69,9 @@ fn format_stdin(program: &Path, prefix: &[&str], name: &str, text: &str) -> Outp
 
 #[test]
 fn jsx_containers_around_expressions_holding_comments_match_prettier() {
-    let prettier = prettier();
+    let Some(prettier) = official("RASP_PARITY_PRETTIER", "prettier") else {
+        return;
+    };
     let rasp = PathBuf::from(env!("CARGO_BIN_EXE_rasp"));
     for (name, text) in CASES {
         let expected = format_stdin(&prettier, &[], name, text);

@@ -1,6 +1,11 @@
+#[path = "reference.rs"]
+mod reference;
+
 use std::io::Write as _;
 use std::path::Path;
 use std::process::{Command, Stdio};
+
+use reference::official;
 
 fn run(command: &mut Command, text: &str) -> String {
     let mut child = command
@@ -50,15 +55,13 @@ pub(crate) fn check(config: &str, source: &str, expected: &str) {
 
 pub(crate) fn check_with_prettier(config: &str, source: &str, expected: &str) {
     check(config, source, expected);
-    let tools = ["RASP_PARITY_PRETTIER", "RASP_PARITY_PRETTIER_SVELTE"].map(std::env::var_os);
-    let [Some(prettier), Some(plugin)] = tools else {
-        assert!(
-            std::env::var_os("CI").is_none(),
-            "RASP_PARITY_PRETTIER and RASP_PARITY_PRETTIER_SVELTE must be set in CI"
-        );
+    let (Some(prettier), Some(plugin)) = (
+        official("RASP_PARITY_PRETTIER", "prettier"),
+        official("RASP_PARITY_PRETTIER_SVELTE", "prettier-plugin-svelte"),
+    ) else {
         return;
     };
-    let plugin = plugin.into_string().unwrap();
-    let official = format(prettier.as_ref(), &["--plugin", &plugin], config, source);
+    let plugin = plugin.into_os_string().into_string().unwrap();
+    let official = format(&prettier, &["--plugin", &plugin], config, source);
     assert_eq!(official, expected, "prettier");
 }

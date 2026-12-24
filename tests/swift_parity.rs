@@ -1,16 +1,12 @@
+#[path = "support/reference.rs"]
+mod reference;
+
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
 fn official() -> Option<PathBuf> {
-    if let Some(path) = std::env::var_os("RASP_PARITY_SWIFTLINT") {
-        return Some(PathBuf::from(path));
-    }
-    assert!(
-        std::env::var_os("CI").is_none(),
-        "RASP_PARITY_SWIFTLINT must point at the official SwiftLint binary in CI"
-    );
-    None
+    reference::official("RASP_PARITY_SWIFTLINT", "SwiftLint")
 }
 
 const FILES: &[(&str, &str)] = &[
@@ -371,14 +367,10 @@ fn a_syntax_error_is_the_first_reason_fmt_gives() {
 }
 
 fn official_format() -> Option<PathBuf> {
-    if let Some(path) = std::env::var_os("RASP_PARITY_SWIFT_FORMAT") {
-        return Some(PathBuf::from(path));
+    if cfg!(windows) {
+        return None;
     }
-    assert!(
-        std::env::var_os("CI").is_none() || cfg!(windows),
-        "RASP_PARITY_SWIFT_FORMAT must point at swift-format in CI"
-    );
-    None
+    reference::official("RASP_PARITY_SWIFT_FORMAT", "swift-format")
 }
 
 #[test]

@@ -1,25 +1,10 @@
+#[path = "support/reference.rs"]
+mod reference;
+
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-fn prettier() -> PathBuf {
-    if let Some(path) = std::env::var_os("RASP_PARITY_PRETTIER") {
-        return PathBuf::from(path);
-    }
-    let names: &[&str] = if cfg!(windows) {
-        &["prettier.cmd", "prettier.exe"]
-    } else {
-        &["prettier"]
-    };
-    std::env::var_os("PATH")
-        .map_or_default(|paths| {
-            std::env::split_paths(&paths)
-                .flat_map(|dir| names.iter().map(move |name| dir.join(name)))
-                .collect::<Vec<_>>()
-        })
-        .into_iter()
-        .find(|path| path.is_file())
-        .unwrap_or_else(|| panic!("prettier must be installed to run the parity tests"))
-}
+use reference::official;
 
 fn project() -> (tempfile::TempDir, PathBuf) {
     let dir = tempfile::tempdir().unwrap();
@@ -53,7 +38,9 @@ fn exit_code(program: &Path, prefix: &[&str], args: &[&str]) -> Option<i32> {
 
 #[test]
 fn fmt_exit_codes_match_prettier_for_failures_and_unformatted_files() {
-    let prettier = prettier();
+    let Some(prettier) = official("RASP_PARITY_PRETTIER", "prettier") else {
+        return;
+    };
     let rasp = PathBuf::from(env!("CARGO_BIN_EXE_rasp"));
     let runs: &[&[&str]] = &[
         &["--check", "ok.js"],
@@ -116,7 +103,9 @@ fn config_exit_code(
 
 #[test]
 fn fmt_exit_codes_match_prettier_when_the_config_cannot_be_loaded() {
-    let prettier = prettier();
+    let Some(prettier) = official("RASP_PARITY_PRETTIER", "prettier") else {
+        return;
+    };
     let rasp = PathBuf::from(env!("CARGO_BIN_EXE_rasp"));
     let configs = [
         (".prettierrc.cjs", "throw new Error(\"boom\");\n"),

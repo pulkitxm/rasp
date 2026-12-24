@@ -1,3 +1,6 @@
+#[path = "support/reference.rs"]
+mod reference;
+
 use std::path::Path;
 use std::process::{Command, Output};
 
@@ -11,13 +14,7 @@ end
 ";
 
 fn project(cops: &str) -> Option<tempfile::TempDir> {
-    if std::env::var_os("RASP_PARITY_RUBOCOP").is_none() {
-        assert!(
-            std::env::var_os("CI").is_none(),
-            "RASP_PARITY_RUBOCOP must point at the official rubocop in CI"
-        );
-        return None;
-    }
+    drop(reference::official("RASP_PARITY_RUBOCOP", "rubocop")?);
     let dir = tempfile::tempdir().unwrap();
     let write = |name: &str, text: &str| std::fs::write(dir.path().join(name), text).unwrap();
     write(".rubocop.yml", "require: ./cops.rb\n");

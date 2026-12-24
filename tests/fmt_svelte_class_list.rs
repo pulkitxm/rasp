@@ -1,5 +1,7 @@
 #![cfg(all(feature = "markup", feature = "js"))]
 
+#[path = "support/reference.rs"]
+mod reference;
 #[path = "support/svelte.rs"]
 mod svelte;
 
@@ -85,16 +87,14 @@ const url = (file) => require("url").pathToFileURL(path.join(root, file)).href;
 "#;
 
 fn svelte_sources() -> Option<PathBuf> {
-    let plugin = std::env::var_os("RASP_PARITY_PRETTIER_SVELTE").map(PathBuf::from);
-    let sources = plugin.and_then(|plugin| {
-        plugin
-            .ancestors()
-            .map(|dir| dir.join("svelte/src"))
-            .find(|dir| dir.join("compiler/index.js").is_file())
-    });
+    let plugin = reference::official("RASP_PARITY_PRETTIER_SVELTE", "prettier-plugin-svelte")?;
+    let sources = plugin
+        .ancestors()
+        .map(|dir| dir.join("svelte/src"))
+        .find(|dir| dir.join("compiler/index.js").is_file());
     assert!(
-        sources.is_some() || std::env::var_os("CI").is_none(),
-        "RASP_PARITY_PRETTIER_SVELTE must point into a node_modules with svelte in CI"
+        sources.is_some(),
+        "RASP_PARITY_PRETTIER_SVELTE must point into a node_modules with svelte"
     );
     sources
 }

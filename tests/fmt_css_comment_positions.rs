@@ -1,8 +1,13 @@
 #![cfg(feature = "js")]
 
+#[path = "support/reference.rs"]
+mod reference;
+
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
+
+use reference::official;
 
 const INPUTS: &[(&str, &str)] = &[
     (
@@ -43,26 +48,6 @@ struct Case {
     comment: &'static str,
     position: String,
     mark: char,
-}
-
-fn prettier() -> PathBuf {
-    if let Some(path) = std::env::var_os("RASP_PARITY_PRETTIER") {
-        return PathBuf::from(path);
-    }
-    let names: &[&str] = if cfg!(windows) {
-        &["prettier.cmd", "prettier.exe"]
-    } else {
-        &["prettier"]
-    };
-    std::env::var_os("PATH")
-        .map_or_default(|paths| {
-            std::env::split_paths(&paths)
-                .flat_map(|dir| names.iter().map(move |name| dir.join(name)))
-                .collect::<Vec<_>>()
-        })
-        .into_iter()
-        .find(|path| path.is_file())
-        .unwrap_or_else(|| panic!("prettier must be installed to run the parity tests"))
 }
 
 fn cases(language: &str, inputs: &str) -> Vec<Case> {
@@ -121,12 +106,11 @@ fn tokens(text: &str) -> String {
         .collect()
 }
 
-fn format_with_prettier(root: &Path, cases: &[Case]) -> Vec<Vec<String>> {
-    let prettier = prettier();
+fn format_with_prettier(prettier: &Path, root: &Path, cases: &[Case]) -> Vec<Vec<String>> {
     let mut texts: Vec<Vec<String>> = cases.iter().map(|_| Vec::new()).collect();
     let mut targets: Vec<usize> = (0..cases.len()).collect();
     for _ in 0..PRETTIER_RUNS {
-        let output = run(&prettier, &["--write", "--log-level", "error", "."], root);
+        let output = run(prettier, &["--write", "--log-level", "error", "."], root);
         let errors = String::from_utf8(output.stderr).unwrap();
         let refused: HashSet<&str> = errors
             .lines()
@@ -163,17 +147,22 @@ fn check(language: &str, inputs: &str) {
     let formatted: Vec<String> = cases.iter().map(|case| read(ours.path(), case)).collect();
     let second = run(&rasp, &["fmt", "--no-cache", "--check"], ours.path());
     assert!(second.status.success(), "a second run changes {second:?}");
-    let expected = format_with_prettier(theirs.path(), &cases);
-
     let mut failures = Vec::new();
-    let mut compared = 0;
-    let mut differing = Vec::new();
-    for ((case, actual), expected) in cases.iter().zip(&formatted).zip(&expected) {
+    for (case, actual) in cases.iter().zip(&formatted) {
         if actual.matches(case.comment).count() != 1
             || tokens(&actual.replace(case.comment, "")) != tokens(&case.code)
         {
             failures.push(format!("{:?} lost code: {actual:?}", case.source));
         }
+    }
+    let Some(prettier) = official("RASP_PARITY_PRETTIER", "prettier") else {
+        assert!(failures.is_empty(), "{}", failures.join("\n"));
+        return;
+    };
+    let expected = format_with_prettier(&prettier, theirs.path(), &cases);
+    let mut compared = 0;
+    let mut differing = Vec::new();
+    for ((case, actual), expected) in cases.iter().zip(&formatted).zip(&expected) {
         if !expected.iter().any(|text| text.contains(case.comment)) {
             continue;
         }

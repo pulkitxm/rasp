@@ -1,11 +1,16 @@
 #![cfg(unix)]
 
+#[path = "support/reference.rs"]
+mod reference;
+
 use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
 use rayon::prelude::*;
+
+use reference::official;
 
 type Files = BTreeMap<String, Vec<u8>>;
 
@@ -130,20 +135,11 @@ fn a_disk_that_fills_up_leaves_the_old_or_the_new_text() {
     }
 }
 
-fn official(key: &str) -> Option<PathBuf> {
-    let found = std::env::var_os(key).map(PathBuf::from);
-    assert!(
-        found.is_some() || std::env::var_os("CI").is_none(),
-        "{key} must point at the official tool in CI"
-    );
-    found
-}
-
 const CAPS: [usize; 5] = [0, 1, 4, 16, 4096];
 
 #[test]
 fn rubocop_leaves_the_old_or_the_new_text() {
-    let Some(rubocop) = official("RASP_PARITY_RUBOCOP") else {
+    let Some(rubocop) = official("RASP_PARITY_RUBOCOP", "rubocop") else {
         return;
     };
     let files = [("a.rb", repeated(RUBY, 100)), ("b.rb", RUBY.to_owned())];
@@ -152,7 +148,7 @@ fn rubocop_leaves_the_old_or_the_new_text() {
 
 #[test]
 fn mago_leaves_the_old_or_the_new_text() {
-    let Some(mago) = official("RASP_PARITY_MAGO") else {
+    let Some(mago) = official("RASP_PARITY_MAGO", "mago") else {
         return;
     };
     let files = [
@@ -168,7 +164,7 @@ fn mago_leaves_the_old_or_the_new_text() {
 
 #[test]
 fn dart_leaves_the_old_or_the_new_text() {
-    let Some(dart) = official("RASP_PARITY_DART") else {
+    let Some(dart) = official("RASP_PARITY_DART", "dart") else {
         return;
     };
     let files = [
@@ -188,8 +184,10 @@ fn dart_leaves_the_old_or_the_new_text() {
 
 #[test]
 fn ktlint_leaves_the_old_or_the_new_text() {
-    let (Some(ktlint), Some(java)) = (official("RASP_PARITY_KTLINT"), official("RASP_PARITY_JAVA"))
-    else {
+    let (Some(ktlint), Some(java)) = (
+        official("RASP_PARITY_KTLINT", "ktlint"),
+        official("RASP_PARITY_JAVA", "java"),
+    ) else {
         return;
     };
     let files = [("A.kt", repeated(KOTLIN, 100)), ("B.kt", KOTLIN.to_owned())];
@@ -199,7 +197,7 @@ fn ktlint_leaves_the_old_or_the_new_text() {
 
 #[test]
 fn swiftlint_leaves_the_old_or_the_new_text() {
-    let Some(swiftlint) = official("RASP_PARITY_SWIFTLINT") else {
+    let Some(swiftlint) = official("RASP_PARITY_SWIFTLINT", "swiftlint") else {
         return;
     };
     let files = [("a.swift", repeated("let aVALUE : Int=1 ;\n", 100))];

@@ -1,16 +1,9 @@
-use std::path::PathBuf;
+#[path = "support/reference.rs"]
+mod reference;
+
 use std::process::Command;
 
-fn official(env: &str, name: &str) -> Option<PathBuf> {
-    if let Some(path) = std::env::var_os(env) {
-        return Some(PathBuf::from(path));
-    }
-    assert!(
-        std::env::var_os("CI").is_none(),
-        "{env} must point at the official {name} in CI"
-    );
-    None
-}
+use reference::official;
 
 #[test]
 fn rubocop_reads_the_config_of_a_project_once_for_a_batch() {

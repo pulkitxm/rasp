@@ -1,16 +1,10 @@
-use std::path::{Path, PathBuf};
+#[path = "support/reference.rs"]
+mod reference;
+
+use std::path::Path;
 use std::process::{Command, Output};
 
-fn official(env: &str, name: &str) -> Option<PathBuf> {
-    if let Some(path) = std::env::var_os(env) {
-        return Some(PathBuf::from(path));
-    }
-    assert!(
-        std::env::var_os("CI").is_none(),
-        "{env} must point at the official {name} in CI"
-    );
-    None
-}
+use reference::official;
 
 fn rasp(rubocop: &Path, dir: &Path, args: &[&str]) -> Output {
     Command::new(env!("CARGO_BIN_EXE_rasp"))

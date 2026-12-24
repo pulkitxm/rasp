@@ -1,28 +1,13 @@
 #![cfg(feature = "js")]
 
+#[path = "support/reference.rs"]
+mod reference;
+
 use std::io::Write as _;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::process::{Command, Stdio};
 
-fn prettier() -> PathBuf {
-    if let Some(path) = std::env::var_os("RASP_PARITY_PRETTIER") {
-        return PathBuf::from(path);
-    }
-    let names: &[&str] = if cfg!(windows) {
-        &["prettier.cmd", "prettier.exe"]
-    } else {
-        &["prettier"]
-    };
-    std::env::var_os("PATH")
-        .map_or_default(|paths| {
-            std::env::split_paths(&paths)
-                .flat_map(|dir| names.iter().map(move |name| dir.join(name)))
-                .collect::<Vec<_>>()
-        })
-        .into_iter()
-        .find(|path| path.is_file())
-        .unwrap_or_else(|| panic!("prettier must be installed to run the parity tests"))
-}
+use reference::official;
 
 fn format_stdin(program: &Path, prefix: &[&str], name: &str, text: &str) -> String {
     let dir = tempfile::tempdir().unwrap_or_else(|error| panic!("{error}"));
@@ -58,6 +43,9 @@ fn format_stdin(program: &Path, prefix: &[&str], name: &str, text: &str) -> Stri
 }
 
 fn matches_prettier(name: &str) {
+    let Some(prettier) = official("RASP_PARITY_PRETTIER", "prettier") else {
+        return;
+    };
     let path = Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("tests/fixtures/fmt_js_layout")
         .join(name);
@@ -65,7 +53,7 @@ fn matches_prettier(name: &str) {
         .unwrap_or_else(|error| panic!("{}: {error}", path.display()))
         .replace("\r\n", "\n");
     let rasp = Path::new(env!("CARGO_BIN_EXE_rasp"));
-    let expected = format_stdin(&prettier(), &[], name, &text);
+    let expected = format_stdin(&prettier, &[], name, &text);
     let actual = format_stdin(rasp, &["fmt"], name, &text);
     assert_eq!(actual, expected, "{name}");
     let again = format_stdin(rasp, &["fmt"], name, &actual);

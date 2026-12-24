@@ -1,16 +1,10 @@
+#[path = "support/reference.rs"]
+mod reference;
+
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-fn official(env: &str, name: &str) -> Option<PathBuf> {
-    if let Some(path) = std::env::var_os(env) {
-        return Some(PathBuf::from(path));
-    }
-    assert!(
-        std::env::var_os("CI").is_none(),
-        "{env} must point at the official {name} in CI"
-    );
-    None
-}
+use reference::official;
 
 fn project(files: &[(&str, &str)]) -> (tempfile::TempDir, PathBuf) {
     let dir = tempfile::tempdir().unwrap();

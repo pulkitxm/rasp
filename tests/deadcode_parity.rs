@@ -1,27 +1,15 @@
 #![cfg(all(feature = "js", feature = "python"))]
 
+#[path = "support/reference.rs"]
+mod reference;
+
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 
 use serde_json::Value;
 
-fn tool(env: &str, names: &[&str]) -> PathBuf {
-    if let Some(path) = std::env::var_os(env) {
-        return PathBuf::from(path);
-    }
-    std::env::var_os("PATH")
-        .map_or_default(|paths| std::env::split_paths(&paths).collect::<Vec<_>>())
-        .into_iter()
-        .flat_map(|dir| names.iter().map(move |name| dir.join(name)))
-        .find(|path| path.is_file())
-        .unwrap_or_else(|| {
-            panic!(
-                "{} must be installed to run the deadcode parity tests",
-                names[0]
-            )
-        })
-}
+use reference::official;
 
 fn rasp() -> PathBuf {
     PathBuf::from(env!("CARGO_BIN_EXE_rasp"))
@@ -78,7 +66,9 @@ fn knip_parity(name: &str) {
 }
 
 fn knip_parity_with(name: &str, installed: &[(&str, &str)]) {
-    let knip = tool("RASP_PARITY_KNIP", &["knip", "knip.cmd"]);
+    let Some(knip) = official("RASP_PARITY_KNIP", "knip") else {
+        return;
+    };
     let dir = fixture(name);
     let full = fixture(name);
     for (package, manifest) in installed {
@@ -153,7 +143,9 @@ fn matches_knip_on_tools_used_without_an_import() {
 
 #[test]
 fn matches_vulture() {
-    let vulture = tool("RASP_PARITY_VULTURE", &["vulture", "vulture.exe"]);
+    let Some(vulture) = official("RASP_PARITY_VULTURE", "vulture") else {
+        return;
+    };
     let dir = fixture("py-basic");
     for args in [
         &["."][..],

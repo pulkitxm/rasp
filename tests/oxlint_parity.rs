@@ -1,30 +1,15 @@
 #![cfg(feature = "js")]
 
+#[path = "support/reference.rs"]
+mod reference;
+
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 
+use reference::official;
+
 #[path = "support/tool_paths.rs"]
 mod tool_paths;
-
-fn oxlint() -> PathBuf {
-    if let Some(path) = std::env::var_os("RASP_PARITY_OXLINT") {
-        return PathBuf::from(path);
-    }
-    let name = if cfg!(windows) {
-        "oxlint.exe"
-    } else {
-        "oxlint"
-    };
-    std::env::var_os("PATH")
-        .map_or_default(|paths| {
-            std::env::split_paths(&paths)
-                .map(|dir| dir.join(name))
-                .collect::<Vec<_>>()
-        })
-        .into_iter()
-        .find(|path| path.is_file())
-        .unwrap_or_else(|| panic!("oxlint must be installed to run the parity tests"))
-}
 
 fn rasp_bin() -> PathBuf {
     PathBuf::from(env!("CARGO_BIN_EXE_rasp"))
@@ -441,11 +426,14 @@ fn rasp_findings(stdout: &[u8]) -> Vec<Finding> {
 }
 
 fn compare_findings_in(args: &[&str], json: &[String], build: fn() -> tempfile::TempDir) {
+    let Some(oxlint) = official("RASP_PARITY_OXLINT", "oxlint") else {
+        return;
+    };
     let json: Vec<&str> = json.iter().map(String::as_str).collect();
     let expected_dir = build();
     let actual_dir = build();
     let prefix = ["lint", "--threads", "1"];
-    let expected = run(&oxlint(), &["--threads", "1"], &json, expected_dir.path());
+    let expected = run(&oxlint, &["--threads", "1"], &json, expected_dir.path());
     let report = run(&rasp_bin(), &prefix, &json, actual_dir.path());
     let actual = run(&rasp_bin(), &prefix, args, actual_dir.path());
     let label = args.join(" ");
@@ -467,13 +455,16 @@ fn compare_findings_in(args: &[&str], json: &[String], build: fn() -> tempfile::
 }
 
 fn compare_in(args: &[&str], build: fn() -> tempfile::TempDir) {
+    let Some(oxlint) = official("RASP_PARITY_OXLINT", "oxlint") else {
+        return;
+    };
     if let Some(json) = as_json(args) {
         compare_findings_in(args, &json, build);
         return;
     }
     let expected_dir = build();
     let actual_dir = build();
-    let expected = run(&oxlint(), &["--threads", "1"], args, expected_dir.path());
+    let expected = run(&oxlint, &["--threads", "1"], args, expected_dir.path());
     let chooses_format = args
         .iter()
         .any(|arg| matches!(*arg, "-f" | "--format") || arg.starts_with("--format="));
@@ -697,8 +688,11 @@ fn lsp_initialize(program: &Path, prefix: &[&str], cwd: &Path) -> String {
 
 #[test]
 fn lsp_initialize_matches() {
+    let Some(oxlint) = official("RASP_PARITY_OXLINT", "oxlint") else {
+        return;
+    };
     let dir = project();
-    let expected = lsp_initialize(&oxlint(), &[], dir.path());
+    let expected = lsp_initialize(&oxlint, &[], dir.path());
     let actual = lsp_initialize(&rasp_bin(), &["lint"], dir.path());
     assert!(expected.contains("capabilities"), "{expected}");
     assert_eq!(actual, expected);
