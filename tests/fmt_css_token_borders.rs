@@ -420,3 +420,16 @@ fn a_placeholder_after_nested_properties_is_a_rule() {
         "a{font:{family:x}\n%b {c:d}\nfont:{size:1px}\n\n// c\n%e:hover {f:g}\nh:#{$i} %j}\n",
     );
 }
+
+#[test]
+fn a_remainder_in_a_math_function_is_read() {
+    assert_matches_prettier(
+        "a.scss",
+        "a{b:round($c % 10);d:max($e % 2,3px);f:calc(5 % $g)}\n",
+    );
+}
+
+#[test]
+fn a_property_that_starts_with_a_digit_is_read() {
+    assert_matches_prettier("a.less", ".a(){\n  2xs   : @b;xs:c;3x:1.50px}\n");
+}

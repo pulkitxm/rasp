@@ -39,15 +39,16 @@ pub fn mask_unread_words(original: &str, variant: CssVariant) -> Option<String> 
             .match_indices(['(', '%', '$'])
             .filter_map(|(at, found)| match found {
                 "(" => interpolated_call(source, at),
-                "%" => listed_step(&code, at),
+                "%" => listed_step(&code, at).or_else(|| remainder(source, at)),
                 _ => signed_variable(source, at),
             })
             .collect(),
         CssVariant::Less => source
-            .match_indices(['[', '%', '~'])
+            .match_indices(['[', '%', '~', ':'])
             .filter_map(|(at, found)| match found {
                 "[" => numbered_lookup(source, at),
                 "%" => interpolated_step(source, at).or_else(|| signed_percentage(source, at)),
+                ":" => numbered_property(source, at),
                 _ => escaped_query(source, at),
             })
             .collect(),
@@ -58,7 +59,11 @@ pub fn mask_unread_words(original: &str, variant: CssVariant) -> Option<String> 
     }
     let mut masked = original.to_owned();
     for word in words {
-        let name = "_".repeat(word.len());
+        let name = if remainder(source, word.start).is_some() {
+            "*".to_owned()
+        } else {
+            "_".repeat(word.len())
+        };
         let is_escaped_string = source[word.start..].starts_with('~');
         masked.replace_range(word.clone(), &name);
         if is_escaped_string {
@@ -184,6 +189,22 @@ fn signed_variable(source: &str, dollar: usize) -> Option<Range<usize>> {
 
 fn is_in_interpolation(before: &str) -> bool {
     before.rfind("#{").is_some_and(|open| !before[open..].contains('}'))
+}
+
+fn remainder(source: &str, percent: usize) -> Option<Range<usize>> {
+    let (before, after) = (&source[..percent], &source[percent..]);
+    let blank = |c: char| c.is_ascii_whitespace();
+    let is_operator = before.ends_with(blank)
+        && after.strip_prefix('%').is_some_and(|rest| rest.starts_with(blank));
+    is_operator.then_some(percent..percent + 1)
+}
+
+fn numbered_property(source: &str, colon: usize) -> Option<Range<usize>> {
+    let before = source[..colon].trim_ascii_end();
+    let name = before.trim_end_matches(|c: char| c.is_ascii_alphanumeric() || "-_".contains(c));
+    let digits = before[name.len()..].bytes().take_while(u8::is_ascii_digit).count();
+    let starts = name.trim_ascii_end().ends_with(['{', ';', '}']);
+    (digits > 0 && starts).then_some(name.len()..name.len() + digits)
 }
 
 fn listed_step(code: &CodeText, percent: usize) -> Option<Range<usize>> {
