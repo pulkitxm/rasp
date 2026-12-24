@@ -1,2 +1,7 @@
 #900 IN
-Progress: merged with main at 9198b0d; fmt, clippy, the whole test suite, rasp on itself and the site build pass; the instruction count of CI and the tests without default features are running
+TRAIN READY eeba022b3aeff91df2ffb1cf7da3e27c93a8c6b6
+Results, with Rust 1.101 and the parity tools of CI except swift-format, on Linux only: cargo fmt --all --check ok; cargo clippy --locked --all-targets -- -D warnings ok; cargo clippy --locked -p 'rasp-oxc-*' -p rasp-oxlint -- -D warnings ok; cargo test --locked --workspace --exclude 'rasp-oxc-*' --exclude rasp-oxlint: 493 of 496 test binaries passed as they were, and the other 3 (swift_parity, helper_memory_limit, hostile_trees) failed only because of the container and passed when run without the empty swift-format path, under a process that reaps orphans, and for hostile_trees its one failed test as a user other than root; cargo test --locked --no-default-features --bin rasp ok; rasp --deny-warnings, rasp fmt --check, typos and the eval unit tests ok; npm ci and the site build ok; scripts/bench.py count --limit 3 against main ok (largest change +0.9% for lint, check cold -3.9%, check warm -7.0%).
+
+Not run: the fuzz step with PROPTEST_CASES=400, the comparison with swift-format, coverage, packaging, licenses, macOS and Windows.
+
+Added on the train: 1c81daf keeps the first config found for a folder when two threads look it up at the same time, because the formatter keeps its settings by the address of that config. Main is merged up to 9198b0d; 93ea6f2 (#906) came later, changes only workflows and merges without conflicts.
