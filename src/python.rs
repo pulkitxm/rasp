@@ -817,6 +817,10 @@ pub(crate) fn run(invocation: Invocation) -> Result<u8> {
     run_here(invocation)
 }
 
+pub(crate) fn failed_files() -> usize {
+    ruff::failed_files()
+}
+
 pub(crate) fn run_here(invocation: Invocation) -> Result<u8> {
     crate::child::watch_signals();
     let before = notebooks(&invocation)?;

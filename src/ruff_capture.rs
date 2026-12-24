@@ -94,7 +94,7 @@ pub(crate) fn run_captured(
         code,
         stdout,
         tally,
-        failed: ruff::failed_files(),
+        failed: crate::python::failed_files(),
         duration: started.elapsed(),
         terse,
     })
