@@ -115,9 +115,13 @@ fn run() -> MutexGuard<'static, Run> {
     RUN.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
+fn known(dialect: Option<&str>) -> Option<DialectKind> {
+    dialect.and_then(|name| DialectKind::from_str(name).ok())
+}
+
 pub(crate) fn configure(dialect: Option<&str>) {
     *run() = Run {
-        configured: dialect.and_then(|name| DialectKind::from_str(name).ok()),
+        configured: known(dialect),
         ..Run::default()
     };
 }
@@ -472,7 +476,7 @@ pub(crate) fn signs_of(folder: &Path, files: &[String], dialect: Option<&str>) -
     if files.is_empty() {
         return None;
     }
-    configure(dialect);
+    run().configured = known(dialect);
     let (_, project) = place(&folder.join("a.sql"));
     let folders: BTreeSet<_> = files
         .iter()

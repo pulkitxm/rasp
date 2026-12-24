@@ -2299,6 +2299,26 @@ fn a_kept_result_of_a_pipeline_follows_the_settings_around_the_package() {
 }
 
 #[test]
+fn a_task_of_a_pipeline_sees_the_signs_that_an_earlier_task_writes() {
+    let dir = project(&[
+        (
+            "rasp.toml",
+            "[tasks.one]\nstep = \"lint\"\n[tasks.write]\nrun = \"cp drizzle.txt drizzle.config.ts\"\ndeps = [\"one\"]\n[tasks.two]\nstep = \"lint\"\ndeps = [\"write\"]\ninputs = [\"m/*.sql\"]\n",
+        ),
+        (
+            "drizzle.txt",
+            "export default { dialect: \"postgresql\", out: \"./m\" };\n",
+        ),
+        ("m/a.sql", "CREATE EXTENSION a;\n"),
+    ]);
+    let run = || rasp(dir.path(), &["run", "two"]);
+    let first = run();
+    assert!(first.status.success(), "{first:?}");
+    let second = run();
+    assert!(stdout(&second).contains("two cached"), "{second:?}");
+}
+
+#[test]
 fn a_kept_result_of_a_pipeline_needs_no_signs_when_a_dialect_is_set() {
     let dir = project(&[
         (
