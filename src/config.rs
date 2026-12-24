@@ -589,7 +589,7 @@ impl Tree {
             .map(|name| dir.join(name))
             .find(|candidate| candidate.is_file());
         let home = match (own, above) {
-            (Some(file), above) if !self.skips(dir, &file, above.as_deref()) => {
+            (Some(file), above) if !self.skips(dir, above.as_deref()) => {
                 Arc::new(Self::layered(dir, file, above.as_deref())?)
             }
             (_, Some(above)) => above,
@@ -608,15 +608,9 @@ impl Tree {
         dir != self.root && dir.starts_with(&self.root)
     }
 
-    fn skips(&self, dir: &Path, file: &Path, above: Option<&Home>) -> bool {
-        self.inside(dir)
-            && above.is_some_and(|home| {
-                home.excludes(file)
-                    || dir
-                        .ancestors()
-                        .take_while(|folder| self.inside(folder))
-                        .any(|folder| home.excludes(folder))
-            })
+    fn skips(&self, dir: &Path, above: Option<&Home>) -> bool {
+        const ANY_FILE: &str = "_";
+        self.inside(dir) && above.is_some_and(|home| home.excludes(&dir.join(ANY_FILE)))
     }
 
     fn layered(dir: &Path, file: PathBuf, above: Option<&Home>) -> Result<Home> {

@@ -140,7 +140,8 @@ todo-comments = "error"`}</code></pre>
     Running <code>rasp</code> inside <code>packages/api</code> reports TODO
     markers as errors there and keeps every other root setting. Add{" "}
     <code>root = true</code> to the package config to ignore the root config
-    completely.
+    completely. A config in a folder whose files the configs above exclude, as
+    with <code>packages/api/**</code>, is not read.
   </p>
   <p>
     Most arrays are replaced by the nearer config. These are combined instead,

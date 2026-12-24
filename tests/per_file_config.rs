@@ -696,14 +696,38 @@ fn an_option_value_that_is_also_a_folder_stays_an_option_value() {
 }
 
 #[test]
-fn a_broken_config_below_an_excluded_folder_name_is_never_read() {
-    let repo = Repo::new(&[
-        ("rasp.toml", "[files]\nexclude = [\"fixtures\"]\n"),
+fn a_config_counts_wherever_its_files_are_checked() {
+    let broken = Repo::new(&[
+        ("rasp.toml", "[files]\nexclude = [\"fixtures/**\"]\n"),
         ("fixtures/bad/rasp.toml", "bogus = 1\n"),
         ("fixtures/bad/a.ts", "export const a = 1;\n"),
     ]);
-    let run = repo.rasp("", &["check"]);
+    let run = broken.rasp("", &["check"]);
     assert_eq!(run.code, Some(0), "{}", run.both());
+    for exclude in ["gen", "**/gen", "*en", "*.toml", "rasp.toml"] {
+        let root =
+            format!("[files]\nexclude = [\"{exclude}\"]\n[rules]\ntodo-comments = \"error\"\n");
+        let repo = Repo::new(&[
+            ("rasp.toml", &root),
+            (
+                "gen/rasp.toml",
+                "[rules]\ntodo-comments = \"off\"\n[lint.python.lint]\nignore = [\"F401\"]\n",
+            ),
+            ("gen/x.py", "import os\n"),
+            ("gen/cart.ts", TODO),
+        ]);
+        for args in [
+            &["check"][..],
+            &["check", "gen"],
+            &["lint", "--fix"],
+            &["lint", "gen/x.py"],
+        ] {
+            let run = repo.rasp("", args);
+            assert_eq!(run.code, Some(0), "{exclude} {args:?}: {}", run.both());
+        }
+        let text = std::fs::read_to_string(repo.root.join("gen/x.py")).unwrap();
+        assert_eq!(text, "import os\n", "{exclude}");
+    }
 }
 
 #[test]
