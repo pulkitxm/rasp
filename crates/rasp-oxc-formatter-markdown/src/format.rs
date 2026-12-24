@@ -290,7 +290,7 @@ impl<'a> Format<'a, MarkdownFormatContext<'a>> for FormatMarkdownEmbedded<'_, 'a
 /// The front matter (a blank line after it when a body follows) and the blocks.
 fn write_document<'a>(parsed: &ParsedMarkdown<'a>, f: &mut MarkdownFormatter<'_, 'a>) {
     if let Some(fm) = &parsed.front_matter {
-        if fm.end_delimiter.is_empty() {
+        if fm.end_delimiter.is_empty() || holds_prose(fm) {
             write!(f, text(fm.raw));
         } else {
             write_front_matter(fm, &["yaml", "toml"], f);
@@ -307,6 +307,22 @@ fn write_document<'a>(parsed: &ParsedMarkdown<'a>, f: &mut MarkdownFormatter<'_,
         }
     }
     print::write_root(parsed.root, f);
+}
+
+fn holds_prose(front_matter: &FrontMatter<'_>) -> bool {
+    let is_data = |line: &str| {
+        line.starts_with(['-', '[', '{', '?', '&', '!'])
+            || line.ends_with(':')
+            || line.contains(": ")
+            || line.contains(":\t")
+    };
+    front_matter.language() == "yaml"
+        && front_matter
+            .value
+            .lines()
+            .map(str::trim)
+            .find(|line| !line.is_empty() && !line.starts_with('#'))
+            .is_some_and(|line| !is_data(line))
 }
 
 fn draft_front_matter(source: &str) -> Option<FrontMatter<'_>> {

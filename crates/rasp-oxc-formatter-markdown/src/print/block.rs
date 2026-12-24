@@ -709,7 +709,7 @@ fn write_footnote_definition<'a>(
     // `[^1]:` alone is a definition without content
     let [first_child, ..] = children.as_slice() else { return };
     let parent = Parent::Container { top_level: false };
-    f.context().enter_container(Container::Indent(4));
+    f.context().enter_container(Container::Footnote);
     let first = format_with(|f| write_block(first_child, children, 0, parent, f)).memoized();
     let on_label_line = matches!(children.as_slice(), [Block::Paragraph(_)])
         && f.options().prose_wrap != ProseWrap::Always
@@ -776,7 +776,8 @@ fn write_html_block<'a>(
                 if i > 0 {
                     write!(f, literal_line_break());
                 }
-                if !line.is_empty() {
+                let is_blank = line.trim_matches([' ', '\t']).is_empty();
+                if !(line.is_empty() || is_blank && f.context().in_footnote()) {
                     write!(f, text(line));
                 } else if i < last {
                     write!(f, token(""));
