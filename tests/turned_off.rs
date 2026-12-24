@@ -6,6 +6,7 @@ use serde_json::Value;
 struct Project {
     _dir: tempfile::TempDir,
     root: PathBuf,
+    from: &'static str,
 }
 
 impl Project {
@@ -21,7 +22,11 @@ impl Project {
             std::fs::create_dir_all(path.parent().unwrap()).unwrap();
             std::fs::write(path, text).unwrap();
         }
-        Self { _dir: dir, root }
+        Self {
+            _dir: dir,
+            root,
+            from: "",
+        }
     }
 
     fn read(&self, path: &str) -> String {
@@ -36,7 +41,7 @@ impl Project {
         let output = Command::new(env!("CARGO_BIN_EXE_rasp"))
             .args(["lint", "--output-format", "json"])
             .args(args)
-            .current_dir(&self.root)
+            .current_dir(self.root.join(self.from))
             .env("RASP_CACHE_DIR", self.root.with_file_name("cache"))
             .env_remove("GITHUB_ACTIONS")
             .env_remove("RASP_STRICT")
@@ -64,16 +69,15 @@ fn found(report: &Value) -> Vec<(&str, &str)> {
         .collect()
 }
 
+const LIB_IS_OFF: &str = "[[overrides]]\nfiles = [\"lib/**\"]\nrules = { shellcheck = \"off\" }\n";
+
 #[test]
 fn a_script_can_source_one_that_shellcheck_is_off_for() {
     let quiet = "#!/bin/sh\ngreeting=`date`\n";
     let project = Project::new(&[
         ("lib/x.sh", quiet),
         ("a.sh", "#!/bin/sh\n. lib/x.sh\necho \"$greeting\"\n"),
-        (
-            "rasp.toml",
-            "[[overrides]]\nfiles = [\"lib/**\"]\nrules = { shellcheck = \"off\" }\n",
-        ),
+        ("rasp.toml", LIB_IS_OFF),
     ]);
     for args in [&[][..], &[], &["--strict"], &["--fix"]] {
         let (code, report) = project.lint(args);
@@ -143,20 +147,54 @@ fn turning_shellcheck_off_for_many_scripts_changes_nothing_for_the_others() {
 }
 
 #[test]
-fn a_script_that_shellcheck_is_off_for_is_not_read_when_nothing_sources_it() {
-    let slow = format!("#!/bin/sh\n{}", "echo `date`\n".repeat(6000));
-    let project = Project::new(&[
-        ("lib/slow.sh", &slow),
-        ("a.sh", "#!/bin/sh\necho $1\n"),
+fn a_script_is_found_however_the_one_that_sources_it_writes_its_path() {
+    for line in [
+        "\\. \"$DIR/lib/my lib.sh\"",
+        ". ./lib/my\\ lib.sh",
+        ". \\\n  './lib/my lib.sh'",
+        "x=`. './lib/my lib.sh'; echo \"$greeting\"`; echo \"$x\"",
+        "case \"$1\" in\n  a). \"lib/my lib.sh\" ;;\nesac",
+    ] {
+        let script = format!("#!/bin/bash\n{line}\necho \"$greeting\"\n");
+        let project = Project::new(&[
+            ("lib/my lib.sh", "#!/bin/sh\ngreeting=hi\nexport greeting\n"),
+            ("a.sh", &script),
+            ("rasp.toml", LIB_IS_OFF),
+        ]);
+        let (_, report) = project.lint(&[]);
+        for item in found(&report) {
+            assert!(
+                !matches!(item.1, "shellcheck/SC1091" | "shellcheck/SC2154"),
+                "{line}: {report}"
+            );
+        }
+        assert_eq!(report["filesChecked"], 1, "{line}: {report}");
+    }
+}
+
+#[test]
+fn a_slow_script_that_shellcheck_is_off_for_stops_no_other() {
+    let slow = format!("#!/bin/sh\n{}", "echo `date`\n".repeat(8000));
+    let script = "#!/bin/sh\n. ./lib/common.sh\necho $1\n";
+    for (path, wanted) in [
         (
-            "rasp.toml",
-            "[limits]\ntimeout = 10\n\n[[overrides]]\nfiles = [\"lib/**\"]\nrules = { shellcheck = \"off\" }\n",
+            "lib/other.sh",
+            &["shellcheck/SC1091", "shellcheck/SC2086"][..],
         ),
-    ]);
-    let (_, report) = project.lint(&[]);
-    assert_eq!(found(&report), [("a.sh", "shellcheck/SC2086")], "{report}");
-    assert_eq!(report["failed"].as_array().unwrap().len(), 0, "{report}");
-    assert_eq!(report["summary"]["complete"], true, "{report}");
+        (
+            "lib/old/common.sh",
+            &["shellcheck/SC1091", "shellcheck/SC2086"],
+        ),
+        ("lib/common.sh", &["shellcheck/SC1091", "shellcheck/SC2086"]),
+    ] {
+        let config = format!("[limits]\ntimeout = 1\n\n{LIB_IS_OFF}");
+        let project = Project::new(&[(path, &slow), ("a.sh", script), ("rasp.toml", &config)]);
+        let (_, report) = project.lint(&[]);
+        let rules: Vec<&str> = found(&report).iter().map(|item| item.1).collect();
+        assert_eq!(rules, wanted, "{path}: {report}");
+        assert_eq!(report["failed"].as_array().unwrap().len(), 0, "{report}");
+        assert_eq!(report["summary"]["complete"], true, "{path}: {report}");
+    }
 }
 
 #[test]
@@ -166,11 +204,7 @@ fn a_tool_that_is_off_for_one_folder_keeps_its_levels_for_the_others() {
     let (_, report) = project.lint(&[]);
     let level = report["diagnostics"][0]["severity"].clone();
     assert_eq!(level, "warn", "{report}");
-    std::fs::write(
-        project.root.join("rasp.toml"),
-        "[[overrides]]\nfiles = [\"lib/**\"]\nrules = { shellcheck = \"off\" }\n",
-    )
-    .unwrap();
+    std::fs::write(project.root.join("rasp.toml"), LIB_IS_OFF).unwrap();
     let (code, report) = project.lint(&[]);
     assert_eq!(code, Some(0), "{report}");
     assert_eq!(found(&report), [("a.sh", "shellcheck/SC2086")], "{report}");
@@ -191,5 +225,34 @@ fn a_workflow_is_not_clean_when_its_shellcheck_cannot_start() {
         assert_eq!(code, Some(2), "{report}");
         assert_eq!(report["summary"]["complete"], false, "{report}");
         assert_eq!(report["filesChecked"], 0, "{report}");
+        let failed = report["failed"].to_string();
+        assert!(failed.contains("cannot run"), "{report}");
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn a_workflow_is_checked_by_the_shellcheck_that_is_named_from_the_root() {
+    use std::os::unix::fs::PermissionsExt as _;
+    let workflow =
+        "on: push\njobs:\n  a:\n    runs-on: ubuntu-latest\n    steps:\n      - run: a=1\n";
+    let fake = "#!/bin/sh\ncat >/dev/null\necho '[{\"file\":\"-\",\"line\":2,\"endLine\":2,\"column\":1,\"endColumn\":2,\"level\":\"warning\",\"code\":2034,\"message\":\"unused\"}]'\n";
+    let mut project = Project::new(&[
+        (".github/workflows/ci.yml", workflow),
+        ("bin/shellcheck", fake),
+        ("sub/a.txt", "a\n"),
+        (
+            "rasp.toml",
+            "[rules]\nshellcheck = \"off\"\n\"actionlint/shellcheck\" = \"error\"\n",
+        ),
+    ]);
+    let mode = std::fs::Permissions::from_mode(0o755);
+    std::fs::set_permissions(project.root.join("bin/shellcheck"), mode).unwrap();
+    project.from = "sub";
+    for (program, wanted) in [("bin/shellcheck", 1), ("../bin/shellcheck", 2)] {
+        let env = [("RASP_SHELLCHECK", program)];
+        let (code, report) = project.lint_with(&[".."], &env);
+        assert_eq!(code, Some(wanted), "{env:?}: {report}");
+        assert_eq!(report["summary"]["complete"], wanted == 1, "{report}");
     }
 }

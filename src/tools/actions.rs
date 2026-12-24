@@ -1,5 +1,6 @@
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
+use std::process::Command;
 
 use anyhow::{Result, bail};
 use serde::Deserialize;
@@ -73,15 +74,22 @@ struct Finding {
 
 pub(super) const SHELLCHECK_RULE: &str = "actionlint/shellcheck";
 
-fn shellcheck() -> Result<PathBuf> {
+fn shellcheck(root: &Path) -> Result<PathBuf> {
     let binary = shell::SHELLCHECK.binary()?;
-    drop(run_tool(
-        &shell::SHELLCHECK,
-        &["--version".to_owned()],
-        None,
-        None,
-        crate::child::Limits::per_file(1),
-    )?);
+    let binary = if binary.components().nth(1).is_some() {
+        root.join(binary)
+    } else {
+        std::env::split_paths(&std::env::var_os("PATH").unwrap_or_default())
+            .map(|dir| root.join(dir).join(&binary))
+            .find(|path| path.is_file())
+            .unwrap_or(binary)
+    };
+    let binary = std::path::absolute(&binary)?;
+    let limits = crate::child::Limits::per_file(1);
+    drop(
+        crate::child::output(Command::new(&binary).arg("--version"), None, limits)
+            .map_err(|error| crate::child::blame(error, shell::SHELLCHECK.name, &binary))?,
+    );
     Ok(binary)
 }
 
@@ -93,7 +101,7 @@ pub(crate) fn lint(
     let shellcheck = files
         .iter()
         .any(|file| !without_shellcheck.contains(file))
-        .then(shellcheck)
+        .then(|| shellcheck(root))
         .transpose()?;
     let cores = std::thread::available_parallelism().map_or(1, std::num::NonZero::get);
     let rels: Vec<String> = files
