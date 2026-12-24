@@ -939,11 +939,8 @@ impl Tidy<'_> {
         }
         let sources = self.includers.of(self.root, rel);
         own.includers = Some(sources.clone());
-        let Some(first) = sources.first() else {
-            return Ok(own);
-        };
-        own.found.retain(|item| !lacks_definition(item));
-        for source in sources.iter().take(SOURCES_TRIED) {
+        let mut failures = 0;
+        for source in &sources {
             let whole = self.whole(source, rel, flags)?;
             let Some(whole) = whole.whole.get() else {
                 continue;
@@ -952,18 +949,23 @@ impl Tidy<'_> {
                 watched: whole.watched.clone(),
                 reach: whole.reach.clone(),
             });
-            if whole.reads().is_ok() && whole.files.contains(rel) {
-                let lacking = whole.found.iter();
-                let lacking = lacking.filter(|item| item.path == rel && lacks_definition(item));
-                own.found.extend(lacking.cloned());
-                return Ok(own);
+            if whole.reads().is_err() {
+                failures += 1;
+                if failures == SOURCES_TRIED {
+                    break;
+                }
+            } else if whole.files.contains(rel) {
+                own.found.retain(|item| {
+                    !lacks_definition(item)
+                        || whole.found.iter().any(|other| {
+                            (&other.rule, &other.path, other.line)
+                                == (&item.rule, &item.path, item.line)
+                        })
+                });
+                if !own.found.iter().any(lacks_definition) {
+                    break;
+                }
             }
-        }
-        if own.failure.is_none() {
-            own.partial = true;
-            own.failure = Some(format!(
-                "it does not define every function it uses, and {first}, which includes it, cannot be read"
-            ));
         }
         Ok(own)
     }
@@ -1150,7 +1152,7 @@ impl Tidy<'_> {
                 format!("--checks={checks}")
             });
         }
-        if self.no_cuda.load(Ordering::Relaxed) && is_cuda(rel) {
+        if self.without_cuda(request) {
             args.extend(NO_CUDA.map(str::to_owned));
         }
         if let Some(overlay) = self.views.overlay() {
@@ -1203,6 +1205,12 @@ impl Tidy<'_> {
             args.extend(OUTSIDE_HEADER.map(str::to_owned));
         }
         args
+    }
+
+    fn without_cuda(&self, request: Request<'_>) -> bool {
+        request.flags == Flags::Alone
+            && is_cuda(request.rel)
+            && self.no_cuda.load(Ordering::Relaxed)
     }
 
     fn run(&self, request: Request<'_>) -> Result<Run> {
@@ -1280,7 +1288,7 @@ impl Tidy<'_> {
                 continue;
             }
             let mut run = self.read(request, &output, &folders);
-            if self.no_cuda.load(Ordering::Relaxed) && is_cuda(request.rel) {
+            if self.without_cuda(request) {
                 run.watched = None;
             }
             if !learned.many_errors
