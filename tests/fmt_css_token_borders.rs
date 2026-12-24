@@ -200,6 +200,43 @@ fn a_comment_before_a_comma_that_goes_stays() {
 }
 
 #[test]
+fn an_address_with_blanks_keeps_its_dots() {
+    let kept = "a {\n  b: url(img 3.png);\n  c: url(my img 3.50.png) d;\n}\n";
+    for name in ["a.css", "a.scss", "a.less"] {
+        assert_formats(name, kept, kept);
+    }
+}
+
+#[test]
+fn a_percentage_after_a_comment_is_still_taken_away() {
+    let kept = "a {\n  b: 1 /**/ - 5%;\n}\n";
+    assert_formats("a.scss", "a{b:1/**/-5%}", kept);
+    assert_formats("a.less", "a{b:1/**/-5%}", kept);
+    assert_formats("a.scss", "a{b:1 -5%}", "a {\n  b: 1 -5%;\n}\n");
+}
+
+#[test]
+fn a_string_in_a_custom_property_block_stays() {
+    let expected = "a {\n  --b: {\n    c: \"/* d */  e\";\n    f: g;\n  };\n}\n";
+    assert_formats("a.css", "a{--b:{c:\"/* d */  e\";f:g}}", expected);
+}
+
+#[test]
+fn a_line_comment_never_takes_the_end_of_a_declaration() {
+    let expected = "a {\n  --b: {c//\n;d};\n}\n";
+    assert_formats("a.less", "a{--b:{c//\n;d}}", expected);
+    let expected = "a {\n  /* prettier-ignore */\n  b:1 //c\n;\n  d: e;\n}\n";
+    assert_formats("a.scss", "a{/* prettier-ignore */b:1 //c\n;d:e}", expected);
+}
+
+#[test]
+fn a_gap_before_a_class_in_a_prelude_stays() {
+    assert_formats("a.css", "@if a\n.b{}", "@if a .b {\n}\n");
+    assert_formats("a.css", "@include(c.0);", "@include (c.0);\n");
+    assert_formats("a.css", "@mixin a($b ...);", "@mixin a($b...);\n");
+}
+
+#[test]
 fn what_never_closes_is_refused() {
     assert_refused("a.css", "a{r:a(\"\n)}", "unterminated string");
     assert_refused("a.css", "{@r\"\n}", "unterminated string");

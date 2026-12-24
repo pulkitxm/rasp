@@ -54,10 +54,10 @@ pub(super) fn write_less_variable_declaration<'a>(
     let indented = if inline_before_colon {
         let _ = f.context().comments().take_before(value_start);
         let raw = source.slice_range(name_span.end, value_start);
-        write!(f, text(raw.trim_end()));
+        write!(f, text(raw.trim_ascii_end()));
         if let ComponentValue::LessDetachedRuleset(ruleset) = &decl.value {
             // Plain at-rule semantics: props are lowercased, no `;`
-            if last_line_has_inline_comment(raw.trim_end()) {
+            if last_line_has_inline_comment(raw.trim_ascii_end()) {
                 write!(f, hard_line_break());
             } else {
                 write!(f, space());
@@ -65,7 +65,7 @@ pub(super) fn write_less_variable_declaration<'a>(
             write_block(&ruleset.block, f);
             return false;
         }
-        if last_line_has_inline_comment(raw.trim_end()) {
+        if last_line_has_inline_comment(raw.trim_ascii_end()) {
             write!(f, hard_line_break());
         } else {
             write!(f, space());
@@ -208,7 +208,7 @@ pub(super) fn write_less_mixin_call_statement<'a>(
         f.context().comments().take_before(end).last().is_some_and(|comment| comment.inline);
     let name_end = call.callee.span.end;
     write!(f, text(source.slice_range(span.start, name_end)));
-    let args = source.slice_range(name_end, end.max(name_end)).trim_end();
+    let args = source.slice_range(name_end, end.max(name_end)).trim_ascii_end();
     if !args.is_empty() {
         value::write_adjusted_verbatim(args, f);
     }

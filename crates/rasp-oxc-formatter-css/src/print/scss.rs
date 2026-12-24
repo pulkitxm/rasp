@@ -105,6 +105,18 @@ pub(super) fn top_level_value_breaks_hard<'a>(
         .is_some_and(|groups| groups_break_hard(&groups, to_span(value.span()), ctx, f))
 }
 
+pub(super) fn repeats_comma(value: &ComponentValue<'_>) -> bool {
+    let (elements, commas) = match value {
+        ComponentValue::SassList(list) => (list.elements, list.comma_spans),
+        ComponentValue::LessList(list) => (list.elements, list.comma_spans),
+        _ => return false,
+    };
+    commas.is_some_and(|commas| {
+        commas.len() > elements.len()
+            || elements.iter().zip(commas).any(|(el, comma)| comma.start < el.span().start)
+    })
+}
+
 type CommaGroup<'b, 'a> = (&'b [ComponentValue<'a>], Option<u32>);
 
 fn comma_groups<'b, 'a>(value: &'b ComponentValue<'a>) -> Option<Vec<CommaGroup<'b, 'a>>> {
@@ -197,6 +209,10 @@ pub(super) fn write_top_level_value<'a>(
     // `paren_break` only applies to a paren group that IS the whole value,
     // not to parens nested inside lists.
     let list_ctx = ValueContext { paren_break: false, ..ctx };
+    if repeats_comma(value) {
+        value::write_verbatim(to_span(value.span()), f);
+        return;
+    }
     if let Some(groups) = comma_groups(value) {
         let ends_with_comma = groups.last().is_some_and(|(_, comma)| comma.is_some());
         let keep_trailing_comma = ends_with_comma

@@ -896,7 +896,7 @@ fn unreadable_name(source: &[u8], variant: CssVariant) -> Option<(u32, u32)> {
     while let Some(&byte) = source.get(at) {
         let end_of = |open: usize, close: &[u8]| {
             memmem::find(&source[at + open..], close)
-                .map_or(source.len(), |end| at + open + end + close.len())
+                .map_or(at + open, |end| at + open + end + close.len())
         };
         match byte {
             b'\\' => at += 2,
@@ -915,8 +915,11 @@ fn unreadable_name(source: &[u8], variant: CssVariant) -> Option<(u32, u32)> {
             b'u' | b'U' if starts_with(at, b"url(") => {
                 let end = end_of(4, b")");
                 let address = source.get(at + 4..end - 1).unwrap_or_default().trim_ascii();
+                let opens_comment = memmem::find(address, b"/*").is_some();
                 let is_plain = source[end - 1] == b')'
-                    && !address.iter().any(|byte| b"\"'( \t\n".contains(byte));
+                    && !address.iter().any(|byte| b"\"'(".contains(byte))
+                    && (opens_comment || !address.iter().any(u8::is_ascii_whitespace))
+                    && !(less && !in_value && reads_address_as_call(&source[..at]));
                 at = if is_plain { end } else { at + 3 };
             }
             b'.' if slashes(at) => return Some(offsets((at, at + 3))),
@@ -991,6 +994,21 @@ fn unreadable_name(source: &[u8], variant: CssVariant) -> Option<(u32, u32)> {
         }
     }
     candidate.map(|at| offsets((at, at + 2)))
+}
+
+fn reads_address_as_call(before: &[u8]) -> bool {
+    let start = before.iter().rposition(|byte| b";{}".contains(byte)).map_or(0, |at| at + 1);
+    let statement = before[start..].trim_ascii();
+    let is_query = |name: &[u8]| {
+        statement.get(..name.len()).is_some_and(|start| start.eq_ignore_ascii_case(name))
+    };
+    let joins_import = is_query(b"@import")
+        && (statement.iter().any(|&byte| is_quote(byte))
+            || memmem::find(statement, b"url(").is_some());
+    joins_import
+        || is_query(b"@media")
+        || is_query(b"@custom-media")
+        || !statement.iter().any(|b| b"@(".contains(b))
 }
 
 fn offsets((start, end): (usize, usize)) -> (u32, u32) {

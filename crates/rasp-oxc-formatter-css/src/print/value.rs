@@ -222,7 +222,7 @@ pub(super) fn write_less_escaped_str<'a>(
         let source = f.context().source_text();
         let comments = f.context().comments().take_before(str_start);
         if comments.iter().any(|c| c.inline) {
-            write!(f, text(source.slice_range(tilde_end, str_start).trim_start()));
+            write!(f, text(source.slice_range(tilde_end, str_start).trim_ascii_start()));
         } else {
             for comment in comments {
                 write!(f, [text(source.text_for(&comment.span)), space()]);
@@ -384,7 +384,7 @@ pub(super) fn adjust_numbers_and_strings<'a>(
         // Word part `[$@]?[_a-z-￿][\w-￿-]*`; a number
         // glued to it (plus its unit) is left untouched; a hash `#[\w-]+` (`#1e0`) too.
         let word_start =
-            if (b == b'$' || b == b'@') && i + 1 < bytes.len() && is_word_start(bytes[i + 1]) {
+            if (b == b'$' || b == b'@') && i + 1 < bytes.len() && is_word_char(bytes[i + 1]) {
                 Some(i + 1)
             } else if b == b'#' && i + 1 < bytes.len() && is_word_char(bytes[i + 1]) {
                 // A hash token (`#1e0`, a hex color) is a word, never a number: `#1e0` != `#1`
@@ -857,7 +857,7 @@ fn is_word_glued_number(values: &[ComponentValue<'_>], i: usize) -> bool {
         && is_number_or_token(&values[i])
         && (ends_in_word(&values[i - 1])
             || is_number_or_token(&values[i - 1])
-            || matches!(raw_token(&values[i - 1]), Some(Token::Ident(_))))
+            || matches!(raw_token(&values[i - 1]), Some(Token::Ident(_) | Token::Dot(_))))
         && is_glued(values[i - 1].span(), values[i].span())
 }
 
@@ -934,13 +934,29 @@ fn is_glued_minus(
 }
 
 /// The gaps around the `+` that starts a percentage (`$a+50%`), which the parser reads as a sign
-fn plus_percentage_gaps(
+fn percentage_sign_gaps(
     prev: &ComponentValue<'_>,
     curr: &ComponentValue<'_>,
+    ctx: ValueContext<'_>,
     source: SourceText<'_>,
 ) -> Option<(bool, bool)> {
-    let is_plus = matches!(curr, ComponentValue::Percentage(_))
-        && source.text_for(&to_span(curr.span())).starts_with('+');
+    if !matches!(curr, ComponentValue::Percentage(_)) || !(ctx.adds_percentages || ctx.is_less) {
+        return None;
+    }
+    let start = curr.span().start;
+    let is_plus = ctx.adds_percentages && source.text_for(&to_span(curr.span())).starts_with('+');
+    if !is_plus
+        && raw_token(prev).is_none()
+        && !is_comma(prev)
+        && !is_solidus(prev)
+        && is_sign_glued_after_comment(
+            to_span(prev.span()).end,
+            Span::new(start, start + 1),
+            source,
+        )
+    {
+        return Some((true, true));
+    }
     let before = !is_glued(prev.span(), curr.span());
     is_plus.then(|| operator_gaps(prev, "+", curr, before, false, source))
 }
@@ -1983,14 +1999,13 @@ pub(super) fn write_led_comma_group<'a>(
                         write_verbatim(to_span(v.span()), f);
                         continue;
                     }
-                    if ctx.adds_percentages
-                        && run_start + j > 0
+                    if run_start + j > 0
                         && let ComponentValue::Percentage(percentage) = v
                         && let Some((_, true)) =
-                            plus_percentage_gaps(&values[run_start + j - 1], v, source)
+                            percentage_sign_gaps(&values[run_start + j - 1], v, ctx, source)
                     {
                         let raw = source.text_for(&to_span(percentage.value.span));
-                        write!(f, ["+", space()]);
+                        write!(f, [text(&raw[..1]), space()]);
                         write!(f, text(arena_cow_str(&print_css_number(&raw[1..]), f)));
                         write!(f, "%");
                         continue;
@@ -2252,9 +2267,7 @@ fn base_separator(
     let curr = &values[i];
     // `hasEmptyRawBefore(iNextNode)`
     let gap_empty = is_glued(prev.span(), curr.span());
-    if ctx.adds_percentages
-        && let Some((before, _)) = plus_percentage_gaps(prev, curr, source)
-    {
+    if let Some((before, _)) = percentage_sign_gaps(prev, curr, ctx, source) {
         return if before { Separator::Space } else { Separator::Tight };
     }
     if let Some(sep) = slash_separator(values, i, ctx, source, is_solidus) {
@@ -2655,6 +2668,9 @@ pub(super) fn write_component_value<'a>(
         }
         ComponentValue::SassMap(map) => scss::write_sass_map(map, ctx, f),
         ComponentValue::SassList(list) => scss::write_sass_list(list, ctx, f),
+        ComponentValue::SassParenthesizedExpression(paren) if scss::repeats_comma(&paren.expr) => {
+            write_verbatim(to_span(paren.span()), f);
+        }
         ComponentValue::SassParenthesizedExpression(paren) => {
             // `$var: ((a, b), (c, d))` / map item values: one item per line.
             // ONLY a comma-separated list takes this break:
@@ -3375,6 +3391,16 @@ fn write_parenthesized<'a>(
 
 /// Function call: `name(` + args + `)`.
 /// Mirrors `value-func` + `value-paren_group` with parens.
+fn has_loose_address(call: &str, variant: CssVariant) -> bool {
+    let address = call.split_once('(').map_or(call, |(_, address)| address).trim_ascii_start();
+    let is_computed = match variant {
+        CssVariant::Css => false,
+        CssVariant::Scss => address.contains(['$', '+']) || address.contains("#{"),
+        CssVariant::Less => address.contains(['@', '+']),
+    };
+    !is_computed && !address.contains(['"', '\'', '('])
+}
+
 pub(super) fn write_function<'a>(
     func: &Function<'a>,
     ctx: ValueContext<'a>,
@@ -3389,6 +3415,10 @@ pub(super) fn write_function<'a>(
             unclosed(call, f.options().variant).is_some()
         })
     {
+        write_verbatim(to_span(func.span()), f);
+        return;
+    }
+    if func.args.iter().any(|arg| matches!(raw_token(arg), Some(Token::StrTemplate(_)))) {
         write_verbatim(to_span(func.span()), f);
         return;
     }
@@ -3409,6 +3439,16 @@ pub(super) fn write_function<'a>(
     // no break opportunities of their own (Prettier's `isURLFunctionNode`).
     if name_text.eq_ignore_ascii_case("url") {
         write!(f, "(");
+        let source = f.context().source_text();
+        if let [first, .., last] = func.args
+            && has_loose_address(source.text_for(&to_span(func.span())), f.options().variant)
+        {
+            let start = to_span(first.span()).start;
+            write_verbatim(Span::new(start, to_span(last.span()).end), f);
+            flush_trailing_value_comments(func.span().end.saturating_sub(1), f);
+            write!(f, ")");
+            return;
+        }
         // Single plain argument: verbatim (matches the `Url` node path)
         if let [([arg], _)] = groups.as_slice()
             && matches!(
@@ -3426,6 +3466,9 @@ pub(super) fn write_function<'a>(
                     write_group_comma(comma, f);
                     write!(f, " ");
                 }
+            }
+            if func.args.last().is_some_and(is_comma) {
+                write!(f, ",");
             }
             // The comments before the `)` stay inside it
             flush_trailing_value_comments(func.span().end.saturating_sub(1), f);

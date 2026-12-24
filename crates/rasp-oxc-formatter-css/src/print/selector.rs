@@ -713,7 +713,7 @@ fn write_pseudo_class_arg<'a>(
         _ => {
             let span = to_span(kind.span());
             let raw = source.text_for(&span);
-            if !raw.trim().is_empty() {
+            if !raw.trim_ascii().is_empty() {
                 let spaced = if is_nth { space_plus_signs(raw) } else { Cow::Borrowed(raw) };
                 write!(f, text(arena_cow_str(&spaced, f)));
             }
