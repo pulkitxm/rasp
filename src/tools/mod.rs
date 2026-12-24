@@ -39,9 +39,9 @@ pub(crate) use self::golang::GoFormat;
 pub(crate) use self::java::{JavaFormat, JavaLint};
 pub(crate) use self::links::LinksLint;
 pub(crate) use self::shell::ShellFormat;
-pub(crate) use self::sql_config::{
-    SqlConfig, configure_sql, may_choose_sql_dialect, say_sql_dialects,
-};
+#[cfg(feature = "sql")]
+pub(crate) use self::sql_config::may_choose_sql_dialect;
+pub(crate) use self::sql_config::{SqlConfig, configure_sql, say_sql_dialects};
 pub(crate) use self::terraform::TerraformLint;
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
