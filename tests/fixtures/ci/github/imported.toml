@@ -116,7 +116,7 @@ echo "done" >> "$GITHUB_STEP_SUMMARY"
 )
 '''
 
-[tasks.test-all-features-remote]
+[tasks.test-remote]
 description = "Tests on ubuntu-latest"
 source = ".github/workflows/ci.yml#test"
 deps = ["ci-lint", "build"]
@@ -243,7 +243,7 @@ tasks = [
   "build",
   "test-memory",
   "test-disk",
-  "test-all-features-remote",
+  "test-remote",
   "scripts",
   "ci-audit",
   "shared-smoke",

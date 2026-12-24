@@ -8,7 +8,8 @@ export const pageTitles: Record<string, string> = {
   "/docs/languages/": "Supported languages, formatters and linters",
   "/docs/hooks/": "Git hooks from rasp.toml, replacing husky and lefthook",
   "/docs/pipelines/": "Pipelines: cached, parallel tasks with rasp run",
-  "/docs/local-ci/": "Local CI: import your workflows and run them before a push",
+  "/docs/local-ci/":
+    "Local CI: import your workflows and run them before a push",
   "/docs/ci/": "Run rasp in CI with GitHub Actions or GitLab",
   "/docs/monorepos/": "Monorepos: workspaces and affected-only checks",
   "/docs/deadcode/":
