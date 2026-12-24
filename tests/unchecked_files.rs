@@ -343,6 +343,12 @@ fn a_component_with_a_script_that_does_not_parse_is_named() {
             "c.vue",
             "<template>\n  <p style=\"color: {{ red\">{{ size }}</p>\n</template>\n\n<style>\np {\n  color: red;\n}\n</style>\n",
         ),
+        ("f.astro", "<p>x</p>\n<style>\n.a { color: red\n</style>\n"),
+        ("g.astro", "<script>\nconst = ;\n</script>\n"),
+        (
+            "h.astro",
+            "<p style=\"color: {{ red\">{[1].map((x) => <b>{x}</b>)}</p>\n",
+        ),
         ("d.vue", "<style>\n.a { color: red\n</style>\n"),
         (
             "e.vue",
@@ -351,12 +357,12 @@ fn a_component_with_a_script_that_does_not_parse_is_named() {
     ]);
     let output = without_tools(dir.path(), &["fmt", "--check"]);
     let text = shown(&output);
-    for name in ["a.vue", "b.vue", "d.vue"] {
+    for name in ["a.vue", "b.vue", "d.vue", "f.astro", "g.astro"] {
         let note = format!("warning: {name} holds code that does not parse");
         assert!(text.contains(&note), "{text}");
     }
-    for name in ["c.vue", "e.vue"] {
-        assert!(!text.contains(name), "{text}");
+    for name in ["c.vue", "e.vue", "h.astro"] {
+        assert!(!text.contains(&format!("{name} holds")), "{text}");
     }
 }
 

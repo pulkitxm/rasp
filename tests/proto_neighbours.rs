@@ -121,3 +121,20 @@ fn an_import_that_the_build_adds_fails_no_file_that_needs_it() {
         );
     }
 }
+
+#[test]
+fn a_syntax_error_next_to_an_import_that_the_build_adds_is_reported() {
+    let project = tempfile::tempdir().unwrap();
+    let root = project.path();
+    std::fs::create_dir_all(root.join("src/main/proto/x")).unwrap();
+    std::fs::write(root.join("build.gradle"), "").unwrap();
+    let broken = "syntax = \"proto3\";\npackage x;\nimport \"google/api/annotations.proto\";\nmessage Broken { string id = 1 }\n";
+    for (name, text) in [("broken", broken), ("uses", USES)] {
+        std::fs::write(root.join(format!("src/main/proto/x/{name}.proto")), text).unwrap();
+    }
+    let (found, failed) = lint(root, &["."]);
+    assert_eq!(found, ["src/main/proto/x/broken.proto buf/COMPILE"]);
+    assert_eq!(failed.len(), 1, "{failed:?}");
+    let (_, failed) = lint(root, &["src/main/proto/x/uses.proto"]);
+    assert!(failed[0].contains("has an error in line 4"), "{failed:?}");
+}

@@ -367,6 +367,10 @@ fn annotate(dir: &Path, only: &[String], files: usize) -> Result<Outcome<Vec<Ann
         .map(Ok)
 }
 
+fn is_syntax_error(annotation: &Annotation) -> bool {
+    annotation.kind == "COMPILE" && annotation.message.starts_with("unexpected ")
+}
+
 fn broken_files(annotations: &[Annotation]) -> BTreeSet<String> {
     annotations
         .iter()
@@ -486,9 +490,10 @@ fn lint_module(root: &Path, module: &Module, wanted: &[String]) -> Result<Linted
             let errors = annotations
                 .iter()
                 .filter(|found| found.path == cause && found.kind == "COMPILE");
-            let excused =
-                *build_adds_imports && errors.clone().all(|error| error.message == NO_IMPORT);
-            let Some(error) = errors.min_by_key(|error| error.message == NO_IMPORT) else {
+            let excused = *build_adds_imports
+                && errors.clone().any(|error| error.message == NO_IMPORT)
+                && !errors.clone().any(is_syntax_error);
+            let Some(error) = errors.min_by_key(|error| !is_syntax_error(error)) else {
                 continue;
             };
             if excused || !wanted.contains(&needed) {
@@ -518,7 +523,8 @@ fn lint_module(root: &Path, module: &Module, wanted: &[String]) -> Result<Linted
     }
     for annotation in &annotations {
         let path = crate::engine::relative(root, &dir.join(&annotation.path));
-        if !wanted.contains(&path) || unresolved.contains_key(annotation.path.as_str()) {
+        let is_hidden = unresolved.contains_key(annotation.path.as_str());
+        if !wanted.contains(&path) || is_hidden && !is_syntax_error(annotation) {
             continue;
         }
         linted.found.push(Found {

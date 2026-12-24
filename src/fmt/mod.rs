@@ -435,7 +435,7 @@ fn format_or_leave(
                     template::format_html(&name, text, format)
                         .map(|formatted| formatted.unwrap_or_else(leave))
                 }
-                oxc::Language::Html(HtmlishVariant::Vue) => {
+                oxc::Language::Html(HtmlishVariant::Vue | HtmlishVariant::Astro) => {
                     oxc::format_component(options, language, text, &|| kept.set(Kept::Part))
                 }
                 oxc::Language::Markdown => liquid_code::format_markdown(text, format),

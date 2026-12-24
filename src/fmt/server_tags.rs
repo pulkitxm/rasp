@@ -23,7 +23,9 @@ pub(super) fn has(html: &str, is_page: bool) -> bool {
 }
 
 fn is_cms_page(html: &str) -> bool {
-    !html.trim_start().starts_with('<')
+    !html
+        .trim_start_matches(|c: char| c.is_whitespace() || c == '\u{FEFF}')
+        .starts_with('<')
         && html.lines().any(|line| {
             let line = line.trim_end();
             line.len() > 1 && line.bytes().all(|byte| byte == b'=')
@@ -57,6 +59,7 @@ mod tests {
             "<p>50 % endif</p>",
             "<pre>\nTitle\n=====\n</pre>",
             "a == b\n<p>x</p>",
+            "\u{FEFF}<!doctype html>\n<pre>\nTitle\n=====\n</pre>",
         ] {
             assert!(!has(page, true), "{page}");
         }
