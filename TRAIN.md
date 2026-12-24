@@ -1,2 +1,2 @@
 #900 IN
-Progress: merged with main at 9198b0d; fmt, clippy, rasp on itself, unit tests and tests/per_file_config.rs pass; the rest of the suite and the site build are running
+Progress: merged with main at 9198b0d; fmt, clippy, the whole test suite, rasp on itself and the site build pass; the instruction count of CI and the tests without default features are running
