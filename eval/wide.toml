@@ -333,3 +333,15 @@ repo = "infiniflow/ragflow"
 class = "tool failure"
 command = "lint (second run)"
 reason = "its Go code needs the C library office_oxide, which a download script installs, and a header that build.sh puts on the include path, so go vet cannot type check what imports them; rasp names it"
+
+[[known]]
+repo = "netdata/netdata"
+class = "tool failure"
+command = "lint"
+reason = "src/go/plugin/ibm.d needs sql.h, a system header of unixODBC, so go vet cannot type check it where that is not installed; rasp names it and what imports it"
+
+[[known]]
+repo = "netdata/netdata"
+class = "tool failure"
+command = "lint (second run)"
+reason = "src/go/plugin/ibm.d needs sql.h, a system header of unixODBC, so go vet cannot type check it where that is not installed; rasp names it and what imports it"
