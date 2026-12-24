@@ -75,6 +75,14 @@ class BaselineTimeTest(unittest.TestCase):
                 self.assertEqual(gate.compare(root, str(slow), str(fast)), [])
                 with self.assertRaises(subprocess.TimeoutExpired):
                     gate.compare(root, str(fast), str(slow))
+                stuck = Path(root, "stuck")
+                stuck.write_text("#!/bin/sh\nexec sleep 10\n")
+                stuck.chmod(0o755)
+                failures = gate.compare(root, str(stuck), str(fast))
+                self.assertEqual(
+                    [(row["class"], row["command"]) for row in failures],
+                    [("gate error", "last release")],
+                )
         finally:
             sweep.TIMEOUT_S, sweep.GRACE_S = saved
 
@@ -90,12 +98,22 @@ class DetailTest(unittest.TestCase):
         )
 
 
-class ToolsAtFaultTest(unittest.TestCase):
-    def blamed(self, kind, record):
+class AtFaultTest(unittest.TestCase):
+    def fault(self, kind, record):
         failure = {"class": kind, "command": "lint"}
-        return gate.tools_at_fault(
-            {"stability": {"commands": {"lint": record}}}, failure
-        )
+        return gate.at_fault({"stability": {"commands": {"lint": record}}}, failure)
+
+    def blamed(self, kind, record):
+        return self.fault(kind, record).get("tools", [])
+
+    def test_a_failed_run_keeps_the_messages_of_the_tools_at_fault(self):
+        failed = [
+            {"tool": "sqruff", "problem": "fileFailed", "message": "one"},
+            {"tool": "oxlint", "problem": "failed", "message": "two"},
+        ]
+        record = {"tool_failures": failed}
+        self.assertEqual(self.fault("error exit", record)["messages"], ["two"])
+        self.assertEqual(self.fault("tool failure", record)["messages"], ["one", "two"])
 
     def test_high_memory_blames_the_heaviest_program(self):
         heavy = {"heaviest": {"mb": 3000.5, "command": "/cache/bin/shellcheck -- a.sh"}}
@@ -239,6 +257,16 @@ class JudgeTest(unittest.TestCase):
             )
             self.assertEqual(len(verdict["new"]), new, tools)
 
+    def test_a_known_failure_covers_only_the_messages_it_names(self):
+        failed = {"class": "tool failure", "command": "lint", "tools": ["shellcheck"]}
+        entry = {**failed, "repo": "a/a", "says": ["used more than"], "issue": 7}
+        heavy, broken = "shellcheck used more than 4096 MiB", "shellcheck crashed"
+        for messages, new in (([heavy], 0), ([heavy, broken], 1), ([], 1)):
+            verdict = gate.judge(
+                [result("a/a", {**failed, "messages": messages})], [entry], ["a/a"]
+            )
+            self.assertEqual(len(verdict["new"]), new, messages)
+
     def test_a_repo_without_a_result_fails(self):
         verdict = gate.judge([result("a/a")], [], ["a/a", "b/b"])
         self.assertEqual(
@@ -362,6 +390,10 @@ class RunTest(unittest.TestCase):
         for entry in known:
             self.assertIn(entry["repo"], names)
             self.assertIsInstance(entry["issue"], int)
+            limit = {"high memory": "mb", "memory limit": "mb"}
+            limit |= {"tool failure": "says", "error exit": "says"}
+            for key in ("tools", "reason", limit.get(entry["class"], "class")):
+                self.assertTrue(entry.get(key), f"{key} of {entry}")
         keys = [
             tuple(entry.get(key) for key in ("repo", "class", "command", "rule"))
             for entry in known

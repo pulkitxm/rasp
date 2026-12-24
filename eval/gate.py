@@ -82,7 +82,10 @@ def collect(path, rasp, times=1):
 
 
 def compare(path, baseline, candidate):
-    before = collect(path, baseline, BASELINE_TIMES)
+    try:
+        before = collect(path, baseline, BASELINE_TIMES)
+    except ERRORS as error:
+        return [gate_error(error, "last release")]
     after = collect(path, candidate)
     failures = []
     for command in COMPARED:
@@ -117,6 +120,15 @@ def covers_tools(known, failure):
     return bool(at_fault) and at_fault <= set(known["tools"])
 
 
+def covers_messages(known, failure):
+    if "says" not in known:
+        return True
+    messages = failure.get("messages", [])
+    return bool(messages) and all(
+        any(part in message for part in known["says"]) for message in messages
+    )
+
+
 def matches(known, name, failure):
     return (
         known.get("repo", name) == name
@@ -126,6 +138,7 @@ def matches(known, name, failure):
         and failure.get("count", 0) <= known.get("count", math.inf)
         and failure.get("mb", 0) <= known.get("mb", math.inf)
         and covers_tools(known, failure)
+        and covers_messages(known, failure)
     )
 
 
@@ -207,21 +220,22 @@ def detail(result, failure):
     return command.get("stderr_tail", "")[-300:]
 
 
-def tools_at_fault(result, failure):
+def at_fault(result, failure):
     command = result["stability"]["commands"].get(failure["command"], {})
     if failure["class"] in MEMORY and "heaviest" in command:
         heaviest = sweep.program(command["heaviest"]["command"])
-        return sorted({heaviest, *command.get("heavy", {})})
-    if failure["class"] in ("tool failure", "error exit"):
-        return sorted(
-            {
-                str(entry["tool"])
-                for entry in command.get("tool_failures", [])
-                if failure["class"] == "tool failure"
-                or entry.get("problem") != "fileFailed"
-            }
-        )
-    return []
+        return {"tools": sorted({heaviest, *command.get("heavy", {})})}
+    if failure["class"] not in ("tool failure", "error exit"):
+        return {}
+    entries = [
+        entry
+        for entry in command.get("tool_failures", [])
+        if failure["class"] == "tool failure" or entry.get("problem") != "fileFailed"
+    ]
+    return {
+        "tools": sorted({str(entry["tool"]) for entry in entries}),
+        "messages": [str(entry.get("message", "")) for entry in entries],
+    }
 
 
 def peak(result, failure):
@@ -232,10 +246,10 @@ def peak(result, failure):
     return {"mb": max(heaviest, command.get("peak_rss_mb") or 0)}
 
 
-def gate_error(error):
+def gate_error(error, command="gate"):
     return {
         "class": "gate error",
-        "command": "gate",
+        "command": command,
         "detail": f"{type(error).__name__}: {error}"[:300],
     }
 
@@ -248,7 +262,7 @@ def check(repo, baseline):
             {
                 **failure,
                 **peak(result, failure),
-                "tools": tools_at_fault(result, failure),
+                **at_fault(result, failure),
                 "detail": detail(result, failure),
             }
             for failure in result["failures"]
