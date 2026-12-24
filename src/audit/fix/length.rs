@@ -31,6 +31,19 @@ fn is_unit(unit: &str) -> bool {
             .is_some_and(|unit| OF_SCREEN.contains(&unit))
 }
 
+pub(crate) fn closing(text: &str) -> Option<usize> {
+    let mut depth = 0_usize;
+    text.char_indices().find_map(|(at, c)| {
+        match c {
+            '(' => depth += 1,
+            ')' if depth == 0 => return Some(at),
+            ')' => depth -= 1,
+            _ => {}
+        }
+        None
+    })
+}
+
 struct Reader<'a> {
     letters: Chars<'a>,
 }
@@ -84,37 +97,28 @@ impl<'a> Reader<'a> {
         (unit.is_empty() || is_unit(unit)).then_some((size, unit))
     }
 
-    fn skip(&mut self) -> Option<Kind> {
-        let mut depth = 0_usize;
-        for c in self.letters.by_ref() {
-            match c {
-                '(' => depth += 1,
-                ')' if depth == 0 => return Some(Kind::Any),
-                ')' => depth -= 1,
-                _ => {}
-            }
-        }
-        None
+    fn given(&mut self, start: &str) -> Option<Kind> {
+        let inside = self.letters.as_str();
+        let end = closing(inside)?;
+        self.letters = inside.get(end + 1..)?.chars();
+        let inside = inside.get(..end)?;
+        let name = inside.split(',').next()?.trim().strip_prefix(start)?;
+        (!name.is_empty()
+            && !name.starts_with(|c: char| c.is_ascii_digit() && start.is_empty())
+            && name
+                .chars()
+                .all(|c| c.is_alphanumeric() || matches!(c, '-' | '_')))
+        .then_some(Kind::Any)
     }
 
     fn function(&mut self, name: &str, depth: usize) -> Option<Kind> {
         let (least, most) = match name {
-            "env" | "var" => {
-                let inside = self.letters.as_str().trim_start();
-                let named = if name == "var" {
-                    inside
-                        .strip_prefix("--")
-                        .is_some_and(|rest| !rest.starts_with([')', ',', ' ']))
-                } else {
-                    inside.starts_with(|c: char| c.is_ascii_alphabetic())
-                };
-                return named.then(|| self.skip())?;
-            }
+            "env" => return self.given(""),
+            "var" => return self.given("--"),
             "calc" => (1, 1),
             "clamp" => (3, 3),
             "max" | "min" => (1, usize::MAX),
-            "mod" | "rem" => (2, 2),
-            "round" => (1, 2),
+            "mod" | "rem" | "round" => (2, 2),
             _ => return None,
         };
         if name == "round" {
@@ -289,6 +293,10 @@ mod tests {
             "var()",
             "var(x)",
             "var(--)",
+            "var(--a b)",
+            "var(--a!b)",
+            "env(a b)",
+            "round(10px)",
         ] {
             assert!(!is_length(value), "{value}");
         }

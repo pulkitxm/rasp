@@ -82,9 +82,12 @@ pub(super) fn data_key(name: &str) -> String {
 
 fn is_code(address: &str) -> bool {
     address
-        .trim_start_matches(|c: char| c.is_whitespace() || c.is_control())
-        .get(..11)
-        .is_some_and(|start| start.eq_ignore_ascii_case("javascript:"))
+        .chars()
+        .filter(|c| !matches!(c, '\t' | '\n' | '\r'))
+        .skip_while(|c| c.is_whitespace() || c.is_control())
+        .take(11)
+        .map(|c| c.to_ascii_lowercase())
+        .eq("javascript:".chars())
 }
 
 pub(super) fn only_measures(url: &str) -> bool {
@@ -466,8 +469,7 @@ impl Scripts {
                     .collect::<Vec<_>>()
             })
             .collect();
-        if !bindings.is_empty() {
-            found.running = true;
+        if !bindings.is_empty() && (found.running || found.unseen) {
             found.bindings = Some(Rc::new(Script::new(bindings)));
         }
         found.unseen |= found

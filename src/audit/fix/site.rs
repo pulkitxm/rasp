@@ -15,6 +15,7 @@ use super::remedies::spoken;
 use super::scripts::{Memo, Script, Scripts, may_switch, takes_classes};
 use super::sources::{SIZE_LIMIT, may_hold_text, squeeze};
 use super::styles::{reads_attribute, selects_attribute};
+use super::template::Templates;
 use crate::audit::config::StaticConfig;
 use crate::audit::discover::{Folder, html_files, relative};
 use crate::audit::markup::{Kind, kind};
@@ -193,6 +194,7 @@ impl Site {
                 });
             }
         }
+        let templates = OnceCell::new();
         for (index, folder) in folders.iter().enumerate() {
             let pages: Vec<&Page> = site
                 .pages
@@ -227,22 +229,14 @@ impl Site {
                         found_in_texts(root, folders, wanted)
                     });
                     parts = found;
-                    let mut template = None;
-                    if matches!(nature, Nature::Itself(_)) {
-                        let own: Vec<(&PathBuf, &Page)> = site
-                            .pages
-                            .iter()
-                            .filter(|entry| entry.folder == index)
-                            .map(|entry| (&entry.path, &entry.page))
-                            .collect();
-                        let made = super::template::templates_of(root, folders, &own);
-                        if made.len() == own.len() {
-                            template = own.first().and_then(|(path, _)| made.get(*path)).cloned();
-                        }
-                        for (path, template) in made {
-                            _ = parts.entry(path).or_insert(template);
-                        }
-                    }
+                    let template = if matches!(nature, Nature::Itself(_)) {
+                        let templates = templates.get_or_init(|| Templates::of(root, folders));
+                        let own = site.pages.iter().filter(|entry| entry.folder == index);
+                        let own: Vec<_> = own.map(|entry| (&entry.path, &entry.page)).collect();
+                        templates.name(&own, &mut parts)
+                    } else {
+                        None
+                    };
                     match template {
                         Some(template) => (
                             Nature::Built,

@@ -95,30 +95,36 @@ fn runs_an_address(text: &str) -> bool {
     let Some(address) = ADDRESS.get_or_init(|| Regex::new(r#""src":\s*"([^"]*)""#).ok()) else {
         return true;
     };
-    address.captures_iter(text).any(|found| {
-        let at = found.get_match().start();
-        let url = found.get(1).map_or("", |url| url.as_str());
-        let before = text.get(..at).unwrap_or_default();
-        let start = before.rfind(START).map(|start| start + START.len());
-        let kind = start
-            .and_then(|start| before.get(start..)?.split('"').next())
+    text.split(START).enumerate().any(|(at, part)| {
+        let kind = part
+            .split('"')
+            .next()
+            .filter(|_| at > 0)
             .unwrap_or_default();
-        if SHOWN.contains(&kind) || url.is_empty() || super::scripts::only_measures(url) {
+        if SHOWN.contains(&kind) {
             return false;
         }
-        let props = text.get(start.unwrap_or(at)..).unwrap_or_default();
-        let props = props.split(START).next().unwrap_or_default();
-        let shown = Path::new(url.split(['?', '#']).next().unwrap_or_default())
-            .extension()
-            .is_some_and(|extension| {
-                [
-                    "avif", "gif", "jpeg", "jpg", "mp4", "png", "svg", "webm", "webp",
-                ]
+        let described = kind != "script" && part.contains("\"alt\":");
+        !described
+            && address
+                .captures_iter(part)
+                .filter_map(|found| Some(found.get(1)?.as_str()))
+                .filter(|url| !url.is_empty() && !super::scripts::only_measures(url))
+                .any(|url| kind == "script" || !is_media(url))
+    })
+}
+
+fn is_media(url: &str) -> bool {
+    const KNOWN: [&str; 9] = [
+        "avif", "gif", "jpeg", "jpg", "mp4", "png", "svg", "webm", "webp",
+    ];
+    Path::new(url.split(['?', '#']).next().unwrap_or_default())
+        .extension()
+        .is_some_and(|extension| {
+            KNOWN
                 .iter()
                 .any(|known| extension.eq_ignore_ascii_case(known))
-            });
-        kind == "script" || !(shown || props.contains("\"alt\":"))
-    })
+        })
 }
 
 pub(crate) fn read_payload(text: &str) -> Payload {
@@ -126,7 +132,7 @@ pub(crate) fn read_payload(text: &str) -> Payload {
     static CODE: OnceLock<Option<Regex>> = OnceLock::new();
     let code = found_by(
         &CODE,
-        r#"(=>|\bfunction\b|\b(?:document|window|globalThis|self|location)(?:\.\w|\[)|dangerouslySetInnerHTML|"strategy"|"children":\s*"[^"]*[\w$]\([^"\s]*\);?")"#,
+        r#"(=>|\bfunction\s*[\w$]*\s*\(|\b(?:document|window|globalThis|self|location)(?:\.\w|\[)|dangerouslySetInnerHTML|"strategy"|"children":\s*"[^"]*[\w$]\([^"\s]*\);?")"#,
         text,
     );
     let mut files: Vec<String> = found_by(&FILES, r#"(static/[^"\\\s]+\.(?:js|css))"#, text)
@@ -204,6 +210,7 @@ mod tests {
             r#"["$","$L5",null,{"src":"/a.webp?v=1"}]"#,
             r#"["$","script",null,{"src":"https://www.googletagmanager.com/gtag/js?id=1"}]"#,
             r#"["$","p",null,{"children":"A fox (red)"}]"#,
+            r#"["$","p",null,{"children":"The function of a fox"}]"#,
         ] {
             assert!(!read_payload(data).holds_code, "{data}");
         }

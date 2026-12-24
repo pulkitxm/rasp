@@ -7,7 +7,7 @@ use std::sync::Arc;
 use scraper::{ElementRef, Selector};
 
 use super::assets::without_comments;
-use super::length::is_length;
+use super::length::{closing, is_length};
 
 const TRACKED: [&str; 48] = [
     "align-items",
@@ -307,19 +307,6 @@ fn sizes(declaration: &Declaration) -> bool {
             declaration.value.as_str(),
             "auto" | "none" | "initial" | "unset"
         )
-}
-
-fn closing(text: &str) -> Option<usize> {
-    let mut depth = 0_usize;
-    text.char_indices().find_map(|(at, c)| {
-        match c {
-            '(' => depth += 1,
-            ')' if depth == 0 => return Some(at),
-            ')' => depth -= 1,
-            _ => {}
-        }
-        None
-    })
 }
 
 fn without_blocks(body: &str) -> String {
@@ -865,6 +852,7 @@ fn is_odd(part: &str) -> bool {
         "selection",
     ];
     const FILLED: [&str; 4] = ["cue", "highlight", "part", "slotted"];
+    const WITH_STATES: [&str; 2] = ["file-selector-button", "part"];
     const FOLLOW: [&str; 5] = ["active", "focus", "focus-visible", "focus-within", "hover"];
     let bytes = part.as_bytes();
     let starts_name = |at: usize| {
@@ -912,7 +900,11 @@ fn is_odd(part: &str) -> bool {
                     .and_then(|inside| Some((inside, closing(inside)?)));
                 let known = if let Some((inside, end)) = filled {
                     after = inside.get(end + 1..).unwrap_or_default();
-                    double && end > 0 && FILLED.contains(&name.as_str())
+                    double
+                        && FILLED.contains(&name.as_str())
+                        && inside.get(..end).is_some_and(|inside| {
+                            is_a_name(inside, if name == "part" { " -_" } else { "-_" })
+                        })
                 } else {
                     LEGACY.contains(&name.as_str()) || PLAIN.contains(&name.as_str())
                 };
@@ -920,15 +912,24 @@ fn is_odd(part: &str) -> bool {
                 return !known
                     || depth > 0
                     || !(states.is_empty()
-                        || states.strip_prefix(':').is_some_and(|states| {
-                            states.split(':').all(|state| FOLLOW.contains(&state))
-                        }));
+                        || WITH_STATES.contains(&name.as_str())
+                            && states.strip_prefix(':').is_some_and(|states| {
+                                states.split(':').all(|state| FOLLOW.contains(&state))
+                            }));
             }
             _ => {}
         }
         at += 1;
     }
     false
+}
+
+fn is_a_name(text: &str, marks: &str) -> bool {
+    text.trim()
+        .starts_with(|c: char| c.is_ascii_alphabetic() || c == '-' || c == '_')
+        && text
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || marks.contains(c))
 }
 
 fn first_name(text: &str) -> (&str, &str) {
@@ -1389,6 +1390,10 @@ mod tests {
             "b::after:hover:foo,.r",
             "b:not(:hover..x),.r",
             "b:not(i::before),.r",
+            "a::before:hover,.r",
+            "::placeholder:hover,.r",
+            "b::part(1),.r",
+            "b::slotted(b c),.r",
             ".5x,.r",
             "a:,.r",
         ] {
@@ -1398,7 +1403,8 @@ mod tests {
             ".r::before,.r",
             ".r::part(x)",
             "a:hover,.r",
-            "a:before:hover,.r::after",
+            "a:hover::before,.r::after",
+            "b::part(x y):hover,.r",
         ] {
             assert!(!may_be_dropped(selector), "{selector}");
         }

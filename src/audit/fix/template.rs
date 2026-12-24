@@ -19,6 +19,12 @@ fn fixed(tag: &Tag) -> impl Iterator<Item = (&str, &str)> {
     })
 }
 
+struct Part {
+    tag: Tag,
+    words: Vec<String>,
+    of_head: bool,
+}
+
 fn word(tag: &str, name: &str, value: &str) -> String {
     format!(
         "{}\0{}\0{}",
@@ -50,13 +56,13 @@ impl Known {
         Self { words, elements }
     }
 
-    fn has(&self, tag: &Tag) -> bool {
-        fixed(tag).all(|(name, value)| self.words.contains(&word(&tag.name, name, value)))
+    fn has(&self, part: &Part) -> bool {
+        part.words.iter().all(|word| self.words.contains(word))
     }
 
-    fn is_explained_by(&self, tags: &[Tag]) -> bool {
+    fn is_explained_by(&self, parts: &[Part]) -> bool {
         self.elements.iter().all(|(name, attrs)| {
-            tags.iter().any(|tag| {
+            parts.iter().any(|Part { tag, .. }| {
                 tag.name.eq_ignore_ascii_case(name)
                     && attrs.iter().all(|(name, value)| {
                         tag.attrs.iter().any(|attr| {
@@ -73,7 +79,7 @@ impl Known {
     }
 }
 
-fn telling(source: &str) -> Vec<Tag> {
+fn telling(source: &str) -> Vec<Part> {
     let whole = source.to_ascii_lowercase().contains("<html");
     if !whole || !PLACES.iter().any(|place| source.contains(place)) {
         return Vec::new();
@@ -83,54 +89,79 @@ fn telling(source: &str) -> Vec<Tag> {
         .filter(|tag| {
             !tag.conditional && !COMMON.contains(&tag.name.as_str()) && fixed(tag).next().is_some()
         })
+        .map(|tag| Part {
+            words: fixed(&tag)
+                .map(|(name, value)| word(&tag.name, name, value))
+                .collect(),
+            of_head: HEAD.contains(&tag.name.as_str()),
+            tag,
+        })
         .collect()
 }
 
-fn makes(tags: &[Tag], page: &Known) -> bool {
-    let body = || tags.iter().filter(|tag| !HEAD.contains(&tag.name.as_str()));
-    let shared = body().filter(|tag| page.has(tag)).count();
+fn makes(parts: &[Part], page: &Known) -> bool {
+    let body = || parts.iter().filter(|part| !part.of_head);
+    let shared = body().filter(|part| page.has(part)).count();
     (shared >= ENOUGH && shared * 2 >= body().count())
-        || (shared > 0 && tags.iter().all(|tag| page.has(tag)) && page.is_explained_by(tags))
+        || (shared > 0 && parts.iter().all(|part| page.has(part)) && page.is_explained_by(parts))
 }
 
-pub(crate) fn templates_of(
-    root: &Path,
-    folders: &[Folder],
-    pages: &[(&PathBuf, &Page)],
-) -> BTreeMap<PathBuf, String> {
-    let mut paths: Vec<PathBuf> = crate::engine::walk(&[root.to_path_buf()], false)
-        .into_iter()
-        .filter(|entry| !entry.is_dir)
-        .map(|entry| entry.path)
-        .filter(|path| !folders.iter().any(|folder| path.starts_with(&folder.dir)))
-        .filter(|path| {
-            let shown = relative(path, root);
-            let php = Path::new(&shown)
-                .extension()
-                .is_some_and(|extension| extension.eq_ignore_ascii_case("php"));
-            php || Dialect::detect(&shown) == Some(Dialect::Template)
-        })
-        .collect();
-    paths.sort();
-    let templates: Vec<(String, Vec<Tag>)> = paths
-        .into_iter()
-        .filter(|path| std::fs::metadata(path).is_ok_and(|about| about.len() <= SIZE_LIMIT))
-        .filter_map(|path| {
-            let tags = telling(&String::from_utf8_lossy(&std::fs::read(&path).ok()?));
-            (!tags.is_empty()).then(|| (relative(&path, root), tags))
-        })
-        .collect();
-    if templates.is_empty() {
-        return BTreeMap::new();
+pub(crate) struct Templates(Vec<(String, Vec<Part>)>);
+
+impl Templates {
+    pub(crate) fn of(root: &Path, folders: &[Folder]) -> Self {
+        let mut paths: Vec<PathBuf> = crate::engine::walk(&[root.to_path_buf()], false)
+            .into_iter()
+            .filter(|entry| !entry.is_dir)
+            .map(|entry| entry.path)
+            .filter(|path| !folders.iter().any(|folder| path.starts_with(&folder.dir)))
+            .filter(|path| {
+                let shown = relative(path, root);
+                let php = Path::new(&shown)
+                    .extension()
+                    .is_some_and(|extension| extension.eq_ignore_ascii_case("php"));
+                php || Dialect::detect(&shown) == Some(Dialect::Template)
+            })
+            .collect();
+        paths.sort();
+        let found = paths
+            .into_iter()
+            .filter(|path| std::fs::metadata(path).is_ok_and(|about| about.len() <= SIZE_LIMIT))
+            .filter_map(|path| {
+                let parts = telling(&String::from_utf8_lossy(&std::fs::read(&path).ok()?));
+                (!parts.is_empty()).then(|| (relative(&path, root), parts))
+            })
+            .collect();
+        Self(found)
     }
-    pages
-        .iter()
-        .filter_map(|(path, page)| {
-            let known = Known::of(page);
-            let (template, _) = templates.iter().find(|(_, tags)| makes(tags, &known))?;
-            Some(((*path).clone(), template.clone()))
-        })
-        .collect()
+
+    pub(crate) fn name(
+        &self,
+        pages: &[(&PathBuf, &Page)],
+        parts: &mut BTreeMap<PathBuf, String>,
+    ) -> Option<String> {
+        let made: Vec<(&PathBuf, &String)> = pages
+            .iter()
+            .filter_map(|(path, page)| Some((*path, self.maker_of(page)?)))
+            .collect();
+        for (path, template) in &made {
+            _ = parts
+                .entry((*path).clone())
+                .or_insert_with(|| (*template).clone());
+        }
+        made.first()
+            .filter(|_| made.len() == pages.len())
+            .map(|(_, template)| (*template).clone())
+    }
+
+    fn maker_of(&self, page: &Page) -> Option<&String> {
+        if self.0.is_empty() {
+            return None;
+        }
+        let known = Known::of(page);
+        let (template, _) = self.0.iter().find(|(_, parts)| makes(parts, &known))?;
+        Some(template)
+    }
 }
 
 #[cfg(test)]

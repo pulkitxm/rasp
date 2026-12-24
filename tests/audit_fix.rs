@@ -4635,6 +4635,25 @@ fn styles_that_browsers_ignore_do_not_make_a_size_safe() {
 }
 
 #[test]
+fn data_on_a_page_without_scripts_is_not_a_script() {
+    let head =
+        "<style>.r{display:flex;align-items:center;}img{max-width:100%;height:auto;}</style>\n";
+    let body = "<div class=\"r\" data-astro-cid-abc=\"\"><img src=\"a.png\" alt=\"x\"></div>";
+    for (script, safe) in [("", true), ("<script>run()</script>", false)] {
+        let dir = project(&[("site/index.html", &whole(head, &format!("{body}{script}")))]);
+        write(dir.path(), "site/a.png", png(300, 200));
+        track(dir.path());
+        let output = rasp(dir.path(), &["site", "--static-only", "--fix"], &[]);
+        assert_eq!(
+            read(dir.path(), "site/index.html").contains("width=\"300\""),
+            safe,
+            "{script}: {}",
+            said(&output)
+        );
+    }
+}
+
+#[test]
 fn styles_that_leave_the_image_alone_keep_a_size_safe() {
     let auto = "<style>img{height:auto;}</style>\n";
     let small = "<style>.p{width:200px;}</style>\n";
