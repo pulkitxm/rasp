@@ -584,8 +584,7 @@ def probe(tool, cmd, cwd, env=None, fresh=()):
             proc = subprocess.run(
                 [
                     "/usr/bin/time",
-                    "-f",
-                    "%M",
+                    *(["-l"] if sys.platform == "darwin" else ["-f", "%M"]),
                     "-o",
                     out.name,
                     "timeout",
@@ -601,11 +600,16 @@ def probe(tool, cmd, cwd, env=None, fresh=()):
         finally:
             elapsed = time.perf_counter() - start
         lines = [
-            line
+            line.split()[0]
             for line in Path(out.name).read_text().splitlines()
             if line.strip().isdigit()
+            or line.strip().endswith("maximum resident set size")
         ]
-        rss_kb = int(lines[-1]) if lines else None
+        rss_kb = (
+            int(lines[-1]) // (1024 if sys.platform == "darwin" else 1)
+            if lines
+            else None
+        )
         stdout.seek(0)
         stderr.seek(0)
         output = stdout.read().decode(errors="replace")
@@ -1516,15 +1520,22 @@ def pinned_versions():
 
 
 def environment():
-    cpu = next(
-        (
-            line.split(":", 1)[1].strip()
-            for line in Path("/proc/cpuinfo").read_text().splitlines()
-            if line.startswith("model name")
-        ),
-        "unknown",
-    )
-    mem = int(Path("/proc/meminfo").read_text().split()[1]) // 1024 // 1024
+    if sys.platform == "darwin":
+        cpu = sh(
+            ["sysctl", "-n", "machdep.cpu.brand_string"], check=False
+        ).stdout.strip()
+        mem = int(sh(["sysctl", "-n", "hw.memsize"], check=False).stdout.strip() or 0)
+        cpu, mem = cpu or "unknown", mem // 1024**3
+    else:
+        cpu = next(
+            (
+                line.split(":", 1)[1].strip()
+                for line in Path("/proc/cpuinfo").read_text().splitlines()
+                if line.startswith("model name")
+            ),
+            "unknown",
+        )
+        mem = int(Path("/proc/meminfo").read_text().split()[1]) // 1024 // 1024
     rasp_version = sh([rasp_binary(), "--version"], check=False).stdout.strip()
     return {
         "cpu": cpu,

@@ -197,6 +197,23 @@ pub(crate) fn missing_headers(
     ))
 }
 
+fn unreadable_config(root: &Path, stderr: &str) -> Option<String> {
+    let config = stderr
+        .lines()
+        .find_map(|line| line.strip_prefix("Error parsing "))?
+        .rsplit_once(": ")?
+        .0;
+    let detail = stderr
+        .lines()
+        .filter_map(|line| line.strip_prefix(config))
+        .find_map(|rest| rest.split_once("error: "))
+        .map_or("it is not a valid configuration", |(_, message)| {
+            message.trim()
+        });
+    let shown = crate::engine::relative(root, Path::new(config));
+    Some(format!("{shown} could not be read: {detail}"))
+}
+
 fn has_config(folder: &Path) -> bool {
     folder
         .ancestors()
@@ -667,6 +684,17 @@ fn tidy(root: &Path, rel: &str, base: &[String], tail: &[String], extra: &[Strin
     };
     let stdout = String::from_utf8_lossy(&output.stdout);
     let stderr = String::from_utf8_lossy(&output.stderr).into_owned();
+    if let Some(reason) = unreadable_config(root, &stderr) {
+        return Ok(Run {
+            found: Vec::new(),
+            stderr,
+            failure: Some(reason),
+            refused: false,
+            missing: Vec::new(),
+            errors: HashSet::new(),
+            compile_errors: 0,
+        });
+    }
     let mut found = Vec::new();
     let mut errors = HashSet::new();
     for line in stdout.lines() {

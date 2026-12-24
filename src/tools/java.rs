@@ -385,11 +385,27 @@ fn format_styled(path: &Path, text: &str, options: &JavaFormat) -> Result<String
     if !output.status.success() {
         bail!(
             "{}",
-            super::message::message(&String::from_utf8_lossy(&output.stderr))
-                .replace("<stdin>", &path.display().to_string())
+            named(
+                &String::from_utf8_lossy(&output.stderr),
+                &path.display().to_string()
+            )
         );
     }
     Ok(String::from_utf8(output.stdout)?)
+}
+
+fn named(told: &str, path: &str) -> String {
+    placed(&super::message::message(told), path)
+}
+
+fn placed(message: &str, path: &str) -> String {
+    message
+        .split_inclusive('\n')
+        .map(|line| {
+            line.strip_prefix("<stdin>:")
+                .map_or_else(|| line.to_owned(), |rest| format!("{path}:{rest}"))
+        })
+        .collect()
 }
 
 pub(crate) fn format_all(
@@ -426,10 +442,9 @@ fn format_range(
     range: std::ops::Range<usize>,
 ) -> Result<Vec<Result<String>>> {
     let files = files.get(range.clone()).unwrap_or_default();
-    let paths: Vec<&Path> = files.iter().map(|(path, _)| *path).collect();
     let relative = mirror.relative.get(range.clone()).unwrap_or_default();
     let targets = mirror.targets.get(range).unwrap_or_default();
-    let Some(mut errors) = format_chunk(options, &mirror.cwd(), relative, &paths)? else {
+    let Some(mut errors) = format_chunk(options, &mirror.cwd(), relative)? else {
         return Ok(files
             .iter()
             .map(|(path, text)| format_styled(path, text, options))
@@ -437,11 +452,13 @@ fn format_range(
     };
     Ok(targets
         .iter()
+        .zip(files)
         .enumerate()
-        .map(|(at, target)| {
-            errors
-                .remove(&at)
-                .map_or_else(|| mirror.read(target), |message| Err(anyhow!("{message}")))
+        .map(|(at, (target, (path, _)))| {
+            errors.remove(&at).map_or_else(
+                || mirror.read(target),
+                |told| Err(anyhow!("{}", named(&told, &path.display().to_string()))),
+            )
         })
         .collect())
 }
@@ -450,7 +467,6 @@ fn format_chunk(
     options: &JavaFormat,
     cwd: &Path,
     relative: &[String],
-    paths: &[&Path],
 ) -> Result<Option<HashMap<usize, String>>> {
     let mut args = format_flags(options);
     args.push("--replace".to_owned());
@@ -468,11 +484,10 @@ fn format_chunk(
     Ok(attribute(
         &String::from_utf8_lossy(&output.stderr),
         relative,
-        paths,
     ))
 }
 
-fn attribute(stderr: &str, relative: &[String], paths: &[&Path]) -> Option<HashMap<usize, String>> {
+fn attribute(stderr: &str, relative: &[String]) -> Option<HashMap<usize, String>> {
     let index: HashMap<&str, usize> = relative
         .iter()
         .enumerate()
@@ -485,7 +500,7 @@ fn attribute(stderr: &str, relative: &[String], paths: &[&Path]) -> Option<HashM
             .split_once(':')
             .and_then(|(file, rest)| Some((*index.get(file)?, rest)));
         let (at, text) = match (owner, current) {
-            (Some((at, rest)), _) => (at, format!("{}:{rest}", paths.get(at)?.display())),
+            (Some((at, rest)), _) => (at, format!("<stdin>:{rest}")),
             (None, Some(at)) => (at, line.to_owned()),
             (None, None) if line.trim().is_empty() => continue,
             (None, None) => return None,
@@ -996,39 +1011,58 @@ mod tests {
     }
 
     #[test]
+    fn a_long_path_does_not_push_the_reason_out() {
+        let path = format!("/repo/{}/A.java", "directory/".repeat(60));
+        assert_eq!(
+            super::named(
+                "<stdin>:1:19: error: illegal start of expression\nclass A { int x = ; }\n",
+                &path
+            ),
+            format!("{path}:1:19: error: illegal start of expression")
+        );
+    }
+
+    #[test]
+    fn a_quoted_stdin_is_not_the_name_of_the_file() {
+        let told = "<stdin>:2:27: error: illegal start of expression\r\n  String s = \"<stdin>\" + ;\r\n<stdin>:4:2: error: reached end of file while parsing";
+        let path = "/repo/A.java";
+        assert_eq!(
+            super::placed(told, path),
+            "/repo/A.java:2:27: error: illegal start of expression\r\n  String s = \"<stdin>\" + ;\r\n/repo/A.java:4:2: error: reached end of file while parsing"
+        );
+    }
+
+    #[test]
     fn batch_errors_are_attributed_to_their_files() {
         let relative = [
             "a/Two.java".to_owned(),
             "a/b/Bad.java".to_owned(),
             "a/Good.java".to_owned(),
         ];
-        let two = Path::new("/repo/a/Two.java");
-        let bad = Path::new("/repo/a/b/Bad.java");
-        let good = Path::new("/repo/a/Good.java");
         let stderr = "a/Two.java:1:33: error: ';' expected\nclass Two { int y = 2 }\n                     ^\na/b/Bad.java:2:11: error: illegal start of expression\n  int x = ;\n          ^\na/b/Bad.java:4:2: error: reached end of file while parsing\n}\n ^\n";
-        let errors = attribute(stderr, &relative, &[two, bad, good]).unwrap();
+        let errors = attribute(stderr, &relative).unwrap();
         assert_eq!(errors.len(), 2);
         assert_eq!(
             errors.get(&0).map(String::as_str),
             Some(
-                "/repo/a/Two.java:1:33: error: ';' expected\nclass Two { int y = 2 }\n                     ^"
+                "<stdin>:1:33: error: ';' expected\nclass Two { int y = 2 }\n                     ^"
             )
         );
         assert_eq!(
             errors.get(&1).map(String::as_str),
             Some(
-                "/repo/a/b/Bad.java:2:11: error: illegal start of expression\n  int x = ;\n          ^\n/repo/a/b/Bad.java:4:2: error: reached end of file while parsing\n}\n ^"
+                "<stdin>:2:11: error: illegal start of expression\n  int x = ;\n          ^\n<stdin>:4:2: error: reached end of file while parsing\n}\n ^"
             )
         );
         let windows = stderr.replace('\n', "\r\n");
-        let errors = attribute(&windows, &relative, &[two, bad, good]).unwrap();
+        let errors = attribute(&windows, &relative).unwrap();
         assert_eq!(
             errors.get(&0).map(String::as_str),
             Some(
-                "/repo/a/Two.java:1:33: error: ';' expected\r\nclass Two { int y = 2 }\r\n                     ^"
+                "<stdin>:1:33: error: ';' expected\r\nclass Two { int y = 2 }\r\n                     ^"
             )
         );
-        assert!(attribute("Exception in thread main\n", &relative, &[two, bad, good]).is_none());
-        assert!(attribute("", &relative, &[two, bad, good]).is_none());
+        assert!(attribute("Exception in thread main\n", &relative).is_none());
+        assert!(attribute("", &relative).is_none());
     }
 }
