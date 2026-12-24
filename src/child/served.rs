@@ -79,6 +79,12 @@ impl Question {
     }
 }
 
+impl Drop for Question {
+    fn drop(&mut self) {
+        drop(lock(&WATCHED).remove(&self.number));
+    }
+}
+
 const TIME_TO_START: Duration = Duration::from_secs(60);
 const ROOM_TO_START: u64 = 1024;
 

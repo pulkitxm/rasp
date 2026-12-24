@@ -67,15 +67,37 @@ pub(super) enum Work {
 }
 
 #[derive(Debug, Serialize, Deserialize)]
-pub(super) struct Files(Vec<Vec<native::Unit>>);
+enum Name {
+    Text(String),
+    Units(Vec<native::Unit>),
+}
+
+impl Name {
+    fn of(path: &Path) -> Self {
+        path.to_str().map_or_else(
+            || Self::Units(native::units(path)),
+            |text| Self::Text(text.to_owned()),
+        )
+    }
+
+    fn path(&self) -> PathBuf {
+        match self {
+            Self::Text(text) => text.into(),
+            Self::Units(units) => native::path(units.clone()),
+        }
+    }
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+pub(super) struct Files(Vec<Name>);
 
 impl Files {
     pub(super) fn new(files: &[&Path]) -> Self {
-        Self(files.iter().map(|file| native::units(file)).collect())
+        Self(files.iter().map(|file| Name::of(file)).collect())
     }
 
     pub(super) fn paths(&self) -> Vec<PathBuf> {
-        self.0.iter().cloned().map(native::path).collect()
+        self.0.iter().map(Name::path).collect()
     }
 }
 
@@ -89,7 +111,7 @@ pub(super) enum Verdict {
 #[derive(Debug, Serialize, Deserialize)]
 pub(super) struct Request {
     pub(super) work: Work,
-    path: Vec<native::Unit>,
+    path: Name,
     pub(super) text: String,
 }
 
@@ -97,13 +119,13 @@ impl Request {
     pub(super) fn to_warm(&self) -> Self {
         Self {
             work: Work::Warm,
-            path: self.path.clone(),
+            path: Name::of(&self.path()),
             text: String::new(),
         }
     }
 
     pub(super) fn path(&self) -> PathBuf {
-        native::path(self.path.clone())
+        self.path.path()
     }
 }
 
@@ -163,7 +185,7 @@ pub(super) fn run(work: Work, path: &Path, text: &str) -> Reply {
     };
     let request = Request {
         work,
-        path: native::units(path),
+        path: Name::of(path),
         text: text.to_owned(),
     };
     if cfg!(test) {
