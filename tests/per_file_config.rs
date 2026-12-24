@@ -863,18 +863,27 @@ fn a_pattern_that_starts_with_a_dot_stays_in_the_folder_of_its_config() {
 }
 
 #[test]
-fn a_folder_name_in_exclude_covers_what_is_inside_it() {
-    let repo = Repo::new(&[
-        (
-            "rasp.toml",
-            "[files]\nexclude = [\"legacy\"]\n[rules]\ntodo-comments = \"error\"\n",
-        ),
-        ("legacy/a.ts", TODO),
-        ("web/legacy/b.ts", TODO),
-        ("web/b.ts", TODO),
-    ]);
-    let found = repo.findings("", &["--rule", "todo-comments"]);
-    assert_eq!(found, BTreeSet::from([todo("web/b.ts", "error")]));
+fn a_config_is_read_unless_an_exclude_covers_the_config_itself() {
+    for (pattern, severity) in [("legacy", Some("warn")), ("old/legacy", None)] {
+        let repo = Repo::new(&[
+            (
+                "rasp.toml",
+                &format!(
+                    "[files]\nexclude = [\"{pattern}\"]\n[rules]\ntodo-comments = \"error\"\n"
+                ),
+            ),
+            (
+                "old/legacy/rasp.toml",
+                "[rules]\ntodo-comments = \"warn\"\n",
+            ),
+            ("old/legacy/a.ts", TODO),
+            ("web/b.ts", TODO),
+        ]);
+        let mut want = BTreeSet::from([todo("web/b.ts", "error")]);
+        want.extend(severity.map(|severity| todo("old/legacy/a.ts", severity)));
+        let found = repo.findings("", &["--rule", "todo-comments"]);
+        assert_eq!(found, want, "{pattern}");
+    }
 }
 
 #[test]
@@ -1065,7 +1074,7 @@ fn a_linter_takes_its_config_from_the_nearest_folder_from_any_directory() {
             .collect::<Vec<_>>()
     };
     let found = |path: &str, severity: &str| (path.to_owned(), severity.to_owned());
-    let inherits = found("inherits/main.tf", "warning");
+    let inherits = found("inherits/main.tf", "warn");
     let alone = found("alone/main.tf", "error");
     assert_eq!(lint(""), [alone.clone(), inherits.clone()]);
     assert_eq!(lint("inherits"), [inherits]);

@@ -605,14 +605,7 @@ impl Tree {
     }
 
     fn skips(&self, dir: &Path, file: &Path, above: Option<&Home>) -> bool {
-        self.beside_or_inside(dir)
-            && above.is_some_and(|home| {
-                home.excludes(file)
-                    || dir
-                        .ancestors()
-                        .take_while(|folder| self.beside_or_inside(folder))
-                        .any(|folder| home.excludes(folder))
-            })
+        self.beside_or_inside(dir) && above.is_some_and(|home| home.excludes(file))
     }
 
     fn layered(dir: &Path, top: &Path, file: PathBuf, above: Option<&Home>) -> Result<Home> {
@@ -645,33 +638,34 @@ impl Tree {
     }
 
     fn grouped(&self, files: Vec<PathBuf>, exclude: bool) -> Result<Vec<Group>> {
-        let mut dirs: Vec<&Path> = files.iter().filter_map(|file| file.parent()).collect();
-        dirs.dedup_by(|next, dir| next.as_os_str() == dir.as_os_str());
-        self.prepare(&dirs);
+        let runs: Vec<&[PathBuf]> = files
+            .chunk_by(|a, b| a.parent().map(Path::as_os_str) == b.parent().map(Path::as_os_str))
+            .collect();
+        let homes: Vec<(usize, Result<Arc<Home>>)> = runs
+            .par_iter()
+            .map(|run| {
+                let dir = run.first().and_then(|file| file.parent());
+                (run.len(), self.home(dir.unwrap_or(&self.root)))
+            })
+            .collect();
         let mut groups: Vec<Group> = Vec::new();
-        let mut last: Option<(PathBuf, Arc<Home>)> = None;
-        for file in files {
-            let dir = file.parent().unwrap_or(&self.root);
-            let home = match &last {
-                Some((seen, home)) if seen.as_os_str() == dir.as_os_str() => Arc::clone(home),
-                _ => {
-                    let home = self.home(dir)?;
-                    last = Some((dir.to_path_buf(), Arc::clone(&home)));
-                    home
-                }
-            };
-            if exclude && home.excludes(&file) {
+        let mut files = files.into_iter();
+        for (count, home) in homes {
+            let home = home?;
+            let kept: Vec<PathBuf> = files
+                .by_ref()
+                .take(count)
+                .filter(|file| !exclude || !home.excludes(file))
+                .collect();
+            if kept.is_empty() {
                 continue;
             }
             match groups
                 .iter_mut()
                 .find(|group| Arc::ptr_eq(&group.home, &home))
             {
-                Some(group) => group.files.push(file),
-                None => groups.push(Group {
-                    home,
-                    files: vec![file],
-                }),
+                Some(group) => group.files.extend(kept),
+                None => groups.push(Group { home, files: kept }),
             }
         }
         Ok(groups)
@@ -994,7 +988,7 @@ pub(crate) fn exclude_globs(pattern: &str) -> Vec<String> {
     } else {
         format!("**/{pattern}")
     };
-    if pattern.replace("[*]", "").contains('*') {
+    if normalized.replace("[*]", "").contains('*') {
         vec![normalized]
     } else {
         let below = format!("{normalized}/**");
