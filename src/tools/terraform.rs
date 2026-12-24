@@ -1,5 +1,7 @@
 use std::collections::{BTreeSet, HashSet};
 use std::path::{Path, PathBuf};
+use std::sync::OnceLock;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use anyhow::{Result, anyhow, bail};
 use rayon::prelude::*;
@@ -8,6 +10,7 @@ use serde::Deserialize;
 use super::lint_cache::Linted;
 use super::managed::{Archive, Asset, Tool};
 use super::{FileFailure, Found, run_tool};
+use crate::child::Stopped;
 #[derive(Debug, Clone, Default, serde::Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct TerraformLint {
@@ -239,16 +242,30 @@ impl Problem {
     }
 }
 
-fn failed_dir(message: &str) -> Option<&str> {
-    message
-        .strip_prefix("Failed to run in ")?
-        .split_once(';')
-        .map(|(dir, _)| dir)
+fn is_recursed(root: &Path, dir: &str) -> bool {
+    if dir.split('/').any(|part| part.starts_with('.')) {
+        return false;
+    }
+    std::fs::read_dir(root.join(dir)).map_or(true, |entries| {
+        entries.filter_map(std::io::Result::ok).any(|entry| {
+            let name = entry.file_name().to_string_lossy().into_owned();
+            let terraform = Path::new(&name)
+                .extension()
+                .is_some_and(|extension| extension == "tf");
+            !name.starts_with('.')
+                && (terraform || name.ends_with(".tf.json"))
+                && !entry.file_type().is_ok_and(|kind| kind.is_dir())
+        })
+    })
 }
 
-fn report(root: &Path, config: Option<&Path>, dir: Option<&str>, files: usize) -> Result<Report> {
-    let mut args = vec!["--format=json".to_owned(), "--force".to_owned()];
-    args.push(dir.map_or_else(|| "--recursive".to_owned(), |dir| format!("--chdir={dir}")));
+fn report(root: &Path, config: Option<&Path>, dir: &str, files: usize) -> Result<Report> {
+    let dir = if dir.is_empty() { "." } else { dir };
+    let mut args = vec![
+        "--format=json".to_owned(),
+        "--force".to_owned(),
+        format!("--chdir={dir}"),
+    ];
     if let Some(config) = config {
         args.push(format!("--config={}", config.display()));
     }
@@ -259,10 +276,8 @@ fn report(root: &Path, config: Option<&Path>, dir: Option<&str>, files: usize) -
         Some(root),
         crate::child::Limits::per_file(files),
     )?;
-    serde_json::from_slice(&output.stdout).map_err(|_| {
-        let place = dir.map_or_else(String::new, |dir| format!(" in {dir}"));
-        anyhow!("tflint failed{place}: {}", super::reason(&output))
-    })
+    serde_json::from_slice(&output.stdout)
+        .map_err(|_| anyhow!("tflint failed in {dir}: {}", super::reason(&output)))
 }
 
 #[derive(Deserialize)]
@@ -349,7 +364,11 @@ pub(crate) fn lint(root: &Path, files: &[PathBuf], options: &TerraformLint) -> R
         if let Some(config) = &config {
             init_plugins(root, config, None)?;
         }
-        lint_modules(root, config.as_deref(), None, &selected, &shared)?
+        let seen: Vec<&str> = shared
+            .into_iter()
+            .filter(|dir| is_recursed(root, dir))
+            .collect();
+        lint_modules(root, config.as_deref(), false, &selected, &seen)?
     };
     let ready: Vec<Result<PathBuf>> = own
         .iter()
@@ -362,7 +381,7 @@ pub(crate) fn lint(root: &Path, files: &[PathBuf], options: &TerraformLint) -> R
     let results: Vec<Result<Linted>> = own
         .par_iter()
         .zip(ready)
-        .map(|(dir, config)| lint_modules(root, Some(&config?), Some(dir), &selected, &[dir]))
+        .map(|(dir, config)| lint_modules(root, Some(&config?), true, &selected, &[dir]))
         .collect();
     for (dir, result) in own.into_iter().zip(results) {
         match result {
@@ -383,55 +402,86 @@ pub(crate) fn lint(root: &Path, files: &[PathBuf], options: &TerraformLint) -> R
 fn lint_modules(
     root: &Path,
     config: Option<&Path>,
-    dir: Option<&str>,
+    own_config: bool,
     selected: &HashSet<String>,
     modules: &[&str],
 ) -> Result<Linted> {
-    let report = report(root, config, dir, selected.len())?;
+    let hung = OnceLock::new();
+    let answered = AtomicBool::new(false);
+    let mut reports: Vec<Result<Report>> = modules
+        .par_iter()
+        .map(|dir| {
+            if let Some(error) = hung.get()
+                && !answered.load(Ordering::Relaxed)
+            {
+                bail!("not checked, because {error}");
+            }
+            let report = report(root, config, dir, selected.len());
+            match &report {
+                Ok(_) => answered.store(true, Ordering::Relaxed),
+                Err(error) => {
+                    if error
+                        .downcast_ref::<Stopped>()
+                        .is_some_and(Stopped::ran_out_of_time)
+                    {
+                        drop(hung.set(format!("{error:#} in {dir:?}")));
+                    }
+                }
+            }
+            report
+        })
+        .collect();
+    if reports.iter().all(Result::is_err)
+        && let Some(Err(error)) = reports.pop()
+    {
+        return Err(error);
+    }
     let wanted = |path: &str| {
         modules.contains(&dir_of(path)) && (selected.contains(path) || !root.join(path).exists())
     };
     let mut linted = Linted::default();
-    for issue in report.issues {
-        let (path, line, column, end_line, end_column) = position(root, &issue.range);
-        if !wanted(&path) {
-            continue;
-        }
-        linted.found.push(Found {
-            rule: format!("tflint/{}", issue.rule.name),
-            severity: match issue.rule.severity.as_str() {
-                "error" => Severity::Error,
-                _ => Severity::Warn,
-            },
-            path,
-            line,
-            column,
-            end_line,
-            end_column,
-            message: issue.message,
-            fixes: Vec::new(),
-        });
-    }
     let mut problems = Vec::new();
-    for problem in report.errors {
-        let Some(failed) = failed_dir(&problem.message).filter(|_| problem.place().is_none())
-        else {
-            problems.push(problem);
-            continue;
+    for (dir, report) in modules.iter().zip(reports) {
+        let place = if dir.is_empty() { "." } else { dir };
+        let report = match report {
+            Ok(report) => report,
+            Err(error) => {
+                linted.failed.push(FileFailure {
+                    tool: TFLINT.name,
+                    path: place.to_owned(),
+                    reason: format!("{error:#}"),
+                });
+                continue;
+            }
         };
-        let module = failed.replace('\\', "/");
-        let known = if module == "." { "" } else { &module };
-        if !modules.contains(&known) {
-            continue;
+        for issue in report.issues {
+            let (path, line, column, end_line, end_column) = position(root, &issue.range);
+            if !wanted(&path) {
+                continue;
+            }
+            linted.found.push(Found {
+                rule: format!("tflint/{}", issue.rule.name),
+                severity: match issue.rule.severity.as_str() {
+                    "error" => Severity::Error,
+                    _ => Severity::Warn,
+                },
+                path,
+                line,
+                column,
+                end_line,
+                end_column,
+                message: issue.message,
+                fixes: Vec::new(),
+            });
         }
-        let errors = self::report(root, config, Some(failed), 1)?.errors;
-        match errors.iter().find(|error| error.place().is_none()) {
-            None if !errors.is_empty() => problems.extend(errors),
-            error => linted.failed.push(FileFailure {
+        let unplaced = report.errors.iter().find(|error| error.place().is_none());
+        match unplaced.filter(|_| !own_config) {
+            Some(error) => linted.failed.push(FileFailure {
                 tool: TFLINT.name,
-                path: module,
-                reason: error.unwrap_or(&problem).message.trim().to_owned(),
+                path: place.to_owned(),
+                reason: error.message.trim().to_owned(),
             }),
+            None => problems.extend(report.errors),
         }
     }
     for problem in problems {

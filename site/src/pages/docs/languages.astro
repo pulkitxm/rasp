@@ -361,7 +361,7 @@ const sections: Section[] = [
   {
     title: "Terraform",
     blocks: [
-      "`rasp fmt` formats `.tf`, `.tfvars`, `.tftest.hcl`, `.tfmock.hcl` and `.tfquery.hcl` files with `terraform fmt` from Terraform 1.17.3. `rasp lint` runs tflint 0.66.0 over every module (`tflint --recursive`) and reports findings as `tflint/<rule>`. A module with its own `.tflint.hcl` is linted with that file, and the others with the one in the project root. A file set in `[lint.terraform]` applies to every module. When a config declares `plugin` blocks, rasp runs `tflint --init` first:",
+      "`rasp fmt` formats `.tf`, `.tfvars`, `.tftest.hcl`, `.tfmock.hcl` and `.tfquery.hcl` files with `terraform fmt` from Terraform 1.17.3. `rasp lint` runs tflint 0.66.0 on the modules that `tflint --recursive` finds, without starting it in the other folders, and reports findings as `tflint/<rule>`. A module with its own `.tflint.hcl` is linted with that file, and the others with the one in the project root. A file set in `[lint.terraform]` applies to every module. When a config declares `plugin` blocks, rasp runs `tflint --init` first:",
       { code: '[lint.terraform]\nconfig = "ci/tflint.hcl"' },
       {
         code: 'main.tf:1:1: warning [tflint/terraform_required_providers] Missing version constraint for provider "null" in `required_providers`\nmain.tf:1:1: warning [tflint/terraform_required_version] terraform "required_version" attribute is required',
