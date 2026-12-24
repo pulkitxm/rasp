@@ -165,6 +165,27 @@ pub(super) fn leave_at_end(document: &mut DocumentMut, comments: &str) {
     }
 }
 
+pub(super) fn notes_above(table: &Table) -> String {
+    let above = table.decor().prefix().and_then(|text| text.as_str());
+    above
+        .filter(|text| text.contains('#'))
+        .unwrap_or_default()
+        .to_owned()
+}
+
+pub(super) fn put_at_end(document: &mut DocumentMut, text: &str) {
+    if text.is_empty() {
+        return;
+    }
+    if let Some(end) = document
+        .get_mut(END.trim_matches(['[', ']', '\n']))
+        .and_then(Item::as_table_mut)
+    {
+        let before = notes_above(end);
+        end.decor_mut().set_prefix(format!("{text}{before}"));
+    }
+}
+
 pub(super) fn comment_lines(text: Option<&toml_edit::RawString>) -> String {
     text.and_then(|text| text.as_str())
         .unwrap_or_default()

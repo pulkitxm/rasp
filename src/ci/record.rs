@@ -19,6 +19,7 @@ const PAUSE: Duration = Duration::from_secs(2);
 const PATIENCE: &str = "120";
 const TOKENS: &[&str] = &["RASP_GITHUB_TOKEN", "GITHUB_TOKEN", "GH_TOKEN"];
 const LOG: &str = "ci-record.log";
+const LAST: &str = "ci-recorded";
 
 #[derive(Debug, Args)]
 pub(super) struct PostArgs {
@@ -38,7 +39,7 @@ pub(super) struct VerifyArgs {
         long,
         value_name = "LOGIN",
         value_delimiter = ',',
-        help = "Accept only results these GitHub users recorded; without it, every user who may write to the repository counts"
+        help = "Accept only results these GitHub users recorded; separate several with commas; without it, every user who may write to the repository counts"
     )]
     trusted: Vec<String>,
     #[arg(
@@ -64,6 +65,10 @@ fn var(name: &str) -> Option<String> {
 
 fn system() -> String {
     format!("{}-{}", std::env::consts::OS, std::env::consts::ARCH)
+}
+
+fn ran_on(description: &str) -> &str {
+    description.rsplit(' ').next().unwrap_or_default()
 }
 
 fn short(sha: &str) -> &str {
@@ -173,13 +178,17 @@ impl Snapshot {
                 given("rasp")
             ));
         }
-        let ran_on = description.rsplit(' ').next().unwrap_or_default();
+        let ran_on = ran_on(description);
         (same_os && ran_on != system()).then(|| format!("is from {ran_on}, this is {}", system()))
     }
 }
 
 fn token() -> Option<String> {
     TOKENS.iter().find_map(|name| var(name))
+}
+
+fn secret() -> Result<String> {
+    token().with_context(|| format!("set {}", TOKENS.join(" or ")))
 }
 
 fn target(root: &Path) -> Result<(String, String)> {
@@ -218,6 +227,9 @@ fn explained(error: anyhow::Error, repository: &str, sha: &str) -> anyhow::Error
             "GitHub refused the token for {repository} (HTTP {}); it needs write access to commit statuses",
             status.0
         ),
+        Some(status) if matches!(status.0, 301 | 302 | 307 | 308) => anyhow!(
+            "{repository} has another name on GitHub now; run `git remote set-url origin` with the new address"
+        ),
         _ => error,
     }
 }
@@ -240,54 +252,83 @@ pub(super) fn is_wanted(loaded: &Loaded, asked: bool) -> bool {
     asked || loaded.config.ci.record && var("GITHUB_ACTIONS").is_none()
 }
 
+pub(super) fn can_record(loaded: &Loaded, config: Option<&Path>) -> Result<bool> {
+    let ready = secret()
+        .and_then(|_| target(&loaded.root))
+        .and_then(|_| Snapshot::take(loaded, config));
+    match ready {
+        Ok(_) => Ok(true),
+        Err(why) => {
+            note(&why)?;
+            Ok(false)
+        }
+    }
+}
+
+fn last(root: &Path) -> PathBuf {
+    pipeline::cache_dir(root).join(LAST)
+}
+
+pub(super) fn has_earlier(root: &Path) -> bool {
+    last(root).is_file()
+}
+
+fn mark(sha: &str, context: &str) -> String {
+    format!("{sha} {context}\n")
+}
+
+fn is_marked(root: &Path, sha: &str, context: &str) -> bool {
+    std::fs::read_to_string(last(root)).is_ok_and(|text| text == mark(sha, context))
+}
+
 fn note(why: &anyhow::Error) -> Result<()> {
     writeln!(pipeline::stdout(), "this result is not recorded: {why:#}")?;
     Ok(())
+}
+
+#[derive(Debug, Clone, Copy)]
+pub(super) struct Run {
+    pub(super) passed: bool,
+    pub(super) is_wanted: bool,
+    pub(super) is_a_push: bool,
 }
 
 pub(super) fn finish(
     before: Result<Snapshot>,
     loaded: &Loaded,
     config: Option<&Path>,
-    passed: bool,
-    is_a_push: bool,
+    run: Run,
 ) -> Result<()> {
+    let root = &loaded.root;
     let ready = || -> Result<(Snapshot, Repo)> {
         let taken = before?;
         if Snapshot::take(loaded, config)? != taken {
             bail!("the commit changed during the run");
         }
-        let secret = token().with_context(|| format!("set {}", TOKENS.join(" or ")))?;
-        let (api, repository) = target(&loaded.root)?;
+        let was_recorded = is_marked(root, &taken.sha, &taken.context);
+        if !run.passed && was_recorded {
+            std::fs::remove_file(last(root))?;
+        }
+        if !run.is_wanted && (run.passed || !was_recorded) {
+            bail!("nobody asked for it");
+        }
+        let secret = secret()?;
+        let (api, repository) = target(root)?;
         let repo = Repo::of(&api, &secret, &repository, &taken.sha);
         Ok((taken, repo))
     };
     let (taken, repo) = match ready() {
         Ok(ready) => ready,
-        Err(_) if !passed => return Ok(()),
+        Err(_) if !run.passed || !run.is_wanted => return Ok(()),
         Err(why) => return note(&why),
     };
-    if !passed {
-        let earlier = latest(&repo, &taken.sha, &taken.context).ok().flatten();
-        if earlier.is_some_and(|status| is_success(&status)) {
-            match post(&repo, &taken.context, "failure", &taken.description()) {
-                Ok(()) => writeln!(
-                    pipeline::stdout(),
-                    "took back the result recorded for {}",
-                    short(&taken.sha)
-                )?,
-                Err(error) => writeln!(
-                    pipeline::stdout(),
-                    "could not take back the result recorded for {}: {:#}",
-                    short(&taken.sha),
-                    explained(error, repo.repository(), &taken.sha)
-                )?,
-            }
-        }
-        return Ok(());
+    if !run.passed {
+        return take_back(&taken, &repo);
     }
-    if is_a_push {
-        return match after_the_push(&taken, &repo, &loaded.root) {
+    let folder = pipeline::prepared_cache(root)?;
+    std::fs::write(folder.join(LAST), mark(&taken.sha, &taken.context))?;
+    if run.is_a_push {
+        return match after_the_push(&taken, &repo, root) {
             Ok(log) => {
                 writeln!(
                     pipeline::stdout(),
@@ -299,7 +340,7 @@ pub(super) fn finish(
             Err(why) => note(&why),
         };
     }
-    match post(&repo, &taken.context, "success", &taken.description()) {
+    match github::set_status(&repo, &taken.context, "success", &taken.description()) {
         Ok(()) => {
             writeln!(
                 pipeline::stdout(),
@@ -313,8 +354,34 @@ pub(super) fn finish(
     }
 }
 
-fn post(repo: &Repo, context: &str, state: &str, description: &str) -> Result<()> {
-    github::set_status(repo, context, state, description)
+fn take_back(taken: &Snapshot, repo: &Repo) -> Result<()> {
+    let sha = short(&taken.sha);
+    let done = latest(repo, &taken.sha, &taken.context).and_then(|earlier| {
+        if !earlier.is_some_and(|status| is_success(&status)) {
+            return Ok(false);
+        }
+        github::set_status(repo, &taken.context, "failure", &taken.description())?;
+        Ok(true)
+    });
+    match done {
+        Ok(false) => Ok(()),
+        Ok(true) => {
+            writeln!(
+                pipeline::stdout(),
+                "took back the result recorded for {sha}"
+            )?;
+            Ok(())
+        }
+        Err(error) if is_missing(&error) => Ok(()),
+        Err(error) => {
+            writeln!(
+                pipeline::stdout(),
+                "could not take back the result recorded for {sha}: {:#}",
+                explained(error, repo.repository(), &taken.sha)
+            )?;
+            Ok(())
+        }
+    }
 }
 
 #[cfg(windows)]
@@ -359,8 +426,17 @@ pub(super) fn send(args: &PostArgs) -> Result<ExitCode> {
     let repository = var("GITHUB_REPOSITORY").context("GITHUB_REPOSITORY is not set")?;
     let repo = Repo::of(&api, &token, &repository, &args.sha);
     let until = Instant::now() + Duration::from_secs(args.wait);
+    let root = std::env::current_dir()?;
+    let is_current = || is_marked(&root, &args.sha, &args.context);
     loop {
-        match post(&repo, &args.context, "success", &args.description) {
+        if !is_current() {
+            bail!("a later run failed or was for another commit, so this result is not recorded");
+        }
+        match github::set_status(&repo, &args.context, "success", &args.description) {
+            Ok(()) if !is_current() => {
+                github::set_status(&repo, &args.context, "failure", &args.description)?;
+                bail!("a later run failed, so this result is taken back");
+            }
             Ok(()) => {
                 writeln!(
                     std::io::stdout(),
@@ -452,7 +528,7 @@ fn search(args: &VerifyArgs) -> Result<std::result::Result<String, String>> {
                         .to_owned()
                 };
                 let description = field("description");
-                let ran_on = description.rsplit(' ').next().unwrap_or_default();
+                let ran_on = ran_on(&description);
                 return Ok(Ok(format!(
                     "The ci pipeline passed on the machine of {login} ({ran_on}, rasp {VERSION}) at {} for exactly these files (tree {}).",
                     field("created_at"),

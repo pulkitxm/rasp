@@ -8,8 +8,9 @@ use anyhow::Result;
 use crate::hooks::git;
 use crate::pipeline::Loaded;
 use crate::pipeline::config::DEFAULT_PIPELINE;
+use crate::workspaces::{self, Workspace};
 
-pub(super) const RELEASE: &str = "release";
+const RELEASE: &str = "release";
 const FIRST_BYTE: Duration = Duration::from_millis(300);
 const FIRST_BYTE_IN_A_HOOK: Duration = Duration::from_secs(5);
 
@@ -119,7 +120,38 @@ fn base(top: &Path, pushed: &Ref) -> Option<String> {
 }
 
 fn is_dirty(top: &Path) -> bool {
-    git::text(top, &["status", "--porcelain"]).is_ok_and(|changes| !changes.is_empty())
+    git::text(top, &["status", "--porcelain", "--untracked-files=normal"])
+        .is_ok_and(|changes| !changes.is_empty())
+}
+
+fn reaches_everything(root: &Path, base: &str) -> bool {
+    let Ok(workspace) = Workspace::load(root) else {
+        return true;
+    };
+    let Ok(affected) = workspaces::affected(&workspace, base) else {
+        return true;
+    };
+    let real = |path: &Path| path.canonicalize().unwrap_or_else(|_| path.to_path_buf());
+    let top = real(&workspace.root);
+    let packages = || {
+        workspace
+            .packages
+            .iter()
+            .filter(|package| package.path != ".")
+    };
+    affected.all
+        || affected.files.iter().any(|file| {
+            let Ok(inside) = file.strip_prefix(&top) else {
+                return true;
+            };
+            let is_a_text = inside
+                .extension()
+                .is_some_and(|end| end == "md" || end == "txt");
+            let is_at_the_top = inside.components().count() == 1;
+            let is_shared = packages().next().is_some()
+                && !packages().any(|package| inside.starts_with(&package.path));
+            !is_a_text && (is_at_the_top || is_shared)
+        })
 }
 
 pub(super) fn wanted(loaded: &Loaded) -> Result<Vec<Wanted>> {
@@ -179,7 +211,10 @@ pub(super) fn wanted(loaded: &Loaded) -> Result<Vec<Wanted>> {
     let mut wanted = Vec::new();
     if !bases.is_empty() {
         let mut bases = bases.into_iter();
-        let base = bases.next().flatten().filter(|_| bases.next().is_none());
+        let base = bases
+            .next()
+            .flatten()
+            .filter(|base| bases.next().is_none() && !reaches_everything(&loaded.root, base));
         wanted.push(Wanted {
             target: DEFAULT_PIPELINE,
             base,

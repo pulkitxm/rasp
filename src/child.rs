@@ -308,6 +308,8 @@ const LEAST: u64 = 600 * MIB;
 const LEAST_JAVA: u64 = 2300 * MIB;
 
 const GRACE: Duration = Duration::from_secs(2);
+#[cfg(unix)]
+const GRACE_FOR_TASKS: Duration = Duration::from_secs(5);
 
 const ADMIT_EVERY: Duration = Duration::from_millis(20);
 
@@ -346,13 +348,23 @@ pub(crate) fn run_unless(
 
 fn end(child: &mut ProcessTree) -> std::io::Result<()> {
     #[cfg(unix)]
-    if let Ok(pid) = i32::try_from(child.id()) {
-        _ = nix::sys::signal::kill(
-            nix::unistd::Pid::from_raw(pid),
-            nix::sys::signal::Signal::SIGTERM,
-        );
+    if let Ok(pid) = i32::try_from(child.id()).map(nix::unistd::Pid::from_raw) {
+        use nix::sys::signal::{Signal, kill, killpg};
+        let leads_a_group = nix::unistd::getpgid(Some(pid)) == Ok(pid);
+        if !leads_a_group {
+            _ = kill(pid, Signal::SIGTERM);
+        } else if killpg(pid, Signal::SIGTERM).is_ok() {
+            let asked = Instant::now();
+            while asked.elapsed() < GRACE_FOR_TASKS {
+                let is_done = child.try_wait()?.is_some();
+                if is_done && killpg(pid, None).is_err() {
+                    return Ok(());
+                }
+                thread::sleep(Duration::from_millis(5));
+            }
+        }
         let asked = Instant::now();
-        while asked.elapsed() < GRACE {
+        while !leads_a_group && asked.elapsed() < GRACE {
             if child.try_wait()?.is_some() {
                 return Ok(());
             }

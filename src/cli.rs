@@ -298,12 +298,14 @@ pub(crate) fn run() -> Result<ExitCode> {
             local_ci,
         }) => {
             let cwd = std::env::current_dir()?;
-            let root = git_toplevel(&cwd).unwrap_or(cwd);
-            if local_ci {
-                let code = crate::ci::set_up(&root)?;
-                if agents.is_none() || code != ExitCode::SUCCESS {
-                    return Ok(code);
-                }
+            let root = git_toplevel(&cwd).unwrap_or_else(|_| cwd.clone());
+            let hooks_code = if local_ci {
+                crate::ci::set_up(&root, &cwd)?
+            } else {
+                ExitCode::SUCCESS
+            };
+            if local_ci && agents.is_none() {
+                return Ok(hooks_code);
             }
             if agents.is_none() && ci.is_none() {
                 return tools::init(&root);
@@ -313,6 +315,9 @@ pub(crate) fn run() -> Result<ExitCode> {
             } else {
                 ExitCode::SUCCESS
             };
+            if hooks_code != ExitCode::SUCCESS {
+                return Ok(hooks_code);
+            }
             ci.map_or_else(
                 || Ok(agents_code),
                 |provider| pipeline::init::run(&root, provider, &pipeline, reusable, force),

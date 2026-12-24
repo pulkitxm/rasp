@@ -85,6 +85,7 @@ struct Edit {
 
 #[derive(Default)]
 struct Plan {
+    is_incomplete: bool,
     edits: Vec<Edit>,
     changes: Vec<String>,
     kept: Vec<String>,
@@ -132,9 +133,11 @@ impl Plan {
                             self.push(root, file, before, Some(added), false)?;
                         }
                     }
-                    Err(why) => self
-                        .kept
-                        .push(format!("{file}: not changed, because it {why}")),
+                    Err(why) => {
+                        self.is_incomplete = true;
+                        self.kept
+                            .push(format!("{file}: not changed, because it {why}"));
+                    }
                 }
                 Ok(())
             }
@@ -308,7 +311,7 @@ pub(crate) fn run(root: &Path, requested: &[Target], undo: bool) -> Result<ExitC
             }
         )?;
     }
-    Ok(ExitCode::SUCCESS)
+    Ok(ExitCode::from(u8::from(plan.is_incomplete)))
 }
 
 fn parts_of(root: &Path, target: Target, undo: bool) -> Vec<Part> {

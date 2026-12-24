@@ -353,6 +353,48 @@ fn a_later_failure_takes_the_result_back() {
 }
 
 #[test]
+fn a_failure_without_the_flag_takes_back_what_the_flag_recorded() {
+    let config = "[tasks.unit]\nrun = \"exit $LEVEL\"\npass_env = [\"LEVEL\"]\n\n[pipelines.ci]\ntasks = [\"unit\"]\n";
+    let shop = Shop::new(config);
+    let recorded = shop.rasp(&["ci", "--record"], &[("LEVEL", "0")]);
+    assert!(recorded.status.success(), "{}", shown(&recorded));
+    let again = shop.rasp(&["ci"], &[("LEVEL", "0")]);
+    assert!(again.status.success(), "{}", shown(&again));
+    assert_eq!(shop.states(), ["success"], "a plain pass records nothing");
+    let failed = shop.rasp(&["ci"], &[("LEVEL", "1")]);
+    assert_eq!(failed.status.code(), Some(1), "{}", shown(&failed));
+    assert_eq!(shop.states(), ["success", "failure"], "in order");
+}
+
+#[test]
+fn a_failure_stops_the_result_that_still_waits_for_the_push() {
+    let config = "[ci]\nrecord = true\n\n[tasks.unit]\nrun = \"exit $LEVEL\"\npass_env = [\"LEVEL\"]\n\n[pipelines.ci]\ntasks = [\"unit\"]\n";
+    let shop = Shop::new(config);
+    shop.state.lock().unwrap().unknown_answers = usize::MAX;
+    let passed = shop.rasp(&["ci", "--push"], &[("LEVEL", "0")]);
+    assert!(
+        shown(&passed).contains("once the push is done"),
+        "{}",
+        shown(&passed)
+    );
+    let failed = shop.rasp(&["ci"], &[("LEVEL", "1")]);
+    assert_eq!(failed.status.code(), Some(1), "{}", shown(&failed));
+    shop.state.lock().unwrap().unknown_answers = 0;
+    let log = shop.root().join(".rasp/cache/ci-record.log");
+    let started = Instant::now();
+    let said = || std::fs::read_to_string(&log).unwrap_or_default();
+    while !said().contains("not recorded") && started.elapsed() < Duration::from_secs(60) {
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    assert!(said().contains("a later run failed"), "{}", said());
+    assert!(
+        !shop.states().contains(&"success".to_owned()),
+        "{:?}",
+        shop.states()
+    );
+}
+
+#[test]
 fn a_push_is_recorded_once_github_has_the_commit() {
     let shop = Shop::new(&format!("[ci]\nrecord = true\n\n{CONFIG}"));
     drop(shop.git(&["init", "-q", "--bare", ".git/remote.git"]));
@@ -427,7 +469,7 @@ fn the_action_finds_the_result_and_says_so_in_the_summary() {
     let shop = Shop::new(CONFIG);
     let sha = shop.git(&["rev-parse", "HEAD"]);
     let side = tempfile::tempdir().unwrap();
-    let run = |trusted: &str, pipeline: &str| {
+    let run_with = |trusted: &str, pipeline: &str, runs: &str, given: &str| {
         for file in ["output", "summary"] {
             std::fs::write(side.path().join(file), "").unwrap();
         }
@@ -440,7 +482,8 @@ fn the_action_finds_the_result_and_says_so_in_the_summary() {
             .env("GITHUB_STEP_SUMMARY", side.path().join("summary"))
             .env("RASP_TRUST", "same-os")
             .env("RASP_TRUSTED", trusted)
-            .env("RASP_RUNS", "true")
+            .env("RASP_RUNS", runs)
+            .env("RASP_ARGS", given)
             .env("RASP_PIPELINE", pipeline)
             .output()
             .unwrap();
@@ -448,6 +491,7 @@ fn the_action_finds_the_result_and_says_so_in_the_summary() {
         let read = |file: &str| std::fs::read_to_string(side.path().join(file)).unwrap();
         (read("output"), read("summary"))
     };
+    let run = |trusted: &str, pipeline: &str| run_with(trusted, pipeline, "true", "-j 2");
     assert_eq!(run("", "ci"), ("passed=false\n".to_owned(), String::new()));
     drop(shop.records(&["ci", "--record"]));
     let (output, summary) = run("", "ci");
@@ -456,4 +500,7 @@ fn the_action_finds_the_result_and_says_so_in_the_summary() {
     assert_eq!(run("kim, robin", "ci").0, "passed=true\n");
     assert_eq!(run("kim", "ci").0, "passed=false\n");
     assert_eq!(run("", "release").0, "passed=false\n");
+    assert_eq!(run_with("", "release", "TRUE", "").0, "passed=false\n");
+    let other = "--config other.toml";
+    assert_eq!(run_with("", "ci", "true", other).0, "passed=false\n");
 }

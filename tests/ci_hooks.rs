@@ -23,6 +23,9 @@ fn start(program: &str, dir: &Path, args: &[&str], env: &[(&str, &str)]) -> Outp
         .env_remove("RASP_SKIP_HOOKS")
         .env_remove("GITHUB_ACTIONS")
         .env_remove("RASP_CACHE_DIR")
+        .env_remove("RASP_GITHUB_TOKEN")
+        .env_remove("GITHUB_TOKEN")
+        .env_remove("GH_TOKEN")
         .envs(env.iter().copied())
         .output()
         .unwrap()
@@ -106,6 +109,10 @@ fn installs_and_uninstalls_without_a_trace() {
             "{CONFIG}\n[hooks.pre-commit]\nparallel = true\n\n[[hooks.pre-commit.commands]]\nrun = \"echo own\" # mine\n"
         ),
         "hooks.pre-push.commands = [{ run = \"echo own\" }]\n".to_owned(),
+        "# only notes\n# caf\u{e9}\n".to_owned(),
+        format!("{CONFIG}\n# [tasks.later]\n# run = \"echo later\"\n"),
+        format!("{CONFIG}\n# [tasks.later]\n# run = \"echo later\"\n").replace('\n', "\r\n"),
+        format!("{CONFIG}\n[hooks]\n"),
     ] {
         let dir = shop(&config);
         let root = dir.path().join("shop");
@@ -250,4 +257,162 @@ fn init_sets_up_the_import_and_the_hooks() {
     commit(&root, "start");
     let out = git(&root, &["push", "-q", "origin", "main"]);
     assert!(out.contains("unit"), "{out}");
+}
+
+#[test]
+fn a_hook_that_runs_something_else_does_not_count_as_the_check() {
+    let config = format!(
+        "{CONFIG}\n[[hooks.pre-push.commands]]\nrun = \"rasp ci --job unit\"\n\n[[hooks.pre-commit.commands]]\nrun = \"rasp lint docs\"\n\n[[hooks.pre-commit.commands]]\nrun = \"rasp fmt --staged\"\n"
+    );
+    let dir = shop(&config);
+    let root = dir.path().join("shop");
+    let said = rasp(&root, &["hooks", "install", "--local-ci"]);
+    assert!(said.contains("pre-push runs: rasp ci --push"), "{said}");
+    assert!(said.contains("pre-commit runs: rasp lint"), "{said}");
+    assert!(said.contains("already covers: format"), "{said}");
+}
+
+#[test]
+fn hooks_of_a_project_in_a_subfolder_run_its_pipeline() {
+    let dir = shop("");
+    let root = dir.path().join("shop");
+    std::fs::remove_file(root.join("rasp.toml")).unwrap();
+    let inner = root.join("apps/tea shop");
+    write(&inner, "rasp.toml", CONFIG);
+    write(&inner, "tea.txt", "hot\n");
+    let said = rasp(&inner, &["hooks", "install", "--local-ci"]);
+    assert!(said.contains("in apps/tea shop"), "{said}");
+    commit(&root, "start");
+    let out = git(&root, &["push", "-q", "-u", "origin", "main"]);
+    assert!(out.contains("1 passed (0 cached)"), "{out}");
+    assert_eq!(runs(&inner), 1, "in the folder of the project");
+    write(&inner, "tea.txt", "cold\n");
+    commit(&root, "bad tea");
+    let out = refused(&root, &["push", "-q"]);
+    assert!(out.contains("the push is stopped"), "{out}");
+    drop(rasp(&inner, &["hooks", "uninstall", "--local-ci"]));
+    assert!(!root.join("rasp.toml").exists(), "made for the hooks");
+    assert!(!root.join(".git/hooks/pre-push").exists(), "gone");
+}
+
+#[test]
+fn a_change_outside_the_packages_runs_every_package() {
+    let config = "[ci]\nrecord = true\n\n[tasks.test]\nrun = \"echo ran >> ../../ran.log\"\nworkspaces = [\"packages/*\"]\n\n[pipelines.ci]\ntasks = [\"test\"]\n";
+    let dir = shop(config);
+    let root = dir.path().join("shop");
+    write(
+        &root,
+        "package.json",
+        "{ \"name\": \"shop\", \"private\": true, \"workspaces\": [\"packages/*\"] }\n",
+    );
+    for name in ["tea", "cups"] {
+        write(
+            &root,
+            &format!("packages/{name}/package.json"),
+            &format!("{{ \"name\": \"{name}\", \"version\": \"1.0.0\" }}\n"),
+        );
+    }
+    write(&root, "package-lock.json", "{}\n");
+    drop(rasp(&root, &["fmt"]));
+    commit(&root, "start");
+    drop(rasp(&root, &["hooks", "install", "--local-ci"]));
+    commit(&root, "hooks");
+    let out = git(&root, &["push", "-q", "-u", "origin", "main"]);
+    assert!(out.contains("not recorded: set RASP_GITHUB_TOKEN"), "{out}");
+    let mut before = runs(&root);
+    assert_eq!(before, 2, "both packages");
+    for (path, more) in [
+        ("packages/tea/index.js", 1),
+        ("jest.config.js", 2),
+        ("tools/setup.js", 2),
+        ("README.md", 0),
+    ] {
+        write(&root, path, "// one\n");
+        commit(&root, path);
+        let out = git(&root, &["push", "-q"]);
+        assert_eq!(runs(&root) - before, more, "{path}: {out}");
+        before = runs(&root);
+    }
+}
+
+#[test]
+fn a_hooks_folder_other_projects_share_is_left_alone() {
+    let dir = shop(CONFIG);
+    let root = dir.path().join("shop");
+    let shared = dir.path().join("all hooks");
+    std::fs::create_dir_all(&shared).unwrap();
+    drop(git(
+        &root,
+        &["config", "core.hooksPath", &shared.to_string_lossy()],
+    ));
+    let out = start(
+        env!("CARGO_BIN_EXE_rasp"),
+        &root,
+        &["hooks", "install", "--local-ci"],
+        &[],
+    );
+    assert!(!out.status.success(), "{}", shown(&out));
+    assert!(
+        shown(&out).contains("other projects may use"),
+        "{}",
+        shown(&out)
+    );
+    assert_eq!(read(&root, "rasp.toml"), CONFIG, "nothing written");
+    write(&shared, "pre-push", "#!/bin/sh\n# someone else's\n");
+    drop(rasp(&root, &["hooks", "uninstall", "--local-ci"]));
+    assert!(shared.join("pre-push").is_file(), "not ours to remove");
+}
+
+#[test]
+fn staged_data_files_are_checked_however_many_there_are() {
+    let dir = shop(CONFIG);
+    let root = dir.path().join("shop");
+    write(
+        &root,
+        "tea.schema.json",
+        "{ \"type\": \"object\", \"properties\": { \"cups\": { \"type\": \"integer\" } } }\n",
+    );
+    for index in 0..300 {
+        write(
+            &root,
+            &format!("teas/{index}.json"),
+            "{ \"$schema\": \"../tea.schema.json\", \"cups\": 1 }\n",
+        );
+    }
+    drop(git(&root, &["add", "-A"]));
+    let said = rasp(&root, &["schema", "validate", "--staged"]);
+    assert!(said.contains("301 files"), "{said}");
+    write(
+        &root,
+        "teas/7.json",
+        "{ \"$schema\": \"../tea.schema.json\", \"cups\": \"one\" }\n",
+    );
+    drop(git(&root, &["add", "-A"]));
+    drop(rasp(&root, &["hooks", "install", "--local-ci"]));
+    let out = refused(&root, &["commit", "-q", "-m", "teas"]);
+    assert!(out.contains("7.json"), "{out}");
+}
+
+#[test]
+fn init_says_so_when_nothing_of_the_ci_can_run_here() {
+    let dir = shop("");
+    let root = dir.path().join("shop");
+    std::fs::remove_file(root.join("rasp.toml")).unwrap();
+    write(
+        &root,
+        ".github/workflows/ci.yml",
+        "on: push\njobs:\n  ship:\n    runs-on: ubuntu-latest\n    steps:\n      - run: npm publish\n",
+    );
+    let out = start(
+        env!("CARGO_BIN_EXE_rasp"),
+        &root,
+        &["init", "--local-ci", "--agents", "claude"],
+        &[],
+    );
+    let said = shown(&out);
+    assert_eq!(out.status.code(), Some(1), "{said}");
+    assert!(said.contains("npm publish"), "{said}");
+    assert!(!said.contains("found no CI"), "{said}");
+    assert!(root.join(".git/hooks/pre-push").is_file(), "hooks");
+    assert!(root.join("CLAUDE.md").is_file(), "agents");
 }

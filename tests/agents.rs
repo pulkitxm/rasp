@@ -955,8 +955,12 @@ fn tree(root: &Path) -> std::collections::BTreeMap<String, String> {
 }
 
 fn init(root: &Path, args: &[&str]) -> String {
+    init_with(root, args, 0)
+}
+
+fn init_with(root: &Path, args: &[&str], code: i32) -> String {
     let output = rasp(root, &[&["init", "--agents"], args].concat(), "");
-    assert_eq!(output.status.code(), Some(0), "{}", text(&output.stderr));
+    assert_eq!(output.status.code(), Some(code), "{}", text(&output.stderr));
     text(&output.stdout)
 }
 
@@ -1760,15 +1764,21 @@ fn an_instruction_file_rasp_cannot_edit_does_not_stop_the_rest() {
     let dir = git_repo();
     let root = dir.path();
     std::fs::write(root.join("CLAUDE.md"), b"\xe9 menu\n").unwrap();
-    let printed = init(root, &["claude"]);
+    let printed = init_with(root, &["claude"], 1);
     assert!(
         printed.contains("CLAUDE.md: not changed, because it cannot be read"),
         "{printed}"
     );
-    assert_eq!(std::fs::read(root.join("CLAUDE.md")).unwrap(), b"\xe9 menu\n");
+    assert_eq!(
+        std::fs::read(root.join("CLAUDE.md")).unwrap(),
+        b"\xe9 menu\n"
+    );
     assert!(root.join(".claude/settings.json").is_file(), "the rest");
     drop(init(root, &["claude", "--undo"]));
-    assert_eq!(std::fs::read(root.join("CLAUDE.md")).unwrap(), b"\xe9 menu\n");
+    assert_eq!(
+        std::fs::read(root.join("CLAUDE.md")).unwrap(),
+        b"\xe9 menu\n"
+    );
 }
 
 #[cfg(unix)]
@@ -1781,7 +1791,7 @@ fn linked_instruction_files_get_one_section_and_stay_links() {
     std::fs::write(root.join("AGENTS.md"), "# Shop\n").unwrap();
     std::os::unix::fs::symlink("AGENTS.md", root.join("CLAUDE.md")).unwrap();
     std::os::unix::fs::symlink(outside.path().join("mine.md"), root.join("GEMINI.md")).unwrap();
-    let printed = init(root, &["claude,codex,gemini"]);
+    let printed = init_with(root, &["claude,codex,gemini"], 1);
     assert!(
         printed.contains("GEMINI.md: not changed, because it leads outside"),
         "{printed}"
@@ -1838,4 +1848,49 @@ fn mcp_runs_the_local_ci() {
             .contains("no job named"),
         "{none}"
     );
+}
+
+#[cfg(unix)]
+#[test]
+fn a_cancelled_ci_call_leaves_no_task_running() {
+    let dir = git_repo();
+    write_files(
+        dir.path(),
+        &[(
+            "rasp.toml",
+            "[tasks.slow]\nrun = \"echo on > started && sleep 5 && echo late > finished\"\n\n[pipelines.ci]\ntasks = [\"slow\"]\n",
+        )],
+    );
+    let mut server = Command::new(env!("CARGO_BIN_EXE_rasp"))
+        .arg("mcp")
+        .current_dir(dir.path())
+        .stdin(Stdio::piped())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .unwrap();
+    let mut input = server.stdin.take().unwrap();
+    writeln!(
+        input,
+        "{}",
+        json!({ "jsonrpc": "2.0", "id": 7, "method": "tools/call", "params": { "name": "ci", "arguments": {} } })
+    )
+    .unwrap();
+    let wait = |path: &str, seconds: u64| {
+        let until = std::time::Instant::now() + std::time::Duration::from_secs(seconds);
+        while std::time::Instant::now() < until && !dir.path().join(path).exists() {
+            std::thread::sleep(std::time::Duration::from_millis(50));
+        }
+        dir.path().join(path).exists()
+    };
+    assert!(wait("started", 60), "the task started");
+    writeln!(
+        input,
+        "{}",
+        json!({ "jsonrpc": "2.0", "method": "notifications/cancelled", "params": { "requestId": 7 } })
+    )
+    .unwrap();
+    assert!(!wait("finished", 8), "the task went on");
+    drop(input);
+    assert!(server.wait().unwrap().success(), "the server ends");
 }

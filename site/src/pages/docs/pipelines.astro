@@ -280,8 +280,8 @@ const junit = `<?xml version="1.0" encoding="UTF-8"?>
   </p>
   <pre><code>{affected}</code></pre>
   <p>
-    A change to a file outside every package, such as the root{" "}
-    <code>rasp.toml</code>, puts every package in scope. See{" "}
+    A change to a workspace-wide file at the root, such as{" "}
+    <code>rasp.toml</code> or the lockfile, puts every package in scope. See{" "}
     <a href="/docs/monorepos/">Monorepos</a> for how changed files map to
     packages.
   </p>
@@ -876,8 +876,8 @@ const junit = `<?xml version="1.0" encoding="UTF-8"?>
     </dd>
     <dt>Every package is affected</dt>
     <dd>
-      A file outside every package changed, such as the root{" "}
-      <code>rasp.toml</code> or lockfile. Uncommitted changes count too.
+      A workspace-wide file at the root changed, such as <code>rasp.toml</code>{" "}
+      or the lockfile. Uncommitted changes count too.
     </dd>
   </dl>
 

@@ -30,7 +30,7 @@ pub(crate) struct CiArgs {
     jobs: Vec<String>,
     #[arg(
         long,
-        conflicts_with_all = ["jobs", "affected"],
+        conflicts_with_all = ["jobs", "affected", "reports"],
         help = "Check what a push would send: the ci pipeline for what changed since the remote has it, and the release pipeline for a tag. Reads the refs git gives a pre-push hook, or compares with the upstream branch"
     )]
     push: bool,
@@ -98,21 +98,33 @@ pub(crate) fn run(mut args: CiArgs) -> Result<ExitCode> {
     }
 }
 
-pub(crate) fn set_up(root: &Path) -> Result<ExitCode> {
-    if import::has_something(root)? {
-        _ = import::import(root, &[], false)?;
+pub(crate) fn set_up(root: &Path, from: &Path) -> Result<ExitCode> {
+    drop(crate::hooks::toplevel(root)?);
+    let mut code = ExitCode::SUCCESS;
+    if import::has_a_file(root)? {
+        if let Err(error) = import::import(root, &[], false) {
+            writeln!(std::io::stderr(), "rasp: {error:#}")?;
+            code = ExitCode::from(1);
+        }
     } else {
         writeln!(
             std::io::stdout().lock(),
             "found no CI to import, so `rasp ci` runs rasp's own checks until rasp.toml has a ci pipeline"
         )?;
     }
-    crate::hooks::install_local_ci(false)
+    let installed = crate::hooks::install_local_ci(from, false)?;
+    Ok(if code == ExitCode::SUCCESS {
+        installed
+    } else {
+        code
+    })
 }
 
 fn before_push(loaded: &Loaded, args: &mut CiArgs) -> Result<ExitCode> {
     for wanted in push::wanted(loaded)? {
-        let records = wanted.target == DEFAULT_PIPELINE && record::is_wanted(loaded, args.record);
+        let records = wanted.target == DEFAULT_PIPELINE
+            && record::is_wanted(loaded, args.record)
+            && record::can_record(loaded, args.selection.config.as_deref())?;
         args.selection.affected = wanted.base.filter(|_| !records);
         let code = local(loaded, wanted.target, args)?;
         if code != ExitCode::SUCCESS {
@@ -188,11 +200,17 @@ fn local(loaded: &Loaded, target: &str, args: &CiArgs) -> Result<ExitCode> {
     let config = args.selection.config.as_deref();
     let is_whole =
         target == DEFAULT_PIPELINE && only.is_empty() && args.selection.affected.is_none();
-    let before = (is_whole && record::is_wanted(loaded, args.record))
-        .then(|| record::Snapshot::take(loaded, config));
+    let before = (is_whole
+        && (record::is_wanted(loaded, args.record) || record::has_earlier(&loaded.root)))
+    .then(|| record::Snapshot::take(loaded, config));
     let done = pipeline::execute("rasp ci", &graph, loaded, &args.options, detail)?;
     if let Some(before) = before {
-        record::finish(before, loaded, config, done.passed(), args.push)?;
+        let run = record::Run {
+            passed: done.passed(),
+            is_wanted: record::is_wanted(loaded, args.record),
+            is_a_push: args.push,
+        };
+        record::finish(before, loaded, config, run)?;
     }
     summary(&graph, &done)?;
     done.report("rasp ci", &graph, &args.options)?;

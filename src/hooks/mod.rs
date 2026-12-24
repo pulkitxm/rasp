@@ -8,9 +8,10 @@ mod unstaged;
 
 pub(crate) use git::toplevel;
 
+use std::path::Path;
 use std::process::ExitCode;
 
-use anyhow::Result;
+use anyhow::{Result, bail};
 use clap::Subcommand;
 
 use self::config::HookConfig;
@@ -73,11 +74,15 @@ pub(crate) fn command(command: HooksCommand) -> Result<ExitCode> {
             force,
             local_ci: false,
         } => install::install(force),
-        HooksCommand::Install { force, .. } => install_local_ci(force),
+        HooksCommand::Install { force, .. } => install_local_ci(&std::env::current_dir()?, force),
         HooksCommand::Uninstall { local_ci: false } => install::uninstall(),
         HooksCommand::Uninstall { .. } => {
-            crate::ci::hooks::remove(&toplevel(&std::env::current_dir()?)?)?;
-            install::prune()
+            let from = std::env::current_dir()?;
+            if crate::ci::hooks::remove(&toplevel(&from)?, &from)? {
+                install::prune()
+            } else {
+                Ok(ExitCode::SUCCESS)
+            }
         }
         HooksCommand::Run {
             all_files,
@@ -96,8 +101,15 @@ pub(crate) fn command(command: HooksCommand) -> Result<ExitCode> {
     }
 }
 
-pub(crate) fn install_local_ci(force: bool) -> Result<ExitCode> {
-    crate::ci::hooks::add(&toplevel(&std::env::current_dir()?)?)?;
+pub(crate) fn install_local_ci(from: &Path, force: bool) -> Result<ExitCode> {
+    let top = toplevel(from)?;
+    if !force && let Some(shared) = install::shared_folder(&top)? {
+        bail!(
+            "git reads the hooks of this project from {}, a folder other projects may use too; run `git config core.hooksPath .git/hooks` to give this project its own, or `rasp hooks install --local-ci --force`",
+            shared.display()
+        );
+    }
+    crate::ci::hooks::add(&top, from)?;
     install::install(force)
 }
 

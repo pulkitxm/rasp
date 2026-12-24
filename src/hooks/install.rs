@@ -87,6 +87,17 @@ fn shown(top: &Path, path: &Path) -> String {
         .replace('\\', "/")
 }
 
+pub(crate) fn shared_folder(top: &Path) -> Result<Option<PathBuf>> {
+    let real = |path: &Path| path.canonicalize().unwrap_or_else(|_| path.to_path_buf());
+    let dir = git::hooks_dir(top)?;
+    let dir = top.join(dir);
+    let common = git::text(top, &["rev-parse", "--git-common-dir"])?;
+    let is_ours = [top.to_path_buf(), top.join(common)]
+        .iter()
+        .any(|own| real(&dir).starts_with(real(own)));
+    Ok((!is_ours).then_some(dir))
+}
+
 pub(crate) fn install(force: bool) -> Result<ExitCode> {
     let top = git::toplevel(&std::env::current_dir()?)?;
     let hooks = load(&top)?;
@@ -146,7 +157,7 @@ pub(crate) fn install(force: bool) -> Result<ExitCode> {
     } else {
         writeln!(
             out,
-            "kept existing hooks not written by rasp: {}; rerun with --force to back them up and replace them, or `rasp hooks migrate` to import them",
+            "kept existing hooks not written by rasp: {}; run `rasp hooks install --force` to back them up and replace them, or `rasp hooks migrate` to import them",
             blocked.join(", ")
         )?;
         Ok(ExitCode::from(1))

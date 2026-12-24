@@ -7,6 +7,7 @@ use super::mcp::{CANCELLED, ToolError, ToolResult, project, shorten, string_list
 use crate::child;
 
 const LOG_BUDGET: usize = 6000;
+const WHOLE_BUDGET: usize = 30_000;
 
 pub(super) fn tool() -> Value {
     json!({
@@ -46,8 +47,8 @@ pub(super) fn tool() -> Value {
     })
 }
 
-fn end_of(log: &str) -> String {
-    let start = log.ceil_char_boundary(log.len().saturating_sub(LOG_BUDGET));
+fn end_of(log: &str, budget: usize) -> String {
+    let start = log.ceil_char_boundary(log.len().saturating_sub(budget));
     let (cut, kept) = log.split_at(start);
     if cut.is_empty() {
         return kept.to_owned();
@@ -56,6 +57,7 @@ fn end_of(log: &str) -> String {
 }
 
 fn compact(report: &Value) -> Value {
+    let mut left = WHOLE_BUDGET;
     let tasks: Vec<Value> = items(report.get("tasks"))
         .iter()
         .map(|task| {
@@ -66,10 +68,12 @@ fn compact(report: &Value) -> Value {
             });
             let text = |key: &str| task.get(key).and_then(Value::as_str);
             let has_failed = text("status") == Some("failed");
-            let more = [
-                ("reason", text("reason").map(str::to_owned)),
-                ("log", text("log").filter(|_| has_failed).map(end_of)),
-            ];
+            let log = text("log").filter(|_| has_failed).map(|log| {
+                let budget = left.min(LOG_BUDGET);
+                left -= budget.min(log.len());
+                end_of(log, budget)
+            });
+            let more = [("reason", text("reason").map(str::to_owned)), ("log", log)];
             if let Some(shown) = shown.as_object_mut() {
                 for (key, value) in more {
                     if let Some(value) = value {
@@ -102,6 +106,11 @@ pub(super) fn run(args: &Value, cancelled: &AtomicBool) -> ToolResult {
         .current_dir(&root)
         .env("NO_COLOR", "1")
         .env_remove("GITHUB_STEP_SUMMARY");
+    #[cfg(unix)]
+    {
+        use std::os::unix::process::CommandExt as _;
+        _ = command.process_group(0);
+    }
     let finished = child::run_unless(&mut command, cancelled)
         .map_err(failed)?
         .ok_or_else(|| ToolError(CANCELLED.to_owned()))?;
@@ -123,9 +132,9 @@ mod tests {
 
     #[test]
     fn a_long_log_keeps_its_end() {
-        assert_eq!(end_of("short"), "short", "short");
+        assert_eq!(end_of("short", LOG_BUDGET), "short", "short");
         let long = "\u{1f980}".repeat(LOG_BUDGET) + "the error";
-        let kept = end_of(&long);
+        let kept = end_of(&long, LOG_BUDGET);
         assert!(kept.ends_with("the error"), "{kept}");
         assert!(kept.len() < LOG_BUDGET + 100, "{}", kept.len());
     }

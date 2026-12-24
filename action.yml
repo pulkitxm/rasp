@@ -175,6 +175,7 @@ runs:
       shell: bash
       working-directory: ${{ inputs.working-directory }}
       env:
+        RASP_ARGS: ${{ inputs.args }}
         RASP_PIPELINE: ${{ inputs.pipeline }}
         RASP_RUNS: ${{ inputs.run }}
         RASP_TRUST: ${{ inputs.trust-local }}
@@ -184,10 +185,12 @@ runs:
         set -euo pipefail
         passed=false
         args=()
-        if [ "$RASP_TRUST" = same-os ]; then args+=(--same-os); fi
+        if [ "$RASP_TRUST" != true ]; then args+=(--same-os); fi
         if [ -n "$RASP_TRUSTED" ]; then args+=("--trusted=${RASP_TRUSTED// /}"); fi
-        if [ "$RASP_RUNS" = true ] && [ "$RASP_PIPELINE" != ci ]; then
+        if [ "$RASP_RUNS" != false ] && [ "$RASP_PIPELINE" != ci ]; then
           echo "local results are for the ci pipeline, this runs $RASP_PIPELINE"
+        elif [[ "$RASP_ARGS" == *--config* ]]; then
+          echo "local results are for the usual rasp.toml, args names another config"
         elif rasp ci verify ${args[@]+"${args[@]}"}; then
           passed=true
         fi
