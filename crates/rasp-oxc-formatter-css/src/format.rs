@@ -560,10 +560,7 @@ fn parse_stylesheet<'a>(
     let parse_source = mask_container_queries(allocator, parse_source);
     debug_assert!(!parse_source.starts_with('\u{feff}'), "callers must never pass a leading BOM");
 
-    if let Some(at) = nameless_class(parse_source.as_bytes(), options.variant) {
-        return Err(OxcDiagnostic::error("Syntax error: a class name cannot start this way")
-            .with_label(Span::new(at, at + 2)));
-    }
+    let parse_source = mask_nameless_classes(allocator, parse_source, options.variant)?;
 
     let parse_source = end_calls_with_mixins(allocator, parse_source, options.variant);
     let parse_source = mask_moz_pref(allocator, parse_source);
@@ -631,27 +628,68 @@ fn open_string(stylesheet: &Stylesheet<'_>) -> Option<Span> {
     matches!(last.token, Token::BadStr(_)).then(|| to_span(last.span))
 }
 
-fn nameless_class(source: &[u8], variant: CssVariant) -> Option<u32> {
-    if variant == CssVariant::Scss {
-        return None;
+/// The parser stops the process where it reads a `.` with a lone `-` behind it as a class.
+/// Refuses the source where that can only be a class, and hides the `.` where a value has one:
+/// the parser tries `b:c .-1` as a selector first, and a `?` starts none.
+fn mask_nameless_classes<'a>(
+    allocator: &'a Allocator,
+    source: &'a str,
+    variant: CssVariant,
+) -> Result<&'a str, OxcDiagnostic> {
+    if variant == CssVariant::Scss || memmem::find(source.as_bytes(), b".-").is_none() {
+        return Ok(source);
     }
+    let in_values = nameless_classes(source.as_bytes(), variant).map_err(|at| {
+        OxcDiagnostic::error("Syntax error: a class name cannot start this way")
+            .with_label(Span::new(at, at + 2))
+    })?;
+    if in_values.is_empty() {
+        return Ok(source);
+    }
+    let mut masked = source.to_owned();
+    for at in in_values {
+        masked.replace_range(at..=at, "?");
+    }
+    Ok(allocator.alloc_str(&masked))
+}
+
+/// Every `.` with a lone `-` behind it that a value has, or the first one that no value has.
+fn nameless_classes(source: &[u8], variant: CssVariant) -> Result<Vec<usize>, u32> {
     let less = variant == CssVariant::Less;
     let starts_with = |at: usize, word: &[u8]| {
         source.get(at..at + word.len()).is_some_and(|found| found.eq_ignore_ascii_case(word))
     };
+    let refused = |at: usize| u32::try_from(at).unwrap_or(u32::MAX - 2);
+    let mut in_values = Vec::new();
     let mut candidate = None;
     let mut in_value = false;
+    let mut in_at_rule = false;
+    let mut in_media = false;
+    let mut starts_statement = true;
+    let mut escape_end = 0;
+    let mut open_url_end = 0;
     let mut at = 0;
     while let Some(&byte) = source.get(at) {
+        // The parser reads no URL there: `a { url(b) }`
+        let is_first = starts_statement;
+        starts_statement = matches!(byte, b'{' | b'}' | b';')
+            || is_first
+                && (byte.is_ascii_whitespace()
+                    || starts_with(at, b"/*")
+                    || less && starts_with(at, b"//"));
         let end_of = |open: usize, close: &[u8]| {
             (at + open..source.len())
                 .find(|&end| source[end..].starts_with(close))
                 .map_or(source.len(), |end| end + close.len())
         };
         match byte {
-            b'\\' => at += 2,
+            b'\\' => {
+                at += escape_length(&source[at..]);
+                escape_end = at;
+            }
             b'/' if starts_with(at, b"/*") => at = end_of(2, b"*/"),
             b'/' if less && starts_with(at, b"//") => at = end_of(2, b"\n"),
+            b'`' if less => at = end_of(1, b"`"),
             b'"' | b'\'' => {
                 at += 1;
                 while let Some(&inner) = source.get(at)
@@ -662,36 +700,69 @@ fn nameless_class(source: &[u8], variant: CssVariant) -> Option<u32> {
                 }
                 at += 1;
             }
-            b'u' | b'U' if starts_with(at, b"url(") => {
+            b'@' if is_first => {
+                in_at_rule = true;
+                in_media = less && starts_with(at, b"@media");
+                at += 1;
+            }
+            b'u' | b'U'
+                if !is_first
+                    && !in_media
+                    && at != escape_end
+                    && starts_with(at, b"url(")
+                    && !at.checked_sub(1).is_some_and(|before| {
+                        is_name(source[before])
+                            || less && matches!(source[before], b'.' | b'#' | b'$')
+                    }) =>
+            {
                 let quoted = source[at + 4..]
                     .iter()
                     .find(|byte| !byte.is_ascii_whitespace())
                     .is_some_and(|byte| matches!(byte, b'"' | b'\''));
-                at = if quoted { at + 4 } else { end_of(4, b")") };
+                if let Some(end) = unquoted_url_end(source, at + 4, less) {
+                    // The parser reads no URL everywhere: `@m url({.-1)`, `a{b:@m url(}.-1)`
+                    let hits = memmem::find_iter(&source[at..end], b".-");
+                    in_values.extend(hits.map(|hit| at + hit));
+                    at = end;
+                    continue;
+                }
+                if in_at_rule && !(less && in_value) && !quoted && at >= open_url_end {
+                    open_url_end = source[at..]
+                        .iter()
+                        .position(|byte| matches!(byte, b')' | b';' | b'{' | b'}'))
+                        .map_or(source.len(), |len| at + len);
+                }
+                at += 4;
+            }
+            // An at-rule keeps what it has behind a `url(` that is none
+            b'.' if at < open_url_end && starts_with(at, b".-") => {
+                in_values.push(at);
+                at += 2;
             }
             b'.' if starts_with(at, b".-")
-                && source.get(at + 2).is_none_or(|&next| {
-                    !(next.is_ascii_alphabetic()
-                        || matches!(next, b'-' | b'_' | b'\\')
-                        || !next.is_ascii())
-                }) =>
+                && !source.get(at + 2).is_some_and(|&next| is_name_start(next)) =>
             {
                 if less || !in_value {
-                    return u32::try_from(at).ok();
+                    return Err(refused(at));
                 }
                 candidate = candidate.or(Some(at));
+                in_values.push(at);
                 at += 2;
             }
             b'{' => {
                 if let Some(at) = candidate {
-                    return u32::try_from(at).ok();
+                    return Err(refused(at));
                 }
                 in_value = false;
+                in_at_rule = false;
+                in_media = false;
                 at += 1;
             }
             b';' | b'}' => {
                 candidate = None;
                 in_value = false;
+                in_at_rule = false;
+                in_media = false;
                 at += 1;
             }
             b':' => {
@@ -701,7 +772,48 @@ fn nameless_class(source: &[u8], variant: CssVariant) -> Option<u32> {
             _ => at += 1,
         }
     }
-    None
+    Ok(in_values)
+}
+
+fn escape_length(source: &[u8]) -> usize {
+    let digits = source[1..].iter().take(6).take_while(|byte| byte.is_ascii_hexdigit()).count();
+    match &source[1 + digits..] {
+        _ if digits == 0 => 2,
+        [b'\r', b'\n', ..] => digits + 3,
+        [space, ..] if space.is_ascii_whitespace() => digits + 2,
+        _ => digits + 1,
+    }
+}
+
+/// Where an unquoted `url()` ends whose body starts at `at`, by the rules of the parser:
+/// `None` when it is quoted, never closed or not a URL, and the parser reads its content like any other.
+fn unquoted_url_end(source: &[u8], mut at: usize, less: bool) -> Option<usize> {
+    let skip_whitespace = |at: usize| {
+        source[at..].iter().position(|byte| !byte.is_ascii_whitespace()).map(|len| at + len)
+    };
+    at = skip_whitespace(at)?;
+    loop {
+        match source.get(at)? {
+            b')' => return Some(at + 1),
+            b'(' | b'"' | b'\'' => return None,
+            b'\\' => at += 2,
+            byte if byte.is_ascii_whitespace() => {
+                at = skip_whitespace(at)?;
+                if !less && source[at] != b')' {
+                    return None;
+                }
+            }
+            _ => at += 1,
+        }
+    }
+}
+
+fn is_name(byte: u8) -> bool {
+    is_name_start(byte) || byte.is_ascii_digit()
+}
+
+fn is_name_start(byte: u8) -> bool {
+    byte.is_ascii_alphabetic() || matches!(byte, b'-' | b'_' | b'\\') || !byte.is_ascii()
 }
 
 fn to_diagnostic(error: &oxc_css_parser::error::Error) -> OxcDiagnostic {
