@@ -324,8 +324,23 @@ fn python_comments_that_would_disappear_are_errors() {
 
 #[test]
 fn indented_markdown_code_below_an_ignore_comment_stays_code() {
-    let source = "<!-- prettier-ignore -->\n    a\n      b\n";
-    becomes("a.md", &[(source, source)]);
+    for source in [
+        "<!-- prettier-ignore -->\n    a\n      b\n",
+        "<!-- prettier-ignore -->\n      a\n    b\n",
+    ] {
+        becomes("a.md", &[(source, source)]);
+    }
+}
+
+#[test]
+fn markdown_list_items_keep_their_code_and_headings() {
+    becomes(
+        "a.md",
+        &[
+            ("-     a\n-\n\n    b\n", "-     a\n-\n\n    b\n"),
+            ("-\n  --\n  -\n", "* --\n  -\n"),
+        ],
+    );
 }
 
 #[cfg(feature = "python")]

@@ -74,7 +74,9 @@ pub fn write_list<'a>(
         } else {
             prefix.push_str(if alternate_marker { "* " } else { "- " });
         }
-        pad_to_min_indent(&mut prefix, min_indent);
+        if !item.children.first().is_some_and(is_indented_code) {
+            pad_to_min_indent(&mut prefix, min_indent);
+        }
 
         // An empty item is just its marker (the printer never trims trailing whitespace).
         if item.children.is_empty() {
@@ -266,10 +268,10 @@ fn item_makes_rule(item: &ListItem<'_>, marker: u8, f: &MarkdownFormatter<'_, '_
     if marker == b'-' && empty_lists_below(item).is_some_and(|lists| lists >= 2) {
         return true;
     }
-    let Some(Block::Paragraph(paragraph)) = item.children.first() else {
+    let Some(first @ (Block::Paragraph(_) | Block::Heading(_))) = item.children.first() else {
         return false;
     };
-    let line = f.context().slice(paragraph.span).lines().next().unwrap_or_default();
+    let line = f.context().slice(first.span()).lines().next().unwrap_or_default();
     item.checkbox.is_none()
         && line.bytes().filter(|byte| *byte == marker).count() >= 2
         && line.bytes().all(|byte| byte == marker || matches!(byte, b' ' | b'\t'))
