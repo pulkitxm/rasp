@@ -977,7 +977,13 @@ fn unreadable_name(source: &[u8], variant: CssVariant) -> Option<(u32, u32)> {
     let mut candidate = None;
     let mut in_value = false;
     let mut in_query = false;
-    let mut in_extend = false;
+    let broken_extend = |within: std::ops::Range<usize>| {
+        let text = if scss { &source[within.clone()] } else { &[] };
+        memchr::memchr_iter(b'@', text)
+            .map(|at| within.start + at)
+            .filter(|&at| starts_with(at, b"@extend"))
+            .find_map(|at| lone_hyphen_in_extend(source, at + 7, lone_hyphen))
+    };
     let mut statement = 0;
     let mut has_call = false;
     let mut has_address = false;
@@ -1005,6 +1011,11 @@ fn unreadable_name(source: &[u8], variant: CssVariant) -> Option<(u32, u32)> {
                     at += if inner == b'\\' { 2 } else { 1 };
                 }
                 at = if source.get(at) == Some(&byte) { at + 1 } else { start };
+                if memmem::find(&source[start..at], b"#{").is_some()
+                    && let Some(mark) = broken_extend(start..at)
+                {
+                    return Some(offsets((mark, mark + 2)));
+                }
             }
             b'u' | b'U' if starts_with(at, b"url(") => {
                 let end = end_of(4, b")");
@@ -1036,6 +1047,9 @@ fn unreadable_name(source: &[u8], variant: CssVariant) -> Option<(u32, u32)> {
                 }
                 has_call |= is_plain;
                 has_address = true;
+                if is_plain && let Some(mark) = broken_extend(at..end) {
+                    return Some(offsets((mark, mark + 2)));
+                }
                 at = if is_plain { end } else { at + 3 };
             }
             b'<' | b'-'
@@ -1053,14 +1067,16 @@ fn unreadable_name(source: &[u8], variant: CssVariant) -> Option<(u32, u32)> {
                 candidate = candidate.or(Some(at));
                 at += 2;
             }
-            b'!' if in_extend && lone_hyphen(at + 1) => return Some(offsets((at, at + 2))),
+
             b'@' if source.get(at + 1) == Some(&b'{') => {
                 has_call = true;
                 at = end_of(2, b"}");
             }
             b'@' => {
                 has_call = true;
-                in_extend = starts_with(at, b"@extend");
+                if let Some(mark) = broken_extend(at..at + 1) {
+                    return Some(offsets((mark, mark + 2)));
+                }
                 let name = name_length(&source[at + 1..]);
                 let end = at + 1 + name;
                 if in_query && name > 0 && source.get(end) == Some(&b'(') {
@@ -1075,7 +1091,6 @@ fn unreadable_name(source: &[u8], variant: CssVariant) -> Option<(u32, u32)> {
                 }
                 in_value = false;
                 in_query = false;
-                in_extend = false;
                 depth += 1;
                 at += 1;
                 (statement, has_call, has_address) = (at, false, false);
@@ -1088,7 +1103,6 @@ fn unreadable_name(source: &[u8], variant: CssVariant) -> Option<(u32, u32)> {
                 candidate = None;
                 in_value = false;
                 in_query = false;
-                in_extend = false;
                 at += 1;
                 (statement, has_call, has_address) = (at, false, false);
             }
@@ -1338,4 +1352,34 @@ impl<'a> Format<'a, CssFormatContext<'a>> for FormatCssEmbedded<'_, 'a> {
 
         print::write_stylesheet(self.stylesheet, f);
     }
+}
+
+fn lone_hyphen_in_extend(
+    source: &[u8],
+    start: usize,
+    lone_hyphen: impl Fn(usize) -> bool,
+) -> Option<usize> {
+    let mut at = start;
+    let mut open = 0_usize;
+    while let Some(&byte) = source.get(at) {
+        let rest = &source[at..];
+        at += match byte {
+            b'#' if rest.starts_with(b"#{") => {
+                open += 1;
+                2
+            }
+            b'}' if open > 0 => {
+                open -= 1;
+                1
+            }
+            b';' | b'{' | b'}' => return None,
+            b'/' if rest.starts_with(b"/*") => {
+                memmem::find(&rest[2..], b"*/").map_or(2, |end| end + 4)
+            }
+            b'/' if rest.starts_with(b"//") => memchr::memchr(b'\n', rest).unwrap_or(rest.len()),
+            b'!' if lone_hyphen(at + 1) => return Some(at),
+            _ => 1,
+        };
+    }
+    None
 }
