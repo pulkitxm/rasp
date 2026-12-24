@@ -15,6 +15,7 @@ Choices made where the brief left one open:
 Found on the way and not changed:
 
 - `rasp lint --staged` in a subfolder gives Ruff and oxlint every staged file of the repository, and the other linters only those of the subfolder. The report counts only the second group.
+- When clippy builds only a part of a workspace, the unit tests of a library with `test = false` are called not built, also when its `bench` is off too and cargo never builds them. Code behind `any(test, feature = "x")` counts as code for tests, also when another crate turns the feature on.
 - When clippy builds only a part of a crate, a file whose module a macro declares is called not linted if any program or library in its folder was not built.
 - `rasp lint -- -a.py`, with `--` before every other argument, reads `-a.py` as an option. `rasp lint ./-a.py` works.
 - A script that does not parse in an Astro component is moved to the right with the rest, so the text inside its template literals changes. The warning says that it stays as written.

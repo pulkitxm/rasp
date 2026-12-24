@@ -5,7 +5,7 @@ use std::sync::LazyLock;
 use regex::Regex;
 use serde::Deserialize;
 
-use super::{Checked, compile_error, manifest};
+use super::{Checked, manifest};
 use crate::diagnostic::Severity;
 
 #[derive(Deserialize)]
@@ -71,6 +71,7 @@ impl Package {
             if on.insert(feature) {
                 let more = self.features.get(feature).into_iter().flatten();
                 left.extend(more.map(String::as_str));
+                left.extend(feature.split_once('/').map(|(package, _)| package));
             }
         }
         on
@@ -329,11 +330,7 @@ pub(super) fn unlinted(
     let wrong: BTreeSet<PathBuf> = checked
         .found
         .iter()
-        .filter(|item| item.severity == Severity::Error)
-        .filter(|item| {
-            let rule = item.rule.strip_prefix("rustc/");
-            rule.is_some_and(|code| code == "rustc" || compile_error(code))
-        })
+        .filter(|item| item.severity == Severity::Error && checked.wrong.contains(&item.path))
         .filter_map(|item| dunce::canonicalize(root.join(&item.path)).ok())
         .collect();
     let base = dunce::canonicalize(root).unwrap_or_else(|_| root.to_path_buf());

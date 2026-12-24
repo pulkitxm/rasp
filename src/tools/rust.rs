@@ -399,6 +399,7 @@ struct Checked {
     found: Vec<Found>,
     reached: BTreeSet<PathBuf>,
     tested: BTreeSet<PathBuf>,
+    wrong: BTreeSet<String>,
     failure: Option<anyhow::Error>,
 }
 
@@ -553,13 +554,17 @@ fn finding(path: String, code: &str, message: &Message, span: &Span) -> Found {
     }
 }
 
-type Times = BTreeMap<PathBuf, BTreeMap<String, usize>>;
+type Times = BTreeMap<(String, String, usize, usize), usize>;
 
-fn count(times: &mut Times, source: Option<PathBuf>, error: &str) {
-    if let Some(source) = source {
-        let known = times.entry(source).or_default();
-        *known.entry(error.to_owned()).or_default() += 1;
-    }
+fn names_its_lint(rendered: &str) -> bool {
+    [
+        "the lint level is defined here",
+        "requested on the command line with",
+        "implied by `",
+        "on by default",
+    ]
+    .iter()
+    .any(|note| rendered.contains(note))
 }
 
 #[derive(Default)]
@@ -567,13 +572,39 @@ struct Builds {
     reached: BTreeSet<PathBuf>,
     tested: BTreeSet<PathBuf>,
     units: BTreeMap<PathBuf, String>,
-    refused: Times,
-    broken: Times,
+    refused: BTreeSet<PathBuf>,
+    broken: BTreeMap<PathBuf, Times>,
+    numbered_lints: BTreeSet<String>,
+    wrong: BTreeSet<String>,
 }
 
 impl Builds {
-    fn finish(mut self, stderr: &str) -> (BTreeSet<PathBuf>, BTreeSet<PathBuf>) {
-        for source in self.refused.into_keys() {
+    fn is_broken_by(&mut self, code: &str, rendered: &str) -> bool {
+        if !compile_error(code) {
+            return code == "rustc";
+        }
+        if names_its_lint(rendered) {
+            _ = self.numbered_lints.insert(code.to_owned());
+        }
+        !self.numbered_lints.contains(code)
+    }
+
+    fn break_at(&mut self, source: Option<PathBuf>, code: &str, path: &str, span: &Span) {
+        _ = self.wrong.insert(path.to_owned());
+        if let Some(source) = source {
+            let place = (
+                code.to_owned(),
+                path.to_owned(),
+                span.line_start,
+                span.column_start,
+            );
+            let times = self.broken.entry(source).or_default();
+            *times.entry(place).or_default() += 1;
+        }
+    }
+
+    fn finish(mut self, stderr: &str) -> Checked {
+        for source in self.refused {
             let Some(unit) = self.units.get(&source) else {
                 continue;
             };
@@ -583,14 +614,19 @@ impl Builds {
             if broken.is_none() && tests_failed {
                 _ = self.tested.insert(source.clone());
             }
-            let is_broken_once = |times: &BTreeMap<String, usize>| {
+            let is_broken_once = |times: &Times| {
                 plain_failed && tests_failed && times.values().all(|times| *times == 1)
             };
             if broken.is_none_or(is_broken_once) {
                 _ = self.reached.insert(source);
             }
         }
-        (self.reached, self.tested)
+        Checked {
+            reached: self.reached,
+            tested: self.tested,
+            wrong: self.wrong,
+            ..Checked::default()
+        }
     }
 }
 
@@ -681,11 +717,11 @@ fn clippy(
             .map_or("rustc", |code| code.code.as_str());
         let rendered = message.rendered.clone().unwrap_or_else(|| line.to_owned());
         if message.level == "error" {
-            if code == "rustc" || compile_error(code) {
+            if builds.is_broken_by(code, &rendered) {
                 _ = fixes.broken.insert((package_id.clone(), path.clone()));
-                count(&mut builds.broken, source, &rendered);
+                builds.break_at(source, code, &path, span);
             } else {
-                count(&mut builds.refused, source, &rendered);
+                builds.refused.extend(source);
             }
         }
         if !seen.insert(rendered) {
@@ -702,7 +738,6 @@ fn clippy(
         }
         found.push(finding(path, code, &message, span));
     }
-    let (reached, tested) = builds.finish(&String::from_utf8_lossy(&output.stderr));
     let failure = (!output.status.success()).then(|| {
         let failed = format!(
             "cargo clippy failed in {}: {}",
@@ -713,9 +748,8 @@ fn clippy(
     });
     Ok(Checked {
         found,
-        reached,
-        tested,
         failure,
+        ..builds.finish(&String::from_utf8_lossy(&output.stderr))
     })
 }
 

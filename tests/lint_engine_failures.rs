@@ -807,3 +807,38 @@ fn a_library_whose_tests_break_another_rule_than_its_code_is_linted() {
     let (code, stdout, stderr) = lint(&root, &["src/plain.rs"], &[]);
     assert_eq!(code, Some(0), "{stdout}{stderr}");
 }
+
+#[test]
+fn a_denied_lint_with_an_error_number_does_not_hide_the_other_files() {
+    let manifest = "[package]\nname = \"cart\"\nversion = \"0.1.0\"\nedition = \"2024\"\n\n[lints.rust]\nunsafe_op_in_unsafe_fn = \"deny\"\n";
+    let raw = "/// # Safety\n/// The place must hold two numbers.\npub unsafe fn get(place: *const u8) -> u8 {\n    let first = *place;\n    first + *place.add(1)\n}\n";
+    let (_dir, root) = project(&[
+        ("Cargo.toml", manifest),
+        (".gitignore", "target\nCargo.lock\n"),
+        ("src/lib.rs", "pub mod plain;\npub mod raw;\n"),
+        ("src/plain.rs", "pub const SIZE: usize = 4;\n"),
+        ("src/raw.rs", raw),
+    ]);
+    for (path, expected) in [("src/plain.rs", 0), ("src/raw.rs", 1), (".", 1)] {
+        let (code, stdout, stderr) = lint(&root, &[path], &[]);
+        assert_eq!(code, Some(expected), "{path}: {stdout}{stderr}");
+        assert!(!stderr.contains("could not lint"), "{path}: {stderr}");
+    }
+}
+
+#[test]
+fn an_error_that_tests_word_in_another_way_is_still_in_both_builds() {
+    let manifest = "[package]\nname = \"cart\"\nversion = \"0.1.0\"\nedition = \"2024\"\n\n[lints.rust]\nunused_imports = \"deny\"\n";
+    let wrong = "pub trait Store {}\npub struct Real;\nimpl Store for Real {}\npub struct Wrong;\n#[cfg(test)]\npub struct Mock;\n#[cfg(test)]\nimpl Store for Mock {}\nfn need(_: impl Store) {}\npub fn run() {\n    need(Wrong);\n}\n";
+    let (_dir, root) = project(&[
+        ("Cargo.toml", manifest),
+        (".gitignore", "target\nCargo.lock\n"),
+        ("build.rs", "fn main() {}\n"),
+        ("src/lib.rs", "pub mod a;\npub mod b;\npub mod c;\n"),
+        ("src/a.rs", wrong),
+        ("src/b.rs", "use std::fmt::Debug;\n"),
+        ("src/c.rs", "pub const SIZE: usize = 4;\n"),
+    ]);
+    let (code, stdout, stderr) = lint(&root, &["src/c.rs"], &[]);
+    assert_eq!(code, Some(2), "{stdout}{stderr}");
+}
