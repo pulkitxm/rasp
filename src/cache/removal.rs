@@ -20,20 +20,29 @@ enum Claim {
     Taken,
 }
 
-fn claim(aside: &Path) -> Claim {
+fn claim(aside: &Path, new: bool) -> Result<Claim> {
+    let path = aside.join(HELD);
+    if std::fs::symlink_metadata(&path).is_ok_and(|found| !found.is_file()) {
+        return Ok(Claim::NoLocks);
+    }
     let held = File::options()
         .write(true)
         .create(true)
+        .create_new(new)
         .truncate(false)
-        .open(aside.join(HELD));
-    let Ok(held) = held else {
-        return Claim::NoLocks;
+        .open(&path);
+    let held = match held {
+        Ok(held) => held,
+        Err(error) if error.kind() == ErrorKind::AlreadyExists => return Ok(Claim::Taken),
+        Err(error) if may_pass_soon(&error) => return Err(error),
+        Err(_) => return Ok(Claim::NoLocks),
     };
-    match held.try_lock() {
+    Ok(match held.try_lock() {
+        Ok(()) if is_gone(&path) => Claim::Taken,
         Ok(()) => Claim::Mine(held),
         Err(TryLockError::WouldBlock) => Claim::Taken,
         Err(TryLockError::Error(_)) => Claim::NoLocks,
-    }
+    })
 }
 
 fn clear(aside: &Path, held: Option<File>) -> Result<()> {
@@ -41,13 +50,9 @@ fn clear(aside: &Path, held: Option<File>) -> Result<()> {
     if !is_gone(&moved) {
         std::fs::remove_dir_all(moved)?;
     }
-    if let Some(held) = held {
-        drop(held.unlock());
-    }
-    match std::fs::remove_file(aside.join(HELD)) {
-        Err(error) if error.kind() != ErrorKind::NotFound => Err(error),
-        _ => std::fs::remove_dir(aside),
-    }
+    drop(std::fs::remove_file(aside.join(HELD)));
+    drop(held);
+    std::fs::remove_dir_all(aside)
 }
 
 struct Aside {
@@ -57,33 +62,29 @@ struct Aside {
 
 impl Aside {
     fn beside(path: &Path) -> Option<Self> {
-        loop {
+        for _ in 0..PATIENTLY {
             let path = tempfile::Builder::new()
                 .prefix(ASIDE)
                 .tempdir_in(path.parent()?)
                 .ok()?
                 .keep();
-            match claim(&path) {
-                Claim::Mine(held) => {
-                    return Some(Self {
-                        path,
-                        held: Some(held),
-                    });
+            let held = match claim(&path, true) {
+                Ok(Claim::Mine(held)) => Some(held),
+                Ok(Claim::NoLocks) | Err(_) => None,
+                Ok(Claim::Taken) => {
+                    drop(std::fs::remove_dir_all(path));
+                    continue;
                 }
-                Claim::NoLocks => return Some(Self { path, held: None }),
-                Claim::Taken => {}
-            }
+            };
+            return Some(Self { path, held });
         }
+        None
     }
 
     fn remove(self, attempts: usize) -> Result<()> {
         let Self { path, mut held } = self;
-        until_gone(&path, attempts, |path| clear(path, held.take())).map_err(|error| {
-            Error::new(
-                error.kind(),
-                format!("cannot remove {}: {error}", path.display()),
-            )
-        })
+        until_gone(&path, attempts, |path| clear(path, held.take()))
+            .map_err(|error| Error::new(error.kind(), cannot_remove(&path, &error)))
     }
 }
 
@@ -123,22 +124,30 @@ pub(crate) fn contents(folder: &Path, kept: impl Fn(&Path) -> bool) -> anyhow::R
             .with_context(|| format!("cannot read {}", folder.display()))?,
     };
     let mut removed = false;
+    let mut stuck = Vec::new();
     for entry in entries {
         let path = entry.path();
         let is_a_folder = is_a_folder(&entry);
         if (is_aside(&path) && is_a_folder) || kept(&path) {
             continue;
         }
-        if is_a_folder {
+        let gone = if is_a_folder {
             self::folder(&path, PATIENTLY)
         } else {
             file(&path)
+        };
+        match gone {
+            Ok(()) => removed = true,
+            Err(error) => stuck.push(cannot_remove(&path, &error)),
         }
-        .with_context(|| format!("cannot remove {}", path.display()))?;
-        removed = true;
     }
+    anyhow::ensure!(stuck.is_empty(), stuck.join("\n"));
     drop(std::fs::remove_dir(folder));
     Ok(removed)
+}
+
+fn cannot_remove(path: &Path, error: &Error) -> String {
+    format!("cannot remove {}: {error}", path.display())
 }
 
 pub(crate) fn file(file: &Path) -> Result<()> {
@@ -169,23 +178,29 @@ pub(crate) fn finish(cache: &Path, attempts: usize) -> anyhow::Result<bool> {
         .map(|entry| entry.path())
         .filter(|path| is_aside(path))
         .collect();
-    let stuck: Vec<String> = left
-        .iter()
-        .filter_map(|path| {
-            let error = until_gone(path, attempts, finish_one).err()?;
-            Some(format!("cannot remove {}: {error}", path.display()))
-        })
-        .collect();
+    let mut finished = false;
+    let mut stuck = Vec::new();
+    for path in left {
+        let removed = until_gone(&path, attempts, |aside| finish_one(aside, &mut finished));
+        if let Err(error) = removed {
+            stuck.push(cannot_remove(&path, &error));
+        }
+    }
     anyhow::ensure!(stuck.is_empty(), stuck.join("\n"));
-    Ok(left.iter().any(|path| is_gone(path)))
+    Ok(finished)
 }
 
-fn finish_one(aside: &Path) -> Result<()> {
-    match claim(aside) {
-        Claim::Mine(held) => clear(aside, Some(held)),
-        Claim::NoLocks => clear(aside, None),
-        Claim::Taken => Ok(()),
+fn finish_one(aside: &Path, finished: &mut bool) -> Result<()> {
+    if !std::fs::symlink_metadata(aside)?.is_dir() {
+        return std::fs::remove_dir_all(aside);
     }
+    let held = match claim(aside, false)? {
+        Claim::Mine(held) => Some(held),
+        Claim::NoLocks => None,
+        Claim::Taken => return Ok(()),
+    };
+    *finished |= !is_gone(&aside.join(MOVED));
+    clear(aside, held)
 }
 
 fn until_gone(
@@ -288,6 +303,33 @@ mod tests {
         drop(held);
         assert!(finish(cache.path(), PATIENTLY).unwrap());
         assert!(!path.exists());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_link_named_like_what_was_left_loses_nothing_behind_it() {
+        let cache = tempfile::tempdir().unwrap();
+        let outside = tempfile::tempdir().unwrap();
+        let precious = outside.path().join("folder/precious");
+        std::fs::create_dir_all(precious.parent().unwrap()).unwrap();
+        std::fs::write(&precious, "kept").unwrap();
+        let link = cache.path().join(format!("{ASIDE}link"));
+        std::os::unix::fs::symlink(outside.path(), &link).unwrap();
+        assert!(!finish(cache.path(), PATIENTLY).unwrap());
+        assert!(precious.exists());
+        assert_eq!(std::fs::read_dir(outside.path()).unwrap().count(), 1);
+        assert_eq!(std::fs::read_dir(cache.path()).unwrap().count(), 0);
+    }
+
+    #[test]
+    fn what_was_left_is_removed_with_all_that_is_in_it() {
+        let cache = tempfile::tempdir().unwrap();
+        let left = cache.path().join(format!("{ASIDE}left"));
+        std::fs::create_dir_all(left.join("held")).unwrap();
+        std::fs::create_dir_all(left.join("folder")).unwrap();
+        std::fs::write(left.join(".DS_Store"), "").unwrap();
+        assert!(finish(cache.path(), PATIENTLY).unwrap());
+        assert!(!left.exists());
     }
 
     #[test]

@@ -1051,12 +1051,13 @@ pub(crate) struct Cleaned {
     pub(crate) stale: usize,
 }
 
-fn remove_whole(target: &Path, all: bool) -> Result<()> {
+fn remove_whole(target: &Path, all: bool) -> Result<bool> {
     if all && std::fs::symlink_metadata(target).is_ok_and(|found| found.is_dir()) {
-        return removal::contents(target, |_| false).map(drop);
+        return Ok(removal::contents(target, |_| false)? || !target.exists());
     }
     removal::folder(target, removal::PATIENTLY)
-        .with_context(|| format!("cannot remove {}", target.display()))
+        .with_context(|| format!("cannot remove {}", target.display()))?;
+    Ok(true)
 }
 
 fn clean_named(
@@ -1081,14 +1082,9 @@ fn clean_named(
             }
         }
     }
-    let removed = if target.exists() {
-        remove_whole(&target, all)?;
-        Some(target)
-    } else {
-        None
-    };
+    let removed = target.exists() && remove_whole(&target, all)?;
     drop(std::fs::remove_dir(&named));
-    Ok(removed)
+    Ok(removed.then_some(target))
 }
 
 pub(crate) fn finish_removals(root: &Path, tasks: &Path) -> Result<bool> {
@@ -1131,8 +1127,7 @@ pub(crate) fn clean(root: &Path, all: bool) -> Result<Cleaned> {
             }
         }
     }
-    if target.exists() {
-        remove_whole(&target, all)?;
+    if target.exists() && remove_whole(&target, all)? {
         cleaned.removed = Some(target);
     }
     if repo_dirs(&base).is_empty() {

@@ -370,10 +370,10 @@ fn cache_clean(all: bool) -> Result<ExitCode> {
         (Err(error), Err(left)) => bail!("{error:#}\n{left:#}"),
         (cleaned, _) => cleaned?,
     };
-    let nothing = if matches!(left, Ok(true)) {
-        "removed what a stopped clean left in"
-    } else {
-        "no cache at"
+    let nothing = match left {
+        Ok(true) => "removed what a stopped clean left in",
+        Ok(false) => "no cache at",
+        Err(_) => "could not empty",
     };
     let mut out = std::io::stdout().lock();
     if crate::cache::configured_dir(&root).is_some() {
