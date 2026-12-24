@@ -126,6 +126,20 @@ issue = 794
 
 [[known]]
 repo = "ethereum/go-ethereum"
+class = "high memory"
+command = "lint"
+reason = "clang-tidy needs more than 4096 MiB for the 2.4 MB table of constants in crypto/secp256k1/libsecp256k1/src/precomputed_ecmult.c"
+issue = 794
+
+[[known]]
+repo = "ethereum/go-ethereum"
+class = "high memory"
+command = "lint (second run)"
+reason = "clang-tidy needs more than 4096 MiB for the 2.4 MB table of constants in crypto/secp256k1/libsecp256k1/src/precomputed_ecmult.c"
+issue = 794
+
+[[known]]
+repo = "ethereum/go-ethereum"
 class = "tool failure"
 command = "lint"
 reason = "clang-tidy needs more than 4096 MiB for the 2.4 MB table of constants in crypto/secp256k1/libsecp256k1/src/precomputed_ecmult.c"
