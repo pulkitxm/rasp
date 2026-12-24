@@ -1087,10 +1087,10 @@ fn public_text_between_the_two_markers_is_no_key() {
             "image.js",
             format!("data:image/png;base64,iVBORw0KGgo{random}"),
         ),
-        ("integrity.js", format!("sha256-{}", &random[..43])),
+        ("integrity.js", format!("sha256-{}", pieces(&random, 43)[0])),
         (
             "fingerprint.txt",
-            format!("256 SHA256:{} me", &random[..43]),
+            format!("256 SHA256:{} me", pieces(&random, 43)[0]),
         ),
         (
             "joined.js",
