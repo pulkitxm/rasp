@@ -175,9 +175,10 @@ impl<'a> Names<'a> {
                         .text
                         .starts_with(|first: char| first.is_ascii_digit())
                 });
-                let call = self
-                    .previous
-                    .filter(|word| word.kind == Kind::Word && !counted);
+                let call = self.previous.filter(|word| {
+                    word.kind == Kind::Word
+                        && (!counted || self.takes_unit.contains(word.text.to_uppercase().as_str()))
+                });
                 self.calls.push(call.map_or("", |word| word.text));
             }
             (Kind::Symbol, ")") => _ = self.calls.pop(),
@@ -236,7 +237,7 @@ impl<'a> Names<'a> {
             closes && !opens
         } else {
             let arguments = next.and_then(|next| self.arguments.get(&next.start));
-            opens && arguments == Some(&arguments_with_a_unit(call))
+            opens && arguments.is_some_and(|count| *count >= arguments_with_a_unit(call))
         };
         extracts
             || (self.units.contains(word.text.to_uppercase().as_str())
@@ -263,19 +264,28 @@ fn arguments_with_a_unit(call: &str) -> usize {
 }
 
 fn arguments_from_first_comma(tokens: &[Token<'_>]) -> HashMap<usize, usize> {
-    let mut calls: Vec<Option<(usize, usize)>> = Vec::new();
+    let mut open: Vec<(&str, Option<(usize, usize)>)> = Vec::new();
     let mut found = HashMap::new();
-    for token in tokens.iter().filter(|token| token.kind == Kind::Symbol) {
-        match token.text {
-            "(" | "[" | "{" => calls.push(None),
-            ")" | "]" | "}" => found.extend(calls.pop().flatten()),
-            "," => {
-                if let Some(call) = calls.last_mut() {
-                    call.get_or_insert((token.start, 1)).1 += 1;
+    let mut previous = "";
+    for token in tokens {
+        let text = token.text;
+        if token.kind == Kind::Symbol {
+            match text {
+                "(" | "[" | "{" => open.push((text, None)),
+                "<" if among(previous, NESTED_TYPES) => open.push((text, None)),
+                ")" | "]" | "}" => found.extend(open.pop().and_then(|(_, call)| call)),
+                ">" if open.last().is_some_and(|(bracket, _)| *bracket == "<") => {
+                    _ = open.pop();
                 }
+                "," => {
+                    if let Some((_, call)) = open.last_mut() {
+                        call.get_or_insert((token.start, 1)).1 += 1;
+                    }
+                }
+                _ => {}
             }
-            _ => {}
         }
+        previous = text;
     }
     found
 }

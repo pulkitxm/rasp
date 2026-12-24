@@ -633,13 +633,15 @@ report. For the rules it does apply, it leaves out the fixes that are not safe:
   part of a date, so the column in `f(a, day)` becomes `DAY`. Where the dialect
   does not fold case and the function takes no such part, `CP01` does not report
   the name, and `CP03` and `CP05` report it without changing it.
-- Outside BigQuery a part of a date comes first in its call, but sqruff reads `day`
-  as one anywhere in the call and whatever the number of arguments. So in
-  ClickHouse `DATEADD(DAY, 1, day)` becomes `DATEADD(DAY, 1, DAY)`, in T-SQL
-  `MONTH(day)` becomes `MONTH(DAY)`, and in Databricks `date_add(day, 1)` becomes
-  `date_add(DAY, 1)`, and the column is not found or gets another name. rasp
-  changes the case of the first word only, and only in a call with three
-  arguments, or two for `DATEPART`, `DATENAME`, `DATETRUNC` and `DATE_PART`.
+- In the other dialects that do not fold case, a part of a date comes first in its
+  call, but sqruff reads `day` as one anywhere in the call and whatever the number
+  of arguments. So `DATEADD(DAY, 1, day)` becomes `DATEADD(DAY, 1, DAY)` in
+  ClickHouse, which does not find the column. `MONTH(day)` in T-SQL becomes
+  `MONTH(DAY)`, which a database with a case-sensitive collation does not find, and
+  `date_add(day, 1)` in Databricks becomes `date_add(DAY, 1)`, which names the
+  result differently. rasp changes the case of the first word only, and only in a
+  call with at least three arguments, or two for `DATEPART`, `DATENAME`,
+  `DATETRUNC` and `DATE_PART`. The part of a date in `EXTRACT(day FROM a)` follows the setting.
 - `CP05` changes only types that rasp knows, and `CP03` in BigQuery only its own
   functions. In ClickHouse they change nothing. `CP03` also leaves the name in a
   statement such as `DROP FUNCTION myAvg` and the table functions of T-SQL,

@@ -49,6 +49,7 @@ const FILES: &[File] = &[
     File {
         dialect: "tsql",
         text: "\
+<Select> <Top> 10 DATEDIFF(<Day>, day, month), month(day) <From> t;
 <Select> month(day), year(month), day(day), day, month <From> t <Where> month = 1;
 <Select> DATEADD(<Day>, 1, day), DATEDIFF(<Day>, day, month), DATENAME(<Month>, day) <From> t;
 <Select> DATEPART(<Day>, month), DATETRUNC(<Month>, day), day <As> year <From> t;

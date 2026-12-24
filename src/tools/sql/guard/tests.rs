@@ -45,6 +45,16 @@ const SAME: &[(DialectKind, &str, &str)] = &[
         "insert into t (a, format /* b */) select 1, 2",
     ),
     (
+        DialectKind::Clickhouse,
+        "insert into format select 1,2",
+        "insert into format select 1, 2",
+    ),
+    (
+        DialectKind::Clickhouse,
+        "insert into format with 1 as a select a,2",
+        "insert into format with 1 as a select a, 2",
+    ),
+    (
         DialectKind::Ansi,
         "SELECT 'it\\'s' AS a,  'b\\'s' AS b",
         "SELECT 'it\\'s' AS a, 'b\\'s' AS b",
@@ -365,6 +375,16 @@ const DIFFERENT: &[(DialectKind, &str, &str)] = &[
 ];
 
 const NAMES: &[(DialectKind, &str, &str)] = &[
+    (
+        DialectKind::Tsql,
+        "select top 10 month(day)",
+        "select top 10 month(DAY)",
+    ),
+    (
+        DialectKind::Databricks,
+        "select date_add(day, m::map<string, int>['a'])",
+        "select date_add(DAY, m::map<string, int>['a'])",
+    ),
     (DialectKind::Ansi, "select name, b", "select NAME, b"),
     (
         DialectKind::Clickhouse,
@@ -432,8 +452,23 @@ const NAMES: &[(DialectKind, &str, &str)] = &[
 const UNITS: &[(DialectKind, &str, &str)] = &[
     (
         DialectKind::Tsql,
-        "select datename(month, day), datepart(day, a), datetrunc(day, a)",
-        "select datename(MONTH, day), datepart(DAY, a), datetrunc(DAY, a)",
+        "select top 10 datediff(day, a, b)",
+        "select top 10 datediff(DAY, a, b)",
+    ),
+    (
+        DialectKind::Databricks,
+        "select datediff(day, m::map<string, map<string, date>>['a'], b)",
+        "select datediff(DAY, m::map<string, map<string, date>>['a'], b)",
+    ),
+    (
+        DialectKind::Databricks,
+        "select datediff(day, if(a < b, c, d), e)",
+        "select datediff(DAY, if(a < b, c, d), e)",
+    ),
+    (
+        DialectKind::Tsql,
+        "select datename(month, day), datepart(day, a, b), datetrunc(day, a)",
+        "select datename(MONTH, day), datepart(DAY, a, b), datetrunc(DAY, a)",
     ),
     (
         DialectKind::Tsql,
