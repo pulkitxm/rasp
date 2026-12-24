@@ -17,9 +17,20 @@ open(log + ".away", "w").close()
 while os.path.exists(folder):
     time.sleep(0.005)
 time.sleep(0.3)
-os.makedirs(folder, exist_ok=True)
-open(folder + "/report", "w").close()
+while True:
+    try:
+        os.makedirs(folder, exist_ok=True)
+        open(folder + "/report", "w").close()
+        break
+    except FileNotFoundError:
+        pass
 open(log + ".late", "w").close()
+'
+STAYS='
+import os, sys, time
+os.setpgid(0, 0)
+open(sys.argv[2] + ".away", "w").close()
+time.sleep(60)
 '
 [ "$1" = stand-in-for-chrome ] && { sleep 120; exit; }
 while IFS= read -r line; do
@@ -37,7 +48,8 @@ case "$path" in
   *crash*) echo "Chrome went away $headers" >&2; exit 1 ;;
   *hang*) "$0" stand-in-for-chrome ;;
   *stays*)
-    python3 -c 'import os, time; os.setpgid(0, 0); time.sleep(60)' "$2" </dev/null >/dev/null 2>&1 &
+    python3 -c "$STAYS" "$2" "$FAKE_LOG" </dev/null >/dev/null 2>&1 &
+    until [ -e "$FAKE_LOG.away" ]; do sleep 0.05; done
     echo $! > "$FAKE_LOG.stays" ;;
   *reports*)
     python3 -c "$LATE" "$2" "$FAKE_LOG" </dev/null >/dev/null 2>&1 &
@@ -1113,7 +1125,7 @@ fn a_program_that_keeps_naming_the_folder_does_not_hold_rasp_back() {
     let ended = Command::new("kill").arg(pid.trim()).status().unwrap();
     assert!(ended.success(), "it outlived rasp");
     assert_eq!(output.status.code(), Some(0), "{}", text(&output.stderr));
-    assert!(took.as_secs() < 30, "{took:?}");
+    assert!((2..10).contains(&took.as_secs()), "{took:?}");
 }
 
 #[test]

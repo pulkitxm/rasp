@@ -31,7 +31,7 @@ const PERSIST_ATTEMPTS: usize = 5;
 const PERSIST_PAUSE: Duration = Duration::from_millis(5);
 const DEFAULT_MAX_BYTES: u64 = 1 << 30;
 const CAP_EVERY: Duration = Duration::from_hours(1);
-const KEEP_UNFINISHED: Duration = Duration::from_hours(1);
+pub(crate) const KEEP_UNFINISHED: Duration = Duration::from_hours(1);
 const CAP_FILE: &str = ".capped";
 const USED_FILE: &str = "used";
 const USE_STAMP_EVERY: Duration = Duration::from_secs(60);
@@ -56,7 +56,7 @@ fn modified(path: &Path) -> Option<SystemTime> {
         .ok()
 }
 
-fn older_than(path: &Path, age: Duration) -> bool {
+pub(crate) fn older_than(path: &Path, age: Duration) -> bool {
     modified(path)
         .and_then(|time| time.elapsed().ok())
         .is_none_or(|elapsed| elapsed >= age)
@@ -847,9 +847,34 @@ fn remove_other_stores(dir: &Path) {
     }
 }
 
-pub(crate) fn write_atomic(dir: &Path, file: &Path, bytes: &[u8]) -> Result<bool> {
-    let mut temp = tempfile::NamedTempFile::new_in(dir)
-        .with_context(|| format!("cannot create a temporary file in {}", dir.display()))?;
+fn write_atomic(dir: &Path, file: &Path, bytes: &[u8]) -> Result<bool> {
+    write_staged(tempfile::NamedTempFile::new_in(dir), dir, file, bytes)
+}
+
+pub(crate) fn readable_by_all(mode: u32) -> tempfile::Builder<'static, 'static> {
+    let mut options = tempfile::Builder::new();
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt as _;
+        _ = options.permissions(std::fs::Permissions::from_mode(mode));
+    }
+    #[cfg(not(unix))]
+    let _ = mode;
+    options
+}
+
+pub(crate) fn write_shared(dir: &Path, file: &Path, bytes: &[u8]) -> Result<bool> {
+    write_staged(readable_by_all(0o666).tempfile_in(dir), dir, file, bytes)
+}
+
+fn write_staged(
+    temp: std::io::Result<tempfile::NamedTempFile>,
+    dir: &Path,
+    file: &Path,
+    bytes: &[u8],
+) -> Result<bool> {
+    let mut temp =
+        temp.with_context(|| format!("cannot create a temporary file in {}", dir.display()))?;
     temp.write_all(bytes)?;
     for _ in 1..PERSIST_ATTEMPTS {
         match temp.persist(file) {
@@ -872,6 +897,18 @@ pub(crate) fn write_atomic(dir: &Path, file: &Path, bytes: &[u8]) -> Result<bool
         Err(error) if lost_race(&error.error, file) => Ok(false),
         Err(error) => Err(error.into()),
     }
+}
+
+pub(crate) fn read_shared(file: &Path) -> std::io::Result<String> {
+    for _ in 1..PERSIST_ATTEMPTS {
+        match std::fs::read_to_string(file) {
+            Err(error) if cfg!(windows) && lost_race(&error, file) => {
+                std::thread::sleep(PERSIST_PAUSE);
+            }
+            read => return read,
+        }
+    }
+    std::fs::read_to_string(file)
 }
 
 fn lost_race(error: &std::io::Error, file: &Path) -> bool {

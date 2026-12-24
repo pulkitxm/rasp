@@ -726,3 +726,104 @@ fn ci_lint_runs_each_linter_once() {
         "{gitlab}"
     );
 }
+
+#[cfg(unix)]
+#[test]
+fn a_failed_store_never_brings_older_outputs_back() {
+    let dir = repo();
+    write(
+        dir.path(),
+        "rasp.toml",
+        "[tasks.build]\nrun = \"sh build.sh\"\ninputs = [\"build.sh\"]\noutputs = [\"out/**\"]\n",
+    );
+    write(
+        dir.path(),
+        "build.sh",
+        "mkdir -p out\nif [ -n \"$BROKEN\" ]; then\n  echo other > out/a.txt\n  ln -s nowhere out/z.txt\nelse\n  echo first > out/a.txt\nfi\n",
+    );
+    drop(ok(dir.path(), &["run", "build"]));
+    let broken = rasp_env(dir.path(), &["run", "build", "--force"], &[("BROKEN", "1")]);
+    let said = format!("{}{}", text(&broken.stdout), text(&broken.stderr));
+    assert!(said.contains("cannot cache"), "{said}");
+    let plan: Value = serde_json::from_str(&ok(dir.path(), &["plan", "build", "--json"])).unwrap();
+    assert_eq!(plan["nodes"][0]["status"], "run", "{plan}");
+    assert_eq!(read(dir.path(), "out/a.txt"), "other\n");
+    std::fs::remove_dir_all(dir.path().join("out")).unwrap();
+    assert!(!ok(dir.path(), &["run", "build"]).contains("1 cached"));
+    std::fs::remove_dir_all(dir.path().join("out")).unwrap();
+    assert!(ok(dir.path(), &["run", "build"]).contains("1 cached"));
+    assert_eq!(read(dir.path(), "out/a.txt"), "first\n");
+}
+
+#[test]
+fn a_cache_among_the_outputs_does_not_store_itself() {
+    let dir = repo();
+    write(
+        dir.path(),
+        "rasp.toml",
+        "[tasks.build]\nrun = \"git --version\"\ninputs = [\"in.txt\"]\noutputs = [\"**/dist/**\"]\n",
+    );
+    write(dir.path(), "in.txt", "same\n");
+    write(dir.path(), "dist/a.txt", "a\n");
+    let detour = dir.path().join("dist/../.cache/rasp");
+    let env = [("RASP_CACHE_DIR", detour.to_str().unwrap())];
+    for _ in 0..3 {
+        let out = rasp_env(dir.path(), &["run", "build", "--force"], &env);
+        assert_eq!(out.status.code(), Some(0), "{}", text(&out.stderr));
+    }
+    let mut records = std::fs::read_dir(dir.path().join(".cache/rasp/runs")).unwrap();
+    let record = std::fs::read(records.next().unwrap().unwrap().path()).unwrap();
+    let record: Value = serde_json::from_slice(&record).unwrap();
+    assert_eq!(record["outputs"], serde_json::json!(["dist/a.txt"]));
+}
+
+#[test]
+fn builds_that_share_a_cache_never_restore_a_cut_output() {
+    let cache = tempfile::tempdir().unwrap();
+    let env = [("RASP_CACHE_DIR", cache.path().to_str().unwrap())];
+    let whole = "0123456789abcdef".repeat(4 << 16);
+    let checkout = || {
+        let dir = repo();
+        write(
+            dir.path(),
+            "rasp.toml",
+            "[tasks.build]\nrun = \"git --version\"\ninputs = [\"in.txt\"]\noutputs = [\"out/**\"]\n",
+        );
+        write(dir.path(), "in.txt", "same\n");
+        for part in 0..8 {
+            write(dir.path(), &format!("out/{part}.txt"), &whole);
+        }
+        dir
+    };
+    let (stores, reads) = (checkout(), checkout());
+    let run = |dir: &Path, args: &[&str]| {
+        let out = rasp_env(dir, args, &env);
+        assert_eq!(out.status.code(), Some(0), "{}", text(&out.stderr));
+        text(&out.stdout)
+    };
+    drop(run(stores.path(), &["run", "build"]));
+    std::thread::scope(|scope| {
+        let storing = scope.spawn(|| {
+            for _ in 0..15 {
+                drop(run(stores.path(), &["run", "build", "--force"]));
+            }
+        });
+        while !storing.is_finished() {
+            std::fs::remove_dir_all(reads.path().join("out")).unwrap();
+            let said = run(reads.path(), &["run", "build"]);
+            assert!(said.contains("1 cached"), "{said}");
+            for part in 0..8 {
+                let length = read(reads.path(), &format!("out/{part}.txt")).len();
+                assert_eq!(length, whole.len(), "{part}: {said}");
+            }
+        }
+    });
+    let kept = walk_folders(&cache.path().join("outputs"));
+    assert!(kept <= 2, "{kept} folders are kept");
+}
+
+fn walk_folders(outputs: &Path) -> usize {
+    let keys = std::fs::read_dir(outputs).unwrap();
+    keys.map(|key| std::fs::read_dir(key.unwrap().path()).unwrap().count())
+        .sum()
+}

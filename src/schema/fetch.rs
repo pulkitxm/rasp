@@ -254,7 +254,7 @@ impl Fetcher {
         }
         let cached = self.cached_path(location);
         if !self.refresh
-            && let Ok(text) = std::fs::read_to_string(&cached)
+            && let Ok(text) = crate::cache::read_shared(&cached)
         {
             return Ok(text);
         }
@@ -271,7 +271,7 @@ impl Fetcher {
             .read_to_string()
             .with_context(|| format!("cannot read {location}"))?;
         if std::fs::create_dir_all(&self.cache).is_ok() {
-            drop(crate::cache::write_atomic(
+            drop(crate::cache::write_shared(
                 &self.cache,
                 &cached,
                 text.as_bytes(),

@@ -220,13 +220,16 @@ fn a_cached_schema_is_whole_while_others_fetch_it() {
         offline: false,
         refresh: true,
     };
+    let reader = Fetcher {
+        refresh: false,
+        ..fetcher.clone()
+    };
     std::thread::scope(|scope| {
         for _ in 0..8 {
             drop(scope.spawn(|| {
                 for _ in 0..5 {
                     assert_eq!(fetcher.text(&url).unwrap().len(), schema.len());
-                    let cached = std::fs::read_to_string(fetcher.cached_path(&url)).unwrap();
-                    assert_eq!(cached.len(), schema.len());
+                    assert_eq!(reader.text(&url).unwrap().len(), schema.len());
                 }
             }));
         }

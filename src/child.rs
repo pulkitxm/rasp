@@ -856,11 +856,15 @@ const GONE_FOR: usize = 4;
 const NAMED_WITHIN: Duration = Duration::from_secs(2);
 
 fn clear(folders: &[&Path]) {
+    static OUTLIVED: AtomicBool = AtomicBool::new(false);
     let started = Instant::now();
     let mut left: Vec<(&Path, usize)> = folders.iter().map(|folder| (*folder, 0)).collect();
     while !left.is_empty() && started.elapsed() < CLEAR_WITHIN {
+        if started.elapsed() >= NAMED_WITHIN {
+            OUTLIVED.store(true, Ordering::Release);
+        }
         let ready = left.iter().any(|(_, gone)| gone + 1 == GONE_FOR);
-        let words = if ready && started.elapsed() < NAMED_WITHIN {
+        let words = if ready && !OUTLIVED.load(Ordering::Acquire) {
             words_of_processes()
         } else {
             Vec::new()
