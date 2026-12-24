@@ -41,8 +41,8 @@ pub(super) struct Read {
 
 pub(super) fn read(text: &str, dialect: Dialect) -> Option<Read> {
     let mut text = text.replace("\r\n", "\n").replace('\r', "\n");
-    if text.trim_start().starts_with("---") && text.contains("\n---") {
-        text = text.trim_start().to_owned();
+    if text.trim_ascii_start().starts_with("---") && text.contains("\n---") {
+        text = text.trim_ascii_start().to_owned();
     }
     if text.starts_with("---") && !text.starts_with("----") && text.contains("\n---") {
         let line = text.find('\n').unwrap_or(text.len());
@@ -264,12 +264,18 @@ impl Reader<'_> {
             (count > 0).then(|| rest.split_at(1 + power.len() - digits.len() + count))
         });
         let (power, rest) = powers.unwrap_or(("", rest));
-        let rest = rest
-            .strip_prefix('.')
-            .filter(|rest| {
-                rest.starts_with("...") || rest.starts_with(|c: char| c.is_alphabetic() || c == '_')
-            })
-            .unwrap_or(rest);
+        let after = rest.strip_prefix('.').unwrap_or(rest);
+        let is_unit = after.starts_with(|c: char| c.is_alphabetic() || c == '_');
+        let dot = if is_unit && after.len() < rest.len() {
+            "."
+        } else {
+            ""
+        };
+        let rest = if is_unit || after.starts_with("...") {
+            after
+        } else {
+            rest
+        };
         let unit = if rest.starts_with('%') {
             1
         } else if rest.starts_with(|c: char| c == '-' || c.is_ascii_digit()) {
@@ -280,7 +286,7 @@ impl Reader<'_> {
         let (unit, rest) = rest.split_at(unit);
         let number = canonical(&format!("{number}{power}"));
         self.rest = rest;
-        Some(format!("{sign}{number}{}", unit.to_lowercase()))
+        Some(format!("{sign}{number}{dot}{}", unit.to_lowercase()))
     }
 
     fn attribute(&mut self) -> Option<String> {
@@ -439,7 +445,7 @@ fn address(text: &str, dialect: Dialect) -> Option<usize> {
                     .map_or("", |(_, line)| line);
                 let is_split = dialect == Dialect::Scss
                     && line.contains('\n')
-                    && (line.trim_end().contains('\n') || body.get(..at)?.contains(['(', ',']));
+                    && line.trim_end().contains('\n');
                 return (!is_split).then_some(opened + at + 1);
             }
             _ => {}
@@ -487,7 +493,14 @@ fn part(pieces: &[Piece], has_block: bool) -> Part {
     if name.starts_with('@') && !is_variable {
         return Part::Rule;
     }
-    let names_block = is_variable && name.starts_with('@')
+    let names_value = is_variable
+        && (matches!(pieces.last(), Some(last) if matches!(last.kind, Kind::Sign('%' | '/') | Kind::Number(_)))
+            || pieces
+                .iter()
+                .skip(2)
+                .any(|piece| matches!(&piece.kind, Kind::Word(word) if word.starts_with('$'))));
+    let names_block = names_value
+        || is_variable && name.starts_with('@')
         || match pieces {
             [.., last] if last.kind == Kind::Sign(':') => true,
             [_, colon, value, ..] if colon.kind == Kind::Sign(':') => {
@@ -495,7 +508,10 @@ fn part(pieces: &[Piece], has_block: bool) -> Part {
                     matches!(piece.kind, Kind::Number(_) | Kind::Sign('%')) && !piece.apart
                 };
                 value.apart
-                    || matches!(value.kind, Kind::Number(_))
+                    || matches!(
+                        value.kind,
+                        Kind::Number(_) | Kind::Sign('/' | '%' | '*' | '+' | ',')
+                    )
                     || pieces.get(3).is_some_and(is_value) && pieces.len() == 4
                     || matches!(pieces.get(3), Some(next) if matches!(next.kind, Kind::Number(_)))
             }
@@ -681,7 +697,7 @@ fn matters(before: &Piece, piece: &Piece, after: Option<&Piece>, part: Part) -> 
 mod tests {
     use super::super::meaning::{css, less, scss};
 
-    const DIFFERENT: [(&str, &str); 21] = [
+    const DIFFERENT: [(&str, &str); 22] = [
         ("a{b:url(c d)}", "a{b:url(cd)}"),
         (".a .b{}", ".a.b{}"),
         (".a :hover{}", ".a:hover{}"),
@@ -701,6 +717,7 @@ mod tests {
         ("a{--Foo:b}", "a{--foo:b}"),
         ("a{b:c;d:e}", "a{b:c d:e}"),
         ("a{b:(1,)}", "a{b:(1)}"),
+        ("a{b:0.x}", "a{b:0x}"),
         ("a{b:var(--c,)}", "a{b:var(--c)}"),
         ("a{b:url(c/d 1.png)}", "a{b:url(c/ d 1.png)}"),
     ];
