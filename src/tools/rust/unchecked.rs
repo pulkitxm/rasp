@@ -1,6 +1,6 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
-use std::process::Command;
+use std::process::{Command, Output};
 use std::time::SystemTime;
 
 use serde::Deserialize;
@@ -17,6 +17,7 @@ pub(super) struct Built {
     read: BTreeSet<(Compiled, PathBuf)>,
     failed: BTreeSet<(String, String)>,
     written: Vec<(Compiled, PathBuf)>,
+    manifests: BTreeMap<String, PathBuf>,
 }
 
 #[derive(Deserialize)]
@@ -24,6 +25,7 @@ struct Artifact {
     package_id: String,
     target: Target,
     profile: Profile,
+    manifest_path: PathBuf,
     #[serde(default)]
     filenames: Vec<PathBuf>,
 }
@@ -140,9 +142,11 @@ impl Built {
             package_id,
             target,
             profile,
+            manifest_path,
             filenames,
         }) = serde_json::from_str(line)
         {
+            drop(self.manifests.insert(package_id.clone(), manifest_path));
             let target = compiled(package_id, &target, profile.test);
             let written = filenames.into_iter().map(|file| (target.clone(), file));
             self.written.extend(written);
@@ -193,7 +197,12 @@ impl Built {
         if read.values().any(BTreeSet::is_empty) {
             return Reach::Unknown;
         }
-        Reach::Read(read.into_values().flatten().collect())
+        let mut crates: BTreeMap<PathBuf, BTreeSet<PathBuf>> = BTreeMap::new();
+        for ((package, ..), files) in read {
+            let manifest = self.manifests.get(package).cloned().unwrap_or_default();
+            crates.entry(manifest).or_default().extend(files);
+        }
+        Reach::Read(crates)
     }
 
     fn holds(&self, package: &Package, target: &Target, test: bool) -> bool {
@@ -329,7 +338,7 @@ fn dep_infos(written: &Path, kind: &str) -> Vec<PathBuf> {
 pub(super) enum Reach {
     #[default]
     Unknown,
-    Read(BTreeSet<PathBuf>),
+    Read(BTreeMap<PathBuf, BTreeSet<PathBuf>>),
     Part {
         read: BTreeSet<PathBuf>,
         unread: BTreeSet<PathBuf>,
@@ -473,6 +482,21 @@ pub(super) fn cargo_offline(command: &mut Command) {
     _ = command
         .env("CARGO_NET_OFFLINE", "true")
         .env("RUSTUP_AUTO_INSTALL", "0");
+}
+
+pub(super) fn reason(output: &Output) -> String {
+    let told = crate::tools::reason(output);
+    if crate::tools::is_verbose() {
+        return told;
+    }
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    let mut lines = stderr.lines().skip_while(|line| !line.starts_with("error"));
+    let mut told = vec![told.trim_end_matches('.')];
+    while lines.any(|line| line == "Caused by:") {
+        told.extend(lines.next().map(str::trim));
+    }
+    told.retain(|line| !line.starts_with("process didn't exit successfully"));
+    told.join(": ")
 }
 
 pub(super) fn hint(online: bool, stderr: &str) -> String {

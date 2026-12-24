@@ -105,6 +105,21 @@ fn a_ruby_file_that_does_not_parse_is_never_called_formatted() {
 }
 
 #[test]
+fn a_block_local_variable_never_becomes_a_parameter() {
+    let text = "[1].each {|;x| p x }\ng = proc {| ;q| q }\n->(;x){ x = 3 }.call\n[1].each {|a;x| p a, x }\n";
+    let Some(project) = Project::new(&[(".rubocop.yml", QUIET), ("a.rb", text)]) else {
+        return;
+    };
+    for _ in 0..2 {
+        let output = project.fmt(&["."]);
+        assert_eq!(output.status.code(), Some(0), "{}", told(&output));
+        let printed = project.read("a.rb");
+        assert_eq!(printed.matches(';').count(), 4, "{printed}");
+        assert!(printed.contains("{ |a; x| p a, x }"), "{printed}");
+    }
+}
+
+#[test]
 fn a_single_ruby_file_that_does_not_parse_fails() {
     let Some(project) = Project::new(&[(".rubocop.yml", QUIET), ("a.rb", BROKEN)]) else {
         return;
@@ -138,20 +153,30 @@ fn text_from_standard_input_that_does_not_parse_fails() {
 
 #[test]
 fn new_syntax_is_read_when_no_file_names_the_ruby_version() {
+    let broken = format!("def f(x) = {{x:}}\n\n{BROKEN}");
     let assumed = QUIET.replace("  TargetRubyVersion: 2.7\n", "");
     let files = [
         (".rubocop.yml", &*assumed),
         ("endless.rb", ENDLESS),
         ("it.rb", "p([1].map { it  +  1 })\n"),
+        ("match.rb", "def g(n) = n\nz=>   [c]\n"),
         ("old.rb", "x  =  1\n"),
-        ("broken.rb", BROKEN),
+        ("broken.rb", &*broken),
     ];
     let Some(project) = Project::new(&files) else {
         return;
     };
     for _ in 0..2 {
         let output = project.fmt(&["."]);
-        assert!(told(&output).contains("broken.rb"), "{}", told(&output));
+        let line = told(&output);
+        let line = line
+            .lines()
+            .find(|line| line.contains("broken.rb"))
+            .unwrap();
+        assert!(
+            line.contains("5:1: ") && !line.contains("Ruby 2.7"),
+            "{line}"
+        );
         assert!(
             told(&output).contains("1 file could not be formatted"),
             "{}",
@@ -159,9 +184,10 @@ fn new_syntax_is_read_when_no_file_names_the_ruby_version() {
         );
         assert_eq!(project.read("endless.rb"), "def f(x) = { x: }\nputs 'é'\n");
         assert_eq!(project.read("it.rb"), "p([1].map { it + 1 })\n");
+        assert_eq!(project.read("match.rb"), "def g(n) = n\nz => [c]\n");
         assert_eq!(project.read("old.rb"), "x = 1\n");
-        assert_eq!(project.read("broken.rb"), BROKEN);
+        assert_eq!(project.read("broken.rb"), broken);
     }
-    let checked = project.fmt(&["--check", "endless.rb", "it.rb", "old.rb"]);
+    let checked = project.fmt(&["--check", "endless.rb", "it.rb", "match.rb", "old.rb"]);
     assert_eq!(checked.status.code(), Some(0), "{}", told(&checked));
 }

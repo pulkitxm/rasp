@@ -35,6 +35,12 @@ module KeepLiteralText
   end
 end
 
+module KeepBlockLocals
+  def on_block(node)
+    super unless node.arguments.first&.shadowarg_type?
+  end
+end
+
 module SourceOnly
   class << self
     attr_accessor :target
@@ -67,9 +73,22 @@ end
 module Unparsed
   class << self
     attr_reader :reason
+    attr_accessor :read_as
 
     def forget
-      @reason = nil
+      @reason = @read_as = nil
+    end
+
+    def newer(source)
+      versions = RuboCop::TargetRuby.supported_versions.select { |version| version > source.ruby_version }
+      known = versions.to_h { |version| [version, valid?(source, version)] }.compact
+      known.key(true) || known.keys.last
+    end
+
+    def valid?(source, version)
+      source.class.new(source.raw_source, version, source.path).valid_syntax?
+    rescue ArgumentError, LoadError
+      nil
     end
 
     def note(source)
@@ -83,20 +102,10 @@ module Unparsed
     end
   end
 
-  def self.newer(source)
-    RuboCop::TargetRuby.supported_versions.each do |version|
-      next if version <= source.ruby_version
-
-      found = source.class.new(source.raw_source, version, source.path)
-      next unless found.valid_syntax?
-
-      found.config = source.config
-      found.registry = source.registry
-      return found
-    rescue ArgumentError, LoadError
-      next
+  module Version
+    def target_ruby_version
+      Unparsed.read_as || super
     end
-    nil
   end
 
   module Inspect
@@ -104,12 +113,16 @@ module Unparsed
 
     def get_processed_source(file, *, **)
       source = super
-      return source if source.valid_syntax? || !@options[:fix_layout]
+      return source if source.valid_syntax? || !@options[:fix_layout] || Unparsed.read_as
 
       config = @config_store.for_file(file)
       return source unless RuboCop::TargetRuby.new(config).source.name == 'default'
 
-      Unparsed.newer(source) || source
+      Unparsed.read_as = Unparsed.newer(source)
+      return source unless Unparsed.read_as
+
+      @mobilized_cop_classes = nil
+      super
     end
 
     def inspect_file(processed_source, *)
@@ -123,7 +136,9 @@ SourceOnly.target = $stdout
 $stdout = $stderr
 RuboCop::CLI.prepend(SourceOnly::Run)
 RuboCop::Runner.prepend(Unparsed::Inspect)
+RuboCop::Config.prepend(Unparsed::Version)
 RuboCop::CLI::Command::ExecuteRunner.prepend(SourceOnly::Print)
+RuboCop::Cop::Layout::SpaceAroundBlockParameters.prepend(KeepBlockLocals)
 RuboCop::Cop::Layout::TrailingWhitespace.prepend(KeepLiteralText::TrailingWhitespace)
 RuboCop::Cop::Layout::HeredocIndentation.prepend(KeepLiteralText::HeredocIndentation)
 

@@ -22,7 +22,7 @@ Found on the way and not changed:
 - A Rust file outside every crate, or in no target that cargo could build here, is named in a warning and the exit code stays 0. `cargo clippy` does not check it either, and a project with one Windows module would otherwise always fail on Linux. A crate that could not be built still makes `rasp lint` exit 1.
 - A file counts as read when any crate of the run read it, so a file that two workspaces share is never called unchecked.
 - `go vet` and `go mod tidy -diff` run at the same time, except when `GOFLAGS` holds `-mod=mod`, because vet may then write `go.sum`.
-- `rasp fmt` exits 2 for a Ruby file that RuboCop cannot parse. Without a Ruby version in the project, a file that only Ruby 2.7 refuses is read as the lowest newer version that accepts it, so correct new code is no error.
+- `rasp fmt` exits 2 for a Ruby file that RuboCop cannot parse. Without a Ruby version in the project, a file that only the old version RuboCop assumes refuses is read as the lowest newer version that accepts it, so correct new code is no error.
 
 Known limits:
 

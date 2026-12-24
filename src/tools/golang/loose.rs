@@ -5,7 +5,7 @@ use rayon::prelude::*;
 
 use super::partial::shown;
 use super::{Found, ignored, is_go, is_ignored, is_vetted, package_dirs, reported};
-use crate::tools::covering::{covering, on_disk, shared};
+use crate::tools::covering::{covering, holds_only};
 use crate::tools::{FileFailure, Linter};
 
 pub(super) type Folders<'a> = BTreeMap<&'a Path, Vec<&'a Path>>;
@@ -248,12 +248,9 @@ fn told(
         return None;
     }
     let chosen = folders.keys().map(|dir| dir.to_path_buf()).collect();
-    if let Some(top) = shared(&chosen) {
-        let beside = on_disk(top, "go");
-        let beside = beside.iter().filter_map(|file| file.parent());
-        let every = every.iter().copied().chain(beside).collect();
-        names.extend(covering(root, top, &chosen, &every));
-    }
+    let is_known = |file: &Path| file.parent().is_some_and(|dir| every.contains(dir));
+    let is_whole = |folder: &Path| holds_only(folder, "go", is_known);
+    names.extend(covering(root, root, &chosen, every, is_whole));
     names.sort();
     let files = if count == 1 { "file is" } else { "files are" };
     Some(format!("{count} Go {files} {what}: {}", names.join(", ")))

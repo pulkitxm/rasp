@@ -2329,6 +2329,24 @@ fn a_rust_file_that_no_target_reads_is_told_beside_a_crate_that_does_not_build()
 }
 
 #[test]
+fn a_file_of_a_crate_that_was_only_a_dependency_is_told() {
+    let needs = "[dependencies]\nb = { path = \"../b\", features = [\"extra\"] }\n";
+    let project = go_project(&[
+        ("a/Cargo.toml", package("a", needs)),
+        ("a/src/lib.rs", "pub use b::g;\n".to_owned()),
+        ("b/Cargo.toml", package("b", "[features]\nextra = []\n")),
+        (
+            "b/src/lib.rs",
+            "#[cfg(feature = \"extra\")]\npub mod x;\npub fn g() {}\n".to_owned(),
+        ),
+        ("b/src/x.rs", String::new()),
+    ]);
+    let report = project.lint(&[]);
+    let wanted = "so clippy did not check it: b/src/x.rs";
+    assert!(report.stderr.contains(wanted), "{}", report.stderr);
+}
+
+#[test]
 fn a_few_named_rust_files_are_not_told_as_their_whole_folder() {
     let project = go_project(&half_built());
     let report = project.lint_paths(&["app/src/none.rs", "app/tests/ui/a.rs"], &[]);
@@ -2337,6 +2355,80 @@ fn a_few_named_rust_files_are_not_told_as_their_whole_folder() {
     let report = project.lint_paths(&["app/tests"], &[]);
     let wanted = "clippy did not check them: app/tests/ui/...";
     assert!(report.stderr.contains(wanted), "{}", report.stderr);
+}
+
+#[test]
+fn loose_rust_files_beside_an_excluded_one_are_named_one_by_one() {
+    let project = Project::new(&[
+        ("rasp.toml", "exclude = [\"more/c.rs\"]\n"),
+        ("more/a.rs", ""),
+        ("more/b.rs", ""),
+        ("more/c.rs", ""),
+        ("whole/a.rs", ""),
+        ("whole/b.rs", ""),
+    ]);
+    let report = project.lint(&[]);
+    let wanted = "clippy did not check them: more/a.rs, more/b.rs, whole/...";
+    assert!(report.stderr.contains(wanted), "{}", report.stderr);
+}
+
+#[test]
+fn the_cause_that_cargo_gives_below_its_error_is_told() {
+    let nightly = format!(
+        "cargo-features = [\"no-such-feature\"]\n{}",
+        package("a", "")
+    );
+    let project = go_project(&[("a/Cargo.toml", nightly), ("a/src/lib.rs", String::new())]);
+    let report = project.lint(&[]);
+    let [failure] = report.failed.as_slice() else {
+        panic!("{:?}", report.failed);
+    };
+    assert!(failure.contains("failed to parse manifest at"), "{failure}");
+    assert!(
+        failure.contains("`: unknown Cargo.toml feature `no-such-feature`"),
+        "{failure}"
+    );
+    assert_eq!(report.code, Some(1));
+}
+
+#[cfg(unix)]
+#[test]
+fn go_vet_and_tidy_take_turns_when_vet_may_write_go_sum() {
+    use std::os::unix::fs::PermissionsExt as _;
+
+    let Some(go) = official("RASP_PARITY_GO", "go") else {
+        return;
+    };
+    let project = Project::new(&[
+        ("go.mod", "module example.com/app\n\ngo 1.21\n"),
+        ("a.go", "package app\n"),
+    ]);
+    let tools = empty();
+    let (fake, log) = (tools.path().join("go"), tools.path().join("log"));
+    let script = format!(
+        "#!/bin/sh\ncase \"$1 $2\" in\n  vet*) echo vet >> '{log}'; sleep 1; '{go}' \"$@\"; code=$?; echo vetted >> '{log}'; exit $code ;;\n  'mod tidy') echo tidy >> '{log}' ;;\nesac\nexec '{go}' \"$@\"\n",
+        log = log.display(),
+        go = go.display(),
+    );
+    std::fs::write(&fake, script).unwrap();
+    std::fs::set_permissions(&fake, std::fs::Permissions::from_mode(0o755)).unwrap();
+    for (flags, order) in [
+        ("-mod=mod", "vet\nvetted\ntidy\n"),
+        ("-mod=readonly", "tidy\nvet\nvetted\n"),
+    ] {
+        std::fs::write(&log, "").unwrap();
+        let report = project.lint(&[("RASP_GO", &fake), ("GOFLAGS", Path::new(flags))]);
+        assert_eq!(
+            report.code,
+            Some(0),
+            "{:?} {}",
+            report.failed,
+            report.stderr
+        );
+        let told = std::fs::read_to_string(&log).unwrap();
+        let told = told.replace("vet\ntidy\n", "tidy\nvet\n");
+        assert_eq!(told, order, "{flags}");
+    }
 }
 
 #[cfg(unix)]

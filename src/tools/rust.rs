@@ -8,7 +8,7 @@ use anyhow::{Context as _, Result, bail};
 use ignore::gitignore::GitignoreBuilder;
 use serde::Deserialize;
 
-use super::covering::{covering, on_disk, shared};
+use super::covering::{covering, holds_only};
 use super::lint_cache::Linted;
 use super::tool_key::Key;
 use super::{FileFailure, Fixed, Found, Linter};
@@ -389,15 +389,40 @@ fn located(program: &Path, manifest: &Path, online: bool) -> Result<PathBuf> {
         _ if let Some(workspace) = linked(program, manifest, &stderr, online) => Ok(workspace),
         _ => bail!(
             "{}{}",
-            super::reason(&output),
+            unchecked::reason(&output),
             unchecked::hint(online, &stderr)
         ),
     }
 }
 
 #[derive(Default)]
+struct Own {
+    manifests: BTreeSet<PathBuf>,
+    files: BTreeSet<PathBuf>,
+}
+
+impl Own {
+    fn linted(
+        &self,
+        program: &Path,
+        workspace: &Path,
+        online: bool,
+        mut crates: BTreeMap<PathBuf, BTreeSet<PathBuf>>,
+    ) -> impl Iterator<Item = PathBuf> {
+        let is_known = |manifest: &PathBuf| self.manifests.contains(manifest);
+        if !crates.keys().all(is_known)
+            && let Some(members) = unchecked::folders(program, workspace, online)
+        {
+            let folder = |manifest: &Path| manifest.parent().map(unchecked::real);
+            crates.retain(|manifest, _| folder(manifest).is_some_and(|dir| members.contains(&dir)));
+        }
+        crates.into_values().flatten()
+    }
+}
+
+#[derive(Default)]
 struct Located {
-    workspaces: BTreeMap<PathBuf, BTreeSet<PathBuf>>,
+    workspaces: BTreeMap<PathBuf, Own>,
     lost: Vec<(PathBuf, anyhow::Error)>,
     loose: BTreeSet<PathBuf>,
 }
@@ -425,7 +450,11 @@ fn workspaces(program: &Path, files: &[PathBuf], online: bool) -> Located {
     }
     for (manifest, files) in crates {
         match located(program, &manifest, online) {
-            Ok(workspace) => found.workspaces.entry(workspace).or_default().extend(files),
+            Ok(workspace) => {
+                let own = found.workspaces.entry(workspace).or_default();
+                own.files.extend(files);
+                _ = own.manifests.insert(manifest);
+            }
             Err(error) => found.lost.push((manifest, error)),
         }
     }
@@ -433,11 +462,11 @@ fn workspaces(program: &Path, files: &[PathBuf], online: bool) -> Located {
 }
 
 fn unlinted(root: &Path, files: &[PathBuf], left: &BTreeSet<PathBuf>, why: &str) -> Option<String> {
-    let top = shared(left)?;
-    let beside = on_disk(top, "rs");
-    let every = files.iter().chain(&beside).map(PathBuf::as_path).collect();
-    let names = covering(root, top, left, &every).join(", ");
+    let every: BTreeSet<&Path> = files.iter().map(PathBuf::as_path).collect();
+    let is_whole = |folder: &Path| holds_only(folder, "rs", |file| every.contains(file));
+    let names = covering(root, root, left, &every, is_whole).join(", ");
     let (files, them) = match left.len() {
+        0 => return None,
         1 => ("file is", "it"),
         _ => ("files are", "them"),
     };
@@ -591,7 +620,7 @@ fn left_out(
     Some(format!(
         "cargo clippy failed in {}: {}{}{named}",
         workspace.display(),
-        super::reason(output).trim_end_matches('.'),
+        unchecked::reason(output),
         unchecked::hint(online, &String::from_utf8_lossy(&output.stderr))
     ))
 }
@@ -991,15 +1020,15 @@ pub(crate) fn lint(root: &Path, files: &[PathBuf], online: bool) -> Linted {
                 );
                 match checked.reach {
                     Reach::Unknown => {}
-                    Reach::Read(files) => {
-                        unread.extend(own);
-                        read.extend(files);
+                    Reach::Read(crates) => {
+                        read.extend(own.linted(&program, &workspace, online, crates));
+                        unread.extend(own.files);
                     }
                     Reach::Part {
                         read: files,
                         unread: left,
                     } => {
-                        unread.extend(left.intersection(&own).cloned());
+                        unread.extend(left.intersection(&own.files).cloned());
                         read.extend(files);
                     }
                 }

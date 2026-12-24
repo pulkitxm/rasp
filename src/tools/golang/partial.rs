@@ -252,8 +252,8 @@ fn vet_typed(module: &Module<'_>, overlay: &[&str], typed: &mut Vec<String>) -> 
 }
 
 fn named(root: &Path, module: &Path, split: &Split, all: &BTreeSet<&Path>) -> String {
-    let code = covering(root, module, &split.without_types, all);
-    let tests = covering(root, module, &split.without_test_types, all)
+    let code = covering(root, module, &split.without_types, all, |_| true);
+    let tests = covering(root, module, &split.without_test_types, all, |_| true)
         .into_iter()
         .map(|name| format!("{name} (tests)"));
     code.into_iter().chain(tests).collect::<Vec<_>>().join(", ")
@@ -328,7 +328,7 @@ pub(super) fn vet(target: &Module<'_>, files: &[PathBuf], error: &Error) -> Vett
     let every = all.iter().copied().chain(listed.iter().map(|dir| &**dir));
     let every = every.collect();
     let names = named(root, module, &packages, &every);
-    let unread = covering(root, module, &unread, &every).join(", ");
+    let unread = covering(root, module, &unread, &every, |_| true).join(", ");
     let error = format!("{error:#}");
     let mut told = vec![error.clone()];
     if let Some(broken) = vetted.broken.take() {
