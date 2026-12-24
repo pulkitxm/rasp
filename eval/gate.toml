@@ -217,6 +217,13 @@ commit = "b88a487c8c7dc48b1990f1321fec1b15074b6387"
 repo = "chinnonsantos/sql-paises-estados-cidades"
 class = "lost finding"
 command = "lint"
+rule = "sqruff/????"
+issue = 629
+
+[[known]]
+repo = "chinnonsantos/sql-paises-estados-cidades"
+class = "lost finding"
+command = "lint"
 rule = "sqruff/LT02"
 issue = 629
 
@@ -316,6 +323,13 @@ repo = "pgvector/pgvector"
 class = "lost finding"
 command = "lint"
 rule = "sqruff/LT02"
+issue = 629
+
+[[known]]
+repo = "pgvector/pgvector"
+class = "lost finding"
+command = "lint"
+rule = "sqruff/LT05"
 issue = 629
 
 [[known]]
