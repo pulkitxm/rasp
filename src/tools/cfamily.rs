@@ -219,7 +219,7 @@ fn config_without_removed_key(folder: &Path) -> Option<String> {
     (kept.len() < text.len() && !kept.trim().is_empty() && !inherits).then_some(kept)
 }
 
-pub(crate) fn tidy_args(root: &Path, options: &CppLint) -> Result<(Vec<String>, bool)> {
+pub(crate) fn tidy_args(root: &Path, options: &CppLint) -> Result<(Vec<String>, Option<PathBuf>)> {
     let mut args = vec!["--quiet".to_owned(), "--allow-no-checks".to_owned()];
     if let Some(checks) = &options.checks {
         args.push(format!("--checks={checks}"));
@@ -230,7 +230,7 @@ pub(crate) fn tidy_args(root: &Path, options: &CppLint) -> Result<(Vec<String>, 
         args.push(dir.to_string_lossy().into_owned());
     }
     args.push("--use-color=false".to_owned());
-    Ok((args, database.is_some()))
+    Ok((args, database))
 }
 
 fn sysroot() -> Option<&'static str> {
@@ -270,6 +270,7 @@ pub(crate) fn lint(
         includers: Includers::default(),
         whole: Mutex::default(),
         no_cuda: AtomicBool::new(false),
+        listed: OnceLock::new(),
     };
     let merged = Merged::default();
     let failures = if results.enabled() {
@@ -518,19 +519,28 @@ struct Whole {
 struct Tidy<'a> {
     root: &'a Path,
     base: Vec<String>,
-    database: bool,
+    database: Option<PathBuf>,
     views: Utf8Views,
     includers: Includers,
     whole: Mutex<HashMap<(String, Option<PathBuf>), Slot>>,
     no_cuda: AtomicBool,
+    listed: OnceLock<BTreeSet<PathBuf>>,
 }
 
 impl Tidy<'_> {
     fn language(&self, rel: &str) -> Option<&'static str> {
-        if self.database || unknown_to_clang(rel).is_none() {
+        if unknown_to_clang(rel).is_none() || self.listed(rel) {
             return None;
         }
         self.includers.language(self.root, rel)
+    }
+
+    fn listed(&self, rel: &str) -> bool {
+        let Some(database) = &self.database else {
+            return false;
+        };
+        let listed = self.listed.get_or_init(|| listed(database));
+        listed.contains(&cleaned(&self.root.join(rel)))
     }
 
     fn check(&self, rel: &str, extra: &[String]) -> Result<Run> {
@@ -592,7 +602,7 @@ impl Tidy<'_> {
             }
             None => {
                 format!(
-                    "it does not compile on its own ({error}) and no source file here includes it"
+                    "it does not compile on its own ({error}) and no source file that rasp lints includes it by name"
                 )
             }
         });
@@ -684,12 +694,15 @@ impl Tidy<'_> {
         if let Some(overlay) = self.views.overlay() {
             args.push(format!("--vfsoverlay={}", overlay.display()));
         }
+        if language.is_some() {
+            args.extend(ALONE.map(str::to_owned));
+        }
         args.extend_from_slice(extra);
         args.push(rel.to_owned());
-        if !self.database {
+        if self.database.is_none() {
             args.push("--".to_owned());
             if let Some(language) = language {
-                args.extend(["-x", language, "-Wno-pragma-once-outside-header"].map(str::to_owned));
+                args.extend(["-x", language].map(str::to_owned));
             }
             if let Some(sdk) = sysroot() {
                 args.extend(["-isysroot".to_owned(), sdk.to_owned()]);
@@ -738,7 +751,7 @@ impl Tidy<'_> {
             let stdout = String::from_utf8_lossy(&output.stdout);
             let stderr = String::from_utf8_lossy(&output.stderr);
             if !no_cuda
-                && !self.database
+                && self.database.is_none()
                 && [&stdout, &stderr]
                     .iter()
                     .any(|text| text.contains(CUDA_MISSING))
@@ -833,6 +846,27 @@ fn left_out(crashed: &BTreeSet<String>) -> String {
         "clang-tidy crashes on it in {}, so only the other checks ran",
         checks.join(", ")
     )
+}
+
+const ALONE: [&str; 3] = [
+    "--extra-arg=-Wno-pragma-once-outside-header",
+    "--extra-arg=-Wno-undefined-internal",
+    "--extra-arg=-Wno-undefined-inline",
+];
+
+#[derive(serde::Deserialize)]
+struct Compiled {
+    directory: PathBuf,
+    file: PathBuf,
+}
+
+fn listed(database: &Path) -> BTreeSet<PathBuf> {
+    let text = std::fs::read(database.join("compile_commands.json")).unwrap_or_default();
+    let entries: Vec<Compiled> = serde_json::from_slice(&text).unwrap_or_default();
+    entries
+        .into_iter()
+        .map(|entry| cleaned(&database.join(entry.directory).join(entry.file)))
+        .collect()
 }
 
 const CUDA_MISSING: &str = "cannot find CUDA installation";

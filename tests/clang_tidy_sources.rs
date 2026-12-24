@@ -177,7 +177,10 @@ fn a_part_that_compiles_nowhere_is_named_and_brings_no_false_errors() {
         .replace("#include", "#if 0\n#include")
         .replace("int whole", "#endif\nint whole");
     for (whole, reason) in [
-        (None, "and no source file here includes it"),
+        (
+            None,
+            "and no source file that rasp lints includes it by name",
+        ),
         (
             Some(WHOLE.replace("#define LIMIT 9\n", "")),
             "or in src/whole.c (parts/part.inl:2: use of undeclared identifier 'LIMIT')",
@@ -467,5 +470,49 @@ fn a_cuda_source_is_linted_again_when_the_toolkit_appears() {
     let path = std::iter::once(toolkit.join("bin")).chain(std::env::split_paths(&path));
     let path = std::env::join_paths(path).unwrap();
     let linted = lint_with(&root, &["."], Some(&cache), &[("PATH", &path)]);
+    let own = |error: &&(String, String, u64)| error.1 == "wide.cu";
+    assert!(!linted.errors().iter().any(own), "{:?}", linted.found);
+}
+
+#[test]
+fn a_part_is_linted_through_its_includer_with_a_compile_database_too() {
+    let (_dir, root) = project(&[
+        ("parts/part.inl", PART.as_bytes()),
+        ("parts/middle.inl", MIDDLE.as_bytes()),
+        ("src/whole.cpp", whole("parts").as_bytes()),
+        ("src/lost.inl", b"UNKNOWN int lost(void);\n"),
+    ]);
+    let database = serde_json::json!([{
+        "directory": root,
+        "file": "src/whole.cpp",
+        "arguments": ["clang++", "-c", "src/whole.cpp"],
+    }]);
+    std::fs::write(root.join("compile_commands.json"), database.to_string()).unwrap();
+    let linted = lint(&root, &["."], None);
     assert!(linted.errors().is_empty(), "{:?}", linted.found);
+    assert_eq!(
+        linted.lines(RULE, "parts/part.inl"),
+        [2],
+        "{:?}",
+        linted.found
+    );
+    assert_eq!(linted.failed.len(), 1, "{:?}", linted.failed);
+    assert!(
+        linted.failed[0].contains("src/lost.inl"),
+        "{:?}",
+        linted.failed
+    );
+}
+
+#[test]
+fn a_function_that_the_includer_defines_is_no_warning_in_the_part() {
+    let part = "static int helper(int a);\ninline int twice(int a);\ninline int used(int a) { return helper(a) + twice(a); }\n";
+    let whole = "#include \"part.inl\"\nstatic int helper(int a) { return a; }\ninline int twice(int a) { return 2 * a; }\nint all(void) { return used(1); }\n";
+    let (_dir, root) = project(&[
+        ("part.inl", part.as_bytes()),
+        ("whole.cpp", whole.as_bytes()),
+    ]);
+    let linted = lint(&root, &["."], None);
+    assert!(linted.found.is_empty(), "{:?}", linted.found);
+    assert!(linted.failed.is_empty(), "{:?}", linted.failed);
 }

@@ -611,8 +611,8 @@ fn a_name_or_number_used_twice_is_an_error_where_it_stands() {
                 "syntax = \"proto3\";\npackage x.v1;\nimport \"x/v1/one.proto\";\nmessage Two {}\n",
             ),
         ]);
-        for args in [&["."][..], &["x/v1/one.proto"]] {
-            let (code, found, failed) = lint(&root, args);
+        for (args, unchecked) in [(".", 1), ("x/v1/one.proto", 0)] {
+            let (code, found, failed) = lint(&root, &[args]);
             let errors = named(&found, "COMPILE");
             let least = usize::from(text.contains("string a = 2")) + 1;
             assert!(errors.len() >= least, "{text} {found:?}");
@@ -621,7 +621,12 @@ fn a_name_or_number_used_twice_is_an_error_where_it_stands() {
                     .iter()
                     .all(|error| error.starts_with("x/v1/one.proto:"))
             );
-            assert_eq!(failed, Vec::<String>::new(), "{text}");
+            assert_eq!(failed.len(), unchecked, "{text} {failed:?}");
+            let needs = "buf could not lint x/v1/two.proto: it needs x/v1/one.proto, which has an error in line ";
+            assert!(
+                failed.iter().all(|failed| failed.starts_with(needs)),
+                "{text} {failed:?}"
+            );
             assert_eq!(code, Some(1), "{text}");
         }
     }
@@ -1061,5 +1066,55 @@ fn many_files_beside_a_broken_one_are_linted_in_one_module() {
     let (_, found, failed) = lint(&root, &["."]);
     assert_eq!(failed, Vec::<String>::new());
     assert_eq!(named(&found, NAME).len(), 700);
-    assert_eq!(named(&found, "COMPILE"), ["broken/v1/broken.proto:2"]);
+    let mut errors = named(&found, "COMPILE");
+    errors.dedup();
+    assert_eq!(errors, ["broken/v1/broken.proto:2"]);
+}
+
+#[test]
+fn a_circle_of_imports_is_blamed_on_the_same_file_each_time() {
+    let part = |own: &str, other: &str| {
+        proto(
+            "p",
+            &format!("import \"p/{other}.proto\";\nmessage {own} {{}}\n"),
+        )
+    };
+    let (_dir, root) = project(&[
+        ("p/a.proto", &part("A", "b")),
+        ("p/b.proto", &part("B", "c")),
+        ("p/c.proto", &part("C", "a")),
+        ("p/user.proto", &part("U", "c")),
+    ]);
+    for _ in 0..8 {
+        let (_, found, failed) = lint(&root, &["."]);
+        assert_eq!(found, ["p/a.proto:3 buf/COMPILE"], "{failed:?}");
+        let error = "it needs p/a.proto, which has an error in line 3: detected cyclic import while importing \"p/b.proto\"";
+        let unchecked =
+            ["b", "c", "user"].map(|file| format!("buf could not lint p/{file}.proto: {error}"));
+        assert_eq!(failed, unchecked);
+    }
+}
+
+#[test]
+fn files_of_one_folder_with_two_packages_are_found_when_one_borrows() {
+    let (_dir, root) = project(&[
+        (
+            "a/x/v1/x.proto",
+            &proto(
+                "x.v1",
+                "import \"c/v1/c.proto\";\nmessage X { c.v1.C c = 1; }\n",
+            ),
+        ),
+        ("a/x/v1/w.proto", &proto("w.v1", "message W {}\n")),
+        ("li/c/v1/c.proto", &proto("c.v1", "message C {}\n")),
+    ]);
+    for args in [&["."][..], &["a/x/v1/w.proto", "a/x/v1/x.proto"]] {
+        let (_, found, failed) = lint(&root, args);
+        assert_eq!(failed, Vec::<String>::new(), "{args:?}");
+        assert_eq!(
+            named(&found, "DIRECTORY_SAME_PACKAGE"),
+            ["a/x/v1/w.proto:2", "a/x/v1/x.proto:2"],
+            "{args:?} {found:?}"
+        );
+    }
 }

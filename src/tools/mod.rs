@@ -18,6 +18,7 @@ mod mirror;
 pub(crate) mod php;
 pub(crate) mod project_formatter;
 pub(crate) mod proto;
+mod proto_cycles;
 mod proto_names;
 mod proto_roots;
 pub(crate) mod relative;

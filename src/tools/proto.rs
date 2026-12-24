@@ -9,6 +9,7 @@ use serde::Deserialize;
 
 use super::lint_cache::Linted;
 use super::managed::{Archive, Asset, Tool};
+use super::proto_cycles;
 use super::proto_names;
 use super::proto_roots::{self, Group, Lost, Roots};
 use super::{FileFailure, Found, run_tool};
@@ -338,7 +339,26 @@ fn annotate(dir: &Path, only: &[String], files: usize) -> Result<Outcome<Vec<Ann
             Ok(found)
         })
         .collect::<Result<_>>()
-        .map(Ok)
+        .map(|found| Ok(with_settled_cycles(dir, found)))
+}
+
+const CYCLE: &str = "detected cyclic import while importing ";
+
+fn with_settled_cycles(dir: &Path, mut found: Vec<Annotation>) -> Vec<Annotation> {
+    let mut seen = BTreeSet::new();
+    found.retain_mut(|found| {
+        if !found.message.starts_with(CYCLE) {
+            return true;
+        }
+        if let Some(link) = proto_cycles::first_link(dir, &found.path) {
+            found.path = link.path;
+            (found.start_line, found.end_line) = (link.line, link.line);
+            (found.start_column, found.end_column) = (link.start, link.end);
+            found.message = format!("{CYCLE}\"{}\"", link.import);
+        }
+        seen.insert((found.path.clone(), found.start_line))
+    });
+    found
 }
 
 fn broken_files(annotations: &[Annotation]) -> BTreeSet<String> {
@@ -1019,9 +1039,22 @@ fn borrowers(
         }
     }
     let kept: BTreeSet<String> = rest.iter().cloned().collect();
+    let folders: BTreeSet<&Path> = asked.iter().filter_map(|file| file.parent()).collect();
+    let beside = |file: &Path| file.parent().is_some_and(|folder| folders.contains(folder));
+    let others = || roots.every().filter(|file| !asked.contains(*file));
+    let mates: Vec<PathBuf> = others().filter(|file| beside(file)).cloned().collect();
+    let reaching = roots.reaching_outside(dir, &mates);
+    for path in mates.iter().filter(|mate| reaching.contains(*mate)) {
+        let target = crate::engine::relative(dir, path);
+        let needs = roots.needs(dir, &target);
+        if needs.lost.is_none() && needs.borrowed {
+            borrowing.push(roots.relative(path));
+            targets.push((target, needs));
+        }
+    }
     if !borrowing.is_empty() {
-        let others = roots.every().filter(|file| !asked.contains(*file));
-        let others = others.filter(|file| module(root, roots, file) == *own);
+        let others = others().filter(|file| !reaching.contains(*file));
+        let others = others.filter(|file| beside(file) || module(root, roots, file) == *own);
         rest.extend(others.map(|file| roots.relative(file)));
     }
     for file in neighbours(roots, root, &borrowing, &mut rest, conflicts) {
