@@ -1,4 +1,5 @@
 use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
 use std::process::Output;
 use std::sync::{LazyLock, OnceLock};
@@ -69,10 +70,10 @@ fn run(
 ) -> Result<Output> {
     static SETTINGS: OnceLock<Vec<(&str, PathBuf)>> = OnceLock::new();
     let binary = BUF.binary()?;
-    let settings: Vec<(&str, &Path)> = SETTINGS
+    let settings: Vec<(&str, &OsStr)> = SETTINGS
         .get_or_init(|| settings(&binary))
         .iter()
-        .map(|(name, value)| (*name, value.as_path()))
+        .map(|(name, value)| (*name, value.as_os_str()))
         .collect();
     run_tool_with(&BUF, args, &settings, stdin, dir, limits)
 }

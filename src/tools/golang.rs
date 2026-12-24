@@ -84,6 +84,7 @@ fn position(root: &Path, module: &Path, posn: &str) -> Option<(String, usize, us
 fn go_command(go: &Path, module: &Path, online: bool) -> Command {
     let mut command = Command::new(go);
     _ = command.current_dir(module);
+    super::cache_home::give(&mut command);
     if !online {
         _ = command.env("GOPROXY", "off").env("GOTOOLCHAIN", "local");
     }

@@ -55,7 +55,12 @@ pub(crate) fn flag_takes_value(flag: &str) -> Option<bool> {
     }
     let probe = "rasp-flag-probe";
     parses(&[flag, probe]).map_or_else(
-        |_| parses(&[flag, "1"]).is_ok().then_some(true),
+        |_| {
+            ["1", "error", "files"]
+                .iter()
+                .any(|value| parses(&[flag, value]).is_ok())
+                .then_some(true)
+        },
         |paths| Some(!paths.iter().any(|path| path == Path::new(probe))),
     )
 }

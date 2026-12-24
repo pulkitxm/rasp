@@ -1149,23 +1149,22 @@ fn lint_targets(setup: &Setup) -> Vec<PathBuf> {
 }
 
 fn targets(rest: &[OsString], cwd: &Path) -> Vec<PathBuf> {
-    let mut targets = named(rest, cwd);
-    targets.retain(|path| path.exists());
-    if targets.is_empty() {
-        targets.push(cwd.to_path_buf());
-    }
-    targets
+    let (present, missing): (Vec<_>, Vec<_>) =
+        named(rest, cwd).into_iter().partition(|path| path.exists());
+    if present.is_empty() { missing } else { present }
 }
 
 fn named(rest: &[OsString], cwd: &Path) -> Vec<PathBuf> {
     let mut targets = Vec::new();
     let mut skip_value = false;
     for arg in rest {
-        let Some(text) = arg.to_str() else { continue };
-        if skip_value {
-            skip_value = false;
+        if std::mem::take(&mut skip_value) {
             continue;
         }
+        let Some(text) = arg.to_str() else {
+            targets.push(cwd.join(arg));
+            continue;
+        };
         if text == "--" {
             continue;
         }
@@ -1201,7 +1200,8 @@ fn scan(setup: &Setup, python: bool, scripts: bool) -> Result<Scan> {
         setup.extras.changed.as_deref(),
         setup.extras.affected.as_deref(),
     )?;
-    let targets = lint_targets(setup);
+    let mut targets = lint_targets(setup);
+    targets.retain(|target| target.exists());
     let resolve = only.is_some() || targets.len() > 1;
     let mut external = Vec::new();
     let mut checked = HashSet::new();
@@ -1727,7 +1727,7 @@ fn run_external(setup: &Setup, files: &[PathBuf]) -> Result<Option<External>> {
         return Ok(None);
     }
     let options = tools::LintOptions {
-        fix: setup.extras.rest.iter().any(|arg| arg == "--fix"),
+        fix: setup.flag("--fix") && !setup.flag("--diff"),
         online: setup.extras.online,
     };
     let (outcome, failures, warnings) = tools::lint(&setup.root, &setup.config, files, options)?;
@@ -1751,6 +1751,7 @@ impl External {
                     || error.is::<engine::Unsaved>()
                     || error.is::<fmt::discover::ConfigError>()
                     || tools::is_refused_fix(error)
+                    || error.is::<tools::Unchecked>()
                     || error
                         .downcast_ref::<tools::managed::NotInstalled>()
                         .is_some()
@@ -2659,7 +2660,7 @@ fn native_report(
     }
     let dry = flags.dry();
     let mode = fmt::Mode {
-        write: !dry,
+        saves: (!dry).then(crate::write::writers),
         diff: flags.diff,
         range,
         trace: level >= LogLevel::Debug,
@@ -2673,7 +2674,7 @@ fn native_report(
         fix: false,
         rule_filter: Vec::new(),
     };
-    fmt::run(&request, &resolver, &mode, &|_| {}).map(Native::Report)
+    fmt::run(&request, &resolver, mode, &|_| {}).map(Native::Report)
 }
 
 fn format_stdin(

@@ -64,13 +64,17 @@ pub(crate) fn available() -> bool {
     dart().is_some()
 }
 
+pub(super) fn sdk() -> Result<&'static PathBuf> {
+    dart().context("the Dart SDK is not installed; install it or set RASP_DART")
+}
+
 fn run(
     args: &[&str],
     stdin: Option<&str>,
     dir: &Path,
     limits: crate::child::Limits,
 ) -> Result<Output> {
-    let dart = dart().context("the Dart SDK is not installed; install it or set RASP_DART")?;
+    let dart = sdk()?;
     let mut command = Command::new(dart);
     _ = command.args(args).current_dir(dir);
     crate::child::output(&mut command, stdin, limits)
@@ -136,6 +140,11 @@ pub(crate) fn format(path: &Path, text: &str) -> Result<String> {
         bail!("{}", super::reason_from(&output, "Could not format"));
     }
     Ok(String::from_utf8(output.stdout)?)
+}
+
+pub(super) fn add_inputs(root: &Path, files: &[PathBuf], key: &mut Key) -> Option<()> {
+    let targets: Vec<PathBuf> = targets(root, &in_scope(root, files)).into_keys().collect();
+    super::dart_inputs::add(key, &targets)
 }
 
 const BATCH: usize = 64;
@@ -223,17 +232,33 @@ struct Analyzer {
     exclude: Option<Vec<String>>,
 }
 
-pub(super) fn runs(targets: BTreeMap<PathBuf, usize>) -> Vec<Vec<PathBuf>> {
-    let mut runs: Vec<Vec<PathBuf>> = Vec::new();
-    let mut size = 0;
+pub(super) type Targets = BTreeMap<PathBuf, Vec<PathBuf>>;
+
+pub(super) fn targets(root: &Path, files: &[PathBuf]) -> Targets {
+    let mut targets = Targets::new();
+    let mut scopes: BTreeMap<&Path, Option<PathBuf>> = BTreeMap::new();
+    for file in files {
+        let scope = scopes
+            .entry(file.parent().unwrap_or(root))
+            .or_insert_with(|| plugin_scope(root, file));
+        let target = scope
+            .clone()
+            .or_else(|| package(file))
+            .unwrap_or_else(|| file.clone());
+        targets.entry(target).or_default().push(file.clone());
+    }
+    targets
+}
+
+pub(super) fn runs(targets: Targets) -> Vec<(Vec<PathBuf>, Vec<PathBuf>)> {
+    let mut runs: Vec<(Vec<PathBuf>, Vec<PathBuf>)> = Vec::new();
     for (target, files) in targets {
-        size += files;
         match runs.last_mut() {
-            Some(run) if size <= FILES_PER_RUN => run.push(target),
-            _ => {
-                runs.push(vec![target]);
-                size = files;
+            Some((targets, run)) if run.len() + files.len() <= FILES_PER_RUN => {
+                targets.push(target);
+                run.extend(files);
             }
+            _ => runs.push((vec![target], files)),
         }
     }
     runs
@@ -300,6 +325,16 @@ pub(super) fn package(file: &Path) -> Option<PathBuf> {
         .map(Path::to_path_buf)
 }
 
+pub(super) fn sources(dir: &Path) -> impl Iterator<Item = PathBuf> {
+    ignore::WalkBuilder::new(dir)
+        .standard_filters(false)
+        .hidden(true)
+        .build()
+        .flatten()
+        .map(ignore::DirEntry::into_path)
+        .filter(|path| is_dart(&path.to_string_lossy()) && path.is_file())
+}
+
 fn fields(line: &str) -> Vec<String> {
     let mut fields = Vec::new();
     let mut field = String::new();
@@ -354,6 +389,14 @@ fn finding(root: &Path, line: &str) -> Option<Found> {
     })
 }
 
+fn sets_up(root: &Path, path: &str, files: &[PathBuf]) -> bool {
+    let options = root.join(path);
+    (options.ends_with("analysis_options.yaml") || options.ends_with("pubspec.yaml"))
+        && options
+            .parent()
+            .is_some_and(|dir| files.iter().any(|file| file.starts_with(dir)))
+}
+
 fn analyzed(output: &Output) -> Result<String> {
     if !matches!(output.status.code(), Some(0..=3)) {
         bail!("dart analyze failed: {}", super::reason(output));
@@ -371,21 +414,9 @@ pub(crate) fn lint(root: &Path, files: &[PathBuf]) -> Result<Vec<Found>> {
         .iter()
         .map(|file| crate::engine::relative(root, file))
         .collect();
-    let mut targets: BTreeMap<PathBuf, usize> = BTreeMap::new();
-    let mut scopes: BTreeMap<&Path, Option<PathBuf>> = BTreeMap::new();
-    for file in &files {
-        let scope = scopes
-            .entry(file.parent().unwrap_or(root))
-            .or_insert_with(|| plugin_scope(root, file));
-        let target = scope
-            .clone()
-            .or_else(|| package(file))
-            .unwrap_or_else(|| file.clone());
-        *targets.entry(target).or_default() += 1;
-    }
     let mut found = Vec::new();
     let mut seen = BTreeSet::new();
-    for run_targets in runs(targets) {
+    for (run_targets, _) in runs(targets(root, &files)) {
         let mut args = vec!["analyze".to_owned(), "--format=machine".to_owned()];
         args.extend(
             run_targets
@@ -400,11 +431,14 @@ pub(crate) fn lint(root: &Path, files: &[PathBuf]) -> Result<Vec<Found>> {
             crate::child::Limits::per_file(files.len()),
         )?;
         let text = analyzed(&output)?;
+        if !output.status.success() && !text.lines().any(|line| finding(root, line).is_some()) {
+            bail!("dart analyze failed: {}", super::reason(&output));
+        }
         found.extend(
             text.lines()
                 .filter(|line| seen.insert((*line).to_owned()))
                 .filter_map(|line| finding(root, line))
-                .filter(|item| wanted.contains(&item.path)),
+                .filter(|item| wanted.contains(&item.path) || sets_up(root, &item.path, &files)),
         );
     }
     Ok(found)
@@ -448,15 +482,19 @@ mod tests {
             ("e", 5),
             ("f", 6),
         ];
-        let names: Vec<Vec<String>> =
-            runs(targets.map(|(name, files)| (name.into(), files)).into())
+        let names: Vec<Vec<String>> = runs(
+            targets
+                .map(|(name, files)| (name.into(), vec![name.into(); files]))
+                .into(),
+        )
+        .iter()
+        .map(|(targets, _)| {
+            targets
                 .iter()
-                .map(|run| {
-                    run.iter()
-                        .map(|target| target.display().to_string())
-                        .collect()
-                })
-                .collect();
+                .map(|target| target.display().to_string())
+                .collect()
+        })
+        .collect();
         assert_eq!(
             names,
             [vec!["a", "b"], vec!["c"], vec!["d"], vec!["e", "f"]]

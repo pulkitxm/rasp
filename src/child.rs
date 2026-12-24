@@ -127,6 +127,12 @@ static PEAKS: Mutex<BTreeMap<String, u64>> = Mutex::new(BTreeMap::new());
 
 static SLOTS: AtomicU64 = AtomicU64::new(0);
 
+const FILES_PER_BUILD: usize = 15;
+
+const BUILD_MEMORY: u64 = 4;
+
+static STOPPING: AtomicBool = AtomicBool::new(false);
+
 const MIB: u64 = 1024 * 1024;
 
 const LEAST: u64 = 600 * MIB;
@@ -207,6 +213,25 @@ impl Limits {
         }
     }
 
+    pub(crate) fn per_build() -> Self {
+        let one = Self::per_file(1);
+        Self {
+            time: Self::per_file(FILES_PER_BUILD).time,
+            memory: one.memory.map(|memory| memory.saturating_mul(BUILD_MEMORY)),
+        }
+    }
+
+    pub(crate) fn within(self, left: Duration) -> Self {
+        Self {
+            time: Some(self.time.map_or(left, |time| time.min(left))),
+            memory: self.memory,
+        }
+    }
+
+    pub(crate) const fn time_limit(self) -> Option<Duration> {
+        self.time
+    }
+
     pub(crate) fn per_batch(files: usize) -> Self {
         let (alone, all) = (Self::per_file(1), Self::per_file(files));
         let shared = alone
@@ -282,7 +307,7 @@ pub(crate) fn output(
         })
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
-    #[cfg(unix)]
+    crate::tools::cache_home::give(command);
     watch_signals();
     let tool = tool_name(Path::new(command.get_program()));
     let mut needed = 0;
@@ -305,7 +330,7 @@ pub(crate) fn converse<T: Send>(
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
-    #[cfg(unix)]
+    crate::tools::cache_home::give(command);
     watch_signals();
     let tool = tool_name(Path::new(command.get_program()));
     let slot = admit(&tool, false, 0);
@@ -344,15 +369,16 @@ pub(crate) fn converse<T: Send>(
     }
 }
 
-fn start(command: &mut Command, slot: u64) -> std::io::Result<ProcessTree> {
-    let child = crate::tools::managed::spawn(command).inspect_err(|_| release(slot))?;
-    if let Some(running) = RUNNING
-        .lock()
-        .unwrap_or_else(PoisonError::into_inner)
-        .get_mut(&slot)
-    {
-        running.pid = Some(child.id());
+pub(crate) fn wait_while_stopping() {
+    while STOPPING.load(Ordering::Acquire) {
+        thread::park();
     }
+}
+
+fn start(command: &mut Command, slot: u64) -> std::io::Result<ProcessTree> {
+    wait_while_stopping();
+    let child = crate::tools::managed::spawn(command).inspect_err(|_| release(slot))?;
+    started(slot, child.id());
     Ok(child)
 }
 
@@ -398,6 +424,50 @@ fn pause(running: Duration) -> Duration {
         .clamp(Duration::from_micros(500), Duration::from_millis(10))
 }
 
+struct Watch {
+    started: Instant,
+    measured: Instant,
+    limits: Limits,
+    slot: u64,
+}
+
+impl Watch {
+    fn new(limits: Limits, slot: u64) -> Self {
+        let started = Instant::now();
+        Self {
+            started,
+            measured: started,
+            limits,
+            slot,
+        }
+    }
+
+    fn over(&mut self, child: u32, tool: &str) -> Option<End> {
+        if let Some(limit) = self
+            .limits
+            .time
+            .filter(|limit| self.started.elapsed() >= *limit)
+        {
+            return Some(End::Stopped(Reason::Time(limit)));
+        }
+        let watched = self.limits.memory.is_some() || budget().is_some();
+        if !watched || self.measured.elapsed() < MEMORY_EVERY {
+            return None;
+        }
+        self.measured = Instant::now();
+        let rss = group_memory(child);
+        record(self.slot, tool, rss);
+        if let Some(limit) = self
+            .limits
+            .memory
+            .filter(|limit| rss > limit.saturating_mul(MIB))
+        {
+            return Some(End::Stopped(Reason::Memory(limit)));
+        }
+        gives_way(self.slot).then_some(End::Crowded(rss))
+    }
+}
+
 fn supervise(
     child: &mut ProcessTree,
     limits: Limits,
@@ -405,10 +475,8 @@ fn supervise(
     tool: &str,
     answered: Option<&AtomicBool>,
 ) -> std::io::Result<Result<ExitStatus, End>> {
-    let started = Instant::now();
+    let mut watch = Watch::new(limits, slot);
     let mut silent = None;
-    let watched = limits.memory.is_some() || budget().is_some();
-    let mut measured = started;
     loop {
         if let Some(status) = child.try_wait()? {
             return Ok(Ok(status));
@@ -418,24 +486,10 @@ fn supervise(
         {
             child.kill();
         }
-        if let Some(limit) = limits.time.filter(|limit| started.elapsed() >= *limit) {
-            return Ok(Err(End::Stopped(Reason::Time(limit))));
+        if let Some(end) = watch.over(child.id(), tool) {
+            return Ok(Err(end));
         }
-        if watched && measured.elapsed() >= MEMORY_EVERY {
-            measured = Instant::now();
-            let rss = group_memory(child.id());
-            record(slot, tool, rss);
-            if let Some(limit) = limits
-                .memory
-                .filter(|limit| rss > limit.saturating_mul(MIB))
-            {
-                return Ok(Err(End::Stopped(Reason::Memory(limit))));
-            }
-            if gives_way(slot) {
-                return Ok(Err(End::Crowded(rss)));
-            }
-        }
-        thread::sleep(pause(started.elapsed()));
+        thread::sleep(pause(watch.started.elapsed()));
     }
 }
 
@@ -666,6 +720,16 @@ fn record(slot: u64, tool: &str, rss: u64) {
         .or_insert(rss);
 }
 
+fn started(slot: u64, pid: u32) {
+    if let Some(running) = RUNNING
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .get_mut(&slot)
+    {
+        running.pid = Some(pid);
+    }
+}
+
 fn release(slot: u64) {
     drop(
         RUNNING
@@ -822,15 +886,30 @@ impl Drop for Companion {
     }
 }
 
-#[cfg(not(unix))]
-pub(crate) const fn watch_signals() {}
+#[cfg(windows)]
+#[expect(
+    clippy::exit,
+    reason = "the handler runs on its own thread and ends the process as Ctrl+C would"
+)]
+pub(crate) fn watch_signals() {
+    const STATUS_CONTROL_C_EXIT: u32 = 0xC000_013A;
+    static WATCHING: std::sync::Once = std::sync::Once::new();
+    WATCHING.call_once(|| {
+        drop(ctrlc::set_handler(|| {
+            let _stopped = crate::unverified::stop_and_take_back();
+            std::process::exit(STATUS_CONTROL_C_EXIT.cast_signed());
+        }));
+    });
+}
 
 #[cfg(unix)]
 pub(crate) fn watch_signals() {
     static WATCHING: std::sync::Once = std::sync::Once::new();
     WATCHING.call_once(|| {
-        use signal_hook::consts::{SIGHUP, SIGINT, SIGTERM};
-        let Ok(mut signals) = signal_hook::iterator::Signals::new([SIGINT, SIGTERM, SIGHUP]) else {
+        use signal_hook::consts::{SIGHUP, SIGINT, SIGQUIT, SIGTERM};
+        let Ok(mut signals) =
+            signal_hook::iterator::Signals::new([SIGINT, SIGTERM, SIGHUP, SIGQUIT])
+        else {
             return;
         };
         drop(
@@ -838,12 +917,14 @@ pub(crate) fn watch_signals() {
                 .name("rasp-signals".to_owned())
                 .spawn(move || {
                     if let Some(signal) = signals.forever().next() {
+                        STOPPING.store(true, Ordering::Release);
                         if let Ok(running) = RUNNING.lock() {
                             running
                                 .values()
                                 .filter_map(|running| running.pid)
                                 .for_each(kill_group);
                         }
+                        let _stopped = crate::unverified::stop_and_take_back();
                         let companions = COMPANIONS.lock().unwrap_or_else(PoisonError::into_inner);
                         companions.keys().copied().for_each(ask_to_end);
                         let all: Vec<(u32, &Path)> = companions
@@ -853,7 +934,6 @@ pub(crate) fn watch_signals() {
                         let_them_tidy(&all);
                         companions.keys().copied().for_each(kill_group);
                         companions.values().for_each(|folder| clear(folder));
-                        let _written = rasp_write::wait_and_block();
                         drop(signal_hook::low_level::emulate_default_handler(signal));
                         drop(companions);
                     }
