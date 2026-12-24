@@ -649,7 +649,9 @@ pub(crate) fn format_file(
         bail!("no formatter handles {rel}");
     };
     if let Kind::External(formatter) = kind {
-        let settled = settle_external(root, formatter, path, rel, text, resolver.external())?;
+        let settled = on_large_stack(|| {
+            settle_external(root, formatter, path, rel, text, resolver.external())
+        })??;
         return Ok(Some(settled_text(
             resolver, path, rel, text, settled, range,
         )));

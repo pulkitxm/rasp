@@ -5,8 +5,8 @@ use mago_database::file::File;
 use mago_formatter::settings::{FormatSettings, SortOrder};
 use mago_span::HasSpan as _;
 use mago_syntax::cst::{
-    ArrayElement, BinaryOperator, DocumentKind, Expression, Hint, Node, Program, Statement,
-    StringPart, TraitUseSpecification, UseItem, UseItems, UseType,
+    ArrayElement, BinaryOperator, ClassLikeMember, DocumentKind, Expression, Hint, Node, Program,
+    Statement, StringPart, TraitUseSpecification, UseItem, UseItems, UseType,
 };
 use mago_syntax::lexer::Lexer;
 use mago_syntax::settings::LexerSettings;
@@ -227,7 +227,7 @@ impl Reader<'_, '_> {
     fn children(&mut self, node: Node<'_, '_>, into: &mut Vec<u64>) {
         let mut children = Vec::new();
         node.visit_children(|child| children.push(child));
-        children.sort_by_key(|child| child.span().start.offset);
+        children.sort_by_key(|child| start_of(*child));
         while let Some(Node::ArrayElement(ArrayElement::Missing(_))) = children.last() {
             _ = children.pop();
         }
@@ -241,7 +241,7 @@ impl Reader<'_, '_> {
                 Node::Statement(Statement::Use(_)) => &mut pending.imports,
                 _ => {
                     let mut found = Vec::new();
-                    self.read(child.span().start.offset, &mut found);
+                    self.read(start_of(child), &mut found);
                     match (operator, child) {
                         (Some(operator), Node::Expression(operand)) => {
                             self.operands(operand, operator, &mut found);
@@ -318,7 +318,9 @@ impl Reader<'_, '_> {
             Hint::Identifier(name) => into.push(hash_of(name.value())),
             _ => {
                 self.skip(hint.start_offset());
-                self.read(hint.end_offset(), into);
+                while let Some(token) = self.next_before(hint.end_offset()) {
+                    into.push(hash_of(token.value.to_ascii_lowercase()));
+                }
             }
         }
     }
@@ -333,6 +335,18 @@ impl Reader<'_, '_> {
             _ => self.hint(hint, into),
         }
     }
+}
+
+fn start_of(node: Node<'_, '_>) -> u32 {
+    let constant = match node {
+        Node::ClassLikeMember(ClassLikeMember::Constant(constant))
+        | Node::ClassLikeConstant(constant) => constant,
+        _ => return node.start_offset(),
+    };
+    constant
+        .attribute_lists
+        .first()
+        .map_or_else(|| constant.start_offset(), |list| list.start_offset())
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -449,6 +463,10 @@ mod tests {
                 "class A {\n    use B;\n    use C;\n}",
             ),
             ("function a(?int $b) {}", "function a(null|int $b) {}"),
+            (
+                "function a(String $b, ?Int $c): Void {}",
+                "function a(string $b, ?int $c): void {}",
+            ),
             ("match ($a) { 1, 2 => 3 };", "match ($a) { 1, 2, => 3, };"),
             (
                 "$a = <<<EOF\none\n  two\nEOF;",
@@ -477,6 +495,8 @@ mod tests {
             ("use A; b(); use C;", "use A; use C; b();"),
             ("function a(int $b) {}", "function a(?int $b) {}"),
             ("function a(&$b) {}", "function a($b) {}"),
+            ("function a(Foo $b) {}", "function a(Bar $b) {}"),
+            ("function a(int $b) {}", "function a(float $b) {}"),
             ("function a(...$b) {}", "function a($b) {}"),
             (
                 "class A { public function b() {} }",
@@ -513,6 +533,10 @@ mod tests {
             ),
             ("#[A] #[B] class C {}", "#[B] #[A] class C {}"),
             ("#[A, B] class C {}", "#[B] #[A] class C {}"),
+            (
+                "class D { #[A] #[B] const C = 1; }",
+                "class D { #[B] #[A] const C = 1; }",
+            ),
         ] {
             assert!(meaning(left, sorted) == meaning(right, sorted), "{left}");
         }

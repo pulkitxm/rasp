@@ -12,7 +12,10 @@ use mago_formatter::Formatter;
 use mago_formatter::presets::FormatterPreset;
 use mago_formatter::settings::RawFormatSettings;
 use mago_php_version::PHPVersion;
-use mago_syntax::cst::{ArgumentList, Expression, Literal, Node, Program};
+use mago_span::HasSpan as _;
+use mago_syntax::cst::{
+    Access, Argument, ArgumentList, Construct, Expression, Literal, Node, PartialArgument, Program,
+};
 use mago_syntax::lexer::Lexer;
 use mago_syntax::parser::parse_file_with_settings;
 use mago_syntax::settings::{LexerSettings, ParserSettings};
@@ -30,6 +33,7 @@ use crate::fmt::depth::MAX_NESTING;
 const MAX_TREE_DEPTH: usize = 5_000;
 const MAX_TYPE_MEMBERS: usize = 8_000;
 const MAX_COPIED_NODES: u64 = 500_000;
+const MAX_COPIES: u64 = 8;
 
 fn shared_names() -> impl Iterator<Item = &'static str> {
     CONFIG_NAMES
@@ -412,52 +416,122 @@ fn parser_overflows(file: &File, settings: LexerSettings) -> Option<String> {
     None
 }
 
-fn too_deep(program: &Program<'_>) -> Option<String> {
+fn too_deep(program: &Program<'_>, text: &[u8], width: usize) -> Option<String> {
+    let mut nodes = 0_u64;
     let mut copied = 0_u64;
     let mut pending = vec![(Node::Program(program), 0_usize, 1_u64)];
     while let Some((node, depth, copies)) = pending.pop() {
+        nodes += 1;
         copied = copied.saturating_add(copies - 1);
         if depth > MAX_TREE_DEPTH {
             return Some(format!(
                 "nested more than {MAX_TREE_DEPTH} levels deep, too deep to format"
             ));
         }
-        if copied > MAX_COPIED_NODES {
-            return Some(
-                "too many calls inside closures and arrays of other calls to format".to_owned(),
-            );
+        if let Some(problem) = misread(node) {
+            return Some(problem.to_owned());
         }
         let copies = copies.saturating_mul(match node {
-            Node::ArgumentList(list) => copies_of(list),
+            Node::ArgumentList(list) => {
+                let values: Vec<_> = list.arguments.iter().map(|one| Some(one.value())).collect();
+                copies_of(&values, text, width)
+            }
+            Node::PartialArgumentList(list) => {
+                let values: Vec<_> = list.arguments.iter().map(PartialArgument::value).collect();
+                copies_of(&values, text, width)
+            }
             _ => 1,
         });
         node.visit_children(|child| pending.push((child, depth + 1, copies)));
     }
-    None
+    (copied > MAX_COPIED_NODES.saturating_add(nodes.saturating_mul(MAX_COPIES)))
+        .then(|| "too many calls inside closures and arrays of other calls to format".to_owned())
 }
 
-fn copies_of(list: &ArgumentList<'_>) -> u64 {
-    match list.arguments.as_slice() {
-        [first, _] if may_break(first.value()) => 3,
-        [_, .., last] if may_break(last.value()) => 2,
+fn misread(node: Node<'_, '_>) -> Option<&'static str> {
+    let object = match node {
+        Node::Binary(binary)
+            if binary.operator.is_instanceof() && matches!(binary.rhs, Expression::Binary(_)) =>
+        {
+            return Some(
+                "mago reads the operators after `instanceof` in another order than PHP; \
+                 put parentheses around the `instanceof` to format this file",
+            );
+        }
+        Node::FunctionCall(call) => call.function,
+        Node::MethodCall(call) => call.object,
+        Node::NullSafeMethodCall(call) => call.object,
+        Node::StaticMethodCall(call) => call.class,
+        Node::PropertyAccess(access) => access.object,
+        Node::NullSafePropertyAccess(access) => access.object,
+        Node::StaticPropertyAccess(access) => access.class,
+        Node::ClassConstantAccess(access) => access.class,
+        Node::ArrayAccess(access) => access.array,
+        _ => return None,
+    };
+    let mut bare = object;
+    while let Expression::Parenthesized(inner) = bare {
+        bare = inner.expression;
+    }
+    matches!(
+        bare,
+        Expression::Literal(Literal::Integer(_) | Literal::Float(_))
+            | Expression::Construct(Construct::Exit(_) | Construct::Die(_))
+    )
+    .then_some("mago would remove parentheses that PHP needs around a number or an `exit`")
+}
+
+fn copies_of(values: &[Option<&Expression<'_>>], text: &[u8], width: usize) -> u64 {
+    match values {
+        [Some(only)] if breaks(only) => 1,
+        [Some(first), Some(last)]
+            if breaks(last) && (breaks(first) || fits_on_a_line(first, width)) =>
+        {
+            1
+        }
+        [Some(first), _] if may_break(first, text) => 3,
+        [.., Some(last)] if may_break(last, text) => 2,
         _ => 1,
     }
 }
 
-fn may_break(value: &Expression<'_>) -> bool {
+const fn breaks(value: &Expression<'_>) -> bool {
+    matches!(
+        value,
+        Expression::Array(_)
+            | Expression::LegacyArray(_)
+            | Expression::List(_)
+            | Expression::Closure(_)
+            | Expression::AnonymousClass(_)
+            | Expression::Match(_)
+    )
+}
+
+fn fits_on_a_line(value: &Expression<'_>, width: usize) -> bool {
+    match value {
+        Expression::Literal(Literal::String(string)) => {
+            string.raw.len() < width && !string.raw.contains(&b'\n')
+        }
+        Expression::Literal(_)
+        | Expression::Variable(_)
+        | Expression::ConstantAccess(_)
+        | Expression::MagicConstant(_)
+        | Expression::Access(Access::ClassConstant(_)) => true,
+        _ => false,
+    }
+}
+
+fn may_break(value: &Expression<'_>, text: &[u8]) -> bool {
     let mut pending = vec![value];
     while let Some(value) = pending.pop() {
         let list = match value {
-            Expression::Closure(_)
-            | Expression::ArrowFunction(_)
-            | Expression::Array(_)
-            | Expression::LegacyArray(_)
-            | Expression::List(_)
-            | Expression::Match(_)
-            | Expression::AnonymousClass(_)
-            | Expression::CompositeString(_) => return true,
-            Expression::Literal(Literal::String(string)) if string.raw.contains(&b'\n') => {
-                return true;
+            Expression::ArrowFunction(_) | Expression::CompositeString(_) => return true,
+            value if breaks(value) => return true,
+            Expression::Literal(Literal::String(string)) => {
+                if string.raw.iter().any(|byte| matches!(byte, b'\n' | b'\r')) {
+                    return true;
+                }
+                None
             }
             Expression::Binary(operation) => {
                 pending.push(operation.lhs);
@@ -472,14 +546,26 @@ fn may_break(value: &Expression<'_>) -> bool {
             _ => None,
         };
         if let Some(list) = list {
-            match list.arguments.as_slice() {
-                [first, .., last] => pending.extend([first.value(), last.value()]),
-                [only] => pending.push(only.value()),
-                [] => {}
+            if written_broken(list, text) {
+                return true;
             }
+            pending.extend(list.arguments.iter().map(Argument::value));
         }
     }
     false
+}
+
+fn written_broken(list: &ArgumentList<'_>, text: &[u8]) -> bool {
+    let arguments = list.arguments.as_slice();
+    let Some(first) = arguments.first() else {
+        return false;
+    };
+    let gap = list.left_parenthesis.start.offset as usize..first.span().start.offset as usize;
+    arguments.len() > 1
+        && (text.get(gap).is_some_and(|gap| gap.contains(&b'\n'))
+            || arguments
+                .iter()
+                .all(|argument| matches!(argument, Argument::Named(_))))
 }
 
 fn parse<'arena>(
@@ -543,14 +629,14 @@ pub(crate) fn format(path: &Path, text: &str) -> Result<String> {
     if let Some(error) = program.errors.first() {
         bail!("{error}");
     }
-    if let Some(problem) = too_deep(program) {
-        bail!("{problem}");
-    }
     let base = settings
         .formatter
         .preset
         .map_or_default(FormatterPreset::settings);
     let style = settings.formatter.settings.merge_with(base);
+    if let Some(problem) = too_deep(program, text.as_bytes(), style.print_width) {
+        bail!("{problem}");
+    }
     let formatted = Formatter::new(&arena, settings.php_version, style).format(&file, program);
     let formatted = if settings.php_version < PHPVersion::PHP84 {
         without_exit_commas(formatted.to_vec(), lexer)
@@ -589,10 +675,10 @@ pub(crate) fn format(path: &Path, text: &str) -> Result<String> {
 }
 
 fn without_exit_commas(text: Vec<u8>, lexer: LexerSettings) -> Vec<u8> {
-    let calls = [&b"exit("[..], b"die("];
+    let calls = [&b"exit"[..], b"die"];
     if !calls
         .iter()
-        .any(|call| text.windows(call.len()).any(|found| found == *call))
+        .any(|call| memchr::memmem::find(&text, call).is_some())
     {
         return text;
     }
@@ -612,16 +698,26 @@ fn exit_commas(text: &[u8], settings: LexerSettings) -> Vec<u32> {
     let mut open = Vec::new();
     let mut commas = Vec::new();
     let mut last: Option<(TokenKind, u32)> = None;
+    let mut before = None;
     while let Some(Ok(token)) = lexer.advance() {
         if token.kind.is_trivia() {
             continue;
         }
         let previous = last.replace((token.kind, token.start.offset));
+        let named = matches!(
+            before,
+            Some(
+                TokenKind::MinusGreaterThan
+                    | TokenKind::QuestionMinusGreaterThan
+                    | TokenKind::ColonColon
+                    | TokenKind::Function
+            )
+        );
+        before = previous.map(|(kind, _)| kind);
         match token.kind {
-            TokenKind::LeftParenthesis => open.push(matches!(
-                previous,
-                Some((TokenKind::Exit | TokenKind::Die, _))
-            )),
+            TokenKind::LeftParenthesis => {
+                open.push(!named && matches!(previous, Some((TokenKind::Exit | TokenKind::Die, _))))
+            }
             TokenKind::RightParenthesis => {
                 if open.pop() == Some(true)
                     && let Some((TokenKind::Comma, offset)) = previous

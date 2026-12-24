@@ -420,7 +420,15 @@ rasp leaves the comma out when the project's PHP version is older than 8.4.
 
 ## PHP: code nested too deep to format safely is left as it is
 
-mago 1.66.3 copies the arguments of a call two or three times when the first of two arguments or the last one may take several lines, such as a closure, an array or a `match`. Such calls inside each other multiply the copies, so a dozen of them need gigabytes of memory. It also runs out of stack in a single expression with many thousands of operators or method calls. The formatter is part of rasp and not a program that rasp can stop, so rasp reports such a file as failed and does not change it. The limits are 1000 nested parentheses, 8000 members in one type, about 1600 operators or method calls in one expression, and 8 such calls inside each other when each of them copies three times. A file at that limit takes less than 300 MB.
+mago 1.66.3 copies the arguments of some calls two or three times, when the first of two arguments or the last one may take several lines and mago has to choose where to break, such as `f([1] + $a)` or `f(1, 2, function () {})`. Such calls inside each other multiply the copies, so a dozen of them need gigabytes of memory. It also runs out of stack in a single expression with many thousands of operators or method calls. The formatter is part of rasp and not a program that rasp can stop, so rasp reports such a file as failed and does not change it. The limits are 1000 nested parentheses, 8000 members in one type, about 1600 operators or method calls in one expression, and 13 such calls inside each other, or 7 when each of them copies three times. A small file at that limit takes less than 300 MB.
+
+## PHP: code that mago reads in another order than PHP is left as it is
+
+mago 1.66.3 reads some code in another order than PHP. `$a instanceof $b instanceof $c` becomes `$a instanceof ($b instanceof $c)`, which PHP refuses at run time, and `(1.5)->a()` loses the parentheses that PHP needs. rasp reports such a file as failed and does not change it.
+
+## PHP: only the formatter's part of a mago config is checked
+
+mago 1.66.3 refuses to format when `mago.toml` has a wrong key anywhere. rasp reads the parts that decide the formatting, so a wrong key in `[linter]` or `[analyzer]` does not stop `rasp fmt`.
 
 ## PHP: the project's oldest PHP version decides the syntax
 

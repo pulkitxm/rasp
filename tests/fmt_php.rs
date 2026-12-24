@@ -211,6 +211,14 @@ fn arguments_that_mago_copies_without_end_fail_alone() {
         ("block", "f(function () { return ", "; }, 1)"),
         ("last", "f(1, 2, function () { return ", "; })"),
         ("lines", "f(\"a\nb\", 2, [", "])"),
+        ("only", "f(['a' => ", "] + $c)"),
+        ("onlynew", "new A([", "] + $c)"),
+        ("spread", "f(...[", "] + 1)"),
+        ("named", "f(x: [", "] + $c)"),
+        ("chain", "f(fn($x) => $a->b()->c()->d(", "))"),
+        ("partial", "f(?, 1, function () { return ", "; })"),
+        ("written", "f($a, g(\n$b, ", "))"),
+        ("coalesce", "($a->c(new class(", ") {}) ?? 1)"),
     ];
     let nested = |(_, open, close): (&str, &str, &str), depth: usize| {
         format!(
@@ -245,6 +253,77 @@ fn arguments_that_mago_copies_without_end_fail_alone() {
         let many = read(dir.path(), &format!("many-{}.php", shape.0));
         assert_eq!(many, nested(shape, 40));
     }
+}
+
+#[test]
+fn nested_blocks_with_many_calls_are_formatted() {
+    let routes = |depth: usize, count: usize, open: &str, close: &str| {
+        format!(
+            "<?php\n{}{}{}\n",
+            open.repeat(depth),
+            "Route::get('a',[A::class,'b'])->name('c');\n".repeat(count),
+            close.repeat(depth)
+        )
+    };
+    let list = "'a'=>'b',\n".repeat(40_000);
+    let files = [
+        (
+            "group.php",
+            routes(
+                5,
+                300,
+                "Route::group(['prefix'=>'a'],function(){\n",
+                "});\n",
+            ),
+        ),
+        (
+            "tests.php",
+            routes(5, 1000, "describe('a',function(){\n", "});\n"),
+        ),
+        ("list.php", format!("<?php\n$a=array_merge([{list}],$b);\n")),
+    ];
+    let dir = tempfile::tempdir().unwrap();
+    for (rel, source) in &files {
+        write(dir.path(), rel, source);
+    }
+    let output = rasp(dir.path(), &["fmt", "."]);
+    assert!(output.status.success(), "{}", text(&output));
+    for (rel, source) in &files {
+        assert_ne!(read(dir.path(), rel), *source, "{rel}");
+    }
+}
+
+#[test]
+fn a_built_in_type_is_written_in_lower_case() {
+    let dir = tempfile::tempdir().unwrap();
+    write(
+        dir.path(),
+        "a.php",
+        "<?php\nfunction f(String $a): Void {}\n",
+    );
+    let output = rasp(dir.path(), &["fmt", "a.php"]);
+    assert!(output.status.success(), "{}", text(&output));
+    let written = read(dir.path(), "a.php");
+    assert!(written.contains("function f(string $a): void"), "{written}");
+}
+
+#[cfg(unix)]
+#[test]
+fn piped_php_does_not_need_a_large_stack() {
+    let dir = tempfile::tempdir().unwrap();
+    let source = format!("<?php\n$a={}1{};\n", "f(".repeat(400), ")".repeat(400));
+    write(dir.path(), "a.php", &source);
+    let output = Command::new("sh")
+        .args([
+            "-c",
+            "ulimit -s 1024; exec \"$0\" fmt --stdin-filepath a.php < a.php",
+        ])
+        .arg(env!("CARGO_BIN_EXE_rasp"))
+        .current_dir(dir.path())
+        .output()
+        .unwrap();
+    assert!(output.status.success(), "{}", text(&output));
+    assert!(String::from_utf8_lossy(&output.stdout).contains("$a = f("));
 }
 
 #[test]
@@ -387,4 +466,50 @@ fn unusual_files_keep_their_text() {
     assert_eq!(output.status.code(), Some(2));
     assert!(text(&output).contains("broken.php"));
     assert_eq!(read(root, "broken.php"), broken);
+}
+
+#[test]
+fn code_that_mago_reads_wrong_is_not_changed() {
+    let files = [
+        ("order.php", "<?php\n$a=$b instanceof $c instanceof $d;\n"),
+        ("power.php", "<?php\n$a=$b instanceof $c ** $d;\n"),
+        ("number.php", "<?php\n(1.5)->a();\n"),
+        ("exit.php", "<?php\n(exit)(1);\n"),
+    ];
+    let dir = tempfile::tempdir().unwrap();
+    write(
+        dir.path(),
+        "ok.php",
+        "<?php\n$a=($b instanceof $c) instanceof $d;(-1)->a();('a')->b();\n",
+    );
+    for (rel, source) in files {
+        write(dir.path(), rel, source);
+    }
+    let output = rasp(dir.path(), &["fmt", "."]);
+    let shown = text(&output);
+    assert_eq!(output.status.code(), Some(2), "{shown}");
+    for (rel, source) in files {
+        assert_eq!(read(dir.path(), rel), source, "{shown}");
+        assert!(shown.contains(&format!("failed {rel}")), "{shown}");
+    }
+    assert!(read(dir.path(), "ok.php").contains("$a = ($b instanceof $c) instanceof $d;"));
+}
+
+#[test]
+fn a_config_that_sorts_attributes_may_sort_those_of_constants() {
+    let dir = tempfile::tempdir().unwrap();
+    write(
+        dir.path(),
+        "mago.toml",
+        "[formatter]\nattributes-order = \"alphanumeric-ascending\"\n",
+    );
+    write(
+        dir.path(),
+        "a.php",
+        "<?php\nclass X { #[Cc] #[A] public const A = 1; }\n",
+    );
+    let output = rasp(dir.path(), &["fmt", "a.php"]);
+    assert!(output.status.success(), "{}", text(&output));
+    let written = read(dir.path(), "a.php");
+    assert!(written.find("#[A]") < written.find("#[Cc]"), "{written}");
 }
