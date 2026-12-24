@@ -57,7 +57,8 @@ impl Partial {
             all.push("--no-server".to_owned());
         }
         all.extend_from_slice(args);
-        let own_cache = Some(("RUBOCOP_CACHE_ROOT", self.dir.path()));
+        let cache = dunce::canonicalize(self.dir.path())?;
+        let own_cache = Some(("RUBOCOP_CACHE_ROOT", cache.as_path()));
         run(&all, None, root, own_cache, limits)
     }
 

@@ -799,16 +799,17 @@ impl Run {
         if self.is_whole() {
             return None;
         }
+        let Some(Report { summary, .. }) = &self.answer else {
+            return Some(failure(dir, &self.output));
+        };
+        let Summary { target, inspected } = summary;
+        let stopped = format!("RuboCop stopped after {inspected} of {target} files");
         let stderr = String::from_utf8_lossy(&self.output.stderr);
-        match &self.answer {
-            Some(Report { summary, .. }) if after_new_cops(&stderr).is_empty() => {
-                let Summary { target, inspected } = summary;
-                Some(format!(
-                    "RuboCop stopped after {inspected} of {target} files"
-                ))
-            }
-            _ => Some(failure(dir, &self.output)),
-        }
+        Some(match (inspected, after_new_cops(&stderr)) {
+            (_, "") => stopped,
+            (0, _) => failure(dir, &self.output),
+            _ => format!("{stopped}, {}", failure(dir, &self.output)),
+        })
     }
 
     fn inspected(self, root: &Path, dir: &Path, missing: Option<&Missing>) -> Inspected {

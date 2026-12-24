@@ -1311,6 +1311,32 @@ fn a_run_that_stops_early_still_names_the_missing_plugin() {
     told(&report, "rubocop-graphql did not load, so ");
 }
 
+#[cfg(unix)]
+#[test]
+fn a_run_that_stops_early_says_so_when_the_temporary_folder_is_a_link() {
+    let Some(rubocop) = official("RASP_PARITY_RUBOCOP", "rubocop") else {
+        return;
+    };
+    let real = empty();
+    let link = empty();
+    let link = link.path().join("tmp");
+    std::os::unix::fs::symlink(real.path(), &link).unwrap();
+    for plugin in ["", "plugins: rubocop-graphql\n"] {
+        let config = format!("{plugin}{QUIET}");
+        let project = Project::new(&[
+            (".rubocop", "--fail-fast\n"),
+            (".rubocop.yml", &config),
+            ("a.rb", "puts 1  \n"),
+            ("b.rb", "puts 1  \n"),
+        ]);
+        let report = project.lint(&[("RASP_RUBOCOP", &rubocop), ("TMPDIR", &link)]);
+        told(&report, ".rubocop.yml: RuboCop stopped after ");
+        assert!(!report.stderr.contains("symlink"), "{}", report.stderr);
+        let failed = report.failed.join("\n");
+        assert!(!failed.contains("symlink"), "{failed}");
+    }
+}
+
 #[test]
 fn a_missing_plugin_of_the_home_folder_is_not_told_as_a_run_that_failed() {
     let Some(rubocop) = official("RASP_PARITY_RUBOCOP", "rubocop") else {
