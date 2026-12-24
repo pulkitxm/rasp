@@ -243,7 +243,7 @@ fn from_editor(personal: Option<&Path>, root: &Path, script: &str) -> String {
     let script = root.join(script);
     let near = script.ancestors().skip(1);
     let near = near.map(|dir| dir.join(".editorconfig"));
-    let mut settings = String::new();
+    let mut settings = Vec::new();
     for path in near.chain(personal.map(Path::to_path_buf)) {
         if !path.is_file() {
             continue;
@@ -256,14 +256,14 @@ fn from_editor(personal: Option<&Path>, root: &Path, script: &str) -> String {
             is_topmost |= name == "root" && value.eq_ignore_ascii_case("true");
             if let Some(name) = name.strip_prefix("shellcheck.") {
                 let value = value.trim_matches('"');
-                settings.push_str(&format!("\n{name}=\"{value}\""));
+                settings.push(format!("\n{name}=\"{value}\""));
             }
         }
         if is_topmost {
             break;
         }
     }
-    settings
+    settings.concat()
 }
 
 fn option_paths(options: &str) -> Vec<String> {

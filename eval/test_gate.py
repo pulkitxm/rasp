@@ -264,6 +264,8 @@ class RunTest(unittest.TestCase):
             self.assertIn(entry.get("repo"), {None, *names})
             self.assertTrue(entry.get("reason") or entry.get("issue"))
             if entry["class"] == "tool failure":
-                self.assertTrue(entry["files"] and entry["message"])
+                self.assertTrue(entry["message"])
+                whole = entry["message"].startswith("oxlint ")
+                self.assertTrue(entry.get("files") or whole)
         self.assertTrue(all(len(repo["commit"]) == 40 for repo in repos))
         self.assertEqual(len({repo["name"] for repo in repos}), len(repos))

@@ -4,9 +4,9 @@ Decisions of this lane, each made without asking:
 
 - `wide-tools-g4` continues `wide-tools-g3`, which already holds `wide-tools`, `wide-tools-g2` and `wide-tools-clang`. The work on Checkstyle and PMD stays on `wide-tools-java-g3`, which has a pull request of its own.
 - Commits carry the git identity of the machine they were made on, as the lane asks.
-- With more than 256 scripts, ShellCheck gets the scripts that a batch reads from other batches as further inputs. They are found by the end of the path on a line with `source` or `.`. Of more than 64 that fit, the nearest and the one named from the root are taken. A batch whose command would be too long is halved, down to 32 scripts, and then takes as many as fit.
-- The cache of actionlint covers the scripts that a step reads. They are read from the lines of the workflow and from its parsed YAML, so a workflow that is not valid YAML is covered too.
-- The result cache is off for ShellCheck and actionlint when `SHELLCHECK_OPTS` names files that rasp does not list.
+- With more than 256 scripts, ShellCheck gets the scripts that a batch reads from other batches as further inputs. They are found by the end of the path on a line with `source` or `.`. Of more than 64 that fit, the ones the path names from the script and from the root are taken, and up to 64 of the nearest. A script behind a symbolic link is found through the link. A batch whose command would be too long is halved, down to 32 scripts, and then takes as many as fit.
+- The cache of actionlint covers the scripts that a step reads. They are read from the lines of the workflow and from its parsed YAML, and nothing is kept for a workflow that is not valid YAML, that names more than 20,000 paths on such lines or that names a script of more than 16 MiB. Only regular files are read: a step may name a device or a pipe.
+- The result cache is off for ShellCheck and actionlint when `SHELLCHECK_OPTS` names files that rasp does not list. `.editorconfig` is part of the key for ShellCheck, which reads `shellcheck.*` settings from it since 0.12.0.
 - A `dart analyze` that ends with an error is split like one that needs too much memory, so one file is named and the others keep their findings. When no run of Dart works, the linter fails as a whole.
 - An include that fits more than 64 files of a project is followed only to the nearest one.
 

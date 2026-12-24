@@ -156,7 +156,9 @@ fn a_changed_editorconfig_or_list_of_files_is_seen() {
     let cache = dir.path().join("cache");
     let quoted = |options: &str| {
         let found = lint(&root, Some(&cache), options);
-        found.iter().any(|(_, message)| message.contains("globbing"))
+        found
+            .iter()
+            .any(|(_, message)| message.contains("globbing"))
     };
     write(&root, "a.sh", "#!/bin/sh\necho $1\n");
     write(&root, ".editorconfig", "[*]\nshellcheck.disable=SC2086\n");

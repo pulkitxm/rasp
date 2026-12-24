@@ -218,7 +218,8 @@ impl<'a> Links<'a> {
                 scripts: Vec::from_iter(found),
                 links: Vec::from_iter(links),
             };
-            (!reads.scripts.is_empty() || !reads.links.is_empty()).then(|| (script.as_str(), reads))
+            (!reads.scripts.is_empty() || !reads.links.is_empty())
+                .then_some((script.as_str(), reads))
         };
         Self(scripts.par_iter().filter_map(reads).collect())
     }
@@ -359,8 +360,8 @@ mod tests {
         let found = read_by_steps(dir.path(), &[dir.path().join("w.yml")]).unwrap();
         assert!(found.contains(&dir.path().join("./a/lib.sh")));
         assert!(found.len() < 4096, "{}", found.len());
-        let many: String = (0..30_000).map(|at| format!(". ./{at}.sh\n")).collect();
-        std::fs::write(dir.path().join("w.yml"), many).unwrap();
+        let many: Vec<String> = (0..30_000).map(|at| format!(". ./{at}.sh\n")).collect();
+        std::fs::write(dir.path().join("w.yml"), many.concat()).unwrap();
         assert!(read_by_steps(dir.path(), &[dir.path().join("w.yml")]).is_none());
     }
 
