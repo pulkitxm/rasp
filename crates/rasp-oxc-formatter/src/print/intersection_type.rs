@@ -92,17 +92,22 @@ fn format_intersection_types<'a>(
     }
 }
 
-pub fn union_operand<'b, 'a>(mut ty: &'b TSType<'a>) -> Option<&'b TSUnionType<'a>> {
+pub fn union_operand<'b, 'a>(ty: &'b TSType<'a>) -> Option<&'b TSUnionType<'a>> {
+    match sole_member(ty) {
+        TSType::TSUnionType(union) => Some(union),
+        _ => None,
+    }
+}
+
+pub fn sole_member<'b, 'a>(mut ty: &'b TSType<'a>) -> &'b TSType<'a> {
     loop {
-        let types = match ty {
-            TSType::TSUnionType(union) if union.types.len() > 1 => return Some(union),
-            TSType::TSUnionType(union) => &union.types,
+        ty = match ty {
+            TSType::TSUnionType(union) if union.types.len() == 1 => &union.types[0],
             TSType::TSIntersectionType(intersection) if intersection.types.len() == 1 => {
-                &intersection.types
+                &intersection.types[0]
             }
-            _ => return None,
+            _ => return ty,
         };
-        ty = types.first()?;
     }
 }
 

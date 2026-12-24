@@ -11,9 +11,9 @@ use crate::{
         prelude::*,
         trivia::{FormatLeadingComments, FormatTrailingComments},
     },
-    print::host_pipe,
+    print::{host_pipe, sole_member, union_operand},
     utils::format_node_without_trailing_comments::{
-        FormatBeforeSameLineToken, FormatNodeWithoutTrailingComments,
+        FormatBeforeSameLineToken, FormatNodeWithoutTrailingComments, write_type_behind_keyword,
     },
     write,
 };
@@ -347,20 +347,19 @@ impl<'a> FormatConditionalLike<'a, '_> {
                     (conditional.test.span().end, conditional.consequent.span().start)
                 }
                 ConditionalLike::TSConditionalType(conditional) => {
-                    write!(
-                        f,
-                        [
-                            FormatBeforeSameLineToken {
-                                node: &conditional.check_type(),
-                                next_start: conditional.extends_type.span().start,
-                                keeps_comments_in_parentheses: false,
-                            },
-                            space(),
-                            "extends",
-                            space(),
-                            FormatNodeWithoutTrailingComments(&conditional.extends_type())
-                        ]
-                    );
+                    let check_type = FormatBeforeSameLineToken {
+                        node: &conditional.check_type(),
+                        node_end: sole_member(&conditional.check_type).span().end,
+                        next_start: conditional.extends_type.span().start,
+                        keeps_comments_in_parentheses: false,
+                    };
+                    let extends_type = conditional.extends_type();
+                    let extends_type = FormatNodeWithoutTrailingComments(&extends_type);
+                    if union_operand(&conditional.extends_type).is_some() {
+                        write!(f, [check_type, space(), "extends", space(), extends_type]);
+                    } else {
+                        write_type_behind_keyword(&check_type, "extends", &extends_type, f);
+                    }
                     (conditional.extends_type.span().end, conditional.true_type.span().start)
                 }
             };

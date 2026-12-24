@@ -287,7 +287,11 @@ where
         // So they are not printed before the semicolon.
         format_content_without_comments_after(self.content, self.content_end, f);
 
-        write!(f, [semicolon, FormatTrailingComments::Comments(trailing_comments)]);
+        let printed_len =
+            f.comments().first_unprinted_span().map_or(trailing_comments.len(), |next| {
+                trailing_comments.partition_point(|comment| comment.span.start < next.start)
+            });
+        write!(f, [semicolon, FormatTrailingComments::Comments(&trailing_comments[printed_len..])]);
     }
 }
 
