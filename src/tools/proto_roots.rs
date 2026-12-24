@@ -9,17 +9,26 @@ use serde_yaml_ng::Value as Yaml;
 use super::proto::{CONFIGS, Module, is_proto};
 use super::proto_names::{self, Import, Memo, Source, Sources as Copies, stays_inside};
 
-const BUILT_IN: [&str; 11] = [
+const BUILT_IN: [&str; 20] = [
     "google/protobuf/any.proto",
     "google/protobuf/api.proto",
+    "google/protobuf/c_sharp_features.proto",
     "google/protobuf/compiler/plugin.proto",
+    "google/protobuf/cpp_features.proto",
+    "google/protobuf/cpp_file_options.proto",
+    "google/protobuf/cpp_options.proto",
     "google/protobuf/descriptor.proto",
     "google/protobuf/duration.proto",
     "google/protobuf/empty.proto",
     "google/protobuf/field_mask.proto",
+    "google/protobuf/go_features.proto",
+    "google/protobuf/java_features.proto",
+    "google/protobuf/json_enumvalue_options.proto",
+    "google/protobuf/json_options.proto",
     "google/protobuf/source_context.proto",
     "google/protobuf/struct.proto",
     "google/protobuf/timestamp.proto",
+    "google/protobuf/type.proto",
     "google/protobuf/wrappers.proto",
 ];
 
@@ -96,6 +105,11 @@ pub(super) struct Group {
     files: BTreeMap<PathBuf, String>,
 }
 
+pub(super) struct Part {
+    pub(super) group: Group,
+    pub(super) clashing: Option<[PathBuf; 2]>,
+}
+
 impl Group {
     fn takes(&self, names: &Names) -> bool {
         names.iter().all(|(name, file)| {
@@ -120,7 +134,7 @@ impl Group {
         group
     }
 
-    pub(super) fn split(mut self, roots: &Roots) -> Vec<Self> {
+    pub(super) fn split(mut self, roots: &Roots) -> Vec<Part> {
         let copies = roots.in_several_folders(self.names.values());
         let mut names: BTreeMap<String, Names> = self.members.iter().cloned().collect();
         let runs = proto_names::apart(self.targets(), |target| {
@@ -129,22 +143,38 @@ impl Group {
                 .filter_map(|file| Some((file.clone(), Arc::clone(copies.get(file)?))))
                 .collect()
         });
-        let clashing = runs.clashing.into_iter().map(|(_, run)| run);
-        let runs: Vec<Vec<String>> = runs.apart.into_iter().chain(clashing).collect();
-        if runs.len() < 2 {
+        let apart = runs.apart.into_iter().map(|run| (run, None));
+        let clashing = runs.clashing.into_iter();
+        let runs: Vec<(Vec<String>, Option<[PathBuf; 2]>)> = apart
+            .chain(clashing.map(|(pair, run)| (run, Some(pair))))
+            .collect();
+        if runs.len() < 2 && runs.iter().all(|(_, clashing)| clashing.is_none()) {
             let rest = self.members.split_off(self.members.len().div_ceil(2));
-            return vec![Self::of(self.members), Self::of(rest)];
+            return [self.members, rest]
+                .map(|members| Part {
+                    group: Self::of(members),
+                    clashing: None,
+                })
+                .into();
         }
         runs.into_iter()
-            .map(|run| {
+            .map(|(run, clashing)| {
                 let members = run.into_iter();
-                Self::of(
-                    members
-                        .filter_map(|target| names.remove_entry(&target))
-                        .collect(),
-                )
+                Part {
+                    group: Self::of(
+                        members
+                            .filter_map(|target| names.remove_entry(&target))
+                            .collect(),
+                    ),
+                    clashing,
+                }
             })
             .collect()
+    }
+
+    pub(super) fn split_first(mut self) -> (Self, Self) {
+        let rest = self.members.split_off(self.members.len().min(1));
+        (Self::of(self.members), Self::of(rest))
     }
 
     pub(super) fn without(self, settled: &BTreeSet<String>) -> Self {
@@ -249,8 +279,24 @@ impl Roots {
     }
 
     pub(super) fn imported(&self, dir: &Path, file: &Path, import: &str) -> Option<PathBuf> {
+        if !stays_inside(import) {
+            return None;
+        }
         let folders = self.folders.get(&dir.to_path_buf(), || named_folders(dir));
-        imported(dir, &folders, file, import)
+        let above = file.ancestors().skip(1);
+        folders
+            .iter()
+            .map(PathBuf::as_path)
+            .chain([dir])
+            .chain(above.take_while(|folder| folder.starts_with(dir)))
+            .map(|folder| folder.join(import))
+            .find(|imported| imported.is_file())
+    }
+
+    pub(super) fn is_nowhere(&self, file: &Path, line: usize) -> bool {
+        let read = self.read(file);
+        let mut imports = read.imports.iter().filter(|import| import.line == line);
+        imports.all(|import| self.named(&import.name).next().is_none())
     }
 
     fn graph(&self, dir: &Path, files: &[PathBuf]) -> Graph {
@@ -597,19 +643,4 @@ pub(super) fn named_folders(dir: &Path) -> Vec<PathBuf> {
     }
     let folders = named.into_iter().map(|name| dir.join(name));
     folders.filter(|folder| folder.is_dir()).collect()
-}
-
-pub(super) fn imported(
-    dir: &Path,
-    folders: &[PathBuf],
-    file: &Path,
-    import: &str,
-) -> Option<PathBuf> {
-    let above = file.ancestors().skip(1);
-    let named = folders.iter().map(PathBuf::as_path);
-    named
-        .chain([dir])
-        .chain(above.take_while(|folder| folder.starts_with(dir)))
-        .map(|folder| folder.join(import))
-        .find(|imported| imported.is_file())
 }

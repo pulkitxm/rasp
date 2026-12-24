@@ -3,6 +3,7 @@ use std::hash::Hash;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError};
 
+#[derive(Clone)]
 pub(super) struct Import {
     pub(super) line: usize,
     pub(super) name: String,

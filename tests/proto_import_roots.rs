@@ -423,11 +423,55 @@ fn the_import_that_is_missing_is_the_one_that_is_named() {
     }
 }
 
+fn managed_buf() -> PathBuf {
+    let managed = std::env::var_os("RASP_TOOLS_DIR").map_or_else(
+        || Path::new(env!("CARGO_TARGET_TMPDIR")).join("rasp-tools"),
+        PathBuf::from,
+    );
+    let (_dir, root) = project(&[("money.proto", MONEY)]);
+    let first = Command::new(env!("CARGO_BIN_EXE_rasp"))
+        .args(["lint", "--no-cache", "."])
+        .current_dir(&root)
+        .env("RASP_TOOLS_DIR", &managed)
+        .output()
+        .unwrap();
+    assert_eq!(first.status.code(), Some(1));
+    let name = format!("buf{}", std::env::consts::EXE_SUFFIX);
+    std::fs::read_dir(managed)
+        .unwrap()
+        .map(|entry| entry.unwrap().path().join(&name))
+        .find(|path| path.is_file())
+        .unwrap()
+}
+
+#[cfg(unix)]
+fn buf_runs(root: &Path) -> usize {
+    use std::os::unix::fs::PermissionsExt as _;
+
+    let tools = tempfile::tempdir().unwrap();
+    let buf = tools.path().join("buf");
+    let runs = tools.path().join("runs");
+    let script = format!(
+        "#!/bin/sh\necho run >> \"$RUNS\"\nexec \"{}\" \"$@\"\n",
+        managed_buf().display()
+    );
+    std::fs::write(&buf, script).unwrap();
+    std::fs::set_permissions(&buf, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let output = Command::new(env!("CARGO_BIN_EXE_rasp"))
+        .args(["lint", "--no-cache", "."])
+        .current_dir(root)
+        .env("RASP_BUF", &buf)
+        .env("RUNS", &runs)
+        .env_remove("GITHUB_ACTIONS")
+        .output()
+        .unwrap();
+    assert_eq!(output.status.code(), Some(1));
+    std::fs::read_to_string(&runs).unwrap().lines().count()
+}
+
 #[cfg(unix)]
 #[test]
 fn copies_and_one_broken_file_cost_few_runs() {
-    use std::os::unix::fs::PermissionsExt as _;
-
     let shop = "syntax = \"proto3\";\npackage shop;\nmessage Cart { int64 size = 1; }\n";
     let user = |at: usize, kind: &str| {
         format!(
@@ -458,44 +502,7 @@ fn copies_and_one_broken_file_cost_few_runs() {
         ["app/src/app/a20.proto:4"],
         "{found:?}"
     );
-    let tools = tempfile::tempdir().unwrap();
-    let buf = tools.path().join("buf");
-    let runs = tools.path().join("runs");
-    let managed = std::env::var_os("RASP_TOOLS_DIR").map_or_else(
-        || Path::new(env!("CARGO_TARGET_TMPDIR")).join("rasp-tools"),
-        PathBuf::from,
-    );
-    let first = Command::new(env!("CARGO_BIN_EXE_rasp"))
-        .args(["lint", "--no-cache", "lib"])
-        .current_dir(&root)
-        .env("RASP_TOOLS_DIR", &managed)
-        .output()
-        .unwrap();
-    assert_eq!(first.status.code(), Some(1));
-    let real = std::fs::read_dir(managed)
-        .unwrap()
-        .map(|entry| entry.unwrap().path().join("buf"))
-        .find(|path| path.is_file())
-        .unwrap();
-    std::fs::write(
-        &buf,
-        format!(
-            "#!/bin/sh\necho run >> \"$RUNS\"\nexec \"{}\" \"$@\"\n",
-            real.display()
-        ),
-    )
-    .unwrap();
-    std::fs::set_permissions(&buf, std::fs::Permissions::from_mode(0o755)).unwrap();
-    let output = Command::new(env!("CARGO_BIN_EXE_rasp"))
-        .args(["lint", "--no-cache", "."])
-        .current_dir(&root)
-        .env("RASP_BUF", &buf)
-        .env("RUNS", &runs)
-        .env_remove("GITHUB_ACTIONS")
-        .output()
-        .unwrap();
-    assert_eq!(output.status.code(), Some(1));
-    let runs = std::fs::read_to_string(&runs).unwrap().lines().count();
+    let runs = buf_runs(&root);
     assert!(runs <= 16, "{runs}");
 }
 
@@ -1226,4 +1233,210 @@ fn files_of_a_circle_that_use_each_other_get_the_same_report_each_time() {
             );
         }
     }
+}
+
+fn part(package: &str, imports: &[&str], rest: &str) -> String {
+    let imports: String = imports
+        .iter()
+        .map(|import| format!("import \"{import}\";\n"))
+        .collect();
+    proto(package, &format!("{imports}{rest}\n"))
+}
+
+fn written(files: &[(String, String)]) -> (tempfile::TempDir, PathBuf) {
+    let files: Vec<(&str, &str)> = files
+        .iter()
+        .map(|(name, text)| (name.as_str(), text.as_str()))
+        .collect();
+    project(&files)
+}
+
+fn always_the_same(root: &Path) -> (Vec<String>, Vec<String>) {
+    let reports: Vec<_> = (0..16).map(|_| lint(root, &["."])).collect();
+    let same = reports.iter().all(|report| report == &reports[0]);
+    assert!(same, "{reports:?}");
+    let (_, found, failed) = &reports[0];
+    (found.clone(), failed.clone())
+}
+
+#[test]
+fn every_file_that_buf_brings_itself_can_be_imported() {
+    let buf = std::fs::read(managed_buf()).unwrap();
+    let known = regex::bytes::Regex::new(r"google/protobuf/[a-z_/]+\.proto").unwrap();
+    let brought: std::collections::BTreeSet<&str> = known
+        .find_iter(&buf)
+        .map(|found| std::str::from_utf8(found.as_bytes()).unwrap())
+        .collect();
+    assert!(brought.len() >= 20, "{brought:?}");
+    let mut imports = vec!["y/y.proto"];
+    imports.extend(brought);
+    let user = part("x", &imports, "message X { y.Y y = 1; }");
+    for build in ["pom.xml", "notes.txt"] {
+        let (_dir, root) = project(&[
+            (build, ""),
+            ("a/x/x.proto", &user),
+            ("b/y/y.proto", &proto("y", "message Y {}\n")),
+        ]);
+        let (_, found, failed) = lint(&root, &["."]);
+        assert_eq!(failed, Vec::<String>::new());
+        assert_eq!(named(&found, "COMPILE"), Vec::<&str>::new());
+    }
+}
+
+#[test]
+fn another_error_in_a_circle_of_imports_does_not_change_the_report() {
+    let (_dir, root) = project(&[
+        ("p/v1/a.proto", &part("p.v1", &["p/v1/b.proto"], "")),
+        ("p/v1/b.proto", &part("p.v1", &["p/v1/c.proto"], "")),
+        (
+            "p/v1/c.proto",
+            &part("p.v1", &["p/v1/a.proto", "p/v1/a.proto"], ""),
+        ),
+    ]);
+    let (found, failed) = always_the_same(&root);
+    assert_eq!(found, ["p/v1/a.proto:3 buf/COMPILE"]);
+    assert_eq!(failed.len(), 2, "{failed:?}");
+    assert!(failed[0].contains("p/v1/b.proto"), "{failed:?}");
+    assert!(failed[1].contains("p/v1/c.proto"), "{failed:?}");
+}
+
+#[test]
+fn a_file_with_errors_of_its_own_that_needs_a_circle_is_named() {
+    let (_dir, root) = project(&[
+        ("a.proto", &part("p", &["b.proto"], "")),
+        ("b.proto", &part("p", &["a.proto"], "")),
+        (
+            "u.proto",
+            &part(
+                "p",
+                &["a.proto"],
+                "message U { Nope n = 1; string b = 1; }",
+            ),
+        ),
+    ]);
+    let (found, failed) = always_the_same(&root);
+    assert_eq!(found, ["a.proto:3 buf/COMPILE"]);
+    assert_eq!(failed.len(), 2, "{failed:?}");
+    assert!(failed[0].contains("b.proto: it needs a.proto"));
+    assert!(failed[1].contains("u.proto: it needs a.proto"));
+}
+
+#[test]
+fn a_circle_that_needs_another_circle_is_named_and_not_blamed() {
+    let (_dir, root) = project(&[
+        ("a.proto", &part("p", &["b.proto", "x.proto"], "")),
+        ("b.proto", &part("p", &["a.proto"], "")),
+        ("x.proto", &part("p", &["y.proto"], "")),
+        ("y.proto", &part("p", &["x.proto"], "")),
+    ]);
+    let (found, failed) = always_the_same(&root);
+    assert_eq!(found, ["x.proto:3 buf/COMPILE"]);
+    assert_eq!(failed.len(), 3, "{failed:?}");
+}
+
+#[test]
+fn a_circle_beside_many_errors_is_settled_quickly() {
+    let mut files = vec![
+        ("a.proto".to_owned(), part("p", &["b.proto"], "")),
+        ("b.proto".to_owned(), part("p", &["a.proto"], "")),
+    ];
+    for at in 0..60 {
+        files.push((format!("base{at}.proto"), part("base", &[], "")));
+    }
+    let bases: Vec<String> = (0..60).map(|at| format!("base{at}.proto")).collect();
+    let imports: Vec<&str> = bases.iter().map(String::as_str).collect();
+    for at in 0..150 {
+        let fields: String = (1..=40)
+            .map(|number| format!("Nope{number} f{number} = {number}; "))
+            .collect();
+        let message = format!("message U{at} {{ {fields}}}");
+        files.push((format!("u{at}.proto"), part("p", &imports, &message)));
+    }
+    let (_dir, root) = written(&files);
+    let started = std::time::Instant::now();
+    let (_, found, failed) = lint(&root, &["."]);
+    assert!(started.elapsed().as_secs() < 60);
+    assert_eq!(named(&found, "COMPILE").len(), 150 * 40 + 1);
+    assert_eq!(failed.len(), 1, "{failed:?}");
+}
+
+#[test]
+fn a_very_long_chain_of_imports_with_a_broken_end_is_named() {
+    let last = 3000;
+    let files: Vec<(String, String)> = (0..=last)
+        .map(|at| {
+            let next = format!("c{}.proto", at + 1);
+            let text = if at == last {
+                proto("p", "message Broken { Nope n = 1; }\n")
+            } else {
+                part("p", &[&next], "")
+            };
+            (format!("c{at}.proto"), text)
+        })
+        .collect();
+    let (_dir, root) = written(&files);
+    let (code, found, failed) = lint(&root, &["."]);
+    assert_eq!(code, Some(1));
+    assert_eq!(found, ["c3000.proto:3 buf/COMPILE"]);
+    assert_eq!(failed.len(), last);
+}
+
+#[cfg(unix)]
+#[test]
+fn borrowing_files_that_import_two_copies_cost_few_runs() {
+    let mut files = vec![
+        (
+            "b/one/v1/x.proto".to_owned(),
+            proto("z.v1", "message Z { string One = 1; }\n"),
+        ),
+        (
+            "c/two/v1/y.proto".to_owned(),
+            proto("z.v1", "message Z { string Two = 1; }\n"),
+        ),
+    ];
+    for at in 0..20 {
+        files.push((
+            format!("a/u{at}.proto"),
+            part(
+                "a",
+                &["one/v1/x.proto", "two/v1/y.proto"],
+                &format!("message U{at} {{ z.v1.Z z = 1; }}"),
+            ),
+        ));
+    }
+    let (_dir, root) = written(&files);
+    let (_, _, failed) = lint(&root, &["."]);
+    assert_eq!(failed.len(), 20, "{failed:?}");
+    for reason in failed {
+        assert!(reason.contains("declare the same names"), "{reason}");
+    }
+    let runs = buf_runs(&root);
+    assert!(runs <= 6, "{runs}");
+}
+
+#[test]
+fn an_import_that_is_found_is_not_called_missing_beside_one_that_is() {
+    let (_dir, root) = project(&[
+        (
+            "a/x/x.proto",
+            &part(
+                "x",
+                &["no/where.proto", "y/y.proto"],
+                "message X { y.Y y = 1; }",
+            ),
+        ),
+        ("b/y/y.proto", &part("y", &["gone.proto"], "message Y {}")),
+    ]);
+    let (code, found, failed) = lint(&root, &["."]);
+    assert_eq!(code, Some(1));
+    assert_eq!(
+        named(&found, "COMPILE"),
+        ["a/x/x.proto:3", "b/y/y.proto:3"],
+        "{found:?}"
+    );
+    assert_eq!(failed.len(), 1, "{failed:?}");
+    assert!(
+        failed[0].contains("a/x/x.proto: it needs b/y/y.proto, where line 3 imports gone.proto"),
+        "{failed:?}"
+    );
 }

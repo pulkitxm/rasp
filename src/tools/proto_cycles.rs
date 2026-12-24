@@ -1,9 +1,13 @@
-use std::collections::btree_map::Entry;
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::hash_map::Entry;
+use std::collections::{BTreeSet, HashMap, VecDeque};
 use std::path::{Path, PathBuf};
 
-use super::proto_names::{self, stays_inside};
-use super::proto_roots;
+use petgraph::Direction;
+use petgraph::graph::{DiGraph, NodeIndex};
+use petgraph::visit::EdgeRef as _;
+
+use super::proto_names;
+use super::proto_roots::Roots;
 
 pub(super) struct Link {
     pub(super) path: String,
@@ -13,109 +17,163 @@ pub(super) struct Link {
     pub(super) import: String,
 }
 
-struct Import {
-    line: usize,
-    name: String,
-    file: PathBuf,
+#[derive(Default)]
+pub(super) struct Cycles {
+    pub(super) links: Vec<Link>,
+    pub(super) unread: BTreeSet<PathBuf>,
 }
 
-type Imports = BTreeMap<PathBuf, Vec<Import>>;
-
-pub(super) struct Cycle {
-    dir: PathBuf,
-    folders: Vec<PathBuf>,
-    files: BTreeSet<PathBuf>,
+pub(super) struct Imports {
+    graph: DiGraph<PathBuf, proto_names::Import>,
+    nodes: HashMap<PathBuf, NodeIndex>,
 }
 
-impl Cycle {
-    pub(super) fn through(dir: &Path, start: &Path) -> Option<(Self, Link)> {
-        let mut cycle = Self {
-            dir: dir.to_path_buf(),
-            folders: proto_roots::named_folders(dir),
-            files: BTreeSet::new(),
+impl Imports {
+    fn new(roots: &Roots, dir: &Path, files: impl IntoIterator<Item = PathBuf>) -> Self {
+        let mut imports = Self {
+            graph: DiGraph::new(),
+            nodes: HashMap::new(),
         };
-        let reached = cycle.reached(start);
-        cycle.files = importers(start, &reached);
-        let link = cycle.first_link(&reached)?;
-        Some((cycle, link))
+        let mut queue: Vec<NodeIndex> = Vec::new();
+        for file in files {
+            queue.extend(imports.add(file).1);
+        }
+        while let Some(node) = queue.pop() {
+            let Some(file) = imports.graph.node_weight(node).cloned() else {
+                continue;
+            };
+            for import in &roots.read(&file).imports {
+                if let Some(imported) = roots.imported(dir, &file, &import.name) {
+                    let (target, added) = imports.add(imported);
+                    queue.extend(added);
+                    _ = imports.graph.add_edge(node, target, import.clone());
+                }
+            }
+        }
+        imports
     }
 
-    pub(super) fn holds(&self, file: &Path) -> bool {
-        self.files.contains(file)
+    fn add(&mut self, file: PathBuf) -> (NodeIndex, Option<NodeIndex>) {
+        if let Some(node) = self.nodes.get(&file) {
+            return (*node, None);
+        }
+        let node = self.graph.add_node(file.clone());
+        _ = self.nodes.insert(file, node);
+        (node, Some(node))
     }
 
-    pub(super) fn is_needed_by(&self, file: &Path) -> bool {
-        self.holds(file) || self.reached(file).keys().any(|file| self.holds(file))
-    }
-
-    fn imports(&self, file: &Path) -> Vec<Import> {
-        let text = std::fs::read(file).unwrap_or_default();
-        proto_names::read(&String::from_utf8_lossy(&text))
-            .imports
-            .into_iter()
-            .filter(|import| stays_inside(&import.name))
-            .filter_map(|import| {
-                let file = proto_roots::imported(&self.dir, &self.folders, file, &import.name)?;
-                Some(Import {
-                    line: import.line,
-                    name: import.name,
-                    file,
-                })
-            })
-            .collect()
-    }
-
-    fn reached(&self, start: &Path) -> Imports {
-        let mut reached = Imports::new();
-        let mut queue = vec![start.to_path_buf()];
-        while let Some(file) = queue.pop() {
-            if let Entry::Vacant(place) = reached.entry(file) {
-                let imports = self.imports(place.key());
-                queue.extend(imports.iter().map(|import| import.file.clone()));
-                _ = place.insert(imports);
+    fn reached(&self, start: Vec<NodeIndex>, direction: Direction) -> BTreeSet<NodeIndex> {
+        let mut reached = BTreeSet::new();
+        let mut queue = start;
+        while let Some(node) = queue.pop() {
+            if reached.insert(node) {
+                queue.extend(self.graph.neighbors_directed(node, direction));
             }
         }
         reached
     }
 
-    fn first_link(&self, reached: &Imports) -> Option<Link> {
-        let (file, import) = self.files.iter().find_map(|file| {
-            let mut imports = reached.get(file)?.iter();
-            Some((file, imports.find(|import| self.holds(&import.file))?))
-        })?;
-        let bytes = std::fs::read(file).ok()?;
-        let text = String::from_utf8_lossy(&bytes);
-        let line = text.lines().nth(import.line.checked_sub(1)?)?;
-        let line = line.trim_start_matches('\u{feff}');
-        let (before, after) = line.split_once(&*import.name).unwrap_or((line, ""));
-        let start = before.rfind("import").and_then(|at| before.get(..at));
-        let rest = after.split_inclusive(';').next().unwrap_or(after);
-        let end = line.strip_suffix(after).unwrap_or(line);
-        Some(Link {
-            path: crate::engine::relative(&self.dir, file),
-            line: import.line,
-            start: start.unwrap_or("").chars().count() + 1,
-            end: end.chars().chain(rest.chars()).count() + 1,
-            import: import.name.clone(),
-        })
+    pub(super) fn causes(
+        roots: &Roots,
+        dir: &Path,
+        files: &[String],
+        broken: &BTreeSet<String>,
+    ) -> HashMap<String, String> {
+        if broken.is_empty() {
+            return HashMap::new();
+        }
+        let imports = Self::new(roots, dir, files.iter().map(|file| dir.join(file)));
+        let mut causes: HashMap<NodeIndex, &String> = HashMap::new();
+        let mut queue: VecDeque<(NodeIndex, &String)> = broken
+            .iter()
+            .filter_map(|file| Some((*imports.nodes.get(&dir.join(file))?, file)))
+            .collect();
+        while let Some((node, cause)) = queue.pop_front() {
+            for above in imports.graph.neighbors_directed(node, Direction::Incoming) {
+                if let Entry::Vacant(place) = causes.entry(above) {
+                    _ = place.insert(cause);
+                    queue.push_back((above, cause));
+                }
+            }
+        }
+        let of = |file: &String| causes.get(imports.nodes.get(&dir.join(file))?);
+        files
+            .iter()
+            .filter_map(|file| Some((file.clone(), (*of(file)?).clone())))
+            .collect()
+    }
+
+    fn first_link(&self, cycle: &[NodeIndex]) -> Option<(&PathBuf, &proto_names::Import)> {
+        let inside: BTreeSet<&NodeIndex> = cycle.iter().collect();
+        cycle
+            .iter()
+            .flat_map(|node| {
+                let edges = self.graph.edges_directed(*node, Direction::Outgoing);
+                edges.filter_map(|edge| {
+                    let file = self.graph.node_weight(*node)?;
+                    inside
+                        .contains(&edge.target())
+                        .then_some((file, edge.weight()))
+                })
+            })
+            .min_by(|(one, first), (other, second)| {
+                (one, first.line, &first.name).cmp(&(other, second.line, &second.name))
+            })
     }
 }
 
-fn importers(start: &Path, reached: &Imports) -> BTreeSet<PathBuf> {
-    let mut importers: BTreeMap<&Path, Vec<&PathBuf>> = BTreeMap::new();
-    for (file, imports) in reached {
-        for import in imports {
-            importers.entry(&import.file).or_default().push(file);
+impl Cycles {
+    pub(super) fn find(
+        roots: &Roots,
+        dir: &Path,
+        reported: &BTreeSet<PathBuf>,
+        others: &BTreeSet<PathBuf>,
+    ) -> Self {
+        let imports = Imports::new(roots, dir, reported.union(others).cloned());
+        let starts = |files: &BTreeSet<PathBuf>| -> Vec<NodeIndex> {
+            let nodes = files.iter().filter_map(|file| imports.nodes.get(file));
+            nodes.copied().collect()
+        };
+        let near = imports.reached(starts(reported), Direction::Outgoing);
+        let mut links = Vec::new();
+        let mut unread = BTreeSet::new();
+        for cycle in petgraph::algo::kosaraju_scc(&imports.graph) {
+            let Some((file, import)) = imports.first_link(&cycle) else {
+                continue;
+            };
+            if cycle
+                .iter()
+                .any(|node| !near.contains(node) || unread.contains(node))
+            {
+                continue;
+            }
+            links.push(link(dir, file, import));
+            unread.extend(imports.reached(cycle, Direction::Incoming));
+        }
+        let files = unread.iter();
+        Self {
+            links,
+            unread: files
+                .filter_map(|node| imports.graph.node_weight(*node).cloned())
+                .collect(),
         }
     }
-    let mut found = BTreeSet::new();
-    let mut queue = vec![start.to_path_buf()];
-    while let Some(file) = queue.pop() {
-        let above = importers.get(&*file).into_iter().flatten();
-        let above: Vec<PathBuf> = above.map(|file| (*file).clone()).collect();
-        if found.insert(file) {
-            queue.extend(above);
-        }
+}
+
+fn link(dir: &Path, file: &Path, import: &proto_names::Import) -> Link {
+    let bytes = std::fs::read(file).unwrap_or_default();
+    let text = String::from_utf8_lossy(&bytes);
+    let line = text.lines().nth(import.line.saturating_sub(1));
+    let line = line.unwrap_or("").trim_start_matches('\u{feff}');
+    let (before, after) = line.split_once(&*import.name).unwrap_or((line, ""));
+    let start = before.rfind("import").and_then(|at| before.get(..at));
+    let rest = after.split_inclusive(';').next().unwrap_or(after);
+    let end = line.strip_suffix(after).unwrap_or(line);
+    Link {
+        path: crate::engine::relative(dir, file),
+        line: import.line,
+        start: start.unwrap_or("").chars().count() + 1,
+        end: end.chars().chain(rest.chars()).count() + 1,
+        import: import.name.clone(),
     }
-    found
 }

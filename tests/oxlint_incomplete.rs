@@ -82,6 +82,28 @@ fn rules_without_types_run_when_the_type_aware_linter_is_not_installed() {
 }
 
 #[test]
+fn a_nested_config_counts_only_when_its_rules_need_types() {
+    let root_config = "{\"options\":{\"typeAware\":true},\"categories\":{\"correctness\":\"off\"},\"rules\":{\"eqeqeq\":\"error\"}}";
+    for (nested, incomplete) in [
+        ("\"no-debugger\": \"error\"", false),
+        ("\"typescript/await-thenable\": \"error\"", true),
+    ] {
+        let nested = format!(
+            "{{\"plugins\":[\"typescript\"],\"categories\":{{\"correctness\":\"off\"}},\"rules\":{{{nested}}}}}"
+        );
+        let (_dir, root) = project(&[
+            (".oxlintrc.json", root_config),
+            ("a.ts", "export const a = 1;\n"),
+            ("pkg/.oxlintrc.json", &nested),
+            ("pkg/b.ts", "export const b = 1;\n"),
+        ]);
+        let (code, _, failed) = report(&root, &["."]);
+        assert_eq!(!failed.is_empty(), incomplete, "{failed:?}");
+        assert_eq!(code, Some(if incomplete { 2 } else { 0 }));
+    }
+}
+
+#[test]
 fn a_config_whose_rules_need_no_types_is_complete_without_the_type_aware_linter() {
     let untyped = TYPED
         .replace(", \"typescript/no-floating-promises\": \"error\"", "")

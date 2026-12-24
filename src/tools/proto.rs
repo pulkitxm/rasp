@@ -9,7 +9,7 @@ use serde::Deserialize;
 
 use super::lint_cache::Linted;
 use super::managed::{Archive, Asset, Tool};
-use super::proto_cycles::Cycle;
+use super::proto_cycles::{Cycles, Imports};
 use super::proto_names;
 use super::proto_roots::{self, Group, Lost, Roots};
 use super::tidy_sources::cleaned;
@@ -338,7 +338,12 @@ fn selection(dir: &Path, only: &[String], longest: usize) -> Vec<String> {
     paths.into_iter().collect()
 }
 
-fn annotate(dir: &Path, only: &[String], files: usize) -> Result<Outcome<Vec<Annotation>>> {
+fn annotate(
+    roots: &Roots,
+    dir: &Path,
+    only: &[String],
+    files: usize,
+) -> Result<Outcome<Vec<Annotation>>> {
     let paths = selection(dir, only, LONGEST);
     if !fits(&paths, LONGEST) {
         let reason = format!("the paths of {files} files are too long for one run of buf");
@@ -381,39 +386,34 @@ fn annotate(dir: &Path, only: &[String], files: usize) -> Result<Outcome<Vec<Ann
             Ok(found)
         })
         .collect::<Result<_>>()
-        .map(|found| Ok(with_settled_cycles(dir, found)))
+        .map(|found| Ok(with_settled_cycles(roots, dir, found)))
 }
 
 const UNKNOWN: &str = "cannot find";
 
 const CYCLE: &str = "detected cyclic import while importing ";
 
-fn with_settled_cycles(dir: &Path, mut found: Vec<Annotation>) -> Vec<Annotation> {
-    let mut cycles: Vec<Cycle> = Vec::new();
-    found.retain_mut(|found| {
-        if !found.message.starts_with(CYCLE) {
-            return true;
-        }
-        let start = dir.join(&found.path);
-        if cycles.iter().any(|cycle| cycle.holds(&start)) {
-            return false;
-        }
-        if let Some((cycle, link)) = Cycle::through(dir, &start) {
-            found.path = link.path;
-            (found.start_line, found.end_line) = (link.line, link.line);
-            (found.start_column, found.end_column) = (link.start, link.end);
-            found.message = format!("{CYCLE}\"{}\"", link.import);
-            cycles.push(cycle);
-        }
-        true
-    });
-    if !cycles.is_empty() {
-        found.retain(|found| {
-            let file = dir.join(&found.path);
-            !found.message.starts_with(UNKNOWN)
-                || !cycles.iter().any(|cycle| cycle.is_needed_by(&file))
-        });
-    }
+fn with_settled_cycles(roots: &Roots, dir: &Path, mut found: Vec<Annotation>) -> Vec<Annotation> {
+    let named = |found: &Annotation| dir.join(&found.path);
+    let (circles, others): (Vec<&Annotation>, Vec<&Annotation>) = found
+        .iter()
+        .partition(|found| found.message.starts_with(CYCLE));
+    let Some(sample) = circles.first().map(|found| (*found).clone()) else {
+        return found;
+    };
+    let reported = circles.into_iter().map(named).collect();
+    let others = others.into_iter().map(named).collect();
+    let cycles = Cycles::find(roots, dir, &reported, &others);
+    found.retain(|found| !cycles.unread.contains(&named(found)));
+    found.extend(cycles.links.into_iter().map(|link| Annotation {
+        path: link.path,
+        start_line: link.line,
+        start_column: link.start,
+        end_line: link.line,
+        end_column: link.end,
+        message: format!("{CYCLE}\"{}\"", link.import),
+        ..sample.clone()
+    }));
     found.sort_by(|one, other| one.place().cmp(&other.place()));
     found.dedup_by(|one, other| one.place() == other.place());
     found
@@ -425,30 +425,6 @@ fn broken_files(annotations: &[Annotation]) -> BTreeSet<String> {
         .filter(|found| found.kind == "COMPILE")
         .map(|found| found.path.clone())
         .collect()
-}
-
-fn broken_import(
-    roots: &Roots,
-    dir: &Path,
-    file: &Path,
-    broken: &BTreeSet<String>,
-    known: &mut HashMap<PathBuf, Option<String>>,
-) -> Option<String> {
-    if let Some(found) = known.get(file) {
-        return found.clone();
-    }
-    drop(known.insert(file.to_path_buf(), None));
-    let found = roots.read(file).imports.iter().find_map(|import| {
-        let imported = roots.imported(dir, file, &import.name)?;
-        let name = crate::engine::relative(dir, &imported);
-        if broken.contains(&name) {
-            Some(name)
-        } else {
-            broken_import(roots, dir, &imported, broken, known)
-        }
-    });
-    drop(known.insert(file.to_path_buf(), found.clone()));
-    found
 }
 
 #[derive(Default)]
@@ -483,6 +459,10 @@ fn take_copies(
     };
     taken.extend(annotations.extract_if(.., inside_a_copy));
     taken
+}
+
+fn copies_reason(place: &str, message: &str) -> String {
+    format!("it needs two files that declare the same names; in {place}, {message}")
 }
 
 fn dispute(
@@ -617,11 +597,11 @@ impl Folder<'_> {
         let mut checked = Rest::default();
         let mut runs = vec![files];
         while let Some(run) = runs.pop() {
-            let mut known = HashMap::new();
             let mut rest = Vec::new();
+            let causes = Imports::causes(self.roots, dir, &run, &broken);
             for file in run.into_iter().filter(|file| !broken.contains(file)) {
-                match broken_import(self.roots, dir, &dir.join(&file), &broken, &mut known) {
-                    Some(cause) => checked.unread.push((file, cause)),
+                match causes.get(&file) {
+                    Some(cause) => checked.unread.push((file, cause.clone())),
                     None => rest.push(file),
                 }
             }
@@ -632,7 +612,7 @@ impl Folder<'_> {
                 runs.push(rest.split_off(rest.len().div_ceil(2)));
                 runs.push(rest);
             };
-            let mut found = match annotate(dir, &rest, rest.len())? {
+            let mut found = match annotate(self.roots, dir, &rest, rest.len())? {
                 Ok(found) => found,
                 Err(reason) if !apart || reason.contains(MESSAGE_SET) => return Ok(Err(reason)),
                 Err(reason)
@@ -675,10 +655,7 @@ impl Folder<'_> {
                 }
                 let clash = dir.join(&copy.path);
                 let place = self.roots.relative(&clash);
-                let reason = format!(
-                    "it needs two files that declare the same names; in {place}, {}",
-                    copy.message
-                );
+                let reason = copies_reason(&place, &copy.message);
                 let failed = rest.into_iter().map(|file| (file, reason.clone()));
                 checked.failed.extend(failed);
                 checked.clash = Some(clash);
@@ -715,17 +692,11 @@ fn message_sets(roots: &Roots, dir: &Path, files: &[String]) -> Vec<(String, Str
         .filter(|file| roots.read(file).message_set)
         .map(|file| crate::engine::relative(dir, &file))
         .collect();
-    let mut known = HashMap::new();
+    let causes = Imports::causes(roots, dir, files, &uses);
+    let caused = |file: &String| uses.get(file).or_else(|| causes.get(file)).cloned();
     files
         .iter()
-        .filter_map(|file| {
-            let cause = if uses.contains(file) {
-                file.clone()
-            } else {
-                broken_import(roots, dir, &dir.join(file), &uses, &mut known)?
-            };
-            Some((file.clone(), cause))
-        })
+        .filter_map(|file| Some((file.clone(), caused(file)?)))
         .collect()
 }
 
@@ -890,7 +861,21 @@ impl Checked<'_> {
         );
     }
 
-    fn group(&mut self, mut group: Group) -> Result<()> {
+    fn clashing(&mut self, group: Group, pair: &[PathBuf]) -> Result<()> {
+        let (first, others) = group.split_first();
+        let clash = self.group(first)?;
+        let Some((_, reason)) = clash.filter(|(file, _)| pair.contains(file)) else {
+            return self.group(others).map(drop);
+        };
+        for target in others.targets() {
+            let file = others.original(&target);
+            let file = file.map_or_else(|| self.root.join(&target), Path::to_path_buf);
+            self.failed(self.roots.relative(&file), reason.clone());
+        }
+        Ok(())
+    }
+
+    fn group(&mut self, mut group: Group) -> Result<Option<(PathBuf, String)>> {
         while !group.targets().is_empty() {
             let stage = group.stage()?;
             let targets = group.targets();
@@ -900,7 +885,7 @@ impl Checked<'_> {
                     .map_or_else(|| self.root.join(name), Path::to_path_buf)
             };
             let real = |name: &str| crate::engine::relative(self.root, &original(name));
-            let outcome = annotate(stage.path(), &targets, targets.len())?;
+            let outcome = annotate(self.roots, stage.path(), &targets, targets.len())?;
             let several = targets.len() > 1;
             let copies = |found: &Annotation| {
                 let file = original(&found.path);
@@ -923,9 +908,12 @@ impl Checked<'_> {
                 Ok(found) if !several || !found.iter().any(copies) => found,
                 _ if several => {
                     for part in group.split(self.roots) {
-                        self.group(part)?;
+                        match part.clashing {
+                            Some(pair) => self.clashing(part.group, &pair)?,
+                            None => drop(self.group(part.group)?),
+                        }
                     }
-                    return Ok(());
+                    return Ok(None);
                 }
                 Ok(found) => found,
                 Err(reason) => {
@@ -940,9 +928,17 @@ impl Checked<'_> {
                     for target in &rest {
                         self.failed(real(target), reason.clone());
                     }
-                    return Ok(());
+                    return Ok(None);
                 }
             };
+            if let Some(copy) = annotations.iter().find(|found| copies(found)) {
+                let clash = original(&copy.path);
+                let reason = copies_reason(&self.roots.relative(&clash), &copy.message);
+                for target in &targets {
+                    self.failed(real(target), reason.clone());
+                }
+                return Ok(Some((clash, reason)));
+            }
             let broken = broken_files(&annotations);
             let mut settled = BTreeSet::new();
             for target in &targets {
@@ -984,11 +980,11 @@ impl Checked<'_> {
                 for target in &targets {
                     self.failed(real(target), format!("its imports have an error: {reason}"));
                 }
-                return Ok(());
+                return Ok(None);
             }
             group = group.without(&settled);
         }
-        Ok(())
+        Ok(None)
     }
 
     fn compiled(&mut self, path: String, own: &[&Annotation]) {
@@ -1080,7 +1076,7 @@ fn borrowers(
         let mut needs = roots.needs(dir, &target);
         if needs.lost.is_some() && !own.build_adds_imports {
             let found = roots.needs_except_missing(dir, &target);
-            if found.borrowed && found.lost.is_none() {
+            if found.borrowed {
                 needs = found;
             }
         }
@@ -1148,7 +1144,7 @@ fn lint_module(
     let folder = shown(root, dir);
     let in_module = |file: &String| crate::engine::relative(dir, &root.join(file));
     let in_project = |file: &str| crate::engine::relative(root, &cleaned(&dir.join(file)));
-    let mut outcome = annotate(dir, &[], wanted.len())?;
+    let mut outcome = annotate(roots, dir, &[], wanted.len())?;
     if matches!(&outcome, Err(reason) if reason.contains(MESSAGE_SET)) {
         let files: Vec<String> = wanted.iter().map(in_module).collect();
         let rest = checked.message_sets(dir, &files, in_project);
@@ -1157,7 +1153,7 @@ fn lint_module(
             return Ok(checked.linted);
         }
         let files: Vec<String> = wanted.iter().map(in_module).collect();
-        outcome = annotate(dir, &files, files.len())?;
+        outcome = annotate(roots, dir, &files, files.len())?;
     }
     let mut conflicts = false;
     let mut annotations = match outcome {
@@ -1189,7 +1185,7 @@ fn lint_module(
         let borrowed = wanted.clone();
         let borrowers = borrowers(root, roots, module, wanted, conflicts);
         for group in borrowers.groups {
-            checked.group(group)?;
+            drop(checked.group(group)?);
         }
         checked.keep(&asked);
         lost = borrowers.lost;
@@ -1223,7 +1219,12 @@ fn lint_module(
     }
     for annotation in &annotations {
         let path = in_project(&annotation.path);
-        if wanted.contains(&path) && !unresolved.contains(&path) {
+        let is_certain = || {
+            !module.build_adds_imports
+                && annotation.message == NO_IMPORT
+                && roots.is_nowhere(&root.join(&path), annotation.start_line)
+        };
+        if wanted.contains(&path) && (!unresolved.contains(&path) || is_certain()) {
             checked.found(path, annotation);
         }
     }

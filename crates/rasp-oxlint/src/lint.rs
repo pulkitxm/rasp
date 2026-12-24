@@ -419,7 +419,7 @@ impl CliRunner {
                 .number_of_rules(true)
                 .zip(config_store.number_of_rules(false))
                 .map(|(all, untyped)| all.saturating_sub(untyped));
-            if type_check || rules != Some(0) {
+            if type_check || config_store.has_tsgolint_rules() {
                 left_out = true;
                 let unused_directives = config_store
                     .report_unused_disable_directives()

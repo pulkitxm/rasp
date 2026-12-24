@@ -419,6 +419,17 @@ impl ConfigStore {
         Some(builtin_rules.len() + external_rules.len())
     }
 
+    pub fn has_tsgolint_rules(&self) -> bool {
+        std::iter::once(&self.base).chain(self.nested_configs.values()).any(|config| {
+            config.base.rules.iter().any(|(rule, _)| rule.is_tsgolint_rule())
+                || config.overrides.iter().any(|overridden| {
+                    overridden.rules.builtin_rules.iter().any(|(rule, config)| {
+                        config.severity.is_warn_deny() && rule.is_tsgolint_rule()
+                    })
+                })
+        })
+    }
+
     /// Whether type-aware linting is enabled in the root config.
     pub fn type_aware_enabled(&self) -> bool {
         self.base.base.config.options.type_aware.unwrap_or(false)
