@@ -15,6 +15,7 @@ pub fn join_tag_lines(
     outside: &[(usize, usize)],
 ) -> Option<(String, Vec<(usize, usize)>)> {
     let mut tags = Vec::new();
+    let mut false_tags = Vec::new();
     visit(&root.children, source, &mut Vec::new(), &mut |block, _| {
         if let Block::HtmlBlock(html) = block
             && html.kind == 7
@@ -22,6 +23,11 @@ pub fn join_tag_lines(
             let start = html.span.start as usize;
             let text = source[start..].trim_start_matches([' ', '\t']);
             tags.push(source.len() - text.len());
+            if text.strip_prefix('<').is_some_and(|name| {
+                !name.starts_with(|c: char| c.is_ascii_alphabetic() || matches!(c, '/' | '!' | '?'))
+            }) {
+                false_tags.push(html.span);
+            }
         }
     });
     if tags.is_empty() {
@@ -40,11 +46,41 @@ pub fn join_tag_lines(
             let before_tag = &source[next..tag];
             let opens_nothing = before_tag.chars().all(|c| matches!(c, ' ' | '\t' | '>'))
                 && before_tag.matches('>').count() <= before_text.matches('>').count();
-            if opens_nothing {
+            let below = source[next_end..].lines().nth(1).unwrap_or_default().trim();
+            let underlines = !below.is_empty()
+                && ['-', '='].iter().any(|&mark| below.chars().all(|c| c == mark));
+            if opens_nothing && !underlines {
                 lines.push((next, tag, before_text, containers_reached(before_tag, containers)));
             }
         }
     });
+    if !false_tags.is_empty() {
+        let mut texts = Vec::new();
+        visit(&root.children, source, &mut Vec::new(), &mut |block, _| {
+            if let Block::Paragraph(paragraph) = block {
+                texts.push(paragraph.span.start as usize);
+            }
+        });
+        for tag in false_tags {
+            let end = tag.end as usize;
+            let next = if source[..end].ends_with('\n') {
+                end
+            } else {
+                let Some(line_end) = source[end..].find('\n') else { continue };
+                end + line_end + 1
+            };
+            let text = source[next..].trim_start_matches([' ', '\t', '>']);
+            let text = source.len() - text.len();
+            let start = tag.start as usize;
+            let line_start = source[..start].rfind('\n').map_or(0, |at| at + 1);
+            let before = &source[line_start..start];
+            let depth = |prefix: &str| prefix.matches('>').count();
+            if texts.contains(&text) && depth(&source[next..text]) <= depth(before) {
+                lines.push((next, text, before, None));
+            }
+        }
+        lines.sort_by_key(|line| line.0);
+    }
     let mut joined = String::with_capacity(source.len());
     let mut moved = Vec::new();
     let copy = |joined: &mut String, moved: &mut Vec<_>, part: Range<usize>| {

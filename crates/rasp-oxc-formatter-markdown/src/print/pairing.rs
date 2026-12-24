@@ -7,7 +7,7 @@
 //! When it is not, the paragraph is printed again with its markers as written.
 
 use oxc_markdown_parser::{
-    Constructs,
+    Constructs, Span,
     attention::{Pair, Run, pairs},
     escapes_next,
 };
@@ -94,6 +94,9 @@ pub fn consistent(flat: &str, marks: &[Mark], rules: Rules) -> bool {
         }
     }
 
+    if matches!(rules, Rules::CommonMark) && prints_a_broken_pair(flat, marks) {
+        return false;
+    }
     if !markers_touch_their_text(bytes, &runs, marks) {
         return false;
     }
@@ -115,11 +118,88 @@ pub fn consistent(flat: &str, marks: &[Mark], rules: Rules) -> bool {
             .collect();
         expected.sort_unstable();
         let group_runs: Vec<Run> = members.iter().map(|r| r.run).collect();
-        if pairs(&group_runs, group != 0) != expected {
+        let found = match rules {
+            Rules::CommonMark if commonmark_applies(&group_runs) => commonmark_pairs(&group_runs),
+            _ => pairs(&group_runs, group != 0),
+        };
+        if found != expected {
             return false;
         }
     }
     true
+}
+
+fn commonmark_applies(runs: &[Run]) -> bool {
+    runs.len() <= 64 && runs.iter().all(|run| run.marker != b'~')
+}
+
+fn commonmark_pairs(runs: &[Run]) -> Vec<Pair> {
+    let mut left: Vec<usize> = runs.iter().map(|run| run.len).collect();
+    let mut found = Vec::new();
+    let mut closer = 0;
+    while closer < runs.len() {
+        let end = runs[closer];
+        if !end.can_close || left[closer] == 0 {
+            closer += 1;
+            continue;
+        }
+        let opener = (0..closer).rev().find(|&index| {
+            let start = runs[index];
+            start.marker == end.marker
+                && start.can_open
+                && left[index] > 0
+                && !forbidden_by_three(start, end)
+        });
+        let Some(opener) = opener else {
+            if !end.can_open {
+                left[closer] = 0;
+            }
+            closer += 1;
+            continue;
+        };
+        let strong = left[opener] >= 2 && left[closer] >= 2;
+        found.push(Pair { opener, closer, strong });
+        left[opener + 1..closer].fill(0);
+        let used = if strong { 2 } else { 1 };
+        left[opener] -= used;
+        left[closer] -= used;
+    }
+    found.sort_unstable();
+    found
+}
+
+fn forbidden_by_three(opener: Run, closer: Run) -> bool {
+    let either_does_both = opener.can_close || closer.can_open;
+    either_does_both
+        && !(opener.len.is_multiple_of(3) && closer.len.is_multiple_of(3))
+        && (opener.len + closer.len).is_multiple_of(3)
+}
+
+pub fn prints_a_broken_pair(flat: &str, marks: &[Mark]) -> bool {
+    marks.iter().any(|mark| match *mark {
+        Mark::Delimiter { open, close, strong } if !flat[open as usize..].starts_with('~') => {
+            let marker = flat.as_bytes()[open as usize];
+            breaks_rule_of_three(flat, Span::new(open, close + 1 + u32::from(strong)), marker)
+        }
+        _ => false,
+    })
+}
+
+pub fn breaks_rule_of_three(source: &str, span: Span, marker: u8) -> bool {
+    let bytes = source.as_bytes();
+    let constructs = Constructs::markdown();
+    let run_around = |at: usize| {
+        let before = bytes[..at].iter().rev().take_while(|&&byte| byte == marker).count();
+        let after = bytes[at..].iter().take_while(|&&byte| byte == marker).count();
+        let (start, end) = (at - before, at + after);
+        let beside = |c: Option<char>| c.map(|c| if matches!(c, '*' | '_') { '!' } else { c });
+        let previous = source[..start].chars().next_back();
+        let next = source[end..].chars().next();
+        Run::new(marker, end - start, beside(previous), beside(next), &constructs)
+    };
+    let opener = run_around(span.start as usize);
+    let closer = run_around(span.end as usize - 1);
+    forbidden_by_three(opener, closer)
 }
 
 /// How many characters of a run its markers take, and how far they reach from its start and its end.

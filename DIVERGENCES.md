@@ -2434,3 +2434,44 @@ Prettier 3.10.3 removes the empty line, and `a` is no longer a paragraph of its 
 ## Rust, Swift, Dart, PHP, Ruby and shell: code never moves into a comment
 
 rustfmt 1.11.0 prints `fn a(/* b */ // c` with `x: S) {}` on the next line as `fn a(/* b */ // c x: S`, so the parameter becomes a part of the comment. When a formatter would turn code into a comment or a comment into code, rasp reports an error and leaves the file as it is.
+
+## Markdown: text below a template tag never swallows the next list item
+
+```md
+1. a
+{% x %}
+b
+2. c
+```
+
+GitHub shows two items. Prettier 3.10.3 prints `b 2. c` on one line, and the second item is gone. rasp prints such a list as written, up to the next empty line. The same holds for a list with an HTML tag such as `<br>` on the line below it. Text below an indented line that follows a tag gets no empty line either.
+
+## Markdown: text below a quote in a list item stays outside of the quote
+
+```md
+- > a
+  >
+  b
+```
+
+Prettier 3.10.3 removes the line with only `>`, and `b` continues the quote. rasp keeps the line. An empty line above a nested list in the last item stays too, when it is the only one in the list: without it the items lose their paragraphs.
+
+## Markdown: emphasis that readers pair differently stays as written
+
+`**t*>*>` holds one emphasis for CommonMark and GitHub and two for the parser of Prettier 3.10.3, which prints `_*t*>_>`. After that every reader finds two. rasp prints the paragraph as written when the rule for runs of three applies to the length of a whole run.
+
+## Markdown: a link in the brackets of an open link keeps its backslashes
+
+`[a]([b](c\))` is a text with one link. Prettier 3.10.3 prints `[a]([b](<c)>)`, which is a link to `[b](<c)>`. rasp prints the target as written.
+
+## Markdown: a link definition with a caret below another definition keeps its indent
+
+`[^1]: y` with four spaces below `[r]: x` defines a link. Without the spaces it is a footnote. rasp keeps the spaces, Prettier 3.10.3 does not.
+
+## Markdown: a line with one pipe ends a table
+
+A line that holds only `|` below a table is a text for GitHub, and so are the lines below it. Prettier 3.10.3 prints them as rows. rasp prints them as written.
+
+## Markdown: a dash text in a list gets a backslash when no marker is safe
+
+`--` in two lists that follow each other makes a rule with `-` and a rule with `*`. rasp prints `- \--`.

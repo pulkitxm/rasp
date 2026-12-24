@@ -396,3 +396,86 @@ fn python_comments_behind_await_never_break_the_statement() {
         .0
     );
 }
+
+#[test]
+fn a_template_tag_in_a_markdown_list_never_swallows_the_next_item() {
+    becomes(
+        "a.md",
+        &[
+            (
+                "1. a\n{% x %}\nb\n2. c\n3. d\n",
+                "1. a\n{% x %}\nb\n2. c\n3. d\n",
+            ),
+            ("- a\n{{ x }}\nb\n- c\n", "- a\n{{ x }}\nb\n- c\n"),
+            ("{% x %}\n    a\nb\n", "{% x %}\n    a\nb\n"),
+            ("{{ a  \nb }}\n", "{{ a  \nb }}\n"),
+        ],
+    );
+}
+
+#[test]
+fn markdown_text_below_a_quote_or_a_false_tag_stays_where_it_was() {
+    becomes(
+        "a.md",
+        &[
+            ("- > t\n  >\n  u\n", "- > t\n  >\n  u\n"),
+            ("- a\n- > b\n\n  - c\n", "- a\n- > b\n\n  - c\n"),
+            ("- <1>\nc\n", "- <1>\n  c\n"),
+            ("-\n   <!--\n  k -->\n", "- <!--\n  k -->\n"),
+            ("- <br>\nb\n", "- <br>\nb\n"),
+            ("   -     a\n    0\n", "   -     a\n    0\n"),
+        ],
+    );
+}
+
+#[test]
+fn markdown_emphasis_that_readers_pair_differently_stays_as_written() {
+    becomes(
+        "a.md",
+        &[
+            ("**t*>*>\n", "**t*>*>\n"),
+            (":*{*6**\n", ":*{*6**\n"),
+            ("***a** b*\n", "_**a** b_\n"),
+            ("***a* b**\n", "**_a_ b**\n"),
+        ],
+    );
+}
+
+#[test]
+fn markdown_text_never_becomes_a_link_a_note_or_front_matter() {
+    becomes(
+        "a.md",
+        &[
+            ("[a]([b](c\\))\n", "[a]([b](c\\))\n"),
+            ("[r]: x\n    [^1]: y\n", "[r]: x\n    [^1]: y\n"),
+            ("+++\n +++\nc\n", "\\+++\n+++\nc\n"),
+            ("[^]:a\n", "[^]: a\n"),
+        ],
+    );
+}
+
+#[test]
+fn markdown_lines_that_are_no_table_row_stay_text() {
+    becomes(
+        "a.md",
+        &[
+            ("g||\n-|-\n|\nd\n", "| g   |     |\n| --- | --- |\n|\nd\n"),
+            ("a\t  \nb\n", "a\t  \nb\n"),
+            ("+ --\n-\n  --\n", "- \\--\n\n* --\n"),
+        ],
+    );
+}
+
+#[test]
+fn a_markdown_rule_below_a_template_tag_is_no_underline() {
+    becomes(
+        "a.md",
+        &[
+            ("{% endif %}\n***\n", "{% endif %}\n***\n"),
+            ("{% endif %}\n\n***\n", "{% endif %}\n\n---\n"),
+            ("*)\n**\n*\n", "*)\n\\*\\* *\n"),
+            ("- [  ]\u{c}b\n", "- [  ]\u{c}b\n"),
+            ("[o]: d\n    <td>\n", "[o]: d\n    <td>\n"),
+        ],
+    );
+}

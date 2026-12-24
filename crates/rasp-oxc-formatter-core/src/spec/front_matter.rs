@@ -54,7 +54,14 @@ pub fn parse_front_matter(text: &str) -> Option<FrontMatter<'_>> {
 }
 
 pub fn parse_page_front_matter(text: &str) -> Option<FrontMatter<'_>> {
-    parse_closed_by(text, |rest| rest.lines().next().is_none_or(|line| line.trim().is_empty()))
+    let is_blank = |c: char| matches!(c, ' ' | '\t' | '\r');
+    let opening = text.lines().next()?.get(3..)?;
+    if opening.trim_matches(is_blank) != opening.trim() {
+        return None;
+    }
+    parse_closed_by(text, |rest| {
+        rest.lines().next().is_none_or(|line| line.trim_matches(is_blank).is_empty())
+    })
 }
 
 fn parse_closed_by(text: &str, closes: impl Fn(&str) -> bool) -> Option<FrontMatter<'_>> {

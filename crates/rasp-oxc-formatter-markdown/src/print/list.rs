@@ -37,7 +37,14 @@ pub fn write_list<'a>(
     let git_diff_friendly = has_git_diff_friendly_ordered_list(list, f);
     let next = siblings.get(index + 1);
     let aligned = is_aligned(list, next, f);
-    let min_indent = required_indent(next, f).max(fence_indent(list, f));
+    let opens_with_code = |item: &ListItem<'_>| item.children.first().is_some_and(is_indented_code);
+    let ends_empty = list.children.last().is_some_and(|item| item.children.is_empty());
+    let min_indent = if ends_empty && list.children.iter().any(opens_with_code) {
+        0
+    } else {
+        required_indent(next, f)
+    }
+    .max(fence_indent(list, f));
     let indent_width = f.options().list_indent_width();
     let ordered = is_ordered(list);
     let start = list.children.first().map_or(1, |item| marker_number(item, f));
@@ -45,12 +52,15 @@ pub fn write_list<'a>(
     f.context().lists().borrow_mut().push(ListFrame { alternate_marker, aligned });
 
     let mut previous_loose = false;
+    let mut any_loose = false;
     for (i, item) in list.children.iter().enumerate() {
         if i > 0 {
             write_gap(previous_loose, f);
         }
         let loose = is_loose_item(item, list.children.get(i + 1), f);
         previous_loose = loose;
+        let keeps_blank = i > 0 && i + 1 == list.children.len() && !any_loose;
+        any_loose |= loose;
         let checkbox = match item.checkbox {
             Some(TaskCheckbox { checked: true, .. }) => "[x] ",
             Some(TaskCheckbox { checked: false, .. }) => "[ ] ",
@@ -90,7 +100,16 @@ pub fn write_list<'a>(
 
         f.context().enter_container(Container::Indent(prefix.len()));
         let directive = f.context().in_directive().take();
-        let body = format_with(|f| write_list_item(item, checkbox, prefix.len(), loose, f));
+        let marker = if alternate_marker { b'*' } else { b'-' };
+        let escaped = !ordered
+            && matches!(item.children.first(), Some(Block::Paragraph(_) | Block::Heading(_)))
+            && item_makes_rule(item, marker, f);
+        let body = format_with(|f| {
+            if escaped {
+                write!(f, token("\\"));
+            }
+            write_list_item(item, checkbox, prefix.len(), (loose, keeps_blank), f);
+        });
         // The item's content column is the root that verbatim continuation lines return to.
         // Its columns are syntax, spaces under `useTabs` too (see `space_align`).
         write!(f, space_align(prefix.len(), &mark_as_root(&body)));
@@ -105,7 +124,7 @@ fn write_list_item<'a>(
     item: &'a ListItem<'a>,
     checkbox: &'static str,
     list_prefix_len: usize,
-    loose: bool,
+    (loose, keeps_blank): (bool, bool),
     f: &mut MarkdownFormatter<'_, 'a>,
 ) {
     write!(f, token(checkbox));
@@ -122,7 +141,11 @@ fn write_list_item<'a>(
             continue;
         }
         if i > 0 {
-            let blank = block::double_gap(&item.children, i, parent, f);
+            let written_blank = || {
+                f.context().has_blank_between(item.children[i - 1].span().end, child.span().start)
+            };
+            let blank = block::double_gap(&item.children, i, parent, f)
+                || (keeps_blank && matches!(child, Block::List(_)) && written_blank());
             // A type 7 HTML block right after a paragraph starts on a lazy line
             // (micromark's quirk, oxc-markdown-parser DIVERGENCES.md): that line stays in the parent's column,
             // the block's other lines are in the item (DIVERGENCES.md#lazy-html-block)
@@ -132,6 +155,12 @@ fn write_list_item<'a>(
             );
             if lazy_html && !blank {
                 write!(f, dedent(&hard_line_break()));
+            } else if !blank && block::ends_quote_with_a_blank(&item.children, i, f) {
+                let column = if i == 1 { 0 } else { alignment };
+                write!(
+                    f,
+                    [hard_line_break(), token(&"   "[..column]), token(">"), hard_line_break()]
+                );
             } else if !python_block::write_inner_gap(&item.children, i, f)
                 && !block::write_hard_break_beside_tag(&item.children, i, f)
             {
@@ -227,6 +256,14 @@ fn uses_alternate_marker(
     let mut start = index;
     while start > 0 && same_kind(&siblings[start - 1]) {
         start -= 1;
+    }
+    if let Some(Block::Liquid(tag)) = start.checked_sub(1).map(|before| &siblings[before])
+        && !ordered
+        && start == index
+        && !f.context().has_blank_between(tag.span.end, list.span.start)
+        && list.children.first().is_some_and(|item| item.children.is_empty())
+    {
+        return !matches!(list.marker, ListMarker::Bullet { marker: b'-' });
     }
     // Only the run's first list can be verbatim:
     // an ignore comment before any later one would sit between two lists and end the run.

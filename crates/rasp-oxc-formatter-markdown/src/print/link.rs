@@ -11,7 +11,7 @@ use oxc_formatter_core::{
     write,
 };
 use oxc_markdown_parser::{
-    Constructs, Segment,
+    Constructs, Segment, Span,
     ast::{Definition, Image, Inline, Link, LinkKind, ReferenceKind},
     decode, lexical,
 };
@@ -48,7 +48,7 @@ pub fn collect_link<'a>(
                 collect_inlines(&link.children, inner, parts, f);
             }
             let text_end = parts.len();
-            push_target(&link.kind, parts, f);
+            push_target(&link.kind, link.span, parts, f);
             parts.mark(Mark::Group { start: text_start, end: text_end });
             parts.mark(Mark::Opaque { start: text_end, end: parts.len() });
         }
@@ -74,7 +74,7 @@ pub fn collect_image<'a>(
         LinkKind::Inline { .. } | LinkKind::Reference { kind: ReferenceKind::Full, .. } => {
             parts.push_str("![");
             parts.push_lines(join_pieces(&image.alt, f));
-            push_target(&image.kind, parts, f);
+            push_target(&image.kind, image.span, parts, f);
         }
         LinkKind::Reference { kind, label } => {
             parts.push_str("!");
@@ -87,13 +87,24 @@ pub fn collect_image<'a>(
 }
 
 /// What follows the text of an inline (`](url "title")`) or full-reference (`][label]`) link.
-fn push_target<'a>(kind: &LinkKind<'a>, parts: &mut Parts<'a>, f: &MarkdownFormatter<'_, 'a>) {
+fn push_target<'a>(
+    kind: &LinkKind<'a>,
+    span: Span,
+    parts: &mut Parts<'a>,
+    f: &MarkdownFormatter<'_, 'a>,
+) {
     match kind {
         LinkKind::Inline { destination, title } => {
             let source = f.context().source_text().as_str();
             let url = decode::destination(source, destination);
             parts.push_str("](");
-            parts.push_str(if url.is_empty() { "<>" } else { print_url(&url, false, f) });
+            let written = f.context().slice(destination.span);
+            let inside_open_link = source[..span.start as usize].ends_with("](");
+            if inside_open_link && url.contains(['(', ')']) && !written.contains(['<', ' ', '\n']) {
+                parts.push_str(written);
+            } else {
+                parts.push_str(if url.is_empty() { "<>" } else { print_url(&url, false, f) });
+            }
             if let Some(title) = title {
                 let cooked = decode::title(source, title);
                 if !cooked.is_empty() {
@@ -155,6 +166,9 @@ pub fn write_definition<'a>(definition: &'a Definition<'a>, f: &mut MarkdownForm
     write!(
         f,
         group(&format_with(|f| {
+            if is_note_label(label) {
+                write!(f, token("    "));
+            }
             write!(f, [text(label), token(":")]);
             write!(
                 f,
@@ -171,6 +185,13 @@ pub fn write_definition<'a>(definition: &'a Definition<'a>, f: &mut MarkdownForm
             );
         }))
     );
+}
+
+fn is_note_label(label: &str) -> bool {
+    label
+        .strip_prefix("[^")
+        .and_then(|rest| rest.strip_suffix(']'))
+        .is_some_and(|name| !name.is_empty() && !name.contains([' ', '\t', '[']))
 }
 
 /// `[label]` as written, with whitespace collapsed: a reference finds its definition by the raw label.

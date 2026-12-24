@@ -11,7 +11,7 @@ use oxc_formatter_core::{
 };
 use oxc_markdown_parser::{
     Span,
-    ast::{Table, TableAlign},
+    ast::{Table, TableAlign, TableRow},
 };
 
 use crate::options::ProseWrap;
@@ -45,10 +45,34 @@ fn escape_pipes<'a>(text: &'a str, allocator: &'a Allocator) -> &'a str {
 pub fn write_table<'a>(table: &'a Table<'a>, f: &mut MarkdownFormatter<'_, 'a>) {
     let allocator = f.allocator();
     let source = f.context().source_text().as_str();
-    let columns = table.children.iter().map(|row| row.children.len()).max().unwrap_or(0);
+    let line_of = |row: &TableRow<'a>| f.context().slice(row.span).trim();
+    let first_loose = table
+        .children
+        .iter()
+        .skip(1)
+        .position(|row| line_of(row) == "|")
+        .map(|at| at + 1)
+        .filter(|&at| {
+            table.children[at + 1..].iter().any(|row| {
+                let line = line_of(row);
+                !(line.starts_with('|') && line.ends_with('|')) || line.contains("||")
+            })
+        })
+        .unwrap_or(table.children.len());
+    let (table_rows, loose_rows) = table.children.split_at(first_loose);
+    let loose: ArenaVec<'a, &'a str> = ArenaVec::from_iter_in(
+        loose_rows.iter().map(|row| {
+            let line = &source[row.span.start as usize..];
+            let line = line.lines().next().unwrap_or_default().trim_start();
+            let end = if line.ends_with("  ") { 2 } else { 0 };
+            &line[..line.trim_end().len() + end]
+        }),
+        &allocator,
+    );
+    let columns = table_rows.iter().map(|row| row.children.len()).max().unwrap_or(0);
     let mut widths = ArenaVec::from_iter_in(std::iter::repeat_n(3, columns), &allocator);
     let mut rows = ArenaVec::with_capacity_in(table.children.len(), &allocator);
-    for row in &table.children {
+    for row in table_rows {
         let mut cells = ArenaVec::with_capacity_in(row.children.len(), &allocator);
         let mut children = row.children.iter();
         while let Some(cell) = children.next() {
@@ -73,7 +97,7 @@ pub fn write_table<'a>(table: &'a Table<'a>, f: &mut MarkdownFormatter<'_, 'a>) 
 
     let aligned = print_lines(&rows, &widths, &table.align, false, allocator);
     if f.options().prose_wrap != ProseWrap::Never {
-        write_lines(aligned, hard_line_break(), f);
+        write_lines(aligned.into_iter().chain(loose), hard_line_break(), f);
         return;
     }
     // Only the header row is measured: `fits` stops at the first line break
@@ -82,9 +106,13 @@ pub fn write_table<'a>(table: &'a Table<'a>, f: &mut MarkdownFormatter<'_, 'a>) 
     write!(
         f,
         group(&format_args!(
-            if_group_breaks(&format_with(|f| write_lines(compact.iter().copied(), separator, f))),
+            if_group_breaks(&format_with(|f| write_lines(
+                compact.iter().chain(&loose).copied(),
+                separator,
+                f
+            ))),
             if_group_fits_on_line(&format_with(|f| write_lines(
-                aligned.iter().copied(),
+                aligned.iter().chain(&loose).copied(),
                 separator,
                 f
             ))),

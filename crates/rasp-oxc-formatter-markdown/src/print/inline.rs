@@ -22,7 +22,8 @@ use crate::{
 };
 
 use super::{
-    HTML_WHITESPACE, MarkdownFormatter, escape, fence_run, is_split_whitespace, join_pieces,
+    HTML_WHITESPACE, MarkdownFormatter, column_of, escape, fence_run, is_split_whitespace,
+    join_pieces,
     line_shape::{
         is_line_shape_start, line_above, line_from, line_opens_block, line_or_prefix_opens_block,
         line_shape, printed_line_at, printed_line_opens_block, source_line_at,
@@ -101,12 +102,30 @@ pub fn collect_phrasing<'a>(
             rules.iter().all(|&rules| pairing::consistent(flat, &parts.marks, rules))
         }
     };
+    let source = f.context().source_text().as_str();
+    let disagree = readers_disagree(children, source);
+    if disagree || leaves_markers(children, source) {
+        f.context().literal_markers().set(true);
+        let parts = collect(Raw::Text, f);
+        f.context().literal_markers().set(false);
+        if disagree
+            || !pairing::consistent(parts.flat(f.allocator()), &parts.marks, Rules::CommonMark)
+        {
+            return parts;
+        }
+    }
     let initial = if raw { Raw::Text } else { Raw::No };
     f.context().reference_escapes().set(true);
     let mut parts = collect(initial, f);
     f.context().reference_escapes().set(false);
     // Prettier's escapes are fewer: they only stay where every reader still finds the same nodes
     if consistent(&parts, &[Rules::Parser, Rules::CommonMark], f) {
+        return parts;
+    }
+    if pairing::prints_a_broken_pair(parts.flat(f.allocator()), &parts.marks) {
+        f.context().literal_markers().set(true);
+        let parts = collect(Raw::Text, f);
+        f.context().literal_markers().set(false);
         return parts;
     }
     parts = collect(initial, f);
@@ -121,6 +140,73 @@ pub fn collect_phrasing<'a>(
         f.context().literal_markers().set(false);
     }
     parts
+}
+
+fn opens_a_note_box(text: Span, first: Span, f: &MarkdownFormatter<'_, '_>) -> bool {
+    let line = f.context().slice(text);
+    let source = f.context().source_text().as_str();
+    column_of(source, text.start) >= column_of(source, first.start) + 4
+        && ["!!! ", "??? ", "???+ "].iter().any(|mark| line.starts_with(mark))
+}
+
+fn leaves_markers(children: &[Inline<'_>], source: &str) -> bool {
+    fn used(children: &[Inline<'_>], marker: u8) -> usize {
+        children
+            .iter()
+            .map(|child| match child {
+                Inline::Emphasis(e) => {
+                    usize::from(e.marker == marker) * 2 + used(&e.children, marker)
+                }
+                Inline::Strong(s) => {
+                    usize::from(s.marker == marker) * 4 + used(&s.children, marker)
+                }
+                Inline::Strikethrough(s) => used(&s.children, marker),
+                Inline::Link(l) => used(&l.children, marker),
+                _ => 0,
+            })
+            .sum()
+    }
+    let (Some(first), Some(last)) = (children.first(), children.last()) else { return false };
+    let text = &source.as_bytes()[first.span().start as usize..last.span().end as usize];
+    let stars = used(children, b'*');
+    let lines = used(children, b'_');
+    if stars + lines == 0 {
+        return false;
+    }
+    let is_word = |at: Option<usize>| {
+        at.and_then(|at| text.get(at)).is_some_and(|b| b.is_ascii_alphanumeric() || *b == b'_')
+    };
+    let inside_word = |at: usize| is_word(at.checked_sub(1)) && is_word(Some(at + 1));
+    memchr::memchr_iter(b'*', text).count() > stars
+        || memchr::memchr_iter(b'_', text).filter(|&at| !inside_word(at)).count() > lines
+}
+
+fn readers_disagree(children: &[Inline<'_>], source: &str) -> bool {
+    children.iter().any(|child| match child {
+        Inline::Emphasis(e) => {
+            pairing::breaks_rule_of_three(source, e.span, e.marker)
+                || readers_disagree(&e.children, source)
+        }
+        Inline::Strong(s) => {
+            pairing::breaks_rule_of_three(source, s.span, s.marker)
+                || readers_disagree(&s.children, source)
+        }
+        Inline::Strikethrough(s) => readers_disagree(&s.children, source),
+        Inline::Link(l) => readers_disagree(&l.children, source),
+        _ => false,
+    })
+}
+
+fn breaks_for_some_readers<'a>(
+    previous: &Inline<'_>,
+    f: &MarkdownFormatter<'_, 'a>,
+) -> Option<&'a str> {
+    let source: &'a str = f.context().source_text().as_str();
+    let end = previous.span().end as usize;
+    let line = end + source[end..].find('\n')?;
+    let text = source[..line].trim_end_matches([' ', '\t']);
+    let gap = &source[text.len()..line];
+    (gap.contains('\t') && gap.ends_with("  ")).then_some(gap)
 }
 
 /// For every code span, the backtick run lengths (bit `n - 1` for a run of `n`) that occur
@@ -301,6 +387,15 @@ pub fn collect_inlines<'a>(
         }
         // After a kept line break, a line that would open a block at column 0 stays paragraph text
         // behind four spaces (indented code cannot interrupt a paragraph)
+        if i > 0
+            && f.options().prose_wrap == ProseWrap::Preserve
+            && matches!(children[i - 1], Inline::SoftBreak(_) | Inline::HardBreak(_))
+            && matches!(child, Inline::Text(_))
+            && f.context().slice(child.span()).starts_with(['!', '?'])
+            && opens_a_note_box(child.span(), children[0].span(), f)
+        {
+            parts.push_str("    ");
+        }
         if after_kept_break
             && !f.context().behind_checkbox().get()
             && matches!(
@@ -327,9 +422,24 @@ pub fn collect_inlines<'a>(
                 if parent.paragraph {
                     if i == 0 {
                         let trimmed = raw.trim_start_matches(HTML_WHITESPACE);
+                        if trimmed.is_empty() && !raw.is_empty() && children.len() > 1 {
+                            parts.push_str(raw);
+                            continue;
+                        }
                         let opens_definition = trimmed.len() < raw.len()
                             && trimmed.starts_with('[')
-                            && trimmed.contains("]:");
+                            && children.last().is_some_and(|last| {
+                                f.context()
+                                    .source_text()
+                                    .slice_range(t.span.start, last.span().end)
+                                    .contains("]:")
+                            });
+                        if trimmed.len() < raw.len()
+                            && f.context().raw_text().get() != Raw::No
+                            && line_opens_block(source_line_at(children, t.span.start, f).1, false)
+                        {
+                            parts.push_str("\u{c}");
+                        }
                         raw = trimmed;
                         if opens_definition || opens_note(raw) {
                             parts.push_str("\\");
@@ -386,12 +496,24 @@ pub fn collect_inlines<'a>(
                     }
                     parts.push_str("\\");
                 }
-                if parent.paragraph
-                    && (i == 0
-                        || matches!(children[i - 1], Inline::SoftBreak(_) | Inline::HardBreak(_)))
-                    && joins_into_rule(children, t.span.start, f)
-                {
+                let starts_line = i.checked_sub(1).map_or(parent.paragraph, |before| {
+                    matches!(children[before], Inline::SoftBreak(_) | Inline::HardBreak(_))
+                });
+                if starts_line && joins_into_rule(children, t.span.start, f) {
                     parts.push_str("\\");
+                    let above =
+                        f.context().slice(Span::new(children[0].span().start, t.span.start));
+                    let mark = raw
+                        .chars()
+                        .next()
+                        .filter(|mark| matches!(mark, '*' | '_') && above.contains(*mark));
+                    while let Some(rest) = mark.and_then(|mark| raw.strip_prefix(mark))
+                        && rest.starts_with(['*', '_'])
+                    {
+                        parts.push_str(&raw[..1]);
+                        parts.push_str("\\");
+                        raw = rest;
+                    }
                 }
                 if i == 0
                     && parent.paragraph
@@ -437,6 +559,15 @@ pub fn collect_inlines<'a>(
             }
             // A soft break at a paragraph edge (a task checkbox followed by a newline) is stripped
             Inline::SoftBreak(_) if parent.paragraph && (i == 0 || i == last) => {}
+            Inline::SoftBreak(_)
+                if i > 0
+                    && let Some(gap) = breaks_for_some_readers(&children[i - 1], f) =>
+            {
+                parts.push_str(gap);
+                parts.push_sep(Sep::LiteralLine);
+                f.context().raw_text().set(raw_line(i + 1, f));
+                last_break_kept = true;
+            }
             Inline::SoftBreak(_) => {
                 let next_raw = raw_line(i + 1, f);
                 let keep = breaks_outside
@@ -832,14 +963,16 @@ fn has_word_before<'a>(
     i: usize,
     f: &MarkdownFormatter<'_, 'a>,
 ) -> bool {
+    let joins = |c: char| is_word_char(c) || c == '\u{b}';
     i > 0
         && matches!(&children[i - 1], Inline::Text(t)
-            if f.context().slice(t.span).chars().next_back().is_some_and(is_word_char))
+            if f.context().slice(t.span).chars().next_back().is_some_and(joins))
 }
 
 fn has_word_after<'a>(children: &'a [Inline<'a>], i: usize, f: &MarkdownFormatter<'_, 'a>) -> bool {
+    let joins = |c: char| is_word_char(c) || c == '\u{b}';
     matches!(children.get(i + 1), Some(Inline::Text(t))
-        if f.context().slice(t.span).chars().next().is_some_and(is_word_char))
+        if f.context().slice(t.span).chars().next().is_some_and(joins))
 }
 
 fn is_literal_strong<'a>(
@@ -923,7 +1056,7 @@ fn after_wide_brackets(text: &str) -> Option<&str> {
     let inside = text.strip_prefix('[')?;
     let rest = inside.trim_start_matches([' ', '\t']);
     (inside.len() - rest.len() > 1).then_some(())?;
-    rest.strip_prefix(']').filter(|rest| rest.is_empty() || rest.starts_with([' ', '\t']))
+    rest.strip_prefix(']').filter(|rest| rest.is_empty() || rest.starts_with(HTML_WHITESPACE))
 }
 
 fn joins_into_rule(children: &[Inline<'_>], start: u32, f: &MarkdownFormatter<'_, '_>) -> bool {
