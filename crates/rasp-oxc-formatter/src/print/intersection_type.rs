@@ -11,7 +11,10 @@ use crate::{
     },
     parentheses::NeedsParentheses,
     print::FormatWrite,
-    utils::{typecast::outer_leading_comments_len, typescript::is_object_like_type},
+    utils::{
+        typecast::{CommentHoist, outer_leading_comments_len},
+        typescript::is_object_like_type,
+    },
     write,
 };
 
@@ -134,7 +137,8 @@ fn write_hoisted_comments<'a>(item: &AstNode<'_, 'a, TSType<'a>>, f: &mut JsForm
         return;
     }
     let comments = f.context().comments().comments_before(start);
-    let outside = &comments[..outer_leading_comments_len(comments, start, true, f)];
+    let outside =
+        &comments[..outer_leading_comments_len(comments, start, CommentHoist::LineEnding, f)];
     if outside.iter().any(Comment::followed_by_newline) {
         write!(f, [FormatLeadingComments::Comments(outside)]);
     }

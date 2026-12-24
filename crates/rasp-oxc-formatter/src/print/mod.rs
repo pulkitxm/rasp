@@ -49,7 +49,7 @@ pub use intersection_type::{sole_member, union_operand};
 pub use semicolon::write_comments_before_closing_paren;
 pub use template::embed_hug;
 pub use union_type::{
-    alias_union_breaks_after_operator, alias_union_owns_break, hoists_own_line_comments,
+    alias_union_breaks_after_operator, alias_union_owns_break, comment_hoist,
     is_line_ending_trailing_jsdoc_comment, should_hug_type, trailing_inline_len,
     type_alias_left_end, union_prints_itself, up_to_last_line_ending_comment,
 };

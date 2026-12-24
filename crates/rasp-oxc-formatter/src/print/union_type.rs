@@ -16,7 +16,10 @@ use crate::{
     },
     parentheses::{NeedsParentheses, effective_parent},
     print::FormatWrite,
-    utils::{suppressed::write_suppressed_expression, typecast::outer_leading_comments_len},
+    utils::{
+        suppressed::write_suppressed_expression,
+        typecast::{CommentHoist, outer_leading_comments_len},
+    },
     write,
 };
 
@@ -437,8 +440,8 @@ fn unhoisted_leading_comments<'a>(
             leading =
                 &leading[comments_before_member_pipe_len(leading, node.span.start, true, f)..];
         }
-        let hoists = hoists_own_line_comments(node, f);
-        leading = &leading[outer_leading_comments_len(leading, node.span.start, hoists, f)..];
+        let hoist = comment_hoist(node, f);
+        leading = &leading[outer_leading_comments_len(leading, node.span.start, hoist, f)..];
     }
     leading
 }
@@ -467,7 +470,7 @@ fn comments_before_member_pipe_len(
     f: &JsFormatter<'_, '_>,
 ) -> usize {
     let len = if keeps_parentheses {
-        let outside_len = outer_leading_comments_len(comments, start, true, f);
+        let outside_len = outer_leading_comments_len(comments, start, CommentHoist::OwnLine, f);
         comments
             .iter()
             .rposition(|comment| goes_before_member_pipe(comment, f))
@@ -575,11 +578,16 @@ fn hugs_by_its_members(union: &AstNode<'_, '_, TSUnionType<'_>>, f: &JsFormatter
     true
 }
 
-pub fn hoists_own_line_comments(
+pub fn comment_hoist(
     union: &AstNode<'_, '_, TSUnionType<'_>>,
     f: &JsFormatter<'_, '_>,
-) -> bool {
-    is_operand(union) || hugs_by_its_members(union, f)
+) -> CommentHoist {
+    match effective_parent(union.parent()) {
+        AstNodes::TSUnionType(_) => CommentHoist::OwnLine,
+        AstNodes::TSIntersectionType(_) => CommentHoist::LineEnding,
+        _ if hugs_by_its_members(union, f) => CommentHoist::LineEnding,
+        _ => CommentHoist::Nothing,
+    }
 }
 
 fn is_operand(union: &AstNode<'_, '_, TSUnionType<'_>>) -> bool {
@@ -741,7 +749,7 @@ fn has_comment_before_member<'a>(
     let keeps_parentheses =
         union_prints_itself(member.as_ref(), f.comments()) && member.needs_parentheses(f);
     if keeps_parentheses {
-        outer_leading_comments_len(comments, start, true, f) > 0
+        outer_leading_comments_len(comments, start, CommentHoist::OwnLine, f) > 0
     } else {
         !comments.is_empty()
     }

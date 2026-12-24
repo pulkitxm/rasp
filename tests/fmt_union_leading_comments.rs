@@ -90,6 +90,25 @@ let a7: C & (// a
   /* b */ A | B);
 ";
 
+const ON_THE_LINE_OF_THE_MEMBER: &str = "type A1 = X & (
+  // c
+  /* d */ B | C);
+type A2 = X & (
+  /* c */ B | C);
+type A3 = (
+  /* c */ B | C) & X;
+type A4 = { a: 1 } & (
+  // c
+  /* d */ B | C);
+type A5 = (
+  /* c */ B | null)[];
+type A6 = X | (
+  /* c */ B | C);
+type A7 = X | (
+  // c
+  /* d */ B | C);
+";
+
 const LONG: &str = "FirstVeryLongTypeName | SecondVeryLongTypeName | ThirdVeryLongTypeName";
 
 const BEFORE_THE_PIPE: &str = "type A1 = // a
@@ -601,4 +620,10 @@ fn operators_at_the_start_of_the_line_keep_every_comment_once() {
 fn windows_line_endings_and_a_byte_order_mark_change_nothing() {
     assert_matches_prettier("crlf.ts", &ALIASES.replace('\n', "\r\n"));
     assert_matches_prettier("bom.ts", &format!("\u{feff}{ALIASES}"));
+}
+
+#[test]
+fn a_comment_on_the_line_of_the_first_member_stays_in_the_parentheses() {
+    assert_matches_prettier("input.ts", ON_THE_LINE_OF_THE_MEMBER);
+    assert_matches_prettier("crlf.ts", &ON_THE_LINE_OF_THE_MEMBER.replace('\n', "\r\n"));
 }

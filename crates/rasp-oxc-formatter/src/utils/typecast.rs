@@ -38,7 +38,7 @@ use crate::{
         prelude::*,
         trivia::{FormatLeadingComments, format_leading_comments, format_trailing_comments},
     },
-    print::{hoists_own_line_comments, trailing_inline_len, write_comments_before_closing_paren},
+    print::{comment_hoist, trailing_inline_len, write_comments_before_closing_paren},
     utils::{
         format_node_without_trailing_comments::format_content_without_comments_after,
         suppressed::FormatSuppressedNode,
@@ -374,7 +374,7 @@ pub fn format_leading_comments_and_open_paren(
 /// Outside are:
 /// - inline comments that preceded the node's source `(`
 ///   inline comments keep their source side (`X & /* outside */ (/* inside */ A | B)`)
-/// - own-line comments of a member of a union or an intersection and of `X | null`, even from inside the source parentheses, and the inline ones between them (`outer_leading_comments_len`)
+/// - own-line comments of a member of a union or an intersection and of `X | null`, even from inside the source parentheses, and the inline ones between them (`CommentHoist`)
 ///   they stay own-line ABOVE the paren, or the paren line would end in a line comment and force a layout the source never had
 ///   ```ts
 ///   type T = X & (
@@ -398,7 +398,7 @@ pub fn format_leading_comments_and_open_paren(
 ///
 /// NOTE: The own-line hoist can detach a next-line directive (`@ts-expect-error`, ...) written inside the parens:
 /// when the node expands, the added `(` takes the directive's former target line.
-/// Matches Prettier. Where `hoists_own_line_comments` is false, such comments stay inside.
+/// Matches Prettier. Where `comment_hoist` is `Nothing`, such comments stay inside.
 ///
 /// No type-cast handling ([`TypeCast::BindsInner`]): casts target expressions, and this path currently serves only `TSUnionType`.
 pub fn format_outer_leading_comments_and_open_paren(
@@ -411,20 +411,28 @@ pub fn format_outer_leading_comments_and_open_paren(
     }
     let start = node.span.start;
     let leading = f.context().comments().comments_before(start);
-    let outside_len =
-        outer_leading_comments_len(leading, start, hoists_own_line_comments(node, f), f);
+    let outside_len = outer_leading_comments_len(leading, start, comment_hoist(node, f), f);
     write!(f, [FormatLeadingComments::Comments(&leading[..outside_len]), "("]);
+}
+
+/// Which comments behind a node's own `(` move before it (`outer_leading_comments_len`).
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum CommentHoist {
+    Nothing,
+    /// Up to the last one that ends its line or spans several: a member of an intersection and `X | null`
+    LineEnding,
+    /// Up to the last one that starts or ends its line, too: a member of a union
+    OwnLine,
 }
 
 /// How many of a node's leading comments (in source order, up to `start`) print outside its kept parentheses:
 /// - up to the last one with a `(` after it
-/// - for a member of a union or an intersection and for `X | null`, further, up to the last one that starts or ends a line,
-///   when the first one after that `(` starts its line or spans several
+/// - further, up to the last one that `hoist` moves, when the first one after that `(` starts its line or spans several
 /// - all but the first member's (`trailing_inline_len`), when no `(` follows any of them and an inline comment precedes them
 pub fn outer_leading_comments_len(
     leading: &[Comment],
     start: u32,
-    hoists_own_line_comments: bool,
+    hoist: CommentHoist,
     f: &JsFormatter<'_, '_>,
 ) -> usize {
     let mut outside_len = 0;
@@ -439,11 +447,16 @@ pub fn outer_leading_comments_len(
     }
     let starts_lines =
         |comment: &Comment| comment.preceded_by_newline() || comment.is_multiline_block();
-    if hoists_own_line_comments && leading.get(outside_len).is_some_and(starts_lines) {
+    let stays_outside = |comment: &Comment| match hoist {
+        CommentHoist::Nothing => false,
+        CommentHoist::LineEnding => comment.followed_by_newline() || comment.is_multiline_block(),
+        CommentHoist::OwnLine => comment.followed_by_newline() || starts_lines(comment),
+    };
+    if leading.get(outside_len).is_some_and(starts_lines) {
         outside_len = leading
             .iter()
-            .rposition(|comment| starts_lines(comment) || comment.followed_by_newline())
-            .map_or(outside_len, |index| index + 1);
+            .rposition(stays_outside)
+            .map_or(outside_len, |index| outside_len.max(index + 1));
     }
     outside_len
 }

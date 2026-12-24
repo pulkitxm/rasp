@@ -35,6 +35,13 @@ a{@nest & > /* b */ .c{d:e}}
 
 const CUSTOM_SELECTOR: &str = "@custom-selector :--a .b /**/ .c;\n";
 
+const IN_A_STYLED_COMPONENT: &str = "const A = styled.div`
+  @at-root .a, .d /* x */, .b-${c} { color: red; }
+  @at-root .a // x
+  .b-${c} { color: red; }
+`;
+";
+
 #[test]
 fn a_comment_in_an_at_root_selector_stays_in_place() {
     assert_matches_prettier("found.scss", FUZZ_FIND);
@@ -64,4 +71,9 @@ fn the_comments_before_and_in_an_extended_selector_stay_in_place() {
         assert_eq!(output.status.code(), Some(0));
         assert_eq!(String::from_utf8_lossy(&output.stdout), formatted);
     }
+}
+
+#[test]
+fn a_comment_beside_a_placeholder_keeps_the_at_root_selector_as_written() {
+    assert_matches_prettier("input.ts", IN_A_STYLED_COMPONENT);
 }
