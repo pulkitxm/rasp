@@ -64,6 +64,26 @@ class DetailTest(unittest.TestCase):
         )
 
 
+class ToolsAtFaultTest(unittest.TestCase):
+    def blamed(self, kind, record):
+        failure = {"class": kind, "command": "lint"}
+        return gate.tools_at_fault(
+            {"stability": {"commands": {"lint": record}}}, failure
+        )
+
+    def test_high_memory_blames_the_heaviest_program(self):
+        heavy = {"heaviest": {"mb": 3000.5, "command": "/cache/bin/shellcheck -- a.sh"}}
+        self.assertEqual(self.blamed("high memory", heavy), ["shellcheck"])
+        self.assertEqual(self.blamed("high memory", {}), [])
+
+    def test_a_failed_run_blames_every_tool_that_failed(self):
+        failed = [{"tool": "sqruff"}, {"tool": "oxlint"}, {"tool": "oxlint"}]
+        for kind in ("tool failure", "error exit"):
+            self.assertEqual(
+                self.blamed(kind, {"tool_failures": failed}), ["oxlint", "sqruff"]
+            )
+
+
 class LostFindingsTest(unittest.TestCase):
     def test_a_finding_the_new_build_misses_is_lost(self):
         before = collections.Counter(
@@ -148,6 +168,20 @@ class JudgeTest(unittest.TestCase):
                 [result("a/a", {**LOST, "count": count})], [entry], ["a/a"]
             )
             self.assertEqual(len(verdict["new"]), new, count)
+
+    def test_a_known_failure_of_a_tool_does_not_hide_another_tool(self):
+        heavy = {"class": "high memory", "command": "lint"}
+        entry = {**heavy, "repo": "a/a", "tools": ["shellcheck"], "issue": 7}
+        for tools, new in (
+            (["shellcheck"], 0),
+            (["clang-tidy"], 1),
+            (["clang-tidy", "shellcheck"], 1),
+            ([], 1),
+        ):
+            verdict = gate.judge(
+                [result("a/a", {**heavy, "tools": tools})], [entry], ["a/a"]
+            )
+            self.assertEqual(len(verdict["new"]), new, tools)
 
     def test_a_repo_without_a_result_fails(self):
         verdict = gate.judge([result("a/a")], [], ["a/a", "b/b"])

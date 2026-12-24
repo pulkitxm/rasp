@@ -106,6 +106,13 @@ def compare(path, baseline, candidate):
     return failures
 
 
+def covers_tools(known, failure):
+    if "tools" not in known:
+        return True
+    at_fault = set(failure.get("tools", []))
+    return bool(at_fault) and at_fault <= set(known["tools"])
+
+
 def matches(known, name, failure):
     return (
         known.get("repo", name) == name
@@ -113,6 +120,7 @@ def matches(known, name, failure):
             known.get(key) == failure.get(key) for key in ("class", "command", "rule")
         )
         and failure.get("count", 0) <= known.get("count", math.inf)
+        and covers_tools(known, failure)
     )
 
 
@@ -194,12 +202,28 @@ def detail(result, failure):
     return command.get("stderr_tail", "")[-300:]
 
 
+def tools_at_fault(result, failure):
+    command = result["stability"]["commands"].get(failure["command"], {})
+    if failure["class"] in ("high memory", "memory limit"):
+        heaviest = command.get("heaviest", {}).get("command", "").split()[:1]
+        return [Path(program).name for program in heaviest]
+    if failure["class"] in ("tool failure", "error exit"):
+        return sorted(
+            {str(entry["tool"]) for entry in command.get("tool_failures", [])}
+        )
+    return []
+
+
 def check(repo, baseline):
     path = run.clone(repo)
     try:
         result = sweep.sweep_repo(repo["name"], path, {"commit": repo["commit"]})
         failures = [
-            {**failure, "detail": detail(result, failure)}
+            {
+                **failure,
+                "tools": tools_at_fault(result, failure),
+                "detail": detail(result, failure),
+            }
             for failure in result["failures"]
         ]
         return failures + compare(path, baseline, run.rasp_binary())
