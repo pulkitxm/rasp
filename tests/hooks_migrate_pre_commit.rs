@@ -88,26 +88,6 @@ fn a_files_pattern_or_always_run_does_not_lift_the_language_of_a_hook() {
 }
 
 #[test]
-fn a_local_hook_that_always_runs_still_gets_its_files() {
-    let run = |hook: &str| run_of(&local(hook), "pre-commit");
-    assert_eq!(
-        run("{id: x, entry: check, language: system, types: [python], always_run: true}"),
-        ["pre-commit run x --hook-stage pre-commit"]
-    );
-    let push = local(
-        "{id: x, entry: check, language: system, types: [python], always_run: true, stages: [pre-push]}",
-    );
-    assert_eq!(
-        run_of(&push, "pre-push"),
-        ["pre-commit run x --hook-stage pre-push --files {files}"]
-    );
-    assert_eq!(
-        run("{id: x, entry: check, language: system, always_run: true, pass_filenames: false}"),
-        ["check"]
-    );
-}
-
-#[test]
 fn the_other_hooks_keep_to_the_files_of_their_tool() {
     let (commands, text) = migrated(&remote("id: eslint"));
     assert_eq!(globs(&commands[0]), ["*.js", "*.mjs", "*.cjs"], "{text}");
@@ -409,15 +389,41 @@ fn a_known_commit_message_hook_without_stages_goes_to_commit_msg() {
 
 #[test]
 fn a_hook_that_always_runs_is_not_skipped_for_lack_of_files() {
-    let remote_hook = remote("{ id: no-commit-to-branch, always_run: true }");
-    assert_eq!(
-        run_of(&remote_hook, "pre-commit"),
-        ["pre-commit run no-commit-to-branch --hook-stage pre-commit"]
-    );
+    let run = "pre-commit run no-commit-to-branch --hook-stage pre-commit --files {files}";
+    for (always, runs) in [("true", Some(true)), ("false", None)] {
+        let hook = format!("{{ id: no-commit-to-branch, always_run: {always} }}");
+        let (commands, text) = migrated(&remote(&hook));
+        assert_eq!(commands[0]["run"].as_str(), Some(run), "{text}");
+        assert_eq!(always_runs(&commands[0]), runs, "{text}");
+    }
     let message = local(
         "{ id: x, language: system, entry: check-message, stages: [commit-msg], always_run: true }",
     );
     assert_eq!(run_of(&message, "commit-msg"), ["check-message {1}"]);
+}
+
+fn always_runs(command: &toml::Table) -> Option<bool> {
+    command.get("always_run").and_then(toml::Value::as_bool)
+}
+
+#[test]
+fn a_local_hook_that_always_runs_keeps_its_file_types() {
+    let (commands, text) = migrated(&local(
+        "{ id: x, language: system, entry: check, types: [python], always_run: true }",
+    ));
+    assert_eq!(commands[0]["run"].as_str(), Some("check {files}"), "{text}");
+    assert_eq!(always_runs(&commands[0]), Some(true), "{text}");
+    assert!(globs(&commands[0]).contains(&"*.py"), "{text}");
+    let push = local(
+        "{ id: x, language: system, entry: check, types: [python], always_run: true, stages: [pre-push] }",
+    );
+    assert_eq!(run_of(&push, "pre-push"), ["check {files}"]);
+    let (commands, text) = migrated(&local(
+        "{ id: x, language: system, entry: check, types: [python], always_run: true, pass_filenames: false }",
+    ));
+    assert_eq!(commands[0]["run"].as_str(), Some("check"), "{text}");
+    assert_eq!(always_runs(&commands[0]), None, "{text}");
+    assert!(globs(&commands[0]).is_empty(), "{text}");
 }
 
 #[test]

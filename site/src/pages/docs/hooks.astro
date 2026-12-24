@@ -235,6 +235,10 @@ const sections: Section[] = [
               "A regular expression that removes matching paths.",
             ],
             [
+              "`always_run`",
+              "`true` to run the command even when no file matches. A file placeholder is then empty, so do not combine it with a command that takes the whole project when it gets no files, such as `rasp fmt {files}`.",
+            ],
+            [
               "`root`",
               "Run the command in this directory. Only files inside it are passed, relative to it, and `glob` is matched against that relative path.",
             ],

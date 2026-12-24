@@ -492,7 +492,7 @@ fn plan(
             _ => ctx.natural(lists)?,
         };
         let files = filter.apply(ctx.top, &lists.set_aside, &source)?;
-        if files.is_empty() {
+        if files.is_empty() && !command.always_run {
             return Ok(Plan::Skip("no matching files".to_owned()));
         }
         script = script.replace(placeholder, &join(&files));
@@ -501,7 +501,7 @@ fn plan(
     if !used_files && filter.active() {
         let source = ctx.natural(lists)?;
         let files = filter.apply(ctx.top, &lists.set_aside, &source)?;
-        if files.is_empty() {
+        if files.is_empty() && !command.always_run {
             return Ok(Plan::Skip("no matching files".to_owned()));
         }
         chosen = files;

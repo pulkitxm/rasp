@@ -1826,6 +1826,9 @@
             "null"
           ]
         },
+        "always_run": {
+          "type": "boolean"
+        },
         "root": {
           "type": [
             "string",

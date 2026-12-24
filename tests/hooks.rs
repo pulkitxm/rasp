@@ -629,6 +629,57 @@ fn pre_push_gets_pushed_files_and_stdin() {
 }
 
 #[test]
+fn a_push_that_only_deletes_files_still_runs_a_command_that_always_runs() {
+    let command = |always: &str| {
+        format!(
+            "[hooks.pre-push]\ncommands = [{{ run = \"echo [{{files}}] >> push.log; test -f lib\"{always} }}]\n"
+        )
+    };
+    let dir = repo(&command(", glob = \"lib\", always_run = true"));
+    let root = dir.path();
+    let remote = tempfile::tempdir().unwrap();
+    drop(git(remote.path(), &["init", "-q", "--bare"]));
+    let url = remote.path().to_string_lossy().into_owned();
+    drop(git(root, &["remote", "add", "origin", &url]));
+    drop(git(root, &["push", "-q", "origin", "main"]));
+    install(root);
+    write(root, "lib", "x\n");
+    drop(git(root, &["add", "lib"]));
+    drop(git(root, &["commit", "-qm", "add"]));
+    drop(git(root, &["push", "-q", "origin", "main"]));
+    assert_eq!(read(root, "push.log"), "[lib]\n");
+    drop(git(root, &["rm", "-q", "lib"]));
+    drop(git(root, &["commit", "-qm", "delete"]));
+    let push = ["push", "-q", "origin", "main"];
+    let refused = git_in(root, &push);
+    assert!(!refused.status.success(), "{}", text(&refused.stderr));
+    assert_eq!(read(root, "push.log"), "[lib]\n[]\n");
+    write(root, "rasp.toml", &command(", glob = \"lib\""));
+    let passed = git_in(root, &push);
+    assert!(passed.status.success(), "{}", text(&passed.stderr));
+    assert!(
+        text(&passed.stderr).contains("no matching files"),
+        "{}",
+        text(&passed.stderr)
+    );
+}
+
+#[test]
+fn a_run_on_all_files_passes_them_to_a_command_that_always_runs() {
+    let dir = repo(
+        "[hooks.pre-commit]\ncommands = [{ run = \"echo [{files}] >> ran.log\", glob = \"*.py\", always_run = true }]\n",
+    );
+    let root = dir.path();
+    assert!(rasp(root, &["hooks", "run", "pre-commit"]).status.success());
+    write(root, "a.py", "x = 1\n");
+    drop(git(root, &["add", "a.py"]));
+    drop(git(root, &["commit", "-qm", "add"]));
+    let all = rasp(root, &["hooks", "run", "pre-commit", "--all-files"]);
+    assert!(all.status.success(), "{}", text(&all.stderr));
+    assert_eq!(read(root, "ran.log"), "[]\n[a.py]\n");
+}
+
+#[test]
 fn post_checkout_and_post_merge_get_changed_files() {
     let dir = repo(
         "[hooks.post-checkout]\ncommands = [{ run = \"echo {files} > checkout.log\" }]\n[hooks.post-merge]\ncommands = [{ run = \"echo {files} > merge.log\" }]\n",

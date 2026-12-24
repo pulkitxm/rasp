@@ -124,6 +124,8 @@ pub(crate) struct HookCommand {
     pub(crate) regex: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(crate) exclude_regex: Option<String>,
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub(crate) always_run: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(crate) root: Option<String>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
