@@ -1,6 +1,7 @@
-use std::collections::BTreeMap;
-use std::io::{BufReader, ErrorKind};
+use std::collections::{BTreeMap, BTreeSet};
+use std::io::{BufReader, ErrorKind, Write as _};
 use std::process::{ChildStdin, ChildStdout, Command, ExitStatus, Stdio};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, OnceLock, PoisonError};
 use std::thread;
 use std::time::{Duration, Instant};
@@ -8,20 +9,30 @@ use std::time::{Duration, Instant};
 use super::{GRACE, Limits, MEMORY_EVERY, MIB, Reason, Stopped, memory_only, pause};
 use crate::process_tree::ProcessTree;
 
-type Tree = Arc<Mutex<ProcessTree>>;
-
 pub(crate) struct Served {
     tool: &'static str,
-    pid: u32,
-    tree: Tree,
-    requests: Option<ChildStdin>,
-    replies: BufReader<ChildStdout>,
-    killed: bool,
+    process: Arc<Mutex<Process>>,
+    requests: Mutex<Option<ChildStdin>>,
     profile: Profile,
 }
 
+struct Process {
+    tree: ProcessTree,
+    killed: bool,
+}
+
+impl Process {
+    fn kill(&mut self) {
+        if matches!(self.tree.try_wait(), Ok(None)) {
+            self.killed = true;
+            self.tree.kill();
+        }
+    }
+}
+
 struct Watched {
-    tree: Tree,
+    process: Arc<Mutex<Process>>,
+    pid: u32,
     limits: Limits,
     since: Instant,
     stopped: Option<Reason>,
@@ -30,7 +41,7 @@ struct Watched {
 impl Watched {
     fn stop(&mut self, reason: Reason) {
         self.stopped = Some(reason);
-        lock(&self.tree).kill();
+        lock(&self.process).kill();
     }
 }
 
@@ -57,19 +68,21 @@ impl Limits {
     }
 }
 
-static WATCHED: Mutex<BTreeMap<u32, Watched>> = Mutex::new(BTreeMap::new());
+static WATCHED: Mutex<BTreeMap<u64, Watched>> = Mutex::new(BTreeMap::new());
 static ASKED: Condvar = Condvar::new();
 
-fn watched() -> MutexGuard<'static, BTreeMap<u32, Watched>> {
-    WATCHED.lock().unwrap_or_else(PoisonError::into_inner)
-}
-
-fn lock(tree: &Tree) -> MutexGuard<'_, ProcessTree> {
-    tree.lock().unwrap_or_else(PoisonError::into_inner)
+fn lock<T>(shared: &Mutex<T>) -> MutexGuard<'_, T> {
+    shared.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
 impl Served {
-    pub(crate) fn start(command: &mut Command, tool: &'static str) -> std::io::Result<Self> {
+    pub(crate) fn start(
+        command: &mut Command,
+        tool: &'static str,
+    ) -> std::io::Result<(Self, BufReader<ChildStdout>)> {
+        if !keep_watch() {
+            return Err(std::io::Error::other("rasp could not watch its limits"));
+        }
         let profile = Profile::of(command);
         _ = command
             .stdin(Stdio::piped())
@@ -81,36 +94,30 @@ impl Served {
             tree.kill();
             return Err(ErrorKind::BrokenPipe.into());
         };
-        Ok(Self {
-            tool,
-            pid: tree.id(),
-            tree: Arc::new(Mutex::new(tree)),
-            requests: Some(requests),
-            replies: BufReader::new(replies),
+        let process = Process {
+            tree,
             killed: false,
+        };
+        let served = Self {
+            tool,
+            process: Arc::new(Mutex::new(process)),
+            requests: Mutex::new(Some(requests)),
             profile,
-        })
+        };
+        Ok((served, BufReader::new(replies)))
     }
 
-    pub(crate) fn ask<T>(
-        &mut self,
-        limits: Limits,
-        talk: impl FnOnce(&mut ChildStdin, &mut BufReader<ChildStdout>) -> std::io::Result<T>,
-    ) -> Result<std::io::Result<T>, Stopped> {
-        let Some(requests) = self.requests.as_mut() else {
-            return Ok(Err(ErrorKind::BrokenPipe.into()));
-        };
-        if !keep_watch() {
-            return Ok(Err(std::io::Error::other(
-                "rasp could not watch its limits",
-            )));
-        }
-        let mut all = watched();
+    pub(crate) fn within<T>(&self, limits: Limits, talk: impl FnOnce() -> T) -> Result<T, Stopped> {
+        static QUESTIONS: AtomicU64 = AtomicU64::new(0);
+        let question = QUESTIONS.fetch_add(1, Ordering::Relaxed);
+        let pid = lock(&self.process).tree.id();
+        let mut all = lock(&WATCHED);
         let idle = all.is_empty();
         drop(all.insert(
-            self.pid,
+            question,
             Watched {
-                tree: Arc::clone(&self.tree),
+                process: Arc::clone(&self.process),
+                pid,
                 limits,
                 since: Instant::now(),
                 stopped: None,
@@ -120,50 +127,38 @@ impl Served {
         if idle {
             ASKED.notify_one();
         }
-        let talked = talk(requests, &mut self.replies);
-        let stopped = watched().remove(&self.pid).and_then(|asked| asked.stopped);
-        match stopped {
-            Some(reason) => {
-                self.killed = true;
-                Err(Stopped {
-                    tool: self.tool.to_owned(),
-                    reason,
-                })
-            }
-            None => Ok(talked),
-        }
+        let talked = talk();
+        let stopped = lock(&WATCHED)
+            .remove(&question)
+            .and_then(|asked| asked.stopped);
+        stopped.map_or(Ok(talked), |reason| {
+            Err(Stopped {
+                tool: self.tool.to_owned(),
+                reason,
+            })
+        })
     }
 
-    pub(crate) fn deadline() -> Instant {
-        Instant::now() + GRACE
+    pub(crate) fn send(&self, request: &[u8]) -> std::io::Result<()> {
+        lock(&self.requests)
+            .as_mut()
+            .ok_or(ErrorKind::BrokenPipe)?
+            .write_all(request)
     }
 
-    pub(crate) fn dismiss(&mut self) {
-        drop(self.requests.take());
-    }
-
-    pub(crate) fn end(self) -> std::io::Result<ExitStatus> {
-        self.end_by(Self::deadline())
-    }
-
-    pub(crate) fn end_by(mut self, deadline: Instant) -> std::io::Result<ExitStatus> {
-        self.dismiss();
-        let mut tree = lock(&self.tree);
+    pub(crate) fn end(&self) -> std::io::Result<ExitStatus> {
         let asked = Instant::now();
+        drop(lock(&self.requests).take());
         let ended = loop {
-            match tree.try_wait() {
-                Ok(None) if Instant::now() < deadline => thread::sleep(pause(asked.elapsed())),
-                Ok(None) => {
-                    tree.kill();
-                    self.killed = true;
-                    break tree.wait();
-                }
+            let status = lock(&self.process).tree.try_wait();
+            match status {
+                Ok(None) if asked.elapsed() < GRACE => thread::sleep(pause(asked.elapsed())),
+                Ok(None) => lock(&self.process).kill(),
                 Ok(Some(status)) => break Ok(status),
                 Err(error) => break Err(error),
             }
         };
-        drop(tree);
-        if self.killed {
+        if lock(&self.process).killed {
             Profile::remove(&self.profile);
         }
         ended
@@ -182,7 +177,7 @@ fn keep_watch() -> bool {
 
 fn watch() -> ! {
     loop {
-        let mut all = watched();
+        let mut all = lock(&WATCHED);
         while all.is_empty() {
             all = ASKED.wait(all).unwrap_or_else(PoisonError::into_inner);
         }
@@ -195,11 +190,11 @@ fn watch() -> ! {
                 }
             }
         }
-        let long: Vec<sysinfo::Pid> = all
-            .iter()
-            .filter(|(_, asked)| asked.stopped.is_none() && asked.limits.memory.is_some())
-            .filter(|(_, asked)| asked.since.elapsed() >= MEMORY_EVERY)
-            .map(|(pid, _)| sysinfo::Pid::from_u32(*pid))
+        let long: BTreeSet<u32> = all
+            .values()
+            .filter(|asked| asked.stopped.is_none() && asked.limits.memory.is_some())
+            .filter(|asked| asked.since.elapsed() >= MEMORY_EVERY)
+            .map(|asked| asked.pid)
             .collect();
         drop(all);
         stop_the_large(&long);
@@ -207,27 +202,28 @@ fn watch() -> ! {
     }
 }
 
-fn stop_the_large(long: &[sysinfo::Pid]) {
+fn stop_the_large(long: &BTreeSet<u32>) {
     if long.is_empty() {
         return;
     }
+    let pids: Vec<_> = long.iter().copied().map(sysinfo::Pid::from_u32).collect();
     let mut system = sysinfo::System::new();
     _ = system.refresh_processes_specifics(
-        sysinfo::ProcessesToUpdate::Some(long),
+        sysinfo::ProcessesToUpdate::Some(&pids),
         true,
         memory_only(),
     );
-    let mut all = watched();
-    for pid in long {
-        let used = system.process(*pid).map_or(0, sysinfo::Process::memory);
-        if let Some(asked) = all.get_mut(&pid.as_u32())
+    for asked in lock(&WATCHED).values_mut() {
+        let used = system
+            .process(sysinfo::Pid::from_u32(asked.pid))
+            .map_or(0, sysinfo::Process::memory);
+        if asked.stopped.is_none()
             && let Some(limit) = asked.limits.memory
             && used > limit.saturating_mul(MIB)
         {
             asked.stop(Reason::Memory(limit));
         }
     }
-    drop(all);
 }
 
 #[cfg(not(coverage))]
@@ -277,12 +273,13 @@ impl Profile {
 #[cfg(all(test, unix))]
 mod tests {
     use std::process::Command;
-    use std::time::Duration;
+    use std::time::{Duration, Instant};
 
     use super::{Limits, ROOM_TO_START, Served, TIME_TO_START};
 
-    fn served(program: &str, argument: &str) -> std::io::Result<Served> {
-        Served::start(Command::new(program).arg(argument), "test")
+    fn served(program: &str, argument: &str) -> Served {
+        let mut command = Command::new(program);
+        Served::start(command.arg(argument), "test").unwrap().0
     }
 
     #[test]
@@ -300,15 +297,40 @@ mod tests {
     }
 
     #[test]
-    fn a_process_ends_by_itself_and_those_that_hang_share_one_deadline() {
-        let ended = served("cat", "-").unwrap().end().unwrap();
+    fn a_process_ends_by_itself_and_one_that_hangs_is_killed() {
+        let ended = served("cat", "-").end().unwrap();
         assert!(ended.success(), "{ended}");
-        let all: Vec<Served> = (0..4).map(|_| served("sleep", "60").unwrap()).collect();
-        let deadline = Served::deadline();
-        for process in all {
-            let ended = process.end_by(deadline).unwrap();
-            assert!(ended.to_string().contains("signal: 9"), "{ended}");
+        let asked = Instant::now();
+        let hangs = served("sleep", "60");
+        let ended = hangs.end().unwrap();
+        assert!(ended.to_string().contains("signal: 9"), "{ended}");
+        assert!(asked.elapsed() < Duration::from_secs(10));
+        assert_eq!(hangs.end().unwrap(), ended);
+    }
+
+    #[test]
+    fn only_the_question_that_took_too_long_is_told_so() {
+        let process = served("sleep", "60");
+        let ask = |time| {
+            let limits = Limits {
+                time: Some(time),
+                memory: None,
+            };
+            process.within(limits, || process.wait_for_the_end())
+        };
+        std::thread::scope(|scope| {
+            let patient = scope.spawn(|| ask(Duration::from_secs(60)));
+            let hasty = ask(Duration::from_millis(50)).unwrap_err();
+            assert!(hasty.ran_out_of_time());
+            assert!(patient.join().unwrap().is_ok());
+        });
+    }
+
+    impl Served {
+        fn wait_for_the_end(&self) {
+            while matches!(super::lock(&self.process).tree.try_wait(), Ok(None)) {
+                std::thread::sleep(Duration::from_millis(5));
+            }
         }
-        assert!(deadline.elapsed() < Duration::from_secs(4));
     }
 }

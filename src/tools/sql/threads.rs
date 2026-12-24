@@ -36,7 +36,6 @@ pub(super) fn side_by_side<T: Sync, R: Send>(
             run();
         });
     })?;
-    super::pool::end_helpers();
     let mut done = done.into_inner().unwrap_or_else(PoisonError::into_inner);
     done.sort_unstable_by_key(|(place, _)| *place);
     Ok(done.into_iter().map(|(_, result)| result).collect())
