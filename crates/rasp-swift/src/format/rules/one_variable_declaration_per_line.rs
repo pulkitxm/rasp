@@ -40,10 +40,12 @@ impl<'a> FormatRule<'a> for OneVariableDeclarationPerLine<'a> {
                 new_items.push(Some(self.visit_children(item.syntax()).raw()));
                 continue;
             };
-            let visited = self
-                .visit_children(var_decl.syntax())
-                .as_::<VariableDeclSyntax<'a>>()
-                .expect("visiting the children keeps the kind of the node");
+            let visited = self.visit_children(var_decl.syntax());
+            let Some(visited) = visited.as_::<VariableDeclSyntax<'a>>() else {
+                let new_item = item.with(CodeBlockItemSyntax::ITEM, Some(visited));
+                new_items.push(Some(new_item.raw()));
+                continue;
+            };
             new_items.extend(VariableDeclSplitter::new(visited).nodes_by_splitting(visited));
         }
         let arena = self.context.arena;

@@ -64,7 +64,8 @@ impl<'a> DoNotUseSemicolons<'a> {
                     pending_trivia.extend_from_slice(without_leading_spaces(trailing_trivia));
                 }
             }
-            new_items[index] = Some(new_item.raw());
+            node.arena()
+                .set_child(&mut new_items, index, Some(new_item.raw()));
         }
 
         with_layout(node, &new_items)

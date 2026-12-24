@@ -69,9 +69,10 @@ impl Verbatim {
             if index == 0 && self.indenting_behavior == IndentingBehavior::FirstLine {
                 write_indentation(indent, &mut out);
             }
+            let leading_spaces = self.leading_whitespace_counts.get(index);
             out.extend(std::iter::repeat_n(
                 ' ',
-                self.leading_whitespace_counts[index],
+                leading_spaces.copied().unwrap_or_default(),
             ));
             out.push_str(line);
         }
@@ -88,6 +89,7 @@ mod tests {
     use super::*;
 
     const TEXT: &str = "\n    a \n      b\n\n  c";
+    const TEXT_AFTER_FIRST_BREAK: &str = "    a \n      b\n\n  c";
 
     #[test]
     fn only_the_first_line_is_indented() {
@@ -99,7 +101,7 @@ mod tests {
     #[test]
     fn text_is_kept_without_indentation() {
         let verbatim = Verbatim::new(TEXT, IndentingBehavior::None);
-        assert_eq!(verbatim.print(&[Indent::Spaces(1)]), &TEXT[1..]);
+        assert_eq!(verbatim.print(&[Indent::Spaces(1)]), TEXT_AFTER_FIRST_BREAK);
         let verbatim = Verbatim::new("ab", IndentingBehavior::None);
         assert_eq!(verbatim.pretty_printing_length(100), 2);
     }

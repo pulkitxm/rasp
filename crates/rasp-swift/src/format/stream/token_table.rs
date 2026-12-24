@@ -28,14 +28,21 @@ impl<'a> TokenTable<'a> {
     }
 
     pub fn previous_trailing_trivia(&self, token: TokenSyntax<'a>) -> Option<Trivia<'a>> {
-        let ordinal = self.ordinals[token.id() as usize] as usize;
-        Some(self.tokens[ordinal.checked_sub(1)?].trailing)
+        let previous = self.ordinal(token).checked_sub(1)?;
+        self.tokens.get(previous).map(|previous| previous.trailing)
     }
 
     pub fn next_leading_trivia(&self, token: TokenSyntax<'a>) -> Trivia<'a> {
-        let ordinal = self.ordinals[token.id() as usize] as usize;
         self.tokens
-            .get(ordinal + 1)
+            .get(self.ordinal(token) + 1)
             .map_or(&[], |next| next.leading)
+    }
+
+    fn ordinal(&self, token: TokenSyntax<'a>) -> usize {
+        let ordinal = self.ordinals.get(token.id() as usize);
+        if ordinal.is_none() {
+            token.arena().report_broken_tree();
+        }
+        ordinal.map_or(0, |ordinal| *ordinal as usize)
     }
 }

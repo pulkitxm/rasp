@@ -6,34 +6,27 @@ impl<'a> TokenStreamCreator<'a> {
     pub fn append_newlines(&mut self, newlines: NewlineBehavior) {
         let last_break = self
             .last_break_index
-            .and_then(|index| Some((index, self.tokens.get(index)?)));
-        let Some((
-            index,
-            &Token::Break {
-                kind,
-                size,
-                newlines: existing_newlines,
-            },
-        )) = last_break
+            .and_then(|index| self.tokens.get_mut(index));
+        let Some(Token::Break {
+            kind,
+            newlines: existing_newlines,
+            ..
+        }) = last_break
         else {
             self.append_empty_break(BreakKind::Same, newlines);
             return;
         };
 
         if self.can_merge_newlines_into_last_break {
-            self.tokens[index] = Token::Break {
-                kind,
-                size,
-                newlines: merged_newlines(existing_newlines, newlines),
-            };
+            *existing_newlines = merged_newlines(*existing_newlines, newlines);
             return;
         }
 
-        let compatible_kind = match kind {
+        let compatible_kind = match *kind {
             BreakKind::Open(_) | BreakKind::Close { .. } | BreakKind::Reset | BreakKind::Same => {
                 BreakKind::Same
             }
-            BreakKind::Continue | BreakKind::Contextual => kind,
+            kind @ (BreakKind::Continue | BreakKind::Contextual) => kind,
         };
         self.append_empty_break(compatible_kind, newlines);
     }

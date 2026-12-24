@@ -103,10 +103,10 @@ impl<'a> TokenStreamCreator<'a> {
                 self.after(node.for_keyword(), &[Token::BREAK]);
                 self.after(*only, &[Token::BREAK]);
             }
-            [first, .., last] => {
+            [first, middle @ .., last] => {
                 self.after(node.for_keyword(), &[Token::BREAK]);
                 self.before(*first, &[Token::OPEN]);
-                for modifier in &modifiers[..modifiers.len() - 1] {
+                for modifier in std::iter::once(first).chain(middle) {
                     self.after(*modifier, &[Token::BREAK]);
                 }
                 self.after(*last, &[Token::Close, Token::BREAK]);

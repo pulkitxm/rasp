@@ -194,15 +194,17 @@ fn format_imports(imports: Vec<Line<'_>>) -> Vec<Line<'_>> {
             _ => {}
         }
         let fully_qualified_import = line.fully_qualified_import();
-        if let Some(index) = visited_imports.get(&fully_qualified_import) {
-            let duplicate = &mut commented_imports[*index];
-            if duplicate.import.trailing_trivia.is_empty() || line.trailing_trivia.is_empty() {
-                duplicate.comments.append(&mut comment_buffer);
-                if !line.trailing_trivia.is_empty() {
-                    duplicate.import = line;
-                }
-                continue;
+        let duplicate = visited_imports
+            .get(&fully_qualified_import)
+            .and_then(|index| commented_imports.get_mut(*index));
+        if let Some(duplicate) = duplicate
+            && (duplicate.import.trailing_trivia.is_empty() || line.trailing_trivia.is_empty())
+        {
+            duplicate.comments.append(&mut comment_buffer);
+            if !line.trailing_trivia.is_empty() {
+                duplicate.import = line;
             }
+            continue;
         }
         let _ = visited_imports.insert(fully_qualified_import, commented_imports.len());
         commented_imports.push(CommentedImport {

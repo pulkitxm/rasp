@@ -22,7 +22,7 @@ use std::fmt;
 
 use crate::arena::Arena;
 use crate::operators::fold_all;
-use crate::parser::{LanguageMode, SyntaxError, parse_source_file};
+use crate::parser::{INCOMPLETE_TREE, LanguageMode, SyntaxError, parse_source_file};
 use crate::syntax::{Raw, SourceFileSyntax, SyntaxNode, TokenKind};
 use config::Configuration;
 use context::{Context, Repair};
@@ -153,6 +153,9 @@ fn written<'a>(
         return Err(FormatError::Unsafe("the layout is not balanced".to_owned()));
     }
     let output = printer::print(&context, text, &tokens);
+    if arena.has_broken_tree() {
+        return Err(FormatError::Unsafe(INCOMPLETE_TREE.to_owned()));
+    }
     if output == text {
         return Ok(None);
     }
@@ -178,7 +181,7 @@ pub fn format_with_rules_only(source: &str, config: &Configuration) -> Result<St
 pub fn dump_token_stream(source: &str, config: &Configuration) -> Result<String, FormatError> {
     with_transformed(source, config, &[], |context, transformed| {
         let tokens = stream::token_stream(context, context.arena.root(transformed));
-        Ok(dump::dump_tokens(config, &tokens))
+        dump::dump_tokens(config, &tokens).map_err(|error| FormatError::Unsafe(error.to_string()))
     })
 }
 

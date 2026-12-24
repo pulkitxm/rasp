@@ -91,19 +91,19 @@ impl Comment {
         should_indent_blank_lines: bool,
         out: &mut String,
     ) {
-        let stripped = self.lines_without_leading_indent();
+        let mut stripped = self.lines_without_leading_indent().map(Vec::into_iter);
         for (index, line) in self.text.iter().enumerate() {
             if index > 0 {
                 out.push('\n');
             }
-            match &stripped {
-                Some(rest) if index > 0 => {
+            match stripped.as_mut().filter(|_| index > 0) {
+                Some(rest) => {
                     if should_indent_blank_lines || !line.is_empty() {
                         write_indentation(indent, out);
                     }
-                    out.push_str(rest[index - 1]);
+                    out.push_str(rest.next().unwrap_or(line));
                 }
-                _ => out.push_str(line),
+                None => out.push_str(line),
             }
         }
         out.push_str("*/");

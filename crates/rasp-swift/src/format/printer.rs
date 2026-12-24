@@ -38,7 +38,7 @@ pub fn are_tokens_balanced(tokens: &[Token<'_>]) -> bool {
 
 pub fn print(context: &Context<'_>, source: &str, tokens: &[Token<'_>]) -> String {
     let lengths = token_lengths(context.config, tokens);
-    let mut printer = PrettyPrinter::new(context.config, source.len() + source.len() / 8);
+    let mut printer = PrettyPrinter::new(context.config, source.len() + (source.len() >> 3));
     for (token, length) in tokens.iter().zip(lengths) {
         printer.print_token(token, length);
     }
@@ -195,12 +195,10 @@ impl<'a> PrettyPrinter<'a> {
     }
 
     fn end_breaking_context(&mut self) {
-        let closed_context = self
+        self.last_ended_breaking_context = self
             .active_breaking_contexts
             .pop()
-            .expect("every breaking context that ends has started");
-        self.last_ended_breaking_context =
-            (!self.active_breaking_contexts.is_empty()).then_some(closed_context);
+            .filter(|_| !self.active_breaking_contexts.is_empty());
     }
 
     fn print_break(
@@ -291,10 +289,9 @@ impl<'a> PrettyPrinter<'a> {
     }
 
     fn close_break(&mut self, close_must_break: bool, is_forced: bool) -> (bool, bool) {
-        let matching_open_break = self
-            .active_open_breaks
-            .pop()
-            .expect("every close break has an open break");
+        let Some(matching_open_break) = self.active_open_breaks.pop() else {
+            return (is_forced, false);
+        };
         let opened_on_different_line =
             self.open_close_break_compensating_line_number() != matching_open_break.line_number;
         if matching_open_break.contributes_block_indent
@@ -403,11 +400,11 @@ impl<'a> PrettyPrinter<'a> {
         has_trailing_comma: bool,
         is_single_element: bool,
     ) {
-        let start_line_number = self
+        let line_number = self.open_close_break_compensating_line_number();
+        let is_multiline = self
             .comma_delimited_region_stack
             .pop()
-            .expect("every comma delimited region that ends has started");
-        let is_multiline = start_line_number != self.open_close_break_compensating_line_number();
+            .is_some_and(|start_line_number| start_line_number != line_number);
         let should_write_comma =
             match should_handle_comma_delimited_region(self.configuration, is_collection) {
                 Some(should_handle) => is_multiline && !is_single_element && should_handle,

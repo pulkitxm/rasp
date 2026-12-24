@@ -57,8 +57,11 @@ fn convert_doc_block_comment_to_doc_line_comment(decl: Syntax<'_>) -> Syntax<'_>
     else {
         return decl;
     };
+    let Some(preceding) = leading_trivia.get(..comment.start_index) else {
+        return decl;
+    };
     let arena = decl.arena();
-    let mut pieces = leading_trivia[..comment.start_index].to_vec();
+    let mut pieces = preceding.to_vec();
     let text = comment.text.strip_suffix('\n').unwrap_or(&comment.text);
     for line in text.split('\n') {
         let doc_line = if line.is_empty() {

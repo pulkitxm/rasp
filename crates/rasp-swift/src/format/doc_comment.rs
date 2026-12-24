@@ -33,10 +33,11 @@ impl<'a> Line<'a> {
 impl DocumentationCommentText {
     pub fn extracted_from(trivia: Trivia<'_>) -> Option<Self> {
         let start_index = find_comment_start_index(trivia);
-        let leading_whitespace = contiguous_whitespace(&trivia[..start_index]);
+        let (preceding, comments) = trivia.split_at_checked(start_index)?;
+        let leading_whitespace = contiguous_whitespace(preceding);
         let mut lines = Vec::new();
         let mut introducer = None;
-        for piece in &trivia[start_index..] {
+        for piece in comments {
             match piece {
                 TriviaPiece::DocLineComment(line) => {
                     introducer = Some(updated_introducer(introducer, Introducer::Line));
@@ -52,7 +53,7 @@ impl DocumentationCommentText {
         let introducer = introducer?;
         let first_line = lines.iter().position(|line| !line.text.is_empty())?;
         Some(Self {
-            text: joined_lines(&lines[first_line..]),
+            text: joined_lines(lines.get(first_line..)?),
             start_index,
             introducer,
         })
@@ -70,8 +71,10 @@ fn append_block_lines<'a>(block: &'a str, leading_whitespace: usize, lines: &mut
     let mut cleaned = dropping_first_characters(block, 3);
     cleaned = cleaned.strip_suffix("*/").unwrap_or(cleaned);
     let mut has_ascii_art = false;
-    if has_prefix(cleaned, "\n") {
-        cleaned = &cleaned[1..];
+    if has_prefix(cleaned, "\n")
+        && let Some(rest) = cleaned.strip_prefix('\n')
+    {
+        cleaned = rest;
         has_ascii_art = ascii_art_length(cleaned, leading_whitespace) != 0;
     }
     while !cleaned.is_empty() {
@@ -83,8 +86,9 @@ fn append_block_lines<'a>(block: &'a str, leading_whitespace: usize, lines: &mut
             break;
         }
         let end = cleaned.find(is_newline).unwrap_or(cleaned.len());
-        lines.push(Line::new(&cleaned[..end]));
-        cleaned = dropping_first_characters(&cleaned[end..], 1);
+        let (line, rest) = cleaned.split_at_checked(end).unwrap_or((cleaned, ""));
+        lines.push(Line::new(line));
+        cleaned = dropping_first_characters(rest, 1);
     }
 }
 
@@ -165,8 +169,9 @@ fn find_comment_start_index(trivia: Trivia<'_>) -> usize {
             )
         })
         .map_or(0, |index| index + 1);
-    trivia[search_start..]
+    trivia
         .iter()
+        .skip(search_start)
         .position(|piece| {
             matches!(
                 piece,

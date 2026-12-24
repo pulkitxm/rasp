@@ -1,4 +1,4 @@
-use super::TokenStreamCreator;
+use super::{TokenStreamCreator, tokens_at};
 use crate::format::comment::{Comment, CommentKind};
 use crate::format::config::Indent;
 use crate::format::token::{BreakKind, NewlineBehavior, Token};
@@ -18,12 +18,12 @@ struct LeadingTriviaState {
 
 impl<'a> TokenStreamCreator<'a> {
     pub fn visit_token(&mut self, token: TokenSyntax<'a>) -> VisitorContinueKind {
-        let before_tokens = std::mem::take(&mut self.before[token.id() as usize]);
+        let before_tokens = tokens_at(&mut self.before, token).map_or_default(std::mem::take);
         let closing_scope_start = before_tokens
             .iter()
             .position(|token| !opens_scope(token))
             .unwrap_or(before_tokens.len());
-        self.append_tokens(before_tokens[..closing_scope_start].iter().cloned());
+        self.append_tokens(before_tokens.iter().take(closing_scope_start).cloned());
         self.extract_leading_trivia(token, &before_tokens);
         self.append_tokens(before_tokens.into_iter().skip(closing_scope_start));
 
@@ -45,7 +45,7 @@ impl<'a> TokenStreamCreator<'a> {
             return;
         };
         let mut text = String::new();
-        for piece in &trailing_trivia[..=last_index] {
+        for piece in trailing_trivia.iter().take(last_index + 1) {
             piece.write_to(&mut text);
         }
         self.append_token(Token::Verbatim(Verbatim::new(
@@ -66,7 +66,8 @@ impl<'a> TokenStreamCreator<'a> {
             Vec::new()
         };
 
-        let after_tokens = std::mem::take(&mut self.after_reversed[token.id() as usize]);
+        let after_tokens =
+            tokens_at(&mut self.after_reversed, token).map_or_default(std::mem::take);
         for after_token in after_tokens.into_iter().rev() {
             if must_follow_line_comment(&after_token) {
                 self.append_tokens(std::mem::take(&mut line_comment_tokens));
@@ -274,9 +275,12 @@ impl<'a> TokenStreamCreator<'a> {
     pub fn append_formatter_ignored(&mut self, node: Syntax<'a>) {
         let mut node_text = node.description();
         if let Some(first_token) = node.first_token() {
-            let before_tokens = std::mem::take(&mut self.before[first_token.id() as usize]);
+            let before_tokens =
+                tokens_at(&mut self.before, first_token).map_or_default(std::mem::take);
             self.extract_leading_trivia(first_token, &before_tokens);
-            self.before[first_token.id() as usize] = before_tokens;
+            if let Some(before) = tokens_at(&mut self.before, first_token) {
+                *before = before_tokens;
+            }
             let leading_trivia_length: usize = first_token
                 .leading_trivia()
                 .iter()

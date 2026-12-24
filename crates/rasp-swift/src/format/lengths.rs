@@ -82,34 +82,33 @@ impl LengthScan<'_> {
     }
 
     fn resolve(&mut self, index: usize, extra: usize) {
-        self.lengths[index] = self.total - self.lengths[index] + extra;
+        if let Some(length) = self.lengths.get_mut(index) {
+            *length = self.total - *length + extra;
+        }
     }
 
     fn close(&mut self) {
         self.lengths.push(0);
-        let index = self.pop_delimiter();
+        let Some(index) = self.delimiters.pop() else {
+            return;
+        };
         self.resolve(index, 0);
-        if matches!(self.tokens[index], Token::Break { .. }) {
-            let index = self.pop_delimiter();
+        if matches!(self.tokens.get(index), Some(Token::Break { .. }))
+            && let Some(index) = self.delimiters.pop()
+        {
             self.resolve(index, 0);
         }
     }
 
-    fn pop_delimiter(&mut self) -> usize {
-        self.delimiters
-            .pop()
-            .expect("every close token has an open token")
-    }
-
     fn add_break(&mut self, index: usize, size: usize, newlines: NewlineBehavior, maximum: usize) {
         if let Some(last) = self.delimiters.last().copied()
-            && let Token::Break {
+            && let Some(Token::Break {
                 newlines: last_newlines,
                 ..
-            } = self.tokens[last]
+            }) = self.tokens.get(last)
         {
             let is_escaped =
-                newlines == NewlineBehavior::Escaped && last_newlines == NewlineBehavior::Escaped;
+                newlines == NewlineBehavior::Escaped && *last_newlines == NewlineBehavior::Escaped;
             self.resolve(last, usize::from(is_escaped));
             self.delimiters.pop();
         }

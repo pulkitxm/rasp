@@ -73,7 +73,8 @@ impl<'a> GitIgnorePattern<'a> {
     fn matches(&self, path: &str) -> bool {
         if self.is_directory_only {
             path.match_indices('/')
-                .any(|(index, _)| advanced_match(&path[..index], self.match_pattern))
+                .filter_map(|(index, _)| path.get(..index))
+                .any(|directory| advanced_match(directory, self.match_pattern))
         } else {
             advanced_match(path, self.match_pattern)
         }
@@ -113,7 +114,8 @@ fn double_asterisk_match(path: &str, pattern: &str) -> bool {
         || simple_match(remainder, suffix)
         || remainder
             .match_indices('/')
-            .any(|(index, _)| simple_match(&remainder[index + 1..], suffix))
+            .filter_map(|(index, _)| remainder.get(index + 1..))
+            .any(|rest| simple_match(rest, suffix))
 }
 
 fn simple_match(path: &str, pattern: &str) -> bool {
@@ -125,27 +127,32 @@ fn simple_match(path: &str, pattern: &str) -> bool {
 }
 
 fn glob_match(path: &str, pattern: &str) -> bool {
-    let path: Vec<_> = characters(path).collect();
-    let mut reachable = vec![false; path.len() + 1];
-    reachable[0] = true;
+    let mut reaches_start = true;
+    let mut reached: Vec<_> = characters(path)
+        .map(|character| (character, false))
+        .collect();
     for expected in characters(pattern) {
+        let mut reaches_previous = reaches_start;
         if expected == "*" {
-            for index in 0..path.len() {
-                reachable[index + 1] |= reachable[index] && path[index] != "/";
+            for (character, is_reached) in &mut reached {
+                *is_reached |= reaches_previous && *character != "/";
+                reaches_previous = *is_reached;
             }
         } else {
-            for index in (0..path.len()).rev() {
+            for (character, is_reached) in &mut reached {
                 let is_match = if expected == "?" {
-                    path[index] != "/"
+                    *character != "/"
                 } else {
-                    path[index] == expected
+                    *character == expected
                 };
-                reachable[index + 1] = reachable[index] && is_match;
+                reaches_previous = std::mem::replace(is_reached, reaches_previous && is_match);
             }
-            reachable[0] = false;
+            reaches_start = false;
         }
     }
-    reachable[path.len()]
+    reached
+        .last()
+        .map_or(reaches_start, |(_, is_reached)| *is_reached)
 }
 
 #[cfg(test)]

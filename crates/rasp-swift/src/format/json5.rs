@@ -105,11 +105,12 @@ impl<'a> Json5Scanner<'a> {
     }
 
     fn rest(&self) -> &'a str {
-        &self.text[self.position..]
+        self.text.get(self.position..).unwrap_or_default()
     }
 
     fn unexpected<T>(&self, place: &str) -> JsonResult<T> {
-        let line = self.text[..self.position].matches('\n').count() + 1;
+        let preceding = self.text.bytes().take(self.position);
+        let line = preceding.filter(|byte| *byte == b'\n').count() + 1;
         match self.rest().chars().next() {
             Some(c) => Err(format!("unexpected character {c:?} {place} on line {line}")),
             None => Err("unexpected end of file".to_owned()),
@@ -126,10 +127,12 @@ impl<'a> Json5Scanner<'a> {
                         .find(['\n', '\r'])
                         .map_or(self.rest().len(), |end| end + 1);
                 }
-                b'/' if self.rest().starts_with("/*") => match self.rest()[2..].find("*/") {
-                    Some(length) => self.position += length + 4,
-                    None => return Err("unterminated block comment".to_owned()),
-                },
+                b'/' if let Some(comment) = self.rest().strip_prefix("/*") => {
+                    match comment.find("*/") {
+                        Some(length) => self.position += length + 4,
+                        None => return Err("unterminated block comment".to_owned()),
+                    }
+                }
                 _ => return Ok(Some(byte)),
             }
         }
@@ -150,12 +153,9 @@ impl<'a> Json5Scanner<'a> {
             b't' => self.scan_literal("true", JsonValue::Bool(true)),
             b'n' => self.scan_literal("null", JsonValue::Null),
             b'-' | b'+' | b'.' | b'N' | b'I' | b'0'..=b'9' => {
-                let end = self
-                    .rest()
-                    .find(|c: char| !c.is_ascii_alphanumeric() && !matches!(c, '.' | '+' | '-'))
-                    .unwrap_or(self.rest().len());
-                let number = &self.rest()[..end];
-                self.position += end;
+                let is_end = |c: char| !c.is_ascii_alphanumeric() && !matches!(c, '.' | '+' | '-');
+                let number = self.rest().split(is_end).next().unwrap_or_default();
+                self.position += number.len();
                 Ok(JsonValue::Number(number))
             }
             _ => self.unexpected("around a value"),
@@ -247,10 +247,10 @@ impl<'a> Json5Scanner<'a> {
             }
             self.position += length;
         }
-        if self.position == start {
-            return self.unexpected("at the start of an object key");
+        match self.text.get(start..self.position) {
+            Some(key) if !key.is_empty() => Ok(JsonKey::Bare(key)),
+            _ => self.unexpected("at the start of an object key"),
         }
-        Ok(JsonKey::Bare(&self.text[start..self.position]))
     }
 
     fn scan_key_escape(&self) -> JsonResult<(char, usize)> {
@@ -259,7 +259,8 @@ impl<'a> Json5Scanner<'a> {
             Some(b'x') => 2,
             _ => return self.unexpected("in an object key"),
         };
-        let code = hexadecimal_digits(&self.rest()[2..], digit_count)?;
+        let digits = self.rest().get(2..).unwrap_or_default();
+        let code = hexadecimal_digits(digits, digit_count)?;
         let c = char::from_u32(code).ok_or_else(|| invalid_escape(self.rest()))?;
         Ok((c, digit_count + 2))
     }
@@ -268,9 +269,11 @@ impl<'a> Json5Scanner<'a> {
         self.position += 1;
         let start = self.position;
         while let Some(byte) = self.peek() {
-            if byte == quote {
+            if byte == quote
+                && let Some(text) = self.text.get(start..self.position)
+            {
                 self.position += 1;
-                return Ok(&self.text[start..self.position - 1]);
+                return Ok(text);
             }
             self.position += 1;
             if byte == b'\\' {
@@ -315,14 +318,15 @@ fn hexadecimal_digits(text: &str, count: usize) -> JsonResult<u32> {
 
 fn string_value(raw: &str) -> JsonResult<String> {
     let mut out = String::with_capacity(raw.len());
-    let mut rest = raw;
-    while let Some(c) = rest.chars().next() {
-        rest = &rest[c.len_utf8()..];
+    let mut characters = raw.chars();
+    while let Some(c) = characters.next() {
         match c {
             '\\' => {
-                let (unescaped, length) = escape_sequence(rest)?;
+                let text = characters.as_str();
+                let (unescaped, length) = escape_sequence(text)?;
                 out.push(unescaped);
-                rest = &rest[length..];
+                let rest = text.get(length..).ok_or_else(|| invalid_escape(text))?;
+                characters = rest.chars();
             }
             '\0'..='\u{1f}' => {
                 return Err(format!("control character {c:?} in a string"));
@@ -341,9 +345,9 @@ fn escape_sequence(text: &str) -> JsonResult<(char, usize)> {
         Some(b'n') => '\n',
         Some(b'r') => '\r',
         Some(b't') => '\t',
-        Some(b'u') => return unicode_sequence(&text[1..]),
+        Some(b'u') => return unicode_sequence(text.get(1..).unwrap_or_default()),
         Some(b'x') => {
-            let code = hexadecimal_digits(&text[1..], 2)?;
+            let code = hexadecimal_digits(text.get(1..).unwrap_or_default(), 2)?;
             return Ok((char::from_u32(code).unwrap_or_default(), 3));
         }
         _ => return Err(invalid_escape(text)),
@@ -356,8 +360,9 @@ fn unicode_sequence(text: &str) -> JsonResult<(char, usize)> {
     if let Some(c) = char::from_u32(code) {
         return Ok((c, 5));
     }
-    let low_surrogate = text[4..]
-        .strip_prefix("\\u")
+    let low_surrogate = text
+        .get(4..)
+        .and_then(|rest| rest.strip_prefix("\\u"))
         .and_then(|digits| hexadecimal_digits(digits, 4).ok())
         .filter(|low| (0xD800..0xDC00).contains(&code) && (0xDC00..0xE000).contains(low));
     low_surrogate
@@ -367,16 +372,15 @@ fn unicode_sequence(text: &str) -> JsonResult<(char, usize)> {
 }
 
 fn integer_value(text: &str) -> Option<i64> {
-    let (is_negative, digits) = match text.as_bytes().first()? {
-        b'-' => (true, &text[1..]),
-        b'+' => (false, &text[1..]),
-        _ => (false, text),
+    let (is_negative, digits) = match text.strip_prefix('-') {
+        Some(digits) => (true, digits),
+        None => (false, text.strip_prefix('+').unwrap_or(text)),
     };
     let magnitude = match digits.as_bytes() {
-        [b'0', b'x' | b'X', ..] => i64::from_str_radix(&digits[2..], 16)
-            .ok()
-            .filter(|_| digits.as_bytes()[2].is_ascii_hexdigit())?,
-        [b'0', b'0'..=b'9', ..] | [b'.'] => return None,
+        [b'0', b'x' | b'X', first, ..] if first.is_ascii_hexdigit() => {
+            i64::from_str_radix(digits.get(2..)?, 16).ok()?
+        }
+        [b'0', b'x' | b'X' | b'0'..=b'9', ..] | [b'.'] => return None,
         [b'0'..=b'9' | b'.', ..] => digits
             .parse()
             .ok()

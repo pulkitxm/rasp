@@ -126,14 +126,18 @@ impl<'a> TokenStreamCreator<'a> {
     }
 
     fn before(&mut self, token: impl Into<Option<TokenSyntax<'a>>>, tokens: &[Token<'a>]) {
-        if let Some(token) = token.into() {
-            self.before[token.id() as usize].extend_from_slice(tokens);
+        if let Some(token) = token.into()
+            && let Some(before) = tokens_at(&mut self.before, token)
+        {
+            before.extend_from_slice(tokens);
         }
     }
 
     fn after(&mut self, token: impl Into<Option<TokenSyntax<'a>>>, tokens: &[Token<'a>]) {
-        if let Some(token) = token.into() {
-            self.after_reversed[token.id() as usize].extend(tokens.iter().rev().cloned());
+        if let Some(token) = token.into()
+            && let Some(after) = tokens_at(&mut self.after_reversed, token)
+        {
+            after.extend(tokens.iter().rev().cloned());
         }
     }
 
@@ -303,6 +307,17 @@ impl<'a> TokenStreamCreator<'a> {
             DifferentiabilityWithRespectToArgument DifferentiabilityWithRespectToArgumentSyntax visit_differentiability_with_respect_to_argument;
         }
     }
+}
+
+fn tokens_at<'t, 'a>(
+    tokens: &'t mut [Vec<Token<'a>>],
+    token: TokenSyntax<'a>,
+) -> Option<&'t mut Vec<Token<'a>>> {
+    let found = tokens.get_mut(token.id() as usize);
+    if found.is_none() {
+        token.arena().report_broken_tree();
+    }
+    found
 }
 
 fn drop_last<'a, C: SyntaxCollection<'a>>(collection: C) -> impl Iterator<Item = C::Element> {

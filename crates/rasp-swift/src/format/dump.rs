@@ -8,7 +8,10 @@ use super::token::{
     BreakKind, GroupBreakStyle, NewlineBehavior, OpenBreakKind, PrinterControlKind, Token,
 };
 
-pub fn dump_tokens(configuration: &Configuration, tokens: &[Token<'_>]) -> String {
+pub fn dump_tokens(
+    configuration: &Configuration,
+    tokens: &[Token<'_>],
+) -> Result<String, std::fmt::Error> {
     let lengths = token_lengths(configuration, tokens);
     let mut debug_indent = Vec::new();
     let mut out = String::new();
@@ -17,14 +20,13 @@ pub fn dump_tokens(configuration: &Configuration, tokens: &[Token<'_>]) -> Strin
             debug_indent.pop();
         }
         write_indentation(&debug_indent, &mut out);
-        write_debug_token(token, length, index, &debug_indent, &mut out)
-            .expect("writing to a string does not fail");
+        write_debug_token(token, length, index, &debug_indent, &mut out)?;
         out.push('\n');
         if matches!(token, Token::Open(_)) {
             debug_indent.push(Indent::Spaces(2));
         }
     }
-    out
+    Ok(out)
 }
 
 fn write_debug_token(

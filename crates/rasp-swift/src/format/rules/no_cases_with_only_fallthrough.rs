@@ -56,14 +56,11 @@ impl<'a> NoCasesWithOnlyFallthrough<'a> {
             if can_merge_with_previous_cases(switch_case) {
                 let new_switch_case = self.visit_children(element);
                 fallthrough_only_cases.push(SwitchCaseSyntax::cast_unchecked(new_switch_case));
-                let merged = self.merged_cases(&fallthrough_only_cases);
-                new_children.push(self.visit_children(merged));
+                self.merge_violations(&mut fallthrough_only_cases, &mut new_children);
             } else {
-                let merged = self.merged_cases(&fallthrough_only_cases);
-                new_children.push(self.visit_children(merged));
+                self.merge_violations(&mut fallthrough_only_cases, &mut new_children);
                 new_children.push(self.visit_children(element));
             }
-            fallthrough_only_cases.clear();
         }
 
         self.flush_violations(&mut fallthrough_only_cases, &mut new_children);
@@ -82,20 +79,31 @@ impl<'a> NoCasesWithOnlyFallthrough<'a> {
         }
     }
 
-    fn merged_cases(&self, cases: &[SwitchCaseSyntax<'a>]) -> Syntax<'a> {
-        let first_case = cases.first().expect("there is at least one case to merge");
-        let last_case = cases.last().expect("there is at least one case to merge");
+    fn merge_violations(
+        &mut self,
+        fallthrough_only_cases: &mut Vec<SwitchCaseSyntax<'a>>,
+        new_children: &mut Vec<Syntax<'a>>,
+    ) {
+        if let Some(merged) = self.merged_cases(fallthrough_only_cases) {
+            new_children.push(self.visit_children(merged));
+            fallthrough_only_cases.clear();
+        } else {
+            self.flush_violations(fallthrough_only_cases, new_children);
+        }
+    }
+
+    fn merged_cases(&self, cases: &[SwitchCaseSyntax<'a>]) -> Option<Syntax<'a>> {
+        let first_case = cases.first()?;
+        let last_case = cases.last()?;
         if cases.len() == 1 {
-            return **first_case;
+            return Some(**first_case);
         }
 
         let labels: Vec<_> = cases
             .iter()
             .filter_map(|case| case.label().as_::<SwitchCaseLabelSyntax<'a>>())
             .collect();
-        let (last_label, other_labels) = labels
-            .split_last()
-            .expect("a mergeable case has a case label");
+        let (last_label, other_labels) = labels.split_last()?;
         let mut new_case_items = Vec::new();
         for label in other_labels {
             new_case_items.extend(label.case_items().iter());
@@ -114,7 +122,7 @@ impl<'a> NoCasesWithOnlyFallthrough<'a> {
             new_case.leading_trivia(),
         ]
         .concat();
-        last_case.replacing_self(new_case.with_leading_trivia(&leading_trivia).raw())
+        Some(last_case.replacing_self(new_case.with_leading_trivia(&leading_trivia).raw()))
     }
 
     fn with_trailing_comma(&self, item: SwitchCaseItemSyntax<'a>) -> SwitchCaseItemSyntax<'a> {

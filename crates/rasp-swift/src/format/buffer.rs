@@ -91,10 +91,10 @@ impl PrettyPrintBuffer {
         self.output.push_str(text);
         self.consecutive_newline_count = 0;
         self.pending_spaces = 0;
-        match text.rfind('\n') {
-            Some(last_newline) => {
+        match text.rsplit_once('\n') {
+            Some((_, last_line)) => {
                 self.line_number += text.matches('\n').count();
-                self.column = character_count(&text[last_newline + 1..]);
+                self.column = character_count(last_line);
             }
             None => self.column += character_count(text),
         }

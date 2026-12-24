@@ -34,11 +34,12 @@ impl<'a> FormatRule<'a> for UseEarlyExits<'a> {
                 new_items.push(Some(self.visit_children(item.syntax()).raw()));
                 continue;
             };
+            let true_block = self.visit_children(if_expr.body().syntax());
+            let Some(true_block) = true_block.as_::<CodeBlockSyntax<'a>>() else {
+                new_items.push(Some(item.raw()));
+                continue;
+            };
             new_items.push(Some(self.make_guard_item(if_expr, else_body)));
-            let true_block = self
-                .visit_children(if_expr.body().syntax())
-                .as_::<CodeBlockSyntax<'a>>()
-                .expect("visiting the children keeps the kind of the node");
             new_items.extend_from_slice(true_block.statements().raw().children());
         }
         let arena = self.context.arena;

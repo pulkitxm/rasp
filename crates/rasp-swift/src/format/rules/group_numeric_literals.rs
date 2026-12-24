@@ -40,19 +40,19 @@ fn grouped_literal(original: &str) -> Option<String> {
     if original.contains('_') || original.starts_with("0o") {
         return None;
     }
-    let (prefix, minimum_digits, stride) = if original.starts_with("0x") {
-        ("0x", 8, 4)
-    } else if original.starts_with("0b") {
-        ("0b", 10, 8)
+    let (prefix, digits, minimum_digits, stride) = if let Some(digits) = original.strip_prefix("0x")
+    {
+        ("0x", digits, 8, 4)
+    } else if let Some(digits) = original.strip_prefix("0b") {
+        ("0b", digits, 10, 8)
     } else {
-        ("", 7, 3)
+        ("", original, 7, 3)
     };
-    let digits = &original[prefix.len()..];
     (digits.len() >= minimum_digits).then(|| format!("{prefix}{}", grouped_digits(digits, stride)))
 }
 
 fn grouped_digits(digits: &str, stride: usize) -> String {
-    let mut grouped = String::with_capacity(digits.len() + digits.len() / stride);
+    let mut grouped = String::with_capacity(digits.len() + digits.len().div_ceil(stride));
     for (index, digit) in digits.char_indices() {
         if index > 0 && (digits.len() - index).is_multiple_of(stride) {
             grouped.push('_');

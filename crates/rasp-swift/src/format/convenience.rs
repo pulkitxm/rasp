@@ -19,14 +19,15 @@ pub fn without_leading_spaces(trivia: Trivia<'_>) -> Trivia<'_> {
         .iter()
         .position(|piece| !piece.is_space_or_tab())
         .unwrap_or(trivia.len());
-    &trivia[start..]
+    trivia.get(start..).unwrap_or(trivia)
 }
 
 pub fn without_last_line(trivia: Trivia<'_>) -> Trivia<'_> {
     trivia
         .iter()
         .rposition(|piece| piece.is_newline())
-        .map_or(trivia, |last| &trivia[..last])
+        .and_then(|last| trivia.get(..last))
+        .unwrap_or(trivia)
 }
 
 pub const fn is_newlines_piece(piece: &TriviaPiece<'_>) -> bool {
@@ -79,11 +80,12 @@ pub fn trimming_superfluous_newlines<'a>(
             }
             continue;
         }
-        let is_between_newlines = index > 0
-            && !is_last
-            && is_newlines_piece(&trivia[index - 1])
-            && is_newlines_piece(&trivia[index + 1]);
-        if piece.is_space_or_tab() && is_between_newlines {
+        let is_between_newlines = || {
+            let previous = index.checked_sub(1).and_then(|index| trivia.get(index));
+            previous.is_some_and(is_newlines_piece)
+                && trivia.get(index + 1).is_some_and(is_newlines_piece)
+        };
+        if piece.is_space_or_tab() && is_between_newlines() {
             continue;
         }
         if pending_newline_count > 0 {
@@ -102,7 +104,8 @@ pub fn trimming_superfluous_newlines<'a>(
 pub fn with_children<'a>(node: Syntax<'a>, children: &[(usize, Option<Syntax<'a>>)]) -> Syntax<'a> {
     let mut layout = node.raw().children().to_vec();
     for (index, child) in children {
-        layout[*index] = child.map(Syntax::raw);
+        node.arena()
+            .set_child(&mut layout, *index, child.map(Syntax::raw));
     }
     with_layout(node, &layout)
 }
