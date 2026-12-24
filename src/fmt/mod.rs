@@ -788,6 +788,8 @@ pub(crate) fn run(
     let (files, batched) = split_batched(files);
     let done = AtomicUsize::new(total - files.len());
     let (c_family, files) = split_small_c_family(files);
+    let (sql, files) = split_sql(files);
+    let (sql, files) = split_sql(files);
     let results = result_cache(request.root, mode);
     let (outcomes, batched_outcomes) = std::thread::scope(|scope| {
         let handles: Vec<_> = batched
@@ -796,6 +798,12 @@ pub(crate) fn run(
                 scope.spawn(|| format_batch(*tool, batch, mode, &caches, resolver.external()))
             })
             .collect();
+        let format_sql = |(path, rel, tool): &SqlFile| {
+            progress(done.fetch_add(1, Ordering::Relaxed) + 1);
+            external(&caches, *tool, path, rel, resolver.external(), mode)
+                .map(|outcome| (outcome, None))
+        };
+        let formatted_sql = scope.spawn(|| crate::tools::side_by_side(&sql, format_sql));
         let outcomes: Result<Outcomes> = on_large_stacks(|| {
             files
                 .par_iter()
@@ -827,6 +835,13 @@ pub(crate) fn run(
                     .join()
                     .unwrap_or_else(|panic| std::panic::resume_unwind(panic))
             })
+            .chain(
+                formatted_sql
+                    .join()
+                    .unwrap_or_else(|panic| std::panic::resume_unwind(panic))
+                    .into_iter()
+                    .flatten(),
+            )
             .collect();
         (outcomes, batched)
     });
@@ -1150,6 +1165,20 @@ fn split_small_c_family(files: Files) -> (Files, Files) {
         *kind == Kind::External(crate::tools::Formatter::ClangFormat)
             && std::fs::metadata(path).is_ok_and(|meta| meta.len() <= CLANG_FORMAT_BATCHED_SIZE)
     })
+}
+
+type SqlFile = (PathBuf, String, crate::tools::Formatter);
+
+fn split_sql(files: Files) -> (Vec<SqlFile>, Files) {
+    let mut sql = Vec::new();
+    let mut rest = Vec::with_capacity(files.len());
+    for (path, rel, kind) in files {
+        match kind {
+            Kind::External(tool @ crate::tools::Formatter::Sqruff) => sql.push((path, rel, tool)),
+            _ => rest.push((path, rel, kind)),
+        }
+    }
+    (sql, rest)
 }
 
 fn clang_format_batches(

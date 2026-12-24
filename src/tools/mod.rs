@@ -27,6 +27,8 @@ mod sql;
 pub(crate) use sql::{HELPER as SQL_HELPER, end_helpers as end_sql_helpers, serve as serve_sql};
 pub(crate) mod swift;
 pub(crate) mod terraform;
+mod threads;
+pub(crate) use threads::side_by_side;
 pub(crate) mod tool_key;
 
 pub(crate) use self::cfamily::CppLint;

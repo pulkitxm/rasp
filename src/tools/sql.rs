@@ -11,8 +11,8 @@ use self::config::settings;
 use self::fixed::{Rewritten, Setup, UNPARSABLE, Use, same_code};
 pub(crate) use self::helper::end_helpers;
 use self::limits::Limits;
-use self::threads::side_by_side;
 use super::lint_cache::Linted;
+use super::threads::side_by_side;
 use super::{Corrected, FileFailure, Fixed, Found};
 use crate::config::Config;
 use crate::diagnostic::Severity;
@@ -35,7 +35,6 @@ mod pieces;
 mod rows;
 mod rules;
 mod shapes;
-mod threads;
 mod trail;
 mod withheld;
 
@@ -110,7 +109,7 @@ impl From<Rewritten> for Reply {
 fn format_file(path: &Path, text: &str) -> Result<Rewritten> {
     let settings = settings(path)?;
     Limits::new(&settings, Use::Format)?.require(text)?;
-    crate::fmt::on_large_stacks(|| pieces::format(path, &settings, text))?
+    pieces::format(path, &settings, text)
 }
 
 pub(crate) fn keeps_code(path: &Path, before: &str, after: &str) -> Result<bool> {
@@ -148,7 +147,7 @@ pub(crate) fn in_scope(
         .map(PathBuf::as_path)
         .filter(|file| is_sql(file))
         .collect();
-    let verdicts = crate::fmt::on_large_stack(|| verdicts(root, &asked, formats, stdin))??;
+    let verdicts = verdicts(root, &asked, formats, stdin)?;
     let mut verdicts = verdicts.into_iter();
     let mut kept = Vec::with_capacity(files.len());
     for file in files {
@@ -309,19 +308,14 @@ fn ignored(root: &Path, ignore: &IgnoreFile, file: &Path) -> bool {
 }
 
 pub(crate) fn fix(root: &Path, files: &[PathBuf]) -> Fixed {
-    let results = side_by_side(files, |file| fix_and_save(root, file));
     let mut all = Fixed::default();
-    match results {
-        Ok(results) => {
-            for (file, (fixed, unparsed)) in files.iter().zip(results) {
-                all.files += fixed.files;
-                all.failures.extend(fixed.failures);
-                if let Some(reason) = unparsed {
-                    crate::skipped::report(file, &format!("it {reason}"));
-                }
-            }
+    let results = side_by_side(files, |file| fix_and_save(root, file));
+    for (file, (fixed, unparsed)) in files.iter().zip(results) {
+        all.files += fixed.files;
+        all.failures.extend(fixed.failures);
+        if let Some(reason) = unparsed {
+            crate::skipped::report(file, &format!("it {reason}"));
         }
-        Err(error) => all.fail(error),
     }
     all
 }
@@ -404,9 +398,8 @@ fn fix_file(file: &Path, text: &str) -> Result<(Rewritten, Option<guard::Differe
 const MOST_RUNS: usize = 5;
 
 pub(crate) fn lint(root: &Path, files: &[PathBuf]) -> Linted {
-    let shown = |file: &Path| crate::engine::relative(root, file);
     let replies = side_by_side(files, |file| {
-        let path = shown(file);
+        let path = crate::engine::relative(root, file);
         let reply = std::fs::read_to_string(file).map_or_else(
             |error| Reply::Failed(error.to_string()),
             |text| {
@@ -416,10 +409,7 @@ pub(crate) fn lint(root: &Path, files: &[PathBuf]) -> Linted {
         );
         (path, reply)
     });
-    lint_files(replies.unwrap_or_else(|error| {
-        let failed = || Reply::Failed(format!("{error:#}"));
-        files.iter().map(|file| (shown(file), failed())).collect()
-    }))
+    lint_files(replies)
 }
 
 pub(crate) fn lost_a_file(error: &anyhow::Error) -> bool {

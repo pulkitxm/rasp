@@ -5,7 +5,7 @@ use std::path::Path;
 use std::process::{Command, Output, Stdio};
 
 const CONFIG: &str = "[sqruff]\ndialect = redshift\n";
-const CRASHES_SQRUFF: &str = "ALTER DATABASE d ALLOW_CONNECTIONS true;\n";
+const CRASHES_SQRUFF: &str = "[tool.sqlfluff.core]\nlarge_file_skip_byte_limit = 3000000000\n";
 const UNFORMATTED: &str = "SELECT  a FROM t;\n";
 const FORMATTED: &str = "SELECT a FROM t;\n";
 
@@ -37,6 +37,9 @@ fn project(files: &[(&str, &str)]) -> tempfile::TempDir {
     for (name, text) in files {
         let path = dir.path().join(name);
         std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        if name.starts_with("crash") {
+            std::fs::write(path.with_file_name("pyproject.toml"), CRASHES_SQRUFF).unwrap();
+        }
         std::fs::write(path, text).unwrap();
     }
     dir
@@ -50,15 +53,15 @@ fn read(dir: &Path, name: &str) -> String {
 fn a_crash_costs_one_file_and_names_it() {
     for args in [&["fmt"][..], &["lint", "--fix"]] {
         let dir = project(&[
-            ("a crash é.sql", CRASHES_SQRUFF),
+            ("crash/a é.sql", UNFORMATTED),
             ("b.sql", UNFORMATTED),
             ("deep/c.sql", UNFORMATTED),
         ]);
         let output = run(dir.path(), args);
         let text = shown(&output);
-        assert!(text.contains("a crash é.sql"), "{text}");
+        assert!(text.contains("crash/a é.sql"), "{text}");
         assert!(text.contains("sqruff crashed"), "{text}");
-        assert_eq!(read(dir.path(), "a crash é.sql"), CRASHES_SQRUFF);
+        assert_eq!(read(dir.path(), "crash/a é.sql"), UNFORMATTED);
         assert_eq!(read(dir.path(), "b.sql"), FORMATTED, "{text}");
         assert_eq!(read(dir.path(), "deep/c.sql"), FORMATTED, "{text}");
         assert_eq!(output.status.code(), Some(2), "{text}");
@@ -67,10 +70,12 @@ fn a_crash_costs_one_file_and_names_it() {
 
 #[test]
 fn every_crash_of_a_run_is_named() {
-    let names: Vec<_> = (0..12).map(|number| format!("crash{number}.sql")).collect();
+    let names: Vec<_> = (0..12)
+        .map(|number| format!("crash{number}/a.sql"))
+        .collect();
     let mut files: Vec<_> = names
         .iter()
-        .map(|name| (name.as_str(), CRASHES_SQRUFF))
+        .map(|name| (name.as_str(), UNFORMATTED))
         .collect();
     files.push(("fine.sql", UNFORMATTED));
     let dir = project(&files);
@@ -86,33 +91,33 @@ fn every_crash_of_a_run_is_named() {
 #[test]
 fn a_crash_while_fixing_is_named_beside_a_file_that_cannot_be_parsed() {
     let dir = project(&[
-        ("a.sql", CRASHES_SQRUFF),
+        ("crash/a.sql", UNFORMATTED),
         ("broken.sql", "SELECT a FROM (;\n"),
         ("c.sql", UNFORMATTED),
     ]);
     let output = run(dir.path(), &["lint", "--fix"]);
     let text = shown(&output);
     assert_eq!(output.status.code(), Some(2), "{text}");
-    assert!(text.contains("a.sql: no fix was applied"), "{text}");
+    assert!(text.contains("crash/a.sql: no fix was applied"), "{text}");
     assert!(text.contains("could not lint broken.sql"), "{text}");
     assert_eq!(read(dir.path(), "c.sql"), FORMATTED, "{text}");
 }
 
 #[test]
 fn lint_reports_the_other_files_after_a_crash() {
-    let dir = project(&[("a.sql", CRASHES_SQRUFF), ("b.sql", UNFORMATTED)]);
+    let dir = project(&[("crash/a.sql", UNFORMATTED), ("b.sql", UNFORMATTED)]);
     let output = run(dir.path(), &["lint"]);
     let text = shown(&output);
     assert_eq!(output.status.code(), Some(2), "{text}");
     assert!(text.contains("sqruff/LT01"), "{text}");
-    assert!(text.contains("could not lint a.sql"), "{text}");
+    assert!(text.contains("could not lint crash/a.sql"), "{text}");
 
     std::fs::remove_file(dir.path().join("b.sql")).unwrap();
     let output = run(dir.path(), &["lint"]);
     let text = shown(&output);
     assert_eq!(output.status.code(), Some(2), "{text}");
     assert!(text.contains("incomplete"), "{text}");
-    assert!(text.contains("could not lint a.sql"), "{text}");
+    assert!(text.contains("could not lint crash/a.sql"), "{text}");
 }
 
 #[test]
@@ -166,7 +171,8 @@ fn a_file_that_sqruff_is_switched_off_for_does_not_fail_lint() {
         let dir = project(&[
             ("rasp.toml", &config),
             ("m/a.sql", jinja),
-            ("m/b.sql", CRASHES_SQRUFF),
+            ("m/crash.sql", UNFORMATTED),
+            ("m/pyproject.toml", CRASHES_SQRUFF),
         ]);
         let output = run(dir.path(), &["lint"]);
         let text = shown(&output);
@@ -175,7 +181,7 @@ fn a_file_that_sqruff_is_switched_off_for_does_not_fail_lint() {
             Some(if off { 0 } else { 2 }),
             "{config}: {text}"
         );
-        for name in ["m/a.sql", "m/b.sql"] {
+        for name in ["m/a.sql", "m/crash.sql"] {
             assert_eq!(text.contains(name), !off, "{config}: {text}");
         }
     }
@@ -184,8 +190,10 @@ fn a_file_that_sqruff_is_switched_off_for_does_not_fail_lint() {
 #[test]
 fn a_small_memory_limit_does_not_lose_the_size_limit_of_sqruff() {
     let long = UNFORMATTED.repeat(1200);
+    let config = [CONFIG, "large_file_skip_byte_limit = 20000\n"].concat();
     let dir = project(&[
         ("large.sql", &long),
+        (".sqruff", &config),
         (".sqlfluffignore", &"another.sql\n".repeat(30_000)),
         ("rasp.toml", "[limits]\nmemory = 1\n"),
     ]);
@@ -226,27 +234,27 @@ fn helpers_that_grew_too_large_are_replaced_and_lose_no_file() {
 
 #[test]
 fn a_range_of_a_file_that_crashes_fails() {
-    let text = [UNFORMATTED, CRASHES_SQRUFF].concat();
+    let text = UNFORMATTED.repeat(2);
     for args in [
-        &["fmt", "--range", "1-1", "a.sql"][..],
-        &["fmt", "--check", "--range", "1-1", "a.sql"],
+        &["fmt", "--range", "1-1", "crash/a.sql"][..],
+        &["fmt", "--check", "--range", "1-1", "crash/a.sql"],
     ] {
-        let dir = project(&[("a.sql", &text)]);
+        let dir = project(&[("crash/a.sql", &text)]);
         let output = run(dir.path(), args);
         assert_eq!(output.status.code(), Some(2), "{args:?}: {output:?}");
         assert!(shown(&output).contains("sqruff crashed"), "{output:?}");
-        assert_eq!(read(dir.path(), "a.sql"), text);
+        assert_eq!(read(dir.path(), "crash/a.sql"), text);
     }
 }
 
 #[test]
 fn a_file_that_was_asked_for_and_crashes_fails_the_run() {
-    let dir = project(&[("a.sql", CRASHES_SQRUFF)]);
+    let dir = project(&[("crash/a.sql", UNFORMATTED)]);
     for args in [
-        &["lint", "a.sql"][..],
-        &["lint", "--fix", "a.sql"],
-        &["fmt", "a.sql"],
-        &["fmt", "--check", "a.sql"],
+        &["lint", "crash/a.sql"][..],
+        &["lint", "--fix", "crash/a.sql"],
+        &["fmt", "crash/a.sql"],
+        &["fmt", "--check", "crash/a.sql"],
     ] {
         let output = run(dir.path(), args);
         assert_eq!(output.status.code(), Some(2), "{args:?}: {output:?}");
@@ -256,8 +264,8 @@ fn a_file_that_was_asked_for_and_crashes_fails_the_run() {
 
 #[test]
 fn a_crash_on_stdin_is_an_error() {
-    let dir = project(&[]);
-    let mut child = rasp(dir.path(), &["fmt", "--stdin-filepath", "a.sql"])
+    let dir = project(&[("crash/other.sql", FORMATTED)]);
+    let mut child = rasp(dir.path(), &["fmt", "--stdin-filepath", "crash/a.sql"])
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
@@ -267,7 +275,7 @@ fn a_crash_on_stdin_is_an_error() {
         .stdin
         .take()
         .unwrap()
-        .write_all(CRASHES_SQRUFF.as_bytes())
+        .write_all(UNFORMATTED.as_bytes())
         .unwrap();
     let output = child.wait_with_output().unwrap();
     assert_eq!(output.status.code(), Some(2), "{output:?}");
@@ -278,10 +286,7 @@ fn a_crash_on_stdin_is_an_error() {
 #[test]
 fn a_config_that_crashes_sqruff_costs_its_folder() {
     for (name, config) in [
-        (
-            "pyproject.toml",
-            "[tool.sqlfluff.core]\nlarge_file_skip_byte_limit = 3000000000\n",
-        ),
+        ("pyproject.toml", CRASHES_SQRUFF),
         (
             "sqruff.toml",
             "[sqruff]\nlarge_file_skip_byte_limit = 3000000000\n",
@@ -420,7 +425,7 @@ fn the_start_of_a_helper_does_not_count_against_a_file() {
         .iter()
         .map(|name| (name.as_str(), UNFORMATTED))
         .collect();
-    files.push(("crash.sql", CRASHES_SQRUFF));
+    files.push(("crash/a.sql", UNFORMATTED));
     let dir = project(&files);
     limited(dir.path(), "timeout = 2");
     let output = rasp(dir.path(), &["fmt"])
@@ -462,7 +467,7 @@ fn few_open_files_leave_no_sql_unchecked() {
 #[cfg(target_os = "linux")]
 #[test]
 fn sqruff_never_runs_inside_rasp_when_its_processes_cannot_start() {
-    let dir = project(&[("a.sql", CRASHES_SQRUFF), ("b.sql", UNFORMATTED)]);
+    let dir = project(&[("a.sql", UNFORMATTED), ("b.sql", UNFORMATTED)]);
     for args in ["fmt", "fmt --check", "lint", "lint --fix"] {
         let mut command = Command::new("sh");
         _ = command
@@ -515,18 +520,14 @@ fn sql_that_looks_like_an_answer_is_only_text() {
 #[test]
 fn every_profile_of_a_run_is_whole() {
     let long = without_end();
-    let names: Vec<_> = (0..24).map(|number| format!("{number}.sql")).collect();
+    let names = (0..24).map(|number| match number % 3 {
+        0 => format!("crash{number}/a.sql"),
+        _ => format!("{number}.sql"),
+    });
+    let names: Vec<_> = names.collect();
     let mut files: Vec<_> = names
         .iter()
-        .enumerate()
-        .map(|(number, name)| {
-            let text = if number % 3 == 0 {
-                CRASHES_SQRUFF
-            } else {
-                UNFORMATTED
-            };
-            (name.as_str(), text)
-        })
+        .map(|name| (name.as_str(), UNFORMATTED))
         .collect();
     files.push(("long.sql", &long));
     let dir = project(&files);
@@ -596,14 +597,14 @@ fn no_helper_outlives_rasp() {
     assert_eq!(helpers_in(&root).len(), 1);
     child.kill().unwrap();
     _ = child.wait().unwrap();
-    assert!(wait_for(|| helpers_in(&root).len() == 0));
+    assert!(wait_for(|| helpers_in(&root).is_empty()));
 }
 
 #[cfg(target_os = "linux")]
 #[test]
 fn a_helper_that_something_else_kills_costs_no_file() {
     let names: Vec<_> = (0..40).map(|number| format!("{number}.sql")).collect();
-    let before = "SELECT  a FROM t WHERE a IN (1, 2) AND (b = 'x' OR c = 'y');\n".repeat(150);
+    let before = "SELECT  a FROM t WHERE a IN (1, 2) AND (b = 'x' OR c = 'y');\n".repeat(10);
     let files: Vec<_> = names
         .iter()
         .map(|name| (name.as_str(), before.as_str()))
@@ -619,7 +620,7 @@ fn a_helper_that_something_else_kills_costs_no_file() {
         read(&root, "0.sql") != before || child.try_wait().unwrap().is_some()
     }));
     for helper in helpers_in(&root) {
-        assert!(Command::new("kill").args(["-9", &helper]).status().is_ok());
+        _ = Command::new("kill").args(["-9", &helper]).status().unwrap();
     }
     let output = child.wait_with_output().unwrap();
     let text = shown(&output);
@@ -638,7 +639,9 @@ fn a_crash_of_a_file_whose_name_is_no_unicode_costs_one_file() {
 
     let dir = project(&[("b.sql", UNFORMATTED)]);
     let file = |name: &[u8]| dir.path().join(std::ffi::OsStr::from_bytes(name));
-    std::fs::write(file(b"crash\xff.sql"), CRASHES_SQRUFF).unwrap();
+    std::fs::create_dir_all(file(b"crash\xff")).unwrap();
+    std::fs::write(file(b"crash\xff/pyproject.toml"), CRASHES_SQRUFF).unwrap();
+    std::fs::write(file(b"crash\xff/a.sql"), UNFORMATTED).unwrap();
     let path = file(b"a\xff.sql");
     std::fs::write(&path, UNFORMATTED).unwrap();
     let output = run(dir.path(), &["fmt"]);

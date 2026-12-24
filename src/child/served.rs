@@ -34,14 +34,48 @@ struct Watched {
     process: Arc<Mutex<Process>>,
     pid: u32,
     limits: Limits,
-    since: Instant,
+    since: Option<Instant>,
     stopped: Option<Reason>,
 }
 
 impl Watched {
+    const fn is_running(&self) -> bool {
+        self.since.is_some() && self.stopped.is_none()
+    }
+
+    fn ran_for(&self) -> Duration {
+        self.since.map_or(Duration::ZERO, |since| since.elapsed())
+    }
+
     fn stop(&mut self, reason: Reason) {
         self.stopped = Some(reason);
         lock(&self.process).kill();
+    }
+}
+
+pub(crate) struct Question {
+    tool: &'static str,
+    number: u64,
+}
+
+impl Question {
+    pub(crate) fn start(&self) {
+        if let Some(asked) = lock(&WATCHED).get_mut(&self.number) {
+            asked.since = Some(Instant::now());
+        }
+        ASKED.notify_one();
+    }
+
+    pub(crate) fn finish(&self) -> Result<(), Stopped> {
+        let asked = lock(&WATCHED).remove(&self.number);
+        asked
+            .and_then(|asked| asked.stopped)
+            .map_or(Ok(()), |reason| {
+                Err(Stopped {
+                    tool: self.tool.to_owned(),
+                    reason,
+                })
+            })
     }
 }
 
@@ -107,36 +141,21 @@ impl Served {
         Ok((served, BufReader::new(replies)))
     }
 
-    pub(crate) fn within<T>(&self, limits: Limits, talk: impl FnOnce() -> T) -> Result<T, Stopped> {
-        static QUESTIONS: AtomicU64 = AtomicU64::new(0);
-        let question = QUESTIONS.fetch_add(1, Ordering::Relaxed);
-        let pid = lock(&self.process).tree.id();
-        let mut all = lock(&WATCHED);
-        let idle = all.is_empty();
-        drop(all.insert(
-            question,
-            Watched {
-                process: Arc::clone(&self.process),
-                pid,
-                limits,
-                since: Instant::now(),
-                stopped: None,
-            },
-        ));
-        drop(all);
-        if idle {
-            ASKED.notify_one();
+    pub(crate) fn question(&self, limits: Limits) -> Question {
+        static NUMBERS: AtomicU64 = AtomicU64::new(0);
+        let number = NUMBERS.fetch_add(1, Ordering::Relaxed);
+        let watched = Watched {
+            process: Arc::clone(&self.process),
+            pid: lock(&self.process).tree.id(),
+            limits,
+            since: None,
+            stopped: None,
+        };
+        drop(lock(&WATCHED).insert(number, watched));
+        Question {
+            tool: self.tool,
+            number,
         }
-        let talked = talk();
-        let stopped = lock(&WATCHED)
-            .remove(&question)
-            .and_then(|asked| asked.stopped);
-        stopped.map_or(Ok(talked), |reason| {
-            Err(Stopped {
-                tool: self.tool.to_owned(),
-                reason,
-            })
-        })
     }
 
     pub(crate) fn send(&self, request: &[u8]) -> std::io::Result<()> {
@@ -178,13 +197,13 @@ fn keep_watch() -> bool {
 fn watch() -> ! {
     loop {
         let mut all = lock(&WATCHED);
-        while all.is_empty() {
+        while !all.values().any(Watched::is_running) {
             all = ASKED.wait(all).unwrap_or_else(PoisonError::into_inner);
         }
         let mut left = MEMORY_EVERY;
-        for asked in all.values_mut().filter(|asked| asked.stopped.is_none()) {
+        for asked in all.values_mut().filter(|asked| asked.is_running()) {
             if let Some(limit) = asked.limits.time {
-                match limit.checked_sub(asked.since.elapsed()) {
+                match limit.checked_sub(asked.ran_for()) {
                     Some(rest) if !rest.is_zero() => left = left.min(rest),
                     _ => asked.stop(Reason::Time(limit)),
                 }
@@ -192,8 +211,8 @@ fn watch() -> ! {
         }
         let long: BTreeSet<u32> = all
             .values()
-            .filter(|asked| asked.stopped.is_none() && asked.limits.memory.is_some())
-            .filter(|asked| asked.since.elapsed() >= MEMORY_EVERY)
+            .filter(|asked| asked.is_running() && asked.limits.memory.is_some())
+            .filter(|asked| asked.ran_for() >= MEMORY_EVERY)
             .map(|asked| asked.pid)
             .collect();
         drop(all);
@@ -217,7 +236,7 @@ fn stop_the_large(long: &BTreeSet<u32>) {
         let used = system
             .process(sysinfo::Pid::from_u32(asked.pid))
             .map_or(0, sysinfo::Process::memory);
-        if asked.stopped.is_none()
+        if asked.is_running()
             && let Some(limit) = asked.limits.memory
             && used > limit.saturating_mul(MIB)
         {
@@ -316,7 +335,10 @@ mod tests {
                 time: Some(time),
                 memory: None,
             };
-            process.within(limits, || process.wait_for_the_end())
+            let question = process.question(limits);
+            question.start();
+            process.wait_for_the_end();
+            question.finish()
         };
         std::thread::scope(|scope| {
             let patient = scope.spawn(|| ask(Duration::from_secs(60)));
@@ -324,6 +346,20 @@ mod tests {
             assert!(hasty.ran_out_of_time());
             assert!(patient.join().unwrap().is_ok());
         });
+    }
+
+    #[test]
+    fn the_time_of_a_question_counts_from_its_start() {
+        let process = served("cat", "-");
+        let limits = Limits {
+            time: Some(Duration::from_millis(200)),
+            memory: None,
+        };
+        let (early, late) = (process.question(limits), process.question(limits));
+        early.start();
+        process.wait_for_the_end();
+        assert!(early.finish().is_err());
+        assert!(late.finish().is_ok());
     }
 
     impl Served {

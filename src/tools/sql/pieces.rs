@@ -13,6 +13,19 @@ use super::lexer::{Kind, Lexer, Syntax};
 use super::rules::Seen;
 
 const LARGEST_WHOLE: usize = 1 << 20;
+const LARGEST_ON_ONE_THREAD: usize = 4096;
+
+fn each<T: Send>(
+    count: usize,
+    side_by_side: bool,
+    work: impl Fn(usize) -> Result<T> + Send + Sync,
+) -> Result<Vec<T>> {
+    if side_by_side && count > 1 {
+        crate::fmt::on_large_stacks(|| (0..count).into_par_iter().map(work).collect())?
+    } else {
+        (0..count).map(work).collect()
+    }
+}
 
 pub(super) fn format(path: &Path, settings: &Settings, text: &str) -> Result<Rewritten> {
     let setup = Setup::of(settings.clone(), text, Use::Format)?;
@@ -28,19 +41,17 @@ pub(super) fn format(path: &Path, settings: &Settings, text: &str) -> Result<Rew
         setup.fix_like_others(path, Piece { text, last, ending })
     };
     let stop = AtomicUsize::new(usize::MAX);
-    let formatted = (0..pieces.len())
-        .into_par_iter()
-        .map(|index| {
-            if index > stop.load(Ordering::Relaxed) {
-                return Ok(None);
-            }
-            let found = format(&setup, index)?;
-            if matches!(found.0, Rewritten::Unparsed(_)) {
-                _ = stop.fetch_min(index, Ordering::Relaxed);
-            }
-            Ok(Some(found))
-        })
-        .collect::<Result<Vec<_>>>()?;
+    let side_by_side = text.len() > LARGEST_ON_ONE_THREAD;
+    let formatted = each(pieces.len(), side_by_side, |index| {
+        if index > stop.load(Ordering::Relaxed) {
+            return Ok(None);
+        }
+        let found = format(&setup, index)?;
+        if matches!(found.0, Rewritten::Unparsed(_)) {
+            _ = stop.fetch_min(index, Ordering::Relaxed);
+        }
+        Ok(Some(found))
+    })?;
     let stop = stop.into_inner();
     let lines: usize = pieces.iter().take(stop).map(|piece| lines_of(piece)).sum();
     let mut results = Vec::with_capacity(formatted.len());
@@ -72,19 +83,19 @@ pub(super) fn format(path: &Path, settings: &Settings, text: &str) -> Result<Rew
             again.push((index, policies));
         }
     }
-    let redone = again
-        .into_par_iter()
-        .map(|(index, policies)| {
-            let mut settings = settings.clone();
-            for (rule, policy) in policies {
-                set_policy(&mut settings, rule, policy);
-            }
-            let piece = pieces.get(index).copied().unwrap_or("");
-            let setup = Setup::of(settings, piece, Use::Format)?;
-            Ok((index, format(&setup, index)?))
-        })
-        .collect::<Result<Vec<_>>>()?;
-    for (index, result) in redone {
+    let redone = each(again.len(), side_by_side, |place| {
+        let Some((index, policies)) = again.get(place) else {
+            return Ok(None);
+        };
+        let mut settings = settings.clone();
+        for (rule, policy) in policies {
+            set_policy(&mut settings, rule, policy);
+        }
+        let piece = pieces.get(*index).copied().unwrap_or("");
+        let setup = Setup::of(settings, piece, Use::Format)?;
+        Ok(Some((*index, format(&setup, *index)?)))
+    })?;
+    for (index, result) in redone.into_iter().flatten() {
         if let Some(place) = results.get_mut(index) {
             *place = result;
         }

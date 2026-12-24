@@ -1,7 +1,6 @@
 use std::io::{BufRead as _, Error, Write as _};
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
-use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, PoisonError, mpsc};
 
 use serde::{Deserialize, Serialize};
@@ -172,23 +171,27 @@ pub(super) fn run(work: Work, path: &Path, text: &str) -> Reply {
 }
 
 fn answer_apart(request: &Request, limits: Limits) -> Result<Reply, String> {
-    let shared = helper::shared()?;
-    let outcome = shared.ask(request, limits);
-    if let Outcome::Answered(reply) = outcome {
-        return Ok(reply);
-    }
-    helper::replace(&shared);
-    if let Outcome::Stopped(stopped) = &outcome
-        && stopped.ran_out_of_time()
-    {
-        return Ok(Reply::Crashed(stopped.to_string()));
+    loop {
+        let shared = helper::shared()?;
+        let outcome = shared.ask(request, limits);
+        if let Outcome::Answered(reply) = outcome {
+            return Ok(reply);
+        }
+        helper::replace(&shared);
+        match outcome {
+            Outcome::NeverStarted => {}
+            Outcome::Stopped(stopped) if stopped.ran_out_of_time() => {
+                return Ok(Reply::Crashed(stopped.to_string()));
+            }
+            _ => break,
+        }
     }
     let (outcome, ended) = helper::ask_alone(request, limits)?;
     let reason = match outcome {
         Outcome::Answered(reply) => return Ok(reply),
         Outcome::Stopped(stopped) => return Ok(Reply::Crashed(stopped.to_string())),
         Outcome::Panicked(panic) => panic,
-        Outcome::Ended => match ended {
+        Outcome::Ended | Outcome::NeverStarted => match ended {
             Ok(status) if status.success() => "it gave no answer that rasp can read".to_owned(),
             Ok(status) => format!("it ended with {status}"),
             Err(error) => error.to_string(),
@@ -220,31 +223,23 @@ fn answer_all() -> Result<(), Error> {
     let mut out = std::io::stdout();
     out.write_all(READY.as_bytes())?;
     out.flush()?;
-    let free = Arc::new(AtomicUsize::new(0));
-    let (requests, waiting) = mpsc::channel::<Asked<Request>>();
+    let (requests, waiting) = mpsc::channel();
     let waiting = Arc::new(Mutex::new(waiting));
+    let mut workers = 0;
     for line in std::io::stdin().lock().lines() {
         let asked = serde_json::from_str(&line?)?;
-        let has_free = free.fetch_update(Ordering::AcqRel, Ordering::Acquire, |free| {
-            free.checked_sub(1)
-        });
-        if has_free.is_err() {
-            let (free, waiting) = (Arc::clone(&free), Arc::clone(&waiting));
-            drop(
-                std::thread::Builder::new()
-                    .stack_size(crate::fmt::STACK_SIZE)
-                    .spawn(move || answer_each(&waiting, &free))?,
-            );
+        if workers < crate::fmt::worker_threads() {
+            let waiting = Arc::clone(&waiting);
+            let worker = std::thread::Builder::new().stack_size(crate::fmt::STACK_SIZE);
+            drop(worker.spawn(move || answer_each(&waiting))?);
+            workers += 1;
         }
         requests.send(asked).map_err(Error::other)?;
     }
     Ok(())
 }
 
-fn answer_each(
-    waiting: &Mutex<mpsc::Receiver<Asked<Request>>>,
-    free: &AtomicUsize,
-) -> Result<(), Error> {
+fn answer_each(waiting: &Mutex<mpsc::Receiver<Asked<Request>>>) -> Result<(), Error> {
     loop {
         let next = waiting
             .lock()
@@ -254,7 +249,6 @@ fn answer_each(
             return Ok(());
         };
         let reply = super::answer(&request);
-        _ = free.fetch_add(1, Ordering::AcqRel);
         send(&Answer::Told { id, reply })?;
     }
 }

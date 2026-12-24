@@ -490,16 +490,19 @@ still checked and the file is linted and formatted. Without the blank line,
 
 ## A crash of sqruff costs one file
 
-sqruff 0.44.0 ends with a panic on some statements, for example in the Redshift
-dialect:
+sqruff 0.44.0 ends with a panic on some settings, for example on this one in
+`pyproject.toml`:
 
-```sql
-ALTER DATABASE d ALLOW_CONNECTIONS true;
+```toml
+[tool.sqlfluff.core]
+large_file_skip_byte_limit = 3000000000
 ```
 
-sqruff then stops, and no other file is checked. rasp runs sqruff in processes
-of its own. The file is named with the reason and stays as it was, and all other
-files are formatted, linted and fixed. `rasp fmt`, `rasp fmt --check`,
+sqruff then stops, and no other file is checked. rasp runs sqruff in a process
+of its own, shared by all SQL files of a run. When that process ends early, rasp
+checks each file that was open in it again, in a process for that file alone. So
+only the file that is the cause is named with the reason and stays as it was, and
+all other files are formatted, linted and fixed. `rasp fmt`, `rasp fmt --check`,
 `rasp lint` and `rasp lint --fix` end with exit code 2. The same holds for a file
 that takes longer or needs more memory than `[limits]` allows. A config that
 makes sqruff panic costs the files of its folder and of the folders below it.
