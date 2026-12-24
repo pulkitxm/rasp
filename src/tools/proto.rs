@@ -418,7 +418,7 @@ fn with_settled_cycles(roots: &Roots, dir: &Path, mut found: Vec<Annotation>) ->
         end_line: link.line,
         end_column: link.end,
         message: format!(
-            "{CYCLE}\"{}\", so errors that need the names of an import are not reported",
+            "{CYCLE}\"{}\", so errors that may come from its imports are not reported",
             link.import
         ),
         beside_a_circle: false,
@@ -429,12 +429,19 @@ fn with_settled_cycles(roots: &Roots, dir: &Path, mut found: Vec<Annotation>) ->
     found
 }
 
-const SYNTAX: [&str; 2] = ["unexpected ", "missing "];
+const STANDING: [&str; 3] = [
+    "unexpected ",
+    "missing ",
+    "message fields have the same JSON name",
+];
 
 fn stands_beside_a_circle(source: &Source, found: &Annotation) -> bool {
     found.message == NO_IMPORT
-        || SYNTAX.iter().any(|start| found.message.starts_with(start))
-        || quoted(found).is_some_and(|name| source.declares_twice(name))
+        || STANDING
+            .iter()
+            .any(|start| found.message.starts_with(start))
+        || quoted(found)
+            .is_some_and(|name| source.declares_twice(name) || !source.declares_named(name))
 }
 
 fn broken_files(annotations: &[Annotation]) -> BTreeSet<String> {

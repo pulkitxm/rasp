@@ -1309,7 +1309,7 @@ fn errors_that_stand_without_the_imports_are_kept_beside_a_circle() {
             &part(
                 "p",
                 &["b.proto", "gone.proto"],
-                "message A { B b = 1; }\nmessage Twice {}\nmessage Twice {}",
+                "message A { B b = 1; string s = 2; string s = 3; }\nmessage Twice {}\nmessage Twice {}",
             ),
         ),
         (
@@ -1326,33 +1326,22 @@ fn errors_that_stand_without_the_imports_are_kept_beside_a_circle() {
         ),
     ]);
     let (found, failed) = always_the_same(&root);
-    let kept = |file: &str| found.iter().filter(|found| found.starts_with(file)).count();
-    assert!(
-        found.contains(&"a.proto:3 buf/COMPILE".to_owned()),
-        "{found:?}"
-    );
-    assert!(
-        found.contains(&"a.proto:4 buf/COMPILE".to_owned()),
-        "{found:?}"
-    );
-    assert!(
-        found.contains(&"a.proto:7 buf/COMPILE".to_owned()),
-        "{found:?}"
-    );
-    assert_eq!(kept("b.proto"), 0, "{found:?}");
-    assert!(
-        found.contains(&"s.proto:4 buf/COMPILE".to_owned()),
-        "{found:?}"
-    );
-    assert!(
-        found.contains(&"u.proto:4 buf/COMPILE".to_owned()),
-        "{found:?}"
-    );
+    let kept = [
+        "a.proto:3",
+        "a.proto:4",
+        "a.proto:5",
+        "a.proto:5",
+        "a.proto:7",
+        "s.proto:4",
+        "s.proto:4",
+        "u.proto:4",
+    ];
+    assert_eq!(found, kept.map(|place| format!("{place} buf/COMPILE")));
     assert_eq!(failed.len(), 3, "{failed:?}");
     for (reason, file) in failed.iter().zip(["b.proto", "s.proto", "u.proto"]) {
         assert!(
             reason.contains(&format!("{file}: it needs a.proto"))
-                && reason.contains("errors that need the names of an import are not reported"),
+                && reason.contains("errors that may come from its imports are not reported"),
             "{reason}"
         );
     }
@@ -1369,7 +1358,7 @@ fn a_file_with_errors_of_its_own_that_needs_a_circle_is_named() {
         ),
     ]);
     let (found, failed) = always_the_same(&root);
-    assert_eq!(found, ["a.proto:3 buf/COMPILE"]);
+    assert_eq!(found, ["a.proto:3 buf/COMPILE", "u.proto:4 buf/COMPILE"]);
     assert_eq!(failed.len(), 2, "{failed:?}");
     assert!(failed[0].contains("b.proto: it needs a.proto"));
     assert!(failed[1].contains("u.proto: it needs a.proto"));
