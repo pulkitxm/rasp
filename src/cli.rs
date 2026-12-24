@@ -2737,7 +2737,9 @@ fn format_stdin(
         return Ok(0);
     };
     let absolute = std::env::current_dir()?.join(path);
-    rasp_write::hold(rasp_write::names_of(&absolute), bytes);
+    if tools::reads_neighbours(&absolute) {
+        rasp_write::hold(rasp_write::names_of(&absolute), bytes);
+    }
     let rel = engine::relative(root, &absolute);
     let ignored = resolver.ignored(&absolute)
         || tools::in_scope(root, vec![absolute.clone()], true, Some(&text))?.is_empty();
