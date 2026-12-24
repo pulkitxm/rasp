@@ -81,6 +81,54 @@ fn text_that_only_looks_like_an_attribute_line_is_printed_as_written() {
 }
 
 #[test]
+fn lists_apart_by_an_attribute_line_stay_two_lists() {
+    for (source, expected) in [
+        (
+            "- one\n- two\n{: .steps}\n\n* other\n",
+            "- one\n- two\n{: .steps}\n\n* other\n",
+        ),
+        ("* a\n{: .x}\n+ b\n", "- a\n{: .x}\n* b\n"),
+        ("* a\n{: .x}\n* b\n", "- a\n{: .x}\n- b\n"),
+        (
+            "* a\n{: .x}\n{: .y}\n+ b\n{: .x}\n- c\n",
+            "- a\n{: .x}\n{: .y}\n* b\n{: .x}\n- c\n",
+        ),
+        ("* a\n{: .x}\n+ b\n\n- c\n", "- a\n{: .x}\n* b\n\n- c\n"),
+        ("1. a\n{: .x}\n1) b\n", "1. a\n{: .x}\n1) b\n"),
+        ("1. a\n{: .x}\n\n1. b\n", "1. a\n{: .x}\n\n1. b\n"),
+        (
+            "- a\n{: .x}\n\ntext\n\n* b\n",
+            "- a\n{: .x}\n\ntext\n\n- b\n",
+        ),
+        ("- a\n{: .x}\n\n+ **\n", "- a\n{: .x}\n\n- **\n"),
+    ] {
+        assert_eq!(formatted(source), expected, "{source:?}");
+        assert_eq!(formatted(expected), expected, "{source:?}");
+    }
+}
+
+#[test]
+fn an_ignored_list_with_attribute_lines_stays_whole() {
+    for (source, expected) in [
+        (
+            "<!-- prettier-ignore -->\n* a   b\n{: .x}\n* c   d\n{: .y}\n* e   f\n",
+            "<!-- prettier-ignore -->\n* a   b\n{: .x}\n* c   d\n{: .y}\n* e   f\n",
+        ),
+        (
+            "<!-- prettier-ignore -->\n+ a   b\n{: .x}\n+ c   d\n\ne   f\n",
+            "<!-- prettier-ignore -->\n+ a   b\n{: .x}\n+ c   d\n\ne f\n",
+        ),
+        (
+            "<!-- prettier-ignore -->\n- a   b\n{: .x}\n\n* c   d\n",
+            "<!-- prettier-ignore -->\n- a   b\n{: .x}\n\n* c d\n",
+        ),
+    ] {
+        assert_eq!(formatted(source), expected, "{source:?}");
+        assert_eq!(formatted(expected), expected, "{source:?}");
+    }
+}
+
+#[test]
 fn what_follows_an_attribute_line_keeps_its_meaning() {
     for (source, expected) in [
         ("foo\n{: .x}\n***\n", "foo\n{: .x}\n\n---\n"),
