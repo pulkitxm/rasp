@@ -83,6 +83,7 @@ pub(super) struct Shadow<O> {
     pub(super) outcome: O,
     pub(super) files: Vec<PathBuf>,
     pub(super) dirs: Vec<PathBuf>,
+    pub(super) large: bool,
 }
 
 pub(super) fn send(mut stream: &UnixStream, message: &impl Serialize) -> Result<()> {

@@ -3,10 +3,13 @@ use std::process::ExitCode;
 use std::time::Instant;
 
 use anyhow::Result;
+use serde_json::value::{RawValue, to_raw_value};
 
 use super::place;
 use super::wire::{Job, Shadow};
 use crate::engine::{self, Outcome, Plan, Request};
+
+const MAX_OUTCOME: usize = 4 << 20;
 
 pub(super) fn run() -> Result<ExitCode> {
     let job: Job = serde_json::from_reader(std::io::stdin().lock())?;
@@ -25,9 +28,10 @@ pub(super) fn run() -> Result<ExitCode> {
         return print(&Shadow {
             build: place::build().to_owned(),
             key,
-            outcome: Outcome::default(),
+            outcome: to_raw_value(&Outcome::default())?,
             files: Vec::new(),
             dirs: Vec::new(),
+            large: false,
         });
     }
     let plan = Plan::new(request.config, &request.rule_filter)?;
@@ -42,16 +46,28 @@ pub(super) fn run() -> Result<ExitCode> {
     let results = engine::result_cache(&request, "check").by_content();
     let mut outcome = engine::check_files(&request, &plan, &files, &results, &|_| {});
     outcome.duration = started.elapsed();
+    let outcome = to_raw_value(&outcome)?;
+    if outcome.get().len() > MAX_OUTCOME {
+        return print(&Shadow {
+            build: place::build().to_owned(),
+            key,
+            outcome: to_raw_value(&Outcome::default())?,
+            files: Vec::new(),
+            dirs: Vec::new(),
+            large: true,
+        });
+    }
     print(&Shadow {
         build: place::build().to_owned(),
         key,
         outcome,
         files,
         dirs,
+        large: false,
     })
 }
 
-fn print(answer: &Shadow<Outcome>) -> Result<ExitCode> {
+fn print(answer: &Shadow<Box<RawValue>>) -> Result<ExitCode> {
     serde_json::to_writer(std::io::BufWriter::new(std::io::stdout().lock()), answer)?;
     Ok(ExitCode::SUCCESS)
 }

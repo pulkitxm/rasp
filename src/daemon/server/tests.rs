@@ -85,6 +85,7 @@ impl Scene {
             outcome: RawValue::from_string("{}".to_owned()).unwrap(),
             files: files.iter().map(|name| self.top.join(name)).collect(),
             dirs: vec![self.top.clone()],
+            large: false,
         }
     }
 }
@@ -178,4 +179,26 @@ fn a_failed_run_in_the_background_is_tried_again_later() {
     };
     assert!(!failed(Instant::now()));
     assert!(failed(Instant::now().checked_sub(super::RETRY).unwrap()));
+}
+
+#[test]
+fn an_answer_too_large_to_keep_is_not_asked_for_again_soon() {
+    let scene = Scene::new();
+    let server = scene.server();
+    let version = server.state().version;
+    let shadow = Shadow {
+        large: true,
+        ..scene.shadow(&["a.ts"])
+    };
+    assert!(server.keep(&scene.job(), Ok(shadow), version));
+    assert_eq!(server.status().answers, 0);
+    assert_eq!(server.status().refused.as_deref(), Some(super::LARGE));
+    let wanted = |when| {
+        let mut state = server.state();
+        state.known.first_mut().unwrap().kept = Kept::Large(when);
+        state.want(scene.job());
+        matches!(state.known.first().unwrap().kept, Kept::Wanted)
+    };
+    assert!(!wanted(Instant::now().checked_sub(super::RETRY).unwrap()));
+    assert!(wanted(Instant::now().checked_sub(super::REFUSED).unwrap()));
 }
