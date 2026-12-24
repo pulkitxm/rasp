@@ -1766,6 +1766,12 @@ impl External {
             writeln!(err, "warning: {warning}")?;
         }
         let mut told = BTreeSet::new();
+        for (_, failure) in &fatal {
+            let text = format!("{failure:#}");
+            if told.insert(text.clone()) {
+                writeln!(err, "rasp: {text}")?;
+            }
+        }
         for (linter, failure) in &skipped {
             if let Some(runtime) = failure.downcast_ref::<tools::MissingRuntime>() {
                 let text = runtime.to_string();
@@ -1788,12 +1794,6 @@ impl External {
                 linter.tool(),
                 first_line(&format!("{failure:#}"))
             )?;
-        }
-        for (_, failure) in &fatal {
-            let text = format!("{failure:#}");
-            if told.insert(text.clone()) {
-                writeln!(err, "rasp: {text}")?;
-            }
         }
         if !fatal.is_empty() {
             return Ok(2);

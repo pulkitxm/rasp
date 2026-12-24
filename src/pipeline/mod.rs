@@ -391,10 +391,10 @@ impl Printer {
             Status::Cached => style.dim("cached"),
             Status::Skipped => style.dim(outcome.reason.as_deref().unwrap_or("skipped")),
             Status::Failed => {
-                let verdict = if outcome.failed.is_empty() {
-                    "failed".to_owned()
-                } else {
+                let verdict = if outcome.failed.iter().any(|failure| failure.fatal) {
                     format!("incomplete: {}", crate::engine::describe(&outcome.failed))
+                } else {
+                    "failed".to_owned()
                 };
                 style.red(&outcome.code.map_or_else(
                     || format!("{verdict}, {}", duration(outcome.duration)),

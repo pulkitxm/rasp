@@ -494,17 +494,37 @@ fn dispatch<'a>(
             .map_err(Into::into)
         }
     };
+    if is_broken_block(language, request, &ir) {
+        settings.kept_code.store(true, Ordering::Relaxed);
+    }
     match ir {
         Ok(embedded) => DispatchResponse::Formatted(embedded),
-        Err(EmbeddedError::Syntax(error)) => {
-            let is_block = matches!(language, Language::Js(_) | Language::Css(_));
-            if is_block && request.parent_context_as::<JsInVueTemplate>().is_none() {
-                settings.kept_code.store(true, Ordering::Relaxed);
-            }
-            DispatchResponse::SyntaxError(error)
-        }
+        Err(EmbeddedError::Syntax(error)) => DispatchResponse::SyntaxError(error),
         Err(EmbeddedError::Unformattable(_)) => DispatchResponse::PreserveOriginal,
     }
+}
+
+fn is_broken_block(
+    language: Language,
+    request: &DispatchRequest<'_, '_>,
+    ir: &Result<EmbeddedIr<'_>, EmbeddedError>,
+) -> bool {
+    let within = match (language, ir) {
+        (Language::Js(_), Err(EmbeddedError::Syntax(_))) => {
+            request.parent_context_as::<JsInVueTemplate>().is_some()
+        }
+        (Language::Css(_), Err(_)) => {
+            request
+                .parent_context_as::<CssInHtmlStyleAttribute>()
+                .is_some()
+                || request.parent_context_as::<CssInJsTemplate>().is_some()
+        }
+        _ => return false,
+    };
+    !within
+        && request
+            .parent_context_as::<XxxInMarkdownCodeBlock>()
+            .is_none()
 }
 
 fn breaks_template_tags(

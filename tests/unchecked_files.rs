@@ -339,15 +339,65 @@ fn a_component_with_a_script_that_does_not_parse_is_named() {
     let dir = project(&[
         ("a.vue", "<script>\nconst = ;\n</script>\n"),
         ("b.vue", "<script lang=\"ts\">\nlet size: = 1;\n</script>\n"),
-        ("c.vue", "<template>\n  <p>{{ size }}</p>\n</template>\n"),
+        (
+            "c.vue",
+            "<template>\n  <p style=\"color: {{ red\">{{ size }}</p>\n</template>\n\n<style>\np {\n  color: red;\n}\n</style>\n",
+        ),
+        ("d.vue", "<style>\n.a { color: red\n</style>\n"),
+        (
+            "e.vue",
+            "<docs lang=\"md\">\n```js\nconst = ;\n```\n</docs>\n",
+        ),
     ]);
     let output = without_tools(dir.path(), &["fmt", "--check"]);
     let text = shown(&output);
-    for name in ["a.vue", "b.vue"] {
+    for name in ["a.vue", "b.vue", "d.vue"] {
         let note = format!("warning: {name} holds code that does not parse");
         assert!(text.contains(&note), "{text}");
     }
-    assert!(!text.contains("c.vue"), "{text}");
+    for name in ["c.vue", "e.vue"] {
+        assert!(!text.contains(name), "{text}");
+    }
+}
+
+#[test]
+fn a_named_file_stays_a_failure_when_another_language_misses_the_same_tool() {
+    let dir = project(&[("c.kt", "fun size() = 1\n"), ("D.java", "class D {}\n")]);
+    let run = |format: &str| {
+        Command::new(env!("CARGO_BIN_EXE_rasp"))
+            .args(["lint", "--output-format", format, "c.kt", "."])
+            .current_dir(dir.path())
+            .env_remove("GITHUB_ACTIONS")
+            .env_remove("RASP_JAVA")
+            .env_remove("JAVA_HOME")
+            .env("PATH", dir.path())
+            .output()
+            .unwrap()
+    };
+    let output = run("json");
+    let text = shown(&output);
+    assert_eq!(output.status.code(), Some(2), "{text}");
+    assert!(text.contains("rasp: Java is not installed"), "{text}");
+    let report: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(report["failed"].as_array().unwrap().len(), 1, "{report}");
+    assert_eq!(report["failed"][0]["fatal"], true, "{report}");
+    let sarif: serde_json::Value = serde_json::from_slice(&run("sarif").stdout).unwrap();
+    let invocation = &sarif["runs"][0]["invocations"][0];
+    assert_eq!(invocation["executionSuccessful"], false, "{sarif}");
+}
+
+#[test]
+fn a_step_that_fails_for_another_reason_does_not_blame_the_missing_tool() {
+    let dir = project(&[
+        ("a.rb", "def  a\nend\n"),
+        ("c.json", "{\"a\":1}\n"),
+        ("rasp.toml", "[tasks.fmt]\nstep = \"fmt\"\n"),
+    ]);
+    let output = without_tools(dir.path(), &["run", "fmt"]);
+    let text = shown(&output);
+    assert_eq!(output.status.code(), Some(1), "{text}");
+    assert!(text.contains("failed, exit 1"), "{text}");
+    assert!(text.contains(RUBY), "{text}");
 }
 
 #[test]

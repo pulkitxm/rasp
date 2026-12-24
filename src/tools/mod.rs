@@ -1227,9 +1227,11 @@ pub(crate) fn lint(
             ToolFailure::new(linter.tool(), error, is_fatal(named, failure))
         })
         .collect();
-    outcome
-        .failed
-        .dedup_by(|a, b| a.tool == b.tool && a.message == b.message);
+    outcome.failed.dedup_by(|later, kept| {
+        let same = later.tool == kept.tool && later.message == kept.message;
+        kept.fatal |= same && later.fatal;
+        same
+    });
     warnings.extend(cfamily::missing_headers(root, config, &outcome.diagnostics));
     warnings.extend(jobs_warning);
     Ok((outcome, failures, warnings))
