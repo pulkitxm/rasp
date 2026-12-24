@@ -49,7 +49,7 @@ pub(crate) use self::options::{EndOfLine, FmtOptions, Options, Parser};
 use self::oxc::verbatim_lines;
 pub(crate) use self::stable::Left;
 use self::stable::{Passes, Settled};
-use crate::cache::Lookup;
+use crate::cache::{Lookup, Pending};
 use crate::engine::{self, Request};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -1025,17 +1025,15 @@ fn cached(
             .as_bytes()
         )
     );
-    let pending = match results.lookup(path, &key, |verdict: &Verdict| verdict.is_enough(mode)) {
+    let mut pending = match results.lookup(path, &key, |verdict: &Verdict| verdict.is_enough(mode))
+    {
         Lookup::Hit(verdict) => return Some((verdict.outcome(rel), trace)),
         Lookup::Miss(pending) => pending,
     };
-    let (pending, bytes) = match pending {
-        Some(mut pending) => {
-            let bytes = pending.take_bytes();
-            (Some(pending), Some(bytes))
-        }
-        None => (None, engine::read_bytes(path)),
-    };
+    let bytes = pending
+        .as_mut()
+        .map(Pending::take_bytes)
+        .or_else(|| engine::read_bytes(path));
     let Some(text) = bytes.and_then(engine::decode) else {
         return not_text();
     };

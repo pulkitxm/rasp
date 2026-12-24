@@ -131,8 +131,11 @@ fn literals_are_left_out_as_typos_does() {
     ]
     .map(str::to_owned)
     .into();
+    for count in [511, 512] {
+        texts.push(format!("{}@example.com next", long("a-", count)));
+        texts.push(format!("{}b@example.com next", long("a-", count)));
+    }
     for count in [1022, 1023, 1024, 1025] {
-        texts.push(format!("{}@example.com next", long("a-", count / 2)));
         texts.push(format!("{}@example.com next", long("a", count)));
         texts.push(format!("{}://a/b next", long("a", count)));
         texts.push(format!("http://{}/x next", long("a", count)));
@@ -173,7 +176,9 @@ fn the_sources_of_this_repository_read_as_typos_reads_them() {
     let mut read = 0;
     let folders = ["src", "site/src", "crates/rasp-grep"].map(|name| root.join(name));
     for entry in folders.iter().flat_map(ignore::Walk::new).flatten() {
-        if entry.file_type().is_some_and(|kind| kind.is_file())
+        if entry
+            .file_type()
+            .is_some_and(crate::engine::is_regular_file)
             && entry.metadata().is_ok_and(|meta| meta.len() < 60_000)
             && let Ok(content) = std::fs::read(entry.path())
         {
