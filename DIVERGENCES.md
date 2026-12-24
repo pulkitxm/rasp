@@ -2516,3 +2516,11 @@ rustfmt 1.11.0 prints `impl A { pub type B = impl C; }` without the `pub`. In a 
 ## Protocol Buffers: a broken file that buf would grow is refused
 
 buf 1.76.0 prints `option (a) = <` with an open comment behind it with a second bracket and the comment twice, and every further run adds another one. When the formatted text holds more brackets or repeats a word, rasp reports an error and leaves the file as it is.
+
+## Markdown: a written entity in an address or a title keeps its ampersand as an entity
+
+`[a](b?x&amp;quot;)` holds the text `&quot;` in its address. Prettier 3.10.3 prints `\&quot;`, which GitHub reads as a quotation mark, because it reads entities before backslashes. rasp prints `&amp;quot;`.
+
+## Markdown: a rule below a template tag stays a rule
+
+Prettier 3.10.3 prints `***` below `{% endif %}` as `---`, and the line with the tag becomes a heading on GitHub. rasp keeps `***` and `___` there and prints every other rule than `---` as `***`.
