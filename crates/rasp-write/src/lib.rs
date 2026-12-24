@@ -115,6 +115,7 @@ pub fn create_new(path: &Path, contents: impl AsRef<[u8]>) -> io::Result<()> {
 }
 
 pub fn update(path: &Path, read: impl AsRef<[u8]>, contents: impl AsRef<[u8]>) -> io::Result<()> {
+    let _writing = writing();
     let read = Some(read.as_ref());
     put(&Rooms::default(), path, read, contents.as_ref(), true).inspect_err(|_| note_unsaved(path))
 }
@@ -207,7 +208,6 @@ fn put(
     contents: &[u8],
     merges: bool,
 ) -> io::Result<()> {
-    let _writing = writing();
     for tries in 1..=TRIES {
         let Some(target) = resolve(path)? else {
             return match read {
