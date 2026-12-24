@@ -1,4 +1,5 @@
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -53,6 +54,19 @@ class LintTest(unittest.TestCase):
         self.assertEqual(command[:2], [Path("rasp"), "lint"])
         self.assertEqual(len(command[2:]), 20)
         self.assertEqual({path.suffix for path in command[2:]}, {".py", ".ts"})
+
+    def test_no_typescript_file_declares_a_name_twice(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            bench.project(root, 80)
+            files = sorted(root.glob("area*/**/*.ts"))
+            self.assertEqual(len(files), 10)
+            for path in files:
+                names = re.findall(
+                    r"(?:interface|function|import \{(?: \w+ as)?) (\w+)",
+                    path.read_text(encoding="utf-8"),
+                )
+                self.assertEqual(len(names), len(set(names)), path.name)
 
 
 class SummaryTest(unittest.TestCase):

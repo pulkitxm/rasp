@@ -45,7 +45,7 @@ COMMANDS = {
 
 SOURCES = {
     "py": 'import os\n\n\ndef load_{n}(path: str) -> dict[str, int]:\n    """Read the numbers stored in a file."""\n    found = {{}}\n    with open(os.path.join(path, "part_{n}")) as lines:\n        for line in lines:\n            key, value = line.split("=")\n            found[key] = int(value) + {n}\n    return found\n',
-    "ts": 'import {{ read }} from "./read";\n\nexport interface Row{n} {{\n  id: number;\n  label: string;\n}}\n\nexport function label{n}(rows: Row{n}[]): string[] {{\n  return rows.filter((row) => row.id > {n}).map((row) => `${{row.id}}: ${{row.label}}`);\n}}\n',
+    "ts": 'import {{ read as read{n} }} from "./read";\n\nexport interface Row{n} {{\n  id: number;\n  label: string;\n}}\n\nexport function label{n}(rows: Row{n}[]): string[] {{\n  return rows.filter((row) => row.id > {n}).map((row) => `${{row.id}}: ${{row.label}}`);\n}}\n',
     "json": '{{\n  "name": "part-{n}",\n  "private": true,\n  "values": [{n}, {n}, {n}]\n}}\n',
     "md": "# Part {n}\n\nThis part explains how the *number* {n} is used.\n\n- first item\n- second item\n",
     "css": ".part-{n} {{\n  color: red;\n  margin: 0 {n}px;\n}}\n",
@@ -61,8 +61,9 @@ def project(root: Path, files: int) -> None:
         kind = kinds[number % len(kinds)]
         folder = root / f"area{number % 7}" / f"part{number % 40}"
         folder.mkdir(parents=True, exist_ok=True)
-        body = SOURCES[kind].format(n=number) * (
-            1 if kind in ("json", "yaml") else 1 + number % 5
+        copies = 1 if kind in ("json", "yaml") else 1 + number % 5
+        body = "".join(
+            SOURCES[kind].format(n=10 * number + copy) for copy in range(copies)
         )
         (folder / f"file{number}.{kind}").write_text(body, encoding="utf-8")
         if number % 90 == 0:
