@@ -40,10 +40,6 @@ type M = X & (/* a */
  /*
   * d
   */ A | B);
-type N = X | (
- /*
-  * d
-  */ A | B);
 type O = X & (
  /** @see
   * d
@@ -61,5 +57,14 @@ fn a_block_comment_in_the_parentheses_of_a_later_member_stays_there() {
         "input.ts",
         "type T = X | (// c\n /* d */ A | B);\n",
         "type T =\n  | X // c\n  | (/* d */ A | B);\n",
+    );
+}
+
+#[test]
+fn a_comment_of_several_lines_stays_behind_the_bar_of_a_later_member() {
+    assert_formats_to(
+        "input.ts",
+        "type T = X | (\n /*\n  * d\n  */ A | B);\n",
+        "type T =\n  | X\n  | /*\n     * d\n     */ (A | B);\n",
     );
 }
