@@ -421,12 +421,15 @@ fn changes_a_string(before: &str, after: &str) -> bool {
     if !before.contains('"') {
         return false;
     }
-    let strings = |text: &str| -> Vec<String> {
-        let mut strings: Vec<String> = crate::comments::lex(text, crate::lang::Lang::Rust)
-            .strings
-            .iter()
-            .filter_map(|&(start, end)| text.get(start..end))
-            .map(|string| {
+    let strings = |text: &str| -> (Vec<String>, Vec<String>) {
+        let is_documentation = |start: usize| {
+            let name = text
+                .get(..start)
+                .and_then(|before| before.trim_end().strip_suffix('='));
+            name.is_some_and(|name| name.trim_end().ends_with("doc"))
+        };
+        let whole = |start: usize, end: usize| {
+            text.get(start..end).map(|string| {
                 if string.trim_start_matches(['b', 'c']).starts_with('r') {
                     return string.to_owned();
                 }
@@ -444,13 +447,24 @@ fn changes_a_string(before: &str, after: &str) -> bool {
                 }
                 joined
             })
-            .filter(|string| string.contains('\n'))
-            .collect();
-        strings.sort_unstable();
-        strings
+        };
+        let (mut written, mut documentation) = (Vec::new(), Vec::new());
+        for (start, end) in crate::comments::lex(text, crate::lang::Lang::Rust).strings {
+            let Some(string) = whole(start, end).filter(|string| string.contains('\n')) else {
+                continue;
+            };
+            if is_documentation(start) {
+                documentation.push(string);
+            } else {
+                written.push(string);
+            }
+        }
+        written.sort_unstable();
+        (written, documentation)
     };
     let (before, after) = (before.replace("\r\n", "\n"), after.replace("\r\n", "\n"));
-    strings(&before) != strings(&after)
+    let ((before, documented), (after, documentation)) = (strings(&before), strings(&after));
+    before != after || documentation.iter().any(|text| !documented.contains(text))
 }
 
 fn drops_a_comment(before: &str, after: &str) -> bool {

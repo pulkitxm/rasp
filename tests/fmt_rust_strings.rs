@@ -160,6 +160,16 @@ fn split_imports_and_documented_code_are_no_damage() {
             "/// ```\n/// foo(a);\n/// ```\nfn a() {}\n",
         ),
         ("/* --- */\nfn a() {}\n", "// ---\nfn a() {}\n"),
+        ("/* ---\n--- */\nfn a() {}\n", "// ---\n// ---\nfn a() {}\n"),
+        ("/// a\n///\nfn a() {}\n", "/// a\nfn a() {}\n"),
+        (
+            "/// :::warning\n/// a b\n/// :::\nfn a() {}\n",
+            "/// :::warning\n/// a b :::\nfn a() {}\n",
+        ),
+        (
+            "#[doc = \"```\nfoo(\n    a,\n);\n```\"]\nfn a() {}\n",
+            "/// ```\n/// foo(a);\n/// ```\nfn a() {}\n",
+        ),
     ] {
         let script = format!("#!/bin/sh\ncat >/dev/null\ncat <<'END'\n{wanted}END\n");
         std::fs::write(&rustfmt, script).unwrap();

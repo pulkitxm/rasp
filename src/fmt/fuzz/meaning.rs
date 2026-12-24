@@ -987,9 +987,10 @@ pub(super) fn terraform(before: &str, after: &str) -> Result<bool, String> {
     })
 }
 
-fn end_mark(behind: &str) -> &str {
+fn end_mark(behind: &str) -> String {
     let mark = behind.strip_prefix('-').unwrap_or(behind);
-    mark.trim_start_matches([' ', '"', '\''])
+    let line = mark.lines().next().unwrap_or_default();
+    line.trim_start().replace(['"', '\'', '\\'], "")
 }
 
 fn with_end_marks(before: &str, after: &str) -> String {
@@ -1034,9 +1035,12 @@ fn shell_commands(text: &str) -> Vec<String> {
 }
 
 pub(super) fn shell(before: &str, after: &str) -> Result<bool, String> {
-    let before = &with_end_marks(before, after);
+    let before = &with_end_marks(&before.replace('\0', ""), after);
     let read = |text: &str| {
-        let text = text.replace(")#", ") #").replace(";#", "; #");
+        let mut text = text.replace("\\\n", "");
+        for sign in [")", ";", "&", "|"] {
+            text = text.replace(&format!("{sign}#"), &format!("{sign} #"));
+        }
         let (code, comments) = without_comments(&text, crate::lang::Lang::Shell);
         wordy(&format!("{code}\n{comments}"))
     };
@@ -1137,12 +1141,19 @@ fn without_end_tag(text: &str) -> &str {
 pub(super) fn php(before: &str, after: &str) -> Result<bool, String> {
     let (before, after) = (without_end_tag(before), without_end_tag(after));
     let read = |text: &str| {
-        let (code, comments) = without_comments(&php_uses_apart(text), crate::lang::Lang::Php);
-        let mut words: Vec<String> = code_words_of(&format!("{code}\n{comments}"))
-            .into_iter()
-            .filter(|word| word != "use")
-            .collect();
-        words.dedup_by(|a, b| a == b && matches!(a.as_str(), "readonly" | "public" | "static"));
+        let text = php_uses_apart(text).replace('#', " #").replace(" #[", "#[");
+        let (code, comments) = without_comments(&text, crate::lang::Lang::Php);
+        let mut words = code_words_of(&format!("{code}\n{comments}"));
+        let mut modifiers = Vec::new();
+        words.retain(|word| {
+            if !matches!(word.as_str(), "readonly" | "public" | "static") {
+                modifiers.clear();
+                return word != "use";
+            }
+            let is_new = !modifiers.contains(word);
+            modifiers.push(word.clone());
+            is_new
+        });
         words.sort_unstable();
         words
     };
@@ -1983,6 +1994,13 @@ fn the_shell_check_finds_what_changes_a_command() {
             "if a ->\"l\" 1;then b\nfi",
             "if a - 1 >\"l\"; then\n\tb\nfi\n",
         ),
+        ("t&#k\ne", "t & #k\ne\n"),
+        ("-|#k\nA", "- | #k\n\tA\n"),
+        ("z\\\no", "zo\n"),
+        ("a \\\n b", "a \\\n\tb\n"),
+        ("<<='s'", "<<='s'\n=s\n"),
+        ("<<\\|", "<<\\|\n|\n"),
+        ("<<\0~", "<<~\n~\n"),
     ] {
         assert_eq!(shell(before, after), Ok(true), "{before:?}");
     }
@@ -2061,6 +2079,16 @@ fn the_other_tool_checks_find_what_changes_the_code() {
             go,
             "package p\nimport\"\\x61\"",
             "package p\n\nimport \"a\"\n",
+        ),
+        (
+            php,
+            "<?php class a{function _(readonly public readonly$e){}}",
+            "<?php class a{function _(public readonly $e){}}",
+        ),
+        (
+            php,
+            "<?php function t(public#n\npublic$n){}",
+            "<?php function t(public $n // n\n){}",
         ),
         (
             go,

@@ -68,6 +68,7 @@ impl Commented {
             }
             match without_line_ends(code.get(..at).unwrap_or_default()) {
                 [before @ .., b'*'] => {
+                    let before = before.strip_suffix(b"*").unwrap_or(before);
                     found.star |= follows_an_opener(before) || starts_a_line(before);
                 }
                 [.., b'!', b'r' | b's' | b'a'] => found.conversion = true,
@@ -92,7 +93,7 @@ fn without_line_ends(mut code: &[u8]) -> &[u8] {
 }
 
 fn follows_an_opener(before: &[u8]) -> bool {
-    matches!(before.trim_ascii_end().last(), Some(b'[' | b',' | b'*'))
+    matches!(before.trim_ascii_end().last(), Some(b'[' | b','))
 }
 
 fn starts_a_line(before: &[u8]) -> bool {
@@ -220,7 +221,15 @@ fn starts_a_value_with_a_star(source: &str) -> bool {
 
 fn opens_a_with_twice(source: &str) -> bool {
     let code = source.as_bytes();
+    let is_in_name = |byte: &u8| byte.is_ascii_alphanumeric() || *byte == b'_';
     memchr::memmem::find_iter(code, b"with").any(|at| {
+        if at
+            .checked_sub(1)
+            .and_then(|before| code.get(before))
+            .is_some_and(is_in_name)
+        {
+            return false;
+        }
         let behind = |code: &[u8], sign: u8| {
             let blanks = |byte: &u8| byte.is_ascii_whitespace() || *byte == b'\\';
             let start = code.iter().position(|byte| !blanks(byte))?;

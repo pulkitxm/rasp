@@ -411,20 +411,26 @@ fn lost_comment(before: &str, after: &str, written: &[String], left: &[String]) 
                 let block = body
                     .strip_prefix("/*")
                     .and_then(|rest| rest.strip_suffix("*/"));
-                read(
-                    block
-                        .unwrap_or(body)
-                        .trim_start_matches("//")
-                        .trim_start_matches('#'),
-                )
+                let line = body.trim_start_matches('/').trim_start_matches('#');
+                read(block.unwrap_or_else(|| line.strip_prefix('!').unwrap_or(line)))
             };
             let signs = inside(body);
             if let Some(at) = kept.iter().position(|other| inside(other) == signs) {
                 _ = kept.swap_remove(at);
                 return false;
             }
-            !signs.is_empty()
-                && read(before).matches(&signs).count() > read(after).matches(&signs).count()
+            let block = body
+                .strip_prefix("/*")
+                .and_then(|rest| rest.strip_suffix("*/"));
+            let lines = block
+                .filter(|_| is_long)
+                .map(|block| block.lines().map(read).collect());
+            let mut lines: Vec<String> = lines.unwrap_or_else(|| vec![signs]);
+            lines.retain(|line| !line.is_empty());
+            let (before, after) = (read(before), read(after));
+            lines
+                .iter()
+                .any(|line| before.matches(line).count() > after.matches(line).count())
         });
         lost.cloned()
     })
