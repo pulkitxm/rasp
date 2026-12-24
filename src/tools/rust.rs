@@ -277,7 +277,7 @@ pub(super) fn config_of(path: &Path) -> Option<PathBuf> {
         .ancestors()
         .skip(1)
         .flat_map(|dir| CONFIGS.map(|name| dir.join(name)))
-        .find(|config| std::fs::metadata(config).is_ok_and(|meta| meta.is_file() && meta.len() > 0))
+        .find(|config| config.is_file())
 }
 
 fn settings_of(path: &Path) -> Option<(PathBuf, toml::Table)> {
