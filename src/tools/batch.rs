@@ -16,13 +16,8 @@ pub(crate) struct Batch<'a> {
 
 impl Batch<'_> {
     pub(crate) fn format(&self, chunk: &[usize]) -> Vec<(usize, Result<String>)> {
-        if let [index] = chunk {
-            return self
-                .files
-                .get(*index)
-                .map(|(path, text)| (*index, (self.alone)(path, text)))
-                .into_iter()
-                .collect();
+        if chunk.len() < 2 {
+            return self.each_alone(chunk);
         }
         let targets: Vec<PathBuf> = chunk
             .iter()
@@ -38,17 +33,36 @@ impl Batch<'_> {
                 .zip(self.mirror.targets.get(*index))
                 .is_some_and(|((_, text), target)| self.mirror.write(target, text).is_ok())
         });
-        if wrote && (self.in_place)(&targets).unwrap_or(false) {
-            return chunk
-                .iter()
-                .filter_map(|index| Some((*index, self.mirror.targets.get(*index)?)))
-                .map(|(index, target)| (index, self.mirror.read(target)))
-                .collect();
+        let good = if wrote {
+            (self.in_place)(&targets)
+        } else {
+            Err(anyhow!("the copies could not be written"))
+        };
+        match good {
+            Ok(true) => {
+                return chunk
+                    .iter()
+                    .filter_map(|index| Some((*index, self.mirror.targets.get(*index)?)))
+                    .map(|(index, target)| (index, self.mirror.read(target)))
+                    .collect();
+            }
+            Ok(false) => {}
+            Err(_) => return self.each_alone(chunk),
         }
         let (left, right) = chunk.split_at(chunk.len().div_euclid(2));
         let (mut results, rest) = rayon::join(|| self.format(left), || self.format(right));
         results.extend(rest);
         results
+    }
+
+    fn each_alone(&self, chunk: &[usize]) -> Vec<(usize, Result<String>)> {
+        chunk
+            .par_iter()
+            .filter_map(|index| {
+                let (path, text) = self.files.get(*index)?;
+                Some((*index, (self.alone)(path, text)))
+            })
+            .collect()
     }
 }
 
@@ -84,7 +98,7 @@ pub(crate) fn nearest(path: &Path, names: &[&str]) -> Option<PathBuf> {
         .map(Path::to_path_buf)
 }
 
-pub(crate) fn mirror(files: &[Source<'_>], names: &[&str]) -> Option<(Mirror, Vec<PathBuf>)> {
+pub(crate) fn mirror(files: &[Source<'_>], names: &[&str]) -> Option<Mirror> {
     let configs = configs(files, names).ok()?;
     let mirror = Mirror::new(files).ok()?;
     if nearest(mirror.root(), names).is_some() {
@@ -93,7 +107,7 @@ pub(crate) fn mirror(files: &[Source<'_>], names: &[&str]) -> Option<(Mirror, Ve
     for config in &configs {
         mirror.copy(config).ok()?;
     }
-    Some((mirror, configs))
+    Some(mirror)
 }
 
 fn configs(files: &[Source<'_>], names: &[&str]) -> Result<Vec<PathBuf>> {

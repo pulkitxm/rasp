@@ -1,3 +1,4 @@
+use std::io::Write as _;
 use std::ops::Range;
 use std::path::{Component, Path, PathBuf};
 
@@ -54,6 +55,14 @@ impl Mirror {
 
     pub(crate) fn write(&self, target: &Path, text: &str) -> Result<()> {
         write(&self.dir.path().join(target), text.as_bytes())
+    }
+
+    pub(crate) fn append(&self, target: &Path, text: &str) -> Result<()> {
+        let mut file = std::fs::OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open(self.dir.path().join(target))?;
+        Ok(file.write_all(text.as_bytes())?)
     }
 
     pub(crate) fn batches(&self) -> Vec<Range<usize>> {

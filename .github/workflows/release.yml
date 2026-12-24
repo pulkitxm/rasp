@@ -31,9 +31,13 @@ jobs:
     needs: version
     uses: ./.github/workflows/build.yml
 
+  gate:
+    needs: build
+    uses: ./.github/workflows/gate-job.yml
+
   release:
     name: Publish GitHub release
-    needs: build
+    needs: [build, gate]
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -42,6 +46,7 @@ jobs:
     steps:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
+          pattern: rasp-*
           path: release
           merge-multiple: true
       - name: Checksums
@@ -49,9 +54,17 @@ jobs:
       - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
         with:
           subject-path: release/rasp-*
+      - uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
+        id: app
+        continue-on-error: true
+        with:
+          client-id: ${{ vars.RASP_APP_CLIENT_ID }}
+          private-key: ${{ secrets.RASP_APP_PRIVATE_KEY }}
+          repositories: rasp
+          permission-contents: write
       - name: Create release
         env:
-          GH_TOKEN: ${{ github.token }}
+          GH_TOKEN: ${{ steps.app.outputs.token || github.token }}
           TAG: ${{ github.ref_name }}
         run: |
           gh release create "$TAG" release/* --repo "$GITHUB_REPOSITORY" --title "$TAG" --generate-notes \
@@ -91,9 +104,17 @@ jobs:
           install -d -m 0700 "$GNUPGHOME"
           printf '%s\n' "$PACKAGES_GPG_KEY" | gpg --batch --import
           scripts/sign-arch.sh dist
+      - uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
+        id: app
+        continue-on-error: true
+        with:
+          client-id: ${{ vars.RASP_APP_CLIENT_ID }}
+          private-key: ${{ secrets.RASP_APP_PRIVATE_KEY }}
+          repositories: rasp
+          permission-contents: write
       - name: Upload to the release
         env:
-          GH_TOKEN: ${{ github.token }}
+          GH_TOKEN: ${{ steps.app.outputs.token || github.token }}
           TAG: ${{ github.ref_name }}
         run: |
           cd dist && sha256sum ./* | sed 's# \./# #' > "$RUNNER_TEMP/extra.sums"
@@ -101,6 +122,15 @@ jobs:
           cat "$RUNNER_TEMP/old/SHA256SUMS" "$RUNNER_TEMP/extra.sums" | sort -u -k2,2 > SHA256SUMS
           gh release upload "$TAG" ./* --repo "$GITHUB_REPOSITORY" --clobber
           echo "Packages: deb, rpm, apk, pkg.tar.zst, Homebrew formula, Scoop manifest, WinGet and Chocolatey sources uploaded" >> "$GITHUB_STEP_SUMMARY"
+
+  follow-up:
+    name: Homebrew, Scoop and the pin pull request
+    needs: packages
+    uses: ./.github/workflows/release-follow-up.yml
+    with:
+      tag: ${{ github.ref_name }}
+    secrets:
+      RASP_APP_PRIVATE_KEY: ${{ secrets.RASP_APP_PRIVATE_KEY }}
 
   crates:
     name: crates.io
@@ -417,7 +447,7 @@ jobs:
 
   install-check:
     name: Start the install check
-    needs: [release, packages, crates, npm, pypi, image]
+    needs: [release, packages, follow-up, crates, npm, pypi, image]
     if: ${{ !cancelled() && needs.release.result == 'success' }}
     runs-on: ubuntu-latest
     permissions:

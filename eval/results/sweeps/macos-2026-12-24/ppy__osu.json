@@ -1,0 +1,166 @@
+{
+ "category": "csharp",
+ "language": "C#",
+ "stars": 19723,
+ "url": "https://github.com/ppy/osu",
+ "commit": "1e794340c68b93e00ee14f9eaeaab4976f71fdb6",
+ "group": 3,
+ "name": "ppy/osu",
+ "rasp": "rasp 0.1.6",
+ "inventory": {
+  "configs": {
+   "editorconfig": [
+    ".editorconfig",
+    "Templates/Rulesets/ruleset-empty/.editorconfig",
+    "Templates/Rulesets/ruleset-example/.editorconfig",
+    "Templates/Rulesets/ruleset-scrolling-empty/.editorconfig",
+    "Templates/Rulesets/ruleset-scrolling-example/.editorconfig",
+    "osu.Game/.editorconfig"
+   ]
+  },
+  "hook_managers": [],
+  "dev_tools": {
+   "js": [],
+   "py": []
+  },
+  "ci": {
+   "workflows": 6,
+   "jobs": 15,
+   "steps": 64,
+   "quality_steps": 0,
+   "setup_steps": 7,
+   "install_steps": 0,
+   "tools": {}
+  }
+ },
+ "findings": {
+  "check": {
+   "final-newline": 219,
+   "trailing-whitespace": 5,
+   "max-file-size": 2,
+   "json-syntax": 1
+  },
+  "lint": {
+   "shellcheck/SC2086": 8,
+   "actionlint/shellcheck": 5,
+   "shellcheck/SC2016": 3,
+   "actionlint/deprecated-commands": 1,
+   "actionlint/runner-label": 1,
+   "shellcheck/SC2148": 1
+  },
+  "deadcode": null,
+  "fmt": {
+   "files": 135,
+   "rewritten": 130
+  }
+ },
+ "stability": {
+  "orphans_tracked": false,
+  "timeout_s": 600,
+  "budget_s": 2700,
+  "commands": {
+   "check": {
+    "exit": 1,
+    "seconds": 0.128,
+    "peak_rss_mb": 31.8,
+    "rss_source": "wait4",
+    "orphans": null
+   },
+   "fmt --check": {
+    "exit": 1,
+    "seconds": 0.215,
+    "peak_rss_mb": 66.7,
+    "rss_source": "wait4",
+    "orphans": null,
+    "deterministic": true
+   },
+   "fmt --check (second run)": {
+    "exit": 1,
+    "seconds": 0.18,
+    "peak_rss_mb": 63.0,
+    "rss_source": "wait4",
+    "orphans": null
+   },
+   "lint": {
+    "exit": 1,
+    "seconds": 0.417,
+    "peak_rss_mb": 36.9,
+    "rss_source": "wait4",
+    "orphans": null,
+    "deterministic": true
+   },
+   "lint (second run)": {
+    "exit": 1,
+    "seconds": 0.47,
+    "peak_rss_mb": 36.9,
+    "rss_source": "wait4",
+    "orphans": null
+   },
+   "spell": {
+    "exit": 1,
+    "seconds": 0.484,
+    "peak_rss_mb": 58.6,
+    "rss_source": "wait4",
+    "orphans": null
+   },
+   "deadcode": {
+    "exit": 0,
+    "seconds": 0.074,
+    "peak_rss_mb": 13.1,
+    "rss_source": "wait4",
+    "orphans": null
+   },
+   "grep": {
+    "exit": 0,
+    "seconds": 0.107,
+    "peak_rss_mb": 23.9,
+    "rss_source": "wait4",
+    "orphans": null
+   },
+   "files": {
+    "exit": 0,
+    "seconds": 0.039,
+    "peak_rss_mb": 26.4,
+    "rss_source": "wait4",
+    "orphans": null
+   },
+   "loc": {
+    "exit": 0,
+    "seconds": 0.103,
+    "peak_rss_mb": 36.0,
+    "rss_source": "wait4",
+    "orphans": null
+   },
+   "fmt": {
+    "exit": 0,
+    "seconds": 0.459,
+    "peak_rss_mb": 61.1,
+    "rss_source": "wait4",
+    "orphans": null
+   },
+   "fmt (second run)": {
+    "exit": 0,
+    "seconds": 0.136,
+    "peak_rss_mb": 52.4,
+    "rss_source": "wait4",
+    "orphans": null
+   },
+   "fmt --check (after fmt)": {
+    "exit": 0,
+    "seconds": 0.112,
+    "peak_rss_mb": 45.1,
+    "rss_source": "wait4",
+    "orphans": null
+   }
+  },
+  "idempotence": {
+   "files": 135,
+   "rewritten": 130,
+   "second_run_rewrote": [],
+   "check_after_fmt_exit": 0,
+   "idempotent": true
+  },
+  "parity": {}
+ },
+ "failures": []
+}

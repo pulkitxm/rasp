@@ -30,36 +30,50 @@ The tag starts the Release workflow (`.github/workflows/release.yml`).
 
 ## 5. What the Release workflow publishes
 
-| Job                       | Publishes                                                                                                                                                                                                               |
-| ------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Tag matches every version | Nothing; fails the release if `scripts/check-version.sh vX.Y.Z` fails                                                                                                                                                   |
-| build                     | Release binaries for macOS (arm64, x86_64), Linux musl (arm64, x86_64) and Windows (x86_64)                                                                                                                             |
-| Publish GitHub release    | The GitHub release with the five archives and `SHA256SUMS`                                                                                                                                                              |
-| Packages and manifests    | Signed `.deb`, `.rpm`, `.apk` and `.pkg.tar.zst` (with `.sig`) for both architectures, plus `rasp.rb`, `rasp.json`, `rasp-bin.PKGBUILD`, `rasp-chocolatey.zip` and `rasp-winget-manifests.zip`, attached to the release |
-| crates.io                 | Every crate under `crates/`, in dependency order, then `rasp-cli`; a version already on crates.io is skipped                                                                                                            |
-| npm                       | `@pulkitxm/rasp` and the five platform packages                                                                                                                                                                         |
-| PyPI                      | `rasp-cli` wheels for the five platforms                                                                                                                                                                                |
-| Container image           | `ghcr.io/pulkitxm/rasp:X.Y.Z` and `:latest`, and the same on Docker Hub when `DOCKERHUB_TOKEN` is set                                                                                                                   |
-| WinGet                    | Opens a PR on microsoft/winget-pkgs, or moves the open one to the new version                                                                                                                                           |
-| Chocolatey                | Pushes the package for moderation                                                                                                                                                                                       |
-| Snap (amd64, arm64)       | Uploads to the Snap Store's stable channel                                                                                                                                                                              |
-| AUR                       | Pushes `rasp-bin`                                                                                                                                                                                                       |
-| Launchpad PPA             | Uploads signed source packages to `ppa:pulkitxm/rasp`                                                                                                                                                                   |
+| Job                                      | Publishes                                                                                                                                                                                                               |
+| ---------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Tag matches every version                | Nothing; fails the release if `scripts/check-version.sh vX.Y.Z` fails                                                                                                                                                   |
+| build                                    | Release binaries for macOS (arm64, x86_64), Linux musl (arm64, x86_64) and Windows (x86_64)                                                                                                                             |
+| gate                                     | Nothing; checks the Linux build on the pinned repos in `eval/gate.toml` and stops the release on a new failure                                                                                                          |
+| Publish GitHub release                   | The GitHub release with the five archives and `SHA256SUMS`                                                                                                                                                              |
+| Packages and manifests                   | Signed `.deb`, `.rpm`, `.apk` and `.pkg.tar.zst` (with `.sig`) for both architectures, plus `rasp.rb`, `rasp.json`, `rasp-bin.PKGBUILD`, `rasp-chocolatey.zip` and `rasp-winget-manifests.zip`, attached to the release |
+| Homebrew, Scoop and the pin pull request | Commits `rasp.rb` to pulkitxm/homebrew-tap and `rasp.json` to pulkitxm/scoop-bucket, and opens the pull request that moves CI to the new release (see 6 and 7)                                                          |
+| crates.io                                | Every crate under `crates/`, in dependency order, then `rasp-cli`; a version already on crates.io is skipped                                                                                                            |
+| npm                                      | `@pulkitxm/rasp` and the five platform packages                                                                                                                                                                         |
+| PyPI                                     | `rasp-cli` wheels for the five platforms                                                                                                                                                                                |
+| Container image                          | `ghcr.io/pulkitxm/rasp:X.Y.Z` and `:latest`, and the same on Docker Hub when `DOCKERHUB_TOKEN` is set                                                                                                                   |
+| WinGet                                   | Opens a PR on microsoft/winget-pkgs, or moves the open one to the new version                                                                                                                                           |
+| Chocolatey                               | Pushes the package for moderation                                                                                                                                                                                       |
+| Snap (amd64, arm64)                      | Uploads to the Snap Store's stable channel                                                                                                                                                                              |
+| AUR                                      | Pushes `rasp-bin`                                                                                                                                                                                                       |
+| Launchpad PPA                            | Uploads signed source packages to `ppa:pulkitxm/rasp`                                                                                                                                                                   |
+
+The gate runs every read-only command and `rasp fmt` twice on about 40 small public repositories, then compares the findings of `rasp check`, `rasp lint` and `rasp spell` with the last release. A panic, timeout, leftover process, tool failure, output that changes between runs, file that a second `rasp fmt` changes or finding the last release had fails it. If the change is intended or already has an issue, add a `[[known]]` entry with the issue or pull request number to `eval/gate.toml` on `main` (without `repo` it covers every repo), then move the tag to that commit: nothing is published before the gate passes. The Stability gate workflow (`.github/workflows/gate.yml`) runs the same check on `main` every week and can be started by hand, so run it before tagging:
+
+```sh
+gh workflow run gate.yml -R pulkitxm/rasp
+```
 
 The WinGet, Chocolatey, Snap, AUR and PPA jobs skip with a notice when their secret is not set. When the workflow is done, check that the release has all its assets and that `releases/latest` is the new tag.
 
-## 6. Follow-up pin PR
+## 6. Merge the pin pull request
 
-Once the release assets exist, open a PR that points CI and the reusable workflow at the new release: in `.github/workflows/ci.yml` the "The action installs a verified release" step (`version: vX.Y.Z`) and the `test "$INSTALLED" = X.Y.Z` line after it, and in `.github/workflows/rasp.yml` the `uses: pulkitxm/rasp@vX.Y.Z` line. The tag itself keeps the previous pin; callers pass `version`.
+After the packages are attached, the Release workflow calls the Release follow-up workflow (`.github/workflows/release-follow-up.yml`). It runs `scripts/pin-release.sh vX.Y.Z`, which points CI and the reusable workflow at the new release (the `version:` and `test "$INSTALLED"` lines in `.github/workflows/ci.yml` and the `uses: pulkitxm/rasp@` line in `.github/workflows/rasp.yml`), and opens a pull request from `pin-vX.Y.Z`. Review and squash merge it. The tag itself keeps the previous pin; callers pass `version`.
 
 ## 7. Homebrew tap and Scoop bucket
 
-Until a token that can write to them exists (`TAP_TOKEN`), update both by hand from the release's assets:
+The same workflow checks both manifests against the release's `SHA256SUMS` and commits them:
 
 - `rasp.rb` becomes `Formula/rasp.rb` in pulkitxm/homebrew-tap, committed as `Update the Rasp formula to X.Y.Z`.
 - `rasp.json` becomes `bucket/rasp.json` in pulkitxm/scoop-bucket, committed as `rasp: update to X.Y.Z`.
 
-Both repositories also have an `update.yml` workflow on a schedule, but GitHub runs it only every few hours.
+Steps 6 and 7 write with the rasp-cli GitHub App, which must be installed on pulkitxm/rasp (contents, workflows and pull requests: write), pulkitxm/homebrew-tap and pulkitxm/scoop-bucket (contents: write), with its client ID in the `RASP_APP_CLIENT_ID` variable and its key in the `RASP_APP_PRIVATE_KEY` secret. The workflow stops when the tag is not the latest release. Where the app cannot write, the job warns and changes nothing, and the release goes on: install the app and run the workflow again, which leaves alone what is already current and the branch of a pin pull request that is already open, or make the change by hand.
+
+```sh
+gh workflow run release-follow-up.yml -R pulkitxm/rasp -f tag=vX.Y.Z
+```
+
+The GitHub release and its files are published as rasp-cli[bot] when the app can write to pulkitxm/rasp, and as github-actions[bot] when it cannot. Both other repositories also have an `update.yml` workflow on a schedule, but GitHub runs it only every few hours.
 
 ## 8. Deploy the site
 

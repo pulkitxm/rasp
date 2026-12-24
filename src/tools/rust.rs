@@ -1,15 +1,13 @@
-use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output, Stdio};
 use std::sync::{LazyLock, Mutex, PoisonError};
 
 use anyhow::{Context as _, Result, bail};
-use rayon::prelude::*;
+use ignore::gitignore::GitignoreBuilder;
 use serde::Deserialize;
 
 use super::Found;
-use super::batch::{self, Batch};
 use super::tool_key::Key;
 use crate::diagnostic::Severity;
 
@@ -48,6 +46,40 @@ pub(crate) fn take_notes() -> Vec<String> {
     std::mem::take(&mut *NOTES.lock().unwrap_or_else(PoisonError::into_inner))
         .into_iter()
         .collect()
+}
+
+pub(super) fn without_nightly_options(stderr: &str) -> String {
+    let option = |line: &str| -> Option<String> {
+        let (setting, reason) = line
+            .strip_prefix("Warning: can't set `")?
+            .split_once("`, ")?;
+        let name = setting.split_once(" =")?.0;
+        reason.contains("nightly").then(|| name.to_owned())
+    };
+    let options: BTreeSet<String> = stderr
+        .lines()
+        .filter_map(option)
+        .filter(|name| name != "ignore")
+        .collect();
+    let mut names: Vec<String> = options.into_iter().collect();
+    if let Some(last) = names.pop() {
+        let names = if names.is_empty() {
+            last
+        } else {
+            format!("{} and {last}", names.join(", "))
+        };
+        _ = NOTES
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .insert(format!(
+                "only nightly rustfmt reads {names} from rustfmt.toml, so Rust files were formatted without; set RUSTUP_TOOLCHAIN=nightly to use nightly rustfmt"
+            ));
+    }
+    stderr
+        .lines()
+        .filter(|line| option(line).is_none())
+        .collect::<Vec<_>>()
+        .join("\n")
 }
 
 fn rustup_home() -> Option<PathBuf> {
@@ -128,7 +160,7 @@ fn installed(rustup_binary: &Path, dir: &Path, scope: Option<&Path>) -> Resolved
     Ok(PathBuf::from(path))
 }
 
-fn resolve(dir: &Path) -> Resolved {
+pub(super) fn resolve(dir: &Path) -> Resolved {
     if let Some(path) = std::env::var_os("RASP_RUSTFMT") {
         return Ok(PathBuf::from(path));
     }
@@ -152,7 +184,7 @@ fn resolve(dir: &Path) -> Resolved {
         .clone()
 }
 
-fn file_dir(path: &Path) -> PathBuf {
+pub(super) fn file_dir(path: &Path) -> PathBuf {
     let dir = path.parent().unwrap_or_else(|| Path::new("."));
     std::path::absolute(dir).unwrap_or_else(|_| dir.to_path_buf())
 }
@@ -164,30 +196,42 @@ fn manifest(path: &Path) -> Option<PathBuf> {
         .find(|manifest| manifest.is_file())
 }
 
-fn edition(path: &Path) -> Option<String> {
-    let mut inherited = false;
-    for manifest in path
+pub(super) fn edition(path: &Path) -> Option<String> {
+    let read = |manifest: PathBuf| -> Option<toml::Table> {
+        toml::from_str(&crate::engine::read_text(&manifest).ok()?).ok()
+    };
+    let member = manifest(path)?;
+    let table = read(member.clone())?;
+    let shared = |workspace: &toml::Value| {
+        Some(
+            workspace
+                .get("package")?
+                .get("edition")?
+                .as_str()?
+                .to_owned(),
+        )
+    };
+    let Some(package) = table.get("package") else {
+        return shared(table.get("workspace")?);
+    };
+    let edition = package.get("edition")?;
+    if let Some(edition) = edition.as_str() {
+        return Some(edition.to_owned());
+    }
+    let start = match package.get("workspace").and_then(toml::Value::as_str) {
+        Some(root) => member.with_file_name(root).join("Cargo.toml"),
+        None => member,
+    };
+    let root = start
         .ancestors()
         .skip(1)
         .map(|dir| dir.join("Cargo.toml"))
-        .filter(|manifest| manifest.is_file())
-    {
-        let text = crate::engine::read_text(&manifest).ok()?;
-        let value: toml::Table = toml::from_str(&text).ok()?;
-        let table = if inherited {
-            value.get("workspace").and_then(|w| w.get("package"))
-        } else {
-            value.get("package")
-        };
-        match table.and_then(|t| t.get("edition")) {
-            Some(toml::Value::String(edition)) => return Some(edition.clone()),
-            Some(toml::Value::Table(_)) => inherited = true,
-            _ if inherited => {}
-            _ => return None,
-        }
-    }
-    None
+        .filter_map(read)
+        .find_map(|mut table| table.remove("workspace"))?;
+    shared(&root)
 }
+
+pub(super) const CONFIGS: [&str; 2] = [".rustfmt.toml", "rustfmt.toml"];
 
 fn piped(mut command: Command, stdin: &str) -> Result<Output> {
     crate::child::output(&mut command, Some(stdin), crate::child::Limits::per_file(1))
@@ -212,7 +256,39 @@ pub(crate) fn format_identity(key: &mut Key, files: &[PathBuf]) -> Option<()> {
     Some(())
 }
 
+pub(super) fn config_of(path: &Path) -> Option<PathBuf> {
+    std::path::absolute(path)
+        .ok()?
+        .ancestors()
+        .skip(1)
+        .flat_map(|dir| CONFIGS.map(|name| dir.join(name)))
+        .find(|config| std::fs::metadata(config).is_ok_and(|meta| meta.is_file() && meta.len() > 0))
+}
+
+pub(super) fn ignored_by_config(path: &Path) -> bool {
+    let (Ok(path), Some(config)) = (std::path::absolute(path), config_of(path)) else {
+        return false;
+    };
+    let patterns = crate::engine::read_text(&config)
+        .ok()
+        .and_then(|text| toml::from_str::<toml::Table>(&text).ok())
+        .and_then(|mut table| table.remove("ignore"));
+    let (Some(toml::Value::Array(patterns)), Some(dir)) = (patterns, config.parent()) else {
+        return false;
+    };
+    let mut ignore = GitignoreBuilder::new(dir);
+    for pattern in patterns.iter().filter_map(toml::Value::as_str) {
+        drop(ignore.add_line(None, pattern));
+    }
+    ignore
+        .build()
+        .is_ok_and(|ignore| ignore.matched_path_or_any_parents(&path, false).is_ignore())
+}
+
 pub(crate) fn format(path: &Path, text: &str) -> Result<String> {
+    if ignored_by_config(path) {
+        return Ok(text.to_owned());
+    }
     let dir = file_dir(path);
     let rustfmt = resolve(&dir).map_err(anyhow::Error::msg)?;
     let mut command = Command::new(&rustfmt);
@@ -226,106 +302,59 @@ pub(crate) fn format(path: &Path, text: &str) -> Result<String> {
     }
     let output =
         piped(command, text).with_context(|| format!("cannot run {}", rustfmt.display()))?;
+    let stderr = without_nightly_options(&String::from_utf8_lossy(&output.stderr));
     if !output.status.success() {
         bail!(
             "{}",
-            String::from_utf8_lossy(&output.stderr)
-                .trim()
-                .replace("<stdin>", &path.display().to_string())
+            super::message::message(&stderr).replace("<stdin>", &path.display().to_string())
         );
     }
-    Ok(String::from_utf8(output.stdout)?)
+    let formatted = String::from_utf8(output.stdout)?;
+    finished(&rustfmt, path, text, formatted)
 }
 
-const BATCH: usize = 32;
-
-const CONFIGS: [&str; 2] = ["rustfmt.toml", ".rustfmt.toml"];
-
-fn ignores_paths(config: &Path) -> bool {
-    std::fs::read_to_string(config).map_or(true, |text| {
-        toml::from_str::<toml::Table>(&text).map_or(true, |table| table.contains_key("ignore"))
-    })
-}
-
-fn as_rustc_reads(text: &str) -> Cow<'_, str> {
-    let text = text.strip_prefix('\u{feff}').unwrap_or(text);
-    if text.contains("\r\n") {
-        Cow::Owned(text.replace("\r\n", "\n"))
-    } else {
-        Cow::Borrowed(text)
+pub(super) fn finished(
+    rustfmt: &Path,
+    path: &Path,
+    text: &str,
+    formatted: String,
+) -> Result<String> {
+    if drops_a_comment(text, &formatted) {
+        bail!("rustfmt drops a comment from this file, so it was left as it was");
     }
+    let body = text.strip_prefix('\u{feff}').unwrap_or(text);
+    if formatted != text
+        && formatted == body.replace("\r\n", "\n")
+        && keeps_line_endings(rustfmt, &file_dir(path))
+    {
+        return Ok(text.to_owned());
+    }
+    Ok(formatted)
 }
 
-type Group = (PathBuf, Option<PathBuf>, Option<String>);
-
-pub(crate) fn format_all(files: &[(&Path, &str)]) -> Vec<Result<String>> {
-    let texts: Vec<_> = files.iter().map(|(_, text)| as_rustc_reads(text)).collect();
-    let files: Vec<(&Path, &str)> = files
-        .iter()
-        .zip(&texts)
-        .map(|((path, _), text)| (*path, &**text))
-        .collect();
-    let files = files.as_slice();
-    let Some((mirror, configs)) = batch::mirror(files, &CONFIGS) else {
-        return batch::alone(files, format);
-    };
-    let ignoring: BTreeSet<&Path> = configs
-        .iter()
-        .filter(|config| ignores_paths(config))
-        .filter_map(|config| config.parent())
-        .collect();
-    let mut groups: BTreeMap<Group, Vec<usize>> = BTreeMap::new();
-    let mut single = Vec::new();
-    for (index, (path, _)) in files.iter().enumerate() {
-        let dir = file_dir(path);
-        match resolve(&dir) {
-            Ok(rustfmt) if !dir.ancestors().any(|dir| ignoring.contains(dir)) => groups
-                .entry((rustfmt, scope(&dir), edition(path)))
-                .or_default()
-                .push(index),
-            _ => single.push(index),
-        }
-    }
-    let mut results: Vec<_> = single
-        .par_iter()
-        .filter_map(|index| {
-            let (path, text) = files.get(*index)?;
-            Some((*index, format(path, text)))
+fn keeps_line_endings(rustfmt: &Path, dir: &Path) -> bool {
+    static KEEPS: LazyLock<Mutex<HashMap<PathBuf, bool>>> = LazyLock::new(Mutex::default);
+    *KEEPS
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .entry(dir.to_path_buf())
+        .or_insert_with(|| {
+            Command::new(rustfmt)
+                .args(["--print-config", "current"])
+                .arg(dir.join("lib.rs"))
+                .env("RUSTUP_AUTO_INSTALL", "0")
+                .current_dir(dir)
+                .output()
+                .is_ok_and(|output| {
+                    String::from_utf8_lossy(&output.stdout).contains("newline_style = \"Auto\"")
+                })
         })
-        .collect();
-    for ((rustfmt, scope, edition), indices) in &groups {
-        let cwd = scope.clone().or_else(|| {
-            let (path, _) = files.get(*indices.first()?)?;
-            Some(file_dir(path))
-        });
-        let batch = Batch {
-            mirror: &mirror,
-            files,
-            in_place: &|targets| {
-                let mut command = Command::new(rustfmt);
-                _ = command
-                    .args(["--emit=files", "--quiet", "--config"])
-                    .arg("skip_children=true,format_generated_files=true")
-                    .args(edition.iter().map(|edition| format!("--edition={edition}")))
-                    .args(targets)
-                    .env("RUSTUP_AUTO_INSTALL", "0");
-                if let Some(cwd) = &cwd {
-                    _ = command.current_dir(cwd);
-                }
-                let limits = crate::child::Limits::per_file(1);
-                Ok(crate::child::output(&mut command, None, limits)?
-                    .status
-                    .success())
-            },
-            alone: &format,
-        };
-        let chunks: Vec<_> = indices
-            .par_chunks(BATCH)
-            .map(|chunk| batch.format(chunk))
-            .collect();
-        results.extend(chunks.into_iter().flatten());
-    }
-    batch::in_order(files.len(), results)
+}
+
+fn drops_a_comment(before: &str, after: &str) -> bool {
+    let comments = |text: &str| text.matches("//").count() + text.matches("/*").count();
+    let letters = |text: &str| text.chars().filter(|c| c.is_alphanumeric()).count();
+    comments(after) < comments(before) && letters(after) < letters(before)
 }
 
 fn workspaces(files: &[PathBuf]) -> BTreeSet<PathBuf> {
@@ -348,7 +377,20 @@ fn workspaces(files: &[PathBuf]) -> BTreeSet<PathBuf> {
 #[derive(Deserialize)]
 struct Event {
     reason: String,
+    #[serde(default)]
+    package_id: String,
     message: Option<Message>,
+}
+
+#[derive(Deserialize)]
+struct Suggested {
+    message: rustfix::diagnostics::Diagnostic,
+}
+
+#[derive(Default)]
+struct Fixes {
+    suggestions: Vec<(String, rustfix::Suggestion)>,
+    broken: BTreeSet<(String, String)>,
 }
 
 #[derive(Deserialize)]
@@ -454,12 +496,17 @@ fn stale_lockfile(root: &Path, lock: &Path) -> Found {
     }
 }
 
+fn compile_error(code: &str) -> bool {
+    code.strip_prefix('E')
+        .is_some_and(|number| number.bytes().all(|byte| byte.is_ascii_digit()))
+}
+
 fn clippy(
     cargo: &Path,
     root: &Path,
     workspace: &Path,
-    fix: bool,
     online: bool,
+    fixes: &mut Fixes,
 ) -> Result<Vec<Found>> {
     let lock = workspace.join("Cargo.lock");
     let had_lock = lock.is_file();
@@ -483,9 +530,6 @@ fn clippy(
     if let Some(target) = private_target(cargo, root, workspace) {
         _ = command.arg("--target-dir").arg(target);
     }
-    if fix {
-        _ = command.args(["--fix", "--allow-dirty", "--allow-staged", "--allow-no-vcs"]);
-    }
     let output = command
         .output()
         .with_context(|| format!("cannot run {}", cargo.display()))?;
@@ -503,6 +547,7 @@ fn clippy(
     for line in String::from_utf8_lossy(&output.stdout).lines() {
         let Ok(Event {
             reason,
+            package_id,
             message: Some(message),
         }) = serde_json::from_str::<Event>(line)
         else {
@@ -517,10 +562,23 @@ fn clippy(
         let Some(span) = message.spans.iter().find(|span| span.is_primary) else {
             continue;
         };
+        let path = crate::engine::relative(root, &workspace.join(&span.file_name));
         let code = message
             .code
             .as_ref()
             .map_or("rustc", |code| code.code.as_str());
+        if message.level == "error" && (code == "rustc" || compile_error(code)) {
+            _ = fixes.broken.insert((package_id.clone(), path.clone()));
+        }
+        if let Ok(Suggested { message }) = serde_json::from_str(line)
+            && let Some(suggestion) = rustfix::collect_suggestions(
+                &message,
+                &std::collections::HashSet::<String>::new(),
+                rustfix::Filter::MachineApplicableOnly,
+            )
+        {
+            fixes.suggestions.push((package_id, suggestion));
+        }
         let rule = code
             .strip_prefix("clippy::")
             .map_or_else(|| format!("rustc/{code}"), |lint| format!("clippy/{lint}"));
@@ -531,7 +589,7 @@ fn clippy(
             } else {
                 Severity::Warn
             },
-            path: crate::engine::relative(root, &workspace.join(&span.file_name)),
+            path,
             line: span.line_start,
             column: span.column_start,
             end_line: span.line_end,
@@ -554,19 +612,104 @@ pub(crate) fn available() -> bool {
     program("RASP_CARGO", "cargo").is_some()
 }
 
+const FIX_PASSES: usize = 4;
+
+type Edits = BTreeMap<String, (String, String)>;
+
 pub(crate) fn fix(root: &Path, files: &[PathBuf], online: bool) -> Result<usize> {
     let Some(cargo) = program("RASP_CARGO", "cargo") else {
         return Ok(0);
     };
-    let before: Vec<_> = files.iter().map(|f| std::fs::read(f).ok()).collect();
-    for workspace in workspaces(files) {
-        drop(clippy(&cargo, root, &workspace, true, online)?);
-    }
-    Ok(files
+    let mut wanted: BTreeSet<String> = files
         .iter()
-        .zip(before)
-        .filter(|(file, old)| std::fs::read(file).ok() != *old)
-        .count())
+        .map(|file| crate::engine::relative(root, file))
+        .collect();
+    let mut fixed = BTreeSet::new();
+    for workspace in workspaces(files) {
+        let mut offered = Fixes::default();
+        drop(clippy(&cargo, root, &workspace, online, &mut offered)?);
+        let known = offered.broken.clone();
+        for _ in 0..FIX_PASSES {
+            let mut edits = apply(root, &workspace, &wanted, offered)?;
+            offered = Fixes::default();
+            while !edits.is_empty() {
+                offered = Fixes::default();
+                drop(clippy(&cargo, root, &workspace, online, &mut offered)?);
+                let new = &offered.broken - &known;
+                if new.is_empty() {
+                    break;
+                }
+                for path in culprits(&edits, &new) {
+                    if let Some((_, before)) = edits.remove(&path) {
+                        crate::write::replace(&root.join(&path), before)?;
+                    }
+                    _ = wanted.remove(&path);
+                }
+            }
+            fixed.extend(edits.into_keys());
+        }
+    }
+    Ok(fixed.len())
+}
+
+fn culprits(edits: &Edits, broken: &BTreeSet<(String, String)>) -> Vec<String> {
+    let of = |guilty: &dyn Fn(&str, &str) -> bool| -> Vec<String> {
+        edits
+            .iter()
+            .filter(|(path, (package, _))| guilty(package, path))
+            .map(|(path, _)| path.clone())
+            .collect()
+    };
+    let by_file = of(&|_, path| broken.iter().any(|(_, at)| at == path));
+    if !by_file.is_empty() {
+        return by_file;
+    }
+    let by_package = of(&|package, _| broken.iter().any(|(at, _)| at == package));
+    if !by_package.is_empty() {
+        return by_package;
+    }
+    of(&|_, _| true)
+}
+
+fn apply(root: &Path, workspace: &Path, wanted: &BTreeSet<String>, fixes: Fixes) -> Result<Edits> {
+    let mut by_file: BTreeMap<String, (String, Vec<rustfix::Suggestion>)> = BTreeMap::new();
+    for (package, suggestion) in fixes.suggestions {
+        if fixes.broken.iter().any(|(at, _)| *at == package) {
+            continue;
+        }
+        let paths: BTreeSet<String> = suggestion
+            .solutions
+            .iter()
+            .flat_map(|solution| &solution.replacements)
+            .map(|replacement| workspace.join(&replacement.snippet.file_name))
+            .map(|path| crate::engine::relative(root, &path))
+            .collect();
+        if paths.len() > 1 {
+            continue;
+        }
+        for path in paths.into_iter().filter(|path| wanted.contains(path)) {
+            by_file
+                .entry(path)
+                .or_insert_with(|| (package.clone(), Vec::new()))
+                .1
+                .push(suggestion.clone());
+        }
+    }
+    let mut edits = Edits::new();
+    for (path, (package, suggestions)) in by_file {
+        let file = root.join(&path);
+        let text = std::fs::read_to_string(&file)?;
+        let mut code = rustfix::CodeFix::new(&text);
+        for suggestion in suggestions.iter().rev() {
+            drop(code.apply(suggestion));
+        }
+        let updated = code.finish()?;
+        if updated != text {
+            crate::write::replace(&file, updated)?;
+            drop(edits.insert(path, (package, text)));
+        }
+    }
+    Ok(edits)
 }
 
 pub(crate) fn lint(root: &Path, files: &[PathBuf], online: bool) -> Result<Vec<Found>> {
@@ -580,7 +723,7 @@ pub(crate) fn lint(root: &Path, files: &[PathBuf], online: bool) -> Result<Vec<F
     let mut found = Vec::new();
     for workspace in workspaces(files) {
         found.extend(
-            clippy(&cargo, root, &workspace, false, online)?
+            clippy(&cargo, root, &workspace, online, &mut Fixes::default())?
                 .into_iter()
                 .filter(|item| item.rule == "cargo/lockfile" || wanted.contains(&item.path)),
         );
@@ -590,73 +733,7 @@ pub(crate) fn lint(root: &Path, files: &[PathBuf], online: bool) -> Result<Vec<F
 
 #[cfg(test)]
 mod tests {
-    use std::path::Path;
-
-    use super::{can_format, format, format_all, lockfile_refused, relative_inside};
-
-    #[test]
-    fn a_batch_prints_what_each_file_prints_alone() {
-        if !can_format() {
-            return;
-        }
-        let dir = tempfile::tempdir().unwrap();
-        let root = dir.path();
-        for (name, text) in [
-            (
-                "Cargo.toml",
-                "[package]\nname = \"a\"\nedition = \"2024\"\n",
-            ),
-            (
-                "old/Cargo.toml",
-                "[package]\nname = \"b\"\nedition = \"2015\"\n",
-            ),
-            ("wide/rustfmt.toml", "tab_spaces = 8\n"),
-            ("skips/.rustfmt.toml", "ignore = [\"a.rs\"]\n"),
-        ] {
-            let path = root.join(name);
-            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
-            std::fs::write(path, text).unwrap();
-        }
-        let good = "use b::{c,a};\nfn  f( ){\nlet x=1 ;\n}";
-        let sources = [
-            ("a.rs", good),
-            ("broken.rs", "fn {{{ let\n"),
-            ("lib.rs", "mod a;\nmod missing;\nfn  g( ){}\n"),
-            ("old/async.rs", "fn async( ) { }\n"),
-            ("new_async.rs", "fn async( ) { }\n"),
-            ("wide/b c.rs", good),
-            ("skips/a.rs", good),
-            ("generated.rs", "// @generated\nfn  h( ){}\n"),
-            ("empty.rs", ""),
-            ("crlf.rs", "fn  a( ){}\r\nfn b( ) {}\r\n"),
-            ("kept.rs", "#![rustfmt::skip]\nfn  k( ){}\n"),
-            ("bom.rs", "\u{feff}fn  m( ){}\n"),
-            ("formatted_crlf.rs", "fn a() {}\r\n"),
-            ("formatted_bom.rs", "\u{feff}fn m() {}\n"),
-        ];
-        let paths: Vec<_> = sources.iter().map(|(name, _)| root.join(name)).collect();
-        let files: Vec<(&Path, &str)> = paths
-            .iter()
-            .zip(sources)
-            .map(|(path, (_, text))| (path.as_path(), text))
-            .collect();
-        let batched = format_all(&files);
-        let failed: Vec<&str> = sources
-            .iter()
-            .zip(&batched)
-            .filter(|(_, result)| result.is_err())
-            .map(|((name, _), _)| *name)
-            .collect();
-        assert_eq!(failed, ["broken.rs", "new_async.rs"]);
-        for ((path, text), batched) in files.iter().zip(batched) {
-            let alone = format(path, text).map_err(|error| error.to_string());
-            assert_eq!(
-                batched.map_err(|error| error.to_string()),
-                alone,
-                "{path:?}"
-            );
-        }
-    }
+    use super::{lockfile_refused, relative_inside};
 
     #[test]
     fn a_target_dir_is_inside_the_root_however_either_path_is_spelled() {

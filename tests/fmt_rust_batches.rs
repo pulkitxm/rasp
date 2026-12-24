@@ -1,114 +1,78 @@
-use std::path::{Path, PathBuf};
+#![cfg(unix)]
+
+use std::os::unix::fs::PermissionsExt as _;
+use std::path::Path;
 use std::process::Command;
 
-fn project(files: &[(&str, &str)]) -> (tempfile::TempDir, PathBuf) {
-    let dir = tempfile::tempdir().unwrap();
-    let root = dir.path().canonicalize().unwrap();
-    std::fs::create_dir_all(root.join(".git")).unwrap();
-    for (name, text) in files {
-        std::fs::write(root.join(name), text).unwrap();
-    }
-    (dir, root)
-}
+const RUSTFMT: &str = r#"#!/bin/sh
+echo run >> "$LOG"
+case "$*" in *--print-config*) exit ;; esac
+last=
+for file in "$@"; do last="$file"; done
+case "$last" in *.rs) ;; *) sed 's/  */ /g'; exit ;; esac
+"#;
 
-fn fmt(root: &Path, extra: &[(&str, &Path)]) -> String {
-    let cache = tempfile::tempdir().unwrap();
-    let output = Command::new(env!("CARGO_BIN_EXE_rasp"))
-        .arg("fmt")
-        .current_dir(root)
-        .env("RASP_CACHE_DIR", cache.path())
-        .env("NO_COLOR", "1")
-        .env_remove("GITHUB_ACTIONS")
-        .envs(extra.iter().copied())
-        .output()
-        .unwrap();
-    format!(
-        "{}{}",
-        String::from_utf8_lossy(&output.stdout),
-        String::from_utf8_lossy(&output.stderr)
-    )
-}
-
-const UNFORMATTED: &str = "fn  main( ){\nlet a=1;\n}\n";
-
-#[test]
-fn a_file_that_does_not_parse_is_named_and_the_rest_of_its_batch_is_formatted() {
-    let names: Vec<String> = (0..40).map(|n| format!("f{n}.rs")).collect();
-    let files: Vec<(&str, &str)> = names
-        .iter()
-        .map(|name| {
-            let text = if name == "f7.rs" {
-                "fn {{{ let\n"
-            } else {
-                UNFORMATTED
-            };
-            (name.as_str(), text)
-        })
-        .collect();
-    let (_dir, root) = project(&files);
-    let printed = fmt(&root, &[]);
-    for (name, before) in files {
-        let after = std::fs::read_to_string(root.join(name)).unwrap();
-        if name == "f7.rs" {
-            assert_eq!(after, before);
-            assert!(printed.contains(name), "{printed}");
-        } else {
-            assert_eq!(
-                after, "fn main() {\n    let a = 1;\n}\n",
-                "{name}\n{printed}"
-            );
-            assert!(!printed.contains(&format!("{name}:")), "{printed}");
-        }
-    }
-}
-
-#[test]
-fn a_config_above_the_temporary_directory_is_not_applied() {
-    let elsewhere = tempfile::tempdir().unwrap();
-    std::fs::write(elsewhere.path().join("rustfmt.toml"), "tab_spaces = 8\n").unwrap();
-    let temporary = elsewhere.path().join("tmp");
-    std::fs::create_dir_all(&temporary).unwrap();
-    let (_dir, root) = project(&[("a.rs", UNFORMATTED), ("b.rs", UNFORMATTED)]);
-    let printed = fmt(
-        &root,
-        &[
-            ("TMPDIR", &temporary),
-            ("TMP", &temporary),
-            ("TEMP", &temporary),
-        ],
-    );
-    for name in ["a.rs", "b.rs"] {
-        assert_eq!(
-            std::fs::read_to_string(root.join(name)).unwrap(),
-            "fn main() {\n    let a = 1;\n}\n",
-            "{printed}"
-        );
-    }
-}
-
-#[cfg(unix)]
-#[test]
-fn a_file_edited_while_its_batch_runs_keeps_the_edit() {
-    use std::os::unix::fs::PermissionsExt as _;
-
-    let (_dir, root) = project(&[("a.rs", UNFORMATTED), ("b.rs", UNFORMATTED)]);
+fn runs(together: &str, sources: &[(String, &str)]) -> (usize, Vec<String>, Option<i32>) {
+    let project = tempfile::tempdir().unwrap();
     let tools = tempfile::tempdir().unwrap();
-    let fake = tools.path().join("rustfmt");
-    std::fs::write(
-        &fake,
-        format!(
-            "#!/bin/sh\nfor file; do case \"$file\" in *.rs) echo 'fn formatted() {{}}' > \"$file\" ;; esac; done\necho 'fn edited() {{}}' > '{}'\n",
-            root.join("a.rs").display()
-        ),
+    let rustfmt = tools.path().join("rustfmt");
+    std::fs::write(&rustfmt, format!("{RUSTFMT}{together}\n")).unwrap();
+    std::fs::set_permissions(&rustfmt, std::fs::Permissions::from_mode(0o755)).unwrap();
+    for (rel, text) in sources {
+        let path = project.path().join(rel);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, text).unwrap();
+    }
+    let log = tools.path().join("runs");
+    let status = Command::new(env!("CARGO_BIN_EXE_rasp"))
+        .args(["fmt", "."])
+        .current_dir(project.path())
+        .env("RASP_RUSTFMT", &rustfmt)
+        .env("RASP_NO_CACHE", "1")
+        .env("LOG", &log)
+        .env_remove("GITHUB_ACTIONS")
+        .output()
+        .unwrap()
+        .status;
+    let read = |root: &Path, rel: &str| std::fs::read_to_string(root.join(rel)).unwrap();
+    (
+        std::fs::read_to_string(log).unwrap().lines().count(),
+        sources
+            .iter()
+            .map(|(rel, _)| read(project.path(), rel))
+            .collect(),
+        status.code(),
     )
-    .unwrap();
-    std::fs::set_permissions(&fake, std::fs::Permissions::from_mode(0o755)).unwrap();
-    let printed = fmt(&root, &[("RASP_RUSTFMT", &fake)]);
-    let read = |name| std::fs::read_to_string(root.join(name)).unwrap();
-    assert_eq!(read("a.rs"), "fn edited() {}\n", "{printed}");
-    assert_eq!(read("b.rs"), "fn formatted() {}\n", "{printed}");
-    assert!(
-        printed.contains("a.rs (it changed while it was being formatted)"),
-        "{printed}"
-    );
+}
+
+const IN_PLACE: &str = r#"for file in "$@"; do
+  case "$file" in *.rs) sed 's/  */ /g' "$file" > "$file.new" && mv "$file.new" "$file" ;; esac
+done"#;
+
+#[test]
+fn many_files_take_few_runs_and_a_run_that_did_nothing_is_not_trusted() {
+    let sources: Vec<(String, &str)> = (0..100)
+        .map(|at| (format!("src folder/{at}.rs"), "fn  a() {}\n"))
+        .collect();
+    for (together, few) in [(IN_PLACE, true), ("exit 0", false), ("exit 1", false)] {
+        let (runs, texts, status) = runs(together, &sources);
+        assert_eq!(status, Some(0), "{together}");
+        assert!(texts.iter().all(|text| text == "fn a() {}\n"), "{together}");
+        assert_eq!(runs <= 10, few, "{together}: {runs}");
+        assert_eq!(runs >= 100, !few, "{together}: {runs}");
+    }
+}
+
+#[test]
+fn a_file_that_names_module_files_runs_alone() {
+    let sources = [
+        ("a.rs".to_owned(), "mod  b;\n"),
+        ("b.rs".to_owned(), "fn  b() {}\n"),
+        ("c.rs".to_owned(), "fn  c() {}\n"),
+    ];
+    let follows = format!("case \"$*\" in */a.rs*) exit 9 ;; esac\n{IN_PLACE}");
+    let (runs, texts, status) = runs(&follows, &sources);
+    assert_eq!(status, Some(0));
+    assert_eq!(texts, ["mod b;\n", "fn b() {}\n", "fn c() {}\n"]);
+    assert!(runs <= 4, "{runs}");
 }

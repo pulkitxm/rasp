@@ -1,16 +1,19 @@
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
-use std::process::Command;
+use std::process::{Command, Output};
 use std::sync::OnceLock;
 
 use anyhow::{Context as _, Result, bail};
+use globset::{GlobBuilder, GlobSet, GlobSetBuilder};
+use rayon::prelude::*;
 use serde::Deserialize;
 
 use super::batch::{self, Batch};
+use super::lint_cache::Linted;
 use super::managed::{Archive, Asset, Tool};
 use super::relative::Relative;
 use super::tool_key::Key;
-use super::{Found, run_tool};
+use super::{Crashed, Found, run_tool};
 use crate::diagnostic::Severity;
 
 pub(crate) static SWIFTLINT: Tool = Tool {
@@ -113,7 +116,61 @@ pub(crate) fn can_format() -> bool {
     swift_format().is_some()
 }
 
+static NOTES: std::sync::Mutex<BTreeSet<String>> = std::sync::Mutex::new(BTreeSet::new());
+
+pub(crate) fn take_notes() -> BTreeSet<String> {
+    std::mem::take(
+        &mut *NOTES
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner),
+    )
+}
+
+fn swiftformat_config(path: &Path) -> Option<PathBuf> {
+    let path = std::path::absolute(path).ok()?;
+    let find = |name: &str| {
+        path.ancestors()
+            .skip(1)
+            .map(|dir| dir.join(name))
+            .find(|config| config.is_file())
+    };
+    find(".swiftformat").filter(|_| find(".swift-format").is_none())
+}
+
 pub(crate) fn format(path: &Path, text: &str) -> Result<String> {
+    if let Some(config) = swiftformat_config(path) {
+        _ = NOTES
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .insert(format!(
+                "left the Swift files under {} as they are, because .swiftformat configures SwiftFormat and rasp formats with swift-format; add a .swift-format file to format them",
+                config.parent().unwrap_or(&config).display()
+            ));
+        return Ok(text.to_owned());
+    }
+    if !text.starts_with("#!") {
+        return format_code(path, text);
+    }
+    let (shebang, rest) = text.split_once('\n').unwrap_or((text, ""));
+    let formatted = format_code(path, &format!("\n{rest}"))?;
+    let formatted = formatted.trim_start_matches('\n');
+    if formatted == rest.trim_start() && rest.contains("// swift-format-ignore-file") {
+        return Ok(text.to_owned());
+    }
+    let gap = if rest.trim_start_matches([' ', '\t', '\r']).starts_with('\n') {
+        "\n\n"
+    } else {
+        "\n"
+    };
+    let shebang = shebang.trim_end();
+    Ok(if formatted.is_empty() {
+        format!("{shebang}\n")
+    } else {
+        format!("{shebang}{gap}{formatted}")
+    })
+}
+
+fn format_code(path: &Path, text: &str) -> Result<String> {
     let Some(binary) = swift_format() else {
         bail!("swift-format is not installed; install a Swift toolchain or set RASP_SWIFT_FORMAT");
     };
@@ -125,12 +182,14 @@ pub(crate) fn format(path: &Path, text: &str) -> Result<String> {
     let output = crate::child::output(&mut command, Some(text), crate::child::Limits::per_file(1))
         .with_context(|| format!("cannot run {}", binary.display()))?;
     if !output.status.success() {
-        bail!("{}", super::reason(&output));
+        bail!("{}", super::reason_from(&output, ": error: "));
     }
     Ok(String::from_utf8(output.stdout)?)
 }
 
 const BATCH: usize = if cfg!(windows) { 64 } else { 256 };
+
+const CANARY: &str = "let  canary = 1\n";
 
 pub(crate) fn format_all(files: &[(&Path, &str)]) -> Result<Vec<Result<String>>> {
     let Some(binary) = swift_format() else {
@@ -141,32 +200,53 @@ pub(crate) fn format_all(files: &[(&Path, &str)]) -> Result<Vec<Result<String>>>
         .map(|(path, text)| (*path, text.strip_prefix('\u{feff}').unwrap_or(text)))
         .collect();
     let files = files.as_slice();
-    let Some((mirror, _)) = batch::mirror(files, &[".swift-format"]) else {
-        return Ok(batch::alone(files, format));
-    };
     let mut groups: BTreeMap<PathBuf, Vec<usize>> = BTreeMap::new();
-    for (index, (path, _)) in files.iter().enumerate() {
+    let mut single = Vec::new();
+    for (index, (path, text)) in files.iter().enumerate() {
+        if text.starts_with("#!") || swiftformat_config(path).is_some() {
+            single.push(index);
+            continue;
+        }
         let path = std::path::absolute(path)?;
         let cwd = batch::nearest(&path, &[".swift-version"])
             .unwrap_or_else(|| path.ancestors().last().unwrap_or(&path).to_path_buf());
         groups.entry(cwd).or_default().push(index);
     }
-    let mut results = Vec::with_capacity(files.len());
+    if groups.is_empty() {
+        return Ok(batch::alone(files, format));
+    }
+    let Some(mirror) = batch::mirror(files, &[".swift-format"]) else {
+        return Ok(batch::alone(files, format));
+    };
+    let in_place = |cwd: &Path, targets: &[PathBuf]| -> Result<bool> {
+        let canary = tempfile::Builder::new()
+            .prefix("canary")
+            .suffix(".swift")
+            .tempfile_in(mirror.root())?
+            .into_temp_path();
+        std::fs::write(&canary, CANARY)?;
+        let mut command = Command::new(binary);
+        _ = command
+            .args(["format", "--in-place", "--parallel"])
+            .args(targets)
+            .arg(&canary)
+            .current_dir(cwd);
+        let limits = crate::child::Limits::per_batch(targets.len());
+        let output = crate::child::output(&mut command, None, limits)?;
+        Ok(output.status.success() && std::fs::read_to_string(&canary)? != CANARY)
+    };
+    let mut results: Vec<_> = single
+        .into_par_iter()
+        .filter_map(|index| {
+            let (path, text) = files.get(index)?;
+            Some((index, format(path, text)))
+        })
+        .collect();
     for (cwd, indices) in &groups {
         let batch = Batch {
             mirror: &mirror,
             files,
-            in_place: &|targets| {
-                let mut command = Command::new(binary);
-                _ = command
-                    .args(["format", "--in-place", "--parallel"])
-                    .args(targets)
-                    .current_dir(cwd);
-                let limits = crate::child::Limits::per_file(1);
-                Ok(crate::child::output(&mut command, None, limits)?
-                    .status
-                    .success())
-            },
+            in_place: &|targets| in_place(cwd, targets),
             alone: &format,
         };
         for chunk in indices.chunks(BATCH) {
@@ -177,8 +257,9 @@ pub(crate) fn format_all(files: &[(&Path, &str)]) -> Result<Vec<Result<String>>>
 }
 
 fn failure(stderr: &[u8]) -> String {
-    let message = String::from_utf8_lossy(stderr).trim().to_owned();
-    if message.contains("sourcekitdInProc") {
+    let stderr = String::from_utf8_lossy(stderr);
+    let message = super::message::message(&stderr);
+    if stderr.contains("sourcekitdInProc") {
         format!(
             "{message}\nSwiftLint needs SourceKit from a Swift toolchain; install Swift from https://www.swift.org/install so sourcekitdInProc is on PATH"
         )
@@ -230,21 +311,81 @@ fn findings(root: &Path, stdout: &[u8]) -> Result<Vec<Found>> {
         .collect())
 }
 
+#[derive(Default, Deserialize)]
+#[serde(default)]
+struct Scope {
+    included: Option<Paths>,
+}
+
+#[derive(Deserialize)]
+#[serde(untagged)]
+enum Paths {
+    One(String),
+    Many(Vec<String>),
+}
+
+impl Paths {
+    fn matcher(self) -> Option<GlobSet> {
+        let paths = match self {
+            Self::One(path) => vec![path],
+            Self::Many(paths) => paths,
+        };
+        if paths.is_empty() || paths.iter().any(|path| path.contains("${")) {
+            return None;
+        }
+        let mut set = GlobSetBuilder::new();
+        for path in &paths {
+            let path = path.trim_start_matches("./").trim_end_matches('/');
+            if matches!(path, "" | ".") {
+                return None;
+            }
+            for pattern in [path.to_owned(), format!("{path}/**")] {
+                _ = set.add(
+                    GlobBuilder::new(&pattern)
+                        .literal_separator(true)
+                        .build()
+                        .ok()?,
+                );
+            }
+        }
+        set.build().ok()
+    }
+}
+
+fn included(root: &Path) -> Option<GlobSet> {
+    let text = crate::engine::read_text(root.join(".swiftlint.yml")).ok()?;
+    serde_yaml_ng::from_str::<Scope>(&text)
+        .ok()?
+        .included?
+        .matcher()
+}
+
+fn in_scope(root: &Path, files: &[PathBuf]) -> Vec<PathBuf> {
+    let included = included(root);
+    files
+        .iter()
+        .filter(|file| {
+            included
+                .as_ref()
+                .is_none_or(|set| set.is_match(crate::engine::relative(root, file)))
+        })
+        .cloned()
+        .collect()
+}
+
+fn nothing_to_lint(output: &Output) -> bool {
+    output.stdout.is_empty()
+        && String::from_utf8_lossy(&output.stderr).contains("No lintable files found")
+}
+
 pub(crate) fn fix(root: &Path, files: &[PathBuf]) -> Result<usize> {
     let before: Vec<_> = files.iter().map(|f| std::fs::read(f).ok()).collect();
-    for chunk in files.chunks(256) {
-        let mut args = vec!["--fix".to_owned(), "--quiet".to_owned()];
-        args.extend(chunk.iter().map(|p| crate::engine::relative(root, p)));
-        let output = run_tool(
-            &SWIFTLINT,
-            &args,
-            None,
-            Some(root),
-            crate::child::Limits::per_file(chunk.len()),
-        )?;
-        if output.status.code().is_none_or(|code| code > 2) {
-            bail!("swiftlint --fix failed: {}", failure(&output.stderr));
-        }
+    for chunk in in_scope(root, files).chunks(256) {
+        let rels: Vec<String> = chunk
+            .iter()
+            .map(|file| crate::engine::relative(root, file))
+            .collect();
+        fix_files(root, &rels)?;
     }
     Ok(files
         .iter()
@@ -253,41 +394,100 @@ pub(crate) fn fix(root: &Path, files: &[PathBuf]) -> Result<usize> {
         .count())
 }
 
-pub(crate) fn lint(root: &Path, files: &[PathBuf]) -> Result<Vec<Found>> {
-    lint_with(root, files, None)
+fn fix_files(root: &Path, rels: &[String]) -> Result<()> {
+    let mut args = vec![
+        "--fix".to_owned(),
+        "--quiet".to_owned(),
+        "--force-exclude".to_owned(),
+    ];
+    args.extend_from_slice(rels);
+    let output = run_tool(
+        &SWIFTLINT,
+        &args,
+        None,
+        Some(root),
+        crate::child::Limits::per_file(rels.len()),
+    )?;
+    if crashed(&output) {
+        if rels.len() > 1 {
+            let (first, second) = rels.split_at(rels.len().div_ceil(2));
+            fix_files(root, first)?;
+            fix_files(root, second)?;
+        }
+        return Ok(());
+    }
+    if output.status.code().is_none_or(|code| code > 2) {
+        bail!("swiftlint --fix failed: {}", failure(&output.stderr));
+    }
+    Ok(())
 }
 
-pub(crate) fn lint_with(
-    root: &Path,
-    files: &[PathBuf],
-    config: Option<&Path>,
-) -> Result<Vec<Found>> {
+fn crashed(output: &Output) -> bool {
+    output
+        .status
+        .code()
+        .is_none_or(|code| !(0..=255).contains(&code))
+}
+
+pub(crate) fn lint(root: &Path, files: &[PathBuf]) -> Result<Linted> {
+    super::lint_batches(SWIFTLINT.name, root, &in_scope(root, files), |rels| {
+        check(root, rels, None)
+    })
+}
+
+pub(crate) fn lint_with(root: &Path, files: &[PathBuf], config: &Path) -> Result<Vec<Found>> {
     let mut found = Vec::new();
     for chunk in files.chunks(256) {
-        let mut args = vec![
-            "lint".to_owned(),
-            "--reporter".to_owned(),
-            "json".to_owned(),
-            "--quiet".to_owned(),
-        ];
-        if let Some(config) = config {
-            args.push("--config".to_owned());
-            args.push(config.display().to_string());
-        }
-        args.extend(chunk.iter().map(|p| crate::engine::relative(root, p)));
-        let output = run_tool(
-            &SWIFTLINT,
-            &args,
-            None,
-            Some(root),
-            crate::child::Limits::per_file(chunk.len()),
-        )?;
-        if output.stdout.is_empty() && output.status.code().is_none_or(|code| code > 2) {
-            bail!("swiftlint failed: {}", failure(&output.stderr));
-        }
-        found.extend(findings(root, &output.stdout)?);
+        let rels: Vec<String> = chunk
+            .iter()
+            .map(|file| crate::engine::relative(root, file))
+            .collect();
+        found.extend(check(root, &rels, Some(config))?);
     }
     Ok(found)
+}
+
+fn crash(mut output: Output) -> String {
+    output.stderr = String::from_utf8_lossy(&output.stderr)
+        .lines()
+        .filter(|line| !line.starts_with("warning: "))
+        .collect::<Vec<_>>()
+        .join("\n")
+        .into_bytes();
+    super::reason(&output)
+}
+
+fn check(root: &Path, rels: &[String], config: Option<&Path>) -> Result<Vec<Found>> {
+    let mut args = vec![
+        "lint".to_owned(),
+        "--reporter".to_owned(),
+        "json".to_owned(),
+        "--quiet".to_owned(),
+    ];
+    if let Some(config) = config {
+        args.push("--config".to_owned());
+        args.push(config.display().to_string());
+    } else {
+        args.push("--force-exclude".to_owned());
+    }
+    args.extend_from_slice(rels);
+    let output = run_tool(
+        &SWIFTLINT,
+        &args,
+        None,
+        Some(root),
+        crate::child::Limits::per_file(rels.len()),
+    )?;
+    if crashed(&output) {
+        return Err(Crashed(crash(output)).into());
+    }
+    if nothing_to_lint(&output) {
+        return Ok(Vec::new());
+    }
+    if output.stdout.is_empty() && !output.status.success() {
+        bail!("swiftlint failed: {}", failure(&output.stderr));
+    }
+    findings(root, &output.stdout)
 }
 
 #[cfg(test)]
@@ -309,6 +509,8 @@ mod tests {
             r#"{"version": 1, "indentation": {"spaces": 6}}"#,
         )
         .unwrap();
+        std::fs::create_dir_all(root.join("other")).unwrap();
+        std::fs::write(root.join("other/.swiftformat"), "--indent 2\n").unwrap();
         let good = "struct  A {\nfunc f( ) {\nprint( 1 )\n}\n}";
         let sources = [
             ("a.swift", good),
@@ -320,6 +522,8 @@ mod tests {
             ("bom.swift", "\u{feff}let  a = 1\n"),
             ("formatted_crlf.swift", "let a = 1\r\n"),
             ("formatted_bom.swift", "\u{feff}let a = 1\n"),
+            ("script.swift", "#!/usr/bin/swift\nlet  a = 1\n"),
+            ("other/a.swift", good),
         ];
         let paths: Vec<_> = sources.iter().map(|(name, _)| root.join(name)).collect();
         let files: Vec<(&Path, &str)> = paths
