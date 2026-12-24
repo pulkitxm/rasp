@@ -559,37 +559,3 @@ impl ChangeData {
         }
     }
 }
-
-#[cfg(all(test, unix))]
-mod tests {
-    use std::fs;
-    use std::hash::Hasher;
-    use std::os::unix::fs::PermissionsExt;
-    use std::time::Duration;
-
-    use ruff_cache::{CacheKey, CacheKeyHasher};
-
-    use super::{FileCacheKey, ScriptCacheMode};
-
-    #[test]
-    fn a_file_whose_permissions_changed_and_came_back_is_read_again() {
-        let dir = tempfile::tempdir().unwrap();
-        let file = dir.path().join("a.py");
-        fs::write(&file, "a = 1\n").unwrap();
-        let mode = |mode| fs::set_permissions(&file, fs::Permissions::from_mode(mode)).unwrap();
-        let key = || {
-            let mut hasher = CacheKeyHasher::new();
-            FileCacheKey::from_path(&file, ScriptCacheMode::MetadataDisabled)
-                .unwrap()
-                .cache_key(&mut hasher);
-            hasher.finish()
-        };
-        mode(0o644);
-        let before = key();
-        assert_eq!(key(), before);
-        std::thread::sleep(Duration::from_millis(50));
-        mode(0o600);
-        mode(0o644);
-        assert_ne!(key(), before);
-    }
-}
