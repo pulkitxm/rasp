@@ -167,7 +167,7 @@ pub fn write_element<'a>(t: &'a Tree<'a>, id: NodeId, f: &mut HtmlishFormatter<'
     });
 
     let line_after = format_with(|f| {
-        if keeps_glued_edge && t[last].glued_after() {
+        if (keeps_glued_edge || t.keeps_condition_content(last)) && t[last].glued_after() {
             return;
         }
         if closing_end_borrowed(t, id) {

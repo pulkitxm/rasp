@@ -296,3 +296,23 @@ fn a_wide_space_in_front_of_a_svelte_script_is_not_lost() {
         "<script></script>\n\n&#8232;\n",
     );
 }
+
+#[test]
+fn a_condition_at_the_end_of_an_element_gets_no_new_line() {
+    assert_formats(
+        "a.html",
+        "<v>a<!--[if IE]><b><![endif]--></v>\n",
+        "<v\n  >a<!--[if IE]><b><![endif]--></v>\n",
+    );
+}
+
+#[test]
+fn the_line_break_before_the_last_text_of_an_astro_page_stays() {
+    assert_formats("a.astro", "<b>x</b>\n.\n", "<b>x</b>\n.\n");
+    assert_formats(
+        "a.astro",
+        "<b>x</b>\n.\n<style></style>\n",
+        "<b>x</b>\n.\n<style></style>\n",
+    );
+    assert_formats("a.astro", "<b>x</b>\n.<i>y</i>\n", "<b>x</b>.<i>y</i>\n");
+}

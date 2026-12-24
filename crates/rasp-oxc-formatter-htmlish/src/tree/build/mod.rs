@@ -321,6 +321,7 @@ impl Builder<'_> {
                 t[last].glued_after()
                     && !jsx(Some(id))
                     && !t[last].ends_in_text_like
+                    && !t.keeps_condition_content(last)
                     && !t.lends_no_marker(last)
                     && lends_closing_end(last)
             }) && !item.pre_like

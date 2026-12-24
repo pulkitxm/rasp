@@ -250,6 +250,11 @@ fn node<'a>(t: &'a Tree<'a>, id: NodeId, s: &mut JsText<'a>, f: &mut HtmlishForm
             s.anchor(start(t, id));
             let syntax = &['{', '}', '<', '>'];
             let words = t.text(id).trim_ascii();
+            if words.contains("</*") {
+                f.context_mut().set_syntax_error(oxc_diagnostics::OxcDiagnostic::error(
+                    "Syntax error: a comment before the name of an end tag",
+                ));
+            }
             let raw = t.astro_element(t.parent(id)) == AstroElement::Component;
             let bracket = words.find('<').filter(|_| !raw).unwrap_or(0);
             let (before, from_bracket) = words.split_at(bracket);
@@ -393,7 +398,13 @@ fn list<'a>(
         } else {
             let to = start(t, child);
             let sensitive = t[child].leading_sensitive;
-            if glues_a_comment(t, prev, child) {
+            let ends_page = prev.is_some()
+                && t.is_text(child)
+                && std::iter::successors(t[child].next, |&next| t[next].next)
+                    .all(|next| t.tag(next) == "style")
+                && t[child].parent == Some(NodeId::DOCUMENT)
+                && t.line_breaks(at, to) > 0;
+            if ends_page || glues_a_comment(t, prev, child) {
                 s.mask(Span::new(at, to).slice(t.source()), WHITESPACE);
             } else {
                 gap(t, at, to, sensitive, s);

@@ -9,6 +9,7 @@ use oxc_formatter::{
     JsFormatOptions, JsRoot, JsxMarkup, MarkdownInJsTemplate, ProgramLayout, ProgramSemicolons,
     Source, SourceType,
 };
+use oxc_formatter_core::spec::parse_page_front_matter;
 use oxc_formatter_core::{
     DispatchRequest, DispatchResponse, EmbeddedError, EmbeddedIr, FormatContext, FormatDispatcher,
     FormatSession, Formatted, InputKind, Printed, SessionServices,
@@ -264,7 +265,18 @@ fn format_with(settings: &Arc<Settings>, language: Language, text: &str) -> Resu
             text,
             settings.htmlish_options(variant),
         )
-        .and_then(print),
+        .and_then(print)
+        .and_then(|page| {
+            let has_front_matter =
+                |text: &str| parse_page_front_matter(text.trim_start_matches('\u{feff}')).is_some();
+            let is_page = variant != HtmlishVariant::Astro;
+            if is_page && has_front_matter(&page) && !has_front_matter(text) {
+                return Err(OxcDiagnostic::error(
+                    "the text at the start would read as front matter",
+                ));
+            }
+            Ok(page)
+        }),
     };
     result.map_err(|error| anyhow!("{}", describe(&error, text)))
 }
