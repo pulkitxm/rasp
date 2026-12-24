@@ -1,0 +1,404 @@
+{
+ "category": "docs",
+ "language": "Vue",
+ "stars": 3245,
+ "group": 1,
+ "url": "https://github.com/vuejs/docs",
+ "commit": "f66b5825d64a722ea6abc6eaae9974aa09c0c109",
+ "name": "vuejs/docs",
+ "languages": {
+  "CSS": 18,
+  "HTML": 56,
+  "JavaScript": 110,
+  "JSON": 12,
+  "Markdown": 120,
+  "SVG": 33,
+  "Plain Text": 21,
+  "TOML": 1,
+  "TypeScript": 10,
+  "Vue": 41,
+  "YAML": 1
+ },
+ "code_lines": 14013,
+ "has_js": true,
+ "has_py": false,
+ "config_files": {
+  "prettier": [
+   ".prettierignore",
+   ".prettierrc"
+  ]
+ },
+ "commands": {
+  "check": {
+   "rasp": {
+    "exit": 0,
+    "status": "ok",
+    "probe_s": 0.052776040975004435,
+    "rss_mb": 17.78125,
+    "stderr": "",
+    "median_s": 0.0098811665,
+    "mean_s": 0.010061070799999999,
+    "stddev_s": 0.0005793443919931868,
+    "runs": 10,
+    "repeat": {
+     "exit": 0,
+     "status": "ok",
+     "probe_s": 0.016795667121186852,
+     "rss_mb": 16.265625,
+     "stderr": "",
+     "median_s": 0.0122442295,
+     "mean_s": 0.011966562699999999,
+     "stddev_s": 0.0014791222397076548,
+     "runs": 10,
+     "prime_s": 0.019425082951784134
+    }
+   }
+  },
+  "fmt": {
+   "rasp": {
+    "exit": 1,
+    "status": "ok",
+    "probe_s": 0.0948852498549968,
+    "rss_mb": 40.40625,
+    "stderr": "",
+    "stdout_tail": "would reformat src/guide/best-practices/accessibility.md  +10 -10\nwould reformat src/guide/best-practices/performance.md  +1 -3\nwould reformat src/guide/built-ins/keep-alive.md  +1 -0\nwould reformat src/guide/built-ins/transition.md  +5 -5\nwould reformat src/guide/components/async.md  +11 -10\nwould reformat src/guide/components/attrs.md  +1 -1\nwould reformat src/guide/components/events.md  +2 -2\nwould reformat src/guide/components/props.md  +2 -2\nwould reformat src/guide/components/provide-inject.md  +2 -6\nwould reformat src/guide/components/registration.md  +1 -3\nwould reformat src/guide/components/slots.md  +3 -3\nwould reformat src/guide/essentials/application.md  +3 -9\nwould reformat src/guide/essentials/computed.md  +5 -4\nwould reformat src/guide/essentials/forms.md  +3 -2\nwould reformat src/guide/essentials/list.md  +2 -4\nwould reformat src/guide/essentials/template-refs.md  +4 -10\nwould reformat src/guide/extras/render-function.md  +29 -32\nwould reformat src/guide/extras/rendering-mechanism.md  +1 -3\nwould reformat src/guide/extras/ways-of-using-vue.md  +1 -1\nwould reformat src/guide/extras/web-components.md  +2 -3\nwould reformat src/guide/quick-start.md  +5 -3\nwould reformat src/guide/reusability/custom-directives.md  +2 -6\nwould reformat src/guide/reusability/plugins.md  +1 -3\nwould reformat src/guide/scaling-up/routing.md  +4 -6\nwould reformat src/guide/scaling-up/testing.md  +1 -3\nwould reformat src/guide/scaling-up/tooling.md  +3 -3\nwould reformat src/guide/typescript/composition-api.md  +0 -1\nwould reformat src/partners/components/type.ts  +1 -1\nwould reformat src/style-guide/rules-recommended.md  +1 -1\nwould reformat src/style-guide/rules-strongly-recommended.md  +1 -1\nwould reformat src/tutorial/src/step-11/description.md  +0 -1\nwould reformat src/tutorial/src/step-3/App/template.html  +2 -1\nwould reformat src/tutorial/src/step-5/App/template.html  +1 -1\nwould reformat src/tutorial/src/step-5/_hint/App/template.html  +1 -1\nwould reformat src/tutorial/src/step-7/App/template.html  +1 -1\nwould reformat src/tutorial/src/step-8/App/template.html  +2 -2\nwould reformat src/tutorial/src/step-8/_hint/App/template.html  +2 -2\nwould reformat src/tutorial/tutorial.data.ts  +7 -3\n\u2717 97 files need formatting\nScanned 349 files in 41ms",
+    "stderr_tail": "",
+    "median_s": 0.043022750000000005,
+    "mean_s": 0.043405012300000004,
+    "stddev_s": 0.0021973455692931494,
+    "runs": 10,
+    "repeat": {
+     "exit": 1,
+     "status": "ok",
+     "probe_s": 0.04900308302603662,
+     "rss_mb": 38.921875,
+     "stderr": "",
+     "stdout_tail": "would reformat src/guide/best-practices/accessibility.md  +10 -10\nwould reformat src/guide/best-practices/performance.md  +1 -3\nwould reformat src/guide/built-ins/keep-alive.md  +1 -0\nwould reformat src/guide/built-ins/transition.md  +5 -5\nwould reformat src/guide/components/async.md  +11 -10\nwould reformat src/guide/components/attrs.md  +1 -1\nwould reformat src/guide/components/events.md  +2 -2\nwould reformat src/guide/components/props.md  +2 -2\nwould reformat src/guide/components/provide-inject.md  +2 -6\nwould reformat src/guide/components/registration.md  +1 -3\nwould reformat src/guide/components/slots.md  +3 -3\nwould reformat src/guide/essentials/application.md  +3 -9\nwould reformat src/guide/essentials/computed.md  +5 -4\nwould reformat src/guide/essentials/forms.md  +3 -2\nwould reformat src/guide/essentials/list.md  +2 -4\nwould reformat src/guide/essentials/template-refs.md  +4 -10\nwould reformat src/guide/extras/render-function.md  +29 -32\nwould reformat src/guide/extras/rendering-mechanism.md  +1 -3\nwould reformat src/guide/extras/ways-of-using-vue.md  +1 -1\nwould reformat src/guide/extras/web-components.md  +2 -3\nwould reformat src/guide/quick-start.md  +5 -3\nwould reformat src/guide/reusability/custom-directives.md  +2 -6\nwould reformat src/guide/reusability/plugins.md  +1 -3\nwould reformat src/guide/scaling-up/routing.md  +4 -6\nwould reformat src/guide/scaling-up/testing.md  +1 -3\nwould reformat src/guide/scaling-up/tooling.md  +3 -3\nwould reformat src/guide/typescript/composition-api.md  +0 -1\nwould reformat src/partners/components/type.ts  +1 -1\nwould reformat src/style-guide/rules-recommended.md  +1 -1\nwould reformat src/style-guide/rules-strongly-recommended.md  +1 -1\nwould reformat src/tutorial/src/step-11/description.md  +0 -1\nwould reformat src/tutorial/src/step-3/App/template.html  +2 -1\nwould reformat src/tutorial/src/step-5/App/template.html  +1 -1\nwould reformat src/tutorial/src/step-5/_hint/App/template.html  +1 -1\nwould reformat src/tutorial/src/step-7/App/template.html  +1 -1\nwould reformat src/tutorial/src/step-8/App/template.html  +2 -2\nwould reformat src/tutorial/src/step-8/_hint/App/template.html  +2 -2\nwould reformat src/tutorial/tutorial.data.ts  +7 -3\n\u2717 97 files need formatting\nScanned 349 files in 19ms",
+     "stderr_tail": "",
+     "median_s": 0.0404914165,
+     "mean_s": 0.0423648541,
+     "stddev_s": 0.0033405725399277644,
+     "runs": 10,
+     "prime_s": 0.05545475007966161
+    }
+   },
+   "prettier": {
+    "exit": 1,
+    "status": "ok",
+    "probe_s": 2.925396083854139,
+    "rss_mb": 295.53125,
+    "stderr": "rc/step-3/App/template.html\n[warn] src/tutorial/src/step-5/_hint/App/template.html\n[warn] src/tutorial/src/step-5/App/template.html\n[warn] src/tutorial/src/step-7/App/template.html\n[warn] src/tutorial/src/step-8/_hint/App/template.html\n[warn] src/tutorial/src/step-8/App/template.html\n[warn] src/tutorial/tutorial.data.ts\n[warn] Code style issues found in 97 files. Run Prettier with --write to fix.\n",
+    "stdout_tail": "Checking formatting...",
+    "stderr_tail": "[warn] src/glossary/index.md\n[warn] src/guide/best-practices/accessibility.md\n[warn] src/guide/best-practices/performance.md\n[warn] src/guide/built-ins/keep-alive.md\n[warn] src/guide/built-ins/transition.md\n[warn] src/guide/components/async.md\n[warn] src/guide/components/attrs.md\n[warn] src/guide/components/events.md\n[warn] src/guide/components/props.md\n[warn] src/guide/components/provide-inject.md\n[warn] src/guide/components/registration.md\n[warn] src/guide/components/slots.md\n[warn] src/guide/essentials/application.md\n[warn] src/guide/essentials/computed.md\n[warn] src/guide/essentials/forms.md\n[warn] src/guide/essentials/list.md\n[warn] src/guide/essentials/template-refs.md\n[warn] src/guide/extras/render-function.md\n[warn] src/guide/extras/rendering-mechanism.md\n[warn] src/guide/extras/ways-of-using-vue.md\n[warn] src/guide/extras/web-components.md\n[warn] src/guide/quick-start.md\n[warn] src/guide/reusability/custom-directives.md\n[warn] src/guide/reusability/plugins.md\n[warn] src/guide/scaling-up/routing.md\n[warn] src/guide/scaling-up/testing.md\n[warn] src/guide/scaling-up/tooling.md\n[warn] src/guide/typescript/composition-api.md\n[warn] src/partners/components/type.ts\n[warn] src/public/rom3.min.js\n[warn] src/style-guide/rules-recommended.md\n[warn] src/tutorial/src/step-11/description.md\n[warn] src/tutorial/src/step-3/App/template.html\n[warn] src/tutorial/src/step-5/_hint/App/template.html\n[warn] src/tutorial/src/step-5/App/template.html\n[warn] src/tutorial/src/step-7/App/template.html\n[warn] src/tutorial/src/step-8/_hint/App/template.html\n[warn] src/tutorial/src/step-8/App/template.html\n[warn] src/tutorial/tutorial.data.ts\n[warn] Code style issues found in 97 files. Run Prettier with --write to fix.",
+    "median_s": 2.003738334,
+    "mean_s": 1.9834043918,
+    "stddev_s": 0.1362576961272994,
+    "runs": 5
+   },
+   "biome": {
+    "exit": 1,
+    "status": "ok",
+    "probe_s": 0.27468254207633436,
+    "rss_mb": 53.9375,
+    "stderr": "+ \u2192 \u2192 }\n       28 \u2502 + \u2192 ]\n    29 29 \u2502   }\n    30 30 \u2502   \n  \n\nThe number of diagnostics exceeds the limit allowed. Use --max-diagnostics to increase it.\nDiagnostics not shown: 302.\nChecked 352 files in 46ms. No fixes applied.\nFound 322 errors.\nformat \u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\n\n  \u00d7 Some errors were emitted while running checks.\n  \n\n",
+    "stdout_tail": "",
+    "stderr_tail": "        2 \u2502 + \u2192 \"$schema\":\u00b7\"https://openapi.vercel.sh/vercel.json\",\n        3 \u2502 + \u2192 \"headers\":\u00b7[\n        4 \u2502 + \u2192 \u2192 {\n        5 \u2502 + \u2192 \u2192 \u2192 \"source\":\u00b7\"/assets/(.*)\",\n        6 \u2502 + \u2192 \u2192 \u2192 \"headers\":\u00b7[\n        7 \u2502 + \u2192 \u2192 \u2192 \u2192 {\n        8 \u2502 + \u2192 \u2192 \u2192 \u2192 \u2192 \"key\":\u00b7\"Cache-Control\",\n        9 \u2502 + \u2192 \u2192 \u2192 \u2192 \u2192 \"value\":\u00b7\"max-age=31536000,\u00b7immutable\"\n       10 \u2502 + \u2192 \u2192 \u2192 \u2192 }\n       11 \u2502 + \u2192 \u2192 \u2192 ]\n       12 \u2502 + \u2192 \u2192 },\n       13 \u2502 + \u2192 \u2192 {\n       14 \u2502 + \u2192 \u2192 \u2192 \"source\":\u00b7\"/(.*).png\",\n       15 \u2502 + \u2192 \u2192 \u2192 \"headers\":\u00b7[\n       16 \u2502 + \u2192 \u2192 \u2192 \u2192 {\n       17 \u2502 + \u2192 \u2192 \u2192 \u2192 \u2192 \"key\":\u00b7\"Cache-Control\",\n       18 \u2502 + \u2192 \u2192 \u2192 \u2192 \u2192 \"value\":\u00b7\"max-age=604800,\u00b7immutable\"\n       19 \u2502 + \u2192 \u2192 \u2192 \u2192 }\n       20 \u2502 + \u2192 \u2192 \u2192 ]\n       21 \u2502 + \u2192 \u2192 }\n       22 \u2502 + \u2192 ],\n       23 \u2502 + \u2192 \"rewrites\":\u00b7[\n       24 \u2502 + \u2192 \u2192 {\n       25 \u2502 + \u2192 \u2192 \u2192 \"source\":\u00b7\"/:path*\",\n       26 \u2502 + \u2192 \u2192 \u2192 \"destination\":\u00b7\"/:path*.html\"\n       27 \u2502 + \u2192 \u2192 }\n       28 \u2502 + \u2192 ]\n    29 29 \u2502   }\n    30 30 \u2502   \n  \n\nThe number of diagnostics exceeds the limit allowed. Use --max-diagnostics to increase it.\nDiagnostics not shown: 302.\nChecked 352 files in 46ms. No fixes applied.\nFound 322 errors.\nformat \u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\n\n  \u00d7 Some errors were emitted while running checks.\n  \n",
+    "median_s": 0.25739212450000004,
+    "mean_s": 0.25979012090000003,
+    "stddev_s": 0.04482622257128807,
+    "runs": 10
+   }
+  },
+  "lint": {
+   "rasp": {
+    "exit": 1,
+    "status": "ok",
+    "probe_s": 0.2654362500179559,
+    "rss_mb": 37.6875,
+    "stderr": "",
+    "stdout_tail": "         \u2502  > This page assumes you've already read the overview on [Using Vue with TypeScript](./overview).\n         \u2502                                                          ^\n\nsrc/guide/typescript/overview.md\n     206:3  error  File not found. Check if file exists and path is correct: src/guide/typescript/composition-api  links/missing-file\n         \u2502  - [TS with Composition API](./composition-api)\n         \u2502    ^\n     207:3  error  File not found. Check if file exists and path is correct: src/guide/typescript/options-api  links/missing-file\n         \u2502  - [TS with Options API](./options-api)\n         \u2502    ^\n\nsrc/public/service-worker.js\n      2:44  warn   Parameter 'e' is declared but never used. Unused parameters should start with a '_'.: Consider removing this parameter.  oxlint/eslint/no-unused-vars\n      6:45  warn   Parameter 'e' is declared but never used. Unused parameters should start with a '_'.: Consider removing this parameter.  oxlint/eslint/no-unused-vars\n\nsrc/style-guide/index.md\n      19:3  error  File not found. Check if file exists and path is correct: src/style-guide/rules-essential  links/missing-file\n         \u2502  - [See all priority A rules](./rules-essential)\n         \u2502    ^\n      25:3  error  File not found. Check if file exists and path is correct: src/style-guide/rules-strongly-recommended  links/missing-file\n         \u2502  - [See all priority B rules](./rules-strongly-recommended)\n         \u2502    ^\n      35:3  error  File not found. Check if file exists and path is correct: src/style-guide/rules-recommended  links/missing-file\n         \u2502  - [See all priority C rules](./rules-recommended)\n         \u2502    ^\n      41:3  error  File not found. Check if file exists and path is correct: src/style-guide/rules-use-with-caution  links/missing-file\n         \u2502  - [See all priority D rules](./rules-use-with-caution)\n         \u2502    ^\n\nsrc/tutorial/src/step-2/App/composition.js\n      1:10  warn   Identifier 'ref' is imported but never used.: Consider removing this import.  oxlint/eslint/no-unused-vars\n\nsrc/tutorial/src/step-7/App/composition.js\n     20:25  warn   Parameter 'todo' is declared but never used. Unused parameters should start with a '_'.: Consider removing this parameter.  oxlint/eslint/no-unused-vars\n\nsrc/tutorial/src/step-7/App/options.js\n     20:16  warn   Parameter 'todo' is declared but never used. Unused parameters should start with a '_'.: Consider removing this parameter.  oxlint/eslint/no-unused-vars\n\n\u2717 65 errors and 17 warnings in 40 files\nLinted 312 files in 253ms",
+    "stderr_tail": "",
+    "median_s": 0.1504896665,
+    "mean_s": 0.1585130959,
+    "stddev_s": 0.05740623245571266,
+    "runs": 10,
+    "repeat": {
+     "exit": 1,
+     "status": "ok",
+     "probe_s": 0.05247037508524954,
+     "rss_mb": 36.703125,
+     "stderr": "",
+     "stdout_tail": "         \u2502  > This page assumes you've already read the overview on [Using Vue with TypeScript](./overview).\n         \u2502                                                          ^\n\nsrc/guide/typescript/overview.md\n     206:3  error  File not found. Check if file exists and path is correct: src/guide/typescript/composition-api  links/missing-file\n         \u2502  - [TS with Composition API](./composition-api)\n         \u2502    ^\n     207:3  error  File not found. Check if file exists and path is correct: src/guide/typescript/options-api  links/missing-file\n         \u2502  - [TS with Options API](./options-api)\n         \u2502    ^\n\nsrc/public/service-worker.js\n      2:44  warn   Parameter 'e' is declared but never used. Unused parameters should start with a '_'.: Consider removing this parameter.  oxlint/eslint/no-unused-vars\n      6:45  warn   Parameter 'e' is declared but never used. Unused parameters should start with a '_'.: Consider removing this parameter.  oxlint/eslint/no-unused-vars\n\nsrc/style-guide/index.md\n      19:3  error  File not found. Check if file exists and path is correct: src/style-guide/rules-essential  links/missing-file\n         \u2502  - [See all priority A rules](./rules-essential)\n         \u2502    ^\n      25:3  error  File not found. Check if file exists and path is correct: src/style-guide/rules-strongly-recommended  links/missing-file\n         \u2502  - [See all priority B rules](./rules-strongly-recommended)\n         \u2502    ^\n      35:3  error  File not found. Check if file exists and path is correct: src/style-guide/rules-recommended  links/missing-file\n         \u2502  - [See all priority C rules](./rules-recommended)\n         \u2502    ^\n      41:3  error  File not found. Check if file exists and path is correct: src/style-guide/rules-use-with-caution  links/missing-file\n         \u2502  - [See all priority D rules](./rules-use-with-caution)\n         \u2502    ^\n\nsrc/tutorial/src/step-2/App/composition.js\n      1:10  warn   Identifier 'ref' is imported but never used.: Consider removing this import.  oxlint/eslint/no-unused-vars\n\nsrc/tutorial/src/step-7/App/composition.js\n     20:25  warn   Parameter 'todo' is declared but never used. Unused parameters should start with a '_'.: Consider removing this parameter.  oxlint/eslint/no-unused-vars\n\nsrc/tutorial/src/step-7/App/options.js\n     20:16  warn   Parameter 'todo' is declared but never used. Unused parameters should start with a '_'.: Consider removing this parameter.  oxlint/eslint/no-unused-vars\n\n\u2717 65 errors and 17 warnings in 40 files\nLinted 312 files in 41ms",
+     "stderr_tail": "",
+     "median_s": 0.048539771,
+     "mean_s": 0.0487239042,
+     "stddev_s": 0.004121723909095611,
+     "runs": 10,
+     "prime_s": 0.1655105829704553
+    }
+   },
+   "eslint": {
+    "exit": 1,
+    "status": "ok",
+    "probe_s": 0.8524398331064731,
+    "rss_mb": 246.65625,
+    "stderr": "",
+    "stdout_tail": "  7:39  error  'i' is defined but never used  @typescript-eslint/no-unused-vars\n  8:41  error  'i' is defined but never used  @typescript-eslint/no-unused-vars\n\n$RASP_EVAL_CACHE/repos/vuejs__docs/src/guide/reusability/mouse.js\n  12:19  error  'window' is not defined  no-undef\n  13:21  error  'window' is not defined  no-undef\n\n$RASP_EVAL_CACHE/repos/vuejs__docs/src/public/service-worker.js\n   2:1   error  'self' is not defined          no-undef\n   2:44  error  'e' is defined but never used  @typescript-eslint/no-unused-vars\n   3:3   error  'self' is not defined          no-undef\n   6:1   error  'self' is not defined          no-undef\n   6:45  error  'e' is defined but never used  @typescript-eslint/no-unused-vars\n   7:3   error  'self' is not defined          no-undef\n  10:14  error  'self' is not defined          no-undef\n\n$RASP_EVAL_CACHE/repos/vuejs__docs/src/tutorial/src/step-10/App/composition.js\n  10:25  error  'fetch' is not defined  no-undef\n\n$RASP_EVAL_CACHE/repos/vuejs__docs/src/tutorial/src/step-10/App/options.js\n  11:25  error  'fetch' is not defined  no-undef\n\n$RASP_EVAL_CACHE/repos/vuejs__docs/src/tutorial/src/step-10/_hint/App/composition.js\n  10:25  error  'fetch' is not defined  no-undef\n\n$RASP_EVAL_CACHE/repos/vuejs__docs/src/tutorial/src/step-10/_hint/App/options.js\n  11:25  error  'fetch' is not defined  no-undef\n\n$RASP_EVAL_CACHE/repos/vuejs__docs/src/tutorial/src/step-2/App/composition.js\n  1:10  error  'ref' is defined but never used  @typescript-eslint/no-unused-vars\n\n$RASP_EVAL_CACHE/repos/vuejs__docs/src/tutorial/src/step-7/App/composition.js\n  12:13  error  The value assigned to 'id' is not used in subsequent statements  no-useless-assignment\n  20:25  error  'todo' is defined but never used                                 @typescript-eslint/no-unused-vars\n\n$RASP_EVAL_CACHE/repos/vuejs__docs/src/tutorial/src/step-7/App/options.js\n  20:16  error  'todo' is defined but never used  @typescript-eslint/no-unused-vars\n\n\u2716 54 problems (54 errors, 0 warnings)\n",
+    "stderr_tail": "",
+    "median_s": 0.48323404200000003,
+    "mean_s": 0.49156045840000007,
+    "stddev_s": 0.04057523790315928,
+    "runs": 5
+   },
+   "oxlint": {
+    "exit": 0,
+    "status": "ok",
+    "probe_s": 0.13490291591733694,
+    "rss_mb": 65.234375,
+    "stderr": "",
+    "median_s": 0.08524737500000001,
+    "mean_s": 0.08335236260000001,
+    "stddev_s": 0.003657436000920718,
+    "runs": 10
+   }
+  },
+  "spell": {
+   "rasp": {
+    "exit": 1,
+    "status": "ok",
+    "probe_s": 0.090036166831851,
+    "rss_mb": 28.84375,
+    "stderr": "",
+    "stdout_tail": "src/about/team/members-core.json\n    545:29  error  `Ser` should be `Set` (fixable)  typos\n         \u2502  \"name\": \"Vincent Ngai \u2022 SerKo\",\n         \u2502                          ^^^\n\n\u2717 1 error and 0 warnings in 1 file \u00b7 1 fixable with --fix\nChecked 468 files in 74ms",
+    "stderr_tail": "",
+    "median_s": 0.043287625,
+    "mean_s": 0.0431764084,
+    "stddev_s": 0.0018079249550307492,
+    "runs": 10,
+    "repeat": {
+     "exit": 1,
+     "status": "ok",
+     "probe_s": 0.02566308295354247,
+     "rss_mb": 24.703125,
+     "stderr": "",
+     "stdout_tail": "src/about/team/members-core.json\n    545:29  error  `Ser` should be `Set` (fixable)  typos\n         \u2502  \"name\": \"Vincent Ngai \u2022 SerKo\",\n         \u2502                          ^^^\n\n\u2717 1 error and 0 warnings in 1 file \u00b7 1 fixable with --fix\nChecked 468 files in 13ms",
+     "stderr_tail": "",
+     "median_s": 0.0196143125,
+     "mean_s": 0.0201632583,
+     "stddev_s": 0.0017547578747677895,
+     "runs": 10,
+     "prime_s": 0.05046116607263684
+    }
+   },
+   "typos": {
+    "exit": 2,
+    "status": "ok",
+    "probe_s": 0.52573670912534,
+    "rss_mb": 21.75,
+    "stderr": "",
+    "stdout_tail": "error: `Ser` should be `Set`\n    \u256d\u25b8 ./src/about/team/members-core.json:545:29\n    \u2502\n545 \u2502     \"name\": \"Vincent Ngai \u2022 SerKo\",\n    \u2570\u2574                            \u2501\u2501\u2501",
+    "stderr_tail": "",
+    "median_s": 0.052251000000000006,
+    "mean_s": 0.062287750200000006,
+    "stddev_s": 0.022415142142109025,
+    "runs": 5
+   }
+  },
+  "grep": {
+   "rasp": {
+    "exit": 0,
+    "status": "ok",
+    "probe_s": 0.06131312483921647,
+    "rss_mb": 14.796875,
+    "stderr": "",
+    "median_s": 0.034728083,
+    "mean_s": 0.0336692208,
+    "stddev_s": 0.006485888699827116,
+    "runs": 10
+   },
+   "rg": {
+    "exit": 0,
+    "status": "ok",
+    "probe_s": 0.049904000014066696,
+    "rss_mb": 6.96875,
+    "stderr": "",
+    "median_s": 0.0277891875,
+    "mean_s": 0.0352597542,
+    "stddev_s": 0.018697111983211324,
+    "runs": 10
+   }
+  },
+  "files": {
+   "rasp": {
+    "exit": 0,
+    "status": "ok",
+    "probe_s": 0.03708220808766782,
+    "rss_mb": 16.4375,
+    "stderr": "",
+    "median_s": 0.025670895500000002,
+    "mean_s": 0.027737954099999997,
+    "stddev_s": 0.009874606133690853,
+    "runs": 10
+   },
+   "fd": {
+    "exit": 0,
+    "status": "ok",
+    "probe_s": 0.04365320783108473,
+    "rss_mb": 9.546875,
+    "stderr": "",
+    "median_s": 0.028093104,
+    "mean_s": 0.028869579,
+    "stddev_s": 0.008804639652205926,
+    "runs": 10
+   }
+  },
+  "loc": {
+   "rasp": {
+    "exit": 0,
+    "status": "ok",
+    "probe_s": 0.05405937507748604,
+    "rss_mb": 20.4375,
+    "stderr": "",
+    "median_s": 0.0311015,
+    "mean_s": 0.0328243875,
+    "stddev_s": 0.005558044816717742,
+    "runs": 10
+   },
+   "tokei": {
+    "exit": 0,
+    "status": "ok",
+    "probe_s": 0.059331333031877875,
+    "rss_mb": 8.0,
+    "stderr": "",
+    "median_s": 0.028742479,
+    "mean_s": 0.04044768330000001,
+    "stddev_s": 0.030035347927844937,
+    "runs": 10
+   }
+  },
+  "fmt-prettier": {
+   "rasp": {
+    "exit": 1,
+    "status": "ok",
+    "probe_s": 0.2018442500848323,
+    "rss_mb": 37.25,
+    "stderr": "",
+    "stdout_tail": "would reformat src/guide/best-practices/accessibility.md  +10 -10\nwould reformat src/guide/best-practices/performance.md  +1 -3\nwould reformat src/guide/built-ins/keep-alive.md  +1 -0\nwould reformat src/guide/built-ins/transition.md  +5 -5\nwould reformat src/guide/components/async.md  +11 -10\nwould reformat src/guide/components/attrs.md  +1 -1\nwould reformat src/guide/components/events.md  +2 -2\nwould reformat src/guide/components/props.md  +2 -2\nwould reformat src/guide/components/provide-inject.md  +2 -6\nwould reformat src/guide/components/registration.md  +1 -3\nwould reformat src/guide/components/slots.md  +3 -3\nwould reformat src/guide/essentials/application.md  +3 -9\nwould reformat src/guide/essentials/computed.md  +5 -4\nwould reformat src/guide/essentials/forms.md  +3 -2\nwould reformat src/guide/essentials/list.md  +2 -4\nwould reformat src/guide/essentials/template-refs.md  +4 -10\nwould reformat src/guide/extras/render-function.md  +29 -32\nwould reformat src/guide/extras/rendering-mechanism.md  +1 -3\nwould reformat src/guide/extras/ways-of-using-vue.md  +1 -1\nwould reformat src/guide/extras/web-components.md  +2 -3\nwould reformat src/guide/quick-start.md  +5 -3\nwould reformat src/guide/reusability/custom-directives.md  +2 -6\nwould reformat src/guide/reusability/plugins.md  +1 -3\nwould reformat src/guide/scaling-up/routing.md  +4 -6\nwould reformat src/guide/scaling-up/testing.md  +1 -3\nwould reformat src/guide/scaling-up/tooling.md  +3 -3\nwould reformat src/guide/typescript/composition-api.md  +0 -1\nwould reformat src/partners/components/type.ts  +1 -1\nwould reformat src/style-guide/rules-recommended.md  +1 -1\nwould reformat src/style-guide/rules-strongly-recommended.md  +1 -1\nwould reformat src/tutorial/src/step-11/description.md  +0 -1\nwould reformat src/tutorial/src/step-3/App/template.html  +2 -1\nwould reformat src/tutorial/src/step-5/App/template.html  +1 -1\nwould reformat src/tutorial/src/step-5/_hint/App/template.html  +1 -1\nwould reformat src/tutorial/src/step-7/App/template.html  +1 -1\nwould reformat src/tutorial/src/step-8/App/template.html  +2 -2\nwould reformat src/tutorial/src/step-8/_hint/App/template.html  +2 -2\nwould reformat src/tutorial/tutorial.data.ts  +7 -3\n\u2717 96 files need formatting\nScanned 348 files in 96ms",
+    "stderr_tail": "",
+    "median_s": 0.146654896,
+    "mean_s": 0.14020721669999997,
+    "stddev_s": 0.034227580753470245,
+    "runs": 10
+   },
+   "prettier": {
+    "exit": 1,
+    "status": "ok",
+    "probe_s": 3.024846542160958,
+    "rss_mb": 299.296875,
+    "stderr": "rc/step-3/App/template.html\n[warn] src/tutorial/src/step-5/App/template.html\n[warn] src/tutorial/src/step-5/_hint/App/template.html\n[warn] src/tutorial/src/step-7/App/template.html\n[warn] src/tutorial/src/step-8/App/template.html\n[warn] src/tutorial/src/step-8/_hint/App/template.html\n[warn] src/tutorial/tutorial.data.ts\n[warn] Code style issues found in 96 files. Run Prettier with --write to fix.\n",
+    "stdout_tail": "Checking formatting...",
+    "stderr_tail": "[warn] src/glossary/index.md\n[warn] src/guide/best-practices/accessibility.md\n[warn] src/guide/best-practices/performance.md\n[warn] src/guide/built-ins/keep-alive.md\n[warn] src/guide/built-ins/transition.md\n[warn] src/guide/components/async.md\n[warn] src/guide/components/attrs.md\n[warn] src/guide/components/events.md\n[warn] src/guide/components/props.md\n[warn] src/guide/components/provide-inject.md\n[warn] src/guide/components/registration.md\n[warn] src/guide/components/slots.md\n[warn] src/guide/essentials/application.md\n[warn] src/guide/essentials/computed.md\n[warn] src/guide/essentials/forms.md\n[warn] src/guide/essentials/list.md\n[warn] src/guide/essentials/template-refs.md\n[warn] src/guide/extras/render-function.md\n[warn] src/guide/extras/rendering-mechanism.md\n[warn] src/guide/extras/ways-of-using-vue.md\n[warn] src/guide/extras/web-components.md\n[warn] src/guide/quick-start.md\n[warn] src/guide/reusability/custom-directives.md\n[warn] src/guide/reusability/plugins.md\n[warn] src/guide/scaling-up/routing.md\n[warn] src/guide/scaling-up/testing.md\n[warn] src/guide/scaling-up/tooling.md\n[warn] src/guide/typescript/composition-api.md\n[warn] src/partners/components/type.ts\n[warn] src/public/rom3.min.js\n[warn] src/style-guide/rules-recommended.md\n[warn] src/tutorial/src/step-11/description.md\n[warn] src/tutorial/src/step-3/App/template.html\n[warn] src/tutorial/src/step-5/App/template.html\n[warn] src/tutorial/src/step-5/_hint/App/template.html\n[warn] src/tutorial/src/step-7/App/template.html\n[warn] src/tutorial/src/step-8/App/template.html\n[warn] src/tutorial/src/step-8/_hint/App/template.html\n[warn] src/tutorial/tutorial.data.ts\n[warn] Code style issues found in 96 files. Run Prettier with --write to fix.",
+    "median_s": 2.402917583,
+    "mean_s": 2.3827864749999996,
+    "stddev_s": 0.17919889905772432,
+    "runs": 5
+   }
+  },
+  "fmt-biome": {
+   "rasp": {
+    "exit": 1,
+    "status": "ok",
+    "probe_s": 0.07944408291950822,
+    "rss_mb": 37.359375,
+    "stderr": "",
+    "stdout_tail": "would reformat src/examples/src/form-bindings/App/options.js  +1 -1\nwould reformat src/examples/src/handling-input/App/style.css  +3 -2\nwould reformat src/examples/src/hello-world/App/options.js  +1 -1\nwould reformat src/examples/src/timer/App/style.css  +1 -1\nwould reformat src/examples/src/tree/App/style.css  +1 -1\nwould reformat src/glossary/index.md  +78 -51\nwould reformat src/guide/best-practices/accessibility.md  +10 -10\nwould reformat src/guide/best-practices/performance.md  +1 -3\nwould reformat src/guide/built-ins/keep-alive.md  +1 -0\nwould reformat src/guide/built-ins/transition.md  +5 -5\nwould reformat src/guide/components/async.md  +11 -10\nwould reformat src/guide/components/attrs.md  +1 -1\nwould reformat src/guide/components/events.md  +2 -2\nwould reformat src/guide/components/props.md  +2 -2\nwould reformat src/guide/components/provide-inject.md  +2 -6\nwould reformat src/guide/components/registration.md  +1 -3\nwould reformat src/guide/components/slots.md  +3 -3\nwould reformat src/guide/essentials/application.md  +3 -9\nwould reformat src/guide/essentials/computed.md  +5 -4\nwould reformat src/guide/essentials/forms.md  +3 -2\nwould reformat src/guide/essentials/list.md  +2 -4\nwould reformat src/guide/essentials/template-refs.md  +4 -10\nwould reformat src/guide/extras/render-function.md  +29 -32\nwould reformat src/guide/extras/rendering-mechanism.md  +1 -3\nwould reformat src/guide/extras/ways-of-using-vue.md  +1 -1\nwould reformat src/guide/extras/web-components.md  +2 -3\nwould reformat src/guide/quick-start.md  +5 -3\nwould reformat src/guide/reusability/custom-directives.md  +2 -6\nwould reformat src/guide/reusability/plugins.md  +1 -3\nwould reformat src/guide/scaling-up/routing.md  +4 -6\nwould reformat src/guide/scaling-up/testing.md  +1 -3\nwould reformat src/guide/scaling-up/tooling.md  +3 -3\nwould reformat src/guide/typescript/composition-api.md  +0 -1\nwould reformat src/partners/components/type.ts  +1 -1\nwould reformat src/style-guide/rules-recommended.md  +1 -1\nwould reformat src/style-guide/rules-strongly-recommended.md  +1 -1\nwould reformat src/tutorial/src/step-11/description.md  +0 -1\nwould reformat src/tutorial/tutorial.data.ts  +7 -3\n\u2717 73 files need formatting\nScanned 291 files in 19ms",
+    "stderr_tail": "",
+    "median_s": 0.0700312295,
+    "mean_s": 0.07485620420000001,
+    "stddev_s": 0.02118271397547088,
+    "runs": 10
+   },
+   "biome": {
+    "exit": 1,
+    "status": "ok",
+    "probe_s": 0.558665833203122,
+    "rss_mb": 53.9375,
+    "stderr": "+ \u2192 \u2192 }\n       28 \u2502 + \u2192 ]\n    29 29 \u2502   }\n    30 30 \u2502   \n  \n\nThe number of diagnostics exceeds the limit allowed. Use --max-diagnostics to increase it.\nDiagnostics not shown: 302.\nChecked 352 files in 99ms. No fixes applied.\nFound 322 errors.\nformat \u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\n\n  \u00d7 Some errors were emitted while running checks.\n  \n\n",
+    "stdout_tail": "",
+    "stderr_tail": "        2 \u2502 + \u2192 \"$schema\":\u00b7\"https://openapi.vercel.sh/vercel.json\",\n        3 \u2502 + \u2192 \"headers\":\u00b7[\n        4 \u2502 + \u2192 \u2192 {\n        5 \u2502 + \u2192 \u2192 \u2192 \"source\":\u00b7\"/assets/(.*)\",\n        6 \u2502 + \u2192 \u2192 \u2192 \"headers\":\u00b7[\n        7 \u2502 + \u2192 \u2192 \u2192 \u2192 {\n        8 \u2502 + \u2192 \u2192 \u2192 \u2192 \u2192 \"key\":\u00b7\"Cache-Control\",\n        9 \u2502 + \u2192 \u2192 \u2192 \u2192 \u2192 \"value\":\u00b7\"max-age=31536000,\u00b7immutable\"\n       10 \u2502 + \u2192 \u2192 \u2192 \u2192 }\n       11 \u2502 + \u2192 \u2192 \u2192 ]\n       12 \u2502 + \u2192 \u2192 },\n       13 \u2502 + \u2192 \u2192 {\n       14 \u2502 + \u2192 \u2192 \u2192 \"source\":\u00b7\"/(.*).png\",\n       15 \u2502 + \u2192 \u2192 \u2192 \"headers\":\u00b7[\n       16 \u2502 + \u2192 \u2192 \u2192 \u2192 {\n       17 \u2502 + \u2192 \u2192 \u2192 \u2192 \u2192 \"key\":\u00b7\"Cache-Control\",\n       18 \u2502 + \u2192 \u2192 \u2192 \u2192 \u2192 \"value\":\u00b7\"max-age=604800,\u00b7immutable\"\n       19 \u2502 + \u2192 \u2192 \u2192 \u2192 }\n       20 \u2502 + \u2192 \u2192 \u2192 ]\n       21 \u2502 + \u2192 \u2192 }\n       22 \u2502 + \u2192 ],\n       23 \u2502 + \u2192 \"rewrites\":\u00b7[\n       24 \u2502 + \u2192 \u2192 {\n       25 \u2502 + \u2192 \u2192 \u2192 \"source\":\u00b7\"/:path*\",\n       26 \u2502 + \u2192 \u2192 \u2192 \"destination\":\u00b7\"/:path*.html\"\n       27 \u2502 + \u2192 \u2192 }\n       28 \u2502 + \u2192 ]\n    29 29 \u2502   }\n    30 30 \u2502   \n  \n\nThe number of diagnostics exceeds the limit allowed. Use --max-diagnostics to increase it.\nDiagnostics not shown: 302.\nChecked 352 files in 99ms. No fixes applied.\nFound 322 errors.\nformat \u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\n\n  \u00d7 Some errors were emitted while running checks.\n  \n",
+    "median_s": 0.25698408300000003,
+    "mean_s": 0.2575614334,
+    "stddev_s": 0.0271689680751473,
+    "runs": 5
+   }
+  },
+  "lint-eslint": {
+   "rasp": {
+    "exit": 0,
+    "status": "ok",
+    "probe_s": 0.06316354195587337,
+    "rss_mb": 29.71875,
+    "stderr": "",
+    "median_s": 0.0392119165,
+    "mean_s": 0.04262516250000001,
+    "stddev_s": 0.007819400361930264,
+    "runs": 10
+   },
+   "eslint": {
+    "exit": 1,
+    "status": "ok",
+    "probe_s": 1.0415973749477416,
+    "rss_mb": 244.078125,
+    "stderr": "",
+    "stdout_tail": "  7:39  error  'i' is defined but never used  @typescript-eslint/no-unused-vars\n  8:41  error  'i' is defined but never used  @typescript-eslint/no-unused-vars\n\n$RASP_EVAL_CACHE/repos/vuejs__docs/src/guide/reusability/mouse.js\n  12:19  error  'window' is not defined  no-undef\n  13:21  error  'window' is not defined  no-undef\n\n$RASP_EVAL_CACHE/repos/vuejs__docs/src/public/service-worker.js\n   2:1   error  'self' is not defined          no-undef\n   2:44  error  'e' is defined but never used  @typescript-eslint/no-unused-vars\n   3:3   error  'self' is not defined          no-undef\n   6:1   error  'self' is not defined          no-undef\n   6:45  error  'e' is defined but never used  @typescript-eslint/no-unused-vars\n   7:3   error  'self' is not defined          no-undef\n  10:14  error  'self' is not defined          no-undef\n\n$RASP_EVAL_CACHE/repos/vuejs__docs/src/tutorial/src/step-10/App/composition.js\n  10:25  error  'fetch' is not defined  no-undef\n\n$RASP_EVAL_CACHE/repos/vuejs__docs/src/tutorial/src/step-10/App/options.js\n  11:25  error  'fetch' is not defined  no-undef\n\n$RASP_EVAL_CACHE/repos/vuejs__docs/src/tutorial/src/step-10/_hint/App/composition.js\n  10:25  error  'fetch' is not defined  no-undef\n\n$RASP_EVAL_CACHE/repos/vuejs__docs/src/tutorial/src/step-10/_hint/App/options.js\n  11:25  error  'fetch' is not defined  no-undef\n\n$RASP_EVAL_CACHE/repos/vuejs__docs/src/tutorial/src/step-2/App/composition.js\n  1:10  error  'ref' is defined but never used  @typescript-eslint/no-unused-vars\n\n$RASP_EVAL_CACHE/repos/vuejs__docs/src/tutorial/src/step-7/App/composition.js\n  12:13  error  The value assigned to 'id' is not used in subsequent statements  no-useless-assignment\n  20:25  error  'todo' is defined but never used                                 @typescript-eslint/no-unused-vars\n\n$RASP_EVAL_CACHE/repos/vuejs__docs/src/tutorial/src/step-7/App/options.js\n  20:16  error  'todo' is defined but never used  @typescript-eslint/no-unused-vars\n\n\u2716 54 problems (54 errors, 0 warnings)\n",
+    "stderr_tail": "",
+    "median_s": 0.4789335,
+    "mean_s": 0.5025523084000001,
+    "stddev_s": 0.04478161700630907,
+    "runs": 5
+   }
+  },
+  "lint-oxlint": {
+   "rasp": {
+    "exit": 0,
+    "status": "ok",
+    "probe_s": 0.04346095910295844,
+    "rss_mb": 30.203125,
+    "stderr": "",
+    "median_s": 0.035542937499999996,
+    "mean_s": 0.0367332415,
+    "stddev_s": 0.004040783285467208,
+    "runs": 10
+   },
+   "oxlint": {
+    "exit": 0,
+    "status": "ok",
+    "probe_s": 0.1463434170000255,
+    "rss_mb": 65.0625,
+    "stderr": "",
+    "median_s": 0.08640910400000001,
+    "mean_s": 0.08665886680000001,
+    "stddev_s": 0.0036984914260340092,
+    "runs": 10
+   }
+  }
+ },
+ "file_lists": {
+  "fmt-prettier": {
+   "files": 349,
+   "source": "the files `prettier --check .` checks: every file outside node_modules, .gitignore and .prettierignore that prettier infers a parser for, listed with prettier's own `getFileInfo`"
+  },
+  "fmt-biome": {
+   "files": 352,
+   "source": "the files `biome format .` processes, from its `--verbose` list"
+  },
+  "lint-eslint": {
+   "files": 128,
+   "source": "the files ESLint lints with the benchmark config, listed with ESLint's own `calculateConfigForFile`"
+  },
+  "lint-oxlint": {
+   "files": 188,
+   "source": "the files `oxlint .` lints, from `oxlint --debug=files`"
+  }
+ }
+}
