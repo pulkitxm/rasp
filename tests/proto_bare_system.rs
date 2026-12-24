@@ -7,7 +7,13 @@ use std::process::{Command, Output};
 const BUF: &str = r#"#!/bin/sh
 case "$1" in
   -u) echo different; exit 1 ;;
-  format) diff -u a b > /dev/null; [ $? = 1 ] || exit 1; printf 'syntax = "proto3";\n' ;;
+  format)
+    diff -u a b > /dev/null; [ $? = 1 ] || exit 1
+    if [ "$2" = --write ]; then
+      for file in *.proto; do printf 'syntax = "proto3";\n' > "$file"; done
+    else
+      printf 'syntax = "proto3";\n'
+    fi ;;
   lint) mkdir -p "${BUF_CACHE_DIR:-${XDG_CACHE_HOME:-$HOME/.cache}/buf}/v3" ;;
 esac
 "#;
@@ -52,6 +58,24 @@ fn proto_files_are_formatted_without_a_diff_program() {
     let formatted = std::fs::read_to_string(dir.path().join("project/a.proto"))
         .unwrap_or_else(|error| panic!("{error}"));
     assert_eq!(formatted, "syntax = \"proto3\";\n");
+}
+
+#[test]
+fn many_proto_files_are_formatted_together_without_a_diff_program() {
+    let dir = tempfile::tempdir().unwrap_or_else(|error| panic!("{error}"));
+    let project = dir.path().join("project");
+    std::fs::create_dir_all(&project).unwrap_or_else(|error| panic!("{error}"));
+    for name in ["b.proto", "c.proto"] {
+        std::fs::write(project.join(name), "syntax  =  \"proto3\";\n")
+            .unwrap_or_else(|error| panic!("{error}"));
+    }
+    let output = rasp(dir.path(), "/nonexistent", &["fmt", "."]);
+    assert!(output.status.success(), "{}", text(&output));
+    for name in ["a.proto", "b.proto", "c.proto"] {
+        let formatted =
+            std::fs::read_to_string(project.join(name)).unwrap_or_else(|error| panic!("{error}"));
+        assert_eq!(formatted, "syntax = \"proto3\";\n", "{name}");
+    }
 }
 
 #[test]

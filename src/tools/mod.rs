@@ -964,14 +964,22 @@ fn write_fixes(
             .append(&mut item.fixes);
     }
     let writers = crate::write::writers();
+    let mut unsaved = Vec::new();
     let mut counts: HashMap<PathBuf, usize> = HashMap::new();
     for (path, fixes) in edits.into_iter().filter(|(_, f)| !f.is_empty()) {
         let absolute = root.join(&path);
-        let Ok(text) = std::fs::read_to_string(&absolute) else {
-            continue;
+        let text = match std::fs::read_to_string(&absolute) {
+            Err(error) => {
+                if error.kind() != std::io::ErrorKind::InvalidData {
+                    unsaved.push((absolute, error));
+                }
+                continue;
+            }
+            Ok(text) => text,
         };
         let now = XxHash3_128::oneshot(text.as_bytes());
         if before.get(&absolute).is_some_and(|digest| *digest != now) {
+            unsaved.push((absolute, crate::write::changed()));
             continue;
         }
         let count = fixes.len();
@@ -982,10 +990,12 @@ fn write_fixes(
             _ = counts.insert(absolute, count);
         }
     }
-    for failed in writers.finish() {
-        _ = counts.remove(&failed.path);
-        let unsaved = engine::Unsaved::new(&failed.path, failed.error);
-        unfixed.extend(linter(&failed.path).map(|tool| (tool, unsaved.into())));
+    let failed = writers.finish().into_iter();
+    unsaved.extend(failed.map(|failed| (failed.path, failed.error)));
+    for (path, error) in unsaved {
+        _ = counts.remove(&path);
+        let unsaved = engine::Unsaved::new(&path, error);
+        unfixed.extend(linter(&path).map(|tool| (tool, unsaved.into())));
     }
     outcome.files_fixed += counts.len();
     outcome.fixes_applied += counts.values().sum::<usize>();
@@ -1008,7 +1018,7 @@ fn run_fixers(
         #[cfg(feature = "sql")]
         (Linter::Sqruff, &sql::fix),
         (Linter::Clippy, &|root, files| {
-            rust::fix(root, files, online).into()
+            rust::fix(root, files, online)
         }),
         (Linter::Swiftlint, &|root, files| {
             swift::fix(root, files).into()

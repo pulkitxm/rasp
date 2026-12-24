@@ -289,6 +289,7 @@ pub(crate) fn run(args: &DeadcodeArgs) -> Result<ExitCode> {
                         only_dependencies: args.dependencies,
                         only_exports: args.exports,
                         only_files: args.files,
+                        remove_files: args.fix && args.allow_remove_files,
                     };
                     let analysis = js::analyze(&root, &options)?;
                     for note in &analysis.unread {
@@ -308,6 +309,9 @@ pub(crate) fn run(args: &DeadcodeArgs) -> Result<ExitCode> {
                             "rasp deadcode: removed {} exports, {} dependencies and {} files",
                             applied.exports, applied.dependencies, applied.files
                         )?;
+                        if !applied.left.is_empty() {
+                            anyhow::bail!("cannot remove {}", applied.left.join(", "));
+                        }
                         if applied.kept > 0 {
                             writeln!(
                                 err,

@@ -339,11 +339,11 @@ pub(crate) fn lint_path(
                         flags::FixMode::Apply => {
                             let mut fixed = Vec::new();
                             transformed.write(&mut fixed)?;
-                            rasp_write::update(
-                                path,
-                                crate::unchanged::text(&source_kind, notebook.as_deref()),
-                                fixed,
-                            )?;
+                            let read = crate::unchanged::text(&source_kind, notebook.as_deref());
+                            if source_kind.as_ipy_notebook().is_some() {
+                                fixed = crate::notebook::in_order(read, fixed);
+                            }
+                            rasp_write::update(path, read, fixed)?;
                         }
                         flags::FixMode::Diff => {
                             write!(

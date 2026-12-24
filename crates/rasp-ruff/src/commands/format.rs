@@ -313,12 +313,13 @@ pub(crate) fn format_path(
                 formatted
                     .write(&mut text)
                     .map_err(|err| FormatCommandError::Write(Some(path.to_path_buf()), err))?;
-                rasp_write::update(
-                    path,
-                    crate::unchanged::text(&unformatted, notebook.as_deref()),
-                    text,
-                )
-                .map_err(|err| FormatCommandError::Write(Some(path.to_path_buf()), err.into()))?;
+                let read = crate::unchanged::text(&unformatted, notebook.as_deref());
+                if unformatted.as_ipy_notebook().is_some() {
+                    text = crate::notebook::in_order(read, text);
+                }
+                rasp_write::update(path, read, text).map_err(|err| {
+                    FormatCommandError::Write(Some(path.to_path_buf()), err.into())
+                })?;
 
                 // Formatting can change script metadata or turn `#/// script` into a valid
                 // opening marker. The rewritten file may now use different settings.

@@ -12,6 +12,7 @@ use serde::Deserialize;
 use super::lint_cache::Linted;
 use super::managed::{Archive, Asset, Tool};
 use super::{FileFailure, Found};
+use crate::child::Limits;
 use crate::diagnostic::Severity;
 
 pub(crate) static BUF: Tool = Tool {
@@ -61,12 +62,7 @@ pub(crate) fn is_proto(name: &str) -> bool {
     name.rsplit_once('.').is_some_and(|(_, ext)| ext == "proto")
 }
 
-fn run(
-    args: &[String],
-    stdin: Option<&str>,
-    dir: Option<&Path>,
-    limits: crate::child::Limits,
-) -> Result<Output> {
+fn run(args: &[String], stdin: Option<&str>, dir: Option<&Path>, limits: Limits) -> Result<Output> {
     static PATH: OnceLock<Option<OsString>> = OnceLock::new();
     let binary = BUF.binary()?;
     let path = PATH
@@ -113,8 +109,7 @@ pub(crate) fn format(path: &Path, text: &str) -> Result<String> {
         "format".to_owned(),
         format!("--stdin-filepath={}", name.to_string_lossy()),
     ];
-    let limits = crate::child::Limits::per_file(1);
-    let output = run(&args, Some(text), path.parent(), limits)?;
+    let output = run(&args, Some(text), path.parent(), Limits::per_file(1))?;
     if !output.status.success() {
         bail!("{}", super::reason(&output));
     }
@@ -156,7 +151,7 @@ fn format_together(files: &[(&Path, &str)]) -> Result<HashMap<usize, String>> {
             &["format", "--write", "."].map(str::to_owned),
             None,
             Some(dir.path()),
-            crate::child::Limits::per_batch(left.len()),
+            Limits::per_batch(left.len()),
         )?;
         if output.status.success() {
             return left
@@ -304,8 +299,7 @@ type Outcome<T> = std::result::Result<T, String>;
 fn annotate(dir: &Path, only: &[String], files: usize) -> Result<Outcome<Vec<Annotation>>> {
     let mut args = vec!["lint".to_owned(), "--error-format=json".to_owned()];
     args.extend(only.iter().map(|file| format!("--path={file}")));
-    let limits = crate::child::Limits::per_file(files);
-    let output = match run(&args, None, Some(dir), limits) {
+    let output = match run(&args, None, Some(dir), Limits::per_file(files)) {
         Ok(output) => output,
         Err(error) => return Ok(Err(error.downcast::<crate::child::Stopped>()?.to_string())),
     };
