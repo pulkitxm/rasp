@@ -1,3 +1,11 @@
+macro_rules! holds {
+    ($text:expr, $needle:expr) => {{
+        static NEEDLE: std::sync::LazyLock<memchr::memmem::Finder<'static>> =
+            std::sync::LazyLock::new(|| memchr::memmem::Finder::new($needle));
+        NEEDLE.find($text.as_ref()).is_some()
+    }};
+}
+
 mod built;
 mod generated;
 mod include;
@@ -20,7 +28,7 @@ use anyhow::{Result, bail};
 use regex::Regex;
 
 use crate::diagnostic::{Finding, Fix};
-use crate::engine::relative;
+use crate::engine::{absolute, relative};
 use crate::lang::Lang;
 pub(crate) use include::FixConfig;
 pub(crate) use listed::{Walked, beside, is_notable, walked};
@@ -122,7 +130,7 @@ impl Keep {
     }
 
     pub(crate) fn skips_layout(rel: &str, text: &str) -> Option<Self> {
-        built::by_content(rel, text).filter(|keep| include::is_refused(*keep))
+        built::by_content(Lang::detect(rel), text).filter(|keep| include::is_refused(*keep))
     }
 
     pub(crate) const fn note(self) -> &'static str {
@@ -253,21 +261,21 @@ pub(crate) fn forget() {
 }
 
 fn shown(path: &Path) -> String {
-    let path = std::path::absolute(path).unwrap_or_else(|_| path.to_path_buf());
+    let path = absolute(path).unwrap_or(Cow::Borrowed(path));
     current().root.as_ref().map_or_else(
         || crate::skipped::shown(&path),
         |root| relative(root, &path),
     )
 }
 
-fn settled(path: &Path) -> Option<PathBuf> {
-    let path = std::path::absolute(path).ok()?;
+fn settled(path: &Path) -> Option<Cow<'_, Path>> {
+    let path = absolute(path).ok()?;
     let climbs = |part| matches!(part, Component::ParentDir);
-    if !path.components().any(climbs) {
+    if !holds!(path.as_os_str().as_encoded_bytes(), "..") || !path.components().any(climbs) {
         return Some(path);
     }
     let folder = path.parent()?.canonicalize().ok()?;
-    Some(folder.join(path.file_name()?))
+    Some(Cow::Owned(folder.join(path.file_name()?)))
 }
 
 pub(crate) fn of(path: &Path, text: &str, change: Change) -> Option<Keep> {
@@ -536,11 +544,11 @@ fn is_dotenv(name: &str, text: &str) -> bool {
     let shared = ["example", "sample", "template", "dist", "defaults"];
     let is_own = |kind: &str| !shared.iter().any(|word| kind.ends_with(word));
     let is_named_first = || name.strip_suffix(".env").is_some_and(is_own) && names_a_secret(text);
-    !is_source(name)
-        && (is_named_first()
-            || name
-                .strip_prefix(".env")
-                .is_some_and(|rest| rest.is_empty() || rest.strip_prefix('.').is_some_and(is_own)))
+    (is_named_first()
+        || name
+            .strip_prefix(".env")
+            .is_some_and(|rest| rest.is_empty() || rest.strip_prefix('.').is_some_and(is_own)))
+        && !is_source(name)
 }
 
 fn is_ml(text: &str) -> bool {
@@ -779,25 +787,24 @@ fn marked(rel: &str, text: &str) -> Option<Keep> {
     let lang = Lang::detect(rel);
     let may_be_signed = matches!(lang, Lang::PowerShell | Lang::JavaScript) || !lang.is_code();
     if start.starts_with("-----BEGIN PGP SIGNED MESSAGE-----")
-        || may_be_signed && holds(text, "Begin signature block") && ends_with_a_signature(text)
+        || may_be_signed && holds!(text, "Begin signature block") && ends_with_a_signature(text)
     {
         return Some(Keep::Signed);
     }
     let prose = lang == Lang::Markdown || has_prose_extension(rel) || is_readme(rel);
     let is_wrapped = || start.starts_with('{') && start.trim_end().ends_with('}');
-    if holds(text, "ENC[AES256_GCM,") && (!prose || is_wrapped()) && matches(&SOPS_MAC, text) {
+    if holds!(text, "ENC[AES256_GCM,") && (!prose || is_wrapped()) && matches(&SOPS_MAC, text) {
         return Some(Keep::Encrypted);
     }
     if !prose
         && matches!(lang, Lang::Html | Lang::Text)
-        && holds(text, "http://www.w3.org/2000/09/xmldsig#")
-        && holds(text, "SignatureValue>")
-        || lang == Lang::Json && holds(text, "\"signatures\"") && is_signed_json(start)
+        && holds!(text, "http://www.w3.org/2000/09/xmldsig#")
+        && holds!(text, "SignatureValue>")
+        || lang == Lang::Json && holds!(text, "\"signatures\"") && is_signed_json(start)
     {
         return Some(Keep::Signed);
     }
-    let head = head(text);
-    if own_hash::holds_a_cog_block(text) || !prose && own_hash::holds_own(text, head) {
+    if own_hash::holds_a_cog_block(text) || !prose && own_hash::holds_own(text) {
         return Some(Keep::Hashed);
     }
     if lang == Lang::Text && !prose && listed::is_checksum_list(text) {
@@ -805,24 +812,26 @@ fn marked(rel: &str, text: &str) -> Option<Keep> {
     }
     let is_change_log = lang == Lang::Sql && matches(&LIQUIBASE, text)
         || matches!(lang, Lang::Yaml | Lang::Json | Lang::Html)
-            && holds(text, "databaseChangeLog")
+            && holds!(text, "databaseChangeLog")
             && matches(&CHANGE_LOG, text);
     if is_change_log && include::is_refused(Keep::Migration) {
         return Some(Keep::Migration);
     }
     if lang == Lang::Text && !prose {
-        if holds(text, "\n+++ ") && matches(&PATCH, text) {
+        if holds!(text, "\n+++ ") && matches(&PATCH, text) {
             return Some(Keep::Patch);
         }
+        let head = head(text);
         let has_header = ["Message-ID: ", "MIME-Version: ", "Received: "];
         if has_header.iter().any(|name| holds(head, name)) && matches(&MAIL, head) {
             return Some(Keep::Mail);
         }
     }
-    if let Some(keep) = Keep::skips_layout(rel, text) {
-        return Some(keep);
+    let built = built::by_content(lang, text).filter(|keep| include::is_refused(*keep));
+    if built.is_some() {
+        return built;
     }
-    (include::is_refused(Keep::Generated) && generated::says_so(rel, text))
+    (include::is_refused(Keep::Generated) && generated::says_so(rel, text, lang))
         .then_some(Keep::Generated)
 }
 
@@ -843,12 +852,16 @@ pub(crate) fn has_prose_extension(rel: &str) -> bool {
     })
 }
 
-fn head(text: &str) -> &str {
+fn start_of(text: &str) -> &str {
     let mut end = text.len().min(HEAD);
     while !text.is_char_boundary(end) {
         end -= 1;
     }
-    let cut = text.get(..end).unwrap_or(text);
+    text.get(..end).unwrap_or(text)
+}
+
+fn head(text: &str) -> &str {
+    let cut = start_of(text);
     memchr::memchr_iter(b'\n', cut.as_bytes())
         .nth(HEAD_LINES)
         .and_then(|at| cut.get(..at))

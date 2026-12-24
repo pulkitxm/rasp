@@ -34,11 +34,11 @@ mod template;
 #[cfg(feature = "js")]
 mod yaml_quotes;
 
-use std::cell::Cell;
-use std::collections::BTreeSet;
+use std::cell::{Cell, RefCell};
+use std::collections::{BTreeSet, HashMap};
 use std::path::{Path, PathBuf};
-use std::sync::LazyLock;
 use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Arc, LazyLock};
 use std::time::{Duration, Instant};
 
 use anyhow::{Context as _, Result, bail};
@@ -1011,8 +1011,8 @@ fn cached(
         "{rel}\n{:032x}",
         twox_hash::XxHash3_128::oneshot(
             format!(
-                "{kind:?}{:?}{}",
-                settings.options,
+                "{kind:?}{}{}",
+                described(&settings.options),
                 mode.python_blocks.key(path)
             )
             .as_bytes()
@@ -1042,6 +1042,16 @@ fn cached(
         None if clean => Some((FileOutcome::Clean, trace)),
         None => None,
     }
+}
+
+fn described(options: &Options) -> Arc<str> {
+    thread_local! {
+        static KNOWN: RefCell<HashMap<Options, Arc<str>>> = RefCell::default();
+    }
+    KNOWN.with_borrow_mut(|known| {
+        let entry = known.entry(*options);
+        Arc::clone(entry.or_insert_with(|| format!("{options:?}").into()))
+    })
 }
 
 fn native(

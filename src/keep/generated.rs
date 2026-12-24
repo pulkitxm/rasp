@@ -90,8 +90,7 @@ const DIRECTIVES: &[&str] = &[
     "region",
 ];
 
-pub(super) fn says_so(rel: &str, text: &str) -> bool {
-    let lang = Lang::detect(rel);
+pub(super) fn says_so(rel: &str, text: &str, lang: Lang) -> bool {
     let ext = rel.rsplit('.').next().unwrap_or("");
     if TEMPLATES.contains(&ext)
         || matches!(lang, Lang::C | Lang::Cpp) && text.trim_start().starts_with("<%")

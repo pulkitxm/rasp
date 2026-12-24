@@ -943,7 +943,7 @@ const ESCAPED_BLANK: &str = "not fixed: the next line would join this one";
 const TABLES: &[&str] = &["csv", "tsv", "tab", "psv"];
 
 pub(crate) fn trailing_whitespace(ctx: &FileCtx<'_>, out: &mut Vec<Finding>) {
-    if ctx.lang == Lang::Markdown || has_extension(ctx, PATCHES) || has_extension(ctx, TABLES) {
+    if ctx.lang == Lang::Markdown {
         return;
     }
     let bytes = ctx.text.as_bytes();
@@ -954,6 +954,9 @@ pub(crate) fn trailing_whitespace(ctx: &FileCtx<'_>, out: &mut Vec<Finding>) {
             let content = line.trim_end_matches('\r');
             let kept = content.trim_end_matches([' ', '\t']);
             if kept.len() < content.len() {
+                if out.is_empty() && (has_extension(ctx, PATCHES) || has_extension(ctx, TABLES)) {
+                    return;
+                }
                 let finding = Finding::new(
                     start + kept.len(),
                     start + content.len(),

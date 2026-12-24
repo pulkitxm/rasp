@@ -513,7 +513,7 @@ fn is_pruned_name(start: &Path, dir: &Path, vendored: bool) -> bool {
             && !(matches!(name.as_ref(), "out" | "target" | "coverage")
                 && holds_tracked_sources(dir))
             && !(name == "build" && !is_package_output(dir) && tracked::is_tracked(dir)))
-            || (!vendored && is_vendored(dir))
+            || !vendored && VENDORED.contains(&name.as_ref()) && !is_jvm_package(dir)
     })
 }
 
@@ -718,7 +718,15 @@ fn is_regular_file(file_type: std::fs::FileType) -> bool {
     file_type.is_file()
 }
 
-fn below<'a>(root: &Path, path: &'a Path) -> Option<&'a str> {
+fn folder_of(path: &Path) -> &[u8] {
+    let path = path.as_os_str().as_encoded_bytes();
+    let end = path
+        .iter()
+        .rposition(|byte| std::path::is_separator(char::from(*byte)));
+    path.get(..end.unwrap_or(0)).unwrap_or(&[])
+}
+
+pub(crate) fn below<'a>(root: &Path, path: &'a Path) -> Option<&'a str> {
     let root = root.as_os_str().as_encoded_bytes();
     let path = path.as_os_str().as_encoded_bytes();
     let rest = path.strip_prefix(root)?.strip_prefix(b"/")?;
@@ -727,6 +735,19 @@ fn below<'a>(root: &Path, path: &'a Path) -> Option<&'a str> {
         && !matches!(rest, [] | [b'.'] | [b'/', ..] | [b'.', b'/', ..])
         && !matches!(rest, [.., b'/'] | [.., b'/', b'.']);
     str::from_utf8(rest).ok().filter(|_| is_plain)
+}
+
+pub(crate) fn absolute(path: &Path) -> std::io::Result<Cow<'_, Path>> {
+    let bytes = path.as_os_str().as_encoded_bytes();
+    let is_plain = cfg!(unix)
+        && bytes.strip_prefix(b"/").is_some_and(|rest| {
+            rest.split(|byte| *byte == b'/')
+                .all(|part| !matches!(part, b"" | b"."))
+        });
+    if is_plain {
+        return Ok(Cow::Borrowed(path));
+    }
+    std::path::absolute(path).map(Cow::Owned)
 }
 
 pub(crate) fn relative(root: &Path, path: &Path) -> String {
@@ -753,17 +774,13 @@ pub(crate) fn skip_by_name(rel: &str) -> bool {
         return true;
     }
     let lower = name.to_ascii_lowercase();
-    if lower.contains(".min.")
-        || Path::new(&lower)
-            .extension()
-            .is_some_and(|ext| ext == "map" || ext == "snap")
-    {
-        return true;
-    }
-    is_encrypted(&lower)
-        || lower
-            .rsplit_once('.')
-            .is_some_and(|(_, ext)| BINARY_EXTENSIONS.contains(&ext))
+    let Some((stem, ext)) = lower.rsplit_once('.') else {
+        return false;
+    };
+    stem.contains('.') && lower.contains(".min.")
+        || !stem.is_empty() && matches!(ext, "map" | "snap")
+        || is_encrypted(&lower)
+        || BINARY_EXTENSIONS.contains(&ext)
 }
 
 pub(crate) fn is_encrypted(rel: &str) -> bool {
@@ -1072,7 +1089,7 @@ pub(crate) fn run(request: &Request<'_>, progress: &(dyn Fn(usize) + Sync)) -> R
     let fixes_applied = AtomicUsize::new(0);
     let unsaved = Mutex::new(Vec::new());
     let mut diagnostics: Vec<Diagnostic> = files
-        .par_chunk_by(|a, b| a.parent() == b.parent())
+        .par_chunk_by(|a, b| folder_of(a) == folder_of(b))
         .flat_map(|files| files.par_chunks(STATES_AT_ONCE))
         .flat_map(|files| files.par_iter().zip(cache::states(files)))
         .flat_map_iter(|(path, state)| {
@@ -1626,6 +1643,56 @@ mod tests {
     use std::path::Path;
 
     use super::{apply_fixes, collect_files};
+
+    #[test]
+    fn an_absolute_path_is_the_one_of_the_standard_library() {
+        let paths = [
+            "/a", "/a/b.c", "/a/../b", "/..", "/a/.b", "/a/b/", "/a//b", "/a/./b", "/a/.", "//a",
+            "///a", "/", "/.", "/./a", "a", "./a", "a/", "..",
+        ];
+        for path in paths.map(Path::new) {
+            let found = super::absolute(path).unwrap();
+            let wanted = std::path::absolute(path).unwrap();
+            assert_eq!(found.as_os_str(), wanted.as_os_str(), "{path:?}");
+        }
+        assert!(super::absolute(Path::new("")).ok().is_none());
+    }
+
+    #[test]
+    fn files_are_skipped_by_the_end_of_their_name() {
+        let skipped = [
+            "a.map",
+            "a/b.SNAP",
+            "a.min.js",
+            "a.MIN.js.gz",
+            "a.min.",
+            ".min.",
+            "a.b.map",
+            ".snap",
+            "a.png",
+            ".png",
+            "a/b.c/x.PNG",
+        ];
+        for name in skipped {
+            assert!(super::skip_by_name(name), "{name}");
+        }
+        let read = [
+            ".map",
+            "map",
+            "a.min",
+            "min.js",
+            "a.minimal.js",
+            "a.min.d/b.js",
+            "a",
+            "",
+            ".",
+            "a.",
+            "a.js",
+        ];
+        for name in read {
+            assert!(!super::skip_by_name(name), "{name}");
+        }
+    }
 
     #[test]
     fn a_path_below_a_folder_is_cut_as_the_standard_library_does() {

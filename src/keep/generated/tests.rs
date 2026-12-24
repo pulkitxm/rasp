@@ -1,4 +1,8 @@
-use super::says_so;
+use crate::lang::Lang;
+
+fn says_so(rel: &str, text: &str) -> bool {
+    super::says_so(rel, text, Lang::detect(rel))
+}
 
 const HEADERS: &[(&str, &str)] = &[
     (

@@ -1,5 +1,9 @@
 use super::*;
 
+fn by_content(rel: &str, text: &str) -> Option<Keep> {
+    super::by_content(Lang::detect(rel), text)
+}
+
 const LICENCE: &str = "/*!\n * A library v1.0.0\n * (c) 2024 A. Uthor\n * MIT\n */\n";
 const SCRIPT: &str = r#"!function(t,e){"object"==typeof exports&&"undefined"!=typeof module?module.exports=e():"function"==typeof define&&define.amd?define(e):(t=t||self).a=e()}(this,function(){"use strict";var t=function(t){return t&&t.b?t.b:t};function e(n){this.c=n;for(var r=0;r<n.length;r++)t(n[r])}return e.prototype.d=function(){return this.c},e.prototype.f=function(n,t){var r=[];for(var i=0;i<n.length;i++)r.push(t(n[i],i));return r},e.g=function(n){return Array.isArray(n)?n:[n]},e.h=function(n){if(null==n)throw new TypeError("a");for(var t=Object(n),r=1;r<arguments.length;r++)for(var i in arguments[r])t[i]=arguments[r][i];return t},e});"#;
 const SHEET: &str = ".g{font:1rem/1.5 a,b;letter-spacing:0;text-align:center;vertical-align:middle;white-space:nowrap}.h{border:1px solid #ddd;border-radius:4px;box-shadow:0 1px 2px rgba(0,0,0,.05)}.i{position:absolute;top:0;right:0;bottom:0;left:0;z-index:10}.a,.b{margin:0;padding:0}.a:hover{color:#fff;background:#000}.c>.d{display:flex;align-items:center;justify-content:space-between}@media (min-width:640px){.a{width:50%}.b{width:25%;float:left}}.e::before{content:\"\\201c\";font-size:4rem}.f{transform:translate(-50%,-50%)}";

@@ -6,8 +6,6 @@ use regex::Regex;
 use sha1::Sha1;
 use sha2::{Digest, Sha224, Sha256, Sha384, Sha512};
 
-use super::holds;
-
 const SHORTEST: usize = 32;
 const SIGNED_SOURCE: &str = "SignedSource<<";
 const SIGNING_TOKEN: &str = "<<SignedSource::*O*zOeWoEQle#+L!plEphiEmie@IsG>>";
@@ -29,10 +27,10 @@ static COG_HASH: LazyLock<Option<Regex>> = LazyLock::new(|| {
     Regex::new(r"\[\[\[end\]\]\] *\((?:checksum: ([0-9a-f]{32})|sum: ([A-Za-z0-9+/]{10}))\)").ok()
 });
 
-pub(super) fn holds_own(text: &str, head: &str) -> bool {
-    holds(text, SIGNED_SOURCE) && is_signed_source(text)
-        || holds(text, "end generated code: output=") && holds_a_clinic_block(text)
-        || holds_long_hex(head) && names_own_hash(text, head)
+pub(super) fn holds_own(text: &str) -> bool {
+    holds!(text, SIGNED_SOURCE) && is_signed_source(text)
+        || holds!(text, "end generated code: output=") && holds_a_clinic_block(text)
+        || holds_long_hex(super::start_of(text)) && names_own_hash(text, super::head(text))
 }
 
 fn holds_a_clinic_block(text: &str) -> bool {
@@ -60,7 +58,7 @@ fn holds_a_clinic_block(text: &str) -> bool {
 pub(super) fn holds_a_cog_block(text: &str) -> bool {
     use base64::Engine as _;
 
-    if !holds(text, "[[[end]]]") {
+    if !holds!(text, "[[[end]]]") {
         return false;
     }
 

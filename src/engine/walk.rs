@@ -322,7 +322,9 @@ impl Inside<'_> {
         };
         let entries = names
             .iter()
-            .filter(|found| found.kind.is_dir() || is_regular_file(found.kind))
+            .filter(|found| {
+                found.kind.is_dir() || !self.walk.is_quiet && is_regular_file(found.kind)
+            })
             .map(|found| (dir.join(&found.name), found))
             .filter(|(path, found)| {
                 (self.walk.wants)(path)
@@ -363,7 +365,9 @@ impl Inside<'_> {
                 Err(error) => self.walk.report(&entry.path(), &error),
             }
         }
-        names.sort_unstable_by(|a, b| order(&a.name).cmp(order(&b.name)));
+        if !self.walk.is_quiet {
+            names.sort_unstable_by(|a, b| order(&a.name).cmp(order(&b.name)));
+        }
         Ok(names)
     }
 }
