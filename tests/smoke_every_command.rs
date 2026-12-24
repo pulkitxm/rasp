@@ -180,7 +180,10 @@ fn missing_tool(language: &Language, runs: &[&Run]) -> bool {
     let missing = runs
         .iter()
         .flat_map(|run| run.stderr.lines().chain(run.stdout.lines()))
-        .find(|line| line.contains(" is not installed, so ") && line.contains(" were not "));
+        .find(|line| {
+            (line.contains(" is not installed, so ") && line.contains(" were not "))
+                || (cfg!(windows) && line.contains("Loading sourcekitdInProc.dll failed"))
+        });
     let Some(line) = missing else {
         return false;
     };

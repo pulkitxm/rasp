@@ -39,8 +39,12 @@ jobs:
         with:
           key: smoke
           save-if: ${{ github.ref == 'refs/heads/main' }}
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: "21"
       - uses: ruby/setup-ruby@d04e0ade5751d863a3a446549819cebffb0a6973 # v1.349.0
         with:
           ruby-version: "3.4"
       - run: gem install rubocop -v 1.93.0 --no-document
-      - run: cargo test --locked --test smoke_every_command
+      - run: cargo test --locked --no-fail-fast --test smoke_every_command --test unchecked_files --test lint_fix_report --test i18n --test child_limits --test fmt_stuck_file --test workspaces --test agents --test audit_pages --test audit_remeasure --test helper_memory_limit --test hostile_trees --test lint_mixed --test lint_engine_failures

@@ -180,7 +180,7 @@ pub(crate) const LANGUAGES: &[Language] = &[
     Language {
         support: &[(
             ".rubocop.yml",
-            "AllCops:\n  NewCops: disable\n  TargetRubyVersion: 3.3\n",
+            "AllCops:\n  NewCops: disable\n  TargetRubyVersion: 3.3\nLayout/EndOfLine:\n  EnforcedStyle: lf\n",
         )],
         messy: (
             "lib/cart.rb",
