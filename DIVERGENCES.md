@@ -1256,6 +1256,50 @@ start()
 
 rasp keeps the source.
 
+## Markdown: the text between Hugo's `{{< >}}` tags stays as written
+
+Hugo hands the text between `{{< name >}}` and `{{< /name >}}` to the shortcode without reading it as Markdown. It can be code, TOML or a diagram. Prettier 3.10.3 formats it as Markdown: it drops the indentation, turns `*` into `_` and `* one` into `- one`. rasp prints the text as written when the closing tag is on a later line. A tag shown as code is not one, and neither is a pair in two items of a list or two rows of a table. In a list item the text moves with the item. A tag that spans several lines stays as written too, where Prettier prints its end as `> }}`, which Hugo cannot read.
+
+With the source:
+
+```text
+{{< code-toggle file=hugo >}}
+[params]
+  pattern = *a* * b
+{{< /code-toggle >}}
+```
+
+Prettier prints the following, rasp keeps the source:
+
+```text
+{{< code-toggle file=hugo >}}
+[params]
+pattern = _a_ * b
+{{< /code-toggle >}}
+```
+
+## Markdown: the body of a MyST directive that is not Markdown stays as written
+
+MyST reads `:::{name}` as a directive up to the next `:::`. The body of `{code-block}`, `{toctree}` or `{math}` is not Markdown. Prettier 3.10.3 formats it as Markdown: code loses its indentation, and `*`, which adds all pages to a `{toctree}`, becomes `-`. rasp formats the body of directives that hold Markdown, such as `{note}` and `{tab-item}`, and prints any other directive as written.
+
+With the source:
+
+```text
+:::{code-block} yaml
+a:
+  b: *c*
+:::
+```
+
+Prettier prints the following, rasp keeps the source:
+
+```text
+:::{code-block} yaml
+a:
+b: _c_
+:::
+```
+
 ## Markdown: the blocks inside a definition stay there
 
 Hugo, Jekyll, PHP Markdown Extra and Pandoc read `: text` below a term as its definition, and indented blocks below it as a part of it. Prettier 3.10.3 does not know definitions. It moves those blocks to the first column, which takes them out of the definition. rasp prints a definition with indented blocks below it as written.

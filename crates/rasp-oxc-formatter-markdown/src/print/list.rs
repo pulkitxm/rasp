@@ -137,7 +137,7 @@ fn write_list_item<'a>(
                 write_gap(blank, f);
             }
         }
-        let kept = block::definition_end(&item.children, i, f);
+        let kept = block::kept_end(&item.children, i, f);
         next = kept.unwrap_or(i) + 1;
         // The first block follows the checkbox on its line: its first line is not a line start
         let child_parent = if i == 0 && !checkbox.is_empty() {
