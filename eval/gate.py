@@ -24,6 +24,7 @@ COMPARED = {
 }
 EXAMPLES = 5
 UNREADABLE = "no readable report"
+NO_BASELINE = "no readable report of the last release"
 WHY = ("issue", "reason")
 AGAIN = " (second run)"
 
@@ -84,6 +85,9 @@ def compare(path, baseline, candidate):
     failures = []
     for command in COMPARED:
         if before[command] is None:
+            failures.append(
+                {"class": "gate error", "command": command, "detail": NO_BASELINE}
+            )
             continue
         if after[command] is None:
             failures.append(

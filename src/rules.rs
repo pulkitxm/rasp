@@ -1112,6 +1112,8 @@ mod tests {
             super::mask_secrets(&line),
             format!("é AKIA{hidden} é ----{block}-----END AKIA{hidden} é")
         );
+        let alone = format!("const key = '{header}'; ");
+        assert_eq!(super::mask_secrets(&alone), alone);
     }
 
     #[test]

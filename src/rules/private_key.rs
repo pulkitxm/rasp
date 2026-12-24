@@ -290,6 +290,7 @@ pub(super) fn to_hide(text: &str) -> impl Iterator<Item = Range<usize>> {
         .then(|| blocks(text))
         .into_iter()
         .flatten()
+        .filter(|block| block.body.contains(is_key_char))
         .map(|block| block.header.start..block.end())
         .chain(keys_to_hide(text))
 }

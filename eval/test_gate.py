@@ -281,6 +281,17 @@ class CompareTest(unittest.TestCase):
             failures = gate.compare("any", "old", "new")
         self.assertEqual([failure["count"] for failure in failures], [3])
 
+    def test_a_last_release_without_a_report_is_a_failure(self):
+        empty = {command: collections.Counter() for command in gate.COMPARED}
+        with mock.patch.object(
+            gate, "collect", side_effect=[{**empty, "lint": None}, empty]
+        ):
+            failures = gate.compare("any", "old", "new")
+        entry = {"repo": "a/a", **LOST, "command": "lint", "issue": 7}
+        verdict = gate.judge([result("a/a", *failures)], [entry], ["a/a"])
+        self.assertEqual([row["class"] for row in verdict["new"]], ["gate error"])
+        self.assertEqual(verdict["gone"], [])
+
 
 class RunTest(unittest.TestCase):
     def test_a_repo_that_breaks_the_gate_is_a_failure_and_the_shard_goes_on(self):

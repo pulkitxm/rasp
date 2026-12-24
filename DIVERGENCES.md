@@ -706,7 +706,8 @@ file, so only the LT and CP rules and CV01, CV02, CV04, CV05, CV09, CV10 and CV1
 run there, and the warning lists them. AL02, AL09, CV03 and ST08 read one column at a
 time, so rasp still reports them, without a fix, for each column that holds no such
 part. When a template part before the column can hold the `FROM` of the select, as in
-`SELECT a {{ from }}, t b`, the column may be a table, and rasp leaves it alone. The
+`SELECT a {{ from }}, t b`, the column may be a table, and rasp leaves it alone. A
+part right behind an operator, as in `SELECT a + {{ b }}, c d`, is read as a value. The
 warning also names a client command that holds
 SQL, as `EXEC` of SQL*Plus does. Template blocks such as `{% if a %}` add no
 indent of their own: LT02 asks for the SQL inside them to start where it would

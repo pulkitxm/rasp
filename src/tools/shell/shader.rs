@@ -32,8 +32,13 @@ const DIRECTIVE_NAMES: &[&str] = &[
 
 const SHADER_INPUTS: &[&str] = &["$input", "$output", "$raw"];
 
-static HERE_DOCUMENT: LazyLock<Option<Regex>> =
-    LazyLock::new(|| Regex::new(r#"(?:^|[^<])<<(-?)\s*["'\\]?([A-Za-z_]\w*)"#).ok());
+static HERE_DOCUMENT: LazyLock<Option<Regex>> = LazyLock::new(|| {
+    Regex::new(concat!(
+        r"(?:^|[^<])<<(?<tabs>-?)\s*",
+        r#"(?:"(?<double>[^"]+)"|'(?<single>[^']+)'|\\?(?<plain>[A-Za-z_]\w*))"#,
+    ))
+    .ok()
+});
 
 static OPEN_QUOTE: LazyLock<Option<Regex>> = LazyLock::new(|| {
     Regex::new(concat!(
@@ -96,12 +101,12 @@ pub(super) fn is_shader(text: &str) -> bool {
     if code.iter().any(|line| is_shellcheck_comment(line)) {
         return false;
     }
-    let statements = code.iter().filter(|line| is_statement(line)).count();
-    let scripts = code
+    let (statements, others): (Vec<_>, Vec<_>) = code
         .iter()
-        .filter(|line| !is_statement(line) && is_script(line))
-        .count();
-    scripts <= statements && (code.is_empty() || code.iter().any(|line| matches(&C_CODE, line)))
+        .partition(|line| is_statement(line) && !reads_a_variable(line));
+    let scripts = others.iter().filter(|line| is_script(line)).count();
+    scripts <= statements.len()
+        && (code.is_empty() || code.iter().any(|line| matches(&C_CODE, line)))
 }
 
 fn has_here_document(text: &str) -> bool {
@@ -119,7 +124,10 @@ fn has_here_document(text: &str) -> bool {
             .filter(|(_, line)| !line.starts_with('#') && !line.trim_start().starts_with("//"))
             .filter_map(|(at, line)| {
                 let found = start.captures(line)?;
-                Some((at, (found.get(1)?.as_str(), found.get(2)?.as_str())))
+                let end = ["double", "single", "plain"]
+                    .into_iter()
+                    .find_map(|name| found.name(name))?;
+                Some((at, (found.name("tabs")?.as_str(), end.as_str().trim_end())))
             })
             .any(|(at, end)| last.get(&end).is_some_and(|end| *end > at))
     })
@@ -127,6 +135,10 @@ fn has_here_document(text: &str) -> bool {
 
 fn is_statement(line: &str) -> bool {
     line.ends_with(';') && !line.ends_with(";;")
+}
+
+fn reads_a_variable(line: &str) -> bool {
+    line.contains('$') && !line.contains('=')
 }
 
 fn is_shellcheck_comment(line: &str) -> bool {
@@ -274,6 +286,8 @@ mod tests {
             "cat >a.c<<EOF\n#include <a.h>\nint a;\nint b;\nint c;\nEOF\n",
             "#define the probe\ncat >a.c<<'EOF'\nint a;\nint b;\nint c;\nEOF\n",
             "cat >a.c <<'END CODE'\n#include <a.h>\nint a;\nint b;\nint c;\nEND CODE\n",
+            "cat >a.c <<'END CODE';\n#include <a.h>\nint a;\nint b;\nint c;\nEND CODE\n",
+            "# bits: 1 << 3\n#define the list\nXa;\necho $NAME;\n",
             "cat >a.c <<EOF-C\n#include <a.h>\nint a;\nint b;\nint c;\nEOF-C\n",
             "cat >a.c <<!\n#include <a.h>\nint a;\nint b;\nint c;\n!\n",
             "cat 0<<1 >a.c\n#include <a.h>\nint a;\nint b;\nint c;\n1\n",
