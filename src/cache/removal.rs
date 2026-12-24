@@ -8,6 +8,7 @@ use tempfile::TempDir;
 pub(crate) const PATIENTLY: usize = 200;
 pub(crate) const ONCE: usize = 1;
 const WINDOWS_SHARING_VIOLATION: i32 = 32;
+const WINDOWS_DELETE_PENDING: i32 = 303;
 const PAUSE: Duration = Duration::from_millis(5);
 const ASIDE: &str = ".rasp-removed-";
 
@@ -88,7 +89,13 @@ fn may_pass_soon(error: &Error) -> bool {
     match error.kind() {
         ErrorKind::NotFound | ErrorKind::DirectoryNotEmpty => true,
         ErrorKind::PermissionDenied => cfg!(windows),
-        _ => cfg!(windows) && error.raw_os_error() == Some(WINDOWS_SHARING_VIOLATION),
+        _ => {
+            cfg!(windows)
+                && matches!(
+                    error.raw_os_error(),
+                    Some(WINDOWS_SHARING_VIOLATION | WINDOWS_DELETE_PENDING)
+                )
+        }
     }
 }
 
@@ -232,5 +239,29 @@ mod tests {
         .unwrap();
         assert!(attempts.get() >= 3, "{} attempts", attempts.get());
         assert!(!used.exists());
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn what_another_process_still_deletes_is_waited_for() {
+        const ACCESS_DENIED: i32 = 5;
+        const DIRECTORY_NOT_EMPTY: i32 = 145;
+        for code in [
+            ACCESS_DENIED,
+            super::WINDOWS_SHARING_VIOLATION,
+            DIRECTORY_NOT_EMPTY,
+            super::WINDOWS_DELETE_PENDING,
+        ] {
+            let dir = tempfile::tempdir().unwrap();
+            let first = std::cell::Cell::new(true);
+            until_gone(dir.path(), PATIENTLY, |path| {
+                if first.replace(false) {
+                    return Err(std::io::Error::from_raw_os_error(code));
+                }
+                std::fs::remove_dir_all(path)
+            })
+            .unwrap();
+            assert!(!dir.path().exists(), "{code}");
+        }
     }
 }
