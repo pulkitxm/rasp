@@ -86,24 +86,33 @@ fn a_ruby_file_that_does_not_parse_is_named_and_fails_the_run() {
 }
 
 #[test]
-fn new_syntax_is_formatted_in_a_project_that_names_no_ruby_version() {
+fn syntax_newer_than_the_version_of_the_project_is_formatted() {
     let Some(rubocop) = official() else {
         return;
     };
     let ugly = "def add(x)  =  x + 1\n\nputs add(1)\n";
-    let dir = project(&[("a.rb", ugly), ("old.rb", UGLY)]);
-    let (code, text) = rasp(dir.path(), &rubocop, &["fmt"]);
-    assert_eq!(code, Some(0), "{text}");
-    let left = std::fs::read_to_string(dir.path().join("a.rb")).unwrap();
-    assert_eq!(left, "def add(x) = x + 1\n\nputs add(1)\n");
-    let (code, text) = rasp(dir.path(), &rubocop, &["fmt", "--check"]);
-    assert_eq!(code, Some(0), "{text}");
-
-    let dir = project(&[("a.rb", ugly), (".ruby-version", "2.7.8\n")]);
-    let (code, text) = rasp(dir.path(), &rubocop, &["fmt"]);
-    assert_eq!(code, Some(2), "{text}");
-    assert!(text.contains("failed a.rb  Error: line 1: "), "{text}");
-    assert!(text.contains("(read as Ruby 2.7)"), "{text}");
+    let gemspec =
+        "Gem::Specification.new do |spec|\n  spec.required_ruby_version = '>= 2.0.0'\nend\n";
+    let config = "AllCops:\n  TargetRubyVersion: 2.7\n";
+    for (name, text) in [
+        ("notes.txt", ""),
+        (".ruby-version", "2.7.8\n"),
+        ("a.gemspec", gemspec),
+        (".rubocop.yml", config),
+    ] {
+        let dir = project(&[("a.rb", ugly), ("old.rb", UGLY), (name, text)]);
+        let (code, text) = rasp(dir.path(), &rubocop, &["fmt"]);
+        assert_eq!(code, Some(0), "{name}: {text}");
+        let read = |rel: &str| std::fs::read_to_string(dir.path().join(rel)).unwrap();
+        assert_eq!(
+            read("a.rb"),
+            "def add(x) = x + 1\n\nputs add(1)\n",
+            "{name}"
+        );
+        assert_eq!(read("old.rb"), NEAT, "{name}");
+        let (code, text) = rasp(dir.path(), &rubocop, &["fmt", "--check"]);
+        assert_eq!(code, Some(0), "{name}: {text}");
+    }
 }
 
 #[test]

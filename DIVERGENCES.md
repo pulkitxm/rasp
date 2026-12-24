@@ -735,6 +735,17 @@ SELECT x FROM a
 rasp reports all of them, here on lines 2 and 5. `rasp fmt` and
 `rasp lint --fix` correct all of them, as sqruff does.
 
+## Ruby: a file that does not parse fails the run
+
+RuboCop leaves a file with a syntax error as it is and reports it like any other
+offense. `rasp fmt` and `rasp fmt --check` name the file and exit with code 2.
+
+RuboCop reads a file as Ruby 2.7 when the project names no version, and as the
+oldest version that the gemspec allows, so `def add(x) = x + 1` can count as a
+syntax error. For formatting, rasp then reads the file once more as the newest
+Ruby that RuboCop knows. `rasp lint` still reports syntax that is too new for the
+project.
+
 ## Ruby: `lint --fix` leaves out corrections that change the program
 
 Some corrections that RuboCop 1.93.0 calls safe delete code or change what it does. rasp reports these findings and leaves the code as written.

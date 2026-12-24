@@ -37,7 +37,7 @@ end
 
 module SourceOnly
   class << self
-    attr_accessor :target, :unparsed, :assumed, :newest
+    attr_accessor :target, :unparsed, :newest
   end
 
   module Parse
@@ -52,11 +52,8 @@ module SourceOnly
     end
   end
 
-  module Assume
+  module Newest
     def version
-      return super unless source.instance_of?(RuboCop::TargetRuby::Default)
-
-      SourceOnly.assumed = true
       SourceOnly.newest ? self.class.supported_versions.max : super
     end
   end
@@ -77,9 +74,9 @@ module SourceOnly
       return super unless formats?
 
       text = @options[:stdin].dup
-      SourceOnly.unparsed = SourceOnly.assumed = nil
+      SourceOnly.unparsed = nil
       status = super
-      if SourceOnly.unparsed && SourceOnly.assumed
+      if SourceOnly.unparsed
         @options[:stdin] = text
         SourceOnly.unparsed = nil
         SourceOnly.newest = true
@@ -115,7 +112,7 @@ SourceOnly.target = $stdout
 $stdout = $stderr
 RuboCop::CLI.prepend(SourceOnly::Run)
 RuboCop::Cop::Commissioner.prepend(SourceOnly::Parse)
-RuboCop::TargetRuby.prepend(SourceOnly::Assume)
+RuboCop::TargetRuby.prepend(SourceOnly::Newest)
 RuboCop::CLI::Command::ExecuteRunner.prepend(SourceOnly::Print)
 RuboCop::Cop::Layout::TrailingWhitespace.prepend(KeepLiteralText::TrailingWhitespace)
 RuboCop::Cop::Layout::HeredocIndentation.prepend(KeepLiteralText::HeredocIndentation)
