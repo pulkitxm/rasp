@@ -247,7 +247,7 @@ fn flags_that_only_another_compiler_knows_are_left_out() {
 }
 
 #[test]
-fn a_command_clang_cannot_follow_is_named_beside_its_findings() {
+fn a_command_clang_follows_in_part_keeps_its_findings_and_is_named() {
     let (_dir, root) = project(&[("inc/dep.h", DEP), ("src/user.c", USER)]);
     let flags = ["-I", "inc", "-fsanitize=nothing"];
     write(&root, NAME, &[entry(&root, "src/user.c", &flags)]);
@@ -553,4 +553,31 @@ fn a_changed_response_file_is_seen() {
     assert!(places(&lint(&root, &["."], Some(&cache))).is_empty());
     std::fs::write(root.join("flags.rsp"), "-DWITH\n").unwrap();
     assert_eq!(places(&lint(&root, &["."], Some(&cache))), [("other.c", 2)]);
+}
+
+#[test]
+fn a_run_with_many_files_says_that_it_does_not_look_for_include_folders() {
+    let (_dir, root) = project(&[
+        (".clang-tidy", b"Checks: '-*,misc-redundant-expression'\n"),
+        ("inc/dep.h", DEP),
+        ("src/user.c", USER),
+    ]);
+    for file in 0..499 {
+        std::fs::write(root.join(format!("src/{file}.c")), "\n").unwrap();
+    }
+    let limit = "rasp searches the project for them only when it lints at most 500 C and C++ files, and this run has 501";
+    for (args, searched) in [(["src"], true), (["."], false)] {
+        let output = std::process::Command::new(env!("CARGO_BIN_EXE_rasp"))
+            .arg("lint")
+            .args(args)
+            .current_dir(&root)
+            .env("RASP_NO_CACHE", "1")
+            .env_remove("GITHUB_ACTIONS")
+            .output()
+            .unwrap();
+        let text = [output.stdout, output.stderr].concat();
+        let text = String::from_utf8_lossy(&text);
+        assert_eq!(text.contains("file not found"), !searched, "{text}");
+        assert_eq!(text.contains(limit), !searched, "{text}");
+    }
 }
