@@ -54,7 +54,7 @@ impl Random {
 
     fn chain(&mut self) -> String {
         let mut chain = format!("if ({}) {{}}", self.condition(3));
-        for _ in 0..1 + self.below(6) {
+        for _ in 0..=self.below(6) {
             let depth = self.below(4);
             write!(chain, " else if ({}) {{}}", self.condition(depth)).unwrap();
         }
@@ -154,7 +154,7 @@ fn old_findings(source: &str) -> BTreeSet<Position> {
 
 fn position(source: &str, span: Span) -> Position {
     let place = |at: u32| {
-        let before = &source[..usize::try_from(at).unwrap()];
+        let before = source.get(..usize::try_from(at).unwrap()).unwrap();
         let line = before.matches('\n').count() + 1;
         let column = before.len() - before.rfind('\n').map_or(0, |end| end + 1) + 1;
         (u64::try_from(line).unwrap(), u64::try_from(column).unwrap())
@@ -222,6 +222,6 @@ fn duplicate_conditions_are_found_like_the_old_rule_did() {
         assert!(differ.is_empty(), "{name}: {differ:?} {shown:?}");
         duplicates += old.len();
     }
-    assert!(duplicates > CHAINS * FILES / 10, "{duplicates}");
+    assert!(duplicates * 10 > CHAINS * FILES, "{duplicates}");
     assert!(duplicates < CHAINS * FILES * 3, "{duplicates}");
 }

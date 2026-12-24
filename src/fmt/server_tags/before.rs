@@ -12,7 +12,7 @@ static NOT_SERVER_CODE: LazyLock<Regex> = LazyLock::new(|| {
     .unwrap()
 });
 
-const PIECES: [&str; 32] = [
+const PIECES: [&str; 31] = [
     "<!--",
     "-->",
     "<!-->",

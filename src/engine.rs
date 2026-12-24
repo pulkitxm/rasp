@@ -1207,7 +1207,7 @@ fn line_suppressions<'a>(
                 continue;
             }
             let is_rule = !named.is_empty() && word_end - named.len() >= rule_start;
-            if is_rule && named.len() <= LONGEST_RULE {
+            if is_rule && can_be_a_rule(named) {
                 _ = suppressed.rules.insert(named);
             }
             if is_rule && is_rule_name(named) {
@@ -1235,6 +1235,10 @@ fn line_suppressions<'a>(
             rules.push((line_start + word_start, word));
         }
     }
+}
+
+fn can_be_a_rule(named: &str) -> bool {
+    named.len() <= LONGEST_RULE || named.starts_with("custom/") && !named.contains(IGNORE)
 }
 
 fn is_rule_name(word: &str) -> bool {

@@ -90,7 +90,11 @@ fn old_apply_fixes(text: &str, mut edits: Vec<Fix>) -> Option<String> {
     (result != text).then_some(result)
 }
 
-const MARKERS: [&str; 34] = [
+const LONG_NAME: &str = "custom/yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy\
+    yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy";
+
+const MARKERS: [&str; 35] = [
+    LONG_NAME,
     "rasp-ignore",
     "rasp-ignore",
     "rasp-ignore ",
@@ -135,6 +139,7 @@ fn ignore_comments_are_read_like_the_old_parser_did() {
         "secrets",
         "custom/one",
         "custom/",
+        LONG_NAME,
         "other",
         "rasp-ignore",
     ];
