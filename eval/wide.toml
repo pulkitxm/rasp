@@ -337,7 +337,7 @@ repo = "coolsnowwolf/lede"
 class = "lost finding"
 command = "lint"
 rule = "clang-tidy/bugprone-narrowing-conversions"
-reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse; package/network/services/ead/src/aes.c is no source of its own and is read through the file that includes it now"
 issue = 794
 
 [[known]]
@@ -345,7 +345,7 @@ repo = "coolsnowwolf/lede"
 class = "lost finding"
 command = "lint"
 rule = "clang-tidy/bugprone-reserved-identifier"
-reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse; package/network/services/ead/src/aes.c is no source of its own and is read through the file that includes it now"
 issue = 794
 
 [[known]]
@@ -353,7 +353,7 @@ repo = "coolsnowwolf/lede"
 class = "lost finding"
 command = "lint"
 rule = "clang-tidy/bugprone-signed-bitwise"
-reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse; package/network/services/ead/src/aes.c is no source of its own and is read through the file that includes it now"
 issue = 794
 
 [[known]]
@@ -361,7 +361,7 @@ repo = "coolsnowwolf/lede"
 class = "lost finding"
 command = "lint"
 rule = "clang-tidy/clang-diagnostic-error"
-reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse; package/network/services/ead/src/aes.c is no source of its own and is read through the file that includes it now"
 issue = 794
 
 [[known]]
@@ -369,7 +369,7 @@ repo = "coolsnowwolf/lede"
 class = "lost finding"
 command = "lint"
 rule = "clang-tidy/clang-diagnostic-implicit-function-declaration"
-reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse; package/network/services/ead/src/aes.c is no source of its own and is read through the file that includes it now"
 issue = 794
 
 [[known]]
@@ -377,7 +377,7 @@ repo = "coolsnowwolf/lede"
 class = "lost finding"
 command = "lint"
 rule = "clang-tidy/clang-diagnostic-implicit-int"
-reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse; package/network/services/ead/src/aes.c is no source of its own and is read through the file that includes it now"
 issue = 794
 
 [[known]]
@@ -385,7 +385,7 @@ repo = "coolsnowwolf/lede"
 class = "lost finding"
 command = "lint"
 rule = "clang-tidy/clang-diagnostic-int-conversion"
-reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse; package/network/services/ead/src/aes.c is no source of its own and is read through the file that includes it now"
 issue = 794
 
 [[known]]
@@ -393,7 +393,7 @@ repo = "coolsnowwolf/lede"
 class = "lost finding"
 command = "lint"
 rule = "clang-tidy/clang-diagnostic-visibility"
-reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse; package/network/services/ead/src/aes.c is no source of its own and is read through the file that includes it now"
 issue = 794
 
 [[known]]
@@ -526,8 +526,16 @@ issue = 794
 repo = "facebook/react-native"
 class = "lost finding"
 command = "lint"
+rule = "clang-tidy/bugprone-macro-parentheses"
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse; RCTConvert.h has a part for C and one for C++, and is read as Objective-C++, where clang-tidy reports two findings fewer"
+issue = 794
+
+[[known]]
+repo = "facebook/react-native"
+class = "lost finding"
+command = "lint"
 rule = "clang-tidy/bugprone-reserved-identifier"
-reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse; RCTConvert.h has a part for C and one for C++, and is read as Objective-C++, where clang-tidy reports two findings fewer"
 issue = 794
 
 [[known]]
@@ -783,7 +791,7 @@ repo = "ggml-org/llama.cpp"
 class = "lost finding"
 command = "lint"
 rule = "clang-tidy/misc-include-cleaner"
-reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse; four findings, on htp-common.h, ggml-cpu/common.h, models.h and mtmd-impl.h, are real and need the include folders, which rasp does not search for in a run over 500 C and C++ files"
 issue = 794
 
 [[known]]
@@ -1073,6 +1081,14 @@ repo = "grpc/grpc"
 class = "lost finding"
 command = "lint"
 rule = "clang-tidy/clang-diagnostic-implicit-function-declaration"
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+issue = 794
+
+[[known]]
+repo = "grpc/grpc"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/readability-inconsistent-declaration-parameter-name"
 reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
 issue = 794
 
@@ -1893,7 +1909,7 @@ repo = "openwrt/openwrt"
 class = "lost finding"
 command = "lint"
 rule = "clang-tidy/bugprone-narrowing-conversions"
-reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse; package/network/services/ead/src/aes.c is no source of its own and is read through the file that includes it now"
 issue = 794
 
 [[known]]
@@ -1901,7 +1917,7 @@ repo = "openwrt/openwrt"
 class = "lost finding"
 command = "lint"
 rule = "clang-tidy/bugprone-reserved-identifier"
-reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse; package/network/services/ead/src/aes.c is no source of its own and is read through the file that includes it now"
 issue = 794
 
 [[known]]
@@ -1909,7 +1925,7 @@ repo = "openwrt/openwrt"
 class = "lost finding"
 command = "lint"
 rule = "clang-tidy/bugprone-signed-bitwise"
-reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse; package/network/services/ead/src/aes.c is no source of its own and is read through the file that includes it now"
 issue = 794
 
 [[known]]
@@ -1917,7 +1933,7 @@ repo = "openwrt/openwrt"
 class = "lost finding"
 command = "lint"
 rule = "clang-tidy/clang-diagnostic-error"
-reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse; package/network/services/ead/src/aes.c is no source of its own and is read through the file that includes it now"
 issue = 794
 
 [[known]]
@@ -1925,7 +1941,7 @@ repo = "openwrt/openwrt"
 class = "lost finding"
 command = "lint"
 rule = "clang-tidy/clang-diagnostic-visibility"
-reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse; package/network/services/ead/src/aes.c is no source of its own and is read through the file that includes it now"
 issue = 794
 
 [[known]]
@@ -2232,8 +2248,16 @@ issue = 794
 repo = "react/react-native"
 class = "lost finding"
 command = "lint"
+rule = "clang-tidy/bugprone-macro-parentheses"
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse; RCTConvert.h has a part for C and one for C++, and is read as Objective-C++, where clang-tidy reports two findings fewer"
+issue = 794
+
+[[known]]
+repo = "react/react-native"
+class = "lost finding"
+command = "lint"
 rule = "clang-tidy/bugprone-reserved-identifier"
-reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse; RCTConvert.h has a part for C and one for C++, and is read as Objective-C++, where clang-tidy reports two findings fewer"
 issue = 794
 
 [[known]]
@@ -2256,6 +2280,14 @@ issue = 794
 repo = "ReactiveX/RxSwift"
 class = "lost finding"
 command = "lint"
+rule = "clang-tidy/bugprone-reserved-identifier"
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+issue = 794
+
+[[known]]
+repo = "ReactiveX/RxSwift"
+class = "lost finding"
+command = "lint"
 rule = "clang-tidy/clang-diagnostic-error"
 reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
 issue = 794
@@ -2265,7 +2297,7 @@ repo = "redis/redis"
 class = "lost finding"
 command = "lint"
 rule = "clang-tidy/bugprone-branch-clone"
-reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse; roaring/containers/run.h is read as C++ now, where clang-tidy 23.1.7 does not report line 457 as long as a header is missing"
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
 issue = 794
 
 [[known]]
@@ -2273,7 +2305,7 @@ repo = "redis/redis"
 class = "lost finding"
 command = "lint"
 rule = "clang-tidy/bugprone-macro-parentheses"
-reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse; roaring/containers/run.h is read as C++ now, where clang-tidy 23.1.7 does not report line 457 as long as a header is missing"
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
 issue = 794
 
 [[known]]
@@ -2289,7 +2321,7 @@ repo = "redis/redis"
 class = "lost finding"
 command = "lint"
 rule = "clang-tidy/clang-diagnostic-error"
-reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse; roaring/containers/run.h is read as C++ now, where clang-tidy 23.1.7 does not report line 457 as long as a header is missing"
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
 issue = 794
 
 [[known]]
@@ -2297,7 +2329,7 @@ repo = "redis/redis"
 class = "lost finding"
 command = "lint"
 rule = "clang-tidy/clang-diagnostic-implicit-function-declaration"
-reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse; roaring/containers/run.h is read as C++ now, where clang-tidy 23.1.7 does not report line 457 as long as a header is missing"
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
 issue = 794
 
 [[known]]
@@ -2305,7 +2337,7 @@ repo = "redis/redis"
 class = "lost finding"
 command = "lint"
 rule = "clang-tidy/clang-diagnostic-implicit-int"
-reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse; roaring/containers/run.h is read as C++ now, where clang-tidy 23.1.7 does not report line 457 as long as a header is missing"
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
 issue = 794
 
 [[known]]
@@ -2313,7 +2345,7 @@ repo = "redis/redis"
 class = "lost finding"
 command = "lint"
 rule = "clang-tidy/clang-diagnostic-int-conversion"
-reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse; roaring/containers/run.h is read as C++ now, where clang-tidy 23.1.7 does not report line 457 as long as a header is missing"
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
 issue = 794
 
 [[known]]
