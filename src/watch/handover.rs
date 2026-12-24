@@ -79,8 +79,8 @@ mod tests {
     #[test]
     fn a_missing_or_empty_list_is_an_error_and_never_the_whole_project() {
         let gone = vec![argument(Path::new("/no/such/list"))];
-        assert!(expand(gone).is_err());
+        drop(expand(gone).unwrap_err());
         let list = write(&BTreeSet::new()).unwrap();
-        assert!(expand(vec![argument(&list)]).is_err());
+        drop(expand(vec![argument(&list)]).unwrap_err());
     }
 }

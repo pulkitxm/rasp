@@ -256,7 +256,7 @@ fn a_file_that_changed_since_it_was_read_is_left_alone() {
     rasp_write::replace_unchanged(&path, "a long original text", "new").unwrap();
     assert_eq!(fs::read_to_string(&path).unwrap(), "new");
     fs::remove_file(&path).unwrap();
-    assert!(rasp_write::replace_unchanged(&path, "new", "newer").is_err());
+    drop(rasp_write::replace_unchanged(&path, "new", "newer").unwrap_err());
     assert!(names(directory.path()).is_empty());
 }
 

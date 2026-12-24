@@ -26,13 +26,14 @@ const guide: CommandGuide = {
           table: {
             head: ["Changed file", "Checked again"],
             rows: [
+              ["`rasp.toml`", "Every file."],
               [
-                "`rasp.toml`, `.gitignore`, `.ignore`, `.raspignore` or `.editorconfig`",
-                "Every file it governs.",
+                "`.gitignore`, `.ignore` or `.raspignore`",
+                "The files that are no longer left out. Findings in files that are left out from now on go away.",
               ],
               [
-                "A linter config, such as `ruff.toml`, `.oxlintrc.json`, `tsconfig.json`, `.shellcheckrc` or `.rubocop.yml`, or a file it extends",
-                "The files of that linter, in the folder of the config.",
+                "A linter config, such as `ruff.toml`, `.oxlintrc.json`, `tsconfig.json`, `.shellcheckrc`, `.rubocop.yml` or `.editorconfig`, or a file it extends",
+                "The files of the linters that read it, in the folder of the config. A config in a folder above the project counts too.",
               ],
               [
                 "A Rust, Go or Dart file",
@@ -54,7 +55,7 @@ const guide: CommandGuide = {
           },
         },
         { h3: "What it does not check" },
-        "Files that `.gitignore`, `.ignore`, `.git/info/exclude`, `.raspignore` or `files.exclude` leave out are never checked, fixed or formatted, also when you save them, and neither are `node_modules` and the other [default excludes](/docs/raspignore/). A save that changes nothing starts no run.",
+        "Files that `.gitignore`, `.ignore`, `.git/info/exclude`, `.raspignore` or `files.exclude` leave out are never checked, fixed or formatted, also when you save them, and neither are `node_modules` and the other [default excludes](/docs/raspignore/). A save, a new time or new permissions that leave the text as it was start no run. When a file and a link to it have the same finding, it is shown at the file.",
         "Changes that arrive together, such as a branch switch or a code generator that writes hundreds of files, are checked in one run. A change made during a run is checked right after it.",
       ],
     },
@@ -96,11 +97,12 @@ const guide: CommandGuide = {
             },
             {
               flag: "--exit-code",
-              text: "On Ctrl-C, exit with `1` when findings remain and with `2` when a check could not finish.",
+              text: "On Ctrl-C, exit with `1` when findings remain and with `2` when a check failed or was still running.",
             },
           ],
         },
-        "`--fix` and `--fmt` touch only files that change while rasp watches, never the rest of the project, and a file that rasp wrote itself does not start another fix.",
+        "`--fix` and `--fmt` rewrite only files whose text you change while rasp watches, never the rest of the project, and not the files that a changed ignore file brings back. A file that rasp wrote itself does not start another fix.",
+        "You can keep saving while rasp fixes a file. When the file on disk is no longer the text that rasp read, rasp leaves your version in place and starts again with it.",
       ],
     },
     {
@@ -141,7 +143,7 @@ const guide: CommandGuide = {
               ["`1`", "With `--exit-code`: findings remain."],
               [
                 "`2`",
-                "rasp could not start watching, or, with `--exit-code`, a check could not finish.",
+                "rasp could not watch the project. With `--exit-code` also: a check failed or was still running.",
               ],
             ],
           },

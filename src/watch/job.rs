@@ -590,7 +590,7 @@ mod tests {
 
     #[test]
     fn a_file_is_written_until_a_round_leaves_it_alone() {
-        let even = |text: u128| text / 2 * 2;
+        let even = |text: u128| text & !1;
         assert_eq!(settle(&[2], even), (2, 1));
         assert_eq!(settle(&[3], even), (2, 2));
         assert_eq!(settle(&[3, 5, 3], even), (2, 4));
