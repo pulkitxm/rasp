@@ -418,12 +418,13 @@ fn format_halves(
     Ok(results)
 }
 
-pub(crate) const BATCHED: [Formatter; 5] = [
+pub(crate) const BATCHED: [Formatter; 6] = [
     Formatter::Ktlint,
     Formatter::GoogleJavaFormat,
     Formatter::Rubocop,
     Formatter::Terraform,
     Formatter::Buf,
+    Formatter::Dart,
 ];
 
 pub(crate) fn format_all(
@@ -438,6 +439,7 @@ pub(crate) fn format_all(
         Formatter::Rubocop => Ok(ruby::format_all(files)),
         Formatter::Terraform => Ok(terraform::format_all(files)),
         Formatter::Buf => Ok(proto::format_all(files)),
+        Formatter::Dart => Ok(dart::format_all(files)),
         _ => Ok(files
             .iter()
             .map(|(path, text)| format(formatter, path, text, config))
@@ -495,7 +497,7 @@ pub(crate) fn linter(path: &Path) -> Option<Linter> {
     if links::is_markdown(name) {
         return Some(Linter::Lychee);
     }
-    if cfamily::is_c_family(name) {
+    if cfamily::is_c_family(name) && !cfamily::is_include_fragment(name) {
         return Some(Linter::ClangTidy);
     }
     if java::is_java(name) {
@@ -1200,6 +1202,18 @@ pub(crate) fn walk(roots: &[PathBuf]) -> impl Iterator<Item = PathBuf> {
         _ = builder
             .hidden(false)
             .filter_entry(|entry| entry.file_name() != ".git");
+    })
+}
+
+pub(crate) fn walk_sources(roots: &[PathBuf]) -> impl Iterator<Item = PathBuf> {
+    paths(roots, |builder| {
+        _ = builder.hidden(false).filter_entry(|entry| {
+            let hidden = entry.file_name().as_encoded_bytes().starts_with(b".");
+            entry.depth() == 0
+                || !hidden
+                || !entry.file_type().is_some_and(|kind| kind.is_dir())
+                || !engine::is_excluded_dir(entry.path(), entry.path())
+        });
     })
 }
 
