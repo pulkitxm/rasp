@@ -12,5 +12,7 @@ writeable = "writeable"
 
 [default.extend-identifiers]
 CPY001 = "CPY001"
+Pn = "Pn"
 nd = "nd"
 Vertica = "Vertica"
+vertica = "vertica"
