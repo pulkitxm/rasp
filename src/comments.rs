@@ -194,10 +194,14 @@ fn php_code(text: &str, from: usize, found: &mut Lexed) -> usize {
         } else if let Some(end) = php_string(text, i) {
             found.strings.push((i, end));
             i = end;
-        } else if rest.starts_with(b"__halt_compiler") {
-            return bytes.len();
         } else {
-            i += 1;
+            let is_name = |byte: &&u8| is_word(**byte) || !byte.is_ascii();
+            let length = rest.iter().take_while(is_name).count();
+            let name = rest.get(..length).unwrap_or(&[]);
+            if name.eq_ignore_ascii_case(b"__halt_compiler") {
+                return bytes.len();
+            }
+            i += length.max(1);
         }
     }
     bytes.len()
@@ -1245,7 +1249,8 @@ mod tests {
             ("<?php\n$a = <<< 'B'\r\n# c\r\nB; # d\r\n", vec!["# d"]),
             ("<?php\n$a = <<<\"B\"\nB; # c\n", vec!["# c"]),
             ("<?php 1 << 2; # a", vec!["# a"]),
-            ("<?php __halt_compiler(); # a\n", Vec::new()),
+            ("<?php __HALT_compiler(); # a\n", Vec::new()),
+            ("<?php my__halt_compiler(); # a\n", vec!["# a"]),
             ("no code # a // b", Vec::new()),
             ("<?php \"{$a['", Vec::new()),
             ("<?php '\\", Vec::new()),

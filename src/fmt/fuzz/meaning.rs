@@ -1149,7 +1149,7 @@ pub(super) fn java(before: &str, after: &str) -> Result<bool, String> {
             }
             let ahead = text[..comment.start].rsplit(';').next().unwrap_or("");
             if ahead.trim_start().starts_with("import") {
-                body.clear();
+                " ".clone_into(&mut body);
             }
             text.replace_range(comment.start..comment.end, &body);
         }
