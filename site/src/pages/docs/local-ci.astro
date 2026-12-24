@@ -161,13 +161,18 @@ run = "npm ci"`;
       <code>prettier --write</code> or <code>cargo update</code>.
     </li>
     <li>
+      It writes or deletes a file git ignores that does not look like build
+      output, since that file may be your own.
+    </li>
+    <li>
       It uses an action rasp does not know, or a workflow from another
       repository.
     </li>
   </ul>
   <p>
-    A job that needs a service container, another system, or that is allowed to
-    fail is written as a task but kept out of the pipeline. Run it with{" "}
+    A job is written as a task but kept out of the pipeline when it needs a
+    service container or another system, when it is allowed to fail, or when a
+    step that had to be left out decides whether it passes. Run it with{" "}
     <code>rasp ci --job integration</code> once its service is up. Workflows
     that run only on a schedule, a tag or by hand are not imported.
   </p>

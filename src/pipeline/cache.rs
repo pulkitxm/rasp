@@ -19,6 +19,8 @@ use crate::output::hex;
 
 pub(crate) const DIR: &str = ".rasp/cache";
 
+pub(crate) const LOCK: &str = "ci.lock";
+
 #[derive(Debug, Clone)]
 pub(crate) struct Cache {
     pub(crate) dir: PathBuf,
@@ -384,13 +386,16 @@ impl Cache {
         let Ok(entries) = std::fs::read_dir(&self.dir) else {
             return Ok(false);
         };
+        let is_busy = std::fs::File::open(self.dir.join(LOCK))
+            .is_ok_and(|lock| matches!(lock.try_lock(), Err(std::fs::TryLockError::WouldBlock)));
         let mut removed = false;
         for entry in entries {
             let path = entry?.path();
-            if path
-                .file_name()
-                .is_some_and(|name| name == "results" || name == crate::cache::CARGO_TARGET)
-            {
+            if path.file_name().is_some_and(|name| {
+                name == "results"
+                    || name == crate::cache::CARGO_TARGET
+                    || is_busy && (name == LOCK || name == ".gitignore")
+            }) {
                 continue;
             }
             if path.is_dir() {

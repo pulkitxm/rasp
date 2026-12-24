@@ -1128,6 +1128,21 @@ fn a_check_that_a_later_step_judges_fails_the_job() {
     );
     let shown = ok(root, &["ci", "import"]);
     assert!(shown.contains("gate (not in the ci pipeline"), "{shown}");
+    for later in [
+        "      - if: always()\n        run: echo \"lint ${{ steps.lint.conclusion }}\"; exit 0\n",
+        "      - if: steps.lint.outcome == 'success'\n        run: cargo doc || exit 1\n",
+        "      - if: steps.lint.outputs.sha != ''\n        run: cargo build --config net.offline=false\n",
+        "      - if: steps.lint.outputs.sha != ''\n        run: git diff --exit-code\n",
+    ] {
+        let steps = format!(
+            "      - id: lint\n        run: sh lint.sh\n        continue-on-error: true\n      - run: cargo --version\n{later}"
+        );
+        write(root, CI, &workflow(&steps));
+        let shown = ok(root, &["ci", "import"]);
+        let config = read(root, "rasp.toml");
+        assert!(config.contains("set +e"), "{later}: {config}");
+        assert!(config.contains("tasks = [\"a\"]"), "{later}: {shown}");
+    }
 }
 
 #[test]
@@ -1179,7 +1194,10 @@ fn a_need_that_stays_out_of_the_pipeline_is_mentioned() {
         "on: push\njobs:\n  a:\n    runs-on: ubuntu-latest\n    services:\n      db:\n        image: postgres\n    steps:\n      - run: cargo test\n  b:\n    needs: a\n    runs-on: ubuntu-latest\n    steps:\n      - run: cargo build\n",
     );
     let shown = ok(root, &["ci", "import"]);
-    assert!(shown.contains("b runs without a"), "{shown}");
+    assert!(
+        shown.contains("without a, which is not in the ci pipeline: b"),
+        "{shown}"
+    );
 }
 
 #[test]

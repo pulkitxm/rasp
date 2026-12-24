@@ -29,6 +29,16 @@ impl Value {
         if *self == Self::Gate || *other == Self::Gate {
             return None;
         }
+        for (one, two) in [(self, other), (other, self)] {
+            if let (Self::Bool(flag), Self::Null) = (one, two) {
+                return Some(!flag);
+            }
+            if let (Self::Bool(flag), Self::Text(text)) = (one, two)
+                && text.is_empty()
+            {
+                return Some(!flag);
+            }
+        }
         match (self.text(), other.text()) {
             (Some(left), Some(right)) => Some(left.eq_ignore_ascii_case(&right)),
             (Some(text), None) if other.is_never(&text) => Some(false),
@@ -465,6 +475,10 @@ mod tests {
             ("steps.cache.outputs.cache-hit != 'true'", Some(true)),
             ("hashFiles('no-such-file') == ''", Some(true)),
             ("github.actor != 'dependabot[bot]'", Some(true)),
+            ("matrix.none == false", Some(true)),
+            ("matrix.none != false", Some(false)),
+            ("github.event.inputs.skip == false", Some(true)),
+            ("github.event.inputs.skip == true", Some(false)),
             ("github.ref != 'refs/heads/main'", Some(true)),
             (
                 "github.event.pull_request.head.repo.full_name == github.repository",

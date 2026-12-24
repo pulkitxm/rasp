@@ -748,7 +748,6 @@ fn a_run_inside_a_run_that_ends_is_fine() {
     assert!(shown.contains("inside"), "{shown}");
 }
 
-#[cfg(unix)]
 #[test]
 fn a_second_run_waits_for_the_first() {
     use std::process::Stdio;
@@ -758,7 +757,7 @@ fn a_second_run_waits_for_the_first() {
     write(
         root,
         "rasp.toml",
-        "[tasks.unit]\nrun = \"echo ran >> ran.log; mkdir busy && sleep 2 && rmdir busy\"\n\n[pipelines.ci]\ntasks = [\"unit\"]\n",
+        "[tasks.unit]\nshell = \"bash\"\nrun = \"echo ran >> ran.log; mkdir busy && sleep 6 && rmdir busy\"\n\n[pipelines.ci]\ntasks = [\"unit\"]\n",
     );
     let first = Command::new(env!("CARGO_BIN_EXE_rasp"))
         .arg("ci")
@@ -767,10 +766,25 @@ fn a_second_run_waits_for_the_first() {
         .stderr(Stdio::piped())
         .spawn()
         .unwrap();
+    let started = std::time::Instant::now();
     while !root.join("busy").exists() {
+        assert!(
+            started.elapsed().as_secs() < 60,
+            "the first run never began"
+        );
         std::thread::sleep(std::time::Duration::from_millis(20));
     }
-    let shown = exits(root, &["ci"], 0);
+    let apart = tempfile::tempdir().unwrap();
+    let own = apart.path().to_str().unwrap();
+    let cleaned = rasp_env(root, &["cache", "clean"], &[("RASP_CACHE_DIR", own)]);
+    assert_eq!(cleaned.status.code(), Some(0), "{}", text(&cleaned.stderr));
+    write(
+        root,
+        "rasp.toml",
+        "[tasks.unit]\nrun = \"echo the new command\"\n\n[tasks.log]\nshell = \"bash\"\nrun = \"echo ran >> ran.log; test ! -e busy\"\n\n[pipelines.ci]\ntasks = [\"unit\", \"log\"]\n",
+    );
+    let shown = exits(root, &["ci", "--verbose"], 0);
+    assert!(shown.contains("the new command"), "{shown}");
     assert!(shown.contains("another `rasp ci` is running"), "{shown}");
     let first = first.wait_with_output().unwrap();
     assert_eq!(first.status.code(), Some(0), "{}", text(&first.stdout));

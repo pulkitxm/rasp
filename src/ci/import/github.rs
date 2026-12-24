@@ -55,6 +55,13 @@ pub(super) fn find(root: &Root) -> Result<Found> {
         };
         reader.jobs()?;
     }
+    for (names, jobs) in std::mem::take(&mut found.computed) {
+        let verb = if jobs.len() == 1 { "gets" } else { "get" };
+        found.note(format!(
+            "{} {verb} {names} from an expression rasp cannot work out; here it is only set when your own environment sets it",
+            Vec::from_iter(jobs).join(", ")
+        ));
+    }
     for (call, made) in std::mem::take(&mut found.calls).into_iter().rev() {
         for job in &mut found.jobs {
             if job.needs.contains(&call) {
@@ -85,37 +92,48 @@ fn typed_by_hand(workflow: &Yaml) -> Values {
 }
 
 static READS_A_STEP: LazyLock<Option<regex::Regex>> = LazyLock::new(|| {
-    regex::Regex::new(r"steps\.([A-Za-z_][\w-]*)\.(outcome|conclusion|outputs)").ok()
+    regex::Regex::new(r"steps\.([A-Za-z_][\w-]*)\.(outcome|outputs)(\s*==\s*'success')?").ok()
 });
 
-static FAILS: LazyLock<Option<regex::Regex>> =
-    LazyLock::new(|| regex::Regex::new(r"(?m)\b(?:exit|false|setFailed)\b|^\s*(?:\[|test )").ok());
+static FAILS: LazyLock<Option<regex::Regex>> = LazyLock::new(|| {
+    regex::Regex::new(
+        r#"(?m)(?:^|[;&|{(]|\bthen\b|\belse\b|\bdo\b)\s*(?:exit\s+["']?[1-9$]|false\b)|^\s*(?:\[|test )|setFailed\("#,
+    )
+    .ok()
+});
 
 fn decided_by(step: &Yaml) -> Vec<(String, bool)> {
     let script = step.get("with").and_then(|with| yaml::text(with, "script"));
+    let is_script = script.is_some();
     let run = yaml::text(step, "run").or(script).unwrap_or_default();
     let can_fail = FAILS.as_ref().is_some_and(|fails| fails.is_match(&run));
     let Some(reads) = READS_A_STEP.as_ref().filter(|_| can_fail) else {
         return Vec::new();
     };
-    let mut text = run;
+    let only_judges = is_script || commands::only_judges(&run);
+    let condition = step
+        .get("if")
+        .and_then(yaml::scalar)
+        .filter(|_| only_judges);
     let values = yaml::entries(step.get("env"));
-    let condition = step.get("if").and_then(yaml::scalar);
-    for part in values
+    let mut found = Vec::new();
+    for (text, is_condition) in values
         .into_iter()
         .filter_map(|(_, value)| yaml::scalar(value))
-        .chain(condition)
+        .chain([run])
+        .map(|text| (text, false))
+        .chain(condition.map(|text| (text, true)))
     {
-        text.push('\n');
-        text.push_str(&part);
+        for read in reads.captures_iter(&text) {
+            let part = |index: usize| read.get(index).map(|part| part.as_str());
+            let is_output = part(2) == Some("outputs");
+            let wants_a_pass = is_condition && !is_output && part(3).is_some();
+            if let Some(id) = part(1).filter(|_| !wants_a_pass) {
+                found.push((id.to_owned(), is_output));
+            }
+        }
     }
-    reads
-        .captures_iter(&text)
-        .filter_map(|found| {
-            let is_output = found.get(2)?.as_str() == "outputs";
-            Some((found.get(1)?.as_str().to_owned(), is_output))
-        })
-        .collect()
+    found
 }
 
 fn not_ci(workflow: &Yaml) -> Option<String> {
@@ -484,10 +502,12 @@ impl Reader<'_> {
             .map(|(name, _)| name.as_str())
             .collect();
         if !computed.is_empty() && !built.steps.is_empty() {
-            self.found.note(format!(
-                "{shown} gets {} from an expression rasp cannot work out; here it is only set when your own environment sets it",
-                computed.join(", ")
-            ));
+            _ = self
+                .found
+                .computed
+                .entry(computed.join(", "))
+                .or_default()
+                .insert(shown.to_owned());
         }
         self.without_powershell(shown, &mut built.steps);
         let is_empty = |step: &Step| commands::only_prepares(&step.run);

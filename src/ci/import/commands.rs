@@ -126,6 +126,16 @@ pub(super) fn only_prepares(script: &str) -> bool {
     })
 }
 
+pub(super) fn only_judges(script: &str) -> bool {
+    commands(script).iter().all(|command| {
+        let name = command.words.first().map_or("", |word| program(word));
+        matches!(
+            name,
+            "" | "[" | "[[" | "cat" | "echo" | "exit" | "false" | "printf" | "test"
+        )
+    })
+}
+
 pub(super) fn installs_midway(script: &str) -> bool {
     script
         .lines()

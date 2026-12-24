@@ -5,9 +5,10 @@ use std::io::Write as _;
 use std::path::Path;
 use std::process::ExitCode;
 
-use anyhow::{Result, bail};
+use anyhow::{Context as _, Result, bail};
 use clap::{Args, Subcommand};
 
+use crate::pipeline::cache::LOCK;
 use crate::pipeline::config::{DEFAULT_PIPELINE, Step};
 use crate::pipeline::{self, Detail, Done, Graph, Loaded, RunOptions, SelectionOptions, Status};
 use crate::style::{Style, duration};
@@ -110,7 +111,7 @@ fn chosen(loaded: &Loaded, jobs: &[String]) -> Result<Vec<String>> {
 }
 
 fn local(args: &CiArgs) -> Result<ExitCode> {
-    let loaded = pipeline::load(args.selection.config.as_deref())?;
+    let (loaded, _turn) = in_turn(args.selection.config.as_deref())?;
     let only = chosen(&loaded, &args.jobs)?;
     hint(&loaded)?;
     let graph = pipeline::build(
@@ -125,31 +126,36 @@ fn local(args: &CiArgs) -> Result<ExitCode> {
     } else {
         Detail::Failures
     };
-    let _turn = wait_for_turn(&loaded)?;
     let done = pipeline::execute("rasp ci", &graph, &loaded, &args.options, detail)?;
     summary(&graph, &done)?;
     done.report("rasp ci", &graph, &args.options)?;
     Ok(done.exit_code())
 }
 
-fn wait_for_turn(loaded: &Loaded) -> Result<Option<File>> {
+fn in_turn(config: Option<&Path>) -> Result<(Loaded, Option<File>)> {
+    let loaded = pipeline::load(config)?;
     if pipeline::is_inside_a_run() {
-        return Ok(None);
+        return Ok((loaded, None));
     }
-    let Ok(folder) = pipeline::prepared_cache(&loaded.root) else {
-        return Ok(None);
+    let lock = pipeline::prepared_cache(&loaded.root).and_then(|folder| {
+        Ok(File::options()
+            .write(true)
+            .create(true)
+            .truncate(false)
+            .open(folder.join(LOCK))?)
+    });
+    let Ok(lock) = lock else {
+        return Ok((loaded, None));
     };
-    let Ok(file) = File::create(folder.join("ci.lock")) else {
-        return Ok(None);
-    };
-    if matches!(file.try_lock(), Err(TryLockError::WouldBlock)) {
-        writeln!(
-            pipeline::stdout(),
-            "another `rasp ci` is running in this project; this one starts when it is done"
-        )?;
-        drop(file.lock());
+    if !matches!(lock.try_lock(), Err(TryLockError::WouldBlock)) {
+        return Ok((loaded, Some(lock)));
     }
-    Ok(Some(file))
+    writeln!(
+        pipeline::stdout(),
+        "another `rasp ci` is running in this project; this one starts when it is done"
+    )?;
+    lock.lock().context("cannot wait for the other `rasp ci`")?;
+    Ok((pipeline::load(config)?, Some(lock)))
 }
 
 fn hint(loaded: &Loaded) -> Result<()> {

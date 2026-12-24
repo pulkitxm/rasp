@@ -115,6 +115,7 @@ struct Found {
     notes: Vec<String>,
     read: Vec<Origin>,
     calls: Vec<(String, Vec<String>)>,
+    computed: BTreeMap<String, BTreeSet<String>>,
 }
 
 impl Found {
@@ -631,21 +632,31 @@ fn keep_own(found: &mut Found, own: &BTreeSet<String>) -> BTreeMap<String, Strin
 }
 
 fn note_needs_outside(found: &mut Found) {
-    let mut notes = Vec::new();
-    for job in found.jobs.iter().filter(|job| job.outside.is_none()) {
-        let outside: BTreeSet<&str> = found
+    let mut outside: BTreeMap<&str, (BTreeSet<&str>, BTreeSet<&str>)> = BTreeMap::new();
+    for need in found.jobs.iter().filter(|job| job.outside.is_some()) {
+        let waiting = found
             .jobs
             .iter()
-            .filter(|other| other.outside.is_some() && job.needs.contains(&other.source))
-            .map(|other| other.name.as_str())
-            .collect();
-        for need in outside {
-            notes.push(format!(
-                "{} runs without {need}, which is not in the ci pipeline; when it needs what {need} makes, run `rasp ci --job {need}` first",
-                job.name
-            ));
+            .filter(|job| job.outside.is_none() && job.needs.contains(&need.source))
+            .map(|job| job.name.as_str());
+        for name in waiting {
+            let (needs, names) = outside.entry(&need.source).or_default();
+            _ = needs.insert(&need.name);
+            _ = names.insert(name);
         }
     }
+    let notes: Vec<String> = outside
+        .into_values()
+        .map(|(needs, names)| {
+            let needs = Vec::from_iter(needs);
+            let first = needs.first().copied().unwrap_or_default();
+            format!(
+                "without {}, which is not in the ci pipeline: {}; when they need what it makes, run `rasp ci --job {first}` first",
+                needs.join(", "),
+                Vec::from_iter(names).join(", ")
+            )
+        })
+        .collect();
     for note in notes {
         found.note(note);
     }
