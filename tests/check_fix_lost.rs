@@ -428,3 +428,29 @@ fn a_dollar_quote_with_any_tag_postgres_reads_keeps_its_spaces() {
     let expected = "SELECT $€$x  \ny$€$;\nSELECT $٣$x  \ny$٣$;\nSELECT 1;\n";
     assert_eq!(fixed("a.sql", sql, false).0, expected);
 }
+
+#[test]
+fn a_dollar_inside_a_postgres_name_opens_no_quote() {
+    let sql = "SELECT 1 AS a$$;\nSELECT $$x  \ny$$;\nSELECT 1 AS b$$;  \n";
+    let expected = "SELECT 1 AS a$$;\nSELECT $$x  \ny$$;\nSELECT 1 AS b$$;\n";
+    assert_eq!(fixed("a.sql", sql, false).0, expected);
+}
+
+#[test]
+fn a_makefile_value_assigned_on_a_continuation_line_is_kept() {
+    let makefile = "all: X \\\n= a  \nY \\\n  := b  \nall:  \n\t@echo \"$(X)\"\n";
+    let expected = "all: X \\\n= a  \nY \\\n  := b  \nall:\n\t@echo \"$(X)\"\n";
+    assert_eq!(fixed("Makefile", makefile, true).0, expected);
+}
+
+#[test]
+fn a_shell_script_named_like_a_makefile_keeps_its_strings() {
+    let script =
+        "PKG_NAME=\"x\"  \n\npost_install() {\n  echo \"a  \nb\" > f\n  cat <<EOF\nc  \nEOF\n}\n";
+    let expected =
+        "PKG_NAME=\"x\"  \n\npost_install() {\n  echo \"a  \nb\" > f\n  cat <<EOF\nc  \nEOF\n}\n";
+    assert_eq!(fixed("package.mk", script, true).0, expected);
+    let options = "PKG_OPTS=\"-DA=1  \n -DB=2\"\nPKG_END=1  \n";
+    let kept = fixed("package.mk", options, true).0;
+    assert!(kept.starts_with("PKG_OPTS=\"-DA=1  \n -DB=2\""), "{kept}");
+}

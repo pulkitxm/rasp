@@ -195,6 +195,12 @@ impl<'a> Places<'a> {
             return Self::unknown(text);
         }
         if lang == Lang::Makefile {
+            if let Some(script) = shell_named_as_a_makefile(text) {
+                if script.is_doubtful {
+                    return Self::unknown(text);
+                }
+                lexed.strings.extend(script.strings);
+            }
             lexed.strings.extend(makefile_values(text));
         }
         crate::quoting::join(&mut lexed.strings);
@@ -490,11 +496,27 @@ fn without<'a>(text: &'a str, spans: &[(usize, usize)]) -> Cow<'a, str> {
     Cow::Owned(left)
 }
 
+static SHELL_LINE: LazyLock<Option<Regex>> = LazyLock::new(|| {
+    Regex::new(
+        r#"(?m)\A#!.*sh\b|^[ \t]*[A-Za-z_][\w.:+-]*[ \t]*\(\)[ \t]*(?:\{[ \t]*)?\r?$|^[ \t]*[A-Za-z_]\w*\+?="(?:[^"\\\n]|\\.)*$"#,
+    )
+    .ok()
+});
+
+fn shell_named_as_a_makefile(text: &str) -> Option<Lexed> {
+    SHELL_LINE
+        .as_ref()
+        .is_some_and(|regex| regex.is_match(text))
+        .then(|| crate::quoting::lex(text, Lang::Shell))
+        .flatten()
+}
+
 fn makefile_values(text: &str) -> Vec<(usize, usize)> {
     let mut found = Vec::new();
     let mut offset = 0;
     let (mut defines, mut continues, mut is_joined) = (0_usize, false, false);
     let mut has_recipe = false;
+    let mut joined: Option<(usize, String)> = None;
     for line in text.split_inclusive('\n') {
         let start = offset;
         offset += line.len();
@@ -511,6 +533,21 @@ fn makefile_values(text: &str) -> Vec<(usize, usize)> {
         let ending = line.trim_end_matches(['\n', '\r']);
         let escapes = ending.len() - ending.trim_end_matches('\\').len();
         let was_joined = std::mem::replace(&mut is_joined, escapes % 2 == 1);
+        if is_joined || was_joined {
+            let (_, logical) = joined.get_or_insert_with(|| (start, String::new()));
+            let kept = ending.len() - usize::from(is_joined);
+            logical.push_str(ending.get(..kept).unwrap_or(ending));
+            logical.push(' ');
+        }
+        if !is_joined
+            && let Some((from, logical)) = joined.take()
+            && !logical.starts_with('\t')
+            && ASSIGNMENT
+                .as_ref()
+                .is_some_and(|regex| regex.is_match(&logical))
+        {
+            found.push((from, offset));
+        }
         if !(was_joined || is_blank) {
             let is_recipe = line.starts_with('\t');
             if is_recipe || !content.trim_start().starts_with('#') {
