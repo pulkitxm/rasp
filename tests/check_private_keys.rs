@@ -1007,6 +1007,22 @@ fn public_text_between_the_two_markers_is_no_key() {
         ),
         ("public.js", format!("MIIBIjANBgkqhkiG9w0BAQEF{random}")),
         ("ssh.js", format!("AAAAC3NzaC1lZDI1NTE5AAAAI{random}")),
+        (
+            "image.js",
+            format!("data:image/png;base64,iVBORw0KGgo{random}"),
+        ),
+        ("integrity.js", format!("sha256-{random}")),
+        (
+            "links.md",
+            pieces(&random, 11)
+                .iter()
+                .map(|id| format!("https://youtu.be/{id}\n"))
+                .collect(),
+        ),
+        (
+            "path.js",
+            "/Api/V1/Keys/Rsa/Pem/Io2/Util/Der/Asn1/Seq/Oid".to_owned(),
+        ),
     ] {
         std::fs::write(
             dir.path().join(file),

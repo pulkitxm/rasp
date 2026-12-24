@@ -69,10 +69,15 @@ pub(super) fn is_shader(text: &str) -> bool {
     else {
         return false;
     };
-    let is_quoted = text.lines().take(directive).map(str::trim).any(|line| {
-        line.contains("<<") && !is_statement(line)
-            || line.ends_with(['\'', '"']) && comment_start(line).is_none()
-    });
+    let is_quoted = text
+        .lines()
+        .take(directive)
+        .map(str::trim)
+        .filter(|line| !line.starts_with('#'))
+        .any(|line| {
+            line.contains("<<") && !is_statement(line)
+                || line.ends_with(['\'', '"']) && comment_start(line).is_none()
+        });
     if is_quoted || has_here_document(text) {
         return false;
     }
@@ -243,6 +248,9 @@ mod tests {
             "#define A 1\nvec4 $name = x;\n",
             "#define A 1\nfloat x = a;;\nfloat y;\n",
             "#define A 1\nfloat  y; /* start\n costs $x\n*/\n",
+            "#import \"common.sh\"\n#ifdef GL_ES\nprecision highp float;\n#endif\nuniform vec4 u_a;\n",
+            "#pragma include \"common.sh\"\n#define PI 3.14\nuniform vec4 u_a;\n",
+            "#if !defined(A)\n#error \"no A\"\n#endif\n#define B 1\nuniform vec4 u_a;\n",
         ] {
             assert!(is_shader(text), "{text:?}");
         }
@@ -290,6 +298,7 @@ mod tests {
             "#shellcheck shell=bash\n#define the dir\nGET url;\n",
             "#define the dir\n# Say hello.\nhello\n",
             "#define the page\nxdg-open https://example.com\n",
+            "# Write the \"probe\"\necho '\n#define A 1\nint a;\nint b;\n' >a.c\n",
         ] {
             assert!(!is_shader(text), "{text:?}");
         }

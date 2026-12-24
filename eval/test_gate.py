@@ -106,10 +106,18 @@ class JudgeTest(unittest.TestCase):
             )
 
     def test_a_repo_that_was_not_compared_keeps_its_known_failures(self):
-        known = [{"repo": name, **LOST, "issue": 7} for name in ("a/a", "b/b", "c/c")]
+        repos = ["a/a", "b/b", "c/c", "d/d"]
+        known = [{"repo": name, **LOST, "issue": 7} for name in repos]
         error = {"class": "gate error", "command": "gate", "detail": "TimeoutExpired"}
+        unreadable = {
+            "class": "lost finding",
+            "command": "lint",
+            "detail": gate.UNREADABLE,
+        }
         verdict = gate.judge(
-            [result("a/a", error), result("c/c")], known, ["a/a", "b/b", "c/c"]
+            [result("a/a", error), result("c/c"), result("d/d", unreadable)],
+            known,
+            repos,
         )
         self.assertEqual([entry["repo"] for entry in verdict["gone"]], ["c/c"])
 

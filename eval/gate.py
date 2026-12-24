@@ -24,6 +24,7 @@ COMPARED = {
     "spell": ["spell", "--format", "json"],
 }
 EXAMPLES = 5
+UNREADABLE = "no readable report"
 
 
 def load(path=GATE):
@@ -87,7 +88,7 @@ def compare(path, baseline, candidate):
                 {
                     "class": "lost finding",
                     "command": command,
-                    "detail": "no readable report",
+                    "detail": UNREADABLE,
                 }
             )
             continue
@@ -133,7 +134,9 @@ def judge(results, known, planned):
             else:
                 expected.append({**row, "issue": known[index]["issue"]})
     unfinished = {
-        row["repo"] for row in new if row["class"] in ("gate error", "no result")
+        row["repo"]
+        for row in new
+        if row["class"] in ("gate error", "no result") or row["detail"] == UNREADABLE
     }
     checked = {None, *planned} - unfinished
     gone = [entry for index, entry in enumerate(known) if index not in used]

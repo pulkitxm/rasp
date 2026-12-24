@@ -1,3 +1,4 @@
+use std::borrow::Cow;
 use std::collections::HashMap;
 use std::ops::Range;
 use std::sync::LazyLock;
@@ -47,6 +48,13 @@ static KEY_LINE: LazyLock<Option<Regex>> = LazyLock::new(|| {
 });
 static ESCAPED_CHAR: LazyLock<Option<Regex>> =
     LazyLock::new(|| Regex::new(r"%2[BbFf]|\\+(?:/|u002[BbFf])").ok());
+static NOT_KEYS: LazyLock<Option<Regex>> = LazyLock::new(|| {
+    Regex::new(concat!(
+        r#"\b[A-Za-z][A-Za-z0-9+.-]*://[^\s"'`<>()\\,|]*"#,
+        r"|\bsha(?:256|384|512)-[A-Za-z0-9+/=]+|;base64,[A-Za-z0-9+/=]+",
+    ))
+    .ok()
+});
 const HEADER_NAME: &str = "PRIVATE KEY";
 const FENCE: &str = "-----";
 const END: &str = "END";
@@ -94,9 +102,18 @@ fn blocks(text: &str) -> impl Iterator<Item = Block<'_>> {
         })
 }
 
-struct Detached {
+struct Detached<'a> {
     first_line: Range<usize>,
-    is_whole: bool,
+    key: &'a str,
+    rest: &'a str,
+    shortest: usize,
+}
+
+impl Detached<'_> {
+    fn is_whole(&self) -> bool {
+        !is_filled_up(self.key)
+            && (self.key.len() >= self.shortest || fills_even_lines(self.rest, self.shortest))
+    }
 }
 
 fn is_filled_up(key: &str) -> bool {
@@ -109,25 +126,28 @@ fn is_filled_up(key: &str) -> bool {
     })
 }
 
-fn length_in_even_lines(text: &str) -> usize {
+fn fills_even_lines(text: &str, shortest: usize) -> bool {
     let (Some(line), Some(escaped)) = (KEY_LINE.as_ref(), ESCAPED_CHAR.as_ref()) else {
-        return 0;
+        return false;
     };
     let mut lines = line
         .captures_iter(text)
         .filter_map(|line| line.get(1))
         .map(|line| (line.range(), escaped.replace_all(line.as_str(), "+")));
     let Some((first, start)) = lines.next() else {
-        return 0;
+        return false;
     };
     if is_filled_up(&start) {
-        return 0;
+        return false;
     }
+    let may_end_short = SHORT_KEY_STARTS
+        .iter()
+        .any(|short| start.starts_with(short));
     let mut reach = first.end + GAP;
     let mut length = start.len();
     let mut last = start.clone();
     for (place, line) in lines {
-        if place.start > reach || length >= READ || line.get(..3) == start.get(..3) {
+        if length >= shortest || place.start > reach || line.get(..3) == start.get(..3) {
             break;
         }
         if line == last || !is_key_piece(&line) {
@@ -137,18 +157,15 @@ fn length_in_even_lines(text: &str) -> usize {
             reach = place.end + GAP;
             length += line.len();
             last = line;
-        } else if line.len() < start.len()
-            && SHORT_KEY_STARTS
-                .iter()
-                .any(|short| start.starts_with(short))
-        {
-            return length + line.len();
+        } else if line.len() < start.len() && may_end_short {
+            length += line.len();
+            break;
         }
     }
-    length
+    length >= shortest
 }
 
-fn detached(text: &str) -> impl Iterator<Item = Detached> {
+fn detached(text: &str) -> impl Iterator<Item = Detached<'_>> {
     let may_hold_a_start = text.contains('M') && DER_PARTS.iter().any(|part| text.contains(part))
         || text.contains(OPENSSH_PART);
     may_hold_a_start
@@ -164,11 +181,9 @@ fn detached(text: &str) -> impl Iterator<Item = Detached> {
             let line = key.as_str().lines().next()?;
             Some(Detached {
                 first_line: key.start()..key.start() + line.len(),
-                is_whole: !is_filled_up(key.as_str())
-                    && (key.len() >= shortest
-                        || text
-                            .get(key.start()..)
-                            .is_some_and(|rest| length_in_even_lines(rest) >= shortest)),
+                key: key.as_str(),
+                rest: text.get(key.start()..)?,
+                shortest,
             })
         })
 }
@@ -206,7 +221,7 @@ pub(super) fn find(text: &str) -> Vec<Range<usize>> {
         })
     };
     let apart = detached(text)
-        .filter(|key| key.is_whole && !follows_a_header(key.first_line.start))
+        .filter(|key| !follows_a_header(key.first_line.start) && key.is_whole())
         .map(|key| key.first_line);
     blocks
         .iter()
@@ -227,8 +242,17 @@ impl Block<'_> {
             .unwrap_or(self.body);
         LINE.as_ref().is_some_and(|line| line.is_match(start))
             || is_random(&key_at_start(start), SHORTEST_KEY)
-            || self.closed && (holds_a_long_run(start) || holds_pieces(start))
+            || self.closed && {
+                let rest = without_links_and_hashes(start);
+                holds_a_long_run(&rest) || holds_pieces(&rest)
+            }
     }
+}
+
+fn without_links_and_hashes(body: &str) -> Cow<'_, str> {
+    NOT_KEYS
+        .as_ref()
+        .map_or(Cow::Borrowed(body), |other| other.replace_all(body, " "))
 }
 
 const fn is_key_char(c: char) -> bool {
@@ -257,7 +281,8 @@ fn is_random(key: &str, shortest: usize) -> bool {
     let share = |kind: fn(&u8) -> bool| key.bytes().filter(kind).count();
     key.len() >= shortest
         && (starts_like_a_key(key)
-            || share(u8::is_ascii_digit) * 30 >= key.len()
+            || share(|c| *c == b'/') * 8 <= key.len()
+                && share(u8::is_ascii_digit) * 30 >= key.len()
                 && share(u8::is_ascii_uppercase) * 8 >= key.len()
                 && share(u8::is_ascii_lowercase) * 8 >= key.len()
                 && changes(key) * 100 >= (key.len() - 1) * 44)
