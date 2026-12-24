@@ -390,10 +390,7 @@ fn fix_file(file: &Path, text: &str) -> Result<(Rewritten, Option<guard::Differe
     };
     let read = |setup: &Setup, _: &Settings| fix_until_it_stays(setup, file, text);
     let (fixed, failed) = reader.read(read, |_, (rewritten, _)| rewritten.failure())?;
-    Ok(match failed {
-        Some(reason) => (Rewritten::Unparsed(reason.into()), None),
-        None => fixed,
-    })
+    Ok(failed.map_or(fixed, |reason| (Rewritten::Unparsed(reason.into()), None)))
 }
 
 fn fix_until_it_stays(

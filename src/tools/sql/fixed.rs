@@ -436,10 +436,11 @@ impl Setup {
             .linter
             .render_string(text, name.clone(), &self.config)
             .map_err(|error| anyhow!("{}", error.value))?;
-        let mut script = Script::default();
-        if self.reads_more && !self.placeholders() {
-            script = client::without_commands(&rendered.source_str, self.config.dialect_kind());
-        }
+        let mut script = if self.reads_more && !self.placeholders() {
+            client::without_commands(&rendered.source_str, self.config.dialect_kind())
+        } else {
+            Script::default()
+        };
         let has_commands = script.file.is_some();
         if let Some(file) = script.file.take() {
             rendered.templated_file = file;
