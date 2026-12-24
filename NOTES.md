@@ -6,7 +6,6 @@ Choices made where the brief left one open:
 - `go vet` and `cargo clippy` need a project that builds. When it does not, a run over the whole project warns and says `incomplete`, and a named file fails.
 - A Vue or Astro script or style that does not parse stays as written with a warning, as Svelte components already did, and the rest of the file is formatted.
 - `==` alone on a line marks a section only in HTML pages. Text in an Astro or Vue file can wrap to such a line. In an HTML page a layout that would create one is not used, and the page stays as it was.
-- The vendored linter keeps its `TryFrom<&str>` interface, so the new clippy lint about it is off in that crate.
 - The smoke test runs on Linux and Windows with the whole suite in ci.yml, and on macOS in smoke.yml, because ci.yml tests macOS only after a merge.
 - Swift formatting is not compared on Windows, where CI has no swift-format.
 
