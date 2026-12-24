@@ -43,7 +43,7 @@ inputs:
     required: false
     default: pulkitxm/rasp
   strict:
-    description: Fail the pipeline when fmt, lint, check or spell did not check a file it was expected to, such as a language whose tool is not installed or a file over the size limit. When empty, a RASP_STRICT variable set on the step decides, and without one the run is strict
+    description: Fail the pipeline when fmt, lint, check or spell did not check a file it was expected to, such as a file over the size limit or one that is not UTF-8 text. When empty, a RASP_STRICT variable set on the step decides, and without one the run is strict
     required: false
     default: ""
   doctor:

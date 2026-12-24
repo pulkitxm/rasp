@@ -1110,8 +1110,9 @@ impl Unformattable {
 }
 
 fn unformattable(asked: bool, path: &Path, rel: &str) -> Option<Unformattable> {
+    let missing = crate::tools::missing::formatter(path, None);
     if let Some(reason) = engine::name_skip(rel)
-        && (!asked || reason == "lock file" || Kind::detect(rel).is_some())
+        && (!asked || reason == "lock file" || Kind::detect(rel).is_some() || missing.is_some())
     {
         let known = asked || reason == "lock file" || Kind::detect(rel).is_some_and(Kind::native);
         return known.then(|| {
@@ -1121,7 +1122,6 @@ fn unformattable(asked: bool, path: &Path, rel: &str) -> Option<Unformattable> {
             })
         });
     }
-    let missing = crate::tools::missing::formatter(path, None);
     if missing.is_none() && !asked {
         return None;
     }

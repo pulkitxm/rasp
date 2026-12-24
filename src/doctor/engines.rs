@@ -76,7 +76,7 @@ impl EngineRun {
             name,
             Status::Unavailable,
             format!(
-                "unavailable on this platform: no {name} build for {}",
+                "unavailable on this platform: no {name} build for {}; to do without it, turn it off with `{name} = \"off\"` under [rules]",
                 crate::tools::managed::target()
             ),
         )
@@ -131,7 +131,7 @@ impl Files {
 
     pub(crate) fn turn_off(&mut self, root: &Path, config: &Config) -> Result<()> {
         let plan = crate::engine::Plan::new(config, &[])?;
-        if let Some(swiftlint) = plan.switch("swiftlint", &[]) {
+        if let Some(swiftlint) = plan.switch(&["swiftlint"]) {
             self.swift
                 .retain(|file| !swiftlint.is_off(&crate::engine::relative(root, file)));
             self.swift_is_off = self.swift.is_empty();

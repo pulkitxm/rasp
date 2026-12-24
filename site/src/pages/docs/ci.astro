@@ -938,6 +938,14 @@ tasks = ["check", "fmt", "lint", "spell"]`}</code></pre>
       <code>strict</code> to <code>false</code> to turn that off.
     </li>
     <li>
+      <code>lint</code>, <code>fmt</code> and <code>doctor</code> exit 2 when a
+      program that the project needs is not installed, such as Java, the Dart
+      SDK, RuboCop, Go or cargo, and name it. To do without a linter, turn it
+      off under <code>[rules]</code>, such as <code>rubocop = "off"</code>. To
+      do without a formatter, name it under <code>[fmt]</code>, such as{" "}
+      <code>off = ["rubocop"]</code>.
+    </li>
+    <li>
       A named file that no formatter handles makes <code>rasp fmt</code> exit 2
       unless <code>--ignore-unknown</code> is set.
     </li>

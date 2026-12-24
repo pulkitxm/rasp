@@ -452,66 +452,14 @@ impl Plan {
 }
 
 pub(crate) struct Switch<'a> {
-    main: FamilyState<'a>,
-    others: Vec<FamilyState<'a>>,
-}
-
-struct FamilyState<'a> {
-    base: Option<bool>,
-    overrides: Vec<(&'a GlobSet, bool)>,
-}
-
-impl<'a> FamilyState<'a> {
-    fn new(plan: &'a Plan, family: &str) -> Self {
-        let says = |rules: &BTreeMap<String, Severity>| {
-            let runs = rules.iter().any(|(rule, level)| {
-                *level != Severity::Off
-                    && rule
-                        .strip_prefix(family)
-                        .is_some_and(|rest| rest.starts_with('/'))
-            });
-            if runs {
-                return Some(true);
-            }
-            rules.get(family).map(|level| *level != Severity::Off)
-        };
-        Self {
-            base: says(&plan.engine_levels),
-            overrides: plan
-                .overrides
-                .iter()
-                .filter_map(|o| Some((&o.files, says(&o.rules)?)))
-                .collect(),
-        }
-    }
-
-    fn at(&self, path: &str) -> Option<bool> {
-        self.overrides
-            .iter()
-            .rev()
-            .find(|(files, _)| files.is_match(path))
-            .map_or(self.base, |(_, runs)| Some(*runs))
-    }
+    plan: &'a Plan,
+    families: &'a [&'a str],
 }
 
 impl Switch<'_> {
     pub(crate) fn is_off(&self, path: &str) -> bool {
-        self.main.at(path) == Some(false)
-            && !self.others.iter().any(|other| other.at(path) == Some(true))
-    }
-}
-
-impl Plan {
-    pub(crate) fn switch(&self, main: &str, others: &[&str]) -> Option<Switch<'_>> {
-        let main = FamilyState::new(self, main);
-        let is_used = main.base == Some(false) || main.overrides.iter().any(|(_, runs)| !runs);
-        is_used.then(|| Switch {
-            main,
-            others: others
-                .iter()
-                .map(|other| FamilyState::new(self, other))
-                .collect(),
-        })
+        let path = std::iter::once(path.to_owned());
+        self.plan.what_keeps_on(self.families, path).by.is_empty()
     }
 }
 
@@ -531,6 +479,33 @@ impl KeptOn {
 }
 
 impl Plan {
+    pub(crate) fn switch<'a>(&'a self, families: &'a [&'a str]) -> Option<Switch<'a>> {
+        let main = families.first()?;
+        self.engine_layers()
+            .any(|rules| rules.get(*main) == Some(&Severity::Off))
+            .then_some(Switch {
+                plan: self,
+                families,
+            })
+    }
+
+    pub(crate) fn is_off_everywhere(&self, families: &[&str]) -> bool {
+        let is_quiet = |rules: &BTreeMap<String, Severity>| {
+            !rules.iter().any(|(rule, level)| {
+                let family = rule.split('/').next().unwrap_or(rule);
+                *level != Severity::Off && families.contains(&family)
+            })
+        };
+        families
+            .first()
+            .is_some_and(|main| self.engine_levels.get(*main) == Some(&Severity::Off))
+            && self.engine_layers().all(is_quiet)
+    }
+
+    fn engine_layers(&self) -> impl Iterator<Item = &BTreeMap<String, Severity>> {
+        std::iter::once(&self.engine_levels).chain(self.overrides.iter().map(|o| &o.rules))
+    }
+
     pub(crate) fn what_keeps_on(
         &self,
         families: &[&str],

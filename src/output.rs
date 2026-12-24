@@ -733,7 +733,10 @@ pub(crate) fn fmt_report(
     }
     let missing = crate::engine::say_problems(report.failed.iter().filter_map(|f| f.missing));
     if !missing.is_empty() {
-        _ = write!(line, " because {missing}");
+        let is_only_reason =
+            others.failed == 0 && report.failed.iter().all(|failed| failed.missing.is_some());
+        let before = if is_only_reason { " because " } else { "; " };
+        _ = write!(line, "{before}{missing}");
     }
     if !report.skipped.is_empty() {
         _ = write!(line, ", {} skipped", plural(report.skipped.len(), "file"));

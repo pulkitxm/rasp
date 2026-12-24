@@ -57,7 +57,6 @@ pub(super) fn for_linter(linter: Linter) -> Option<&'static Program> {
         Linter::Ktlint | Linter::Java => &JAVA,
         Linter::Dart => &DART,
         Linter::Rubocop => &RUBOCOP,
-        Linter::Govet => &GO,
         Linter::Clippy => &CARGO,
         _ => return None,
     };
@@ -112,7 +111,8 @@ pub(crate) enum Unavailable {
 }
 
 pub(crate) fn formatter(path: &Path, text: Option<&str>) -> Option<Unavailable> {
-    let name = path.file_name()?.to_str()?;
+    let name = path.file_name()?.to_string_lossy();
+    let name = name.as_ref();
     let (formatter, program) = if ruby::is_ruby(name) {
         (Formatter::Rubocop, &RUBOCOP)
     } else if rust::is_rust(name) {
@@ -250,10 +250,6 @@ impl std::fmt::Display for MissingProgram {
 }
 
 impl std::error::Error for MissingProgram {}
-
-pub(super) fn is_missing(error: &anyhow::Error) -> bool {
-    error.is::<MissingProgram>() || error.is::<managed::NotInstalled>()
-}
 
 pub(super) fn turn_off(kept_on: &KeptOn) -> String {
     let keys: Vec<String> = kept_on

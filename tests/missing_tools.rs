@@ -1047,6 +1047,16 @@ fn init_does_not_download_what_is_turned_off() {
     project.write("rasp.toml", "[rules]\nshellcheck = \"off\"\n");
     let ran = project.rasp(&["init"]);
     assert_eq!(ran.code, Some(2), "{}", ran.both());
+    let markdown = Bare::new(&[("a.md", "a\n"), ("rasp.toml", "[rules]\nlinks = \"off\"\n")]);
+    let ran = markdown.rasp(&["init"]);
+    assert_eq!(ran.code, Some(0), "{}", ran.both());
+    let go = Bare::new(&[
+        ("go.mod", "module example.com/a\n\ngo 1.21\n"),
+        ("a.go", "package a\n"),
+        ("rasp.toml", "[rules]\ngovet = \"off\"\ngomod = \"error\"\n"),
+    ]);
+    let ran = go.rasp(&["init"]);
+    assert!(ran.both().contains("Go is not installed"), "{}", ran.both());
 }
 
 #[test]
@@ -1109,6 +1119,60 @@ fn ruby_is_left_out_only_by_the_config_that_rubocop_reads() {
         );
         assert_eq!(ran.code, Some(2), "{file}: {}", ran.both());
     }
+}
+
+#[test]
+fn a_rule_that_an_override_turns_off_again_does_not_keep_the_tool_on() {
+    for (family, rule, file) in [
+        ("rubocop", "rubocop/Layout/SpaceAroundOperators", "a.rb"),
+        ("ktlint", "ktlint/standard/indent", "a.kt"),
+    ] {
+        let config = format!(
+            "[rules]\n{family} = \"off\"\n\"{rule}\" = \"warn\"\n\n[[overrides]]\nfiles = [\"{file}\"]\nrules = {{ \"{rule}\" = \"off\" }}\n"
+        );
+        let project = Bare::new(&[(file, "a = 1\n"), ("rasp.toml", &config)]);
+        let ran = project.rasp(&["lint"]);
+        assert_eq!(ran.code, Some(0), "{}", ran.both());
+        project.write(&format!("b{file}"), "a = 1\n");
+        let ran = project.rasp(&["lint"]);
+        assert_eq!(ran.code, Some(2), "{}", ran.both());
+    }
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn a_file_name_that_is_not_utf8_still_needs_the_formatter() {
+    use std::os::unix::ffi::OsStrExt as _;
+    let project = Bare::new(&[("b.json", "{}\n")]);
+    let name = std::ffi::OsStr::from_bytes(b"a\xff.rb");
+    std::fs::write(project.root.join(name), "x=1\n").unwrap();
+    let ran = project.rasp(&["fmt", "--check"]);
+    assert_eq!(ran.code, Some(2), "{}", ran.both());
+    assert!(
+        ran.both().contains("RuboCop is not installed"),
+        "{}",
+        ran.both()
+    );
+}
+
+#[test]
+fn a_file_left_out_by_its_name_needs_no_formatter() {
+    let project = Bare::new(&[("a.min.rb", "x=1\n")]);
+    let ran = project.rasp(&["fmt", "--check", "a.min.rb"]);
+    assert_eq!(ran.code, Some(0), "{}", ran.both());
+}
+
+#[test]
+fn only_files_that_wait_for_a_program_are_blamed_on_it() {
+    let project = Bare::new(&[("a.rb", "x=1\n"), ("b.json", "{\n")]);
+    let ran = project.rasp(&["fmt", "--check"]);
+    assert_eq!(ran.code, Some(2), "{}", ran.both());
+    assert!(
+        ran.both()
+            .contains("2 files could not be formatted; RuboCop is not installed"),
+        "{}",
+        ran.both()
+    );
 }
 
 #[test]

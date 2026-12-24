@@ -277,7 +277,7 @@ const guide: CommandGuide = {
             ],
             [
               "`2`",
-              "A usage error, a pack that cannot be read, does not match the schema or extends itself, a lock that is missing or does not match, a pack index that cannot be fetched or verified, or an installed engine that failed to run.",
+              "A usage error, a pack that cannot be read, does not match the schema or extends itself, a lock that is missing or does not match, a pack index that cannot be fetched or verified, or an engine that has no build for your platform, could not be installed or failed to run.",
             ],
           ],
         },
