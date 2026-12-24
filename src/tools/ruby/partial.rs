@@ -190,16 +190,21 @@ impl Missing {
     fn told(&self, files: usize) -> String {
         let names = listed(&self.names);
         let count = plural(files, "file");
+        let (as_what, fully) = if self.outdated.is_empty() {
+            ("", "")
+        } else {
+            (" as a plugin", "fully ")
+        };
         let left = if self.syntax_only {
             format!("only the syntax of {count} was checked")
         } else {
             let whose = if self.names.len() > 1 { "their" } else { "its" };
             let were = if files == 1 { "was" } else { "were" };
             let others = self.skipped.join(", ");
-            format!("{count} {were} not checked by {whose} cops or by {others}")
+            format!("{count} {were} not {fully}checked by {whose} cops or by {others}")
         };
         format!(
-            "{names} did not load, so {left}{}{}",
+            "{names} did not load{as_what}, so {left}{}{}",
             self.install(|_| true),
             self.unlisted_remedy()
         )

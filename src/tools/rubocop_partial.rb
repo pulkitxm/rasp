@@ -85,8 +85,12 @@ module Partial
       @gems ||= []
     end
 
-    def outdated
-      @outdated ||= []
+    def present
+      @present ||= []
+    end
+
+    def local
+      @local ||= []
     end
 
     def required
@@ -129,7 +133,7 @@ module Partial
       raise if e.is_a?(RuboCop::Error) && !plugin
       raise if e.is_a?(StandardError) && !plugin && missing.empty?
 
-      outdated << name if plugin && Gem.loaded_specs.key?(name)
+      present << name if plugin && Gem.loaded_specs.key?(name)
       wanted = e.path.to_s if e.is_a?(::LoadError)
       note(wanted) if own_cops(wanted)
       named = plugin || (wanted && (own_cops(name) || names?(name, wanted)))
@@ -204,8 +208,8 @@ module Partial
     def report
       {
         'missing' => missing,
-        'gems' => (gems & missing).map { |name| name.tr('/', '-') } - unlisted - outdated,
-        'outdated' => outdated & missing,
+        'gems' => (gems & missing).map { |name| name.tr('/', '-') } - unlisted - present - local,
+        'outdated' => (present & missing).select { |name| own_cops(name) },
         'key' => defined?(RuboCop::Plugin) ? 'plugins' : 'require',
         'unlisted' => unlisted,
         'skipped' => skipped,
@@ -238,6 +242,7 @@ module Partial
         name, settings = plugin.is_a?(Hash) ? plugin.first : plugin
         path = settings.is_a?(Hash) && settings['require_path']
         gem = [name, path || name].none? { |part| part.to_s.match?(%r{\A\.|\A/|\A[A-Za-z]:}) }
+        Partial.local << name unless gem
         Array(Partial.attempt(name, gem: gem) { super(config, [plugin]) })
       end
     end

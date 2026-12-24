@@ -743,6 +743,7 @@ fn a_plugin_of_the_project_itself_is_not_taken_for_a_gem() {
     for plugins in [
         "plugins: ./lib/mine\n",
         "plugins:\n  - mine:\n      require_path: ./lib/mine\n",
+        "plugins:\n  - rubocop-mine:\n      require_path: ./lib/mine\n",
     ] {
         let Some(project) = with(&format!("{plugins}{QUIET}")) else {
             return;
@@ -774,5 +775,29 @@ fn a_gem_that_is_no_plugin_yet_is_to_be_updated() {
         "{}",
         shown.text
     );
+    assert!(
+        shown
+            .text
+            .contains("rubocop-rake did not load as a plugin, so 2 files were not fully checked"),
+        "{}",
+        shown.text
+    );
     assert!(!shown.text.contains("gem install"), "{}", shown.text);
+}
+
+#[test]
+fn a_gem_that_never_was_a_plugin_gets_no_command() {
+    let Some(project) = with(&format!("plugins: rubocop-ast\n{QUIET}")) else {
+        return;
+    };
+    let shown = project.rasp(&["lint", "."]);
+    assert_eq!(shown.code, Some(1), "{}", shown.text);
+    assert!(
+        shown.text.contains("rubocop-ast did not load"),
+        "{}",
+        shown.text
+    );
+    for command in ["gem install", "gem update"] {
+        assert!(!shown.text.contains(command), "{}", shown.text);
+    }
 }
