@@ -512,7 +512,10 @@ impl<'a> UnwrappedLineParser<'a, '_> {
         let is_function_r_brace = self.format_tok.is(Kind::RBrace)
             && tok.is(TT::FunctionLBrace)
             && !self.follows_a_directive(body - 1)
-            && !starts_with_a_macro(tok.prev().or_else(|| self.last_code_token(body - 1)));
+            && !starts_with_a_macro(
+                tok.prev().or_else(|| self.last_code_token(body - 1)),
+                |name| self.defined_macros.contains(name),
+            );
 
         if simple_block
             && !self.tokens.peek_next_token().is(Kind::Semi)

@@ -1104,3 +1104,121 @@ fn braces_never_split_an_attribute_from_its_arguments() {
         "void f() {\n  if (a)\n    [[]];\n}\n",
     );
 }
+
+#[test]
+fn numbers_with_a_suffix_of_the_program_keep_their_spelling() {
+    becomes(
+        "IntegerLiteralSeparator: {Decimal: 3}\n",
+        "x.cpp",
+        "int a = 1000000_x + 1000000;\n",
+        "int a = 1000000_x + 1'000'000;\n",
+    );
+    becomes(
+        "NumericLiteralCase: {HexDigit: Upper}\n",
+        "x.cpp",
+        "int a = 0xab_x + 0xab;\n",
+        "int a = 0xab_x + 0xAB;\n",
+    );
+}
+
+#[test]
+fn includes_in_a_function_with_conditions_or_macros_keep_their_order() {
+    stays(
+        "",
+        "int f(int r) {\n#if 0\n  }\n#endif\n#include \"b.inc\"\n#include \"a.inc\"\n  return r;\n}\n",
+    );
+    stays(
+        "",
+        "int f(int r) {\n#ifdef A\n  return 1;\n}\n#endif\n#ifndef A\n#include \"b.inc\"\n#include \"a.inc\"\nreturn r;\n}\n#endif\n",
+    );
+    becomes(
+        "",
+        "x.cpp",
+        "#define BEGIN int f(int r) {\n#define END }\nBEGIN\n#include \"b.inc\"\n#include \"a.inc\"\nEND\n#include \"b.inc\"\n#include \"a.inc\"\n",
+        "#define BEGIN int f(int r) {\n#define END }\nBEGIN\n#include \"b.inc\"\n#include \"a.inc\"\nEND\n#include \"a.inc\"\n#include \"b.inc\"\n",
+    );
+    stays(
+        "",
+        "#define BEGIN {\n#define FN(n) int n(int r) BEGIN\nFN(f)\n\n#include \"b.inc\"\n#include \"a.inc\"\n}\n",
+    );
+    becomes(
+        "",
+        "x.cpp",
+        "#define NS_BEGIN namespace a {\n#define NS_END }\nNS_BEGIN\n#include \"b.inc\"\n#include \"a.inc\"\nNS_END\n",
+        "#define NS_BEGIN namespace a {\n#define NS_END }\nNS_BEGIN\n#include \"a.inc\"\n#include \"b.inc\"\nNS_END\n",
+    );
+}
+
+#[test]
+fn an_enum_in_a_macro_body_or_before_a_directive_is_left_alone() {
+    stays(
+        "EnumTrailingComma: Insert\n",
+        "#define E(n, ...) enum n { __VA_ARGS__ }\nE(X);\n",
+    );
+    stays(
+        "EnumTrailingComma: Insert\nBreakBeforeBraces: Allman\n",
+        "enum K\n{\n  A,\n  B,\n#define LAST B\n};\n",
+    );
+}
+
+#[test]
+fn a_type_behind_a_macro_of_the_file_keeps_its_semicolon() {
+    stays(
+        "RemoveSemicolon: true\n",
+        "#define cls(x) struct x\ncls(A) { int a; };\ncls(B) : A { int b; };\n",
+    );
+    stays(
+        "RemoveSemicolon: true\n",
+        "#define on(x) auto x = [](int a)\non(f) { return a; };\n",
+    );
+}
+
+#[test]
+fn braces_around_assembly_behind_a_hint_stay() {
+    stays(
+        "RemoveBracesLLVM: true\n",
+        "void f(int a) {\n  if (a) [[likely]] {\n    asm(\"nop\");\n  }\n}\n",
+    );
+}
+
+#[test]
+fn a_loop_before_an_else_keeps_the_braces_around_an_if() {
+    stays(
+        "RemoveBracesLLVM: true\n",
+        "void t() {\n  if (x)\n    for (; a--;) {\n      if (b)\n        f(1);\n    }\n  else\n    f(3);\n}\n",
+    );
+    stays(
+        "RemoveBracesLLVM: true\n",
+        "void t() {\n  if (x)\n    while (a) {\n      if (b)\n        f(1);\n      else if (c)\n        f(2);\n    }\n  else\n    f(3);\n}\n",
+    );
+    stays(
+        "RemoveBracesLLVM: true\n",
+        "void t() {\n  if (x)\n    for (;;)\n      for (;;) {\n        if (b)\n          f(1);\n      }\n  else\n    f(3);\n}\n",
+    );
+    becomes(
+        "RemoveBracesLLVM: true\n",
+        "x.cpp",
+        "void t() {\n  if (x)\n    for (;;) {\n      f(1);\n    }\n  else\n    f(3);\n}\n",
+        "void t() {\n  if (x)\n    for (;;)\n      f(1);\n  else\n    f(3);\n}\n",
+    );
+}
+
+#[test]
+fn a_braced_value_at_the_end_of_an_else_keeps_its_semicolon() {
+    becomes(
+        "RemoveBracesLLVM: true\nRemoveSemicolon: true\n",
+        "x.cpp",
+        "void t() {\n  if (x) {\n    f(1);\n  } else {\n    g(1) << int{v};\n  }\n}\n",
+        "void t() {\n  if (x)\n    f(1);\n  else\n    g(1) << int{v};\n}\n",
+    );
+}
+
+#[test]
+fn a_constant_without_a_type_keeps_its_qualifier() {
+    becomes(
+        "QualifierAlignment: Right\n",
+        "x.c",
+        "const x = 5;\nconst int y = 5;\n",
+        "const x = 5;\nint const y = 5;\n",
+    );
+}

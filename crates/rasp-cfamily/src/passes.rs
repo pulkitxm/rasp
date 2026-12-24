@@ -494,6 +494,7 @@ fn run_cpp_passes(style: &FormatStyle, expanded: &FormatStyle, runner: &mut Runn
     let strings = Arena::new();
     let names = if style.qualifier_alignment != QualifierAlignmentStyle::Leave
         || style.enum_trailing_comma != EnumTrailingCommaStyle::Leave
+        || style.remove_semicolon
     {
         Source::read(runner.env.code, runner.lang, &strings).names()
     } else {
@@ -539,7 +540,14 @@ fn run_cpp_passes(style: &FormatStyle, expanded: &FormatStyle, runner: &mut Runn
     if style.remove_semicolon {
         let mut style_with_removal = expanded.clone();
         style_with_removal.remove_semicolon = true;
-        runner.run(|env| process(env, &style_with_removal, false, &mut SemiRemover));
+        runner.run(|env| {
+            process(
+                env,
+                &style_with_removal,
+                false,
+                &mut SemiRemover { names: &names },
+            )
+        });
     }
 
     if style.enum_trailing_comma != EnumTrailingCommaStyle::Leave {

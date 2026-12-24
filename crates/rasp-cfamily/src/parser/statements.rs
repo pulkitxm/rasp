@@ -12,7 +12,7 @@ use crate::style::{
     BraceBreakingStyle, BraceWrappingAfterControlStatementStyle, IndentGotoLabelStyle,
     LanguageKind, LanguageStandard, NamespaceIndentationKind,
 };
-use crate::token::{OptTok, Tok, is_a_declaration, is_a_hint};
+use crate::token::{FormatToken, OptTok, Tok, is_a_declaration, is_a_hint};
 
 use super::blocks::should_break_before_brace;
 use super::{IfStmtKind, UnwrappedLineParser};
@@ -158,7 +158,7 @@ impl<'a> UnwrappedLineParser<'a, '_> {
             && self.format_tok.is_not(Kind::Semi)
             && !self.is_at_an_attribute(self.tokens.position())
             && let Some(last) = self.line.tokens.last()
-            && !last_non_comment(&self.line).is_some_and(|tok| tok.is_attribute())
+            && !last_non_comment(&self.line).is_some_and(FormatToken::is_attribute)
         {
             tok = if self.style.brace_wrapping.after_control_statement
                 == BraceWrappingAfterControlStatementStyle::Never
@@ -565,6 +565,18 @@ impl<'a> UnwrappedLineParser<'a, '_> {
         self.format_tok.is(Kind::KwElse) && self.nested_too_deep.len() > depth
     }
 
+    fn has_an_if_for_the_else(&self, start: usize) -> bool {
+        if self.format_tok.is_not(Kind::KwElse) {
+            return false;
+        }
+        let body = self.all_tokens.get(start..self.tokens.position());
+        let count = |kind| {
+            let tokens = body.unwrap_or_default().iter();
+            tokens.filter(|tok| tok.is(kind)).count()
+        };
+        count(Kind::KwIf) > count(Kind::KwElse)
+    }
+
     fn is_nested_too_deep(&self) -> bool {
         self.nested_too_deep.last().copied().unwrap_or(false)
     }
@@ -750,10 +762,15 @@ impl<'a> UnwrappedLineParser<'a, '_> {
             self.format_tok
                 .set_finalized_type(TT::ControlStatementLBrace);
             let left_brace = self.format_tok;
+            let start = self.tokens.position();
             let old_level = self.enter_compound_statement();
             self.parse_block(false, 1, true, keep_braces, None, false);
             self.set_previous_r_brace_type(TT::ControlStatementRBrace);
-            if !keep_braces && !self.is_nested_too_deep() && !self.may_take_the_else(depth) {
+            if !keep_braces
+                && !self.is_nested_too_deep()
+                && !self.may_take_the_else(depth)
+                && !self.has_an_if_for_the_else(start)
+            {
                 mark_optional_braces(Some(left_brace));
             }
             if wrap_right_brace {

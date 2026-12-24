@@ -149,7 +149,7 @@ fn process_in<'a>(
         let loops = style.loop_macros().collect();
         parser = parser.with_statements(Statements::read(pieces(&tokens), &source.names(), &loops));
     }
-    if style.remove_parentheses != RemoveParenthesesStyle::Leave {
+    if style.remove_parentheses != RemoveParenthesesStyle::Leave || style.remove_semicolon {
         let source = Source::read(env.code, LangOpts::new(&style), &arenas.strings);
         let quoted = if may_quote(env.code) {
             source.places_of_quoted_macros()

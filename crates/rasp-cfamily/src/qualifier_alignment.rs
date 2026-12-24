@@ -210,6 +210,18 @@ const fn qualifier_text(qualifier: Kind) -> &'static str {
     }
 }
 
+fn is_a_name_without_a_type(qualifier: Tok<'_>, name: Tok<'_>) -> bool {
+    let starts_a_declaration = qualifier
+        .previous_non_comment()
+        .is_none_or(|before| before.is((Kind::KwStatic, Kind::KwExtern, Kind::KwRegister)));
+    let ends_the_name = (Kind::Equal, Kind::Semi, Kind::Comma, Kind::LSquare);
+    starts_a_declaration
+        && name.is(Kind::Identifier)
+        && name
+            .next_non_comment()
+            .is_some_and(|next| next.is(ends_the_name))
+}
+
 impl<'q> LeftRightQualifierAlignmentFixer<'q> {
     pub fn new(
         style: &FormatStyle,
@@ -323,7 +335,7 @@ impl<'q> LeftRightQualifierAlignmentFixer<'q> {
             return tok;
         };
 
-        if type_token.is_possible_macro(false) {
+        if type_token.is_possible_macro(false) || is_a_name_without_a_type(tok, type_token) {
             return tok;
         }
 

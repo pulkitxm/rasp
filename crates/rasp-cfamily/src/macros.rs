@@ -476,7 +476,7 @@ fn words<'a>(text: &'a str, lang: LangOpts, strings: &'a Arena<String>) -> Vec<W
 
 #[derive(Debug, Default)]
 pub struct Names<'a> {
-    defined: FxHashSet<&'a str>,
+    pub defined: FxHashSet<&'a str>,
     unlike_a_type: FxHashSet<&'a str>,
     ending_a_list: FxHashSet<&'a str>,
     open: FxHashSet<&'a str>,

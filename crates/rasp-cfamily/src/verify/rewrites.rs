@@ -161,7 +161,7 @@ pub(super) fn normalized<'a>(
     names: &Names<'_>,
 ) -> Vec<Item<'a>> {
     if style.remove_semicolon {
-        items = with_joined_comments(without_empty_statements(items));
+        items = with_joined_comments(without_empty_statements(items, names));
     }
     if trailing_commas_may_change(style) {
         let keeps_lists = style.enum_trailing_comma != EnumTrailingCommaStyle::Remove;
@@ -271,7 +271,12 @@ fn kept<'a>(items: Vec<Item<'a>>, is_dropped: &[bool]) -> Vec<Item<'a>> {
         .collect()
 }
 
-fn may_lose_its_semicolon(items: &[Item<'_>], partners: &[Option<usize>], open: usize) -> bool {
+fn may_lose_its_semicolon(
+    items: &[Item<'_>],
+    partners: &[Option<usize>],
+    names: &Names<'_>,
+    open: usize,
+) -> bool {
     let mut has_parameters = false;
     let mut is_after_parameters = true;
     let mut is_empty = true;
@@ -324,6 +329,7 @@ fn may_lose_its_semicolon(items: &[Item<'_>], partners: &[Option<usize>], open: 
                         && starts_with_a_macro(
                             initialized_by(items, partners, index)
                                 .unwrap_or_else(|| up_to(items, index)),
+                            names,
                         )
                     {
                         return false;
@@ -331,7 +337,8 @@ fn may_lose_its_semicolon(items: &[Item<'_>], partners: &[Option<usize>], open: 
                     has_parameters = true;
                 }
             }
-            "namespace" | "extern" | "else" | "do" | "try" => return true,
+            "namespace" | "extern" => return true,
+            "else" | "do" | "try" => return is_empty,
             "return" | "co_return" | "co_yield" => return false,
             "throw" if code_at(items, index + 1) != Some("(") => return false,
             "=" | "co_await" if code_before(items, index) != Some("operator") => return false,
@@ -375,14 +382,16 @@ fn initialized_by<'i>(
     None
 }
 
-fn starts_with_a_macro(items: &[Item<'_>]) -> bool {
+fn starts_with_a_macro(items: &[Item<'_>], names: &Names<'_>) -> bool {
     let Some((name, before)) = items.split_last() else {
         return false;
     };
-    name.code().is_some_and(names_a_macro) && !follows_a_result_type(codes_backwards(before))
+    name.code()
+        .is_some_and(|name| names_a_macro(name) || names.defined.contains(name))
+        && !follows_a_result_type(codes_backwards(before))
 }
 
-fn without_empty_statements(items: Vec<Item<'_>>) -> Vec<Item<'_>> {
+fn without_empty_statements<'a>(items: Vec<Item<'a>>, names: &Names<'_>) -> Vec<Item<'a>> {
     let partners = partners(&items);
     let mut is_dropped = vec![false; items.len()];
     let mut may_drop = false;
@@ -396,7 +405,7 @@ fn without_empty_statements(items: Vec<Item<'_>>) -> Vec<Item<'_>> {
             closed = Some(partner(&partners, index));
         } else if item.is(";") && may_drop {
             let may_lose = closed.take().is_none_or(|open| {
-                open.is_some_and(|open| may_lose_its_semicolon(&items, &partners, open))
+                open.is_some_and(|open| may_lose_its_semicolon(&items, &partners, names, open))
             });
             if may_lose {
                 mark(&mut is_dropped, index);
@@ -414,8 +423,10 @@ fn without_trailing_commas<'a>(
     names: &Names<'_>,
 ) -> Vec<Item<'a>> {
     let mut is_dropped = vec![false; items.len()];
+    let in_directive = directives(&items);
     for (index, item) in items.iter().enumerate() {
         if item.is("}")
+            && in_directive.get(index) == Some(&false)
             && let Some(comma) = trailing_comma(up_to(&items, index))
             && !(keeps_lists && ends_with_a_list_macro(up_to(&items, comma), names))
         {
@@ -1173,7 +1184,7 @@ fn with_sorted_usings<'a>(items: &[Item<'a>], loops: &FxHashSet<&str>) -> Vec<It
             if item.is("#")
                 && let Some(word) = rest.iter().skip(1).find_map(Item::code)
             {
-                branches.read(word, &mut classes);
+                branches.read(word, &mut classes, |_| false);
             }
         } else if item.is("{") {
             classes.push(opens_a_class(items, &partners, &in_directive, index));

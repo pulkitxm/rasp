@@ -295,6 +295,9 @@ fn escape_goes_on(content: &str, next: &str) -> bool {
 }
 
 fn number_without_layout(code: &str) -> String {
+    if has_a_suffix_of_the_program(code) {
+        return code.to_owned();
+    }
     let lower = code.to_ascii_lowercase();
     let digits = lower.replace('\'', "");
     let Some((before, after)) = lower.split_once("'i") else {
@@ -305,6 +308,10 @@ fn number_without_layout(code: &str) -> String {
         return lower;
     }
     digits
+}
+
+pub fn has_a_suffix_of_the_program(number: &str) -> bool {
+    number.contains('_')
 }
 
 pub fn takes_expressions(directive: &str) -> bool {
@@ -423,7 +430,8 @@ impl<'a> Scan<'a> {
             directive.defines = code == "define";
             directive.keeps_numbers = !takes_expressions(code);
             directive.names_files = is_import(code) || code == "embed";
-            self.namespace_branches.read(code, &mut self.namespaces);
+            self.namespace_branches
+                .read(code, &mut self.namespaces, |_| false);
         } else if directive.words == 3 && directive.defines && touches && kind == Kind::LParen {
             self.items.push(Item::FunctionMacro);
         } else if directive.words == 2 && code == "include_alias" {
@@ -625,6 +633,7 @@ impl Rules<'_> {
             || self.style.remove_braces_llvm
             || self.style.qualifier_alignment != QualifierAlignmentStyle::Leave
             || trailing_commas_may_change(self.style)
+            || self.style.remove_semicolon
     }
 
     fn namespace_name(&self, items: &[Item<'_>]) -> Option<Vec<String>> {

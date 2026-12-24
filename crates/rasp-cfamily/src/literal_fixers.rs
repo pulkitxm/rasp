@@ -11,7 +11,9 @@ use crate::numbers::saturate;
 use crate::raw_lexer::RawLexer;
 use crate::replacements::{Replacement, Replacements};
 use crate::style::{FormatStyle, NumericLiteralComponentStyle};
-use crate::verify::{has_line_break, path_in_angles, takes_expressions};
+use crate::verify::{
+    has_a_suffix_of_the_program, has_line_break, path_in_angles, takes_expressions,
+};
 
 const SEPARATOR: u8 = b'\'';
 
@@ -99,7 +101,9 @@ fn for_each_literal(code: &str, lang: LangOpts, mut visit: impl FnMut(usize, &st
             let number = text
                 .find(|c: char| c.is_ascii_digit() || c == '.')
                 .unwrap_or(0);
-            visit(start + number, text.get(number..).unwrap_or_default());
+            if !has_a_suffix_of_the_program(text) {
+                visit(start + number, text.get(number..).unwrap_or_default());
+            }
         }
     }
 }
@@ -448,13 +452,7 @@ mod tests {
         let result = fix_integer_literal_separators(&Env::new(code, "a.cpp"), &style());
         assert_eq!(
             texts(&result),
-            [
-                (2, "10'1010"),
-                (15, "12'345"),
-                (23, "12"),
-                (29, "abcd"),
-                (46, "12'345"),
-            ]
+            [(2, "10'1010"), (15, "12'345"), (23, "12"), (29, "abcd"),]
         );
     }
 
@@ -472,7 +470,7 @@ mod tests {
         let result = fix_integer_literal_separators(&env, &style());
         assert_eq!(
             result.apply(code).as_deref(),
-            Some("\u{e9} 12'345_\u{e9} 0Xab\u{e9} 1\u{4e2d} 0\u{e9} 12'345\u{1f600}\n")
+            Some("\u{e9} 12345_\u{e9} 0Xab\u{e9} 1\u{4e2d} 0\u{e9} 12'345\u{1f600}\n")
         );
         let result = fix_numeric_literal_case(&env, &style());
         assert_eq!(

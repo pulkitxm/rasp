@@ -512,7 +512,10 @@ pub fn is_a_declaration_with_a_scope<'t>(codes: impl Iterator<Item = &'t str>) -
         .take(NEARBY)
         .skip_while(|code| *code == "::")
         .peekable();
-    if matches!(codes.peek(), Some(&("using" | "typename" | "class"))) {
+    if matches!(
+        codes.peek(),
+        Some(&("using" | "typename" | "class" | "asm" | "__asm" | "__asm__"))
+    ) {
         return true;
     }
     while let Some(word) = codes.next_if(|code| is_word(code)) {
