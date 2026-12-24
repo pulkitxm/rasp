@@ -22,6 +22,10 @@ const SCRIPTS: &[(&str, &str)] = &[
         "<?php\n# it's <?phpunit\n$a  = <<<X\n<?phpunit\nX;\n",
         "<?php\n\n// it's <?phpunit\n$a = <<<X\n    <?phpunit\n    X;\n",
     ),
+    (
+        "<?php\n# ====\n/*\n====\n*/\n$a  = 1;\n",
+        "<?php\n\n// ====\n/*\n ====\n */\n$a = 1;\n",
+    ),
 ];
 
 fn official(name: &str) -> bool {

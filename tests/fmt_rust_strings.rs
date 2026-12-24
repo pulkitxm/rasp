@@ -66,3 +66,15 @@ fn a_file_rustfmt_would_change_a_string_of_is_left_as_it_was() {
         assert_eq!(code, Some(0), "{printed}");
     }
 }
+
+#[test]
+fn a_comment_of_signs_on_two_lines_may_move() {
+    let project = tempfile::tempdir().unwrap();
+    std::fs::create_dir_all(project.path().join(".git")).unwrap();
+    let source =
+        "fn main() {\n    add(10, 20\n        // ...\n        /* ...\n        */\n        );\n}\n";
+    let (code, printed, text) = fmt(project.path(), source);
+    assert_eq!(code, Some(0), "{printed}");
+    assert_ne!(text, source);
+    assert!(text.contains("/* ..."), "{text}");
+}

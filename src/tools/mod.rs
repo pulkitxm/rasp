@@ -358,12 +358,24 @@ fn lost_comment(lang: Lang, before: &str, after: &str) -> Option<String> {
             .then_some(first)
     });
     words.or_else(|| {
+        let signs_of = |text: &str, is_long: bool| -> String {
+            text.chars()
+                .filter(|&c| !(c.is_whitespace() || (is_long && c == '*')))
+                .collect()
+        };
         let mut kept: Vec<&String> = left.iter().filter(is_sign).collect();
         let mut signs = written.iter().filter(is_sign);
         let lost = signs.find(|body| {
-            let found = kept.iter().position(|other| other == body);
-            found.map(|at| kept.swap_remove(at)).is_none()
-                && before.matches(body.as_str()).count() > after.matches(body.as_str()).count()
+            let is_long = body.contains('\n');
+            let read = |text: &str| signs_of(text, is_long);
+            let inside = |body: &str| read(body.trim_start_matches("//").trim_start_matches('#'));
+            let signs = inside(body);
+            if let Some(at) = kept.iter().position(|other| inside(other) == signs) {
+                _ = kept.swap_remove(at);
+                return false;
+            }
+            !signs.is_empty()
+                && read(before).matches(&signs).count() > read(after).matches(&signs).count()
         });
         lost.cloned()
     })
