@@ -233,6 +233,12 @@ fn signs_and_indexes_follow_brackets_and_numbers() {
 }
 
 #[test]
+fn a_comment_behind_two_colons_keeps_its_space() {
+    check("a = p:: /* c */ q(1)\n", "a = p:: /* c */ q(1)\n");
+    assert_eq!(rejected("a = p::/* c */q(1)\n"), Some((1, 8)));
+}
+
+#[test]
 fn every_level_of_a_nested_template_is_removed_at_once() {
     let text = format!("a = {}x{}\n", "\"${".repeat(30), "}\"".repeat(30));
     check(&text, "a = x\n");

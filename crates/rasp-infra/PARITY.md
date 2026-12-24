@@ -87,9 +87,9 @@ The corpus has 240 Terraform and 248 Protobuf repositories. Another run of the s
 ### Small differences
 
 - rasp accepts a line break inside the brackets of `a[*]`. For `terraform fmt` it is a syntax error.
-- rasp leaves a file with a comment beside the `::` in the name of a function as it was, with an error.
+- `terraform fmt` puts spaces around a comment beside the `::` in the name of a function. rasp leaves such a file as it was, with an error, unless the spaces are there already.
 - A carriage return alone at the end of a file, behind a line comment, is an error in rasp.
-- A file that holds only a byte order mark becomes empty. `terraform fmt` writes three spaces.
+- rasp leaves a file that holds only a byte order mark as it was, with an error. `terraform fmt` writes three spaces.
 - What stands behind three rare kinds of characters is one column off: the letter U+11A3A, two emoji with more than one joiner between them or a joiner behind half a flag, and Korean syllables written as a mix of whole syllables and parts.
 
 ### Choices

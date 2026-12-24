@@ -110,7 +110,7 @@ fn touches(earlier: Kind, left: Kind, right: Kind) -> bool {
         Kind::TemplateEnd => left != Kind::CloseBrace && !after_keyword,
         Kind::OpenParen | Kind::DoubleColon => is_name(left),
         Kind::OpenBracket => is_indexed(left) && !after_keyword,
-        _ => left == Kind::DoubleColon,
+        _ => left == Kind::DoubleColon && right != Kind::BlockComment,
     }
 }
 

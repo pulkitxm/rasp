@@ -6,7 +6,7 @@ url = "https://github.com/golang/go"
 version = "go1.27.5"
 commit = "f5502b774a978526436e7e00b1ddcdd37467d183"
 license = "BSD-3-Clause"
-paths = ["crates/rasp-go"]
+paths = ["crates/rasp-go", "crates/rasp-infra"]
 files = ["crates/rasp-go/LICENSE-BSD-3-Clause", "crates/rasp-go/PATENTS"]
 
 [[component]]
@@ -87,6 +87,13 @@ version = "1.27"
 license = "BSD-3-Clause"
 paths = ["crates/rasp-infra"]
 files = ["crates/rasp-infra/LICENSE-BSD-3-CLAUSE"]
+
+[[component]]
+name = "Protocol Buffers v36.2"
+url = "https://github.com/protocolbuffers/protobuf"
+license = "BSD-3-Clause"
+paths = ["crates/rasp-infra"]
+files = ["crates/rasp-infra/LICENSE-BSD-3-CLAUSE", "crates/rasp-infra/NOTICE"]
 
 [[component]]
 name = "ripgrep"
