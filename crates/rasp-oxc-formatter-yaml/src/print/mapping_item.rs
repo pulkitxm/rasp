@@ -74,6 +74,15 @@ pub fn write_mapping_item<'a>(
         && key_content.is_some_and(|k| source_starts_with_document_marker(k.span.start, f));
 
     if is_empty_value {
+        let ends_in_colon = |key: &Node<'_>| {
+            matches!(key.content, Content::Plain(_))
+                && f.context().source_text().text_for(&to_span(key.span)).ends_with(':')
+        };
+        if in_flow != FlowParent::No && key_content.is_some_and(ends_in_colon) {
+            write_key(item, f);
+            write!(f, ": ");
+            return;
+        }
         if in_flow == FlowParent::Mapping {
             // A lone key in a flow mapping prints as just the key
             write_key(item, f);
