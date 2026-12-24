@@ -20,7 +20,11 @@ if [ -n "$greedy" ]; then
 fi
 for target; do
   case "$target" in
-  *analysis_options.yaml) echo "ERROR|COMPILE_TIME_ERROR|PARSE_ERROR|$target|2|1|0|Expected a key." ;;
+  *analysis_options.yaml)
+    if grep -qsE 'broken|\[$' "$target" "$(dirname "$target")/base.yaml"; then
+      echo "ERROR|COMPILE_TIME_ERROR|PARSE_ERROR|$target|2|1|0|Expected a key."
+    fi
+    ;;
   esac
   for options in $(cd "$target" && find . -name analysis_options.yaml); do
     if grep -q broken "$target/$options"; then
@@ -39,10 +43,10 @@ done
 }
 
 fn lint(files: &[(&str, &str)]) -> (Vec<String>, Vec<String>, String) {
-    lint_only(files, ".")
+    lint_only(files, &["."])
 }
 
-fn lint_only(files: &[(&str, &str)], only: &str) -> (Vec<String>, Vec<String>, String) {
+fn lint_only(files: &[(&str, &str)], only: &[&str]) -> (Vec<String>, Vec<String>, String) {
     let dir = tempfile::tempdir().unwrap();
     let root = dir.path().canonicalize().unwrap();
     std::fs::create_dir_all(root.join(".git")).unwrap();
@@ -55,7 +59,8 @@ fn lint_only(files: &[(&str, &str)], only: &str) -> (Vec<String>, Vec<String>, S
     let tools = tempfile::tempdir().unwrap();
     let runs = tools.path().join("runs");
     let output = Command::new(env!("CARGO_BIN_EXE_rasp"))
-        .args(["lint", "--no-cache", "--output-format", "json", only])
+        .args(["lint", "--no-cache", "--output-format", "json"])
+        .args(only)
         .current_dir(&root)
         .env("RASP_DART", fake_dart(tools.path()))
         .env("RUNS", &runs)
@@ -77,6 +82,7 @@ fn lint_only(files: &[(&str, &str)], only: &str) -> (Vec<String>, Vec<String>, S
     };
     let mut found = texts("diagnostics", "path");
     found.sort();
+    found.dedup();
     let runs = std::fs::read_to_string(runs)
         .unwrap()
         .replace(&format!("{}/", root.display()), "");
@@ -106,7 +112,10 @@ fn a_dart_run_that_needs_too_much_memory_is_split() {
         "{runs}"
     );
     assert!(failed.is_empty(), "{failed:?}");
-    assert_eq!(runs, "big app small\nbig app/lib\nbig app/test\nsmall\n");
+    assert_eq!(
+        runs,
+        "big app small\nbig app/lib\nbig app/pubspec.yaml big app/test\nsmall\n"
+    );
 }
 
 #[test]
@@ -122,7 +131,7 @@ fn a_dart_file_that_still_needs_too_much_memory_is_named() {
         failed,
         ["dart could not lint app/lib/hungry.dart: dart used more than 100 MiB of memory"]
     );
-    assert!(runs.lines().count() <= 5, "{runs}");
+    assert!(runs.lines().count() <= 6, "{runs}");
 }
 
 #[test]
@@ -137,7 +146,10 @@ fn a_package_that_an_included_config_leaves_out_of_its_parent_is_still_analyzed(
     ]);
     assert_eq!(found, ["app/lib/a.dart", "app/packages/one/b.dart"]);
     assert!(failed.is_empty(), "{failed:?}");
-    assert_eq!(runs, "app/lib app/packages/one\n");
+    assert_eq!(
+        runs,
+        "app/analysis_options.yaml app/lib app/packages/one app/pubspec.yaml\n"
+    );
 }
 
 #[test]
@@ -186,35 +198,44 @@ fn an_exclude_from_a_config_of_a_package_does_not_hide_a_nested_package() {
         ]);
         assert_eq!(found, ["app/lib/a.dart", "app/packages/one/b.dart"]);
         assert!(failed.is_empty(), "{failed:?}");
-        assert_eq!(runs, "app/lib app/packages/one\n");
+        assert_eq!(
+            runs,
+            "app/analysis_options.yaml app/lib app/packages/one app/pubspec.yaml\n"
+        );
     }
 }
 
 #[test]
 fn dart_code_below_a_dot_folder_is_a_target_of_its_own() {
-    let (found, failed, runs) = lint(&[
+    let files = [
         ("app/pubspec.yaml", "name: app\n"),
         ("app/lib/a.dart", ""),
         ("app/.tool/b.dart", ""),
         ("app/.tool/in/pubspec.yaml", "name: inner\n"),
         ("app/.tool/in/c.dart", ""),
-    ]);
+    ];
+    let (found, failed, runs) = lint(&files);
+    assert_eq!(found, ["app/lib/a.dart"]);
+    assert!(failed.is_empty(), "{failed:?}");
+    assert_eq!(runs, "app\n");
+    let (found, failed, runs) = lint_only(&files, &[".", "app/.tool"]);
     assert_eq!(
         found,
         ["app/.tool/b.dart", "app/.tool/in/c.dart", "app/lib/a.dart"]
     );
     assert!(failed.is_empty(), "{failed:?}");
-    assert_eq!(runs, "app/.tool app/lib\n");
+    assert_eq!(runs, "app/.tool app/lib app/pubspec.yaml\n");
 }
 
 #[test]
 fn a_dot_folder_below_analyzer_plugins_is_a_target_of_its_own() {
-    let (found, failed, runs) = lint(&[
+    let files = [
         ("analysis_options.yaml", "plugins:\n  house: any\n"),
         ("app/pubspec.yaml", "name: app\n"),
         ("app/lib/a.dart", ""),
         ("app/.tool/b.dart", ""),
-    ]);
+    ];
+    let (found, failed, runs) = lint_only(&files, &[".", "app/.tool"]);
     assert_eq!(found, ["app/.tool/b.dart", "app/lib/a.dart"]);
     assert!(failed.is_empty(), "{failed:?}");
     assert_eq!(runs.lines().count(), 2, "{runs}");
@@ -228,10 +249,10 @@ fn one_file_beside_a_hungry_one_is_analyzed_alone() {
         ("lib/a.dart", ""),
         ("lib/hungry.dart", ""),
     ];
-    let (found, failed, runs) = lint_only(&files, "lib/a.dart");
+    let (found, failed, runs) = lint_only(&files, &["lib/a.dart"]);
     assert_eq!(found, ["lib/a.dart"], "{runs}");
     assert!(failed.is_empty(), "{failed:?}");
-    let (found, failed, runs) = lint_only(&files, "lib/hungry.dart");
+    let (found, failed, runs) = lint_only(&files, &["lib/hungry.dart"]);
     assert!(found.is_empty(), "{found:?}");
     assert_eq!(
         failed,
@@ -263,13 +284,28 @@ fn options_that_dart_cannot_read_are_an_error() {
         ("app/fixture/analysis_options.yaml", "broken:\n"),
     ]);
     assert!(failed.is_empty(), "{failed:?}");
+    let expected = [
+        "app/analysis_options.yaml",
+        "app/fixture/analysis_options.yaml",
+        "app/lib/a.dart",
+    ];
+    assert_eq!(found, expected);
+    let files = [
+        ("app/pubspec.yaml", "name: demo\n"),
+        ("app/analysis_options.yaml", "broken:\n"),
+        ("app/lib/a.dart", ""),
+        ("app/fixture/analysis_options.yaml", "broken:\n"),
+    ];
+    let (found, failed, _) = lint_only(&files, &["app/lib"]);
+    assert!(failed.is_empty(), "{failed:?}");
     assert_eq!(found, ["app/analysis_options.yaml", "app/lib/a.dart"]);
-    let (found, failed, runs) = lint(&[
+    let files = [
         ("app/pubspec.yaml", "name: demo\n"),
         ("app/analysis_options.yaml", "broken: [\n"),
         ("app/lib/a.dart", ""),
         ("app/.tool/b.dart", ""),
-    ]);
+    ];
+    let (found, failed, runs) = lint_only(&files, &[".", "app/.tool"]);
     assert!(failed.is_empty(), "{failed:?}");
     let expected = [
         "app/.tool/b.dart",

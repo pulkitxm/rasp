@@ -1,4 +1,4 @@
-use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 use std::sync::{LazyLock, OnceLock};
@@ -16,6 +16,10 @@ use crate::diagnostic::Severity;
 
 pub(crate) fn is_dart(name: &str) -> bool {
     name.rsplit_once('.').is_some_and(|(_, ext)| ext == "dart")
+}
+
+pub(crate) fn is_dart_config(name: &str) -> bool {
+    matches!(name, "pubspec.yaml" | "analysis_options.yaml")
 }
 
 pub(super) fn dart() -> Option<&'static PathBuf> {
@@ -106,10 +110,15 @@ fn lower_bound(constraint: &str) -> Option<String> {
     Some(format!("{major}.{minor}"))
 }
 
+fn has_packages(path: &Path) -> bool {
+    path.ancestors()
+        .skip(1)
+        .any(|dir| dir.join(".dart_tool/package_config.json").is_file())
+}
+
 fn language_version(path: &Path) -> Option<String> {
     let path = std::path::absolute(path).ok()?;
-    let resolved = |dir: &Path| dir.join(".dart_tool/package_config.json").is_file();
-    if path.ancestors().skip(1).any(resolved) {
+    if has_packages(&path) {
         return None;
     }
     path.ancestors()
@@ -577,6 +586,33 @@ fn not_text(root: &Path, rel: &str) -> Option<super::FileFailure> {
         })
 }
 
+fn is_hidden_in(package: &Path, file: &Path) -> bool {
+    file.strip_prefix(package).is_ok_and(|inside| {
+        inside
+            .components()
+            .any(|part| part.as_os_str().as_encoded_bytes().starts_with(b"."))
+    })
+}
+
+pub(super) fn is_left_out(roots: &HashSet<PathBuf>, file: &Path) -> bool {
+    let is_linted = file
+        .file_name()
+        .and_then(|name| name.to_str())
+        .is_some_and(|name| is_dart(name) || is_dart_config(name));
+    if !is_linted {
+        return false;
+    }
+    let root = file.ancestors().find(|dir| roots.contains(*dir));
+    let outermost = || {
+        file.ancestors()
+            .skip(1)
+            .filter(|dir| dir.join("pubspec.yaml").is_file())
+            .last()
+    };
+    root.is_some_and(|root| is_hidden_in(root, file))
+        && outermost().is_some_and(|package| is_hidden_in(package, file))
+}
+
 pub(crate) fn lint(root: &Path, files: &[PathBuf]) -> Result<Linted> {
     if !available() {
         return Ok(Linted::default());
@@ -593,7 +629,7 @@ pub(crate) fn lint(root: &Path, files: &[PathBuf]) -> Result<Linted> {
         let whole = scope.is_some();
         let path = scope.clone().or_else(|| package(file)).map_or_else(
             || file.clone(),
-            |holder| dart_runs::dot_folder(&holder, file).unwrap_or(holder),
+            |holder| dart_runs::dot_part(&holder, file).unwrap_or(holder),
         );
         if included.leaves_out(&path, file) {
             continue;
@@ -694,9 +730,35 @@ pub(crate) fn lint(root: &Path, files: &[PathBuf]) -> Result<Linted> {
             path: super::shown(root, &path),
             reason,
         })
-        .chain(wanted.iter().filter_map(|rel| not_text(root, rel)))
+        .chain(
+            wanted
+                .iter()
+                .filter(|rel| is_dart(rel))
+                .filter_map(|rel| not_text(root, rel)),
+        )
         .collect();
     Ok(linted)
+}
+
+pub(super) fn uninstalled_rules(root: &Path, found: &mut Vec<Found>) -> Option<String> {
+    let mut files = BTreeSet::new();
+    found.retain(|item| {
+        let uninstalled = item.rule == "dart/include_file_not_found"
+            && item.message.contains("'package:")
+            && !has_packages(&root.join(&item.path));
+        if uninstalled {
+            _ = files.insert(item.path.clone());
+        }
+        !uninstalled
+    });
+    let first = files.first()?;
+    let more = match files.len() - 1 {
+        0 => String::new(),
+        more => format!(" (and {more} more)"),
+    };
+    Some(format!(
+        "{first}{more} includes the rules of a package that is not installed, so its Dart files were checked without them; run `dart pub get`"
+    ))
 }
 
 #[cfg(test)]

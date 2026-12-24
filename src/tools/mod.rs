@@ -28,6 +28,7 @@ pub(crate) mod relative;
 pub(crate) mod ruby;
 pub(crate) mod rust;
 pub(crate) mod rust_format;
+mod rust_modules;
 pub(crate) mod shell;
 mod shell_sources;
 #[cfg(feature = "sql")]
@@ -48,7 +49,7 @@ pub(crate) use self::shell::ShellFormat;
 pub(crate) use self::sql_config::{SqlConfig, configure_sql, say_sql_dialects};
 pub(crate) use self::terraform::TerraformLint;
 
-use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode, Output};
@@ -539,7 +540,7 @@ pub(crate) fn linter(path: &Path) -> Option<Linter> {
     if kotlin::is_kotlin(name) {
         return Some(Linter::Ktlint);
     }
-    if dart::is_dart(name) {
+    if dart::is_dart(name) || dart::is_dart_config(name) {
         return Some(Linter::Dart);
     }
     if rust::is_rust(name) {
@@ -738,16 +739,8 @@ fn reason(output: &Output) -> String {
 }
 
 fn reason_from(output: &Output, marker: &str) -> String {
-    let stderr = String::from_utf8_lossy(&output.stderr);
-    let lines: Vec<&str> = stderr
-        .lines()
-        .skip_while(|line| !line.contains(marker))
-        .collect();
-    if lines.is_empty() {
-        reason(output)
-    } else {
-        message::message(&lines.join("\n"))
-    }
+    message::message_from(&String::from_utf8_lossy(&output.stderr), marker)
+        .unwrap_or_else(|| reason(output))
 }
 
 fn panic_message(panic: &(dyn std::any::Any + Send)) -> &str {
@@ -889,7 +882,7 @@ fn run_linter(
         Linter::Swiftlint => return swift::lint(root, files),
         Linter::Ktlint => kotlin::lint(root, files),
         Linter::Dart => return dart::lint(root, files),
-        Linter::Clippy => rust::lint(root, files, options.online),
+        Linter::Clippy => return Ok(rust::lint(root, files, options.online)),
         Linter::Buf => return proto::lint(root, files),
         Linter::Mago => php::lint(root, files),
         Linter::Rubocop => ruby::lint(root, files),
@@ -1063,7 +1056,7 @@ fn run_fixers(
         #[cfg(feature = "sql")]
         (Linter::Sqruff, &sql::fix),
         (Linter::Clippy, &|root, files| {
-            rust::fix(root, files, online).into()
+            rust::fix(root, files, online)
         }),
         (Linter::Swiftlint, &|root, files| {
             swift::fix(root, files).into()
@@ -1136,6 +1129,9 @@ pub(crate) fn lint(
             })
         };
         failures.push((linter, error));
+    }
+    if !configured(config, "dart/include_file_not_found") {
+        warnings.extend(dart::uninstalled_rules(root, &mut found));
     }
     let mut texts: BTreeMap<String, (String, LineIndex)> = BTreeMap::new();
     for mut item in found {
@@ -1310,6 +1306,7 @@ pub(crate) fn walk_lintable(roots: &[PathBuf], vendored: bool) -> impl Iterator<
             });
     })
     .filter(|path| actions::is_workflow(path));
+    let named: HashSet<PathBuf> = roots.iter().cloned().collect();
     paths(roots, move |builder| {
         _ = builder.hidden(false).filter_entry(move |entry| {
             entry.file_name() != ".git"
@@ -1319,6 +1316,7 @@ pub(crate) fn walk_lintable(roots: &[PathBuf], vendored: bool) -> impl Iterator<
                     || !engine::is_vendored(entry.path()))
         });
     })
+    .filter(move |path| !dart::is_left_out(&named, path))
     .chain(workflows)
 }
 

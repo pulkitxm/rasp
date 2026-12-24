@@ -1075,6 +1075,29 @@ Whether white space in a page can be seen depends on the styles of an element. P
 
 In HTML files, rasp keeps the content of an element as written when its `style` attribute sets `white-space` to `pre`, `pre-wrap`, `pre-line` or `break-spaces`. When it sets `display` to `inline`, `inline-block`, `inline-flex`, `inline-grid` or `inline-table`, rasp adds no space around an element such as `<div>`, because that space would be visible. Vue, Angular and Astro remove or join such white space when they compile a template, so nothing changes there. Styles from a class or a style sheet are not known, as in Prettier.
 
+## HTML: Markdown inside an element stays as written
+
+Python-Markdown (`md_in_html`), kramdown and PHP Markdown Extra read the content of an element with the attribute `markdown` as Markdown. Prettier 3.10.3 formats that content as HTML text and joins its lines, also in the HTML code blocks of a Markdown page, so an example of a list no longer holds a list.
+
+With the source:
+
+```html
+<div class="grid cards" markdown>
+
+- one
+- two
+
+</div>
+```
+
+Prettier prints the following, which renders one paragraph:
+
+```text
+<div class="grid cards" markdown>- one - two</div>
+```
+
+rasp prints the source. This holds for `markdown` without a value and with the values `1`, `block`, `span` and `true`, in HTML files and in HTML code blocks.
+
 ## HTML: pages with server code stay as written
 
 Mako runs the lines that start with `%` and the code in `<%! %>`, and ERB, EJS and ASP run the code in `<% %>`. Prettier 3.10.3 reads both as text, joins the lines and removes repeated spaces, also inside strings. A `% endif` that shares its line with other text, or Python code on one line, does not run any more. rasp leaves an HTML page or an HTML code block in Markdown with such code as it is. Comments and scripts with a template type, such as `text/template`, do not count.
@@ -1521,6 +1544,10 @@ rasp prints:
 {: .wide}
 ```
 
+When indented text follows such a line below a list, rasp prints the list and that text as written, as it does below a template tag, because the text may belong to the last item.
+
+One case is left as Prettier has it: when the next line is a lone `-`, `+` or `*`, or starts with a number and `)` other than `1)`, it only counts as text because the attribute line above it does, so rasp joins both lines.
+
 ## Markdown: code keeps the spaces at the end of its lines
 
 Spaces at the end of a line can count in code: a line of context in a diff may hold only a space, and a backslash before a space means something else than one at the end of the line. Prettier 3.10.3 removes them from every code block that it does not format itself. rasp keeps the code as it is, in Markdown and in MDX.
@@ -1562,29 +1589,6 @@ Prettier prints the following, a heading with the text `C`. rasp keeps the sourc
 ```text
 # C #
 ```
-
-## HTML: Markdown inside an element stays as written
-
-Python-Markdown (`md_in_html`), kramdown and PHP Markdown Extra read the content of an element with the attribute `markdown` as Markdown. Prettier 3.10.3 formats that content as HTML text and joins its lines, also in the HTML code blocks of a Markdown page, so an example of a list no longer holds a list.
-
-With the source:
-
-```html
-<div class="grid cards" markdown>
-
-- one
-- two
-
-</div>
-```
-
-Prettier prints the following, which renders one paragraph:
-
-```text
-<div class="grid cards" markdown>- one - two</div>
-```
-
-rasp prints the source. This holds for `markdown` without a value and with the values `1`, `block`, `span` and `true`, in HTML files and in HTML code blocks.
 
 ## MDX: a file is never formatted into something MDX reads differently
 

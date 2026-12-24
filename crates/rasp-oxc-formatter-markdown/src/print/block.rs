@@ -20,6 +20,7 @@ use oxc_markdown_parser::{
 };
 
 use crate::{
+    attribute_lines::ends_in_attribute_line,
     context::{Container, DirectiveAround, MarkdownFormatContext},
     options::ProseWrap,
 };
@@ -57,6 +58,7 @@ impl Parent {
 fn tagged_list_end(
     siblings: &[Block<'_>],
     index: usize,
+    untagged: &mut Option<(usize, usize)>,
     ctx: &MarkdownFormatContext<'_>,
 ) -> Option<usize> {
     let source = ctx.source_text().as_str();
@@ -66,6 +68,9 @@ fn tagged_list_end(
         column_of(source, start) + text.len() - text.trim_start_matches(' ').len()
     };
     let list = indent(siblings.get(index).filter(|block| matches!(block, Block::List(_)))?);
+    if untagged.is_some_and(|(end, indent)| index <= end && list >= indent) {
+        return None;
+    }
     let inside = |block: &Block<'_>| indent(block) > list + 1;
     let pairs = siblings[index..]
         .windows(2)
@@ -75,10 +80,13 @@ fn tagged_list_end(
                 || !ctx.has_blank_between(pair[0].span().end, pair[1].span().start)
         })
         .count();
-    siblings[index..=index + pairs]
+    let tagged = siblings[index..=index + pairs]
         .windows(2)
-        .any(|pair| matches!(pair[0], Block::Liquid(_)) && inside(&pair[1]))
-        .then_some(index + pairs)
+        .any(|pair| matches!(pair[0], Block::Liquid(_)) && inside(&pair[1]));
+    if !tagged {
+        *untagged = Some((index + pairs, list));
+    }
+    tagged.then_some(index + pairs)
 }
 
 fn ends_in_liquid(block: &Block<'_>) -> bool {
@@ -103,6 +111,7 @@ pub fn write_blocks<'a>(
     let mut index = 0;
     let mut below_liquid = false;
     let mut passed = 0;
+    let mut untagged = None;
     while index < blocks.len() {
         let block = &blocks[index];
         if index > 0 {
@@ -116,7 +125,7 @@ pub fn write_blocks<'a>(
         }
 
         if parent == Parent::Root
-            && let Some(end) = tagged_list_end(blocks, index, f.context())
+            && let Some(end) = tagged_list_end(blocks, index, &mut untagged, f.context())
         {
             write_verbatim(Span::new(block.span().start, blocks[end].span().end), f);
             index = end + 1;
@@ -137,6 +146,15 @@ pub fn write_blocks<'a>(
             write_verbatim(end_comment, f);
             index = end + 1;
             continue;
+        }
+
+        if is_ignored(blocks, index, f) {
+            let end = list::last_of_split_list(blocks, index, f);
+            if end > index {
+                write_verbatim(Span::new(block.span().start, blocks[end].span().end), f);
+                index = end + 1;
+                continue;
+            }
         }
 
         if let Some(end) = write_definition_list(blocks, index, f) {
@@ -430,7 +448,10 @@ pub fn double_gap(
         matches!((previous, node), (Block::Paragraph(_), Block::HtmlBlock(h)) if h.kind != 7);
     let list_in_python_paragraph = f.options().python_markdown
         && matches!((previous, node), (Block::Paragraph(_), Block::List(_)));
-    let liquid = ends_in_liquid(previous) || matches!(node, Block::Liquid(_));
+    let rule_below_attributes = matches!(node, Block::ThematicBreak(_))
+        && ends_in_attribute_line(ctx.source_text().slice_range(0, previous.span().end));
+    let liquid =
+        !rule_below_attributes && (ends_in_liquid(previous) || matches!(node, Block::Liquid(_)));
     let directive_in_text = matches!(
         (previous, node),
         (Block::ContainerDirective(_) | Block::Paragraph(_), Block::ContainerDirective(_))

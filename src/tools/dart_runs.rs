@@ -34,11 +34,10 @@ fn is_dotted(name: &std::ffi::OsStr) -> bool {
     name.as_encoded_bytes().starts_with(b".")
 }
 
-pub(super) fn dot_folder(package: &Path, file: &Path) -> Option<PathBuf> {
+pub(super) fn dot_part(package: &Path, file: &Path) -> Option<PathBuf> {
     file.ancestors()
-        .skip(1)
-        .take_while(|folder| *folder != package)
-        .find(|folder| folder.file_name().is_some_and(is_dotted))
+        .take_while(|part| *part != package)
+        .find(|part| part.file_name().is_some_and(is_dotted))
         .map(Path::to_path_buf)
 }
 
@@ -152,7 +151,7 @@ pub(super) fn merged(
         let apart = target.whole
             || holder
                 .as_ref()
-                .is_some_and(|holder| dot_folder(&holder.path, &path.join("a")).is_some())
+                .is_some_and(|holder| dot_part(&holder.path, &path.join("a")).is_some())
             || holder
                 .as_ref()
                 .is_some_and(|holder| hidden(&holder.path, &target));
@@ -439,14 +438,14 @@ mod tests {
     }
 
     #[test]
-    fn a_dot_folder_inside_a_package_is_found() {
+    fn a_dot_folder_or_file_inside_a_package_is_found() {
         for (file, folder) in [
             (".all/app/lib/a", None),
             (".all/app/.one/lib/a", Some(".all/app/.one")),
             (".all/app/.one/.two/lib/a", Some(".all/app/.one/.two")),
-            (".all/app/.a", None),
+            (".all/app/.a", Some(".all/app/.a")),
         ] {
-            let found = super::dot_folder(".all/app".as_ref(), file.as_ref());
+            let found = super::dot_part(".all/app".as_ref(), file.as_ref());
             assert_eq!(found, folder.map(PathBuf::from), "{file}");
         }
     }
