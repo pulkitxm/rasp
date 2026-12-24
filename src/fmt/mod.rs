@@ -10,6 +10,7 @@ mod erb;
 mod external_cache;
 #[cfg(feature = "js")]
 mod liquid_code;
+mod markdown_lines;
 #[cfg(feature = "markup")]
 mod markup;
 mod node_config;
@@ -20,6 +21,8 @@ mod oxc;
 mod python;
 #[cfg(feature = "js")]
 mod server_tags;
+#[cfg(feature = "js")]
+mod shortcodes;
 mod sort_order;
 mod stable;
 #[cfg(feature = "js")]
