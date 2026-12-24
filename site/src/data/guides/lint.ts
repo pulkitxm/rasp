@@ -157,7 +157,7 @@ const guide: CommandGuide = {
             },
             {
               flag: "--stdin-filename <PATH>",
-              text: "Lint Python from stdin as if it lived at `PATH`. No other file is linted or changed. Only Python can be linted from stdin, so a path with another extension is an error, unless ruff's `extension` setting maps it to Python. A name without an extension is read as Python, unless it belongs to another language, like `Dockerfile`. A file or a flag that chooses files cannot be given beside it.",
+              text: "Lint Python from stdin as if it lived at `PATH`. No other file is linted or changed. Only Python can be linted from stdin, so a path with another extension is an error, unless ruff's `extension` setting maps it to Python. A name without an extension is read as Python, unless it belongs to another language, like `Dockerfile` or a script on disk that starts with `#!/bin/sh`. `--output-file` does not work together with `--fix` or `--diff` here, because both print the fixed input. A file or a flag that chooses files cannot be given beside it.",
             },
           ],
         },

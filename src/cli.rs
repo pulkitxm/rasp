@@ -1174,7 +1174,7 @@ fn refuse_files_beside_stdin(extras: &Extras, python: &python::Invocation) -> Re
 
 fn lint_input(
     mut setup: Setup,
-    python: python::Invocation,
+    mut python: python::Invocation,
     to_file: Option<(PathBuf, Format)>,
 ) -> Result<ExitCode> {
     if let Some(path) = &python.stdin_name
@@ -1188,6 +1188,19 @@ fn lint_input(
         );
     }
     refuse_files_beside_stdin(&setup.extras, &python)?;
+    if to_file.is_some() {
+        if ["--fix", "--fix-only", "--diff"]
+            .iter()
+            .any(|flag| setup.flag(flag))
+        {
+            bail!(
+                "--fix, --fix-only and --diff print the fixed input, so they do not work with a report file"
+            );
+        }
+        let mut args = vec!["--no-fix".into(), "--no-fix-only".into()];
+        args.extend(python.user_args.iter().cloned());
+        python = python.with_args(&args)?;
+    }
     setup.stdin = true;
     setup.unreadable.clear();
     finish_lint(setup, Some(python), None, to_file)
@@ -1710,12 +1723,7 @@ fn lint_to_file(
     }
     crate::write::replace(&target, report)
         .with_context(|| format!("cannot write {}", path.display()))?;
-    if setup.stdin {
-        let style = Style::detect(std::io::stderr().is_terminal());
-        output::summary(&mut std::io::stderr().lock(), &outcome, style)?;
-    } else {
-        output::summary(&mut std::io::stdout().lock(), &outcome, Style::stdout())?;
-    }
+    output::summary(&mut std::io::stdout().lock(), &outcome, Style::stdout())?;
     Ok(ExitCode::from(code))
 }
 
@@ -2184,13 +2192,15 @@ fn web_flags(raw: Vec<OsString>) -> Result<(WebFlags, Vec<OsString>)> {
 
 fn python_targets(
     invocation: python::Invocation,
+    has_dash: bool,
     rest: &[OsString],
     overrides: &[String],
 ) -> Result<Option<python::Invocation>> {
     let mode = python::Mode::Format;
     if let Some(path) = &invocation.stdin_name {
-        let python =
-            is_python_input(path, mode) || (!is_other_language(path) && invocation.maps(path)?);
+        let python = is_python_input(path, mode)
+            || (has_dash && is_plain_name(path))
+            || (!is_other_language(path) && invocation.maps(path)?);
         return Ok(python.then_some(invocation));
     }
     Ok(python_only(invocation, rest, mode, overrides))
@@ -2216,7 +2226,9 @@ fn is_python_file(path: &Path, mode: python::Mode) -> bool {
 }
 
 fn is_stream(path: &Path) -> bool {
-    path.starts_with("/dev") || (path.exists() && !path.is_file() && !path.is_dir())
+    path == Path::new("/dev/stdin")
+        || path.starts_with("/dev/fd")
+        || path.starts_with("/proc/self/fd")
 }
 
 fn is_plain_name(path: &Path) -> bool {
@@ -2225,6 +2237,7 @@ fn is_plain_name(path: &Path) -> bool {
         && path
             .file_name()
             .is_some_and(|name| !name.as_encoded_bytes().starts_with(b"."))
+        && (is_stream(path) || interpreter(path).is_none())
 }
 
 fn is_other_language(path: &Path) -> bool {
@@ -2237,19 +2250,17 @@ fn is_other_language(path: &Path) -> bool {
 }
 
 fn python_script(path: &Path) -> bool {
-    if path.extension().is_some() {
-        return false;
-    }
-    let Ok(file) = std::fs::File::open(path) else {
-        return false;
-    };
+    path.extension().is_none() && interpreter(path).is_some_and(|name| name.starts_with("python"))
+}
+
+fn interpreter(path: &Path) -> Option<String> {
     let mut head = Vec::new();
-    if file.take(256).read_to_end(&mut head).is_err() {
-        return false;
-    }
-    let Some(command) = head.strip_prefix(b"#!") else {
-        return false;
-    };
+    _ = std::fs::File::open(path)
+        .ok()?
+        .take(256)
+        .read_to_end(&mut head)
+        .ok()?;
+    let command = head.strip_prefix(b"#!")?;
     let line = command
         .split(|byte| *byte == b'\n')
         .next()
@@ -2265,7 +2276,7 @@ fn python_script(path: &Path) -> bool {
     } else {
         program
     };
-    interpreter.is_some_and(|name| name.starts_with("python"))
+    interpreter.map(str::to_owned)
 }
 
 fn python_only(
@@ -2398,6 +2409,7 @@ fn python_tally(
 
 fn format_files(raw: Vec<OsString>) -> Result<ExitCode> {
     let (flags, mut rest) = web_flags(raw)?;
+    let has_dash = rest.iter().any(|arg| arg == "-");
     if let Some(path) = &flags.stdin_filepath {
         rest.retain(|arg| arg != "-");
         let mut name = OsString::from("--stdin-filename=");
@@ -2438,7 +2450,7 @@ fn format_files(raw: Vec<OsString>) -> Result<ExitCode> {
     let mut native = true;
     let mut ruff = None;
     if let Some(invocation) = prepared.invocation.take()
-        && let Some(invocation) = python_targets(invocation, &rest, &prepared.overrides)?
+        && let Some(invocation) = python_targets(invocation, has_dash, &rest, &prepared.overrides)?
     {
         native = !invocation.stdin && invocation.range.is_none();
         if invocation.stdin {

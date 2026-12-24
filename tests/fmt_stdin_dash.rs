@@ -61,8 +61,8 @@ fn a_dash_after_the_path_changes_nothing() {
 #[test]
 fn a_name_no_formatter_handles_is_refused_and_not_read_as_python() {
     let dir = tempfile::tempdir().unwrap();
-    std::fs::write(dir.path().join("notes"), "1,2\n").unwrap();
-    for name in ["Dockerfile", "data.csv", "notes", "unknown.zzz", ".env"] {
+    std::fs::write(dir.path().join("deploy"), "#!/bin/sh\n1,2\n").unwrap();
+    for name in ["Dockerfile", "data.csv", "deploy", "unknown.zzz", ".env"] {
         for args in [
             vec!["--stdin-filepath", name],
             vec!["--stdin-filepath", name, "-"],
@@ -250,13 +250,10 @@ fn a_path_that_is_the_input_itself_is_never_read_to_find_its_language() {
     let dir = tempfile::tempdir().unwrap();
     let source = "#!/usr/bin/env python3\nimport os\n";
     for name in ["/dev/stdin", "/dev/fd/0"] {
-        for args in [
-            vec!["--stdin-filepath", name],
-            vec!["--stdin-filepath", name, "-"],
-        ] {
-            let out = fmt(dir.path(), &args, source);
-            assert_eq!(out.status.code(), Some(2), "{args:?}: {out:?}");
-        }
+        let out = fmt(dir.path(), &["--stdin-filepath", name], source);
+        assert_eq!(out.status.code(), Some(2), "{name}: {out:?}");
+        let out = fmt(dir.path(), &["--stdin-filepath", name, "-"], source);
+        assert_eq!(String::from_utf8(out.stdout).unwrap(), source, "{name}");
         let out = rasp("lint", dir.path(), &["--stdin-filename", name, "-"], source);
         assert_eq!(out.status.code(), Some(1), "{name}: {out:?}");
         assert!(
@@ -538,10 +535,82 @@ fn a_file_beside_stdin_is_named_and_not_dropped() {
 }
 
 #[test]
-fn the_fixed_input_is_alone_on_stdout_when_the_report_goes_to_a_file() {
+fn a_report_file_on_stdin_never_misses_a_finding() {
     let dir = tempfile::tempdir().unwrap();
-    let args = ["--fix", "-o", "r.json", "--stdin-filename", "a.py", "-"];
-    let out = rasp("lint", dir.path(), &args, "import os\nx = 1\n");
-    assert!(out.status.success(), "{out:?}");
-    assert_eq!(String::from_utf8(out.stdout).unwrap(), "x = 1\n");
+    let source = "import os\nprint(undefined)\n";
+    let report = dir.path().join("r.json");
+    for config in ["", "fix = true\n", "fix-only = true\n"] {
+        std::fs::write(dir.path().join("ruff.toml"), config).unwrap();
+        for flag in ["--fix", "--fix-only", "--diff"] {
+            let args = [flag, "-o", "r.json", "--stdin-filename", "a.py", "-"];
+            let out = rasp("lint", dir.path(), &args, source);
+            assert_eq!(out.status.code(), Some(2), "{flag}: {out:?}");
+            assert!(!report.exists(), "{flag}");
+        }
+        let args = ["-o", "r.json", "--output-format", "json", "-"];
+        let out = rasp("lint", dir.path(), &args, source);
+        assert_eq!(out.status.code(), Some(1), "{config}: {out:?}");
+        let text = std::fs::read_to_string(&report).unwrap();
+        assert!(text.contains("F401") && text.contains("F821"), "{text}");
+        std::fs::remove_file(&report).unwrap();
+    }
+}
+
+#[test]
+fn a_name_without_an_extension_is_python_for_both_commands_behind_a_dash() {
+    let dir = tempfile::tempdir().unwrap();
+    for name in ["SConstruct", "wscript", "stdin", "<stdin>", "new_script"] {
+        let out = fmt(dir.path(), &["--stdin-filename", name, "-"], "x  =  'a'\n");
+        assert!(out.status.success(), "{name}: {out:?}");
+        assert_eq!(out.stdout, b"x = \"a\"\n", "{name}");
+        let out = fmt(dir.path(), &["--stdin-filepath", name], "x  =  'a'\n");
+        assert_eq!(out.status.code(), Some(2), "{name}: {out:?}");
+    }
+}
+
+#[test]
+fn a_script_of_another_language_is_refused_by_lint() {
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::write(dir.path().join("deploy"), "#!/bin/sh\na=1\n").unwrap();
+    let out = rasp(
+        "lint",
+        dir.path(),
+        &["--stdin-filename", "deploy", "-"],
+        "a=1\n",
+    );
+    assert_eq!(out.status.code(), Some(2), "{out:?}");
+}
+
+#[test]
+fn a_name_that_goes_up_and_down_follows_the_config_of_its_own_folder() {
+    let dir = tempfile::tempdir().unwrap();
+    let deep = dir.path().join("w/sub/deep");
+    std::fs::create_dir_all(&deep).unwrap();
+    std::fs::create_dir_all(dir.path().join("w/other")).unwrap();
+    let quotes = |style: &str| format!("[format]\nquote-style = \"{style}\"\n");
+    std::fs::write(dir.path().join("ruff.toml"), quotes("single")).unwrap();
+    std::fs::write(dir.path().join("w/sub/ruff.toml"), quotes("double")).unwrap();
+    let args = ["--stdin-filepath", "../../other/a.py"];
+    let out = fmt(&deep, &args, "x = \"a\"\n");
+    assert_eq!(String::from_utf8(out.stdout).unwrap(), "x = 'a'\n");
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn files_in_shared_memory_keep_their_own_language() {
+    let Ok(dir) = tempfile::tempdir_in("/dev/shm") else {
+        return;
+    };
+    for (name, source) in [
+        ("run.sh", "a='x'\n"),
+        (".env", "A='x'\n"),
+        ("notes.txt", "a='x'\n"),
+        ("plain", "a='x'\n"),
+    ] {
+        let path = dir.path().join(name);
+        std::fs::write(&path, source).unwrap();
+        let out = fmt(dir.path(), &[path.to_str().unwrap()], "");
+        let text = std::fs::read_to_string(&path).unwrap();
+        assert!(!text.contains('"'), "{name}: {text} {out:?}");
+    }
 }

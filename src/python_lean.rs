@@ -120,14 +120,15 @@ pub(crate) fn parse(
     _: &[String],
 ) -> Result<Invocation, clap::Error> {
     let stdin_name = stdin_name(user_args);
+    let stdin = stdin_name.is_some() || user_args.iter().any(|arg| arg == "-");
     Ok(Invocation {
         user_args: user_args.to_vec(),
         files: user_args
             .iter()
-            .filter(|arg| !arg.to_string_lossy().starts_with('-'))
+            .filter(|arg| !stdin && !arg.to_string_lossy().starts_with('-'))
             .map(PathBuf::from)
             .collect(),
-        stdin: stdin_name.is_some() || user_args.iter().any(|arg| arg == "-"),
+        stdin,
         stdin_name,
         range: None,
         standalone: false,
