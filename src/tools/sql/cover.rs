@@ -21,6 +21,10 @@ const READ_TOKENS_ONLY: &[&str] = &["CV01", "CV02", "CV04", "CV05", "CV09", "CV1
 const RULES_WITHOUT_NAMES: &str =
     "the LT and CP rules and CV01, CV02, CV04, CV05, CV09, CV10 and CV11";
 const READ_ONE_COLUMN: &[&str] = &["AL02", "AL09", "CV03", "ST08"];
+const ENDS_OF_A_LIST: &[&str] = &[
+    "where", "having", "order", "join", "on", "update", "delete", "fetch", "revoke", "merge",
+    "create", "restore",
+];
 
 fn with_name(message: &str, shown: &str, source: &str) -> String {
     let is_letter = |letter: char| letter.is_alphanumeric() || letter == '_';
@@ -191,7 +195,7 @@ impl Covers {
         self.unread.get(first).is_none_or(|span| span.start >= end)
     }
 
-    fn reads_the_columns_of(&self, place: &Range<usize>) -> bool {
+    fn reads_the_columns_of(&self, place: &Range<usize>, text: &str) -> bool {
         let next = self.edges.partition_point(|edge| *edge <= place.start);
         let start = next.checked_sub(1).and_then(|last| self.edges.get(last));
         let last = self.edges.partition_point(|edge| *edge < place.end);
@@ -199,7 +203,8 @@ impl Covers {
         let mut hidden = self.hidden_clauses.iter();
         self.last_before(end.unwrap_or(usize::MAX))
             .is_none_or(|cover| cover.source.end <= start.copied().unwrap_or_default())
-            && !hidden.any(|span| span.contains(&place.start))
+            && (text.get(place.clone()) == Some(",")
+                || !hidden.any(|span| span.contains(&place.start)))
     }
 
     pub(super) fn trusts_fixes_of(&self, code: &str, text: &str) -> bool {
@@ -218,7 +223,7 @@ impl Covers {
             return true;
         }
         let is_trusted = self.trusts(code)
-            || READ_ONE_COLUMN.contains(&code) && self.reads_the_columns_of(place);
+            || READ_ONE_COLUMN.contains(&code) && self.reads_the_columns_of(place, text);
         if !(is_trusted && (reads_tokens_only(code) || self.is_read_whole(place.start))) {
             return false;
         }
@@ -421,10 +426,7 @@ fn is_an_edge(token: &Token<'_>) -> bool {
 }
 
 fn wants_a_value(token: &Token<'_>) -> bool {
-    match token.kind {
-        Kind::Symbol => !matches!(token.text, ")" | "]" | "}" | "*"),
-        _ => is_word(token, "select") || is_word(token, "distinct"),
-    }
+    token.kind == Kind::Symbol && !matches!(token.text, ")" | "]" | "}" | "*" | "?" | ",")
 }
 
 #[derive(Debug, Default)]
@@ -470,7 +472,12 @@ fn hidden_clauses(tokens: &[Token<'_>], covers: &Covers, end: usize) -> Vec<Rang
                 is_a_list: true,
                 hidden: None,
             };
-        } else if is_word(token, "from") && !before.is_some_and(|word| is_word(word, "distinct")) {
+        } else if ENDS_OF_A_LIST.iter().any(|word| is_word(token, word)) {
+            level.is_a_list &= level.hidden.is_none();
+        } else if is_word(token, "from")
+            && !before.is_some_and(|word| is_word(word, "distinct"))
+            && (level.is_a_list || level.hidden.is_none())
+        {
             level = Level::default();
         }
         before = Some(token);

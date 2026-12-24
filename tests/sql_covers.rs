@@ -203,8 +203,8 @@ fn rules_that_read_one_column_judge_the_columns_without_a_template_value() {
         assert_eq!(fixed("bigquery", rule, &text), text);
     }
     for text in [
-        "SELECT {b} AS c, a d\n",
-        "SELECT '{b}' AS c, f({d}) AS e, a d\n",
+        "SELECT '{b}' AS c, f({d}) AS e, 1 + {f} AS g, a d\n",
+        "SELECT {b} AS c, a d FROM t\n",
         "SELECT b {{ c }}, a d FROM t\n",
         "WITH q AS (SELECT a FROM t WHERE {b}) SELECT a d\n",
         "SELECT a {{ from_t }};\nSELECT a d\n",
@@ -212,8 +212,13 @@ fn rules_that_read_one_column_judge_the_columns_without_a_template_value() {
         let (good, output) = linted("ansi", "AL02", text);
         assert!(!good && output.contains("sqruff/AL02"), "{text}{output}");
     }
-    let (good, output) = linted("ansi", "CV03", "SELECT\n    a,\n    b,\nFROM {t}\n");
-    assert!(!good && output.contains("sqruff/CV03"), "{output}");
+    for text in [
+        "SELECT\n    a,\n    b,\nFROM {t}\n",
+        "WITH q AS (SELECT {a} AS b, 1 AS c,) SELECT b FROM q\n",
+    ] {
+        let (good, output) = linted("bigquery", "CV03", text);
+        assert!(!good && output.contains("sqruff/CV03"), "{text}{output}");
+    }
 }
 
 #[test]
@@ -255,6 +260,14 @@ fn a_column_with_a_template_value_is_not_judged_by_what_stands_in_its_place() {
             "WITH q AS (SELECT a, b {{ from_t }}, other o) SELECT a FROM q\n",
         ),
         ("AL02", "SELECT * {{ from_t }}, other o\n"),
+        ("AL02", "SELECT a, ? {{ from_t }}, other o\n"),
+        ("AL02", "SELECT a,\n{{ from_t }}, other o\n"),
+        ("AL02", "SELECT {{ a_from_t }}, other o\n"),
+        ("AL02", "SELECT a {{ from_t }}, other o\nDELETE FROM t\n"),
+        (
+            "AL02",
+            "SELECT a {{ from_t }}, other o\nUPDATE t SET a = 1 FROM u\n",
+        ),
         ("AL02", "SELECT {{ a }} {{ from_t }}, other o\n"),
         ("AL02", "SELECT f(a, {{ b }}) {{ from_t }}, other o\n"),
         ("CV03", "SELECT a, {{ b }} FROM t\n"),
