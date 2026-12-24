@@ -567,10 +567,13 @@ and after a fix with a reader of its own. It follows each fix that adds, removes
 or changes code from rule to rule, and expects exactly that change at exactly
 that place. When a word, a string, an operator or a comment is lost, added,
 moved or changed anywhere else, the file stays as it was, rasp names it with the
-line, and the run ends with exit code 2. `rasp fmt --check` also ends with exit
-code 2 for a file that could not be parsed or checked. sqruff also turns
-all line breaks of a file with Windows line endings into `\n`, those inside
-strings too; rasp changes only the parts that a rule fixed.
+line, and the run ends with exit code 2. The case of a word may change only
+where a capitalisation rule fixed that very word: `extract(DAY FROM a)` is no
+excuse for a changed column `day` on the same line. `rasp fmt --range` checks
+the case of each word in the same way. `rasp fmt --check` also ends with exit
+code 2 for a file that could not be parsed or checked. sqruff also turns all
+line breaks of a file with Windows line endings into `\n`, those inside strings
+too; rasp changes only the parts that a rule fixed.
 
 ## SQL: comments and hints stay where they are
 
@@ -627,6 +630,9 @@ report. For the rules it does apply, it leaves out the fixes that are not safe:
   part of a date, so the column in `f(a, day)` becomes `DAY`. Where the dialect
   does not fold case and the function takes no such part, `CP01` does not report
   the name, and `CP03` and `CP05` report it without changing it.
+- In ClickHouse `DATEADD` takes the part of a date first, so `CP01` of sqruff
+  turns the column in `DATEADD(DAY, 1, day)` into `DAY`, which ClickHouse does
+  not find. rasp changes the first word and keeps the column.
 - `CP05` changes only types that rasp knows, and `CP03` in BigQuery only its own
   functions. In ClickHouse they change nothing. `CP03` also leaves the name in a
   statement such as `DROP FUNCTION myAvg` and the table functions of T-SQL,

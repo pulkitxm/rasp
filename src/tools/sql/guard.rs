@@ -1,3 +1,4 @@
+use std::cell::OnceCell;
 use std::collections::VecDeque;
 use std::fmt;
 
@@ -281,16 +282,24 @@ const KEYWORDS: &[&str] = &[
 
 const SEQUENCE_KEYWORDS: &[&str] = &["nextval", "currval"];
 
-struct Keywords(Vec<HashSet<&'static str>>);
+struct Keywords<'a> {
+    dialect: &'a Dialect,
+    sets: OnceCell<Vec<HashSet<&'static str>>>,
+}
 
-impl Keywords {
-    fn new(dialect: &Dialect) -> Self {
-        Self(KEYWORD_SETS.iter().map(|name| dialect.sets(name)).collect())
+impl<'a> Keywords<'a> {
+    const fn new(dialect: &'a Dialect) -> Self {
+        Self {
+            dialect,
+            sets: OnceCell::new(),
+        }
     }
 
     fn contain(&self, word: &str) -> bool {
         let word = word.to_uppercase();
-        self.0.iter().any(|set| set.contains(word.as_str())) || KEYWORDS.contains(&word.as_str())
+        let read = || KEYWORD_SETS.iter().map(|name| self.dialect.sets(name));
+        let sets = self.sets.get_or_init(|| read().collect());
+        KEYWORDS.contains(&word.as_str()) || sets.iter().any(|set| set.contains(word.as_str()))
     }
 }
 
@@ -468,7 +477,7 @@ fn compare_reading<'a>(
     after: &'a str,
     syntax: Syntax,
     allowed: &Allowed<'_>,
-    keywords: &Keywords,
+    keywords: &Keywords<'_>,
     changes: &mut Vec<ChangeOfCase<'a>>,
 ) -> Result<(), Difference> {
     let mut old = Side::new(before, syntax);
@@ -604,7 +613,7 @@ pub(super) fn is_clickhouse_name(word: &str, called: bool) -> bool {
 fn may_change_case(
     left: &Step<'_>,
     allowed: &Allowed<'_>,
-    keywords: &Keywords,
+    keywords: &Keywords<'_>,
     syntax: Syntax,
 ) -> bool {
     let word = left.token.text;
@@ -629,7 +638,7 @@ fn same_token(
     left_step: &Step<'_>,
     right: &Step<'_>,
     allowed: &Allowed<'_>,
-    keywords: &Keywords,
+    keywords: &Keywords<'_>,
     syntax: Syntax,
 ) -> bool {
     let (left, right) = (&left_step.token, &right.token);

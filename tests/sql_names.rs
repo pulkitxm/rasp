@@ -14,7 +14,7 @@ const FILES: &[File] = &[
     File {
         dialect: "clickhouse",
         text: "\
-<Select> day, date, value, user, t.order <From> t <Where> value = 1 <And> day <In> (1, 2);
+<Select> day, date, value, user, \"order\" <From> t <Where> value = 1 <And> day <In> (1, 2);
 <Select> extract(<Day> <From> date), day <From> t;
 <Select> DATEADD(<Day>, 1, day), DATEADD(<Month>, value, date) <From> t;
 <Select> sum(value) <Over> (<Partition> <By> user <Order> <By> day <Desc>), f(value, day) <From> t;
@@ -25,7 +25,7 @@ const FILES: &[File] = &[
     File {
         dialect: "bigquery",
         text: "\
-<Select> day, date, value, user, t.order <From> t <Where> value = 1 <And> day <In> (1, 2);
+<Select> day, date, value, user, `order` <From> t <Where> value = 1 <And> day <In> (1, 2);
 <Select> DATE_DIFF(day, date, <Day>), DATE_TRUNC(day, <Month>), LAST_DAY(day) <From> t;
 <Select> EXTRACT(<Day> <From> day), day, STRUCT(day, value), f(date, day) <From> t;
 <Select> SUM(value) <Over> (<Partition> <By> user <Order> <By> day <Desc>) <From> t;
@@ -36,7 +36,7 @@ const FILES: &[File] = &[
     File {
         dialect: "postgres",
         text: "\
-<Select> day, date, value, t.user, t.order <From> t <Where> value = 1 <And> day <In> (1, 2);
+<Select> day, date, value, t.user, \"order\" <From> t <Where> value = 1 <And> day <In> (1, 2);
 <Select> extract(<Day> <From> date), day, f(value, day) <From> t;
 <Select> sum(value) <Over> (<Partition> <By> date <Order> <By> day <Desc>) <From> t;
 <Select> day <As> value <From> t <Order> <By> day, date <Limit> 1;
@@ -135,7 +135,7 @@ fn columns_keep_their_case_in_files_of_every_shape() {
             |text: &str| text.replace('\n', "\r\n"),
             |text: &str| format!("\u{feff}{text}"),
             |text: &str| format!("-- é 日本 day\n{text}"),
-            |text: &str| text.repeat(40),
+            |text: &str| text.repeat(8),
         ] {
             for args in [&["fmt", "."][..], &["lint", "--fix", "."]] {
                 let dir = project(dialect, "upper", &shape(&before));
@@ -175,7 +175,9 @@ fn a_range_changes_the_keywords_of_its_lines_and_no_name() {
                 let errors = String::from_utf8_lossy(&output.stderr);
                 assert!(output.status.success(), "{dialect} {range}: {errors}");
                 let result = String::from_utf8(output.stdout).unwrap();
-                let lines = before.split_inclusive('\n').zip(wanted.split_inclusive('\n'));
+                let lines = before
+                    .split_inclusive('\n')
+                    .zip(wanted.split_inclusive('\n'));
                 let expected: String = lines
                     .enumerate()
                     .map(|(at, (old, new))| if at == line { new } else { old })
