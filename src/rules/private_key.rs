@@ -90,6 +90,7 @@ const KEY_STARTS: [&str; 2] = ["b3BlbnNz", SHORT_KEY_START];
 const SHORT_KEY_PIECES: usize = 32;
 const OPENSSH_START: &str = "b3Blbn";
 const CUTS: [&str; 2] = ["...", "\u{2026}"];
+const WORD: usize = 8;
 const LONGEST_BEFORE_A_KEY: usize = 24;
 const SHORTEST_DETACHED_OPENSSH: usize = 100;
 
@@ -200,7 +201,7 @@ fn goes_on_in_even_lines(text: &str, shortest: usize) -> bool {
         if follows && line.len() < start.len() && whole == Some(length + line.len()) {
             return true;
         }
-        is_next = false;
+        is_next &= line.len() < WORD;
         if line == last || !is_key_piece(&line) {
             continue;
         }

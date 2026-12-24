@@ -1137,6 +1137,31 @@ fn a_file_full_of_key_starts_is_checked_in_time() {
 fn a_short_key_apart_from_its_header_is_found_in_lines_of_any_width() {
     let dir = tempfile::tempdir().unwrap();
     let key = format!("MC4CAQAwBQYDK2VwBCIEI{}", pieces(&short_key(), 43)[0]);
+    let bare = format!("MCUCAQEEI{}", pieces(&short_key(), 43)[0]);
+    let split = [
+        (
+            "operator.js",
+            format!("const key = '{}';\n", pieces(&bare, 20).join("' +\n  '")),
+        ),
+        (
+            "call.java",
+            format!(
+                "key.append(\"{}\");\n",
+                pieces(&bare, 24).join("\").append(\"")
+            ),
+        ),
+        (
+            "lines.log",
+            format!("INFO {}\n", pieces(&key, 50).join("\nINFO ")),
+        ),
+    ];
+    for (file, text) in &split {
+        std::fs::write(
+            dir.path().join(file),
+            format!("{text}use({});\n", template("")),
+        )
+        .unwrap();
+    }
     let widths = 22..60;
     for width in widths.clone() {
         std::fs::write(
@@ -1150,6 +1175,9 @@ fn a_short_key_apart_from_its_header_is_found_in_lines_of_any_width() {
         .unwrap();
     }
     let report = check(dir.path(), "compact");
+    for (file, _) in &split {
+        assert!(report.contains(file), "{file}: {report}");
+    }
     for width in widths {
         assert!(
             report.contains(&format!("{width}.yaml:")),
