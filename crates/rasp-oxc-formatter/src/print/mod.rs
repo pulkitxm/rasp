@@ -749,7 +749,19 @@ impl<'a> FormatWrite<'a> for AstNode<'_, 'a, DoWhileStatement<'a>> {
         let same_line_count =
             comments.iter().take_while(|comment| !comment.preceded_by_newline()).count();
         let comments = &comments[..same_line_count];
-        if write_comments_between_blocks(comments, f) {
+        let head_comments = f.context().comments().comments_before_character(body.span().end, b'(');
+        // Only the last comment of a line can be a line comment
+        let line_comment = head_comments
+            .iter()
+            .take_while(|comment| !comment.preceded_by_newline())
+            .position(Comment::is_line);
+        if is_block_body
+            && let Some(index) = line_comment
+            && !f.comments().is_suppression_comment(&head_comments[index])
+        {
+            // `do {} // c\n while (a);`: the line comment rides behind the condition
+            write!(f, [FormatTrailingComments::Comments(&head_comments[..=index]), space()]);
+        } else if write_comments_between_blocks(comments, f) {
             if is_block_body {
                 write!(f, space());
             } else {
@@ -925,6 +937,16 @@ where
     T: Format<'a, JsFormatContext<'a>> + GetSpan,
 {
     let anchor = node.map_or(cursor, |node| node.span().end);
+    // `for /* c */ (; a;)`: nothing here takes the comment before the `(`, so the next slot leads with all of them
+    let is_next_slot_first = node.is_none()
+        && f.comments()
+            .unprinted_comments()
+            .first()
+            .is_some_and(|comment| comment.span.end < cursor);
+    if is_next_slot_first {
+        write!(f, ";");
+        return f.comments().position_after_character(anchor, b';');
+    }
     // Discarded flush obligation:
     // a riding line comment's `expand_parent` breaks the head group,
     // so a real break already follows this slot's `;`

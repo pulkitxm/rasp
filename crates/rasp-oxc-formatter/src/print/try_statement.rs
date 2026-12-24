@@ -2,7 +2,7 @@ use oxc_ast::ast::*;
 use oxc_span::GetSpan;
 
 use crate::{
-    ast_nodes::AstNode,
+    ast_nodes::{AstNode, AstNodes},
     format_args,
     formatter::{
         JsFormatter,
@@ -64,10 +64,23 @@ impl<'a> FormatWrite<'a> for AstNode<'_, 'a, TryStatement<'a>> {
                 write!(f, space());
                 write_block_with_first_comments(&finalizer, f);
             } else {
-                write_head_body_separator(finalizer.span.start, f);
-                write!(f, finalizer);
+                write_block_after_keyword(&finalizer, f);
             }
         }
+    }
+}
+
+/// Prints the block of a `finally` or of a `catch` without a parameter.
+/// A comment that ends its line or has a line of its own moves behind the `{`.
+fn write_block_after_keyword<'a>(
+    block: &AstNode<'_, 'a, BlockStatement<'a>>,
+    f: &mut JsFormatter<'_, 'a>,
+) {
+    let comments = f.context().comments().comments_before(block.span.start);
+    let moves_into_block = comments.iter().any(is_own_line_or_end_of_line_comment);
+    write_head_body_separator_moving_into_body(block.span.start, |_| moves_into_block, f);
+    if !write_block_with_first_comments(block, f) {
+        write!(f, block);
     }
 }
 
@@ -119,8 +132,12 @@ impl<'a> FormatWrite<'a> for AstNode<'_, 'a, CatchClause<'a>> {
             write_block_with_first_comments(&block, f);
         } else {
             write!(f, ["catch", space(), param]);
-            write_head_body_separator(block.span.start, f);
-            write!(f, block);
+            if self.param().is_some() {
+                write_head_body_separator(block.span.start, f);
+                write!(f, block);
+            } else {
+                write_block_after_keyword(&block, f);
+            }
         }
     }
 }
@@ -141,8 +158,22 @@ impl<'a> FormatWrite<'a> for AstNode<'_, 'a, CatchParameter<'a>> {
         let trailing_comment_with_break = trailing_comments
             .iter()
             .any(|comment| comment.is_line() || comment.preceded_by_newline());
+        // `catch (e) // c`: a comment that ends its line or has a line of its own belongs to the parameter
+        let comments_behind_paren = match self.parent() {
+            AstNodes::CatchClause(clause) => {
+                let comments = f.context().comments().comments_before(clause.body.span.start);
+                let comments = &comments[(leading_comments.len() + trailing_comments.len())..];
+                if comments.iter().any(is_own_line_or_end_of_line_comment) { comments } else { &[] }
+            }
+            _ => &[],
+        };
 
-        if leading_comment_with_break || trailing_comment_with_break {
+        if leading_comment_with_break
+            || trailing_comment_with_break
+            || comments_behind_paren
+                .iter()
+                .any(|comment| comment.is_line() || comment.preceded_by_newline())
+        {
             write!(
                 f,
                 soft_block_indent(&format_with(|f| {
@@ -154,11 +185,15 @@ impl<'a> FormatWrite<'a> for AstNode<'_, 'a, CatchParameter<'a>> {
                     let remaining =
                         f.context().comments().comments_before_character(self.span().end, b')');
                     write!(f, FormatTrailingComments::Comments(remaining));
+                    write!(f, FormatTrailingComments::Comments(comments_behind_paren));
                 }))
             );
         } else {
             write!(f, self.pattern());
             write!(f, self.type_annotation());
+            let remaining = f.context().comments().comments_before_character(self.span().end, b')');
+            write!(f, FormatTrailingComments::Comments(remaining));
+            write!(f, FormatTrailingComments::Comments(comments_behind_paren));
         }
 
         // Bound the trailing print at the `)`:
