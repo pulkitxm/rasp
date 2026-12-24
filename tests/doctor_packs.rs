@@ -17,7 +17,7 @@ type Routes = Arc<Mutex<BTreeMap<String, Vec<u8>>>>;
 type Hits = Arc<Mutex<Vec<String>>>;
 
 struct Server {
-    http: Arc<tiny_http::Server>,
+    http: Option<Arc<tiny_http::Server>>,
     port: u16,
     routes: Routes,
     hits: Hits,
@@ -58,7 +58,7 @@ impl Server {
             })
         };
         Self {
-            http,
+            http: Some(http),
             port,
             routes,
             hits,
@@ -79,7 +79,9 @@ impl Server {
     }
 
     fn stop(&mut self) {
-        self.http.unblock();
+        if let Some(http) = self.http.take() {
+            http.unblock();
+        }
         if let Some(thread) = self.thread.take() {
             thread.join().unwrap();
         }
