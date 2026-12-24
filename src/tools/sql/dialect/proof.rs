@@ -11,6 +11,7 @@ const EXTENSIONS: &[&str] = &[
     "ALTER INDEX",
     "ALTER SYSTEM",
     "ALTER COLUMN x TYPE",
+    "ALTER x TYPE",
     "DROP CONSTRAINT",
     "DROP PRIMARY KEY",
     "DROP FOREIGN KEY",
@@ -20,6 +21,8 @@ const EXTENSIONS: &[&str] = &[
     "DROP PARTITION",
     "AS IDENTITY",
     "RESTART IDENTITY",
+    "TEMP TABLE",
+    "TEMPORARY TABLE",
     "TEMP VIEW",
     "TEMPORARY VIEW",
     "MATERIALIZED VIEW",
@@ -30,7 +33,7 @@ const EXTENSIONS: &[&str] = &[
     "CREATE MACRO",
     "CREATE SYNONYM",
     "COMMENT ON",
-    "COPY x FROM",
+    "COPY x",
     "REPLACE INTO",
     "LATERAL VIEW",
     "FROM VALUES",
@@ -60,6 +63,7 @@ const EXTENSIONS: &[&str] = &[
     "CALL",
 ];
 
+const HOLDS_OTHERS: &[&str] = &["BEGIN", "SET"];
 const NAME: &str = "x";
 const NUMBER: &str = "0";
 
@@ -87,13 +91,25 @@ fn without_extensions(tree: &ErasedSegment) -> String {
 }
 
 fn is_text(part: &ErasedSegment) -> bool {
-    part.is_type(SyntaxKind::ExecuteFileStatement) && !part.raw().contains(['.', '/'])
+    if !part.is_type(SyntaxKind::ExecuteFileStatement) {
+        return false;
+    }
+    let mut words = part.raw().split_whitespace();
+    let command = words.next().unwrap_or_default();
+    let file = words.next().filter(|_| !command.starts_with('@'));
+    !file.unwrap_or(command).contains(['.', '/'])
 }
 
 fn is_extended(statement: &ErasedSegment) -> bool {
     let words = statement.get_raw_segments();
     let words = words.iter().filter(|word| word.is_code());
     let words: Vec<_> = words.map(word_of).collect();
+    if words
+        .first()
+        .is_some_and(|word| HOLDS_OTHERS.contains(&word.as_str()))
+    {
+        return false;
+    }
     EXTENSIONS.iter().any(|extension| {
         let parts = || extension.split(' ');
         let mut places = words.windows(parts().count());

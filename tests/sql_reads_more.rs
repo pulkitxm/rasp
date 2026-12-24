@@ -816,6 +816,9 @@ fn a_slip_is_no_sign_of_a_dialect_that_nothing_points_to() {
         "SELECT a FROM t WHERE b =! 'x \\' call ';\n",
         "start here\nSELECT a FROM t;\n",
         "@me please review\n",
+        "@me please review a/b\n",
+        "SET a = ''\n\nSELECT a FROM t WHERE b REGEXP 'x';\n",
+        "BEGIN\nUPDATE t SET a = 1 WHERE b REGEXP 'x';\nCOMMIT;\n",
         "CREATE TABLE t (a int DEFAULT (1))\nCREATE INDEX i ON t (a);\n",
     ];
     let names: Vec<_> = (0..slips.len()).map(|at| format!("{at}/a.sql")).collect();
@@ -849,7 +852,10 @@ fn sql_without_a_slip_still_finds_the_dialect_that_reads_it() {
         "SELECT a FROM t WHERE b = 'a\\' b' AND c REGEXP 'x';\n",
         "ALTER TABLE t RENAME COLUMN a TO b;\n",
         "ALTER TABLE t ALTER COLUMN a TYPE bigint;\n",
+        "ALTER TABLE t ALTER a TYPE bigint;\n",
         "ALTER TABLE t DROP PRIMARY KEY;\n",
+        "COPY s.t FROM 'x.csv';\n",
+        "CREATE TEMP TABLE t (a int) ON COMMIT DROP;\n",
         "TRUNCATE t RESTART IDENTITY CASCADE;\n",
         "SELECT * EXCLUDE (a) FROM t;\n",
         "ALTER TABLE t ADD COLUMN b INT DEFAULT 1 NULL, DROP CONSTRAINT c;\n",

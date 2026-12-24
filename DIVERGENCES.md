@@ -592,7 +592,8 @@ When rasp chose the dialect itself, it differs from sqruff in these places:
   `tsql` reads as a name.
 - Where nothing but the parser points to a dialect, rasp takes one only when each
   statement that `ansi` cannot read holds keywords that databases add to standard
-  SQL, such as `DROP CONSTRAINT`, `AS IDENTITY`, `QUALIFY` or `REGEXP`.
+  SQL, such as `DROP CONSTRAINT`, `AS IDENTITY`, `QUALIFY` or `REGEXP`. Those inside
+  a statement that starts with `SET` or `BEGIN` do not count.
   `clickhouse`, `duckdb`, `mysql`, `oracle` and `snowflake` read many typos as valid
   SQL, so a mistake such as `VALUES (2 'bob')` would pass. For the same reason rasp
   takes no such dialect for a file with one of these:
