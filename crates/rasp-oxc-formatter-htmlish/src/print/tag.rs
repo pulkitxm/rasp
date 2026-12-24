@@ -78,7 +78,9 @@ pub fn closing_start_borrowed(t: &Tree<'_>, id: NodeId) -> bool {
 // --- Markers
 
 fn condition_start(t: &Tree<'_>, condition: Span) -> &'static str {
-    let glued = condition.slice(t.source()).starts_with(|c: char| c.is_ascii_alphanumeric());
+    let glued = condition
+        .slice(t.source())
+        .starts_with(|c: char| c.is_ascii_alphanumeric() || !c.is_ascii());
     if glued { "<!--[if" } else { "<!--[if " }
 }
 

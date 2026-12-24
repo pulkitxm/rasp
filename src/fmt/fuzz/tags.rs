@@ -425,6 +425,14 @@ impl<'a> Reader<'a> {
                 }
                 let end = rest.find('>')?;
                 let declaration = self.take(end + 1);
+                let ends_elsewhere = match self.dialect {
+                    Dialect::Svelte => declaration.contains("/*"),
+                    _ if declaration.starts_with("<![CDATA[") => !declaration.ends_with("]]>"),
+                    _ => declaration.starts_with("</") && declaration.contains("{{"),
+                };
+                if ends_elsewhere {
+                    return None;
+                }
                 self.pieces.push(Piece::Declaration(declaration));
             } else if self.dialect == Dialect::Astro
                 && rest.starts_with("</")
@@ -811,7 +819,7 @@ fn unescaped(text: &str) -> String {
 }
 
 fn code(dialect: Dialect, text: &str) -> String {
-    let text = unescaped(text).replace('_', " ");
+    let text = comments_last(&unescaped(text)).replace('_', " ");
     if dialect == Dialect::Astro {
         return markup_words(&text.replace("< /", "</")).join(" ");
     }
@@ -903,6 +911,7 @@ struct Walk {
     sections: Vec<String>,
     word: Option<usize>,
     gap: bool,
+    gap_before_list: bool,
     free: bool,
     line: bool,
     page: bool,
@@ -916,10 +925,12 @@ impl Walk {
     }
 
     fn visible(&mut self, free_before: bool, unit: String, free_after: bool) {
-        let hidden = self
-            .open
-            .last()
-            .is_some_and(|name| matches!(name.as_str(), "head" | "datalist"));
+        if self.open.iter().any(|name| name == "datalist") {
+            self.units.push(unit);
+            self.gap = false;
+            return;
+        }
+        let hidden = self.open.last().is_some_and(|name| name == "head");
         if self.gap && !self.free && !free_before && !hidden {
             self.units.push("(space)".to_owned());
         }
@@ -991,7 +1002,9 @@ impl Walk {
                 };
                 self.text(text, before);
             }
-            Piece::Code(text) => self.code(text.trim()),
+            Piece::Code(text) => {
+                self.code(text.trim_matches(|c: char| c.is_whitespace() || c == '\u{feff}'));
+            }
             Piece::Comment(text) => {
                 let inner = text.trim();
                 let conditional = inner.starts_with("[if") || inner.ends_with("[endif]");
@@ -1127,6 +1140,9 @@ impl Walk {
             unit.push_str(&attribute(self.dialect, &self.name(name), *value));
         }
         unit.push('>');
+        if name == "datalist" {
+            self.gap_before_list = self.gap;
+        }
         let top = self.open.is_empty();
         if self.dialect == Dialect::Svelte && top && is_section(&name) {
             self.rejected |= tag.closed && name != "svelte:options";
@@ -1197,6 +1213,9 @@ impl Walk {
 
     fn end(&mut self, name: &str) {
         let unit = format!("</{name}>");
+        if name == "datalist" {
+            self.gap = self.gap_before_list;
+        }
         match self.display(name) {
             Display::Hidden => self.units.push(unit),
             Display::Inline => self.visible(self.dialect == Dialect::Svelte, unit, false),
@@ -1255,6 +1274,7 @@ fn units(text: &str, dialect: Dialect) -> Read {
         sections: Vec::new(),
         word: None,
         gap: false,
+        gap_before_list: false,
         free: true,
         line: false,
         page: dialect == Dialect::Vue && text.to_ascii_lowercase().contains("<html"),
@@ -1278,6 +1298,9 @@ fn units(text: &str, dialect: Dialect) -> Read {
     }
     if walked.is_none() || dialect == Dialect::Svelte && !walk.open.is_empty() {
         return Read::Unsure;
+    }
+    if dialect == Dialect::Svelte {
+        walk.units = without_empty_results(walk.units);
     }
     walk.sections.sort_unstable();
     walk.units.append(&mut walk.sections);
@@ -1357,6 +1380,22 @@ fn is_closed_by(open: &str, next: &str) -> bool {
         _ => &[],
     };
     closing.contains(&next)
+}
+
+fn without_empty_results(units: Vec<String>) -> Vec<String> {
+    let mut kept: Vec<String> = Vec::with_capacity(units.len());
+    for unit in units {
+        if unit == "{await}" {
+            drop(kept.pop_if(|last| last.starts_with("{then")));
+            if let Some(last) = kept.last_mut().filter(|last| last.starts_with("{await "))
+                && let Some(end) = last.find(" then")
+            {
+                last.replace_range(end.., "}");
+            }
+        }
+        kept.push(unit);
+    }
+    kept
 }
 
 fn is_section(name: &str) -> bool {
