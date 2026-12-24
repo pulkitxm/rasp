@@ -92,7 +92,7 @@ fn ask_mcp(dir: &Path, calls: &[(&str, Value)]) -> Vec<Value> {
 
 #[test]
 fn text_in_another_encoding_is_checked_and_never_written() {
-    let latin = |text: &str| [b"// caf\xe9\n", text.as_bytes()].concat();
+    let latin = |text: &str| [b"// Ren\xe9\n", text.as_bytes()].concat();
     let wide = |text: &str| {
         let mut bytes = vec![0xff, 0xfe];
         bytes.extend(text.encode_utf16().flat_map(u16::to_le_bytes));
@@ -132,7 +132,7 @@ fn a_blank_that_a_fix_cannot_remove_stays_a_finding() {
 #[test]
 fn source_with_a_nul_byte_fails_and_is_named() {
     let dir = project(&[
-        ("nul.js", b"\0let a = 1;\n// teh\n"),
+        ("nul.js", b"\0let a = 1;\n// b\n"),
         ("data.bin", b"\0\x01\x02"),
         ("corpus/a", b"\xff\xff\xff\xff "),
         ("logo.ai", b"%PDF-1.5\r%\xe2\xe3  \n"),
@@ -363,7 +363,7 @@ fn source_that_its_linter_silently_skips_fails() {
         ("a.swift", None),
         ("a.go", Some(("go.mod", &b"module a\n\ngo 1.21\n"[..]))),
     ] {
-        let mut files = vec![(name, &b"// caf\xe9\n"[..])];
+        let mut files = vec![(name, &b"// Ren\xe9\n"[..])];
         files.extend(more);
         let dir = project(&files);
         let output = command(dir.path(), &["lint"])
@@ -437,7 +437,7 @@ fn a_config_that_cannot_be_loaded_stops_the_removal_of_files() {
         &br#"{"include":"src"}"#[..],
         br#"{"files":"a.ts"}"#,
         br#"{"compilerOptions":{"paths":{"@/*":"./src/*"}}}"#,
-        b"// caf\xe9\n{}",
+        b"// Ren\xe9\n{}",
     ] {
         let dir = project(&[
             ("package.json", manifest),
@@ -481,7 +481,7 @@ fn a_config_that_is_not_utf8_stops_the_removal_of_files() {
                 ("package.json", br#"{"name":"a"}"#),
                 (
                     "pnpm-workspace.yaml",
-                    b"# caf\xe9\npackages:\n  - packages/*\n",
+                    b"# Ren\xe9\npackages:\n  - packages/*\n",
                 ),
                 ("packages/x/package.json", br#"{"name":"x","main":"m.js"}"#),
                 ("packages/x/m.js", b"console.log(1);\n"),
@@ -498,7 +498,7 @@ fn a_config_that_is_not_utf8_stops_the_removal_of_files() {
                 ("vite.config.js", b"export default {};\n"),
                 (
                     "index.html",
-                    b"<p>caf\xe9</p>\n<script type=\"module\">import \"./a.js\"</script>\n",
+                    b"<p>Ren\xe9</p>\n<script type=\"module\">import \"./a.js\"</script>\n",
                 ),
                 ("a.js", b"console.log(1);\n"),
             ],
@@ -520,7 +520,7 @@ fn a_config_that_is_not_utf8_stops_the_removal_of_files() {
 fn a_manifest_that_is_not_utf8_fails_the_search_for_dead_code() {
     for (manifest, source) in [("Cargo.toml", "src/main.rs"), ("pyproject.toml", "a.py")] {
         let dir = project(&[
-            (manifest, b"# caf\xe9\n[project]\nname = \"a\"\n"),
+            (manifest, b"# Ren\xe9\n[project]\nname = \"a\"\n"),
             (source, b"\n"),
         ]);
         expect(dir.path(), &["deadcode"], 2, manifest);
@@ -559,7 +559,7 @@ fn every_report_format_names_an_unchecked_file() {
 fn a_very_large_file_in_another_encoding_is_named() {
     let line = b"let a = 1;\n";
     let body = line.repeat(11 * 1024 * 1024 / line.len());
-    let latin = [&b"// caf\xe9\n"[..], &body].concat();
+    let latin = [&b"// Ren\xe9\n"[..], &body].concat();
     let nul = [&b"\0\n"[..], &body].concat();
     let dir = project(&[
         ("latin.js", &latin),
