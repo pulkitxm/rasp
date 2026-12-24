@@ -1,6 +1,7 @@
 import os
 import re
 import shutil
+import signal
 import subprocess
 import time
 from pathlib import Path
@@ -14,6 +15,8 @@ VARIABLES = (
     "CARGO_TARGET_DIR",
     "CARGO_HOME",
     "GOMODCACHE",
+    "GOCACHE",
+    "GOTMPDIR",
     "GOFLAGS",
     "GEM_HOME",
     "GEM_PATH",
@@ -86,20 +89,30 @@ def target(path):
     return Path(f"{path}-target")
 
 
+def run(command, cwd, timeout):
+    with subprocess.Popen(
+        command,
+        cwd=cwd,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+        errors="replace",
+        start_new_session=True,
+    ) as child:
+        try:
+            out, err = child.communicate(timeout=timeout)
+        except BaseException:
+            os.killpg(child.pid, signal.SIGKILL)
+            raise
+    return subprocess.CompletedProcess(command, child.returncode, out, err)
+
+
 def attempt(command, cwd):
     left = _deadline - time.monotonic()
     if left <= 0:
         raise OutOfTime(OUT_OF_TIME)
     try:
-        done = subprocess.run(
-            command,
-            cwd=cwd,
-            capture_output=True,
-            text=True,
-            errors="replace",
-            timeout=min(LIMIT_S, left),
-            check=False,
-        )
+        done = run(command, cwd, min(LIMIT_S, left))
     except (OSError, subprocess.TimeoutExpired) as error:
         if isinstance(error, subprocess.TimeoutExpired) and left < LIMIT_S:
             raise OutOfTime(OUT_OF_TIME) from None
@@ -115,6 +128,19 @@ def go(path):
         folder = path / Path(name).parent
         yield attempt(["go", "mod", "download"], folder)[1]
         attempt(["go", "mod", "tidy", "-diff"], folder)
+
+
+def build_go(path):
+    global _deadline
+    _deadline = time.monotonic() + LIMIT_S
+    try:
+        for name in tracked(path, *named("go.mod")):
+            attempt(["go", "vet", "./..."], path / Path(name).parent)
+    except OutOfTime:
+        pass
+    temporary = Path(os.environ["GOTMPDIR"])
+    shutil.rmtree(temporary, ignore_errors=True)
+    temporary.mkdir(exist_ok=True)
 
 
 def toolchains():
@@ -164,6 +190,9 @@ def prepare(path):
     os.environ["CARGO_TARGET_DIR"] = str(home / "build")
     os.environ["CARGO_HOME"] = str(home / "cargo")
     os.environ["GOMODCACHE"] = str(home / "go")
+    for name, folder in (("GOCACHE", "go-build"), ("GOTMPDIR", "go-tmp")):
+        (home / folder).mkdir(parents=True, exist_ok=True)
+        os.environ[name] = str(home / folder)
     os.environ["GOFLAGS"] = "-modcacherw"
     os.environ["GEM_HOME"] = str(home / "gems")
     if system:
@@ -171,11 +200,13 @@ def prepare(path):
     began = time.monotonic()
     _deadline = began + min(REPO_S, BUDGET_S - _spent)
     try:
-        return [
+        notes = [
             note for language in (go, rust, ruby) for note in language(path) if note
         ]
     finally:
         _spent += time.monotonic() - began
+    build_go(path)
+    return notes
 
 
 def clean(path):

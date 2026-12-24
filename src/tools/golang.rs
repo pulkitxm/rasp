@@ -1,6 +1,8 @@
-use std::collections::{BTreeSet, HashSet};
+use std::cell::OnceCell;
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::path::{Component, Path, PathBuf};
 use std::process::{Command, Output};
+use std::sync::OnceLock;
 
 use anyhow::{Context as _, Result, anyhow, bail};
 use rayon::prelude::*;
@@ -9,7 +11,10 @@ use super::lint_cache::Linted;
 use super::{FileFailure, Found, Linter};
 use crate::diagnostic::Severity;
 
+mod loose;
 mod partial;
+
+pub(crate) use loose::unvetted;
 
 #[derive(Debug, Clone, Default, serde::Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
@@ -89,12 +94,13 @@ struct Module<'a> {
     dir: &'a Path,
     online: bool,
     outside_work: bool,
+    platform: OnceCell<rasp_go::Platform>,
 }
 
 impl Module<'_> {
     fn command(&self) -> Command {
         let mut command = Command::new(self.go);
-        _ = command.current_dir(self.dir);
+        _ = command.current_dir(self.dir).env_remove("PWD");
         if !self.online {
             _ = command.env("GOPROXY", "off").env("GONOPROXY", "none");
         }
@@ -102,6 +108,11 @@ impl Module<'_> {
             _ = command.env("GOWORK", "off");
         }
         command
+    }
+
+    fn platform(&self) -> &rasp_go::Platform {
+        self.platform
+            .get_or_init(|| context(&mut self.command()).unwrap_or_else(|| platform().clone()))
     }
 
     fn output(&self, args: &[&str]) -> Result<Output> {
@@ -113,6 +124,7 @@ impl Module<'_> {
 }
 
 const COMPILE: &str = "govet/compile";
+const NOTHING_BUILT: &str = "matched no packages";
 pub(super) const TIDY: &str = "go mod tidy";
 const PROGRESS: [&str; 3] = ["go: downloading ", "go: finding ", "go: found "];
 
@@ -161,14 +173,51 @@ fn is_inside(rel: &str) -> bool {
         .all(|part| matches!(part, Component::Normal(_)))
 }
 
-fn compile_error(root: &Path, module: &Path, line: &str) -> Option<Found> {
+fn package_dir(target: &Module<'_>, heading: &str) -> Option<PathBuf> {
+    let package = heading.split_whitespace().nth(1)?;
+    let output = target
+        .output(&["list", "-e", "-find", "-f", "{{.Dir}}", package])
+        .ok()?;
+    let dir = String::from_utf8_lossy(&output.stdout).trim().to_owned();
+    (!dir.is_empty()).then(|| PathBuf::from(dir))
+}
+
+fn is_ours(target: &Module<'_>, path: &str) -> bool {
+    let within = target.root.join(path);
+    let within = within.strip_prefix(target.dir);
+    is_inside(path)
+        && !within.is_ok_and(|path| {
+            path.components()
+                .any(|part| part.as_os_str().to_string_lossy().contains('@'))
+        })
+}
+
+fn compile_error(
+    root: &Path,
+    module: &Path,
+    line: &str,
+    package: impl FnOnce() -> Option<Option<PathBuf>>,
+) -> Option<Found> {
     let error = ["vet: ", "vet.exe: "]
         .iter()
         .find_map(|program| line.strip_prefix(program))
         .unwrap_or(line);
     let (posn, message) = error.split_once(": ")?;
-    let (path, line, column) = position(root, module, posn)?;
-    is_inside(&path).then(|| Found {
+    let file = Path::new(posn.rsplitn(3, ':').nth(2)?);
+    let is_go = file.extension().is_some_and(|extension| extension == "go");
+    let is_plain = file.is_absolute() || is_go && file.components().count() > 1;
+    let (mut path, line, column) = position(root, module, posn)?;
+    if !is_plain && let Some(dir) = package() {
+        let dir = dir?;
+        let is_in = |path: &str| Path::new(path).starts_with(crate::engine::relative(root, &dir));
+        if !is_in(&path) || !root.join(&path).is_file() {
+            (path, ..) = position(root, &dir, posn)?;
+            if !root.join(&path).is_file() {
+                return None;
+            }
+        }
+    }
+    Some(Found {
         rule: COMPILE.to_owned(),
         severity: Severity::Error,
         path,
@@ -193,12 +242,17 @@ fn is_remark(line: &str) -> bool {
     })
 }
 
-fn compile_errors(root: &Path, module: &Path, lines: &[String]) -> (Vec<Found>, Option<String>) {
+fn compile_errors(target: &Module<'_>, lines: &[String]) -> (Vec<Found>, Option<String>) {
+    let mut folders: HashMap<&str, Option<PathBuf>> = HashMap::new();
     let mut found: Vec<Found> = Vec::new();
     let mut unread = None;
     let mut heading = None;
     let mut remark = false;
+    let mut package = "";
     for line in lines {
+        if line.starts_with('#') {
+            package = line;
+        }
         if line.starts_with(char::is_whitespace) && remark {
             continue;
         }
@@ -207,7 +261,10 @@ fn compile_errors(root: &Path, module: &Path, lines: &[String]) -> (Vec<Found>, 
             heading = None;
         } else if line.starts_with('#') {
             unread = unread.or_else(|| heading.take());
-        } else if let Some(error) = compile_error(root, module, line) {
+        } else if let Some(error) = compile_error(target.root, target.dir, line, || {
+            let folder = || package_dir(target, package);
+            (!package.is_empty()).then(|| folders.entry(package).or_insert_with(folder).clone())
+        }) {
             heading = None;
             found.push(error);
         } else if line.starts_with(char::is_whitespace) {
@@ -256,7 +313,7 @@ fn vet_with(target: &Module<'_>, args: &[&str]) -> Result<Vetted> {
         compile,
         other,
     } = vet_output(&stdout, &stderr);
-    let (mut found, unread) = compile_errors(root, module, &compile);
+    let (mut found, unread) = compile_errors(target, &compile);
     let failed = |message: String| {
         anyhow!(
             "go vet failed in {}: {message}{}",
@@ -275,7 +332,7 @@ fn vet_with(target: &Module<'_>, args: &[&str]) -> Result<Vetted> {
     }
     let mut unread = unread;
     if !output.status.success() {
-        let (stray, left) = compile_errors(root, module, &other);
+        let (stray, left) = compile_errors(target, &other);
         found.extend(stray);
         unread = unread.or(left);
     }
@@ -374,8 +431,8 @@ fn offline_hint(online: bool, message: &str) -> &'static str {
 
 fn is_outside_work(error: &anyhow::Error) -> bool {
     let error = error.to_string();
-    error.contains("listed in go.work")
-        || error.contains("module is not one of the workspace modules")
+    error.contains("does not contain modules listed in go.work")
+        || error.contains("not one of the workspace modules")
 }
 
 fn is_vetted(module: &Path, dir: &Path) -> bool {
@@ -387,7 +444,59 @@ fn is_vetted(module: &Path, dir: &Path) -> bool {
     })
 }
 
+fn ignored(module: &Path) -> Vec<String> {
+    let text = std::fs::read_to_string(module.join("go.mod")).unwrap_or_default();
+    let mut paths = Vec::new();
+    let mut in_block = false;
+    for line in text.lines() {
+        let line = line.split("//").next().unwrap_or_default();
+        let line = line.replace('(', " ( ");
+        let words: Vec<&str> = line.split_whitespace().collect();
+        let path = match *words {
+            [")", ..] => {
+                in_block = false;
+                continue;
+            }
+            ["ignore", "(", ..] => {
+                in_block = true;
+                continue;
+            }
+            ["ignore", path, ..] if !in_block => path,
+            [path, ..] if in_block => path,
+            _ => continue,
+        };
+        paths.push(path.trim_matches(['"', '`']).to_owned());
+    }
+    paths
+}
+
+fn is_ignored(module: &Path, dir: &Path, ignored: &[String]) -> bool {
+    let dir = format!("/{}/", crate::engine::relative(module, dir));
+    ignored.iter().any(|path| {
+        let path = path.trim_end_matches('/');
+        let folder = format!(
+            "/{}/",
+            path.trim_start_matches("./").trim_start_matches('/')
+        );
+        if path.starts_with("./") {
+            dir.starts_with(&folder)
+        } else {
+            dir.contains(&folder)
+        }
+    })
+}
+
 fn package_dirs(files: &[PathBuf]) -> BTreeSet<(&Path, &Path)> {
+    let mut modules = HashMap::new();
+    let mut dirs = every_package_dir(files);
+    dirs.retain(|&(module, dir)| {
+        let ignored = modules.entry(module).or_insert_with(|| ignored(module));
+        !is_ignored(module, dir, ignored)
+    });
+    dirs
+}
+
+fn every_package_dir(files: &[PathBuf]) -> BTreeSet<(&Path, &Path)> {
     files
         .iter()
         .filter(|file| file.extension().is_some_and(|extension| extension == "go"))
@@ -418,7 +527,11 @@ fn vet_package(platform: &rasp_go::Platform, root: &Path, dir: &Path) -> Option<
         .iter()
         .map(|(name, text)| rasp_go::Source { name, text })
         .collect();
-    let found = rasp_go::vet(platform, &sources)?
+    Some(reported(root, dir, rasp_go::vet(platform, &sources)?))
+}
+
+fn reported(root: &Path, dir: &Path, findings: Vec<rasp_go::Finding>) -> Vec<Found> {
+    findings
         .into_iter()
         .map(|finding| Found {
             rule: format!("govet/{}", finding.analyzer),
@@ -431,8 +544,7 @@ fn vet_package(platform: &rasp_go::Platform, root: &Path, dir: &Path) -> Option<
             message: finding.message,
             fixes: Vec::new(),
         })
-        .collect();
-    Some(found)
+        .collect()
 }
 
 #[derive(Default)]
@@ -441,12 +553,49 @@ struct Untyped {
     unread: Vec<PathBuf>,
 }
 
-fn vet_without_go<'a>(root: &Path, dirs: impl Iterator<Item = &'a Path>) -> Untyped {
+const CONTEXT: &str = "{{with context}}{{.GOOS}} {{.GOARCH}} {{.CgoEnabled}}{{range .BuildTags}} {{.}}{{end}}{{range .ToolTags}} {{.}}{{end}}{{range .ReleaseTags}} {{.}}{{end}}{{end}}";
+
+fn context(command: &mut Command) -> Option<rasp_go::Platform> {
+    let output = command
+        .args(["list", "-find", "-f", CONTEXT, "unsafe"])
+        .output()
+        .ok()
+        .filter(|output| output.status.success())?;
+    let context = String::from_utf8_lossy(&output.stdout);
+    let mut words = context.split_whitespace();
+    let (os, arch, cgo) = (words.next()?, words.next()?, words.next()?);
+    let tags = words.map(str::to_owned).collect();
+    Some(rasp_go::Platform::exact(os, arch, cgo == "true", tags))
+}
+
+fn platform() -> &'static rasp_go::Platform {
+    static PLATFORM: OnceLock<rasp_go::Platform> = OnceLock::new();
+    PLATFORM.get_or_init(|| {
+        let outside_modules = go_binary().and_then(|go| {
+            let mut command = Command::new(go);
+            _ = command
+                .current_dir(std::env::temp_dir())
+                .env_remove("PWD")
+                .env("GOTOOLCHAIN", "local")
+                .env("GOWORK", "off");
+            context(&mut command)
+        });
+        outside_modules.unwrap_or_else(|| rasp_go::Platform::named(|name| std::env::var(name).ok()))
+    })
+}
+
+fn vet_without_go<'a>(
+    platform: &rasp_go::Platform,
+    root: &Path,
+    dirs: impl Iterator<Item = &'a Path>,
+) -> Untyped {
     let dirs: Vec<&Path> = dirs.collect();
-    let platform = rasp_go::Platform::named(|name| std::env::var(name).ok());
+    if dirs.is_empty() {
+        return Untyped::default();
+    }
     let vetted: Vec<_> = dirs
         .par_iter()
-        .map(|dir| vet_package(&platform, root, dir))
+        .map(|dir| vet_package(platform, root, dir))
         .collect();
     let mut untyped = Untyped::default();
     for (dir, found) in dirs.into_iter().zip(vetted) {
@@ -463,43 +612,97 @@ fn is_test(name: &str) -> bool {
 }
 
 pub(crate) fn lint(root: &Path, files: &[PathBuf], online: bool) -> Linted {
+    let mut linted = lint_modules(root, files, online);
+    let (found, failed) = loose::vet(root, files);
+    linted.found.extend(found);
+    linted.failed.extend(failed);
+    linted
+}
+
+fn is_about_comments(found: &Found) -> bool {
+    matches!(&*found.rule, "govet/buildtag" | "govet/directive")
+}
+
+fn add_left_out(
+    platform: &rasp_go::Platform,
+    root: &Path,
+    found: &mut Vec<Found>,
+    left_out: Vec<Found>,
+) {
+    found.retain(|found| !is_about_comments(found) || loose::is_built(platform, root, &found.path));
+    let place = |found: &Found| (found.path.clone(), found.rule.clone(), found.line);
+    let known: HashSet<_> = found.iter().map(place).collect();
+    let left_out = left_out.into_iter();
+    found.extend(left_out.filter(|found| !known.contains(&place(found))));
+}
+
+fn lint_modules(root: &Path, files: &[PathBuf], online: bool) -> Linted {
     let Some(go) = go_binary() else {
         let dirs = package_dirs(files);
-        let untyped = vet_without_go(root, dirs.into_iter().map(|(_, dir)| dir));
+        let mut untyped = vet_without_go(platform(), root, dirs.into_iter().map(|(_, dir)| dir));
+        let folders = loose::packages(files).into_values().flatten().collect();
+        let (left_out, failed) = loose::vet_left_out(platform(), root, folders);
+        add_left_out(platform(), root, &mut untyped.found, left_out);
         let mut linted = Linted::from(untyped.found);
         linted.failed = untyped
             .unread
             .into_iter()
             .map(|dir| FileFailure {
                 tool: Linter::Govet.tool(),
-                path: crate::engine::relative(root, &dir),
+                path: partial::shown(root, &dir),
                 reason: "its Go files cannot be read as one package".to_owned(),
             })
+            .chain(failed)
             .collect();
         return linted;
     };
     let mut found = Vec::new();
     let mut failures = Vec::new();
     let mut unread = Vec::new();
+    let mut unreadable = Vec::new();
+    let mut packages = loose::packages(files);
     for dir in module_roots(files) {
+        let folders = packages.remove(&*dir).unwrap_or_default();
         let mut module = Module {
             go: &go,
             root,
             dir: &dir,
             online,
             outside_work: false,
+            platform: OnceCell::new(),
         };
         let mut vetted = vet_with(&module, &["./..."]);
         if vetted.as_ref().is_err_and(is_outside_work) {
             module.outside_work = true;
             vetted = vet_with(&module, &["./..."]);
         }
-        let vetted = match vetted {
+        let mut vetted = match vetted {
             Ok(vetted) if vetted.is_whole() => vetted,
             Ok(vetted) => partial::vet_importers(&module, files, vetted),
+            Err(error) if error.to_string().contains(NOTHING_BUILT) => {
+                let (found, failed) = loose::vet_folders(module.platform(), root, folders.clone());
+                unreadable.extend(failed);
+                Vetted {
+                    found,
+                    broken: None,
+                }
+            }
             Err(error) => partial::vet(&module, files, &error),
         };
-        found.extend(vetted.found);
+        let (left_out, failed) = loose::vet_left_out(module.platform(), root, folders);
+        add_left_out(module.platform(), root, &mut vetted.found, left_out);
+        let told: HashSet<String> = unreadable
+            .iter()
+            .map(|failure: &FileFailure| failure.path.clone())
+            .collect();
+        let failed = failed.into_iter();
+        unreadable.extend(failed.filter(|failure| !told.contains(&failure.path)));
+        found.extend(
+            vetted
+                .found
+                .into_iter()
+                .filter(|found| found.rule != COMPILE || is_ours(&module, &found.path)),
+        );
         match (tidy(&module), vetted.broken) {
             (Ok(untidy), broken) => {
                 found.extend(untidy);
@@ -530,7 +733,8 @@ pub(crate) fn lint(root: &Path, files: &[PathBuf], online: bool) -> Linted {
         }
     };
     let vet = failures.into_iter().map(failure(Linter::Govet.tool()));
-    linted.failed = vet.chain(unread.into_iter().map(failure(TIDY))).collect();
+    let tidy = unread.into_iter().map(failure(TIDY));
+    linted.failed = vet.chain(unreadable).chain(tidy).collect();
     linted
 }
 
@@ -545,7 +749,7 @@ mod tests {
         let root = Path::new("/repo");
         for program in ["", "vet: ", "vet.exe: "] {
             let line = format!("{program}t/a.go:7:9: undefined: gone");
-            let found = compile_error(root, root, &line).unwrap();
+            let found = compile_error(root, root, &line, || None).unwrap();
             assert_eq!(
                 (&*found.rule, &*found.path, found.line, found.column),
                 (COMPILE, "t/a.go", 7, 9)
