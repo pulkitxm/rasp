@@ -24,7 +24,7 @@ fn holds_settings(rel: &str) -> bool {
 }
 
 pub(super) fn is_last(mode: &Mode, (_, rel, kind): &(PathBuf, String, Kind)) -> bool {
-    mode.write && !matches!(kind, Kind::External(_)) && holds_settings(rel)
+    mode.saves.is_some() && !matches!(kind, Kind::External(_)) && holds_settings(rel)
 }
 
 pub(super) fn read_before_writing(
@@ -32,7 +32,7 @@ pub(super) fn read_before_writing(
     mode: &Mode,
     files: &[(PathBuf, String, Kind)],
 ) -> Result<()> {
-    if !cfg!(windows) || !mode.write {
+    if !cfg!(windows) || mode.saves.is_none() {
         return Ok(());
     }
     super::on_large_stacks(|| {

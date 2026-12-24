@@ -15,6 +15,7 @@ pub(crate) mod plugins;
 mod scripts;
 mod tsconfig;
 
+use std::cell::LazyCell;
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError};
@@ -30,6 +31,7 @@ use self::parse::{ExportKind, Import, ImportGlob, Module, ReExportKind};
 use self::plugins::Plugin;
 use super::glob::{Patterns, absolute, base_dir};
 use super::report::{Issue, Kind, Position};
+use crate::write::Seen;
 
 const PLATFORMS: &[&str] = &["native", "ios", "android", "web", "windows", "macos"];
 
@@ -51,6 +53,7 @@ pub(crate) struct Options {
     pub(crate) only_dependencies: bool,
     pub(crate) only_exports: bool,
     pub(crate) only_files: bool,
+    pub(crate) remove_files: bool,
 }
 
 #[derive(Debug, Default)]
@@ -379,6 +382,7 @@ struct Used {
 
 struct Graph<'r> {
     gitignores: Mutex<HashMap<PathBuf, Arc<Gitignore>>>,
+    elsewhere: Mutex<HashSet<PathBuf>>,
     root: PathBuf,
     resolvers: [&'r Resolver; 2],
     paths: Vec<alias::Mapping>,
@@ -476,6 +480,14 @@ impl Graph<'_> {
                 (!found.is_none()).then(|| found.is_ignore())
             })
             .unwrap_or(false)
+    }
+
+    fn uses(&self, path: PathBuf) {
+        let mut elsewhere = self
+            .elsewhere
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        _ = elsewhere.insert(path);
     }
 
     fn expected_missing(&self, from: &Path, specifier: &str) -> bool {
@@ -600,8 +612,10 @@ impl Graph<'_> {
                     if is_script(&path) {
                         return (Target::Skip, Some(path));
                     }
+                    self.uses(path);
                     return (Target::Skip, None);
                 }
+                self.uses(path);
                 package_name(specifier).map_or((Target::Skip, None), |package| {
                     (
                         Target::External {
@@ -2959,6 +2973,7 @@ pub(crate) fn analyze(root: &Path, options: &Options) -> Result<Analysis> {
         .collect();
     let mut graph = Graph {
         gitignores: Mutex::default(),
+        elsewhere: Mutex::default(),
         root: root.to_path_buf(),
         resolvers: [&primary, &fallback],
         paths,
@@ -3031,6 +3046,20 @@ pub(crate) fn analyze(root: &Path, options: &Options) -> Result<Analysis> {
     };
 
     let reachable: HashSet<&PathBuf> = graph.nodes.iter().map(|n| &n.path).collect();
+    let elsewhere = std::mem::take(
+        &mut *graph
+            .elsewhere
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner),
+    );
+    let targets: LazyCell<HashSet<PathBuf>, _> = LazyCell::new(|| {
+        reachable
+            .par_iter()
+            .copied()
+            .chain(&elsewhere)
+            .filter_map(|path| dunce::canonicalize(path).ok())
+            .collect()
+    });
     for (index, set) in project_sets.iter().enumerate() {
         let Some(ws) = workspaces.get(index) else {
             continue;
@@ -3059,7 +3088,15 @@ pub(crate) fn analyze(root: &Path, options: &Options) -> Result<Analysis> {
                     continue;
                 }
             }
-            plan.files.push(path.clone());
+            if dunce::canonicalize(path).is_ok_and(|path| targets.contains(&path)) {
+                continue;
+            }
+            let seen = if options.remove_files {
+                Seen::at(path)
+            } else {
+                Seen::Unread
+            };
+            plan.files.push((path.clone(), seen));
             issues.push(Issue {
                 kind: Kind::Files,
                 file: rel.clone(),
@@ -3167,6 +3204,7 @@ pub(crate) fn analyze(root: &Path, options: &Options) -> Result<Analysis> {
                     plan.exports.push(fix::Removal {
                         path: node.path.clone(),
                         kind,
+                        name: export.name.clone(),
                         range,
                     });
                 }

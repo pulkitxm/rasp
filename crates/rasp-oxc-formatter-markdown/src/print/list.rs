@@ -137,8 +137,8 @@ fn write_list_item<'a>(
                 write_gap(blank, f);
             }
         }
-        let kept = block::definition_list(&item.children, i, f.context().source_text().as_str());
-        next = kept.as_ref().map_or(i, |list| list.end) + 1;
+        let kept = block::kept(&item.children, i, f);
+        next = kept.as_ref().map_or(i, block::Kept::end) + 1;
         // The first block follows the checkbox on its line: its first line is not a line start
         let child_parent = if i == 0 && !checkbox.is_empty() {
             block::Parent::ListItem { loose, after_checkbox: true }
@@ -146,8 +146,8 @@ fn write_list_item<'a>(
             parent
         };
         let body = format_with(|f| match &kept {
-            Some(list) => {
-                block::write_kept_blocks(&item.children[i..=list.end], list.column, f);
+            Some(kept) => {
+                block::write_kept_blocks(&item.children[i..=kept.end()], kept, f);
             }
             None => block::write_block(child, &item.children, i, child_parent, f),
         });

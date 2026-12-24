@@ -592,15 +592,15 @@ impl CliRunner {
                 return CliRunResult::TsGoLintError;
             }
         };
+        if let Err(error) = result {
+            print_and_flush_stdout(stdout, &format!("{error}\n"));
+            return CliRunResult::SuppressionsNotSaved;
+        }
         write_and_flush(stdout, &rendered);
 
-        let suppress_all_succeeded = suppression_options.suppress_all && result.is_ok();
+        let suppress_all_succeeded = suppression_options.suppress_all;
 
-        let oxlint_suppression_file_action = if let Err(report_suppression_error) = result {
-            OxlintSuppressionFileAction::UnableToPerformFsOperation(report_suppression_error)
-        } else {
-            suppression_manager.file_action
-        };
+        let oxlint_suppression_file_action = suppression_manager.file_action;
 
         let has_unpruned_suppressions = matches!(
             oxlint_suppression_file_action,
