@@ -2113,7 +2113,7 @@ fn languages(targets: &[PathBuf]) -> (bool, bool) {
     let mut scripts = false;
     let (present, missing): (Vec<PathBuf>, Vec<PathBuf>) =
         targets.iter().cloned().partition(|target| target.exists());
-    for path in missing.into_iter().chain(tools::paths(&present, |_| {})) {
+    for path in missing.into_iter().chain(tools::walk_sources(&present)) {
         python |= python::is_python(&path);
         scripts |= oxlint::is_lintable(&path);
         if python && scripts {
