@@ -1520,9 +1520,11 @@ fn is_unread(root: &Path, found: &Diagnostic) -> bool {
         return false;
     }
     let path = root.join(&found.path);
-    let closed = std::fs::File::open(&path)
-        .err()
-        .filter(|error| error.kind() != std::io::ErrorKind::NotFound);
+    let path = path.canonicalize().unwrap_or(path);
+    let closed = std::fs::File::open(&path).err().filter(|error| {
+        use std::io::ErrorKind::{NotADirectory, NotFound};
+        !matches!(error.kind(), NotFound | NotADirectory) && !path.is_dir()
+    });
     if let Some(error) = &closed {
         crate::skipped::unread(&path, error);
     }

@@ -578,6 +578,29 @@ mod closed {
 
     #[cfg(feature = "python")]
     #[test]
+    fn a_closed_python_file_behind_a_link_is_named_once() {
+        let project = Project::new(&[("real/a.py", b"a = 1\n"), ("real/closed.py", b"b = 1\n")]);
+        std::os::unix::fs::symlink("real", project.root().join("link")).unwrap();
+        std::os::unix::fs::symlink("real/a.py/gone.py", project.root().join("gone.py")).unwrap();
+        let file = project.root().join("real/closed.py");
+        if !close(&file) {
+            return;
+        }
+        let closed =
+            [&["lint", "link"][..], &["lint", "--add-noqa", "link"]].map(|args| project.rasp(args));
+        open(&file);
+        let opened = project.rasp(&["lint"]);
+        for closed in closed {
+            assert_eq!(closed.code, Some(2), "{}", closed.both());
+            let named = closed.both().matches("cannot read").count();
+            assert_eq!(named, 1, "{}", closed.both());
+        }
+        assert_eq!(opened.code, Some(1), "{}", opened.both());
+        assert!(opened.both().contains("gone.py"), "{}", opened.both());
+    }
+
+    #[cfg(feature = "python")]
+    #[test]
     fn a_python_fix_that_cannot_be_written_is_not_called_clean() {
         let project = Project::new(&[
             ("shut/a.py", b"import os\n"),
@@ -596,6 +619,7 @@ mod closed {
             &["lint", "--fix", "--output-format", "grouped"],
             &["lint", "--fix-only"],
             &["lint", "--fix-only", "--quiet"],
+            &["lint", "--add-noqa"],
         ]
         .map(|args| project.rasp(args));
         open(&folder);
