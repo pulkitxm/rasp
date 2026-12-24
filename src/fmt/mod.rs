@@ -412,7 +412,13 @@ fn format_or_leave(
                 kept.set(Kept::Page);
                 text.to_owned()
             };
-            if matches!(group, Group::Html) && server_tags::has(text) {
+            let is_page = matches!(
+                language,
+                oxc::Language::Html(HtmlishVariant::Html | HtmlishVariant::Xhtml)
+            );
+            let has_server_code =
+                |text: &str| matches!(group, Group::Html) && server_tags::has(text, is_page);
+            if has_server_code(text) {
                 return Ok(leave());
             }
             if options.biome == Some(true) && biome::handles(group, &extension(&name)) {
@@ -424,7 +430,7 @@ fn format_or_leave(
                 return Ok(json);
             }
             let format = |text: &str| oxc::format(options, language, text);
-            match language {
+            let formatted = match language {
                 oxc::Language::Html(HtmlishVariant::Html | HtmlishVariant::Xhtml) => {
                     template::format_html(&name, text, format)
                         .map(|formatted| formatted.unwrap_or_else(leave))
@@ -435,7 +441,12 @@ fn format_or_leave(
                 oxc::Language::Markdown => liquid_code::format_markdown(text, format),
                 oxc::Language::Yaml => erb::format_yaml(text, format),
                 _ => format(text),
-            }
+            }?;
+            Ok(if has_server_code(&formatted) {
+                leave()
+            } else {
+                formatted
+            })
         }
         Kind::External(_) => bail!("{} needs the project formatter settings", path.display()),
         #[cfg(feature = "markup")]
