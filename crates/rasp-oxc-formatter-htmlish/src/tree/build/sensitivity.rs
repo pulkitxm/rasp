@@ -1,7 +1,10 @@
 //! Whitespace sensitivity: which gaps between nodes render, from CSS display and the options,
 //! past hidden elements and Angular blocks.
 
-use oxc_htmlish_parser::ast::{AstroElement, Element, Namespace, NodeId, NodeKind};
+use oxc_htmlish_parser::{
+    Span,
+    ast::{AstroElement, Element, Namespace, NodeId, NodeKind, Root},
+};
 
 use super::{Builder, is_pre_like, is_whitespace_text};
 use crate::{
@@ -32,9 +35,10 @@ impl Builder<'_> {
         if self.tree.is_sfc_block(id) {
             return Display::Block;
         }
-        let in_code = |id| self.svg_elements(id).any(|el| matches!(el.key, "script" | "style"));
-        let ends_svg = ends_svg(el.key) && !in_code(self.tree.root[id].parent);
-        if el.namespace == Namespace::Svg && !ends_svg {
+        let own = self.tree.root[id].span;
+        let is_html = el.key != "svg"
+            && self.behind_svgs.iter().any(|span| span.start < own.end && own.start < span.end);
+        if el.namespace == Namespace::Svg && !is_html {
             return if el.key == "svg" {
                 Display::InlineBlock
             } else if self.sensitivity != WhitespaceSensitivity::Ignore && self.in_svg_text(id) {
@@ -342,6 +346,37 @@ impl Builder<'_> {
             }
         }
     }
+}
+
+pub(super) fn behind_svgs(root: &Root<'_>) -> Vec<Span> {
+    let mut spans: Vec<Span> = Vec::new();
+    for node in &root.nodes {
+        let NodeKind::Element(el) = &node.kind else { continue };
+        let at = node.span.start;
+        if el.namespace != Namespace::Svg
+            || !ends_svg(el.key)
+            || spans.iter().any(|span| span.start <= at && at < span.end)
+        {
+            continue;
+        }
+        let mut end = node.span.end;
+        for parent in std::iter::successors(node.parent, |&id| root[id].parent) {
+            let NodeKind::Element(el) = &root[parent].kind else { break };
+            match el.key {
+                _ if el.namespace != Namespace::Svg => break,
+                "script" | "style" => {
+                    end = at;
+                    break;
+                }
+                "desc" | "title" => break,
+                _ => end = root[parent].span.end,
+            }
+        }
+        if at < end {
+            spans.push(Span::new(at, end));
+        }
+    }
+    spans
 }
 
 fn ends_svg(name: &str) -> bool {

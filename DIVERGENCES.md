@@ -756,6 +756,23 @@ result.should
 - `Style/RedundantRegexpEscape` turns `/[^#\{b}]/` into `/[^#{b}]/`, where `#{` starts an interpolation. rasp keeps that backslash.
 - When the corrections of a run would turn a file with valid syntax into one with a syntax error, rasp applies only those that keep the syntax valid.
 
+## HTML: elements that end an svg keep their spaces
+
+```html
+<svg><b> a </b></svg>
+<svg><pre>  a  b </pre></svg>
+```
+
+A browser ends an `<svg>` at a `<b>`, a `<pre>`, a `<p>` or another of the HTML elements the standard lists, so they and what follows them are normal page content and their spaces show. Prettier 3.10.3 treats them as drawings and prints `<b>a</b>` and `<pre>a b</pre>`. rasp keeps the spaces, also in Astro files, where prettier-plugin-astro 1.1.2 drops those of the `<b>`.
+
+## HTML: dashes that would become front matter are refused
+
+```html
+---<div></div>---<html>
+```
+
+Here the dashes are text. Prettier 3.10.3 puts each `---` on a line of its own, and its next run reads the lines between them as front matter. rasp names the file and leaves it as it is.
+
 ## HTML: a script whose end tag is cut short is refused
 
 ```html
@@ -839,6 +856,23 @@ rasp prints:
 ```
 
 With a space on both sides of the comment, rasp may break the line after the comment, as the other space still shows.
+
+## Astro: the last text of a page keeps the gap before it
+
+```astro
+<b>x</b>
+.
+```
+
+Astro 7 drops a line break between a tag and a text, but not before the last text at the top level of a page: there it shows as a space. prettier-plugin-astro 1.1.2 prints `<b>x</b>.` and the space is gone. It also starts a new line between a long `<b>…</b>` and a long word that touches it, which adds a space. rasp keeps the line break of the first and prints the second on one line, even if that line is too long.
+
+## Astro: a comment before the name of an end tag is refused
+
+```astro
+</* note */meta>
+```
+
+prettier-plugin-astro 1.1.2 makes a start tag of this end tag, `< /* note */ meta />`. With a line comment, as in `<// note` with `meta>` on the next line, the name would move into the comment. rasp names the file and leaves it as it is.
 
 ## Astro: the project decides which line breaks are spaces
 
@@ -1743,6 +1777,10 @@ Prettier 3.10.3 prints `s: 1.0.0*2` as `s: 1.0 * 2` and loses a part of the text
 ## CSS, SCSS and Less: a rule that would become front matter is refused
 
 A file that starts with a blank line or a space and then `---` has no front matter, so `---` is a selector there. Prettier 3.10.3 removes the space, and when a second line with `---` follows, the next run reads both lines as front matter. rasp reports an error and leaves the file as it is.
+
+## Svelte: a wide space at an end of the file becomes an entity
+
+rasp and prettier-plugin-svelte 4.2.0 move a script or style that stands behind the text to the top, or a style before it to the end. Then a no-break space, another wide space or a byte order mark that was next to it can become the first or the last character of the file, and Svelte drops these characters there, so the text loses its space. The plugin keeps the character, and Svelte drops it. rasp writes `&nbsp;` for a no-break space and a number such as `&#8195;` for the others, which Svelte keeps. Everywhere else the character stays as it is.
 
 ## CSS, SCSS and Less: a slash apart from the next sign stays apart
 

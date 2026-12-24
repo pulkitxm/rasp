@@ -410,7 +410,9 @@ fn list<'a>(
             if ends_page {
                 s.glue();
             }
-            if ends_page || glues_a_comment(t, prev, child) {
+            if ends_page && t.line_breaks(at, to) > 0 {
+                s.mask("\n", WHITESPACE);
+            } else if ends_page || glues_a_comment(t, prev, child) {
                 s.mask(Span::new(at, to).slice(t.source()), WHITESPACE);
             } else {
                 gap(t, at, to, sensitive, s);

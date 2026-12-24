@@ -49,6 +49,53 @@ const VOID: &[&str] = &[
     "meta", "param", "source", "track", "wbr",
 ];
 
+const ENDS_SVG: &[&str] = &[
+    "b",
+    "big",
+    "blockquote",
+    "body",
+    "br",
+    "center",
+    "code",
+    "dd",
+    "div",
+    "dl",
+    "dt",
+    "em",
+    "embed",
+    "h1",
+    "h2",
+    "h3",
+    "h4",
+    "h5",
+    "h6",
+    "head",
+    "hr",
+    "i",
+    "img",
+    "li",
+    "listing",
+    "menu",
+    "meta",
+    "nobr",
+    "ol",
+    "p",
+    "pre",
+    "ruby",
+    "s",
+    "small",
+    "span",
+    "strong",
+    "strike",
+    "sub",
+    "sup",
+    "table",
+    "tt",
+    "u",
+    "ul",
+    "var",
+];
+
 const BLOCKS: &[&str] = &[
     "address",
     "article",
@@ -112,20 +159,31 @@ const BLOCKS: &[&str] = &[
     "xmp",
 ];
 
-fn display(name: &str, within: &[String]) -> Display {
-    let drawn = |name: &String| {
+fn is_drawn(within: &[String]) -> bool {
+    within
+        .iter()
+        .rfind(|name| {
+            matches!(
+                name.as_str(),
+                "svg" | "text" | "foreignObject" | "foreignobject"
+            )
+        })
+        .is_some_and(|name| name == "svg")
+}
+
+fn ended_svg(within: &[String]) -> Option<usize> {
+    let is_html = |name: &String| {
         matches!(
             name.as_str(),
-            "svg" | "text" | "foreignObject" | "foreignobject"
+            "foreignObject" | "foreignobject" | "desc" | "title" | "script" | "style"
         )
     };
-    if within
-        .iter()
-        .rfind(|name| drawn(name))
-        .is_some_and(|name| name == "svg")
-    {
-        return Display::Block;
-    }
+    let start = within.iter().rposition(is_html).map_or(0, |at| at + 1);
+    let svg = within[start..].iter().position(|name| name == "svg")?;
+    Some(start + svg)
+}
+
+fn display(name: &str) -> Display {
     match name {
         "button" | "marquee" | "svg" | "meter" | "progress" | "object" | "video" | "audio"
         | "select" => Display::InlineBlock,
@@ -840,6 +898,7 @@ enum Before {
 struct Walk {
     dialect: Dialect,
     open: Vec<String>,
+    behind_svg: Option<usize>,
     units: Vec<String>,
     sections: Vec<String>,
     word: Option<usize>,
@@ -882,6 +941,18 @@ impl Walk {
             self.visible(outside, word.to_owned(), outside);
         }
         self.word = self.units.len().checked_sub(1);
+    }
+
+    fn display(&mut self, name: &str) -> Display {
+        self.behind_svg = self.behind_svg.filter(|svg| *svg < self.open.len());
+        if self.behind_svg.is_none() && ENDS_SVG.contains(&name) {
+            self.behind_svg = ended_svg(&self.open);
+        }
+        if self.behind_svg.is_none() && is_drawn(&self.open) {
+            Display::Block
+        } else {
+            display(name)
+        }
     }
 
     fn name(&self, name: &str) -> String {
@@ -1065,7 +1136,7 @@ impl Walk {
             }
             return;
         }
-        match display(&name, &self.open) {
+        match self.display(&name) {
             _ if self.dialect == Dialect::Vue && top => self.visible(true, unit, true),
             Display::Hidden => self.units.push(unit),
             Display::Inline => self.visible(false, unit, self.dialect == Dialect::Svelte),
@@ -1100,7 +1171,7 @@ impl Walk {
                 }
             }
             let mut omitted = closed.iter().skip(1);
-            if omitted.any(|name| display(name, &[]) == Display::Block) {
+            if omitted.any(|name| display(name) == Display::Block) {
                 self.gap = false;
             }
         } else if matches!(self.dialect, Dialect::Astro | Dialect::Svelte) {
@@ -1126,7 +1197,7 @@ impl Walk {
 
     fn end(&mut self, name: &str) {
         let unit = format!("</{name}>");
-        match display(name, &self.open) {
+        match self.display(name) {
             Display::Hidden => self.units.push(unit),
             Display::Inline => self.visible(self.dialect == Dialect::Svelte, unit, false),
             Display::InlineBlock => self.visible(true, unit, false),
@@ -1179,6 +1250,7 @@ fn units(text: &str, dialect: Dialect) -> Read {
     let mut walk = Walk {
         dialect,
         open: Vec::new(),
+        behind_svg: None,
         units: Vec::new(),
         sections: Vec::new(),
         word: None,

@@ -362,3 +362,26 @@ fn tags_that_never_end_are_refused() {
         assert_eq!(std::fs::read_to_string(&path).unwrap(), text);
     }
 }
+
+#[test]
+fn everything_behind_the_element_that_ends_an_svg_keeps_its_spaces() {
+    assert_formats(
+        "a.astro",
+        "<svg><b>x <a>y</a> z</b></svg>\n",
+        "<svg>\n  <b>\n    x <a>y</a> z\n  </b>\n</svg>\n",
+    );
+    assert_formats(
+        "a.html",
+        "<svg><g></g><b>a</b> <a>c</a></svg>\n",
+        "<svg>\n  <g></g>\n  <b>a</b> <a>c</a>\n</svg>\n",
+    );
+}
+
+#[test]
+fn empty_lines_before_the_last_text_of_an_astro_page_go() {
+    assert_formats(
+        "a.astro",
+        "<p>x</p>\n\nLast words here.\n",
+        "<p>x</p>\nLast words here.\n",
+    );
+}

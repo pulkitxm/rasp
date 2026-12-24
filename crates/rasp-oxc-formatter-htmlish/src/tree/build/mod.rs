@@ -46,6 +46,7 @@ impl<'a> Tree<'a> {
                     .map(|listed| TailwindAttributes::new(allocator, listed, variant)),
             },
             sensitivity,
+            behind_svgs: sensitivity::behind_svgs(root),
         };
         if builder.tree.rules.vue_sfc {
             builder.tree.vue_script_language = builder.vue_script_language();
@@ -62,6 +63,7 @@ impl<'a> Tree<'a> {
 struct Builder<'a> {
     tree: Tree<'a>,
     sensitivity: WhitespaceSensitivity,
+    behind_svgs: Vec<Span>,
 }
 
 impl Builder<'_> {
