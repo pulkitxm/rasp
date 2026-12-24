@@ -3,9 +3,11 @@ use std::borrow::Cow;
 use unicode_segmentation::UnicodeSegmentation;
 
 use super::lexer::Kind;
+use crate::limit;
 
 const INDENT: usize = 2;
 const MOST_PADDING: usize = 64_000_000;
+const PADDING_PER_BYTE: usize = 8;
 
 #[derive(Debug, Clone)]
 pub(super) struct Piece<'a> {
@@ -24,8 +26,9 @@ type Finder = fn(&[Word<'_>]) -> Option<usize>;
 
 pub(super) fn layout(pieces: &[Piece<'_>]) -> Option<String> {
     let mut words = space(pieces);
-    indent(&mut words);
-    let mut padding = MOST_PADDING;
+    let size: usize = words.iter().map(|word| word.text.len()).sum();
+    let mut padding = MOST_PADDING.max(size.saturating_mul(PADDING_PER_BYTE));
+    indent(&mut words, &mut padding)?;
     for finder in [assignment as Finder, trailing_comment] {
         align(&mut words, finder, &mut padding)?;
     }
@@ -36,6 +39,9 @@ fn write(words: &[Word<'_>]) -> String {
     let size = words.iter().map(|word| word.gap + word.text.len()).sum();
     let mut output = String::with_capacity(size);
     for word in words {
+        if limit::step() {
+            break;
+        }
         output.extend(std::iter::repeat_n(' ', word.gap));
         output.push_str(word.text);
     }
@@ -70,10 +76,10 @@ fn space<'p>(pieces: &'p [Piece<'_>]) -> Vec<Word<'p>> {
     let mut earlier = Kind::Newline;
     let mut left = Kind::Newline;
     let later = pieces.iter().skip(1).map(|piece| Some(piece.kind));
-    let one = |(piece, next): (&'p Piece<'_>, Option<Kind>)| {
+    let word = |(piece, next): (&'p Piece<'_>, Option<Kind>)| {
         let right = piece.kind;
-        let is_kept = joins_numbers(left, right, next) || !touches(earlier, left, right);
-        let gap = usize::from(is_kept);
+        let is_apart = joins_numbers(left, right, next) || !touches(earlier, left, right);
+        let gap = usize::from(is_apart);
         (earlier, left) = (left, right);
         Word {
             kind: right,
@@ -82,7 +88,7 @@ fn space<'p>(pieces: &'p [Piece<'_>]) -> Vec<Word<'p>> {
             gap,
         }
     };
-    pieces.iter().zip(later.chain([None])).map(one).collect()
+    pieces.iter().zip(later.chain([None])).map(word).collect()
 }
 
 fn joins_numbers(left: Kind, right: Kind, next: Option<Kind>) -> bool {
@@ -104,15 +110,15 @@ fn touches(earlier: Kind, left: Kind, right: Kind) -> bool {
         Kind::TemplateEnd => left != Kind::CloseBrace && !after_keyword,
         Kind::OpenParen | Kind::DoubleColon => is_name(left),
         Kind::OpenBracket => is_indexed(left) && !after_keyword,
-        _ => left == Kind::DoubleColon && is_name(right),
+        _ => left == Kind::DoubleColon,
     }
 }
 
 fn is_verbatim(left: Kind, right: Kind) -> bool {
     matches!(
         left,
-        Kind::Newline | Kind::OpenHeredoc | Kind::OpenQuote | Kind::Literal | Kind::TemplateEnd
-    ) || matches!(right, Kind::Newline | Kind::CloseHeredoc)
+        Kind::OpenHeredoc | Kind::OpenQuote | Kind::Literal | Kind::TemplateEnd
+    ) || right == Kind::Newline
 }
 
 fn holds_next(kind: Kind) -> bool {
@@ -181,7 +187,7 @@ impl Brackets {
     }
 }
 
-fn indent(words: &mut [Word<'_>]) {
+fn indent(words: &mut [Word<'_>], padding: &mut usize) -> Option<()> {
     let mut levels: Vec<usize> = Vec::new();
     for line in lines(words) {
         let brackets = Brackets::of(before_heredoc(before_value(line)));
@@ -200,11 +206,13 @@ fn indent(words: &mut [Word<'_>]) {
             && first.kind != Kind::Newline
         {
             first.gap = levels.len() * INDENT;
+            *padding = padding.checked_sub(first.gap)?;
         }
         if brackets.opened > brackets.closed {
             levels.push(brackets.opened - brackets.closed);
         }
     }
+    Some(())
 }
 
 fn before_value<'w, 'p>(line: &'w [Word<'p>]) -> &'w [Word<'p>] {
@@ -227,9 +235,12 @@ fn assignment(line: &[Word<'_>]) -> Option<usize> {
 }
 
 fn trailing_comment(line: &[Word<'_>]) -> Option<usize> {
-    let at = line
-        .iter()
-        .rposition(|word| word.kind == Kind::LineComment)?;
+    let ends_file = line
+        .last()
+        .is_some_and(|word| word.kind == Kind::BlockComment);
+    let at = line.iter().rposition(|word| {
+        word.kind == Kind::LineComment || (ends_file && word.kind == Kind::BlockComment)
+    })?;
     (at > 0).then_some(at)
 }
 

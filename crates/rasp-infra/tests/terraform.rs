@@ -71,6 +71,8 @@ fn aligns_comments_at_the_end_of_neighbouring_lines() {
         "a = 1 /* x */\nb = 12345 /* y */ # z\nc = 1 # v\n",
         "a = 1 /* x */\nb = 12345 /* y */ # z\nc = 1             # v\n",
     );
+    check("x {} # x\nab = 1 /* y */", "x {}   # x\nab = 1 /* y */");
+    check("a = [\n1 # x\n] /* y */", "a = [\n  1 # x\n]   /* y */");
 }
 
 #[test]
@@ -223,6 +225,25 @@ fn deep_nesting_is_an_error_and_not_a_crash() {
     }
     let blocks = format!("{}{}", "a {\n".repeat(50_000), "}\n".repeat(50_000));
     assert!(format(&blocks).is_err(), "blocks");
+}
+
+#[test]
+fn signs_and_indexes_follow_brackets_and_numbers() {
+    check("a = {-1=2}\nb = 1[0]\n", "a = { -1 = 2 }\nb = 1[0]\n");
+}
+
+#[test]
+fn every_level_of_a_nested_template_is_removed_at_once() {
+    let text = format!("a = {}x{}\n", "\"${".repeat(30), "}\"".repeat(30));
+    check(&text, "a = x\n");
+}
+
+#[test]
+fn indentation_that_needs_too_much_space_is_an_error() {
+    let lines = "#\n".repeat(300_000);
+    let text = |depth| format!("{}{lines}{}", "a {\n".repeat(depth), "}\n".repeat(depth));
+    assert_eq!(rejected(&text(120)), Some((1, 1)));
+    assert_eq!(rejected(&text(60)), None);
 }
 
 #[test]

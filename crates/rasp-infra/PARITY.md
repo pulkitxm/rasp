@@ -82,7 +82,15 @@ The corpus has 240 Terraform and 248 Protobuf repositories. Another run of the s
 ### Safety
 
 - The output is parsed again. Its tokens and comments must be the ones that were meant to be written, and its syntax tree must be equal to the tree of the input, apart from the changes that `terraform fmt` makes on purpose: quoted labels, `"${x}"` to `x`, and old type names in `variable` blocks. If not, the file is left as it was, with an error.
-- Limits: 64 nested brackets, 128 nested blocks, and 64 MB of spaces for the alignment of one file. A file above a limit is left as it was, with an error.
+- Limits: 64 nested brackets, 128 nested blocks, and 64 MB of spaces for the indentation and alignment of one file, or eight for each byte of a file above 8 MB. A file above a limit is left as it was, with an error.
+
+### Small differences
+
+- rasp accepts a line break inside the brackets of `a[*]`. For `terraform fmt` it is a syntax error.
+- rasp leaves a file with a comment beside the `::` in the name of a function as it was, with an error.
+- A carriage return alone at the end of a file, behind a line comment, is an error in rasp.
+- A file that holds only a byte order mark becomes empty. `terraform fmt` writes three spaces.
+- What stands behind three rare kinds of characters is one column off: the letter U+11A3A, two emoji with more than one joiner between them or a joiner behind half a flag, and Korean syllables written as a mix of whole syllables and parts.
 
 ### Choices
 
