@@ -748,3 +748,118 @@ fn names_and_numbers_after_a_header_are_no_key() {
     let report = check(dir.path(), "compact");
     assert!(!report.contains("private key"), "{report}");
 }
+
+#[test]
+fn a_key_apart_from_its_header_is_found_and_hidden_however_its_lines_are_joined() {
+    let dir = tempfile::tempdir().unwrap();
+    let secret = short_key();
+    let rest: String = pieces(&secret, 8).into_iter().rev().collect();
+    let openssh = format!("{OPENSSH_START}Z{secret}{rest}");
+    let rsa = format!("MIIEowIBAAKCAQEA{secret}{rest}");
+    let joins = [
+        ("array.js", "',\n  '"),
+        ("bytes.py", "\\n\"\n  b\""),
+        ("added.py", "\"\nk += \""),
+        ("constant.js", "\" + EOL + \""),
+        ("continued.sh", "\\\n"),
+        ("comment.rb", "\n# "),
+        ("lines.txt", "\n"),
+        ("windows.txt", "\r\n  "),
+        ("spaces.env", " "),
+        ("Appended.java", "\").append(\""),
+        ("page.html", "<br>"),
+        ("list.yaml", "\n  - "),
+        ("twice.json", "\\\\n"),
+        ("query.txt", "%0A"),
+    ];
+    let mut files = Vec::new();
+    for (name, join) in joins {
+        for (kind, key, width) in [
+            ("openssh", &openssh, 70),
+            ("rsa48", &rsa, 48),
+            ("rsa24", &rsa, 24),
+        ] {
+            let lines = pieces(key, width).join(join);
+            files.push((
+                format!("{kind}_{name}"),
+                format!("k = \"{lines}\"\nuse({});\n", template("RSA ")),
+            ));
+        }
+    }
+    files.push((
+        "percent.txt".to_owned(),
+        format!(
+            "k=MIIEowIBAAKCAQEA{}\nuse({});\n",
+            secret
+                .replace(['K', 'p'], "%2B")
+                .replace(['A', 'f'], "\\u002F"),
+            template("RSA ")
+        ),
+    ));
+    files.push((
+        "open.java".to_owned(),
+        format!(
+            "b.append(\"{}\").append(\"{}\").append(FOOTER);\n",
+            header("RSA "),
+            pieces(&rsa, 24).join("\").append(\"")
+        ),
+    ));
+    for (file, text) in &files {
+        std::fs::write(dir.path().join(file), text).unwrap();
+    }
+    for format in ["pretty", "json"] {
+        let report = check(dir.path(), format);
+        for (file, _) in &files {
+            assert!(report.contains(file.as_str()), "{format} {file}: {report}");
+        }
+        for part in pieces(&secret, 6).into_iter().chain(pieces(&rest, 6)) {
+            assert!(!report.contains(part), "{format} {part}: {report}");
+        }
+    }
+}
+
+#[test]
+fn cut_samples_of_keys_next_to_other_text_are_no_secret() {
+    let dir = tempfile::tempdir().unwrap();
+    let cut = "MIIEvQIBADANBgkqhkiG9w0BAQEFAASCBKcwggSj";
+    let names = "privateKeyFromPkcs8PemWithoutPassphrase1";
+    let files = [
+        (
+            "same.js",
+            format!("a('{cut}');\nb('{cut}');\nc('{cut}');\n"),
+        ),
+        (
+            "samples.js",
+            format!("a('{cut}');\nb('{}');\n", cut.replace("EvQ", "EvA")),
+        ),
+        (
+            "hash.js",
+            format!(
+                "a('{cut}', '{}');\n",
+                "0123456789abcdef".repeat(3).split_at(40).0
+            ),
+        ),
+        ("names.js", format!("a('{cut}', {names}, {names}2);\n")),
+        (
+            "token.js",
+            format!("a('{cut}', '{}');\n", pieces(&short_key(), 30)[0]),
+        ),
+        (
+            "far.js",
+            format!(
+                "a('{cut}');\n{}b('{}');\n",
+                "f();\n".repeat(30),
+                pieces(&short_key(), 40)[0]
+            ),
+        ),
+    ];
+    for (file, text) in &files {
+        std::fs::write(
+            dir.path().join(file),
+            format!("{text}use({});\n", template("")),
+        )
+        .unwrap();
+    }
+    let report = check(dir.path(), "compact");
+    assert!(!report.contains("private key"), "{report}");
+}

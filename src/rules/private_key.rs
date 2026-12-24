@@ -36,6 +36,15 @@ static DETACHED: LazyLock<Option<Regex>> = LazyLock::new(|| {
     ))
     .ok()
 });
+static KEY_LINE: LazyLock<Option<Regex>> = LazyLock::new(|| {
+    Regex::new(concat!(
+        r"(?:\\+[nrt]|%0[AaDd])*",
+        r"((?:[A-Za-z0-9+/]|\\+/|%2[BbFf]|\\+u002[BbFf])+)"
+    ))
+    .ok()
+});
+static ESCAPED_CHAR: LazyLock<Option<Regex>> =
+    LazyLock::new(|| Regex::new(r"%2[BbFf]|\\+(?:/|u002[BbFf])").ok());
 const HEADER_NAME: &str = "PRIVATE KEY";
 const FENCE: &str = "-----";
 const END: &str = "END";
@@ -83,6 +92,33 @@ struct Detached {
     is_whole: bool,
 }
 
+fn length_in_even_lines(text: &str) -> usize {
+    let (Some(line), Some(escaped)) = (KEY_LINE.as_ref(), ESCAPED_CHAR.as_ref()) else {
+        return 0;
+    };
+    let mut lines = line
+        .captures_iter(text)
+        .filter_map(|line| line.get(1))
+        .map(|line| (line.range(), escaped.replace_all(line.as_str(), "+")));
+    let Some((first, start)) = lines.next() else {
+        return 0;
+    };
+    let mut reach = first.end + GAP;
+    let mut length = start.len();
+    let mut last = start.clone();
+    for (place, line) in lines {
+        if place.start > reach || length >= READ || line.get(..3) == start.get(..3) {
+            break;
+        }
+        if line.len() == start.len() && is_key_piece(&line) && line != last {
+            reach = place.end + GAP;
+            length += line.len();
+            last = line;
+        }
+    }
+    length
+}
+
 fn detached(text: &str) -> impl Iterator<Item = Detached> {
     DETACHED_PARTS
         .iter()
@@ -99,7 +135,10 @@ fn detached(text: &str) -> impl Iterator<Item = Detached> {
             let line = key.as_str().lines().next()?;
             Some(Detached {
                 first_line: key.start()..key.start() + line.len(),
-                is_whole: key.len() >= shortest,
+                is_whole: key.len() >= shortest
+                    || text
+                        .get(key.start()..)
+                        .is_some_and(|rest| length_in_even_lines(rest) >= shortest),
             })
         })
 }
@@ -110,7 +149,19 @@ pub(super) fn to_hide(text: &str) -> impl Iterator<Item = Range<usize>> {
         .into_iter()
         .flatten()
         .map(|block| block.header.start..block.end())
-        .chain(detached(text).map(|key| key.first_line))
+        .chain(keys_to_hide(text))
+}
+
+fn keys_to_hide(text: &str) -> impl Iterator<Item = Range<usize>> {
+    let mut hidden_to = 0;
+    detached(text).filter_map(move |key| {
+        let start = key.first_line.start;
+        let rest = text.get(start.max(hidden_to)..)?;
+        (start >= hidden_to).then(|| {
+            hidden_to = start + rest.find(FENCE).unwrap_or(rest.len());
+            start..hidden_to
+        })
+    })
 }
 
 pub(super) fn find(text: &str) -> Vec<Range<usize>> {
@@ -218,6 +269,14 @@ fn key_at_start(body: &str) -> String {
     key
 }
 
+fn is_key_piece(piece: &str) -> bool {
+    piece.len() >= LONG_PIECE
+        && (starts_like_a_key(piece)
+            || piece.contains(|c: char| c.is_ascii_uppercase())
+                && piece.contains(|c: char| c.is_ascii_lowercase())
+                && changes(piece) * 5 >= (piece.len() - 1) * 2)
+}
+
 fn holds_pieces(body: &str) -> bool {
     let Some(piece) = PIECE.as_ref() else {
         return false;
@@ -227,14 +286,7 @@ fn holds_pieces(body: &str) -> bool {
         .map(|piece| (piece.start(), piece.as_str()))
         .take_while(|(_, piece)| !piece.starts_with(WEB_TOKEN_START))
         .collect();
-    let is_long = |piece: &str| {
-        piece.len() >= LONG_PIECE
-            && (starts_like_a_key(piece)
-                || piece.contains(|c: char| c.is_ascii_uppercase())
-                    && piece.contains(|c: char| c.is_ascii_lowercase())
-                    && changes(piece) * 5 >= (piece.len() - 1) * 2)
-    };
-    let long = joined(&pieces, is_long);
+    let long = joined(&pieces, is_key_piece);
     let shortest = if long.starts_with(SHORT_KEY_START) {
         SHORT_KEY_PIECES
     } else {
