@@ -435,4 +435,24 @@ mod tests {
             "the retried spawn ran the tool"
         );
     }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_tool_that_stays_open_for_writing_is_waited_for_then_reported() {
+        use std::os::unix::fs::PermissionsExt as _;
+
+        let dir = tempfile::tempdir().unwrap();
+        let tool = dir.path().join("tool");
+        std::fs::write(&tool, "#!/bin/sh\nexit 0\n").unwrap();
+        std::fs::set_permissions(&tool, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let writer = std::fs::OpenOptions::new().write(true).open(&tool).unwrap();
+        let started = std::time::Instant::now();
+        let spawned = super::spawn(&mut std::process::Command::new(&tool));
+        assert_eq!(
+            spawned.err().map(|error| error.kind()),
+            Some(ErrorKind::ExecutableFileBusy)
+        );
+        assert!(started.elapsed() >= Duration::from_millis(630));
+        drop(writer);
+    }
 }

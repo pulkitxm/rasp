@@ -203,7 +203,11 @@ fn a_file_that_never_ends_costs_one_time_limit() {
             (dir, root, text)
         },
         |(_, root, _), _| {
-            AROUND.iter().any(|name| read(root, name) != NEAT) || !root.join("stuck.log").exists()
+            AROUND.iter().any(|name| read(root, name) != NEAT)
+                || std::fs::read_to_string(root.join("stuck.log"))
+                    .ok()
+                    .as_deref()
+                    != Some("stuck\n")
         },
     );
     assert!(

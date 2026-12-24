@@ -1332,6 +1332,7 @@ mod tests {
             while peak.load(Ordering::SeqCst) < 2 && started.elapsed().as_secs() < 60 {
                 std::thread::yield_now();
             }
+            std::thread::sleep(std::time::Duration::from_millis(30));
             _ = active.fetch_sub(1, Ordering::SeqCst);
             _ = finished.fetch_add(1, Ordering::SeqCst);
             assert_ne!(n, 2, "engine two panics");

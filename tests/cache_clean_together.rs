@@ -97,7 +97,7 @@ fn what_a_stopped_clean_left_is_gone_after_the_next() {
     let home = tempfile::tempdir().unwrap();
     let cache = home.path().join("rasp");
     let left = ["", "results", "cargo-target", "ruff"]
-        .map(|base| cache.join(base).join(".removed-stopped/folder/deep"));
+        .map(|base| cache.join(base).join(".rasp-removed-stopped/folder/deep"));
     for left in &left {
         std::fs::create_dir_all(left).unwrap();
     }

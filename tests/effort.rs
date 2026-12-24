@@ -31,3 +31,12 @@ fn a_child_that_ends_keeps_its_status() {
     let ended = effort::end_of(&mut child, Duration::from_secs(60)).unwrap();
     assert_eq!(ended.code(), Some(3));
 }
+
+#[test]
+fn a_child_that_only_looks_around_is_ended_as_one_that_waits() {
+    for script in ["sleep 600 & wait", "while :; do sleep 0.5; done"] {
+        let mut child = Command::new("sh").args(["-c", script]).spawn().unwrap();
+        let ended = effort::end_with(&mut child, Duration::from_mins(1), 5);
+        assert_eq!(ended, Err(effort::Endless::Waits), "{script}");
+    }
+}

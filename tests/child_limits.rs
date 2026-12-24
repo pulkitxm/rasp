@@ -1,6 +1,5 @@
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
-#[cfg(windows)]
 use std::time::{Duration, Instant};
 
 fn project(config: &str) -> tempfile::TempDir {
@@ -58,6 +57,16 @@ fn slow_body() -> &'static str {
     }
 }
 
+fn output_before_the_tool_ends(rasp: &mut Command) -> Output {
+    let started = Instant::now();
+    let output = rasp.output().unwrap_or_else(|error| panic!("{error}"));
+    assert!(
+        started.elapsed() < Duration::from_mins(10),
+        "the stopped tool was waited for"
+    );
+    output
+}
+
 fn text(output: &Output) -> String {
     format!(
         "{}{}",
@@ -71,9 +80,7 @@ fn a_formatter_past_the_time_limit_is_skipped_and_the_run_finishes() {
     let dir = project("[limits]\ntimeout = 1\n");
     let tools = tempfile::tempdir().unwrap_or_else(|error| panic!("{error}"));
     let slow = fake(tools.path(), "slow", slow_body());
-    let output = rasp(dir.path(), &slow)
-        .output()
-        .unwrap_or_else(|error| panic!("{error}"));
+    let output = output_before_the_tool_ends(&mut rasp(dir.path(), &slow));
     let text = text(&output);
     assert!(
         text.contains("skipped: deploy.sh (slow timed out after 1s)"),
@@ -95,9 +102,8 @@ fn a_batched_java_format_past_the_time_limit_skips_its_files() {
     std::fs::remove_file(dir.path().join("deploy.sh")).unwrap_or_else(|error| panic!("{error}"));
     let tools = tempfile::tempdir().unwrap_or_else(|error| panic!("{error}"));
     let slow = fake(tools.path(), "slowjava", slow_body());
-    let output = rasp_with(dir.path(), "RASP_GOOGLE_JAVA_FORMAT", &slow)
-        .output()
-        .unwrap_or_else(|error| panic!("{error}"));
+    let output =
+        output_before_the_tool_ends(&mut rasp_with(dir.path(), "RASP_GOOGLE_JAVA_FORMAT", &slow));
     let text = text(&output);
     for name in ["A", "B", "C"] {
         assert!(
@@ -123,9 +129,7 @@ fn a_formatter_past_the_memory_limit_is_skipped() {
         "hungry",
         "exec python3 -c 'import time; data = b\"x\" * (600 * 1024 * 1024); time.sleep(600)'",
     );
-    let output = rasp(dir.path(), &hungry)
-        .output()
-        .unwrap_or_else(|error| panic!("{error}"));
+    let output = output_before_the_tool_ends(&mut rasp(dir.path(), &hungry));
     let text = text(&output);
     assert!(
         text.contains("skipped: deploy.sh (hungry used more than 100 MiB of memory)"),

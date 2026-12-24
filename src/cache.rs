@@ -85,7 +85,7 @@ pub(crate) fn enforce_cap(base: &Path, keep: &Path) {
         return;
     }
     if let Some(cache) = base.parent() {
-        removal::finish(cache);
+        drop(removal::finish(cache, removal::ONCE));
     }
     let Some(max) = max_bytes().unwrap_or(Some(DEFAULT_MAX_BYTES)) else {
         return;
@@ -127,7 +127,7 @@ fn trim(base: &Path, keep: &Path, max: u64) -> u64 {
         if total <= goal {
             break;
         }
-        if repo != keep && removal::folder(&repo).is_ok() {
+        if repo != keep && removal::folder(&repo, removal::ONCE).is_ok() {
             total = total.saturating_sub(size);
         }
     }
@@ -1068,13 +1068,14 @@ fn clean_named(
     if !all {
         for repo in repo_dirs(&named) {
             if repo != target && repo.file_name().is_some_and(|name| stale.contains(name)) {
-                removal::folder(&repo)
+                removal::folder(&repo, removal::PATIENTLY)
                     .with_context(|| format!("cannot remove {}", repo.display()))?;
             }
         }
     }
     let removed = if target.exists() {
-        removal::folder(&target).with_context(|| format!("cannot remove {}", target.display()))?;
+        removal::folder(&target, removal::PATIENTLY)
+            .with_context(|| format!("cannot remove {}", target.display()))?;
         Some(target)
     } else {
         None
@@ -1084,9 +1085,10 @@ fn clean_named(
 }
 
 pub(crate) fn clean(root: &Path, all: bool) -> Result<Cleaned> {
-    if let Some(cache) = base_dir(root).as_deref().and_then(Path::parent) {
-        removal::finish(cache);
-    }
+    let finished = base_dir(root)
+        .as_deref()
+        .and_then(Path::parent)
+        .map_or(Ok(()), |cache| removal::finish(cache, removal::PATIENTLY));
     let stale = stale_keys(&bases(root));
     let mut cleaned = Cleaned {
         removed: None,
@@ -1105,13 +1107,14 @@ pub(crate) fn clean(root: &Path, all: bool) -> Result<Cleaned> {
     if !all {
         for repo in repo_dirs(&base) {
             if repo != target && is_stale(&repo) {
-                removal::folder(&repo)
+                removal::folder(&repo, removal::PATIENTLY)
                     .with_context(|| format!("cannot remove {}", repo.display()))?;
             }
         }
     }
     if target.exists() {
-        removal::folder(&target).with_context(|| format!("cannot remove {}", target.display()))?;
+        removal::folder(&target, removal::PATIENTLY)
+            .with_context(|| format!("cannot remove {}", target.display()))?;
         cleaned.removed = Some(target);
     }
     if repo_dirs(&base).is_empty() {
@@ -1121,6 +1124,7 @@ pub(crate) fn clean(root: &Path, all: bool) -> Result<Cleaned> {
     if let Some(configured) = configured_dir(root) {
         drop(std::fs::remove_dir(configured));
     }
+    finished?;
     Ok(cleaned)
 }
 

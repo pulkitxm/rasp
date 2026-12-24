@@ -6,8 +6,9 @@ use std::process::Command;
 
 fn fake_tidy(dir: &Path, log: &Path, mib: u64, together: usize) -> PathBuf {
     let path = dir.join("clang-tidy");
+    let overlap = if together == 1 { 1.5 } else { 0.3 };
     let script = format!(
-        "#!/usr/bin/env python3\nimport time\nwith open({log:?}, 'a') as log:\n    log.write(f'start {{time.time()}}\\n')\nheld = b'\\x01' * ({mib} * 1024 * 1024)\nfor _ in range(600):\n    if open({log:?}).read().count('start') >= {together}:\n        break\n    time.sleep(0.1)\ntime.sleep(0.3)\nwith open({log:?}, 'a') as log:\n    log.write(f'end {{time.time()}}\\n')\n",
+        "#!/usr/bin/env python3\nimport time\nwith open({log:?}, 'a') as log:\n    log.write(f'start {{time.time()}}\\n')\nheld = b'\\x01' * ({mib} * 1024 * 1024)\nfor _ in range(600):\n    if open({log:?}).read().count('start') >= {together}:\n        break\n    time.sleep(0.1)\ntime.sleep({overlap})\nwith open({log:?}, 'a') as log:\n    log.write(f'end {{time.time()}}\\n')\n",
         log = log.display().to_string(),
     );
     std::fs::write(&path, script).unwrap_or_else(|error| panic!("{error}"));

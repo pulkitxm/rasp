@@ -1,11 +1,14 @@
-use std::collections::BTreeSet;
+use std::collections::BTreeMap;
 use std::process::{Child, ExitStatus};
 use std::time::{Duration, Instant};
 
 use sysinfo::{Pid, ProcessRefreshKind, ProcessesToUpdate, System};
 
 const LOOK_EVERY: Duration = Duration::from_secs(1);
-const LOOKS_WITHOUT_WORK: u32 = 120;
+const LOOKS_AT_REST: u32 = 300;
+const REST: u32 = 20;
+
+type Family = BTreeMap<Pid, u64>;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Endless {
@@ -14,23 +17,34 @@ pub(crate) enum Endless {
 }
 
 pub(crate) fn end_of(child: &mut Child, most_work: Duration) -> Result<ExitStatus, Endless> {
+    end_with(child, most_work, LOOKS_AT_REST)
+}
+
+pub(crate) fn end_with(
+    child: &mut Child,
+    most_work: Duration,
+    looks_at_rest: u32,
+) -> Result<ExitStatus, Endless> {
     let mut system = System::new();
     let mut looked = Instant::now();
-    let mut before = None;
-    let mut idle = 0;
+    let mut before = Family::new();
+    let mut work = Duration::ZERO;
+    let mut at_rest = 0;
     loop {
         if let Some(status) = status_of(child) {
             return Ok(status);
         }
-        if looked.elapsed() >= LOOK_EVERY {
+        let passed = looked.elapsed();
+        if passed >= LOOK_EVERY {
             looked = Instant::now();
             let family = family_of(&mut system, Pid::from_u32(child.id()));
-            let worked = work_of(&system, &family);
-            idle = if before == Some(worked) { idle + 1 } else { 0 };
-            before = Some(worked);
-            let endless = if worked > most_work {
+            let more = work_between(&before, &family);
+            before = family;
+            work += more;
+            at_rest = if more < passed / REST { at_rest + 1 } else { 0 };
+            let endless = if work > most_work {
                 Endless::Works
-            } else if idle >= LOOKS_WITHOUT_WORK {
+            } else if at_rest >= looks_at_rest {
                 Endless::Waits
             } else {
                 continue;
@@ -46,20 +60,27 @@ fn status_of(child: &mut Child) -> Option<ExitStatus> {
     child.try_wait().unwrap_or_else(|error| panic!("{error}"))
 }
 
-fn family_of(system: &mut System, first: Pid) -> BTreeSet<Pid> {
+fn family_of(system: &mut System, first: Pid) -> Family {
     _ = system.refresh_processes_specifics(
         ProcessesToUpdate::All,
         true,
         ProcessRefreshKind::nothing().without_tasks().with_cpu(),
     );
-    let mut family = BTreeSet::from([first]);
+    let work = system
+        .process(first)
+        .map_or(0, sysinfo::Process::accumulated_cpu_time);
+    let mut family = Family::from([(first, work)]);
     loop {
         let known = family.len();
-        let children: Vec<Pid> = system
+        let children: Family = system
             .processes()
             .iter()
-            .filter(|(_, process)| process.parent().is_some_and(|pid| family.contains(&pid)))
-            .map(|(pid, _)| *pid)
+            .filter(|(_, process)| {
+                process
+                    .parent()
+                    .is_some_and(|pid| family.contains_key(&pid))
+            })
+            .map(|(pid, process)| (*pid, process.accumulated_cpu_time()))
             .collect();
         family.extend(children);
         if family.len() == known {
@@ -68,11 +89,13 @@ fn family_of(system: &mut System, first: Pid) -> BTreeSet<Pid> {
     }
 }
 
-fn work_of(system: &System, family: &BTreeSet<Pid>) -> Duration {
-    let work = family
+fn work_between(before: &Family, now: &Family) -> Duration {
+    let work = now
         .iter()
-        .filter_map(|pid| system.process(*pid))
-        .map(sysinfo::Process::accumulated_cpu_time)
+        .map(|(pid, work)| {
+            let known = before.get(pid).copied().filter(|known| known <= work);
+            work - known.unwrap_or(0)
+        })
         .sum();
     Duration::from_millis(work)
 }
@@ -80,7 +103,7 @@ fn work_of(system: &System, family: &BTreeSet<Pid>) -> Duration {
 fn end_all(system: &mut System, child: &mut Child) {
     let first = Pid::from_u32(child.id());
     let family = family_of(system, first);
-    for pid in family.iter().filter(|pid| **pid != first) {
+    for pid in family.keys().filter(|pid| **pid != first) {
         if let Some(process) = system.process(*pid) {
             _ = process.kill();
         }
