@@ -381,23 +381,6 @@ fn assert_matches_the_last_run_of_prettier(name: &str, text: &str) {
     }
 }
 
-fn assert_matches_the_last_run_of_prettier(name: &str, text: &str) {
-    for options in [
-        r#"{"endOfLine":"auto"}"#,
-        r#"{"endOfLine":"auto","printWidth":40,"semi":false}"#,
-    ] {
-        let mut expected = format_stdin(&prettier(), &[], options, name, text);
-        for _ in 0..6 {
-            expected = format_stdin(&prettier(), &[], options, name, &expected);
-        }
-        let rasp = Path::new(env!("CARGO_BIN_EXE_rasp"));
-        for source in [text, &expected] {
-            let actual = format_stdin(rasp, &["fmt"], options, name, source);
-            assert_eq!(actual, expected, "{name} with {options}");
-        }
-    }
-}
-
 const COMMENTS_IN_HERITAGE_CLAUSES: &str = "class A extends // c
 // d
 B {a}
