@@ -681,22 +681,32 @@ fn inner(line: &str) -> &str {
     }
 }
 
+const RAW_BLOCKS: [(&str, &str); 6] = [
+    ("<!--", "-->"),
+    ("<?", "?>"),
+    ("<pre", "</pre>"),
+    ("<script", "</script>"),
+    ("<style", "</style>"),
+    ("<textarea", "</textarea>"),
+];
+
 fn is_raw_line(line: &str) -> bool {
-    line.trim_start().starts_with("<!--") && line.contains("-->")
+    let line = inner(line).to_ascii_lowercase();
+    let is_declaration = line
+        .strip_prefix("<!")
+        .is_some_and(|rest| rest.starts_with(|c: char| c.is_ascii_alphabetic()));
+    is_declaration && line.contains('>')
+        || RAW_BLOCKS
+            .iter()
+            .any(|(start, end)| line.starts_with(start) && line.contains(end))
 }
 
 fn raw_end(line: &str) -> Option<&'static str> {
     let line = line.trim_start().to_ascii_lowercase();
-    [
-        ("<!--", "-->"),
-        ("<pre", "</pre>"),
-        ("<script", "</script>"),
-        ("<style", "</style>"),
-        ("<textarea", "</textarea>"),
-    ]
-    .iter()
-    .find(|(start, end)| line.starts_with(start) && !line.contains(end))
-    .map(|(_, end)| *end)
+    RAW_BLOCKS
+        .iter()
+        .find(|(start, end)| line.starts_with(start) && !line.contains(end))
+        .map(|(_, end)| *end)
 }
 
 fn fence_of(line: &str) -> Option<(&str, &str)> {

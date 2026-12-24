@@ -128,21 +128,89 @@ fn import_that_lost_a_function(before: &str, after: &str) -> Option<String> {
             .collect()
     };
     let (before, after) = (words(before), words(after));
-    let known = modules_named_self(&before);
     let mut lost = modules_named_self(&after);
-    lost.retain(|name| !known.contains(name));
-    before.windows(5).find_map(|window| match window {
-        [previous, name, rest @ ..]
-            if lost.contains(name)
-                && !matches!(*previous, "." | ":" | "fn")
-                && (matches!(rest, ["(", ..] | [":", ":", "<"])
-                    || matches!(rest, ["!", "(" | "[" | "{", ..])
-                        && !matches!(*name, "env" | "panic" | "vec")) =>
-        {
-            Some((*name).to_owned())
+    for name in modules_named_self(&before) {
+        _ = lost.remove(name);
+    }
+    for name in names_from_elsewhere(&before, &after) {
+        _ = lost.remove(name);
+    }
+    if lost.is_empty() {
+        return None;
+    }
+    let code = without_attributes(&before);
+    code.iter().enumerate().find_map(|(index, token)| {
+        let name = token.strip_prefix("r#").unwrap_or(token);
+        let is_another = match code.get(..index).unwrap_or_default() {
+            [.., ".", "."] => false,
+            [.., "." | "fn"] | [.., ":", ":"] => true,
+            _ => false,
+        };
+        let is_lost = !is_another
+            && lost.contains(name)
+            && is_called(name, code.get(index.plus(1)..).unwrap_or_default());
+        is_lost.then(|| name.to_owned())
+    })
+}
+
+fn is_called(name: &str, after: &[&str]) -> bool {
+    match after {
+        ["(", ..] => true,
+        ["!", "(" | "[" | "{", ..] => !matches!(name, "env" | "panic" | "vec"),
+        [":", ":", "<", rest @ ..] => {
+            let mut open = 1_usize;
+            let mut previous = "";
+            let end = rest.iter().take(1 << 10).position(|token| {
+                match *token {
+                    "<" => open = open.plus(1),
+                    ">" if previous != "-" => open = open.saturating_sub(1),
+                    _ => {}
+                }
+                previous = token;
+                open == 0
+            });
+            end.and_then(|end| rest.get(end.plus(1))) == Some(&"(")
+        }
+        _ => false,
+    }
+}
+
+fn without_attributes<'a>(tokens: &[&'a str]) -> Vec<&'a str> {
+    let mut found = Vec::with_capacity(tokens.len());
+    let mut depth = 0_usize;
+    for token in tokens {
+        let is_attribute = matches!(found.as_slice(), [.., "#"] | [.., "#", "!"]);
+        match *token {
+            "[" if depth > 0 || is_attribute => depth = depth.plus(1),
+            "]" if depth > 0 => depth = depth.saturating_sub(1),
+            _ if depth > 0 => {}
+            _ => found.push(*token),
+        }
+    }
+    found
+}
+
+fn names_from_elsewhere<'a>(before: &[&'a str], after: &[&'a str]) -> Vec<&'a str> {
+    let defined = before.windows(4).filter_map(|window| match window {
+        ["let", "mut", name, _]
+        | ["fn" | "let", name, ..]
+        | ["macro_rules", "!", name, _]
+        | ["|", name, "|" | ",", _] => Some(*name),
+        ["(" | "," | "|" | "mut", name, ":", kind] if kind != name && *kind != ":" => Some(*name),
+        _ => None,
+    });
+    let mut in_use = false;
+    let imported = after.windows(4).filter_map(move |window| match window {
+        [earlier, previous, name, next] => {
+            in_use = [*earlier, *previous].contains(&"use") || in_use && *previous != ";";
+            let is_name = matches!(*previous, "use" | "{" | "," | ":" | "as")
+                && matches!(*next, ";" | "," | "}");
+            let is_lost = [*earlier, *previous] == ["self", "as"];
+            (in_use && is_name && !is_lost).then_some(*name)
         }
         _ => None,
-    })
+    });
+    defined.chain(imported).collect()
 }
 
 fn modules_named_self<'a>(tokens: &[&'a str]) -> BTreeSet<&'a str> {
@@ -301,7 +369,7 @@ fn ties(
     for comment in &source.comments {
         let passed = tokens.get(read..comment.at).unwrap_or_default();
         read = read.max(comment.at);
-        if let Some(word) = passed.iter().rfind(|word| is_word(&Leaf(word))) {
+        if let Some(word) = passed.iter().rfind(|word| is_telling(word)) {
             last_word = number((*word).to_owned());
         }
         while items.next_if(|(_, end)| *end < comment.at).is_some() {}
@@ -316,7 +384,7 @@ fn ties(
                     .unwrap_or_default()
                     .iter()
                     .copied()
-                    .filter(|word| is_word(&Leaf(word)) && *word != "self")
+                    .filter(|word| is_telling(word))
                     .collect();
                 let words = words.into_iter().collect::<Vec<_>>().join(" ");
                 last_item = (*end, number(words));
@@ -335,6 +403,10 @@ fn ties(
         found.push(((text, place), is_behind_code));
     }
     found
+}
+
+fn is_telling(word: &str) -> bool {
+    is_word(&Leaf(word)) && !matches!(word, "self" | "as" | "in" | "where")
 }
 
 fn all_lines(chunks: &[Vec<&str>]) -> Vec<String> {
@@ -1243,13 +1315,19 @@ fn normalize<'a>(nodes: Vec<Node<'a>>, place: Place, rules: Rules<'_>) -> Vec<No
                             && match &previous {
                                 _ if marks.knows(text) => !marks.opens_closure(text),
                                 _ if ends_with_attribute(&out) => false,
-                                Some(Leaf("|")) => {
-                                    after_operator && !out.ends_with(&[Leaf("|"), Leaf("|")])
+                                Some(Leaf(bar @ "|")) => {
+                                    after_operator
+                                        && touches(bar, text)
+                                        && !out.ends_with(&[Leaf("|"), Leaf("|")])
                                 }
                                 Some(Leaf(word)) if comes_before_a_closure(word) => false,
                                 None => false,
                                 Some(Leaf("?") | Group(..)) => true,
-                                Some(leaf) => is_word(leaf),
+                                Some(Leaf(".")) => !out.ends_with(&[Leaf("."), Leaf(".")]),
+                                Some(Leaf(">")) => !after_arrow,
+                                Some(leaf @ Leaf(text)) => {
+                                    is_word(leaf) || text.starts_with(['"', '\''])
+                                }
                             };
                         pipes = pipes.plus(usize::from(!after_operator));
                     }
@@ -1322,7 +1400,6 @@ fn comes_before_a_closure(word: &str) -> bool {
             | "match"
             | "if"
             | "while"
-            | "raw"
     )
 }
 

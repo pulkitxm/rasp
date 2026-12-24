@@ -516,11 +516,31 @@ impl Span {
     }
 }
 
+fn formatted_lines(lines: &[&str], ending: &str) -> Vec<String> {
+    lines
+        .iter()
+        .map(|line| line.replace('\n', ending))
+        .collect()
+}
+
 pub(crate) fn splice_range(original: &str, formatted: &str, span: Span) -> String {
     let (start, end) = span.lines(original);
     let old: Vec<&str> = original.split_inclusive('\n').collect();
-    let new: Vec<&str> = formatted.split_inclusive('\n').collect();
-    let diff = similar::capture_diff_slices(similar::Algorithm::Myers, &old, &new);
+    let windows = old.iter().filter(|line| line.ends_with("\r\n")).count();
+    let ending = if windows * 2 > old.len() {
+        "\r\n"
+    } else {
+        "\n"
+    };
+    let (plain_old, plain_new) = (
+        original.replace("\r\n", "\n"),
+        formatted.replace("\r\n", "\n"),
+    );
+    let plain_old: Vec<&str> = plain_old.split_inclusive('\n').collect();
+    let plain_new: Vec<&str> = plain_new.split_inclusive('\n').collect();
+    let diff = similar::capture_diff_slices(similar::Algorithm::Myers, &plain_old, &plain_new);
+    let new = formatted_lines(&plain_new, ending);
+    let new: Vec<&str> = new.iter().map(String::as_str).collect();
     let mut out = String::with_capacity(original.len());
     for op in diff {
         let old_range = op.old_range();
@@ -690,13 +710,7 @@ fn formatted_range(
     formatted: &str,
     span: Span,
 ) -> std::result::Result<String, &'static str> {
-    let is_windows = text.contains('\n') && !text.replace("\r\n", "").contains('\n');
-    let formatted = if is_windows && !formatted.contains("\r\n") {
-        std::borrow::Cow::Owned(formatted.replace('\n', "\r\n"))
-    } else {
-        std::borrow::Cow::Borrowed(formatted)
-    };
-    let spliced = splice_range(text, &formatted, span);
+    let spliced = splice_range(text, formatted, span);
     if crate::tools::keeps_code(path, text, &spliced) {
         Ok(spliced)
     } else {

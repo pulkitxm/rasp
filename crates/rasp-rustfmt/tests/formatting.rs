@@ -745,6 +745,21 @@ fn a_comment_stays_with_its_import_or_module() {
 }
 
 #[test]
+fn a_comment_stays_when_its_import_gets_shorter() {
+    for (text, expected) in [
+        ("use b::c as c; // c\n", "use b::c; // c\n"),
+        ("use b::{c as c, d}; // c\n", "use b::{c, d}; // c\n"),
+        (
+            "pub(in crate) use b::c; // c\n",
+            "pub(crate) use b::c; // c\n",
+        ),
+        ("pub(in super) mod b; // c\n", "pub(super) mod b; // c\n"),
+    ] {
+        assert_eq!(formatted(text), expected);
+    }
+}
+
+#[test]
 fn a_comment_never_moves_behind_other_code() {
     let config = nightly("reorder_impl_items = true\n");
     let text = "impl A {\n    fn b() {}\n    type D = u8; // about D\n    fn a() {}\n}\n";
@@ -811,17 +826,46 @@ fn a_doc_test_survives_the_options_that_rewrite_comments() {
 }
 
 #[test]
+fn text_behind_an_html_block_is_never_wrapped() {
+    let config = nightly("wrap_comments = true\ncomment_width = 40\n");
+    for start in [
+        "<!-- a -->",
+        "<pre>a</pre> ",
+        "- <!-- b --> ",
+        "> <!-- a --> ",
+        "<!DOCTYPE a> ",
+        "<?php a ?> ",
+    ] {
+        let line = format!("/// {start}Some *words* here that go on and on until");
+        let text = format!("{line}\n/// the end of it all.\nfn  f() {{}}\n");
+        let expected = format!("{line}\n/// the end of it all.\nfn f() {{}}\n");
+        assert_eq!(format(&text, &config).unwrap(), expected);
+    }
+}
+
+#[test]
 fn an_import_that_would_lose_a_function_is_refused() {
     let config = nightly("imports_granularity = \"One\"\n");
     let called = "use m::{Z, x};\nuse m::x::Y;\nuse p::*;\nfn f() {\n    x();\n}\n";
     let message = format(called, &config).unwrap_err().to_string();
     assert!(message.contains("`x`"), "{message}");
-    for call in ["x::<u8>()", "x!()", "x![]"] {
+    for call in [
+        "x::<u8>()",
+        "x!()",
+        "x![]",
+        "r#x()",
+        "S { a: x() }",
+        "g(0..x())",
+        "g(0..=x())",
+    ] {
         let called = called.replace("x()", call);
         assert!(format(&called, &config).is_err(), "{call}");
     }
-    let path = called.replace("x()", "x::y()");
-    assert!(format(&path, &config).unwrap().contains("{self, Y}"));
+    for call in ["x::y()", "a.x()", "b::x()"] {
+        let path = called.replace("x()", call);
+        assert!(format(&path, &config).unwrap().contains("{self, Y}"));
+    }
+    assert!(format(&format!("x! {{}}\n{called}"), &config).is_err());
     let renamed = "use m::{x as y, Z};\nuse m::x::Y;\nfn f() {\n    y(1);\n}\n";
     assert!(format(renamed, &config).is_err());
     for text in [
@@ -834,6 +878,19 @@ fn an_import_that_would_lose_a_function_is_refused() {
             merged.contains("use {self::") || merged.contains("{self as qc"),
             "{merged}"
         );
+    }
+    for text in [
+        "use std::{fmt, pin};\nuse std::pin::{pin, Pin};\nfn f() {\n    let a = pin!(async {});\n}\n",
+        "use p::{parse, Z};\nuse p::parse::parse;\nfn f() {\n    parse(1);\n}\n",
+        "use p::{error, Z};\nuse p::error::Error;\nenum E {\n    #[error(\"x\")]\n    A,\n}\n",
+        "use p::{log, Z};\nuse p::log::Level;\nmacro_rules! log {\n    () => {};\n}\nfn f() {\n    log!();\n}\n",
+        "use p::{format, Z};\nuse p::format::Item;\nfn format(a: Item) {}\nfn f() {\n    format(1);\n}\n",
+        "use p::{filter, Z};\nuse p::filter::Item;\nfn f(filter: impl Fn(u8)) {\n    filter(1);\n}\n",
+        "use p::{filter, Z};\nuse p::filter::Item;\nfn f() {\n    let filter = |a| a;\n    filter(1);\n}\n",
+        "use m::{x, Z};\nuse m::x::Y;\nfn f() {\n    x::<u8>::a();\n}\n",
+    ] {
+        let merged = format(text, &config).unwrap_or_else(|error| panic!("{text}{error}"));
+        assert!(merged.contains("{self, "), "{merged}");
     }
     let unused = "use std::{Z, fmt};\nuse std::fmt::Debug;\nuse p::*;\nimpl A for B {\n    fn fmt(&self, f: &mut fmt::Formatter) {\n        self.fmt(f)\n    }\n}\n";
     let merged = format(unused, &config).unwrap();

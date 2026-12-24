@@ -178,9 +178,7 @@ fn lay_out(root: &Path, configs: &[&str], toolchain: &str) -> Vec<Case> {
 }
 
 fn rewrites_a_string(before: &str, after: &str, reason: &str) -> bool {
-    let Some(start) = reason
-        .split_once("would change the meaning of the code at `")
-        .and_then(|(_, token)| token.strip_suffix('`'))
+    let Some(start) = reason_token(reason)
         .filter(|token| token.starts_with('"') && token.matches('"').count() == 1)
     else {
         return false;
@@ -205,18 +203,61 @@ fn attributes(text: &str) -> BTreeMap<String, usize> {
                 };
                 depth > 0
             })
-            .filter(|c| !c.is_whitespace() && *c != ',')
-            .collect();
-        *found.entry(attribute).or_default() += 1;
+            .filter(|c| !c.is_whitespace())
+            .collect::<String>();
+        let merged = attribute
+            .strip_prefix("derive(")
+            .and_then(|names| names.strip_suffix(')'));
+        let parts: Vec<String> = merged.map_or_else(
+            || vec![attribute.replace(',', "")],
+            |names| {
+                let names = names.split(',');
+                names.map(|name| format!("derive {name}")).collect()
+            },
+        );
+        for part in parts {
+            *found.entry(part).or_default() += 1;
+        }
     }
     found
 }
 
-fn loses_an_attribute(before: &str, after: &str) -> bool {
+fn reason_token(reason: &str) -> Option<&str> {
+    reason
+        .split_once("would change the meaning of the code at `")
+        .and_then(|(_, token)| token.strip_suffix('`'))
+}
+
+fn loses_an_attribute(before: &str, after: &str, reason: &str) -> bool {
     let after = attributes(after);
+    let Some(token) = reason_token(reason) else {
+        return false;
+    };
     attributes(before)
         .iter()
+        .filter(|(attribute, _)| !attribute.starts_with("doc"))
+        .filter(|(attribute, _)| {
+            attribute
+                .split(|c: char| !c.is_alphanumeric() && c != '_')
+                .any(|word| word == token)
+        })
         .any(|(attribute, times)| after.get(attribute).is_none_or(|left| left < times))
+}
+
+fn turns_a_fence_beside_a_condition_into_a_comment(
+    before: &str,
+    after: &str,
+    reason: &str,
+) -> bool {
+    let fence = |text: &str| text.matches("#![doc = \"```\"]").count();
+    let is_condition =
+        |line: &str| line.starts_with("#![cfg_attr(") && line.contains("doc = \"```");
+    let lines: Vec<&str> = before.lines().collect();
+    reason_token(reason).is_some_and(|token| {
+        lines
+            .windows(2)
+            .any(|pair| matches!(pair, [above, below] if is_condition(above) && below.trim_start_matches("//!").trim() == token))
+    }) && fence(before) > fence(after)
 }
 
 fn lines_in_strings(text: &str) -> HashSet<usize> {
@@ -342,7 +383,6 @@ fn differs_where_rustfmt_gives_up(source: &str, got: &str, expected: &str) -> bo
     let expected: Vec<&str> = expected.lines().collect();
     let source: Vec<&str> = source.lines().collect();
     let diff = similar::capture_diff_slices(similar::Algorithm::Myers, &got, &expected);
-    let is_blank_doc = |line: &&str| matches!(line.trim(), "///" | "//!");
     let moved: HashSet<&str> = diff
         .iter()
         .filter(|op| !matches!(op.tag(), similar::DiffTag::Equal))
@@ -354,10 +394,7 @@ fn differs_where_rustfmt_gives_up(source: &str, got: &str, expected: &str) -> bo
         let got = got.get(op.old_range()).unwrap_or_default();
         let expected = expected.get(op.new_range()).unwrap_or_default();
         matches!(op.tag(), similar::DiffTag::Equal)
-            || expected.is_empty()
-                && got
-                    .iter()
-                    .all(|line| is_blank_doc(line) || moved.contains(line))
+            || expected.is_empty() && got.iter().all(|line| moved.contains(line))
             || !expected.is_empty()
                 && source
                     .windows(expected.len())
@@ -366,10 +403,8 @@ fn differs_where_rustfmt_gives_up(source: &str, got: &str, expected: &str) -> bo
 }
 
 fn without_blank_docs(text: &str) -> String {
-    let is_blank = |line: &&str| !matches!(line.trim(), "///" | "//!");
-    text.lines()
-        .filter(is_blank)
-        .map(|line| format!("{line}\n"))
+    text.split_inclusive('\n')
+        .filter(|line| !matches!(line.trim(), "///" | "//!"))
         .collect()
 }
 
@@ -381,58 +416,67 @@ fn differs_only_in_kept_docs(source: &str, got: &str, expected: &str) -> bool {
         && differs_only_in_kept_comments(&plain_source, &plain_got, &plain_expected)
 }
 
-fn imports(text: &str) -> Vec<(&str, &str)> {
-    text.lines()
-        .map(|line| line.trim_start_matches(['/', '!', ' ']))
-        .filter(|line| {
-            ["use ", "mod ", "pub ", "extern "]
-                .iter()
-                .any(|word| line.starts_with(word))
-        })
-        .filter_map(|line| line.split_once(';'))
-        .map(|(import, comment)| (import, comment.trim()))
-        .collect()
+fn split_import(line: &str) -> (&str, &str) {
+    let words = ["use ", "mod ", "pub ", "extern "];
+    let is_import = words.iter().any(|word| line.trim_start().starts_with(word));
+    line.split_once(';')
+        .filter(|_| is_import)
+        .map_or((line, ""), |(import, comment)| (import, comment.trim()))
 }
 
 fn differs_only_in_the_comment_of_an_import(source: &str, got: &str, expected: &str) -> bool {
-    let [source, kept, moved] = [source, got, expected].map(imports);
-    let ends = |imports: &[(&str, &str)]| -> Vec<String> {
-        let mut ends: Vec<String> = imports
-            .iter()
-            .map(|(_, comment)| (*comment).to_owned())
-            .collect();
-        ends.sort_unstable();
-        ends
+    let split = |text: &str| -> Vec<(String, String)> {
+        text.lines()
+            .map(split_import)
+            .map(|(line, comment)| (line.to_owned(), comment.to_owned()))
+            .collect()
     };
-    let others = |text: &str| -> Vec<String> {
-        let mut lines: Vec<String> = text
-            .lines()
-            .map(|line| line.trim_start_matches(['/', '!', ' ']))
-            .map(|line| line.split_once("; //").map_or(line, |(import, _)| import))
-            .map(|line| line.trim_end_matches(';').to_owned())
-            .collect();
-        lines.sort_unstable();
-        lines
+    let [source, kept, moved] = [source, got, expected].map(split);
+    let written: HashSet<(&str, &str)> = source
+        .iter()
+        .map(|(import, comment)| (import.trim(), comment.as_str()))
+        .collect();
+    let comments = |lines: &[(String, String)]| -> Vec<String> {
+        let mut comments: Vec<String> = lines.iter().map(|(_, comment)| comment.clone()).collect();
+        comments.sort_unstable();
+        comments
     };
     kept != moved
+        && kept.len() == moved.len()
+        && kept
+            .iter()
+            .zip(&moved)
+            .all(|(kept, moved)| kept.0 == moved.0)
         && kept
             .iter()
             .filter(|(_, comment)| !comment.is_empty())
-            .all(|import| source.contains(import))
-        && ends(&kept) == ends(&moved)
-        && others(got) == others(expected)
+            .all(|(import, comment)| written.contains(&(import.trim(), comment.as_str())))
+        && comments(&kept) == comments(&moved)
 }
 
 #[test]
 fn only_a_comment_that_stays_with_its_import_may_differ() {
-    let source = "use b;\nuse a; // a\nfn  f() {}\n";
-    let got = "use a; // a\nuse b;\nfn f() {}\n";
-    let expected = "use a;\nuse b; // a\nfn f() {}\n";
+    let source = "use b;\nuse a; // a\nfn  f() { x(); /* k */ y() }\n";
+    let body = "fn f() {\n    x(); // k\n    y()\n}\n";
+    let got = format!("use a; // a\nuse b;\n{body}");
+    let expected = format!("use a;\nuse b; // a\n{body}");
     let is_fine = differs_only_in_the_comment_of_an_import;
-    assert!(is_fine(source, got, expected));
-    assert!(!is_fine(source, expected, got));
-    assert!(!is_fine(source, got, "use a;\nuse b;\nfn f() {}\n"));
-    assert!(!is_fine(source, got, "use a;\nuse b; // a\nfn  f() {}\n"));
+    assert!(is_fine(source, &got, &expected));
+    for expected in [
+        format!("use a;\nuse b;\n{body}"),
+        format!("use b;\nuse a; // a\n{body}"),
+        "use a;\nuse b; // a\nfn f() {\n    y()\n    x(); // k\n}\n".to_owned(),
+        "use a;\nuse b; // a\nfn f() {\n  x(); // k\n    y()\n}\n".to_owned(),
+        "use a;\nuse b; // a\nfn f() {\n    x();\n    y()\n}\n".to_owned(),
+    ] {
+        assert!(!is_fine(source, &got, &expected), "{expected}");
+    }
+    assert!(!is_fine(source, &expected, &got));
+    assert!(!is_fine(
+        "use b;\nuse a;\n",
+        "use b;\nuse a;\n",
+        "use a;\nuse b;\n"
+    ));
 }
 
 #[test]
@@ -441,7 +485,7 @@ fn only_code_that_rustfmt_leaves_may_differ() {
     let got = "fn f() {\n    a(b);\n}\n/// a\n///\nfn g() {}\n";
     for (expected, is_fine) in [
         ("fn f() {\n  a( b );\n}\n/// a\n///\nfn g() {}\n", true),
-        ("fn f() {\n    a(b);\n}\n/// a\nfn g() {}\n", true),
+        ("fn f() {\n    a(b);\n}\n/// a\nfn g() {}\n", false),
         ("fn f() {\n    a( b);\n}\n/// a\n///\nfn g() {}\n", false),
         ("/// a\n///\nfn g() {}\nfn f() {\n    a(b);\n}\n", false),
         ("fn f() {\n}\n/// a\n///\nfn g() {}\n", false),
@@ -535,11 +579,44 @@ fn only_kept_strings_may_differ_from_rustfmt() {
 fn only_a_lost_attribute_is_a_reason_to_refuse() {
     let before = "#[cfg(a)]\nuse b;\n#[cfg(c)]\nuse b;\n";
     let after = "#[cfg(a)]\nuse b;\n";
-    assert!(loses_an_attribute(before, after));
-    assert!(!loses_an_attribute(before, before));
-    assert!(!loses_an_attribute(
-        "#[a(b, c)]\nfn  f() {}\n",
-        "#[a(\n    b,\n    c,\n)]\nfn f() {}\n"
+    let reason =
+        |token: &str| format!("formatting would change the meaning of the code at `{token}`");
+    assert!(loses_an_attribute(before, after, &reason("c")));
+    assert!(!loses_an_attribute(before, after, &reason("b")));
+    assert!(!loses_an_attribute(before, after, "expected `c`"));
+    assert!(!loses_an_attribute(before, before, &reason("c")));
+    for (before, after, token) in [
+        (
+            "#[a(b, c)]\nfn  f() {}\n",
+            "#[a(\n    b,\n    c,\n)]\nfn f() {}\n",
+            "b",
+        ),
+        (
+            "#[derive(A)]\n#[derive(B)]\nstruct S;\n",
+            "#[derive(A, B)]\nstruct S;\n",
+            "A",
+        ),
+        ("#[doc = \"a\"]\nfn f() {}\n", "/// a\nfn f() {}\n", "a"),
+    ] {
+        assert!(
+            !loses_an_attribute(before, after, &reason(token)),
+            "{before}"
+        );
+    }
+}
+
+#[test]
+fn only_a_fence_beside_a_condition_is_a_reason_to_refuse() {
+    let before = "#![cfg_attr(a, doc = \"```\")]\n//! # b\n#![doc = \"```\"]\n";
+    let after = "#![cfg_attr(a, doc = \"```\")]\n//! # b\n//!```\n";
+    let is_fine = turns_a_fence_beside_a_condition_into_a_comment;
+    let reason = "formatting would change the meaning of the code at `# b`";
+    assert!(is_fine(before, after, reason));
+    assert!(!is_fine(before, before, reason));
+    assert!(!is_fine(
+        before,
+        after,
+        "formatting would change the meaning of the code at `b`"
     ));
 }
 
@@ -584,17 +661,20 @@ impl Found {
         name: String,
         case: &Case,
         got: &str,
-        expected: Option<&str>,
-        refusal: Option<&str>,
+        answers: (Option<&str>, Option<&str>),
+        rustfmt_keeps: impl Fn() -> bool,
     ) {
         let text = case.text.as_str();
-        match (refusal, expected) {
+        match answers {
             (Some(_), None) if got == text => {}
             (None, Some(expected)) if got == expected => {}
             (Some(reason), Some(expected))
                 if got == text
                     && (rewrites_a_string(got, expected, reason)
-                        || loses_an_attribute(got, expected)) =>
+                        || loses_an_attribute(got, expected, reason)
+                        || turns_a_fence_beside_a_condition_into_a_comment(
+                            got, expected, reason,
+                        )) =>
             {
                 self.refused.push(name);
             }
@@ -608,7 +688,9 @@ impl Found {
             {
                 self.comments.push(name);
             }
-            (None, Some(expected)) if differs_where_rustfmt_gives_up(text, got, expected) => {
+            (None, Some(expected))
+                if differs_where_rustfmt_gives_up(text, got, expected) && rustfmt_keeps() =>
+            {
                 self.left.push(name);
             }
             _ => self
@@ -648,7 +730,15 @@ fn compare(rustfmt: &Path, configs: &[&str], toolchain: &str, limits: &Limits) {
                         let refusal = refusal.map(String::as_str);
                         let name = name.into_owned();
                         found.changed += usize::from(got != case.text);
-                        found.add(name, case, &got, expected.as_deref(), refusal);
+                        let rustfmt_keeps =
+                            || settled(rustfmt, dir, &case.edition, &got).as_ref() == Some(&got);
+                        found.add(
+                            name,
+                            case,
+                            &got,
+                            (refusal, expected.as_deref()),
+                            rustfmt_keeps,
+                        );
                     }
                     found
                 })

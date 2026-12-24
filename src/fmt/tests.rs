@@ -764,6 +764,24 @@ fn range_only_changes_touched_lines() {
         "a = 1\nb  =  2\nc  =  3\n",
         "byte range"
     );
+    for (original, spliced) in [
+        (
+            "a  =  1\r\nb  =  2\r\nc  =  3\n",
+            "a  =  1\r\nb = 2\r\nc  =  3\n",
+        ),
+        (
+            "a  =  1\r\nb  =  2\nc  =  3\n",
+            "a  =  1\r\nb = 2\nc  =  3\n",
+        ),
+    ] {
+        for formatted in [formatted.to_owned(), formatted.replace('\n', "\r\n")] {
+            assert_eq!(
+                splice_range(original, &formatted, Span::Lines(2, 2)),
+                spliced,
+                "mixed line endings"
+            );
+        }
+    }
 }
 
 #[test]

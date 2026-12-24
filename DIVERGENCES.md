@@ -2089,7 +2089,7 @@ rasp moves the comment with its line. Elsewhere, when a comment behind a word wo
 
 ## Rust: imports that become one can lose a function
 
-This needs a nightly toolchain and `imports_granularity = "One"`. rustfmt 1.11.0 joins `use m::{x, Z};` and `use m::x::Y;` to `use m::{x::{self, Y}, Z};`. When `m` has a function `x` next to the module `x`, `self` no longer imports the function. rasp leaves the file as it was when it calls `x(..)`, `x::<T>(..)` or `x!(..)`. It cannot see a function that is only passed on, as in `map(x)`, or a constant, because a variable may have the same name.
+This needs a nightly toolchain and `imports_granularity = "One"`. rustfmt 1.11.0 joins `use m::{x, Z};` and `use m::x::Y;` to `use m::{x::{self, Y}, Z};`. When `m` has a function `x` next to the module `x`, `self` no longer imports the function. rasp leaves the file as it was when it calls `x(..)`, `x::<T>(..)` or `x!(..)`. It cannot see a function that is only passed on, as in `map(x)`, or a constant, because a variable may have the same name. It does not look for a macro used as an attribute or in `#[derive(x)]` either.
 
 ## Rust: a block doc comment keeps its stars
 
