@@ -5,6 +5,7 @@ use oxc_ast::ast::{
 use oxc_span::{GetSpan as _, Span};
 
 use super::jsx::with_program;
+use super::runtime::{Own, loads_scripts};
 
 fn inside<'a, 'b>(expression: &'b Expression<'a>) -> &'b Expression<'a> {
     match expression {
@@ -76,17 +77,29 @@ fn modules(program: &Program<'_>) -> Vec<Span> {
     found
 }
 
-pub(crate) fn without_modules(text: &str, dropped: impl Fn(&str) -> bool) -> Option<String> {
+pub(crate) fn without_modules(text: &str, dropped: impl Fn(&str) -> bool) -> Option<Own> {
     let spans = with_program("chunk.js", text, modules)?;
     let mut kept = String::new();
+    let mut loaders = Vec::new();
     let mut from = 0;
     for span in spans {
         let (start, end) = (span.start as usize, span.end as usize);
         if start >= from && dropped(text.get(start..end)?) {
+            if loads_scripts(text.get(start..end)?) {
+                let before = text.get(..start)?.trim_end_matches([',', ':']);
+                let digits = |c: char| !c.is_ascii_digit();
+                let named = text.get(start..end)?.split(digits).next()?;
+                let listed = before.rsplit(digits).next()?;
+                loaders.extend([named, listed].map(str::to_owned));
+            }
             kept.push_str(text.get(from..start)?);
             from = end;
         }
     }
     kept.push_str(text.get(from..)?);
-    Some(kept)
+    loaders.retain(|id| !id.is_empty());
+    Some(Own {
+        text: kept,
+        loaders,
+    })
 }

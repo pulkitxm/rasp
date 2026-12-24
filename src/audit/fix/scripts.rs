@@ -8,7 +8,7 @@ use std::sync::OnceLock;
 use regex::Regex;
 
 use super::page::{Page, attributes, has_scheme, local_target, runs_as_script};
-use super::runtime::{listed, loads_more, own_code, pushed, read_payload};
+use super::runtime::{Own, asks_for, listed, loads_more, own_code, pushed, read_payload};
 use crate::audit::discover::Folder;
 
 const ONLY_MEASURE: [&str; 13] = [
@@ -47,6 +47,7 @@ pub(crate) struct Script {
     words: OnceCell<HashSet<String>>,
     imports: OnceCell<Vec<Import>>,
     lists: OnceCell<Option<(String, Vec<String>)>>,
+    loaders: Vec<String>,
     parts: Memo,
     known: Memo,
 }
@@ -97,8 +98,13 @@ pub(super) fn only_measures(url: &str) -> bool {
 
 impl Script {
     fn new(text: String) -> Self {
+        Self::from(Own::from(text))
+    }
+
+    fn from(own: Own) -> Self {
         Self {
-            text,
+            text: own.text,
+            loaders: own.loaders,
             words: OnceCell::new(),
             imports: OnceCell::new(),
             lists: OnceCell::new(),
@@ -138,40 +144,56 @@ impl Script {
 
     fn loads_from_elsewhere(&self) -> bool {
         static ANY: OnceLock<Option<Regex>> = OnceLock::new();
+        static NAMED: OnceLock<Option<Regex>> = OnceLock::new();
         static SOURCES: OnceLock<Option<Regex>> = OnceLock::new();
         static MADE: OnceLock<Option<Regex>> = OnceLock::new();
         static SETS: OnceLock<Option<Regex>> = OnceLock::new();
+        static FETCHES: OnceLock<Option<Regex>> = OnceLock::new();
+        static WRITES: OnceLock<Option<Regex>> = OnceLock::new();
         let text = self.text.as_str();
-        let any = pattern(
+        let has = |known: &'static OnceLock<Option<Regex>>, shape: &str| {
+            pattern(known, shape).is_none_or(|shape| shape.is_match(text))
+        };
+        if has(
             &ANY,
-            r#"\bsrc:\s*["'`][^"'`\s]+\.m?js["'`?]|\bgetScript\(|<script\b|%3[Cc]script\b|\bcreateElement\(\s*["'`]\w*["'`]\s*\+|\bimport\((?:\s|//[^\n]*\n|/\*[^*]*\*+(?:[^/*][^*]*\*+)*/)*(?:[^"'`\s)/]|`[^`]*\$\{)"#,
-        );
-        if any.is_none_or(|any| any.is_match(text)) {
+            concat!(
+                r#"\bsrc:\s*["'`][^"'`\s]+\.m?js["'`?]|\bgetScript\(|\beval\b|\bFunction\(\s*[^)\s]"#,
+                r#"|(?i:<|%3c|\\x3c|\\u003c)(?i:script\b|s(?:c(?:r(?:i(?:pt?)?)?)?)?["'`])"#,
+                r#"|(?i:createElement)\(\s*(?:["'`]\w*["'`]\s*[^)\s,]|\[)"#,
+                r#"|\bimport\((?:\s|//[^\n]*\n|/\*[^*]*\*+(?:[^/*][^*]*\*+)*/)*(?:[^"'`\s)/]|`[^`]*\$\{)"#,
+            ),
+        ) {
             return true;
         }
-        if !["\"script\"", "'script'", "`script`"]
-            .iter()
-            .any(|name| text.contains(name))
+        if has(&FETCHES, r"\bfetch\(|\bXMLHttpRequest\b")
+            && has(
+                &WRITES,
+                r"\b(?:inner|outer)HTML\s*\+?=|\binsertAdjacentHTML\b|\bcreateContextualFragment\b|\bsetHTMLUnsafe\b|\bDOMParser\b",
+            )
         {
+            return true;
+        }
+        if !has(&NAMED, r#"(?i)["'`]script["'`]"#) {
             return false;
         }
-        let urls: Vec<&str> = pattern(
-            &SOURCES,
-            r#"\bsrc\b["'`]?\s*[:=,]\s*[^;,}\n]{0,80}?["'`]((?:(?:https?:)?//|/|\.{1,2}/)[^"'`\s]*)"#,
-        )
-        .into_iter()
-        .flat_map(|sources| sources.captures_iter(text))
-        .filter_map(|found| found.get(1))
-        .map(|url| url.as_str())
-        .collect();
-        let known = urls.len();
+        let urls: Vec<&str> = pattern(&SOURCES, r#"\.src\s*=\s*["'`]([^"'`\s]*)["'`]"#)
+            .into_iter()
+            .flat_map(|sources| sources.captures_iter(text))
+            .filter_map(|found| found.get(1))
+            .map(|url| url.as_str())
+            .collect();
         let count = |known: &'static OnceLock<Option<Regex>>, shape: &str| {
             pattern(known, shape).map_or(usize::MAX, |shape| shape.find_iter(text).count())
         };
-        let made = count(&MADE, r#"\bcreateElement\(\s*["'`]script["'`]"#);
-        let set = count(&SETS, r#"\.src\s*=[^=]|["'`]src["'`]\s*,"#);
-        set.max(if known == 0 { 0 } else { made }) > known
-            || urls.iter().any(|url| !only_measures(url))
+        let made = count(
+            &MADE,
+            r#"(?i)\b(?:createElement|jsxs?|jsxDEV)\)?\(\s*["'`]script["'`]"#,
+        );
+        let set = count(
+            &SETS,
+            r#"\.src\s*(?:\|\||\?\?|\+)?=[^=]|["'`]src["'`]\s*[,\]]"#,
+        );
+        made.max(set) > urls.len() || urls.iter().any(|url| !only_measures(url))
     }
 
     fn puts_together(&self, name: &str) -> bool {
@@ -205,6 +227,7 @@ pub(super) fn takes_classes(script: &str) -> bool {
         concat!(
             r"className\s*\+?=\s*[^=\s]|\bclassName\s*:|classList\s*(?:\?\.)?\[",
             r#"|\[["'`]class(?:Name|List)["'`]\]|classList\s*=|\.classList\s*[;,\n]"#,
+            r#"|removeAttribute\(\s*["'`]class["'`]"#,
             r"|classList\s*\??\.\s*(?:add|toggle|replace)\s*(?:\?\.)?\(",
             r"|classList\s*\??\.\s*value\s*\+?=\s*[^=\s]",
             r#"|[aA]ttribute(?:NS)?\([^()\n]{0,80}?["'`]class["'`]\s*,"#,
@@ -270,7 +293,7 @@ fn sets_an_id(script: &str) -> bool {
     static SITES: OnceLock<Option<Regex>> = OnceLock::new();
     pattern(
         &SITES,
-        r#"\.id\s*=[^=]|\[["'`]id["'`]\]\s*=[^=]|["'`]id["'`]\s*,|\battr\(\s*\{[^{}]*\bid\b"#,
+        r#"\.id\s*(?:\|\||\?\?|\+)?=[^=]|["'`]id["'`]\s*[,)\]]|\battributes\.id\b|\battr\(\s*\{[^{}]*\bid\b"#,
     )
     .is_none_or(|sites| sites.is_match(script))
 }
@@ -291,7 +314,7 @@ pub(super) fn may_switch(scripts: &[Rc<Script>], name: &str) -> bool {
         }
         None if name.starts_with('#') => {
             says(name.trim_start_matches('#'))
-                && scripts
+                || scripts
                     .iter()
                     .any(|script| script.recall("sets an id", || sets_an_id(script)))
         }
@@ -320,7 +343,7 @@ impl Scripts {
         let script = std::fs::read(path)
             .ok()
             .map(|bytes| own_code(path, String::from_utf8_lossy(&bytes).into_owned()))
-            .map(|text| Rc::new(Script::new(text)));
+            .map(|own| Rc::new(Script::from(own)));
         drop(self.loaded.insert(path.to_path_buf(), script.clone()));
         script
     }
@@ -436,6 +459,16 @@ impl Scripts {
                 self.also(page.local(folder, path, &format!("{base}{file}")), found);
             }
         }
+        let loaders: HashSet<&String> = found
+            .scripts
+            .iter()
+            .flat_map(|script| &script.loaders)
+            .collect();
+        found.unseen |= !loaders.is_empty()
+            && found
+                .scripts
+                .iter()
+                .any(|script| asks_for(script).iter().any(|id| loaders.contains(id)));
         found.unseen |= found.scripts.iter().any(|script| {
             script.recall("loads more", || {
                 loads_more(script.lists().map_or(script, |(text, _)| text))
@@ -462,6 +495,9 @@ impl Scripts {
                     continue;
                 };
                 (script, file)
+            } else if attributes(&element).any(|(name, _)| name == "href") {
+                found.unseen = true;
+                continue;
             } else {
                 let text = element.text().collect::<String>();
                 if let Some(data) = pushed(&text) {
@@ -480,6 +516,14 @@ impl Scripts {
             }
             found.scripts.push(script);
         }
+        found.unseen |= page.named("iframe").any(|frame| {
+            frame
+                .attr("srcdoc")
+                .is_some_and(|inside| inside.contains('<'))
+                || frame
+                    .attr("src")
+                    .is_some_and(|src| page.local(folder, path, src).is_some())
+        });
         self.preloaded(folder, path, page, &mut found);
         self.of_next(folder, path, page, &payload, &mut found);
         let handlers: String = page
@@ -561,8 +605,9 @@ mod tests {
         }
         let named = [Rc::new(Script::new("document.body.id = 'dark'".to_owned()))];
         assert!(may_switch(&named, "#dark"));
-        assert!(!may_switch(&named, "#light"));
-        assert!(!may_switch(&script, "#box"));
+        assert!(may_switch(&named, "#light"), "any id may go");
+        assert!(may_switch(&script, "#box"));
+        assert!(!may_switch(&script, "#light"));
         for name in [".ope", ".opened", "[data-on", "[hidden", ".md:h-1x", ""] {
             assert!(!may_switch(&script, name), "{name}");
         }
@@ -605,6 +650,16 @@ mod tests {
             assert_eq!(of(&format!("<script>{code}</script>")), (1, true), "{code}");
         }
         assert!(of("<script type=importmap>{}</script>").1);
+        for inside in [
+            "<svg><script href='g.js'></script></svg>",
+            "<svg><script xlink:href='g.js'></script></svg>",
+            "<iframe srcdoc='&lt;script>x()&lt;/script>'></iframe>",
+            "<iframe src=a.html></iframe>",
+        ] {
+            write("a.html", "");
+            assert!(of(inside).1, "{inside}");
+        }
+        assert!(!of("<iframe src=https://player.example/x></iframe>").1);
         let gtag = "https://www.googletagmanager.com/gtag/js";
         let made = "s=d.createElement('script');s.src=";
         for (code, unseen) in [
@@ -622,6 +677,22 @@ mod tests {
                 "s=d.createElement('scr'+'ipt');s.src='/w.js'".to_owned(),
                 true,
             ),
+            ("s=d.createElement('SCRIPT');s['src']=u".to_owned(), true),
+            ("document.write('<scr'+'ipt src=/w.js>')".to_owned(), true),
+            (
+                "document.write('\\\\x3Cscript src=/w.js>')".to_owned(),
+                true,
+            ),
+            (
+                "Object.assign(d.createElement('script'),{src})".to_owned(),
+                true,
+            ),
+            (format!("{made}w?'{gtag}':'/w.js'"), true),
+            ("fetch(u).then(t=>eval(t))".to_owned(), true),
+            ("fetch(u).then(t=>{e.innerHTML=t})".to_owned(), true),
+            ("fetch(u).then(t=>{e.textContent=t})".to_owned(), false),
+            ("(0,r.jsx)('script',{ src:u })".to_owned(), true),
+            ("e.innerHTML='<b>x</b>'".to_owned(), false),
         ] {
             assert_eq!(of(&format!("<script>{code}</script>")).1, unseen, "{code}");
         }

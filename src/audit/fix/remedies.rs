@@ -628,6 +628,10 @@ impl<'a> Doctor<'a> {
             || (height_fixed && entry.may_lose(image, "height"))
         {
             Some("a style that a script of the page may switch sizes the image")
+        } else if styles.sizes_by_place(image) && is_moved(entry, image) {
+            Some(
+                "a script of the page may move it to a place where the CSS sizes it in another way",
+            )
         } else if entry.code != Code::Nothing
             && !(width_fixed && height_fixed)
             && is_an_item(entry, image)
@@ -1535,7 +1539,7 @@ fn resizes(script: &str) -> bool {
                 r"|\.(?:cssText|insertRule|adoptedStyleSheets|attributeStyleMap|setProperty|replaceSync)\b",
                 r"|\.(?:css|width|height|animate)\(",
                 r#"|\[\s*["'`](?:max|min)?(?:[wW]idth|[hH]eight)["'`]\s*\]\s*=[^=]"#,
-                r#"|createElement\(\s*["'`]style"#,
+                r#"|\b(?:createElement|jsxs?|jsxDEV)\)?\(\s*["'`]style"#,
                 r"|<style|::slotted|:host\b|\.innerHTML\b.*\bstyle=",
                 r#"|setAttribute\(\s*["'`](?:style|width|height)"#,
             ))
@@ -1770,6 +1774,35 @@ fn names_vertical(entry: &SitePage) -> bool {
     })
 }
 
+fn is_moved(entry: &SitePage, image: &ElementRef<'_>) -> bool {
+    static MOVES: OnceLock<Option<Regex>> = OnceLock::new();
+    static UNWRAPS: OnceLock<Option<Regex>> = OnceLock::new();
+    let unwraps = || {
+        entry.scripts.iter().any(|script| {
+            script.recall("unwraps", || {
+                UNWRAPS
+                    .get_or_init(|| Regex::new(r"\.\.\.[\w$.]+\.(?:childNodes|children)\b").ok())
+                    .as_ref()
+                    .is_none_or(|unwraps| unwraps.is_match(script))
+            })
+        })
+    };
+    unwraps()
+        || acts_on(entry, image, "moves", |script| {
+            MOVES
+            .get_or_init(|| {
+                Regex::new(concat!(
+                    r"\b(?:cloneNode|appendChild|prepend|insertBefore|replaceWith|replaceChildren|replaceChild)\b",
+                    r"|\b(?:insertAdjacent\w+|innerHTML|outerHTML|importNode|moveBefore|wrap|appendTo)\b",
+                    r"|\.(?:append|before|after)\(",
+                ))
+                .ok()
+            })
+            .as_ref()
+            .is_none_or(|moves| moves.is_match(script))
+        })
+}
+
 fn swaps_source(entry: &SitePage, image: &ElementRef<'_>) -> bool {
     let assigns = |script: &str| {
         script.contains("(\"src\"")
@@ -1780,19 +1813,28 @@ fn swaps_source(entry: &SitePage, image: &ElementRef<'_>) -> bool {
             })
             || (script.contains("assign(") && (script.contains("src:") || script.contains("src :")))
     };
+    acts_on(entry, image, "swaps", assigns)
+}
+
+fn acts_on(
+    entry: &SitePage,
+    image: &ElementRef<'_>,
+    question: &str,
+    acts: impl Fn(&str) -> bool,
+) -> bool {
     let named = |name: &str| {
-        entry.recall(&format!("swaps {name}"), || {
+        entry.recall(&format!("{question} {name}"), || {
             entry
                 .scripts
                 .iter()
-                .any(|script| says(script, name) && assigns(script))
+                .any(|script| says(script, name) && acts(script))
         })
     };
-    entry.recall("swaps", || {
+    entry.recall(question, || {
         entry
             .scripts
             .iter()
-            .any(|script| script.contains(".images") && assigns(script))
+            .any(|script| script.contains(".images") && acts(script))
     }) || named("img")
         || std::iter::once(*image)
             .chain(image.ancestors().filter_map(ElementRef::wrap))

@@ -4264,7 +4264,7 @@ fn an_image_in_a_row_or_a_grid_gets_its_size_when_nothing_stretches_it() {
 fn the_code_of_a_framework_does_not_make_a_fix_unsafe() {
     let runtime = "function f(e){e.setAttribute('width','1');document.querySelector('a[rel]')}";
     let framework = format!(
-        "(self.webpackChunk_N_E=self.webpackChunk_N_E||[]).push([[1],{{1:()=>{{{runtime};c(\"next-route-announcer\").attachShadow({{}})}}}}]);"
+        "(self.webpackChunk_N_E=self.webpackChunk_N_E||[]).push([[1],{{1:(e,t)=>{{Object.defineProperty(t,\"__esModule\",{{value:!0}});{runtime};c(\"next-route-announcer\").attachShadow({{}})}}}}]);"
     );
     let body = "<main><img src=\"/a.png\" alt=\"Fox\"><a href=\"https://x.example/\" target=\"_blank\">X</a></main>";
     let page = |file: &str| {
@@ -4275,10 +4275,12 @@ fn the_code_of_a_framework_does_not_make_a_fix_unsafe() {
     };
     let source = "export default function P() {\n  return <main><img src=\"/a.png\" alt=\"Fox\" /><a href=\"https://x.example/\" target=\"_blank\">X</a></main>;\n}\n";
     let named = framework.replace(".attachShadow({})", "");
+    let copied = framework.replace("Object.defineProperty(t,\"__esModule\",{value:!0});", "");
     for (file, text, safe) in [
         ("chunk-1.js", framework.as_str(), true),
         ("webpack-1.js", framework.as_str(), true),
         ("chunk-2.js", named.as_str(), false),
+        ("chunk-3.js", copied.as_str(), false),
         ("app.js", runtime, false),
     ] {
         let dir = built(&[("app/page.jsx", source)], &page(file));
@@ -4553,18 +4555,6 @@ fn styles_that_browsers_ignore_do_not_make_a_size_safe() {
             false,
         ),
         (
-            format!(
-                "{small}{auto}<style>#dark img{{height:50px;}}</style>\n<script>document.body.id = \"dark\"</script>\n"
-            ),
-            false,
-        ),
-        (
-            format!(
-                "{small}{auto}<script>document.images[0].attributeStyleMap.set(\"height\", 1)</script>\n"
-            ),
-            false,
-        ),
-        (
             format!("{small}{auto}<style>@import url(gone.css)</style>\n"),
             false,
         ),
@@ -4666,6 +4656,41 @@ fn data_on_a_page_without_scripts_is_not_a_script() {
             read(dir.path(), "site/index.html").contains("width=\"300\""),
             safe,
             "{script}: {}",
+            said(&output)
+        );
+    }
+}
+
+#[test]
+fn a_script_that_moves_an_image_or_sets_an_id_needs_a_yes() {
+    let auto = "<style>img{height:auto;}</style>\n";
+    let small = "<style>.p{width:200px;}</style>\n";
+    for head in [
+        format!(
+            "{small}{auto}<style>#dark img{{height:50px;}}</style>\n<script>document.body.id = \"dark\"</script>\n"
+        ),
+        format!(
+            "{small}{auto}<style>aside img{{height:50px;}}</style><script>document.querySelector(\"aside\").append(document.querySelector(\"img\"))</script>\n"
+        ),
+        format!(
+            "{small}<style>.w img{{height:auto;}}</style><script>const w=document.querySelector(\"div\");w.replaceWith(...w.childNodes)</script>\n"
+        ),
+        format!(
+            "{small}{auto}<script>document.images[0].attributeStyleMap.set(\"height\", 1)</script>\n"
+        ),
+    ] {
+        let page = whole(
+            &head,
+            "<div class=\"w\"><img class=\"p\" src=\"a.png\" alt=\"x\"></div><aside></aside>",
+        );
+        let dir = project(&[("site/index.html", &page)]);
+        write(dir.path(), "site/a.png", png(300, 200));
+        track(dir.path());
+        let output = rasp(dir.path(), &["site", "--static-only", "--fix"], &[]);
+        assert_eq!(
+            read(dir.path(), "site/index.html"),
+            page,
+            "{head}: {}",
             said(&output)
         );
     }

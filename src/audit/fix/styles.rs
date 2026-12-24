@@ -148,6 +148,7 @@ pub(crate) struct Sheet {
     anywhere: Vec<usize>,
     unclear: Vec<Declaration>,
     sizing: Vec<String>,
+    placed: Vec<String>,
     boxing: Vec<String>,
     shifting: bool,
     pub(crate) partly: bool,
@@ -752,6 +753,9 @@ impl Sheet {
         if named && found.iter().any(sizes) {
             self.sizing.push(plain.clone());
         }
+        if found.iter().any(sizes_or_auto) {
+            self.placed.extend(last_part(&plain).map(str::to_owned));
+        }
         let index = self.rules.len();
         self.rules.push(Rule {
             text: named.then(|| plain.clone().into()),
@@ -1004,6 +1008,23 @@ const STATES: [&str; 12] = [
     "visited",
 ];
 
+fn last_part(selector: &str) -> Option<&str> {
+    let mut depth = 0_usize;
+    let mut start = 0;
+    let selector = selector.trim();
+    for (at, c) in selector.char_indices() {
+        match c {
+            '(' | '[' => depth += 1,
+            ')' | ']' => depth = depth.saturating_sub(1),
+            ' ' | '\t' | '\n' | '>' | '+' | '~' if depth == 0 => start = at + 1,
+            _ => {}
+        }
+    }
+    selector
+        .get(start..)
+        .filter(|part| start > 0 && !part.is_empty())
+}
+
 fn without_open(selector: &str) -> String {
     let mut out = String::with_capacity(selector.len());
     let selector = without_not(selector, &|inside| inside.contains("[open"));
@@ -1224,6 +1245,13 @@ impl Styles {
 
     pub(crate) fn sized_when(&self, switched: Switched<'_>) -> Option<Vec<Selector>> {
         self.when(|sheet| &sheet.sizing, switched)
+    }
+
+    pub(crate) fn sizes_by_place(&self, element: &ElementRef<'_>) -> bool {
+        let parts: BTreeSet<&String> = self.sheets.iter().flat_map(|sheet| &sheet.placed).collect();
+        parts
+            .into_iter()
+            .any(|part| Selector::parse(part).is_ok_and(|part| part.matches(element)))
     }
 
     pub(crate) fn boxed_when(&self, switched: Switched<'_>) -> Option<Vec<Selector>> {

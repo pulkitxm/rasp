@@ -3,7 +3,7 @@ use std::sync::OnceLock;
 
 use regex::Regex;
 
-const OF_NEXT: [(&str, &str); 16] = [
+const OF_NEXT: [(&str, &str); 17] = [
     ("Minified React error #", "; visit "),
     ("error-decoder.html?invariant=\"+", "Minified"),
     ("\"next-route-announcer\"", "attachShadow"),
@@ -17,6 +17,7 @@ const OF_NEXT: [(&str, &str); 16] = [
     ("Failed to load stylesheet: ", "Failed to load script: "),
     (".next-error-h1{", "Segoe UI Emoji"),
     ("var(--next-error-btn-bg)", "var(--next-error-btn-border)"),
+    ("[data-next-head]", "isEqualNode"),
     ("numHashes:this.numHashes", "bitArray:this.bitArray"),
     ("._bfl_s.import(", "._bfl_d.import("),
     (
@@ -25,10 +26,40 @@ const OF_NEXT: [(&str, &str); 16] = [
     ),
 ];
 
+const COMPILED: [&str; 2] = [",\"__esModule\",{value:!0})", "Symbol.for(\"react."];
+
 fn is_of_next(text: &str) -> bool {
-    OF_NEXT
-        .iter()
-        .any(|(mark, near)| text.contains(mark) && text.contains(near))
+    COMPILED.iter().any(|mark| text.contains(mark))
+        && OF_NEXT
+            .iter()
+            .any(|(mark, near)| text.contains(mark) && text.contains(near))
+}
+
+pub(crate) fn loads_scripts(module: &str) -> bool {
+    module.contains("handleClientScriptLoad:")
+}
+
+pub(crate) fn asks_for(text: &str) -> Vec<String> {
+    static ASKED: OnceLock<Option<Regex>> = OnceLock::new();
+    found_by(&ASKED, r"[\w$]\((\d+)\)", text)
+        .into_iter()
+        .map(str::to_owned)
+        .collect()
+}
+
+#[derive(Debug, Default)]
+pub(crate) struct Own {
+    pub(crate) text: String,
+    pub(crate) loaders: Vec<String>,
+}
+
+impl From<String> for Own {
+    fn from(text: String) -> Self {
+        Self {
+            text,
+            loaders: Vec::new(),
+        }
+    }
 }
 
 const NOT_FOUND: &str = "\"dangerouslySetInnerHTML\":{\"__html\":\"body{color:#000;background:#fff;margin:0}.next-error-h1{";
@@ -50,27 +81,27 @@ fn is_runtime(path: &Path, text: &str) -> bool {
         })
 }
 
-pub(crate) fn own_code(path: &Path, text: String) -> String {
+pub(crate) fn own_code(path: &Path, text: String) -> Own {
     let shown = path.to_string_lossy().replace('\\', "/");
     if !shown.contains(STATIC) {
-        return text;
+        return text.into();
     }
     if is_runtime(path, &text) {
-        return String::new();
+        return Own::default();
     }
     if !is_of_next(&text) {
-        return text;
+        return text.into();
     }
-    without_framework(&text).unwrap_or(text)
+    without_framework(&text).unwrap_or_else(|| text.into())
 }
 
 #[cfg(feature = "js")]
-fn without_framework(text: &str) -> Option<String> {
+fn without_framework(text: &str) -> Option<Own> {
     super::bundle::without_modules(text, is_of_next)
 }
 
 #[cfg(not(feature = "js"))]
-const fn without_framework(_: &str) -> Option<String> {
+const fn without_framework(_: &str) -> Option<Own> {
     None
 }
 
@@ -202,18 +233,24 @@ mod tests {
 
     #[cfg(feature = "js")]
     use super::OF_NEXT;
-    use super::{listed, loads_more, own_code, pushed, read_payload};
+    use super::{asks_for, listed, loads_more, own_code, pushed, read_payload};
 
     #[test]
     #[cfg(feature = "js")]
     fn modules_of_the_framework_are_not_code_of_the_site() {
         for (mark, near) in OF_NEXT {
             let inside = [mark, near].map(|part| part.replace(['\\', '\''], ""));
-            let chunk = format!(
-                "(self.webpackChunk_N_E=[]).push([[1],{{7:e=>{{a('{}');b('{}')}},8:e=>{{own()}}}}])",
-                inside[0], inside[1]
-            );
-            let kept = own_code(Path::new("out/_next/static/chunks/1.js"), chunk);
+            let written = |start: &str| {
+                format!(
+                    "(self.webpackChunk_N_E=[]).push([[1],{{7:e=>{{{start}a('{}');b('{}')}},8:e=>{{own()}}}}])",
+                    inside[0], inside[1]
+                )
+            };
+            let path = Path::new("out/_next/static/chunks/1.js");
+            let copied = own_code(path, written("")).text;
+            assert!(copied.contains(&inside[0]), "{mark}: {copied}");
+            let chunk = written("Object.defineProperty(t,\"__esModule\",{value:!0});");
+            let kept = own_code(Path::new("out/_next/static/chunks/1.js"), chunk).text;
             assert!(kept.contains("own()"), "{mark}: {kept}");
             assert!(!kept.contains(&inside[0]), "{mark}: {kept}");
         }
@@ -233,13 +270,14 @@ mod tests {
 
     #[test]
     fn the_loader_of_the_framework_is_not_read() {
-        let runtime = |path: &str| own_code(Path::new(path), "self.webpackChunk_N_E".to_owned());
+        let runtime =
+            |path: &str| own_code(Path::new(path), "self.webpackChunk_N_E".to_owned()).text;
         assert_eq!(runtime("out/_next/static/chunks/webpack-1.js"), "");
         assert_ne!(runtime("out/_next/static/chunks/pages/webpack-1.js"), "");
         assert_ne!(runtime("out/_next/static/chunks/webpack-demo.1.js"), "");
         let own = "(self.webpackChunk_N_E=[]).push([[1],{7:e=>{own()}}])";
         let named = Path::new("out/_next/static/chunks/webpack-guide.js");
-        assert_eq!(own_code(named, own.to_owned()), own);
+        assert_eq!(own_code(named, own.to_owned()).text, own);
     }
 
     #[test]
@@ -288,7 +326,7 @@ mod tests {
     #[cfg(feature = "js")]
     #[test]
     fn only_the_modules_of_the_framework_are_left_out() {
-        let framework = "77:(e,t)=>{o.rel=\"stylesheet\";(0,d.setAttributesFromProps)(createElement(\"script\"))}";
+        let framework = "77:(e,t)=>{Object.defineProperty(t,\"__esModule\",{value:!0});o.rel=\"stylesheet\";(0,d.setAttributesFromProps)(createElement(\"script\"))}";
         let path = Path::new("a/_next/static/chunks/a.js");
         for own in [
             "4711(e,t,r){own()}",
@@ -304,30 +342,42 @@ mod tests {
                 format!("(self.w=[]).push([[1],{{{framework},{own}}}])"),
                 format!("(self.w=[]).push([[1],{{{own},{framework}}}])"),
             ] {
-                let text = own_code(path, chunk);
+                let text = own_code(path, chunk).text;
                 assert!(text.contains(own) && !text.contains("Props"), "{text}");
             }
         }
-        let list =
-            "96517,(e,t)=>{x(\"Minified React error #\"+n+\"; visit \")},22737,(e,t)=>{own()}";
+        let loader = framework.replace("o.rel=", "n={handleClientScriptLoad:function(){}};o.rel=");
+        for chunk in [
+            format!("(self.w=[]).push([[1],{{{loader},5:(e,t,r)=>{{var n=r(77);n()}}}}])"),
+            format!(
+                "T.push([1,{},5,(a,b)=>{{b.exports=a.r(77)}}])",
+                loader.replacen(':', ",", 1)
+            ),
+        ] {
+            let own = own_code(path, chunk);
+            assert!(!own.text.contains("Props"), "{}", own.text);
+            assert_eq!(own.loaders, ["77"]);
+            assert_eq!(asks_for(&own.text), ["77"]);
+        }
+        let list = "96517,(e,t)=>{Symbol.for(\"react.lazy\");x(\"Minified React error #\"+n+\"; visit \")},22737,(e,t)=>{own()}";
         for chunk in [
             format!("(globalThis.T||=[]).push([1,{list}])"),
             format!("T.push([1,(()=>{{\"use strict\";return[{list}]}})()])"),
             format!("(()=>{{\"use strict\";T.push([1,...[{list}]])}})()"),
         ] {
-            let text = own_code(path, chunk);
+            let text = own_code(path, chunk).text;
             assert!(text.contains("own()") && !text.contains("React"), "{text}");
         }
         for chunk in [
             format!("(self.w=[]).push([[1],{{{framework}}}]);own()"),
             format!("(self.w=[]).push([[1],{{{framework}}}],own())"),
         ] {
-            assert!(own_code(path, chunk).contains("own()"));
+            assert!(own_code(path, chunk).text.contains("own()"));
         }
         let broken = format!("(self.w=[]).push([[1],{{{framework}}}");
-        assert_eq!(own_code(path, broken.clone()), broken);
+        assert_eq!(own_code(path, broken.clone()).text, broken);
         let elsewhere = format!("(self.w=[]).push([[1],{{{framework}}}])");
-        let kept = own_code(Path::new("a/assets/a.js"), elsewhere.clone());
+        let kept = own_code(Path::new("a/assets/a.js"), elsewhere.clone()).text;
         assert_eq!(kept, elsewhere);
         for lazy in [
             "n.e(t[1]).then(()=>n(t[0]))",

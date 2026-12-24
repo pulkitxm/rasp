@@ -1,11 +1,13 @@
-use std::collections::{BTreeMap, HashSet};
+use std::cell::RefCell;
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::{Path, PathBuf};
+use std::rc::Rc;
 use std::sync::OnceLock;
 
 use regex::{Captures, Regex};
 
 use super::page::{Page, attributes};
-use super::sources::SIZE_LIMIT;
+use super::sources::{SIZE_LIMIT, squeeze};
 use super::tags::{self, Dialect, Tag, Value};
 use crate::audit::discover::{Folder, relative};
 
@@ -13,7 +15,8 @@ const PLACES: [&str; 5] = ["{{", "{%", "<%", "<?php", "<?="];
 const COMMON: [&str; 5] = ["html", "head", "body", "meta", "title"];
 const HEAD: [&str; 3] = ["link", "script", "style"];
 const ENOUGH: usize = 3;
-const DEEPEST: usize = 4;
+const DEEPEST: usize = 16;
+const LONGEST: usize = 256 * 1024;
 const SAYING: [&str; 11] = [
     "a", "button", "h1", "h2", "h3", "h4", "h5", "h6", "label", "p", "summary",
 ];
@@ -59,7 +62,7 @@ fn word(tag: &str, name: &str, value: &str) -> String {
         "{}\0{}\0{}",
         tag.to_ascii_lowercase(),
         name.to_ascii_lowercase(),
-        value.trim()
+        squeeze(value)
     )
 }
 
@@ -75,7 +78,7 @@ impl Known {
         for element in page.elements() {
             let tag = element.value().name().to_ascii_lowercase();
             let attrs: Vec<(String, String)> = attributes(&element)
-                .map(|(name, value)| (name.to_ascii_lowercase(), value.trim().to_owned()))
+                .map(|(name, value)| (name.to_ascii_lowercase(), squeeze(value)))
                 .collect();
             words.extend(attrs.iter().map(|(name, value)| word(&tag, name, value)));
             if SAYING.contains(&tag.as_str()) {
@@ -101,7 +104,7 @@ impl Known {
                         tag.attrs.iter().any(|attr| {
                             attr.name.eq_ignore_ascii_case(name)
                                 && match &attr.value {
-                                    Value::Static(written) => written.trim() == value,
+                                    Value::Static(written) => squeeze(written) == *value,
                                     Value::Empty => value.is_empty(),
                                     Value::Dynamic => true,
                                 }
@@ -135,40 +138,60 @@ fn telling(source: &str) -> Vec<Part> {
 
 fn without_optional(source: &str) -> String {
     static STEPS: OnceLock<Option<Regex>> = OnceLock::new();
+    static ENDS: OnceLock<Option<Regex>> = OnceLock::new();
     static OPENS: OnceLock<Option<Regex>> = OnceLock::new();
-    static CLOSES: OnceLock<Option<Regex>> = OnceLock::new();
+    static CODE: OnceLock<Option<Regex>> = OnceLock::new();
     let known = |known: &'static OnceLock<Option<Regex>>, shape: &str| {
         known.get_or_init(|| Regex::new(shape).ok()).as_ref()
     };
-    let (Some(steps), Some(opens), Some(closes)) = (
+    let (Some(steps), Some(ends), Some(opens), Some(code)) = (
         known(
             &STEPS,
-            r"(?s)(?:\{%|\{\{|<%|<\?(?:php)?)[-~\s]*(.*?)[-~\s]*(?:%\}|\}\}|%>|\?>)|@(\w+)",
+            r"(?s)\{\{[-~\s]*(.*?)[-~\s]*\}\}|\{%[-+~\s]*(.*?)[-+~\s]*%\}|(?:<%|<\?(?:php)?)[-_\s]*(.*?)[-_;\s]*(?:%>|\?>)|@(\w+)",
         ),
+        known(&ENDS, r"(?:\{%[-+~\s]*|@)end(\w+)"),
+        known(&OPENS, r"^(?:[#^]|(?:block|define|if|range|with)\s)"),
         known(
-            &OPENS,
-            concat!(
-                r"(?s)^(?:[#^]|(?:auth|block|call|can|case|define|each|empty|error|filter|for|foreach|forelse|guest",
-                r"|if|ifchanged|isset|macro|once|production|push|range|section|switch|unless|while|with)\b)",
-                r"|\{$|\bdo(?:\s*\|[^|]*\|)?$",
-            ),
-        ),
-        known(
-            &CLOSES,
-            r"(?s)^(?:/|\}|end(?:auth|block|call|can|case|each|empty|error|filter|for|foreach|forelse|guest|if|ifchanged|isset|macro|once|production|push|section|switch|unless|while|with)?\b|show\b|stop\b)",
+            &CODE,
+            r"(?s)^(?:(?:begin|case|for|foreach|if|switch|unless|while)\b)|\{$|\bdo(?:\s*\|[^|]*\|)?$",
         ),
     ) else {
         return source.to_owned();
     };
+    let ended: HashSet<&str> = ends
+        .captures_iter(source)
+        .filter_map(|found| Some(found.get(1)?.as_str()))
+        .collect();
     let mut open = Vec::new();
     let mut found = Vec::new();
     for step in steps.captures_iter(source) {
         let whole = step.get_match();
-        let said = step
-            .get(1)
-            .or_else(|| step.get(2))
-            .map_or("", |said| said.as_str());
-        match (closes.is_match(said), opens.is_match(said)) {
+        let Some((kind, said)) =
+            (1..=4_usize).find_map(|kind| Some((kind, step.get(kind)?.as_str())))
+        else {
+            continue;
+        };
+        let word = said
+            .split(|c: char| !(c.is_alphanumeric() || c == '_'))
+            .next()
+            .unwrap_or_default();
+        let ends = word.starts_with("end");
+        let (opened, closed) = match kind {
+            1 => (opens.is_match(said), said.starts_with('/') || said == "end"),
+            2 => {
+                let assigns = word == "set" && said.contains('=');
+                (ended.contains(word) && !assigns, ends)
+            }
+            3 => (code.is_match(said), said.starts_with('}') || ends),
+            _ => {
+                let half = matches!(word, "hasSection" | "sectionMissing");
+                (
+                    half || ended.contains(word),
+                    ends || matches!(word, "show" | "stop"),
+                )
+            }
+        };
+        match (closed, opened) {
             (true, false) => found.extend(open.pop().map(|start| (start, whole.end()))),
             (false, true) => open.push(whole.start()),
             _ => {}
@@ -196,55 +219,100 @@ fn makes(parts: &[Part], page: &Known) -> bool {
             || page.is_explained_by(parts))
 }
 
-fn filled(source: &str, texts: &BTreeMap<String, String>, depth: usize) -> String {
-    static CALLS: OnceLock<Option<Regex>> = OnceLock::new();
-    let calls = CALLS.get_or_init(|| {
-        Regex::new(concat!(
-            r"(?:\{\{|\{%|<%|<\?(?:php|=)?|@)[-=~\s]*",
-            r"(?:(?:include|partial|partialCached|render|require|template)(?:_once)?\b[\s(]*|>\s*)",
-            r#"["']?([\w./-]+)[^\n]*?(?:\}\}|%\}|%>|\?>|\))"#,
-        ))
-        .ok()
-    });
-    let Some(calls) = calls.as_ref().filter(|_| depth < DEEPEST) else {
-        return source.to_owned();
-    };
-    let mut left = usize::try_from(SIZE_LIMIT).unwrap_or(usize::MAX);
-    calls
-        .replace_all(source, |found: &Captures<'_>| {
-            let name = found.get(1).map_or("", |name| name.as_str());
-            let Some(text) = named(texts, name).filter(|text| text.len() <= left) else {
-                return found.get(0).map_or("", |all| all.as_str()).to_owned();
-            };
-            let text = filled(text, texts, depth + 1);
-            left = left.saturating_sub(text.len());
-            text
-        })
-        .into_owned()
+#[derive(Default)]
+struct Texts {
+    all: BTreeMap<String, String>,
+    names: HashSet<String>,
+    by_stem: HashMap<String, Vec<String>>,
+    filled: RefCell<HashMap<String, Option<Rc<str>>>>,
 }
 
 fn plain(path: &str) -> String {
     let (folder, name) = path.rsplit_once('/').unwrap_or(("", path));
-    let name = name.trim_start_matches('_');
-    let name = name.split('.').next().unwrap_or_default();
-    format!("{folder}/{name}")
+    format!("{folder}/{}", stem(name))
 }
 
-fn named<'a>(texts: &'a BTreeMap<String, String>, name: &str) -> Option<&'a String> {
-    let name = name.trim_start_matches(['.', '/']);
-    let shape = if texts.keys().any(|path| path.ends_with(name)) {
-        plain(name)
-    } else {
-        plain(&name.replace('.', "/"))
-    };
-    let shape = shape.trim_start_matches('/');
-    let mut found = texts.iter().filter(|(path, _)| {
-        plain(path)
-            .strip_suffix(shape)
-            .is_some_and(|before| before.is_empty() || before.ends_with('/'))
-    });
-    let (_, text) = found.next()?;
-    found.next().is_none().then_some(text)
+fn stem(name: &str) -> &str {
+    let name = name.rsplit('/').next().unwrap_or_default();
+    let name = name.trim_start_matches('_');
+    name.split('.').next().unwrap_or_default()
+}
+
+impl Texts {
+    fn of(all: BTreeMap<String, String>) -> Self {
+        let mut found = Self::default();
+        for path in all.keys() {
+            let name = path.rsplit('/').next().unwrap_or_default();
+            _ = found.names.insert(name.to_owned());
+            found
+                .by_stem
+                .entry(stem(name).to_owned())
+                .or_default()
+                .push(path.clone());
+        }
+        found.all = all;
+        found
+    }
+
+    fn named(&self, name: &str) -> Option<&String> {
+        let name = name.trim_start_matches(['.', '/']);
+        let last = name.rsplit('/').next().unwrap_or_default();
+        let shape = if self.names.contains(last) {
+            plain(name)
+        } else {
+            plain(&name.replace('.', "/"))
+        };
+        let shape = shape.trim_start_matches('/');
+        let mut found = self.by_stem.get(stem(shape))?.iter().filter(|path| {
+            plain(path)
+                .strip_suffix(shape)
+                .is_some_and(|before| before.is_empty() || before.ends_with('/'))
+        });
+        let path = found.next()?;
+        found.next().is_none().then_some(path)
+    }
+
+    fn filled(&self, path: &str, depth: usize) -> Option<Rc<str>> {
+        static CALLS: OnceLock<Option<Regex>> = OnceLock::new();
+        if let Some(known) = self.filled.borrow().get(path) {
+            return known.clone();
+        }
+        let calls = CALLS
+            .get_or_init(|| {
+                Regex::new(concat!(
+                    r"(?:\{\{|\{%|<%|<\?(?:php|=)?|@)[-=~\s]*",
+                    r"(?:(?:include|partial|partialCached|render|require|template)(?:_once)?\b[\s(]*|>\s*)",
+                    r#"["']?([\w./-]+)[^\n]*?(?:\}\}|%\}|%>|\?>|\))"#,
+                ))
+                .ok()
+            })
+            .as_ref()
+            .filter(|_| depth < DEEPEST)?;
+        drop(self.filled.borrow_mut().insert(path.to_owned(), None));
+        let source = self.all.get(path)?;
+        let mut left = LONGEST;
+        let text = calls.replace_all(source, |found: &Captures<'_>| {
+            let name = found.get(1).map_or("", |name| name.as_str());
+            let text = self
+                .named(name)
+                .and_then(|path| self.filled(path, depth + 1))
+                .filter(|text| text.len() <= left);
+            text.map_or_else(
+                || found.get(0).map_or("", |all| all.as_str()).to_owned(),
+                |text| {
+                    left = left.saturating_sub(text.len());
+                    text.to_string()
+                },
+            )
+        });
+        let text: Rc<str> = text.into();
+        drop(
+            self.filled
+                .borrow_mut()
+                .insert(path.to_owned(), Some(Rc::clone(&text))),
+        );
+        Some(text)
+    }
 }
 
 fn like(template: &str) -> String {
@@ -277,11 +345,18 @@ impl Templates {
                 Some((relative(&path, root), text))
             })
             .collect();
-        let found = texts
-            .iter()
-            .map(|(path, text)| (path.clone(), telling(&filled(text, &texts, 0))))
-            .filter(|(_, parts)| !parts.is_empty())
-            .collect();
+        let texts = Texts::of(texts);
+        let mut found = Vec::new();
+        for (path, text) in &texts.all {
+            let whole = texts.filled(path, 0);
+            let whole = whole.as_deref().unwrap_or(text);
+            let alone = (whole != text).then(|| telling(text));
+            for parts in std::iter::once(telling(whole)).chain(alone) {
+                if !parts.is_empty() {
+                    found.push((path.clone(), parts));
+                }
+            }
+        }
         Self(found)
     }
 
@@ -378,6 +453,12 @@ mod tests {
             "<% if (x) { %>a<% } else { %><i class=\"i\">a</i><% } %>",
             "<% @a.each do |b| %><i class=\"i\">a</i><% end %>",
             "@if($x)<i class=\"i\">a</i>@endif",
+            "{% for section in x %}<i class=\"i\">{{ section.title }}</i>{% endfor %}",
+            "{% if a %}<i class=\"i\">{{ error }}{{ block.super }}{{ filter }}</i>{% endif %}",
+            "{% capture a %}<i class=\"i\">a</i>{% endcapture %}{% set b = 1 %}",
+            "{% set a %}<i class=\"i\">a</i>{% endset %}",
+            "@hasSection('a')<i class=\"i\">a</i>@endif",
+            "@env('a')<i class=\"i\">a</i>@endenv",
             "@section('x', 'y'){% if x %}<i class=\"i\">a</i>{% endif %}",
         ] {
             let source = template(&format!("{layout}{part}{{{{ body }}}}{foot}"));
