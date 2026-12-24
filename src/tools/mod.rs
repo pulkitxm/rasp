@@ -876,7 +876,7 @@ fn run_linter(
         Linter::Swiftlint => return swift::lint(root, files),
         Linter::Ktlint => return kotlin::lint(root, files),
         Linter::Dart => dart::lint(root, files),
-        Linter::Clippy => rust::lint(root, files, options.online),
+        Linter::Clippy => return rust::lint(root, files, options.online),
         Linter::Buf => return proto::lint(root, files),
         Linter::Mago => return php::lint(root, files),
         Linter::Rubocop => return ruby::lint(root, files),

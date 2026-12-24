@@ -473,3 +473,53 @@ fi
     assert!(!stdout.contains("unused variable"), "{stdout}{stderr}");
     assert_eq!(code, Some(1), "{stdout}{stderr}");
 }
+
+#[test]
+fn a_crate_that_clippy_did_not_reach_is_never_clean() {
+    let manifest = |name: &str| {
+        format!("[package]\nname = \"{name}\"\nversion = \"0.1.0\"\nedition = \"2024\"\n")
+    };
+    let returns = "pub fn double(x: i32) -> i32 {\n    return x * 2;\n}\n";
+    let (_dir, root) = project(&[
+        (
+            "Cargo.toml",
+            "[workspace]\nmembers = [\"cart\", \"price\", \"stock\"]\nresolver = \"3\"\n",
+        ),
+        (".gitignore", "/target\n/Cargo.lock\n"),
+        ("cart/Cargo.toml", &manifest("cart")),
+        ("cart/src/lib.rs", returns),
+        ("price/Cargo.toml", &manifest("price")),
+        (
+            "price/build.rs",
+            "fn main() {\n    panic!(\"no protoc\");\n}\n",
+        ),
+        ("price/src/lib.rs", returns),
+        ("stock/Cargo.toml", &manifest("stock")),
+        (
+            "stock/src/lib.rs",
+            "#![deny(clippy::needless_return)]\npub mod shelf;\npub fn double(x: i32) -> i32 {\n    return x * 2;\n}\n",
+        ),
+        ("stock/src/shelf.rs", "pub const SIZE: usize = 4;\n"),
+    ]);
+    let not_checked = "clippy could not lint price/Cargo.toml: cargo clippy failed in";
+
+    let (code, stdout, stderr) = lint(&root, &["price/src/lib.rs"], &[]);
+    assert_eq!(code, Some(2), "{stdout}{stderr}");
+    assert!(stderr.contains(not_checked), "{stdout}{stderr}");
+
+    let (code, stdout, stderr) = lint(&root, &["cart/src/lib.rs"], &[]);
+    assert_eq!(code, Some(0), "{stdout}{stderr}");
+    assert!(stdout.contains("clippy/needless_return"), "{stdout}");
+    assert!(!stderr.contains("could not lint"), "{stdout}{stderr}");
+
+    let (code, stdout, stderr) = lint(&root, &["stock/src/shelf.rs"], &[]);
+    assert_eq!(code, Some(0), "{stdout}{stderr}");
+    assert!(!stderr.contains("could not lint"), "{stdout}{stderr}");
+
+    let (code, stdout, stderr) = lint(&root, &["--output-format", "json"], &[]);
+    assert_eq!(code, Some(1), "{stdout}{stderr}");
+    assert!(stdout.contains("\"complete\": false"), "{stdout}");
+    assert!(stdout.contains(not_checked), "{stdout}");
+    assert!(!stdout.contains("could not lint cart"), "{stdout}");
+    assert!(!stdout.contains("could not lint stock"), "{stdout}");
+}

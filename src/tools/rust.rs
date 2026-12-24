@@ -7,8 +7,9 @@ use anyhow::{Context as _, Result, bail};
 use ignore::gitignore::GitignoreBuilder;
 use serde::Deserialize;
 
-use super::Found;
+use super::lint_cache::Linted;
 use super::tool_key::Key;
+use super::{FileFailure, Found, Linter};
 use crate::diagnostic::Severity;
 
 pub(crate) fn is_rust(name: &str) -> bool {
@@ -349,11 +350,11 @@ fn drops_a_comment(before: &str, after: &str) -> bool {
     comments(after) < comments(before) && letters(after) < letters(before)
 }
 
-fn workspaces(files: &[PathBuf]) -> BTreeSet<PathBuf> {
-    files
-        .iter()
-        .filter_map(|file| manifest(file))
-        .filter_map(|manifest| {
+fn workspaces(files: &[PathBuf]) -> BTreeMap<PathBuf, BTreeSet<PathBuf>> {
+    let manifests: BTreeSet<PathBuf> = files.iter().filter_map(|file| manifest(file)).collect();
+    let mut workspaces: BTreeMap<PathBuf, BTreeSet<PathBuf>> = BTreeMap::new();
+    for manifest in manifests {
+        let workspace = || {
             let output = Command::new(program("RASP_CARGO", "cargo")?)
                 .args(["locate-project", "--workspace", "--message-format=plain"])
                 .arg("--manifest-path")
@@ -362,8 +363,12 @@ fn workspaces(files: &[PathBuf]) -> BTreeSet<PathBuf> {
                 .ok()?;
             let path = String::from_utf8(output.stdout).ok()?;
             Some(PathBuf::from(path.trim()).parent()?.to_path_buf())
-        })
-        .collect()
+        };
+        if let Some(workspace) = workspace() {
+            _ = workspaces.entry(workspace).or_default().insert(manifest);
+        }
+    }
+    workspaces
 }
 
 #[derive(Deserialize)]
@@ -372,6 +377,29 @@ struct Event {
     #[serde(default)]
     package_id: String,
     message: Option<Message>,
+    manifest_path: Option<PathBuf>,
+    target: Option<Target>,
+}
+
+#[derive(Deserialize)]
+struct Target {
+    kind: Vec<String>,
+}
+
+#[derive(Default)]
+struct Checked {
+    found: Vec<Found>,
+    packages: BTreeSet<PathBuf>,
+    failure: Option<anyhow::Error>,
+}
+
+impl Checked {
+    fn or_failure(self) -> Result<Self> {
+        match self.failure {
+            Some(error) if self.found.is_empty() => Err(error),
+            _ => Ok(self),
+        }
+    }
 }
 
 #[derive(Deserialize)]
@@ -493,13 +521,33 @@ fn compile_error(code: &str) -> bool {
         .is_some_and(|number| number.bytes().all(|byte| byte.is_ascii_digit()))
 }
 
+fn finding(path: String, code: &str, message: &Message, span: &Span) -> Found {
+    Found {
+        rule: code
+            .strip_prefix("clippy::")
+            .map_or_else(|| format!("rustc/{code}"), |lint| format!("clippy/{lint}")),
+        severity: if message.level == "error" {
+            Severity::Error
+        } else {
+            Severity::Warn
+        },
+        path,
+        line: span.line_start,
+        column: span.column_start,
+        end_line: span.line_end,
+        end_column: span.column_end,
+        message: message.text.clone(),
+        fixes: Vec::new(),
+    }
+}
+
 fn clippy(
     cargo: &Path,
     root: &Path,
     workspace: &Path,
     online: bool,
     fixes: &mut Fixes,
-) -> Result<Vec<Found>> {
+) -> Result<Checked> {
     let lock = workspace.join("Cargo.lock");
     let had_lock = lock.is_file();
     let locked = had_lock && !ignored(root, &lock);
@@ -532,17 +580,34 @@ fn clippy(
         && !output.status.success()
         && lockfile_refused(&String::from_utf8_lossy(&output.stderr))
     {
-        return Ok(vec![stale_lockfile(root, &lock)]);
+        return Ok(Checked {
+            found: vec![stale_lockfile(root, &lock)],
+            ..Checked::default()
+        });
     }
     let mut found = Vec::new();
+    let mut packages = BTreeSet::new();
+    let mut refused = BTreeSet::new();
+    let mut broken = BTreeSet::new();
     let mut seen = BTreeSet::new();
     for line in String::from_utf8_lossy(&output.stdout).lines() {
         let Ok(Event {
             reason,
             package_id,
-            message: Some(message),
+            message,
+            manifest_path,
+            target,
         }) = serde_json::from_str::<Event>(line)
         else {
+            continue;
+        };
+        let manifest = manifest_path.and_then(|path| dunce::canonicalize(path).ok());
+        if reason == "compiler-artifact"
+            && target.is_none_or(|target| target.kind != ["custom-build"])
+        {
+            packages.extend(manifest.clone());
+        }
+        let Some(message) = message else {
             continue;
         };
         if reason != "compiler-message" || !matches!(message.level.as_str(), "error" | "warning") {
@@ -559,8 +624,13 @@ fn clippy(
             .code
             .as_ref()
             .map_or("rustc", |code| code.code.as_str());
-        if message.level == "error" && (code == "rustc" || compile_error(code)) {
-            _ = fixes.broken.insert((package_id.clone(), path.clone()));
+        if message.level == "error" {
+            if code == "rustc" || compile_error(code) {
+                _ = fixes.broken.insert((package_id.clone(), path.clone()));
+                broken.extend(manifest);
+            } else {
+                refused.extend(manifest);
+            }
         }
         if let Ok(Suggested { message }) = serde_json::from_str(line)
             && let Some(suggestion) = rustfix::collect_suggestions(
@@ -571,34 +641,22 @@ fn clippy(
         {
             fixes.suggestions.push((package_id, suggestion));
         }
-        let rule = code
-            .strip_prefix("clippy::")
-            .map_or_else(|| format!("rustc/{code}"), |lint| format!("clippy/{lint}"));
-        found.push(Found {
-            rule,
-            severity: if message.level == "error" {
-                Severity::Error
-            } else {
-                Severity::Warn
-            },
-            path,
-            line: span.line_start,
-            column: span.column_start,
-            end_line: span.line_end,
-            end_column: span.column_end,
-            message: message.text.clone(),
-            fixes: Vec::new(),
-        });
+        found.push(finding(path, code, &message, span));
     }
-    if !output.status.success() && found.is_empty() {
+    packages.extend(&refused - &broken);
+    let failure = (!output.status.success()).then(|| {
         let failed = format!(
             "cargo clippy failed in {}: {}",
             workspace.display(),
             super::reason(&output)
         );
-        return Err(super::could_not_build(&output, failed));
-    }
-    Ok(found)
+        super::could_not_build(&output, failed)
+    });
+    Ok(Checked {
+        found,
+        packages,
+        failure,
+    })
 }
 
 pub(crate) fn available() -> bool {
@@ -618,16 +676,16 @@ pub(crate) fn fix(root: &Path, files: &[PathBuf], online: bool) -> Result<usize>
         .map(|file| crate::engine::relative(root, file))
         .collect();
     let mut fixed = BTreeSet::new();
-    for workspace in workspaces(files) {
+    for workspace in workspaces(files).into_keys() {
         let mut offered = Fixes::default();
-        drop(clippy(&cargo, root, &workspace, online, &mut offered)?);
+        drop(clippy(&cargo, root, &workspace, online, &mut offered)?.or_failure()?);
         let known = offered.broken.clone();
         for _ in 0..FIX_PASSES {
             let mut edits = apply(root, &workspace, &wanted, offered)?;
             offered = Fixes::default();
             while !edits.is_empty() {
                 offered = Fixes::default();
-                drop(clippy(&cargo, root, &workspace, online, &mut offered)?);
+                drop(clippy(&cargo, root, &workspace, online, &mut offered)?.or_failure()?);
                 let new = &offered.broken - &known;
                 if new.is_empty() {
                     break;
@@ -705,23 +763,66 @@ fn apply(root: &Path, workspace: &Path, wanted: &BTreeSet<String>, fixes: Fixes)
     Ok(edits)
 }
 
-pub(crate) fn lint(root: &Path, files: &[PathBuf], online: bool) -> Result<Vec<Found>> {
+fn is_package(manifest: &Path) -> bool {
+    std::fs::read_to_string(manifest)
+        .ok()
+        .and_then(|text| text.parse::<toml::Table>().ok())
+        .is_some_and(|table| table.contains_key("package"))
+}
+
+fn unchecked(root: &Path, members: BTreeSet<PathBuf>, checked: &Checked) -> BTreeSet<PathBuf> {
+    let explained: BTreeSet<PathBuf> = checked
+        .found
+        .iter()
+        .filter(|item| item.severity == Severity::Error)
+        .filter_map(|item| manifest(&root.join(&item.path)))
+        .collect();
+    members
+        .into_iter()
+        .filter(|manifest| {
+            !explained.contains(manifest)
+                && !dunce::canonicalize(manifest)
+                    .is_ok_and(|manifest| checked.packages.contains(&manifest))
+                && is_package(manifest)
+        })
+        .collect()
+}
+
+pub(crate) fn lint(root: &Path, files: &[PathBuf], online: bool) -> Result<Linted> {
     let Some(cargo) = program("RASP_CARGO", "cargo") else {
-        return Ok(Vec::new());
+        return Ok(Linted::default());
     };
     let wanted: BTreeSet<String> = files
         .iter()
         .map(|file| crate::engine::relative(root, file))
         .collect();
-    let mut found = Vec::new();
-    for workspace in workspaces(files) {
-        found.extend(
-            clippy(&cargo, root, &workspace, online, &mut Fixes::default())?
+    let mut linted = Linted::default();
+    for (workspace, members) in workspaces(files) {
+        let mut checked = clippy(&cargo, root, &workspace, online, &mut Fixes::default())?;
+        checked
+            .found
+            .retain(|item| item.rule == "cargo/lockfile" || wanted.contains(&item.path));
+        let Some(error) = checked.failure.take() else {
+            linted.found.extend(checked.found);
+            continue;
+        };
+        if checked.found.is_empty() && checked.packages.is_empty() {
+            return Err(error);
+        }
+        let excused = error.is::<super::NotBuilt>();
+        linted.failed.extend(
+            unchecked(root, members, &checked)
                 .into_iter()
-                .filter(|item| item.rule == "cargo/lockfile" || wanted.contains(&item.path)),
+                .map(|manifest| FileFailure {
+                    tool: Linter::Clippy.tool(),
+                    path: crate::engine::relative(root, &manifest),
+                    reason: error.to_string(),
+                    excused,
+                }),
         );
+        linted.found.extend(checked.found);
     }
-    Ok(found)
+    Ok(linted)
 }
 
 #[cfg(test)]
