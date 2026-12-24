@@ -946,15 +946,16 @@ fn pmd(root: &Path, sources: &[String], ruleset: &str) -> Result<Vec<Found>> {
         }
         bail!("pmd failed: {}", super::reason(&output));
     };
-    if report.processing_errors.is_empty()
-        && let Some(crashed) = crash(&output, true)
-    {
-        return Err(crashed.into());
-    }
-    let mut found = Vec::new();
     if let Some(error) = report.configuration_errors.first() {
         bail!("pmd configuration error: {}", error.message);
     }
+    if !matches!(output.status.code(), Some(0 | 4 | 5)) {
+        let crashed = crash(&output, false);
+        return Err(crashed
+            .unwrap_or_else(|| Crashed(super::reason(&output)))
+            .into());
+    }
+    let mut found = Vec::new();
     for file in report.files {
         let path = crate::engine::relative(root, &root.join(&file.filename));
         for violation in file.violations {

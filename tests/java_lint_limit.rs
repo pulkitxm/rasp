@@ -8,6 +8,24 @@ use std::time::{Duration, Instant};
 const JAVA: &str = r#"#!/bin/sh
 case "$*" in *-version*) exit 0 ;; esac
 echo "$*" >> "$LOG"
+case "$*" in *PmdCli*)
+  code=0
+  bad=
+  case "$*" in *Bad.java*)
+    code=5
+    bad='{"filename": "Bad.java", "message": "ParseException"}' ;;
+  esac
+  case "$*" in *Quoted.java*)
+    code=5
+    bad='{"filename": "Quoted.java", "message": "PmdXPathException"}'
+    echo 'class Quoted { void run() throws java.lang.OutOfMemoryError {} }' >&2 ;;
+  esac
+  case "$*" in *Worker.java*)
+    code=1
+    echo 'Exception in thread "main" java.lang.NoClassDefFoundError: a/B' >&2 ;;
+  esac
+  echo "{\"files\": [], \"processingErrors\": [$bad]}"; exit "$code" ;;
+esac
 case "$*" in *Broken.java*) touch "$LOG.broken" ;; esac
 if [ -e "$LOG.broken" ]; then
   echo 'Exception in thread "main" java.lang.NoClassDefFoundError: a/B' >&2; exit 1
@@ -54,9 +72,13 @@ fn fake_java(dir: &Path) -> PathBuf {
 }
 
 fn lint(files: &[(&str, &str)]) -> (serde_json::Value, String) {
+    lint_with("[limits]\ntimeout = 1\n", files)
+}
+
+fn lint_with(config: &str, files: &[(&str, &str)]) -> (serde_json::Value, String) {
     let dir = tempfile::tempdir().unwrap();
     std::fs::create_dir_all(dir.path().join(".git")).unwrap();
-    std::fs::write(dir.path().join("rasp.toml"), "[limits]\ntimeout = 1\n").unwrap();
+    std::fs::write(dir.path().join("rasp.toml"), config).unwrap();
     for (rel, text) in files {
         std::fs::write(dir.path().join(rel), text).unwrap();
     }
@@ -68,6 +90,7 @@ fn lint(files: &[(&str, &str)]) -> (serde_json::Value, String) {
         .current_dir(dir.path())
         .env("RASP_JAVA", fake_java(tools.path()))
         .env("RASP_CHECKSTYLE", tools.path().join("java"))
+        .env("RASP_PMD", tools.path().join("java"))
         .env("RASP_CACHE_DIR", tools.path().join("cache"))
         .env("LOG", &log)
         .env_remove("GITHUB_ACTIONS")
@@ -192,6 +215,40 @@ fn an_exception_beside_a_finished_audit_costs_no_finding() {
         ("Agent.java", "class Agent {}\n"),
     ]);
     assert_eq!(linted(&value), ["A.java", "Agent.java"], "{value}");
+    assert_eq!(value["summary"]["complete"], true, "{value}");
+    assert_eq!(runs.lines().count(), 1, "{runs}");
+}
+
+#[test]
+fn a_file_that_ends_pmd_is_not_called_clean() {
+    let (value, _) = lint_with(
+        "[lint.java]\nengine = \"pmd\"\n",
+        &[
+            ("A.java", "class A {}\n"),
+            ("Bad.java", "class {}\n"),
+            ("Worker.java", "class Worker {}\n"),
+        ],
+    );
+    assert_eq!(linted(&value), ["Bad.java"], "{value}");
+    assert_eq!(value["summary"]["complete"], false, "{value}");
+    assert_eq!(value["failed"].as_array().unwrap().len(), 1, "{value}");
+    let failed = value["failed"][0]["message"].as_str().unwrap();
+    assert!(
+        failed.starts_with("pmd could not lint Worker.java: java crashed:"),
+        "{value}"
+    );
+}
+
+#[test]
+fn source_text_that_pmd_prints_with_an_error_is_no_crash() {
+    let (value, runs) = lint_with(
+        "[lint.java]\nengine = \"pmd\"\n",
+        &[
+            ("A.java", "class A {}\n"),
+            ("Quoted.java", "class Quoted {}\n"),
+        ],
+    );
+    assert_eq!(linted(&value), ["Quoted.java"], "{value}");
     assert_eq!(value["summary"]["complete"], true, "{value}");
     assert_eq!(runs.lines().count(), 1, "{runs}");
 }
