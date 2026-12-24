@@ -1,9 +1,9 @@
 #![cfg(feature = "js")]
 
-#[path = "support/prettier_options.rs"]
-mod prettier_options;
+#[path = "support/prettier.rs"]
+mod prettier;
 
-use prettier_options::assert_matches_prettier;
+use prettier::assert_matches_prettier;
 
 const SOURCE: &str = "type A = // c
  /* d
