@@ -396,7 +396,15 @@ fn require_pragma_reads_both_comment_styles() {
         );
     }
     for text in ["*  a\n", "{/* format */}\n\n*  a\n"] {
-        assert_eq!(formatted_with(config, text), text);
+        let dir = project(&[(".prettierrc", config), ("page.mdx", text)]);
+        let output = rasp(dir.path(), &["page.mdx"]);
+        assert_eq!(output.status.code(), Some(0), "{}", both(&output));
+        let reason = "warning: page.mdx has no `@format` comment, which `requirePragma` asks for";
+        assert!(both(&output).contains(reason), "{}", both(&output));
+        assert_eq!(
+            std::fs::read_to_string(dir.path().join("page.mdx")).unwrap(),
+            text
+        );
     }
 }
 

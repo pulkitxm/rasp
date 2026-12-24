@@ -311,11 +311,11 @@ const guide: CommandGuide = {
               ],
               [
                 "`1`",
-                "At least one linter found an error, oxlint found more warnings than `--max-warnings` allows, or a SQL file could not be checked.",
+                "At least one linter found an error, oxlint found more warnings than `--max-warnings` allows.",
               ],
               [
                 "`2`",
-                "A usage error, a file or folder rasp could not read, a managed tool that could not be installed, a config that could not be loaded, or a tool that ran and failed, for example `cargo clippy` when a build script fails. rasp names the tool and its first error line, and still prints the findings of the other tools. With `--fix` the other tools still fix their files. A missing Java, Dart SDK, RuboCop or `cargo`, a missing clippy component, and Go modules or crates that are not downloaded yet, only skip those files: rasp warns, counts them and leaves the exit code to the other files. Without `go`, rasp runs the checks of go vet that need no types and says so in a warning.",
+                "A usage error, a file or folder rasp could not read, a SQL file that sqruff cannot parse, a managed tool that could not be installed, a config that could not be loaded, or a tool that ran and failed, for example `cargo clippy` when a build script fails. rasp names the tool and its first error line, and still prints the findings of the other tools. With `--fix` the other tools still fix their files. A missing Java, Dart SDK, RuboCop or `cargo`, a missing clippy component, and Go modules or crates that are not downloaded yet, only skip those files: rasp warns, counts them and leaves the exit code to the other files. Without `go`, rasp runs the checks of go vet that need no types and says so in a warning.",
               ],
             ],
           },
