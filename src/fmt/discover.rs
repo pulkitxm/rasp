@@ -721,7 +721,10 @@ impl Resolver {
 }
 
 fn ignores(ignore: &Gitignore, path: &Path) -> bool {
-    let Ok(rel) = path.strip_prefix(ignore.path()) else {
+    let inside = path
+        .strip_prefix(ignore.path())
+        .or_else(|_| dunce::simplified(path).strip_prefix(dunce::simplified(ignore.path())));
+    let Ok(rel) = inside else {
         return false;
     };
     let mut current = ignore.path().to_path_buf();
