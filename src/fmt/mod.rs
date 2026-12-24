@@ -1274,13 +1274,14 @@ fn format_batch(
                 },
             )
             .collect();
-        active = Vec::new();
+        let mut open = Vec::new();
         for file in stepped {
             match file {
-                Ok(file) => active.push(file),
+                Ok(file) => open.push(file),
                 Err(outcome) => outcomes.push((outcome, None)),
             }
         }
+        active = open;
     }
     outcomes
 }
