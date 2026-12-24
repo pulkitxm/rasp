@@ -708,6 +708,42 @@ fn a_helper_works_with_the_threads_it_can_start() {
 
 #[cfg(target_os = "linux")]
 #[test]
+fn a_helper_that_cannot_work_does_not_say_that_it_is_ready() {
+    let dir = project(&[]);
+    let question =
+        "{\"id\":1,\"request\":{\"work\":\"Warm\",\"path\":{\"Text\":\"a.sql\"},\"text\":\"\"}}\n";
+    let mut outcomes = std::collections::BTreeSet::new();
+    for megabytes in (0..3000).step_by(40) {
+        let limited = format!("ulimit -v {}; exec \"$0\" --sql-helper", megabytes << 10);
+        let mut child = Command::new("sh")
+            .current_dir(dir.path())
+            .args(["-c", &limited, env!("CARGO_BIN_EXE_rasp")])
+            .env("RAYON_NUM_THREADS", "1")
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null())
+            .spawn()
+            .unwrap();
+        let mut lines = std::io::BufReader::new(child.stdout.take().unwrap()).lines();
+        let ready = lines.next().is_some_and(|line| line.is_ok());
+        let mut stdin = child.stdin.take().unwrap();
+        drop(stdin.write_all(question.as_bytes()));
+        if ready {
+            let answer = lines.next().unwrap().unwrap();
+            assert!(answer.contains("Told"), "{megabytes}: {answer}");
+        }
+        drop(stdin);
+        _ = child.wait().unwrap();
+        _ = outcomes.insert(ready);
+        if ready {
+            break;
+        }
+    }
+    assert_eq!(outcomes.into_iter().collect::<Vec<_>>(), [false, true]);
+}
+
+#[cfg(target_os = "linux")]
+#[test]
 fn a_crash_of_a_file_whose_name_is_no_unicode_costs_one_file() {
     use std::os::unix::ffi::OsStrExt as _;
 
