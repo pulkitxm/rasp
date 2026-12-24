@@ -1,0 +1,166 @@
+{
+ "category": "swift",
+ "language": "Swift",
+ "stars": 8704,
+ "url": "https://github.com/kean/Nuke",
+ "commit": "c240552c973374c25dc32dd4b8a426754449b5d3",
+ "group": 1,
+ "name": "kean/Nuke",
+ "rasp": "rasp 0.1.6",
+ "inventory": {
+  "configs": {
+   "swiftlint": [
+    ".swiftlint.yml"
+   ]
+  },
+  "hook_managers": [],
+  "dev_tools": {
+   "js": [],
+   "py": []
+  },
+  "ci": {
+   "workflows": 1,
+   "jobs": 2,
+   "steps": 6,
+   "quality_steps": 1,
+   "setup_steps": 0,
+   "install_steps": 0,
+   "tools": {
+    "swiftlint": 1
+   }
+  }
+ },
+ "findings": {
+  "check": {
+   "no-em-dash": 95,
+   "trailing-whitespace": 12,
+   "invisible-unicode": 6,
+   "final-newline": 2
+  },
+  "lint": {
+   "shellcheck/SC2035": 4,
+   "shellcheck/SC2164": 4,
+   "shellcheck/SC2329": 3,
+   "links/missing-file": 2,
+   "shellcheck/SC2086": 2,
+   "actionlint/runner-label": 1,
+   "shellcheck/SC2103": 1,
+   "shellcheck/SC2148": 1,
+   "shellcheck/SC2337": 1
+  },
+  "deadcode": null,
+  "fmt": {
+   "files": 428,
+   "rewritten": 420
+  }
+ },
+ "stability": {
+  "orphans_tracked": false,
+  "timeout_s": 600,
+  "budget_s": 2700,
+  "commands": {
+   "check": {
+    "exit": 1,
+    "seconds": 0.024,
+    "peak_rss_mb": 18.8,
+    "rss_source": "wait4",
+    "orphans": null
+   },
+   "fmt --check": {
+    "exit": 1,
+    "seconds": 20.843,
+    "peak_rss_mb": 51.3,
+    "rss_source": "wait4",
+    "orphans": null,
+    "deterministic": true
+   },
+   "fmt --check (second run)": {
+    "exit": 1,
+    "seconds": 21.279,
+    "peak_rss_mb": 52.2,
+    "rss_source": "wait4",
+    "orphans": null
+   },
+   "lint": {
+    "exit": 1,
+    "seconds": 0.915,
+    "peak_rss_mb": 116.9,
+    "rss_source": "wait4",
+    "orphans": null,
+    "deterministic": true
+   },
+   "lint (second run)": {
+    "exit": 1,
+    "seconds": 0.622,
+    "peak_rss_mb": 88.7,
+    "rss_source": "wait4",
+    "orphans": null
+   },
+   "spell": {
+    "exit": 1,
+    "seconds": 0.096,
+    "peak_rss_mb": 32.8,
+    "rss_source": "wait4",
+    "orphans": null
+   },
+   "deadcode": {
+    "exit": 0,
+    "seconds": 0.013,
+    "peak_rss_mb": 10.5,
+    "rss_source": "wait4",
+    "orphans": null
+   },
+   "grep": {
+    "exit": 1,
+    "seconds": 0.03,
+    "peak_rss_mb": 13.7,
+    "rss_source": "wait4",
+    "orphans": null
+   },
+   "files": {
+    "exit": 0,
+    "seconds": 0.02,
+    "peak_rss_mb": 13.1,
+    "rss_source": "wait4",
+    "orphans": null
+   },
+   "loc": {
+    "exit": 0,
+    "seconds": 0.028,
+    "peak_rss_mb": 20.0,
+    "rss_source": "wait4",
+    "orphans": null
+   },
+   "fmt": {
+    "exit": 0,
+    "seconds": 0.81,
+    "peak_rss_mb": 48.0,
+    "rss_source": "wait4",
+    "orphans": null
+   },
+   "fmt (second run)": {
+    "exit": 0,
+    "seconds": 0.145,
+    "peak_rss_mb": 45.0,
+    "rss_source": "wait4",
+    "orphans": null
+   },
+   "fmt --check (after fmt)": {
+    "exit": 0,
+    "seconds": 0.121,
+    "peak_rss_mb": 33.4,
+    "rss_source": "wait4",
+    "orphans": null
+   }
+  },
+  "idempotence": {
+   "files": 428,
+   "rewritten": 420,
+   "second_run_rewrote": [],
+   "check_after_fmt_exit": 0,
+   "idempotent": true
+  },
+  "parity": {}
+ },
+ "failures": []
+}
