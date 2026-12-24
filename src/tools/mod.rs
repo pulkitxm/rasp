@@ -1219,6 +1219,21 @@ pub(crate) fn walk(roots: &[PathBuf]) -> impl Iterator<Item = PathBuf> {
     })
 }
 
+pub(crate) fn walk_sources(roots: &[PathBuf]) -> impl Iterator<Item = PathBuf> {
+    paths(roots, |builder| {
+        _ = builder.hidden(false).filter_entry(|entry| {
+            entry.depth() == 0
+                || !entry.file_type().is_some_and(|kind| kind.is_dir())
+                || !is_hidden_exclude(entry)
+        });
+    })
+}
+
+pub(crate) fn is_hidden_exclude(folder: &ignore::DirEntry) -> bool {
+    folder.file_name().as_encoded_bytes().starts_with(b".")
+        && engine::is_excluded_dir(folder.path(), folder.path())
+}
+
 pub(crate) fn workflows(roots: &[PathBuf]) -> Vec<Walked> {
     paths(roots, |builder| {
         _ = builder

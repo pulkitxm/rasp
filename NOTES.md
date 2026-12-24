@@ -1,6 +1,6 @@
 # Notes on linting speed
 
-- One walk of the tree serves every part of `rasp lint`. The older walk, one for each kind of file, is still used when the single walk cannot tell which languages a plain walk would find, because a hidden file may be brought back by an ignore rule. A vendored folder that was left out is looked into on its own; one inside a hidden folder also brings back the older walk.
+- One walk of the tree serves every part of `rasp lint`. It also tells which languages the project holds, by the same rules as the walk of `tools::walk_sources`: code in a hidden folder counts, unless rasp always leaves that folder out. A vendored folder that was left out is looked into on its own.
 - The JSON that rasp reads back from oxlint is written by rasp's own renderer, because the one in `oxc_diagnostics` counts lines from the start of the file for every finding. `tests/lint_json_positions.rs` compares both.
 - Three oxlint rules build their default patterns on first use. Before, every start built them, also when no rule needed them.
 - `seize` is a direct dependency only to register its memory barrier while the process has one thread. Later the kernel has to wait for every thread, which costs milliseconds.

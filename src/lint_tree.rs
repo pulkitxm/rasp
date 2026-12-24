@@ -76,7 +76,7 @@ impl Languages {
 
     fn walk(targets: &[PathBuf]) -> Self {
         let mut found = Self::default();
-        for path in tools::paths(targets, |_| {}) {
+        for path in tools::walk_sources(targets) {
             found = found.with(Self::of(&path));
             if found.all() {
                 break;
@@ -90,7 +90,6 @@ impl Languages {
 pub(crate) struct Tree {
     files: Vec<Walked>,
     shown: Languages,
-    is_certain: bool,
 }
 
 enum What {
@@ -102,18 +101,19 @@ enum What {
 struct Seen {
     path: PathBuf,
     is_root: bool,
-    is_hidden: bool,
+    is_excluded: bool,
     what: What,
 }
 
 impl Seen {
     fn of(entry: &DirEntry) -> Self {
         let file_type = entry.file_type();
+        let is_folder = file_type.is_some_and(|kind| kind.is_dir());
         Self {
             path: entry.path().to_path_buf(),
             is_root: entry.depth() == 0,
-            is_hidden: entry.depth() > 0 && is_hidden(entry),
-            what: if file_type.is_some_and(|kind| kind.is_dir()) {
+            is_excluded: entry.depth() > 0 && is_folder && tools::is_hidden_exclude(entry),
+            what: if is_folder {
                 What::Folder
             } else if file_type.is_some_and(engine::is_regular_file) {
                 What::File(Kind::File)
@@ -163,31 +163,9 @@ impl Entered {
     }
 }
 
-#[cfg(windows)]
-fn is_hidden(entry: &DirEntry) -> bool {
-    use std::os::windows::fs::MetadataExt as _;
-    const HIDDEN: u32 = 2;
-    starts_with_dot(entry)
-        || entry
-            .metadata()
-            .is_ok_and(|meta| meta.file_attributes() & HIDDEN != 0)
-}
-
-#[cfg(not(windows))]
-fn is_hidden(entry: &DirEntry) -> bool {
-    starts_with_dot(entry)
-}
-
-fn starts_with_dot(entry: &DirEntry) -> bool {
-    entry.file_name().as_encoded_bytes().starts_with(b".")
-}
-
 impl Tree {
     fn walk(targets: &[PathBuf], vendored: bool) -> Self {
-        let mut tree = Self {
-            is_certain: true,
-            ..Self::default()
-        };
+        let mut tree = Self::default();
         let mut dirs = Vec::new();
         for path in targets {
             let Ok(found) = path.symlink_metadata() else {
@@ -258,7 +236,7 @@ impl Tree {
     fn keep(&mut self, seen: Vec<Result<Seen, ignore::Error>>) {
         let mut errors = Vec::new();
         let mut roots = HashSet::new();
-        let mut hidden = HashSet::new();
+        let mut excluded = HashSet::new();
         let mut code = Vec::new();
         let mut left_out = Vec::new();
         for entry in seen {
@@ -272,8 +250,8 @@ impl Tree {
             if entry.is_root {
                 _ = roots.insert(entry.path.clone());
             }
-            if entry.is_hidden {
-                _ = hidden.insert(entry.path.clone());
+            if entry.is_excluded {
+                _ = excluded.insert(entry.path.clone());
             }
             let languages = Languages::of(&entry.path);
             if languages.any() {
@@ -292,19 +270,14 @@ impl Tree {
         for (_, error) in &errors {
             skipped::walk_error(error);
         }
-        let mut all = self.shown;
         for (path, languages) in code {
-            all = all.with(languages);
-            if self.shown.with(languages) != self.shown && is_shown(&path, &roots, &hidden) {
+            if self.shown.with(languages) != self.shown && is_shown(&path, &roots, &excluded) {
                 self.shown = self.shown.with(languages);
             }
         }
-        self.is_certain &= all == self.shown;
-        if self.is_certain && !self.shown.all() {
-            self.is_certain = left_out.iter().all(|path| is_shown(path, &roots, &hidden));
-            if self.is_certain && !left_out.is_empty() {
-                self.shown = self.shown.with(Languages::walk(&left_out));
-            }
+        left_out.retain(|path| is_shown(path, &roots, &excluded));
+        if !self.shown.all() && !left_out.is_empty() {
+            self.shown = self.shown.with(Languages::walk(&left_out));
         }
     }
 
@@ -313,22 +286,16 @@ impl Tree {
     }
 }
 
-fn is_shown(path: &Path, roots: &HashSet<PathBuf>, hidden: &HashSet<PathBuf>) -> bool {
+fn is_shown(path: &Path, roots: &HashSet<PathBuf>, excluded: &HashSet<PathBuf>) -> bool {
     path.ancestors()
         .take_while(|at| !roots.contains(*at))
-        .all(|at| !hidden.contains(at))
+        .all(|at| !excluded.contains(at))
 }
 
 #[derive(Debug, Clone, Default)]
 pub(crate) struct Trees {
     vendored: bool,
-    known: Arc<Mutex<HashMap<Vec<PathBuf>, Known>>>,
-}
-
-#[derive(Debug, Clone)]
-struct Known {
-    tree: Arc<Tree>,
-    languages: Option<Languages>,
+    known: Arc<Mutex<HashMap<Vec<PathBuf>, Arc<Tree>>>>,
 }
 
 impl Trees {
@@ -339,38 +306,18 @@ impl Trees {
         }
     }
 
-    fn known(&self, targets: &[PathBuf]) -> Known {
+    pub(crate) fn tree(&self, targets: &[PathBuf]) -> Arc<Tree> {
         let mut known = self.known.lock().unwrap_or_else(PoisonError::into_inner);
         if let Some(found) = known.get(targets) {
-            return found.clone();
+            return Arc::clone(found);
         }
-        let tree = Tree::walk(targets, self.vendored);
-        let found = Known {
-            languages: (tree.is_certain || tree.shown.all()).then_some(tree.shown),
-            tree: Arc::new(tree),
-        };
-        drop(known.insert(targets.to_vec(), found.clone()));
-        found
-    }
-
-    pub(crate) fn tree(&self, targets: &[PathBuf]) -> Arc<Tree> {
-        self.known(targets).tree
+        let tree = Arc::new(Tree::walk(targets, self.vendored));
+        drop(known.insert(targets.to_vec(), Arc::clone(&tree)));
+        tree
     }
 
     pub(crate) fn languages(&self, targets: &[PathBuf]) -> Languages {
-        if let Some(languages) = self.known(targets).languages {
-            return languages;
-        }
-        let languages = Languages::walk(targets);
-        if let Some(found) = self
-            .known
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .get_mut(targets)
-        {
-            found.languages = Some(languages);
-        }
-        languages
+        self.tree(targets).shown
     }
 }
 
@@ -411,7 +358,7 @@ mod tests {
     }
 
     fn assert_same(targets: &[PathBuf]) {
-        let shown = tools::paths(targets, |_| {})
+        let shown = tools::walk_sources(targets)
             .map(|path| Languages::of(&path))
             .fold(Languages::default(), Languages::with);
         for vendored in [false, true] {
@@ -439,7 +386,7 @@ mod tests {
 
     #[test]
     fn one_walk_finds_what_a_walk_of_each_kind_finds() {
-        let trees: [&[(&str, &str)]; 17] = [
+        let trees: [&[(&str, &str)]; 21] = [
             &[],
             &[("a.ts", ""), ("b/c.ts", ""), ("b/d.sh", "")],
             &[("a.ts", ""), ("b/c.py", "")],
@@ -475,6 +422,15 @@ mod tests {
                 ("b.ts", ""),
                 (".gitignore", "!.c\n"),
             ],
+            &[
+                (".venv/pyvenv.cfg", ""),
+                (".venv/bin/activate", ""),
+                (".venv/lib/a.py", ""),
+                ("b.ts", ""),
+            ],
+            &[(".mypy_cache/a.py", ""), (".tools/b.js", "")],
+            &[("a/.venv/vendor/b.py", ""), ("c.js", "")],
+            &[(".tools/node_modules/a.js", ""), ("b.py", "")],
             &[("next.js/readme.md", ""), ("m.py/readme.md", "")],
             &[("a \u{e9}/b c.ts", ""), ("a \u{e9}/.x/b c.py", "")],
         ];
