@@ -5,6 +5,7 @@ use std::sync::{LazyLock, Mutex, PoisonError};
 
 use anyhow::{Context as _, Result, bail};
 use ignore::gitignore::GitignoreBuilder;
+use rayon::prelude::*;
 use serde::Deserialize;
 
 use super::Found;
@@ -349,20 +350,27 @@ fn drops_a_comment(before: &str, after: &str) -> bool {
     comments(after) < comments(before) && letters(after) < letters(before)
 }
 
+fn workspace(manifest: &Path) -> Option<PathBuf> {
+    let output = Command::new(program("RASP_CARGO", "cargo")?)
+        .args(["locate-project", "--workspace", "--message-format=plain"])
+        .arg("--manifest-path")
+        .arg(manifest)
+        .output()
+        .ok()?;
+    let path = String::from_utf8(output.stdout).ok()?;
+    Some(PathBuf::from(path.trim()).parent()?.to_path_buf())
+}
+
 fn workspaces(files: &[PathBuf]) -> BTreeSet<PathBuf> {
-    files
-        .iter()
-        .filter_map(|file| manifest(file))
-        .filter_map(|manifest| {
-            let output = Command::new(program("RASP_CARGO", "cargo")?)
-                .args(["locate-project", "--workspace", "--message-format=plain"])
-                .arg("--manifest-path")
-                .arg(&manifest)
-                .output()
-                .ok()?;
-            let path = String::from_utf8(output.stdout).ok()?;
-            Some(PathBuf::from(path.trim()).parent()?.to_path_buf())
-        })
+    let manifests: BTreeSet<PathBuf> = files.iter().filter_map(|file| manifest(file)).collect();
+    let manifests: Vec<PathBuf> = manifests.into_iter().collect();
+    let (first, rest) = manifests.split_at(manifests.len().min(1));
+    let mut found: Vec<Option<PathBuf>> = first.iter().map(|path| workspace(path)).collect();
+    found.par_extend(rest.par_iter().map(|path| workspace(path)));
+    found
+        .into_iter()
+        .zip(&manifests)
+        .filter_map(|(found, path)| found.or_else(|| workspace(path)))
         .collect()
 }
 
