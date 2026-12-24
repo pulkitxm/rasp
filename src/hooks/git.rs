@@ -5,7 +5,7 @@ use std::process::{Command, Output};
 
 use anyhow::{Context as _, Result, bail};
 
-fn git(dir: &Path) -> Command {
+pub(crate) fn git(dir: &Path) -> Command {
     let mut command = Command::new("git");
     _ = command.current_dir(dir).env("LC_ALL", "C");
     for name in ["GIT_DIR", "GIT_WORK_TREE"] {

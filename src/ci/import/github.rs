@@ -463,7 +463,14 @@ impl Reader<'_> {
             return self.composite(uses, step, label, scope, place, built);
         }
         if uses.starts_with("actions/upload-artifact@") {
-            self.artifact(with("path"), built);
+            let paths = with("path").unwrap_or_default();
+            let (outputs, loses) = super::outputs(self.root, paths.lines());
+            for output in outputs {
+                if !built.outputs.contains(&output) {
+                    built.outputs.push(output);
+                }
+            }
+            built.loses_outputs |= loses;
         }
         match actions::of(uses, &with) {
             Action::Skip => {}
@@ -492,32 +499,6 @@ impl Reader<'_> {
             ),
         }
         Ok(())
-    }
-
-    fn artifact(&self, path: Option<String>, built: &mut Built) {
-        for line in path.unwrap_or_default().lines().map(str::trim) {
-            let relative = line.trim_start_matches("./").trim_end_matches('/');
-            if relative.is_empty() || relative.starts_with('!') {
-                continue;
-            }
-            let base = relative.split('*').next().unwrap_or_default().trim_end_matches('/');
-            let is_ours = !base.is_empty()
-                && !base.starts_with(['/', '~', '$'])
-                && !base.contains("..")
-                && crate::hooks::git::succeeds(self.root, &["check-ignore", "-q", "--", base]);
-            if is_ours {
-                let pattern = if line.ends_with('/') {
-                    format!("{relative}/**")
-                } else {
-                    relative.to_owned()
-                };
-                if !built.outputs.contains(&pattern) {
-                    built.outputs.push(pattern);
-                }
-            } else {
-                built.loses_outputs = true;
-            }
-        }
     }
 
     fn composite(

@@ -19,6 +19,7 @@ mod audit;
 mod cache;
 mod canonical;
 mod child;
+mod ci;
 mod cli;
 mod comments;
 mod config;

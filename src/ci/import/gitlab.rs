@@ -1,0 +1,462 @@
+use std::collections::{BTreeMap, BTreeSet};
+use std::path::Path;
+
+use anyhow::Result;
+use serde_yaml_ng::{Mapping, Value as Yaml};
+
+use super::script::{self, Step, System};
+use super::{Found, Job, commands, slug, yaml};
+
+const FILE: &str = ".gitlab-ci.yml";
+const DEEPEST: usize = 11;
+const MOST_LEGS: usize = 8;
+
+const KEYWORDS: &[&str] = &[
+    "stages", "variables", "default", "include", "image", "services", "before_script", "after_script", "cache",
+    "workflow", "spec", "types",
+];
+
+const SECRETS: &[&str] = &["TOKEN", "SECRET", "PASSWORD", "PASSWD", "CREDENTIALS", "KEY"];
+
+pub(super) fn find(root: &Path) -> Result<Found> {
+    let mut found = Found::default();
+    let Some(text) = yaml::read(root, FILE)? else {
+        return Ok(found);
+    };
+    let mut config = yaml::parse(&text, FILE)?;
+    found.files.push(FILE.to_owned());
+    include(root, &mut config, &mut found, 0)?;
+    let reader = Reader {
+        root,
+        config: &config,
+    };
+    let stages = reader.stages();
+    let mut made: Vec<(usize, Option<Vec<String>>, bool, Job)> = Vec::new();
+    for (name, job) in yaml::entries(Some(&config)) {
+        if name.starts_with('.') || KEYWORDS.contains(&name.as_str()) || !job.is_mapping() {
+            continue;
+        }
+        let job = reader.extended(job, 0);
+        if let Some(why) = refused(&name, &job) {
+            found.leave_out(&name, "", why);
+            continue;
+        }
+        let stage = yaml::text(&job, "stage").unwrap_or_else(|| "test".to_owned());
+        let stage = stages.iter().position(|known| *known == stage).unwrap_or(stages.len());
+        let needs = job.get("needs").and_then(Yaml::as_sequence).map(|needs| {
+            needs
+                .iter()
+                .filter_map(|need| yaml::scalar(need).or_else(|| yaml::text(need, "job")))
+                .map(|need| format!("{FILE}#{need}"))
+                .collect()
+        });
+        let has_artifacts = job.get("artifacts").is_some_and(|artifacts| artifacts.get("paths").is_some());
+        for built in reader.legs(&name, &job, &mut found) {
+            made.push((stage, needs.clone(), has_artifacts, built));
+        }
+    }
+    let earlier: Vec<(usize, String)> = made
+        .iter()
+        .filter(|(_, _, has_artifacts, _)| *has_artifacts)
+        .map(|(stage, _, _, job)| (*stage, job.source.clone()))
+        .collect();
+    found.jobs = made
+        .into_iter()
+        .map(|(stage, needs, _, job)| Job {
+            needs: needs.unwrap_or_else(|| {
+                earlier
+                    .iter()
+                    .filter(|(other, _)| *other < stage)
+                    .map(|(_, source)| source.clone())
+                    .collect()
+            }),
+            ..job
+        })
+        .collect();
+    Ok(found)
+}
+
+fn include(root: &Path, config: &mut Yaml, found: &mut Found, depth: usize) -> Result<()> {
+    let listed = match config.get("include") {
+        Some(Yaml::Sequence(items)) => items.clone(),
+        Some(item) => vec![item.clone()],
+        None => return Ok(()),
+    };
+    for item in listed {
+        let local = yaml::scalar(&item)
+            .filter(|path| !path.contains("://"))
+            .or_else(|| yaml::text(&item, "local"));
+        let file = local.map(|path| path.trim_start_matches('/').to_owned());
+        let text = match &file {
+            Some(file) if depth < DEEPEST && !file.contains('*') && !file.contains("..") => {
+                yaml::read(root, file)?
+            }
+            _ => None,
+        };
+        let (Some(file), Some(text)) = (file, text) else {
+            let shown = ["template", "project", "remote", "component", "local"]
+                .iter()
+                .find_map(|key| yaml::text(&item, key))
+                .or_else(|| yaml::scalar(&item))
+                .unwrap_or_else(|| "another file".to_owned());
+            found.leave_out("include", shown, "is not a file of this project");
+            continue;
+        };
+        let mut other = yaml::parse(&text, &file)?;
+        include(root, &mut other, found, depth + 1)?;
+        merge(&mut other, config);
+        *config = other;
+    }
+    Ok(())
+}
+
+fn merge(base: &mut Yaml, over: &Yaml) {
+    if let (Some(base), Some(over)) = (base.as_mapping_mut(), over.as_mapping()) {
+        for (key, value) in over {
+            match base.get_mut(key) {
+                Some(old) if old.is_mapping() && value.is_mapping() => merge(old, value),
+                _ => drop(base.insert(key.clone(), value.clone())),
+            }
+        }
+    }
+}
+
+fn refused(name: &str, job: &Yaml) -> Option<String> {
+    if job.get("trigger").is_some() {
+        return Some("starts another pipeline".to_owned());
+    }
+    if let Some(environment) = job.get("environment") {
+        let place = yaml::scalar(environment)
+            .or_else(|| yaml::text(environment, "name"))
+            .unwrap_or_else(|| "an environment".to_owned());
+        return Some(format!("deploys to {place}"));
+    }
+    let is_deploy = name
+        .to_ascii_lowercase()
+        .split(|c: char| !c.is_ascii_alphanumeric())
+        .any(|word| matches!(word, "deploy" | "publish" | "deployment"));
+    if is_deploy || name == "pages" || job.get("release").is_some() || job.get("pages").is_some() {
+        return Some("publishes or deploys, going by its name".to_owned());
+    }
+    if yaml::text(job, "when").as_deref() == Some("manual") {
+        return Some("runs only when someone starts it".to_owned());
+    }
+    rules(job).or_else(|| only(job))
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Holds {
+    Yes,
+    No,
+    Unknown,
+}
+
+fn holds(condition: &str) -> Holds {
+    let other_events = ["schedule", "web", "api", "trigger", "pipeline", "chat"];
+    let names_other_event = other_events.iter().any(|event| {
+        condition.contains(&format!("\"{event}\"")) || condition.contains(&format!("'{event}'"))
+    });
+    let is_negated = condition.contains("!=") || condition.contains("== null");
+    if condition.contains("CI_COMMIT_TAG") || names_other_event {
+        return if is_negated { Holds::Yes } else { Holds::No };
+    }
+    let foreign = condition.split('$').skip(1).any(|rest| !rest.trim_start_matches('{').starts_with("CI_"));
+    if foreign { Holds::Unknown } else { Holds::Yes }
+}
+
+fn rules(job: &Yaml) -> Option<String> {
+    let rules = job.get("rules")?.as_sequence()?;
+    let mut unknown = None;
+    let mut manual = false;
+    for rule in rules {
+        let condition = yaml::text(rule, "if");
+        let when = yaml::text(rule, "when").unwrap_or_else(|| "on_success".to_owned());
+        match (condition.as_deref().map_or(Holds::Yes, holds), when.as_str()) {
+            (Holds::Yes, "never") if condition.is_none() => break,
+            (Holds::No, _) | (_, "never") => {}
+            (_, "manual") => manual = true,
+            (Holds::Yes, _) => return None,
+            (Holds::Unknown, _) => unknown = condition,
+        }
+    }
+    Some(match unknown {
+        Some(condition) => format!("runs only if `{condition}`"),
+        None if manual => "runs only when someone starts it".to_owned(),
+        None => "runs on tags, schedules or by hand, not on a push or a merge request".to_owned(),
+    })
+}
+
+fn only(job: &Yaml) -> Option<String> {
+    let only = job.get("only")?;
+    let refs = match only {
+        Yaml::Mapping(_) => yaml::strings(only.get("refs")),
+        other => yaml::strings(Some(other)),
+    };
+    let elsewhere = ["tags", "schedules", "web", "api", "triggers", "pipelines", "chat"];
+    (!refs.is_empty() && refs.iter().all(|name| elsewhere.contains(&name.as_str())))
+        .then(|| format!("runs only on {}", refs.join(", ")))
+}
+
+struct Reader<'a> {
+    root: &'a Path,
+    config: &'a Yaml,
+}
+
+impl Reader<'_> {
+    fn stages(&self) -> Vec<String> {
+        let mut stages = vec![".pre".to_owned()];
+        let named = yaml::strings(self.config.get("stages"));
+        if named.is_empty() {
+            stages.extend(["build", "test", "deploy"].map(str::to_owned));
+        } else {
+            stages.extend(named);
+        }
+        stages
+    }
+
+    fn extended(&self, job: &Yaml, depth: usize) -> Yaml {
+        let mut whole = Yaml::Mapping(Mapping::new());
+        if depth < DEEPEST {
+            for parent in yaml::strings(job.get("extends")) {
+                if let Some(parent) = self.config.get(parent.as_str()) {
+                    merge(&mut whole, &self.extended(parent, depth + 1));
+                }
+            }
+        }
+        merge(&mut whole, job);
+        whole
+    }
+
+    fn lines(&self, value: Option<&Yaml>, depth: usize) -> Vec<String> {
+        match value {
+            Some(Yaml::Sequence(items)) => items
+                .iter()
+                .flat_map(|item| self.lines(Some(item), depth))
+                .collect(),
+            Some(Yaml::Tagged(tagged)) if tagged.tag == "reference" && depth < DEEPEST => {
+                let mut target = Some(self.config);
+                for key in yaml::strings(Some(&tagged.value)) {
+                    target = target.and_then(|value| value.get(key.as_str()));
+                }
+                self.lines(target, depth + 1)
+            }
+            Some(other) => yaml::scalar(other).into_iter().collect(),
+            None => Vec::new(),
+        }
+    }
+
+    fn inherited<'a>(&'a self, job: &'a Yaml, key: &str) -> Option<&'a Yaml> {
+        job.get(key)
+            .or_else(|| self.config.get("default").and_then(|default| default.get(key)))
+            .or_else(|| self.config.get(key))
+    }
+
+    fn variables(&self, job: &Yaml, leg: &BTreeMap<String, String>) -> BTreeMap<String, String> {
+        let mut variables = BTreeMap::new();
+        for owner in [self.config, job] {
+            for (name, value) in yaml::entries(owner.get("variables")) {
+                if let Some(text) = yaml::scalar(value).or_else(|| yaml::text(value, "value")) {
+                    _ = variables.insert(name, text);
+                }
+            }
+        }
+        variables.extend(leg.clone());
+        variables.retain(|name, _| !name.starts_with("GIT_") && !name.starts_with("FF_") && !name.starts_with("DOCKER_"));
+        for _ in 0..DEEPEST {
+            let known = variables.clone();
+            for value in variables.values_mut() {
+                for (name, replacement) in &known {
+                    if script::mentions(value, name) && !script::mentions(replacement, name) {
+                        *value = value
+                            .replace(&format!("${{{name}}}"), replacement)
+                            .replace(&format!("${name}"), replacement);
+                    }
+                }
+            }
+        }
+        variables
+    }
+
+    fn legs(&self, name: &str, job: &Yaml, found: &mut Found) -> Vec<Job> {
+        let mut legs = vec![BTreeMap::new()];
+        if let Some(matrix) = job
+            .get("parallel")
+            .and_then(|parallel| parallel.get("matrix"))
+            .and_then(Yaml::as_sequence)
+        {
+            legs = matrix.iter().flat_map(crossed).collect();
+        }
+        if legs.len() > MOST_LEGS {
+            found.leave_out(
+                name,
+                "",
+                format!("{} of its {} matrix runs, only the first is imported", legs.len() - 1, legs.len()),
+            );
+            legs.truncate(1);
+        }
+        let services: Vec<String> = self
+            .inherited(job, "services")
+            .and_then(Yaml::as_sequence)
+            .into_iter()
+            .flatten()
+            .filter_map(|service| yaml::scalar(service).or_else(|| yaml::text(service, "name")))
+            .collect();
+        let image = self
+            .inherited(job, "image")
+            .and_then(|image| yaml::scalar(image).or_else(|| yaml::text(image, "name")));
+        if let Some(image) = image {
+            found.note(format!(
+                "{name} runs in the image {image} on hosted CI and directly on your machine here"
+            ));
+        }
+        let has_several = legs.len() > 1;
+        let mut jobs = Vec::new();
+        for leg in legs {
+            let Some(mut built) = self.job(name, job, &leg, found) else {
+                continue;
+            };
+            if has_several {
+                let suffix: Vec<&str> = leg.values().map(String::as_str).collect();
+                built.name = slug(&format!("{name}-{}", suffix.join("-")));
+            }
+            built.outside = outside(job, &services, &yaml::strings(self.inherited(job, "tags")));
+            jobs.push(built);
+        }
+        jobs
+    }
+
+    fn job(&self, name: &str, job: &Yaml, leg: &BTreeMap<String, String>, found: &mut Found) -> Option<Job> {
+        let variables = self.variables(job, leg);
+        let mut lines = self.lines(self.inherited(job, "before_script"), 0);
+        lines.extend(self.lines(job.get("script"), 0));
+        let mut env = BTreeMap::new();
+        let mut live = BTreeMap::new();
+        for (name, value) in variables {
+            if value.contains('$') {
+                _ = live.insert(name, lively(&value));
+            } else {
+                _ = env.insert(name, value);
+            }
+        }
+        let mut kept: Vec<String> = Vec::new();
+        for line in lines {
+            let step = Step {
+                env: live.clone(),
+                ..Step::plain(line.trim_end())
+            };
+            let why = commands::risk(&step.run)
+                .or_else(|| script::host_variable(&step).map(|name| format!("reads ${name}, which only the hosted runner sets")))
+                .or_else(|| {
+                    secret(&step.run, |name| env.contains_key(name) || live.contains_key(name))
+                        .map(|name| format!("needs the secret {name}"))
+                });
+            if let Some(why) = why {
+                found.leave_out(name, step.label(), why);
+            } else if !step.run.trim().is_empty() {
+                kept.push(step.run);
+            }
+        }
+        if !self.lines(self.inherited(job, "after_script"), 0).is_empty() {
+            found.leave_out(name, "after_script", "cleans up after the hosted run");
+        }
+        let (installs, step) = commands::split_installs(Step::plain(kept.join("\n")));
+        let Some(step) = step.filter(|step| !step.run.trim().is_empty()) else {
+            found.leave_out(name, "", "has no command to run on this machine");
+            return None;
+        };
+        let (outputs, loses_outputs) = self.artifacts(job);
+        Some(Job {
+            source: format!("{FILE}#{name}"),
+            name: slug(name),
+            installs,
+            steps: vec![Step {
+                name: Some(name.to_owned()),
+                pipefail: true,
+                env: live,
+                ..step
+            }],
+            env,
+            outputs,
+            uncached: loses_outputs,
+            ..Job::default()
+        })
+    }
+
+    fn artifacts(&self, job: &Yaml) -> (Vec<String>, bool) {
+        let paths = yaml::strings(job.get("artifacts").and_then(|artifacts| artifacts.get("paths")));
+        super::outputs(self.root, paths.iter().map(String::as_str))
+    }
+}
+
+fn outside(job: &Yaml, services: &[String], tags: &[String]) -> Option<String> {
+    if !services.is_empty() {
+        return Some(format!("needs the services {}", services.join(", ")));
+    }
+    for system in [System::Windows, System::Macos] {
+        let wanted = system.name().to_ascii_lowercase();
+        if tags.iter().any(|tag| tag.to_ascii_lowercase().contains(&wanted)) {
+            return Some(format!("needs {}", system.name()));
+        }
+    }
+    (yaml::text(job, "allow_failure").as_deref() == Some("true"))
+        .then(|| "it is allowed to fail".to_owned())
+}
+
+fn crossed(group: &Yaml) -> Vec<BTreeMap<String, String>> {
+    let mut legs = vec![BTreeMap::new()];
+    for (key, values) in yaml::entries(Some(group)) {
+        legs = legs
+            .iter()
+            .flat_map(|leg: &BTreeMap<String, String>| {
+                yaml::strings(Some(values)).into_iter().map(|value| {
+                    let mut leg = leg.clone();
+                    _ = leg.insert(key.clone(), value);
+                    leg
+                })
+            })
+            .collect();
+    }
+    legs
+}
+
+fn lively(value: &str) -> String {
+    let mut text = String::new();
+    let mut rest = value;
+    while let Some((before, after)) = rest.split_once('$') {
+        text.push_str(before);
+        let is_braced = after.starts_with('{');
+        let name: String = after
+            .trim_start_matches('{')
+            .chars()
+            .take_while(|c| c.is_ascii_alphanumeric() || *c == '_')
+            .collect();
+        if name.is_empty() {
+            text.push('$');
+            rest = after;
+            continue;
+        }
+        text.push_str(&script::live(&format!("${{{name}}}")));
+        let used = name.len() + if is_braced { 2 } else { 0 };
+        rest = after.get(used..).unwrap_or_default();
+    }
+    text.push_str(rest);
+    text
+}
+
+fn secret(run: &str, is_known: impl Fn(&str) -> bool) -> Option<String> {
+    let names: BTreeSet<String> = run
+        .split('$')
+        .skip(1)
+        .map(|rest| {
+            rest.trim_start_matches('{')
+                .chars()
+                .take_while(|c| c.is_ascii_alphanumeric() || *c == '_')
+                .collect()
+        })
+        .collect();
+    names.into_iter().find(|name| {
+        !is_known(name)
+            && !run.contains(&format!("{name}="))
+            && name.split('_').any(|part| SECRETS.contains(&part))
+    })
+}

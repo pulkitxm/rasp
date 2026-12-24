@@ -4,6 +4,7 @@ mod exec;
 mod graph;
 pub(crate) mod init;
 mod report;
+mod setup;
 
 pub(crate) use exec::{parse_lint, resolve_links};
 
@@ -152,6 +153,10 @@ pub(crate) fn load(config: Option<&Path>) -> Result<Loaded> {
         config: loaded.config,
         config_text,
     })
+}
+
+pub(crate) fn pipeline_tasks(config: &crate::config::Config, name: &str) -> Vec<String> {
+    graph::pipeline_spec(config, name).map_or_default(|pipeline| pipeline.tasks)
 }
 
 pub(crate) fn build(
@@ -364,7 +369,17 @@ fn planned(graph: &Graph, keys: &Keys, cache: &Cache, index: usize) -> &'static 
     }
     match keys.keys.get(index).cloned().flatten() {
         None => "uncached",
-        Some(key) if !on_demand && cache.load(&key).is_some() => "cached",
+        Some(key)
+            if graph.nodes.get(index).is_some_and(|node| {
+                if node.spec.setup {
+                    setup::is_current(cache, node, &key)
+                } else {
+                    cache.load(&key).is_some()
+                }
+            }) =>
+        {
+            "cached"
+        }
         Some(_) => "run",
     }
 }
@@ -593,6 +608,7 @@ enum Next {
     Demanded,
 }
 
+const UP_TO_DATE: &str = "up to date";
 const NOT_NEEDED: &str = "not needed, every task that uses it is cached";
 
 impl Scheduler<'_> {
@@ -788,8 +804,21 @@ impl Scheduler<'_> {
             }
             if self.use_cache {
                 let key = self.key(index)?;
-                self.remember(index, key);
+                self.remember(index, key.clone());
+                if !self.force
+                    && let Some(key) = &key
+                    && setup::is_current(&self.cache, node, key)
+                {
+                    let outcome = Outcome {
+                        status: Status::Cached,
+                        reason: Some(UP_TO_DATE.to_owned()),
+                        ..Self::skipped(node, None)
+                    };
+                    self.finish(out, index, outcome)?;
+                    return Ok(Next::Done);
+                }
             }
+            setup::forget(&self.cache, node);
         } else {
             let key = if self.use_cache { self.key(index)? } else { None };
             self.remember(index, key.clone());
@@ -826,7 +855,6 @@ impl Scheduler<'_> {
             duration: Duration::ZERO,
         });
         if finished.success
-            && !node.spec.setup
             && let Some(key) = self.keys.get(message.index).cloned().flatten()
         {
             let mut record = Record {
@@ -837,7 +865,12 @@ impl Scheduler<'_> {
                 diagnostics: finished.diagnostics.clone(),
                 outputs: Vec::new(),
             };
-            if let Err(error) = self.cache.store(node, &mut record) {
+            let stored = if node.spec.setup {
+                setup::remember(&self.cache, node, &record.key)
+            } else {
+                self.cache.store(node, &mut record)
+            };
+            if let Err(error) = stored {
                 writeln!(
                     out,
                     "{} {}",
@@ -977,6 +1010,27 @@ pub(crate) struct Done {
 }
 
 impl Done {
+    pub(crate) fn known(graph: &Graph) -> Self {
+        Self {
+            outcomes: graph
+                .nodes
+                .iter()
+                .map(|node| Outcome {
+                    id: node.id.clone(),
+                    command: node.spec.command_label(),
+                    status: Status::Cached,
+                    code: Some(0),
+                    log: String::new(),
+                    diagnostics: Vec::new(),
+                    failed: Vec::new(),
+                    duration: Duration::ZERO,
+                    reason: None,
+                })
+                .collect(),
+            elapsed: Duration::ZERO,
+        }
+    }
+
     fn count(&self, status: Status) -> usize {
         self.outcomes.iter().filter(|o| o.status == status).count()
     }

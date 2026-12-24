@@ -129,6 +129,35 @@ fn slug(text: &str) -> String {
     slug.trim_matches(['-', '.']).to_owned()
 }
 
+fn outputs<'a>(root: &Path, paths: impl Iterator<Item = &'a str>) -> (Vec<String>, bool) {
+    let mut found: Vec<String> = Vec::new();
+    let mut loses = false;
+    for line in paths.map(str::trim) {
+        let relative = line.trim_start_matches("./").trim_end_matches('/');
+        if line.is_empty() || line.starts_with('!') {
+            continue;
+        }
+        let base = relative
+            .split('*')
+            .next()
+            .unwrap_or_default()
+            .trim_end_matches('/');
+        let is_ours = !base.is_empty()
+            && !base.starts_with(['/', '~', '$'])
+            && !base.contains("..")
+            && !line.contains("${{")
+            && crate::hooks::git::succeeds(root, &["check-ignore", "-q", "--", base]);
+        if is_ours {
+            if !found.iter().any(|known| known == relative) {
+                found.push(relative.to_owned());
+            }
+        } else {
+            loses = true;
+        }
+    }
+    (found, loses)
+}
+
 #[derive(Debug, Default)]
 struct Imported {
     tasks: Vec<(String, Task)>,

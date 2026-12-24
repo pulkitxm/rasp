@@ -185,7 +185,7 @@ impl Cache {
         serde_json::from_str(&text).ok()
     }
 
-    fn prepare(&self) -> Result<()> {
+    pub(crate) fn prepare(&self) -> Result<()> {
         std::fs::create_dir_all(self.dir.join("runs"))
             .with_context(|| format!("cannot create {}", self.dir.display()))?;
         let ignore = self.dir.join(".gitignore");
