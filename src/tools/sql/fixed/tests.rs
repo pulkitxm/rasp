@@ -186,7 +186,7 @@ fn only_a_word_that_the_tree_marks_as_a_keyword_changes_its_case() {
         trail.follow(round, &after);
         trail.finish(after.raw())
     };
-    assert!(follow("FROM", "SELECT day from t").is_ok());
+    follow("FROM", "SELECT day from t").unwrap();
     assert!(follow("day", "SELECT DAY FROM t").is_err());
     assert!(follow("FROM", "SELECT DAY FROM t").is_err());
 }

@@ -34,7 +34,7 @@ pub(super) struct Trail<'a> {
 }
 
 impl<'a> Trail<'a> {
-    pub(super) fn new(
+    pub(super) const fn new(
         source: &'a str,
         dialect: &'a Dialect,
         case: Case,

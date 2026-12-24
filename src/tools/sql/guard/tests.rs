@@ -402,8 +402,8 @@ fn no_word_changes_its_case_without_a_fix() {
     };
     let (before, after) = ("select a, day", "SELECT  a, day");
     assert!(compare(before, after, &allowed).is_err());
-    assert!(compare(before, "select  a, day", &allowed).is_ok());
-    assert!(compare_except(before, after, &allowed, |start| start == 0).is_ok());
+    compare(before, "select  a, day", &allowed).unwrap();
+    compare_except(before, after, &allowed, |start| start == 0).unwrap();
     assert!(compare_except(before, "SELECT  a, DAY", &allowed, |start| start == 0).is_err());
 }
 
