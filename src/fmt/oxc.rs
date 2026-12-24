@@ -244,7 +244,7 @@ fn format_mdx(settings: &Arc<Settings>, text: &str, markup: mdx::Markup) -> Resu
     let allocator = Allocator::default();
     let session = session(settings, &allocator);
     let formatted = mdx::format_with_session(&session, text, settings.markdown, markup)
-        .map_err(|reason| super::as_written(reason))?;
+        .map_err(super::as_written)?;
     print(formatted).map_err(|error| anyhow!("{}", describe(&error, text)))
 }
 
