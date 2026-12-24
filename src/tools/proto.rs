@@ -387,6 +387,7 @@ fn lint_module(root: &Path, module: &Module, wanted: &[String]) -> Result<Linted
         tool: "buf",
         path,
         reason,
+        excused: false,
     };
     let mut annotations = match annotate(dir, &[], wanted.len())? {
         Ok(annotations) => annotations,
@@ -452,10 +453,13 @@ fn lint_module(root: &Path, module: &Module, wanted: &[String]) -> Result<Linted
     for (path, line) in unresolved {
         let path = crate::engine::relative(root, &dir.join(path));
         if wanted.contains(&path) {
-            linted.failed.push(failure(
-                path,
-                format!("line {line} imports a file that is not in {folder}"),
-            ));
+            linted.failed.push(FileFailure {
+                excused: true,
+                ..failure(
+                    path,
+                    format!("line {line} imports a file that is not in {folder}"),
+                )
+            });
         }
     }
     Ok(linted)

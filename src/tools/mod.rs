@@ -109,6 +109,10 @@ impl Linter {
             Self::Sqruff => "sqruff",
         }
     }
+
+    pub(crate) const fn builds_the_project(self) -> bool {
+        matches!(self, Self::Govet | Self::Clippy | Self::Dart)
+    }
 }
 
 pub(crate) type EngineFailure = (Linter, anyhow::Error);
@@ -118,6 +122,7 @@ pub(crate) struct FileFailure {
     pub(crate) tool: &'static str,
     pub(crate) path: String,
     pub(crate) reason: String,
+    pub(crate) excused: bool,
 }
 
 impl std::fmt::Display for FileFailure {
@@ -763,6 +768,7 @@ fn lint_batches(
             tool,
             path: rel.clone(),
             reason,
+            excused: false,
         })
     };
     let cores = std::thread::available_parallelism().map_or(1, std::num::NonZero::get);

@@ -1737,9 +1737,13 @@ impl External {
                 requested.contains(linter)
                     || error.is::<engine::Unsaved>()
                     || tools::is_refused_fix(error)
-                    || error
-                        .downcast_ref::<tools::managed::NotInstalled>()
-                        .is_some()
+                    || error.is::<tools::managed::NotInstalled>()
+                    || !(linter.builds_the_project()
+                        || error.is::<tools::MissingRuntime>()
+                        || error.is::<tools::FixFailure>()
+                        || error
+                            .downcast_ref::<tools::FileFailure>()
+                            .is_some_and(|file| file.excused))
             });
         let mut err = std::io::stderr().lock();
         for warning in &self.warnings {

@@ -140,6 +140,38 @@ module KeepValidSyntax
   end
 end
 
+module NameBrokenSyntax
+  class << self
+    attr_accessor :found
+  end
+
+  def investigate(source, **options)
+    NameBrokenSyntax.found ||= NameBrokenSyntax.reason(source) unless source.valid_syntax?
+    super
+  end
+
+  def self.reason(source)
+    return "could not be parsed: #{source.parser_error.message}" if source.parser_error
+
+    problem = source.diagnostics.find { |found| %i[error fatal].include?(found.level) }
+    where = "could not be parsed at line #{problem.location.line}"
+    "#{where}: #{problem.message} (read as Ruby #{source.ruby_version}, set by TargetRubyVersion)"
+  end
+
+  module Refuse
+    def run
+      NameBrokenSyntax.found = nil
+      status = super
+      return status unless NameBrokenSyntax.found && @options[:fix_layout]
+
+      warn(NameBrokenSyntax.found)
+      2
+    end
+  end
+end
+
+RuboCop::CLI::Command::ExecuteRunner.prepend(NameBrokenSyntax::Refuse)
+RuboCop::Cop::Commissioner.prepend(NameBrokenSyntax)
 RuboCop::Cop::Base.prepend(KeepCode)
 RuboCop::Cop::Style::NilComparison.prepend(KeepAssertions)
 RuboCop::Cop::Style::NonNilCheck.prepend(KeepAssertions)

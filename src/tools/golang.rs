@@ -416,6 +416,7 @@ pub(crate) fn lint(root: &Path, files: &[PathBuf], online: bool) -> Result<Linte
             tool: Linter::Govet.tool(),
             path: crate::engine::relative(root, &module.join("go.mod")),
             reason: format!("{error:#}"),
+            excused: false,
         })
         .collect();
     Ok(linted)

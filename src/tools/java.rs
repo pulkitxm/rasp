@@ -647,6 +647,7 @@ fn run_halves(
             tool,
             path: path.clone(),
             reason: stopped,
+            excused: false,
         });
         return Ok(linted);
     }
@@ -748,6 +749,7 @@ fn checkstyle(root: &Path, sources: &[String], rules: &Prepared) -> Result<Linte
             tool: "checkstyle",
             path: path.clone(),
             reason,
+            excused: false,
         }));
         if after.is_empty() {
             return Ok(linted);

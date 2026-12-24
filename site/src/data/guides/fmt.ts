@@ -317,6 +317,7 @@ const guide: CommandGuide = {
           },
         },
         "A file that is not UTF-8 text, such as a README saved as UTF-16, is left untouched with one line like `warning: README.md could not be read as UTF-8 text, so it was left unformatted`, and does not change the exit code.",
+        "A language whose formatter comes with its SDK, such as Swift or Ruby, needs that SDK. Without it rasp prints one warning that names the language and how to install the tool, formats everything else, and the exit code comes from the other files. When you name such a file on the command line, the run exits `2`. Ruby files are read as the Ruby version RuboCop picks from `TargetRubyVersion`, `.ruby-version` or the gemspec, so set one of them when newer syntax is reported as a file that could not be parsed.",
       ],
     },
     {

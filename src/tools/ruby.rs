@@ -196,7 +196,7 @@ pub(crate) fn format(path: &Path, text: &str) -> Result<String> {
     ];
     let output = run_correction(&args, Some(text), dir, crate::child::Limits::per_file(1))?;
     if output.status.code().is_none_or(|code| code > 1) {
-        bail!("{}", super::reason(&output));
+        bail!("{}", super::reason_from(&output, "could not be parsed"));
     }
     Ok(undo_text_mode(String::from_utf8(output.stdout)?))
 }
@@ -386,6 +386,7 @@ fn governs(config: &Path, path: &Path) -> bool {
 #[serde(rename_all = "snake_case")]
 enum Answer {
     Text(Option<String>),
+    Broken(String),
     TimedOut(bool),
     Refused { config: PathBuf, reason: String },
 }
@@ -407,6 +408,7 @@ fn format_chunk(files: &[Source<'_>]) -> Vec<Result<String>> {
                 .map(|(answer, (path, text))| match answer {
                     Answer::Text(Some(printed)) => Ok(undo_text_mode(printed)),
                     Answer::Text(None) => format(path, text),
+                    Answer::Broken(reason) => Err(anyhow::Error::msg(reason)),
                     Answer::TimedOut(_) => Err(timed_out()),
                     Answer::Refused { config, reason } => Err(refusal(config, reason).into()),
                 }),

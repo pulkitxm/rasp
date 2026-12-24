@@ -238,6 +238,12 @@ fn default_format(format: Option<Format>) -> Format {
 }
 
 fn pick_locales(ctx: &mut Context, locales: &[String]) -> Result<()> {
+    let configured = ctx.config.i18n.locales.clone();
+    let locales = if locales.is_empty() {
+        configured
+    } else {
+        locales.to_vec()
+    };
     if locales.is_empty() {
         return Ok(());
     }
@@ -261,7 +267,7 @@ fn pick_locales(ctx: &mut Context, locales: &[String]) -> Result<()> {
             found.into_iter().collect::<Vec<_>>().join(", ")
         );
     }
-    ctx.config.i18n.locales = locales.to_vec();
+    ctx.config.i18n.locales = locales;
     Ok(())
 }
 

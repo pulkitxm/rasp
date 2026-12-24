@@ -321,6 +321,26 @@ fn unknown_rules_and_locales_fail_and_counts_match() {
 }
 
 #[test]
+fn a_configured_locale_without_a_file_is_not_reported_as_translated() {
+    let dir = project();
+    let d = dir.path();
+    write(d, "locales/en.json", "{ \"title\": \"Shop\" }\n");
+    write(d, "locales/de.json", "{ \"title\": \"Laden\" }\n");
+    write(d, "rasp.toml", "[i18n]\nlocales = [\"de\", \"fr\"]\n");
+    let out = rasp(d, &["i18n", "check", "--no-usage"]);
+    assert_eq!(out.status.code(), Some(2), "{}", text(&out.stdout));
+    let stderr = text(&out.stderr);
+    assert!(stderr.contains("unknown locale fr; found de, en"), "{stderr}");
+    drop(code(
+        d,
+        &["i18n", "check", "--no-usage", "--locale", "de"],
+        0,
+    ));
+    write(d, "rasp.toml", "[i18n]\nlocales = [\"de\"]\n");
+    drop(code(d, &["i18n", "check", "--no-usage"], 0));
+}
+
+#[test]
 fn i18next_namespaces_plural_suffixes_and_missing_files() {
     let dir = project();
     let d = dir.path();

@@ -54,7 +54,7 @@ fn lint(root: &Path, args: &[&str], env: &[(&str, &Path)]) -> (Option<i32>, Stri
 }
 
 #[test]
-fn an_engine_that_cannot_run_on_a_discovered_file_is_a_warning() {
+fn an_engine_that_cannot_run_on_a_discovered_file_fails_the_run() {
     let (_dir, root) = project(&[("app.py", "import os\n"), ("Dockerfile", "FROM alpine\n")]);
     let broken = script(
         &root,
@@ -62,15 +62,12 @@ fn an_engine_that_cannot_run_on_a_discovered_file_is_a_warning() {
         "echo 'config is invalid' >&2\nexit 1\n",
     );
     let (code, stdout, stderr) = lint(&root, &["."], &[("RASP_HADOLINT", &broken)]);
-    assert_eq!(code, Some(1), "{stdout}{stderr}");
+    assert_eq!(code, Some(2), "{stdout}{stderr}");
     assert!(stdout.contains("F401"), "{stdout}");
     assert!(
-        stderr.contains(
-            "warning: hadolint could not run, so its files were not linted: hadolint failed: config is invalid"
-        ),
+        stderr.contains("rasp: hadolint failed: config is invalid"),
         "{stderr}"
     );
-    assert!(!stderr.contains("rasp: hadolint"), "{stderr}");
 }
 
 #[test]
@@ -88,7 +85,7 @@ fn an_engine_that_cannot_run_on_a_file_named_on_the_command_line_fails_the_run()
         "{stderr}"
     );
     let (code, _, stderr) = lint(&root, &[], &[("RASP_HADOLINT", &broken)]);
-    assert_eq!(code, Some(0), "{stderr}");
+    assert_eq!(code, Some(2), "{stderr}");
 }
 
 const VET: &str = r#"case "$1" in
@@ -374,7 +371,7 @@ fn a_fixer_that_cannot_run_leaves_the_other_languages_fixed_and_reported() {
     );
     let env: &[(&str, &Path)] = &[("RASP_RUBOCOP", &broken)];
     let (code, stdout, stderr) = lint(&root, &["--fix", "."], env);
-    assert_eq!(code, Some(1), "{stdout}{stderr}");
+    assert_eq!(code, Some(2), "{stdout}{stderr}");
     assert_eq!(
         std::fs::read_to_string(root.join("app.py")).unwrap(),
         "x = y\n"
@@ -385,9 +382,7 @@ fn a_fixer_that_cannot_run_leaves_the_other_languages_fixed_and_reported() {
             .lines()
             .filter(|line| line.contains("rubocop"))
             .collect::<Vec<_>>(),
-        [
-            "warning: rubocop could not run, so its files were not linted: rubocop failed: Unable to find gem rubocop-example"
-        ],
+        ["rasp: rubocop failed: Unable to find gem rubocop-example"],
         "{stderr}"
     );
     let (code, _, stderr) = lint(&root, &["--fix", "app.rb"], env);
