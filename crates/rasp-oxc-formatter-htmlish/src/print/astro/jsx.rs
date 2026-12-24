@@ -347,7 +347,11 @@ fn code<'a>(t: &'a Tree<'a>, id: NodeId, s: &mut JsText<'a>, f: &mut HtmlishForm
         if let Some(only) = t[chunk].first_child.filter(|&only| t[only].next.is_none()) {
             node(t, only, s, f);
         } else if needs_a_written_space(t, chunk) {
-            let ir = markup_ir(f, |f| write!(f, text(span.slice(t.source()))));
+            let written = span.slice(t.source());
+            let trimmed = written.trim_ascii_end();
+            let written =
+                if written[trimmed.len()..].contains(['\n', '\r']) { trimmed } else { written };
+            let ir = markup_ir(f, |f| write!(f, text(written)));
             s.hole(ir, span, true);
         } else {
             // Its roots in the host's children element, which prints no tags (no `<>`, which Astro reads as a `Fragment`)

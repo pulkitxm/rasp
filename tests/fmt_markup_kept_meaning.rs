@@ -182,3 +182,12 @@ fn text_after_a_comment_in_a_vue_svg_style_does_not_move_right_each_time() {
         "<template>\n  <svg>\n    <style>\n      <!-- c -->a\n      b\n        c\n    </style>\n  </svg>\n</template>\n",
     );
 }
+
+#[test]
+fn markup_kept_as_written_in_astro_braces_gets_no_line_break_each_time() {
+    assert_formats(
+        "a.astro",
+        "<p>{<!-- c --> <b>x</b> a\n}</p>\n",
+        "<p>{<!-- c --> <b>x</b> a}</p>\n",
+    );
+}
