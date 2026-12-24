@@ -32,13 +32,8 @@ const DIRECTIVE_NAMES: &[&str] = &[
 
 const SHADER_INPUTS: &[&str] = &["$input", "$output", "$raw"];
 
-static HERE_DOCUMENT: LazyLock<Option<Regex>> = LazyLock::new(|| {
-    Regex::new(concat!(
-        r"(?:^|[^<])<<<[^<]",
-        r#"|<<-?[ \t]*(?:'([^']+)'|"([^"]+)"|\\?([^\s"'\\;&|<>()]+))"#,
-    ))
-    .ok()
-});
+static HERE_DOCUMENT: LazyLock<Option<Regex>> =
+    LazyLock::new(|| Regex::new(r#"(?:^|[^<])<<(-?)\s*["'\\]?([A-Za-z_]\w*)"#).ok());
 
 static SCRIPT_CODE: LazyLock<Option<Regex>> = LazyLock::new(|| {
     Regex::new(concat!(
@@ -55,8 +50,9 @@ static SCRIPT_CODE: LazyLock<Option<Regex>> = LazyLock::new(|| {
     .ok()
 });
 
-static C_CODE: LazyLock<Option<Regex>> =
-    LazyLock::new(|| Regex::new(r"^\$|;$|\w\([^)\s]|(?:^|\s)//|/\*|^\{$").ok());
+static C_CODE: LazyLock<Option<Regex>> = LazyLock::new(|| {
+    Regex::new(r"^\$|;$|\w\([^)\s]|(?:^|\s)//|/\*|^\{$|^[A-Z][A-Z0-9_]*(?:\(\))?$").ok()
+});
 
 pub(super) fn is_shader(text: &str) -> bool {
     let text = text.trim_start_matches('\u{feff}');
@@ -67,10 +63,17 @@ pub(super) fn is_shader(text: &str) -> bool {
     if start.starts_with("//") || start.starts_with("/*") {
         return true;
     }
-    let has_directive = text
+    let Some(directive) = text
         .lines()
-        .any(|line| DIRECTIVES.iter().any(|name| line.starts_with(name)));
-    if !has_directive || has_here_document(text) {
+        .position(|line| DIRECTIVES.iter().any(|name| line.starts_with(name)))
+    else {
+        return false;
+    };
+    let is_quoted = text.lines().take(directive).map(str::trim).any(|line| {
+        line.contains("<<") && !is_statement(line)
+            || line.ends_with(['\'', '"']) && comment_start(line).is_none()
+    });
+    if is_quoted || has_here_document(text) {
         return false;
     }
     let code = code_lines(text);
@@ -86,24 +89,23 @@ pub(super) fn is_shader(text: &str) -> bool {
 }
 
 fn has_here_document(text: &str) -> bool {
-    let last: HashMap<&str, usize> = text
+    let last: HashMap<(&str, &str), usize> = text
         .lines()
         .enumerate()
-        .map(|(at, line)| (line.trim(), at))
+        .flat_map(|(at, line)| {
+            let end = line.trim_end();
+            [(("", end), at), (("-", end.trim_start_matches('\t')), at)]
+        })
         .collect();
     HERE_DOCUMENT.as_ref().is_some_and(|start| {
         text.lines()
             .enumerate()
             .filter(|(_, line)| !line.starts_with('#') && !line.trim_start().starts_with("//"))
-            .filter_map(|(at, line)| Some((at, start.captures(line)?)))
-            .any(|(at, found)| {
-                found
-                    .iter()
-                    .skip(1)
-                    .flatten()
-                    .next()
-                    .is_none_or(|end| last.get(end.as_str().trim()).is_some_and(|end| *end > at))
+            .filter_map(|(at, line)| {
+                let found = start.captures(line)?;
+                Some((at, (found.get(1)?.as_str(), found.get(2)?.as_str())))
             })
+            .any(|(at, end)| last.get(&end).is_some_and(|end| *end > at))
     })
 }
 
@@ -227,6 +229,11 @@ mod tests {
             "#define A 1\nSAMPLER2D (s_tex, 0);\n",
             "#define N (1 << 2)\nuniform uint u_n;\n",
             "uniform  uint u_n;\n#define N  (1 << 2)\n",
+            "uint x  = 1 << 2;\n#define N  4\n",
+            "#define A 1\nuint mask = (1u << bits) - f(\n  a,\n  bits\n);\n",
+            "#define A 1\nuint mask = (1u<<bits) - f(\n\ta,\n\tbits\n);\n",
+            "#define A 1\nIMPORT_UNIFORMS()\nIMPORT_SAMPLERS()\n",
+            "#ifndef A\n#define A\nMY_MACRO\n#endif\n",
             "#define A 1\nif (A > 0)\n{\n  x = y;\n}\n",
             "#define A 1\nfloat x = 1.0; // costs $x\n",
             "#define A 1\nsource *= 2.0;\ntest -= 1.0;\n",
@@ -244,11 +251,17 @@ mod tests {
             "#!/bin/sh\n#define A 1\n",
             "cat >a.c <<EOF\n#include <stdio.h>\nEOF\n",
             "#define the probe\ncat >a.c << 'EOF'\nint a;\nint b;\nint c;\nEOF\n",
-            "cat >a.c<<EOF\n#define A 1\nint main(){\n  int b;\n  return 0;\n}\nEOF\ngcc a.c -o $OUT\n",
-            "cat >a.c <<'END-OF-C'\n#define A 1\nint a;\nint b;\nEND-OF-C\ngcc a.c\n",
-            "cat >a.c <<'END OF FILE'\n#define A 1\nint a;\nint b;\nEND OF FILE\ngcc a.c\n",
-            "read -r a <<< $VERSION\nprintf '\n#define A 1\nint a;\nint b;\nint c;\n' >a.c\n",
-            "if test -f a; then\ncat<<-EOF >a.h\n#define A 1\nint a;\nint b;\nint c;\n\tEOF\nfi\n",
+            "cat >a.c<<EOF\n#include <a.h>\nint a;\nint b;\nint c;\nEOF\n",
+            "#define the probe\ncat >a.c<<'EOF'\nint a;\nint b;\nint c;\nEOF\n",
+            "cat >a.c <<'END CODE'\n#include <a.h>\nint a;\nint b;\nint c;\nEND CODE\n",
+            "cat >a.c <<EOF-C\n#include <a.h>\nint a;\nint b;\nint c;\nEOF-C\n",
+            "cat >a.c <<!\n#include <a.h>\nint a;\nint b;\nint c;\n!\n",
+            "cat 0<<1 >a.c\n#include <a.h>\nint a;\nint b;\nint c;\n1\n",
+            "a=$(cat <<EOF\n#include <a.h>\nint a;\nint b;\nint c;\nEOF)\n",
+            "read -r a <<<$1\necho '\n#include <a.h>\nint a;\nint b;\nint c;\n' >a.c\n",
+            "a=$((1 << 3))\necho '\n#include <a.h>\nint a;\nint b;\nint c;\n' >a.c\n",
+            "#define the probe\ncat >a.c <<-EOF\n\tint a;\n\tint b;\n\tint c;\n\tEOF\n",
+            "# Write the test\necho '\n#define A (1 << 0)\nint a;\nint b;\nint c;\n' >a.c\ncc -c a.c\n",
             "# include the helpers\n. ./helpers.sh\n",
             "#include the helpers\n. ./helpers.sh\n",
             "/usr/bin/true\n",
