@@ -228,13 +228,22 @@ jobs:
       <code>prettier --write</code> or <code>cargo update</code>.
     </li>
     <li>
+      It writes or deletes a file git ignores that does not look like build
+      output, since that file may be your own.
+    </li>
+    <li>
+      It copies a folder or unpacks an archive over files git tracks, or it
+      builds with a second compiler in a folder another job already builds in.
+    </li>
+    <li>
       It uses an action rasp does not know, or a workflow from another
       repository.
     </li>
   </ul>
   <p>
-    A job that needs a service container, another system, or that is allowed to
-    fail is written as a task but kept out of the pipeline. Run it with{" "}
+    A job is written as a task but kept out of the pipeline when it needs a
+    service container or another system, when it is allowed to fail, or when a
+    step that had to be left out decides whether it passes. Run it with{" "}
     <code>rasp ci --job integration</code> once its service is up. Workflows
     that run only on a schedule, a tag or by hand are not imported.
   </p>
@@ -357,6 +366,11 @@ rasp ci --record`}</code></pre>
       you know better.
     </li>
     <li>rasp does not start service containers.</li>
+    <li>
+      When an imported job ends, rasp stops what it left running, such as a test
+      server, as the hosted runner does. The job has no terminal, so a command
+      that asks for a password fails.
+    </li>
     <li>
       Time limits such as <code>timeout-minutes</code> are not imported. Stop a
       job that hangs with Ctrl-C.

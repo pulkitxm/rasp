@@ -9,9 +9,10 @@ use std::io::Write as _;
 use std::path::Path;
 use std::process::ExitCode;
 
-use anyhow::{Result, bail};
+use anyhow::{Context as _, Result, bail};
 use clap::{Args, Subcommand};
 
+use crate::pipeline::cache::LOCK;
 use crate::pipeline::config::{DEFAULT_PIPELINE, Step};
 use crate::pipeline::{self, Detail, Done, Graph, Loaded, RunOptions, SelectionOptions, Status};
 use crate::style::{Style, duration};
@@ -86,9 +87,11 @@ pub(crate) fn run(mut args: CiArgs) -> Result<ExitCode> {
         Some(CiCommand::Import(args)) => import::run(args),
         Some(CiCommand::Verify(args)) => record::verify(args),
         Some(CiCommand::Post(args)) => record::send(args),
-        None if args.push => before_push(&mut args),
         None => {
-            let loaded = pipeline::load(args.selection.config.as_deref())?;
+            let (loaded, _turn) = in_turn(args.selection.config.as_deref())?;
+            if args.push {
+                return before_push(&loaded, &mut args);
+            }
             hint(&loaded)?;
             local(&loaded, DEFAULT_PIPELINE, &args)
         }
@@ -107,12 +110,11 @@ pub(crate) fn set_up(root: &Path) -> Result<ExitCode> {
     crate::hooks::install_local_ci(false)
 }
 
-fn before_push(args: &mut CiArgs) -> Result<ExitCode> {
-    let loaded = pipeline::load(args.selection.config.as_deref())?;
-    for wanted in push::wanted(&loaded)? {
-        let records = wanted.target == DEFAULT_PIPELINE && record::is_wanted(&loaded, args.record);
+fn before_push(loaded: &Loaded, args: &mut CiArgs) -> Result<ExitCode> {
+    for wanted in push::wanted(loaded)? {
+        let records = wanted.target == DEFAULT_PIPELINE && record::is_wanted(loaded, args.record);
         args.selection.affected = wanted.base.filter(|_| !records);
-        let code = local(&loaded, wanted.target, args)?;
+        let code = local(loaded, wanted.target, args)?;
         if code != ExitCode::SUCCESS {
             if std::env::var_os("RASP_HOOK").is_some() {
                 writeln!(
@@ -183,7 +185,6 @@ fn local(loaded: &Loaded, target: &str, args: &CiArgs) -> Result<ExitCode> {
     } else {
         Detail::Failures
     };
-    let _turn = wait_for_turn(loaded)?;
     let config = args.selection.config.as_deref();
     let is_whole =
         target == DEFAULT_PIPELINE && only.is_empty() && args.selection.affected.is_none();
@@ -198,24 +199,30 @@ fn local(loaded: &Loaded, target: &str, args: &CiArgs) -> Result<ExitCode> {
     Ok(done.exit_code())
 }
 
-fn wait_for_turn(loaded: &Loaded) -> Result<Option<File>> {
+fn in_turn(config: Option<&Path>) -> Result<(Loaded, Option<File>)> {
+    let loaded = pipeline::load(config)?;
     if pipeline::is_inside_a_run() {
-        return Ok(None);
+        return Ok((loaded, None));
     }
-    let Ok(folder) = pipeline::prepared_cache(&loaded.root) else {
-        return Ok(None);
+    let lock = pipeline::prepared_cache(&loaded.root).and_then(|folder| {
+        Ok(File::options()
+            .write(true)
+            .create(true)
+            .truncate(false)
+            .open(folder.join(LOCK))?)
+    });
+    let Ok(lock) = lock else {
+        return Ok((loaded, None));
     };
-    let Ok(file) = File::create(folder.join("ci.lock")) else {
-        return Ok(None);
-    };
-    if matches!(file.try_lock(), Err(TryLockError::WouldBlock)) {
-        writeln!(
-            pipeline::stdout(),
-            "another `rasp ci` is running in this project; this one starts when it is done"
-        )?;
-        drop(file.lock());
+    if !matches!(lock.try_lock(), Err(TryLockError::WouldBlock)) {
+        return Ok((loaded, Some(lock)));
     }
-    Ok(Some(file))
+    writeln!(
+        pipeline::stdout(),
+        "another `rasp ci` is running in this project; this one starts when it is done"
+    )?;
+    lock.lock().context("cannot wait for the other `rasp ci`")?;
+    Ok((pipeline::load(config)?, Some(lock)))
 }
 
 fn hint(loaded: &Loaded) -> Result<()> {

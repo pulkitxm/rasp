@@ -115,6 +115,9 @@ struct Found {
     notes: Vec<String>,
     read: Vec<Origin>,
     calls: Vec<(String, Vec<String>)>,
+    computed: BTreeMap<String, BTreeSet<String>>,
+    waits: BTreeMap<String, Vec<String>>,
+    downloads: BTreeSet<(String, String)>,
 }
 
 impl Found {
@@ -150,6 +153,7 @@ impl Found {
         self.jobs.extend(other.jobs);
         self.left_out.extend(other.left_out);
         self.notes.extend(other.notes);
+        self.waits.extend(other.waits);
         for (tool, versions) in other.tools {
             self.tools.entry(tool).or_default().extend(versions);
         }
@@ -377,6 +381,10 @@ fn ancestors(jobs: &[Job]) -> Vec<BTreeSet<usize>> {
 
 fn share_a_folder(jobs: &[Job]) -> Option<(String, String)> {
     let mut writers: Vec<(usize, String)> = Vec::new();
+    let is_one_environment = jobs
+        .iter()
+        .flat_map(|job| &job.steps)
+        .any(|step| commands::changes_the_environment(&step.run));
     let ancestors = ancestors(jobs);
     let follows = |one: usize, other: usize| {
         ancestors
@@ -397,7 +405,7 @@ fn share_a_folder(jobs: &[Job]) -> Option<(String, String)> {
             {
                 return Some((job.name.clone(), other.name.clone()));
             }
-            if commands::writes(&step.run) {
+            if commands::writes(&step.run) || is_one_environment && commands::runs_uv(&step.run) {
                 let dir = step.dir.clone().unwrap_or_default();
                 let clash = writers.iter().find(|(other, used)| {
                     *other != index
@@ -631,23 +639,129 @@ fn keep_own(found: &mut Found, own: &BTreeSet<String>) -> BTreeMap<String, Strin
 }
 
 fn note_needs_outside(found: &mut Found) {
-    let mut notes = Vec::new();
-    for job in found.jobs.iter().filter(|job| job.outside.is_none()) {
-        let outside: BTreeSet<&str> = found
+    let mut outside: BTreeMap<&str, (BTreeSet<&str>, BTreeSet<&str>)> = BTreeMap::new();
+    for need in found.jobs.iter().filter(|job| job.outside.is_some()) {
+        let waiting = found
             .jobs
             .iter()
-            .filter(|other| other.outside.is_some() && job.needs.contains(&other.source))
-            .map(|other| other.name.as_str())
-            .collect();
-        for need in outside {
-            notes.push(format!(
-                "{} runs without {need}, which is not in the ci pipeline; when it needs what {need} makes, run `rasp ci --job {need}` first",
-                job.name
-            ));
+            .filter(|job| job.outside.is_none() && job.needs.contains(&need.source))
+            .map(|job| job.name.as_str());
+        for name in waiting {
+            let (needs, names) = outside.entry(&need.source).or_default();
+            _ = needs.insert(&need.name);
+            _ = names.insert(name);
         }
     }
+    let notes: Vec<String> = outside
+        .into_values()
+        .map(|(needs, names)| {
+            let needs = Vec::from_iter(needs);
+            let first = needs.first().copied().unwrap_or_default();
+            format!(
+                "without {}, which is not in the ci pipeline: {}; when they need what it makes, run `rasp ci --job {first}` first",
+                needs.join(", "),
+                Vec::from_iter(names).join(", ")
+            )
+        })
+        .collect();
     for note in notes {
         found.note(note);
+    }
+}
+
+fn wait_past_what_is_left_out(found: &mut Found, own: &BTreeMap<String, String>) {
+    let runs: BTreeSet<String> = found
+        .jobs
+        .iter()
+        .filter(|job| job.outside.is_none())
+        .map(|job| job.source.clone())
+        .chain(own.keys().cloned())
+        .collect();
+    let waits = &found.waits;
+    for job in &mut found.jobs {
+        let mut seen = BTreeSet::new();
+        let mut queue = job.needs.clone();
+        while let Some(need) = queue.pop() {
+            if !seen.insert(need.clone()) {
+                continue;
+            }
+            if !runs.contains(&need) {
+                queue.extend(waits.get(&need).into_iter().flatten().cloned());
+            } else if !job.needs.contains(&need) && need != job.source {
+                job.needs.push(need);
+            }
+        }
+    }
+}
+
+const COMPILERS: &[&str] = &[
+    "CC",
+    "CXX",
+    "CFLAGS",
+    "CXXFLAGS",
+    "CPPFLAGS",
+    "LDFLAGS",
+    "CMAKE_GENERATOR",
+];
+
+fn compiler(job: &Job) -> BTreeMap<String, String> {
+    let given = job
+        .steps
+        .iter()
+        .flat_map(|step| &step.env)
+        .chain(&job.env)
+        .map(|(name, value)| (name.clone(), value.clone()));
+    let written = job.steps.iter().flat_map(|step| {
+        step.run.split_whitespace().filter_map(|word| {
+            let (name, value) = word.split_once('=')?;
+            Some((name.to_owned(), value.trim_matches(['"', '\'']).to_owned()))
+        })
+    });
+    given
+        .chain(written)
+        .filter(|(name, _)| COMPILERS.contains(&name.as_str()))
+        .collect()
+}
+
+fn one_compiler_per_folder(found: &mut Found) {
+    struct Built {
+        name: String,
+        source: String,
+        with: BTreeMap<String, String>,
+        folders: BTreeSet<String>,
+    }
+    let mut built: Vec<Built> = Vec::new();
+    let mut dropped = Vec::new();
+    found.jobs.retain(|job| {
+        let with = compiler(job);
+        let folders = commands::build_folders(&job.steps);
+        let first = built.iter().find_map(|other| {
+            let is_a_leg = other.source == job.source;
+            let is_compared = is_a_leg || !with.is_empty() && !other.with.is_empty();
+            let folder = other.folders.intersection(&folders).next()?;
+            (is_compared && other.with != with).then(|| (other.name.clone(), folder.clone()))
+        });
+        if let Some((name, folder)) = first {
+            dropped.push((job.name.clone(), name, folder));
+            return false;
+        }
+        built.push(Built {
+            name: job.name.clone(),
+            source: job.source.clone(),
+            with,
+            folders,
+        });
+        true
+    });
+    for (job, first, folder) in dropped {
+        let folder = if folder.is_empty() { "." } else { &folder };
+        found.leave_out(
+            &job,
+            "",
+            format!(
+                "builds in the folder {folder} that {first} builds in with another compiler or other flags, so it would test what {first} built"
+            ),
+        );
     }
 }
 
@@ -676,6 +790,8 @@ fn note_missing_needs(found: &mut Found, own: &BTreeMap<String, String>) {
 
 fn assemble(root: &Root, found: &mut Found, target: &merge::Target) -> Imported {
     let own = keep_own(found, &target.own());
+    one_compiler_per_folder(found);
+    wait_past_what_is_left_out(found, &own);
     keep_apart(found);
     one_install_per_folder(found);
     let taken = target.taken();

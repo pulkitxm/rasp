@@ -14,6 +14,7 @@ use serde_json::value::RawValue;
 use super::config::{Shell, Step};
 use super::graph::Node;
 use crate::canonical::Canonical;
+use crate::child::Session;
 use crate::diagnostic::{Diagnostic, Severity};
 use crate::engine::ToolFailure;
 
@@ -48,13 +49,18 @@ struct Captured {
 const LOOK_EVERY: Duration = Duration::from_millis(100);
 const LEFT_BEHIND: Duration = Duration::from_secs(2);
 
-fn capture(mut command: Command) -> Result<Captured> {
+fn capture(command: Command, ends_what_it_started: bool) -> Result<Captured> {
+    let own = ends_what_it_started
+        .then(|| crate::child::in_own_session(&command))
+        .flatten();
+    let is_own = own.is_some() || ends_what_it_started && cfg!(windows);
+    let mut command = own.unwrap_or(command);
     let (mut reader, writer) = std::io::pipe().context("cannot create a pipe")?;
     _ = command
         .stdin(std::process::Stdio::null())
         .stdout(writer.try_clone()?)
         .stderr(writer);
-    let mut child = command.spawn().context("cannot start the task")?;
+    let mut child = Session::start(&mut command, is_own).context("cannot start the task")?;
     drop(command);
     let (sender, receiver) = mpsc::channel::<Vec<u8>>();
     drop(std::thread::spawn(move || {
@@ -81,6 +87,7 @@ fn capture(mut command: Command) -> Result<Captured> {
             }
         }
     };
+    let was_ended = child.end();
     let ended = Instant::now();
     let is_still_open = loop {
         match receiver.recv_timeout(LEFT_BEHIND.saturating_sub(ended.elapsed())) {
@@ -90,11 +97,18 @@ fn capture(mut command: Command) -> Result<Captured> {
         }
     };
     let mut output = String::from_utf8_lossy(&bytes).into_owned();
-    if is_still_open {
+    let said = if is_still_open {
+        "rasp: a process this task started in the background is still running\n"
+    } else if was_ended {
+        "rasp: stopped what this task left running in the background\n"
+    } else {
+        ""
+    };
+    if !said.is_empty() {
         if !output.is_empty() && !output.ends_with('\n') {
             output.push('\n');
         }
-        output.push_str("rasp: a process this task started in the background is still running\n");
+        output.push_str(said);
     }
     Ok(Captured {
         code: status.code(),
@@ -208,7 +222,7 @@ pub(crate) fn run(node: &Node, ctx: &Context<'_>) -> Result<Finished> {
             let mut command = shell(node.spec.shell.unwrap_or(Shell::Sh))?;
             _ = command.arg(script);
             base_env(&mut command, node, ctx);
-            let captured = capture(command)?;
+            let captured = capture(command, node.spec.source.is_some())?;
             left_something_running = captured.is_still_open;
             StepResult::plain(captured.code, captured.output)
         }
@@ -290,7 +304,7 @@ fn builtin(step: Step, node: &Node, ctx: &Context<'_>) -> Result<StepResult> {
                 .args(["fmt", "--check"])
                 .args(affected.iter())
                 .args(&node.spec.args);
-            let captured = capture(command)?;
+            let captured = capture(command, false)?;
             let diagnostics = parse_fmt(&captured.output, ctx.root, &node.dir);
             Ok(StepResult {
                 diagnostics,
@@ -323,7 +337,7 @@ fn builtin(step: Step, node: &Node, ctx: &Context<'_>) -> Result<StepResult> {
             _ = command
                 .args(["audit", "web", "--format", "pretty"])
                 .args(&node.spec.args);
-            let captured = capture(command)?;
+            let captured = capture(command, false)?;
             Ok(StepResult::plain(captured.code, captured.output))
         }
         Step::Lint | Step::Loc => {
@@ -333,7 +347,7 @@ fn builtin(step: Step, node: &Node, ctx: &Context<'_>) -> Result<StepResult> {
                 _ = command.args(affected.iter());
             }
             _ = command.args(&node.spec.args);
-            let captured = capture(command)?;
+            let captured = capture(command, false)?;
             Ok(StepResult::plain(captured.code, captured.output))
         }
     }

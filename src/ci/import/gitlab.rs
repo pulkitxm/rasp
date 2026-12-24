@@ -51,15 +51,12 @@ pub(super) fn find(root: &Root) -> Result<Found> {
     let stages = reader.stages();
     let mut images = BTreeSet::new();
     let mut made: Vec<(usize, Option<Vec<String>>, bool, Job)> = Vec::new();
+    let mut listed: Vec<(String, usize, Option<Vec<String>>)> = Vec::new();
     for (name, job) in yaml::entries(Some(&config)) {
         if name.starts_with('.') || KEYWORDS.contains(&name.as_str()) || !job.is_mapping() {
             continue;
         }
         let job = reader.extended(job, 0);
-        if let Some(why) = refused(&name, &job) {
-            found.leave_out(&name, "", why);
-            continue;
-        }
         let stage = yaml::text(&job, "stage").unwrap_or_else(|| "test".to_owned());
         let stage = stages
             .iter()
@@ -72,6 +69,11 @@ pub(super) fn find(root: &Root) -> Result<Found> {
                 .map(|need| format!("{FILE}#{need}"))
                 .collect()
         });
+        listed.push((format!("{FILE}#{name}"), stage, needs.clone()));
+        if let Some(why) = refused(&name, &job) {
+            found.leave_out(&name, "", why);
+            continue;
+        }
         let has_artifacts = job
             .get("artifacts")
             .is_some_and(|artifacts| artifacts.get("paths").is_some());
@@ -95,16 +97,23 @@ pub(super) fn find(root: &Root) -> Result<Found> {
         .filter(|(_, _, has_artifacts, _)| *has_artifacts)
         .map(|(stage, _, _, job)| (*stage, job.source.clone()))
         .collect();
+    let waits_for = |needs: Option<Vec<String>>, stage: usize| {
+        needs.unwrap_or_else(|| {
+            earlier
+                .iter()
+                .filter(|(other, _)| *other < stage)
+                .map(|(_, source)| source.clone())
+                .collect()
+        })
+    };
+    found.waits = listed
+        .into_iter()
+        .map(|(source, stage, needs)| (source, waits_for(needs, stage)))
+        .collect();
     found.jobs = made
         .into_iter()
         .map(|(stage, needs, _, job)| Job {
-            needs: needs.unwrap_or_else(|| {
-                earlier
-                    .iter()
-                    .filter(|(other, _)| *other < stage)
-                    .map(|(_, source)| source.clone())
-                    .collect()
-            }),
+            needs: waits_for(needs, stage),
             ..job
         })
         .collect();

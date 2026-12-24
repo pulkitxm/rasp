@@ -40,6 +40,10 @@ Goal: run a project's CI on the developer's machine, so hosted CI has less to do
 - With `--affected`, a task that passed for the whole project is not run again for a part of it.
 - A failure drops the cached pass of that task for the same files, also with `--no-cache`.
 - A task ends when its command ends. A process it left in the background no longer holds the run; the output says that it is there.
+- An imported job (a task with `source`) runs in its own session, and what it leaves in the background is stopped when it ends, as the hosted runner does. Without this a server left by one run answers the tests of the next, and broken code passes. Tasks a person wrote keep their background processes. The own session also means no terminal: a prompt for a password fails instead of waiting. On Unix rasp starts itself once more to enter the session, since `pre_exec` needs unsafe code. A daemon that makes its own session is not stopped.
+- A job waits through a job that is left out or outside the pipeline: when `smoke` needs `integration` and that needs `build`, `smoke` runs after `build`.
+- CMake and make read `CC`, `CXX` and the flags only when they first build a folder. Legs that differ only there and share the folder would all test the first compiler, so only the first is imported and the others are listed.
+- Copies that merge into a folder with tracked files and archives unpacked over them are left out.
 - One `rasp ci` at a time per project, through a file lock in `.rasp/cache`. Tasks of two runs would write the same build folder, and one could pass with the files of the other. A run inside a run does not wait. `rasp run` takes no lock, since it also starts servers that do not end.
 - A closed stdout (`rasp ci | head -1`) does not stop the run or change its exit code.
 - Git variables a hook sets are removed for the tasks when git finds the same repository without them, so `cd sub && git ...` works in a hook as it does in a shell.

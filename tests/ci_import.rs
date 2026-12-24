@@ -1128,6 +1128,21 @@ fn a_check_that_a_later_step_judges_fails_the_job() {
     );
     let shown = ok(root, &["ci", "import"]);
     assert!(shown.contains("gate (not in the ci pipeline"), "{shown}");
+    for later in [
+        "      - if: always()\n        run: echo \"lint ${{ steps.lint.conclusion }}\"; exit 0\n",
+        "      - if: steps.lint.outcome == 'success'\n        run: cargo doc || exit 1\n",
+        "      - if: steps.lint.outputs.sha != ''\n        run: cargo build --config net.offline=false\n",
+        "      - if: steps.lint.outputs.sha != ''\n        run: git diff --exit-code\n",
+    ] {
+        let steps = format!(
+            "      - id: lint\n        run: sh lint.sh\n        continue-on-error: true\n      - run: cargo --version\n{later}"
+        );
+        write(root, CI, &workflow(&steps));
+        let shown = ok(root, &["ci", "import"]);
+        let config = read(root, "rasp.toml");
+        assert!(config.contains("set +e"), "{later}: {config}");
+        assert!(config.contains("tasks = [\"a\"]"), "{later}: {shown}");
+    }
 }
 
 #[test]
@@ -1179,7 +1194,10 @@ fn a_need_that_stays_out_of_the_pipeline_is_mentioned() {
         "on: push\njobs:\n  a:\n    runs-on: ubuntu-latest\n    services:\n      db:\n        image: postgres\n    steps:\n      - run: cargo test\n  b:\n    needs: a\n    runs-on: ubuntu-latest\n    steps:\n      - run: cargo build\n",
     );
     let shown = ok(root, &["ci", "import"]);
-    assert!(shown.contains("b runs without a"), "{shown}");
+    assert!(
+        shown.contains("without a, which is not in the ci pipeline: b"),
+        "{shown}"
+    );
 }
 
 #[test]
@@ -1212,4 +1230,164 @@ fn files_git_ignores_are_not_overwritten() {
     let config = read(root, "rasp.toml");
     assert!(!config.contains("data/mine"), "{config}");
     assert!(config.contains("out.log"), "{config}");
+}
+
+fn made_of(files: &[(&str, &str)]) -> tempfile::TempDir {
+    let dir = tempfile::tempdir().unwrap();
+    drop(git(dir.path(), &["init", "-q"]));
+    for (name, text) in files {
+        write(dir.path(), name, text);
+    }
+    drop(git(dir.path(), &["add", "-A"]));
+    dir
+}
+
+#[test]
+fn a_job_waits_for_what_a_left_out_job_waits_for() {
+    let dir = made_of(&[("build.js", ""), ("integration.js", ""), ("smoke.js", "")]);
+    let root = dir.path();
+    let text = "on: push\njobs:\n  build:\n    runs-on: ubuntu-latest\n    steps:\n      - run: node build.js\n  integration:\n    needs: build\n    runs-on: ubuntu-latest\n    services:\n      db:\n        image: postgres\n    steps:\n      - run: node integration.js\n  preview:\n    needs: integration\n    environment: preview\n    runs-on: ubuntu-latest\n    steps:\n      - run: ./preview.sh\n  smoke:\n    needs: preview\n    runs-on: ubuntu-latest\n    steps:\n      - run: node smoke.js\n";
+    write(root, CI, text);
+    drop(ok(root, &["ci", "import"]));
+    let config = read(root, "rasp.toml");
+    let smoke = config.split("[tasks.smoke]").nth(1).unwrap();
+    assert!(smoke.contains("deps = [\"build\"]"), "{config}");
+
+    let dir = made_of(&[("build.js", ""), ("integration.js", ""), ("smoke.js", "")]);
+    let root = dir.path();
+    let text = "stages: [build, deploy, check]\nbuild:\n  stage: build\n  script: node build.js\n  artifacts:\n    paths: [dist]\npreview:\n  stage: deploy\n  environment: preview\n  script: ./preview.sh\nsmoke:\n  stage: check\n  needs: [preview]\n  script: node smoke.js\n";
+    write(root, ".gitlab-ci.yml", text);
+    drop(ok(root, &["ci", "import"]));
+    let config = read(root, "rasp.toml");
+    let smoke = config.split("[tasks.smoke]").nth(1).unwrap();
+    assert!(smoke.contains("deps = [\"build\"]"), "{config}");
+}
+
+#[test]
+fn two_compilers_never_share_one_build_folder() {
+    let matrix = |steps: &str| {
+        format!(
+            "on: push\njobs:\n  native:\n    runs-on: ubuntu-latest\n    strategy:\n      matrix:\n        cxx: [g++, clang++]\n    env:\n      CXX: ${{{{ matrix.cxx }}}}\n    steps:\n{steps}"
+        )
+    };
+    let dir = made_of(&[]);
+    let root = dir.path();
+    let steps = "      - run: cmake -B ${{ github.workspace }}/build && cmake --build build\n";
+    write(root, CI, &matrix(steps));
+    let shown = ok(root, &["ci", "import"]);
+    let config = read(root, "rasp.toml");
+    assert!(
+        shown.contains(
+            "native-clang: builds in the folder build that native-g builds in with another compiler"
+        ),
+        "{shown}"
+    );
+    assert!(config.contains("CXX = \"g++\""), "{config}");
+    assert!(!config.contains("CXX = \"clang++\""), "{config}");
+    assert!(
+        config.contains("cmake -B \\\"$RASP_ROOT\\\"/build")
+            || config.contains("cmake -B \"$RASP_ROOT\"/build"),
+        "{config}"
+    );
+
+    let steps =
+        "      - run: cmake -B build-${{ matrix.cxx }} && cmake --build build-${{ matrix.cxx }}\n";
+    write(root, CI, &matrix(steps));
+    drop(ok(root, &["ci", "import"]));
+    let config = read(root, "rasp.toml");
+    assert!(config.contains("CXX = \"clang++\""), "{config}");
+    assert!(config.contains("CXX = \"g++\""), "{config}");
+}
+
+#[test]
+fn copies_and_archives_never_go_over_tracked_files() {
+    let dir = made_of(&[
+        ("config/app.yml", "a: 1\n"),
+        ("fixtures/config/app.yml", "a: 2\n"),
+        ("fixtures/other/new.yml", "a: 3\n"),
+    ]);
+    let root = dir.path();
+    for risky in [
+        "cp -r fixtures/. .",
+        "cp -R fixtures/. ./",
+        "cp -r fixtures/ .",
+        "cp -rT fixtures/config config",
+        "cp -r --no-target-directory fixtures/config config",
+        "cp -r fixtures/config/ ./",
+        "tar xzf ci.tgz",
+        "tar -xf ci.tgz -C config",
+    ] {
+        write(
+            root,
+            CI,
+            &workflow(&format!("      - run: {risky}\n      - run: cargo test\n")),
+        );
+        let shown = ok(root, &["ci", "import"]);
+        assert!(shown.contains("left out"), "{risky}: {shown}");
+        assert!(!read(root, "rasp.toml").contains(risky), "{risky}");
+    }
+    let fine = "cp -r fixtures/other/. build-cache/";
+    write(
+        root,
+        CI,
+        &workflow(&format!("      - run: {fine}\n      - run: cargo test\n")),
+    );
+    drop(ok(root, &["ci", "import"]));
+    assert!(read(root, "rasp.toml").contains(fine));
+}
+
+#[test]
+fn a_step_that_only_fails_on_what_another_job_found_is_left_out() {
+    let dir = made_of(&[]);
+    let root = dir.path();
+    let text = "on: push\njobs:\n  setup:\n    runs-on: ubuntu-latest\n    steps:\n      - run: cargo fmt --check\n  gate:\n    needs: setup\n    runs-on: ubuntu-latest\n    steps:\n      - run: cargo test\n      - if: needs.setup.outputs.lint == 'failure'\n        run: exit 1\n      - if: needs.setup.outputs.docs == 'true'\n        run: cargo doc\n";
+    write(root, CI, text);
+    let shown = ok(root, &["ci", "import"]);
+    let config = read(root, "rasp.toml");
+    assert!(!config.contains("exit 1"), "{config}");
+    assert!(config.contains("cargo doc"), "{config}");
+    assert!(shown.contains("needs.setup.outputs.lint"), "{shown}");
+}
+
+#[test]
+fn legs_that_sync_one_environment_run_one_at_a_time() {
+    let dir = made_of(&[
+        (
+            "pyproject.toml",
+            "[project]\nname = \"a\"\nversion = \"1\"\n",
+        ),
+        ("uv.lock", "version = 1\n"),
+    ]);
+    let root = dir.path();
+    let text = "on: push\njobs:\n  test:\n    runs-on: ubuntu-latest\n    strategy:\n      matrix:\n        sync: ['uv sync', 'uv sync --extra fast']\n    steps:\n      - run: ${{ matrix.sync }}\n      - run: uv run pytest\n";
+    write(root, CI, text);
+    drop(ok(root, &["ci", "import"]));
+    let config = read(root, "rasp.toml");
+    assert!(config.contains("parallel = 1"), "{config}");
+
+    let text = "on: push\njobs:\n  slim:\n    runs-on: ubuntu-latest\n    steps:\n      - run: uv run pytest\n  fast:\n    runs-on: ubuntu-latest\n    steps:\n      - run: uv run --extra fast pytest\n";
+    write(root, CI, text);
+    drop(ok(root, &["ci", "import"]));
+    let config = read(root, "rasp.toml");
+    assert!(config.contains("parallel = 1"), "{config}");
+}
+
+#[test]
+fn says_where_the_files_of_an_earlier_job_are() {
+    let dir = made_of(&[("build.js", ""), (".gitignore", "dist/\n")]);
+    let root = dir.path();
+    let text = |path: &str| {
+        format!(
+            "on: push\njobs:\n  build:\n    runs-on: ubuntu-latest\n    steps:\n      - run: node build.js\n      - uses: actions/upload-artifact@v4\n        with:\n          path: dist\n  size:\n    needs: build\n    runs-on: ubuntu-latest\n    steps:\n      - uses: actions/download-artifact@v4\n        with:\n          path: {path}\n      - run: test -d {path}\n"
+        )
+    };
+    write(root, CI, &text("artifacts"));
+    let shown = ok(root, &["ci", "import"]);
+    assert!(
+        shown.contains("size gets the files of an earlier job in artifacts"),
+        "{shown}"
+    );
+    write(root, CI, &text("dist"));
+    let shown = ok(root, &["ci", "import"]);
+    assert!(!shown.contains("gets the files"), "{shown}");
 }

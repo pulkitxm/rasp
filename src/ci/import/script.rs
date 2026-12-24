@@ -161,10 +161,19 @@ static MAKES_A_FOLDER: LazyLock<Option<regex::Regex>> =
 fn makes_folders_again(run: &str) -> String {
     MAKES_A_FOLDER
         .as_ref()
+        .zip(MAKES_AN_ENVIRONMENT.as_ref())
         .filter(|_| !run.contains("<<"))
         .map_or_else(
             || run.to_owned(),
-            |found| found.replace_all(run, "${1}mkdir -p $2").into_owned(),
+            |(folder, environment)| {
+                let run = folder.replace_all(run, "${1}mkdir -p $2");
+                if run.contains("--allow-existing") || run.contains("--clear") {
+                    return run.into_owned();
+                }
+                environment
+                    .replace_all(&run, "${1}uv venv --allow-existing")
+                    .into_owned()
+            },
         )
 }
 
@@ -260,6 +269,44 @@ pub(super) fn live(code: &str) -> String {
 pub(super) fn in_script(text: &str) -> String {
     text.replace([OPEN, CLOSE], "")
 }
+
+pub(super) fn as_one_word(text: &str) -> String {
+    if text.contains("<<") {
+        return in_script(text);
+    }
+    let mut filled = String::new();
+    let mut quote = None;
+    let mut before = '\n';
+    let mut chars = text.chars();
+    while let Some(c) = chars.next() {
+        match (quote, c) {
+            (_, OPEN) => {
+                let code: String = chars.by_ref().take_while(|c| *c != CLOSE).collect();
+                let mark = if quote.is_none() { "\"" } else { "" };
+                _ = write!(filled, "{mark}{code}{mark}");
+                before = CLOSE;
+                continue;
+            }
+            (Some('#'), '\n') => quote = None,
+            (Some(open), _) if c == open && open != '#' => quote = None,
+            (None, '\'' | '"') => quote = Some(c),
+            (None, '#') if before.is_whitespace() => quote = Some('#'),
+            (None | Some('"'), '\\') => {
+                filled.push(c);
+                filled.extend(chars.next());
+                before = c;
+                continue;
+            }
+            _ => {}
+        }
+        filled.push(c);
+        before = c;
+    }
+    filled
+}
+
+static MAKES_AN_ENVIRONMENT: LazyLock<Option<regex::Regex>> =
+    LazyLock::new(|| regex::Regex::new(r"(?m)(^[ \t]*|&&[ \t]*|;[ \t]*)uv venv\b").ok());
 
 fn value_word(value: &str) -> String {
     if !value.contains(OPEN) {

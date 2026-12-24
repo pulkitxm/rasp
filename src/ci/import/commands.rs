@@ -1,4 +1,4 @@
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use super::script::{Lang, Step};
 use super::shell::{commands, program};
@@ -119,11 +119,77 @@ pub(super) fn only_shows(script: &str) -> bool {
 pub(super) fn only_prepares(script: &str) -> bool {
     commands(script).iter().all(|command| {
         let name = command.words.first().map_or("", |word| program(word));
+        let asks_version = command.writes.is_empty()
+            && matches!(command.words.as_slice(), [_, last] if last == "--version");
+        asks_version
+            || matches!(
+                name,
+                "" | "cd" | "echo" | "export" | "ls" | "mkdir" | "pwd" | "set"
+            )
+    })
+}
+
+pub(super) fn only_judges(script: &str) -> bool {
+    commands(script).iter().all(|command| {
+        let name = command.words.first().map_or("", |word| program(word));
         matches!(
             name,
-            "" | "cd" | "echo" | "export" | "ls" | "mkdir" | "pwd" | "set"
+            "" | "[" | "[[" | "cat" | "echo" | "exit" | "false" | "printf" | "test"
         )
     })
+}
+
+pub(super) fn build_folders(steps: &[Step]) -> BTreeSet<String> {
+    let mut folders = BTreeSet::new();
+    for step in steps {
+        let mut dir = step.dir.clone().unwrap_or_default();
+        for command in commands(&step.run) {
+            let mut words = command.words.iter();
+            let name = words.next().map_or("", |word| program(word));
+            let rest: Vec<&str> = words.map(String::as_str).collect();
+            if name == "cd" {
+                dir = inside(&dir, rest.first().copied().unwrap_or_default());
+            }
+            let after = |flag: &str| {
+                rest.iter().enumerate().find_map(|(at, word)| {
+                    let value = word.strip_prefix(flag)?;
+                    if value.is_empty() {
+                        return rest.get(at + 1).copied();
+                    }
+                    Some(value.trim_start_matches('='))
+                })
+            };
+            let folder = match name {
+                "cmake" => after("--build").or_else(|| after("-B")),
+                "ctest" => after("--test-dir"),
+                "make" | "gmake" | "ninja" => after("-C"),
+                "meson" => rest.get(1).copied().filter(|word| !word.starts_with('-')),
+                "configure" => None,
+                _ => continue,
+            };
+            _ = folders.insert(inside(&dir, folder.unwrap_or_default()));
+        }
+    }
+    folders
+}
+
+fn inside(dir: &str, name: &str) -> String {
+    let from_the_root = ["$RASP_ROOT", "${RASP_ROOT}"]
+        .iter()
+        .find_map(|root| name.strip_prefix(root));
+    let mut parts: Vec<&str> = if from_the_root.is_some() {
+        Vec::new()
+    } else {
+        dir.split('/').filter(|part| !part.is_empty()).collect()
+    };
+    for part in from_the_root.unwrap_or(name).split('/') {
+        match part {
+            "" | "." => {}
+            ".." => drop(parts.pop()),
+            _ => parts.push(part),
+        }
+    }
+    parts.join("/")
 }
 
 pub(super) fn installs_midway(script: &str) -> bool {
@@ -175,7 +241,7 @@ pub(super) fn split_installs(step: Step) -> (Vec<Install>, Option<Step>) {
 
 const WRITES: &[&str] = &[
     "build", "bundle", "compile", "generate", "gen", "codegen", "install", "package", "pack",
-    "assemble", "prepare", "docs", "ci",
+    "assemble", "prepare", "docs", "ci", "sync", "venv",
 ];
 
 const ALWAYS_WRITE: &[&str] = &[
@@ -194,6 +260,34 @@ const ALWAYS_WRITE: &[&str] = &[
 ];
 
 const LOCKED: &[&str] = &["echo", "cargo", "go", "bazel", "cd", "mkdir", "test", "["];
+
+pub(super) fn runs_uv(script: &str) -> bool {
+    commands(script)
+        .iter()
+        .any(|command| is_uv_run(&command.words))
+}
+
+pub(super) fn changes_the_environment(script: &str) -> bool {
+    const FLAGS: &[&str] = &[
+        "--extra",
+        "--all-extras",
+        "--group",
+        "--all-groups",
+        "--python",
+    ];
+    commands(script).iter().any(|command| {
+        is_uv_run(&command.words)
+            && command.words.iter().any(|word| {
+                let flag = word.split('=').next().unwrap_or_default();
+                FLAGS.contains(&flag)
+            })
+    })
+}
+
+fn is_uv_run(words: &[String]) -> bool {
+    words.first().is_some_and(|word| program(word) == "uv")
+        && words.get(1).is_some_and(|word| word == "run")
+}
 
 pub(super) fn writes(script: &str) -> bool {
     commands(script)

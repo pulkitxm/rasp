@@ -1208,6 +1208,116 @@ fn sends(words: &[String]) -> bool {
         && (has_body || method.is_some_and(|method| !matches!(method.as_str(), "GET" | "HEAD")))
 }
 
+const UNPACKS: &str = "unpacks an archive over files git tracks";
+
+fn unpacks(words: &[String]) -> bool {
+    let first = words.first().map_or_default(String::as_str);
+    let is_bundled = !first.starts_with('-') && first.contains('x');
+    let lists = words
+        .iter()
+        .any(|word| matches!(word.as_str(), "-O" | "--to-stdout"));
+    !lists
+        && (is_bundled
+            || has_short(words, 'x')
+            || words
+                .iter()
+                .any(|word| matches!(word.as_str(), "--extract" | "--get")))
+}
+
+fn has_short(words: &[String], wanted: char) -> bool {
+    words
+        .iter()
+        .filter_map(|word| word.strip_prefix('-'))
+        .any(|flags| !flags.starts_with('-') && flags.contains(wanted))
+}
+
+fn has_long(words: &[String]) -> bool {
+    words.iter().any(|word| word == "--no-target-directory")
+}
+
+const MOST_FILES: usize = 500;
+
+fn risk_of_merging(source: &str, target: &str, project: &Project) -> Option<&'static str> {
+    let from = project.path(source).filter(|path| path.is_dir());
+    let Some(from) = from else {
+        let is_the_root =
+            matches!(project.spot(target), Spot::Inside(path) if path.as_os_str().is_empty());
+        return (is_the_root || project.is_tracked(target)).then_some(TRACKED);
+    };
+    let mut folders = vec![from.clone()];
+    let mut seen = 0;
+    while let Some(folder) = folders.pop() {
+        for entry in std::fs::read_dir(folder).ok()?.flatten() {
+            let path = entry.path();
+            seen += 1;
+            if seen > MOST_FILES {
+                return Some(TRACKED);
+            }
+            if entry.file_type().is_ok_and(|kind| kind.is_dir()) {
+                folders.push(path);
+                continue;
+            }
+            let Ok(name) = path.strip_prefix(&from) else {
+                continue;
+            };
+            let name = name.to_string_lossy().replace('\\', "/");
+            let over = risk_of_writing(&format!("{target}/{name}"), project);
+            if over.is_some() {
+                return over;
+            }
+        }
+    }
+    None
+}
+
+fn risk_of_copying(name: &str, words: &[String], project: &Project) -> Option<&'static str> {
+    let given: Vec<&String> = plain(words).collect();
+    let writes = |target: &String| risk_of_writing(target, project);
+    let (last, sources) = given.split_last()?;
+    if name == "cp" {
+        let merges = |source: &&String| {
+            source.ends_with(['/', '.']) || has_short(words, 'T') || has_long(words)
+        };
+        let over = sources
+            .iter()
+            .filter(|source| merges(source))
+            .find_map(|source| risk_of_merging(source, last, project));
+        if over.is_some() {
+            return over;
+        }
+    }
+    let is_folder = project.path(last).is_some_and(|path| path.is_dir())
+        || last.ends_with('/')
+        || last.as_str() == ".";
+    let mut targets: Vec<String> = if is_folder {
+        sources
+            .iter()
+            .map(|source| {
+                let source = program(source.trim_end_matches('/'));
+                format!("{}/{source}", last.trim_end_matches('/'))
+            })
+            .collect()
+    } else {
+        vec![(*last).clone()]
+    };
+    if name == "mv" || name == "Move-Item" {
+        targets.extend(sources.iter().map(|source| (*source).clone()));
+    }
+    let from_a_template = sources
+        .iter()
+        .any(|source| has_part(program(source), TEMPLATES));
+    targets
+        .iter()
+        .find_map(writes)
+        .or_else(|| {
+            targets
+                .iter()
+                .any(|target| project.may_be_your_settings(target, true))
+                .then_some(SETTINGS)
+        })
+        .or_else(|| (from_a_template && !is_folder).then_some(SETTINGS))
+}
+
 fn risk_of_files(name: &str, words: &[String], project: &Project) -> Option<&'static str> {
     let given: Vec<&String> = plain(words).collect();
     let changes_files = matches!(
@@ -1251,34 +1361,7 @@ fn risk_of_files(name: &str, words: &[String], project: &Project) -> Option<&'st
             given.into_iter().find_map(writes)
         }
         "cp" | "mv" | "ln" | "install" | "Copy-Item" | "Move-Item" => {
-            let (last, sources) = given.split_last()?;
-            let is_folder = project.path(last).is_some_and(|path| path.is_dir())
-                || last.ends_with('/')
-                || last.as_str() == ".";
-            let mut targets: Vec<String> = if is_folder {
-                sources
-                    .iter()
-                    .map(|source| format!("{}/{}", last.trim_end_matches('/'), program(source)))
-                    .collect()
-            } else {
-                vec![(*last).clone()]
-            };
-            if name == "mv" || name == "Move-Item" {
-                targets.extend(sources.iter().map(|source| (*source).clone()));
-            }
-            let from_a_template = sources
-                .iter()
-                .any(|source| has_part(program(source), TEMPLATES));
-            targets
-                .iter()
-                .find_map(writes)
-                .or_else(|| {
-                    targets
-                        .iter()
-                        .any(|target| project.may_be_your_settings(target, true))
-                        .then_some(SETTINGS)
-                })
-                .or_else(|| (from_a_template && !is_folder).then_some(SETTINGS))
+            risk_of_copying(name, words, project)
         }
         "tee" | "mkdir" | "touch" if name != "tee" => given
             .into_iter()
@@ -1301,9 +1384,20 @@ fn risk_of_files(name: &str, words: &[String], project: &Project) -> Option<&'st
             let is_a_change = name != "chmod" || !project.can_run(target);
             (is_a_change && project.is_tracked(target)).then_some(TRACKED)
         }),
-        "tar" | "unzip" | "bsdtar" => after_flag(words, &["-C", "--directory", "-d"])
-            .filter(|target| project.is_outside(target))
-            .and_then(writes),
+        "tar" | "unzip" | "bsdtar" => {
+            let target = after_flag(words, &["-C", "--directory", "-d"]);
+            if let Some(target) = target.as_ref().filter(|target| project.is_outside(target)) {
+                return writes(target);
+            }
+            let is_a_folder_of_yours = |target: &str| {
+                matches!(project.spot(target), Spot::Inside(path) if path.as_os_str().is_empty())
+                    || project.is_tracked(target)
+            };
+            (name != "unzip" && unpacks(words))
+                .then(|| target.map_or(".", String::as_str))
+                .filter(|target| is_a_folder_of_yours(target))
+                .map(|_| UNPACKS)
+        }
         "dd" => words
             .iter()
             .find_map(|word| word.strip_prefix("of="))
@@ -2333,6 +2427,11 @@ mod tests {
             "killall node",
             "pkill -f server",
             "tar -xf a.tar -C /",
+            "tar xzf a.tgz",
+            "tar -x -f a.tgz",
+            "tar --extract --file a.tgz --directory .",
+            "cp -r dist/. .",
+            "cp -r dist/ ./",
             "dd if=/dev/zero of=/dev/sda",
             "echo git push | sh",
             "trap 'git push' EXIT",
@@ -2397,6 +2496,9 @@ mod tests {
             "python -m pytest tests/release",
             "bash scripts/check-release-notes.sh",
             "cp -r assets dist",
+            "cp -r web/public/. dist",
+            "tar tzf a.tgz",
+            "tar czf dist/a.tgz web",
             "mkdir -p dist/a",
             "cd web && rm -rf dist && cd ..",
             "curl -s http://localhost:3000/health",
