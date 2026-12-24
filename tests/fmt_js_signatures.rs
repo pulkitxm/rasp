@@ -206,7 +206,7 @@ fn a_comment_in_front_of_the_type_parameters_of_a_class_without_heritage_prints(
     );
 }
 
-const COMMENTS_BEHIND_BODYLESS_SIGNATURES: &str = r"declare function f(a: B): C /* é */;
+const COMMENTS_BEHIND_BODYLESS_SIGNATURES: &str = "declare function f(a: B): C /* é */;
 declare function f(a: B): C // c
 ;
 function f(a: B): C /* c */; function f(a) {}
@@ -224,7 +224,7 @@ fn a_comment_behind_a_signature_without_body_stays_in_front_of_the_semicolon() {
     );
 }
 
-const COMMENTS_BEHIND_MEMBER_MARKERS: &str = r"class A { f? /* é */ (): string }
+const COMMENTS_BEHIND_MEMBER_MARKERS: &str = "class A { f? /* é */ (): string }
 class A { f /* c */ ? : string }
 interface A { f? /* c */ : string }
 interface A { f? /* c */ (): string }
