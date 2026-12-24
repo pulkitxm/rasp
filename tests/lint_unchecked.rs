@@ -619,7 +619,7 @@ fn go_files_outside_every_module_are_checked_without_types_and_told() {
     );
     assert!(
         report.stderr.contains(
-            "warning: 1 Go file is in folders that Go leaves out, such as testdata and vendor, so go vet did not run: testdata\n"
+            "warning: 1 Go file is left out by Go, as everything in testdata and vendor folders is, so go vet did not run: testdata\n"
         ),
         "{}",
         report.stderr
@@ -751,9 +751,9 @@ fn left_out_files() -> Vec<(&'static str, String)> {
             "package app\n\nfunc append(a []int) int { return len(a) }\n\nvar run func()\n"
                 .to_owned(),
         ),
-        ("a b/a.go", "package ab\n".to_owned()),
+        ("ab/a.go", "package ab\n".to_owned()),
         (
-            "a b/é_plan9.go",
+            "ab/é_plan9.go",
             format!("\u{feff}package ab\r\n\r\n// é\r\n{assign}").replace("}\n", "}"),
         ),
         (
@@ -782,7 +782,7 @@ fn left_out_files() -> Vec<(&'static str, String)> {
 }
 
 const LEFT_OUT: [&str; 6] = [
-    "a b/é_plan9.go:5 govet/assign",
+    "ab/é_plan9.go:5 govet/assign",
     "broken_plan9.go:3 govet/compile",
     "empty_plan9.go:1 govet/compile",
     "gen.go:5 govet/buildtag",
@@ -801,11 +801,7 @@ fn files_that_are_not_built_here_are_checked_without_types() {
     assert_eq!(report.rules, LEFT_OUT, "{:?}", report.failed);
     assert_eq!(report.findings, LEFT_OUT.len());
     assert!(report.failed.is_empty(), "{:?}", report.failed);
-    assert!(
-        !report.stderr.contains("Go leaves out"),
-        "{}",
-        report.stderr
-    );
+    assert!(!report.stderr.contains("left out"), "{}", report.stderr);
     assert_eq!(report.code, Some(1), "{}", report.stderr);
     let report = project.lint_paths(&["gen2.go"], &env);
     assert_eq!(report.rules, ["gen2.go:6 govet/assign"]);
@@ -849,16 +845,27 @@ fn a_named_go_file_that_go_leaves_out_is_told() {
     let Some(go) = official("RASP_PARITY_GO", "go") else {
         return;
     };
-    let project = go_project(&left_out_files());
+    let mut files = left_out_files();
+    files.push(("ab/_t.go", "func {\n".to_owned()));
+    let project = go_project(&files);
     let env: [(&str, &Path); 1] = [("RASP_GO", &go)];
-    let report = project.lint_paths(&["testdata/a.go"], &env);
-    assert!(
-        report.stderr.contains(
-            "warning: 1 Go file is in folders that Go leaves out, such as testdata and vendor, so go vet did not run: testdata\n"
-        ),
-        "{}",
-        report.stderr
-    );
+    for (targets, told) in [
+        (&["testdata/a.go"][..], "testdata"),
+        (&["testdata"], "testdata"),
+        (&["a.go", "ab/_t.go"], "ab"),
+    ] {
+        let report = project.lint_paths(targets, &env);
+        assert!(report.rules.is_empty(), "{:?}", report.rules);
+        assert!(
+            report.stderr.contains(&format!(
+                "warning: 1 Go file is left out by Go, as everything in testdata and vendor folders is, so go vet did not run: {told}\n"
+            )),
+            "{targets:?} {}",
+            report.stderr
+        );
+    }
+    let report = project.lint_paths(&["ab"], &env);
+    assert!(!report.stderr.contains("left out"), "{}", report.stderr);
 }
 
 const EQUAL: &str = "pub fn f(v: i32) -> bool {\n    v == v\n}\n";

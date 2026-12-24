@@ -13,7 +13,7 @@ use crate::diagnostic::Severity;
 mod loose;
 mod partial;
 
-pub(crate) use loose::outside_modules;
+pub(crate) use loose::unvetted;
 
 #[derive(Debug, Clone, Default, serde::Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]

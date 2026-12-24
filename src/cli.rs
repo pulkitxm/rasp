@@ -1713,9 +1713,15 @@ fn run_external(setup: &Setup, files: &[PathBuf]) -> Result<Option<External>> {
     if files.is_empty() {
         return Ok(None);
     }
+    let mut canonical = crate::canonical::Canonical::default();
+    let targets: Vec<PathBuf> = lint_targets(setup)
+        .into_iter()
+        .map(|path| canonical.path(&path).unwrap_or(path))
+        .collect();
     let options = tools::LintOptions {
         fix: setup.extras.rest.iter().any(|arg| arg == "--fix"),
         online: setup.extras.online,
+        targets: &targets,
     };
     let (outcome, failures, warnings) = tools::lint(&setup.root, &setup.config, files, options)?;
     Ok(Some(External {

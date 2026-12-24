@@ -4,7 +4,7 @@ use std::path::{Path, PathBuf};
 use rayon::prelude::*;
 
 use super::partial::{covering, shown};
-use super::{Found, is_go, package_dirs, reported};
+use super::{Found, is_go, is_vetted, package_dirs, reported};
 use crate::tools::{FileFailure, Linter};
 
 type Folders<'a> = BTreeMap<&'a Path, Vec<&'a Path>>;
@@ -19,17 +19,54 @@ fn every_folder(files: &[PathBuf]) -> Folders<'_> {
     folders
 }
 
-fn folders(files: &[PathBuf]) -> Folders<'_> {
-    let mut folders = every_folder(files);
-    folders.retain(|dir, _| !dir.ancestors().any(|dir| dir.join("go.mod").is_file()));
-    folders
+fn home<'a>(root: &'a Path, dir: &'a Path) -> &'a Path {
+    dir.ancestors()
+        .find(|dir| dir.join("go.mod").is_file())
+        .unwrap_or(root)
 }
 
 fn is_left_out(root: &Path, dir: &Path) -> bool {
-    dir.strip_prefix(root).is_ok_and(|dir| {
+    let home = home(root, dir);
+    if home.join("go.mod").is_file() {
+        return !is_vetted(home, dir);
+    }
+    dir.strip_prefix(home).is_ok_and(|dir| {
         dir.components()
             .any(|part| part.as_os_str() == "testdata" || part.as_os_str() == "vendor")
     })
+}
+
+fn is_hidden(file: &Path) -> bool {
+    name(file).starts_with(['_', '.'])
+}
+
+fn is_named(root: &Path, file: &Path, targets: &[PathBuf]) -> bool {
+    let Some(dir) = file.parent() else {
+        return false;
+    };
+    let is_skipped = is_hidden(file) || is_left_out(root, dir);
+    is_skipped
+        && targets.iter().any(|target| {
+            target == file
+                || !is_hidden(file)
+                    && dir.starts_with(target)
+                    && is_left_out(root, target)
+                    && is_vetted(target, dir)
+        })
+}
+
+struct Loose<'a> {
+    checked: Folders<'a>,
+    left_out: Folders<'a>,
+}
+
+fn loose<'a>(root: &Path, files: &'a [PathBuf]) -> Loose<'a> {
+    let mut folders = every_folder(files);
+    folders.retain(|dir, _| !home(root, dir).join("go.mod").is_file());
+    let (left_out, checked) = folders
+        .into_iter()
+        .partition(|(dir, _)| is_left_out(root, dir));
+    Loose { checked, left_out }
 }
 
 fn name(file: &Path) -> String {
@@ -113,9 +150,7 @@ fn flat(vetted: Vec<(Vec<Found>, Vec<FileFailure>)>) -> (Vec<Found>, Vec<FileFai
 }
 
 pub(super) fn vet(root: &Path, files: &[PathBuf]) -> (Vec<Found>, Vec<FileFailure>) {
-    let mut folders = folders(files);
-    folders.retain(|dir, _| !is_left_out(root, dir));
-    vet_folders(root, folders)
+    vet_folders(root, loose(root, files).checked)
 }
 
 fn package_folders(files: &[PathBuf], is_asked: impl Fn(&Path) -> bool) -> Folders<'_> {
@@ -153,6 +188,9 @@ fn vet_left_out_of(
     let mut texts = Vec::new();
     let mut left_out = HashSet::new();
     for path in siblings(dir).unwrap_or_default() {
+        if is_hidden(&path) {
+            continue;
+        }
         let name = name(&path);
         let is_asked = asked.contains(&name);
         let bytes = match std::fs::read(&path) {
@@ -203,31 +241,22 @@ pub(super) fn vet_left_out(root: &Path, files: &[PathBuf]) -> (Vec<Found>, Vec<F
     )
 }
 
-fn is_without_package(files: &[PathBuf]) -> impl Fn(&Path) -> bool {
-    let vetted: BTreeSet<&Path> = package_dirs(files)
-        .into_iter()
-        .map(|(module, _)| module)
-        .collect();
-    move |dir| {
-        let module = dir.ancestors().find(|dir| dir.join("go.mod").is_file());
-        module.is_some_and(|module| !vetted.contains(module))
+pub(crate) fn unvetted(root: &Path, files: &[PathBuf], targets: &[PathBuf]) -> Vec<String> {
+    let every = every_folder(files);
+    let Loose {
+        checked,
+        mut left_out,
+    } = loose(root, files);
+    for (dir, files) in &every {
+        if home(root, dir).join("go.mod").is_file() {
+            let mut named = files.clone();
+            named.retain(|file| is_named(root, file, targets));
+            if !named.is_empty() {
+                _ = left_out.insert(dir, named);
+            }
+        }
     }
-}
-
-pub(crate) fn outside_modules(root: &Path, files: &[PathBuf]) -> Vec<String> {
-    let (mut left_out, checked): (Folders<'_>, Folders<'_>) = folders(files)
-        .into_iter()
-        .partition(|(dir, _)| is_left_out(root, dir));
-    let mut inside = every_folder(files);
-    let is_without_package = is_without_package(files);
-    inside.retain(|dir, _| is_without_package(dir));
-    left_out.extend(inside);
-    let every: BTreeSet<&Path> = files
-        .iter()
-        .filter(|file| is_go(&name(file)))
-        .filter_map(|file| file.parent())
-        .chain([root])
-        .collect();
+    let every: BTreeSet<&Path> = every.into_keys().chain([root]).collect();
     let told = |folders: &Folders<'_>, what: &str| {
         let count: usize = folders.values().map(Vec::len).sum();
         let files = if count == 1 { "file is" } else { "files are" };
@@ -245,7 +274,7 @@ pub(crate) fn outside_modules(root: &Path, files: &[PathBuf]) -> Vec<String> {
         .flatten();
     let left_out = told(
         &left_out,
-        "in folders that Go leaves out, such as testdata and vendor, so go vet did not run",
+        "left out by Go, as everything in testdata and vendor folders is, so go vet did not run",
     );
     checked.into_iter().chain(left_out).collect()
 }
