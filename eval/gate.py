@@ -111,7 +111,9 @@ def matches(known, name, failure):
         and all(
             known.get(key) == failure.get(key) for key in ("class", "command", "rule")
         )
-        and ("tools" not in known or {*failure.get("tools", [None])} <= {*known["tools"]})
+        and (
+            "tools" not in known or {*failure.get("tools", [None])} <= {*known["tools"]}
+        )
     )
 
 
