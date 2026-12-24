@@ -773,7 +773,10 @@ mod tests {
             "a[1].sh",
             "a=b.sh",
             "\u{e9}'.sh",
-        ] {
+        ]
+        .into_iter()
+        .filter(|name| cfg!(unix) || !name.contains(':'))
+        {
             let source = format!("[ -z \"$x\" ] || . \"$DIR/{name}\"");
             let rel = format!("a/{name}");
             let scripts = [("a/run.sh", &*source), (&*rel, "")];

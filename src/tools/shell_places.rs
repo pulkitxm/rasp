@@ -408,10 +408,10 @@ mod tests {
     fn a_script_is_found_whatever_the_case_or_the_separators() {
         let places = Places::new(
             "nowhere".as_ref(),
-            ["z/l/Lib.sh", "caf\u{e9}/x.sh"].into_iter(),
+            ["z/l/Lib.sh", "na\u{ef}ve/x.sh"].into_iter(),
         );
         assert_eq!(places.named(["z"], ["L//./lib.SH"]).len(), 1);
-        assert_eq!(places.named(["", "z"], ["caf\u{e9}/x.sh"]).len(), 1);
+        assert_eq!(places.named(["", "z"], ["na\u{ef}ve/x.sh"]).len(), 1);
         let windows = [
             ("z\\l", "lib.sh"),
             ("z\\none\\..\\l", "lib.sh"),
