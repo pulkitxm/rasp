@@ -647,22 +647,21 @@ pub(crate) fn format_file(
     let Ok(kind) = kind.with_parser(settings.options.parser) else {
         return Ok(None);
     };
-    let kept = Cell::default();
-    let printer = Printer {
-        yaml: yaml_in(kind),
-        format: |text: &str| format_or_leave(path, kind, text, &settings.options, &kept),
-    };
-    let (text, kept) = on_large_stack(|| {
+    let (text, kept, is_clean) = on_large_stack(|| {
+        let kept = Cell::default();
+        let printer = Printer {
+            yaml: yaml_in(kind),
+            format: |text: &str| format_or_leave(path, kind, text, &settings.options, &kept),
+        };
         let settled = stable::settle(text, &printer.format)
             .map(|settled| left_for_template(kind, text, &settings.options, settled));
         let is_clean = matches!(settled, Ok(Settled::Clean));
-        let kept = kept.get();
+        let note = kept.get();
         let text = settled
             .and_then(|settled| settled_text(resolver, path, rel, text, settled, range, &printer));
-        (text, (kept, is_clean))
+        (text, note, is_clean)
     })?;
     let text = text?;
-    let (kept, is_clean) = kept;
     if (kept == Kept::Part || is_clean)
         && let Some(note) = kept.note(rel)
     {
@@ -764,12 +763,6 @@ fn not_text_note(root: &Path, path: &str) -> Option<String> {
         "names another encoding than UTF-8"
     };
     Some(format!("{path} {reason}, so it was left unformatted"))
-}
-
-fn unparsed_note(path: &str, parser: &str) -> String {
-    format!(
-        "{path} is set to prettier's `{parser}` parser, which rasp does not support, so it was left unformatted"
-    )
 }
 
 pub(crate) fn run(
