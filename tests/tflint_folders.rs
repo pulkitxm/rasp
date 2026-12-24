@@ -128,7 +128,7 @@ fn a_tflint_that_hangs_is_waited_for_once() {
     let failed = report["failed"].as_array().unwrap();
     assert_eq!(failed.len(), 1, "{report}");
     let message = failed[0]["message"].as_str().unwrap();
-    assert!(message.contains("timed out"), "{message}");
+    assert!(message.contains("timed out after 1s"), "{message}");
 }
 
 #[test]
@@ -144,5 +144,6 @@ fn one_folder_that_hangs_does_not_stop_the_others() {
     assert_eq!(failed.len(), 1, "{report}");
     let message = failed[0]["message"].as_str().unwrap();
     assert!(message.contains("could not lint hangs"), "{message}");
+    assert!(message.contains("after 1s"), "{message}");
     assert_eq!(report["diagnostics"].as_array().unwrap().len(), 3);
 }

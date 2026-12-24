@@ -1,4 +1,4 @@
-use std::collections::{BTreeSet, HashSet};
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -259,8 +259,20 @@ fn is_recursed(root: &Path, dir: &str) -> bool {
     })
 }
 
+fn place(dir: &str) -> &str {
+    if dir.is_empty() { "." } else { dir }
+}
+
+fn unlinted(dir: &str, reason: String) -> FileFailure {
+    FileFailure {
+        tool: TFLINT.name,
+        path: place(dir).to_owned(),
+        reason,
+    }
+}
+
 fn report(root: &Path, config: Option<&Path>, dir: &str, files: usize) -> Result<Report> {
-    let dir = if dir.is_empty() { "." } else { dir };
+    let dir = place(dir);
     let mut args = vec![
         "--format=json".to_owned(),
         "--force".to_owned(),
@@ -406,17 +418,19 @@ fn lint_modules(
     selected: &HashSet<String>,
     modules: &[&str],
 ) -> Result<Linted> {
+    let mut files: HashMap<&str, usize> = HashMap::new();
+    for path in selected {
+        *files.entry(dir_of(path)).or_default() += 1;
+    }
     let hung = OnceLock::new();
     let answered = AtomicBool::new(false);
-    let mut reports: Vec<Result<Report>> = modules
+    let reports: Vec<Option<Result<Report>>> = modules
         .par_iter()
         .map(|dir| {
-            if let Some(error) = hung.get()
-                && !answered.load(Ordering::Relaxed)
-            {
-                bail!("not checked, because {error}");
+            if hung.get().is_some() && !answered.load(Ordering::Relaxed) {
+                return None;
             }
-            let report = report(root, config, dir, selected.len());
+            let report = report(root, config, dir, files.get(dir).copied().unwrap_or(1));
             match &report {
                 Ok(_) => answered.store(true, Ordering::Relaxed),
                 Err(error) => {
@@ -424,17 +438,18 @@ fn lint_modules(
                         .downcast_ref::<Stopped>()
                         .is_some_and(Stopped::ran_out_of_time)
                     {
-                        drop(hung.set(format!("{error:#} in {dir:?}")));
+                        drop(hung.set(format!("{error:#} in {}", place(dir))));
                     }
                 }
             }
-            report
+            Some(report)
         })
         .collect();
-    if reports.iter().all(Result::is_err)
-        && let Some(Err(error)) = reports.pop()
-    {
-        return Err(error);
+    if !reports.iter().flatten().any(Result::is_ok) {
+        return match reports.into_iter().flatten().find_map(Result::err) {
+            Some(error) => Err(error),
+            None => Ok(Linted::default()),
+        };
     }
     let wanted = |path: &str| {
         modules.contains(&dir_of(path)) && (selected.contains(path) || !root.join(path).exists())
@@ -442,15 +457,17 @@ fn lint_modules(
     let mut linted = Linted::default();
     let mut problems = Vec::new();
     for (dir, report) in modules.iter().zip(reports) {
-        let place = if dir.is_empty() { "." } else { dir };
         let report = match report {
-            Ok(report) => report,
-            Err(error) => {
-                linted.failed.push(FileFailure {
-                    tool: TFLINT.name,
-                    path: place.to_owned(),
-                    reason: format!("{error:#}"),
-                });
+            Some(Ok(report)) => report,
+            Some(Err(error)) => {
+                linted.failed.push(unlinted(dir, format!("{error:#}")));
+                continue;
+            }
+            None => {
+                let cause = hung.get().map_or("", String::as_str);
+                linted
+                    .failed
+                    .push(unlinted(dir, format!("not started, because {cause}")));
                 continue;
             }
         };
@@ -476,11 +493,9 @@ fn lint_modules(
         }
         let unplaced = report.errors.iter().find(|error| error.place().is_none());
         match unplaced.filter(|_| !own_config) {
-            Some(error) => linted.failed.push(FileFailure {
-                tool: TFLINT.name,
-                path: place.to_owned(),
-                reason: error.message.trim().to_owned(),
-            }),
+            Some(error) => linted
+                .failed
+                .push(unlinted(dir, error.message.trim().to_owned())),
             None => problems.extend(report.errors),
         }
     }
