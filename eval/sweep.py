@@ -656,7 +656,7 @@ def tool_failures(result):
         }
         for entry in report.get("failed") or []
         if isinstance(entry, dict)
-    ][:20]
+    ]
 
 
 def parse_json(text):
