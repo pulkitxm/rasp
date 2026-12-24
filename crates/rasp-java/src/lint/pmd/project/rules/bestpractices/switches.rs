@@ -105,7 +105,7 @@ fn permitted(file: &File<'_>, nodes: &Nodes, class: ClassId) -> Option<Vec<Class
             .any(|ty| types.class_of(types.type_of(*ty)) == Some(class))
     };
     let named = nodes.iter().filter(|(id, node)| {
-        types.class(**id).canonical.is_some() && tree::class(file, **node).is_some_and(&extends)
+        types.class(**id).canonical.is_some() && tree::class(file, **node).is_some_and(extends)
     });
     Some(named.map(|(id, _)| *id).collect())
 }
