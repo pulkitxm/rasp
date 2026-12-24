@@ -117,6 +117,30 @@ fn a_missing_tflint_is_reported_even_where_it_would_not_start() {
 }
 
 #[test]
+fn a_tflint_that_cannot_run_is_reported_even_where_no_folder_is_linted() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().canonicalize().unwrap();
+    let project = project(&root, &[]);
+    write(&project, "prod.tfvars", "");
+    let output = Command::new(env!("CARGO_BIN_EXE_rasp"))
+        .args(["lint", "--format", "json"])
+        .current_dir(&project)
+        .env_remove("GITHUB_ACTIONS")
+        .env("RASP_TFLINT", root.join("no tflint"))
+        .env("RASP_CACHE_DIR", root.join("cache"))
+        .output()
+        .unwrap();
+    let report: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(report["summary"]["complete"], false, "{report}");
+    assert!(
+        report["failed"]
+            .to_string()
+            .contains("tflint could not run"),
+        "{report}"
+    );
+}
+
+#[test]
 fn a_folder_where_tflint_stops_keeps_the_findings_of_the_others() {
     let dir = tempfile::tempdir().unwrap();
     let root = dir.path().canonicalize().unwrap();

@@ -49,13 +49,14 @@ static READS_MORE: LazyLock<Regex> = LazyLock::new(|| {
 )]
 static DOCTYPE: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(concat!(
-        r#"(?i-u)<!DOCTYPE(?-i:(\s+[\w.:-]+\s+PUBLIC\s+"(?:"#,
-        r"-//Checkstyle//DTD (?:Checkstyle Configuration 1\.[0-3]|",
-        r"ImportControl Configuration 1\.[0-5]|Package Names Configuration 1\.0|",
-        r"SuppressionFilter Configuration 1\.[0-2]|",
+        r"(?i-u)<!DOCTYPE(?-i:(\s+(?:",
+        r#"module\s+PUBLIC\s+"-//(?:Checkstyle//DTD Checkstyle|Puppy Crawl//DTD Check)"#,
+        r" Configuration 1\.[0-3]|",
+        r#"suppressions\s+PUBLIC\s+"-//(?:Checkstyle//DTD (?:SuppressionFilter Configuration 1\.[0-2]|"#,
         r"SuppressionXpathFilter (?:Experimental )?Configuration 1\.[12])|",
-        r"-//Puppy Crawl//DTD (?:Check Configuration 1\.[0-3]|Import Control 1\.[0-5]|",
-        r"Package Names 1\.0|Suppressions 1\.[0-2]|Suppressions Xpath (?:Experimental )?1\.[12])",
+        r"Puppy Crawl//DTD Suppressions (?:1\.[0-2]|Xpath (?:Experimental )?1\.[12]))|",
+        r#"import-control\s+PUBLIC\s+"-//(?:Checkstyle//DTD ImportControl Configuration|"#,
+        r"Puppy Crawl//DTD Import Control) 1\.[0-5]",
         r#")//EN"\s+"https?://[^"]*"\s*>))?"#,
     ))
     .expect("the pattern of known document types compiles")
@@ -129,8 +130,8 @@ pub(super) fn reads_more(path: &Path, bytes: &[u8]) -> bool {
         .extension()
         .is_some_and(|extension| extension == "java" || extension == "html");
     !is_source
-        && bytes.contains(&b'<')
-        && (READS_MORE.is_match(bytes) || has_unknown_doctype(bytes))
+        && (std::str::from_utf8(bytes).is_err()
+            || bytes.contains(&b'<') && (READS_MORE.is_match(bytes) || has_unknown_doctype(bytes)))
 }
 
 fn has_unknown_doctype(bytes: &[u8]) -> bool {
@@ -339,6 +340,10 @@ mod tests {
                 false,
             ),
             ("<!DOCTYPE module SYSTEM \"checks.dtd\">".to_owned(), false),
+            (
+                format!("<!DOCTYPE suppressions {known} \"{site}\">"),
+                false,
+            ),
             (format!("<!DOCTYPE module {known} \"{site}\" []>"), false),
         ] {
             let text = format!("<?xml version=\"1.0\"?>\n{declared}\n<module name=\"Checker\"/>");
@@ -347,6 +352,16 @@ mod tests {
                 is_followed,
                 "{declared}"
             );
+        }
+    }
+
+    #[test]
+    fn text_in_another_encoding_is_not_followed() {
+        let path = Path::new("quiet.xml");
+        assert!(!reads_more(path, "<a b=\"\u{e9}\"/>".as_bytes()));
+        assert!(!reads_more(Path::new("A.java"), b"class \xe9 {}"));
+        for bytes in [&b"\x4c\x6f\xa7\x94\x93"[..], b"<a b=\"\xe9\"/>"] {
+            assert!(reads_more(path, bytes), "{bytes:?}");
         }
     }
 

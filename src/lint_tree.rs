@@ -301,8 +301,8 @@ impl Tree {
         }
         self.is_certain &= all == self.shown;
         if self.is_certain && !self.shown.all() {
-            left_out.retain(|path| is_shown(path, &roots, &hidden));
-            if !left_out.is_empty() {
+            self.is_certain = left_out.iter().all(|path| is_shown(path, &roots, &hidden));
+            if self.is_certain && !left_out.is_empty() {
                 self.shown = self.shown.with(Languages::walk(&left_out));
             }
         }
@@ -470,6 +470,11 @@ mod tests {
                 (".ignore", "/external/vendor\n"),
             ],
             &[("out/a.py", ""), ("b.ts", ""), (".gitignore", "out/\n")],
+            &[
+                (".c/vendor/a.py", ""),
+                ("b.ts", ""),
+                (".gitignore", "!.c\n"),
+            ],
             &[("next.js/readme.md", ""), ("m.py/readme.md", "")],
             &[("a \u{e9}/b c.ts", ""), ("a \u{e9}/.x/b c.py", "")],
         ];
