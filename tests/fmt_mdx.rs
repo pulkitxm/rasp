@@ -226,6 +226,15 @@ fn a_comment_over_several_lines_is_kept() {
 }
 
 #[test]
+fn elements_side_by_side_are_formatted_with_a_comment_over_several_lines_in_their_code() {
+    let printed = formatted("<Foo a={1 /* x\n y */}   /><Bar   b=\"1\" />\n");
+    assert!(
+        printed.contains("<Bar b=\"1\" />") && printed.contains("/* x\n y */"),
+        "{printed}"
+    );
+}
+
+#[test]
 fn a_file_that_would_read_differently_is_left_alone() {
     let reason = "formatting it would change what MDX reads";
     assert_kept(

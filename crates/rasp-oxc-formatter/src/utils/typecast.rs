@@ -451,16 +451,16 @@ fn source_outside_len(
 }
 
 /// How many of the `leading` comments of a member of a union Prettier prints in front of its `|`:
-/// up to the last one that starts or ends its line, or that directly follows such a comment.
-fn hoisted_len(leading: &[Comment], f: &JsFormatter<'_, '_>) -> usize {
+/// up to the last one that ends its line, starts it behind another member, or directly follows such a comment.
+fn hoisted_len(leading: &[Comment], is_first_member: bool, f: &JsFormatter<'_, '_>) -> usize {
     let mut hoisted_len = 0;
     let mut hoisted_end = None;
     for (index, comment) in leading.iter().enumerate() {
         let follows_hoisted = hoisted_end
             .is_some_and(|end| !f.source_text().bytes_contain(end, comment.span.start, b'('));
-        hoisted_end =
-            (follows_hoisted || comment.preceded_by_newline() || comment.followed_by_newline())
-                .then_some(comment.span.end);
+        let starts_line = !is_first_member && comment.preceded_by_newline();
+        hoisted_end = (follows_hoisted || starts_line || comment.followed_by_newline())
+            .then_some(comment.span.end);
         if hoisted_end.is_some() {
             hoisted_len = index + 1;
         }
@@ -478,7 +478,7 @@ pub fn hoisted_leading_comments_len(
         return 0;
     }
     let leading = union_leading_comments(node, f);
-    unprinted.len().saturating_sub(leading.len() - hoisted_len(leading, f))
+    unprinted.len().saturating_sub(leading.len() - hoisted_len(leading, false, f))
 }
 
 /// How many of a union's `leading` comments (its unprinted ones, in source order) print outside its kept parentheses:
@@ -502,8 +502,10 @@ pub fn outer_leading_comments_len(
     }) {
         outside_len += up_to_last_breaking_comment(rest).len();
     }
-    if matches!(node.parent(), AstNodes::TSUnionType(_)) {
-        outside_len = outside_len.max(hoisted_len(leading, f));
+    if let AstNodes::TSUnionType(union) = node.parent() {
+        let is_first_member =
+            union.types.first().is_some_and(|first| first.span().start == node.span.start);
+        outside_len = outside_len.max(hoisted_len(leading, is_first_member, f));
     }
     unprinted_len.saturating_sub(leading.len() - outside_len)
 }

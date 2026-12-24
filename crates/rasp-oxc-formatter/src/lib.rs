@@ -213,8 +213,10 @@ pub fn format_to_ir<'a>(
     );
 
     if let Some(comment) = js_context.comments().comment_that_can_split_code() {
-        if js_context.host_text().is_some() {
-            // The printed markup is the host's and does not parse: the code with its mask tells the same
+        if js_context.host_text().is_some()
+            || embedded_in.jsx_markup.is_some_and(|markup| markup.in_markdown)
+        {
+            // The printed markup is the host's and need not parse: the code with its mask tells the same
             let masked = format_to_ir(
                 session,
                 code_text,

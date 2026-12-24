@@ -56,6 +56,22 @@ type O = X & (
  /** @see
   * d
   */ /* e */ A | B);
+type S = (
+ /* c */ A | B) | X;
+type T = (/* c */
+ A | B) | X;
+type U = /* c */ (
+ /* d */ A | B) | X;
+type V =
+ | A
+ // c
+ | /* d */
+ B;
+type W =
+ | A
+ // c
+ | (/* d */
+ B);
 ";
 
 #[test]
@@ -69,5 +85,19 @@ fn a_comment_of_several_lines_stays_behind_the_bar_of_a_later_member() {
         "input.ts",
         "type T = X |\n /*\n  * d\n  */ A;\n",
         "type T =\n  | X\n  | /*\n     * d\n     */ A;\n",
+    );
+}
+
+#[test]
+fn comments_at_the_end_of_a_parenthesized_member_in_an_extends_clause_are_kept() {
+    assert_formats_to(
+        "input.ts",
+        "type C = X extends (\n  | A\n  | (\n      | B\n      | C // one\n      // two\n    )\n) ? Y : Z;\n",
+        "type C = X extends\n  | A\n  | (\n      | B\n      | C // one\n    )\n  ? // two\n    Y\n  : Z;\n",
+    );
+    assert_formats_to(
+        "input.ts",
+        "type C = X extends (T | (A | B /* a */\n/* b */)) ? Y : Z;\n",
+        "type C = X extends T | (A | B) /* a */ /* b */ ? Y : Z;\n",
     );
 }

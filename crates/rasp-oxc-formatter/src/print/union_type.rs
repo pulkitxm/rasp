@@ -604,25 +604,24 @@ fn should_indent_alias_union<'a>(
     )
 }
 
-/// The comments before a member that print before its `|`: all of them, but the ones that a union member prints
+/// How many of the `comments` between the `|` in front of a member and the member print before the `|`: all of them, but the ones that a union member prints
 /// with its own first member (`A | ( // c\n /* d */ B | C)`, see [`first_member_comment`]).
-fn hoisted_member_comments<'a>(
+fn hoisted_member_comments_len<'a>(
+    comments: &[Comment],
     member: &AstNode<'_, 'a, TSType<'a>>,
     f: &JsFormatter<'_, 'a>,
-) -> &'a [Comment] {
-    let start = member.span().start;
-    let comments = f.context().comments().comments_before(start);
+) -> usize {
     if let AstNodeKind::TSUnionType(union) = member.as_kind()
         && member.needs_parentheses(f)
     {
-        return &comments[..hoisted_leading_comments_len(comments, &union, f)];
+        return hoisted_leading_comments_len(comments, &union, f);
     }
-    if !f.comments().has_leading_own_line_comment(start) {
-        return &[];
+    if !comments.iter().any(Comment::followed_by_newline) {
+        return 0;
     }
     match member.as_kind() {
-        AstNodeKind::TSUnionType(_) => up_to_last_line_ending_comment(comments),
-        _ => comments,
+        AstNodeKind::TSUnionType(_) => up_to_last_line_ending_comment(comments).len(),
+        _ => comments.len(),
     }
 }
 
@@ -671,14 +670,6 @@ fn format_union_types<'a>(
                 suppressed_node_span = next_node_span;
             }
 
-            let format_separator_comments =
-                FormatTrailingComments::Comments(comments_before_separator);
-            if has_leading_comment {
-                write!(f, [align(2, &format_separator_comments)]);
-            } else {
-                write!(f, [format_separator_comments]);
-            }
-
             // ```ts
             // type Some = A |
             // // comment
@@ -702,14 +693,19 @@ fn format_union_types<'a>(
             // The asymmetry is an attachment artifact on Prettier's side:
             // only its trailing-comment printer preserves the empty line (`printTrailingComment`),
             // and this comment attaches as trailing there, leading in binary-like chains.
-            let comments = hoisted_member_comments(next_node, f);
-            if !comments.is_empty() {
-                let format_comments = FormatTrailingComments::Comments(comments);
-                if has_leading_comment {
-                    write!(f, [align(2, &format_comments)]);
-                } else {
-                    write!(f, [format_comments]);
-                }
+            // The comments on both sides of the `|` are one run, or a block comment behind it would print in front of
+            // the line comments before it, which wait for the end of their line.
+            let comments = f.context().comments().comments_before(next_node_span.start);
+            let (_, comments_behind_separator) =
+                comments.split_at(comments_before_separator.len().min(comments.len()));
+            let hoisted_len = hoisted_member_comments_len(comments_behind_separator, next_node, f);
+            let format_comments = FormatTrailingComments::Comments(
+                &comments[..comments.len() - comments_behind_separator.len() + hoisted_len],
+            );
+            if has_leading_comment {
+                write!(f, [align(2, &format_comments)]);
+            } else {
+                write!(f, [format_comments]);
             }
 
             if should_hug {
