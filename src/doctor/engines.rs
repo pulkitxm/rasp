@@ -205,13 +205,7 @@ pub(crate) fn run(
         Some(config) => collected.record(
             "swiftlint",
             Some(crate::tools::swift::SWIFTLINT.version.to_owned()),
-            swiftlint(root, &files.swift, config).map_err(|error| {
-                crate::tools::missing::with_way_out(
-                    error,
-                    crate::tools::Linter::Swiftlint,
-                    &Config::default(),
-                )
-            }),
+            swiftlint(root, &files.swift, config).map_err(crate::tools::missing::without_swiftlint),
         ),
         None => {}
     }

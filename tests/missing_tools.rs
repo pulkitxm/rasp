@@ -35,7 +35,7 @@ impl Ran {
     }
 }
 
-const OVERRIDES: [&str; 28] = [
+const OVERRIDES: [&str; 30] = [
     "RASP_ACTIONLINT",
     "RASP_BUF",
     "RASP_CARGO",
@@ -58,6 +58,8 @@ const OVERRIDES: [&str; 28] = [
     "RASP_SHELLCHECK",
     "RASP_SHFMT",
     "RASP_STRICT",
+    "RUBOCOP_OPTS",
+    "XDG_CONFIG_HOME",
     "RASP_SWIFTLINT",
     "RASP_SWIFT_FORMAT",
     "RASP_TERRAFORM",
@@ -532,9 +534,14 @@ fn a_file_from_stdin_does_not_need_the_tools_of_the_project() {
         &["lint", "--stdin-filename", "b.py", "-"][..],
         &["lint", "-"],
     ] {
-        let ran = project.piped(args, "x = 1\n");
-        assert_eq!(ran.code, Some(0), "{args:?}: {}", ran.both());
-        assert!(!ran.both().contains("RuboCop"), "{}", ran.both());
+        for more in [
+            &[][..],
+            &["--output-file", "o.json", "--output-format", "json"],
+        ] {
+            let ran = project.piped(&[args, more].concat(), "x = 1\n");
+            assert_eq!(ran.code, Some(0), "{args:?}: {}", ran.both());
+            assert!(!ran.both().contains("RuboCop"), "{}", ran.both());
+        }
     }
 }
 
@@ -815,6 +822,20 @@ fn files_that_only_look_kept_from_the_tool_still_need_it() {
         ),
         (
             "lint",
+            "w{{x}}/Cargo.toml",
+            "[package]\nname = \"a\"\n",
+            "w{{x}}/src/lib.rs",
+            "pub fn a() {}\n",
+        ),
+        (
+            "lint",
+            ".rubocop",
+            "--config strict.yml\n",
+            "tmp/x.rb",
+            "x=1\n",
+        ),
+        (
+            "lint",
             ".rubocop.yml",
             "inherit_from: base.yml\n",
             "tmp/x.rb",
@@ -893,6 +914,111 @@ fn a_folder_above_the_project_is_no_reason_to_leave_ruby_out() {
             );
         }
     }
+}
+
+#[test]
+fn a_rubocop_config_of_the_user_can_replace_the_defaults() {
+    let project = Bare::new(&[("tmp/x.rb", "x=1\n")]);
+    let ran = project.rasp(&["lint"]);
+    assert_eq!(ran.code, Some(0), "{}", ran.both());
+    std::fs::write(
+        project.nothing.join(".rubocop.yml"),
+        "AllCops:\n  Exclude: []\n",
+    )
+    .unwrap();
+    let ran = project.rasp(&["lint"]);
+    assert_eq!(ran.code, Some(2), "{}", ran.both());
+}
+
+#[test]
+fn the_way_out_names_everything_that_keeps_the_tool_on() {
+    let ktlint = "[rules]\nktlint = \"off\"\n\"ktlint/standard/indent\" = \"warn\"\n";
+    let rustc = "[rules]\nclippy = \"off\"\nrustc = \"off\"\n\"rustc/dead_code\" = \"warn\"\n";
+    let folders =
+        "[[overrides]]\nfiles = [\"a/**\"]\nrules = { clippy = \"off\", rustc = \"warn\" }\n";
+    let shellcheck = "[rules]\nshellcheck = \"off\"\n\"shellcheck/SC2086\" = \"warn\"\n";
+    let manifest = "[package]\nname = \"a\"\n";
+    for (config, files, hint) in [
+        (
+            ktlint,
+            &[("a.kt", "val a=1\n")][..],
+            "turn it off with `\"ktlint/standard/indent\" = \"off\"` under [rules]\n",
+        ),
+        (
+            rustc,
+            &[("Cargo.toml", manifest), ("src/lib.rs", "")],
+            "turn it off with `\"rustc/dead_code\" = \"off\"` under [rules]\n",
+        ),
+        (
+            folders,
+            &[
+                ("a/Cargo.toml", manifest),
+                ("a/src/lib.rs", ""),
+                ("b/Cargo.toml", manifest),
+                ("b/src/lib.rs", ""),
+            ],
+            "turn it off with `rustc = \"off\"` and `clippy = \"off\"` under [rules] and [[overrides]]\n",
+        ),
+        (
+            shellcheck,
+            &[("a.sh", "echo $1\n")],
+            "turn it off with `\"shellcheck/SC2086\" = \"off\"` under [rules]\n",
+        ),
+    ] {
+        let project = Bare::new(files);
+        project.write("rasp.toml", config);
+        let ran = project.rasp(&["lint"]);
+        assert_eq!(ran.code, Some(2), "{}", ran.both());
+        assert!(ran.stderr.contains(hint), "{hint}: {}", ran.both());
+    }
+}
+
+#[test]
+fn google_java_format_on_the_jvm_names_java() {
+    let project = Bare::new(&[
+        ("A.java", "class A {}\n"),
+        (
+            "rasp.toml",
+            "[rules]\ncheckstyle = \"off\"\n\n[fmt.java]\nruntime = \"jvm\"\n",
+        ),
+    ]);
+    let ran = project.rasp(&["fmt", "--check"]);
+    assert_eq!(ran.code, Some(2), "{}", ran.both());
+    for part in [
+        "google-java-format needs Java, which is not installed",
+        "set `off = [\"google-java-format\"]` under [fmt]",
+        "because Java is not installed",
+    ] {
+        assert!(ran.both().contains(part), "{part}: {}", ran.both());
+    }
+    let ran = project.rasp(&["init"]);
+    assert!(
+        ran.both().contains("java: needs your Java"),
+        "{}",
+        ran.both()
+    );
+}
+
+#[test]
+fn init_does_not_download_what_is_turned_off() {
+    let project = Bare::new(&[
+        ("a.sh", "echo a\n"),
+        ("a.rb", "puts 1\n"),
+        (
+            "rasp.toml",
+            "[rules]\nshellcheck = \"off\"\nrubocop = \"off\"\n\n[fmt]\noff = [\"shfmt\", \"rubocop\"]\n",
+        ),
+    ]);
+    let ran = project.rasp(&["init"]);
+    assert_eq!(ran.code, Some(0), "{}", ran.both());
+    assert!(
+        ran.stdout.contains("ruby: turned off in your config"),
+        "{}",
+        ran.both()
+    );
+    project.write("rasp.toml", "[rules]\nshellcheck = \"off\"\n");
+    let ran = project.rasp(&["init"]);
+    assert_eq!(ran.code, Some(2), "{}", ran.both());
 }
 
 #[test]

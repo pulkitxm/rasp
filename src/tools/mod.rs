@@ -95,6 +95,26 @@ pub(crate) enum Linter {
 }
 
 impl Linter {
+    const ALL: &[Self] = &[
+        Self::Shellcheck,
+        Self::Hadolint,
+        Self::Actionlint,
+        Self::Govet,
+        Self::Swiftlint,
+        Self::Ktlint,
+        Self::Dart,
+        Self::Clippy,
+        Self::Buf,
+        Self::Mago,
+        Self::Rubocop,
+        Self::Lychee,
+        Self::ClangTidy,
+        Self::Java,
+        Self::Tflint,
+        #[cfg(feature = "sql")]
+        Self::Sqruff,
+    ];
+
     pub(crate) const fn tool(self) -> &'static str {
         match self {
             Self::Shellcheck => "shellcheck",
@@ -631,7 +651,7 @@ impl Collected {
         root: &Path,
         linter: Linter,
         config: &Config,
-        lintable: &Lintable,
+        lintable: &Lintable<'_>,
         absent: &missing::Absent,
     ) {
         if absent.files.is_empty() {
@@ -645,20 +665,26 @@ impl Collected {
         };
         self.failures.push((
             linter,
-            missing::MissingProgram::new(absent, tool, &lintable.ways_out(linter, config)).into(),
+            missing::MissingProgram::new(
+                absent,
+                tool,
+                &lintable.way_out(linter, config, &absent.files),
+            )
+            .into(),
         ));
     }
 }
 
-struct Lintable {
+struct Lintable<'a> {
+    root: &'a Path,
+    plan: &'a Plan,
     by_linter: BTreeMap<Linter, Vec<PathBuf>>,
     turned_off: Vec<Skipped>,
     without_shellcheck: HashSet<PathBuf>,
-    kept_on: BTreeMap<Linter, Vec<&'static str>>,
 }
 
-impl Lintable {
-    fn new(root: &Path, config: &Config, plan: &Plan, files: &[PathBuf]) -> Self {
+impl<'a> Lintable<'a> {
+    fn new(root: &'a Path, config: &Config, plan: &'a Plan, files: &[PathBuf]) -> Self {
         let mut by_linter: BTreeMap<Linter, Vec<PathBuf>> = BTreeMap::new();
         for file in files {
             if let Some(linter) = linter(file) {
@@ -666,16 +692,18 @@ impl Lintable {
             }
         }
         let mut lintable = Self {
+            root,
+            plan,
             by_linter,
             turned_off: Vec::new(),
             without_shellcheck: HashSet::new(),
-            kept_on: BTreeMap::new(),
         };
-        lintable.turn_off(root, config, plan);
+        lintable.turn_off(config);
         lintable
     }
 
-    fn turn_off(&mut self, root: &Path, config: &Config, plan: &Plan) {
+    fn turn_off(&mut self, config: &Config) {
+        let (root, plan) = (self.root, self.plan);
         let relative = |file: &PathBuf| engine::relative(root, file);
         for (linter, files) in &mut self.by_linter {
             let Some((main, others)) = linter.families(config).split_first() else {
@@ -687,12 +715,6 @@ impl Lintable {
             let off = files.extract_if(.., |file| switch.is_off(&relative(file)));
             self.turned_off
                 .extend(off.map(|file| Skipped::new(&relative(&file), crate::skipped::TURNED_OFF)));
-            if let Some(file) = files.first() {
-                drop(
-                    self.kept_on
-                        .insert(*linter, switch.kept_on_by(&relative(file))),
-                );
-            }
         }
         self.by_linter.retain(|_, files| !files.is_empty());
         let shellcheck = [
@@ -713,19 +735,16 @@ impl Lintable {
             .collect();
     }
 
-    fn ways_out(&self, linter: Linter, config: &Config) -> Vec<&'static str> {
-        self.kept_on
-            .get(&linter)
-            .filter(|families| !families.is_empty())
-            .cloned()
-            .unwrap_or_else(|| vec![linter.main_family(config)])
+    fn way_out(&self, linter: Linter, config: &Config, files: &[PathBuf]) -> String {
+        let paths = files.iter().map(|file| engine::relative(self.root, file));
+        missing::turn_off(&self.plan.what_keeps_on(linter.families(config), paths))
     }
 }
 
 fn collect(
     root: &Path,
     config: &Config,
-    lintable: &Lintable,
+    lintable: &Lintable<'_>,
     options: LintOptions,
     jobs: usize,
 ) -> Collected {
@@ -764,8 +783,11 @@ fn collect(
         run_linter(linter, root, config, &files, options, track)
     });
     for ((linter, files), result) in engines.into_iter().zip(results) {
-        let result = result
-            .map(|linted| linted.map_err(|error| missing::with_way_out(error, linter, config)));
+        let result = result.map(|linted| {
+            linted.map_err(|error| {
+                missing::with_way_out(error, linter, || lintable.way_out(linter, config, &files))
+            })
+        });
         if let Ok(Err(error)) = &result
             && let Some(missing) = error.downcast_ref::<managed::NotInstalled>()
         {
@@ -852,7 +874,7 @@ const UNREAD: &str = "unread";
 fn selected(
     root: &Path,
     config: &Config,
-    lintable: &Lintable,
+    lintable: &Lintable<'_>,
     collected: &mut Collected,
 ) -> BTreeMap<Linter, Vec<PathBuf>> {
     let mut by_linter = lintable.by_linter.clone();
@@ -1481,25 +1503,41 @@ fn suggest_audit(root: &Path, out: &mut impl std::io::Write) -> Result<()> {
     Ok(())
 }
 
-fn is_unwanted(ecosystem: &str, config: &Config) -> bool {
-    let (formatter, linters) = match ecosystem {
-        "swift" => (Some(Formatter::SwiftFormat), None),
-        "kotlin" => (Some(Formatter::Ktlint), Some(Linter::Ktlint)),
-        "dart" => (Some(Formatter::Dart), Some(Linter::Dart)),
-        "rust" => (Some(Formatter::Rustfmt), Some(Linter::Clippy)),
-        "ruby" => (Some(Formatter::Rubocop), Some(Linter::Rubocop)),
-        "go" => (None, Some(Linter::Govet)),
-        "java" => (None, Some(Linter::Java)),
-        _ => return false,
-    };
-    let is_off = |linter: Linter| {
+fn is_off(config: &Config, formatter: Option<Formatter>, families: &[&str]) -> bool {
+    let is_quiet = |family: &&str| {
         config
             .rules
-            .get(linter.main_family(config))
+            .get(*family)
             .is_some_and(|setting| setting.level() == Some(Severity::Off))
     };
     formatter.is_none_or(|formatter| config.fmt.off.contains(&formatter))
-        && linters.is_none_or(is_off)
+        && families.iter().all(is_quiet)
+        && !(formatter.is_none() && families.is_empty())
+}
+
+fn uses(ecosystem: &str, config: &Config) -> (Option<Formatter>, &'static [&'static str]) {
+    match ecosystem {
+        "swift" => (Some(Formatter::SwiftFormat), &[]),
+        "kotlin" => (Some(Formatter::Ktlint), &["ktlint"]),
+        "dart" => (Some(Formatter::Dart), &["dart"]),
+        "rust" => (Some(Formatter::Rustfmt), &["clippy"]),
+        "ruby" => (Some(Formatter::Rubocop), &["rubocop"]),
+        "go" => (None, &["govet"]),
+        "java" => (
+            java::formats_on_jvm(&config.fmt.java).then_some(Formatter::GoogleJavaFormat),
+            Linter::Java.families(config),
+        ),
+        _ => (None, &[]),
+    }
+}
+
+fn is_tool_off(config: &Config, tool: &'static str) -> bool {
+    let formatter = serde_json::from_value(tool.into()).ok();
+    let is_linter = Linter::ALL
+        .iter()
+        .any(|linter| linter.families(config).contains(&tool));
+    let families = if is_linter { &[tool][..] } else { &[] };
+    is_off(config, formatter, families)
 }
 
 pub(crate) fn init(root: &Path, config: &Config) -> Result<ExitCode> {
@@ -1519,7 +1557,12 @@ pub(crate) fn init(root: &Path, config: &Config) -> Result<ExitCode> {
         crate::style::plural(found.len(), "ecosystem")
     ));
     for (name, uses) in TOOLCHAINS.iter().filter(|(name, _)| found.contains(name)) {
-        match missing::for_ecosystem(name).filter(|_| !is_unwanted(name, config)) {
+        let (formatter, families) = self::uses(name, config);
+        if is_off(config, formatter, families) {
+            writeln!(out, "{name}: turned off in your config")?;
+            continue;
+        }
+        match missing::for_ecosystem(name) {
             Some(needed) => writeln!(
                 out,
                 "{name}: needs {uses}; {} is not installed: {}",
@@ -1529,7 +1572,11 @@ pub(crate) fn init(root: &Path, config: &Config) -> Result<ExitCode> {
         }
     }
     for eco in ECOSYSTEMS.iter().filter(|eco| found.contains(&eco.name)) {
-        for tool in eco.tools.iter().filter(|tool| tool.native()) {
+        for tool in eco
+            .tools
+            .iter()
+            .filter(|tool| tool.native() && !is_tool_off(config, tool.name))
+        {
             let path = tool.binary()?;
             writeln!(
                 out,

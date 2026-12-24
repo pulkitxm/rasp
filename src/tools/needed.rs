@@ -94,7 +94,10 @@ fn rubocop_leaves_out(path: &Path, root: Option<&Path>) -> bool {
     };
     let mut configs = ruby::config_folders(&path);
     let config = configs.next();
-    if configs.next().is_some() {
+    if configs.next().is_some()
+        || ruby::has_other_settings(&path)
+        || (config.is_none() && ruby::has_user_config())
+    {
         return false;
     }
     if let (Some(config), Some(root)) = (config, root)
@@ -118,33 +121,30 @@ fn rubocop_leaves_out(path: &Path, root: Option<&Path>) -> bool {
 type Excludes = Arc<[(String, Option<Regex>)]>;
 
 fn excludes(config: Option<&Path>) -> Excludes {
-    static KNOWN: LazyLock<Mutex<HashMap<Option<PathBuf>, Excludes>>> =
+    static KNOWN: LazyLock<Mutex<HashMap<Option<String>, Excludes>>> =
         LazyLock::new(Mutex::default);
-    Arc::clone(
-        KNOWN
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .entry(config.map(Path::to_path_buf))
-            .or_insert_with(|| {
-                config
-                    .map_or_else(
-                        || Some(by_default()),
-                        |dir| {
-                            crate::engine::read_text(dir.join(ruby::CONFIG))
-                                .ok()
-                                .and_then(|text| listed(&text))
-                        },
-                    )
-                    .unwrap_or_default()
-                    .into_iter()
-                    .map(|pattern| {
-                        let pattern = pattern.strip_prefix("./").unwrap_or(&pattern).to_owned();
-                        let glob = ruby_glob(&pattern);
-                        (pattern, glob)
-                    })
-                    .collect()
-            }),
-    )
+    let text = match config.map(|dir| crate::engine::read_text(dir.join(ruby::CONFIG))) {
+        Some(Err(_)) => return Arc::default(),
+        Some(Ok(text)) => Some(text),
+        None => None,
+    };
+    let mut known = KNOWN.lock().unwrap_or_else(PoisonError::into_inner);
+    if let Some(excludes) = known.get(&text) {
+        return Arc::clone(excludes);
+    }
+    let excludes: Excludes = text
+        .as_deref()
+        .map_or_else(|| Some(by_default()), listed)
+        .unwrap_or_default()
+        .into_iter()
+        .map(|pattern| {
+            let pattern = pattern.strip_prefix("./").unwrap_or(&pattern).to_owned();
+            let glob = ruby_glob(&pattern);
+            (pattern, glob)
+        })
+        .collect();
+    drop(known.insert(text, Arc::clone(&excludes)));
+    excludes
 }
 
 fn by_default() -> Vec<String> {

@@ -256,11 +256,9 @@ fn has_go_files(dir: &Path) -> bool {
             let is_dir = entry.file_type().is_some_and(|kind| kind.is_dir());
             entry.depth() == 0
                 || !is_dir
-                || !(entry
-                    .file_name()
-                    .to_str()
-                    .is_some_and(|name| name.starts_with(['.', '_']) || name == "vendor")
-                    || entry.path().join("go.mod").is_file())
+                || !(entry.file_name().to_str().is_some_and(|name| {
+                    name.starts_with(['.', '_']) || matches!(name, "testdata" | "vendor")
+                }) || entry.path().join("go.mod").is_file())
         });
     })
     .any(|file| {

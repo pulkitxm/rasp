@@ -317,13 +317,14 @@ pub(crate) fn format(path: &Path, text: &str) -> Result<String> {
         return Ok(text.to_owned());
     }
     let dir = file_dir(path);
-    let rustfmt = resolve(&dir).map_err(|reason| {
-        if reason == MISSING {
-            super::missing::rustfmt_component().into()
-        } else {
-            anyhow::Error::msg(reason)
+    let rustfmt = match resolve(&dir) {
+        Ok(rustfmt) => rustfmt,
+        Err(reason) if reason != MISSING => bail!("{reason}"),
+        Err(_) if super::needed::is_left_alone(super::Formatter::Rustfmt, path, Some(text)) => {
+            return Ok(text.to_owned());
         }
-    })?;
+        Err(_) => return Err(super::missing::rustfmt_component().into()),
+    };
     let mut command = Command::new(&rustfmt);
     _ = command
         .arg("--emit=stdout")
@@ -1059,18 +1060,17 @@ pub(super) fn in_package(file: &Path) -> bool {
 
 pub(super) fn in_template(file: &Path) -> bool {
     let is_template = |text: &str| text.contains("{{");
-    manifest_of(file).is_some_and(|manifest| {
-        is_template(&manifest.to_string_lossy())
-            || crate::engine::read_text(&manifest).is_ok_and(|text| {
-                toml::from_str::<toml::Table>(&text).map_or_else(
-                    |_| is_template(&text),
-                    |table| {
-                        let name = table.get("package").and_then(|package| package.get("name"));
-                        name.and_then(toml::Value::as_str).is_some_and(is_template)
-                    },
-                )
-            })
-    })
+    manifest_of(file)
+        .and_then(|manifest| crate::engine::read_text(manifest).ok())
+        .is_some_and(|text| {
+            toml::from_str::<toml::Table>(&text).map_or_else(
+                |_| is_template(&text),
+                |table| {
+                    let name = table.get("package").and_then(|package| package.get("name"));
+                    name.and_then(toml::Value::as_str).is_some_and(is_template)
+                },
+            )
+        })
 }
 
 pub(super) fn in_a_template(root: &Path, files: &[PathBuf]) -> impl Iterator<Item = Skipped> {

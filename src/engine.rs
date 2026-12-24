@@ -453,7 +453,7 @@ impl Plan {
 
 pub(crate) struct Switch<'a> {
     main: FamilyState<'a>,
-    others: Vec<(&'static str, FamilyState<'a>)>,
+    others: Vec<FamilyState<'a>>,
 }
 
 struct FamilyState<'a> {
@@ -496,36 +496,88 @@ impl<'a> FamilyState<'a> {
 
 impl Switch<'_> {
     pub(crate) fn is_off(&self, path: &str) -> bool {
-        self.main.at(path) == Some(false) && self.others_on(path).next().is_none()
-    }
-
-    pub(crate) fn kept_on_by(&self, path: &str) -> Vec<&'static str> {
-        if self.main.at(path) == Some(false) {
-            self.others_on(path).collect()
-        } else {
-            Vec::new()
-        }
-    }
-
-    fn others_on(&self, path: &str) -> impl Iterator<Item = &'static str> {
-        self.others
-            .iter()
-            .filter(move |(_, other)| other.at(path) == Some(true))
-            .map(|(name, _)| *name)
+        self.main.at(path) == Some(false)
+            && !self.others.iter().any(|other| other.at(path) == Some(true))
     }
 }
 
 impl Plan {
-    pub(crate) fn switch(&self, main: &str, others: &[&'static str]) -> Option<Switch<'_>> {
+    pub(crate) fn switch(&self, main: &str, others: &[&str]) -> Option<Switch<'_>> {
         let main = FamilyState::new(self, main);
         let is_used = main.base == Some(false) || main.overrides.iter().any(|(_, runs)| !runs);
         is_used.then(|| Switch {
             main,
             others: others
                 .iter()
-                .map(|other| (*other, FamilyState::new(self, other)))
+                .map(|other| FamilyState::new(self, other))
                 .collect(),
         })
+    }
+}
+
+#[derive(Debug, Default)]
+pub(crate) struct KeptOn {
+    pub(crate) by: Vec<String>,
+    pub(crate) in_overrides: bool,
+}
+
+impl KeptOn {
+    fn add(&mut self, key: &str, in_overrides: bool) {
+        self.in_overrides |= in_overrides;
+        if !self.by.iter().any(|known| known == key) {
+            self.by.push(key.to_owned());
+        }
+    }
+}
+
+impl Plan {
+    pub(crate) fn what_keeps_on(
+        &self,
+        families: &[&str],
+        paths: impl Iterator<Item = String>,
+    ) -> KeptOn {
+        let mut kept_on = KeptOn::default();
+        for path in paths {
+            for (at, family) in families.iter().enumerate() {
+                self.keeps_on(family, at == 0, &path, &mut kept_on);
+            }
+        }
+        kept_on
+    }
+
+    fn keeps_on(&self, family: &str, is_main: bool, path: &str, kept_on: &mut KeptOn) {
+        let mut whole = is_main.then_some(false);
+        let mut single: Vec<(&str, bool)> = Vec::new();
+        let layers = std::iter::once((&self.engine_levels, false)).chain(
+            self.overrides
+                .iter()
+                .filter(|o| o.files.is_match(path))
+                .map(|o| (&o.rules, true)),
+        );
+        for (rules, in_overrides) in layers {
+            if let Some(level) = rules.get(family) {
+                whole = (*level != Severity::Off).then_some(in_overrides);
+                single.clear();
+            }
+            for (rule, level) in rules {
+                if rule
+                    .strip_prefix(family)
+                    .is_none_or(|rest| !rest.starts_with('/'))
+                {
+                    continue;
+                }
+                single.retain(|(known, _)| known != rule);
+                if *level != Severity::Off {
+                    single.push((rule, in_overrides));
+                }
+            }
+        }
+        if let Some(in_overrides) = whole {
+            kept_on.add(family, in_overrides);
+        }
+        for (rule, in_overrides) in single {
+            kept_on.add(rule, in_overrides);
+        }
     }
 }
 

@@ -1,7 +1,7 @@
 use std::path::{Path, PathBuf};
 
 use super::{Formatter, Linter, dart, golang, kotlin, managed, needed, ruby, rust, swift};
-use crate::config::Config;
+use crate::engine::KeptOn;
 use crate::style::plural;
 
 pub(super) struct Program {
@@ -78,8 +78,9 @@ impl std::fmt::Display for MissingFormatter {
             program,
             install,
         } = self;
-        if *formatter == Formatter::Ktlint {
-            write!(f, "ktlint needs {program}, which is not installed")?;
+        if matches!(formatter, Formatter::Ktlint | Formatter::GoogleJavaFormat) {
+            let tool = name(*formatter);
+            write!(f, "{tool} needs {program}, which is not installed")?;
         } else {
             write!(f, "{program} is not installed")?;
         }
@@ -94,6 +95,14 @@ pub(super) const fn rustfmt_component() -> MissingFormatter {
         formatter: Formatter::Rustfmt,
         program: RUSTFMT.name,
         install: "run `rustup component add rustfmt`",
+    }
+}
+
+pub(super) const fn java_for_google_java_format() -> MissingFormatter {
+    MissingFormatter {
+        formatter: Formatter::GoogleJavaFormat,
+        program: JAVA.name,
+        install: JAVA.install,
     }
 }
 
@@ -204,19 +213,14 @@ impl Absent {
         }
     }
 
-    fn message(&self, tool: &str, families: &[&str]) -> String {
-        let off: Vec<String> = families
-            .iter()
-            .map(|family| format!("`{family} = \"off\"`"))
-            .collect();
+    fn message(&self, tool: &str, way_out: &str) -> String {
         format!(
-            "{}, so {} {} {}; {}, or turn it off with {} under [rules]",
+            "{}, so {} {} {}; {}, or {way_out}",
             self.what,
             tool,
             self.done,
             plural(self.files.len(), "file"),
-            self.install,
-            off.join(" and ")
+            self.install
         )
     }
 }
@@ -228,10 +232,10 @@ pub(crate) struct MissingProgram {
 }
 
 impl MissingProgram {
-    pub(super) fn new(absent: &Absent, tool: &str, families: &[&str]) -> Self {
+    pub(super) fn new(absent: &Absent, tool: &str, way_out: &str) -> Self {
         Self {
             program: absent.program,
-            message: absent.message(tool, families),
+            message: absent.message(tool, way_out),
         }
     }
 }
@@ -248,16 +252,45 @@ pub(super) fn is_missing(error: &anyhow::Error) -> bool {
     error.is::<MissingProgram>() || error.is::<managed::NotInstalled>()
 }
 
-pub(crate) fn with_way_out(error: anyhow::Error, linter: Linter, config: &Config) -> anyhow::Error {
-    let rule = match error.downcast_ref::<managed::NotInstalled>() {
-        Some(missing) if linter == Linter::Actionlint && missing.tool != linter.tool() => {
-            "\"actionlint/shellcheck\""
-        }
-        _ => linter.main_family(config),
+pub(super) fn turn_off(kept_on: &KeptOn) -> String {
+    let keys: Vec<String> = kept_on
+        .by
+        .iter()
+        .map(|key| {
+            if key.contains('/') {
+                format!("`\"{key}\" = \"off\"`")
+            } else {
+                format!("`{key} = \"off\"`")
+            }
+        })
+        .collect();
+    let place = if kept_on.in_overrides {
+        "[rules] and [[overrides]]"
+    } else {
+        "[rules]"
     };
+    format!("turn it off with {} under {place}", keys.join(" and "))
+}
+
+pub(super) fn with_way_out(
+    error: anyhow::Error,
+    linter: Linter,
+    way_out: impl FnOnce() -> String,
+) -> anyhow::Error {
+    let way_out = match error.downcast_ref::<managed::NotInstalled>() {
+        None => return error,
+        Some(missing) if linter == Linter::Actionlint && missing.tool != linter.tool() => {
+            "turn it off with `\"actionlint/shellcheck\" = \"off\"` under [rules]".to_owned()
+        }
+        Some(_) => way_out(),
+    };
+    explained(&error, &way_out).unwrap_or(error)
+}
+
+pub(crate) fn without_swiftlint(error: anyhow::Error) -> anyhow::Error {
     explained(
         &error,
-        &format!("turn it off with `{rule} = \"off\"` under [rules]"),
+        "turn it off with `swiftlint = \"off\"` under [rules]",
     )
     .unwrap_or(error)
 }
@@ -279,6 +312,12 @@ fn explained(error: &anyhow::Error, way_out: &str) -> Option<anyhow::Error> {
 }
 
 fn off(formatter: Formatter) -> String {
-    let name = serde_json::to_string(&formatter).unwrap_or_default();
-    format!("set `off = [{name}]` under [fmt]")
+    format!("set `off = [\"{}\"]` under [fmt]", name(formatter))
+}
+
+fn name(formatter: Formatter) -> String {
+    serde_json::to_value(formatter)
+        .ok()
+        .and_then(|name| name.as_str().map(str::to_owned))
+        .unwrap_or_default()
 }

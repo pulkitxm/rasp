@@ -268,7 +268,7 @@ fn run_java(
     limits: crate::child::Limits,
 ) -> Result<Output> {
     let java = super::kotlin::java()
-        .context("Java linting and the google-java-format jar need Java; install a JDK or set JAVA_HOME or RASP_JAVA")?;
+        .context("Java is not installed; install a JDK or set JAVA_HOME or RASP_JAVA")?;
     let mut command = super::kotlin::jvm(java);
     _ = command.args(args).current_dir(dir);
     crate::child::output(&mut command, stdin, limits)
@@ -281,6 +281,9 @@ fn format_on_jvm(
     dir: &Path,
     limits: crate::child::Limits,
 ) -> Result<Output> {
+    if !super::kotlin::available() {
+        return Err(super::missing::java_for_google_java_format().into());
+    }
     let mut command: Vec<String> = JAVAC_EXPORTS
         .iter()
         .map(|package| {
@@ -323,7 +326,7 @@ fn format_flags(options: &JavaFormat) -> Vec<String> {
         .collect()
 }
 
-fn format_on_jvm_runtime(options: &JavaFormat) -> bool {
+pub(super) fn formats_on_jvm(options: &JavaFormat) -> bool {
     options.runtime.map_or_else(
         || !GOOGLE_JAVA_FORMAT.native(),
         |runtime| matches!(runtime, Runtime::Jvm),
@@ -339,7 +342,7 @@ pub(crate) fn format_identity(
         let style = super::project_formatter::java_style(path, options.style);
         format!("{style:?}")
     })))?;
-    if format_on_jvm_runtime(options) {
+    if formats_on_jvm(options) {
         key.tool(&GOOGLE_JAVA_FORMAT_JAR)?;
         key.binary(super::kotlin::java()?)?;
         key.env(&["JAVA_TOOL_OPTIONS", "JDK_JAVA_OPTIONS", "_JAVA_OPTIONS"]);
@@ -356,7 +359,7 @@ fn run_format(
     dir: &Path,
     limits: crate::child::Limits,
 ) -> Result<Output> {
-    if format_on_jvm_runtime(options) {
+    if formats_on_jvm(options) {
         format_on_jvm(args, stdin, dir, limits)
     } else {
         run_tool(&GOOGLE_JAVA_FORMAT, args, stdin, Some(dir), limits)

@@ -243,7 +243,7 @@ const guide: CommandGuide = {
           defs: [
             [
               "`[fmt]`",
-              "Options for every file: `print_width`, `tab_width`, `use_tabs`, `end_of_line`, `single_quote`, `semi`, `trailing_comma` and the rest of the Prettier options in the table below, in snake case.",
+              "Options for every file: `print_width`, `tab_width`, `use_tabs`, `end_of_line`, `single_quote`, `semi`, `trailing_comma` and the rest of the Prettier options in the table below, in snake case. `off` lists the formatters of other languages that rasp must not run, such as `off = [\"rubocop\"]`.",
             ],
             [
               "`[fmt.javascript]`, `[fmt.json]`, `[fmt.css]`, `[fmt.markdown]`, `[fmt.html]`, `[fmt.yaml]`, `[fmt.toml]`, `[fmt.graphql]`",
@@ -322,7 +322,7 @@ const guide: CommandGuide = {
               ],
               [
                 "`2`",
-                "A file could not be formatted, for example because it does not parse, cannot be read or its formatter ran past the limits, a Prettier or Ruff config could not be loaded, or a usage error such as `--range` with more than one file. So does a named file that rasp has no formatter for, unless `--ignore-unknown` is set, a named path that is not a regular file, and with `--check` a file whose formatter never settles or a YAML file that only ERB completes. With `--strict`, so does any file that should have been formatted or checked and was not. Prettier exits `2` in most of the same cases.",
+                "A file could not be formatted, for example because it does not parse, cannot be read, its formatter is not installed or ran past the limits, a Prettier or Ruff config could not be loaded, or a usage error such as `--range` with more than one file. So does a named file that rasp has no formatter for, unless `--ignore-unknown` is set, a named path that is not a regular file, and with `--check` a file whose formatter never settles or a YAML file that only ERB completes. With `--strict`, so does any file that should have been formatted or checked and was not. Prettier exits `2` in most of the same cases.",
               ],
             ],
           },

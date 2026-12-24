@@ -278,7 +278,7 @@ const guide: CommandGuide = {
             ],
             [
               "`[rules]`",
-              'Sets the level of findings from the official tools and sqruff: `"error"`, `"warn"` (or `"warning"`) or `"off"`, per rule such as `"shellcheck/SC2086"`, or for a whole tool such as `shellcheck`. `[[overrides]]` can set them per glob. These levels do not apply to ruff or oxlint, which you configure in their own files.',
+              'Sets the level of findings from the official tools and sqruff: `"error"`, `"warn"` (or `"warning"`) or `"off"`, per rule such as `"shellcheck/SC2086"`, or for a whole tool such as `shellcheck`. A tool that is `"off"` as a whole does not run. `[[overrides]]` can set them per glob. These levels do not apply to ruff or oxlint, which you configure in their own files.',
             ],
           ],
         },
@@ -311,7 +311,7 @@ const guide: CommandGuide = {
               ],
               [
                 "`2`",
-                "A usage error, a file or folder rasp could not read, a managed tool that could not be installed, a config that could not be loaded, or a tool that ran and failed, for example `cargo clippy` when a build script fails. rasp names the tool and its first error line, and still prints the findings of the other tools. With `--fix` the other tools still fix their files. So does a missing Java, Dart SDK, RuboCop, `go` or `cargo`, a toolchain without clippy, and a Go or Rust version that the project needs and you do not have: rasp names the program and how to install it, and counts the files as not checked. A linter that is turned off as a whole under `[rules]` is not run and may be missing. Go modules or crates that are not downloaded yet only skip those files: rasp warns, counts them and leaves the exit code to the other files.",
+                "A usage error, a file or folder rasp could not read, a managed tool that could not be installed, a config that could not be loaded, or a tool that ran and failed, for example `cargo clippy` when a build script fails. rasp names the tool and its first error line, and still prints the findings of the other tools. With `--fix` the other tools still fix their files. rasp also exits `2` when Java, the Dart SDK, RuboCop, `go` or `cargo` is missing, when the toolchain has no clippy, and when the project needs a Go or Rust version that you do not have. It names the program and how to install it, and counts the files as not checked. A linter that is turned off as a whole under `[rules]` is not run and may be missing. Go modules or crates that are not downloaded yet only skip those files: rasp warns, counts them and leaves the exit code to the other files.",
               ],
             ],
           },

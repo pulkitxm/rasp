@@ -1740,7 +1740,10 @@ fn lint_to_file(
 ) -> Result<ExitCode> {
     let started = std::time::Instant::now();
     let (python, scripts) = languages(&lint_targets(setup));
-    let scan = scan(setup, python, scripts)?;
+    let mut scan = scan(setup, python, scripts)?;
+    if ruff.as_ref().is_some_and(|python| python.stdin) {
+        scan.external.clear();
+    }
     let unreadable = unreadable_failures(setup, ruff.as_ref());
     let reports = engine_reports(setup, &scan.external, ruff, script)?;
     let code = reports.code;

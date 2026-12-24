@@ -161,6 +161,24 @@ pub(super) fn config_folders(path: &Path) -> impl Iterator<Item = &Path> {
     })
 }
 
+pub(super) fn has_other_settings(path: &Path) -> bool {
+    std::env::var_os("RUBOCOP_OPTS").is_some_and(|options| !options.is_empty())
+        || path
+            .ancestors()
+            .skip(1)
+            .any(|dir| dir.join(".rubocop").exists())
+}
+
+pub(super) fn has_user_config() -> bool {
+    let from_env = std::env::var_os("XDG_CONFIG_HOME").map(PathBuf::from);
+    let of_home = HOMES.iter().map(|home| home.join(".config"));
+    HOMES.iter().any(|home| holds(home, &[CONFIG]))
+        || from_env
+            .into_iter()
+            .chain(of_home)
+            .any(|dir| dir.join("rubocop/config.yml").is_file())
+}
+
 pub(super) fn has_gemfile(dir: &Path) -> bool {
     holds(dir, &["Gemfile", "gems.rb"])
 }
