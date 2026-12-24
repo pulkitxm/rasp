@@ -27,7 +27,7 @@ const UNUSED: &[(&str, &str)] = &[
     ),
 ];
 
-const CASES: [Case; 7] = [
+const CASES: [Case; 9] = [
     Case {
         args: &["deadcode", "--fix"],
         files: UNUSED,
@@ -92,6 +92,28 @@ const CASES: [Case; 7] = [
             ("apps/web/package.json", "{ \"name\": \"web\" }\n"),
         ],
         target: "pnpm-workspace.yaml",
+    },
+    Case {
+        args: &["i18n", "merge", "messages/en"],
+        files: &[
+            (
+                "messages/en.json",
+                "{\n  \"a\": {\n    \"b\": \"old\"\n  }\n}\n",
+            ),
+            ("messages/en/a.json", "{\n  \"b\": \"new\"\n}\n"),
+        ],
+        target: "messages/en.json",
+    },
+    Case {
+        args: &["i18n", "split", "messages/en.json"],
+        files: &[
+            (
+                "messages/en.json",
+                "{\n  \"a\": {\n    \"b\": \"new\"\n  }\n}\n",
+            ),
+            ("messages/en/a.json", "{\n  \"b\": \"old\"\n}\n"),
+        ],
+        target: "messages/en/a.json",
     },
 ];
 

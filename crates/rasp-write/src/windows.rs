@@ -152,8 +152,7 @@ pub(crate) fn link_to(_: &Path, _: &Path) -> io::Result<()> {
     Err(io::ErrorKind::CrossesDevices.into())
 }
 
-pub(crate) fn exchange(staged: &mut TempPath, target: &Path) -> io::Result<Exchange> {
-    let old = staged.with_extension("old");
+pub(crate) fn exchange(staged: &mut TempPath, target: &Path, old: &Path) -> io::Result<Exchange> {
     let (Some(from), Some(to), Some(kept)) = (staged.to_str(), target.to_str(), old.to_str())
     else {
         return Err(io::ErrorKind::InvalidInput.into());
@@ -166,7 +165,7 @@ pub(crate) fn exchange(staged: &mut TempPath, target: &Path) -> io::Result<Excha
                 .map_err(os_error)
                 .inspect_err(|error| {
                     if error.raw_os_error() == Some(UNABLE_TO_MOVE_REPLACEMENT_2) {
-                        drop(move_new(&old, target));
+                        drop(move_new(old, target));
                     }
                 })
         },

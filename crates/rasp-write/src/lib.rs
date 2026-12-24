@@ -1,3 +1,4 @@
+mod leftover;
 mod pause;
 mod room;
 mod swap;
@@ -22,6 +23,7 @@ use std::time::Duration;
 
 use tempfile::{NamedTempFile, TempPath};
 
+pub use crate::leftover::left_texts;
 use crate::pause::Point;
 use crate::platform::Seen;
 use crate::room::Rooms;
@@ -313,9 +315,17 @@ fn parent(path: &Path) -> &Path {
 }
 
 pub fn is_staged(name: &str) -> bool {
+    is_draft(name) || leftover::is_leftover(name)
+}
+
+fn is_draft(name: &str) -> bool {
     name.strip_prefix(PREFIX)
         .and_then(|name| name.strip_suffix(SUFFIX))
-        .is_some_and(|name| name.len() == 6 && name.bytes().all(|b| b.is_ascii_alphanumeric()))
+        .is_some_and(is_random)
+}
+
+fn is_random(name: &str) -> bool {
+    name.len() == 6 && name.bytes().all(|b| b.is_ascii_alphanumeric())
 }
 
 fn clear(folder: &Path) {
@@ -334,6 +344,11 @@ fn clear(folder: &Path) {
 }
 
 pub fn forget(staged: &Path) {
+    let name = staged.file_name().and_then(|name| name.to_str());
+    if name.is_some_and(leftover::is_leftover) {
+        leftover::forget(staged);
+        return;
+    }
     let old =
         std::fs::symlink_metadata(staged).is_ok_and(|found| found.is_file() && is_old(&found));
     if old {

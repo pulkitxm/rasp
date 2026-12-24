@@ -17,7 +17,7 @@ struct Case {
     args: &'static [&'static str],
 }
 
-const CASES: [Case; 10] = [
+const CASES: [Case; 13] = [
     Case {
         name: "a b.py",
         text: "import os\n",
@@ -42,6 +42,21 @@ const CASES: [Case; 10] = [
         name: "a b.py",
         text: "import os\n",
         args: &["lint", "--fix", "."],
+    },
+    Case {
+        name: "a b.py",
+        text: "import os\n",
+        args: &["lint", "--fix", "--fix-only", "."],
+    },
+    Case {
+        name: "a b.py",
+        text: "import os\n",
+        args: &["lint", "--fix-only", "."],
+    },
+    Case {
+        name: "a b.ipynb",
+        text: "{\"cells\":[{\"cell_type\":\"code\",\"execution_count\":null,\"id\":\"a\",\"metadata\":{},\"outputs\":[],\"source\":[\"import os\\n\",\"x = 1\"]}],\"metadata\":{},\"nbformat\":4,\"nbformat_minor\":5}\n",
+        args: &["lint", "--fix-only", "."],
     },
     Case {
         name: "a b.js",

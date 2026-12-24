@@ -182,7 +182,15 @@ pub(crate) fn same_owner(wanted: &Metadata, created: &Metadata) -> bool {
 }
 
 #[cfg(any(target_os = "linux", target_os = "android", target_vendor = "apple"))]
-pub(crate) fn exchange(staged: &mut TempPath, target: &Path) -> io::Result<Exchange> {
+pub(crate) fn exchange(staged: &mut TempPath, target: &Path, old: &Path) -> io::Result<Exchange> {
+    std::fs::rename(&*staged, old)?;
+    staged.disable_cleanup(true);
+    *staged = TempPath::try_from_path(old)?;
+    trade(staged, target)
+}
+
+#[cfg(any(target_os = "linux", target_os = "android", target_vendor = "apple"))]
+pub(crate) fn trade(staged: &mut TempPath, target: &Path) -> io::Result<Exchange> {
     use rustix::fs::{CWD, RenameFlags, renameat_with};
     use rustix::io::Errno;
 
@@ -198,7 +206,12 @@ pub(crate) fn exchange(staged: &mut TempPath, target: &Path) -> io::Result<Excha
 }
 
 #[cfg(not(any(target_os = "linux", target_os = "android", target_vendor = "apple")))]
-pub(crate) fn exchange(_: &mut TempPath, _: &Path) -> io::Result<Exchange> {
+pub(crate) fn exchange(_: &mut TempPath, _: &Path, _: &Path) -> io::Result<Exchange> {
+    Ok(Exchange::Unsupported)
+}
+
+#[cfg(not(any(target_os = "linux", target_os = "android", target_vendor = "apple")))]
+pub(crate) fn trade(_: &mut TempPath, _: &Path) -> io::Result<Exchange> {
     Ok(Exchange::Unsupported)
 }
 
@@ -260,10 +273,6 @@ pub(crate) fn discard(old: &Path) -> io::Result<()> {
 
 pub(crate) fn link_to(target: &Path, link: &Path) -> io::Result<()> {
     std::os::unix::fs::symlink(target, link)
-}
-
-pub(crate) fn trade(edit: &mut TempPath, target: &Path) -> io::Result<Exchange> {
-    exchange(edit, target)
 }
 
 #[cfg(test)]

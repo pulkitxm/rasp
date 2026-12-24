@@ -87,7 +87,9 @@ fn main() -> ExitCode {
     if cfg!(windows) {
         enter_real_folder();
     }
-    match cli::run() {
+    let ran = cli::run();
+    write::name_left_texts();
+    match ran {
         Ok(code) => {
             footer::finish();
             code

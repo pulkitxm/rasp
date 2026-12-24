@@ -10,7 +10,7 @@ use tempfile::{NamedTempFile, TempPath};
 use crate::pause::Point;
 use crate::platform::Seen;
 use crate::room::{Room, Rooms};
-use crate::{beside, clear, deleted, parent, platform, settle};
+use crate::{beside, clear, deleted, leftover, parent, platform, settle};
 
 const KEPT: usize = 99;
 const TRADES: usize = 16;
@@ -18,6 +18,8 @@ const PART: usize = 64 * 1024;
 
 pub(crate) const CHANGED: &str =
     "the file changed while rasp was running, so it was left alone; run rasp again";
+
+pub(crate) type Exchanging = fn(&mut TempPath, &Path, &Path) -> io::Result<Exchange>;
 
 pub(crate) struct Swap<'a> {
     pub(crate) target: &'a Path,
@@ -27,7 +29,7 @@ pub(crate) struct Swap<'a> {
     pub(crate) contents: &'a [u8],
     pub(crate) last_try: bool,
     pub(crate) pause: &'a dyn Fn(Point),
-    pub(crate) exchange: fn(&mut TempPath, &Path) -> io::Result<Exchange>,
+    pub(crate) exchange: Exchanging,
 }
 
 #[derive(Debug)]
@@ -115,7 +117,8 @@ impl Swap<'_> {
             return Ok(Moved::Ended(swapped));
         }
         (self.pause)(Point::Checked);
-        match (self.exchange)(&mut staged, self.target) {
+        let old = leftover::name(&staged, self.read, self.contents);
+        match (self.exchange)(&mut staged, self.target, &old) {
             Ok(Exchange::Done) => {}
             Ok(Exchange::Gone) => return self.gone().map(Moved::Ended),
             Ok(Exchange::Unsupported) => return self.move_over(staged),
@@ -342,7 +345,7 @@ mod tests {
 
     use tempfile::{TempDir, TempPath};
 
-    use super::{Exchange, Swap, Swapped, take_out};
+    use super::{Exchange, Exchanging, Swap, Swapped, take_out};
     use crate::pause::Point;
     use crate::platform::{self, Seen, exchange};
     use crate::room::Rooms;
@@ -350,9 +353,7 @@ mod tests {
     const OLD: &str = "the original text";
     const EDIT: &str = "an edit";
 
-    type Exchanging = fn(&mut TempPath, &Path) -> io::Result<Exchange>;
-
-    fn no_exchange(_: &mut TempPath, _: &Path) -> io::Result<Exchange> {
+    fn no_exchange(_: &mut TempPath, _: &Path, _: &Path) -> io::Result<Exchange> {
         Ok(Exchange::Unsupported)
     }
 

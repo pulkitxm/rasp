@@ -1,4 +1,4 @@
-use std::io;
+use std::io::{self, Write as _};
 use std::path::{Path, PathBuf};
 
 pub(crate) use rasp_write::{Writers, changed};
@@ -22,6 +22,13 @@ pub(crate) fn update(
 pub(crate) fn create_new(path: &Path, contents: impl AsRef<[u8]>) -> io::Result<()> {
     crate::child::watch_signals();
     rasp_write::create_new(path, contents)
+}
+
+pub(crate) fn text_before(path: &Path) -> io::Result<Option<String>> {
+    match std::fs::read_to_string(path) {
+        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(None),
+        read => read.map(|text| Some(text.trim_start_matches(MARK).to_owned())),
+    }
 }
 
 pub(crate) fn amend(path: &Path, read: Option<&str>, contents: &str) -> io::Result<()> {
@@ -87,6 +94,16 @@ impl Seen {
 
 fn digest(text: &[u8]) -> u64 {
     twox_hash::XxHash3_64::oneshot(text)
+}
+
+pub(crate) fn name_left_texts() {
+    for path in rasp_write::left_texts() {
+        drop(writeln!(
+            io::stderr().lock(),
+            "warning: a run of rasp that was stopped left a text in {}, and it may be yours; move it back or delete it",
+            path.display()
+        ));
+    }
 }
 
 fn marked(path: &Path, read: &str) -> io::Result<Option<Vec<u8>>> {

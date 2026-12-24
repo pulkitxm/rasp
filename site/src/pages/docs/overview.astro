@@ -356,10 +356,13 @@ const faq = [
       old content or the new. What a killed run leaves there is removed by a
       later run on that folder. Permissions and symlinks stay as they were. A
       second hard link to the file keeps the old content, as with{" "}
-      <code>git checkout</code>. Windows swaps files in two steps: a rasp that
-      is killed or stopped with Ctrl-C exactly between them leaves the old
-      content under a name like <code>.rasp-a1b2c3.old</code> in one of these
-      places, and never deletes it. A file that cannot be swapped, because its
+      <code>git checkout</code>. A rasp that is killed within the
+      instant of the swap can leave a text under a name like{" "}
+      <code>.rasp-a1b2c3-....old</code> in one of these places. A later run
+      removes it only when it is the text rasp read or the text rasp wrote;
+      anything else may be yours, so it stays and rasp names it. Windows swaps
+      files in two steps, so there the file itself can be missing until you move
+      that text back, and beside a file rasp neither removes nor names it. A file that cannot be swapped, because its
       folder takes no new files or you cannot keep its owner or the rights of
       its group, is left as it was, named, and makes the exit code something
       other than <code>0</code>.
@@ -379,7 +382,7 @@ const faq = [
       opened the file before the swap but writes to it only afterwards, such as
       a logger, is noticed on Windows but not on Linux and macOS. And a rasp
       that is killed within the instant of the swap cannot put back a text you
-      saved in that same instant. Tools that write the files themselves, which
+      saved in that same instant; the next run names the place where it is. Tools that write the files themselves, which
       are <code>swiftlint --fix</code> and the commands of your hooks and
       pipelines, do not give an edit back.
     </dd>
