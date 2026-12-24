@@ -781,6 +781,14 @@ Here the dashes are text. Prettier 3.10.3 puts each `---` on a line of its own, 
 
 To a browser the first `</script` is a part of the script, since no space, `/` or `>` follows it. Prettier 3.10.3 starts a new line behind it, and then it ends the script. rasp names the file and leaves it as it is.
 
+## HTML: an end tag of an iframe inside a tag is refused
+
+```text
+<iframe><p title="</iframe>"></p></iframe>
+```
+
+A browser ends the iframe at the first `</iframe`, also in the value of an attribute. Prettier 3.10.3 reads the content of an iframe as markup and formats across that end. rasp names the tag and leaves the file as it is.
+
 ## HTML: the ends of a conditional comment stay in one piece
 
 Outlook and old versions of Internet Explorer read the text between `<!--[if gte mso 9]>` and `<![endif]-->`. When no space stands next to these marks, Prettier 3.10.3 breaks the lines inside them, so `<!` and `[endif]-->` land on two lines and Outlook does not find the end. rasp breaks the line on the inner side of the mark, or not at all when the comment holds an unfinished tag. Browsers read the whole text as a comment, so nothing changes for them.
@@ -912,6 +920,34 @@ const note = <p   >hi</p>;
 
 prettier-plugin-astro 1.1.2 formats this front matter as JSX. In Astro it is TypeScript, where `<p>` before a value is a type, and Astro 7 reports an error. rasp leaves the front matter as it is and formats the page below it.
 
+## Astro: a `<` that opens no tag is refused next to a tag
+
+```text
+{
+  <!-- note -->
+  <{" "}>
+}
+```
+
+When markup comes first in the braces, a `<` behind it can be text. With a tag or a comment before it and a space, `{" "}`, another `<` or the closing brace behind it, a line break more or less decides whether Astro 7 reads text or a tag. rasp names the place and leaves the file as it is. A `<` in a string, a template or a comment, and a comparison, are not affected.
+
+## Astro: a space or a comment before the name of a second tag is refused
+
+```text
+{<b>x</b></* note */i>y</i>}
+```
+
+Astro 7 reads `</* note */i>` as a start tag when it touches the tag before it, and as text when a line break stands between them. The tags would be on lines of their own after formatting, so rasp names the place and leaves the file as it is.
+
+## Astro: front matter that does not end is refused
+
+```text
+note{" "}---
+<p>---</p>
+```
+
+Astro 7 reads no front matter here, because the `{` comes before the first `---`. prettier-plugin-astro 1.1.2 prints `note ---`, and Astro then takes everything from there to the next `---` as front matter. rasp names the place and leaves the file as it is.
+
 ## Astro: the project decides which line breaks are spaces
 
 Astro 7 drops a line break between two tags. Astro 3 to 6, and `compressHTML: true` or `false` in any version, show it as a space. prettier-plugin-astro 1.1.2 assumes Astro 7 unless `astroCompressHTML` is set, so in an Astro 6 project it puts a space between two tags that touch. When the option is not set, rasp reads `compressHTML` from the nearest `astro.config`, else takes the default of the `astro` version in `package.json` or in the pnpm or Bun catalog it names.
@@ -940,7 +976,7 @@ rasp prints what the plugin prints with `astroCompressHTML: "html"`:
 </p>
 ```
 
-## HTML: front matter with a line that starts with dashes stays as written
+## HTML and Markdown: front matter with a line that starts with dashes stays as written
 
 ```text
 ---
@@ -950,7 +986,7 @@ b: 2
 ---
 ```
 
-Only a line that holds nothing but `---` ends the front matter of a page. Prettier 3.10.3 ends it at `--- note` and prints the rest as text of the page. rasp keeps the whole block as it is, because formatting the YAML could make a closing line of one inside it.
+Only a line that holds nothing but `---` ends the front matter of a page. Prettier 3.10.3 ends it at `--- note` and prints the rest as text of the page. rasp keeps the whole block as it is, because formatting the YAML could make a closing line of one inside it. The same holds for Markdown.
 
 ## JavaScript: a template whose HTML ends inside `<pre>` stays as written
 
@@ -1847,6 +1883,16 @@ A file that starts with a blank line or a space and then `---` has no front matt
 ```
 
 prettier-plugin-svelte 4.2.0 prints `{/a/.test(name)}`. Svelte reads `{/` as the end of a block, so the page no longer compiles. rasp keeps the parentheses.
+
+## Svelte: an await block whose result has no name is refused
+
+```text
+{#await load() then 1}
+  <p>done</p>
+{/await}
+```
+
+Svelte 5 reports an error, because the result of the promise needs a name or a pattern. rasp names the place and leaves the file as it is.
 
 ## Svelte: a wide space at an end of the file becomes an entity
 

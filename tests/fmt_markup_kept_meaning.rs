@@ -510,3 +510,115 @@ fn an_open_pre_at_the_end_of_an_html_template_stays_as_written() {
     let code = "/* HTML */ `<pre> `;\n";
     assert_formats("a.js", code, code);
 }
+
+#[test]
+fn a_comment_before_the_last_comma_of_slot_props_stays_in_the_quotes() {
+    let page = "<template>\n  <p #a=\"{ c }\n  /* x */,\"></p>\n</template>\n";
+    let expected =
+        "<template>\n  <p\n    #a=\"\n      { c }\n      /* x */\n    \"\n  ></p>\n</template>\n";
+    assert_formats("a.vue", page, expected);
+}
+
+#[test]
+fn dashes_in_the_code_of_astro_front_matter_do_not_end_it() {
+    for code in [
+        "// <Header>--- top of page",
+        "const arrow = \"->---\";",
+        "/* <b>--- */",
+        "const line = `<p>---`;",
+        "const line = /<p>---/;",
+    ] {
+        assert_formats(
+            "a.astro",
+            &format!("---\n{code}\nconst a   = 1;\n---\n<p   >x</p>\n"),
+            &format!("---\n{code}\nconst a = 1;\n---\n\n<p>x</p>\n"),
+        );
+    }
+}
+
+#[test]
+fn brackets_in_the_strings_and_comments_of_astro_code_open_no_tag() {
+    for code in [
+        "\"1 > < 2 < 3\"",
+        "\"a></* b\"",
+        "title /* \"> < b <\" */",
+        "x ? \"<{' '}b\" : \"\"",
+        "`<div></div>\n< /div>\n<p>`",
+        "`> <${a}{ < /* b`",
+        "/> <\\/a</.test(a)",
+        "a < b",
+        "a /* c */ < b",
+        "a < /* c */ b",
+        "a && \"a < > < }\"",
+    ] {
+        assert_formats(
+            "a.astro",
+            &format!("<p   >{{{code}}}</p>\n"),
+            &format!("<p>{{{code}}}</p>\n"),
+        );
+    }
+}
+
+#[test]
+fn a_loose_bracket_in_astro_markup_is_named_where_it_stands() {
+    let mut child = Command::new(env!("CARGO_BIN_EXE_rasp"))
+        .args(["fmt", "--stdin-filepath", "a.astro"])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::null())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let page = "<p>x</p>\n{<!---->\n  <{\" \"}>}\n";
+    let mut input = child.stdin.take().unwrap();
+    input.write_all(page.as_bytes()).unwrap();
+    drop(input);
+    let output = child.wait_with_output().unwrap();
+    let printed = String::from_utf8(output.stderr).unwrap();
+    assert!(!output.status.success());
+    assert!(
+        printed.contains("a `<` that opens no tag at 3:3"),
+        "{printed}"
+    );
+}
+
+#[test]
+fn a_pattern_in_a_svelte_list_gets_one_pair_of_parentheses() {
+    let page = "{(/a/.exec(b), 1)}\n";
+    assert_formats("a.svelte", page, page);
+    assert_formats("a.svelte", "{((/a/.exec(b))   , 1)}\n", page);
+}
+
+#[test]
+fn a_comment_with_brackets_before_astro_markup_opens_no_tag() {
+    let page = "{a.map((b) => (\n  /* foo < > < } */ <div id={b}>c</div>\n))}\n";
+    assert_formats("a.astro", page, page);
+    assert_formats(
+        "a.astro",
+        "{a.map(b => (\n  /* foo < > < } */ <div id={b}>c</div>\n))}\n",
+        page,
+    );
+}
+
+#[test]
+fn an_awaited_svelte_expression_with_markup_in_a_string_is_formatted() {
+    for (source, expected) in [
+        (
+            "<p>{await a( '<b></b>' )}</p>\n",
+            "<p>{await a(\"<b></b>\")}</p>\n",
+        ),
+        (
+            "{@html await a( '<b></b>' )}\n",
+            "{@html await a(\"<b></b>\")}\n",
+        ),
+        (
+            "{#each await a( '<b></b>' ) as b}{b}{/each}\n",
+            "{#each await a(\"<b></b>\") as b}{b}{/each}\n",
+        ),
+        (
+            "{#if a}\n  {@const b = await a( '<b></b>' )}\n  {b}\n{/if}\n",
+            "{#if a}\n  {@const b = await a(\"<b></b>\")}\n  {b}\n{/if}\n",
+        ),
+    ] {
+        assert_formats("a.svelte", source, expected);
+    }
+}

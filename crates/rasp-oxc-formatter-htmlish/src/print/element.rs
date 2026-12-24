@@ -266,7 +266,7 @@ fn ends_at_indentation(
 /// Content kept as written in an element otherwise formatted (Angular's `i18n`) prints in `write_element`'s own branch.
 pub fn write_dedented_lines<'a>(value: &'a str, f: &mut HtmlishFormatter<'_, 'a>) {
     let mut breaks = 0;
-    for line in dedent_string(value, f).split('\n').map(str::trim_ascii_end) {
+    for line in dedent_string(value, f).split('\n').map(trim_line_end) {
         if line.is_empty() {
             breaks += 1;
             continue;
@@ -277,6 +277,13 @@ pub fn write_dedented_lines<'a>(value: &'a str, f: &mut HtmlishFormatter<'_, 'a>
         write!(f, text(line));
         breaks = 1;
     }
+}
+
+fn trim_line_end(line: &str) -> &str {
+    let trimmed = line.trim_ascii_end();
+    let slashes = trimmed.len() - trimmed.trim_end_matches('\\').len();
+    let kept = usize::from(slashes % 2 == 1 && line[trimmed.len()..].starts_with([' ', '\t']));
+    &line[..trimmed.len() + kept]
 }
 
 fn should_preserve_content(t: &Tree<'_>, id: NodeId) -> bool {

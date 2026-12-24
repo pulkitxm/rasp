@@ -228,8 +228,7 @@ fn parse_root<'a>(
             NodeKind::AstroFrontmatter(front_matter) => Some(front_matter.code.slice(source)),
             _ => None,
         });
-        code.is_none_or(|code| code.contains(">---"))
-            .then_some(("front matter that does not end", fence))
+        code.is_none().then_some(("front matter that does not end", fence))
     });
     if let Some((message, tag)) = broken {
         let mut err = OxcDiagnostic::error(format!("Syntax error: {message}"))
@@ -240,103 +239,142 @@ fn parse_root<'a>(
     Ok(ParsedHtmlish { root: allocator.alloc(root), source, front_matter, has_bom })
 }
 
-fn holds_odd_bracket(source: &str) -> bool {
-    let bytes = source.as_bytes();
-    memchr::memchr_iter(b'<', bytes).any(|at| match bytes.get(at + 1) {
-        Some(b'/') => {
-            bytes.get(at + 2).is_some_and(|&byte| !byte.is_ascii_alphanumeric() && byte != b'>')
-        }
-        Some(&byte) => !byte.is_ascii_alphabetic() && !matches!(byte, b'!' | b'>'),
-        None => false,
-    })
-}
-
-fn end_marks(text: &str) -> impl Iterator<Item = usize> + '_ {
-    let bytes = text.as_bytes();
-    memchr::memchr_iter(b'<', bytes).filter(move |at| bytes.get(at + 1) == Some(&b'/'))
-}
-
 fn odd_bracket(root: &Root<'_>, source: &str) -> Option<(&'static str, Span)> {
-    let is_raw = |parent: NodeId| matches!(&root[parent].kind, NodeKind::Element(el) if el.content == Content::Raw);
-    root.nodes.iter().find_map(|node| {
-        let is_expression = matches!(node.kind, NodeKind::AstroExpression(_));
-        if !is_expression
-            && (!matches!(node.kind, NodeKind::Text(_)) || node.parent.is_some_and(is_raw))
-        {
+    const COMMENT: &str = "a comment before the name of an end tag";
+    const APART: &str = "a space or a comment before the name of a tag that another one touches";
+    let mut in_expression = vec![false; root.nodes.len()];
+    let mut brackets = Brackets::new(source);
+    root.nodes.iter().enumerate().find_map(|(id, node)| {
+        let around = node.parent.is_some_and(|parent| in_expression[parent.index()]);
+        in_expression[id] = around || matches!(node.kind, NodeKind::AstroChunk);
+        if let NodeKind::EndTag(_) = &node.kind {
+            let is_end = node.span.slice(source).strip_prefix("</");
+            return is_end.filter(|rest| rest.starts_with(['*', '/'])).map(|_| (COMMENT, node.span));
+        }
+        if let NodeKind::Element(el) = &node.kind {
+            let is_sibling = node.parent.is_some_and(|parent| {
+                let chunk = &root[parent];
+                matches!(chunk.kind, NodeKind::AstroChunk)
+                    && chunk.first_child.is_some_and(|first| first.index() != id)
+            });
+            let name = source[el.start_tag.start as usize + 1..].chars().next();
+            let is_apart = name.is_some_and(|c| c == '/' || is_wide_space(c));
+            return (is_sibling && is_apart).then_some((APART, el.start_tag));
+        }
+        if !matches!(node.kind, NodeKind::Text(_)) {
             return None;
         }
-        let text = node.span.slice(source);
-        if !holds_odd_bracket(text) {
+        let is_raw = node.parent.is_some_and(
+            |parent| matches!(&root[parent].kind, NodeKind::Element(el) if el.content == Content::Raw),
+        );
+        if is_raw {
             return None;
         }
-        if is_expression && has_commented_end_tag(text) || !is_expression && has_slashed_end(text) {
-            return Some(("a comment before the name of an end tag", node.span));
+        let (from, to) = (node.span.start as usize, node.span.end as usize);
+        memchr::memchr_iter(b'<', &source.as_bytes()[from..to]).find_map(|at| {
+            let at = from + at;
+            let message = if brackets.is_slashed(at) {
+                COMMENT
+            } else if in_expression[id] && brackets.is_loose(at) {
+                "a `<` that opens no tag"
+            } else {
+                return None;
+            };
+            let start = u32::try_from(at).unwrap_or(u32::MAX);
+            Some((message, Span::new(start, start + 1)))
+        })
+    })
+}
+
+struct Brackets<'s> {
+    source: &'s str,
+    comment_end: Mark,
+    line_end: Mark,
+    brace: Mark,
+}
+
+struct Mark {
+    text: &'static str,
+    at: usize,
+}
+
+impl Mark {
+    fn behind(&mut self, source: &str, from: usize) -> usize {
+        if self.at < from {
+            let found = memchr::memmem::find(&source.as_bytes()[from..], self.text.as_bytes());
+            self.at = found.map_or(source.len(), |found| from + found);
         }
-        (is_expression && has_loose_bracket(text)).then_some(("a `<` that opens no tag", node.span))
-    })
+        self.at
+    }
 }
 
-fn has_slashed_end(text: &str) -> bool {
-    end_marks(text).any(|at| {
-        let after = &text[at + 2..];
-        after.starts_with(['*', '/']) || after.trim_start().starts_with("//")
-    })
-}
+impl<'s> Brackets<'s> {
+    fn new(source: &'s str) -> Self {
+        let mark = |text| Mark { text, at: 0 };
+        Self { source, comment_end: mark("*/"), line_end: mark("\n"), brace: mark("}") }
+    }
 
-fn has_commented_end_tag(expression: &str) -> bool {
-    let code = expression.trim_start_matches('{').trim_start_matches(is_wide_space);
-    let signs =
-        ['>', '(', '[', '{', '?', ':', '&', '|', '=', ',', ';', '!', '+', '-', '*', '~', '%', '^'];
-    end_marks(code).any(|at| {
-        let before = code[..at].trim_end_matches(is_wide_space);
-        code[at + 2..].starts_with(['*', '/'])
-            && (before.is_empty() || before.ends_with(signs) || before.ends_with("*/"))
-    })
-}
+    fn is_slashed(&self, at: usize) -> bool {
+        self.source[at..].strip_prefix("</").is_some_and(|after| {
+            after.starts_with(['*', '/']) || after.trim_start().starts_with("//")
+        })
+    }
 
-fn has_loose_bracket(code: &str) -> bool {
-    code.contains("<\u{feff}")
-        || code.strip_suffix('}').is_some_and(|code| code.trim_end().ends_with('<'))
-        || code.match_indices('<').any(|(at, bracket)| {
-            let before = code[..at].trim_end();
-            let rest = &code[at + bracket.len()..];
-            let written = rest.trim_start().strip_prefix('{').and_then(|rest| rest.split_once('}'));
-            if written.is_some_and(|(written, _)| is_space_expression(written)) {
+    fn is_loose(&mut self, at: usize) -> bool {
+        let before = self.source[..at].trim_end();
+        let rest = &self.source[at + 1..];
+        let next = rest.trim_start_matches(is_wide_space);
+        if rest.starts_with('\u{feff}') || next.starts_with('}') {
+            return true;
+        }
+        if next.starts_with('{') {
+            let from = self.source.len() - next.len() + 1;
+            let end = self.brace.behind(self.source, from);
+            if is_space_expression(&self.source[from..end]) {
                 return true;
             }
-            if !before.ends_with('>') {
-                return false;
+        }
+        if !before.ends_with('>') {
+            return false;
+        }
+        let is_apart = next.len() < rest.len();
+        if is_apart && next.starts_with('/')
+            || before.ends_with("-->") && (is_apart || next.starts_with(['<', '{']))
+        {
+            return true;
+        }
+        let from = at + 1;
+        let name = self.behind_space(from);
+        let after =
+            self.source[name..].trim_start_matches(|c: char| c.is_alphanumeric() || c == '-');
+        let end = self.source.len() - after.len();
+        name > from && end > name && {
+            let next = self.behind_space(end);
+            self.source[next..].starts_with('<')
+        }
+    }
+
+    fn behind_space(&mut self, mut at: usize) -> usize {
+        loop {
+            let rest = self.source[at..].trim_start_matches(is_wide_space);
+            at = self.source.len() - rest.len();
+            let end = if rest.starts_with("/*") {
+                self.comment_end.behind(self.source, at + 2) + 2
+            } else if rest.starts_with("//") {
+                self.line_end.behind(self.source, at + 2) + 1
+            } else {
+                return at;
+            };
+            if end > self.source.len() {
+                return at;
             }
-            let is_comment = before.ends_with("-->");
-            let is_loose = is_comment
-                && rest.starts_with(|c: char| matches!(c, '<' | '{' | '}') || c.is_whitespace());
-            is_loose || is_no_tag_behind_space(rest)
-        })
-}
-
-fn is_no_tag_behind_space(rest: &str) -> bool {
-    let spaced = rest.trim_start_matches(is_wide_space);
-    if spaced.len() < rest.len() && spaced.starts_with(['/', '}']) {
-        return true;
+            at = end;
+        }
     }
-    let name = behind_space(rest);
-    let after = name.trim_start_matches(|c: char| c.is_alphanumeric() || c == '-');
-    name.len() < rest.len() && after.len() < name.len() && behind_space(after).starts_with('<')
 }
 
-fn is_wide_space(c: char) -> bool {
+pub fn is_wide_space(c: char) -> bool {
     c.is_whitespace() || c == '\u{feff}'
-}
-
-fn behind_space(text: &str) -> &str {
-    let mut rest = text.trim_start_matches(is_wide_space);
-    loop {
-        let after = rest.strip_prefix("/*").and_then(|comment| comment.split_once("*/"));
-        let after = after.or_else(|| rest.strip_prefix("//").and_then(|c| c.split_once('\n')));
-        let Some((_, after)) = after else { break };
-        rest = after.trim_start_matches(is_wide_space);
-    }
-    rest
 }
 
 fn open_fence(source: &str) -> Option<Span> {
@@ -363,6 +401,7 @@ fn open_fence(source: &str) -> Option<Span> {
 fn broken_tag(root: &Root<'_>, source: &str) -> Option<(&'static str, Span)> {
     let bytes = source.as_bytes();
     let has_two_slashes = |tag: Span| bytes.get(tag.start as usize + 2) == Some(&b'/');
+    let mut iframe = 0;
     root.nodes.iter().find_map(|node| match &node.kind {
         NodeKind::Element(el) => {
             let last = (el.start_tag.end as usize).checked_sub(1);
@@ -376,9 +415,11 @@ fn broken_tag(root: &Root<'_>, source: &str) -> Option<(&'static str, Span)> {
             {
                 return Some(("unexpected end tag", tag.span));
             }
-            if el.key == "iframe" {
-                return iframe_end_in_a_tag(root, source, el.start_tag.end)
-                    .map(|tag| ("an end tag in the text of an iframe", tag));
+            if (el.start_tag.start as usize) < iframe && iframe < el.start_tag.end as usize {
+                return Some(("an end tag in the text of an iframe", el.start_tag));
+            }
+            if el.key == "iframe" && iframe < el.start_tag.end as usize {
+                iframe = iframe_end(source, el.start_tag.end as usize);
             }
             if !matches!(el.key, "script" | "style") {
                 return None;
@@ -400,16 +441,12 @@ fn broken_tag(root: &Root<'_>, source: &str) -> Option<(&'static str, Span)> {
     })
 }
 
-fn iframe_end_in_a_tag(root: &Root<'_>, source: &str, from: u32) -> Option<Span> {
-    let end = (from as usize..source.len().saturating_sub(7)).find(|&at| {
-        let name = source.as_bytes().get(at..at + 8);
-        name.is_some_and(|name| name.eq_ignore_ascii_case(b"</iframe"))
-    })?;
-    root.nodes.iter().find_map(|node| {
-        let NodeKind::Element(el) = &node.kind else { return None };
-        let is_around = (el.start_tag.start as usize) < end && end < el.start_tag.end as usize;
-        is_around.then_some(el.start_tag)
-    })
+fn iframe_end(source: &str, from: usize) -> usize {
+    let bytes = &source.as_bytes()[from..];
+    let found = memchr::memchr_iter(b'<', bytes).find(|&at| {
+        bytes.get(at..at + 8).is_some_and(|name| name.eq_ignore_ascii_case(b"</iframe"))
+    });
+    found.map_or(source.len(), |at| from + at)
 }
 
 fn ends_with_open_end_tag(text: &str, name: &str) -> bool {

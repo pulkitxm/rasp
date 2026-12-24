@@ -26,6 +26,7 @@ use super::{
     AstroExpressionPosition, JsInAstroExpression, JsText, becomes_shorthand, is_ascii_identifier,
     markup_ir, spread_head,
 };
+use crate::format::is_wide_space;
 use crate::print::{HtmlishFormatter, attribute, end_with_content, format_ir, write_child};
 use crate::tree::Tree;
 
@@ -386,7 +387,11 @@ fn list<'a>(
     let raw = parent.is_some_and(|parent| t.astro_element(parent) == AstroElement::Component);
     let is_text = |id: Option<NodeId>| id.is_some_and(|id| t.is_text(id));
     let mut prev: Option<NodeId> = None;
+    let mut kids = kids.peekable();
+    let is_page = kids.peek().is_some_and(|&first| t[first].parent == Some(NodeId::DOCUMENT));
+    let mut run = Run::new(t, is_page);
     for child in kids {
+        run.step(t, child);
         let at = prev.map_or(from, |prev| end(t, prev));
         if raw && (is_text(prev) || is_text(Some(child))) {
             raw_gap(t, at, start(t, child), s);
@@ -401,16 +406,13 @@ fn list<'a>(
             let sensitive = t[child].leading_sensitive;
             let ends_page = prev.is_some()
                 && t.is_text(child)
-                && in_last_text(t, child)
-                && !(has_break_before_last_text(t, child)
-                    && siblings_after(t, child).any(|next| is_space(t, next)));
+                && run.ends_page
+                && !(run.starts_behind_break && run.has_space_ahead);
             if ends_page {
                 s.glue();
             }
             if ends_page && t.line_breaks(at, to) > 0 {
-                if !prev.is_some_and(|prev| is_space(t, prev))
-                    || has_break_before_last_text(t, child)
-                {
+                if run.starts_behind_break || !prev.is_some_and(|prev| is_space(t, prev)) {
                     s.mask("\n", WHITESPACE);
                 }
             } else if ends_page || glues_a_comment(t, prev, child) {
@@ -419,9 +421,9 @@ fn list<'a>(
                 gap(t, at, to, sensitive, s);
             }
         }
-        let stays_written = in_last_text(t, child) && has_break_before_last_text(t, child)
-            || !raw && splits_a_text(t, child);
-        if is_space(t, child) && stays_written {
+        if is_space(t, child)
+            && (run.ends_page && run.starts_behind_break || !raw && run.splits_a_text(t, child))
+        {
             let ir = markup_ir(f, |f| write!(f, text("{\" \"}")));
             s.hole(ir, t[child].span, true);
             prev = Some(child);
@@ -452,36 +454,89 @@ fn is_word_comment(t: &Tree<'_>, id: NodeId) -> bool {
     matches!(t.kind(id), NodeKind::Comment(_)) && in_text(t, id)
 }
 
-fn siblings_after<'t>(t: &'t Tree<'_>, id: NodeId) -> impl Iterator<Item = NodeId> + 't {
-    std::iter::successors(t[id].next, |&next| t[next].next)
+struct Run {
+    last: Option<NodeId>,
+    last_space: Option<NodeId>,
+    ends_page: bool,
+    has_space_ahead: bool,
+    starts_behind_break: bool,
+    is_open: bool,
+    has_bracket: bool,
+    ahead: Option<(NodeId, bool)>,
 }
 
-fn in_last_text(t: &Tree<'_>, id: NodeId) -> bool {
-    t[id].parent == Some(NodeId::DOCUMENT)
-        && siblings_after(t, id)
-            .all(|next| t.tag(next) == "style" || t.is_text(next) || is_space(t, next))
-}
+impl Run {
+    fn new(t: &Tree<'_>, is_page: bool) -> Self {
+        let mut run = Self {
+            last: None,
+            last_space: None,
+            ends_page: false,
+            has_space_ahead: false,
+            starts_behind_break: false,
+            is_open: false,
+            has_bracket: false,
+            ahead: None,
+        };
+        let end = t[NodeId::DOCUMENT].last_child.filter(|_| is_page);
+        for id in std::iter::successors(end, |&id| t[id].prev) {
+            let is_space = is_space(t, id);
+            if !is_space && !t.is_text(id) && t.tag(id) != "style" {
+                break;
+            }
+            run.last = Some(id);
+            if is_space && run.last_space.is_none() {
+                run.last_space = Some(id);
+            }
+        }
+        run.has_space_ahead = run.last_space.is_some();
+        run
+    }
 
-fn splits_a_text(t: &Tree<'_>, id: NodeId) -> bool {
-    let text = |found: Option<NodeId>| found.filter(|&id| t.is_text(id)).map(|id| t.text(id));
-    let mut before = std::iter::successors(t[id].prev, |&prev| t[prev].prev);
-    text(before.find(|&prev| !is_space(t, prev))).is_some_and(|before| before.contains('<'))
-        && text(siblings_after(t, id).find(|&next| !is_space(t, next)))
-            .and_then(|after| after.split_once('<'))
-            .is_some_and(|(head, _)| head[head.trim_ascii_end().len()..].contains(['\n', '\r']))
-}
+    fn step(&mut self, t: &Tree<'_>, child: NodeId) {
+        self.ends_page |= self.last == Some(child);
+        self.has_space_ahead &= self.last_space != Some(child);
+        let is_text = t.is_text(child);
+        if !is_text && !is_space(t, child) {
+            self.is_open = false;
+            return;
+        }
+        if !self.is_open {
+            self.is_open = true;
+            self.has_bracket = false;
+            self.ahead = None;
+            self.starts_behind_break = is_text
+                && t[child]
+                    .prev
+                    .is_some_and(|prev| t.line_breaks(end(t, prev), start(t, child)) > 0);
+        }
+        if self.ahead.is_some_and(|(id, _)| id == child) {
+            self.ahead = None;
+        }
+        self.has_bracket |= is_text && t.text(child).contains('<');
+    }
 
-fn has_break_before_last_text(t: &Tree<'_>, id: NodeId) -> bool {
-    let first = std::iter::successors(Some(id), |&id| t[id].prev)
-        .take_while(|&id| t.is_text(id) || is_space(t, id))
-        .last();
-    first.filter(|&first| t.is_text(first)).is_some_and(|first| {
-        t[first].prev.is_some_and(|prev| t.line_breaks(end(t, prev), start(t, first)) > 0)
-    })
-}
-
-fn trim_js_space(code: &str) -> &str {
-    code.trim_matches(|c: char| c.is_whitespace() || c == '\u{feff}')
+    fn splits_a_text(&mut self, t: &Tree<'_>, space: NodeId) -> bool {
+        if !self.has_bracket {
+            return false;
+        }
+        if self.ahead.is_none() {
+            let mut last = space;
+            for id in std::iter::successors(t[space].next, |&id| t[id].next)
+                .take_while(|&id| t.is_text(id) || is_space(t, id))
+            {
+                last = id;
+                if t.is_text(id)
+                    && let Some((head, _)) = t.text(id).split_once('<')
+                {
+                    let gap = &head[head.trim_ascii_end().len()..];
+                    self.ahead = Some((id, gap.contains(['\n', '\r'])));
+                    break;
+                }
+            }
+            self.ahead.get_or_insert((last, false));
+        }
+        self.ahead.is_some_and(|(_, splits)| splits)
+    }
 }
 
 fn is_space(t: &Tree<'_>, id: NodeId) -> bool {
@@ -490,7 +545,7 @@ fn is_space(t: &Tree<'_>, id: NodeId) -> bool {
 }
 
 pub fn is_space_expression(code: &str) -> bool {
-    let code = trim_js_space(code);
+    let code = code.trim_matches(is_wide_space);
     let text = ['"', '\'']
         .iter()
         .find_map(|&quote| code.strip_prefix(quote).and_then(|c| c.strip_suffix(quote)));

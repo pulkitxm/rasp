@@ -217,3 +217,33 @@ fn many_markdown_links_and_emphases_on_one_line_format_in_linear_time() {
     assert_formats_in_time("underlines.md", &marks("_"));
     assert_formats_in_time("nested.md", &"![a [b](c) *d*](e) ".repeat(40_000));
 }
+
+#[cfg(feature = "markup")]
+#[test]
+fn long_astro_texts_with_written_spaces_format_in_linear_time() {
+    let words = "y{\" \"}".repeat(80_000);
+    assert_formats_in_time("last.astro", &format!("<b>x</b>\n{words}"));
+    let spaces = "{\" \"}".repeat(80_000);
+    assert_formats_in_time("spaces.astro", &format!("<div>a <b>x</b>{spaces}</div>\n"));
+    let brackets = "a <{\" \"}\n".repeat(80_000);
+    assert_formats_in_time("brackets.astro", &format!("<p>{brackets}</p>\n"));
+}
+
+#[cfg(feature = "markup")]
+#[test]
+fn many_brackets_in_astro_code_are_read_once() {
+    let braces = "<{a".repeat(80_000);
+    assert_formats_in_time("string.astro", &format!("<p>{{\"{braces}\"}}</p>\n"));
+    let comments = "< /*".repeat(80_000);
+    assert_formats_in_time("comments.astro", &format!("{{<b>x</b>}}{{`{comments}`}}\n"));
+    assert_formats_in_time("text.astro", &format!("{{<p>x</p><p>a {comments}</p>}}\n"));
+}
+
+#[cfg(feature = "markup")]
+#[test]
+fn many_iframes_format_in_linear_time() {
+    let closed = "<iframe src=\"a\"></iframe>\n".repeat(40_000);
+    assert_formats_in_time("closed.html", &closed);
+    let empty = "<iframe src=\"a\" />\n".repeat(40_000);
+    assert_formats_in_time("empty.vue", &format!("<template>\n{empty}</template>\n"));
+}
