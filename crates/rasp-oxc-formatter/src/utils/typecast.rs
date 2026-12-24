@@ -437,9 +437,6 @@ pub fn outer_leading_comments_len(
     if prints_comments_in_parentheses(node, f) {
         return 0;
     }
-    if leading.iter().any(Comment::is_line) {
-        return leading.len();
-    }
     let start = node.span.start;
     let mut outside_len = 0;
     for (index, comment) in leading.iter().enumerate() {
@@ -447,6 +444,9 @@ pub fn outer_leading_comments_len(
         if f.source_text().bytes_contain(comment.span.end, gap_end, b'(') {
             outside_len = index + 1;
         }
+    }
+    if leading[outside_len..].iter().any(Comment::is_line) {
+        return leading.len();
     }
     while leading.get(outside_len).is_some_and(Comment::preceded_by_newline) {
         outside_len += 1;

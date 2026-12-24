@@ -162,7 +162,9 @@ impl<'a> FormatWrite<'a> for AstNode<'_, 'a, CatchParameter<'a>> {
         let comments_behind_paren = match self.parent() {
             AstNodes::CatchClause(clause) => {
                 let comments = f.context().comments().comments_before(clause.body.span.start);
-                let comments = &comments[(leading_comments.len() + trailing_comments.len())..];
+                let behind_param =
+                    comments.partition_point(|comment| comment.span.start < self.span().end);
+                let comments = &comments[(behind_param + trailing_comments.len())..];
                 if comments.iter().any(is_own_line_or_end_of_line_comment) { comments } else { &[] }
             }
             _ => &[],
