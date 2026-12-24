@@ -286,7 +286,7 @@ pub(super) fn compose(steps: &[Step]) -> Task {
         let is_line = only.run.trim().lines().count() == 1 && !only.run.contains(';');
         if only.is_bare() && is_line && prelude(steps).is_empty() {
             return Task {
-                run: Some(only.run.trim().to_owned()),
+                run: Some(makes_folders_again(only.run.trim())),
                 shell: Some(Shell::Bash),
                 ..Task::default()
             };
