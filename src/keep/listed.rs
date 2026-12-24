@@ -326,7 +326,7 @@ const fn is_an_index(name: &[u8], ext: &[u8]) -> bool {
         b"dsc" | b"changes" | b"buildinfo" => true,
         b"json" => matches!(
             name,
-            b"hashes.json" | b"integrity.json" | b".signatures.json"
+            b"hashes.json" | b"integrity.json" | b".signatures.json" | b"entry.json"
         ),
         b"" => matches!(
             name,
@@ -691,7 +691,13 @@ fn list(dir: &Path, name: &Path) -> Option<List> {
         return None;
     }
     let found = names_in(path.file_name()?.to_str()?, &text)?;
-    let found = found.iter().map(|name| name.trim_start_matches("./"));
+    let is_rooted_here = name.ends_with("entry.json");
+    let found = found.iter().map(|name| {
+        let name = name.trim_start_matches("./");
+        name.strip_prefix('/')
+            .filter(|_| is_rooted_here)
+            .unwrap_or(name)
+    });
     let is_only_a_digest = |name: &str| name.len() >= 32 && is_hex(name);
     let dir = plain(dir)?;
     let (elsewhere, names): (HashSet<String>, HashSet<String>) = found

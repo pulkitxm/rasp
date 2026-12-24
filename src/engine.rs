@@ -920,13 +920,7 @@ fn contents(rel: &str, bytes: Vec<u8>) -> Contents {
     }
     let probe = bytes.get(..bytes.len().min(8192)).unwrap_or(&[]);
     if memchr::memchr(0, probe).is_some() {
-        let wide = [encoding_rs::UTF_16LE, encoding_rs::UTF_16BE]
-            .into_iter()
-            .filter(|_| encoding_rs::Encoding::for_bom(&bytes).is_some())
-            .find_map(|encoding| {
-                let (text, used, is_damaged) = encoding.decode(&bytes);
-                (used == encoding && !is_damaged && !text.contains('\0')).then(|| text.into_owned())
-            });
+        let wide = utf16(&bytes).filter(|text| !text.contains('\0'));
         return match (wide, why_unread(rel, &bytes)) {
             (Some(text), _) => Contents::Damaged(text),
             (None, Some(reason)) => Contents::Unread(reason),
@@ -953,6 +947,20 @@ fn contents(rel: &str, bytes: Vec<u8>) -> Contents {
             Contents::Damaged(text)
         }
     }
+}
+
+fn utf16(bytes: &[u8]) -> Option<String> {
+    let (order, body): (fn([u8; 2]) -> u16, _) = match bytes {
+        [0xff, 0xfe, body @ ..] => (u16::from_le_bytes, body),
+        [0xfe, 0xff, body @ ..] => (u16::from_be_bytes, body),
+        _ => return None,
+    };
+    let (pairs, []) = body.as_chunks::<2>() else {
+        return None;
+    };
+    char::decode_utf16(pairs.iter().copied().map(order))
+        .collect::<Result<_, _>>()
+        .ok()
 }
 
 fn looks_like_data(bytes: &[u8]) -> bool {

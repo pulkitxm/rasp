@@ -76,6 +76,13 @@ fn structured_lists() -> Vec<Case> {
             )),
         ),
         ("FILES.json", "a.json", text(ansible)),
+        (
+            "repo/entry.json",
+            "repo/index-v2.json",
+            text(format!(
+                "{{\"index\":{{\"name\":\"/index-v2.json\",\"sha256\":\"{hex}\"}}}}"
+            )),
+        ),
         ("MANIFEST.txt", "a.json", text(grafana)),
         ("tools/sbom.spdx.json", "a.json", text(sbom)),
         (
