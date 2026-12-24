@@ -270,6 +270,14 @@ fn run_check(args: &CheckArgs) -> Result<ExitCode> {
     pick_locales(&mut ctx, &args.locales)?;
     let format = default_format(args.format);
     let report = check::run(&ctx.root, &ctx.config, !args.no_usage)?;
+    let unread = check::unread_locales(&report.bundles, &ctx.config.i18n);
+    if !unread.is_empty() && !report.bundles.is_empty() {
+        writeln!(
+            std::io::stderr().lock(),
+            "warning: found no file for {} of [i18n] locales, so nothing was checked there",
+            unread.join(", ")
+        )?;
+    }
     let mut out = std::io::stdout().lock();
     let style = Style::stdout();
     if report.bundles.is_empty() && format == Format::Pretty {

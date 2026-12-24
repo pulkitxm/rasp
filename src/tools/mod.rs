@@ -940,6 +940,20 @@ impl MissingRuntime {
     }
 }
 
+pub(crate) fn missing_runtimes_in(log: &str) -> Vec<ToolFailure> {
+    log.lines()
+        .filter_map(|line| {
+            let message = line.strip_prefix("warning: ")?;
+            let (tool, _) = message.split_once(" is not installed, so ")?;
+            Some(ToolFailure {
+                tool: tool.to_owned(),
+                problem: engine::Problem::NotFound,
+                message: message.to_owned(),
+            })
+        })
+        .collect()
+}
+
 impl std::fmt::Display for MissingRuntime {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         write!(

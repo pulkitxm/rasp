@@ -1560,7 +1560,8 @@ fn merged_lint(
     let reports = engine_reports(setup, &scan.external, ruff, script)?;
     let code = reports.code;
     let mut out = std::io::BufWriter::new(std::io::stdout().lock());
-    if reports.external.is_none() && reports.json.is_empty() {
+    let files_fixed = tools::changed_since(&before);
+    if reports.external.is_none() && reports.json.is_empty() && files_fixed == 0 {
         return Ok(ExitCode::from(code));
     }
     let mut found = match reports.outcome(setup) {
@@ -1575,7 +1576,7 @@ fn merged_lint(
     let outcome = engine::Outcome {
         diagnostics: found.diagnostics,
         files_checked: scan.checked.len(),
-        files_fixed: tools::changed_since(&before),
+        files_fixed,
         duration: started.elapsed(),
         failed: found.failed,
         ..engine::Outcome::default()

@@ -339,7 +339,8 @@ fn go_sources(dir: &Path) -> std::io::Result<Vec<(String, String)>> {
         let entry = entry?;
         let name = entry.file_name().to_string_lossy().into_owned();
         if is_go(&name) && entry.path().is_file() {
-            sources.push((name, std::fs::read_to_string(entry.path())?));
+            let bytes = std::fs::read(entry.path())?;
+            sources.push((name, String::from_utf8_lossy(&bytes).into_owned()));
         }
     }
     sources.sort();

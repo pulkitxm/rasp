@@ -49,6 +49,8 @@ fn the_report_of_a_fix_counts_the_files_it_changed() {
         let suggested = summary(&[flag, "e.js"]);
         assert_eq!(suggested["filesFixed"], 1, "{flag}: {suggested}");
     }
+    let only = summary(&["--fix-only", "a.py"]);
+    assert_eq!(only["filesFixed"], 1, "{only}");
     let read = summary(&[]);
     assert_eq!(read["filesFixed"], 0, "{read}");
     assert_eq!(read["fixesApplied"], 0, "{read}");

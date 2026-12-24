@@ -112,7 +112,13 @@ pub(crate) fn run(node: &Node, ctx: &Context<'_>) -> Result<Finished> {
             let captured = capture(command)?;
             StepResult::plain(captured.code, captured.output)
         }
-        (None, Some(step)) => builtin(step, node, ctx)?,
+        (None, Some(step)) => {
+            let mut step = builtin(step, node, ctx)?;
+            if step.failed.is_empty() {
+                step.failed = crate::tools::missing_runtimes_in(&step.log);
+            }
+            step
+        }
         (None, None) => StepResult::plain(Some(0), String::new()),
     };
     let errors = step

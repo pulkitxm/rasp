@@ -322,9 +322,9 @@ fn sarif(out: &mut dyn Write, outcome: &Outcome) -> Result<()> {
         "runs": [{
             "tool": { "driver": { "name": "rasp", "version": env!("CARGO_PKG_VERSION"), "informationUri": "https://rasp.pulkit.page", "rules": rules_json } },
             "invocations": [{
-                "executionSuccessful": outcome.failed.is_empty(),
+                "executionSuccessful": !outcome.failed.iter().any(ToolFailure::is_error),
                 "toolExecutionNotifications": outcome.failed.iter().map(|failure| json!({
-                    "level": "error",
+                    "level": if failure.is_error() { "error" } else { "warning" },
                     "message": { "text": failure.message },
                     "properties": { "tool": failure.tool, "problem": failure.problem },
                 })).collect::<Vec<_>>(),

@@ -103,10 +103,13 @@ fn a_pipeline_passes_without_an_sdk_and_says_what_it_left_out() {
     let dir = project(&[
         ("b.dart", "void main() {}\n"),
         ("c.json", "{ \"a\": 1 }\n"),
-        ("rasp.toml", "[tasks.lint]\nstep = \"lint\"\n"),
+        (
+            "rasp.toml",
+            "[tasks.lint]\nstep = \"lint\"\n[tasks.named]\nstep = \"lint\"\nargs = [\".\"]\n[tasks.fmt]\nstep = \"fmt\"\n",
+        ),
     ]);
-    for _ in 0..2 {
-        let output = without_tools(dir.path(), &["run", "lint"]);
+    for task in ["lint", "lint", "named", "named", "fmt", "fmt"] {
+        let output = without_tools(dir.path(), &["run", task]);
         let text = shown(&output);
         assert_eq!(output.status.code(), Some(0), "{text}");
         assert!(
