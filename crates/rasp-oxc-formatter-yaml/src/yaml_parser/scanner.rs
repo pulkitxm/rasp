@@ -1382,7 +1382,7 @@ impl<'a> Scanner<'a> {
         let mut multiline = false;
         let mut consumed_content = false;
 
-        loop {
+        'scalar: loop {
             if (self.col == 0 && self.next_is_document_indicator()) || self.peek() == b'#' {
                 break;
             }
@@ -1434,9 +1434,13 @@ impl<'a> Scanner<'a> {
                     b'\t' if self.leading_whitespace && self.col.cast_signed() < indent => {
                         // Tabs in an indentation column are allowed if and
                         // only if the line is empty.
+                        let comments = self.comments.len();
                         self.skip_ws_to_eol(true)?;
                         if !is_breakz(self.peek()) {
                             return Err(self.error(ErrorKind::TabAsIndent, self.pos));
+                        }
+                        if self.comments.len() > comments {
+                            break 'scalar;
                         }
                     }
                     b'\t' => self.bump_blank(),

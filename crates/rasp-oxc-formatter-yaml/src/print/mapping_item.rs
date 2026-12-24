@@ -95,9 +95,21 @@ pub fn write_mapping_item<'a>(
         // After `key:` the gap contains the `:`, the comment belongs to the value side, and the implicit form stays
         // (the caller emits it as a line suffix).
         let key_content_trailing_comment = pending_same_line_comment(key_end, f).is_some();
+        let is_indicator = key_content.is_some_and(|key| {
+            matches!(key.content, Content::Plain(_))
+                && matches!(f.context().source_text().text_for(&to_span(key.span)), "-" | "?")
+        });
+        let comment_behind_props = key_content.is_some_and(|key| {
+            (key.props.tag.is_some() || key.props.anchor.is_some())
+                && f.context()
+                    .comments()
+                    .peek()
+                    .is_some_and(|comment| comment.span.end <= key.content.span().start)
+        });
         if in_flow == FlowParent::No
             && is_absolutely_single_line(key_content, f)
-            && !parent_tag_is_set
+            && (!parent_tag_is_set || is_indicator)
+            && !comment_behind_props
             && !key_content_trailing_comment
             && !key_starts_with_marker
         {
