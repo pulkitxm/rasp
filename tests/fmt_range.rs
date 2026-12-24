@@ -270,6 +270,37 @@ fn text_from_stdin_that_rasp_cannot_check_is_not_reported_clean() {
 }
 
 #[test]
+fn a_range_does_not_mix_line_endings_when_the_config_asks_for_windows_ones() {
+    let dir = messy_repo();
+    let config = "root = true\n[*]\nend_of_line = crlf\n";
+    std::fs::write(dir.path().join(".editorconfig"), config).unwrap();
+    let args = ["fmt", "--stdin-filepath", "a.js", "--range", "2-2"];
+    let output = rasp(dir.path(), &args, Some(MESSY));
+    let updated = String::from_utf8(output.stdout).unwrap();
+    assert_eq!(updated, "let a  =  1\nlet b = 2;\nlet c  =  3\n");
+}
+
+#[test]
+fn a_range_of_python_takes_whole_lines() {
+    let dir = messy_repo();
+    let line = |at: usize, spaces: &str| format!("x{at}{spaces}= {at}\n");
+    let text: String = (1..=3).map(|at| line(at, "  ")).collect();
+    for text in [text.as_str(), text.trim_end()] {
+        for (first, last) in [(1, 1), (2, 2), (2, 3), (3, 3), (1, 3), (3, 9)] {
+            let range = format!("{first}-{last}");
+            let args = ["fmt", "--stdin-filepath", "a.py", "--range", &range];
+            let output = rasp(dir.path(), &args, Some(text));
+            assert_eq!(output.status.code(), Some(0), "{range}: {output:?}");
+            let updated = String::from_utf8(output.stdout).unwrap();
+            let is_in = |at: usize| (first..=last).contains(&at);
+            let spaces = |at| if is_in(at) { " " } else { "  " };
+            let wanted: String = (1..=3).map(|at| line(at, spaces(at))).collect();
+            assert_eq!(updated.trim_end(), wanted.trim_end(), "{range}");
+        }
+    }
+}
+
+#[test]
 fn only_python_blocks_need_the_config_of_ruff() {
     let dir = messy_repo();
     std::fs::write(dir.path().join("ruff.toml"), "line-length = \"x\"\n").unwrap();
@@ -312,6 +343,19 @@ fn a_range_keeps_windows_line_endings() {
             ".a{font-size:0}\r\n.b {\r\n  font-size: 0;\r\n}\r\n",
         ),
         ("a.yaml", "a: 1\r\nb:   2\r\n", "1-1", "a: 1\r\nb:   2\r\n"),
+        ("b.js", "x  = 1\r\n", "1-1", "x = 1;\r\n"),
+        (
+            "c.js",
+            "x = 1;\r\ny = 2;\r\n",
+            "1-2",
+            "x = 1;\r\ny = 2;\r\n",
+        ),
+        (
+            "a.md",
+            "* a\r\n\r\n  x\r\n* b\r\n\r\npara\r\n",
+            "1-1",
+            "- a\r\n\r\n  x\r\n\r\n- b\r\n\r\npara\r\n",
+        ),
     ] {
         let args = ["fmt", "--stdin-filepath", name, "--range", range];
         let output = rasp(dir.path(), &args, Some(text));

@@ -2127,8 +2127,14 @@ fn web_flags(raw: Vec<OsString>) -> Result<(WebFlags, Vec<OsString>)> {
             "--log-level" => flags.log_level = Some(parse_log_level(&value(&name)?)?),
             "--range" => {
                 let range = value(&name)?;
-                flags.range = Some(parse_line_range(&range)?);
-                rest.push(format!("--range={range}").into());
+                let span = parse_line_range(&range)?;
+                flags.range = Some(span);
+                rest.push(match span {
+                    fmt::Span::Lines(start, end) if !range.contains(':') => {
+                        format!("--range={start}:1-{}:1", end.saturating_add(1)).into()
+                    }
+                    _ => format!("--range={range}").into(),
+                });
             }
             "--config" => {
                 let config = value(&name)?;

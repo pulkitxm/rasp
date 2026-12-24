@@ -879,6 +879,36 @@ fn a_client_that_writes_everything_before_it_reads_is_served() {
 }
 
 #[test]
+fn a_reply_that_says_nothing_does_not_end_the_server() {
+    let dir = project(&[("a.py", "import os\n"), ("a.min.js", "a( 1 )\n")]);
+    let path = dir.path().join("a.py");
+    let mut client = Client::start(dir.path(), &json!({}));
+    for body in ["{}", r#"{"jsonrpc":"2.0","id":"rasp/watch"}"#] {
+        client.raw(format!("Content-Length: {}\r\n\r\n{body}", body.len()).as_bytes());
+    }
+    let body =
+        r#"{"jsonrpc":"2.0","id":2147483648,"method":"textDocument/formatting","params":{}}"#;
+    client.raw(format!("Content-Length: {}\r\n\r\n{body}", body.len()).as_bytes());
+    let logs = |text: &'static str| {
+        move |message: &Value| {
+            message["method"] == "window/logMessage"
+                && message["params"]["message"]
+                    .as_str()
+                    .unwrap()
+                    .contains(text)
+        }
+    };
+    drop(client.wait(logs("cannot answer textDocument/formatting")));
+    client.open(&path, "import os\n");
+    assert_eq!(rules(&client.published(&path, 1)), ["ruff/F401"]);
+    let small = dir.path().join("a.min.js");
+    client.open(&small, "a( 1 )\n");
+    assert_eq!(client.format(&small), Ok(json!([])));
+    drop(client.wait(logs("a.min.js is not formatted")));
+    assert_eq!(client.stop(), Some(0));
+}
+
+#[test]
 fn malformed_messages_end_the_server_with_an_error() {
     let dir = project(&[]);
     let mut client = Client::start(dir.path(), &json!({}));
@@ -1433,6 +1463,7 @@ fn an_edit_that_cuts_a_character_is_not_guessed() {
             message["method"] == "textDocument/publishDiagnostics"
                 && message["params"]["diagnostics"][0]["code"] == "rasp/unchecked"
         });
+        assert_eq!(lost["params"]["version"], 2, "{changes}");
         let told = lost["params"]["diagnostics"][0]["message"].as_str();
         assert!(told.unwrap().contains("open the file again"), "{changes}");
         let refused = client.format(&path).unwrap_err();
@@ -1665,7 +1696,7 @@ fn a_reused_or_untitled_document_starts_clean() {
         "textDocument/didChange",
         &json!({ "textDocument": { "uri": untitled, "version": 3 }, "contentChanges": [{ "text": "y" }] }),
     );
-    for (version, found) in [(1, 1), (3, 0)] {
+    for (version, found) in [(2, 1), (3, 0)] {
         let next = client.wait(|message| message["params"]["uri"] == untitled);
         assert_eq!(next["params"]["version"], version);
         assert_eq!(
