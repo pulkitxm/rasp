@@ -1,0 +1,153 @@
+name: Release follow-up
+
+on:
+  workflow_call:
+    inputs:
+      tag:
+        type: string
+        required: true
+    secrets:
+      RASP_APP_PRIVATE_KEY:
+        required: false
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: The published release to follow up, for example v0.1.6
+        type: string
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  latest:
+    name: The tag is the latest release
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.tag }}
+        run: |
+          latest="$(gh release view --repo "$GITHUB_REPOSITORY" --json tagName --jq .tagName)"
+          if [ "$TAG" != "$latest" ]; then
+            echo "::error::$TAG is not the latest release, $latest is, so nothing was changed"
+            exit 1
+          fi
+
+  manifests:
+    name: ${{ matrix.name }}
+    needs: latest
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: Homebrew tap
+            repo: homebrew-tap
+            asset: rasp.rb
+            path: Formula/rasp.rb
+            message: Update the Rasp formula to
+          - name: Scoop bucket
+            repo: scoop-bucket
+            asset: rasp.json
+            path: bucket/rasp.json
+            message: "rasp: update to"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
+        id: app
+        continue-on-error: true
+        with:
+          client-id: ${{ vars.RASP_APP_CLIENT_ID }}
+          private-key: ${{ secrets.RASP_APP_PRIVATE_KEY }}
+          repositories: ${{ matrix.repo }}
+          permission-contents: write
+      - name: Say that the app cannot write
+        if: steps.app.outcome != 'success'
+        env:
+          NAME: ${{ matrix.name }}
+          REPO: ${{ matrix.repo }}
+        run: |
+          echo "::warning::$NAME not updated: the rasp-cli app cannot write to $GITHUB_REPOSITORY_OWNER/$REPO"
+          echo "$NAME: not updated, the rasp-cli app cannot write to $GITHUB_REPOSITORY_OWNER/$REPO" >> "$GITHUB_STEP_SUMMARY"
+      - name: Take the manifest from the release
+        if: steps.app.outcome == 'success'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.tag }}
+          ASSET: ${{ matrix.asset }}
+        run: |
+          mkdir "$RUNNER_TEMP/release"
+          cd "$RUNNER_TEMP/release"
+          gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --pattern "$ASSET" --pattern SHA256SUMS
+          grep -E "^[0-9a-f]{64} [ *]$ASSET\$" SHA256SUMS | sha256sum --check --strict
+      - name: Commit it
+        if: steps.app.outcome == 'success'
+        env:
+          GH_TOKEN: ${{ steps.app.outputs.token }}
+          TAG: ${{ inputs.tag }}
+          REPO: ${{ github.repository_owner }}/${{ matrix.repo }}
+          ASSET: ${{ matrix.asset }}
+          FILE: ${{ matrix.path }}
+          MESSAGE: ${{ matrix.message }}
+        run: |
+          branch="$(gh api "repos/$REPO" --jq .default_branch)"
+          scripts/commit-file.sh "$REPO" "$branch" "$FILE" "$RUNNER_TEMP/release/$ASSET" "$MESSAGE ${TAG#v}"
+
+  pin:
+    name: Pin pull request
+    needs: latest
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: main
+          persist-credentials: false
+      - uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
+        id: app
+        continue-on-error: true
+        with:
+          client-id: ${{ vars.RASP_APP_CLIENT_ID }}
+          private-key: ${{ secrets.RASP_APP_PRIVATE_KEY }}
+          repositories: rasp
+          permission-contents: write
+          permission-workflows: write
+          permission-pull-requests: write
+      - name: Say that the app cannot write
+        if: steps.app.outcome != 'success'
+        run: |
+          echo "::warning::No pin pull request: the rasp-cli app cannot write to $GITHUB_REPOSITORY"
+          echo "Pin pull request: not opened, the rasp-cli app cannot write to $GITHUB_REPOSITORY" >> "$GITHUB_STEP_SUMMARY"
+      - name: Open the pull request
+        if: steps.app.outcome == 'success'
+        env:
+          GH_TOKEN: ${{ steps.app.outputs.token }}
+          TAG: ${{ inputs.tag }}
+        run: |
+          scripts/pin-release.sh "$TAG"
+          if git diff --quiet; then
+            echo "CI and the reusable workflow already use $TAG" | tee -a "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          branch="pin-$TAG"
+          open="$(gh pr list --repo "$GITHUB_REPOSITORY" --head "$branch" --state open --json url,isCrossRepository \
+            --jq '.[] | select(.isCrossRepository | not) | .url')"
+          if [ -n "$open" ]; then
+            echo "$open is already open, so its branch was left alone" | tee -a "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          if ! gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/$branch" --jq .ref; then
+            gh api -X POST "repos/$GITHUB_REPOSITORY/git/refs" -f "ref=refs/heads/$branch" -f "sha=$(git rev-parse HEAD)" --jq .ref
+          fi
+          for file in .github/workflows/ci.yml .github/workflows/rasp.yml; do
+            scripts/commit-file.sh "$GITHUB_REPOSITORY" "$branch" "$file" "$file" "Use ${TAG#v} in $(basename "$file")"
+          done
+          url="$(gh pr create --repo "$GITHUB_REPOSITORY" --base main --head "$branch" \
+            --title "Use ${TAG#v} in CI and the reusable workflow" \
+            --body "CI and the reusable workflow install $TAG.")"
+          echo "$url" | tee -a "$GITHUB_STEP_SUMMARY"
