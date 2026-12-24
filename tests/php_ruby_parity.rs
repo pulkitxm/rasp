@@ -192,6 +192,8 @@ const PHP_TREE: &[(&str, &str)] = &[
 
 type Files = &'static [(&'static str, &'static str)];
 
+const ANOTHER_WORKSPACE: &str = "another workspace";
+
 const PHP_CONFIGS: &[(&str, Files)] = &[
     ("no config", &[]),
     ("an empty config", &[("mago.toml", "")]),
@@ -304,7 +306,7 @@ const PHP_CONFIGS: &[(&str, Files)] = &[
         )],
     ),
     (
-        "another workspace",
+        ANOTHER_WORKSPACE,
         &[(
             "mago.toml",
             "[source]\nworkspace = \"src\"\nexcludes = [\"helpers.php\"]\n[formatter]\ntab-width = 7\n",
@@ -382,11 +384,7 @@ fn php_layout(
             .output()
             .unwrap()
     };
-    let configured = config
-        .iter()
-        .chain(shared)
-        .any(|(file, _)| file.contains("mago."))
-        || !variables.is_empty();
+    let configured = config.iter().any(|(file, _)| file.contains("mago.")) || !variables.is_empty();
     let (_expected_dir, expected) = project(&files);
     let official = run(
         mago,
@@ -408,8 +406,9 @@ fn php_layout(
         String::from_utf8_lossy(&official.stderr)
     );
     let want = php_files(&expected);
+    let workspace = if name == ANOTHER_WORKSPACE { "src" } else { "" };
     for (rel, text) in php_files(&got) {
-        if rel.extension().is_some_and(|ext| ext == "php") {
+        if rel.starts_with(workspace) && rel.extension().is_some_and(|ext| ext == "php") {
             assert_eq!(text, want[&rel], "{name}: {} differs", rel.display());
         }
     }

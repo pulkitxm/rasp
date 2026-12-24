@@ -227,6 +227,7 @@ impl Limits {
         Stopped {
             tool: tool_name(program),
             reason: Reason::Time(self.time.unwrap_or_default()),
+            stdout: Vec::new(),
         }
         .into()
     }
@@ -242,6 +243,7 @@ fn tool_name(program: &Path) -> String {
 pub(crate) struct Stopped {
     tool: String,
     reason: Reason,
+    stdout: Vec<u8>,
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -253,6 +255,17 @@ enum Reason {
 impl Stopped {
     pub(crate) const fn ran_out_of_time(&self) -> bool {
         matches!(self.reason, Reason::Time(_))
+    }
+
+    pub(crate) fn of(self, tool: &str) -> Self {
+        Self {
+            tool: tool.to_owned(),
+            ..self
+        }
+    }
+
+    pub(crate) fn take_stdout(&mut self) -> Vec<u8> {
+        std::mem::take(&mut self.stdout)
     }
 }
 
@@ -288,10 +301,24 @@ pub(crate) fn output(
     let mut needed = 0;
     loop {
         let slot = admit(&tool, stdin.is_some(), needed);
-        match attempt(command, stdin, limits, slot, &tool)? {
-            Ok(output) => return Ok(output),
+        let (ended, stdout, stderr) = attempt(command, stdin, limits, slot, &tool)?;
+        match ended {
+            Ok(status) => {
+                return Ok(Output {
+                    status,
+                    stdout,
+                    stderr,
+                });
+            }
             Err(End::Crowded(rss)) => needed = needed.max(rss),
-            Err(End::Stopped(reason)) => return Err(Stopped { tool, reason }.into()),
+            Err(End::Stopped(reason)) => {
+                return Err(Stopped {
+                    tool,
+                    reason,
+                    stdout,
+                }
+                .into());
+            }
         }
     }
 }
@@ -335,7 +362,12 @@ pub(crate) fn converse<T: Send>(
     };
     match (talked, waited?) {
         (Some(Ok(answer)), _) => Ok(answer),
-        (_, Err(End::Stopped(reason))) => Err(Stopped { tool, reason }.into()),
+        (_, Err(End::Stopped(reason))) => Err(Stopped {
+            tool,
+            reason,
+            stdout: Vec::new(),
+        }
+        .into()),
         (Some(Err(error)), _) => match String::from_utf8_lossy(&stderr).trim() {
             "" => Err(error),
             said => Err(anyhow::anyhow!("{error:#}: {said}")),
@@ -362,7 +394,7 @@ fn attempt(
     limits: Limits,
     slot: u64,
     tool: &str,
-) -> std::io::Result<Result<Output, End>> {
+) -> std::io::Result<(Result<ExitStatus, End>, Vec<u8>, Vec<u8>)> {
     let mut child = start(command, slot)?;
     let writer = stdin.zip(child.take_stdin()).map(|(text, mut pipe)| {
         let text = text.to_owned();
@@ -380,11 +412,7 @@ fn attempt(
     }
     let stdout = stdout.join().unwrap_or_default();
     let stderr = stderr.join().unwrap_or_default();
-    Ok(waited?.map(|status| Output {
-        status,
-        stdout,
-        stderr,
-    }))
+    Ok((waited?, stdout, stderr))
 }
 
 enum End {

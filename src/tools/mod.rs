@@ -149,7 +149,7 @@ impl std::fmt::Display for FixFailure {
 
 impl std::error::Error for FixFailure {}
 
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 struct Crashed(String);
 
 impl std::fmt::Display for Crashed {

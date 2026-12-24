@@ -84,8 +84,8 @@ fn main() -> ExitCode {
         return cli::grep(args.collect());
     }
     #[cfg(feature = "php")]
-    if let Some(log) = tools::php_format::child_log() {
-        return match tools::php_format::serve(log.as_ref()) {
+    if tools::php_format::is_child() {
+        return match tools::php_format::serve() {
             Ok(()) => ExitCode::SUCCESS,
             Err(error) => {
                 drop(writeln!(std::io::stderr().lock(), "rasp: {error:#}"));

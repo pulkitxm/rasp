@@ -1,9 +1,9 @@
 use std::borrow::Cow;
-use std::collections::{BTreeMap, BTreeSet, HashSet, VecDeque};
+use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::ffi::{OsStr, OsString};
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
-use std::sync::{Mutex, PoisonError};
+use std::process::Output;
 
 use anyhow::{Context as _, Error, Result, anyhow, bail};
 use mago_allocator::LocalArena;
@@ -38,26 +38,21 @@ enum Progress {
     Finished(usize, Result<String, String>),
 }
 
-pub(crate) fn child_log() -> Option<OsString> {
-    std::env::var_os(CHILD)
+pub(crate) fn is_child() -> bool {
+    std::env::var_os(CHILD).is_some()
 }
 
-pub(crate) fn serve(log: &Path) -> Result<()> {
+pub(crate) fn serve() -> Result<()> {
     let sources: Vec<(OsString, String)> = serde_json::from_reader(std::io::stdin().lock())?;
-    let threads = std::thread::available_parallelism()
-        .map_or(1, std::num::NonZero::get)
-        .min(sources.len().max(1));
-    let log = Mutex::new(std::fs::OpenOptions::new().append(true).open(log)?);
     let note = |progress: &Progress| -> Result<()> {
         let mut line = serde_json::to_vec(progress)?;
         line.push(b'\n');
-        log.lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .write_all(&line)?;
-        Ok(())
+        let mut stdout = std::io::stdout().lock();
+        stdout.write_all(&line)?;
+        Ok(stdout.flush()?)
     };
     rayon::ThreadPoolBuilder::new()
-        .num_threads(threads)
+        .num_threads(crate::fmt::worker_threads().min(sources.len().max(1)))
         .stack_size(STACK)
         .build()?
         .install(|| {
@@ -74,40 +69,65 @@ pub(crate) fn serve(log: &Path) -> Result<()> {
         })
 }
 
+#[derive(Clone)]
+enum Problem {
+    Stopped(Stopped),
+    Crashed(Crashed),
+}
+
+impl From<Problem> for Error {
+    fn from(problem: Problem) -> Self {
+        match problem {
+            Problem::Stopped(stopped) => stopped.into(),
+            Problem::Crashed(crashed) => crashed.into(),
+        }
+    }
+}
+
+fn crash(output: &Output) -> Problem {
+    let reason = super::reason(output);
+    Problem::Crashed(Crashed(if output.status.success() {
+        "mago's formatter returned no result".to_owned()
+    } else if reason.contains("overflowed its stack") {
+        "mago's formatter ran out of stack".to_owned()
+    } else {
+        format!("mago's formatter crashed: {reason}")
+    }))
+}
+
 struct Attempt {
     started: BTreeSet<usize>,
     finished: BTreeMap<usize, Result<String, String>>,
-    problem: Option<Error>,
+    problem: Problem,
 }
 
 fn attempt(files: &[(&Path, &str)]) -> Result<Attempt> {
-    let log = tempfile::NamedTempFile::new()?;
     let sources: Vec<(&OsStr, &str)> = files
         .iter()
         .map(|(path, text)| (path.as_os_str(), *text))
         .collect();
     let ended = crate::child::output(
-        crate::child::rasp()?.env(CHILD, log.path()),
+        crate::child::rasp()?.env(CHILD, "1"),
         Some(&serde_json::to_string(&sources)?),
         crate::child::Limits::per_batch(files.len()),
     );
-    let problem = match ended {
-        Ok(output) if output.status.success() => None,
-        Ok(output) => Some(
-            Crashed(format!(
-                "mago's formatter crashed: {}",
-                super::reason(&output)
-            ))
-            .into(),
-        ),
-        Err(error) => Some(error.downcast::<Stopped>()?.into()),
+    let (said, problem) = match ended {
+        Ok(output) => {
+            let problem = crash(&output);
+            (output.stdout, problem)
+        }
+        Err(error) => {
+            let mut stopped = error.downcast::<Stopped>()?;
+            let said = stopped.take_stdout();
+            (said, Problem::Stopped(stopped.of("mago's formatter")))
+        }
     };
     let mut attempt = Attempt {
         started: BTreeSet::new(),
         finished: BTreeMap::new(),
         problem,
     };
-    for line in std::fs::read(log.path())?.split(|byte| *byte == b'\n') {
+    for line in said.split(|byte| *byte == b'\n') {
         match serde_json::from_slice(line) {
             Ok(Progress::Started(at)) => _ = attempt.started.insert(at),
             Ok(Progress::Finished(at, result)) => drop(attempt.finished.insert(at, result)),
@@ -120,36 +140,33 @@ fn attempt(files: &[(&Path, &str)]) -> Result<Attempt> {
 pub(crate) fn format_all(files: &[(&Path, &str)]) -> Result<Vec<Result<String>>> {
     let mut results: BTreeMap<usize, Result<String>> = BTreeMap::new();
     let mut waiting: Vec<usize> = (0..files.len()).collect();
-    let mut alone: VecDeque<usize> = VecDeque::new();
+    let mut alone: Vec<usize> = Vec::new();
+    let mut at_once = FILES_AT_ONCE;
     loop {
-        let batch = match alone.pop_front() {
+        let batch = match alone.pop() {
             Some(at) => vec![at],
             None if waiting.is_empty() => break,
-            None => waiting.drain(..waiting.len().min(FILES_AT_ONCE)).collect(),
+            None => waiting.drain(..waiting.len().min(at_once)).collect(),
         };
         let chosen: Vec<(&Path, &str)> = batch
             .iter()
             .filter_map(|at| files.get(*at).copied())
             .collect();
-        let Attempt {
-            started,
-            mut finished,
-            problem,
-        } = attempt(&chosen)?;
-        let nothing_known = started.is_empty();
-        let said = problem.as_ref().map_or_else(
-            || "the formatter returned no result".to_owned(),
-            ToString::to_string,
-        );
-        let mut problem = problem;
+        let mut tried = attempt(&chosen)?;
+        if batch.len() > 1 {
+            at_once = if tried.started.is_empty() {
+                batch.len() / 2
+            } else {
+                FILES_AT_ONCE.min(at_once * 2)
+            };
+        }
         for (place, at) in batch.iter().copied().enumerate() {
-            if let Some(result) = finished.remove(&place) {
+            if let Some(result) = tried.finished.remove(&place) {
                 drop(results.insert(at, result.map_err(Error::msg)));
-            } else if batch.len() == 1 || nothing_known {
-                let error = problem.take().unwrap_or_else(|| anyhow!("{said}"));
-                drop(results.insert(at, Err(error)));
-            } else if started.contains(&place) {
-                alone.push_back(at);
+            } else if batch.len() == 1 {
+                drop(results.insert(at, Err(tried.problem.clone().into())));
+            } else if tried.started.contains(&place) {
+                alone.push(at);
             } else {
                 waiting.push(at);
             }

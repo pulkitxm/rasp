@@ -146,6 +146,7 @@ typos-cli = { version = "1.53.0", default-features = false, features = ["vars"],
 unicase = { version = "2.10", optional = true }
 content_inspector = { version = "0.2.4", optional = true }
 encoding_rs = { version = "0.8.44", optional = true }
+blake3 = { version = "1.8.9", default-features = false, features = ["pure"], optional = true }
 mago-allocator = { version = "=1.66.3", optional = true }
 mago-database = { version = "=1.66.3", optional = true }
 mago-formatter = { version = "=1.66.3", features = ["serde"], optional = true }
@@ -178,7 +179,7 @@ js = ["dep:biome_languages", "dep:biome_formatter", "dep:biome_js_formatter", "d
 markup = ["dep:rasp_svelte_fmt", "dep:oxc_allocator"]
 spell = ["dep:typos", "dep:typos-cli", "dep:typos-dict", "dep:unicase", "dep:content_inspector", "dep:encoding_rs"]
 sql = ["dep:sqruff-lib", "dep:sqruff-lib-core", "dep:hashbrown", "dep:log"]
-php = ["dep:mago-allocator", "dep:mago-database", "dep:mago-formatter", "dep:mago-php-version", "dep:mago-syntax"]
+php = ["dep:blake3", "dep:mago-allocator", "dep:mago-database", "dep:mago-formatter", "dep:mago-php-version", "dep:mago-syntax"]
 
 [target.'cfg(unix)'.dependencies]
 nix = { version = "0.32", default-features = false, features = ["user", "hostname", "signal", "process", "fs"] }
