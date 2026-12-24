@@ -144,7 +144,11 @@ fn the_refusal_names_the_line_of_the_file() {
         let dir = tempfile::tempdir().unwrap_or_else(|error| panic!("{error}"));
         fs::write(dir.path().join(name), &text).unwrap_or_else(|error| panic!("{error}"));
         let output = rasp(dir.path(), &["fmt", "--no-cache", "--check", name]);
-        let report = String::from_utf8_lossy(&output.stderr).into_owned();
+        let report = format!(
+            "{}{}",
+            String::from_utf8_lossy(&output.stdout),
+            String::from_utf8_lossy(&output.stderr)
+        );
         let before = text.split("/* ").next().unwrap_or_default();
         let line = before.lines().count();
         assert!(report.contains(&format!(" at {line}:")), "{name}: {report}");

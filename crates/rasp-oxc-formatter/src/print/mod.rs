@@ -1547,7 +1547,6 @@ fn line_comment_behind_colon<'a>(
     }
 }
 
-/// The type of a variable, a parameter or a member, with a space in front of a comment before its `:`.
 /// The `?` of a member, behind the block comments up to `end`: `f? /* c */: T` -> `f /* c */?: T`.
 pub fn write_optional_marker<'a>(end: u32, f: &mut JsFormatter<'_, 'a>) {
     let comments = f.context().comments().comments_before(end);
@@ -1559,6 +1558,7 @@ pub fn write_optional_marker<'a>(end: u32, f: &mut JsFormatter<'_, 'a>) {
     write!(f, "?");
 }
 
+/// The type of a variable, a parameter or a member, with a space in front of a comment before its `:`.
 pub struct FormatTypeAnnotation<'b, 'a>(pub Option<AstNode<'b, 'a, TSTypeAnnotation<'a>>>);
 
 impl<'a> Format<'a, JsFormatContext<'a>> for FormatTypeAnnotation<'_, 'a> {

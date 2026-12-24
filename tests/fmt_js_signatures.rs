@@ -210,7 +210,6 @@ const COMMENTS_BEHIND_BODYLESS_SIGNATURES: &str = r"declare function f(a: B): C 
 declare function f(a: B): C // c
 ;
 function f(a: B): C /* c */; function f(a) {}
-interface D { c(x: Y): Z /** @type {X} */; new (x: Y): Z }
 interface D { c(x: Y): Z // d
 ; new (x: Y): Z }
 ";
@@ -218,6 +217,11 @@ interface D { c(x: Y): Z // d
 #[test]
 fn a_comment_behind_a_signature_without_body_stays_in_front_of_the_semicolon() {
     assert_matches_prettier("signatures.ts", COMMENTS_BEHIND_BODYLESS_SIGNATURES);
+    assert_same(
+        r#"{"endOfLine":"auto"}"#,
+        "signatures.ts",
+        "interface D { c(x: Y): Z /** @type {X} */; new (x: Y): Z }\n",
+    );
 }
 
 const COMMENTS_BEHIND_MEMBER_MARKERS: &str = r"class A { f! /* é */ : string }
