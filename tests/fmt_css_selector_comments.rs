@@ -5,7 +5,7 @@ mod prettier;
 
 use prettier::assert_matches_prettier;
 
-const FUZZ_FIND: &str = include_str!("fixtures/fuzz/comment-in-at-root-selector.scss");
+const FUZZ_FIND: &str = include_str!("fixtures/fuzz/comment-between-at-root-interpolations.scss");
 
 const AT_ROOT: &str = "@at-root .a /**/ .b{c:d}
 @at-root .a // b

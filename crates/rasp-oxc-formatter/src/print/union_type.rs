@@ -362,6 +362,11 @@ fn is_extends_type_before_line_comment<'a>(
             .any(Comment::is_line)
 }
 
+pub fn up_to_last_line_ending_comment(comments: &[Comment]) -> &[Comment] {
+    let end = comments.iter().rposition(Comment::followed_by_newline).map_or(0, |last| last + 1);
+    &comments[..end]
+}
+
 #[derive(Clone, Copy, Debug, Default)]
 struct LeadingCommentsInfo {
     has_own_line_comment: bool,
