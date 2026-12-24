@@ -209,11 +209,7 @@ fn code_end(dialect: Dialect, text: &str) -> Option<usize> {
     code_end_behind(dialect, text, b'(')
 }
 
-fn code_end_behind(dialect: Dialect, text: &str, mut before: u8) -> Option<usize> {
-    let bytes = text.as_bytes();
-    let mut open = Vec::new();
-    let mut at = 0;
-    let in_text = dialect == Dialect::Svelte && before != b'(';
+fn behind_comments(text: &str) -> &str {
     let is_wide = |c: char| c.is_whitespace() || c == '\u{feff}';
     let mut start = text.trim_start_matches(is_wide);
     loop {
@@ -222,21 +218,31 @@ fn code_end_behind(dialect: Dialect, text: &str, mut before: u8) -> Option<usize
         let after = block
             .and_then(|comment| comment.split_once("*/"))
             .or_else(|| line.and_then(|comment| comment.split_once('\n')));
-        let Some((_, after)) = after else { break };
+        let Some((_, after)) = after else {
+            return start;
+        };
         start = after.trim_start_matches(is_wide);
     }
-    let is_text = dialect == Dialect::Astro
+}
+
+fn code_end_behind(dialect: Dialect, text: &str, mut before: u8) -> Option<usize> {
+    let bytes = text.as_bytes();
+    let mut open = Vec::new();
+    let mut at = 0;
+    let in_text = dialect == Dialect::Svelte && before != b'(';
+    let start = behind_comments(text);
+    let read_as_page = dialect == Dialect::Astro
         && start.strip_prefix('<').is_some_and(|tag| {
-            let tag = tag.trim_start_matches(is_wide);
+            let tag = tag.trim_start_matches(|c: char| c.is_whitespace() || c == '\u{feff}');
             tag.starts_with("!--") || tag.starts_with(|c: char| c == '>' || c.is_alphabetic())
         });
-    if is_text {
+    if read_as_page {
         at = text.len() - start.len();
     }
     while let Some(&byte) = bytes.get(at) {
         let rest = &bytes[at..];
         let skipped = match byte {
-            _ if is_text
+            _ if read_as_page
                 && open.is_empty()
                 && before != b'='
                 && !matches!(byte, b'{' | b'}' | b'<') =>
@@ -264,7 +270,7 @@ fn code_end_behind(dialect: Dialect, text: &str, mut before: u8) -> Option<usize
             }
             b'"' | b'\''
                 if dialect == Dialect::Astro
-                    && (before.is_ascii_alphanumeric() || is_text && open.is_empty()) =>
+                    && (before.is_ascii_alphanumeric() || read_as_page && open.is_empty()) =>
             {
                 None
             }
@@ -1084,11 +1090,8 @@ fn attribute(dialect: Dialect, name: &str, value: Option<Value<'_>>) -> String {
             if matches!(lower.as_str(), "class" | "srcset" | "sizes" | "allow") =>
         {
             let words = unescaped(value).replace([',', ';'], " ");
-            let words: Vec<&str> = words
-                .split(is_space)
-                .filter(|word| !word.is_empty())
-                .collect();
-            let words: Vec<String> = words.into_iter().map(candidate).collect();
+            let words = words.split(is_space).filter(|word| !word.is_empty());
+            let words: Vec<String> = words.map(candidate).collect();
             format!("{name}={}", words.join(" "))
         }
         Some(Value::Text(value)) => format!("{name}={:?}", unescaped(value)),

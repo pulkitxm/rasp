@@ -1177,7 +1177,7 @@ pub(super) fn java(before: &str, after: &str) -> Result<bool, String> {
                     .is_some_and(|behind| !behind.starts_with(char::is_alphanumeric));
                 if is_paragraph {
                     let name = comment.body.len() - tag.len();
-                    let end = tag[1..].find(['>', '<']).map_or(0, |end| end);
+                    let end = tag[1..].find(['>', '<']).unwrap_or(0);
                     body.replace_range(name..=name + end, " ");
                 }
             }
