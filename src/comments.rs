@@ -221,6 +221,8 @@ fn scan(text: &str, syntax: Syntax, rust: bool) -> Lexed {
         braces: Vec::new(),
     };
     lexer.code();
+    #[cfg(test)]
+    before::compare(text, syntax, rust, &lexer.found);
     lexer.found
 }
 
@@ -574,6 +576,9 @@ fn block_end(bytes: &[u8], start: usize, syntax: Syntax) -> usize {
     }
     bytes.len()
 }
+
+#[cfg(test)]
+mod before;
 
 #[cfg(test)]
 mod tests {

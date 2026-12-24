@@ -132,3 +132,6 @@ fn restore(formatted: &str, kept: &[(&str, String)], mark: char) -> Option<Strin
     out.push_str(rest);
     (!out.contains(mark)).then_some(out)
 }
+
+#[cfg(test)]
+mod before;

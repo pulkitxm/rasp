@@ -196,6 +196,9 @@ impl LineIndex {
 }
 
 #[cfg(test)]
+mod before;
+
+#[cfg(test)]
 mod tests {
     use super::{Diagnostic, LineIndex, Severity};
 

@@ -1100,6 +1100,9 @@ fn offset_of(text: &str, line: usize, column: usize) -> usize {
 }
 
 #[cfg(test)]
+mod before;
+
+#[cfg(test)]
 mod tests {
     use super::{
         FileCtx, Options, conflict_markers, debug_leftovers, final_newline, invisible_unicode,

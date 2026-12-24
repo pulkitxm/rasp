@@ -30,6 +30,8 @@ mod env;
 mod files;
 mod fmt;
 mod footer;
+#[cfg(test)]
+mod generate;
 mod github;
 mod hooks;
 mod i18n;

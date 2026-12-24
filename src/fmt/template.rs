@@ -498,6 +498,13 @@ impl<'a> Html<'a> {
                 State::Name
             }
             State::Raw => {
+                #[cfg(test)]
+                assert_eq!(
+                    self.backslashes % 2 == 1,
+                    before::is_escaped(self.source, at),
+                    "{at} in {:?}",
+                    self.source
+                );
                 self.script_quote = quote_after(self.script_quote, next, self.backslashes % 2 == 1);
                 State::Raw
             }
@@ -573,3 +580,6 @@ const fn quote_after(open: Option<char>, next: char, escaped: bool) -> Option<ch
         _ => open,
     }
 }
+
+#[cfg(test)]
+mod before;

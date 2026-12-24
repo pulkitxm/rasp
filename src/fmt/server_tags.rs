@@ -117,6 +117,9 @@ fn is_cms_page(html: &str) -> bool {
 }
 
 #[cfg(test)]
+mod before;
+
+#[cfg(test)]
 mod tests {
     use super::has;
 

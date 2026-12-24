@@ -292,7 +292,9 @@ mod before {
             };
             let markers = || {
                 marks.iter().filter_map(|mark| match *mark {
-                    Mark::Delimiter { open, close, strong } if bytes.get(open as usize) != Some(&b'~') => {
+                    Mark::Delimiter { open, close, strong }
+                        if bytes.get(open as usize) != Some(&b'~') =>
+                    {
                         Some((of_run(open), of_run(close), 1 + usize::from(strong)))
                     }
                     _ => None,
