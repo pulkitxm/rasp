@@ -138,6 +138,7 @@ const guide: CommandGuide = {
           list: [
             "Tasks run on your machine with the tools installed there. An imported job that needs another system, a service container or a secret stays out of the pipeline.",
             "rasp cannot see files git ignores, such as `.env`, or a new version of a compiler. Use `--force` after changing one.",
+            "The import leaves out commands it does not know and scripts it cannot follow. Name them in [`allow` under `[ci]`](/docs/local-ci/#allow) and import again.",
             "Without a `ci` pipeline in `rasp.toml`, `rasp ci` runs `check`, `fmt` and `lint`.",
             "A task that starts `rasp ci` again is stopped with an error instead of looping.",
           ],

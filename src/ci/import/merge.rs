@@ -18,6 +18,10 @@ pub(super) struct Target {
 }
 
 impl Target {
+    pub(super) fn allow(&self) -> Vec<String> {
+        self.config.ci.allow.clone()
+    }
+
     pub(super) fn read(root: &Path, origins: &[Origin]) -> Result<Self> {
         let file = File::read(root)?;
         let config = file.config()?;

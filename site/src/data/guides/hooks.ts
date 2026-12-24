@@ -110,7 +110,7 @@ const guide: CommandGuide = {
         {
           code: '[hooks.pre-commit]\nparallel = false\nfail_fast = true\n\n[[hooks.pre-commit.commands]]\nname = "format"\nrun = "rasp fmt {staged_files}"\n\n[[hooks.pre-commit.commands]]\nname = "python"\nrun = "rasp lint --fix {staged_files}"\nglob = "*.py"\n\n[hooks.commit-msg]\nconventional = { types = ["feat", "fix", "docs", "chore"], max_subject = 72 }\n\n[[hooks.pre-push.commands]]\nname = "test"\nrun = "cargo test"\nskip = ["merge", "rebase"]',
         },
-        "The main hook keys are `parallel`, `fail_fast`, `stash_unstaged`, `stage_fixed`, `conventional`, `em_dash`, `ai_attribution`, `ai_attribution_allow` and `commands`. Each command takes `run`, `name`, `glob`, `exclude`, `regex`, `exclude_regex`, `root`, `env`, `stage_fixed` and `skip`. The [Git hooks guide](/docs/hooks/#configuration-reference) explains every key with its default, and the file placeholders.",
+        "The main hook keys are `parallel`, `fail_fast`, `stash_unstaged`, `stage_fixed`, `conventional`, `em_dash`, `ai_attribution`, `ai_attribution_allow` and `commands`. Each command takes `run`, `name`, `glob`, `shebang`, `exclude`, `regex`, `exclude_regex`, `always_run`, `root`, `env`, `stage_fixed` and `skip`. The [Git hooks guide](/docs/hooks/#configuration-reference) explains every key with its default, and the file placeholders.",
         "Table names must be real git hook names. A typo such as `[hooks.pre_commit]` stops every rasp command with an error that says it is not a git hook and lists the valid names, and `rasp schema validate` and editors using the rasp.toml schema flag it on its line.",
       ],
     },
@@ -214,7 +214,7 @@ const guide: CommandGuide = {
     {
       title: "What it replaces",
       blocks: [
-        "`rasp hooks` replaces husky, lefthook, pre-commit, simple-git-hooks and lint-staged. It covers the parts of each that projects use day to day: per-hook command lists, globs, parallel runs, staged-file placeholders, partial staging like lint-staged, restaging fixed files, and skip conditions. It does not download hook repositories the way pre-commit does. Remote pre-commit hooks that rasp cannot map stay as `pre-commit run <id>` commands, so they still need pre-commit installed.",
+        "`rasp hooks` replaces husky, lefthook, pre-commit, simple-git-hooks and lint-staged. It covers the parts of each that projects use day to day: per-hook command lists, globs, parallel runs, staged-file placeholders, partial staging like lint-staged, restaging fixed files, and skip conditions. It does not download hook repositories the way pre-commit does. Pre-commit hooks that rasp cannot run in the same way stay as `pre-commit run <id>` commands, so they still need pre-commit installed: hooks rasp does not know, known hooks with arguments, file types or patterns it has no match for (such as `black --line-length 100`), and local hooks that need an environment or are a pattern.",
         "Behavior is covered by the integration tests in `tests/hooks.rs`, including worktrees, `core.hooksPath` and every migration source.",
       ],
     },

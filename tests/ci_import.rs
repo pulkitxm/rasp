@@ -700,7 +700,7 @@ fn powershell_steps_do_not_end_up_in_bash() {
     write(
         root,
         CI,
-        "on: push\njobs:\n  win:\n    runs-on: windows-latest\n    steps:\n      - run: $env:FOO = 'x'\n      - run: echo bash\n        shell: bash\n",
+        "on: push\njobs:\n  win:\n    runs-on: windows-latest\n    steps:\n      - run: $env:FOO = 'x'\n      - run: printf bash\n        shell: bash\n",
     );
     let out = ok(root, &["ci", "import"]);
     let config = read(root, "rasp.toml");
@@ -769,7 +769,7 @@ fn a_step_left_with_a_comment_is_valid() {
         root,
         CI,
         &workflow(
-            "      - run: |\n          # needed by the tests\n          sudo apt-get install -y libssl-dev\n      - run: '# nothing'\n        env:\n          A: b\n      - run: echo ran\n",
+            "      - run: |\n          # needed by the tests\n          sudo apt-get install -y libssl-dev\n      - run: '# nothing'\n        env:\n          A: b\n      - run: printf ran\n",
         ),
     );
     drop(ok(root, &["ci", "import"]));
@@ -803,7 +803,7 @@ fn a_variable_of_the_runner_only_blocks_the_lines_that_read_it() {
     write(
         root,
         ".gitlab-ci.yml",
-        "variables:\n  IMAGE_TAG: $CI_REGISTRY_IMAGE:$CI_COMMIT_REF_SLUG\n  FULL: x/$IMAGE_TAG\ntest:\n  script:\n    - echo run the tests\n    - echo build $FULL\nflaky:\n  script: [exit 3]\n  allow_failure:\n    exit_codes: 3\n",
+        "variables:\n  IMAGE_TAG: $CI_REGISTRY_IMAGE:$CI_COMMIT_REF_SLUG\n  FULL: x/$IMAGE_TAG\ntest:\n  script:\n    - printf 'run the tests'\n    - echo build $FULL\nflaky:\n  script: [exit 3]\n  allow_failure:\n    exit_codes: 3\n",
     );
     let out = ok(root, &["ci", "import"]);
     let config = read(root, "rasp.toml");
@@ -835,6 +835,7 @@ fn an_install_inside_a_job_never_runs_beside_the_shared_one() {
     drop(ok(root, &["ci", "import"]));
     let config = read(root, "rasp.toml");
     assert_eq!(config.matches("npm ci").count(), 1, "shared: {config}");
+    write(root, "prepare.sh", "mkdir -p gen\n");
     write(root, CI, &two("./prepare.sh"));
     drop(ok(root, &["ci", "import"]));
     let config = read(root, "rasp.toml");
@@ -858,4 +859,58 @@ fn an_import_is_the_same_before_and_after_a_build() {
     std::fs::create_dir_all(root.join("dist")).unwrap();
     drop(ok(root, &["ci", "import"]));
     assert_eq!(read(root, "rasp.toml"), first);
+}
+
+#[test]
+fn gitlab_includes_literal_variables_and_folders_are_followed() {
+    let dir = project(".");
+    let root = dir.path();
+    write(
+        root,
+        ".gitlab-ci.yml",
+        "include:\n  - local: 'ci/*.yml'\n  - local: 'more/**.yml'\nvariables:\n  PATTERN: {value: 'a$b', expand: false}\n  USES: \"x-$PATTERN\"\nseen:\n  script:\n    - test \"$PATTERN\" = 'a$b'\n    - test \"$USES\" = 'x-a$b'\nshared:\n  script:\n    - cd web\n    - rm -rf src\n    - printf rest\n  artifacts:\n    reports: {dotenv: build.env}\nhollow:\n  script:\n    - cd web\n    - rm -rf src\n",
+    );
+    write(root, "ci/one.yml", "one:\n  script: [echo one]\n");
+    write(root, "ci/deep/two.yml", "two:\n  script: [echo two]\n");
+    write(root, "more/a/b.yml", "three:\n  script: [echo three]\n");
+    write(root, "web/src/a.ts", "x\n");
+    drop(git(root, &["add", "."]));
+    let shown = ok(root, &["ci", "import"]);
+    let config = read(root, "rasp.toml");
+    assert!(config.contains("[tasks.one]"), "{config}");
+    assert!(config.contains("[tasks.three]"), "{config}");
+    assert!(!config.contains("[tasks.two]"), "one level: {config}");
+    assert!(!config.contains("rm -rf src"), "{config}");
+    assert!(shown.contains("rm -rf src"), "{shown}");
+    assert!(shown.contains("dotenv"), "{shown}");
+    assert!(!config.contains("[tasks.hollow]"), "{config}");
+    assert!(shown.contains("hollow: has no command"), "{shown}");
+    drop(ok(root, &["ci", "--job", "seen"]));
+}
+
+#[test]
+fn an_unknown_command_waits_for_its_name_in_allow() {
+    let dir = project(".");
+    let root = dir.path();
+    write(
+        root,
+        CI,
+        "on: push\njobs:\n  check:\n    runs-on: ubuntu-latest\n    steps:\n      - run: echo first\n      - run: frobnicate --all\n      - run: python -c 'import json; print(1)'\n",
+    );
+    let shown = ok(root, &["ci", "import"]);
+    assert!(
+        shown.contains("name it in `allow` under [ci]"),
+        "says what to do: {shown}"
+    );
+    let config = read(root, "rasp.toml");
+    assert!(!config.contains("frobnicate"), "{config}");
+    write(
+        root,
+        "rasp.toml",
+        &format!("[ci]\nallow = [\"frobnicate\"]\n\n{config}"),
+    );
+    drop(ok(root, &["ci", "import"]));
+    let config = read(root, "rasp.toml");
+    assert!(config.contains("frobnicate --all"), "{config}");
+    assert!(config.starts_with("[ci]\nallow"), "{config}");
 }

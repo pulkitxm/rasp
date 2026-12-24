@@ -112,8 +112,18 @@ pub(super) fn only_shows(script: &str) -> bool {
                 )
             });
         command.writes.is_empty()
-            && (asks_version || matches!(name, "echo" | "pwd" | "ls" | "date" | "uname"))
+            && (asks_version || matches!(name, "" | "echo" | "pwd" | "ls" | "date" | "uname"))
     }) && !script.contains("<<")
+}
+
+pub(super) fn only_prepares(script: &str) -> bool {
+    commands(script).iter().all(|command| {
+        let name = command.words.first().map_or("", |word| program(word));
+        matches!(
+            name,
+            "" | "cd" | "echo" | "export" | "ls" | "mkdir" | "pwd" | "set"
+        )
+    })
 }
 
 pub(super) fn installs_midway(script: &str) -> bool {

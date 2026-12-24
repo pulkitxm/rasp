@@ -3,9 +3,8 @@ use std::path::Path;
 
 use anyhow::{Context as _, Result};
 
-use super::risk::{self, Project};
+use super::risk::{self, Project, Root};
 use super::script::Step;
-use super::shell;
 use super::{Found, Job, commands, slug, yaml};
 use crate::hooks::run::quote;
 
@@ -15,6 +14,19 @@ struct Target {
     deps: Vec<String>,
     body: Vec<String>,
     needs_arguments: bool,
+}
+
+impl Target {
+    fn answers(&self, name: &str) -> bool {
+        self.name.split_once('%').map_or_else(
+            || self.name == name,
+            |(before, after)| {
+                name.len() >= before.len() + after.len()
+                    && name.starts_with(before)
+                    && name.ends_with(after)
+            },
+        )
+    }
 }
 
 const CHECKS: &[&str] = &[
@@ -100,11 +112,19 @@ fn only_reads(target: &Target) -> bool {
 }
 
 fn chosen(targets: &[Target]) -> Vec<Chosen<'_>> {
-    let find = |name: &str| targets.iter().find(|target| target.name == name);
+    let targets: Vec<&Target> = targets
+        .iter()
+        .filter(|target| !target.name.contains('%'))
+        .collect();
+    let find = |name: &str| {
+        let mut all = targets.iter().copied();
+        all.find(|target| target.name == name)
+    };
     let start: Vec<&Target> = find("ci").map_or_else(
         || {
             targets
                 .iter()
+                .copied()
                 .filter(|target| is_check(&target.name) && !target.needs_arguments)
                 .collect()
         },
@@ -199,31 +219,80 @@ fn jobs(targets: &[Target], runner: &Runner<'_>) -> Found {
     found
 }
 
-fn risk(project: &Project, target: &Target, targets: &[Target], tool: &str) -> Option<String> {
+const UNFOLLOWED: &str = "comes from a file rasp does not read";
+
+struct Listed {
+    targets: Vec<Target>,
+    at_start: Vec<String>,
+    is_partial: bool,
+}
+
+fn risk_of_target(project: &Project, name: &str, listed: &Listed, tool: &str) -> Option<String> {
     let project = project.deeper();
-    let mut queue = vec![target];
-    while let Some(next) = queue.pop() {
-        if !project.first_visit(&format!("{tool}:{}", next.name)) {
-            continue;
-        }
-        let body = next.body.join("\n");
-        if tool == "make"
-            && let Some(name) = shell::commands(&body)
-                .iter()
-                .filter_map(|command| command.words.first())
-                .find(|word| word.starts_with('$') && word.len() > 1)
-        {
-            return Some(format!("runs {name}, which the makefile does not set"));
-        }
-        if let Some(why) = risk::risk_in(&body, &project) {
+    for command in &listed.at_start {
+        if let Some(why) = risk::risk_in(command, &project) {
             return Some(why);
         }
-        let hooks = [format!("pre{}", next.name), format!("post{}", next.name)];
-        queue.extend(targets.iter().filter(|other| {
-            next.deps.contains(&other.name) || tool == "npm" && hooks.contains(&other.name)
-        }));
+    }
+    let mut queue = vec![name.to_owned()];
+    while let Some(next) = queue.pop() {
+        if !project.first_visit(&format!("{tool}:{next}")) {
+            continue;
+        }
+        let exact = listed.targets.iter().any(|target| target.name == next);
+        let found: Vec<&Target> = listed
+            .targets
+            .iter()
+            .filter(|target| {
+                if exact {
+                    target.name == next
+                } else {
+                    target.answers(&next)
+                }
+            })
+            .collect();
+        let must_exist = match tool {
+            "just" | "task" => true,
+            "make" => listed.is_partial && !project.has(&next),
+            _ => false,
+        };
+        if found.is_empty() && must_exist {
+            return Some(format!("`{next}` {UNFOLLOWED}"));
+        }
+        for target in found {
+            if let Some(why) = risk_of_body(&project, target, tool) {
+                return Some(why);
+            }
+            queue.extend(target.deps.iter().cloned());
+        }
+        if tool == "npm" {
+            let hooks = [format!("pre{next}"), format!("post{next}")];
+            queue.extend(
+                hooks
+                    .into_iter()
+                    .filter(|hook| listed.targets.iter().any(|target| target.name == *hook)),
+            );
+        }
     }
     None
+}
+
+fn risk_of_body(project: &Project, target: &Target, tool: &str) -> Option<String> {
+    let body = target.body.join("\n");
+    if body.starts_with("#!") && tool == "just" {
+        return risk::risk_of_text(&target.name, &body, project);
+    }
+    let body = if tool == "npm" {
+        body
+    } else {
+        target
+            .body
+            .iter()
+            .map(|line| format!("(\n{line}\n)"))
+            .collect::<Vec<_>>()
+            .join("\n")
+    };
+    risk::risk_in(&body, project)
 }
 
 const MAKEFILES: &[&str] = &["GNUmakefile", "makefile", "Makefile"];
@@ -278,12 +347,37 @@ pub(super) fn risk_of_call(tool: &str, words: &[String], project: &Project) -> O
         || names.iter().find_map(|name| project.script(name)),
         |file| project.script(file),
     );
-    let targets = match (tool, text) {
-        ("make", Some(text)) => make_targets(&with_includes(&project, &text, 0)),
-        ("just", Some(text)) => just_targets(&text),
-        (_, Some(text)) => task_targets(&yaml::parse(&text, "Taskfile").ok()?),
-        (_, None) => Vec::new(),
+    if wanted.iter().any(|name| name.contains('$')) {
+        return Some("runs a target that is only known while it runs".to_owned());
+    }
+    let installs = |name: &&str| matches!(*name, "install" | "uninstall");
+    if text.is_none() && tool == "make" && wanted.iter().any(installs) {
+        return Some("runs what installs into the system".to_owned());
+    }
+    let Some(text) = text else {
+        let is_made = [
+            "configure",
+            "CMakeLists.txt",
+            "../CMakeLists.txt",
+            "../configure",
+        ]
+        .iter()
+        .any(|name| project.has(name));
+        let is_check = wanted
+            .iter()
+            .all(|name| is_check(name) || matches!(*name, "all" | "clean" | "distcheck"));
+        return (project.is_real() && !(tool == "make" && is_made && is_check))
+            .then(|| "runs targets of a file rasp cannot follow".to_owned());
     };
+    let listed = match tool {
+        "make" => made(&project, &text),
+        "just" => in_justfile(&text),
+        _ => match yaml::parse(&text, "Taskfile") {
+            Ok(parsed) => tasks(&parsed),
+            Err(_) => return Some("runs targets of a file rasp cannot read".to_owned()),
+        },
+    };
+    let targets = &listed.targets;
     if wanted.is_empty() {
         let first = targets
             .iter()
@@ -293,14 +387,11 @@ pub(super) fn risk_of_call(tool: &str, words: &[String], project: &Project) -> O
         wanted.extend(first.map(|target| target.name.as_str()));
     }
     let why = wanted.iter().find_map(|name| {
-        let target = targets.iter().find(|target| target.name == *name);
-        target.map_or_else(
-            || {
-                (matches!(*name, "install" | "uninstall") && tool == "make")
-                    .then(|| "installs into the system".to_owned())
-            },
-            |target| risk(&project, target, &targets, tool),
-        )
+        let is_known = targets.iter().any(|target| target.name == *name);
+        if !is_known && tool == "make" && matches!(*name, "install" | "uninstall") {
+            return Some("installs into the system".to_owned());
+        }
+        risk_of_target(&project, name, &listed, tool)
     })?;
     Some(format!("runs {why}"))
 }
@@ -320,17 +411,21 @@ fn first_file(root: &Path, names: &[&str]) -> Result<Option<(String, String)>> {
     Ok(None)
 }
 
-pub(super) fn make(root: &Path) -> Result<Found> {
+pub(super) fn make(root: &Root) -> Result<Found> {
     let Some((file, text)) = first_file(root, MAKEFILES)? else {
         return Ok(Found::default());
     };
-    let targets = make_targets(&with_includes(&Project::at(root, None), &text, 0));
+    let project = Project::at(root, None);
+    let listed = made(&project, &text);
     Ok(jobs(
-        &targets,
+        &listed.targets,
         &Runner {
             file,
             command: &|name| format!("make {}", quote_word(name)),
-            why: &|target| risk(&Project::at(root, None), target, &targets, "make"),
+            why: &|target| {
+                let project = Project::at(root, None);
+                risk_of_target(&project, &target.name, &listed, "make")
+            },
         },
     ))
 }
@@ -346,7 +441,66 @@ fn quote_word(name: &str) -> String {
     }
 }
 
-fn with_includes(project: &Project, text: &str, depth: usize) -> String {
+fn made(project: &Project, text: &str) -> Listed {
+    let mut is_partial = false;
+    let text = with_includes(project, text, 0, &mut is_partial);
+    let joined = text.replace("\\\r\n", " ").replace("\\\n", " ");
+    let variables = make_variables(&joined);
+    let mut at_start = Vec::new();
+    for line in joined.lines().filter(|line| !line.starts_with('\t')) {
+        if let Some((name, command)) = line.split_once("!=")
+            && is_variable(name.trim())
+        {
+            at_start.push(expand(command, &variables));
+        }
+        let mut rest = line;
+        while let Some((_, after)) = rest.split_once("$(shell ") {
+            let mut chars = after.chars().peekable();
+            let command = balanced(&mut chars, ')');
+            rest = after.get(command.len()..).unwrap_or_default();
+            at_start.push(expand(&command, &variables));
+        }
+    }
+    Listed {
+        targets: make_targets(&text),
+        at_start,
+        is_partial,
+    }
+}
+
+fn in_justfile(text: &str) -> Listed {
+    let at_start = text
+        .lines()
+        .filter(|line| !line.starts_with([' ', '\t']))
+        .filter_map(|line| line.split_once(":="))
+        .flat_map(|(_, value)| {
+            let quoted = value.split('`').skip(1).step_by(2).map(str::to_owned);
+            quoted.chain(value.contains("shell(").then(|| "$_".to_owned()))
+        })
+        .collect();
+    Listed {
+        targets: just_targets(text),
+        at_start,
+        is_partial: false,
+    }
+}
+
+fn tasks(file: &serde_yaml_ng::Value) -> Listed {
+    Listed {
+        targets: task_targets(file),
+        at_start: computed(file),
+        is_partial: false,
+    }
+}
+
+fn computed(owner: &serde_yaml_ng::Value) -> Vec<String> {
+    yaml::entries(owner.get("vars"))
+        .into_iter()
+        .filter_map(|(_, value)| yaml::text(value, "sh"))
+        .collect()
+}
+
+fn with_includes(project: &Project, text: &str, depth: usize, is_partial: &mut bool) -> String {
     let mut all = text.to_owned();
     for line in text.lines().filter(|_| depth < 5) {
         let mut words = line.split_whitespace();
@@ -354,7 +508,9 @@ fn with_includes(project: &Project, text: &str, depth: usize) -> String {
             for file in words {
                 if let Some(text) = project.script(file) {
                     all.push('\n');
-                    all.push_str(&with_includes(project, &text, depth + 1));
+                    all.push_str(&with_includes(project, &text, depth + 1, is_partial));
+                } else {
+                    *is_partial = true;
                 }
             }
         }
@@ -393,7 +549,25 @@ fn make_variables(text: &str) -> Variables {
     .into_iter()
     .map(|(name, value)| (name.to_owned(), value.to_owned()))
     .collect();
-    for line in text.lines().filter(|line| !line.starts_with('\t')) {
+    let mut block: Option<(String, Vec<&str>)> = None;
+    for line in text.lines() {
+        if let Some((name, mut lines)) = block.take() {
+            if line.trim() == "endef" {
+                drop(found.insert(name, lines.join("\n")));
+            } else {
+                lines.push(line.trim_start());
+                block = Some((name, lines));
+            }
+            continue;
+        }
+        if let Some(name) = line.strip_prefix("define ") {
+            let name = name.trim().trim_end_matches([':', '=', '?', '+']).trim();
+            block = Some((name.to_owned(), Vec::new()));
+            continue;
+        }
+        if line.starts_with('\t') {
+            continue;
+        }
         let line = line.split(" #").next().unwrap_or_default();
         let Some((name, adds, is_default, value)) = assignment(line) else {
             continue;
@@ -429,17 +603,29 @@ fn balanced(chars: &mut std::iter::Peekable<std::str::Chars<'_>>, close: char) -
 
 const MOST_TEXT: usize = 100_000;
 
-fn expand(text: &str, variables: &Variables, depth: usize) -> String {
+const MOST_EXPANSIONS: usize = 20_000;
+
+fn expand(text: &str, variables: &Variables) -> String {
+    let mut left = MOST_EXPANSIONS;
+    let filled = expand_within(text, variables, 0, &mut left);
+    if left == 0 { "$_".to_owned() } else { filled }
+}
+
+fn expand_within(text: &str, variables: &Variables, depth: usize, left: &mut usize) -> String {
     let mut filled = String::new();
     let mut chars = text.chars().peekable();
     while let Some(c) = chars.next() {
         if filled.len() > MOST_TEXT {
+            *left = 0;
+        }
+        if *left == 0 {
             break;
         }
         if c != '$' {
             filled.push(c);
             continue;
         }
+        *left -= 1;
         let name = match chars.next() {
             Some('$') | None => {
                 filled.push('$');
@@ -452,19 +638,32 @@ fn expand(text: &str, variables: &Variables, depth: usize) -> String {
         if depth > 10 {
             filled.push('$');
         } else if let Some(value) = variables.get(&name) {
-            filled.push_str(&expand(value, variables, depth + 1));
+            filled.push_str(&expand_within(value, variables, depth + 1, left));
         } else if let Some((function, arguments)) = name
             .split_once(char::is_whitespace)
             .filter(|(function, _)| is_variable(function))
         {
-            let arguments = expand(arguments, variables, depth + 1);
+            let arguments = expand_within(arguments, variables, depth + 1, left);
             match function {
+                "call" => {
+                    let mut given = arguments.split(',').map(str::trim);
+                    let called = given.next().and_then(|name| variables.get(name));
+                    let mut inner = variables.clone();
+                    for (at, value) in given.enumerate() {
+                        drop(inner.insert((at + 1).to_string(), value.to_owned()));
+                    }
+                    let text = called.map_or_else(
+                        || "$_".to_owned(),
+                        |text| expand_within(text, &inner, depth + 1, left),
+                    );
+                    filled.push_str(&text);
+                }
                 "shell" => {
                     filled.push_str("$(");
                     filled.push_str(&arguments);
                     filled.push(')');
                 }
-                "if" | "foreach" | "call" | "or" | "and" | "eval" => {
+                "if" | "foreach" | "or" | "and" | "eval" => {
                     filled.push_str(&arguments.replace(',', " ; "));
                 }
                 _ => filled.push_str("$_"),
@@ -489,7 +688,7 @@ fn recipe(line: &str, target: &Target, variables: &Variables) -> String {
     ] {
         drop(variables.insert(name.to_owned(), value));
     }
-    expand(line, &variables, 0)
+    expand(line, &variables)
         .lines()
         .map(|line| line.trim_start_matches(['@', '-', '+', ' ', '\t']))
         .collect::<Vec<_>>()
@@ -532,23 +731,22 @@ fn make_targets(text: &str) -> Vec<Target> {
         if is_condition && !line.contains(':') || assignment(line).is_some() {
             continue;
         }
-        let line = &expand(line, &variables, 0);
+        let line = &expand(line, &variables);
         open.clear();
         let Some((names, rest)) = line.split_once(':') else {
             continue;
         };
         let rest = rest.trim_start_matches(':');
-        if rest.starts_with('=') || names.contains(['=', '$', '%', '(']) || rest.contains('=') {
+        if rest.starts_with('=') || names.contains(['=', '$', '(']) || rest.contains('=') {
             continue;
         }
         let (deps, inline) = rest
             .split_once(';')
             .map_or((rest, None), |(deps, body)| (deps, Some(body)));
         let deps: Vec<String> = deps
-            .split('|')
-            .next()
-            .unwrap_or_default()
+            .replace('|', " ")
             .split_whitespace()
+            .filter(|word| !word.contains(['$', '(', ')', '\'', '"', '*']))
             .map(str::to_owned)
             .collect();
         for name in names.split_whitespace() {
@@ -574,17 +772,20 @@ fn make_targets(text: &str) -> Vec<Target> {
     targets
 }
 
-pub(super) fn just(root: &Path) -> Result<Found> {
+pub(super) fn just(root: &Root) -> Result<Found> {
     let Some((file, text)) = first_file(root, JUSTFILES)? else {
         return Ok(Found::default());
     };
-    let targets = just_targets(&text);
+    let listed = in_justfile(&text);
     Ok(jobs(
-        &targets,
+        &listed.targets,
         &Runner {
             file,
             command: &|name| format!("just {}", quote_word(name)),
-            why: &|target| risk(&Project::at(root, None), target, &targets, "just"),
+            why: &|target| {
+                let project = Project::at(root, None);
+                risk_of_target(&project, &target.name, &listed, "just")
+            },
         },
     ))
 }
@@ -605,6 +806,20 @@ fn in_braces(text: &str, variables: &Variables) -> String {
         rest = left;
     }
     filled + rest
+}
+
+fn called(deps: &str) -> Vec<String> {
+    let mut names = Vec::new();
+    let mut rest = deps;
+    while let Some((before, after)) = rest.split_once('(') {
+        names.extend(before.split_whitespace().map(str::to_owned));
+        let mut chars = after.chars().peekable();
+        let inside = balanced(&mut chars, ')');
+        names.extend(inside.split_whitespace().next().map(str::to_owned));
+        rest = after.get(inside.len() + 1..).unwrap_or_default();
+    }
+    names.extend(rest.split_whitespace().map(str::to_owned));
+    names
 }
 
 fn just_targets(text: &str) -> Vec<Target> {
@@ -639,14 +854,22 @@ fn just_targets(text: &str) -> Vec<Target> {
         let Some((head, rest)) = line.split_once(':') else {
             continue;
         };
-        if rest.starts_with('=') {
+        if rest.starts_with('=') && !head.starts_with("alias ") {
             continue;
         }
         let mut words = head.trim_start_matches('@').split_whitespace();
         let Some(name) = words.next() else { continue };
-        if matches!(name, "set" | "alias" | "import" | "mod" | "export")
-            && words.clone().next().is_some()
+        if name == "alias"
+            && let Some(alias) = words.clone().next()
         {
+            targets.push(Target {
+                name: alias.to_owned(),
+                deps: vec![rest.trim_start_matches('=').trim().to_owned()],
+                ..Target::default()
+            });
+            continue;
+        }
+        if matches!(name, "set" | "import" | "mod" | "export") && words.clone().next().is_some() {
             continue;
         }
         let needs_arguments = words.any(|word| !word.contains('=') && !word.starts_with('*'));
@@ -654,11 +877,8 @@ fn just_targets(text: &str) -> Vec<Target> {
             .split(" #")
             .next()
             .unwrap_or_default()
-            .replace("&&", " ")
-            .replace(['(', ')'], " ")
-            .split_whitespace()
-            .map(str::to_owned)
-            .collect();
+            .replace("&&", " ");
+        let deps = called(&deps);
         targets.push(Target {
             name: name.to_owned(),
             deps,
@@ -671,18 +891,21 @@ fn just_targets(text: &str) -> Vec<Target> {
     targets
 }
 
-pub(super) fn taskfile(root: &Path) -> Result<Found> {
+pub(super) fn taskfile(root: &Root) -> Result<Found> {
     let Some((file, text)) = first_file(root, TASKFILES)? else {
         return Ok(Found::default());
     };
     let parsed = yaml::parse(&text, &file)?;
-    let targets = task_targets(&parsed);
+    let listed = tasks(&parsed);
     Ok(jobs(
-        &targets,
+        &listed.targets,
         &Runner {
             file,
             command: &|name| format!("task {}", quote_word(name)),
-            why: &|target| risk(&Project::at(root, None), target, &targets, "task"),
+            why: &|target| {
+                let project = Project::at(root, None);
+                risk_of_target(&project, &target.name, &listed, "task")
+            },
         },
     ))
 }
@@ -742,6 +965,18 @@ fn task_target(name: String, task: &serde_yaml_ng::Value) -> Target {
         }
     }
     target.deps.extend(only_calls);
+    target.body.extend(yaml::strings(task.get("status")));
+    target.body.extend(computed(task));
+    for check in task
+        .get("preconditions")
+        .and_then(serde_yaml_ng::Value::as_sequence)
+        .into_iter()
+        .flatten()
+    {
+        target
+            .body
+            .extend(yaml::scalar(check).or_else(|| yaml::text(check, "sh")));
+    }
     target.body.retain(|line| !line.trim().is_empty());
     target
 }
@@ -769,7 +1004,7 @@ fn package_manager(root: &Path, package: &serde_json::Value) -> &'static str {
     .map_or("npm", |(_, name)| name)
 }
 
-pub(super) fn npm(root: &Path) -> Result<Found> {
+pub(super) fn npm(root: &Root) -> Result<Found> {
     let Some(text) = yaml::read(root, "package.json")? else {
         return Ok(Found::default());
     };
@@ -798,12 +1033,20 @@ pub(super) fn npm(root: &Path) -> Result<Found> {
                 .collect();
         }
     }
+    let listed = Listed {
+        targets,
+        at_start: Vec::new(),
+        is_partial: false,
+    };
     let mut found = jobs(
-        &targets,
+        &listed.targets,
         &Runner {
             file: "package.json".to_owned(),
             command: &|name| format!("{manager} run {}", quote_word(name)),
-            why: &|target| risk(&Project::at(root, None), target, &targets, "npm"),
+            why: &|target| {
+                let project = Project::at(root, None);
+                risk_of_target(&project, &target.name, &listed, "npm")
+            },
         },
     );
     let has_dependencies = ["dependencies", "devDependencies"].iter().any(|key| {

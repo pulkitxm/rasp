@@ -68,7 +68,7 @@ const sections: Section[] = [
         },
       },
       "Commands also see the hook arguments as `$1`, `$2` and so on, and the environment variable `RASP_HOOK` holds the hook name. pre-push, post-rewrite and reference-transaction commands receive git's stdin.",
-      "`glob`, `exclude`, `regex` and `exclude_regex` filter the file list before it is substituted. A command with filters but no placeholder still uses them: it runs only when the hook's natural file list has a match.",
+      "`glob`, `shebang`, `exclude`, `regex` and `exclude_regex` filter the file list before it is substituted. A command with filters but no placeholder still uses them: it runs only when the hook's natural file list has a match.",
       {
         callout:
           "Use `{files}` rather than `{staged_files}` when you also want to run the hook over the whole repository with `rasp hooks run --all-files`. `{staged_files}` always means the index.",
@@ -221,6 +221,10 @@ const sections: Section[] = [
               "`glob`",
               "A glob or a list of globs. Only matching files are passed. A pattern without a slash matches at any depth, so `*.py` matches `src/cart.py`.",
             ],
+            [
+              "`shebang`",
+              "An interpreter or a list of interpreters, such as `python`. An executable file with no extension whose `#!` line runs one of them is passed too, next to the files that match `glob`. `python` also matches `python3` and `python3.12`. Windows has no executable bit, so there the `#!` line is enough.",
+            ],
             ["`exclude`", "A glob or a list of globs to leave out."],
             [
               "`regex`",
@@ -229,6 +233,10 @@ const sections: Section[] = [
             [
               "`exclude_regex`",
               "A regular expression that removes matching paths.",
+            ],
+            [
+              "`always_run`",
+              "`true` to run the command even when no file matches. A file placeholder is then empty, so do not combine it with a command that takes the whole project when it gets no files, such as `rasp fmt {files}`. It is still skipped when its `root` does not exist.",
             ],
             [
               "`root`",
@@ -394,7 +402,8 @@ const sections: Section[] = [
           ],
         },
       },
-      "Anything else is kept as the original command. Run `rasp hooks run pre-commit` after migrating to make sure each one still works.",
+      "A pre-commit hook that rasp cannot run in the same way stays as `pre-commit run <id>`, so pre-commit must stay installed: a hook rasp does not know, a known hook with arguments, file types, an `entry` or extra dependencies it has no match for, and a local hook that needs an environment or is a pattern. A hook for Python, JavaScript or shell files also gets a `shebang` filter, so an executable script with no extension is still passed to it, and a `Dockerfile`, a `Makefile` or a script in another language is not. The files of its language stay the limit next to a `files` pattern or `always_run`, as in pre-commit. The biome hooks get the file types that Biome handles.",
+      "From the other tools, anything else is kept as the original command. Run `rasp hooks run pre-commit` after migrating to make sure each one still works.",
     ],
   },
   {

@@ -3,7 +3,9 @@ mod commands;
 mod expr;
 mod github;
 mod gitlab;
+mod known;
 mod merge;
+mod places;
 mod risk;
 mod script;
 mod shell;
@@ -19,6 +21,7 @@ use anyhow::{Result, bail};
 use clap::{Args, ValueEnum};
 
 use self::commands::Install;
+use self::risk::Root;
 use self::script::Step;
 use crate::pipeline::config::{DEFAULT_PIPELINE, Step as BuiltIn, Task};
 use crate::style::plural;
@@ -37,7 +40,7 @@ impl Origin {
     const HOSTED: &[Self] = &[Self::Github, Self::Gitlab];
     const RUNNERS: &[Self] = &[Self::Make, Self::Just, Self::Task, Self::Npm];
 
-    fn find(self, root: &Path) -> Result<Found> {
+    fn find(self, root: &Root) -> Result<Found> {
         match self {
             Self::Github => github::find(root),
             Self::Gitlab => gitlab::find(root),
@@ -123,6 +126,10 @@ impl Found {
         if !self.left_out.contains(&item) {
             self.left_out.push(item);
         }
+    }
+
+    fn has_left_out(&self, job: &str) -> bool {
+        self.left_out.iter().any(|item| item.job == job)
     }
 
     fn note(&mut self, note: impl Into<String>) {
@@ -557,7 +564,7 @@ fn note_missing_needs(found: &mut Found, own: &BTreeMap<String, String>) {
     }
 }
 
-fn assemble(root: &Path, found: &mut Found, target: &merge::Target) -> Imported {
+fn assemble(root: &Root, found: &mut Found, target: &merge::Target) -> Imported {
     let own = keep_own(found, &target.own());
     one_install_per_folder(found);
     let taken = target.taken();
@@ -664,7 +671,7 @@ fn assemble(root: &Path, found: &mut Found, target: &merge::Target) -> Imported 
     imported
 }
 
-fn search(root: &Path, origins: &[Origin]) -> Result<Found> {
+fn search(root: &Root, origins: &[Origin]) -> Result<Found> {
     let gather = |origins: &[Origin]| -> Result<Found> {
         let mut found = Found::default();
         for origin in origins {
@@ -710,6 +717,8 @@ pub(crate) fn has_something(root: &Path) -> Result<bool> {
 }
 
 pub(crate) fn import(root: &Path, origins: &[Origin], dry_run: bool) -> Result<ExitCode> {
+    let allow = merge::Target::read(root, &[])?.allow();
+    let root = &Root::new(root, &allow);
     let mut found = search(root, origins)?;
     let target = merge::Target::read(root, &found.read)?;
     let jobs = found.jobs.len();

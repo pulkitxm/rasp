@@ -457,7 +457,10 @@ const junit = `<?xml version="1.0" encoding="UTF-8"?>
         <td>string or list</td>
         <td>
           Names of variables from your environment whose values join the cache
-          key. The command sees your whole environment either way.
+          key. The command sees your whole environment either way, except{" "}
+          <code>RASP_GITHUB_TOKEN</code>, which it sees only when it is listed
+          here. In CI that token changes with every job, so such a task runs
+          every time.
         </td>
       </tr>
       <tr>
@@ -681,21 +684,23 @@ const junit = `<?xml version="1.0" encoding="UTF-8"?>
     <code>.gitignore</code> are skipped unless git tracks them, as are{" "}
     <code>.git</code> and <code>.rasp</code>, and anything matching{" "}
     <code>outputs</code>. Hidden files are included. A pass is stored only when
-    the files are the same after the run as before it.
+    the files are the same after the run as before it. A file that cannot be
+    read is named, and the task runs without the cache.
   </p>
   <p>
     When the key matches a stored passing run, the task is marked{" "}
     <code>cached</code>: its log and findings are replayed and its outputs are
-    copied back, rewriting only files that differ. Failed runs are never stored.
-    Because every key includes the keys of its dependencies, a change anywhere
-    upstream runs everything downstream again, and a task that depends on an
-    uncached task is not cached either.
+    copied back, rewriting only files that differ. Failed runs are never stored,
+    and a failure removes a pass stored for the same files. Because every key
+    includes the keys of its dependencies, a change anywhere upstream runs
+    everything downstream again, and a task that depends on an uncached task is
+    not cached either.
   </p>
   <p>
     Results live under <code>.rasp/cache</code> in the project root, which
     carries its own <code>.gitignore</code>. Set <code>RASP_CACHE_DIR</code> to
     move it. <code>--force</code> runs every task but still stores results,{" "}
-    <code>--no-cache</code> neither reads nor writes, and{" "}
+    <code>--no-cache</code> reuses and stores no results, and{" "}
     <a href="/docs/commands/cache/">
       <code>rasp cache clean</code>
     </a>{" "}
@@ -713,7 +718,11 @@ const junit = `<?xml version="1.0" encoding="UTF-8"?>
   <p>
     Tasks start as soon as every dependency has passed and fewer than{" "}
     <code>parallel</code> tasks are running. Output is captured and printed when
-    each task ends, so logs never interleave. When a task fails:
+    each task ends, so logs never interleave. A task ends when its command ends.
+    A process it leaves in the background with <code>&amp;</code> gets two more
+    seconds to print, then the log says that it is still running. End the
+    command with <code>wait</code> when that output or its result matters. When
+    a task fails:
   </p>
   <ul>
     <li>

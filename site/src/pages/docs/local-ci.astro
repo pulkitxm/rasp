@@ -220,6 +220,27 @@ run = "npm ci"`;
     that run only on a schedule, a tag or by hand are not imported.
   </p>
 
+  <h2 id="allow">Commands rasp does not know</h2>
+  <p>
+    The pipeline runs on your machine, in your working tree. So the import takes
+    only commands it knows to build, check or test, and that it can follow to
+    the end. A command it does not know is left out, and the import says so:
+  </p>
+  <pre><code>{`left out, these stay on your hosted CI:
+  test / grove lint --all: \`grove lint --all\` rasp does not know what grove changes, name it in \`allow\` under [ci] to import it`}</code></pre>
+  <p>
+    When you know that the command only checks, name it in{" "}
+    <code>rasp.toml</code> and import again:
+  </p>
+  <pre data-title="rasp.toml"><code>{`[ci]
+allow = ["grove", "cargo frobnicate", "./tools/report"]`}</code></pre>
+  <p>
+    An entry is a program, a program with its subcommand, or the path of a
+    script. It does not let in what rasp knows to be harmful, such as{" "}
+    <code>git push</code> or <code>npm publish</code>. For those, write the task
+    yourself.
+  </p>
+
   <h2>Import again</h2>
   <p>
     An imported task has a <code>source</code> key that names the job it came
@@ -262,9 +283,11 @@ run = "npm ci"`;
     <li>rasp does not start service containers.</li>
     <li>
       The import judges commands by their text. It follows shell scripts,{" "}
-      <code>make</code>, <code>just</code>, <code>task</code> and{" "}
-      <code>package.json</code> scripts to the commands they run, but it cannot
-      see what a program does. Read the tasks it wrote before the first run.
+      <code>make</code>, <code>just</code>, <code>task</code>,{" "}
+      <code>composer.json</code> and <code>package.json</code> scripts to the
+      commands they run, but it cannot see what a program does. Python, Node and
+      other scripts are only searched for calls that publish or push. Read the
+      tasks it wrote before the first run.
     </li>
     <li>
       GitLab stages set the order only between jobs that hand over files with{" "}

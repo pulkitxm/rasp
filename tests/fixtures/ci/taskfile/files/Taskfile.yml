@@ -14,7 +14,7 @@ tasks:
   generate:
     internal: true
     cmds:
-      - go generate ./...
+      - protoc --go_out=gen orchard.proto
   verify:
     cmds:
       - task: lint
