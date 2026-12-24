@@ -43,10 +43,37 @@ pub(crate) fn run(
                     path.display()
                 );
             }
+            let gitignore = root.join(".gitignore");
+            let read = match std::fs::read_to_string(&gitignore) {
+                Err(error) if error.kind() == std::io::ErrorKind::NotFound => None,
+                read => Some(read.context("cannot read .gitignore")?),
+            };
+            let existing = read.clone().unwrap_or_default();
+            let is_ignored = existing.lines().any(|line| {
+                matches!(
+                    line.trim(),
+                    ".rasp" | ".rasp/" | ".rasp/cache" | ".rasp/cache/"
+                )
+            });
+            if !is_ignored {
+                let mut text = existing;
+                if !text.is_empty() && !text.ends_with('\n') {
+                    text.push('\n');
+                }
+                text.push_str(".rasp/cache/\n");
+                crate::write::amend(&gitignore, read.as_deref(), &text)
+                    .context("cannot write .gitignore")?;
+                writeln!(std::io::stdout(), ".gitignore: added .rasp/cache/")?;
+            }
             std::fs::create_dir_all(&dir)
                 .with_context(|| format!("cannot create {}", dir.display()))?;
-            crate::write::replace(&path, workflow(pipeline, reusable))
-                .with_context(|| format!("cannot write {}", path.display()))?;
+            let text = workflow(pipeline, reusable);
+            if force {
+                crate::write::replace(&path, text)
+            } else {
+                crate::write::create_new(&path, text)
+            }
+            .with_context(|| format!("cannot write {}", path.display()))?;
             let mut out = std::io::stdout().lock();
             crate::footer::say("Wrote .github/workflows/rasp.yml");
             writeln!(
@@ -58,22 +85,6 @@ pub(crate) fn run(
                     ""
                 }
             )?;
-            let gitignore = root.join(".gitignore");
-            let existing = std::fs::read_to_string(&gitignore).unwrap_or_default();
-            if !existing.lines().any(|line| {
-                matches!(
-                    line.trim(),
-                    ".rasp" | ".rasp/" | ".rasp/cache" | ".rasp/cache/"
-                )
-            }) {
-                let mut text = existing;
-                if !text.is_empty() && !text.ends_with('\n') {
-                    text.push('\n');
-                }
-                text.push_str(".rasp/cache/\n");
-                crate::write::replace(&gitignore, text)?;
-                writeln!(out, ".gitignore: added .rasp/cache/")?;
-            }
         }
     }
     Ok(ExitCode::SUCCESS)

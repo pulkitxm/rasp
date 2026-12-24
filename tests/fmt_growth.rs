@@ -157,3 +157,11 @@ fn long_svelte_tags_and_code_format_in_linear_time() {
     let preformatted = "a {b}\n".repeat(80_000);
     assert_formats_in_time("pre.svelte", &format!("<pre>{preformatted}</pre>\n"));
 }
+
+#[test]
+fn many_unclosed_markdown_directives_format_in_linear_time() {
+    let quoted = repeated(16_000, |_| "> :::{code} py\n> a\n\nt\n\n".to_owned());
+    assert_formats_in_time("quotes.md", &quoted);
+    let listed = repeated(8_000, |_| "- :::{code} py\n  a\n".to_owned());
+    assert_formats_in_time("lists.md", &listed);
+}

@@ -902,7 +902,7 @@ impl<'a> Lexer<'a> {
             _ if opening && is("insert") && self.syntax.clickhouse() => Head::Insert,
             Head::Insert if is("format") => Head::InsertFormat,
             Head::Insert if is("select") => Head::None,
-            Head::InsertFormat if is("values") => Head::None,
+            Head::InsertFormat if is("values") || is("select") || is("with") => Head::None,
             Head::InsertFormat => Head::InsertedRows,
             Head::Copy if is("from") => Head::CopyFrom,
             Head::CopyFrom if is("stdin") => Head::CopyInput,
@@ -1394,6 +1394,9 @@ impl<'a> Lexer<'a> {
             if self.head == Head::Setting {
                 self.previous = Previous::Start;
             }
+        }
+        if token.kind == Kind::Symbol && self.head == Head::InsertFormat {
+            self.head = Head::Insert;
         }
         if token.kind == Kind::Symbol && token.text == ";" {
             self.head = if self.head == Head::CopyInput {

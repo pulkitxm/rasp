@@ -6,20 +6,24 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
 
-use anyhow::{Context as _, Result};
+use anyhow::{Context as _, Result, bail};
 
 use super::super::report::{Issue, Kind};
+use crate::write::Seen;
+
+type Export<'a> = ((u32, u32), &'a str);
 
 #[derive(Debug, Clone)]
 pub(crate) struct Removal {
     pub(crate) path: PathBuf,
     pub(crate) kind: Kind,
+    pub(crate) name: String,
     pub(crate) range: (u32, u32),
 }
 
 #[derive(Debug, Default)]
 pub(crate) struct Plan {
-    pub(crate) files: Vec<PathBuf>,
+    pub(crate) files: Vec<(PathBuf, Seen)>,
     pub(crate) exports: Vec<Removal>,
     pub(crate) dependencies: Vec<(PathBuf, String, String)>,
     pub(crate) kept: Vec<&'static str>,
@@ -30,6 +34,7 @@ pub(crate) struct Applied {
     pub(crate) exports: usize,
     pub(crate) dependencies: usize,
     pub(crate) files: usize,
+    pub(crate) left: Vec<String>,
     pub(crate) kept: usize,
 }
 
@@ -55,26 +60,36 @@ impl Plan {
             ..Applied::default()
         };
         if wants("exports") || wants("types") {
-            let mut by_file: BTreeMap<&PathBuf, Vec<(u32, u32)>> = BTreeMap::new();
+            let mut by_file: BTreeMap<&PathBuf, BTreeSet<Export<'_>>> = BTreeMap::new();
             for removal in &self.exports {
                 let key = match removal.kind {
                     Kind::Types | Kind::NsTypes => "types",
                     _ => "exports",
                 };
                 if wants(key) {
-                    by_file
+                    _ = by_file
                         .entry(&removal.path)
                         .or_default()
-                        .push(removal.range);
+                        .insert((removal.range, &removal.name));
                 }
             }
             let empty = regex::Regex::new(r"(?m)^\s*export\s+(type\s+)?\{\s*,?\s*\};?[ \t]*\n?")?;
             let dangling = regex::Regex::new(r"(export\s+(?:type\s+)?\{[^}]*?),(\s*)\}")?;
-            for (path, mut ranges) in by_file {
+            for (path, removals) in by_file {
                 let source = std::fs::read_to_string(path)
                     .with_context(|| format!("cannot read {}", path.display()))?;
-                ranges.sort_unstable();
-                ranges.dedup();
+                let exports = super::parse::parse(path, &source, false).exports;
+                let known: BTreeSet<_> = exports
+                    .iter()
+                    .filter_map(|export| Some((export.fix?, export.name.as_str())))
+                    .collect();
+                if !removals.is_subset(&known) {
+                    bail!(
+                        "{} changed while rasp was running, so it was left alone; run rasp again",
+                        path.display()
+                    );
+                }
+                let ranges: BTreeSet<_> = removals.into_iter().map(|(range, _)| range).collect();
                 let mut out = source.clone();
                 for (start, end) in ranges.into_iter().rev() {
                     let (start, mut end) = (start as usize, end as usize);
@@ -98,7 +113,7 @@ impl Plan {
                 let out = empty.replace_all(&out, "").into_owned();
                 let out = dangling.replace_all(&out, "$1$2}").into_owned();
                 if out != source {
-                    crate::write::replace(path, out)
+                    crate::write::update(path, &source, out)
                         .with_context(|| format!("cannot write {}", path.display()))?;
                 }
             }
@@ -136,20 +151,19 @@ impl Plan {
                 } else {
                     b" ".repeat(indent)
                 };
-                let mut buffer = Vec::new();
+                let mut buffer = Vec::with_capacity(source.len());
                 let formatter = serde_json::ser::PrettyFormatter::with_indent(&indent_bytes);
                 let mut serializer = serde_json::Serializer::with_formatter(&mut buffer, formatter);
                 serde::Serialize::serialize(&value, &mut serializer)?;
                 buffer.push(b'\n');
-                crate::write::replace(path, buffer)
+                crate::write::amend(path, Some(&source), &String::from_utf8(buffer)?)
                     .with_context(|| format!("cannot write {}", path.display()))?;
             }
         }
-        if remove_files && wants("files") {
-            for file in &self.files {
-                if std::fs::remove_file(file).is_ok() {
-                    applied.files += 1;
-                }
+        for (file, seen) in self.files.iter().filter(|_| remove_files && wants("files")) {
+            match seen.remove(file) {
+                Ok(()) => applied.files += 1,
+                Err(error) => applied.left.push(format!("{} ({error})", file.display())),
             }
         }
         Ok(applied)
