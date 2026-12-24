@@ -235,14 +235,15 @@ fn write_at_rule_contents<'a>(at_rule: &AtRule<'a>, f: &mut CssFormatter<'_, 'a>
 
 fn write_at_rule_end(name_end: u32, region_end: u32, f: &mut CssFormatter<'_, '_>) {
     let source = f.context().source_text();
-    let has_semicolon = source.as_bytes().get(region_end as usize) == Some(&b';');
+    let has_semicolon = source.as_bytes().get(region_end as usize) == Some(&b';')
+        || statement::end_after_comments(region_end, source) > region_end;
     let prelude = source.slice_range(name_end, region_end);
     if has_semicolon || unclosed(prelude, f.options().variant).is_none() {
         write!(f, ";");
     }
 }
 
-fn trim_prelude(prelude: &str) -> &str {
+pub(super) fn trim_prelude(prelude: &str) -> &str {
     let prelude = prelude.trim_ascii_start();
     let trimmed = prelude.trim_ascii_end();
     let escapes = trimmed.bytes().rev().take_while(|&byte| byte == b'\\').count();
@@ -1116,7 +1117,9 @@ fn write_token_run<'a>(
                 write_raw_str(source.text_for(&span), f);
             }
             Token::Number(_) | Token::Dimension(_) | Token::Percentage(_)
-                if continues_word(run, j, source) || continues_word(run, j + 1, source) =>
+                if continues_word(run, j, source)
+                    || continues_word(run, j + 1, source)
+                    || value::follows_name_start(span.start, source) =>
             {
                 write!(f, text(source.text_for(&span)));
             }

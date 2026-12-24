@@ -84,6 +84,9 @@ pub fn format_with_session<'a>(
 
     let elements = buffer.into_vec();
     let context = state.into_context();
+    if let Some(at) = context.open_interpolation().get() {
+        return Err(unterminated(at, "interpolation"));
+    }
 
     let ir = Document::new(elements, session.take_sorted_tailwind_classes());
 
@@ -299,7 +302,11 @@ pub fn format_to_ir<'a>(
 
     write!(&mut buffer, FormatCssEmbedded { stylesheet: &stylesheet, front_matter });
 
-    Ok(EmbeddedIr { ir: buffer.into_vec() })
+    let ir = buffer.into_vec();
+    if let Some(at) = state.context().open_interpolation().get() {
+        return Err(unterminated(at, "interpolation"));
+    }
+    Ok(EmbeddedIr { ir })
 }
 
 /// What an embedded CSS part is embedded in (the host translates the parent's request into this).
@@ -665,16 +672,9 @@ fn parse_stylesheet<'a>(
             let is_css = options.variant == CssVariant::Css;
             let at = is_css.then(|| broken_string(parse_source, comments)).flatten()?;
             Some((at, "string"))
-        })
-        .or_else(|| {
-            let is_scss = options.variant == CssVariant::Scss;
-            let at = is_scss.then(|| broken_interpolation(parse_source, comments)).flatten()?;
-            Some((at, "interpolation"))
         });
     if let Some((at, name)) = found {
-        let start = u32::try_from(at).unwrap_or_default();
-        return Err(OxcDiagnostic::error(format!("Syntax error: unterminated {name}"))
-            .with_label(Span::new(start, start + 1)));
+        return Err(unterminated(at, name));
     }
 
     Ok((stylesheet, comments))
@@ -695,14 +695,10 @@ fn unclosed_in_last_statement(
     unclosed(&source[start..], variant).map(|(at, name)| (start + at, name))
 }
 
-fn broken_interpolation(source: &str, comments: &[CssComment]) -> Option<usize> {
-    memmem::find_iter(source.as_bytes(), b"#{").find(|&at| {
-        let closes = source[at + 2..].trim_ascii_start().starts_with([')', ']']);
-        let is_inside = |comment: &CssComment| {
-            (comment.span.start as usize..comment.span.end as usize).contains(&at)
-        };
-        closes && !comments.iter().any(is_inside)
-    })
+fn unterminated(at: usize, name: &str) -> OxcDiagnostic {
+    let start = u32::try_from(at).unwrap_or_default();
+    OxcDiagnostic::error(format!("Syntax error: unterminated {name}"))
+        .with_label(Span::new(start, start + 1))
 }
 
 fn broken_string(source: &str, comments: &[CssComment]) -> Option<usize> {
@@ -821,7 +817,11 @@ pub fn unclosed(source: &str, variant: CssVariant) -> Option<(usize, &'static st
                 open.push((at, b'u'));
                 at += 1;
             }
-            b'(' if opens_address(&bytes[..at]) && has_plain_address(rest, variant) => {
+            b'(' if opens_address(&bytes[..at])
+                && has_plain_address(rest, variant)
+                && memchr::memchr2(b'(', b')', &rest[1..])
+                    .is_none_or(|next| rest[next + 1] == b')') =>
+            {
                 let Some(end) = memmem::find(rest, b")") else {
                     return Some((at, "parenthesis"));
                 };
@@ -980,7 +980,12 @@ fn unreadable_name(source: &[u8], variant: CssVariant) -> Option<(u32, u32)> {
                     && !address.iter().any(|byte| b"\"'(".contains(byte))
                     && (opens_comment || !address.iter().any(u8::is_ascii_whitespace))
                     && !(less && !in_value && reads_address_as_call(&source[..at]))
-                    && !(less && source[..at].ends_with(b"."));
+                    && !source[..at].last().is_some_and(|&byte| {
+                        byte == b'.'
+                            || byte.is_ascii_alphanumeric()
+                            || b"-_".contains(&byte)
+                            || !byte.is_ascii()
+                    });
                 at = if is_plain { end } else { at + 3 };
             }
             b'.' if slashes(at) => return Some(offsets((at, at + 3))),

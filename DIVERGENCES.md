@@ -1732,6 +1732,18 @@ prettier-plugin-svelte 4.2.0 wraps the value of a `style:` directive like text. 
 
 prettier-plugin-svelte 4.2.0 moves the script of `Hello <script>let x = 1;</script>world` out of the text and drops the space, so the page shows `Helloworld`. rasp keeps the space.
 
+## SCSS and Less: a percentage taken away after a comment gets a space on both sides
+
+Sass and Less read `1/**/-5%` as a subtraction. Prettier 3.10.3 prints `1 /**/-5%`. rasp prints `1 /**/ - 5%`, as it does for `1/**/-5px`.
+
+## Less: a number with two dots stays
+
+Prettier 3.10.3 prints `s: 1.0.0*2` as `s: 1.0 * 2` and loses a part of the text. rasp keeps `1.0.0*2`.
+
+## CSS, SCSS and Less: a rule that would become front matter is refused
+
+A file that starts with a blank line or a space and then `---` has no front matter, so `---` is a selector there. Prettier 3.10.3 removes the space, and when a second line with `---` follows, the next run reads both lines as front matter. rasp reports an error and leaves the file as it is.
+
 ## CSS, SCSS and Less: a slash apart from the next sign stays apart
 
 A slash and a second slash or a star with a space between them are two signs. Prettier 3.10.3 removes the space in some places, and the rest of the line or of the file becomes a comment. rasp keeps one space.

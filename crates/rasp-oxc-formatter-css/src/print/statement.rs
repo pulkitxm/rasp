@@ -85,7 +85,7 @@ pub(super) fn end_with_semicolon(end: u32, f: &CssFormatter<'_, '_>) -> u32 {
     if i < bytes.len() && bytes[i] == b';' { u32::try_from(i + 1).unwrap_or(end) } else { end }
 }
 
-fn end_after_comments(end: u32, source: SourceText<'_>) -> u32 {
+pub(super) fn end_after_comments(end: u32, source: SourceText<'_>) -> u32 {
     let mut rest = &source.as_str()[end as usize..];
     loop {
         rest = rest.trim_ascii_start();
@@ -358,6 +358,7 @@ fn write_unknown_qualified_rule<'a>(rule: &UnknownQualifiedRule<'a>, f: &mut Css
 }
 
 fn escapes_line_break(raw: &str, prelude: &str) -> bool {
+    let raw = raw.trim_ascii_end();
     let escapes = raw.bytes().rev().take_while(|&byte| byte == b'\\').count();
     escapes % 2 == 1 && matches!(prelude.as_bytes().get(raw.len()), Some(b'\n' | b'\r' | b'\x0c'))
 }
@@ -377,7 +378,7 @@ pub(super) fn write_verbatim_prelude_rule<'a>(
     let source = f.context().source_text();
     let block_start = block.span.start;
     let prelude = source.slice_range(start, block_start);
-    let raw = prelude.trim_ascii_end();
+    let raw = at_rule::trim_prelude(prelude);
     let _ = f.context().comments().take_before(block_start);
     let name = adjusted_from.map_or(raw.len(), |from| ((from - start) as usize).min(raw.len()));
     let (name, rest) = raw.split_at(name);
@@ -602,6 +603,7 @@ pub(super) fn write_declaration_until<'a>(
             // A single interpolated component is exempt,
             // its fill-chunk fit ignores the line tail (see `is_single_sass_interpolation`).
             let has_tail = decl.important.is_none()
+                && glued_to_minus(decl, bound, f).is_none()
                 && !value::is_single_sass_interpolation(values)
                 && f.context().comments().iter_before(bound).any(|c| c.span.start >= value_end);
             let ctx = ValueContext { tail_bound: has_tail.then_some(bound), ..ctx };
@@ -633,18 +635,43 @@ pub(super) fn write_declaration_until<'a>(
         }
     }
     if let Some(important) = &decl.important {
-        let is_glued_minus = decl.value.last().is_some_and(|last| {
-            f.options().variant == CssVariant::Less
-                && is_glued(last.span(), important.span)
-                && source.text_for(&to_span(last.span())) == "-"
-        });
-        if verbatim_empty_value || is_glued_minus {
+        if verbatim_empty_value || write_glued_to_minus(decl, important.span.start, f) {
             value::write_important_annotation(important, f);
         } else {
             value::write_trailing_important(important, f);
         }
     }
-    write_terminator_tail_comments(decl.span().end, f);
+    let end = end_with_semicolon(decl.span().end, f);
+    if decl.important.is_some() || end == decl.span().end || !write_glued_to_minus(decl, end - 1, f)
+    {
+        write_terminator_tail_comments(decl.span().end, f);
+    }
+}
+
+fn glued_to_minus<'a>(
+    decl: &Declaration<'a>,
+    end: u32,
+    f: &CssFormatter<'_, 'a>,
+) -> Option<&'a str> {
+    let source = f.context().source_text();
+    let last = to_span(decl.value.last()?.span());
+    let is_minus = f.options().variant == CssVariant::Less && source.text_for(&last) == "-";
+    let glued = is_minus.then(|| source.slice_range(last.end, end))?;
+    (!glued.starts_with(|c: char| c.is_ascii_whitespace())).then_some(glued)
+}
+
+fn write_glued_to_minus<'a>(
+    decl: &Declaration<'a>,
+    end: u32,
+    f: &mut CssFormatter<'_, 'a>,
+) -> bool {
+    let Some(glued) = glued_to_minus(decl, end, f) else { return false };
+    let _ = f.context().comments().take_before(end);
+    write!(f, text(glued.trim_ascii_end()));
+    if last_line_has_inline_comment(glued.trim_ascii_end()) {
+        write!(f, hard_line_break());
+    }
+    true
 }
 
 /// Prettier prints the WHOLE `raws.between`
@@ -824,8 +851,10 @@ fn split_declarations(block: &str) -> Vec<&str> {
         if verbatim {
             continue;
         }
-        for (offset, byte) in run.bytes().enumerate() {
+        let mut bytes = run.bytes().enumerate();
+        while let Some((offset, byte)) = bytes.next() {
             match byte {
+                b'\\' => drop(bytes.next()),
                 b'(' => depth += 1,
                 b')' => depth = depth.saturating_sub(1),
                 b';' if depth == 0 => {

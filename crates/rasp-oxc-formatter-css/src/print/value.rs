@@ -127,8 +127,9 @@ fn write_token<'a>(tok: &TokenWithSpan<'a>, f: &mut CssFormatter<'_, 'a>) {
     match &tok.token {
         Token::Number(_) | Token::Dimension(_) | Token::Percentage(_)
             if is_word_byte(tok.span.start.wrapping_sub(1))
+                || follows_name_start(tok.span.start, source)
                 || is_word_byte(tok.span.end)
-                || is_address(&bytes[..tok.span.start as usize]) =>
+                || f.context().in_address().get() =>
         {
             write_verbatim_value(span, f);
         }
@@ -148,13 +149,26 @@ fn write_token<'a>(tok: &TokenWithSpan<'a>, f: &mut CssFormatter<'_, 'a>) {
         }
         Token::Hash(_) => write_hash(&source.text_for(&span)[1..], f),
         Token::Str(_) => write_str_raw(source.text_for(&span), f),
-        _ => write_verbatim_value(span, f),
+        token => {
+            if matches!(token, Token::LParen(_)) {
+                let before = &bytes[..span.start as usize];
+                let is_address =
+                    before.len() >= 3 && before[before.len() - 3..].eq_ignore_ascii_case(b"url");
+                f.context().in_address().update(|is_in| is_in || is_address);
+            } else if matches!(token, Token::RParen(_)) {
+                f.context().in_address().set(false);
+            }
+            write_verbatim_value(span, f);
+        }
     }
 }
 
-fn is_address(before: &[u8]) -> bool {
-    let start = before.iter().rposition(|byte| b");{}".contains(byte)).map_or(0, |at| at + 1);
-    before[start..].windows(4).any(|call| call.eq_ignore_ascii_case(b"url("))
+pub(super) fn follows_name_start(start: u32, source: SourceText<'_>) -> bool {
+    let before = source.as_str().as_bytes().get(..start as usize).unwrap_or_default();
+    let Some(last) = before.last() else { return false };
+    matches!(last, b'@' | b'#' | b'$' | b'&' | b'.')
+        || source.as_str().as_bytes().get(start as usize) == Some(&b'.')
+            && (*last == b'_' || last.is_ascii_alphanumeric() || before.ends_with(b"--"))
 }
 
 fn without_escape_end(word: Span, source: SourceText<'_>) -> &str {
@@ -973,8 +987,10 @@ fn percentage_sign_gaps(
     ctx: ValueContext<'_>,
     source: SourceText<'_>,
 ) -> Option<(bool, bool)> {
-    if !matches!(leftmost_operand(curr), ComponentValue::Percentage(_))
+    let sign = source.as_str().as_bytes().get(curr.span().start as usize);
+    if !matches!(sign, Some(b'+' | b'-'))
         || !(ctx.adds_percentages || ctx.is_less)
+        || !matches!(leftmost_operand(curr), ComponentValue::Percentage(_))
     {
         return None;
     }
@@ -2047,6 +2063,7 @@ pub(super) fn write_led_comma_group<'a>(
                     // A word continuation or a glued number head prints raw, not normalized
                     // (`sandstone.10`, `[0.50]`, `1.20.3` must survive as-is).
                     if is_word_continuation
+                        || (is_number_ish(v) && follows_name_start(v.span().start, source))
                         || is_glued_number_head(values, run_start + j)
                         || is_glued_hash_head(values, run_start + j, ctx, source)
                     {
@@ -3443,9 +3460,16 @@ fn has_loose_address(call: &str, variant: CssVariant) -> bool {
     let address = call.split_once('(').map_or(call, |(_, address)| address).trim_ascii_start();
     let is_computed = match variant {
         CssVariant::Css => false,
-        CssVariant::Scss => address.contains('$') || address.contains("#{"),
+        CssVariant::Scss => address.split("#{").enumerate().any(|(i, part)| {
+            let written =
+                if i == 0 { part } else { part.split_once('}').map_or("", |(_, rest)| rest) };
+            written.contains('$')
+        }),
         CssVariant::Less => address.contains('@'),
     };
+    if variant == CssVariant::Scss && address.starts_with("//") {
+        return true;
+    }
     !is_computed && !address.contains(['"', '\'', '('])
 }
 
@@ -3457,16 +3481,18 @@ pub(super) fn write_function<'a>(
     let name_text = function_name_text(func, f.context().source_text());
     let name_span = to_span(func.name.span());
     let is_apart = f.context().source_text().as_bytes().get(name_span.end as usize) != Some(&b'(');
-    if name_text.eq_ignore_ascii_case("url")
-        && (is_apart || {
+    let is_url = name_text.eq_ignore_ascii_case("url");
+    let is_open = |arg| matches!(raw_token(arg), Some(Token::StrTemplate(_)));
+    let open = (is_url || func.args.iter().any(is_open))
+        .then(|| {
             let call = f.context().source_text().text_for(&to_span(func.span()));
-            unclosed(call, f.options().variant).is_some()
+            unclosed(call, f.options().variant)
         })
-    {
-        write_verbatim(to_span(func.span()), f);
-        return;
+        .flatten();
+    if let Some((at, "interpolation")) = open {
+        f.context().open_interpolation().set(Some(func.span().start as usize + at));
     }
-    if func.args.iter().any(|arg| matches!(raw_token(arg), Some(Token::StrTemplate(_)))) {
+    if open.is_some() || (is_url && is_apart) {
         write_verbatim(to_span(func.span()), f);
         return;
     }

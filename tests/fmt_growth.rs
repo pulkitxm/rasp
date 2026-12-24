@@ -94,6 +94,14 @@ fn many_signed_numbers_on_one_line_format_in_linear_time() {
 }
 
 #[test]
+fn a_long_value_of_loose_numbers_formats_in_linear_time() {
+    let numbers = repeated(100_000, |at| format!(" {at}.5"));
+    assert_formats_in_time("numbers.css", &format!("a{{b:^{numbers}}}\n"));
+    assert_formats_in_time("call.css", &format!("a{{b:f(^{numbers})}}\n"));
+    assert_formats_in_time("address.css", &format!("a{{b:()url(^{numbers})}}\n"));
+}
+
+#[test]
 fn many_open_braces_of_a_fluid_template_are_paired_once() {
     let open = "{a ".repeat(120_000);
     assert_formats_in_time(

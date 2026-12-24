@@ -19,7 +19,7 @@ use crate::{
     comments::{BlockCommentAfter, FormatCommentBeforeContent, last_line_has_inline_comment},
     format::to_span,
     print::{
-        CssFormatter, format_with, has_comments_between, is_glued,
+        CssFormatter, block_comment_end, format_with, has_comments_between, is_glued,
         scss::{top_level_value_breaks_hard, write_top_level_list_element},
         selector,
         statement::{
@@ -219,6 +219,7 @@ pub(super) fn write_less_mixin_call_statement<'a>(
         }
         value::write_trailing_important(important, f);
     } else if let Some(end) = open_combinator_end(span.end, source) {
+        let _ = f.context().comments().take_before(end);
         write!(f, text(source.slice_range(span.end, end)));
     }
     // A comment before the `;` is outside the call's span: unclaimed, the statement would drop it
@@ -227,7 +228,11 @@ pub(super) fn write_less_mixin_call_statement<'a>(
 
 fn open_combinator_end(call_end: u32, source: SourceText<'_>) -> Option<u32> {
     let rest = &source.as_str()[call_end as usize..];
-    let after = rest.trim_ascii_start().strip_prefix('>')?;
+    let mut after = rest.trim_ascii_start();
+    while after.starts_with("/*") {
+        after = after[block_comment_end(after, 0)..].trim_ascii_start();
+    }
+    let after = after.strip_prefix('>')?;
     Some(call_end + u32::try_from(rest.len() - after.len()).ok()?)
 }
 

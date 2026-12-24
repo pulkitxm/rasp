@@ -279,3 +279,16 @@ fn a_percentage_with_more_behind_it_is_still_taken_away() {
     assert_formats("a.scss", "t:a/**/-5%{b:c}", expected);
     assert_formats("a.scss", "a{h:x/**/-0%2}", "a {\n  h: x /**/ - 0%2;\n}\n");
 }
+
+#[test]
+fn a_number_glued_to_a_sign_or_a_name_stays() {
+    let source = "a{b:a(@m.5);c:(@.9);d:(#.4);e:h(..9)}";
+    let expected = "a {\n  b: a(@m.5);\n  c: (@.9);\n  d: (#.4);\n  e: h(..9);\n}\n";
+    assert_formats("a.css", source, expected);
+}
+
+#[test]
+fn an_interpolated_address_keeps_its_blanks() {
+    let expected = "a {\n  b: url(#{$p}/a 1.50.png);\n}\n";
+    assert_formats("a.scss", "a{b:url(#{$p}/a 1.50.png)}", expected);
+}
