@@ -106,7 +106,7 @@ const JVM_LOGS_TO_STDERR: [&str; 2] = ["-Xlog:disable", "-Xlog:all=warning:stder
 
 pub(crate) fn jvm(java: &Path) -> Command {
     let mut command = Command::new(java);
-    _ = command.args(JVM_LOGS_TO_STDERR);
+    _ = command.args(JVM_LOGS_TO_STDERR).arg("-Duser.language=en");
     if cfg!(target_os = "linux") && !utf8_locale() {
         _ = command.env("LC_ALL", "C.UTF-8");
     }

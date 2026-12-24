@@ -15,10 +15,11 @@ for file in "$@"; do
     echo "java.lang.Error: Error was thrown while processing Deep.java" >&2
     echo "Caused by: java.lang.StackOverflowError" >&2
     exit 1 ;;
-  *.java) echo "[WARN] $file:1:1: Found. [Rule]" ;;
+  *Killed.java) kill -9 $$ ;;
+  *.java) printf '<file name="%s">\n<error line="1" column="1" severity="warning" message="Found." source="RuleCheck"/>\n</file>\n' "$file" ;;
   esac
 done
-echo "Audit done."
+echo "</checkstyle>"
 "#;
 
 fn fake_java(dir: &Path) -> PathBuf {
@@ -107,6 +108,22 @@ fn a_file_that_overflows_the_stack_of_checkstyle_is_not_reported_as_clean() {
     assert_eq!(
         value["failed"][0]["message"],
         "checkstyle could not lint Deep.java: java ran into java.lang.StackOverflowError",
+        "{value}"
+    );
+}
+
+#[test]
+fn a_file_that_kills_checkstyle_after_it_printed_findings_is_not_reported_as_clean() {
+    let (value, _) = lint(&[
+        ("A.java", "class A {}\n"),
+        ("Killed.java", "class Killed {}\n"),
+        ("Z.java", "class Z {}\n"),
+    ]);
+    assert_eq!(linted(&value), ["A.java", "Z.java"], "{value}");
+    assert_eq!(value["summary"]["complete"], false, "{value}");
+    assert_eq!(
+        value["failed"][0]["message"],
+        "checkstyle could not lint Killed.java: java ran into a signal that ended it early",
         "{value}"
     );
 }

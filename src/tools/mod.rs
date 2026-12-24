@@ -2,6 +2,7 @@ mod actions;
 pub(crate) mod cfamily;
 mod checkstyle_compat;
 mod checkstyle_config;
+mod checkstyle_report;
 pub(crate) mod dart;
 mod dart_fix;
 mod docker;

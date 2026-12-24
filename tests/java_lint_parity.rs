@@ -115,7 +115,7 @@ fn relative(root: &Path, path: &str) -> String {
 
 fn official(root: &Path, output: &std::process::Output) -> BTreeSet<Key> {
     let pattern =
-        regex::Regex::new(r"^\[(?:WARN|ERROR|INFO)\] (.+?):(\d+):(?:(\d+):)? .* \[(\w+)\]$")
+        regex::Regex::new(r"^\[(?:WARN|ERROR|INFO)\] (.+?):(\d+):(?:(\d+):)? .* \[([^\]]+)\]$")
             .unwrap();
     String::from_utf8_lossy(&output.stdout)
         .lines()
@@ -670,4 +670,134 @@ fn a_java_file_with_a_byte_order_mark_is_named_because_checkstyle_refuses_it() {
     );
     let found = findings(&run, "checkstyle/");
     assert!(found.iter().any(|key| key.0 == "Plain.java"), "{found:?}");
+}
+
+const OWN_WORDS: &str = r#"<?xml version="1.0"?>
+<!DOCTYPE module PUBLIC "-//Checkstyle//DTD Checkstyle Configuration 1.3//EN" "https://checkstyle.org/dtds/configuration_1_3.dtd">
+<module name="Checker">
+  <module name="RegexpSingleline">
+    <property name="id" value="no-to.do 1"/>
+    <property name="format" value="TODO"/>
+    <property name="message" value="Leave no &quot;TODO&quot; &lt;here&gt;.&#10;Open&#9;an issue."/>
+  </module>
+  <module name="TreeWalker">
+    <module name="EmptyStatement"><property name="severity" value="info"/></module>
+    <module name="MultipleStringLiterals"/>
+  </module>
+</module>
+"#;
+
+fn messages(output: &std::process::Output) -> BTreeSet<(String, String)> {
+    let report: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+    report["diagnostics"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|found| {
+            (
+                found["rule"].as_str().unwrap().to_owned(),
+                found["message"].as_str().unwrap().to_owned(),
+            )
+        })
+        .collect()
+}
+
+#[test]
+fn findings_with_their_own_id_or_a_message_of_several_lines_are_kept() {
+    let (Some(java), Some(jar)) = (parity("RASP_PARITY_JAVA"), parity("RASP_PARITY_CHECKSTYLE"))
+    else {
+        return;
+    };
+    let (_dir, root) = project(None);
+    let rel = "src/own words/\u{e9}/Own.java";
+    let block = "\"\"\"\r\n      a\tb \u{1f600}\r\n      c\"\"\"";
+    let text =
+        format!("class Own {{ ; // TODO\r\n  String a = {block};\r\n  String b = {block};\r\n}}");
+    write(&root, &[("checkstyle.xml", OWN_WORDS), (rel, &text)]);
+    let output = Command::new(&java)
+        .arg("-jar")
+        .arg(&jar)
+        .args(["-c", "checkstyle.xml", rel])
+        .env("LC_ALL", "C.UTF-8")
+        .current_dir(&root)
+        .output()
+        .unwrap();
+    let plain = String::from_utf8(output.stdout).unwrap().replace('\r', "");
+    let linted = rasp(&root, &java, &["lint", "--output-format", "json", rel]);
+    let found = messages(&linted);
+    let rules: Vec<&str> = found.iter().map(|(rule, _)| rule.as_str()).collect();
+    assert_eq!(
+        rules,
+        [
+            "checkstyle/EmptyStatement",
+            "checkstyle/MultipleStringLiterals",
+            "checkstyle/no-to.do 1"
+        ]
+    );
+    for (rule, message) in &found {
+        let name = rule.strip_prefix("checkstyle/").unwrap();
+        assert!(
+            plain.contains(&format!(": {message} [{name}]\n")),
+            "{message}\n{plain}"
+        );
+    }
+}
+
+#[test]
+fn java_is_linted_the_same_in_every_language_of_the_machine() {
+    let Some(java) = parity("RASP_PARITY_JAVA") else {
+        return;
+    };
+    let clean = NAMED_RULES.replace("    <module name=\"MemberName\"/>\n", "");
+    let german = clean.replacen(
+        "<module name=\"TreeWalker\">",
+        "<property name=\"localeLanguage\" value=\"de\"/>\n  <module name=\"TreeWalker\">",
+        1,
+    );
+    for (config, engine) in [
+        (&clean, "checkstyle"),
+        (&german, "checkstyle"),
+        (&clean, "pmd"),
+    ] {
+        let toml = format!("[lint.java]\nengine = \"{engine}\"\n");
+        let (_dir, root) = project(Some(&toml));
+        write(
+            &root,
+            &[
+                ("checkstyle.xml", config),
+                (
+                    "clean/Good.java",
+                    "package clean;\n\n/** Good. */\npublic class Good {\n}\n",
+                ),
+                ("wrong/Open.java", "package wrong;\n\nclass Open {\n"),
+            ],
+        );
+        let run = |language: &str, path: &str| {
+            let output = rasp_with(
+                &root,
+                &java,
+                &["lint", "--output-format", "json", "--no-cache", path],
+                &[("JAVA_TOOL_OPTIONS", &format!("-Duser.language={language}"))],
+            );
+            let report: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+            (
+                messages(&output),
+                report["failed"].clone(),
+                report["summary"]["complete"].clone(),
+            )
+        };
+        let (_, failed, complete) = run("de", "clean");
+        assert_eq!(complete, true, "{engine}: {failed}");
+        let english = run("en", ".");
+        assert_eq!(english.2, false, "{engine}: {english:?}");
+        let message = english.1[0]["message"].as_str().unwrap();
+        assert!(
+            message.starts_with(&format!("{engine} could not lint wrong/Open.java: ")),
+            "{message}"
+        );
+        assert!(!english.0.is_empty());
+        for language in ["de", "ja", "tr"] {
+            assert_eq!(run(language, "."), english, "{engine} {language}");
+        }
+    }
 }

@@ -8,7 +8,7 @@ const JAVA: &str = r#"#!/bin/sh
 case "$*" in
 *-version*) exit 0 ;;
 *rulesets*) printf '{"files":[],"processingErrors":[],"configurationErrors":[]}' ;;
-*) echo "Audit done." ;;
+*) echo "</checkstyle>" ;;
 esac
 "#;
 

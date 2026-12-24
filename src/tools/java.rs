@@ -9,6 +9,7 @@ use serde::Deserialize;
 
 use super::checkstyle_compat::{self, LeftOut};
 use super::checkstyle_config::{self, Prepared};
+use super::checkstyle_report;
 use super::lint_cache::Linted;
 use super::managed::{Archive, Asset, Tool};
 use super::mirror::Mirror;
@@ -542,15 +543,6 @@ struct PmdConfigError {
     message: String,
 }
 
-#[expect(
-    clippy::expect_used,
-    reason = "the pattern is a constant exercised by the tests"
-)]
-static CHECKSTYLE_LINE: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| {
-    regex::Regex::new(r"^\[(WARN|ERROR|INFO)\] (.+?):(\d+):(?:(\d+):)? (.*) \[(\w+)\]$")
-        .expect("valid checkstyle pattern")
-});
-
 fn rules(root: &Path, options: &JavaLint) -> Result<Prepared> {
     let engine = options.engine;
     let (candidates, fallback): (&[&str], &str) = match engine {
@@ -687,6 +679,8 @@ fn run_halves(
 #[derive(Debug)]
 struct Crashed(&'static str);
 
+const ENDED_EARLY: Crashed = Crashed("a signal that ended it early");
+
 impl std::fmt::Display for Crashed {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         write!(f, "java ran into {}", self.0)
@@ -753,7 +747,7 @@ fn load_error(root: &Path, config: &Path, rules: &Prepared) -> Result<Option<Str
     std::fs::write(&probe, "class Probe {}\n")?;
     let output = run_checkstyle(root, &[probe.to_string_lossy().into_owned()], config, rules)?;
     let stdout = String::from_utf8_lossy(&output.stdout);
-    if stdout.contains("Audit done.") {
+    if checkstyle_report::read(&stdout).finished {
         return Ok(None);
     }
     let stderr = String::from_utf8_lossy(&output.stderr);
@@ -788,14 +782,24 @@ struct Unparsable {
 }
 
 fn stopped_on(stderr: &str, sources: &[String]) -> Option<Unparsable> {
-    let path = stderr
+    let index = stderr
         .lines()
-        .find_map(|line| {
-            line.split_once("Exception was thrown while processing ")
-                .or_else(|| line.split_once("Error was thrown while processing "))
+        .filter(|line| {
+            line.starts_with("com.puppycrawl.tools.checkstyle.api.CheckstyleException: ")
+                || line.starts_with("java.lang.Error: ")
         })
-        .map(|(_, path)| path.trim().replace('\\', "/"))?;
-    let index = sources.iter().position(|source| *source == path)?;
+        .find_map(|line| {
+            let line = line.trim_end().replace('\\', "/");
+            sources
+                .iter()
+                .enumerate()
+                .filter(|(_, source)| {
+                    line.strip_suffix(source.as_str())
+                        .is_some_and(|before| before.ends_with(' '))
+                })
+                .max_by_key(|(_, source)| source.len())
+                .map(|(index, _)| index)
+        })?;
     let reason = stderr
         .lines()
         .rev()
@@ -824,6 +828,8 @@ fn run_checkstyle(
     args.extend([
         "-jar".to_owned(),
         CHECKSTYLE.binary()?.to_string_lossy().into_owned(),
+        "-f".to_owned(),
+        "xml".to_owned(),
         "-c".to_owned(),
         config.to_string_lossy().into_owned(),
     ]);
@@ -842,49 +848,34 @@ fn checkstyle_until_stopped(
     rules: &Prepared,
 ) -> Result<(Vec<Found>, Option<Unparsable>)> {
     let output = run_checkstyle(root, sources, Path::new(&rules.config), rules)?;
-    let stdout = String::from_utf8_lossy(&output.stdout);
-    let mut found = Vec::new();
-    let mut matched = false;
-    for line in stdout.lines() {
-        let Some(caps) = CHECKSTYLE_LINE.captures(line) else {
-            continue;
-        };
-        matched = true;
-        let number = |i: usize| {
-            caps.get(i)
-                .and_then(|m| m.as_str().parse().ok())
-                .unwrap_or(1)
-        };
-        let (line, column) = (number(3), number(4));
-        let file = root.join(caps.get(2).map_or("", |m| m.as_str()));
-        found.push(Found {
-            rule: format!("checkstyle/{}", caps.get(6).map_or("", |m| m.as_str())),
-            severity: if caps.get(1).is_some_and(|m| m.as_str() == "ERROR") {
-                Severity::Error
-            } else {
-                Severity::Warn
-            },
-            path: crate::engine::relative(root, &file),
-            line,
-            column,
-            end_line: line,
-            end_column: column,
-            message: caps.get(5).map_or("", |m| m.as_str()).to_owned(),
-            fixes: Vec::new(),
-        });
-    }
+    let report = checkstyle_report::read(&String::from_utf8_lossy(&output.stdout));
     let stderr = String::from_utf8_lossy(&output.stderr);
     let stopped = stopped_on(&stderr, sources);
-    let finished = matched || stdout.contains("Audit done.");
-    if stopped.is_none()
-        && let Some(crash) = crashed(&stderr)
-    {
-        return Err(crash.into());
+    if stopped.is_none() {
+        let died = !report.finished && output.status.code().is_none();
+        if let Some(crash) = crashed(&stderr).or_else(|| died.then_some(ENDED_EARLY)) {
+            return Err(crash.into());
+        }
+        if !report.finished || stderr.contains("CheckstyleException") {
+            bail!("checkstyle failed: {}", super::reason(&output));
+        }
     }
-    if stopped.is_none() && (!finished || stderr.contains("CheckstyleException")) {
-        bail!("checkstyle failed: {}", super::reason(&output));
-    }
-    Ok((found, stopped))
+    let found = report.violations.into_iter().map(|violation| Found {
+        rule: format!("checkstyle/{}", violation.rule),
+        severity: if violation.error {
+            Severity::Error
+        } else {
+            Severity::Warn
+        },
+        path: crate::engine::relative(root, &root.join(&violation.file)),
+        line: violation.line,
+        column: violation.column,
+        end_line: violation.line,
+        end_column: violation.column,
+        message: violation.message,
+        fixes: Vec::new(),
+    });
+    Ok((found.collect(), stopped))
 }
 
 fn pmd(root: &Path, sources: &[String], ruleset: &str) -> Result<Linted> {
