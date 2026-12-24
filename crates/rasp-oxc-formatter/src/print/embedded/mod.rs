@@ -66,6 +66,7 @@ pub fn check_root(
 ) -> Result<bool, OxcDiagnostic> {
     // A line comment, or one on its own line, among the comments after the code's last token (`a // c⏎/* d */` too)
     // makes it print on its own lines, so a line break closes it again before what the host puts after it
+    let is_parameter = matches!(root, JsRoot::FunctionParams { .. } | JsRoot::TypeParameters);
     let mut end = source.end;
     let needs_own_lines = program
         .comments
@@ -74,7 +75,11 @@ pub fn check_root(
         .take_while(|comment| {
             let after = &program.source_text[comment.span.end as usize..end];
             end = comment.span.start as usize;
-            after.chars().all(|c| is_white_space(c) || is_line_terminator(c))
+            after.chars().all(|c| {
+                is_white_space(c)
+                    || is_line_terminator(c)
+                    || is_parameter && matches!(c, ',' | '?' | ')')
+            })
         })
         .any(|comment| {
             let before = &program.source_text[..comment.span.start as usize];
