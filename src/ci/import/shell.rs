@@ -41,7 +41,7 @@ impl Reader {
     fn end_command(&mut self) {
         self.end_word();
         self.into_file = false;
-        let command = unwrapped(std::mem::take(&mut self.words));
+        let command = unwrapped(&std::mem::take(&mut self.words));
         let writes = std::mem::take(&mut self.writes);
         if !command.words.is_empty() || !writes.is_empty() {
             self.found.push(Command { writes, ..command });
@@ -107,7 +107,6 @@ pub(super) fn commands(script: &str) -> Vec<Command> {
                 reader.nested(&until(&mut chars, ')'));
             }
             (_, '`') => reader.nested(&until(&mut chars, '`')),
-            (Some(_), _) => reader.word.push(c),
             (None, '\'' | '"') => quote = Some(c),
             (None, '#') if reader.word.is_empty() => {
                 while chars.next_if(|c| *c != '\n').is_some() {}
@@ -116,7 +115,7 @@ pub(super) fn commands(script: &str) -> Vec<Command> {
             (None, '>') => reader.redirect(&mut chars),
             (None, '\n' | ';' | '|' | '&' | '(' | ')') => reader.end_command(),
             (None, _) if c.is_whitespace() => reader.end_word(),
-            (None, _) => reader.word.push(c),
+            _ => reader.word.push(c),
         }
     }
     reader.end_command();
@@ -179,9 +178,9 @@ fn is_duration(word: &str) -> bool {
     !number.is_empty() && number.chars().all(|c| c.is_ascii_digit() || c == '.')
 }
 
-fn unwrapped(words: Words) -> Command {
+fn unwrapped(words: &[String]) -> Command {
     let mut command = Command::default();
-    let mut rest = words.as_slice();
+    let mut rest = words;
     while let Some((first, after)) = rest.split_first() {
         let is_flag = command.is_wrapped && first.starts_with('-');
         let is_time = command.is_wrapped && is_duration(first);

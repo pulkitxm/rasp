@@ -566,7 +566,11 @@ fn risk_of_script(words: &[String], project: &Project) -> Option<String> {
     }
     let file = if is_shell || INTERPRETERS.contains(&name) {
         plain(words.get(1..)?).next()?
-    } else if first.contains('/') || first.ends_with(".sh") {
+    } else if first.contains('/')
+        || Path::new(first)
+            .extension()
+            .is_some_and(|ending| ending == "sh")
+    {
         first
     } else {
         return None;

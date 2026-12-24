@@ -453,13 +453,9 @@ impl Reader<'_> {
                 match expr::condition(&text, scope) {
                     Some(true) => {}
                     Some(false) if text.contains("matrix.") || is_quiet => continue,
-                    Some(false) => {
-                        self.found.leave_out(place.job, label, only_if(&text));
-                        continue;
-                    }
                     None if only_on.is_some() => {}
                     None if is_quiet => continue,
-                    None => {
+                    Some(false) | None => {
                         self.found.leave_out(place.job, label, only_if(&text));
                         continue;
                     }

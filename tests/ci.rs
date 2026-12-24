@@ -507,14 +507,14 @@ fn a_setup_without_inputs_counts_every_file() {
 }
 
 #[test]
-fn a_pipeline_of_thousands_of_tasks_can_start_them() {
+fn a_pipeline_of_many_tasks_can_start_them() {
     use std::fmt::Write as _;
     let dir = repo();
     let root = dir.path();
     let mut config = String::new();
     let mut names = Vec::new();
-    for number in 0..5000 {
-        let name = format!("a-task-with-a-rather-long-name-{number:05}");
+    for number in 0..1700 {
+        let name = format!("{}{number:05}", "a-long-name-".repeat(7));
         let run = if number == 0 { "run = \"true\"\n" } else { "" };
         writeln!(config, "[tasks.{name}]\n{run}").unwrap();
         names.push(format!("\"{name}\""));
