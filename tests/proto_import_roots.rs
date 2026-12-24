@@ -611,8 +611,8 @@ fn a_name_or_number_used_twice_is_an_error_where_it_stands() {
                 "syntax = \"proto3\";\npackage x.v1;\nimport \"x/v1/one.proto\";\nmessage Two {}\n",
             ),
         ]);
-        for args in [&["."][..], &["x/v1/one.proto"]] {
-            let (code, found, failed) = lint(&root, args);
+        for (args, unchecked) in [(".", 1), ("x/v1/one.proto", 0)] {
+            let (code, found, failed) = lint(&root, &[args]);
             let errors = named(&found, "COMPILE");
             let least = usize::from(text.contains("string a = 2")) + 1;
             assert!(errors.len() >= least, "{text} {found:?}");
@@ -621,7 +621,12 @@ fn a_name_or_number_used_twice_is_an_error_where_it_stands() {
                     .iter()
                     .all(|error| error.starts_with("x/v1/one.proto:"))
             );
-            assert_eq!(failed, Vec::<String>::new(), "{text}");
+            assert_eq!(failed.len(), unchecked, "{text} {failed:?}");
+            let needs = "buf could not lint x/v1/two.proto: it needs x/v1/one.proto, which has an error in line ";
+            assert!(
+                failed.iter().all(|failed| failed.starts_with(needs)),
+                "{text} {failed:?}"
+            );
             assert_eq!(code, Some(1), "{text}");
         }
     }
@@ -935,4 +940,288 @@ fn a_message_set_that_is_ignored_by_git_or_follows_a_comment_is_named() {
             "buf could not lint a/u.proto: it needs gen/s.proto, which uses message_set_wire_format, which buf cannot read"
         ]
     );
+}
+
+#[test]
+fn one_borrowing_file_gets_the_findings_that_its_neighbours_cause() {
+    let own = |package: &str, option: &str, rest: &str| {
+        format!(
+            "syntax = \"proto3\";\npackage {package};\noption go_package = \"{option}\";\n{rest}"
+        )
+    };
+    let (_dir, root) = project(&[
+        ("inc/dep/d.proto", &proto("dep", "message D {}\n")),
+        (
+            "k/v1/a.proto",
+            &own(
+                "k.v1",
+                "one",
+                "import \"dep/d.proto\";\nmessage A { dep.D d = 1; }\n",
+            ),
+        ),
+        (
+            "k/v1/b.proto",
+            &own("k.v1", "two", "message B { string BadB = 1; }\n"),
+        ),
+        (".gitignore", "generated/\n"),
+        (
+            "generated/k/v1/c.proto",
+            &own("k.v1", "three", "message C {}\n"),
+        ),
+    ]);
+    let (code, found, failed) = lint(&root, &["k/v1/a.proto"]);
+    assert_eq!(failed, Vec::<String>::new());
+    assert_eq!(
+        named(&found, "PACKAGE_SAME_GO_PACKAGE"),
+        ["k/v1/a.proto:3"],
+        "{found:?}"
+    );
+    assert!(
+        found.iter().all(|found| found.starts_with("k/v1/a.proto:")),
+        "{found:?}"
+    );
+    assert_eq!(code, Some(1));
+}
+
+#[test]
+fn one_file_gets_the_findings_of_its_neighbours_when_another_file_is_broken() {
+    let own = |option: &str, name: &str| {
+        format!(
+            "syntax = \"proto3\";\npackage k.v1;\noption go_package = \"{option}\";\nmessage {name} {{}}\n"
+        )
+    };
+    for config in ["buf.yaml", "readme.txt"] {
+        let (_dir, root) = project(&[
+            (config, "version: v1\n"),
+            ("k/v1/a.proto", &own("one", "A")),
+            ("k/v1/b.proto", &own("two", "B")),
+            ("other/v1/broken.proto", "syntax = \"proto3\";\nmessage {\n"),
+        ]);
+        let (_, found, failed) = lint(&root, &["k/v1/a.proto"]);
+        assert_eq!(failed, Vec::<String>::new(), "{config}");
+        assert_eq!(
+            named(&found, "PACKAGE_SAME_GO_PACKAGE"),
+            ["k/v1/a.proto:3"],
+            "{config} {found:?}"
+        );
+    }
+}
+
+#[test]
+fn two_source_folders_that_import_each_other_in_a_circle_are_named_with_the_error() {
+    let (_dir, root) = project(&[
+        (
+            "a/v1/x.proto",
+            &proto(
+                "a.v1",
+                "import \"b/v1/y.proto\";\nmessage X { b.v1.Y y = 1; }\n",
+            ),
+        ),
+        (
+            "src2/b/v1/y.proto",
+            &proto(
+                "b.v1",
+                "import \"a/v1/x.proto\";\nmessage Y { a.v1.X x = 1; }\n",
+            ),
+        ),
+    ]);
+    let (_, found, failed) = lint(&root, &["."]);
+    let text = format!("{found:?} {failed:?}");
+    assert!(
+        text.contains("a/v1/x.proto") && text.contains("src2/b/v1/y.proto"),
+        "{text}"
+    );
+    for message in &failed {
+        let file = message
+            .strip_prefix("buf could not lint ")
+            .and_then(|rest| rest.split(": ").next())
+            .unwrap();
+        assert!(!message.contains(&format!("it needs {file},")), "{text}");
+    }
+}
+
+#[test]
+fn many_files_beside_a_broken_one_are_linted_in_every_module() {
+    let modules = "version: v2\nmodules:\n  - path: one\n  - path: two\n  - path: broken\n";
+    for (config, package) in [("version: v1\n", "one."), (modules, "")] {
+        let mut files = vec![
+            ("buf.yaml".to_owned(), config.to_owned()),
+            (
+                "broken/v1/broken.proto".to_owned(),
+                "syntax = \"proto3\";\nmessage {\n".to_owned(),
+            ),
+        ];
+        for at in 0..700 {
+            let module = if at % 2 == 0 { "one" } else { "two" };
+            let package = package.replace("one", module);
+            files.push((
+                format!("{module}/a_folder_with_a_long_name{at}/v1/a_file_with_a_long_name.proto"),
+                proto(
+                    &format!("{package}a_folder_with_a_long_name{at}.v1"),
+                    "message M { string badName = 1; }\n",
+                ),
+            ));
+        }
+        let files: Vec<(&str, &str)> = files
+            .iter()
+            .map(|(path, text)| (&**path, &**text))
+            .collect();
+        let (_dir, root) = project(&files);
+        let (_, found, failed) = lint(&root, &["."]);
+        assert_eq!(failed, Vec::<String>::new());
+        assert_eq!(named(&found, NAME).len(), 700, "{config}");
+        assert!(
+            named(&found, "PACKAGE_DIRECTORY_MATCH").is_empty(),
+            "{config}"
+        );
+        let mut errors = named(&found, "COMPILE");
+        errors.dedup();
+        assert_eq!(errors, ["broken/v1/broken.proto:2"]);
+    }
+}
+
+#[test]
+fn one_file_of_a_module_is_compared_with_its_package_when_another_is_broken() {
+    let (_dir, root) = project(&[
+        ("buf.yaml", "version: v1\n"),
+        ("one/a.proto", &proto("s.v1", "message A {}\n")),
+        ("two/b.proto", &proto("s.v1", "message B {}\n")),
+        ("broken.proto", "syntax = \"proto3\";\nmessage {\n"),
+    ]);
+    for args in [&["."][..], &["one/a.proto"]] {
+        let (_, found, failed) = lint(&root, args);
+        assert_eq!(failed, Vec::<String>::new(), "{args:?}");
+        let same = named(&found, "PACKAGE_SAME_DIRECTORY");
+        assert!(same.contains(&"one/a.proto:2"), "{args:?} {found:?}");
+    }
+}
+
+#[test]
+fn the_reason_of_an_unchecked_file_is_the_first_error_each_time() {
+    let (_dir, root) = project(&[
+        ("buf.yaml", "version: v1\n"),
+        (
+            "d.proto",
+            "syntax = \"proto3\";\n\nimport \"e.proto\";\nmessage {\n",
+        ),
+        (
+            "e.proto",
+            "syntax = \"proto3\";\nimport \"d.proto\";\nmessage E {}\n",
+        ),
+    ]);
+    let first = lint(&root, &["."]);
+    assert!(!first.2.is_empty(), "{first:?}");
+    for _ in 0..10 {
+        assert_eq!(lint(&root, &["."]), first);
+    }
+}
+
+#[test]
+fn a_circle_of_imports_is_blamed_on_the_same_file_each_time() {
+    let part = |own: &str, other: &str| {
+        proto(
+            "p",
+            &format!("import \"p/{other}.proto\";\nmessage {own} {{}}\n"),
+        )
+    };
+    let (_dir, root) = project(&[
+        ("p/a.proto", &part("A", "b")),
+        ("p/b.proto", &part("B", "c")),
+        ("p/c.proto", &part("C", "a")),
+        ("p/user.proto", &part("U", "c")),
+    ]);
+    for _ in 0..8 {
+        let (_, found, failed) = lint(&root, &["."]);
+        assert_eq!(found, ["p/a.proto:3 buf/COMPILE"], "{failed:?}");
+        let error = "it needs p/a.proto, which has an error in line 3: detected cyclic import while importing \"p/b.proto\"";
+        let unchecked =
+            ["b", "c", "user"].map(|file| format!("buf could not lint p/{file}.proto: {error}"));
+        assert_eq!(failed, unchecked);
+    }
+}
+
+#[test]
+fn files_of_one_folder_with_two_packages_are_found_when_one_borrows() {
+    let (_dir, root) = project(&[
+        (
+            "a/x/v1/x.proto",
+            &proto(
+                "x.v1",
+                "import \"c/v1/c.proto\";\nmessage X { c.v1.C c = 1; }\n",
+            ),
+        ),
+        ("a/x/v1/w.proto", &proto("w.v1", "message W {}\n")),
+        ("li/c/v1/c.proto", &proto("c.v1", "message C {}\n")),
+    ]);
+    for args in [&["."][..], &["a/x/v1/w.proto", "a/x/v1/x.proto"]] {
+        let (_, found, failed) = lint(&root, args);
+        assert_eq!(failed, Vec::<String>::new(), "{args:?}");
+        assert_eq!(
+            named(&found, "DIRECTORY_SAME_PACKAGE"),
+            ["a/x/v1/w.proto:2", "a/x/v1/x.proto:2"],
+            "{args:?} {found:?}"
+        );
+    }
+}
+
+#[test]
+fn files_of_a_circle_that_use_each_other_get_the_same_report_each_time() {
+    let part = |package: &str, import: &str, rest: &str| {
+        proto(package, &format!("import \"{import}\";\n{rest}\n"))
+    };
+    let modules = "version: v2\nmodules:\n  - path: common\n  - path: billing\n";
+    for (config, one, two) in [
+        ("version: v1\n", "", ""),
+        ("", "", ""),
+        (modules, "common/", "billing/"),
+    ] {
+        let (first, second) = (format!("{one}a/v1/a.proto"), format!("{two}b/v1/b.proto"));
+        let (user, own) = (format!("{two}z/v1/z.proto"), format!("{two}y/v1/y.proto"));
+        let name = if config.is_empty() {
+            "readme.txt"
+        } else {
+            "buf.yaml"
+        };
+        let (_dir, root) = project(&[
+            (name, config),
+            (
+                &first,
+                &part("a.v1", "b/v1/b.proto", "message A { b.v1.B b = 1; }"),
+            ),
+            (
+                &second,
+                &part("b.v1", "a/v1/a.proto", "message B { a.v1.A a = 1; }"),
+            ),
+            (
+                &user,
+                &part("z.v1", "a/v1/a.proto", "message Z { a.v1.A a = 1; }"),
+            ),
+            (&own, &proto("y.v1", "message Y { Nope badName = 1; }\n")),
+            (
+                &format!("{two}b/v1/a/v1/a.proto"),
+                &proto("other", "message O {}\n"),
+            ),
+        ]);
+        let reports: Vec<_> = (0..12).map(|_| lint(&root, &["."])).collect();
+        let (_, found, failed) = &reports[0];
+        let errors: Vec<&str> = named(found, "COMPILE");
+        assert!(
+            reports.iter().all(|report| report == &reports[0]),
+            "{reports:?}"
+        );
+        let blamed = if two.is_empty() { &first } else { &second };
+        assert_eq!(
+            errors,
+            [format!("{blamed}:3"), format!("{own}:3")],
+            "{config}"
+        );
+        assert_eq!(failed.len(), 2, "{failed:?}");
+        for unchecked in [if two.is_empty() { &second } else { &first }, &user] {
+            let start = format!("buf could not lint {unchecked}: it needs ");
+            assert!(
+                failed.iter().any(|failed| failed.starts_with(&start)),
+                "{failed:?}"
+            );
+        }
+    }
 }
