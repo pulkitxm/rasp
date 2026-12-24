@@ -32,6 +32,7 @@ fn the_report_of_a_fix_counts_the_files_it_changed() {
         ("b.py", "import os\n\nprint(os.name)\n"),
         ("c.js", RENAME),
         ("d.js", "export const size = 1;\n"),
+        ("e.js", "debugger;\n"),
     ];
     let summary = |args: &[&str]| {
         let dir = project(&files);
@@ -44,8 +45,10 @@ fn the_report_of_a_fix_counts_the_files_it_changed() {
     assert_eq!(fixed["fixesApplied"], Value::Null, "{fixed}");
     let one = summary(&["--fix", "b.py", "c.js"]);
     assert_eq!(one["filesFixed"], 1, "{one}");
-    let suggested = summary(&["--fix-suggestions", "c.js"]);
-    assert_eq!(suggested["filesFixed"], 1, "{suggested}");
+    for flag in ["--fix-suggestions", "--fix-dangerously"] {
+        let suggested = summary(&[flag, "e.js"]);
+        assert_eq!(suggested["filesFixed"], 1, "{flag}: {suggested}");
+    }
     let read = summary(&[]);
     assert_eq!(read["filesFixed"], 0, "{read}");
     assert_eq!(read["fixesApplied"], 0, "{read}");

@@ -434,7 +434,16 @@ fn lint() {
         "{run}"
     );
     assert!(rules.iter().any(|rule| rule.contains("F401")), "{run}");
-    drop(repo.rasp(&["lint", "no-such-file.js"]).exits(2));
+    drop(
+        repo.rasp(&["lint", "no-such-file.js"])
+            .exits(1)
+            .out("No files found"),
+    );
+    drop(
+        repo.rasp(&["lint", "no-such-file.py"])
+            .exits(2)
+            .err("no such path"),
+    );
 }
 
 fn spell() {

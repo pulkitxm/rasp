@@ -1091,10 +1091,8 @@ fn lint_files(raw: Vec<OsString>) -> Result<ExitCode> {
         (None, None) => &[],
     };
     let missing = |path: &PathBuf| setup.cwd.join(path).symlink_metadata().is_err();
-    let nothing_given = !setup.flag("--exit-zero")
-        && !setup.extras.scoped()
-        && format_value(&setup.extras.rest).is_none()
-        && given.iter().all(missing);
+    let nothing_given =
+        !setup.flag("--exit-zero") && !setup.extras.scoped() && given.iter().all(missing);
     let left_to_oxlint = nothing_given
         || setup.flag("--no-error-on-unmatched-pattern")
         || script.as_ref().is_some_and(oxlint::Invocation::standalone);

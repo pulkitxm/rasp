@@ -275,13 +275,20 @@ func a(t *T, x, y int, m map[int]int) bool {
 }
 
 #[test]
-fn a_package_that_does_not_parse_is_not_checked() {
+fn a_package_that_does_not_parse_reports_only_its_syntax_errors() {
     check(&[
         (
             "a.go",
             "package a\n\nfunc a() int {\n\treturn 1\n\tprintln()\n}\n",
         ),
-        ("b.go", "package a\n\nfunc {\n"),
+        (
+            "b.go",
+            "package a\n\nfunc { // want expected 'IDENT', found '{'\n",
+        ),
+        (
+            "c.go",
+            "package a\n\nfunc { // want expected 'IDENT', found '{'\n",
+        ),
     ]);
 }
 

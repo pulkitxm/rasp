@@ -367,19 +367,3 @@ fn a_pyw_file_named_on_the_command_line_is_python() {
         "import os\n\nx = 1\n"
     );
 }
-
-#[test]
-fn a_report_in_a_chosen_format_never_holds_the_text_of_a_missing_file() {
-    let dir = project();
-    for format in ["json", "sarif", "github"] {
-        for name in ["gone.js", "gone.py", "gone.sh"] {
-            let args = ["--output-format", format, name];
-            let (text, code) = run(dir.path(), "lint", &args);
-            assert_eq!(code, Some(2), "{args:?}: {text}");
-            assert!(
-                text.contains(&format!("no such path {name}")),
-                "{args:?}: {text}"
-            );
-        }
-    }
-}

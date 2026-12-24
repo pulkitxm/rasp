@@ -152,7 +152,6 @@ fn check_directory(sources: &[Source<'_>], findings: &mut Vec<Finding>) {
             Err(failure) => {
                 if is_built {
                     findings.push(syntax_error(source, failure));
-                    return;
                 }
                 continue;
             }
@@ -166,7 +165,11 @@ fn check_directory(sources: &[Source<'_>], findings: &mut Vec<Finding>) {
         }
     }
     let is_empty = package.is_empty() && external_test.is_empty();
-    if is_empty || !is_one_package(&package) || !is_one_package(&external_test) {
+    if !findings.is_empty()
+        || is_empty
+        || !is_one_package(&package)
+        || !is_one_package(&external_test)
+    {
         return;
     }
     for source in &ignored {
