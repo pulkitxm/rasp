@@ -801,9 +801,6 @@ pub(crate) fn run(
     let done = AtomicUsize::new(total - files.len());
     let (c_family, files) = split_small_c_family(files);
     let results = result_cache(request.root, mode);
-    let is_last = |rel: &str, kind: Kind| {
-        mode.write && !matches!(kind, Kind::External(_)) && settings_last::holds_settings(rel)
-    };
     let format_one = |(path, rel, kind): &(PathBuf, String, Kind)| {
         let count = done.fetch_add(1, Ordering::Relaxed) + 1;
         if count.is_multiple_of(64) {
@@ -822,7 +819,7 @@ pub(crate) fn run(
         files
             .par_iter()
             .enumerate()
-            .filter(move |(_, (_, rel, kind))| is_last(rel, *kind) == last)
+            .filter(move |(_, file)| settings_last::is_last(mode, file) == last)
             .filter_map(|(index, file)| Some((index, format_one(file)?)))
     };
     settings_last::read_before_writing(resolver, mode, &files)?;
@@ -855,7 +852,7 @@ pub(crate) fn run(
         (outcomes, batched)
     });
     let mut outcomes = outcomes?;
-    if files.iter().any(|(_, rel, kind)| is_last(rel, *kind)) {
+    if files.iter().any(|file| settings_last::is_last(mode, file)) {
         outcomes.extend(on_large_stacks(|| pass(true).collect::<Vec<_>>())?);
         outcomes.sort_by_key(|(index, _)| *index);
     }

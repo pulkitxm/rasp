@@ -16,11 +16,15 @@ const NAMED: &[&str] = &[
     "pubspec.yaml",
 ];
 
-pub(super) fn holds_settings(rel: &str) -> bool {
+fn holds_settings(rel: &str) -> bool {
     let name = rel.rsplit('/').next().unwrap_or(rel);
     (name.starts_with('.') && !name.starts_with(".pnp."))
         || super::extension(name) == "toml"
         || NAMED.contains(&name)
+}
+
+pub(super) fn is_last(mode: &Mode, (_, rel, kind): &(PathBuf, String, Kind)) -> bool {
+    mode.write && !matches!(kind, Kind::External(_)) && holds_settings(rel)
 }
 
 pub(super) fn read_before_writing(
