@@ -101,3 +101,8 @@ pub(crate) fn writers() -> Writers {
     crate::child::watch_signals();
     Writers::default()
 }
+
+pub(crate) fn formatted() -> Writers {
+    crate::child::watch_signals();
+    Writers::of_whole_texts()
+}

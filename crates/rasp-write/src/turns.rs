@@ -55,12 +55,16 @@ impl Turn {
         read: &[u8],
         now: &[u8],
         contents: &[u8],
+        merges: bool,
     ) -> Option<io::Result<Vec<u8>>> {
         let ours = turns()
             .saved
             .get(&self.path)
             .is_some_and(|saved| saved.now == mark(now) && saved.from.contains(&mark(read)));
-        ours.then(|| merge(read, now, contents).ok_or_else(|| io::Error::other(CLASH)))
+        ours.then(|| {
+            let merged = merges.then(|| merge(read, now, contents)).flatten();
+            merged.ok_or_else(|| io::Error::other(CLASH))
+        })
     }
 
     pub(crate) fn saved(&self, read: &[u8], replaced: &[u8], contents: &[u8]) {

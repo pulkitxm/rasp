@@ -3,6 +3,7 @@ use std::ffi::OsStr;
 use std::fs::File;
 use std::io::{self, ErrorKind, Read as _, Seek as _, Write as _};
 use std::path::{Path, PathBuf};
+use std::sync::{Mutex, MutexGuard, PoisonError};
 
 use tempfile::{NamedTempFile, TempPath};
 
@@ -90,7 +91,7 @@ impl Swap<'_> {
 
     fn stage(&self, folder: &Path) -> io::Result<NamedTempFile> {
         let staged = beside(folder, |options| {
-            platform::carry_attributes(options, self.before.metadata());
+            platform::carry_attributes(options, self.target, self.before.metadata());
         })?;
         platform::copy_whole(self.target, staged.path())?;
         staged.as_file().set_len(0)?;
@@ -128,7 +129,7 @@ impl Swap<'_> {
         staged.disable_cleanup(true);
         (self.pause)(Point::Swapped);
         let swapped = if self.read.is_none() || self.is_untouched(&staged) {
-            drop(platform::discard(&staged));
+            throw_away(&staged);
             Swapped::Done
         } else {
             self.give_back(staged)
@@ -221,7 +222,7 @@ impl Swap<'_> {
                 if round > 0 {
                     break;
                 }
-                drop(platform::discard(&edit));
+                throw_away(&edit);
                 return Swapped::Touched;
             }
             let Ok(placed) = placed else {
@@ -235,6 +236,22 @@ impl Swap<'_> {
     fn keep(&self, edit: TempPath, why: &str) -> io::Error {
         keep(self.target, edit, why)
     }
+}
+
+fn throw_away(old: &Path) {
+    if platform::discard(old).is_err() {
+        busy().push(old.to_path_buf());
+    }
+}
+
+fn busy() -> MutexGuard<'static, Vec<PathBuf>> {
+    static BUSY: Mutex<Vec<PathBuf>> = Mutex::new(Vec::new());
+    BUSY.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+pub(crate) fn tidy() {
+    let left = std::mem::take(&mut *busy());
+    left.iter().for_each(|old| throw_away(old));
 }
 
 pub(crate) fn keep(target: &Path, mut edit: TempPath, why: &str) -> io::Error {
@@ -728,6 +745,29 @@ mod tests {
             };
             assert_eq!(fs::read_to_string(&path).unwrap(), text);
         }
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn an_old_text_that_another_program_holds_is_thrown_away_later() {
+        use std::os::windows::fs::OpenOptionsExt as _;
+
+        let (folder, path) = file();
+        let holder = std::cell::Cell::new(None);
+        let hold = || {
+            let mut entries = fs::read_dir(folder.path()).unwrap().flatten();
+            let old =
+                entries.find(|entry| entry.path().extension().is_some_and(|end| end == "old"));
+            let mut options = fs::OpenOptions::new();
+            let held = options.read(true).share_mode(1).open(old.unwrap().path());
+            holder.set(Some(held.unwrap()));
+        };
+        assert_done(CASES[0].swap(&path, at(Point::Swapped, hold)));
+        assert_eq!(names(&folder).len(), 2);
+        drop(holder.take());
+        super::tidy();
+        assert_eq!(names(&folder), ["a.txt"]);
+        assert_eq!(fs::read_to_string(&path).unwrap(), "new");
     }
 
     #[test]

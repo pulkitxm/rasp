@@ -84,7 +84,7 @@ const sections: Section[] = [
       {
         code: "error: a hook changed lines on or right next to your unstaged edits; src/math.ts is as you left it and only the staged version has the changes of the hook, commit again to use it",
       },
-      "What you save in a partly staged file while the hooks run is never thrown away, but rasp cannot tell it from the work of a hook. When the hooks pass, it is staged and committed with their fixes. When it is not staged, it is merged into your file, or, if it touches the same lines as your unstaged edits, moved to a folder under `rasp-kept` in the git directory. rasp names that file, puts your unstaged edits back and never deletes it.",
+      "What you save in a partly staged file while the hooks run is never thrown away, but rasp cannot tell it from the work of a hook. When the hooks pass, it is staged and committed with their fixes. When it is not staged, it is merged into your file, or, if it touches the same lines as your unstaged edits, moved to a folder under `rasp-kept` in the git directory. rasp names that file, puts your unstaged edits back and never deletes it. On a file system without hard links that cannot move a file without replacing another, such as a VirtualBox shared folder, a save at the very instant your unstaged edits are put back can be replaced.",
       "If rasp is killed while the commands run, your files are still in the `rasp-unstaged` folder of the git directory, under the same paths. rasp refuses to run hooks while that folder exists, so nothing is lost by accident: move the files back and delete the folder. Each worktree has its own folder.",
     ],
   },

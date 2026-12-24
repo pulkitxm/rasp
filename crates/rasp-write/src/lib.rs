@@ -20,7 +20,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Mutex, PoisonError, RwLock, RwLockReadGuard, RwLockWriteGuard};
 use std::time::Duration;
 
-use tempfile::{NamedTempFile, PathPersistError, TempPath};
+use tempfile::{NamedTempFile, TempPath};
 
 use crate::pause::Point;
 use crate::platform::Seen;
@@ -78,7 +78,7 @@ fn look(target: &Path, is_fix: bool) -> io::Result<Found> {
 }
 
 pub fn replace(path: &Path, contents: impl AsRef<[u8]>) -> io::Result<()> {
-    put(&Rooms::default(), path, None, contents.as_ref())
+    put(&Rooms::default(), path, None, contents.as_ref(), true)
 }
 
 pub fn create_new(path: &Path, contents: impl AsRef<[u8]>) -> io::Result<()> {
@@ -86,7 +86,7 @@ pub fn create_new(path: &Path, contents: impl AsRef<[u8]>) -> io::Result<()> {
     let created = if resolve(path)?.is_some() {
         Err(ErrorKind::AlreadyExists.into())
     } else {
-        create(path, contents.as_ref(), TempPath::persist_noclobber)
+        create(path, contents.as_ref(), place_new)
     };
     created.map_err(|error| {
         if error.kind() == ErrorKind::AlreadyExists {
@@ -99,7 +99,7 @@ pub fn create_new(path: &Path, contents: impl AsRef<[u8]>) -> io::Result<()> {
 
 pub fn update(path: &Path, read: impl AsRef<[u8]>, contents: impl AsRef<[u8]>) -> io::Result<()> {
     let read = Some(read.as_ref());
-    put(&Rooms::default(), path, read, contents.as_ref())
+    put(&Rooms::default(), path, read, contents.as_ref(), true)
 }
 
 pub fn remove(path: &Path, read: impl AsRef<[u8]>) -> io::Result<()> {
@@ -149,12 +149,15 @@ fn copy_to_new(from: &Path, to: &Path) -> io::Result<()> {
         return Err(ErrorKind::CrossesDevices.into());
     }
     let mut copy = beside(parent(to), |_| {})?;
+    platform::copy_whole(from, copy.path())?;
+    copy.as_file().set_len(0)?;
     _ = io::copy(&mut File::open(from)?, copy.as_file_mut())?;
     copy.as_file().set_modified(found.modified()?)?;
-    copy.as_file().set_permissions(found.permissions())?;
+    if platform::copy_attributes(from, &found, copy.as_file(), copy.path()).is_err() {
+        copy.as_file().set_permissions(found.permissions())?;
+    }
     settle(copy.as_file())?;
-    drop(copy.persist_noclobber(to).map_err(|error| error.error)?);
-    Ok(())
+    place_new(copy.into_temp_path(), to)
 }
 
 fn whole(path: &Path) -> PathBuf {
@@ -169,13 +172,21 @@ pub fn changed() -> io::Error {
     io::Error::other(CHANGED)
 }
 
-fn put(rooms: &Rooms, path: &Path, read: Option<&[u8]>, contents: &[u8]) -> io::Result<()> {
+fn put(
+    rooms: &Rooms,
+    path: &Path,
+    read: Option<&[u8]>,
+    contents: &[u8],
+    merges: bool,
+) -> io::Result<()> {
     let _writing = writing();
     for tries in 1..=TRIES {
         let Some(target) = resolve(path)? else {
             return match read {
                 Some(_) => Err(deleted()),
-                None => create(path, contents, TempPath::persist),
+                None => create(path, contents, |staged, path| {
+                    staged.persist(path).map_err(|error| error.error)
+                }),
             };
         };
         let turn = Turn::take(target);
@@ -192,7 +203,7 @@ fn put(rooms: &Rooms, path: &Path, read: Option<&[u8]>, contents: &[u8]) -> io::
         };
         let (now, new) = match read {
             None => (None, Cow::Borrowed(contents)),
-            Some(read) => match join(&turn, read, contents) {
+            Some(read) => match join(&turn, read, contents, merges) {
                 Ok(Some((now, new))) => (Some(now), new),
                 Ok(None) => return Ok(()),
                 Err(error) => return Err(error),
@@ -225,7 +236,12 @@ fn put(rooms: &Rooms, path: &Path, read: Option<&[u8]>, contents: &[u8]) -> io::
 
 type Joined<'a> = (Vec<u8>, Cow<'a, [u8]>);
 
-fn join<'a>(turn: &Turn, read: &[u8], contents: &'a [u8]) -> io::Result<Option<Joined<'a>>> {
+fn join<'a>(
+    turn: &Turn,
+    read: &[u8],
+    contents: &'a [u8],
+    merges: bool,
+) -> io::Result<Option<Joined<'a>>> {
     let now = match platform::patient(|| std::fs::read(turn.path())) {
         Err(error) if error.kind() == ErrorKind::NotFound => return Err(deleted()),
         now => now?,
@@ -236,7 +252,7 @@ fn join<'a>(turn: &Turn, read: &[u8], contents: &'a [u8]) -> io::Result<Option<J
     if now == contents {
         return Ok(None);
     }
-    match turn.join(read, &now, contents) {
+    match turn.join(read, &now, contents, merges) {
         Some(joined) => joined.map(|new| Some((now, Cow::Owned(new)))),
         None => Err(io::Error::other(CHANGED)),
     }
@@ -256,7 +272,7 @@ fn already(target: &Path, contents: &[u8], error: io::Error) -> io::Result<()> {
 fn create(
     path: &Path,
     contents: &[u8],
-    place: fn(TempPath, PathBuf) -> Result<(), PathPersistError>,
+    place: fn(TempPath, &Path) -> io::Result<()>,
 ) -> io::Result<()> {
     let mut path = path.to_path_buf();
     while let Ok(target) = std::fs::read_link(&path) {
@@ -267,7 +283,13 @@ fn create(
     let mut staged = beside(parent(&path), |options| permit(options, 0o666))?;
     staged.write_all(contents)?;
     settle(staged.as_file())?;
-    place(staged.into_temp_path(), path).map_err(|error| error.error)
+    place(staged.into_temp_path(), &path)
+}
+
+fn place_new(mut staged: TempPath, path: &Path) -> io::Result<()> {
+    platform::move_new(&staged, path)?;
+    staged.disable_cleanup(true);
+    Ok(())
 }
 
 fn settle(file: &File) -> io::Result<()> {

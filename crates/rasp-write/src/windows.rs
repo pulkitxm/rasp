@@ -38,7 +38,7 @@ const WAITS: [Duration; 5] = [
     Duration::from_millis(160),
 ];
 
-pub(crate) fn carry_attributes(options: &mut OpenOptions, metadata: &Metadata) {
+pub(crate) fn carry_attributes(options: &mut OpenOptions, _: &Path, metadata: &Metadata) {
     _ = options
         .attributes(metadata.file_attributes() & (HIDDEN | SYSTEM | ARCHIVE | NOT_CONTENT_INDEXED));
 }

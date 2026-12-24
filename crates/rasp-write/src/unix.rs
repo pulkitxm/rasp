@@ -7,16 +7,33 @@ use std::time::Duration;
 
 use tempfile::TempPath;
 
-use crate::permit;
-use crate::swap::Exchange;
+use crate::swap::{Exchange, kept, old_name};
+use crate::{parent, permit};
 
-pub(crate) fn carry_attributes(options: &mut OpenOptions, metadata: &Metadata) {
-    permit(options, first_mode(metadata.mode()));
+const OWN: u32 = 0o600;
+
+pub(crate) fn carry_attributes(options: &mut OpenOptions, target: &Path, metadata: &Metadata) {
+    let mode = if has_access_list(target) {
+        OWN
+    } else {
+        first_mode(metadata.mode())
+    };
+    permit(options, mode);
+}
+
+#[cfg(target_os = "linux")]
+fn has_access_list(target: &Path) -> bool {
+    xattr::get(target, "system.posix_acl_access").is_ok_and(|list| list.is_some())
+}
+
+#[cfg(not(target_os = "linux"))]
+const fn has_access_list(_: &Path) -> bool {
+    false
 }
 
 const fn first_mode(mode: u32) -> u32 {
     let everyone = (mode >> 3) & mode & 0o7;
-    (mode & 0o700) | 0o600 | (everyone << 3) | everyone
+    (mode & 0o700) | OWN | (everyone << 3) | everyone
 }
 
 #[cfg(not(target_vendor = "apple"))]
@@ -192,9 +209,16 @@ pub(crate) fn move_new(from: &Path, to: &Path) -> io::Result<()> {
 
     match renameat_with(CWD, from, CWD, to, RenameFlags::NOREPLACE) {
         Err(error)
-            if [Errno::INVAL, Errno::NOSYS, Errno::OPNOTSUPP, Errno::NOTSUP].contains(&error) =>
+            if [
+                Errno::INVAL,
+                Errno::NOSYS,
+                Errno::OPNOTSUPP,
+                Errno::NOTSUP,
+                Errno::PERM,
+            ]
+            .contains(&error) =>
         {
-            link_new(from, to)
+            move_by_link(from, to, &|| {})
         }
         moved => moved.map_err(io::Error::from),
     }
@@ -202,7 +226,23 @@ pub(crate) fn move_new(from: &Path, to: &Path) -> io::Result<()> {
 
 #[cfg(not(any(target_os = "linux", target_os = "android", target_vendor = "apple")))]
 pub(crate) fn move_new(from: &Path, to: &Path) -> io::Result<()> {
-    link_new(from, to)
+    move_by_link(from, to, &|| {})
+}
+
+fn move_by_link(from: &Path, to: &Path, pause: &dyn Fn()) -> io::Result<()> {
+    if std::fs::symlink_metadata(to).is_ok() {
+        return Err(io::ErrorKind::AlreadyExists.into());
+    }
+    let out = old_name(parent(to))?;
+    std::fs::rename(from, &out)?;
+    pause();
+    let Err(error) = link_new(&out, to) else {
+        return Ok(());
+    };
+    match link_new(&out, from) {
+        Ok(()) => Err(error),
+        Err(_) => Err(kept(&out, &error.to_string())),
+    }
 }
 
 fn link_new(from: &Path, to: &Path) -> io::Result<()> {
@@ -228,7 +268,50 @@ pub(crate) fn trade(edit: &mut TempPath, target: &Path) -> io::Result<Exchange> 
 
 #[cfg(test)]
 mod tests {
-    use super::{first_mode, group_has_no_say};
+    use std::fs;
+    use std::io::ErrorKind;
+    use std::path::Path;
+
+    use super::{first_mode, group_has_no_say, move_by_link};
+
+    fn save_beside(path: &Path, text: &str) {
+        let other = path.with_extension("editor");
+        fs::write(&other, text).unwrap();
+        fs::rename(&other, path).unwrap();
+    }
+
+    #[test]
+    fn a_save_during_a_move_by_link_stays() {
+        let folder = tempfile::tempdir().unwrap();
+        let (from, to) = (folder.path().join("a.txt"), folder.path().join("b.txt"));
+        fs::write(&from, "old").unwrap();
+        move_by_link(&from, &to, &|| save_beside(&from, "typed")).unwrap();
+        assert_eq!(fs::read_to_string(&from).unwrap(), "typed");
+        assert_eq!(fs::read_to_string(&to).unwrap(), "old");
+        assert_eq!(fs::read_dir(folder.path()).unwrap().count(), 2);
+    }
+
+    #[test]
+    fn a_move_by_link_never_replaces_a_text() {
+        let folder = tempfile::tempdir().unwrap();
+        let (from, to) = (folder.path().join("a.txt"), folder.path().join("b.txt"));
+        fs::write(&from, "old").unwrap();
+        let error = move_by_link(&from, &to, &|| save_beside(&to, "typed")).unwrap_err();
+        assert_eq!(error.kind(), ErrorKind::AlreadyExists);
+        assert_eq!(fs::read_to_string(&from).unwrap(), "old");
+        assert_eq!(fs::read_to_string(&to).unwrap(), "typed");
+        let error = move_by_link(&from, &to, &|| {}).unwrap_err();
+        assert_eq!(error.kind(), ErrorKind::AlreadyExists);
+        fs::remove_file(&to).unwrap();
+        let both = || {
+            save_beside(&from, "second");
+            save_beside(&to, "typed");
+        };
+        let error = move_by_link(&from, &to, &both).unwrap_err().to_string();
+        assert!(error.contains(".old"), "{error}");
+        assert_eq!(fs::read_to_string(&from).unwrap(), "second");
+        assert_eq!(fs::read_dir(folder.path()).unwrap().count(), 3);
+    }
 
     #[test]
     fn a_staged_file_starts_with_the_mode_it_needs_and_opens_to_nobody_else() {

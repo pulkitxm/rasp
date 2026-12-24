@@ -238,6 +238,23 @@ fn two_fixes_of_the_same_line_do_not_blame_the_user() {
 }
 
 #[test]
+fn two_whole_texts_are_never_mixed() {
+    let (_folder, paths) = repository(1);
+    let read = "a\nb\nc\nd\n";
+    fs::write(&paths[0], read).unwrap();
+    let writers = Writers::of_whole_texts();
+    writers.update(&paths[0], read, "A\nb\nc\nd\n");
+    writers.update(&paths[0], read, "a\nb\nc\nD\n");
+    let unsaved = writers.finish();
+    assert_eq!(unsaved.len(), 1);
+    let text = fs::read_to_string(&paths[0]).unwrap();
+    assert!(
+        ["A\nb\nc\nd\n", "a\nb\nc\nD\n"].contains(&text.as_str()),
+        "{text}"
+    );
+}
+
+#[test]
 fn a_fix_of_a_fixed_text_follows_it() {
     let (_folder, paths) = repository(1);
     rasp_write::update(&paths[0], OLD, "a\nb\nc\n").unwrap();
