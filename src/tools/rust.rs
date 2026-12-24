@@ -431,6 +431,13 @@ struct Message {
     code: Option<Code>,
     spans: Vec<Span>,
     rendered: Option<String>,
+    #[serde(default)]
+    children: Vec<Note>,
+}
+
+#[derive(Deserialize)]
+struct Note {
+    message: String,
 }
 
 #[derive(Deserialize)]
@@ -556,15 +563,38 @@ fn finding(path: String, code: &str, message: &Message, span: &Span) -> Found {
 
 type Times = BTreeMap<(String, String, usize, usize), usize>;
 
-fn names_its_lint(rendered: &str) -> bool {
-    [
-        "the lint level is defined here",
-        "requested on the command line with",
-        "implied by `",
-        "on by default",
-    ]
-    .iter()
-    .any(|note| rendered.contains(note))
+fn count(
+    times: &mut BTreeMap<PathBuf, Times>,
+    source: Option<PathBuf>,
+    text: &str,
+    path: &str,
+    span: &Span,
+) {
+    if let Some(source) = source {
+        let place = (
+            text.to_owned(),
+            path.to_owned(),
+            span.line_start,
+            span.column_start,
+        );
+        *times.entry(source).or_default().entry(place).or_default() += 1;
+    }
+}
+
+fn breaks_the_build(code: &str, message: &Message) -> bool {
+    let is_numbered_lint = code == "E0133"
+        && message
+            .children
+            .iter()
+            .any(|child| child.message.contains("/unsafe-op-in-unsafe-fn.html"));
+    code == "rustc" || compile_error(code) && !is_numbered_lint
+}
+
+fn errors_of_build(stderr: &str, unit: &str) -> Option<usize> {
+    let (_, after) = stderr.split_once(&format!("could not compile {unit})"))?;
+    let line = after.lines().next().unwrap_or_default();
+    let number = line.split_whitespace().find_map(|word| word.parse().ok());
+    Some(number.unwrap_or(0))
 }
 
 #[derive(Default)]
@@ -572,52 +602,35 @@ struct Builds {
     reached: BTreeSet<PathBuf>,
     tested: BTreeSet<PathBuf>,
     units: BTreeMap<PathBuf, String>,
-    refused: BTreeSet<PathBuf>,
+    refused: BTreeMap<PathBuf, Times>,
     broken: BTreeMap<PathBuf, Times>,
-    numbered_lints: BTreeSet<String>,
     wrong: BTreeSet<String>,
 }
 
 impl Builds {
-    fn is_broken_by(&mut self, code: &str, rendered: &str) -> bool {
-        if !compile_error(code) {
-            return code == "rustc";
-        }
-        if names_its_lint(rendered) {
-            _ = self.numbered_lints.insert(code.to_owned());
-        }
-        !self.numbered_lints.contains(code)
-    }
-
-    fn break_at(&mut self, source: Option<PathBuf>, code: &str, path: &str, span: &Span) {
-        _ = self.wrong.insert(path.to_owned());
-        if let Some(source) = source {
-            let place = (
-                code.to_owned(),
-                path.to_owned(),
-                span.line_start,
-                span.column_start,
-            );
-            let times = self.broken.entry(source).or_default();
-            *times.entry(place).or_default() += 1;
-        }
-    }
-
     fn finish(mut self, stderr: &str) -> Checked {
-        for source in self.refused {
+        for (source, refusals) in self.refused {
             let Some(unit) = self.units.get(&source) else {
                 continue;
             };
-            let failed = |kind: &str| stderr.contains(&format!("could not compile {unit}{kind})"));
-            let (plain_failed, tests_failed) = (failed(""), failed(" test"));
-            let broken = self.broken.get(&source);
-            if broken.is_none() && tests_failed {
-                _ = self.tested.insert(source.clone());
-            }
-            let is_broken_once = |times: &Times| {
-                plain_failed && tests_failed && times.values().all(|times| *times == 1)
-            };
-            if broken.is_none_or(is_broken_once) {
+            let plain = errors_of_build(stderr, unit);
+            let tests = errors_of_build(stderr, &format!("{unit} test"));
+            let is_linted = self.broken.get(&source).map_or_else(
+                || {
+                    if tests.is_some() {
+                        _ = self.tested.insert(source.clone());
+                    }
+                    true
+                },
+                |errors| {
+                    errors.values().all(|times| *times == 1)
+                        && plain == Some(refusals.len())
+                        && tests
+                            == (errors.len() + refusals.values().sum::<usize>())
+                                .checked_sub(refusals.len())
+                },
+            );
+            if is_linted {
                 _ = self.reached.insert(source);
             }
         }
@@ -717,11 +730,12 @@ fn clippy(
             .map_or("rustc", |code| code.code.as_str());
         let rendered = message.rendered.clone().unwrap_or_else(|| line.to_owned());
         if message.level == "error" {
-            if builds.is_broken_by(code, &rendered) {
+            if breaks_the_build(code, &message) {
                 _ = fixes.broken.insert((package_id.clone(), path.clone()));
-                builds.break_at(source, code, &path, span);
+                _ = builds.wrong.insert(path.clone());
+                count(&mut builds.broken, source, &message.text, &path, span);
             } else {
-                builds.refused.extend(source);
+                count(&mut builds.refused, source, &message.text, &path, span);
             }
         }
         if !seen.insert(rendered) {

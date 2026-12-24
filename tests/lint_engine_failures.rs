@@ -824,6 +824,10 @@ fn a_denied_lint_with_an_error_number_does_not_hide_the_other_files() {
         assert_eq!(code, Some(expected), "{path}: {stdout}{stderr}");
         assert!(!stderr.contains("could not lint"), "{path}: {stderr}");
     }
+    let wrong = format!("{raw}pub fn first(place: *const u8) -> u8 {{\n    place.read()\n}}\n");
+    std::fs::write(root.join("src/raw.rs"), wrong).unwrap();
+    let (code, stdout, stderr) = lint(&root, &["src/plain.rs"], &[]);
+    assert_eq!(code, Some(2), "{stdout}{stderr}");
 }
 
 #[test]
@@ -840,5 +844,50 @@ fn an_error_that_tests_word_in_another_way_is_still_in_both_builds() {
         ("src/c.rs", "pub const SIZE: usize = 4;\n"),
     ]);
     let (code, stdout, stderr) = lint(&root, &["src/c.rs"], &[]);
+    assert_eq!(code, Some(2), "{stdout}{stderr}");
+}
+
+#[test]
+fn text_of_a_project_that_reads_like_a_note_of_rustc_changes_nothing() {
+    let manifest = "[package]\nname = \"cart\"\nversion = \"0.1.0\"\nedition = \"2021\"\n";
+    let library = "use std::collections::HashMap;\n\npub fn help(name: &str) -> &'static str {\n    if name == \"colour\" {\n        \"on by default\"\n    } else {\n        \"\"\n    }\n}\n\n#[cfg(test)]\nmod tests {\n    use super::*;\n\n    #[test]\n    fn helps() {\n        let wanted = HashMap::from([(\"colour\", \"on by default\")]);\n        assert_eq!(help(\"colour\"), wanted[\"colour\"]);\n    }\n}\n";
+    let (_dir, root) = project(&[
+        ("Cargo.toml", manifest),
+        (".gitignore", "target\nCargo.lock\n"),
+        ("src/lib.rs", library),
+    ]);
+    let (code, stdout, stderr) = lint(&root, &["--fix"], &[]);
+    assert_eq!(code, Some(0), "{stdout}{stderr}");
+    let after = std::fs::read_to_string(root.join("src/lib.rs")).unwrap();
+    assert_eq!(after, library, "{stdout}{stderr}");
+}
+
+#[test]
+fn code_that_clippy_refused_is_linted_when_only_its_tests_do_not_compile() {
+    let manifest = "[package]\nname = \"cart\"\nversion = \"0.1.0\"\nedition = \"2024\"\n\n[lints.clippy]\nlen_zero = \"deny\"\nredundant_field_names = \"deny\"\n\n[lints.rust]\nunused_variables = \"deny\"\n";
+    let library = "pub mod plain;\n#[cfg(test)]\nmod tests;\npub struct Item {\n    pub size: usize,\n}\npub fn needs<T: Clone + Default>(_: &T) {}\npub fn blank(text: &str) -> bool {\n    text.len() == 0\n}\npub fn idle() {\n    let unused = 1;\n}\n";
+    let (_dir, root) = project(&[
+        ("Cargo.toml", manifest),
+        (".gitignore", "target\nCargo.lock\n"),
+        ("build.rs", "fn main() {}\n"),
+        ("src/lib.rs", library),
+        ("src/plain.rs", "pub const SIZE: usize = 4;\n"),
+        (
+            "src/tests.rs",
+            "use super::*;\n#[test]\nfn works() {\n    needs(&Item { size: 4 });\n}\n",
+        ),
+    ]);
+    for (path, expected) in [("src/plain.rs", 0), ("src/lib.rs", 1)] {
+        let (code, stdout, stderr) = lint(&root, &[path], &[]);
+        assert_eq!(code, Some(expected), "{path}: {stdout}{stderr}");
+        assert!(!stderr.contains("could not lint"), "{path}: {stderr}");
+    }
+    let wrong = library.replace(
+        "    text.len() == 0\n}\n",
+        "    \"\"\n}\npub fn item(size: usize) -> Item {\n    Item { size: size }\n}\n",
+    );
+    std::fs::write(root.join("src/lib.rs"), wrong).unwrap();
+    std::fs::write(root.join("src/tests.rs"), "fn (\n").unwrap();
+    let (code, stdout, stderr) = lint(&root, &["src/plain.rs"], &[]);
     assert_eq!(code, Some(2), "{stdout}{stderr}");
 }
