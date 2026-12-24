@@ -691,6 +691,14 @@ const RAW_BLOCKS: [(&str, &str); 7] = [
     ("<textarea", "</textarea>"),
 ];
 
+fn starts_raw(line: &str, start: &str) -> bool {
+    line.strip_prefix(start).is_some_and(|rest| {
+        !start.ends_with(|c: char| c.is_ascii_alphabetic())
+            || rest.is_empty()
+            || rest.starts_with([' ', '\t', '>'])
+    })
+}
+
 fn is_raw_line(line: &str) -> bool {
     let line = inner(line).to_ascii_lowercase();
     let is_declaration = line
@@ -699,14 +707,14 @@ fn is_raw_line(line: &str) -> bool {
     is_declaration && line.contains('>')
         || RAW_BLOCKS
             .iter()
-            .any(|(start, end)| line.starts_with(start) && line.contains(end))
+            .any(|(start, end)| starts_raw(&line, start) && line.contains(end))
 }
 
 fn raw_end(line: &str) -> Option<&'static str> {
-    let line = inner(line).to_ascii_lowercase();
+    let line = line.trim_start().to_ascii_lowercase();
     RAW_BLOCKS
         .iter()
-        .find(|(start, end)| line.starts_with(start) && !line.contains(end))
+        .find(|(start, end)| starts_raw(&line, start) && !line.contains(end))
         .map(|(_, end)| *end)
 }
 

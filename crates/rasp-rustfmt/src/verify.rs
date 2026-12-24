@@ -121,55 +121,41 @@ pub(crate) fn changed_token(before: &str, after: &str, config: &Config) -> Optio
 }
 
 fn import_that_lost_a_function(before: &str, after: &str) -> Option<String> {
-    let words = |text| -> Vec<&str> {
-        let words = tokens(text)
-            .filter(|(kind, _)| !is_trivia(*kind))
-            .map(|(_, token)| token.strip_prefix("r#").unwrap_or(token));
-        without_attributes(words)
-    };
-    let (before, after) = (words(before), words(after));
-    let known = Names::of(&before);
-    let mut names = Names::of(&after);
-    names
+    let has_no_std = before.contains("no_std");
+    let (before, after) = (code_words(before), code_words(after));
+    let (known, names) = (Names::of(&before), Names::of(&after));
+    let lost: BTreeSet<&str> = names
         .modules
-        .retain(|name| !known.modules.contains(name) && !names.others.contains(name));
-    let lost: BTreeSet<&str> = names.modules.iter().map(|name| name.text).collect();
-    before
         .iter()
-        .enumerate()
-        .find(|(index, token)| {
-            let is_another = match before.get(..*index).unwrap_or_default() {
-                [.., ".", "."] => false,
-                [.., "." | "fn"] | [.., ":", ":"] => true,
-                _ => false,
-            };
-            lost.contains(*token)
-                && !is_another
-                && is_called(token, before.get(index.plus(1)..).unwrap_or_default())
+        .filter(|(name, count)| {
+            known.modules.get(*name).is_none_or(|known| known < *count)
+                && !(name.is_item && names.imports.contains(&(name.module, name.text)))
         })
-        .map(|(_, token)| (*token).to_owned())
+        .map(|(name, _)| name.text)
+        .collect();
+    if lost.is_empty() {
+        return None;
+    }
+    let mut calls = before.iter().enumerate();
+    let call = calls.find(|(index, token)| {
+        lost.contains(*token)
+            && Call::of(&before, *index).is_some_and(|call| {
+                let is_in_every_crate =
+                    call.is_macro && matches!(**token, "env" | "panic" | "vec") && !has_no_std;
+                !is_in_every_crate && !known.gives(&names, call.path, *index, token, call.is_macro)
+            })
+    });
+    call.map(|(_, token)| (*token).to_owned())
 }
 
-fn is_called(name: &str, after: &[&str]) -> bool {
-    match after {
-        ["(", ..] => true,
-        ["!", "(" | "[" | "{", ..] => !matches!(name, "env" | "panic" | "vec"),
-        [":", ":", "<", rest @ ..] => {
-            let mut open = 1_usize;
-            let mut previous = "";
-            let end = rest.iter().take(1 << 10).position(|token| {
-                match *token {
-                    "<" => open = open.plus(1),
-                    ">" if previous != "-" => open = open.saturating_sub(1),
-                    _ => {}
-                }
-                previous = token;
-                open == 0
-            });
-            end.and_then(|end| rest.get(end.plus(1))) == Some(&"(")
-        }
-        _ => false,
-    }
+fn code_words(text: &str) -> Vec<&str> {
+    let words = tokens(text)
+        .filter(|(kind, _)| !is_trivia(*kind))
+        .map(|(_, token)| match token.strip_prefix("r#") {
+            None | Some("use" | "mod" | "fn" | "extern") => token,
+            Some(name) => name,
+        });
+    without_attributes(words)
 }
 
 fn without_attributes<'a>(tokens: impl Iterator<Item = &'a str>) -> Vec<&'a str> {
@@ -179,12 +165,59 @@ fn without_attributes<'a>(tokens: impl Iterator<Item = &'a str>) -> Vec<&'a str>
         let is_attribute = matches!(found.as_slice(), [.., "#"] | [.., "#", "!"]);
         match token {
             "[" if depth > 0 || is_attribute => depth = depth.plus(1),
-            "]" if depth > 0 => depth = depth.saturating_sub(1),
+            "]" if depth > 0 => {
+                depth = depth.saturating_sub(1);
+                while depth == 0 && matches!(found.last(), Some(&("#" | "!"))) {
+                    _ = found.pop();
+                }
+            }
             _ if depth > 0 => {}
             _ => found.push(token),
         }
     }
     found
+}
+
+#[derive(Clone, Copy)]
+struct Call<'a> {
+    path: Option<&'a str>,
+    is_macro: bool,
+}
+
+impl<'a> Call<'a> {
+    fn of(tokens: &[&'a str], index: usize) -> Option<Self> {
+        let path = match tokens.get(..index).unwrap_or_default() {
+            [.., ".", "."] => None,
+            [.., path @ ("self" | "super" | "crate"), ":", ":"] => Some(*path),
+            [.., "." | "fn"] | [.., ":", ":"] => return None,
+            _ => None,
+        };
+        let is_macro = match tokens.get(index.plus(1)..).unwrap_or_default() {
+            ["(", ..] => false,
+            ["!", "(" | "[" | "{", ..] => true,
+            [":", ":", "<", rest @ ..] if rest.get(generics_length(rest)?) == Some(&"(") => false,
+            _ => return None,
+        };
+        Some(Self { path, is_macro })
+    }
+}
+
+fn generics_length(tokens: &[&str]) -> Option<usize> {
+    let mut angles = 1_usize;
+    let mut braces = 0_usize;
+    let mut previous = "";
+    let end = tokens.iter().take(1 << 10).position(|token| {
+        match *token {
+            "{" => braces = braces.plus(1),
+            "}" => braces = braces.saturating_sub(1),
+            "<" if braces == 0 => angles = angles.plus(1),
+            ">" if braces == 0 && previous != "-" => angles = angles.saturating_sub(1),
+            _ => {}
+        }
+        previous = token;
+        angles == 0
+    });
+    end.map(|end| end.plus(1))
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
@@ -196,73 +229,124 @@ struct Name<'a> {
 
 #[derive(Default)]
 struct Names<'a> {
-    modules: BTreeSet<Name<'a>>,
-    others: BTreeSet<Name<'a>>,
+    modules: BTreeMap<Name<'a>, usize>,
+    imports: BTreeSet<(usize, &'a str)>,
+    functions: BTreeSet<(usize, &'a str)>,
+    macros: BTreeSet<(usize, &'a str)>,
+    parents: Vec<usize>,
+    places: Vec<usize>,
 }
 
 impl<'a> Names<'a> {
+    fn gives(
+        &self,
+        after: &Self,
+        path: Option<&str>,
+        index: usize,
+        text: &'a str,
+        is_macro: bool,
+    ) -> bool {
+        let here = self.places.get(index).copied().unwrap_or_default();
+        let module = match path {
+            Some("crate") => 0,
+            Some("super") => self.parents.get(here).copied().unwrap_or_default(),
+            _ => here,
+        };
+        let items = if is_macro {
+            &self.macros
+        } else {
+            &self.functions
+        };
+        items.contains(&(module, text)) || after.imports.contains(&(module, text))
+    }
+
     fn of(tokens: &[&'a str]) -> Self {
-        let mut names = Self::default();
+        let mut names = Self {
+            parents: vec![0],
+            ..Self::default()
+        };
         let mut blocks = vec![(0, true)];
-        let mut last_module = 0_usize;
         let mut tree: Option<Vec<Option<&str>>> = None;
         for (index, token) in tokens.iter().enumerate() {
             let before = tokens.get(..index).unwrap_or_default();
             let after = tokens.get(index.plus(1)..).unwrap_or_default();
             let (module, is_item) = blocks.last().copied().unwrap_or_default();
-            let name = |text| Name {
-                module,
-                is_item,
-                text,
-            };
-            match (*token, &mut tree) {
-                ("use", None)
-                    if !matches!(after, ["|" | "<", ..]) && !matches!(before, [.., "."]) =>
-                {
-                    tree = Some(Vec::new());
-                }
-                (";", _) => tree = None,
-                ("{", Some(paths)) => paths.push(match before {
-                    [.., name, ":", ":"] => Some(name),
-                    _ => None,
-                }),
-                ("}", Some(paths)) => _ = paths.pop(),
-                ("self", Some(paths)) if matches!(before, [.., "{" | ","]) => match after {
-                    ["as", text, ..] => _ = names.modules.insert(name(text)),
-                    ["," | "}", ..] => {
-                        names
-                            .modules
-                            .extend(paths.last().copied().flatten().map(name));
-                    }
-                    _ => {}
-                },
-                (text, Some(_)) => {
-                    let is_named = matches!(before, [.., "use" | "{" | "," | ":" | "as"])
-                        && !matches!(before, [.., "self", "as"])
-                        && matches!(after, [";" | "," | "}", ..]);
-                    if is_named {
-                        _ = names.others.insert(name(text));
+            names.places.push(module);
+            if let Some(paths) = &mut tree {
+                match *token {
+                    ";" => tree = None,
+                    "{" => paths.push(match before {
+                        [.., name, ":", ":"] => Some(name),
+                        _ => None,
+                    }),
+                    "}" => _ = paths.pop(),
+                    text => {
+                        let path = paths.last().copied().flatten();
+                        if let Some(text) = module_of_self(before, text, after, path) {
+                            let name = Name {
+                                module,
+                                is_item,
+                                text,
+                            };
+                            let count = names.modules.entry(name).or_default();
+                            *count = count.plus(1);
+                        } else if is_item && ends_import(before, after) {
+                            _ = names.imports.insert((module, text));
+                        }
                     }
                 }
-                ("{", None) => {
+                continue;
+            }
+            match *token {
+                "use" if starts_import(before, after) => tree = Some(Vec::new()),
+                "{" => {
                     let is_module = matches!(before, [.., "mod", _]);
-                    last_module = last_module.plus(usize::from(is_module));
-                    blocks.push(if is_module {
-                        (last_module, true)
+                    let is_extern = matches!(before, [.., "extern"] | [.., "extern", _]);
+                    if is_module {
+                        blocks.push((names.parents.len(), true));
+                        names.parents.push(module);
                     } else {
-                        (module, false)
-                    });
-                }
-                ("}", None) => _ = blocks.pop(),
-                (text, None) => {
-                    if matches!(before, [.., "fn"] | [.., "macro_rules", "!"]) {
-                        _ = names.others.insert(name(text));
+                        blocks.push((module, is_item && is_extern));
                     }
                 }
+                "}" => _ = blocks.pop(),
+                text if is_item && matches!(before, [.., "fn"]) => {
+                    _ = names.functions.insert((module, text));
+                }
+                text if is_item && matches!(before, [.., "macro_rules", "!"]) => {
+                    _ = names.macros.insert((module, text));
+                }
+                _ => {}
             }
         }
-        names.others.retain(|name| name.is_item);
         names
+    }
+}
+
+fn starts_import(before: &[&str], after: &[&str]) -> bool {
+    matches!(before.last(), None | Some(&(";" | "{" | "}" | ")" | "pub")))
+        && !matches!(after.first(), Some(&("|" | "<")))
+}
+
+fn ends_import(before: &[&str], after: &[&str]) -> bool {
+    matches!(before, [.., "use" | "{" | "," | ":" | "as"])
+        && !matches!(before, [.., "self", "as"])
+        && matches!(after, [";" | "," | "}", ..])
+}
+
+fn module_of_self<'a>(
+    before: &[&'a str],
+    text: &'a str,
+    after: &[&'a str],
+    path: Option<&'a str>,
+) -> Option<&'a str> {
+    if text != "self" || !matches!(before, [.., "{" | ","]) {
+        return None;
+    }
+    match after {
+        ["as", name, ..] => Some(name),
+        ["," | "}", ..] => path,
+        _ => None,
     }
 }
 

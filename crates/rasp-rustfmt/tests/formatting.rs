@@ -760,6 +760,21 @@ fn a_comment_stays_when_its_import_gets_shorter() {
 }
 
 #[test]
+fn an_html_block_in_a_list_ends_with_the_list() {
+    let config =
+        nightly("wrap_comments = true\ncomment_width = 40\nformat_code_in_doc_comments = true\n");
+    let docs = "/// - <!-- a\n///\n/// ```text\n/// -->\n/// ```\n///\n/// Some words that are long enough to wrap them\n/// ===\n///\n/// ```\n/// let a = 1;\n/// ```\n";
+    let formatted = format(&format!("{docs}fn  f() {{}}\n"), &config).unwrap();
+    assert_eq!(formatted, format!("{docs}fn f() {{}}\n"));
+    let placeholders = "/// - <prefix> short\n///\n/// Then some words that go on and on and on until\n/// the end.\nfn f() {}\n";
+    let wrapped = format(placeholders, &config).unwrap();
+    assert!(
+        wrapped.contains("/// Then some words that go on and on\n"),
+        "{wrapped}"
+    );
+}
+
+#[test]
 fn a_comment_never_moves_behind_other_code() {
     let config = nightly("reorder_impl_items = true\n");
     let text = "impl A {\n    fn b() {}\n    type D = u8; // about D\n    fn a() {}\n}\n";
@@ -887,6 +902,11 @@ fn an_import_that_would_lose_a_function_is_refused() {
         "use p::{log, Z};\nuse p::log::Level;\nmacro_rules! log {\n    () => {};\n}\nfn f() {\n    log!();\n}\n",
         "use p::{format, Z};\nuse p::format::Item;\nfn format(a: Item) {}\nfn f() {\n    format(1);\n}\n",
         "use m::{x, Z};\nuse m::x::Y;\nfn f() {\n    x::<u8>::a();\n}\n",
+        "fn x() {}\nfn f() {\n    x();\n}\nmod tests {\n    use m::{x, Z};\n    use m::x::Y;\n}\n",
+        "use m::{x, Z};\nuse m::x::Y;\nextern \"C\" {\n    fn x();\n}\nfn f() {\n    x();\n}\n",
+        "struct S {\n    r#use: u8,\n}\nuse m::{x, Z};\nuse m::x::Y;\nfn x() {}\nfn f() {\n    x();\n}\n",
+        "macro_rules! k {\n    (use $a:path) => {};\n}\nuse m::{x, Z};\nuse m::x::Y;\nfn x() {}\nfn f() {\n    x();\n}\n",
+        "use alloc::{vec, Z};\nuse alloc::vec::Y;\nfn f() {\n    vec![1];\n}\n",
     ] {
         let merged = format(text, &config).unwrap_or_else(|error| panic!("{text}{error}"));
         assert!(merged.contains("{self, "), "{merged}");
@@ -901,12 +921,19 @@ fn an_import_that_would_lose_a_function_is_refused() {
         "fn f() {\n    x();\n}\nmod tests {\n    use super::x;\n}\n",
         "fn f() {\n    a | x | b;\n    x();\n}\n",
         "fn f() {\n    x();\n}\nmod a {\n    use p::x::{self, U};\n}\n",
+        "fn f() {\n    self::x();\n}\n",
+        "mod t {\n    fn f() {\n        super::x();\n    }\n}\n",
+        "fn f() {\n    x::<{ N >> 1 }>();\n}\n",
+        "macro_rules! x {\n    () => {};\n}\nfn f() {\n    x();\n}\n",
+        "fn f() {\n    #[allow(a)]\n    [x(), 1];\n}\n",
     ] {
         let text = format!("{import}{code}");
         assert!(format(&text, &config).is_err(), "{code}");
         let text = format!("fn x() {{}}\nmod n {{\n{text}}}\n");
         assert!(format(&text, &config).is_err(), "{code}");
     }
+    let text = "#![no_std]\nuse alloc::{vec, Z};\nuse alloc::vec::Y;\nfn f() {\n    vec![1];\n}\n";
+    assert!(format(text, &config).is_err());
     let unused = "use std::{Z, fmt};\nuse std::fmt::Debug;\nuse p::*;\nimpl A for B {\n    fn fmt(&self, f: &mut fmt::Formatter) {\n        self.fmt(f)\n    }\n}\n";
     let merged = format(unused, &config).unwrap();
     assert!(merged.contains("{self, Debug}"), "{merged}");

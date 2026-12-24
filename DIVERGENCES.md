@@ -2089,7 +2089,7 @@ rasp moves the comment with its line. Elsewhere, when a comment behind a word wo
 
 ## Rust: imports that become one can lose a function
 
-This needs a nightly toolchain and `imports_granularity = "One"`. rustfmt 1.11.0 joins `use m::{x, Z};` and `use m::x::Y;` to `use m::{x::{self, Y}, Z};`. When `m` has a function `x` next to the module `x`, `self` no longer imports the function. rasp leaves the file as it was when it calls `x(..)`, `x::<T>(..)` or `x!(..)` and no other import, `fn` or `macro_rules!` of the same module gives that name. A closure in a variable called `x` counts as a call too. rasp does not see a function that is only passed on, as in `map(x)`, a constant, or a macro used as an attribute or in `#[derive(x)]`.
+This needs a nightly toolchain and `imports_granularity = "One"`. rustfmt 1.11.0 joins `use m::{x, Z};` and `use m::x::Y;` to `use m::{x::{self, Y}, Z};`. When `m` has a function `x` next to the module `x`, `self` no longer imports the function. rasp leaves the file as it was when it calls `x(..)`, `x::<T>(..)` or `x!(..)` and no other import, `fn` or `macro_rules!` in the module of the call gives that name. A closure in a variable called `x` counts as a call too, and so does a function that an import inside a block gives. rasp does not see a function that is only passed on, as in `map(x)`, a constant, a call through a longer path such as `super::super::x()`, or a macro used as an attribute or in `#[derive(x)]`.
 
 ## Rust: a block doc comment keeps its stars
 
