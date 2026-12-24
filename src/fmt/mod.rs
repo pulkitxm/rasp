@@ -789,8 +789,15 @@ pub(crate) fn run(
     let done = AtomicUsize::new(total - files.len());
     let (c_family, files) = split_small_c_family(files);
     let (sql, files) = split_sql(files);
-    let (sql, files) = split_sql(files);
     let results = result_cache(request.root, mode);
+    let format_sql = |(path, rel, tool): &SqlFile| {
+        let count = done.fetch_add(1, Ordering::Relaxed) + 1;
+        if count.is_multiple_of(64) {
+            progress(count);
+        }
+        external(&caches, *tool, path, rel, resolver.external(), mode)
+            .map(|outcome| (outcome, None))
+    };
     let (outcomes, batched_outcomes) = std::thread::scope(|scope| {
         let handles: Vec<_> = batched
             .iter()
@@ -798,11 +805,6 @@ pub(crate) fn run(
                 scope.spawn(|| format_batch(*tool, batch, mode, &caches, resolver.external()))
             })
             .collect();
-        let format_sql = |(path, rel, tool): &SqlFile| {
-            progress(done.fetch_add(1, Ordering::Relaxed) + 1);
-            external(&caches, *tool, path, rel, resolver.external(), mode)
-                .map(|outcome| (outcome, None))
-        };
         let formatted_sql = scope.spawn(|| crate::tools::side_by_side(&sql, format_sql));
         let outcomes: Result<Outcomes> = on_large_stacks(|| {
             files

@@ -16,7 +16,7 @@ use crate::process_tree::{ask_to_end, kill_group};
 #[cfg(feature = "sql")]
 mod served;
 #[cfg(feature = "sql")]
-pub(crate) use served::Served;
+pub(crate) use served::{Question, Served};
 
 const SPAWNED: &str = "RASP_SPAWNED_BY_RASP";
 
