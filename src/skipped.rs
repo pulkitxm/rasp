@@ -15,11 +15,9 @@ pub(crate) fn report(path: &Path, reason: &dyn std::fmt::Display) {
         .unwrap_or_else(PoisonError::into_inner)
         .insert(path.to_path_buf());
     if first {
-        drop(writeln!(
-            std::io::stderr().lock(),
-            "warning: skipped {}: {reason}",
-            shown(path)
-        ));
+        let note = format!("skipped {}: {reason}", shown(path));
+        drop(writeln!(std::io::stderr().lock(), "warning: {note}"));
+        crate::lsp::details::unchecked(note, true);
     }
 }
 

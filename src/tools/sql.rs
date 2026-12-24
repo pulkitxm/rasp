@@ -241,7 +241,7 @@ enum Outcome {
 }
 
 fn rewrite(file: &Path) -> Result<Outcome> {
-    let Ok(text) = std::fs::read_to_string(file) else {
+    let Ok(text) = rasp_write::read_to_string(file) else {
         return Ok(Outcome::Unchanged);
     };
     let (rewritten, later) = fix_file(file, &text)?;
@@ -348,7 +348,7 @@ pub(crate) fn lint(root: &Path, files: &[PathBuf]) -> Result<Linted> {
 }
 
 fn lint_file(file: &Path, rel: &str, linted: &mut Linted) -> Result<()> {
-    let text = std::fs::read_to_string(file)?;
+    let text = rasp_write::read_to_string(file)?;
     let settings = settings(file)?;
     let found = |rule: String, severity: Severity, (line, column): (usize, usize), message| Found {
         rule,

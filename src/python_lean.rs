@@ -40,9 +40,17 @@ impl Blocks {
         None
     }
 
+    pub(crate) const fn problem(&self, _: &str) -> Option<&str> {
+        None
+    }
+
     pub(crate) fn key(&self, _: &Path) -> String {
         String::new()
     }
+}
+
+pub(crate) const fn blocks_of(_: &Path, _: &[OsString], _: &[String]) -> Blocks {
+    Blocks
 }
 
 #[derive(Debug, Default)]
@@ -168,6 +176,10 @@ pub(crate) fn ruff_code(code: &str) -> Option<RuffCode> {
         stable: 1,
         all: 1,
     })
+}
+
+pub(crate) fn is_left_out(_: Mode, _: &Path, _: &Path, _: impl FnOnce() -> bool) -> bool {
+    false
 }
 
 pub(crate) const fn is_named(_: &Path, _: Mode) -> bool {

@@ -1,3 +1,4 @@
+mod held;
 mod leftover;
 mod pause;
 mod room;
@@ -24,6 +25,7 @@ use std::time::Duration;
 
 use tempfile::{NamedTempFile, TempPath};
 
+pub use crate::held::{held, hold, is_held, is_holding, is_named, names_of, read, read_to_string};
 pub use crate::leftover::left_texts;
 use crate::pause::Point;
 use crate::platform::Seen;
@@ -86,6 +88,7 @@ pub fn replace(path: &Path, contents: impl AsRef<[u8]>) -> io::Result<()> {
 }
 
 pub fn create_new(path: &Path, contents: impl AsRef<[u8]>) -> io::Result<()> {
+    held::leave_disk()?;
     let _writing = writing();
     let created = if resolve(path)?.is_some() {
         Err(ErrorKind::AlreadyExists.into())
@@ -118,6 +121,7 @@ pub fn unsaved() -> BTreeSet<PathBuf> {
 }
 
 pub fn remove(path: &Path, read: impl AsRef<[u8]>) -> io::Result<()> {
+    held::leave_disk()?;
     let _writing = writing();
     let turn = Turn::take(whole(path));
     let is_read =
@@ -126,6 +130,7 @@ pub fn remove(path: &Path, read: impl AsRef<[u8]>) -> io::Result<()> {
 }
 
 pub fn remove_link(path: &Path, target: &Path) -> io::Result<()> {
+    held::leave_disk()?;
     let _writing = writing();
     let turn = Turn::take(whole(path));
     let is_read = |path: &Path| std::fs::read_link(path).map(|now| now == target);
@@ -133,6 +138,7 @@ pub fn remove_link(path: &Path, target: &Path) -> io::Result<()> {
 }
 
 pub fn move_new(from: &Path, to: &Path) -> io::Result<()> {
+    held::leave_disk()?;
     let _writing = writing();
     let (from, to) = (whole(from), whole(to));
     match platform::move_new(&from, &to) {
@@ -194,6 +200,9 @@ fn put(
     contents: &[u8],
     merges: bool,
 ) -> io::Result<()> {
+    if is_holding() {
+        return held::put(path, read, contents, merges);
+    }
     let _writing = writing();
     for tries in 1..=TRIES {
         let Some(target) = resolve(path)? else {
@@ -261,6 +270,16 @@ fn join<'a>(
         Err(error) if error.kind() == ErrorKind::NotFound => return Err(deleted()),
         now => now?,
     };
+    onto(turn, now, read, contents, merges)
+}
+
+fn onto<'a>(
+    turn: &Turn,
+    now: Vec<u8>,
+    read: &[u8],
+    contents: &'a [u8],
+    merges: bool,
+) -> io::Result<Option<Joined<'a>>> {
     if now == read {
         return Ok(Some((now, Cow::Borrowed(contents))));
     }

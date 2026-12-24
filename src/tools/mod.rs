@@ -52,6 +52,7 @@ use twox_hash::XxHash3_128;
 use crate::config::{Config, FmtConfig};
 use crate::diagnostic::{Diagnostic, Fix, LineIndex, Severity};
 use crate::engine::{self, Outcome, Plan, ToolFailure};
+use crate::lsp::details::Detail;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Formatter {
@@ -93,6 +94,14 @@ pub(crate) enum Linter {
 }
 
 impl Linter {
+    pub(crate) const fn runs_in_process(self) -> bool {
+        match self {
+            #[cfg(feature = "sql")]
+            Self::Sqruff => true,
+            _ => false,
+        }
+    }
+
     pub(crate) const fn tool(self) -> &'static str {
         match self {
             Self::Shellcheck => "shellcheck",
@@ -262,6 +271,14 @@ impl From<Result<usize>> for Fixed {
 
 pub(crate) fn is_encoded(tool: Formatter, text: &str) -> bool {
     tool == Formatter::Rubocop && ruby::other_encoding(text.as_bytes()).is_some()
+}
+
+pub(crate) fn needs_toolchain(name: &str) -> bool {
+    ruby::is_ruby(name)
+        || rust::is_rust(name)
+        || dart::is_dart(name)
+        || kotlin::is_kotlin(name)
+        || swift::is_swift(name)
 }
 
 pub(crate) fn formatter(name: &str) -> Option<Formatter> {
@@ -479,7 +496,7 @@ pub(crate) fn linter(path: &Path) -> Option<Linter> {
     }
     let name = path.file_name()?.to_str()?;
     if docker::may_be_image(name)
-        && std::fs::read_to_string(path).is_ok_and(|text| docker::is_image(path, &text))
+        && rasp_write::read_to_string(path).is_ok_and(|text| docker::is_image(path, &text))
     {
         return Some(Linter::Hadolint);
     }
@@ -917,12 +934,16 @@ fn missing_runtimes(files: &[PathBuf]) -> Vec<String> {
         .into_iter()
         .map(|(name, (needed, languages))| {
             let languages: Vec<&str> = languages.into_iter().collect();
-            format!(
+            let note = format!(
                 "{name} is not installed, so {} files {}; {}",
                 languages.join(" and "),
                 needed.fallback.unwrap_or("were not linted"),
                 needed.install
-            )
+            );
+            if needed.fallback.is_none() {
+                crate::lsp::details::unchecked(note.clone(), false);
+            }
+            note
         })
         .collect()
 }
@@ -932,7 +953,7 @@ fn digests(files: &[PathBuf]) -> HashMap<PathBuf, u128> {
         .par_iter()
         .filter(|file| linter(file).is_some())
         .filter_map(|file| {
-            let bytes = std::fs::read(file).ok()?;
+            let bytes = rasp_write::read(file).ok()?;
             Some((file.clone(), XxHash3_128::oneshot(&bytes)))
         })
         .collect()
@@ -957,7 +978,7 @@ fn write_fixes(
     let mut counts: HashMap<PathBuf, usize> = HashMap::new();
     for (path, fixes) in edits.into_iter().filter(|(_, f)| !f.is_empty()) {
         let absolute = root.join(&path);
-        let text = match std::fs::read_to_string(&absolute) {
+        let text = match rasp_write::read_to_string(&absolute) {
             Err(error) => {
                 if error.kind() != std::io::ErrorKind::InvalidData {
                     unsaved.push((absolute, error));
@@ -1093,11 +1114,11 @@ pub(crate) fn lint(
             continue;
         }
         let (text, index) = texts.entry(item.path.clone()).or_insert_with(|| {
-            let text = std::fs::read_to_string(root.join(&item.path)).unwrap_or_default();
+            let text = rasp_write::read_to_string(&root.join(&item.path)).unwrap_or_default();
             let index = LineIndex::new(&text);
             (text, index)
         });
-        outcome.diagnostics.push(Diagnostic {
+        let diagnostic = Diagnostic {
             source: Some(crate::rules::mask_secrets(index.line_text(text, item.line)).into_owned()),
             rule: item.rule,
             severity,
@@ -1108,7 +1129,9 @@ pub(crate) fn lint(
             end_column: item.end_column,
             message: item.message,
             fixable: !item.fixes.is_empty(),
-        });
+        };
+        crate::lsp::details::record(&diagnostic, || Detail::default().with_fix(item.fixes, true));
+        outcome.diagnostics.push(diagnostic);
     }
     outcome.diagnostics.sort();
     outcome.files_checked = files

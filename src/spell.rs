@@ -478,6 +478,9 @@ mod checker {
             .into_inner()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
         notes.sort();
+        for note in &notes {
+            crate::lsp::details::unchecked(note.clone(), false);
+        }
         Ok(Outcome {
             notes,
             failed: unsaved

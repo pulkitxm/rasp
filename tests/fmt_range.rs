@@ -160,3 +160,219 @@ fn a_range_never_changes_what_the_file_means() {
         assert_eq!(std::fs::read_to_string(&path).unwrap(), expected, "{name}");
     }
 }
+
+const NESTED: &str =
+    "[\n    {\n        \"a\": 1,\n        \"b\": {\n            \"c\": 2\n        }\n    }\n]\n";
+const CALLS: &str = "function f() {\n    return run(source, () => {\n        if (a) {\n            b()\n        }\n        last();\n    });\n}\n";
+
+fn code(text: &str) -> String {
+    text.chars()
+        .filter(|c| !c.is_whitespace() && *c != ';')
+        .collect()
+}
+
+#[test]
+fn no_choice_of_lines_loses_code() {
+    let dir = messy_repo();
+    for (name, text) in [("b.json", NESTED), ("b.js", CALLS)] {
+        let lines = text.lines().count();
+        for first in 1..=lines {
+            for last in first..=lines {
+                let range = format!("{first}-{last}");
+                let args = ["fmt", "--stdin-filepath", name, "--range", &range];
+                let output = rasp(dir.path(), &args, Some(text));
+                let updated = String::from_utf8(output.stdout).unwrap();
+                assert_eq!(code(&updated), code(text), "{name} {range}:\n{updated}");
+                for (at, (old, new)) in text.lines().zip(updated.lines()).enumerate() {
+                    let is_chosen = (first..=last).contains(&(at + 1));
+                    assert!(is_chosen || old == new, "{name} {range}:\n{updated}");
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn one_line_of_a_file_that_changes_everywhere_is_formatted_alone() {
+    let dir = messy_repo();
+    for (name, line, expected) in [
+        ("a.css", ".c{color:red}\n", ".c {\n  color: red;\n}\n"),
+        (
+            "a.js",
+            "function f(){return 0}\n",
+            "function f() {\n  return 0;\n}\n",
+        ),
+    ] {
+        let text = line.repeat(40);
+        let output = rasp(
+            dir.path(),
+            &["fmt", "--range", "20-20", "--stdin-filepath", name],
+            Some(&text),
+        );
+        let wanted = line.repeat(19) + expected + &line.repeat(20);
+        assert_eq!(String::from_utf8(output.stdout).unwrap(), wanted, "{name}");
+    }
+}
+
+#[test]
+fn one_case_of_a_long_switch_is_formatted_alone() {
+    let dir = messy_repo();
+    let line = "    case 'x0': return 'y'\n";
+    let wrap = |cases: String| format!("function f(a) {{\n  switch (a) {{\n{cases}  }}\n}}\n");
+    let output = rasp(
+        dir.path(),
+        &["fmt", "--range", "10-10", "--stdin-filepath", "a.js"],
+        Some(&wrap(line.repeat(60))),
+    );
+    let expected = "    case \"x0\":\n      return \"y\";\n";
+    let wanted = wrap(line.repeat(7) + expected + &line.repeat(52));
+    assert_eq!(String::from_utf8(output.stdout).unwrap(), wanted);
+}
+
+#[test]
+fn text_from_stdin_that_rasp_cannot_format_comes_back_unchanged() {
+    let dir = messy_repo();
+    let notebook = "{\"cells\":[],\"metadata\":{\"language_info\":{\"name\":\"R\"}},\"nbformat\":4,\"nbformat_minor\":5}\n";
+    for (name, text) in [("r.ipynb", notebook), ("a.md", "*  a\0b\n")] {
+        let output = rasp(dir.path(), &["fmt", "--stdin-filepath", name], Some(text));
+        assert_eq!(output.status.code(), Some(0), "{output:?}");
+        assert_eq!(String::from_utf8(output.stdout).unwrap(), text, "{name}");
+    }
+}
+
+#[test]
+fn text_from_stdin_that_rasp_cannot_check_is_not_reported_clean() {
+    let dir = messy_repo();
+    for (name, text, reason) in [
+        ("a.js", &b"let a  = '\0'\n"[..], "contains a NUL byte"),
+        (
+            "b.js",
+            b"let a  = '\xe9'\n",
+            "could not be read as UTF-8 text",
+        ),
+    ] {
+        for flag in ["--check", "--diff", "-l"] {
+            let mut child = Command::new(env!("CARGO_BIN_EXE_rasp"))
+                .args(["fmt", flag, "--stdin-filepath", name])
+                .current_dir(dir.path())
+                .stdin(Stdio::piped())
+                .stdout(Stdio::piped())
+                .stderr(Stdio::piped())
+                .spawn()
+                .unwrap();
+            child.stdin.take().unwrap().write_all(text).unwrap();
+            let output = child.wait_with_output().unwrap();
+            assert_eq!(output.status.code(), Some(2), "{flag}: {output:?}");
+            let said = String::from_utf8_lossy(&output.stderr).into_owned();
+            assert!(said.contains(&format!("{name} {reason}")), "{said}");
+        }
+    }
+}
+
+#[test]
+fn only_python_blocks_need_the_config_of_ruff() {
+    let dir = messy_repo();
+    std::fs::write(dir.path().join("ruff.toml"), "line-length = \"x\"\n").unwrap();
+    for (language, code) in [
+        ("copy", 0),
+        ("happy", 0),
+        ("js title=py", 0),
+        ("python", 2),
+        ("Python title=a", 2),
+        ("{py}", 2),
+        (" pycon", 2),
+    ] {
+        let text = format!("```{language}\nx\n```\n");
+        let args = ["fmt", "--check", "--stdin-filepath", "a.md"];
+        let output = rasp(dir.path(), &args, Some(&text));
+        let said = String::from_utf8_lossy(&output.stderr);
+        assert_eq!(
+            said.contains("Python code was left"),
+            code == 2,
+            "{language}: {said}"
+        );
+        assert_eq!(output.status.code() == Some(2), code == 2, "{language}");
+    }
+}
+
+#[test]
+fn a_range_keeps_windows_line_endings() {
+    let dir = messy_repo();
+    for (name, text, range, expected) in [
+        (
+            "a.js",
+            "let a  =  1\r\nfunction f(){return 0}\r\nlet c  =  3\r\n",
+            "2-2",
+            "let a  =  1\r\nfunction f() {\r\n  return 0;\r\n}\r\nlet c  =  3\r\n",
+        ),
+        (
+            "a.css",
+            ".a{font-size:0}\r\n.b{font-size:0}",
+            "2-2",
+            ".a{font-size:0}\r\n.b {\r\n  font-size: 0;\r\n}\r\n",
+        ),
+        ("a.yaml", "a: 1\r\nb:   2\r\n", "1-1", "a: 1\r\nb:   2\r\n"),
+    ] {
+        let args = ["fmt", "--stdin-filepath", name, "--range", range];
+        let output = rasp(dir.path(), &args, Some(text));
+        assert_eq!(output.status.code(), Some(0), "{name}: {output:?}");
+        let updated = String::from_utf8(output.stdout).unwrap();
+        assert_eq!(updated, expected, "{name}");
+    }
+}
+
+#[test]
+fn python_in_new_markdown_is_formatted_whatever_way_its_path_is_given() {
+    let dir = messy_repo();
+    let text = "# T\n\n```python\nf( 'a' )\n```\n";
+    let whole = dir.path().join("whole.md");
+    for path in ["new.md", "./new.md", "not/yet.md", whole.to_str().unwrap()] {
+        let output = rasp(dir.path(), &["fmt", "--stdin-filepath", path], Some(text));
+        assert!(output.status.success(), "{path}: {output:?}");
+        let formatted = String::from_utf8(output.stdout).unwrap();
+        assert_eq!(formatted, "# T\n\n```python\nf(\"a\")\n```\n", "{path}");
+    }
+}
+
+#[test]
+fn a_range_in_a_file_with_windows_line_endings_leaves_the_other_lines_alone() {
+    let dir = messy_repo();
+    let many = "para\n\n".repeat(40);
+    let text = format!("x\n\n{many}1) x\n2) y\n\n{many}* far\n\n\n");
+    for text in [text.clone(), text.replace('\n', "\r\n")] {
+        for range in ["83-83", "84-84", "83-84"] {
+            let args = ["fmt", "--stdin-filepath", "a.md", "--range", range];
+            let output = rasp(dir.path(), &args, Some(&text));
+            let updated = String::from_utf8(output.stdout).unwrap();
+            let lines = |text: &str| -> Vec<String> {
+                text.split_inclusive('\n').map(str::to_owned).collect()
+            };
+            let (old, new) = (lines(&text), lines(&updated));
+            assert_eq!(old.len(), new.len(), "{range}");
+            let changed = old.iter().zip(&new).enumerate();
+            let changed: Vec<usize> = changed
+                .filter(|(_, (old, new))| old != new)
+                .map(|(at, _)| at + 1)
+                .collect();
+            assert!(changed.contains(&83) && changed.contains(&84), "{range}");
+            assert!(
+                changed.iter().all(|at| (82..=85).contains(at)),
+                "{range}: {changed:?}"
+            );
+        }
+    }
+}
+
+#[test]
+fn one_line_of_yaml_with_windows_line_endings_leaves_the_other_lines_alone() {
+    let dir = messy_repo();
+    let clean = "- a: 1\r\n".repeat(80);
+    let text = format!("{clean}- z:   1\r\n");
+    let output = rasp(
+        dir.path(),
+        &["fmt", "--stdin-filepath", "a.yaml", "--range", "81-81"],
+        Some(&text),
+    );
+    let updated = String::from_utf8(output.stdout).unwrap();
+    assert_eq!(updated, format!("{clean}- z: 1\r\n"));
+}

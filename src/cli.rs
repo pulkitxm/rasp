@@ -88,6 +88,10 @@ enum Command {
     },
     #[command(about = "Run an MCP server over stdio for coding agents")]
     Mcp,
+    #[command(
+        about = "Run a language server over stdio: findings, formatting and fixes as you type, in any editor"
+    )]
+    Lsp(crate::lsp::LspArgs),
     #[command(about = "Run as a coding agent hook, reading the hook payload on stdin")]
     Hook {
         #[arg(value_enum)]
@@ -265,7 +269,18 @@ pub(crate) struct CheckArgs {
 }
 
 pub(crate) fn run() -> Result<ExitCode> {
-    let cli = Cli::parse();
+    dispatch(Cli::parse())
+}
+
+pub(crate) fn run_with(args: impl IntoIterator<Item = OsString>) -> Result<ExitCode> {
+    dispatch(Cli::try_parse_from(args)?)
+}
+
+pub(crate) fn warm() {
+    <Cli as clap::CommandFactory>::command().build();
+}
+
+fn dispatch(cli: Cli) -> Result<ExitCode> {
     match cli.command {
         None => diagnose(&cli.check, "checking files", Gone::Check, engine::run),
         Some(Command::Check(args)) => diagnose(&args, "checking files", Gone::Check, engine::run),
@@ -277,6 +292,7 @@ pub(crate) fn run() -> Result<ExitCode> {
         Some(Command::Rules { json }) => list_rules(json),
         Some(Command::Explain { rule }) => explain(&rule),
         Some(Command::Mcp) => agents::mcp_server::serve(),
+        Some(Command::Lsp(args)) => crate::lsp::run(args),
         Some(Command::Hook { agent, event }) => hook::run(agent, event),
         Some(Command::Init {
             agents,
@@ -2150,8 +2166,14 @@ fn python_targets(
     python_only(invocation, rest, python::Mode::Format, overrides)
 }
 
+pub(crate) fn formats_as_python(path: &Path) -> bool {
+    python::is_python(path)
+        || cfg!(feature = "python")
+            && (python::is_named(path, python::Mode::Format) || python_script(path))
+}
+
 fn python_script(path: &Path) -> bool {
-    if path.extension().is_some() {
+    if path.extension().is_some() || !path.is_file() {
         return false;
     }
     let Ok(file) = std::fs::File::open(path) else {
@@ -2317,7 +2339,7 @@ fn format_files(raw: Vec<OsString>) -> Result<ExitCode> {
     if let Some(path) = flags
         .stdin_filepath
         .as_ref()
-        .filter(|path| python::is_python(path))
+        .filter(|path| formats_as_python(path))
     {
         rest.insert(0, path.as_os_str().to_owned());
         rest.insert(0, "--stdin-filename".into());
@@ -2339,7 +2361,16 @@ fn format_files(raw: Vec<OsString>) -> Result<ExitCode> {
             .paths
             .iter()
             .all(|path| path.is_file() && path.extension().is_none_or(|ext| ext != "md"));
-    let python::Discovered { blocks, others } = if stdin || only_plain_files {
+    let markdown = flags
+        .stdin_filepath
+        .as_ref()
+        .filter(|path| path.extension().is_some_and(|ext| ext == "md"));
+    let python::Discovered { blocks, others } = if let Some(path) = markdown {
+        python::Discovered {
+            blocks: python::blocks_of(path, &prepared.ruff_args, &prepared.overrides),
+            others: None,
+        }
+    } else if stdin || only_plain_files {
         python::Discovered::default()
     } else {
         python::discovered(&prepared.ruff_args, &prepared.overrides).unwrap_or_default()
@@ -2652,8 +2683,9 @@ fn native_report(
     if let Some(path) = flags
         .stdin_filepath
         .as_ref()
-        .filter(|path| !python::is_python(path))
+        .filter(|path| !formats_as_python(path))
     {
+        let resolver = resolver.with_blocks(blocks);
         return format_stdin(flags, &resolver, &prepared.root, path, range, level)
             .map(Native::Stdin);
     }
@@ -2690,23 +2722,22 @@ fn format_stdin(
 ) -> Result<u8> {
     let mut bytes = Vec::new();
     _ = std::io::stdin().read_to_end(&mut bytes)?;
-    let text = match String::from_utf8(bytes) {
-        Ok(text) => text,
-        Err(error) => {
-            if level >= LogLevel::Warn {
-                writeln!(
-                    std::io::stderr().lock(),
-                    "warning: {} could not be read as UTF-8 text, so it was left unformatted",
-                    path.display()
-                )?;
-            }
-            if !flags.dry() {
-                std::io::stdout().lock().write_all(error.as_bytes())?;
-            }
-            return Ok(0);
+    let Some(text) = engine::decode(bytes.clone()) else {
+        if level >= LogLevel::Warn {
+            writeln!(
+                std::io::stderr().lock(),
+                "warning: {}",
+                fmt::not_text(&bytes, &path.to_string_lossy())
+            )?;
         }
+        if flags.dry() {
+            return Ok(2);
+        }
+        std::io::stdout().lock().write_all(&bytes)?;
+        return Ok(0);
     };
     let absolute = std::env::current_dir()?.join(path);
+    rasp_write::hold(rasp_write::names_of(&absolute), bytes);
     let rel = engine::relative(root, &absolute);
     let ignored = resolver.ignored(&absolute)
         || tools::in_scope(root, vec![absolute.clone()], true, Some(&text))?.is_empty();
@@ -2727,8 +2758,13 @@ fn format_stdin(
             }
         }
     };
+    let unread = resolver.blocks.problem(&text).filter(|_| !ignored);
+    let unread = unread.map(|problem| format!("its Python code was left as written: {problem}"));
+    if let Some(reason) = &unread {
+        resolver.warn(format!("{rel}: {reason}"));
+    }
     if flags.dry()
-        && let Some(reason) = resolver.unchecked()
+        && let Some(reason) = resolver.unchecked().or(unread)
     {
         if level >= LogLevel::Error {
             writeln!(
