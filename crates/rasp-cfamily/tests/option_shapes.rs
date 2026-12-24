@@ -1441,3 +1441,39 @@ fn an_arrow_in_the_arguments_of_a_class_does_not_hide_it() {
         "struct F<auto(int)->int> : B {\n  using B::B;\n  using B::g;\n};\n",
     );
 }
+
+#[test]
+fn functions_with_two_heads_do_not_change_how_later_blocks_close() {
+    stays(
+        "",
+        "#ifdef Q\nint g1(int a) {\n#else\nint g1(void) {\n#endif\n  return 1;\n}\n#ifdef Q\nint g2(int a) {\n#else\nint g2(void) {\n#endif\n  return 1;\n}\nint f(int x) {\n  while (x > 1) {\n    if (x > 2) {\n      x -= 5;\n#ifdef A\n    }\n#endif\n    x--;\n#ifndef A\n  }\n#endif\n}\n#include \"b.inc\"\n#include \"a.inc\"\nreturn x;\n}\n",
+    );
+}
+
+#[test]
+fn semicolons_go_behind_functions_with_types_in_their_parameters() {
+    for (code, wanted) in [
+        (
+            "template <typename T = int> void f(T t) { g(); };\n",
+            "template <typename T = int> void f(T t) { g(); }\n",
+        ),
+        (
+            "template <typename T, typename = std::enable_if_t<X<T>>> void f(T t) { g(); };\n",
+            "template <typename T, typename = std::enable_if_t<X<T>>> void f(T t) { g(); }\n",
+        ),
+        (
+            "Foo::Foo(struct A *a, int l) : a_(a), l_(l) { init(); };\n",
+            "Foo::Foo(struct A *a, int l) : a_(a), l_(l) { init(); }\n",
+        ),
+        (
+            "template <template <class> class C> Foo::Foo(C<int> c) : x(c) { g(); };\n",
+            "template <template <class> class C> Foo::Foo(C<int> c) : x(c) { g(); }\n",
+        ),
+        (
+            "template <typename T, bool = X<T>()> struct P {\n  int x;\n};\n",
+            "template <typename T, bool = X<T>()> struct P {\n  int x;\n};\n",
+        ),
+    ] {
+        becomes("RemoveSemicolon: true\n", "x.cpp", code, wanted);
+    }
+}

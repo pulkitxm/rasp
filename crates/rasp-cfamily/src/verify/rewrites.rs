@@ -293,6 +293,10 @@ fn may_lose_its_semicolon(
         let Some(code) = code_at(items, index) else {
             continue;
         };
+        if let Some(template) = start_of_a_template(items, partners, index) {
+            index = template;
+            continue;
+        }
         let partner = partner(partners, index);
         match code {
             ";" | "{" => break,
@@ -345,6 +349,34 @@ fn may_lose_its_semicolon(
         is_empty = false;
     }
     is_empty || has_parameters
+}
+
+fn start_of_a_template(
+    items: &[Item<'_>],
+    partners: &[Option<usize>],
+    end: usize,
+) -> Option<usize> {
+    let mut depth = 0_usize;
+    let mut at = end + 1;
+    for _ in 0..MOST_CLASS_CODES {
+        at = at.checked_sub(1)?;
+        match code_at(items, at) {
+            Some(">") => depth += 1,
+            Some(">>") => depth += 2,
+            Some("<") => {
+                depth = depth.checked_sub(1)?;
+                if depth == 0 {
+                    let template = at.checked_sub(1)?;
+                    return is_at(items, template, "template").then_some(template);
+                }
+            }
+            Some(")" | "]" | "}") if depth > 0 => at = partner(partners, at)?,
+            Some(";" | "{") => return None,
+            _ if depth == 0 => return None,
+            _ => {}
+        }
+    }
+    None
 }
 
 fn initialized_by<'i>(

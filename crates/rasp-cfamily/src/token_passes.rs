@@ -325,27 +325,24 @@ impl Analyzer for EnumTrailingCommaEditor<'_> {
     }
 }
 
-fn follows_parameters(tok: Tok<'_>) -> bool {
-    is_behind_parameters(tok.text.get())
-}
-
 fn names_a_base<'a>(header_backwards: impl Iterator<Item = Tok<'a>>) -> bool {
-    let mut depth = 0_usize;
+    let mut parentheses = 0_usize;
+    let mut angles = 0_usize;
     let mut has_a_colon = false;
     for tok in header_backwards {
         if tok.is(Kind::RParen) {
-            depth += 1;
+            parentheses += 1;
         } else if tok.is(Kind::LParen) {
-            depth = depth.saturating_sub(1);
-        }
-        has_a_colon |= depth == 0 && tok.is(Kind::Colon);
-        if has_a_colon
-            && tok.is((Kind::KwClass, Kind::KwStruct, Kind::KwUnion))
-            && !tok
-                .previous_non_comment()
-                .is_some_and(|before| before.is((Kind::Less, Kind::Comma)))
-        {
-            return true;
+            parentheses = parentheses.saturating_sub(1);
+        } else if tok.is(Kind::Greater) {
+            angles += usize::from(parentheses == 0);
+        } else if tok.is(Kind::Less) {
+            angles = angles.saturating_sub(usize::from(parentheses == 0));
+        } else if parentheses == 0 && angles == 0 {
+            has_a_colon |= tok.is(Kind::Colon);
+            if has_a_colon && tok.is((Kind::KwClass, Kind::KwStruct, Kind::KwUnion)) {
+                return true;
+            }
         }
     }
     false
@@ -372,8 +369,10 @@ pub fn starts_with_a_macro(
     });
     last = parameters_before_a_colon(last).or(last);
     let mut is_named = false;
-    while let Some(word) = last.filter(|tok| tok.is(Kind::Identifier) || follows_parameters(tok)) {
-        is_named |= !follows_parameters(word) && !names_a_macro(word.text.get());
+    while let Some(word) =
+        last.filter(|tok| tok.is(Kind::Identifier) || is_behind_parameters(tok.text.get()))
+    {
+        is_named |= !is_behind_parameters(word.text.get()) && !names_a_macro(word.text.get());
         last = word.previous_non_comment();
     }
     let Some(name) = last.and_then(called_name) else {
@@ -400,7 +399,7 @@ fn parameters_before_a_colon(last: Option<Tok<'_>>) -> Option<Tok<'_>> {
             return std::iter::successors(tok.previous_non_comment(), |tok| {
                 tok.previous_non_comment()
             })
-            .find(|tok| !follows_parameters(tok))
+            .find(|tok| !is_behind_parameters(tok.text.get()))
             .filter(|before| before.is(Kind::RParen));
         }
     }

@@ -184,7 +184,7 @@ The check stops these files, because clang-format changes their code. These are 
 - With `CompactNamespaces`, a line comment behind two namespaces on one line when a third one starts on the next line, as in `namespace a { namespace b { // c`.
 - With `InsertBraces`, a condition that comes from a macro with its parentheses, as in `if COND f();`.
 - `#define A\` with `(x)` at the very start of the next line.
-- A namespace that gets its `{` from a macro, when a function with parameters comes first in it.
+- A namespace that gets its `{` from a macro, when includes and a function with parameters come first in it.
 - A path in angle brackets with `//` in it, as in `#include <a//b.h>`.
 - `__asm` instructions without braces and without a semicolon, as in `__asm mov eax, 1`, with a statement on the next line.
 - `<<<` and `>>>` as shifts in CUDA files, as in `a<<<b>>1`.

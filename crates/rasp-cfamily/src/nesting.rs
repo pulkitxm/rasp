@@ -9,13 +9,14 @@ const MOST_BRACES: i32 = 64;
 #[derive(Default)]
 pub struct Branches<T> {
     open: Vec<Branch<T>>,
-    unclosed: usize,
+    left_open: Vec<usize>,
 }
 
 impl<T: Clone> Branches<T> {
     pub fn read(&mut self, directive: &str, open: &mut Vec<T>, comes_first: impl Fn(&T) -> bool) {
         match directive {
             "if" | "ifdef" | "ifndef" => self.open.push(Branch {
+                closes_another: self.left_open.last() == Some(&open.len()),
                 before: open.clone(),
                 ends: Vec::new(),
                 has_an_else: false,
@@ -31,26 +32,35 @@ impl<T: Clone> Branches<T> {
                 if let Some(mut branch) = self.open.pop() {
                     let depth = branch.before.len();
                     branch.ends.push(std::mem::take(open));
-                    *open = branch.end(comes_first, self.unclosed > 0);
-                    self.unclosed = (self.unclosed + open.len()).saturating_sub(depth);
+                    *open = branch.end(comes_first);
+                    self.close(depth.min(open.len()));
+                    self.left_open.extend(depth + 1..=open.len());
                 }
             }
             _ => {}
         }
     }
+
+    fn close(&mut self, depth: usize) {
+        while self.left_open.last().is_some_and(|last| *last > depth) {
+            self.left_open.pop();
+        }
+    }
 }
 
 struct Branch<T> {
+    closes_another: bool,
     before: Vec<T>,
     ends: Vec<Vec<T>>,
     has_an_else: bool,
 }
 
 impl<T> Branch<T> {
-    fn end(self, comes_first: impl Fn(&T) -> bool, closes_a_branch: bool) -> Vec<T> {
+    fn end(self, comes_first: impl Fn(&T) -> bool) -> Vec<T> {
         let depth_before = self.before.len();
-        let may_be_closed_later =
-            !closes_a_branch && !self.has_an_else && self.before.last().is_some_and(&comes_first);
+        let may_be_closed_later = !self.closes_another
+            && !self.has_an_else
+            && self.before.last().is_some_and(&comes_first);
         let mut ends = self.possible_ends(comes_first);
         if may_be_closed_later {
             ends.retain(|end| end.len() >= depth_before);
@@ -229,6 +239,7 @@ impl<'a> IncludePlaces<'a> {
     fn leave(&mut self) {
         if self.levels.len() > 1 {
             self.levels.pop();
+            self.branches.close(self.levels.len());
         }
     }
 
