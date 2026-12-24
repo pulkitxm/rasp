@@ -130,7 +130,7 @@ jobs:
       - uses: taiki-e/install-action@796b71f44efba433c90f3fb578eeb2fc2e0c364c # v2
         with:
           tool: cargo-llvm-cov@0.9.4
-      - run: cargo llvm-cov --no-report --no-run --locked --package rasp-cli --test '*'
+      - run: cargo llvm-cov --no-report --locked --package rasp-cli --test '*' -- --list > /dev/null
       - uses: ./.github/actions/managed-tools
         with:
           binary: target/llvm-cov-target/debug/rasp
