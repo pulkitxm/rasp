@@ -1,7 +1,8 @@
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::path::{Path, PathBuf};
-use std::sync::LazyLock;
+use std::sync::{LazyLock, RwLock};
 
+use rayon::prelude::*;
 use regex::Regex;
 use serde::{Deserialize, Serialize};
 use twox_hash::XxHash3_128;
@@ -9,7 +10,7 @@ use twox_hash::XxHash3_128;
 use super::managed::Tool;
 use super::tool_key::Key;
 use super::{Found, Linter, actions, docker, kotlin, links, shell};
-use crate::cache::{Lookup, Pending, ResultCache};
+use crate::cache::{Lookup, Mark, Pending, ResultCache, mark};
 
 struct Policy {
     tools: Vec<&'static Tool>,
@@ -104,9 +105,27 @@ impl Dependency {
             state,
         }
     }
+}
 
-    fn holds(&self) -> bool {
-        Self::observe(self.path.clone(), self.content).state == self.state
+#[derive(Default)]
+struct Observed {
+    files: RwLock<HashMap<(PathBuf, bool), State>>,
+}
+
+impl Observed {
+    fn holds(&self, dependency: &Dependency) -> bool {
+        let key = (dependency.path.clone(), dependency.content);
+        if let Ok(files) = self.files.read()
+            && let Some(state) = files.get(&key)
+        {
+            return *state == dependency.state;
+        }
+        let state = Dependency::observe(key.0.clone(), key.1).state;
+        let holds = state == dependency.state;
+        if let Ok(mut files) = self.files.write() {
+            drop(files.insert(key, state));
+        }
+        holds
     }
 }
 
@@ -142,9 +161,38 @@ struct CachedRef<'a> {
 pub(crate) struct Prepared {
     pub(crate) hits: Vec<Found>,
     pub(crate) misses: Vec<PathBuf>,
-    pending: Vec<(String, Pending)>,
+    pending: Vec<(String, PathBuf, Pending)>,
     known: BTreeSet<String>,
     results: Option<ResultCache>,
+    inputs: Option<Inputs>,
+}
+
+struct Inputs {
+    key: Key,
+    linter: Linter,
+    namespace: u128,
+    seen: Vec<(PathBuf, Mark)>,
+}
+
+impl Inputs {
+    fn of(key: Key, linter: Linter, namespace: u128, files: &[PathBuf]) -> Self {
+        let seen = key
+            .inputs()
+            .chain(files)
+            .map(|path| (path.clone(), mark(path)))
+            .collect();
+        Self {
+            key,
+            linter,
+            namespace,
+            seen,
+        }
+    }
+
+    fn unchanged(&self) -> bool {
+        self.seen.iter().all(|(path, before)| mark(path) == *before)
+            && self.key.finish(&name(self.linter), reads_outside_inputs) == Some(self.namespace)
+    }
 }
 
 impl Prepared {
@@ -155,6 +203,7 @@ impl Prepared {
             pending: Vec::new(),
             known: BTreeSet::new(),
             results: None,
+            inputs: None,
         }
     }
 
@@ -163,13 +212,16 @@ impl Prepared {
     }
 
     pub(crate) fn finish(self, fresh: &Linted) {
-        let Some(results) = self.results else {
+        let (Some(results), Some(inputs)) = (self.results, self.inputs) else {
             return;
         };
+        if !inputs.unchanged() {
+            return;
+        }
         let mut by_path: BTreeMap<String, Vec<&Found>> = self
             .pending
             .iter()
-            .map(|(rel, _)| (rel.clone(), Vec::new()))
+            .map(|(rel, _, _)| (rel.clone(), Vec::new()))
             .collect();
         for item in &fresh.found {
             if !self.known.contains(&item.path) {
@@ -179,8 +231,9 @@ impl Prepared {
                 slot.push(item);
             }
         }
-        for (rel, pending) in self.pending {
-            if fresh.failed.iter().any(|failure| failure.path == rel) {
+        for (rel, path, pending) in self.pending {
+            if fresh.failed.iter().any(|failure| failure.path == rel) || !pending.still_holds(&path)
+            {
                 continue;
             }
             let found = by_path.remove(&rel).unwrap_or_default();
@@ -191,49 +244,57 @@ impl Prepared {
     }
 }
 
-pub(crate) fn prepare(
-    root: &Path,
-    linter: Linter,
-    files: Vec<PathBuf>,
-    settings: &str,
-) -> Prepared {
-    if crate::cache::disabled() {
-        return Prepared::uncached(files);
-    }
+pub(crate) fn prepare(root: &Path, linter: Linter, files: Vec<PathBuf>, mut key: Key) -> Prepared {
     let Some(policy) = policy(linter) else {
         return Prepared::uncached(files);
     };
-    let Some(namespace) = namespace(root, linter, &policy, &files, settings) else {
+    let Some(namespace) = add_inputs(&mut key, root, linter, &policy, &files)
+        .and_then(|()| key.finish(&name(linter), reads_outside_inputs))
+    else {
         return Prepared::uncached(files);
     };
-    let results = ResultCache::open(root, &format!("lint-{}", linter.tool()), namespace);
+    let results = ResultCache::open(root, &name(linter), namespace);
     if !results.enabled() {
         return Prepared::uncached(files);
     }
+    let observed = Observed::default();
+    let looked: Vec<(String, Lookup<Cached>)> = files
+        .par_iter()
+        .map(|file| {
+            let rel = crate::engine::relative(root, file);
+            let mut found = results.lookup(file, &rel, |cached: &Cached| {
+                cached
+                    .deps
+                    .iter()
+                    .all(|dependency| observed.holds(dependency))
+            });
+            if let Lookup::Miss(Some(pending)) = &mut found {
+                pending.release_bytes();
+            }
+            (rel, found)
+        })
+        .collect();
     let mut hits = Vec::new();
     let mut misses = Vec::new();
     let mut pending = Vec::new();
     let mut known = BTreeSet::new();
-    for file in &files {
-        let rel = crate::engine::relative(root, file);
+    for (file, (rel, found)) in files.iter().zip(looked) {
         _ = known.insert(rel.clone());
-        match results.lookup(file, &rel, |cached: &Cached| {
-            cached.deps.iter().all(Dependency::holds)
-        }) {
+        match found {
             Lookup::Hit(cached) => hits.extend(cached.found),
-            Lookup::Miss(Some(mut miss)) => {
-                miss.release_bytes();
-                pending.push((rel, miss));
+            Lookup::Miss(Some(miss)) => {
+                pending.push((rel, file.clone(), miss));
                 misses.push(file.clone());
             }
             Lookup::Miss(None) => misses.push(file.clone()),
         }
     }
-    if policy.whole_run && !misses.is_empty() {
+    if key.is_whole_run() && !misses.is_empty() {
         hits.clear();
         misses = files;
     }
     Prepared {
+        inputs: (!pending.is_empty()).then(|| Inputs::of(key, linter, namespace, &misses)),
         hits,
         misses,
         pending,
@@ -242,23 +303,29 @@ pub(crate) fn prepare(
     }
 }
 
-fn namespace(
+fn name(linter: Linter) -> String {
+    format!("lint-{}", linter.tool())
+}
+
+fn add_inputs(
+    key: &mut Key,
     root: &Path,
     linter: Linter,
     policy: &Policy,
     files: &[PathBuf],
-    settings: &str,
-) -> Option<u128> {
-    let mut key = Key::new(settings.to_owned());
+) -> Option<()> {
     for tool in &policy.tools {
         key.tool(tool)?;
     }
     if policy.java {
-        key.binary(kotlin::java()?)?;
+        key.java()?;
     }
     key.ancestors(files, policy.configs)?;
     key.home(policy.home_configs);
     if policy.whole_run {
+        key.depends_on_every_file();
+    }
+    if key.is_whole_run() {
         key.files(files.iter().cloned());
     }
     if linter == Linter::Actionlint {
@@ -270,7 +337,7 @@ fn namespace(
         );
     }
     key.env(policy.env_prefixes);
-    key.finish(&format!("lint-{}", linter.tool()), reads_outside_inputs)
+    Some(())
 }
 
 fn reads_outside_inputs(path: &Path, bytes: &[u8]) -> bool {

@@ -331,7 +331,7 @@ pub(crate) fn format_identity(
     })))?;
     if format_on_jvm_runtime(options) {
         key.tool(&GOOGLE_JAVA_FORMAT_JAR)?;
-        key.binary(super::kotlin::java()?)?;
+        key.java()?;
         key.env(&["JAVA_TOOL_OPTIONS", "JDK_JAVA_OPTIONS", "_JAVA_OPTIONS"]);
         Some(())
     } else {

@@ -63,8 +63,8 @@ pub(crate) fn is_kotlin(name: &str) -> bool {
         .is_some_and(|(_, ext)| ext == "kt" || ext == "kts")
 }
 
-pub(crate) fn java() -> Option<&'static PathBuf> {
-    static FOUND: OnceLock<Option<PathBuf>> = OnceLock::new();
+fn found_java() -> Option<&'static (PathBuf, String)> {
+    static FOUND: OnceLock<Option<(PathBuf, String)>> = OnceLock::new();
     FOUND
         .get_or_init(|| {
             let name = if cfg!(windows) { "java.exe" } else { "java" };
@@ -83,19 +83,28 @@ pub(crate) fn java() -> Option<&'static PathBuf> {
             explicit
                 .into_iter()
                 .chain(installed)
-                .find(|path| runs(path))
+                .find_map(|path| version(&path).map(|version| (path, version)))
         })
         .as_ref()
 }
 
-fn runs(java: &Path) -> bool {
-    Command::new(java)
+pub(crate) fn java() -> Option<&'static PathBuf> {
+    found_java().map(|(path, _)| path)
+}
+
+pub(super) fn java_version() -> Option<&'static str> {
+    found_java().map(|(_, version)| version.as_str())
+}
+
+fn version(java: &Path) -> Option<String> {
+    let output = Command::new(java)
         .arg("-version")
         .stdin(Stdio::null())
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .status()
-        .is_ok_and(|status| status.success())
+        .output()
+        .ok()
+        .filter(|output| output.status.success())?;
+    let text = [output.stderr, output.stdout].concat();
+    Some(String::from_utf8_lossy(&text).into_owned())
 }
 
 pub(crate) fn available() -> bool {

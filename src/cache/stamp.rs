@@ -49,6 +49,17 @@ impl FileState {
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct Mark(Option<Stamp>);
+
+pub(crate) fn mark(path: &Path) -> Mark {
+    Mark(
+        std::fs::metadata(path)
+            .ok()
+            .and_then(|meta| stamp(path, &meta)),
+    )
+}
+
 pub(super) fn nanos(time: SystemTime) -> i64 {
     time.duration_since(UNIX_EPOCH).map_or_else(
         |before| i64::try_from(before.duration().as_nanos()).map_or(i64::MIN, |nanos| -nanos),

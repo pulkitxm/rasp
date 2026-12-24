@@ -595,10 +595,11 @@ fn collect(
     let mut work = Vec::new();
     for (linter, files) in by_linter {
         let online = linter == Linter::Lychee && (options.online || config.lint.links.online());
-        let mut ready = if options.fix || online {
-            lint_cache::Prepared::uncached(files)
-        } else {
-            lint_cache::prepare(root, linter, files, &lint_settings(linter, config))
+        let key = (!options.fix && !online && !crate::cache::disabled())
+            .then(|| lint_key(linter, config));
+        let mut ready = match key {
+            Some(key) => lint_cache::prepare(root, linter, files, key),
+            None => lint_cache::Prepared::uncached(files),
         };
         found.append(&mut ready.hits);
         let misses = std::mem::take(&mut ready.misses);
@@ -785,11 +786,11 @@ fn lint_batches(
     Ok(linted)
 }
 
-fn lint_settings(linter: Linter, config: &Config) -> String {
-    match linter {
+fn lint_key(linter: Linter, config: &Config) -> tool_key::Key {
+    tool_key::Key::new(match linter {
         Linter::Lychee => format!("{:?}", config.lint.links),
         _ => String::new(),
-    }
+    })
 }
 
 fn run_linter(
