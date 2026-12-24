@@ -73,7 +73,7 @@ fn a_comment_after_content_stays_inside_its_block() {
 fn a_bracket_apart_from_a_variable_is_no_lookup() {
     assert_matches_prettier(
         "a.less",
-        "a{r:@o [E y];r:@g [/];r:@c [][0];r:@o [@y];r:@o [@y] [@z]}
+        "a{r:@o [E y];r:@g [/];r:@c [][0];r:@o [@y];r:@o [@y] [@z];r:@o [ @@y ][ p ];r:@o [p][@y]}
 b{grid-template-columns:@gutter [content] 1fr [end]}
 ",
     );
@@ -114,6 +114,13 @@ fn tokens_of_a_prelude_keep_their_borders() {
 fn a_number_without_its_exponent_keeps_the_letter() {
     let expected = "a {\n  b: 5e- 5e+ 1e3;\n  b: h(..9) 1..5;\n}\n";
     assert_formats("a.css", "a{b:5e- 5e+ 1E+3;b:h(..9) 1..5}", expected);
+}
+
+#[test]
+fn an_address_with_an_interpolation_holds_no_comment() {
+    let source =
+        "@import url(//a.b/c?d=#{ e('F g') }:100,300&h=i);\na {\n  b: url(//c/#{$d}/*.png);\n}\n";
+    assert_formats("a.scss", source, source);
 }
 
 #[test]

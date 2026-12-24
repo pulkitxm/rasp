@@ -688,6 +688,12 @@ fn unclosed(source: &str, variant: CssVariant) -> Option<(usize, &'static str)> 
                 open.push((at, byte));
                 at += 1;
             }
+            _ if inner == Some(b'u') => {
+                if byte == b')' {
+                    open.pop();
+                }
+                at += 1;
+            }
             _ if quote.is_some() => {
                 if quote == Some(byte) {
                     open.pop();
@@ -702,6 +708,10 @@ fn unclosed(source: &str, variant: CssVariant) -> Option<(usize, &'static str)> 
             }
             b'/' if line_comments && rest.starts_with(b"//") && custom_property.is_none() => {
                 at += rest.iter().position(|&byte| byte == b'\n').unwrap_or(rest.len());
+            }
+            b'(' if is_scss && ends_with_url(&source[..at]) && has_open_address(rest) => {
+                open.push((at, b'u'));
+                at += 1;
             }
             b'(' if ends_with_url(&source[..at]) && has_plain_address(rest, variant) => {
                 at += memmem::find(rest, b")").map_or(rest.len(), |end| end + 1);
@@ -723,10 +733,18 @@ fn unclosed(source: &str, variant: CssVariant) -> Option<(usize, &'static str)> 
     }
     open.last().map(|&(at, opener)| match opener {
         b'#' => (at, "interpolation"),
-        b'(' => (at, "parenthesis"),
+        b'(' | b'u' => (at, "parenthesis"),
         b'[' => (at, "bracket"),
         b'{' => (at, "block"),
         _ => (at, "string"),
+    })
+}
+
+fn has_open_address(call: &[u8]) -> bool {
+    let address = call[1..].trim_ascii_start();
+    let end = address.iter().position(|&byte| byte == b')').unwrap_or(address.len());
+    memmem::find(&address[..end], b"#{").is_some_and(|interpolation| {
+        !address[..interpolation].iter().any(|&byte| is_quote(byte) || byte == b'(')
     })
 }
 
@@ -842,14 +860,10 @@ fn unreadable_name(source: &[u8], variant: CssVariant) -> Option<(u32, u32)> {
                 at += 2;
             }
             b'!' if in_extend && lone_hyphen(at + 1) => return Some(offsets((at, at + 2))),
+            b'@' if source.get(at + 1) == Some(&b'{') => at = end_of(2, b"}"),
             b'@' => {
                 in_extend = starts_with(at, b"@extend");
-                let name = source[at + 1..]
-                    .iter()
-                    .take_while(|byte| {
-                        byte.is_ascii_alphanumeric() || b"-_".contains(byte) || !byte.is_ascii()
-                    })
-                    .count();
+                let name = name_length(&source[at + 1..]);
                 let end = at + 1 + name;
                 let is_rule =
                     QUERY_RULES.iter().any(|rule| source[at..end].eq_ignore_ascii_case(rule));
@@ -929,6 +943,30 @@ fn after_blanks(source: &[u8], mut at: usize, variant: CssVariant) -> usize {
         };
         at += blanks + 2 + end + closes.len();
     }
+}
+
+fn name_length(source: &[u8]) -> usize {
+    let mut at = 0;
+    while let Some(&byte) = source.get(at) {
+        match byte {
+            b'\\' => {
+                let digits = source[at + 1..]
+                    .iter()
+                    .take(6)
+                    .take_while(|byte| byte.is_ascii_hexdigit())
+                    .count();
+                at += 1 + digits.max(1);
+                if digits > 0 && source.get(at).is_some_and(u8::is_ascii_whitespace) {
+                    at += 1;
+                }
+            }
+            _ if byte.is_ascii_alphanumeric() || b"-_".contains(&byte) || !byte.is_ascii() => {
+                at += 1;
+            }
+            _ => break,
+        }
+    }
+    at.min(source.len())
 }
 
 fn name_before(before: &[u8]) -> &[u8] {

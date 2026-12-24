@@ -2267,16 +2267,7 @@ fn base_separator(
     // Less lookups: `@var [@result]` loses the gap (`var [@lookup]` rule).
     // A `[@...]` continues a lookup chain only when the chain HEAD is a Less value (`@config[@key][@key2]`);
     // bracket runs without one are NOT lookups (CSS grid line names: `[row1-end]` newline `[row2-start]` stays two values).
-    if continues_lookup(&values[i..])
-        && values[..i].iter().rev().find(|v| !is_lookup(v)).is_some_and(|head| {
-            matches!(
-                head,
-                ComponentValue::LessVariable(_)
-                    | ComponentValue::LessNamespaceValue(_)
-                    | ComponentValue::LessMixinCall(_)
-            )
-        })
-    {
+    if continues_lookup(values, i) {
         return Separator::Tight;
     }
 
@@ -2452,12 +2443,39 @@ fn is_lookup(value: &ComponentValue<'_>) -> bool {
     )
 }
 
-fn continues_lookup(values: &[ComponentValue<'_>]) -> bool {
-    let mut brackets = values
-        .iter()
-        .take_while(|value| matches!(value, ComponentValue::BracketBlock(_)))
-        .peekable();
-    brackets.peek().is_some() && brackets.all(is_lookup)
+fn is_lookup_key(value: &ComponentValue<'_>) -> bool {
+    is_lookup(value)
+        || matches!(
+            value,
+            ComponentValue::BracketBlock(bracket)
+                if matches!(bracket.value, [ComponentValue::InterpolableIdent(_)])
+        )
+}
+
+fn continues_lookup(values: &[ComponentValue<'_>], at: usize) -> bool {
+    let joins = |index: usize| {
+        is_lookup(&values[index])
+            || (is_lookup_key(&values[index])
+                && is_glued(values[index - 1].span(), values[index].span()))
+    };
+    if at == 0 || !joins(at) {
+        return false;
+    }
+    let mut first = at;
+    while first > 1 && joins(first - 1) {
+        first -= 1;
+    }
+    let follows_value = matches!(
+        values[first - 1],
+        ComponentValue::LessVariable(_)
+            | ComponentValue::LessNamespaceValue(_)
+            | ComponentValue::LessMixinCall(_)
+    );
+    follows_value
+        && values[at..]
+            .iter()
+            .take_while(|value| matches!(value, ComponentValue::BracketBlock(_)))
+            .all(is_lookup_key)
 }
 
 fn is_plain_word(value: &ComponentValue<'_>) -> bool {

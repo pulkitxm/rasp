@@ -1398,7 +1398,7 @@ fn write_import_comma_group<'a>(
     url_first: bool,
     f: &mut CssFormatter<'_, 'a>,
 ) {
-    if word_count == 1 {
+    if word_count < 2 {
         words.fmt(f);
     } else if url_first && word_count == 2 {
         write!(f, group(&words));
