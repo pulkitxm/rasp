@@ -15,4 +15,8 @@
 - #806 counts processor time for the limits of tools, #901 counts from the last output of the PHP process. Both hold: the clock starts again with every output of that process.
 - #411 is contained in #901.
 
-Progress: all six are merged with main at 9198b0dd. fmt, clippy --all-targets, the lint and format check of rasp on itself, scripts/licenses.py --check, the eval unit tests, the action tests and the site build pass. The whole test suite is running with the parity tools of CI.
+- While a clone was shallow, git picked a wrong merge base for #901. The history was completed and every merge was compared with a merge from the right base.
+- `src/cli.rs` lost two lines of #814 in the merge at first; a commit on train-07 brings them back (a Dart file that could not be linted fails the run).
+- Two workflows of the train run on pull requests by their paths: packages.yml (#802) and twice.yml (#806). Both match this train, so its CI run includes them. #906 on main moved other costly workflows off pull requests; the same can be done with these two later.
+
+Progress: a first run of the whole suite (513 test binaries) found three real failures, all fixed on train-07. A second full run on the head is under way.
