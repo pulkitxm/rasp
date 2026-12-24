@@ -2933,3 +2933,66 @@ fn stars_in_the_comments_of_a_config_are_no_aliases() {
         "sqlc.yaml",
     );
 }
+
+#[test]
+fn a_comment_of_sqlite_ends_at_its_first_end() {
+    let broken = "/* used by db/*.sql */\nDROP TABLE t u v;\nSELEC a FROM (;\n/* next */\nPRAGMA foreign_keys = 1;\n";
+    let correct = "/* used by db/*.sql */\nPRAGMA foreign_keys = 1;\n\n/* a\n   b */\nSELECT a\nFROM t;\n\n/* open\n";
+    let set = ("set/.sqruff", "[sqruff]\ndialect = sqlite\n");
+    let dir = project(&[
+        ("sqlite/a.sql", broken),
+        ("sqlite/b.sql", correct),
+        ("set/a.sql", broken),
+        ("set/b.sql", correct),
+        set,
+    ]);
+    let found = unread(dir.path());
+    assert_eq!(found.len(), 2, "{found:?}");
+    assert!(
+        found.iter().all(|line| line.contains("/a.sql")),
+        "{found:?}"
+    );
+    let output = rasp(dir.path(), &["fmt", "--check", "set/b.sql", "sqlite/b.sql"]);
+    assert_eq!(output.status.code(), Some(0), "{output:?}");
+}
+
+#[test]
+fn a_broken_file_of_a_project_with_one_database_passes_as_no_other() {
+    let flyway = "flyway.url=jdbc:postgresql://localhost/a\n";
+    let conflict = "INSERT INTO t (a) VALUES (1) ON CONFLICT CONFLICT(a) DO NOTHING;\n";
+    for (setting, at, text) in [
+        (("package.json", PG), "db/postgres/a.sql", conflict),
+        (("flyway.conf", flyway), "db/a.sql", conflict),
+        (
+            ("package.json", PG),
+            "db/a.sql",
+            "CREATE MATERIALIZED VIEW mv SELECT a FROM t;\n",
+        ),
+        (
+            ("package.json", PG),
+            "db/a.sql",
+            "SELECT a::jsonb AS b, count(*) FILTER (c > 2) AS n FROM t WHERE d = ANY(ARRAY[1]);\n",
+        ),
+        (
+            ("package.json", PG),
+            "db/a.sql",
+            "SELECT a -> 'b' AS c, d ->> 'e' AS f FROM t, LATERAL (SELEC 1 AS x) AS y;\n",
+        ),
+        (
+            ("package.json", MYSQL2),
+            "db/a.sql",
+            "SELECT `a` FROM FROM `t` WHERE `c` REGEXP 'x';\n",
+        ),
+    ] {
+        let dir = project(&[setting, (at, text)]);
+        assert_eq!(unread(dir.path()).len(), 1, "{text}");
+    }
+}
+
+#[test]
+fn a_name_with_an_escaped_backtick_is_not_split() {
+    let dir = project(&[("mysql/a.sql", "SELECT `a``b` FROM `t`;\n")]);
+    assert_eq!(unread(dir.path()).len(), 1);
+    let output = rasp(dir.path(), &["lint", "."]);
+    assert_eq!(findings(&output), Vec::<String>::new());
+}

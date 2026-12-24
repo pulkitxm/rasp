@@ -555,7 +555,8 @@ folders, the SQL itself, the SQL files around it and the database drivers of the
 project. It tries up to four dialects and takes the first that can read the file.
 When none of them can, it tries the statement that failed in the common dialects,
 except `tsql`, and takes the first of those that can read the whole file. It leaves
-this step out when a setting or a name shows the database. For a file in the
+this step out when a setting, a name, the files around it or a driver shows the
+database, because a broken file of a Postgres project would pass as another dialect. For a file in the
 migrations folder of Prisma, the `out` folder of Drizzle or directly in a folder
 that `sqlc.yaml` lists, rasp tries only the dialect of that setting, and `mariadb`
 beside `mysql`, so a file in the wrong dialect still fails. It prints what it chose and
@@ -582,7 +583,7 @@ When rasp chose the dialect itself, it differs from sqruff in these places:
   rasp does not choose a dialect, because a wrong one would change the string. The
   file fails and is named.
 - `postgres`, `redshift`, `duckdb`, `greenplum` and `materialize` read `"a""b"`,
-  one name with a quote in it, as two names. rasp does not choose them for such
+  one name with a quote in it, as two names, and `mysql` does so with `` `a``b` ``. rasp does not choose them for such
   a file.
 - `tsql` reads almost any words as the call of a procedure. rasp does not choose
   it for a file that calls a procedure without `EXEC`, or that holds `[]`, which
@@ -642,7 +643,9 @@ them. rasp adds the common forms of these to its grammar:
   `DECLARE a, b` in a procedure, and a function whose body is `RETURN`.
 - MySQL and MariaDB: the delimiters `//` and `$$`. At the end of a line they end a
   statement, also without a `DELIMITER` line. A space before one of them is not reported.
-- SQLite: `INDEXED BY`, `NOT INDEXED` and `COLLATE` in an expression.
+- SQLite: `INDEXED BY`, `NOT INDEXED` and `COLLATE` in an expression. A comment ends at
+  its first `*/`, as in SQLite. sqruff reads `/* db/*.sql */` on to a second `*/`, or to
+  the end of the file, and checks none of the SQL in between.
 
 ## SQL: a name that the query does define is not reported
 

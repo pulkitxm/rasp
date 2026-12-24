@@ -394,6 +394,11 @@ const COMMON: &[DialectKind] = &[
     DialectKind::Trino,
 ];
 
+fn are_kin(one: DialectKind, other: DialectKind) -> bool {
+    let mut kin = KIN.iter();
+    one == other || kin.any(|kin| kin.contains(&one) && kin.contains(&other))
+}
+
 pub(super) fn is_postgres_of_sqlc(file: &Path) -> bool {
     let (file, project) = place(file);
     let covers = |known: &Evidence| known.rank == Rank::Sqlc && known.covers(&file);
@@ -491,7 +496,7 @@ pub(super) fn others(signs: &Signs) -> impl Iterator<Item = Choice> {
         .copied()
         .flatten();
     let mut seen = BTreeSet::new();
-    let common = COMMON.iter().filter(|_| !signs.names_a_database);
+    let common = COMMON.iter().filter(|_| signs.shown.is_none());
     kin.map(because(false))
         .chain(common.map(because(true)))
         .filter(move |choice| !is_tried(&choice.dialect) && seen.insert(choice.dialect))
@@ -542,7 +547,8 @@ pub(super) fn choices(file: &Path, text: &str) -> Signs {
     let nearest: Vec<_> = nearest.collect();
     shown = shown.or_else(|| nearest.first().map(|choice| choice.dialect));
     choices.extend(nearest);
-    choices.extend(others.into_iter().map(syntax));
+    let fits = |other: &DialectKind| shown.is_none_or(|shown| are_kin(shown, *other));
+    choices.extend(others.into_iter().filter(fits).map(syntax));
     let mut seen = BTreeSet::from([DialectKind::Ansi]);
     choices.retain(|choice| seen.insert(choice.dialect));
     choices.truncate(MOST_TRIES);

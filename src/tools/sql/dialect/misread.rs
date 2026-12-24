@@ -65,11 +65,15 @@ fn splits_a_name(tree: &ErasedSegment) -> bool {
     let quoted = words
         .iter()
         .filter(|word| !word.raw().is_empty())
-        .map(|word| word.raw().starts_with('"'));
-    let mut before = false;
-    quoted.into_iter().any(|is_quoted| {
-        let after_another = before && is_quoted;
-        before = is_quoted;
+        .map(|word| {
+            ['"', '`']
+                .into_iter()
+                .find(|quote| word.raw().starts_with(*quote))
+        });
+    let mut before = None;
+    quoted.into_iter().any(|quote| {
+        let after_another = quote.is_some() && before == quote;
+        before = quote;
         after_another
     })
 }
