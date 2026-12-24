@@ -842,8 +842,13 @@ impl Tidy<'_> {
     }
 
     fn without_its_neighbour(&self, rel: &str, mut run: Run) -> Result<Run> {
-        let included = run.includers.as_ref().is_some_and(|all| !all.is_empty());
-        if run.compile_error().is_none() || included || self.database.lists(self.root, rel) {
+        let settled = if unknown_to_clang(rel).is_some() {
+            run.error.is_none()
+        } else {
+            let included = run.includers.as_ref().is_some_and(|all| !all.is_empty());
+            run.compile_error().is_none() || included
+        };
+        if settled || self.database.lists(self.root, rel) {
             return Ok(run);
         }
         let mut alone = self.read_as(rel, Flags::Alone)?;
@@ -878,6 +883,40 @@ impl Tidy<'_> {
     }
 
     fn read_as(&self, rel: &str, flags: Flags) -> Result<Run> {
+        let run = self.read_alone_or_in_a_source(rel, flags)?;
+        if is_header(rel) && run.found.iter().any(lacks_definition) {
+            return self.without_defined_elsewhere(run, rel, flags);
+        }
+        Ok(run)
+    }
+
+    fn without_defined_elsewhere(&self, mut run: Run, rel: &str, flags: Flags) -> Result<Run> {
+        let sources = self.includers.of(self.root, rel);
+        run.includers = Some(sources.clone());
+        for source in sources.iter().take(SOURCES_TRIED) {
+            let whole = self.whole(source, rel, flags)?;
+            let Some(whole) = whole.whole.get() else {
+                continue;
+            };
+            run = run.after(Consulted {
+                watched: whole.watched.clone(),
+                reach: whole.reach.clone(),
+            });
+            if whole.reads().is_ok() && whole.files.contains(rel) {
+                run.found.retain(|item| {
+                    let same = |other: &Found| {
+                        (&other.rule, &other.path, other.line, &other.message)
+                            == (&item.rule, &item.path, item.line, &item.message)
+                    };
+                    !lacks_definition(item) || whole.found.iter().any(same)
+                });
+                break;
+            }
+        }
+        Ok(run)
+    }
+
+    fn read_alone_or_in_a_source(&self, rel: &str, flags: Flags) -> Result<Run> {
         let part = unknown_to_clang(rel).is_some();
         let alone = flags == Flags::Alone;
         let request = Request {
@@ -1077,6 +1116,10 @@ impl Tidy<'_> {
         Ok(file)
     }
 
+    fn lacks_cuda(&self, rel: &str) -> bool {
+        self.no_cuda.load(Ordering::Relaxed) && is_cuda(rel)
+    }
+
     fn args(
         &self,
         request: Request<'_>,
@@ -1110,7 +1153,7 @@ impl Tidy<'_> {
                 format!("--checks={checks}")
             });
         }
-        if self.no_cuda.load(Ordering::Relaxed) && is_cuda(rel) {
+        if self.lacks_cuda(rel) {
             args.extend(NO_CUDA.map(str::to_owned));
         }
         if let Some(overlay) = self.views.overlay() {
@@ -1313,8 +1356,7 @@ impl Tidy<'_> {
         Run {
             first: None,
             reach: BTreeMap::new(),
-            watched: self
-                .watching
+            watched: (self.watching && !self.lacks_cuda(request.rel))
                 .then(|| {
                     let main = self.root.join(request.rel);
                     Watched::read(
@@ -1386,6 +1428,14 @@ const OUTSIDE_HEADER: [&str; 2] = [
     "-Wno-pragma-once-outside-header",
     "-Wno-pragma-system-header-outside-header",
 ];
+
+fn lacks_definition(found: &Found) -> bool {
+    matches!(
+        &*found.rule,
+        "clang-tidy/clang-diagnostic-undefined-internal"
+            | "clang-tidy/clang-diagnostic-undefined-inline"
+    )
+}
 
 fn is_doubtful(rule: &str) -> bool {
     matches!(

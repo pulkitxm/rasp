@@ -88,7 +88,7 @@ fn a_function_that_only_the_includer_defines_is_no_warning_in_the_part() {
     );
     let missing = format!("#include \"part.inl\"\n{end}");
     let broken = format!("#include \"nowhere.h\"\n{defined}");
-    for (whole, warnings, unchecked) in [(defined, 0, 0), (missing, 2, 0), (broken, 0, 1)] {
+    for (whole, warnings) in [(defined, 0), (missing, 2), (broken, 2)] {
         let (_dir, root) = project(&[
             ("part.inl", part.as_bytes()),
             ("whole.cpp", whole.as_bytes()),
@@ -96,7 +96,8 @@ fn a_function_that_only_the_includer_defines_is_no_warning_in_the_part() {
         let linted = lint(&root, &["part.inl"], None);
         let own = linted.found.iter().filter(|found| found.1 == "part.inl");
         assert_eq!(own.count(), warnings, "{whole} {:?}", linted.found);
-        assert_eq!(linted.failed.len(), unchecked, "{:?}", linted.failed);
+        assert!(linted.failed.is_empty(), "{:?}", linted.failed);
+        assert_eq!(linted.code, Some(0), "{:?}", linted.found);
     }
 }
 
@@ -265,5 +266,30 @@ fn a_changed_header_is_seen_when_the_flags_hide_the_folder_of_the_build() {
                 );
             }
         }
+    }
+}
+
+#[test]
+fn a_definition_that_goes_from_the_includer_of_a_header_is_missed_again() {
+    let header =
+        "#pragma once\ninline int twice(int a);\ninline int used(int a) { return twice(a); }\n";
+    let end = "int all() { return used(1); }\n";
+    let defined =
+        format!("#include \"part.hpp\"\ninline int twice(int a) {{ return 2 * a; }}\n{end}");
+    let missing = format!("#include \"part.hpp\"\n{end}");
+    let (dir, root) = project(&[("part.hpp", header.as_bytes())]);
+    let cache = dir.path().join("cache");
+    let rule = "clang-tidy/clang-diagnostic-undefined-inline";
+    for (whole, lines) in [
+        (&defined, &[][..]),
+        (&defined, &[]),
+        (&missing, &[2]),
+        (&missing, &[2]),
+        (&defined, &[]),
+    ] {
+        std::fs::write(root.join("whole.cpp"), whole).unwrap();
+        let linted = lint(&root, &["part.hpp"], Some(&cache));
+        assert_eq!(linted.lines(rule, "part.hpp"), lines, "{:?}", linted.found);
+        assert!(linted.failed.is_empty(), "{:?}", linted.failed);
     }
 }
