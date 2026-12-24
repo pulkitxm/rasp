@@ -1,0 +1,160 @@
+use serde_yaml_ng::Value as Yaml;
+
+use super::script::Step;
+use super::yaml;
+
+#[derive(Debug)]
+pub(super) enum Action {
+    Skip,
+    Tool(&'static str, Option<String>),
+    Run(Vec<Step>),
+    Refuse(&'static str),
+    Unknown,
+}
+
+const NOT_NEEDED: &[&str] = &[
+    "actions/checkout",
+    "actions/cache",
+    "actions/cache/restore",
+    "actions/cache/save",
+    "actions/upload-artifact",
+    "actions/download-artifact",
+    "Swatinem/rust-cache",
+    "mozilla-actions/sccache-action",
+    "docker/setup-buildx-action",
+    "docker/setup-qemu-action",
+    "step-security/harden-runner",
+    "styfle/cancel-workflow-action",
+    "browser-actions/setup-chrome",
+    "nrwl/nx-set-shas",
+    "gradle/actions/wrapper-validation",
+    "gradle/wrapper-validation-action",
+];
+
+const TOOLS: &[(&str, &str, &[&str])] = &[
+    ("actions/setup-node", "node", &["node-version", "node-version-file"]),
+    ("actions/setup-python", "python", &["python-version", "python-version-file"]),
+    ("actions/setup-go", "go", &["go-version", "go-version-file"]),
+    ("actions/setup-java", "java", &["java-version", "java-version-file"]),
+    ("actions/setup-dotnet", "dotnet", &["dotnet-version"]),
+    ("dtolnay/rust-toolchain", "rust", &["toolchain"]),
+    ("actions-rs/toolchain", "rust", &["toolchain"]),
+    ("actions-rust-lang/setup-rust-toolchain", "rust", &["toolchain"]),
+    ("moonrepo/setup-rust", "rust", &["channel"]),
+    ("taiki-e/install-action", "the cargo tools it installs", &["tool"]),
+    ("pnpm/action-setup", "pnpm", &["version"]),
+    ("oven-sh/setup-bun", "bun", &["bun-version"]),
+    ("denoland/setup-deno", "deno", &["deno-version"]),
+    ("astral-sh/setup-uv", "uv", &["version"]),
+    ("snok/install-poetry", "poetry", &["version"]),
+    ("ruby/setup-ruby", "ruby", &["ruby-version"]),
+    ("shivammathur/setup-php", "php", &["php-version"]),
+    ("erlef/setup-beam", "elixir", &["elixir-version"]),
+    ("dart-lang/setup-dart", "dart", &["sdk"]),
+    ("subosito/flutter-action", "flutter", &["flutter-version"]),
+    ("swift-actions/setup-swift", "swift", &["swift-version"]),
+    ("hashicorp/setup-terraform", "terraform", &["terraform_version"]),
+    ("opentofu/setup-opentofu", "tofu", &["tofu_version"]),
+    ("gradle/actions/setup-gradle", "gradle", &["gradle-version"]),
+    ("arduino/setup-protoc", "protoc", &["version"]),
+    ("bufbuild/buf-setup-action", "buf", &["version"]),
+    ("extractions/setup-just", "just", &["just-version"]),
+    ("arduino/setup-task", "task", &["version"]),
+    ("azure/setup-helm", "helm", &["version"]),
+    ("goto-bus-stop/setup-zig", "zig", &["version"]),
+    ("mlugg/setup-zig", "zig", &["version"]),
+    ("cachix/install-nix-action", "nix", &[]),
+];
+
+const PUBLISHING: &[&str] = &[
+    "deploy", "publish", "release", "pages", "login-action", "build-push", "configure-aws", "/auth", "upload-assets",
+];
+
+const REPORTING: &[&str] = &["codecov", "coveralls", "sonar", "codeql", "upload-sarif", "test-reporter", "comment", "labeler", "github-script", "slack", "stale"];
+
+pub(super) fn is_toolchain(uses: &str) -> bool {
+    let name = uses.split('@').next().unwrap_or_default();
+    TOOLS.iter().any(|(known, ..)| known.eq_ignore_ascii_case(name))
+}
+
+pub(super) fn of(uses: &str, with: &dyn Fn(&str) -> Option<String>) -> Action {
+    let (name, version) = uses.split_once('@').unwrap_or((uses, ""));
+    let is = |known: &&&str| known.eq_ignore_ascii_case(name);
+    if NOT_NEEDED.iter().any(|known| is(&known)) {
+        return Action::Skip;
+    }
+    if name.eq_ignore_ascii_case("ruby/setup-ruby") && with("bundler-cache").as_deref() == Some("true") {
+        return Action::Run(vec![Step::plain("bundle install")]);
+    }
+    if let Some((_, tool, keys)) = TOOLS.iter().find(|(known, ..)| known.eq_ignore_ascii_case(name)) {
+        let pinned = keys.iter().find_map(|key| with(key));
+        let from_ref = (*tool == "rust" && !version.is_empty() && version != "master")
+            .then(|| version.to_owned())
+            .filter(|_| name.eq_ignore_ascii_case("dtolnay/rust-toolchain"));
+        return Action::Tool(tool, pinned.or(from_ref));
+    }
+    if let Some(run) = equivalent(&name.to_ascii_lowercase(), with) {
+        return run;
+    }
+    let lower = name.to_ascii_lowercase();
+    if PUBLISHING.iter().any(|part| lower.contains(part)) {
+        return Action::Refuse("publishes or deploys");
+    }
+    if REPORTING.iter().any(|part| lower.contains(part)) {
+        return Action::Refuse("reports to a service");
+    }
+    Action::Unknown
+}
+
+fn equivalent(name: &str, with: &dyn Fn(&str) -> Option<String>) -> Option<Action> {
+    let given = |key: &str| with(key).unwrap_or_default();
+    let in_dir = |run: String, key: &str| {
+        Action::Run(vec![Step {
+            dir: with(key),
+            ..Step::plain(run.split_whitespace().collect::<Vec<_>>().join(" "))
+        }])
+    };
+    Some(match name {
+        "pulkitxm/rasp" => Action::Refuse("already runs a rasp pipeline"),
+        "actions-rs/cargo" => in_dir(format!("cargo {} {}", given("command"), given("args")), ""),
+        "actions-rs/clippy-check" => in_dir(format!("cargo clippy {}", given("args")), ""),
+        "golangci/golangci-lint-action" => in_dir(format!("golangci-lint run {}", given("args")), "working-directory"),
+        "pre-commit/action" => in_dir(
+            format!("pre-commit run --all-files {}", given("extra_args").replace("--all-files", "")),
+            "",
+        ),
+        "embarkstudios/cargo-deny-action" => in_dir(
+            format!("cargo deny check {}", given("command-arguments")),
+            "",
+        ),
+        "crate-ci/typos" => in_dir("typos".to_owned(), ""),
+        "psf/black" => in_dir(
+            format!(
+                "black {} {}",
+                with("options").unwrap_or_else(|| "--check --diff".to_owned()),
+                with("src").unwrap_or_else(|| ".".to_owned())
+            ),
+            "",
+        ),
+        "chartboost/ruff-action" | "astral-sh/ruff-action" => in_dir(
+            format!(
+                "ruff {} {}",
+                with("args").unwrap_or_else(|| "check".to_owned()),
+                with("src").unwrap_or_else(|| ".".to_owned())
+            ),
+            "",
+        ),
+        "biomejs/setup-biome" => Action::Tool("biome", with("version")),
+        "ludeeus/action-shellcheck" => in_dir("git ls-files -z '*.sh' | xargs -0 shellcheck".to_owned(), ""),
+        "gradle/gradle-build-action" => match with("arguments") {
+            Some(args) => in_dir(format!("./gradlew {args}"), "build-root-directory"),
+            None => Action::Tool("gradle", with("gradle-version")),
+        },
+        "bahmutov/npm-install" => in_dir("npm ci".to_owned(), "working-directory"),
+        _ => return None,
+    })
+}
+
+pub(super) fn with(step: &Yaml, key: &str) -> Option<String> {
+    step.get("with")?.get(key).and_then(yaml::scalar)
+}

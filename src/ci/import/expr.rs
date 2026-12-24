@@ -1,0 +1,358 @@
+use std::collections::BTreeMap;
+
+use super::script::live;
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(super) enum Value {
+    Text(String),
+    Bool(bool),
+    Null,
+    Event,
+    Person,
+    Unknown,
+}
+
+impl Value {
+    fn is_never(&self, text: &str) -> bool {
+        match self {
+            Self::Event => !matches!(text, "push" | "pull_request" | "merge_group"),
+            Self::Person => text.ends_with("[bot]"),
+            _ => false,
+        }
+    }
+
+    fn equals(&self, other: &Self) -> Option<bool> {
+        match (self.text(), other.text()) {
+            (Some(left), Some(right)) => Some(left.eq_ignore_ascii_case(&right)),
+            (Some(text), None) if other.is_never(&text) => Some(false),
+            (None, Some(text)) if self.is_never(&text) => Some(false),
+            _ => None,
+        }
+    }
+
+    fn truth(&self) -> Option<bool> {
+        match self {
+            Self::Text(text) => Some(!text.is_empty() && text != "0"),
+            Self::Bool(flag) => Some(*flag),
+            Self::Null => Some(false),
+            Self::Event | Self::Person | Self::Unknown => None,
+        }
+    }
+
+    fn text(&self) -> Option<String> {
+        match self {
+            Self::Text(text) => Some(text.clone()),
+            Self::Bool(flag) => Some(flag.to_string()),
+            Self::Null => Some(String::new()),
+            Self::Event | Self::Person | Self::Unknown => None,
+        }
+    }
+}
+
+pub(super) type Values = BTreeMap<String, String>;
+
+#[derive(Debug, Clone, Default)]
+pub(super) struct Scope {
+    pub(super) matrix: Values,
+    pub(super) env: Values,
+    pub(super) inputs: Values,
+    pub(super) repository: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum Token {
+    Text(String),
+    Name(String),
+    Symbol(&'static str),
+}
+
+const SYMBOLS: &[&str] = &["==", "!=", "<=", ">=", "&&", "||", "<", ">", "!", "(", ")", ","];
+
+fn tokens(text: &str) -> Option<Vec<Token>> {
+    let mut found = Vec::new();
+    let mut rest = text.trim_start();
+    while !rest.is_empty() {
+        if let Some(quoted) = rest.strip_prefix('\'') {
+            let mut value = String::new();
+            let mut tail = quoted;
+            loop {
+                let (before, after) = tail.split_once('\'')?;
+                value.push_str(before);
+                if let Some(more) = after.strip_prefix('\'') {
+                    value.push('\'');
+                    tail = more;
+                } else {
+                    rest = after;
+                    break;
+                }
+            }
+            found.push(Token::Text(value));
+        } else if let Some(symbol) = SYMBOLS.iter().find(|symbol| rest.starts_with(**symbol)) {
+            found.push(Token::Symbol(symbol));
+            rest = rest.strip_prefix(symbol)?;
+        } else {
+            let is_part = |c: char| c.is_alphanumeric() || "_-.*[]'\"/".contains(c);
+            let end = rest.find(|c| !is_part(c)).unwrap_or(rest.len());
+            let (name, after) = rest.split_at_checked(end).filter(|(name, _)| !name.is_empty())?;
+            found.push(Token::Name(name.to_owned()));
+            rest = after;
+        }
+        rest = rest.trim_start();
+    }
+    Some(found)
+}
+
+struct Parser<'a> {
+    tokens: Vec<Token>,
+    at: usize,
+    depth: usize,
+    scope: &'a Scope,
+}
+
+const DEEPEST: usize = 64;
+
+impl Parser<'_> {
+    fn peek(&self) -> Option<&Token> {
+        self.tokens.get(self.at)
+    }
+
+    fn take(&mut self, symbol: &str) -> bool {
+        let is_next = matches!(self.peek(), Some(Token::Symbol(next)) if *next == symbol);
+        self.at += usize::from(is_next);
+        is_next
+    }
+
+    fn either(&mut self) -> Option<Value> {
+        let mut left = self.both()?;
+        while self.take("||") {
+            let right = self.both()?;
+            left = match (left.truth(), right.truth()) {
+                (Some(true), _) => left,
+                (Some(false), _) => right,
+                (None, Some(true)) if right == Value::Bool(true) => right,
+                (None, _) => Value::Unknown,
+            };
+        }
+        Some(left)
+    }
+
+    fn both(&mut self) -> Option<Value> {
+        let mut left = self.compared()?;
+        while self.take("&&") {
+            let right = self.compared()?;
+            left = match (left.truth(), right.truth()) {
+                (Some(false), _) => left,
+                (Some(true), _) => right,
+                (None, Some(false)) => Value::Bool(false),
+                (None, _) => Value::Unknown,
+            };
+        }
+        Some(left)
+    }
+
+    fn compared(&mut self) -> Option<Value> {
+        let left = self.single()?;
+        for (symbol, wanted) in [("==", Some(true)), ("!=", Some(false)), ("<=", None), (">=", None), ("<", None), (">", None)] {
+            if self.take(symbol) {
+                let right = self.single()?;
+                let equal = left.equals(&right);
+                return Some(match (equal, wanted) {
+                    (Some(equal), Some(wanted)) => Value::Bool(equal == wanted),
+                    _ => Value::Unknown,
+                });
+            }
+        }
+        Some(left)
+    }
+
+    fn single(&mut self) -> Option<Value> {
+        self.depth += 1;
+        if self.depth > DEEPEST {
+            return None;
+        }
+        let value = if self.take("!") {
+            self.single()?.truth().map_or(Value::Unknown, |truth| Value::Bool(!truth))
+        } else if self.take("(") {
+            let inner = self.either()?;
+            if !self.take(")") {
+                return None;
+            }
+            inner
+        } else {
+            let token = self.peek()?.clone();
+            self.at += 1;
+            match token {
+                Token::Text(text) => Value::Text(text),
+                Token::Name(name) if self.take("(") => self.call(&name)?,
+                Token::Name(name) => lookup(&name, self.scope),
+                Token::Symbol(_) => return None,
+            }
+        };
+        self.depth -= 1;
+        Some(value)
+    }
+
+    fn call(&mut self, name: &str) -> Option<Value> {
+        let mut args = Vec::new();
+        while !self.take(")") {
+            args.push(self.either()?);
+            if !self.take(",") && !matches!(self.peek(), Some(Token::Symbol(")"))) {
+                return None;
+            }
+        }
+        let texts: Option<Vec<String>> = args.iter().map(Value::text).collect();
+        Some(match (name.to_ascii_lowercase().as_str(), texts.as_deref()) {
+            ("always" | "success", _) => Value::Bool(true),
+            ("failure" | "cancelled", _) => Value::Bool(false),
+            ("contains", Some([whole, part])) => Value::Bool(lower(whole).contains(&lower(part))),
+            ("startswith", Some([whole, part])) => Value::Bool(lower(whole).starts_with(&lower(part))),
+            ("endswith", Some([whole, part])) => Value::Bool(lower(whole).ends_with(&lower(part))),
+            ("format", Some([pattern, values @ ..])) => {
+                let mut text = pattern.clone();
+                for (index, value) in values.iter().enumerate() {
+                    text = text.replace(&format!("{{{index}}}"), value);
+                }
+                Value::Text(text)
+            }
+            _ => Value::Unknown,
+        })
+    }
+}
+
+fn lower(text: &str) -> String {
+    text.to_ascii_lowercase()
+}
+
+fn lookup(name: &str, scope: &Scope) -> Value {
+    match name {
+        "true" => return Value::Bool(true),
+        "false" => return Value::Bool(false),
+        "null" => return Value::Null,
+        "github.repository" => {
+            return scope.repository.clone().map_or(Value::Unknown, Value::Text);
+        }
+        "github.event_name" => return Value::Event,
+        "github.actor" | "github.event.pull_request.user.login" => return Value::Person,
+        "github.event.pull_request.draft" => return Value::Bool(false),
+        "github.workspace" => return Value::Text(live("$RASP_ROOT")),
+        "github.sha" => return Value::Text(live("$(git rev-parse HEAD)")),
+        "runner.temp" => return Value::Text(live("${TMPDIR:-/tmp}")),
+        _ => {}
+    }
+    if name.starts_with(|c: char| c.is_ascii_digit()) {
+        return Value::Text(name.to_owned());
+    }
+    let known = |values: &Values, key: &str, otherwise: Value| {
+        values.get(key).map_or(otherwise, |text| match text.as_str() {
+            "true" => Value::Bool(true),
+            "false" => Value::Bool(false),
+            _ => Value::Text(text.clone()),
+        })
+    };
+    let normal = name.replace("['", ".").replace("']", "");
+    match normal.split_once('.') {
+        Some(("matrix", key)) => known(&scope.matrix, key, Value::Null),
+        Some(("env", key)) => known(&scope.env, key, Value::Unknown),
+        Some(("inputs", key)) => known(&scope.inputs, key, Value::Unknown),
+        _ => Value::Unknown,
+    }
+}
+
+fn evaluate(text: &str, scope: &Scope) -> Value {
+    let Some(tokens) = tokens(text) else {
+        return Value::Unknown;
+    };
+    let mut parser = Parser {
+        tokens,
+        at: 0,
+        depth: 0,
+        scope,
+    };
+    parser
+        .either()
+        .filter(|_| parser.at == parser.tokens.len())
+        .unwrap_or(Value::Unknown)
+}
+
+pub(super) fn condition(text: &str, scope: &Scope) -> Option<bool> {
+    let text = text.trim();
+    let inner = text
+        .strip_prefix("${{")
+        .and_then(|rest| rest.strip_suffix("}}"))
+        .filter(|inner| !inner.contains("${{"))
+        .unwrap_or(text);
+    evaluate(inner, scope).truth()
+}
+
+pub(super) fn fill(text: &str, scope: &Scope) -> Result<String, String> {
+    let mut filled = String::new();
+    let mut rest = text;
+    while let Some((before, after)) = rest.split_once("${{") {
+        let (inner, tail) = after
+            .split_once("}}")
+            .ok_or_else(|| "${{ without }}".to_owned())?;
+        filled.push_str(before);
+        let value = evaluate(inner, scope)
+            .text()
+            .ok_or_else(|| format!("${{{{ {} }}}}", inner.trim()))?;
+        filled.push_str(&value);
+        rest = tail;
+    }
+    filled.push_str(rest);
+    Ok(filled)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Scope, condition, fill};
+
+    fn scope() -> Scope {
+        let mut scope = Scope {
+            repository: Some("acme/shop".to_owned()),
+            ..Scope::default()
+        };
+        for (key, value) in [("node", "20"), ("os", "ubuntu-latest"), ("full", "true")] {
+            drop(scope.matrix.insert(key.to_owned(), value.to_owned()));
+        }
+        scope
+    }
+
+    #[test]
+    fn conditions_are_true_false_or_unknown() {
+        for (text, wanted) in [
+            ("matrix.node == 20", Some(true)),
+            ("${{ matrix.node != '20' }}", Some(false)),
+            ("always() && matrix.full", Some(true)),
+            ("failure()", Some(false)),
+            ("!cancelled()", Some(true)),
+            ("github.ref == 'refs/heads/main'", None),
+            ("github.ref == 'refs/heads/main' && matrix.node == '18'", Some(false)),
+            ("github.repository == 'acme/shop' && !matrix.missing", Some(true)),
+            ("startsWith(matrix.os, 'ubuntu')", Some(true)),
+            ("contains(matrix.os, 'win') || github.event_name == 'push'", None),
+            ("matrix['node'] == '20'", Some(true)),
+            ("(matrix.node == '20'", None),
+            ("steps.changes.outputs.web == 'true'", None),
+            ("github.event_name != 'schedule'", Some(true)),
+            ("github.event_name == 'pull_request'", None),
+            ("github.actor != 'dependabot[bot]'", Some(true)),
+            ("", None),
+        ] {
+            assert_eq!(condition(text, &scope()), wanted, "{text}");
+        }
+    }
+
+    #[test]
+    fn fills_known_values_and_names_the_first_unknown_one() {
+        assert_eq!(
+            fill("node ${{ matrix.node }} on ${{matrix.os}}", &scope()),
+            Ok("node 20 on ubuntu-latest".to_owned()),
+            "known"
+        );
+        assert_eq!(
+            fill("x ${{ secrets.TOKEN }}", &scope()),
+            Err("${{ secrets.TOKEN }}".to_owned()),
+            "unknown"
+        );
+    }
+}

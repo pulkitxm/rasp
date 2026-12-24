@@ -10,7 +10,7 @@ use serde::de::IgnoredAny;
 use serde_json::Value;
 use serde_json::value::RawValue;
 
-use super::config::Step;
+use super::config::{Shell, Step};
 use super::graph::Node;
 use crate::canonical::Canonical;
 use crate::diagnostic::{Diagnostic, Severity};
@@ -29,7 +29,7 @@ pub(crate) struct Finished {
 #[derive(Debug)]
 pub(crate) struct Context<'a> {
     pub(crate) root: &'a Path,
-    pub(crate) affected: Option<&'a str>,
+    pub(crate) affected: Option<String>,
 }
 
 #[derive(Debug)]
@@ -102,12 +102,43 @@ fn rasp(node: &Node, ctx: &Context<'_>) -> Result<Command> {
     Ok(command)
 }
 
+fn shell(shell: Shell) -> Result<Command> {
+    let sh = crate::hooks::run::shell();
+    match shell {
+        Shell::Sh => {
+            let mut command = Command::new(sh);
+            _ = command.arg("-c");
+            Ok(command)
+        }
+        Shell::Bash => {
+            let beside = sh.with_file_name(if cfg!(windows) { "bash.exe" } else { "bash" });
+            let bash = if cfg!(windows) && beside.is_file() {
+                beside
+            } else {
+                PathBuf::from("bash")
+            };
+            let mut command = Command::new(bash);
+            _ = command.args(["--noprofile", "--norc", "-c"]);
+            Ok(command)
+        }
+        Shell::Pwsh => {
+            let program = ["pwsh", "powershell"]
+                .into_iter()
+                .find_map(crate::child::on_path)
+                .context("this task needs PowerShell; install pwsh or remove the task")?;
+            let mut command = Command::new(program);
+            _ = command.args(["-NoProfile", "-NonInteractive", "-Command"]);
+            Ok(command)
+        }
+    }
+}
+
 pub(crate) fn run(node: &Node, ctx: &Context<'_>) -> Result<Finished> {
     let started = Instant::now();
     let step = match (&node.spec.run, node.spec.step) {
         (Some(script), _) => {
-            let mut command = Command::new(crate::hooks::run::shell());
-            _ = command.arg("-c").arg(script);
+            let mut command = shell(node.spec.shell.unwrap_or(Shell::Sh))?;
+            _ = command.arg(script.replace("\r\n", "\n"));
             base_env(&mut command, node, ctx);
             let captured = capture(command)?;
             StepResult::plain(captured.code, captured.output)
@@ -129,11 +160,10 @@ pub(crate) fn run(node: &Node, ctx: &Context<'_>) -> Result<Finished> {
     })
 }
 
-fn affected_arg(step: Step, node: &Node, ctx: &Context<'_>) -> Option<String> {
-    if node.package.is_some() || !step.honors_affected() {
-        return None;
-    }
-    ctx.affected.map(|base| format!("--affected={base}"))
+fn affected_arg(node: &Node, ctx: &Context<'_>) -> Option<String> {
+    node.follows_affected()
+        .then(|| ctx.affected.clone())
+        .flatten()
 }
 
 struct StepResult {
@@ -155,7 +185,7 @@ impl StepResult {
 }
 
 fn builtin(step: Step, node: &Node, ctx: &Context<'_>) -> Result<StepResult> {
-    let affected = affected_arg(step, node, ctx);
+    let affected = affected_arg(node, ctx);
     match step {
         Step::Check | Step::Spell | Step::Env | Step::Schema => {
             let mut command = rasp(node, ctx)?;

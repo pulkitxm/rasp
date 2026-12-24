@@ -1,0 +1,287 @@
+use std::collections::BTreeMap;
+use std::fmt::Write as _;
+
+use crate::hooks::run::quote;
+use crate::pipeline::config::{Shell, Task};
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum System {
+    Linux,
+    Macos,
+    Windows,
+}
+
+impl System {
+    pub(super) const fn name(self) -> &'static str {
+        match self {
+            Self::Linux => "Linux",
+            Self::Macos => "macOS",
+            Self::Windows => "Windows",
+        }
+    }
+
+    const fn guard(self) -> &'static str {
+        match self {
+            Self::Linux => "[ \"$(uname -s)\" = Linux ]",
+            Self::Macos => "[ \"$(uname -s)\" = Darwin ]",
+            Self::Windows => "[ -n \"$WINDIR\" ]",
+        }
+    }
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub(super) struct Step {
+    pub(super) name: Option<String>,
+    pub(super) run: String,
+    pub(super) dir: Option<String>,
+    pub(super) env: BTreeMap<String, String>,
+    pub(super) python: bool,
+    pub(super) pwsh: bool,
+    pub(super) pipefail: bool,
+    pub(super) may_fail: bool,
+    pub(super) only_on: Option<(System, bool)>,
+}
+
+impl Step {
+    pub(super) fn plain(run: impl Into<String>) -> Self {
+        Self {
+            run: run.into(),
+            ..Self::default()
+        }
+    }
+
+    pub(super) fn label(&self) -> String {
+        self.name.clone().unwrap_or_else(|| {
+            self.run
+                .lines()
+                .map(str::trim)
+                .find(|line| !line.is_empty())
+                .unwrap_or_default()
+                .to_owned()
+        })
+    }
+
+    fn is_bare(&self) -> bool {
+        self.dir.is_none()
+            && self.env.is_empty()
+            && !self.python
+            && !self.pwsh
+            && !self.pipefail
+            && !self.may_fail
+            && self.only_on.is_none()
+    }
+
+    pub(super) fn uses(&self, name: &str) -> bool {
+        mentions(&self.run, name) || self.env.values().any(|value| mentions(value, name))
+    }
+}
+
+pub(super) fn mentions(text: &str, name: &str) -> bool {
+    let is_name = |c: char| c.is_ascii_alphanumeric() || c == '_';
+    ["$", "${", "$env:", "%", "${#", "${!"].iter().any(|open| {
+        let wanted = format!("{open}{name}");
+        text.match_indices(&wanted).any(|(at, found)| {
+            text.get(at + found.len()..)
+                .is_some_and(|rest| !rest.starts_with(is_name))
+        })
+    })
+}
+
+const PROVIDED: &[(&str, &str)] = &[
+    ("GITHUB_WORKSPACE", "\"$RASP_ROOT\""),
+    ("CI_PROJECT_DIR", "\"$RASP_ROOT\""),
+    ("RUNNER_TEMP", "\"${TMPDIR:-/tmp}\""),
+    ("GITHUB_SHA", "\"$(git rev-parse HEAD)\""),
+    ("CI_COMMIT_SHA", "\"$(git rev-parse HEAD)\""),
+    ("CI_COMMIT_SHORT_SHA", "\"$(git rev-parse --short=8 HEAD)\""),
+    ("RUNNER_OS", "\"$(uname -s | sed s/Darwin/macOS/)\""),
+    ("GITHUB_STEP_SUMMARY", "/dev/null"),
+    ("GITHUB_OUTPUT", "/dev/null"),
+    ("GITHUB_PATH", "/dev/null"),
+];
+
+const HOST_ONLY: &[&str] = &["GITHUB_", "RUNNER_", "ACTIONS_", "CI_"];
+
+pub(super) fn host_variable(step: &Step) -> Option<String> {
+    let texts = std::iter::once(&step.run).chain(step.env.values());
+    for text in texts {
+        for (at, _) in text.match_indices('$') {
+            let name: String = text
+                .get(at + 1..)
+                .unwrap_or_default()
+                .trim_start_matches('{')
+                .chars()
+                .take_while(|c| c.is_ascii_alphanumeric() || *c == '_')
+                .collect();
+            let is_known = name == "GITHUB_ENV" || PROVIDED.iter().any(|(known, _)| *known == name);
+            let is_host = HOST_ONLY.iter().any(|prefix| name.starts_with(prefix));
+            if is_host && !is_known && !step.env.contains_key(&name) && !assigns(&step.run, &name) {
+                return Some(name);
+            }
+        }
+    }
+    None
+}
+
+fn assigns(script: &str, name: &str) -> bool {
+    let assignment = format!("{name}=");
+    script.split([' ', '\t', '\n', ';']).any(|word| {
+        word.starts_with(&assignment)
+    })
+}
+
+fn heredoc_mark(body: &str) -> String {
+    let mut mark = "RASP_STEP".to_owned();
+    while body.lines().any(|line| line.trim() == mark) {
+        mark.push('_');
+    }
+    mark
+}
+
+fn body(step: &Step) -> String {
+    let mut run = step.run.trim_end().to_owned();
+    if run.ends_with('\\') {
+        run.push('\n');
+    }
+    if step.python {
+        let mark = heredoc_mark(&run);
+        return format!("\"$(command -v python3 || command -v python)\" - <<'{mark}'\n{run}\n{mark}");
+    }
+    run
+}
+
+fn block(step: &Step) -> String {
+    let mut text = String::new();
+    if let Some((system, wanted)) = step.only_on {
+        let not = if wanted { "" } else { "! " };
+        _ = writeln!(text, "if {not}{}; then", system.guard());
+    }
+    if step.may_fail {
+        text.push_str("set +e\n");
+    }
+    text.push_str("(\n");
+    if step.may_fail {
+        text.push_str("set -e\n");
+    }
+    if step.pipefail {
+        text.push_str("set -o pipefail\n");
+    }
+    for (name, value) in &step.env {
+        _ = writeln!(text, "export {name}={}", value_word(value));
+    }
+    if let Some(dir) = &step.dir {
+        _ = writeln!(text, "cd {}", quote(dir));
+    }
+    _ = writeln!(text, "{}\n)", body(step));
+    if step.may_fail {
+        text.push_str("set -e\n");
+    }
+    if step.run.contains("GITHUB_ENV") {
+        text.push_str(
+            "while IFS= read -r line; do export \"$line\"; done < \"$GITHUB_ENV\"\n: > \"$GITHUB_ENV\"\n",
+        );
+    }
+    if step.only_on.is_some() {
+        text.push_str("fi\n");
+    }
+    text
+}
+
+pub(super) const OPEN: char = '\u{E000}';
+pub(super) const CLOSE: char = '\u{E001}';
+
+pub(super) fn live(code: &str) -> String {
+    format!("{OPEN}{code}{CLOSE}")
+}
+
+pub(super) fn in_script(text: &str) -> String {
+    text.replace([OPEN, CLOSE], "")
+}
+
+fn value_word(value: &str) -> String {
+    if !value.contains(OPEN) {
+        return quote(value);
+    }
+    let mut word = String::from("\"");
+    let mut is_live = false;
+    for c in value.chars() {
+        match c {
+            OPEN => is_live = true,
+            CLOSE => is_live = false,
+            '"' | '\\' | '$' | '`' if !is_live => {
+                word.push('\\');
+                word.push(c);
+            }
+            _ => word.push(c),
+        }
+    }
+    word.push('"');
+    word
+}
+
+pub(super) fn compose(steps: &[Step]) -> Task {
+    if let [only] = steps {
+        let is_line = only.run.trim().lines().count() == 1 && !only.run.contains(';');
+        if only.is_bare() && is_line && prelude(steps).is_empty() {
+            return Task {
+                run: Some(only.run.trim().to_owned()),
+                shell: Some(Shell::Bash),
+                ..Task::default()
+            };
+        }
+    }
+    if !steps.is_empty() && steps.iter().all(|step| step.pwsh) {
+        return pwsh(steps);
+    }
+    let mut text = String::from("set -e\n");
+    text.push_str(&prelude(steps));
+    for step in steps {
+        _ = writeln!(text, "echo {}", quote(&format!("== {}", step.label())));
+        text.push_str(&block(step));
+    }
+    Task {
+        run: Some(text),
+        shell: Some(Shell::Bash),
+        ..Task::default()
+    }
+}
+
+fn prelude(steps: &[Step]) -> String {
+    let mut text = String::new();
+    for (name, value) in PROVIDED {
+        if steps.iter().any(|step| step.uses(name)) {
+            _ = writeln!(text, "export {name}={value}");
+        }
+    }
+    if steps.iter().any(|step| step.uses("GITHUB_ENV")) {
+        text.push_str("GITHUB_ENV=$(mktemp)\nexport GITHUB_ENV\ntrap 'rm -f \"$GITHUB_ENV\"' EXIT\n");
+    }
+    text
+}
+
+fn pwsh(steps: &[Step]) -> Task {
+    let mut text = String::from("$ErrorActionPreference = 'Stop'\n");
+    for step in steps {
+        let literal = |value: &str| format!("'{}'", value.replace('\'', "''"));
+        _ = writeln!(text, "Write-Output {}", literal(&format!("== {}", step.label())));
+        for (name, value) in &step.env {
+            _ = writeln!(text, "$env:{name} = {}", literal(value));
+        }
+        if let Some(dir) = &step.dir {
+            _ = writeln!(text, "Push-Location {}", literal(dir));
+        }
+        _ = writeln!(
+            text,
+            "{}\nif ($LASTEXITCODE) {{ exit $LASTEXITCODE }}",
+            step.run.trim_end()
+        );
+        if step.dir.is_some() {
+            text.push_str("Pop-Location\n");
+        }
+    }
+    Task {
+        run: Some(text),
+        shell: Some(Shell::Pwsh),
+        ..Task::default()
+    }
+}

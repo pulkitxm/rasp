@@ -1,0 +1,463 @@
+mod actions;
+mod commands;
+mod expr;
+mod github;
+mod gitlab;
+mod merge;
+mod script;
+mod targets;
+mod yaml;
+
+use std::collections::{BTreeMap, BTreeSet};
+use std::io::Write as _;
+use std::path::Path;
+use std::process::ExitCode;
+
+use anyhow::{Result, bail};
+use clap::{Args, ValueEnum};
+
+use self::commands::Install;
+use self::script::Step;
+use crate::pipeline::config::{Step as BuiltIn, Task};
+use crate::style::plural;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, ValueEnum)]
+pub(crate) enum Origin {
+    Github,
+    Gitlab,
+    Make,
+    Just,
+    Task,
+    Npm,
+}
+
+impl Origin {
+    const HOSTED: &[Self] = &[Self::Github, Self::Gitlab];
+    const RUNNERS: &[Self] = &[Self::Make, Self::Just, Self::Task, Self::Npm];
+
+    fn find(self, root: &Path) -> Result<Found> {
+        match self {
+            Self::Github => github::find(root),
+            Self::Gitlab => gitlab::find(root),
+            Self::Make => targets::make(root),
+            Self::Just => targets::just(root),
+            Self::Task => targets::taskfile(root),
+            Self::Npm => targets::npm(root),
+        }
+    }
+}
+
+#[derive(Debug, Args)]
+pub(crate) struct ImportArgs {
+    #[arg(long, help = "Print the change to rasp.toml as a diff and write nothing")]
+    dry_run: bool,
+    #[arg(
+        long,
+        value_enum,
+        value_delimiter = ',',
+        value_name = "ORIGIN",
+        help = "Read only these: github, gitlab, make, just, task or npm; without it, the hosted CI files, or the task runner files when there are none"
+    )]
+    from: Vec<Origin>,
+}
+
+#[derive(Debug, Default)]
+struct Job {
+    source: String,
+    name: String,
+    description: Option<String>,
+    installs: Vec<Install>,
+    steps: Vec<Step>,
+    env: BTreeMap<String, String>,
+    needs: Vec<String>,
+    outputs: Vec<String>,
+    uncached: bool,
+    outside: Option<String>,
+}
+
+#[derive(Debug, PartialEq, Eq)]
+struct LeftOut {
+    job: String,
+    what: String,
+    why: String,
+}
+
+#[derive(Debug, Default)]
+struct Found {
+    files: Vec<String>,
+    jobs: Vec<Job>,
+    left_out: Vec<LeftOut>,
+    notes: Vec<String>,
+}
+
+impl Found {
+    fn leave_out(&mut self, job: &str, what: impl Into<String>, why: impl Into<String>) {
+        let item = LeftOut {
+            job: job.to_owned(),
+            what: what.into(),
+            why: why.into(),
+        };
+        if !self.left_out.contains(&item) {
+            self.left_out.push(item);
+        }
+    }
+
+    fn note(&mut self, note: impl Into<String>) {
+        let note = note.into();
+        if !self.notes.contains(&note) {
+            self.notes.push(note);
+        }
+    }
+
+    fn join(&mut self, other: Self) {
+        self.files.extend(other.files);
+        self.jobs.extend(other.jobs);
+        self.left_out.extend(other.left_out);
+        self.notes.extend(other.notes);
+    }
+}
+
+fn slug(text: &str) -> String {
+    let mut slug = String::new();
+    for c in text.chars() {
+        if c.is_alphanumeric() || matches!(c, '_' | '.') {
+            slug.push(c);
+        } else if !slug.ends_with('-') {
+            slug.push('-');
+        }
+    }
+    slug.trim_matches(['-', '.']).to_owned()
+}
+
+#[derive(Debug, Default)]
+struct Imported {
+    tasks: Vec<(String, Task)>,
+    pipeline: Vec<String>,
+    one_at_a_time: bool,
+}
+
+struct Names<'a> {
+    taken: &'a BTreeSet<String>,
+    used: BTreeSet<String>,
+}
+
+impl Names<'_> {
+    fn pick(&mut self, wanted: &str, source: &str) -> String {
+        let wanted = if wanted.is_empty() { "job" } else { wanted };
+        let file = source.split('#').next().unwrap_or_default();
+        let stem = file.rsplit('/').next().unwrap_or_default();
+        let stem = slug(stem.trim_start_matches('.').split('.').next().unwrap_or_default());
+        let numbered = (2..).map(|n| format!("{wanted}-{n}"));
+        let name = [wanted.to_owned(), format!("ci-{wanted}"), format!("{stem}-{wanted}")]
+            .into_iter()
+            .chain(numbered)
+            .find(|name| {
+                BuiltIn::from_name(name).is_none()
+                    && !self.taken.contains(name)
+                    && !self.used.contains(name)
+            })
+            .unwrap_or_else(|| wanted.to_owned());
+        _ = self.used.insert(name.clone());
+        name
+    }
+}
+
+#[derive(Debug)]
+struct Setup {
+    install: Install,
+    name: String,
+    task: Task,
+}
+
+fn in_dir(install: &Install) -> String {
+    install.dir.as_ref().map_or_else(
+        || install.command.clone(),
+        |dir| format!("cd {} && {}", crate::hooks::run::quote(dir), install.command),
+    )
+}
+
+fn made_by(root: &Path, install: &Install) -> (Option<Vec<String>>, Vec<String>) {
+    let prefix = install
+        .dir
+        .as_ref()
+        .map_or_else(String::new, |dir| format!("{}/", dir.trim_end_matches('/')));
+    let has = |file: &str| root.join(format!("{prefix}{file}")).exists();
+    let program = install.command.split_whitespace().next().unwrap_or_default();
+    let (lock, made) = match program {
+        "npm" => ("package-lock.json", "node_modules/.package-lock.json"),
+        "pnpm" => ("pnpm-lock.yaml", "node_modules/.modules.yaml"),
+        "yarn" if has(".yarnrc.yml") => ("yarn.lock", "node_modules/.yarn-state.yml"),
+        "yarn" => ("yarn.lock", "node_modules/.yarn-integrity"),
+        "composer" => ("composer.lock", "vendor/composer/installed.json"),
+        _ => return (None, Vec::new()),
+    };
+    if !has(lock) {
+        return (None, Vec::new());
+    }
+    let manifests: &[&str] = if program == "composer" {
+        &["composer.json"]
+    } else {
+        &["**/package.json", "!**/node_modules/**"]
+    };
+    let mut inputs: Vec<String> = manifests
+        .iter()
+        .chain(&[lock])
+        .map(|name| {
+            name.strip_prefix('!').map_or_else(
+                || format!("{prefix}{name}"),
+                |rest| format!("!{prefix}{rest}"),
+            )
+        })
+        .collect();
+    inputs.extend(
+        [".npmrc", ".yarnrc.yml", ".yarnrc", "pnpm-workspace.yaml"]
+            .into_iter()
+            .filter(|file| program != "composer" && has(file))
+            .map(|file| format!("{prefix}{file}")),
+    );
+    (Some(inputs), vec![format!("{prefix}{made}")])
+}
+
+fn ancestors(jobs: &[Job], start: usize) -> BTreeSet<usize> {
+    let mut seen = BTreeSet::new();
+    let mut queue = vec![start];
+    while let Some(index) = queue.pop() {
+        let needs = jobs.get(index).map_or_default(|job| job.needs.clone());
+        for (other, job) in jobs.iter().enumerate() {
+            if needs.contains(&job.source) && seen.insert(other) {
+                queue.push(other);
+            }
+        }
+    }
+    seen
+}
+
+fn share_a_folder(jobs: &[Job]) -> Option<(String, String)> {
+    let mut writers: Vec<(usize, String)> = Vec::new();
+    for (index, job) in jobs.iter().enumerate().filter(|(_, job)| job.outside.is_none()) {
+        for step in &job.steps {
+            if commands::writes(&step.run) {
+                let dir = step.dir.clone().unwrap_or_default();
+                let clash = writers.iter().find(|(other, used)| {
+                    *other != index
+                        && *used == dir
+                        && !ancestors(jobs, index).contains(other)
+                        && !ancestors(jobs, *other).contains(&index)
+                });
+                if let Some((other, _)) = clash {
+                    let name = |index: usize| jobs.get(index).map_or_default(|job| job.name.clone());
+                    return Some((name(*other), name(index)));
+                }
+                writers.push((index, dir));
+            }
+        }
+    }
+    None
+}
+
+fn setups(root: &Path, jobs: &[Job], names: &mut Names<'_>) -> Vec<Setup> {
+    let mut setups: Vec<Setup> = Vec::new();
+    for job in jobs {
+        for install in &job.installs {
+            if setups.iter().any(|setup| setup.install == *install) {
+                continue;
+            }
+            let (inputs, creates) = made_by(root, install);
+            let words: Vec<&str> = install.command.split_whitespace().take(2).collect();
+            let place = install.dir.as_deref().map_or_default(|dir| format!("-{dir}"));
+            let name = names.pick(&slug(&format!("{}{place}", words.join("-"))), &job.source);
+            let deps = setups
+                .iter()
+                .rev()
+                .find(|other| {
+                    other.install.family == install.family
+                        && (install.family != "npm" || other.install.dir == install.dir)
+                })
+                .map(|other| other.name.clone())
+                .into_iter()
+                .collect();
+            setups.push(Setup {
+                install: install.clone(),
+                task: Task {
+                    source: job.source.split('#').next().map(str::to_owned),
+                    run: Some(in_dir(install)),
+                    setup: true,
+                    env: BTreeMap::from([("CI".to_owned(), "true".to_owned())]),
+                    deps,
+                    inputs,
+                    creates,
+                    ..Task::default()
+                },
+                name,
+            });
+        }
+    }
+    setups
+}
+
+fn assemble(root: &Path, found: &mut Found, taken: &BTreeSet<String>) -> Imported {
+    let mut names = Names {
+        taken,
+        used: BTreeSet::new(),
+    };
+    for job in &mut found.jobs {
+        job.name = names.pick(&job.name, &job.source);
+    }
+    let clash = share_a_folder(&found.jobs);
+    if let Some((one, other)) = &clash {
+        found.note(format!(
+            "{one} and {other} can write to the same folder, so the pipeline runs one task at a time; raise `parallel` when they do not"
+        ));
+    }
+    let setups = setups(root, &found.jobs, &mut names);
+    let mut imported = Imported {
+        one_at_a_time: clash.is_some(),
+        ..Imported::default()
+    };
+    for setup in &setups {
+        imported.tasks.push((setup.name.clone(), setup.task.clone()));
+    }
+    for job in &found.jobs {
+        let mut deps: Vec<String> = setups
+            .iter()
+            .filter(|setup| job.installs.contains(&setup.install))
+            .map(|setup| setup.name.clone())
+            .collect();
+        deps.extend(
+            found
+                .jobs
+                .iter()
+                .filter(|other| other.source != job.source && job.needs.contains(&other.source))
+                .filter(|other| other.outside.is_none())
+                .map(|other| other.name.clone()),
+        );
+        let scripts: Vec<&str> = job.steps.iter().map(|step| step.run.as_str()).collect();
+        let is_stable = !job.uncached && !scripts.iter().any(|run| commands::depends_on_the_day(run));
+        let mut env = job.env.clone();
+        _ = env.entry("CI".to_owned()).or_insert_with(|| "true".to_owned());
+        imported.tasks.push((
+            job.name.clone(),
+            Task {
+                description: job.description.clone(),
+                source: Some(job.source.clone()),
+                deps,
+                env,
+                outputs: job.outputs.clone(),
+                cache: is_stable.then_some(true),
+                ..script::compose(&job.steps)
+            },
+        ));
+        if job.outside.is_none() {
+            imported.pipeline.push(job.name.clone());
+        }
+    }
+    imported
+}
+
+fn search(root: &Path, origins: &[Origin]) -> Result<Found> {
+    let gather = |origins: &[Origin]| -> Result<Found> {
+        let mut found = Found::default();
+        for origin in origins {
+            found.join(origin.find(root)?);
+        }
+        Ok(found)
+    };
+    if !origins.is_empty() {
+        return gather(origins);
+    }
+    let hosted = gather(Origin::HOSTED)?;
+    if !hosted.jobs.is_empty() {
+        return Ok(hosted);
+    }
+    for origin in Origin::RUNNERS {
+        let mut found = origin.find(root)?;
+        if !found.jobs.is_empty() {
+            found.left_out.splice(0..0, hosted.left_out);
+            found.notes.splice(0..0, hosted.notes);
+            return Ok(found);
+        }
+    }
+    Ok(hosted)
+}
+
+pub(crate) fn run(args: &ImportArgs) -> Result<ExitCode> {
+    let cwd = std::env::current_dir()?;
+    let root = crate::cli::git_toplevel(&cwd).unwrap_or(cwd);
+    import(&root, &args.from, args.dry_run)
+}
+
+pub(crate) fn import(root: &Path, origins: &[Origin], dry_run: bool) -> Result<ExitCode> {
+    let mut found = search(root, origins)?;
+    let target = merge::Target::read(root)?;
+    let imported = assemble(root, &mut found, target.taken());
+    let mut out = std::io::stdout().lock();
+    if imported.tasks.is_empty() {
+        report(&found, &mut out)?;
+        if found.files.is_empty() {
+            bail!(
+                "found no CI to import; rasp reads .github/workflows, .gitlab-ci.yml, Makefile, justfile, Taskfile.yml and package.json scripts"
+            );
+        }
+        bail!("{} has nothing rasp can run on this machine", found.files.join(", "));
+    }
+    let change = target.with(&imported)?;
+    if dry_run {
+        write!(out, "{}", change.diff())?;
+    } else {
+        change.write()?;
+    }
+    let verb = if dry_run { "would import" } else { "imported" };
+    writeln!(
+        out,
+        "{verb} {} from {} into {}",
+        plural(found.jobs.len(), "job"),
+        found.files.join(", "),
+        change.shown()
+    )?;
+    for name in &imported.pipeline {
+        writeln!(out, "  {name}")?;
+    }
+    for job in found.jobs.iter().filter(|job| job.outside.is_some()) {
+        writeln!(
+            out,
+            "  {} (not in the ci pipeline: {}; run it with `rasp ci --job {}`)",
+            job.name,
+            job.outside.as_deref().unwrap_or_default(),
+            job.name
+        )?;
+    }
+    report(&found, &mut out)?;
+    writeln!(
+        out,
+        "{}",
+        if dry_run {
+            "nothing was written; run it again without --dry-run"
+        } else {
+            "next: read the tasks, then run `rasp ci`"
+        }
+    )?;
+    crate::footer::say(format!(
+        "{} {}",
+        if dry_run { "Read" } else { "Imported" },
+        plural(found.jobs.len(), "job")
+    ));
+    Ok(ExitCode::SUCCESS)
+}
+
+fn report(found: &Found, out: &mut impl std::io::Write) -> Result<()> {
+    if !found.left_out.is_empty() {
+        writeln!(out, "left out, these stay on your hosted CI:")?;
+        for item in &found.left_out {
+            let step = if item.what.is_empty() {
+                String::new()
+            } else {
+                format!(" / {}", item.what)
+            };
+            writeln!(out, "  {}{step}: {}", item.job, item.why)?;
+        }
+    }
+    for note in &found.notes {
+        writeln!(out, "note: {note}")?;
+    }
+    Ok(())
+}
