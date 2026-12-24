@@ -595,28 +595,176 @@ fn a_broken_java_file_is_named_whatever_the_encoding_of_the_console() {
     assert!(!findings(&output, "checkstyle/").is_empty(), "{text}");
 }
 
+fn checker(inside: &str) -> String {
+    format!(
+        "<?xml version=\"1.0\"?>\n<!DOCTYPE module PUBLIC \"-//Checkstyle//DTD Checkstyle Configuration 1.3//EN\" \"https://checkstyle.org/dtds/configuration_1_3.dtd\">\n<module name=\"Checker\">{inside}<module name=\"TreeWalker\"><module name=\"EmptyBlock\"/></module></module>\n"
+    )
+}
+
 #[test]
 fn a_file_that_the_config_leaves_out_is_not_called_unchecked() {
     let Some(java) = parity("RASP_PARITY_JAVA") else {
         return;
     };
+    let app = "src/main/java/demo/App.java";
+    let leave_out = |pattern: &str| {
+        format!(
+            "<module name=\"BeforeExecutionExclusionFileFilter\"><property name=\"fileNamePattern\" value=\"{pattern}\"/></module>"
+        )
+    };
+    let basedir = "<property name=\"basedir\" value=\"${config_loc}/src/main/java\"/>";
     let (_dir, root) = project(None);
     write(
         &root,
-        &[(
-            "checkstyle.xml",
-            "<?xml version=\"1.0\"?>\n<!DOCTYPE module PUBLIC \"-//Checkstyle//DTD Checkstyle Configuration 1.3//EN\" \"https://checkstyle.org/dtds/configuration_1_3.dtd\">\n<module name=\"Checker\"><module name=\"BeforeExecutionExclusionFileFilter\"><property name=\"fileNamePattern\" value=\"Box\\.java$\"/></module><module name=\"TreeWalker\"><module name=\"EmptyBlock\"/></module></module>\n",
-        )],
+        &[
+            ("src/main/java/module-info.java", "module m {}\n"),
+            ("src/main/java/skip/Caf\u{e9}.java", FILES[0].1),
+        ],
+    );
+    for (inside, want) in [
+        (leave_out(r"module\-info\.java$|skip"), Some(app)),
+        (format!("{basedir}{}", leave_out("^skip/")), Some(app)),
+        (
+            "<property name=\"fileExtensions\" value=\"xml\"/>".to_owned(),
+            None,
+        ),
+    ] {
+        write(&root, &[("checkstyle.xml", &checker(&inside))]);
+        let output = rasp(&root, &java, &["lint", "--output-format", "json", "."]);
+        let report: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+        assert_eq!(report["failed"], serde_json::json!([]), "{inside} {report}");
+        let paths: BTreeSet<String> = findings(&output, "checkstyle/")
+            .into_iter()
+            .map(|key| key.0)
+            .collect();
+        assert_eq!(
+            paths,
+            want.map(str::to_owned).into_iter().collect(),
+            "{inside}"
+        );
+    }
+}
+
+#[test]
+fn the_broken_file_is_named_and_not_one_whose_name_holds_the_words_of_the_error() {
+    let Some(java) = parity("RASP_PARITY_JAVA") else {
+        return;
+    };
+    let (_dir, root) = project(None);
+    let source = FILES[1].1;
+    write(
+        &root,
+        &[
+            ("A.java", "class A {\n"),
+            ("M.java", source),
+            ("processing A.java", source),
+            ("z.java", source),
+        ],
     );
     let output = rasp(&root, &java, &["lint", "--output-format", "json", "."]);
     let report: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
-    assert_eq!(report["failed"], serde_json::json!([]), "{report}");
-    let paths: BTreeSet<String> = findings(&output, "checkstyle/")
-        .into_iter()
-        .map(|key| key.0)
-        .collect();
-    let want = BTreeSet::from(["src/main/java/demo/App.java".to_owned()]);
-    assert_eq!(paths, want);
+    let failed = report["failed"].as_array().unwrap();
+    assert_eq!(failed.len(), 1, "{report}");
+    let message = failed[0]["message"].as_str().unwrap();
+    assert!(message.starts_with("checkstyle could not lint A.java: "));
+    let found = findings(&output, "checkstyle/");
+    for path in ["M.java", "processing A.java", "z.java"] {
+        assert!(found.iter().any(|key| key.0 == path), "{path}: {found:?}");
+    }
+}
+
+#[test]
+fn a_checkstyle_basedir_does_not_change_the_paths_of_findings() {
+    let Some(java) = parity("RASP_PARITY_JAVA") else {
+        return;
+    };
+    let (_dir, root) = project(None);
+    let config = |basedir: &str| {
+        checker(&format!(
+            "{basedir}<property name=\"haltOnException\" value=\"false\"/>"
+        ))
+    };
+    write(
+        &root,
+        &[("Top.java", FILES[0].1), ("src/Bad.java", "class B {\n")],
+    );
+    let [plain, moved] = [
+        "",
+        "<property name=\"basedir\" value=\"${config_loc}/src\"/>",
+    ]
+    .map(|basedir| {
+        write(&root, &[("checkstyle.xml", &config(basedir))]);
+        let output = rasp(&root, &java, &["lint", "--output-format", "json", "."]);
+        let report: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+        (findings(&output, "checkstyle/"), report["failed"].clone())
+    });
+    assert!(plain.0.iter().any(|key| key.0 == "Top.java"), "{plain:?}");
+    assert_eq!(plain.1.as_array().unwrap().len(), 1, "{plain:?}");
+    assert_eq!(moved, plain);
+}
+
+#[test]
+fn a_pmd_rule_that_cannot_run_leaves_the_other_rules() {
+    let Some(java) = parity("RASP_PARITY_JAVA") else {
+        return;
+    };
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().canonicalize().unwrap().join("a, b");
+    write(
+        &root,
+        &[
+            (".git/HEAD", ""),
+            ("rasp.toml", "[lint.java]\nengine = \"pmd\"\n"),
+            (
+                "pmd.xml",
+                "<?xml version=\"1.0\"?>\n<ruleset name=\"r\" xmlns=\"http://pmd.sourceforge.net/ruleset/2.0.0\"><description>r</description><rule ref=\"category/java/design.xml\"/></ruleset>\n",
+            ),
+            (
+                "B.java",
+                "class B {\n  void f(boolean a, boolean b) {\n    if (a) { if (b) { f(b, a); } }\n  }\n}\n",
+            ),
+        ],
+    );
+    let output = rasp(&root, &java, &["lint", "--output-format", "json", "."]);
+    let found = findings(&output, "pmd/");
+    let has = |path: &str, line: u64, rule: &str| {
+        found
+            .iter()
+            .any(|key| key.0 == path && key.1 == line && key.3 == rule)
+    };
+    assert!(has("B.java", 3, "pmd/CollapsibleIfStatements"), "{found:?}");
+    assert!(has("pmd.xml", 1, "pmd/config"), "{found:?}");
+    let text = String::from_utf8_lossy(&output.stdout);
+    assert!(
+        text.contains("PMD cannot use the rule LoosePackageCoupling: "),
+        "{text}"
+    );
+}
+
+#[test]
+fn pmd_findings_are_read_whatever_the_encoding_of_the_machine() {
+    let Some(java) = parity("RASP_PARITY_JAVA") else {
+        return;
+    };
+    let (_dir, root) = project(Some("[lint.java]\nengine = \"pmd\"\n"));
+    write(
+        &root,
+        &[(
+            "A.java",
+            "class A {\n  void f() { int \u{e9}t\u{e9} = 1; }\n}\n",
+        )],
+    );
+    let args = ["lint", "--output-format", "json", "."];
+    let want = findings(&rasp(&root, &java, &args), "pmd/");
+    assert!(want.iter().any(|key| key.0 == "A.java"), "{want:?}");
+    for variable in ["JAVA_TOOL_OPTIONS", "_JAVA_OPTIONS"] {
+        let latin = [
+            (variable, "-Dfile.encoding=ISO-8859-1"),
+            ("RASP_NO_CACHE", "1"),
+        ];
+        let output = rasp_with(&root, &java, &args, &latin);
+        assert_eq!(findings(&output, "pmd/"), want, "{variable}");
+    }
 }
 
 #[test]

@@ -4,7 +4,7 @@ use std::sync::LazyLock;
 use anyhow::Result;
 use quick_xml::events::{BytesStart, Event};
 use quick_xml::reader::Reader;
-use regex::Regex;
+use regex::{Captures, Regex};
 
 const MAX_STEPS: usize = 64;
 
@@ -79,54 +79,39 @@ fn in_english(text: &str) -> String {
         .unwrap_or_else(|| text.to_owned())
 }
 
-#[derive(Debug, Default)]
-pub(crate) struct Exclusions {
-    any: bool,
-    patterns: Vec<Regex>,
-}
-
-impl Exclusions {
-    pub(crate) fn of(config: &str) -> Self {
-        let Some(all) = elements(config) else {
-            return Self {
-                any: true,
-                patterns: Vec::new(),
-            };
-        };
-        let mut found = Self::default();
-        for item in all.iter().filter(|item| !item.module) {
-            if item.name == "cacheFile" && item.parent == Some(0) {
-                found.any = true;
-            }
-            let excludes = item.name == "fileNamePattern"
-                && item
-                    .parent
-                    .and_then(|parent| all.get(parent))
-                    .is_some_and(|module| {
-                        module.name.contains("BeforeExecutionExclusionFileFilter")
-                    });
-            if !excludes {
-                continue;
-            }
-            let pattern = quick_xml::escape::unescape(&item.value)
-                .ok()
-                .filter(|value| !value.contains("${"))
-                .and_then(|value| Regex::new(&value).ok());
-            match pattern {
-                Some(pattern) => found.patterns.push(pattern),
-                None => found.any = true,
-            }
+pub(crate) fn basedir(config: &str, folder: &Path, properties: &[String]) -> Option<PathBuf> {
+    let all = elements(config)?;
+    let item = all
+        .iter()
+        .find(|item| !item.module && item.name == "basedir" && item.parent == Some(0))?;
+    let mut missing = false;
+    let value = UNSET.replace_all(&item.value, |found: &Captures<'_>| {
+        let name = found.get(1).map_or("", |name| name.as_str());
+        if name == "config_loc" {
+            return folder.to_string_lossy().into_owned();
         }
-        found
-    }
-
-    pub(crate) fn may_hold(&self, path: &Path, relative: &str) -> bool {
-        self.any
-            || self.patterns.iter().any(|pattern| {
-                pattern.is_match(&path.to_string_lossy()) || pattern.is_match(relative)
-            })
-    }
+        let start = format!("-D{name}=");
+        let set = properties
+            .iter()
+            .find_map(|property| property.strip_prefix(&start));
+        missing |= set.is_none();
+        set.unwrap_or_default().to_owned()
+    });
+    let value = if missing {
+        &item.default
+    } else {
+        value.as_ref()
+    };
+    (!value.is_empty()).then(|| PathBuf::from(value))
 }
+
+static UNSET: LazyLock<Regex> = LazyLock::new(|| {
+    #[expect(
+        clippy::expect_used,
+        reason = "the pattern is a constant exercised by the tests"
+    )]
+    Regex::new(r"\$\{([^}]*)\}").expect("valid property pattern")
+});
 
 #[derive(Debug, Clone)]
 struct Element {
@@ -408,43 +393,39 @@ fn moved(text: &str, module: &Element, right: &Element) -> Option<String> {
 
 #[cfg(test)]
 mod tests {
-    use std::path::Path;
-
-    use super::Exclusions;
-
-    fn checker(inside: &str) -> String {
-        format!("<module name=\"Checker\">{inside}</module>")
-    }
-
-    fn filter(module: &str, pattern: &str) -> String {
-        checker(&format!(
-            "<module name=\"{module}\"><property name=\"fileNamePattern\" value=\"{pattern}\"/></module>"
-        ))
-    }
+    use std::path::{Path, PathBuf};
 
     #[test]
-    fn only_a_file_that_the_config_leaves_out_may_be_missing() {
-        let excludes = |pattern: &str| filter("BeforeExecutionExclusionFileFilter", pattern);
-        let whole =
-            "com.puppycrawl.tools.checkstyle.filefilters.BeforeExecutionExclusionFileFilter";
-        for (config, path, want) in [
-            (excludes(r"module\-info\.java$"), "a/module-info.java", true),
-            (filter(whole, "B"), "a/B.java", true),
-            (excludes(r"module\-info\.java$"), "a/B.java", false),
-            (excludes("a&amp;b"), "a&b/B.java", true),
-            (excludes("^gen/"), "gen/B.java", true),
-            (excludes("${skipped}"), "a/B.java", true),
-            (excludes("(?!a)b"), "a/B.java", true),
-            (filter("RegexpOnFilename", ".*"), "a/B.java", false),
+    fn the_basedir_of_a_config_is_read_with_its_properties() {
+        let config = |property: &str| format!("<module name=\"Checker\">{property}</module>");
+        let folder = Path::new("/p/config");
+        let set = ["-Dtop=/top".to_owned()];
+        for (property, want) in [
+            ("", None),
+            ("<property name=\"basedir\" value=\"/a\"/>", Some("/a")),
             (
-                checker("<property name=\"cacheFile\" value=\"c\"/>"),
-                "a/B.java",
-                true,
+                "<property name=\"basedir\" value=\"${config_loc}/../src\"/>",
+                Some("/p/config/../src"),
             ),
-            (checker(""), "a/B.java", false),
+            (
+                "<property name=\"basedir\" value=\"${top}/x\" default=\"/d\"/>",
+                Some("/top/x"),
+            ),
+            (
+                "<property name=\"basedir\" value=\"${unset}\" default=\"/d\"/>",
+                Some("/d"),
+            ),
+            ("<property name=\"basedir\" value=\"${unset}\"/>", None),
+            (
+                "<module name=\"Other\"><property name=\"basedir\" value=\"/a\"/></module>",
+                None,
+            ),
         ] {
-            let found = Exclusions::of(&config).may_hold(&Path::new("root").join(path), path);
-            assert_eq!(found, want, "{config} {path}");
+            assert_eq!(
+                super::basedir(&config(property), folder, &set),
+                want.map(PathBuf::from),
+                "{property}"
+            );
         }
     }
 }

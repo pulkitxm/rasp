@@ -104,21 +104,21 @@ pub(crate) fn available() -> bool {
 
 const JVM_LOGS_TO_STDERR: [&str; 2] = ["-Xlog:disable", "-Xlog:all=warning:stderr"];
 
-const IN_ENGLISH: &str = "-Duser.language=en";
-
-const OUTPUT_IN_UTF_8: [&str; 2] = ["-Dstdout.encoding=UTF-8", "-Dstderr.encoding=UTF-8"];
+const SAME_EVERYWHERE: [&str; 4] = [
+    "-Duser.language=en",
+    "-Dfile.encoding=UTF-8",
+    "-Dstdout.encoding=UTF-8",
+    "-Dstderr.encoding=UTF-8",
+];
 
 const UTF_8_LOCALE: &str = "/usr/lib/locale/C.utf8";
 
 pub(crate) fn jvm(java: &Path) -> Command {
     let mut command = Command::new(java);
-    _ = command
-        .args(JVM_LOGS_TO_STDERR)
-        .args(OUTPUT_IN_UTF_8)
-        .arg(IN_ENGLISH);
+    _ = command.args(JVM_LOGS_TO_STDERR).args(SAME_EVERYWHERE);
     if let Some(mut options) = std::env::var_os("_JAVA_OPTIONS") {
         options.push(" ");
-        options.push(IN_ENGLISH);
+        options.push(SAME_EVERYWHERE.join(" "));
         _ = command.env("_JAVA_OPTIONS", options);
     }
     if cfg!(target_os = "linux") && (Path::new(UTF_8_LOCALE).is_dir() || !names_utf8_locale()) {
