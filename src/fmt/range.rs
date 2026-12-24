@@ -169,6 +169,7 @@ pub(super) enum Yaml {
 
 pub(super) struct Printer<F> {
     pub(super) yaml: Yaml,
+    pub(super) grows: bool,
     pub(super) format: F,
 }
 
@@ -184,7 +185,11 @@ pub(super) fn formatted_part(
     loop {
         (start, end) = hunks.whole_runs(start, end);
         let part = hunks.within(start, end);
-        if part == original || part == formatted || becomes(&part, formatted, &printer.format)? {
+        if !printer.grows
+            || part == original
+            || part == formatted
+            || becomes(&part, formatted, &printer.format)?
+        {
             return Ok(part);
         }
         if start == 0 && end >= hunks.old.len() {
@@ -209,7 +214,16 @@ mod tests {
         yaml: Yaml,
         format: impl Fn(&str) -> Result<String>,
     ) -> Result<String> {
-        super::formatted_part(original, formatted, span, &Printer { yaml, format })
+        super::formatted_part(
+            original,
+            formatted,
+            span,
+            &Printer {
+                yaml,
+                grows: true,
+                format,
+            },
+        )
     }
 
     const ORIGINAL: &str = "a  =  1\nb  =  2\nc  =  3\n";
@@ -259,6 +273,18 @@ mod tests {
             FORMATTED
         );
     }
+
+    #[test]
+    fn a_range_that_may_not_grow_keeps_the_other_lines() {
+        let printer = Printer {
+            yaml: Yaml::None,
+            grows: false,
+            format: |_: &str| bail!("never"),
+        };
+        let part = super::formatted_part(ORIGINAL, FORMATTED, Span::Lines(1, 1), &printer);
+        assert_eq!(part.unwrap(), "a = 1\nb  =  2\nc  =  3\n");
+    }
+
     #[test]
     fn lines_of_yaml_that_change_together_stay_together() {
         let original = "a:\n    b: 'c\n\n      '\n    d: 1\ne: 2\nf:   3\n";
