@@ -296,6 +296,12 @@ module Partial
 end
 
 module Partial
+  module SyntaxOnly
+    def enabled(*)
+      Partial.syntax_only? ? [RuboCop::Cop::Lint::Syntax] : super
+    end
+  end
+
   module AnyRuby
     def on_other_file
       super if Partial.broken_syntax?(processed_source, config)
@@ -305,6 +311,7 @@ end
 
 RuboCop::Cop::Base.prepend(Partial::Correction)
 RuboCop::Cop::Lint::Syntax.prepend(Partial::AnyRuby)
+RuboCop::Cop::Registry.prepend(Partial::SyntaxOnly)
 RuboCop::ConfigLoaderResolver.prepend(Partial::Resolver)
 RuboCop::ConfigValidator.prepend(Partial::Validator)
 if defined?(RuboCop::ConfigObsoletion::ExtractedCop)

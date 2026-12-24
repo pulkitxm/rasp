@@ -524,7 +524,7 @@ fn new_syntax_is_no_error_when_the_missing_style_may_set_the_ruby_version() {
 #[test]
 fn a_fix_that_fails_is_told_beside_the_missing_plugin() {
     let config = format!("plugins: rubocop-graphql\nrequire: ./stop.rb\n{QUIET}");
-    let stop = "abort 'no fixes today' if ARGV.include?('--autocorrect')\n";
+    let stop = "if ARGV.include?('--autocorrect')\n  warn 'no fixes today'\n  exit!(3)\nend\n";
     let Some(project) =
         Project::new(&[&[(".rubocop.yml", &config), ("stop.rb", stop), ("a.rb", UGLY)]])
     else {
