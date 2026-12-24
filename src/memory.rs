@@ -234,16 +234,18 @@ impl Memory {
             .is_some_and(|meta| meta.len() == 0)
     }
 
-    pub(crate) fn rest(&self) -> Option<()> {
-        let folder = self.folder()?;
-        _ = cache::write_atomic(&folder, &folder.join(&self.name), &[]).ok()?;
-        forget_oldest(&folder);
-        Some(())
-    }
-
-    pub(crate) fn wake(&self) {
-        if let Some(record) = self.record() {
-            drop(std::fs::remove_file(record));
+    pub(crate) fn rest_unless(&self, ruff_runs: bool) {
+        let rests = self.rests();
+        if rests && ruff_runs {
+            if let Some(record) = self.record() {
+                drop(std::fs::remove_file(record));
+            }
+        } else if !rests
+            && !ruff_runs
+            && let Some(folder) = self.folder()
+            && cache::write_atomic(&folder, &folder.join(&self.name), &[]).is_ok()
+        {
+            forget_oldest(&folder);
         }
     }
 

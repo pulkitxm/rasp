@@ -454,13 +454,15 @@ fn a_workflow_that_git_ignores_is_noticed() {
 }
 
 #[test]
-fn a_project_without_python_is_only_remembered_once_python_appears() {
+fn lint_only_follows_the_files_of_a_project_once_python_appears() {
     let place = Place::new();
-    let sizes = || -> Vec<u64> {
+    let empty = || -> Vec<bool> {
         let records = place.records().into_iter();
-        records
-            .map(|(path, _)| std::fs::metadata(path).unwrap().len())
-            .collect()
+        let mut empty: Vec<bool> = records
+            .map(|(path, _)| std::fs::metadata(path).unwrap().len() == 0)
+            .collect();
+        empty.sort_unstable();
+        empty
     };
     for (rel, _) in TREE
         .iter()
@@ -469,10 +471,11 @@ fn a_project_without_python_is_only_remembered_once_python_appears() {
         std::fs::remove_file(place.at(rel)).unwrap();
     }
     std::fs::remove_file(place.at("work/linked.py")).unwrap();
+    place.write("work/.hidden/tool.py", "import os\n");
     std::thread::sleep(SETTLED);
     let fresh = every_answer(&place, false);
     assert_eq!(every_answer(&place, true), fresh);
-    assert_eq!(sizes(), [0; COMMANDS.len()]);
+    assert_eq!(empty(), [false, true]);
     let records = place.records();
     assert_eq!(every_answer(&place, true), fresh);
     assert_eq!(place.records(), records);
@@ -482,15 +485,14 @@ fn a_project_without_python_is_only_remembered_once_python_appears() {
     let found = every_answer(&place, false);
     assert_ne!(found, fresh);
     assert_eq!(every_answer(&place, true), found);
-    assert_eq!(place.records().len(), 0);
+    assert_eq!(empty(), [false]);
     assert_eq!(every_answer(&place, true), found);
-    assert_eq!(sizes().len(), COMMANDS.len());
-    assert!(sizes().iter().all(|size| *size > 0));
+    assert_eq!(empty(), [false, false]);
     assert_eq!(every_answer(&place, true), found);
 
     std::fs::remove_file(place.at("work/app/unused.py")).unwrap();
     assert_eq!(every_answer(&place, true), fresh);
-    assert_eq!(sizes(), [0; COMMANDS.len()]);
+    assert_eq!(empty(), [false, true]);
 }
 
 #[test]

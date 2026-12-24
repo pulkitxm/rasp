@@ -324,13 +324,6 @@ impl Survey {
         &self.named_dirs
     }
 
-    pub(crate) fn shows_python(&self) -> bool {
-        self.files
-            .iter()
-            .chain(&self.named_dirs)
-            .any(|entry| python::is_python(&entry.path))
-    }
-
     pub(crate) fn languages(&self) -> Option<Languages> {
         let holds = |wanted: fn(&Path) -> bool| {
             let mut candidates = self

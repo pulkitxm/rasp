@@ -959,21 +959,12 @@ fn set_up(opened: Opened, gone: Gone, memory: Option<Memory>) -> Result<Setup> {
             .collect();
         staged_on_disk(&root, &config, &named, gone)?;
     }
-    let rested = memory.as_ref().is_some_and(Memory::rests);
-    let watching = memory.as_ref().filter(|_| !rested);
+    let watching = memory.as_ref().filter(|memory| !memory.rests());
     let surveys = Surveys::followed(watching.map_or(Follow::Nothing, Memory::follows));
     if let Some(memory) = watching {
         memory.watch();
+        drop(surveys.of(&scope, config.files.vendored));
     }
-    let memory = memory.filter(|memory| {
-        let python = surveys.of(&scope, config.files.vendored).shows_python();
-        match (rested, python) {
-            (true, true) => memory.wake(),
-            (false, false) => _ = memory.rest(),
-            (true, false) | (false, true) => {}
-        }
-        python && !rested
-    });
     let (overrides, mut unreadable) =
         python::overrides(&config, &root, &scope, &extras.rest, &surveys)?;
     if !unreadable.is_empty()
@@ -1597,6 +1588,9 @@ fn engine_reports(
         if pick_scripts(setup, only.as_ref(), &mut script) {
             codes.push(setup.forgiven(script_report(setup, script, &mut json)?));
         }
+    }
+    if let Some(memory) = &setup.memory {
+        memory.rest_unless(!matches!(ruff, Python::Nothing));
     }
     let mut recall = None;
     let (python_code, python) = match ruff {
