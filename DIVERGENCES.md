@@ -398,9 +398,29 @@ EOF;
 
 `mago fmt` writes a file that PHP rejects with "Invalid indentation - tabs and spaces cannot be mixed". rasp parses mago's output again, reports the file as failed and does not change it.
 
+It also compares the code before and after: names, values, strings, operators, their order and how they nest, and the words of the comments. Only what a formatter may change can differ, such as white space, redundant parentheses, trailing commas, the order of `use` lines, or quotes around the same text. When anything else differs, rasp reports the file as failed and does not change it.
+
+## PHP: Windows line endings inside a string are not changed
+
+mago 1.66.3 writes Unix line endings, also inside a heredoc or a double-quoted string with a variable, where the line ending is part of the value. A file with Windows line endings and such a string of several lines would then print other bytes. rasp names the file, asks to convert it to Unix line endings first, and does not change it. Files with Windows line endings that have no such string are formatted as mago formats them.
+
+## PHP: no comma after the last argument of `exit` and `die` before PHP 8.4
+
+When the argument of `exit()` or `die()` does not fit on a line, mago 1.66.3 adds a comma after it. PHP accepts that comma since 8.4, where `exit` became a function; before that, the file no longer parses:
+
+```php
+// mago fmt
+die(
+    'a long message'
+        . $reason,
+);
+```
+
+rasp leaves the comma out when the project's PHP version is older than 8.4.
+
 ## PHP: code nested too deep to format safely is left as it is
 
-mago 1.66.3 copies a closure, array, `match` or anonymous class several times when it is the first of two arguments, so a dozen of such calls inside each other need gigabytes of memory. It also runs out of stack in a single expression with many thousands of operators or method calls. The formatter is part of rasp and not a program that rasp can stop, so rasp reports such a file as failed and does not change it. The limits are 1000 nested parentheses, 8000 members in one type, about 1600 operators or method calls in one expression, and about ten such calls inside each other, which take about 600 MB.
+mago 1.66.3 copies the arguments of a call two or three times when the first of two arguments or the last one may take several lines, such as a closure, an array or a `match`. Such calls inside each other multiply the copies, so a dozen of them need gigabytes of memory. It also runs out of stack in a single expression with many thousands of operators or method calls. The formatter is part of rasp and not a program that rasp can stop, so rasp reports such a file as failed and does not change it. The limits are 1000 nested parentheses, 8000 members in one type, about 1600 operators or method calls in one expression, and 8 such calls inside each other when each of them copies three times. A file at that limit takes less than 300 MB.
 
 ## PHP: the project's oldest PHP version decides the syntax
 
