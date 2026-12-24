@@ -78,57 +78,11 @@ pub(crate) struct ProcessTree {
     ends_with_rasp: std::sync::Arc<win32job::Job>,
 }
 
-#[cfg(windows)]
-#[derive(Debug)]
-struct Cradle {
-    job: win32job::Job,
-    starting: usize,
-}
+#[cfg(unix)]
+pub(crate) const fn spare_the_started() {}
 
 #[cfg(windows)]
-static CRADLE: std::sync::LazyLock<Option<std::sync::Mutex<Cradle>>> =
-    std::sync::LazyLock::new(|| {
-        let job = win32job::Job::create().ok()?;
-        job.assign_current_process().ok()?;
-        Some(std::sync::Mutex::new(Cradle { job, starting: 0 }))
-    });
-
-#[cfg(windows)]
-#[derive(Debug)]
-struct Starting(());
-
-#[cfg(windows)]
-impl Starting {
-    fn new() -> Self {
-        Self::count(|starting| starting + 1);
-        Self(())
-    }
-
-    fn count(change: impl FnOnce(usize) -> usize) {
-        let Some(cradle) = &*CRADLE else {
-            return;
-        };
-        let mut cradle = cradle
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
-        let before = cradle.starting;
-        cradle.starting = change(before);
-        if (before == 0) != (cradle.starting == 0) {
-            let mut limits = win32job::ExtendedLimitInfo::new();
-            if cradle.starting > 0 {
-                _ = limits.limit_kill_on_job_close();
-            }
-            drop(cradle.job.set_extended_limit_info(&limits));
-        }
-    }
-}
-
-#[cfg(windows)]
-impl Drop for Starting {
-    fn drop(&mut self) {
-        Self::count(|starting| starting.saturating_sub(1));
-    }
-}
+pub(crate) use crate::cradle::spare_the_started;
 
 #[cfg(windows)]
 #[derive(Debug)]
@@ -170,7 +124,7 @@ impl ProcessTree {
         _ = wrapped
             .wrap(EndWithRasp(std::sync::Arc::clone(&ends_with_rasp)))
             .wrap(JobObject);
-        let starting = Starting::new();
+        let starting = crate::cradle::Starting::new();
         let leader = wrapped.spawn();
         drop(starting);
         *command = wrapped.into_command();
@@ -219,7 +173,12 @@ impl ProcessTree {
         drop(self.leader.inner_mut().wait());
     }
 
-    pub(crate) fn keep_background_processes(&self) {
+    pub(crate) fn outlive_rasp(&self) {
+        self.keep_background_processes();
+        spare_the_started();
+    }
+
+    fn keep_background_processes(&self) {
         drop(
             self.ends_with_rasp
                 .set_extended_limit_info(&win32job::ExtendedLimitInfo::new()),

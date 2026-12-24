@@ -932,7 +932,7 @@ impl Companion {
         )
         .inspect_err(|_| drop(std::fs::remove_dir_all(&scratch)))?;
         #[cfg(windows)]
-        tree.keep_background_processes();
+        tree.outlive_rasp();
         drop(companions.insert(tree.id(), scratch.clone()));
         drop(companions);
         Ok(Self {
