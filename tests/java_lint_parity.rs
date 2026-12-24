@@ -398,7 +398,7 @@ fn built_in_rules_match_pmd_with_a_ruleset_of_the_project() {
 }
 
 #[test]
-fn built_in_rules_match_pmd_with_the_rule_sets_of_the_build() {
+fn rule_sets_named_by_the_build_find_what_pmd_finds() {
     let Some(official) = official("RASP_PARITY_PMD") else {
         return;
     };

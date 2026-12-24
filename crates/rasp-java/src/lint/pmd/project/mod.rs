@@ -52,20 +52,6 @@ pub struct Ruleset {
     includes: Vec<String>,
 }
 
-impl Ruleset {
-    #[must_use]
-    pub fn of(names: &[&str]) -> Self {
-        let reference = |name: &&str| Reference {
-            path: (*name).to_owned(),
-            ..Reference::default()
-        };
-        Self {
-            references: names.iter().map(reference).collect(),
-            ..Self::default()
-        }
-    }
-}
-
 struct Rule {
     name: &'static str,
     priority: u8,

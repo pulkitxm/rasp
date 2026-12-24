@@ -219,9 +219,10 @@ fn the_settings_of_the_pmd_plugins_are_followed() {
         );
         assert_eq!(
             run.warnings,
-            [format!(
-                "warning: {name} sets `{unread}` for PMD, which rasp does not follow"
-            )]
+            [
+                format!("warning: {name} sets `{unread}` for PMD, which rasp does not follow"),
+                "warning: ran the official pmd for category/java/codestyle.xml; rasp reads the rules of a category from a rules file only".to_owned()
+            ]
         );
     }
 }

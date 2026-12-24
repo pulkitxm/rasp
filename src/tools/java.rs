@@ -226,6 +226,8 @@ pub(crate) fn is_java(name: &str) -> bool {
     name.rsplit_once('.').is_some_and(|(_, ext)| ext == "java")
 }
 
+const WIDEST: u32 = 999;
+
 impl Steps {
     fn options(&self) -> rasp_java::Options {
         let defaults = rasp_java::Options::default();
@@ -242,7 +244,7 @@ impl Steps {
             cleanup: self.cleanup,
             max_width: self
                 .line_length
-                .and_then(|length| i32::try_from(length).ok())
+                .and_then(|length| i32::try_from(length.min(WIDEST)).ok())
                 .unwrap_or(defaults.max_width),
             ..defaults
         }
@@ -436,7 +438,9 @@ fn choose(root: &Path, options: &JavaLint, build: &build_options::Options) -> Re
             left_out = notes;
             Rules::Checkstyle(rules)
         }),
-        (Engine::Pmd, config) => pmd_rules(config)
+        (Engine::Pmd, config) => std::fs::read_to_string(config)
+            .ok()
+            .and_then(|text| pmd::project::Ruleset::parse(&text))
             .ok_or_else(Vec::new)
             .and_then(|rules| pmd::project::Config::new(&rules))
             .map(Rules::Pmd),
@@ -446,23 +450,14 @@ fn choose(root: &Path, options: &JavaLint, build: &build_options::Options) -> Re
         Err(missing) => Choice::Official {
             reason: if prepared.config.contains(',') && missing.is_empty() {
                 "rasp reads one rules file at a time".to_owned()
+            } else if prepared.config.starts_with("category/java/") {
+                "rasp reads the rules of a category from a rules file only".to_owned()
             } else {
                 super::java_rules::lacks(&missing)
             },
             prepared,
         },
     })
-}
-
-fn pmd_rules(config: &str) -> Option<pmd::project::Ruleset> {
-    if let Ok(text) = std::fs::read_to_string(config) {
-        return pmd::project::Ruleset::parse(&text);
-    }
-    let sets: Vec<&str> = config.split(',').collect();
-    let is_known = |set: &&str| set.starts_with("category/java/") || *set == QUICKSTART;
-    sets.iter()
-        .all(is_known)
-        .then(|| pmd::project::Ruleset::of(&sets))
 }
 
 fn checkstyle_rules(
