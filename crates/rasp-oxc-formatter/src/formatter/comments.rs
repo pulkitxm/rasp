@@ -390,7 +390,7 @@ impl<'a> Comments<'a> {
     }
 
     pub(crate) fn closing_paren_after(&self, pos: u32, last: bool) -> Option<u32> {
-        let source_end = u32::try_from(self.source_text.len()).unwrap();
+        let source_end = u32::try_from(self.source_text.len()).ok()?;
         gap_segments(self.all_comments_after(pos), pos, source_end)
             .flat_map(|(from, to)| (from..to).zip(self.source_text.bytes_range(from, to)))
             .filter(|(_, byte)| !byte.is_ascii_whitespace())

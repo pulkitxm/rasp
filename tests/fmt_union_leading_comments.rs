@@ -109,6 +109,34 @@ type A7 = X | (
   /* d */ B | C);
 ";
 
+const IN_THE_FIRST_MEMBER: &str = "type A1 = (
+  /* c */ B | C) | X;
+type A2 = (
+  // c
+  /* d */ B | C) | X;
+type A3 = | (
+  /* c */ { a: 1 } | null) | X;
+type A4 = (
+  /* c */ /* d */ B | C) | X;
+let a5: ((
+  /* c */ B | C) | X)[];
+type A6 = (
+  // c
+  B | C) | X;
+";
+
+const TWO_ON_ONE_LINE: &str = "type A1 = X | (
+  /* c */ /* d */ B | C);
+type A2 = X | (
+  // c
+  /* d */ /* e */ B | C) | Y;
+type A3 = X | (
+  /* c */ /* d */
+  /* e */ B | C);
+type A4 = X | (
+  /* c */ /* d */ B & C);
+";
+
 const BEHIND_AN_OPERAND_PARENTHESIS: &str = "type A1 = A extends B ? 1 :
 // a
 (/* b */ LONG);
@@ -641,6 +669,16 @@ fn operators_at_the_start_of_the_line_keep_every_comment_once() {
 fn windows_line_endings_and_a_byte_order_mark_change_nothing() {
     assert_matches_prettier("crlf.ts", &ALIASES.replace('\n', "\r\n"));
     assert_matches_prettier("bom.ts", &format!("\u{feff}{ALIASES}"));
+}
+
+#[test]
+fn a_comment_before_the_first_union_of_a_union_stays_in_the_parentheses() {
+    assert_matches_prettier("input.ts", IN_THE_FIRST_MEMBER);
+}
+
+#[test]
+fn two_comments_on_one_line_go_before_the_parenthesis_together() {
+    assert_matches_prettier("input.ts", TWO_ON_ONE_LINE);
 }
 
 #[test]

@@ -177,6 +177,11 @@ fn comments_around_a_comma_that_ends_a_prelude_stay_in_order_before_the_block() 
             "@each $a in b // c\n // d\n , {a: b}\n",
             "@each $a in b, // c\n// d\n",
         ),
+        (
+            "@each $a in b // c\n , // d\n {a: b}\n",
+            "@each $a in b, // c\n// d\n",
+        ),
+        ("@if a // c\n // d\n , {a: b}\n", "@if a, // c\n// d\n"),
         ("@if a /* c */ // d\n , {a: b}\n", "@if a /* c */, // d\n"),
         ("@while a, b // c\n , {a: b}\n", "@while a, b // c\n"),
         ("@while a, b /* c */ , {a: b}\n", "@while a, b /* c */ "),

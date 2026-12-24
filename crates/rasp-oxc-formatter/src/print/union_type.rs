@@ -18,7 +18,7 @@ use crate::{
     print::FormatWrite,
     utils::{
         suppressed::write_suppressed_expression,
-        typecast::{CommentHoist, outer_leading_comments_len},
+        typecast::{CommentHoist, line_end_len, outer_leading_comments_len},
     },
     write,
 };
@@ -41,7 +41,8 @@ impl<'a> FormatWrite<'a> for AstNode<'_, 'a, TSUnionType<'a>> {
         debug_assert!(
             types.len() <= 1 || {
                 let first_member = first_member_comments(self, f);
-                pending.ends_with(first_member) || first_member.ends_with(pending)
+                pending.ends_with(first_member)
+                    || (!pending.is_empty() && first_member.ends_with(pending))
             },
             "the union's first member comments from the tree disagree with the comments left to print"
         );
@@ -492,7 +493,7 @@ fn comments_before_member_pipe_len(
         comments
             .iter()
             .rposition(|comment| goes_before_member_pipe(comment, f))
-            .map_or(outside_len, |index| outside_len.max(index + 1))
+            .map_or(outside_len, |index| outside_len.max(line_end_len(comments, index)))
     } else {
         comments.len()
     };
@@ -601,10 +602,18 @@ pub fn comment_hoist(
     f: &JsFormatter<'_, '_>,
 ) -> CommentHoist {
     match effective_parent(union.parent()) {
-        AstNodes::TSUnionType(_) => CommentHoist::OwnLine,
+        AstNodes::TSUnionType(parent) => member_comment_hoist(&parent.types, union.span),
         AstNodes::TSIntersectionType(_) => CommentHoist::LineEnding,
         _ if hugs_by_its_members(union, f) => CommentHoist::LineEnding,
         _ => CommentHoist::Nothing,
+    }
+}
+
+fn member_comment_hoist(members: &[TSType<'_>], member: Span) -> CommentHoist {
+    if members.first().is_some_and(|first| first.span() == member) {
+        CommentHoist::LineEnding
+    } else {
+        CommentHoist::OwnLine
     }
 }
 
@@ -760,6 +769,7 @@ fn should_indent_alias_union<'a>(
 
 fn has_comment_before_member<'a>(
     member: &AstNode<'_, 'a, TSType<'a>>,
+    hoist: CommentHoist,
     f: &JsFormatter<'_, 'a>,
 ) -> bool {
     let start = member.span().start;
@@ -767,7 +777,7 @@ fn has_comment_before_member<'a>(
     let keeps_parentheses =
         union_prints_itself(member.as_ref(), f.comments()) && member.needs_parentheses(f);
     if keeps_parentheses {
-        outer_leading_comments_len(comments, start, CommentHoist::OwnLine, f) > 0
+        outer_leading_comments_len(comments, start, hoist, f) > 0
     } else {
         !comments.is_empty()
     }
@@ -782,7 +792,8 @@ fn format_union_types<'a>(
     let mut node_iter = node.iter().peekable();
     while let Some(element) = node_iter.next() {
         let element_span = element.span();
-        let has_leading_comment = !should_hug && has_comment_before_member(&element, f);
+        let hoist = member_comment_hoist(node, element_span);
+        let has_leading_comment = !should_hug && has_comment_before_member(&element, hoist, f);
         if suppressed_node_span == element_span
             || f.comments().has_trailing_suppression_comment(element_span.end)
         {
