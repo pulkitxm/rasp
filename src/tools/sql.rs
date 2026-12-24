@@ -341,9 +341,13 @@ fn rewrite(file: &Path) -> Result<Outcome> {
 }
 
 fn fix_file(file: &Path, text: &str) -> Result<(Rewritten, Option<guard::Difference>)> {
-    let settings = settings(file)?;
+    let mut settings = settings(file)?;
     if Limits::new(&settings, Use::Fix)?.require(text).is_err() {
         return Ok((Rewritten::Text(text.to_owned()), None));
+    }
+    let is_set = config::sets_dialect(&settings) || config::names_dialect(text);
+    if !is_set && !dialect::choices(file, text).choices.is_empty() {
+        settings = config::as_a_guess(settings);
     }
     let read = |settings: &Settings| {
         let setup = Setup::of(settings.clone(), text, Use::Fix)?;

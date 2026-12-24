@@ -88,11 +88,20 @@ fn creates_a_rule(statement: &ErasedSegment) -> bool {
     statement.is_type(SyntaxKind::Statement) && words.next().is_some_and(|word| is(word, "RULE"))
 }
 
+fn is_a_call(reference: &ErasedSegment) -> bool {
+    let words = reference.get_raw_segments();
+    let mut words = words.iter().filter(|word| word.is_code());
+    words.nth(1).is_some_and(|word| word.raw() == "(")
+}
+
 fn is_known(context: &RuleContext<'_>, anchor: &ErasedSegment) -> bool {
     let around = parts_around(context, anchor);
     let Some(reference) = around.last() else {
         return false;
     };
+    if is_a_call(anchor) || is_a_call(reference) {
+        return true;
+    }
     let mut names = names_of(reference);
     names.truncate(names.len().saturating_sub(1));
     let is_a_row = names.len() == 1

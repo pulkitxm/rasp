@@ -34,6 +34,7 @@ const POSTGRES: &[Forms] = &[
             "CREATE ACCESS METHOD ObjectReferenceSegment TYPE { INDEX | TABLE } HANDLER ObjectReferenceSegment",
             "DROP ACCESS METHOD [ IfExistsGrammar ] ObjectReferenceSegment [ CascadeRestrictGrammar ]",
             "CREATE OPERATOR FAMILY ObjectReferenceSegment USING IndexAccessMethodSegment",
+            "ALTER OPERATOR { CLASS | FAMILY } ObjectReferenceSegment USING IndexAccessMethodSegment { OWNER TO ObjectReferenceSegment | RENAME TO ObjectReferenceSegment | SET SCHEMA ObjectReferenceSegment }",
             "ALTER OPERATOR FAMILY ObjectReferenceSegment USING IndexAccessMethodSegment ADD , { OPERATOR NumericLiteralSegment @ [ ( DatatypeSegment CommaSegment DatatypeSegment ) ] [ FOR { SEARCH | ORDER BY ObjectReferenceSegment } ] | FUNCTION NumericLiteralSegment [ ( , DatatypeSegment ) ] FunctionNameSegment FunctionParameterListGrammar }",
             "CREATE OPERATOR CLASS ObjectReferenceSegment [ DEFAULT ] FOR TYPE DatatypeSegment USING IndexAccessMethodSegment [ FAMILY ObjectReferenceSegment ] AS , { OPERATOR NumericLiteralSegment @ [ ( DatatypeSegment CommaSegment DatatypeSegment ) ] [ FOR { SEARCH | ORDER BY ObjectReferenceSegment } ] | FUNCTION NumericLiteralSegment [ ( , DatatypeSegment ) ] FunctionNameSegment FunctionParameterListGrammar | STORAGE DatatypeSegment }",
             "DROP OPERATOR { CLASS | FAMILY } [ IfExistsGrammar ] ObjectReferenceSegment USING IndexAccessMethodSegment [ CascadeRestrictGrammar ]",
@@ -58,6 +59,12 @@ const POSTGRES: &[Forms] = &[
     (
         "ShowStatementSegment",
         &["SHOW QualifiedParameterNameGrammar"],
+    ),
+    (
+        "CreateOperatorStatementSegment",
+        &[
+            "CREATE OPERATOR @ ( , { { LEFTARG | RIGHTARG } EqualsSegment DatatypeSegment | { COMMUTATOR | NEGATOR } EqualsSegment @ | { RESTRICT | JOIN | PROCEDURE | FUNCTION } EqualsSegment FunctionNameSegment | HASHES | MERGES } )",
+        ],
     ),
     (
         "TableConstraintSegment",
@@ -129,6 +136,7 @@ const MYSQL: &[Forms] = &[
 ];
 
 const SQLITE: &[Forms] = &[
+    ("CollateGrammar", &["COLLATE CollationReferenceSegment"]),
     (
         "PostTableExpressionGrammar",
         &["NOT INDEXED | INDEXED BY SingleIdentifierGrammar"],
@@ -224,7 +232,7 @@ fn sequence(words: &mut Peekable<SplitWhitespace<'_>>) -> Matchable {
                 parts.push(Delimited::new(vec![listed]).to_matchable());
                 break;
             }
-            "@" => operator(),
+            "@" => named_operator(),
             ">" => MetaSegment::indent().to_matchable(),
             "<" => MetaSegment::dedent().to_matchable(),
             "*" | "+" => {
@@ -255,6 +263,17 @@ fn optional(grammar: Matchable) -> Matchable {
     found.max_times(1);
     found.optional();
     found.to_matchable()
+}
+
+fn named_operator() -> Matchable {
+    let schema = || {
+        let name = Ref::new("SingleIdentifierGrammar").to_matchable();
+        optional(Sequence::new(vec![name, Ref::new("DotSegment").to_matchable()]).to_matchable())
+    };
+    let plain = Sequence::new(vec![schema(), operator()]).to_matchable();
+    let inside = Bracketed::new(vec![schema(), operator()]).to_matchable();
+    let written_out = Sequence::new(vec![Ref::keyword("OPERATOR").to_matchable(), inside]);
+    one_of(vec![plain, written_out.to_matchable()]).to_matchable()
 }
 
 fn operator() -> Matchable {

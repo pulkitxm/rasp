@@ -570,6 +570,11 @@ When rasp chose the dialect itself, it differs from sqruff in these places:
 - `RF01` is left out for `oracle`, because sqruff does not find the table of
   `SELECT t.a FROM t` there and reports the correct reference. It still runs
   when `rules` in the config of sqruff names `RF01`.
+- `CP03` and `CP05` are left out for `clickhouse` in the same way. The names of
+  its types, functions and engines have one valid case, such as `UInt64`,
+  `toDate` and `MergeTree`, and these rules ask for another.
+- `AM02` is left out for `sqlite` in the same way. It asks for `UNION DISTINCT`,
+  which SQLite cannot read.
 - `postgres`, `redshift`, `duckdb`, `greenplum` and `materialize` read `"a""b"`,
   one name with a quote in it, as two names. rasp does not choose them for such
   a file.
@@ -579,7 +584,9 @@ When rasp chose the dialect itself, it differs from sqruff in these places:
 - `rasp lint --fix` only moves text and changes the case of keywords, literals,
   known types and well-known functions. Every other rule reports, and does not fix: with a wrong guess, `tags [i]` would become
   `tags AS [i]`, and `UNION` in SQLite would become `UNION DISTINCT`, which
-  SQLite cannot read.
+  SQLite cannot read. This also holds for a file that `ansi` can read when one of
+  the signs above points to another dialect, because `SELECT a NOTNULL FROM t` of
+  Postgres would become `SELECT a AS NOTNULL FROM t`, which is another query.
 - `CP02` and, for functions that are not well-known ones such as `COUNT`, `CP03`
   report names and do not fix them, because in some databases `Orders` and
   `orders` are two names.
@@ -607,7 +614,7 @@ them. rasp adds the common forms of these to its grammar:
   `DECLARE a, b` in a procedure, and a function whose body is `RETURN`.
 - MySQL and MariaDB: the delimiters `//` and `$$`. At the end of a line they end a
   statement, also without a `DELIMITER` line. A space before one of them is not reported.
-- SQLite: `INDEXED BY` and `NOT INDEXED`.
+- SQLite: `INDEXED BY`, `NOT INDEXED` and `COLLATE` in an expression.
 
 ## SQL: a name that the query does define is not reported
 
@@ -616,7 +623,8 @@ the form in which `pg_dump` writes every view, and reports each `a.x` and `b.x`
 with `RF01`. It does the same for `NEW` and `OLD` in the body of a trigger. rasp
 leaves out these findings. As `ansi`, sqruff reads the table of
 `SELECT a FROM ONLY t;` as an alias that nothing uses, and its fix removes the
-table. rasp neither reports nor removes it.
+table. rasp neither reports nor removes it. As `sqlite`, sqruff reads
+`ORDER BY coalesce(a, b)` as the name of a column, and rasp leaves out that `RF01`.
 
 ## SQL: a fix that would change the code is not written
 

@@ -208,7 +208,9 @@ fn yaml(text: &str) -> Option<serde_yaml_ng::Value> {
     if text.len() > LARGEST_YAML || nests_deeply(text) || repeats_too_much(text) {
         return None;
     }
-    serde_yaml_ng::from_str(text).ok()
+    let mut value: serde_yaml_ng::Value = serde_yaml_ng::from_str(text).ok()?;
+    value.apply_merge().ok()?;
+    Some(value)
 }
 
 pub(super) fn dialect_of_sqlfluff(path: &Path) -> Option<String> {

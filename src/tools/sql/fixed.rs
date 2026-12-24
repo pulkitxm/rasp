@@ -427,6 +427,7 @@ impl Setup {
         rules::forget_the_last_file();
         let mut parsed = engine::parse(&self.linter, &self.dialect, tables, name, rendered);
         if config::is_guess(&self.config)
+            && self.config.dialect_kind() != DialectKind::Ansi
             && let Some(tree) = &parsed.tree
             && let Some(misread) = dialect::misread(self.config.dialect_kind(), tree)
         {

@@ -13,7 +13,11 @@ pub(super) type Settings = HashMap<String, Value>;
 
 const GUESS: &str = "rasp_chose_the_dialect";
 const AT_PARAMETERS: &str = "rasp_reads_at_parameters";
-const MISFIRES_IN_ORACLE: &str = "RF01";
+const MISFIRES: &[(DialectKind, &[&str])] = &[
+    (DialectKind::Oracle, &["RF01"]),
+    (DialectKind::Clickhouse, &["CP03", "CP05"]),
+    (DialectKind::Sqlite, &["AM02"]),
+];
 
 pub(super) fn settings(path: &Path) -> Result<Settings> {
     let mut settings = ConfigLoader
@@ -66,7 +70,14 @@ pub(super) fn set_dialect(settings: &mut Settings, dialect: DialectKind) {
 
 pub(super) fn choose_dialect(mut settings: Settings, dialect: DialectKind) -> Settings {
     set_dialect(&mut settings, dialect);
-    if let Some(Value::Map(core)) = settings.get_mut("core") {
+    as_a_guess(settings)
+}
+
+pub(super) fn as_a_guess(mut settings: Settings) -> Settings {
+    let core = settings
+        .entry("core".to_owned())
+        .or_insert_with(|| Value::Map(Settings::new()));
+    if let Value::Map(core) = core {
         drop(core.insert(GUESS.to_owned(), Value::Bool(true)));
     }
     settings
@@ -77,7 +88,9 @@ pub(super) fn is_guess(config: &FluffConfig) -> bool {
 }
 
 pub(super) fn misfires(rule: &str, dialect: DialectKind, settings: &Settings, text: &str) -> bool {
-    if dialect != DialectKind::Oracle || rule != MISFIRES_IN_ORACLE {
+    let misfires =
+        |(known, rules): &(DialectKind, &[&str])| *known == dialect && rules.contains(&rule);
+    if !MISFIRES.iter().any(misfires) {
         return false;
     }
     let names = |rules: &str| rules.split(',').any(|name| name.trim() == rule);
