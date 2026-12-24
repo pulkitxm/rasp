@@ -104,6 +104,8 @@ class FindingsTest(unittest.TestCase):
         found = sweep.difference("\n".join(first), "\n".join(second), shown=1)
         self.assertLess(time.process_time() - started, 5)
         self.assertEqual(found, ['-"line": 0', '+"line": "new"'])
+
+    def test_a_difference_starts_at_the_first_line_that_differs(self):
         self.assertEqual(sweep.difference("a\nb", "a\nb\nc"), ["+c"])
         self.assertEqual(sweep.difference("a\nb", "a\nx"), ["-b", "+x"])
         self.assertEqual(sweep.difference("a\r\nb", "a\nb"), [])

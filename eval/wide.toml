@@ -948,14 +948,14 @@ issue = 794
 repo = "github-linguist/linguist"
 class = "tool failure"
 command = "lint"
-reason = "the samples Math.inl, epoll_reactor.ipp and scalarProd_kernel.cuh are parts of other projects and do not compile alone"
+reason = "the sample scalarProd_kernel.cuh is a part of another project and does not compile alone"
 issue = 794
 
 [[known]]
 repo = "github-linguist/linguist"
 class = "tool failure"
 command = "lint (second run)"
-reason = "the samples Math.inl, epoll_reactor.ipp and scalarProd_kernel.cuh are parts of other projects and do not compile alone"
+reason = "the sample scalarProd_kernel.cuh is a part of another project and does not compile alone"
 issue = 794
 
 [[known]]
@@ -1326,20 +1326,6 @@ issue = 794
 
 [[known]]
 repo = "meta/zstd"
-class = "tool failure"
-command = "lint"
-reason = "testcard-zstd.inl holds only array values, and the file that includes it needs the Emscripten SDK"
-issue = 794
-
-[[known]]
-repo = "meta/zstd"
-class = "tool failure"
-command = "lint (second run)"
-reason = "testcard-zstd.inl holds only array values, and the file that includes it needs the Emscripten SDK"
-issue = 794
-
-[[known]]
-repo = "meta/zstd"
 class = "lost finding"
 command = "lint"
 rule = "clang-tidy/bugprone-branch-clone"
@@ -1644,20 +1630,6 @@ class = "lost finding"
 command = "lint"
 rule = "clang-tidy/clang-diagnostic-error"
 reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
-issue = 794
-
-[[known]]
-repo = "nomic-ai/gpt4all"
-class = "tool failure"
-command = "lint"
-reason = "utils.inl needs Qt and fmt, which are not installed"
-issue = 794
-
-[[known]]
-repo = "nomic-ai/gpt4all"
-class = "tool failure"
-command = "lint (second run)"
-reason = "utils.inl needs Qt and fmt, which are not installed"
 issue = 794
 
 [[known]]
@@ -2956,20 +2928,6 @@ class = "lost finding"
 command = "lint"
 rule = "clang-tidy/clang-diagnostic-error"
 reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
-issue = 794
-
-[[known]]
-repo = "ventoy/Ventoy"
-class = "tool failure"
-command = "lint"
-reason = "civetweb.c leaves mod_duktape.inl, mod_lua.inl and timer.inl out without build flags, and they do not compile alone"
-issue = 794
-
-[[known]]
-repo = "ventoy/Ventoy"
-class = "tool failure"
-command = "lint (second run)"
-reason = "civetweb.c leaves mod_duktape.inl, mod_lua.inl and timer.inl out without build flags, and they do not compile alone"
 issue = 794
 
 [[known]]
