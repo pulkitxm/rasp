@@ -1330,7 +1330,7 @@ fn a_wrong_value_of_an_option_is_an_error_and_no_crash() {
             let code = output.status.code();
             assert_eq!(
                 code,
-                Some(if args[0] == "fmt" { 2 } else { 0 }),
+                Some(if args[0] == "fmt" { 2 } else { 1 }),
                 "{setting}"
             );
             assert!(

@@ -4,10 +4,13 @@ use std::path::{Path, PathBuf};
 use anyhow::{Context as _, Result, anyhow};
 use rayon::prelude::*;
 use sqruff_lib::core::linter::discovery::{PathDiscoveryOptions, paths_from_path_with_options};
+use sqruff_lib::core::linter::linted_file::LintedFile;
 use sqruff_lib::ignore::IgnoreFile;
+use sqruff_lib_core::dialects::init::DialectKind;
 
-use self::config::settings;
-use self::fixed::{Rewritten, Setup, UNPARSABLE, Use, same_code};
+use self::config::{Settings, settings};
+pub(crate) use self::dialect::{configure, take_note};
+use self::fixed::{Rewritten, Setup, UNPARSABLE, Unparsed, Use, same_code};
 use self::limits::Limits;
 use super::lint_cache::Linted;
 use super::{Corrected, FileFailure, Found};
@@ -15,6 +18,7 @@ use crate::diagnostic::Severity;
 use crate::fmt::Left;
 
 mod config;
+mod dialect;
 mod engine;
 mod fixed;
 mod guard;
@@ -28,6 +32,7 @@ mod pieces;
 mod rows;
 mod rules;
 mod shapes;
+mod sources;
 mod trail;
 mod withheld;
 
@@ -42,19 +47,102 @@ fn quiet() {
     }
 }
 
+const MOST_OTHERS: usize = 4;
+
+struct Reading<T> {
+    result: T,
+    failed: Option<Unparsed>,
+    chosen: Option<DialectKind>,
+}
+
+fn read_in_a_dialect<T>(
+    path: &Path,
+    text: &str,
+    settings: &Settings,
+    read: impl Fn(&Settings) -> Result<T>,
+    failure: impl Fn(&T) -> Option<Unparsed>,
+) -> Result<Reading<T>> {
+    dialect::forget(path);
+    let mut reading = Reading {
+        result: read(settings)?,
+        failed: None,
+        chosen: None,
+    };
+    let Some(failed) = failure(&reading.result) else {
+        return Ok(reading);
+    };
+    let is_set = config::sets_dialect(settings) || config::names_dialect(text);
+    if is_set || failed.too_large {
+        reading.failed = Some(failed);
+        return Ok(reading);
+    }
+    let line = failed.line().unwrap_or(1);
+    let reads_the_statement = |choice: &dialect::Choice| {
+        let setup = if config::sets_templater(settings) {
+            let settings = config::choose_dialect(settings.clone(), choice.dialect);
+            Setup::of(settings, text, Use::Lint).ok()
+        } else {
+            Setup::plain(choice.dialect)
+        };
+        setup.is_some_and(|setup| {
+            setup.reads(path, pieces::statement_at(text, setup.syntax(), line))
+        })
+    };
+    let signs = dialect::choices(path, text);
+    let others = dialect::others(&signs)
+        .filter(reads_the_statement)
+        .take(MOST_OTHERS);
+    let mut reasons = Vec::with_capacity(signs.choices.len());
+    for choice in signs.choices.iter().cloned().chain(others) {
+        let settings = config::choose_dialect(settings.clone(), choice.dialect);
+        let result = read(&settings)?;
+        if let Some(reason) = failure(&result) {
+            reasons.push(reason);
+            continue;
+        }
+        let chosen = Some(choice.dialect);
+        dialect::remember(path, choice);
+        return Ok(Reading {
+            result,
+            failed: None,
+            chosen,
+        });
+    }
+    let reason = reasons
+        .into_iter()
+        .next()
+        .filter(|_| !signs.choices.is_empty());
+    dialect::remember_failure(path, signs.choices.into_iter().next());
+    reading.failed = Some(reason.unwrap_or(failed));
+    Ok(reading)
+}
+
 pub(crate) fn format(path: &Path, text: &str) -> Result<String> {
     quiet();
     let settings = settings(path)?;
     Limits::new(&settings, Use::Format)?.require(text)?;
-    match crate::fmt::on_large_stacks(|| pieces::format(path, &settings, text))?? {
+    match crate::fmt::on_large_stacks(|| format_text(path, text, &settings))?? {
         Rewritten::Text(fixed) => Ok(fixed),
         Rewritten::Unparsed(unparsed) => Err(Left(unparsed.to_string()).into()),
         Rewritten::Refused(difference) => Err(refused(&difference)),
     }
 }
 
+fn format_text(path: &Path, text: &str, settings: &Settings) -> Result<Rewritten> {
+    let read = |settings: &Settings| pieces::format(path, settings, text);
+    let failure = |rewritten: &Rewritten| rewritten.unparsed().cloned();
+    let reading = read_in_a_dialect(path, text, settings, read, failure)?;
+    Ok(reading.failed.map_or(reading.result, Rewritten::Unparsed))
+}
+
 pub(crate) fn keeps_code(path: &Path, before: &str, after: &str) -> Result<bool> {
-    let setup = Setup::of(settings(path)?, before, Use::Format)?;
+    let mut settings = settings(path)?;
+    if !config::sets_dialect(&settings)
+        && let Some(dialect) = dialect::remembered(path)
+    {
+        settings = config::choose_dialect(settings, dialect);
+    }
+    let setup = Setup::of(settings, before, Use::Format)?;
     Ok(same_code(&setup, before, after).is_ok())
 }
 
@@ -231,7 +319,22 @@ fn fix_file(file: &Path, text: &str) -> Result<(Rewritten, Option<guard::Differe
     if Limits::new(&settings, Use::Fix)?.require(text).is_err() {
         return Ok((Rewritten::Text(text.to_owned()), None));
     }
-    let setup = Setup::of(settings, text, Use::Fix)?;
+    let read = |settings: &Settings| {
+        let setup = Setup::of(settings.clone(), text, Use::Fix)?;
+        fix_until_stable(&setup, file, text)
+    };
+    let failure = |(rewritten, _): &(Rewritten, _)| rewritten.unparsed().cloned();
+    let reading = read_in_a_dialect(file, text, &settings, read, failure)?;
+    Ok(reading.failed.map_or(reading.result, |unparsed| {
+        (Rewritten::Unparsed(unparsed), None)
+    }))
+}
+
+fn fix_until_stable(
+    setup: &Setup,
+    file: &Path,
+    text: &str,
+) -> Result<(Rewritten, Option<guard::Difference>)> {
     let mut versions = vec![text.to_owned()];
     let mut later = None;
     while let Some(version) = versions.last() {
@@ -312,19 +415,32 @@ fn lint_file(file: &Path, rel: &str, linted: &mut Linted) -> Result<()> {
             .push(found(rule, Severity::Error, (1, 1), error.to_string()));
         return Ok(());
     }
-    let setup = Setup::of(settings, &text, Use::Lint)?;
-    let result = setup.lint(file, &text)?;
-    if result.has_parse_or_templating_errors() {
-        linted.failed.push(FileFailure {
-            tool: "sqruff",
-            path: rel.to_owned(),
-            reason: format!("it {}", setup.unparsed(result.violations())),
-        });
-    }
+    let read = |settings: &Settings| {
+        let setup = Setup::of(settings.clone(), &text, Use::Lint)?;
+        let result = setup.lint(file, &text)?;
+        let failed = result.has_parse_or_templating_errors();
+        let failed = failed.then(|| setup.unparsed(result.violations()));
+        Ok((result, failed))
+    };
+    let failure = |(_, failed): &(LintedFile, Option<Unparsed>)| failed.clone();
+    let Reading {
+        result: (result, _),
+        failed,
+        chosen,
+    } = read_in_a_dialect(file, &text, &settings, read, failure)?;
+    linted.failed.extend(failed.map(|reason| FileFailure {
+        tool: "sqruff",
+        path: rel.to_owned(),
+        reason: format!("it {reason}"),
+    }));
+    let misfires = |rule: &str| {
+        chosen.is_some_and(|dialect| config::misfires(rule, dialect, &settings, &text))
+    };
     linted.found.extend(
         result
             .violations()
             .iter()
+            .filter(|violation| !misfires(violation.rule_code()))
             .filter(|violation| violation.rule.is_some() || violation.description != UNPARSABLE)
             .map(|violation| {
                 let severity = if violation.warning {

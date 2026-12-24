@@ -115,9 +115,20 @@ fn not_parsed(setup: &Setup, path: &Path, text: &str, piece: Unparsed) -> Result
         return Ok(Rewritten::Unparsed(piece));
     }
     Ok(match setup.fix(path, text)? {
-        Rewritten::Unparsed(whole) if !whole.has_line() => Rewritten::Unparsed(piece),
+        Rewritten::Unparsed(whole) if whole.line().is_none() => Rewritten::Unparsed(piece),
         whole => whole,
     })
+}
+
+pub(super) fn statement_at(text: &str, syntax: Syntax, line: usize) -> &str {
+    let mut end = 1;
+    let pieces = cut(text, syntax);
+    let last = pieces.last().copied();
+    let found = pieces.into_iter().find(|piece| {
+        end += lines_of(piece);
+        end > line
+    });
+    found.or(last).unwrap_or(text)
 }
 
 fn cut(text: &str, syntax: Syntax) -> Vec<&str> {
@@ -225,5 +236,25 @@ impl Policy {
         }
         self.possible = Some(left);
         Follow::Kept
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use sqruff_lib_core::dialects::init::DialectKind;
+
+    use super::{Syntax, statement_at};
+
+    #[test]
+    fn the_statement_of_a_line_is_never_the_whole_file() {
+        let text = "SELECT 1;\n\nSELECT\n    2;\nSELECT 3";
+        let at = |line| {
+            let syntax = Syntax::new(DialectKind::Ansi, false);
+            statement_at(text, syntax, line).trim()
+        };
+        assert_eq!(at(1), "SELECT 1;");
+        assert_eq!(at(4), "SELECT\n    2;");
+        assert_eq!(at(5), "SELECT 3");
+        assert_eq!(at(99), "SELECT 3");
     }
 }

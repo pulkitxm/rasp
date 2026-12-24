@@ -23,6 +23,7 @@ pub(super) struct Trail<'a> {
     source: &'a str,
     dialect: &'a Dialect,
     case: Case,
+    counts_case: bool,
     placeholders: bool,
     expected: Option<String>,
     refused: Option<Difference>,
@@ -34,12 +35,14 @@ impl<'a> Trail<'a> {
         source: &'a str,
         dialect: &'a Dialect,
         case: Case,
+        counts_case: bool,
         placeholders: bool,
     ) -> Self {
         Self {
             source,
             dialect,
             case,
+            counts_case,
             placeholders,
             expected: None,
             refused: None,
@@ -51,6 +54,7 @@ impl<'a> Trail<'a> {
         Allowed {
             dialect: self.dialect,
             case: self.case,
+            counts_case: self.counts_case,
             placeholders: self.placeholders,
             keywords: Some(&self.keywords),
         }

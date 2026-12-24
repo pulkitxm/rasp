@@ -11,12 +11,82 @@ use sqruff_lib_core::dialects::syntax::SyntaxKind;
 
 pub(super) type Settings = HashMap<String, Value>;
 
+const GUESS: &str = "rasp_chose_the_dialect";
+const MISFIRES_IN_ORACLE: &str = "RF01";
+
 pub(super) fn settings(path: &Path) -> Result<Settings> {
-    let settings = ConfigLoader
+    let mut settings = ConfigLoader
         .try_load_config_up_to_path(path, None, false)
         .map_err(|error| anyhow!("{}", error.value))?;
     check(&settings)?;
+    if !sets_dialect(&settings) {
+        let configured = super::dialect::configured();
+        let found =
+            configured.map_or_else(|| super::dialect::of_sqlfluff(path), |set| Ok(Some(set)));
+        if let Some(dialect) = found? {
+            set_dialect(&mut settings, dialect);
+        }
+    }
     Ok(settings)
+}
+
+pub(super) fn sets_dialect(settings: &Settings) -> bool {
+    core(settings, "dialect").is_some_and(|dialect| !dialect.is_none())
+}
+
+pub(super) fn sets_templater(settings: &Settings) -> bool {
+    core(settings, "templater").is_some_and(|templater| !templater.is_none())
+}
+
+pub(super) fn set_dialect(settings: &mut Settings, dialect: DialectKind) {
+    let core = settings
+        .entry("core".to_owned())
+        .or_insert_with(|| Value::Map(Settings::new()));
+    if let Value::Map(core) = core {
+        drop(core.insert("dialect".to_owned(), Value::String(dialect.as_ref().into())));
+    }
+}
+
+pub(super) fn choose_dialect(mut settings: Settings, dialect: DialectKind) -> Settings {
+    set_dialect(&mut settings, dialect);
+    if let Some(Value::Map(core)) = settings.get_mut("core") {
+        drop(core.insert(GUESS.to_owned(), Value::Bool(true)));
+    }
+    settings
+}
+
+pub(super) fn is_guess(config: &FluffConfig) -> bool {
+    core(&config.raw, GUESS).is_some()
+}
+
+pub(super) fn misfires(rule: &str, dialect: DialectKind, settings: &Settings, text: &str) -> bool {
+    if dialect != DialectKind::Oracle || rule != MISFIRES_IN_ORACLE {
+        return false;
+    }
+    let names = |rules: &str| rules.split(',').any(|name| name.trim() == rule);
+    let is_named = core(settings, "rules").is_some_and(|rules| match rules {
+        Value::Array(rules) => rules.iter().filter_map(Value::as_string).any(names),
+        rules => rules.as_string().is_some_and(names),
+    });
+    let is_asked_for_in_the_file =
+        directives(text).any(|directive| option_of(directive, "rules").is_some_and(names));
+    !is_named && !is_asked_for_in_the_file
+}
+
+pub(super) fn names_dialect(text: &str) -> bool {
+    directives(text).any(|directive| option_of(directive, "dialect").is_some())
+}
+
+fn option_of<'a>(directive: &'a str, option: &str) -> Option<&'a str> {
+    let mut parts = directive.split(':').map(str::trim);
+    let first = parts.next()?;
+    let name = if first == "core" {
+        parts.next()?
+    } else {
+        first
+    };
+    let value = parts.next()?;
+    (name == option && parts.next().is_none()).then_some(value)
 }
 
 pub(super) fn core<'a>(settings: &'a Settings, key: &str) -> Option<&'a Value> {

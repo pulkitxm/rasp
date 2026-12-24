@@ -1,5 +1,6 @@
+use std::collections::BTreeMap;
 use std::path::Path;
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 
 use anyhow::{Result, anyhow};
 use sqruff_lib::core::config::{FluffConfig, Value};
@@ -9,10 +10,11 @@ use sqruff_lib::core::linter::linted_file::LintedFile;
 use sqruff_lib::core::rules::ErasedRule;
 use sqruff_lib_core::dialects::Dialect;
 use sqruff_lib_core::dialects::init::DialectKind;
-use sqruff_lib_core::errors::SQLBaseError;
+use sqruff_lib_core::errors::{SQLBaseError, SQLParseError};
 use sqruff_lib_core::parser::segments::Tables;
 
 use super::config::{self, Settings};
+use super::dialect;
 use super::engine::{self, Fixer};
 use super::guard::{self, Allowed, Case, Difference};
 use super::lexer::Syntax;
@@ -20,13 +22,13 @@ use super::rows;
 use super::rules::{self, SeenCases, only_moves_text};
 use super::shapes::Shapes;
 use super::trail::Trail;
-use super::withheld::never_changes_case;
+use super::withheld::{folds_names, never_changes_case};
 
 pub(super) const UNPARSABLE: &str = "Unparsable section";
 const TOO_LARGE: &str = "Maximum parse";
 pub(super) const BYTE_ORDER_MARK: char = '\u{feff}';
 
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub(super) struct Unparsed {
     reason: String,
     line: Option<usize>,
@@ -41,8 +43,8 @@ pub(super) struct Piece<'a> {
 }
 
 impl Unparsed {
-    pub(super) const fn has_line(&self) -> bool {
-        self.line.is_some()
+    pub(super) const fn line(&self) -> Option<usize> {
+        self.line
     }
 
     pub(super) fn later(mut self, lines: usize) -> Self {
@@ -63,6 +65,15 @@ pub(super) enum Rewritten {
     Text(String),
     Unparsed(Unparsed),
     Refused(Difference),
+}
+
+impl Rewritten {
+    pub(super) const fn unparsed(&self) -> Option<&Unparsed> {
+        match self {
+            Self::Unparsed(unparsed) => Some(unparsed),
+            _ => None,
+        }
+    }
 }
 
 pub(super) struct Setup {
@@ -119,8 +130,8 @@ impl Independent {
     }
 }
 
-fn allowed_case(codes: &[&str], dialect: DialectKind) -> Case {
-    let has = |code: &str| codes.contains(&code) && !never_changes_case(code, dialect);
+fn allowed_case(codes: &[&str], config: &FluffConfig) -> Case {
+    let has = |code: &str| codes.contains(&code) && !never_changes_case(code, config);
     if has("CP02") {
         Case::Any
     } else if has("CP03") || has("CP05") {
@@ -163,6 +174,10 @@ struct Known {
 static KNOWN: Mutex<Vec<Known>> = Mutex::new(Vec::new());
 const MOST_KNOWN: usize = 64;
 
+type Plain = Arc<OnceLock<Option<Arc<Setup>>>>;
+
+static PLAIN: Mutex<BTreeMap<DialectKind, Plain>> = Mutex::new(BTreeMap::new());
+
 impl Setup {
     pub(super) fn of(settings: Settings, text: &str, used_for: Use) -> Result<Arc<Self>> {
         if config::has_inline(text) {
@@ -182,7 +197,11 @@ impl Setup {
         if known.len() >= MOST_KNOWN {
             known.clear();
         }
-        known.push(found);
+        let is_known =
+            |other: &Known| other.used_for == used_for && other.settings == found.settings;
+        if !known.iter().any(is_known) {
+            known.push(found);
+        }
         drop(known);
         Ok(setup)
     }
@@ -217,7 +236,7 @@ impl Setup {
                     .unwrap_or(0),
             ),
             layout: Independent::of(&config),
-            case: allowed_case(&codes, config.dialect_kind()),
+            case: allowed_case(&codes, &config),
             rules: linter
                 .rules()
                 .map_err(|error| anyhow!("{}", error.value))?
@@ -368,6 +387,25 @@ impl Setup {
         }
     }
 
+    pub(super) fn plain(dialect: DialectKind) -> Option<Arc<Self>> {
+        let plain = {
+            let mut known = PLAIN.lock().unwrap_or_else(PoisonError::into_inner);
+            Arc::clone(known.entry(dialect).or_default())
+        };
+        plain
+            .get_or_init(|| {
+                let settings = config::choose_dialect(Settings::new(), dialect);
+                let config = FluffConfig::new(settings, None, None);
+                Self::new(config, Use::Lint).ok().map(Arc::new)
+            })
+            .clone()
+    }
+
+    pub(super) fn reads(&self, path: &Path, statement: &str) -> bool {
+        self.parse(&Tables::default(), path, statement)
+            .is_ok_and(|parsed| parsed.tree.is_some() && parsed.violations.is_empty())
+    }
+
     pub(super) fn lint(&self, path: &Path, source: &str) -> Result<LintedFile> {
         let text = source.strip_prefix(BYTE_ORDER_MARK).unwrap_or(source);
         let tables = Tables::default();
@@ -384,13 +422,18 @@ impl Setup {
             .render_string(text, name.clone(), &self.config)
             .map_err(|error| anyhow!("{}", error.value))?;
         rules::forget_the_last_file();
-        Ok(engine::parse(
-            &self.linter,
-            &self.dialect,
-            tables,
-            name,
-            rendered,
-        ))
+        let mut parsed = engine::parse(&self.linter, &self.dialect, tables, name, rendered);
+        if config::is_guess(&self.config)
+            && let Some(tree) = &parsed.tree
+            && let Some(misread) = dialect::misread(self.config.dialect_kind(), tree)
+        {
+            let error = SQLParseError {
+                description: misread.to_owned(),
+                segment: None,
+            };
+            parsed.violations.push(error.into());
+        }
+        Ok(parsed)
     }
 
     fn has_raw_text(&self, text: &str) -> bool {
@@ -423,7 +466,13 @@ impl Setup {
         let file = parsed.templated_file;
         let is_raw = self.has_raw_text(text);
         let dialect = self.config.get_dialect();
-        let mut trail = Trail::new(text, dialect, self.case, self.placeholders());
+        let mut trail = Trail::new(
+            text,
+            dialect,
+            self.case,
+            !folds_names(&self.config),
+            self.placeholders(),
+        );
         let tree = self.fixer(is_raw).fix(&tables, tree, &file, &mut trail)?;
         let fixed = if is_raw {
             tree.raw().replace('\n', ending)
@@ -481,6 +530,7 @@ pub(super) fn same_code(setup: &Setup, before: &str, after: &str) -> Result<(), 
         after,
         &Allowed {
             dialect: setup.config.get_dialect(),
+            counts_case: !folds_names(&setup.config),
             case: Case::Keywords,
             placeholders: setup.placeholders(),
             keywords: None,

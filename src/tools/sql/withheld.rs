@@ -1,4 +1,5 @@
 use hashbrown::HashMap;
+use sqruff_lib::core::config::FluffConfig;
 use sqruff_lib::core::rules::LintResult;
 use sqruff_lib::core::rules::context::RuleContext;
 use sqruff_lib_core::dialects::init::DialectKind;
@@ -6,8 +7,10 @@ use sqruff_lib_core::dialects::syntax::{SyntaxKind, SyntaxSet};
 use sqruff_lib_core::lint_fix::LintFix;
 use sqruff_lib_core::parser::segments::ErasedSegment;
 
+use super::config::is_guess;
 use super::guard::TYPES;
 use super::lexer::{NESTED_TYPES, joins_operators};
+use super::rules::explains_its_changes;
 
 const KEEP_RESULTS: &[&str] = &[
     "AL01", "AL02", "AL05", "AL09", "AM02", "AM03", "AM05", "CP01", "CP02", "CP03", "CP04", "CP05",
@@ -103,7 +106,7 @@ const BIGQUERY_FUNCTIONS: &[&str] = &[
     "UPPER",
 ];
 
-pub(super) const fn folds_names(dialect: DialectKind) -> bool {
+pub(super) const fn folds_case(dialect: DialectKind) -> bool {
     matches!(
         dialect,
         DialectKind::Postgres
@@ -118,10 +121,14 @@ pub(super) const fn folds_names(dialect: DialectKind) -> bool {
     )
 }
 
-pub(super) fn never_changes_case(code: &str, dialect: DialectKind) -> bool {
+pub(super) fn folds_names(config: &FluffConfig) -> bool {
+    !is_guess(config) && folds_case(config.dialect_kind())
+}
+
+pub(super) fn never_changes_case(code: &str, config: &FluffConfig) -> bool {
     match code {
-        "CP02" => !folds_names(dialect),
-        "CP03" | "CP05" => dialect == DialectKind::Clickhouse,
+        "CP02" => !folds_names(config),
+        "CP03" | "CP05" => config.dialect_kind() == DialectKind::Clickhouse,
         _ => false,
     }
 }
@@ -210,7 +217,8 @@ pub(super) fn withhold(
     let segment = &context.segment;
     let raw = segment.raw();
     let all = !can_fix(code)
-        || never_changes_case(code, dialect)
+        || (is_guess(context.config) && explains_its_changes(code))
+        || never_changes_case(code, context.config)
         || match code {
             "AL01" => removes_text(results) || among(raw, AFTER_A_TABLE),
             "AL02" => {
@@ -222,10 +230,10 @@ pub(super) fn withhold(
                     })
             }
             "AL05" => dialect == DialectKind::Clickhouse || has_a_hint(context),
-            "AL09" => !folds_names(dialect) || names_its_output(context, words),
+            "AL09" => !folds_names(context.config) || names_its_output(context, words),
             "CP01" => {
                 raw.eq_ignore_ascii_case("prior")
-                    && !(folds_names(dialect) || dialect == DialectKind::Redshift)
+                    && !(folds_names(context.config) || dialect == DialectKind::Redshift)
             }
             "CP02" => {
                 !raw.is_ascii()
@@ -234,7 +242,7 @@ pub(super) fn withhold(
             }
             "CP03" => {
                 names_a_function_of_the_user(context)
-                    || (dialect == DialectKind::Bigquery
+                    || ((dialect == DialectKind::Bigquery || is_guess(context.config))
                         && !BIGQUERY_FUNCTIONS.contains(&raw.to_uppercase().as_str()))
             }
             "CP05" => raw.contains('[') && dialect == DialectKind::Tsql || !is_known_type(raw),

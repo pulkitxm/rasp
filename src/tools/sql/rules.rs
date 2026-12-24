@@ -20,6 +20,7 @@ use super::indents::{after_a_gap, indented_as_if_split};
 use super::lexer::{Kind, Lexer, Syntax, joins_operators};
 use super::literals::Kept;
 use super::names;
+use super::sources;
 use super::withheld::{WordsOfStatement, can_fix, folds_names, is_called, is_join_word, withhold};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -157,7 +158,7 @@ struct NamesOfFile(Option<(ErasedSegment, HashSet<u32>)>);
 
 impl NamesOfFile {
     fn keep(&mut self, code: &str, results: &mut Vec<LintResult>, context: &RuleContext<'_>) {
-        if folds_names(context.dialect.name()) {
+        if folds_names(context.config) {
             return;
         }
         let root = context.parent_stack.first().unwrap_or(&context.segment);
@@ -394,6 +395,7 @@ impl Rule for Guarded {
             }
             _ => {}
         }
+        sources::keep_true(self.code(), &mut results, context);
         if results.is_empty() {
             return results;
         }

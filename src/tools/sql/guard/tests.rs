@@ -4,6 +4,7 @@ use hashbrown::HashSet;
 use sqruff_lib::core::config::FluffConfig;
 use sqruff_lib_core::dialects::init::DialectKind;
 
+use super::super::withheld::folds_names;
 use super::{Allowed, Case, compare, keeps_operators};
 
 fn config(dialect: DialectKind) -> Arc<FluffConfig> {
@@ -25,6 +26,7 @@ fn check_with(dialect: DialectKind, case: Case, before: &str, after: &str) -> Re
     let config = config(dialect);
     let allowed = Allowed {
         dialect: config.get_dialect(),
+        counts_case: !folds_names(&config),
         case,
         placeholders: false,
         keywords: Some(&HashSet::new()),
@@ -502,6 +504,7 @@ fn a_rule_changes_only_its_own_operators() {
     let config = config(DialectKind::Postgres);
     let allowed = Allowed {
         dialect: config.get_dialect(),
+        counts_case: !folds_names(&config),
         case: Case::Keywords,
         placeholders: false,
         keywords: None,
