@@ -435,8 +435,9 @@ fn keeps_comments(lang: Lang, before: &str, after: &str) -> Result<()> {
     if let Some(word) = lost_comment(before, after, &written, &left) {
         bail!("its formatter would drop the comment with `{word}`, so the file was left as it was");
     }
-    let has_a_page = lang == Lang::Php && before.contains("?>");
-    if !has_a_page && let Some(word) = crossed_word(before, after, &written, &left) {
+    if lang == Lang::Rust
+        && let Some(word) = crossed_word(before, after, &written, &left)
+    {
         bail!(
             "its formatter would turn `{word}` into a comment or the other way round, so the file was left as it was"
         );

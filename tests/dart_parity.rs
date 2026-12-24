@@ -163,14 +163,14 @@ fn a_dart_that_depends_on_the_folder_never_formats_two_folders_at_once() {
     use std::os::unix::fs::PermissionsExt as _;
 
     const SHIM: &str = r#"#!/bin/sh
-own="// $(basename "$PWD")"
+own="$(basename "$PWD");"
 case "$*" in
 *--output=json*)
     for path in "$@"; do
         case "$path" in
         /*)
             text=$(cat "$path")
-            [ "$text" = "// new" ] && text=$own
+            [ "$text" = "new;" ] && text=$own
             printf '{"path":"%s","source":"%s\\n"}\n' "$path" "$text"
             ;;
         esac
@@ -178,7 +178,7 @@ case "$*" in
     ;;
 *)
     text=$(cat)
-    [ "$text" = "// new" ] && text=$own
+    [ "$text" = "new;" ] && text=$own
     printf '%s\n' "$text"
     ;;
 esac
@@ -198,13 +198,13 @@ esac
     for (_, name) in &names {
         let path = root.join(name);
         std::fs::create_dir_all(path.parent().unwrap()).unwrap();
-        std::fs::write(path, "// new\n").unwrap();
+        std::fs::write(path, "new;\n").unwrap();
     }
     let output = rasp(&root, &dart, &["fmt", "."]);
     assert!(output.status.success(), "{output:?}");
     for (folder, name) in &names {
         let got = std::fs::read_to_string(root.join(name)).unwrap();
-        assert_eq!(got, format!("// {folder}\n"), "{name}");
+        assert_eq!(got, format!("{folder};\n"), "{name}");
     }
 }
 

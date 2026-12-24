@@ -2440,9 +2440,9 @@ Ruff 0.17.7 removes the empty line below a backslash in a `# fmt: off` block, wh
 
 Prettier 3.10.3 removes the empty line, and `a` is no longer a paragraph of its own on the page. rasp keeps it.
 
-## Rust, Swift, Dart, PHP, Ruby and shell: code never moves into a comment
+## Rust: code never moves into a comment
 
-rustfmt 1.11.0 prints `fn a(/* b */ // c` with `x: S) {}` on the next line as `fn a(/* b */ // c x: S`, so the parameter becomes a part of the comment. When a formatter would turn code into a comment or a comment into code, rasp reports an error and leaves the file as it is.
+rustfmt 1.11.0 prints `fn a(/* b */ // c` with `x: S) {}` on the next line as `fn a(/* b */ // c x: S`, so the parameter becomes a part of the comment. When rustfmt would turn code into a comment or a comment into code, rasp reports an error and leaves the file as it is.
 
 ## Markdown: text below a template tag never swallows the next list item
 
