@@ -816,6 +816,39 @@ fn a_range_formats_the_chosen_lines_of_a_rust_file() {
 }
 
 #[test]
+fn a_range_keeps_windows_line_endings() {
+    let text = "fn  a() {}\r\nfn  b() { c(); d() }\r\nfn  e() {}\r\n";
+    let (_dir, root) = project(&[("a.rs", text)]);
+    let (code, printed) = fmt(&root, &["--range", "2-2", "a.rs"]);
+    assert_eq!(code, Some(0), "{printed}");
+    assert_eq!(
+        read(&root, "a.rs"),
+        "fn  a() {}\r\nfn b() {\r\n    c();\r\n    d()\r\n}\r\nfn  e() {}\r\n"
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn a_parent_of_a_linked_folder_is_the_parent_of_its_target() {
+    let package = "[package]\nname = \"a\"\nedition = \"2021\"\n";
+    let (_dir, root) = project(&[
+        ("app/Cargo.toml", package),
+        ("app/src/deep/keep.txt", ""),
+        ("old/x.rs", ""),
+    ]);
+    std::os::unix::fs::symlink(root.join("app/src/deep"), root.join("old/link")).unwrap();
+    let text = "async  fn a() {}\n";
+    let (code, out, err) = piped(&root, &["--stdin-filepath", "old/link/../x.rs"], text);
+    assert_eq!(
+        (code, out.as_str()),
+        (Some(0), "async fn a() {}\n"),
+        "{err}"
+    );
+    let (code, _, err) = piped(&root, &["--stdin-filepath", "old/x.rs"], text);
+    assert_eq!(code, Some(2), "{err}");
+}
+
+#[test]
 fn a_path_through_a_parent_folder_means_the_same_file() {
     let table = "const T: [u8; 2] = [1,  2];\n";
     let (_dir, root) = project(&[

@@ -11,6 +11,7 @@ pub(crate) struct Marks {
     splits: Vec<usize>,
     optional: Vec<usize>,
     singles: Vec<usize>,
+    closures: Vec<usize>,
     macros: Vec<Range<usize>>,
 }
 
@@ -27,6 +28,10 @@ impl Marks {
         self.singles.push(at);
     }
 
+    pub(crate) fn closure(&mut self, at: usize) {
+        self.closures.push(at);
+    }
+
     pub(crate) fn tokens_of_macro(&mut self, range: Range<usize>) {
         self.macros.push(range);
     }
@@ -35,6 +40,7 @@ impl Marks {
         self.splits.extend(other.splits);
         self.optional.extend(other.optional);
         self.singles.extend(other.singles);
+        self.closures.extend(other.closures);
         self.macros.extend(other.macros);
     }
 
@@ -42,6 +48,7 @@ impl Marks {
         self.base = text.as_ptr().addr();
         self.is_parsed = true;
         self.singles.sort_unstable();
+        self.closures.sort_unstable();
         self
     }
 
@@ -67,6 +74,10 @@ impl Marks {
 
     pub(crate) fn is_single(&self, open: &str) -> bool {
         self.singles.binary_search(&self.offset(open)).is_ok()
+    }
+
+    pub(crate) fn opens_closure(&self, bar: &str) -> bool {
+        self.closures.binary_search(&self.offset(bar)).is_ok()
     }
 
     fn offset(&self, token: &str) -> usize {

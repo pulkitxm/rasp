@@ -376,7 +376,7 @@ const guide: CommandGuide = {
       blocks: [
         "`rasp fmt` replaces Prettier, Biome's formatter, ruff format and Black, shfmt, gofmt, terraform fmt, clang-format, google-java-format, buf format, mago, ktlint's formatter, rustfmt, swift-format, dart format and sqruff fix, all behind one command.",
         "Python and the official tools match their originals exactly, because they are the originals: ruff 0.17.7 runs in process, and the managed tools are the official release binaries. Go files are formatted by a port of gofmt. CI checks each of them against the real tool on Linux, macOS and Windows.",
-        "Rust is a port of rustfmt 1.11.0. CI formats 2,650 files from published crates with rasp and with the official rustfmt under several `rustfmt.toml` files. With stable options every file has to be byte for byte the same. With nightly options, a few files where rustfmt damages a comment or drops an import are left as they were.",
+        "Rust is a port of rustfmt 1.11.0. CI formats 2,650 files from published crates with rasp and with the official rustfmt under several `rustfmt.toml` files. With stable options every file has to be byte for byte the same, except where rustfmt changes the text of a string. With nightly options, a few more files differ, because rasp keeps a comment, a blank `///` line or an attribute that rustfmt loses.",
         `The web engines are compiled reimplementations, so parity is measured. ${"`scripts/fmt-parity.mjs`"} formats ${parity.corpus} and counts a file as matching when rasp's output is byte for byte what Prettier ${parity.prettier} prints with default options.`,
         {
           table: {

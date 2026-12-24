@@ -561,7 +561,7 @@ impl UseTree {
                 .into_iter()
                 .map(UseTree::normalize)
                 .collect::<Vec<_>>();
-            items.sort();
+            sort_imports(&mut items);
             items.dedup();
             last = UseSegment {
                 kind: UseSegmentKind::List(items),
@@ -825,6 +825,20 @@ fn merge_use_trees_inner(trees: &mut Vec<UseTree>, use_tree: UseTree, merge_by: 
     trees.push(use_tree);
     trees.sort();
     trees.dedup();
+}
+
+pub(crate) fn sort_imports(trees: &mut [UseTree]) {
+    let length = |tree: &UseTree| {
+        let names = tree.path.iter().map(|segment| match &segment.kind {
+            UseSegmentKind::Ident(name, _) => name.len(),
+            _ => 0,
+        });
+        names.sum::<usize>()
+    };
+    let longest = trees.iter().map(length).max().unwrap_or_default();
+    if bug::enter_text(trees.len().times(longest)) {
+        trees.sort();
+    }
 }
 
 impl Hash for UseTree {

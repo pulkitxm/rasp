@@ -816,6 +816,12 @@ fn an_import_that_would_lose_a_function_is_refused() {
     let called = "use m::{Z, x};\nuse m::x::Y;\nuse p::*;\nfn f() {\n    x();\n}\n";
     let message = format(called, &config).unwrap_err().to_string();
     assert!(message.contains("`x`"), "{message}");
+    for call in ["x::<u8>()", "x!()", "x![]"] {
+        let called = called.replace("x()", call);
+        assert!(format(&called, &config).is_err(), "{call}");
+    }
+    let path = called.replace("x()", "x::y()");
+    assert!(format(&path, &config).unwrap().contains("{self, Y}"));
     let unused = "use std::{Z, fmt};\nuse std::fmt::Debug;\nuse p::*;\nimpl A for B {\n    fn fmt(&self, f: &mut fmt::Formatter) {\n        self.fmt(f)\n    }\n}\n";
     let merged = format(unused, &config).unwrap();
     assert!(merged.contains("{self, Debug}"), "{merged}");

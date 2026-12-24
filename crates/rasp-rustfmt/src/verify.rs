@@ -131,8 +131,14 @@ fn import_that_lost_a_function(before: &str, after: &str) -> Option<String> {
     let known = modules_named_self(&before);
     let mut lost = modules_named_self(&after);
     lost.retain(|name| !known.contains(name));
-    before.windows(3).find_map(|window| match window {
-        [previous, name, "("] if lost.contains(name) && !matches!(*previous, "." | ":" | "fn") => {
+    before.windows(5).find_map(|window| match window {
+        [previous, name, rest @ ..]
+            if lost.contains(name)
+                && !matches!(*previous, "." | ":" | "fn")
+                && (matches!(rest, ["(", ..] | [":", ":", "<"])
+                    || matches!(rest, ["!", "(" | "[" | "{", ..])
+                        && !matches!(*name, "env" | "panic" | "vec")) =>
+        {
             Some((*name).to_owned())
         }
         _ => None,
@@ -256,12 +262,13 @@ fn moved_comment(before: &Source<'_>, after: &Source<'_>, allowed: Allowed) -> O
     if allowed.comments {
         return None;
     }
-    let mut places: BTreeMap<(String, String), usize> = BTreeMap::new();
-    for (tie, _) in ties(after, allowed) {
+    let mut names = BTreeMap::new();
+    let mut places: BTreeMap<(String, usize), usize> = BTreeMap::new();
+    for (tie, _) in ties(after, allowed, &mut names) {
         let count = places.entry(tie).or_default();
         *count = count.plus(1);
     }
-    ties(before, allowed)
+    ties(before, allowed, &mut names)
         .into_iter()
         .filter(|(_, is_behind_code)| *is_behind_code)
         .find_map(|(tie, _)| match places.get_mut(&tie) {
@@ -273,20 +280,29 @@ fn moved_comment(before: &Source<'_>, after: &Source<'_>, allowed: Allowed) -> O
         })
 }
 
-fn ties(source: &Source<'_>, allowed: Allowed) -> Vec<((String, String), bool)> {
+fn ties(
+    source: &Source<'_>,
+    allowed: Allowed,
+    names: &mut BTreeMap<String, usize>,
+) -> Vec<((String, usize), bool)> {
+    let mut number = |name: String| {
+        let next = names.len();
+        *names.entry(name).or_insert(next)
+    };
     let mut tokens = Vec::new();
     flatten(&source.nodes, &mut tokens);
     let mut items = Vec::new();
     sorted_items(&source.nodes, 0, &mut items);
     let mut items = items.into_iter().peekable();
-    let mut last_word = "";
+    let mut last_word = number(String::new());
+    let mut last_item = (0, 0);
     let mut read = 0;
     let mut found = Vec::with_capacity(source.comments.len());
     for comment in &source.comments {
         let passed = tokens.get(read..comment.at).unwrap_or_default();
         read = read.max(comment.at);
         if let Some(word) = passed.iter().rfind(|word| is_word(&Leaf(word))) {
-            last_word = word;
+            last_word = number((*word).to_owned());
         }
         while items.next_if(|(_, end)| *end < comment.at).is_some() {}
         let item = items.peek().filter(|(start, _)| *start < comment.at);
@@ -294,16 +310,20 @@ fn ties(source: &Source<'_>, allowed: Allowed) -> Vec<((String, String), bool)> 
             if allowed.imports {
                 continue;
             }
-            let words: BTreeSet<&str> = tokens
-                .get(*start..*end)
-                .unwrap_or_default()
-                .iter()
-                .copied()
-                .filter(|word| is_word(&Leaf(word)) && *word != "self")
-                .collect();
-            words.into_iter().collect::<Vec<_>>().join(" ")
+            if last_item.0 != *end {
+                let words: BTreeSet<&str> = tokens
+                    .get(*start..*end)
+                    .unwrap_or_default()
+                    .iter()
+                    .copied()
+                    .filter(|word| is_word(&Leaf(word)) && *word != "self")
+                    .collect();
+                let words = words.into_iter().collect::<Vec<_>>().join(" ");
+                last_item = (*end, number(words));
+            }
+            last_item.1
         } else {
-            last_word.to_owned()
+            last_word
         };
         let is_behind_code = !comment.starts_line
             && comment
@@ -1221,11 +1241,13 @@ fn normalize<'a>(nodes: Vec<Node<'a>>, place: Place, rules: Rules<'_>) -> Vec<No
                     "|" => {
                         after_operator = pipes & 1 == 0
                             && match &previous {
+                                _ if marks.knows(text) => !marks.opens_closure(text),
                                 _ if ends_with_attribute(&out) => false,
-                                Some(Leaf("|")) => after_operator,
-                                Some(Leaf("return" | "break" | "move" | "else" | "in")) | None => {
-                                    false
+                                Some(Leaf("|")) => {
+                                    after_operator && !out.ends_with(&[Leaf("|"), Leaf("|")])
                                 }
+                                Some(Leaf(word)) if comes_before_a_closure(word) => false,
+                                None => false,
                                 Some(Leaf("?") | Group(..)) => true,
                                 Some(leaf) => is_word(leaf),
                             };
@@ -1282,6 +1304,26 @@ struct Around<'n, 'a> {
     previous: Option<&'n Node<'a>>,
     next: Option<&'n Node<'a>>,
     closes_closure: bool,
+}
+
+fn comes_before_a_closure(word: &str) -> bool {
+    matches!(
+        word,
+        "return"
+            | "break"
+            | "move"
+            | "else"
+            | "in"
+            | "mut"
+            | "static"
+            | "const"
+            | "async"
+            | "yield"
+            | "match"
+            | "if"
+            | "while"
+            | "raw"
+    )
 }
 
 fn ends_with_attribute(nodes: &[Node<'_>]) -> bool {
@@ -2115,6 +2157,19 @@ mod tests {
                 "fn f() { match a { | b if c || d => {} } }",
             ),
             ("fn f() { |a|| b }", "fn f() { |a| | b }"),
+            (
+                "fn f() { g(1, &mut |c| { h(c) }); }",
+                "fn f() { g(1, &mut |c| h(c)); }",
+            ),
+            ("fn f() { a || |c| { h(c) }; }", "fn f() { a || |c| h(c); }"),
+            (
+                "fn f() { (async |c| { h(c) }, static |c| { h(c) }, const |c| { h(c) }, yield |c| { h(c) }) }",
+                "fn f() { (async |c| h(c), static |c| h(c), const |c| h(c), yield |c| h(c)) }",
+            ),
+            (
+                "fn f() { m!(&mut |c| { h(c) }, a || |c| { h(c) }) }",
+                "fn f() { m!(&mut |c| h(c), a || |c| h(c)) }",
+            ),
             (
                 "fn f() { g(a, #[b] |c| c, d) }",
                 "fn f() { g(a, #[b] |c| { c }, d) }",

@@ -171,6 +171,26 @@ fn extreme_options_never_crash() {
 }
 
 #[test]
+fn a_comment_behind_every_import_stays_cheap() {
+    let names: String = (0..5_000).map(|at| format!("b{at}, // a\n")).collect();
+    let start = Instant::now();
+    let text = format!("use a::{{\n{names}}};\nfn  f() {{}}\n");
+    assert_eq!(refusal("a commented import", &text), None);
+    let long = "z".repeat(300_000);
+    let lines: String = (0..5_000).map(|at| format!("use b{at}; // a\n")).collect();
+    for text in [
+        format!("use a::{{{long},\n{names}}};\nfn  f() {{}}\n"),
+        format!("use {long};\n{lines}fn  f() {{}}\n"),
+    ] {
+        assert_eq!(
+            refusal("a long import", &text).as_deref(),
+            Some("too complex to format")
+        );
+    }
+    assert!(start.elapsed() < Duration::from_secs(20));
+}
+
+#[test]
 fn a_wide_and_deep_import_is_refused_before_it_fills_the_memory() {
     let path = "a::{".repeat(200);
     let names = "b, ".repeat(100_000);

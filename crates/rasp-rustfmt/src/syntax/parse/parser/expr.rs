@@ -1133,6 +1133,7 @@ impl Parser {
 
     fn parse_fn_block_decl(&mut self) -> PResult<(Box<FnDecl>, Span)> {
         let arg_start = self.token.span.lo();
+        self.marks.closure(arg_start.to_usize());
         let inputs = if self.eat(token::OrOr) {
             self.marks.split((arg_start + BytePos(1)).to_usize());
             ThinVec::new()

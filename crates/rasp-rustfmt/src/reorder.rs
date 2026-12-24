@@ -10,7 +10,7 @@ use crate::syntax::span::{BytePos, Span, sym};
 
 use crate::config::StyleEdition;
 use crate::config::{Config, GroupImportsTactic, ImportGranularity};
-use crate::imports::{UseSegmentKind, UseTree, normalize_use_trees_with_granularity};
+use crate::imports::{UseSegmentKind, UseTree, normalize_use_trees_with_granularity, sort_imports};
 use crate::items::{is_mod_decl, rewrite_extern_crate, rewrite_mod};
 use crate::lists::{ListFormatting, ListItem, itemize_list, write_list};
 use crate::rewrite::{RewriteContext, RewriteError, RewriteResult};
@@ -123,7 +123,7 @@ fn rewrite_reorderable_or_regroupable_items(
 
         if context.config.reorder_imports() {
             for items in &mut regrouped_items {
-                items.sort();
+                sort_imports(items);
             }
         }
 

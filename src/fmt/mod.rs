@@ -690,7 +690,13 @@ fn formatted_range(
     formatted: &str,
     span: Span,
 ) -> std::result::Result<String, &'static str> {
-    let spliced = splice_range(text, formatted, span);
+    let is_windows = text.contains('\n') && !text.replace("\r\n", "").contains('\n');
+    let formatted = if is_windows && !formatted.contains("\r\n") {
+        std::borrow::Cow::Owned(formatted.replace('\n', "\r\n"))
+    } else {
+        std::borrow::Cow::Borrowed(formatted)
+    };
+    let spliced = splice_range(text, &formatted, span);
     if crate::tools::keeps_code(path, text, &spliced) {
         Ok(spliced)
     } else {

@@ -333,6 +333,42 @@ fn differs_only_in_kept_comments(source: &str, got: &str, expected: &str) -> boo
         })
 }
 
+fn differs_where_rustfmt_gives_up(source: &str, got: &str, expected: &str) -> bool {
+    let got: Vec<&str> = got.lines().collect();
+    let expected: Vec<&str> = expected.lines().collect();
+    let source: Vec<&str> = source.lines().collect();
+    let diff = similar::capture_diff_slices(similar::Algorithm::Myers, &got, &expected);
+    let is_blank_doc = |line: &&str| matches!(line.trim(), "///" | "//!");
+    diff.iter().all(|op| {
+        let got = got.get(op.old_range()).unwrap_or_default();
+        let expected = expected.get(op.new_range()).unwrap_or_default();
+        matches!(op.tag(), similar::DiffTag::Equal)
+            || expected.is_empty() && got.iter().all(is_blank_doc)
+            || !expected.is_empty()
+                && source
+                    .windows(expected.len())
+                    .any(|window| window == expected)
+    })
+}
+
+#[test]
+fn only_code_that_rustfmt_leaves_may_differ() {
+    let source = "fn  f() {\n  a( b );\n}\n/// a\n///\nfn  g() {}\n";
+    let got = "fn f() {\n    a(b);\n}\n/// a\n///\nfn g() {}\n";
+    for (expected, is_fine) in [
+        ("fn f() {\n  a( b );\n}\n/// a\n///\nfn g() {}\n", true),
+        ("fn f() {\n    a(b);\n}\n/// a\nfn g() {}\n", true),
+        ("fn f() {\n    a( b);\n}\n/// a\n///\nfn g() {}\n", false),
+        ("fn f() {\n}\n/// a\n///\nfn g() {}\n", false),
+    ] {
+        assert_eq!(
+            differs_where_rustfmt_gives_up(source, got, expected),
+            is_fine,
+            "{expected}"
+        );
+    }
+}
+
 #[test]
 fn only_kept_comments_may_differ_from_rustfmt() {
     let source = "/// a\n///\n/// b\nfn f() {}\n/// c\nfn g() {}\n";
@@ -444,6 +480,7 @@ struct Found {
     comments: Vec<String>,
     strings: Vec<String>,
     refused: Vec<String>,
+    left: Vec<String>,
     wrong: Vec<String>,
 }
 
@@ -473,6 +510,9 @@ impl Found {
             (None, Some(expected)) if differs_only_in_kept_comments(text, got, expected) => {
                 self.comments.push(name);
             }
+            (None, Some(expected)) if differs_where_rustfmt_gives_up(text, got, expected) => {
+                self.left.push(name);
+            }
             _ => self
                 .wrong
                 .push(format!("{name} from {}", case.source.display())),
@@ -484,7 +524,7 @@ struct Limits {
     comments: usize,
     strings: usize,
     refused: usize,
-    wrong: usize,
+    left: usize,
 }
 
 fn compare(rustfmt: &Path, configs: &[&str], toolchain: &str, limits: &Limits) {
@@ -542,7 +582,12 @@ fn compare(rustfmt: &Path, configs: &[&str], toolchain: &str, limits: &Limits) {
             named(|found| &found.refused),
             limits.refused,
         ),
-        ("differ", named(|found| &found.wrong), limits.wrong),
+        (
+            "are formatted where it gives up",
+            named(|found| &found.left),
+            limits.left,
+        ),
+        ("differ", named(|found| &found.wrong), 0),
     ] {
         assert!(
             files.len() <= most,
@@ -560,7 +605,7 @@ fn rust_files_match_rustfmt() {
             comments: 0,
             strings: 2,
             refused: 0,
-            wrong: 0,
+            left: 0,
         };
         compare(&rustfmt, &STABLE, "stable\n", &limits);
     }
@@ -573,7 +618,7 @@ fn unstable_options_match_nightly_rustfmt() {
             comments: 35,
             strings: 0,
             refused: 6,
-            wrong: 6,
+            left: 6,
         };
         let toolchain = "[toolchain]\nchannel = \"nightly\"\n";
         compare(&rustfmt, &NIGHTLY, toolchain, &limits);
