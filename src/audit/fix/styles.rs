@@ -708,7 +708,7 @@ impl Sheet {
                 .to_ascii_lowercase();
             match name.as_str() {
                 "layer" => {
-                    self.partly |= prelude.contains(',');
+                    self.partly |= !is_a_layer(prelude);
                     self.inside(body, screens, parent);
                 }
                 "supports" | "container" | "scope" | "document" | "-moz-document"
@@ -884,7 +884,7 @@ fn has_escaped_name(body: &str) -> bool {
 
 fn makes_a_box(found: &Declaration) -> bool {
     found.property == "display"
-        && ["flex", "grid", "var("]
+        && ["flex", "grid", "var(", "\\"]
             .iter()
             .any(|kind| found.value.contains(kind))
 }
@@ -918,11 +918,43 @@ fn may_be_dropped(selector: &str) -> bool {
         || selector.contains("/deep/")
         || selector.replace("::", ":").contains(":-")
         || selector.split("::").skip(1).any(|part| {
-            let name = part
-                .split(|c: char| !(c.is_ascii_alphanumeric() || c == '-'))
-                .next()
-                .unwrap_or_default();
-            !PARTS.contains(&name.to_ascii_lowercase().as_str())
+            let (name, after) = first_name(part);
+            !PARTS.contains(&name.to_ascii_lowercase().as_str()) || is_misplaced(after)
+        })
+        || selector.split(':').skip(1).any(|part| {
+            let (name, _) = first_name(part);
+            ["after", "before", "first-letter", "first-line"].contains(&name)
+                && selector
+                    .split_once(&format!(":{name}:"))
+                    .is_some_and(|(_, after)| is_misplaced(&format!(":{after}")))
+        })
+}
+
+fn first_name(text: &str) -> (&str, &str) {
+    let end = text
+        .find(|c: char| !(c.is_ascii_alphanumeric() || c == '-'))
+        .unwrap_or(text.len());
+    text.split_at(end)
+}
+
+fn is_misplaced(after: &str) -> bool {
+    const FOLLOW: [&str; 5] = ["active", "focus", "focus-visible", "focus-within", "hover"];
+    after
+        .strip_prefix(':')
+        .is_some_and(|after| !FOLLOW.contains(&first_name(after).0))
+}
+
+fn is_a_layer(prelude: &str) -> bool {
+    let name = after_name(prelude.trim(), "@layer")
+        .unwrap_or(prelude)
+        .trim();
+    name.is_empty()
+        || name.split('.').all(|part| {
+            part.starts_with(|c: char| c.is_alphabetic() || c == '_' || c == '-')
+                && !part.starts_with("-0")
+                && part
+                    .chars()
+                    .all(|c| c.is_alphanumeric() || matches!(c, '_' | '-'))
         })
 }
 
@@ -1337,30 +1369,47 @@ mod tests {
             "p{color:red}@import 'a.css';",
             "@font-face{font-family:x}@import 'a.css';",
             "@import 'a.css' print;",
-            "@namespace url(x);img{height:auto}",
-            "@layer a,b{img{height:auto}}",
-            "p{background:url(x.png}img{height:auto}",
-            "p[a{}img{height:auto}",
+            "@namespace url(x);img{ height:auto }",
+            "@layer a,b{img{ height:auto }}",
+            "@layer 1a{img{ height:auto }}",
+            "p{background:url(x.png}img{ height:auto }",
+            "p[a{}img{ height:auto }",
         ] {
             assert!(Sheet::parse(css).partly, "{css}");
         }
         for css in [
-            "@charset 'utf-8';@layer a,b;@import 'a.css';@import url(b.css) layer(x);p{color:red}",
+            "@charset 'utf-8';@layer a,b;@import 'a.css';@import url(b.css) layer(x);p{ color:red }",
             "p{background:url(x.png);content:')'}@media print{a{b:c}}",
+            "@layer{p{color:red}}@layer base.a-b{p{color:red}}",
         ] {
             assert!(!Sheet::parse(css).partly, "{css}");
         }
-        assert!(Sheet::parse(".a{width:1px};img{height:auto}").rules.len() == 1);
-        assert!(Sheet::parse(".a{width:1px;;height:auto}").rules.len() == 1);
+        assert_eq!(
+            Sheet::parse(".a{width:1px};img{ height:auto }").rules.len(),
+            1
+        );
+        assert_eq!(Sheet::parse(".a{width:1px;;height:auto}").rules.len(), 1);
         assert!(is_balanced("a{b:c('(')}") && !is_balanced("a}"));
     }
 
     #[test]
     fn a_list_with_an_unknown_part_may_be_dropped() {
-        for selector in [".r::befor,.r", ".r,a::-ms-x", ".r>>>p,.r", ".r /deep/ p,.r"] {
+        for selector in [
+            ".r::nothing,.r",
+            ".r,a::-ms-x",
+            ".r>>>p,.r",
+            ".r /deep/ p,.r",
+            ".r:before:after,.r",
+            ".r,p::after:hoverr",
+        ] {
             assert!(may_be_dropped(selector), "{selector}");
         }
-        for selector in [".r::before,.r", ".r::part(x)", "a:hover,.r"] {
+        for selector in [
+            ".r::before,.r",
+            ".r::part(x)",
+            "a:hover,.r",
+            "a:before:hover,.r::after",
+        ] {
             assert!(!may_be_dropped(selector), "{selector}");
         }
     }

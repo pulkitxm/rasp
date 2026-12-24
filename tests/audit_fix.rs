@@ -4469,7 +4469,12 @@ fn a_switched_alignment_or_a_clipped_image_keeps_the_size_from_being_safe() {
         ),
         ("", "<script>console.log(1)</script>"),
         (".r img{flex-shrink:0;}", ""),
+        (
+            ".r:before:after,.r{align-items:center;}\n.r{align-items:normal;}",
+            "",
+        ),
         ("details[open] .r{align-items:stretch;}", ""),
+        (".r{display:fl\\65x;}\n.r{align-items:normal;}", ""),
         (".r{align-items:normal;};\n.r{align-items:center;}", ""),
         (
             ".r{display:grid;grid-template-columns:minmax(auto,100px) 1fr;}\n.r img{max-width:none;}",
@@ -4621,6 +4626,71 @@ fn styles_that_browsers_ignore_do_not_make_a_size_safe() {
             "{class}: {}",
             said(&output)
         );
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn a_file_behind_a_linked_folder_does_not_stop_the_others() {
+    let page = whole("", LINK);
+    let linked = page.replace("https://x.example/", "https://y.example/");
+    let dir = built(&[("src/a.html", &page)], &page);
+    let far = tempfile::tempdir().unwrap();
+    std::fs::write(
+        far.path().join("b.vue"),
+        "<template>\n<a href=\"https://y.example/\" target=\"_blank\">X</a>\n</template>\n",
+    )
+    .unwrap();
+    std::fs::create_dir_all(dir.path().join("docs")).unwrap();
+    std::os::unix::fs::symlink(far.path(), dir.path().join("docs/.vitepress")).unwrap();
+    write(dir.path(), "dist/b.html", &linked);
+    track(dir.path());
+    let output = proposed(&dir, "dist");
+    assert_eq!(files(&output), ["src/a.html"], "{}", said(&output));
+    assert!(!said(&output).contains("fatal"), "{}", said(&output));
+}
+
+#[test]
+fn a_folder_whose_template_is_in_the_project_is_built() {
+    let one = whole("", &format!("<h1>One</h1>{LINK}"));
+    let two = whole("", &format!("<h1>Two</h1>{LINK}"));
+    let template = |link: &str| whole("", &format!("<h1>{{{{ title }}}}</h1>{link}"));
+    for (path, text, edited) in [
+        ("tpl/page.gohtml", template(LINK), false),
+        ("tpl/page.j2", template(LINK), false),
+        (
+            "tpl/page.php",
+            template(LINK).replace("{{ title }}", "<?= $title ?>"),
+            false,
+        ),
+        (
+            "tpl/page.j2",
+            template("<a class=\"other\" href=\"/x\">Y</a>"),
+            true,
+        ),
+        ("tpl/page.j2", template(""), true),
+    ] {
+        let dir = project(&[
+            ("docs/index.html", one.as_str()),
+            ("docs/two.html", two.as_str()),
+            (path, text.as_str()),
+        ]);
+        track(dir.path());
+        let output = rasp(dir.path(), &["docs", "--static-only", "--fix"], &[]);
+        assert_eq!(
+            read(dir.path(), "docs/two.html") != two,
+            edited,
+            "{path}: {}",
+            said(&output)
+        );
+        if !edited {
+            assert_eq!(output.status.code(), Some(2), "{}", said(&output));
+            assert!(
+                said(&output).contains(&format!("{path} is the template of its pages")),
+                "{}",
+                said(&output)
+            );
+        }
     }
 }
 

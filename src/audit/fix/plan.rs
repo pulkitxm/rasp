@@ -1402,6 +1402,8 @@ impl Plan {
             };
             if about.file_type().is_symlink() {
                 self.forget(&path, "the file is a symbolic link");
+            } else if is_behind_a_link(&path, root) {
+                self.forget(&path, "it is in a folder that is a symbolic link");
             } else if !dry_run
                 && path
                     .parent()
@@ -1452,6 +1454,17 @@ impl Plan {
             self.keep_all(&planned, reason);
         }
     }
+}
+
+fn is_behind_a_link(path: &Path, root: &Path) -> bool {
+    path.ancestors()
+        .skip(1)
+        .take_while(|folder| *folder != root && folder.starts_with(root))
+        .any(|folder| {
+            folder
+                .symlink_metadata()
+                .is_ok_and(|about| about.is_symlink())
+        })
 }
 
 #[cfg(test)]

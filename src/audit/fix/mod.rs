@@ -24,6 +24,7 @@ mod site;
 mod sources;
 mod styles;
 mod tags;
+mod template;
 mod trial;
 mod words;
 mod written;

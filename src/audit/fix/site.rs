@@ -227,10 +227,16 @@ impl Site {
                         found_in_texts(root, folders, wanted)
                     });
                     parts = found;
-                    if nature == Nature::Untracked && has_build {
-                        (Nature::Built, why)
-                    } else {
-                        (nature, why)
+                    let template = matches!(nature, Nature::Itself(_))
+                        .then(|| super::template::template_of(root, folders, &pages))
+                        .flatten();
+                    match template {
+                        Some(template) => (
+                            Nature::Built,
+                            format!("{template} is the template of its pages"),
+                        ),
+                        None if nature == Nature::Untracked && has_build => (Nature::Built, why),
+                        None => (nature, why),
                     }
                 }
             };

@@ -177,7 +177,7 @@ mod tests {
             "1e3:(e,t)=>{own()}",
             "aB3x(e,t){own()}",
             "aB3x:(e,t)=>{own()}",
-            "88:(e,{a:b}=f())=>{own()}",
+            "88:(e,{ a:b }=f())=>{own()}",
             "\"./app/x.js\":function(e){own()}",
             "88:e=>{own();q(\"next-route-announcer\",\"Minified React error #1\",\"__next_error__\")}",
             "88:e=>{own();href=\"https://nextjs.org/docs/messages/x\"}",

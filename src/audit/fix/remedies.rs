@@ -290,7 +290,7 @@ impl<'a> Doctor<'a> {
         Self::unsafe_when(
             step,
             shows,
-            "a style or a script of the page depends on the language, or only other pages say which one it is",
+            "a style or a script of the page depends on the language, the language changes quotes or fonts, or only other pages say which one it is",
         );
     }
 
@@ -1627,7 +1627,11 @@ fn is_an_item(entry: &SitePage, image: &ElementRef<'_>) -> bool {
     for parent in image.ancestors().filter_map(ElementRef::wrap) {
         let displays = entry.page.styles.values(&parent, "display");
         let has = |part: &str| displays.iter().any(|value| value.contains(part));
-        if ["flex", "grid", "inherit", "var("].into_iter().any(has) || entry.may_be_a_box(&parent) {
+        if ["flex", "grid", "inherit", "var(", "\\"]
+            .into_iter()
+            .any(has)
+            || entry.may_be_a_box(&parent)
+        {
             return true;
         }
         if !has("contents") {
@@ -1642,7 +1646,7 @@ fn may_stretch(entry: &SitePage, image: &ElementRef<'_>, follows: bool) -> bool 
     for parent in image.ancestors().filter_map(ElementRef::wrap) {
         let displays = styles.values(&parent, "display");
         let has = |part: &str| displays.iter().any(|value| value.contains(part));
-        if has("var(") || has("inherit") {
+        if ["inherit", "var(", "\\"].into_iter().any(has) {
             return true;
         }
         if has("flex") || has("grid") {

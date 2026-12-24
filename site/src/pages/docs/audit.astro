@@ -334,7 +334,10 @@ const S = {
   </p>
   <h3>What counts as fixed</h3>
   <ul>
-    <li>The build must work, and every page must still be there.</li>
+    <li>
+      The build must work, and every page must still be there. When it fails,
+      rasp shows its first error and its last lines.
+    </li>
     <li>
       The finding must be gone from the page, and no new static finding may
       appear.
@@ -371,7 +374,9 @@ const S = {
     depends on a class whose name is also in one of its own scripts. The
     viewport needs it when the page has a fixed width, since phones would then
     show only a part of it. A fix that waits for <code>--unsafe</code> says why.
-    The framework code of Next.js does not count as a script of the page.
+    The framework code of Next.js does not count as a script of the page. The
+    size of an image is written in whole pixels, so where the page already gives
+    one side, the other can change by less than one pixel.
   </p>
   <table>
     <thead>
@@ -452,8 +457,9 @@ const S = {
         <td>
           Set width and height from the image file. In a flex or grid container
           only when its styles align the image without stretching it, and a page
-          with scripts needs <code>--unsafe</code> for it. Images in vertical
-          text are left alone.
+          with scripts needs <code>--unsafe</code> for it. An image in vertical
+          text is left alone, and one that a script may put there needs{" "}
+          <code>--unsafe</code>.
         </td>
       </tr>
       <tr>
@@ -530,7 +536,8 @@ const S = {
   <h3>How a page is mapped to its source</h3>
   <p>
     rasp reads the Astro, Vue, Svelte, JSX and TSX, Markdown, HTML and template
-    files of the project and looks for the tag that made the element. Values
+    files of the project, also those in <code>.vitepress</code> and{" "}
+    <code>.vuepress</code>, and looks for the tag that made the element. Values
     that the source computes match any value, and fixed ones have to be equal. A
     fix needs exactly one possible source tag, and it has to suit every page
     that the tag is on. When every page of the built folder has an HTML file at
@@ -543,13 +550,14 @@ const S = {
     its generator, such as Hugo or TypeDoc, counts as generated. A folder counts
     as built when git ignores it, when a build script, a Makefile, a workflow or
     another program of the project writes it, when its pages load scripts or
-    styles that a bundler names, or when the text of its pages is also in other
-    files. rasp then needs the build command. Set <code>built = false</code>{" "}
-    when it takes pages for built that you write by hand, and{" "}
-    <code>built = true</code> when it misses a build. In a folder that you write
-    by hand, a part that a program writes, such as <code>docs/api</code>, stays
-    as it is. In a layout that other packages of a monorepo use too, rasp sets
-    no language, title, description, alt or image size.
+    styles that a bundler names, when a template outside it has only tags that
+    all its pages have, or when the text of its pages is also in other files.
+    rasp then needs the build command. Set <code>built = false</code> when it
+    takes pages for built that you write by hand, and <code>built = true</code>{" "}
+    when it misses a build. In a folder that you write by hand, a part that a
+    program writes, such as <code>docs/api</code>, stays as it is. In a layout
+    that other packages of a monorepo use too, rasp sets no language, title,
+    description, alt or image size.
   </p>
   <p>
     Compression is a setting of your server or host, so rasp reports it and
