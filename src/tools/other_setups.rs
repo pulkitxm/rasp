@@ -1,4 +1,4 @@
-use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::{LazyLock, Mutex, PoisonError};
 
@@ -347,8 +347,59 @@ fn config_in(dir: &Path, names: &[&str], key: &str) -> Option<PathBuf> {
     })
 }
 
-fn has_oxlint_config(dir: &Path) -> bool {
-    OXLINT.iter().any(|name| dir.join(name).is_file())
+fn oxlint_config(dir: &Path) -> Option<PathBuf> {
+    let mut names = OXLINT.iter().map(|name| dir.join(name));
+    names.find(|path| path.is_file())
+}
+
+struct Nearest<'a> {
+    root: &'a Path,
+    config: fn(&Path) -> Option<PathBuf>,
+    known: HashMap<PathBuf, Option<PathBuf>>,
+}
+
+impl<'a> Nearest<'a> {
+    fn new(root: &'a Path, config: fn(&Path) -> Option<PathBuf>) -> Self {
+        Self {
+            root,
+            config,
+            known: HashMap::new(),
+        }
+    }
+
+    fn above(&mut self, dir: &Path) -> Option<PathBuf> {
+        let mut unseen = Vec::new();
+        let mut found = None;
+        for dir in dir.ancestors().take_while(|dir| dir.starts_with(self.root)) {
+            if let Some(known) = self.known.get(dir) {
+                found.clone_from(known);
+                break;
+            }
+            unseen.push(dir.to_path_buf());
+            found = (self.config)(dir);
+            if found.is_some() {
+                break;
+            }
+        }
+        self.known
+            .extend(unseen.into_iter().map(|dir| (dir, found.clone())));
+        found
+    }
+}
+
+fn folders<'a>(targets: impl IntoIterator<Item = &'a PathBuf>) -> Vec<(PathBuf, bool)> {
+    let mut seen = HashSet::new();
+    targets
+        .into_iter()
+        .filter_map(|target| {
+            let target = std::path::absolute(target).ok()?;
+            if target.is_dir() {
+                return Some((target, true));
+            }
+            Some((target.parent()?.to_path_buf(), false))
+        })
+        .filter(|folder| seen.insert(folder.clone()))
+        .collect()
 }
 
 fn is_named(path: &Path, names: &[&str]) -> bool {
@@ -383,16 +434,10 @@ pub(crate) fn stylelint_left_unread(root: &Path, targets: &[PathBuf]) -> Option<
         let extension = target.extension().and_then(|ext| ext.to_str());
         target.is_dir() || extension.is_some_and(|ext| STYLES.contains(&ext))
     };
-    let config = targets
+    let mut stylelint = Nearest::new(root, |dir| config_in(dir, STYLELINT, "stylelint"));
+    let config = folders(targets.iter().filter(|target| holds_styles(target)))
         .iter()
-        .filter(|target| holds_styles(target))
-        .find_map(|target| {
-            std::path::absolute(target)
-                .ok()?
-                .ancestors()
-                .take_while(|dir| dir.starts_with(root))
-                .find_map(|dir| config_in(dir, STYLELINT, "stylelint"))
-        })?;
+        .find_map(|(folder, _)| stylelint.above(folder))?;
     Some(format!(
         "{} sets up Stylelint and is not read; rasp formats style sheets and does not lint them",
         crate::engine::relative(root, &config)
@@ -405,39 +450,40 @@ fn biome_config(dir: &Path) -> Option<PathBuf> {
 }
 
 fn script_configs(root: &Path, targets: &[PathBuf]) -> BTreeSet<PathBuf> {
-    let is_covered = |config: &Path| {
-        let mut dirs = config.ancestors().take_while(|dir| dir.starts_with(root));
-        dirs.any(has_oxlint_config)
-    };
-    if targets.iter().any(|target| has_oxlint_config(target)) {
+    let folders = folders(targets);
+    if folders
+        .iter()
+        .any(|(folder, is_target)| *is_target && oxlint_config(folder).is_some())
+    {
         return BTreeSet::new();
     }
-    targets
-        .iter()
-        .filter_map(|target| std::path::absolute(target).ok())
-        .filter(|target| !is_covered(target))
-        .flat_map(|target| {
-            let mut above = target.ancestors().take_while(|dir| dir.starts_with(root));
-            let eslint = above.clone().find_map(eslint_config);
-            let biome = above
-                .find_map(biome_config)
-                .filter(|config| sets_lint_rules(config));
-            let mut configs = Vec::new();
-            if target.is_dir() && (eslint.is_none() || biome.is_none()) {
-                configs = script_configs_below(&target);
-                configs.retain(|config| {
-                    if is_named(config, crate::fmt::BIOME_FILES) {
-                        biome.is_none() && sets_lint_rules(config)
-                    } else {
-                        eslint.is_none()
-                    }
-                });
-            }
-            configs.extend(eslint.into_iter().chain(biome));
-            configs
-        })
-        .filter(|config| !is_covered(config))
-        .collect()
+    let mut oxlint = Nearest::new(root, oxlint_config);
+    let mut eslint = Nearest::new(root, eslint_config);
+    let mut biome = Nearest::new(root, biome_config);
+    let mut found = BTreeSet::new();
+    for (folder, is_target) in folders {
+        if oxlint.above(&folder).is_some() {
+            continue;
+        }
+        let eslint = eslint.above(&folder);
+        let biome = biome
+            .above(&folder)
+            .filter(|config| found.contains(config) || sets_lint_rules(config));
+        if is_target && (eslint.is_none() || biome.is_none()) {
+            let mut configs = script_configs_below(&folder);
+            configs.retain(|config| {
+                if is_named(config, crate::fmt::BIOME_FILES) {
+                    biome.is_none() && sets_lint_rules(config)
+                } else {
+                    eslint.is_none()
+                }
+            });
+            found.extend(configs);
+        }
+        found.extend(eslint.into_iter().chain(biome));
+    }
+    found.retain(|config| oxlint.above(config).is_none());
+    found
 }
 
 fn sets_lint_rules(config: &Path) -> bool {
