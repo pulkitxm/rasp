@@ -85,37 +85,32 @@ pub(crate) fn spare_the_started() {
 
 #[cfg(test)]
 mod tests {
+    use std::fs::{File, TryLockError};
     use std::path::Path;
-    use std::process::{Command, Stdio};
+    use std::process::{Child, Command, Stdio};
     use std::time::{Duration, Instant};
-
-    use sysinfo::{Pid, ProcessRefreshKind, ProcessesToUpdate, System};
 
     use super::{Starting, spare_the_started};
 
     const FOLDER: &str = "RASP_TEST_CRADLE_FOLDER";
-    const HELPER: &str = "cradle::tests::a_rasp_that_waits_to_be_killed";
+    const PART: &str = "RASP_TEST_CRADLE_PART";
+    const PARTS: &str = "cradle::tests::a_part_of_the_test_below";
 
-    fn long_lived() -> u32 {
-        Command::new("ping")
-            .args(["-n", "300", "127.0.0.1"])
+    fn start(part: &str, folder: &Path) -> Child {
+        Command::new(std::env::current_exe().unwrap())
+            .args(["--exact", PARTS])
+            .env(FOLDER, folder)
+            .env(PART, part)
             .stdin(Stdio::null())
             .stdout(Stdio::null())
             .stderr(Stdio::null())
             .spawn()
             .unwrap()
-            .id()
     }
 
-    fn runs(id: u32) -> bool {
-        let id = Pid::from_u32(id);
-        let mut system = System::new();
-        _ = system.refresh_processes_specifics(
-            ProcessesToUpdate::Some(&[id]),
-            true,
-            ProcessRefreshKind::nothing().without_tasks(),
-        );
-        system.process(id).is_some()
+    fn runs(part: &str, folder: &Path) -> bool {
+        File::open(folder.join(part))
+            .is_ok_and(|file| matches!(file.try_lock(), Err(TryLockError::WouldBlock)))
     }
 
     fn wait_until(what: &str, mut done: impl FnMut() -> bool) {
@@ -127,55 +122,54 @@ mod tests {
     }
 
     #[test]
-    fn a_rasp_that_waits_to_be_killed() {
+    fn a_part_of_the_test_below() {
         let Some(folder) = std::env::var_os(FOLDER) else {
             return;
         };
-        let first = Starting::new();
-        let spared = long_lived();
-        drop(first);
-        spare_the_started();
-        let _second = Starting::new();
-        let ids = format!("{spared} {}", long_lived());
         let folder = Path::new(&folder);
-        std::fs::write(folder.join("new"), ids).unwrap();
-        std::fs::rename(folder.join("new"), folder.join("ids")).unwrap();
-        std::thread::sleep(Duration::from_secs(300));
+        let part = std::env::var(PART).unwrap();
+        if part == "rasp" {
+            let first = Starting::new();
+            drop(start("spared", folder));
+            drop(first);
+            spare_the_started();
+            let _second = Starting::new();
+            drop(start("starting", folder));
+            wait_for_the_end(folder);
+        } else {
+            let file = File::create(folder.join(&part)).unwrap();
+            file.lock().unwrap();
+            wait_for_the_end(folder);
+        }
+    }
+
+    fn wait_for_the_end(folder: &Path) {
+        let started = Instant::now();
+        while folder.is_dir()
+            && !folder.join("end").exists()
+            && started.elapsed() < Duration::from_mins(5)
+        {
+            std::thread::sleep(Duration::from_millis(50));
+        }
     }
 
     #[test]
     fn a_kill_ends_what_is_starting_and_spares_what_was_started() {
         let folder = tempfile::tempdir().unwrap();
-        let mut rasp = Command::new(std::env::current_exe().unwrap())
-            .args(["--exact", HELPER])
-            .env(FOLDER, folder.path())
-            .stdin(Stdio::null())
-            .stdout(Stdio::null())
-            .stderr(Stdio::null())
-            .spawn()
-            .unwrap();
-        let ids = folder.path().join("ids");
-        wait_until("the helper starts both", || ids.is_file());
-        let ids: Vec<u32> = std::fs::read_to_string(ids)
-            .unwrap()
-            .split(' ')
-            .map(|id| id.parse().unwrap())
-            .collect();
-        let &[spared, starting] = ids.as_slice() else {
-            panic!("{ids:?}");
-        };
-        let ran = [runs(spared), runs(starting)];
+        let folder = folder.path();
+        let mut rasp = start("rasp", folder);
+        wait_until("both run", || {
+            runs("spared", folder) && runs("starting", folder)
+        });
         rasp.kill().unwrap();
         drop(rasp.wait());
-        wait_until("the one that was starting ends", || !runs(starting));
+        wait_until("the one that was starting ends", || {
+            !runs("starting", folder)
+        });
         std::thread::sleep(Duration::from_secs(1));
-        let lives_on = runs(spared);
-        drop(
-            Command::new("taskkill")
-                .args(["/F", "/PID", &spared.to_string()])
-                .output(),
-        );
-        assert_eq!(ran, [true, true]);
+        let lives_on = runs("spared", folder);
+        drop(File::create(folder.join("end")));
         assert!(lives_on, "the one that was started before was killed");
+        wait_until("the other one ends", || !runs("spared", folder));
     }
 }
