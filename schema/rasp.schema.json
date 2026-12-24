@@ -49,6 +49,9 @@
     "lint": {
       "$ref": "#/$defs/LintConfig"
     },
+    "sql": {
+      "$ref": "#/$defs/SqlConfig"
+    },
     "hooks": {
       "type": "object",
       "additionalProperties": {
@@ -1686,6 +1689,49 @@
           "format": "double"
         }
       ]
+    },
+    "SqlConfig": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "dialect": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null,
+          "enum": [
+            "ansi",
+            "athena",
+            "bigquery",
+            "clickhouse",
+            "databricks",
+            "db2",
+            "doris",
+            "duckdb",
+            "exasol",
+            "flink",
+            "greenplum",
+            "hive",
+            "impala",
+            "mariadb",
+            "materialize",
+            "mysql",
+            "oracle",
+            "postgres",
+            "redshift",
+            "snowflake",
+            "sparksql",
+            "sqlite",
+            "starrocks",
+            "teradata",
+            "trino",
+            "tsql",
+            "vertica",
+            null
+          ]
+        }
+      }
     },
     "HookConfig": {
       "type": "object",
