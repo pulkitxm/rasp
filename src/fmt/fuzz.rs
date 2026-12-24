@@ -2,6 +2,7 @@ mod gofmt;
 mod lexer;
 mod meaning;
 mod mutate;
+mod parsers;
 mod styles;
 mod tags;
 

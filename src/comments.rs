@@ -151,12 +151,11 @@ pub(crate) fn lex(text: &str, lang: Lang) -> Lexed {
             strings: Vec::new(),
         },
         CommentStyle::MarkupWithScript => {
+            let (comments, blocks) = markup_with_scripts(text);
             let mut found = Lexed {
-                comments: markup(text),
+                comments,
                 strings: Vec::new(),
             };
-            let mut blocks = script_blocks(text);
-            blocks.sort_unstable();
             for (start, end) in blocks {
                 if let Some(inner) = text.get(start..end) {
                     let lexed = scan(inner, SCRIPT, false).shifted(start);
@@ -174,44 +173,62 @@ pub(crate) fn lex(text: &str, lang: Lang) -> Lexed {
 fn markup(text: &str) -> Vec<Comment> {
     let mut found = Vec::new();
     let mut from = 0;
-    while let Some(open) = text.get(from..).and_then(|rest| rest.find("<!--")) {
-        let start = from + open;
-        let end = text
-            .get(start + 4..)
-            .and_then(|rest| rest.find("-->"))
-            .map_or(text.len(), |close| start + 4 + close + 3);
-        let body = text.get(start..end).unwrap_or("").to_owned();
-        found.push(Comment { start, end, body });
-        from = end;
+    while let Some(start) = find_from(text, from, "<!--") {
+        let comment = markup_comment(text, start);
+        from = comment.end;
+        found.push(comment);
     }
     found
 }
 
-fn script_blocks(text: &str) -> Vec<(usize, usize)> {
+fn find_from(text: &str, from: usize, wanted: &str) -> Option<usize> {
+    text.get(from..)?.find(wanted).map(|at| from + at)
+}
+
+fn markup_comment(text: &str, start: usize) -> Comment {
+    let end = find_from(text, start + 4, "-->").map_or(text.len(), |close| close + 3);
+    let body = text.get(start..end).unwrap_or("").to_owned();
+    Comment { start, end, body }
+}
+
+fn markup_with_scripts(text: &str) -> (Vec<Comment>, Vec<(usize, usize)>) {
+    let mut comments = Vec::new();
     let mut blocks = Vec::new();
     let mut from = 0;
-    while let Some(open) = text.get(from..).and_then(|rest| rest.find("<script")) {
-        let tag = from + open;
-        let Some(body_start) = text
-            .get(tag..)
-            .and_then(|rest| rest.find('>'))
-            .map(|gt| tag + gt + 1)
-        else {
-            break;
-        };
-        let body_end = text
-            .get(body_start..)
-            .and_then(|rest| rest.find("</script"))
-            .map_or(text.len(), |close| body_start + close);
-        blocks.push((body_start, body_end));
-        from = body_end;
-    }
     if text.starts_with("---")
-        && let Some(close) = text.get(3..).and_then(|rest| rest.find("\n---"))
+        && let Some(close) = find_from(text, 3, "\n---")
     {
-        blocks.push((3, 3 + close));
+        blocks.push((3, close));
+        from = close;
     }
-    blocks
+    let mut comment = find_from(text, from, "<!--");
+    let mut script = find_from(text, from, "<script");
+    loop {
+        if comment.is_some_and(|at| at < from) {
+            comment = find_from(text, from, "<!--");
+        }
+        if script.is_some_and(|at| at < from) {
+            script = find_from(text, from, "<script");
+        }
+        from = match (comment, script) {
+            (Some(start), tag) if tag.is_none_or(|tag| start < tag) => {
+                let found = markup_comment(text, start);
+                let end = found.end;
+                comments.push(found);
+                end
+            }
+            (_, Some(tag)) => {
+                let Some(open) = find_from(text, tag, ">") else {
+                    script = None;
+                    continue;
+                };
+                let end = find_from(text, open, "</script").unwrap_or(text.len());
+                blocks.push((open + 1, end));
+                end.max(open + 1)
+            }
+            _ => return (comments, blocks),
+        };
+    }
 }
 
 fn scan(text: &str, syntax: Syntax, rust: bool) -> Lexed {
@@ -584,6 +601,33 @@ mod tests {
     fn shell_hash_needs_whitespace() {
         let src = "echo ${#arr[@]} $# # yes\n";
         assert_eq!(bodies(src, Lang::Shell), vec!["# yes"], "shell");
+    }
+
+    #[test]
+    fn comments_of_pages_and_their_scripts_stay_apart() {
+        for (page, comments) in [
+            (
+                "<script>/* a <!-- b */ c</script><!-- d -->",
+                vec!["/* a <!-- b */", "<!-- d -->"],
+            ),
+            (
+                "<script>a = \"<!--\"; // b\n</script><p>--></p>",
+                vec!["// b"],
+            ),
+            (
+                "<!-- <script> // a\n --><script>b // c\n</script>",
+                vec!["<!-- <script> // a\n -->", "// c"],
+            ),
+            (
+                "---\n// a <!-- b\n---\n<!-- c -->",
+                vec!["// a <!-- b", "<!-- c -->"],
+            ),
+            ("<script>/*<!--", vec!["/*<!--"]),
+            ("<script", vec![]),
+            ("<!-- a", vec!["<!-- a"]),
+        ] {
+            assert_eq!(bodies(page, Lang::Vue), comments, "{page}");
+        }
     }
 
     #[test]

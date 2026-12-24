@@ -1,7 +1,7 @@
 mod discover;
 pub(crate) mod glob;
 #[cfg(feature = "js")]
-mod js;
+pub(crate) mod js;
 #[cfg(feature = "python")]
 mod python;
 mod report;

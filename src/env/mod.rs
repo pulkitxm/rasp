@@ -1,5 +1,5 @@
-mod dotenv;
-mod spec;
+pub(crate) mod dotenv;
+pub(crate) mod spec;
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};

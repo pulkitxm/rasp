@@ -1,10 +1,10 @@
 mod bytes;
 mod embed;
-mod language;
+pub(crate) mod language;
 mod print;
 mod settings;
 mod stats;
-mod syntax;
+pub(crate) mod syntax;
 
 use std::cmp::Reverse;
 use std::collections::BTreeMap;
