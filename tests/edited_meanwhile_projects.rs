@@ -565,3 +565,36 @@ fn a_hook_that_is_a_broken_link_is_not_written_through() {
     assert!(output.status.success(), "{}", said(&output));
     assert!(hook.is_symlink());
 }
+
+#[test]
+fn lint_suppressions_are_kept_or_refused_but_never_lost() {
+    let text = "{ \"a.js\": { \"no-debugger\": { \"count\": 9 } }, \"b.js\": { \"no-debugger\": { \"count\": 1 } } }";
+    let marked = format!("\u{feff}{text}");
+    let suppressed = |before: &str, flag: &str| {
+        let dir = project(SUPPRESSIONS.files);
+        fs::write(dir.path().join("b.js"), "debugger;\n").unwrap();
+        let path = dir.path().join(SUPPRESSIONS.target);
+        fs::write(&path, before).unwrap();
+        let output = pause::rasp(dir.path(), &["lint", flag], None);
+        (fs::read_to_string(&path).unwrap(), output)
+    };
+    for before in ["", "\u{feff}", text, &marked] {
+        let (after, output) = suppressed(before, "--suppress-all");
+        assert!(output.status.success(), "{before:?}: {}", said(&output));
+        let after: serde_json::Value = serde_json::from_str(&after).unwrap();
+        for name in ["a.js", "b.js"] {
+            assert_eq!(
+                after[name]["no-debugger"]["count"], 1,
+                "{before:?}: {after}"
+            );
+        }
+    }
+    for flag in ["--suppress-all", "--prune-suppressions"] {
+        let (after, output) = suppressed("{x", flag);
+        assert_eq!(after, "{x", "{flag}");
+        let said = said(&output);
+        assert!(!output.status.success(), "{flag}: {said}");
+        assert!(said.contains("oxlint-suppressions.json"), "{flag}: {said}");
+        assert!(!said.contains("rasp was running"), "{flag}: {said}");
+    }
+}

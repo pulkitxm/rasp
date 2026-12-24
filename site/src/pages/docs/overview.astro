@@ -358,13 +358,14 @@ const faq = [
       second hard link to the file keeps the old content, as with{" "}
       <code>git checkout</code>. A rasp that is killed within the instant of the
       swap can leave a text under a name like <code>.rasp-a1b2c3-....old</code>{" "}
-      in one of these places. The next run on that folder names it when it may
-      be yours, and rasp only ever removes the text it read or the text it
-      wrote. Windows swaps files in two steps, so there the file itself can be
-      missing after such a kill: move the text that rasp names back. A file that
-      cannot be swapped, because its folder takes no new files or you cannot
-      keep its owner or the rights of its group, is left as it was, named, and
-      makes the exit code something other than <code>0</code>.
+      in one of these places. The next <code>rasp fmt</code>, <code>lint</code>{" "}
+      or <code>check</code> of that folder names it when it may be yours, and
+      rasp only ever removes the text it read or the text it wrote. Windows
+      swaps files in two steps, so there the file itself can be missing after
+      such a kill: move the text that rasp names back. A file that cannot be
+      swapped, because its folder takes no new files or you cannot keep its
+      owner or the rights of its group, is left as it was, named, and makes the
+      exit code something other than <code>0</code>.
     </dd>
     <dt>Leaves your edits alone</dt>
     <dd>
@@ -381,7 +382,8 @@ const faq = [
       opened the file before the swap but writes to it only afterwards, such as
       a logger, is noticed on Windows but not on Linux and macOS. And a rasp
       that is killed within the instant of the swap cannot put back a text you
-      saved in that same instant; the next run on that folder names the place
+      saved in that same instant; the next <code>rasp fmt</code>,{" "}
+      <code>lint</code> or <code>check</code> of that folder names the place
       where it is. An access list or an extended attribute that you set within
       the instant before the swap is not kept. Tools that write the files
       themselves, which are <code>swiftlint --fix</code> and the commands of

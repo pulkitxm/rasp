@@ -116,8 +116,8 @@ pub(crate) fn name_left_texts() {
     for path in rasp_write::left_texts() {
         drop(writeln!(
             io::stderr().lock(),
-            "warning: a run of rasp that was stopped left a text in {}, and it may be yours; move it back or delete it",
-            path.display()
+            "warning: a run of rasp that was stopped, or is still running, left a text in {}, and it may be yours; when no rasp is running, move it back or delete it",
+            dunce::simplified(&path).display()
         ));
     }
 }

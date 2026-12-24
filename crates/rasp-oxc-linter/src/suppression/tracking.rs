@@ -65,7 +65,7 @@ impl Default for SuppressionTracking {
 }
 
 impl SuppressionTracking {
-    pub fn from_file(path: &Path, cwd: &Path) -> Result<(Self, String), OxcDiagnostic> {
+    pub fn from_file(path: &Path, cwd: &Path) -> Result<Self, OxcDiagnostic> {
         let path_to_error = if let Ok(path_error) = path.strip_prefix(cwd) {
             path_error.display()
         } else {
@@ -78,7 +78,12 @@ impl SuppressionTracking {
             ))
         })?;
 
-        let json = serde_json::from_str::<serde_json::Value>(&string).map_err(|error| {
+        let text = string.trim_start_matches('\u{feff}');
+        if text.trim().is_empty() {
+            return Ok(Self::default());
+        }
+
+        let json = serde_json::from_str::<serde_json::Value>(text).map_err(|error| {
             let ext = path.extension().and_then(OsStr::to_str);
             let err = match ext {
                 // syntax error
@@ -99,7 +104,7 @@ impl SuppressionTracking {
             ))
         })?;
 
-        Ok((config, string))
+        Ok(config)
     }
 
     pub fn from_map(map: FxHashMap<Filename, FileSuppressionsMap>) -> Self {
@@ -110,7 +115,7 @@ impl SuppressionTracking {
         &self.suppressions
     }
 
-    pub fn save(&self, path: &Path, read: Option<&str>) -> Result<(), OxcDiagnostic> {
+    pub fn save(&self, path: &Path, read: Option<&[u8]>) -> Result<(), OxcDiagnostic> {
         let content = serde_json::to_string_pretty(&self).map_err(|err| {
             OxcDiagnostic::error(format!("Failed to serialize suppression file: {err}"))
         })?;
