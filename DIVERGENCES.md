@@ -2599,6 +2599,10 @@ Prettier prints the following, rasp keeps the source:
 {% endif %}
 ```
 
+## GraphQL: a file that holds only comments stays as written
+
+Prettier 3.10.3 stops with `Unexpected <EOF>` on a `.graphql` or `.gql` file in which every line is empty or a comment. Such a file has nothing to format and is often a query that somebody switched off for a while. rasp leaves it as it is, names it in a note, and does not count it as a failure.
+
 ## GraphQL: a text value keeps the spaces at its ends
 
 In a `"""` string, GraphQL drops the common indentation and the blank lines at both ends. Other spaces at the start and at the end of a line are part of the value. Prettier 3.10.3 removes them, which changes what a query or a default value sends.
