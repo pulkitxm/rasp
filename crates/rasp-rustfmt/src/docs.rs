@@ -681,7 +681,8 @@ fn inner(line: &str) -> &str {
     }
 }
 
-const RAW_BLOCKS: [(&str, &str); 6] = [
+const RAW_BLOCKS: [(&str, &str); 7] = [
+    ("<![cdata[", "]]>"),
     ("<!--", "-->"),
     ("<?", "?>"),
     ("<pre", "</pre>"),
@@ -702,7 +703,7 @@ fn is_raw_line(line: &str) -> bool {
 }
 
 fn raw_end(line: &str) -> Option<&'static str> {
-    let line = line.trim_start().to_ascii_lowercase();
+    let line = inner(line).to_ascii_lowercase();
     RAW_BLOCKS
         .iter()
         .find(|(start, end)| line.starts_with(start) && !line.contains(end))

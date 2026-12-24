@@ -516,43 +516,38 @@ impl Span {
     }
 }
 
-fn formatted_lines(lines: &[&str], ending: &str) -> Vec<String> {
-    lines
-        .iter()
-        .map(|line| line.replace('\n', ending))
-        .collect()
-}
-
 pub(crate) fn splice_range(original: &str, formatted: &str, span: Span) -> String {
     let (start, end) = span.lines(original);
     let old: Vec<&str> = original.split_inclusive('\n').collect();
-    let windows = old.iter().filter(|line| line.ends_with("\r\n")).count();
-    let ending = if windows * 2 > old.len() {
+    let with_ending = |ending: &str| old.iter().filter(|line| line.ends_with(ending)).count();
+    let usual = if with_ending("\r\n") * 2 > with_ending("\n") {
         "\r\n"
     } else {
         "\n"
     };
-    let (plain_old, plain_new) = (
-        original.replace("\r\n", "\n"),
-        formatted.replace("\r\n", "\n"),
-    );
+    let ending = |line: Option<&&str>| match line {
+        Some(line) if line.ends_with("\r\n") => "\r\n",
+        Some(line) if line.ends_with('\n') => "\n",
+        _ => usual,
+    };
+    let plain_old = original.replace("\r\n", "\n");
+    let plain_new = formatted.replace("\r\n", "\n");
     let plain_old: Vec<&str> = plain_old.split_inclusive('\n').collect();
-    let plain_new: Vec<&str> = plain_new.split_inclusive('\n').collect();
-    let diff = similar::capture_diff_slices(similar::Algorithm::Myers, &plain_old, &plain_new);
-    let new = formatted_lines(&plain_new, ending);
-    let new: Vec<&str> = new.iter().map(String::as_str).collect();
+    let new: Vec<&str> = plain_new.split_inclusive('\n').collect();
+    let diff = similar::capture_diff_slices(similar::Algorithm::Myers, &plain_old, &new);
     let mut out = String::with_capacity(original.len());
     for op in diff {
         let old_range = op.old_range();
         let new_range = op.new_range();
         if matches!(op.tag(), similar::DiffTag::Replace) && old_range.len() == new_range.len() {
             for (line, replacement) in old_range.zip(new_range) {
-                let pick = if (start..=end).contains(&line) {
-                    new.get(replacement)
+                let old = old.get(line);
+                if (start..=end).contains(&line) {
+                    let new = new.get(replacement).copied().unwrap_or_default();
+                    out.push_str(&new.replace('\n', ending(old)));
                 } else {
-                    old.get(line)
-                };
-                out.extend(pick.copied());
+                    out.extend(old.copied());
+                }
             }
             continue;
         }
@@ -561,12 +556,12 @@ pub(crate) fn splice_range(original: &str, formatted: &str, span: Span) -> Strin
         } else {
             old_range.start <= end && old_range.end > start
         };
-        let lines = if matches!(op.tag(), similar::DiffTag::Equal) || !touches {
-            old.get(old_range)
+        if matches!(op.tag(), similar::DiffTag::Equal) || !touches {
+            out.extend(old.get(old_range).unwrap_or_default().iter().copied());
         } else {
-            new.get(new_range)
-        };
-        out.extend(lines.unwrap_or_default().iter().copied());
+            let lines = new.get(new_range).unwrap_or_default();
+            out.push_str(&lines.concat().replace('\n', usual));
+        }
     }
     out
 }

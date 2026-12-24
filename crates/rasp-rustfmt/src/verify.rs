@@ -122,35 +122,32 @@ pub(crate) fn changed_token(before: &str, after: &str, config: &Config) -> Optio
 
 fn import_that_lost_a_function(before: &str, after: &str) -> Option<String> {
     let words = |text| -> Vec<&str> {
-        tokens(text)
+        let words = tokens(text)
             .filter(|(kind, _)| !is_trivia(*kind))
-            .map(|(_, token)| token)
-            .collect()
+            .map(|(_, token)| token.strip_prefix("r#").unwrap_or(token));
+        without_attributes(words)
     };
     let (before, after) = (words(before), words(after));
-    let mut lost = modules_named_self(&after);
-    for name in modules_named_self(&before) {
-        _ = lost.remove(name);
-    }
-    for name in names_from_elsewhere(&before, &after) {
-        _ = lost.remove(name);
-    }
-    if lost.is_empty() {
-        return None;
-    }
-    let code = without_attributes(&before);
-    code.iter().enumerate().find_map(|(index, token)| {
-        let name = token.strip_prefix("r#").unwrap_or(token);
-        let is_another = match code.get(..index).unwrap_or_default() {
-            [.., ".", "."] => false,
-            [.., "." | "fn"] | [.., ":", ":"] => true,
-            _ => false,
-        };
-        let is_lost = !is_another
-            && lost.contains(name)
-            && is_called(name, code.get(index.plus(1)..).unwrap_or_default());
-        is_lost.then(|| name.to_owned())
-    })
+    let known = Names::of(&before);
+    let mut names = Names::of(&after);
+    names
+        .modules
+        .retain(|name| !known.modules.contains(name) && !names.others.contains(name));
+    let lost: BTreeSet<&str> = names.modules.iter().map(|name| name.text).collect();
+    before
+        .iter()
+        .enumerate()
+        .find(|(index, token)| {
+            let is_another = match before.get(..*index).unwrap_or_default() {
+                [.., ".", "."] => false,
+                [.., "." | "fn"] | [.., ":", ":"] => true,
+                _ => false,
+            };
+            lost.contains(*token)
+                && !is_another
+                && is_called(token, before.get(index.plus(1)..).unwrap_or_default())
+        })
+        .map(|(_, token)| (*token).to_owned())
 }
 
 fn is_called(name: &str, after: &[&str]) -> bool {
@@ -175,67 +172,98 @@ fn is_called(name: &str, after: &[&str]) -> bool {
     }
 }
 
-fn without_attributes<'a>(tokens: &[&'a str]) -> Vec<&'a str> {
-    let mut found = Vec::with_capacity(tokens.len());
+fn without_attributes<'a>(tokens: impl Iterator<Item = &'a str>) -> Vec<&'a str> {
+    let mut found = Vec::new();
     let mut depth = 0_usize;
     for token in tokens {
         let is_attribute = matches!(found.as_slice(), [.., "#"] | [.., "#", "!"]);
-        match *token {
+        match token {
             "[" if depth > 0 || is_attribute => depth = depth.plus(1),
             "]" if depth > 0 => depth = depth.saturating_sub(1),
             _ if depth > 0 => {}
-            _ => found.push(*token),
+            _ => found.push(token),
         }
     }
     found
 }
 
-fn names_from_elsewhere<'a>(before: &[&'a str], after: &[&'a str]) -> Vec<&'a str> {
-    let defined = before.windows(4).filter_map(|window| match window {
-        ["let", "mut", name, _]
-        | ["fn" | "let", name, ..]
-        | ["macro_rules", "!", name, _]
-        | ["|", name, "|" | ",", _] => Some(*name),
-        ["(" | "," | "|" | "mut", name, ":", kind] if kind != name && *kind != ":" => Some(*name),
-        _ => None,
-    });
-    let mut in_use = false;
-    let imported = after.windows(4).filter_map(move |window| match window {
-        [earlier, previous, name, next] => {
-            in_use = [*earlier, *previous].contains(&"use") || in_use && *previous != ";";
-            let is_name = matches!(*previous, "use" | "{" | "," | ":" | "as")
-                && matches!(*next, ";" | "," | "}");
-            let is_lost = [*earlier, *previous] == ["self", "as"];
-            (in_use && is_name && !is_lost).then_some(*name)
-        }
-        _ => None,
-    });
-    defined.chain(imported).collect()
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+struct Name<'a> {
+    module: usize,
+    is_item: bool,
+    text: &'a str,
 }
 
-fn modules_named_self<'a>(tokens: &[&'a str]) -> BTreeSet<&'a str> {
-    let mut found = BTreeSet::new();
-    let mut open: Option<Vec<Option<&str>>> = None;
-    for (index, token) in tokens.iter().enumerate() {
-        let before = tokens.get(..index).unwrap_or_default();
-        let after = tokens.get(index.plus(1)..).unwrap_or_default();
-        match (*token, &mut open) {
-            ("use", None) => open = Some(Vec::new()),
-            (";", _) => open = None,
-            ("{", Some(modules)) => modules.push(match before {
-                [.., name, ":", ":"] => Some(name),
-                _ => None,
-            }),
-            ("}", Some(modules)) => _ = modules.pop(),
-            ("self", Some(modules)) if matches!(before, [.., "{" | ","]) => match after {
-                ["as", name, ..] => _ = found.insert(*name),
-                ["," | "}", ..] => found.extend(modules.last().copied().flatten()),
-                _ => {}
-            },
-            _ => {}
+#[derive(Default)]
+struct Names<'a> {
+    modules: BTreeSet<Name<'a>>,
+    others: BTreeSet<Name<'a>>,
+}
+
+impl<'a> Names<'a> {
+    fn of(tokens: &[&'a str]) -> Self {
+        let mut names = Self::default();
+        let mut blocks = vec![(0, true)];
+        let mut last_module = 0_usize;
+        let mut tree: Option<Vec<Option<&str>>> = None;
+        for (index, token) in tokens.iter().enumerate() {
+            let before = tokens.get(..index).unwrap_or_default();
+            let after = tokens.get(index.plus(1)..).unwrap_or_default();
+            let (module, is_item) = blocks.last().copied().unwrap_or_default();
+            let name = |text| Name {
+                module,
+                is_item,
+                text,
+            };
+            match (*token, &mut tree) {
+                ("use", None)
+                    if !matches!(after, ["|" | "<", ..]) && !matches!(before, [.., "."]) =>
+                {
+                    tree = Some(Vec::new())
+                }
+                (";", _) => tree = None,
+                ("{", Some(paths)) => paths.push(match before {
+                    [.., name, ":", ":"] => Some(name),
+                    _ => None,
+                }),
+                ("}", Some(paths)) => _ = paths.pop(),
+                ("self", Some(paths)) if matches!(before, [.., "{" | ","]) => match after {
+                    ["as", text, ..] => _ = names.modules.insert(name(text)),
+                    ["," | "}", ..] => {
+                        names
+                            .modules
+                            .extend(paths.last().copied().flatten().map(name));
+                    }
+                    _ => {}
+                },
+                (text, Some(_)) => {
+                    let is_named = matches!(before, [.., "use" | "{" | "," | ":" | "as"])
+                        && !matches!(before, [.., "self", "as"])
+                        && matches!(after, [";" | "," | "}", ..]);
+                    if is_named {
+                        _ = names.others.insert(name(text));
+                    }
+                }
+                ("{", None) => {
+                    let is_module = matches!(before, [.., "mod", _]);
+                    last_module = last_module.plus(usize::from(is_module));
+                    blocks.push(if is_module {
+                        (last_module, true)
+                    } else {
+                        (module, false)
+                    });
+                }
+                ("}", None) => _ = blocks.pop(),
+                (text, None) => {
+                    if matches!(before, [.., "fn"] | [.., "macro_rules", "!"]) {
+                        _ = names.others.insert(name(text));
+                    }
+                }
+            }
         }
+        names.others.retain(|name| name.is_item);
+        names
     }
-    found
 }
 
 fn difference(

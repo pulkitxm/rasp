@@ -835,6 +835,7 @@ fn text_behind_an_html_block_is_never_wrapped() {
         "> <!-- a --> ",
         "<!DOCTYPE a> ",
         "<?php a ?> ",
+        "<![CDATA[ a ]]> ",
     ] {
         let line = format!("/// {start}Some *words* here that go on and on until");
         let text = format!("{line}\n/// the end of it all.\nfn  f() {{}}\n");
@@ -885,12 +886,26 @@ fn an_import_that_would_lose_a_function_is_refused() {
         "use p::{error, Z};\nuse p::error::Error;\nenum E {\n    #[error(\"x\")]\n    A,\n}\n",
         "use p::{log, Z};\nuse p::log::Level;\nmacro_rules! log {\n    () => {};\n}\nfn f() {\n    log!();\n}\n",
         "use p::{format, Z};\nuse p::format::Item;\nfn format(a: Item) {}\nfn f() {\n    format(1);\n}\n",
-        "use p::{filter, Z};\nuse p::filter::Item;\nfn f(filter: impl Fn(u8)) {\n    filter(1);\n}\n",
-        "use p::{filter, Z};\nuse p::filter::Item;\nfn f() {\n    let filter = |a| a;\n    filter(1);\n}\n",
         "use m::{x, Z};\nuse m::x::Y;\nfn f() {\n    x::<u8>::a();\n}\n",
     ] {
         let merged = format(text, &config).unwrap_or_else(|error| panic!("{text}{error}"));
         assert!(merged.contains("{self, "), "{merged}");
+    }
+    let import = "use m::{x, Z};\nuse m::x::Y;\n";
+    for code in [
+        "fn f() {\n    let x = x();\n}\n",
+        "impl S {\n    fn x(&self) {\n        x()\n    }\n}\n",
+        "struct S {\n    a: u8,\n    x: u8,\n}\nfn f() {\n    x();\n}\n",
+        "fn f() {\n    S { a: 1, x: Some(x()) }\n}\n",
+        "fn g(a: u8, x: u8) {}\nfn f() {\n    x();\n}\n",
+        "fn f() {\n    x();\n}\nmod tests {\n    use super::x;\n}\n",
+        "fn f() {\n    a | x | b;\n    x();\n}\n",
+        "fn f() {\n    x();\n}\nmod a {\n    use p::x::{self, U};\n}\n",
+    ] {
+        let text = format!("{import}{code}");
+        assert!(format(&text, &config).is_err(), "{code}");
+        let text = format!("fn x() {{}}\nmod n {{\n{text}}}\n");
+        assert!(format(&text, &config).is_err(), "{code}");
     }
     let unused = "use std::{Z, fmt};\nuse std::fmt::Debug;\nuse p::*;\nimpl A for B {\n    fn fmt(&self, f: &mut fmt::Formatter) {\n        self.fmt(f)\n    }\n}\n";
     let merged = format(unused, &config).unwrap();

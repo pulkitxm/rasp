@@ -773,6 +773,10 @@ fn range_only_changes_touched_lines() {
             "a  =  1\r\nb  =  2\nc  =  3\n",
             "a  =  1\r\nb = 2\nc  =  3\n",
         ),
+        (
+            "a  =  1\r\nb  =  2\nc  =  3\r\n",
+            "a  =  1\r\nb = 2\nc  =  3\r\n",
+        ),
     ] {
         for formatted in [formatted.to_owned(), formatted.replace('\n', "\r\n")] {
             assert_eq!(
@@ -782,6 +786,11 @@ fn range_only_changes_touched_lines() {
             );
         }
     }
+    assert_eq!(
+        splice_range("a  =  1\r\nb  =  2", "a = 1\nb = 2\n", Span::Lines(1, 1)),
+        "a = 1\r\nb  =  2",
+        "no final newline"
+    );
 }
 
 #[test]

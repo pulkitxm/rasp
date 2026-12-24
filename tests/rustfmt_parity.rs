@@ -395,7 +395,7 @@ fn differs_where_rustfmt_gives_up(source: &str, got: &str, expected: &str) -> bo
         let expected = expected.get(op.new_range()).unwrap_or_default();
         matches!(op.tag(), similar::DiffTag::Equal)
             || expected.is_empty() && got.iter().all(|line| moved.contains(line))
-            || !expected.is_empty()
+            || expected.iter().any(|line| !line.trim().is_empty())
                 && source
                     .windows(expected.len())
                     .any(|window| window == expected)
@@ -481,13 +481,14 @@ fn only_a_comment_that_stays_with_its_import_may_differ() {
 
 #[test]
 fn only_code_that_rustfmt_leaves_may_differ() {
-    let source = "fn  f() {\n  a( b );\n}\n/// a\n///\nfn  g() {}\n";
+    let source = "fn  f() {\n  a( b );\n}\n/// a\n///\nfn  g() {}\n\nfn  h() {}\n";
     let got = "fn f() {\n    a(b);\n}\n/// a\n///\nfn g() {}\n";
     for (expected, is_fine) in [
         ("fn f() {\n  a( b );\n}\n/// a\n///\nfn g() {}\n", true),
         ("fn f() {\n    a(b);\n}\n/// a\nfn g() {}\n", false),
         ("fn f() {\n    a( b);\n}\n/// a\n///\nfn g() {}\n", false),
         ("/// a\n///\nfn g() {}\nfn f() {\n    a(b);\n}\n", false),
+        ("fn f() {\n    a(b);\n}\n\n/// a\n///\nfn g() {}\n", false),
         ("fn f() {\n}\n/// a\n///\nfn g() {}\n", false),
     ] {
         assert_eq!(
