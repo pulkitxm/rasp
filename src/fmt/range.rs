@@ -143,9 +143,13 @@ mod tests {
     #[test]
     fn a_choice_that_would_change_the_code_is_refused() {
         let path = std::path::Path::new("a.js");
-        let result = chosen(path, "a\nb\nc\n", "c;\na;\n", Span::Lines(2, 2), |text| {
-            Ok(text.to_owned())
-        });
+        let result = chosen(
+            path,
+            "a\nk\nb\n",
+            "a;\nk\nb;\n",
+            Span::Lines(1, 1),
+            |text| Ok(text.to_owned()),
+        );
         assert_eq!(result, Err(REFUSED));
     }
 }
