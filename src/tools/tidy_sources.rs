@@ -143,7 +143,7 @@ impl Utf8Views {
             .map(|(path, copy)| {
                 serde_json::json!({
                     "type": "file",
-                    "name": path.to_string_lossy(),
+                    "name": dunce::simplified(path).to_string_lossy(),
                     "external-contents": copy.to_string_lossy(),
                 })
             })

@@ -403,10 +403,10 @@ fn a_link_whose_target_appears_is_seen() {
 fn a_header_named_like_one_of_the_system_makes_no_new_errors() {
     let (_dir, root) = project(&[
         ("include/string.h", b"void own_text(int code);\n"),
-        ("include/util.h", b"#define P\n"),
+        ("include/own_part.h", b"#define P\n"),
         (
             "src/a.c",
-            b"#include \"util.h\"\n#include \"string.h\"\nvoid a(void) { own_text(1); }\n",
+            b"#include \"own_part.h\"\n#include \"string.h\"\nvoid a(void) { own_text(1); }\n",
         ),
     ]);
     let linted = lint(&root, &["src/a.c"], None);
