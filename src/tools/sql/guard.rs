@@ -173,10 +173,16 @@ pub(super) fn compare_except(
     allowed: &Allowed<'_>,
     may_change_case: impl Fn(usize) -> bool,
 ) -> Result<(), Difference> {
-    let changes = changes_of_case(before, after, allowed)?;
-    changes
+    if before == after {
+        return Ok(());
+    }
+    let is_allowed = |(old, new): &ChangeOfCase<'_>| {
+        let mut letters = old.text.bytes().zip(new.text.bytes()).zip(old.start..);
+        letters.all(|((old, new), place)| old == new || may_change_case(place))
+    };
+    changes_of_case(before, after, allowed)?
         .into_iter()
-        .find(|(old, _)| !may_change_case(old.start))
+        .find(|change| !is_allowed(change))
         .map_or(Ok(()), |(old, new)| {
             Err(difference(before, Some(old), Some(new)))
         })
@@ -185,17 +191,6 @@ pub(super) fn compare_except(
 type ChangeOfCase<'a> = (Token<'a>, Token<'a>);
 
 pub(super) fn changes_of_case<'a>(
-    before: &'a str,
-    after: &'a str,
-    allowed: &Allowed<'_>,
-) -> Result<Vec<ChangeOfCase<'a>>, Difference> {
-    if before == after {
-        return Ok(Vec::new());
-    }
-    read_side_by_side(before, after, allowed)
-}
-
-fn read_side_by_side<'a>(
     before: &'a str,
     after: &'a str,
     allowed: &Allowed<'_>,

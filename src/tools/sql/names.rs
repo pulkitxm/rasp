@@ -113,6 +113,7 @@ struct Names<'a> {
     calls: Vec<&'a str>,
     in_query: bool,
     waiting: Option<Waiting<'a>>,
+    before_two_more: HashSet<usize>,
 }
 
 #[derive(Clone, Copy)]
@@ -145,21 +146,18 @@ impl<'a> Names<'a> {
             calls: Vec::new(),
             in_query: false,
             waiting: None,
+            before_two_more: HashSet::new(),
         }
     }
 
-    fn follow(
-        &mut self,
-        token: Option<Token<'a>>,
-        after: Option<&Token<'a>>,
-    ) -> Option<Token<'a>> {
+    fn follow(&mut self, token: Option<Token<'a>>) -> Option<Token<'a>> {
         if !self.counts_case {
             return None;
         }
         let name = self
             .waiting
             .take()
-            .filter(|waiting| ends_a_name(token) && !self.is_unit(waiting, token, after))
+            .filter(|waiting| ends_a_name(token) && !self.is_unit(waiting, token))
             .map(|waiting| waiting.word);
         let Some(token) = token else {
             return name;
@@ -226,12 +224,7 @@ impl<'a> Names<'a> {
         }
     }
 
-    fn is_unit(
-        &self,
-        waiting: &Waiting<'_>,
-        next: Option<Token<'_>>,
-        after: Option<&Token<'_>>,
-    ) -> bool {
+    fn is_unit(&self, waiting: &Waiting<'_>, next: Option<Token<'_>>) -> bool {
         let Some(call) = self.calls.last() else {
             return false;
         };
@@ -239,16 +232,17 @@ impl<'a> Names<'a> {
         let closes = next.is_some_and(|next| next.text == ")");
         let from = next.is_some_and(|next| next.text.eq_ignore_ascii_case("from"));
         let extracts = call.eq_ignore_ascii_case("extract") && from;
-        let is_moved = after.is_some_and(|after| after.text.eq_ignore_ascii_case("interval"));
-        let last = self.dialect == DialectKind::Bigquery;
+        let is_in_place = match self.dialect {
+            DialectKind::Bigquery => closes && !opens,
+            DialectKind::Clickhouse => {
+                opens && next.is_some_and(|next| self.before_two_more.contains(&next.start))
+            }
+            _ => opens,
+        };
         extracts
             || (self.units.contains(word.text.to_uppercase().as_str())
                 && self.takes_unit.contains(call.to_uppercase().as_str())
-                && if last {
-                    closes && !opens
-                } else {
-                    opens && !is_moved
-                })
+                && is_in_place)
     }
 }
 
@@ -260,18 +254,39 @@ fn ends_a_name(next: Option<Token<'_>>) -> bool {
     })
 }
 
-pub(super) fn of(text: &str, dialect: &Dialect, syntax: Syntax) -> HashSet<usize> {
-    let mut names = Names::new(dialect);
+fn commas_before_two_more(tokens: &[Token<'_>]) -> HashSet<usize> {
+    let mut calls: Vec<Vec<usize>> = Vec::new();
     let mut found = HashSet::new();
-    let mut tokens = Lexer::new(text, syntax)
-        .filter(|token| token.kind != Kind::Comment)
-        .peekable();
-    loop {
-        let token = tokens.next();
-        let name = names.follow(token, tokens.peek());
-        found.extend(name.map(|name| name.start));
-        if token.is_none() {
-            return found;
+    for token in tokens.iter().filter(|token| token.kind == Kind::Symbol) {
+        match token.text {
+            "(" | "[" | "{" => calls.push(Vec::new()),
+            ")" | "]" | "}" => {
+                if let Some([first, _]) = calls.pop().as_deref() {
+                    _ = found.insert(*first);
+                }
+            }
+            "," => {
+                if let Some(commas) = calls.last_mut().filter(|commas| commas.len() < 3) {
+                    commas.push(token.start);
+                }
+            }
+            _ => {}
         }
     }
+    found
+}
+
+pub(super) fn of(text: &str, dialect: &Dialect, syntax: Syntax) -> HashSet<usize> {
+    let tokens: Vec<_> = Lexer::new(text, syntax)
+        .filter(|token| token.kind != Kind::Comment)
+        .collect();
+    let mut names = Names::new(dialect);
+    if dialect.name() == DialectKind::Clickhouse {
+        names.before_two_more = commas_before_two_more(&tokens);
+    }
+    let tokens = tokens.into_iter().map(Some).chain([None]);
+    tokens
+        .filter_map(|token| names.follow(token))
+        .map(|name| name.start)
+        .collect()
 }

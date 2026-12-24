@@ -3,7 +3,7 @@ use std::sync::{Arc, Mutex};
 use sqruff_lib::core::config::FluffConfig;
 use sqruff_lib_core::dialects::init::DialectKind;
 
-use super::{Allowed, Case, compare, compare_except, keeps_operators, read_side_by_side};
+use super::{Allowed, Case, changes_of_case, compare, compare_except, keeps_operators};
 use crate::tools::sql::{lexer::Syntax, names};
 
 fn config(dialect: DialectKind) -> Arc<FluffConfig> {
@@ -28,7 +28,7 @@ fn check_with(dialect: DialectKind, case: Case, before: &str, after: &str) -> Re
         case,
         placeholders: false,
     };
-    read_side_by_side(before, after, &allowed)
+    changes_of_case(before, after, &allowed)
         .map(drop)
         .map_err(|difference| difference.to_string())
 }
@@ -387,6 +387,11 @@ const NAMES: &[(DialectKind, &str, &str)] = &[
         "select dateadd(day, INTERVAL 1 DAY)",
         "select dateadd(DAY, INTERVAL 1 DAY)",
     ),
+    (
+        DialectKind::Clickhouse,
+        "select dateadd(day, toIntervalDay(f(1, 2, 3)))",
+        "select dateadd(DAY, toIntervalDay(f(1, 2, 3)))",
+    ),
 ];
 
 fn changes_a_name(dialect: DialectKind, before: &str, after: &str) -> bool {
@@ -397,7 +402,7 @@ fn changes_a_name(dialect: DialectKind, before: &str, after: &str) -> bool {
         placeholders: false,
     };
     let names = names::of(before, allowed.dialect, Syntax::new(dialect, false));
-    let changes = read_side_by_side(before, after, &allowed).unwrap();
+    let changes = changes_of_case(before, after, &allowed).unwrap();
     changes.iter().any(|(old, _)| names.contains(&old.start))
 }
 
@@ -438,8 +443,8 @@ fn no_word_changes_its_case_without_a_fix() {
     let (before, after) = ("select a, day", "SELECT  a, day");
     assert!(compare(before, after, &allowed).is_err());
     compare(before, "select  a, day", &allowed).unwrap();
-    compare_except(before, after, &allowed, |start| start == 0).unwrap();
-    assert!(compare_except(before, "SELECT  a, DAY", &allowed, |start| start == 0).is_err());
+    compare_except(before, after, &allowed, |place| place < 6).unwrap();
+    assert!(compare_except(before, "SELECT  a, DAY", &allowed, |place| place < 6).is_err());
 }
 
 #[test]

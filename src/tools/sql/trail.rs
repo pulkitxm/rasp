@@ -1,4 +1,5 @@
 use std::borrow::Cow;
+use std::ops::Range;
 
 use hashbrown::{HashMap, HashSet};
 use sqruff_lib_core::dialects::Dialect;
@@ -101,12 +102,15 @@ impl<'a> Trail<'a> {
         after: &ErasedSegment,
     ) -> Result<String, Difference> {
         let allowed = self.allowed();
-        let (before, places) = with_places(root, |token| {
+        let (before, fixed) = with_places(root, |token| {
             anchors.contains(&token.id()) && (self.case == Case::Any || !is_a_name(token))
         });
         guard::compare(&self.known(), &before, &allowed)?;
         let after = source_of(after);
-        guard::compare_except(&before, &after, &allowed, |start| places.contains(&start))?;
+        guard::compare_except(&before, &after, &allowed, |place| {
+            let next = fixed.partition_point(|word| word.end <= place);
+            fixed.get(next).is_some_and(|word| word.contains(&place))
+        })?;
         Ok(after.into_owned())
     }
 
@@ -139,15 +143,15 @@ fn is_a_name(token: &ErasedSegment) -> bool {
 fn with_places(
     root: &ErasedSegment,
     is_wanted: impl Fn(&ErasedSegment) -> bool,
-) -> (String, HashSet<usize>) {
+) -> (String, Vec<Range<usize>>) {
     let mut view = View::default();
-    let mut places = HashSet::new();
+    let mut places = Vec::new();
     for token in root.get_raw_segments() {
         view.push(&token);
         if is_wanted(&token)
             && let Some(start) = view.text.len().checked_sub(token.raw().len())
         {
-            _ = places.insert(start);
+            places.push(start..view.text.len());
         }
     }
     (view.text, places)
@@ -192,7 +196,7 @@ fn is_filled_in(token: &ErasedSegment) -> bool {
 #[derive(Default)]
 struct View {
     text: String,
-    filled_in: Option<std::ops::Range<usize>>,
+    filled_in: Option<Range<usize>>,
     after_comment: bool,
 }
 

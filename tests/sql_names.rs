@@ -17,7 +17,7 @@ const FILES: &[File] = &[
 <Select> day, date, value, user, \"order\" <From> t <Where> value = 1 <And> day <In> (1, 2);
 <Select> extract(<Day> <From> date), day <From> t;
 <Select> DATEADD(<Day>, 1, day), DATEADD(<Month>, value, date) <From> t;
-<Select> DATEADD(day, <Interval> 1 <Day>), day <From> t;
+<Select> DATEADD(day, <Interval> 1 <Day>), DATEADD(day, toIntervalDay(1)), day <From> t;
 <Select> sum(value) <Over> (<Partition> <By> user <Order> <By> day <Desc>), f(value, day) <From> t;
 <Select> date + <Interval> 1 <Day>, day <As> value <From> t <Order> <By> day, date <Limit> 1;
 <Insert> <Into> t (day, date, value, user) <Values> (1, 2, 3, 4);
@@ -210,5 +210,29 @@ fn a_statement_too_large_to_be_read_at_once_changes_its_keywords() {
             let output = rasp(dir.path(), args);
             assert_eq!(read(dir.path()), wanted, "{dialect} {args:?}: {output:?}");
         }
+    }
+}
+
+#[test]
+fn a_keyword_that_touches_a_number_changes_only_its_own_letters() {
+    for (dialect, before, wanted) in [
+        (
+            "exasol",
+            "select 1as Day from t;\n",
+            "SELECT 1AS day FROM t;\n",
+        ),
+        (
+            "postgres",
+            "select $1as Day from t;\n",
+            "SELECT $1AS day FROM t;\n",
+        ),
+    ] {
+        let dir = project(dialect, "upper", before);
+        let settings = std::fs::read_to_string(dir.path().join(".sqruff")).unwrap();
+        let settings = settings.replace("rules = CP01,CP04,LT01,LT12", "rules = CP01,CP02")
+            + "[sqruff:rules:capitalisation.identifiers]\nextended_capitalisation_policy = lower\n";
+        std::fs::write(dir.path().join(".sqruff"), settings).unwrap();
+        drop(rasp(dir.path(), &["lint", "--fix", "."]));
+        assert_eq!(read(dir.path()), wanted, "{dialect}");
     }
 }
