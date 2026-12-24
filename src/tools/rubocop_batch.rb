@@ -40,11 +40,11 @@ end
 
 RuboCop::ConfigLoader.singleton_class.prepend(ReadOnce)
 
-refused = Hash.new do |known, config|
+refused = Hash.new do |known, (folder, config)|
   RuboCop::ConfigLoader.configuration_from_file(config, check: true)
-  known[config] = nil
+  known[[folder, config]] = nil
 rescue StandardError, SyntaxError, LoadError => e
-  known[config] = { 'config' => config, 'reason' => e.message.gsub(/\e\[[\d;]*m/, '') }
+  known[[folder, config]] = { 'config' => config, 'reason' => e.message.gsub(/\e\[[\d;]*m/, '') }
 end
 
 output = $stdout
@@ -90,7 +90,7 @@ format = lambda do |path, text, folder, name|
   refusal, status = Dir.chdir(folder) do
     RuboCop::PathUtil.reset_pwd if RuboCop::PathUtil.respond_to?(:reset_pwd)
     RuboCop::ConfigFinder.project_root = nil
-    broken = refused[RuboCop::ConfigLoader.configuration_file_for(directory)]
+    broken = refused[[folder, RuboCop::ConfigLoader.configuration_file_for(directory)]]
     if broken
       [broken, 2]
     elsif included.call(name)

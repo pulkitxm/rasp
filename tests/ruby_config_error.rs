@@ -197,3 +197,72 @@ fn a_config_refused_in_one_folder_does_not_stop_the_files_of_another() {
         assert_eq!(text, "x = 1\n", "{name}: {shown}");
     }
 }
+
+#[test]
+fn a_ruby_version_rubocop_does_not_know_stops_only_the_files_of_its_folder() {
+    let Some(rubocop) = official("RASP_PARITY_RUBOCOP", "rubocop") else {
+        return;
+    };
+    let project = tempfile::tempdir().unwrap();
+    let write = |name: &str, text: &str| {
+        let path = project.path().join(name);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, text).unwrap();
+    };
+    write("Gemfile", "");
+    write(
+        ".config/rubocop/config.yml",
+        "AllCops:\n  NewCops: disable\n",
+    );
+    write(
+        "a/b/.config/rubocop/config.yml",
+        "AllCops:\n  NewCops: disable\n",
+    );
+    write("a/b/.ruby-version", "1.8.7\n");
+    write("a/b/x.rb", "x  = 1\n");
+    write("c/.ruby-version", "1.8.7\n");
+    write("c/repo/.git/HEAD", "");
+    write("c/repo/x.rb", "x  = 1\n");
+    let mut names = vec!["a/a.rb".to_owned(), "c/a.rb".to_owned()];
+    for index in 0..12 {
+        write(&format!("p{index}/Gemfile"), "");
+        names.push(format!("p{index}/a.rb"));
+    }
+    for name in &names {
+        write(name, "x  = 1\n");
+    }
+    let expected: Vec<String> = names
+        .iter()
+        .map(|name| {
+            let alone = Command::new(&rubocop)
+                .args([
+                    "--fix-layout",
+                    "--stderr",
+                    "--format=quiet",
+                    "--stdin",
+                    name,
+                ])
+                .current_dir(project.path())
+                .stdin(std::fs::File::open(project.path().join(name)).unwrap())
+                .output()
+                .unwrap();
+            String::from_utf8(alone.stdout).unwrap()
+        })
+        .collect();
+    let one_thread = Command::new(env!("CARGO_BIN_EXE_rasp"))
+        .args(["fmt", "."])
+        .env("RASP_RUBOCOP", &rubocop)
+        .env("RASP_NO_CACHE", "1")
+        .env("RAYON_NUM_THREADS", "1")
+        .env_remove("BUNDLE_GEMFILE")
+        .current_dir(project.path())
+        .output()
+        .unwrap();
+    let shown =
+        String::from_utf8_lossy(&one_thread.stdout) + String::from_utf8_lossy(&one_thread.stderr);
+    for (name, expected) in names.iter().zip(expected) {
+        assert_eq!(expected, "x = 1\n", "{name}");
+        let text = std::fs::read_to_string(project.path().join(name)).unwrap();
+        assert_eq!(text, expected, "{name}: {shown}");
+    }
+}

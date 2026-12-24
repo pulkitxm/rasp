@@ -389,9 +389,13 @@ fn format_unless_refused(
         let refused = refused.lock().unwrap_or_else(PoisonError::into_inner);
         refused.get(run).cloned()
     };
-    let remember = |path: &Path, error: &ConfigError| {
+    let remember = |first: &Path, path: &Path, error: &ConfigError| {
+        let started_in = run_folder(first).0;
+        if run_folder(path).0 != started_in {
+            return;
+        }
         let run = ConfigRun {
-            started_in: run_folder(path).0.to_path_buf(),
+            started_in: started_in.to_path_buf(),
             config: error.path.clone(),
         };
         let mut refused = refused.lock().unwrap_or_else(PoisonError::into_inner);
@@ -444,7 +448,7 @@ enum Answer {
 
 fn format_chunk(
     files: &[Source<'_>],
-    remember: &(dyn Fn(&Path, &ConfigError) + Sync),
+    remember: &(dyn Fn(&Path, &Path, &ConfigError) + Sync),
 ) -> Results<Formatted> {
     let format = |path: &Path, text: &str| format(path, text).map(Formatted::from);
     let mut results = Vec::with_capacity(files.len());
@@ -471,7 +475,7 @@ fn format_chunk(
                     Answer::TimedOut(_) => Err(timed_out()),
                     Answer::Refused { config, reason } => {
                         let error = refusal(config, reason);
-                        remember(first, &error);
+                        remember(first, path, &error);
                         Err(error.into())
                     }
                 }),
