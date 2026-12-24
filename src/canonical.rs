@@ -14,6 +14,15 @@ pub(crate) fn working_folder() -> anyhow::Result<PathBuf> {
     })
 }
 
+pub(crate) fn named(path: &Path) -> anyhow::Result<PathBuf> {
+    let full = working_folder()?.join(path);
+    let real = full.ancestors().skip(1).find_map(|folder| {
+        let rest = full.strip_prefix(folder).ok()?;
+        Some(folder.canonicalize().ok()?.join(rest))
+    });
+    Ok(real.unwrap_or(full))
+}
+
 #[derive(Default)]
 pub(crate) struct Canonical {
     dirs: HashMap<PathBuf, PathBuf>,

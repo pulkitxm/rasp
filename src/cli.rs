@@ -2807,9 +2807,7 @@ fn native_report(
     let discovery = if flags.no_config {
         fmt::Discovery::Off
     } else if let Some(path) = &flags.formatter_config {
-        fmt::Discovery::Fixed(fmt::Resolver::explicit(
-            &std::env::current_dir()?.join(path),
-        )?)
+        fmt::Discovery::Fixed(fmt::Resolver::explicit(&crate::canonical::named(path)?)?)
     } else {
         fmt::Discovery::Auto
     };
@@ -2871,9 +2869,11 @@ fn format_stdin(
     let quiet = level < LogLevel::Error;
     let mut bytes = Vec::new();
     _ = std::io::stdin().read_to_end(&mut bytes)?;
-    let absolute = std::env::current_dir()?.join(path);
+    let absolute = crate::canonical::named(path)?;
     let rel = engine::relative(root, &absolute);
-    let ignored = resolver.ignored(&absolute)
+    let written = crate::canonical::working_folder()?.join(path);
+    let ignored = resolver.ignored(&written)
+        || resolver.ignored(&absolute)
         || tools::in_scope(
             root,
             vec![absolute.clone()],
