@@ -526,7 +526,9 @@ fn bundle_hint(dir: &Path) -> Option<String> {
 
 fn after_new_cops(stderr: &str) -> &str {
     let after = stderr.split_once("rubocop/versioning.html");
-    after.map_or(stderr, |(_, after)| after).trim()
+    let told = after.map_or(stderr, |(_, after)| after);
+    let raised = told.split_once("(report_on_exception is true):");
+    raised.map_or(told, |(_, raised)| raised).trim()
 }
 
 fn failure(root: &Path, output: &Output) -> String {
@@ -1049,10 +1051,10 @@ fn left_out(groups: &mut [Group]) -> BTreeMap<String, BTreeSet<Option<String>>> 
             *files += read;
         }
     }
-    let mut left: BTreeMap<String, BTreeSet<Option<String>>> = missing
-        .into_iter()
-        .map(|(why, (configs, files))| (why.told(files), configs))
-        .collect();
+    let mut left: BTreeMap<String, BTreeSet<Option<String>>> = BTreeMap::new();
+    for (why, (configs, files)) in missing {
+        left.entry(why.told(files)).or_default().extend(configs);
+    }
     for ((config, reason), (spans, files)) in failed {
         let reason = format!("{reason}; {} not checked", plural(files, "file"));
         let reason = if runs.get(&config) == Some(&spans.len()) {

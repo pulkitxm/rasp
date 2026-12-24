@@ -1185,31 +1185,26 @@ fn a_local_cop_file_that_needs_a_missing_plugin_leaves_only_the_syntax_check() {
 
 #[test]
 fn many_configs_that_need_the_same_gem_are_told_in_one_message() {
-    let needs = format!("plugins: rubocop-graphql\n{QUIET}");
-    let Some(report) = ruby_with(&[
-        ("a/.rubocop.yml", &needs),
-        ("a/a.rb", "puts 1  \n"),
-        ("b/.rubocop.yml", &needs),
-        ("b/b.rb", "puts 1  \n"),
-    ]) else {
-        return;
-    };
-    assert_eq!(report.failed.len(), 1, "{:?}", report.failed);
-    assert!(
-        report.failed[0].starts_with(
-            "rubocop could not lint a/.rubocop.yml, b/.rubocop.yml: rubocop-graphql did not load"
-        ),
-        "{:?}",
-        report.failed
-    );
-    for path in ["a/a.rb", "b/b.rb"] {
-        assert!(
-            report
-                .rules
-                .contains(&format!("{path}:1 rubocop/Layout/TrailingWhitespace")),
-            "{:?}",
-            report.rules
+    for gem in ["rubocop-graphql", "rubocop-md"] {
+        let needs = format!("plugins: {gem}\n{QUIET}");
+        let short = format!("{needs}Layout/LineLength:\n  Enabled: false\n");
+        let Some(report) = ruby_with(&[
+            ("a/.rubocop.yml", &needs),
+            ("a/a.rb", "puts 1  \n"),
+            ("b/.rubocop.yml", &short),
+            ("b/b.rb", "puts 1  \n"),
+        ]) else {
+            return;
+        };
+        assert_eq!(report.failed.len(), 1, "{:?}", report.failed);
+        let told = format!(
+            "rubocop could not lint a/.rubocop.yml, b/.rubocop.yml: {gem} did not load, so 2 files were not checked"
         );
+        assert!(report.failed[0].starts_with(&told), "{:?}", report.failed);
+        for path in ["a/a.rb", "b/b.rb"] {
+            let below = format!("{path}:1 rubocop/Layout/TrailingWhitespace");
+            assert!(report.rules.contains(&below), "{:?}", report.rules);
+        }
     }
 }
 

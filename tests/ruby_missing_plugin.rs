@@ -111,6 +111,7 @@ fn a_missing_plugin_that_leaves_the_layout_alone_does_not_stop_fmt() {
         "plugins: rubocop-graphql\n",
         "require:\n  - rubocop-graphql\n  - rubocop-sequel\n",
         "plugins: rubocop-md\nLayout/LineLength:\n  Enabled: false\n",
+        "require: rubocop-rspec\nCapybara/FeatureMethods:\n  Enabled: true\n",
         "GraphQL/Foo:\n  Enabled: true\nplugins:\n  - rubocop-graphql\n  - rubocop-rails\n",
     ] {
         let project = with(&format!("{config}{QUIET}")).unwrap();
@@ -186,6 +187,10 @@ fn a_config_that_rubocop_refuses_for_another_reason_is_not_bypassed_by_fmt() {
         (
             "plugins: rubocop-sequel\nMinitest/Foo:\n  Enabled: true\n",
             "list rubocop-minitest under `plugins`",
+        ),
+        (
+            "plugins: rubocop-rspec\nCapybara/FeatureMethods:\n  Enabled: true\n",
+            "list rubocop-capybara under `plugins`",
         ),
     ] {
         let Some(project) = with(&format!("{config}{QUIET}")) else {

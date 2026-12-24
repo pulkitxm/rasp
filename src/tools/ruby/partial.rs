@@ -114,14 +114,15 @@ impl Missing {
         });
         let blocked = (!self.blockers.is_empty()).then(|| {
             let names = listed(&self.blockers);
-            let remedy = self.install(|gem| self.blockers.iter().any(|name| name == gem));
+            let remedy = self.install(|gem| self.blockers.iter().any(|name| name.contains(gem)));
             format!("{names} did not load and can change the layout{remedy}")
         });
         let reasons: Vec<String> = unlisted.into_iter().chain(blocked).collect();
         (!reasons.is_empty()).then(|| reasons.join("; "))
     }
 
-    pub(super) fn why(self, root: &Path) -> Why {
+    pub(super) fn why(mut self, root: &Path) -> Why {
+        self.blockers.clear();
         let hint = bundle_hint(root).map_or_default(|hint| format!(" ({hint})"));
         Why {
             missing: self,

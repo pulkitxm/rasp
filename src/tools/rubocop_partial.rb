@@ -83,12 +83,16 @@ module Partial
       @gems ||= []
     end
 
+    def required
+      @required ||= []
+    end
+
     def shared
       @shared ||= []
     end
 
     def note_unlisted(name)
-      return if missing.include?(name) || missing.include?(BROUGHT_ALONG[name])
+      return if missing.include?(name) || (required & missing).include?(BROUGHT_ALONG[name])
 
       unlisted << name
       note(name)
@@ -219,6 +223,7 @@ module Partial
 
     def resolve_requires(path, hash)
       features = Array(hash.delete('require'))
+      Partial.required.concat(features)
       features.select do |feature|
         Partial.attempt(feature) do
           super(path, hash.merge('require' => feature))
