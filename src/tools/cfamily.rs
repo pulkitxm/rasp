@@ -134,6 +134,23 @@ pub(crate) fn missing_headers(
     ))
 }
 
+fn unreadable_config(root: &Path, stderr: &str) -> Option<String> {
+    let config = stderr
+        .lines()
+        .find_map(|line| line.strip_prefix("Error parsing "))?
+        .rsplit_once(": ")?
+        .0;
+    let detail = stderr
+        .lines()
+        .filter_map(|line| line.strip_prefix(config))
+        .find_map(|rest| rest.split_once("error: "))
+        .map_or("it is not a valid configuration", |(_, message)| {
+            message.trim()
+        });
+    let shown = crate::engine::relative(root, Path::new(config));
+    Some(format!("{shown} could not be read: {detail}"))
+}
+
 fn has_config(folder: &Path) -> bool {
     folder
         .ancestors()
@@ -684,6 +701,15 @@ fn tidy(root: &Path, rel: &str, base: &[String], tail: &[String], extra: &[Strin
     };
     let stdout = String::from_utf8_lossy(&output.stdout);
     let stderr = String::from_utf8_lossy(&output.stderr).into_owned();
+    if let Some(reason) = unreadable_config(root, &stderr) {
+        return Ok(Run {
+            found: Vec::new(),
+            errors: BTreeSet::new(),
+            needs_cuda: false,
+            stderr,
+            failure: Some(failure_of(rel, reason, false)),
+        });
+    }
     let needs_cuda = stdout.lines().any(|line| line.starts_with(NO_CUDA));
     let mut found = Vec::new();
     let mut errors = BTreeSet::new();
