@@ -5,7 +5,7 @@ use std::sync::{Arc, OnceLock};
 use anyhow::Result;
 use rayon::prelude::*;
 
-use super::proto::is_proto;
+use super::proto::{Module, is_proto};
 use super::proto_names::{self, Import, Memo, Source, Sources as Copies, stays_inside};
 
 const BUILT_IN: [&str; 11] = [
@@ -204,6 +204,7 @@ pub(super) struct Roots {
     files: OnceLock<BTreeMap<String, Vec<PathBuf>>>,
     sources: OnceLock<Sources>,
     read: Memo<PathBuf, Source>,
+    modules: Memo<PathBuf, Module>,
     closures: Memo<(PathBuf, PathBuf), BTreeSet<PathBuf>>,
 }
 
@@ -228,6 +229,7 @@ impl Roots {
             files: OnceLock::new(),
             sources: OnceLock::new(),
             read: Memo::new(),
+            modules: Memo::new(),
             closures: Memo::new(),
         }
     }
@@ -237,6 +239,10 @@ impl Roots {
             let text = std::fs::read(file).unwrap_or_default();
             proto_names::read(&String::from_utf8_lossy(&text))
         })
+    }
+
+    pub(super) fn module(&self, file: &Path, find: impl FnOnce() -> Module) -> Arc<Module> {
+        self.modules.get(&file.to_path_buf(), find)
     }
 
     fn graph(&self, dir: &Path, files: &[PathBuf]) -> Graph {
@@ -282,7 +288,13 @@ impl Roots {
         one.parent() == other.parent() || source.is_some() && source == self.proven_source(other)
     }
 
-    pub(super) fn partners(&self, root: &Path, dir: &Path, wanted: &[String]) -> BTreeSet<PathBuf> {
+    pub(super) fn partners(
+        &self,
+        root: &Path,
+        dir: &Path,
+        wanted: &[String],
+        packages: bool,
+    ) -> BTreeSet<PathBuf> {
         let mut partners: BTreeSet<PathBuf> = wanted.iter().map(|file| root.join(file)).collect();
         let folders: BTreeSet<PathBuf> = partners
             .iter()
@@ -292,8 +304,15 @@ impl Roots {
             .iter()
             .filter_map(|file| self.proven_source(file))
             .collect();
+        let named = |file: &PathBuf| self.read(file).package().map(str::to_owned);
+        let packages: BTreeSet<String> = if packages {
+            partners.iter().filter_map(named).collect()
+        } else {
+            BTreeSet::new()
+        };
         partners.extend(every(dir).into_iter().filter(|file| {
             file.parent().is_some_and(|folder| folders.contains(folder))
+                || named(file).is_some_and(|package| packages.contains(&package))
                 || self
                     .proven_source(file)
                     .is_some_and(|source| sources.contains(&source))

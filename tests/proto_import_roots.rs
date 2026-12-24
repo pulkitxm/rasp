@@ -1041,34 +1041,79 @@ fn two_source_folders_that_import_each_other_in_a_circle_are_named_with_the_erro
 }
 
 #[test]
-fn many_files_beside_a_broken_one_are_linted_in_one_module() {
-    let mut files = vec![
-        ("buf.yaml".to_owned(), "version: v1\n".to_owned()),
-        (
-            "broken/v1/broken.proto".to_owned(),
-            "syntax = \"proto3\";\nmessage {\n".to_owned(),
-        ),
-    ];
-    for at in 0..700 {
-        files.push((
-            format!("a_folder_with_a_long_name/part{at}/v1/a_file_with_a_long_name.proto"),
-            proto(
-                &format!("a_folder_with_a_long_name.part{at}.v1"),
-                "message M { string badName = 1; }\n",
+fn many_files_beside_a_broken_one_are_linted_in_every_module() {
+    let modules = "version: v2\nmodules:\n  - path: one\n  - path: two\n  - path: broken\n";
+    for (config, package) in [("version: v1\n", "one."), (modules, "")] {
+        let mut files = vec![
+            ("buf.yaml".to_owned(), config.to_owned()),
+            (
+                "broken/v1/broken.proto".to_owned(),
+                "syntax = \"proto3\";\nmessage {\n".to_owned(),
             ),
-        ));
+        ];
+        for at in 0..700 {
+            let module = if at % 2 == 0 { "one" } else { "two" };
+            let package = package.replace("one", module);
+            files.push((
+                format!("{module}/a_folder_with_a_long_name{at}/v1/a_file_with_a_long_name.proto"),
+                proto(
+                    &format!("{package}a_folder_with_a_long_name{at}.v1"),
+                    "message M { string badName = 1; }\n",
+                ),
+            ));
+        }
+        let files: Vec<(&str, &str)> = files
+            .iter()
+            .map(|(path, text)| (&**path, &**text))
+            .collect();
+        let (_dir, root) = project(&files);
+        let (_, found, failed) = lint(&root, &["."]);
+        assert_eq!(failed, Vec::<String>::new());
+        assert_eq!(named(&found, NAME).len(), 700, "{config}");
+        assert!(
+            named(&found, "PACKAGE_DIRECTORY_MATCH").is_empty(),
+            "{config}"
+        );
+        let mut errors = named(&found, "COMPILE");
+        errors.dedup();
+        assert_eq!(errors, ["broken/v1/broken.proto:2"]);
     }
-    let files: Vec<(&str, &str)> = files
-        .iter()
-        .map(|(path, text)| (&**path, &**text))
-        .collect();
-    let (_dir, root) = project(&files);
-    let (_, found, failed) = lint(&root, &["."]);
-    assert_eq!(failed, Vec::<String>::new());
-    assert_eq!(named(&found, NAME).len(), 700);
-    let mut errors = named(&found, "COMPILE");
-    errors.dedup();
-    assert_eq!(errors, ["broken/v1/broken.proto:2"]);
+}
+
+#[test]
+fn one_file_of_a_module_is_compared_with_its_package_when_another_is_broken() {
+    let (_dir, root) = project(&[
+        ("buf.yaml", "version: v1\n"),
+        ("one/a.proto", &proto("s.v1", "message A {}\n")),
+        ("two/b.proto", &proto("s.v1", "message B {}\n")),
+        ("broken.proto", "syntax = \"proto3\";\nmessage {\n"),
+    ]);
+    for args in [&["."][..], &["one/a.proto"]] {
+        let (_, found, failed) = lint(&root, args);
+        assert_eq!(failed, Vec::<String>::new(), "{args:?}");
+        let same = named(&found, "PACKAGE_SAME_DIRECTORY");
+        assert!(same.contains(&"one/a.proto:2"), "{args:?} {found:?}");
+    }
+}
+
+#[test]
+fn the_reason_of_an_unchecked_file_is_the_first_error_each_time() {
+    let (_dir, root) = project(&[
+        ("buf.yaml", "version: v1\n"),
+        (
+            "d.proto",
+            "syntax = \"proto3\";\n\nimport \"e.proto\";\nmessage {\n",
+        ),
+        (
+            "e.proto",
+            "syntax = \"proto3\";\nimport \"d.proto\";\nmessage E {}\n",
+        ),
+    ]);
+    let first = lint(&root, &["."]);
+    assert!(!first.2.is_empty(), "{first:?}");
+    for _ in 0..10 {
+        assert_eq!(lint(&root, &["."]), first);
+    }
 }
 
 #[test]

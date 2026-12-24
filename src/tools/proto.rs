@@ -1,11 +1,12 @@
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::path::{Path, PathBuf};
-use std::sync::LazyLock;
+use std::sync::{Arc, LazyLock};
 
 use anyhow::{Context as _, Result, anyhow, bail};
 use rayon::prelude::*;
 use regex::Regex;
 use serde::Deserialize;
+use serde_yaml_ng::Value as Yaml;
 
 use super::lint_cache::Linted;
 use super::managed::{Archive, Asset, Tool};
@@ -164,20 +165,26 @@ fn lost_word<'text>(before: &'text str, after: &'text str) -> Option<&'text str>
 }
 
 #[derive(Clone, PartialEq, Eq, PartialOrd, Ord)]
-struct Module {
+pub(super) struct Module {
     dir: PathBuf,
     configured: bool,
     build_adds_imports: bool,
 }
 
+const CONFIGS: [&str; 2] = ["buf.yaml", "buf.work.yaml"];
+
 const BUILD_FILES: [&str; 4] = ["pom.xml", "build.gradle", "build.gradle.kts", "build.sbt"];
 
-fn module(root: &Path, roots: &Roots, file: &Path) -> Module {
+fn module(root: &Path, roots: &Roots, file: &Path) -> Arc<Module> {
+    roots.module(file, || find_module(root, roots, file))
+}
+
+fn find_module(root: &Path, roots: &Roots, file: &Path) -> Module {
     let configured = file
         .ancestors()
         .skip(1)
         .take_while(|dir| dir.starts_with(root))
-        .find(|dir| dir.join("buf.yaml").is_file() || dir.join("buf.work.yaml").is_file());
+        .find(|dir| CONFIGS.iter().any(|name| dir.join(name).is_file()));
     Module {
         dir: configured.map_or_else(|| source_folder(root, roots, file), Path::to_path_buf),
         configured: configured.is_some(),
@@ -244,6 +251,16 @@ struct Annotation {
 }
 
 impl Annotation {
+    fn place(&self) -> (&str, usize, usize, &str, &str) {
+        (
+            &self.path,
+            self.start_line,
+            self.start_column,
+            &self.kind,
+            &self.message,
+        )
+    }
+
     fn is_same(&self, other: &Self) -> bool {
         let key = |found: &Self| (found.start_line, found.start_column);
         self.path == other.path && key(self) == key(other) && self.message == other.message
@@ -255,7 +272,7 @@ const NO_IMPORT: &str = "imported file does not exist";
 
 pub(crate) fn lint(root: &Path, files: &[PathBuf]) -> Result<Linted> {
     let roots = Roots::new(root);
-    let mut modules: BTreeMap<Module, Vec<String>> = BTreeMap::new();
+    let mut modules: BTreeMap<Arc<Module>, Vec<String>> = BTreeMap::new();
     for file in files {
         modules
             .entry(module(root, &roots, file))
@@ -276,24 +293,66 @@ pub(crate) fn lint(root: &Path, files: &[PathBuf]) -> Result<Linted> {
 
 type Outcome<T> = std::result::Result<T, String>;
 
-const LONGEST: usize = 24_000;
+const LONGEST: usize = if cfg!(windows) { 24_000 } else { 500_000 };
+
+fn fits(paths: &[String], longest: usize) -> bool {
+    let long: usize = paths.iter().map(|path| path.len() + "--path= ".len()).sum();
+    long <= longest
+}
+
+fn texts(value: &Yaml, found: &mut Vec<String>) {
+    match value {
+        Yaml::String(text) => found.push(text.clone()),
+        Yaml::Sequence(items) => items.iter().for_each(|item| texts(item, found)),
+        Yaml::Mapping(map) => map.values().for_each(|item| texts(item, found)),
+        _ => {}
+    }
+}
+
+fn named_folders(dir: &Path) -> Vec<PathBuf> {
+    let mut named = Vec::new();
+    for config in CONFIGS {
+        let text = std::fs::read_to_string(dir.join(config)).unwrap_or_default();
+        texts(
+            &serde_yaml_ng::from_str(&text).unwrap_or_default(),
+            &mut named,
+        );
+    }
+    let folders = named.into_iter().map(|name| dir.join(name));
+    folders.filter(|folder| folder.is_dir()).collect()
+}
 
 fn selection(dir: &Path, only: &[String], longest: usize) -> Vec<String> {
-    let long: usize = only.iter().map(|file| file.len() + "--path= ".len()).sum();
-    if long <= longest {
+    if fits(only, longest) {
         return only.to_vec();
     }
     let chosen: BTreeSet<PathBuf> = only.iter().map(|file| dir.join(file)).collect();
-    let left_out = proto_roots::every(dir);
-    let mixed: BTreeSet<&Path> = left_out
-        .difference(&chosen)
+    let folders: BTreeSet<&Path> = chosen
+        .iter()
         .flat_map(|file| file.ancestors().skip(1))
-        .chain([dir])
+        .filter(|folder| folder.starts_with(dir))
+        .collect();
+    let modules = folders
+        .into_iter()
+        .filter(|folder| CONFIGS.iter().any(|name| folder.join(name).is_file()))
+        .map(Path::to_path_buf)
+        .chain(named_folders(dir));
+    let left_out = proto_roots::every(dir);
+    let mixed: BTreeSet<PathBuf> = left_out
+        .difference(&chosen)
+        .filter_map(|file| file.parent().map(Path::to_path_buf))
+        .chain(modules)
+        .flat_map(|folder| {
+            folder
+                .ancestors()
+                .map(Path::to_path_buf)
+                .collect::<Vec<_>>()
+        })
         .collect();
     let whole = |file: &PathBuf| {
         let folders = file.ancestors().take_while(|folder| *folder != dir);
         folders
-            .take_while(|folder| !mixed.contains(folder))
+            .take_while(|folder| !mixed.contains(*folder))
             .last()
             .map(|folder| crate::engine::relative(dir, folder))
     };
@@ -302,8 +361,13 @@ fn selection(dir: &Path, only: &[String], longest: usize) -> Vec<String> {
 }
 
 fn annotate(dir: &Path, only: &[String], files: usize) -> Result<Outcome<Vec<Annotation>>> {
+    let paths = selection(dir, only, LONGEST);
+    if !fits(&paths, LONGEST) {
+        let reason = format!("the paths of {files} files are too long for one run of buf");
+        return Ok(Err(reason));
+    }
     let mut args = vec!["lint".to_owned(), "--error-format=json".to_owned()];
-    args.extend(selection(dir, only, LONGEST).iter().map(|file| {
+    args.extend(paths.iter().map(|file| {
         if file.contains([',', '"']) {
             format!("--path=\"{}\"", file.replace('"', "\"\""))
         } else {
@@ -358,6 +422,7 @@ fn with_settled_cycles(dir: &Path, mut found: Vec<Annotation>) -> Vec<Annotation
         }
         seen.insert((found.path.clone(), found.start_line))
     });
+    found.sort_by(|one, other| one.place().cmp(&other.place()));
     found
 }
 
@@ -724,11 +789,14 @@ impl Checked<'_> {
         let (root, dir) = (self.root, &module.dir);
         let in_module = |file: &String| crate::engine::relative(dir, &root.join(file));
         let in_project = |file: &str| crate::engine::relative(root, &dir.join(file));
-        let partners = self.roots.partners(root, dir, wanted);
-        let files: Vec<String> = partners
+        let partners = self.roots.partners(root, dir, wanted, !apart);
+        let mut files: Vec<String> = partners
             .iter()
             .map(|path| crate::engine::relative(dir, path))
             .collect();
+        if !apart && !fits(&selection(dir, &files, LONGEST), LONGEST) {
+            files = wanted.iter().map(in_module).collect();
+        }
         let folder_of = Folder {
             roots: self.roots,
             dir,
@@ -1055,7 +1123,7 @@ fn borrowers(
     }
     if !borrowing.is_empty() {
         let others = others().filter(|file| !reaching.contains(*file));
-        let others = others.filter(|file| beside(file) || module(root, roots, file) == *own);
+        let others = others.filter(|file| beside(file) || *module(root, roots, file) == *own);
         rest.extend(others.map(|file| roots.relative(file)));
     }
     for file in neighbours(roots, root, &borrowing, &mut rest, conflicts) {
@@ -1193,10 +1261,24 @@ mod tests {
             std::fs::write(path, "").unwrap();
         }
         let chosen = files.map(str::to_owned);
-        assert_eq!(selection(dir.path(), &chosen, 1000), chosen);
+        let selected = |longest| selection(dir.path(), &chosen, longest);
+        assert_eq!(selected(1000), chosen);
+        assert_eq!(selected(10), ["a", "d/x.proto", "top.proto"]);
+        let config = "version: v2\nmodules:\n  - path: a/b\n  - path: d\n";
+        std::fs::write(dir.path().join("buf.yaml"), config).unwrap();
+        let expected = [
+            "a/b/one.proto",
+            "a/b/two.proto",
+            "a/c",
+            "d/x.proto",
+            "top.proto",
+        ];
+        assert_eq!(selected(10), expected);
+        std::fs::write(dir.path().join("buf.yaml"), "").unwrap();
+        std::fs::write(dir.path().join("a/c/buf.yaml"), "").unwrap();
         assert_eq!(
-            selection(dir.path(), &chosen, 10),
-            ["a", "d/x.proto", "top.proto"]
+            selected(10),
+            ["a/b", "a/c/x.proto", "d/x.proto", "top.proto"]
         );
     }
 }
