@@ -1,0 +1,188 @@
+{
+ "category": "go",
+ "language": "Go",
+ "stars": 44968,
+ "url": "https://github.com/spf13/cobra",
+ "commit": "27be41434d8149d6d08273b751ec070ad9bf6479",
+ "group": 3,
+ "name": "spf13/cobra",
+ "rasp": "rasp 0.1.6",
+ "inventory": {
+  "configs": {
+   "golangci": [
+    ".golangci.yml"
+   ]
+  },
+  "hook_managers": [],
+  "dev_tools": {
+   "js": [],
+   "py": []
+  },
+  "ci": {
+   "workflows": 2,
+   "jobs": 5,
+   "steps": 16,
+   "quality_steps": 2,
+   "setup_steps": 2,
+   "install_steps": 0,
+   "tools": {
+    "golangci": 2
+   }
+  }
+ },
+ "findings": {
+  "check": {
+   "final-newline": 2,
+   "trailing-whitespace": 1
+  },
+  "lint": {
+   "actionlint/expression": 2,
+   "actionlint/shellcheck": 1
+  },
+  "deadcode": null,
+  "fmt": {
+   "files": 58,
+   "rewritten": 16
+  }
+ },
+ "stability": {
+  "orphans_tracked": false,
+  "timeout_s": 600,
+  "budget_s": 2700,
+  "commands": {
+   "check": {
+    "exit": 0,
+    "seconds": 0.089,
+    "peak_rss_mb": 16.7,
+    "rss_source": "wait4",
+    "orphans": null
+   },
+   "fmt --check": {
+    "exit": 1,
+    "seconds": 0.051,
+    "peak_rss_mb": 27.8,
+    "rss_source": "wait4",
+    "orphans": null,
+    "deterministic": true
+   },
+   "fmt --check (second run)": {
+    "exit": 1,
+    "seconds": 0.111,
+    "peak_rss_mb": 28.9,
+    "rss_source": "wait4",
+    "orphans": null
+   },
+   "lint": {
+    "exit": 1,
+    "seconds": 0.164,
+    "peak_rss_mb": 23.2,
+    "rss_source": "wait4",
+    "orphans": null,
+    "tool_failures": [
+     {
+      "tool": "go vet",
+      "problem": "failed",
+      "message": "go vet failed in <eval-cache>/repos/spf13__cobra: go: github.com/cpuguy83/go-md2man/v2@v2.0.6: module lookup disabled by GOPROXY=off; rasp lint runs Go offline, so run `go mod download` first or pass --online"
+     }
+    ],
+    "classes": [
+     "tool failure"
+    ],
+    "stderr_tail": "warning: go vet could not run, so its files were not linted: go vet failed in <eval-cache>/repos/spf13__cobra: go: github.com/cpuguy83/go-md2man/v2@v2.0.6: module lookup disabled by GOPROXY=off; rasp lint runs Go offline, so run `go mod download` first or pass --online\n",
+    "deterministic": true
+   },
+   "lint (second run)": {
+    "exit": 1,
+    "seconds": 0.186,
+    "peak_rss_mb": 23.2,
+    "rss_source": "wait4",
+    "orphans": null,
+    "tool_failures": [
+     {
+      "tool": "go vet",
+      "problem": "failed",
+      "message": "go vet failed in <eval-cache>/repos/spf13__cobra: go: github.com/cpuguy83/go-md2man/v2@v2.0.6: module lookup disabled by GOPROXY=off; rasp lint runs Go offline, so run `go mod download` first or pass --online"
+     }
+    ],
+    "classes": [
+     "tool failure"
+    ],
+    "stderr_tail": "warning: go vet could not run, so its files were not linted: go vet failed in <eval-cache>/repos/spf13__cobra: go: github.com/cpuguy83/go-md2man/v2@v2.0.6: module lookup disabled by GOPROXY=off; rasp lint runs Go offline, so run `go mod download` first or pass --online\n"
+   },
+   "spell": {
+    "exit": 1,
+    "seconds": 0.04,
+    "peak_rss_mb": 24.5,
+    "rss_source": "wait4",
+    "orphans": null
+   },
+   "deadcode": {
+    "exit": 0,
+    "seconds": 0.03,
+    "peak_rss_mb": 11.0,
+    "rss_source": "wait4",
+    "orphans": null
+   },
+   "grep": {
+    "exit": 0,
+    "seconds": 0.024,
+    "peak_rss_mb": 12.0,
+    "rss_source": "wait4",
+    "orphans": null
+   },
+   "files": {
+    "exit": 0,
+    "seconds": 0.022,
+    "peak_rss_mb": 12.5,
+    "rss_source": "wait4",
+    "orphans": null
+   },
+   "loc": {
+    "exit": 0,
+    "seconds": 0.06,
+    "peak_rss_mb": 14.9,
+    "rss_source": "wait4",
+    "orphans": null
+   },
+   "fmt": {
+    "exit": 0,
+    "seconds": 0.084,
+    "peak_rss_mb": 28.0,
+    "rss_source": "wait4",
+    "orphans": null
+   },
+   "fmt (second run)": {
+    "exit": 0,
+    "seconds": 0.073,
+    "peak_rss_mb": 26.6,
+    "rss_source": "wait4",
+    "orphans": null
+   },
+   "fmt --check (after fmt)": {
+    "exit": 0,
+    "seconds": 0.049,
+    "peak_rss_mb": 24.8,
+    "rss_source": "wait4",
+    "orphans": null
+   }
+  },
+  "idempotence": {
+   "files": 58,
+   "rewritten": 16,
+   "second_run_rewrote": [],
+   "check_after_fmt_exit": 0,
+   "idempotent": true
+  },
+  "parity": {}
+ },
+ "failures": [
+  {
+   "class": "tool failure",
+   "command": "lint"
+  },
+  {
+   "class": "tool failure",
+   "command": "lint (second run)"
+  }
+ ]
+}
