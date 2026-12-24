@@ -1,5 +1,5 @@
 use std::io::{BufRead as _, BufReader, Read};
-use std::sync::mpsc::{Receiver, RecvTimeoutError};
+use std::sync::mpsc::{Receiver, RecvTimeoutError, TrySendError};
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -10,6 +10,7 @@ const PIECE: usize = 64 * 1024;
 const LARGEST_PIPE: usize = 1024 * 1024;
 const LOOKS: u32 = 20;
 const MOST_WAITING: usize = 8;
+const MOST_COMPLAINTS: usize = 16 * 1024;
 const MOST_LEFT_BEHIND: usize = LARGEST_PIPE.div_ceil(PIECE) + MOST_WAITING + 8;
 
 pub(super) fn to(
@@ -131,14 +132,14 @@ fn end_by_itself(child: &mut ProcessTree, said: &Receiver<Vec<u8>>) -> std::io::
 }
 
 fn first_pieces<R: Read + Send + 'static>(pipe: Option<R>) -> Receiver<Vec<u8>> {
-    let (sender, receiver) = std::sync::mpsc::channel();
+    let (sender, receiver) = std::sync::mpsc::sync_channel(MOST_COMPLAINTS);
     let mut kept = 0;
     hand_on(pipe, move |mut piece| {
         if kept >= LARGEST_PIPE {
             piece = Vec::new();
         }
         kept += piece.len();
-        sender.send(piece).is_ok()
+        !matches!(sender.try_send(piece), Err(TrySendError::Disconnected(_)))
     });
     receiver
 }
