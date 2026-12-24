@@ -109,17 +109,31 @@ def compare(path, baseline, candidate):
     return failures
 
 
-def matches(known, name, failure):
+def matches(known, name, failure, message):
     return (
         known.get("repo", name) == name
         and all(
             known.get(key) == failure.get(key) for key in ("class", "command", "rule")
         )
-        and all(
-            known.get("message", "") in message
-            for message in failure.get("messages", [""])
-        )
+        and known.get("message", "") in message
     )
+
+
+def split(known, name, failure):
+    messages = failure.get("messages") or [""]
+    parts = {}
+    for message in messages:
+        index = next(
+            (i for i, entry in enumerate(known) if matches(entry, name, failure, message)),
+            None,
+        )
+        parts.setdefault(index, []).append(message)
+    if len(parts) == 1:
+        return [(*parts, failure)]
+    return [
+        (index, {**failure, "messages": part, "detail": "; ".join(part)[:300]})
+        for index, part in parts.items()
+    ]
 
 
 def judge(results, known, planned):
@@ -129,11 +143,8 @@ def judge(results, known, planned):
         failures = swept.get(
             name, [{"class": "no result", "command": "gate", "detail": "did not run"}]
         )
-        for failure in failures:
-            index = next(
-                (i for i, entry in enumerate(known) if matches(entry, name, failure)),
-                None,
-            )
+        parts = (part for failure in failures for part in split(known, name, failure))
+        for index, failure in parts:
             row = {"repo": name, **failure}
             if index is None:
                 new.append(row)
