@@ -138,6 +138,7 @@ const fn could_not_run(result: &CliRunResult) -> bool {
             | CliRunResult::InvalidOptionSeverityWithoutRuleName
             | CliRunResult::ConfigFileInitFailed
             | CliRunResult::TsGoLintError
+            | CliRunResult::SuppressionsNotSaved
     )
 }
 

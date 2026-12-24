@@ -302,6 +302,7 @@ impl Tool {
             tool: self.name,
             version: self.version,
         };
+        self.starts_on(Path::new("/")).with_context(not_installed)?;
         let installing = installing(self.env);
         let mut failed = installing.lock().unwrap_or_else(PoisonError::into_inner);
         if let Some(path) = self.installed() {
@@ -322,16 +323,12 @@ impl Tool {
     }
 
     pub(super) fn without_loader(&self, binary: &Path, error: anyhow::Error) -> anyhow::Error {
-        let not_found = error.chain().any(|cause| {
+        let cannot_start = error.chain().any(|cause| {
             cause
                 .downcast_ref::<std::io::Error>()
-                .is_some_and(|error| error.kind() == ErrorKind::NotFound)
+                .is_some_and(|error| error.to_string() == CANNOT_START)
         });
-        if !cfg!(target_os = "linux")
-            || !not_found
-            || !binary.is_file()
-            || std::env::var_os(self.env).is_some()
-        {
+        if !cfg!(target_os = "linux") || !cannot_start || std::env::var_os(self.env).is_some() {
             return error;
         }
         let Some(loader) = interpreter(binary).filter(|loader| !Path::new(loader).exists()) else {
@@ -346,6 +343,28 @@ impl Tool {
                 tool: self.name,
                 version: self.version,
             })
+    }
+
+    pub(crate) fn why_missing(&self, error: &anyhow::Error) -> String {
+        let reason = format!("{error:#}");
+        let Ok(asset) = self.asset() else {
+            return reason;
+        };
+        let host = asset.url.split('/').nth(2).unwrap_or(asset.url);
+        reason.replace(asset.url, host)
+    }
+
+    fn starts_on(&self, root: &Path) -> Result<()> {
+        let needs_glibc = ["linux-gnu", "manylinux"]
+            .iter()
+            .any(|build| self.asset().is_ok_and(|asset| asset.url.contains(build)));
+        if needs_glibc && libc(root, std::env::consts::ARCH) != "gnu" {
+            bail!(
+                "it has no build that runs without glibc, which this system does not have; set {} to a local binary",
+                self.env
+            );
+        }
+        Ok(())
     }
 
     fn install(&self) -> Result<PathBuf> {
@@ -577,13 +596,22 @@ fn unpack<R: std::io::Read>(
 }
 
 const BUSY_RETRIES: u32 = 6;
+const CANNOT_START: &str = "it cannot start here, because it was built for another system or the program in its first line is missing";
 
 pub(crate) fn spawn(command: &mut Command) -> std::io::Result<ProcessTree> {
-    retry(
+    let spawned = retry(
         Duration::from_millis(10),
         ErrorKind::ExecutableFileBusy,
         || ProcessTree::spawn(command),
-    )
+    );
+    spawned.map_err(|error| {
+        let there = Path::new(command.get_program()).is_file()
+            && command.get_current_dir().is_none_or(Path::is_dir);
+        if error.kind() == ErrorKind::NotFound && there {
+            return std::io::Error::other(CANNOT_START);
+        }
+        error
+    })
 }
 
 fn retry<T>(
@@ -612,7 +640,7 @@ mod tests {
 
     #[cfg(unix)]
     use super::libc;
-    use super::{Archive, Asset, BUSY_RETRIES, mirrored, place, retry};
+    use super::{Archive, Asset, BUSY_RETRIES, Tool, mirrored, place, retry, target};
 
     fn counted<T>(
         attempts: &Cell<u32>,
@@ -622,6 +650,40 @@ mod tests {
             attempts.set(attempts.get() + 1);
             outcome(attempts.get())
         })
+    }
+
+    #[cfg(any(target_arch = "x86_64", target_arch = "aarch64"))]
+    #[test]
+    fn a_build_for_glibc_needs_the_loader_of_glibc() {
+        let system = tempfile::tempdir().unwrap();
+        let build = |url| Asset {
+            target: target().leak(),
+            url,
+            sha256: "",
+            archive: Archive::Raw,
+            member: "",
+        };
+        let tool = |url| Tool {
+            name: "mago",
+            version: "1.0",
+            env: "RASP_MAGO",
+            assets: Box::leak(Box::new([build(url)])),
+        };
+        let glibc = tool("https://example.com/mago-unknown-linux-gnu.tar.gz");
+        assert_eq!(
+            glibc.starts_on(system.path()).unwrap_err().to_string(),
+            "it has no build that runs without glibc, which this system does not have; set RASP_MAGO to a local binary"
+        );
+        tool("https://example.com/buf-Linux")
+            .starts_on(system.path())
+            .unwrap();
+        for loader in ["lib64/ld-linux-x86-64.so.2", "lib/ld-linux-aarch64.so.1"] {
+            let loader = system.path().join(loader);
+            std::fs::create_dir_all(loader.parent().unwrap()).unwrap();
+            std::fs::write(loader.with_file_name("libc.so.6"), "").unwrap();
+            std::fs::write(loader, "").unwrap();
+        }
+        glibc.starts_on(system.path()).unwrap();
     }
 
     #[test]
