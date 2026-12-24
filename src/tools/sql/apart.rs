@@ -1,6 +1,8 @@
 use std::io::{BufRead as _, Error, Write as _};
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex, PoisonError, mpsc};
 
 use serde::{Deserialize, Serialize};
 
@@ -218,16 +220,41 @@ fn answer_all() -> Result<(), Error> {
     let mut out = std::io::stdout();
     out.write_all(READY.as_bytes())?;
     out.flush()?;
+    let free = Arc::new(AtomicUsize::new(0));
+    let (requests, waiting) = mpsc::channel::<Asked<Request>>();
+    let waiting = Arc::new(Mutex::new(waiting));
     for line in std::io::stdin().lock().lines() {
-        let Asked { id, request } = serde_json::from_str::<Asked<Request>>(&line?)?;
-        drop(
-            std::thread::Builder::new()
-                .stack_size(crate::fmt::STACK_SIZE)
-                .spawn(move || {
-                    let reply = super::answer(&request);
-                    send(&Answer::Told { id, reply })
-                })?,
-        );
+        let asked = serde_json::from_str(&line?)?;
+        let has_free = free.fetch_update(Ordering::AcqRel, Ordering::Acquire, |free| {
+            free.checked_sub(1)
+        });
+        if has_free.is_err() {
+            let (free, waiting) = (Arc::clone(&free), Arc::clone(&waiting));
+            drop(
+                std::thread::Builder::new()
+                    .stack_size(crate::fmt::STACK_SIZE)
+                    .spawn(move || answer_each(&waiting, &free))?,
+            );
+        }
+        requests.send(asked).map_err(Error::other)?;
     }
     Ok(())
+}
+
+fn answer_each(
+    waiting: &Mutex<mpsc::Receiver<Asked<Request>>>,
+    free: &AtomicUsize,
+) -> Result<(), Error> {
+    loop {
+        let next = waiting
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .recv();
+        let Ok(Asked { id, request }) = next else {
+            return Ok(());
+        };
+        let reply = super::answer(&request);
+        _ = free.fetch_add(1, Ordering::AcqRel);
+        send(&Answer::Told { id, reply })?;
+    }
 }
