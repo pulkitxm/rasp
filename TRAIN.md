@@ -18,4 +18,4 @@ Pull requests of train-03, one line each.
 
 ## Progress
 
-fmt, both clippy runs of CI, the eval tests, the site build and all test binaries pass. The lean build and the instruction counts against main are still running.
+fmt, both clippy runs of CI, the eval tests, the site build, all test binaries, the lean build and the fuzz with 400 cases pass. Only the instruction counts against main are still running.
