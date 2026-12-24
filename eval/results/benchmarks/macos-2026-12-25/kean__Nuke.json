@@ -1,0 +1,228 @@
+{
+ "category": "swift",
+ "language": "Swift",
+ "stars": 8704,
+ "group": 1,
+ "url": "https://github.com/kean/Nuke",
+ "commit": "c240552c973374c25dc32dd4b8a426754449b5d3",
+ "name": "kean/Nuke",
+ "languages": {
+  "JSON": 7,
+  "Makefile": 1,
+  "Markdown": 52,
+  "Swift": 353,
+  "Plain Text": 3
+ },
+ "code_lines": 66029,
+ "has_js": false,
+ "has_py": false,
+ "config_files": {},
+ "commands": {
+  "check": {
+   "rasp": {
+    "exit": 1,
+    "status": "ok",
+    "probe_s": 0.21390779106877744,
+    "rss_mb": 17.84375,
+    "stderr": "",
+    "stdout_tail": "   1145:16  warn   em-dash found; use a comma, colon or separate sentence (fixable)  no-em-dash\n         \u2502  > .. Extension \u2014 reads.writes the same cache but skips LRU sweeps\n         \u2502                 ^\n  1308:342  warn   trailing whitespace (fixable)  trailing-whitespace\n         \u2502  > Warning: If you are using any of the processors when displaying the images, e.g. `ImageProcessors.\n    1335:1  warn   trailing whitespace (fixable)  trailing-whitespace\n  1428:193  warn   trailing whitespace (fixable)  trailing-whitespace\n         \u2502  > Tip: One thing you can do to optimize the main thread's performance is create URLs in the backgrou\n  1471:196  warn   em-dash found; use a comma, colon or separate sentence (fixable)  no-em-dash\n         \u2502  Cancelling an `ImageTask` frees its associated network and CPU resources immediately. Thanks to coal\n   2123:25  warn   trailing whitespace (fixable)  trailing-whitespace\n         \u2502  #### ImageDecoders.Video \n         \u2502                          ^\n    2160:1  warn   trailing whitespace (fixable)  trailing-whitespace\n  2177:129  warn   em-dash found; use a comma, colon or separate sentence (fixable)  no-em-dash\n         \u2502  That's deliberate. A bridging module would be a second public API mirroring every type in the first,\n   2287:39  warn   em-dash found; use a comma, colon or separate sentence (fixable)  no-em-dash\n         \u2502  Cell reuse needs no extra bookkeeping \u2014 starting a new load into a view cancels the previous one:\n         \u2502                                        ^\n   2337:53  warn   em-dash found; use a comma, colon or separate sentence (fixable)  no-em-dash\n         \u2502  > Note: Typed throws don't survive a `Task` closure \u2014 `catch` there binds `any Error`, not `ImagePip\n         \u2502                                                      ^\n  2414:340  warn   trailing whitespace (fixable)  trailing-whitespace\n         \u2502  `DataCache` is a bit faster than `URLCache` and provides more control. For example, it can be config\n   2445:18  warn   em-dash found; use a comma, colon or separate sentence (fixable)  no-em-dash\n         \u2502  - `.incremental` \u2014 Uses `CGImageSourceCreateIncremental` to produce a new preview as more data arriv\n         \u2502                   ^\n   2446:16  warn   em-dash found; use a comma, colon or separate sentence (fixable)  no-em-dash\n         \u2502  - `.thumbnail` \u2014 Extracts the embedded EXIF thumbnail (if any), then stops.\n         \u2502                 ^\n   2447:15  warn   em-dash found; use a comma, colon or separate sentence (fixable)  no-em-dash\n         \u2502  - `.disabled` \u2014 No previews.\n         \u2502                ^\n  2480:305  warn   trailing whitespace (fixable)  trailing-whitespace\n         \u2502  The view is called \"lazy\" because it loads the image only when it appears on the screen. And when it\n  2503:225  warn   trailing whitespace (fixable)  trailing-whitespace\n         \u2502  When the image is loaded, it is displayed with no animation, which is a recommended option. If you a\n\n\u2717 6 errors and 109 warnings in 25 files \u00b7 102 fixable with --fix\nChecked 478 files in 117ms",
+    "stderr_tail": "",
+    "median_s": 0.044343979500000005,
+    "mean_s": 0.04662042920000001,
+    "stddev_s": 0.018338273598879587,
+    "runs": 10,
+    "repeat": {
+     "exit": 1,
+     "status": "ok",
+     "probe_s": 0.09314120910130441,
+     "rss_mb": 16.546875,
+     "stderr": "",
+     "stdout_tail": "   1145:16  warn   em-dash found; use a comma, colon or separate sentence (fixable)  no-em-dash\n         \u2502  > .. Extension \u2014 reads.writes the same cache but skips LRU sweeps\n         \u2502                 ^\n  1308:342  warn   trailing whitespace (fixable)  trailing-whitespace\n         \u2502  > Warning: If you are using any of the processors when displaying the images, e.g. `ImageProcessors.\n    1335:1  warn   trailing whitespace (fixable)  trailing-whitespace\n  1428:193  warn   trailing whitespace (fixable)  trailing-whitespace\n         \u2502  > Tip: One thing you can do to optimize the main thread's performance is create URLs in the backgrou\n  1471:196  warn   em-dash found; use a comma, colon or separate sentence (fixable)  no-em-dash\n         \u2502  Cancelling an `ImageTask` frees its associated network and CPU resources immediately. Thanks to coal\n   2123:25  warn   trailing whitespace (fixable)  trailing-whitespace\n         \u2502  #### ImageDecoders.Video \n         \u2502                          ^\n    2160:1  warn   trailing whitespace (fixable)  trailing-whitespace\n  2177:129  warn   em-dash found; use a comma, colon or separate sentence (fixable)  no-em-dash\n         \u2502  That's deliberate. A bridging module would be a second public API mirroring every type in the first,\n   2287:39  warn   em-dash found; use a comma, colon or separate sentence (fixable)  no-em-dash\n         \u2502  Cell reuse needs no extra bookkeeping \u2014 starting a new load into a view cancels the previous one:\n         \u2502                                        ^\n   2337:53  warn   em-dash found; use a comma, colon or separate sentence (fixable)  no-em-dash\n         \u2502  > Note: Typed throws don't survive a `Task` closure \u2014 `catch` there binds `any Error`, not `ImagePip\n         \u2502                                                      ^\n  2414:340  warn   trailing whitespace (fixable)  trailing-whitespace\n         \u2502  `DataCache` is a bit faster than `URLCache` and provides more control. For example, it can be config\n   2445:18  warn   em-dash found; use a comma, colon or separate sentence (fixable)  no-em-dash\n         \u2502  - `.incremental` \u2014 Uses `CGImageSourceCreateIncremental` to produce a new preview as more data arriv\n         \u2502                   ^\n   2446:16  warn   em-dash found; use a comma, colon or separate sentence (fixable)  no-em-dash\n         \u2502  - `.thumbnail` \u2014 Extracts the embedded EXIF thumbnail (if any), then stops.\n         \u2502                 ^\n   2447:15  warn   em-dash found; use a comma, colon or separate sentence (fixable)  no-em-dash\n         \u2502  - `.disabled` \u2014 No previews.\n         \u2502                ^\n  2480:305  warn   trailing whitespace (fixable)  trailing-whitespace\n         \u2502  The view is called \"lazy\" because it loads the image only when it appears on the screen. And when it\n  2503:225  warn   trailing whitespace (fixable)  trailing-whitespace\n         \u2502  When the image is loaded, it is displayed with no animation, which is a recommended option. If you a\n\n\u2717 6 errors and 109 warnings in 25 files \u00b7 102 fixable with --fix\nChecked 478 files in 62ms",
+     "stderr_tail": "",
+     "median_s": 0.021948625,
+     "mean_s": 0.0328429667,
+     "stddev_s": 0.026101567444848258,
+     "runs": 10,
+     "prime_s": 0.08864341699518263
+    }
+   }
+  },
+  "fmt": {
+   "rasp": {
+    "exit": 1,
+    "status": "ok",
+    "probe_s": 37.90845287498087,
+    "rss_mb": 43.921875,
+    "stderr": "",
+    "stdout_tail": "would reformat Tests/NukeUITests/AnimatedImageClockTests.swift  +36 -33\nwould reformat Tests/NukeUITests/AnimatedImageFrameDecodingTests.swift  +232 -223\nwould reformat Tests/NukeUITests/AnimatedImageFramePoolTests.swift  +506 -490\nwould reformat Tests/NukeUITests/AnimatedImageFrameSharingTests.swift  +578 -572\nwould reformat Tests/NukeUITests/AnimatedImageFrameStoreDecodeTests.swift  +100 -99\nwould reformat Tests/NukeUITests/AnimatedImageFrameTransformTests.swift  +177 -171\nwould reformat Tests/NukeUITests/AnimatedImageIntegrationTests.swift  +165 -159\nwould reformat Tests/NukeUITests/AnimatedImageLayoutTests.swift  +114 -113\nwould reformat Tests/NukeUITests/AnimatedImagePlayerPlaybackTests.swift  +532 -510\nwould reformat Tests/NukeUITests/AnimatedImagePlayerTests.swift  +760 -736\nwould reformat Tests/NukeUITests/AnimatedImagePowerMonitorTests.swift  +103 -96\nwould reformat Tests/NukeUITests/AnimatedImageRepresentableTests.swift  +176 -164\nwould reformat Tests/NukeUITests/AnimatedImageTestHelpers.swift  +185 -177\nwould reformat Tests/NukeUITests/AnimatedImageViewTests.swift  +650 -641\nwould reformat Tests/NukeUITests/FetchImageStateTransitionTests.swift  +429 -424\nwould reformat Tests/NukeUITests/FetchImageTestHelpers.swift  +38 -34\nwould reformat Tests/NukeUITests/FetchImageTests.swift  +534 -530\nwould reformat Tests/NukeUITests/ImageLoaderImageViewTests.swift  +175 -146\nwould reformat Tests/NukeUITests/ImageLoaderTests.swift  +947 -933\nwould reformat Tests/NukeUITests/LazyImageEnvironmentPipelineTests.swift  +110 -109\nwould reformat Tests/NukeUITests/LazyImageRequestLifecycleTests.swift  +330 -325\nwould reformat Tests/NukeUITests/LazyImageStateDefaultsTests.swift  +28 -26\nwould reformat Tests/NukeUITests/LazyImageTests.swift  +1062 -1048\nwould reformat Tests/NukeUITests/LazyImageViewLifecycleTests.swift  +441 -436\nwould reformat Tests/NukeUITests/LazyImageViewTests.swift  +482 -474\nwould reformat Tests/NukeUITests/NukeUIExportsTests.swift  +36 -35\nwould reformat Tests/NukeUITests/NukeUIInternalTests.swift  +43 -42\nwould reformat Tests/NukeUITests/ViewHost.swift  +81 -80\nwould reformat Tests/NukeVideoTests/AVDataAssetTests.swift  +97 -94\nwould reformat Tests/NukeVideoTests/NukeVideoExportsTests.swift  +14 -14\nwould reformat Tests/NukeVideoTests/VideoDecoderTests.swift  +195 -181\nwould reformat Tests/NukeVideoTests/VideoFixtures.swift  +89 -80\nwould reformat Tests/NukeVideoTests/VideoPipelineTests.swift  +178 -166\nwould reformat Tests/NukeVideoTests/VideoPlayerViewBehaviorTests.swift  +502 -497\nwould reformat Tests/NukeVideoTests/VideoPlayerViewTests.swift  +24 -24\nwould reformat Tests/Resources/diagnostics-metrics-revalidated.json  +7 -13\nwould reformat Tests/Resources/diagnostics-metrics.json  +69 -17\nwould reformat context7.json  +1 -4\n\u2717 420 files need formatting\nScanned 428 files in 37.74s",
+    "stderr_tail": "",
+    "median_s": 37.90845287498087,
+    "mean_s": 37.90845287498087,
+    "stddev_s": null,
+    "runs": 1,
+    "repeat": {
+     "exit": 1,
+     "status": "ok",
+     "probe_s": 0.47081283293664455,
+     "rss_mb": 45.96875,
+     "stderr": "",
+     "stdout_tail": "would reformat Tests/NukeUITests/AnimatedImageClockTests.swift  +36 -33\nwould reformat Tests/NukeUITests/AnimatedImageFrameDecodingTests.swift  +232 -223\nwould reformat Tests/NukeUITests/AnimatedImageFramePoolTests.swift  +506 -490\nwould reformat Tests/NukeUITests/AnimatedImageFrameSharingTests.swift  +578 -572\nwould reformat Tests/NukeUITests/AnimatedImageFrameStoreDecodeTests.swift  +100 -99\nwould reformat Tests/NukeUITests/AnimatedImageFrameTransformTests.swift  +177 -171\nwould reformat Tests/NukeUITests/AnimatedImageIntegrationTests.swift  +165 -159\nwould reformat Tests/NukeUITests/AnimatedImageLayoutTests.swift  +114 -113\nwould reformat Tests/NukeUITests/AnimatedImagePlayerPlaybackTests.swift  +532 -510\nwould reformat Tests/NukeUITests/AnimatedImagePlayerTests.swift  +760 -736\nwould reformat Tests/NukeUITests/AnimatedImagePowerMonitorTests.swift  +103 -96\nwould reformat Tests/NukeUITests/AnimatedImageRepresentableTests.swift  +176 -164\nwould reformat Tests/NukeUITests/AnimatedImageTestHelpers.swift  +185 -177\nwould reformat Tests/NukeUITests/AnimatedImageViewTests.swift  +650 -641\nwould reformat Tests/NukeUITests/FetchImageStateTransitionTests.swift  +429 -424\nwould reformat Tests/NukeUITests/FetchImageTestHelpers.swift  +38 -34\nwould reformat Tests/NukeUITests/FetchImageTests.swift  +534 -530\nwould reformat Tests/NukeUITests/ImageLoaderImageViewTests.swift  +175 -146\nwould reformat Tests/NukeUITests/ImageLoaderTests.swift  +947 -933\nwould reformat Tests/NukeUITests/LazyImageEnvironmentPipelineTests.swift  +110 -109\nwould reformat Tests/NukeUITests/LazyImageRequestLifecycleTests.swift  +330 -325\nwould reformat Tests/NukeUITests/LazyImageStateDefaultsTests.swift  +28 -26\nwould reformat Tests/NukeUITests/LazyImageTests.swift  +1062 -1048\nwould reformat Tests/NukeUITests/LazyImageViewLifecycleTests.swift  +441 -436\nwould reformat Tests/NukeUITests/LazyImageViewTests.swift  +482 -474\nwould reformat Tests/NukeUITests/NukeUIExportsTests.swift  +36 -35\nwould reformat Tests/NukeUITests/NukeUIInternalTests.swift  +43 -42\nwould reformat Tests/NukeUITests/ViewHost.swift  +81 -80\nwould reformat Tests/NukeVideoTests/AVDataAssetTests.swift  +97 -94\nwould reformat Tests/NukeVideoTests/NukeVideoExportsTests.swift  +14 -14\nwould reformat Tests/NukeVideoTests/VideoDecoderTests.swift  +195 -181\nwould reformat Tests/NukeVideoTests/VideoFixtures.swift  +89 -80\nwould reformat Tests/NukeVideoTests/VideoPipelineTests.swift  +178 -166\nwould reformat Tests/NukeVideoTests/VideoPlayerViewBehaviorTests.swift  +502 -497\nwould reformat Tests/NukeVideoTests/VideoPlayerViewTests.swift  +24 -24\nwould reformat Tests/Resources/diagnostics-metrics-revalidated.json  +7 -13\nwould reformat Tests/Resources/diagnostics-metrics.json  +69 -17\nwould reformat context7.json  +1 -4\n\u2717 420 files need formatting\nScanned 428 files in 383ms",
+     "stderr_tail": "",
+     "median_s": 0.43842287500000005,
+     "mean_s": 0.4299752459,
+     "stddev_s": 0.1008941282975634,
+     "runs": 10,
+     "prime_s": 36.17390870884992
+    }
+   }
+  },
+  "lint": {
+   "rasp": {
+    "exit": 1,
+    "status": "ok",
+    "probe_s": 1.9117436250671744,
+    "rss_mb": 88.703125,
+    "stderr": "",
+    "stdout_tail": "         \u2502                                      ^\n      28:8  warn   Use ./*glob* or -- *glob* so names with dashes won't become options.  shellcheck/SC2035\n         \u2502  rm -rf *.xcframework\n         \u2502         ^\n      29:1  warn   Use a ( subshell ) to avoid having to cd back.  shellcheck/SC2103\n         \u2502  cd -\n         \u2502  ^^^^\n      29:1  error  Use 'cd ... || exit' or 'cd ... || return' in case cd fails.  shellcheck/SC2164\n         \u2502  cd -\n         \u2502  ^^^^\n      51:1  error  Use 'cd ... || exit' or 'cd ... || return' in case cd fails.  shellcheck/SC2164\n         \u2502  cd $ROOT\n         \u2502  ^^^^^^^^\n     52:47  warn   Use ./*glob* or -- *glob* so names with dashes won't become options.  shellcheck/SC2035\n         \u2502  zip -r -X nuke-xcframeworks-all-platforms.zip *.xcframework\n         \u2502                                                ^\n      53:8  warn   Use ./*glob* or -- *glob* so names with dashes won't become options.  shellcheck/SC2035\n         \u2502  rm -rf *.xcframework\n         \u2502         ^\n      54:1  error  Use 'cd ... || exit' or 'cd ... || return' in case cd fails.  shellcheck/SC2164\n         \u2502  cd -\n         \u2502  ^^^^\n\n.scripts/deploy-docs.sh\n     69:40  error  In pipefail mode, the exit code of grep -q/-m/-L is subject to a race. Use a non-pipe input like '< <(cmd)' or '<<<' instead.  shellcheck/SC2337\n         \u2502  git -C \"$SITE\" remote get-url origin | grep -q \"kean-docs.github.io\" || fail \"$SITE is not a checkou\n         \u2502                                         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n\nDocumentation/NukeUI.docc/Extensions/LazyImage-Extensions.md\n      21:1  error  File not found. Check if file exists and path is correct: Documentation/NukeUI.docc/Extensions/nukeui-preview  links/missing-file\n         \u2502  ![nukeui demo](nukeui-preview)\n         \u2502  ^\n\nDocumentation/NukeUI.docc/NukeUI.md\n      18:1  error  File not found. Check if file exists and path is correct: Documentation/NukeUI.docc/nukeui-preview  links/missing-file\n         \u2502  ![nukeui demo](nukeui-preview)\n         \u2502  ^\n\n\u2717 9 errors and 10 warnings in 6 files\nChecked 413 files in 1.79s",
+    "stderr_tail": "",
+    "median_s": 1.152667083,
+    "mean_s": 1.1755199747999998,
+    "stddev_s": 0.05259402436326415,
+    "runs": 5,
+    "repeat": {
+     "exit": 1,
+     "status": "ok",
+     "probe_s": 0.7315679171588272,
+     "rss_mb": 53.015625,
+     "stderr": "",
+     "stdout_tail": "         \u2502                                      ^\n      28:8  warn   Use ./*glob* or -- *glob* so names with dashes won't become options.  shellcheck/SC2035\n         \u2502  rm -rf *.xcframework\n         \u2502         ^\n      29:1  warn   Use a ( subshell ) to avoid having to cd back.  shellcheck/SC2103\n         \u2502  cd -\n         \u2502  ^^^^\n      29:1  error  Use 'cd ... || exit' or 'cd ... || return' in case cd fails.  shellcheck/SC2164\n         \u2502  cd -\n         \u2502  ^^^^\n      51:1  error  Use 'cd ... || exit' or 'cd ... || return' in case cd fails.  shellcheck/SC2164\n         \u2502  cd $ROOT\n         \u2502  ^^^^^^^^\n     52:47  warn   Use ./*glob* or -- *glob* so names with dashes won't become options.  shellcheck/SC2035\n         \u2502  zip -r -X nuke-xcframeworks-all-platforms.zip *.xcframework\n         \u2502                                                ^\n      53:8  warn   Use ./*glob* or -- *glob* so names with dashes won't become options.  shellcheck/SC2035\n         \u2502  rm -rf *.xcframework\n         \u2502         ^\n      54:1  error  Use 'cd ... || exit' or 'cd ... || return' in case cd fails.  shellcheck/SC2164\n         \u2502  cd -\n         \u2502  ^^^^\n\n.scripts/deploy-docs.sh\n     69:40  error  In pipefail mode, the exit code of grep -q/-m/-L is subject to a race. Use a non-pipe input like '< <(cmd)' or '<<<' instead.  shellcheck/SC2337\n         \u2502  git -C \"$SITE\" remote get-url origin | grep -q \"kean-docs.github.io\" || fail \"$SITE is not a checkou\n         \u2502                                         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n\nDocumentation/NukeUI.docc/Extensions/LazyImage-Extensions.md\n      21:1  error  File not found. Check if file exists and path is correct: Documentation/NukeUI.docc/Extensions/nukeui-preview  links/missing-file\n         \u2502  ![nukeui demo](nukeui-preview)\n         \u2502  ^\n\nDocumentation/NukeUI.docc/NukeUI.md\n      18:1  error  File not found. Check if file exists and path is correct: Documentation/NukeUI.docc/nukeui-preview  links/missing-file\n         \u2502  ![nukeui demo](nukeui-preview)\n         \u2502  ^\n\n\u2717 9 errors and 10 warnings in 6 files\nChecked 413 files in 410ms",
+     "stderr_tail": "",
+     "median_s": 0.512250458,
+     "mean_s": 0.5078804834,
+     "stddev_s": 0.039599219780023294,
+     "runs": 5,
+     "prime_s": 1.3244307502172887
+    }
+   }
+  },
+  "spell": {
+   "rasp": {
+    "exit": 1,
+    "status": "ok",
+    "probe_s": 0.3306388750206679,
+    "rss_mb": 33.8125,
+    "stderr": "",
+    "stdout_tail": "         \u2502                       ^^^^^^\n    463:70  error  `seeked` should be `sought` (fixable)  typos\n         \u2502  guard isFinished else { return } // The handler restarted or seeked\n         \u2502                                                               ^^^^^^\n\nSources/NukeUI/LazyImage.swift\n    395:18  error  `Blured` should be `Blurred` (fixable)  typos\n         \u2502  @State var isBlured = false\n         \u2502               ^^^^^^\n    408:27  error  `Blured` should be `Blurred` (fixable)  typos\n         \u2502  .processors(isBlured ? [ImageProcessors.GaussianBlur()] : [])\n         \u2502                ^^^^^^\n    422:47  error  `Blured` should be `Blurred` (fixable)  typos\n         \u2502  Toggle(\"Apply Blur\", isOn: $isBlured)\n         \u2502                                ^^^^^^\n\nTests/NukeExtensionsTests/ImageViewExtensionsProgressiveDecodingTests.swift\n     42:27  error  `parital` should be `parietal`, `partial`  typos\n         \u2502  @Test @MainActor func paritalImagesAreDisplayed() async {\n         \u2502                        ^^^^^^^\n\nTests/NukePerformanceTests/DataCachePeformanceTests.swift\n       1:1  error  file name `Peformance` should be `Performance`  typos\n     12:22  error  `Peformance` should be `Performance` (fixable)  typos\n         \u2502  final class DataCachePeformanceTests {\n         \u2502                       ^^^^^^^^^^\n\nTests/NukeTests/AssetTypeTests.swift\n    116:53  error  `SIZ` should be `SIX`, `SIZE`  typos\n         \u2502  // A raw codestream starts with the SOC and SIZ markers.\n         \u2502                                              ^^^\n\nllms-full.txt\n  1739:131  error  `PN` should be `ON` (fixable)  typos\n         \u2502  By default, progressive previews are only enabled for progressive JPEGs and GIFs (`ImagePipeline.Pre\n  2442:119  error  `PN` should be `ON` (fixable)  typos\n         \u2502  **Default policy:** `.incremental` for progressive JPEGs and GIFs, `.disabled` for all other formats\n\n\u2717 51 errors and 0 warnings in 14 files \u00b7 34 fixable with --fix\nChecked 460 files in 265ms",
+    "stderr_tail": "",
+    "median_s": 0.255883854,
+    "mean_s": 0.24520300440000004,
+    "stddev_s": 0.029478192440296022,
+    "runs": 10,
+    "repeat": {
+     "exit": 1,
+     "status": "ok",
+     "probe_s": 0.0626706660259515,
+     "rss_mb": 24.09375,
+     "stderr": "",
+     "stdout_tail": "         \u2502                       ^^^^^^\n    463:70  error  `seeked` should be `sought` (fixable)  typos\n         \u2502  guard isFinished else { return } // The handler restarted or seeked\n         \u2502                                                               ^^^^^^\n\nSources/NukeUI/LazyImage.swift\n    395:18  error  `Blured` should be `Blurred` (fixable)  typos\n         \u2502  @State var isBlured = false\n         \u2502               ^^^^^^\n    408:27  error  `Blured` should be `Blurred` (fixable)  typos\n         \u2502  .processors(isBlured ? [ImageProcessors.GaussianBlur()] : [])\n         \u2502                ^^^^^^\n    422:47  error  `Blured` should be `Blurred` (fixable)  typos\n         \u2502  Toggle(\"Apply Blur\", isOn: $isBlured)\n         \u2502                                ^^^^^^\n\nTests/NukeExtensionsTests/ImageViewExtensionsProgressiveDecodingTests.swift\n     42:27  error  `parital` should be `parietal`, `partial`  typos\n         \u2502  @Test @MainActor func paritalImagesAreDisplayed() async {\n         \u2502                        ^^^^^^^\n\nTests/NukePerformanceTests/DataCachePeformanceTests.swift\n       1:1  error  file name `Peformance` should be `Performance`  typos\n     12:22  error  `Peformance` should be `Performance` (fixable)  typos\n         \u2502  final class DataCachePeformanceTests {\n         \u2502                       ^^^^^^^^^^\n\nTests/NukeTests/AssetTypeTests.swift\n    116:53  error  `SIZ` should be `SIX`, `SIZE`  typos\n         \u2502  // A raw codestream starts with the SOC and SIZ markers.\n         \u2502                                              ^^^\n\nllms-full.txt\n  1739:131  error  `PN` should be `ON` (fixable)  typos\n         \u2502  By default, progressive previews are only enabled for progressive JPEGs and GIFs (`ImagePipeline.Pre\n  2442:119  error  `PN` should be `ON` (fixable)  typos\n         \u2502  **Default policy:** `.incremental` for progressive JPEGs and GIFs, `.disabled` for all other formats\n\n\u2717 51 errors and 0 warnings in 14 files \u00b7 34 fixable with --fix\nChecked 460 files in 24ms",
+     "stderr_tail": "",
+     "median_s": 0.059009646,
+     "mean_s": 0.06789514170000001,
+     "stddev_s": 0.04069037564398426,
+     "runs": 10,
+     "prime_s": 0.33698712498880923
+    }
+   },
+   "typos": {
+    "exit": 2,
+    "status": "ok",
+    "probe_s": 0.24089766689576209,
+    "rss_mb": 27.046875,
+    "stderr": "",
+    "stdout_tail": "error: `Blured` should be `Blurred`\n    \u256d\u25b8 ./Sources/NukeUI/LazyImage.swift:408:27\n    \u2502\n408 \u2502             .processors(isBlured ? [ImageProcessors.GaussianBlur()] : [])\n    \u2570\u2574                          \u2501\u2501\u2501\u2501\u2501\u2501\nerror: `Blured` should be `Blurred`\n    \u256d\u25b8 ./Sources/NukeUI/LazyImage.swift:422:47\n    \u2502\n422 \u2502                 Toggle(\"Apply Blur\", isOn: $isBlured)\n    \u2570\u2574                                              \u2501\u2501\u2501\u2501\u2501\u2501\nerror: `PN` should be `ON`\n   \u256d\u25b8 ./Documentation/Nuke.docc/Customization/ImageFormats/supported-image-formats.md:66:133\n   \u2502\n66 \u2502 \u2026PEGs and GIFs (``ImagePipeline/PreviewPolicy``). Baseline JPEGs, PNGs, and other formats produce no previews unless explicitly config\u2026\n   \u2570\u2574                                                                  \u2501\u2501\nerror: `SIZ` should be `SIX`, `SIZE`\n    \u256d\u25b8 ./Sources/Nuke/Decoding/AssetType.swift:146:36\n    \u2502\n146 \u2502         // starts with the SOC and SIZ markers.\n    \u2570\u2574                                   \u2501\u2501\u2501\nerror: `seeked` should be `sought`\n    \u256d\u25b8 ./Sources/NukeUI/AnimatedImages/AnimatedImagePlayer.swift:193:26\n    \u2502\n193 \u2502     /// its loops can be seeked and played again.\n    \u2570\u2574                         \u2501\u2501\u2501\u2501\u2501\u2501\nerror: `nd` should be `and`\n    \u256d\u25b8 ./Demo/Lab/PriorityCoalescingDemo.swift:947:39\n    \u2502\n947 \u2502     case 2 where number % 100 != 12: \"nd\"\n    \u2570\u2574                                      \u2501\u2501\nerror: `seeked` should be `sought`\n    \u256d\u25b8 ./Sources/NukeUI/AnimatedImages/AnimatedImagePlayer.swift:463:70\n    \u2502\n463 \u2502         guard isFinished else { return } // The handler restarted or seeked\n    \u2570\u2574                                                                     \u2501\u2501\u2501\u2501\u2501\u2501\nerror: `SIZ` should be `SIX`, `SIZE`\n    \u256d\u25b8 ./Tests/NukeTests/AssetTypeTests.swift:116:53\n    \u2502\n116 \u2502         // A raw codestream starts with the SOC and SIZ markers.\n    \u2570\u2574                                                    \u2501\u2501\u2501",
+    "stderr_tail": "",
+    "median_s": 0.11370179200000001,
+    "mean_s": 0.1168889501,
+    "stddev_s": 0.020164698885238638,
+    "runs": 10
+   }
+  },
+  "grep": {
+   "rasp": {
+    "exit": 1,
+    "status": "ok",
+    "probe_s": 0.08728699991479516,
+    "rss_mb": 13.828125,
+    "stderr": "",
+    "stdout_tail": "",
+    "stderr_tail": "",
+    "median_s": 0.028061146000000002,
+    "mean_s": 0.0329296917,
+    "stddev_s": 0.012687868120371749,
+    "runs": 10
+   },
+   "rg": {
+    "exit": 1,
+    "status": "ok",
+    "probe_s": 0.12047929200343788,
+    "rss_mb": 6.390625,
+    "stderr": "",
+    "stdout_tail": "",
+    "stderr_tail": "",
+    "median_s": 0.031581146000000004,
+    "mean_s": 0.03532063320000001,
+    "stddev_s": 0.014228647761512584,
+    "runs": 10
+   }
+  },
+  "files": {
+   "rasp": {
+    "exit": 0,
+    "status": "ok",
+    "probe_s": 0.032398000126704574,
+    "rss_mb": 14.390625,
+    "stderr": "",
+    "median_s": 0.028868104000000002,
+    "mean_s": 0.028915454099999998,
+    "stddev_s": 0.009154362400944558,
+    "runs": 10
+   },
+   "fd": {
+    "exit": 0,
+    "status": "ok",
+    "probe_s": 0.08718591695651412,
+    "rss_mb": 9.1875,
+    "stderr": "",
+    "median_s": 0.024061417,
+    "mean_s": 0.028296658300000006,
+    "stddev_s": 0.010115766740959516,
+    "runs": 10
+   }
+  },
+  "loc": {
+   "rasp": {
+    "exit": 0,
+    "status": "ok",
+    "probe_s": 0.06925237504765391,
+    "rss_mb": 20.453125,
+    "stderr": "",
+    "median_s": 0.030535041500000002,
+    "mean_s": 0.0464717335,
+    "stddev_s": 0.02836412885853477,
+    "runs": 10
+   },
+   "tokei": {
+    "exit": 0,
+    "status": "ok",
+    "probe_s": 0.09136925009079278,
+    "rss_mb": 7.140625,
+    "stderr": "",
+    "median_s": 0.0462584375,
+    "mean_s": 0.0455373251,
+    "stddev_s": 0.01665244614979094,
+    "runs": 10
+   }
+  }
+ },
+ "file_lists": {}
+}
