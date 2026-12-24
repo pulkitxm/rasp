@@ -167,6 +167,7 @@ struct Include {
 }
 
 struct Graph {
+    cpp: bool,
     includers: BTreeMap<String, BTreeSet<String>>,
     includes: HashMap<PathBuf, Vec<Include>>,
 }
@@ -225,6 +226,10 @@ impl Includers {
         })
     }
 
+    pub(super) fn has_cpp(&self, root: &Path) -> bool {
+        self.graph(root).cpp
+    }
+
     pub(super) fn tree(&self, root: &Path) -> &str {
         self.tree.get_or_init(|| tree(root))
     }
@@ -266,6 +271,14 @@ impl Includers {
             language => Some(language),
         }
     }
+}
+
+pub(super) fn is_a_system_header(header: &Path) -> bool {
+    static PRAGMA: LazyLock<Regex> = LazyLock::new(|| {
+        compile(r"(?m)^[ \t]*#[ \t]*pragma[ \t]+(?:GCC|clang)[ \t]+system_header\b")
+    });
+    let bytes = std::fs::read(header).unwrap_or_default();
+    PRAGMA.is_match(&String::from_utf8_lossy(&bytes))
 }
 
 fn from_root(root: &Path, folder: &Path) -> String {
@@ -378,6 +391,10 @@ fn graph(root: &Path) -> Graph {
         })
         .collect();
     let mut graph = Graph {
+        cpp: files.iter().any(|file| {
+            super::cfamily::is_c_family(&file.to_string_lossy())
+                && file.extension().is_some_and(|ext| ext != "c" && ext != "h")
+        }),
         includers: BTreeMap::new(),
         includes: HashMap::new(),
     };

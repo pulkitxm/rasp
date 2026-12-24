@@ -69,6 +69,7 @@ struct Refused {
 pub(super) struct Database {
     dir: Option<PathBuf>,
     unreadable: OnceLock<Refusal>,
+    text: OnceLock<String>,
     refused: Mutex<BTreeMap<Refusal, Refused>>,
 }
 
@@ -90,6 +91,20 @@ impl Database {
 
     pub(super) fn dir(&self) -> Option<&Path> {
         self.dir.as_deref()
+    }
+
+    pub(super) fn names(&self, rel: &str) -> bool {
+        let text = self.text.get_or_init(|| {
+            let database = self.dir.as_ref().map(|dir| dir.join(DATABASE));
+            database.map_or_default(|path| std::fs::read_to_string(path).unwrap_or_default())
+        });
+        let name = rel.rsplit('/').next().unwrap_or(rel);
+        text.contains(name)
+    }
+
+    pub(super) fn is_cut_off(&self) -> Option<Refusal> {
+        let dir = self.dir.as_ref()?;
+        (!is_a_list(&dir.join(DATABASE))).then(|| Refusal::Unreadable(NOT_COMMANDS.to_owned()))
     }
 
     pub(super) fn unreadable(&self) -> Option<Refusal> {
@@ -160,6 +175,12 @@ fn is_a_list(database: &Path) -> bool {
         || serde_yaml_ng::from_str::<Vec<BTreeMap<String, serde_yaml_ng::Value>>>(&text).is_ok()
 }
 
+pub(super) fn includes_from_flags(text: &str) -> bool {
+    ["-include", "-imacros", "/FI", "-FI"]
+        .iter()
+        .any(|flag| text.contains(flag))
+}
+
 pub(super) fn has_response_files(database: &Path) -> bool {
     std::fs::read_to_string(database).is_ok_and(|text| text.contains("\"@") || text.contains(" @"))
 }
@@ -184,6 +205,15 @@ pub(super) fn unknown_flags(printed: &str) -> impl Iterator<Item = String> {
         let flag = caught.get(1).or_else(|| caught.get(2))?;
         Some(flag.as_str().to_owned())
     })
+}
+
+pub(super) fn system_folders(stderr: &str) -> impl Iterator<Item = String> {
+    static SYSTEM: LazyLock<Regex> = LazyLock::new(|| {
+        compile(r#""-(?:i(?:system|dirafter|withsysroot)|cxx-isystem)" "((?:[^"\\]|\\.)*)""#)
+    });
+    SYSTEM
+        .captures_iter(stderr)
+        .filter_map(|caught| Some(unescaped(caught.get(1)?.as_str())))
 }
 
 pub(super) struct Folders {
