@@ -40,16 +40,24 @@ pub(super) fn dart() -> Option<&'static PathBuf> {
 pub(crate) fn format_identity(key: &mut Key) -> Option<()> {
     let dart = dart()?;
     key.binary(dart)?;
-    let bin = std::fs::canonicalize(dart).ok()?.parent()?.to_path_buf();
-    let versions = [
-        bin.join("..").join("version"),
-        bin.join("cache").join("dart-sdk").join("version"),
-    ];
+    let versions = version_files(dart)?;
     if !versions.iter().any(|version| version.is_file()) {
         return None;
     }
     key.files(versions);
     Some(())
+}
+
+fn version_files(dart: &Path) -> Option<[PathBuf; 2]> {
+    let bin = std::fs::canonicalize(dart).ok()?.parent()?.to_path_buf();
+    Some([
+        bin.join("..").join("version"),
+        bin.join("cache").join("dart-sdk").join("version"),
+    ])
+}
+
+fn is_the_same_in_every_folder(dart: &Path) -> bool {
+    version_files(dart).is_some_and(|versions| versions.iter().any(|version| version.is_file()))
 }
 
 pub(crate) fn available() -> bool {
@@ -132,36 +140,19 @@ pub(crate) fn format(path: &Path, text: &str) -> Result<String> {
 
 const BATCH: usize = 64;
 
-const VERSIONS: [&str; 10] = [
-    ".tool-versions",
-    "mise.toml",
-    "mise.local.toml",
-    ".mise.toml",
-    ".mise.local.toml",
-    "mise/config.toml",
-    ".mise/config.toml",
-    ".config/mise.toml",
-    ".config/mise/config.toml",
-    ".config/mise/conf.d",
-];
-
 type Source<'a> = (&'a Path, &'a str);
-
-fn pinned_dir(path: &Path) -> Option<&Path> {
-    path.ancestors()
-        .skip(1)
-        .find(|dir| VERSIONS.iter().any(|name| dir.join(name).exists()))
-}
 
 pub(crate) fn format_all(files: &[Source<'_>]) -> Vec<Result<String>> {
     let unchanged =
         |(path, text): &Source<'_>| std::fs::read(path).is_ok_and(|now| now == text.as_bytes());
+    let shared = dart().is_some_and(|dart| is_the_same_in_every_folder(dart));
     let mut folders: HashMap<Option<&Path>, (Option<&Path>, Option<String>)> = HashMap::new();
     let mut groups: BTreeMap<(Option<&Path>, Option<String>), Vec<&Path>> = BTreeMap::new();
     for (path, _) in files.iter().filter(|source| unchanged(source)) {
-        let folder = folders
-            .entry(path.parent())
-            .or_insert_with(|| (pinned_dir(path), language_version(path)));
+        let folder = folders.entry(path.parent()).or_insert_with(|| {
+            let own = path.parent().filter(|_| !shared);
+            (own, language_version(path))
+        });
         groups.entry(folder.clone()).or_default().push(path);
     }
     let formatted: HashMap<PathBuf, String> = groups
@@ -424,8 +415,8 @@ mod tests {
     use std::path::{Path, PathBuf};
 
     use super::{
-        FILES_PER_RUN, VERSIONS, available, format, format_all, lower_bound, pinned_dir, runs,
-        together,
+        FILES_PER_RUN, available, format, format_all, is_the_same_in_every_folder, lower_bound,
+        runs, together,
     };
 
     #[test]
@@ -543,16 +534,22 @@ mod tests {
     }
 
     #[test]
-    fn a_folder_with_its_own_version_file_is_a_batch_of_its_own() {
-        for name in VERSIONS {
-            let dir = tempfile::tempdir().unwrap();
-            let file = dir.path().join("x").join(name);
-            std::fs::create_dir_all(file.parent().unwrap()).unwrap();
-            std::fs::write(file, "").unwrap();
-            let pinned = |path: &str| pinned_dir(&dir.path().join(path)).map(Path::to_path_buf);
-            assert_eq!(pinned("x/y/a.dart"), Some(dir.path().join("x")), "{name}");
-            assert_ne!(pinned("a.dart"), Some(dir.path().join("x")), "{name}");
-        }
+    fn only_a_dart_beside_its_sdk_is_the_same_in_every_folder() {
+        let dir = tempfile::tempdir().unwrap();
+        let write = |name: &str| {
+            let path = dir.path().join(name);
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(&path, "").unwrap();
+            path
+        };
+        let shim = write("shims/dart");
+        let sdk = write("sdk/bin/dart");
+        drop(write("sdk/version"));
+        let flutter = write("flutter/bin/dart");
+        drop(write("flutter/bin/cache/dart-sdk/version"));
+        assert!(!is_the_same_in_every_folder(&shim));
+        assert!(is_the_same_in_every_folder(&sdk));
+        assert!(is_the_same_in_every_folder(&flutter));
     }
 
     #[test]
