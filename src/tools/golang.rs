@@ -164,18 +164,18 @@ fn is_inside(rel: &str) -> bool {
 }
 
 fn package_dir(module: &Path, heading: &str, file: &str) -> Option<PathBuf> {
-    let mut rel = heading.split_whitespace().nth(1)?;
-    if Path::new(file).is_absolute() || module.join(file).is_file() {
+    if file.is_empty() || file.contains(['/', '\\']) {
         return None;
     }
-    while let Some((_, below)) = rel.split_once('/') {
-        rel = below;
-        let dir = module.join(rel);
-        if dir.join(file).is_file() {
-            return Some(dir);
-        }
-    }
-    None
+    let text = std::fs::read_to_string(module.join("go.mod")).ok()?;
+    let name = text.lines().find_map(|line| {
+        let mut words = line.trim_start_matches('\u{feff}').split_whitespace();
+        (words.next() == Some("module")).then(|| words.next())?
+    })?;
+    let import_path = heading.split_whitespace().nth(1)?;
+    let rel = import_path.strip_prefix(name.trim_matches(['"', '`']))?;
+    let dir = module.join(rel.strip_prefix('/').unwrap_or(rel));
+    dir.join(file).is_file().then_some(dir)
 }
 
 fn compile_error(root: &Path, module: &Path, package: &str, line: &str) -> Option<Found> {
@@ -506,7 +506,7 @@ fn lint_modules(root: &Path, files: &[PathBuf], online: bool) -> Linted {
             .into_iter()
             .map(|dir| FileFailure {
                 tool: Linter::Govet.tool(),
-                path: crate::engine::relative(root, &dir),
+                path: partial::shown(root, &dir),
                 reason: "its Go files cannot be read as one package".to_owned(),
             })
             .collect();

@@ -46,6 +46,7 @@ pub(super) struct Package<'p, 's> {
     hidden_types: HashSet<&'s str>,
     error_receivers: Vec<Receiver<'s>>,
     methods: HashSet<(&'s str, &'s str)>,
+    is_whole: bool,
 }
 
 #[derive(PartialEq, Eq)]
@@ -133,7 +134,7 @@ fn method<'s>(decl: &FuncDecl<'s>) -> Option<(&'s str, &'s str)> {
 }
 
 impl<'p, 's> Package<'p, 's> {
-    pub(super) fn new(files: &'p [Parsed<'s>]) -> Self {
+    pub(super) fn new(files: &'p [Parsed<'s>], is_whole: bool) -> Self {
         let mut declared = HashMap::new();
         let mut hidden_types = HashSet::new();
         let mut error_receivers = Vec::new();
@@ -164,11 +165,12 @@ impl<'p, 's> Package<'p, 's> {
             hidden_types,
             error_receivers,
             methods,
+            is_whole,
         }
     }
 
     pub(super) fn lacks_member(&self, name: &str, member: &str) -> bool {
-        let Some(declared) = self.declared.get(name) else {
+        let Some(declared) = self.declared.get(name).filter(|_| self.is_whole) else {
             return false;
         };
         let fields = match (declared.kind, declared.typ) {

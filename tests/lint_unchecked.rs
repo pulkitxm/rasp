@@ -326,6 +326,8 @@ fn an_error_in_a_c_file_is_reported_in_the_folder_of_its_package() {
     };
     let project = Project::new(&[
         ("go.mod", "module example.com/app\n\ngo 1.21\n"),
+        ("bridge.c", "\n\n"),
+        ("app/bridge.c", "\n\n"),
         ("pkg/native/a.go", "package native\n\nimport \"C\"\n"),
         ("pkg/native/bridge.c", "\n#include \"no_such_file.h\"\n"),
     ]);
@@ -389,6 +391,7 @@ fn go_files_outside_every_module_are_checked_without_types_and_told() {
     assert_eq!(
         report.rules,
         [
+            "broken/_c.go:1 govet/compile",
             "broken/a.go:3 govet/compile",
             "broken/b.go:4 govet/assign",
             "empty/a.go:1 govet/compile",
@@ -402,12 +405,79 @@ fn go_files_outside_every_module_are_checked_without_types_and_told() {
     assert!(report.failed.is_empty(), "{:?}", report.failed);
     assert!(
         report.stderr.contains(
-            "warning: 8 Go files are in no module, so go vet only ran the checks that need no types: broken, empty, scripts one, whole\n"
+            "warning: 9 Go files are in no module, so go vet only ran the checks that need no types: broken, empty, scripts one, whole\n"
+        ),
+        "{}",
+        report.stderr
+    );
+    assert!(
+        report.stderr.contains(
+            "warning: 2 Go files are in no module, so those in testdata and vendor folders were not checked: testdata, vendor/x\n"
         ),
         "{}",
         report.stderr
     );
     assert_eq!(report.code, Some(1));
+}
+
+#[test]
+fn a_loose_folder_that_is_not_whole_invents_no_missing_method() {
+    let Some(go) = official("RASP_PARITY_GO", "go") else {
+        return;
+    };
+    let example = "package p\n\ntype T struct{}\n\nfunc ExampleT_M() {\n}\n";
+    let project = Project::new(&[
+        ("parse/a_test.go", example),
+        ("parse/m.go", "package p\n\nfunc (T) M() {}\n\nfunc {\n"),
+        ("twice/a_test.go", example),
+        (
+            "twice/b.go",
+            "package p\n\nfunc (T) M() {}\n\nfunc F() {}\n",
+        ),
+        ("twice/c.go", "package p\n\nfunc F() {}\n"),
+    ]);
+    let env: [(&str, &Path); 1] = [("RASP_GO", &go)];
+    let report = project.lint(&env);
+    assert_eq!(report.rules, ["parse/m.go:5 govet/compile"]);
+    let report = project.lint_paths(&["parse/a_test.go"], &env);
+    assert!(report.rules.is_empty(), "{:?}", report.rules);
+    assert_eq!(report.code, Some(0), "{}", report.stderr);
+}
+
+#[test]
+fn loose_go_files_that_a_constraint_or_a_folder_hides_are_checked() {
+    let Some(go) = official("RASP_PARITY_GO", "go") else {
+        return;
+    };
+    let assign = "package main\n\nfunc main() {\n\tx := 1\n\tx = x\n}\n";
+    let ignored = format!("//go:build ignore\n\n{assign}");
+    let project = Project::new(&[
+        ("gen/a.go", &ignored),
+        ("gen/b.go", "//go:build ignore\n\npackage main\n\nfunc {\n"),
+        (".ci/a.go", assign),
+        ("_t/a.go", assign),
+    ]);
+    let env: [(&str, &Path); 1] = [("RASP_GO", &go)];
+    let report = project.lint_paths(&["gen", ".ci/a.go", "_t/a.go"], &env);
+    assert_eq!(
+        report.rules,
+        [
+            ".ci/a.go:5 govet/assign",
+            "_t/a.go:5 govet/assign",
+            "gen/a.go:7 govet/assign",
+            "gen/b.go:5 govet/compile",
+        ]
+    );
+    std::fs::write(project.dir.path().join("out.go"), assign).unwrap();
+    let report = project.lint_paths(&["../out.go"], &env);
+    assert_eq!(
+        report.rules.len(),
+        1,
+        "{:?} {}",
+        report.rules,
+        report.stderr
+    );
+    assert_eq!(report.code, Some(1), "{}", report.stderr);
 }
 
 #[test]
@@ -442,7 +512,7 @@ fn go_files_outside_every_module_are_checked_without_a_go_toolchain() {
     let project = go_project(&loose_files());
     let bare = empty();
     let report = project.lint(&[("PATH", bare.path())]);
-    assert_eq!(report.rules.len(), 6, "{:?}", report.rules);
+    assert_eq!(report.rules.len(), 7, "{:?}", report.rules);
     assert!(
         report
             .stderr

@@ -90,8 +90,8 @@ fn check_comments(source: &Parsed<'_>, findings: &mut Vec<Finding>) {
     directive::check(&mut report);
 }
 
-fn check_package(files: &[Parsed<'_>], findings: &mut Vec<Finding>) {
-    let package = Package::new(files);
+fn check_package(files: &[Parsed<'_>], is_whole: bool, findings: &mut Vec<Finding>) {
+    let package = Package::new(files, is_whole);
     for (index, source) in files.iter().enumerate() {
         check_comments(source, findings);
         let names = Names::new(&source.file, &package);
@@ -158,8 +158,8 @@ fn check_directory(
     for source in &ignored {
         check_comments(source, findings);
     }
-    check_package(&package, findings);
-    check_package(&external_test, findings);
+    check_package(&package, true, findings);
+    check_package(&external_test, true, findings);
     true
 }
 
@@ -184,9 +184,13 @@ pub fn vet(platform: &Platform, sources: &[Source<'_>]) -> Option<Vec<Finding>> 
 }
 
 #[must_use]
-pub fn vet_loose(platform: &Platform, sources: &[Source<'_>]) -> Option<Vec<Finding>> {
+pub fn vet_loose(
+    platform: &Platform,
+    sources: &[Source<'_>],
+    is_whole: bool,
+) -> Option<Vec<Finding>> {
     on_deep_stack(|findings| {
-        loose::check(platform, sources, findings);
+        loose::check(platform, sources, is_whole, findings);
         true
     })
 }

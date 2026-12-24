@@ -437,7 +437,7 @@ pub(super) fn vet_importers(target: &Module<'_>, files: &[PathBuf], vetted: Vett
     Vetted { found, broken }
 }
 
-fn shown(root: &Path, dir: &Path) -> String {
+pub(super) fn shown(root: &Path, dir: &Path) -> String {
     match crate::engine::relative(root, dir) {
         name if name.is_empty() => ".".to_owned(),
         name => name,

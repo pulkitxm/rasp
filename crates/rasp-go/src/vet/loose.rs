@@ -7,7 +7,7 @@ use crate::ast::{Decl, Expr, Spec};
 use crate::error::FormatError;
 use crate::parser::ParseFailure;
 
-use super::{Finding, Parsed, Platform, Source, check_comments, check_package, parse};
+use super::{Finding, Parsed, Platform, Source, check_package, parse};
 
 const NAME: &str = "compile";
 
@@ -54,28 +54,36 @@ fn is_declared_once(files: &[Parsed<'_>]) -> bool {
         .all(|name| seen.insert(name.name))
 }
 
-pub(super) fn check(platform: &Platform, sources: &[Source<'_>], findings: &mut Vec<Finding>) {
+pub(super) fn check(
+    platform: &Platform,
+    sources: &[Source<'_>],
+    mut is_whole: bool,
+    findings: &mut Vec<Finding>,
+) {
     let arena = Bump::new();
     let mut packages: BTreeMap<String, Vec<Parsed<'_>>> = BTreeMap::new();
+    let mut alone = Vec::new();
     for source in sources {
-        let is_built = platform.builds(source);
         match parse(&arena, source) {
-            Ok(parsed) if is_built => {
+            Ok(parsed) if !source.name.starts_with(['_', '.']) && platform.builds(source) => {
                 let package = packages.entry(parsed.package().to_owned()).or_default();
                 package.push(parsed);
             }
-            Ok(parsed) => check_comments(&parsed, findings),
-            Err(failure) if is_built => findings.push(refused(source, failure)),
-            Err(_) => {}
-        }
-    }
-    for files in packages.values() {
-        if is_declared_once(files) {
-            check_package(files, findings);
-        } else {
-            for file in files {
-                check_package(slice::from_ref(file), findings);
+            Ok(parsed) => alone.push(parsed),
+            Err(failure) => {
+                is_whole = false;
+                findings.push(refused(source, failure));
             }
         }
+    }
+    for files in packages.into_values() {
+        if is_declared_once(&files) {
+            check_package(&files, is_whole, findings);
+        } else {
+            alone.extend(files);
+        }
+    }
+    for file in &alone {
+        check_package(slice::from_ref(file), false, findings);
     }
 }
