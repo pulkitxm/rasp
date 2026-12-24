@@ -286,7 +286,7 @@ fn a_file_that_takes_too_long_costs_the_others_nothing() {
     }
     assert!(read(dir.path(), "f30-slow.php") == slow, "{shown}");
     assert!(
-        shown.contains("failed f30-slow.php  mago's formatter timed out after 3s"),
+        shown.contains("failed f30-slow.php  mago's formatter used more than 3s of processor time"),
         "{shown}"
     );
     let output = rasp(dir.path(), &["fmt", "--check", "."]);

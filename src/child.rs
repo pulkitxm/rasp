@@ -350,6 +350,7 @@ impl Limits {
         Stopped {
             tool: tool_name(program),
             reason: Reason::Cpu(self.time.unwrap_or_default()),
+            stdout: Vec::new(),
         }
         .into()
     }
