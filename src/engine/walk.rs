@@ -276,7 +276,7 @@ impl Inside<'_> {
             Ok(names) => names,
             Err(_) if is_environment() => return None,
             Err(error) => {
-                crate::skipped::report(dir, &error);
+                self.unread(dir, &error);
                 Vec::new()
             }
         };
@@ -313,13 +313,21 @@ impl Inside<'_> {
         Some(Listed { entries, layer })
     }
 
+    fn unread(&self, dir: &Path, error: &std::io::Error) {
+        if self.walk.raspignore {
+            crate::skipped::unlisted(dir, error);
+        } else {
+            crate::skipped::report(dir, error);
+        }
+    }
+
     fn names(&self, dir: &Path) -> std::io::Result<Vec<Found>> {
         let mut names = Vec::new();
         for entry in std::fs::read_dir(dir)? {
             let entry = match entry {
                 Ok(entry) => entry,
                 Err(error) => {
-                    crate::skipped::report(dir, &error);
+                    self.unread(dir, &error);
                     continue;
                 }
             };

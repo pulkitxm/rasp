@@ -4,10 +4,29 @@ use std::path::{Path, PathBuf};
 use std::sync::{Mutex, PoisonError};
 
 const MIB: u64 = 1024 * 1024;
-const MAX_MIB: u64 = 10;
+pub(crate) const MAX_MIB: u64 = 10;
 pub(crate) const MAX_BYTES: u64 = MAX_MIB * MIB;
 
 static REPORTED: Mutex<BTreeSet<PathBuf>> = Mutex::new(BTreeSet::new());
+
+static UNWALKED: Mutex<BTreeSet<PathBuf>> = Mutex::new(BTreeSet::new());
+
+pub(crate) fn unwalked() -> BTreeSet<PathBuf> {
+    UNWALKED
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .clone()
+}
+
+pub(crate) fn unlisted(path: &Path, error: &std::io::Error) {
+    if error.kind() != std::io::ErrorKind::NotFound {
+        _ = UNWALKED
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .insert(path.to_path_buf());
+    }
+    report(path, error);
+}
 
 pub(crate) fn report(path: &Path, reason: &dyn std::fmt::Display) {
     let first = REPORTED

@@ -2502,7 +2502,7 @@ fn format_web(
                 writeln!(err, "error: {}: {}", failed.path, failed.message)?;
             }
         }
-    } else if report.files > 0 {
+    } else if report.files > 0 || !report.failed.is_empty() {
         if flags.diff {
             for changed in &report.changed {
                 if let Some(diff) = &changed.diff {
@@ -2693,8 +2693,31 @@ fn format_stdin(
 ) -> Result<u8> {
     let mut bytes = Vec::new();
     _ = std::io::stdin().read_to_end(&mut bytes)?;
+    let absolute = std::env::current_dir()?.join(path);
+    let rel = engine::relative(root, &absolute);
+    let ignored = |text: &str| -> Result<bool> {
+        let files = vec![absolute.clone()];
+        Ok(resolver.ignored(&absolute)
+            || tools::in_scope(root, files, true, Some(text))?.is_empty())
+    };
     let text = match String::from_utf8(bytes) {
         Ok(text) => text,
+        Err(error) if flags.dry() => {
+            if ignored(&String::from_utf8_lossy(error.as_bytes()))?
+                || fmt::left_out(root, &rel, resolver)
+            {
+                return Ok(0);
+            }
+            if level >= LogLevel::Error {
+                writeln!(
+                    std::io::stderr().lock(),
+                    "error: {}: {}",
+                    path.display(),
+                    fmt::unchecked("could not be read as UTF-8 text")
+                )?;
+            }
+            return Ok(2);
+        }
         Err(error) => {
             if level >= LogLevel::Warn {
                 writeln!(
@@ -2703,17 +2726,11 @@ fn format_stdin(
                     path.display()
                 )?;
             }
-            if !flags.dry() {
-                std::io::stdout().lock().write_all(error.as_bytes())?;
-            }
+            std::io::stdout().lock().write_all(error.as_bytes())?;
             return Ok(0);
         }
     };
-    let absolute = std::env::current_dir()?.join(path);
-    let rel = engine::relative(root, &absolute);
-    let ignored = resolver.ignored(&absolute)
-        || tools::in_scope(root, vec![absolute.clone()], true, Some(&text))?.is_empty();
-    let formatted = if ignored {
+    let formatted = if ignored(&text)? {
         None
     } else {
         match fmt::format_file(root, resolver, &absolute, &rel, &text, range) {

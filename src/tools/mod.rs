@@ -578,6 +578,10 @@ pub(crate) fn in_scope(
     }
 }
 
+pub(crate) fn ruby_leaves_out(path: &Path) -> bool {
+    ruby::leaves_out(path)
+}
+
 #[cfg(not(feature = "sql"))]
 #[expect(
     clippy::unnecessary_wraps,
