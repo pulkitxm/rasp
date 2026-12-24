@@ -794,7 +794,8 @@ const annotations = `::group::check failed
   </p>
   <p>
     <code>rasp run</code> gets the token as <code>RASP_GITHUB_TOKEN</code> and
-    leaves it out of the environment of the pipeline's tasks, except one that
+    leaves it out of the environment of the pipeline's tasks, except the
+    built-in <code>audit</code> step, which can post with it, and a task that
     names it in <code>pass_env</code>. It can only write check runs, so a task
     that comments needs a token you give it yourself, for example{" "}
     <code>GITHUB_TOKEN</code> in the step's <code>env</code>. This is not a

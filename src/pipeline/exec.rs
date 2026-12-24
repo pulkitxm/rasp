@@ -78,9 +78,10 @@ const TOKEN: &str = "RASP_GITHUB_TOKEN";
 
 fn is_withheld(node: &Node) -> bool {
     let asked = node.spec.pass_env.iter().any(|name| name == TOKEN);
+    let posts = node.spec.run.is_none() && node.spec.step == Some(Step::Audit);
     let withholds =
         std::env::var_os("RASP_WITHHOLD_GITHUB_TOKEN").is_some_and(|value| !value.is_empty());
-    withholds && !asked
+    withholds && !asked && !posts
 }
 
 fn base_env(command: &mut Command, node: &Node, ctx: &Context<'_>) {
