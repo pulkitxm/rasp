@@ -198,17 +198,25 @@ pub(crate) fn merge(dir: &Path, separator: &str, prefixed: bool) -> Result<(Valu
 }
 
 pub(crate) fn write_plan(plan: &SplitPlan, indent: &str) -> Result<()> {
-    for (path, value) in &plan.outputs {
+    let order = (
+        plan.dir.join(ORDER_FILE),
+        serde_json::json!({ "order": plan.order }),
+    );
+    let outputs = plan.outputs.iter().chain([(&order.0, &order.1)]);
+    let texts = outputs
+        .map(|(path, value)| {
+            let before = crate::write::text_before(path)
+                .with_context(|| format!("cannot read {}", path.display()))?;
+            Ok((path, before, json_string(value, indent)?))
+        })
+        .collect::<Result<Vec<_>>>()?;
+    for (path, before, text) in texts {
         if let Some(parent) = path.parent() {
             std::fs::create_dir_all(parent)?;
         }
-        crate::write::replace(path, json_string(value, indent)?)
+        crate::write::amend(path, before.as_deref(), &text)
             .with_context(|| format!("cannot write {}", path.display()))?;
     }
-    std::fs::create_dir_all(&plan.dir)?;
-    let order = serde_json::json!({ "order": plan.order });
-    crate::write::replace(&plan.dir.join(ORDER_FILE), json_string(&order, indent)?)
-        .with_context(|| format!("cannot write {}", plan.dir.join(ORDER_FILE).display()))?;
     Ok(())
 }
 

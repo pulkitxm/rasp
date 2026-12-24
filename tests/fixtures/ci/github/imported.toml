@@ -283,3 +283,4 @@ tasks = [
   "ci-audit",
   "shared-smoke",
 ]
+parallel = 1

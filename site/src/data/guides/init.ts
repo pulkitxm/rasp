@@ -11,7 +11,8 @@ const guide: CommandGuide = {
         "`rasp init` always works on the root of the git repository you run it in, even from a subdirectory. Outside a git repository it uses the current directory. It has three modes, and you can combine `--agents` and `--ci` in one call.",
         { h3: "Plain init: tools for your ecosystems" },
         "With no flags, rasp walks the project, honoring `.gitignore` and including hidden directories such as `.github`, and looks for files that need an external tool: shell scripts, Dockerfiles, GitHub Actions workflows, Go, Swift, Kotlin, Dart, Rust, Terraform, C and C++, Java, protobuf, PHP, Ruby, Markdown and SQL. For each ecosystem it either says which toolchain of yours it uses, or downloads the pinned official binary, checks it against a SHA-256 built into rasp and prints where it lives. Tools rasp would otherwise download on first use are fetched now, so the first `rasp lint` does not wait on the network.",
-        "Plain init does not write any file in your project. It does not create a `rasp.toml`.",
+        "Last, rasp runs its own checks once and prints a short summary: how many errors and warnings `rasp` finds, the rules with the most findings, errors first, and how many of them `rasp --fix` can fix. What it finds does not change the exit code.",
+        "Plain init does not write any file in your project. It does not create a `rasp.toml`: rasp works without one.",
         { h3: "Agents: hooks, MCP and a skill" },
         "`--agents` writes each agent's own hook and MCP configuration so the agent runs [`rasp hook`](/docs/commands/hook/) after it edits a file, before it stops and when a session starts, and can call [`rasp mcp`](/docs/commands/mcp/) as a tool server. For Claude Code it also writes the rasp skill. Existing files are read and merged: rasp adds its own entries and keeps every other key, and it skips an entry that is already there. It adds a short section to the agent's instruction file, such as `CLAUDE.md` or `AGENTS.md`, that says to run [`rasp ci`](/docs/commands/ci/) before every commit, push and release. The [coding agents guide](/docs/agents/) lists every file it writes for each agent.",
         "Without a list, `--agents` sets up Claude Code plus every other agent whose marker already exists in the project: `.codex`, `.cursor`, `.gemini`, `.windsurf`, `.clinerules`, `.zed`, or `.github/copilot-instructions.md` for GitHub Copilot. Name agents to choose exactly which ones, or pass `all`.",
@@ -140,7 +141,7 @@ const guide: CommandGuide = {
             "\n    with:\n      pipeline: release\n      version: v" +
             version,
         },
-        "The exit code is `0` on success and `2` on an error: a config file that is not valid JSON or TOML, a workflow that already exists without `--force`, a failed download, or `--pipeline` or `--reusable` without `--ci`.",
+        "The exit code is `0` on success and `2` on an error: a config file that is not valid JSON or TOML, a workflow that already exists without `--force`, a tool that could not be installed (the others still are), or `--pipeline` or `--reusable` without `--ci`.",
       ],
     },
     {

@@ -354,79 +354,6 @@ fn made_by(root: &Path, install: &Install) -> (Option<Vec<String>>, Vec<String>)
     (Some(inputs), made)
 }
 
-fn ancestors(jobs: &[Job]) -> Vec<BTreeSet<usize>> {
-    let mut of_source: BTreeMap<&str, Vec<usize>> = BTreeMap::new();
-    for (index, job) in jobs.iter().enumerate() {
-        of_source.entry(&job.source).or_default().push(index);
-    }
-    let needs = |index: usize| {
-        let job = jobs.get(index);
-        job.into_iter()
-            .flat_map(|job| &job.needs)
-            .filter_map(|need| of_source.get(need.as_str()))
-            .flatten()
-            .copied()
-    };
-    (0..jobs.len())
-        .map(|start| {
-            let mut seen = BTreeSet::new();
-            let mut queue = vec![start];
-            while let Some(index) = queue.pop() {
-                queue.extend(needs(index).filter(|other| seen.insert(*other)));
-            }
-            seen
-        })
-        .collect()
-}
-
-fn share_a_folder(jobs: &[Job]) -> Option<(String, String)> {
-    let mut writers: Vec<(usize, String)> = Vec::new();
-    let is_one_environment = jobs.iter().any(|job| {
-        job.env.contains_key("UV_PYTHON")
-            || job.steps.iter().any(|step| {
-                step.env.contains_key("UV_PYTHON") || commands::changes_the_environment(&step.run)
-            })
-    });
-    let ancestors = ancestors(jobs);
-    let follows = |one: usize, other: usize| {
-        ancestors
-            .get(one)
-            .is_some_and(|before| before.contains(&other))
-    };
-    for (index, job) in jobs
-        .iter()
-        .enumerate()
-        .filter(|(_, job)| job.outside.is_none())
-    {
-        for step in &job.steps {
-            if commands::installs_midway(&step.run)
-                && let Some(other) = jobs.iter().find(|other| {
-                    other.source != job.source
-                        && other.installs.iter().any(|install| install.dir == step.dir)
-                })
-            {
-                return Some((job.name.clone(), other.name.clone()));
-            }
-            if commands::writes(&step.run) || is_one_environment && commands::runs_uv(&step.run) {
-                let dir = step.dir.clone().unwrap_or_default();
-                let clash = writers.iter().find(|(other, used)| {
-                    *other != index
-                        && *used == dir
-                        && !follows(index, *other)
-                        && !follows(*other, index)
-                });
-                if let Some((other, _)) = clash {
-                    let name =
-                        |index: usize| jobs.get(index).map_or_default(|job| job.name.clone());
-                    return Some((name(*other), name(index)));
-                }
-                writers.push((index, dir));
-            }
-        }
-    }
-    None
-}
-
 fn setup_name(install: &Install) -> String {
     let words: Vec<&str> = install.command.split_whitespace().collect();
     let verb = words
@@ -746,10 +673,10 @@ fn one_compiler_per_folder(found: &mut Found) {
             continue;
         };
         let with = compiler(job);
-        let folders = commands::build_folders(&job.steps);
+        let folders = commands::build_folders(&job.steps).kept;
         let first = built.iter().find_map(|other| {
             let is_a_leg = other.source == job.source;
-            let is_compared = is_a_leg || !with.is_empty() && !other.with.is_empty();
+            let is_compared = is_a_leg || !with.is_empty() || !other.with.is_empty();
             let folder = other.folders.intersection(&folders).next()?;
             (is_compared && other.with != with).then(|| (other.name.clone(), folder.clone()))
         });
@@ -780,6 +707,57 @@ fn one_compiler_per_folder(found: &mut Found) {
     }
 }
 
+fn configure_afresh(found: &mut Found) {
+    type Setup = (Vec<String>, BTreeMap<String, String>);
+    type Place<'a> = (String, Vec<&'a str>);
+    let mut used: BTreeMap<Place<'_>, Vec<(usize, Setup)>> = BTreeMap::new();
+    for (index, job) in found.jobs.iter().enumerate() {
+        if job.steps.iter().any(|step| step.lang == script::Lang::Pwsh) {
+            continue;
+        }
+        for (folder, setup) in commands::build_folders(&job.steps).configured {
+            let place = (folder, setup.keeps.to_vec());
+            let with = (setup.commands, compiler(job));
+            used.entry(place).or_default().push((index, with));
+        }
+    }
+    for ((folder, keeps), users) in used {
+        let Some(((_, first), others)) = users.split_first() else {
+            continue;
+        };
+        if others.iter().all(|(_, with)| with == first) {
+            continue;
+        }
+        let paths: Vec<String> = keeps
+            .iter()
+            .map(|name| {
+                if folder.is_empty() {
+                    (*name).to_owned()
+                } else {
+                    format!("{folder}/{name}")
+                }
+            })
+            .map(|path| format!("\"{path}\""))
+            .collect();
+        let shown = if folder.is_empty() { "." } else { &folder };
+        let mut names = Vec::new();
+        for (index, _) in &users {
+            if let Some(job) = found.jobs.get_mut(*index) {
+                names.push(job.name.clone());
+                let step = Step {
+                    name: Some(format!("start {shown} afresh")),
+                    ..Step::plain(format!("rm -rf {}", paths.join(" ")))
+                };
+                job.steps.insert(0, step);
+            }
+        }
+        found.note(format!(
+            "{} set up the build folder {shown} in different ways, so each sets it up afresh",
+            names.join(", ")
+        ));
+    }
+}
+
 fn note_missing_needs(found: &mut Found, own: &BTreeMap<String, String>) {
     let mut left: BTreeMap<String, Vec<String>> = BTreeMap::new();
     let missing: Vec<(String, String)> = found
@@ -806,6 +784,7 @@ fn note_missing_needs(found: &mut Found, own: &BTreeMap<String, String>) {
 fn assemble(root: &Root, found: &mut Found, target: &merge::Target) -> Imported {
     let own = keep_own(found, &target.own());
     one_compiler_per_folder(found);
+    configure_afresh(found);
     wait_past_what_is_left_out(found, &own);
     keep_apart(found);
     one_install_per_folder(found);
@@ -817,15 +796,14 @@ fn assemble(root: &Root, found: &mut Found, target: &merge::Target) -> Imported 
     for job in &mut found.jobs {
         job.name = names.pick(&job.name, &job.source);
     }
-    let clash = share_a_folder(&found.jobs);
-    if let Some((one, other)) = &clash {
-        found.note(format!(
-            "{one} and {other} can write to the same folder, so the pipeline runs one task at a time; raise `parallel` when they do not"
-        ));
-    }
     let setups = setups(root, &found.jobs, &mut names);
     if setups.iter().any(|setup| uses_pip(&setup.install)) {
         found.note("pip installs into the active virtual environment and stops when there is none; activate the project's before `rasp ci`");
+    }
+    let in_the_pipeline = found.jobs.iter().filter(|job| job.outside.is_none());
+    let is_more_than_one = in_the_pipeline.count() > 1;
+    if is_more_than_one {
+        found.note("on hosted CI each job has a machine of its own; here they share one folder, so `parallel = 1` runs them one at a time. Raise it when they do not write the same files or use the same port");
     }
     note_missing_needs(found, &own);
     note_needs_outside(found);
@@ -847,7 +825,7 @@ fn assemble(root: &Root, found: &mut Found, target: &merge::Target) -> Imported 
         ));
     }
     let mut imported = Imported {
-        one_at_a_time: clash.is_some(),
+        one_at_a_time: is_more_than_one,
         ..Imported::default()
     };
     for setup in &setups {

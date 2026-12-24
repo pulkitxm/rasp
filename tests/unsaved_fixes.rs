@@ -12,6 +12,13 @@ fn fix(root: &Path, cache: &Path) -> Output {
         .unwrap()
 }
 
+fn lock(path: &Path) -> bool {
+    let mut permissions = std::fs::metadata(path).unwrap().permissions();
+    permissions.set_readonly(true);
+    std::fs::set_permissions(path, permissions).unwrap();
+    std::fs::OpenOptions::new().write(true).open(path).is_err()
+}
+
 #[test]
 fn a_fix_that_cannot_be_saved_is_named_and_the_finding_stays() {
     let dir = tempfile::tempdir().unwrap();
@@ -20,14 +27,7 @@ fn a_fix_that_cannot_be_saved_is_named_and_the_finding_stays() {
     std::fs::create_dir_all(&root).unwrap();
     let locked = root.join("locked.txt");
     std::fs::write(&locked, WITH_SPACES).unwrap();
-    let mut permissions = std::fs::metadata(&locked).unwrap().permissions();
-    permissions.set_readonly(true);
-    std::fs::set_permissions(&locked, permissions).unwrap();
-    if std::fs::OpenOptions::new()
-        .write(true)
-        .open(&locked)
-        .is_ok()
-    {
+    if !lock(&locked) {
         return;
     }
     std::fs::write(root.join("plain.txt"), WITH_SPACES).unwrap();
@@ -47,5 +47,30 @@ fn a_fix_that_cannot_be_saved_is_named_and_the_finding_stays() {
             std::fs::read_to_string(root.join("plain.txt")).unwrap(),
             "text\n"
         );
+    }
+}
+
+#[test]
+fn a_python_fix_that_cannot_be_saved_is_named_whatever_rules_are_on() {
+    let dir = tempfile::tempdir().unwrap();
+    let locked = dir.path().join("locked.py");
+    let text = "import os\n";
+    std::fs::write(dir.path().join("ruff.toml"), "lint.select = [\"F401\"]\n").unwrap();
+    std::fs::write(&locked, text).unwrap();
+    if !lock(&locked) {
+        return;
+    }
+    for how in ["--fix", "--fix-only"] {
+        let output = Command::new(env!("CARGO_BIN_EXE_rasp"))
+            .args(["lint", how])
+            .current_dir(dir.path())
+            .env("RASP_CACHE_DIR", dir.path().join("cache"))
+            .output()
+            .unwrap();
+        let said = [output.stdout, output.stderr].concat();
+        let said = String::from_utf8_lossy(&said);
+        assert!(!output.status.success(), "{how}: {said}");
+        assert!(said.contains("locked.py"), "{how}: {said}");
+        assert_eq!(std::fs::read_to_string(&locked).unwrap(), text);
     }
 }

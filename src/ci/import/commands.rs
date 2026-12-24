@@ -1,7 +1,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use super::script::{Lang, Step};
-use super::shell::{commands, program};
+use super::shell::{commands, joined, program};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) struct Install {
@@ -119,9 +119,14 @@ pub(super) fn only_shows(script: &str) -> bool {
 pub(super) fn only_prepares(script: &str) -> bool {
     commands(script).iter().all(|command| {
         let name = command.words.first().map_or("", |word| program(word));
+        let verb = command.words.get(1).map_or("", String::as_str);
+        let installs = MANAGERS
+            .iter()
+            .any(|(manager, verbs, _)| *manager == name && verbs.contains(&verb));
         let asks_version = command.writes.is_empty()
             && matches!(command.words.as_slice(), [_, last] if last == "--version");
         asks_version
+            || installs
             || matches!(
                 name,
                 "" | "cd" | "echo" | "export" | "ls" | "mkdir" | "pwd" | "set"
@@ -132,83 +137,6 @@ pub(super) fn only_prepares(script: &str) -> bool {
 const BUILDS_NOTHING: &[&str] = &[
     "lint", "fmt", "format", "tidy", "cppcheck", "style", "docs", "doc", "help", "version", "spell",
 ];
-
-pub(super) fn build_folders(steps: &[Step]) -> BTreeSet<String> {
-    let mut folders = BTreeSet::new();
-    for step in steps {
-        let mut dir = step.dir.clone().unwrap_or_default();
-        for command in commands(&step.run) {
-            let mut words = command.words.iter();
-            let name = words.next().map_or("", |word| program(word));
-            let rest: Vec<&str> = words.map(String::as_str).collect();
-            if name == "cd" {
-                dir = inside(&dir, rest.first().copied().unwrap_or_default());
-            }
-            let after = |flag: &str| {
-                rest.iter().enumerate().find_map(|(at, word)| {
-                    let value = word.strip_prefix(flag)?;
-                    if value.is_empty() {
-                        return rest.get(at + 1).copied();
-                    }
-                    Some(value.trim_start_matches('='))
-                })
-            };
-            let preset = after("--preset").map(|name| format!("preset {name}"));
-            if let Some(preset) = preset.filter(|_| matches!(name, "cmake" | "ctest")) {
-                _ = folders.insert(preset);
-                continue;
-            }
-            let targets = rest
-                .iter()
-                .filter(|word| !word.starts_with('-') && !word.contains('='));
-            let is_a_build = targets.clone().next().is_none()
-                || targets.clone().any(|target| {
-                    let mut parts = target.split(['-', '_', ':']);
-                    !parts.any(|part| BUILDS_NOTHING.contains(&part))
-                });
-            if matches!(name, "make" | "gmake" | "ninja") && !is_a_build {
-                continue;
-            }
-            let folder = match name {
-                "cmake" => after("--build").or_else(|| after("-B")),
-                "ctest" => after("--test-dir"),
-                "make" | "gmake" | "ninja" => after("-C"),
-                "meson" => rest.get(1).copied().filter(|word| !word.starts_with('-')),
-                "configure" => None,
-                _ => continue,
-            };
-            _ = folders.insert(inside(&dir, folder.unwrap_or_default()));
-        }
-    }
-    folders
-}
-
-fn inside(dir: &str, name: &str) -> String {
-    let from_the_root = ["$RASP_ROOT", "${RASP_ROOT}"]
-        .iter()
-        .find_map(|root| name.strip_prefix(root));
-    let mut parts: Vec<&str> = if from_the_root.is_some() {
-        Vec::new()
-    } else {
-        dir.split('/').filter(|part| !part.is_empty()).collect()
-    };
-    for part in from_the_root.unwrap_or(name).split('/') {
-        match part {
-            "" | "." => {}
-            ".." => drop(parts.pop()),
-            _ => parts.push(part),
-        }
-    }
-    parts.join("/")
-}
-
-pub(super) fn installs_midway(script: &str) -> bool {
-    script
-        .lines()
-        .flat_map(|line| line.split("&&"))
-        .filter_map(install)
-        .any(|install| !matches!(install.family, "python" | "go" | "cargo"))
-}
 
 pub(super) fn split_installs(step: Step) -> (Vec<Install>, Option<Step>) {
     let mut installs = Vec::new();
@@ -249,75 +177,168 @@ pub(super) fn split_installs(step: Step) -> (Vec<Install>, Option<Step>) {
     (installs, left)
 }
 
-const WRITES: &[&str] = &[
-    "build", "bundle", "compile", "generate", "gen", "codegen", "install", "package", "pack",
-    "assemble", "prepare", "docs", "ci", "sync", "venv",
-];
+#[derive(Debug, Default)]
+pub(super) struct Folders {
+    pub(super) kept: BTreeSet<String>,
+    pub(super) configured: BTreeMap<String, Configured>,
+}
 
-const ALWAYS_WRITE: &[&str] = &[
-    "make",
-    "just",
-    "task",
-    "mvn",
-    "mvnw",
-    "gradle",
-    "gradlew",
-    "dotnet",
-    "cmake",
-    "ninja",
-    "msbuild",
-    "xcodebuild",
-];
+#[derive(Debug, Default)]
+pub(super) struct Configured {
+    pub(super) keeps: &'static [&'static str],
+    pub(super) commands: Vec<String>,
+}
 
-const LOCKED: &[&str] = &["echo", "cargo", "go", "bazel", "cd", "mkdir", "test", "["];
+const CMAKE_KEEPS: &[&str] = &["CMakeCache.txt", "CMakeFiles"];
+const MESON_KEEPS: &[&str] = &["meson-private", "meson-info"];
 
-pub(super) fn runs_uv(script: &str) -> bool {
-    commands(script)
+fn builds_nothing(rest: &[&str]) -> bool {
+    let mut targets = rest
         .iter()
-        .any(|command| is_uv_run(&command.words))
-}
-
-pub(super) fn changes_the_environment(script: &str) -> bool {
-    const FLAGS: &[&str] = &[
-        "--extra",
-        "--all-extras",
-        "--group",
-        "--all-groups",
-        "--only-group",
-        "--no-group",
-        "--no-default-groups",
-        "--no-dev",
-        "--only-dev",
-        "--python",
-        "-p",
-    ];
-    commands(script).iter().any(|command| {
-        is_uv_run(&command.words)
-            && command.words.iter().any(|word| {
-                let flag = word.split('=').next().unwrap_or_default();
-                FLAGS.contains(&flag)
-            })
-    })
-}
-
-fn is_uv_run(words: &[String]) -> bool {
-    words.first().is_some_and(|word| program(word) == "uv")
-        && words.get(1).is_some_and(|word| word == "run")
-}
-
-pub(super) fn writes(script: &str) -> bool {
-    commands(script)
-        .iter()
-        .map(|command| &command.words)
-        .any(|words| {
-            let name = words.first().map_or("", |word| program(word));
-            !LOCKED.contains(&name)
-                && (ALWAYS_WRITE.contains(&name)
-                    || words.iter().any(|word| {
-                        word.split([':', '-', '_', '.', '/'])
-                            .any(|part| WRITES.contains(&part))
-                    }))
+        .filter(|word| !word.starts_with('-') && !word.contains('='))
+        .peekable();
+    targets.peek().is_some()
+        && targets.all(|target| {
+            target
+                .split(['-', '_', ':'])
+                .any(|part| BUILDS_NOTHING.contains(&part))
         })
+}
+
+fn folder_of(name: &str, rest: &[&str], dir: &str) -> Option<(String, &'static [&'static str])> {
+    let after = |flag: &str| {
+        rest.iter().enumerate().find_map(|(at, word)| {
+            let value = word.strip_prefix(flag)?;
+            if value.is_empty() {
+                return rest.get(at + 1).copied();
+            }
+            Some(value.trim_start_matches('='))
+        })
+    };
+    let has = |flags: &[&str]| rest.iter().any(|word| flags.contains(word));
+    match name {
+        "cmake" if has(&["--build", "--install", "-E", "-P", "--version", "--help"]) => None,
+        "cmake" if has(&["--preset"]) || rest.iter().any(|word| word.starts_with("--preset=")) => {
+            Some((format!("of the preset {}", after("--preset")?), &[]))
+        }
+        "cmake" => Some((inside(dir, after("-B").unwrap_or_default()), CMAKE_KEEPS)),
+        "meson" if has(&["test", "compile", "install", "--version"]) => None,
+        "meson" => {
+            let folder = rest
+                .iter()
+                .filter(|word| !word.starts_with('-'))
+                .find(|word| **word != "setup");
+            Some((inside(dir, folder?), MESON_KEEPS))
+        }
+        "make" | "gmake" | "ninja" if !builds_nothing(rest) => {
+            Some((inside(dir, after("-C").unwrap_or_default()), &[]))
+        }
+        "configure" => Some((dir.to_owned(), &[])),
+        _ => None,
+    }
+}
+
+pub(super) fn build_folders(steps: &[Step]) -> Folders {
+    let mut folders = Folders::default();
+    for step in steps {
+        let mut dir = step.dir.clone().unwrap_or_default();
+        for command in commands(&step.run) {
+            let mut words = command.words.iter();
+            let name = words.next().map_or("", |word| program(word));
+            let rest: Vec<&str> = words.map(String::as_str).collect();
+            if name == "cd" {
+                dir = inside(&dir, rest.first().copied().unwrap_or_default());
+            }
+            match folder_of(name, &rest, &dir) {
+                Some((folder, &[])) => _ = folders.kept.insert(folder),
+                Some((folder, keeps)) => {
+                    let configured = folders.configured.entry(folder).or_default();
+                    configured.keeps = keeps;
+                    configured.commands.push(rest.join(" "));
+                }
+                None => {}
+            }
+        }
+    }
+    let Folders { kept, configured } = &mut folders;
+    kept.retain(|folder| !configured.contains_key(folder));
+    folders
+}
+
+pub(super) fn others_in(script: &str, why: &str) -> Vec<String> {
+    const SMALL: &[&str] = &[
+        "if", "then", "else", "elif", "fi", "for", "while", "until", "do", "done", "case", "esac",
+        "{", "}", "", "[", "[[", ":", "cd", "echo", "exit", "export", "mkdir", "printf", "set",
+        "sudo", "test", "true",
+    ];
+    let mut names: Vec<String> = Vec::new();
+    for command in commands(script) {
+        let name = command.words.first().map_or("", |word| program(word));
+        let is_new = !names.iter().any(|known| known == name);
+        if is_new && !SMALL.contains(&name) && !why.contains(name) {
+            names.push(name.to_owned());
+        }
+    }
+    names
+}
+
+pub(super) fn relocks(script: &str, mut has: impl FnMut(&str) -> bool) -> Option<String> {
+    const SETTINGS: &[&str] = &["UV_RESOLUTION", "UV_PRERELEASE", "UV_EXCLUDE_NEWER"];
+    const FLAGS: &[&str] = &[
+        "--upgrade",
+        "-U",
+        "--upgrade-package",
+        "-P",
+        "--resolution",
+        "--prerelease",
+        "--exclude-newer",
+        "--fork-strategy",
+    ];
+    let script = joined(script);
+    script
+        .split(['\n', ';', '&', '|', '(', ')'])
+        .find_map(|part| {
+            let mut words = part
+                .split_whitespace()
+                .skip_while(|word| program(word) != "uv");
+            let verb = words
+                .nth(1)
+                .filter(|verb| matches!(*verb, "sync" | "run"))?;
+            let own: Vec<&str> = words
+                .take_while(|word| verb == "sync" || word.starts_with('-'))
+                .filter_map(|word| word.split('=').next())
+                .collect();
+            if own
+                .iter()
+                .any(|word| matches!(*word, "--frozen" | "--locked"))
+            {
+                return None;
+            }
+            let flag = FLAGS.iter().find(|flag| own.contains(flag));
+            flag.or_else(|| SETTINGS.iter().find(|name| has(name)))
+                .map(|cause| {
+                    format!("{cause} makes `uv {verb}` write uv.lock anew, which git tracks")
+                })
+        })
+}
+
+fn inside(dir: &str, name: &str) -> String {
+    let from_the_root = ["$RASP_ROOT", "${RASP_ROOT}"]
+        .iter()
+        .find_map(|root| name.strip_prefix(root));
+    let mut parts: Vec<&str> = if from_the_root.is_some() {
+        Vec::new()
+    } else {
+        dir.split('/').filter(|part| !part.is_empty()).collect()
+    };
+    for part in from_the_root.unwrap_or(name).split('/') {
+        match part {
+            "" | "." => {}
+            ".." => drop(parts.pop()),
+            _ => parts.push(part),
+        }
+    }
+    parts.join("/")
 }
 
 #[cfg(test)]

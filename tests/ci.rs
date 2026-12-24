@@ -804,6 +804,11 @@ fn a_second_run_waits_for_the_first() {
 }
 
 #[cfg(unix)]
+fn on_path(name: &str) -> bool {
+    std::env::split_paths(&std::env::var_os("PATH").unwrap()).any(|dir| dir.join(name).is_file())
+}
+
+#[cfg(unix)]
 fn is_running(id: &str) -> bool {
     let out = Command::new("ps")
         .args(["-o", "stat=", "-p", id.trim()])
@@ -831,6 +836,16 @@ fn what_an_imported_job_leaves_running_is_stopped() {
     );
     assert!(started.elapsed().as_secs() < 20, "{shown}");
     assert!(!is_running(&read(root, "server.id")));
+
+    let apart = "timeout 30 sleep 30 > /dev/null 2>&1 & sleep 0.5; pgrep -P $! > server.id";
+    write(root, "rasp.toml", &task(apart, "source = \"ci.yml#e2e\"\n"));
+    if on_path("timeout") && on_path("pgrep") {
+        drop(exits(root, &["ci"], 0));
+        assert!(
+            !is_running(&read(root, "server.id")),
+            "in a group of its own"
+        );
+    }
 
     let quiet = "echo nothing is left";
     write(root, "rasp.toml", &task(quiet, "source = \"ci.yml#e2e\"\n"));

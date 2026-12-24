@@ -1,10 +1,10 @@
-rasp ci pipeline: 3 tasks, up to 4 at once
+rasp ci pipeline: 3 tasks, up to 1 at once
 ✓ style cached
 ✓ test-green cached
 ✓ test-black cached
 
 summary
-  style       cached   took 3ms when it ran
-  test-black  cached   took 4ms when it ran
-  test-green  cached   took 3ms when it ran
-✓ pipeline ci: 3 passed (3 cached), 0 failed, 0 skipped in 4ms
+  style       cached   took 28ms when it ran
+  test-black  cached   took 15ms when it ran
+  test-green  cached   took 16ms when it ran
+✓ pipeline ci: 3 passed (3 cached), 0 failed, 0 skipped in 5ms

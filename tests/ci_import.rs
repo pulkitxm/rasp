@@ -1287,33 +1287,48 @@ fn two_compilers_never_share_one_build_folder() {
             "on: push\njobs:\n  native:\n    runs-on: ubuntu-latest\n    strategy:\n      matrix:\n        cxx: [g++, clang++]\n    env:\n      CXX: ${{{{ matrix.cxx }}}}\n    steps:\n{steps}"
         )
     };
-    let dir = made_of(&[]);
+    let dir = project(".");
     let root = dir.path();
+    let is_afresh = |config: &str| {
+        config.matches("build/CMakeCache.txt").count() == 2 && config.matches("rm -rf").count() == 2
+    };
     let steps = "      - run: cmake -B ${{ github.workspace }}/build && cmake --build build\n";
     write(root, CI, &matrix(steps));
     let shown = ok(root, &["ci", "import"]);
     let config = read(root, "rasp.toml");
     assert!(
-        shown.contains(
-            "native-clang: builds in the folder build that native-g builds in with another compiler"
-        ),
+        shown.contains("in different ways, so each sets it up afresh"),
         "{shown}"
     );
-    assert!(config.contains("CXX = \"g++\""), "{config}");
-    assert!(!config.contains("CXX = \"clang++\""), "{config}");
+    assert!(is_afresh(&config), "{config}");
+    assert!(config.contains("CXX = \"clang++\""), "{config}");
     assert!(
-        config.contains("cmake -B \\\"$RASP_ROOT\\\"/build")
-            || config.contains("cmake -B \"$RASP_ROOT\"/build"),
+        config.contains("\"$RASP_ROOT\"/build") || config.contains("\\\"$RASP_ROOT\\\"/build"),
         "{config}"
     );
 
-    let steps =
+    let apart =
         "      - run: cmake -B build-${{ matrix.cxx }} && cmake --build build-${{ matrix.cxx }}\n";
-    write(root, CI, &matrix(steps));
+    write(root, CI, &matrix(apart));
     drop(ok(root, &["ci", "import"]));
     let config = read(root, "rasp.toml");
     assert!(config.contains("CXX = \"clang++\""), "{config}");
-    assert!(config.contains("CXX = \"g++\""), "{config}");
+    assert!(!config.contains("rm -rf"), "{config}");
+
+    let jobs = "on: push\njobs:\n  minimal:\n    runs-on: ubuntu-latest\n    steps:\n      - run: cmake -B build -DBUILD_TESTING=OFF && cmake --build build\n  test:\n    runs-on: ubuntu-latest\n    steps:\n      - run: cmake -B build && cmake --build build && ctest --test-dir build\n";
+    write(root, CI, jobs);
+    drop(ok(root, &["ci", "import"]));
+    let config = read(root, "rasp.toml");
+    assert!(is_afresh(&config), "{config}");
+
+    write(root, "Makefile", "test:\n\tcc -o t t.c\n");
+    let jobs = "on: push\njobs:\n  gcc:\n    runs-on: ubuntu-latest\n    steps:\n      - run: make test\n  clang:\n    runs-on: ubuntu-latest\n    env:\n      CC: clang\n    steps:\n      - run: make test\n";
+    write(root, CI, jobs);
+    let shown = ok(root, &["ci", "import"]);
+    assert!(
+        shown.contains("clang: builds in the folder . that gcc builds in with another compiler"),
+        "{shown}"
+    );
 }
 
 #[test]
@@ -1465,4 +1480,106 @@ fn says_where_the_files_of_an_earlier_job_are() {
     write(root, CI, &text("dist"));
     let shown = ok(root, &["ci", "import"]);
     assert!(!shown.contains("gets the files"), "{shown}");
+}
+
+#[test]
+fn jobs_run_one_at_a_time_unless_the_project_says_more() {
+    let dir = made_of(&[("e2e.js", ""), ("server.js", "")]);
+    let root = dir.path();
+    let text = "on: push\njobs:\n  e2e:\n    runs-on: ubuntu-latest\n    strategy:\n      matrix:\n        browser: [chromium, firefox]\n    env:\n      BROWSER: ${{ matrix.browser }}\n    steps:\n      - run: node server.js &\n      - run: node e2e.js\n";
+    write(root, CI, text);
+    let shown = ok(root, &["ci", "import"]);
+    assert!(shown.contains("runs them one at a time"), "{shown}");
+    let config = read(root, "rasp.toml");
+    assert!(config.contains("parallel = 1"), "{config}");
+    write(
+        root,
+        "rasp.toml",
+        &config.replace("parallel = 1", "parallel = 3"),
+    );
+    drop(ok(root, &["ci", "import"]));
+    let config = read(root, "rasp.toml");
+    assert!(config.contains("parallel = 3"), "{config}");
+
+    write(root, CI, &workflow("      - run: node e2e.js\n"));
+    std::fs::remove_file(root.join("rasp.toml")).unwrap();
+    drop(ok(root, &["ci", "import"]));
+    assert!(!read(root, "rasp.toml").contains("parallel"));
+}
+
+#[test]
+fn names_what_goes_with_a_step_that_is_left_out() {
+    let dir = made_of(&[("CMakeLists.txt", "")]);
+    let root = dir.path();
+    let flat = "      - run: |\n          sudo apt-get update\n          sudo apt-get install -y \\\n            ninja-build\n          cmake -B build \\\n            -DCMAKE_BUILD_TYPE=Debug\n          ctest --test-dir build\n";
+    write(root, CI, &workflow(flat));
+    drop(ok(root, &["ci", "import"]));
+    let config = read(root, "rasp.toml");
+    assert!(config.contains("ctest --test-dir build"), "{config}");
+    assert!(!config.contains("apt-get"), "{config}");
+
+    let block = "      - run: cmake --version\n      - run: |\n          if test -e x; then\n            sudo apt-get install -y ninja-build\n          fi\n          cmake -B build\n          ctest --test-dir build\n";
+    write(root, CI, &workflow(block));
+    let shown = ok(root, &["ci", "import"]);
+    assert!(
+        shown.contains("the whole step is left out, also cmake, ctest"),
+        "{shown}"
+    );
+}
+
+#[test]
+fn a_lock_file_is_never_resolved_anew() {
+    let dir = made_of(&[
+        ("uv.lock", "version = 1\n"),
+        ("pyproject.toml", "[project]\nname = \"a\"\n"),
+    ]);
+    let root = dir.path();
+    let matrix = |env: &str, step: &str| {
+        format!(
+            "on: push\njobs:\n  test:\n    runs-on: ubuntu-latest\n    strategy:\n      matrix:\n        how: [highest, lowest-direct]\n{env}    steps:\n      - run: python --version\n      - run: {step}\n"
+        )
+    };
+    let by_env = matrix(
+        "    env:\n      UV_RESOLUTION: ${{ matrix.how }}\n",
+        "uv sync",
+    );
+    for text in [
+        matrix("", "uv sync --resolution ${{ matrix.how }}"),
+        matrix("", "uv sync --upgrade"),
+        matrix("", "uv run --resolution=lowest-direct pytest"),
+        by_env,
+    ] {
+        write(root, CI, &text);
+        let out = rasp(root, &["ci", "import", "--dry-run"]);
+        let shown = String::from_utf8_lossy(&out.stdout);
+        let has_task = shown
+            .lines()
+            .any(|line| line.starts_with('+') && line.contains("uv "));
+        assert!(!has_task, "{text}: {shown}");
+    }
+}
+
+#[test]
+fn a_job_that_only_installs_is_no_check() {
+    let dir = made_of(&[("package.json", "{\"name\": \"a\"}\n"), ("a.js", "")]);
+    let root = dir.path();
+    write(
+        root,
+        ".gitlab-ci.yml",
+        "before_script:\n  - npm ci --cache .npm --prefer-offline\nunit:\n  parallel: 3\n  script: npx jest --ci --shard=$CI_NODE_INDEX/$CI_NODE_TOTAL\nother:\n  script: node --test a.js\n",
+    );
+    let shown = ok(root, &["ci", "import"]);
+    let config = read(root, "rasp.toml");
+    assert!(!config.contains("tasks.unit"), "{shown}{config}");
+}
+
+#[test]
+fn a_verdict_read_from_the_environment_keeps_the_job_out() {
+    let dir = made_of(&[]);
+    let root = dir.path();
+    let steps = "      - run: cargo test || echo \"FAILED=1\" >> $GITHUB_ENV\n      - if: env.FAILED == '1'\n        run: exit 1\n";
+    write(root, CI, &workflow(steps));
+    let out = rasp(root, &["ci", "import"]);
+    let shown = String::from_utf8_lossy(&out.stdout).into_owned();
+    assert!(shown.contains("not in the ci pipeline"), "{shown}");
 }

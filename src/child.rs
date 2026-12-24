@@ -105,11 +105,7 @@ impl Session {
             return false;
         }
         let id = self.tree.id();
-        let was_running = is_group_alive(id);
-        if was_running {
-            _ = signal_group(id, nix::sys::signal::Signal::SIGTERM);
-            kill_when_time_is_up(&[id]);
-        }
+        let was_running = end_sessions(&[id]);
         _ = SESSIONS
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
@@ -127,62 +123,62 @@ impl Session {
 }
 
 #[cfg(unix)]
-fn end_sessions(sessions: &std::collections::BTreeSet<u32>) {
-    let ids: Vec<u32> = sessions.iter().copied().collect();
-    for id in &ids {
-        ask_to_end(*id);
-        _ = signal_group(*id, nix::sys::signal::Signal::SIGTERM);
+fn end_sessions(sessions: &[u32]) -> bool {
+    use nix::sys::signal::Signal::{SIGCONT, SIGKILL, SIGSTOP, SIGTERM};
+    let mut members = members_of(sessions);
+    if members.is_empty() {
+        return false;
     }
-    kill_when_time_is_up(&ids);
-}
-
-#[cfg(unix)]
-fn kill_when_time_is_up(ids: &[u32]) {
-    let asked = Instant::now();
+    for signal in [SIGSTOP, SIGTERM, SIGCONT] {
+        signal_all(&members, signal);
+    }
     let time = if crate::pipeline::is_inside_a_run() {
         TIME_TO_END_INSIDE
     } else {
         TIME_TO_END
     };
-    while asked.elapsed() < time && ids.iter().any(|id| is_group_alive(*id)) {
-        thread::sleep(Duration::from_millis(10));
-    }
-    ids.iter().copied().for_each(kill_group);
-}
-
-#[cfg(unix)]
-fn signal_group(id: u32, signal: impl Into<Option<nix::sys::signal::Signal>>) -> bool {
-    i32::try_from(id)
-        .is_ok_and(|id| nix::sys::signal::killpg(nix::unistd::Pid::from_raw(id), signal).is_ok())
-}
-
-#[cfg(unix)]
-fn is_group_alive(id: u32) -> bool {
-    signal_group(id, None) && !has_only_ended_processes(id)
-}
-
-#[cfg(unix)]
-fn has_only_ended_processes(group: u32) -> bool {
-    let Ok(all) = std::fs::read_dir("/proc") else {
-        return false;
-    };
-    let mut has_any = false;
-    for process in all.flatten() {
-        let Ok(stat) = std::fs::read_to_string(process.path().join("stat")) else {
-            continue;
-        };
-        let Some((_, rest)) = stat.rsplit_once(") ") else {
-            continue;
-        };
-        let mut fields = rest.split(' ');
-        let state = fields.next();
-        let is_in_the_group = fields.nth(1).and_then(|field| field.parse().ok()) == Some(group);
-        if is_in_the_group && !matches!(state, Some("Z" | "X")) {
-            return false;
+    let asked = Instant::now();
+    while asked.elapsed() < time {
+        thread::sleep(Duration::from_millis(20));
+        members = members_of(sessions);
+        if members.is_empty() {
+            return true;
         }
-        has_any |= is_in_the_group;
     }
-    has_any
+    signal_all(&members, SIGKILL);
+    true
+}
+
+#[cfg(unix)]
+fn signal_all(members: &[nix::unistd::Pid], signal: nix::sys::signal::Signal) {
+    for member in members {
+        _ = nix::sys::signal::kill(*member, signal);
+    }
+}
+
+#[cfg(unix)]
+fn members_of(sessions: &[u32]) -> Vec<nix::unistd::Pid> {
+    use sysinfo::{ProcessRefreshKind, ProcessStatus, ProcessesToUpdate};
+    let mut system = sysinfo::System::new();
+    _ = system.refresh_processes_specifics(
+        ProcessesToUpdate::All,
+        true,
+        ProcessRefreshKind::nothing().without_tasks(),
+    );
+    let is_in = |pid: nix::unistd::Pid| {
+        let session = nix::unistd::getsid(Some(pid));
+        session.is_ok_and(|session| {
+            u32::try_from(session.as_raw()).is_ok_and(|session| sessions.contains(&session))
+        })
+    };
+    system
+        .processes()
+        .iter()
+        .filter(|(_, found)| !matches!(found.status(), ProcessStatus::Zombie | ProcessStatus::Dead))
+        .filter_map(|(pid, _)| i32::try_from(pid.as_u32()).ok())
+        .map(nix::unistd::Pid::from_raw)
+        .filter(|pid| is_in(*pid))
+        .collect()
 }
 
 #[cfg(windows)]
@@ -460,7 +456,7 @@ pub(crate) fn output(
         })
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
-    #[cfg(unix)]
+    crate::tools::cache_home::give(command);
     watch_signals();
     let tool = tool_name(Path::new(command.get_program()));
     let mut needed = 0;
@@ -483,7 +479,7 @@ pub(crate) fn converse<T: Send>(
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
-    #[cfg(unix)]
+    crate::tools::cache_home::give(command);
     watch_signals();
     let tool = tool_name(Path::new(command.get_program()));
     let slot = admit(&tool, false, 0);
@@ -1004,11 +1000,27 @@ impl Drop for Companion {
 pub(crate) const fn watch_signals() {}
 
 #[cfg(unix)]
+fn ignored_signals() -> u64 {
+    std::fs::read_to_string("/proc/self/status")
+        .ok()
+        .and_then(|status| {
+            let mask = status
+                .lines()
+                .find_map(|line| line.strip_prefix("SigIgn:"))?;
+            u64::from_str_radix(mask.trim(), 16).ok()
+        })
+        .unwrap_or_default()
+}
+
+#[cfg(unix)]
 pub(crate) fn watch_signals() {
     static WATCHING: std::sync::Once = std::sync::Once::new();
     WATCHING.call_once(|| {
         use signal_hook::consts::{SIGHUP, SIGINT, SIGQUIT, SIGTERM};
-        let wanted = [SIGINT, SIGTERM, SIGHUP, SIGQUIT];
+        let ignored = ignored_signals();
+        let wanted = [SIGINT, SIGTERM, SIGHUP, SIGQUIT]
+            .into_iter()
+            .filter(|signal| ignored >> (signal - 1) & 1 == 0);
         let Ok(mut signals) = signal_hook::iterator::Signals::new(wanted) else {
             return;
         };
@@ -1024,7 +1036,9 @@ pub(crate) fn watch_signals() {
                                 .for_each(kill_group);
                         }
                         let sessions = SESSIONS.lock().unwrap_or_else(PoisonError::into_inner);
-                        end_sessions(&sessions);
+                        let ids: Vec<u32> = sessions.iter().copied().collect();
+                        ids.iter().copied().for_each(ask_to_end);
+                        _ = end_sessions(&ids);
                         let companions = COMPANIONS.lock().unwrap_or_else(PoisonError::into_inner);
                         companions.keys().copied().for_each(ask_to_end);
                         let all: Vec<(u32, &Path)> = companions

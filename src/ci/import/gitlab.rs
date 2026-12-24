@@ -611,6 +611,7 @@ impl Reader<'_> {
             let why = (!is_safe)
                 .then(judged)
                 .flatten()
+                .or_else(|| commands::relocks(&step.run, |name| values.contains_key(name)))
                 .or_else(|| {
                     of_the_runner(&step)
                         .or_else(|| script::host_variable(&step))
