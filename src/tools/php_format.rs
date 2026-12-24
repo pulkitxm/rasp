@@ -28,7 +28,7 @@ use super::php::{CONFIG_NAMES, MAGO, OLDEST_PHP, project_version};
 use super::tool_key::Key;
 use crate::child::Stopped;
 
-const CHILD: &str = "RASP_PHP_CHILD";
+pub(crate) const CHILD: &str = "--serve-php-format";
 const STACK: usize = 256 * 1024 * 1024;
 const FILES_AT_ONCE: usize = 128;
 
@@ -36,10 +36,6 @@ const FILES_AT_ONCE: usize = 128;
 enum Progress {
     Started(usize),
     Finished(usize, Result<String, String>),
-}
-
-pub(crate) fn is_child() -> bool {
-    std::env::var_os(CHILD).is_some()
 }
 
 pub(crate) fn serve() -> Result<()> {
@@ -107,7 +103,7 @@ fn attempt(files: &[(&Path, &str)]) -> Result<Attempt> {
         .map(|(path, text)| (path.as_os_str(), *text))
         .collect();
     let ended = crate::child::output(
-        crate::child::rasp()?.env(CHILD, "1"),
+        crate::child::rasp()?.arg(CHILD),
         Some(&serde_json::to_string(&sources)?),
         crate::child::Limits::per_batch(files.len()),
     );
@@ -143,7 +139,8 @@ pub(crate) fn format_all(files: &[(&Path, &str)]) -> Result<Vec<Result<String>>>
     let mut alone: Vec<usize> = Vec::new();
     let mut at_once = FILES_AT_ONCE;
     loop {
-        let batch = match alone.pop() {
+        let again = alone.pop();
+        let batch = match again {
             Some(at) => vec![at],
             None if waiting.is_empty() => break,
             None => waiting.drain(..waiting.len().min(at_once)).collect(),
@@ -153,8 +150,8 @@ pub(crate) fn format_all(files: &[(&Path, &str)]) -> Result<Vec<Result<String>>>
             .filter_map(|at| files.get(*at).copied())
             .collect();
         let mut tried = attempt(&chosen)?;
-        if batch.len() > 1 {
-            at_once = if tried.started.is_empty() {
+        if again.is_none() {
+            at_once = if tried.finished.len() < batch.len() {
                 batch.len().div_ceil(2)
             } else {
                 FILES_AT_ONCE.min(at_once * 2)
@@ -303,13 +300,16 @@ struct Format {
 
 impl Settings {
     fn load(root: &Path, dir: &Path) -> Result<Self> {
-        let layers = match local_config(root).or_else(shared_config) {
-            Some(path) => load_layer(&path, &mut HashSet::new())
+        let config = local_config(root).or_else(shared_config);
+        let layers = match &config {
+            Some(path) => load_layer(path, &mut HashSet::new())
                 .with_context(|| format!("cannot read {}", path.display()))?,
             None => Value::Object(Map::new()),
         };
-        let mut settings: Self = serde_json::from_value(layers)
-            .map_err(|error| anyhow!("invalid mago configuration: {error}"))?;
+        let mut settings: Self = serde_json::from_value(layers).map_err(|error| match &config {
+            Some(path) => anyhow!("invalid mago configuration in {}: {error}", path.display()),
+            None => anyhow!("invalid mago configuration: {error}"),
+        })?;
         if let Ok(version) = std::env::var("MAGO_PHP_VERSION") {
             settings.php_version = version
                 .parse()

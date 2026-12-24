@@ -319,3 +319,13 @@ fn unusual_files_match_what_mago_makes_of_them() {
         );
     }
 }
+
+#[test]
+fn a_broken_config_is_named() {
+    let dir = tempfile::tempdir().unwrap();
+    write(dir.path(), "a.php", "<?php\necho 1;\n");
+    write(dir.path(), "mago.toml", "bogus = 1\n");
+    let run = rasp(dir.path(), &["fmt", "--check"]);
+    assert_eq!(run.status.code(), Some(2), "{}", text(&run));
+    assert!(text(&run).contains("mago.toml"), "{}", text(&run));
+}
