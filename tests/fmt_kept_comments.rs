@@ -96,3 +96,26 @@ fn a_word_changed_in_the_code_is_not_lost_from_a_comment() {
         assert_ne!(after, script);
     }
 }
+
+#[test]
+fn a_here_document_keeps_its_end_mark() {
+    if !official("RASP_PARITY_SHFMT") {
+        return;
+    }
+    let project = tempfile::tempdir().unwrap();
+    std::fs::create_dir_all(project.path().join(".git")).unwrap();
+    let path = project.path().join("a.sh");
+    let source = "cat << -E\nfoo\n-E\necho  done\n";
+    std::fs::write(&path, source).unwrap();
+    let (code, printed) = fmt(project.path());
+    assert_eq!(std::fs::read_to_string(&path).unwrap(), source);
+    assert!(printed.contains("a.sh"), "{printed}");
+    assert_eq!(code, Some(2), "{printed}");
+    let quoted = formatted("a.sh", "cat << '-E'\nfoo\n-E\necho  done\n", "");
+    assert_eq!(quoted, "cat <<'-E'\nfoo\n-E\necho done\n");
+    let stripped = "cat <<-E\n\tfoo\nE\necho  done # <<-\n";
+    assert_eq!(
+        formatted("a.sh", stripped, ""),
+        "cat <<-E\n\tfoo\nE\necho done # <<-\n"
+    );
+}

@@ -381,6 +381,11 @@ fn complete(
     {
         bail!("its formatter would drop the comment with `{word}`, so the file was left as it was");
     }
+    if formatter == Formatter::Shfmt && shell::changes_an_end_mark(text, &output) {
+        bail!(
+            "shfmt would read the end mark of a here-document as another one, quote the mark behind `<<`"
+        );
+    }
     not_emptied(text, output)
 }
 

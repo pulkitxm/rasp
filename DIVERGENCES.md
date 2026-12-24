@@ -2269,6 +2269,14 @@ buf 1.76.0 keeps `\r\n` inside comments and writes `\n` everywhere else. rasp wr
 
 rasp compares the comments before and after the official formatter. When every word of a comment is gone, from the comments and from the whole file, rasp leaves the file as it is and names the comment. A comment that loses only some of its words is not noticed. `minify = true` in `[fmt.shell]` removes comments on purpose, so nothing is compared there.
 
+## Shell: a here-document whose end mark starts with a hyphen stays as written
+
+shfmt 3.15.0 prints `cat << -E` as `cat <<-E`. The shell then looks for the end mark `E` instead of `-E` and reads the rest of the script as text. rasp reports the file and leaves it as it is. With quotes, `cat << '-E'`, the file is formatted.
+
+## Protocol Buffers: a file with an unfinished field stays as written
+
+buf 1.76.0 accepts a field without a number, such as `D =`, and prints it without the `=`. rasp reports the file and leaves it as it is.
+
 ## Markdown: brackets with two spaces do not become a task box
 
 GitHub reads `- [ ] text` as a task and `- [  ] text`, with two spaces, as text. Prettier 3.10.3 prints the second as the first, which adds a box to the page. rasp keeps the two spaces.

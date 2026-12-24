@@ -629,12 +629,27 @@ pub(super) fn rust(before: &str, after: &str) -> Result<bool, String> {
             .replace("::", " ")
             .replace("<>", " ");
         let tokens = lex(&text, &RUST)?;
+        let mut is_import = false;
+        let mut imported = std::collections::BTreeSet::new();
+        let mut tokens: Vec<Token> = tokens;
+        tokens.retain(|token| {
+            is_import |= *token == Token::Code("use".to_owned());
+            let kept = !is_import || matches!(token, Token::Comment(_));
+            if !kept {
+                imported.extend(verbatim(token));
+            }
+            is_import &= *token != Token::Code(";".to_owned());
+            kept
+        });
         let mut units = code(&tokens, |token| {
             without(&[",", "{", "}", ";", "|", "(", ")"], token)
         });
         units.sort_unstable();
         units.retain(|unit| unit != "\"C\"" && unit != "use");
         units.extend(comment_words(&tokens));
+        let marks = [",", "{", "}", ";", "use"];
+        imported.retain(|unit| !marks.contains(&unit.as_str()));
+        units.extend(imported);
         Some(units)
     })
 }
@@ -671,7 +686,8 @@ fn dedented(text: &str) -> String {
 fn with_sorted_imports(text: &str) -> String {
     let text = text.replace("\r\n", "\n");
     let is_import = |line: &&str| line.starts_with("import ");
-    let mut imports: Vec<&str> = text.lines().filter(is_import).collect();
+    let imports: Vec<&str> = text.lines().filter(is_import).collect();
+    let mut imports: Vec<&str> = imports.iter().map(|line| line.trim_end()).collect();
     imports.sort_unstable();
     imports.dedup();
     let rest: Vec<&str> = text.lines().filter(|line| !is_import(line)).collect();
