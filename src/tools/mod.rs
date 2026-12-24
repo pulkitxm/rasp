@@ -31,6 +31,7 @@ pub(crate) mod swift;
 pub(crate) mod terraform;
 mod tidy_sources;
 pub(crate) mod tool_key;
+mod workflow_uses;
 
 pub(crate) use self::cfamily::CppLint;
 pub(crate) use self::golang::GoFormat;
@@ -210,6 +211,9 @@ fn run_tool_with(
         .envs(settings.iter().copied());
     if let Some(dir) = cwd.filter(|dir| !dir.as_os_str().is_empty()) {
         _ = command.current_dir(dir);
+        if cfg!(unix) && dir.is_absolute() {
+            _ = command.env("PWD", dir);
+        }
     }
     crate::child::output(&mut command, stdin, limits)
         .with_context(|| format!("cannot run {}", binary.display()))

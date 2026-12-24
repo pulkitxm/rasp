@@ -10,7 +10,7 @@ use anyhow::{Result, bail};
 use twox_hash::XxHash3_128;
 
 use super::managed::{Archive, Asset, Tool};
-use super::tidy_sources::{Includers, Utf8Views, cleaned, unknown_to_clang, utf16_sources};
+use super::tidy_sources::{Includers, Utf8Views, opened, unknown_to_clang, utf16_sources};
 use super::tool_key::Key;
 use super::{Found, run_bounded, run_tool};
 use crate::cache::{Lookup, ResultCache};
@@ -844,7 +844,7 @@ fn included<'text>(root: &'text Path, stderr: &'text str) -> impl Iterator<Item 
     stderr
         .lines()
         .filter_map(header)
-        .map(|header| crate::engine::relative(root, &cleaned(&root.join(header))))
+        .map(|header| crate::engine::relative(root, &opened(&root.join(header))))
 }
 
 fn header(line: &str) -> Option<String> {
@@ -877,7 +877,7 @@ fn finding(root: &Path, line: &str) -> Option<Found> {
         } else {
             Severity::Warn
         },
-        path: crate::engine::relative(root, &cleaned(&root.join(text(1)))),
+        path: crate::engine::relative(root, &opened(&root.join(text(1)))),
         line,
         column,
         end_line: line,
