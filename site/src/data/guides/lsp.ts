@@ -12,7 +12,7 @@ const guide: CommandGuide = {
             "Findings from `rasp check`, `rasp lint` and `rasp spell` for the open file, on the text in the editor, saved or not.",
             "Formatting of a file or a selection with `rasp fmt`. Code that does not parse is refused with the reason and left as it is.",
             "A quick fix for every finding that has one. Fixes that may change behavior say so in their title.",
-            'Fix all, as the code action `source.fixAll.rasp`. It makes the same edits as `rasp lint --fix` and `rasp check --fix` for the engines that are built in, and applies the safe fixes that shellcheck and other separate programs offered. `source.fixSpelling.rasp` corrects the misspelled words and never runs as part of fix all.',
+            "Fix all, as the code action `source.fixAll.rasp`. It makes the same edits as `rasp lint --fix` and `rasp check --fix` for the engines that are built in, and applies the safe fixes that shellcheck and other separate programs offered. `source.fixSpelling.rasp` corrects the misspelled words and never runs as part of fix all.",
             "New findings for every open file when `rasp.toml`, `ruff.toml`, `.oxlintrc.json` or another tool config is saved in the editor. Editors that watch files for language servers, such as VS Code, also pick up changes made elsewhere. In others, the next edit does.",
           ],
         },

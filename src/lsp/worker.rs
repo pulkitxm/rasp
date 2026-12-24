@@ -254,8 +254,8 @@ mod tests {
         assert_eq!(compare(b"\xef\xbb\xbfa\n", "a\n"), Saved::Same);
         assert_eq!(compare(b"a\r\nb\r\n", "a\nb\n"), Saved::Alike);
         assert_eq!(compare(b"a\nb", "a\nb\n"), Saved::Alike);
-        assert_eq!(compare(b"caf\xe9\n", "caf\u{e9}\n"), Saved::Alike);
-        assert_eq!(compare(b"caf\xe9\n", "coffee\n"), Saved::Foreign);
+        assert_eq!(compare(b"ol\xe9\n", "ol\u{e9}\n"), Saved::Alike);
+        assert_eq!(compare(b"ol\xe9\n", "coffee\n"), Saved::Foreign);
         assert_eq!(compare(b"a\nb\n", "a\nc\n"), Saved::Differs);
         assert_eq!(compare(b"a\nb\n", "a\n\nb\n"), Saved::Differs);
     }

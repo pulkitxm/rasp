@@ -25,9 +25,57 @@ USAGE = """Measure the language server on a folder that holds one project per su
       or when the formatted text differs from what rasp fmt prints.
 """
 
-IN_PROCESS = {".py", ".pyi", ".js", ".mjs", ".cjs", ".jsx", ".ts", ".mts", ".cts", ".tsx", ".vue", ".svelte", ".astro", ".sql"}
-OTHERS = {".go", ".rs", ".rb", ".java", ".kt", ".css", ".scss", ".less", ".html", ".md", ".json", ".toml", ".yml", ".yaml", ".php", ".sh", ".swift", ".dart", ".c", ".h", ".cpp", ".graphql"}
-SKIPPED = {".git", "node_modules", "dist", "build", "vendor", "out", "target", "coverage", "third_party"}
+IN_PROCESS = {
+    ".py",
+    ".pyi",
+    ".js",
+    ".mjs",
+    ".cjs",
+    ".jsx",
+    ".ts",
+    ".mts",
+    ".cts",
+    ".tsx",
+    ".vue",
+    ".svelte",
+    ".astro",
+    ".sql",
+}
+OTHERS = {
+    ".go",
+    ".rs",
+    ".rb",
+    ".java",
+    ".kt",
+    ".css",
+    ".scss",
+    ".less",
+    ".html",
+    ".md",
+    ".json",
+    ".toml",
+    ".yml",
+    ".yaml",
+    ".php",
+    ".sh",
+    ".swift",
+    ".dart",
+    ".c",
+    ".h",
+    ".cpp",
+    ".graphql",
+}
+SKIPPED = {
+    ".git",
+    "node_modules",
+    "dist",
+    "build",
+    "vendor",
+    "out",
+    "target",
+    "coverage",
+    "third_party",
+}
 PATIENCE = 60
 
 
@@ -94,13 +142,20 @@ class Server:
         return self.wait(lambda m: m.get("id") == number and "method" not in m)[1]
 
     def open(self, path, text):
-        item = {"uri": path.as_uri(), "languageId": path.suffix[1:], "version": 1, "text": text}
+        item = {
+            "uri": path.as_uri(),
+            "languageId": path.suffix[1:],
+            "version": 1,
+            "text": text,
+        }
         self.tell("textDocument/didOpen", {"textDocument": item})
 
     def published(self, version):
         at, message = self.wait(
-            lambda m: m.get("method") == "textDocument/publishDiagnostics"
-            and m["params"].get("version") == version
+            lambda m: (
+                m.get("method") == "textDocument/publishDiagnostics"
+                and m["params"].get("version") == version
+            )
         )
         return at, message["params"]["diagnostics"]
 
@@ -166,11 +221,21 @@ def latency(args):
         worst = warm[int(len(warm) * 0.95)]
         slow |= statistics.median(warm) > 0.1
         rows.append(
-            (project.name, path.suffix[1:], count, statistics.median(cold), statistics.median(warm), worst)
+            (
+                project.name,
+                path.suffix[1:],
+                count,
+                statistics.median(cold),
+                statistics.median(warm),
+                worst,
+            )
         )
-        print("{:18} {:5} {:5} lines  cold {:6.1f} ms  warm {:6.1f} ms  p95 {:6.1f} ms".format(
-            *rows[-1][:3], *(1000 * value for value in rows[-1][3:])
-        ), flush=True)
+        print(
+            "{:18} {:5} {:5} lines  cold {:6.1f} ms  warm {:6.1f} ms  p95 {:6.1f} ms".format(
+                *rows[-1][:3], *(1000 * value for value in rows[-1][3:])
+            ),
+            flush=True,
+        )
     return int(slow)
 
 
@@ -196,14 +261,24 @@ def compared(args, project, server, path, text):
     server.open(path, text)
     published = server.published(1)[1]
     found = sorted(
-        (item["code"], item["range"]["start"]["line"] + 1, item["range"]["start"]["character"] + 1, item["message"])
+        (
+            item["code"],
+            item["range"]["start"]["line"] + 1,
+            item["range"]["start"]["character"] + 1,
+            item["message"],
+        )
         for item in published
         if item["code"] != "rasp/unchecked"
     )
-    unchecked = [item["message"] for item in published if item["code"] == "rasp/unchecked"]
+    unchecked = [
+        item["message"] for item in published if item["code"] == "rasp/unchecked"
+    ]
     answer = server.ask(
         "textDocument/formatting",
-        {"textDocument": {"uri": path.as_uri()}, "options": {"tabSize": 2, "insertSpaces": True}},
+        {
+            "textDocument": {"uri": path.as_uri()},
+            "options": {"tabSize": 2, "insertSpaces": True},
+        },
     )
     server.close(path)
     commands = ["check", "spell"] + (["lint"] if path.suffix in IN_PROCESS else [])
@@ -212,7 +287,9 @@ def compared(args, project, server, path, text):
     incomplete = any(incomplete for _, incomplete in reports)
     problems = []
     if found != expected:
-        problems.append(f"findings differ: only server {sorted(set(found) - set(expected))[:3]}, only command line {sorted(set(expected) - set(found))[:3]}")
+        problems.append(
+            f"findings differ: only server {sorted(set(found) - set(expected))[:3]}, only command line {sorted(set(expected) - set(found))[:3]}"
+        )
     if path.suffix in IN_PROCESS and bool(unchecked) != incomplete:
         problems.append(f"unchecked: server {unchecked}, command line {incomplete}")
     formatted = subprocess.run(
@@ -224,8 +301,14 @@ def compared(args, project, server, path, text):
     )
     refused = "error" in answer
     if refused != (formatted.returncode != 0):
-        problems.append(f"formatting refused: server {refused}, command line {formatted.returncode}")
-    elif not refused and applied(text, answer["result"]).removeprefix("\ufeff") != formatted.stdout.decode():
+        problems.append(
+            f"formatting refused: server {refused}, command line {formatted.returncode}"
+        )
+    elif (
+        not refused
+        and applied(text, answer["result"]).removeprefix("\ufeff")
+        != formatted.stdout.decode()
+    ):
         problems.append("formatted text differs")
     return len(found), problems
 
@@ -247,7 +330,10 @@ def applied(text, edits):
         return starts[position["line"]] + position["character"]
 
     placed = sorted(
-        ((offset(e["range"]["start"]), offset(e["range"]["end"]), e["newText"]) for e in edits),
+        (
+            (offset(e["range"]["start"]), offset(e["range"]["end"]), e["newText"])
+            for e in edits
+        ),
         reverse=True,
     )
     for start, end, new in placed:
@@ -260,7 +346,11 @@ def compare(args):
 
     def one(project):
         paths = [path for path in files_of(project) if path.stat().st_size < 400_000]
-        paths.sort(key=lambda path: hashlib.sha256(str(path.relative_to(project)).encode()).digest())
+        paths.sort(
+            key=lambda path: hashlib.sha256(
+                str(path.relative_to(project)).encode()
+            ).digest()
+        )
         lines = []
         server = Server(args.rasp, project)
         files = findings = 0
@@ -281,7 +371,10 @@ def compare(args):
             totals["files"] += files
             totals["findings"] += findings
             totals["problems"] += len(lines)
-            print(f"{name}: {files} files, {findings} findings, {len(lines)} differences", flush=True)
+            print(
+                f"{name}: {files} files, {findings} findings, {len(lines)} differences",
+                flush=True,
+            )
             for line in lines:
                 print(f"  {line}")
     print(json.dumps(totals))
@@ -298,7 +391,9 @@ def main():
     for name, run in {"latency": latency, "compare": compare}.items():
         command = commands.add_parser(name)
         command.add_argument("projects")
-        command.add_argument("--rasp", required=True, type=lambda path: str(Path(path).resolve()))
+        command.add_argument(
+            "--rasp", required=True, type=lambda path: str(Path(path).resolve())
+        )
         command.set_defaults(run=run)
         if name == "latency":
             command.add_argument("--edits", type=int, default=30)

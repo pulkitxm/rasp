@@ -627,8 +627,8 @@ fn an_outside_tool_runs_when_only_line_endings_or_encoding_differ() {
         (b"#!/bin/sh\r\necho $1\r\n", "#!/bin/sh\necho $1\n"),
         (b"#!/bin/sh\necho $1", "#!/bin/sh\necho $1\n"),
         (
-            b"#!/bin/sh\necho $1 # caf\xe9\n",
-            "#!/bin/sh\necho $1 # caf\u{e9}\n",
+            b"#!/bin/sh\necho $1 # ol\xe9\n",
+            "#!/bin/sh\necho $1 # ol\u{e9}\n",
         ),
     ];
     for (disk, text) in cases {

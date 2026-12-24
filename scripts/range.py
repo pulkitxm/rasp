@@ -24,7 +24,12 @@ ENDINGS = {
 def rasp(binary, path, text, *extra):
     command = [binary, "fmt", "--stdin-filepath", str(path), *extra]
     run = subprocess.run(
-        command, input=text, capture_output=True, timeout=60, cwd=path.parent, check=False
+        command,
+        input=text,
+        capture_output=True,
+        timeout=60,
+        cwd=path.parent,
+        check=False,
     )
     return run.returncode, run.stdout
 
@@ -49,7 +54,9 @@ def judge(binary, path, seed):
         return "DAMAGED", path, chosen
     old, new = text.split(b"\n"), part.split(b"\n")
     after = len(old) - last
-    is_alone = old[: first - 1] == new[: first - 1] and (after <= 0 or old[-after:] == new[-after:])
+    is_alone = old[: first - 1] == new[: first - 1] and (
+        after <= 0 or old[-after:] == new[-after:]
+    )
     return ("formatted" if is_alone else "formatted with its block"), path, chosen
 
 
@@ -58,18 +65,28 @@ def main():
         description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
     )
     parser.add_argument("projects", type=Path)
-    parser.add_argument("--rasp", required=True, type=lambda path: str(Path(path).resolve()))
+    parser.add_argument(
+        "--rasp", required=True, type=lambda path: str(Path(path).resolve())
+    )
     parser.add_argument("--files", type=int, default=400)
     parser.add_argument("--seed", type=int, default=1)
     parser.add_argument("--jobs", type=int, default=3)
     options = parser.parse_args()
     groups = collections.defaultdict(list)
     for path in sorted(options.projects.rglob("*")):
-        if path.suffix in ENDINGS and path.is_file() and 0 < path.stat().st_size < 200_000:
+        if (
+            path.suffix in ENDINGS
+            and path.is_file()
+            and 0 < path.stat().st_size < 200_000
+        ):
             groups[path.suffix].append(path)
     pick = random.Random(options.seed)
     each = max(1, options.files // max(1, len(groups)))
-    files = [path for group in groups.values() for path in pick.sample(group, min(each, len(group)))]
+    files = [
+        path
+        for group in groups.values()
+        for path in pick.sample(group, min(each, len(group)))
+    ]
     counts = collections.defaultdict(collections.Counter)
     with concurrent.futures.ThreadPoolExecutor(options.jobs) as pool:
         jobs = pool.map(lambda path: judge(options.rasp, path, options.seed), files)
