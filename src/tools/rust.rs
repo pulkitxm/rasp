@@ -913,7 +913,7 @@ pub(crate) fn fix(root: &Path, files: &[PathBuf], online: bool) -> Fixed {
         }
         let known = offered.broken.clone();
         for _ in 0..FIX_PASSES {
-            let applied = apply(root, &workspace, &wanted, offered);
+            let applied = apply(root, &workspace, &wanted, &offered);
             left.extend(applied.left);
             wanted.retain(|path| !left.contains_key(path));
             let mut edits = applied.done;
@@ -999,7 +999,7 @@ fn culprits(edits: &Edits, broken: &BTreeSet<(String, String)>) -> Vec<String> {
     of(&|_, _| true)
 }
 
-fn apply(root: &Path, workspace: &Path, wanted: &BTreeSet<String>, fixes: Fixes) -> Applied {
+fn apply(root: &Path, workspace: &Path, wanted: &BTreeSet<String>, fixes: &Fixes) -> Applied {
     let mut by_file: BTreeMap<String, (String, Vec<rustfix::Suggestion>)> = BTreeMap::new();
     for (package, suggestion) in &fixes.suggestions {
         if !fixes.is_checked(package) || fixes.broken.iter().any(|(at, _)| at == package) {
