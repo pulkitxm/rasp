@@ -173,7 +173,7 @@ fn lint_one(root: &Path, rel: &str, shellcheck: Option<&Path>) -> Result<Vec<Fou
     let text = crate::engine::read_text(root.join(rel)).unwrap_or_default();
     Ok(findings
         .into_iter()
-        .map(|finding| at_first_use(&text, finding))
+        .map(|finding| at_first_use(&text, by_its_own_rule(finding)))
         .map(|finding| Found {
             rule: format!("actionlint/{}", finding.kind),
             severity: Severity::Error,
@@ -205,6 +205,23 @@ fn is_about_one_use(message: &str) -> bool {
     message.starts_with("missing input ")
         || message.contains("\" is not defined in ")
         || message.contains("\" is required by ")
+}
+
+fn by_its_own_rule(finding: Finding) -> Finding {
+    let message = finding.message.as_str();
+    let kind = if message.starts_with("could not read reusable workflow file for ")
+        || message.starts_with("error while parsing reusable workflow ")
+    {
+        "workflow-call"
+    } else if message.starts_with("could not parse action metadata in ") {
+        "action"
+    } else {
+        return finding;
+    };
+    Finding {
+        kind: kind.to_owned(),
+        ..finding
+    }
 }
 
 fn at_first_use(text: &str, finding: Finding) -> Finding {
