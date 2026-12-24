@@ -22,6 +22,7 @@ use crate::{
 use super::{
     ast::{Align, Kind, Node},
     chars::trim_end,
+    markers::lines,
     path::Path,
     phrasing::{Phrasing, Piece, print_label, print_title, print_url},
     preprocess::{item_marker, slice},
@@ -168,28 +169,18 @@ pub fn write_root(root: &Node, f: &mut Fmt<'_, '_>) {
     }
 }
 
-pub fn keeps_its_line(line: &str, is_first: bool) -> bool {
-    line.starts_with(":::")
-        || (is_first
-            && line
-                .strip_prefix("[!")
-                .is_some_and(|word| word.starts_with(|c: char| c.is_ascii_alphabetic())))
-}
-
 fn holds_markers(source: &str, paragraph: &Node) -> bool {
-    slice(source, paragraph.position).is_ok_and(|raw| {
-        raw.lines().enumerate().any(|(index, line)| {
-            keeps_its_line(line.trim_start_matches([' ', '\t', '>']), index == 0)
-        })
-    })
+    slice(source, paragraph.position).is_ok_and(|raw| lines(raw).any(|line| line.marker.is_some()))
 }
 
 fn phrasing(path: &Path<'_>, f: &Fmt<'_, '_>) -> Vec<Piece> {
     let mut options = *f.options();
-    if path.node.kind == Kind::Paragraph && holds_markers(source(f), path.node) {
+    let keeps_lines = path.node.kind == Kind::Paragraph && holds_markers(source(f), path.node);
+    if keeps_lines {
         options.prose_wrap = ProseWrap::Preserve;
     }
-    let mut phrasing = Phrasing { source: source(f), options, pieces: Vec::new(), failure: None };
+    let mut phrasing =
+        Phrasing { source: source(f), options, keeps_lines, pieces: Vec::new(), failure: None };
     phrasing.children(path);
     if let Some(reason) = phrasing.failure {
         f.context().fail(reason);

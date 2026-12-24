@@ -317,7 +317,7 @@ const guide: CommandGuide = {
           },
         },
         "A file that is not UTF-8 text, such as a README saved as UTF-16, is left untouched with one line like `warning: README.md could not be read as UTF-8 text, so it was left unformatted`, and does not change the exit code.",
-        "`.mdx` files are formatted as Prettier formats them, unless that would change what MDX reads. Then the JSX blocks that cause it stay as written, or the whole file is left untouched with one line like `page.mdx cannot be formatted safely (formatting it would change what MDX reads), so it was left unformatted`. `--check` reports such a file as not checked and fails. A paragraph with a `:::note` line or a `> [!NOTE]` alert keeps its line breaks at any `proseWrap`, and an id at the end of a heading, as in `## Usage {#usage}`, is read as text, as Docusaurus does.",
+        "`.mdx` files are formatted as Prettier formats them, unless that would change what MDX reads. Then the JSX blocks that cause it stay as written, or the whole file is left untouched with one line like `page.mdx cannot be formatted safely (formatting it would change what MDX reads), so it was left unformatted`. `--check` reports such a file as not checked and fails. A paragraph with a `:::note` line or a `> [!NOTE]` alert keeps its line breaks at any `proseWrap`. A blank line between a list or a quote and a `:::` line below it keeps the two apart: without it the file is left untouched when formatting would join them. An id at the end of a heading, as in `## Usage {#usage}`, is read as text, as Docusaurus does.",
       ],
     },
     {

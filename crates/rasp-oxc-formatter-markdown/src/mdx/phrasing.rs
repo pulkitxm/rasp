@@ -29,6 +29,7 @@ pub struct Phrasing<'s> {
     pub source: &'s str,
     pub options: MarkdownFormatOptions,
     pub pieces: Vec<Piece>,
+    pub keeps_lines: bool,
     pub failure: Option<&'static str>,
 }
 
@@ -387,15 +388,17 @@ impl Phrasing<'_> {
         }
         let Some(next) = path.next() else { return false };
         let word = word_value(Some(next));
-        let keeps_newline = self.options.prose_wrap == ProseWrap::Preserve && value == "\n";
-        if !opens_block(word) || (keeps_newline && word.starts_with(":::")) {
+        if !opens_block(word) || (self.keeps_lines && value == "\n") {
             return false;
         }
         let after = path.sibling(2).map(|node| &node.kind);
         if matches!(after, Some(Kind::Whitespace(""))) {
             return false;
         }
-        !(keeps_newline && word == "-" && matches!(after, None | Some(Kind::Whitespace("\n"))))
+        !(self.options.prose_wrap == ProseWrap::Preserve
+            && value == "\n"
+            && word == "-"
+            && matches!(after, None | Some(Kind::Whitespace("\n"))))
     }
 
     fn word(&mut self, path: &Path<'_>, value: &str) {

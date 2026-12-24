@@ -634,12 +634,59 @@ fn admonitions_and_alerts_keep_their_lines_at_any_wrap() {
 }
 
 #[test]
-fn the_end_of_an_admonition_stays_outside_of_a_quote_and_a_deep_list() {
+fn an_admonition_that_would_move_or_break_leaves_the_file_alone() {
     for text in [
         "*  x\n\n:::note\n> a\n:::\n",
-        "*  x\n\n:::note\n\n1. a\n   - b\n:::\n",
+        "*  x\n\n:::note\n\nHello\n\n:::\n---\n",
+        "*  x\n\n:::note\n---\nHello\n:::\n",
+        "- one\n- two\n:::note\nHello.\n:::\n",
+        "1. a\n   - b\n   :::note\n   c\n   :::\n",
+        "[^1]: a\n:::note\nb\n:::\n",
+        "- :::note\n  a\n:::\n",
+        "- :::note\n  a\nb\n  :::\n",
+        "> :::note\n> a\nb\n> :::\n",
+        "*  x\n\n:::note\n\n| a | b |\n|--|--|\n| 1 | 2 |\n:::\n",
     ] {
         assert_kept(text, "change what MDX reads");
+    }
+}
+
+#[test]
+fn an_admonition_that_stays_in_its_block_is_formatted() {
+    for (config, text, expected) in [
+        (
+            "{\"tabWidth\":4}",
+            "1. Step\n\n   :::note\n   Hello\n   :::\n",
+            "1. Step\n\n    :::note\n    Hello\n    :::\n",
+        ),
+        (
+            "{}",
+            "9. a\n9. b\n\n   :::note\n   hi\n   :::\n",
+            "9. a\n10. b\n\n    :::note\n    hi\n    :::\n",
+        ),
+        (
+            "{}",
+            ">>:::note\n>>a\n>>:::\n",
+            "> > :::note\n> > a\n> > :::\n",
+        ),
+        (
+            "{}",
+            ":::note\n\n1. a\n   - b\n:::\n",
+            ":::note\n\n1. a\n   - b\n     :::\n",
+        ),
+        (
+            "{}",
+            ":::note See [a](  b ) *c*\nd\n:::\n",
+            ":::note See [a](b) _c_\nd\n:::\n",
+        ),
+        (
+            "{\"proseWrap\":\"never\"}",
+            ":::note\n2. a\n+ b\n:::\n",
+            ":::note\n2. a\n\n- b\n  :::\n",
+        ),
+        ("{\"proseWrap\":\"never\"}", "[!a](b)\nc\n", "[!a](b) c\n"),
+    ] {
+        assert_eq!(formatted_with(config, text), expected);
     }
 }
 
@@ -648,6 +695,10 @@ fn a_heading_id_of_docusaurus_is_read_as_text() {
     assert_eq!(
         formatted("#   Install   {#install}\n\n##  \\{#a}\n\n*  b\n"),
         "# Install {#install}\n\n## \\{#a}\n\n- b\n"
+    );
+    assert_eq!(
+        formatted("*  b\n\n```scss\n#main {#{$prop}: red}\n```\n"),
+        "- b\n\n```scss\n#main {\n  #{$prop}: red;\n}\n```\n"
     );
     assert_kept("Text {#install}\n", "MDX cannot read it");
 }
