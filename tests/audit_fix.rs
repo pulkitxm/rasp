@@ -1660,7 +1660,15 @@ fn tags_that_a_script_finds_by_place_need_a_yes() {
         let page = page.replace("</body>", &format!("<script>{script}</script></body>"));
         let dir = project(&[("site/index.html", &page)]);
         track(dir.path());
-        let output = proposed(&dir, "site");
+        let arguments = [
+            "site",
+            "--static-only",
+            "--fix",
+            "--dry-run",
+            "--output-format",
+            "json",
+        ];
+        let output = rasp(dir.path(), &arguments, &[]);
         let reason = left(&output, rule);
         assert_eq!(reason.contains("by its place"), held, "{script}: {reason}");
     }
