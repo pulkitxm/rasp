@@ -62,7 +62,18 @@ export DATA="$RASP_ROOT/data dir"
 echo "ROUND=2" >> "$GITHUB_ENV"
 cargo test
 )
-while IFS= read -r line; do export "$line"; done < "$GITHUB_ENV"
+while IFS= read -r line; do
+  case "${line%%=*}" in
+    '') ;;
+    *'<<'*)
+      name=${line%%<<*} mark=${line#*<<} value=
+      while IFS= read -r line && [ "$line" != "$mark" ]; do value="$value$line
+"; done
+      export "$name=${value%?}"
+      ;;
+    *) export "$line" ;;
+  esac
+done < "$GITHUB_ENV"
 : > "$GITHUB_ENV"
 echo '== Second round'
 set +e
@@ -99,7 +110,18 @@ export DATA="$RASP_ROOT/data dir"
 echo "ROUND=2" >> "$GITHUB_ENV"
 cargo test
 )
-while IFS= read -r line; do export "$line"; done < "$GITHUB_ENV"
+while IFS= read -r line; do
+  case "${line%%=*}" in
+    '') ;;
+    *'<<'*)
+      name=${line%%<<*} mark=${line#*<<} value=
+      while IFS= read -r line && [ "$line" != "$mark" ]; do value="$value$line
+"; done
+      export "$name=${value%?}"
+      ;;
+    *) export "$line" ;;
+  esac
+done < "$GITHUB_ENV"
 : > "$GITHUB_ENV"
 echo '== Second round'
 set +e
@@ -136,7 +158,18 @@ export DATA="$RASP_ROOT/data dir"
 echo "ROUND=2" >> "$GITHUB_ENV"
 cargo test --all-features
 )
-while IFS= read -r line; do export "$line"; done < "$GITHUB_ENV"
+while IFS= read -r line; do
+  case "${line%%=*}" in
+    '') ;;
+    *'<<'*)
+      name=${line%%<<*} mark=${line#*<<} value=
+      while IFS= read -r line && [ "$line" != "$mark" ]; do value="$value$line
+"; done
+      export "$name=${value%?}"
+      ;;
+    *) export "$line" ;;
+  esac
+done < "$GITHUB_ENV"
 : > "$GITHUB_ENV"
 echo '== Second round'
 set +e

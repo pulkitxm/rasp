@@ -46,6 +46,7 @@ pub(super) struct Step {
     pub(super) env: BTreeMap<String, String>,
     pub(super) lang: Lang,
     pub(super) may_fail: bool,
+    pub(super) is_loose: bool,
     pub(super) only_on: Option<(System, bool)>,
 }
 
@@ -73,6 +74,7 @@ impl Step {
             && self.env.is_empty()
             && self.lang == Lang::Shell
             && !self.may_fail
+            && !self.is_loose
             && self.only_on.is_none()
     }
 
@@ -102,7 +104,6 @@ const PROVIDED: &[(&str, &str)] = &[
     ("RUNNER_OS", "\"$(uname -s | sed s/Darwin/macOS/)\""),
     ("GITHUB_STEP_SUMMARY", "/dev/null"),
     ("GITHUB_OUTPUT", "/dev/null"),
-    ("GITHUB_PATH", "/dev/null"),
 ];
 
 const HOST_ONLY: &[&str] = &["GITHUB_", "RUNNER_", "ACTIONS_", "CI_"];
@@ -118,7 +119,8 @@ pub(super) fn host_variable(step: &Step) -> Option<String> {
                 .chars()
                 .take_while(|c| c.is_ascii_alphanumeric() || *c == '_')
                 .collect();
-            let is_known = name == "GITHUB_ENV" || PROVIDED.iter().any(|(known, _)| *known == name);
+            let is_known = matches!(name.as_str(), "GITHUB_ENV" | "GITHUB_PATH")
+                || PROVIDED.iter().any(|(known, _)| *known == name);
             let is_host = HOST_ONLY.iter().any(|prefix| name.starts_with(prefix));
             if is_host && !is_known && !step.env.contains_key(&name) && !assigns(&step.run, &name) {
                 return Some(name);
@@ -172,6 +174,12 @@ done < "$GITHUB_ENV"
 : > "$GITHUB_ENV"
 "#;
 
+const READS_PATH: &str = r#"while IFS= read -r line; do
+  [ -z "$line" ] || export PATH="$line:$PATH"
+done < "$GITHUB_PATH"
+: > "$GITHUB_PATH"
+"#;
+
 fn block(step: &Step) -> String {
     let mut text = String::new();
     if let Some((system, wanted)) = step.only_on {
@@ -184,6 +192,9 @@ fn block(step: &Step) -> String {
     text.push_str("(\n");
     if step.may_fail {
         text.push_str("set -e\n");
+    }
+    if step.is_loose {
+        text.push_str("set +e\n");
     }
     if step.lang == Lang::Bash {
         text.push_str("set -o pipefail\n");
@@ -200,6 +211,9 @@ fn block(step: &Step) -> String {
     }
     if step.run.contains("GITHUB_ENV") {
         text.push_str(READS_ENV);
+    }
+    if step.run.contains("GITHUB_PATH") {
+        text.push_str(READS_PATH);
     }
     if step.only_on.is_some() {
         text.push_str("fi\n");
@@ -273,10 +287,16 @@ fn prelude(steps: &[Step]) -> String {
             _ = writeln!(text, "export {name}={value}");
         }
     }
-    if steps.iter().any(|step| step.uses("GITHUB_ENV")) {
-        text.push_str(
-            "GITHUB_ENV=$(mktemp)\nexport GITHUB_ENV\ntrap 'rm -f \"$GITHUB_ENV\"' EXIT\n",
-        );
+    let files: Vec<&str> = ["GITHUB_ENV", "GITHUB_PATH"]
+        .into_iter()
+        .filter(|name| steps.iter().any(|step| step.uses(name)))
+        .collect();
+    for name in &files {
+        _ = writeln!(text, "{name}=$(mktemp)\nexport {name}");
+    }
+    if !files.is_empty() {
+        let shown: Vec<String> = files.iter().map(|name| format!("\"${name}\"")).collect();
+        _ = writeln!(text, "trap 'rm -f {}' EXIT", shown.join(" "));
     }
     text
 }

@@ -68,7 +68,7 @@ fn repo() -> tempfile::TempDir {
     dir
 }
 
-const CONFIG: &str = "[tasks.unit]\nrun = \"echo ran >> ran.log && cat data.txt\"\nsource = \".github/workflows/ci.yml#tests\"\n\n[tasks.docs]\nrun = \"echo docs\"\n\n[pipelines.ci]\ntasks = [\"unit\", \"docs\"]\nfail_fast = false\n";
+const CONFIG: &str = "[tasks.unit]\nrun = \"echo ran >> ran.log && cat data.txt\"\nsource = \".github/workflows/ci.yml#tests\"\ncache = true\n\n[tasks.docs]\nrun = \"echo docs\"\ncache = true\n\n[pipelines.ci]\ntasks = [\"unit\", \"docs\"]\nfail_fast = false\n";
 
 fn shop() -> tempfile::TempDir {
     let dir = repo();
@@ -127,7 +127,7 @@ fn the_same_files_are_not_run_twice_even_across_a_commit() {
     drop(exits(root, &["ci"], 0));
     assert_eq!(runs(root), 1, "first run");
     let out = exits(root, &["ci"], 0);
-    assert!(out.contains("passed for exactly these files"), "{out}");
+    assert!(out.contains("(2 cached)"), "{out}");
     drop(git(root, &["add", "-A"]));
     drop(git(root, &["commit", "-qm", "menu"]));
     drop(exits(root, &["ci"], 0));
@@ -339,8 +339,6 @@ fn findings_are_shown_on_every_run() {
         assert!(shown.contains("no-debugger"), "{shown}");
         assert!(read(root, "out.json").contains("no-debugger"), "the report");
     }
-    let shown = exits(root, &["ci"], 0);
-    assert!(!shown.contains("nothing to run"), "{shown}");
 }
 
 #[test]
@@ -362,14 +360,8 @@ fn a_failure_takes_back_every_earlier_pass_of_the_same_files() {
         drop(exits(root, &["ci", "--force"], 0));
         write(root, "broken", "");
         drop(exits(root, args, 1));
-        let shown = rasp(root, &["ci"]);
-        assert!(
-            !text(&shown.stdout).contains("nothing to run"),
-            "{args:?}: {}",
-            text(&shown.stdout)
-        );
+        drop(exits(root, &["ci"], 1));
     }
-    drop(exits(root, &["ci"], 1));
 }
 
 #[test]
@@ -384,7 +376,7 @@ fn one_job_never_speaks_for_the_pipeline() {
     );
     drop(exits(root, &["ci", "--job", "good"], 0));
     let shown = exits(root, &["ci", "--job", "good"], 0);
-    assert!(shown.contains("task good passed for exactly"), "{shown}");
+    assert!(shown.contains("task good: 1 passed (1 cached)"), "{shown}");
     assert!(!shown.contains("pipeline"), "{shown}");
     drop(exits(root, &["ci"], 1));
 }
@@ -407,16 +399,11 @@ fn changes_inside_a_nested_repository_are_seen() {
     );
     drop(exits(root, &["ci"], 0));
     write(root, "sub/a.txt", "evil\n");
-    let shown = rasp(root, &["ci"]);
-    assert!(
-        !text(&shown.stdout).contains("nothing to run"),
-        "{}",
-        text(&shown.stdout)
-    );
+    drop(exits(root, &["ci"], 1));
 }
 
 #[test]
-fn a_changed_variable_or_base_is_another_run() {
+fn a_changed_variable_is_another_run() {
     let dir = shop();
     let root = dir.path();
     write(
@@ -427,15 +414,61 @@ fn a_changed_variable_or_base_is_another_run() {
     drop(git(root, &["add", "."]));
     drop(git(root, &["commit", "-q", "--allow-empty", "-m", "one"]));
     let is_known = |args: &[&str], mode: &str| {
-        text(&rasp_env(root, args, &[("MODE", mode)]).stdout).contains("nothing to run")
+        text(&rasp_env(root, args, &[("MODE", mode)]).stdout).contains("(1 cached)")
     };
     assert!(!is_known(&["ci"], "a"), "the first run");
     assert!(is_known(&["ci"], "a"), "the same run");
     assert!(!is_known(&["ci"], "b"), "another value");
-    assert!(!is_known(&["ci", "--affected"], "c"), "a first base");
-    assert!(is_known(&["ci", "--affected"], "c"), "the same base");
-    drop(git(root, &["commit", "-q", "--allow-empty", "-m", "two"]));
-    assert!(!is_known(&["ci", "--affected"], "c"), "another base");
+    assert!(!is_known(&["ci", "--affected"], "c"), "a third value");
+    assert!(is_known(&["ci", "--affected"], "c"), "the same value");
+}
+
+#[test]
+fn a_whole_pass_counts_for_the_changed_files_too() {
+    let dir = shop();
+    let root = dir.path();
+    drop(exits(root, &["ci"], 0));
+    let shown = exits(root, &["ci", "--affected"], 0);
+    assert!(shown.contains("(2 cached)"), "{shown}");
+    assert_eq!(runs(root), 1, "one run");
+}
+
+#[cfg(unix)]
+#[test]
+fn a_reader_that_goes_away_does_not_hide_a_failure() {
+    use std::process::Stdio;
+    let dir = shop();
+    let root = dir.path();
+    write(
+        root,
+        "rasp.toml",
+        "[tasks.unit]\nrun = \"sleep 1; seq 1 90000; exit 1\"\n\n[pipelines.ci]\ntasks = [\"unit\"]\n",
+    );
+    let mut child = Command::new(env!("CARGO_BIN_EXE_rasp"))
+        .arg("ci")
+        .current_dir(root)
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
+        .unwrap();
+    drop(child.stdout.take());
+    assert_eq!(child.wait().unwrap().code(), Some(1), "the task failed");
+}
+
+#[cfg(unix)]
+#[test]
+fn a_process_left_in_the_background_does_not_hold_the_run() {
+    let dir = shop();
+    let root = dir.path();
+    write(
+        root,
+        "rasp.toml",
+        "[tasks.unit]\nrun = \"sleep 40 & echo ready\"\n\n[pipelines.ci]\ntasks = [\"unit\"]\n",
+    );
+    let started = std::time::Instant::now();
+    let shown = exits(root, &["ci", "--verbose"], 0);
+    assert!(started.elapsed().as_secs() < 30, "it waited: {shown}");
+    assert!(shown.contains("still running"), "{shown}");
 }
 
 #[test]

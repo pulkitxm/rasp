@@ -1,3 +1,5 @@
+use std::collections::BTreeMap;
+
 use super::script::{Lang, Step};
 use super::shell::{commands, program};
 
@@ -6,6 +8,7 @@ pub(super) struct Install {
     pub(super) command: String,
     pub(super) dir: Option<String>,
     pub(super) family: &'static str,
+    pub(super) env: BTreeMap<String, String>,
 }
 
 const MANAGERS: &[(&str, &[&str], &str)] = &[
@@ -64,7 +67,37 @@ pub(super) fn install(line: &str) -> Option<Install> {
         command: line.to_owned(),
         dir: None,
         family,
+        env: BTreeMap::new(),
     })
+}
+
+const READ_BY_INSTALLS: &[&str] = &[
+    "NODE_ENV",
+    "NPM_",
+    "npm_",
+    "PNPM_",
+    "YARN_",
+    "BUN_",
+    "PIP_",
+    "UV_",
+    "POETRY_",
+    "PUPPETEER_",
+    "PLAYWRIGHT_",
+    "CYPRESS_",
+    "ELECTRON_",
+    "HUSKY",
+    "BUNDLE_",
+    "COMPOSER_",
+    "GOFLAGS",
+    "GOPRIVATE",
+    "CARGO_",
+];
+
+pub(super) fn settings(env: &BTreeMap<String, String>) -> BTreeMap<String, String> {
+    env.iter()
+        .filter(|(name, _)| READ_BY_INSTALLS.iter().any(|known| name.starts_with(known)))
+        .map(|(name, value)| (name.clone(), value.clone()))
+        .collect()
 }
 
 pub(super) fn split_installs(step: Step) -> (Vec<Install>, Option<Step>) {

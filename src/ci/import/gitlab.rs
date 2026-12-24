@@ -117,6 +117,7 @@ fn include(root: &Path, config: &mut Yaml, found: &mut Found, depth: usize) -> R
         Some(item) => vec![item.clone()],
         None => return Ok(()),
     };
+    let mut base = Yaml::Mapping(Mapping::new());
     for item in listed {
         let local = yaml::scalar(&item)
             .filter(|path| !path.contains("://"))
@@ -139,9 +140,10 @@ fn include(root: &Path, config: &mut Yaml, found: &mut Found, depth: usize) -> R
         };
         let mut other = yaml::parse(&text, &file)?;
         include(root, &mut other, found, depth + 1)?;
-        merge(&mut other, config);
-        *config = other;
+        merge(&mut base, &other);
     }
+    merge(&mut base, config);
+    *config = base;
     Ok(())
 }
 
@@ -181,7 +183,10 @@ fn refused(name: &str, job: &Yaml) -> Option<String> {
         Some("delayed") => return Some("runs only after a delay".to_owned()),
         _ => {}
     }
-    rules(job).or_else(|| only(job))
+    if yaml::text(job, "stage").is_some_and(|stage| risk::is_release(&stage)) {
+        return Some("publishes or deploys, going by its stage".to_owned());
+    }
+    rules(job).or_else(|| only(job)).or_else(|| except(job))
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -255,6 +260,25 @@ fn only(job: &Yaml) -> Option<String> {
         .then(|| format!("runs only on {}", refs.join(", ")))
 }
 
+fn except(job: &Yaml) -> Option<String> {
+    let except = job.get("except")?;
+    let refs = match except {
+        Yaml::Mapping(_) => yaml::strings(except.get("refs")),
+        other => yaml::strings(Some(other)),
+    };
+    let has = |name: &str| refs.iter().any(|known| known == name);
+    let is_never_here = has("branches") && (has("merge_requests") || job.get("only").is_none());
+    is_never_here.then(|| format!("does not run on {}", refs.join(", ")))
+}
+
+fn inherits(job: &Yaml, what: &str) -> bool {
+    job.get("inherit")
+        .and_then(|inherit| inherit.get(what))
+        .and_then(yaml::scalar)
+        .as_deref()
+        != Some("false")
+}
+
 struct Reader<'a> {
     root: &'a Path,
     config: &'a Yaml,
@@ -304,6 +328,9 @@ impl Reader<'_> {
     }
 
     fn inherited<'a>(&'a self, job: &'a Yaml, key: &str) -> Option<&'a Yaml> {
+        if !inherits(job, "default") {
+            return job.get(key);
+        }
         job.get(key)
             .or_else(|| {
                 self.config
@@ -315,7 +342,8 @@ impl Reader<'_> {
 
     fn variables(&self, job: &Yaml, leg: &BTreeMap<String, String>) -> BTreeMap<String, String> {
         let mut variables = BTreeMap::new();
-        for owner in [self.config, job] {
+        let global = inherits(job, "variables").then_some(self.config);
+        for owner in global.into_iter().chain([job]) {
             for (name, value) in yaml::entries(owner.get("variables")) {
                 if let Some(text) = yaml::scalar(value).or_else(|| yaml::text(value, "value")) {
                     drop(variables.insert(name, text));
@@ -323,17 +351,12 @@ impl Reader<'_> {
             }
         }
         variables.extend(leg.clone());
-        variables.retain(|name, _| {
-            !name.starts_with("GIT_") && !name.starts_with("FF_") && !name.starts_with("DOCKER_")
-        });
         for _ in 0..DEEPEST {
             let known = variables.clone();
             for value in variables.values_mut() {
                 for (name, replacement) in &known {
                     if script::mentions(value, name) && !script::mentions(replacement, name) {
-                        *value = value
-                            .replace(&format!("${{{name}}}"), replacement)
-                            .replace(&format!("${name}"), replacement);
+                        *value = filled(value, name, replacement);
                     }
                 }
             }
@@ -397,7 +420,21 @@ impl Reader<'_> {
         lines.extend(self.lines(job.get("script"), 0));
         let mut env = BTreeMap::new();
         let mut looked_up = BTreeMap::new();
+        let is_for_the_runner = |name: &str| {
+            ["GIT_", "FF_", "DOCKER_"]
+                .iter()
+                .any(|part| name.starts_with(part))
+        };
         for (name, value) in variables {
+            let is_read = || {
+                lines
+                    .iter()
+                    .flatten()
+                    .any(|line| script::mentions(line, &name))
+            };
+            if is_for_the_runner(&name) && !is_read() {
+                continue;
+            }
             if value.contains('$') {
                 drop(looked_up.insert(name, lively(&value)));
             } else {
@@ -508,11 +545,36 @@ fn crossed(group: &Yaml) -> Vec<BTreeMap<String, String>> {
     legs
 }
 
+fn filled(value: &str, name: &str, replacement: &str) -> String {
+    let value = value.replace(&format!("${{{name}}}"), replacement);
+    let wanted = format!("${name}");
+    let mut text = String::new();
+    let mut rest = value.as_str();
+    while let Some((before, after)) = rest.split_once(&wanted) {
+        text.push_str(before);
+        let is_longer = after.starts_with(|c: char| c.is_ascii_alphanumeric() || c == '_');
+        let is_escaped = before.ends_with('$');
+        text.push_str(if is_longer || is_escaped {
+            &wanted
+        } else {
+            replacement
+        });
+        rest = after;
+    }
+    text.push_str(rest);
+    text
+}
+
 fn lively(value: &str) -> String {
     let mut text = String::new();
     let mut rest = value;
     while let Some((before, after)) = rest.split_once('$') {
         text.push_str(before);
+        if let Some(after) = after.strip_prefix('$') {
+            text.push('$');
+            rest = after;
+            continue;
+        }
         let is_braced = after.starts_with('{');
         let name: String = after
             .trim_start_matches('{')

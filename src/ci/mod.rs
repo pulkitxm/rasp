@@ -1,19 +1,15 @@
 mod import;
-mod receipt;
-mod tree;
 
 use std::io::Write as _;
 use std::path::Path;
 use std::process::ExitCode;
-use std::time::Duration;
 
 use anyhow::{Result, bail};
 use clap::{Args, Subcommand};
 
-use self::receipt::{Receipt, Slot};
 use crate::pipeline::config::DEFAULT_PIPELINE;
 use crate::pipeline::{self, Detail, Done, Graph, Loaded, RunOptions, SelectionOptions, Status};
-use crate::style::{Style, duration, plural};
+use crate::style::{Style, duration};
 
 #[derive(Debug, Args)]
 #[command(args_conflicts_with_subcommands = true)]
@@ -116,69 +112,15 @@ fn local(args: &CiArgs) -> Result<ExitCode> {
         &args.selection,
         args.options.stops_early(),
     )?;
-    let before = if args.options.no_cache || !pipeline::is_cacheable(&graph) {
-        None
-    } else {
-        tree::of(&loaded.root).ok()
-    };
-    let slot = before
-        .as_ref()
-        .map(|tree| Slot::new(&graph, &loaded, tree))
-        .transpose()?;
-    let shows_results = args.verbose || args.options.has_reports();
-    if !args.options.force
-        && !shows_results
-        && let Some(receipt) = slot.as_ref().and_then(Slot::load)
-    {
-        return already(&receipt, &graph);
-    }
     let detail = if args.verbose {
         Detail::Everything
     } else {
         Detail::Failures
     };
     let done = pipeline::execute("rasp ci", &graph, &loaded, &args.options, detail)?;
-    if !done.passed() {
-        if let Some(tree) = before.or_else(|| tree::of(&loaded.root).ok()) {
-            receipt::forget(&loaded.root, &tree);
-        }
-    } else if let Some(slot) = slot
-        && done.is_silent()
-        && tree::of(&loaded.root).is_ok_and(|after| Some(after) == before)
-    {
-        slot.store(graph.nodes.len(), done.elapsed)?;
-    }
     summary(&graph, &done)?;
     done.report("rasp ci", &graph, &args.options)?;
     Ok(done.exit_code())
-}
-
-fn already(receipt: &Receipt, graph: &Graph) -> Result<ExitCode> {
-    let style = Style::stdout();
-    let age = Duration::from_secs(receipt::now().saturating_sub(receipt.finished));
-    writeln!(
-        std::io::stdout().lock(),
-        "{} {}",
-        style.green("✓"),
-        format_args!(
-            "{} {} passed for exactly these files {} ago ({} in {}), nothing to run; --force runs it again",
-            graph.kind.label(),
-            graph.name,
-            rough(age),
-            plural(receipt.tasks, "task"),
-            duration(Duration::from_millis(receipt.took_ms))
-        )
-    )?;
-    Ok(ExitCode::SUCCESS)
-}
-
-fn rough(age: Duration) -> String {
-    let minutes = age.as_secs().div_euclid(60);
-    match minutes {
-        0 => format!("{}s", age.as_secs()),
-        1..=59 => format!("{minutes}m"),
-        _ => format!("{}h", minutes.div_euclid(60)),
-    }
 }
 
 fn hint(loaded: &Loaded) -> Result<()> {
@@ -193,7 +135,7 @@ fn hint(loaded: &Loaded) -> Result<()> {
         return Ok(());
     };
     writeln!(
-        std::io::stdout().lock(),
+        pipeline::stdout(),
         "rasp.toml has no ci pipeline yet, so this runs rasp's own checks; `rasp ci import` brings in what {found} runs"
     )?;
     Ok(())
@@ -201,7 +143,7 @@ fn hint(loaded: &Loaded) -> Result<()> {
 
 fn summary(graph: &Graph, done: &Done) -> Result<()> {
     let style = Style::stdout();
-    let mut out = std::io::stdout().lock();
+    let mut out = pipeline::stdout();
     let width = done
         .outcomes
         .iter()

@@ -47,6 +47,19 @@ impl Origin {
             Self::Npm => targets::npm(root),
         }
     }
+
+    fn made(self, source: &str) -> bool {
+        let file = source.split('#').next().unwrap_or_default();
+        let is = |suffix: &str| file.to_ascii_lowercase().ends_with(suffix);
+        match self {
+            Self::Github => file.starts_with(".github/"),
+            Self::Gitlab => file == ".gitlab-ci.yml",
+            Self::Make => is("makefile"),
+            Self::Just => is("justfile"),
+            Self::Task => file.to_ascii_lowercase().starts_with("taskfile."),
+            Self::Npm => file == "package.json",
+        }
+    }
 }
 
 #[derive(Debug, Args)]
@@ -95,6 +108,8 @@ struct Found {
     left_out: Vec<LeftOut>,
     tools: BTreeMap<String, BTreeSet<String>>,
     notes: Vec<String>,
+    read: Vec<Origin>,
+    calls: Vec<(String, Vec<String>)>,
 }
 
 impl Found {
@@ -126,7 +141,9 @@ impl Found {
         self.jobs.extend(other.jobs);
         self.left_out.extend(other.left_out);
         self.notes.extend(other.notes);
-        self.tools.extend(other.tools);
+        for (tool, versions) in other.tools {
+            self.tools.entry(tool).or_default().extend(versions);
+        }
     }
 }
 
@@ -141,6 +158,26 @@ fn slug(text: &str) -> String {
     }
     slug.trim_matches(['-', '.']).to_owned()
 }
+
+const GENERATED: &[&str] = &[
+    "build",
+    "coverage",
+    "dist",
+    "htmlcov",
+    "node_modules",
+    "out",
+    "output",
+    "public",
+    "_site",
+    "site",
+    "target",
+    "test-results",
+    "playwright-report",
+    ".next",
+    ".nuxt",
+    ".output",
+    ".svelte-kit",
+];
 
 fn outputs<'a>(root: &Path, paths: impl Iterator<Item = &'a str>) -> (Vec<String>, bool) {
     let mut found: Vec<String> = Vec::new();
@@ -159,6 +196,7 @@ fn outputs<'a>(root: &Path, paths: impl Iterator<Item = &'a str>) -> (Vec<String
             && !base.starts_with(['/', '~', '$'])
             && !base.contains("..")
             && !line.contains("${{")
+            && base.split('/').any(|part| GENERATED.contains(&part))
             && crate::hooks::git::succeeds(root, &["check-ignore", "-q", "--", base]);
         if is_ours {
             if !found.iter().any(|known| known == relative) {
@@ -355,8 +393,18 @@ fn uses_pip(install: &Install) -> bool {
         .any(|word| matches!(word, "pip" | "pip3"))
 }
 
+fn runs_pip(step: &Step) -> bool {
+    shell::commands(&step.run)
+        .iter()
+        .filter_map(|command| command.words.first())
+        .any(|word| matches!(shell::program(word), "pip" | "pip3"))
+}
+
 fn setup_env(install: &Install) -> BTreeMap<String, String> {
-    let mut env = BTreeMap::from([("CI".to_owned(), "true".to_owned())]);
+    let mut env = install.env.clone();
+    _ = env
+        .entry("CI".to_owned())
+        .or_insert_with(|| "true".to_owned());
     if uses_pip(install) {
         drop(env.insert("PIP_REQUIRE_VIRTUALENV".to_owned(), "true".to_owned()));
     }
@@ -383,6 +431,10 @@ fn one_install_per_folder(found: &mut Found) {
         if let Some(simplest) = simplest
             && simplest != install
         {
+            if simplest.command == install.command {
+                install.clone_from(simplest);
+                continue;
+            }
             _ = notes.insert(format!(
                 "`{}` and `{}` install into the same folder; every task uses `{}`",
                 install.command, simplest.command, simplest.command
@@ -531,6 +583,11 @@ fn assemble(root: &Path, found: &mut Found, target: &merge::Target) -> Imported 
                 .iter()
                 .any(|run| commands::depends_on_the_day(run) || commands::reads_git(run));
         let mut env = job.env.clone();
+        if job.steps.iter().any(runs_pip) {
+            _ = env
+                .entry("PIP_REQUIRE_VIRTUALENV".to_owned())
+                .or_insert_with(|| "true".to_owned());
+        }
         _ = env
             .entry("CI".to_owned())
             .or_insert_with(|| "true".to_owned());
@@ -558,6 +615,7 @@ fn search(root: &Path, origins: &[Origin]) -> Result<Found> {
         let mut found = Found::default();
         for origin in origins {
             found.join(origin.find(root)?);
+            found.read.push(*origin);
         }
         Ok(found)
     };
@@ -573,6 +631,8 @@ fn search(root: &Path, origins: &[Origin]) -> Result<Found> {
         if !found.jobs.is_empty() {
             drop(found.left_out.splice(0..0, hosted.left_out));
             drop(found.notes.splice(0..0, hosted.notes));
+            found.read = hosted.read;
+            found.read.push(*origin);
             return Ok(found);
         }
     }
@@ -587,9 +647,19 @@ pub(crate) fn run(args: &ImportArgs) -> Result<ExitCode> {
 
 pub(crate) fn import(root: &Path, origins: &[Origin], dry_run: bool) -> Result<ExitCode> {
     let mut found = search(root, origins)?;
-    let target = merge::Target::read(root)?;
+    let target = merge::Target::read(root, &found.read)?;
+    let jobs = found.jobs.len();
     let imported = assemble(root, &mut found, &target);
+    let kept_own = jobs - found.jobs.len();
     let mut out = std::io::stdout().lock();
+    if imported.tasks.is_empty() && kept_own > 0 {
+        report(&found, &mut out)?;
+        writeln!(
+            out,
+            "nothing to import: rasp.toml has its own task for each job"
+        )?;
+        return Ok(ExitCode::SUCCESS);
+    }
     if imported.tasks.is_empty() {
         report(&found, &mut out)?;
         if found.files.is_empty() {
@@ -666,7 +736,7 @@ fn report(found: &Found, out: &mut impl std::io::Write) -> Result<()> {
         };
         writeln!(
             out,
-            "note: uses the {tool} on your machine; hosted CI sets up {set_up}"
+            "note: uses {tool} from your machine; hosted CI sets up {set_up}"
         )?;
     }
     for note in &found.notes {

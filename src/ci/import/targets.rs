@@ -5,6 +5,7 @@ use anyhow::{Context as _, Result};
 
 use super::risk::{self, Project};
 use super::script::Step;
+use super::shell;
 use super::{Found, Job, commands, slug, yaml};
 use crate::hooks::run::quote;
 
@@ -148,21 +149,38 @@ fn jobs(targets: &[Target], runner: &Runner<'_>) -> Found {
     found
 }
 
-fn risk(root: &Path, target: &Target, targets: &[Target]) -> Option<String> {
+fn called(body: &str, runners: &[&str]) -> Vec<String> {
+    shell::commands(body)
+        .into_iter()
+        .filter(|command| {
+            command
+                .words
+                .first()
+                .is_some_and(|word| runners.contains(&shell::program(word)))
+        })
+        .flat_map(|command| command.words.into_iter().skip(1))
+        .filter(|word| !word.starts_with('-') && word != "run")
+        .collect()
+}
+
+fn risk(root: &Path, target: &Target, targets: &[Target], runners: &[&str]) -> Option<String> {
     let mut queue = vec![target];
     let mut seen = BTreeSet::new();
     while let Some(next) = queue.pop() {
         if !seen.insert(next.name.clone()) {
             continue;
         }
-        if let Some(why) = risk::risk_in(&next.body.join("\n"), &Project::at(root, None)) {
+        let body = next.body.join("\n");
+        if let Some(why) = risk::risk_in(&body, &Project::at(root, None)) {
             return Some(why);
         }
-        queue.extend(
-            targets
-                .iter()
-                .filter(|other| next.deps.contains(&other.name)),
-        );
+        let calls = called(&body, runners);
+        let hooks = [format!("pre{}", next.name), format!("post{}", next.name)];
+        queue.extend(targets.iter().filter(|other| {
+            next.deps.contains(&other.name)
+                || calls.contains(&other.name)
+                || (runners.contains(&"npm") && hooks.contains(&other.name))
+        }));
     }
     None
 }
@@ -192,7 +210,7 @@ pub(super) fn make(root: &Path) -> Result<Found> {
         &Runner {
             file,
             command: &|name| format!("make {}", quote_word(name)),
-            why: &|target| risk(root, target, &targets),
+            why: &|target| risk(root, target, &targets, &["make", "gmake"]),
         },
     ))
 }
@@ -217,9 +235,11 @@ fn make_targets(text: &str) -> Vec<Target> {
             for index in &open {
                 if let Some(target) = targets.get_mut(*index) {
                     let recipe = recipe.trim_start_matches(['@', '-', '+', ' ']);
-                    target
-                        .body
-                        .push(recipe.replace("$(MAKE)", "make").replace("$$", "$"));
+                    let mut recipe = recipe.replace("$(MAKE)", "make").replace("${MAKE}", "make");
+                    for name in ["HOME", "CURDIR", "TMPDIR"] {
+                        recipe = recipe.replace(&format!("$({name})"), &format!("${name}"));
+                    }
+                    target.body.push(recipe.replace("$$", "$"));
                 }
             }
             continue;
@@ -285,7 +305,7 @@ pub(super) fn just(root: &Path) -> Result<Found> {
         &Runner {
             file,
             command: &|name| format!("just {}", quote_word(name)),
-            why: &|target| risk(root, target, &targets),
+            why: &|target| risk(root, target, &targets, &["just"]),
         },
     ))
 }
@@ -368,7 +388,7 @@ pub(super) fn taskfile(root: &Path) -> Result<Found> {
         &Runner {
             file,
             command: &|name| format!("task {}", quote_word(name)),
-            why: &|target| risk(root, target, &targets),
+            why: &|target| risk(root, target, &targets, &["task"]),
         },
     ))
 }
@@ -394,9 +414,14 @@ fn task_target(name: String, task: &serde_yaml_ng::Value) -> Target {
     let mut only_calls = Vec::new();
     for command in commands {
         if let Some(run) = yaml::scalar(command).or_else(|| yaml::text(command, "cmd")) {
-            target.body.push(run);
+            target.body.push(run.replace("{{.HOME}}", "$HOME"));
         } else if let Some(call) = yaml::text(command, "task") {
             only_calls.push(call);
+        } else if let Some(last) = command.get("defer") {
+            if let Some(run) = yaml::scalar(last) {
+                target.body.push(run);
+            }
+            only_calls.extend(yaml::text(last, "task"));
         }
     }
     target.deps.extend(only_calls);
@@ -448,7 +473,7 @@ pub(super) fn npm(root: &Path) -> Result<Found> {
         &Runner {
             file: "package.json".to_owned(),
             command: &|name| format!("{manager} run {}", quote_word(name)),
-            why: &|target| risk(root, target, &targets),
+            why: &|target| risk(root, target, &targets, &["npm", "pnpm", "yarn", "bun"]),
         },
     );
     let has_dependencies = ["dependencies", "devDependencies"].iter().any(|key| {

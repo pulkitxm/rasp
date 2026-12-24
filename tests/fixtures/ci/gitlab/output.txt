@@ -15,7 +15,7 @@ left out, these stay on your hosted CI:
   nightly: runs on tags, schedules or by hand, not on a push or a merge request
   by-hand: runs only when someone starts it
   deploy: deploys to production
-  release: runs only on tags
+  release: publishes or deploys, going by its name
 note: hosted CI runs its jobs in python:3.13, python:3.13-slim; here they run directly on your machine
 note: pip installs into the active virtual environment and stops when there is none; activate the project's before `rasp ci`
 next: read the tasks, then run `rasp ci`

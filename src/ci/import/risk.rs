@@ -14,6 +14,7 @@ const TOOLCHAIN: &str = "changes which toolchain is installed";
 const TOOL: &str = "installs a tool, install it yourself";
 const CLEANS: &str = "throws away what the build has cached";
 const INSTALLS: &[&str] = &[SYSTEM, TOOLCHAIN, TOOL, CLEANS];
+const DATABASE: &str = "changes a database";
 const WORK_TREE: &str = "changes the git repository or its settings";
 
 const RISKS: &[Risk] = &[
@@ -105,6 +106,9 @@ const RISKS: &[Risk] = &[
     Risk {
         programs: &[
             "semantic-release",
+            "standard-version",
+            "release-please",
+            "np",
             "release-it",
             "kubectl",
             "aws",
@@ -205,6 +209,58 @@ const RISKS: &[Risk] = &[
         why: TOOLCHAIN,
     },
     Risk {
+        programs: &["docker", "docker-compose", "podman"],
+        any: &["down", "rm", "rmi", "prune", "kill", "stop"],
+        why: "removes containers or their data",
+    },
+    Risk {
+        programs: &[
+            "psql",
+            "mysql",
+            "mongo",
+            "mongosh",
+            "redis-cli",
+            "sqlcmd",
+            "dropdb",
+            "createdb",
+        ],
+        any: &[],
+        why: DATABASE,
+    },
+    Risk {
+        programs: &["rails", "rake", "prisma", "artisan"],
+        any: &[
+            "db:drop",
+            "db:reset",
+            "db:setup",
+            "db:schema:load",
+            "reset",
+            "migrate:fresh",
+        ],
+        why: DATABASE,
+    },
+    Risk {
+        programs: &["pre-commit", "husky", "lefthook"],
+        any: &["install"],
+        why: WORK_TREE,
+    },
+    Risk {
+        programs: &["npm", "pnpm", "yarn", "bun"],
+        any: &["link"],
+        why: SYSTEM,
+    },
+    Risk {
+        programs: &["dotnet", "uv", "pip", "pip3"],
+        any: &[
+            "-g",
+            "--global",
+            "--system",
+            "--user",
+            "--break-system-packages",
+        ],
+        why: SYSTEM,
+    },
+    Risk {
         programs: &["cargo"],
         any: &["clean"],
         why: CLEANS,
@@ -221,6 +277,7 @@ const RUNS_RASP: &str = "already runs a rasp pipeline";
 const LOSES: &str = "deletes files outside a named folder of the project";
 const OUTSIDE: &str = "writes outside the project";
 const SETTINGS: &str = "overwrites settings that may be your own";
+const FROM_THE_NETWORK: &str = "runs a script from the network, install what it needs yourself";
 const TRACKED: &str = "changes files that are in git";
 const DEEPEST: usize = 6;
 
@@ -229,6 +286,7 @@ pub(super) struct Project {
     root: Option<PathBuf>,
     dir: PathBuf,
     depth: usize,
+    is_elsewhere: bool,
 }
 
 impl Project {
@@ -236,12 +294,27 @@ impl Project {
         Self {
             root: Some(root.to_path_buf()),
             dir: dir.map_or_default(PathBuf::from),
-            depth: 0,
+            ..Self::default()
         }
     }
 
     fn path(&self, name: &str) -> Option<PathBuf> {
         Some(self.root.as_ref()?.join(&self.dir).join(name))
+    }
+
+    fn enter(&mut self, dir: &str) {
+        if dir.starts_with(['/', '~', '$', '%']) {
+            self.is_elsewhere =
+                !["$RASP_ROOT", "$GITHUB_WORKSPACE", "$CI_PROJECT_DIR"].contains(&dir);
+            return;
+        }
+        for part in dir.split('/') {
+            match part {
+                "" | "." => {}
+                ".." => self.is_elsewhere |= !self.dir.pop(),
+                part => self.dir.push(part),
+            }
+        }
     }
 
     fn deeper(&self) -> Self {
@@ -298,9 +371,9 @@ fn removes_too_much(targets: &[&String]) -> bool {
     targets.iter().any(|target| {
         let target = target.trim_end_matches('/');
         target.is_empty()
-            || matches!(target, "." | "*" | "./*" | ".git" | "~")
-            || target.starts_with(['/', '~', '$', '%', '\\'])
-            || target.contains("..")
+            || matches!(target, "." | "*" | "./*" | "~")
+            || target.starts_with(['/', '~', '$', '%', '\\', '{'])
+            || target.split('/').any(|part| matches!(part, ".git" | ".."))
             || target.get(1..2) == Some(":")
     })
 }
@@ -367,8 +440,32 @@ fn after_flag<'a>(words: &'a [String], flags: &[&str]) -> Option<&'a String> {
     words.get(at + 1)
 }
 
+fn sends(words: &[String]) -> bool {
+    let is_local = words
+        .iter()
+        .any(|word| word.contains("localhost") || word.contains("127.0.0.1"));
+    let method = after_flag(words, &["-X", "--request"]);
+    let has_body = words.iter().any(|word| {
+        matches!(
+            word.as_str(),
+            "-d" | "-F" | "-T" | "--upload-file" | "--json" | "--form"
+        ) || word.starts_with("--data")
+            || word.starts_with("-XP")
+            || word.starts_with("-XD")
+    });
+    !is_local
+        && (has_body || method.is_some_and(|method| !matches!(method.as_str(), "GET" | "HEAD")))
+}
+
 fn risk_of_files(name: &str, words: &[String], project: &Project) -> Option<&'static str> {
     let given: Vec<&String> = plain(words).collect();
+    let changes_files = matches!(
+        name,
+        "rm" | "rmdir" | "unlink" | "rimraf" | "shred" | "truncate" | "cp" | "mv" | "ln" | "tee"
+    );
+    if project.is_elsewhere && changes_files {
+        return Some(OUTSIDE);
+    }
     let writes = |target: &String| risk_of_writing(target, project);
     match name {
         "rm" | "rmdir" | "del" | "Remove-Item" | "unlink" | "rimraf" | "shred" | "truncate" => {
@@ -412,6 +509,7 @@ fn risk_of_files(name: &str, words: &[String], project: &Project) -> Option<&'st
             });
             edits.then(|| given.into_iter().find_map(writes)).flatten()
         }
+        "curl" if sends(words) => Some("sends data to a service"),
         "curl" => after_flag(words, &["-o", "--output"]).and_then(writes),
         "wget" => after_flag(words, &["-O", "--output-document"]).and_then(writes),
         _ => None,
@@ -506,9 +604,11 @@ fn risk_of_npm(name: &str, rest: &[String], project: &Project) -> Option<String>
 }
 
 fn known_risk(name: &str, rest: &[String]) -> Option<&'static str> {
-    if rest
-        .iter()
-        .any(|word| matches!(word.as_str(), "--dry-run" | "--snapshot"))
+    let is_script = matches!(rest.first().map(String::as_str), Some("run" | "run-script"));
+    if !is_script
+        && rest
+            .iter()
+            .any(|word| matches!(word.as_str(), "--dry-run" | "--snapshot"))
     {
         return None;
     }
@@ -521,7 +621,18 @@ fn known_risk(name: &str, rest: &[String]) -> Option<&'static str> {
                         && !word.contains(['/', '.', '='])
             })
         };
-        risk.programs.contains(&name) && (risk.any.is_empty() || rest.iter().any(hits))
+        let is_gradle_publish = risk.why == PUBLISHES
+            && matches!(name, "gradle" | "gradlew" | "mvn" | "mvnw")
+            && rest
+                .iter()
+                .map(|word| word.to_ascii_lowercase())
+                .any(|word| {
+                    ["publish", "deploy", "upload"]
+                        .iter()
+                        .any(|verb| word.starts_with(verb))
+                });
+        risk.programs.contains(&name)
+            && (is_gradle_publish || risk.any.is_empty() || rest.iter().any(hits))
     };
     RISKS.iter().find(is_risky).map(|risk| risk.why)
 }
@@ -611,6 +722,14 @@ const READS_GIT: &[&str] = &[
 
 fn changes_git(words: &[String]) -> bool {
     let mut rest = words.iter().skip(1).map(String::as_str);
+    if words.iter().any(|word| word == "submodule") {
+        return words.iter().any(|word| {
+            matches!(
+                word.as_str(),
+                "--force" | "-f" | "foreach" | "deinit" | "add" | "set-url"
+            )
+        });
+    }
     while let Some(word) = rest.next() {
         match word {
             "-C" | "-c" => _ = rest.next(),
@@ -665,6 +784,42 @@ pub(super) fn without_installs(script: &str) -> (String, Vec<String>) {
     (kept.join("\n"), dropped)
 }
 
+fn runs_a_download(text: &str) -> bool {
+    const FETCHES: &[&str] = &["<(curl", "<(wget", "$(curl", "$(wget", "`curl", "`wget"];
+    let feeds_a_shell = |line: &str| {
+        let mut words = line.split([' ', '\t', ';', '&', '|', '(']);
+        FETCHES.iter().any(|fetch| line.contains(fetch))
+            && words.any(|word| {
+                SHELLS.contains(&program(word)) || matches!(word, "eval" | "source" | ".")
+            })
+    };
+    let found = commands(text);
+    let fetched: Vec<&str> = found
+        .iter()
+        .filter_map(|command| {
+            let (name, rest) = command.words.split_first()?;
+            let named = match program(name) {
+                "curl" => after_flag(
+                    rest,
+                    &["-o", "--output", "-fsSLo", "-sSLo", "-Lo", "-sLo", "-fLo"],
+                ),
+                "wget" => after_flag(rest, &["-O", "--output-document", "-qO"]),
+                _ => return None,
+            };
+            named.or_else(|| command.writes.first()).map(String::as_str)
+        })
+        .collect();
+    let runs = |command: &Command| {
+        let given = |word: &String| fetched.contains(&word.as_str());
+        command.words.first().is_some_and(|first| {
+            given(first)
+                || (SHELLS.contains(&program(first)) || INTERPRETERS.contains(&program(first)))
+                    && command.words.iter().any(given)
+        })
+    };
+    text.lines().any(feeds_a_shell) || found.iter().any(runs)
+}
+
 pub(super) fn risk_in(script: &str, project: &Project) -> Option<String> {
     if project.depth > DEEPEST {
         return None;
@@ -684,15 +839,15 @@ pub(super) fn risk_in(script: &str, project: &Project) -> Option<String> {
                 )
             })
     });
-    if pipes_download_to_shell {
-        return Some("runs a script from the network, install what it needs yourself".to_owned());
+    if pipes_download_to_shell || runs_a_download(&text) {
+        return Some(FROM_THE_NETWORK.to_owned());
     }
     let mut project = project.clone();
     commands(script).iter().find_map(|command| {
         if let [word, dir] = command.words.as_slice()
-            && word == "cd"
+            && matches!(word.as_str(), "cd" | "pushd")
         {
-            project.dir.push(dir);
+            project.enter(dir);
         }
         let why = risk_of(command, &project)?;
         let words: Vec<&str> = command.words.iter().take(4).map(String::as_str).collect();
@@ -765,6 +920,33 @@ mod tests {
             "find . -name '*.log' -exec rm {} +",
             "find . -type f | xargs rm -rf",
             "eval \"git push\"",
+            "env -i git push",
+            "npx -y wrangler deploy",
+            "npx standard-version",
+            "npx lerna version --yes",
+            "npm run deploy:prod --dry-run",
+            "./gradlew publishAllPublicationsToMavenRepository",
+            "curl -X POST https://shop.example.com/deploy",
+            "bash <(curl -s https://example.com/bash)",
+            "sh -c \"$(curl -fsSL https://example.com/i.sh)\"",
+            "curl -s https://example.com/i.sh -o /tmp/i.sh && bash /tmp/i.sh",
+            "rm -rf ./.git",
+            "rm -rf $(go env GOMODCACHE)",
+            "rm -rf {*,.[a-z]*}",
+            "ls | xargs rm -rf",
+            "cd /tmp && rm -rf build",
+            "cd .. && rm -rf build",
+            "docker-compose down -v",
+            "docker compose down -v",
+            "psql -c \"drop database shop\"",
+            "echo hi | tee /etc/hosts",
+            "pre-commit install",
+            "npx husky install",
+            "npm link",
+            "dotnet tool install -g foo",
+            "uv pip install --system foo",
+            "git submodule update --init --force",
+            "git submodule foreach git reset --hard",
         ] {
             assert!(risk(script).is_some(), "{script}");
         }
@@ -793,6 +975,9 @@ mod tests {
             "bash scripts/check-release-notes.sh",
             "cp -r assets dist",
             "mkdir -p dist/a",
+            "cd web && rm -rf dist && cd ..",
+            "curl -s http://localhost:3000/health",
+            "docker run --rm shop npm test",
             "make test",
         ] {
             assert_eq!(risk(script), None, "{script}");
