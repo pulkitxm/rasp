@@ -195,15 +195,13 @@ pub(crate) fn format_all(files: &[(&Path, &str)]) -> Result<Vec<Result<String>>>
     let Some(binary) = swift_format() else {
         bail!("swift-format is not installed; install a Swift toolchain or set RASP_SWIFT_FORMAT");
     };
-    let files: Vec<(&Path, &str)> = files
-        .iter()
-        .map(|(path, text)| (*path, text.strip_prefix('\u{feff}').unwrap_or(text)))
-        .collect();
-    let files = files.as_slice();
     let mut groups: BTreeMap<PathBuf, Vec<usize>> = BTreeMap::new();
     let mut single = Vec::new();
     for (index, (path, text)) in files.iter().enumerate() {
-        if text.starts_with("#!") || swiftformat_config(path).is_some() {
+        if text.starts_with("#!")
+            || text.starts_with('\u{feff}')
+            || swiftformat_config(path).is_some()
+        {
             single.push(index);
             continue;
         }
