@@ -1,3 +1,4 @@
+use std::cell::RefCell;
 use std::collections::HashMap;
 use std::path::Path;
 
@@ -27,6 +28,7 @@ struct Attempts<'a, T> {
     is_set: bool,
     is_a_guess: bool,
     leaves_a_comment_open: bool,
+    certain: RefCell<HashMap<DialectKind, bool>>,
     reasons: HashMap<DialectKind, Unparsed>,
     furthest: Option<Furthest>,
 }
@@ -71,7 +73,9 @@ impl<T> Attempts<'_, T> {
 
     fn is_certain(&self, dialect: DialectKind) -> bool {
         let text = self.reader.text.trim_start_matches(BYTE_ORDER_MARK);
-        !lexer::has_strings_of_another_dialect(text, dialect)
+        let is_certain = || !lexer::has_strings_of_another_dialect(text, dialect);
+        let mut certain = self.certain.borrow_mut();
+        *certain.entry(dialect).or_insert_with(is_certain)
     }
 
     fn read_more(&mut self, choice: Option<&Choice>) -> Result<Option<T>> {
@@ -274,6 +278,7 @@ impl Reader<'_> {
             is_a_guess: false,
             leaves_a_comment_open: nests
                 && lexer::leaves_a_comment_open(text, DialectKind::Postgres),
+            certain: RefCell::default(),
             reasons: HashMap::new(),
             furthest: None,
         };
