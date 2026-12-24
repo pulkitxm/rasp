@@ -141,12 +141,12 @@ impl Files {
     }
 
     fn format_json(&mut self) {
-        let Some(resolver) = crate::config::load(&self.top, None)
+        let Some(resolver) = crate::config::Tree::new(&self.top, None)
             .ok()
-            .and_then(|loaded| {
+            .and_then(|tree| {
                 crate::fmt::Resolver::new(
                     &self.top,
-                    &loaded.config.fmt,
+                    std::sync::Arc::new(tree),
                     crate::fmt::Discovery::Auto,
                     &[],
                 )

@@ -64,7 +64,7 @@ pub(crate) struct Invocation {
     notebook_stdout: bool,
     writes: bool,
     selection: Vec<OsString>,
-    overrides: Vec<String>,
+    pub(crate) overrides: Vec<String>,
     pub(crate) files: Vec<PathBuf>,
     pub(crate) stdin: bool,
     pub(crate) range: Option<String>,
@@ -616,6 +616,12 @@ fn discover<T>(
     Ok(pick(&files, &resolver))
 }
 
+pub(crate) fn resolved(invocation: &Invocation) -> Result<Vec<PathBuf>> {
+    discover(&invocation.selection, &invocation.overrides, |files, _| {
+        files.iter().map(|file| file.path().to_path_buf()).collect()
+    })
+}
+
 fn candidates<T>(
     user_args: &[OsString],
     overrides: &[String],
@@ -821,8 +827,8 @@ pub(crate) fn run_here(invocation: Invocation) -> Result<u8> {
     crate::child::watch_signals();
     let before = notebooks(&invocation)?;
     let status = code(match invocation.mode {
-        Mode::Format => crate::fmt::on_large_stacks(|| ruff::run(invocation.args))??,
-        Mode::Check => ruff::run(invocation.args)?,
+        Mode::Format => crate::fmt::on_large_stacks(|| ruff_run(invocation.args))??,
+        Mode::Check => ruff_run(invocation.args)?,
     });
     for Notebook {
         path,
@@ -841,6 +847,15 @@ pub(crate) fn run_here(invocation: Invocation) -> Result<u8> {
         }
     }
     Ok(status)
+}
+
+fn ruff_run(args: Args) -> Result<ruff::ExitStatus> {
+    static STARTED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+    if STARTED.swap(true, std::sync::atomic::Ordering::SeqCst) {
+        ruff::run_command(args)
+    } else {
+        ruff::run(args)
+    }
 }
 
 fn relay(mode: Mode, user_args: &[OsString]) -> Result<u8> {

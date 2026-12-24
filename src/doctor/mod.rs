@@ -386,9 +386,9 @@ fn evaluate(
     root: &Path,
     paths: &[PathBuf],
     effective: &Effective,
-    project_config: &crate::config::Config,
+    tree: &crate::config::Tree,
 ) -> Result<Evaluated> {
-    let files = engines::Files::collect(root, paths, engines::ignored(effective, project_config))?;
+    let files = engines::Files::collect(root, paths, effective.ignore_patterns.clone(), tree)?;
     let collected = engines::run(root, paths, &files, effective);
     let all = findings(root, collected.diagnostics, effective);
     let size = kloc(&files.all);
@@ -415,6 +415,7 @@ struct Scope<'a> {
     paths: &'a [PathBuf],
     effective: &'a Effective,
     config: &'a crate::config::Config,
+    explicit: Option<&'a Path>,
 }
 
 fn ran(engines: &[engines::EngineRun]) -> BTreeSet<&'static str> {
@@ -439,7 +440,8 @@ fn against_base(
                 .join(path.strip_prefix(scope.root).unwrap_or(path))
         })
         .collect();
-    let base = evaluate(&tree.root, &paths, scope.effective, scope.config)?;
+    let base_tree = crate::config::Tree::new(&tree.root, scope.explicit)?;
+    let base = evaluate(&tree.root, &paths, scope.effective, &base_tree)?;
     let fixed = base::compare(&mut head.all, &base.all);
     let comparable = ran(&head.engines) == ran(&base.engines);
     let note = (!comparable).then(|| {
@@ -588,8 +590,10 @@ pub(crate) fn run(args: &DoctorArgs) -> Result<ExitCode> {
         paths: &paths,
         effective: &effective,
         config: &project_config,
+        explicit: args.config.as_deref(),
     };
-    let mut head = evaluate(&root, &paths, &effective, &project_config)?;
+    let project_tree = crate::config::Tree::new(&root, args.config.as_deref())?;
+    let mut head = evaluate(&root, &paths, &effective, &project_tree)?;
     let mut notes = Vec::new();
     let compared = match base_commit(args, &root, &mut notes)? {
         Some(commit) => match against_base(&scope, &commit, &mut head) {

@@ -71,6 +71,7 @@ struct Folder {
 
 struct Listed {
     entries: Vec<WalkEntry>,
+    may_configure: bool,
     layer: Option<Arc<Layer>>,
 }
 
@@ -308,9 +309,16 @@ impl Inside<'_> {
             .map(|(path, found)| WalkEntry {
                 path,
                 is_dir: found.kind.is_dir(),
+                may_configure: false,
             })
             .collect();
-        Some(Listed { entries, layer })
+        Some(Listed {
+            entries,
+            may_configure: names
+                .iter()
+                .any(|found| crate::config::starts_a_home(&found.name)),
+            layer,
+        })
     }
 
     fn names(&self, dir: &Path) -> std::io::Result<Vec<Found>> {
@@ -340,18 +348,19 @@ impl Inside<'_> {
 fn in_order(mut levels: Vec<std::vec::IntoIter<Option<Listed>>>) -> Vec<WalkEntry> {
     let mut next_at = |depth: usize| {
         let listed = levels.get_mut(depth)?.next()??;
-        Some(listed.entries.into_iter())
+        Some((listed.may_configure, listed.entries.into_iter()))
     };
-    let mut open: Vec<_> = next_at(0).into_iter().collect();
+    let mut open: Vec<_> = next_at(0).into_iter().map(|(_, entries)| entries).collect();
     let mut all = Vec::new();
     while let Some(entries) = open.last_mut() {
-        let Some(entry) = entries.next() else {
+        let Some(mut entry) = entries.next() else {
             drop(open.pop());
             continue;
         };
         if !entry.is_dir {
             all.push(entry);
-        } else if let Some(inside) = next_at(open.len()) {
+        } else if let Some((may_configure, inside)) = next_at(open.len()) {
+            entry.may_configure = may_configure;
             all.push(entry);
             open.push(inside);
         }

@@ -90,8 +90,8 @@ autofix = true`}</code></pre>
   </p>
   <ul>
     <li>
-      The search starts in the directory you run rasp from and walks up through
-      the parents.
+      The search for a file's config starts in the directory of that file and
+      walks up through the parents.
     </li>
     <li>
       It stops at the first directory that contains <code>.git</code>, so a
@@ -103,22 +103,26 @@ autofix = true`}</code></pre>
       applies.
     </li>
     <li>
-      The directory of the nearest config is the project root. Paths in the
-      output and all globs in the config are relative to it.
+      Globs in a config match from the directory of the file that declares them.
+    </li>
+    <li>
+      The directory of the config nearest the one you run rasp from is the
+      project root. Paths in the output are relative to it.
     </li>
     <li>
       <code>--config path/to/rasp.toml</code> skips the search, reads only that
       file and makes its directory the root.
     </li>
   </ul>
-  <Alert warning>
+  <Alert>
     <p>
-      Config is chosen by the directory you run rasp in, not file by file.
-      Running <code>rasp</code> at the repository root reads only the root
-      config, even for files inside a package that has its own{" "}
-      <code>rasp.toml</code>. Run rasp inside the package to use its config, or
-      express per-folder differences with <code>[[overrides]]</code> in the root
-      config.
+      Rule and format settings follow each file, so a file gets the same answer
+      from the repository root, from inside its package and by its path.
+      Settings for the run itself, such as <code>[hooks]</code>,{" "}
+      <code>[tasks]</code> and <code>[limits]</code>, come from the config
+      nearest the directory you run rasp from.{" "}
+      <a href="/docs/maintaining-config/#per-run">Keeping config healthy</a>{" "}
+      lists which is which.
     </p>
   </Alert>
 
@@ -135,8 +139,8 @@ todo-comments = "warn"`}</code></pre>
   <pre data-title="packages/api/rasp.toml"><code>{`[rules]
 todo-comments = "error"`}</code></pre>
   <p>
-    Running <code>rasp</code> inside <code>packages/api</code> reports TODO
-    markers as errors there and keeps every other root setting. Add{" "}
+    <code>rasp</code> reports TODO markers in <code>packages/api</code> as
+    errors, from any directory, and keeps every other root setting. Add{" "}
     <code>root = true</code> to the package config to ignore the root config
     completely.
   </p>
@@ -145,10 +149,9 @@ todo-comments = "error"`}</code></pre>
     parent entries first: <code>overrides</code>, <code>custom</code>,{" "}
     <code>files.exclude</code>, <code>fmt.overrides</code>,{" "}
     <code>schema.mappings</code>, <code>schema.rules</code> and{" "}
-    <code>i18n.exclude</code>. Inherited globs are still matched against the
-    nearest config's directory, so a root pattern like{" "}
-    <code>packages/api/gen/**</code> does not match inside{" "}
-    <code>packages/api</code>; write such patterns in the package config.
+    <code>i18n.exclude</code>. A root pattern like{" "}
+    <code>packages/api/gen/**</code> keeps matching when you run rasp inside{" "}
+    <code>packages/api</code>.
   </p>
 
   <h3>Invalid config</h3>

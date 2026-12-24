@@ -30,8 +30,9 @@ mod checker {
     use rayon::prelude::*;
 
     use crate::cache::Computed;
+    use crate::config::Group;
     use crate::diagnostic::{Diagnostic, Finding, Severity};
-    use crate::engine::{self, IgnoreRules, Outcome, Plan, Request};
+    use crate::engine::{self, IgnoreRules, Outcome, Request};
 
     use super::RULE;
     use super::dictionary::Spelling;
@@ -193,9 +194,10 @@ mod checker {
             (policy, locale)
         }
 
-        fn files(&self, request: &Request<'_>) -> Result<Vec<PathBuf>> {
+        fn groups(&self, request: &Request<'_>) -> Result<Vec<Group>> {
+            let vendored = request.tree.home(request.root)?.config.files.vendored;
             let Some(within) = request.within() else {
-                return engine::kept_files(request.root, Vec::new(), request.config);
+                return Ok(Vec::new());
             };
             let entries = self
                 .starts
@@ -207,15 +209,11 @@ mod checker {
                         &within,
                         start.ignores,
                         true,
-                        request.config.files.vendored,
+                        vendored,
                     )
                 })
                 .collect();
-            let mut files = engine::kept_files(request.root, entries, request.config)?;
-            if let Some(only) = &request.only {
-                files.retain(|path| only.contains(path));
-            }
-            Ok(files)
+            engine::grouped(request, entries)
         }
 
         fn policy(&self, path: &Path) -> Option<Resolved<'_>> {
@@ -388,9 +386,10 @@ mod checker {
         let started = Instant::now();
         let storage = typos_cli::policy::ConfigStorage::new();
         let speller = Speller::new(&storage, request.root, &request.paths)?;
-        let files = speller.files(request)?;
-        let plan = Plan::new(request.config, &request.rule_filter)?;
-        let results = engine::result_cache(request, "spell");
+        let groups = speller.groups(request)?;
+        let shared = crate::cache::ResultCache::open(request.root, "spell", 0);
+        let scopes = engine::scopes(request, &groups, "spell", &shared)?;
+        let files = engine::scoped_files(&scopes);
         let done = AtomicUsize::new(0);
         let fixed_files = AtomicUsize::new(0);
         let fixes_applied = AtomicUsize::new(0);
@@ -398,13 +397,15 @@ mod checker {
         let unsaved = std::sync::Mutex::new(Vec::new());
         let mut diagnostics: Vec<Diagnostic> = files
             .par_iter()
-            .flat_map_iter(|path| {
+            .flat_map_iter(|(scope, path)| {
                 let count = done.fetch_add(1, Ordering::Relaxed) + 1;
                 if count.is_multiple_of(64) {
                     progress(count);
                 }
-                let rel = engine::relative(request.root, path);
-                let level = plan.engine_level(RULE, &rel);
+                let home = &scope.group.home;
+                let rel = home.rel(path);
+                let level = scope.plan.engine_level(RULE, &rel);
+                let found = (|| {
                 let Some(resolved) = speller.policy(path).filter(|_| level != Severity::Off) else {
                     return Vec::new();
                 };
@@ -418,13 +419,15 @@ mod checker {
                         .lock()
                         .unwrap_or_else(std::sync::PoisonError::into_inner)
                         .push(format!(
-                            "{rel} is {} MiB, over the {} MiB that rasp spell reads, so it was not checked",
+                            "{} is {} MiB, over the {} MiB that rasp spell reads, so it was not checked",
+                            home.shown(request.root, &rel),
                             meta.len() >> 20,
                             super::MAX_BYTES >> 20
                         ));
                     return Vec::new();
                 }
-                let cached: Vec<Diagnostic> = results
+                let cached: Vec<Diagnostic> = scope
+                    .results
                     .get_or_compute(path, &resolved.cache_key(&rel), |bytes| {
                         let source = bytes
                             .filter(|_| policy.check_files && !engine::is_encrypted(&rel))
@@ -470,6 +473,10 @@ mod checker {
                         lossless,
                     }),
                 )
+                })();
+                found
+                    .into_iter()
+                    .map(|diagnostic| engine::rebased(request.root, home, diagnostic))
             })
             .collect();
         progress(files.len());

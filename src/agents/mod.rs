@@ -33,9 +33,10 @@ pub(crate) fn check(
     only: Option<HashSet<PathBuf>>,
     fix: bool,
 ) -> Result<Outcome> {
+    let tree = crate::config::Tree::single(root, config.clone())?;
     let request = Request {
         root,
-        config,
+        tree: &tree,
         paths,
         only,
         fix,
