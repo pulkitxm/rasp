@@ -349,8 +349,16 @@ fn is_extends_type_before_line_comment<'a>(
             .any(Comment::is_line)
 }
 
+/// The comments up to the last one that ends its line.
+/// When there is one, a multi-line block after it belongs to them as well: behind the `|` it would break a union that fits.
 pub fn up_to_last_line_ending_comment(comments: &[Comment]) -> &[Comment] {
-    let end = comments.iter().rposition(Comment::followed_by_newline).map_or(0, |last| last + 1);
+    if !comments.iter().any(Comment::followed_by_newline) {
+        return &[];
+    }
+    let end = comments
+        .iter()
+        .rposition(|comment| comment.followed_by_newline() || comment.is_multiline_block())
+        .map_or(0, |last| last + 1);
     &comments[..end]
 }
 
@@ -467,7 +475,7 @@ fn leading_comments<'a>(
 /// its last leading comment, a single-line block on its line, inside kept parentheses.
 /// A `(` in between is one the union drops (DIVERGENCES.md#union-hug-comment-before-dropped-paren).
 /// `TSUnionType::write` asserts in debug builds that it is the comment left for it to print.
-pub fn first_member_comment<'a>(
+fn first_member_comment<'a>(
     node: &AstNode<'_, '_, TSUnionType<'_>>,
     f: &JsFormatter<'_, 'a>,
 ) -> Option<&'a Comment> {

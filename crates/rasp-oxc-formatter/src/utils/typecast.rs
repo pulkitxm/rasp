@@ -385,7 +385,7 @@ pub fn format_leading_comments_and_open_paren(
 /// prints the leading comments that belong OUTSIDE the formatter-added `(`,
 /// and leaves the rest pending for the node's own leading-comments pass.
 ///
-/// Outside are, in an intersection:
+/// Outside are, for an operand of an intersection or a union, and for a union whose members hug:
 /// - inline comments that preceded the node's source `(`
 ///   inline comments keep their source side (`X & /* outside */ (/* inside */ A | B)`)
 /// - own-line comments up to the last one that ends its line, even from inside the source parentheses
@@ -401,7 +401,7 @@ pub fn format_leading_comments_and_open_paren(
 ///     (A | B);
 ///   ```
 ///
-/// Everywhere else the union prints its comments itself and all of them go inside, as in Prettier:
+/// Any other union prints its comments itself and all of them go inside, as in Prettier:
 /// ```ts
 /// type T = (
 ///   // c
@@ -432,10 +432,10 @@ pub fn format_outer_leading_comments_and_open_paren(
     write!(f, [FormatLeadingComments::Comments(&leading[..outside_len]), "("]);
 }
 
-/// How many of a node's leading comments (in source order, up to `start`) print outside its kept parentheses:
-/// none of a union that prints its own comments, else up to the last one with a `(` after it,
-/// then, when the next one starts its line or a line comment follows
-/// (`(// c` would put the members at the start of the next line), up to the last one that ends its line.
+/// How many of a node's leading comments (in source order) print outside its kept parentheses:
+/// none of a union that prints its own comments, else up to the last one with a `(` after it, then,
+/// when one of the rest starts its line or is a line comment (`(// c` would put the members at the start of the next line),
+/// up to the last one that ends its line.
 pub fn outer_leading_comments_len(
     leading: &[Comment],
     node: &AstNode<'_, '_, TSUnionType<'_>>,
@@ -453,7 +453,7 @@ pub fn outer_leading_comments_len(
         }
     }
     let rest = &leading[outside_len..];
-    if rest.first().is_some_and(Comment::preceded_by_newline) || rest.iter().any(Comment::is_line) {
+    if rest.iter().any(|comment| comment.is_line() || comment.preceded_by_newline()) {
         outside_len += up_to_last_line_ending_comment(rest).len();
     }
     outside_len
