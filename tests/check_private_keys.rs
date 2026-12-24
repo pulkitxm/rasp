@@ -994,7 +994,10 @@ fn public_text_between_the_two_markers_is_no_key() {
     let random = short_key();
     let filler = "run(one, two);\n".repeat(40);
     for (file, text) in [
-        ("token.js", format!("eyJ{random}")),
+        (
+            "token.js",
+            format!("eyJhbGciOiJFUzI1NiJ9.eyJzdWIiOiIxIn0.{random}"),
+        ),
         ("public.js", format!("MIIBIjANBgkqhkiG9w0BAQEF{random}")),
         ("ssh.js", format!("AAAAC3NzaC1lZDI1NTE5AAAAI{random}")),
     ] {

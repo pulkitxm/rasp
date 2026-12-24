@@ -307,10 +307,10 @@ fn is_key_piece(piece: &str) -> bool {
 }
 
 fn holds_a_long_run(body: &str) -> bool {
+    let before_a_token = body.split(WEB_TOKEN_START).next().unwrap_or(body);
     LONG_RUN.as_ref().is_some_and(|run| {
-        run.find_iter(body)
+        run.find_iter(before_a_token)
             .map(|run| run.as_str())
-            .take_while(|run| !run.starts_with(WEB_TOKEN_START))
             .filter(|run| !PUBLIC_STARTS.iter().any(|start| run.starts_with(start)))
             .any(|run| is_random(run, LONG_RUN_CHARS))
     })
