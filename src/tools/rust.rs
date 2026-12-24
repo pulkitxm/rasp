@@ -625,7 +625,7 @@ fn clippy(
             broken: None,
             errors: Vec::new(),
             built: None,
-            killed: BTreeSet::new(),
+            killed: None,
         });
     };
     let mut found = Vec::new();
@@ -719,19 +719,8 @@ fn clippy(
             fixes: Vec::new(),
         });
     }
-    let (broken, killed) = if output.status.success() {
-        (None, BTreeSet::new())
-    } else {
-        let stderr = String::from_utf8_lossy(&output.stderr);
-        let killed = killed_targets(&stderr);
-        let broken = unplaced.or_else(|| cargo_error(&stderr)).or_else(|| {
-            let explained =
-                !killed.is_empty() || found.iter().any(|item| item.severity == Severity::Error);
-            (!explained).then(|| super::reason(&output))
-        });
-        (broken, killed)
-    };
-    fixes.failed = broken.is_some() || !killed.is_empty();
+    let (broken, killed) = failure(&output, unplaced, &found);
+    fixes.failed = broken.is_some() || killed.is_some();
     errors.sort_by(|one, other| (&one.path, one.line).cmp(&(&other.path, other.line)));
     Ok(Clippy {
         found,
@@ -742,12 +731,30 @@ fn clippy(
     })
 }
 
+fn failure(
+    output: &Output,
+    unplaced: Option<String>,
+    found: &[Found],
+) -> (Option<String>, Option<String>) {
+    if output.status.success() {
+        return (None, None);
+    }
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    let killed = killed_targets(&stderr);
+    let broken = unplaced.or_else(|| cargo_error(&stderr)).or_else(|| {
+        let explained =
+            killed.is_some() || found.iter().any(|item| item.severity == Severity::Error);
+        (!explained).then(|| super::reason(output))
+    });
+    (broken, killed)
+}
+
 struct Clippy {
     found: Vec<Found>,
     broken: Option<String>,
     errors: Vec<BuildError>,
     built: Option<Built>,
-    killed: BTreeSet<String>,
+    killed: Option<String>,
 }
 
 struct BuildError {
@@ -821,6 +828,7 @@ struct Members {
 
 #[derive(Deserialize)]
 struct Package {
+    name: String,
     manifest_path: PathBuf,
     dependencies: Vec<Dependency>,
     features: BTreeMap<String, Vec<String>>,
@@ -901,9 +909,8 @@ fn members(cargo: &Path, workspace: &Path) -> BTreeMap<PathBuf, Package> {
 fn cause<'run>(
     package: &Path,
     members: &BTreeMap<PathBuf, Package>,
-    run: &'run Clippy,
+    errors: &'run [BuildError],
 ) -> Option<&'run BuildError> {
-    let errors = &run.errors;
     let mut seen = BTreeSet::from([package.to_path_buf()]);
     let mut open = vec![package.to_path_buf()];
     while let Some(next) = open.pop() {
@@ -917,10 +924,7 @@ fn cause<'run>(
         open.extend(needs.filter(|need| seen.insert(need.clone())));
     }
     let others = |error: &&BuildError| !members.contains_key(&error.package);
-    errors
-        .iter()
-        .find(others)
-        .or_else(|| errors.first().filter(|_| run.killed.is_empty()))
+    errors.iter().find(others).or_else(|| errors.first())
 }
 
 fn unchecked_files(
@@ -930,14 +934,8 @@ fn unchecked_files(
     wanted: &BTreeSet<String>,
     run: &Clippy,
 ) -> Vec<FileFailure> {
-    let names: Vec<&str> = run.killed.iter().map(String::as_str).collect();
-    let killed = (!names.is_empty()).then(|| FileFailure {
-        tool: Linter::Clippy.tool(),
-        path: crate::engine::relative(root, &workspace.join("Cargo.toml")),
-        reason: format!("error: could not compile {}", names.join(", ")),
-    });
     let Some(built) = run.built.as_ref().filter(|_| run.broken.is_none()) else {
-        return killed.into_iter().collect();
+        return Vec::new();
     };
     let members = members(cargo, workspace);
     let mut stopped: BTreeMap<(&str, usize), (&BuildError, BTreeSet<PathBuf>)> = BTreeMap::new();
@@ -953,6 +951,8 @@ fn unchecked_files(
         let Some(member) = members.get(&package) else {
             continue;
         };
+        let title = format!("`{}` (", member.name);
+        let was_killed = run.killed.iter().any(|names| names.contains(&title));
         let error = member.targets_of(&file).into_iter().find_map(|target| {
             let source = real(&target.src_path);
             let mut own = run
@@ -960,10 +960,15 @@ fn unchecked_files(
                 .iter()
                 .filter(|error| error.target == source)
                 .peekable();
-            let waits =
-                own.peek().is_none() && member.builds(target) && !built.targets.contains(&source);
-            own.find(|error| error.compile)
-                .or_else(|| waits.then(|| cause(&package, &members, run)).flatten())
+            let waits = own.peek().is_none()
+                && !was_killed
+                && member.builds(target)
+                && !built.targets.contains(&source);
+            own.find(|error| error.compile).or_else(|| {
+                waits
+                    .then(|| cause(&package, &members, &run.errors))
+                    .flatten()
+            })
         });
         let Some(error) = error else {
             continue;
@@ -995,7 +1000,6 @@ fn unchecked_files(
                 ),
             })
         })
-        .chain(killed)
         .collect()
 }
 
@@ -1021,7 +1025,7 @@ fn cargo_error(stderr: &str) -> Option<String> {
     Some(super::message::message(&lines.get(at..)?.join("\n")))
 }
 
-fn killed_targets(stderr: &str) -> BTreeSet<String> {
+fn killed_targets(stderr: &str) -> Option<String> {
     let mut lines = stderr.lines().filter(|line| !line.is_empty()).peekable();
     let mut killed = BTreeSet::new();
     while let Some(line) = lines.next() {
@@ -1033,10 +1037,11 @@ fn killed_targets(stderr: &str) -> BTreeSet<String> {
             .map_or((rest, false), |(name, _)| (name, true));
         if !has_errors || lines.peek() == Some(&"Caused by:") {
             let name = name.split("; ").next().unwrap_or(name);
-            _ = killed.insert(name.to_owned());
+            _ = killed.insert(name);
         }
     }
-    killed
+    let names = killed.into_iter().collect::<Vec<_>>().join(", ");
+    (!names.is_empty()).then(|| format!("error: could not compile {names}"))
 }
 
 pub(crate) fn available() -> bool {
@@ -1176,7 +1181,8 @@ pub(crate) fn lint(root: &Path, files: &[PathBuf], online: bool) -> Result<Linte
                     item.message.clone(),
                 ))
         }));
-        linted.failed.extend(run.broken.map(|reason| FileFailure {
+        let failed = run.broken.into_iter().chain(run.killed);
+        linted.failed.extend(failed.map(|reason| FileFailure {
             tool: Linter::Clippy.tool(),
             path: crate::engine::relative(root, &workspace.join("Cargo.toml")),
             reason,
@@ -1208,8 +1214,14 @@ mod tests {
     #[test]
     fn a_compiler_was_killed_when_cargo_counts_no_error_or_names_a_cause() {
         let said = "error: could not compile `a` (lib) due to 2 previous errors; 1 warning emitted\nwarning: build failed, waiting for other jobs to finish...\nerror: could not compile `b` (lib test); 1 warning emitted\nerror: could not compile `c` (test \"t\") due to 1 previous error\n\nCaused by:\n  process didn't exit successfully: `rustc` (signal: 9, SIGKILL: kill)\nerror: could not compile `d` (lib)\n";
-        let killed: Vec<String> = killed_targets(said).into_iter().collect();
-        assert_eq!(killed, ["`b` (lib test)", "`c` (test \"t\")", "`d` (lib)"]);
+        assert_eq!(
+            killed_targets(said).unwrap(),
+            "error: could not compile `b` (lib test), `c` (test \"t\"), `d` (lib)"
+        );
+        assert_eq!(
+            killed_targets("error: could not compile `a` (lib) due to 1 previous error\n"),
+            None
+        );
     }
 
     #[test]

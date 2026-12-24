@@ -1106,3 +1106,57 @@ fn an_error_outside_the_workspace_is_still_the_reason_beside_a_killed_compile() 
         assert!(stderr.contains(reason), "{stdout}{stderr}");
     }
 }
+
+#[cfg(unix)]
+#[test]
+fn an_error_that_no_path_dependency_leads_to_is_still_the_reason_beside_a_killed_compile() {
+    if !has_clippy() {
+        return;
+    }
+    let package = |name: &str, needs: &str| {
+        format!("[package]\nname = \"{name}\"\nversion = \"0.1.0\"\nedition = \"2024\"\n{needs}")
+    };
+    let (_dir, root) = project(&[
+        (
+            "Cargo.toml",
+            "[workspace]\nmembers = [\"base\", \"two\", \"user\"]\nexclude = [\"mid\"]\nresolver = \"3\"\n",
+        ),
+        ("base/Cargo.toml", &package("base", "")),
+        (
+            "base/src/lib.rs",
+            "pub fn size() -> usize {\n    \"text\"\n}\n",
+        ),
+        (
+            "mid/Cargo.toml",
+            &package("mid", "\n[dependencies]\nbase = { path = \"../base\" }\n"),
+        ),
+        (
+            "mid/src/lib.rs",
+            "pub fn size() -> usize {\n    base::size()\n}\n",
+        ),
+        ("two/Cargo.toml", &package("two", "")),
+        ("two/src/lib.rs", LIBRARY),
+        (
+            "user/Cargo.toml",
+            &package("user", "\n[dependencies]\nmid = { path = \"../mid\" }\n"),
+        ),
+        (
+            "user/src/lib.rs",
+            "pub fn size() -> usize {\n    mid::size()\n}\n",
+        ),
+        ("target/.keep", ""),
+    ]);
+    let wrapper = wrapper_that_kills(&root, &["two"], "");
+    let (_, stdout, stderr) = lint_with(
+        &root,
+        &["--no-cache", "--output-format", "concise", "."],
+        &[("RUSTC_WRAPPER", &wrapper)],
+    );
+    for reason in [
+        "clippy could not lint user/Cargo.toml: base/src/lib.rs, line 2: mismatched types\n",
+        "clippy could not lint Cargo.toml: error: could not compile `two` (lib",
+    ] {
+        assert!(stderr.contains(reason), "{stdout}{stderr}");
+    }
+    assert!(!stderr.contains("two/Cargo.toml"), "{stdout}{stderr}");
+}
