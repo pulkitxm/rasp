@@ -1074,7 +1074,7 @@ fn the_cops_of_the_plugins_that_loaded_run_and_the_missing_plugin_is_named() {
     let report = ruby(&config).unwrap();
     assert!(
         report.failed[0].ends_with(
-            "Migration/DepartmentName; list rubocop-graphql under `plugins` in that config"
+            "Style/DisableCopsWithinSourceCodeDirective; list rubocop-graphql under `plugins` in that config"
         ),
         "{:?}",
         report.failed
