@@ -19,10 +19,10 @@ impl<'a> LineSuffixes<'a> {
         const HARD_BREAK: &FormatElement = &FormatElement::Line(LineMode::Hard);
 
         let start = self.suffixes.len();
-        if self.holds_line_comment {
-            self.suffixes.push(LineSuffixEntry::Suffix(HARD_BREAK));
-        }
         self.suffixes.extend(elements.into_iter().map(LineSuffixEntry::Suffix));
+        if self.holds_line_comment && !starts_with_line_break(&self.suffixes[start..]) {
+            self.suffixes.insert(start, LineSuffixEntry::Suffix(HARD_BREAK));
+        }
         self.holds_line_comment = self.suffixes[start..].iter().any(|entry| match entry {
             LineSuffixEntry::Suffix(FormatElement::Text { text, .. }) => text.starts_with("//"),
             _ => false,
@@ -42,6 +42,17 @@ impl<'a> LineSuffixes<'a> {
     pub(super) fn has_pending(&self) -> bool {
         !self.suffixes.is_empty()
     }
+}
+
+fn starts_with_line_break(suffix: &[LineSuffixEntry<'_>]) -> bool {
+    suffix
+        .iter()
+        .find_map(|entry| match entry {
+            LineSuffixEntry::Suffix(FormatElement::Tag(_)) => None,
+            LineSuffixEntry::Suffix(FormatElement::Line(mode)) => Some(mode.will_break()),
+            _ => Some(false),
+        })
+        .unwrap_or(false)
 }
 
 #[derive(Debug, Copy, Clone)]
