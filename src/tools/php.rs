@@ -215,7 +215,7 @@ pub(crate) fn format_all(files: &[(&Path, &str)]) -> Vec<Result<String>> {
 }
 
 fn format_together(files: &[(&Path, &str)], version: &[String]) -> Result<Vec<Option<String>>> {
-    let dir = tempfile::tempdir()?;
+    let dir = crate::child::private_temp_folder()?;
     let target = |at: usize| dir.path().join(format!("{at}.php"));
     let canary = dir.path().join(CANARY.0);
     std::fs::write(&canary, CANARY.1)?;
@@ -432,7 +432,7 @@ fn unparsed(offers: &[Corrected]) -> Result<BTreeSet<usize>> {
     if offers.is_empty() {
         return Ok(BTreeSet::new());
     }
-    let dir = tempfile::tempdir()?;
+    let dir = crate::child::private_temp_folder()?;
     for (index, fix) in offers.iter().enumerate() {
         std::fs::write(dir.path().join(format!("{index}.php")), &fix.after)?;
     }

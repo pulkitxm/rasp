@@ -126,6 +126,27 @@ Measured the cache in 3ms`;
     <code>JDK_JAVA_OPTIONS</code> or <code>_JAVA_OPTIONS</code> win.
   </p>
   <p>
+    ShellCheck reads every script that another one sources again, so rasp hands
+    it many scripts in small batches, spread over the CPU cores. The findings
+    are those of one ShellCheck run over all scripts. On Linux, from 64 KiB of
+    scripts on, the batches run in a private temporary copy of the project that
+    holds only the scripts, their <code>.shellcheckrc</code> and{" "}
+    <code>.editorconfig</code> files, folders and links. The kernel (Landlock)
+    keeps ShellCheck from opening anything else.
+  </p>
+  <p>
+    The copy is left out on other systems, on kernels without Landlock, for your
+    own ShellCheck that does not start under it, and when it could change a
+    finding. That is the case, for example, with <code>external-sources</code>,{" "}
+    <code>SHELLCHECK_OPTS</code>, ShellCheck settings in your home folder, an
+    absolute <code>source-path</code>, a script that sources a device or reaches
+    the project through a path outside it, a source written in character codes,
+    or a very large number of folders. Then up to 512 scripts go to one
+    ShellCheck process, on Windows fewer when their paths are long. More are
+    split into batches that carry the scripts they source, as far as rasp can
+    read those from the text.
+  </p>
+  <p>
     To see where the time goes, set <code>RASP_TIMINGS</code> to a file. Each
     run adds one JSON line for every official tool <code>rasp lint</code> uses
     and one for every process it starts for a tool, with its name, its length

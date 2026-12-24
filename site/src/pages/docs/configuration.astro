@@ -447,11 +447,13 @@ exclude = ["fixtures/**", "*.generated.ts", "src/gen", "**/legacy/**"]`}</code><
     children first.
   </p>
   <p>
-    A workflow whose <code>run</code> script takes ShellCheck past a limit under
-    actionlint is linted once more without following the data flow, which is
-    what grows without bound, and without ShellCheck when that does not end
-    either. The file is still listed under <code>failed</code>, with the rules
-    that were left out.
+    A shell script that takes ShellCheck past a limit is linted once more
+    without following its data flow, which is what grows without bound, and so
+    is a workflow whose <code>run</code> script does the same under actionlint.
+    The file is still listed under <code>failed</code>, with the rules that were
+    left out. A script that sources such a file is linted together with it in
+    the same way and names it. A workflow that does not end either way is linted
+    without ShellCheck.
   </p>
   <dl>
     <dt>
@@ -460,9 +462,10 @@ exclude = ["fixtures/**", "*.generated.ts", "src/gen", "**/legacy/**"]`}</code><
     <dd>
       Seconds a tool may run per file. A tool that checks a batch of files gets
       that many seconds for each file in the batch. The Java and Kotlin tools,
-      rustfmt, <code>dart format</code>, mago, buf and terraform share the time
-      of a batch instead: one <code>timeout</code> and a 64th of it for each
-      file. Default <code>120</code>; <code>0</code> turns the limit off.
+      shellcheck, rustfmt, <code>dart format</code>, mago, buf and terraform
+      share the time of a batch instead: one <code>timeout</code> and a 64th of
+      it for each file. Default <code>120</code>; <code>0</code> turns the limit
+      off.
     </dd>
     <dt>
       <code>memory</code>

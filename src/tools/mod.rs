@@ -24,6 +24,10 @@ pub(crate) mod ruby;
 pub(crate) mod rust;
 pub(crate) mod rust_format;
 pub(crate) mod shell;
+mod shell_places;
+mod shell_sources;
+#[cfg_attr(not(target_os = "linux"), path = "shell_unstaged.rs")]
+mod shell_stage;
 #[cfg(feature = "sql")]
 mod sql;
 pub(crate) mod swift;

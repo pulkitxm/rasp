@@ -32,7 +32,7 @@ pub(super) fn format_all(files: Vec<(usize, Source<'_>)>) -> HashMap<usize, Stri
 }
 
 fn copied(version: Option<&str>, texts: &[(usize, &str)]) -> Option<Vec<(usize, String)>> {
-    let copies = tempfile::tempdir().ok()?;
+    let copies = crate::child::private_temp_folder().ok()?;
     if texts.len() < 2 || !uses_default_style(copies.path()) {
         return None;
     }

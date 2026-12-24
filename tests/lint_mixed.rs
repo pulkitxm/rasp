@@ -214,11 +214,12 @@ fn engine_results_do_not_depend_on_lint_jobs() {
         stdout.contains("no-debugger"),
         "oxlint ran: {stdout}{stderr}"
     );
-    for name in ["hadolint", "shellcheck", "actionlint"] {
-        assert!(
-            stderr.contains(&format!("warning: {name} could not run")),
-            "{name}: {stderr}"
-        );
+    for warning in [
+        "hadolint could not run",
+        "shellcheck could not lint run.sh: shellcheck is broken",
+        "actionlint could not run",
+    ] {
+        assert!(stderr.contains(&format!("warning: {warning}")), "{stderr}");
     }
     let parallel = lint("3");
     let lines = |text: &str| {
@@ -287,7 +288,7 @@ fn a_tool_killed_by_a_signal_says_so() {
         .unwrap();
     let stderr = String::from_utf8_lossy(&output.stderr);
     assert!(
-        stderr.contains("shellcheck failed: killed by signal 9"),
+        stderr.contains("shellcheck could not lint run.sh: killed by signal 9"),
         "{stderr}"
     );
     assert_eq!(output.status.code(), Some(0), "{stderr}");

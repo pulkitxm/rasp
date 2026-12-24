@@ -153,7 +153,7 @@ fn format_together(files: &[(&Path, &str)]) -> Result<Vec<Option<String>>> {
     if files.len() == 1 {
         return Ok(Vec::new());
     }
-    let dir = tempfile::tempdir()?;
+    let dir = crate::child::private_temp_folder()?;
     let target = |index: usize| dir.path().join(format!("{index}.tf"));
     for (index, (_, text)) in files.iter().enumerate() {
         std::fs::write(target(index), text)?;
