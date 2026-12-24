@@ -257,18 +257,54 @@ fn without_comments(text: &str, lang: crate::lang::Lang) -> (String, String) {
     (code, comments)
 }
 
+fn ruby_comments_apart(text: &str) -> (String, bool) {
+    let mut apart = text.to_owned();
+    let lexed = crate::comments::lex(text, crate::lang::Lang::Ruby);
+    let mut hides_comments = ["%i", "%I", "%w", "%W"]
+        .iter()
+        .any(|open| text.contains(open));
+    for (at, _) in text
+        .match_indices('#')
+        .collect::<Vec<_>>()
+        .into_iter()
+        .rev()
+    {
+        let is_value = text[at + 1..].starts_with(['{', '$', '@']);
+        if !lexed.in_string(at) {
+            apart.insert_str(at + 1, " ");
+            apart.insert(at, ' ');
+        } else if !is_value {
+            let mut around = lexed.strings.iter();
+            let end = around.find(|&&(start, end)| start <= at && at < end);
+            hides_comments |= end.is_some_and(|&(_, end)| text[at..end].contains('\n'));
+        }
+    }
+    (apart, hides_comments)
+}
+
 pub(super) fn ruby(before: &str, after: &str) -> Result<bool, String> {
     let read = |text: &str| {
-        let text = text.replace("#{' '}", " ").replace("# ", " # ");
+        let (text, hides_comments) = ruby_comments_apart(&text.replace("#{' '}", " "));
         let (code, comments) = without_comments(&text, crate::lang::Lang::Ruby);
         let mut comments = wordy(&comments);
         comments.sort_unstable();
         let mut words = wordy(&code);
         words.push("and the comments".to_owned());
         words.extend(comments);
-        (words, signs(&code, "<>=!&|+-*/%^~?@$.:\"'`"))
+        if hides_comments {
+            words.sort_unstable();
+        }
+        let mut signs = signs(&code, "<>=!&|+-*/%^~?@$.:\"'`");
+        if hides_comments {
+            signs.sort_unstable();
+        }
+        (words, signs, hides_comments)
     };
-    let (before, after) = (read(before), read(after));
+    let (before, mut after) = (read(before), read(after));
+    if before.2 && !after.2 {
+        after.0.sort_unstable();
+        after.1.sort_unstable();
+    }
     _ = first_difference(&before.0, &after.0)?;
     first_difference(&before.1, &after.1)
 }
@@ -2096,6 +2132,10 @@ fn the_other_tool_checks_find_what_changes_the_code() {
             "package p\nimport\"\\x61\"",
             "package p\n\nimport \"a\"\n",
         ),
+        (ruby, "5#0", "5 # 0\n"),
+        (ruby, "a = \"b\n\"#{c} d\n", "a = \"b\n\" # {c} d\n"),
+        (ruby, "a(\"b#{c(d # e\n)}\")\nf", "a(\"b#{c(d)}\") # e\nf\n"),
+        (ruby, "a = %i[b # c\n].d\ne", "a = %i[b # c].d\ne\n"),
         (terraform, "e {\n a=\"${0. o}\"\n}", "e {\n  a = 0.o\n}"),
         (
             terraform,
