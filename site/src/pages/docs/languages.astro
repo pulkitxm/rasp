@@ -329,7 +329,7 @@ const sections: Section[] = [
       {
         code: 'svc/main.go:4:13: error [govet/printf] fmt.Printf format %d has arg "x" of wrong type string',
       },
-      "Without a Go toolchain, rasp runs the part of vet that needs no type information, compiled in as Rust code: `appends`, `assign`, `atomic`, `bools`, `buildtag`, `defers`, `directive`, `nilfunc`, `stdmethods`, `structtag`, `tests`, `unreachable` and `unusedresult`. It reports only what `go vet` would report too, and leaves out what needs types, such as `printf` and `copylocks`. The run is still incomplete and exits `2`, because the other checks did not run: install Go, or set `govet = \"off\"` under `[rules]`.",
+      'Without a Go toolchain, rasp runs the part of vet that needs no type information, compiled in as Rust code: `appends`, `assign`, `atomic`, `bools`, `buildtag`, `defers`, `directive`, `nilfunc`, `stdmethods`, `structtag`, `tests`, `unreachable` and `unusedresult`. It reports only what `go vet` would report too, and leaves out what needs types, such as `printf` and `copylocks`. The run is still incomplete and exits `2`, because the other checks did not run: install Go, or set `govet = "off"` under `[rules]`.',
     ],
   },
   {
