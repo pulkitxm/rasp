@@ -3267,6 +3267,66 @@ fn a_driver_of_a_warehouse_counts_beside_that_of_the_database() {
 }
 
 #[test]
+fn a_word_in_a_manifest_is_no_driver() {
+    let text = "ALTER TABLE t DROP PRIMARY KEY;\n";
+    for (manifest, words) in [
+        ("pyproject.toml", "[project]\nkeywords = [\"duckdb\"]\n"),
+        ("pyproject.toml", "keywords = [\n  \"trino\",\n]\n"),
+        ("pyproject.toml", "[x]\nduckdb = [\"sqlglot[duckdb]>=2\"]\n"),
+        ("requirements.txt", "sqlglot[duckdb]\n"),
+        (
+            "package.json",
+            "{\"keywords\": [\"trino\", \"postgres\"]}\n",
+        ),
+    ] {
+        let dir = project(&[(manifest, words), ("q.sql", text)]);
+        assert_eq!(unread(dir.path()), Vec::<String>::new(), "{words}");
+    }
+    let text = "SELECT * EXCLUDE (a) FROM t;\n";
+    for (manifest, driver) in [
+        ("requirements.txt", "duckdb\n"),
+        ("requirements.txt", "duckdb[all] >= 1.0 # note\n"),
+        ("pyproject.toml", "dependencies = [\"duckdb>=1.0\"]\n"),
+        ("pyproject.toml", "duckdb = \"^1.0\"\n"),
+        ("pyproject.toml", "duckdb = {version = \"1\"}\n"),
+        ("package.json", "{\"dependencies\": {\"duckdb\": \"^1\"}}\n"),
+        ("Cargo.toml", "[dependencies]\nduckdb = \"1\"\n"),
+    ] {
+        let dir = project(&[(manifest, driver), ("q.sql", text)]);
+        let note = note(dir.path());
+        assert!(
+            note.contains(&format!("duckdb for 1 file ({manifest})")),
+            "{driver}: {note}"
+        );
+    }
+}
+
+#[test]
+fn a_comment_inside_the_code_of_a_mysql_comment_does_not_end_it() {
+    let trigger = "DELIMITER ;;\n/*!50003 CREATE*/ /*!50017 DEFINER=`root`@`localhost`*/ /*!50003 TRIGGER t1 BEFORE INSERT ON t FOR EACH ROW BEGIN\n  /* keep the time */\n  SET NEW.a = NOW();\nEND */;;\nDELIMITER ;\n";
+    let view = "/*!50001 CREATE VIEW v AS SELECT a /* why */ FROM t */;\n";
+    let maria = "/*M!100101 CREATE VIEW v AS SELECT a /* why */ FROM t */;\n";
+    let plain = "SELECT `a` FROM t /* a/*.b */ LIMIT 1;\n";
+    for config in ["", "[sql]\ndialect = \"mysql\"\n"] {
+        let dir = project(&[
+            ("rasp.toml", config),
+            ("mysql/a.sql", trigger),
+            ("mysql/b.sql", view),
+            ("mysql/c.sql", maria),
+            ("mysql/d.sql", plain),
+        ]);
+        assert_eq!(unread(dir.path()), Vec::<String>::new(), "{config}");
+        drop(rasp(dir.path(), &["lint", "--fix", "."]));
+        drop(rasp(dir.path(), &["fmt", "."]));
+        let output = rasp(dir.path(), &["fmt", "--check", "."]);
+        assert_eq!(output.status.code(), Some(0), "{config}: {output:?}");
+        let after = std::fs::read_to_string(dir.path().join("mysql/a.sql")).unwrap();
+        assert!(after.contains("/* keep the time */\n"), "{after}");
+        assert!(after.contains("END */;;\n"), "{after}");
+    }
+}
+
+#[test]
 fn a_kept_result_of_a_pipeline_follows_the_sql_of_other_folders() {
     let shared = "CREATE EXTENSION x;\nSELECT a::jsonb FROM t;\n";
     let dir = project(&[

@@ -673,9 +673,10 @@ them. rasp adds the common forms of these to its grammar:
 - SQLite, MySQL, MariaDB, Oracle, Snowflake and BigQuery: a comment ends at its first
   `*/`, as in these databases. sqruff reads `/* db/*.sql */` on to a second `*/`. In
   SQLite it goes on to the end of the file without one and checks none of the SQL in
-  between, and in the others it cannot read the file.
+  between, and in the others it cannot read the file. In MySQL and MariaDB the text of
+  `/*!50003 ... */` is code, so a comment inside it does not end it.
 - `ansi`: a comment ends at its first `*/` when a second one is missing. Without a set
-  dialect this does not hold where a setting or a name shows a database that nests
+  dialect this does not hold where a setting, a name or a driver shows a database that nests
   comments, such as Postgres, because there the comment is still open.
 
 ## SQL: a file that sqruff cannot parse gets a second reading

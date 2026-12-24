@@ -653,9 +653,27 @@ impl<'a> Lexer<'a> {
         self.after(open + 1 + mark.len_utf8(), &format!("{close}'"))
     }
 
+    fn is_code_of_mysql(&self, open: usize) -> bool {
+        matches!(
+            self.syntax.dialect,
+            DialectKind::Mysql | DialectKind::Mariadb
+        ) && (self.starts(open, "/*!") || self.starts(open, "/*M!"))
+    }
+
     fn comment_end(&self, open: usize) -> usize {
         if !self.syntax.nests_comments() {
-            return self.after(open + 2, "*/");
+            let mut at = open + 2;
+            while self.is_code_of_mysql(open) {
+                let inner = self.after(at, "/*");
+                if inner == usize::MAX || inner > self.after(at, "*/") {
+                    break;
+                }
+                at = self.after(inner, "*/");
+                if at == usize::MAX {
+                    return at;
+                }
+            }
+            return self.after(at, "*/");
         }
         let bytes = self.text.as_bytes();
         let mut depth = 1_usize;

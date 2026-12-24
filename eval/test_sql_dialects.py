@@ -17,8 +17,8 @@ import json, pathlib, sys
 files = sys.argv[sys.argv.index("--") + 1:]
 ansi = "ansi" in pathlib.Path("rasp.toml").read_text()
 if sys.argv[1:3] == ["fmt", "--check"]:
-    for name, why in zip(files, [" as x at line 1", ": no closing bracket"]):
-        print(f"failed {{name}}  the file could not be parsed{{why}}, so it was not checked")
+    for name, why in zip(files, ["parsed as x at line 1", "read with certainty: a string"]):
+        print(f"failed {{name}}  the file could not be {{why}}, so it was not checked")
     sys.exit(2)
 if sys.argv[1] == "fmt":
     for name in files:

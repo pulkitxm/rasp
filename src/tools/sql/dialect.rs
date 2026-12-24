@@ -444,14 +444,22 @@ fn are_kin(one: DialectKind, other: DialectKind) -> bool {
 
 pub(super) fn is_postgres_of_sqlc(file: &Path) -> bool {
     let (file, project) = place(file);
-    let covers = |known: &Evidence| known.rank == Rank::Sqlc && known.covers(&file);
+    is_postgres_of_sqlc_in(&project, &file)
+}
+
+fn is_postgres_of_sqlc_in(project: &Project, file: &Path) -> bool {
+    let covers = |known: &Evidence| known.rank == Rank::Sqlc && known.covers(file);
     let found = project.nearest(covers);
     found.is_some_and(|known| known.dialect == DialectKind::Postgres)
 }
 
-fn place(file: &Path) -> (PathBuf, Project) {
+fn placed(file: &Path) -> PathBuf {
     let absolute = std::path::absolute(file).unwrap_or_else(|_| file.to_path_buf());
-    let file = project::normal(dunce::simplified(&absolute));
+    project::normal(dunce::simplified(&absolute))
+}
+
+fn place(file: &Path) -> (PathBuf, Project) {
+    let file = placed(file);
     let project = Project::of(&file);
     (file, project)
 }
@@ -475,24 +483,28 @@ pub(crate) fn signs_of(folder: &Path, files: &[String], dialect: Option<&str>) -
         .into_iter()
         .flat_map(|folder| IGNORE_FILES.map(|name| project::config(&folder.join(name))))
         .collect();
-    let settings: BTreeMap<_, _> = files
+    let parents: BTreeMap<_, _> = files
         .iter()
         .map(|(_, file)| (file.parent(), file))
         .collect::<BTreeMap<_, _>>()
         .into_par_iter()
-        .map(|(parent, file)| (parent, config::settings(file).ok()))
+        .map(|(parent, file)| (parent, (config::settings(file).ok(), place(file).1)))
         .collect();
     let signs = files.par_iter().map(|(name, file)| {
-        let settings = settings.get(&file.parent()).and_then(Option::as_ref);
-        let is_set = settings.is_none_or(config::sets_dialect);
-        let signs = (!is_set).then(|| choices(file, ""));
-        let near = signs.as_ref().map(|signs| near(file, "", signs));
-        format!("{name} {} {signs:?} {near:?}\n", is_postgres_of_sqlc(file))
+        let Some((settings, project)) = parents.get(&file.parent()) else {
+            return String::new();
+        };
+        let file = placed(file);
+        let is_set = settings.as_ref().is_none_or(config::sets_dialect);
+        let signs = (!is_set).then(|| choices_in(project, &file, ""));
+        let near = signs.as_ref().map(|signs| near_in(project, "", signs));
+        let is_of_sqlc = is_postgres_of_sqlc_in(project, &file);
+        format!("{name} {is_of_sqlc} {signs:?} {near:?}\n")
     });
     let signs: String = signs.collect();
-    let settings: Vec<_> = settings
+    let settings: Vec<_> = parents
         .values()
-        .map(|settings| settings.as_ref().map(config::sorted))
+        .map(|(settings, _)| settings.as_ref().map(config::sorted))
         .collect();
     Some(format!("{ignored:?}\n{settings:?}\n{signs}"))
 }
@@ -559,11 +571,14 @@ fn has_slash_comments(text: &str) -> bool {
 }
 
 pub(super) fn near(file: &Path, text: &str, signs: &Signs) -> Vec<Choice> {
+    near_in(&place(file).1, text, signs)
+}
+
+fn near_in(project: &Project, text: &str, signs: &Signs) -> Vec<Choice> {
     let mut seen: BTreeSet<_> = signs.choices.iter().map(|choice| choice.dialect).collect();
     if has_slash_comments(text) {
         _ = seen.insert(DialectKind::Duckdb);
     }
-    let (_, project) = place(file);
     if project.evidence().any(|found| !found.is_empty()) {
         return Vec::new();
     }
@@ -584,6 +599,10 @@ pub(super) fn near(file: &Path, text: &str, signs: &Signs) -> Vec<Choice> {
 
 pub(super) fn choices(file: &Path, text: &str) -> Signs {
     let (file, project) = place(file);
+    choices_in(&project, &file, text)
+}
+
+fn choices_in(project: &Project, file: &Path, text: &str) -> Signs {
     let of = |dialect, sign, why: &str| Choice {
         dialect,
         sign,
@@ -591,7 +610,7 @@ pub(super) fn choices(file: &Path, text: &str) -> Signs {
     };
     let covering = RANKS
         .iter()
-        .filter_map(|rank| project.nearest(|known| known.rank == *rank && known.covers(&file)));
+        .filter_map(|rank| project.nearest(|known| known.rank == *rank && known.covers(file)));
     let mut choices = Vec::new();
     for evidence in covering {
         let choice = project.because(evidence);
@@ -607,7 +626,7 @@ pub(super) fn choices(file: &Path, text: &str) -> Signs {
         choices.push(choice);
     }
     let is_covered = !choices.is_empty();
-    let inside = file.strip_prefix(&project.top).unwrap_or(&file);
+    let inside = file.strip_prefix(&project.top).unwrap_or(file);
     choices.extend(names::dialects(inside).into_iter().map(|(dialect, name)| {
         of(
             dialect,
