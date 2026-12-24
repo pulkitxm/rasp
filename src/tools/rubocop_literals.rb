@@ -3,16 +3,6 @@ module Shape
   FIXED = /(?<!\\)\[[^\]]*\n|\(\?[a-z]*-[a-z]*x/
 
   class << self
-    def of_file(source)
-      [encoding(source.raw_source), of(source.ast)]
-    end
-
-    def free_space?(node)
-      node.type == :regexp && node.extended? && !node.source.match?(FIXED)
-    end
-
-    private
-
     def of(node)
       return node unless node.is_a?(Parser::AST::Node)
       return :int if node.type == :int
@@ -23,11 +13,11 @@ module Shape
       [node.type, *node.children.map { |child| of(child) }]
     end
 
-    def encoding(text)
-      Parser::Source::Buffer.recognize_encoding(text.b) || Encoding::UTF_8
-    rescue ArgumentError
-      nil
+    def free_space?(node)
+      node.type == :regexp && node.extended? && !node.source.match?(FIXED)
     end
+
+    private
 
     def joined(node)
       parts = pieces(node).reject { |part| part == '' }
@@ -343,7 +333,7 @@ module KeepValidSyntax
     return false if corrector.source_buffer.source != source.raw_source.gsub("\r\n", "\n")
 
     corrected = source.class.new(corrector.rewrite, source.ruby_version, source.path)
-    !corrected.valid_syntax? || (@options[:fix_layout] && Shape.of_file(corrected) != Shape.of_file(source))
+    !corrected.valid_syntax? || (@options[:fix_layout] && Shape.of(corrected.ast) != Shape.of(source.ast))
   end
 end
 

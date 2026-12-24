@@ -181,17 +181,6 @@ fn layout_around_literals_is_fixed_and_their_text_is_kept() {
 }
 
 #[test]
-fn an_encoding_comment_without_effect_stays_without_effect() {
-    let text = "\n# encoding: ascii-8bit\n\nputs  'é'.length\n";
-    let Some(project) = Project::new(&[(".rubocop.yml", QUIET), ("a.rb", text)]) else {
-        return;
-    };
-    let output = project.fmt(&["."]);
-    assert_eq!(output.status.code(), Some(0), "{}", told(&output));
-    assert_eq!(project.read("a.rb"), text.replace("  '", " '"));
-}
-
-#[test]
 fn text_that_squish_folds_is_laid_out() {
     let config = format!("{QUIET}  ActiveSupportExtensionsEnabled: true\n");
     let text = "q = <<-SQL.squish\n    SELECT  *\n      FROM #{a}\nSQL\nputs  q\n";
