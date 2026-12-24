@@ -81,6 +81,17 @@ class JudgeTest(unittest.TestCase):
         self.assertEqual([row["class"] for row in verdict["new"]], ["panic"])
         self.assertEqual([row["repo"] for row in verdict["known"]], ["a/a", "b/b"])
 
+    def test_a_known_failure_of_some_repos_covers_no_other_repo(self):
+        known = [{**LOST, "repos": ["a/a", "b/b"], "reason": "unread before"}]
+        swept = [result("a/a", LOST), result("c/c", LOST)]
+        verdict = gate.judge(swept, known, ["a/a", "c/c"])
+        self.assertEqual([row["repo"] for row in verdict["new"]], ["c/c"])
+        self.assertEqual([row["repo"] for row in verdict["known"]], ["a/a"])
+        self.assertEqual(verdict["gone"], [])
+        self.assertEqual(gate.judge([result("c/c")], known, ["c/c"])["gone"], [])
+        verdict = gate.judge([result("a/a")], known, ["a/a"])
+        self.assertIn("- a/a, b/b: lost finding in `lint`", gate.markdown(verdict))
+
     def test_a_repo_without_a_result_fails(self):
         verdict = gate.judge([result("a/a")], [], ["a/a", "b/b"])
         self.assertEqual(

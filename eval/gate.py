@@ -108,6 +108,7 @@ def matches(known, name, failure, message):
     command = failure.get("command", "")
     return (
         known.get("repo", name) == name
+        and name in known.get("repos", [name])
         and all(known.get(key) == failure.get(key) for key in ("class", "rule"))
         and known.get("command") in (command, command.removesuffix(AGAIN))
         and known.get("message", "") in message
@@ -176,8 +177,17 @@ def judge(results, known, planned):
         "repos": len(planned),
         "new": new,
         "known": expected,
-        "gone": [entry for entry in gone if entry.get("repo") in (None, *planned)],
+        "gone": [entry for entry in gone if concerns(entry, planned)],
     }
+
+
+def concerns(entry, planned):
+    repos = entry.get("repos", [entry.get("repo")])
+    return repos == [None] or any(name in planned for name in repos)
+
+
+def place(entry):
+    return ", ".join(entry.get("repos", [entry.get("repo", "every repo")]))
 
 
 def why(entry):
@@ -216,7 +226,7 @@ def markdown(verdict):
         lines += ["", "Known failures that no longer happen, to remove from the list:"]
         for entry in verdict["gone"]:
             lines.append(
-                f"- {entry.get('repo', 'every repo')}: {entry['class']} in `{entry['command']}`, {why(entry)}{listed(entry)}"
+                f"- {place(entry)}: {entry['class']} in `{entry['command']}`, {why(entry)}{listed(entry)}"
             )
     return "\n".join(lines) + "\n"
 
