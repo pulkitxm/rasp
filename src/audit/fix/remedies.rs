@@ -1903,19 +1903,18 @@ fn acts_on(
 ) -> bool {
     let named = |name: &str| {
         entry.recall(&format!("{question}\n{name}"), || {
-            entry.scripts.iter().any(|script| {
-                acts(script) && script.recall(&format!("says {name}"), || says(script, name))
-            })
+            entry
+                .scripts
+                .iter()
+                .any(|script| acts(script) && script.says(name))
         })
     };
     let selected = |name: &str| {
         entry.recall(&format!("{question}\n[{name}"), || {
-            entry.scripts.iter().any(|script| {
-                acts(script)
-                    && script.recall(&format!("selects [{name}"), || {
-                        script.contains(&format!("[{name}"))
-                    })
-            })
+            entry
+                .scripts
+                .iter()
+                .any(|script| acts(script) && script.selects(name))
         })
     };
     entry.recall(question, || {

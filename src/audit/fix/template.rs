@@ -200,6 +200,8 @@ fn without_optional(source: &str) -> String {
         .captures_iter(source)
         .filter_map(|found| Some(found.get(1)?.as_str()))
         .collect();
+    let shows = ["@show", "@stop"].iter().any(|end| source.contains(end));
+    let page = source.to_ascii_lowercase().find("<html");
     let mut open = Vec::new();
     let mut found = Vec::new();
     for step in steps.captures_iter(source) {
@@ -232,8 +234,7 @@ fn without_optional(source: &str) -> String {
                 let half = matches!(word, "hasSection" | "sectionMissing");
                 let given = source.get(whole.end()..).unwrap_or_default();
                 let given = given.split(')').next().unwrap_or_default();
-                let shows =
-                    word == "section" && ["@show", "@stop"].iter().any(|end| source.contains(end));
+                let shows = word == "section" && shows;
                 (
                     half || (ended.contains(word) || shows)
                         && !(word == "section" && given.contains(',')),
@@ -251,8 +252,7 @@ fn without_optional(source: &str) -> String {
     let mut out = String::with_capacity(source.len());
     let mut from = 0;
     for (start, end) in found {
-        let whole = source.get(start..end).unwrap_or_default();
-        if start >= from && !whole.to_ascii_lowercase().contains("<html") {
+        if start >= from && !page.is_some_and(|page| (start..end).contains(&page)) {
             out.push_str(source.get(from..start).unwrap_or_default());
             out.push_str("{{ x }}");
             from = end;

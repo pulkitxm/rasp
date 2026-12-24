@@ -52,6 +52,7 @@ pub(crate) struct Script {
     lists: OnceCell<Option<(String, Vec<String>)>>,
     loaders: Vec<String>,
     asks: OnceCell<HashSet<String>>,
+    selected: OnceCell<HashSet<String>>,
     is_data: bool,
     parts: Memo,
     known: Memo,
@@ -111,6 +112,7 @@ impl Script {
             text: own.text,
             loaders: own.loaders,
             asks: OnceCell::new(),
+            selected: OnceCell::new(),
             words: OnceCell::new(),
             imports: OnceCell::new(),
             lists: OnceCell::new(),
@@ -243,12 +245,28 @@ impl Script {
         made.max(set) > urls.len() || urls.iter().any(|url| !only_measures(url))
     }
 
+    pub(crate) fn selects(&self, attribute: &str) -> bool {
+        static SELECTED: Shape = OnceLock::new();
+        self.selected
+            .get_or_init(|| {
+                pattern(
+                    &SELECTED,
+                    r#"\[\s*([\w:-]+)\s*(?:[~|^$*]?=|\](?:["'`:>.\\]|\s+[\w.\#>*\[]))"#,
+                )
+                .into_iter()
+                .flat_map(|names| names.captures_iter(&self.text))
+                .filter_map(|found| Some(found.get(1)?.as_str().to_owned()))
+                .collect()
+            })
+            .contains(attribute)
+    }
+
     fn puts_together(&self, name: &str) -> bool {
         self.parts
             .recall(name, || is_put_together(&self.text, name))
     }
 
-    fn says(&self, name: &str) -> bool {
+    pub(crate) fn says(&self, name: &str) -> bool {
         let plain = |c: char| c.is_alphanumeric() || matches!(c, '_' | '-');
         if !name.chars().all(plain) {
             return self.text.contains(name);
