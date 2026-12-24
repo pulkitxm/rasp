@@ -209,7 +209,7 @@ fn yaml(text: &str) -> Option<serde_yaml_ng::Value> {
         return None;
     }
     let mut value: serde_yaml_ng::Value = serde_yaml_ng::from_str(text).ok()?;
-    value.apply_merge().ok()?;
+    drop(value.apply_merge());
     Some(value)
 }
 

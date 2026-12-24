@@ -97,9 +97,15 @@ fn is_a_call(reference: &ErasedSegment) -> bool {
     words.nth(1).is_some_and(|word| word.raw() == "(")
 }
 
-fn is_known(context: &RuleContext<'_>, anchor: &ErasedSegment) -> bool {
+fn reports(result: &LintResult, reference: &ErasedSegment) -> bool {
+    let start = format!("LintResult(Reference '{}' refers to ", reference.raw());
+    format!("{result:?}").starts_with(&start)
+}
+
+fn is_known(context: &RuleContext<'_>, result: &LintResult, anchor: &ErasedSegment) -> bool {
     let around = parts_around(context, anchor);
-    if around.iter().any(is_a_call) {
+    let mut calls = around.iter().filter(|part| is_a_call(part));
+    if calls.any(|call| reports(result, call)) {
         return true;
     }
     let Some(reference) = around.last() else {
@@ -118,7 +124,7 @@ fn is_known(context: &RuleContext<'_>, anchor: &ErasedSegment) -> bool {
     })
 }
 
-fn follows_only(context: &RuleContext<'_>, alias: &ErasedSegment) -> bool {
+fn follows_only(context: &RuleContext<'_>, _: &LintResult, alias: &ErasedSegment) -> bool {
     parts_around(context, alias).iter().any(|part| {
         part.is_type(SyntaxKind::FromExpressionElement)
             && child(part, SyntaxKind::TableExpression)
@@ -134,6 +140,6 @@ pub(super) fn keep_true(code: &str, results: &mut Vec<LintResult>, context: &Rul
     };
     results.retain(|result| {
         let anchor = result.anchor.as_ref();
-        !anchor.is_some_and(|anchor| is_false(context, anchor))
+        !anchor.is_some_and(|anchor| is_false(context, result, anchor))
     });
 }

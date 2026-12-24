@@ -136,7 +136,10 @@ const MYSQL: &[Forms] = &[
 ];
 
 const SQLITE: &[Forms] = &[
-    ("CollateGrammar", &["COLLATE CollationReferenceSegment"]),
+    (
+        "CollateGrammar",
+        &["COLLATE { ~ | CollationReferenceSegment }"],
+    ),
     (
         "PostTableExpressionGrammar",
         &["NOT INDEXED | INDEXED BY SingleIdentifierGrammar"],
@@ -233,6 +236,7 @@ fn sequence(words: &mut Peekable<SplitWhitespace<'_>>) -> Matchable {
                 break;
             }
             "@" => named_operator(),
+            "~" => collation(),
             ">" => MetaSegment::indent().to_matchable(),
             "<" => MetaSegment::dedent().to_matchable(),
             "*" | "+" => {
@@ -263,6 +267,11 @@ fn optional(grammar: Matchable) -> Matchable {
     found.max_times(1);
     found.optional();
     found.to_matchable()
+}
+
+fn collation() -> Matchable {
+    let name = RegexParser::new(r"^[\p{L}_][\p{L}\p{N}_]*$", SyntaxKind::CollationReference);
+    one_of(vec![name.to_matchable()]).to_matchable()
 }
 
 fn named_operator() -> Matchable {

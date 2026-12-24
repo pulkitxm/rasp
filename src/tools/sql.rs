@@ -7,6 +7,7 @@ use sqruff_lib::core::linter::discovery::{PathDiscoveryOptions, paths_from_path_
 use sqruff_lib::core::linter::linted_file::LintedFile;
 use sqruff_lib::ignore::IgnoreFile;
 use sqruff_lib_core::dialects::init::DialectKind;
+use sqruff_lib_core::errors::SQLBaseError;
 
 use self::config::{Settings, settings};
 pub(crate) use self::dialect::{configure, take_note};
@@ -346,8 +347,17 @@ fn fix_file(file: &Path, text: &str) -> Result<(Rewritten, Option<guard::Differe
         return Ok((Rewritten::Text(text.to_owned()), None));
     }
     let is_set = config::sets_dialect(&settings) || config::names_dialect(text);
-    if !is_set && !dialect::choices(file, text).choices.is_empty() {
-        settings = config::as_a_guess(settings);
+    if !is_set {
+        let signs = dialect::choices(file, text).choices;
+        if !signs.is_empty() {
+            settings = config::as_a_guess(settings);
+        }
+        if signs
+            .iter()
+            .any(|sign| sign.dialect == DialectKind::Clickhouse)
+        {
+            settings = config::as_perhaps_clickhouse(settings);
+        }
     }
     let read = |settings: &Settings| {
         let setup = Setup::of(settings.clone(), text, Use::Fix)?;
@@ -463,9 +473,13 @@ fn lint_file(file: &Path, rel: &str, linted: &mut Linted) -> Result<()> {
         path: rel.to_owned(),
         reason: format!("it {reason}"),
     }));
-    let misfires = |rule: &str| {
-        chosen.is_some_and(|dialect| config::misfires(rule, dialect, &settings, &text))
-    };
+    let is_set = config::sets_dialect(&settings) || config::names_dialect(&text);
+    let may_misfire = |violation: &SQLBaseError| config::may_misfire(violation.rule_code());
+    let sign = (!is_set && result.violations().iter().any(may_misfire))
+        .then(|| dialect::choices(file, &text).choices.into_iter().next())
+        .flatten()
+        .map(|sign| sign.dialect);
+    let misfires = |rule: &str| config::misfires(rule, chosen, sign, &settings, &text);
     linted.found.extend(
         result
             .violations()

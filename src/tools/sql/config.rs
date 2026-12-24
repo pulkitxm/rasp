@@ -13,10 +13,35 @@ pub(super) type Settings = HashMap<String, Value>;
 
 const GUESS: &str = "rasp_chose_the_dialect";
 const AT_PARAMETERS: &str = "rasp_reads_at_parameters";
-const MISFIRES: &[(DialectKind, &[&str])] = &[
-    (DialectKind::Oracle, &["RF01"]),
-    (DialectKind::Clickhouse, &["CP03", "CP05"]),
-    (DialectKind::Sqlite, &["AM02"]),
+const CLICKHOUSE: &str = "rasp_may_read_clickhouse";
+
+struct Misfire {
+    dialect: DialectKind,
+    names: [&'static str; 3],
+    only_when_parsed: bool,
+}
+
+const MISFIRES: &[Misfire] = &[
+    Misfire {
+        dialect: DialectKind::Oracle,
+        names: ["RF01", "references.from", "references"],
+        only_when_parsed: true,
+    },
+    Misfire {
+        dialect: DialectKind::Clickhouse,
+        names: ["CP03", "capitalisation.functions", "capitalisation"],
+        only_when_parsed: false,
+    },
+    Misfire {
+        dialect: DialectKind::Clickhouse,
+        names: ["CP05", "capitalisation.types", "capitalisation"],
+        only_when_parsed: false,
+    },
+    Misfire {
+        dialect: DialectKind::Sqlite,
+        names: ["AM02", "ambiguous.union", "ambiguous"],
+        only_when_parsed: false,
+    },
 ];
 
 pub(super) fn settings(path: &Path) -> Result<Settings> {
@@ -73,27 +98,56 @@ pub(super) fn choose_dialect(mut settings: Settings, dialect: DialectKind) -> Se
     as_a_guess(settings)
 }
 
-pub(super) fn as_a_guess(mut settings: Settings) -> Settings {
+pub(super) fn as_a_guess(settings: Settings) -> Settings {
+    marked(settings, GUESS)
+}
+
+pub(super) fn as_perhaps_clickhouse(settings: Settings) -> Settings {
+    marked(settings, CLICKHOUSE)
+}
+
+fn marked(mut settings: Settings, mark: &str) -> Settings {
     let core = settings
         .entry("core".to_owned())
         .or_insert_with(|| Value::Map(Settings::new()));
     if let Value::Map(core) = core {
-        drop(core.insert(GUESS.to_owned(), Value::Bool(true)));
+        drop(core.insert(mark.to_owned(), Value::Bool(true)));
     }
     settings
+}
+
+pub(super) fn may_be_clickhouse(config: &FluffConfig) -> bool {
+    config.dialect_kind() == DialectKind::Clickhouse || core(&config.raw, CLICKHOUSE).is_some()
 }
 
 pub(super) fn is_guess(config: &FluffConfig) -> bool {
     core(&config.raw, GUESS).is_some()
 }
 
-pub(super) fn misfires(rule: &str, dialect: DialectKind, settings: &Settings, text: &str) -> bool {
-    let misfires =
-        |(known, rules): &(DialectKind, &[&str])| *known == dialect && rules.contains(&rule);
-    if !MISFIRES.iter().any(misfires) {
+pub(super) fn may_misfire(rule: &str) -> bool {
+    MISFIRES.iter().any(|misfire| misfire.names[0] == rule)
+}
+
+pub(super) fn misfires(
+    rule: &str,
+    chosen: Option<DialectKind>,
+    sign: Option<DialectKind>,
+    settings: &Settings,
+    text: &str,
+) -> bool {
+    let is_of = |misfire: &&Misfire| {
+        misfire.names[0] == rule
+            && (chosen == Some(misfire.dialect)
+                || (!misfire.only_when_parsed && sign == Some(misfire.dialect)))
+    };
+    let Some(misfire) = MISFIRES.iter().find(is_of) else {
         return false;
-    }
-    let names = |rules: &str| rules.split(',').any(|name| name.trim() == rule);
+    };
+    let names = |rules: &str| {
+        rules
+            .split(',')
+            .any(|name| misfire.names.contains(&name.trim()))
+    };
     let is_named = core(settings, "rules").is_some_and(|rules| match rules {
         Value::Array(rules) => rules.iter().filter_map(Value::as_string).any(names),
         rules => rules.as_string().is_some_and(names),

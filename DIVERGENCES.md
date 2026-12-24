@@ -569,12 +569,15 @@ When rasp chose the dialect itself, it differs from sqruff in these places:
 
 - `RF01` is left out for `oracle`, because sqruff does not find the table of
   `SELECT t.a FROM t` there and reports the correct reference. It still runs
-  when `rules` in the config of sqruff names `RF01`.
+  when `rules` in the config of sqruff names `RF01`, `references.from` or the
+  group `references`.
 - `CP03` and `CP05` are left out for `clickhouse` in the same way. The names of
   its types, functions and engines have one valid case, such as `UInt64`,
-  `toDate` and `MergeTree`, and these rules ask for another.
+  `toDate` and `MergeTree`, and these rules ask for another. This also holds for
+  a file that `ansi` reads when the first of the signs above is `clickhouse`.
 - `AM02` is left out for `sqlite` in the same way. It asks for `UNION DISTINCT`,
-  which SQLite cannot read.
+  which SQLite cannot read. This also holds for a file that `ansi` reads when the
+  first sign is `sqlite`.
 - `postgres`, `redshift`, `duckdb`, `greenplum` and `materialize` read `"a""b"`,
   one name with a quote in it, as two names. rasp does not choose them for such
   a file.
@@ -586,7 +589,9 @@ When rasp chose the dialect itself, it differs from sqruff in these places:
   `tags AS [i]`, and `UNION` in SQLite would become `UNION DISTINCT`, which
   SQLite cannot read. This also holds for a file that `ansi` can read when one of
   the signs above points to another dialect, because `SELECT a NOTNULL FROM t` of
-  Postgres would become `SELECT a AS NOTNULL FROM t`, which is another query.
+  Postgres would become `SELECT a AS NOTNULL FROM t`, which is another query. A
+  type in mixed case, such as `String`, and `UUID` keep their case, because
+  ClickHouse knows them in that case alone.
 - `CP02` and, for functions that are not well-known ones such as `COUNT`, `CP03`
   report names and do not fix them, because in some databases `Orders` and
   `orders` are two names.
@@ -625,6 +630,7 @@ leaves out these findings. As `ansi`, sqruff reads the table of
 `SELECT a FROM ONLY t;` as an alias that nothing uses, and its fix removes the
 table. rasp neither reports nor removes it. As `sqlite`, sqruff reads
 `ORDER BY coalesce(a, b)` as the name of a column, and rasp leaves out that `RF01`.
+The columns inside the call are still checked.
 
 ## SQL: a fix that would change the code is not written
 

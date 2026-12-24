@@ -7,7 +7,7 @@ use sqruff_lib_core::dialects::syntax::{SyntaxKind, SyntaxSet};
 use sqruff_lib_core::lint_fix::LintFix;
 use sqruff_lib_core::parser::segments::ErasedSegment;
 
-use super::config::is_guess;
+use super::config::{is_guess, may_be_clickhouse};
 use super::guard::TYPES;
 use super::lexer::{NESTED_TYPES, joins_operators};
 use super::rules::explains_its_changes;
@@ -128,7 +128,7 @@ pub(super) fn folds_names(config: &FluffConfig) -> bool {
 pub(super) fn never_changes_case(code: &str, config: &FluffConfig) -> bool {
     match code {
         "CP02" => !folds_names(config),
-        "CP03" | "CP05" => config.dialect_kind() == DialectKind::Clickhouse,
+        "CP03" | "CP05" => may_be_clickhouse(config),
         _ => false,
     }
 }
@@ -245,7 +245,11 @@ pub(super) fn withhold(
                     || ((dialect == DialectKind::Bigquery || is_guess(context.config))
                         && !BIGQUERY_FUNCTIONS.contains(&raw.to_uppercase().as_str()))
             }
-            "CP05" => raw.contains('[') && dialect == DialectKind::Tsql || !is_known_type(raw),
+            "CP05" => {
+                raw.contains('[') && dialect == DialectKind::Tsql
+                    || !is_known_type(raw)
+                    || (is_guess(context.config) && has_a_case_of_its_own(raw))
+            }
             "AM02" => !has_union_distinct(dialect),
             "AM05" => dialect == DialectKind::Clickhouse || follows_a_kind_of_join(context),
             "CV02" => dialect == DialectKind::Oracle || !is_in_a_query(context),
@@ -430,6 +434,11 @@ fn is_a_whole_statement(result: &LintResult, code: &[ErasedSegment]) -> bool {
         is_end(first.checked_sub(1).and_then(|before| code.get(before)))
             && is_end(code.get(last + 1))
     })
+}
+
+fn has_a_case_of_its_own(raw: &str) -> bool {
+    raw.eq_ignore_ascii_case("uuid")
+        || (raw.contains(char::is_lowercase) && raw.contains(char::is_uppercase))
 }
 
 fn is_known_type(raw: &str) -> bool {

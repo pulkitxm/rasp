@@ -2110,18 +2110,101 @@ fn a_chosen_dialect_reports_nothing_on_its_own_correct_names() {
 
 #[test]
 fn a_wrong_table_of_a_column_in_sqlite_is_still_reported() {
-    let text = "CREATE TABLE a (id INTEGER PRIMARY KEY AUTOINCREMENT);\n\nSELECT a.id FROM a ORDER BY x.id;\n";
-    let dir = project(&[("a.sql", text)]);
-    let output = rasp(dir.path(), &["lint", "."]);
-    assert!(stdout(&output).contains("RF01"), "{output:?}");
+    let orders = [
+        ("x.b", 1),
+        ("lower(x.b)", 1),
+        ("coalesce(x.b, a.id)", 1),
+        ("upper(lower(x.b))", 1),
+        ("coalesce((SELECT x.b FROM c), a.id)", 1),
+        ("lower(a.id)", 0),
+    ];
+    for (order, count) in orders {
+        let text = format!("SELECT a.id FROM a ORDER BY {order};\n");
+        let config = ("rasp.toml", "[sql]\ndialect = \"sqlite\"\n");
+        let dir = project(&[("a.sql", text.as_str()), config]);
+        let output = rasp(dir.path(), &["lint", "."]);
+        let found = stdout(&output);
+        assert_eq!(
+            found.matches("sqruff/RF01").count(),
+            count,
+            "{order}: {found}"
+        );
+    }
+}
+
+#[test]
+fn a_rule_that_is_asked_for_by_name_or_group_runs_in_a_chosen_dialect() {
+    let clickhouse = "CREATE TABLE a (id INT, b int) ENGINE = MergeTree ORDER BY id;\n";
+    let oracle = "SELECT x.b FROM t WHERE ROWNUM < 2 CONNECT BY PRIOR a = b;\n";
+    let sqlite = "CREATE TABLE a (id INTEGER PRIMARY KEY AUTOINCREMENT);\n\nSELECT id FROM a UNION SELECT id FROM a;\n";
+    for (rules, path, text, code) in [
+        ("capitalisation.types", "a.sql", clickhouse, "CP05"),
+        ("capitalisation", "a.sql", clickhouse, "CP05"),
+        ("LT01,CP05", "a.sql", clickhouse, "CP05"),
+        ("references.from", "oracle/a.sql", oracle, "RF01"),
+        ("ambiguous.union", "a.sql", sqlite, "AM02"),
+    ] {
+        let config = format!("[sqruff]\nrules = {rules}\n");
+        let dir = project(&[(path, text), (".sqruff", config.as_str())]);
+        let output = rasp(dir.path(), &["lint", "."]);
+        assert!(stdout(&output).contains(code), "{rules}: {output:?}");
+        let dir = project(&[(path, text), (".sqruff", "[sqruff]\nrules = core\n")]);
+        let output = rasp(dir.path(), &["lint", "."]);
+        assert!(!stdout(&output).contains(code), "{rules}: {output:?}");
+    }
+}
+
+#[test]
+fn the_types_of_clickhouse_keep_their_case_in_every_dialect_that_reads_them() {
+    let plain = "CREATE TABLE t (a INT, b String, c Date, d DateTime, e Float64, f Bool);\n";
+    let engine = "CREATE TABLE t (id INT, s String, u UUID, n int) ENGINE = Memory;\n";
+    for (path, text) in [
+        ("clickhouse/a.sql", plain),
+        ("clickhouse/b.sql", engine),
+        ("c.sql", engine),
+        ("mysql/d.sql", engine),
+    ] {
+        let dir = project(&[(path, text)]);
+        let found = stdout(&rasp(dir.path(), &["lint", "."]));
+        assert!(
+            !(path.starts_with("clickhouse") && found.contains("CP05")),
+            "{path}: {found}"
+        );
+        drop(rasp(dir.path(), &["lint", "--fix", "."]));
+        let after = std::fs::read_to_string(dir.path().join(path)).unwrap();
+        for kept in ["String", "Date,", "DateTime", "Float64", "Bool", "UUID"] {
+            assert_eq!(after.contains(kept), text.contains(kept), "{path}: {after}");
+        }
+    }
+}
+
+#[test]
+fn a_union_of_sqlite_that_ansi_reads_is_not_told_to_use_distinct() {
+    let text = "SELECT a FROM t UNION SELECT b FROM u;\n";
+    let dir = project(&[("sqlite/a.sql", text), ("other/a.sql", text)]);
+    let found = stdout(&rasp(dir.path(), &["lint", "."]));
+    let of = |path: &str| {
+        let part = found.split("\n\n").find(|part| part.starts_with(path));
+        part.unwrap_or_default().contains("sqruff/AM02")
+    };
+    assert!(of("other/a.sql"), "{found}");
+    assert!(!of("sqlite/a.sql"), "{found}");
 }
 
 #[test]
 fn a_collation_in_sqlite_is_read() {
     read_by(
         "sqlite",
-        &["SELECT b FROM a WHERE b = 'x' COLLATE NOCASE ORDER BY b COLLATE NOCASE;\n"],
+        &[
+            "SELECT b FROM a WHERE b = 'x' COLLATE NOCASE ORDER BY b COLLATE NOCASE;\n",
+            "SELECT b FROM a ORDER BY b COLLATE \"NOCASE\";\n",
+        ],
     );
+    let config = ("rasp.toml", "[sql]\ndialect = \"sqlite\"\n");
+    let text = "SELECT b FROM a ORDER BY b COLLATE NOCASE;\n";
+    let dir = project(&[("a.sql", text), config]);
+    let output = rasp(dir.path(), &["lint", "."]);
+    assert_eq!(output.status.code(), Some(0), "{output:?}");
 }
 
 #[test]
@@ -2161,6 +2244,18 @@ fn a_fix_without_any_sign_is_the_one_of_ansi() {
 fn a_merged_set_of_sqlc_keeps_its_engine() {
     let sqlc = "version: '2'\nsql:\n- &a\n  engine: mysql\n  schema: s1\n  queries: q1\n- <<: *a\n  schema: s2\n  queries: q2\n";
     let dir = project(&[("sqlc.yaml", sqlc), ("s2/a.sql", MYSQL)]);
+    let said = stderr(&rasp(dir.path(), &["lint", "."]));
+    assert!(
+        said.contains("rasp chose mysql for 1 file (sqlc.yaml)"),
+        "{said}"
+    );
+}
+
+#[test]
+fn a_merge_that_is_no_map_leaves_the_rest_of_sqlc() {
+    let sqlc =
+        "version: '2'\nother:\n  <<: null\nsql:\n- engine: mysql\n  schema: s\n  queries: q\n";
+    let dir = project(&[("sqlc.yaml", sqlc), ("s/a.sql", MYSQL)]);
     let said = stderr(&rasp(dir.path(), &["lint", "."]));
     assert!(
         said.contains("rasp chose mysql for 1 file (sqlc.yaml)"),
