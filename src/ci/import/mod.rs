@@ -116,6 +116,7 @@ struct Found {
     read: Vec<Origin>,
     calls: Vec<(String, Vec<String>)>,
     computed: BTreeMap<String, BTreeSet<String>>,
+    waits: BTreeMap<String, Vec<String>>,
 }
 
 impl Found {
@@ -151,6 +152,7 @@ impl Found {
         self.jobs.extend(other.jobs);
         self.left_out.extend(other.left_out);
         self.notes.extend(other.notes);
+        self.waits.extend(other.waits);
         for (tool, versions) in other.tools {
             self.tools.entry(tool).or_default().extend(versions);
         }
@@ -662,6 +664,102 @@ fn note_needs_outside(found: &mut Found) {
     }
 }
 
+fn wait_past_what_is_left_out(found: &mut Found, own: &BTreeMap<String, String>) {
+    let runs: BTreeSet<String> = found
+        .jobs
+        .iter()
+        .filter(|job| job.outside.is_none())
+        .map(|job| job.source.clone())
+        .chain(own.keys().cloned())
+        .collect();
+    let waits = &found.waits;
+    for job in &mut found.jobs {
+        let mut seen = BTreeSet::new();
+        let mut queue = job.needs.clone();
+        while let Some(need) = queue.pop() {
+            if !seen.insert(need.clone()) {
+                continue;
+            }
+            if !runs.contains(&need) {
+                queue.extend(waits.get(&need).into_iter().flatten().cloned());
+            } else if !job.needs.contains(&need) && need != job.source {
+                job.needs.push(need);
+            }
+        }
+    }
+}
+
+const COMPILERS: &[&str] = &[
+    "CC",
+    "CXX",
+    "CFLAGS",
+    "CXXFLAGS",
+    "CPPFLAGS",
+    "LDFLAGS",
+    "CMAKE_GENERATOR",
+];
+
+fn compiler(job: &Job) -> BTreeMap<String, String> {
+    let given = job
+        .steps
+        .iter()
+        .flat_map(|step| &step.env)
+        .chain(&job.env)
+        .map(|(name, value)| (name.clone(), value.clone()));
+    let written = job.steps.iter().flat_map(|step| {
+        step.run.split_whitespace().filter_map(|word| {
+            let (name, value) = word.split_once('=')?;
+            Some((name.to_owned(), value.trim_matches(['"', '\'']).to_owned()))
+        })
+    });
+    given
+        .chain(written)
+        .filter(|(name, _)| COMPILERS.contains(&name.as_str()))
+        .collect()
+}
+
+fn one_compiler_per_folder(found: &mut Found) {
+    struct Built {
+        name: String,
+        source: String,
+        with: BTreeMap<String, String>,
+        folders: BTreeSet<String>,
+    }
+    let mut built: Vec<Built> = Vec::new();
+    let mut dropped = Vec::new();
+    found.jobs.retain(|job| {
+        let with = compiler(job);
+        let folders = commands::build_folders(&job.steps);
+        let first = built.iter().find_map(|other| {
+            let is_a_leg = other.source == job.source;
+            let is_compared = is_a_leg || !with.is_empty() && !other.with.is_empty();
+            let folder = other.folders.intersection(&folders).next()?;
+            (is_compared && other.with != with).then(|| (other.name.clone(), folder.clone()))
+        });
+        if let Some((name, folder)) = first {
+            dropped.push((job.name.clone(), name, folder));
+            return false;
+        }
+        built.push(Built {
+            name: job.name.clone(),
+            source: job.source.clone(),
+            with,
+            folders,
+        });
+        true
+    });
+    for (job, first, folder) in dropped {
+        let folder = if folder.is_empty() { "." } else { &folder };
+        found.leave_out(
+            &job,
+            "",
+            format!(
+                "builds in the folder {folder} that {first} builds in with another compiler or other flags, so it would test what {first} built"
+            ),
+        );
+    }
+}
+
 fn note_missing_needs(found: &mut Found, own: &BTreeMap<String, String>) {
     let mut left: BTreeMap<String, Vec<String>> = BTreeMap::new();
     let missing: Vec<(String, String)> = found
@@ -687,6 +785,8 @@ fn note_missing_needs(found: &mut Found, own: &BTreeMap<String, String>) {
 
 fn assemble(root: &Root, found: &mut Found, target: &merge::Target) -> Imported {
     let own = keep_own(found, &target.own());
+    one_compiler_per_folder(found);
+    wait_past_what_is_left_out(found, &own);
     keep_apart(found);
     one_install_per_folder(found);
     let taken = target.taken();

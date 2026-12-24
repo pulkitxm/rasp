@@ -78,6 +78,9 @@ static ALLOC: tikv_jemallocator::Jemalloc = tikv_jemallocator::Jemalloc;
 static ALLOC: mimalloc::MiMalloc = mimalloc::MiMalloc;
 
 fn main() -> ExitCode {
+    if let Some(code) = child::enter_own_session() {
+        return code;
+    }
     child::end_with_parent();
     footer::start();
     let mut args = std::env::args_os();

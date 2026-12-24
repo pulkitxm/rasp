@@ -64,7 +64,7 @@ pub(super) fn find(root: &Root) -> Result<Found> {
     }
     for (call, made) in std::mem::take(&mut found.calls).into_iter().rev() {
         for job in &mut found.jobs {
-            if job.needs.contains(&call) {
+            if job.needs.contains(&call) && !made.is_empty() {
                 job.needs.retain(|need| *need != call);
                 job.needs.extend(made.iter().cloned());
             }
@@ -273,6 +273,12 @@ impl Reader<'_> {
     fn jobs(&mut self) -> Result<()> {
         let workflow = self.workflow;
         for (id, job) in yaml::entries(workflow.get("jobs")) {
+            let needs = yaml::strings(job.get("needs"))
+                .into_iter()
+                .map(|need| format!("{}#{}{need}", self.file, self.prefix))
+                .collect();
+            let source = format!("{}#{}{id}", self.file, self.prefix);
+            drop(self.found.waits.insert(source, needs));
             self.job(&id, job)?;
         }
         Ok(())
@@ -573,7 +579,12 @@ impl Reader<'_> {
             if let Some(text) = step.get("if").and_then(yaml::scalar) {
                 only_on = one_system(&text);
                 let is_quiet = uses.as_deref().is_some_and(actions::is_ready);
-                match expr::condition(&text, scope) {
+                let run = yaml::text(step, "run").unwrap_or_default();
+                let is_a_verdict = text.contains("needs.")
+                    && text.contains(".outputs.")
+                    && FAILS.as_ref().is_some_and(|fails| fails.is_match(&run))
+                    && commands::only_judges(&run);
+                match expr::condition(&text, scope).filter(|_| !is_a_verdict) {
                     Some(true) => {}
                     Some(false) if text.contains("matrix.") || is_quiet => continue,
                     None if only_on.is_some() => {}
@@ -819,11 +830,17 @@ impl Reader<'_> {
             found: &mut *self.found,
         };
         let first = reader.found.jobs.len();
+        let before: BTreeSet<String> = reader.found.waits.keys().cloned().collect();
         reader.jobs()?;
         let needs: Vec<String> = yaml::strings(job.get("needs"))
             .into_iter()
             .map(|need| format!("{}#{}{need}", self.file, self.prefix))
             .collect();
+        for (source, waits) in &mut self.found.waits {
+            if !before.contains(source) {
+                waits.extend(needs.iter().cloned());
+            }
+        }
         let mut made = Vec::new();
         for called in self.found.jobs.iter_mut().skip(first) {
             called.needs.extend(needs.iter().cloned());
@@ -1010,7 +1027,6 @@ fn command(run: &str, step: &Yaml, place: &Place<'_>) -> Result<Step, String> {
         ..Step::default()
     };
     let run = expr::fill(run, &scope).map_err(|expression| unknown(&expression))?;
-    found.run = script::in_script(&run);
     let shell = yaml::text(step, "shell").or_else(|| place.shell.map(str::to_owned));
     match shell
         .as_deref()
@@ -1040,6 +1056,11 @@ fn command(run: &str, step: &Yaml, place: &Place<'_>) -> Result<Step, String> {
     if run.contains(script::OPEN) && !(is_shell && is_expanded(&run)) {
         return Err("uses a path of the runner where the shell does not fill it in".to_owned());
     }
+    found.run = if is_shell {
+        script::as_one_word(&run)
+    } else {
+        script::in_script(&run)
+    };
     if found.lang == Lang::Pwsh && place.system != System::Windows {
         return Err("runs in PowerShell".to_owned());
     }

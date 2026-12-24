@@ -2,7 +2,7 @@ use std::collections::BTreeMap;
 use std::io::{BufReader, ErrorKind, Read, Write as _};
 use std::path::{Path, PathBuf};
 use std::process::{
-    Child, ChildStderr, ChildStdin, ChildStdout, Command, ExitStatus, Output, Stdio,
+    Child, ChildStderr, ChildStdin, ChildStdout, Command, ExitCode, ExitStatus, Output, Stdio,
 };
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Mutex, OnceLock, PoisonError};
@@ -30,6 +30,150 @@ pub(crate) fn end_with_parent() {
 
 #[cfg(not(target_os = "linux"))]
 pub(crate) const fn end_with_parent() {}
+
+#[cfg(unix)]
+const OWN_SESSION: &str = "RASP_OWN_SESSION";
+
+#[cfg(unix)]
+pub(crate) fn enter_own_session() -> Option<ExitCode> {
+    use std::os::unix::process::CommandExt as _;
+    drop(std::env::var_os(OWN_SESSION)?);
+    let mut args = std::env::args_os().skip(1);
+    let program = args.next()?;
+    _ = nix::unistd::setsid();
+    let error = Command::new(&program)
+        .args(args)
+        .env_remove(OWN_SESSION)
+        .exec();
+    drop(writeln!(
+        std::io::stderr(),
+        "rasp: cannot start {}: {error}",
+        program.display()
+    ));
+    Some(ExitCode::from(127))
+}
+
+#[cfg(not(unix))]
+pub(crate) const fn enter_own_session() -> Option<ExitCode> {
+    None
+}
+
+pub(crate) struct Session {
+    tree: ProcessTree,
+    is_own: bool,
+}
+
+#[cfg(unix)]
+static SESSIONS: Mutex<std::collections::BTreeSet<u32>> =
+    Mutex::new(std::collections::BTreeSet::new());
+
+#[cfg(unix)]
+const TIME_TO_END: Duration = Duration::from_secs(1);
+
+impl Session {
+    #[cfg(unix)]
+    pub(crate) fn start(command: &mut Command, is_own: bool) -> std::io::Result<Self> {
+        let mut sessions = SESSIONS.lock().unwrap_or_else(PoisonError::into_inner);
+        let tree = ProcessTree::foreground(command)?;
+        if is_own {
+            _ = sessions.insert(tree.id());
+        }
+        drop(sessions);
+        Ok(Self { tree, is_own })
+    }
+
+    #[cfg(windows)]
+    pub(crate) fn start(command: &mut Command, is_own: bool) -> std::io::Result<Self> {
+        let tree = if is_own {
+            ProcessTree::spawn(command)?
+        } else {
+            ProcessTree::foreground(command)?
+        };
+        Ok(Self { tree, is_own })
+    }
+
+    pub(crate) fn try_wait(&mut self) -> std::io::Result<Option<ExitStatus>> {
+        self.tree.try_wait()
+    }
+
+    pub(crate) fn wait(&mut self) -> std::io::Result<ExitStatus> {
+        self.tree.wait()
+    }
+
+    #[cfg(unix)]
+    pub(crate) fn end(self) -> bool {
+        if !self.is_own {
+            return false;
+        }
+        let id = self.tree.id();
+        let was_running = signal_group(id, nix::sys::signal::Signal::SIGTERM);
+        if was_running {
+            kill_when_time_is_up(&[id]);
+        }
+        _ = SESSIONS
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .remove(&id);
+        was_running
+    }
+
+    #[cfg(windows)]
+    pub(crate) fn end(mut self) -> bool {
+        if self.is_own {
+            self.tree.kill();
+        }
+        false
+    }
+}
+
+#[cfg(unix)]
+fn end_sessions(sessions: &std::collections::BTreeSet<u32>) {
+    let ids: Vec<u32> = sessions.iter().copied().collect();
+    for id in &ids {
+        ask_to_end(*id);
+        _ = signal_group(*id, nix::sys::signal::Signal::SIGTERM);
+    }
+    kill_when_time_is_up(&ids);
+}
+
+#[cfg(unix)]
+fn kill_when_time_is_up(ids: &[u32]) {
+    let asked = Instant::now();
+    while asked.elapsed() < TIME_TO_END && ids.iter().any(|id| signal_group(*id, None)) {
+        thread::sleep(Duration::from_millis(10));
+    }
+    ids.iter().copied().for_each(kill_group);
+}
+
+#[cfg(unix)]
+fn signal_group(id: u32, signal: impl Into<Option<nix::sys::signal::Signal>>) -> bool {
+    i32::try_from(id)
+        .is_ok_and(|id| nix::sys::signal::killpg(nix::unistd::Pid::from_raw(id), signal).is_ok())
+}
+
+#[cfg(windows)]
+pub(crate) const fn in_own_session(_command: &Command) -> Option<Command> {
+    None
+}
+
+#[cfg(unix)]
+pub(crate) fn in_own_session(command: &Command) -> Option<Command> {
+    let rasp = std::env::current_exe().ok().filter(|path| path.is_file())?;
+    watch_signals();
+    let mut own = Command::new(rasp);
+    _ = own.arg(command.get_program()).args(command.get_args());
+    if let Some(dir) = command.get_current_dir() {
+        _ = own.current_dir(dir);
+    }
+    for (name, value) in command.get_envs() {
+        _ = match value {
+            Some(value) => own.env(name, value),
+            None => own.env_remove(name),
+        };
+    }
+    _ = own.env(OWN_SESSION, "1");
+    Some(own)
+}
 
 pub(crate) struct Finished {
     pub(crate) status: ExitStatus,
@@ -844,6 +988,8 @@ pub(crate) fn watch_signals() {
                                 .filter_map(|running| running.pid)
                                 .for_each(kill_group);
                         }
+                        let sessions = SESSIONS.lock().unwrap_or_else(PoisonError::into_inner);
+                        end_sessions(&sessions);
                         let companions = COMPANIONS.lock().unwrap_or_else(PoisonError::into_inner);
                         companions.keys().copied().for_each(ask_to_end);
                         let all: Vec<(u32, &Path)> = companions
@@ -856,6 +1002,7 @@ pub(crate) fn watch_signals() {
                         let _written = rasp_write::wait_and_block();
                         drop(signal_hook::low_level::emulate_default_handler(signal));
                         drop(companions);
+                        drop(sessions);
                     }
                 }),
         );

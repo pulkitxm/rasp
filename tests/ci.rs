@@ -790,3 +790,76 @@ fn a_second_run_waits_for_the_first() {
     assert_eq!(first.status.code(), Some(0), "{}", text(&first.stdout));
     assert_eq!(runs(root), 2, "one after the other");
 }
+
+#[cfg(unix)]
+fn is_running(id: &str) -> bool {
+    let out = Command::new("ps")
+        .args(["-o", "stat=", "-p", id.trim()])
+        .output()
+        .unwrap();
+    let state = text(&out.stdout);
+    !state.trim().is_empty() && !state.trim().starts_with('Z')
+}
+
+#[cfg(unix)]
+#[test]
+fn what_an_imported_job_leaves_running_is_stopped() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    let task = |run: &str, source: &str| {
+        format!("[tasks.e2e]\nrun = {run:?}\n{source}\n[pipelines.ci]\ntasks = [\"e2e\"]\n")
+    };
+    let run = "sleep 30 & echo $! > server.id; echo up";
+    write(root, "rasp.toml", &task(run, "source = \"ci.yml#e2e\"\n"));
+    let started = std::time::Instant::now();
+    let shown = exits(root, &["ci", "--verbose"], 0);
+    assert!(
+        shown.contains("stopped what this task left running"),
+        "{shown}"
+    );
+    assert!(started.elapsed().as_secs() < 20, "{shown}");
+    assert!(!is_running(&read(root, "server.id")));
+
+    let quiet = "echo nothing is left";
+    write(root, "rasp.toml", &task(quiet, "source = \"ci.yml#e2e\"\n"));
+    let shown = exits(root, &["ci", "--verbose"], 0);
+    assert!(!shown.contains("stopped what"), "{shown}");
+}
+
+#[cfg(unix)]
+#[test]
+fn stopping_rasp_stops_an_imported_job_and_all_it_started() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    let run = "sleep 60 & echo $! > server.id; sleep 60";
+    write(
+        root,
+        "rasp.toml",
+        &format!(
+            "[tasks.e2e]\nrun = {run:?}\nsource = \"ci.yml#e2e\"\n\n[pipelines.ci]\ntasks = [\"e2e\"]\n"
+        ),
+    );
+    let mut rasp = Command::new(env!("CARGO_BIN_EXE_rasp"))
+        .arg("ci")
+        .current_dir(root)
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .spawn()
+        .unwrap();
+    let started = std::time::Instant::now();
+    let id = loop {
+        assert!(started.elapsed().as_secs() < 60, "the task never began");
+        let id = std::fs::read_to_string(root.join("server.id")).unwrap_or_default();
+        if id.ends_with('\n') {
+            break id.trim().to_owned();
+        }
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    };
+    let stopped = Command::new("kill")
+        .args(["-TERM", &rasp.id().to_string()])
+        .status()
+        .unwrap();
+    assert!(stopped.success());
+    assert!(!rasp.wait().unwrap().success());
+    assert!(!is_running(&id));
+}
