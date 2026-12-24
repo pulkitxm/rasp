@@ -686,11 +686,12 @@ fn run_halves(
     run: &impl Fn(&[String]) -> Result<Linted>,
     works: &impl Fn() -> bool,
 ) -> Result<Linted> {
-    let reason = match run(sources) {
+    let (reason, size) = match run(sources) {
         Ok(linted) => return Ok(linted),
         Err(error) => {
             let stopped = error.downcast_ref::<crate::child::Stopped>();
             let crashed = error.downcast_ref::<Crashed>();
+            let ran_out_of_time = stopped.is_some_and(crate::child::Stopped::ran_out_of_time);
             let reason = match (stopped, crashed) {
                 (Some(stopped), _) => stopped.to_string(),
                 (_, Some(crashed)) => crashed.to_string(),
@@ -699,7 +700,12 @@ fn run_halves(
             if !works() {
                 return Err(error);
             }
-            reason
+            let size = if ran_out_of_time {
+                1
+            } else {
+                sources.len().div_ceil(2)
+            };
+            (reason, size)
         }
     };
     let mut linted = Linted::default();
@@ -711,10 +717,10 @@ fn run_halves(
         });
         return Ok(linted);
     }
-    for half in sources.chunks(sources.len().div_ceil(2)) {
-        let half = run_halves(tool, half, run, works)?;
-        linted.found.extend(half.found);
-        linted.failed.extend(half.failed);
+    for part in sources.chunks(size) {
+        let part = run_halves(tool, part, run, works)?;
+        linted.found.extend(part.found);
+        linted.failed.extend(part.failed);
     }
     Ok(linted)
 }
