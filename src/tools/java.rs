@@ -385,11 +385,17 @@ fn format_styled(path: &Path, text: &str, options: &JavaFormat) -> Result<String
     if !output.status.success() {
         bail!(
             "{}",
-            super::message::message(&String::from_utf8_lossy(&output.stderr))
-                .replace("<stdin>", &path.display().to_string())
+            named(
+                &String::from_utf8_lossy(&output.stderr),
+                &path.display().to_string()
+            )
         );
     }
     Ok(String::from_utf8(output.stdout)?)
+}
+
+fn named(told: &str, path: &str) -> String {
+    super::message::message(told).replace("<stdin>", path)
 }
 
 pub(crate) fn format_all(
@@ -437,11 +443,15 @@ fn format_range(
     };
     Ok(targets
         .iter()
+        .zip(&paths)
         .enumerate()
-        .map(|(at, target)| {
+        .map(|(at, (target, path))| {
             errors.remove(&at).map_or_else(
                 || mirror.read(target),
-                |message| Err(anyhow!("{}", super::message::message(&message))),
+                |told| {
+                    let path = path.display().to_string();
+                    Err(anyhow!("{}", named(&told.replace(&path, "<stdin>"), &path)))
+                },
             )
         })
         .collect())
@@ -956,6 +966,18 @@ mod tests {
         assert_eq!(format_flags(&config.fmt.java), Vec::<String>::new());
         let set: JavaFormat = toml::from_str("style = \"aosp\"\nsort_imports = false\n").unwrap();
         assert_eq!(format_flags(&set), ["--aosp", "--skip-sorting-imports"]);
+    }
+
+    #[test]
+    fn a_long_path_does_not_push_the_reason_out() {
+        let path = format!("/repo/{}/A.java", "directory/".repeat(60));
+        assert_eq!(
+            super::named(
+                "<stdin>:1:19: error: illegal start of expression\nclass A { int x = ; }\n",
+                &path
+            ),
+            format!("{path}:1:19: error: illegal start of expression")
+        );
     }
 
     #[test]

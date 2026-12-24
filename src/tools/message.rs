@@ -32,7 +32,9 @@ fn summary(text: &str) -> String {
         .collect();
     let error = lines
         .iter()
-        .position(|line| starts_with(line, "error:") || starts_with(line, "error["))
+        .position(|line| {
+            starts_with(line, "error:") || starts_with(line, "error[") || line.contains(": error: ")
+        })
         .unwrap_or(0);
     let mut told = lines
         .iter()
@@ -99,6 +101,18 @@ mod tests {
             )
         );
         assert_eq!(from_marker(text, ": error: "), None);
+    }
+
+    #[test]
+    fn a_quoted_source_line_is_never_the_reason() {
+        let reason = "Broken.java:3:16: error: illegal start of expression";
+        for source in [
+            "error[0] = ;",
+            "Error[] e = ;",
+            "error: for (;;) { int x = ; }",
+        ] {
+            assert_eq!(summary(&format!("{reason}\n    {source}\n    ^\n")), reason);
+        }
     }
 
     #[test]
