@@ -897,19 +897,20 @@ impl Checked<'_> {
                 if broken.contains(target) {
                     self.compiled(real(target), &own);
                 } else if let Some(cause) = cause {
+                    let same = original(&cause) == original(target);
                     let error = annotations
                         .iter()
                         .find(|found| found.path == cause && found.kind == "COMPILE");
-                    if let Some(error) = error {
-                        if original(&cause) == original(target) {
-                            let reason = format!(
+                    match error {
+                        Some(error) if same => self.failed(
+                            real(target),
+                            format!(
                                 "it is imported as {cause}, and there line {} has an error: {}",
                                 error.start_line, error.message
-                            );
-                            self.failed(real(target), reason);
-                        } else {
-                            self.needs(real(target), &real(&cause), error);
-                        }
+                            ),
+                        ),
+                        Some(error) => self.needs(real(target), &real(&cause), error),
+                        None => {}
                     }
                 } else if broken.is_empty() {
                     self.compiled(real(target), &own);

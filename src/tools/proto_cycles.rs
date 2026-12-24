@@ -1,3 +1,4 @@
+use std::collections::btree_map::Entry;
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
@@ -44,10 +45,10 @@ fn reached(dir: &Path, start: &Path) -> Imports {
     let mut reached = Imports::new();
     let mut queue = vec![start.to_path_buf()];
     while let Some(file) = queue.pop() {
-        if !reached.contains_key(&file) {
-            let imports = imports(dir, &file);
+        if let Entry::Vacant(place) = reached.entry(file) {
+            let imports = imports(dir, place.key());
             queue.extend(imports.iter().map(|import| import.file.clone()));
-            drop(reached.insert(file, imports));
+            _ = place.insert(imports);
         }
     }
     reached
