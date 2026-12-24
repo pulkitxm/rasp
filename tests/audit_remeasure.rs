@@ -90,7 +90,16 @@ impl Site {
     fn write(&self, path: &str, content: &str) {
         let full = self.root().join(path);
         std::fs::create_dir_all(full.parent().unwrap()).unwrap();
-        std::fs::write(full, content).unwrap();
+        std::fs::write(&full, content).unwrap();
+        if path.starts_with("dist/") {
+            let before = std::time::SystemTime::now() - std::time::Duration::from_secs(1);
+            std::fs::File::options()
+                .write(true)
+                .open(&full)
+                .unwrap()
+                .set_modified(before)
+                .unwrap();
+        }
     }
 
     fn read(&self, path: &str) -> String {
