@@ -594,9 +594,9 @@ When rasp chose the dialect itself, it differs from sqruff in these places:
 - `ansi` and MySQL read `#` as the start of a comment. In Postgres `#>`, `#>>`, `#-` and
   `#` are operators, and in T-SQL `#t` is a table. sqruff neither checks nor formats the
   rest of such a line as `ansi`. Without a set dialect, rasp lets the project decide what
-  a `#` is. `#>> '{a}'` and `#> ARRAY['a']` are always operators. Where nothing decides and
-  both Postgres and MySQL can read the file, it is named as one that could not be checked,
-  and it is not changed. The same holds for each `#` inside a statement where a setting or
+  a `#` is. `#>> '{a}'` and `#> ARRAY['a']` are operators, except where the project shows
+  MySQL. Where the two do not agree or nothing decides, and both Postgres and MySQL can
+  read the file, it is named as one that could not be checked, and it is not changed. The same holds for each `#` inside a statement where a setting or
   a name shows Postgres or T-SQL and their grammar cannot read it. sqruff cannot read the
   operator `#` of Postgres, so `SELECT a # b` is such a case.
 - Where the SQL or the project points to Postgres, no fix moves text over a `#`.

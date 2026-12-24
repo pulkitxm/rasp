@@ -52,7 +52,7 @@ pub(crate) fn hides_an_operator(tree: &ErasedSegment, has_no_comments: bool) -> 
         .any(|comment| has_no_comments || may_be_an_operator(comment.raw()))
 }
 
-fn has_an_unclear_operator(tree: &ErasedSegment) -> bool {
+fn has_an_unclear_operator(tree: &ErasedSegment, is_mysql: bool) -> bool {
     let words = tree.get_raw_segments();
     words.iter().enumerate().any(|(at, word)| {
         if !word.is_code() || !word.raw().starts_with('#') {
@@ -65,7 +65,7 @@ fn has_an_unclear_operator(tree: &ErasedSegment) -> bool {
                 break;
             }
         }
-        may_be_an_operator(&rest) && !is_an_operator(&rest)
+        may_be_an_operator(&rest) && (is_mysql || !is_an_operator(&rest))
     })
 }
 
@@ -81,9 +81,10 @@ pub(super) fn misreads_a_hash(guess: Guess, tree: &ErasedSegment) -> bool {
     if is_unclear && guess.shown == Some(DialectKind::Postgres) {
         return true;
     }
+    let mysql = [Some(DialectKind::Mysql), Some(DialectKind::Mariadb)];
     let other = if is_unclear {
         DialectKind::Postgres
-    } else if has_an_unclear_operator(tree) {
+    } else if has_an_unclear_operator(tree, mysql.contains(&guess.shown)) {
         DialectKind::Mysql
     } else {
         return false;
