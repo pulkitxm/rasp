@@ -194,12 +194,14 @@ fn a_killed_rasp_takes_its_formatter_down() {
     let tools = tempfile::tempdir().unwrap_or_else(|error| panic!("{error}"));
     let began = tools.path().join("began");
     let ended = tools.path().join("ended");
+    let killed = tools.path().join("killed");
     let slow = fake(
         tools.path(),
         "slow",
         &format!(
-            "echo began> \"{}\"\r\nping -n 5 127.0.0.1 >nul\r\necho ended> \"{}\"",
+            "echo began> \"{}\"\r\n:wait\r\nping -n 2 127.0.0.1 >nul\r\nif not exist \"{}\" goto wait\r\necho ended> \"{}\"",
             began.display(),
+            killed.display(),
             ended.display()
         ),
     );
@@ -218,6 +220,7 @@ fn a_killed_rasp_takes_its_formatter_down() {
     }
     child.kill().unwrap_or_else(|error| panic!("{error}"));
     drop(child.wait());
-    std::thread::sleep(Duration::from_secs(8));
+    std::fs::write(&killed, "").unwrap_or_else(|error| panic!("{error}"));
+    std::thread::sleep(Duration::from_secs(5));
     assert!(!ended.exists(), "the formatter outlived rasp");
 }
