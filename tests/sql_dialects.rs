@@ -2818,7 +2818,7 @@ fn backslashes_before_a_string_leave_no_doubt_about_the_strings_of_postgres() {
 #[test]
 fn many_files_around_a_file_speak_against_the_name_of_their_folder() {
     let spark = "CREATE TABLE t (a INT) USING parquet;\n";
-    let text = "SELECT f1, f1 IS DISTINCT FROM 2 AS `not 2` FROM t;\n";
+    let text = "SELECT a FROM t DISTRIBUTE BY b;\n";
     for (files, failing) in [(4, 1), (5, 0)] {
         let names: Vec<_> = (0..files)
             .map(|at| format!("postgreSQL/{at}.sql"))
