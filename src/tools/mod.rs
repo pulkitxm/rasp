@@ -1,4 +1,5 @@
 mod actions;
+mod batch;
 mod build_blocks;
 mod build_options;
 pub(crate) mod cache_home;
@@ -28,10 +29,12 @@ pub(crate) mod relative;
 mod rubocop_args;
 pub(crate) mod ruby;
 pub(crate) mod rust;
+pub(crate) mod rust_format;
 pub(crate) mod shell;
 mod spotless;
 #[cfg(feature = "sql")]
 mod sql;
+mod sql_config;
 pub(crate) mod swift;
 pub(crate) mod terraform;
 pub(crate) mod tool_key;
@@ -41,6 +44,7 @@ pub(crate) use self::golang::GoFormat;
 pub(crate) use self::java::{JavaFormat, JavaLint};
 pub(crate) use self::links::LinksLint;
 pub(crate) use self::shell::ShellFormat;
+pub(crate) use self::sql_config::{SqlConfig, configure_sql, say_sql_dialects};
 pub(crate) use self::terraform::TerraformLint;
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
@@ -127,6 +131,12 @@ pub(crate) struct FileFailure {
     pub(crate) tool: &'static str,
     pub(crate) path: String,
     pub(crate) reason: String,
+}
+
+impl FileFailure {
+    pub(crate) fn leaves_sql_unread(&self) -> bool {
+        self.tool == "sqruff"
+    }
 }
 
 impl std::fmt::Display for FileFailure {
@@ -438,13 +448,15 @@ fn format_halves(
     Ok(results)
 }
 
-pub(crate) const BATCHED: [Formatter; 6] = [
+pub(crate) const BATCHED: [Formatter; 8] = [
     Formatter::Ktlint,
     Formatter::GoogleJavaFormat,
     Formatter::Rubocop,
     Formatter::Terraform,
     Formatter::Buf,
     Formatter::Dart,
+    Formatter::Rustfmt,
+    Formatter::SwiftFormat,
 ];
 
 pub(crate) fn format_all(
@@ -460,6 +472,8 @@ pub(crate) fn format_all(
         Formatter::Terraform => Ok(terraform::format_all(files)),
         Formatter::Buf => Ok(proto::format_all(files)),
         Formatter::Dart => Ok(dart::format_all(files)),
+        Formatter::Rustfmt => Ok(rust_format::format_all(files)),
+        Formatter::SwiftFormat => swift::format_all(files),
         _ => Ok(files
             .iter()
             .map(|(path, text)| format(formatter, path, text, config))
