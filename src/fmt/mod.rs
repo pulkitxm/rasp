@@ -787,6 +787,52 @@ fn not_text_note(root: &Path, path: &str) -> Option<String> {
     Some(format!("{path} {reason}, so it was left unformatted"))
 }
 
+#[derive(Default)]
+struct WithoutFormatter {
+    named: Vec<Failed>,
+    left_out: BTreeMap<String, ToolFailure>,
+}
+
+impl WithoutFormatter {
+    fn tell(self, report: &mut Report) -> Result<()> {
+        let (missing, left_out): (Vec<_>, Vec<_>) = self.left_out.into_iter().unzip();
+        report.notes.extend(missing);
+        report.files += self.named.len();
+        report.failed.extend(self.named);
+        engine::tell_pipeline(&left_out)
+    }
+}
+
+fn by_formatter(
+    request: &Request<'_>,
+    selected: Vec<PathBuf>,
+) -> Result<(Files, WithoutFormatter)> {
+    let mut files = Files::new();
+    let mut without = WithoutFormatter::default();
+    for path in crate::tools::in_scope(request.root, selected, true, None)? {
+        let rel = engine::relative(request.root, &path);
+        if let Some(kind) = Kind::detect(&rel) {
+            if kind.native() {
+                files.push((path, rel, kind));
+            }
+        } else if let Some(missing) = crate::tools::missing_formatter(&path) {
+            if request.paths.contains(&path) {
+                without.named.push(Failed {
+                    path: rel,
+                    message: missing.to_string(),
+                    missing: None,
+                });
+            } else {
+                _ = without
+                    .left_out
+                    .entry(missing.to_string())
+                    .or_insert_with(|| ToolFailure::new(missing.name(), &missing.into(), false));
+            }
+        }
+    }
+    Ok((files, without))
+}
+
 pub(crate) fn run(
     request: &Request<'_>,
     resolver: &Resolver,
@@ -801,29 +847,7 @@ pub(crate) fn run(
             !std::fs::metadata(path).is_ok_and(|meta| crate::skipped::too_large(path, meta.len()))
         })
         .collect();
-    let mut files = Files::new();
-    let mut unformattable = Vec::new();
-    let mut without_formatter = BTreeMap::new();
-    for path in crate::tools::in_scope(request.root, selected, true, None)? {
-        let rel = engine::relative(request.root, &path);
-        if let Some(kind) = Kind::detect(&rel) {
-            if kind.native() {
-                files.push((path, rel, kind));
-            }
-        } else if let Some(missing) = crate::tools::missing_formatter(&path) {
-            if request.paths.contains(&path) {
-                unformattable.push(Failed {
-                    path: rel,
-                    message: missing.to_string(),
-                    missing: None,
-                });
-            } else {
-                _ = without_formatter
-                    .entry(missing.to_string())
-                    .or_insert_with(|| ToolFailure::new(missing.name(), &missing.into(), false));
-            }
-        }
-    }
+    let (files, unformattable) = by_formatter(request, selected)?;
     let total = files.len();
     let caches = external_caches(request.root, &files, resolver, mode);
     let (files, batched) = split_batched(files);
@@ -878,11 +902,7 @@ pub(crate) fn run(
         ..Report::default()
     };
     report.notes.extend(crate::tools::take_notes());
-    let (missing, left_out): (Vec<_>, Vec<_>) = without_formatter.into_iter().unzip();
-    report.notes.extend(missing);
-    engine::tell_pipeline(&left_out)?;
-    report.files += unformattable.len();
-    report.failed.extend(unformattable);
+    unformattable.tell(&mut report)?;
     let mut broken = BTreeSet::new();
     for (outcome, trace) in outcomes.into_iter().chain(batched_outcomes) {
         report.sources.extend(trace);
