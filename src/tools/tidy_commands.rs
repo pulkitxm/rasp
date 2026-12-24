@@ -1,4 +1,5 @@
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 use std::sync::{LazyLock, Mutex, OnceLock, PoisonError};
 
@@ -69,7 +70,7 @@ struct Refused {
 pub(super) struct Database {
     dir: Option<PathBuf>,
     unreadable: OnceLock<Refusal>,
-    text: OnceLock<String>,
+    listed: OnceLock<Option<Listed>>,
     refused: Mutex<BTreeMap<Refusal, Refused>>,
 }
 
@@ -80,7 +81,6 @@ impl Database {
             ..Self::default()
         };
         if let Some(dir) = &database.dir
-            && has_a_stand_in(dir)
             && !is_a_list(&dir.join(DATABASE))
         {
             let refusal = Refusal::Unreadable(NOT_COMMANDS.to_owned());
@@ -93,23 +93,24 @@ impl Database {
         self.dir.as_deref()
     }
 
-    pub(super) fn names(&self, rel: &str) -> bool {
-        let text = self.text.get_or_init(|| {
-            let database = self.dir.as_ref().map(|dir| dir.join(DATABASE));
-            database.map_or_default(|path| std::fs::read_to_string(path).unwrap_or_default())
-        });
-        let name = rel.rsplit('/').next().unwrap_or(rel);
-        let ends = |c: Option<char>| c.is_none_or(|c| matches!(c, '/' | '\\' | '"' | ' '));
-        text.match_indices(name).any(|(at, _)| {
-            let (before, rest) = text.split_at(at);
-            let after = rest.strip_prefix(name).and_then(|rest| rest.chars().next());
-            ends(before.chars().next_back()) && ends(after)
-        })
-    }
-
-    pub(super) fn is_cut_off(&self) -> Option<Refusal> {
-        let dir = self.dir.as_ref()?;
-        (!is_a_list(&dir.join(DATABASE))).then(|| Refusal::Unreadable(NOT_COMMANDS.to_owned()))
+    pub(super) fn lists(&self, root: &Path, rel: &str) -> bool {
+        let Some(dir) = &self.dir else {
+            return false;
+        };
+        let listed = self.listed.get_or_init(|| listed(&dir.join(DATABASE)));
+        let Some(listed) = listed else {
+            return true;
+        };
+        let path = root.join(rel);
+        let target = std::fs::canonicalize(&path).ok();
+        path.file_name()
+            .and_then(|name| listed.get(name))
+            .into_iter()
+            .flatten()
+            .any(|entry| {
+                dunce::simplified(entry) == dunce::simplified(&path)
+                    || (target.is_some() && std::fs::canonicalize(entry).ok() == target)
+            })
     }
 
     pub(super) fn unreadable(&self) -> Option<Refusal> {
@@ -171,18 +172,39 @@ impl Database {
     }
 }
 
-fn has_a_stand_in(dir: &Path) -> bool {
-    dir.ancestors().any(|above| {
-        above.join(FLAGS).is_file() || (above != dir && above.join(DATABASE).is_file())
-    })
+fn read(database: &Path) -> Option<String> {
+    let bytes = std::fs::read(database).ok()?;
+    Some(String::from_utf8_lossy(&bytes).into_owned())
 }
 
 fn is_a_list(database: &Path) -> bool {
-    let Ok(text) = std::fs::read_to_string(database) else {
-        return false;
-    };
-    serde_json::from_str::<Vec<serde::de::IgnoredAny>>(&text).is_ok()
-        || serde_yaml_ng::from_str::<Vec<BTreeMap<String, serde_yaml_ng::Value>>>(&text).is_ok()
+    read(database).is_some_and(|text| {
+        serde_json::from_str::<Vec<serde::de::IgnoredAny>>(&text).is_ok()
+            || serde_yaml_ng::from_str::<Vec<BTreeMap<String, serde_yaml_ng::Value>>>(&text).is_ok()
+    })
+}
+
+#[derive(serde::Deserialize)]
+struct Entry {
+    directory: PathBuf,
+    file: PathBuf,
+}
+
+type Listed = HashMap<OsString, Vec<PathBuf>>;
+
+fn listed(database: &Path) -> Option<Listed> {
+    let text = read(database)?;
+    let entries: Vec<Entry> = serde_json::from_str(&text)
+        .ok()
+        .or_else(|| serde_yaml_ng::from_str(&text).ok())?;
+    let mut listed = Listed::new();
+    for entry in entries {
+        let path = cleaned(&entry.directory.join(&entry.file));
+        if let Some(name) = path.file_name() {
+            listed.entry(name.to_owned()).or_default().push(path);
+        }
+    }
+    Some(listed)
 }
 
 pub(super) struct Given(String);
@@ -221,7 +243,7 @@ impl Given {
     }
 
     pub(super) fn reads_other_files(&self) -> bool {
-        self.has(&["\"@", "'@", " @", "--config", "-ivfsoverlay"])
+        self.has(&["\"@", "'@", " @", "--config", "-ivfsoverlay", "-fmodules"])
     }
 
     pub(super) fn includes_headers(&self) -> bool {
@@ -322,7 +344,12 @@ impl Folders {
             .map(|folder| folder.join(printed))
             .find(|path| path.is_file())
             .unwrap_or_else(|| self.root.join(printed));
-        self.inside(cleaned(&path))
+        let short = cleaned(&path);
+        let real = |path: &Path| std::fs::canonicalize(path).ok();
+        if short == path || real(&short) == real(&path) {
+            return self.inside(short);
+        }
+        self.inside(dunce::canonicalize(&path).unwrap_or(short))
     }
 
     fn inside(&self, path: PathBuf) -> PathBuf {

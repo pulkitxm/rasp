@@ -162,7 +162,7 @@ fn a_c_error_in_a_header_is_kept_when_the_project_has_no_cpp() {
             .collect::<Vec<_>>()
     };
     assert_eq!(errors(), [2]);
-    std::fs::create_dir(root.join("other")).unwrap();
+    std::fs::create_dir_all(root.join("other")).unwrap();
     std::fs::write(root.join("other/b.cpp"), "int b;\n").unwrap();
     assert_eq!(errors(), [0; 0]);
 }
@@ -261,13 +261,18 @@ fn many_headers_in_a_found_folder_are_all_found() {
     let (_dir, root) = project(&[("src/a.c", b"")]);
     let folder = root.join("inc/a_library_with_a_rather_long_name_of_its_own");
     std::fs::create_dir_all(&folder).unwrap();
-    let mut main = String::new();
-    for number in 0..450 {
-        let name = format!("header_with_a_long_name_{number}.h");
-        std::fs::write(folder.join(&name), format!("#define H{number} 1\n")).unwrap();
-        main += &format!("#include <a_library_with_a_rather_long_name_of_its_own/{name}>\n");
+    let names: Vec<String> = (0..450)
+        .map(|number| format!("header_with_a_long_name_{number}.h"))
+        .collect();
+    for name in &names {
+        std::fs::write(folder.join(name), "typedef int T;\n").unwrap();
     }
-    std::fs::write(root.join("src/a.c"), main + "int a = H449;\n").unwrap();
+    let mut lines: Vec<String> = names
+        .iter()
+        .map(|name| format!("#include <a_library_with_a_rather_long_name_of_its_own/{name}>\n"))
+        .collect();
+    lines.push("T a;\n".to_owned());
+    std::fs::write(root.join("src/a.c"), lines.concat()).unwrap();
     clean(&lint(&root, &["src/a.c"], None));
 }
 
@@ -292,4 +297,119 @@ fn findings_in_system_headers_of_the_same_name_are_left_out() {
         "{:?}",
         linted.found
     );
+}
+
+#[test]
+fn a_listed_file_keeps_the_errors_of_its_command() {
+    let wrong = b"#ifdef X\n#error wrong\n#endif\nint f(void);\n";
+    let (_dir, root) = project(&[
+        ("\u{e9}.c", wrong),
+        ("w.c", b"#include \"w.h\"\n"),
+        ("w.h", wrong),
+    ]);
+    let folder = serde_json::json!(dunce::simplified(&root));
+    for (file, name) in [("\u{e9}.c", "\\u00e9.c"), ("w.h", "w.c")] {
+        for more in [&b""[..], b" -DN=\xe9"] {
+            let start = format!(
+                "[{{\"directory\": {folder}, \"file\": \"{name}\", \"command\": \"cc -DX -c {name}"
+            );
+            let text = [start.as_bytes(), more, b"\"}]"].concat();
+            std::fs::write(root.join("compile_commands.json"), text).unwrap();
+            let linted = lint(&root, &[file], None);
+            assert!(
+                linted
+                    .errors()
+                    .iter()
+                    .any(|(_, path, line)| path == file && *line == 2),
+                "{file}: {:?} {:?}",
+                linted.found,
+                linted.failed
+            );
+        }
+    }
+}
+
+#[test]
+fn a_c_file_is_told_from_a_listed_file_with_a_longer_name_or_another_folder() {
+    let main = b"int main(void) { int class = 1; return class; }\n";
+    let (_dir, root) = project(&[
+        ("tools/main.c", main),
+        ("main.cpp", b"int a;\n"),
+        ("cpp/main.c", b"int b;\n"),
+    ]);
+    let entries: Vec<_> = ["main.cpp", "cpp/main.c"]
+        .map(|file| {
+            serde_json::json!({
+                "directory": dunce::simplified(&root),
+                "file": file,
+                "arguments": ["c++", "-xc++", "-c", file],
+            })
+        })
+        .to_vec();
+    let text = serde_json::to_string(&entries).unwrap();
+    std::fs::write(root.join("compile_commands.json"), text).unwrap();
+    clean(&lint(&root, &["."], None));
+}
+
+#[test]
+fn a_database_that_is_cut_off_after_an_entry_is_named() {
+    let (_dir, root) = project(&[("a.c", BUG), ("b.c", b"int b;\n")]);
+    listed(&root, "a.c", &["-DQ"]);
+    let path = root.join("compile_commands.json");
+    let text = std::fs::read_to_string(&path).unwrap();
+    std::fs::write(&path, text.trim_end_matches(']')).unwrap();
+    let linted = lint(&root, &["."], None);
+    assert_eq!(linted.failed.len(), 1, "{:?}", linted.found);
+}
+
+#[test]
+fn a_header_that_comes_before_through_a_parent_folder_is_seen() {
+    let main = b"#include \"../common/x.h\"\n#ifdef Q\nint q(void) { return (int)sizeof(sizeof(int)); }\n#endif\n";
+    let (dir, root) = project(&[
+        ("src/a.c", main),
+        ("inc/deep/other.h", b"\n"),
+        ("inc/common/x.h", b"#define P\n"),
+    ]);
+    listed(&root, "src/a.c", &["-Iinc/deep"]);
+    let cache = dir.path().join("cache");
+    let lines = || lint(&root, &["src/a.c"], Some(&cache)).lines(RULE, "src/a.c");
+    assert_eq!(lines(), [0; 0]);
+    std::fs::create_dir_all(root.join("common")).unwrap();
+    std::fs::write(root.join("common/x.h"), "#define Q\n").unwrap();
+    assert_eq!(lines(), [3]);
+}
+
+#[cfg(unix)]
+#[test]
+fn a_link_whose_target_appears_is_seen() {
+    let main =
+        b"#include <x.h>\n#ifdef Q\nint q(void) { return (int)sizeof(sizeof(int)); }\n#endif\n";
+    let (dir, root) = project(&[
+        ("a.c", main),
+        ("one/other.h", b"\n"),
+        ("two/x.h", b"#define P\n"),
+    ]);
+    std::fs::create_dir_all(root.join("build")).unwrap();
+    std::os::unix::fs::symlink("../build/x.h", root.join("one/x.h")).unwrap();
+    listed(&root, "a.c", &["-Ione", "-Itwo"]);
+    let cache = dir.path().join("cache");
+    let lines = || lint(&root, &["a.c"], Some(&cache)).lines(RULE, "a.c");
+    assert_eq!(lines(), [0; 0]);
+    std::fs::write(root.join("build/x.h"), "#define Q\n").unwrap();
+    assert_eq!(lines(), [3]);
+}
+
+#[test]
+fn a_header_named_like_one_of_the_system_makes_no_new_errors() {
+    let (_dir, root) = project(&[
+        ("include/string.h", b"void own_text(int code);\n"),
+        ("include/util.h", b"#define P\n"),
+        (
+            "src/a.c",
+            b"#include \"util.h\"\n#include \"string.h\"\nvoid a(void) { own_text(1); }\n",
+        ),
+    ]);
+    let linted = lint(&root, &["src/a.c"], None);
+    assert_eq!(linted.found.len(), 1, "{:?}", linted.found);
+    assert_eq!(linted.found[0].2, 1);
 }
