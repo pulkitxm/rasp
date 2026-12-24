@@ -17,7 +17,7 @@ const guide: CommandGuide = {
         "A word in that list is reported with its correction. When there are several, rasp lists them and leaves the choice to you. When there is exactly one, `--fix` can write it, but only where a wrong guess cannot break anything: a plain word in a paragraph of Markdown, or in a comment that has its line for itself, in a language whose comments rasp reads.",
         "`--fix` never renames anything. A misspelling in a name, string, key, heading, table, link, code block or commented-out code is still reported, with the reason in brackets, such as `(not fixed: part of code)`. The same goes for a word that the file also uses in its code, and for the text of a Markdown file with template tags or formulas outside its code blocks. Plain text files, reStructuredText, AsciiDoc and MDX are only reported. A name is used in other places too, so rename it with your editor. A line that does not read as an English sentence stays as it is, because many correct words of other languages look like English mistakes. So does a word that the file spells the same way three times or more and never in the right way, and a correction that changes more than a few letters.",
         "Because typos only knows common misspellings, it does not flag names, jargon or words in other languages. You do not need to maintain an allow list of project words.",
-        "It checks every file typos would, whatever its size, up to 64 MiB. A larger file is skipped with one warning that names its size and the limit. The [max-file-size](/docs/rules/max-file-size/) budget of `rasp check` does not apply.",
+        "It checks every file typos would, whatever its size, up to 64 MiB. A larger file, or a source file with a NUL byte that you did not name, is skipped with a warning that names it, and rasp exits `2`. The [max-file-size](/docs/rules/max-file-size/) budget of `rasp check` does not apply.",
       ],
     },
     {
@@ -193,6 +193,12 @@ const guide: CommandGuide = {
                 "`They " + verb + " the text here.` in a `.txt` file",
                 "Corrected.",
                 "Reported with `(not fixed: rasp does not know this format)`.",
+              ],
+              ["`mmaped`", "Corrected to `mapped`.", "Corrected to `mmapped`."],
+              [
+                "A source file with a NUL byte, or a file over 64 MiB",
+                "Skipped, exit code `0`.",
+                "Named in a warning, exit code `2`.",
               ],
             ],
           },

@@ -364,6 +364,11 @@ const guide: CommandGuide = {
                 "Written out over thousands of lines.",
                 "Skipped and named, like `app.min.js`. Exit code `0`.",
               ],
+              [
+                "`_abc.c` with a block from Argument Clinic, or `a.py` with one from cog, and the hash of that block",
+                "Formatted, which made the hash wrong.",
+                "Left as it is and named. Every mode exits `1`.",
+              ],
             ],
           },
         },
