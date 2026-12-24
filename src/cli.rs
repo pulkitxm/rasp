@@ -2352,8 +2352,7 @@ fn format_files(raw: Vec<OsString>) -> Result<ExitCode> {
         .filter(|path| path.extension().is_some_and(|ext| ext == "md"));
     let python::Discovered { blocks, others } = if let Some(path) = markdown {
         python::Discovered {
-            blocks: python::blocks_of(path, &prepared.ruff_args, &prepared.overrides)
-                .unwrap_or_default(),
+            blocks: python::blocks_of(path, &prepared.ruff_args, &prepared.overrides),
             others: None,
         }
     } else if stdin || only_plain_files {
@@ -2739,8 +2738,13 @@ fn format_stdin(
             }
         }
     };
+    let unread = resolver.blocks.problem(&text).filter(|_| !ignored);
+    let unread = unread.map(|problem| format!("its Python code was left as written: {problem}"));
+    if let Some(reason) = &unread {
+        resolver.warn(format!("{rel}: {reason}"));
+    }
     if flags.dry()
-        && let Some(reason) = resolver.unchecked()
+        && let Some(reason) = resolver.unchecked().or(unread)
     {
         if level >= LogLevel::Error {
             writeln!(

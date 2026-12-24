@@ -1259,3 +1259,20 @@ fn a_folder_added_later_gets_findings() {
     );
     assert_eq!(rules(&client.published(&path, 1)), ["ruff/F401"]);
 }
+
+#[test]
+fn python_blocks_that_cannot_be_formatted_are_named() {
+    let text = "*  a\n\n```python\nf( 1 )\n```\n";
+    let dir = project(&[("ruff.toml", "line-length = \"x\"\n"), ("a.md", text)]);
+    let path = dir.path().join("a.md");
+    let mut client = Client::start(dir.path(), &json!({}));
+    client.open(&path, text);
+    let edits = client.format(&path).unwrap();
+    assert_eq!(apply_lines(text, &edits), text.replace("*  a", "- a"));
+    let said = client.wait(|message| message["method"] == "window/showMessage");
+    let said = said["params"]["message"].as_str().unwrap();
+    assert!(
+        said.contains("a.md: its Python code was left as written"),
+        "{said}"
+    );
+}

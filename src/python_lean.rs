@@ -40,13 +40,17 @@ impl Blocks {
         None
     }
 
+    pub(crate) const fn problem(&self, _: &str) -> Option<&str> {
+        None
+    }
+
     pub(crate) fn key(&self, _: &Path) -> String {
         String::new()
     }
 }
 
-pub(crate) const fn blocks_of(_: &Path, _: &[OsString], _: &[String]) -> Result<Blocks> {
-    Ok(Blocks)
+pub(crate) const fn blocks_of(_: &Path, _: &[OsString], _: &[String]) -> Blocks {
+    Blocks
 }
 
 #[derive(Debug, Default)]

@@ -98,6 +98,12 @@ impl Analysis {
         }
     }
 
+    pub(super) fn is_broken(&self) -> bool {
+        self.found
+            .iter()
+            .any(|found| found.rule == UNCHECKED && found.severity == DiagnosticSeverity::ERROR)
+    }
+
     pub(super) fn read(kind: Kind, ended: &Ended, text: &Text, names: &[PathBuf]) -> Self {
         let output = match ended {
             Ended::Finished(output) => output,

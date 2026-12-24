@@ -228,6 +228,9 @@ impl<R: Send + 'static> Desk<R> {
         let child = spare.map_or_else(|| start(&order.work), Ok);
         let done = self.done.clone();
         let freed = self.freed.clone();
+        if child.is_ok() {
+            self.pause = REFILL_AFTER;
+        }
         self.running += 1;
         self.running_external += usize::from(order.external);
         drop(thread::spawn(move || {

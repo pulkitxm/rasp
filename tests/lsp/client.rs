@@ -76,6 +76,7 @@ impl Client {
     pub(crate) fn spawn_with(dir: &Path, env: &[(&str, &Path)]) -> Self {
         let mut child = Command::new(env!("CARGO_BIN_EXE_rasp"))
             .arg("lsp")
+            .env_remove("RASP_DART")
             .envs(env.iter().copied())
             .current_dir(dir)
             .stdin(Stdio::piped())

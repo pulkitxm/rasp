@@ -118,11 +118,11 @@ impl Document {
 
     pub(super) fn saved(&mut self) {
         self.saved = Some(self.generation);
-        let was_missing = self
+        let is_incomplete = self
             .results
             .values()
-            .any(|analysis| analysis.state == State::Missing);
-        if was_missing {
+            .any(|analysis| analysis.state == State::Missing || analysis.is_broken());
+        if is_incomplete {
             self.refresh();
         }
         drop(self.runs.remove(&Slot::Disk));

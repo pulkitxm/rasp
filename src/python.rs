@@ -499,14 +499,17 @@ impl HiddenFences {
 }
 
 #[derive(Debug, Clone, Default)]
-pub(crate) struct Blocks(HashMap<PathBuf, FormatterSettings>);
+pub(crate) struct Blocks {
+    settings: HashMap<PathBuf, FormatterSettings>,
+    problem: Option<String>,
+}
 
 impl Blocks {
     fn settings(&self, path: &Path) -> Option<&FormatterSettings> {
-        if self.0.is_empty() {
+        if self.settings.is_empty() {
             return None;
         }
-        self.0.get(&place(path))
+        self.settings.get(&place(path))
     }
 
     pub(crate) fn format(
@@ -529,6 +532,17 @@ impl Blocks {
         format(&hidden.hide(text, &verbatim)).map(|formatted| hidden.restore(&formatted))
     }
 
+    pub(crate) fn problem(&self, text: &str) -> Option<&str> {
+        let has_python = text.lines().any(|line| {
+            let line = line.trim_start_matches([' ', '\t', '>', '-', '*', '+']);
+            let info = line
+                .strip_prefix("```")
+                .or_else(|| line.strip_prefix("~~~"));
+            info.is_some_and(|info| info.contains("py"))
+        });
+        self.problem.as_deref().filter(|_| has_python)
+    }
+
     pub(crate) fn key(&self, path: &Path) -> String {
         self.settings(path)
             .map_or_else(String::new, |settings| format!("{settings:?}"))
@@ -539,39 +553,45 @@ fn place(path: &Path) -> PathBuf {
     path.canonicalize().unwrap_or_else(|_| path.to_path_buf())
 }
 
-pub(crate) fn blocks_of(
+pub(crate) fn blocks_of(path: &Path, user_args: &[OsString], overrides: &[String]) -> Blocks {
+    settings_of(path, user_args, overrides).map_or_else(
+        |error| Blocks {
+            settings: HashMap::new(),
+            problem: Some(format!("{error:#}")),
+        },
+        |settings| Blocks {
+            settings: settings
+                .into_iter()
+                .map(|settings| (place(path), settings))
+                .collect(),
+            problem: None,
+        },
+    )
+}
+
+fn settings_of(
     path: &Path,
     user_args: &[OsString],
     overrides: &[String],
-) -> Result<Blocks> {
+) -> Result<Option<FormatterSettings>> {
     let path = std::path::absolute(path)?;
     let mut args = user_args.to_vec();
     args.push(path.as_os_str().to_owned());
-    let settings = if path.exists() {
-        candidates(&args, overrides, |_, settings| {
+    if path.exists() {
+        let mut found = candidates(&args, overrides, |_, settings| {
             Some(settings.formatter.clone())
-        })?
-        .pop()
+        })?;
+        Ok(found.pop())
     } else {
         discover(&args, overrides, |_, resolver| {
             let settings = resolver.resolve(&path);
+            let name = path.file_name().unwrap_or_default();
             let is_excluded = settings.file_resolver.force_exclude
-                && match_any_exclusion(
-                    &path,
-                    &settings.file_resolver,
-                    None,
-                    Some(&settings.formatter.exclude),
-                )
-                .is_some();
+                && (match_any_exclusion(&path, &settings.file_resolver, None, None).is_some()
+                    || match_exclusion(&path, name, &settings.formatter.exclude));
             (!is_excluded).then(|| settings.formatter.clone())
-        })?
-    };
-    Ok(Blocks(
-        settings
-            .into_iter()
-            .map(|settings| (place(&path), settings))
-            .collect(),
-    ))
+        })
+    }
 }
 
 #[derive(Debug, Default)]
@@ -602,12 +622,13 @@ pub(crate) fn discovered(user_args: &[OsString], overrides: &[String]) -> Result
             .any(|part| Path::new(part.as_os_str()).extension() == Some(OsStr::new("md")))
     });
     Ok(Discovered {
-        blocks: Blocks(
-            markdown
+        blocks: Blocks {
+            settings: markdown
                 .into_iter()
                 .filter_map(|(path, settings)| Some((path.canonicalize().ok()?, settings?)))
                 .collect(),
-        ),
+            problem: None,
+        },
         others: (!below_markdown_dir).then(|| Others {
             user_args: user_args.to_vec(),
             paths: others.into_iter().map(|(path, _)| path).collect(),

@@ -374,7 +374,7 @@ pub(crate) struct Resolver {
     notes: Mutex<BTreeSet<String>>,
     left: Mutex<Option<String>>,
     external: FmtConfig,
-    pub(super) blocks: crate::python::Blocks,
+    pub(crate) blocks: crate::python::Blocks,
 }
 
 impl Resolver {
