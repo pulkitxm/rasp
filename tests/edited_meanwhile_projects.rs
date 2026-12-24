@@ -405,9 +405,17 @@ fn a_byte_order_mark_does_not_stop_a_change_and_stays() {
 fn an_edit_while_clippy_runs_survives_its_fixes() {
     use std::os::unix::fs::PermissionsExt as _;
 
-    for (run, edit) in [
-        (1, "pub fn mine() -> u8 {\n    1\n}\n"),
-        (2, "pub fn mine( {\n"),
+    for (run, edit, reason) in [
+        (
+            1,
+            "pub fn mine() -> u8 {\n    1\n}\n",
+            "the file changed while rasp was running, so it was left alone",
+        ),
+        (
+            2,
+            "pub fn mine( {\n",
+            "it was saved while rasp tried a fix in it, so rasp left it alone",
+        ),
     ] {
         let dir = project(&[
             (
@@ -441,7 +449,7 @@ fn an_edit_while_clippy_runs_survives_its_fixes() {
         let text = fs::read_to_string(dir.path().join("src/lib.rs")).unwrap();
         assert_eq!(text, edit, "{said}");
         assert_eq!(output.status.code(), Some(2), "{said}");
-        assert!(said.contains("the file changed while"), "{said}");
+        assert!(said.contains(reason), "{said}");
         assert!(said.contains("could not save every fix"), "{said}");
     }
 }
