@@ -1211,6 +1211,18 @@ pub(crate) fn walk(roots: &[PathBuf]) -> impl Iterator<Item = PathBuf> {
     })
 }
 
+pub(crate) fn walk_sources(roots: &[PathBuf]) -> impl Iterator<Item = PathBuf> {
+    paths(roots, |builder| {
+        _ = builder.hidden(false).filter_entry(|entry| {
+            let hidden = entry.file_name().as_encoded_bytes().starts_with(b".");
+            entry.depth() == 0
+                || !hidden
+                || !entry.file_type().is_some_and(|kind| kind.is_dir())
+                || !engine::is_excluded_dir(entry.path(), entry.path())
+        });
+    })
+}
+
 pub(crate) fn walk_lintable(roots: &[PathBuf], vendored: bool) -> impl Iterator<Item = PathBuf> {
     let workflows = paths(roots, |builder| {
         _ = builder
