@@ -812,16 +812,17 @@ impl Server {
             drop(document.runs.remove(&Slot::Disk));
         }
         let was_doubtful = slot == Slot::Disk && document.doubted.take().is_some();
-        if was_doubtful && is_unsaved {
-            document.put_off_failures();
-        } else if !is_unsaved {
+        let is_first = !document.results.contains_key(&slot);
+        if !is_unsaved {
             drop(document.results.insert(slot, analysis));
+        } else if was_doubtful || is_first {
+            document.put_off();
         }
         if document.is_settled() && slot != Slot::Disk {
             document.cost = document.started.elapsed();
         }
         self.say(method, typ, notes);
-        if was_doubtful || !is_unsaved {
+        if was_doubtful || is_first || !is_unsaved {
             self.publish(uri);
         }
         self.settle(uri);

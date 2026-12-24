@@ -15,8 +15,6 @@ use crate::engine::ToolFailure;
 
 pub(super) const UNCHECKED: &str = "rasp/unchecked";
 
-const LEFT_OUT_BY_RUFF: &str = "No Python files found under the given path(s)";
-
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) struct Found {
     pub(super) span: Range<usize>,
@@ -195,17 +193,6 @@ impl Analysis {
         }
         let mut notes = said(stderr, "warning: ");
         notes.retain(|note| trailer.unchecked.iter().all(|item| item.reason != *note));
-        if kind == Kind::Lint
-            && reasons.is_empty()
-            && document.diagnostics.is_empty()
-            && notes.iter().any(|note| note == LEFT_OUT_BY_RUFF)
-        {
-            return Self {
-                notes: skipped(kind, State::Outside, names),
-                state: State::Outside,
-                ..Self::default()
-            };
-        }
         let mut found: Vec<Found> = reasons
             .into_iter()
             .map(|reason| (reason, true))

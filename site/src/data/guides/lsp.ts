@@ -80,7 +80,7 @@ const guide: CommandGuide = {
       blocks: [
         "The server keeps the text of each open file. After a change it runs the checks in short-lived child processes on the text in memory and publishes once all of them are done. A new change stops the runs it makes stale, so typing never waits for rasp.",
         "Linters that are separate programs, such as shellcheck, hadolint, clippy and go vet, read files from disk. They run when the text in the editor is the text on disk, that is on open and after each save. Line endings and a missing last newline do not count as a difference. Their findings move along with your edits and stay until the next save.",
-        "The server never changes your files. Fixes and formatting are sent to the editor as edits, and an edit made for an older text is refused. The tools it starts keep their own caches, and cargo writes a `Cargo.lock` while clippy runs in a project without one. rasp removes that file again unless git ignores it. On Windows it stays when the run was stopped halfway.",
+        "The server never changes your files. Fixes and formatting are sent to the editor as edits, and an edit made for an older text is refused. The tools it starts keep their own caches. Clippy would write a `Cargo.lock` into a project that has none, so the server asks you to run `cargo generate-lockfile` there first, unless git ignores that file.",
       ],
     },
     {
@@ -101,8 +101,8 @@ const guide: CommandGuide = {
         {
           list: [
             "A file that could not be checked gets a `rasp/unchecked` error on its first line with the reason, for example a broken `rasp.toml`. A tool that is not installed, such as RuboCop, is reported the same way as information instead of an error.",
-            "A file that `rasp check`, `rasp lint` or `rasp spell` skips when it runs on the whole project gets no findings of that command, and the server says so in its log. That covers folders such as `node_modules`, `.raspignore`, `[files] exclude` for check and spell, `.eslintignore` for scripts, and what ruff excludes. A source file that only `.gitignore` lists, or that only a typos config leaves out, is checked when you open it.",
-            "Files that `rasp check` skips on project runs, `[files] exclude` included, are never formatted, so format on save leaves generated and installed code alone.",
+            "A file that `rasp check`, `rasp lint` or `rasp spell` skips when it runs on the whole project gets no findings of that command, and the server says so in its log. That covers folders such as `node_modules`, `.raspignore`, `[files] exclude` for check and spell, `.eslintignore` for scripts, and what ruff excludes. A source file that only `.gitignore` lists, that only a typos config leaves out or that lies in a hidden folder is checked when you open it, as when you name it on the command line.",
+            "A file that `rasp fmt` leaves alone when it runs on the whole project is never formatted, so format on save does not touch generated, installed or ignored code. That includes files that only `.gitignore` lists.",
             "An editor that keeps the byte order mark of a file to itself, such as VS Code, also keeps it when rasp formats. `rasp fmt` removes it from Python and Go files.",
             "A new file gets findings once it exists on disk. Until then the server says so on its first line. Formatting works before that.",
             "The folder you open is the folder the checks run in. A file outside every open folder is checked from its own folder.",
