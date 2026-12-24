@@ -547,6 +547,79 @@ fn java_files_with_non_ascii_names_are_linted_without_a_utf8_locale() {
 }
 
 #[test]
+fn a_java_file_is_linted_although_the_locale_of_the_machine_is_not_installed() {
+    let Some(java) = parity("RASP_PARITY_JAVA") else {
+        return;
+    };
+    let named = "src/main/java/demo/Caf\u{e9}.java";
+    for (config, prefix) in [
+        ("", "checkstyle/"),
+        ("[lint.java]\nengine = \"pmd\"\n", "pmd/"),
+    ] {
+        let (_dir, root) = project(Some(config));
+        std::fs::write(root.join(named), FILES[1].1).unwrap();
+        let output = rasp_with(
+            &root,
+            &java,
+            &["lint", "--output-format", "json", "."],
+            &[("LC_ALL", "xx_XX.UTF-8"), ("RASP_NO_CACHE", "1")],
+        );
+        let found = findings(&output, prefix);
+        assert!(found.iter().any(|key| key.0 == named), "{found:?}");
+    }
+}
+
+#[test]
+fn a_broken_java_file_is_named_whatever_the_encoding_of_the_console() {
+    let Some(java) = parity("RASP_PARITY_JAVA") else {
+        return;
+    };
+    let named = "src/main/java/demo/Caf\u{e9}.java";
+    let (_dir, root) = project(None);
+    std::fs::write(root.join(named), "class A {\n").unwrap();
+    let output = rasp_with(
+        &root,
+        &java,
+        &["lint", "--output-format", "json", "."],
+        &[
+            ("JAVA_TOOL_OPTIONS", "-Dstderr.encoding=windows-1252"),
+            ("RASP_NO_CACHE", "1"),
+        ],
+    );
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    let text = format!("{stderr}{}", String::from_utf8_lossy(&output.stdout));
+    assert!(
+        text.contains(&format!("checkstyle could not lint {named}: ")),
+        "{text}"
+    );
+    assert!(!findings(&output, "checkstyle/").is_empty(), "{text}");
+}
+
+#[test]
+fn a_file_that_the_config_leaves_out_is_not_called_unchecked() {
+    let Some(java) = parity("RASP_PARITY_JAVA") else {
+        return;
+    };
+    let (_dir, root) = project(None);
+    write(
+        &root,
+        &[(
+            "checkstyle.xml",
+            "<?xml version=\"1.0\"?>\n<!DOCTYPE module PUBLIC \"-//Checkstyle//DTD Checkstyle Configuration 1.3//EN\" \"https://checkstyle.org/dtds/configuration_1_3.dtd\">\n<module name=\"Checker\"><module name=\"BeforeExecutionExclusionFileFilter\"><property name=\"fileNamePattern\" value=\"Box\\.java$\"/></module><module name=\"TreeWalker\"><module name=\"EmptyBlock\"/></module></module>\n",
+        )],
+    );
+    let output = rasp(&root, &java, &["lint", "--output-format", "json", "."]);
+    let report: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(report["failed"], serde_json::json!([]), "{report}");
+    let paths: BTreeSet<String> = findings(&output, "checkstyle/")
+        .into_iter()
+        .map(|key| key.0)
+        .collect();
+    let want = BTreeSet::from(["src/main/java/demo/App.java".to_owned()]);
+    assert_eq!(paths, want);
+}
+
+#[test]
 fn a_gradle_checkstyle_config_can_refer_to_its_own_folder() {
     let Some(java) = parity("RASP_PARITY_JAVA") else {
         return;

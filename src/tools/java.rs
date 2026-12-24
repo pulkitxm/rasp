@@ -1,5 +1,5 @@
 use std::borrow::Cow;
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::process::Output;
 
@@ -8,7 +8,7 @@ use rayon::iter::Either;
 use rayon::prelude::*;
 use serde::Deserialize;
 
-use super::checkstyle_compat::{self, LeftOut};
+use super::checkstyle_compat::{self, Exclusions, LeftOut};
 use super::checkstyle_config::{self, Prepared};
 use super::checkstyle_report;
 use super::lint_cache::Linted;
@@ -882,7 +882,14 @@ fn checkstyle_until_stopped(
             return Err(crash.into());
         }
     }
-    let mut linted = Linted::default();
+    let opened = stopped
+        .as_ref()
+        .and_then(|stopped| sources.get(..stopped.index))
+        .unwrap_or(sources);
+    let mut linted = Linted {
+        failed: never_opened(root, opened, &report.files, rules),
+        ..Linted::default()
+    };
     for violation in report.violations {
         let path = crate::engine::relative(root, &root.join(&violation.file));
         linted.found.push(Found {
@@ -909,6 +916,41 @@ fn checkstyle_until_stopped(
         }
     }
     Ok((linted, stopped))
+}
+
+const BUILT_IN_EXCLUSIONS: &str = r#"<module name="Checker"><module name="BeforeExecutionExclusionFileFilter"><property name="fileNamePattern" value="module\-info\.java$"/></module></module>"#;
+
+fn never_opened(
+    root: &Path,
+    sources: &[String],
+    reported: &[String],
+    rules: &Prepared,
+) -> Vec<FileFailure> {
+    let seen: HashSet<String> = reported
+        .iter()
+        .map(|file| crate::engine::relative(root, &root.join(file)))
+        .collect();
+    let missing: Vec<&String> = sources
+        .iter()
+        .filter(|source| !seen.contains(*source))
+        .collect();
+    let read = sources.len() - missing.len();
+    if missing.len() <= seen.len().saturating_sub(read) {
+        return Vec::new();
+    }
+    let excluded = std::fs::read_to_string(&rules.config).map_or_else(
+        |_| Exclusions::of(BUILT_IN_EXCLUSIONS),
+        |config| Exclusions::of(&config),
+    );
+    missing
+        .into_iter()
+        .filter(|source| !excluded.may_hold(&root.join(source), source))
+        .map(|source| FileFailure {
+            tool: CHECKSTYLE.name,
+            path: source.clone(),
+            reason: "checkstyle did not open it".to_owned(),
+        })
+        .collect()
 }
 
 fn pmd(root: &Path, sources: &[String], ruleset: &str) -> Result<Linted> {
@@ -1076,7 +1118,7 @@ fn run_pmd(root: &Path, sources: &[String], ruleset: &str, level: Level) -> Resu
     )?;
     let stderr = String::from_utf8_lossy(&output.stderr);
     let crash = crashed(&stderr);
-    let Ok(report) = serde_json::from_slice::<PmdReport>(&output.stdout) else {
+    let Ok(mut report) = serde_json::from_slice::<PmdReport>(&output.stdout) else {
         let died = output.status.code().is_none();
         let thrown = || uncaught(&stderr).filter(|_| !output.stdout.is_empty());
         if let Some(crash) = crash
@@ -1095,6 +1137,19 @@ fn run_pmd(root: &Path, sources: &[String], ruleset: &str, level: Level) -> Resu
     if let Some(error) = report.configuration_errors.first() {
         bail!("pmd configuration error: {}", error.message);
     }
+    let not_found: HashSet<&str> = stderr
+        .lines()
+        .filter_map(|line| line.split_once("No such file "))
+        .map(|(_, path)| path)
+        .collect();
+    let gone = sources
+        .iter()
+        .filter(|source| not_found.contains(argument(source).as_str()))
+        .map(|source| PmdError {
+            filename: source.clone(),
+            message: "PMD did not find it".to_owned(),
+        });
+    report.processing_errors.extend(gone);
     Ok(report)
 }
 

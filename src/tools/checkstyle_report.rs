@@ -7,6 +7,7 @@ use regex::{Captures, Regex};
 #[derive(Debug, Default, PartialEq, Eq)]
 pub(crate) struct Report {
     pub(crate) violations: Vec<Violation>,
+    pub(crate) files: Vec<String>,
     pub(crate) finished: bool,
 }
 
@@ -27,6 +28,7 @@ pub(crate) fn read(xml: &str) -> Report {
     for line in xml.lines() {
         if let Some(name) = line.strip_prefix("<file name=\"") {
             file = existing(name.strip_suffix("\">").unwrap_or(name));
+            report.files.push(file.clone());
         } else if line.starts_with("<error ") {
             report.violations.push(violation(&file, line));
         } else if line == "</checkstyle>" {
@@ -187,6 +189,7 @@ mod tests {
                     unfinished: false,
                 },
             ],
+            files: vec!["/a & b/id \u{e9}/A.java".to_owned()],
             finished: true,
         };
         assert_eq!(read(xml), want);

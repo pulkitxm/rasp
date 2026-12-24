@@ -7,8 +7,16 @@ use std::process::Command;
 const JAVA: &str = r#"#!/bin/sh
 case "$*" in
 *-version*) exit 0 ;;
-*rulesets*) printf '{"files":[],"processingErrors":[],"configurationErrors":[]}' ;;
-*) echo "</checkstyle>" ;;
+*rulesets*)
+  for file in "$@"; do
+    case "$file" in *Lost.java) echo "[ERROR] No such file $file" >&2 ;; esac
+  done
+  printf '{"files":[],"processingErrors":[],"configurationErrors":[]}' ;;
+*)
+  for file in "$@"; do
+    case "$file" in *Lost.java) ;; *.java) echo "<file name=\"$file\">" ;; esac
+  done
+  echo "</checkstyle>" ;;
 esac
 "#;
 
@@ -62,6 +70,16 @@ fn closed(prepare: impl Fn(&Path)) -> Vec<Vec<String>> {
 fn files_that_can_be_opened_fail_nothing() {
     let failed = closed(|root| std::fs::write(root.join("Other.java"), "class O {}\n").unwrap());
     assert!(failed.iter().all(Vec::is_empty), "{failed:?}");
+}
+
+#[test]
+fn a_java_file_that_the_tool_passes_over_is_named() {
+    let failed = closed(|root| std::fs::write(root.join("Lost.java"), "class L {}\n").unwrap());
+    let want = [
+        ["checkstyle could not lint Lost.java: checkstyle did not open it"],
+        ["pmd could not lint Lost.java: PMD did not find it"],
+    ];
+    assert_eq!(failed, want);
 }
 
 #[test]

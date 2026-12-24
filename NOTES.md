@@ -6,6 +6,9 @@ Decisions of this lane, each made without asking:
 - Both tools stay at the bundled versions, 14.5.0 and 7.30.0, which read every valid Java file of the sweep that reaches their parser, except for the files that PMD names.
 - The 15 Java files that Checkstyle refuses in the sweep are not valid Java, and javac 21 refuses them too. They stay named as not checked, and `eval/wide.toml` lists their six repositories with the reason.
 - A file on which the tool throws an error, or which the project's own Checkstyle configuration lets it skip, counts as not checked. The one case that cannot be seen is `javaParseExceptionSeverity` set to `ignore`, and the docs say so.
+- Checkstyle and PMD pass over a file they cannot find, and only PMD says so. rasp compares the files in the Checkstyle report with those it asked for, and names the rest. A file that the configuration leaves out with `BeforeExecutionExclusionFileFilter` is not named. A configuration with a `cacheFile`, or with a pattern that rasp cannot read, may hide a file that is gone.
+- On Linux, Java runs in the locale `C.UTF-8` wherever it is installed. A name such as `en_US.UTF-8` says nothing about whether that locale exists, and without it Java cannot open a file with an accent in its name.
+- The four lints that clippy 1.101 adds are followed with the same commit as on the other branches, because the format and lint job fails on main without it.
 - `eval/wide.toml` is also added by other lanes. A merge keeps one copy of each entry.
 - Commits carry the git identity of the machine they were made on, as the lane asks.
 
