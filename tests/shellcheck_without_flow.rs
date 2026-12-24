@@ -185,7 +185,7 @@ exec "{}" "$@"
     std::fs::set_permissions(&wrapper, std::fs::Permissions::from_mode(0o755)).unwrap();
     let runs = tools.path().join("runs");
     let lint = || {
-        _ = std::fs::remove_file(&runs);
+        drop(std::fs::remove_file(&runs));
         let output = Command::new(env!("CARGO_BIN_EXE_rasp"))
             .args(["lint", "--output-format", "json", "."])
             .current_dir(root)

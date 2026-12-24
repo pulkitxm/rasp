@@ -1143,7 +1143,7 @@ fn a_circle_of_imports_is_blamed_on_the_same_file_each_time() {
     for _ in 0..8 {
         let (_, found, failed) = lint(&root, &["."]);
         assert_eq!(found, ["p/a.proto:3 buf/COMPILE"], "{failed:?}");
-        let error = "it needs p/a.proto, which has an error in line 3: detected cyclic import while importing \"p/b.proto\"";
+        let error = "it needs p/a.proto, which has an error in line 3: detected cyclic import while importing \"p/b.proto\", so errors that may come from its imports are not reported";
         let unchecked =
             ["b", "c", "user"].map(|file| format!("buf could not lint p/{file}.proto: {error}"));
         assert_eq!(failed, unchecked);
@@ -1331,7 +1331,7 @@ fn errors_that_stand_without_the_imports_are_kept_beside_a_circle() {
         "a.proto:4",
         "a.proto:5",
         "a.proto:5",
-        "a.proto:7",
+        "a.proto:6",
         "s.proto:4",
         "s.proto:4",
         "u.proto:4",

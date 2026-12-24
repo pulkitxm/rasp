@@ -310,7 +310,7 @@ pub(crate) fn lint(root: &Path, files: &[PathBuf]) -> Result<Linted> {
         .map(|file| crate::engine::relative(root, file))
         .collect();
     if !rels.is_empty() {
-        _ = SHELLCHECK.binary()?;
+        drop(SHELLCHECK.binary()?);
     }
     let mut linted = Linted::default();
     for chunk in rels.chunks(256) {
@@ -332,7 +332,7 @@ impl From<&anyhow::Error> for Cause {
     fn from(error: &anyhow::Error) -> Self {
         let stopped = error.downcast_ref::<crate::child::Stopped>();
         Self {
-            reason: format!("{error:#}"),
+            reason: stopped.map_or_else(|| format!("{error:#}"), ToString::to_string),
             lasting: stopped.is_some_and(|stopped| !stopped.ran_out_of_time()),
         }
     }
@@ -398,7 +398,7 @@ fn lint_apart(
     for (script, run) in alone {
         match run {
             Ok(found) => settled.push((script, sources.of(script), found)),
-            Err(error) => _ = causes.insert(script, Cause::from(&error)),
+            Err(error) => drop(causes.insert(script, Cause::from(&error))),
         }
     }
     let heavy = causes.clone();
@@ -419,7 +419,7 @@ fn lint_apart(
         for (script, run) in together(root, reading, Flow::Followed)? {
             match run {
                 Ok(found) => linted.found.extend(found),
-                Err(error) => _ = causes.insert(script, Cause::from(&error)),
+                Err(error) => drop(causes.insert(script, Cause::from(&error))),
             }
         }
     }
