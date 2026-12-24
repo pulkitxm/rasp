@@ -1163,3 +1163,61 @@ fn files_of_one_folder_with_two_packages_are_found_when_one_borrows() {
         );
     }
 }
+
+#[test]
+fn files_of_a_circle_that_use_each_other_get_the_same_report_each_time() {
+    let part = |package: &str, import: &str, rest: &str| {
+        proto(package, &format!("import \"{import}\";\n{rest}\n"))
+    };
+    let modules = "version: v2\nmodules:\n  - path: common\n  - path: billing\n";
+    for (config, one, two) in [
+        ("version: v1\n", "", ""),
+        ("", "", ""),
+        (modules, "common/", "billing/"),
+    ] {
+        let (first, second) = (format!("{one}a/v1/a.proto"), format!("{two}b/v1/b.proto"));
+        let (user, own) = (format!("{two}z/v1/z.proto"), format!("{two}y/v1/y.proto"));
+        let name = if config.is_empty() {
+            "readme.txt"
+        } else {
+            "buf.yaml"
+        };
+        let (_dir, root) = project(&[
+            (name, config),
+            (
+                &first,
+                &part("a.v1", "b/v1/b.proto", "message A { b.v1.B b = 1; }"),
+            ),
+            (
+                &second,
+                &part("b.v1", "a/v1/a.proto", "message B { a.v1.A a = 1; }"),
+            ),
+            (
+                &user,
+                &part("z.v1", "a/v1/a.proto", "message Z { a.v1.A a = 1; }"),
+            ),
+            (&own, &proto("y.v1", "message Y { Nope badName = 1; }\n")),
+        ]);
+        let reports: Vec<_> = (0..12).map(|_| lint(&root, &["."])).collect();
+        let (_, found, failed) = &reports[0];
+        assert!(
+            reports.iter().all(|report| report == &reports[0]),
+            "{reports:?}"
+        );
+        let blamed = if two.is_empty() { &first } else { &second };
+        let blamed = format!("{blamed}:3 buf/COMPILE");
+        assert_eq!(
+            found,
+            &[&*blamed, &format!("{own}:3 buf/COMPILE")],
+            "{config}"
+        );
+        assert_eq!(failed.len(), 2, "{failed:?}");
+        for unchecked in [if two.is_empty() { &second } else { &first }, &user] {
+            let start = format!("buf could not lint {unchecked}: it needs ");
+            assert!(
+                failed.iter().any(|failed| failed.starts_with(&start)),
+                "{failed:?}"
+            );
+        }
+    }
+}

@@ -6,13 +6,13 @@ use anyhow::{Context as _, Result, anyhow, bail};
 use rayon::prelude::*;
 use regex::Regex;
 use serde::Deserialize;
-use serde_yaml_ng::Value as Yaml;
 
 use super::lint_cache::Linted;
 use super::managed::{Archive, Asset, Tool};
-use super::proto_cycles;
+use super::proto_cycles::Cycle;
 use super::proto_names;
 use super::proto_roots::{self, Group, Lost, Roots};
+use super::tidy_sources::cleaned;
 use super::{FileFailure, Found, run_tool};
 use crate::diagnostic::Severity;
 
@@ -171,7 +171,7 @@ pub(super) struct Module {
     build_adds_imports: bool,
 }
 
-const CONFIGS: [&str; 2] = ["buf.yaml", "buf.work.yaml"];
+pub(super) const CONFIGS: [&str; 2] = ["buf.yaml", "buf.work.yaml"];
 
 const BUILD_FILES: [&str; 4] = ["pom.xml", "build.gradle", "build.gradle.kts", "build.sbt"];
 
@@ -300,28 +300,6 @@ fn fits(paths: &[String], longest: usize) -> bool {
     long <= longest
 }
 
-fn texts(value: &Yaml, found: &mut Vec<String>) {
-    match value {
-        Yaml::String(text) => found.push(text.clone()),
-        Yaml::Sequence(items) => items.iter().for_each(|item| texts(item, found)),
-        Yaml::Mapping(map) => map.values().for_each(|item| texts(item, found)),
-        _ => {}
-    }
-}
-
-fn named_folders(dir: &Path) -> Vec<PathBuf> {
-    let mut named = Vec::new();
-    for config in CONFIGS {
-        let text = std::fs::read_to_string(dir.join(config)).unwrap_or_default();
-        texts(
-            &serde_yaml_ng::from_str(&text).unwrap_or_default(),
-            &mut named,
-        );
-    }
-    let folders = named.into_iter().map(|name| dir.join(name));
-    folders.filter(|folder| folder.is_dir()).collect()
-}
-
 fn selection(dir: &Path, only: &[String], longest: usize) -> Vec<String> {
     if fits(only, longest) {
         return only.to_vec();
@@ -336,7 +314,7 @@ fn selection(dir: &Path, only: &[String], longest: usize) -> Vec<String> {
         .into_iter()
         .filter(|folder| CONFIGS.iter().any(|name| folder.join(name).is_file()))
         .map(Path::to_path_buf)
-        .chain(named_folders(dir));
+        .chain(proto_roots::named_folders(dir));
     let left_out = proto_roots::every(dir);
     let mixed: BTreeSet<PathBuf> = left_out
         .difference(&chosen)
@@ -406,23 +384,38 @@ fn annotate(dir: &Path, only: &[String], files: usize) -> Result<Outcome<Vec<Ann
         .map(|found| Ok(with_settled_cycles(dir, found)))
 }
 
+const UNKNOWN: &str = "cannot find";
+
 const CYCLE: &str = "detected cyclic import while importing ";
 
 fn with_settled_cycles(dir: &Path, mut found: Vec<Annotation>) -> Vec<Annotation> {
-    let mut seen = BTreeSet::new();
+    let mut cycles: Vec<Cycle> = Vec::new();
     found.retain_mut(|found| {
         if !found.message.starts_with(CYCLE) {
             return true;
         }
-        if let Some(link) = proto_cycles::first_link(dir, &found.path) {
+        let start = dir.join(&found.path);
+        if cycles.iter().any(|cycle| cycle.holds(&start)) {
+            return false;
+        }
+        if let Some((cycle, link)) = Cycle::through(dir, &start) {
             found.path = link.path;
             (found.start_line, found.end_line) = (link.line, link.line);
             (found.start_column, found.end_column) = (link.start, link.end);
             found.message = format!("{CYCLE}\"{}\"", link.import);
+            cycles.push(cycle);
         }
-        seen.insert((found.path.clone(), found.start_line))
+        true
     });
+    if !cycles.is_empty() {
+        found.retain(|found| {
+            let file = dir.join(&found.path);
+            !found.message.starts_with(UNKNOWN)
+                || !cycles.iter().any(|cycle| cycle.is_needed_by(&file))
+        });
+    }
     found.sort_by(|one, other| one.place().cmp(&other.place()));
+    found.dedup_by(|one, other| one.place() == other.place());
     found
 }
 
@@ -446,11 +439,7 @@ fn broken_import(
     }
     drop(known.insert(file.to_path_buf(), None));
     let found = roots.read(file).imports.iter().find_map(|import| {
-        let imported = std::iter::once(dir)
-            .chain(file.ancestors().skip(1))
-            .take_while(|folder| folder.starts_with(dir))
-            .map(|folder| folder.join(&import.name))
-            .find(|imported| imported.is_file())?;
+        let imported = roots.imported(dir, file, &import.name)?;
         let name = crate::engine::relative(dir, &imported);
         if broken.contains(&name) {
             Some(name)
@@ -788,7 +777,7 @@ impl Checked<'_> {
     ) -> Result<()> {
         let (root, dir) = (self.root, &module.dir);
         let in_module = |file: &String| crate::engine::relative(dir, &root.join(file));
-        let in_project = |file: &str| crate::engine::relative(root, &dir.join(file));
+        let in_project = |file: &str| crate::engine::relative(root, &cleaned(&dir.join(file)));
         let partners = self.roots.partners(root, dir, wanted, !apart);
         let mut files: Vec<String> = partners
             .iter()
@@ -1005,7 +994,7 @@ impl Checked<'_> {
     fn compiled(&mut self, path: String, own: &[&Annotation]) {
         let unknown = own
             .iter()
-            .find(|found| found.kind == "COMPILE" && found.message.starts_with("cannot find"));
+            .find(|found| found.kind == "COMPILE" && found.message.starts_with(UNKNOWN));
         if let Some(found) = unknown.filter(|_| self.build_adds_imports) {
             self.failed(
                 path,
@@ -1158,7 +1147,7 @@ fn lint_module(
     };
     let folder = shown(root, dir);
     let in_module = |file: &String| crate::engine::relative(dir, &root.join(file));
-    let in_project = |file: &str| crate::engine::relative(root, &dir.join(file));
+    let in_project = |file: &str| crate::engine::relative(root, &cleaned(&dir.join(file)));
     let mut outcome = annotate(dir, &[], wanted.len())?;
     if matches!(&outcome, Err(reason) if reason.contains(MESSAGE_SET)) {
         let files: Vec<String> = wanted.iter().map(in_module).collect();

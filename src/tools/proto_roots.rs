@@ -4,8 +4,9 @@ use std::sync::{Arc, OnceLock};
 
 use anyhow::Result;
 use rayon::prelude::*;
+use serde_yaml_ng::Value as Yaml;
 
-use super::proto::{Module, is_proto};
+use super::proto::{CONFIGS, Module, is_proto};
 use super::proto_names::{self, Import, Memo, Source, Sources as Copies, stays_inside};
 
 const BUILT_IN: [&str; 11] = [
@@ -205,6 +206,7 @@ pub(super) struct Roots {
     sources: OnceLock<Sources>,
     read: Memo<PathBuf, Source>,
     modules: Memo<PathBuf, Module>,
+    folders: Memo<PathBuf, Vec<PathBuf>>,
     closures: Memo<(PathBuf, PathBuf), BTreeSet<PathBuf>>,
 }
 
@@ -230,6 +232,7 @@ impl Roots {
             sources: OnceLock::new(),
             read: Memo::new(),
             modules: Memo::new(),
+            folders: Memo::new(),
             closures: Memo::new(),
         }
     }
@@ -243,6 +246,11 @@ impl Roots {
 
     pub(super) fn module(&self, file: &Path, find: impl FnOnce() -> Module) -> Arc<Module> {
         self.modules.get(&file.to_path_buf(), find)
+    }
+
+    pub(super) fn imported(&self, dir: &Path, file: &Path, import: &str) -> Option<PathBuf> {
+        let folders = self.folders.get(&dir.to_path_buf(), || named_folders(dir));
+        imported(dir, &folders, file, import)
     }
 
     fn graph(&self, dir: &Path, files: &[PathBuf]) -> Graph {
@@ -567,4 +575,40 @@ fn source_root(file: &Path, import: &str) -> PathBuf {
         .nth(Path::new(import).components().count())
         .unwrap_or(file)
         .to_path_buf()
+}
+
+fn texts(value: &Yaml, found: &mut Vec<String>) {
+    match value {
+        Yaml::String(text) => found.push(text.clone()),
+        Yaml::Sequence(items) => items.iter().for_each(|item| texts(item, found)),
+        Yaml::Mapping(map) => map.values().for_each(|item| texts(item, found)),
+        _ => {}
+    }
+}
+
+pub(super) fn named_folders(dir: &Path) -> Vec<PathBuf> {
+    let mut named = Vec::new();
+    for config in CONFIGS {
+        let text = std::fs::read_to_string(dir.join(config)).unwrap_or_default();
+        texts(
+            &serde_yaml_ng::from_str(&text).unwrap_or_default(),
+            &mut named,
+        );
+    }
+    let folders = named.into_iter().map(|name| dir.join(name));
+    folders.filter(|folder| folder.is_dir()).collect()
+}
+
+pub(super) fn imported(
+    dir: &Path,
+    folders: &[PathBuf],
+    file: &Path,
+    import: &str,
+) -> Option<PathBuf> {
+    let above = file.ancestors().skip(1);
+    std::iter::once(dir)
+        .chain(above.take_while(|folder| folder.starts_with(dir)))
+        .chain(folders.iter().map(PathBuf::as_path))
+        .map(|folder| folder.join(import))
+        .find(|imported| imported.is_file())
 }

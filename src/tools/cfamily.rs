@@ -554,7 +554,7 @@ impl Tidy<'_> {
         let mut run = self.run(rel, Some(language), None, extra)?;
         let error = run.error.take();
         let Some(error) = error.filter(|_| run.partial || run.failure.is_none()) else {
-            return Ok(run);
+            return self.with_definitions(rel, run);
         };
         let mut tried = None;
         let mut failures = 0;
@@ -606,6 +606,44 @@ impl Tidy<'_> {
                 )
             }
         });
+        Ok(run)
+    }
+
+    fn with_definitions(&self, rel: &str, mut run: Run) -> Result<Run> {
+        if !run.found.iter().any(lacks_definition) {
+            return Ok(run);
+        }
+        let mut sources = self.includers.of(self.root, rel);
+        sources.truncate(SOURCES_TRIED);
+        let Some(first) = sources.first().cloned() else {
+            return Ok(run);
+        };
+        run.found.retain(|item| !lacks_definition(item));
+        run.main.clone_from(&first);
+        for source in sources {
+            let whole = self.whole(&source, rel)?;
+            let whole = whole.whole.get();
+            let Some(whole) = whole.filter(|whole| {
+                whole.run.error.is_none()
+                    && (whole.run.partial || whole.run.failure.is_none())
+                    && whole.files.contains(rel)
+            }) else {
+                continue;
+            };
+            let missing = whole.run.found.iter();
+            run.found.extend(
+                missing
+                    .filter(|item| item.path == rel && lacks_definition(item))
+                    .cloned(),
+            );
+            return Ok(run);
+        }
+        if run.failure.is_none() {
+            run.partial = true;
+            run.failure = Some(format!(
+                "it does not define every function it uses, and {first}, which includes it, cannot be read"
+            ));
+        }
         Ok(run)
     }
 
@@ -694,8 +732,14 @@ impl Tidy<'_> {
         if let Some(overlay) = self.views.overlay() {
             args.push(format!("--vfsoverlay={}", overlay.display()));
         }
-        if language.is_some() {
-            args.extend(ALONE.map(str::to_owned));
+        if let Some(language) = language {
+            args.push("--extra-arg=-Wno-pragma-once-outside-header".to_owned());
+            if self.database.is_some() {
+                args.extend([
+                    "--extra-arg=-x".to_owned(),
+                    format!("--extra-arg={language}"),
+                ]);
+            }
         }
         args.extend_from_slice(extra);
         args.push(rel.to_owned());
@@ -848,11 +892,13 @@ fn left_out(crashed: &BTreeSet<String>) -> String {
     )
 }
 
-const ALONE: [&str; 3] = [
-    "--extra-arg=-Wno-pragma-once-outside-header",
-    "--extra-arg=-Wno-undefined-internal",
-    "--extra-arg=-Wno-undefined-inline",
-];
+fn lacks_definition(found: &Found) -> bool {
+    matches!(
+        &*found.rule,
+        "clang-tidy/clang-diagnostic-undefined-internal"
+            | "clang-tidy/clang-diagnostic-undefined-inline"
+    )
+}
 
 #[derive(serde::Deserialize)]
 struct Compiled {
