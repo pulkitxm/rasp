@@ -8,7 +8,7 @@ use std::sync::OnceLock;
 use regex::Regex;
 
 use super::page::{Page, attributes, has_scheme, local_target, runs_as_script};
-use super::runtime::{is_payload, own_code};
+use super::runtime::{is_payload, lazy_chunks, loads_more, own_code};
 use crate::audit::discover::Folder;
 
 const ONLY_MEASURE: [&str; 13] = [
@@ -298,12 +298,12 @@ impl Scripts {
     pub(super) fn of(&mut self, folder: &Folder, path: &Path, page: &Page) -> Loaded {
         let mut found = Loaded::default();
         for element in page.named("script") {
-            if element.attr("nomodule").is_some() {
-                continue;
-            }
             let module = element
                 .attr("type")
                 .is_some_and(|kind| kind.trim().eq_ignore_ascii_case("module"));
+            if !module && element.attr("nomodule").is_some() {
+                continue;
+            }
             let (script, from) = if let Some(src) = element.attr("src") {
                 let file = page.local(folder, path, src);
                 let script = file.as_deref().and_then(|file| self.read(file));
@@ -327,6 +327,25 @@ impl Scripts {
                 self.follow(folder, (&from, &script, module), &mut found);
             }
             found.scripts.push(script);
+        }
+        let lazy = page
+            .named("script")
+            .filter_map(|element| page.local(folder, path, element.attr("src")?))
+            .find(|file| file.to_string_lossy().contains("_next"));
+        if let Some(file) = lazy
+            && found.scripts.iter().any(|script| loads_more(script))
+        {
+            for chunk in lazy_chunks(&file) {
+                match self.read(&chunk) {
+                    Some(script)
+                        if !found.scripts.iter().any(|known| Rc::ptr_eq(known, &script)) =>
+                    {
+                        found.scripts.push(script);
+                    }
+                    Some(_) => {}
+                    None => found.unseen = true,
+                }
+            }
         }
         let handlers: String = page
             .elements()

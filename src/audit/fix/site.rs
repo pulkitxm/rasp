@@ -31,6 +31,7 @@ pub(crate) struct SitePage {
     switchers: Vec<Rc<Script>>,
     pub(crate) unseen_script: bool,
     switches: OnceCell<Option<Vec<Selector>>>,
+    aligned: OnceCell<Option<Vec<Selector>>>,
     takes_classes: OnceCell<bool>,
     known: RefCell<HashMap<String, bool>>,
 }
@@ -175,6 +176,7 @@ impl Site {
                     scripts: loaded.scripts,
                     unseen_script: loaded.unseen,
                     switches: OnceCell::new(),
+                    aligned: OnceCell::new(),
                     takes_classes: OnceCell::new(),
                     known: RefCell::default(),
                 });
@@ -437,6 +439,13 @@ impl SitePage {
     pub(crate) fn may_be_sized(&self, element: &ElementRef<'_>) -> bool {
         self.switches
             .get_or_init(|| self.page.styles.sized_when(&|name| self.may_switch(name)))
+            .as_ref()
+            .is_none_or(|found| found.iter().any(|selector| selector.matches(element)))
+    }
+
+    pub(crate) fn may_be_aligned(&self, element: &ElementRef<'_>) -> bool {
+        self.aligned
+            .get_or_init(|| self.page.styles.aligned_when(&|name| self.may_switch(name)))
             .as_ref()
             .is_none_or(|found| found.iter().any(|selector| selector.matches(element)))
     }

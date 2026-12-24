@@ -346,7 +346,9 @@ fn in_a_name(c: char) -> bool {
 }
 
 fn only_the_import(text: &str, name: &str) -> bool {
-    const TAKES_A_NAME: [&str; 6] = ["as", "async", "class", "const", "function", "let"];
+    const TAKES_A_NAME: [&str; 10] = [
+        "as", "async", "catch", "class", "const", "function", "let", "snippet", "then", "var",
+    ];
     text.match_indices(name).all(|(at, _)| {
         let before = text.get(..at).unwrap_or_default();
         let after = text.get(at + name.len()..).unwrap_or_default();
@@ -354,19 +356,24 @@ fn only_the_import(text: &str, name: &str) -> bool {
         let path = before.ends_with(['/', '.', '-']) || after.starts_with(['/', '-']);
         let read = ["={", "=\"", "= {", "={ "]
             .iter()
-            .any(|open| before.ends_with(open));
+            .any(|open| before.ends_with(open))
+            && after.trim_start().starts_with(['}', '"', '.']);
         let left = before.trim_end();
+        let gap = before.get(left.len()..).unwrap_or_default();
         let word = left.rsplit(|c| !in_a_name(c)).next().unwrap_or_default();
-        let spaced = left.len() < before.len();
-        let prose = spaced
+        let next = after.trim_start();
+        let named = !gap.is_empty()
             && !word.is_empty()
-            && word != "var"
             && !TAKES_A_NAME.contains(&word)
             && !word.starts_with(|c: char| c.is_ascii_digit());
-        let given = spaced && !left.ends_with(['(', '{', ',']) && after.starts_with(['=']) && {
-            let value = after.get(1..).unwrap_or_default();
-            value.starts_with(['{', '"'])
-        };
+        let member = after
+            .strip_prefix('.')
+            .is_some_and(|rest| rest.starts_with(in_a_name));
+        let prose = named && !member && !next.starts_with('=');
+        let given = !gap.is_empty()
+            && !gap.contains('\n')
+            && (named || left.ends_with(['"', '\'', '}']))
+            && ["={", "=\""].iter().any(|open| after.starts_with(open));
         part || path || read || prose || given
     })
 }
@@ -432,7 +439,7 @@ fn origins(site: &Site, sources: &Sources) -> HashMap<usize, usize> {
         .files
         .iter()
         .enumerate()
-        .filter(|(_, file)| file.dialect == Dialect::Template && file.text.contains("<html"))
+        .filter(|(_, file)| file.is_whole_page())
         .map(|(at, file)| (file.display.as_str(), at))
         .collect();
     let mut found = HashMap::new();
@@ -455,8 +462,7 @@ fn origins(site: &Site, sources: &Sources) -> HashMap<usize, usize> {
                 }
             }
         }
-        let most = starts.values().copied().max().unwrap_or_default();
-        let mut best = starts.iter().filter(|(_, count)| **count == most);
+        let mut best = starts.iter().filter(|(_, count)| **count == pages.len());
         if let (Some((start, _)), None) = (best.next(), best.next()) {
             found.extend(pages.iter().filter_map(|(page, inside)| {
                 Some((*page, *whole.get(format!("{start}{inside}").as_str())?))
@@ -727,7 +733,7 @@ impl<'a> Planner<'a> {
         match self.site.home(step.page).map(|home| &home.nature) {
             Some(Nature::Itself(tracked)) => self.on_page(step, tracked),
             Some(Nature::Built) => self.in_source(step, self.sources).map_err(|blocked| {
-                let exported = self.sources.next
+                let exported = self.sources.app_router
                     && blocked.reason == NOT_FOUND
                     && matches!(
                         step.fix,

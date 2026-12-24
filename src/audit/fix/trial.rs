@@ -20,6 +20,7 @@ use crate::style::plural;
 const NOISE: f64 = 3.0;
 const ROUNDING: f64 = 0.5;
 const SAID: usize = 12;
+const EARLY: usize = 4;
 const STILL: &str = "the finding is still there after the fix";
 const REWRITTEN: &str = "the build writes this file, so the fix belongs in its source";
 
@@ -357,15 +358,20 @@ fn telling(said: &str) -> String {
         .lines()
         .filter(|line| !line.trim().is_empty())
         .collect();
-    let last = lines.len().saturating_sub(SAID);
     let of_npm = |line: &str| line.trim_start().to_ascii_lowercase().starts_with("npm ");
+    let last = lines.len().saturating_sub(SAID);
     let first = lines
         .iter()
+        .take(last)
         .position(|line| !of_npm(line) && line.to_ascii_lowercase().contains("error"));
-    lines
-        .iter()
-        .skip(first.map_or(last, |first| first.min(last)))
-        .take(SAID)
+    let Some(first) = first else {
+        return lines.get(last..).unwrap_or_default().join("\n");
+    };
+    let early = lines.iter().skip(first).take(EARLY.min(last - first));
+    let end = lines.iter().skip(last);
+    early
+        .chain((last - first > EARLY).then_some(&"..."))
+        .chain(end)
         .copied()
         .collect::<Vec<_>>()
         .join("\n")

@@ -1,4 +1,4 @@
-use std::cell::{Cell, RefCell};
+use std::cell::{Cell, OnceCell, RefCell};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
@@ -9,7 +9,7 @@ use regex::Regex;
 use scraper::ElementRef;
 use serde::Serialize;
 
-use super::page::{Page, attributes};
+use super::page::{Page, attributes, has_scheme};
 use super::tags::{self, Attr, Dialect, Tag, Text, Value};
 use crate::diagnostic::LineIndex;
 use crate::fmt::depth::{Syntax, is_too_deep};
@@ -45,11 +45,14 @@ struct Unread {
 
 #[derive(Debug, Default)]
 pub(crate) struct Sources {
-    pub(crate) next: bool,
+    pub(crate) app_router: bool,
     pub(crate) files: Vec<SourceFile>,
     unread: Vec<Unread>,
     by_name: HashMap<String, Shelf>,
     guesses: Cell<usize>,
+    paths: Vec<PathBuf>,
+    texts: OnceCell<Vec<String>>,
+    said: RefCell<HashMap<String, bool>>,
     talkers: RefCell<HashMap<String, Rc<Talkers>>>,
 }
 
@@ -62,13 +65,17 @@ struct Talkers {
 #[derive(Debug, Default)]
 struct Shelf {
     all: Vec<(usize, usize)>,
+    parts: Vec<(usize, usize)>,
     loose: Vec<(usize, usize)>,
     keyed: HashMap<String, Vec<(usize, usize)>>,
 }
 
 impl Shelf {
-    fn put(&mut self, at: (usize, usize), tag: &Tag) {
+    fn put(&mut self, at: (usize, usize), tag: &Tag, whole: bool) {
         self.all.push(at);
+        if !whole {
+            self.parts.push(at);
+        }
         match key_of(tag) {
             Some(key) => self.keyed.entry(key).or_default().push(at),
             None => self.loose.push(at),
@@ -243,6 +250,14 @@ pub(crate) const fn jsx_tags(_: &str, _: &str) -> Vec<Tag> {
     Vec::new()
 }
 
+fn bare_front_matter(text: &str) -> Option<String> {
+    let front = text.get(..tags::front_matter_end(text))?;
+    let from = front.find("---")? + 3;
+    let to = front.rfind("---").filter(|to| *to >= from)?;
+    let code = without_comments("front.ts", front.get(from..to)?)?;
+    Some(format!("{}{code}{}", front.get(..from)?, front.get(to..)?))
+}
+
 impl SourceFile {
     pub(crate) fn new(path: PathBuf, display: String, text: String, dialect: Dialect) -> Self {
         let mut tags = if dialect == Dialect::Jsx {
@@ -255,9 +270,11 @@ impl SourceFile {
         } else {
             BTreeSet::new()
         };
-        let bare = (dialect == Dialect::Jsx && !tags.is_empty())
-            .then(|| without_comments(&display, &text))
-            .flatten();
+        let bare = match dialect {
+            Dialect::Jsx if !tags.is_empty() => without_comments(&display, &text),
+            Dialect::Astro => bare_front_matter(&text),
+            _ => None,
+        };
         Self {
             bare,
             lines: LineIndex::new(&text),
@@ -271,12 +288,17 @@ impl SourceFile {
         }
     }
 
+    pub(crate) fn is_whole_page(&self) -> bool {
+        matches!(self.dialect, Dialect::Html | Dialect::Template) && self.text.contains("<html")
+    }
+
     fn script(&self) -> &str {
+        let bare = self.bare.as_deref();
         if self.dialect == Dialect::Astro {
             let end = tags::front_matter_end(&self.text);
-            return self.text.get(..end).unwrap_or_default();
+            return bare.unwrap_or_else(|| self.text.get(..end).unwrap_or_default());
         }
-        self.bare.as_deref().unwrap_or(&self.text)
+        bare.unwrap_or(&self.text)
     }
 
     pub(crate) fn place(&self, tag: usize) -> Place {
@@ -326,7 +348,6 @@ fn stand_in(component: &str) -> Option<&'static str> {
 }
 
 struct Projects {
-    next: bool,
     root: PathBuf,
     foreign: BTreeSet<PathBuf>,
     shared: BTreeSet<PathBuf>,
@@ -355,12 +376,8 @@ impl Projects {
             }
         }
         let own = |dir: &Path| folders.iter().any(|folder| folder.starts_with(dir));
-        let next = packages
-            .iter()
-            .any(|(dir, (_, needs))| own(dir) && needs.contains("next"));
         if !packages.keys().any(|dir| own(dir)) {
             return Self {
-                next,
                 root: root.to_path_buf(),
                 foreign,
                 shared: BTreeSet::new(),
@@ -418,7 +435,6 @@ impl Projects {
                 .map(|dir| dir.to_path_buf()),
         );
         Self {
-            next,
             root: root.to_path_buf(),
             foreign,
             shared,
@@ -549,6 +565,11 @@ impl Unread {
         } else {
             None
         };
+        let text = if script && closed.is_none() && text.contains("</") {
+            without_comments(&display, &text).unwrap_or(text)
+        } else {
+            text
+        };
         let speaks = if script {
             text.contains("</")
         } else {
@@ -596,6 +617,17 @@ fn speaks_of(text: &str, wanted: &Wanted) -> bool {
     )
 }
 
+fn is_app_route(root: &Path, path: &Path) -> bool {
+    let shown = crate::audit::discover::relative(path, root);
+    let Some((folder, name)) = shown.rsplit_once('/') else {
+        return false;
+    };
+    let stem = name.split_once('.').map(|(stem, _)| stem);
+    Dialect::detect(name) == Some(Dialect::Jsx)
+        && matches!(stem, Some("layout" | "page"))
+        && folder.split('/').any(|part| part == "app")
+}
+
 fn hidden_themes(root: &Path, paths: &[PathBuf]) -> Vec<PathBuf> {
     const MADE: [&str; 5] = [".cache", ".temp", "cache", "dist", "temp"];
     let parents: BTreeSet<&Path> = paths
@@ -629,8 +661,13 @@ impl Sources {
             .map(|entry| entry.path)
             .filter(|path| !folders.iter().any(|dir| path.starts_with(dir)))
             .collect();
-        paths.extend(hidden_themes(root, &paths));
+        paths.extend(
+            hidden_themes(root, &paths)
+                .into_iter()
+                .filter(|path| !folders.iter().any(|dir| path.starts_with(dir))),
+        );
         paths.sort();
+        paths.dedup();
         let projects = Projects::of(root, folders, &paths);
         paths.retain(|path| projects.has(path));
         let mut sources = Self::of(
@@ -648,28 +685,31 @@ impl Sources {
             .iter()
             .map(|file| file.path.as_path())
             .collect();
-        sources.next = projects.next;
+        sources.app_router = paths.iter().any(|path| is_app_route(root, path));
         sources.unread = paths
             .par_iter()
             .filter(|path| !known.contains(path.as_path()))
             .filter_map(|path| Unread::read(root, path))
             .collect();
+        paths.retain(|path| may_hold_text(&crate::audit::discover::relative(path, root)));
+        sources.paths = paths;
         sources
     }
 
     pub(crate) fn of(files: Vec<SourceFile>) -> Self {
         let mut by_name: HashMap<String, Shelf> = HashMap::new();
         for (at, file) in files.iter().enumerate() {
+            let whole = file.is_whole_page();
             for (index, tag) in file.tags.iter().enumerate() {
                 by_name
                     .entry(tag.name.clone())
                     .or_default()
-                    .put((at, index), tag);
+                    .put((at, index), tag, whole);
                 if let Some(name) = stand_in(&tag.name).filter(|name| *name != tag.name) {
                     by_name
                         .entry(format!("~{name}"))
                         .or_default()
-                        .put((at, index), tag);
+                        .put((at, index), tag, whole);
                 }
             }
         }
@@ -909,8 +949,15 @@ impl Sources {
             });
         let (file, tag) = *found.next()?;
         let single = SINGLE.contains(&wanted.name.as_str());
+        let rival = [wanted.name.clone(), format!("~{}", wanted.name)]
+            .iter()
+            .filter_map(|name| self.by_name.get(name))
+            .flat_map(|shelf| &shelf.parts)
+            .filter_map(|(file, tag)| self.get(*file, *tag))
+            .any(|(_, tag)| evidence(tag, wanted, ignoring).is_some());
         let mut written = self.get(file, tag)?.1.attrs.iter();
-        (found.next().is_none()
+        (!rival
+            && found.next().is_none()
             && (single || written.all(|attr| attr.value != Value::Dynamic))
             && belongs(file, tag)
             && (single || self.speakers(wanted).is_empty()))
@@ -923,32 +970,50 @@ impl Sources {
         wanted: &Wanted,
         ignoring: &[&str],
     ) -> Option<(usize, usize)> {
-        let mut literal: Vec<(usize, usize)> = certain
-            .iter()
-            .copied()
-            .filter(|(file, tag)| {
-                self.get(*file, *tag).is_some_and(|(file, tag)| {
-                    let page = matches!(
-                        file.dialect,
-                        Dialect::Html | Dialect::Markdown | Dialect::Template
-                    );
-                    !page
-                        && URLS.iter().any(|name| {
-                            !ignoring.contains(name)
-                                && tag
-                                    .attr(name)
-                                    .and_then(|attr| attr.value.text())
-                                    .is_some_and(|url| {
-                                        !matches!(url.trim(), "" | "#")
-                                            && wanted
-                                                .attr(name)
-                                                .is_some_and(|built| !built.is_empty())
-                                    })
-                        })
-                })
-            })
-            .collect();
-        literal.pop().filter(|_| literal.is_empty())
+        let mut literal = certain.iter().filter_map(|(file, tag)| {
+            let (source, found) = self.get(*file, *tag)?;
+            let page = matches!(
+                source.dialect,
+                Dialect::Html | Dialect::Markdown | Dialect::Template
+            );
+            let address = URLS
+                .iter()
+                .filter(|name| !ignoring.contains(name) && wanted.attr(name).is_some())
+                .filter_map(|name| found.attr(name)?.value.text())
+                .find(|url| !matches!(url.trim(), "" | "#"))?;
+            (!page).then_some((*file, *tag, address))
+        });
+        let (file, tag, address) = literal.next()?;
+        (literal.next().is_none() && self.is_said_once(address)).then_some((file, tag))
+    }
+
+    fn is_said_once(&self, address: &str) -> bool {
+        const MOST_ASKED: usize = 200;
+        let address = address.trim().trim_end_matches('/');
+        let needle = if has_scheme(address) || address.starts_with("//") {
+            address
+        } else {
+            address.rsplit('/').next().unwrap_or_default()
+        };
+        if let Some(known) = self.said.borrow().get(needle) {
+            return *known;
+        }
+        if needle.is_empty() || self.said.borrow().len() >= MOST_ASKED {
+            return false;
+        }
+        let texts = self.texts.get_or_init(|| {
+            self.paths
+                .par_iter()
+                .filter(|path| std::fs::metadata(path).is_ok_and(|file| file.len() <= SIZE_LIMIT))
+                .filter_map(|path| String::from_utf8(std::fs::read(path).ok()?).ok())
+                .collect()
+        });
+        let count: usize = texts
+            .par_iter()
+            .map(|text| text.matches(needle).count())
+            .sum();
+        _ = self.said.borrow_mut().insert(needle.to_owned(), count == 1);
+        count == 1
     }
 
     pub(crate) fn closed_to(&self, wanted: &Wanted) -> Option<String> {

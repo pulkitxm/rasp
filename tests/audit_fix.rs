@@ -4037,7 +4037,7 @@ fn the_tag_that_writes_the_address_out_is_the_source() {
             ),
             (
                 "src/components/Card.astro",
-                "---\nconst logo = '/a.png';\n---\n<Image src={logo} alt=\"Logo\" />\n",
+                "---\nconst logo = '/b.png';\n---\n<Image src={logo} alt=\"Logo\" />\n",
             ),
         ],
         &whole("", image),
@@ -4110,6 +4110,19 @@ fn a_tag_in_a_comment_does_not_hide_the_real_one() {
         "{}",
         said(&output)
     );
+    let dir = built(
+        &[
+            ("app/page.jsx", &real),
+            ("app/old.js", &format!("// {LINK}\nexport const a = 1;\n")),
+            (
+                "src/Old.astro",
+                &format!("---\n// {LINK}\nconst a = 1;\n---\n<p>{{a}}</p>\n"),
+            ),
+        ],
+        &page,
+    );
+    let output = proposed(&dir, "dist");
+    assert_eq!(files(&output), ["app/page.jsx"], "{}", said(&output));
     let quoted = real.replace("{/* ", "{'").replace(" */}", "'}");
     let dir = built(&[("app/page.jsx", &quoted)], &page);
     let output = proposed(&dir, "dist");
@@ -4263,7 +4276,7 @@ fn an_image_in_a_row_or_a_grid_gets_its_size_when_nothing_stretches_it() {
 fn the_code_of_a_framework_does_not_make_a_fix_unsafe() {
     let runtime = "function f(e){e.setAttribute('width','1');document.querySelector('a[rel]')}";
     let framework = format!(
-        "(self.webpackChunk_N_E=self.webpackChunk_N_E||[]).push([[1],{{1:()=>{{{runtime}}}}}]);__NEXT_DATA__;"
+        "(self.webpackChunk_N_E=self.webpackChunk_N_E||[]).push([[1],{{1:()=>{{{runtime};setAttributesFromProps}}}}]);"
     );
     let body = "<main><img src=\"/a.png\" alt=\"Fox\"><a href=\"https://x.example/\" target=\"_blank\">X</a></main>";
     let page = |file: &str| {
@@ -4274,7 +4287,7 @@ fn the_code_of_a_framework_does_not_make_a_fix_unsafe() {
     };
     let source = "export default function P() {\n  return <main><img src=\"/a.png\" alt=\"Fox\" /><a href=\"https://x.example/\" target=\"_blank\">X</a></main>;\n}\n";
     for (file, text, safe) in [
-        ("polyfills-1.js", framework.as_str(), true),
+        ("chunk-1.js", framework.as_str(), true),
         ("webpack-1.js", framework.as_str(), true),
         ("app.js", runtime, false),
     ] {
@@ -4331,6 +4344,15 @@ fn a_next_project_is_told_where_its_description_belongs() {
     let output = proposed(&dir, "dist");
     let why = left(&output, "meta-description");
     assert!(why.contains("`metadata`"), "{why}: {}", said(&output));
+    let dir = built(
+        &[(
+            "pages/index.jsx",
+            "export default function P() { return <p>All about foxes</p>; }\n",
+        )],
+        page,
+    );
+    let why = left(&proposed(&dir, "dist"), "meta-description");
+    assert!(!why.is_empty() && !why.contains("`metadata`"), "{why}");
 }
 
 #[test]
@@ -4348,4 +4370,273 @@ fn a_failed_build_shows_its_error_and_its_folder() {
     let text = said(&output);
     assert!(text.contains("Syntax ERROR near"), "{text}");
     assert!(text.contains(" failed in "), "{text}");
+}
+
+#[test]
+fn a_leftover_page_is_never_the_source_of_a_component() {
+    let footer = format!("{LINK}\n");
+    let layout = "---\nconst { locale, title } = Astro.props;\n---\n<!doctype html>\n<html>\n<head>\n<meta charset=\"utf-8\">\n<meta name=\"viewport\" content=\"width=device-width\">\n<title>{title}</title>\n<meta property=\"og:locale\" content={locale}>\n</head>\n<body><slot /></body>\n</html>\n";
+    let page = |locale: &str, title: &str| {
+        whole(
+            &format!("<meta property=\"og:locale\" content=\"{locale}\">\n"),
+            &format!("<h1>{title}</h1>"),
+        )
+        .replace("<html lang=\"en\">", "<html>")
+        .replace("<title>x<", &format!("<title>{title}<"))
+    };
+    let old = whole("", "<p>Old</p>").replace("<html lang=\"en\">", "<html>");
+    let dir = built(
+        &[
+            ("src/layouts/Layout.astro", layout),
+            ("legacy/contact.html", &old),
+        ],
+        &page("de_DE", "Start"),
+    );
+    write(dir.path(), "dist/contact.html", page("en_US", "Contact"));
+    let output = proposed(&dir, "dist");
+    assert!(
+        paths_and_lines(&output, "html-lang").is_empty(),
+        "{}",
+        said(&output)
+    );
+
+    for names in [&["index.html"][..], &["index.html", "about.html"]] {
+        let dir = built(
+            &[("src/components/Footer.astro", &footer)],
+            &whole("", LINK),
+        );
+        for name in names {
+            write(dir.path(), &format!("dist/{name}"), whole("", LINK));
+            write(
+                dir.path(),
+                &format!("legacy/{name}"),
+                whole("", &format!("<p>Old</p>{LINK}")),
+            );
+        }
+        track(dir.path());
+        let output = proposed(&dir, "dist");
+        assert!(files(&output).is_empty(), "{names:?}: {}", said(&output));
+        assert!(
+            said(&output).contains("src/components/Footer.astro"),
+            "{}",
+            said(&output)
+        );
+    }
+}
+
+#[test]
+fn an_address_that_is_said_twice_may_be_from_the_component() {
+    let image = "<img src=\"/a.png\" alt=\"Fox\">";
+    let card = "---\nconst { src, alt } = Astro.props;\n---\n<img src={src} alt={alt}>\n";
+    for (path, text) in [
+        ("src/pages/a.astro", "<Card src=\"/a.png\" alt=\"Fox\" />\n"),
+        ("src/data.json", "[{\"src\":\"a.png\",\"alt\":\"Fox\"}]"),
+        ("src/data.ts", "export const all = [{ src: '/a.png' }];\n"),
+    ] {
+        let dir = built(
+            &[
+                ("src/components/Card.astro", card),
+                ("src/components/Dead.astro", image),
+                (path, text),
+            ],
+            &whole("", image),
+        );
+        let output = proposed(&dir, "dist");
+        assert!(files(&output).is_empty(), "{path}: {}", said(&output));
+    }
+}
+
+#[test]
+fn a_switched_alignment_or_a_clipped_image_keeps_the_size_from_being_safe() {
+    let body = "<section class=\"r\"><img src=\"a.png\" alt=\"x\"><p>Text</p></section>";
+    let base = ".r{display:flex;align-items:center;}\n.r img{max-width:100%;height:auto;}";
+    let add = "<script>document.querySelector('section').classList.add('full')</script>";
+    for (css, script) in [
+        (".r.full{align-items:stretch;}", add),
+        (".full img{align-self:normal;}", add),
+        (".r.full{display:grid;}", add),
+        (
+            "",
+            "<script>document.querySelector('section').style.alignItems='normal'</script>",
+        ),
+        (
+            "",
+            "<script>document.querySelector('section').classList.toggle('r')</script>",
+        ),
+        ("section.r{all:revert;display:flex;}", ""),
+        (".r img{overflow:hidden;}", ""),
+        ("*{overflow-y:auto;}", ""),
+        (".r img{-webkit-align-self:stretch;}", ""),
+        ("body{writing-mode:vertical-rl;}", ""),
+    ] {
+        let page = whole(
+            &format!("<style>{base}\n{css}</style>\n"),
+            &format!("{body}{script}"),
+        );
+        let dir = project(&[("site/index.html", &page)]);
+        write(dir.path(), "site/a.png", png(300, 200));
+        track(dir.path());
+        let output = rasp(dir.path(), &["site", "--static-only", "--fix"], &[]);
+        assert_eq!(
+            read(dir.path(), "site/index.html"),
+            page,
+            "{css} {script}: {}",
+            said(&output)
+        );
+        assert!(said(&output).contains("image-dimensions"));
+    }
+}
+
+#[test]
+fn an_unreadable_alignment_matters_only_in_a_row_or_a_grid() {
+    let css = ".menu:foo(.x){align-items:center;}\nimg{max-width:100%;height:auto;}";
+    let page = whole(
+        &format!("<style>{css}</style>\n"),
+        "<p><img src=\"a.png\" alt=\"x\"></p>",
+    );
+    let dir = project(&[("site/index.html", &page)]);
+    write(dir.path(), "site/a.png", png(300, 200));
+    track(dir.path());
+    let output = rasp(dir.path(), &["site", "--static-only", "--fix"], &[]);
+    assert!(
+        read(dir.path(), "site/index.html").contains("width=\"300\""),
+        "{}",
+        said(&output)
+    );
+}
+
+#[test]
+fn own_code_and_lazy_chunks_of_a_next_site_still_count() {
+    let resize = "document.querySelector('img').setAttribute('width','600')";
+    let source = "export default function P() {\n  return <main><img src=\"/a.png\" alt=\"Fox\" /></main>;\n}\n";
+    let runtime = "self.webpackChunk_N_E=self.webpackChunk_N_E||[]";
+    let docs =
+        format!("push([[1],{{4711:(e,t)=>{{{resize};l=\"https://nextjs.org/docs?a=b\"}}}}])");
+    let loader = "push([[1],{4711:(e,t,n)=>{n.e(123).then(n.bind(n,9))}}])";
+    let lazy = format!("push([[123],{{9:(e,t)=>{{{resize}}}}}])");
+    for (chunks, safe) in [
+        (vec![("webpack-1a.js", runtime)], true),
+        (vec![("app.js", docs.as_str())], false),
+        (vec![("pages/webpack-guide-1a.js", resize)], false),
+        (vec![("webpack-1a.js", runtime), ("app.js", loader)], true),
+        (
+            vec![
+                ("webpack-1a.js", runtime),
+                ("app.js", loader),
+                ("123.f0.js", lazy.as_str()),
+            ],
+            false,
+        ),
+    ] {
+        let tags: String = chunks
+            .iter()
+            .filter(|(name, _)| !name.starts_with("123"))
+            .map(|(name, _)| {
+                format!("<script src=\"/_next/static/chunks/{name}\" async></script>\n")
+            })
+            .collect();
+        let page = whole(&tags, "<main><img src=\"/a.png\" alt=\"Fox\"></main>");
+        let dir = built(&[("app/page.jsx", source)], &page);
+        for (name, text) in &chunks {
+            write(
+                dir.path(),
+                &format!("dist/_next/static/chunks/{name}"),
+                text,
+            );
+        }
+        let output = rasp(
+            dir.path(),
+            &[
+                "dist",
+                "--static-only",
+                "--fix",
+                "--dry-run",
+                "--output-format",
+                "json",
+            ],
+            &[],
+        );
+        assert_eq!(
+            count(&output, "planned") == 1,
+            safe,
+            "{chunks:?}: {}",
+            said(&output)
+        );
+    }
+}
+
+#[test]
+fn a_theme_next_to_its_own_output_is_read_once() {
+    let page = whole("", LINK);
+    let layout = format!("<template>\n  {LINK}\n</template>\n");
+    for ignored in ["cache/\n", ".*\n!.vitepress\n!.gitignore\n"] {
+        let dir = project(&[
+            (
+                "package.json",
+                r#"{"scripts":{"build":"vitepress build docs"}}"#,
+            ),
+            (".gitignore", ignored),
+            ("docs/.vitepress/out/index.html", &page),
+            ("docs/.vitepress/theme/Layout.vue", &layout),
+            ("docs/index.md", "# Hi\n"),
+        ]);
+        track(dir.path());
+        write(dir.path(), "rasp.toml", "[audit.web]\nbuilt = true\n");
+        let output = proposed(&dir, "docs/.vitepress/out");
+        assert_eq!(
+            files(&output),
+            ["docs/.vitepress/theme/Layout.vue"],
+            "{ignored}: {}",
+            said(&output)
+        );
+    }
+}
+
+#[test]
+fn a_failed_build_keeps_its_last_lines() {
+    let page = whole("", LINK);
+    let dir = built(&[("src/index.html", &page)], &page);
+    let noise = "echo step; ".repeat(20);
+    let command =
+        format!("echo 'Found 0 errors'; {noise} echo 'Could not resolve ./gone.css'; exit 3");
+    let output = rasp(
+        dir.path(),
+        &["dist", "--static-only", "--fix", "--build", &command],
+        &[],
+    );
+    assert_eq!(output.status.code(), Some(2), "{}", said(&output));
+    assert!(
+        said(&output).contains("\nCould not resolve ./gone.css"),
+        "{}",
+        said(&output)
+    );
+}
+
+#[test]
+fn a_shadowed_import_is_not_the_imported_image() {
+    let image = "<img src=\"/logo.png\" alt=\"Logo\">";
+    for (path, source) in [
+        (
+            "src/A.vue",
+            "<script setup>\nimport logo from './logo.png'\n</script>\n<template><img v-for=\"logo in logos\" :src=\"logo\" alt=\"Logo\"></template>\n",
+        ),
+        (
+            "src/A.jsx",
+            "import logo from './logo.png';\nexport default logo => <img src={logo} alt=\"Logo\" />;\n",
+        ),
+        (
+            "src/A.svelte",
+            "<script>\nimport logo from './logo.png';\n</script>\n{#await x}w{:then logo}<img src={logo} alt=\"Logo\">{/await}\n",
+        ),
+    ] {
+        let dir = built(&[(path, source)], &whole("", image));
+        write(dir.path(), "src/logo.png", png(300, 200));
+        write(dir.path(), "dist/logo.png", png(300, 200));
+        let output = proposed(&dir, "dist");
+        assert!(
+            paths_and_lines(&output, "image-dimensions").is_empty(),
+            "{path}: {}",
+            said(&output)
+        );
+    }
 }

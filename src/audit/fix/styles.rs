@@ -7,7 +7,7 @@ use scraper::{ElementRef, Selector};
 
 use super::assets::without_comments;
 
-const TRACKED: [&str; 40] = [
+const TRACKED: [&str; 43] = [
     "align-items",
     "align-self",
     "all",
@@ -41,6 +41,9 @@ const TRACKED: [&str; 40] = [
     "min-width",
     "object-fit",
     "object-view-box",
+    "overflow",
+    "overflow-x",
+    "overflow-y",
     "padding",
     "place-items",
     "place-self",
@@ -48,6 +51,22 @@ const TRACKED: [&str; 40] = [
     "visibility",
     "width",
     "zoom",
+];
+
+pub(crate) const ALIGNS: [&str; 13] = [
+    "align-items",
+    "align-self",
+    "all",
+    "flex",
+    "flex-basis",
+    "flex-grow",
+    "justify-items",
+    "justify-self",
+    "overflow",
+    "overflow-x",
+    "overflow-y",
+    "place-items",
+    "place-self",
 ];
 
 const DEEPEST: usize = 50;
@@ -121,6 +140,7 @@ pub(crate) struct Sheet {
     anywhere: Vec<usize>,
     unclear: Vec<Declaration>,
     sizing: Vec<String>,
+    aligning: Vec<String>,
     moving: Vec<String>,
     depth: usize,
     too_deep: bool,
@@ -231,6 +251,10 @@ fn screens_of(query: &str) -> Screens {
 }
 
 fn shorthand(name: &str) -> &str {
+    let name = name
+        .strip_prefix("-webkit-")
+        .filter(|name| name.starts_with("align-"))
+        .unwrap_or(name);
     let part = name.rsplit('-').next().unwrap_or_default();
     if name.starts_with("padding-") {
         "padding"
@@ -243,6 +267,13 @@ fn shorthand(name: &str) -> &str {
         "border"
     } else {
         name
+    }
+}
+
+fn aligns(declaration: &Declaration) -> bool {
+    match declaration.property {
+        "display" => declaration.value.contains("flex") || declaration.value.contains("grid"),
+        property => ALIGNS.contains(&property),
     }
 }
 
@@ -678,7 +709,14 @@ impl Sheet {
             self.unclear.extend(found.iter().cloned());
             return;
         };
-        let named = plain.contains(['.', '[']) && found.iter().any(sizes_or_auto);
+        let by_name = plain.contains(['.', '[']);
+        if by_name && found.iter().any(aligns) {
+            self.aligning.push(plain.clone());
+        }
+        let named = by_name
+            && found
+                .iter()
+                .any(|found| sizes_or_auto(found) || aligns(found));
         if named && found.iter().any(sizes) {
             self.sizing.push(plain.clone());
         }
@@ -953,10 +991,22 @@ impl Styles {
     }
 
     pub(crate) fn sized_when(&self, switched: Switched<'_>) -> Option<Vec<Selector>> {
+        self.when(|sheet| &sheet.sizing, switched)
+    }
+
+    pub(crate) fn aligned_when(&self, switched: Switched<'_>) -> Option<Vec<Selector>> {
+        self.when(|sheet| &sheet.aligning, switched)
+    }
+
+    fn when(
+        &self,
+        texts: impl Fn(&Sheet) -> &Vec<String>,
+        switched: Switched<'_>,
+    ) -> Option<Vec<Selector>> {
         let texts: BTreeSet<String> = self
             .sheets
             .iter()
-            .flat_map(|sheet| &sheet.sizing)
+            .flat_map(|sheet| texts(sheet))
             .filter_map(|text| relaxed(text, switched))
             .collect();
         texts

@@ -14,7 +14,7 @@ use super::page::{Page, attributes, blocks_parsing, in_svg, is_stylesheet};
 use super::scripts::data_key;
 use super::site::{Site, SitePage};
 use super::sources::squeeze;
-use super::styles::length;
+use super::styles::{ALIGNS, length};
 use super::tags::Value;
 use crate::audit::lighthouse::Origin;
 use crate::audit::static_audit::{blocks_zoom, exempt_from_alt};
@@ -625,12 +625,6 @@ impl<'a> Doctor<'a> {
                     "box-sizing",
                     "content",
                     "zoom",
-                    "align-items",
-                    "align-self",
-                    "justify-items",
-                    "justify-self",
-                    "place-items",
-                    "place-self",
                 ])
         };
         let risky = if scripted {
@@ -644,6 +638,8 @@ impl<'a> Doctor<'a> {
             || (height_fixed && entry.may_lose(image, "height"))
         {
             Some("a style that a script of the page may switch sizes the image")
+        } else if !(width_fixed && height_fixed) && may_be_aligned(entry, image) {
+            Some("a style that a script of the page may switch aligns the image")
         } else if styles.animates_size(image) {
             Some("an animation sizes the image")
         } else if unclear() {
@@ -1590,6 +1586,50 @@ fn loaded_by_script(image: &ElementRef<'_>) -> bool {
     }) || image.value().classes().any(|class| class.contains("lazy"))
 }
 
+fn realigns(script: &str) -> bool {
+    const SAYS: [&str; 7] = [
+        "stretch",
+        "align-items",
+        "align-self",
+        "justify-items",
+        "justify-self",
+        "place-items",
+        "place-self",
+    ];
+    const SETS: [&str; 6] = [
+        "alignItems",
+        "alignSelf",
+        "justifyItems",
+        "justifySelf",
+        "placeItems",
+        "placeSelf",
+    ];
+    SAYS.iter().any(|word| script.contains(word))
+        || SETS.iter().any(|name| {
+            script.match_indices(name).any(|(at, _)| {
+                script
+                    .get(at + name.len()..)
+                    .is_some_and(|rest| rest.trim_start().starts_with(['=', '"', '\'', '`', ']']))
+            })
+        })
+}
+
+fn may_be_aligned(entry: &SitePage, image: &ElementRef<'_>) -> bool {
+    if entry.may_be_aligned(image) {
+        return true;
+    }
+    for parent in image.ancestors().filter_map(ElementRef::wrap) {
+        if entry.may_be_aligned(&parent) {
+            return true;
+        }
+        let displays = entry.page.styles.values(&parent, "display");
+        if !displays.iter().any(|value| value == "contents") {
+            break;
+        }
+    }
+    false
+}
+
 fn may_stretch(entry: &SitePage, image: &ElementRef<'_>, follows: bool) -> bool {
     let styles = &entry.page.styles;
     for parent in image.ancestors().filter_map(ElementRef::wrap) {
@@ -1634,7 +1674,20 @@ fn keeps_its_size(
             .iter()
             .all(|property| styles.values(image, property).is_empty())
     };
-    let aligned = !entry.names_in_scripts("stretch")
+    let visible = ["overflow", "overflow-x", "overflow-y"]
+        .iter()
+        .all(|property| {
+            styles
+                .values(image, property)
+                .iter()
+                .all(|value| value == "visible")
+        });
+    let aligned = visible
+        && !entry.recall("aligned by scripts", || {
+            styles.mentions("writing-mode") || entry.scripts.iter().any(|script| realigns(script))
+        })
+        && styles.values(parent, "all").is_empty()
+        && !styles.unclear(&ALIGNS)
         && loose(parent, "align-items")
         && loose(image, "align-self");
     if flex {
