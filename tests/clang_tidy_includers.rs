@@ -17,7 +17,7 @@ fn whole(folder: &str) -> String {
     WHOLE.replace("parts", folder)
 }
 
-#[cfg(unix)]
+#[cfg(target_os = "linux")]
 #[test]
 fn a_cuda_source_is_linted_again_when_the_toolkit_comes_or_goes() {
     use std::os::unix::fs::PermissionsExt as _;
