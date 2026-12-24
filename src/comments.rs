@@ -90,6 +90,9 @@ pub(crate) fn find(text: &str, lang: Lang) -> Vec<Comment> {
 
 pub(crate) fn lex(text: &str, lang: Lang) -> Lexed {
     let rust = lang == Lang::Rust;
+    if lang == Lang::Php {
+        return php(text);
+    }
     match lang.comment_style() {
         CommentStyle::CLike => scan(
             text,
@@ -153,6 +156,114 @@ pub(crate) fn lex(text: &str, lang: Lang) -> Lexed {
         CommentStyle::MarkupWithScript => markup_with_scripts(text),
         CommentStyle::None => Lexed::default(),
     }
+}
+
+fn php(text: &str) -> Lexed {
+    let mut found = Lexed::default();
+    let mut at = 0;
+    while let Some(open) = find_from(text, at, "<?") {
+        at = open + 2;
+        let name = text.get(at..at + 3).unwrap_or("");
+        if !name.eq_ignore_ascii_case("xml") {
+            at = php_code(text, at, &mut found);
+        }
+    }
+    found
+}
+
+fn php_code(text: &str, from: usize, found: &mut Lexed) -> usize {
+    let bytes = text.as_bytes();
+    let mut i = from;
+    while let Some(rest) = bytes.get(i..).filter(|rest| !rest.is_empty()) {
+        if rest.starts_with(b"?>") {
+            return i + 2;
+        }
+        if rest.starts_with(b"/*") {
+            let end = find_from(text, i + 2, "*/").map_or(bytes.len(), |close| close + 2);
+            found.comments.push(make(text, i, end));
+            i = end;
+        } else if rest.starts_with(b"//") || rest.starts_with(b"#") && !rest.starts_with(b"#[") {
+            let ends = |at: usize| {
+                let rest = rest.get(at..).unwrap_or(&[]);
+                rest.starts_with(b"\n") || rest.starts_with(b"\r") || rest.starts_with(b"?>")
+            };
+            let length = (0..rest.len()).find(|&at| ends(at));
+            let end = i + length.unwrap_or(rest.len());
+            found.comments.push(make(text, i, end));
+            i = end;
+        } else if let Some(end) = php_string(text, i) {
+            found.strings.push((i, end));
+            i = end;
+        } else if rest.starts_with(b"__halt_compiler") {
+            return bytes.len();
+        } else {
+            i += 1;
+        }
+    }
+    bytes.len()
+}
+
+fn php_string(text: &str, start: usize) -> Option<usize> {
+    let bytes = text.as_bytes();
+    match bytes.get(start)? {
+        b'\'' => Some(skip_quoted(bytes, start, b'\'', true).min(bytes.len())),
+        &quote @ (b'"' | b'`') => Some(php_quoted(bytes, start + 1, quote)),
+        b'<' => php_heredoc(text, start),
+        _ => None,
+    }
+}
+
+fn php_quoted(bytes: &[u8], from: usize, quote: u8) -> usize {
+    let mut open = vec![quote];
+    let mut i = from;
+    while let (Some(&close), Some(&byte)) = (open.last(), bytes.get(i)) {
+        let next = bytes.get(i + 1);
+        if byte == close {
+            _ = open.pop();
+        } else if close == b'}' {
+            match byte {
+                b'\'' => {
+                    i = skip_quoted(bytes, i, byte, true);
+                    continue;
+                }
+                b'"' | b'`' => open.push(byte),
+                b'{' => open.push(b'}'),
+                _ => {}
+            }
+        } else if byte == b'\\' {
+            i += 1;
+        } else if matches!((byte, next), (b'{', Some(b'$')) | (b'$', Some(b'{'))) {
+            open.push(b'}');
+            i += 1;
+        }
+        i += 1;
+    }
+    i.min(bytes.len())
+}
+
+fn php_heredoc(text: &str, start: usize) -> Option<usize> {
+    let rest = text.get(start..)?.strip_prefix("<<<")?;
+    let named = rest.trim_start_matches([' ', '\t']);
+    let quote = named.chars().next().filter(|c| matches!(c, '"' | '\''));
+    let named = quote.map_or(named, |quote| named.strip_prefix(quote).unwrap_or(named));
+    let is_name = |c: char| c.is_alphanumeric() || c == '_' || !c.is_ascii();
+    let name = named.get(..named.find(|c| !is_name(c))?)?;
+    let behind = named.get(name.len()..)?;
+    let behind = quote.map_or(Some(behind), |quote| behind.strip_prefix(quote))?;
+    if name.is_empty() || !behind.starts_with(['\r', '\n']) {
+        return None;
+    }
+    let mut at = text.len() - behind.len();
+    for line in behind.split_inclusive(['\r', '\n']) {
+        let trimmed = line.trim_start_matches([' ', '\t']);
+        if let Some(after) = trimmed.strip_prefix(name)
+            && !after.starts_with(is_name)
+        {
+            return Some(at + line.len() - after.len());
+        }
+        at += line.len();
+    }
+    Some(text.len())
 }
 
 fn markup(text: &str) -> Vec<Comment> {
@@ -632,6 +743,7 @@ const REGEX_KEYWORDS: &[&[u8]] = &[
     b"instanceof",
     b"yield",
     b"await",
+    b"default",
 ];
 
 fn starts_regex(bytes: &[u8], i: usize, last: Option<usize>) -> bool {
@@ -659,14 +771,31 @@ fn starts_value(bytes: &[u8], i: usize, last: Option<usize>) -> bool {
                 .iter()
                 .rposition(|&b| !is_word(b))
                 .map_or(0, |at| at + 1);
-            !word
-                .get(start..)
-                .is_some_and(|word| REGEX_KEYWORDS.contains(&word))
+            let is_property = word.get(..start).is_some_and(|ahead| ahead.ends_with(b"."));
+            let is_property = is_property && !word.get(..start).is_some_and(|w| w.ends_with(b".."));
+            is_property
+                || !word
+                    .get(start..)
+                    .is_some_and(|word| REGEX_KEYWORDS.contains(&word))
         }
         _ => false,
     };
-    if previous == b'!' && last.checked_sub(1).is_some_and(ends_value) {
-        return false;
+    let run = before.get(..=last).unwrap_or(&[]);
+    let same = run.iter().rev().take_while(|&&byte| byte == previous);
+    let is_postfix = match previous {
+        b'!' => true,
+        b'+' | b'-' => same.clone().nth(1).is_some(),
+        _ => false,
+    };
+    if is_postfix {
+        let marks = if previous == b'!' { same.count() } else { 2 };
+        return !last.checked_sub(marks).is_some_and(ends_value);
+    }
+    if previous == b'.' {
+        return !last
+            .checked_sub(1)
+            .and_then(|at| before.get(at))
+            .is_some_and(u8::is_ascii_digit);
     }
     b"(,=:[!&|?{};+-*%>~^".contains(&previous) || is_word(previous) && !ends_value(last)
 }
@@ -1074,9 +1203,62 @@ mod tests {
             ("a != /\"/; // c\n", vec!["// c"]),
             ("return!/\"/.test(b); // c\n", vec!["// c"]),
             ("return /\"/; // c\n", vec!["// c"]),
+            ("let y = a++ / 2; // c\nb = 1 / 3;\n", vec!["// c"]),
+            ("let y = a[0]-- / 2; // c\nb = 1 / 3;\n", vec!["// c"]),
+            ("a = b + +/\"/.c; // c\n", vec!["// c"]),
+            ("a = b.in / 2; // c\nb = 1 / 3;\n", vec!["// c"]),
+            ("a = b.of! / 2; // c\nb = 1 / 3;\n", vec!["// c"]),
+            ("a = b!! / 2; // c\nb = 1 / 3;\n", vec!["// c"]),
+            ("a = !!/\"/.test(b); // c\n", vec!["// c"]),
+            ("export default /\"/; // c\n", vec!["// c"]),
+            ("a = [.../\"/.exec(b)]; // c\n", vec!["// c"]),
+            ("a = [...typeof /\"/]; // c\n", vec!["// c"]),
+            ("a = 1. / 2; // c\nb = 1 / 3;\n", vec!["// c"]),
         ] {
             assert_eq!(bodies(code, Lang::TypeScript), comments, "{code}");
         }
+    }
+
+    #[test]
+    fn php_comments_stand_only_in_php_code() {
+        for (code, comments) in [
+            (
+                "don't # a\n<?php # b\n$c = 'd'; // e\n",
+                vec!["# b", "// e"],
+            ),
+            (
+                "<?php\n#[A] // b\nfunction c() {} /* d\n */\n",
+                vec!["// b", "/* d\n */"],
+            ),
+            (
+                "<?php # a ?> it's // b\n<?= 1 // c ?> # d",
+                vec!["# a", "// c"],
+            ),
+            ("<?xml version='1.0' # a ?>\n<?php # b\r\n1;", vec!["# b"]),
+            ("<?php \"{$a[\"b # c\"]} # d\" # e", vec!["# e"]),
+            ("<?php \"${a} \\\" # b\" . `c # d` # e", vec!["# e"]),
+            ("<?php '\\'# a' # b", vec!["# b"]),
+            (
+                "<?php\n$a = <<<B\n  c # d ' \\\n  BC\n  B . 'e'; # f\n",
+                vec!["# f"],
+            ),
+            ("<?php\n$a = <<< 'B'\r\n# c\r\nB; # d\r\n", vec!["# d"]),
+            ("<?php\n$a = <<<\"B\"\nB; # c\n", vec!["# c"]),
+            ("<?php 1 << 2; # a", vec!["# a"]),
+            ("<?php __halt_compiler(); # a\n", Vec::new()),
+            ("no code # a // b", Vec::new()),
+            ("<?php \"{$a['", Vec::new()),
+            ("<?php '\\", Vec::new()),
+            ("<?php <<<A", Vec::new()),
+            ("<?php /* é", vec!["/* é"]),
+        ] {
+            assert_eq!(bodies(code, Lang::Php), comments, "{code}");
+        }
+        assert_eq!(
+            strings("<?php\n$a = <<<B\n c\n B . \"{$d['e']}\";", Lang::Php),
+            ["<<<B\n c\n B", "\"{$d['e']}\""],
+            "strings"
+        );
     }
 
     #[test]

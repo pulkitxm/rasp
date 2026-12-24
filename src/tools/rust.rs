@@ -356,12 +356,17 @@ fn keeps_line_endings(rustfmt: &Path, dir: &Path) -> bool {
 }
 
 fn loose_paths(text: &str) -> usize {
-    text.match_indices("::")
-        .filter(|(at, colons)| {
-            text.get(at + colons.len()..)
-                .is_some_and(|rest| rest.starts_with(char::is_whitespace))
-        })
-        .count()
+    let paths = text.match_indices("::").filter(|(at, colons)| {
+        text.get(at + colons.len()..)
+            .is_some_and(|rest| rest.starts_with(char::is_whitespace))
+    });
+    let comments = crate::comments::find(text, crate::lang::Lang::Rust);
+    let parted = comments.iter().filter(|comment| {
+        let before = text.get(..comment.start).unwrap_or("").trim_end();
+        let after = text.get(comment.end..).unwrap_or("").trim_start();
+        before.ends_with(':') && after.starts_with(':')
+    });
+    paths.count() + parted.count()
 }
 
 fn visible_types(text: &str) -> usize {

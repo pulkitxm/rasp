@@ -765,8 +765,14 @@ fn with_joined_fields(text: &str) -> String {
         let part = if is_field { digits } else { part };
         match part.strip_suffix('.') {
             Some(before) if before.ends_with(|c: char| c.is_whitespace()) => {
-                joined.push_str(before.trim_end());
-                joined.push('.');
+                let last = before.trim_end().lines().next_back().unwrap_or("");
+                let stays = before.trim().is_empty() && joined.ends_with('.');
+                if stays || last.contains("//") {
+                    joined.push_str(part);
+                } else {
+                    joined.push_str(before.trim_end());
+                    joined.push('.');
+                }
             }
             _ => joined.push_str(part),
         }
@@ -798,14 +804,15 @@ pub(super) fn rust(before: &str, after: &str) -> Result<bool, String> {
         return Err("fewer square brackets".to_owned());
     }
     compare(before, after, |text| {
-        let text = with_joined_fields(&without_empty_imports(text));
+        let text = without_empty_imports(text)
+            .replace("...", " \u{2026} ")
+            .replace("..", " \u{2025} ");
+        let text = with_joined_fields(&text);
         let mut text = with_one_derive(&text.replace("#[derive()]", ""))
             .replace("\r\n", "\n")
             .replace("::", " ")
-            .replace("...", " \u{2026} ")
             .replace("where;", ";")
-            .replace("where {", " {")
-            .replace("..", " .. ");
+            .replace("where {", " {");
         while let Some(slash) = text.find("\\\n") {
             let rest = &text[slash + 2..];
             let blanks = rest.len() - rest.trim_start().len();
@@ -1131,11 +1138,18 @@ pub(super) fn java(before: &str, after: &str) -> Result<bool, String> {
             let mut body = comment.body.clone();
             for (at, _) in comment.body.match_indices('<').rev() {
                 let tag = comment.body[at + 1..].trim_start_matches('/');
-                let behind = tag.strip_prefix(['p', 'P']).map(str::trim_start);
-                if behind.is_some_and(|behind| behind.starts_with(['>', '<'])) {
-                    let name = at + comment.body[at..].find(['p', 'P']).unwrap_or_default();
-                    body.replace_range(name..=name, " ");
+                let is_paragraph = tag
+                    .strip_prefix(['p', 'P'])
+                    .is_some_and(|behind| !behind.starts_with(char::is_alphanumeric));
+                if is_paragraph {
+                    let name = comment.body.len() - tag.len();
+                    let end = tag[1..].find(['>', '<']).map_or(0, |end| end);
+                    body.replace_range(name..=name + end, " ");
                 }
+            }
+            let ahead = text[..comment.start].rsplit(';').next().unwrap_or("");
+            if ahead.trim_start().starts_with("import") {
+                body.clear();
             }
             text.replace_range(comment.start..comment.end, &body);
         }
@@ -2276,6 +2290,11 @@ fn the_other_tool_checks_find_what_changes_the_code() {
             "package p\nimport\"\\x61\"",
             "package p\n\nimport \"a\"\n",
         ),
+        (rust, "m{1. ... 5=>()}", "m{\n    1. ...5 => (),\n}"),
+        (rust, "{||.. .d}", "{ (|| ..).d }"),
+        (rust, "(p//\n.h).a", "(\n    p //\n        .h,\n)\n.a"),
+        (rust, "{0. .g()}", "{ (0.).g() }"),
+        (rust, "a[1 .. 2]", "a[1..2]"),
         (ruby, "5#0", "5 # 0\n"),
         (ruby, "a = \"b\n\"#{c} d\n", "a = \"b\n\" # {c} d\n"),
         (ruby, "a(\"b#{c(d # e\n)}\")\nf", "a(\"b#{c(d)}\") # e\nf\n"),
@@ -2302,6 +2321,10 @@ fn the_other_tool_checks_find_what_changes_the_code() {
             "package p\n\nvar a = 3.e-1\n",
         ),
         (java, "/** <p >a</P\t> */", "/** a */"),
+        (java, "/**<p/>*/", "/** */"),
+        (java, "/**<p\ne>*/", "/** */"),
+        (java, "/**{@<p\n>*/", "/**{@<p\n * >*/"),
+        (java, "package t;import/**/a.b//;5\n;", "package t;\n"),
         (swift, "fileprivate let e", "private let e"),
         (swift, "1/*/*/ */ *//\nt", "1 /*/*/ */ */ / t"),
         (

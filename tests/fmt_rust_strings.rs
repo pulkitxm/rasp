@@ -127,16 +127,17 @@ fn a_visible_type_and_a_single_colon_stay() {
     for (source, reason) in [
         ("impl r{pub type r=impl r<(e)>;}\n", "drops a `pub`"),
         ("s!(const _//\n:u;);\n", "would add a `:`"),
+        ("s!(const _:/**/u;);\n", "would add a `:`"),
     ] {
         let (code, printed, text) = fmt(project.path(), source);
         assert_eq!((code, text.as_str()), (Some(2), source), "{printed}");
         assert!(printed.contains(reason), "{printed}");
     }
-    let plain = "pub  type A = B;\npub use c::{};\n";
+    let plain = "pub  type A = B;\npub use c::{};\nconst D:/* e */ ::f::G = 1;\n";
     let (code, printed, text) = fmt(project.path(), plain);
     assert_eq!(
         (code, text.as_str()),
-        (Some(0), "pub type A = B;\n"),
+        (Some(0), "pub type A = B;\nconst D: /* e */ ::f::G = 1;\n"),
         "{printed}"
     );
 }
