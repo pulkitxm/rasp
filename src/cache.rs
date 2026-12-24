@@ -699,8 +699,7 @@ impl ResultCache {
         );
     }
 
-    #[cfg(test)]
-    fn get_or_compute<T, F>(&self, path: &Path, rel: &str, compute: F) -> Option<T>
+    pub(crate) fn get_or_compute<T, F>(&self, path: &Path, rel: &str, compute: F) -> Option<T>
     where
         T: Serialize + DeserializeOwned,
         F: FnOnce(Option<Vec<u8>>) -> Option<Computed<T>>,
