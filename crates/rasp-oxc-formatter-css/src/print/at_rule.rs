@@ -10,9 +10,8 @@ use oxc_css_parser::{
         MediaConditionAfterMediaType, MediaConditionKind, MediaFeature, MediaFeatureComparisonKind,
         MediaFeatureName, MediaInParens, MediaInParensKind, MediaQuery, MediaQueryList,
         NamespacePreludeUri, SassAtRootKind, SelectorList, SimpleBlock, SupportsAnd,
-        SupportsCondition, SupportsConditionKind, SupportsInParens, SupportsInParensKind, SupportsNot,
-        SupportsOr,
-        TokenSeq, UnknownAtRulePrelude,
+        SupportsCondition, SupportsConditionKind, SupportsInParens, SupportsInParensKind,
+        SupportsNot, SupportsOr, TokenSeq, UnknownAtRulePrelude,
     },
     token::{Token, TokenWithSpan},
 };

@@ -18,7 +18,7 @@ use crate::{
     print::{
         BinaryLikeExpression, alias_union_breaks_after_operator, alias_union_owns_break, embed_hug,
         is_line_ending_trailing_jsdoc_comment, type_alias_left_end, union_prints_itself,
-        write_static,
+        up_to_last_line_ending_comment, write_static,
     },
     utils::{
         format_node_without_trailing_comments::FormatNodeWithoutTrailingComments,
@@ -584,11 +584,7 @@ impl<'a, 'b> AssignmentLike<'a, 'b> {
             Self::TSTypeAliasDeclaration(decl)
                 if union_prints_itself(&decl.type_annotation, f.comments())
         );
-        if !is_union {
-            return comments;
-        }
-        let end = comments.iter().rposition(Comment::followed_by_newline).map_or(0, |last| last + 1);
-        &comments[..end]
+        if is_union { up_to_last_line_ending_comment(comments) } else { comments }
     }
 
     fn layout_lets_line_comment_flush(

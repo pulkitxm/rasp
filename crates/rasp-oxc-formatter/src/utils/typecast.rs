@@ -38,7 +38,7 @@ use crate::{
         prelude::*,
         trivia::{FormatLeadingComments, format_leading_comments, format_trailing_comments},
     },
-    print::write_comments_before_closing_paren,
+    print::{up_to_last_line_ending_comment, write_comments_before_closing_paren},
     utils::{
         format_node_without_trailing_comments::format_content_without_comments_after,
         suppressed::FormatSuppressedNode,
@@ -430,7 +430,7 @@ pub fn outer_leading_comments_len(
     }
     let rest = &leading[outside_len..];
     if rest.first().is_some_and(Comment::preceded_by_newline) {
-        outside_len += rest.iter().rposition(Comment::followed_by_newline).map_or(0, |last| last + 1);
+        outside_len += up_to_last_line_ending_comment(rest).len();
     }
     outside_len
 }
