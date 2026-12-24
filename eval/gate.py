@@ -135,7 +135,9 @@ def judge(results, known, planned):
     unfinished = {
         row["repo"] for row in new if row["class"] in ("gate error", "no result")
     }
-    checked = {None, *planned} - unfinished
+    checked = set(planned) - unfinished
+    if not unfinished:
+        checked.add(None)
     gone = [entry for index, entry in enumerate(known) if index not in used]
     return {
         "repos": len(planned),

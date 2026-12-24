@@ -113,6 +113,13 @@ class JudgeTest(unittest.TestCase):
         )
         self.assertEqual([entry["repo"] for entry in verdict["gone"]], ["c/c"])
 
+    def test_an_entry_for_every_repo_stays_while_a_repo_was_not_compared(self):
+        known = [{**LOST, "issue": 7}]
+        planned = ["a/a", "b/b"]
+        for results, gone in (([result("a/a")], 0), (map(result, planned), 1)):
+            verdict = gate.judge(list(results), known, planned)
+            self.assertEqual(len(verdict["gone"]), gone)
+
     def test_a_repo_without_a_result_fails(self):
         verdict = gate.judge([result("a/a")], [], ["a/a", "b/b"])
         self.assertEqual(

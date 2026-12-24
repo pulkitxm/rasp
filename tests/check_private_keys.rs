@@ -1,5 +1,6 @@
 use std::path::Path;
-use std::process::Command;
+use std::process::{Command, Stdio};
+use std::time::{Duration, Instant};
 
 fn check(dir: &Path, format: &str) -> String {
     let output = Command::new(env!("CARGO_BIN_EXE_rasp"))
@@ -853,6 +854,10 @@ fn cut_samples_of_keys_next_to_other_text_are_no_secret() {
         ),
         ("names.js", format!("a('{cut}', {names}, {names}2);\n")),
         (
+            "joined.js",
+            format!("expect(key).toBe('{cut}' +\n{}'...');\n", " ".repeat(40)),
+        ),
+        (
             "token.js",
             format!("a('{cut}', '{}');\n", pieces(&short_key(), 30)[0]),
         ),
@@ -1019,4 +1024,68 @@ fn public_text_between_the_two_markers_is_no_key() {
     }
     let report = check(dir.path(), "compact");
     assert!(!report.contains("private key"), "{report}");
+}
+
+#[test]
+fn a_key_apart_from_its_header_in_other_escapes_is_found_and_hidden() {
+    let dir = tempfile::tempdir().unwrap();
+    let key = format!("MIIEowIBAAKCAQEA{}", short_key().repeat(3));
+    let (first, rest) = key.split_at(56);
+    let files = [
+        (
+            "folded.rb",
+            format!("key = \"{first}\\n {}\"\n", pieces(rest, 70).join("\\n ")),
+        ),
+        (
+            "query.js",
+            format!("const query = 'a=1&key=%22{key}%22';\n"),
+        ),
+        ("equals.js", format!("const query = 'a=1&key%3D{key}';\n")),
+    ];
+    for (file, text) in &files {
+        std::fs::write(
+            dir.path().join(file),
+            format!("{text}use({});\n", template("RSA ")),
+        )
+        .unwrap();
+    }
+    for format in ["compact", "json"] {
+        let report = check(dir.path(), format);
+        for (file, _) in &files {
+            assert!(report.contains(file), "{format} {file}: {report}");
+        }
+        assert!(!report.contains(pieces(rest, 12)[0]), "{format}: {report}");
+    }
+}
+
+#[test]
+fn a_file_full_of_key_starts_is_checked_in_time() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut text = header("");
+    for at in 0..8000_u16 {
+        let first = char::from(b"CDEFGH"[usize::from(at % 6)]);
+        let second = char::from(b'A' + u8::try_from(at / 6 % 26).unwrap());
+        text.push_str(&format!(
+            "\nM{first}{second}CAQEEIaB3cD4e\n{}",
+            "a ".repeat(36)
+        ));
+    }
+    std::fs::write(dir.path().join("a.txt"), text).unwrap();
+    let mut run = Command::new(env!("CARGO_BIN_EXE_rasp"))
+        .args(["check", "--rule", "secrets", "--quiet"])
+        .current_dir(dir.path())
+        .env("RASP_NO_CACHE", "1")
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .unwrap();
+    let start = Instant::now();
+    while run.try_wait().unwrap().is_none() {
+        if start.elapsed() > Duration::from_secs(40) {
+            run.kill().unwrap();
+            run.wait().unwrap();
+            panic!("the check did not end in 40 seconds");
+        }
+        std::thread::sleep(Duration::from_millis(50));
+    }
 }
