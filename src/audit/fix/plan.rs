@@ -2,6 +2,7 @@ use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::ops::Range;
 use std::path::{Path, PathBuf};
+use std::rc::Rc;
 
 use super::edit::{Change, Edit, Taken, apply, edit, in_order, runs_as_code};
 use super::origin::Nature;
@@ -9,7 +10,8 @@ use super::page::Page;
 use super::remedies::{Advice, FIXES, Kind, Step, already};
 use super::site::Site;
 use super::sources::{
-    Located, Place, SourceFile, Sources, Wanted, fits, generated, key_of, keys_apply, same_value,
+    Elements, Located, Place, SourceFile, Sources, Wanted, fits, generated, key_of, keys_apply,
+    same_value,
 };
 use super::tags::{self, Dialect, Tag, Value};
 use super::words::{in_head, says_caption};
@@ -139,6 +141,7 @@ pub(crate) struct Planner<'a> {
     pub(crate) measured_pages: BTreeSet<usize>,
     wanted: HashMap<String, Built>,
     belonging: RefCell<HashMap<(usize, usize), bool>>,
+    last: RefCell<Option<(usize, Rc<Elements>)>>,
     twins: HashMap<usize, usize>,
     origins: HashMap<usize, usize>,
     located: RefCell<HashMap<Vec<String>, Owners>>,
@@ -500,6 +503,7 @@ impl<'a> Planner<'a> {
             measured_pages: BTreeSet::new(),
             wanted: HashMap::new(),
             belonging: RefCell::default(),
+            last: RefCell::default(),
             twins,
             origins,
             located: RefCell::default(),
@@ -564,11 +568,18 @@ impl<'a> Planner<'a> {
         if let Some(known) = self.belonging.borrow().get(&(file, page)) {
             return *known;
         }
-        let found = self
-            .site
-            .pages
-            .get(page)
-            .is_none_or(|entry| self.sources.belongs(file, tag, &entry.page));
+        let elements = self
+            .last
+            .borrow()
+            .as_ref()
+            .filter(|(known, _)| *known == page)
+            .map(|(_, elements)| Rc::clone(elements));
+        let elements = elements.or_else(|| {
+            let found = Rc::new(Elements::of(&self.site.pages.get(page)?.page));
+            drop(self.last.replace(Some((page, Rc::clone(&found)))));
+            Some(found)
+        });
+        let found = elements.is_none_or(|page| self.sources.belongs(file, tag, &page));
         _ = self.belonging.borrow_mut().insert((file, page), found);
         found
     }
@@ -639,7 +650,7 @@ impl<'a> Planner<'a> {
             .and_then(|home| home.maker_of(&path));
         if let Some(maker) = maker {
             return Err(Blocked::new(
-                format!("{maker} writes the file, so the fix belongs in its source"),
+                format!("{maker}, so the fix belongs in its source"),
                 vec![place],
             ));
         }

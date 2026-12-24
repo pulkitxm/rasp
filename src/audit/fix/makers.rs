@@ -968,7 +968,10 @@ impl Makers {
                         Some(parent) if written.is_page() && !beside => parent.to_path_buf(),
                         _ => to,
                     };
-                    _ = self.parts.entry(part).or_insert_with(|| shown.clone());
+                    _ = self
+                        .parts
+                        .entry(part)
+                        .or_insert_with(|| format!("{shown} writes the file"));
                 }
             }
         }

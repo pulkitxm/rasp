@@ -380,9 +380,9 @@ fn relaxed(selector: &str, switched: Switched<'_>) -> Option<String> {
     while let Some(c) = rest.chars().next() {
         let after = rest.get(c.len_utf8()..).unwrap_or_default();
         let (part, name) = match c {
-            '.' => {
+            '.' | '#' => {
                 let mut end = 0;
-                let mut name = String::from(".");
+                let mut name = String::from(c);
                 let mut letters = after.char_indices();
                 while let Some((at, letter)) = letters.next() {
                     if letter == '\\' {
@@ -744,7 +744,7 @@ impl Sheet {
         {
             self.unclear.extend(found.iter().cloned());
         }
-        let by_name = plain.contains(['.', '[']);
+        let by_name = plain.contains(['.', '[', '#']);
         if by_name && found.iter().any(makes_a_box) {
             self.boxing.push(plain.clone());
         }
@@ -1006,7 +1006,7 @@ const STATES: [&str; 12] = [
 
 fn without_open(selector: &str) -> String {
     let mut out = String::with_capacity(selector.len());
-    let selector = selector.replace(":not([open])", "[open]");
+    let selector = without_not(selector, &|inside| inside.contains("[open"));
     let mut parts = selector.split("[open]");
     out.push_str(parts.next().unwrap_or_default());
     for part in parts {

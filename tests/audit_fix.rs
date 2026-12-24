@@ -4547,6 +4547,24 @@ fn styles_that_browsers_ignore_do_not_make_a_size_safe() {
             false,
         ),
         (
+            format!(
+                "{small}{auto}<meta http-equiv=\"Default-Style\" content=\"b\"><style title=\"a\">p{{color:red;}}</style>\n"
+            ),
+            false,
+        ),
+        (
+            format!(
+                "{small}{auto}<style>#dark img{{height:50px;}}</style>\n<script>document.body.id = \"dark\"</script>\n"
+            ),
+            false,
+        ),
+        (
+            format!(
+                "{small}{auto}<script>document.images[0].attributeStyleMap.set(\"height\", 1)</script>\n"
+            ),
+            false,
+        ),
+        (
             format!("{small}{auto}<style>@import url(gone.css)</style>\n"),
             false,
         ),
@@ -4690,6 +4708,35 @@ fn styles_that_leave_the_image_alone_keep_a_size_safe() {
 }
 
 #[test]
+fn an_open_element_in_a_longer_not_keeps_its_rule() {
+    let head = "<style>img{max-width:100%;height:auto;}</style>\n";
+    let body =
+        "<details class=\"d\"><summary><img src=\"a.png\" alt=\"x\"></summary><p>x</p></details>";
+    for selector in [
+        "details:not( [open] ) summary img",
+        "details:not([open],.x) img",
+        ":not(details[open])>summary>img",
+        ".d:not(.d[open]) img",
+        ".d:not(:not([open])) img",
+    ] {
+        let page = whole(
+            &format!("{head}<style>{selector}{{height:50px;}}</style>\n"),
+            body,
+        );
+        let dir = project(&[("site/index.html", &page)]);
+        write(dir.path(), "site/a.png", png(300, 200));
+        track(dir.path());
+        let output = rasp(dir.path(), &["site", "--static-only", "--fix"], &[]);
+        assert_eq!(
+            read(dir.path(), "site/index.html"),
+            page,
+            "{selector}: {}",
+            said(&output)
+        );
+    }
+}
+
+#[test]
 fn a_style_that_waits_for_a_click_does_not_make_a_size_safe() {
     let auto = "<style>img{height:auto;}</style>\n";
     let small = "<style>.p{width:200px;}</style>\n";
@@ -4789,11 +4836,117 @@ fn a_folder_whose_template_is_in_the_project_is_built() {
         if !edited {
             assert_eq!(output.status.code(), Some(2), "{}", said(&output));
             assert!(
-                said(&output).contains(&format!("{path} is the template of its pages")),
+                said(&output).contains(&format!(
+                    "its pages have every tag and text of {path}, which seems to write them"
+                )),
                 "{}",
                 said(&output)
             );
         }
+    }
+}
+
+#[test]
+fn a_shared_look_does_not_make_a_written_page_a_built_one() {
+    let nav = |links: &str| {
+        format!(
+            "<nav class=\"navbar bg-light\"><div class=\"container\"><a class=\"navbar-brand\" href=\"/\">Tracker</a><button class=\"toggler\" type=\"button\"><span class=\"icon\"></span></button><ul class=\"nav\">{links}</ul></div></nav>"
+        )
+    };
+    let written = whole(
+        "",
+        &format!(
+            "{}<h1>Guide</h1>{LINK}",
+            nav("<li><a class=\"l\" href=\"#i\">Install</a></li>")
+        ),
+    );
+    let layout = whole(
+        "",
+        &format!(
+            "{}{{{{ body }}}}",
+            nav("<li><a class=\"l\" href=\"/in\">Log in</a></li>")
+        ),
+    );
+    let plain = "<div class=\"container\"><h1 class=\"title\">T</h1><p class=\"lead\">L</p></div>";
+    let error = plain
+        .replace(">T<", ">{{ t }}<")
+        .replace(">L<", ">{{ l }}<");
+    let down = whole("", &format!("{plain}{LINK}"));
+    let dir = project(&[
+        ("app/base.html", &layout),
+        ("app/500.html", &whole("", &error)),
+        ("docs/index.html", &written),
+        ("docs/down.html", &down),
+    ]);
+    track(dir.path());
+    let output = rasp(dir.path(), &["docs", "--static-only", "--fix"], &[]);
+    let now = |name: &str| read(dir.path(), name);
+    assert!(now("docs/index.html") != written, "{}", said(&output));
+    assert!(now("docs/down.html") != down, "{}", said(&output));
+}
+
+#[test]
+fn a_layout_made_of_parts_makes_its_pages() {
+    let nav = "<header class=\"h\"><a class=\"logo\" href=\"/\">Lib</a></header>";
+    let foot = format!("<footer class=\"f\">{LINK}</footer>");
+    let page = whole("", &format!("{nav}<main class=\"m\"><p>x</p></main>{foot}"));
+    for (layout, part, top, end) in [
+        (
+            "_layouts/a.html",
+            "_includes/{}.html",
+            "{% include nav.html %}",
+            "{% include foot.html %}",
+        ),
+        (
+            "tpl/a.html",
+            "tpl/{}.html",
+            "{% include \"nav.html\" %}",
+            "{%- include 'foot.html' -%}",
+        ),
+        (
+            "layouts/a.html",
+            "layouts/partials/{}.html",
+            "{{ partial \"nav.html\" . }}",
+            "{{- partial \"foot.html\" . -}}",
+        ),
+        (
+            "views/a.blade.php",
+            "views/in/{}.blade.php",
+            "@include('in.nav')",
+            "@include('in.foot')",
+        ),
+        (
+            "views/a.ejs",
+            "views/{}.ejs",
+            "<%- include(\"nav\") %>",
+            "<%- include('./foot') %>",
+        ),
+        ("src/a.hbs", "src/_{}.hbs", "{{> nav}}", "{{> foot }}"),
+        (
+            "a.php",
+            "in/{}.php",
+            "<?php include 'in/nav.php'; ?>",
+            "<?php require_once('in/foot.php') ?>",
+        ),
+    ] {
+        let source = whole(
+            "",
+            &format!("{top}<main class=\"m\">{{{{ x }}}}</main>{end}"),
+        );
+        let dir = project(&[
+            (layout, &source),
+            (&part.replace("{}", "nav"), nav),
+            (&part.replace("{}", "foot"), &foot),
+            ("docs/index.html", &page),
+        ]);
+        track(dir.path());
+        let output = rasp(dir.path(), &["docs", "--static-only", "--fix"], &[]);
+        assert_eq!(read(dir.path(), "docs/index.html"), page, "{layout}");
+        assert!(
+            said(&output).contains(&format!("every tag and text of {layout}")),
+            "{layout}: {}",
+            said(&output)
+        );
     }
 }
 
@@ -4827,7 +4980,9 @@ fn a_bare_layout_of_an_app_does_not_claim_written_pages() {
     assert_eq!(now("docs/made.html"), made, "{}", said(&output));
     assert_eq!(now("templates/base.html"), bare);
     assert!(
-        said(&output).contains("templates/site.j2 writes the file"),
+        said(&output).contains(
+            "it has every tag and text of templates/site.j2, which seems to write the file"
+        ),
         "{}",
         said(&output)
     );

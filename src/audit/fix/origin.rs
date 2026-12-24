@@ -263,7 +263,7 @@ pub(crate) fn classify(
             }
             _ = parts
                 .entry(path)
-                .or_insert_with(|| "the bundler that names its scripts".to_owned());
+                .or_insert_with(|| "the bundler that names its scripts writes the file".to_owned());
         }
         return (Nature::Itself(tracked), String::new(), parts);
     }

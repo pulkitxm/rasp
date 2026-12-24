@@ -238,10 +238,7 @@ impl Site {
                         None
                     };
                     match template {
-                        Some(template) => (
-                            Nature::Built,
-                            format!("{template} is the template of its pages"),
-                        ),
+                        Some(why) => (Nature::Built, why),
                         None if nature == Nature::Untracked && has_build => (Nature::Built, why),
                         None => (nature, why),
                     }

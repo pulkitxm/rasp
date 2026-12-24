@@ -632,7 +632,9 @@ impl<'a> Doctor<'a> {
             && !(width_fixed && height_fixed)
             && is_an_item(entry, image)
         {
-            Some("it is a flex or grid item, and a script of the page may align it in another way")
+            Some(
+                "a script of the page may lay it out in a flex or grid box, or align it in another way",
+            )
         } else if entry.code != Code::Nothing
             && !(width_fixed && height_fixed)
             && names_vertical(entry)
@@ -1530,7 +1532,7 @@ fn resizes(script: &str) -> bool {
             Regex::new(concat!(
                 r"\.(?:max|min)?(?:[wW]idth|[hH]eight)\s*=[^=]",
                 r"|\.style\b\s*(?:[^.\s\w-]|$)|\{[^{}]{0,60}\bstyle\b[^{}]{0,60}\}\s*=[^=>]|\bassign\([^;]{0,80}?\bstyle\b",
-                r"|\.(?:cssText|insertRule|adoptedStyleSheets|setProperty|replaceSync)\b",
+                r"|\.(?:cssText|insertRule|adoptedStyleSheets|attributeStyleMap|setProperty|replaceSync)\b",
                 r"|\.(?:css|width|height|animate)\(",
                 r#"|\[\s*["'`](?:max|min)?(?:[wW]idth|[hH]eight)["'`]\s*\]\s*=[^=]"#,
                 r#"|createElement\(\s*["'`]style"#,

@@ -563,7 +563,7 @@ impl Assets<'_> {
                         .find_map(|home| home.maker_of(&path));
                     if let Some(maker) = maker {
                         for face in slow {
-                            let reason = format!("{maker} writes its stylesheet");
+                            let reason = format!("its stylesheet stays as it is: {maker}");
                             leave(plan, &face.family, &reason, Vec::new());
                         }
                     } else {

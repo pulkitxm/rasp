@@ -3,7 +3,7 @@ use std::sync::OnceLock;
 
 use regex::Regex;
 
-const OF_NEXT: [(&str, &str); 8] = [
+const OF_NEXT: [(&str, &str); 16] = [
     ("Minified React error #", "; visit "),
     ("error-decoder.html?invariant=\"+", "Minified"),
     ("\"next-route-announcer\"", "attachShadow"),
@@ -12,6 +12,17 @@ const OF_NEXT: [(&str, &str); 8] = [
     ("next={version:", "appDir:"),
     (".setAttributesFromProps)(", "createElement(\"script\")"),
     ("\"setAttributesFromProps\",{", "enumerable"),
+    ("_N_E_STYLE_LOAD=", "precedence:\"next\""),
+    ("\"data-n-href\"", "createElement(\"style\")"),
+    ("Failed to load stylesheet: ", "Failed to load script: "),
+    (".next-error-h1{", "Segoe UI Emoji"),
+    ("var(--next-error-btn-bg)", "var(--next-error-btn-border)"),
+    ("numHashes:this.numHashes", "bitArray:this.bitArray"),
+    ("._bfl_s.import(", "._bfl_d.import("),
+    (
+        "__turbopack_load_page_chunks__=",
+        "failed to load chunks for page ",
+    ),
 ];
 
 fn is_of_next(text: &str) -> bool {
@@ -19,6 +30,8 @@ fn is_of_next(text: &str) -> bool {
         .iter()
         .any(|(mark, near)| text.contains(mark) && text.contains(near))
 }
+
+const NOT_FOUND: &str = "\"dangerouslySetInnerHTML\":{\"__html\":\"body{color:#000;background:#fff;margin:0}.next-error-h1{";
 
 const STATIC: &str = "/_next/static/";
 
@@ -68,6 +81,23 @@ pub(crate) fn loads_more(text: &str) -> bool {
         .is_none_or(|lazy| lazy.is_match(text))
 }
 
+pub(crate) fn listed(text: &str) -> (String, Vec<String>) {
+    static LISTS: OnceLock<Option<Regex>> = OnceLock::new();
+    let lists = LISTS.get_or_init(|| {
+        Regex::new(r#"Promise\.all\(\[("static/[^"\s]+\.js"(?:,"static/[^"\s]+\.js")*)\]\.map\([\w$]+=>[\w$]+\.l\([\w$]+\)\)\)"#).ok()
+    });
+    let Some(lists) = lists else {
+        return (text.to_owned(), Vec::new());
+    };
+    let files = lists
+        .captures_iter(text)
+        .filter_map(|found| found.get(1))
+        .flat_map(|names| names.as_str().split(','))
+        .map(|name| name.trim_matches('"').to_owned())
+        .collect();
+    (lists.replace_all(text, "").into_owned(), files)
+}
+
 pub(crate) struct Payload {
     pub(crate) files: Vec<String>,
     pub(crate) holds_code: bool,
@@ -110,6 +140,7 @@ fn runs_an_address(text: &str) -> bool {
                 .captures_iter(part)
                 .filter_map(|found| Some(found.get(1)?.as_str()))
                 .filter(|url| !url.is_empty() && !super::scripts::only_measures(url))
+                .filter(|url| !(url.contains(STATIC) && url.strip_suffix(".js").is_some()))
                 .any(|url| kind == "script" || !is_media(url))
     })
 }
@@ -130,6 +161,7 @@ fn is_media(url: &str) -> bool {
 pub(crate) fn read_payload(text: &str) -> Payload {
     static FILES: OnceLock<Option<Regex>> = OnceLock::new();
     static CODE: OnceLock<Option<Regex>> = OnceLock::new();
+    let text = &text.replace(NOT_FOUND, "");
     let code = found_by(
         &CODE,
         r#"(=>|\bfunction\s*[\w$]*\s*\(|\b(?:document|window|globalThis|self|location)(?:\.\w|\[)|dangerouslySetInnerHTML|"strategy"|"children":\s*"[^"]*[\w$]\([^"\s]*\);?")"#,
@@ -168,7 +200,36 @@ pub(crate) fn pushed(script: &str) -> Option<String> {
 mod tests {
     use std::path::Path;
 
-    use super::{loads_more, own_code, pushed, read_payload};
+    #[cfg(feature = "js")]
+    use super::OF_NEXT;
+    use super::{listed, loads_more, own_code, pushed, read_payload};
+
+    #[test]
+    #[cfg(feature = "js")]
+    fn modules_of_the_framework_are_not_code_of_the_site() {
+        for (mark, near) in OF_NEXT {
+            let inside = [mark, near].map(|part| part.replace(['\\', '\''], ""));
+            let chunk = format!(
+                "(self.webpackChunk_N_E=[]).push([[1],{{7:e=>{{a('{}');b('{}')}},8:e=>{{own()}}}}])",
+                inside[0], inside[1]
+            );
+            let kept = own_code(Path::new("out/_next/static/chunks/1.js"), chunk);
+            assert!(kept.contains("own()"), "{mark}: {kept}");
+            assert!(!kept.contains(&inside[0]), "{mark}: {kept}");
+        }
+    }
+
+    #[test]
+    fn chunks_that_a_chunk_lists_are_known() {
+        let list = "a.v(b=>Promise.all([\"static/chunks/a.js\",\"static/chunks/b.js\"].map(b=>a.l(b))).then(c))";
+        let (left, files) = listed(list);
+        assert_eq!(files, ["static/chunks/a.js", "static/chunks/b.js"]);
+        assert!(loads_more(list) && !loads_more(&left), "{left}");
+        assert_eq!(
+            listed(&list.replace("static/chunks/b.js", "/b.js")).1,
+            Vec::<String>::new()
+        );
+    }
 
     #[test]
     fn the_loader_of_the_framework_is_not_read() {
@@ -210,6 +271,8 @@ mod tests {
             r#"["$","$L5",null,{"src":"/a.webp?v=1"}]"#,
             r#"["$","script",null,{"src":"https://www.googletagmanager.com/gtag/js?id=1"}]"#,
             r#"["$","p",null,{"children":"A fox (red)"}]"#,
+            r#"["$","script","script-0",{"src":"/_next/static/chunks/a.js","async":true}]"#,
+            r#"["$","style",null,{"dangerouslySetInnerHTML":{"__html":"body{color:#000;background:#fff;margin:0}.next-error-h1{b:c}"}}]"#,
             r#"["$","p",null,{"children":"The function of a fox"}]"#,
         ] {
             assert!(!read_payload(data).holds_code, "{data}");

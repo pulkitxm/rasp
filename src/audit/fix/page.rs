@@ -309,13 +309,17 @@ fn is_plain_css(element: &ElementRef<'_>) -> bool {
 }
 
 fn has_sets(page: &Page) -> bool {
+    let chosen = page.named("meta").any(|meta| {
+        meta.attr("http-equiv")
+            .is_some_and(|name| name.trim().eq_ignore_ascii_case("default-style"))
+    });
     let titles: BTreeSet<&str> = page
         .elements()
         .filter(|element| element.value().name() == "style" || is_stylesheet(element))
         .filter_map(|element| element.attr("title"))
         .filter(|title| !title.is_empty())
         .collect();
-    titles.len() > 1
+    titles.len() > usize::from(!chosen)
 }
 
 fn limits_styles(page: &Page) -> bool {

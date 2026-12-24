@@ -8,7 +8,7 @@ use std::sync::OnceLock;
 use regex::Regex;
 
 use super::page::{Page, attributes, has_scheme, local_target, runs_as_script};
-use super::runtime::{loads_more, own_code, pushed, read_payload};
+use super::runtime::{listed, loads_more, own_code, pushed, read_payload};
 use crate::audit::discover::Folder;
 
 const ONLY_MEASURE: [&str; 13] = [
@@ -46,6 +46,7 @@ pub(crate) struct Script {
     text: String,
     words: OnceCell<HashSet<String>>,
     imports: OnceCell<Vec<Import>>,
+    lists: OnceCell<Option<(String, Vec<String>)>>,
     parts: Memo,
     known: Memo,
 }
@@ -100,9 +101,16 @@ impl Script {
             text,
             words: OnceCell::new(),
             imports: OnceCell::new(),
+            lists: OnceCell::new(),
             parts: Memo::default(),
             known: Memo::default(),
         }
+    }
+
+    fn lists(&self) -> Option<&(String, Vec<String>)> {
+        self.lists
+            .get_or_init(|| Some(listed(&self.text)).filter(|(_, files)| !files.is_empty()))
+            .as_ref()
     }
 
     fn imports(&self) -> &[Import] {
@@ -131,11 +139,12 @@ impl Script {
     fn loads_from_elsewhere(&self) -> bool {
         static ANY: OnceLock<Option<Regex>> = OnceLock::new();
         static SOURCES: OnceLock<Option<Regex>> = OnceLock::new();
+        static MADE: OnceLock<Option<Regex>> = OnceLock::new();
         static SETS: OnceLock<Option<Regex>> = OnceLock::new();
         let text = self.text.as_str();
         let any = pattern(
             &ANY,
-            r#"\bsrc:\s*["'`][^"'`\s]+\.m?js["'`?]|\bgetScript\(|<script\b|\bimport\((?:\s|//[^\n]*\n|/\*[^*]*\*+(?:[^/*][^*]*\*+)*/)*(?:[^"'`\s)/]|`[^`]*\$\{)"#,
+            r#"\bsrc:\s*["'`][^"'`\s]+\.m?js["'`?]|\bgetScript\(|<script\b|%3[Cc]script\b|\bcreateElement\(\s*["'`]\w*["'`]\s*\+|\bimport\((?:\s|//[^\n]*\n|/\*[^*]*\*+(?:[^/*][^*]*\*+)*/)*(?:[^"'`\s)/]|`[^`]*\$\{)"#,
         );
         if any.is_none_or(|any| any.is_match(text)) {
             return true;
@@ -146,19 +155,23 @@ impl Script {
         {
             return false;
         }
-        let mut urls = pattern(
+        let urls: Vec<&str> = pattern(
             &SOURCES,
-            r#"\bsrc\b["'`]?\s*[:=,]\s*[^;,\n]{0,80}?["'`]((?:(?:https?:)?//|/|\.{1,2}/)[^"'`\s]*)"#,
+            r#"\bsrc\b["'`]?\s*[:=,]\s*[^;,}\n]{0,80}?["'`]((?:(?:https?:)?//|/|\.{1,2}/)[^"'`\s]*)"#,
         )
         .into_iter()
         .flat_map(|sources| sources.captures_iter(text))
         .filter_map(|found| found.get(1))
         .map(|url| url.as_str())
-        .peekable();
-        if urls.peek().is_some() {
-            return urls.any(|url| !only_measures(url));
-        }
-        pattern(&SETS, r#"\.src\s*=[^=]|["'`]src["'`]\s*,"#).is_none_or(|sets| sets.is_match(text))
+        .collect();
+        let known = urls.len();
+        let count = |known: &'static OnceLock<Option<Regex>>, shape: &str| {
+            pattern(known, shape).map_or(usize::MAX, |shape| shape.find_iter(text).count())
+        };
+        let made = count(&MADE, r#"\bcreateElement\(\s*["'`]script["'`]"#);
+        let set = count(&SETS, r#"\.src\s*=[^=]|["'`]src["'`]\s*,"#);
+        set.max(if known == 0 { 0 } else { made }) > known
+            || urls.iter().any(|url| !only_measures(url))
     }
 
     fn puts_together(&self, name: &str) -> bool {
@@ -253,6 +266,15 @@ fn is_put_together(script: &str, name: &str) -> bool {
     })
 }
 
+fn sets_an_id(script: &str) -> bool {
+    static SITES: OnceLock<Option<Regex>> = OnceLock::new();
+    pattern(
+        &SITES,
+        r#"\.id\s*=[^=]|\[["'`]id["'`]\]\s*=[^=]|["'`]id["'`]\s*,|\battr\(\s*\{[^{}]*\bid\b"#,
+    )
+    .is_none_or(|sites| sites.is_match(script))
+}
+
 pub(super) fn may_switch(scripts: &[Rc<Script>], name: &str) -> bool {
     let says = |name: &str| {
         scripts
@@ -266,6 +288,12 @@ pub(super) fn may_switch(scripts: &[Rc<Script>], name: &str) -> bool {
                 || attribute
                     .strip_prefix("data-")
                     .is_some_and(|key| says(&data_key(key)))
+        }
+        None if name.starts_with('#') => {
+            says(name.trim_start_matches('#'))
+                && scripts
+                    .iter()
+                    .any(|script| script.recall("sets an id", || sets_an_id(script)))
         }
         None => name.strip_prefix('.').is_some_and(says),
     }
@@ -382,7 +410,26 @@ impl Scripts {
         };
         let payload = read_payload(payload);
         found.unseen |= payload.holds_code;
-        for file in &payload.files {
+        let mut left = payload.files;
+        let mut seen = HashSet::new();
+        let mut read = 0;
+        loop {
+            for script in found.scripts.get(read..).unwrap_or_default() {
+                left.extend(
+                    script
+                        .lists()
+                        .into_iter()
+                        .flat_map(|(_, files)| files)
+                        .cloned(),
+                );
+            }
+            read = found.scripts.len();
+            let Some(file) = left.pop() else {
+                break;
+            };
+            if !seen.insert(file.clone()) {
+                continue;
+            }
             if file.contains(".css") {
                 found.unseen |= !addresses("link", "href").any(|href| href.contains(file.as_str()));
             } else {
@@ -391,7 +438,8 @@ impl Scripts {
         }
         found.unseen |= found.scripts.iter().any(|script| {
             script.recall("loads more", || {
-                loads_more(script) || script.contains("__next_s") && script.contains("push([\"")
+                loads_more(script.lists().map_or(script, |(text, _)| text))
+                    || script.contains("__next_s") && script.contains("push([\"")
             })
         });
     }
@@ -511,6 +559,10 @@ mod tests {
         for name in [".tt-dark", ".isopen", ".big_off"] {
             assert!(!may_switch(&parts, name), "{name}");
         }
+        let named = [Rc::new(Script::new("document.body.id = 'dark'".to_owned()))];
+        assert!(may_switch(&named, "#dark"));
+        assert!(!may_switch(&named, "#light"));
+        assert!(!may_switch(&script, "#box"));
         for name in [".ope", ".opened", "[data-on", "[hidden", ".md:h-1x", ""] {
             assert!(!may_switch(&script, name), "{name}");
         }
@@ -553,6 +605,26 @@ mod tests {
             assert_eq!(of(&format!("<script>{code}</script>")), (1, true), "{code}");
         }
         assert!(of("<script type=importmap>{}</script>").1);
+        let gtag = "https://www.googletagmanager.com/gtag/js";
+        let made = "s=d.createElement('script');s.src=";
+        for (code, unseen) in [
+            (format!("{made}'{gtag}'"), false),
+            (format!("{made}u;{made}'{gtag}'"), true),
+            (
+                format!("function add(u){{{made}u}}add('{gtag}');add('/w.js')"),
+                true,
+            ),
+            (
+                "document.write(unescape('%3Cscript src=\"/w.js\"%3E'))".to_owned(),
+                true,
+            ),
+            (
+                "s=d.createElement('scr'+'ipt');s.src='/w.js'".to_owned(),
+                true,
+            ),
+        ] {
+            assert_eq!(of(&format!("<script>{code}</script>")).1, unseen, "{code}");
+        }
         let tag = |url: &str| {
             format!("<script>j=d.createElement('script');j.async=true;j.src='{url}?id='+i</script>")
         };

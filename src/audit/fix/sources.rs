@@ -52,6 +52,90 @@ pub(crate) struct Sources {
     strangers: OnceCell<HashMap<String, Shelf>>,
     homes: OnceCell<HashMap<usize, HashMap<String, Shelf>>>,
     talkers: RefCell<HashMap<String, Rc<Talkers>>>,
+    located: RefCell<HashMap<(Wanted, Vec<String>), Located>>,
+    signs: RefCell<HashMap<usize, Rc<Signs>>>,
+}
+
+#[derive(Debug, Default)]
+struct Signs {
+    must: Vec<usize>,
+    keyed: Vec<(String, usize)>,
+    loose: Vec<usize>,
+}
+
+impl Signs {
+    fn of(source: &SourceFile) -> Self {
+        let head = source.tags.iter().position(|tag| tag.name == "head");
+        let bundled = |tag: &Tag| {
+            tag.attrs
+                .iter()
+                .find(|attr| attr.name == "rel")
+                .and_then(|attr| attr.value.text())
+                .is_some_and(|rel| {
+                    rel.contains("stylesheet") || rel.contains("preload") || rel.contains("icon")
+                })
+        };
+        let certain = |tag: &Tag| {
+            matches!(tag.name.as_str(), "meta" | "link")
+                && !bundled(tag)
+                && !tag.attrs.is_empty()
+                && tag.attrs.iter().all(|attr| attr.value != Value::Dynamic)
+        };
+        let mut found = Self::default();
+        for (index, tag) in source.tags.iter().enumerate() {
+            if head.is_some() && tag.parent == head && certain(tag) {
+                found.must.push(index);
+            }
+            match key_of(tag) {
+                Some(key) => found.keyed.push((key, index)),
+                None => found.loose.push(index),
+            }
+        }
+        found
+    }
+}
+
+#[derive(Debug, Default)]
+pub(crate) struct Elements {
+    all: Vec<Wanted>,
+    by_name: HashMap<String, Vec<usize>>,
+    by_key: HashMap<String, Vec<usize>>,
+}
+
+impl Elements {
+    pub(crate) fn of(page: &Page) -> Self {
+        let mut found = Self::default();
+        for element in page.elements() {
+            let wanted = Wanted::of(&element);
+            let index = found.all.len();
+            for key in wanted.keys() {
+                found.by_key.entry(key).or_default().push(index);
+            }
+            found
+                .by_name
+                .entry(wanted.name.clone())
+                .or_default()
+                .push(index);
+            found.all.push(wanted);
+        }
+        found
+    }
+
+    fn at<'a>(&'a self, places: Option<&'a Vec<usize>>) -> impl Iterator<Item = &'a Wanted> {
+        places
+            .into_iter()
+            .flatten()
+            .filter_map(|index| self.all.get(*index))
+    }
+
+    fn named(&self, name: &str) -> impl Iterator<Item = &Wanted> {
+        self.at(self.by_name.get(name))
+    }
+
+    fn keyed<'a>(&'a self, name: &'a str, key: &str) -> impl Iterator<Item = &'a Wanted> {
+        self.at(self.by_key.get(key))
+            .filter(move |wanted| wanted.name == name)
+    }
 }
 
 #[derive(Debug, Default)]
@@ -847,63 +931,40 @@ impl Sources {
         places
     }
 
-    pub(crate) fn belongs(&self, file: usize, tag: usize, page: &Page) -> bool {
+    fn signs(&self, file: usize) -> Rc<Signs> {
+        if let Some(known) = self.signs.borrow().get(&file) {
+            return Rc::clone(known);
+        }
+        let found = Rc::new(self.files.get(file).map_or_default(Signs::of));
+        drop(self.signs.borrow_mut().insert(file, Rc::clone(&found)));
+        found
+    }
+
+    pub(crate) fn belongs(&self, file: usize, tag: usize, page: &Elements) -> bool {
         let Some((source, written)) = self.get(file, tag) else {
             return false;
         };
         if !matches!(written.name.as_str(), "html" | "head") {
             return true;
         }
-        let head = source.tags.iter().position(|tag| tag.name == "head");
-        let bundled = |tag: &Tag| {
-            tag.attrs
-                .iter()
-                .find(|attr| attr.name == "rel")
-                .and_then(|attr| attr.value.text())
-                .is_some_and(|rel| {
-                    rel.contains("stylesheet") || rel.contains("preload") || rel.contains("icon")
+        let tag_at = |index: &usize| source.tags.get(*index);
+        let signs = self.signs(file);
+        let settled = signs.must.iter().filter_map(tag_at).all(|tag| {
+            page.named("meta")
+                .chain(page.named("link"))
+                .any(|wanted| fits(tag, wanted, &["content"]))
+        });
+        settled
+            && (signs.keyed.iter().any(|(key, index)| {
+                tag_at(index).is_some_and(|tag| {
+                    page.keyed(&tag.name, key)
+                        .any(|wanted| tells_apart(tag, wanted))
                 })
-        };
-        let certain = |tag: &Tag| {
-            matches!(tag.name.as_str(), "meta" | "link")
-                && !bundled(tag)
-                && !tag.attrs.is_empty()
-                && tag.attrs.iter().all(|attr| attr.value != Value::Dynamic)
-        };
-        let mut must: Vec<&Tag> = Vec::new();
-        let mut by_name: HashMap<&str, Vec<usize>> = HashMap::new();
-        for (index, tag) in source.tags.iter().enumerate() {
-            if head.is_some() && tag.parent == head && certain(tag) {
-                must.push(tag);
-            }
-            by_name.entry(&tag.name).or_default().push(index);
-        }
-        for element in page.elements() {
-            if must.is_empty() {
-                break;
-            }
-            if matches!(element.value().name(), "meta" | "link") {
-                let wanted = Wanted::of(&element);
-                must.retain(|tag| !fits(tag, &wanted, &["content"]));
-            }
-        }
-        if !must.is_empty() {
-            return false;
-        }
-        for element in page.elements() {
-            let Some(tags) = by_name.get(element.value().name()) else {
-                continue;
-            };
-            let wanted = Wanted::of(&element);
-            if tags
+            }) || signs
+                .loose
                 .iter()
-                .filter_map(|index| source.tags.get(*index))
-                .any(|tag| tells_apart(tag, &wanted))
-            {
-                return true;
-            }
-        }
-        false
+                .filter_map(tag_at)
+                .any(|tag| page.named(&tag.name).any(|wanted| tells_apart(tag, wanted))))
     }
 
     pub(crate) fn locate(
@@ -917,6 +978,25 @@ impl Sources {
         {
             return Located::One(file, tag);
         }
+        if matches!(wanted.name.as_str(), "html" | "head") {
+            return self.search(wanted, ignoring, belongs);
+        }
+        let names = ignoring.iter().map(|name| (*name).to_owned()).collect();
+        let question = (wanted.clone(), names);
+        if let Some(known) = self.located.borrow().get(&question) {
+            return known.clone();
+        }
+        let found = self.search(wanted, ignoring, belongs);
+        drop(self.located.borrow_mut().insert(question, found.clone()));
+        found
+    }
+
+    fn search(
+        &self,
+        wanted: &Wanted,
+        ignoring: &[&str],
+        belongs: &dyn Fn(usize, usize) -> bool,
+    ) -> Located {
         let mut certain: Vec<(usize, usize)> = Vec::new();
         let mut possible: Vec<(usize, usize)> = Vec::new();
         for (file, tag, found) in self.candidates(&wanted.name, wanted, ignoring) {
