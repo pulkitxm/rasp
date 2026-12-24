@@ -6,8 +6,6 @@ pub(crate) use rasp_write::{Writers, changed};
 
 const MARK: &str = "\u{feff}";
 
-pub(crate) use rasp_write::Writers;
-
 pub(crate) fn replace(path: &Path, contents: impl AsRef<[u8]>) -> io::Result<()> {
     crate::child::watch_signals();
     rasp_write::replace(path, contents)
