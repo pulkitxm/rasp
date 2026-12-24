@@ -38,6 +38,32 @@ fn formatted(name: &str, text: &str, config: &str) -> String {
 }
 
 #[test]
+fn kotlin_code_never_moves_into_a_comment() {
+    if !official("RASP_PARITY_KTLINT") {
+        return;
+    }
+    for source in [
+        "fun a(): B // note\n= d(e)\n",
+        "fun a(): B // note\r\n= d(e)",
+        "class V : P<Set// note\n<String>> {\n    val a = 1\n}\n",
+    ] {
+        let project = tempfile::tempdir().unwrap();
+        std::fs::create_dir_all(project.path().join(".git")).unwrap();
+        let path = project.path().join("a.kt");
+        std::fs::write(&path, source).unwrap();
+        let (code, printed) = fmt(project.path());
+        assert_eq!(code, Some(2), "{printed}");
+        assert!(
+            printed.contains("a part of the comment `// note"),
+            "{printed}"
+        );
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), source);
+    }
+    let kept = formatted("a.kt", "fun a(): B //note\n{\n  b()\n}\n", "");
+    assert!(kept.contains("// note\n"), "{kept}");
+}
+
+#[test]
 fn an_address_in_a_page_is_no_comment() {
     if !official("RASP_PARITY_MAGO") {
         return;

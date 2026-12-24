@@ -325,6 +325,27 @@ fn missing_words<'text>(before: &'text str, after: &str) -> Vec<&'text str> {
         .collect()
 }
 
+const fn language_with_line_comments(formatter: Formatter, config: &FmtConfig) -> Option<Lang> {
+    match formatter {
+        Formatter::Ktlint => Some(Lang::Kotlin),
+        Formatter::GoogleJavaFormat => Some(Lang::Java),
+        _ => language_with_kept_comments(formatter, config),
+    }
+}
+
+fn keeps_code_out_of_comments(lang: Lang, before: &str, after: &str) -> Result<()> {
+    let (written, left) = (comment_bodies(lang, before), comment_bodies(lang, after));
+    if read_alike(&written, &left) {
+        return Ok(());
+    }
+    if let Some(body) = swallowed_code(lang, before, after, &written, &left) {
+        bail!(
+            "its formatter would make code a part of the comment `{body}`, so the file was left as it was"
+        );
+    }
+    Ok(())
+}
+
 const fn language_with_kept_comments(formatter: Formatter, config: &FmtConfig) -> Option<Lang> {
     match formatter {
         Formatter::Shfmt if !config.shell.minify => Some(Lang::Shell),
@@ -436,6 +457,79 @@ fn lost_comment(before: &str, after: &str, written: &[String], left: &[String]) 
     })
 }
 
+fn note(body: &str) -> Option<String> {
+    let line = body.strip_prefix("//").or_else(|| body.strip_prefix('#'))?;
+    let text = line.trim_start_matches(['/', '#']);
+    Some(text.split_whitespace().collect())
+}
+
+fn longest_start<'a>(sorted: &[&'a str], text: &str) -> Option<&'a str> {
+    let mut wanted = text;
+    loop {
+        let at = sorted.partition_point(|other| *other <= wanted);
+        let found = sorted.get(at.checked_sub(1)?)?;
+        if wanted.starts_with(found) {
+            return Some(found);
+        }
+        let shared = wanted.char_indices().zip(found.chars());
+        let end = shared
+            .take_while(|((_, a), b)| a == b)
+            .map(|((at, sign), _)| at + sign.len_utf8())
+            .last();
+        wanted = wanted.get(..end.unwrap_or(0))?;
+    }
+}
+
+fn swallowed_code(
+    lang: Lang,
+    before: &str,
+    after: &str,
+    written: &[String],
+    left: &[String],
+) -> Option<String> {
+    let notes: Vec<String> = written.iter().filter_map(|body| note(body)).collect();
+    let length: usize = notes.iter().map(String::len).sum();
+    let left_length: usize = left
+        .iter()
+        .filter_map(|body| note(body))
+        .map(|text| text.len())
+        .sum();
+    let growth = left_length
+        .checked_sub(length)
+        .filter(|&growth| growth > 0)?;
+    let mut sorted: Vec<&str> = notes.iter().map(String::as_str).collect();
+    sorted.sort_unstable();
+    let grown: Vec<(&String, String)> = left
+        .iter()
+        .filter_map(|body| {
+            let text = note(body)?;
+            let start = longest_start(&sorted, &text)?;
+            let rest = text.get(start.len()..)?.trim_end_matches([',', ';']);
+            (1..=growth)
+                .contains(&rest.len())
+                .then(|| (body, rest.to_owned()))
+        })
+        .collect();
+    if grown.is_empty() {
+        return None;
+    }
+    let code = |text: &str| {
+        let mut code = String::new();
+        let mut from = 0;
+        for comment in crate::comments::find(text, lang) {
+            code.extend(text.get(from..comment.start)?.split_whitespace());
+            from = comment.end;
+        }
+        code.extend(text.get(from..)?.split_whitespace());
+        Some(code)
+    };
+    let (before, after) = (code(before)?, code(after)?);
+    let count = |text: &str, rest: &str| memchr::memmem::find_iter(text.as_bytes(), rest).count();
+    let mut grown = grown.into_iter();
+    let body = grown.find(|(_, rest)| count(&before, rest) > count(&after, rest));
+    body.map(|(body, _)| body.clone())
+}
+
 fn read_alike(written: &[String], left: &[String]) -> bool {
     let mut pairs = written.iter().zip(left);
     written.len() == left.len()
@@ -495,6 +589,11 @@ fn complete(
         && text != output
     {
         keeps_comments(lang, text, &output)?;
+    }
+    if let Some(lang) = language_with_line_comments(formatter, config)
+        && text != output
+    {
+        keeps_code_out_of_comments(lang, text, &output)?;
     }
     if formatter == Formatter::Shfmt && shell::changes_an_end_mark(text, &output) {
         bail!(
@@ -1522,6 +1621,46 @@ pub(crate) fn init(root: &Path) -> Result<ExitCode> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn code_that_becomes_a_part_of_a_comment_is_found() {
+        use crate::lang::Lang;
+        let found = |lang, before, after| super::keeps_code_out_of_comments(lang, before, after);
+        for (before, after) in [
+            ("fun a(): B // c\n= d(e)\n", "fun a(): B // c = d(e)\n"),
+            ("a(): B //\n= 1\n", "a(): B // = 1\n"),
+            ("a: B<C// d\n<E>>\n", "a: B<\n  C, // d<E>,\n>\n"),
+            (
+                "a // \u{e9}\n(b)\n// \u{e9}\u{e9}\n",
+                "a // \u{e9} (b)\n// \u{e9}\u{e9}\n",
+            ),
+        ] {
+            assert!(found(Lang::Kotlin, before, after).is_err(), "{before}");
+        }
+        for (lang, before, after) in [
+            (Lang::Kotlin, "a //b c\nd\n", "a // b c\nd\n"),
+            (Lang::Kotlin, "//\na() // b\n", "a() // b\n//\n"),
+            (
+                Lang::Java,
+                "//\n// a b c\nb c();\n",
+                "//\n// a\n// b c\nb c();\n",
+            ),
+            (
+                Lang::Java,
+                "// a\n// b\nb();\nb();\n",
+                "// a b\nb();\nb();\n",
+            ),
+            (Lang::Php, "# a\n#\nb();\n", "// a\n//\nb();\n"),
+        ] {
+            assert!(found(lang, before, after).is_ok(), "{before}");
+        }
+        let long = format!("//\n{}", "// a b\nc();\n".repeat(100_000));
+        let wrapped = long.replace("a b", "a\n// b");
+        assert!(found(Lang::Java, &long, &wrapped).is_ok());
+        let many: String = (0..100_000).map(|n| format!("//{n}\n")).collect();
+        let apart = many.replace("//", "// x");
+        assert!(found(Lang::Java, &many, &apart).is_ok());
+    }
+
     #[test]
     fn bounded_runs_keep_order_cap_concurrency_and_keep_going_after_a_panic() {
         use std::sync::atomic::{AtomicUsize, Ordering};

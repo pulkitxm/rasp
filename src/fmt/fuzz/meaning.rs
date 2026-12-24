@@ -1047,12 +1047,39 @@ fn with_sorted_imports(text: &str) -> String {
     format!("{}\n{}", imports.join("\n"), rest.join("\n"))
 }
 
+fn with_imports_on_their_lines(text: &str) -> String {
+    let mut lines = Vec::new();
+    for line in text.lines() {
+        let mut rest = line;
+        while let Some(behind) = rest.trim_start().strip_prefix("import") {
+            if !behind.starts_with([' ', '\t']) || behind.contains('/') {
+                break;
+            }
+            let mut end = rest.len() - behind.len();
+            let mut last = ".";
+            for word in behind.split_whitespace() {
+                let goes_on = last.ends_with('.') || word.starts_with('.');
+                if !(goes_on || word == "as" || last == "as") {
+                    break;
+                }
+                end += rest[end..].find(word).unwrap_or(0) + word.len();
+                last = word;
+            }
+            lines.push(&rest[..end]);
+            rest = &rest[end..];
+        }
+        lines.push(rest);
+    }
+    lines.join("\n")
+}
+
 pub(super) fn kotlin(before: &str, after: &str) -> Result<bool, String> {
     let comments_an_import = before
         .lines()
         .any(|line| line.contains("import") && line.contains('/'));
     compare(before, after, |text| {
         let text = text.replace("*/import", "*/\nimport");
+        let text = with_imports_on_their_lines(&text);
         let mut tokens = lex(&with_sorted_imports(&text), &KOTLIN)?;
         for at in 0..tokens.len() {
             let trims = tokens
@@ -2486,6 +2513,12 @@ const SAME_CODE: &[(Check, &str, &str)] = &[
     (kotlin, "import a.b  .c\nimport a.b.c\n", "import a.b.c\n"),
     (
         kotlin,
+        "import a.b as c  class D ",
+        "import a.b as c\n\nclass D\n",
+    ),
+    (kotlin, "import a.c\timport a.b", "import a.b\nimport a.c\n"),
+    (
+        kotlin,
         "import a// b\n.c\nimport a.b",
         "import a.b\nimport a // b\n    .c\n",
     ),
@@ -2624,6 +2657,11 @@ fn the_other_tool_checks_find_what_changes_the_code() {
     }
     let changed: &[(Check, &str, &str)] = &[
         (kotlin, "import a.b\nimport a.c", "import a.b\n"),
+        (
+            kotlin,
+            "fun a(): B // c\n= d(e)",
+            "fun a(): B // c = d(e)\n",
+        ),
         (ruby, "a { | # b\nc| d }", "a { |c| d }"),
         (ruby, "a - b # c", "a + b # c"),
         (rust, "fn f(){ a..4 }", "fn f() { a.4 }"),

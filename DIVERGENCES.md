@@ -2564,6 +2564,10 @@ Prettier 3.10.3 removes the empty line, and `a` is no longer a paragraph of its 
 
 rustfmt 1.11.0 prints `fn a(/* b */ // c` with `x: S) {}` on the next line as `fn a(/* b */ // c x: S`, so the parameter becomes a part of the comment. When rustfmt would turn code into a comment or a comment into code, rasp reports an error and leaves the file as it is.
 
+## Kotlin: code never moves into a comment
+
+ktlint 1.8.0 prints `fun a(): B // c` with `= d()` on the next line as `fun a(): B // c = d()`, so the function loses its body. When a formatter for Kotlin, Java, Swift, Dart, PHP, Ruby or shell would make code a part of a comment, rasp names the comment, reports an error and leaves the file as it is.
+
 ## Markdown: text below a template tag never swallows the next list item
 
 ```md
