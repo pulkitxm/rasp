@@ -32,6 +32,68 @@ const RUNNERS: &[&str] = &[
     "node-dev",
 ];
 
+const BUNDLERS: &[&str] = &[
+    "10up-toolkit",
+    "browserify",
+    "encore",
+    "microbundle",
+    "rolldown",
+    "rollup",
+    "rspack",
+    "swc",
+    "terser",
+    "uglifyjs",
+    "vite",
+    "vp",
+    "watchify",
+    "webpack",
+    "wp-scripts",
+];
+
+fn names_no_source(binary: &str, flag: &str) -> bool {
+    match flag {
+        "--define" | "--dist-dir" | "--exclude" | "--external" | "--ignore" | "--out"
+        | "--out-dir" | "--out-file" | "--outDir" | "--outdir" | "--outfile" | "--output"
+        | "--output-file" | "--output-filename" | "--output-path" | "--output.dir"
+        | "--output.file" | "--externals" | "--in-source-map" | "--name-cache" | "--noparse"
+        | "--standalone" | "--watch.exclude" | "-o" => true,
+        "--dir" | "--file" | "-d" | "-e" => matches!(binary, "rolldown" | "rollup"),
+        "-i" | "-s" | "-u" | "-x" => matches!(binary, "browserify" | "watchify"),
+        _ => false,
+    }
+}
+
+fn bundled<'a>(binary: &str, args: &'a [String]) -> Vec<&'a str> {
+    let builds = BUNDLERS.contains(&binary)
+        && (!matches!(binary, "10up-toolkit" | "wp-scripts")
+            || args
+                .first()
+                .is_some_and(|first| first == "build" || first == "start"));
+    if !builds {
+        return Vec::new();
+    }
+    let before = std::iter::once(None).chain(args.iter().map(Some));
+    let mut files: Vec<&str> = args
+        .iter()
+        .zip(before)
+        .filter(|(_, before)| !before.is_some_and(|flag| names_no_source(binary, flag)))
+        .map(|(arg, _)| match arg.split_once('=') {
+            Some(("--entry" | "--input", file)) => file,
+            _ => arg.as_str(),
+        })
+        .filter(|arg| !arg.starts_with('-') && is_script_file(arg))
+        .collect();
+    let names_output = |arg: &String| arg.starts_with("--output") || arg == "-o";
+    let is_old_output = binary == "webpack"
+        && files.len() > 1
+        && files.last() == args.last().map(String::as_str).as_ref()
+        && !args.iter().any(names_output);
+    if is_old_output {
+        _ = files.pop();
+    }
+    files
+}
+
 const MANAGER_WORDS: &[&str] = &[
     "add",
     "approve-builds",
@@ -881,9 +943,9 @@ fn command_into(tokens: &[String], parsed: &mut Parsed, depth: u8) {
                 }) {
                     parsed.tools.extend(first.map(|(_, arg)| arg.to_owned()));
                 }
-                if let Some((start, _)) =
-                    first.filter(|(_, arg)| starts_files(arg) || WRAPPERS.contains(arg))
-                {
+                if let Some((start, _)) = first.filter(|(_, arg)| {
+                    starts_files(arg) || WRAPPERS.contains(arg) || BUNDLERS.contains(arg)
+                }) {
                     let mut command = args.get(start..).unwrap_or(&[]).to_vec();
                     if let Some(first) = command.first_mut() {
                         *first = strip_version(first).to_owned();
@@ -897,7 +959,12 @@ fn command_into(tokens: &[String], parsed: &mut Parsed, depth: u8) {
             match positional.first().map(|s| s.as_str()) {
                 Some("exec" | "x") => {
                     if let Some(index) = args.iter().position(|a| a == "exec" || a == "x") {
-                        command_into(args.get(index + 1..).unwrap_or(&[]), parsed, depth + 1);
+                        let rest = args.get(index + 1..).unwrap_or(&[]);
+                        let rest = match rest {
+                            [dashes, command @ ..] if dashes == "--" => command,
+                            _ => rest,
+                        };
+                        command_into(rest, parsed, depth + 1);
                     }
                 }
                 Some("dlx") => {
@@ -927,6 +994,9 @@ fn command_into(tokens: &[String], parsed: &mut Parsed, depth: u8) {
         }
         _ => {
             parsed.binaries.push(binary.to_owned());
+            parsed
+                .files
+                .extend(bundled(binary, args).into_iter().map(str::to_owned));
             for arg in args {
                 if arg
                     .split_once(' ')
