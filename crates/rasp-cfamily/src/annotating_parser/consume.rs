@@ -167,7 +167,7 @@ impl<'a> AnnotatingParser<'a, '_> {
                     tok.set_type(TT::TrailingReturnArrow);
                 }
             }
-            Kind::Equal if self.scopes.last() == Some(&ScopeType::Enum) => {
+            Kind::Equal if self.scopes.last() == Some(ScopeType::Enum) => {
                 tok.set_finalized_type(TT::EnumEqual);
             }
             _ => {}
@@ -246,7 +246,7 @@ impl<'a> AnnotatingParser<'a, '_> {
                 previous.set_finalized_type(TT::PointerOrReference);
             }
         } else if self.current.is(Kind::NumericConstant)
-            || (previous.is(TT::StartOfName) && self.scopes.last() == Some(&ScopeType::Class))
+            || (previous.is(TT::StartOfName) && self.scopes.last() == Some(ScopeType::Class))
         {
             tok.set_type(TT::BitFieldColon);
         } else if self.outer_contexts.is_empty()

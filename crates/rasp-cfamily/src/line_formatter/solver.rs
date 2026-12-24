@@ -19,7 +19,6 @@ const MAX_EXACT_STATES: usize = 50_000;
 const NONE: u32 = u32::MAX;
 
 const NEW_LINE: u32 = 1 << 31;
-const STACK_BYTES: usize = 4 * size_of::<ParenState<'_>>();
 
 struct StateNode<'a> {
     state: LineState<'a>,
@@ -157,7 +156,7 @@ impl<'a> Search<'a> {
             *place = node;
             slot
         } else {
-            let bytes = 2 * (size_of::<StateNode<'_>>() + STACK_BYTES);
+            let bytes = 2 * size_of::<StateNode<'_>>();
             budget::reserve(bytes);
             self.reserved += bytes;
             let slot = saturate(self.nodes.len());
@@ -182,6 +181,10 @@ impl<'a> Search<'a> {
         path.reverse();
         path
     }
+}
+
+const fn bytes_of(stack: &Vec<ParenState<'_>>) -> usize {
+    stack.capacity() * size_of::<ParenState<'_>>()
 }
 
 impl<'a> UnwrappedLineFormatter<'a, '_> {
@@ -257,14 +260,19 @@ impl<'a> UnwrappedLineFormatter<'a, '_> {
         }
         self.spare_stacks
             .extend(search.nodes.into_iter().map(|node| node.state.stack.outer));
-        self.spare_stacks.truncate(MAX_EXACT_STATES);
+        let kept = self.spare_stacks.len().min(MAX_EXACT_STATES);
+        for stack in self.spare_stacks.drain(kept..) {
+            budget::release(bytes_of(&stack));
+        }
         result
     }
 
     fn copy_state(&mut self, state: &LineState<'a>) -> LineState<'a> {
         let mut outer = self.spare_stacks.pop().unwrap_or_default();
+        let known = bytes_of(&outer);
         outer.clear();
         outer.extend_from_slice(&state.stack.outer);
+        budget::reserve(bytes_of(&outer) - known);
         let top = state.stack.top.clone();
         LineState {
             stack: ParenStack { outer, top },
@@ -294,6 +302,7 @@ impl<'a> UnwrappedLineFormatter<'a, '_> {
             return;
         }
         let mut state = self.copy_state(previous_state);
+        let known = bytes_of(&state.stack.outer);
         if !self.format_children(
             LineStrategy::Optimize,
             &mut state,
@@ -308,6 +317,7 @@ impl<'a> UnwrappedLineFormatter<'a, '_> {
             self.indenter
                 .add_token_to_state(&mut state, new_line, true, 0),
         );
+        budget::reserve(bytes_of(&state.stack.outer) - known);
         search.push(state, penalty, previous, new_line);
     }
 

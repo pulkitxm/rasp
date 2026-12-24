@@ -1,0 +1,37 @@
+#![cfg(target_os = "linux")]
+#![allow(clippy::unwrap_used)]
+
+use rasp_cfamily::budget::{Limits, Spent};
+use rasp_cfamily::safe::{Failure, format};
+use std::path::Path;
+
+fn most_memory_used() -> u64 {
+    let status = std::fs::read_to_string("/proc/self/status").unwrap();
+    let line = status
+        .lines()
+        .find_map(|line| line.strip_prefix("VmHWM:"))
+        .unwrap();
+    let kibibytes: u64 = line.trim().trim_end_matches(" kB").parse().unwrap();
+    kibibytes >> 10
+}
+
+#[test]
+fn deep_code_stays_below_the_memory_limit() {
+    let limit = 256;
+    let limits = Limits {
+        memory: Some(limit),
+        ..Limits::default()
+    };
+    let braces = "{".repeat(20_000);
+    assert!(format(Path::new("braces.c"), &braces, limits).is_ok());
+    for operator in ["!", "- "] {
+        let code = format!("int x = {}1;\n", operator.repeat(20_000));
+        let result = format(Path::new("operators.c"), &code, limits);
+        assert!(
+            matches!(result, Err(Failure::Spent(Spent::Memory(256)))),
+            "{result:?}"
+        );
+    }
+    let used = most_memory_used();
+    assert!(used < 2 * limit, "{used} MiB");
+}

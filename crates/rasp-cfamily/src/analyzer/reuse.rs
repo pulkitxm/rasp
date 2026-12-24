@@ -2,21 +2,23 @@ use rustc_hash::FxHashMap;
 
 use super::KeptLines;
 use crate::annotator::TokenAnnotator;
-use crate::line::{Line, LineType, RunLine, ScopeType};
+use crate::line::{Line, LineType, RunLine};
+use crate::scopes::{Open, Scopes};
 use crate::style::FormatStyle;
 use crate::token::Arenas;
 
 struct Known {
     shape: usize,
     line_type: LineType,
-    before: Vec<ScopeType>,
-    after: Vec<ScopeType>,
+    before: Open,
+    after: Open,
 }
 
 pub struct Reuse {
     kept: KeptLines,
     known: FxHashMap<usize, Known>,
     style: Option<FormatStyle>,
+    scopes: Scopes,
 }
 
 impl Reuse {
@@ -25,6 +27,7 @@ impl Reuse {
             kept,
             known: FxHashMap::default(),
             style: None,
+            scopes: Scopes::default(),
         }
     }
 
@@ -35,11 +38,18 @@ impl Reuse {
         }
     }
 
-    pub fn start_run(&mut self, style: &FormatStyle) {
+    pub fn start_run<'s>(&mut self, style: &'s FormatStyle) -> TokenAnnotator<'s> {
         if self.style.as_ref() != Some(style) {
             self.known.clear();
             self.style = Some(style.clone());
         }
+        let mut scopes = std::mem::take(&mut self.scopes);
+        scopes.clear();
+        TokenAnnotator::with_scopes(style, scopes)
+    }
+
+    pub fn end_run(&mut self, annotator: TokenAnnotator<'_>) {
+        self.scopes = annotator.scopes;
     }
 
     pub fn annotate<'a>(
@@ -51,11 +61,11 @@ impl Reuse {
         if let Some(first) = run_line.first_token_address()
             && let Some(known) = self.known.get(&first)
             && known.shape == run_line.shape()
-            && known.before == annotator.scopes
+            && known.before == annotator.scopes.open()
             && let Some(line) = run_line.kept(self.kept == KeptLines::Finished)
         {
             line.line_type.set(known.line_type);
-            annotator.scopes.clone_from(&known.after);
+            annotator.scopes.reopen(known.after);
             annotator.macro_body_scopes.clear();
             return line;
         }
@@ -69,7 +79,7 @@ impl Reuse {
             annotator.annotate(line);
             return line;
         }
-        let before = annotator.scopes.clone();
+        let before = annotator.scopes.open();
         annotator.annotate(line);
         self.known.insert(
             std::ptr::from_ref(line.first).addr(),
@@ -77,7 +87,7 @@ impl Reuse {
                 shape: run_line.shape(),
                 line_type: line.line_type.get(),
                 before,
-                after: annotator.scopes.clone(),
+                after: annotator.scopes.open(),
             },
         );
         line

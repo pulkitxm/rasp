@@ -30,6 +30,7 @@ pub mod qualifier_alignment;
 pub mod raw_lexer;
 pub mod replacements;
 pub mod safe;
+pub mod scopes;
 pub mod state;
 pub mod style;
 pub mod style_yaml;

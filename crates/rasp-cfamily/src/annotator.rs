@@ -13,8 +13,9 @@ use crate::annotating_parser::must_break_after_attributes;
 use crate::budget::is_spent;
 use crate::comma_list::starts_next_parameter;
 use crate::kinds::{Kind, LangOpts, TT};
-use crate::line::{Line, LineType, ScopeType};
+use crate::line::{Line, LineType};
 use crate::macros::Gap;
+use crate::scopes::Scopes;
 use crate::style::{
     ArrayInitializerAlignmentStyle, BinPackArgumentsStyle, BinPackParametersStyle,
     BraceWrappingAfterControlStatementStyle, BracedListStyle, BreakBeforeReturnTypeStyle,
@@ -30,8 +31,8 @@ pub struct TokenAnnotator<'s> {
     pub(crate) style: &'s FormatStyle,
     pub(crate) is_cpp: bool,
     pub(crate) lang: LangOpts,
-    pub(crate) scopes: Vec<ScopeType>,
-    pub(crate) macro_body_scopes: Vec<ScopeType>,
+    pub(crate) scopes: Scopes,
+    pub(crate) macro_body_scopes: Scopes,
 }
 
 fn annotate_operator_call_arguments(first_non_comment: Option<Tok<'_>>) {
@@ -100,12 +101,16 @@ fn annotate_trailing_return_arrow(closing_paren: Tok<'_>) {
 
 impl<'s> TokenAnnotator<'s> {
     pub fn new(style: &'s FormatStyle) -> Self {
+        Self::with_scopes(style, Scopes::default())
+    }
+
+    pub fn with_scopes(style: &'s FormatStyle, scopes: Scopes) -> Self {
         Self {
             style,
             is_cpp: style.is_cpp(),
             lang: LangOpts::new(style),
-            scopes: Vec::new(),
-            macro_body_scopes: Vec::new(),
+            scopes,
+            macro_body_scopes: Scopes::default(),
         }
     }
 

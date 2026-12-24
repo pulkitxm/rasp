@@ -16,6 +16,7 @@ use crate::kinds::{Kind, LangOpts, TT};
 use crate::lexer::is_clang_format_off;
 use crate::line::{Line, LineType, ScopeType};
 use crate::numbers::saturate;
+use crate::scopes::Scopes;
 use crate::style::{
     ArrayInitializerAlignmentStyle, AttributeBreakingStyle, FormatStyle, PPDirectiveIndentStyle,
 };
@@ -160,7 +161,7 @@ pub(crate) struct AnnotatingParser<'a, 'r> {
     auto_found: bool,
     is_cpp: bool,
     lang: LangOpts,
-    scopes: &'r mut Vec<ScopeType>,
+    scopes: &'r mut Scopes,
     non_template_less: FxHashSet<*const FormatToken<'a>>,
     template_declaration_depth: u32,
 }
@@ -170,7 +171,7 @@ impl<'a, 'r> AnnotatingParser<'a, 'r> {
         style: &'r FormatStyle,
         lang: LangOpts,
         line: Line<'a>,
-        scopes: &'r mut Vec<ScopeType>,
+        scopes: &'r mut Scopes,
     ) -> Self {
         let parser = Self {
             outer_contexts: Vec::with_capacity(8),
@@ -391,7 +392,7 @@ pub(crate) fn is_ctor_or_dtor_name(tok: &FormatToken<'_>) -> bool {
 }
 
 impl TokenAnnotator<'_> {
-    const fn scope_stack(&mut self, in_macro_body: bool) -> &mut Vec<ScopeType> {
+    const fn scope_stack(&mut self, in_macro_body: bool) -> &mut Scopes {
         if in_macro_body {
             &mut self.macro_body_scopes
         } else {
@@ -480,7 +481,7 @@ impl TokenAnnotator<'_> {
 
         if self.is_cpp
             && let Some((name, opening_paren)) = get_function_name(line)
-            && (self.scope_stack(in_macro_body).last() == Some(&ScopeType::Class)
+            && (self.scope_stack(in_macro_body).last() == Some(ScopeType::Class)
                 || line.ends_with((TT::FunctionLBrace,))
                 || is_ctor_or_dtor_name(name))
         {

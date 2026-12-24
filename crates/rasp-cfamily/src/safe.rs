@@ -101,6 +101,7 @@ fn fixpoint(style: &FormatStyle, code: &str, name: &str) -> Result<String, Strin
         } else if drifts_from.is_none() {
             drifts_from = Some(seen.len());
         }
+        budget::reserve(next.len());
         seen.push(current);
         current = next;
         match drifts_from {

@@ -705,9 +705,7 @@ impl<'a> AnnotatingParser<'a, '_> {
 
     fn set_dict_literal(&mut self, opening_brace: Tok<'a>) {
         opening_brace.set_type(TT::DictLiteral);
-        if let Some(scope) = self.scopes.last_mut() {
-            *scope = get_scope_type(opening_brace);
-        }
+        self.scopes.replace_last(get_scope_type(opening_brace));
     }
 
     fn parse_brace_contents(&mut self, opening_brace: Tok<'a>) -> bool {

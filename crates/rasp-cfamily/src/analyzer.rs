@@ -6,7 +6,6 @@ Translated to Rust and changed for rasp. */
 mod reuse;
 
 use self::reuse::Reuse;
-use crate::annotator::TokenAnnotator;
 use crate::budget::{self, is_spent};
 use crate::kinds::{Kind, LangOpts};
 use crate::lexer::FormatTokenLexer;
@@ -164,10 +163,9 @@ fn process_in<'a>(
     };
     let mut reuse = Reuse::new(analyzer.kept_lines());
     for run in &runs {
-        reuse.start_run(&style);
         let mut lines = Vec::with_capacity(run.len());
         {
-            let mut annotator = TokenAnnotator::new(&style);
+            let mut annotator = reuse.start_run(&style);
             for line in run {
                 if is_spent() {
                     return (Replacements::default(), 0);
@@ -178,6 +176,7 @@ fn process_in<'a>(
                     reuse.annotate(arenas, line, &mut annotator)
                 });
             }
+            reuse.end_run(annotator);
         }
         if budget::spent().is_some() {
             return (Replacements::default(), 0);

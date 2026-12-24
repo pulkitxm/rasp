@@ -796,7 +796,7 @@ impl<'a> AnnotatingParser<'a, '_> {
         {
             return TT::BinaryOperator;
         }
-        if self.scopes.last() == Some(&ScopeType::Class) {
+        if self.scopes.last() == Some(ScopeType::Class) {
             return TT::PointerOrReference;
         }
         if tok.is(Kind::Amp)
@@ -809,7 +809,7 @@ impl<'a> AnnotatingParser<'a, '_> {
             return TT::BinaryOperator;
         }
         if self.line.is(LineType::SimpleRequirement)
-            || self.scopes.last() == Some(&ScopeType::CompoundRequirement)
+            || self.scopes.last() == Some(ScopeType::CompoundRequirement)
         {
             return TT::BinaryOperator;
         }
