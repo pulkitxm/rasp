@@ -1,12 +1,13 @@
+use std::collections::{HashMap, VecDeque};
 use std::ops::Range;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
 use lsp_types::{DiagnosticSeverity, DiagnosticTag, NumberOrString};
 use serde::Deserialize;
 
-use super::details::{Key, Repair};
+use super::details::{Detail, Key, Repair};
 use super::pool::{Ended, Output};
-use super::text::{Encoding, Text};
+use super::text::{Encoding, Places, Text};
 use super::worker::{Kind, State, Trailer};
 use crate::diagnostic::{Diagnostic, Fix, Severity};
 use crate::engine::ToolFailure;
@@ -63,6 +64,9 @@ fn skipped(state: State, names: &[PathBuf]) -> Vec<String> {
             "{shown} is in a folder that project runs skip, so its findings are not shown"
         )],
         State::Missing => vec![format!("{shown} is checked once it is saved to disk")],
+        State::Unsaved => vec![format!(
+            "{shown} is checked by its linter, a separate program, once it is saved"
+        )],
         _ => Vec::new(),
     }
 }
@@ -84,7 +88,7 @@ fn said(stderr: &str, prefix: &str) -> Vec<String> {
 }
 
 impl Analysis {
-    fn broken(reason: impl Into<String>) -> Self {
+    pub(super) fn broken(reason: impl Into<String>) -> Self {
         Self {
             found: vec![unchecked(reason)],
             ..Self::default()
@@ -164,29 +168,49 @@ impl Analysis {
             }
         }
         let mut notes = said(stderr, "warning: ");
-        let skipped: Vec<String> = notes
-            .extract_if(.., |note| note.starts_with("skipped "))
-            .collect();
-        reasons.extend(skipped);
-        let mut recorded = trailer.recorded;
+        notes.retain(|note| trailer.unchecked.iter().all(|item| item.reason != *note));
         let mut found: Vec<Found> = reasons
             .into_iter()
-            .map(|reason| unchecked(format!("rasp could not {} this file: {reason}", verb(kind))))
+            .map(|reason| (reason, true))
+            .chain(
+                trailer
+                    .unchecked
+                    .into_iter()
+                    .map(|item| (item.reason, item.failed)),
+            )
+            .map(|(reason, failed)| {
+                let mut found =
+                    unchecked(format!("rasp could not {} this file: {reason}", verb(kind)));
+                if !failed {
+                    found.severity = DiagnosticSeverity::INFORMATION;
+                }
+                found
+            })
             .collect();
+        let mut recorded: HashMap<Key, VecDeque<Detail>> = HashMap::new();
+        for item in trailer.recorded {
+            recorded.entry(item.key).or_default().push_back(item.detail);
+        }
+        let page = Page {
+            text,
+            places: Places::new(text),
+        };
+        let mut last: Option<(String, bool)> = None;
         for diagnostic in document.diagnostics {
-            let key = Key::of(&diagnostic);
             let detail = recorded
-                .iter()
-                .position(|item| item.key == key)
-                .map_or_default(|at| recorded.swap_remove(at).detail);
-            found.push(locate(
-                diagnostic,
-                detail.range,
-                detail.repairs,
-                &document.root,
-                text,
-                names,
-            ));
+                .get_mut(&Key::of(&diagnostic))
+                .and_then(VecDeque::pop_front)
+                .unwrap_or_default();
+            let is_here = match &last {
+                Some((path, is_here)) if *path == diagnostic.path => *is_here,
+                _ => rasp_write::is_named(&document.root.join(&diagnostic.path), names),
+            };
+            last = Some((diagnostic.path.clone(), is_here));
+            found.push(if is_here {
+                page.locate(diagnostic, detail)
+            } else {
+                elsewhere(diagnostic)
+            });
         }
         Self {
             found,
@@ -228,78 +252,86 @@ fn shift(span: &Range<usize>, fix: &Fix) -> Option<Range<usize>> {
         .flatten()
 }
 
-fn locate(
-    diagnostic: Diagnostic,
-    range: Option<Range<usize>>,
-    repairs: Vec<Repair>,
-    root: &Path,
-    text: &Text,
-    names: &[PathBuf],
-) -> Found {
-    let severity = match diagnostic.severity {
+const fn severity(diagnostic: &Diagnostic) -> DiagnosticSeverity {
+    match diagnostic.severity {
         Severity::Error => DiagnosticSeverity::ERROR,
         Severity::Warn | Severity::Off => DiagnosticSeverity::WARNING,
-    };
-    let path = root.join(&diagnostic.path);
-    let is_here = names
-        .iter()
-        .any(|name| dunce::simplified(name) == dunce::simplified(&path));
-    if !is_here {
-        return Found {
-            span: 0..0,
-            severity,
-            message: format!(
-                "{}:{}:{}: {}",
-                diagnostic.path, diagnostic.line, diagnostic.column, diagnostic.message
-            ),
-            rule: diagnostic.rule,
-            repairs: Vec::new(),
-        };
     }
-    let is_notebook = path.extension().is_some_and(|ext| ext == "ipynb");
-    if is_notebook && diagnostic.rule.starts_with("ruff/") {
-        return Found {
-            span: 0..0,
+}
+
+fn elsewhere(diagnostic: Diagnostic) -> Found {
+    Found {
+        span: 0..0,
+        severity: severity(&diagnostic),
+        message: format!(
+            "{}:{}:{}: {}",
+            diagnostic.path, diagnostic.line, diagnostic.column, diagnostic.message
+        ),
+        rule: diagnostic.rule,
+        repairs: Vec::new(),
+    }
+}
+
+struct Page<'t> {
+    text: &'t Text,
+    places: Places<'t>,
+}
+
+impl Page<'_> {
+    fn fits(&self, start: usize, end: usize) -> bool {
+        let body = self.text.body();
+        start <= end && body.is_char_boundary(start) && body.is_char_boundary(end)
+    }
+
+    fn locate(&self, diagnostic: Diagnostic, detail: Detail) -> Found {
+        let severity = severity(&diagnostic);
+        let is_notebook = std::path::Path::new(&diagnostic.path)
+            .extension()
+            .is_some_and(|ext| ext == "ipynb");
+        if is_notebook && diagnostic.rule.starts_with("ruff/") {
+            return Found {
+                span: 0..0,
+                severity,
+                rule: diagnostic.rule,
+                message: diagnostic.message,
+                repairs: Vec::new(),
+            };
+        }
+        let base = self.text.base();
+        let span = detail
+            .range
+            .filter(|range| self.fits(range.start, range.end))
+            .map_or_else(
+                || {
+                    let places = &self.places;
+                    let start = places.offset(diagnostic.line, diagnostic.column);
+                    let end = places.offset(diagnostic.end_line, diagnostic.end_column);
+                    start..end.max(start)
+                },
+                |range| range.start + base..range.end + base,
+            );
+        let repairs = detail
+            .repairs
+            .into_iter()
+            .filter(|repair| {
+                let edits = &repair.edits;
+                !edits.is_empty() && edits.iter().all(|edit| self.fits(edit.start, edit.end))
+            })
+            .map(|mut repair| {
+                for edit in &mut repair.edits {
+                    edit.start += base;
+                    edit.end += base;
+                }
+                repair
+            })
+            .collect();
+        Found {
+            span,
             severity,
             rule: diagnostic.rule,
             message: diagnostic.message,
-            repairs: Vec::new(),
-        };
-    }
-    let base = text.base();
-    let fits = |start: usize, end: usize| {
-        let body = text.body();
-        start <= end && body.is_char_boundary(start) && body.is_char_boundary(end)
-    };
-    let span = range
-        .filter(|range| fits(range.start, range.end))
-        .map_or_else(
-            || {
-                let start = text.engine_offset(diagnostic.line, diagnostic.column);
-                let end = text.engine_offset(diagnostic.end_line, diagnostic.end_column);
-                start..end.max(start)
-            },
-            |range| range.start + base..range.end + base,
-        );
-    let repairs = repairs
-        .into_iter()
-        .filter(|repair| {
-            !repair.edits.is_empty() && repair.edits.iter().all(|edit| fits(edit.start, edit.end))
-        })
-        .map(|mut repair| {
-            for edit in &mut repair.edits {
-                edit.start += base;
-                edit.end += base;
-            }
-            repair
-        })
-        .collect();
-    Found {
-        span,
-        severity,
-        rule: diagnostic.rule,
-        message: diagnostic.message,
-        repairs,
+            repairs,
+        }
     }
 }
 

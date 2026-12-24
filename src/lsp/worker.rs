@@ -5,7 +5,7 @@ use std::process::ExitCode;
 use anyhow::{Context as _, Result};
 use serde::{Deserialize, Serialize};
 
-use super::details::{self, Recorded};
+use super::details::{self, Recorded, Unchecked};
 
 #[derive(
     Debug,
@@ -59,6 +59,7 @@ pub(crate) struct Trailer {
     pub(crate) state: State,
     pub(crate) refused: Option<String>,
     pub(crate) recorded: Vec<Recorded>,
+    pub(crate) unchecked: Vec<Unchecked>,
     pub(crate) text: Option<String>,
 }
 
@@ -91,10 +92,8 @@ fn state(kind: Kind, job: &Job) -> State {
     let external = kind == Kind::Lint && is_external(&job.file);
     match job.source {
         Source::Buffer if external && job.fix.is_empty() => State::External,
-        Source::Buffer => State::Done,
         Source::Disk if !external => State::NotExternal,
-        Source::Disk if is_saved(job) => State::Done,
-        Source::Disk => State::Unsaved,
+        Source::Buffer | Source::Disk => State::Done,
     }
 }
 
@@ -102,11 +101,33 @@ fn is_external(file: &Path) -> bool {
     crate::tools::linter(file).is_some_and(|linter| !linter.runs_in_process())
 }
 
-fn is_saved(job: &Job) -> bool {
-    std::fs::read(&job.file).is_ok_and(|saved| {
-        let mark: &[u8] = "\u{feff}".as_bytes();
-        saved.strip_prefix(mark).unwrap_or(&saved) == job.text.as_bytes()
-    })
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Saved {
+    Same,
+    Alike,
+    Differs,
+    Foreign,
+}
+
+fn compare(saved: &[u8], text: &str) -> Saved {
+    let mark: &[u8] = "\u{feff}".as_bytes();
+    let saved = saved.strip_prefix(mark).unwrap_or(saved);
+    if saved == text.as_bytes() {
+        return Saved::Same;
+    }
+    let alike = |saved: &str| {
+        let ends = ['\r', '\n'];
+        saved
+            .trim_end_matches(ends)
+            .lines()
+            .eq(text.trim_end_matches(ends).lines())
+    };
+    match std::str::from_utf8(saved) {
+        Ok(saved) if alike(saved) => Saved::Alike,
+        Ok(_) => Saved::Differs,
+        Err(_) if alike(&saved.iter().copied().map(char::from).collect::<String>()) => Saved::Alike,
+        Err(_) => Saved::Foreign,
+    }
 }
 
 fn perform(kind: Kind, job: Job) -> Trailer {
@@ -117,16 +138,45 @@ fn perform(kind: Kind, job: Job) -> Trailer {
             ..Trailer::default()
         };
     }
-    if job.source == Source::Buffer {
-        let real = dunce::canonicalize(&job.file).unwrap_or_else(|_| job.file.clone());
-        rasp_write::hold(vec![job.file.clone(), real], job.text.into_bytes());
+    let saved = match job.source {
+        Source::Buffer => {
+            rasp_write::hold(rasp_write::names_of(&job.file), job.text.into_bytes());
+            Saved::Same
+        }
+        Source::Disk => {
+            std::fs::read(&job.file).map_or(Saved::Differs, |saved| compare(&saved, &job.text))
+        }
+    };
+    match saved {
+        Saved::Same | Saved::Alike => {}
+        Saved::Differs => {
+            return Trailer {
+                state: State::Unsaved,
+                ..Trailer::default()
+            };
+        }
+        Saved::Foreign => {
+            return Trailer {
+                refused: Some(
+                    "the file on disk is not valid UTF-8 and is not the text in the editor"
+                        .to_owned(),
+                ),
+                ..Trailer::default()
+            };
+        }
     }
     if job.fix.is_empty() {
         details::want();
         let refused = command(kind, &job.file, false);
+        let recorded = details::take();
         return Trailer {
             refused,
-            recorded: details::take(),
+            recorded: if saved == Saved::Alike {
+                Vec::new()
+            } else {
+                recorded
+            },
+            unchecked: details::take_unchecked(),
             ..Trailer::default()
         };
     }
@@ -169,4 +219,21 @@ fn is_outside(folder: &Path, file: &Path) -> bool {
         .find(|dir| dir.join(".git").exists())
         .unwrap_or(folder);
     crate::engine::may_be_ignored(top, file, vendored)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Saved, compare};
+
+    #[test]
+    fn a_saved_file_is_known_by_its_lines() {
+        assert_eq!(compare(b"a\nb\n", "a\nb\n"), Saved::Same);
+        assert_eq!(compare(b"\xef\xbb\xbfa\n", "a\n"), Saved::Same);
+        assert_eq!(compare(b"a\r\nb\r\n", "a\nb\n"), Saved::Alike);
+        assert_eq!(compare(b"a\nb", "a\nb\n"), Saved::Alike);
+        assert_eq!(compare(b"caf\xe9\n", "caf\u{e9}\n"), Saved::Alike);
+        assert_eq!(compare(b"caf\xe9\n", "coffee\n"), Saved::Foreign);
+        assert_eq!(compare(b"a\nb\n", "a\nc\n"), Saved::Differs);
+        assert_eq!(compare(b"a\nb\n", "a\n\nb\n"), Saved::Differs);
+    }
 }

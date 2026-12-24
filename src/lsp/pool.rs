@@ -1,9 +1,11 @@
 use std::collections::{BTreeMap, VecDeque};
+use std::ffi::OsString;
+use std::fmt;
 use std::io::{Read, Write as _};
 use std::path::PathBuf;
 use std::process::Stdio;
 use std::thread::{self, JoinHandle};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use crossbeam_channel::{Receiver, Sender, TryRecvError, after, bounded, never, select, unbounded};
 
@@ -13,6 +15,8 @@ use crate::process_tree::ProcessTree;
 const LIMIT: Duration = Duration::from_secs(30);
 const EXTERNAL_LIMIT: Duration = Duration::from_mins(5);
 const CLOSING: Duration = Duration::from_secs(3);
+const GLANCE: Duration = Duration::from_millis(500);
+const LAST_WORDS: Duration = Duration::from_secs(1);
 const MOST_EXTERNAL: usize = 2;
 const REFILL_AFTER: Duration = Duration::from_millis(40);
 
@@ -37,26 +41,33 @@ pub(super) enum Ended {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) enum Work {
     Worker(Kind),
-    Format(PathBuf, Vec<String>),
+    Format(PathBuf, Vec<OsString>),
 }
 
-#[derive(Debug)]
-struct Order<T> {
+type Digest<R> = Box<dyn FnOnce(Ended) -> R + Send>;
+
+struct Order<R> {
     work: Work,
     input: Vec<u8>,
     external: bool,
-    token: T,
+    urgent: bool,
+    digest: Digest<R>,
     cancelled: Receiver<()>,
 }
 
-#[derive(Debug)]
-pub(super) struct Pool<T> {
-    orders: Sender<Order<T>>,
+pub(super) struct Pool<R> {
+    orders: Sender<Order<R>>,
     attendant: JoinHandle<()>,
 }
 
-impl<T: Send + 'static> Pool<T> {
-    pub(super) fn new(done: Sender<(T, Ended)>) -> Self {
+impl<R> fmt::Debug for Pool<R> {
+    fn fmt(&self, out: &mut fmt::Formatter<'_>) -> fmt::Result {
+        out.debug_struct("Pool").finish_non_exhaustive()
+    }
+}
+
+impl<R: Send + 'static> Pool<R> {
+    pub(super) fn new(done: Sender<R>) -> Self {
         let (orders, waiting) = unbounded();
         Self {
             orders,
@@ -69,42 +80,49 @@ impl<T: Send + 'static> Pool<T> {
         drop(self.attendant.join());
     }
 
-    pub(super) fn analyze(&self, kind: Kind, job: &Job, token: T) -> Cancel {
-        self.order(
-            Work::Worker(kind),
-            serde_json::to_vec(job).unwrap_or_default(),
-            job.source == Source::Disk,
-            token,
-        )
+    pub(super) fn analyze(
+        &self,
+        kind: Kind,
+        job: &Job,
+        urgent: bool,
+        digest: impl FnOnce(Ended) -> R + Send + 'static,
+    ) -> Cancel {
+        let (cancel, cancelled) = bounded(0);
+        drop(self.orders.send(Order {
+            work: Work::Worker(kind),
+            input: serde_json::to_vec(job).unwrap_or_default(),
+            external: job.source == Source::Disk,
+            urgent,
+            digest: Box::new(digest),
+            cancelled,
+        }));
+        Cancel(cancel)
     }
 
     pub(super) fn format(
         &self,
         folder: PathBuf,
-        args: Vec<String>,
+        args: Vec<OsString>,
         text: String,
-        token: T,
+        digest: impl FnOnce(Ended) -> R + Send + 'static,
     ) -> Cancel {
-        self.order(Work::Format(folder, args), text.into_bytes(), false, token)
-    }
-
-    fn order(&self, work: Work, input: Vec<u8>, external: bool, token: T) -> Cancel {
         let (cancel, cancelled) = bounded(0);
         drop(self.orders.send(Order {
-            work,
-            input,
-            external,
-            token,
+            work: Work::Format(folder, args),
+            input: text.into_bytes(),
+            external: false,
+            urgent: true,
+            digest: Box::new(digest),
             cancelled,
         }));
         Cancel(cancel)
     }
 }
 
-struct Desk<T> {
-    done: Sender<(T, Ended)>,
+struct Desk<R> {
+    done: Sender<R>,
     freed: Sender<bool>,
-    queue: VecDeque<Order<T>>,
+    queue: VecDeque<Order<R>>,
     spares: BTreeMap<Kind, ProcessTree>,
     running: usize,
     running_external: usize,
@@ -113,7 +131,7 @@ struct Desk<T> {
 
 const KINDS: [Kind; 3] = [Kind::Check, Kind::Lint, Kind::Spell];
 
-fn attend<T: Send + 'static>(orders: &Receiver<Order<T>>, done: Sender<(T, Ended)>) {
+fn attend<R: Send + 'static>(orders: &Receiver<Order<R>>, done: Sender<R>) {
     let (freed, returned) = unbounded();
     let mut desk = Desk {
         done,
@@ -126,14 +144,14 @@ fn attend<T: Send + 'static>(orders: &Receiver<Order<T>>, done: Sender<(T, Ended
             .map_or(KINDS.len(), |cores| cores.get().max(KINDS.len())),
     };
     loop {
-        let refill = if desk.running == 0 && desk.missing().is_some() {
+        let refill = if desk.running == desk.running_external && desk.missing().is_some() {
             after(REFILL_AFTER)
         } else {
             never()
         };
         select! {
             recv(orders) -> order => match order {
-                Ok(order) if matches!(order.work, Work::Format(..)) => desk.queue.push_front(order),
+                Ok(order) if order.urgent => desk.queue.push_front(order),
                 Ok(order) => desk.queue.push_back(order),
                 Err(_) => break,
             },
@@ -157,7 +175,7 @@ fn attend<T: Send + 'static>(orders: &Receiver<Order<T>>, done: Sender<(T, Ended
     }
 }
 
-impl<T: Send + 'static> Desk<T> {
+impl<R: Send + 'static> Desk<R> {
     fn missing(&self) -> Option<Kind> {
         KINDS
             .into_iter()
@@ -186,10 +204,10 @@ impl<T: Send + 'static> Desk<T> {
         }
     }
 
-    fn take(&mut self, order: Order<T>) {
+    fn take(&mut self, order: Order<R>) {
         let gone = order.cancelled.try_recv();
         if gone.is_err_and(|error| error == TryRecvError::Disconnected) {
-            drop(self.done.send((order.token, Ended::Cancelled)));
+            drop(self.done.send((order.digest)(Ended::Cancelled)));
             return;
         }
         let spare = match &order.work {
@@ -206,7 +224,7 @@ impl<T: Send + 'static> Desk<T> {
                 |error| Ended::Failed(format!("cannot start rasp: {error}")),
                 |child| follow(child, order.input, order.external, &order.cancelled),
             );
-            drop(done.send((order.token, ended)));
+            drop(done.send((order.digest)(ended)));
             _ = freed.send(order.external);
         }));
     }
@@ -267,26 +285,33 @@ fn follow(
     }));
     let limit = after(if external { EXTERNAL_LIMIT } else { LIMIT });
     let stopped = |mut child: ProcessTree| {
-        if external {
-            drop(crate::child::end(&mut child));
-        }
+        drop(crate::child::end(&mut child));
         child.kill();
     };
-    let stdout = select! {
-        recv(stdout) -> bytes => bytes.unwrap_or_default(),
-        recv(cancelled) -> _ => {
-            stopped(child);
-            return Ended::Cancelled;
-        }
-        recv(limit) -> _ => {
-            stopped(child);
-            return Ended::TimedOut;
+    let mut leaving: Option<Instant> = None;
+    let stdout = loop {
+        select! {
+            recv(stdout) -> bytes => break bytes.unwrap_or_default(),
+            recv(cancelled) -> _ => {
+                stopped(child);
+                return Ended::Cancelled;
+            }
+            recv(limit) -> _ => {
+                stopped(child);
+                return Ended::TimedOut;
+            }
+            recv(after(GLANCE)) -> _ => match leaving {
+                Some(since) if since.elapsed() > LAST_WORDS => child.kill(),
+                None if matches!(child.try_wait(), Ok(Some(_))) => leaving = Some(Instant::now()),
+                _ => {}
+            },
         }
     };
     match child.wait() {
         Ok(status) => Ended::Finished(Output {
             stdout,
-            stderr: String::from_utf8_lossy(&stderr.recv().unwrap_or_default()).into_owned(),
+            stderr: String::from_utf8_lossy(&stderr.recv_timeout(LAST_WORDS).unwrap_or_default())
+                .into_owned(),
             code: status.code(),
         }),
         Err(error) => Ended::Failed(error.to_string()),

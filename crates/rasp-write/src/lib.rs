@@ -1,6 +1,6 @@
 mod held;
 
-pub use held::{held, hold, is_holding, read, read_to_string};
+pub use held::{held, hold, is_held, is_holding, is_named, names_of, read, read_to_string};
 
 use std::fs::{File, Metadata, OpenOptions};
 use std::io::{self, ErrorKind, Write as _};

@@ -466,7 +466,7 @@ pub(crate) fn linter(path: &Path) -> Option<Linter> {
     }
     let name = path.file_name()?.to_str()?;
     if docker::may_be_image(name)
-        && std::fs::read_to_string(path).is_ok_and(|text| docker::is_image(path, &text))
+        && rasp_write::read_to_string(path).is_ok_and(|text| docker::is_image(path, &text))
     {
         return Some(Linter::Hadolint);
     }
@@ -912,12 +912,16 @@ fn missing_runtimes(files: &[PathBuf]) -> Vec<String> {
         .into_iter()
         .map(|(name, (needed, languages))| {
             let languages: Vec<&str> = languages.into_iter().collect();
-            format!(
+            let note = format!(
                 "{name} is not installed, so {} files {}; {}",
                 languages.join(" and "),
                 needed.fallback.unwrap_or("were not linted"),
                 needed.install
-            )
+            );
+            if needed.fallback.is_none() {
+                crate::lsp::details::unchecked(note.clone(), false);
+            }
+            note
         })
         .collect()
 }

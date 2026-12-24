@@ -15,6 +15,24 @@ impl Held {
 
 static HELD: OnceLock<Held> = OnceLock::new();
 
+pub fn names_of(path: &Path) -> Vec<PathBuf> {
+    let real = std::fs::canonicalize(path).ok();
+    let beside = path
+        .parent()
+        .and_then(|folder| std::fs::canonicalize(folder).ok())
+        .zip(path.file_name())
+        .map(|(folder, name)| folder.join(name));
+    std::iter::once(path.to_path_buf())
+        .chain(real)
+        .chain(beside)
+        .collect()
+}
+
+pub fn is_named(path: &Path, names: &[PathBuf]) -> bool {
+    let known = |path: &Path| names.iter().any(|name| plain(name) == plain(path));
+    known(path) || std::fs::canonicalize(path).is_ok_and(|real| known(&real))
+}
+
 fn plain(path: &Path) -> &Path {
     if !cfg!(windows) {
         return path;
@@ -26,8 +44,7 @@ fn plain(path: &Path) -> &Path {
 }
 
 fn find(path: &Path) -> Option<&'static Held> {
-    HELD.get()
-        .filter(|held| held.names.iter().any(|name| plain(name) == plain(path)))
+    HELD.get().filter(|held| is_named(path, &held.names))
 }
 
 pub fn hold(names: Vec<PathBuf>, contents: Vec<u8>) {
@@ -39,6 +56,10 @@ pub fn hold(names: Vec<PathBuf>, contents: Vec<u8>) {
 
 pub fn is_holding() -> bool {
     HELD.get().is_some()
+}
+
+pub fn is_held(path: &Path) -> bool {
+    find(path).is_some()
 }
 
 pub fn held(path: &Path) -> Option<Vec<u8>> {

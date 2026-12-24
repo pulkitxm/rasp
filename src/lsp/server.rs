@@ -1,6 +1,8 @@
 use std::collections::{BTreeMap, BTreeSet};
+use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
+use std::sync::OnceLock;
 use std::thread;
 use std::time::Instant;
 
@@ -9,7 +11,7 @@ use crossbeam_channel::{Sender, after, never, select, unbounded};
 use lsp_server::{Connection, ErrorCode, Message, Notification, Request, RequestId, Response};
 use lsp_types::{
     CancelParams, ClientCapabilities, CodeAction, CodeActionOptions, CodeActionOrCommand,
-    CodeActionParams, CodeActionProviderCapability, DidChangeTextDocumentParams,
+    CodeActionProviderCapability, DidChangeTextDocumentParams, DidChangeWatchedFilesParams,
     DidChangeWatchedFilesRegistrationOptions, DidChangeWorkspaceFoldersParams,
     DidCloseTextDocumentParams, DidOpenTextDocumentParams, DidSaveTextDocumentParams,
     DocumentFormattingParams, DocumentRangeFormattingParams, FileSystemWatcher, GlobPattern,
@@ -23,12 +25,12 @@ use serde::Serialize;
 use serde::de::DeserializeOwned;
 use serde_json::Value;
 
-use super::actions::{self, FIX_ALL, FIX_SPELLING, Shape, Target};
+use super::actions::{self, FIX_ALL, FIX_SPELLING, Shape, Target, Wish};
 use super::analysis::{self, Analysis};
-use super::document::{self, Document, Run, Slot};
+use super::document::{Document, Run, Slot};
 use super::pool::{Cancel, Ended, Pool};
 use super::text::{Encoding, Text};
-use super::worker::{Job, Kind, Source, State};
+use super::worker::{Kind, Source, State};
 use crate::diagnostic::Fix;
 
 const CONFIG_FILES: &[&str] = &[
@@ -36,17 +38,24 @@ const CONFIG_FILES: &[&str] = &[
     "**/{pyproject.toml,ruff.toml,.ruff.toml,setup.cfg,tox.ini}",
     "**/{.oxlintrc.json,.oxlintrc.jsonc,oxlint.config.ts,tsconfig.json,jsconfig.json,package.json}",
     "**/{.prettierrc,.prettierrc.*,prettier.config.*,.prettierignore,biome.json,biome.jsonc,.oxfmtrc.json,.oxfmtrc.jsonc}",
-    "**/{typos.toml,_typos.toml,.typos.toml,Cargo.toml,go.mod}",
-    "**/{.sqlfluff,.sqlfluffignore,.sqruff,.shellcheckrc,shellcheckrc,.hadolint.yaml,.hadolint.yml}",
-    "**/{.swiftlint.yml,.rubocop.yml,.clang-tidy,.clang-format,analysis_options.yaml,buf.yaml,mago.toml,.tflint.hcl}",
+    "**/{typos.toml,_typos.toml,.typos.toml,Cargo.toml,clippy.toml,.clippy.toml,rustfmt.toml,.rustfmt.toml,go.mod}",
+    "**/{.sqlfluff,.sqlfluffignore,.sqruff,.shellcheckrc,shellcheckrc,.hadolint.yaml,.hadolint.yml,hadolint.yaml,hadolint.yml}",
+    "**/{.swiftlint.yml,.swift-format,.swiftformat,.rubocop.yml,.rubocop_todo.yml,.clang-tidy,.clang-format,.clangd,compile_commands.json}",
+    "**/{analysis_options.yaml,pubspec.yaml,buf.yaml,buf.work.yaml,.tflint.hcl,lychee.toml,actionlint.yaml,actionlint.yml}",
+    "**/{mago.*,mago.dist.*,checkstyle.xml,google_checks.xml,sun_checks.xml,pmd.xml,pmd-ruleset.xml}",
 ];
 
 const REFUSED: i32 = -32803;
 
-#[derive(Debug, Clone)]
-enum Token {
-    Analysis { uri: Url, slot: Slot, run: u64 },
-    Request(RequestId),
+#[derive(Debug)]
+enum Event {
+    Analyzed {
+        uri: Url,
+        slot: Slot,
+        run: u64,
+        analysis: Box<Analysis>,
+    },
+    Answered(RequestId, Ended),
 }
 
 #[derive(Debug)]
@@ -87,12 +96,13 @@ impl Refusal {
     }
 }
 
+type Digest = Box<dyn FnOnce(Ended) -> Event + Send>;
 type Answer = Result<Option<Value>, Refusal>;
 
 #[derive(Debug)]
 struct Server {
     out: Sender<Message>,
-    pool: Pool<Token>,
+    pool: Pool<Event>,
     shape: Shape,
     resolves: bool,
     folders: Vec<PathBuf>,
@@ -171,7 +181,7 @@ pub(super) fn serve() -> Result<ExitCode> {
                 Ok(message) => server.receive(message),
             },
             recv(finished) -> result => match result {
-                Ok((token, ended)) => server.finish(token, ended),
+                Ok(event) => server.finish(event),
                 Err(_) => break,
             },
             recv(timer) -> _ => {}
@@ -269,7 +279,7 @@ fn folders(params: &InitializeParams) -> Vec<PathBuf> {
         .workspace_folders
         .iter()
         .flatten()
-        .filter_map(|folder| folder.uri.to_file_path().ok())
+        .filter_map(|folder| file_path(&folder.uri))
         .collect();
     if !named.is_empty() {
         return named;
@@ -277,7 +287,7 @@ fn folders(params: &InitializeParams) -> Vec<PathBuf> {
     params
         .root_uri
         .as_ref()
-        .and_then(|uri| uri.to_file_path().ok())
+        .and_then(file_path)
         .into_iter()
         .collect()
 }
@@ -312,14 +322,19 @@ fn stand_in(language: &str) -> &str {
     }
 }
 
+fn file_path(uri: &Url) -> Option<PathBuf> {
+    (uri.scheme() == "file")
+        .then(|| uri.to_file_path().ok())
+        .flatten()
+}
+
 fn is_config(path: &Path) -> bool {
-    let globs = crate::config::globset(
-        &CONFIG_FILES
-            .iter()
-            .map(|glob| (*glob).to_owned())
-            .collect::<Vec<_>>(),
-    );
-    globs.is_ok_and(|globs| globs.is_match(path))
+    static GLOBS: OnceLock<Option<globset::GlobSet>> = OnceLock::new();
+    let globs = GLOBS.get_or_init(|| {
+        let globs: Vec<String> = CONFIG_FILES.iter().map(|glob| (*glob).to_owned()).collect();
+        crate::config::globset(&globs).ok()
+    });
+    globs.as_ref().is_some_and(|globs| globs.is_match(path))
 }
 
 impl Server {
@@ -328,6 +343,21 @@ impl Server {
         drop(self.asks);
         drop(self.out);
         self.pool.close();
+    }
+
+    fn abandon(&mut self) {
+        let asked = std::mem::take(&mut self.asks).into_values();
+        let waiting = std::mem::take(&mut self.documents)
+            .into_values()
+            .flat_map(|document| document.waiting);
+        let left: Vec<RequestId> = asked
+            .map(|(id, _)| id)
+            .chain(waiting.map(|(id, _)| id))
+            .collect();
+        for id in left {
+            let refusal = Refusal::new(ErrorCode::RequestCanceled, "the server is shutting down");
+            self.respond(id, Err(refusal));
+        }
     }
 
     fn send(&self, message: impl Into<Message>) {
@@ -376,10 +406,7 @@ impl Server {
     }
 
     fn next_due(&self) -> Option<Instant> {
-        self.documents
-            .values()
-            .filter_map(|document| document.due)
-            .min()
+        self.documents.values().filter_map(Document::next).min()
     }
 
     fn receive(&mut self, message: Message) {
@@ -416,8 +443,7 @@ impl Server {
         match method.as_str() {
             "shutdown" => {
                 self.is_down = true;
-                self.documents.clear();
-                self.asks.clear();
+                self.abandon();
                 Ok(Some(Value::Null))
             }
             "textDocument/formatting" => {
@@ -429,7 +455,7 @@ impl Server {
                 self.format(id, &params.text_document.uri, Some(params.range))
             }
             "textDocument/codeAction" => {
-                let params: CodeActionParams = read(params)?;
+                let params: Wish = read(params)?;
                 self.actions(id, params)
             }
             "codeAction/resolve" => {
@@ -450,9 +476,8 @@ impl Server {
             "textDocument/didChange" => self.change(read(params)?),
             "textDocument/didSave" => self.saved(&read(params)?),
             "textDocument/didClose" => self.close(&read(params)?),
-            "workspace/didChangeWatchedFiles" | "workspace/didChangeConfiguration" => {
-                self.refresh();
-            }
+            "workspace/didChangeConfiguration" => self.refresh(),
+            "workspace/didChangeWatchedFiles" => self.moved(&read(params)?),
             "workspace/didChangeWorkspaceFolders" => self.refold(read(params)?),
             "$/cancelRequest" => self.cancel(read(params)?),
             _ => {}
@@ -463,7 +488,7 @@ impl Server {
     fn open(&mut self, params: DidOpenTextDocumentParams) {
         let item = params.text_document;
         let generation = self.next();
-        let on_disk = item.uri.to_file_path().ok();
+        let on_disk = file_path(&item.uri);
         let is_file = on_disk.is_some();
         let path = on_disk.unwrap_or_else(|| {
             let folder = self.folders.first().cloned();
@@ -474,13 +499,14 @@ impl Server {
         });
         let document = Document {
             folder: self.folder_of(&path),
-            names: document::names(&path),
             path,
             is_file,
             version: item.version,
             generation,
             text: Text::new(item.text),
             due: is_file.then(Instant::now),
+            outdated: None,
+            saved: None,
             runs: BTreeMap::new(),
             results: BTreeMap::new(),
             tried_disk: None,
@@ -514,11 +540,39 @@ impl Server {
             .map(|change| document.text.apply(change, encoding))
             .collect();
         document.changed(params.text_document.version, &edits, generation);
+        let uri = &params.text_document.uri;
+        let late: Vec<RequestId> = self
+            .asks
+            .extract_if(.., |_, (_, ask)| ask.uri == *uri)
+            .map(|(_, (id, _))| id)
+            .collect();
+        for id in late {
+            self.respond(id, Err(Refusal::changed()));
+        }
+    }
+
+    fn moved(&mut self, params: &DidChangeWatchedFilesParams) {
+        let matters = params
+            .changes
+            .iter()
+            .filter_map(|change| file_path(&change.uri))
+            .any(|path| is_config(&path) && !self.is_skipped(&path));
+        if matters {
+            self.refresh();
+        }
+    }
+
+    fn is_skipped(&self, path: &Path) -> bool {
+        let inside = path.strip_prefix(self.folder_of(path)).unwrap_or(path);
+        inside.components().any(|part| {
+            let name = part.as_os_str().to_str();
+            name.is_some_and(|name| crate::engine::DEFAULT_EXCLUDES.contains(&name))
+        })
     }
 
     fn saved(&mut self, params: &DidSaveTextDocumentParams) {
         let uri = &params.text_document.uri;
-        let is_config = uri.to_file_path().is_ok_and(|path| is_config(&path));
+        let is_config = file_path(uri).is_some_and(|path| is_config(&path));
         if is_config {
             self.refresh();
         } else if let Some(document) = self.documents.get_mut(uri) {
@@ -550,7 +604,7 @@ impl Server {
         let paths = |folders: Vec<lsp_types::WorkspaceFolder>| -> Vec<PathBuf> {
             folders
                 .into_iter()
-                .filter_map(|folder| folder.uri.to_file_path().ok())
+                .filter_map(|folder| file_path(&folder.uri))
                 .collect()
         };
         let removed = paths(params.event.removed);
@@ -598,21 +652,22 @@ impl Server {
         let due: Vec<Url> = self
             .documents
             .iter()
-            .filter(|(_, document)| document.due.is_some_and(|due| due <= now))
+            .filter(|(_, document)| document.next().is_some_and(|due| due <= now))
             .map(|(uri, _)| uri.clone())
             .collect();
         for uri in due {
-            if let Some(document) = self.documents.get_mut(&uri) {
-                document.due = None;
-                document.started = now;
-            }
+            let Some(document) = self.documents.get_mut(&uri) else {
+                continue;
+            };
+            let is_typed = document.due.is_some();
+            document.begin(now);
             for kind in [Kind::Check, Kind::Lint, Kind::Spell] {
-                self.start(&uri, Slot::Buffer(kind));
+                self.start(&uri, Slot::Buffer(kind), is_typed);
             }
         }
     }
 
-    fn start(&mut self, uri: &Url, slot: Slot) {
+    fn start(&mut self, uri: &Url, slot: Slot, urgent: bool) {
         let id = self.next();
         let Some(document) = self.documents.get_mut(uri) else {
             return;
@@ -621,23 +676,24 @@ impl Server {
             Slot::Buffer(kind) => (kind, Source::Buffer),
             Slot::Disk => (Kind::Lint, Source::Disk),
         };
-        let job = Job {
-            folder: document.folder.clone(),
-            file: document.path.clone(),
-            text: document.text.body().to_owned(),
-            source,
-            fix: Vec::new(),
-        };
-        let token = Token::Analysis {
-            uri: uri.clone(),
-            slot,
-            run: id,
+        let text = document.text.clone();
+        let path = document.path.clone();
+        let of = uri.clone();
+        let digest = move |ended: Ended| {
+            let names = rasp_write::names_of(&path);
+            Event::Analyzed {
+                uri: of,
+                slot,
+                run: id,
+                analysis: Box::new(Analysis::read(kind, &ended, &text, &names)),
+            }
         };
         let run = Run {
             id,
-            text: document.text.clone(),
             edits: Vec::new(),
-            cancel: self.pool.analyze(kind, &job, token),
+            cancel: self
+                .pool
+                .analyze(kind, &document.job(source), urgent, digest),
         };
         if slot == Slot::Disk {
             document.tried_disk = Some(document.generation);
@@ -645,10 +701,15 @@ impl Server {
         drop(document.runs.insert(slot, run));
     }
 
-    fn finish(&mut self, token: Token, ended: Ended) {
-        match token {
-            Token::Analysis { uri, slot, run } => self.analyzed(&uri, slot, run, &ended),
-            Token::Request(id) => {
+    fn finish(&mut self, event: Event) {
+        match event {
+            Event::Analyzed {
+                uri,
+                slot,
+                run,
+                analysis,
+            } => self.analyzed(&uri, slot, run, *analysis),
+            Event::Answered(id, ended) => {
                 if let Some((id, ask)) = self.asks.remove(&id.to_string()) {
                     let answer = self.complete(ask, ended);
                     self.respond(id, answer);
@@ -657,7 +718,7 @@ impl Server {
         }
     }
 
-    fn analyzed(&mut self, uri: &Url, slot: Slot, run: u64, ended: &Ended) {
+    fn analyzed(&mut self, uri: &Url, slot: Slot, run: u64, mut analysis: Analysis) {
         let Some(document) = self.documents.get_mut(uri) else {
             return;
         };
@@ -671,11 +732,14 @@ impl Server {
         let Some(run) = document.runs.remove(&slot) else {
             return;
         };
-        let kind = match slot {
-            Slot::Buffer(kind) => kind,
-            Slot::Disk => Kind::Lint,
-        };
-        let mut analysis = Analysis::read(kind, ended, &run.text, &document.names);
+        if analysis.state == State::Missing && document.path.is_file() {
+            document.refresh();
+        }
+        if analysis.state == State::Unsaved && document.is_as_saved() {
+            analysis = Analysis::broken(
+                "rasp could not lint this file: the file on disk is not the text in the editor",
+            );
+        }
         for edit in &run.edits {
             analysis.follow(edit);
         }
@@ -737,7 +801,7 @@ impl Server {
         }
         let waiting = std::mem::take(&mut document.waiting);
         if document.wants_disk_run() {
-            self.start(uri, Slot::Disk);
+            self.start(uri, Slot::Disk, false);
         }
         for (id, params) in waiting {
             let answer = self.actions(id.clone(), params);
@@ -745,7 +809,7 @@ impl Server {
         }
     }
 
-    fn actions(&mut self, id: RequestId, params: CodeActionParams) -> Answer {
+    fn actions(&mut self, id: RequestId, params: Wish) -> Answer {
         let uri = params.text_document.uri.clone();
         let Some(document) = self.documents.get_mut(&uri) else {
             return Ok(Some(Value::Null));
@@ -767,7 +831,7 @@ impl Server {
                 uri,
                 generation,
                 Asked::Actions(actions),
-                |pool, token| pool.analyze(Kind::Lint, &job, token),
+                |pool, digest| pool.analyze(Kind::Lint, &job, true, digest),
             );
             return Ok(None);
         }
@@ -785,9 +849,11 @@ impl Server {
         uri: Url,
         generation: u64,
         asked: Asked,
-        start: impl FnOnce(&Pool<Token>, Token) -> Cancel,
+        start: impl FnOnce(&Pool<Event>, Digest) -> Cancel,
     ) {
-        let cancel = start(&self.pool, Token::Request(id.clone()));
+        let asked_by = id.clone();
+        let digest = Box::new(move |ended| Event::Answered(asked_by, ended));
+        let cancel = start(&self.pool, digest);
         let ask = Ask {
             asked,
             uri,
@@ -813,7 +879,7 @@ impl Server {
             target.uri,
             target.generation,
             Asked::Resolve(Box::new(action)),
-            |pool, token| pool.analyze(Kind::Lint, &job, token),
+            |pool, digest| pool.analyze(Kind::Lint, &job, true, digest),
         );
         Ok(None)
     }
@@ -824,14 +890,8 @@ impl Server {
             .get(uri)
             .ok_or_else(|| Refusal::new(ErrorCode::InvalidParams, format!("{uri} is not open")))?;
         let mut args = vec![
-            "--stdin-filepath".to_owned(),
-            document
-                .path
-                .to_str()
-                .ok_or_else(|| {
-                    Refusal::new(ErrorCode::InvalidParams, "the path is not valid UTF-8")
-                })?
-                .to_owned(),
+            OsString::from("--stdin-filepath"),
+            document.path.clone().into_os_string(),
         ];
         if let Some(range) = range {
             let span = document.text.span(range, self.shape.encoding);
@@ -840,14 +900,18 @@ impl Server {
             } else {
                 span.end
             };
-            args.push(document.text.whole_lines(span.start, last));
+            args.push(document.text.whole_lines(span.start, last).into());
         }
         let folder = document.folder.clone();
         let text = document.text.body().to_owned();
         let generation = document.generation;
-        self.ask(id, uri.clone(), generation, Asked::Format, |pool, token| {
-            pool.format(folder, args, text, token)
-        });
+        self.ask(
+            id,
+            uri.clone(),
+            generation,
+            Asked::Format,
+            |pool, digest| pool.format(folder, args, text, digest),
+        );
         Ok(None)
     }
 

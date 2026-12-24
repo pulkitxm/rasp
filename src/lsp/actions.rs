@@ -1,8 +1,8 @@
 use std::collections::HashMap;
 
 use lsp_types::{
-    CodeAction, CodeActionKind, CodeActionParams, DocumentChanges, OneOf,
-    OptionalVersionedTextDocumentIdentifier, TextDocumentEdit, TextEdit, Url, WorkspaceEdit,
+    CodeAction, CodeActionKind, DocumentChanges, OneOf, OptionalVersionedTextDocumentIdentifier,
+    TextDocumentEdit, TextDocumentIdentifier, TextEdit, Url, WorkspaceEdit,
 };
 use serde::{Deserialize, Serialize};
 
@@ -20,6 +20,19 @@ pub(super) const FIX_SPELLING: CodeActionKind = CodeActionKind::new("source.fixS
 pub(super) struct Target {
     pub(super) uri: Url,
     pub(super) generation: u64,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub(super) struct Wish {
+    pub(super) text_document: TextDocumentIdentifier,
+    range: lsp_types::Range,
+    context: Limits,
+}
+
+#[derive(Debug, Clone, Default, Deserialize)]
+struct Limits {
+    only: Option<Vec<CodeActionKind>>,
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -57,7 +70,7 @@ impl Shape {
     }
 }
 
-fn wants(params: &CodeActionParams, kind: &CodeActionKind) -> bool {
+fn wants(params: &Wish, kind: &CodeActionKind) -> bool {
     params.context.only.as_ref().is_none_or(|only| {
         only.iter().any(|asked| {
             kind.as_str()
@@ -83,7 +96,7 @@ fn title(found: &Found, repair: &Repair) -> String {
     }
 }
 
-fn quick(document: &Document, params: &CodeActionParams, shape: Shape) -> Vec<CodeAction> {
+fn quick(document: &Document, params: &Wish, shape: Shape) -> Vec<CodeAction> {
     let asked = document.text.span(params.range, shape.encoding);
     let touching = document
         .found()
@@ -108,11 +121,7 @@ fn quick(document: &Document, params: &CodeActionParams, shape: Shape) -> Vec<Co
     actions
 }
 
-pub(super) fn offered(
-    document: &Document,
-    params: &CodeActionParams,
-    shape: Shape,
-) -> Vec<CodeAction> {
+pub(super) fn offered(document: &Document, params: &Wish, shape: Shape) -> Vec<CodeAction> {
     let mut actions = if wants(params, &CodeActionKind::QUICKFIX) {
         quick(document, params, shape)
     } else {
@@ -164,10 +173,8 @@ pub(super) fn fix_all(document: &Document) -> Job {
         .collect();
     let body = document.text.body();
     Job {
-        folder: document.folder.clone(),
-        file: document.path.clone(),
         text: applied(body, &from_disk).unwrap_or_else(|| body.to_owned()),
-        source: Source::Buffer,
         fix: vec![Kind::Lint, Kind::Check],
+        ..document.job(Source::Buffer)
     }
 }

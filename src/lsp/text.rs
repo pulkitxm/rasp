@@ -51,6 +51,44 @@ impl Encoding {
     }
 }
 
+#[derive(Debug)]
+pub(super) struct Places<'t> {
+    body: &'t str,
+    base: usize,
+    lines: Vec<usize>,
+}
+
+impl<'t> Places<'t> {
+    pub(super) fn new(text: &'t Text) -> Self {
+        let body = text.body();
+        let breaks = memchr::memchr_iter(b'\n', body.as_bytes()).map(|at| at + 1);
+        Self {
+            body,
+            base: text.base(),
+            lines: std::iter::once(0).chain(breaks).collect(),
+        }
+    }
+
+    pub(super) fn offset(&self, line: usize, column: usize) -> usize {
+        let start = self
+            .lines
+            .get(line.saturating_sub(1))
+            .copied()
+            .unwrap_or(self.body.len());
+        let end = self.lines.get(line.max(1)).copied();
+        let line = self
+            .body
+            .get(start..end.unwrap_or(self.body.len()))
+            .unwrap_or_default();
+        let line = line.trim_end_matches(['\r', '\n']);
+        let at = line
+            .char_indices()
+            .nth(column.saturating_sub(1))
+            .map_or(line.len(), |(at, _)| at);
+        self.base + start + at
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) struct Text {
     content: String,
@@ -148,8 +186,8 @@ impl Text {
 
     pub(super) fn whole_lines(&self, first: usize, last: usize) -> String {
         let line = |offset: usize| {
-            let before = self.content.get(..offset).unwrap_or(&self.content);
-            memchr::memchr_iter(b'\n', before.as_bytes()).count() + 1
+            let before = self.content.as_bytes().get(..offset);
+            before.map_or(0, |before| memchr::memchr_iter(b'\n', before).count()) + 1
         };
         let (first, last) = (line(first), line(last));
         let end = self
@@ -158,26 +196,6 @@ impl Text {
             .nth(last - 1)
             .map_or(0, |text| text.chars().count());
         format!("--range={first}:1-{last}:{}", end + 1)
-    }
-
-    pub(super) fn engine_offset(&self, line: usize, column: usize) -> usize {
-        let body = self.body();
-        let base = self.base();
-        let start = if line <= 1 {
-            0
-        } else {
-            memchr::memchr_iter(b'\n', body.as_bytes())
-                .nth(line - 2)
-                .map_or(body.len(), |at| at + 1)
-        };
-        let rest = body.get(start..).unwrap_or_default();
-        let line = rest.split('\n').next().unwrap_or_default();
-        let line = line.strip_suffix('\r').unwrap_or(line);
-        let at = line
-            .char_indices()
-            .nth(column.saturating_sub(1))
-            .map_or(line.len(), |(at, _)| at);
-        base + start + at
     }
 
     pub(super) fn apply(
