@@ -16,6 +16,7 @@ Known limits:
 
 - A selection of one item in a long Markdown list can change other lists nearby, because the growth of a selection goes in steps of four times the last one.
 - On Linux and macOS, findings of ruff in a file with a backslash in its name are shown on the first line.
+- Formatting a very large C header can take minutes, as with `rasp fmt`, because `clang-format` itself needs over a minute for a file such as the `xxhash.h` of zstd.
 - `rasp lint` counts bytes instead of characters in the column of a syntax error in a script. The server's place is right.
 
 Next steps:
