@@ -276,6 +276,68 @@ fn is_sqlplus_command(word: &str, rest: &str) -> bool {
     is_command && !statement && rest.bytes().next().is_none_or(|byte| byte <= b' ')
 }
 
+const WITH_ESCAPES: &[DialectKind] = &[
+    DialectKind::Mysql,
+    DialectKind::Clickhouse,
+    DialectKind::Bigquery,
+    DialectKind::Sparksql,
+    DialectKind::Snowflake,
+];
+
+const WITHOUT_ESCAPES: &[DialectKind] = &[
+    DialectKind::Postgres,
+    DialectKind::Sqlite,
+    DialectKind::Tsql,
+];
+
+pub(super) fn has_strings_of_another_dialect(text: &str, dialect: DialectKind) -> bool {
+    let escaped = [&b"\\'"[..], b"\\\""];
+    if !escaped
+        .iter()
+        .any(|escaped| memchr::memmem::find(text.as_bytes(), escaped).is_some())
+    {
+        return false;
+    }
+    let own = Syntax::new(dialect, false);
+    let flipped = Syntax {
+        escapes: !own.escapes,
+        ..own
+    };
+    let others = if own.escapes {
+        WITHOUT_ESCAPES
+    } else {
+        WITH_ESCAPES
+    };
+    let others = others.iter().map(|other| Syntax::new(*other, false));
+    let strings = |syntax: Syntax| {
+        Lexer::new(text, syntax)
+            .filter(|token| token.kind == Kind::Quoted && token.text.contains('\\'))
+            .map(|token| (token.start, token.text.len()))
+    };
+    let known: Vec<_> = strings(own).collect();
+    let ends_elsewhere = |(start, length): (usize, usize)| {
+        known
+            .binary_search_by_key(&start, |known| known.0)
+            .is_ok_and(|at| known.get(at).is_some_and(|known| known.1 != length))
+    };
+    std::iter::once(flipped)
+        .chain(others)
+        .any(|other| is_whole(text, other) && strings(other).any(ends_elsewhere))
+}
+
+fn is_whole(text: &str, syntax: Syntax) -> bool {
+    let is_quote = |at: usize| matches!(text.as_bytes().get(at), Some(b'\'' | b'"'));
+    Lexer::new(text, syntax).all(|token| {
+        let is_stray = token.text.starts_with('\\');
+        if syntax.escapes {
+            (token.complete || token.text.starts_with('`'))
+                && !(is_stray && is_quote(token.start + 1))
+        } else {
+            token.complete && !is_stray
+        }
+    })
+}
+
 type OpenTag = (usize, &'static str);
 
 pub(super) struct Lexer<'a> {
