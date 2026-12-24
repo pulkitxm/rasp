@@ -316,3 +316,17 @@ fn the_line_break_before_the_last_text_of_an_astro_page_stays() {
     );
     assert_formats("a.astro", "<b>x</b>\n.<i>y</i>\n", "<b>x</b>.<i>y</i>\n");
 }
+
+#[test]
+fn no_line_break_is_added_before_the_last_text_of_an_astro_page() {
+    assert_formats(
+        "a.astro",
+        "<b><i></i></b>abc\n",
+        "<b>\n  <i></i>\n</b>abc\n",
+    );
+    let word = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
+    for gap in ["", " ", "\n"] {
+        let page = format!("<b>{word}</b>{gap}{word}\n");
+        assert_formats("a.astro", &page, &page);
+    }
+}

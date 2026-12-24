@@ -249,7 +249,7 @@ impl FormatJsxChildList {
                 JsxChild::NonText(non_text) => {
                     let mut is_non_text_node_next = false;
                     let separator = match children_iter.peek() {
-                        Some(JsxChild::Word(_)) if whitespace_sensitive => {
+                        Some(JsxChild::Word(word)) if whitespace_sensitive || word.is_glued(f) => {
                             Some(ChildSeparator::Glued)
                         }
                         Some(JsxChild::Word(word)) => {

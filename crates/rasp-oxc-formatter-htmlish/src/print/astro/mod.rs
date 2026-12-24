@@ -229,6 +229,7 @@ pub struct JsText<'a> {
     parts: ArenaVec<'a, (u32, &'a [FormatElement<'a>])>,
     comments: ArenaVec<'a, u32>,
     unparenthesized: ArenaVec<'a, u32>,
+    glued: ArenaVec<'a, u32>,
 }
 
 impl<'a> JsText<'a> {
@@ -241,6 +242,7 @@ impl<'a> JsText<'a> {
             parts: ArenaVec::new_in(&allocator),
             comments: ArenaVec::new_in(&allocator),
             unparenthesized: ArenaVec::new_in(&allocator),
+            glued: ArenaVec::new_in(&allocator),
         }
     }
 
@@ -296,6 +298,11 @@ impl<'a> JsText<'a> {
         self.anchor(span.end);
     }
 
+    pub fn glue(&mut self) {
+        let at = self.offset();
+        self.glued.push(at);
+    }
+
     pub fn unparenthesized_hole(
         &mut self,
         ir: ArenaVec<'a, FormatElement<'a>>,
@@ -336,7 +343,7 @@ impl<'a> JsText<'a> {
         part: JsInAstroExpression,
         f: &HtmlishFormatter<'_, 'a>,
     ) -> Result<Option<ArenaVec<'a, FormatElement<'a>>>, OxcDiagnostic> {
-        let Self { source, code, runs, masked, parts, comments, unparenthesized } = self;
+        let Self { source, code, runs, masked, parts, comments, unparenthesized, glued } = self;
         let runs = runs.into_arena_slice();
         let preformatted = Preformatted {
             source,
@@ -345,6 +352,7 @@ impl<'a> JsText<'a> {
             parts: parts.into_arena_slice(),
             comments: comments.into_arena_slice(),
             unparenthesized: unparenthesized.into_arena_slice(),
+            glued: glued.into_arena_slice(),
         };
         dispatch_js(code.into_str(), Some(&part), Some(preformatted), runs, f)
     }

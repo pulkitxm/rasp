@@ -64,6 +64,12 @@ impl<'a> HostText<'a> {
             .is_some_and(|at| self.preformatted.comments.binary_search(&at).is_ok())
     }
 
+    pub(crate) fn is_glued(&self, start: u32) -> bool {
+        start
+            .checked_sub(self.shift)
+            .is_some_and(|at| self.preformatted.glued.binary_search(&at).is_ok())
+    }
+
     pub(crate) fn is_unparenthesized(&self, start: u32) -> bool {
         start
             .checked_sub(self.shift)

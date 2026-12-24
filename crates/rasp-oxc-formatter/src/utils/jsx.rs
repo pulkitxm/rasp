@@ -215,6 +215,10 @@ impl<'a> JsxWord<'a> {
             .is_some_and(|pieces| pieces.into_iter().any(crate::print::host_markup::is_line_break))
     }
 
+    pub(crate) fn is_glued(&self, f: &JsFormatter<'_, 'a>) -> bool {
+        f.context().host_text().is_some_and(|host| host.is_glued(self.span.start))
+    }
+
     pub(crate) fn is_single_character(&self) -> bool {
         self.text.encode_utf16().count() == 1
     }

@@ -402,8 +402,10 @@ fn list<'a>(
                 && t.is_text(child)
                 && std::iter::successors(t[child].next, |&next| t[next].next)
                     .all(|next| t.tag(next) == "style")
-                && t[child].parent == Some(NodeId::DOCUMENT)
-                && t.line_breaks(at, to) > 0;
+                && t[child].parent == Some(NodeId::DOCUMENT);
+            if ends_page {
+                s.glue();
+            }
             if ends_page || glues_a_comment(t, prev, child) {
                 s.mask(Span::new(at, to).slice(t.source()), WHITESPACE);
             } else {
