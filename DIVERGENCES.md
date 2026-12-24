@@ -2243,6 +2243,22 @@ type A = ((B | C) /* one
 
 Prettier 3.10.3 prints `B | C` on one line. rasp breaks the union, one member to a line. Both keep the comment behind `C`.
 
+## TypeScript: a comment inside a negative number type stays there
+
+With the source:
+
+```text
+type Unset = - /* no value */ 1;
+```
+
+Prettier 3.10.3 puts the comment and the number into parentheses, which is no valid TypeScript, so a second run fails:
+
+```text
+type Unset = -(/* no value */ 1);
+```
+
+rasp leaves the type as written.
+
 ## JSX: a tag with a line comment in its name stays as written
 
 ```text
