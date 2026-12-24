@@ -66,7 +66,7 @@ SOURCES = {
 }
 
 
-def project(root: Path, files: int, kinds: list[str]) -> None:
+def project(root: Path, files: int, kinds: tuple[str, ...] = tuple(SOURCES)) -> None:
     for number in range(files):
         kind = kinds[number % len(kinds)]
         folder = root / f"area{number % 7}" / f"part{number % 40}"
@@ -147,10 +147,10 @@ def settle(root: Path) -> None:
 def size(head: Path, base: Path | None) -> str:
     after = head.stat().st_size
     if base is None:
-        return f"{'binary bytes':<12} {'not measured':>15} {after:>15}"
+        return f"{'binary bytes':<16} {'not measured':>15} {after:>15}"
     before = base.stat().st_size
     change = 100 * (after - before) / before
-    return f"{'binary bytes':<12} {before:>15} {after:>15} {change:>+7.1f}%"
+    return f"{'binary bytes':<16} {before:>15} {after:>15} {change:>+7.1f}%"
 
 
 def count(options: argparse.Namespace) -> int:
@@ -161,7 +161,7 @@ def count(options: argparse.Namespace) -> int:
     )
     with tempfile.TemporaryDirectory() as folder:
         base = Path(folder).resolve()
-        for name, kinds in {"project": list(SOURCES), "python": ["py"]}.items():
+        for name, kinds in {"project": tuple(SOURCES), "python": ("py",)}.items():
             (base / name).mkdir()
             project(base / name, options.files, kinds)
         for path in [*base.rglob("*"), base]:
