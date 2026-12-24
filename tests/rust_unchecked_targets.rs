@@ -67,8 +67,6 @@ fn command(root: &Path, args: &[&str]) -> Command {
         .current_dir(root)
         .env("CARGO_BUILD_JOBS", "2")
         .env_remove("CARGO_TARGET_DIR")
-        .env_remove("RUSTC_WRAPPER")
-        .env_remove("RUSTC_WORKSPACE_WRAPPER")
         .env_remove("GITHUB_ACTIONS");
     command
 }
@@ -696,7 +694,10 @@ fn a_crash_of_clippy_after_a_denied_lint_is_no_complete_check() {
         std::fs::set_permissions(tool, std::fs::Permissions::from_mode(0o755)).unwrap();
     }
     let mut crashes = command(&root, &["."]);
-    _ = crashes.env("RASP_CARGO", &cargo);
+    _ = crashes
+        .env("RASP_CARGO", &cargo)
+        .env_remove("RUSTC_WRAPPER")
+        .env_remove("RUSTC_WORKSPACE_WRAPPER");
     let crashes = run(crashes);
     assert!(
         crashes.has("clippy/needless_return", "src/lib.rs"),
@@ -704,6 +705,74 @@ fn a_crash_of_clippy_after_a_denied_lint_is_no_complete_check() {
         crashes.shown()
     );
     assert!(!crashes.complete, "{}", crashes.shown());
+}
+
+#[cfg(unix)]
+#[test]
+fn files_compiled_through_a_symlink_are_checked() {
+    use std::os::unix::fs::symlink;
+
+    if !clippy_is_installed() {
+        return;
+    }
+    let (_dir, root) = project(&[
+        ("Cargo.toml", APP),
+        ("src/lib.rs", "pub mod sub;\n"),
+        ("real/mod.rs", "pub mod deep;\n"),
+        ("real/deep.rs", RETURNS),
+    ]);
+    symlink("../real", root.join("src/sub")).unwrap();
+    let module = lint(&root, &["."]);
+    assert!(
+        module.has("clippy/needless_return", "real/deep.rs"),
+        "{}",
+        module.shown()
+    );
+    assert_eq!(module.code, Some(0), "{}", module.shown());
+    assert!(!module.stderr.contains("real/"), "{}", module.shown());
+
+    write(&root, "src/bin/broken.rs", MISTYPED_MAIN);
+    let broken = lint(&root, &["real"]);
+    assert_eq!(broken.code, Some(0), "{}", broken.shown());
+    assert!(broken.complete, "{}", broken.shown());
+
+    let (_dir, root) = project(&[
+        ("Cargo.toml", APP),
+        ("code/lib.rs", "pub mod one;\n"),
+        ("code/one.rs", RETURNS),
+    ]);
+    symlink("code", root.join("src")).unwrap();
+    let sources = lint(&root, &["."]);
+    assert_eq!(sources.code, Some(0), "{}", sources.shown());
+    assert!(!sources.stderr.contains("code/"), "{}", sources.shown());
+}
+
+#[test]
+fn a_member_outside_the_workspace_folder_is_checked_whole() {
+    if !clippy_is_installed() {
+        return;
+    }
+    let (_dir, root) = project(&[
+        (
+            "main/Cargo.toml",
+            "[workspace]\nmembers = [\"../other\"]\nresolver = \"3\"\n",
+        ),
+        (
+            "other/Cargo.toml",
+            &APP.replace("[package]\n", "[package]\nworkspace = \"../main\"\n"),
+        ),
+        ("other/src/lib.rs", "pub mod one;\n"),
+        ("other/src/one.rs", RETURNS),
+        ("other/src/bin/broken.rs", MISTYPED_MAIN),
+    ]);
+    let one = lint(&root, &["other/src/one.rs"]);
+    assert!(
+        one.has("clippy/needless_return", "other/src/one.rs"),
+        "{}",
+        one.shown()
+    );
+    assert_eq!(one.code, Some(0), "{}", one.shown());
+    assert!(one.complete, "{}", one.shown());
 }
 
 #[test]

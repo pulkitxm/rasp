@@ -3,7 +3,7 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::fs::{File, TryLockError};
 use std::io::Write as _;
 use std::ops::Range;
-use std::path::{Component, Path, PathBuf};
+use std::path::{Path, PathBuf};
 use std::process::{Command, Output, Stdio};
 use std::sync::{Arc, LazyLock, Mutex, OnceLock, PoisonError};
 use std::time::{Duration, Instant};
@@ -619,9 +619,7 @@ impl Run {
         for ((root, test), artifacts) in &self.built {
             coverage.add(root.clone(), *test);
             for source in artifacts.iter().flat_map(|artifact| sources(artifact)) {
-                let path = folder.join(&source);
-                let climbs = source.components().any(|part| part == Component::ParentDir);
-                coverage.add(if climbs { canonical(&path) } else { path }, *test);
+                coverage.add(canonical(&folder.join(source)), *test);
             }
         }
         for unit in workspace
