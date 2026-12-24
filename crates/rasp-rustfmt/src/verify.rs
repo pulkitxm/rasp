@@ -147,23 +147,23 @@ fn import_that_lost_a_function(before: &str, after: &str) -> Option<String> {
 
 fn modules_named_self<'a>(tokens: &[&'a str]) -> BTreeSet<&'a str> {
     let mut found = BTreeSet::new();
-    let mut open: Option<Vec<&str>> = None;
+    let mut open: Option<Vec<Option<&str>>> = None;
     for (index, token) in tokens.iter().enumerate() {
-        let earlier = |back: usize| {
-            index
-                .checked_sub(back)
-                .and_then(|at| tokens.get(at))
-                .copied()
-                .unwrap_or_default()
-        };
+        let before = tokens.get(..index).unwrap_or_default();
+        let after = tokens.get(index.plus(1)..).unwrap_or_default();
         match (*token, &mut open) {
             ("use", None) => open = Some(Vec::new()),
             (";", _) => open = None,
-            ("{", Some(names)) => names.push(earlier(3)),
-            ("}", Some(names)) => _ = names.pop(),
-            ("self", Some(names)) if matches!(earlier(1), "{" | ",") => {
-                found.extend(names.last().copied());
-            }
+            ("{", Some(modules)) => modules.push(match before {
+                [.., name, ":", ":"] => Some(name),
+                _ => None,
+            }),
+            ("}", Some(modules)) => _ = modules.pop(),
+            ("self", Some(modules)) if matches!(before, [.., "{" | ","]) => match after {
+                ["as", name, ..] => _ = found.insert(*name),
+                ["," | "}", ..] => found.extend(modules.last().copied().flatten()),
+                _ => {}
+            },
             _ => {}
         }
     }

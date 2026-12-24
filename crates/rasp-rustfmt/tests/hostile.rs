@@ -172,12 +172,14 @@ fn extreme_options_never_crash() {
 
 #[test]
 fn a_comment_behind_every_import_stays_cheap() {
-    let names: String = (0..5_000).map(|at| format!("b{at}, // a\n")).collect();
+    let names = (0..5_000).fold(String::new(), |text, at| text + &format!("b{at}, // a\n"));
     let start = Instant::now();
     let text = format!("use a::{{\n{names}}};\nfn  f() {{}}\n");
     assert_eq!(refusal("a commented import", &text), None);
     let long = "z".repeat(300_000);
-    let lines: String = (0..5_000).map(|at| format!("use b{at}; // a\n")).collect();
+    let lines = (0..5_000).fold(String::new(), |text, at| {
+        text + &format!("use b{at}; // a\n")
+    });
     for text in [
         format!("use a::{{{long},\n{names}}};\nfn  f() {{}}\n"),
         format!("use {long};\n{lines}fn  f() {{}}\n"),

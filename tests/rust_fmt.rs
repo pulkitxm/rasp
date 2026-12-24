@@ -817,13 +817,13 @@ fn a_range_formats_the_chosen_lines_of_a_rust_file() {
 
 #[test]
 fn a_range_keeps_windows_line_endings() {
-    let text = "fn  a() {}\r\nfn  b() { c(); d() }\r\nfn  e() {}\r\n";
+    let text = "fn  a() {}\r\n\r\nfn  b() { c(); d() }\r\n\r\nfn  e() {}\r\n";
     let (_dir, root) = project(&[("a.rs", text)]);
-    let (code, printed) = fmt(&root, &["--range", "2-2", "a.rs"]);
+    let (code, printed) = fmt(&root, &["--range", "3-3", "a.rs"]);
     assert_eq!(code, Some(0), "{printed}");
     assert_eq!(
         read(&root, "a.rs"),
-        "fn  a() {}\r\nfn b() {\r\n    c();\r\n    d()\r\n}\r\nfn  e() {}\r\n"
+        "fn  a() {}\r\n\r\nfn b() {\r\n    c();\r\n    d()\r\n}\r\n\r\nfn  e() {}\r\n"
     );
 }
 

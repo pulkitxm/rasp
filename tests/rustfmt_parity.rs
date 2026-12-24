@@ -193,7 +193,7 @@ fn rewrites_a_string(before: &str, after: &str, reason: &str) -> bool {
 
 fn attributes(text: &str) -> BTreeMap<String, usize> {
     let mut found = BTreeMap::new();
-    for part in text.split("#[").skip(1) {
+    for part in text.replace("#![", "#[").split("#[").skip(1) {
         let mut depth = 1;
         let attribute = part
             .chars()
@@ -349,6 +349,76 @@ fn differs_where_rustfmt_gives_up(source: &str, got: &str, expected: &str) -> bo
                     .windows(expected.len())
                     .any(|window| window == expected)
     })
+}
+
+fn without_blank_docs(text: &str) -> String {
+    let is_blank = |line: &&str| !matches!(line.trim(), "///" | "//!");
+    text.lines()
+        .filter(is_blank)
+        .map(|line| format!("{line}\n"))
+        .collect()
+}
+
+fn differs_only_in_kept_docs(source: &str, got: &str, expected: &str) -> bool {
+    let blank = |text: &str| text.lines().count() - without_blank_docs(text).lines().count();
+    let [plain_source, plain_got, plain_expected] = [source, got, expected].map(without_blank_docs);
+    blank(source) == blank(got)
+        && blank(got) > blank(expected)
+        && differs_only_in_kept_comments(&plain_source, &plain_got, &plain_expected)
+}
+
+fn imports(text: &str) -> BTreeSet<(&str, &str)> {
+    text.lines()
+        .map(|line| line.trim_start_matches(['/', '!', ' ']))
+        .filter(|line| {
+            ["use ", "mod ", "pub ", "extern "]
+                .iter()
+                .any(|word| line.starts_with(word))
+        })
+        .filter_map(|line| line.split_once(';'))
+        .map(|(import, comment)| (import, comment.trim()))
+        .collect()
+}
+
+fn differs_only_in_the_comment_of_an_import(source: &str, got: &str, expected: &str) -> bool {
+    let [source, kept, moved] = [source, got, expected].map(imports);
+    let ends = |imports: &BTreeSet<(&str, &str)>| -> Vec<String> {
+        let mut ends: Vec<String> = imports
+            .iter()
+            .map(|(_, comment)| (*comment).to_owned())
+            .collect();
+        ends.sort_unstable();
+        ends
+    };
+    let others = |text: &str| -> Vec<String> {
+        let mut lines: Vec<String> = text
+            .lines()
+            .map(|line| line.trim_start_matches(['/', '!', ' ']))
+            .map(|line| line.split_once("; //").map_or(line, |(import, _)| import))
+            .map(|line| line.trim_end_matches(';').to_owned())
+            .collect();
+        lines.sort_unstable();
+        lines
+    };
+    kept != moved
+        && kept
+            .iter()
+            .filter(|(_, comment)| !comment.is_empty())
+            .all(|import| source.contains(import))
+        && ends(&kept) == ends(&moved)
+        && others(got) == others(expected)
+}
+
+#[test]
+fn only_a_comment_that_stays_with_its_import_may_differ() {
+    let source = "use b;\nuse a; // a\nfn  f() {}\n";
+    let got = "use a; // a\nuse b;\nfn f() {}\n";
+    let expected = "use a;\nuse b; // a\nfn f() {}\n";
+    let is_fine = differs_only_in_the_comment_of_an_import;
+    assert!(is_fine(source, got, expected));
+    assert!(!is_fine(source, expected, got));
+    assert!(!is_fine(source, got, "use a;\nuse b;\nfn f() {}\n"));
+    assert!(!is_fine(source, got, "use a;\nuse b; // a\nfn  f() {}\n"));
 }
 
 #[test]
@@ -507,7 +577,11 @@ impl Found {
             (None, Some(expected)) if differs_only_in_kept_strings(text, got, expected) => {
                 self.strings.push(name);
             }
-            (None, Some(expected)) if differs_only_in_kept_comments(text, got, expected) => {
+            (None, Some(expected))
+                if differs_only_in_kept_comments(text, got, expected)
+                    || differs_only_in_kept_docs(text, got, expected)
+                    || differs_only_in_the_comment_of_an_import(text, got, expected) =>
+            {
                 self.comments.push(name);
             }
             (None, Some(expected)) if differs_where_rustfmt_gives_up(text, got, expected) => {

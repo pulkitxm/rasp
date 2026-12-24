@@ -681,6 +681,10 @@ fn inner(line: &str) -> &str {
     }
 }
 
+fn is_raw_line(line: &str) -> bool {
+    line.trim_start().starts_with("<!--") && line.contains("-->")
+}
+
 fn raw_end(line: &str) -> Option<&'static str> {
     let line = line.trim_start().to_ascii_lowercase();
     [
@@ -773,6 +777,9 @@ fn canonical_markdown(text: &str, reads_code: bool) -> String {
             markdown.lines.push(line.trim_end().to_owned());
             markdown.in_paragraph = false;
             raw = Some(end);
+        } else if is_raw_line(line) {
+            markdown.lines.push(line.trim_end().to_owned());
+            markdown.in_paragraph = false;
         } else {
             markdown.in_table |= lines.peek().is_some_and(|(next, _)| separates_table(next));
             markdown.line(line);

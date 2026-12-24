@@ -822,6 +822,19 @@ fn an_import_that_would_lose_a_function_is_refused() {
     }
     let path = called.replace("x()", "x::y()");
     assert!(format(&path, &config).unwrap().contains("{self, Y}"));
+    let renamed = "use m::{x as y, Z};\nuse m::x::Y;\nfn f() {\n    y(1);\n}\n";
+    assert!(format(renamed, &config).is_err());
+    for text in [
+        "mod other;\npub use self::shop::Shop;\npub use std::fmt;\n\nfn f() -> u8 {\n    let a = 1;\n    (a + 1) * 2\n}\n",
+        "mod drop;\nuse self::drop::Flag;\nuse std::fmt;\nfn f(a: A) {\n    drop(a);\n}\n",
+        "use q as qc;\nuse q::Result;\nq! {\n    a\n}\n",
+    ] {
+        let merged = format(text, &config).unwrap();
+        assert!(
+            merged.contains("use {self::") || merged.contains("{self as qc"),
+            "{merged}"
+        );
+    }
     let unused = "use std::{Z, fmt};\nuse std::fmt::Debug;\nuse p::*;\nimpl A for B {\n    fn fmt(&self, f: &mut fmt::Formatter) {\n        self.fmt(f)\n    }\n}\n";
     let merged = format(unused, &config).unwrap();
     assert!(merged.contains("{self, Debug}"), "{merged}");
