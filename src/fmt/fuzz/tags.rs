@@ -257,6 +257,10 @@ impl<'a> Reader<'a> {
             self.pieces.push(Piece::Raw(&fenced[..end]));
             self.at = start + end + 3;
         }
+        let prose = self.text.split('<').next().unwrap_or_default();
+        if self.dialect == Dialect::Astro && self.at == 0 && prose.matches("---").count() > 1 {
+            return None;
+        }
         while !self.rest().is_empty() {
             let rest = self.rest();
             let short = ["<!-->", "<!--->"]
