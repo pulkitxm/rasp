@@ -696,8 +696,8 @@ fn a_fix_that_adds_a_word_works_next_to_a_command() {
         (
             "sqlite/a.sql",
             "",
-            "select x.a from t x;\n.timeout 5\n",
-            "select x.a from t as x;\n.timeout 5\n",
+            "select a b from t;\n.timeout 5\n",
+            "select a as b from t;\n.timeout 5\n",
         ),
         (
             "mysql/a.sql",
