@@ -92,6 +92,16 @@ pub(crate) fn is_named(path: &Path, mode: Mode) -> bool {
             }))
 }
 
+pub(crate) fn is_python_input(path: &Path, user_args: &[OsString]) -> bool {
+    if let Ok(matches) = matches(Mode::Format, user_args, &[])
+        && let Some(sub) = matches.subcommand_matches(Mode::Format.subcommand())
+        && sub.value_source("extension") == Some(ValueSource::CommandLine)
+    {
+        drop(MAPPED_EXTENSIONS.set(mapped_extensions(sub)));
+    }
+    is_python(path) || is_named(path, Mode::Format)
+}
+
 fn mapped_extensions(sub: &clap::ArgMatches) -> Vec<String> {
     sub.get_raw("extension")
         .into_iter()
