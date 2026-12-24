@@ -158,6 +158,7 @@ impl<'a> UnwrappedLineParser<'a, '_> {
             && self.format_tok.is_not(Kind::Semi)
             && !self.is_at_an_attribute(self.tokens.position())
             && let Some(last) = self.line.tokens.last()
+            && !last_non_comment(&self.line).is_some_and(|tok| tok.is_attribute())
         {
             tok = if self.style.brace_wrapping.after_control_statement
                 == BraceWrappingAfterControlStatementStyle::Never

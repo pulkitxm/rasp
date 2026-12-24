@@ -98,7 +98,7 @@ Two more, found by hand:
 - With `RemoveParentheses`, a second pair of parentheses stays around a call that hands a macro of the file on by name, as in `if ((APPLY(QUOTE)))`, when that macro quotes its argument.
 - With an older `Standard`, what is newer stays in one piece, such as `u8"a"`, `u8'a'`, `U"a"`, `"a"_s`, `1'000'000` and `<=>`. clang-format puts blanks into them.
 - A comment is never joined with one from before an `#if` or another directive. clang-format can move its first words behind the `#ifdef`.
-- With `InsertBraces`, a statement with an attribute other than `[[likely]]` and `[[unlikely]]` gets no braces, as in `if (a) [[gnu::cold]] b();`, and neither does one with several groups of attributes or one behind `do`. The attribute would belong to the braces, or stop belonging to them. An attribute alone, as in `if (a) [[fallthrough]];`, does get braces.
+- With `InsertBraces`, a statement with an attribute other than `[[likely]]` and `[[unlikely]]` gets no braces, as in `if (a) [[gnu::cold]] b();` or `if (a) __attribute__((cold)) b();`, and neither does one with several groups of attributes or one behind `do`. The attribute would belong to the braces, or stop belonging to them. An attribute alone, as in `if (a) [[fallthrough]];`, does get braces.
 - With `RemoveBracesLLVM`, braces behind such an attribute stay, and so do braces around a declaration behind `[[likely]]` and around a statement that starts with an attribute in square brackets, unless the attribute is all there is.
 - With `RemoveSemicolon`, a semicolon stays when a directive stands between it and the function, or in front of the opening brace.
 - With `RemoveBracesLLVM`, braces around a block with a comment behind it stay, as in `while (a) { { b(); } // c`.

@@ -1088,3 +1088,19 @@ fn many_includes_in_code_take_little_time() {
     assert!(formatted("BasedOnStyle: LLVM\n", "x.cpp", &code, Limits::default()).is_ok());
     assert!(start.elapsed() < Duration::from_secs(20));
 }
+
+#[test]
+fn braces_never_split_an_attribute_from_its_arguments() {
+    stays(
+        "InsertBraces: true\n",
+        "void f() {\n  if (a) __attribute__\n    ((x)) b();\n}\n",
+    );
+    stays(
+        "InsertBraces: true\n",
+        "void f() {\n  if (a) __attribute__\n    ((x));\n  else __attribute__\n    ((y)) b();\n}\n",
+    );
+    stays(
+        "InsertBraces: true\n",
+        "void f() {\n  if (a)\n    [[]];\n}\n",
+    );
+}
