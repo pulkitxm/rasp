@@ -1046,6 +1046,19 @@ pub(crate) struct Cleaned {
     pub(crate) stale: usize,
 }
 
+pub(crate) fn remove_folder(folder: &Path) -> std::io::Result<()> {
+    for _ in 0..REMOVED_BY_OTHERS {
+        match std::fs::remove_dir_all(folder) {
+            Err(_) if matches!(folder.try_exists(), Ok(false)) => return Ok(()),
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+            result => return result,
+        }
+    }
+    std::fs::remove_dir_all(folder)
+}
+
+const REMOVED_BY_OTHERS: usize = 1000;
+
 fn clean_named(
     base: Option<PathBuf>,
     root: &Path,
@@ -1063,14 +1076,13 @@ fn clean_named(
     if !all {
         for repo in repo_dirs(&named) {
             if repo != target && repo.file_name().is_some_and(|name| stale.contains(name)) {
-                std::fs::remove_dir_all(&repo)
+                remove_folder(&repo)
                     .with_context(|| format!("cannot remove {}", repo.display()))?;
             }
         }
     }
     let removed = if target.exists() {
-        std::fs::remove_dir_all(&target)
-            .with_context(|| format!("cannot remove {}", target.display()))?;
+        remove_folder(&target).with_context(|| format!("cannot remove {}", target.display()))?;
         Some(target)
     } else {
         None
@@ -1098,14 +1110,13 @@ pub(crate) fn clean(root: &Path, all: bool) -> Result<Cleaned> {
     if !all {
         for repo in repo_dirs(&base) {
             if repo != target && is_stale(&repo) {
-                std::fs::remove_dir_all(&repo)
+                remove_folder(&repo)
                     .with_context(|| format!("cannot remove {}", repo.display()))?;
             }
         }
     }
     if target.exists() {
-        std::fs::remove_dir_all(&target)
-            .with_context(|| format!("cannot remove {}", target.display()))?;
+        remove_folder(&target).with_context(|| format!("cannot remove {}", target.display()))?;
         cleaned.removed = Some(target);
     }
     if repo_dirs(&base).is_empty() {

@@ -311,9 +311,15 @@ impl Cache {
                 continue;
             }
             if path.is_dir() {
-                std::fs::remove_dir_all(&path)
+                crate::cache::remove_folder(&path)
             } else {
-                std::fs::remove_file(&path)
+                std::fs::remove_file(&path).or_else(|error| {
+                    if error.kind() == std::io::ErrorKind::NotFound {
+                        Ok(())
+                    } else {
+                        Err(error)
+                    }
+                })
             }
             .with_context(|| format!("cannot remove {}", path.display()))?;
             removed = true;
