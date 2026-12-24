@@ -2643,6 +2643,13 @@ fn the_other_tool_checks_find_what_changes_the_code() {
 #[test]
 fn the_markdown_check_finds_what_changes_a_page() {
     for (before, after) in [
+        (
+            "<404>\n| a | b |\n| - | - |\n| 1 | 2 |\n",
+            "<404>\n| a | b |\n\n| - | - |\n| 1 | 2 |\n",
+        ),
+        ("- Step\n<1>\n===\n", "- Step\n<1>\n    ===\n"),
+        ("<1>\n*\n", "<1>\n\n-\n"),
+        ("<1>\n2. x\n", "<1>\n\n2. x\n"),
         ("g|h\n-|-\n1|2\n", "g|h\n\n-|-\n1|2\n"),
         ("g|h\n-|-\n1|2\n", "| g | h |\n| - | - |\n\n1|2\n"),
         ("g|h\n-|-\n<b\n", "| g | h |\n| - | - |\n\n<b\n"),

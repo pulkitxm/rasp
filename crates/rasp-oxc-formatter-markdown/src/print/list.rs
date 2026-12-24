@@ -13,11 +13,8 @@ use oxc_markdown_parser::{
 };
 
 use crate::context::{Container, ListFrame};
-use crate::tag_lines::is_false_tag;
 
-use super::{
-    MarkdownFormatter, block, column_of, format_with, opens_or_underlines, python_block, write_gap,
-};
+use super::{MarkdownFormatter, block, column_of, format_with, python_block, write_gap};
 
 fn is_ordered(list: &List<'_>) -> bool {
     matches!(list.marker, ListMarker::Ordered { .. })
@@ -191,7 +188,6 @@ fn write_list_item<'a>(
             }
         }
         let kept = block::definition_end(&item.children, i, f)
-            .or_else(|| list_end_below_false_tag(&item.children, i, f))
             .or_else(|| list_ends_in_a_blank_quote(&item.children, i, f).then_some(i + 1));
         next = kept.unwrap_or(i) + 1;
         // The first block follows the checkbox on its line: its first line is not a line start
@@ -539,23 +535,4 @@ fn list_ends_in_a_blank_quote(
     matches!(siblings[index], Block::List(_))
         && matches!(siblings.get(index + 1), Some(Block::Paragraph(_) | Block::Liquid(_)))
         && block::ends_quote_with_a_blank(siblings, index + 1, f)
-}
-
-fn list_end_below_false_tag(
-    siblings: &[Block<'_>],
-    index: usize,
-    f: &MarkdownFormatter<'_, '_>,
-) -> Option<usize> {
-    let Block::HtmlBlock(html) = &siblings[index] else { return None };
-    if html.kind != 7 || index + 1 == siblings.len() {
-        return None;
-    }
-    let text = f.context().slice(html.span).trim_start_matches([' ', '\t']);
-    let has_list = || {
-        text.lines().skip(1).any(|line| {
-            let line = line.trim_start_matches([' ', '\t', '>']);
-            opens_or_underlines(line) && !line.starts_with(['<', '='])
-        })
-    };
-    (is_false_tag(text) && has_list()).then_some(siblings.len() - 1)
 }

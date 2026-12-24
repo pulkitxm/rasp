@@ -176,29 +176,36 @@ fn ends_in_open_tag(block: &Block<'_>) -> bool {
     }
 }
 
-const LONGEST_LAZY_CHAIN: usize = 64;
-
 fn below_an_open_line(
     siblings: &[Block<'_>],
     index: usize,
     tags: bool,
     f: &MarkdownFormatter<'_, '_>,
 ) -> bool {
-    for at in (1..=index).rev().take(LONGEST_LAZY_CHAIN) {
+    let known = f.context().open_line(tags);
+    let mut is_below = false;
+    for at in (1..=index).rev() {
         let (above, block) = (&siblings[at - 1], &siblings[at]);
-        if f.context().has_blank_between(above.span().end, block.span().start) {
-            return false;
+        let start = block.span().start;
+        if let Some((_, answer)) = known.get().filter(|(known, _)| *known == start) {
+            is_below = answer;
+            break;
+        }
+        if f.context().has_blank_between(above.span().end, start) {
+            break;
         }
         if tags && ends_in_liquid(above) || ends_in_open_row(above, f) {
-            return true;
+            is_below = true;
+            break;
         }
         let is_bare_marker = matches!(above, Block::List(_))
             && matches!(f.context().slice(above.span()).trim_end(), "*" | "+" | "-");
         if !matches!(above, Block::Definition(_)) && !is_indented_code(above) && !is_bare_marker {
-            return false;
+            break;
         }
     }
-    false
+    known.set(siblings.get(index).map(|block| (block.span().start, is_below)));
+    is_below
 }
 
 fn opens_below_its_marker(list: &List<'_>, f: &MarkdownFormatter<'_, '_>) -> bool {

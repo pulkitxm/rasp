@@ -612,7 +612,7 @@ fn markdown_that_only_looks_like_a_block_keeps_its_meaning() {
             ("[](c \"[](c (\\)))\n", "[](c \"[](c (\\)))\n"),
             ("[](a \"\n    >\")\n", "[](a \"\n    >\")\n"),
             ("[a]: b \"x\n    # y\"\n", "[a]: b \"x\n    # y\"\n"),
-            ("><0>\n    -\n", "> <0>\n>     -\n"),
+            ("><0>\n    -\n", "> <0>\n> \\-\n"),
             ("><0>\n<0>\n", "> <0>\n> <0>\n"),
             ("<0>\n- a\n\n  -\n", "<0>\n\n- a\n\n  -\n"),
             ("---\n:\n--- 3\n---\n", "---\n:\n--- 3\n---\n"),
@@ -670,7 +670,7 @@ fn markdown_below_open_blocks_tags_and_ignore_comments_stays_in_its_block() {
         &[
             ("- <0>\n  - a\n\n    -\n", "- <0>\n  - a\n\n    -\n"),
             ("<e\n\u{c}>\n", "<e\n\u{c}>\n"),
-            ("><0>\n    >\n", "> <0>\n>     >\n"),
+            ("><0>\n    >\n", "> <0> >\n"),
             ("[See  \nA]\n\n[See A]: x\n", "[See  \nA]\n\n[See A]: x\n"),
             (" - c\n{{}}\n\n  <!--\n", "- c\n{{}}\n\n <!--\n"),
             (
@@ -740,7 +740,7 @@ fn markdown_next_to_open_rows_tags_and_blank_quotes_stays_in_its_block() {
             (": x\n [^1]:\n", ": x\n\n[^1]:\n"),
             ("|||\n|\n    - |-\n", "|||\n|\n    - |-\n"),
             ("- >t\n><0>\n", "- > t\n\n> <0>\n"),
-            ("><0>\n    <!--\nk\n", "> <0>\n>     <!--\n> k\n"),
+            ("><0>\n    <!--\nk\n", "> <0> <!--\n> k\n"),
             (">\n<0>\n- a\n\n  -\n", ">\n\n<0>\n\n- a\n\n  -\n"),
         ],
     );
@@ -773,4 +773,36 @@ fn a_line_of_an_ignored_yaml_text_never_becomes_a_document_marker() {
             ),
         ],
     );
+}
+
+#[test]
+fn a_markdown_line_like_a_tag_with_a_number_is_text() {
+    becomes(
+        "a.md",
+        &[
+            (
+                "<404>\n| a | b |\n| - | - |\n| 1 | 2 |\n",
+                "<404>\n\n| a   | b   |\n| --- | --- |\n| 1   | 2   |\n",
+            ),
+            ("- Step\n<1>\n===\n", "- Step\n  <1>\n  \\===\n"),
+            ("<1>\n*\n", "<1> *\n"),
+            ("<1>\n2. x\n", "<1> 2. x\n"),
+            ("<2fa>\n2. x\n3. y\n\nb\n", "<2fa> 2. x 3. y\n\nb\n"),
+            (
+                "> <1>\n> <2>\n>\n> - <3>\n>   *a*\n",
+                "> <1>\n> <2>\n>\n> - <3>\n>   _a_\n",
+            ),
+            (
+                "```\n<1>\n```\n\n<b>\n*a*\n</b>\n",
+                "```\n<1>\n```\n\n<b>\n*a*\n</b>\n",
+            ),
+        ],
+    );
+}
+
+#[test]
+fn markdown_text_below_a_tag_and_many_definitions_stays_on_the_next_line() {
+    let definitions = "[r]:  x\n".repeat(200);
+    let page = format!("{{{{x}}}}\n{definitions}text b\n");
+    becomes("a.md", &[(&page, &page)]);
 }

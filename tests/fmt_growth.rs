@@ -254,3 +254,11 @@ fn markdown_with_many_open_template_tags_formats_in_linear_time() {
     let far = "{% a\n{{% b\n".repeat(50_000);
     assert_formats_in_time("far.md", &format!("{far}%}}\n"));
 }
+
+#[test]
+fn markdown_with_many_numbered_tags_or_definitions_formats_in_linear_time() {
+    assert_formats_in_time("tags.md", &"<1>\n\n```\nb\n```\n".repeat(50_000));
+    assert_formats_in_time("fences.md", &"<1>\n~~~\n~~~\n".repeat(50_000));
+    let definitions = repeated(100_000, |at| format!("[r{at}]: x\n"));
+    assert_formats_in_time("a.md", &format!("{{{{x}}}}\n{definitions}text\n"));
+}

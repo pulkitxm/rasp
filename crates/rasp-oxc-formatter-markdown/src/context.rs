@@ -47,6 +47,7 @@ pub struct MarkdownFormatContext<'a> {
     opaque_spans: RefCell<Vec<(Span, bool)>>,
     /// Emphasis markers are printed as written: normalizing them would change what pairs.
     literal_markers: Cell<bool>,
+    open_lines: [Cell<Option<(u32, bool)>>; 2],
     /// Embedded in a JS template literal: code fences use `~`.
     in_js_template: bool,
     has_front_matter: bool,
@@ -107,6 +108,7 @@ impl<'a> MarkdownFormatContext<'a> {
             code_span_literal_runs: RefCell::new(Vec::new()),
             opaque_spans: RefCell::new(Vec::new()),
             literal_markers: Cell::new(false),
+            open_lines: [Cell::new(None), Cell::new(None)],
             in_js_template,
             has_front_matter: false,
             lazy_closing_fence: Cell::new(None),
@@ -202,6 +204,10 @@ impl<'a> MarkdownFormatContext<'a> {
 
     pub fn opaque_spans(&self) -> &RefCell<Vec<(Span, bool)>> {
         &self.opaque_spans
+    }
+
+    pub fn open_line(&self, tags: bool) -> &Cell<Option<(u32, bool)>> {
+        &self.open_lines[usize::from(tags)]
     }
 
     pub fn literal_markers(&self) -> &Cell<bool> {
