@@ -12,8 +12,36 @@ pub fn wait_and_block() -> RwLockWriteGuard<'static, ()> {
 }
 
 pub fn replace(path: &Path, contents: impl AsRef<[u8]>) -> io::Result<()> {
+    write(path, None, contents.as_ref())
+}
+
+pub fn replace_unchanged(
+    path: &Path,
+    read: impl AsRef<[u8]>,
+    contents: impl AsRef<[u8]>,
+) -> io::Result<()> {
+    write(path, Some(read.as_ref()), contents.as_ref())
+}
+
+fn is_still(path: &Path, read: &[u8]) -> io::Result<()> {
+    if std::fs::read(path)? == read {
+        Ok(())
+    } else {
+        Err(changed())
+    }
+}
+
+fn changed() -> io::Error {
+    io::Error::other(
+        "the file changed while rasp was running, so it was left alone; run rasp again",
+    )
+}
+
+fn write(path: &Path, read: Option<&[u8]>, contents: &[u8]) -> io::Result<()> {
     let _writing = WRITING.read().unwrap_or_else(PoisonError::into_inner);
-    let contents = contents.as_ref();
+    if let Some(read) = read {
+        is_still(path, read)?;
+    }
     let target = match std::fs::canonicalize(path) {
         Ok(target) => target,
         Err(error) if error.kind() == ErrorKind::NotFound => return create(path, contents),
@@ -26,7 +54,7 @@ pub fn replace(path: &Path, contents: impl AsRef<[u8]>) -> io::Result<()> {
         return (&file).write_all(contents);
     }
     drop(file);
-    swap(&target, &metadata, contents).map_err(|error| {
+    swap(&target, &metadata, read, contents).map_err(|error| {
         if error.kind() == ErrorKind::PermissionDenied {
             io::Error::new(
                 error.kind(),
@@ -49,7 +77,12 @@ fn create(path: &Path, contents: &[u8]) -> io::Result<()> {
     staged.persist(&path).map(drop).map_err(|error| error.error)
 }
 
-fn swap(target: &Path, metadata: &Metadata, contents: &[u8]) -> io::Result<()> {
+fn swap(
+    target: &Path,
+    metadata: &Metadata,
+    read: Option<&[u8]>,
+    contents: &[u8],
+) -> io::Result<()> {
     let staged = beside(parent(target), |options| {
         platform::carry_attributes(options, metadata);
     })?;
@@ -57,7 +90,53 @@ fn swap(target: &Path, metadata: &Metadata, contents: &[u8]) -> io::Result<()> {
     staged.as_file().set_len(0)?;
     staged.as_file().write_all(contents)?;
     settle(staged.as_file())?;
-    platform::rename(staged.into_temp_path(), target)
+    let staged = staged.into_temp_path();
+    let Some(read) = read else {
+        return platform::rename(staged, target);
+    };
+    is_still(target, read)?;
+    exchange(staged, target, read, contents)
+}
+
+#[cfg(any(target_os = "linux", target_vendor = "apple"))]
+fn exchange(mut staged: TempPath, target: &Path, read: &[u8], contents: &[u8]) -> io::Result<()> {
+    use rustix::fs::{CWD, RenameFlags, renameat_with};
+    use rustix::io::Errno;
+
+    let swap = |staged: &Path| renameat_with(CWD, staged, CWD, target, RenameFlags::EXCHANGE);
+    match swap(&staged) {
+        Err(Errno::INVAL | Errno::NOSYS | Errno::NOTSUP | Errno::PERM) => {
+            return platform::rename(staged, target);
+        }
+        swapped => swapped?,
+    }
+    staged.disable_cleanup(true);
+    let lost = |error: io::Error| {
+        io::Error::other(format!(
+            "the file changed while rasp was running, and what it held is now in {}: {error}",
+            staged.display()
+        ))
+    };
+    let mut displaced = std::fs::read(&staged).map_err(lost)?;
+    let is_replaced = displaced == read;
+    if !is_replaced {
+        let mut placed = contents.to_vec();
+        loop {
+            swap(&staged).map_err(|error| lost(error.into()))?;
+            let now = std::fs::read(&staged).map_err(lost)?;
+            if now == placed {
+                break;
+            }
+            placed = std::mem::replace(&mut displaced, now);
+        }
+    }
+    staged.disable_cleanup(false);
+    if is_replaced { Ok(()) } else { Err(changed()) }
+}
+
+#[cfg(not(any(target_os = "linux", target_vendor = "apple")))]
+fn exchange(staged: TempPath, target: &Path, _: &[u8], _: &[u8]) -> io::Result<()> {
+    platform::rename(staged, target)
 }
 
 fn settle(file: &File) -> io::Result<()> {

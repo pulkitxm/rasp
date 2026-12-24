@@ -6,7 +6,7 @@ use std::time::{Duration, SystemTime};
 use anyhow::{Context as _, Result};
 use notify_debouncer_mini::notify::{RecommendedWatcher, RecursiveMode};
 use notify_debouncer_mini::{
-    Config as Debounce, DebounceEventResult, Debouncer, new_debouncer_opt,
+    Config as Debounce, DebounceEventResult, DebouncedEventBatch, Debouncer, new_debouncer_opt,
 };
 use rayon::prelude::*;
 
@@ -58,7 +58,23 @@ fn stamp(path: &Path) -> Option<Stamp> {
     })
 }
 
+impl Known {
+    fn holds_the_same(&self, other: &Self) -> bool {
+        match (self.content, other.content) {
+            (None, None) => self
+                .stamp
+                .zip(other.stamp)
+                .is_some_and(|(one, two)| one.is_same_file(&two)),
+            (one, two) => one == two,
+        }
+    }
+}
+
 impl Stamp {
+    fn is_same_file(&self, other: &Self) -> bool {
+        self.len == other.len && self.modified == other.modified && self.file == other.file
+    }
+
     fn settled(&self) -> bool {
         self.modified
             .is_some_and(|at| at.elapsed().is_ok_and(|age| age > UNSURE_FOR))
@@ -136,25 +152,32 @@ impl std::fmt::Debug for Tree {
     }
 }
 
-fn repository(root: &Path) -> &Path {
-    root.ancestors()
-        .find(|folder| folder.join(".git").exists())
-        .unwrap_or(root)
-}
-
 fn folders_above(root: &Path, starts: &[PathBuf]) -> Vec<PathBuf> {
-    let top = repository(root);
+    let info = root
+        .ancestors()
+        .map(|folder| folder.join(".git/info"))
+        .find(|info| info.is_dir());
     let above: BTreeSet<PathBuf> = starts
         .iter()
         .flat_map(|start| start.ancestors().skip(1))
-        .filter(|folder| folder.starts_with(top))
         .map(Path::to_path_buf)
         .collect();
     above
         .into_iter()
         .filter(|folder| !starts.iter().any(|start| folder.starts_with(start)))
-        .chain(Some(top.join(".git/info")).filter(|info| info.is_dir()))
+        .chain(info)
         .collect()
+}
+
+fn matters(path: &Path, starts: &[PathBuf], above: &[PathBuf]) -> bool {
+    starts
+        .iter()
+        .any(|start| path.starts_with(start) || start.starts_with(path))
+        || shapes_the_walk(path)
+        || depends::is_config(path)
+        || !path
+            .parent()
+            .is_some_and(|parent| above.iter().any(|folder| folder == parent))
 }
 
 pub(super) fn shapes_the_walk(path: &Path) -> bool {
@@ -199,12 +222,24 @@ impl Tree {
         root: PathBuf,
         starts: Vec<PathBuf>,
         config: Config,
-        send: impl FnMut(DebounceEventResult) + Send + 'static,
+        mut send: impl FnMut(DebounceEventResult) + Send + 'static,
     ) -> Result<Self> {
-        let debouncer = new_debouncer_opt(Debounce::default().with_timeout(DEBOUNCE), send)
-            .context("cannot watch for changes")?;
+        let above = folders_above(&root, &starts);
+        let (within, around) = (starts.clone(), above.clone());
+        let only_what_matters = move |mut result: DebounceEventResult| {
+            if let Ok(DebouncedEventBatch::Events(events)) = &mut result {
+                events.retain(|event| matters(&event.path, &within, &around));
+                if events.is_empty() {
+                    return;
+                }
+            }
+            send(result);
+        };
+        let debounce = Debounce::default().with_timeout(DEBOUNCE);
+        let debouncer =
+            new_debouncer_opt(debounce, only_what_matters).context("cannot watch for changes")?;
         let mut tree = Self {
-            above: folders_above(&root, &starts),
+            above,
             root,
             starts,
             config,
@@ -351,13 +386,12 @@ impl Tree {
         for file in &delta.removed {
             _ = self.files.remove(file);
         }
-        let first = self.files.is_empty();
         let named: BTreeSet<&Path> = paths.iter().map(PathBuf::as_path).collect();
         let looked: Vec<(PathBuf, Known)> = present
             .into_par_iter()
             .filter_map(|file| {
                 let known = self.files.get(&file).copied();
-                match look(&file, known, named.contains(file.as_path()), !first) {
+                match look(&file, known, named.contains(file.as_path())) {
                     Look::Now(now) => Some((file, now)),
                     Look::Same | Look::Gone => None,
                 }
@@ -367,11 +401,19 @@ impl Tree {
             let known = self.files.insert(file.clone(), now);
             match known {
                 None => _ = delta.created.insert(file),
-                Some(known) if known.content.is_some() && known.content == now.content => {}
+                Some(known) if known.holds_the_same(&now) => {}
                 Some(_) => _ = delta.changed.insert(file),
             }
         }
-        self.look_outside(&mut delta);
+        if everything
+            || paths.iter().any(|path| {
+                self.above
+                    .iter()
+                    .any(|above| path.parent() == Some(above) || path == above)
+            })
+        {
+            self.look_outside(&mut delta);
+        }
         self.python.follow(
             &self.root,
             &delta,
@@ -397,7 +439,7 @@ impl Tree {
         self.outside.retain(|path, _| found.contains(path));
         for path in found {
             let known = self.outside.get(&path).copied();
-            let Look::Now(now) = look(&path, known, true, true) else {
+            let Look::Now(now) = look(&path, known, true) else {
                 continue;
             };
             let changed = known.is_none_or(|known| known.content != now.content);
@@ -408,6 +450,19 @@ impl Tree {
                 _ = delta.created.insert(path);
             }
         }
+    }
+
+    pub(super) fn files(&self) -> impl Iterator<Item = &PathBuf> {
+        self.files.keys()
+    }
+
+    pub(super) fn is_link_to_a_watched_file(&self, name: &str) -> bool {
+        let path = self.root.join(name);
+        !self.is_watched(&path)
+            && path.is_symlink()
+            && path
+                .canonicalize()
+                .is_ok_and(|target| self.is_watched(&target))
     }
 
     pub(super) fn is_watched(&self, path: &Path) -> bool {
@@ -426,7 +481,7 @@ enum Look {
     Now(Known),
 }
 
-fn look(path: &Path, known: Option<Known>, named: bool, read: bool) -> Look {
+fn look(path: &Path, known: Option<Known>, named: bool) -> Look {
     let now = stamp(path);
     if let Some(known) = known
         && known.stamp == now
@@ -438,7 +493,7 @@ fn look(path: &Path, known: Option<Known>, named: bool, read: bool) -> Look {
         let large = now.len > crate::skipped::MAX_BYTES;
         Look::Now(Known {
             stamp: Some(now),
-            content: (read && !large).then(|| content(path)).flatten(),
+            content: (!large).then(|| content(path)).flatten(),
         })
     })
 }

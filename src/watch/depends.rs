@@ -241,6 +241,44 @@ fn mentioning_in_turn(files: &[&PathBuf], start: &BTreeSet<PathBuf>) -> BTreeSet
     files.iter().copied().cloned().collect()
 }
 
+fn sourced_names(script: &Path) -> String {
+    let text = std::fs::read(script).unwrap_or_default();
+    String::from_utf8_lossy(&text)
+        .lines()
+        .filter(|line| line.contains("source") || line.contains(". "))
+        .flat_map(|line| [line, "\n"])
+        .collect()
+}
+
+pub(super) fn with_sourced<'a>(
+    chosen: BTreeSet<PathBuf>,
+    files: impl Iterator<Item = &'a PathBuf>,
+) -> BTreeSet<PathBuf> {
+    let is_shell = |file: &Path| language(file) == Some(Language::Other(Linter::Shellcheck));
+    let mut left: Vec<PathBuf> = chosen
+        .iter()
+        .filter(|file| is_shell(file))
+        .cloned()
+        .collect();
+    if left.is_empty() {
+        return chosen;
+    }
+    let scripts: Vec<(&PathBuf, String)> = files
+        .filter(|file| is_shell(file))
+        .filter_map(|file| Some((file, file.file_name()?.to_str()?.to_owned())))
+        .collect();
+    let mut all = chosen;
+    while let Some(script) = left.pop() {
+        let names = sourced_names(&script);
+        for (file, name) in &scripts {
+            if names.contains(name.as_str()) && all.insert((*file).clone()) {
+                left.push((*file).clone());
+            }
+        }
+    }
+    all
+}
+
 fn reach(root: &Path, config: &Path) -> PathBuf {
     let Some(folder) = config.parent() else {
         return root.to_path_buf();
@@ -792,6 +830,26 @@ mod tests {
             ("c.c", ""),
         ]);
         assert_eq!(project.lint(&["a.h"], &[]), ["b.c", "b.h"]);
+    }
+
+    #[test]
+    fn a_script_is_linted_with_what_it_sources_in_turn() {
+        let project = project(&[
+            ("run.sh", ". ./lib.sh\n"),
+            ("lib.sh", "source \"$dir/base.sh\"\n"),
+            ("base.sh", ""),
+            ("other.sh", "echo base.sh\n"),
+        ]);
+        let files: Vec<PathBuf> = ["base.sh", "lib.sh", "other.sh", "run.sh"]
+            .iter()
+            .map(|name| project.root.join(name))
+            .collect();
+        let with = |name: &str| {
+            let chosen = BTreeSet::from([project.root.join(name)]);
+            project.shown(&with_sourced(chosen, files.iter()))
+        };
+        assert_eq!(with("run.sh"), ["base.sh", "lib.sh", "run.sh"]);
+        assert_eq!(with("other.sh"), ["other.sh"]);
     }
 
     #[test]

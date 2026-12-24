@@ -231,3 +231,147 @@ fn a_read_only_file_is_kept_and_reported() {
     let nothing = watch.quiet(Duration::from_secs(1));
     assert!(nothing.is_empty(), "{nothing:?}");
 }
+
+const WRITES: &[&str] = &["--fix", "--fmt", "--only", "check"];
+const UNTIDY: &str = "const  a = 1;\n";
+
+#[test]
+fn new_rights_or_a_new_time_are_not_a_save() {
+    let project = Project::new(&[("a.js", UNTIDY), ("b.js", UNTIDY)]);
+    let mut watch = project.watch(WRITES);
+    drop(watch.next());
+    let mode = std::fs::Permissions::from_mode(0o664);
+    std::fs::set_permissions(project.path("a.js"), mode).unwrap();
+    let later = std::time::SystemTime::now() - Duration::from_secs(9);
+    let touched = std::fs::File::options()
+        .append(true)
+        .open(project.path("b.js"))
+        .unwrap();
+    touched.set_modified(later).unwrap();
+    drop(touched);
+    assert_eq!(watch.quiet(Duration::from_millis(700)).len(), 0);
+    assert_eq!(project.read("a.js"), UNTIDY);
+    assert_eq!(project.read("b.js"), UNTIDY);
+}
+
+#[test]
+fn a_file_that_is_no_longer_ignored_is_checked_and_not_rewritten() {
+    let project = Project::new(&[
+        ("a.js", "export const a = 1;\n"),
+        (".gitignore", "gen/\n"),
+        ("gen/b.js", "debugger;\nlet  b;\n"),
+    ]);
+    let mut watch = project.watch(WRITES);
+    drop(watch.next());
+    project.write(".gitignore", "\n");
+    drop(watch.until(|summary| summary.names("gen/b.js")));
+    assert_eq!(project.read("gen/b.js"), "debugger;\nlet  b;\n");
+    project.write("gen/b.js", "let  b;\n");
+    drop(watch.until(|summary| summary.has(" 0 remaining")));
+    assert_eq!(project.read("gen/b.js"), "let b;\n");
+}
+
+#[test]
+fn a_script_is_linted_together_with_what_it_sources() {
+    let project = Project::new(&[
+        ("lib.sh", "export foo=1\n"),
+        ("main.sh", ". ./lib.sh\necho \"$foo\"\n"),
+    ]);
+    let runs = project.outside().join("runs");
+    let tool = fake(
+        &project,
+        "shellcheck",
+        &format!(
+            "case \"$*\" in *--version*) echo 'version: 0.11.0'; exit;; esac\necho \"$*\" >> \"{}\"\necho '{{\"comments\":[]}}'",
+            runs.display()
+        ),
+    );
+    let mut watch = project.watch_with(&["--only", "lint"], &[("RASP_SHELLCHECK", &tool)]);
+    drop(watch.whole_project());
+    std::fs::write(&runs, "").unwrap();
+    project.write("main.sh", ". ./lib.sh\necho \"$foo\"\necho 2\n");
+    drop(watch.next());
+    let run = wait_for(&runs);
+    assert!(run.contains("main.sh") && run.contains("lib.sh"), "{run}");
+}
+
+#[test]
+fn a_project_that_is_deleted_and_made_again_is_watched_again() {
+    let project = Project::new(&[("a.js", "export const a = 1;\n")]);
+    let mut watch = project.watch(&["--only", "check"]);
+    drop(watch.next());
+    std::fs::remove_dir_all(&project.root).unwrap();
+    std::thread::sleep(Duration::from_millis(300));
+    std::fs::create_dir_all(project.root.join(".git")).unwrap();
+    project.write("b.js", "debugger;\n");
+    drop(watch.until(|summary| summary.names("b.js:1:1")));
+    project.write("c.js", "debugger;\n");
+    drop(watch.until(|summary| summary.names("c.js:1:1") && summary.has(" 2 remaining")));
+}
+
+#[test]
+fn findings_of_a_link_are_those_of_its_file() {
+    let project = Project::new(&[("a.py", "import os\n")]);
+    symlink("a.py", project.path("link.py")).unwrap();
+    let mut watch = project.watch(&["--only", "lint"]);
+    let whole = watch.whole_project();
+    assert!(whole.names("a.py:1:8"), "{whole:?}");
+    project.write("a.py", "x = 1\n");
+    drop(watch.until(|summary| summary.has(" 0 remaining")));
+}
+
+#[test]
+fn a_config_above_the_project_counts() {
+    let project = Project::new(&[("a.py", "import os\n")]);
+    let mut watch = project.watch(&["--only", "lint"]);
+    assert!(watch.whole_project().names("ruff/F401"));
+    std::fs::write(
+        project.outside().join("ruff.toml"),
+        "lint.ignore = [\"F401\"]\n",
+    )
+    .unwrap();
+    drop(watch.until(|summary| summary.has(" 0 remaining")));
+}
+
+#[test]
+fn a_folder_that_cannot_be_read_does_not_end_the_watch() {
+    let project = Project::new(&[("a.js", "export const a = 1;\n"), ("closed/b.js", "")]);
+    let closed = project.path("closed");
+    std::fs::set_permissions(&closed, std::fs::Permissions::from_mode(0o0)).unwrap();
+    let mut watch = project.watch(&["--only", "check"]);
+    drop(watch.next());
+    project.write("a.js", "debugger;\n");
+    drop(watch.until(|summary| summary.names("a.js:1:1")));
+    std::fs::set_permissions(&closed, std::fs::Permissions::from_mode(0o755)).unwrap();
+}
+
+#[test]
+fn a_save_while_files_are_fixed_and_formatted_is_never_lost() {
+    let project = Project::new(&[("a.js", "export const a = 1;\n")]);
+    let mut watch = project.watch(WRITES);
+    drop(watch.next());
+    let filler = "call( [1,2,3] );\n".repeat(200);
+    for round in 0..60_u64 {
+        for save in 0..2 {
+            let text = format!("export const  round = \"{round} {save}\";\n{filler}");
+            project.write("a.js", &text);
+            std::thread::sleep(Duration::from_millis(15 + round * 3 % 90));
+        }
+        let wanted = format!("export const round = \"{round} 1\";\n");
+        let end = Instant::now() + Duration::from_secs(20);
+        while !project.read("a.js").starts_with(&wanted) {
+            let now = project.read("a.js");
+            let now = now.lines().next().unwrap_or_default();
+            if Instant::now() > end {
+                let check = project.rasp(&["fmt", "--check"]).output().unwrap();
+                drop(watch.quiet(Duration::from_millis(200)));
+                let last = watch.seen.len().saturating_sub(8);
+                panic!(
+                    "round {round} ended with {now}\n{check:?}\n{}",
+                    watch.seen[last..].join("\n")
+                );
+            }
+            std::thread::sleep(Duration::from_millis(10));
+        }
+    }
+}

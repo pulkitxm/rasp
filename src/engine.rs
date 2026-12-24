@@ -761,12 +761,7 @@ pub(crate) fn overwrite(
     read: impl AsRef<[u8]>,
     updated: impl AsRef<[u8]>,
 ) -> std::io::Result<()> {
-    if std::fs::read(path)? != read.as_ref() {
-        return Err(std::io::Error::other(
-            "the file changed while rasp was running, so it was left alone; run rasp again",
-        ));
-    }
-    crate::write::replace(path, updated)
+    crate::write::replace_unchanged(path, read, updated)
 }
 
 pub(crate) fn read_source(path: &Path, rel: &str) -> Option<String> {

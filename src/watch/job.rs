@@ -299,6 +299,30 @@ pub(super) fn write(
     Some(failed)
 }
 
+pub(super) fn until_settled<State>(
+    state: &mut State,
+    files: &BTreeSet<PathBuf>,
+    mut read: impl FnMut(&mut State, &BTreeSet<PathBuf>) -> Written,
+    mut write: impl FnMut(&mut State, &BTreeSet<PathBuf>) -> Option<()>,
+) -> Option<Written> {
+    let mut left = files.clone();
+    let mut last = read(state, &left);
+    for _ in 0..MOST_FIX_ROUNDS {
+        write(state, &left)?;
+        let now = read(state, &left);
+        left = now
+            .iter()
+            .filter(|(path, content)| last.get(*path) != Some(*content))
+            .map(|(path, _)| path.clone())
+            .collect();
+        last.extend(now);
+        if left.is_empty() {
+            break;
+        }
+    }
+    Some(last)
+}
+
 fn format(runner: Runner<'_>, files: &BTreeSet<PathBuf>) -> Option<Vec<Failure>> {
     let formatted: BTreeSet<PathBuf> = files
         .iter()
@@ -389,7 +413,9 @@ impl Work {
             if let Some(lint) = lint {
                 let mut lint = lint.join().ok().flatten()?;
                 lint.found.retain(|found| {
-                    names.contains(&found.path) || !depends::is_script(Path::new(&found.path))
+                    names.contains(&found.path)
+                        || !depends::is_script(Path::new(&found.path))
+                        || self.root.join(&found.path).is_symlink()
                 });
                 answers.push(lint);
             }
@@ -428,7 +454,9 @@ impl Work {
             let mut answer = self.runner().deadcode(unit)?;
             answer.found.retain(|found| {
                 is_inside(&self.named, &self.root, &found.path)
-                    && (known.contains(&found.path) || !self.root.join(&found.path).is_file())
+                    && (known.contains(&found.path)
+                        || !self.root.join(&found.path).is_file()
+                        || self.root.join(&found.path).is_symlink())
             });
             answers.push(answer);
         }
@@ -437,29 +465,28 @@ impl Work {
 
     fn fix_later(&self) -> Option<Vec<Failure>> {
         let mut failed = Vec::new();
-        let mut left = self.fixing.clone();
-        for _ in 0..MOST_FIX_ROUNDS {
-            if left.is_empty() {
-                break;
-            }
-            let before = contents(&left);
-            let runner = self.writer();
-            failed = runner
-                .report(Engine::Lint, Target::Files(&left), true)?
-                .failed;
-            if self.fmt {
-                failed.extend(format(runner, &left)?);
-            }
-            let written: Written = contents(&left)
-                .into_iter()
-                .filter(|(path, now)| before.get(path) != Some(now))
-                .collect();
-            left = written.keys().cloned().collect();
-            self.written
-                .lock()
-                .unwrap_or_else(PoisonError::into_inner)
-                .extend(written);
+        if self.fixing.is_empty() {
+            return Some(failed);
         }
+        let settled = until_settled(
+            &mut (),
+            &self.fixing,
+            |(), files| contents(files),
+            |(), files| {
+                let runner = self.writer();
+                failed = runner
+                    .report(Engine::Lint, Target::Files(files), true)?
+                    .failed;
+                if self.fmt {
+                    failed.extend(format(runner, files)?);
+                }
+                Some(())
+            },
+        )?;
+        self.written
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .extend(settled);
         Some(failed)
     }
 
@@ -485,6 +512,7 @@ impl Work {
                 lint = found.lint;
                 lint.extend(depends::linted_later(&present));
                 lint.extend(self.job.late.intersection(&present).cloned());
+                lint = depends::with_sourced(lint, files.iter());
                 also = found.also;
             }
         }
@@ -534,4 +562,38 @@ fn contents(files: &BTreeSet<PathBuf>) -> BTreeMap<PathBuf, u128> {
             Some((path.clone(), crate::cache::content(&bytes)))
         })
         .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use std::collections::VecDeque;
+
+    use super::*;
+
+    fn settle(texts: &[u128], next: impl Fn(u128) -> u128) -> (u128, usize) {
+        let file = PathBuf::from("a");
+        let mut saves = VecDeque::from(texts.to_vec());
+        let first = saves.pop_front().unwrap();
+        let mut state = (saves, first, 0);
+        let settled = until_settled(
+            &mut state,
+            &BTreeSet::from([file.clone()]),
+            |state, _| BTreeMap::from([(PathBuf::from("a"), state.1)]),
+            |state, _| {
+                state.1 = state.0.pop_front().unwrap_or_else(|| next(state.1));
+                state.2 += 1;
+                Some(())
+            },
+        );
+        (settled.unwrap()[&file], state.2)
+    }
+
+    #[test]
+    fn a_file_is_written_until_a_round_leaves_it_alone() {
+        let even = |text: u128| text / 2 * 2;
+        assert_eq!(settle(&[2], even), (2, 1));
+        assert_eq!(settle(&[3], even), (2, 2));
+        assert_eq!(settle(&[3, 5, 3], even), (2, 4));
+        assert_eq!(settle(&[3], |text| text + 1).1, MOST_FIX_ROUNDS);
+    }
 }

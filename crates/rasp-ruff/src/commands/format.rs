@@ -274,6 +274,10 @@ pub(crate) fn format_path(
         }
     }
 
+    let notebook = matches!(source_type, SourceType::Python(PySourceType::Ipynb))
+        .then(|| std::fs::read(path).ok())
+        .flatten()
+        .filter(|_| mode.is_write());
     // Extract the sources from the file.
     let unformatted = match SourceKind::from_path(path, source_type) {
         Ok(Some(source_kind)) => source_kind,
@@ -312,9 +316,11 @@ pub(crate) fn format_path(
                 formatted
                     .write(&mut text)
                     .map_err(|err| FormatCommandError::Write(Some(path.to_path_buf()), err))?;
-                rasp_write::replace(path, text).map_err(|err| {
-                    FormatCommandError::Write(Some(path.to_path_buf()), err.into())
-                })?;
+                match &notebook {
+                    Some(read) => rasp_write::replace_unchanged(path, read, text),
+                    None => rasp_write::replace_unchanged(path, unformatted.source_code(), text),
+                }
+                .map_err(|err| FormatCommandError::Write(Some(path.to_path_buf()), err.into()))?;
 
                 // Formatting can change script metadata or turn `#/// script` into a valid
                 // opening marker. The rewritten file may now use different settings.

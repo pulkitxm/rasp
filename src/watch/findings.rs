@@ -194,6 +194,10 @@ impl Findings {
         }
     }
 
+    pub(super) fn has_any_in(&self, file: &str) -> bool {
+        self.by_file.values().any(|files| files.contains_key(file))
+    }
+
     pub(super) fn has_unchecked_projects(&self) -> bool {
         self.failures.iter().any(|(source, failures)| {
             source.engine != Engine::Deadcode

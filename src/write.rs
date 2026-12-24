@@ -5,3 +5,12 @@ pub(crate) fn replace(path: &Path, contents: impl AsRef<[u8]>) -> io::Result<()>
     crate::child::watch_signals();
     rasp_write::replace(path, contents)
 }
+
+pub(crate) fn replace_unchanged(
+    path: &Path,
+    read: impl AsRef<[u8]>,
+    contents: impl AsRef<[u8]>,
+) -> io::Result<()> {
+    crate::child::watch_signals();
+    rasp_write::replace_unchanged(path, read, contents)
+}

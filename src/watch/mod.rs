@@ -8,7 +8,7 @@ mod runs;
 mod stop;
 mod tree;
 
-use std::collections::{BTreeMap, BTreeSet, VecDeque};
+use std::collections::{BTreeSet, VecDeque};
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
@@ -33,8 +33,9 @@ const QUIET: Duration = Duration::from_millis(40);
 const LONGEST_BURST: Duration = Duration::from_secs(1);
 const LINT_BUDGET: Duration = Duration::from_millis(110);
 const SOON_AFTER: Duration = Duration::from_millis(150);
+const LOOK_AGAIN: Duration = Duration::from_millis(200);
 const A_FEW: usize = 3;
-const MOST_FIX_ROUNDS: usize = 3;
+const MOST_FIX_ROUNDS: usize = 20;
 
 #[derive(Debug, Args)]
 pub(crate) struct WatchArgs {
@@ -108,6 +109,7 @@ struct Session<'a> {
     cwd: PathBuf,
     named: Vec<PathBuf>,
     tree: Tree,
+    identity: Option<u128>,
     findings: Findings,
     written: Arc<Mutex<Written>>,
     pending: Job,
@@ -123,8 +125,9 @@ pub(crate) fn run(args: &WatchArgs) -> Result<ExitCode> {
     let (send, receive) = channel();
     let stop = send.clone();
     stop::on_request(move || drop(stop.send(Message::Stop)))?;
+    let cwd = std::env::current_dir()?.canonicalize()?;
     loop {
-        let mut session = Session::open(args, send.clone())?;
+        let mut session = Session::open(args, cwd.clone(), send.clone())?;
         let end = session.follow(&receive);
         let finished = session.is_finished();
         session.end_job(&receive);
@@ -136,8 +139,7 @@ pub(crate) fn run(args: &WatchArgs) -> Result<ExitCode> {
 }
 
 impl<'a> Session<'a> {
-    fn open(args: &'a WatchArgs, send: Sender<Message>) -> Result<Self> {
-        let cwd = std::env::current_dir()?.canonicalize()?;
+    fn open(args: &'a WatchArgs, cwd: PathBuf, send: Sender<Message>) -> Result<Self> {
         let loaded = config::load(&cwd, None)?;
         let root = loaded.root.canonicalize().unwrap_or(loaded.root);
         let mut canonical = crate::canonical::Canonical::default();
@@ -162,6 +164,7 @@ impl<'a> Session<'a> {
         } else {
             named.clone()
         };
+        let identity = identity(&root);
         let events = send.clone();
         let tree = Tree::open(root, starts, loaded.config, move |event| {
             drop(events.send(Message::Disk(event)));
@@ -171,6 +174,7 @@ impl<'a> Session<'a> {
             cwd,
             named,
             tree,
+            identity,
             findings: Findings::default(),
             written: Arc::default(),
             pending: Job::default(),
@@ -250,12 +254,29 @@ impl<'a> Session<'a> {
         if !batch.lost && batch.paths.is_empty() {
             return Ok(false);
         }
-        if self.has_moved(&batch)? {
+        if self.is_another_folder()? || self.has_moved(&batch)? {
             return Ok(true);
         }
         self.changed(&batch)?;
         self.last_run = Some(Instant::now());
         Ok(false)
+    }
+
+    fn is_another_folder(&self) -> Result<bool> {
+        let now = identity(&self.tree.root);
+        if now.is_some() && now == self.identity {
+            return Ok(false);
+        }
+        if now.is_none() {
+            self.screen.say(&format!(
+                "{} is gone, waiting for it to come back",
+                dunce::simplified(&self.tree.root).display()
+            ))?;
+        }
+        while !self.cwd.is_dir() && !stop::requested() {
+            std::thread::sleep(LOOK_AGAIN);
+        }
+        Ok(true)
     }
 
     fn settle(&mut self, batch: &mut Batch, receive: &Receiver<Message>) {
@@ -333,6 +354,9 @@ impl<'a> Session<'a> {
             } else {
                 skip
             };
+            answer
+                .found
+                .retain(|found| !self.tree.is_link_to_a_watched_file(&found.path));
             self.findings.replace(answer, skip, to);
         }
     }
@@ -395,7 +419,14 @@ impl<'a> Session<'a> {
     fn changed(&mut self, batch: &Batch) -> Result<()> {
         let started = Instant::now();
         let mut delta = self.tree.update(&batch.paths, batch.lost)?;
-        if delta.is_empty() {
+        let gone: Vec<String> = batch
+            .paths
+            .iter()
+            .filter(|path| !self.tree.is_watched(path) && !path.exists())
+            .map(|path| self.tree.relative(path))
+            .filter(|name| self.findings.has_any_in(name))
+            .collect();
+        if delta.is_empty() && gone.is_empty() {
             return Ok(());
         }
         if let Some(running) = &self.running {
@@ -414,6 +445,9 @@ impl<'a> Session<'a> {
             let name = self.tree.relative(path);
             self.findings.forget_file(&name, &mut difference);
         }
+        for name in &gone {
+            self.findings.forget_file(name, &mut difference);
+        }
         let present: BTreeSet<PathBuf> = delta
             .present()
             .into_iter()
@@ -423,6 +457,7 @@ impl<'a> Session<'a> {
             let written = self.written();
             present
                 .iter()
+                .filter(|path| delta.changed.contains(*path) || self.is_saved(path, batch))
                 .filter(|path| {
                     written
                         .get(*path)
@@ -441,7 +476,7 @@ impl<'a> Session<'a> {
         let lint = Lint::start(
             self.runner(),
             if lints {
-                depends::linted_at_once(&present)
+                depends::with_sourced(depends::linted_at_once(&present), self.tree.files())
             } else {
                 BTreeSet::new()
             },
@@ -487,42 +522,34 @@ impl<'a> Session<'a> {
         Ok(())
     }
 
-    fn write(&mut self, files: &BTreeSet<PathBuf>, delta: &mut Delta) -> Option<Vec<Failure>> {
-        let mut failed: Vec<Failure> = Vec::new();
-        let mut left = files.clone();
-        for _ in 0..MOST_FIX_ROUNDS {
-            let before = self.contents(&left);
-            failed = job::write(
-                self.runner(),
-                self.args,
-                &left,
-                &depends::fixed_at_once(&left),
-            )?;
-            self.tree.reread(&left);
-            left = self
-                .contents(&left)
-                .into_iter()
-                .filter(|(path, now)| before.get(path) != Some(now))
-                .map(|(path, _)| path)
-                .collect();
-            for path in &left {
-                if let Some(now) = self.tree.content(path) {
-                    _ = self.written().insert(path.clone(), now);
-                }
-            }
-            if left.is_empty() {
-                break;
-            }
-        }
-        delta.changed.retain(|path| path.exists());
-        Some(failed)
+    fn is_saved(&self, path: &Path, batch: &Batch) -> bool {
+        path.ancestors()
+            .take_while(|folder| *folder == path || !self.tree.starts.iter().any(|s| s == folder))
+            .any(|at| batch.paths.contains(at))
     }
 
-    fn contents(&self, files: &BTreeSet<PathBuf>) -> BTreeMap<PathBuf, Option<u128>> {
-        files
-            .iter()
-            .map(|path| (path.clone(), self.tree.content(path)))
-            .collect()
+    fn write(&mut self, files: &BTreeSet<PathBuf>, delta: &mut Delta) -> Option<Vec<Failure>> {
+        let mut failed: Vec<Failure> = Vec::new();
+        let args = self.args;
+        let settled = job::until_settled(
+            self,
+            files,
+            |session, files| {
+                session.tree.reread(files);
+                files
+                    .iter()
+                    .filter_map(|path| Some((path.clone(), session.tree.content(path)?)))
+                    .collect()
+            },
+            |session, files| {
+                let linted = depends::fixed_at_once(files);
+                failed = job::write(session.runner(), args, files, &linted)?;
+                Some(())
+            },
+        )?;
+        self.written().extend(settled);
+        delta.changed.retain(|path| path.exists());
+        Some(failed)
     }
 
     fn written(&self) -> MutexGuard<'_, Written> {
@@ -614,6 +641,24 @@ impl<'a> Session<'a> {
         }
         ExitCode::from(u8::from(!self.findings.remaining().is_empty()))
     }
+}
+
+#[cfg(unix)]
+fn identity(folder: &Path) -> Option<u128> {
+    use std::os::unix::fs::MetadataExt as _;
+    let meta = std::fs::metadata(folder).ok()?;
+    meta.is_dir()
+        .then(|| (u128::from(meta.dev()) << 64) | u128::from(meta.ino()))
+}
+
+#[cfg(not(unix))]
+fn identity(folder: &Path) -> Option<u128> {
+    let meta = std::fs::metadata(folder).ok()?;
+    let created = meta.created().ok()?;
+    meta.is_dir()
+        .then(|| created.duration_since(std::time::UNIX_EPOCH).ok())
+        .flatten()
+        .map(|age| age.as_nanos())
 }
 
 fn describe(checked: usize, removed: usize) -> String {
