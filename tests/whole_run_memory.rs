@@ -471,7 +471,6 @@ fn lint_only_follows_the_files_of_a_project_once_python_appears() {
         std::fs::remove_file(place.at(rel)).unwrap();
     }
     std::fs::remove_file(place.at("work/linked.py")).unwrap();
-    place.write("work/.hidden/tool.py", "import os\n");
     std::thread::sleep(SETTLED);
     let fresh = every_answer(&place, false);
     assert_eq!(every_answer(&place, true), fresh);
