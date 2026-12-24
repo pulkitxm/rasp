@@ -947,7 +947,13 @@ impl Run {
             let path = crate::engine::relative(root, &dir.join(&file.path));
             let offenses = file.offenses.into_iter();
             let offenses = offenses.filter(|offense| checked(&offense.cop_name));
-            let found = offenses.map(|offense| offense.found(path.clone()));
+            let found = offenses.map(|offense| {
+                let mut found = offense.found(path.clone());
+                if let Some(missing) = &missing {
+                    found.severity = missing.severity(found.severity);
+                }
+                found
+            });
             inspected.found.extend(found);
         }
         inspected.missing = missing

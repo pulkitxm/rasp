@@ -5,6 +5,7 @@ use anyhow::Result;
 use serde::Deserialize;
 
 use super::{asks_for_a_server, bundle_hint, run};
+use crate::diagnostic::Severity;
 use crate::style::plural;
 
 const SHIM: &str = include_str!("../rubocop_partial.rb");
@@ -107,6 +108,14 @@ impl Missing {
         cop == SYNTAX || !(self.syntax_only || self.skipped.iter().any(|skipped| skipped == cop))
     }
 
+    pub(super) fn severity(&self, told: Severity) -> Severity {
+        if self.syntax_only {
+            Severity::Warn
+        } else {
+            told
+        }
+    }
+
     pub(super) fn unformatted(&self) -> Option<String> {
         let unlisted = (!self.unlisted.is_empty()).then(|| {
             let names = listed(&self.unlisted);
@@ -114,7 +123,13 @@ impl Missing {
         });
         let blocked = (!self.blockers.is_empty()).then(|| {
             let names = listed(&self.blockers);
-            let remedy = self.install(|gem| self.blockers.iter().any(|name| name.contains(gem)));
+            let blocks = |gem: &str| {
+                self.blockers
+                    .iter()
+                    .any(|name| name.replace('/', "-") == gem)
+            };
+            let known = self.gems.iter().filter(|gem| blocks(gem)).count() == self.blockers.len();
+            let remedy = self.install(|gem| blocks(gem) || !known);
             format!("{names} did not load and can change the layout{remedy}")
         });
         let reasons: Vec<String> = unlisted.into_iter().chain(blocked).collect();
@@ -135,6 +150,10 @@ impl Missing {
         let gems: Vec<&str> = gems.filter(|gem| wanted(gem)).collect();
         if gems.is_empty() {
             return String::new();
+        }
+        if std::env::var_os("BUNDLE_GEMFILE").is_some() {
+            let gems = gems.join(", ");
+            return format!("; add {gems} to the Gemfile and run `bundle install`");
         }
         format!("; run `gem install {}`", gems.join(" "))
     }

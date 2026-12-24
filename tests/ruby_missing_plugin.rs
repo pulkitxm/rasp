@@ -61,6 +61,10 @@ impl Project {
     }
 
     fn rasp(&self, args: &[&str]) -> Shown {
+        self.rasp_with(args, &[])
+    }
+
+    fn rasp_with(&self, args: &[&str], variables: &[(&str, &str)]) -> Shown {
         let output = Command::new(env!("CARGO_BIN_EXE_rasp"))
             .args(args)
             .current_dir(&self.root)
@@ -69,6 +73,7 @@ impl Project {
             .env("NO_COLOR", "1")
             .env_remove("BUNDLE_GEMFILE")
             .env_remove("GITHUB_ACTIONS")
+            .envs(variables.iter().copied())
             .output()
             .unwrap();
         let text = [&output.stdout, &output.stderr]
@@ -503,7 +508,8 @@ fn new_syntax_is_no_error_when_the_missing_style_may_set_the_ruby_version() {
         let of = |name: &str| shown.text.contains(&format!("\"{name}\""));
         assert_eq!(of("new.rb"), wanted, "{version:?} {}", shown.text);
         assert!(of("broken.rb") && !of("old.rb"), "{}", shown.text);
-        assert!(shown.text.contains("Lint/Syntax"), "{}", shown.text);
+        assert!(shown.text.contains("\"warning\""), "{}", shown.text);
+        assert!(!shown.text.contains("\"error\""), "{}", shown.text);
         assert!(
             shown
                 .text
@@ -549,22 +555,53 @@ fn a_config_that_stops_both_lint_and_fix_is_told_once() {
 }
 
 #[test]
-fn a_plugin_that_lacks_its_own_gem_gives_no_broken_install_command() {
-    let config = format!("require: ./rubocop-acme.rb\nplugins: rubocop-acme\n{QUIET}");
-    let Some(project) = Project::new(&[&[
-        (".rubocop.yml", &config),
-        ("rubocop-acme.rb", "require 'acme_core'\n"),
-        ("a.rb", UGLY),
-    ]]) else {
+fn a_plugin_that_is_there_but_does_not_load_gives_no_install_command() {
+    for (body, reason) in [
+        ("require 'acme_core'\n", "acme_core"),
+        ("raise 'no luck today'\n", "no luck today"),
+    ] {
+        let config =
+            format!("require:\n  - ./path.rb\n  - rubocop-graphql\n  - rubocop-acme\n{QUIET}");
+        let Some(project) = Project::new(&[&[
+            (".rubocop.yml", &config),
+            ("path.rb", "$LOAD_PATH.unshift(File.join(__dir__, 'lib'))\n"),
+            ("lib/rubocop-acme.rb", body),
+            ("a.rb", UGLY),
+        ]]) else {
+            return;
+        };
+        for args in [["lint", "."], ["fmt", "."]] {
+            let shown = project.rasp(&args);
+            assert!(shown.text.contains(reason), "{}", shown.text);
+            assert!(
+                shown.text.contains("run `gem install rubocop-graphql`"),
+                "{}",
+                shown.text
+            );
+        }
+        assert_eq!(project.read("a.rb"), UGLY);
+    }
+}
+
+#[test]
+fn under_bundler_the_gem_belongs_in_the_gemfile() {
+    let config = format!("plugins: rubocop-no-such-style\n{QUIET}");
+    let Some(project) = with(&config) else {
         return;
     };
-    let shown = project.rasp(&["lint", "."]);
-    assert!(shown.text.contains("acme_core"), "{}", shown.text);
-    assert!(
-        shown.text.contains("run `gem install rubocop-acme`"),
-        "{}",
-        shown.text
-    );
+    let gemfile = project.root.join("Gemfile");
+    let gemfile = gemfile.to_str().unwrap();
+    for args in [["lint", "."], ["fmt", "."]] {
+        let shown = project.rasp_with(&args, &[("BUNDLE_GEMFILE", gemfile)]);
+        assert!(
+            shown
+                .text
+                .contains("add rubocop-no-such-style to the Gemfile and run `bundle install`"),
+            "{}",
+            shown.text
+        );
+        assert!(!shown.text.contains("gem install"), "{}", shown.text);
+    }
 }
 
 #[test]
