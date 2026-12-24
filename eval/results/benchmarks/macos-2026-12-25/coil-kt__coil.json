@@ -1,0 +1,404 @@
+{
+ "category": "kotlin",
+ "language": "Kotlin",
+ "stars": 11979,
+ "group": 1,
+ "url": "https://github.com/coil-kt/coil",
+ "commit": "7a0dd412e27f452c515b10679bcc3c6feb4b6465",
+ "name": "coil-kt/coil",
+ "languages": {
+  "Batch": 1,
+  "CSS": 1,
+  "HTML": 2,
+  "JavaScript": 6,
+  "JSON": 7,
+  "Kotlin": 506,
+  "Markdown": 32,
+  "Prolog": 4,
+  "Shell": 7,
+  "SVG": 10,
+  "Swift": 2,
+  "Plain Text": 4,
+  "TOML": 1,
+  "Xcode Config": 1,
+  "XML": 28,
+  "YAML": 2
+ },
+ "code_lines": 44783,
+ "has_js": true,
+ "has_py": false,
+ "config_files": {},
+ "commands": {
+  "check": {
+   "rasp": {
+    "exit": 0,
+    "status": "ok",
+    "probe_s": 0.07916962495073676,
+    "rss_mb": 19.328125,
+    "stderr": "",
+    "median_s": 0.026250875,
+    "mean_s": 0.0348549206,
+    "stddev_s": 0.0218327661663513,
+    "runs": 10,
+    "repeat": {
+     "exit": 0,
+     "status": "ok",
+     "probe_s": 0.027173291891813278,
+     "rss_mb": 15.3125,
+     "stderr": "",
+     "median_s": 0.016039583500000003,
+     "mean_s": 0.028775650100000005,
+     "stddev_s": 0.042460242124265433,
+     "runs": 10,
+     "prime_s": 0.04165504197590053
+    }
+   }
+  },
+  "fmt": {
+   "rasp": {
+    "exit": 1,
+    "status": "ok",
+    "probe_s": 0.780574708012864,
+    "rss_mb": 37.015625,
+    "stderr": "B is over the 10 MiB limit\nwarning: skipped coil-video/src/androidTest/assets/video.mp4: 11 MiB is over the 10 MiB limit\nwarning: skipped coil-video/src/androidTest/assets/video_with_thumb.mp4: 11 MiB is over the 10 MiB limit\nwarning: skipped docs/images/crossfade.mp4: 11 MiB is over the 10 MiB limit\nwarning: skipped samples/shared/src/androidMain/assets/video.mp4: 11 MiB is over the 10 MiB limit\n",
+    "stdout_tail": "would reformat .github/ISSUE_TEMPLATE/CONTRIBUTING.md  +1 -1\nwould reformat .github/ISSUE_TEMPLATE/bug_report.md  +3 -3\nwould reformat .github/ISSUE_TEMPLATE/config.yml  +3 -3\nwould reformat .github/ISSUE_TEMPLATE/feature_request.md  +2 -2\nwould reformat .github/workflows/ci.yml  +29 -13\nwould reformat AGENTS.md  +6 -0\nwould reformat CHANGELOG.md  +7 -1\nwould reformat README-fa.md  +1 -0\nwould reformat README-uz.md  +1 -0\nwould reformat RELEASING.md  +15 -15\nwould reformat SECURITY.md  +1 -1\nwould reformat coil-core/karma.config.d/karma.conf.js  +4 -4\nwould reformat coil-core/karma.config.d/timeout.js  +3 -3\nwould reformat deploy_docs.sh  +14 -14\nwould reformat docs/code_of_conduct.md  +10 -10\nwould reformat docs/css/site.css  +4 -1\nwould reformat docs/getting_started.md  +17 -17\nwould reformat docs/recipes.md  +1 -1\nwould reformat docs/upgrading_to_coil2.md  +2 -2\nwould reformat gradle/nodejs/registerSkikoMjsWorkaround.cjs  +44 -41\nwould reformat internal/benchmark/benchmark_output.md  +30 -30\nwould reformat jitpack.yml  +1 -1\nwould reformat karma.browser.d/00-disable-wasm-streaming.js  +13 -13\nwould reformat karma.config.d/00-disable-wasm-streaming.js  +4 -8\nwould reformat karma.config.d/10-timeouts.js  +14 -14\nwould reformat mkdocs.yml  +79 -79\nwould reformat renovate.json5  +28 -34\nwould reformat samples/compose/iosApp/iosApp/Assets.xcassets/AccentColor.colorset/Contents.json  +8 -8\nwould reformat samples/compose/iosApp/iosApp/Assets.xcassets/AppIcon.appiconset/Contents.json  +21 -21\nwould reformat samples/compose/iosApp/iosApp/Assets.xcassets/Contents.json  +4 -4\nwould reformat samples/compose/iosApp/iosApp/ContentView.swift  +11 -11\nwould reformat samples/compose/iosApp/iosApp/Preview Content/Preview Assets.xcassets/Contents.json  +5 -5\nwould reformat samples/compose/iosApp/iosApp/iOSApp.swift  +5 -5\nwould reformat samples/compose/src/jsMain/resources/index.html  +24 -24\nwould reformat samples/compose/src/wasmJsMain/resources/index.html  +22 -22\nwould reformat test.sh  +26 -26\n\u2717 36 files need formatting\nScanned 66 files in 692ms",
+    "stderr_tail": "warning: skipped coil-core/src/androidDeviceTest/res/drawable-nodpi/very_large.jpg: 56 MiB is over the 10 MiB limit\nwarning: skipped coil-video/src/androidTest/assets/nested/video.mp4: 11 MiB is over the 10 MiB limit\nwarning: skipped coil-video/src/androidTest/assets/video.mp4: 11 MiB is over the 10 MiB limit\nwarning: skipped coil-video/src/androidTest/assets/video_with_thumb.mp4: 11 MiB is over the 10 MiB limit\nwarning: skipped docs/images/crossfade.mp4: 11 MiB is over the 10 MiB limit\nwarning: skipped samples/shared/src/androidMain/assets/video.mp4: 11 MiB is over the 10 MiB limit",
+    "median_s": 0.269605166,
+    "mean_s": 0.2793580996,
+    "stddev_s": 0.03357044174166386,
+    "runs": 5,
+    "repeat": {
+     "exit": 1,
+     "status": "ok",
+     "probe_s": 0.13158849999308586,
+     "rss_mb": 36.609375,
+     "stderr": "B is over the 10 MiB limit\nwarning: skipped coil-video/src/androidTest/assets/video.mp4: 11 MiB is over the 10 MiB limit\nwarning: skipped coil-video/src/androidTest/assets/video_with_thumb.mp4: 11 MiB is over the 10 MiB limit\nwarning: skipped docs/images/crossfade.mp4: 11 MiB is over the 10 MiB limit\nwarning: skipped samples/shared/src/androidMain/assets/video.mp4: 11 MiB is over the 10 MiB limit\n",
+     "stdout_tail": "would reformat .github/ISSUE_TEMPLATE/CONTRIBUTING.md  +1 -1\nwould reformat .github/ISSUE_TEMPLATE/bug_report.md  +3 -3\nwould reformat .github/ISSUE_TEMPLATE/config.yml  +3 -3\nwould reformat .github/ISSUE_TEMPLATE/feature_request.md  +2 -2\nwould reformat .github/workflows/ci.yml  +29 -13\nwould reformat AGENTS.md  +6 -0\nwould reformat CHANGELOG.md  +7 -1\nwould reformat README-fa.md  +1 -0\nwould reformat README-uz.md  +1 -0\nwould reformat RELEASING.md  +15 -15\nwould reformat SECURITY.md  +1 -1\nwould reformat coil-core/karma.config.d/karma.conf.js  +4 -4\nwould reformat coil-core/karma.config.d/timeout.js  +3 -3\nwould reformat deploy_docs.sh  +14 -14\nwould reformat docs/code_of_conduct.md  +10 -10\nwould reformat docs/css/site.css  +4 -1\nwould reformat docs/getting_started.md  +17 -17\nwould reformat docs/recipes.md  +1 -1\nwould reformat docs/upgrading_to_coil2.md  +2 -2\nwould reformat gradle/nodejs/registerSkikoMjsWorkaround.cjs  +44 -41\nwould reformat internal/benchmark/benchmark_output.md  +30 -30\nwould reformat jitpack.yml  +1 -1\nwould reformat karma.browser.d/00-disable-wasm-streaming.js  +13 -13\nwould reformat karma.config.d/00-disable-wasm-streaming.js  +4 -8\nwould reformat karma.config.d/10-timeouts.js  +14 -14\nwould reformat mkdocs.yml  +79 -79\nwould reformat renovate.json5  +28 -34\nwould reformat samples/compose/iosApp/iosApp/Assets.xcassets/AccentColor.colorset/Contents.json  +8 -8\nwould reformat samples/compose/iosApp/iosApp/Assets.xcassets/AppIcon.appiconset/Contents.json  +21 -21\nwould reformat samples/compose/iosApp/iosApp/Assets.xcassets/Contents.json  +4 -4\nwould reformat samples/compose/iosApp/iosApp/ContentView.swift  +11 -11\nwould reformat samples/compose/iosApp/iosApp/Preview Content/Preview Assets.xcassets/Contents.json  +5 -5\nwould reformat samples/compose/iosApp/iosApp/iOSApp.swift  +5 -5\nwould reformat samples/compose/src/jsMain/resources/index.html  +24 -24\nwould reformat samples/compose/src/wasmJsMain/resources/index.html  +22 -22\nwould reformat test.sh  +26 -26\n\u2717 36 files need formatting\nScanned 66 files in 76ms",
+     "stderr_tail": "warning: skipped coil-core/src/androidDeviceTest/res/drawable-nodpi/very_large.jpg: 56 MiB is over the 10 MiB limit\nwarning: skipped coil-video/src/androidTest/assets/nested/video.mp4: 11 MiB is over the 10 MiB limit\nwarning: skipped coil-video/src/androidTest/assets/video.mp4: 11 MiB is over the 10 MiB limit\nwarning: skipped coil-video/src/androidTest/assets/video_with_thumb.mp4: 11 MiB is over the 10 MiB limit\nwarning: skipped docs/images/crossfade.mp4: 11 MiB is over the 10 MiB limit\nwarning: skipped samples/shared/src/androidMain/assets/video.mp4: 11 MiB is over the 10 MiB limit",
+     "median_s": 0.1778560835,
+     "mean_s": 0.1828079502,
+     "stddev_s": 0.02935738927265751,
+     "runs": 10,
+     "prime_s": 0.37777187512256205
+    }
+   },
+   "prettier": {
+    "exit": 1,
+    "status": "ok",
+    "probe_s": 3.7350410409271717,
+    "rss_mb": 376.5,
+    "stderr": "pIcon.appiconset/Contents.json\n[warn] samples/compose/iosApp/iosApp/Assets.xcassets/Contents.json\n[warn] samples/compose/iosApp/iosApp/Preview Content/Preview Assets.xcassets/Contents.json\n[warn] samples/compose/src/jsMain/resources/index.html\n[warn] samples/compose/src/wasmJsMain/resources/index.html\n[warn] SECURITY.md\n[warn] Code style issues found in 39 files. Run Prettier with --write to fix.\n",
+    "stdout_tail": "Checking formatting...",
+    "stderr_tail": "[warn] .github/ISSUE_TEMPLATE/bug_report.md\n[warn] .github/ISSUE_TEMPLATE/config.yml\n[warn] .github/ISSUE_TEMPLATE/CONTRIBUTING.md\n[warn] .github/ISSUE_TEMPLATE/feature_request.md\n[warn] .github/workflows/ci.yml\n[warn] AGENTS.md\n[warn] CHANGELOG.md\n[warn] coil-compose/README.md\n[warn] coil-core/karma.config.d/karma.conf.js\n[warn] coil-core/karma.config.d/timeout.js\n[warn] coil-gif/README.md\n[warn] coil-network-core/README.md\n[warn] docs/code_of_conduct.md\n[warn] docs/css/site.css\n[warn] docs/faq.md\n[warn] docs/getting_started.md\n[warn] docs/image_pipeline.md\n[warn] docs/image_requests.md\n[warn] docs/java_compatibility.md\n[warn] docs/recipes.md\n[warn] docs/upgrading_to_coil2.md\n[warn] gradle/nodejs/registerSkikoMjsWorkaround.cjs\n[warn] internal/benchmark/benchmark_output.md\n[warn] jitpack.yml\n[warn] karma.browser.d/00-disable-wasm-streaming.js\n[warn] karma.config.d/00-disable-wasm-streaming.js\n[warn] karma.config.d/10-timeouts.js\n[warn] mkdocs.yml\n[warn] README-fa.md\n[warn] README-uz.md\n[warn] RELEASING.md\n[warn] renovate.json5\n[warn] samples/compose/iosApp/iosApp/Assets.xcassets/AccentColor.colorset/Contents.json\n[warn] samples/compose/iosApp/iosApp/Assets.xcassets/AppIcon.appiconset/Contents.json\n[warn] samples/compose/iosApp/iosApp/Assets.xcassets/Contents.json\n[warn] samples/compose/iosApp/iosApp/Preview Content/Preview Assets.xcassets/Contents.json\n[warn] samples/compose/src/jsMain/resources/index.html\n[warn] samples/compose/src/wasmJsMain/resources/index.html\n[warn] SECURITY.md\n[warn] Code style issues found in 39 files. Run Prettier with --write to fix.",
+    "median_s": 3.590449375,
+    "mean_s": 3.6715733748000003,
+    "stddev_s": 0.2329498035596088,
+    "runs": 5
+   },
+   "biome": {
+    "exit": 1,
+    "status": "ok",
+    "probe_s": 0.2863446669653058,
+    "rss_mb": 44.625,
+    "stderr": "css/site.css\"\n     85  85 \u2502   \n     86  86 \u2502   # Extensions\n  \n\nThe number of diagnostics exceeds the limit allowed. Use --max-diagnostics to increase it.\nDiagnostics not shown: 14.\nChecked 54 files in 32ms. No fixes applied.\nFound 34 errors.\nformat \u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\n\n  \u00d7 Some errors were emitted while running checks.\n  \n\n",
+    "stdout_tail": "",
+    "stderr_tail": "         59 \u2502 + \u00b7\u00b7-\u00b7\"Getting\u00b7Started\":\u00b7getting_started.md\n         60 \u2502 + \u00b7\u00b7-\u00b7\"Compose\":\u00b7compose.md\n         61 \u2502 + \u00b7\u00b7-\u00b7\"Network\u00b7Images\":\u00b7network.md\n         62 \u2502 + \u00b7\u00b7-\u00b7\"Image\u00b7Loaders\":\u00b7image_loaders.md\n         63 \u2502 + \u00b7\u00b7-\u00b7\"Image\u00b7Requests\":\u00b7image_requests.md\n         64 \u2502 + \u00b7\u00b7-\u00b7\"Extending\u00b7the\u00b7Image\u00b7Pipeline\":\u00b7image_pipeline.md\n         65 \u2502 + \u00b7\u00b7-\u00b7\"GIFs\":\u00b7gifs.md\n         66 \u2502 + \u00b7\u00b7-\u00b7\"SVGs\":\u00b7svgs.md\n         67 \u2502 + \u00b7\u00b7-\u00b7\"Video\u00b7Frames\":\u00b7videos.md\n         68 \u2502 + \u00b7\u00b7-\u00b7\"Testing\":\u00b7testing.md\n         69 \u2502 + \u00b7\u00b7-\u00b7\"Recipes\":\u00b7recipes.md\n         70 \u2502 + \u00b7\u00b7-\u00b7\"FAQ\":\u00b7faq.md\n         71 \u2502 + \u00b7\u00b7-\u00b7\"Java\u00b7Compatibility\":\u00b7java_compatibility.md\n         72 \u2502 + \u00b7\u00b7-\u00b7\"Migrating\u00b7from\u00b7Glide/Picasso\":\u00b7migrating.md\n         73 \u2502 + \u00b7\u00b7-\u00b7\"Upgrading\u00b7to\u00b7Coil\u00b72.x\":\u00b7upgrading_to_coil2.md\n         74 \u2502 + \u00b7\u00b7-\u00b7\"Upgrading\u00b7to\u00b7Coil\u00b73.x\":\u00b7upgrading_to_coil3.md\n         75 \u2502 + \u00b7\u00b7-\u00b7\"Works\u00b7with\u00b7Coil\":\u00b7works_with_coil.md\n         76 \u2502 + \u00b7\u00b7-\u00b7\"API\u00b7\u23cf\":\u00b7api/index.html\n         77 \u2502 + \u00b7\u00b7-\u00b7\"WASM\u00b7Sample\u00b7\u23cf\":\u00b7sample/index.html\n         78 \u2502 + \u00b7\u00b7-\u00b7\"Change\u00b7Log\":\u00b7changelog.md\n         79 \u2502 + \u00b7\u00b7-\u00b7\"Contributing\":\u00b7contributing.md\n         80 \u2502 + \u00b7\u00b7-\u00b7\"Code\u00b7of\u00b7Conduct\":\u00b7code_of_conduct.md\n     81  81 \u2502   \n     82  82 \u2502   # CSS\n     83  83 \u2502   extra_css:\n     84     \u2502 - \u00b7\u00b7-\u00b7'css/site.css'\n         84 \u2502 + \u00b7\u00b7-\u00b7\"css/site.css\"\n     85  85 \u2502   \n     86  86 \u2502   # Extensions\n  \n\nThe number of diagnostics exceeds the limit allowed. Use --max-diagnostics to increase it.\nDiagnostics not shown: 14.\nChecked 54 files in 32ms. No fixes applied.\nFound 34 errors.\nformat \u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\n\n  \u00d7 Some errors were emitted while running checks.\n  \n",
+    "median_s": 0.21649337500000002,
+    "mean_s": 0.21343092079999998,
+    "stddev_s": 0.018698046774600446,
+    "runs": 10
+   }
+  },
+  "lint": {
+   "rasp": {
+    "exit": 1,
+    "status": "ok",
+    "probe_s": 0.7802267919760197,
+    "rss_mb": 51.25,
+    "stderr": "warning: Java is not installed, so Kotlin files were not linted; install a JDK or set JAVA_HOME or RASP_JAVA\n",
+    "stdout_tail": "\ndocs/getting_started.md\n    22:111  error  File not found. Check if file exists and path is correct: docs/network.md#ktor-network-engines  links/missing-file\n         \u2502  OkHttp supports Android and desktop JVM. For shared networking code that also targets iOS or the web\n   113:135  error  File not found. Check if file exists and path is correct: docs/network.md  links/missing-file\n         \u2502  * `io.coil-kt.coil3:coil-network-core` provides `NetworkClient` and `NetworkFetcher` for integrating\n   119:129  error  File not found. Check if file exists and path is correct: docs/gifs.md  links/missing-file\n         \u2502  * `io.coil-kt.coil3:coil-gif`: Includes two [decoders](/coil/api/coil-core/coil3.decode/-decoder) to\n   120:126  error  File not found. Check if file exists and path is correct: docs/svgs.md  links/missing-file\n         \u2502  * `io.coil-kt.coil3:coil-svg`: Includes a [decoder](/coil/api/coil-core/coil3.decode/-decoder) to su\n   121:255  error  File not found. Check if file exists and path is correct: docs/videos.md  links/missing-file\n         \u2502  * `io.coil-kt.coil3:coil-video`: Includes a [decoder](/coil/api/coil-core/coil3.decode/-decoder) to \n    122:74  error  File not found. Check if file exists and path is correct: docs/testing.md  links/missing-file\n         \u2502  * `io.coil-kt.coil3:coil-test`: Includes classes to support testing. See [testing](testing.md) for m\n         \u2502                                                                           ^\n\ndocs/recipes.md\n     36:22  error  File not found. Check if file exists and path is correct: images/crossfade.mp4  links/missing-file\n         \u2502  <source src=\"../images/crossfade.mp4\" type=\"video/mp4\">\n         \u2502               ^\n\ndocs/upgrading_to_coil2.md\n    65:217  error  File not found. Check if file exists and path is correct: docs/compose.md  links/missing-file\n         \u2502  Additionally, Coil now has `AsyncImage` and `SubcomposeAsyncImage` composable functions, which add n\n\ndocs/upgrading_to_coil3.md\n     22:80  error  File not found. Check if file exists and path is correct: docs/network.md  links/missing-file\n         \u2502  **`coil-core` no longer supports loading images from the network by default.** [You must add a depen\n         \u2502                                                                                 ^\n     24:77  error  File not found. Check if file exists and path is correct: docs/network.md  links/missing-file\n         \u2502  Additionally, cache control headers are no longer respected by default. See [here](network.md) for m\n         \u2502                                                                              ^\n\nsamples/compose/iosApp/iosApp/iOSApp.swift\n       4:8  error  Type name 'iOSApp' should start with an uppercase character  swiftlint/type_name\n         \u2502  struct iOSApp: App {\n         \u2502         ^\n\n\u2717 12 errors and 0 warnings in 6 files\nLinted 557 files in 762ms",
+    "stderr_tail": "warning: Java is not installed, so Kotlin files were not linted; install a JDK or set JAVA_HOME or RASP_JAVA",
+    "median_s": 0.297106083,
+    "mean_s": 0.2930349916,
+    "stddev_s": 0.018895101679325454,
+    "runs": 5,
+    "repeat": {
+     "exit": 1,
+     "status": "ok",
+     "probe_s": 0.3426251248456538,
+     "rss_mb": 51.234375,
+     "stderr": "warning: Java is not installed, so Kotlin files were not linted; install a JDK or set JAVA_HOME or RASP_JAVA\n",
+     "stdout_tail": "\ndocs/getting_started.md\n    22:111  error  File not found. Check if file exists and path is correct: docs/network.md#ktor-network-engines  links/missing-file\n         \u2502  OkHttp supports Android and desktop JVM. For shared networking code that also targets iOS or the web\n   113:135  error  File not found. Check if file exists and path is correct: docs/network.md  links/missing-file\n         \u2502  * `io.coil-kt.coil3:coil-network-core` provides `NetworkClient` and `NetworkFetcher` for integrating\n   119:129  error  File not found. Check if file exists and path is correct: docs/gifs.md  links/missing-file\n         \u2502  * `io.coil-kt.coil3:coil-gif`: Includes two [decoders](/coil/api/coil-core/coil3.decode/-decoder) to\n   120:126  error  File not found. Check if file exists and path is correct: docs/svgs.md  links/missing-file\n         \u2502  * `io.coil-kt.coil3:coil-svg`: Includes a [decoder](/coil/api/coil-core/coil3.decode/-decoder) to su\n   121:255  error  File not found. Check if file exists and path is correct: docs/videos.md  links/missing-file\n         \u2502  * `io.coil-kt.coil3:coil-video`: Includes a [decoder](/coil/api/coil-core/coil3.decode/-decoder) to \n    122:74  error  File not found. Check if file exists and path is correct: docs/testing.md  links/missing-file\n         \u2502  * `io.coil-kt.coil3:coil-test`: Includes classes to support testing. See [testing](testing.md) for m\n         \u2502                                                                           ^\n\ndocs/recipes.md\n     36:22  error  File not found. Check if file exists and path is correct: images/crossfade.mp4  links/missing-file\n         \u2502  <source src=\"../images/crossfade.mp4\" type=\"video/mp4\">\n         \u2502               ^\n\ndocs/upgrading_to_coil2.md\n    65:217  error  File not found. Check if file exists and path is correct: docs/compose.md  links/missing-file\n         \u2502  Additionally, Coil now has `AsyncImage` and `SubcomposeAsyncImage` composable functions, which add n\n\ndocs/upgrading_to_coil3.md\n     22:80  error  File not found. Check if file exists and path is correct: docs/network.md  links/missing-file\n         \u2502  **`coil-core` no longer supports loading images from the network by default.** [You must add a depen\n         \u2502                                                                                 ^\n     24:77  error  File not found. Check if file exists and path is correct: docs/network.md  links/missing-file\n         \u2502  Additionally, cache control headers are no longer respected by default. See [here](network.md) for m\n         \u2502                                                                              ^\n\nsamples/compose/iosApp/iosApp/iOSApp.swift\n       4:8  error  Type name 'iOSApp' should start with an uppercase character  swiftlint/type_name\n         \u2502  struct iOSApp: App {\n         \u2502         ^\n\n\u2717 12 errors and 0 warnings in 6 files\nLinted 557 files in 331ms",
+     "stderr_tail": "warning: Java is not installed, so Kotlin files were not linted; install a JDK or set JAVA_HOME or RASP_JAVA",
+     "median_s": 0.2928663745,
+     "mean_s": 0.29327839580000004,
+     "stddev_s": 0.018357565872875726,
+     "runs": 10,
+     "prime_s": 0.3487636661157012
+    }
+   },
+   "eslint": {
+    "exit": 1,
+    "status": "ok",
+    "probe_s": 3.814039083896205,
+    "rss_mb": 202.53125,
+    "stderr": "",
+    "stdout_tail": "  3:14  error  A `require()` style import is forbidden  @typescript-eslint/no-require-imports\n  3:14  error  'require' is not defined                 no-undef\n\n$RASP_EVAL_CACHE/repos/coil-kt__coil/karma.browser.d/00-disable-wasm-streaming.js\n   5:14  error  'WebAssembly' is not defined  no-undef\n   6:14  error  'WebAssembly' is not defined  no-undef\n   8:23  error  'WebAssembly' is not defined  no-undef\n   8:52  error  'WebAssembly' is not defined  no-undef\n  10:3   error  'WebAssembly' is not defined  no-undef\n\n$RASP_EVAL_CACHE/repos/coil-kt__coil/karma.config.d/00-disable-wasm-streaming.js\n  3:14  error  A `require()` style import is forbidden  @typescript-eslint/no-require-imports\n  3:14  error  'require' is not defined                 no-undef\n  4:30  error  'config' is not defined                  no-undef\n  6:1   error  'config' is not defined                  no-undef\n  6:16  error  'config' is not defined                  no-undef\n  7:1   error  'config' is not defined                  no-undef\n\n$RASP_EVAL_CACHE/repos/coil-kt__coil/karma.config.d/10-timeouts.js\n   4:1   error  'config' is not defined  no-undef\n   4:17  error  'config' is not defined  no-undef\n   5:1   error  'config' is not defined  no-undef\n   5:23  error  'config' is not defined  no-undef\n   6:1   error  'config' is not defined  no-undef\n   8:1   error  'config' is not defined  no-undef\n   9:1   error  'config' is not defined  no-undef\n  10:1   error  'config' is not defined  no-undef\n  11:1   error  'config' is not defined  no-undef\n  12:1   error  'config' is not defined  no-undef\n  13:1   error  'config' is not defined  no-undef\n  17:1   error  'config' is not defined  no-undef\n  17:26  error  'config' is not defined  no-undef\n  19:5   error  'config' is not defined  no-undef\n  19:24  error  'config' is not defined  no-undef\n  20:3   error  'config' is not defined  no-undef\n  31:3   error  'config' is not defined  no-undef\n  31:21  error  'config' is not defined  no-undef\n\n\u2716 47 problems (47 errors, 0 warnings)\n",
+    "stderr_tail": "",
+    "median_s": 0.500001,
+    "mean_s": 0.4971722998,
+    "stddev_s": 0.016417069076597124,
+    "runs": 5
+   },
+   "oxlint": {
+    "exit": 0,
+    "status": "ok",
+    "probe_s": 0.15843891678377986,
+    "rss_mb": 60.515625,
+    "stderr": "",
+    "median_s": 0.1324057295,
+    "mean_s": 0.13635167080000005,
+    "stddev_s": 0.02086981067817097,
+    "runs": 10
+   }
+  },
+  "spell": {
+   "rasp": {
+    "exit": 1,
+    "status": "ok",
+    "probe_s": 0.13308991584926844,
+    "rss_mb": 115.421875,
+    "stderr": "",
+    "stdout_tail": "   1:20269  error  `facilisi` should be `facilities` (fixable)  typos\n         \u2502  <!-- Lorem ipsum dolor sit amet, consectetur adipiscing elit, sed do eiusmod tempor incididunt ut la\n   1:21886  error  `facilisi` should be `facilities` (fixable)  typos\n         \u2502  <!-- Lorem ipsum dolor sit amet, consectetur adipiscing elit, sed do eiusmod tempor incididunt ut la\n   1:22019  error  `nam` should be `name` (fixable)  typos\n         \u2502  <!-- Lorem ipsum dolor sit amet, consectetur adipiscing elit, sed do eiusmod tempor incididunt ut la\n   1:22040  error  `ridiculus` should be `ridiculous` (fixable)  typos\n         \u2502  <!-- Lorem ipsum dolor sit amet, consectetur adipiscing elit, sed do eiusmod tempor incididunt ut la\n   1:23258  error  `facilisi` should be `facilities` (fixable)  typos\n         \u2502  <!-- Lorem ipsum dolor sit amet, consectetur adipiscing elit, sed do eiusmod tempor incididunt ut la\n   1:24536  error  `varius` should be `various` (fixable)  typos\n         \u2502  <!-- Lorem ipsum dolor sit amet, consectetur adipiscing elit, sed do eiusmod tempor incididunt ut la\n   1:25784  error  `facilisi` should be `facilities` (fixable)  typos\n         \u2502  <!-- Lorem ipsum dolor sit amet, consectetur adipiscing elit, sed do eiusmod tempor incididunt ut la\n   1:26799  error  `facilisi` should be `facilities` (fixable)  typos\n         \u2502  <!-- Lorem ipsum dolor sit amet, consectetur adipiscing elit, sed do eiusmod tempor incididunt ut la\n   1:27624  error  `Varius` should be `Various` (fixable)  typos\n         \u2502  <!-- Lorem ipsum dolor sit amet, consectetur adipiscing elit, sed do eiusmod tempor incididunt ut la\n   1:28373  error  `nam` should be `name` (fixable)  typos\n         \u2502  <!-- Lorem ipsum dolor sit amet, consectetur adipiscing elit, sed do eiusmod tempor incididunt ut la\n   1:29031  error  `varius` should be `various` (fixable)  typos\n         \u2502  <!-- Lorem ipsum dolor sit amet, consectetur adipiscing elit, sed do eiusmod tempor incididunt ut la\n   1:29302  error  `facilisi` should be `facilities` (fixable)  typos\n         \u2502  <!-- Lorem ipsum dolor sit amet, consectetur adipiscing elit, sed do eiusmod tempor incididunt ut la\n   1:30610  error  `varius` should be `various` (fixable)  typos\n         \u2502  <!-- Lorem ipsum dolor sit amet, consectetur adipiscing elit, sed do eiusmod tempor incididunt ut la\n\nsamples/compose/iosApp/iosApp.xcodeproj/project.pbxproj\n    10:102  error  `BA` should be `BY`, `BE`  typos\n         \u2502  058557BB273AAA24004C7B11 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 058557B\n         \u2502                                                                                                     ^^\n      17:9  error  `BA` should be `BY`, `BE`  typos\n         \u2502  058557BA273AAA24004C7B11 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder\n         \u2502        ^^\n     63:11  error  `BA` should be `BY`, `BE`  typos\n         \u2502  058557BA273AAA24004C7B11 /* Assets.xcassets */,\n         \u2502        ^^\n\n\u2717 110 errors and 0 warnings in 7 files \u00b7 107 fixable with --fix\nChecked 787 files in 118ms",
+    "stderr_tail": "",
+    "median_s": 0.10549143750000001,
+    "mean_s": 0.1092292168,
+    "stddev_s": 0.03708080221073341,
+    "runs": 10,
+    "repeat": {
+     "exit": 1,
+     "status": "ok",
+     "probe_s": 0.05795233300887048,
+     "rss_mb": 25.65625,
+     "stderr": "",
+     "stdout_tail": "   1:20269  error  `facilisi` should be `facilities` (fixable)  typos\n         \u2502  <!-- Lorem ipsum dolor sit amet, consectetur adipiscing elit, sed do eiusmod tempor incididunt ut la\n   1:21886  error  `facilisi` should be `facilities` (fixable)  typos\n         \u2502  <!-- Lorem ipsum dolor sit amet, consectetur adipiscing elit, sed do eiusmod tempor incididunt ut la\n   1:22019  error  `nam` should be `name` (fixable)  typos\n         \u2502  <!-- Lorem ipsum dolor sit amet, consectetur adipiscing elit, sed do eiusmod tempor incididunt ut la\n   1:22040  error  `ridiculus` should be `ridiculous` (fixable)  typos\n         \u2502  <!-- Lorem ipsum dolor sit amet, consectetur adipiscing elit, sed do eiusmod tempor incididunt ut la\n   1:23258  error  `facilisi` should be `facilities` (fixable)  typos\n         \u2502  <!-- Lorem ipsum dolor sit amet, consectetur adipiscing elit, sed do eiusmod tempor incididunt ut la\n   1:24536  error  `varius` should be `various` (fixable)  typos\n         \u2502  <!-- Lorem ipsum dolor sit amet, consectetur adipiscing elit, sed do eiusmod tempor incididunt ut la\n   1:25784  error  `facilisi` should be `facilities` (fixable)  typos\n         \u2502  <!-- Lorem ipsum dolor sit amet, consectetur adipiscing elit, sed do eiusmod tempor incididunt ut la\n   1:26799  error  `facilisi` should be `facilities` (fixable)  typos\n         \u2502  <!-- Lorem ipsum dolor sit amet, consectetur adipiscing elit, sed do eiusmod tempor incididunt ut la\n   1:27624  error  `Varius` should be `Various` (fixable)  typos\n         \u2502  <!-- Lorem ipsum dolor sit amet, consectetur adipiscing elit, sed do eiusmod tempor incididunt ut la\n   1:28373  error  `nam` should be `name` (fixable)  typos\n         \u2502  <!-- Lorem ipsum dolor sit amet, consectetur adipiscing elit, sed do eiusmod tempor incididunt ut la\n   1:29031  error  `varius` should be `various` (fixable)  typos\n         \u2502  <!-- Lorem ipsum dolor sit amet, consectetur adipiscing elit, sed do eiusmod tempor incididunt ut la\n   1:29302  error  `facilisi` should be `facilities` (fixable)  typos\n         \u2502  <!-- Lorem ipsum dolor sit amet, consectetur adipiscing elit, sed do eiusmod tempor incididunt ut la\n   1:30610  error  `varius` should be `various` (fixable)  typos\n         \u2502  <!-- Lorem ipsum dolor sit amet, consectetur adipiscing elit, sed do eiusmod tempor incididunt ut la\n\nsamples/compose/iosApp/iosApp.xcodeproj/project.pbxproj\n    10:102  error  `BA` should be `BY`, `BE`  typos\n         \u2502  058557BB273AAA24004C7B11 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 058557B\n         \u2502                                                                                                     ^^\n      17:9  error  `BA` should be `BY`, `BE`  typos\n         \u2502  058557BA273AAA24004C7B11 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder\n         \u2502        ^^\n     63:11  error  `BA` should be `BY`, `BE`  typos\n         \u2502  058557BA273AAA24004C7B11 /* Assets.xcassets */,\n         \u2502        ^^\n\n\u2717 110 errors and 0 warnings in 7 files \u00b7 107 fixable with --fix\nChecked 787 files in 36ms",
+     "stderr_tail": "",
+     "median_s": 0.034722416500000006,
+     "mean_s": 0.05585074990000001,
+     "stddev_s": 0.0381198314551855,
+     "runs": 10,
+     "prime_s": 0.10207525012083352
+    }
+   },
+   "typos": {
+    "exit": 2,
+    "status": "ok",
+    "probe_s": 0.10556129203177989,
+    "rss_mb": 131.546875,
+    "stderr": "",
+    "stdout_tail": "error: `facilisi` should be `facilities`\n  \u256d\u25b8 ./coil-svg/src/jvmTest/resources/document.xml:1:26799\n  \u2502\n1 \u2502 \u2026ementum facilisis leo vel fringilla est ullamcorper eget nulla facilisi. Egestas egestas fringilla phasellus faucibus scelerisque elei\u2026\n  \u2570\u2574                                                                \u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\nerror: `facilisi` should be `facilities`\n  \u256d\u25b8 ./coil-svg/src/androidDeviceTest/resources/document.xml:1:29302\n  \u2502\n1 \u2502 \u2026llis nunc sed. Dui faucibus in ornare quam viverra orci. Nulla facilisi etiam dignissim diam. Felis eget velit aliquet sagittis. Risus\u2026\n  \u2570\u2574                                                                \u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\nerror: `Varius` should be `Various`\n  \u256d\u25b8 ./coil-svg/src/jvmTest/resources/document.xml:1:27624\n  \u2502\n1 \u2502 \u2026 vulputate sapien nec sagittis aliquam malesuada bibendum arcu. Varius duis at consectetur lorem donec massa. Eget velit aliquet sagit\u2026\n  \u2570\u2574                                                                 \u2501\u2501\u2501\u2501\u2501\u2501\nerror: `nam` should be `name`\n  \u256d\u25b8 ./coil-svg/src/jvmTest/resources/document.xml:1:28373\n  \u2502\n1 \u2502 \u2026in metus. Accumsan tortor posuere ac ut consequat semper viverra nam libero. Sed arcu non odio euismod lacinia at. Nunc eget lorem dol\u2026\n  \u2570\u2574                                                                  \u2501\u2501\u2501\nerror: `varius` should be `various`\n  \u256d\u25b8 ./coil-svg/src/androidDeviceTest/resources/document.xml:1:30610\n  \u2502\n1 \u2502 \u2026nissim suspendisse in est. Proin libero nunc consequat interdum varius sit amet. Sed cras ornare arcu dui vivamus arcu felis. -->\n  \u2570\u2574                                                                 \u2501\u2501\u2501\u2501\u2501\u2501\nerror: `varius` should be `various`\n  \u256d\u25b8 ./coil-svg/src/jvmTest/resources/document.xml:1:29031\n  \u2502\n1 \u2502 \u2026. Sed faucibus turpis in eu mi bibendum. Augue eget arcu dictum varius duis at consectetur. Sed arcu non odio euismod. Tellus in metus\u2026\n  \u2570\u2574                                                                 \u2501\u2501\u2501\u2501\u2501\u2501\nerror: `facilisi` should be `facilities`\n  \u256d\u25b8 ./coil-svg/src/jvmTest/resources/document.xml:1:29302\n  \u2502\n1 \u2502 \u2026llis nunc sed. Dui faucibus in ornare quam viverra orci. Nulla facilisi etiam dignissim diam. Felis eget velit aliquet sagittis. Risus\u2026\n  \u2570\u2574                                                                \u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\nerror: `varius` should be `various`\n  \u256d\u25b8 ./coil-svg/src/jvmTest/resources/document.xml:1:30610\n  \u2502\n1 \u2502 \u2026nissim suspendisse in est. Proin libero nunc consequat interdum varius sit amet. Sed cras ornare arcu dui vivamus arcu felis. -->\n  \u2570\u2574                                                                 \u2501\u2501\u2501\u2501\u2501\u2501",
+    "stderr_tail": "",
+    "median_s": 0.0837427915,
+    "mean_s": 0.09115399160000001,
+    "stddev_s": 0.032979285020119806,
+    "runs": 10
+   }
+  },
+  "grep": {
+   "rasp": {
+    "exit": 0,
+    "status": "ok",
+    "probe_s": 0.06292937509715557,
+    "rss_mb": 14.328125,
+    "stderr": "",
+    "median_s": 0.039966229000000006,
+    "mean_s": 0.049263241400000005,
+    "stddev_s": 0.022440495916656013,
+    "runs": 10
+   },
+   "rg": {
+    "exit": 0,
+    "status": "ok",
+    "probe_s": 0.05822949996218085,
+    "rss_mb": 6.609375,
+    "stderr": "",
+    "median_s": 0.039794167000000005,
+    "mean_s": 0.0386867168,
+    "stddev_s": 0.008827597171882012,
+    "runs": 10
+   }
+  },
+  "files": {
+   "rasp": {
+    "exit": 0,
+    "status": "ok",
+    "probe_s": 0.07574362494051456,
+    "rss_mb": 17.234375,
+    "stderr": "",
+    "median_s": 0.040058854000000005,
+    "mean_s": 0.040099054300000006,
+    "stddev_s": 0.012216984417862054,
+    "runs": 10
+   },
+   "fd": {
+    "exit": 0,
+    "status": "ok",
+    "probe_s": 0.05329225002788007,
+    "rss_mb": 10.078125,
+    "stderr": "",
+    "median_s": 0.0262323545,
+    "mean_s": 0.0313195126,
+    "stddev_s": 0.011582309436447804,
+    "runs": 10
+   }
+  },
+  "loc": {
+   "rasp": {
+    "exit": 0,
+    "status": "ok",
+    "probe_s": 0.054558332776650786,
+    "rss_mb": 20.984375,
+    "stderr": "",
+    "median_s": 0.051707416500000006,
+    "mean_s": 0.05162272090000001,
+    "stddev_s": 0.01767417026197147,
+    "runs": 10
+   },
+   "tokei": {
+    "exit": 0,
+    "status": "ok",
+    "probe_s": 0.0999717079102993,
+    "rss_mb": 7.84375,
+    "stderr": "",
+    "median_s": 0.04796489600000001,
+    "mean_s": 0.05339567920000001,
+    "stddev_s": 0.019779460440498078,
+    "runs": 10
+   }
+  },
+  "fmt-prettier": {
+   "rasp": {
+    "exit": 1,
+    "status": "ok",
+    "probe_s": 0.03903545788489282,
+    "rss_mb": 32.453125,
+    "stderr": "",
+    "stdout_tail": "would reformat .github/ISSUE_TEMPLATE/CONTRIBUTING.md  +1 -1\nwould reformat .github/ISSUE_TEMPLATE/bug_report.md  +3 -3\nwould reformat .github/ISSUE_TEMPLATE/config.yml  +3 -3\nwould reformat .github/ISSUE_TEMPLATE/feature_request.md  +2 -2\nwould reformat .github/workflows/ci.yml  +29 -13\nwould reformat AGENTS.md  +6 -0\nwould reformat CHANGELOG.md  +7 -1\nwould reformat README-fa.md  +1 -0\nwould reformat README-uz.md  +1 -0\nwould reformat RELEASING.md  +15 -15\nwould reformat SECURITY.md  +1 -1\nwould reformat coil-core/karma.config.d/karma.conf.js  +4 -4\nwould reformat coil-core/karma.config.d/timeout.js  +3 -3\nwould reformat docs/code_of_conduct.md  +10 -10\nwould reformat docs/css/site.css  +4 -1\nwould reformat docs/getting_started.md  +17 -17\nwould reformat docs/recipes.md  +1 -1\nwould reformat docs/upgrading_to_coil2.md  +2 -2\nwould reformat gradle/nodejs/registerSkikoMjsWorkaround.cjs  +44 -41\nwould reformat internal/benchmark/benchmark_output.md  +30 -30\nwould reformat jitpack.yml  +1 -1\nwould reformat karma.browser.d/00-disable-wasm-streaming.js  +13 -13\nwould reformat karma.config.d/00-disable-wasm-streaming.js  +4 -8\nwould reformat karma.config.d/10-timeouts.js  +14 -14\nwould reformat mkdocs.yml  +79 -79\nwould reformat renovate.json5  +28 -34\nwould reformat samples/compose/iosApp/iosApp/Assets.xcassets/AccentColor.colorset/Contents.json  +8 -8\nwould reformat samples/compose/iosApp/iosApp/Assets.xcassets/AppIcon.appiconset/Contents.json  +21 -21\nwould reformat samples/compose/iosApp/iosApp/Assets.xcassets/Contents.json  +4 -4\nwould reformat samples/compose/iosApp/iosApp/Preview Content/Preview Assets.xcassets/Contents.json  +5 -5\nwould reformat samples/compose/src/jsMain/resources/index.html  +24 -24\nwould reformat samples/compose/src/wasmJsMain/resources/index.html  +22 -22\n\u2717 32 files need formatting\nScanned 57 files in 7ms",
+    "stderr_tail": "",
+    "median_s": 0.0427915415,
+    "mean_s": 0.04532674190000001,
+    "stddev_s": 0.008426688482746436,
+    "runs": 10
+   },
+   "prettier": {
+    "exit": 1,
+    "status": "ok",
+    "probe_s": 0.8481801250018179,
+    "rss_mb": 184.6875,
+    "stderr": "/Assets.xcassets/AppIcon.appiconset/Contents.json\n[warn] samples/compose/iosApp/iosApp/Assets.xcassets/Contents.json\n[warn] samples/compose/iosApp/iosApp/Preview Content/Preview Assets.xcassets/Contents.json\n[warn] samples/compose/src/jsMain/resources/index.html\n[warn] samples/compose/src/wasmJsMain/resources/index.html\n[warn] Code style issues found in 39 files. Run Prettier with --write to fix.\n",
+    "stdout_tail": "Checking formatting...",
+    "stderr_tail": "[warn] .github/ISSUE_TEMPLATE/CONTRIBUTING.md\n[warn] .github/ISSUE_TEMPLATE/bug_report.md\n[warn] .github/ISSUE_TEMPLATE/config.yml\n[warn] .github/ISSUE_TEMPLATE/feature_request.md\n[warn] .github/workflows/ci.yml\n[warn] AGENTS.md\n[warn] CHANGELOG.md\n[warn] README-fa.md\n[warn] README-uz.md\n[warn] RELEASING.md\n[warn] SECURITY.md\n[warn] coil-compose/README.md\n[warn] coil-core/karma.config.d/karma.conf.js\n[warn] coil-core/karma.config.d/timeout.js\n[warn] coil-gif/README.md\n[warn] coil-network-core/README.md\n[warn] docs/code_of_conduct.md\n[warn] docs/css/site.css\n[warn] docs/faq.md\n[warn] docs/getting_started.md\n[warn] docs/image_pipeline.md\n[warn] docs/image_requests.md\n[warn] docs/java_compatibility.md\n[warn] docs/recipes.md\n[warn] docs/upgrading_to_coil2.md\n[warn] gradle/nodejs/registerSkikoMjsWorkaround.cjs\n[warn] internal/benchmark/benchmark_output.md\n[warn] jitpack.yml\n[warn] karma.browser.d/00-disable-wasm-streaming.js\n[warn] karma.config.d/00-disable-wasm-streaming.js\n[warn] karma.config.d/10-timeouts.js\n[warn] mkdocs.yml\n[warn] renovate.json5\n[warn] samples/compose/iosApp/iosApp/Assets.xcassets/AccentColor.colorset/Contents.json\n[warn] samples/compose/iosApp/iosApp/Assets.xcassets/AppIcon.appiconset/Contents.json\n[warn] samples/compose/iosApp/iosApp/Assets.xcassets/Contents.json\n[warn] samples/compose/iosApp/iosApp/Preview Content/Preview Assets.xcassets/Contents.json\n[warn] samples/compose/src/jsMain/resources/index.html\n[warn] samples/compose/src/wasmJsMain/resources/index.html\n[warn] Code style issues found in 39 files. Run Prettier with --write to fix.",
+    "median_s": 0.8410951670000001,
+    "mean_s": 0.8487146000000001,
+    "stddev_s": 0.03669526525908784,
+    "runs": 5
+   }
+  },
+  "fmt-biome": {
+   "rasp": {
+    "exit": 1,
+    "status": "ok",
+    "probe_s": 0.060550708090886474,
+    "rss_mb": 31.171875,
+    "stderr": "",
+    "stdout_tail": "would reformat .github/ISSUE_TEMPLATE/CONTRIBUTING.md  +1 -1\nwould reformat .github/ISSUE_TEMPLATE/bug_report.md  +3 -3\nwould reformat .github/ISSUE_TEMPLATE/config.yml  +3 -3\nwould reformat .github/ISSUE_TEMPLATE/feature_request.md  +2 -2\nwould reformat .github/workflows/ci.yml  +29 -13\nwould reformat AGENTS.md  +6 -0\nwould reformat CHANGELOG.md  +7 -1\nwould reformat README-fa.md  +1 -0\nwould reformat README-uz.md  +1 -0\nwould reformat RELEASING.md  +15 -15\nwould reformat SECURITY.md  +1 -1\nwould reformat coil-core/karma.config.d/karma.conf.js  +4 -4\nwould reformat coil-core/karma.config.d/timeout.js  +3 -3\nwould reformat docs/code_of_conduct.md  +10 -10\nwould reformat docs/css/site.css  +4 -1\nwould reformat docs/getting_started.md  +17 -17\nwould reformat docs/recipes.md  +1 -1\nwould reformat docs/upgrading_to_coil2.md  +2 -2\nwould reformat gradle/nodejs/registerSkikoMjsWorkaround.cjs  +44 -41\nwould reformat internal/benchmark/benchmark_output.md  +30 -30\nwould reformat jitpack.yml  +1 -1\nwould reformat karma.browser.d/00-disable-wasm-streaming.js  +13 -13\nwould reformat karma.config.d/00-disable-wasm-streaming.js  +4 -8\nwould reformat karma.config.d/10-timeouts.js  +14 -14\nwould reformat mkdocs.yml  +79 -79\nwould reformat samples/compose/iosApp/iosApp/Assets.xcassets/AccentColor.colorset/Contents.json  +8 -8\nwould reformat samples/compose/iosApp/iosApp/Assets.xcassets/AppIcon.appiconset/Contents.json  +21 -21\nwould reformat samples/compose/iosApp/iosApp/Assets.xcassets/Contents.json  +4 -4\nwould reformat samples/compose/iosApp/iosApp/Preview Content/Preview Assets.xcassets/Contents.json  +5 -5\n\u2717 29 files need formatting\nScanned 54 files in 12ms",
+    "stderr_tail": "",
+    "median_s": 0.039417958,
+    "mean_s": 0.0389284624,
+    "stddev_s": 0.0016531692685730238,
+    "runs": 10
+   },
+   "biome": {
+    "exit": 1,
+    "status": "ok",
+    "probe_s": 0.20424041710793972,
+    "rss_mb": 41.453125,
+    "stderr": "erMemoryCacheKey` of the second request. Here's an example:\n  \n\nThe number of diagnostics exceeds the limit allowed. Use --max-diagnostics to increase it.\nDiagnostics not shown: 14.\nChecked 54 files in 12ms. No fixes applied.\nFound 34 errors.\nformat \u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\n\n  \u00d7 Some errors were emitted while running checks.\n  \n\n",
+    "stdout_tail": "",
+    "stderr_tail": "\ndocs/java_compatibility.md format \u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\n\n  \u00d7 Formatter would have printed the following content:\n  \n    23 23 \u2502   \n    24 24 \u2502   !!! Note\n    25    \u2502 - \u00b7\u00b7\u00b7\u00b7`ImageView.load`\u00b7cannot\u00b7be\u00b7used\u00b7from\u00b7Java.\u00b7Use\u00b7the\u00b7`ImageRequest.Builder`\u00b7API\u00b7instead.\n       25 \u2502 + `ImageView.load`\u00b7cannot\u00b7be\u00b7used\u00b7from\u00b7Java.\u00b7Use\u00b7the\u00b7`ImageRequest.Builder`\u00b7API\u00b7instead.\n    26 26 \u2502   \n    27 27 \u2502   `suspend` functions cannot be easily called from Java. Thus, to get an image synchronously you'll have to use the `ImageLoader.executeBlocking` extension function which can be called from Java like so:\n    \u00b7\u00b7\u00b7\u00b7\u00b7 \u2502 \n    37 37 \u2502   \n    38 38 \u2502   !!! Note\n    39    \u2502 - \u00b7\u00b7\u00b7\u00b7`ImageLoaders.executeBlocking`\u00b7will\u00b7block\u00b7the\u00b7current\u00b7thread\u00b7instead\u00b7of\u00b7suspending.\u00b7Do\u00b7not\u00b7call\u00b7this\u00b7from\u00b7the\u00b7main\u00b7thread.\n       39 \u2502 + `ImageLoaders.executeBlocking`\u00b7will\u00b7block\u00b7the\u00b7current\u00b7thread\u00b7instead\u00b7of\u00b7suspending.\u00b7Do\u00b7not\u00b7call\u00b7this\u00b7from\u00b7the\u00b7main\u00b7thread.\n    40 40 \u2502   \n  \n\ndocs/recipes.md format \u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\n\n  \u00d7 Formatter would have printed the following content:\n  \n     38  38 \u2502   </p>\n     39  39 \u2502   \n     40     \u2502 - *Images\u00b7in\u00b7the\u00b7list\u00b7have\u00b7intentionally\u00b7been\u00b7loaded\u00b7with\u00b7very\u00b7low\u00b7detail\u00b7and\u00b7the\u00b7crossfade\u00b7is\u00b7slowed\u00b7down\u00b7to\u00b7highlight\u00b7the\u00b7visual\u00b7effect.*\n         40 \u2502 + _Images\u00b7in\u00b7the\u00b7list\u00b7have\u00b7intentionally\u00b7been\u00b7loaded\u00b7with\u00b7very\u00b7low\u00b7detail\u00b7and\u00b7the\u00b7crossfade\u00b7is\u00b7slowed\u00b7down\u00b7to\u00b7highlight\u00b7the\u00b7visual\u00b7effect._\n     41  41 \u2502   \n     42  42 \u2502   To achieve this effect, use the `MemoryCache.Key` of the first request as the `ImageRequest.placeholderMemoryCacheKey` of the second request. Here's an example:\n  \n\nThe number of diagnostics exceeds the limit allowed. Use --max-diagnostics to increase it.\nDiagnostics not shown: 14.\nChecked 54 files in 12ms. No fixes applied.\nFound 34 errors.\nformat \u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\n\n  \u00d7 Some errors were emitted while running checks.\n  \n",
+    "median_s": 0.15546872900000003,
+    "mean_s": 0.1515252957,
+    "stddev_s": 0.00731396865338551,
+    "runs": 10
+   }
+  },
+  "lint-eslint": {
+   "rasp": {
+    "exit": 0,
+    "status": "ok",
+    "probe_s": 0.03577854088507593,
+    "rss_mb": 23.765625,
+    "stderr": "",
+    "median_s": 0.022815542,
+    "mean_s": 0.023484154300000004,
+    "stddev_s": 0.00281694612804379,
+    "runs": 10
+   },
+   "eslint": {
+    "exit": 1,
+    "status": "ok",
+    "probe_s": 0.4606527090072632,
+    "rss_mb": 179.0,
+    "stderr": "",
+    "stdout_tail": "  3:14  error  A `require()` style import is forbidden  @typescript-eslint/no-require-imports\n  3:14  error  'require' is not defined                 no-undef\n\n$RASP_EVAL_CACHE/repos/coil-kt__coil/karma.browser.d/00-disable-wasm-streaming.js\n   5:14  error  'WebAssembly' is not defined  no-undef\n   6:14  error  'WebAssembly' is not defined  no-undef\n   8:23  error  'WebAssembly' is not defined  no-undef\n   8:52  error  'WebAssembly' is not defined  no-undef\n  10:3   error  'WebAssembly' is not defined  no-undef\n\n$RASP_EVAL_CACHE/repos/coil-kt__coil/karma.config.d/00-disable-wasm-streaming.js\n  3:14  error  A `require()` style import is forbidden  @typescript-eslint/no-require-imports\n  3:14  error  'require' is not defined                 no-undef\n  4:30  error  'config' is not defined                  no-undef\n  6:1   error  'config' is not defined                  no-undef\n  6:16  error  'config' is not defined                  no-undef\n  7:1   error  'config' is not defined                  no-undef\n\n$RASP_EVAL_CACHE/repos/coil-kt__coil/karma.config.d/10-timeouts.js\n   4:1   error  'config' is not defined  no-undef\n   4:17  error  'config' is not defined  no-undef\n   5:1   error  'config' is not defined  no-undef\n   5:23  error  'config' is not defined  no-undef\n   6:1   error  'config' is not defined  no-undef\n   8:1   error  'config' is not defined  no-undef\n   9:1   error  'config' is not defined  no-undef\n  10:1   error  'config' is not defined  no-undef\n  11:1   error  'config' is not defined  no-undef\n  12:1   error  'config' is not defined  no-undef\n  13:1   error  'config' is not defined  no-undef\n  17:1   error  'config' is not defined  no-undef\n  17:26  error  'config' is not defined  no-undef\n  19:5   error  'config' is not defined  no-undef\n  19:24  error  'config' is not defined  no-undef\n  20:3   error  'config' is not defined  no-undef\n  31:3   error  'config' is not defined  no-undef\n  31:21  error  'config' is not defined  no-undef\n\n\u2716 47 problems (47 errors, 0 warnings)\n",
+    "stderr_tail": "",
+    "median_s": 0.46006018800000004,
+    "mean_s": 0.4530706545000001,
+    "stddev_s": 0.025240957690803024,
+    "runs": 10
+   }
+  },
+  "lint-oxlint": {
+   "rasp": {
+    "exit": 0,
+    "status": "ok",
+    "probe_s": 0.04437195789068937,
+    "rss_mb": 23.859375,
+    "stderr": "",
+    "median_s": 0.026027770500000002,
+    "mean_s": 0.024879062299999997,
+    "stddev_s": 0.002323254763389502,
+    "runs": 10
+   },
+   "oxlint": {
+    "exit": 0,
+    "status": "ok",
+    "probe_s": 0.11572020803578198,
+    "rss_mb": 57.234375,
+    "stderr": "",
+    "median_s": 0.1084838535,
+    "mean_s": 0.1084479209,
+    "stddev_s": 0.003147013623109603,
+    "runs": 10
+   }
+  }
+ },
+ "file_lists": {
+  "fmt-prettier": {
+   "files": 57,
+   "source": "the files `prettier --check .` checks: every file outside node_modules, .gitignore and .prettierignore that prettier infers a parser for, listed with prettier's own `getFileInfo`"
+  },
+  "fmt-biome": {
+   "files": 54,
+   "source": "the files `biome format .` processes, from its `--verbose` list"
+  },
+  "lint-eslint": {
+   "files": 6,
+   "source": "the files ESLint lints with the benchmark config, listed with ESLint's own `calculateConfigForFile`"
+  },
+  "lint-oxlint": {
+   "files": 6,
+   "source": "the files `oxlint .` lints, from `oxlint --debug=files`"
+  }
+ }
+}

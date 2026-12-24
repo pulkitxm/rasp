@@ -1,0 +1,14 @@
+{
+ "cpu": "Apple M4 Pro",
+ "cores": 14,
+ "memory_gb": 24,
+ "rasp": "rasp 0.1.6",
+ "hyperfine": "hyperfine 2.0.0",
+ "startup_s": {
+  "rasp": 0.003463021,
+  "rg": 0.001682209,
+  "fd": 0.002464354,
+  "tokei": 0.0016615625,
+  "typos": 0.0048590415
+ }
+}

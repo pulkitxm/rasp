@@ -1,0 +1,222 @@
+{
+ "category": "cpp",
+ "language": "C++",
+ "stars": 39638,
+ "group": 2,
+ "url": "https://github.com/google/leveldb",
+ "commit": "29465588d3dfdc80fba5e198037582b8fdb5dd60",
+ "name": "google/leveldb",
+ "languages": {
+  "Autoconf": 2,
+  "C": 1,
+  "C Header": 56,
+  "CMake": 1,
+  "C++": 76,
+  "HTML": 1,
+  "Markdown": 7
+ },
+ "code_lines": 22254,
+ "has_js": false,
+ "has_py": false,
+ "config_files": {},
+ "commands": {
+  "check": {
+   "rasp": {
+    "exit": 0,
+    "status": "ok",
+    "probe_s": 0.11786624998785555,
+    "rss_mb": 15.453125,
+    "stderr": "",
+    "median_s": 0.014381687,
+    "mean_s": 0.0226511832,
+    "stddev_s": 0.019946003463700665,
+    "runs": 10,
+    "repeat": {
+     "exit": 0,
+     "status": "ok",
+     "probe_s": 0.020133249927312136,
+     "rss_mb": 15.390625,
+     "stderr": "",
+     "median_s": 0.022196833000000003,
+     "mean_s": 0.0300778457,
+     "stddev_s": 0.018995767551248932,
+     "runs": 10,
+     "prime_s": 0.12679579202085733
+    }
+   }
+  },
+  "fmt": {
+   "rasp": {
+    "exit": 1,
+    "status": "ok",
+    "probe_s": 1.0777587918564677,
+    "rss_mb": 32.953125,
+    "stderr": "",
+    "stdout_tail": "would reformat db/write_batch_test.cc  +4 -1\nwould reformat doc/benchmark.html  +637 -420\nwould reformat doc/impl.md  +10 -11\nwould reformat doc/index.md  +8 -8\nwould reformat doc/log_format.md  +9 -8\nwould reformat doc/table_format.md  +27 -27\nwould reformat helpers/memenv/memenv.cc  +1 -0\nwould reformat helpers/memenv/memenv_test.cc  +4 -2\nwould reformat issues/issue178_test.cc  +3 -1\nwould reformat issues/issue200_test.cc  +3 -1\nwould reformat issues/issue320_test.cc  +3 -1\nwould reformat port/README.md  +0 -1\nwould reformat table/block.cc  +1 -0\nwould reformat table/block_builder.cc  +1 -0\nwould reformat table/filter_block.cc  +1 -0\nwould reformat table/filter_block.h  +1 -0\nwould reformat table/filter_block_test.cc  +3 -1\nwould reformat table/format.cc  +1 -0\nwould reformat table/merger.cc  +1 -0\nwould reformat table/table.cc  +1 -0\nwould reformat table/table_builder.cc  +1 -0\nwould reformat table/table_test.cc  +6 -4\nwould reformat table/two_level_iterator.cc  +1 -0\nwould reformat util/arena_test.cc  +2 -1\nwould reformat util/bloom.cc  +1 -1\nwould reformat util/bloom_test.cc  +3 -1\nwould reformat util/cache_test.cc  +2 -1\nwould reformat util/coding.h  +1 -0\nwould reformat util/comparator.cc  +1 -0\nwould reformat util/env_posix.cc  +5 -5\nwould reformat util/env_posix_test.cc  +6 -5\nwould reformat util/env_test.cc  +2 -1\nwould reformat util/env_windows.cc  +2 -2\nwould reformat util/env_windows_test.cc  +3 -1\nwould reformat util/logging_test.cc  +2 -1\nwould reformat util/posix_logger.h  +1 -2\nwould reformat util/status_test.cc  +2 -1\nwould reformat util/testutil.h  +5 -2\n\u2717 83 files need formatting\nScanned 143 files in 966ms",
+    "stderr_tail": "",
+    "median_s": 0.5770888750000001,
+    "mean_s": 0.6044522330000002,
+    "stddev_s": 0.07005956187512309,
+    "runs": 5,
+    "repeat": {
+     "exit": 1,
+     "status": "ok",
+     "probe_s": 0.12902537500485778,
+     "rss_mb": 31.984375,
+     "stderr": "",
+     "stdout_tail": "would reformat db/write_batch_test.cc  +4 -1\nwould reformat doc/benchmark.html  +637 -420\nwould reformat doc/impl.md  +10 -11\nwould reformat doc/index.md  +8 -8\nwould reformat doc/log_format.md  +9 -8\nwould reformat doc/table_format.md  +27 -27\nwould reformat helpers/memenv/memenv.cc  +1 -0\nwould reformat helpers/memenv/memenv_test.cc  +4 -2\nwould reformat issues/issue178_test.cc  +3 -1\nwould reformat issues/issue200_test.cc  +3 -1\nwould reformat issues/issue320_test.cc  +3 -1\nwould reformat port/README.md  +0 -1\nwould reformat table/block.cc  +1 -0\nwould reformat table/block_builder.cc  +1 -0\nwould reformat table/filter_block.cc  +1 -0\nwould reformat table/filter_block.h  +1 -0\nwould reformat table/filter_block_test.cc  +3 -1\nwould reformat table/format.cc  +1 -0\nwould reformat table/merger.cc  +1 -0\nwould reformat table/table.cc  +1 -0\nwould reformat table/table_builder.cc  +1 -0\nwould reformat table/table_test.cc  +6 -4\nwould reformat table/two_level_iterator.cc  +1 -0\nwould reformat util/arena_test.cc  +2 -1\nwould reformat util/bloom.cc  +1 -1\nwould reformat util/bloom_test.cc  +3 -1\nwould reformat util/cache_test.cc  +2 -1\nwould reformat util/coding.h  +1 -0\nwould reformat util/comparator.cc  +1 -0\nwould reformat util/env_posix.cc  +5 -5\nwould reformat util/env_posix_test.cc  +6 -5\nwould reformat util/env_test.cc  +2 -1\nwould reformat util/env_windows.cc  +2 -2\nwould reformat util/env_windows_test.cc  +3 -1\nwould reformat util/logging_test.cc  +2 -1\nwould reformat util/posix_logger.h  +1 -2\nwould reformat util/status_test.cc  +2 -1\nwould reformat util/testutil.h  +5 -2\n\u2717 83 files need formatting\nScanned 143 files in 13ms",
+     "stderr_tail": "",
+     "median_s": 0.033725875,
+     "mean_s": 0.0361070583,
+     "stddev_s": 0.012711967934880275,
+     "runs": 10,
+     "prime_s": 0.9497554588597268
+    }
+   }
+  },
+  "lint": {
+   "rasp": {
+    "exit": 1,
+    "status": "ok",
+    "probe_s": 2.5188504168763757,
+    "rss_mb": 137.90625,
+    "stderr": "warning: clang-tidy could not find headers included in 126 files, because there is no compile_commands.json with the include folders; CMake writes one with -DCMAKE_EXPORT_COMPILE_COMMANDS=ON and Meson always does\n",
+    "stdout_tail": "util/posix_logger.h\n     13:10  error  'cassert' file not found  clang-tidy/clang-diagnostic-error\n         \u2502  #include <cassert>\n         \u2502           ^\n\nutil/random.h\n      8:10  error  'cstdint' file not found  clang-tidy/clang-diagnostic-error\n         \u2502  #include <cstdint>\n         \u2502           ^\n\nutil/status.cc\n      5:10  error  'leveldb/status.h' file not found  clang-tidy/clang-diagnostic-error\n         \u2502  #include \"leveldb/status.h\"\n         \u2502           ^\n\nutil/status_test.cc\n      5:10  error  'leveldb/status.h' file not found  clang-tidy/clang-diagnostic-error\n         \u2502  #include \"leveldb/status.h\"\n         \u2502           ^\n\nutil/testutil.cc\n      5:10  error  'util/testutil.h' file not found  clang-tidy/clang-diagnostic-error\n         \u2502  #include \"util/testutil.h\"\n         \u2502           ^\n     36:30  warn   narrowing conversion from 'size_t' (aka 'unsigned long') to 'double'  clang-tidy/bugprone-narrowing-conversions\n         \u2502  int raw = static_cast<int>(len * compressed_fraction);\n         \u2502                             ^\n\nutil/testutil.h\n      8:10  error  'gmock/gmock.h' file not found  clang-tidy/clang-diagnostic-error\n         \u2502  #include \"gmock/gmock.h\"\n         \u2502           ^\n\nutil/windows_logger.h\n     10:10  error  'cassert' file not found  clang-tidy/clang-diagnostic-error\n         \u2502  #include <cassert>\n         \u2502           ^\n\n\u2717 135 errors and 169 warnings in 131 files\nChecked 141 files in 2.47s",
+    "stderr_tail": "warning: clang-tidy could not find headers included in 126 files, because there is no compile_commands.json with the include folders; CMake writes one with -DCMAKE_EXPORT_COMPILE_COMMANDS=ON and Meson always does",
+    "median_s": 2.07838625,
+    "mean_s": 2.104601775,
+    "stddev_s": 0.25464231926259784,
+    "runs": 5,
+    "repeat": {
+     "exit": 1,
+     "status": "ok",
+     "probe_s": 2.4378577501047403,
+     "rss_mb": 89.0625,
+     "stderr": "warning: clang-tidy could not find headers included in 126 files, because there is no compile_commands.json with the include folders; CMake writes one with -DCMAKE_EXPORT_COMPILE_COMMANDS=ON and Meson always does\n",
+     "stdout_tail": "util/posix_logger.h\n     13:10  error  'cassert' file not found  clang-tidy/clang-diagnostic-error\n         \u2502  #include <cassert>\n         \u2502           ^\n\nutil/random.h\n      8:10  error  'cstdint' file not found  clang-tidy/clang-diagnostic-error\n         \u2502  #include <cstdint>\n         \u2502           ^\n\nutil/status.cc\n      5:10  error  'leveldb/status.h' file not found  clang-tidy/clang-diagnostic-error\n         \u2502  #include \"leveldb/status.h\"\n         \u2502           ^\n\nutil/status_test.cc\n      5:10  error  'leveldb/status.h' file not found  clang-tidy/clang-diagnostic-error\n         \u2502  #include \"leveldb/status.h\"\n         \u2502           ^\n\nutil/testutil.cc\n      5:10  error  'util/testutil.h' file not found  clang-tidy/clang-diagnostic-error\n         \u2502  #include \"util/testutil.h\"\n         \u2502           ^\n     36:30  warn   narrowing conversion from 'size_t' (aka 'unsigned long') to 'double'  clang-tidy/bugprone-narrowing-conversions\n         \u2502  int raw = static_cast<int>(len * compressed_fraction);\n         \u2502                             ^\n\nutil/testutil.h\n      8:10  error  'gmock/gmock.h' file not found  clang-tidy/clang-diagnostic-error\n         \u2502  #include \"gmock/gmock.h\"\n         \u2502           ^\n\nutil/windows_logger.h\n     10:10  error  'cassert' file not found  clang-tidy/clang-diagnostic-error\n         \u2502  #include <cassert>\n         \u2502           ^\n\n\u2717 135 errors and 169 warnings in 131 files\nChecked 141 files in 2.40s",
+     "stderr_tail": "warning: clang-tidy could not find headers included in 126 files, because there is no compile_commands.json with the include folders; CMake writes one with -DCMAKE_EXPORT_COMPILE_COMMANDS=ON and Meson always does",
+     "median_s": 2.16810875,
+     "mean_s": 2.1015276748000002,
+     "stddev_s": 0.190216390527722,
+     "runs": 5,
+     "prime_s": 4.17843258404173
+    }
+   }
+  },
+  "spell": {
+   "rasp": {
+    "exit": 1,
+    "status": "ok",
+    "probe_s": 0.04894829192198813,
+    "rss_mb": 25.046875,
+    "stderr": "",
+    "stdout_tail": "         \u2502          ^^^^^^^^\n    111:17  error  `cachable` should be `cacheable` (fixable)  typos\n         \u2502  result->cachable = false;  // Do not double-cache\n         \u2502          ^^^^^^^^\n    115:17  error  `cachable` should be `cacheable` (fixable)  typos\n         \u2502  result->cachable = true;\n         \u2502          ^^^^^^^^\n    135:15  error  `cachable` should be `cacheable` (fixable)  typos\n         \u2502  result->cachable = true;\n         \u2502          ^^^^^^^^\n    153:15  error  `cachable` should be `cacheable` (fixable)  typos\n         \u2502  result->cachable = true;\n         \u2502          ^^^^^^^^\n\ntable/format.h\n      83:8  error  `cachable` should be `cacheable` (fixable)  typos\n         \u2502  bool cachable;        // True iff data can be cached\n         \u2502       ^^^^^^^^\n\ntable/table.cc\n    180:24  error  `cachable` should be `cacheable` (fixable)  typos\n         \u2502  if (contents.cachable && options.fill_cache) {\n         \u2502               ^^^^^^^^\n\ntable/table_test.cc\n    195:14  error  `cachable` should be `cacheable` (fixable)  typos\n         \u2502  contents.cachable = false;\n         \u2502           ^^^^^^^^\n    630:12  error  `cachable` should be `cacheable` (fixable)  typos\n         \u2502  contents.cachable = false;\n         \u2502           ^^^^^^^^\n    654:12  error  `cachable` should be `cacheable` (fixable)  typos\n         \u2502  contents.cachable = false;\n         \u2502           ^^^^^^^^\n    758:51  error  `vlarge` should be `large` (fixable)  typos\n         \u2502  batch.Put(std::string(\"largekey\"), std::string(\"vlarge\"));\n         \u2502                                                  ^^^^^^\n\n\u2717 15 errors and 0 warnings in 7 files \u00b7 15 fixable with --fix\nChecked 148 files in 31ms",
+    "stderr_tail": "",
+    "median_s": 0.028443333,
+    "mean_s": 0.028470416300000002,
+    "stddev_s": 0.0005090342311733404,
+    "runs": 10,
+    "repeat": {
+     "exit": 1,
+     "status": "ok",
+     "probe_s": 0.0258782091550529,
+     "rss_mb": 23.046875,
+     "stderr": "",
+     "stdout_tail": "         \u2502          ^^^^^^^^\n    111:17  error  `cachable` should be `cacheable` (fixable)  typos\n         \u2502  result->cachable = false;  // Do not double-cache\n         \u2502          ^^^^^^^^\n    115:17  error  `cachable` should be `cacheable` (fixable)  typos\n         \u2502  result->cachable = true;\n         \u2502          ^^^^^^^^\n    135:15  error  `cachable` should be `cacheable` (fixable)  typos\n         \u2502  result->cachable = true;\n         \u2502          ^^^^^^^^\n    153:15  error  `cachable` should be `cacheable` (fixable)  typos\n         \u2502  result->cachable = true;\n         \u2502          ^^^^^^^^\n\ntable/format.h\n      83:8  error  `cachable` should be `cacheable` (fixable)  typos\n         \u2502  bool cachable;        // True iff data can be cached\n         \u2502       ^^^^^^^^\n\ntable/table.cc\n    180:24  error  `cachable` should be `cacheable` (fixable)  typos\n         \u2502  if (contents.cachable && options.fill_cache) {\n         \u2502               ^^^^^^^^\n\ntable/table_test.cc\n    195:14  error  `cachable` should be `cacheable` (fixable)  typos\n         \u2502  contents.cachable = false;\n         \u2502           ^^^^^^^^\n    630:12  error  `cachable` should be `cacheable` (fixable)  typos\n         \u2502  contents.cachable = false;\n         \u2502           ^^^^^^^^\n    654:12  error  `cachable` should be `cacheable` (fixable)  typos\n         \u2502  contents.cachable = false;\n         \u2502           ^^^^^^^^\n    758:51  error  `vlarge` should be `large` (fixable)  typos\n         \u2502  batch.Put(std::string(\"largekey\"), std::string(\"vlarge\"));\n         \u2502                                                  ^^^^^^\n\n\u2717 15 errors and 0 warnings in 7 files \u00b7 15 fixable with --fix\nChecked 148 files in 12ms",
+     "stderr_tail": "",
+     "median_s": 0.0184531455,
+     "mean_s": 0.018585379100000004,
+     "stddev_s": 0.0004958167356839842,
+     "runs": 10,
+     "prime_s": 0.037412457866594195
+    }
+   },
+   "typos": {
+    "exit": 2,
+    "status": "ok",
+    "probe_s": 0.05058283288963139,
+    "rss_mb": 20.515625,
+    "stderr": "",
+    "stdout_tail": "error: `cachable` should be `cacheable`\n   \u256d\u25b8 ./table/format.h:83:8\n   \u2502\n83 \u2502   bool cachable;        // True iff data can be cached\n   \u2570\u2574       \u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\nerror: `cachable` should be `cacheable`\n   \u256d\u25b8 ./table/format.cc:72:11\n   \u2502\n72 \u2502   result->cachable = false;\n   \u2570\u2574          \u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\nerror: `cachable` should be `cacheable`\n    \u256d\u25b8 ./table/format.cc:111:17\n    \u2502\n111 \u2502         result->cachable = false;  // Do not double-cache\n    \u2570\u2574                \u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\nerror: `cachable` should be `cacheable`\n    \u256d\u25b8 ./table/format.cc:115:17\n    \u2502\n115 \u2502         result->cachable = true;\n    \u2570\u2574                \u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\nerror: `cachable` should be `cacheable`\n    \u256d\u25b8 ./table/format.cc:135:15\n    \u2502\n135 \u2502       result->cachable = true;\n    \u2570\u2574              \u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\nerror: `cachable` should be `cacheable`\n    \u256d\u25b8 ./table/format.cc:153:15\n    \u2502\n153 \u2502       result->cachable = true;\n    \u2570\u2574              \u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\nerror: `cachable` should be `cacheable`\n    \u256d\u25b8 ./table/table.cc:180:24\n    \u2502\n180 \u2502           if (contents.cachable && options.fill_cache) {\n    \u2570\u2574                       \u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\nerror: `CURREN` should be `CURRENT`\n   \u256d\u25b8 ./db/filename_test.cc:51:35\n   \u2502\n51 \u2502 \u2026                     \"CURREN\",\n   \u2570\u2574                       \u2501\u2501\u2501\u2501\u2501\u2501",
+    "stderr_tail": "",
+    "median_s": 0.03286520800000001,
+    "mean_s": 0.0330119123,
+    "stddev_s": 0.00396758669149833,
+    "runs": 10
+   }
+  },
+  "grep": {
+   "rasp": {
+    "exit": 0,
+    "status": "ok",
+    "probe_s": 0.028137332992628217,
+    "rss_mb": 12.15625,
+    "stderr": "",
+    "median_s": 0.018945625,
+    "mean_s": 0.020252220600000002,
+    "stddev_s": 0.003382348765449839,
+    "runs": 10
+   },
+   "rg": {
+    "exit": 0,
+    "status": "ok",
+    "probe_s": 0.0355469158384949,
+    "rss_mb": 6.40625,
+    "stderr": "",
+    "median_s": 0.021387396000000003,
+    "mean_s": 0.0199687916,
+    "stddev_s": 0.003374513995684587,
+    "runs": 10
+   }
+  },
+  "files": {
+   "rasp": {
+    "exit": 0,
+    "status": "ok",
+    "probe_s": 0.03178675007075071,
+    "rss_mb": 12.859375,
+    "stderr": "",
+    "median_s": 0.022984541500000004,
+    "mean_s": 0.0201818083,
+    "stddev_s": 0.004307424939818945,
+    "runs": 10
+   },
+   "fd": {
+    "exit": 0,
+    "status": "ok",
+    "probe_s": 0.02824629214592278,
+    "rss_mb": 8.875,
+    "stderr": "",
+    "median_s": 0.021085979,
+    "mean_s": 0.0196340834,
+    "stddev_s": 0.003522705418572972,
+    "runs": 10
+   }
+  },
+  "loc": {
+   "rasp": {
+    "exit": 0,
+    "status": "ok",
+    "probe_s": 0.027920124819502234,
+    "rss_mb": 15.453125,
+    "stderr": "",
+    "median_s": 0.023544791500000002,
+    "mean_s": 0.020807429100000004,
+    "stddev_s": 0.00442566697595496,
+    "runs": 10
+   },
+   "tokei": {
+    "exit": 0,
+    "status": "ok",
+    "probe_s": 0.02046508388593793,
+    "rss_mb": 6.765625,
+    "stderr": "",
+    "median_s": 0.012977729,
+    "mean_s": 0.012122954500000001,
+    "stddev_s": 0.002557280032980582,
+    "runs": 10
+   }
+  }
+ },
+ "file_lists": {}
+}
