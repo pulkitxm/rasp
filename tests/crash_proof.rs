@@ -1309,6 +1309,7 @@ fn a_tool_that_runs_during_a_crash_is_ended_and_leaves_nothing_behind() {
                 .command(flags)
                 .env("RASP_CRASH_ON", "sqruff=z.sql")
                 .env("RASP_LINT_JOBS", "2")
+                .env("RAYON_NUM_THREADS", "1")
                 .env("RASP_CARGO", cargo)
                 .env("TOOL_LOG", &log)
                 .output()
