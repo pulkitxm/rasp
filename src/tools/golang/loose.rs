@@ -104,7 +104,7 @@ fn vet_folder(
     (reported(root, dir, findings), failed)
 }
 
-fn vet_folders(
+pub(super) fn vet_folders(
     platform: &rasp_go::Platform,
     root: &Path,
     folders: Folders<'_>,
@@ -131,31 +131,18 @@ pub(super) fn vet(root: &Path, files: &[PathBuf]) -> (Vec<Found>, Vec<FileFailur
     vet_folders(super::platform(), root, folders)
 }
 
-fn package_folders(files: &[PathBuf], is_asked: impl Fn(&Path) -> bool) -> Folders<'_> {
-    let dirs: BTreeSet<&Path> = package_dirs(files)
-        .into_iter()
-        .filter(|(module, _)| is_asked(module))
-        .map(|(_, dir)| dir)
-        .collect();
+pub(super) fn packages(files: &[PathBuf]) -> BTreeMap<&Path, Folders<'_>> {
     let mut folders = every_folder(files);
-    folders.retain(|dir, files| {
+    let mut packages: BTreeMap<&Path, Folders<'_>> = BTreeMap::new();
+    for (module, dir) in package_dirs(files) {
+        let mut files = folders.remove(dir).unwrap_or_default();
         files.retain(|file| !is_hidden(file));
-        dirs.contains(dir) && !files.is_empty()
-    });
-    folders
-}
-
-pub(super) fn vet_module(
-    platform: &rasp_go::Platform,
-    root: &Path,
-    module: &Path,
-    files: &[PathBuf],
-) -> (Vec<Found>, Vec<FileFailure>) {
-    vet_folders(
-        platform,
-        root,
-        package_folders(files, |home| home == module),
-    )
+        if !files.is_empty() {
+            let packages = packages.entry(module).or_default();
+            packages.extend([(dir, files)]);
+        }
+    }
+    packages
 }
 
 fn vet_left_out_of(
@@ -226,11 +213,10 @@ pub(super) fn is_built(platform: &rasp_go::Platform, root: &Path, path: &str) ->
 pub(super) fn vet_left_out(
     platform: &rasp_go::Platform,
     root: &Path,
-    files: &[PathBuf],
-    is_asked: impl Fn(&Path) -> bool,
+    folders: Folders<'_>,
 ) -> (Vec<Found>, Vec<FileFailure>) {
     flat(
-        package_folders(files, is_asked)
+        folders
             .into_par_iter()
             .map(|(dir, files)| vet_left_out_of(platform, root, dir, &files))
             .collect(),

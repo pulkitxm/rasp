@@ -640,7 +640,8 @@ fn lint_modules(root: &Path, files: &[PathBuf], online: bool) -> Linted {
     let Some(go) = go_binary() else {
         let dirs = package_dirs(files);
         let mut untyped = vet_without_go(platform(), root, dirs.into_iter().map(|(_, dir)| dir));
-        let (left_out, failed) = loose::vet_left_out(platform(), root, files, |_| true);
+        let folders = loose::packages(files).into_values().flatten().collect();
+        let (left_out, failed) = loose::vet_left_out(platform(), root, folders);
         add_left_out(platform(), root, &mut untyped.found, left_out);
         let mut linted = Linted::from(untyped.found);
         linted.failed = untyped
@@ -659,7 +660,9 @@ fn lint_modules(root: &Path, files: &[PathBuf], online: bool) -> Linted {
     let mut failures = Vec::new();
     let mut unread = Vec::new();
     let mut unreadable = Vec::new();
+    let mut packages = loose::packages(files);
     for dir in module_roots(files) {
+        let folders = packages.remove(&*dir).unwrap_or_default();
         let mut module = Module {
             go: &go,
             root,
@@ -677,7 +680,7 @@ fn lint_modules(root: &Path, files: &[PathBuf], online: bool) -> Linted {
             Ok(vetted) if vetted.is_whole() => vetted,
             Ok(vetted) => partial::vet_importers(&module, files, vetted),
             Err(error) if error.to_string().contains(NOTHING_BUILT) => {
-                let (found, failed) = loose::vet_module(module.platform(), root, &dir, files);
+                let (found, failed) = loose::vet_folders(module.platform(), root, folders.clone());
                 unreadable.extend(failed);
                 Vetted {
                     found,
@@ -686,8 +689,7 @@ fn lint_modules(root: &Path, files: &[PathBuf], online: bool) -> Linted {
             }
             Err(error) => partial::vet(&module, files, &error),
         };
-        let (left_out, failed) =
-            loose::vet_left_out(module.platform(), root, files, |home| home == dir);
+        let (left_out, failed) = loose::vet_left_out(module.platform(), root, folders);
         add_left_out(module.platform(), root, &mut vetted.found, left_out);
         let told: HashSet<String> = unreadable
             .iter()
