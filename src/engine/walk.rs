@@ -80,6 +80,7 @@ pub(super) struct Walk<'a> {
     pub(super) raspignore: bool,
     pub(super) enters: &'a (dyn Fn(&Path) -> bool + Sync),
     pub(super) wants: &'a (dyn Fn(&Path) -> bool + Sync),
+    pub(super) configured: &'a (dyn Fn(&Path) + Sync),
 }
 
 impl Walk<'_> {
@@ -288,6 +289,9 @@ impl Inside<'_> {
             return None;
         }
         let has = |name: &str| names.iter().any(|found| found.name == name);
+        if crate::config::FILE_NAMES.into_iter().any(has) {
+            (self.walk.configured)(dir);
+        }
         let layer = if [RASPIGNORE, DOT_IGNORE, GITIGNORE, GIT]
             .into_iter()
             .any(has)

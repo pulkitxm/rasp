@@ -780,7 +780,11 @@ pub(crate) fn run(
     progress: &(dyn Fn(usize) + Sync),
 ) -> Result<Report> {
     let started = Instant::now();
-    let selected = engine::select_files(request)?
+    let groups = engine::select_groups(request)?;
+    if let [only] = groups.as_slice() {
+        resolver.share(Arc::clone(&only.home));
+    }
+    let selected = engine::flattened(groups)
         .into_iter()
         .filter(|path| !resolver.ignored(path))
         .filter(|path| {

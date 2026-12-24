@@ -539,6 +539,9 @@ todo-comments = "warn"`}</code></pre>
     The config of the run also decides which files count as Python, so put{" "}
     <code>include</code> and <code>extend-include</code> in the root{" "}
     <code>rasp.toml</code>.
+    Without <code>src</code>, ruff looks for your own packages in the folder you
+    run in, so name <code>src</code> in a package's <code>rasp.toml</code> when
+    imports there are sorted.
   </p>
   <p>
     <code>--config path/to/rasp.toml</code> uses that one file for every file in

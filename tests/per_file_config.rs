@@ -1083,21 +1083,11 @@ fn python_source_folders_start_at_their_config() {
             "import requests\n\nimport mylib\n\nprint(mylib, requests)\n",
         ),
         ("pkg/ns/n.py", "x = 1\n"),
-        (
-            "own/rasp.toml",
-            "root = true\n[lint.python.lint]\nselect = [\"I\"]\n",
-        ),
-        ("own/mine/__init__.py", ""),
-        (
-            "own/use.py",
-            "import requests\n\nimport mine\n\nprint(mine, requests)\n",
-        ),
     ]);
     for (dir, args) in [
         ("", &["lint"][..]),
-        ("", &["lint", "pkg", "own"]),
+        ("", &["lint", "pkg"]),
         ("pkg", &["lint"]),
-        ("own", &["lint"]),
     ] {
         let run = repo.rasp(dir, args);
         assert_eq!(run.code, Some(0), "{dir} {args:?}: {}", run.both());
@@ -1167,4 +1157,97 @@ fn a_wrong_python_option_names_its_config() {
     assert_eq!(run.code, Some(2), "{}", run.both());
     let shown = run.both().replace('\\', "/");
     assert!(shown.contains("pkg/rasp.toml"), "{shown}");
+}
+
+#[test]
+fn a_typed_folder_follows_only_the_excludes_of_the_command() {
+    let repo = Repo::new(&[
+        ("rasp.toml", ""),
+        (
+            "p/rasp.toml",
+            "[lint.python.lint]\nexclude = [\"gen/**\"]\n",
+        ),
+        ("p/gen/a.py", "import  os\n"),
+        (
+            "q/rasp.toml",
+            "[lint.python.format]\nexclude = [\"gen/**\"]\n",
+        ),
+        ("q/gen/a.py", "import  os\n"),
+    ]);
+    for (args, code) in [
+        (&["fmt", "--check", "p/gen"][..], 1),
+        (&["lint", "p/gen"], 0),
+        (&["lint", "p/gen/a.py"], 1),
+        (&["fmt", "--check", "q/gen"], 0),
+        (&["fmt", "--check", "q/gen/a.py"], 1),
+        (&["lint", "q/gen"], 1),
+    ] {
+        let run = repo.rasp("", args);
+        assert_eq!(run.code, Some(code), "{args:?}: {}", run.both());
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn a_typed_folder_behind_a_link_is_checked() {
+    let repo = Repo::new(&[
+        ("rasp.toml", ""),
+        ("p/rasp.toml", "[lint.python]\nextend-exclude = [\"gen\"]\n"),
+        ("p/gen/a.py", "import  os\n"),
+    ]);
+    std::os::unix::fs::symlink("p", repo.root.join("lp")).unwrap();
+    for args in [&["lint", "lp/gen"][..], &["fmt", "--check", "lp/gen"]] {
+        let run = repo.rasp("", args);
+        assert_eq!(run.code, Some(1), "{args:?}: {}", run.both());
+    }
+}
+
+#[test]
+fn excluded_files_stay_excluded_without_the_force_flag() {
+    let repo = Repo::new(&[
+        ("rasp.toml", ""),
+        ("p/rasp.toml", "[lint.python]\nextend-exclude = [\"gen\"]\n"),
+        ("p/gen/a.py", "import  os\n"),
+        ("p/ok.py", "a = 1\n"),
+    ]);
+    for args in [
+        &["fmt", "--check", "--no-force-exclude"][..],
+        &["lint", "--no-force-exclude"],
+    ] {
+        let run = repo.rasp("", args);
+        assert_eq!(run.code, Some(0), "{args:?}: {}", run.both());
+    }
+}
+
+#[test]
+fn a_report_without_files_is_still_a_document() {
+    let repo = Repo::new(&[
+        ("rasp.toml", ""),
+        ("p/rasp.toml", "[files]\nexclude = [\"gen/**\"]\n"),
+        ("p/gen/a.py", "import os\n"),
+    ]);
+    for format in ["json", "rdjson", "sarif", "gitlab"] {
+        let run = repo.rasp("", &["lint", "--output-format", format, "p/gen"]);
+        assert_eq!(run.code, Some(0), "{format}: {}", run.both());
+        let document = serde_json::from_str::<serde_json::Value>(&run.stdout);
+        assert!(document.is_ok(), "{format}: {}", run.both());
+    }
+}
+
+#[test]
+fn the_source_folders_of_ruff_itself_are_kept() {
+    let repo = Repo::new(&[
+        ("rasp.toml", ""),
+        ("p/rasp.toml", "[rules]\n"),
+        ("p/pyproject.toml", "[tool.ruff]\nsrc = [\"lib\"]\n"),
+        ("p/lib/mine/__init__.py", ""),
+        (
+            "p/use.py",
+            "import requests\n\nimport mine\n\nprint(mine, requests)\n",
+        ),
+    ]);
+    for dir in ["", "p"] {
+        let run = repo.rasp(dir, &["lint", "--select", "I"]);
+        assert_eq!(run.code, Some(0), "{dir}: {}", run.both());
+    }
 }

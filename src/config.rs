@@ -1,4 +1,5 @@
 use std::collections::{BTreeMap, HashMap};
+use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
@@ -426,7 +427,7 @@ pub(crate) struct Home {
 }
 
 impl Home {
-    fn new(base: PathBuf, layers: Vec<Layer>, below_root: bool) -> Result<Self> {
+    fn new(base: PathBuf, layers: Vec<Layer>) -> Result<Self> {
         let config = match layers.last() {
             Some(nearest) => {
                 let anchored = layers.iter().rev().map(|layer| {
@@ -435,11 +436,7 @@ impl Home {
                     anchor_lint(&mut table, &layer.dir);
                     table
                 });
-                let mut table = merged(anchored);
-                if below_root {
-                    default_ruff_folders(&mut table, &nearest.dir);
-                }
-                Config::from_table(table, &nearest.file)
+                Config::from_table(merged(anchored), &nearest.file)
                     .map_err(|error| in_file(error, &nearest.file))?
             }
             None => Config::default(),
@@ -508,12 +505,21 @@ pub(crate) struct Group {
     pub(crate) files: Vec<PathBuf>,
 }
 
+fn holds(dir: &Path, file: &Path) -> bool {
+    let separator = |byte: &u8| *byte == b'/' || (cfg!(windows) && *byte == b'\\');
+    file.as_os_str()
+        .as_encoded_bytes()
+        .strip_prefix(dir.as_os_str().as_encoded_bytes())
+        .and_then(<[u8]>::split_first)
+        .is_some_and(|(first, name)| separator(first) && !name.iter().any(separator))
+}
+
 #[derive(Debug)]
 pub(crate) struct Tree {
     root: PathBuf,
     single: Option<Arc<Home>>,
     fallback: Arc<Home>,
-    homes: Mutex<FxHashMap<PathBuf, Arc<Home>>>,
+    homes: Mutex<FxHashMap<OsString, Arc<Home>>>,
 }
 
 impl Tree {
@@ -561,7 +567,7 @@ impl Tree {
             .homes
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .get(dir)
+            .get(dir.as_os_str())
         {
             return Ok(Arc::clone(found));
         }
@@ -577,7 +583,7 @@ impl Tree {
             .find(|candidate| candidate.is_file());
         let home = match (own, above) {
             (Some(file), above) if !self.skips(dir, &file, above.as_deref()) => {
-                Arc::new(self.layered(dir, file, above.as_deref())?)
+                Arc::new(Self::layered(dir, file, above.as_deref())?)
             }
             (_, Some(above)) => above,
             (_, None) => Arc::clone(&self.fallback),
@@ -586,7 +592,7 @@ impl Tree {
             self.homes
                 .lock()
                 .unwrap_or_else(std::sync::PoisonError::into_inner)
-                .insert(dir.to_path_buf(), Arc::clone(&home)),
+                .insert(dir.as_os_str().to_owned(), Arc::clone(&home)),
         );
         Ok(home)
     }
@@ -606,7 +612,7 @@ impl Tree {
             })
     }
 
-    fn layered(&self, dir: &Path, file: PathBuf, above: Option<&Home>) -> Result<Home> {
+    fn layered(dir: &Path, file: PathBuf, above: Option<&Home>) -> Result<Home> {
         let text = crate::engine::read_text(&file)
             .with_context(|| format!("cannot read {}", dunce::simplified(&file).display()))?;
         let table = table(&text, &file)?;
@@ -623,7 +629,19 @@ impl Tree {
             file,
             table,
         });
-        Home::new(base, layers, self.inside(dir))
+        Home::new(base, layers)
+    }
+
+    pub(crate) fn one_group(&self, mut files: Vec<PathBuf>) -> Result<Vec<Group>> {
+        let home = self.home(&self.root)?;
+        if !home.excludes.is_empty() {
+            files.retain(|file| !home.excludes(file));
+        }
+        Ok(if files.is_empty() {
+            Vec::new()
+        } else {
+            vec![Group { home, files }]
+        })
     }
 
     pub(crate) fn groups(&self, files: Vec<PathBuf>) -> Result<Vec<Group>> {
@@ -636,29 +654,31 @@ impl Tree {
 
     fn grouped(&self, files: Vec<PathBuf>, exclude: bool) -> Result<Vec<Group>> {
         let mut groups: Vec<Group> = Vec::new();
-        let mut last: Option<(PathBuf, Arc<Home>)> = None;
+        let mut last: Option<(PathBuf, Arc<Home>, usize)> = None;
         for file in files {
-            let dir = file.parent().unwrap_or(&self.root);
-            let home = match &last {
-                Some((seen, home)) if seen.as_os_str() == dir.as_os_str() => Arc::clone(home),
-                _ => {
-                    let home = self.home(dir)?;
-                    last = Some((dir.to_path_buf(), Arc::clone(&home)));
-                    home
-                }
+            if last.as_ref().is_none_or(|(dir, ..)| !holds(dir, &file)) {
+                let dir = file.parent().unwrap_or(&self.root);
+                let home = self.home(dir)?;
+                let at = groups
+                    .iter()
+                    .position(|group| Arc::ptr_eq(&group.home, &home))
+                    .unwrap_or(groups.len());
+                last = Some((dir.to_path_buf(), home, at));
+            }
+            let Some((_, home, at)) = &last else {
+                continue;
             };
             if exclude && home.excludes(&file) {
                 continue;
             }
-            match groups
-                .iter_mut()
-                .find(|group| Arc::ptr_eq(&group.home, &home))
-            {
-                Some(group) => group.files.push(file),
-                None => groups.push(Group {
-                    home,
-                    files: vec![file],
-                }),
+            if *at == groups.len() {
+                groups.push(Group {
+                    home: Arc::clone(home),
+                    files: Vec::new(),
+                });
+            }
+            if let Some(group) = groups.get_mut(*at) {
+                group.files.push(file);
             }
         }
         Ok(groups)
@@ -763,25 +783,6 @@ const RUFF_GLOB_TABLES: [&str; 3] = [
     "extend-per-file-ignores",
     "per-file-target-version",
 ];
-
-fn default_ruff_folders(table: &mut toml::Table, dir: &Path) {
-    let empty = || toml::Value::Table(toml::Table::new());
-    let python = table
-        .entry("lint")
-        .or_insert_with(empty)
-        .as_table_mut()
-        .map(|lint| lint.entry("python").or_insert_with(empty));
-    if let Some(toml::Value::Table(python)) = python
-        && !python.contains_key("src")
-    {
-        let base = globset::escape(&dunce::simplified(dir).to_string_lossy());
-        let folders = [base.clone(), format!("{base}/src")];
-        drop(python.insert(
-            "src".into(),
-            toml::Value::Array(folders.map(toml::Value::String).into()),
-        ));
-    }
-}
 
 const RUFF_FOLDERS: [&str; 2] = ["src", "namespace-packages"];
 

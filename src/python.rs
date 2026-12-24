@@ -653,7 +653,7 @@ fn discover<T>(
     Ok(pick(&files, &resolver))
 }
 
-pub(crate) fn resolved(invocation: &Invocation) -> Result<Vec<PathBuf>> {
+pub(crate) fn resolved(mode: Mode, invocation: &Invocation) -> Result<Vec<PathBuf>> {
     discover(
         &invocation.selection,
         &invocation.overrides,
@@ -662,8 +662,12 @@ pub(crate) fn resolved(invocation: &Invocation) -> Result<Vec<PathBuf>> {
                 .iter()
                 .filter(|file| {
                     let settings = resolver.resolve(file.path());
+                    let exclude = match mode {
+                        Mode::Check => &settings.linter.exclude,
+                        Mode::Format => &settings.formatter.exclude,
+                    };
                     (file.is_root() && !settings.file_resolver.force_exclude)
-                        || !match_exclusion(file.path(), file.file_name(), &settings.linter.exclude)
+                        || !match_exclusion(file.path(), file.file_name(), exclude)
                 })
                 .map(|file| file.path().to_path_buf())
                 .collect()

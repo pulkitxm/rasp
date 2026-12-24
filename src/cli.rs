@@ -2464,22 +2464,43 @@ fn ruff_runs(
     if !forced {
         typed_folders(mode, &options, &mut homes, prepared)?;
     }
+    if homes.is_empty() && mode == python::Mode::Check {
+        let mut args = options;
+        force_excludes(&mut args);
+        args.extend(["--exclude".into(), "*".into()]);
+        args.extend(named.iter().map(|path| path.as_os_str().to_owned()));
+        return Ok(vec![python::parse(mode, &args, &prepared.overrides)?]);
+    }
     homes
         .into_iter()
         .map(|RuffHome { home, typed, files }| {
             let mut args = options.clone();
             if !typed && !forced && python::sets_excludes(&home.config) {
-                args.insert(0, "--force-exclude".into());
+                force_excludes(&mut args);
             }
             args.extend(files.iter().map(|file| file.as_os_str().to_owned()));
             let overrides = home_overrides(&home, &prepared.root);
-            python::parse(mode, &args, &overrides).map_err(|error| {
-                let reason = error.to_string();
-                let reason = reason.trim_start_matches("error: ").trim_end();
-                anyhow::anyhow!("invalid [lint.python] in {}: {reason}", home.shown_file())
-            })
+            parse_for(mode, &args, &overrides, &home)
         })
         .collect()
+}
+
+fn force_excludes(args: &mut Vec<OsString>) {
+    args.retain(|arg| arg != "--no-force-exclude");
+    args.insert(0, "--force-exclude".into());
+}
+
+fn parse_for(
+    mode: python::Mode,
+    args: &[OsString],
+    overrides: &[String],
+    home: &config::Home,
+) -> Result<python::Invocation> {
+    python::parse(mode, args, overrides).map_err(|error| {
+        let reason = error.to_string();
+        let reason = reason.trim_start_matches("error: ").trim_end();
+        anyhow::anyhow!("invalid [lint.python] in {}: {reason}", home.shown_file())
+    })
 }
 
 fn typed_folders(
@@ -2506,15 +2527,16 @@ fn typed_folders(
             let resolve = |force: bool| -> Result<Vec<PathBuf>> {
                 let mut args = options.to_vec();
                 if force {
-                    args.insert(0, "--force-exclude".into());
+                    force_excludes(&mut args);
                 }
                 args.push(folder.as_os_str().to_owned());
-                python::resolved(&python::parse(mode, &args, &overrides)?)
+                python::resolved(mode, &parse_for(mode, &args, &overrides, &run.home)?)
             };
             if !run.files.iter().any(|file| below(folder, file)) || !resolve(true)?.is_empty() {
                 continue;
             }
-            let kept: HashSet<PathBuf> = resolve(false)?.into_iter().collect();
+            let real = |file: &PathBuf| file.canonicalize().unwrap_or_else(|_| file.clone());
+            let kept: HashSet<PathBuf> = resolve(false)?.iter().map(real).collect();
             let (inside, outside) = std::mem::take(&mut run.files)
                 .into_iter()
                 .partition(|file| below(folder, file));
@@ -2522,10 +2544,7 @@ fn typed_folders(
             let inside: Vec<PathBuf> = inside;
             let files: Vec<PathBuf> = inside
                 .into_iter()
-                .filter(|file| {
-                    std::path::absolute(file).is_ok_and(|file| kept.contains(&file))
-                        || kept.contains(file)
-                })
+                .filter(|file| kept.contains(&real(file)))
                 .collect();
             if !files.is_empty() {
                 lifted.push(RuffHome {
@@ -2586,7 +2605,7 @@ fn ruff_files(invocation: &python::Invocation) -> Vec<PathBuf> {
     if invocation.stdin || invocation.one_config {
         return Vec::new();
     }
-    python::resolved(invocation).unwrap_or_default()
+    python::resolved(python::Mode::Check, invocation).unwrap_or_default()
 }
 
 struct Ruff {

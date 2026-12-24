@@ -1,6 +1,6 @@
 use std::collections::{BTreeSet, HashMap};
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 
 use anyhow::{Context, Result, anyhow, bail};
 use globset::{GlobBuilder, GlobMatcher};
@@ -13,6 +13,8 @@ use super::options::{
     ArrowParens, AstroCompressHtml, EmbeddedFormatting, EndOfLine, Expand, ObjectWrap,
     OperatorPosition, Options, Parser, QuoteProps, TrailingComma, WhitespaceSensitivity,
 };
+use rustc_hash::FxHashMap;
+
 use crate::config::{FmtConfig, Home, Tree};
 use crate::deadcode::glob::{self, Glob};
 
@@ -364,7 +366,8 @@ fn in_helm_templates(path: &Path) -> bool {
 pub(crate) struct Resolver {
     discovery: Discovery,
     tree: Arc<Tree>,
-    rasp: Mutex<HashMap<PathBuf, Arc<RaspLayers>>>,
+    shared: OnceLock<Arc<Home>>,
+    rasp: Mutex<FxHashMap<usize, Arc<RaspLayers>>>,
     cache: Mutex<HashMap<PathBuf, Found>>,
     prettier_cache: Mutex<HashMap<PathBuf, Found>>,
     python_sites: Mutex<HashMap<PathBuf, Arc<[PathBuf]>>>,
@@ -409,7 +412,8 @@ impl Resolver {
         Ok(Self {
             discovery,
             tree,
-            rasp: Mutex::new(HashMap::new()),
+            shared: OnceLock::new(),
+            rasp: Mutex::new(FxHashMap::default()),
             cache: Mutex::new(HashMap::new()),
             prettier_cache: Mutex::new(HashMap::new()),
             python_sites: Mutex::new(HashMap::new()),
@@ -568,7 +572,14 @@ impl Resolver {
         found
     }
 
+    pub(crate) fn share(&self, home: Arc<Home>) {
+        drop(self.shared.set(home));
+    }
+
     pub(crate) fn home(&self, path: &Path) -> Result<Arc<Home>> {
+        if let Some(home) = self.shared.get() {
+            return Ok(Arc::clone(home));
+        }
         self.tree.home(path.parent().unwrap_or(path))
     }
 
@@ -577,11 +588,12 @@ impl Resolver {
             return Ok(None);
         }
         let home = self.home(path)?;
+        let key = Arc::as_ptr(&home).addr();
         if let Some(found) = self
             .rasp
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
-            .get(home.key())
+            .get(&key)
         {
             return Ok(Some(Arc::clone(found)));
         }
@@ -595,7 +607,7 @@ impl Resolver {
             self.rasp
                 .lock()
                 .unwrap_or_else(PoisonError::into_inner)
-                .insert(home.key().to_path_buf(), Arc::clone(&layers)),
+                .insert(key, Arc::clone(&layers)),
         );
         Ok(Some(layers))
     }

@@ -199,21 +199,23 @@ mod checker {
                 return Ok(Vec::new());
             };
             let vendored = request.tree.home(request.root)?.config.files.vendored;
+            let layout = engine::Layout::of(request.root);
             let entries = self
                 .starts
                 .iter()
                 .flat_map(|start| {
                     let from = start.file.as_ref().unwrap_or(&start.dir);
-                    engine::walk_by(
+                    engine::walk_noting(
                         std::slice::from_ref(from),
                         &within,
                         start.ignores,
                         true,
                         vendored,
+                        Some(&layout),
                     )
                 })
                 .collect();
-            engine::grouped(request, entries)
+            engine::grouped(request, entries, &layout)
         }
 
         fn policy(&self, path: &Path) -> Option<Resolved<'_>> {
@@ -405,7 +407,7 @@ mod checker {
                 let home = &scope.group.home;
                 let rel = home.rel(path);
                 let level = scope.plan.engine_level(RULE, &rel);
-                let found = (|| {
+                let mut found = (|| {
                 let Some(resolved) = speller.policy(path).filter(|_| level != Severity::Off) else {
                     return Vec::new();
                 };
@@ -474,9 +476,12 @@ mod checker {
                     }),
                 )
                 })();
+                if !scope.at_root {
+                    for diagnostic in &mut found {
+                        diagnostic.path = home.shown(request.root, &diagnostic.path);
+                    }
+                }
                 found
-                    .into_iter()
-                    .map(|diagnostic| engine::rebased(request.root, home, diagnostic))
             })
             .collect();
         progress(files.len());
