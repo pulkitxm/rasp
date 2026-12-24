@@ -237,6 +237,15 @@ fn a_gap_before_a_class_in_a_prelude_stays() {
 }
 
 #[test]
+fn an_escape_before_a_line_break_keeps_the_line_break() {
+    let expected = "{\n  &:0\\\n  {\n    c:;\n  }\n}\n";
+    assert_formats("a.css", "{&:0\\\n{c:}}", expected);
+    for name in ["a.css", "a.scss", "a.less"] {
+        assert_formats(name, "a/**/\\\n{b:c}", "a/**/\\\n{\n  b: c;\n}\n");
+    }
+}
+
+#[test]
 fn what_never_closes_is_refused() {
     assert_refused("a.css", "a{r:a(\"\n)}", "unterminated string");
     assert_refused("a.css", "{@r\"\n}", "unterminated string");

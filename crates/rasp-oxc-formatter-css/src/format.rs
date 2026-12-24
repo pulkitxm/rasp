@@ -899,18 +899,19 @@ fn unreadable_name(source: &[u8], variant: CssVariant) -> Option<(u32, u32)> {
                 .map_or(at + open, |end| at + open + end + close.len())
         };
         match byte {
-            b'\\' => at += 2,
+            b'\\' => at += if starts_with(at + 1, b"url(") { 1 } else { 2 },
             b'/' if starts_with(at, b"/*") => at = end_of(2, b"*/"),
             b'/' if variant != CssVariant::Css && starts_with(at, b"//") => at = end_of(2, b"\n"),
             b'"' | b'\'' => {
-                at += 1;
+                let start = at + 1;
+                at = start;
                 while let Some(&inner) = source.get(at)
                     && inner != byte
                     && inner != b'\n'
                 {
                     at += if inner == b'\\' { 2 } else { 1 };
                 }
-                at += 1;
+                at = if source.get(at) == Some(&byte) { at + 1 } else { start };
             }
             b'u' | b'U' if starts_with(at, b"url(") => {
                 let end = end_of(4, b")");

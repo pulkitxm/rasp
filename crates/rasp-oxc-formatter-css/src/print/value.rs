@@ -2267,6 +2267,9 @@ fn base_separator(
     let curr = &values[i];
     // `hasEmptyRawBefore(iNextNode)`
     let gap_empty = is_glued(prev.span(), curr.span());
+    if gap_empty && matches!(raw_token(prev), Some(Token::Dot(_))) {
+        return Separator::Tight;
+    }
     if let Some((before, _)) = percentage_sign_gaps(prev, curr, ctx, source) {
         return if before { Separator::Space } else { Separator::Tight };
     }
@@ -3395,8 +3398,8 @@ fn has_loose_address(call: &str, variant: CssVariant) -> bool {
     let address = call.split_once('(').map_or(call, |(_, address)| address).trim_ascii_start();
     let is_computed = match variant {
         CssVariant::Css => false,
-        CssVariant::Scss => address.contains(['$', '+']) || address.contains("#{"),
-        CssVariant::Less => address.contains(['@', '+']),
+        CssVariant::Scss => address.contains('$') || address.contains("#{"),
+        CssVariant::Less => address.contains('@'),
     };
     !is_computed && !address.contains(['"', '\'', '('])
 }
@@ -3440,7 +3443,7 @@ pub(super) fn write_function<'a>(
     if name_text.eq_ignore_ascii_case("url") {
         write!(f, "(");
         let source = f.context().source_text();
-        if let [first, .., last] = func.args
+        if let (Some(first), Some(last)) = (func.args.first(), func.args.last())
             && has_loose_address(source.text_for(&to_span(func.span())), f.options().variant)
         {
             let start = to_span(first.span()).start;

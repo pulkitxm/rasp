@@ -357,6 +357,11 @@ fn write_unknown_qualified_rule<'a>(rule: &UnknownQualifiedRule<'a>, f: &mut Css
     write_verbatim_prelude_rule(rule.span.start, &rule.block, None, f);
 }
 
+fn escapes_line_break(raw: &str, prelude: &str) -> bool {
+    let escapes = raw.bytes().rev().take_while(|&byte| byte == b'\\').count();
+    escapes % 2 == 1 && matches!(prelude.as_bytes().get(raw.len()), Some(b'\n' | b'\r' | b'\x0c'))
+}
+
 /// Prelude printed verbatim from `start` to the block,
 /// then the block (Prettier's `selector-unknown` path).
 /// Comments inside the prelude ride the verbatim slice;
@@ -371,7 +376,8 @@ pub(super) fn write_verbatim_prelude_rule<'a>(
 ) {
     let source = f.context().source_text();
     let block_start = block.span.start;
-    let raw = source.slice_range(start, block_start).trim_ascii_end();
+    let prelude = source.slice_range(start, block_start);
+    let raw = prelude.trim_ascii_end();
     let _ = f.context().comments().take_before(block_start);
     let name = adjusted_from.map_or(raw.len(), |from| ((from - start) as usize).min(raw.len()));
     let (name, rest) = raw.split_at(name);
@@ -379,7 +385,7 @@ pub(super) fn write_verbatim_prelude_rule<'a>(
     if !rest.is_empty() {
         value::write_adjusted_verbatim(rest, f);
     }
-    if last_line_has_inline_comment(raw) {
+    if last_line_has_inline_comment(raw) || escapes_line_break(raw, prelude) {
         write!(f, hard_line_break());
     } else {
         write!(f, space());
