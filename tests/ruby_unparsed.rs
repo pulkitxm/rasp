@@ -78,14 +78,32 @@ fn a_ruby_file_that_does_not_parse_is_named_and_fails_the_run() {
             let left = std::fs::read_to_string(dir.path().join(name)).unwrap();
             assert_eq!(left, source, "{name}");
         }
-        assert!(
-            text.contains("failed def.rb  Error: line 2: unexpected token $end (read as Ruby "),
-            "{text}"
-        );
+        assert!(text.contains("failed def.rb  Error: line "), "{text}");
         assert!(!text.contains("failed fine.rb"), "{args:?}: {text}");
     }
     let fine = std::fs::read_to_string(dir.path().join("fine.rb")).unwrap();
     assert_eq!(fine, NEAT);
+}
+
+#[test]
+fn new_syntax_is_formatted_in_a_project_that_names_no_ruby_version() {
+    let Some(rubocop) = official() else {
+        return;
+    };
+    let ugly = "def add(x)  =  x + 1\n\nputs add(1)\n";
+    let dir = project(&[("a.rb", ugly), ("old.rb", UGLY)]);
+    let (code, text) = rasp(dir.path(), &rubocop, &["fmt"]);
+    assert_eq!(code, Some(0), "{text}");
+    let left = std::fs::read_to_string(dir.path().join("a.rb")).unwrap();
+    assert_eq!(left, "def add(x) = x + 1\n\nputs add(1)\n");
+    let (code, text) = rasp(dir.path(), &rubocop, &["fmt", "--check"]);
+    assert_eq!(code, Some(0), "{text}");
+
+    let dir = project(&[("a.rb", ugly), (".ruby-version", "2.7.8\n")]);
+    let (code, text) = rasp(dir.path(), &rubocop, &["fmt"]);
+    assert_eq!(code, Some(2), "{text}");
+    assert!(text.contains("failed a.rb  Error: line 1: "), "{text}");
+    assert!(text.contains("(read as Ruby 2.7)"), "{text}");
 }
 
 #[test]

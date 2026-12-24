@@ -386,6 +386,7 @@ fn governs(config: &Path, path: &Path) -> bool {
 #[serde(rename_all = "snake_case")]
 enum Answer {
     Text(Option<String>),
+    Unparsed(String),
     TimedOut(bool),
     Refused { config: PathBuf, reason: String },
 }
@@ -407,6 +408,7 @@ fn format_chunk(files: &[Source<'_>]) -> Vec<Result<String>> {
                 .map(|(answer, (path, text))| match answer {
                     Answer::Text(Some(printed)) => Ok(undo_text_mode(printed)),
                     Answer::Text(None) => format(path, text),
+                    Answer::Unparsed(reason) => Err(anyhow!(reason)),
                     Answer::TimedOut(_) => Err(timed_out()),
                     Answer::Refused { config, reason } => Err(refusal(config, reason).into()),
                 }),

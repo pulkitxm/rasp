@@ -37,19 +37,27 @@ end
 
 module SourceOnly
   class << self
-    attr_accessor :target, :unparsed
+    attr_accessor :target, :unparsed, :assumed, :newest
   end
 
   module Parse
-    def investigate(source, **)
-      unless source.valid_syntax?
+    def investigate(source, **places)
+      if places.fetch(:original, source).equal?(source) && !source.valid_syntax?
         problem = source.diagnostics.find { |found| %i[error fatal].include?(found.level) }
         place = "line #{problem.location.line}: #{problem.message}" if problem
         problem = place || source.parser_error&.message || 'the file does not parse'
-        SourceOnly.unparsed ||= "#{problem} (read as Ruby #{source.ruby_version}, " \
-                                'set by `TargetRubyVersion` of `AllCops`)'
+        SourceOnly.unparsed ||= "#{problem} (read as Ruby #{source.ruby_version})"
       end
       super
+    end
+  end
+
+  module Assume
+    def version
+      return super unless source.instance_of?(RuboCop::TargetRuby::Default)
+
+      SourceOnly.assumed = true
+      SourceOnly.newest ? self.class.supported_versions.max : super
     end
   end
 
@@ -66,18 +74,35 @@ module SourceOnly
 
   module Print
     def run
-      SourceOnly.unparsed = nil
-      status = super
-      return status unless @options[:fix_layout] && @options[:stdin] && SourceOnly.unparsed
+      return super unless formats?
 
-      warn "Error: #{SourceOnly.unparsed}"
+      text = @options[:stdin].dup
+      SourceOnly.unparsed = SourceOnly.assumed = nil
+      status = super
+      if SourceOnly.unparsed && SourceOnly.assumed
+        @options[:stdin] = text
+        SourceOnly.unparsed = nil
+        SourceOnly.newest = true
+        status = super
+      end
+      return status unless SourceOnly.unparsed
+
+      $stderr.puts "Error: #{SourceOnly.unparsed}"
       RuboCop::CLI::STATUS_ERROR
+    ensure
+      SourceOnly.newest = nil
     end
 
     private
 
+    def formats?
+      @options[:fix_layout] && @options[:stdin]
+    end
+
     def maybe_print_corrected_source
       before = $stdout
+      return if formats? && SourceOnly.unparsed
+
       $stdout = SourceOnly.target
       super
     ensure
@@ -90,6 +115,7 @@ SourceOnly.target = $stdout
 $stdout = $stderr
 RuboCop::CLI.prepend(SourceOnly::Run)
 RuboCop::Cop::Commissioner.prepend(SourceOnly::Parse)
+RuboCop::TargetRuby.prepend(SourceOnly::Assume)
 RuboCop::CLI::Command::ExecuteRunner.prepend(SourceOnly::Print)
 RuboCop::Cop::Layout::TrailingWhitespace.prepend(KeepLiteralText::TrailingWhitespace)
 RuboCop::Cop::Layout::HeredocIndentation.prepend(KeepLiteralText::HeredocIndentation)
