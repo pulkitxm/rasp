@@ -600,3 +600,36 @@ fn a_large_table_in_an_attribute_is_read_quickly() {
     assert!(printed.ends_with("\n\n- x\n"));
     assert!(started.elapsed().as_secs() < 60, "{:?}", started.elapsed());
 }
+
+#[test]
+fn admonitions_and_alerts_keep_their_lines_at_any_wrap() {
+    for wrap in ["always", "never", "preserve"] {
+        let config = format!("{{\"proseWrap\":\"{wrap}\",\"printWidth\":24}}");
+        for text in [
+            ":::note\nHello.\n:::\n",
+            ":::note A title that is longer than a line\nHello _you_.\n:::\n",
+            "Above.\n:::tip\nHello.\n:::\n",
+            ":::note\n- a\n- b\n  :::\n",
+            "> [!NOTE]\n> text one\n> two\n",
+            "- > [!TIP]\n  > text\n\n  :::note\n  Hello.\n  :::\n",
+        ] {
+            assert_eq!(formatted_with(&config, text), text, "{wrap}");
+        }
+    }
+    let wrapped = formatted_with(
+        r#"{"proseWrap":"always","printWidth":20}"#,
+        "Three words and a ::: here.\n",
+    );
+    assert!(!wrapped.contains("\n:::"), "{wrapped}");
+    let joined = formatted_with(r#"{"proseWrap":"never"}"#, "[![a](b)](c)\ntext\n");
+    assert_eq!(joined, "[![a](b)](c) text\n");
+}
+
+#[test]
+fn a_heading_id_of_docusaurus_is_read_as_text() {
+    assert_eq!(
+        formatted("#   Install   {#install}\n\n##  \\{#a}\n\n*  b\n"),
+        "# Install {#install}\n\n## \\{#a}\n\n- b\n"
+    );
+    assert_kept("Text {#install}\n", "MDX cannot read it");
+}

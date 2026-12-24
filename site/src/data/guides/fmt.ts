@@ -192,7 +192,7 @@ const guide: CommandGuide = {
             },
             {
               flag: "--range <START-END>",
-              text: "Only change lines `START` to `END`, such as `10-20`. Needs exactly one file or `--stdin-filepath`. Python uses ruff's range formatting. Other languages are formatted whole and only the changed lines that touch the range are kept. When a file with only those lines changed would not format to the same result, such as one item of a list, more lines around them are formatted too, up to the whole file. In YAML and in front matter, lines next to each other that need a change are always formatted together.",
+              text: "Only change lines `START` to `END`, such as `10-20`. Needs exactly one file or `--stdin-filepath`. Python uses ruff's range formatting. Other languages are formatted whole and only the changed lines that touch the range are kept. When a file with only those lines changed would not format to the same result, such as one item of a list, more lines around them are formatted too, up to the whole file. SQL files never get more lines than you chose: a file that needs them stays as it was and is named. In YAML and in front matter, lines next to each other that need a change are always formatted together.",
             },
             {
               flag: "--range-start <BYTE>, --range-end <BYTE>",
@@ -317,7 +317,7 @@ const guide: CommandGuide = {
           },
         },
         "A file that is not UTF-8 text, such as a README saved as UTF-16, is left untouched with one line like `warning: README.md could not be read as UTF-8 text, so it was left unformatted`, and does not change the exit code.",
-        "`.mdx` files are formatted as Prettier formats them, unless that would change what MDX reads. Then the JSX blocks that cause it stay as written, or the whole file is left untouched with one line like `page.mdx cannot be formatted safely (formatting it would change what MDX reads), so it was left unformatted`. `--check` reports such a file as not checked and fails.",
+        "`.mdx` files are formatted as Prettier formats them, unless that would change what MDX reads. Then the JSX blocks that cause it stay as written, or the whole file is left untouched with one line like `page.mdx cannot be formatted safely (formatting it would change what MDX reads), so it was left unformatted`. `--check` reports such a file as not checked and fails. A paragraph with a `:::note` line or a `> [!NOTE]` alert keeps its line breaks at any `proseWrap`, and an id at the end of a heading, as in `## Usage {#usage}`, is read as text, as Docusaurus does.",
       ],
     },
     {

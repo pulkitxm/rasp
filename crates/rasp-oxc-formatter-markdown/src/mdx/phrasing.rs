@@ -103,7 +103,7 @@ fn never_wraps(path: &Path<'_>) -> bool {
 }
 
 fn opens_block(word: &str) -> bool {
-    if word.starts_with('>') || matches!(word, "*" | "+" | "-") {
+    if word.starts_with('>') || word.starts_with(":::") || matches!(word, "*" | "+" | "-") {
         return true;
     }
     let hashes = word.bytes().take_while(|b| *b == b'#').count();

@@ -9,7 +9,7 @@ use markdown::mdast::{AlignKind, AttributeContent, AttributeValue, Node};
 use markdown::message::{Message, Place};
 use markdown::{Constructs, MdxExpressionKind, MdxSignal, ParseOptions};
 use oxc_formatter_core::spec::{parse_front_matter, split_bom};
-use oxc_formatter_markdown::mdx::{Markup, Script, is_balanced, module_end};
+use oxc_formatter_markdown::mdx::{Markup, Script, is_balanced, keeps_its_line, module_end};
 
 use super::as_written;
 use super::oxc::Language;
@@ -179,6 +179,18 @@ fn same_item(expected: &Item, found: &Item, format_code: FormatCode<'_>) -> bool
                         .is_some_and(|(expected, found)| expected == found)
                 })
         }
+        (
+            Item::Marker {
+                word,
+                words,
+                is_deep,
+            },
+            Item::Marker {
+                word: found_word,
+                words: found_words,
+                is_deep: found_deep,
+            },
+        ) => word == found_word && words == found_words && (*is_deep || !found_deep),
         (Item::Code(kind, expected), Item::Code(found_kind, found)) => {
             kind == found_kind && same_code(*kind, expected, found, format_code)
         }
@@ -317,7 +329,21 @@ fn readable(source: &str) -> String {
         out.extend([before, "{/*", comment, "*/}"]);
         rest = after;
     }
-    out + rest
+    with_heading_ids(&(out + rest))
+}
+
+fn with_heading_ids(source: &str) -> String {
+    let mut out = String::with_capacity(source.len());
+    for line in source.split_inclusive('\n') {
+        let hashes = line.bytes().take_while(|byte| *byte == b'#').count();
+        match line.split_once("{#") {
+            Some((before, id)) if (1..=6).contains(&hashes) && !before.ends_with('\\') => {
+                out.extend([before, "\\{#", id]);
+            }
+            _ => out.push_str(line),
+        }
+    }
+    out
 }
 
 fn whole_ampersands(source: &str) -> String {
@@ -492,6 +518,11 @@ enum Item {
         code: String,
     },
     Leaf(String),
+    Marker {
+        word: String,
+        words: usize,
+        is_deep: bool,
+    },
     Text(String),
     Code(Code, String),
     Element {
@@ -510,7 +541,11 @@ impl Item {
         match self {
             Self::Close => {}
             Self::Fence { code, .. } => clean(code),
-            Self::Open(text) | Self::Leaf(text) | Self::Text(text) | Self::Code(_, text) => {
+            Self::Open(text)
+            | Self::Leaf(text)
+            | Self::Marker { word: text, .. }
+            | Self::Text(text)
+            | Self::Code(_, text) => {
                 clean(text);
             }
             Self::Element { attributes, .. } => {
@@ -735,6 +770,15 @@ fn stands_alone(paragraph: &Node) -> bool {
             .all(|child| markup(child) || is_blank_text(child))
 }
 
+fn indent_in_quotes(line: &str) -> usize {
+    let inside = line.trim_start_matches([' ', '>']);
+    let prefix = line.strip_suffix(inside).unwrap_or_default();
+    prefix
+        .rsplit_once('>')
+        .map_or(prefix, |(_, after)| after)
+        .len()
+}
+
 fn is_blank_line(line: &str) -> bool {
     line.trim_matches([' ', '\t', '>']).is_empty()
 }
@@ -868,10 +912,40 @@ impl Outline {
         self.items.push(Item::Close);
     }
 
+    fn markers(&mut self, paragraph: &Node) {
+        let Some(position) = paragraph.position() else {
+            return;
+        };
+        let (start, end) = (position.start.offset, position.end.offset);
+        let text = self.source.get(start..end).unwrap_or_default();
+        for (index, line) in text.lines().enumerate() {
+            let column = if index == 0 {
+                position.start.column - 1
+            } else {
+                indent_in_quotes(line)
+            };
+            let line = line.trim_start_matches([' ', '\t', '>']);
+            if keeps_its_line(line, index == 0) {
+                self.items.push(Item::Marker {
+                    word: line
+                        .split_whitespace()
+                        .next()
+                        .unwrap_or_default()
+                        .to_owned(),
+                    words: line.split_whitespace().count(),
+                    is_deep: column >= 4,
+                });
+            }
+        }
+    }
+
     fn node(&mut self, node: &Node) {
         let block = is_block(node);
         if block {
             self.edge();
+            if matches!(node, Node::Paragraph(_)) {
+                self.markers(node);
+            }
             if self.is_outside_quote(node) {
                 self.items
                     .push(Item::Leaf("outside of the quote".to_owned()));
