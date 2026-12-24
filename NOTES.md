@@ -10,3 +10,5 @@
 
 - `tests/helper_memory_limit.rs` fails when the first process of the container does not remove ended processes. It passes in a process namespace with a shell as the first process.
 - `every_command_warns_about_unreadable_paths...` in `tests/hostile_trees.rs` fails as root, who can read every file. It passes without the capabilities that allow that.
+
+All merges are done. The tests, both clippy runs, the site build and the run of rasp on itself pass; the comparison of the speed is running.
