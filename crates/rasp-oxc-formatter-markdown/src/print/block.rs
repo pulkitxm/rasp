@@ -362,6 +362,7 @@ pub fn double_gap(
                 | Block::MathBlock(_)
                 | Block::Definition(_)
                 | Block::ContainerDirective(_)
+                | Block::List(_)
         )
         && !adjacent
     {

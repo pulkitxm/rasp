@@ -375,7 +375,11 @@ pub fn collect_inlines<'a>(
                     }
                     parts.push_str("\\");
                 }
-                if i == 0 && parent.paragraph && joins_into_rule(children, t.span.start, f) {
+                if parent.paragraph
+                    && (i == 0
+                        || matches!(children[i - 1], Inline::SoftBreak(_) | Inline::HardBreak(_)))
+                    && joins_into_rule(children, t.span.start, f)
+                {
                     parts.push_str("\\");
                 }
                 if i == 0
