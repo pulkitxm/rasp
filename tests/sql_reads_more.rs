@@ -140,7 +140,7 @@ fn a_template_is_named_as_one() {
             "{%",
         ),
         ("SELECT a FROM t\n<#if b>\nWHERE b = 1\n</#if>\n;\n", "<#"),
-        ("SELECT {COLUMN} FROM t WHERE a IN ({VALUES})\n", "{"),
+        ("SELECT {COLUMN} FROM t WHERE WHERE a IN ({VALUES})\n", "{"),
     ] {
         let dir = project(&[("a.sql", text)]);
         let found = unread(dir.path());
@@ -341,6 +341,30 @@ fn broken_sql_is_not_read_in_a_dialect_the_project_does_not_use() {
             let dir = project(files);
             assert_eq!(unread(dir.path()).len(), 1, "{text:?}");
         }
+    }
+}
+
+#[test]
+fn a_command_on_the_next_line_ends_a_statement() {
+    for (rel, text) in [
+        ("db/mysql/a.sql", "SELECT 1 AS a\n\\G\nSELECT 2 AS b;\n"),
+        ("db/postgres/a.sql", "SELECT 1 AS a\n\\gexec\n"),
+        ("db/postgres/b.sql", "SELECT 1 AS a -- c\n\\p\n\\g\n"),
+        (
+            "db/oracle/a.sql",
+            "SET DEFINE OFF\nSELECT 1 AS a FROM dual\n/\n",
+        ),
+    ] {
+        let dir = project(&[(rel, text)]);
+        assert_eq!(unread(dir.path()), Vec::<String>::new(), "{text:?}");
+        let ends: Vec<_> = findings(dir.path())
+            .into_iter()
+            .filter(|(rule, _)| rule == "sqruff/CV06")
+            .collect();
+        assert_eq!(ends, [], "{text:?}");
+        let output = rasp(dir.path(), &["lint", "--fix", "."]);
+        let after = std::fs::read_to_string(dir.path().join(rel)).unwrap();
+        assert_eq!(after, text, "{output:?}");
     }
 }
 

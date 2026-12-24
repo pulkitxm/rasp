@@ -391,7 +391,7 @@ fn without_quoted(text: &str) -> String {
     kept
 }
 
-fn sqlplus(name: &str, text: &str) -> bool {
+pub(super) fn sqlplus(name: &str, text: &str) -> bool {
     let is_one_of = |names: &[&str]| names.iter().any(|known| name.eq_ignore_ascii_case(known));
     if is_one_of(SQLPLUS_TEXTS) {
         return !text.ends_with('-');
@@ -437,6 +437,8 @@ fn pieces(text: &str, dialect: DialectKind) -> (Vec<Piece>, Blocks) {
         return (found, Blocks::default());
     };
     let mut is_open = false;
+    let mut code_end = 0;
+    let mut before_commands = 0;
     let mut blocks = Blocks::default();
     let mut plsql = Plsql::default();
     for token in Lexer::new(text, syntax) {
@@ -448,6 +450,8 @@ fn pieces(text: &str, dialect: DialectKind) -> (Vec<Piece>, Blocks) {
                 plsql.take(&token, !is_open);
             }
             is_open = token.text != ";";
+            code_end = token.start + token.text.len();
+            before_commands = found.len();
             blocks.take(&token);
             continue;
         }
@@ -485,6 +489,8 @@ fn pieces(text: &str, dialect: DialectKind) -> (Vec<Piece>, Blocks) {
         };
         let ends = command == Command::Sends && is_open;
         let blank = [' ', '\t'];
+        let gap = before.get(code_end..).unwrap_or("");
+        let ends_far_away = ends && gap.contains('\n');
         let start = before.trim_end_matches(blank).len();
         let end = token.start + token.text.len();
         let after = text.get(end..).unwrap_or("");
@@ -495,9 +501,16 @@ fn pieces(text: &str, dialect: DialectKind) -> (Vec<Piece>, Blocks) {
         } else {
             end
         };
+        if ends_far_away {
+            let end_of_the_statement = Piece {
+                source: code_end..code_end,
+                shown: ";",
+            };
+            found.insert(before_commands, end_of_the_statement);
+        }
         found.push(Piece {
             source: start..end,
-            shown: if ends { ";" } else { "" },
+            shown: if ends && !ends_far_away { ";" } else { "" },
         });
         is_open &= command == Command::Local;
     }

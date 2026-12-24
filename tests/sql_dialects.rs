@@ -1356,7 +1356,7 @@ fn a_missing_semicolon_or_a_wrong_word_is_no_other_dialect() {
         "CREATE TABLEX t (a int);\n",
         "drop everything\n",
         "hello world\n",
-        "SELECT * FROM {{ ref('x') }};\n",
+        "SELECT * FROM {{ ref('x') }} WHERE;\n",
         "SELECT a\nFROM t\nORDER BYE a;\n",
         "UPDATE t SET a == ;\n",
         "CREATE TABLE t (a int;\n",

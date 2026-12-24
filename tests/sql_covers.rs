@@ -216,11 +216,11 @@ fn a_clause_that_sqruff_lacks_does_not_hide_the_rest_of_the_file() {
 }
 
 #[test]
-fn a_hidden_condition_is_named() {
-    let text = "CREATE UNIQUE INDEX a ON b (c) WHERE d IS NOT NULL\nGO\n";
+fn a_condition_that_the_grammar_reads_is_checked() {
+    let text = "CREATE UNIQUE INDEX a ON b (c) WHERE d is NOT NULL\nGO\n";
     let (_, output) = linted("tsql", "CP01", text);
     assert!(
-        output.contains("1:32 ") && output.contains("`WHERE`"),
+        output.contains("1:40 ") && !output.contains("sqruff/unread"),
         "{output}"
     );
 }
@@ -437,7 +437,7 @@ fn a_clause_of_another_dialect_is_an_error() {
     ] {
         let (_, output) = linted(dialect, "core", text);
         assert!(
-            output.contains("could not be parsed as"),
+            output.contains("it could not be parsed"),
             "{text}\n{output}"
         );
     }
@@ -669,11 +669,11 @@ fn the_end_of_a_file_is_one_line_end() {
 }
 
 #[test]
-fn an_unread_condition_leaves_the_other_statements_to_every_rule() {
+fn an_index_with_a_condition_leaves_every_statement_to_every_rule() {
     let text = "SELECT a FROM b\nUNION\nSELECT a FROM c;\n\nCREATE INDEX a ON b (c) WHERE d = 1;\n";
     let (_, output) = linted("tsql", "AM02", text);
     assert!(
-        output.contains("2:1 ") && output.contains("5:25 "),
+        output.contains("2:1 ") && !output.contains("sqruff/unread"),
         "{output}"
     );
 }
@@ -851,11 +851,7 @@ fn a_template_names_the_columns_of_a_join() {
 #[test]
 fn a_key_added_with_its_column_is_read() {
     let text = "ALTER TABLE a ADD b INT NULL,\nCONSTRAINT c FOREIGN KEY (b) REFERENCES d (e);\n";
-    let (_, output) = linted("tsql", "CP01", text);
-    assert!(
-        !output.contains("could not") && output.contains("2:1 "),
-        "{output}"
-    );
+    is_clean("tsql", text);
     let text = "CREATE TABLE a (b TIMESTAMP DEFAULT (1) ON UPDATE CURRENT_TIMESTAMP);\n";
     let (_, output) = linted("mysql", "CP01", text);
     assert!(!output.contains("could not"), "{output}");
@@ -975,5 +971,5 @@ fn names_of_a_block_are_no_commands() {
 #[test]
 fn a_label_with_the_name_of_a_command_is_code() {
     let text = "DELIMITER $$\nCREATE PROCEDURE a ()\nBEGIN\nDECLARE b INT;\n  source: LOOP\nLEAVE source;\nEND LOOP;\nEND$$\nDELIMITER ;\n";
-    assert_eq!(formatted("mysql", text), text.replace("  source", "source"));
+    assert_eq!(formatted("mysql", text), text);
 }

@@ -2,7 +2,9 @@ use std::ops::Range;
 
 use sqruff_lib_core::dialects::init::DialectKind;
 
+use super::super::client;
 use super::super::lexer::{self, Kind, Token};
+use super::super::plsql::Plsql;
 use super::{Cover, Covers, first_word, span, tokens};
 
 const COMMAND: &str = "--";
@@ -127,16 +129,7 @@ fn is_known(command: &str, dialect: DialectKind) -> bool {
             DOT_COMMANDS.contains(&[" ", first].concat())
         }
         DialectKind::Oracle => {
-            let first = first.to_ascii_lowercase();
-            let second = words.next().unwrap_or_default().to_ascii_lowercase();
-            match first.as_str() {
-                "connect" => second != "by",
-                "start" => second != "with",
-                "set" | "show" => {
-                    second != "=" && !words.any(|word| matches!(word, "=" | "from" | "FROM"))
-                }
-                _ => true,
-            }
+            first == "/" || holds_sql(command) || client::sqlplus(first, command)
         }
         _ if command.starts_with('\\') => {
             let name = first.trim_start_matches('\\');
@@ -147,6 +140,7 @@ fn is_known(command: &str, dialect: DialectKind) -> bool {
                         || "gGceudhnpPqrRstTCwWx".contains(letter)
                 }) && (matches!(name.as_bytes().first(), Some(b'.' | b'!'))
                     || letters.next().is_none())
+                    && (!SENDS.contains(&first) || command.trim_end() == first)
             };
             let of_psql = || {
                 let list = name.trim_end_matches(['+', 'S', 'x']);
@@ -223,7 +217,9 @@ fn is_command(text: &str, token: &Token<'_>, dialect: DialectKind) -> bool {
             return false;
         }
     }
-    if !is_known(token.text, dialect) {
+    let is_indented = token.text.starts_with('.') && !before(text, token).is_empty();
+    let has_sql_behind_it = token.text.starts_with('\\') && token.text.contains("\\\\");
+    if is_indented || has_sql_behind_it || !is_known(token.text, dialect) {
         return false;
     }
     let is_batch = first_word(token.text).eq_ignore_ascii_case("go");
@@ -262,6 +258,7 @@ pub(super) fn cover(text: &str, tokens: &[Token<'_>], dialect: DialectKind, cove
     let mut open = false;
     let mut mark = None;
     let mut rows_follow = false;
+    let in_blocks = in_blocks(tokens, dialect);
     for token in tokens {
         if std::mem::take(&mut rows_follow) && token.kind == Kind::Raw {
             hide_rows(token, covers);
@@ -274,6 +271,9 @@ pub(super) fn cover(text: &str, tokens: &[Token<'_>], dialect: DialectKind, cove
                 Cover::hiding(span(token), text)
             });
             open = false;
+            continue;
+        }
+        if in_blocks.binary_search(&token.start).is_ok() {
             continue;
         }
         if !is_command(text, token, dialect) {
@@ -307,10 +307,35 @@ fn hide_rows(rows: &Token<'_>, covers: &mut Covers) {
     ));
 }
 
+fn in_blocks(tokens: &[Token<'_>], dialect: DialectKind) -> Vec<usize> {
+    let mut found = Vec::new();
+    if dialect != DialectKind::Oracle {
+        return found;
+    }
+    let mut block = Plsql::default();
+    let mut open = false;
+    for token in tokens {
+        if token.kind != Kind::Raw {
+            block.take(token, !open);
+            open = token.text != ";";
+        } else if token.text == "/" {
+            let _is_whole = block.finish();
+            open = false;
+        } else if block.is_in_a_block() {
+            found.push(token.start);
+        }
+    }
+    found
+}
+
 fn command_lines(text: &str, dialect: DialectKind) -> Vec<(Option<&str>, &str)> {
-    tokens(text, dialect)
+    let tokens = tokens(text, dialect);
+    let in_blocks = in_blocks(&tokens, dialect);
+    tokens
         .iter()
-        .filter(|token| is_command(text, token, dialect))
+        .filter(|token| {
+            in_blocks.binary_search(&token.start).is_err() && is_command(text, token, dialect)
+        })
         .map(|token| {
             let indent = before(text, token);
             (indent.trim().is_empty().then_some(indent), token.text)
